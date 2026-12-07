@@ -1,0 +1,116 @@
+#!/bin/sh
+set -u
+ROOT=${1:-$(cd "$(dirname "$0")/.." && pwd)}
+DECOMP=${NX_DECOMP:-/home/atmosphere/zortch-decomp}
+GAME=${NX_GAME:-/home/atmosphere/.local/share/Steam/steamapps/common/Zortch}
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+FAIL=0
+fail() { echo "FAIL: $*"; FAIL=1; }
+
+cd "$ROOT" || exit 2
+git ls-files -co --exclude-standard | grep -v '^build/' > "$TMP/files"
+grep -v '^tools/release_scan$' "$TMP/files" > "$TMP/scanfiles"
+
+echo "[1] binaries"
+while IFS= read -r f; do
+	[ -s "$f" ] || continue
+	grep -qI . "$f" || fail "binary file: $f"
+done < "$TMP/files"
+
+echo "[2] secrets"
+xargs -d '\n' grep -nEI -e '-----BEGIN [A-Z ]*PRIVATE KEY' -e 'ghp_[A-Za-z0-9]{20,}' -e 'github_pat_[A-Za-z0-9_]{20,}' \
+	-e 'AKIA[0-9A-Z]{16}' -e 'xox[abp]-[0-9A-Za-z-]{10,}' -e 'sk-[A-Za-z0-9]{32,}' \
+	-e '(password|passwd|secret|api_?key|token)[[:space:]]*[:=][[:space:]]*["'\''][^"'\'' ]{8,}' \
+	-e '/home/[a-z_][a-z0-9_-]*/' -e '/Users/[A-Za-z]' < "$TMP/scanfiles" > "$TMP/hits"
+[ -s "$TMP/hits" ] && { cat "$TMP/hits"; fail "secrets or absolute paths"; }
+
+echo "[3] game file hashes (tree and git history)"
+MAN=$DECOMP/run/steam-manifest.sha256
+if [ -r "$MAN" ]; then
+	awk '{print $1}' "$MAN" | sort -u > "$TMP/hashes"
+	xargs -d '\n' sha256sum < "$TMP/files" | awk '{print $1" "$2}' | sort > "$TMP/treehash"
+	awk 'NR==FNR{h[$1]=1;next} ($1 in h){print "FAIL: file matches game hash: "$2; bad=1} END{exit bad}' "$TMP/hashes" "$TMP/treehash" || FAIL=1
+	if git rev-parse --git-dir >/dev/null 2>&1; then
+		git rev-list --objects --all 2>/dev/null | awk '{print $1}' | git cat-file --batch-check='%(objecttype) %(objectname)' 2>/dev/null | awk '$1=="blob"{print $2}' |
+		while read -r o; do git cat-file blob "$o" | sha256sum | awk -v o="$o" '{print $1" "o}'; done > "$TMP/histhash"
+		awk 'NR==FNR{h[$1]=1;next} ($1 in h){print "FAIL: history blob matches game hash: "$2; bad=1} END{exit bad}' "$TMP/hashes" "$TMP/histhash" || FAIL=1
+	fi
+else
+	fail "missing $MAN"
+fi
+
+echo "[4] archive member names"
+: > "$TMP/members"
+for d in "$GAME"/data*.dat; do [ -r "$d" ] && unzip -Z1 "$d" 2>/dev/null; done | sort -u > "$TMP/members"
+if [ ! -s "$TMP/members" ]; then
+	fail "no archive members read from $GAME"
+else
+	awk -F/ '{print $NF}' "$TMP/members" | sort -u | grep -v '^$' > "$TMP/memberbase"
+	while IFS= read -r f; do
+		b=${f##*/}
+		grep -Fxq -e "$f" "$TMP/members" && fail "path equals archive member: $f"
+		grep -Fxq -e "$b" "$TMP/memberbase" && fail "file name equals archive member name: $f"
+	done < "$TMP/files"
+	awk 'length>=12' "$TMP/members" > "$TMP/memberlong"
+	xargs -d '\n' grep -nIFf "$TMP/memberlong" < "$TMP/scanfiles" > "$TMP/hits"
+	[ -s "$TMP/hits" ] && { head -20 "$TMP/hits"; fail "archive member name in content"; }
+fi
+
+echo "[5] game and engine function names"
+jq -r '.[]|select(.lib==null and ((.ns//"")|test("^std")|not))|.name' "$DECOMP/FUNCTIONS.json" |
+	grep -Ev '^(FUN_|DAT_|LAB_|_|Unwind@|vfunction|\?)' | awk 'length>=10' | sort -u > "$TMP/fnames"
+EXC=$ROOT/tools/scan-exceptions.txt
+[ -r "$EXC" ] && grep -vxFf "$EXC" "$TMP/fnames" > "$TMP/fnames2" && mv "$TMP/fnames2" "$TMP/fnames"
+xargs -d '\n' grep -nIwFf "$TMP/fnames" < "$TMP/scanfiles" > "$TMP/hits"
+[ -s "$TMP/hits" ] && { head -20 "$TMP/hits"; fail "game function names present"; }
+
+echo "[6] decompiler artefacts and address literals"
+xargs -d '\n' grep -nIE '\b(FUN_[0-9a-fA-F]|DAT_[0-9a-fA-F]|LAB_[0-9a-fA-F]|param_[0-9]|undefined[1248]\b)' < "$TMP/scanfiles" > "$TMP/hits"
+[ -s "$TMP/hits" ] && { head -20 "$TMP/hits"; fail "decompiler artefacts"; }
+grep -E '\.(c|h|cpp)$' "$TMP/scanfiles" | grep -Ev '(^|/)(addr|address)[^/]*\.(c|h)$' |
+	xargs -d '\n' grep -nE '0x[45][0-9a-fA-F]{5}\b' > "$TMP/hits" 2>/dev/null
+[ -s "$TMP/hits" ] && { head -20 "$TMP/hits"; fail "0x4xxxxx/0x5xxxxx literal outside address table"; }
+
+echo "[7] shingles against decomp"
+cat > "$TMP/shingle.awk" <<'AWK'
+BEGIN { while ((getline f < srclist) > 0) mine[f]=1 }
+FNR==1 { n=0; incom=0; load=(FILENAME in mine) }
+{
+	s=$0
+	if (incom) { i=index(s,"*/"); if (!i) next; s=substr(s,i+2); incom=0 }
+	while ((i=index(s,"/*"))>0) {
+		j=index(substr(s,i+2),"*/")
+		if (j) s=substr(s,1,i-1) " " substr(s,i+2+j+1)
+		else { s=substr(s,1,i-1); incom=1; break }
+	}
+	sub(/\/\/.*/, "", s)
+	gsub(/"([^"\\]|\\.)*"/, "S", s)
+	gsub(/[A-Za-z_][A-Za-z0-9_]*/, "I", s)
+	gsub(/0[xX][0-9a-fA-F]+|[0-9]+/, "N", s)
+	gsub(/[ \t\r]+/, "", s)
+	if (s=="") next
+	ln[n++]=s
+	if (n>=8) {
+		k=""
+		for (m=n-8; m<n; m++) k=k ln[m] "\n"
+		if (length(k)>=60) {
+			if (load) set[k]=1
+			else if (k in set) { cnt++; if (cnt<=5) print "  match: " FILENAME ":" FNR }
+		}
+	}
+}
+END { print "SHINGLES " cnt+0 }
+AWK
+grep -E '\.(c|h|cpp|hpp)$' "$TMP/scanfiles" | sed "s|^|$ROOT/|" > "$TMP/srcfiles"
+: > "$TMP/dfiles"
+for dir in src export include; do
+	[ -d "$DECOMP/$dir" ] && find "$DECOMP/$dir" -type f \( -name '*.c' -o -name '*.h' -o -name '*.cpp' -o -name '*.hpp' -o -name '*.cc' \) >> "$TMP/dfiles"
+done
+cat "$TMP/srcfiles" "$TMP/dfiles" | xargs -d '\n' awk -v srclist="$TMP/srcfiles" -f "$TMP/shingle.awk" > "$TMP/shout"
+grep '^  match' "$TMP/shout"
+SH=$(awk '/^SHINGLES/{print $2}' "$TMP/shout" | tail -1)
+[ "${SH:-0}" -ge 3 ] && fail "decomp shingle matches: $SH"
+
+[ "$FAIL" -eq 0 ] && echo "release_scan: PASS" || echo "release_scan: FAIL"
+exit "$FAIL"

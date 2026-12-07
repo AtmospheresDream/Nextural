@@ -1,0 +1,67 @@
+# Campaigns, episodes and levels
+
+## Model
+
+- A **map** is one level: a folder with the same file set as a game custom map.
+- An **episode** is an ordered list of maps that ends with `ending`. This is the game's own unit: the game lists custom episodes and plays their maps in order.
+- A **campaign** is a named group of episodes. It is a Nextural unit: the MODS menu shows one entry per campaign with its episodes under it, and saves are kept per campaign.
+
+## Namespacing
+
+Every mod map and episode gets the game-facing name `<mod_id>__<local name>`, for example `ember_station__ember_a`. Mod ids and local names cannot contain `__`, so a namespaced name splits back into exactly one mod and one local name. Names are at most 32 + 2 + 24 = 58 bytes. **(confirm)** the game's map-name buffer holds at least 58 bytes plus a terminator; if not, the local-name cap shrinks.
+
+`ending` is never namespaced. It is the game's end-of-episode marker.
+
+## Registration
+
+The loader builds script text in memory and runs it through the game's own script interpreter, at the point where the game reads its custom episode scripts (hook-points.md `script.custom_episodes_loaded`). It never writes into the game's `custom/` folder. The text passes the same command filter as mod files.
+
+The game's own custom scripts list every episode title first, then the map sequences. The generated text follows the same shape: all `ADDCUSTOMEP` lines for all enabled mods (in load order, then manifest order), then all `ADDMAP` sequences, then the per-map settings. For the example manifest:
+
+```
+ADDCUSTOMEP "Ember Station 1" "ember_station__ember_a"
+ADDMAP ember_station__ember_a
+ADDMAP ember_station__ember_b
+ADDMAP ember_station__ember_boss
+ADDMAP ending
+SETMAPBGM ember_station__ember_a "zortch63"
+SETMAPSKY ember_station__ember_a "canyon" plane
+SETMAPSUN ember_station__ember_a 350.0 400.0 -33.0 1.0
+SETMAPBGM ember_station__ember_boss "ember_station__ember_boss"
+```
+
+- The episode's first map in `ADDCUSTOMEP` equals its first `ADDMAP`.
+- Numbers are written back in a fixed format (`%.4f`), never copied from the manifest text.
+- `@music/<name>` becomes the namespaced music name; `@sky/<name>` the namespaced sky name (vfs.md).
+- Map files resolve through the VFS: the game asks for `custom/map_<namespaced name>/...`, and the VFS serves the mod's `dir`.
+
+Mod episodes also appear in the game's own custom-episode list, because they are registered the same way. Starting one from there counts as starting its campaign.
+
+## Active campaign
+
+The active campaign is decided at every map load:
+
+- If the map's name is namespaced and the map belongs to an episode of campaign C of mod M, the active campaign is `M:C`.
+- Otherwise (a base-game map, or `ending`) there is no active campaign. `ending` keeps the campaign of the map before it, so the end screen still counts as part of the campaign.
+
+The active campaign drives:
+
+- which `scope = campaign` mods receive Luau events and apply gameplay data;
+- the first VFS layer (the active campaign's mod wins asset conflicts);
+- where saves go (saves-and-menu.md);
+- `last_campaign` in `active.txt`.
+
+## Level order and branching
+
+- Level order is the episode's `maps` list. The game advances through it on its own.
+- A script can change the next map with `world.set_next_map(name)`. `name` is a local map name of the calling mod (the loader adds the namespace) or `ending`. The choice is stored and applied when the current map ends, through the game's next-map decision (hook-points.md `map.choose_next`). It is cleared at every map load.
+- Only the mod that owns the active campaign can set the next map. A call from any other mod returns `false`.
+- **(confirm)** how the game picks the next map and how `skiprow` behaves, before branching ships. Until then `world.set_next_map` returns `false`.
+
+## Base-game episodes
+
+Base-game episodes are untouched. A mod can still change a base map by overriding its files under `assets/data/...`; the menu flags such a mod "replaces base map".
+
+## Limits
+
+At most 64 campaigns, 256 episodes and 1,024 maps across all enabled mods. Over the limit, the later mods' campaigns are not registered and the menu says why.

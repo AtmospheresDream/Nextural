@@ -1,0 +1,156 @@
+# Hook points
+
+This file lists every place where the loader touches the game. Each entry is named by behaviour only. Addresses, calling conventions and verification bytes for each game build live in that build's address table, filled in from behaviour notes. Loader code refers to entries by id and never contains a game address.
+
+## Kinds
+
+| Kind | Meaning |
+|-|-|
+| `detour` | The loader redirects the game function's entry to its own handler. The handler may call the original through a trampoline. |
+| `call` | The loader calls the game function. |
+| `data` | The address of a game global the loader reads (or writes, where stated). |
+| `field` | An offset inside a game structure. |
+| `gd` | One gameplay value (gamedata.md). |
+
+## Address table format
+
+One file per supported game build, `addr/<build>.tbl` in this repository. It is the only file in the repository that may contain game addresses. It is compiled into the loader at build time; the loader never reads tables from disk at run time.
+
+Syntax follows the manifest rules (key and value lines, `#` comments) with one entry per line:
+
+```
+format = 1
+build = 2008
+exe_sha256 = <64 hex>
+hook = <id> <kind> <address> <convention> <arg bytes> <steal> <check len> <check sha256>
+field = <id> <offset> <type>
+data = <id> <address> <type> <access>
+gd = <section.key> <address> <type> <min> <max>
+```
+
+- `<convention>`: `cdecl`, `stdcall`, `thiscall`, `fastcall`, or `custom:<register map>` for functions that pass values in other registers. Custom conventions need a hand-written thunk in the loader, reviewed with the entry.
+- `<steal>` (detours only): how many whole instructions' bytes, at least 5, the detour overwrites at the entry. The table author confirms these bytes hold no relative branch or call; if they do, the entry must move or the hook is not used.
+- `<check len>` and `<check sha256>`: the loader hashes this many bytes at the address and compares before patching or calling. For `data` and `gd`, the check covers nearby code that references the address, named in the entry.
+- `<type>`: `i32`, `u32`, `f32`, `f64`, `ptr`, `vec3f`, `cstr<N>`.
+- `<access>`: `r` or `rw`.
+
+Each entry has a provenance row in `addr/PROVENANCE.md`: id, behaviour note reference, author, reviewer, date. An entry without a provenance row fails the build.
+
+## Verification
+
+Before taint, the loader verifies every entry of the table for the running build (overview.md "Start-up sequence"):
+
+- The executable's SHA-256 must equal `exe_sha256`.
+- Every `hook` and `data` check hash must match.
+- A failed entry is marked missing for the session and logged.
+
+Detours are written with the page made writable for the patch only, then restored, and the instruction cache flushed. All detours are installed before any mod code runs, on the main thread.
+
+## Missing hooks
+
+**Core hooks** must all verify, or the loader refuses modded mode and runs in menu-only mode with the message "This game build is not fully supported": `fs.open_read` (or every `fs.load_*` fallback), `save.path`, `map.load_begin`, `crt.malloc`, `crt.free`.
+
+Any other missing entry turns off the features that need it (column "Used by"), and the menu lists what is off. A mod that needs a missing feature still loads; the API calls that need it return their failure value or raise "not supported on this game build".
+
+## Start-up and frame
+
+| Id | Kind | Behaviour | Used by |
+|-|-|-|-|
+| `frame.tick` | detour | Runs once per game simulation step while a map is active. The loader needs the step length in seconds. | `tick` event, per-tick budgets, net polling, sync updates |
+| `frame.menu_tick` | detour | Runs once per frame while a menu screen is shown and no map is active. | net polling in menus, MODS screens, start-up lock removal |
+| `frame.hud_drawn` | detour | Runs after the game has drawn its HUD for a frame and before the frame is presented. 2D drawing is possible at this point. | `ui_draw` event, on-screen loader messages |
+
+## Files and memory
+
+| Id | Kind | Behaviour | Used by |
+|-|-|-|-|
+| `fs.open_read` | detour | The single place the game opens an asset by path and reads it into memory, for packed and loose files alike. The loader needs the requested path, and a way to return a whole-file buffer and its size instead of the game's own read. | VFS, script filter (core) |
+| `fs.load_image`, `fs.load_model`, `fs.load_skeleton`, `fs.load_anim`, `fs.load_sound`, `fs.load_music`, `fs.load_script`, `fs.load_map_file` | detour | Per-type loaders, used only if `fs.open_read` does not exist. Each takes a path and produces the loaded object; the loader needs to hand each one a validated buffer instead. | VFS fallback |
+| `crt.malloc` | call | The game's own heap allocation function. | Buffers the game will free (core) |
+| `crt.free` | call | The game's own heap free function. | Freeing buffers the game allocated (core) |
+
+## Scripts
+
+| Id | Kind | Behaviour | Used by |
+|-|-|-|-|
+| `script.run_text` | call | Runs a buffer of script text through the game's script interpreter, as if it were read from a file. | Campaign registration |
+| `script.custom_episodes_loaded` | detour | The point right after the game has read its custom episode scripts at start-up, before the custom episode list is first used. | Campaign registration |
+
+## Maps and campaigns
+
+| Id | Kind | Behaviour | Used by |
+|-|-|-|-|
+| `map.load_begin` | detour | A map load has started; the map name is known and entities have not spawned yet. | Active campaign, gameplay data, VFS layer order, handle reset (core) |
+| `map.load_end` | detour | The map has loaded and its initial entities exist. | `map_start` event |
+| `map.leave` | detour | The game is about to leave the current map. The loader needs the reason (exit reached, death, load, quit). | `map_end` event, store writes |
+| `map.choose_next` | detour | The game decides which map follows the current one at map end. The loader needs to read and replace the chosen name. | `world.set_next_map` |
+| `map.load_named` | call | Loads a map by name, as the game's own map commands do. | Net clients following the host |
+| `episode.start` | call | Starts a custom episode at its first map with a given skill. | MODS menu "New" |
+| `map.bounds` | data | The current map's bounding box. | Position clamping |
+| `map.name` | data | The current map's name. | `world.map_name` |
+
+## Entities
+
+| Id | Kind | Behaviour | Used by |
+|-|-|-|-|
+| `ent.list` | data | The game's live-entity storage (array and count, or list head). | `world.find`, handle validation |
+| `ent.spawned` | detour | An entity has been created during a map. | `spawn` event |
+| `ent.freed` | detour | An entity is being destroyed or its slot reused. | Handle generations |
+| `ent.create` | call | Creates an entity of a given type string at a position and orientation. | `world.spawn`, sync replicas |
+| `ent.damage` | detour | Damage is about to be applied: target, source, amount, kind. The loader needs to change the amount or cancel. | `damage` event |
+| `ent.death` | detour | An entity has died, with the killer if known. | `death` event |
+| `ent.type` | field | The entity's type string or type id (with `type.names` to map ids). | `ent.kind` |
+| `ent.pos`, `ent.ori` | field | Position and orientation. | `ent.pos`, `ent.ori`, `ent:set_pos`, sync |
+| `ent.hp`, `ent.hp_max` | field | Health and its maximum, for types that have health. | `ent.hp`, `ent:set_hp`, sync |
+| `ent.dead` | field | Whether the entity is dead. | `ent.alive` |
+| `type.names` | data | The table of entity type strings the game knows. | Kind checks for `world.spawn`, `player.give`, gamedata sections |
+| `ent.set_passive` | call | Stops an entity's own behaviour (thinking, attacking) while keeping it drawn. Optional. | Sync replicas |
+
+## Player, world and game state
+
+| Id | Kind | Behaviour | Used by |
+|-|-|-|-|
+| `player.entity` | data | The local player's entity. | `player.get` |
+| `player.give` | call | Gives the player an item, ammo, weapon, armour, food or power-up by type string. | `player.give` |
+| `item.pickup` | detour | The player is about to pick something up. The loader needs to cancel it. | `pickup` event |
+| `zone.enter` | detour | An entity has entered a trigger zone. | `zone_enter` event |
+| `secret.found` | detour | The player has found a secret. | `secret_found` event |
+| `world.raycast` | call | Traces a line through the map and reports the hit point and entity. | `world.raycast` |
+| `world.trigger` | call | Fires the map triggers with a given tag. | `world.trigger` |
+| `game.skill` | data | The current skill level id, and the skill table for names. | `game.skill` |
+| `game.map_time` | data | Time since the current map started. | `game.time`, log prefixes |
+| `input.action` | detour | A game action (fire, jump, use, movement, and so on) changes state. | `input` event |
+| `input.text` | detour | Text characters typed while a menu is shown. | Join code entry |
+
+## UI and menu
+
+| Id | Kind | Behaviour | Used by |
+|-|-|-|-|
+| `ui.draw_text` | call | Draws a string with a game font at a screen position, size and colour. | `ui.text`, MODS screens |
+| `ui.draw_rect` | call | Draws a filled rectangle. | `ui.rect`, MODS screens |
+| `ui.texture_from_png` | call | Makes a texture from a PNG in memory. | `ui.image` |
+| `ui.draw_image` | call | Draws a texture as a screen rectangle. | `ui.image`, MODS screens |
+| `ui.message` | call | Shows a one-line in-game message in the game's message style. | `ui.message`, loader notices |
+| `ui.screen` | data | The screen or virtual resolution used by 2D drawing. | Coordinate mapping |
+| `menu.main_build` | detour | The main menu's entries are being set up. The loader needs to add one entry and learn when it is chosen. | MODS menu |
+| `menu.frame` | detour | A menu screen is drawn and its input handled. The loader needs to draw its own screen instead and take the input while a MODS screen is open. | MODS menu |
+
+## Saves
+
+| Id | Kind | Behaviour | Used by |
+|-|-|-|-|
+| `save.path` | detour | Where the game builds or opens the path of a slot save, its thumbnail, the temporary save, the global progress file or a demo, for reading or writing. The loader needs to replace the path prefix. | Save redirection (core) |
+| `save.written` | detour | A slot save has been written successfully. The loader needs the slot number. | Sidecars, `save` event |
+| `save.loaded` | detour | A slot save has been loaded successfully. | Store restore, `load` event |
+| `save.before_load` | detour | A slot load is about to start. The loader needs to refuse it. | Mod-set hash check |
+
+## Achievements
+
+| Id | Kind | Behaviour | Used by |
+|-|-|-|-|
+| `ach.unlock` | detour | The game's routine that unlocks an achievement by name and shows the unlock pop-up. | Blocked when tainted |
+| `ach.reset_all` | detour | The game's handler for its reset-Steam command. | Blocked when tainted |
+
+## Gameplay-data tables
+
+`gd` entries, one per schema key (gamedata.md). Each gives the address and type of one value, for example a type's health or a weapon's damage. Values that live in per-type structures use the address of that type's field. The loader writes only these addresses, and only in `map.load_begin`.

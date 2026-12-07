@@ -1,0 +1,130 @@
+# Manifest format (`mod.txt`)
+
+Every mod has a manifest at `mods/<mod_id>/mod.txt`. A folder without one is ignored, with a log line.
+
+## Syntax
+
+- UTF-8 text, optional BOM, LF or CRLF.
+- At most 64 KiB and 2,000 lines. Lines are at most 1,024 bytes.
+- A line is one of:
+  - empty or whitespace only;
+  - a comment: first non-space character is `#`;
+  - a section header: `[<kind> <id>]`;
+  - a pair: `<key> = <value>`.
+- Keys match `[a-z][a-z0-9_]{0,31}`. Space around `=` is ignored. The value runs to the end of the line, with leading and trailing space trimmed. There is no quoting and no escaping. A `#` inside a value is part of the value.
+- Control characters other than tab are an error anywhere in the file. A NUL byte is an error.
+- Pairs before the first section belong to the mod. Pairs after a header belong to that section.
+- A key repeated in one place makes a list, but only for keys marked "list" below. Repeating any other key is an error.
+- Unknown keys and unknown section kinds give a warning and are ignored.
+
+## Mod keys
+
+| Key | Required | Type | Default | Meaning |
+|-|-|-|-|-|
+| `format` | yes | integer | | Must be `1`. |
+| `id` | yes | id | | Must equal the folder name. |
+| `title` | yes | title | | Shown in the menu. |
+| `version` | yes | version | | `MAJOR.MINOR.PATCH`, each 0-65535. |
+| `author` | no | text | empty | Shown in the menu. |
+| `description` | no | text | empty | Shown in the detail pane. |
+| `game_build` | no | integer | none | The game build the mod was made for. A mismatch with the running build gives a warning in the menu. |
+| `requires` | no | list of dependency | none | Each entry is `<mod_id>` or `<mod_id> >= <version>` or `<mod_id> = <version>`. |
+| `load_after` | no | list of id | none | Order hint. Ignored when the named mod is not enabled. |
+| `conflicts` | no | list of id | none | If a listed mod is also enabled, the later of the two in load order is disabled. |
+| `scope` | no | `campaign` or `global` | `campaign` if the mod has a campaign section, else `global` | When the mod's Luau and gameplay data are active (layout-and-load-order.md "Scope"). |
+| `net` | no | `none` or `host_authority` | `none` | Whether the mod's scripts may use the `net` API. |
+| `memory_mb` | no | integer 1-64 | 32 | Luau memory cap for this mod. |
+| `script` | no | mod path | none | Main Luau file, under `scripts/`, ending `.luau`. |
+| `gamedata` | no | list of mod path | none | `.gd` files under `gamedata/`, applied in the order listed. |
+
+Lists can also be written on one line, separated by commas: `requires = a, b >= 1.2`. Both forms combine.
+
+## Value types
+
+- **id**: `[a-z][a-z0-9_]{1,31}` with no `__` anywhere. A mod id cannot start with `_`, so loader names such as `_tainted` never clash.
+- **local name** (campaign, episode and map ids): `[a-z0-9][a-z0-9_]{0,23}` with no `__`. `ending` is reserved and cannot be a map id.
+- **title**: 1-48 bytes, printable ASCII (0x20-0x7E) without `"` and `\`. Titles are passed to the game's script interpreter inside quotes, so these two characters are refused. Any other byte is an error.
+- **text**: up to 512 bytes of UTF-8. The menu shows it with characters outside printable ASCII replaced by `?`.
+- **integer**: decimal, optional leading `-`, fits in 32 bits.
+- **number**: decimal with optional fraction and exponent, finite.
+- **version**: three integers joined by `.`. Compared part by part.
+- **mod path**: a relative path inside the mod folder that passes every rule in vfs.md "Path rules".
+
+## Sections
+
+### `[campaign <id>]`
+
+| Key | Required | Type | Meaning |
+|-|-|-|-|
+| `title` | yes | title | Shown in the campaign list. |
+| `description` | no | text | Shown under the title. |
+| `episode` | yes | list of local name | Episodes in this campaign, in menu order. Each must have an `[episode]` section. |
+
+### `[episode <id>]`
+
+| Key | Required | Type | Meaning |
+|-|-|-|-|
+| `title` | yes | title | The episode name the game shows. |
+| `maps` | yes | space-separated local names | Level order. Must end with `ending`. Each other name is a map of this mod. 1-64 entries. |
+
+An episode belongs to exactly one campaign. A map may appear in only one episode.
+
+### `[map <id>]`
+
+A map needs a section only to set values other than the defaults.
+
+| Key | Required | Type | Default | Meaning |
+|-|-|-|-|-|
+| `dir` | no | mod path | `maps/map_<id>` | Folder with the map's files. |
+| `bgm` | no | music name | game default | `<name>` is a game music track. `@music/<name>` is the mod's own `music/<name>.ogg`. |
+| `sky` | no | `<sky> [plane]` | game default | `<sky>` is a game sky. `@sky/<name>` is the mod's own `sky/<name>/`. The optional word `plane` is passed through. |
+| `sun` | no | four numbers | game default | Sun vector and strength, passed through. |
+| `title` | no | title | the id | Shown in the menu's level list. |
+
+Music and sky names match `[a-z0-9_]{1,32}`.
+
+## Errors
+
+- A syntax error, a missing required key, a bad value, a repeated non-list key, an unknown episode or map reference, a duplicate section id, or an `id` that does not match the folder: the mod is disabled. The menu shows the file, the line number and a short reason. Other mods are not affected.
+- The loader never shows manifest text in the log or menu without first replacing control and non-ASCII bytes.
+- A manifest over 64 KiB or 2,000 lines is rejected before parsing.
+
+## Example
+
+```
+# mods/ember_station/mod.txt
+format = 1
+id = ember_station
+title = Ember Station
+version = 1.0.0
+author = Example Author
+description = Three maps and a boss on a burning station.
+game_build = 2008
+requires = base_tweaks >= 1.0
+load_after = base_tweaks
+conflicts = old_ember
+scope = campaign
+net = none
+memory_mb = 24
+script = scripts/main.luau
+gamedata = gamedata/ember.gd
+
+[campaign ember]
+title = Ember Station
+episode = ember1
+
+[episode ember1]
+title = Ember Station 1
+maps = ember_a ember_b ember_boss ending
+
+[map ember_a]
+dir = maps/map_ember_a
+bgm = zortch63
+sky = canyon plane
+sun = 350.0 400.0 -33.0 1.0
+
+[map ember_boss]
+bgm = @music/ember_boss
+```
+
+Here `ember_b` has no section, so it uses `maps/map_ember_b` and the game's default music and sky. `ember_boss` uses the default folder `maps/map_ember_boss`.

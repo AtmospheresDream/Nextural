@@ -1,0 +1,56 @@
+# Nextural loader specification
+
+Version 1 draft, 2026-12-07. This is the design that the loader, the Luau SDK and the example mods are built against. Format docs and the SDK guide for mod authors are written from it later.
+
+Status: pre-release. Nothing here has passed the security audit yet. Every limit in this spec is a starting value that the audit may tighten.
+
+## Documents
+
+| File | Covers |
+|-|-|
+| [overview.md](overview.md) | What Nextural is, how it starts, components, threat assumptions, failure policy |
+| [manifest.md](manifest.md) | `mod.txt` syntax, keys, sections and a full example |
+| [layout-and-load-order.md](layout-and-load-order.md) | The `mods/` folder, `active.txt`, `loadorder.txt`, load order, conflicts, mod-set hash |
+| [vfs.md](vfs.md) | Virtual file system layering, path rules, content checks, the script command allowlist |
+| [campaigns.md](campaigns.md) | Campaigns, episodes, levels, map namespacing, branching |
+| [saves-and-menu.md](saves-and-menu.md) | Save redirection, sidecars, the store file, the MODS menu, safe mode |
+| [gamedata.md](gamedata.md) | `.gd` gameplay-data override files and `schema.txt` |
+| [luau-api.md](luau-api.md) | Events, entities, world, player, game, UI, storage, assets, log, with type declarations |
+| [sandbox.md](sandbox.md) | Luau build, removed libraries, CPU, memory and call limits, strikes |
+| [net.md](net.md) | The `net` API, sync helpers, UDP transport, framing, handshake, rate limits |
+| [achievements.md](achievements.md) | Taint, the `wsteam.dll` proxy, achievement and stat blocking |
+| [hook-points.md](hook-points.md) | Every game hook and call the loader needs, named by behaviour, and the address table format |
+| [limits.md](limits.md) | Every numeric limit in one table |
+
+## Conventions
+
+- "Must" and "never" are requirements. "Should" is a default that can change with a reason written down.
+- Paths in this spec use `/`. "Game folder" means the folder that holds the game executable. `mods/` means `<game folder>/mods/`.
+- Sizes: KiB = 1,024 bytes, MiB = 1,024 KiB. All size arithmetic in the loader is done in 64 bits.
+- "Tainted" means the process started with at least one mod active (see [achievements.md](achievements.md)).
+- Byte order on the wire and in binary files is little-endian.
+- Text files the loader reads are UTF-8, with an optional BOM that is skipped, and LF or CRLF line ends.
+- Values that the game must confirm are marked **(confirm)**. They depend on behaviour notes for a hook and are filled in before the feature ships.
+
+## Clean-room rule for this repository
+
+- The loader is written from scratch against behaviour descriptions: what a game function does, its inputs and outputs. No game code, game files or decompiled text enter this repository.
+- Hook addresses live only in the per-build address table ([hook-points.md](hook-points.md)). Code and docs name hooks by behaviour.
+- Docs never quote long game strings. Command names such as `ADDMAP` are fine. The release scan enforces this.
+
+## Conformance checklist
+
+The v1 acceptance tests map to these sections:
+
+| Test | Section |
+|-|-|
+| Empty `mods/` plays exactly like the unmodified game | overview.md "Modes" and "Failure policy", achievements.md "No mods" |
+| A campaign mod shows in the menu, its maps play in order and end with `ending`, saves land in its own folder | campaigns.md, saves-and-menu.md |
+| A loose PNG replaces the packed one and is logged in `conflicts.log` | vfs.md, layout-and-load-order.md |
+| Hostile manifests and paths are rejected with a log line and no crash | manifest.md "Errors", vfs.md "Path rules" |
+| An infinite loop, a 1 GB allocation or a catastrophic pattern disables the mod and the game keeps running | sandbox.md |
+| `os`, `io`, `debug`, `load` and bytecode loading are unavailable | sandbox.md "Environment" |
+| Two instances host and join over UDP with the same mod set; a different mod set is rejected | net.md "Handshake" |
+| Fuzzed packets never crash the loader; floods are dropped or kicked | net.md "Receive path", "Rate limits" |
+| With any mod, no achievement call reaches Steam; with none, all five exports pass through | achievements.md |
+| `-nomods` and crash safe mode start the game vanilla | saves-and-menu.md "Safe mode" |
