@@ -1,5 +1,3 @@
-log.info("Campaign template: supply all three custom maps before choosing New.")
-
 local arrival = assets.read_text("assets/data/ember_station/arrival.txt")
 local message = if arrival then string.match(arrival, "^[^\r\n]+") else nil
 local shown_until = 0

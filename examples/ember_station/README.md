@@ -1,17 +1,43 @@
 # Ember Station
 
-This campaign template supplies the `ember` campaign and the `ember1` episode. Both records live in `mod.txt`. The manifest format has no separate campaign or episode file.
+A campaign of three levels for Zortch. The reactor of a power station in a canyon wall has lost its cooling. Go in from the landing deck, open the coolant valve below the tower, and shut the reactor down from the hall beneath it.
 
-Copy the whole folder to `mods/ember_station/`. Keep the three map directories. Each contains a placement note so discovery can find the directory on a fresh checkout. The episode needs your own complete custom maps before you choose **New**.
+You need [Nextural](https://github.com/AtmospheresDream/Nextural) 1.0.0 or newer and your own copy of the game.
 
-| Episode order | Put the map's files directly inside |
+## Install
+
+1. Unpack the archive `nextural-1.0.0-ember.zip` into the game's `mods` folder, so that `mods/ember_station/mod.txt` exists.
+2. Start the game and choose **MODS**, then **Ember Station**, then **Enable**. Close the game and start it again.
+3. Choose **MODS → Campaigns → Ember Station**. Pick a skill, then **New**.
+
+| Level | What waits there |
 | --- | --- |
-| First | `mods/ember_station/maps/map_ember_a/` |
-| Second | `mods/ember_station/maps/map_ember_b/` |
-| Boss | `mods/ember_station/maps/map_ember_boss/` |
+| Landing Deck | The way down from the deck, and the canyon floor at the foot of the tower. Drop the bridge. |
+| Heat Exchange | The coolant works. Two ways lead to the valve, one cold and one hot. |
+| Reactor Core | One machine guards the reactor. Rockets hurt: keep moving. |
 
-Use the file set and names from your own working custom-map export. The spec does not document that format or define a fallback for incomplete maps. Keep the final `ending` in the episode list. It needs no folder. To add your own boss music, supply `music/ember_boss.ogg` and set `bgm = @music/ember_boss` under `[map ember_boss]`. The template uses default boss music until then.
+Guns and ammunition stay with you until the end. Save with the game's own menu or quick save: the saves of this campaign have a list of their own. Brutes have half as much health again as in the game.
 
-On entering a campaign map, the script shows the arrival text for eight seconds and records a visit in the campaign store. Loading a save shows the text again. The example supplies an original text override at virtual path `data/ember_station/arrival.txt`. The script reads its own copy. To try a conflict, give a second mod the same virtual path. See the [asset guide](../../docs/sdk/assets.md).
+## Make your own from it
 
-The gameplay data gives brutes half as much health again. The damage of a single weapon cannot be changed with gameplay data. See the [campaign guide](../../docs/sdk/campaigns.md).
+In Nextural's download, `examples/ember_station` holds the same campaign as an example for authors, with the plans of the levels instead of the built levels:
+
+| File | What it is |
+| --- | --- |
+| `mod.txt` | The campaign, its episode, and title, music and sky of each level |
+| `ember_a.json`, `ember_b.json`, `ember_boss.json` | The plans. `nxmap build ember_a.json maps/map_ember_a` builds the first level |
+| `scripts/main.luau` | Shows the arrival text for eight seconds and counts visits in the campaign store. Loading a save shows the text again |
+| `assets/data/ember_station/arrival.txt` | The text. Another mod can replace it under the path `data/ember_station/arrival.txt` |
+| `gamedata/ember.gd` | More health for brutes |
+
+Build all three before you choose **New** with this folder. To use your own levels, put the files of each directly into `maps/map_ember_a/`, `maps/map_ember_b/` and `maps/map_ember_boss/`. The last entry of the episode, `ending`, needs no folder. For your own boss music add `music/ember_boss.ogg` and set `bgm = @music/ember_boss` under `[map ember_boss]`.
+
+The guides for authors are in `docs/sdk` of the download: `campaigns.md`, `make-a-map.md` and `assets.md`. The page `docs/design/ember.md` tells why the levels are the way they are.
+
+## Made by
+
+Atmosphere Studios. The levels were planned by AI agents with Nextural's level tools, and built and tested in the game. Every level file, picture and script in this folder was made for it. The textures, sounds, music and monsters of the game are used by name and come from your own copy.
+
+You may use, change and share it under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0), as the rest of Nextural.
+
+Required Notice: Copyright (c) 2026 Atmosphere Studios

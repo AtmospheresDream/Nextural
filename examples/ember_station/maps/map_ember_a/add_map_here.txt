@@ -1,1 +1,1 @@
-Put the complete files of your own ember_a custom map directly in this folder before playing.
+Build the plan into this folder with "nxmap build ember_a.json maps/map_ember_a", or put the complete files of your own custom map directly here, before playing.

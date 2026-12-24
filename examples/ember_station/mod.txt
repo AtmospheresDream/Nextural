@@ -2,7 +2,8 @@ format = 1
 id = ember_station
 title = Ember Station
 version = 1.0.0
-description = Campaign template. Add your three custom maps before starting Ember Station.
+author = Atmosphere Studios
+description = Three levels in a power station whose reactor has lost its cooling.
 scope = campaign
 memory_mb = 24
 script = scripts/main.luau
@@ -10,11 +11,11 @@ gamedata = gamedata/ember.gd
 
 [campaign ember]
 title = Ember Station
-description = Supply ember_a, ember_b and ember_boss before choosing New.
+description = The reactor in the canyon wall has lost its cooling. Go in, open the valve, get to the core.
 episode = ember1
 
 [episode ember1]
-title = Ember Station 1
+title = Ember Station
 maps = ember_a ember_b ember_boss ending
 
 [map ember_a]

@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+die() { printf 'pack-ember: %s\n' "$*" >&2; exit 1; }
+(( $# == 1 )) && [[ -f $1/data.dat ]] || die 'usage: pack-ember <game folder>'
+game=$(cd -- "$1" && pwd)
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+from=$root/examples/ember_station
+out=$root/build/ember
+mod=$out/ember_station
+for tool in nxmap nextural-mcp nextural-check; do
+    [[ -x $root/build/tools/$tool ]] || die "build/tools/$tool is missing. Run: make tools nxmap"
+done
+
+rm -rf -- "$out"
+mkdir -p "$mod/maps" "$out/game"
+cp -r "$from/mod.txt" "$from/README.md" "$from/scripts" "$from/gamedata" "$from/assets" "$mod/"
+for map in ember_a ember_b ember_boss; do
+    "$root/build/tools/nxmap" build "$from/$map.json" "$mod/maps/map_$map" > "$out/$map.log" 2>&1 &
+done
+for job in $(jobs -p); do wait "$job" || die "a map was not built, see $out/*.log"; done
+
+for archive in "$game"/data*.dat; do
+    unzip -qo "$archive" -d "$out/game" || die "cannot read $archive"
+done
+known=$(find "$out/game" "$game/custom" -type f -exec sha256sum {} + | cut -c1-64 | sort -u)
+rm -rf -- "$out/game"
+(( $(wc -l <<< "$known") > 1000 )) || die "no files of the game to compare with in $game"
+while read -r sum file; do
+    ! grep -qxF "$sum" <<< "$known" || die "$file is a file of the game"
+done < <(cd "$mod" && find . -type f -size +36c -exec sha256sum {} +)
+odd=$(cd "$out" && find ember_station -type f | grep -vxE 'ember_station/(mod\.txt|README\.md|scripts/main\.luau|gamedata/ember\.gd|assets/data/ember_station/arrival\.txt|maps/map_ember_(a|b|boss)/(lmap_big\.png|ember_[a-z]+\.png|map\.(mdx4|surf|zone)|moverData\.mdv4|mover\.script|pathMover\.pbin))' || true)
+[[ -z $odd ]] || die "these files do not belong in the archive: $odd"
+
+"$root/build/tools/nextural-check" "$mod"
+"$root/tools/mcp-call" --game "$game" --work "$out" -- check_mod '{"id":"ember_station"}' > "$out/check.log" ||
+    { cat "$out/check.log" >&2; die 'the check found an error'; }
+
+version=$(sed -n 's/^version = //p' "$mod/mod.txt")
+zip=$root/build/nextural-$version-ember.zip
+rm -f -- "$zip"
+find "$mod" -exec touch -d '2026-12-25 00:00:00 UTC' {} +
+(cd "$out" && find ember_station -type f | LC_ALL=C sort | TZ=UTC zip -Xq "$zip" -@)
+printf '%s: %s files, %s bytes\n' "$zip" "$(find "$mod" -type f | wc -l)" "$(stat -c %s "$zip")"

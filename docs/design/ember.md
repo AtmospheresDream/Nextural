@@ -70,14 +70,14 @@ The tower has radius `1664` and height `3840`, in `tile514`. Its collars have ra
 | `heatlock` | Behind the blue door, third fight | `1` bloop, `1` minibloop, `2` flamebrutes, `2` gunbots |
 | `lock` | Exit | none |
 
-Either way alone leads to `valves`, and a six-pack lies on the landing before each of its two doors. The valve cools the hub: coolant falls down the ring, and a crust closes its heat pit. It also lifts the bars in front of the blue key, so nobody can leave with the key and miss the valve. The lift is a `vator`, [384](numbers.md#lift-side) wide, at [262](numbers.md#lift-speed) a second. The key is `item_bluekey`, its door `keydoor_blue` with the lamp `bluelight1`. No red key: red means heat.
+The two gunbots and the minibloop on the dais hold the bars in front of the valve: when the last of them is dead, the game says `Sector secure!` and the bars rise. The sawbots on the floor below do not count, so nobody has to look for a straggler. Either way alone leads to `valves`, and a six-pack lies on the landing before each of its two doors. The valve cools the hub: coolant falls down the ring, and a crust closes its heat pit. It also lifts the bars in front of the blue key, so nobody can leave with the key and miss the valve. The lift is a `vator`, [384](numbers.md#lift-side) wide, at [262](numbers.md#lift-speed) a second. The key is `item_bluekey`, its door `keydoor_blue` with the lamp `bluelight1`. No red key: red means heat.
 
 ## Reactor Core, about six minutes
 
 | Room | What happens | Enemies |
 | --- | --- | --- |
 | `lock` | Start | none |
-| `stair` | Two flights of [12](numbers.md#stair-steps) steps, redder as he climbs. The group at the top comes down both sides of the pit while two shooters hold the edge above it. Low walls on the landing give cover | `8` hollows, `1` femmach, `1` flamebrute |
+| `stair` | Two flights of [12](numbers.md#stair-steps) steps, redder as he climbs. The group at the top comes down both sides of the pit while two shooters hold the edge above it. Two cold lamps behind the shooters keep them in sight from the landing, and low walls there give cover | `8` hollows, `1` femmach, `1` flamebrute |
 | `armoury` | Quiet. Supplies, and the boss seen through a barred window, dark against the light in his cage | none |
 | `core` | The fight. A field shuts behind him | `beast_hunter` |
 | `shaft` | A lift, `2048` up in about eight seconds | none |
@@ -88,7 +88,8 @@ Either way alone leads to `valves`, and a six-pack lies on the landing before ea
 - Cover: four eight-sided pillars, radius `192`, height `288`, at `1600` to the sides and `900` before and behind the middle. They stop rockets, but he can jump onto them.
 - Danger: his rockets trail smoke, and a hit takes `64` to `83` of the player's [200](numbers.md#player-health) health. So no fog, no dark corner, and no helpers below Dominator. Only red floor hurts as well.
 - Supplies: ammunition for at least `3.5` times his `13000` health, as in the stock boss maps, `3` first-aid kits, and a `lowammozone` over the hall. Spread them along the walls, so that he keeps moving.
-- The end: the boss sends one tag. The ground shakes (`trigquake`), coolant falls down the column (a `waterfall` sheet linked to a `destpathvator_trig`), the top collar lights up cold (`antilight`), and the field before `shaft` goes out (`energydoor`).
+- The way out: an `energydoor` stands in the hall, just in front of the frame to `shaft`, so that it shows from the whole hall. An `energydoor` in the opening itself hides the room behind it. The plan sets `"sectors": false`, because the shaft was black when seen from the hall through two openings.
+- The end: the boss sends one tag. The ground shakes (`trigquake`), coolant falls down all eight sides of the column (an `addmover` pillar linked to a `destpathvator_trig`), a crust closes the pit, the top collar lights up cold (`antilight`), and the field before `shaft` goes out.
 
 If the hunter fails in the finished hall, use `beast_frogboss` with `3300` health.
 
@@ -100,4 +101,6 @@ A brute has `255` health in this campaign, not [170](numbers.md#brute), and `nxm
 
 ## Files
 
-Each builder adds one file, the plan `examples/ember_station/<map>.json`, and builds it into `examples/ember_station/maps/map_<map>`, which git ignores. Heat Exchange paints two pictures of its own there with [`pictures`](../sdk/levels.md): the coolant and its light on the floor. `mod.txt` already holds titles, music and sky. Leave every other file of the example alone.
+Each builder adds one file, the plan `examples/ember_station/<map>.json`, and builds it into `examples/ember_station/maps/map_<map>`, which git ignores. Heat Exchange and Reactor Core paint two pictures of their own there with [`pictures`](../sdk/levels.md): the coolant and its light on the floor. `mod.txt` already holds titles, music and sky. Leave every other file of the example alone.
+
+`tools/pack-ember` builds all three and writes the archive for players.
