@@ -37,7 +37,7 @@
     {"from": "lock", "to": "well", "across": 512, "kind": "closedoor", "panel": "tile339", "texture": "tile315", "frame": {"width": 32, "depth": 16}},
     {"from": "well", "to": "pumps", "across": -448, "kind": "closedoor", "panel": "tile339", "texture": "tile315", "frame": {"width": 32, "depth": 16}},
     {"from": "well", "to": "furnace", "across": -512, "kind": "closedoor", "panel": "tile339", "texture": "tile315", "frame": {"width": 32, "depth": 16}},
-    {"from": "porch", "to": "heatlock", "across": 512, "kind": "keydoor_blue", "panel": "tile339", "texture": "tile315", "frame": {"width": 32, "depth": 16}},
+    {"from": "porch", "to": "heatlock", "across": 512, "kind": "keydoor_blue", "panel": "tile328", "texture": "tile315", "frame": {"width": 32, "depth": 16}},
     {"from": "pumps", "to": "pumps vent", "kind": "usedoor", "width": 192, "height": 192, "panel": "tile231", "texture": "tile315"},
     {"from": "furnace", "to": "furnace vent", "kind": "usedoor", "width": 192, "height": 192, "panel": "tile231", "texture": "tile315"},
     {"from": "cold landing", "to": "valves", "across": -416, "kind": "closedoor", "panel": "tile339", "texture": "tile315", "frame": {"width": 32, "depth": 16}},
@@ -100,6 +100,7 @@
     {"at": [3472, 512, 1536], "radius": 104, "height": 1024, "sides": 8, "texture": "tile315"}
   ],
   "surfaces": [
+    {"min": [1279, 896, 384], "max": [1281, 1024, 640], "side": "wall", "texture": "bluelight1", "scale": 128, "spec": "unlit"},
     {"min": [2490, 896, 314], "max": [2886, 1024, 710], "side": "wall", "texture": "light14", "scale": 128, "spec": "unlit"},
     {"min": [2490, 896, 954], "max": [2886, 1024, 1350], "side": "wall", "texture": "light14", "scale": 128, "spec": "unlit"},
     {"min": [1535, 768, -128], "max": [1537, 896, 0], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
@@ -231,6 +232,7 @@
     {"room": "last lock", "at": -32, "height": 32, "depth": 24, "texture": "tile315"}
   ],
   "lights": [
+    {"at": [1180, 960, 512], "color": [0.35, 0.5, 1.0], "radius": 800, "size": 96, "power": 1.2},
     {"at": [1632, 832, -64], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.9},
     {"at": [-576, 320, 1184], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
     {"at": [576, 320, 1184], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
@@ -330,7 +332,7 @@
     {"at": [640, 780, -6240], "color": [0.35, 0.5, 1.0], "radius": 900, "size": 96, "power": 1.12, "lamp": "bluelight1"},
     {"at": [384, 780, -3968], "color": [1.0, 0.62, 0.28], "radius": 700, "size": 96, "power": 1.2, "lamp": "lightile03"},
 
-    {"at": [384, 880, -3264], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.72, "lamp": "lightile04"},
+    {"at": [384, 880, -3264], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 1.2, "lamp": "lightile04"},
     {"at": [384, 1160, -2432], "color": [0.55, 0.75, 1.0], "radius": 1100, "size": 128, "power": 0.96, "lamp": "lightile04"},
     {"at": [384, 1160, -1984], "color": [0.55, 0.75, 1.0], "radius": 1100, "size": 128, "power": 0.96, "lamp": "lightile04"},
     {"at": [576, 1160, -1500], "color": [1.0, 0.62, 0.28], "radius": 600, "size": 96, "power": 1.0, "lamp": "lightile03"},
@@ -402,9 +404,9 @@
     {"kind": "beast_gunbot", "at": [1024, 480, -5856], "angle": -90, "sends": 41, "skill": 248},
     {"kind": "beast_minibloop", "at": [640, 480, -5856], "angle": 0, "sends": 41, "skill": 252},
     {"kind": "toastcounter", "at": [128, 384, -4320], "tag": 41, "sends": 21},
-    {"kind": "beast_brute", "at": [288, 384, -3936], "angle": 180},
-    {"kind": "beast_brute", "at": [480, 384, -3936], "angle": 180, "skill": 248},
-    {"kind": "item_healthkit", "at": [-416, 384, -3904]},
+    {"kind": "beast_brute", "at": [288, 384, -3936], "angle": 0},
+    {"kind": "beast_brute", "at": [480, 384, -3936], "angle": 0, "skill": 248},
+    {"kind": "item_healthkit", "at": [896, 384, -4352]},
     {"kind": "food_soda", "at": [1824, 384, -4352]},
     {"kind": "food_soda", "at": [-576, 384, -4352]},
     {"kind": "ammo_shell", "at": [640, 384, -5024]},
