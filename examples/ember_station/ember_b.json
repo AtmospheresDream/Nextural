@@ -174,6 +174,9 @@
      "openings": [{"at": 256, "width": 256, "height": 192, "sill": 160}, {"at": 704, "width": 256, "height": 192, "sill": 160}]}
   ],
   "blocks": [
+    {"min": [596, 768, -1944], "max": [704, 1016, -1928], "texture": "tile315"},
+    {"min": [596, 768, -1784], "max": [704, 1016, -1768], "texture": "tile315"},
+    {"min": [596, 1000, -1928], "max": [704, 1016, -1784], "texture": "tile315"},
     {"min": [-512, 352, -2944], "max": [-320, 384, -2848], "texture": "tile315"},
     {"min": [1568, 352, -2432], "max": [1760, 384, -2336], "texture": "tile315"},
     {"min": [288, 832, -4320], "max": [480, 864, -4224], "texture": "tile315"},
@@ -410,7 +413,7 @@
     {"kind": "beast_hollow", "at": [704, 0, -384], "angle": 180},
     {"kind": "beast_brute", "at": [128, 0, -960], "angle": -90, "skill": 248},
     {"kind": "beast_gunbot", "at": [1088, 512, 640], "angle": 45, "skill": 252},
-    {"kind": "gun_subgun", "at": [256, 0, -1120], "sends": 25},
+    {"kind": "gun_subgun", "at": [-200, 0, -1050], "sends": 25},
     {"kind": "food_soda", "at": [1152, 0, 640]},
     {"kind": "food_soda", "at": [-960, 0, -832]},
 
@@ -447,9 +450,9 @@
     {"kind": "armor_med", "at": [3712, 0, -2176]},
     {"kind": "ammo_mach", "at": [1920, 0, -2304]},
 
-    {"kind": "beast_sawbot", "at": [-448, 384, -5824], "angle": 0, "sends": 41},
-    {"kind": "beast_sawbot", "at": [1728, 384, -5824], "angle": 0, "sends": 41, "skill": 252},
-    {"kind": "beast_sawbot", "at": [640, 384, -4672], "angle": 0, "sends": 41, "skill": 248},
+    {"kind": "beast_sawbot", "at": [-448, 384, -5824], "angle": 0},
+    {"kind": "beast_sawbot", "at": [1728, 384, -5824], "angle": 0, "skill": 252},
+    {"kind": "beast_sawbot", "at": [640, 384, -4672], "angle": 0, "skill": 248},
     {"kind": "beast_gunbot", "at": [256, 480, -5856], "angle": 90, "sends": 41},
     {"kind": "beast_gunbot", "at": [1024, 480, -5856], "angle": -90, "sends": 41, "skill": 248},
     {"kind": "beast_minibloop", "at": [640, 480, -5856], "angle": 0, "sends": 41, "skill": 252},
