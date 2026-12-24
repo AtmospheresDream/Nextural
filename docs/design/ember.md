@@ -62,11 +62,12 @@ The tower has radius `1664` and height `3840`, in `tile514`. Its collars have ra
 | `pumps` | The cold way, knee-deep in coolant (`topwater`). A secret with `armor_low` | `3` sawbots, `1` femmach |
 | `furnace` | The hot way, over heat pits. A secret with `armor_med` | `2` flamebrutes, `1` brute |
 | `valves` | Both ways meet. Second fight, then the blue key and the launcher | `3` sawbots, `2` gunbots, `1` minibloop |
+| `foot` | Behind the gate that the valve opens. Two more wait for the way back | `2` brutes |
 | `gallery` | Rest: health, a window, a drop back into the `well` | none |
 | `heatlock` | Behind the blue door, third fight | `1` bloop, `1` minibloop, `2` flamebrutes, `2` gunbots |
 | `lock` | Exit | none |
 
-Either way alone leads to `valves`. The lift is a `vator`, [384](numbers.md#lift-side) wide, at [262](numbers.md#lift-speed) a second. The key is `item_bluekey`, its door `keydoor_blue` with the lamp `bluelight1`. No red key: red means heat.
+Either way alone leads to `valves`. The valve in `valves` cools the hub: coolant falls down the ring, and a crust closes its heat pit. The lift is a `vator`, [384](numbers.md#lift-side) wide, at [262](numbers.md#lift-speed) a second. The key is `item_bluekey`, its door `keydoor_blue` with the lamp `bluelight1`. No red key: red means heat.
 
 ## Reactor Core, about six minutes
 
