@@ -48,8 +48,8 @@ Lay the guns he brings in the first room again with `skill` `1279`: only somebod
 | `tunnel` | Down through the rock | `1` hollow |
 | `bunks` | First fight, shotgun on the far side | `2` hollows, `1` brute |
 | `stores` | Two ways round. A window shows the tower, now close. The secret, with `armor_low` | `2` brutes, `1` femmach |
-| `yard` | The canyon floor at the foot of the tower, boulders as cover, the largest fight | `3` hollows, `5` brutes, `2` femmachs |
-| `lock` | Inside the foot | none |
+| `yard` | The canyon floor at the foot of the tower, boulders as cover. The lever stands beside the gate, so that he sees the bridge fall. Then the largest fight: one group comes out of the tower over the bridge, a second out of a gate in the rock behind him | `3` hollows, `4` brutes, `2` jumpbrutes, `2` femmachs |
+| `lock` | Inside the foot. The group from the tower waits here until the bridge falls | none of its own |
 
 The tower has radius `1664` and height `3840`, in `tile514`. Its collars have radius `1856` and height `160`, at `960`, `1920` and `2880`. For the sky use `"sun": [1.0, 0.72, 0.45]`, `"angle": -85`, `"height": 49`.
 

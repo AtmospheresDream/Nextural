@@ -185,8 +185,7 @@
     {"min": [264, -128, -4736], "max": [352, 608, -4664], "texture": "tile315"},
     {"min": [-352, 608, -4736], "max": [352, 672, -4664], "texture": "tile315"},
     {"min": [-464, 0, -4168], "max": [-416, 152, -4124], "texture": "tile315"},
-    {"min": [2008, 300, -3932], "max": [2072, 364, -3868], "texture": "lightile04"},
-    {"min": [-2868, 508, -5780], "max": [-2772, 540, -5684], "texture": "tile315"},
+    {"min": [-2648, 508, -5780], "max": [-2552, 540, -5684], "texture": "tile315"},
     {"min": [-128, 0, -5632], "max": [128, 256, -5620], "texture": "tile339"},
     {"min": [-158, 0, -5632], "max": [-128, 288, -5608], "texture": "tile315"},
     {"min": [128, 0, -5632], "max": [158, 288, -5608], "texture": "tile315"},
@@ -264,7 +263,7 @@
     {"at": [2976, 0, -4908], "height": 960, "radius": 40, "sides": 8, "texture": "tile325"},
     {"at": [-540, 0, -4148], "height": 420, "radius": 12, "sides": 6, "texture": "tile315"},
     {"at": [2040, 0, -3900], "height": 300, "radius": 12, "sides": 6, "texture": "tile315"},
-    {"at": [-2820, 540, -5732], "height": 110, "radius": 6, "sides": 6, "texture": "tile315"}
+    {"at": [-2600, 540, -5732], "height": 110, "radius": 6, "sides": 6, "texture": "tile315"}
   ],
   "hulls": [
     {"texture": "tile218", "points": [[-40, 1652, 432], [40, 1652, 432], [-40, 1684, 432], [40, 1684, 432], [-104, 1632, 592], [104, 1632, 592], [-104, 1736, 632], [104, 1736, 632], [-60, 1776, 696], [60, 1776, 696], [-104, 1632, 880], [104, 1632, 880], [-104, 1752, 880], [104, 1752, 880], [-60, 1776, 880], [60, 1776, 880], [-64, 1656, 960], [64, 1656, 960], [-56, 1736, 960], [56, 1736, 960]]},
@@ -358,6 +357,7 @@
     {"kind": "crate", "at": [0, 704, -4724], "angle": 0, "size": [128, 128, 24], "texture": "lightile03"},
     {"kind": "crate", "at": [-540, 340, -4126], "angle": 0, "size": [56, 56, 24], "texture": "lightile04"},
     {"kind": "crate", "at": [2996, 330, -4700], "angle": 90, "size": [96, 96, 24], "texture": "lightile04"},
+    {"kind": "crate", "at": [2040, 300, -3900], "angle": 0, "size": [64, 64, 64], "texture": "lightile04"},
     {"kind": "crate", "at": [0, 304, -5620], "angle": 0, "size": [128, 128, 24], "texture": "lightile03"}
   ],
   "trims": [
@@ -449,7 +449,7 @@
     {"at": [-540, 324, -4066], "color": [0.55, 0.75, 1], "radius": 1000, "power": 2, "size": 48, "flare": 48},
     {"at": [2936, 314, -4700], "color": [0.55, 0.75, 1], "radius": 1300, "power": 2.8, "size": 48},
     {"at": [1992, 324, -3864], "color": [0.55, 0.75, 1], "radius": 1300, "power": 2.8, "size": 64},
-    {"at": [-2820, 490, -5732], "color": [0.55, 0.75, 1], "radius": 1200, "power": 2.8, "size": 96, "lamp": "lightile04"},
+    {"at": [-2600, 490, -5732], "color": [0.55, 0.75, 1], "radius": 1200, "power": 2.8, "size": 96, "lamp": "lightile04"},
     {"at": [-420, 420, -1856], "color": [0.55, 0.75, 1], "radius": 1000, "power": 2.8499999999999996, "size": 96, "lamp": "lightile04"},
     {"at": [0, 460, -5248], "color": [0.55, 0.75, 1], "radius": 1000, "power": 2.6599999999999997, "size": 96, "lamp": "lightile04"},
     {"at": [0, 288, -5560], "color": [1, 0.62, 0.28], "radius": 700, "power": 1.6, "size": 48, "flare": 48}
@@ -508,7 +508,7 @@
     {"kind": "beast_brute", "at": [1760, 0, -3760], "angle": -45},
     {"kind": "beast_hollow", "at": [900, 0, -3560], "angle": -60},
     {"kind": "beast_hollow", "at": [160, 0, -3420], "angle": -60, "skill": 252},
-    {"kind": "beast_femmach", "at": [-760, 0, -3660], "angle": -60},
+    {"kind": "beast_femmach", "at": [-760, 0, -3660], "angle": -60, "skill": 248},
     {"kind": "beast_brute", "at": [-540, 0, -2010], "angle": 0},
     {"kind": "beast_brute", "at": [-300, 0, -2010], "angle": 0, "skill": 252},
     {"kind": "beast_jumpbrute", "at": [-60, 0, -5060], "angle": 180},
@@ -517,8 +517,8 @@
     {"kind": "beast_femmach", "at": [-160, 0, -1700], "angle": 0, "skill": 248},
     {"kind": "ammo_shell3", "at": [330, 0, -3600]},
     {"kind": "food_soda", "at": [2820, 0, -4840]},
-    {"kind": "food_burger", "at": [-2860, 0, -5820]},
-    {"kind": "ammo_shell3", "at": [-2720, 0, -5960]},
+    {"kind": "food_burger", "at": [-2760, 0, -5820]},
+    {"kind": "ammo_shell3", "at": [-2620, 0, -5920]},
     {"kind": "ammo_shell3", "at": [1250, 352, -2565]},
     {"kind": "food_soda", "at": [1130, 352, -2520]},
     {"kind": "ammo_shell3", "at": [-640, 0, -4060]},
