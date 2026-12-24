@@ -466,7 +466,7 @@
     {"kind": "energydoor", "texture": "energy", "min": [640,0,-3376], "max": [896,256,-3368], "tag": 90},
     {"kind": "energydoor", "texture": "energy", "min": [720,0,2568], "max": [976,256,2576], "tag": 31, "set": {"exarg": 1}},
     {"kind": "destpathvator_trig", "name": "gate", "texture": "tile315", "tag": 31, "path": [{"seconds": 0.3},{"by": [0,900,0], "seconds": 1.0}], "parts": {"blocks": [{"min": [512,0,-2640], "max": [1024,48,-2600], "texture": "tile315"},{"min": [512,396,-2632], "max": [1024,420,-2608], "texture": "tile315"},{"min": [512,776,-2640], "max": [1024,816,-2600], "texture": "tile315"},{"min": [540,48,-2632], "max": [564,776,-2608], "texture": "tile315"},{"min": [628,48,-2632], "max": [652,776,-2608], "texture": "tile315"},{"min": [884,48,-2632], "max": [908,776,-2608], "texture": "tile315"},{"min": [972,48,-2632], "max": [996,776,-2608], "texture": "tile315"}]}},
-    {"kind": "hardglass", "link": "gate", "texture": "fencemask", "min": [512,48,-2624], "max": [1024,776,-2616], "set": {"alpha": 0.5}},
+    {"kind": "hardglass", "link": "gate", "texture": "fencemask", "min": [512,48,-2624], "max": [1024,776,-2616], "set": {"alpha": 1}},
     {"kind": "destpathvator_trig", "name": "sled", "texture": "tile358", "min": [544,0,-3248], "max": [992,16,-2672], "tag": 31, "path": [{"seconds": 0.7},{"by": [0,0,1000], "seconds": 1.5}]},
     {"kind": "destpathvator_trig", "name": "fall", "texture": "tile315", "min": [-64,2100,-64], "max": [64,2116,64], "tag": 90, "path": [{"by": [0,-2160,0], "seconds": 3}]},
     {"kind": "addmover", "link": "fall", "texture": "ember_waterfall", "parts": {"pillars": [{"at": [0,2064,0], "radius": 600, "height": 2064, "sides": 8}]}},
