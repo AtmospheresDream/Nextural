@@ -1,0 +1,35 @@
+format = 1
+id = ember_station
+title = Ember Station
+version = 1.0.0
+description = Campaign template. Add your three custom maps before starting Ember Station.
+scope = campaign
+memory_mb = 24
+script = scripts/main.luau
+gamedata = gamedata/ember.gd
+
+[campaign ember]
+title = Ember Station
+description = Supply ember_a, ember_b and ember_boss before choosing New.
+episode = ember1
+
+[episode ember1]
+title = Ember Station 1
+maps = ember_a ember_b ember_boss ending
+
+[map ember_a]
+title = Landing Deck
+dir = maps/map_ember_a
+bgm = zortch63
+sky = canyon plane
+sun = 350.0 400.0 -33.0 1.0
+
+[map ember_b]
+title = Heat Exchange
+bgm = zortch61
+
+[map ember_boss]
+title = Reactor Core
+bgm = bossnear
+sky = canyon plane
+sun = 350.0 400.0 -33.0 1.0

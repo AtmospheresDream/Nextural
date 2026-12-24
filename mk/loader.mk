@@ -1,0 +1,181 @@
+LOADER_DIR := src/loader
+LOADER_NAT := $(BUILD)/loader
+LOADER_W32 := $(BUILD)/win32/loader
+LOADER_HDR := $(wildcard src/loader/mod_*.h src/loader/nx_*.h src/luau/*.h src/net/nx_net.h) \
+	$(LOADER_DIR)/nx_addr.h $(LOADER_DIR)/nx_loader.h $(LOADER_DIR)/nx_modules.h $(LOADER_DIR)/nx_engine.h \
+	src/common/nx_sha256.h VERSION
+LOADER_REAL_TBL := $(filter-out addr/test.tbl,$(sort $(wildcard addr/*.tbl)))
+LOADER_TEST_TBL := tests/loader/test_a.tbl tests/loader/test_b.tbl tests/loader/test_c.tbl tests/loader/test_d.tbl
+.SECONDEXPANSION:
+
+LOADER_PORTABLE := $(LOADER_DIR)/decide.c $(LOADER_DIR)/addr.c
+LOADER_FEATURES := $(addprefix -DNX_HAVE_,MODS VFS FILTER CAMPAIGN GAMEDATA MENU LUAU NET)
+LOADER_TEST_DEFS := -DNX_TEST_BUILD $(LOADER_FEATURES)
+LOADER_MODULE_SRC := $(wildcard $(LOADER_DIR)/mod_*.c $(LOADER_DIR)/menu_*.c)
+CFLAGS_LOADER_W32 := $(CFLAGS_WIN32) -mincoming-stack-boundary=2 -I$(LOADER_DIR) -Isrc/common
+LDFLAGS_LOADER_W32 := -s -static -static-libgcc -Wl,--no-insert-timestamp
+LOADER_OBJ_NAMES := proxy.o startup.o detour.o decide.o addr.o call32.o game_api.o
+LOADER_REL_OBJ := $(patsubst $(LOADER_DIR)/%.c,$(LOADER_W32)/rel/%.o,$(LOADER_MODULE_SRC)) $(addprefix $(LOADER_W32)/rel/,$(LOADER_OBJ_NAMES) addr_real.o)
+LOADER_TST_OBJ := $(addprefix $(LOADER_W32)/test/,$(LOADER_OBJ_NAMES) addr_test.o test_modules.o)
+LOADER_LANES = $(MODS_WIN32) $(WIN32_OBJS_CONTENT) $(DATA_WIN32) $(DATA_WIN32_OBJ) $(NET_WIN32_OBJS) $(LUAU_WIN32_LIBS) $(BUILD)/win32/libnxvfs.a
+LOADER_NATIVE_SRC = $(filter-out $(LOADER_DIR)/mod_files.c $(LOADER_DIR)/mod_textures.c $(LOADER_DIR)/mod_early.c $(LOADER_DIR)/mod_testrun.c $(LOADER_DIR)/mod_steps.c,$(LOADER_MODULE_SRC)) $(MODS_SRC) $(VFS_SRC) \
+    $(CONTENT_SRC) $(DATA_SRC) $(NET_SRC) src/vfs/fs_posix.c src/net/sock_posix.c
+LOADER_FEATURE_HEADERS = $(MODS_HDR) $(VFS_HDR) $(CONTENT_HDR) $(DATA_HDR) $(NET_HDR) $(NXLUAU_HDR) $(LOADER_HDR)
+LOADER_LINK_LIBS = -Wl,--start-group $(LOADER_LANES) -lbcrypt -lopengl32 -lgdi32 $(FLOORS_WIN32_LDLIBS) -Wl,--end-group
+LOADER_WIN32_OUT := $(LOADER_W32)/wsteam.dll $(LOADER_W32)/wsteam_t.dll \
+	$(LOADER_W32)/fake_orig.dll $(LOADER_W32)/loader_test.exe $(LOADER_W32)/features.exe
+
+$(LOADER_NAT)/tbl2c: tools/tbl2c.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_NATIVE) -o $@ $< -lm
+
+$(LOADER_NAT)/addr_real.c: $(LOADER_NAT)/tbl2c $(LOADER_REAL_TBL) $(wildcard addr/PROVENANCE.md)
+	$(LOADER_NAT)/tbl2c -o $@ -p addr/PROVENANCE.md $(LOADER_REAL_TBL)
+
+$(LOADER_NAT)/addr_test.c: $(LOADER_NAT)/tbl2c $(LOADER_TEST_TBL) tests/loader/test-provenance.md
+	$(LOADER_NAT)/tbl2c -o $@ -p tests/loader/test-provenance.md $(LOADER_TEST_TBL)
+
+$(LOADER_NAT)/loader_test: tests/loader/test_loader.c tools/tbl2c.c $(LOADER_PORTABLE) \
+		$(LOADER_NAT)/addr_test.c src/common/sha256.c $(LOADER_HDR) tests/loader/victims.h
+	$(CC) $(CFLAGS_NATIVE) -DTBL2C_NO_MAIN -I$(LOADER_DIR) -Isrc/common -Itools -Itests/loader \
+		-o $@ tests/loader/test_loader.c $(LOADER_PORTABLE) $(LOADER_NAT)/addr_test.c \
+		src/common/sha256.c -lm
+
+test-loader: $(LOADER_NAT)/loader_test $(LOADER_NAT)/addr_real.c
+	$(LOADER_NAT)/loader_test
+
+$(LOADER_W32)/rel/%.o: $(LOADER_DIR)/%.c $$(LOADER_FEATURE_HEADERS) mk/loader.mk
+	@mkdir -p $(dir $@)
+	$(WIN32_CC) $(CFLAGS_LOADER_W32) $(LOADER_FEATURES) -c -o $@ $<
+
+$(LOADER_W32)/test/%.o: $(LOADER_DIR)/%.c $(LOADER_HDR) mk/loader.mk
+	@mkdir -p $(dir $@)
+	$(WIN32_CC) $(CFLAGS_LOADER_W32) $(LOADER_TEST_DEFS) -c -o $@ $<
+
+$(LOADER_W32)/%/call32.o: $(LOADER_DIR)/call32.S
+	@mkdir -p $(dir $@)
+	$(WIN32_CC) -c -o $@ $<
+
+$(LOADER_W32)/rel/addr_real.o: $(LOADER_NAT)/addr_real.c $(LOADER_DIR)/nx_addr.h
+	@mkdir -p $(dir $@)
+	$(WIN32_CC) $(CFLAGS_LOADER_W32) -c -o $@ $<
+
+$(LOADER_W32)/test/addr_test.o: $(LOADER_NAT)/addr_test.c $(LOADER_DIR)/nx_addr.h
+	@mkdir -p $(dir $@)
+	$(WIN32_CC) $(CFLAGS_LOADER_W32) -c -o $@ $<
+
+$(LOADER_W32)/test/test_modules.o: tests/loader/test_modules.c $(LOADER_HDR)
+	@mkdir -p $(dir $@)
+	$(WIN32_CC) $(CFLAGS_LOADER_W32) $(LOADER_TEST_DEFS) -c -o $@ $<
+
+$(LOADER_W32)/wsteam.dll: $(LOADER_REL_OBJ) $(WIN32_OBJS_COMMON) $(LOADER_DIR)/wsteam.def \
+		$$(LOADER_LANES) $$(FLOORS_WIN32_LIB)
+	$(WIN32_CXX) -shared $(LDFLAGS_LOADER_W32) -o $@ $(LOADER_REL_OBJ) $(WIN32_OBJS_COMMON) \
+		$(LOADER_DIR)/wsteam.def $(LOADER_LINK_LIBS)
+
+$(LOADER_W32)/wsteam_t.dll: $(LOADER_TST_OBJ) $(WIN32_OBJS_COMMON) $(LOADER_DIR)/wsteam.def \
+		$(BUILD)/win32/libnxvfs.a $$(RUST_WIN32_LIB)
+	$(WIN32_CC) -shared $(LDFLAGS_LOADER_W32) -o $@ $(LOADER_TST_OBJ) $(WIN32_OBJS_COMMON) \
+		$(LOADER_DIR)/wsteam.def $(BUILD)/win32/libnxvfs.a $(RUST_WIN32_LDLIBS)
+
+$(LOADER_W32)/fake_orig.dll: tests/loader/fake_orig.c $(LOADER_DIR)/wsteam.def
+	@mkdir -p $(dir $@)
+	$(WIN32_CC) $(CFLAGS_WIN32) -shared $(LDFLAGS_LOADER_W32) -o $@ $< $(LOADER_DIR)/wsteam.def
+
+$(LOADER_W32)/loader_test.exe: tests/loader/test_win.c tests/loader/victims.h $(LOADER_HDR) \
+		$(LOADER_W32)/rel/detour.o $(LOADER_W32)/rel/decide.o $(LOADER_W32)/rel/call32.o \
+		$(WIN32_OBJS_COMMON)
+	$(WIN32_CC) $(CFLAGS_LOADER_W32) -Itests/loader $(LDFLAGS_LOADER_W32) -o $@ $< \
+		$(LOADER_W32)/rel/detour.o $(LOADER_W32)/rel/decide.o $(LOADER_W32)/rel/call32.o \
+		$(WIN32_OBJS_COMMON)
+
+LOADER_TEST_SOCKETS := -Wl,--wrap=socket,--wrap=bind,--wrap=connect,--wrap=getsockname,--wrap=sendto,--wrap=recvfrom,--wrap=close
+
+$(LOADER_NAT)/features: tests/loader/features.c tests/loader/datagrams.c $$(LOADER_NATIVE_SRC) $$(LOADER_FEATURE_HEADERS) \
+        $$(NXLUAU_NATIVE_OBJ) $(BUILD)/luau/libluau.a $$(FLOORS_NATIVE_LIB) mk/loader.mk
+	$(CC) $(CFLAGS_NATIVE) -no-pie -I$(LOADER_DIR) -Isrc/common $(DATA_INC) \
+	    -DNX_TEST_DATAGRAMS $(LOADER_TEST_SOCKETS) -o $@ $< tests/loader/datagrams.c $(LOADER_NATIVE_SRC) $(NXLUAU_NATIVE_OBJ) $(BUILD)/luau/libluau.a -lstdc++ $(FLOORS_NATIVE_LDLIBS)
+
+$(LOADER_W32)/features.o: tests/loader/features.c $$(LOADER_FEATURE_HEADERS)
+	@mkdir -p $(dir $@)
+	$(WIN32_CC) $(CFLAGS_LOADER_W32) -c -o $@ $<
+
+$(LOADER_W32)/features.exe: $(LOADER_W32)/features.o \
+        $(patsubst $(LOADER_DIR)/%.c,$(LOADER_W32)/rel/%.o,$(filter-out $(LOADER_DIR)/mod_testrun.c $(LOADER_DIR)/mod_steps.c,$(LOADER_MODULE_SRC))) \
+        $(WIN32_OBJS_COMMON) $$(LOADER_LANES) $$(FLOORS_WIN32_LIB)
+	$(WIN32_CXX) $(LDFLAGS_LOADER_W32) -o $@ $(filter %.o,$^) -Wl,--start-group $(filter %.a,$(LOADER_LANES)) \
+	    -lbcrypt -lopengl32 -lgdi32 $(FLOORS_WIN32_LDLIBS) -Wl,--end-group
+
+$(LOADER_NAT)/coop: tests/loader/coop.c $(LOADER_DIR)/mod_coop.c $(LOADER_DIR)/mod_coop_wire.c $(LOADER_HDR) mk/loader.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_NATIVE) -no-pie -I$(LOADER_DIR) -Isrc/common -o $@ $(filter %.c,$^) -lm
+
+.PHONY: test-loader-coop
+test-loader: test-loader-coop
+test-loader-coop: $(LOADER_NAT)/coop
+	$(LOADER_NAT)/coop
+
+.PHONY: test-loader-features
+test-loader: test-loader-features
+test-loader-features: $(LOADER_NAT)/features
+	@set -e; d=$$(mktemp -d "$(abspath $(LOADER_NAT))/fixture.XXXXXX"); \
+	    trap 'rm -rf "$$d"' EXIT; cd "$$d"; "$(abspath $(LOADER_NAT))/features"; \
+	    mkdir floors; cd floors; "$(abspath $(LOADER_NAT))/features" --floors
+
+.PHONY: test-loader-foehn
+test-loader: test-loader-foehn
+test-loader-foehn: $(LOADER_W32)/wsteam.dll
+	@i686-w64-mingw32-nm -u $(LOADER_REL_OBJ) $(WIN32_OBJS_COMMON) $(filter %.o,$(LOADER_LANES)) | \
+	    sed -n 's/^ *U __imp__\{0,1\}\([A-Za-z0-9_]*\).*/\1/p' > $(BUILD)/loader-calls.txt
+	@i686-w64-mingw32-objdump -p $< | awk '/DLL Name:/ {crt = tolower($$3) == "msvcrt.dll"} \
+	    NF == 3 && $$1 ~ /^[0-9a-f]+$$/ && $$2 ~ /^[0-9]+$$/ {print $$3, crt}' > $(BUILD)/loader-imports.txt
+	@test -s $(BUILD)/loader-calls.txt && test -s $(BUILD)/loader-imports.txt; missing=; while read -r name crt; do \
+	    [ $$crt = 1 ] || grep -qx "$$name" $(BUILD)/loader-calls.txt || continue; \
+	    grep -qE "[(\"]$$name[)\",]" foehn/src/*.cpp foehn/src/*.inc || missing="$$missing $$name"; done < $(BUILD)/loader-imports.txt; \
+	    [ -z "$$missing" ] || { echo "Foehn does not have what the loader calls:$$missing"; exit 1; }
+
+$(LOADER_W32)/links.exe: tests/loader/links.c $(LOADER_W32)/rel/mod_files.o $$(LOADER_LANES) $(WIN32_OBJS_COMMON) \
+		$$(LOADER_FEATURE_HEADERS) $$(RUST_WIN32_LIB)
+	$(WIN32_CC) $(CFLAGS_LOADER_W32) $(LDFLAGS_LOADER_W32) -o $@ $< $(LOADER_W32)/rel/mod_files.o \
+	    -Wl,--start-group $(MODS_WIN32) $(DATA_WIN32) $(DATA_WIN32_OBJ) $(BUILD)/win32/libnxvfs.a $(WIN32_OBJS_COMMON) \
+	    $(RUST_WIN32_LDLIBS) -Wl,--end-group
+
+.PHONY: test-loader-links
+test-loader-wine: test-loader-links
+test-loader-links: $(LOADER_W32)/links.exe
+	@set -e; mkdir -p $(BUILD)/loader-links; d=$$(mktemp -d "$(abspath $(BUILD))/loader-links/XXXXXX"); cd "$$d"; \
+	    mkdir -p outside game/save game/mods/evil game/modsaves/evil/ember game/mods/folder game/mods/nowhere; \
+	    printf ORIGINAL | tee outside/victim.txt outside/store.dat game/mods/evil/target.txt > game/save/slot1.sav; \
+	    cd game/mods; \
+	    ln -s ../../../outside/victim.txt evil/log.txt; ln -s log.txt evil/chain.txt; \
+	    ln -s ../../../outside/made.txt evil/dangling.txt; ln -s ../../../outside/victim.txt evil/upper.TXT; \
+	    ln -s target.txt evil/inside.txt; ln -s ../../../outside folder/save; ln -s ../../../outside/made nowhere/save; \
+	    ln -s ../../outside whole; ln -s ../../outside/victim.txt bans.txt; ln -s ../../outside/victim.txt conflicts.log; \
+	    ln -s ../../../save/slot1.sav ../modsaves/evil/ember/slot1.sav; \
+	    ln -s ../../../../outside/made.txt ../modsaves/evil/ember/slot2.sav; cd ..; \
+	    env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID -u DISPLAY -u WAYLAND_DISPLAY WINEDEBUG=-all \
+	    WINEPREFIX=$(abspath $(BUILD)/loader-links/prefix) WINEDLLOVERRIDES="mscoree,mshtml=" \
+	    timeout 300 nice -n 10 $(WINE) $(abspath $(LOADER_W32)/links.exe)
+
+.PHONY: test-loader-wine
+
+test-loader-wine: $(LOADER_WIN32_OUT)
+	rm -rf $(BUILD)/loader-wine
+	mkdir -p $(BUILD)/loader-wine/fx
+	cp $(LOADER_W32)/loader_test.exe $(LOADER_W32)/wsteam.dll $(LOADER_W32)/wsteam_t.dll \
+		$(LOADER_W32)/features.exe $(BUILD)/loader-wine/fx/
+	cp $(LOADER_W32)/fake_orig.dll $(BUILD)/loader-wine/fx/wsteam_orig.dll
+	cd $(BUILD)/loader-wine/fx && env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID -u DISPLAY \
+		-u WAYLAND_DISPLAY WINEPREFIX=$(abspath $(BUILD)/loader-wine/prefix) WINEDEBUG=-all \
+		WINEDLLOVERRIDES="mscoree,mshtml=" \
+		timeout 300 nice -n 10 $(WINE) loader_test.exe && \
+	mkdir feature-fixture && cd feature-fixture && \
+	env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID -u DISPLAY -u WAYLAND_DISPLAY \
+	    WINEPREFIX=$(abspath $(BUILD)/loader-wine/prefix) WINEDEBUG=-all \
+	    timeout 90 nice -n 10 $(WINE) ../features.exe; \
+	status=$$?; \
+	rm -rf $(abspath $(BUILD)/loader-wine); \
+	exit $$status
+
+TEST_TARGETS += test-loader
+WIN32_TARGETS += $(LOADER_WIN32_OUT)

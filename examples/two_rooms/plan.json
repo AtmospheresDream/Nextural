@@ -1,0 +1,44 @@
+{
+  "floor": "tile157",
+  "wall": "tile514",
+  "ceiling": "tile124",
+  "scale": 512,
+  "scales": {"tile315": 256},
+  "ambient": [0.05, 0.06, 0.08],
+  "start": {"at": [0, 0, 1280], "angle": 0},
+  "exit": {"at": [0, 256, -1700], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "landing", "min": [-640, 0, 0], "max": [640, 576, 1536]},
+    {"name": "vault", "min": [-896, 0, -2048], "max": [896, 832, -64], "wall": "tile202"}
+  ],
+  "doors": [
+    {"from": "landing", "to": "vault", "width": 256, "height": 256, "panel": "bigdoor8", "texture": "tile315"}
+  ],
+  "stairs": [
+    {"from": [0, 0, -1088], "to": [0, 256, -1472], "width": 512, "step": 32, "texture": "tile315"}
+  ],
+  "blocks": [
+    {"min": [-896, 0, -2048], "max": [896, 256, -1472], "wall": "tile315"},
+    {"min": [-512, 0, 640], "max": [-384, 576, 768], "texture": "tile315"},
+    {"min": [384, 0, 640], "max": [512, 576, 768], "texture": "tile315"},
+    {"min": [-640, 0, -768], "max": [-512, 832, -640], "texture": "tile315"},
+    {"min": [512, 0, -768], "max": [640, 832, -640], "texture": "tile315"}
+  ],
+  "lights": [
+    {"at": [0, 512, 512], "color": [0.75, 0.88, 1.0], "radius": 1700, "size": 192, "lamp": "bluelight1"},
+    {"at": [0, 760, -640], "color": [0.75, 0.88, 1.0], "radius": 1900, "size": 192, "power": 1.3, "lamp": "bluelight1"},
+    {"at": [0, 760, -1792], "color": [0.75, 0.88, 1.0], "radius": 1300, "size": 128, "power": 0.9, "lamp": "bluelight1"},
+    {"at": [-800, 160, -400], "color": [1.0, 0.45, 0.15], "radius": 800, "size": 64, "power": 1.0, "flare": 64},
+    {"at": [800, 160, -1200], "color": [1.0, 0.45, 0.15], "radius": 800, "size": 64, "power": 1.0, "flare": 64}
+  ],
+  "actors": [
+    {"kind": "gun_shotgun", "at": [0, 0, 896]},
+    {"kind": "ammo_shell", "at": [-192, 0, 320]},
+    {"kind": "ammo_shell", "at": [192, 0, 320]},
+    {"kind": "beast_hollow", "at": [384, 0, -900], "angle": 180},
+    {"kind": "beast_hollow", "at": [-384, 0, -1200], "angle": 180},
+    {"kind": "beast_brute", "at": [448, 0, -1280], "angle": 180},
+    {"kind": "item_healthkit", "at": [320, 256, -1700]},
+    {"kind": "food_soda", "at": [-320, 256, -1700]}
+  ]
+}

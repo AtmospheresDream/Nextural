@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+die() { printf 'pack-outposts: %s\n' "$*" >&2; exit 1; }
+(( $# == 2 )) && [[ -d $1 && -f $2/data.dat ]] ||
+    die 'usage: pack-outposts <folder with the mapskin pictures> <game folder>'
+pictures=$(cd -- "$1" && pwd)
+game=$(cd -- "$2" && pwd)
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+from=$root/examples/outposts
+out=$root/build/outposts
+mod=$out/outposts
+for tool in nxmap nextural-mcp nextural-check; do
+    [[ -x $root/build/tools/$tool ]] || die "build/tools/$tool is missing. Run: make tools nxmap"
+done
+
+rm -rf -- "$out"
+mkdir -p "$mod/maps" "$mod/mapskin" "$out/game"
+cp -r "$from/mod.txt" "$from/README.md" "$from/scripts" "$mod/"
+for plan in "$from"/plans/*.json; do
+    map=$(basename "$plan" .json)
+    "$root/build/tools/nxmap" build "$plan" "$mod/maps/map_$map" > "$out/$map.log" 2>&1 &
+done
+for job in $(jobs -p); do wait "$job" || die "a map was not built, see $out/*.log"; done
+for picture in "$pictures"/*.png; do
+    name=$(basename "$picture" .png)
+    ! grep -qF "\"$name\"" "$from"/plans/*.json || cp "$picture" "$mod/mapskin/"
+done
+
+for archive in "$game"/data*.dat; do
+    unzip -qo "$archive" -d "$out/game" || die "cannot read $archive"
+done
+known=$(find "$out/game" "$game/custom" -type f -exec sha256sum {} + | cut -c1-64 | sort -u)
+rm -rf -- "$out/game"
+(( $(wc -l <<< "$known") > 1000 )) || die "no files of the game to compare with in $game"
+while read -r sum file; do
+    ! grep -qxF "$sum" <<< "$known" || die "$file is a file of the game"
+done < <(cd "$mod" && find . -type f -size +36c -exec sha256sum {} +)
+
+"$root/build/tools/nextural-check" "$mod"
+"$root/tools/mcp-call" --game "$game" --work "$out" -- check_mod '{"id":"outposts"}' > "$out/check.log" ||
+    { cat "$out/check.log" >&2; die 'the check found an error'; }
+
+version=$(sed -n 's/^version = //p' "$mod/mod.txt")
+zip=$root/build/nextural-$version-outposts.zip
+rm -f -- "$zip"
+find "$mod" -exec touch -d '2026-12-24 12:00:00 UTC' {} +
+(cd "$out" && find outposts -type f | LC_ALL=C sort | TZ=UTC zip -Xq "$zip" -@)
+printf '%s: %s files, %s bytes\n' "$zip" "$(find "$mod" -type f | wc -l)" "$(stat -c %s "$zip")"

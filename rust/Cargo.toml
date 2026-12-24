@@ -1,0 +1,25 @@
+[package]
+name = "nxparse"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license-file = "../LICENSE.md"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+
+[profile.release]
+panic = "abort"
+opt-level = 2
+lto = true
+codegen-units = 1
+overflow-checks = true
+debug = false
+
+[profile.dev]
+panic = "abort"
+overflow-checks = true

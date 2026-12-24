@@ -1,0 +1,431 @@
+#!/bin/bash
+set -u
+[ $# -ge 1 ] || { echo "usage: playthrough GAME_FOLDER [output folder] [part ...]" >&2; exit 2; }
+. "$(dirname "$0")/stage.sh"
+. "$HERE/tools/variants.sh"
+GAME=$(realpath "$1")
+SIDE=$(dirname "$GAME")
+LOADER=${LOADER:-$HERE/../build/win32/loader/wsteam.dll}
+WRAPPER=${WRAPPER:-$GAME/wsteam.dll}
+START=start_game
+WHERE=${2:-$HERE/build/playthrough}
+shift $(($# > 1 ? 2 : 1))
+PARTS=${*:-plain load levels options custom maps mods floors}
+export FOEHN_TRACE=input,window,modules,fixes ALSOFT_DRIVERS=wave
+[ -f "$GAME/Zortch.exe" ] || { echo "no Zortch.exe in $GAME" >&2; exit 2; }
+open_stage "$WHERE"
+trap close_stage EXIT
+
+check() { until_world ${3:-60} "$2"; result $? "$1: $WORLD"; shot "$1"; }
+second() { echo $(($(stat -c %s "$OUT/$RUN.wav") / 192000)); }
+heading() { import -window root - | convert - -crop 300x44+140+104 +repage -colorspace Gray -threshold 70% -trim -format '%w' info: 2>/dev/null; }
+press_mods() {
+	local i wide
+	for i in 1 2 3 4 5 6; do
+		click $1 $2
+		sleep 1
+		wide=$(heading)
+		[ "$wide" -ge $3 ] && [ "$wide" -le $4 ] && return 0
+	done
+	return 1
+}
+level() {
+	"$HERE/build/wave" "$OUT/$RUN.wav" | awk -v from=$1 -v to=$2 '$1 ~ /^[0-9]+$/ && $1 >= from && $1 < to {sum += 10 ^ ($3 / 10); n++}
+		END {printf "%.1f", n && sum ? 10 * log(sum / n) / log(10) : -120}'
+}
+begin() {
+	RUN=$1
+	echo "--- $RUN: $2"
+	printf '[general]\nfrequency = 48000\nsample-type = int16\nchannels = stereo\n[wave]\nfile = %s\n' "$OUT/$RUN.wav" > "$OUT/$RUN.alsoft"
+	export ALSOFT_CONF=$OUT/$RUN.alsoft
+	$START "$SIDE/$2/Zortch.exe" "$OUT/$RUN.log"
+	check $RUN-menu 'menu == 1 && page == 0 && health > 0' 90
+	sleep 2
+}
+heard() {
+	local line
+	line=$("$HERE/build/wave" "$OUT/$RUN.wav" | head -1)
+	[ "${line%silent}" = "$line" ]
+	result $? "$RUN-sound: $line"
+}
+finish() {
+	stop_game
+	result $CODE "$RUN-close: exit status $CODE after a close request"
+	heard
+}
+new_game() {
+	press 640 428 'page == 6' && press 640 327 'menu == 0'
+	check $RUN-new-game 'menu == 0 && game == 0 && map == "e1m1" && health > 0 && tick > 200'
+	expect $RUN-walk 'walked > 1' stride w
+	expect $RUN-look 'turned > 0.2' look 20 0 45
+	expect $RUN-jump 'rose > 1' air space
+	xdotool keyup space
+}
+to_map() {
+	console debug
+	console "$1"
+	check $RUN-$2 'menu == 0 && game == 0 && health > 0 && tick > 90 && map == "'$2'"'
+}
+fight() {
+	to_map nextmap e1m2
+	kill -0 $FPID 2>/dev/null || { grep -a -A4 'unhandled exception' "$LOG"; return 1; }
+	to_map 'gomap e2m1' e2m1
+	fetch gun_shotgun 'ammo >= 20'
+	result $? "$RUN-pick-up: $WORLD"
+	shot $RUN-pick-up
+	sleep 2
+	local before
+	before=$(ask world | cut -d' ' -f8)
+	gun_changes $RUN-fire xdotool mousedown 1 sleep 0.6
+	xdotool mouseup 1
+	until_world 5 "ammo < $before"
+	result $? "$RUN-ammo: $before before firing, now $WORLD"
+	gun_changes $RUN-weapon xdotool key 1 sleep 1.5
+}
+save_game() {
+	local file=$1 i
+	rm -f "$file" "${file%.sav}.png"
+	hold Escape 0.2
+	press 640 490 'page == 3'
+	click 438 384
+	for i in $(seq 40); do
+		[ -s "${file%.sav}.png" ] && break
+		[ $i != 12 ] || click 500 546
+		sleep 0.25
+	done
+	sleep 1
+	[ -s "$file" ] && [ -s "${file%.sav}.png" ]
+	result $? "$RUN-save: ${file#"$SIDE/"}"
+	shot $RUN-save
+	ask world > "$OUT/saved.world"
+	ask state > "$OUT/saved.state"
+	press 280 826 'page == 0'
+	hold Escape 0.2
+}
+load_game() {
+	local first
+	mark
+	tell watch
+	"$@"
+	for i in $(seq 240); do first=$(tail -n +$MARK "$LOG" | grep -a -B4 '^loaded:') && break; sleep 0.25; done
+	echo "$(cat "$OUT/saved.world") $(cat "$OUT/saved.state") $(echo "$first" | sed -n 's/^world: //p') $(echo "$first" | sed -n 's/^state: //p')" |
+		awk '{exit !(NF == 34 && $5 == $22 && $6 == $23 && $7 == $24 && $8 == $25 && $9 == $26 && ($12 - $29) ^ 2 + ($13 - $30) ^ 2 + ($14 - $31) ^ 2 < 100)}'
+	result $? "$RUN-same: saved $(cat "$OUT/saved.world") at $(cat "$OUT/saved.state"), first step after loading $(echo "$first" | grep -E '^(world|state)' | tr '\n' ' ')"
+}
+end_game() {
+	hold Escape 0.2
+	until_world 5 'menu == 1 && page == 0'
+	click 640 733
+	click 640 733
+	click 502 549
+	check $RUN-end-game 'menu == 1 && page == 0 && substr(map, 1, 4) == "menu" && health > 0' 60
+}
+
+part_plain() {
+	make_variant "$SIDE/plain"
+	begin plain plain
+	new_game
+	fight
+	save_game "$SIDE/plain/save/slot1.sav"
+	end_game
+	for i in 1 2 3 4 5 6; do
+		click 640 794
+		sleep 2
+		kill -0 $FPID 2>/dev/null || break
+	done
+	! kill -0 $FPID 2>/dev/null
+	result $? "plain-exit: the Exit button ends the game"
+	stop_game
+	result $CODE "plain-exit: exit status $CODE"
+	heard
+}
+
+part_load() {
+	begin load plain
+	press 640 611 'page == 4'
+	shot load-page
+	load_game click 438 384
+	check load-game 'menu == 0 && game == 0 && map == "e2m1" && health > 0'
+	finish
+}
+
+restore() {
+	local i before=$(ask world | cut -d" " -f4)
+	for i in 1 2 3; do
+		if [ "$1" = died ]; then sleep 2 && xdotool key y; else xdotool key F9 sleep 0.3 key F9; fi
+		until_world 20 "menu == 0 && game == 0 && health > 0 && tick < $before" && return 0
+	done
+	return 1
+}
+follow() {
+	local file=$HERE/tests/routes/$1.route from=0 last tries=0 kept i
+	[ "$2" = start ] || from=$(grep -n "^pause" "$file" | cut -d: -f1)
+	while :; do
+		mark
+		last=
+		tell "route $file $from"
+		for ((i = 0; i < 2400; i++)); do
+			last=$(tail -n +$MARK "$LOG" | grep -aE "^(done|stuck|pause):" | tail -1)
+			[ -z "$last" ] || break
+			if [ $((i % 8)) = 7 ]; then
+				[ "$(ask quest | cut -d" " -f1)" = 0 ] || { last="exit reached"; break; }
+				until_world 1 "health > 0 || tick == 0" || { last="died"; break; }
+			fi
+			sleep 0.25
+		done
+		[ "$(ask quest | cut -d" " -f1)" = 0 ] || last="exit reached"
+		WORLD=$(ask world)
+		[ "${last#$3}" != "$last" ] && break
+		shot $RUN-$1-try$tries
+		kept=$(tail -n +$MARK "$LOG" | grep -a "^step: [0-9]* save" | tail -1 | cut -d" " -f2)
+		[ -z "$kept" ] || from=$((kept + 1))
+		echo "      $RUN-$1: $last at $WORLD, going on from the quick save before line $((from + 1))"
+		tries=$((tries + 1))
+		[ $tries -lt 15 ] && restore "$last" || break
+	done
+	[ "${last#$3}" != "$last" ]
+	result $? "$RUN-$1-$2: $last after $tries restarts, $WORLD, items and end $(ask quest)"
+	shot $RUN-$1-$2
+	[ "${last#$3}" != "$last" ]
+}
+leave() {
+	local i
+	for i in 1 2 3 4 5 6; do
+		click 640 480
+		until_world 10 "menu == 0 && game == 0 && health > 0 && tick > 90 && map != \"$1\"" && break
+	done
+	[ -n "$WORLD" ] && [ "${WORLD##* }" = $2 ]
+	result $? "$RUN-$2: the next map after $1: $WORLD"
+	shot $RUN-$2
+}
+part_levels() {
+	make_variant "$SIDE/levels"
+	begin levels levels
+	press 640 428 "page == 6" && press 640 327 "menu == 0"
+	check levels-start "menu == 0 && game == 0 && map == \"e1m1\" && health > 0 && tick > 90"
+	follow e1m1 start pause
+	save_game "$SIDE/levels/save/slot1.sav"
+	finish
+	begin resumed levels
+	press 640 611 "page == 4"
+	load_game click 438 384
+	follow e1m1 rest exit && leave e1m1 e1m2
+	end_game
+	press 640 550 "page == 6 || page == 19"
+	[ "$(ask world | cut -d" " -f2)" = 19 ] || press 640 327 "page == 19"
+	press 440 348 "menu == 0"
+	check resumed-custom "menu == 0 && game == 0 && map == \"cut11\" && health > 0 && tick > 90"
+	follow die start died
+	restore died
+	result $? "resumed-restart: back at the quick save after dying: $WORLD"
+	follow cut11 start exit && leave cut11 cut12 && follow cut12 start exit && leave cut12 cut13
+	finish
+}
+
+part_options() {
+	begin options plain
+	new_game
+	hold Escape 0.2
+	until_world 5 'menu == 1'
+	press 640 611 'page == 1'
+	click 282 392
+	local a b c d
+	a=$(second); sleep 4; b=$(second)
+	click 740 264
+	shot options-volume
+	c=$(second); sleep 4; d=$(second)
+	local loud=$(level $a $b) soft=$(level $((c + 1)) $d)
+	awk "BEGIN {exit !($soft < $loud - 6)}"
+	result $? "options-volume: $loud dB before, $soft dB at a quarter"
+	click 880 584
+	shot options-sound-off
+	c=$(second); sleep 4; d=$(second)
+	soft=$(level $((c + 1)) $d)
+	awk "BEGIN {exit !($soft < -80)}"
+	result $? "options-sound-off: $soft dB"
+	click 670 584
+	click 950 264
+	c=$(second); sleep 4; d=$(second)
+	soft=$(level $((c + 1)) $d)
+	awk "BEGIN {exit !($soft > $loud - 6)}"
+	result $? "options-sound-on: $soft dB"
+	click 282 520
+	click 958 409
+	xdotool key j sleep 0.5 mousemove 700 780 sleep 0.5
+	shot options-key
+	click 282 328
+	mark
+	click 742 226
+	sleep 1
+	shot options-fullscreen
+	logged 'window: size 1280x960' "options-fullscreen: covers the 1280x960 screen"
+	mark
+	click 768 453
+	sleep 1
+	shot options-window
+	logged 'window: size 800x600' "options-window: back to an 800x600 window"
+	hold Escape 0.2
+	hold Escape 0.2
+	until_world 5 'menu == 0'
+	expect options-jump-on-j 'rose > 1' air j
+	xdotool keyup j
+	finish
+	grep -q 'SETK alt_k_jump 74' "$SIDE/plain/settings.conf"
+	result $? "options-key: jump on J is kept in settings.conf"
+	begin again plain
+	logged 'window: size 800x600' "again-window: the 800x600 window is remembered"
+	finish
+	sed -i 's/^SETSCREEN.*/SETSCREEN 1024 768 0/; s/^SETWINPOS.*/SETWINPOS 128 96/' "$SIDE/plain/settings.conf"
+}
+
+part_custom() {
+	begin custom plain
+	press 640 550 'page == 19'
+	shot custom-list
+	click 445 533
+	check custom-map 'menu == 0 && game == 0 && map == "hangarcut" && health > 0 && tick > 90'
+	expect custom-walk 'walked > 1' stride d
+	end_game
+	finish
+}
+
+part_maps() {
+	begin maps plain
+	new_game
+	console debug
+	local i map=e1m1 next seen=1
+	for i in $(seq 60); do
+		console nextmap
+		until_world 40 'menu == 0 && game == 0 && health > 0 && tick > 90 && map != "'$map'"' || break
+		map=${WORLD##* }
+		seen=$((seen + 1))
+		shot maps-$map
+	done
+	shot maps-end
+	kill -0 $FPID 2>/dev/null
+	result $? "maps-all: $seen maps in a row, the last one is $map, then ${WORLD:-nothing}"
+	finish
+}
+
+mods_page() {
+	press_mods 1050 826 261 299
+	result $? "$RUN-page: the MODS button opens the loader's page"
+	shot $RUN-page
+}
+campaign_page() {
+	mods_page
+	press_mods 305 648 151 200
+	press_mods 640 191 $2 $3
+	result $? "$RUN-$1: the only campaign is listed under Campaigns and has a page"
+	shot $RUN-$1
+}
+ember_page() { campaign_page ember 201 260; }
+switch_ember() {
+	mods_page
+	click 640 191
+	sleep 1
+	click 296 514
+	sleep 1
+	shot $RUN-switched
+	[ "$(grep -c "enabled = ember_station" "$SIDE/mods/mods/active.txt")" = $1 ]
+	result $? "$RUN-switched: active.txt says $(tr '\r\n' '  ' < "$SIDE/mods/mods/active.txt")"
+	finish
+}
+sums() { (cd "$SIDE/mods" && sha256sum save/* globsave.save 2>/dev/null); }
+part_mods() {
+	local own=$SIDE/mods/mods/ember_station normal
+	[ -f "$LOADER" ] || { result 1 "mods: no loader at $LOADER"; return; }
+	[ -f "$WRAPPER" ] || { result 1 "mods: no original wsteam.dll at $WRAPPER"; return; }
+	make_variant "$SIDE/mods"
+	cp "$WRAPPER" "$SIDE/mods/wsteam.dll" || exit 2
+	START=play_game
+	begin unmodded mods
+	new_game
+	save_game "$SIDE/mods/save/slot1.sav"
+	cp "$OUT/saved.world" "$OUT/normal.world"
+	cp "$OUT/saved.state" "$OUT/normal.state"
+	finish
+	"$HERE/../tools/nx-install" install "$SIDE/mods" --dll "$LOADER" && "$HERE/../tools/nx-install" status "$SIDE/mods"
+	result $? "mods-install: nx-install put the loader in"
+	add_ember "$SIDE/mods"
+	begin switch-on mods
+	switch_ember 1
+	normal=$(sums)
+	begin ember mods
+	ember_page
+	click 305 364
+	check ember-map-a 'menu == 0 && game == 0 && map == "ember_station__ember_a" && health > 0 && tick > 90'
+	grep -q 'Entered.ember_station__ember_a' "$own/log.txt"
+	result $? "ember-script: the campaign script saw the map start"
+	expect ember-walk 'walked > 1' stride w
+	save_game "$SIDE/mods/modsaves/ember_station/ember/slot1.sav"
+	to_map nextmap ember_station__ember_b
+	to_map nextmap ember_station__ember_boss
+	end_game
+	press 640 550 'page == 19'
+	click 445 533
+	check ember-custom-map 'menu == 0 && game == 0 && map == "hangarcut" && health > 0 && tick > 90'
+	expect ember-custom-walk 'walked > 1' stride d
+	finish
+	begin continue mods
+	ember_page
+	load_game click 621 364
+	check continue-map 'menu == 0 && game == 0 && map == "ember_station__ember_a" && health > 0'
+	finish
+	[ "$(sums)" = "$normal" ]
+	result $? "mods-saves: the normal saves are unchanged, the campaign's are in $(cd "$SIDE/mods" && ls -d modsaves/*/* modsaves/*/*/*.sav | tr '\n' ' ')"
+	begin switch-off mods
+	switch_ember 0
+	begin switched-off mods
+	cp "$OUT/normal.world" "$OUT/saved.world"
+	cp "$OUT/normal.state" "$OUT/saved.state"
+	press 640 611 'page == 4'
+	load_game click 438 384
+	check switched-off-map 'menu == 0 && game == 0 && map == "e1m1" && health > 0'
+	finish
+	"$HERE/../tools/nx-install" uninstall "$SIDE/mods"
+	cmp "$WRAPPER" "$SIDE/mods/wsteam.dll"
+	result $? "mods-uninstall: nx-install put the original wsteam.dll back"
+	START=start_game
+}
+
+part_floors() {
+	local at=$SIDE/floors tower i
+	[ -f "$LOADER" ] || { result 1 "floors: no loader at $LOADER"; return; }
+	make_variant "$at"
+	mkdir "$at/mods"
+	cp "$WRAPPER" "$at/wsteam_orig.dll" && cp "$LOADER" "$at/wsteam.dll" && cp -a "$HERE/../examples/bottomless" "$at/mods/" || exit 2
+	printf 'format = 1\nenabled = bottomless\n' > "$at/mods/active.txt"
+	begin floors floors
+	campaign_page bottomless 165 200
+	click 305 364
+	sleep 1
+	shot floors-wait
+	check floors-1 'menu == 0 && game == 0 && map ~ /^bottomless__[0-9a-f]+_1$/ && health > 0 && tick > 90' 90
+	tower=${WORLD##* } tower=${tower%_*}
+	expect floors-walk 'walked > 1' stride w
+	for i in 2 3; do to_map nextmap ${tower}_$i; done
+	save_game "$at/modsaves/bottomless/down/slot1.sav"
+	finish
+	begin floors-again floors
+	campaign_page bottomless 165 200
+	(for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do import -window root "$OUT/built-$i.png"; done) &
+	load_game click 621 364
+	check floors-continue 'menu == 0 && game == 0 && health > 0 && map == "'${tower}_3'"' 90
+	xdotool key F6 sleep 2
+	tell die
+	until_world 10 'health <= 0'
+	result $? "floors-die: $WORLD"
+	restore died
+	check floors-after-death 'menu == 0 && game == 0 && health > 0 && map == "'${tower}_3'"'
+	for i in 4 5; do to_map nextmap ${tower}_$i; done
+	end_game
+	campaign_page bottomless 165 200
+	click 305 364
+	check floors-new 'menu == 0 && game == 0 && map ~ /_1$/ && map != "'${tower}_1'" && health > 0 && tick > 90' 90
+	finish
+	grep -a "floor .* made\|floor .*cannot" "$at/mods/loader.log"
+}
+
+for part in $PARTS; do part_$part; done
+[ $FAILED = 0 ] && echo "PASS, pictures and sound in $OUT" || { echo "FAIL, pictures and sound in $OUT"; exit 1; }

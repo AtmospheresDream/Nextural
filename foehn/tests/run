@@ -1,0 +1,101 @@
+#!/bin/sh
+set -eu
+GAME=${1:+$(realpath "$1")}
+cd "$(dirname "$0")/.."
+expect() {
+	want=$1
+	shift
+	code=0
+	timeout 120 "$@" || code=$?
+	[ $code -eq "$want" ] || { echo "FAIL: $* answered $code, not $want"; exit 1; }
+}
+expect 42 build/foehn build/seh.exe
+expect 5 build/foehn build/seh.exe ! 2> build/crash.log
+grep -q 'unhandled exception c0000005 at eip .* with 1, 50$' build/crash.log || { echo "FAIL: no crash report"; cat build/crash.log; exit 1; }
+expect 42 build/foehn build/kernel.exe
+expect 42 build/foehn build/dll.exe
+rm -rf build/box
+mkdir -p build/box/outside build/box/game/Data/Sub build/box/game/unix build/box/game2
+printf secret > build/box/outside/secret.txt
+printf near > build/box/game2/near.txt
+printf hello > build/box/game/Data/Sub/File.TXT
+touch build/box/game/Data/Sub/first.png build/box/game/Data/Sub/b_1.txt
+ln -s Data build/box/game/link-in
+ln -s ../outside build/box/game/link-out
+ln -s ../outside/secret.txt build/box/game/file-out
+ln -s ../outside/new.txt build/box/game/hang
+ln -s ../../part.dll build/box/game/linked.dll
+mkfifo build/box/game/pipe
+cp build/files.exe build/part.dll build/part2.dll build/box/game/
+expect 42 build/foehn build/box/game/files.exe
+[ "$(find build/box/outside build/box/game2 -type f | sort | xargs cat)" = nearsecret ] && [ "$(ls build/box | xargs)" = "game game2 outside" ] && [ ! -e /tmp/foehn-made.txt ] ||
+	{ echo "FAIL: something outside the game folder changed"; exit 1; }
+
+mkdir -p build/box/home/.config/pulse build/box/home/.cache/mesa_shader_cache
+printf secret > build/box/home/secret.txt
+printf cookie > build/box/home/.config/pulse/cookie
+cp build/fence.exe build/box/game/
+HOME=$PWD/build/box/home expect 42 build/foehn build/box/game/fence.exe
+code=0
+FOEHN_FENCE=off HOME=$PWD/build/box/home timeout 20 build/foehn build/box/game/fence.exe || code=$?
+[ $code -eq 9 ] || grep -vq landlock /sys/kernel/security/lsm || { echo "FAIL: the fence check does not see a missing fence ($code)"; exit 1; }
+mkdir build/box/bad
+build/damage build/part.dll build/box/bad
+cp build/load.exe build/box/bad/
+for f in build/box/bad/*.dll; do
+	name=${f##*/}
+	expect "${name%%-*}" build/foehn build/box/bad/load.exe "$name" 2> build/box/bad.log
+	case $name in
+	42-*) continue ;;
+	esac
+	grep -q "^foehn: cannot load .*$name: " build/box/bad.log || { echo "FAIL: no reason given for $name"; exit 1; }
+	cp "$f" "${f%.dll}.exe"
+	timeout 20 build/foehn "${f%.dll}.exe" 2> build/box/bad.log || true
+	! grep -q exception build/box/bad.log || { echo "FAIL: ${name%.dll}.exe crashed Foehn"; cat build/box/bad.log; exit 1; }
+done
+CODES=$(printf 'x\033]0;TITLE\007\033[31m\302\2331mred.dll')
+code=0
+mkdir -p build/box/shown
+cp build/load.exe build/box/shown/Zortch.exe
+XDG_STATE_HOME=$PWD/build/box/state tools/play build/box/shown "$CODES" 2> build/box/shown/play.txt || code=$?
+[ $code -eq 126 ] && grep -q 'loading x.*TITLE.*red.dll' build/box/shown/play.txt && ! LC_ALL=C grep -q "[$(printf '\001-\010\033\200-\237')]" build/box/shown/play.txt ||
+	{ echo "FAIL: tools/play passes on codes for the terminal ($code)"; cat -v build/box/shown/play.txt; exit 1; }
+if command -v script > /dev/null; then
+	CODES=$CODES script -qec 'build/foehn build/box/shown/Zortch.exe "$CODES"' /dev/null < /dev/null > build/box/shown/direct.txt || true
+	grep -q 'loading x?]0;TITLE??\[31m' build/box/shown/direct.txt && ! LC_ALL=C grep -q "[$(printf '\001-\010\033\200-\237')]" build/box/shown/direct.txt ||
+		{ echo "FAIL: Foehn passes on codes for the terminal"; cat -v build/box/shown/direct.txt; exit 1; }
+fi
+
+table() { awk -v each="$1" -v bump="$2" -v files="$3" 'BEGIN {for (i = 1; i <= 13; i++) printf "%5d s  cycle %2d  menu%d %4d MB  graphics %4d MB  %3d files  %2d threads\n", i * 140, i, 2 + i % 2, 182 + i * each + (i > 3 && i < 9) * bump, 500 - i, 14 + (files && i > 6), 11}'; }
+table 0 11 0 | awk -f tools/grown.awk > build/grown.txt || { echo "FAIL: a passing rise counts as growth"; exit 1; }
+for leak in "1 0 0" "0 0 1"; do
+	! table $leak | awk -f tools/grown.awk > build/grown.txt || { echo "FAIL: growth $leak not seen"; exit 1; }
+done
+
+rm -rf build/play
+mkdir -p build/play/tools build/play/bin
+cp tools/play build/play/tools/
+touch build/play/Zortch.exe
+printf '#!/bin/sh\nexit 2\n' > build/play/bin/make
+printf '#!/bin/sh\nprintf "%%s\\n" libc.so.6 libSDL2-2.0.so.0 libopenal.so.1 libGL.so.1 libGLX_nvidia.so.0 libGLX_mesa.so.0\n' > build/play/bin/ldconfig
+printf '#!/bin/sh\ncat > build/play/source\n! grep -q "$LACKS" build/play/source\n' > build/play/bin/g++
+printf '#!/bin/sh\n[ "$LACKS" != stdio.h ]\n' > build/play/bin/gcc
+chmod +x build/play/bin/*
+for lacks in stdio.h SDL.h gl.h; do
+	LACKS=$lacks LDCONFIG=build/play/bin/ldconfig PATH=$PWD/build/play/bin:$PATH build/play/tools/play build/play 2> build/play/log || :
+	case $lacks in stdio.h) want=gcc-multilib;; SDL.h) want=libsdl2-dev;; *) want=libgl-dev;; esac
+	[ "$(grep -c 'It needs' build/play/log)" = 1 ] && grep -q "It needs.* $want " build/play/log || { echo "FAIL: play does not say that $want is missing"; cat build/play/log; exit 1; }
+done
+
+if [ -n "$GAME" ] && [ -f build/runtime.exe ]; then
+	rm -rf build/runtime
+	mkdir build/runtime
+	cp build/runtime.exe build/runtime/
+	cp "$GAME" build/runtime/game.exe
+	expect 42 build/foehn build/runtime/runtime.exe
+	expect 3 build/foehn build/runtime/runtime.exe ! 2> build/uncaught.log
+	grep -q 'requested the Runtime to terminate' build/uncaught.log || { echo "FAIL: an uncaught throw did not end in the game's runtime"; exit 1; }
+else
+	echo "skipped C++ throw and catch: needs GAME=/path/to/Zortch.exe and clang"
+fi
+echo PASS

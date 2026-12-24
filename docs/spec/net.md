@@ -2,7 +2,7 @@
 
 The loader owns every socket. Scripts never see sockets, IP addresses, ports, DNS or HTTP. They exchange schema-checked messages with peers in a session the player chose.
 
-v1 model: **host-authoritative message passing.** Each peer runs its own copy of the map. The loader keeps the map, the mod set and the random seeds in step, and carries mod messages. What else stays in sync is up to the mods, through messages and the `zt/sync` helpers. The loader does not replicate the base game's own simulation.
+v1 model: **host-authoritative message passing.** Each peer runs its own copy of the map. The loader keeps the map, the difficulty, the mod set and the random seeds in step, and carries mod messages. On top of the same messages it runs the [co-op layer](#co-op-layer), which shares players, monsters, switches, keys, lifts and level ends. What a mod adds itself is up to the mod, through messages and the `zt/sync` helpers.
 
 Only mods with `net = host_authority` in their manifest can use `net` and `zt/sync`. For other mods these modules exist but every call raises "net not declared".
 
@@ -12,8 +12,11 @@ Only mods with `net = host_authority` in their manifest can use `net` and `zt/sy
 - A script may call `net.request_host()`. That opens a confirmation dialog; the session starts only if the player accepts. Scripts can never start a join, and never supply an address.
 - Join code: `ZT-<ipv4>:<port>-<key>`, where `<key>` is the 128-bit session key in Crockford base32 (26 characters). At most 64 characters in total. v1 accepts IPv4 literals only; there is no name resolution.
 - The host creates a fresh random session key for every session. Anyone with the key can join, so the menu shows it hidden until the player chooses to reveal or copy it.
-- The menu shows a port-forward note for hosts. The loader never uses UPnP or any other router automation.
-- Default 4 peers including the host, at most 8.
+- The menu shows a port-forward note for hosts. The loader never uses UPnP or any other router automation. It fills in the address of the network interface that leads to the internet, which it learns from the system's routing table without sending anything.
+- **Join** can paste the code from the clipboard. The player's name is up to 24 printable ASCII characters, kept in `mods/player.txt`.
+- While the game's window is not in front, the game runs no frames. The loader then serves an open session from the game's message loop, about 60 times a second, with the same step as in an open menu. The others see the player as `paused`. A joined player follows to another map when the window is in front again.
+- A connected player is told when the connection ends, why, and how to join again. The menu keeps the last code for that.
+- 4 peers including the host. The protocol has room for 8, but the menu offers no choice yet.
 
 ## Script API
 
@@ -39,7 +42,7 @@ declare net: {
 - Field order on the wire is the field names sorted by byte order, so it never depends on table iteration order.
 - `net.send` returns `false` without sending when there is no session, the name is unknown, the data does not fit the schema, or a rate limit is hit. Clients can send only to `"host"`. The host can send to one peer or `"all"`.
 - `net.on` handlers run on the main thread during the game tick, in the receiving mod's CPU budget. `from` is the sender's peer id.
-- `net.kick` works on the host only.
+- `net.kick` works on the host only. The peer is removed on the same frame, after the script returns, so writing the ban list does not use up the script's CPU budget.
 - Peer ids are small integers: the host is 1, joiners get 2-8. Names are sanitised: printable ASCII, at most 24 characters.
 
 Events (luau-api.md):
@@ -76,15 +79,15 @@ declare sync: {
 }
 ```
 
-- `sync.entity(ent, opts)` (host only) registers an entity for replication and returns its network id. `fields` is a comma list from `pos`, `ori`, `hp` (default all three). `rate` is updates per second, 1-30, default 15. On clients the loader creates a replica of the same kind and drives it from the updates. **(confirm)** a way to stop a replica's own behaviour (AI, damage); until it exists, replicas are limited to kinds that have no behaviour of their own.
+- `sync.entity(ent, opts)` (host only) registers an entity for replication and returns its network id. `fields` is a comma list from `pos`, `ori`, `hp` (default all three). `rate` is updates per second, 1-30, default 15. On clients the loader creates a replica of the same kind and drives it from the updates. **(confirm)** a way to stop a replica's own behaviour (AI, damage); until it exists, replicas are limited to kinds that have no behaviour of their own. On build 17658549 no replica is ever created: the wire format accepts lowercase kind names only, every kind in the game has capitals (`xCrate`, `xBrute`), and `sync.entity` returns `nil` for them. Widening the format needs a list of kinds that a joiner can create safely at a stranger's request.
 - Network ids are u16 values assigned by the host and reset at every map change.
 - Joiners receive a full snapshot of every registered entity and variable, then deltas. Positions are sent as three i32 in 1/16 game units; angles as u16 fractions of 360 degrees; health as f32.
 - `sync.var(name, value)`: on the host, sets a replicated variable (reliable channel) and returns it. On a client, `value` must be `nil`; it returns the current value. `sync.on_var` runs when a variable changes. At most 64 variables per mod.
-- `sync.rpc` defines a client-to-host request (counts as a message name). `sync.call` sends it from a client. The host's handler decides whether to act. Clients cannot spawn, damage or give items through the loader; only the host's scripts can.
+- `sync.rpc` defines a client-to-host request (counts as a message name). `sync.call` sends it from a client. The host's handler decides whether to act. A client's scripts cannot spawn or damage. `player.give` reaches only the local player and works on every peer.
 
 ## Transport
 
-UDP, one socket per session, bound to the interface the player chose (default: all IPv4 interfaces when hosting, an ephemeral port when joining). Non-blocking, polled once per game frame on the main thread. At most 64 datagrams are read per frame; the rest wait.
+UDP, one socket per session, bound to the interface the player chose (default: all IPv4 interfaces when hosting, an ephemeral port when joining). Non-blocking. A thread that belongs to the session empties the socket into fixed boxes, one per joined player and one for all strangers. The main thread takes datagrams from the boxes once per game frame, one from each in turn, within a time limit. What does not fit into a box is thrown away. limits.md, “Reading the socket”, has the numbers and the reasons.
 
 ### Packet layout
 
@@ -101,40 +104,78 @@ offset size field
 17     u8   map epoch
 18     u16  payload length, at most 1,100
 20     ...  payload
-20+len u64  tag: SipHash-2-4 over bytes 0 .. 20+len-1, keyed by the session key
+20+len u64  tag: HMAC-SHA256 over bytes 0 .. 20+len-1, truncated to its first 8 bytes and compared in constant time. The key is described under [Keys](#keys)
 ```
 
 - A datagram is at most 1,200 bytes. There is no fragmentation.
 - Every packet, including HELLO, carries the tag. Peers without the session key cannot produce a valid packet, and the host never answers a packet with a bad tag.
 
+### Keys
+
+HELLO, CHALLENGE, JOIN, WELCOME and REJECT are tagged with the session key. The type fixes their direction, and each answer repeats the client nonce it belongs to.
+
+DATA, ACK, PING and BYE are tagged with a key that is good for one connection, one direction and one turn of the 16-bit `seq`: the first 16 bytes of HMAC-SHA256, keyed by the session key, over
+
+```
+u8   1 from the host, 0 from the client
+u32  turn: how often seq has gone back to 0 in this direction
+u8   client nonce[16], from JOIN
+u8   host salt[16], random for each admission, from WELCOME
+```
+
+So a datagram that anybody saw on the way verifies nowhere else: not when it is sent back to its sender, not for another player, not after the player has left and joined again, and not when `seq` comes round to the same number. The receiver works out the turn from `seq` and its replay window. A newer number below the highest one seen belongs to the next turn, and an older number above it to the turn before. If the tag does not match, the receiver tries the turn after that one once. So a connection that lost more than half a turn goes on.
+
 ### Receive path
 
-In this order, with no allocation before step 4:
+The reader thread looks only at the sender's address and port and at the type byte. A joined player's datagram goes on if that player's box has room. A datagram from any other address goes on only if its type is HELLO or JOIN, the address is within its share for the frame, and the box for strangers has room. Everything else from an unknown, kicked or banned address is dropped here, before the tag is computed. The thread decodes nothing and never calls scripts. A client drops everything that does not come from the host's address and port. These drops never count towards a kick, because the sender of an unchecked datagram may be forged.
+
+The main thread then does the rest, in this order, with no allocation before step 5:
 
 1. Datagram length is at least 28 and at most 1,200.
 2. Magic and version match. Type is 1-9. Reserved flag bits are 0.
 3. `20 + payload length + 8` equals the datagram length exactly.
-4. The tag verifies (constant-time compare). Else drop silently.
-5. The source address and port match the peer's (after join). Else drop.
+4. For DATA, ACK, PING and BYE, the source address and port are those of a joined peer, whose key the next step needs. Else drop.
+5. The tag verifies (constant-time compare). Else drop silently.
 6. The session id matches. The map epoch is current or the previous one.
 7. `seq` is newer than the replay window's lowest value and not already seen (a 32-entry window per peer). Else drop.
 8. Decode the payload for the type, checking every length against the bytes left.
 
-A malformed packet is dropped. Each drop after step 4 counts against the peer as a bad packet.
+A malformed packet is dropped. Each drop after step 5 counts against the peer as a bad packet.
 
 ### Handshake
 
-1. **HELLO** (client to host), session id 0. Payload: protocol version, a 16-byte client nonce, padding so the whole datagram is at least 512 bytes.
-2. **CHALLENGE** (host to client). Payload: the host's session id and a 16-byte cookie, `HMAC-SHA256(cookie key, client address, client port, time slot)` cut to 16 bytes. The cookie key is random per session; a time slot is 10 seconds and the current and previous slot are accepted. The host keeps no state for HELLO, and CHALLENGE is always smaller than HELLO.
-3. **JOIN** (client to host). Payload: the cookie, the client nonce, the player name, the game build, the mod-set hash, and the net-schema hash (SHA-256 over every enabled mod's message and rpc definitions, in load order).
-4. **WELCOME** (host to client): the peer id, the peer list, the current map name, the map epoch, the session seed, then a snapshot. Or **REJECT** with a reason: `full`, `build`, `mods`, `schema`, `version`, `banned`, `busy`.
+1. **HELLO** (client to host), session id 0. Send the handshake version (u8, currently 3), a 16-byte client nonce and padding to at least 512 bytes per datagram. The packet header version is 1. A host rejects an incompatible handshake version with `version`.
+2. **CHALLENGE** (host to client). Send the client nonce, the session id (u32 LE), a 16-byte cookie and the host's SteamID64 (u64 LE, zero when Steam is unavailable). The host truncates `HMAC-SHA256(cookie key, client address, client port, time slot)` to 16 bytes. The cookie key is random per session. The host accepts the current and previous 10-second slots. A CHALLENGE is 72 bytes including header and tag. The client ignores one with another nonce. Only the HELLO rate limiter keeps per-source state before JOIN.
+3. **JOIN** (client to host). Send the cookie, client nonce, player name (u8 length and up to 24 bytes), game build hash, mod-set hash and net-schema hash (32 bytes each). Append the claimed SteamID64 (u64 LE), ticket length (u16 LE) and that many ticket bytes. A client with Steam requests a ticket bound to the SteamID64 in CHALLENGE and reuses it for retries. If either side lacks Steam or ticket acquisition fails, send zero for both identity and length. The ticket cap is **937 bytes**. With the longest name, JOIN uses at most 1,100 payload bytes and 1,128 datagram bytes.
+4. **WELCOME** (host to client): the client nonce, the 16-byte host salt, the peer id, the peer list, the current map name, the map epoch, the session seed, then a snapshot. Or **REJECT** with a reason: `full`, `build`, `mods`, `schema`, `version`, `banned`, `busy`. With `mods`, up to 900 bytes of text follow, one line `<id> <version>` per enabled mod of the host. The client uses them only to name the differences on screen. The host tells its player who was refused and why, at most every 5 seconds and never for a banned player.
 
-Limits on the host: at most 5 HELLO per second per source address, and at most 16 joins pending at once. Join requires an exact match of game build, mod-set hash and net-schema hash.
+The host allows at most 5 HELLO per second per source address and at most 16 pending joins. One address may join 8 times at once and after that once every 2.5 seconds. A JOIN over that gets no answer, and a later retry of the same client gets in. The host remembers the client nonces of the last 64 admitted players. A JOIN that repeats one of them is answered with `busy`, so a recorded JOIN cannot bring a player back who has left. Join requires an exact match of game build, mod-set hash and net-schema hash. The schema hash covers every enabled mod's message and RPC definitions in load order using SHA-256.
+
+After checking the cookie, the host passes a nonempty ticket and nonzero account claim to `BeginAuthSession`. A synchronous OK reserves one pending join for **5 seconds**. Retries from the same endpoint and nonce share that reservation and deadline. The host waits for Steam callback 143 (`ValidateAuthTicketResponse_t`) before checking bans or sending WELCOME or REJECT. A successful response for the claimed `m_SteamID` verifies that account. With Family Sharing, `m_OwnerSteamID` names the lender. The borrower’s `m_SteamID` remains the ban key. [Steamworks authentication and callback fields](https://partner.steamgames.com/doc/api/ISteamUser#ValidateAuthTicketResponse_t)
+
+A missing, oversized or synchronously rejected ticket, a failed validation or an expired wait uses unverified IPv4 admission. A mismatched ticket length is malformed. Once a ticket has started validation, its account claim is reserved while that join is pending or connected. Another endpoint claiming it, or the host’s own ID, uses IPv4 admission. The 16 pending slots include admitted joiners awaiting their first authenticated transport packet. Further joins receive `busy` while these slots are full.
+
+The client retries HELLO and JOIN every 500 ms. It allows 10 seconds for CHALLENGE and a fresh 15 seconds for WELCOME or REJECT. A pending client consumes no peer ID and appears in no peer list. The host calls `EndAuthSession` on failed validation, timeout, rejected admission, revocation, disconnect and shutdown, once per successful begin. A late failure for a verified peer immediately switches it to IPv4 matching and kicks it if its address is banned. This kick adds no ban. The client cancels its ticket on leave or failed join.
+
+### Kicks and bans
+
+An explicit kick, flood kick or bad-packet kick creates a ban. A normal leave, transport timeout or shutdown creates none. The host loads `mods/bans.txt` at session start and replaces it atomically after each new ban or menu removal. Clients never open it. Each line holds one record, with an unsigned decimal Unix timestamp in seconds and the full sanitised player name (including internal spaces).
+
+```text
+steam <SteamID64> <unix time> <name>
+ip <a.b.c.d> <unix time> <name>
+```
+
+A verified peer matches its SteamID64 from any address. Steam bans last until removal or capacity eviction. Unverified peers match IPv4 bans for **86,400 seconds** from the recorded time (`NXN_IP_BAN_SECONDS`). A verified kick also remembers its source IPv4 for that interval within the hosting session. Only the account key is persisted for that kick. Verified housemates can join from the same address.
+
+The host retains up to **1,024** bans. A new ban evicts the oldest IP ban first, then the oldest Steam ban if all remaining bans are account bans. Expired IP records are ignored and disappear on the next write. Blank lines, `#` comments and unknown or malformed lines retain their original bytes. The loader logs one diagnostic per load containing malformed lines and ignores those lines for matching.
+
+The file limit is **128 KiB**. An oversized file stays untouched, the host logs the condition and uses session memory until the next host session. A failed write or a rewrite that cannot fit the preserved bytes leaves the previous file intact. Replacement uses a flushed temporary file in the same directory.
 
 ### Channels
 
 - **Unreliable-sequenced:** a packet older than the newest one seen from that peer is dropped.
-- **Reliable-ordered:** the payload starts with a u16 reliable sequence. The sender resends until the packet is acknowledged through `ack` and `ack bits`, after max(100 ms, 1.5 × round-trip time). At most 64 reliable packets in flight per peer; over that, `net.send` returns `false`. A packet unacknowledged for 10 seconds drops the peer. The receiver delivers reliable packets in order and holds at most 64 out-of-order packets.
+- **Reliable-ordered:** the payload starts with a u16 reliable sequence. The sender resends until the packet is acknowledged through `ack` and `ack bits`, after max(100 ms, 1.5 × round-trip time). At most 64 reliable packets are on the way to a peer; over that, `net.send` to this peer returns `false`. A send to `"all"` fails only when no peer has room. For a peer that is behind, up to 192 more packets wait at the sender, and beyond that he is dropped, so one joiner who answers nothing cannot stop the messages to the others. A packet unacknowledged for 20 seconds drops the peer. The receiver delivers reliable packets in order and holds at most 64 out-of-order packets.
 
 ### DATA payload
 
@@ -154,9 +195,41 @@ System records (kind 5) carry map changes, seeds and peer list updates, and come
 
 The host's map decides everyone's map. When the host loads a map, it increments the map epoch, sends the map name and new seed in a reliable system record, and clients load that map through the game's map-load call (hook-points.md `map.load_named`). The name must be a base map or a map of the shared mod set; anything else ends the session on the client.
 
+The low three bits of the map seed carry the host's difficulty, 0 to 5 or 7. The value 6 means unknown, and the joiner then keeps its own. A joiner on the title screen, or one whose running difficulty differs, enters the map through the game's own `episode.start` with that difficulty. That call ends the title demo, which would otherwise go on steering the player. A joiner already in a map at the same difficulty gets the new map name and `game.state` -3, as in a normal level change.
+
+The game's level lookup returns 0 both for a name it does not know and for the first level in its list. The loader therefore accepts the first level, `e1m1`, by exact name (`NX_FIRST_MAP`). Every other base map still needs a positive index.
+
+### Co-op layer
+
+`src/loader/mod_coop.c` registers nine messages under one extra mod slot. They pass the same schema checks and rate limits as mod messages.
+
+| Message | From | Channel | Content |
+|-|-|-|-|
+| `people` | everyone, 20 times a second | unreliable | Position and one packed word: state bits, map load counter, heading, health up to 1,023. A player without a map sends only a state: loading, or in the menu. The host adds a state for a player it has not heard from, `no answer`. A dead player sends the place where he stood: his box has shrunk and rests 52 units lower. The others draw his lying body 40 units above that place, because the model sinks as it falls. The host passes everybody's entry on |
+| `meet` | host | reliable | Up to 5 monsters: id, kind, start position, full health |
+| `beasts` | host, every third step | unreliable | Up to 10 monsters: id, position and one packed word with heading, target, sleep and health |
+| `gone` | host | reliable | A monster was removed |
+| `ready` | host | reliable | All monsters of this round have been introduced |
+| `hit` | client | reliable | Damage done to a monster in the client's game |
+| `use` | everyone | reliable | Kind and start position of a switch, trigger box or key |
+| `ride` | everyone | unreliable | Path frame and direction of the lift the sender stands on, or of a key door or use door beside him |
+| `ended` | everyone | reliable | The level end was reached, with the way it ends |
+
+Rules on receive:
+
+- Every message except `people` carries the round number of the current map load. Another number is dropped.
+- A monster id is below 512. A kind must be in the fixed list in `mod_coop.c`, never any name a peer sends. A client creates at most 256 monsters per map, and only from that list.
+- `hit` must be finite and positive and is capped by the monster's health. Only the host applies it.
+- A `use` must name a kind from a fixed list and match an object of the receiver's own map within 8 units of its start position. The host checks this before it passes the use on or remembers it, and uses the start position of its own object from then on. 24 per sender per second are taken, at most 24 of one sender wait at a time, and one runs per step.
+- The host remembers up to 1,024 uses of the round, at most 4 of one object, and repeats them to a player who joins late or restarts. Repeating trigger boxes are left out. When the same object is used a fifth time, two older ones are dropped, so a switch with two positions still ends up in the right one. Uses beyond 1,024 go only to the players who are there.
+- The kinds for `use` are `xSwitch`, `xSwitchUse`, `xActivator`, `xNumPad`, `xLiftCall`, `xTargButton`, `xPathButton`, `xPathUse`, `xDoorUse`, `xDoorUseStay`, `xTrig` and `xTrigMulti`, and for keys `xItem`, `xWalkItem`, `xFixedItem` and `xKeyCard`. These are the names the running game gives its objects. `world.find("*")` shows them to any script.
+- A `ride` moves only a lift, key door or use door that exists at that place in the receiver's own map. A door that follows another player's game is not reported back until it has closed, unless its own player opens it again. Otherwise two players beside one door would keep opening it for each other.
+
+A client's game still runs its own monsters' animation and shots at the local player. The host decides position, health, target and death. The body of another player is an ordinary `xFemBrute` that is kept asleep, cannot die and is moved every step.
+
 ### Timeouts
 
-PING every second; a peer silent for 10 seconds is dropped. BYE ends a session at once.
+PING every second; a peer silent for 20 seconds is dropped, which leaves a slow computer time to load a map. BYE ends a session at once.
 
 ## Rate limits
 
@@ -167,6 +240,7 @@ Token buckets, refilled continuously:
 | Outbound per mod per peer | 60 messages/s, 8 KiB/s | 1 s worth |
 | Inbound per peer | 256 messages/s, 32 KiB/s | 1 s worth |
 | HELLO per source address (host) | 5/s | 5 |
+| JOIN per source address (host) | 1 every 2.5 s | 8 |
 
 Excess traffic is dropped. A peer over its inbound limit for 3 seconds in a row, or with more than 100 bad packets or bad messages in 10 seconds, is kicked. All receive buffers are allocated when the session starts.
 
@@ -174,11 +248,16 @@ Excess traffic is dropped. A peer over its inbound limit for 3 seconds in a row,
 
 - **Spoofing and injection:** blocked by the keyed tag, except by peers who hold the key.
 - **Reflection and amplification:** packets without the key get no answer; CHALLENGE is smaller than HELLO; HELLO is rate-limited per source.
-- **Floods:** rate limits, a fixed read count per frame, and buffers allocated up front.
-- **Replay:** sequence window per peer; session id and map epoch checks.
-- **A malicious joined peer:** can send only schema-checked messages. The host's scripts decide game state. Clients cannot spawn, damage or give through the loader.
+- **Costly messages:** a script's handlers for network messages share 2 ms per mod and frame. After that the mod's messages wait, first in the sender's own box and then at the sender, so a joiner cannot slow the host by sending what a script needs long to answer.
+- **Floods:** rate limits, a time limit per frame, a fixed box per player and one for strangers, and buffers allocated up front. A sender that fills the system's receive queue faster than the host can empty it still causes loss for everybody, because the system drops datagrams without looking at the sender. Reliable messages then arrive through resends. A host cannot prevent that from inside the game.
+- **Joining and leaving in a loop:** every join and leave is told to all players over the reliable channel. The limit per address keeps that far below what an honest player's window holds.
+- **Banned addresses:** a ban by address does not block HELLO and JOIN from it, because a verified player may share that address. Such a sender gets no more than a stranger does.
+- **Replay:** a key for each connection, direction and turn of `seq`, a sequence window per peer, and session id and map epoch checks. Somebody who only sees or repeats datagrams can neither speak for a player nor count bad packets against him.
+- **A joined peer who also sees another player's datagrams** has the session key and can read that player's nonce and salt, so he can still work out that player's keys. Without encryption v1 cannot prevent this.
+- **A malicious joined peer:** can send only schema-checked messages. The host's scripts decide game state. Through the co-op layer it can claim any position, kill monsters, press any switch and end the level, which is what a player can do anyway. It cannot name a kind, object or map outside the fixed lists. Kick it.
 - **A malicious host:** can choose the map, but only from the shared mod set or the base game; can send only schema-checked messages and well-formed system records.
-- **IP leak:** scripts never see addresses. The menu shows the host's address only to the player.
+- **Privacy.** Only the joining client receives the host identity in CHALLENGE. Only the host receives a joiner's account and ticket. The host logs each new ban with its kick reason, sanitised name, SteamID64 or `unverified`, and dotted IPv4. WELCOME and peer updates identify players by session peer id and name. Luau has no access to SteamIDs, tickets, addresses or ban records.
+- **A malicious host and the joiner's Steam ticket:** a ticket is bound to the SteamID64 that CHALLENGE names, and the joiner cannot check that this account belongs to the host he talks to. A host who also holds the join code of another session can name that session's host, pass the ticket on and enter there under the joiner's Steam account, while the ticket is fresh. A ban he earns there then falls on the joiner. Steam accepts a ticket only for the host's account or address, so the session cannot be bound into it, and v1 does not prevent this. Join only hosts you trust.
 - **Secrecy:** v1 has no encryption. The tag gives integrity, not secrecy.
 
 Fuzz targets: the receive path, each payload decoder, the schema decoder, and the join-code parser.

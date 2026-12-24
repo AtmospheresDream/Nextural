@@ -35,22 +35,25 @@ Every mod has a manifest at `mods/<mod_id>/mod.txt`. A folder without one is ign
 | `net` | no | `none` or `host_authority` | `none` | Whether the mod's scripts may use the `net` API. |
 | `memory_mb` | no | integer 1-64 | 32 | Luau memory cap for this mod. |
 | `script` | no | mod path | none | Main Luau file, under `scripts/`, ending `.luau`. |
+| `script_required` | no | `0` or `1` | `0` | `1` disables the whole mod when its script is stopped. `0` keeps the campaign, files and gameplay data (sandbox.md "Stopping a script"). |
 | `gamedata` | no | list of mod path | none | `.gd` files under `gamedata/`, applied in the order listed. |
 
-Lists can also be written on one line, separated by commas: `requires = a, b >= 1.2`. Both forms combine.
+Lists can also be written on one line, separated by commas, as in `requires = aa, bb >= 1.2`. Both forms combine.
 
 ## Value types
 
 - **id**: `[a-z][a-z0-9_]{1,31}` with no `__` anywhere. A mod id cannot start with `_`, so loader names such as `_tainted` never clash.
 - **local name** (campaign, episode and map ids): `[a-z0-9][a-z0-9_]{0,23}` with no `__`. `ending` is reserved and cannot be a map id.
-- **title**: 1-48 bytes, printable ASCII (0x20-0x7E) without `"` and `\`. Titles are passed to the game's script interpreter inside quotes, so these two characters are refused. Any other byte is an error.
+- **title**: 1-48 bytes, printable ASCII (0x20-0x7E) without `"` and `\`. Titles are passed to the game's script interpreter inside quotes, so these two characters are refused. Any other byte is an error. The game also ends a command at `;`, so the loader writes a `,` in its place in episode titles.
 - **text**: up to 512 bytes of UTF-8. The menu shows it with characters outside printable ASCII replaced by `?`.
 - **integer**: decimal, optional leading `-`, fits in 32 bits.
 - **number**: decimal with optional fraction and exponent, finite.
-- **version**: three integers joined by `.`. Compared part by part.
+- **version**: the mod's own version has exactly three unsigned decimal components in the range 0–65535. A `requires` comparison accepts one, two or three components in the same range. Omitted trailing components compare as zero, so `1` and `1.2` compare as `1.0.0` and `1.2.0` respectively.
 - **mod path**: a relative path inside the mod folder that passes every rule in vfs.md "Path rules".
 
 ## Sections
+
+The 2,000-line manifest limit bounds campaign and episode sections at parse time. Each section, its required keys, and all other manifest lines count toward that limit. A manifest can describe more than 64 campaigns or 256 episodes. The campaign registry applies those totals across enabled mods during registration. The parser caps explicit and implicit maps together at 1,024 per manifest.
 
 ### `[campaign <id>]`
 
@@ -65,7 +68,7 @@ Lists can also be written on one line, separated by commas: `requires = a, b >= 
 | Key | Required | Type | Meaning |
 |-|-|-|-|
 | `title` | yes | title | The episode name the game shows. |
-| `maps` | yes | space-separated local names | Level order. Must end with `ending`. Each other name is a map of this mod. 1-64 entries. |
+| `maps` | yes | space-separated local names | Level order. Give 1–64 real map names followed by the final `ending` marker. |
 
 An episode belongs to exactly one campaign. A map may appear in only one episode.
 

@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+die() { printf 'nx-install: %s\n' "$*" >&2; exit 1; }
+usage() { die 'Usage: nx-install install [game folder] [--dll path] [--force] | nx-install {uninstall|status} [game folder]'; }
+find_game() {
+    local steam library
+    for steam in "$HOME/.local/share/Steam" "$HOME/.steam/steam" "$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam"; do
+        [[ -f $steam/steamapps/libraryfolders.vdf ]] || continue
+        while IFS= read -r library; do
+            library=$library/steamapps/common/Zortch
+            [[ ! -f $library/Zortch.exe ]] || { printf '%s\n' "$library"; return; }
+        done < <(sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$steam/steamapps/libraryfolders.vdf")
+    done
+    return 1
+}
+
+(( $# >= 1 )) || usage
+action=$1
+shift
+if [[ $# == 0 || $1 == --* ]]; then
+    game=$(find_game) || die 'Zortch was not found in your Steam libraries. Name its folder: nx-install install "/path/to/Zortch"'
+else
+    game=$1
+    shift
+fi
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+dll="$root/wsteam.dll"
+programs=("$root"/bin/{nextural-mcp,nextural-check,foehn})
+if [[ ! -f $dll ]]; then
+    dll="$root/build/win32/loader/wsteam.dll"
+    programs=("$root"/build/tools/{nextural-mcp,nextural-check} "$root/foehn/build/foehn")
+fi
+force=0
+case $action in
+    install)
+        while (( $# )); do
+            case $1 in
+                --dll) (( $# >= 2 )) || usage; dll=$2; shift 2 ;;
+                --force) force=1; shift ;;
+                *) usage ;;
+            esac
+        done
+        ;;
+    uninstall|status) (( $# == 0 )) || usage ;;
+    *) usage ;;
+esac
+
+[[ -d $game ]] || die "Game folder not found: $game"
+game=$(cd -- "$game" && pwd)
+exe="$game/Zortch.exe"
+active="$game/wsteam.dll"
+backup="$game/wsteam_orig.dll"
+mods="$game/mods"
+helpers="$game/nextural"
+[[ -f $exe ]] || die "Zortch.exe not found in $game"
+
+file_or_absent() {
+    [[ ! -L $1 && ( ! -e $1 || -f $1 ) ]] || die "Not a regular file: $1"
+}
+
+is_nextural() {
+    local rc
+    if LC_ALL=C grep -aF -- 'nextural start-up' "$1" > /dev/null; then
+        return 0
+    else
+        rc=$?
+        (( rc == 1 )) || die "Cannot read $1"
+        return 1
+    fi
+}
+
+file_or_absent "$active"
+file_or_absent "$backup"
+
+known_build() {
+    local hash table
+    hash=$(sha256sum < "$exe") || die "Cannot hash $exe"
+    hash=${hash%% *}
+    for table in "$root"/addr/*.tbl; do
+        [[ -f $table && ${table##*/} != test.tbl ]] || continue
+        if LC_ALL=C grep -iE "^\s*exe_sha256\s*=\s*${hash}\s*$" "$table" > /dev/null; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+check_backup() {
+    if [[ -f $backup ]]; then
+        if is_nextural "$backup"; then
+            die 'wsteam_orig.dll is itself Nextural; restore the original wrapper first'
+        fi
+        if [[ -f $active ]] && ! is_nextural "$active" && ! cmp -s -- "$active" "$backup"; then
+            die 'wsteam_orig.dll differs from the current non-Nextural wsteam.dll; refusing to overwrite either'
+        fi
+    elif [[ -f $active ]] && is_nextural "$active"; then
+        die 'Nextural is installed but wsteam_orig.dll is missing; restore the original via Steam first'
+    fi
+}
+
+need_writable() {
+    [[ -w $game && -x $game ]] || die "The game folder is read-only for you: $game. Allow writing there, for example with chmod u+w, then run this again."
+}
+
+case $action in
+    install)
+        if ! known_build; then
+            (( force )) || die 'Unsupported Zortch.exe SHA-256; the game will run vanilla. Use --force to install anyway.'
+            printf 'Warning: unsupported Zortch.exe SHA-256; the game will run vanilla.\n' >&2
+        fi
+        [[ -f $dll ]] || die "Loader DLL not found: $dll. Build it first, see docs/building.md, or name it with --dll."
+        is_nextural "$dll" || die "Not a Nextural DLL: $dll"
+        check_backup
+        [[ -f $active || -f $backup ]] || die 'Original Steam wrapper is missing'
+        need_writable
+        [[ -d $mods || ( ! -e $mods && ! -L $mods ) ]] || die "Not a directory: $mods"
+        [[ ! -L $helpers && ( ! -e $helpers || -d $helpers ) ]] || die "Not a directory: $helpers"
+
+        if [[ ! -f $active ]] || ! cmp -s -- "$dll" "$active"; then
+            tmp=$(mktemp -- "$game/.nx-install.XXXXXXXX")
+            trap 'rm -f -- "$tmp"' EXIT
+            cp --preserve=mode -- "$dll" "$tmp"
+            if [[ ! -f $backup ]]; then
+                mv -nT -- "$active" "$backup"
+                [[ ! -e $active ]] || die 'Could not save original wrapper without overwriting wsteam_orig.dll'
+            fi
+            mv -fT -- "$tmp" "$active"
+        fi
+        mkdir -p -- "$mods"
+        if [[ -d $root/examples/bottomless && ! -e $mods/bottomless && ! -L $mods/bottomless ]]; then
+            cp -R -- "$root/examples/bottomless" "$mods/"
+        fi
+        if [[ -x ${programs[0]} && -x ${programs[1]} ]]; then
+            mkdir -p -- "$helpers"
+            for tool in "${programs[@]}"; do
+                [[ -x $tool ]] || continue
+                cp -- "$tool" "$helpers/.${tool##*/}.new"
+                mv -fT -- "$helpers/.${tool##*/}.new" "$helpers/${tool##*/}"
+            done
+            printf 'Mod making tools for agents: %s\n' "$helpers/nextural-mcp"
+        else
+            printf 'Mod making tools for agents not built, so not installed. Build them with: make tools\n'
+        fi
+        printf 'Nextural installed in %s\n' "$game"
+        printf 'Mods go into %s. Start the game as usual and look for MODS in the main menu.\n' "$mods"
+        ;;
+    uninstall)
+        check_backup
+        [[ ! -f $backup && ! -d $helpers ]] || need_writable
+        if [[ -d $helpers && ! -L $helpers ]]; then
+            rm -f -- "$helpers/nextural-mcp" "$helpers/nextural-check" "$helpers/foehn"
+            rmdir --ignore-fail-on-non-empty -- "$helpers"
+        fi
+        if [[ -f $backup ]]; then
+            mv -fT -- "$backup" "$active"
+            printf 'Original wsteam.dll restored; mods left in place.\n'
+        elif [[ -f $active ]]; then
+            printf 'Already vanilla; mods left in place.\n'
+        else
+            die 'Neither wsteam.dll nor wsteam_orig.dll exists'
+        fi
+        ;;
+    status)
+        if known_build; then
+            printf 'Zortch.exe: supported build\n'
+        else
+            printf 'Zortch.exe: unsupported build (vanilla mode)\n'
+        fi
+        if [[ ! -f $active ]]; then
+            printf 'wsteam.dll: missing\n'
+        elif is_nextural "$active"; then
+            printf 'wsteam.dll: Nextural installed\n'
+        else
+            printf 'wsteam.dll: vanilla (non-Nextural wrapper)\n'
+        fi
+        if [[ ! -f $backup ]]; then
+            printf 'wsteam_orig.dll: missing\n'
+        elif is_nextural "$backup"; then
+            printf 'wsteam_orig.dll: invalid (Nextural)\n'
+        elif [[ -f $active ]] && ! is_nextural "$active" && ! cmp -s -- "$active" "$backup"; then
+            printf 'wsteam_orig.dll: conflicts with current wrapper\n'
+        else
+            printf 'wsteam_orig.dll: original wrapper backup present\n'
+        fi
+        if [[ -d $mods ]]; then
+            printf 'mods/: present\n'
+        else
+            printf 'mods/: missing or not a directory\n'
+        fi
+        if [[ -x "$helpers/nextural-mcp" ]]; then
+            printf 'nextural/: mod making tools present\n'
+        else
+            printf 'nextural/: no mod making tools\n'
+        fi
+        ;;
+esac

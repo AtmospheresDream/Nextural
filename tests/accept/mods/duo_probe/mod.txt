@@ -1,0 +1,8 @@
+format = 1
+id = duo_probe
+title = duo_probe
+version = 1.0.0
+scope = global
+memory_mb = 4
+script = scripts/main.luau
+net = host_authority

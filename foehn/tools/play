@@ -1,0 +1,53 @@
+#!/bin/bash
+set -u
+[ $# -ge 1 ] || { echo "usage: play GAME_FOLDER [game arguments]" >&2; exit 2; }
+HERE=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
+GAME=$1
+shift
+[ -d "$GAME" ] && GAME=$GAME/Zortch.exe
+[ -f "$GAME" ] || { echo "There is no Zortch.exe in ${GAME%/*}. Give the folder the game is installed in." >&2; exit 2; }
+
+MISSING=0
+need() {
+	LC_ALL=C ${LDCONFIG:-/sbin/ldconfig} -p | awk -v name="$1" '$1 == name && !/x86-64|x32|AArch64/ {found = 1} END {exit !found}' && return
+	[ $MISSING = 1 ] || echo "The game is a 32-bit program, and these 32-bit libraries are not installed:" >&2
+	MISSING=1
+	printf '  %-22s %s\n    Debian, Ubuntu: %s   Arch: %s   Fedora: %s\n' "$1" "$2" "$3" "$4" "$5" >&2
+}
+need libc.so.6 "the C library" libc6:i386 lib32-glibc glibc.i686
+need libSDL2-2.0.so.0 "window, mouse, keyboard and gamepad" libsdl2-2.0-0:i386 lib32-sdl2 SDL2.i686
+need libopenal.so.1 "sound" libopenal1:i386 lib32-openal openal-soft.i686
+need libGL.so.1 "graphics" libgl1:i386 lib32-libglvnd libglvnd-glx.i686
+if [ -e /proc/driver/nvidia/version ] && [ "$(prime-select query 2>/dev/null)" != intel ]; then
+	VERSION=$(awk '/^NVRM/ {for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.[0-9]+/) {split($i, v, "."); print v[1]; exit}}' /proc/driver/nvidia/version)
+	need libGLX_nvidia.so.0 "the NVIDIA driver" "libnvidia-gl-$VERSION:i386" lib32-nvidia-utils xorg-x11-drv-nvidia-libs.i686
+else
+	need libGLX_mesa.so.0 "the graphics driver" "libglx-mesa0:i386 libgl1-mesa-dri:i386" lib32-mesa mesa-libGL.i686
+fi
+if [ $MISSING = 1 ]; then
+	echo "On Debian and Ubuntu, run this first if you have never installed a 32-bit package: sudo dpkg --add-architecture i386 && sudo apt update" >&2
+	exit 1
+fi
+
+FOEHN=$HERE/bin/foehn
+if [ ! -x "$FOEHN" ]; then
+	FOEHN=$HERE/build/foehn
+	make -s -C "$HERE" build/foehn || [ -x "$FOEHN" ] || {
+		builds() { printf '%s\n' "$1" | "${@:2}" -idirafter /usr/include/x86_64-linux-gnu - -o /dev/null 2>/dev/null; }
+		echo "Foehn did not build." >&2
+		{ builds $'#include <stdio.h>\nint main(void) {}' gcc -m32 -x c && builds 'int i;' g++ -m32 -c -x c++; } || echo "It needs gcc and g++ with 32-bit support. Debian, Ubuntu: g++ gcc-multilib   Arch: gcc lib32-gcc-libs   Fedora: gcc-c++ glibc-devel.i686 libgcc.i686" >&2
+		builds '#include <SDL2/SDL.h>' g++ -E -x c++ || echo "It needs the SDL2 headers. Debian, Ubuntu: libsdl2-dev   Arch: sdl2   Fedora: SDL2-devel" >&2
+		builds '#include <GL/gl.h>' g++ -E -x c++ || echo "It needs the OpenGL headers. Debian, Ubuntu: libgl-dev   Arch: libglvnd   Fedora: libglvnd-devel" >&2
+		exit 1
+	}
+fi
+LOG=${XDG_STATE_HOME:-$HOME/.local/state}/foehn/last.log
+mkdir -p "${LOG%/*}"
+"$FOEHN" "$GAME" "$@" > "$LOG" 2>&1
+CODE=$?
+[ $CODE = 0 ] && exit 0
+{
+	echo "The game stopped with status $CODE. The end of $LOG:"
+	tail -n 15 "$LOG" | cat -v
+} >&2
+exit $CODE

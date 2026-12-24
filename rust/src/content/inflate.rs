@@ -1,0 +1,311 @@
+use super::{Error, Result};
+
+const FAST: u32 = 10;
+const LENGTHS: [(u16, u8); 29] = [
+    (3, 0),
+    (4, 0),
+    (5, 0),
+    (6, 0),
+    (7, 0),
+    (8, 0),
+    (9, 0),
+    (10, 0),
+    (11, 1),
+    (13, 1),
+    (15, 1),
+    (17, 1),
+    (19, 2),
+    (23, 2),
+    (27, 2),
+    (31, 2),
+    (35, 3),
+    (43, 3),
+    (51, 3),
+    (59, 3),
+    (67, 4),
+    (83, 4),
+    (99, 4),
+    (115, 4),
+    (131, 5),
+    (163, 5),
+    (195, 5),
+    (227, 5),
+    (258, 0),
+];
+const ORDER: [usize; 19] = [
+    16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+];
+
+struct Bits<'a> {
+    data: &'a [u8],
+    hold: u64,
+    count: u32,
+    beyond: u32,
+}
+
+impl Bits<'_> {
+    fn fill(&mut self) {
+        while self.count <= 56 {
+            let byte = match self.data.split_first() {
+                Some((&byte, rest)) => {
+                    self.data = rest;
+                    byte
+                }
+                None => {
+                    self.beyond = self.beyond.saturating_add(8);
+                    0
+                }
+            };
+            self.hold |= u64::from(byte) << self.count;
+            self.count = self.count.saturating_add(8);
+        }
+    }
+
+    fn drop(&mut self, n: u32) {
+        self.hold >>= n;
+        self.count = self.count.saturating_sub(n);
+    }
+
+    fn held(&mut self, n: u32) -> u32 {
+        let value = self.hold as u32 & !(u32::MAX << n);
+        self.drop(n);
+        value
+    }
+
+    fn take(&mut self, n: u32) -> Result<u32> {
+        self.fill();
+        let value = self.held(n);
+        self.real()?;
+        Ok(value)
+    }
+
+    fn real(&self) -> Result {
+        if self.count >= self.beyond {
+            Ok(())
+        } else {
+            Err(Error::Frame)
+        }
+    }
+}
+
+struct Codes {
+    fast: [u16; 1 << FAST],
+    first: [u32; 16],
+    count: [u32; 16],
+    start: [u32; 16],
+    symbols: [u16; 288],
+}
+
+impl Codes {
+    fn new(lengths: &[u8]) -> Option<Self> {
+        let mut codes = Self {
+            fast: [0; 1 << FAST],
+            first: [0; 16],
+            count: [0; 16],
+            start: [0; 16],
+            symbols: [0; 288],
+        };
+        for &length in lengths.iter().filter(|n| **n != 0) {
+            let count = codes.count.get_mut(usize::from(length))?;
+            *count = count.checked_add(1)?;
+        }
+        let (mut code, mut start) = (0u32, 0u32);
+        for length in 1..16usize {
+            code <<= 1;
+            *codes.first.get_mut(length)? = code;
+            *codes.start.get_mut(length)? = start;
+            let count = *codes.count.get(length)?;
+            code = code.checked_add(count)?;
+            start = start.checked_add(count)?;
+            if code > 1 << length {
+                return None;
+            }
+        }
+        let mut used = [0u32; 16];
+        for (symbol, &length) in lengths.iter().enumerate().filter(|(_, n)| **n != 0) {
+            let at = usize::from(length);
+            let rank = used.get_mut(at)?;
+            let place = codes.start.get(at)?.checked_add(*rank)?;
+            let code = codes.first.get(at)?.checked_add(*rank)?;
+            *rank = rank.checked_add(1)?;
+            *codes.symbols.get_mut(place as usize)? = symbol as u16;
+            if u32::from(length) <= FAST {
+                let from = code
+                    .reverse_bits()
+                    .checked_shr(32u32.checked_sub(length.into())?)?;
+                for slot in codes
+                    .fast
+                    .iter_mut()
+                    .skip(from as usize)
+                    .step_by(1 << length)
+                {
+                    *slot = (symbol as u16) << 4 | u16::from(length);
+                }
+            }
+        }
+        Some(codes)
+    }
+
+    fn next(&self, bits: &mut Bits<'_>) -> Result<u16> {
+        let index = bits.hold as usize & !(usize::MAX << FAST);
+        let fast = self.fast.get(index).copied().unwrap_or_default();
+        if fast != 0 {
+            bits.drop(u32::from(fast & 15));
+            return Ok(fast >> 4);
+        }
+        let mut code = 0u32;
+        for length in 1..16u32 {
+            code = code << 1 | (bits.hold >> length.saturating_sub(1)) as u32 & 1;
+            let at = length as usize;
+            let rank = |of: &[u32; 16]| of.get(at).copied().ok_or(Error::Frame);
+            if let Some(rank_in) = code.checked_sub(rank(&self.first)?)
+                && rank_in < rank(&self.count)?
+            {
+                bits.drop(length);
+                let place = rank(&self.start)?.saturating_add(rank_in);
+                return self
+                    .symbols
+                    .get(place as usize)
+                    .copied()
+                    .ok_or(Error::Frame);
+            }
+        }
+        Err(Error::Frame)
+    }
+}
+
+fn fixed() -> Option<(Codes, Codes)> {
+    let mut lengths = [8u8; 288];
+    lengths.get_mut(144..256)?.fill(9);
+    lengths.get_mut(256..280)?.fill(7);
+    Some((Codes::new(&lengths)?, Codes::new(&[5; 32])?))
+}
+
+fn dynamic(bits: &mut Bits<'_>) -> Result<(Codes, Codes)> {
+    let literals = bits.take(5)?.saturating_add(257) as usize;
+    let distances = bits.take(5)?.saturating_add(1) as usize;
+    let given = bits.take(4)?.saturating_add(4) as usize;
+    let total = literals.saturating_add(distances);
+    let mut short = [0u8; 19];
+    for &at in ORDER.iter().take(given) {
+        *short.get_mut(at).ok_or(Error::Frame)? = bits.take(3)? as u8;
+    }
+    let short = Codes::new(&short).ok_or(Error::Frame)?;
+    let mut lengths = Vec::with_capacity(total);
+    while lengths.len() < total {
+        bits.fill();
+        let symbol = short.next(bits)?;
+        let (value, run) = match symbol {
+            16 => (
+                *lengths.last().ok_or(Error::Frame)?,
+                bits.held(2).saturating_add(3),
+            ),
+            17 => (0, bits.held(3).saturating_add(3)),
+            18 => (0, bits.held(7).saturating_add(11)),
+            _ => (symbol as u8, 1),
+        };
+        bits.real()?;
+        lengths.resize(lengths.len().saturating_add(run as usize), value);
+    }
+    if lengths.len() != total {
+        return Err(Error::Frame);
+    }
+    let (first, second) = lengths.split_at_checked(literals).ok_or(Error::Frame)?;
+    Codes::new(first)
+        .zip(Codes::new(second))
+        .ok_or(Error::Frame)
+}
+
+fn block(bits: &mut Bits<'_>, codes: &(Codes, Codes), done: &mut u64, size: u64) -> Result {
+    let (literals, distances) = codes;
+    loop {
+        bits.fill();
+        match literals.next(bits)? {
+            0..256 => *done = done.saturating_add(1),
+            256 => return bits.real(),
+            symbol => {
+                let &(base, extra) = LENGTHS
+                    .get(usize::from(symbol).saturating_sub(257))
+                    .ok_or(Error::Frame)?;
+                let length = u32::from(base).saturating_add(bits.held(extra.into()));
+                let slot = u32::from(distances.next(bits)?);
+                let extra = (slot >> 1).saturating_sub(1);
+                if slot > 29 {
+                    return Err(Error::Frame);
+                }
+                let base = if slot < 4 {
+                    slot
+                } else {
+                    (2 | slot & 1) << extra
+                };
+                let distance = base.saturating_add(bits.held(extra)).saturating_add(1);
+                if u64::from(distance) > *done {
+                    return Err(Error::Frame);
+                }
+                *done = done.saturating_add(length.into());
+            }
+        }
+        if *done > size {
+            return Err(Error::Frame);
+        }
+        bits.real()?;
+    }
+}
+
+pub(super) fn zlib(data: &[u8], size: u64) -> Result {
+    let (&[method, flags], data) = data.split_first_chunk().ok_or(Error::Frame)?;
+    if method & 15 != 8
+        || method >> 4 > 7
+        || flags & 32 != 0
+        || !u16::from_be_bytes([method, flags]).is_multiple_of(31)
+    {
+        return Err(Error::Frame);
+    }
+    let bits = &mut Bits {
+        data,
+        hold: 0,
+        count: 0,
+        beyond: 0,
+    };
+    let fixed = fixed().ok_or(Error::Frame)?;
+    let mut done = 0;
+    loop {
+        let last = bits.take(1)? == 1;
+        match bits.take(2)? {
+            0 => {
+                bits.held(bits.count & 7);
+                let length = bits.take(16)?;
+                if bits.take(16)? != length ^ 0xffff {
+                    return Err(Error::Frame);
+                }
+                done = u64::from(length).saturating_add(done);
+                let held = bits.count.saturating_sub(bits.beyond) >> 3;
+                let inside = length.min(held);
+                for _ in 0..inside {
+                    bits.held(8);
+                }
+                if inside < length {
+                    let rest = length.saturating_sub(inside) as usize;
+                    bits.data = bits.data.get(rest..).ok_or(Error::Frame)?;
+                }
+            }
+            1 => block(bits, &fixed, &mut done, size)?,
+            2 => {
+                let codes = dynamic(bits)?;
+                block(bits, &codes, &mut done, size)?;
+            }
+            _ => return Err(Error::Frame),
+        }
+        if done > size {
+            return Err(Error::Frame);
+        }
+        if last {
+            break;
+        }
+    }
+    if done == size {
+        Ok(())
+    } else {
+        Err(Error::Frame)
+    }
+}

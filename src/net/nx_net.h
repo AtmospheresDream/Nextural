@@ -1,0 +1,235 @@
+#ifndef NX_NET_H
+#define NX_NET_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define NX_NET_DEFAULT_PORT 27960
+#define NX_NET_PEERS_DEFAULT 4
+#define NX_NET_PEERS_MAX 8
+#define NX_NET_DGRAM_MAX 1200
+#define NX_NET_PAYLOAD_MAX 1100
+#define NX_NET_MSG_MAX 1024
+#define NX_NET_FIELDS_MAX 32
+#define NX_NET_NAMES_PER_MOD 16
+#define NX_NET_NAME_MAX 32
+#define NX_NET_STR_MAX 128
+#define NX_NET_PEER_NAME_MAX 24
+#define NX_NET_VARS_PER_MOD 64
+#define NX_NET_ENTITIES_MAX 1024
+#define NX_NET_KIND_MAX 32
+#define NX_NET_MAP_MAX 96
+#define NX_NET_MODS_MAX 256
+#define NX_NET_KEY_LEN 16
+#define NX_NET_HASH_LEN 32
+#define NX_NET_JOIN_CODE_MAX 64
+#define NX_NET_MODS_TEXT_MAX 900
+
+#define NX_NET_BANS_PATH "mods/bans.txt"
+#define NXN_BANS 1024
+#define NXN_BAN_FILE_MAX (128u * 1024u)
+#define NXN_IP_BAN_SECONDS 86400u
+
+#define NX_NET_TO_ALL 0
+#define NX_NET_HOST_ID 1
+
+#define NX_NET_SYNC_POS 1u
+#define NX_NET_SYNC_ORI 2u
+#define NX_NET_SYNC_HP 4u
+#define NX_NET_SYNC_ALL 7u
+
+typedef struct nx_net nx_net;
+
+typedef enum nx_net_state {
+    NX_NET_NONE = 0,
+    NX_NET_HOSTING,
+    NX_NET_JOINING,
+    NX_NET_JOINED
+} nx_net_state;
+
+typedef enum nx_net_type {
+    NX_NET_BOOL = 0,
+    NX_NET_U8,
+    NX_NET_U16,
+    NX_NET_U32,
+    NX_NET_I32,
+    NX_NET_F32,
+    NX_NET_STR,
+    NX_NET_VEC3
+} nx_net_type;
+
+typedef enum nx_net_err {
+    NX_NET_OK = 0,
+    NX_NET_E_ARG = -1,
+    NX_NET_E_STATE = -2,
+    NX_NET_E_MOD = -3,
+    NX_NET_E_NAME = -4,
+    NX_NET_E_DUP = -5,
+    NX_NET_E_FULL = -6,
+    NX_NET_E_FIELD = -7,
+    NX_NET_E_SOCKET = -8,
+    NX_NET_E_CODE = -9,
+    NX_NET_E_NOMEM = -10
+} nx_net_err;
+
+typedef struct nx_net_field {
+    const char *name;
+    nx_net_type type;
+} nx_net_field;
+
+typedef struct nx_net_msg_info {
+    const char *name;
+    int nfields;
+    const nx_net_field *fields;
+    int reliable;
+    int rpc;
+} nx_net_msg_info;
+
+typedef struct nx_net_value {
+    double num;
+    double vec[3];
+    const char *str;
+    size_t len;
+} nx_net_value;
+
+typedef enum nx_net_var_type {
+    NX_NET_VAR_NONE = 0,
+    NX_NET_VAR_BOOL,
+    NX_NET_VAR_NUM,
+    NX_NET_VAR_STR
+} nx_net_var_type;
+
+typedef struct nx_net_var {
+    nx_net_var_type type;
+    double num;
+    size_t len;
+    char str[NX_NET_STR_MAX + 1];
+} nx_net_var;
+
+typedef struct nx_net_entity {
+    float pos[3];
+    float ori[3];
+    float hp;
+} nx_net_entity;
+
+typedef struct nx_net_peer {
+    int id;
+    char name[NX_NET_PEER_NAME_MAX + 1];
+    int ping;
+} nx_net_peer;
+
+typedef enum nx_net_ban_kind { NX_NET_BAN_IP, NX_NET_BAN_STEAM } nx_net_ban_kind;
+
+typedef struct nx_net_ban {
+    int index;
+    nx_net_ban_kind kind;
+    uint64_t time;
+    char name[NX_NET_PEER_NAME_MAX + 1];
+} nx_net_ban;
+
+typedef struct nx_net_stats {
+    uint64_t rx;
+    uint64_t tx;
+    uint64_t drop_size;
+    uint64_t drop_header;
+    uint64_t drop_length;
+    uint64_t drop_tag;
+    uint64_t drop_source;
+    uint64_t drop_session;
+    uint64_t drop_replay;
+    uint64_t drop_decode;
+    uint64_t drop_rate;
+    uint64_t drop_hello_rate;
+    uint64_t bad_messages;
+    uint64_t kicks;
+} nx_net_stats;
+
+typedef struct nx_net_callbacks {
+    void *user;
+    void (*session_start)(void *user, int is_host);
+    void (*session_end)(void *user, const char *reason);
+    void (*peer_join)(void *user, int peer, const char *name);
+    void (*peer_leave)(void *user, int peer, const char *reason);
+    void (*message)(void *user, int mod, int msg, int from, const nx_net_value *vals, int nvals);
+    int (*map_allowed)(void *user, const char *map);
+    void (*map_change)(void *user, const char *map, int epoch, uint64_t seed);
+    void (*var_changed)(void *user, int mod, const char *name, const nx_net_var *value);
+    void (*entity_spawn)(void *user, int mod, int netid, const char *kind, unsigned fields,
+                         const nx_net_entity *state);
+    void (*entity_update)(void *user, int netid, unsigned fields, const nx_net_entity *state);
+    void (*entity_remove)(void *user, int netid);
+    void (*host_log)(void *user, const char *line);
+    void (*refused)(void *user, const char *name, const char *reason);
+    int (*ready)(void *user, int mod);
+} nx_net_callbacks;
+
+typedef struct nx_net_config {
+    int nmods;
+    const char *const *mod_ids;
+    const unsigned char *mod_net;
+    uint8_t game_build[NX_NET_HASH_LEN];
+    uint8_t mod_set_hash[NX_NET_HASH_LEN];
+    int max_peers;
+    nx_net_callbacks cb;
+    const char *bans_path;
+    const char *mods_text;
+} nx_net_config;
+
+nx_net *nx_net_create(const nx_net_config *cfg);
+void nx_net_destroy(nx_net *n);
+
+int nx_net_define(nx_net *n, int mod, const char *name, const nx_net_field *fields, int nfields,
+                  int reliable, int rpc);
+int nx_net_find(const nx_net *n, int mod, const char *name);
+int nx_net_msg_info_get(const nx_net *n, int mod, int msg, nx_net_msg_info *out);
+void nx_net_schema_hash(const nx_net *n, uint8_t out[NX_NET_HASH_LEN]);
+
+int nx_net_join_code_parse(const char *code, size_t len, uint32_t *ip, uint16_t *port,
+                           uint8_t key[NX_NET_KEY_LEN]);
+int nx_net_join_code_format(uint32_t ip, uint16_t port, const uint8_t key[NX_NET_KEY_LEN],
+                            char out[NX_NET_JOIN_CODE_MAX + 1]);
+
+int nx_net_host(nx_net *n, uint32_t bind_ip, uint16_t port, const char *name, const char *map,
+                uint64_t now);
+int nx_net_join(nx_net *n, uint32_t bind_ip, uint32_t host_ip, uint16_t host_port,
+                const uint8_t key[NX_NET_KEY_LEN], const char *name, uint64_t now);
+int nx_net_session_key(const nx_net *n, uint8_t key[NX_NET_KEY_LEN]);
+int nx_net_local_port(const nx_net *n);
+void nx_net_leave(nx_net *n);
+int nx_net_kick(nx_net *n, int peer);
+int nx_net_bans(const nx_net *n, nx_net_ban *out, int max);
+int nx_net_remove_ban(nx_net *n, int index);
+
+void nx_net_poll(nx_net *n, uint64_t now);
+void nx_net_flush(nx_net *n);
+
+nx_net_state nx_net_state_get(const nx_net *n);
+int nx_net_is_host(const nx_net *n);
+int nx_net_self(const nx_net *n);
+int nx_net_peers(const nx_net *n, nx_net_peer *out, int max);
+void nx_net_stats_get(const nx_net *n, nx_net_stats *out);
+
+int nx_net_send(nx_net *n, int mod, int to, int msg, const nx_net_value *vals, int nvals);
+int nx_net_map_change(nx_net *n, const char *map, uint64_t seed);
+
+int nx_net_var_set(nx_net *n, int mod, const char *name, const nx_net_var *value);
+int nx_net_var_get(const nx_net *n, int mod, const char *name, nx_net_var *out);
+int nx_net_entity_add(nx_net *n, int mod, const char *kind, unsigned fields, int rate,
+                      const nx_net_entity *state);
+int nx_net_entity_update(nx_net *n, int netid, const nx_net_entity *state);
+int nx_net_entity_remove(nx_net *n, int netid);
+
+uint64_t nx_net_now_ms(void);
+uint32_t nx_net_own_ip(void);
+const char *nx_net_host_mods(const nx_net *n);
+int nx_net_random(void *buf, size_t len);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

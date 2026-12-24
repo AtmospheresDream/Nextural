@@ -1,0 +1,52 @@
+#!/bin/bash
+set -u
+[ $# -ge 1 ] || { echo "usage: measure GAME_FOLDER [rounds] [seconds] (WINE and WINEPREFIX name the Wine to compare with, W and H the picture size)" >&2; exit 2; }
+. "$(dirname "$0")/stage.sh"
+. "$HERE/tools/variants.sh"
+GAME=$(realpath "$1")
+ROUNDS=${2:-3}
+SECS=${3:-20}
+W=${W:-640}
+H=${H:-480}
+COPY=$(dirname "$GAME")/measure
+export ALSOFT_DRIVERS=null WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml,winepulse.drv,winealsa.drv,wineoss.drv=;winemenubuilder.exe=d"
+unset FOEHN_TRACE
+make_variant "$COPY"
+open_stage "$HERE/build/measure"
+trap close_stage EXIT
+cd "$COPY" || exit 2
+
+total() {
+	local file=$1 p
+	shift
+	for p in "$@"; do cat /proc/$p/$file 2>/dev/null; done
+}
+work() { total stat "$@" | awk '{sub(/.*\) /, ""); sum += $12 + $13} END {print sum * 10}'; }
+processes() {
+	local p
+	for p in $(pgrep -U $UID); do
+		tr '\0' '\n' 2>/dev/null < /proc/$p/environ | grep -qx "MEASURE=$$" && readlink /proc/$p/exe | grep -qE '/(wine|foehn)' && echo $p
+	done
+}
+measure() {
+	local name=$1 times counted before after pids
+	shift
+	printf 'SETWINPOS 128 96\nSETSCREEN %d %d 0\nSETMUTE 1\nVSYNC 0\n' $W $H > settings.conf
+	times=$(MEASURE=$$ nice -n 19 "$HERE/build/frames" $W $H 0 "$@" 2> "$OUT/$name.log" 9>&-)
+	pids=$(processes)
+	renice -n 19 -p $pids > /dev/null
+	sleep 2
+	before=$(work $pids)
+	counted=$("$HERE/build/frames" $W $H $SECS)
+	after=$(work $pids)
+	shot $name
+	echo "$name $times $counted $SECS $((after - before)) $(total smaps_rollup $pids | awk '/^Pss:/ {sum += $2} END {print int(sum / 1024)}') $(cut -d' ' -f1 /proc/loadavg)" |
+		awk '{printf "%-6s window %5.1f s, menu %5.1f s, %5.1f frames a second, longest gap %4d ms, %5.1f ms of processor time a frame, %4d MB, load %s\n",
+			$1, $3, $4, $5 / $7, $6, $8 / ($5 ? $5 : 1), $9, $10}'
+	if [ $name = wine ]; then "${WINE%/*}/wineserver" -k; else "$HERE/tools/stop" foehn "${times%% *}"; fi
+	sleep 3
+}
+for ((round = 0; round < ROUNDS; round++)); do
+	measure foehn "$HERE/build/foehn" Zortch.exe
+	[ -z "${WINE:-}" ] || measure wine "$WINE" Zortch.exe
+done

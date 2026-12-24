@@ -1,0 +1,133 @@
+#ifndef NX_STATE_H
+#define NX_STATE_H
+
+#include "nx_loader.h"
+#include "nx_engine.h"
+#define nx_mod_campaign nx_manifest_campaign
+#define nx_mod_net nx_manifest_net
+#include "../mods/nx_mods.h"
+#undef nx_mod_campaign
+#undef nx_mod_net
+#include "../campaign/nx_campaign.h"
+#include "../content/nx_content.h"
+#include "../gamedata/nx_gamedata.h"
+
+#define NX_COUNT(a) (sizeof(a) / sizeof((a)[0]))
+#define NX_EPISODE_FILE "nxep.script"
+#define NX_FILE_UNUSED 2
+typedef struct nx_runtime {
+    nx_ctx *ctx;
+    char directory[4096];
+    nx_mod_set set;
+    nx_vfs_index *index;
+    nx_registry *registry;
+    char hash[65], notice[256], map[241];
+    char *episodes;
+    size_t episode_bytes;
+    int active_slot, restart, host_prompt;
+    char warnings[NX_MODS_DISCOVERY_MAX][1024];
+    unsigned warned[NX_MODS_DISCOVERY_MAX];
+    size_t gameplay_conflicts[NX_MODS_DISCOVERY_MAX];
+    char skipped[16][200];
+    size_t skipped_count;
+    int list_damaged;
+    unsigned char *admitted;
+    int set_changed, trace_vfs;
+    unsigned map_generation;
+    nx_luau *host;
+    nx_game_api api;
+} nx_runtime;
+
+extern nx_runtime nx;
+nx_mod_error nx_mod_discover_trace(nx_mod_set *, const char *, int32_t, nx_mod_log_fn, void *, int *);
+nx_mod_error nx_mod_active_write_trace(const char *, const nx_mod_active *, int);
+nx_mod_record *nx_slot(int slot);
+void nx_notice(const char *s);
+void nx_warn(int slot, const char *fmt, ...)
+#ifdef __GNUC__
+    __attribute__((format(printf, 2, 3)))
+#endif
+    ;
+void nx_warn_again(void);
+int nx_active_save(const nx_mod_active *active);
+void nx_stop_mod(nx_mod_record *m, const char *reason);
+int nx_checked_read(const nx_vfs_entry *e, size_t max, unsigned char **buf, size_t *len);
+int nx_mod_read(void *ctx, int slot, const char *path, size_t max, unsigned char **buf,
+                size_t *len);
+int nx_asset_read(const char *path, size_t size, unsigned char **buf, size_t *len);
+int nx_map_present(const char *map);
+int nx_floor_enter(char *name, size_t cap);
+int nx_floor_read(const char *path, unsigned char **buf, size_t *len);
+void nx_floor_say(void);
+void nx_floor_choose(void);
+void nx_show_now(const char *s);
+void nx_floors_free(void);
+int nx_vfs_trace_first(const char *path, size_t len, uint8_t hook);
+void nx_trace_loose_open(const char *path, const char *mode, int present);
+int nx_campaign_branch(int mod, const char *name);
+void nx_campaign_map(const char *name);
+void nx_campaign_script(void);
+void nx_campaign_script_opened(void);
+void nx_campaign_menu_ready(void);
+nx_save_context nx_save_current(void);
+const char *nx_refused_file(const char *path, int writing);
+void nx_gamedata_map(void);
+int nx_gamedata_beast(const char *name);
+int nx_refresh_hash(void);
+void nx_conflicts(void);
+void nx_conflicts_archives_ready(void);
+void nx_check_maps(void);
+unsigned nx_base_file(void *ctx, const char *path);
+int nx_early_kept(const char *path);
+void nx_scripts_scope(void);
+void nx_event(nx_luau_event_kind kind, const char *str, double num, int flag);
+void nx_scripts_status(void);
+int nx_script_stopped(int slot);
+void nx_images_release(void);
+void nx_title_fit(const char *title, const int32_t screen[2], char out[49]);
+void nx_scripts_report(void);
+void nx_store_live(int load);
+void nx_slot_written(int slot);
+int nx_slot_allowed(int slot);
+void nx_slot_stores(int slot);
+void nx_store_new_run(int slot);
+const nx_luau_net_api *nx_session_api(void);
+const char *nx_session_host(const char *bind_ip, const char *public_ip, unsigned port);
+char *nx_session_name(void);
+const char *nx_session_note(void);
+size_t nx_session_players(nx_luau_net_peer *out, size_t cap);
+void nx_session_kick(uint32_t id);
+int nx_session_join(const char *code);
+void nx_session_leave(void);
+void nx_session_quit(void);
+int nx_session_code(char out[65]);
+void nx_session_map(void);
+int nx_session_waits(void);
+void nx_session_idle(void);
+void nx_steps_background(void);
+void nx_coop_draw(void);
+int nx_coop_person(uint32_t ent, double *hp);
+size_t nx_coop_people(nx_game_ent *out, size_t cap);
+int nx_session_state(void);
+int nx_session_bans(char names[][96], int indices[], int start, int cap);
+int nx_session_unban(int index);
+int nx_map_allowed(const char *name);
+#define NX_FIRST_MAP "e1m1"
+int nx_file_read(const char *path, size_t cap, unsigned char **data, size_t *len);
+size_t nx_file_head(const char *path, void *out, size_t cap);
+int nx_file_write(const char *path, const void *data, size_t len, int append);
+extern const nx_save_io nx_file_io;
+int nx_file_unlinked(const char *path);
+uint64_t nx_file_stamp(const char *path);
+int nx_loose_writable(const char *path);
+int nx_slot_path(int slot, char out[241]);
+int nx_archive_read(const char *path, unsigned char **buf, size_t *len);
+#ifdef _WIN32
+void nx_test_run_open(void);
+void nx_test_run_menu(void);
+void nx_test_run_frame(void);
+void nx_textures_refresh(void);
+void nx_early_refresh(void);
+void *nx_save_open(nx_fn orig, const char *path, const char *mode, int share);
+#endif
+#endif

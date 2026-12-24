@@ -1,0 +1,7 @@
+format = 1
+id = horde_coop
+title = Horde Co-op
+version = 1.1.0
+description = Survive twelve waves of brutes together. Host or join a game under Multiplayer first.
+net = host_authority
+script = scripts/main.luau

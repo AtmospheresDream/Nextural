@@ -1,0 +1,27 @@
+# Test address table for the loader unit tests and the Wine test.
+# Every address points into the victim code block that the tests map at 0x30000000.
+format = 1
+build = 9001
+exe_sha256 = 4d8f549e1cf9d19fd1f00083ea15ab334f40d79440ef1056572ff30bbfc942d4
+
+hook = fs.open_read detour 0x30000000 cdecl 8 6 16 e73c2183f18284b54749d29a006073eb9f885ec8447122a88e177f36d22adc10
+hook = save.path detour 0x30000020 stdcall 8 6 16 45ded724a95cfed59c65839a522248998dfe7effb9b694173efa1f1f622d3be8
+hook = map.load_begin detour 0x30000040 thiscall 8 5 16 f60770eab13d6faa7615da8b112573b1cd87f200db77cbe4a6e4b9a45d23e09a
+hook = menu.frame detour 0x30000060 fastcall 12 5 16 3dbaca90a5f344f179443599017241d433b59ccec982d016e6a8e0fa5bd8bd40
+hook = frame.menu_tick detour 0x30000080 cdecl 0 8 16 3b48b98091ad9fb9dc6c8dace7040c9dc8e3b3bba8c1092e6a7135b72f38150a
+hook = menu.main_build detour 0x300000a0 cdecl 4 6 16 de26aaf32292a234bf72e8f4cbf576ebfd3d2100bc5515b42305c045ba2cd7fe
+hook = crt.malloc call 0x300001f0 cdecl 4 - 6 6bd787dc37aa517e8fd1e87e072d6ab58a234f8dc6cc7bfe66258fda64063c27
+hook = crt.free call 0x300000e0 cdecl 4 0 16 de26aaf32292a234bf72e8f4cbf576ebfd3d2100bc5515b42305c045ba2cd7fe
+hook = t.call_stdcall call 0x30000100 stdcall 12 - 32 c87696765d3605a2b8237a85fdf32ccddced38ba1d364b637c79275967f2a7e2
+hook = t.call_thiscall call 0x30000120 thiscall 12 - 32 6c667d4b90dbf2f033fec89e3c9e7d61634c1989a8132984b0f53d0ef66a4599
+hook = t.call_fastcall call 0x30000140 fastcall 16 - 32 ba886fe08caa65bc67e2137f7925ba5488e00ed7670fd39b6a0799d362b6dda3
+hook = t.call_cdecl call 0x30000160 cdecl 12 - 32 735693cbd676512fabb993ab5017bcbf916d29e4dc8fa8098df475dbb0df2e69
+hook = ach.unlock detour 0x30000180 cdecl 4 8 16 8d59b061112ae10a5d285d7e36b75cacfcafbce247f4fccc40bacd7b9fafa3d7
+hook = ach.reset_all detour 0x300001a0 stdcall 4 8 16 81d87108725c3f3c0365097876856a252924d3be830bd228aae2eff6de1b7fa2
+hook = frame.tick detour 0x300001c0 cdecl 0 8 16 964b16100c1f26444f4517081d0bf9bc5f858419f9f043497ebad2fd6766b707
+hook = t.custom call 0x300001e0 custom:a1=ecx 4 - 16 5694e7a26c10ce2184b4d217428fd4a900ce3568e1bb83172c2dc922200a6714
+hook = t.unverified detour 0x300001e0 cdecl 0 5 16 ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+hook = t.open_str28 detour 0x30000210 custom:ecx=size_out,stack=str28,pop=28 28 6 16 ab46859e12e6e8a145ec40dccc28d2001efe0b3593490ac0f56d59b030390fcd
+data = map.name 0x30000200 cstr<16> r 0x30000000 16 e73c2183f18284b54749d29a006073eb9f885ec8447122a88e177f36d22adc10
+field = ent.hp 0x24 i32
+gd = t_enemy.hp 0x30000204 i32 1 1000 0x30000020 16 45ded724a95cfed59c65839a522248998dfe7effb9b694173efa1f1f622d3be8

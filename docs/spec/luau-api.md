@@ -19,7 +19,7 @@ on(event: string, handler: (...any) -> ...any) -> ()
 
 | Event | Arguments | Return value used | When |
 |-|-|-|-|
-| `map_start` | `map: string` | no | After a map has loaded and its entities have spawned. |
+| `map_start` | `map: string` | no | After a map has loaded and its entities have spawned. Also when a slot is loaded: the stores are already restored then, and `load` follows. |
 | `map_end` | `map: string, reason: string` | no | Before the game leaves a map. `reason` is `exit`, `death`, `load`, `quit` or `other`. |
 | `tick` | `dt: number` | no | Once per game simulation step while a map runs. `dt` is in seconds. |
 | `spawn` | `ent: Entity` | no | After an entity is created during a map (including by `world.spawn`). Not fired for the initial map population; use `map_start` and `world.find`. |
@@ -29,21 +29,25 @@ on(event: string, handler: (...any) -> ...any) -> ()
 | `zone_enter` | `zone: Entity, ent: Entity` | no | When an entity enters a trigger zone. |
 | `secret_found` | `n: number` | no | When the player finds a secret. `n` is the count found in this map. |
 | `input` | `action: string, down: boolean` | no | When a game action changes state. Observe only. |
-| `ui_draw` | none | no | Once per rendered frame, after the game's HUD. The only place `ui.text`, `ui.rect` and `ui.image` work. |
+| `ui_draw` | none | no | Once per rendered frame of a map, after the game's HUD, except while a menu is open or once the map has ended. The picture that the game keeps behind the pause menu is taken without what mods drew. The only place `ui.text`, `ui.rect` and `ui.image` work. |
 | `save` | `slot: number` | no | After a slot save and its sidecars are written. |
-| `load` | `slot: number` | no | After a slot load and the store snapshot are restored. |
+| `load` | `slot: number` | no | After a slot load has succeeded, after `map_start` of that map. |
 | `net_session_start`, `net_session_end`, `net_join`, `net_leave` | see net.md | no | Session changes. |
 
+On game build 17658549 `damage`, `death` and `input` never happen and `world.raycast` returns `false`. The first use of each writes a warning to the mod's `log.txt`.
+
 `DamageInfo` is a read-only table: `{ amount: number, source: Entity?, kind: string }`. **(confirm)** the damage kinds the game distinguishes.
+
+The game plays recorded scenes on its own maps (`menu1`, `menu2`) behind the main menu. They give no `map_start`, `tick`, `ui_draw` or other map event.
 
 Dispatch rules:
 
 - Handlers run in mod load order, then in registration order within a mod. Campaign-scope mods receive events only while their campaign is active.
 - For `damage`, a number returned by one handler becomes `info.amount` for the next. The amount is clamped to 0-1,000,000 and must be finite. `false` stops the chain and cancels.
 - For `pickup`, `false` stops the chain and cancels.
-- Events caused by API calls inside a handler (for example `spawn` from `world.spawn`, `death` from `ent:set_hp(0)`) are queued and delivered after the current dispatch finishes, never re-entrantly. The queue holds 256 events per frame; more are dropped with a warning.
+- Events caused by API calls inside a handler (for example `spawn` from `world.spawn`) are queued and delivered after the current dispatch finishes, never re-entrantly. The queue holds 256 events per frame; more are dropped with a warning.
 - Handlers cannot yield. A handler that yields raises an error.
-- An error in a handler is logged with a traceback and the chain continues with the next handler. 50 errors from one mod within 10 seconds disable that mod for the session.
+- An error in a handler is logged with a traceback and the chain continues with the next handler. 50 errors from one mod within 10 seconds stop that mod's script for the session.
 
 ## Entities
 
@@ -51,13 +55,13 @@ Entities are opaque handles. A handle holds an index and a generation number, ne
 
 | Member | Type | Notes |
 |-|-|-|
-| `ent.kind` | `string` | The type string, for example `beast_brute` or `item_healthkit`. |
+| `ent.kind` | `string` | The type string. Monsters have the name of the gameplay table (gamedata.md), for example `beast_brute`. Pick-ups have the name from the map, for example `item_healthkit`. Everything else has its class name, for example `xTrig`. |
 | `ent.pos` | `vector` | Position in game units. |
-| `ent.ori` | `vector` | Orientation as yaw, pitch, roll in degrees. **(confirm)** the game's angle form. |
+| `ent.ori` | `vector` | Yaw in degrees, then 0 and 0. |
 | `ent.hp` | `number?` | Health, or `nil` for entities without health. |
 | `ent.alive` | `boolean` | `false` once dead or stale. |
 | `ent.id` | `number` | The handle's index; stable while the handle is valid. Not a network id. |
-| `ent:set_hp(hp: number) -> boolean` | | Clamped to 0 and the type's maximum. 0 kills. |
+| `ent:set_hp(hp: number) -> boolean` | | Clamped to the type's maximum. 0 or less returns `false` and changes nothing on this game build. |
 | `ent:set_pos(pos: vector) -> boolean` | | Clamped to the map bounds. |
 
 - On a stale handle every field reads `nil` (except `alive`, which reads `false`) and setters return `false`.
@@ -71,10 +75,10 @@ Entities are opaque handles. A handle holds an index and a generation number, ne
 |-|-|-|
 | `world.map_name()` | `string` | The game-facing map name (namespaced for mod maps). |
 | `world.map_info()` | `{name, mod, local_name, campaign, episode}` | `mod`, `campaign` and `episode` are `nil` on base maps. |
-| `world.find(kind: string)` | `{Entity}` | Live entities of that type, at most 256. `"*"` matches every type. |
+| `world.find(kind: string)` | `{Entity}` | Live entities of that type, at most 256. A thing whose health has reached 0 is left out. `"*"` matches every type. `"player"` matches the local player and, in a session, the bodies of the other players. A monster's table name and its class name both work. Names that share a class find each other. |
 | `world.raycast(a: vector, b: vector)` | `(boolean, vector?, Entity?)` | Hit flag, hit position, hit entity. |
-| `world.trigger(tag: string)` | `boolean` | Fires the map triggers with that tag. **(confirm)** how the game tags triggers. |
-| `world.spawn(kind: string, pos: vector, ori: vector?)` | `Entity?` | `kind` must be a registered type. Counts toward the spawn limits. |
+| `world.trigger(tag: string)` | `boolean` | Sends "open" to everything with that tag. The tag is a whole number other than 0, as text. |
+| `world.spawn(kind: string, pos: vector, ori: vector?)` | `Entity?` | `kind` must be a monster's table name or a registered class name. Pick-ups cannot be spawned. Counts toward the spawn limits. |
 | `world.set_next_map(name: string)` | `boolean` | See campaigns.md "Level order and branching". |
 
 ## Player
@@ -82,7 +86,7 @@ Entities are opaque handles. A handle holds an index and a generation number, ne
 | Function | Returns | Notes |
 |-|-|-|
 | `player.get()` | `Entity?` | The local player, or `nil` outside a map. |
-| `player.give(kind: string)` | `boolean` | `kind` must be a registered `item_`, `ammo_`, `gun_`, `armor_`, `food_` or `powerup_` type. |
+| `player.give(kind: string)` | `boolean` | Puts a pickup at the local player's feet, and the game hands it over by its own rules: a full player leaves it on the floor. `kind` is one of the names in [scripting](../sdk/scripting.md#give-names). False outside a map, for a dead player and for any other name. Works on clients too. |
 
 ## Game
 
@@ -94,16 +98,16 @@ Entities are opaque handles. A handle holds an index and a generation number, ne
 
 ## UI
 
-Coordinates are normalised: `(0, 0)` is the top left of the screen and `(1, 1)` the bottom right. Colours are `0xRRGGBBAA` numbers.
+Coordinates are normalised: `(0, 0)` is the top left of the screen and `(1, 1)` the bottom right. Colours are `0xRRGGBBAA` numbers. A colour without red and without full opacity is logged once per mod, because a six-digit colour looks like that.
 
 | Function | Notes |
 |-|-|
 | `ui.text(x, y, s: string, opts: {size: number?, color: number?, align: ("left" \| "center" \| "right")?}?)` | Printable ASCII only; other bytes draw as `?`. At most 256 bytes. `size` is a fraction of screen height, 0.01-0.2, default 0.03. |
 | `ui.rect(x, y, w, h, color: number)` | Filled rectangle. |
-| `ui.image(path: string, x, y, w, h)` | `path` is a PNG in the mod's own folder (VFS rules). Loaded once and cached; at most 64 images and 64 MiB of decoded pixels per mod. |
-| `ui.message(s: string)` | A one-line in-game message in the game's own message style. At most 128 bytes and 4 per second per mod. Works outside `ui_draw`. |
+| `ui.image(path: string, x, y, w, h)` | `path` is a PNG of the mod, relative to the mod folder, for example `ui/badge.png`. It must be in a folder the loader reads (layout-and-load-order.md) and have at most 8 bits per channel. Drawn at the size asked for, whatever the size of the picture. Loaded on first use and freed at every map load; at most 64 images and 64 MiB of decoded pixels per mod. |
+| `ui.message(s: string)` | A one-line in-game message in the game's own message style. At most 128 bytes and 4 per second per mod. Works outside `ui_draw`. Shown for 2 seconds. During the first 100 steps of a map, while it fades in, the message is held back. |
 
-`ui.text`, `ui.rect` and `ui.image` work only inside a `ui_draw` handler, and each mod gets at most 512 of them per frame. **(confirm)** the game's draw calls and virtual resolution.
+`ui.text`, `ui.rect` and `ui.image` work only inside a `ui_draw` handler, and each mod gets at most 512 of them per frame.
 
 ## Storage
 
@@ -133,7 +137,7 @@ log.info(...: any) -> ()
 log.warn(...: any) -> ()
 ```
 
-Writes one line to `mods/<id>/log.txt`, at most 1 KiB per line. The file is capped at 256 KiB; after that, lines are dropped and one final line says so. Lines are prefixed with the game time and level.
+Writes one line to `mods/<id>/log.txt`, at most 1 KiB per line. The file is capped at 256 KiB; after that, lines are dropped and one final line says so. Lines are prefixed with the game time and level. The first 8 lines of a mod in a frame reach the file at once, so they are there after a crash or a hang.
 
 ## Type declarations
 

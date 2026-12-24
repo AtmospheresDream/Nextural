@@ -1,0 +1,115 @@
+{
+  "floor": "tile17",
+  "wall": "tile514",
+  "ceiling": "tile18",
+  "scales": {"tile17": 1024, "tile18": 1024, "tile315": 256},
+  "ambient": [0.10, 0.10, 0.12],
+  "start": {"at": [0, 0, 880], "angle": 0},
+  "exit": {"kind": "tag", "tag": 60},
+  "rooms": [
+    {"name": "hall", "min": [-512, 0, 0], "max": [512, 512, 1024]},
+    {"name": "pool", "min": [-512, 0, -1152], "max": [512, 512, -64]},
+    {"name": "lifts", "min": [-512, 0, -2304], "max": [512, 1024, -1216]},
+    {"name": "keys", "min": [-512, 0, -3392], "max": [512, 512, -2368]},
+    {"name": "green", "min": [576, 0, -3136], "max": [1088, 384, -2624]},
+    {"name": "blue", "min": [-1088, 0, -3136], "max": [-576, 384, -2624]},
+    {"name": "force", "min": [-512, 0, -4544], "max": [512, 512, -3456]},
+    {"name": "end", "min": [-768, 0, -5888], "max": [768, 512, -4608]},
+    {"name": "side", "min": [832, 0, -5000], "max": [1600, 768, -4400]},
+    {"name": "cell", "min": [832, 0, -5400], "max": [1200, 384, -5064]}
+  ],
+  "doors": [
+    {"from": "hall", "to": "pool", "kind": "swingdoor", "width": 144, "height": 224, "thickness": 16, "panel": "bigdoor24", "across": -128, "texture": "tile315"},
+    {"from": "hall", "to": "pool", "kind": "wooddoor", "hinge": "right", "width": 144, "height": 224, "thickness": 16, "panel": "bigdoor24", "across": 128, "texture": "tile315"},
+    {"from": "pool", "to": "lifts", "kind": "swingdoor", "leaves": 2, "width": 288, "height": 224, "thickness": 16, "panel": "bigdoor24", "texture": "tile315"},
+    {"from": "lifts", "to": "keys", "kind": "usedoorstay", "texture": "tile315"},
+    {"from": "keys", "to": "green", "kind": "keydoor_green", "opens": "side", "leaves": 2, "texture": "tile315"},
+    {"from": "keys", "to": "blue", "kind": "keydoor_blue", "texture": "tile315"},
+    {"from": "keys", "to": "force", "kind": "energydoor", "panel": "energy", "tag": 21, "texture": "tile315"},
+    {"from": "force", "to": "end", "kind": "closedoor", "tag": 23, "arch": 96, "texture": "tile315"},
+    {"from": "end", "to": "side", "kind": "keepdoor", "texture": "tile315"},
+    {"from": "side", "to": "cell", "kind": "energydoor", "panel": "energy", "texture": "tile315"}
+  ],
+  "pits": [
+    {"min": [-384, -384, -896], "max": [384, 0, -320], "texture": "tile315"},
+    {"min": [-256, -384, -4224], "max": [256, 0, -3904], "texture": "tile315"},
+    {"min": [-640, -160, -5248], "max": [-256, 0, -4864], "texture": "tile315"},
+    {"min": [256, -160, -5248], "max": [640, 0, -4864], "texture": "tile315"}
+  ],
+  "blocks": [
+    {"min": [1392, 0, -4592], "max": [1600, 480, -4400], "texture": "tile315"},
+    {"min": [256, 0, -2304], "max": [512, 256, -1920], "texture": "tile315"},
+    {"min": [-512, 0, -2304], "max": [-256, 512, -1920], "texture": "tile315"}
+  ],
+  "surfaces": [
+    {"min": [-64, -384, -900], "max": [64, 0, -892], "side": "wall", "texture": "ladderwall"},
+    {"min": [-260, 0, -2200], "max": [-252, 512, -2072], "side": "wall", "texture": "ladderwall"}
+  ],
+  "ramps": [
+    {"from": [-300, -160, -4928], "to": [-460, 0, -4928], "width": 128, "texture": "tile315"},
+    {"from": [300, -160, -4928], "to": [460, 0, -4928], "width": 128, "texture": "tile315"}
+  ],
+  "lights": [
+    {"at": [0, 470, 512], "radius": 1500, "size": 96},
+    {"at": [0, 470, -608], "color": [0.6, 0.8, 1.0], "radius": 1500, "size": 96},
+    {"at": [0, 960, -1760], "radius": 1800, "size": 96, "power": 1.4},
+    {"at": [0, 470, -2880], "radius": 1500, "size": 96},
+    {"at": [832, 340, -2880], "color": [0.4, 1.0, 0.5], "radius": 900, "size": 64},
+    {"at": [-832, 340, -2880], "color": [0.5, 0.6, 1.0], "radius": 900, "size": 64},
+    {"at": [0, 470, -4000], "color": [1.0, 0.8, 0.6], "radius": 1500, "size": 96},
+    {"at": [0, 470, -5248], "radius": 1700, "size": 96},
+    {"at": [1160, 720, -4700], "color": [0.6, 1.0, 0.7], "radius": 1400, "size": 96},
+    {"at": [1016, 340, -5232], "radius": 700, "size": 64}
+  ],
+  "movers": [
+    {"kind": "rotate", "texture": "tile202", "pivot": [0, 440, 512], "set": {"speed": 2},
+     "parts": {"blocks": [{"min": [-240, 432, 488], "max": [240, 448, 536]}, {"min": [-24, 432, 272], "max": [24, 448, 752]}]}},
+    {"kind": "rotate", "texture": "tile202", "pivot": [-300, 256, 40], "axis": [0, 0, 1], "set": {"speed": 1},
+     "parts": {"blocks": [{"min": [-400, 240, 32], "max": [-200, 272, 48]}, {"min": [-316, 156, 32], "max": [-284, 356, 48]}]}},
+    {"kind": "vator", "name": "lift", "min": [256, 0, -1904], "max": [512, 16, -1648], "tag": 11,
+     "path": [{"by": [0, 240, 0], "seconds": 1, "wait": 2}, {"by": [0, 496, 0], "seconds": 1}]},
+    {"kind": "destpathvator_trig", "name": "carrier", "min": [-512, 0, -1904], "max": [-256, 16, -1648], "tag": 12,
+     "path": [{"by": [0, 496, 0], "seconds": 2}]},
+    {"kind": "pathvator", "min": [-64, 300, -1800], "max": [64, 332, -1672], "texture": "tile101",
+     "path": [{"by": [0, 100, 0], "turn": [0, 180, 0], "seconds": 2}, {"by": [0, 0, 0], "turn": [0, 360, 0], "seconds": 2}]},
+    {"kind": "destpathvator_trig", "tag": 22, "texture": "tile202", "pivot": [0, -8, -3904],
+     "parts": {"blocks": [{"min": [-96, -16, -3912], "max": [96, 304, -3896]}]},
+     "path": [{"by": [0, 0, 0], "turn": [-90, 0, 0], "seconds": 1}]},
+    {"kind": "glass", "texture": "glass", "min": [-512, 0, -5400], "max": [-128, 256, -5396], "sends": 61, "set": {"alpha": "0.50"}},
+    {"kind": "explowall", "texture": "tile338", "min": [128, 0, -5432], "max": [512, 256, -5400]},
+    {"kind": "conveyor", "texture": "conv", "min": [560, 0, -5800], "max": [752, 16, -5300]},
+    {"kind": "teleport", "texture": "teleport_light", "min": [-740, 0, -5860], "max": [-612, 16, -5732], "sends": 62},
+    {"kind": "boxmover", "min": [1200, 0, -4592], "max": [1392, 640, -4400], "set": {"exarg": 1}}
+  ],
+  "triggers": [
+    {"kind": "topwater", "min": [-384, -384, -896], "max": [384, -48, -320]},
+    {"kind": "nuke", "min": [-640, -160, -5248], "max": [-256, -96, -4864]},
+    {"kind": "lava", "min": [256, -160, -5248], "max": [640, -96, -4864]},
+    {"kind": "trig", "min": [-256, 0, -3800], "max": [256, 200, -3600], "sends": 22},
+    {"kind": "trig_multi", "min": [-512, 0, -4500], "max": [512, 200, -4400], "sends": 23},
+    {"kind": "secret", "min": [600, 0, -3100], "max": [1064, 200, -2648]},
+    {"kind": "zone", "min": [-64, 0, 600], "max": [64, 128, 728], "tag": 62}
+  ],
+  "actors": [
+    {"kind": "gun_shotgun", "at": [0, 0, 700]},
+    {"kind": "ammo_shell", "at": [120, 0, 700]},
+    {"kind": "switch_8", "at": [-384, 0, -1904], "angle": 180, "link": "carrier", "sends": 12},
+    {"kind": "switch_1", "at": [480, 0, -1500], "angle": 90, "sends": 11},
+    {"kind": "item_greenkey", "at": [384, 256, -2100]},
+    {"kind": "item_bluekey", "at": [832, 0, -2880]},
+    {"kind": "switch_1", "at": [-832, 0, -2700], "angle": 0, "sends": 21},
+    {"kind": "explobarrel", "at": [320, 0, -5340]},
+    {"kind": "xgen", "at": [1400, 0, -4700]},
+    {"kind": "ammo_shell", "at": [900, 0, -4460]},
+    {"kind": "ammo_shell", "at": [1000, 0, -4460]},
+    {"kind": "food_burger", "at": [1016, 0, -5240]},
+    {"kind": "item_healthkit", "at": [1500, 480, -4500]},
+    {"kind": "timed_trig", "at": [0, 100, -5200], "tag": 61, "sends": 60, "set": {"value": 300}},
+    {"kind": "food_soda", "at": [-320, 0, 200], "skill": 1},
+    {"kind": "food_burger", "at": [-240, 0, 200], "skill": 2},
+    {"kind": "food_sixpack", "at": [-160, 0, 200], "skill": 4},
+    {"kind": "item_chocbar", "at": [160, 0, 200], "skill": 8},
+    {"kind": "item_heart", "at": [240, 0, 200], "skill": 16},
+    {"kind": "item_boot", "at": [320, 0, 200], "skill": 32}
+  ]
+}

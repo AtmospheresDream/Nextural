@@ -1,0 +1,35 @@
+#!/bin/bash
+set -u
+[ $# -ge 1 ] || { echo "usage: closes GAME_FOLDER [rounds] [output folder]" >&2; exit 2; }
+. "$(dirname "$0")/stage.sh"
+. "$HERE/tools/variants.sh"
+GAME=$(realpath "$1")
+ROUNDS=${2:-40}
+COPY=$(dirname "$GAME")/closes
+export ALSOFT_DRIVERS=null FOEHN_TRACE=seh
+make_variant "$COPY"
+open_stage "${3:-$HERE/build/closes}"
+trap close_stage EXIT
+BAD=0
+for ((i = 0; i < ROUNDS; i++)); do
+	start_game "$COPY/Zortch.exe" "$OUT/$i.log"
+	until_world 60 'menu == 1 && page == 0' || { echo "FAIL: no menu"; exit 1; }
+	when="while the title loads"
+	if ((i % 2)); then
+		when="after End Game"
+		press 640 428 'page == 6' && press 640 327 'menu == 0'
+		until_world 60 'menu == 0 && game == 0 && map == "e1m1" && tick > 60'
+		hold Escape 0.2
+		until_world 10 'menu == 1 && page == 0'
+		click 640 733
+		click 502 549
+		until_world 60 'menu == 1 && page == 0 && substr(map, 1, 4) == "menu" && health > 0'
+	fi
+	sleep 0.$((RANDOM % 10))
+	stop_game
+	[ $CODE = 0 ] && { grep -aq "outlived" "$OUT/$i.log" && LATE=$((${LATE:-0} + 1)); continue; }
+	BAD=$((BAD + 1))
+	echo "      $when: exit status $CODE, $(grep -a "unhandled exception" "$OUT/$i.log")"
+done
+result $BAD "$BAD of $ROUNDS closes ended with an error, in ${LATE:-0} a thread was stopped quietly"
+exit $FAILED

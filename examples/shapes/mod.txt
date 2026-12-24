@@ -1,0 +1,21 @@
+format = 1
+id = shapes
+title = Shapes
+version = 1.0.0
+description = Every shape and every mechanism a plan can hold, without the map editor.
+scope = campaign
+
+[campaign shapes]
+title = Shapes
+episode = shapes1
+
+[episode shapes1]
+title = Shapes
+maps = shapes works ending
+
+[map shapes]
+title = Shapes
+bgm = zortch88
+
+[map works]
+title = Works

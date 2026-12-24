@@ -1,0 +1,600 @@
+use crate::field::{Field, length, placed_box};
+use crate::map::{Fault, LIGHTMAPS, MOVER_DATA, MOVER_PATHS, Map, Vec3, Zone};
+use crate::progress::{finishes, progress};
+use crate::vector::{add, sub};
+use crate::walk::{BODY, CROUCH, RADIUS, STAND, Walk};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+pub const SURFACES_MAX: usize = 8_191;
+pub const ZONES_MAX: usize = 4_095;
+pub const SECTORS_MAX: usize = 2_047;
+pub const COORDINATE_MAX: f32 = 32_000.0;
+const REPEATS: usize = 12;
+const SAMPLES: usize = 3_000;
+pub const UNHEARD: i64 = 18_000;
+const OWN_TAGS: [i64; 4] = [1_900, 1_901, 17_000, UNHEARD];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Weight {
+    Error,
+    Warning,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Problem {
+    pub weight: Weight,
+    pub code: &'static str,
+    pub message: String,
+    pub at: Option<Vec3>,
+}
+
+impl Problem {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "weight": if self.weight == Weight::Error { "error" } else { "warning" },
+            "code": self.code,
+            "message": self.message,
+            "at": self.at,
+        })
+    }
+}
+
+#[derive(Default)]
+pub struct Report {
+    problems: Vec<Problem>,
+    pub sprint: bool,
+}
+
+impl Report {
+    pub fn add(&mut self, weight: Weight, code: &'static str, message: String, at: Option<Vec3>) {
+        let same = self.problems.iter().filter(|p| p.code == code).count();
+        if same < REPEATS {
+            self.problems.push(Problem {
+                weight,
+                code,
+                message,
+                at,
+            });
+        }
+    }
+
+    pub fn error(&mut self, code: &'static str, message: String, at: Option<Vec3>) {
+        self.add(Weight::Error, code, message, at);
+    }
+
+    pub fn warning(&mut self, code: &'static str, message: String, at: Option<Vec3>) {
+        self.add(Weight::Warning, code, message, at);
+    }
+}
+
+pub fn check(map: &Map) -> Vec<Problem> {
+    let mut report = Report::default();
+    files(map, &mut report);
+    limits(map, &mut report);
+    surfaces(map, &mut report);
+    tags(map, &mut report);
+    idle(map, &mut report);
+    movers(map, &Field::new(map), &mut report);
+    if !map.surfaces.is_empty() && !map.mesh.triangles.is_empty() {
+        play(map, &mut report);
+    }
+    report.problems.sort_by_key(|p| p.weight);
+    report.problems
+}
+
+pub fn check_finish(map: &Map) -> Result<(), String> {
+    let mut report = Report::default();
+    files(map, &mut report);
+    limits(map, &mut report);
+    surfaces(map, &mut report);
+    tags(map, &mut report);
+    movers(map, &Field::new(map), &mut report);
+    if let Some(fault) = report.problems.iter().find(|p| p.weight == Weight::Error) {
+        return Err(format!("{}: {}", fault.code, fault.message));
+    }
+    if finishes(map) {
+        Ok(())
+    } else {
+        Err("the player cannot finish".to_owned())
+    }
+}
+
+pub fn check_textures(map: &Map, stock: &[String]) -> Vec<Problem> {
+    let mut report = Report::default();
+    let mut skins: BTreeSet<&str> = map.surfaces.iter().map(|s| s.skin.as_str()).collect();
+    skins.extend(map.zones_of("mover").map(|z| z.skin.as_str()));
+    skins.extend(map.mover_skins.values().flatten().map(String::as_str));
+    for skin in skins {
+        let own = format!("{skin}.png");
+        let known = skin.is_empty()
+            || matches!(skin, "none" | "sky")
+            || stock.iter().any(|s| s.eq_ignore_ascii_case(skin))
+            || map.files.keys().any(|f| f.eq_ignore_ascii_case(&own));
+        if !known {
+            report.error(
+                "texture",
+                format!("no texture called {skin}: not in the game and no {own} in the level"),
+                None,
+            );
+        }
+    }
+    report.problems
+}
+
+fn files(map: &Map, report: &mut Report) {
+    for Fault { file, line, reason } in &map.faults {
+        match line {
+            None => report.error("file", format!("{file}: {reason}"), None),
+            Some(line) => report.warning(
+                "script-line",
+                format!("{file}:{line}: the loader drops this line: {reason}"),
+                None,
+            ),
+        }
+    }
+    let has = |name: &str| map.files.keys().any(|f| f.eq_ignore_ascii_case(name));
+    if !LIGHTMAPS.iter().any(|name| has(name)) {
+        report.warning(
+            "no-lightmap",
+            format!("no {}: the level has no baked light", LIGHTMAPS[0]),
+            None,
+        );
+    }
+    if map.zones_of("mover").next().is_some() && !has(MOVER_DATA) {
+        report.error(
+            "missing-file",
+            format!("movers are placed, but there is no {MOVER_DATA}"),
+            None,
+        );
+    }
+}
+
+fn limits(map: &Map, report: &mut Report) {
+    let sectors = map.zones.iter().filter(|z| z.is("zone", "vis")).count();
+    for (what, count, most) in [
+        ("surfaces", map.surfaces.len(), SURFACES_MAX),
+        ("rows in map.zone", map.zones.len(), ZONES_MAX),
+        ("vis boxes", sectors, SECTORS_MAX),
+    ] {
+        if count > most {
+            report.error(
+                "limit",
+                format!("{count} {what}; the game keeps {most}"),
+                None,
+            );
+        }
+    }
+    let far = |v: &Vec3| v.iter().any(|c| c.abs() > COORDINATE_MAX);
+    if far(&map.mesh.min) || far(&map.mesh.max) {
+        report.error(
+            "limit",
+            format!("the level reaches past {COORDINATE_MAX} units from the middle"),
+            None,
+        );
+    }
+}
+
+fn surfaces(map: &Map, report: &mut Report) {
+    let total = map.mesh.triangles.len();
+    let mut uses = vec![0u32; total];
+    for (i, s) in map.surfaces.iter().enumerate() {
+        let end = s.first as usize + s.count as usize;
+        if end > total {
+            report.error(
+                "surface-range",
+                format!("surface {i} ({}) names triangles past the end", s.skin),
+                None,
+            );
+            continue;
+        }
+        uses[s.first as usize..end].iter_mut().for_each(|n| *n += 1);
+    }
+    let place = |i: usize| Some(map.mesh.corners(i)[0].at);
+    if let Some(i) = uses.iter().position(|&n| n == 0) {
+        let count = uses.iter().filter(|&&n| n == 0).count();
+        report.error(
+            "uncovered",
+            format!("{count} triangles belong to no surface: neither drawn nor solid"),
+            place(i),
+        );
+    }
+    if let Some(i) = uses.iter().position(|&n| n > 1) {
+        let count = uses.iter().filter(|&&n| n > 1).count();
+        report.error(
+            "covered-twice",
+            format!("{count} triangles belong to more than one surface"),
+            place(i),
+        );
+    }
+}
+
+pub fn label(zone: &Zone) -> String {
+    format!("{} ({} {})", zone.name, zone.spec, zone.kind)
+}
+
+fn tags(map: &Map, report: &mut Report) {
+    let heard: BTreeSet<i64> = map.zones.iter().map(|z| z.tag).collect();
+    let sent: BTreeSet<i64> = map.zones.iter().map(|z| z.sends).collect();
+    for zone in map.zones.iter().filter(|z| z.sends != 0) {
+        if !heard.contains(&zone.sends) && !OWN_TAGS.contains(&zone.sends) {
+            report.warning(
+                "tag-unheard",
+                format!(
+                    "{} sends {}, and nothing has that tag",
+                    label(zone),
+                    zone.sends
+                ),
+                Some(zone.at),
+            );
+        }
+    }
+    for zone in map.zones_of("zone") {
+        if zone.sends == 0 && zone.kind.contains("trig") {
+            report.warning(
+                "trigger-loose",
+                format!(
+                    "{} has no dtag, so it opens every door near it, even a locked one. Give it the dtag {UNHEARD}, which nothing hears",
+                    label(zone)
+                ),
+                Some(zone.at),
+            );
+        }
+    }
+    let locked = |zone: &Zone| {
+        let waits = zone.kind == "exitmap" || (zone.kind == "exitbutton" && zone.tag != 0);
+        waits && !sent.contains(&zone.tag)
+    };
+    let shut = map.exits().all(locked);
+    for zone in map.exits().filter(|z| locked(z)) {
+        report.add(
+            if shut { Weight::Error } else { Weight::Warning },
+            "exit-locked",
+            format!(
+                "{} waits for tag {}, and nothing sends it",
+                label(zone),
+                zone.tag
+            ),
+            Some(zone.at),
+        );
+    }
+    let mut seen = BTreeSet::new();
+    for zone in &map.zones {
+        if !zone.link.is_empty() && !seen.contains(zone.link.as_str()) {
+            report.warning(
+                "link",
+                format!(
+                    "{} is linked to {}, which no earlier row has",
+                    label(zone),
+                    zone.link
+                ),
+                Some(zone.at),
+            );
+        }
+        seen.insert(zone.name.as_str());
+    }
+}
+
+const IDLE: [(&str, &str, &str); 3] = [
+    ("mover", "jumppad", "it is a solid plate and throws nobody"),
+    (
+        "mover",
+        "boxmover",
+        "without a link or an exarg of 1 it is only an unseen box",
+    ),
+    (
+        "zone",
+        "ladder",
+        "nobody can climb it. Give the wall the texture ladderwall instead",
+    ),
+];
+
+fn idle(map: &Map, report: &mut Report) {
+    for zone in &map.zones {
+        let stuck = zone.is("mover", "keepdoor") && zone.tag != 0;
+        let moves = !zone.link.is_empty() || zone.number("exarg") == 1.0;
+        let kind = IDLE
+            .iter()
+            .find(|k| zone.is(k.0, k.1) && !(k.1 == "boxmover" && moves))
+            .map(|k| k.2);
+        if let Some(what) = kind.or(stuck.then_some("with a tag it never opens")) {
+            report.warning(
+                "does-nothing",
+                format!("{} does nothing in the game: {what}", label(zone)),
+                Some(zone.at),
+            );
+        }
+    }
+}
+
+pub fn needs_path(kind: &str) -> bool {
+    kind.contains("vator")
+        || kind.contains("closedoor")
+        || kind.contains("keydoor")
+        || kind.contains("usedoor")
+        || matches!(kind, "fastdoor" | "keepdoor")
+}
+
+fn movers(map: &Map, field: &Field, report: &mut Report) {
+    for zone in map.zones_of("mover") {
+        let Some(mover) = map.mover(&zone.name) else {
+            report.error(
+                "mover-mesh",
+                format!("{} has no mesh in {MOVER_DATA}", label(zone)),
+                Some(zone.at),
+            );
+            continue;
+        };
+        let path = map.mover_path(&zone.name);
+        if let Some(first) = path.and_then(|p| p.frames.first()) {
+            let off = length(sub(first.at, zone.at));
+            if off > 1.0 {
+                report.warning(
+                    "mover-path",
+                    format!(
+                        "the path of {} begins {off:.0} units from where the mover stands{}",
+                        label(zone),
+                        if zone.link.is_empty() {
+                            ""
+                        } else {
+                            "; the path of a linked mover is measured from the mover it is linked to"
+                        }
+                    ),
+                    Some(zone.at),
+                );
+            }
+        }
+        if needs_path(&zone.kind) && path.is_none() {
+            report.error(
+                "mover-path",
+                format!(
+                    "{} has no path in {MOVER_PATHS}, so it cannot move",
+                    label(zone)
+                ),
+                Some(zone.at),
+            );
+        }
+        if zone.kind.contains("door") && !zone.kind.contains("energy") {
+            doorway(
+                field,
+                zone,
+                placed_box(&mover.mesh, zone.at, zone.turn),
+                report,
+            );
+        }
+    }
+}
+
+fn doorway(field: &Field, zone: &Zone, (min, max): (Vec3, Vec3), report: &mut Report) {
+    let [x, _, z] = [0, 1, 2].map(|i| f32::midpoint(min[i], max[i]));
+    let layers: Vec<(f32, bool)> = field
+        .heights(x, z)
+        .into_iter()
+        .map(|(y, i)| (y, field.triangles[i].normal[1] > 0.0))
+        .collect();
+    let gap = layers
+        .windows(2)
+        .filter(|w| w[0].1 && !w[1].1 && w[0].0 < max[1] && w[1].0 > min[1])
+        .map(|w| (w[0].0, w[1].0 - w[0].0))
+        .filter(|gap| gap.1 > 1.0)
+        .max_by(|a, b| a.1.total_cmp(&b.1));
+    let Some((floor, height)) = gap else {
+        return;
+    };
+    let eye = [x, floor + 0.5 * height.min(max[1] - floor), z];
+    let across = if max[0] - min[0] > max[2] - min[2] {
+        [1.0, 0.0, 0.0]
+    } else {
+        [0.0, 0.0, 1.0]
+    };
+    let sides = [across, across.map(|v| -v)].map(|way| field.free(eye, way, 512.0));
+    let width = sides[0] + sides[1];
+    if height < CROUCH {
+        report.warning(
+            "door-low",
+            format!(
+                "the opening of {} is {height:.0} high; the player needs {CROUCH:.0} crouched and {STAND:.0} standing",
+                label(zone)
+            ),
+            Some(zone.at),
+        );
+    }
+    if width < 2.0 * RADIUS {
+        report.warning(
+            "door-narrow",
+            format!(
+                "the opening of {} is {width:.0} wide; the player needs {:.0}",
+                label(zone),
+                2.0 * RADIUS
+            ),
+            Some(zone.at),
+        );
+    }
+}
+
+fn play(map: &Map, report: &mut Report) {
+    let mut walk = Walk::explored(map);
+    let mut starts = map.zones.iter().filter(|z| z.is("actor", "start"));
+    let Some(start) = starts.next() else {
+        report.error("no-start", "no actor of type start".to_owned(), None);
+        return;
+    };
+    if let Some(second) = starts.next() {
+        report.warning(
+            "two-starts",
+            "more than one start: the game uses the first".to_owned(),
+            Some(second.at),
+        );
+    }
+    let Some(node) = walk.start else {
+        report.error(
+            "start-blocked",
+            format!(
+                "the player does not fit at the start: he needs a floor below, {:.0} on every side and {CROUCH:.0} above",
+                RADIUS
+            ),
+            Some(start.at),
+        );
+        return;
+    };
+    let roof = walk.nodes[node].roof - walk.nodes[node].y;
+    let buried = walk.field.free(start.at, [0.0, -1.0, 0.0], 100_000.0) >= 100_000.0;
+    if buried || start.at[1] > walk.nodes[node].roof {
+        report.error(
+            "start-blocked",
+            "the start is outside the level or inside a wall".to_owned(),
+            Some(start.at),
+        );
+        return;
+    }
+    if roof < STAND {
+        report.warning(
+            "start-low",
+            format!("{roof:.0} free above the start; standing needs {STAND:.0}"),
+            Some(start.at),
+        );
+    }
+    leaks(&walk, &Field::sealed(map), report);
+    let mut exits = map.exits().peekable();
+    if exits.peek().is_none() {
+        report.warning(
+            "no-exit",
+            "no exitbutton, exitmap or exitzone: the level cannot be finished".to_owned(),
+            None,
+        );
+    }
+    let lost: Vec<&Zone> = exits
+        .filter(|e| e.kind != "exitmap" && !walk.cost_to(e).is_finite())
+        .collect();
+    unreachable(map, &walk, report);
+    let ends: Vec<String> = lost.iter().map(|e| way_ends(&walk, e)).collect();
+    progress(map, &mut walk, node, report);
+    for (exit, end) in lost.into_iter().zip(ends) {
+        if report.sprint {
+            report.warning(
+                "exit-unreachable",
+                format!("the player gets to {} only with a sprint", label(exit)),
+                Some(exit.at),
+            );
+        } else {
+            report.error(
+                "exit-unreachable",
+                format!(
+                    "the player cannot get from the start to {}{end}",
+                    label(exit)
+                ),
+                Some(exit.at),
+            );
+        }
+    }
+}
+
+fn way_ends(walk: &Walk, exit: &Zone) -> String {
+    if let Some(told) = walk.missing_step(&walk.around(exit)) {
+        return format!(". {told}");
+    }
+    let gap = |i: usize| {
+        let way = sub(walk.at(i), exit.at);
+        way[0].hypot(way[2]) + 4.0 * way[1].abs()
+    };
+    let near = walk.reached().min_by(|&a, &b| gap(a).total_cmp(&gap(b)));
+    near.map_or(String::new(), |i| {
+        let at = walk.at(i).map(|v| v.round() as i64);
+        format!(". The nearest floor he gets to is {at:?}")
+    })
+}
+
+pub fn pickup(kind: &str) -> bool {
+    ["item_", "gun_", "ammo_", "food_", "armor", "powerup_"]
+        .iter()
+        .any(|p| kind.starts_with(p))
+}
+
+fn unreachable(map: &Map, walk: &Walk, report: &mut Report) {
+    for zone in map.zones.iter().filter(|z| z.thing()) {
+        let beast = zone.kind.starts_with("beast_");
+        if !beast && !pickup(&zone.kind) {
+            continue;
+        }
+        if walk.field.free(zone.at, [0.0, -1.0, 0.0], 100_000.0) >= 100_000.0 {
+            report.warning(
+                "thing-outside",
+                format!(
+                    "{} has no floor below it: it is outside the rooms or inside something solid",
+                    label(zone)
+                ),
+                Some(zone.at),
+            );
+        } else if pickup(&zone.kind) && !walk.reaches(zone.at) {
+            report.warning(
+                "thing-unreachable",
+                format!("the player cannot walk to {}", label(zone)),
+                Some(zone.at),
+            );
+        }
+    }
+}
+
+fn leaks(walk: &Walk, sealed: &Field, report: &mut Report) {
+    let reached: Vec<usize> = walk.reached().collect();
+    let every = reached.len() / SAMPLES + 1;
+    let far = length([
+        walk.field.max[0] - walk.field.min[0],
+        walk.field.max[1] - walk.field.min[1],
+        walk.field.max[2] - walk.field.min[2],
+    ]) + 256.0;
+    let mut open = 0;
+    let mut first: Option<(Vec3, Vec3)> = None;
+    for &node in reached.iter().step_by(every) {
+        let foot = walk.at(node);
+        let eye = [foot[0], foot[1] + CROUCH * 0.8, foot[2]];
+        for x in -1..=1 {
+            for y in -1..=1 {
+                for z in -1..=1 {
+                    if (x, y, z) == (0, 0, 0) {
+                        continue;
+                    }
+                    let way = [x as f32 + 0.013, y as f32 + 0.017, z as f32 + 0.011];
+                    let way = way.map(|v| v / length(way));
+                    let to = [0, 1, 2].map(|a| eye[a] + way[a] * far);
+                    let through = |side: f32| {
+                        let aside = [way[2] * side, side, -way[0] * side];
+                        sealed.ray(add(eye, aside), add(to, aside)).is_none()
+                    };
+                    if through(0.0) && through(BODY) && through(-BODY) {
+                        open += 1;
+                        first.get_or_insert((eye, way));
+                    }
+                }
+            }
+        }
+    }
+    if let Some((eye, way)) = first {
+        report.warning(
+            "hole",
+            format!(
+                "the level is not closed: {open} of {} test rays leave it; from here one goes out along {:.1} {:.1} {:.1}",
+                reached.len().div_ceil(every) * 26,
+                way[0],
+                way[1],
+                way[2]
+            ),
+            Some(eye),
+        );
+    }
+    let pits: Vec<Vec3> = reached
+        .iter()
+        .filter(|&&i| walk.nodes[i].roof.is_finite())
+        .filter_map(|&i| walk.pit(sealed, i))
+        .collect();
+    if let Some(&at) = pits.first() {
+        report.warning(
+            "no-floor",
+            format!(
+                "the player can fall out of the level: no floor beside {} spots",
+                pits.len()
+            ),
+            Some(at),
+        );
+    }
+}

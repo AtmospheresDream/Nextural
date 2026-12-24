@@ -1,0 +1,44 @@
+{
+  "ambient": [0.10, 0.10, 0.12],
+  "scales": {"tile17": 1024, "tile18": 1024},
+  "start": {"at": [0, 0, 800], "angle": 0},
+  "exit": {"kind": "zone", "min": [-256, 192, -3000], "max": [256, 448, -2700]},
+  "rooms": [
+    {"name": "hall", "min": [-512, 0, 0], "max": [512, 512, 1024]},
+    {"name": "upper", "min": [-640, 192, -1536], "max": [640, 1024, -512], "wall": "tile202"},
+    {"name": "last", "min": [-512, 192, -2560], "max": [512, 704, -1600]},
+    {"name": "way_out", "min": [-256, 192, -3072], "max": [256, 576, -2624]}
+  ],
+  "corridors": [
+    {"from": "hall", "to": "upper", "width": 320, "height": 320, "texture": "tile315"}
+  ],
+  "doors": [
+    {"from": "upper", "to": "last", "kind": "destpathvator_trig", "tag": 5, "opens": "side", "seconds": 1.0},
+    {"from": "last", "to": "way_out", "kind": "destpathvator_trig", "tag": 7, "opens": "up", "seconds": 1.0}
+  ],
+  "blocks": [
+    {"min": [-640, 192, -1536], "max": [-256, 576, -1152], "texture": "tile315"}
+  ],
+  "lights": [
+    {"at": [0, 440, 512], "radius": 1500, "size": 128},
+    {"at": [0, 900, -1024], "radius": 1900, "size": 128, "color": [0.7, 0.85, 1.0]},
+    {"at": [0, 620, -2080], "radius": 1400, "size": 128, "color": [1.0, 0.6, 0.3]},
+    {"at": [0, 500, -2850], "radius": 900, "size": 64, "color": [0.5, 1.0, 0.6]}
+  ],
+  "actors": [
+    {"kind": "gun_shotgun", "at": [0, 0, 500]},
+    {"kind": "item_healthkit", "at": [-448, 576, -1344]},
+    {"kind": "switch_1", "at": [400, 192, -1400], "angle": 180, "sends": 5},
+    {"kind": "beast_hollow", "at": [300, 192, -2000], "angle": 180},
+    {"kind": "item_healthkit", "at": [-300, 192, -2300]}
+  ],
+  "movers": [
+    {"kind": "vator", "min": [-576, 160, -1152], "max": [-320, 192, -896], "texture": "tile101",
+     "path": [{"by": [0, 384, 0], "seconds": 2.0, "wait": 3.0}]},
+    {"kind": "glass", "min": [320, 0, 300], "max": [336, 256, 556], "texture": "glass"}
+  ],
+  "triggers": [
+    {"kind": "trig", "min": [-512, 192, -2300], "max": [512, 448, -2000], "sends": 7},
+    {"kind": "secret", "min": [-640, 576, -1536], "max": [-256, 800, -1152]}
+  ]
+}

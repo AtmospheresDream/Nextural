@@ -1,0 +1,65 @@
+{
+  "floor": "tile137",
+  "wall": "tile514",
+  "ceiling": "tile124",
+  "scales": {"tile137": 256, "tile124": 256},
+  "ambient": [0.3, 0.28, 0.26],
+  "start": {"at": [0, 0, 640], "angle": 0},
+  "exit": {"at": [0, 0, -2496], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "landing", "min": [-256, 0, 0], "max": [256, 448, 768]},
+    {"name": "ring", "min": [-896, 0, -1856], "max": [896, 896, -64]},
+    {"name": "way out", "min": [-256, 0, -2560], "max": [256, 448, -1920]}
+  ],
+  "doors": [
+    {"from": "landing", "to": "ring", "kind": "energydoor", "tag": 31, "set": {"exarg": 1}, "width": 256, "height": 256, "panel": "energy", "texture": "tile315"},
+    {"from": "ring", "to": "way out", "kind": "destpathvator_trig", "tag": 32, "width": 256, "height": 256, "seconds": 0.8, "panel": "bigdoor8", "texture": "tile315"}
+  ],
+  "pillars": [
+    {"at": [-448, 0, -512], "height": 896, "radius": 80, "sides": 8, "texture": "tile192"},
+    {"at": [448, 0, -512], "height": 896, "radius": 80, "sides": 8, "texture": "tile192"},
+    {"at": [-448, 0, -1408], "height": 896, "radius": 80, "sides": 8, "texture": "tile192"},
+    {"at": [448, 0, -1408], "height": 896, "radius": 80, "sides": 8, "texture": "tile192"}
+  ],
+  "blocks": [
+    {"min": [-896, 768, -576], "max": [896, 832, -448], "texture": "tile315"},
+    {"min": [-896, 768, -1472], "max": [896, 832, -1344], "texture": "tile315"},
+    {"min": [-256, 0, -1088], "max": [256, 64, -832], "texture": "tile192"}
+  ],
+  "props": [
+    {"kind": "crate", "at": [-800, 0, -960]},
+    {"kind": "crate", "at": [-800, 0, -1072]},
+    {"kind": "crate", "at": [-800, 96, -1016]},
+    {"kind": "barrel", "at": [816, 0, -864]},
+    {"kind": "barrel", "at": [816, 0, -944]}
+  ],
+  "trims": [
+    {"room": "ring", "at": 288, "texture": "tile315"},
+    {"room": "landing", "at": -24, "texture": "tile315"},
+    {"room": "way out", "at": -24, "texture": "tile315"}
+  ],
+  "lights": [
+    {"at": [0, 384, 384], "color": [0.75, 0.88, 1.0], "radius": 900, "size": 96, "power": 1.0, "lamp": "bluelight1"},
+    {"at": [0, 832, -512], "color": [1.0, 0.85, 0.65], "radius": 2200, "size": 128, "power": 2.6, "lamp": "lightsquare"},
+    {"at": [0, 832, -1408], "color": [1.0, 0.85, 0.65], "radius": 2200, "size": 128, "power": 2.6, "lamp": "lightsquare"},
+    {"at": [-704, 832, -960], "color": [1.0, 0.85, 0.65], "radius": 1800, "size": 128, "power": 2.2, "lamp": "lightsquare"},
+    {"at": [704, 832, -960], "color": [1.0, 0.85, 0.65], "radius": 1800, "size": 128, "power": 2.2, "lamp": "lightsquare"},
+    {"at": [0, 384, -2240], "color": [0.75, 0.88, 1.0], "radius": 1000, "size": 96, "power": 1.4, "lamp": "bluelight1"}
+  ],
+  "actors": [
+    {"kind": "gun_shotgun", "at": [0, 0, 384]},
+    {"kind": "ammo_shell", "at": [160, 0, 192]},
+    {"kind": "item_healthkit", "at": [-160, 0, 192]},
+    {"kind": "food_soda", "at": [-640, 0, -1728]},
+    {"kind": "food_soda", "at": [640, 0, -1728]},
+    {"kind": "beast_brute", "at": [-640, 0, -1536], "angle": 90, "sends": 41},
+    {"kind": "beast_brute", "at": [640, 0, -1536], "angle": -90, "sends": 41},
+    {"kind": "beast_jumpbrute", "at": [0, 0, -1664], "angle": 180, "sends": 41, "skill": 254},
+    {"kind": "beast_shotbrute", "at": [704, 0, -1088], "angle": -90, "sends": 41, "skill": 252},
+    {"kind": "toastcounter", "at": [0, 0, -1760], "tag": 41, "sends": 32},
+    {"kind": "timed_trig", "at": [64, 0, -1760], "tag": 32, "sends": 31, "set": {"value": 1}}
+  ],
+  "triggers": [
+    {"kind": "trig", "min": [-256, 0, -512], "max": [256, 256, -256], "sends": 31}
+  ]
+}

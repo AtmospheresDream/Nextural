@@ -1,0 +1,724 @@
+use crate::brush::{P, plus, times};
+use crate::check::{UNHEARD, pickup};
+use crate::face::{Model, Object, uv};
+use crate::light;
+use crate::map::{LIGHTMAPS, MESH, Mesh, SURFACES, Vec3, Vertex, ZONES};
+use crate::plan::{Exit, Faults, Plan};
+use crate::sector::sectors;
+use crate::shape::{Air, Body, Mass, Shape, Texture, UP, limits, turned, wide};
+use crate::trace::Scene;
+use crate::vector::{add, scaled, sub};
+use nxparse::content;
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::Path;
+
+const LIFTS: [(&str, f32); 40] = [
+    ("start", 96.0),
+    ("food_soda", 24.0),
+    ("food_sixpack", 24.0),
+    ("food_burger", 2.0),
+    ("item_healthkit", 1.0),
+    ("item_chocbar", 1.0),
+    ("item_heart", 30.0),
+    ("item_redkey", 68.0),
+    ("item_greenkey", 68.0),
+    ("item_bluekey", 68.0),
+    ("item_boot", 29.0),
+    ("xgen", 274.0),
+    ("wgen", 70.0),
+    ("item_scuba", 20.0),
+    ("item_nightvision", 14.0),
+    ("ammo_pistol", 24.0),
+    ("ammo_mach", 18.0),
+    ("ammo_shell", 17.0),
+    ("ammo_shell3", 14.0),
+    ("ammo_remote", 30.0),
+    ("ammo_grenadebox", 56.0),
+    ("ammo_grenade", 21.0),
+    ("ammo_flame", 23.0),
+    ("ammo_bloop", 26.0),
+    ("armor_low", 36.0),
+    ("armor_med", 38.0),
+    ("armor_high", 36.0),
+    ("gun_", 34.0),
+    ("powerup_", 68.0),
+    ("beast_skull", 128.0),
+    ("beast_floater", 192.0),
+    ("beast_orbbot", 192.0),
+    ("beast_bat", 200.0),
+    ("beast_invader", 256.0),
+    ("officechair", 80.0),
+    ("vent", 64.0),
+    ("icecube", 46.0),
+    ("statue", 14.0),
+    ("ball", 14.0),
+    ("cadaver", 10.0),
+];
+const SCENERY: [&str; 6] = [
+    "vending",
+    "vending2",
+    "vending3",
+    "vending_ammo",
+    "vent",
+    "ventrust",
+];
+pub const UNSEEN: [&str; 11] = [
+    "dmonitor",
+    "extingusher",
+    "ladder",
+    "minicomp",
+    "moviecam",
+    "post",
+    "roadblock",
+    "skulltorch",
+    "standtorch",
+    "toilet",
+    "trashcan",
+];
+const WALL_HEIGHT: f64 = 128.0;
+const WALL_FAR: f64 = 512.0;
+const FRAMES_MAX: usize = 4096;
+
+type Result<T> = std::result::Result<T, String>;
+
+fn body_mesh(plan: &Plan, body: &Body) -> Result<Mesh> {
+    let (min, max) = limits(&body.parts);
+    let around = crate::brush::Brush::cuboid(min.map(|v| v - 8.0), max.map(|v| v + 8.0));
+    let height = max[1] - min[1];
+    let texture = Texture {
+        base: max[1],
+        about: times(plus(min, max), 0.5),
+        fit: body.fit.then_some((min, max)),
+        ..Texture::default()
+    };
+    let shape = Shape {
+        airs: vec![Air {
+            parts: around.into_iter().collect(),
+            skins: crate::plan::Skins::all(&body.skin),
+            base: 0.0,
+            sky: None,
+            long: false,
+        }],
+        masses: vec![Mass {
+            parts: body.parts.clone(),
+            skins: crate::plan::Skins::all(&body.skin),
+            spec: "none",
+            texture,
+        }],
+        bodies: Vec::new(),
+        doors: 0,
+    };
+    let bare = Plan {
+        surfaces: Vec::new(),
+        ..plan.clone()
+    };
+    let model = Model::new(&bare, &shape);
+    let scale = f64::from(plan.scales.get(&body.skin).copied().unwrap_or(plan.scale));
+    let mut out = Mesh::default();
+    for flat in &model.flats {
+        if matches!(model.looks[flat.look].object, Object::Air(_)) {
+            continue;
+        }
+        let first = out.vertices.len() as u32;
+        let mut ids: Vec<usize> = flat.triangles.as_flattened().to_vec();
+        ids.sort_unstable();
+        ids.dedup();
+        for &id in &ids {
+            let at = model.points[id];
+            let mut from = texture;
+            if from.fit.is_some() && flat.normal[1].abs() > 0.5 {
+                from.fit = None;
+            }
+            let scale = if body.fit { height } else { scale };
+            let local = plus(at, times(texture.about, -1.0));
+            let seen = if from.fit.is_some() {
+                at
+            } else {
+                from.about = [0.0; 3];
+                from.base = height / 2.0;
+                local
+            };
+            let own = turned(plus(at, times(body.home, -1.0)), -body.turn).map(|v| v as f32);
+            let [x, y, z, w] = tilted(body.axis);
+            out.vertices.push(Vertex {
+                at: crate::field::turned([-x, -y, -z, w], own),
+                uv: uv(&from, seen, flat.normal, scale),
+                light_uv: [0.0; 2],
+                color: [255; 4],
+            });
+        }
+        for t in &flat.triangles {
+            out.triangles
+                .push(t.map(|id| first + ids.binary_search(&id).map_or(0, |i| i as u32)));
+        }
+    }
+    if out.triangles.is_empty() {
+        return Err(format!("{}: its shape has no faces", body.name));
+    }
+    (out.min, out.max) = bounds(&out.vertices);
+    Ok(out)
+}
+
+fn mesh_bytes(mesh: &Mesh) -> Vec<u8> {
+    let mut out = Vec::with_capacity(80 + mesh.triangles.len() * 12 + mesh.vertices.len() * 32);
+    out.extend((mesh.triangles.len() as u32).to_le_bytes());
+    out.extend((mesh.vertices.len() as u32).to_le_bytes());
+    out.extend(1f32.to_le_bytes());
+    for v in mesh.min.iter().chain(&mesh.max) {
+        out.extend(v.to_le_bytes());
+    }
+    out.resize(80, 0);
+    for index in mesh.triangles.as_flattened() {
+        out.extend(index.to_le_bytes());
+    }
+    for v in &mesh.vertices {
+        for f in v.at.iter().chain(&v.uv).chain(&v.light_uv) {
+            out.extend(f.to_le_bytes());
+        }
+        out.extend(v.color);
+    }
+    out
+}
+
+fn table(tag: &[u8], names: &[&str]) -> Vec<u8> {
+    let mut out = tag.to_vec();
+    out.resize(32, 0);
+    out.extend((names.len() as u32).to_le_bytes());
+    for name in names {
+        let start = out.len();
+        out.extend(name.as_bytes());
+        out.resize(start + 32, 0);
+    }
+    out
+}
+
+type Quat = [f32; 4];
+
+pub fn spun(a: Quat, b: Quat) -> Quat {
+    let ([ax, ay, az, aw], [bx, by, bz, bw]) = (a, b);
+    [
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    ]
+}
+
+fn facing(degrees: Vec3) -> Quat {
+    let [x, y, z] = degrees.map(|d| (d.to_radians() / 2.0).sin_cos());
+    let (x, y, z) = (
+        [x.0, 0.0, 0.0, x.1],
+        [0.0, y.0, 0.0, y.1],
+        [0.0, 0.0, z.0, z.1],
+    );
+    spun(spun(y, x), z)
+}
+
+fn tilted([x, y, z]: P) -> Quat {
+    if y < -0.9999 {
+        return [1.0, 0.0, 0.0, 0.0];
+    }
+    let size = (x * x + z * z + (1.0 + y) * (1.0 + y)).sqrt();
+    [z / size, 0.0, -x / size, (1.0 + y) / size].map(|v| v as f32)
+}
+
+fn stance(body: &Body) -> Quat {
+    spun(facing([0.0, body.turn as f32, 0.0]), tilted(body.axis))
+}
+
+fn path_bytes(body: &Body, parent: Option<&Body>) -> Result<Vec<u8>> {
+    let home = body.home.map(|v| v as f32);
+    let start = [0.0, body.turn as f32, 0.0];
+    let mut frames = vec![(home, start, true, 0)];
+    let (mut last, mut from) = (home, start);
+    let once = body
+        .row
+        .get("type")
+        .is_some_and(|k| k == "destpathvator_trig");
+    for (n, stop) in body.path.iter().enumerate() {
+        let (next, to) = (add(home, stop.by), add(start, stop.turn));
+        let count = ((stop.seconds * 60.0).round() as usize).max(1);
+        for i in 1..=count {
+            let part = i as f32 / count as f32;
+            let mix = |a: Vec3, b: Vec3| [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * part);
+            let wait = if i == count {
+                (stop.wait * 60.0) as i32
+            } else {
+                0
+            };
+            frames.push((mix(last, next), mix(from, to), i == count, wait));
+        }
+        if once && n + 1 < body.path.len() {
+            let rest = (stop.wait * 60.0) as usize;
+            frames.extend(vec![(next, to, false, 0); rest.min(FRAMES_MAX)]);
+        }
+        (last, from) = (next, to);
+    }
+    if frames.len() > FRAMES_MAX {
+        return Err(format!(
+            "{}: a path can take at most {} seconds in all",
+            body.name,
+            FRAMES_MAX / 60
+        ));
+    }
+    let origin = parent.map_or([0.0; 3], |p| p.home.map(|v| v as f32));
+    let [x, y, z, w] = parent.map_or([0.0, 0.0, 0.0, 1.0], stance);
+    let back = [-x, -y, -z, w];
+    let mut out = (frames.len() as u32).to_le_bytes().to_vec();
+    for (at, turn, key, wait) in frames {
+        let at = crate::field::turned(back, sub(at, origin));
+        for f in at.iter().chain(&spun(back, facing(turn))) {
+            out.extend(f.to_le_bytes());
+        }
+        out.extend(i32::from(key).to_le_bytes());
+        out.extend(wait.to_le_bytes());
+        out.extend([0; 28]);
+    }
+    Ok(out)
+}
+
+fn number(value: f32) -> String {
+    format!("{value:.2}")
+}
+
+fn placed(row: &mut BTreeMap<String, String>, at: Vec3, angle: f32) {
+    let half = angle.to_radians() / 2.0;
+    for (key, value) in ["cx", "cy", "cz"].into_iter().zip(at) {
+        row.insert(key.to_owned(), number(value));
+    }
+    for (key, value) in [
+        ("qx", 0.0),
+        ("qy", half.sin()),
+        ("qz", 0.0),
+        ("qw", half.cos()),
+    ] {
+        row.insert(key.to_owned(), format!("{value:.6}"));
+    }
+}
+
+fn boxed(row: &mut BTreeMap<String, String>, min: Vec3, max: Vec3) {
+    placed(row, scaled(add(min, max), 0.5), 0.0);
+    for (key, value) in ["x0", "y0", "z0", "x1", "y1", "z1"]
+        .into_iter()
+        .zip(min.into_iter().chain(max))
+    {
+        row.insert(key.to_owned(), number(value));
+    }
+}
+
+fn row(spec: &str, kind: &str, more: &[(&str, String)]) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::from([
+        ("spec".to_owned(), spec.to_owned()),
+        ("type".to_owned(), kind.to_owned()),
+    ]);
+    out.extend(more.iter().map(|(k, v)| ((*k).to_owned(), v.clone())));
+    out
+}
+
+fn against_wall(shape: &Shape, at: Vec3, angle: f32, what: &str) -> Result<Vec3> {
+    let (sin, cos) = f64::from(angle).to_radians().sin_cos();
+    let from = plus(wide(at), [0.0, WALL_HEIGHT, 0.0]);
+    let back = [sin, 0.0, cos];
+    let far = shape.reach(from, back);
+    let wall = plus(from, times(back, far)).map(|v| v as f32);
+    if far <= WALL_FAR {
+        return Ok(wall);
+    }
+    let found = if far <= 4096.0 {
+        format!("the first wall behind it is {far:.0} units away, at {wall:?}")
+    } else {
+        "there is no wall behind it".to_owned()
+    };
+    Err(format!(
+        "{what} at {at:?} hangs on the wall behind it, and {found}. `angle` is the way it faces, away from its wall. Put it within {WALL_FAR} units of the wall"
+    ))
+}
+
+fn solid_at(shape: &Shape, at: P, side: f64) -> Option<String> {
+    let holds = |m: &&Mass| m.parts.iter().any(|b| b.holds(at, side));
+    let solid = shape.masses.iter().find(holds)?;
+    let (min, max) = limits(&solid.parts);
+    Some(format!(
+        "is inside a solid part that goes from {min:?} to {max:?}"
+    ))
+}
+
+fn usual(kind: &str) -> &'static [(&'static str, &'static str)] {
+    match kind {
+        "topwater" | "topfogwater" | "flatwater" => &[
+            ("alpha", "0.70"),
+            ("wname", "water"),
+            ("rc", "0"),
+            ("gc", "0"),
+            ("bc", "1"),
+        ],
+        "water" => &[("wname", "water")],
+        "lava" => &[("wname", "lavapool")],
+        "nuke" => &[("wname", "nukepool")],
+        "secret" => &[("wname", "secret")],
+        _ if kind.contains("trig") => &[("wname", "trigger")],
+        _ => &[],
+    }
+}
+
+fn glow([r, g, b]: [f32; 3]) -> &'static str {
+    let (low, high) = (r.min(g).min(b), r.max(g).max(b));
+    if high - low < high / 4.0 {
+        "f3"
+    } else if r == high {
+        match (g > r / 3.0 && g > b, b > r / 2.0) {
+            (true, _) => "f11",
+            (_, true) => "f6",
+            _ => "f5",
+        }
+    } else if g == high {
+        "f10"
+    } else if r > g && r > b / 3.0 {
+        "f6"
+    } else {
+        "f9"
+    }
+}
+
+fn zones(plan: &Plan, shape: &Shape) -> Result<String> {
+    let mut rows = Vec::new();
+    let mut faults = Faults::default();
+    for (i, light) in plan.lights.iter().enumerate() {
+        let at = wide(light.at);
+        if !shape.open(at) {
+            let why = solid_at(shape, at, 0.0)
+                .unwrap_or_else(|| "is in a wall, or outside every room".to_owned());
+            faults.keep::<()>(Err(format!(
+                "lights[{i}]: the light at {:?} {why}. Put it in the air of a room",
+                light.at
+            )));
+        }
+        let [r, g, b] = light.color.map(number);
+        let mut more = vec![
+            ("rc", r),
+            ("gc", g),
+            ("bc", b),
+            ("rad", number(light.radius)),
+        ];
+        let mut kind = "spot";
+        if light.flare > 0.0 {
+            kind = glow(light.color);
+            more.push(("frad", number(light.flare)));
+            more.push(("extra", "_add".to_owned()));
+        }
+        let mut row = row("light", kind, &more);
+        placed(&mut row, light.at, 0.0);
+        rows.push(row);
+    }
+    for (min, max) in sectors(shape, plan.sectors) {
+        let mut vis = row("zone", "vis", &[]);
+        boxed(&mut vis, min.map(|v| v as f32), max.map(|v| v as f32));
+        rows.push(vis);
+    }
+    let always = [("skill", "255".to_owned())];
+    let mut start = row("actor", "start", &always);
+    placed(
+        &mut start,
+        add(plan.start.0, [0.0, 96.0, 0.0]),
+        plan.start.1,
+    );
+    rows.push(start);
+    match &plan.exit {
+        Exit::Button {
+            at,
+            angle,
+            tag,
+            label,
+        } => {
+            let mut exit = row("actor", "exitbutton", &always);
+            let wall = against_wall(shape, *at, *angle, "exit: the button");
+            placed(&mut exit, faults.keep(wall).unwrap_or(*at), *angle);
+            if *tag != 0 {
+                exit.insert("tag".to_owned(), tag.to_string());
+            }
+            if !label.is_empty() {
+                exit.insert("wname".to_owned(), label.clone());
+            }
+            rows.push(exit);
+        }
+        Exit::Zone { min, max } => {
+            let mut exit = row("zone", "exitzone", &[]);
+            boxed(&mut exit, *min, *max);
+            rows.push(exit);
+        }
+        Exit::Tag(tag) => {
+            let mut exit = row("actor", "exitmap", &always);
+            exit.insert("tag".to_owned(), tag.to_string());
+            placed(&mut exit, add(plan.start.0, [0.0, 48.0, 0.0]), 0.0);
+            rows.push(exit);
+        }
+    }
+    for body in &shape.bodies {
+        let mut row = row(
+            "mover",
+            "",
+            &[("name", body.name.clone()), ("skin", body.skin.clone())],
+        );
+        placed(&mut row, body.home.map(|v| v as f32), body.turn as f32);
+        if body.axis != UP {
+            for (key, value) in ["qx", "qy", "qz", "qw"].into_iter().zip(stance(body)) {
+                row.insert(key.to_owned(), format!("{value:.6}"));
+            }
+        }
+        row.extend(body.row.clone());
+        rows.push(row);
+    }
+    for (i, actor) in plan.actors.iter().enumerate() {
+        if UNSEEN.contains(&actor.kind.as_str()) {
+            faults.keep::<()>(Err(format!(
+                "actors[{i}]: a {} shows nothing in a level made from a plan. Build it from props or blocks. `torchfire` is a flame, and the texture `ladderwall` can be climbed",
+                actor.kind
+            )));
+        }
+        let spec = if actor.kind.starts_with("item_") {
+            "item"
+        } else if SCENERY.contains(&actor.kind.as_str()) {
+            "sharedeco"
+        } else if matches!(actor.kind.as_str(), "plant" | "cadaver") {
+            "actdeco"
+        } else {
+            "actor"
+        };
+        let mut row = row(spec, &actor.kind, &[("skill", actor.skill.to_string())]);
+        let mounted = actor.kind.starts_with("switch_") || actor.kind == "numpad";
+        let at = if mounted && actor.lift.is_none() {
+            let what = format!("actors[{i}]: the {}", actor.kind);
+            let wall = against_wall(shape, actor.at, actor.angle, &what);
+            faults.keep(wall).unwrap_or(actor.at)
+        } else {
+            let usual = LIFTS
+                .iter()
+                .find(|(kind, _)| actor.kind.starts_with(kind))
+                .map_or(4.0, |(_, lift)| *lift);
+            add(actor.at, [0.0, actor.lift.unwrap_or(usual), 0.0])
+        };
+        if (actor.kind.starts_with("beast_") || pickup(&actor.kind))
+            && let Some(why) = solid_at(shape, wide(at), -1.0)
+        {
+            faults.keep::<()>(Err(format!(
+                "actors[{i}]: the {} at {:?} {why}. Put it beside the part, or on top of it",
+                actor.kind, actor.at
+            )));
+        }
+        placed(&mut row, at, actor.angle);
+        for (key, value) in [("tag", actor.tag), ("dtag", actor.sends)] {
+            if value != 0 {
+                row.insert(key.to_owned(), value.to_string());
+            }
+        }
+        if !actor.link.is_empty() {
+            let body = shape.bodies.iter().find(|b| b.label == actor.link);
+            let name = body.map(|b| b.name.clone()).ok_or_else(|| {
+                format!(
+                    "actors[{i}]: `link` names `{}`, but no mover has that `name`",
+                    actor.link
+                )
+            });
+            row.extend(faults.keep(name).map(|name| ("link".to_owned(), name)));
+        }
+        row.extend(actor.set.clone());
+        rows.push(row);
+    }
+    for trigger in &plan.triggers {
+        let mut row = row("zone", &trigger.kind, &[]);
+        for (key, value) in usual(&trigger.kind) {
+            row.insert((*key).to_owned(), (*value).to_owned());
+        }
+        boxed(&mut row, trigger.min, trigger.max);
+        let sends = match trigger.sends {
+            0 if trigger.kind.contains("trig") => UNHEARD,
+            number => number,
+        };
+        for (key, value) in [("tag", trigger.tag), ("dtag", sends)] {
+            if value != 0 {
+                row.insert(key.to_owned(), value.to_string());
+            }
+        }
+        row.extend(trigger.set.clone());
+        rows.push(row);
+    }
+    faults.told()?;
+    let mut out = String::from("<vecsurf>\n");
+    for (i, row) in rows.iter().enumerate() {
+        out.push_str("\t<zone");
+        if !row.contains_key("name") {
+            let _ = write!(out, " name=\"zone_{i}\"");
+        }
+        for (key, value) in row {
+            let _ = write!(out, " {key}=\"{value}\"");
+        }
+        out.push_str(" />\n");
+    }
+    out.push_str("</vecsurf>\n");
+    Ok(out)
+}
+
+pub fn write_map(plan: &Plan, out_dir: &Path) -> Result<Vec<String>> {
+    let files = map_files(plan)?;
+    let failed = |e: std::io::Error| format!("{}: {e}", out_dir.display());
+    std::fs::create_dir_all(out_dir).map_err(failed)?;
+    for (name, data) in &files {
+        std::fs::write(out_dir.join(name), data).map_err(failed)?;
+    }
+    Ok(files.into_iter().map(|(name, _)| name.to_owned()).collect())
+}
+
+pub fn map_files(plan: &Plan) -> Result<Vec<(&'static str, Vec<u8>)>> {
+    let shape = Shape::new(plan).map_err(|e| {
+        format!("{e}\nThe things and lights are checked once the rooms and solid parts are right.")
+    })?;
+    let zones = zones(plan, &shape)?;
+    let model = Model::new(plan, &shape);
+    let triangles: usize = model.flats.iter().map(|f| f.triangles.len()).sum();
+    if triangles > content::TRIANGLES_MAX as usize {
+        return Err(format!(
+            "the level has {triangles} triangles; the loader takes {}. Use fewer or simpler pillars, arches, props and trims",
+            content::TRIANGLES_MAX
+        ));
+    }
+    let corner = |p: P| p.map(|v| v as f32);
+    let points = &model.points;
+    let level = model.flats.iter().flat_map(|f| {
+        let sky = model.looks[f.look].skin == "sky";
+        let of = move |t: &[usize; 3]| (t.map(|i| corner(points[i])), sky);
+        f.triangles.iter().map(of)
+    });
+    let doors = shape.bodies[..shape.doors]
+        .iter()
+        .filter(|b| b.row.get("extra").is_some_and(|e| e.contains("blockview")))
+        .flat_map(|b| b.parts.iter().flat_map(|p| &p.faces))
+        .flat_map(|face| {
+            (2..face.len()).map(|i| ([face[0], face[i - 1], face[i]].map(corner), false))
+        });
+    let scene = Scene::new(level.chain(doors));
+    let baked = light::bake(plan, &shape, &model, &scene)?;
+
+    let mut mesh = Mesh::default();
+    let mut surfaces = String::from("<vecsurf>\n");
+    let mut run = (0, 0);
+    let mut count = 0;
+    let key = |i: usize| {
+        let look = &model.looks[model.flats[i].look];
+        (look.owner, look.skin.as_str(), look.spec.as_str())
+    };
+    for (i, flat) in model.flats.iter().enumerate() {
+        let look = &model.looks[flat.look];
+        let texture = match look.object {
+            Object::Air(n) => Texture {
+                base: shape.airs[n].base,
+                ..Texture::default()
+            },
+            Object::Mass(n) => shape.masses[n].texture,
+        };
+        let first = mesh.vertices.len() as u32;
+        let mut ids: Vec<usize> = flat.triangles.as_flattened().to_vec();
+        ids.sort_unstable();
+        ids.dedup();
+        for &id in &ids {
+            let at = model.points[id];
+            mesh.vertices.push(Vertex {
+                at: corner(at),
+                uv: uv(&texture, at, flat.normal, f64::from(look.scale)),
+                light_uv: baked.uv(&model, flat.chart, at),
+                color: [255; 4],
+            });
+        }
+        for t in &flat.triangles {
+            mesh.triangles
+                .push(t.map(|id| first + ids.binary_search(&id).map_or(0, |i| i as u32)));
+        }
+        if i + 1 < model.flats.len() && key(i + 1) == key(i) {
+            continue;
+        }
+        if mesh.triangles.len() > run.1 {
+            let (min, max) = bounds(&mesh.vertices[run.0..]);
+            let _ = writeln!(
+                surfaces,
+                "\t<mesh id=\"{count}\" skin=\"{}\" spec=\"{}\" start=\"{}\" num=\"{}\" x0=\"{:.2}\" y0=\"{:.2}\" z0=\"{:.2}\" x1=\"{:.2}\" y1=\"{:.2}\" z1=\"{:.2}\" />",
+                look.skin,
+                look.spec,
+                run.1,
+                mesh.triangles.len() - run.1,
+                min[0],
+                min[1],
+                min[2],
+                max[0],
+                max[1],
+                max[2]
+            );
+            count += 1;
+        }
+        run = (mesh.vertices.len(), mesh.triangles.len());
+    }
+    surfaces.push_str("</vecsurf>\n");
+    if mesh.triangles.is_empty() {
+        return Err("rooms: nothing is left of the level once the solid parts are in".to_owned());
+    }
+    (mesh.min, mesh.max) = bounds(&mesh.vertices);
+
+    let names: Vec<&str> = shape.bodies.iter().map(|b| b.name.as_str()).collect();
+    let mut meshes = table(b"mdx4vec", &names);
+    for body in &shape.bodies {
+        meshes.extend(mesh_bytes(&body_mesh(plan, body)?));
+    }
+    let moving: Vec<&Body> = shape.bodies.iter().filter(|b| !b.path.is_empty()).collect();
+    let names: Vec<&str> = moving.iter().map(|b| b.name.as_str()).collect();
+    let mut paths = table(b"vecpath3", &names);
+    for body in moving {
+        let parent = shape.bodies.iter().find(|b| b.label == body.link);
+        paths.extend(path_bytes(body, parent.filter(|_| !body.link.is_empty()))?);
+    }
+
+    let files: [(&'static str, Vec<u8>); 7] = [
+        (MESH, mesh_bytes(&mesh)),
+        (SURFACES, surfaces.into_bytes()),
+        (ZONES, zones.into_bytes()),
+        (LIGHTMAPS[0], baked.image.encode()),
+        ("moverData.mdv4", meshes),
+        ("pathMover.pbin", paths),
+        ("mover.script", b"func \"setMover\"\nendfunc\n".to_vec()),
+    ];
+    for (name, data) in &files {
+        content::accept(&format!("data/map/map_level/{name}"), data, &files[4].1)
+            .map_err(|e| format!("{name}: the loader would refuse this level: {e}"))?;
+    }
+    Ok(files.into())
+}
+
+fn bounds(vertices: &[Vertex]) -> (Vec3, Vec3) {
+    vertices.iter().fold(
+        ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]),
+        |(min, max), v| {
+            (
+                [0, 1, 2].map(|a| min[a].min(v.at[a])),
+                [0, 1, 2].map(|a| max[a].max(v.at[a])),
+            )
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::glow;
+
+    #[test]
+    fn a_flare_has_the_colour_of_its_light() {
+        let shown = [
+            ([1.0, 0.93, 0.8], "f3"),
+            ([1.0, 0.45, 0.15], "f11"),
+            ([1.0, 0.1, 0.1], "f5"),
+            ([0.2, 1.0, 0.3], "f10"),
+            ([0.2, 0.5, 1.0], "f9"),
+            ([0.6, 0.2, 1.0], "f6"),
+        ];
+        for (color, name) in shown {
+            assert_eq!(glow(color), name, "{color:?}");
+        }
+    }
+}

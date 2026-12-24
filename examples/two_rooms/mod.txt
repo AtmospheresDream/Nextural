@@ -1,0 +1,21 @@
+format = 1
+id = two_rooms
+title = Two Rooms
+version = 1.0.0
+description = Two small levels written from plans, without the map editor.
+scope = campaign
+
+[campaign rooms]
+title = Two Rooms
+episode = rooms1
+
+[episode rooms1]
+title = Two Rooms
+maps = rooms parts ending
+
+[map rooms]
+title = Two Rooms
+bgm = zortch88
+
+[map parts]
+title = Parts

@@ -1,0 +1,313 @@
+#include "nx_menu.h"
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
+#include <windows.h>
+
+typedef struct {
+    wchar_t path[1536];
+    HANDLE dirs[NX_VFS_DEPTH_MAX + 2];
+    size_t depth;
+} guarded_path;
+
+static void release(guarded_path *p)
+{
+    while (p->depth)
+        CloseHandle(p->dirs[--p->depth]);
+}
+
+static int parents(guarded_path *p, const char *path, int create)
+{
+    char key[241];
+    size_t n = wcslen(nx.ctx->game_dir);
+    memset(p, 0, sizeof *p);
+    if (nx_vfs_path_normalize(path, strlen(path), 0, key) ||
+        (strncmp(key, "mods/", 5) && strncmp(key, "modsaves/", 9)) ||
+        n + strlen(key) >= NX_COUNT(p->path))
+        return 0;
+    wcscpy(p->path, nx.ctx->game_dir);
+    for (size_t i = 0; key[i]; ++i) {
+        if (key[i] == '/') {
+            BY_HANDLE_FILE_INFORMATION info;
+            HANDLE h;
+            p->path[n] = 0;
+            if (!nx_vfs_unlinked(nx.ctx->game_dir, p->path))
+                goto fail;
+            if (create)
+                CreateDirectoryW(p->path, NULL);
+            h = CreateFileW(p->path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                            OPEN_EXISTING,
+                            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+            if (h == INVALID_HANDLE_VALUE)
+                goto fail;
+            p->dirs[p->depth++] = h;
+            if (!GetFileInformationByHandle(h, &info) ||
+                (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+                !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+                p->depth >= NX_COUNT(p->dirs))
+                goto fail;
+            p->path[n++] = L'\\';
+        } else {
+            p->path[n++] = (wchar_t)(unsigned char)key[i];
+        }
+    }
+    p->path[n] = 0;
+    if (nx_vfs_unlinked(nx.ctx->game_dir, p->path))
+        return 1;
+fail:
+    release(p);
+    return 0;
+}
+
+static HANDLE regular(guarded_path *p, DWORD access, DWORD creation, DWORD sharing)
+{
+    BY_HANDLE_FILE_INFORMATION i;
+    HANDLE h = CreateFileW(p->path, access, sharing, NULL, creation == OPEN_ALWAYS ? OPEN_EXISTING : creation,
+                           FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (h == INVALID_HANDLE_VALUE && creation == OPEN_ALWAYS && GetLastError() == ERROR_FILE_NOT_FOUND)
+        h = CreateFileW(p->path, access, sharing, NULL, CREATE_NEW, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (h != INVALID_HANDLE_VALUE &&
+        (GetFileType(h) != FILE_TYPE_DISK || !GetFileInformationByHandle(h, &i) ||
+         i.nNumberOfLinks != 1 ||
+         (i.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))) {
+        CloseHandle(h);
+        return INVALID_HANDLE_VALUE;
+    }
+    return h;
+}
+
+static int newest(const void *left, const void *right)
+{
+    const nx_menu_slot *a = left, *b = right;
+    return a->stamp != b->stamp ? (a->stamp > b->stamp ? -1 : 1)
+                                : (a->number > b->number) - (a->number < b->number);
+}
+
+size_t nx_menu_slots(nx_save_context context, nx_menu_slot *out, size_t cap)
+{
+    guarded_path p;
+    char target[241];
+    WIN32_FIND_DATAW f;
+    size_t n = 0;
+    if (!cap ||
+        nx_save_redirect(1, context, NX_SAVE_SLOT, "save/slot0.sav", target) !=
+            NX_SAVE_REDIRECTED ||
+        !parents(&p, target, 0))
+        return 0;
+    wchar_t *base = wcsrchr(p.path, L'\\');
+    wcscpy(base + 1, L"slot*.sav");
+    HANDLE h = FindFirstFileW(p.path, &f);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            wchar_t *end;
+            if ((f.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+                wcsncmp(f.cFileName, L"slot", 4) || f.cFileName[4] < L'0' || f.cFileName[4] > L'9')
+                continue;
+            unsigned long v = wcstoul(f.cFileName + 4, &end, 10);
+            if (v > INT_MAX || _wcsicmp(end, L".sav"))
+                continue;
+            nx_menu_slot s = {.number = (int)v,
+                              .stamp = ((uint64_t)f.ftLastWriteTime.dwHighDateTime << 32) |
+                                       f.ftLastWriteTime.dwLowDateTime};
+            size_t j = n;
+            if (j == cap) {
+                if (newest(&s, &out[j - 1]) >= 0)
+                    continue;
+                --j;
+            } else
+                ++n;
+            while (j && newest(&s, &out[j - 1]) < 0) {
+                out[j] = out[j - 1];
+                --j;
+            }
+            out[j] = s;
+        } while (FindNextFileW(h, &f));
+        FindClose(h);
+    }
+    release(&p);
+    return n;
+}
+
+int nx_file_unlinked(const char *path)
+{
+    guarded_path p;
+    int ok = parents(&p, path, 0);
+    release(&p);
+    return ok;
+}
+
+uint64_t nx_file_stamp(const char *path)
+{
+    guarded_path p;
+    FILETIME t;
+    uint64_t stamp = 0;
+    HANDLE h;
+    if (!parents(&p, path, 0))
+        return 0;
+    h = regular(&p, FILE_READ_ATTRIBUTES, OPEN_EXISTING, FILE_SHARE_READ | FILE_SHARE_WRITE);
+    if (h != INVALID_HANDLE_VALUE) {
+        if (GetFileTime(h, NULL, NULL, &t))
+            stamp = ((uint64_t)t.dwHighDateTime << 32) | t.dwLowDateTime;
+        CloseHandle(h);
+    }
+    release(&p);
+    return stamp;
+}
+
+int nx_file_read(const char *path, size_t cap, unsigned char **data, size_t *len)
+{
+    guarded_path p;
+    LARGE_INTEGER size;
+    DWORD got;
+    HANDLE h;
+    *data = NULL;
+    *len = 0;
+    if (!parents(&p, path, 0))
+        return 0;
+    h = regular(&p, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ);
+    release(&p);
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    if (GetFileSizeEx(h, &size) && (uint64_t)size.QuadPart <= cap &&
+        (*data = malloc(size.LowPart ? size.LowPart : 1)) &&
+        ReadFile(h, *data, size.LowPart, &got, NULL) && got == size.LowPart) {
+        *len = got;
+        CloseHandle(h);
+        return 1;
+    }
+    free(*data);
+    *data = NULL;
+    CloseHandle(h);
+    return 0;
+}
+
+size_t nx_file_head(const char *path, void *out, size_t cap)
+{
+    guarded_path p;
+    DWORD got = 0;
+    HANDLE h;
+    if (!parents(&p, path, 0))
+        return 0;
+    h = regular(&p, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ);
+    release(&p);
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    if (!ReadFile(h, out, (DWORD)cap, &got, NULL))
+        got = 0;
+    CloseHandle(h);
+    return got;
+}
+
+int nx_file_write(const char *path, const void *data, size_t len, int append)
+{
+    guarded_path p;
+    DWORD wrote;
+    int ok;
+    HANDLE h;
+    if (!parents(&p, path, 1))
+        return 0;
+    h = regular(&p, GENERIC_WRITE, append ? OPEN_ALWAYS : CREATE_NEW, FILE_SHARE_READ);
+    release(&p);
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    ok = (!append || SetFilePointer(h, 0, NULL, FILE_END) != INVALID_SET_FILE_POINTER) &&
+         WriteFile(h, data, (DWORD)len, &wrote, NULL) && wrote == len;
+    CloseHandle(h);
+    return ok;
+}
+
+static int remove_file(void *ctx, const char *path)
+{
+    guarded_path p;
+    int ok;
+    (void)ctx;
+    if (!parents(&p, path, 1))
+        return 0;
+    ok = DeleteFileW(p.path) || GetLastError() == ERROR_FILE_NOT_FOUND;
+    release(&p);
+    return ok;
+}
+
+static int replace_file(void *ctx, const char *from, const char *to)
+{
+    guarded_path a, b;
+    int ok = 0;
+    (void)ctx;
+    if (parents(&a, from, 0)) {
+        if (parents(&b, to, 1)) {
+            ok = MoveFileExW(a.path, b.path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) !=
+                 0;
+            release(&b);
+        }
+        release(&a);
+    }
+    return ok;
+}
+
+static int write_temp(void *ctx, const char *path, const void *data, size_t len)
+{
+    (void)ctx;
+    return nx_file_write(path, data, len, 0);
+}
+
+const nx_save_io nx_file_io = {NULL, remove_file, write_temp, replace_file};
+
+int nx_loose_writable(const char *path)
+{
+    int had = GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES;
+    HANDLE h = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    CloseHandle(h);
+    if (!had)
+        DeleteFileA(path);
+    return 1;
+}
+
+typedef void *(*open_fn)(const char *, const char *, int);
+
+static void *open_target(nx_fn orig, const char *path, const char *mode, int share, int writing, int *refused)
+{
+    char redirected[241], ansi[4096];
+    guarded_path p;
+    BOOL used = FALSE;
+    void *file = NULL;
+    HANDLE pin;
+    nx_save_kind kind;
+    if (!nx.ctx->tainted)
+        return ((open_fn)orig)(path, mode, share);
+    if (path && (!_strnicmp(path, "save/", 5) || !_strnicmp(path, "save\\", 5)))
+        kind = NX_SAVE_SLOT;
+    else if (path && (!_strnicmp(path, "demo/", 5) || !_strnicmp(path, "demo\\", 5)))
+        kind = NX_SAVE_DEMO;
+    else if (path && !_stricmp(path, "globsave.save"))
+        kind = NX_SAVE_PROGRESS;
+    else if (path && !_stricmp(path, "tempsave.sav"))
+        kind = NX_SAVE_TEMP;
+    else
+        return ((open_fn)orig)(path, mode, share);
+    nx_read_lock();
+    nx_save_result result = nx_save_redirect(1, nx_save_current(), kind, path, redirected);
+    nx_read_unlock();
+    *refused = result != NX_SAVE_REDIRECTED;
+    if (*refused || !parents(&p, redirected, writing))
+        return NULL;
+    pin = regular(&p, 0, writing ? OPEN_ALWAYS : OPEN_EXISTING, FILE_SHARE_READ | FILE_SHARE_WRITE);
+    if (pin != INVALID_HANDLE_VALUE) {
+        if (WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, p.path, -1, ansi, sizeof ansi, NULL,
+                                &used) &&
+            !used)
+            file = ((open_fn)orig)(ansi, mode, share);
+        CloseHandle(pin);
+    }
+    release(&p);
+    return file;
+}
+
+void *nx_save_open(nx_fn orig, const char *path, const char *mode, int share)
+{
+    int writing = mode && (*mode == 'w' || *mode == 'a'), refused = 0;
+    void *file = open_target(orig, path, mode, share, writing, &refused);
+    return file || !writing || refused ? file : ((open_fn)orig)("NUL", mode, share);
+}

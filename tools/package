@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C TZ=UTC
+umask 022
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+version=$(<VERSION)
+work=build/package
+out=build/release
+make -j"${JOBS:-8}" package-programs
+rm -rf -- "$work" "$out"
+mkdir -p "$work" "$out"
+windows=nextural-$version-windows
+linux=nextural-$version-linux
+
+shared() {
+    local to=$work/$1
+    mkdir -p "$to"
+    git ls-files -z -- README.md SECURITY.md LICENSE.md THIRD_PARTY_LICENSES.md VERSION docs/sdk docs/spec docs/design examples sdk ':!examples/outposts' |
+        xargs -0 cp --parents -t "$to"
+    cp build/win32/loader/wsteam.dll "$to/"
+    mkdir "$to/bin"
+}
+
+shared "$windows"
+cp tools/windows/install.cmd tools/windows/uninstall.cmd "$work/$windows/"
+cp build/dist/windows/{nxmap,nextural-mcp}.exe build/win32/tools/nextural-check.exe "$work/$windows/bin/"
+
+shared "$linux"
+mkdir "$work/$linux/tools" "$work/$linux/addr"
+cp tools/nx-install foehn/tools/play "$work/$linux/tools/"
+grep -hE '^[[:space:]]*exe_sha256' $(ls addr/*.tbl | grep -v '/test.tbl$') > "$work/$linux/addr/known.tbl"
+cp build/dist/linux/{nxmap,nextural-mcp} build/tools/nextural-check "$work/$linux/bin/"
+strip -o "$work/$linux/bin/foehn" foehn/build/foehn
+
+for program in "$work"/*/wsteam.dll "$work"/*/bin/*; do
+    if strings -n 6 "$program" | grep -F -e "$HOME" -e "$PWD" -e /.cargo/; then
+        echo "$program holds a path of this computer" >&2
+        exit 1
+    fi
+done
+find "$work" -type d -exec chmod 755 {} + -o -type f -exec chmod 644 {} +
+chmod 755 "$work/$linux"/{bin,tools}/*
+find "$work" -exec touch -hd "@$(git log -1 --format=%ct)" {} +
+(cd "$work" && find "$windows" -type f | sort | zip -qX9 "../release/$windows.zip" -@)
+tar -C "$work" --sort=name --owner=0 --group=0 --numeric-owner -c "$linux" | gzip -9n > "$out/$linux.tar.gz"
+outposts=nextural-$version-outposts.zip
+if [[ -f build/$outposts ]]; then
+    cp -- "build/$outposts" "$out/"
+else
+    echo "build/$outposts is missing, so the campaign is not part of this release. tools/pack-outposts makes it." >&2
+fi
+(cd "$out" && sha256sum *.zip *.tar.gz > SHA256SUMS && cat SHA256SUMS)

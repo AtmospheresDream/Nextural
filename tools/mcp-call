@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+server=${NEXTURAL_MCP:-$here/../build/tools/nextural-mcp}
+if [[ ! -x $server ]]; then
+    printf 'mcp-call: %s is missing. Build it with: make tools\n' "$server" >&2
+    exit 2
+fi
+if [[ ${1:-} == --help ]]; then
+    printf '%s\n' \
+        'usage: tools/mcp-call [server options --] [--images DIR] [TOOL [JSON|@FILE|-]]' \
+        '' \
+        'Sends one tool call to nextural-mcp and prints the answer on the standard' \
+        'output. Without a tool it lists the tools and what each one takes. A large' \
+        'JSON, such as a plan, goes in a file: @plan.json, or - for the standard input.' \
+        '' \
+        'Before the --, options of the server:' \
+        '  --game DIR    the game folder with Zortch.exe. Every tool but those for' \
+        '                documents and mod files needs it' \
+        '  --work DIR    the folder with your mods, instead of ~/nextural-mods' \
+        '  --foehn FILE  the program that runs the game without Wine' \
+        'After it:' \
+        '  --images DIR  saves pictures there instead of in the current folder; their' \
+        '                names are printed on the error output' \
+        '' \
+        'run_game and walk_through open the game window on the X server named in DISPLAY' \
+        'and make no sound.' \
+        '' \
+        "  tools/mcp-call search_docs '{\"query\":\"damage event\"}'" \
+        "  tools/mcp-call --game /path/to/Zortch -- run_game '{\"id\":\"my_mod\"}'"
+    exit 0
+fi
+
+options=()
+for word in "$@"; do
+    if [[ $word == -- ]]; then
+        while [[ $1 != -- ]]; do
+            options+=("$1")
+            shift
+        done
+        shift
+        break
+    fi
+done
+exec "$server" "${options[@]}" --call "$@"

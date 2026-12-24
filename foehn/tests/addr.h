@@ -1,0 +1,3 @@
+#define GAME_MALLOC 0x5da050
+#define GAME_FILE_EXISTS 0x40fa30
+#define GAME_OPEN_READ 0x5d8b20

@@ -50,7 +50,7 @@ If either hook is missing for the running build, the wrapper block still holds. 
 
 ## Progress files
 
-The game's level stats and secrets feed its achievements. When tainted, the global progress file and the `save/` folder are redirected into `mods/` (saves-and-menu.md), so modded progress can never be carried into an unmodded run. **(confirm)** that these files are the only place achievement progress is kept.
+The game's level stats and secrets feed its achievements. When tainted, the global progress file and the `save/` folder are redirected into `modsaves/` (saves-and-menu.md), so modded progress can never be carried into an unmodded run. **(confirm)** that these files are the only place achievement progress is kept.
 
 ## Tests
 

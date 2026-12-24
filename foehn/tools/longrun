@@ -1,0 +1,60 @@
+#!/bin/bash
+set -u
+[ $# -ge 1 ] || { echo "usage: longrun GAME_FOLDER [minutes] [output folder]" >&2; exit 2; }
+. "$(dirname "$0")/stage.sh"
+. "$HERE/tools/variants.sh"
+GAME=$(realpath "$1")
+MINUTES=${2:-30}
+COPY=$(dirname "$GAME")/longrun
+export ALSOFT_DRIVERS=null FOEHN_TRACE=fixes
+make_variant "$COPY"
+open_stage "${3:-$HERE/build/longrun}"
+trap close_stage EXIT
+TABLE=$OUT/table.txt
+: > "$TABLE"
+
+sample() {
+	echo "$((SECONDS - BEGAN)) $CYCLE $1 $(awk '/^(Pss_Anon|SwapPss):/ {kb += $2} END {print int(kb / 1024)}' /proc/$FPID/smaps_rollup) $(cat /proc/$FPID/fdinfo/* 2>/dev/null | awk '/^drm-total-[a-z]+0:/ && $2 > most {most = $2} END {print int(most / 1024)}') $(ls /proc/$FPID/fd | wc -l) $(ls /proc/$FPID/task | wc -l) $("$HERE/build/frames" 1024 768 4)" |
+		awk '{printf "%5d s  cycle %2d  %-8s %4d MB  graphics %4d MB  %3d files  %2d threads  %5.1f frames a second  longest gap %4d ms\n", $1, $2, $3, $4, $5, $6, $7, $8 / 4, $9}' | tee -a "$TABLE"
+}
+give_up() { echo "FAIL: $1: $WORLD"; shot failed; tail -5 "$LOG" | cat -v; exit 1; }
+
+start_game "$COPY/Zortch.exe" "$OUT/foehn.log"
+until_world 60 'menu == 1 && page == 0 && health > 0' || give_up "no menu"
+sleep 5
+BEGAN=$SECONDS CYCLE=0
+while [ $((SECONDS - BEGAN)) -lt $((MINUTES * 60)) ]; do
+	CYCLE=$((CYCLE + 1))
+	hold Escape 0.2
+	until_world 10 'menu == 0' || give_up "the menu stayed"
+	for i in 1 2 3 4; do sleep 12; sample demo; done
+	[ $CYCLE = 1 ] && shot demo
+	click 900 300
+	until_world 10 'menu == 1 && page == 0' || give_up "no menu after the demo"
+	press 640 428 'page == 6' && press 640 327 'menu == 0'
+	until_world 60 'menu == 0 && game == 0 && map == "e1m1" && tick > 100' || give_up "no new game"
+	map=e1m1
+	sample $map
+	console debug
+	for i in 1 2 3 4 5 6 7; do
+		console nextmap
+		until_world 60 'menu == 0 && game == 0 && health > 0 && tick > 100 && map != "'$map'"' || give_up "no map after $map"
+		map=${WORLD##* }
+		stride w
+		sample $map
+	done
+	[ $CYCLE = 1 ] && shot $map
+	hold Escape 0.2
+	until_world 10 'menu == 1 && page == 0'
+	click 640 733
+	click 502 549
+	until_world 60 'menu == 1 && page == 0 && substr(map, 1, 4) == "menu" && health > 0' || give_up "no title after End Game"
+	sleep 5
+	sample ${WORLD##* }
+done
+shot end
+awk -f "$HERE/tools/grown.awk" "$TABLE"
+result $? "no growth in $((SECONDS - BEGAN)) seconds"
+stop_game
+result $CODE "exit status $CODE after a close request"
+exit $FAILED

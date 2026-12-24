@@ -1,0 +1,7 @@
+LIBRARY wsteam.dll
+EXPORTS
+    steamStart
+    steamStop
+    steamAch
+    steamDelAch
+    steamResetAll

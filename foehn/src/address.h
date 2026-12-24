@@ -1,0 +1,1 @@
+#define GAME_MUSIC_CLOSE_TAIL 0x5ba2e9

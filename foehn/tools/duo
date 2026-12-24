@@ -1,0 +1,138 @@
+#!/bin/bash
+set -u
+[ $# -ge 1 ] || { echo "usage: duo GAME_FOLDER [output folder] (LOADER, WRAPPER and ACCEPT name the loader, the original wsteam.dll and the folder with clip.c and mods/duo_probe; WINE and WINEPREFIX the Wine for the second player, without them both play in Foehn)" >&2; exit 2; }
+. "$(dirname "$0")/stage.sh"
+. "$HERE/tools/variants.sh"
+GAME=$(realpath "$1")
+SIDE=$(dirname "$GAME")
+LOADER=${LOADER:-$HERE/../build/win32/loader/wsteam.dll}
+WRAPPER=${WRAPPER:-$GAME/wsteam.dll}
+ACCEPT=${ACCEPT:-$HERE/../tests/accept}
+PORT=27961
+export ALSOFT_DRIVERS=null FOEHN_TRACE=fixes WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml,winepulse.drv,winealsa.drv,wineoss.drv=;winemenubuilder.exe=d"
+HOST_DISPLAY=$DISPLAY JOIN_DISPLAY=${JOIN_DISPLAY:-:79}
+WHERE=${2:-$HERE/build/duo}
+JOIN_X= JOIN_W= JOIN_PID=
+
+open_stage "$WHERE"
+cc -O2 -o "$OUT/clip" "$ACCEPT/clip.c" -lX11 || exit 2
+start_display $JOIN_DISPLAY "$OUT/xvfb2.log"
+JOIN_X=$SERVER JOIN_W=$MANAGER
+finish() {
+	[ -z "${WINE:-}" ] || { "${WINE%/*}/wineserver" -k; rm -f "$WINEPREFIX/dosdevices/p:"; }
+	[ -n "${WINE:-}" ] || "$HERE/tools/stop" foehn "$JOIN_PID"
+	"$HERE/tools/stop" openbox "$JOIN_W"
+	"$HERE/tools/stop" Xvfb "$JOIN_X"
+	close_stage
+}
+trap finish EXIT
+
+host() { DISPLAY=$HOST_DISPLAY; "$@"; }
+away() { AWAY=$(xdotool getactivewindow) && xdotool windowminimize --sync "$AWAY"; sleep 2; }
+back() { xdotool windowactivate --sync "$AWAY"; sleep 2; }
+join() { DISPLAY=$JOIN_DISPLAY; "$@"; }
+at() { click $(awk "BEGIN {printf \"%d %d\", 128 + 1.6 * $1, 96 + 1.6 * $2}"); }
+enter() { xdotool type --delay 80 "$1"; xdotool key Return sleep 0.4; }
+replace() { at $1 $2; for ((i = 0; i < $3; i++)); do xdotool key BackSpace sleep 0.05; done; enter "$4"; }
+said() {
+	local i
+	for ((i = 0; i < ${3:-60} * 2; i++)); do
+		tr -d '\r' 2>/dev/null < "$SIDE/duo_$1/mods/duo_probe/log.txt" | grep -qE "info: $2\$" && break
+		sleep 0.5
+	done
+	[ $i -lt $((${3:-60} * 2)) ]
+	result $? "$1 logged '$2'"
+}
+heading() { import -window root - | convert - -crop 300x44+140+104 +repage -colorspace Gray -threshold 70% -trim -format '%w' info: 2>/dev/null; }
+network() {
+	local i wide
+	for i in $(seq 40); do
+		click 1050 826
+		sleep 1
+		wide=$(heading)
+		[ "${wide:-0}" -ge 261 ] && [ "$wide" -le 299 ] && break
+	done
+	shot $1-mods
+	at 304 346
+}
+
+for who in host join; do
+	make_variant "$SIDE/duo_$who"
+	cp "$WRAPPER" "$SIDE/duo_$who/wsteam.dll" || exit 2
+	"$HERE/../tools/nx-install" install "$SIDE/duo_$who" --dll "$LOADER" || exit 2
+	cp -a "$ACCEPT/mods/duo_probe" "$SIDE/duo_$who/mods/" || exit 2
+	printf 'format = 1\nenabled = duo_probe\n' > "$SIDE/duo_$who/mods/active.txt"
+	sed -i 's/SETMUTE 0/SETMUTE 1/' "$SIDE/duo_$who/settings.conf"
+done
+PROGRAM=$HERE/build/foehn PLAY=Zortch.exe
+if [ -n "${WINE:-}" ]; then
+	PROGRAM=$WINE PLAY="p:\\Zortch.exe"
+	ln -sfn "$SIDE/duo_join" "$WINEPREFIX/dosdevices/p:"
+	sed -i 's/^SETWINPOS .*/SETWINPOS 124 66/' "$SIDE/duo_join/settings.conf"
+fi
+join
+(cd "$SIDE/duo_join" && exec env -u FOEHN_TEST nice -n 19 "$PROGRAM" "$PLAY") > "$OUT/join.log" 2>&1 9>&- &
+JOIN_PID=$!
+host start_game "$SIDE/duo_host/Zortch.exe" "$OUT/host.log"
+until_world 60 'menu == 1 && page == 0 && health > 0' || { echo "no menu in Foehn"; exit 1; }
+sleep 2
+
+network host
+at 125 112
+replace 145 110 7 127.0.0.1
+replace 145 190 0 127.0.0.1
+replace 368 110 5 $PORT
+at 130 246
+said host 'session true hosting'
+shot hosting
+at 400 134
+CODE_TEXT=$("$OUT/clip")
+[[ $CODE_TEXT =~ ^ZT-127\.0\.0\.1:$PORT-[0-9A-Z]{26}$ ]]
+result $? "the join code copied in Foehn reached the desktop's clipboard"
+
+host away
+join network join
+at 357 112
+"$OUT/clip" "$CODE_TEXT" &
+sleep 1
+at 300 226
+shot join-form
+at 120 228
+said join 'session false joined'
+shot joined
+host said host 'joined 2 Player'
+sleep 25
+host back
+shot peers
+for i in 1 2 3; do at 77 440; done
+press 640 428 'page == 6' && press 640 327 'menu == 0'
+until_world 60 'menu == 0 && game == 0 && map == "e1m1" && tick > 200'
+result $? "host in map 1: $WORLD"
+said join 'map e1m1' 120
+sleep 8
+host shot host-map
+join shot join-map
+xdotool keydown w sleep 2 keyup w sleep 1
+said host 'peer 2 moved'
+host xdotool keydown w sleep 2 keyup w sleep 1
+said join 'peer 1 moved'
+host hold s 1.2
+sleep 1
+host shot host-moved
+join shot join-moved
+host away
+until_world 5 'menu == 1'
+STOOD=$WORLD
+sleep 25
+until_world 5 'menu == 1'
+[ "$STOOD" = "$WORLD" ] && ! grep -q 'info: left 2' "$SIDE/duo_host/mods/duo_probe/log.txt"
+result $? "the host's game stood still for 25 seconds with its window away, and the session went on"
+host back
+join
+hold Escape 0.3
+network join-leave
+at 140 296
+said host 'left 2 left'
+host stop_game
+result $CODE "host closed with status $CODE"
+[ $FAILED = 0 ] && echo "PASS, second player in ${PROGRAM##*/}" || { echo FAIL; exit 1; }

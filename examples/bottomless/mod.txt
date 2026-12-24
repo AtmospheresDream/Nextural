@@ -1,0 +1,19 @@
+format = 1
+id = bottomless
+title = Bottomless
+version = 1.0.0
+description = A campaign without an end. Every floor is new, and every floor is harder than the one above it.
+script = scripts/main.luau
+
+[campaign down]
+title = Bottomless
+description = There is always another floor below this one. New starts at the top of floors nobody has seen before. Continue and Slots bring you back to yours.
+endless = 1
+episode = down
+
+[episode down]
+title = The way down
+maps = floor ending
+
+[map floor]
+title = Floor

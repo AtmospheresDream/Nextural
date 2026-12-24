@@ -1,0 +1,38 @@
+# Vendored Luau
+
+| Field | Value |
+|-|-|
+| Upstream | https://github.com/luau-lang/luau |
+| Tag | `0.749` |
+| Commit | `5d0e79e61d11ac01888802afabf2476d4e18a0f4` |
+| Folders | `Common`, `Ast`, `Bytecode`, `Compiler`, `VM` |
+| Files | `LICENSE.txt`, `lua_LICENSE.txt` |
+| Licence | MIT, see `THIRD_PARTY_LICENSES.md` at the repository root |
+| Patches | None |
+
+The folders are copied unchanged from the tag. Nothing else from the upstream tree is included: no Analysis, CodeGen, Config, Require, CLI, tests or build scripts. The mod host only needs to compile source text and run bytecode in the interpreter.
+
+`Bytecode` is included in addition to the four folders named in the task. In this release the compiler uses `Luau.Bytecode` (the bytecode builder and its helpers), which upstream split out of `Compiler`. `Bytecode` depends only on `Common`.
+
+## Build
+
+`mk/luau.mk` builds every `src/*.cpp` file of the five folders, matching upstream `Sources.cmake` for the `Luau.Common`, `Luau.Ast`, `Luau.Bytecode`, `Luau.Compiler` and `Luau.VM` targets. It compiles as C++17 with these defines:
+
+- `LUA_USE_LONGJMP=1`. Luau errors unwind with `longjmp` instead of C++ exceptions, so a C99 host can call the VM, and no C++ exception crosses into the game.
+- `LUA_API=extern "C"` and `LUACODE_API=extern "C"`. The public VM and compiler functions get C linkage, so `src/luau/` stays C99.
+
+Native objects use `g++` with ASan and UBSan for the tests. Windows objects use `i686-w64-mingw32-g++` (GCC 13, win32 threads) with `-O2 -msse2 -mfpmath=sse`, and programs link libstdc++ and libgcc statically. The mingw toolchain builds all five folders without changes, `TimeTrace.cpp` included.
+
+`lvmutils.cpp` and `lobject.cpp` are compiled with `-include src/luau/nx_vm.h`, which sends their calls of `memcmp` and `strtod` to checked functions of the host. See `src/luau/README.md`.
+
+Upstream warnings are silenced with `-w` for vendored files only. Fast flags (`FFlag`, `FInt`) stay at their upstream defaults. The host relies on the parser's default recursion limit of 1000, which the tests show fits a 1 MiB stack under Wine.
+
+## Updating
+
+1. Check out the new tag upstream and note its commit.
+2. Replace the five folders and the two licence files.
+3. Compare `Sources.cmake` for new source folders that the five targets now need.
+4. Update the table above and the version line in `THIRD_PARTY_LICENSES.md`.
+5. Run `make test-luau` and `make test-wine-luau`.
+
+A change to a vendored file must not be made in place. If one is ever unavoidable, keep it as a separate `.patch` file in this folder, apply it from `mk/luau.mk`, and explain it here.

@@ -1,0 +1,9 @@
+#!/bin/bash
+set -u
+if [ "$1" = explorer ]; then
+	shift 3
+	exec "$WINEPREFIX/Zortch.exe" "$PWD/Zortch.exe" "$@"
+fi
+PROGRAM=${1##*\\}
+shift
+exec "$WINEPREFIX/Zortch.exe" "$PWD/$PROGRAM" "$@"

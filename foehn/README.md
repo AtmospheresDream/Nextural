@@ -1,0 +1,164 @@
+# Foehn
+
+Foehn runs your own copy of Zortch natively on Linux, without Wine. It is a 32-bit Linux program that maps the game's Windows executable at its fixed address, answers its Windows imports with native code, and jumps to the entry point. It contains no game code or files.
+
+Status: the unmodified game plays from the menu through every campaign map to the ending, with sound, saves, options, custom maps and the mod loader. It has been played on a normal desktop, and the checks below run on a private display that draws on the integrated Intel graphics.
+
+## Build and run
+
+The [Linux download](https://github.com/AtmospheresDream/Nextural/releases/latest) holds Foehn as a finished program with the same `tools/play`. The rest of this page is about the source.
+
+Needs `gcc` and `g++` with `-m32` support, the SDL2 and OpenGL headers (on Debian and Ubuntu the packages `g++`, `gcc-multilib`, `libsdl2-dev` and `libgl-dev`), and the i386 runtime libraries of SDL2, OpenGL and OpenAL. The built program needs glibc 2.34 or newer, also when it was built with a later one: the Makefile renames four number-parsing calls to the names they had before glibc 2.38. Without the OpenAL library (`libopenal1:i386` on Debian and Ubuntu) the game runs silently and Foehn prints one line that says so.
+
+```bash
+tools/play /path/to/game-folder
+```
+
+That checks for the 32-bit libraries, builds Foehn if needed and starts the game on your desktop with your normal graphics driver, sound and the game's own settings. If a library is missing it names the package for Debian, Arch and Fedora. The game's messages go to `~/.local/state/foehn/last.log`, and if the game stops with an error the end of that file is printed.
+
+To run the program directly:
+
+```bash
+make
+build/foehn /path/to/Zortch.exe
+```
+
+Foehn enters the game's folder first, because the game opens its files relative to it. It writes its saves and settings there too, so point it at a copy.
+
+`FOEHN_TRACE` prints what happens, to stderr. It takes `all`, or a list of topics: `imports`, `modules`, `files`, `window`, `input`, `frames`, `seh`, `process`, `sockets`, `heap` (refused frees), `fixes`, or the name of a DLL to log each call to it (`FOEHN_TRACE=kernel32,files`).
+
+## Checks
+
+- `make test` builds small Windows programs with MinGW and runs them in Foehn. `seh`, `kernel`, `files` and `dll` also pass unchanged under Wine, which is how the expected answers were checked.
+  - `tests/seh.c`: raising, continuing and unwinding; memory, division, x87, breakpoint and illegal instruction faults; stack overflow; nested and colliding unwinds; a fault inside a system call; the last-chance filter; three threads at once; and the report after an unhandled fault.
+  - `tests/kernel.c`: threads, events, waitable timers, `VirtualAlloc`, the heap, text and console.
+  - `tests/files.c`: names, folders, searches and error codes, and attempts to leave the game folder through `..`, absolute paths, drives and symbolic links, also by way of the DLL C runtime and `LoadLibrary`. The outside checks are skipped under Wine.
+  - `tests/dll.c` loads the same DLL (`tests/part.c`) under two names and checks moving a DLL to a new address, exports by name, number and forward, thread-local storage, `DllMain`, `setjmp`, page protection, memory queries, UDP sockets and a thread that waits for datagrams.
+  - `tests/damage.c` makes some forty damaged copies of that DLL, and `tests/load.c` tries to load each. They must be refused with a reason, or their broken exports must not be found.
+  - `tests/fence.c` asks Linux directly for files outside, for a program and for a signal, and is refused. The same test sees the difference with `FOEHN_FENCE=off`.
+  - `make test GAME=/path/to/Zortch.exe` adds `tests/runtime.c` and `tests/throw.cpp`. They map the game, let its own statically linked C++ runtime start, and then throw and catch through that runtime across frames, with destructors, rethrows and nested throws, on three threads. This part needs `clang` for its MSVC-compatible exception tables.
+- `make soak GAME=/path/to/Zortch.exe` runs the game for 60 seconds on its own Xvfb display `:78`, saves screenshots in `build/soak`, and fails if the game exits, stops drawing or has a Wine library mapped. `tools/soak GAME.exe 90 folder` changes the length and the output folder. `FOEHN_DISPLAY=:83` picks another display. Sound goes to OpenAL's null driver unless `ALSOFT_DRIVERS` says otherwise.
+- `make sound GAME=/path/to/Zortch.exe MUSIC=track.ogg SECS=60` is a soak that writes the sound to `build/sound/out.wav` instead of playing it, then compares each second with the decoded track (`tests/wave.cpp`, needs `ffmpeg`). `table.txt` lists peak and RMS level, correlation with the track, gain, what is left after the track is removed (menu sounds and noise), and the slip in samples. It fails on silence, on other music, or on a speed error above 100 parts per million. Without `MUSIC` it only fails on silence. `SETMUTE` must be 0 in the game's `settings.conf`.
+- `make controls GAME=/path/to/Zortch.exe` tries every kind of input on its own Xvfb display with openbox and xdotool: new game, walk, look, jump, change weapon, fire, pause, bind a key, fullscreen and back, lose and regain focus, and a gamepad that is plugged in and pulled out. It saves a screenshot of each step in `build/controls` and fails if the player, the menu, the window or the settings file did not change as expected. The gamepad also goes through every page of the pause menu and the title menu, back into the game, and starts a new game. `FOEHN_SESSION=wayland tools/controls GAME.exe` does all of it over native Wayland instead of X11, see below. The check uses `build/foehn-test`, which is Foehn plus `tests/drive.cpp`: a pipe named by `FOEHN_TEST` that takes `state`, `world`, `quest`, `cursor`, `watch`, `nearest NAME`, `monsters`, `heap`, `route FILE`, `attach`, `detach`, `axis N V` and `button N V`. None of that is in `build/foehn`. The pipe and the recorded sound lie outside the game folder, so the checks that use them run without the fence, unless `FOEHN_FENCE=on` and the output folder is in `/tmp`. The script puts its own `settings.conf` in the game folder and restores yours at the end.
+- `make playthrough GAME=/path/to/game-folder` plays the way a person would and checks the result of each step from outside: the player's position, map, health and ammunition, the window, the saved files and the recorded sound. It prints one line per step and leaves screenshots, logs and sound in `build/playthrough`. It never changes the folder you name; it plays copies made of hard links beside it. `tools/playthrough FOLDER OUTPUT "plain load"` runs only some parts:
+  - `plain`: menu, new game, walk, look, jump, a second map, pick up a gun, fire, change weapon, save, end the game, the Exit button.
+  - `load`: start again, load the save, compare map, health, ammunition and position.
+  - `options`: volume, sound off and on, bind a key, fullscreen, a smaller window, and that all of it is still there after a restart.
+  - `custom`: a map from the Custom Map menu.
+  - `levels`: finishes maps by playing them, without the console, see below.
+  - `maps`: every campaign map in order, up to the ending. It skips from map to map with the console, so it shows that maps load and draw, not that they can be finished.
+  - `mods`: what a player does. The unmodified game is started with `tools/play` and saved, `tools/nx-install` puts the loader in, Ember Station is switched on in the MODS menu, its campaign is played, saved and continued, a custom map runs beside it, then Ember is switched off again, the first save is loaded, and `nx-install uninstall` puts the original `wsteam.dll` back. It checks that the normal saves never change. `LOADER` names the loader DLL and `WRAPPER` the original `wsteam.dll`, when the game folder does not hold it. Ember has no maps of its own yet, so a custom map stands in for all three.
+- `make measure GAME=/path/to/game-folder` starts the game in turn in Foehn and in the Wine named by `WINE` and `WINEPREFIX`, and prints start time, frames a second, processor time per frame and memory. `tests/frames.cpp` counts frames from outside, through the X damage extension, so both are measured the same way.
+- `tools/longrun GAME_FOLDER 30` repeats the demo loop at the title, a new game, seven maps and End Game for 30 minutes. `table.txt` lists the program's own memory, graphics memory, open files, threads, frames a second and the longest gap between two frames. Memory at the title can rise by some megabytes for a few rounds, when one small block keeps the C library from giving memory back, so the check compares lowest values: it fails if the lowest of the last four returns to the title takes noticeably more than the lowest of the first four, not counting the first round (`tools/grown.awk`).
+- `tools/closes GAME_FOLDER 40` starts the game 40 times and closes its window at a random moment, half of the time while the title still loads and half just after End Game. Every close must end with status 0.
+- `tools/accept [CRITERIA]` runs the mod loader's own acceptance checks (`../tests/accept`) with Foehn in the place of Wine: campaigns, the title picture, refused files, script limits, two players, bad packets, the Steam wrapper and safe mode. The checks themselves are the same. The tool only gives the smoke harness a `wine` that starts Foehn (`tools/as-wine`). It needs a test harness that is not part of this repository: `Z` names its folder, and `FOEHN_DISPLAY` and `JOIN_DISPLAY` two free displays.
+- `tools/duo GAME_FOLDER` joins two games over loopback with the mod loader: one hosts, the other pastes the code that the first one copied to the clipboard and joins with it, both walk in the first map and the second leaves. With `WINE` and `WINEPREFIX` the second one runs in Wine, which was the last run.
+
+**Finishing a level.** `tests/route.inc` is a small player inside `build/foehn-test`. It gets a list of steps such as `go X Y Z`, `use`, `clear RADIUS` and `rise HEIGHT`, looks at the player and the monsters once a step, and answers with key presses and mouse motion that go into SDL's queue like real ones. It opens doors, rides lifts, turns to monsters and shoots them, but it never changes the game's memory. The routes are in `tests/routes`, with floor heights as `Y`.
+
+`playthrough levels` starts a new game, plays the first map to the middle, saves in the menu and closes the program. A second start loads that save and plays on: energy generators, lifts, glass, a lever, the red key and its door, monsters, the exit and the loading of map 2. Then it plays two custom maps in a row to the next one, with a boss, a blue key and an exit button, and in the first of them it lets the player die. The routes make a quick save (F6) after each hard part, unless the player has less than 100 health left (200 is the start). When the player dies or gets stuck, the check does what a person would, goes back to that save (F9 twice, or Y after dying) and tries again, up to 15 times. Monsters do not always do the same thing, so the number of tries differs from run to run and is printed. The check fails when a route does not reach the exit.
+
+**Wayland.** `tests/wayland.c` stands in for a desktop, because none can run in the background here. It speaks the parts of Wayland that SDL uses: one window, dma-buf pictures, keyboard, pointer, relative motion, pointer lock, fullscreen and decorations. It takes its orders on stdin and writes the picture that the game last handed over to a file. It shows that Foehn asks for the right things and reacts to the answers. It is not a real compositor, so scaling, several monitors and the quirks of GNOME, KDE or wlroots are not covered.
+
+## What the game can reach
+
+The first wall is in the mod loader: a Luau script has no files, no programs and no raw network. The Windows calls that Foehn answers are the second, and they keep the game and its DLLs inside the game folder, see **Files** below. Neither holds code that is no longer a script, for example after a bug in the loader or in the way the game reads a map. Such code can ask Linux directly, with all the rights of the player who started the game. The same is true on Windows and in Wine, where nothing else stands in its way.
+
+Foehn therefore puts a fence around itself with Landlock, right before the game's first instruction. Behind it, whatever asks:
+
+- Your home folder, other users' homes, `/root`, `/mnt`, `/media`, `/srv` and `/run/user` cannot be read. Exceptions are the few settings that the graphics, sound and window libraries need, such as `~/.config/pulse`, `~/.drirc`, `~/.icons` and the file named by `XAUTHORITY`. The rest of the system, such as `/usr` and `/etc`, stays readable.
+- Files can be changed only in the game folder, `/tmp`, `/dev` and the graphics drivers' own caches (`~/.nv`, `~/.cache/nvidia`, `~/.cache/mesa_shader_cache`). Symbolic links cannot be made anywhere.
+- No program can be started, and no program can raise its rights (`no_new_privs`). With Linux 6.12 or newer, no other program can be signalled.
+
+It is a fence and not a sealed box. The network, the display, the sound server and the session bus stay open, because the game and its libraries need them, and through the display or the session bus a skilled attacker can still make other programs act for him. So the rule for mods stays the same: do not install what you do not trust.
+
+The fence needs Linux 6.2 or newer with Landlock, which most distributions switch on. Without it the game runs as before, and one line in the log says so. If a driver or a tool of yours does not work behind it, `FOEHN_FENCE=off` leaves it out. `FOEHN_TRACE=files` and `strace` show what was refused.
+
+## Compared with Wine
+
+Same copy of the game, same private display on the integrated graphics (Intel UHD of a Core i9-13950HX), 640x480, sound muted, five starts each in turn at the lowest priority on the efficiency cores, on a laptop that was busy with other work (load 7 to 12), 24 December 2026:
+
+| | Foehn | Wine (Proton build) |
+|-|-|-|
+| window on screen after | 0.3 to 0.4 s | 1.5 to 1.9 s, once 7.8 s |
+| main menu drawn after | 1.9 to 2.6 s | 3.3 to 4.0 s, once 10.8 s |
+| memory at the menu, without graphics memory | 178 to 180 MB | 204 to 299 MB, all Wine processes together |
+| processor time per frame | 2.4 to 3.0 ms | 2.7 to 3.1 ms |
+| frames a second | 60 | 62 |
+| longest gap between two frames | 19 ms | 21 to 30 ms |
+
+The game makes at most about 60 steps a second and draws once per step, so the frame rate says that both keep up, not which is faster. The NVIDIA card was left alone and has not been measured.
+
+In `tools/longrun` the program's own memory at the title stayed between 182 and 193 MB for 31 minutes and 13 rounds, and was 186 MB at the end after 185 MB in the first round, with 14 open files and 11 threads throughout. 160 of 169 samples showed 60 frames a second. The others were taken while more games ran on the same graphics; the longest gap between two frames was 85 ms. In Wine the same kind of round, four maps and a return to the title, adds about 17 MB each time, from 207 MB after the first to 431 MB after the fourteenth.
+
+## How it works
+
+| File | Job |
+|-|-|
+| `src/main.cpp` | maps images, binds imports, thread block, tracing |
+| `src/seh.cpp` | `RaiseException`, `RtlUnwind`, processor faults, stack guard, the unhandled filter, crash report |
+| `src/kernel.cpp` | threads, events, timers, locks, heap, virtual memory, modules, process |
+| `src/files.cpp` | files, folders, searches, console |
+| `src/locale.cpp` | code page 1252: conversion, character classes, case, comparison |
+| `src/fixes.cpp`, `src/address.h` | corrections to the game itself |
+| `src/user.cpp` | window, pixel formats, WGL and timers, on SDL2 |
+| `src/input.cpp`, `src/keys.inc` | messages, keyboard, mouse, cursor, gamepad |
+| `src/gl.cpp`, `src/gl_names.inc` | OpenGL shims |
+| `src/al.cpp` | binds OpenAL, or silent stand-ins when the library is missing |
+| `src/modules.cpp` | loading DLLs, exports, thread-local storage |
+| `src/kernel_dll.cpp` | KERNEL32, NTDLL, USER32 and random-number calls that only DLLs use |
+| `src/msvcrt.cpp` | the C runtime for DLLs, on glibc |
+| `src/winsock.cpp` | sockets |
+| `src/fence.cpp` | the Landlock fence |
+
+**Imports.** Each file has a table of names and functions. An import that no table has gets a small generated stub that stops the program and prints the import's name and caller. A traced import gets a stub that logs the call and then jumps to the real function.
+
+**DLLs.** `LoadLibrary` and imports look in the game folder. A DLL is mapped at the address it asks for, or moved with its relocation table when that range is taken. Every offset and size in the file is checked against the size of the image before it is used, and nothing may change the header page after it was read, so a damaged or half-copied file is refused with a line that names it. Each section then gets its own page protection, because the mod loader refuses to write to pages that should be code. `DllMain` and the TLS callbacks run when the DLL loads and when a thread starts or ends. Names that only DLLs use sit in separate tables, and the game itself never sees them, so it takes the same paths with and without DLLs. Whether a caller is a DLL is decided by its return address. `steam_api.dll` is refused on purpose, which makes a real Steam install behave as if Steam were not running.
+
+**Sockets.** A socket handle is a file handle, 0x30000 plus the Linux descriptor. Only IPv4 and IPv6 sockets can be made. Error codes, options and `select` are translated, everything else goes straight to Linux. `WSAEventSelect` works for arriving data only: one thread waits for all watched sockets with `epoll` and sets the event of the one that got something. The mod loader's network thread sleeps on that event.
+
+**Calling conventions.** Windows code keeps the stack aligned to 4 bytes and Linux libraries expect 16, so everything is compiled with `-mincoming-stack-boundary=2`. OpenGL is stdcall in the game and cdecl on Linux: a template makes each shim from the prototype in the system headers, and `tools/gl-names` writes the list of names from the imports and strings of the game and the mod loader. OpenAL is cdecl on both sides and needs no shims. Its functions realign the stack themselves.
+
+**Thread block.** 32-bit glibc uses `gs`, so `fs` is free. Each thread that runs game code gets its own block through `set_thread_area`, and the Windows default x87 control word (53-bit precision).
+
+**Memory.** Foehn links at 0x24000000. The game needs 0x400000 to 0x1143000, moved DLLs go to 0x10000000 and up, and `VirtualAlloc` hands out regions from 0x60000000 upwards. `VirtualQuery` asks the kernel for one mapping (Linux 6.11 or newer) and reads all of `/proc/self/maps` on older kernels, which is much slower. `mmap` is turned off in malloc and only one arena is used, so the game's heap stays below 2 GB as it would on Windows. Allocations are zeroed and have 16 zero bytes after them, because the game scans at least one buffer for a terminator that is not part of it. `CRITICAL_SECTION` and the i386 `pthread_mutex_t` are both 24 bytes, so locks are stored in place. One bit per 16 bytes of address space records which heap blocks are live. `HeapFree` refuses anything else with error 87, as Windows does, because the game does free stale pointers.
+
+**Corrections to the game.** `src/fixes.cpp` holds a table of small patches. Each is applied to the mapped image only when a hash of the bytes there matches, so another build of the game is left alone. There is one. When a game ends, the music stop routine frees its decoder but keeps the pointer, and the next music change closes the same decoder again. On Windows that reads memory that is usually still intact. With the Linux allocator the memory has been reused by then, and the second close freed live blocks: every "End Game" crashed at once or a little later. The patch clears the pointer. The return instruction inside the patched range stays where it was, because the routine jumps to it when no music is loaded, which is always the case with `SETMUTE 1`.
+
+**Exceptions.** A fault arrives as a Linux signal on a separate signal stack. The handler rewrites the interrupted state so that the thread continues in the dispatcher on its own stack, with the Windows exception record and a full context (registers, x87, SSE). The dispatcher walks the `fs:0` chain as Windows does. `RaiseException`, `RtlUnwind` and resuming a context use the same path through an illegal instruction at a known address, so a handler that edits the context is always obeyed. Each handler call has its own guard frame, which is what makes nested and colliding unwinds work. The lowest 64 KB of each game stack are closed; touching them opens them and raises a stack overflow. A fault nobody handles goes to the game's last-chance filter, and without one Foehn prints the exception, the registers and the code addresses on the stack, and exits with 5. A fault on a thread that does not run game code ends the program. When the window is closed, the game frees its data while its background threads still run, and now and then one of them reads what is already gone. Such a thread is stopped without a report, and the main thread gets up to three seconds to finish as usual.
+
+**Waiting.** Threads, events and timers share one table, one lock and one condition variable. Handles are 0x40000 and up, files 0x30000 and up, so a handle of one kind is never taken for the other.
+
+**Files.** A Windows path is first reduced without touching the disk: slashes, `.`, `..`, trailing dots and spaces. It must then lie inside the game folder, either relative or as the absolute path the game was told (`GetModuleFileNameA`, drive `Z:` or none). Each part is matched exactly first and then without case. The kernel opens the result with `openat2` and `RESOLVE_BENEATH`, so a symbolic link that leads out of the folder is refused too, also when it appears between the check and the open. Links that stay inside work. Searches skip links that lead out. DLLs and the files of the DLL C runtime are opened the same way. A name that starts with `\\?\` must go on with a drive letter. Only ordinary files can be opened, so a named pipe cannot make the game wait for ever. A refused path looks like a missing one to the game. `FOEHN_TRACE=files` shows every request. When the output is a terminal, control characters in the game's messages are shown as `?`, because names from a map end up in them.
+
+**Input.** `PeekMessageA` takes one SDL event at a time and turns it into the Windows messages the game expects. `src/keys.inc` has one row per key: SDL scancode, Windows key code, scan code (0x100 marks an extended key) and the name for the options screen. A key is matched by the character it types first and by its position second, so letters follow the keyboard layout, as they do on Windows.
+
+The game holds the mouse for looking around by hiding the cursor, clipping it and putting it back in the centre each step. Wayland allows none of that, so while a clip is set Foehn uses SDL relative mode, sends the motion as raw input, and keeps a cursor position of its own that `GetCursorPos` and `SetCursorPos` work on. The real cursor is moved there when the clip ends.
+
+**Gamepad.** The game asks for `Xinput1_4.dll` once, at start, and reads the pad only through `XInputGetState`; it ignores the WinMM joystick data. So XInput is always present, `joyGetNumDevs` finds nothing, and the first SDL game controller is reported as pad 0 whenever it is plugged in. The main thread copies its state after each round of messages and the game's pad thread reads that copy.
+
+**Window.** The game's fullscreen is a frameless window as large as the desktop. `SetWindowPos` recognises that and asks SDL for desktop fullscreen; anything else gets the frame its style asks for. The game asks for antialiasing after it has a window and then makes a second one. SDL fixes the pixel format when a window is created, so `wglChoosePixelFormatARB` tries each sample count on a hidden window and later windows use the highest that worked. The game goes on drawing for a moment after its window is destroyed when that happens during loading, so a destroyed window stays a valid handle and drawing to it does nothing. While the game is inactive its loop has no pause, so `PeekMessageA` sleeps 4 ms.
+
+**Sound.** The game's OpenAL imports, all by name, point straight at `libopenal.so.1`, except the three described at the end of this paragraph, so mixing, resampling and device choice are OpenAL Soft's, as on Windows. The game opens the default device; on a desktop that is PulseAudio, or PipeWire through its PulseAudio server. `ALSOFT_LOGLEVEL=3` prints which driver was taken, `ALSOFT_DRIVERS=null` turns sound off. OpenAL's own threads never run game code: no callback is registered, neither the library nor PulseAudio's touches `fs`, and the game's 53-bit x87 setting is harmless there because the library calculates with SSE and restores the control word where it changes it. If no device opens, the game carries on without sound. When a new map brings new sounds, the game deletes the old buffers even if a source still holds them. OpenAL refuses that, and the game forgets the buffer, so every few maps cost some megabytes, on Windows and in Wine too. Foehn remembers the refused buffers and deletes them with the next ones, once nothing holds them. Nothing that still plays is cut off, and `alGetError` answers as before. `alcOpenDevice` empties that list.
+
+## Known limits
+
+- `steam_api.dll` is refused, so there are no Steam achievements and no overlay.
+- Needs Linux 5.6 or later, for `openat2`.
+- The most negative number divided by -1 is reported as a division by zero, and a privileged instruction as an access violation. Wine does the first as well.
+- The code page is always 1252. The code page argument is ignored.
+- File sharing modes are accepted and not enforced.
+- `GetTimeZoneInformation` gives the current offset only, without a daylight saving rule.
+- `SetWaitableTimer` accepts a callback but never calls it, because the game never waits in an alertable state. Missed periods are collapsed into one.
+- `ExitThread`, `SuspendThread` and the rest of the Win32 thread calls are missing, because the game does not import them.
+- The process affinity request is accepted and ignored.
+- `FreeLibrary` never removes a DLL, and `DllMain` gets no call when the program ends.
+- Handlers given to `AddVectoredExceptionHandler` are accepted and never called.
+- `longjmp` in a DLL does not run the exception frames it leaves.
+- `%p` and `%ls` in the DLL C runtime print as Linux does.
+- The mod loader also imports process, pipe, console, name lookup and file mapping calls that nothing in it uses. They are listed by `FOEHN_TRACE=imports` and stop the program if they are ever called. `make test-loader-foehn` at the top of the repository compares what the loader's own code calls with Foehn's tables.
+- The "Windows" mouse method gets the same raw motion as "Raw", without the desktop's pointer acceleration.
+- `GetSystemMetrics` reports one monitor, so the option to stretch over several monitors does not appear.
+- On Wayland with display scaling the compositor scales the picture, because the window does not ask for native pixels.
+- Typed text reaches the console as ASCII only, which is all it accepts.
+- No gamepad rumble: the game never asks for it.

@@ -198,7 +198,8 @@ done:
 typedef struct walk_ctx {
     nx_vfs_index *idx;
     int slot;
-    size_t seen;
+    size_t files, directories;
+    int stray;
     nx_vfs_log_fn log;
     void *ctx;
     char rel[NX_VFS_REL_MAX];
@@ -212,30 +213,56 @@ static nx_vfs_err walk(walk_ctx *w, int dfd, size_t rl, size_t depth)
 
     if (!d) {
         close(dfd);
-        nx_vfs__report(w->log, w->ctx, w->slot, w->rel, rl, NX_VFS_E_IO);
+        if (!w->stray)
+            nx_vfs__report(w->log, w->ctx, w->slot, w->rel, rl, NX_VFS_E_IO);
         return NX_VFS_OK;
     }
     while ((de = readdir(d)) != NULL) {
         const char *nm = de->d_name;
-        size_t nl = strlen(nm), cl = rl + 1 + nl;
+        size_t nl = strlen(nm), at = rl ? rl + 1 : 0, cl = at + nl;
         struct stat st;
+        int stat_ok;
         nx_vfs_err e;
 
         if (strcmp(nm, ".") == 0 || strcmp(nm, "..") == 0)
             continue;
-        if (++w->seen > NX_VFS_FILES_MAX) {
-            nx_vfs__report(w->log, w->ctx, w->slot, w->rel, rl, NX_VFS_E_COUNT);
+        if (cl >= NX_VFS_REL_MAX) {
+            if (!w->stray)
+                nx_vfs__report(w->log, w->ctx, w->slot, w->rel, rl, NX_VFS_E_TOO_LONG);
+            continue;
+        }
+        if (rl)
+            w->rel[rl] = '/';
+        memcpy(w->rel + at, nm, nl + 1);
+        stat_ok = fstatat(dirfd(d), nm, &st, AT_SYMLINK_NOFOLLOW) == 0;
+        if (((stat_ok && S_ISDIR(st.st_mode)) ? ++w->directories : ++w->files) > NX_VFS_FILES_MAX) {
+            if (!w->stray)
+                nx_vfs__report(w->log, w->ctx, w->slot, w->rel, cl, NX_VFS_E_COUNT);
             ret = NX_VFS_E_COUNT;
             break;
         }
-        if (cl >= NX_VFS_REL_MAX) {
-            nx_vfs__report(w->log, w->ctx, w->slot, w->rel, rl, NX_VFS_E_TOO_LONG);
+        if (w->stray) {
+            int folder = stat_ok && S_ISDIR(st.st_mode);
+            if (!stat_ok || (!folder && !S_ISREG(st.st_mode)) ||
+                !nx_vfs__stray(w->idx, w->slot, w->rel, folder))
+                continue;
+            if (folder) {
+                int cfd = depth < NX_VFS_DEPTH_MAX
+                              ? openat(dirfd(d), nm, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+                              : -1;
+                if (cfd >= 0)
+                    walk(w, cfd, cl, depth + 1);
+                continue;
+            }
+            nx_vfs__report(w->log, w->ctx, w->slot, w->rel, cl, NX_VFS_E_FOLDER);
+            if (rl)
+                break;
             continue;
         }
-        w->rel[rl] = '/';
-        memcpy(w->rel + rl + 1, nm, nl + 1);
-        if (fstatat(dirfd(d), nm, &st, AT_SYMLINK_NOFOLLOW) != 0) {
+        if (!stat_ok) {
             e = NX_VFS_E_IO;
+        } else if (strchr(nm, '\\')) {
+            e = NX_VFS_E_CHAR;
         } else if (S_ISLNK(st.st_mode)) {
             e = NX_VFS_E_REPARSE;
         } else if (S_ISDIR(st.st_mode)) {
@@ -263,7 +290,7 @@ static nx_vfs_err walk(walk_ctx *w, int dfd, size_t rl, size_t depth)
             e = NX_VFS_E_LINKS;
         } else {
             e = nx_vfs_index_add_file(w->idx, w->slot, w->rel, cl, (uint64_t)st.st_size);
-            if (e == NX_VFS_E_COUNT || e == NX_VFS_E_NOMEM) {
+            if (e == NX_VFS_E_COUNT || e == NX_VFS_E_MOD_SIZE || e == NX_VFS_E_NOMEM) {
                 nx_vfs__report(w->log, w->ctx, w->slot, w->rel, cl, e);
                 ret = e;
                 break;
@@ -319,6 +346,14 @@ nx_vfs_err nx_vfs_index_scan(nx_vfs_index *idx, int slot, const nx_vfs_root *roo
         }
         memcpy(w->rel, r, rl + 1);
         ret = walk(w, fd, rl, depth);
+    }
+    if (ret == NX_VFS_OK) {
+        int fd = openat(root->fd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        w->stray = 1;
+        w->files = w->directories = 0;
+        w->rel[0] = '\0';
+        if (fd >= 0)
+            walk(w, fd, 0, 0);
     }
     free(w);
     return ret;

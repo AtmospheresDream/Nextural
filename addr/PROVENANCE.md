@@ -1,0 +1,127 @@
+# Address table provenance
+
+One row per entry of each `addr/<build>.tbl`. The notes describe what a function of the game does, seen from outside. They are not part of this repository.
+
+| Id | Behaviour note | Author | Reviewer | Date |
+|-|-|-|-|-|
+| `fs.open_read` | docs/behaviour/files-memory.md#fs.open_read | claude-opus 6a | pending | 2026-12-08 |
+| `save.path` | docs/behaviour/saves.md#save.path | claude-opus 6a | pending | 2026-12-08 |
+| `map.load_begin` | docs/behaviour/maps.md#map.load_begin | claude-opus 6a | pending | 2026-12-08 |
+| `crt.malloc` | docs/behaviour/files-memory.md#crt.malloc | claude-opus 6a | pending | 2026-12-08 |
+| `crt.free` | docs/behaviour/files-memory.md#crt.free | claude-opus 6a | pending | 2026-12-08 |
+| `frame.tick` | docs/behaviour/frame.md#frame.tick | claude-opus 6a | pending | 2026-12-08 |
+| `frame.menu_tick` | docs/behaviour/frame.md#frame.menu_tick | claude-opus 6a | pending | 2026-12-08 |
+| `frame.hud_drawn` | docs/behaviour/frame.md#frame.hud_drawn | claude-opus 6a | pending | 2026-12-08 |
+| `menu.frame` | docs/behaviour/ui-menu.md#menu.frame | claude-opus 6a | pending | 2026-12-08 |
+| `ui.draw_text` | docs/behaviour/ui-menu.md#ui.draw_text | claude-opus 6a | pending | 2026-12-08 |
+| `ui.draw_rect` | docs/behaviour/ui-menu.md#ui.draw_rect | claude-opus 6a | pending | 2026-12-08 |
+| `ui.draw_image` | docs/behaviour/ui-menu.md#ui.draw_image | claude-opus 6a | pending | 2026-12-08 |
+| `ui.texture_from_png` | docs/behaviour/ui-menu.md#ui.texture_from_png | claude-opus 6a | pending | 2026-12-08 |
+| `ui.message` | docs/behaviour/ui-menu.md#ui.message | claude-opus 6a | pending | 2026-12-08 |
+| `script.run_text` | docs/behaviour/scripts.md#script.run_text | claude-opus 6a | pending | 2026-12-08 |
+| `script.custom_episodes_loaded` | docs/behaviour/scripts.md#script.custom_episodes_loaded | claude-opus 6a | pending | 2026-12-08 |
+| `map.load_end` | docs/behaviour/maps.md#map.load_end | claude-opus 6a | pending | 2026-12-08 |
+| `map.choose_next` | docs/behaviour/maps.md#map.choose_next | claude-opus 6a | pending | 2026-12-08 |
+| `save.written` | docs/behaviour/saves.md#save.written | claude-opus 6a | pending | 2026-12-08 |
+| `save.loaded` | docs/behaviour/saves.md#save.loaded | claude-opus 6a | pending | 2026-12-08 |
+| `ach.unlock` | docs/behaviour/achievements.md#ach.unlock | claude-opus 6a | pending | 2026-12-08 |
+| `ach.reset_all` | docs/behaviour/achievements.md#ach.reset_all | claude-opus 6a | pending | 2026-12-08 |
+| `ui.screen` | docs/behaviour/ui-menu.md#ui.screen | claude-opus 6a | pending | 2026-12-08 |
+| `ent.list` | docs/behaviour/entities.md#ent.list | claude-opus 6a | pending | 2026-12-08 |
+| `game.map_time` | docs/behaviour/player-world.md#game.map_time | claude-opus 6a | pending | 2026-12-08 |
+| `fs.exists` | docs/behaviour/files-memory.md#fs.exists | claude-opus 6a | pending | 2026-12-08 |
+| `ui.bind_texture` | docs/behaviour/ui-menu.md#ui.bind_texture | claude-opus 6a | pending | 2026-12-08 |
+| `menu.button` | docs/behaviour/ui-menu.md#menu.button | claude-opus 6a | pending | 2026-12-08 |
+| `save.before_load` | docs/behaviour/saves.md#save.before_load | claude-opus 6a | pending | 2026-12-08 |
+| `episode.start` | docs/behaviour/maps.md#episode.start | claude-opus 6a | pending | 2026-12-08 |
+| `episode.find_level` | docs/behaviour/maps.md#episode.find_level | claude-opus 6a | pending | 2026-12-08 |
+| `game.skill_name` | docs/behaviour/maps.md#game.skill_name | claude-opus 6a | pending | 2026-12-08 |
+| `ent.spawned` | docs/behaviour/entities.md#ent.spawned | claude-opus 6a | pending | 2026-12-08 |
+| `ent.add` | docs/behaviour/entities.md#ent.add | claude-opus 6a | pending | 2026-12-08 |
+| `ent.freed` | docs/behaviour/entities.md#ent.freed | claude-opus 6a | pending | 2026-12-08 |
+| `ent.create` | docs/behaviour/entities.md#ent.create | claude-opus 6a | pending | 2026-12-08 |
+| `ent.by_id` | docs/behaviour/entities.md#ent.by_id | claude-opus 6a | pending | 2026-12-08 |
+| `ent.type_name` | docs/behaviour/entities.md#ent.type_name | claude-opus 6a | pending | 2026-12-08 |
+| `item.pickup` | docs/behaviour/player-world.md#item.pickup | claude-opus 6a | pending | 2026-12-08 |
+| `zone.enter` | docs/behaviour/player-world.md#zone.enter | claude-opus 6a | pending | 2026-12-08 |
+| `zone.enter_multi` | docs/behaviour/player-world.md#zone.enter_multi | claude-opus 6a | pending | 2026-12-08 |
+| `secret.found` | docs/behaviour/player-world.md#secret.found | claude-opus 6a | pending | 2026-12-08 |
+| `world.trigger` | docs/behaviour/player-world.md#world.trigger | claude-opus 6a | pending | 2026-12-08 |
+| `input.text` | docs/behaviour/ui-menu.md#input.text | claude-opus 6a | pending | 2026-12-08 |
+| `game.state` | docs/behaviour/maps.md#game.state | claude-opus 6a | pending | 2026-12-08 |
+| `game.skill` | docs/behaviour/maps.md#game.skill | claude-opus 6a | pending | 2026-12-08 |
+| `menu.open` | docs/behaviour/ui-menu.md#menu.open | claude-opus 6a | pending | 2026-12-08 |
+| `menu.page` | docs/behaviour/ui-menu.md#menu.page | claude-opus 6a | pending | 2026-12-08 |
+| `menu.skill` | docs/behaviour/maps.md#menu.skill | claude-opus 6a | pending | 2026-12-08 |
+| `save.pending_slot` | docs/behaviour/saves.md#save.pending_slot | claude-opus 6a | pending | 2026-12-08 |
+| `map.name` | docs/behaviour/maps.md#map.name | claude-opus 6a | pending | 2026-12-08 |
+| `map.title` | docs/behaviour/answers.md, section 2 | claude-opus nx-script | pending | 2026-12-24 |
+| `save.titles` | docs/spec/saves-and-menu.md, "The game's save list" | claude-opus nx-mods | pending | 2026-12-24 |
+| `save.notes` | docs/spec/saves-and-menu.md, "The game's save list" | claude-opus nx-mods | pending | 2026-12-24 |
+| `save.used` | docs/spec/saves-and-menu.md, "The game's save list" | claude-opus nx-mods | pending | 2026-12-24 |
+| `save.picture` | docs/spec/saves-and-menu.md, "The game's save list" | claude-opus nx-mods | pending | 2026-12-24 |
+| `sound.slot` | docs/behaviour/answers.md, section 1 | claude-opus nx-script | pending | 2026-12-24 |
+| `sound.load_wav` | docs/behaviour/answers.md, section 1 | claude-opus nx-script | pending | 2026-12-24 |
+| `sound.stop_main` | docs/behaviour/answers.md, section 1 | claude-opus nx-script | pending | 2026-12-24 |
+| `sound.stop_low` | docs/behaviour/answers.md, section 1 | claude-opus nx-script | pending | 2026-12-24 |
+| `sound.stop_high` | docs/behaviour/answers.md, section 1 | claude-opus nx-script | pending | 2026-12-24 |
+| `sound.records` | docs/behaviour/answers.md, section 1 | claude-opus nx-script | pending | 2026-12-24 |
+| `font.load` | docs/behaviour/answers.md, section 1 | claude-opus nx-script | pending | 2026-12-24 |
+| `font.outx` | docs/behaviour/answers.md, section 1 | claude-opus nx-script | pending | 2026-12-24 |
+| `font.outx_second` | docs/behaviour/answers.md, section 1 | claude-opus nx-script | pending | 2026-12-24 |
+| `font.tfont` | docs/behaviour/answers.md, section 1 | claude-opus nx-script | pending | 2026-12-24 |
+| `font.lcdfont` | docs/behaviour/answers.md, section 1 | claude-opus nx-script | pending | 2026-12-24 |
+| `map.bounds` | docs/behaviour/maps.md#map.bounds | claude-opus 6a | pending | 2026-12-08 |
+| `map.bounds_max` | docs/behaviour/maps.md#map.bounds_max | claude-opus 6a | pending | 2026-12-08 |
+| `type.names` | docs/behaviour/entities.md#type.names | claude-opus 6a | pending | 2026-12-08 |
+| `player.entity` | docs/behaviour/player-world.md#player.entity | claude-opus 6a | pending | 2026-12-08 |
+| `secret.count` | docs/behaviour/player-world.md#secret.count | claude-opus 6a | pending | 2026-12-08 |
+| `secret.total` | docs/behaviour/player-world.md#secret.total | claude-opus 6a | pending | 2026-12-08 |
+| `ent.type` | docs/behaviour/entities.md#ent.type | claude-opus 6a | pending | 2026-12-08 |
+| `ent.pos` | docs/behaviour/entities.md#ent.pos | claude-opus 6a | pending | 2026-12-08 |
+| `ent.hp` | docs/behaviour/entities.md#ent.hp | claude-opus 6a | pending | 2026-12-08 |
+| `ent.id` | docs/behaviour/entities.md#ent.id | claude-opus 6a | pending | 2026-12-08 |
+| `ent.dead` | docs/behaviour/entities.md#ent.dead | claude-opus 6a | pending | 2026-12-08 |
+| `ent.asleep` | docs/behaviour/entities.md#ent.asleep | claude-opus 6a | pending | 2026-12-08 |
+| `ent.ori` | docs/behaviour/entities.md#ent.ori | claude-opus 6a | pending | 2026-12-08 |
+| `ent.hp_max` | docs/behaviour/entities.md#ent.hp_max | claude-opus 6a | pending | 2026-12-08 |
+| `player.jump_speed` | docs/behaviour/gamedata-stats.md#player.jump_speed | Codex | pending | 2026-12-08 |
+| `skill.state_ratio` | docs/behaviour/gamedata-stats.md#active-skill-writes | Codex | pending | 2026-12-08 |
+| `skill.auto_respawn` | docs/behaviour/gamedata-stats.md#active-skill-writes | Codex | pending | 2026-12-08 |
+| `skill.max_creep` | docs/behaviour/gamedata-stats.md#active-skill-writes | Codex | pending | 2026-12-08 |
+| `skill.burn_damage` | docs/behaviour/gamedata-stats.md#active-skill-writes | Codex | pending | 2026-12-08 |
+| `skill.no_item_drop` | docs/behaviour/gamedata-stats.md#active-skill-writes | Codex | pending | 2026-12-08 |
+| `skill.player_hurt` | docs/behaviour/gamedata-stats.md#active-skill-writes | Codex | pending | 2026-12-08 |
+| `skill.player_dmg` | docs/behaviour/gamedata-stats.md#active-skill-writes | Codex | pending | 2026-12-08 |
+| `skill.boss_health_ratio` | docs/behaviour/gamedata-stats.md#active-skill-writes | Codex | pending | 2026-12-08 |
+| `skill.boss_skill` | docs/behaviour/gamedata-stats.md#active-skill-writes | Codex | pending | 2026-12-08 |
+| `skill.run_and_gun` | docs/behaviour/gamedata-stats.md#active-skill-writes | Codex | pending | 2026-12-08 |
+| `beast.place` | docs/behaviour/gamedata-stats.md#fresh-beast-identity | Codex | pending | 2026-12-08 |
+| `placement.type` | docs/behaviour/gamedata-stats.md#fresh-beast-identity | Codex | pending | 2026-12-08 |
+| `item.type` | docs/behaviour/gamedata-stats.md#pickups | claude-opus nx-script | pending | 2026-12-24 |
+| `ent.base_damage` | docs/behaviour/gamedata-stats.md#brute-projectile-damage | Codex | pending | 2026-12-08 |
+| `ent.monster` | docs/behaviour/answers.md, section 8, who sets things off | claude-opus | pending | 2026-12-24 |
+| `ent.target` | docs/behaviour/answers.md, section 8, monsters | claude-opus | pending | 2026-12-24 |
+| `ent.body` | docs/behaviour/answers.md, section 4, the place other objects see | claude-opus | pending | 2026-12-24 |
+| `ent.param` | docs/behaviour/entities.md, object layout | claude-opus | pending | 2026-12-24 |
+| `ent.ridden` | seen from outside in a running game: holds the id of the lift while the player stands on it, and -13 on the level itself | claude-opus | pending | 2026-12-24 |
+| `lift.wait` | seen from outside: counts up to 60 while the player stands on a lift that is down, and down from 59 on an empty lift that is up | claude-opus | pending | 2026-12-24 |
+| `lift.still` | seen from outside: 1 at both ends of a lift's path, 0 while it moves | claude-opus | pending | 2026-12-24 |
+| `lift.up` | seen from outside: 1 from the start of the way up until the way down starts | claude-opus | pending | 2026-12-24 |
+| `ent.frame` | seen from outside in a running game: the only fields that change on a standing monster are its fall speed and this one, and a value written here picks the pose | claude-opus | pending | 2026-12-24 |
+| `vt.kill` | docs/behaviour/entities.md, virtual table slots; called on monsters in a running game | claude-opus | pending | 2026-12-24 |
+| `vt.use` | docs/behaviour/entities.md, virtual table slots | claude-opus | pending | 2026-12-24 |
+| `vt.place` | docs/behaviour/answers.md, section 4, entry 41; called on monsters in a running game | claude-opus | pending | 2026-12-24 |
+| `player.yaw` | docs/behaviour/answers.md, section 4, turning | claude-opus | pending | 2026-12-24 |
+| `player.pitch` | docs/behaviour/answers.md, section 4, turning | claude-opus | pending | 2026-12-24 |
+| `input.fire` | docs/behaviour/ui-menu.md#input.action gives the row of action bytes; which one is fire was seen from outside: it is 1 while the fire button is down. The check covers bytes that hold the address | claude-opus | pending | 2026-12-24 |
+| `level.end` | docs/behaviour/answers.md, section 5 (address and values); the check covers bytes that hold the documented address | claude-opus | pending | 2026-12-24 |
+| `window.inactive` | docs/behaviour/input-window.md#focus | claude-opus nx-mcp | pending | 2026-12-24 |
+| `player.ammo` | docs/behaviour/gamedata-stats.md#weapons | claude-opus nx-mcp | pending | 2026-12-24 |
+| `player.guns` | docs/behaviour/gamedata-stats.md#weapons | claude-opus nx-mcp | pending | 2026-12-24 |
+| `player.keys` | docs/behaviour/gamedata-stats.md#pickups | claude-opus nx-mcp | pending | 2026-12-24 |
+| `player.loaded` | docs/behaviour/gamedata-stats.md#weapons | claude-opus nx-mcp | pending | 2026-12-24 |
+| `player.armour` | docs/behaviour/gamedata-stats.md#weapons | claude-opus nx-mcp | pending | 2026-12-24 |
+| `vt.stand` | docs/behaviour/answers.md#4-moving-and-turning-the-player-from-outside | claude-opus nx-kit | pending | 2026-12-24 |
+| `map.reach` | docs/behaviour/maps.md#map.reach | claude-opus nx-saves | pending | 2026-12-24 |
+| `map.records` | docs/behaviour/maps.md#map.records | claude-opus nx-saves | pending | 2026-12-24 |

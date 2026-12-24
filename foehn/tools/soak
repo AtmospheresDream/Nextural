@@ -1,0 +1,37 @@
+#!/bin/sh
+set -u
+[ $# -ge 1 ] || { echo "usage: soak GAME.exe [seconds] [output folder]" >&2; exit 2; }
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+GAME=$1
+SECS=${2:-60}
+OUT=${3:-$HERE/build/soak}
+mkdir -p "$OUT"
+unset SESSION_MANAGER DESKTOP_AUTOSTART_ID SteamAppId SteamGameId SteamOverlayGameId SteamEnv LD_PRELOAD WAYLAND_DISPLAY
+export DISPLAY=${FOEHN_DISPLAY:-:78} ALSOFT_DRIVERS=${ALSOFT_DRIVERS:-null} SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy __GLX_VENDOR_LIBRARY_NAME=mesa
+export FOEHN_TRACE=${FOEHN_TRACE:-imports,frames,modules,files,window,seh,process}
+
+nice -n 19 Xvfb $DISPLAY -screen 0 1280x960x24 -nolisten tcp > "$OUT/xvfb.log" 2>&1 &
+XPID=$!
+FPID=
+trap '"$HERE/tools/stop" foehn "$FPID"; "$HERE/tools/stop" Xvfb "$XPID"' EXIT
+sleep 1
+kill -0 $XPID 2>/dev/null || { echo "Xvfb did not start"; cat "$OUT/xvfb.log"; exit 1; }
+
+nice -n 19 "$HERE/build/foehn" "$GAME" > "$OUT/foehn.log" 2>&1 &
+FPID=$!
+i=0
+while [ $i -lt "$SECS" ]; do
+	sleep 5
+	i=$((i + 5))
+	kill -0 $FPID 2>/dev/null || { echo "FAIL: exited within $i s"; tail -15 "$OUT/foehn.log" | cat -v; exit 1; }
+	[ $((i % 20)) -eq 0 ] && import -window root "$OUT/shot$i.png"
+done
+grep ' unimplemented$' "$OUT/foehn.log"
+FRAMES=$(awk '/frames:/ {a = b; b = $NF} END {print b - a, b}' "$OUT/foehn.log")
+WINE=$(grep -icE 'wine|proton' "/proc/$FPID/maps")
+echo "program $(readlink "/proc/$FPID/exe" | sed 's|.*/||'), wine mappings $WINE, frames in the last 5 s and in total: $FRAMES"
+"$HERE/tools/stop" foehn "$FPID"
+wait $FPID
+echo "exit status after a close request: $?"
+FPID=
+[ "$WINE" -eq 0 ] && [ "${FRAMES%% *}" -gt 0 ] && echo "PASS: drew for $SECS s" || { echo FAIL; exit 1; }

@@ -3,3 +3,9 @@ build/
 *.exe
 *.dat
 *.o
+examples/two_rooms/maps/
+examples/shapes/maps/
+examples/ember_station/maps/*/*
+!examples/ember_station/maps/*/add_map_here.txt
+examples/outposts/maps/
+examples/outposts/mapskin/

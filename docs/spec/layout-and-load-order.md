@@ -10,7 +10,12 @@ mods/
   conflicts.log         generated: overridden paths and gameplay-data keys
   schema.txt            generated: supported gameplay-data keys
   startup.lock          present only during mod start-up
-  _tainted/save/        saves made while tainted outside a mod campaign
+  bans.txt              host multiplayer bans (see net.md)
+  test_run.txt          plan for one test run, read once and deleted (see "Test runs")
+  test_shot_<n>.bmp     screenshots of the last test run
+  test_steps.txt        steps for the player of a test run, read and deleted (see "Test runs")
+  test_steps.log        what came of each step
+  test_run.lock         held by a tool while its test run is going
   <mod_id>/
     mod.txt             manifest (required)
     scripts/            Luau source, *.luau only
@@ -22,14 +27,21 @@ mods/
     sky/<name>/         mod-only skies
     mapskin/            map tile textures
     gamedata/*.gd       gameplay-data files
-    save/<campaign>/    created by the loader
-    store.dat           created by the loader (global-scope store)
+    ui/                 *.png and *.txt for the mod's own script
     log.txt             created by the loader
+modsaves/               saves and stores, written by the loader
+  _tainted/             saves made while tainted outside a mod campaign
+  <mod_id>/
+    store.dat           global-scope store
+    <campaign>/         saves and store of one campaign
 ```
 
 - The loader reads only the folders above, and only files whose extension is on the VFS allowlist. Loose `.dll`, `.exe`, `.bat`, `.cmd`, `.lnk`, `.luauc` and any other extension are never opened.
-- `save/`, `store.dat` and `log.txt` are written only by the loader. A mod that ships them has them ignored (and they are left out of the mod-set hash).
-- A folder name that is not a valid mod id is skipped with a log line.
+- `modsaves/` stands beside `mods/`, not in it, so a mod folder cannot bring a save or a store with it. The game reads a save without checking it, and a save made for that purpose can close the game.
+- A mod that ships `save/`, `store.dat` or `log.txt` has them ignored (and they are left out of the mod-set hash). `log.txt` is replaced at each start.
+- The loader writes only to a real folder and file. If the name or a folder in its path is a link, also a Unix symbolic link under Wine, it leaves the file alone. The same holds for its own files in `mods/`.
+- A folder name that is not a valid mod id is skipped with a log line. So is a `mod.txt` that lies in `mods/` itself. The line says which folder it needs, and the mod folders around it that belong to it are named as parts of a mod.
+- Discovery retains up to 256 mod records. Folders missing `mod.txt` are skipped. A folder with an unreadable or malformed manifest can occupy a record and show its issue. Folders requested in `active.txt` rank first. Within each group, the lowest folder ids in byte order win. Each folder left out by this limit is logged and counted in `over_limit`, and discovery continues.
 - Mods are folders only. Packed (ZIP) mods are not supported in v1.
 
 ## `active.txt`
@@ -50,8 +62,11 @@ allow_hash_mismatch = 0
 | `enabled` | list of id | Mods to load. A mod found in `mods/` but not listed is disabled. New mods start disabled. |
 | `last_campaign` | `<mod_id>:<campaign>` | What "Continue" in the menu opens. |
 | `allow_hash_mismatch` | `0` or `1` | Lets saves made with a different mod set load (saves-and-menu.md). Default 0. |
+| `trace_vfs` | `0` or `1` | Log file requests in modded mode, once per hook for up to 2,000 distinct paths per launch. Default 0. See [VFS diagnostics](vfs.md#request-tracing). |
 
-A missing or unreadable `active.txt` means no mod is enabled.
+A missing `active.txt` means no mod is enabled. A line, id or value that cannot be read is left out, and the rest of the file counts. A file with another `format`, over 64 KiB, over 2,000 lines or with a line over 1,024 bytes enables none. Each of these is logged with its line number, listed under "Not loaded" in the MODS menu and mentioned on the title screen. The first time the menu or a campaign rewrites such a file, the old one is kept as `mods/active.old.txt`.
+
+An enabled id without a folder is named in the same places. It stays in the list, so the mod is on again when its folder is back. **Switch off missing** on the "Not loaded" page takes such ids out.
 
 ## `loadorder.txt`
 
@@ -79,16 +94,80 @@ Every disabled mod keeps a reason for the menu: parse error, missing dependency,
 ## Conflicts
 
 - **Assets.** One winner per virtual path: the highest-priority mod that has the file, with the active campaign's mod placed above all others (vfs.md). Every path that more than one source provides is written to `mods/conflicts.log`, with the winner first. The menu shows the count per mod.
-- **Gameplay data.** Resolved per key, in load order (gamedata.md). A key set by more than one mod is logged in `conflicts.log`.
-- **Maps and episodes.** Mod maps and episodes are always namespaced (campaigns.md), so they never clash. A mod that replaces a base map does it as an asset override and is flagged "replaces base map" in the menu.
+- **Gameplay data.** Resolved per key, in load order with the mod of the active campaign last (gamedata.md). A key set by more than one mod is logged in `conflicts.log`.
+- **Maps and episodes.** Mod maps and episodes are always namespaced (campaigns.md), so they never clash. A mod that replaces a base map does it as an asset override and is flagged "Replaces a map of the game" in the menu.
 - **Luau.** No conflicts: one state per mod. Handler order follows load order.
 
-`conflicts.log` format, one line per conflict:
+`conflicts.log` format, one line per conflict. A tab stands between two fields, because a file name can contain spaces:
 
 ```
-asset <virtual path> <winner_id> <loser_id> [<loser_id>...]
-gamedata <section>.<key> <winner_id> <loser_id> [<loser_id>...]
+asset	<virtual path>	<winner_id>	<loser_id>[	<loser_id>...]
+gamedata	<section>.<key>	<winner_id>	<loser_id>[	<loser_id>...]
 ```
+
+When the base game also supplies an asset, the last loser is the reserved token `_game`. A single mod overriding a base file therefore produces a line such as `asset data/x.png solo _game`. Some base files are read before the loader starts and cannot be read again. For these the game wins, so `_game` comes first: `asset data/x.xms _game solo`. Base-map replacements also set the providing mod's menu flag, including when the base map has no file at that particular path.
+
+## Test runs
+
+A tool can have the loader play one map and close the game. It writes `mods/test_run.txt` before it starts the game:
+
+```
+map = my_mod__yard
+skill = 2
+seconds = 15
+shots = 2
+```
+
+| Key | Meaning |
+|-|-|
+| `map` | The map's name in the game, which is `<mod_id>__<map>` for a mod map (campaigns.md). Empty means the first stock map. |
+| `skill` | 0 to 7: visitor, pushover, warrior, dominator, subjugator, maxed. 6 is not used, 7 is not that maxed. |
+| `seconds` | Time in the map, 1 to 600. |
+| `shots` | Screenshots, 0 to 16, spread evenly over that time. |
+| `route` | A number other than 0 lets the player follow steps, see below. The default is 0: the player stands still. |
+
+- Lines are `key = value` with one space on each side of `=`. Other lines are skipped. At most 1,024 bytes are read.
+- The loader deletes the file before it acts on it, so a plan is used once. If the file cannot be deleted, the plan is ignored.
+- The game's Steam calls are left out for the whole process.
+- The map starts from the first main menu. If no mod is active, the game is closed at that menu instead. Screenshots are saved as `mods/test_shot_1.bmp` and so on, bottom row first, 24 bits. If the map does not start within 120 seconds, one screenshot is taken anyway.
+- The game is then closed as if the player had closed the window, and after 10 seconds it is ended. `loader.log` gets a line `test run: playing <map>` when the map runs and `test run: done` at the end.
+- The game gets no input from the keyboard, the mouse or a gamepad during a test run, and it does not hold or move the mouse pointer. It goes on when its window is not in front.
+- A mod cannot start a test run: scripts cannot write files, and the loader reads the plan only at start-up from `mods/` itself.
+
+### Steps
+
+With `route = N`, the loader writes `ready N 4` into a new `mods/test_steps.log` when the map runs. The 4 is the version of this list of steps. The first version wrote only `ready N`, and did not know `heal`, `foes` and `weaken`. The second did not know `put`, the third `sprint`, `crawl` and `sent`. A tool then writes `mods/test_steps.txt`, one step on each line, with whole numbers. The loader reads the file, deletes it, does the steps in order and adds one line to `test_steps.log` for each. When all are done it waits for the next file. Write the file under another name and rename it, so that the loader never sees half of it. A file holds up to 256 KiB.
+
+| Step | What the player does |
+|-|-|
+| `go x y z ...` | Walks in straight lines through up to 1,024 floor points. When something is in the way the player uses, kicks and jumps. |
+| `crawl x y z ...` | The same with the crouch key held, under a ceiling lower than 160. |
+| `leap x y z x y z` | Walks to the first point, jumps there and lands at the second. |
+| `sprint x y z x y z` | The same with the run key held. |
+| `climb x y z`, `swim x y z` | Goes up or down a ladder, or through water, to the point. |
+| `look x y z` | Turns the eyes to the point. |
+| `put x y z` | Stands at once at the floor point, wherever it is. |
+| `use`, `jump`, `kick`, `heal` | Presses that key once. `heal` is the key for the first-aid kit. |
+| `fire N x y z` | Holds the fire button for N game steps, aimed at the point when there is one. |
+| `fight N` | Shoots at the nearest enemies until none is left, for at most N game steps. |
+| `wait N` | Waits N game steps. `wait N moved`, `wait N still`, `wait N level y` and `wait N clear` end earlier: when the player was carried 40 units, rests, has come to height y, or has no enemy near. |
+| `foes` | Does nothing in the game. Its answer line ends with four more values for each living enemy: a number that stays the same while it lives, and x, y and z. |
+| `weaken` | Leaves every enemy on the map with 1 health, so that each dies from the next hit. For tests of what happens when all are dead. |
+| `shot` | Saves the next `mods/test_shot_<n>.bmp`. |
+| `keep H` | From now on fills the player's health up to H when it falls below that. Gives no answer line. |
+| `end` | Ends the test run. |
+
+The game does 60 steps in a second. An answer line has these values, with one space between them:
+
+```
+number outcome point x y z yaw health armour hurt seconds ended shots enemy red blue green guns(8) ammo(8) loaded(8)
+```
+
+`outcome` is `done`, `stuck`, `fell` (the point is out of reach above the player), `late` (the time was over), `sent` (something put the player elsewhere at once, such as a teleport), `died` or `bad` (the line was not understood). After anything but `done`, the loader forgets the rest of the steps it has read. `point` counts the points of `go` that were reached. x, y and z are the player's feet. `hurt` is all damage so far. `ended` is not 0 once the level is over. `enemy` is the distance to the nearest living enemy within 1,500, also behind a wall, or -1. The guns and the ammo are those of inventory places 2 to 9, and `loaded` holds the rounds in the shotgun (first), subgun (fifth), pistol, launcher and flame thrower.
+
+The run ends when no new file comes for 60 seconds after the last step.
+
+`nextural-mcp` also keeps `mods/test_run.lock` while its run is going. It holds the player's own `active.txt` and `startup.lock`, which the server puts back after the run, or at its next start if it was killed.
 
 ## Mod-set hash
 

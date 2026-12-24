@@ -1,0 +1,177 @@
+#include <winsock2.h>
+#include <windows.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <io.h>
+#include <setjmp.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+
+__thread int per_thread = 5;
+static int attached, threads;
+static int *volatile moved = &attached;
+
+BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID reserved)
+{
+	(void)self, (void)reserved;
+	if (why == DLL_PROCESS_ATTACH) attached++;
+	if (why == DLL_THREAD_ATTACH) InterlockedIncrement((LONG *)&threads);
+	if (why == DLL_THREAD_DETACH) InterlockedExchangeAdd((LONG *)&threads, 100);
+	return TRUE;
+}
+
+int attach_count(void) { return *moved; }
+int thread_count(void) { return threads; }
+int next_in_thread(void) { return ++per_thread; }
+int by_number(void) { return 1234; }
+
+int jump_back(void)
+{
+	jmp_buf back;
+	volatile int kept = 7;
+	if (_setjmp3(back, 0)) return kept;
+	kept = 42;
+	longjmp(back, 1);
+	return 0;
+}
+
+int print_into(char *out, size_t room) { return _snprintf(out, room, "%I64d %-4s| %.3f", -5000000000ll, "ab", 1.5); }
+
+static const int fixed = 9;
+static int writable;
+
+static DWORD protection(const void *p)
+{
+	MEMORY_BASIC_INFORMATION m;
+	if (VirtualQuery(p, &m, sizeof m) != sizeof m || m.State != MEM_COMMIT) return 0;
+	return (char *)p >= (char *)m.BaseAddress && (char *)p < (char *)m.BaseAddress + m.RegionSize ? m.Protect : 0;
+}
+
+static int memory_case(void)
+{
+	if (!(protection(&fixed) == PAGE_READONLY && protection((void *)(uintptr_t)by_number) == PAGE_EXECUTE_READ)) return 22;
+	if (!(protection(&writable) & (PAGE_READWRITE | PAGE_WRITECOPY))) return 23;
+	MEMORY_BASIC_INFORMATION m;
+	if (!(VirtualQuery((void *)0x1000, &m, sizeof m) && m.State == MEM_FREE)) return 24;
+	DWORD start = GetTickCount();
+	for (int i = 0; i < 20000; i++) protection(&writable);
+	if (!(GetTickCount() - start < 1000)) return 25;
+	return 0;
+}
+
+static SRWLOCK arrivals_lock;
+static HANDLE arrivals[2];
+static SOCKET listener;
+static int counted, last;
+
+static DWORD WINAPI count_arrivals(void *unused)
+{
+	char text[8];
+	(void)unused;
+	while (WaitForMultipleObjects(2, arrivals, FALSE, INFINITE) == WAIT_OBJECT_0 + 1)
+		while (recvfrom(listener, text, sizeof text, 0, 0, 0) >= 0) {
+			AcquireSRWLockExclusive(&arrivals_lock);
+			counted++;
+			ReleaseSRWLockExclusive(&arrivals_lock);
+		}
+	last = WSAGetLastError();
+	return 0;
+}
+
+static int arrival_case(const SOCKET *s, const struct sockaddr_in *to)
+{
+	int seen = 0;
+	InitializeSRWLock(&arrivals_lock);
+	listener = s[1];
+	arrivals[0] = CreateEventW(NULL, TRUE, FALSE, NULL);
+	arrivals[1] = CreateEventW(NULL, FALSE, FALSE, NULL);
+	if (!(arrivals[0] && arrivals[1] && !WSAEventSelect(listener, arrivals[1], FD_READ))) return 38;
+	if (!(WaitForSingleObject(arrivals[1], 30) == WAIT_TIMEOUT)) return 39;
+	HANDLE t = CreateThread(NULL, 0, count_arrivals, NULL, 0, NULL);
+	for (int i = 1; i <= 500; i++) {
+		sendto(s[0], "tick", 5, 0, (const void *)to, sizeof *to);
+		for (int tries = 0; i % 10 == 0 && seen < i && tries < 2000; tries++) {
+			Sleep(1);
+			AcquireSRWLockExclusive(&arrivals_lock);
+			seen = counted;
+			ReleaseSRWLockExclusive(&arrivals_lock);
+		}
+	}
+	SetEvent(arrivals[0]);
+	if (!(WaitForSingleObject(t, 2000) == WAIT_OBJECT_0)) return 40;
+	if (!(seen == 500 && last == WSAEWOULDBLOCK)) return 41;
+	if (!(!WSAEventSelect(listener, arrivals[1], 0))) return 42;
+	ResetEvent(arrivals[1]);
+	sendto(s[0], "tick", 5, 0, (const void *)to, sizeof *to);
+	if (!(WaitForSingleObject(arrivals[1], 30) == WAIT_TIMEOUT)) return 43;
+	CloseHandle(t), CloseHandle(arrivals[0]), CloseHandle(arrivals[1]);
+	return 0;
+}
+
+static int socket_case(void)
+{
+	WSADATA data;
+	SOCKET s[2];
+	struct sockaddr_in at[2], from;
+	int n = sizeof from;
+	u_long on = 1;
+	char text[8] = {0};
+	if (!(!WSAStartup(0x202, &data))) return 30;
+	for (int i = 0; i < 2; i++) {
+		int size = sizeof at[i];
+		at[i] = (struct sockaddr_in){.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+		s[i] = socket(AF_INET, SOCK_DGRAM, 0);
+		if (!(s[i] != INVALID_SOCKET && !bind(s[i], (void *)&at[i], size) && !getsockname(s[i], (void *)&at[i], &size))) return 31;
+	}
+	static const int linux_only[] = {0, 1, 10, 16, 17, 38, 40};
+	for (int i = 0; i < 7; i++)
+		if (socket(linux_only[i], SOCK_DGRAM, 0) != INVALID_SOCKET || WSAGetLastError() != WSAEAFNOSUPPORT) return 44;
+	if (!(!ioctlsocket(s[1], FIONBIO, &on))) return 32;
+	if (!(recvfrom(s[1], text, sizeof text, 0, 0, 0) < 0 && WSAGetLastError() == WSAEWOULDBLOCK)) return 33;
+	if (!(bind(s[0], (void *)&at[1], sizeof at[1]) < 0)) return 34;
+	if (!(sendto(s[0], "hello", 6, 0, (void *)&at[1], sizeof at[1]) == 6)) return 35;
+	fd_set ready;
+	FD_ZERO(&ready);
+	FD_SET(s[1], &ready);
+	struct timeval wait = {2, 0};
+	if (!(select(0, &ready, 0, 0, &wait) == 1 && FD_ISSET(s[1], &ready))) return 36;
+	if (!(recvfrom(s[1], text, sizeof text, 0, (void *)&from, &n) == 6 && !strcmp(text, "hello") && from.sin_port == at[0].sin_port)) return 37;
+	int bad = arrival_case(s, &at[1]);
+	closesocket(s[0]), closesocket(s[1]);
+	return bad;
+}
+
+int outside_case(void)
+{
+	static const char *const outside[] = {"link-out\\secret.txt", "..\\outside\\secret.txt", "file-out", "C:\\windows\\win.ini", "/etc/passwd"};
+	static const char *const fresh[] = {"link-out\\made.txt", "hang", "..\\outside\\made.txt", "..\\made.txt"};
+	char text[8] = {0};
+	for (int i = 0; i < 5; i++)
+		if (_open(outside[i], _O_RDONLY) != -1 || _open(outside[i], _O_WRONLY) != -1) return 50 + i;
+	if (!remove("link-out\\secret.txt") || !remove("..\\outside\\secret.txt")) return 55;
+	for (int i = 0; i < 4; i++)
+		if (_open(fresh[i], _O_CREAT | _O_WRONLY, _S_IREAD | _S_IWRITE) != -1) return 60 + i;
+	if (GetFileAttributesW(L"\\\\?\\unix\\") != INVALID_FILE_ATTRIBUTES || LoadLibraryW(L"\\\\?\\part2.dll")) return 66;
+	WCHAR whole[MAX_PATH + 8] = L"\\\\?\\";
+	GetModuleFileNameW(GetModuleHandleW(L"part.dll"), whole + 4, MAX_PATH);
+	wcscpy(wcsrchr(whole, L'\\') + 1, L"part2.dll");
+	if (GetFileAttributesW(whole) == INVALID_FILE_ATTRIBUTES || !LoadLibraryW(whole)) return 67;
+	if (LoadLibraryA("linked.dll")) return 68;
+	HANDLE h = CreateFileA("pipe", GENERIC_WRITE, 0, 0, OPEN_EXISTING, 0, 0);
+	if (h != INVALID_HANDLE_VALUE || _open("pipe", _O_RDONLY) != -1 || _open("pipe", _O_WRONLY) != -1) return 65;
+	int fd = _open("link-in\\crt.txt", _O_CREAT | _O_EXCL | _O_RDWR, _S_IREAD | _S_IWRITE);
+	if (fd == -1 || _close(fd)) return 70;
+	if (_open("DATA\\crt.txt", _O_CREAT | _O_EXCL | _O_RDWR, _S_IREAD | _S_IWRITE) != -1 || errno != EEXIST) return 71;
+	if (remove("data\\crt.txt") || !remove("data\\crt.txt") || errno != ENOENT || !remove("data\\sub")) return 72;
+	fd = _open("data\\sub\\file.txt", _O_RDONLY | _O_BINARY);
+	if (fd == -1 || _read(fd, text, sizeof text) != 5 || strcmp(text, "hello") || _close(fd)) return 73;
+	return 0;
+}
+
+int inside(void)
+{
+	int bad = memory_case();
+	return bad ? bad : socket_case();
+}

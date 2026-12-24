@@ -1,0 +1,39 @@
+{
+  "floor": "tile157",
+  "wall": "tile514",
+  "ceiling": "tile124",
+  "scale": 512,
+  "ambient": [0.07, 0.08, 0.1],
+  "start": {"at": [0, 0, 640], "angle": 0},
+  "exit": {"at": [0, 0, -2624], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "landing", "min": [-384, 0, 0], "max": [384, 512, 768]},
+    {"name": "gallery", "min": [-256, 0, -1728], "max": [256, 480, -64]},
+    {"name": "left niche", "min": [-512, 0, -832], "max": [-256, 320, -512]},
+    {"name": "right niche", "min": [256, 0, -1344], "max": [512, 320, -1024]},
+    {"name": "guard room", "min": [-640, 0, -2688], "max": [640, 768, -1792]}
+  ],
+  "corridors": [
+    {"from": "gallery", "to": "guard room", "width": 384, "height": 384, "texture": "tile315"}
+  ],
+  "doors": [
+    {"from": "landing", "to": "gallery", "width": 256, "height": 256, "panel": "bigdoor8", "texture": "tile315"}
+  ],
+  "lights": [
+    {"at": [0, 448, 384], "color": [0.75, 0.88, 1.0], "radius": 1000, "size": 96, "power": 0.8, "lamp": "bluelight1"},
+    {"at": [0, 416, -384], "color": [0.75, 0.88, 1.0], "radius": 800, "size": 96, "power": 0.8, "lamp": "bluelight1"},
+    {"at": [0, 416, -896], "color": [0.75, 0.88, 1.0], "radius": 800, "size": 96, "power": 0.8, "lamp": "bluelight1"},
+    {"at": [0, 416, -1408], "color": [0.75, 0.88, 1.0], "radius": 800, "size": 96, "power": 0.8, "lamp": "bluelight1"},
+    {"at": [0, 700, -2240], "color": [1.0, 0.72, 0.4], "radius": 1700, "size": 128, "power": 1.5, "lamp": "lightsquare"}
+  ],
+  "actors": [
+    {"kind": "gun_shotgun", "at": [0, 0, 320]},
+    {"kind": "beast_hollow", "at": [-128, 0, -1152], "angle": 90},
+    {"kind": "beast_hollow", "at": [128, 0, -1472], "angle": -90},
+    {"kind": "beast_brute", "at": [-128, 0, -1600], "angle": 180},
+    {"kind": "beast_brute", "at": [384, 0, -2112], "angle": 90, "skill": 252},
+    {"kind": "beast_femmach", "at": [0, 0, -2368], "angle": 180, "skill": 254},
+    {"kind": "food_soda", "at": [-400, 0, -672]},
+    {"kind": "food_soda", "at": [400, 0, -1184]}
+  ]
+}

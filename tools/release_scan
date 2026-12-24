@@ -1,21 +1,103 @@
 #!/bin/sh
 set -u
+usage() { echo "usage: release_scan [checkout]   or   release_scan -a folder with the release archives
+NX_LISTS names a folder with the file hashes and names of the game, which is not part of this repository.
+NX_GAME names the folder of the game." >&2; exit 2; }
+ARCHIVES=
+case ${1:-} in
+	-a) [ $# = 2 ] || usage; ARCHIVES=$(cd "$2" && pwd) || exit 2; shift 2 ;;
+	-*) usage ;;
+esac
 ROOT=${1:-$(cd "$(dirname "$0")/.." && pwd)}
-DECOMP=${NX_DECOMP:-/home/atmosphere/zortch-decomp}
-GAME=${NX_GAME:-/home/atmosphere/.local/share/Steam/steamapps/common/Zortch}
+LISTS=${NX_LISTS:-${NX_DECOMP:-${Z:-}}}
+GAME=${NX_GAME:-$HOME/.local/share/Steam/steamapps/common/Zortch}
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 FAIL=0
 fail() { echo "FAIL: $*"; FAIL=1; }
+MAN=$LISTS/run/steam-manifest.sha256
+more() {
+	echo "[5] names and code of the game"
+	if [ -n "$LISTS" ] && [ -x "$LISTS/tools/release_scan_private" ]; then
+		"$LISTS/tools/release_scan_private" "$1" "$2" || FAIL=1
+	else
+		fail "not compared with the names of the game, NX_LISTS is not set or not complete"
+	fi
+}
+
+members() {
+	for d in "$GAME"/data*.dat; do [ -r "$d" ] && unzip -Z1 "$d" 2>/dev/null; done | sort -u > "$TMP/members"
+	[ -s "$TMP/members" ] || fail "no archive members read from $GAME"
+	awk -F/ '{print $NF}' "$TMP/members" | sort -u | grep -v '^$' > "$TMP/memberbase"
+}
+
+scan_archives() {
+	V=$(cat "$ROOT/VERSION")
+	cd "$ARCHIVES" || exit 2
+	printf '%s\n' COMMIT SHA256SUMS "nextural-$V-linux.tar.gz" "nextural-$V-outposts.zip" "nextural-$V-windows.zip" > "$TMP/allowed"
+	ls -A | grep -vxFf "$TMP/allowed" | sed 's/^/FAIL: unexpected file: /' > "$TMP/hits"
+	[ -s "$TMP/hits" ] && { cat "$TMP/hits"; FAIL=1; }
+	sha256sum --quiet --strict -c SHA256SUMS || fail "SHA256SUMS does not match"
+	[ "$(awk '{print $2}' SHA256SUMS | sort)" = "$(ls -A | grep -vxE 'SHA256SUMS|COMMIT' | sort)" ] || fail "SHA256SUMS does not list exactly the archives"
+
+	mkdir "$TMP/game" "$TMP/out"
+	for d in "$GAME"/data*.dat; do unzip -qo "$d" -d "$TMP/game" || fail "cannot read $d"; done
+	members
+	[ -r "$MAN" ] || fail "missing $MAN"
+	{ awk '{print $1}' "$MAN"; find "$TMP/game" "$GAME/custom" -type f -size +36c -exec sha256sum {} + | cut -c1-64; } | sort -u > "$TMP/hashes"
+	rm -rf "$TMP/game"
+	[ "$(wc -l < "$TMP/hashes")" -gt 2000 ] || fail "too few files of the game to compare with"
+
+	(cd "$ROOT" && git ls-files docs/sdk docs/spec docs/design examples sdk README.md SECURITY.md LICENSE.md THIRD_PARTY_LICENSES.md VERSION ':!examples/outposts') > "$TMP/shared"
+	for kind in windows linux outposts; do
+		a=nextural-$V-$kind
+		case $kind in
+			windows) [ -f "$a.zip" ] || { fail "$a.zip is missing"; continue; }; unzip -q "$a.zip" -d "$TMP/out/$kind" || fail "$a.zip" ;;
+			linux) [ -f "$a.tar.gz" ] || { fail "$a.tar.gz is missing"; continue; }; mkdir "$TMP/out/$kind"; tar -xzf "$a.tar.gz" -C "$TMP/out/$kind" || fail "$a.tar.gz" ;;
+			outposts) [ -f "$a.zip" ] || { echo "$a.zip is not here"; continue; }; unzip -q "$a.zip" -d "$TMP/out/$kind" || fail "$a.zip" ;;
+		esac
+		echo "[$kind] $(find "$TMP/out/$kind" -type f | wc -l) files"
+		[ -z "$(find "$TMP/out/$kind" ! -type f ! -type d)" ] || fail "$kind: links or special files"
+		{
+			case $kind in
+				windows) sed 's/^/x /' "$TMP/shared"; printf 'x %s\n' install.cmd uninstall.cmd wsteam.dll bin/nxmap.exe bin/nextural-mcp.exe bin/nextural-check.exe ;;
+				linux) sed 's/^/x /' "$TMP/shared"; printf 'x %s\n' wsteam.dll tools/nx-install tools/play addr/known.tbl bin/nxmap bin/nextural-mcp bin/nextural-check bin/foehn ;;
+			esac
+		} | sed "s|^x |$a/|" | sort > "$TMP/expected"
+		(cd "$TMP/out/$kind" && find . -type f | sed 's|^\./||' | sort) > "$TMP/files"
+		if [ $kind = outposts ]; then
+			grep -vxE 'outposts/(mod\.txt|README\.md|scripts/[a-z0-9_]+\.luau|mapskin/[a-z0-9_]+\.png|maps/map_[a-z0-9_]+/(lmap_big\.png|map\.(mdx4|surf|zone)|moverData\.mdv4|mover\.script|pathMover\.pbin))' "$TMP/files" | sed 's/^/  unexpected: /' > "$TMP/hits"
+		else
+			comm -3 "$TMP/expected" "$TMP/files" | sed 's/^/  missing or (indented) unexpected: /' > "$TMP/hits"
+		fi
+		[ -s "$TMP/hits" ] && { cat "$TMP/hits"; fail "$kind: not the expected files"; }
+		if [ $kind != outposts ]; then
+			while IFS= read -r f; do cmp -s "$ROOT/$f" "$TMP/out/$kind/$a/$f" || fail "$kind: $f differs from the checkout"; done < "$TMP/shared"
+		fi
+		(cd "$TMP/out/$kind" && find . -type f -size +36c -exec sha256sum {} +) |
+			awk 'NR==FNR{h[$1]=1;next} ($1 in h){print "FAIL: file matches game hash: "$2; bad=1} END{exit bad}' "$TMP/hashes" - || FAIL=1
+		grep -v '/maps/map_' "$TMP/files" | while IFS= read -r f; do grep -Fxq -e "${f##*/}" "$TMP/memberbase" && echo "  $f"; done > "$TMP/hits"
+		[ -s "$TMP/hits" ] && { cat "$TMP/hits"; fail "$kind: file name equals archive member name"; }
+		(cd "$TMP/out/$kind" && while IFS= read -r f; do
+			strings -a -n 6 "$f" | grep -E '/home/[a-z]|/Users/[A-Za-z]|[A-Z]:\\Users\\|/\.cargo/|/\.rustup/' | sed "s|^|  $f: |"
+		done < "$TMP/files") | cut -c1-200 > "$TMP/hits"
+		[ -s "$TMP/hits" ] && { head -20 "$TMP/hits"; fail "$kind: paths of a computer"; }
+		SCAN_EXCEPTIONS=$ROOT/tools/scan-exceptions.txt more "$TMP/out/$kind" "$TMP/files"
+	done
+	[ "$FAIL" -eq 0 ] && echo "release_scan of the archives: PASS" || echo "release_scan of the archives: FAIL"
+	exit "$FAIL"
+}
+[ -z "$ARCHIVES" ] || scan_archives
 
 cd "$ROOT" || exit 2
 git ls-files -co --exclude-standard | grep -v '^build/' > "$TMP/files"
 grep -v '^tools/release_scan$' "$TMP/files" > "$TMP/scanfiles"
+grep -v '^third_party/' "$TMP/scanfiles" > "$TMP/ownfiles"
 
 echo "[1] binaries"
 while IFS= read -r f; do
 	[ -s "$f" ] || continue
-	grep -qI . "$f" || fail "binary file: $f"
+	grep -qI '' "$f" || fail "binary file: $f"
 done < "$TMP/files"
 
 echo "[2] secrets"
@@ -26,7 +108,6 @@ xargs -d '\n' grep -nEI -e '-----BEGIN [A-Z ]*PRIVATE KEY' -e 'ghp_[A-Za-z0-9]{2
 [ -s "$TMP/hits" ] && { cat "$TMP/hits"; fail "secrets or absolute paths"; }
 
 echo "[3] game file hashes (tree and git history)"
-MAN=$DECOMP/run/steam-manifest.sha256
 if [ -r "$MAN" ]; then
 	awk '{print $1}' "$MAN" | sort -u > "$TMP/hashes"
 	xargs -d '\n' sha256sum < "$TMP/files" | awk '{print $1" "$2}' | sort > "$TMP/treehash"
@@ -41,12 +122,8 @@ else
 fi
 
 echo "[4] archive member names"
-: > "$TMP/members"
-for d in "$GAME"/data*.dat; do [ -r "$d" ] && unzip -Z1 "$d" 2>/dev/null; done | sort -u > "$TMP/members"
-if [ ! -s "$TMP/members" ]; then
-	fail "no archive members read from $GAME"
-else
-	awk -F/ '{print $NF}' "$TMP/members" | sort -u | grep -v '^$' > "$TMP/memberbase"
+members
+if [ -s "$TMP/members" ]; then
 	while IFS= read -r f; do
 		b=${f##*/}
 		grep -Fxq -e "$f" "$TMP/members" && fail "path equals archive member: $f"
@@ -57,60 +134,29 @@ else
 	[ -s "$TMP/hits" ] && { head -20 "$TMP/hits"; fail "archive member name in content"; }
 fi
 
-echo "[5] game and engine function names"
-jq -r '.[]|select(.lib==null and ((.ns//"")|test("^std")|not))|.name' "$DECOMP/FUNCTIONS.json" |
-	grep -Ev '^(FUN_|DAT_|LAB_|_|Unwind@|vfunction|\?)' | awk 'length>=10' | sort -u > "$TMP/fnames"
-EXC=$ROOT/tools/scan-exceptions.txt
-[ -r "$EXC" ] && grep -vxFf "$EXC" "$TMP/fnames" > "$TMP/fnames2" && mv "$TMP/fnames2" "$TMP/fnames"
-xargs -d '\n' grep -nIwFf "$TMP/fnames" < "$TMP/scanfiles" > "$TMP/hits"
-[ -s "$TMP/hits" ] && { head -20 "$TMP/hits"; fail "game function names present"; }
+more "$ROOT" "$TMP/ownfiles"
 
-echo "[6] decompiler artefacts and address literals"
-xargs -d '\n' grep -nIE '\b(FUN_[0-9a-fA-F]|DAT_[0-9a-fA-F]|LAB_[0-9a-fA-F]|param_[0-9]|undefined[1248]\b)' < "$TMP/scanfiles" > "$TMP/hits"
-[ -s "$TMP/hits" ] && { head -20 "$TMP/hits"; fail "decompiler artefacts"; }
-grep -E '\.(c|h|cpp)$' "$TMP/scanfiles" | grep -Ev '(^|/)(addr|address)[^/]*\.(c|h)$' |
+echo "[6] generated names and address literals"
+xargs -d '\n' grep -nIE '\b(FUN_[0-9a-fA-F]|DAT_[0-9a-fA-F]|LAB_[0-9a-fA-F]|param_[0-9]|undefined[1248]\b)' < "$TMP/ownfiles" > "$TMP/hits"
+[ -s "$TMP/hits" ] && { head -20 "$TMP/hits"; fail "generated names"; }
+grep -E '\.(c|h|cpp|hpp|rs)$' "$TMP/ownfiles" | grep -Ev '(^|/)(addr|address)[^/]*\.(c|h)$' |
 	xargs -d '\n' grep -nE '0x[45][0-9a-fA-F]{5}\b' > "$TMP/hits" 2>/dev/null
 [ -s "$TMP/hits" ] && { head -20 "$TMP/hits"; fail "0x4xxxxx/0x5xxxxx literal outside address table"; }
 
-echo "[7] shingles against decomp"
-cat > "$TMP/shingle.awk" <<'AWK'
-BEGIN { while ((getline f < srclist) > 0) mine[f]=1 }
-FNR==1 { n=0; incom=0; load=(FILENAME in mine) }
-{
-	s=$0
-	if (incom) { i=index(s,"*/"); if (!i) next; s=substr(s,i+2); incom=0 }
-	while ((i=index(s,"/*"))>0) {
-		j=index(substr(s,i+2),"*/")
-		if (j) s=substr(s,1,i-1) " " substr(s,i+2+j+1)
-		else { s=substr(s,1,i-1); incom=1; break }
-	}
-	sub(/\/\/.*/, "", s)
-	gsub(/"([^"\\]|\\.)*"/, "S", s)
-	gsub(/[A-Za-z_][A-Za-z0-9_]*/, "I", s)
-	gsub(/0[xX][0-9a-fA-F]+|[0-9]+/, "N", s)
-	gsub(/[ \t\r]+/, "", s)
-	if (s=="") next
-	ln[n++]=s
-	if (n>=8) {
-		k=""
-		for (m=n-8; m<n; m++) k=k ln[m] "\n"
-		if (length(k)>=60) {
-			if (load) set[k]=1
-			else if (k in set) { cnt++; if (cnt<=5) print "  match: " FILENAME ":" FNR }
-		}
-	}
-}
-END { print "SHINGLES " cnt+0 }
-AWK
-grep -E '\.(c|h|cpp|hpp)$' "$TMP/scanfiles" | sed "s|^|$ROOT/|" > "$TMP/srcfiles"
-: > "$TMP/dfiles"
-for dir in src export include; do
-	[ -d "$DECOMP/$dir" ] && find "$DECOMP/$dir" -type f \( -name '*.c' -o -name '*.h' -o -name '*.cpp' -o -name '*.hpp' -o -name '*.cc' \) >> "$TMP/dfiles"
+echo "[7] vendored trees"
+for v in third_party/*/; do
+	[ -d "$v" ] || continue
+	v=${v%/}
+	if [ ! -r "$v/SHA256SUMS" ] || [ ! -r "$v/VENDOR.md" ]; then
+		fail "$v: missing SHA256SUMS or VENDOR.md"
+		continue
+	fi
+	(cd "$v" && sha256sum --quiet --strict -c SHA256SUMS) || fail "$v: files differ from SHA256SUMS"
+	grep "^$v/" "$TMP/files" | sed "s|^$v/||" | grep -vx -e VENDOR.md -e SHA256SUMS | sort > "$TMP/vfiles"
+	awk '{sub(/^[^ ]+  /, ""); print}' "$v/SHA256SUMS" | sort > "$TMP/vsums"
+	comm -3 "$TMP/vfiles" "$TMP/vsums" | sed "s|^|  unlisted or missing: $v/|" > "$TMP/vdiff"
+	[ -s "$TMP/vdiff" ] && { cat "$TMP/vdiff"; fail "$v: file list differs from SHA256SUMS"; }
 done
-cat "$TMP/srcfiles" "$TMP/dfiles" | xargs -d '\n' awk -v srclist="$TMP/srcfiles" -f "$TMP/shingle.awk" > "$TMP/shout"
-grep '^  match' "$TMP/shout"
-SH=$(awk '/^SHINGLES/{print $2}' "$TMP/shout" | tail -1)
-[ "${SH:-0}" -ge 3 ] && fail "decomp shingle matches: $SH"
 
 [ "$FAIL" -eq 0 ] && echo "release_scan: PASS" || echo "release_scan: FAIL"
 exit "$FAIL"

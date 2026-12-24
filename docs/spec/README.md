@@ -2,7 +2,7 @@
 
 Version 1 draft, 2026-12-07. This is the design that the loader, the Luau SDK and the example mods are built against. Format docs and the SDK guide for mod authors are written from it later.
 
-Status: pre-release. Nothing here has passed the security audit yet. Every limit in this spec is a starting value that the audit may tighten.
+Status: version 1.0. The security review is not finished, see [SECURITY.md](../../SECURITY.md). It may still tighten the limits in this spec.
 
 ## Documents
 
@@ -27,6 +27,7 @@ Status: pre-release. Nothing here has passed the security audit yet. Every limit
 - "Must" and "never" are requirements. "Should" is a default that can change with a reason written down.
 - Paths in this spec use `/`. "Game folder" means the folder that holds the game executable. `mods/` means `<game folder>/mods/`.
 - Sizes: KiB = 1,024 bytes, MiB = 1,024 KiB. All size arithmetic in the loader is done in 64 bits.
+- Language: the parsers of untrusted input (manifests, load order files, content checks, gameplay data, store and sidecar files, network packets) are Rust, in the `nxparse` crate under `rust/`, with no third-party crates and `panic = "abort"`, behind the C headers the loader calls. Everything else is C99, plus the vendored Luau (C++17).
 - "Tainted" means the process started with at least one mod active (see [achievements.md](achievements.md)).
 - Byte order on the wire and in binary files is little-endian.
 - Text files the loader reads are UTF-8, with an optional BOM that is skipped, and LF or CRLF line ends.
@@ -34,9 +35,10 @@ Status: pre-release. Nothing here has passed the security audit yet. Every limit
 
 ## Clean-room rule for this repository
 
-- The loader is written from scratch against behaviour descriptions: what a game function does, its inputs and outputs. No game code, game files or decompiled text enter this repository.
+- The loader is written from scratch against behaviour descriptions: what a game function does, its inputs and outputs. No code, files or longer texts of the game enter this repository.
 - Hook addresses live only in the per-build address table ([hook-points.md](hook-points.md)). Code and docs name hooks by behaviour.
 - Docs never quote long game strings. Command names such as `ADDMAP` are fine. The release scan enforces this.
+- Runtime class names used to match spawned actors can collide with game function names. `tools/scan-exceptions.txt` lists the documented class names the release scan accepts.
 
 ## Conformance checklist
 

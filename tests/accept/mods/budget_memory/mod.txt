@@ -1,0 +1,7 @@
+format = 1
+id = budget_memory
+title = budget_memory
+version = 1.0.0
+scope = global
+memory_mb = 4
+script = scripts/main.luau

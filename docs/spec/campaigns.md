@@ -16,6 +16,8 @@ Every mod map and episode gets the game-facing name `<mod_id>__<local name>`, fo
 
 The loader builds script text in memory and runs it through the game's own script interpreter, at the point where the game reads its custom episode scripts (hook-points.md `script.custom_episodes_loaded`). It never writes into the game's `custom/` folder. The text passes the same command filter as mod files.
 
+If the startup callback missed discovery or the game did not read the virtual script, the first main-menu frame submits it. Once the interpreter reads it, the menu skips registration. The loader logs the registration source, the result of the New button's level-list lookup, and the map name at successful load completion.
+
 The game's own custom scripts list every episode title first, then the map sequences. The generated text follows the same shape: all `ADDCUSTOMEP` lines for all enabled mods (in load order, then manifest order), then all `ADDMAP` sequences, then the per-map settings. For the example manifest:
 
 ```
@@ -58,10 +60,16 @@ The active campaign drives:
 - Only the mod that owns the active campaign can set the next map. A call from any other mod returns `false`.
 - **(confirm)** how the game picks the next map and how `skiprow` behaves, before branching ships. Until then `world.set_next_map` returns `false`.
 
+## Endless campaigns
+
+A campaign with `endless = 1` has an episode whose first map is its entrance. The entrance is registered like any map and has no files. When the game begins to load it, the loader replaces the name with `<mod_id>__<seed>_<number>`: a seed of exactly eight lowercase hex digits from the system's random source, and the number 1. A name of this form belongs to the mod's endless campaign wherever the loader asks for the owner of a map: saves, scripts, next map and two players. A number has no leading zero and lies between 1 and 999,999. Any other form is an unknown map.
+
+The files of `custom/map_<name>/` come from the generator that is linked into the loader, a pure function of seed and number, and pass the content checks of every mod file. The floor is made when the map begins to load, and the last two are kept. A mod's hash does not cover the generator, so a release that changes the floors must raise the version of every mod that ships with it and uses them.
+
 ## Base-game episodes
 
-Base-game episodes are untouched. A mod can still change a base map by overriding its files under `assets/data/...`; the menu flags such a mod "replaces base map".
+Base-game episodes are untouched. A mod can still change a base map by overriding its files under `assets/data/...`; the menu flags such a mod "Replaces a map of the game".
 
 ## Limits
 
-At most 64 campaigns, 256 episodes and 1,024 maps across all enabled mods. Over the limit, the later mods' campaigns are not registered and the menu says why.
+The registry accepts at most 64 campaigns, 256 episodes and 1,024 maps across all enabled mods. Over the limit, the later mods' campaigns are not registered and the menu says why. During parsing, each manifest has a 2,000-line budget for all sections and a cap of 1,024 explicit and implicit maps combined. A manifest with more than 64 campaigns or 256 episodes can therefore parse successfully before registration.

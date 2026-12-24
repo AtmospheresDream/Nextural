@@ -1,0 +1,5 @@
+format = 1
+id = bad_absolute
+title = bad_absolute
+version = 1.0.0
+script = C:/outside.luau

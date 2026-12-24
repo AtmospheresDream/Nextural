@@ -1,0 +1,20 @@
+#!/bin/sh
+set -u
+[ $# -ge 1 ] || { echo "usage: sound GAME.exe [seconds] [music file to compare with] [output folder]" >&2; exit 2; }
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+OUT=${4:-$HERE/build/sound}
+mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
+rm -f "$OUT/out.wav"
+printf '[general]\nfrequency = 48000\nsample-type = int16\nchannels = stereo\n[wave]\nfile = %s/out.wav\n' "$OUT" > "$OUT/alsoft.conf"
+FOEHN_FENCE=off ALSOFT_DRIVERS=wave ALSOFT_CONF=$OUT/alsoft.conf "$HERE/tools/soak" "$1" "${2:-60}" "$OUT" || exit 1
+if [ -n "${3:-}" ]; then
+	ffmpeg -v error -y -i "$3" -ar 48000 -ac 2 -c:a pcm_s16le "$OUT/music.wav" || exit 2
+	set -- "$OUT/music.wav"
+else
+	set --
+fi
+"$HERE/build/wave" "$OUT/out.wav" "$@" > "$OUT/table.txt"
+RESULT=$?
+sed -n '1p;$p' "$OUT/table.txt"
+[ $RESULT -eq 0 ] && echo "PASS: sound, details in $OUT/table.txt" || { echo "FAIL: no sound, or not the same music; SETMUTE must be 0 in settings.conf"; exit 1; }

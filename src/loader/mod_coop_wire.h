@@ -1,0 +1,7 @@
+#ifndef NX_MOD_COOP_WIRE_H
+#define NX_MOD_COOP_WIRE_H
+
+enum { PEOPLE, BEASTS, MEET, READY, GONE, HIT, ENDED, USE, RIDE };
+enum { BATCH = 10, MEETING = 5 };
+
+#endif

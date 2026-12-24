@@ -223,7 +223,7 @@ static void test_normalize_generated(void)
 {
     static const char *const allowed[] = {
         "png", "ogg", "wav", "mdx4", "xskb", "xska", "xms", "xfnt", "script",
-        "surf", "zone", "xcm", "xca", "mdv4", "pbin", "luau", "gd", "txt",
+        "surf", "zone", "mdv4", "pbin", "luau", "gd", "txt",
     };
     static const char *const devices[] = {
         "con", "prn", "aux", "nul", "conin$", "conout$",
@@ -394,8 +394,8 @@ static void test_map(void)
     MAP("maps/map_1/sub/x.png", NX_VFS_OK, "custom/map_ember__1/sub/x.png", 0);
     MAP("music/theme.ogg", NX_VFS_OK, "custom/ember__theme.ogg", 0);
     MAP("sky/dusk/front.png", NX_VFS_OK, "custom/sky/ember__dusk/front.png", 0);
-    MAP("mapskin/tile.png", NX_VFS_OK, "custom/mapskin/tile.png", 0);
-    MAP("mapskin/a/tile.png", NX_VFS_OK, "custom/mapskin/a/tile.png", 0);
+    MAP("mapskin/tile.png", NX_VFS_OK, "data/custom/mapskin/tile.png", 0);
+    MAP("mapskin/a/tile.png", NX_VFS_OK, "data/custom/mapskin/a/tile.png", 0);
     MAP("scripts/main.luau", NX_VFS_OK, "scripts/main.luau", 1);
     MAP("scripts/util/m.luau", NX_VFS_OK, "scripts/util/m.luau", 1);
     MAP("gamedata/ember.gd", NX_VFS_OK, "gamedata/ember.gd", 1);
@@ -515,7 +515,7 @@ static void test_index(void)
     static const nx_vfs_mapdir bad_dirs[][1] = {
         {{"assets/data", "x"}}, {{"scripts/x", "x"}}, {{"save/x", "x"}}, {{"../x", "x"}},
         {{"levels/x", "ending"}}, {{"levels/x", "A"}}, {{"", "x"}}, {{"Music", "x"}},
-        {{"c:/x", "x"}}, {{"levels/x", NULL}},
+        {{"c:/x", "x"}}, {{"levels/x", NULL}}, {{"LOG.TXT", "x"}}, {{"store.dat/x", "x"}}, {{"Mod.txt", "x"}},
     };
     nx_vfs_index *idx = nx_vfs_index_new();
     const nx_vfs_entry *e;
@@ -725,15 +725,20 @@ static void test_fs(const char *base, int exact)
         "custom/alpha_mod__theme.ogg",
         "custom/map_alpha_mod__boss/map.surf",
         "custom/map_alpha_mod__first/map.surf",
-        "custom/mapskin/tile.png",
         "custom/sky/alpha_mod__dusk/sky.png",
+        "data/custom/mapskin/tile.png",
         "data/deep/4/5/6/7/8/9/10/11/12/13/14/15/16/ok.png",
         "data/dir.png/inner.png",
+        "data/pump.wav",
         "data/textures/a.png",
         "data/textures/a.png",
         "data/textures/dup.png",
+        "data3/pump.png",
+        "data3/pump.wav",
+        "data5/bgm/x.ogg",
         "gamedata/ember.gd",
         "scripts/main.luau",
+        "ui/badge.png",
     };
     nx_vfs_index *idx = nx_vfs_index_new();
     nx_vfs_root *r1 = open_root(base, "m1"), *r2 = open_root(base, "m2");
@@ -817,6 +822,8 @@ static void test_fs(const char *base, int exact)
         CHECK_LOGGED(&lb, s1, "assets/data/evil.png", NX_VFS_E_REPARSE);
         CHECK_LOGGED(&lb, s1, "assets/data/evil_abs.png", NX_VFS_E_REPARSE);
         CHECK_LOGGED(&lb, s1, "assets/data/linkdir", NX_VFS_E_REPARSE);
+        CHECK_LOGGED(&lb, s1, "assets/data/chain.png", NX_VFS_E_REPARSE);
+        CHECK_LOGGED(&lb, s1, "assets/data/inner.png", NX_VFS_E_REPARSE);
         CHECK_LOGGED(&lb, s1, "assets/data/hard.png", NX_VFS_E_LINKS);
         CHECK_LOGGED(&lb, s1, "assets/data/fifo.png", NX_VFS_E_NOT_REGULAR);
         CHECK_LOGGED(&lb, s1, "assets/data/con.png", NX_VFS_E_DEVICE);
@@ -834,6 +841,16 @@ static void test_fs(const char *base, int exact)
         CHECK_LOGGED(&lb, s1, "music/sub/x.ogg", NX_VFS_E_FOLDER);
         CHECK_LOGGED(&lb, s1, "scripts/evil.png", NX_VFS_E_FOLDER);
         CHECK_LOGGED(&lb, s2, "sky", NX_VFS_E_REPARSE);
+        CHECK_LOGGED(&lb, s1, "shot.wav", NX_VFS_E_FOLDER);
+        CHECK_LOGGED(&lb, s1, "sounds/pump/shot.wav", NX_VFS_E_FOLDER);
+        CHECK_LOGGED(&lb, s1, "assets/sound/shot.wav", NX_VFS_E_FOLDER);
+        CHECK_LOGGED(&lb, s1, "assets/data/pump.wav", NX_VFS_E_PLACE);
+        CHECK_LOGGED(&lb, s1, "assets/data3/pump.png", NX_VFS_E_PLACE);
+        CHECK(!logged(&lb, s1, "assets/data3/pump.wav", NX_VFS_E_PLACE));
+        CHECK(!logged(&lb, s1, "assets/data5/bgm/x.ogg", NX_VFS_E_PLACE));
+        CHECK(!logged(&lb, s1, "preview.png", NX_VFS_E_FOLDER));
+        CHECK(!logged(&lb, s1, "readme.txt", NX_VFS_E_FOLDER));
+        CHECK(!logged(&lb, s1, ".git/x.png", NX_VFS_E_FOLDER));
         for (i = 0; i < lb.n; i++)
             CHECK(strncmp(lb.rec[i].path, "save", 4) != 0 &&
                   strncmp(lb.rec[i].path, "mod.txt", 7) != 0);
@@ -854,6 +871,39 @@ static void test_fs(const char *base, int exact)
         READ(r1, "assets/data/textures/a.png", 4, NX_VFS_OK, "m1-a");
         READ(r1, "assets/data/x.exe", NX_VFS_SIZE_ANY, NX_VFS_E_EXT, NULL);
         READ(r1, "mod.txt", NX_VFS_SIZE_ANY, NX_VFS_OK, "id = alpha_mod\n");
+        READ(r1, "assets/data/chain.png", NX_VFS_SIZE_ANY, NX_VFS_E_REPARSE, NULL);
+        READ(r1, "assets/data/inner.png", NX_VFS_SIZE_ANY, NX_VFS_E_REPARSE, NULL);
+    } else {
+        nx_vfs_root *rl = open_root(base, "m1link");
+        for (i = 0; i < nx_vfs_index_count(idx); i++) {
+            e = nx_vfs_index_at(idx, i);
+            CHECK(strstr(e->src, "evil") == NULL && strstr(e->src, "chain") == NULL &&
+                  strcmp(e->src, "assets/data/inner.png") != 0 && strstr(e->src, "hard") == NULL &&
+                  strstr(e->src, "fifo") == NULL);
+        }
+        CHECK_LOGGED(&lb, s1, "assets/data/evil.png", NX_VFS_E_REPARSE);
+        CHECK_LOGGED(&lb, s1, "assets/data/evil_abs.png", NX_VFS_E_REPARSE);
+        CHECK_LOGGED(&lb, s1, "assets/data/chain.png", NX_VFS_E_REPARSE);
+        CHECK_LOGGED(&lb, s1, "assets/data/inner.png", NX_VFS_E_REPARSE);
+        CHECK_LOGGED(&lb, s1, "assets/data/linkdir", NX_VFS_E_REPARSE);
+        CHECK_LOGGED(&lb, s1, "assets/data/hard.png", NX_VFS_E_LINKS);
+        CHECK_LOGGED(&lb, s1, "assets/data/fifo.png", NX_VFS_E_NOT_REGULAR);
+        CHECK_LOGGED(&lb, s2, "sky", NX_VFS_E_REPARSE);
+        READ(r1, "assets/data/evil.png", NX_VFS_SIZE_ANY, NX_VFS_E_REPARSE, NULL);
+        READ(r1, "assets/data/evil_abs.png", NX_VFS_SIZE_ANY, NX_VFS_E_REPARSE, NULL);
+        READ(r1, "assets/data/chain.png", NX_VFS_SIZE_ANY, NX_VFS_E_REPARSE, NULL);
+        READ(r1, "assets/data/inner.png", NX_VFS_SIZE_ANY, NX_VFS_E_REPARSE, NULL);
+        READ(r1, "assets/data/linkdir/x.png", NX_VFS_SIZE_ANY, NX_VFS_E_REPARSE, NULL);
+        READ(r1, "assets/data/hard.png", NX_VFS_SIZE_ANY, NX_VFS_E_LINKS, NULL);
+        READ(r1, "assets/data/fifo.png", NX_VFS_SIZE_ANY, NX_VFS_E_NOT_REGULAR, NULL);
+        READ(r2, "sky/x.png", NX_VFS_SIZE_ANY, NX_VFS_E_REPARSE, NULL);
+        READ(r1, "MUSIC/THEME.OGG", NX_VFS_SIZE_ANY, NX_VFS_OK, "OggS");
+        READ(r1, "mod.txt", NX_VFS_SIZE_ANY, NX_VFS_OK, "id = alpha_mod\n");
+        if (rl) {
+            READ(rl, "assets/data/textures/a.png", 4, NX_VFS_OK, "m1-a");
+            READ(rl, "assets/data/evil.png", NX_VFS_SIZE_ANY, NX_VFS_E_REPARSE, NULL);
+            nx_vfs_root_close(rl);
+        }
     }
 
     {
@@ -930,6 +980,9 @@ static void make_fixture(const char *base)
         {"m1/assets/data/ctl\x01.png", "x"},
         {"m1/assets/data/caf\xc3\xa9.png", "x"},
         {"m1/assets/data/tool.exe", "x"},
+        {"m1/assets/data/map.xtmap", "x"},
+        {"m1/assets/data/light.xca", "x"},
+        {"m1/assets/data/light.xcm", "x"},
         {"m1/assets/data/PROGRA~1.png", "x"},
         {"m1/assets/data/trail.png.", "x"},
         {"m1/assets/data/space.png ", "x"},
@@ -945,8 +998,21 @@ static void make_fixture(const char *base)
         {"m1/scripts/main.luau", "return 1"},
         {"m1/scripts/evil.png", "x"},
         {"m1/gamedata/ember.gd", "x"},
+        {"m1/ui/badge.png", "x"},
         {"m1/levels/boss/map.surf", "<surf/>"},
         {"m1/save/slot1.txt", "x"},
+        {"m1/save/slot1.png", "x"},
+        {"m1/preview.png", "x"},
+        {"m1/readme.txt", "x"},
+        {"m1/shot.wav", "x"},
+        {"m1/.git/x.png", "x"},
+        {"m1/sounds/readme.txt", "x"},
+        {"m1/sounds/pump/shot.wav", "x"},
+        {"m1/assets/sound/shot.wav", "x"},
+        {"m1/assets/data/pump.wav", "x"},
+        {"m1/assets/data3/pump.png", "x"},
+        {"m1/assets/data3/pump.wav", "x"},
+        {"m1/assets/data5/bgm/x.ogg", "x"},
         {"m2/assets/data/textures/a.png", "m2-a"},
     };
     char p[8192], q[8192], abs_base[4096];
@@ -965,6 +1031,9 @@ static void make_fixture(const char *base)
     snprintf(p, sizeof p, "%s/outside/secret.png", abs_base);
     put_link(base, "m1/assets/data/evil_abs.png", p);
     put_link(base, "m1/assets/data/linkdir", "../../../outside/dir");
+    put_link(base, "outside/chain1.png", "secret.png");
+    put_link(base, "m1/assets/data/chain.png", "../../../outside/chain1.png");
+    put_link(base, "m1/assets/data/inner.png", "textures/a.png");
     put_link(base, "m2/sky", "../outside");
     put_link(base, "m1link", "m1");
     snprintf(p, sizeof p, "%s/outside/hard_target.png", base);
@@ -1004,7 +1073,7 @@ static void test_fs_posix_only(const char *base)
     CHECK_ERR(nx_vfs_index_add_mod(idx, "alpha_mod", NULL, 0, &s), NX_VFS_OK);
     CHECK_ERR(nx_vfs_index_scan(idx, s, r1, NULL, NULL), NX_VFS_OK);
     nx_vfs_index_finish(idx, NULL, NULL);
-    e = nx_vfs_resolve(idx, "custom/mapskin/tile.png", 23, -1);
+    e = nx_vfs_resolve(idx, "data/custom/mapskin/tile.png", 28, -1);
     CHECK(e != NULL);
     if (e) {
         READ(r1, e->src, e->size, NX_VFS_OK, "m1-tile");
@@ -1021,6 +1090,51 @@ static void test_fs_posix_only(const char *base)
     nx_vfs_root_close(r1);
 }
 
+static void test_disk_names(const char *base)
+{
+    nx_vfs_mapdir dir = {"Chapters/First", "first"};
+    nx_vfs_root *root;
+    nx_vfs_index *idx = nx_vfs_index_new();
+    const nx_vfs_entry *file;
+    int slot;
+    put_dir(base, "spelling/Chapters/First");
+    put_dir(base, "spelling/mapskin");
+    put_file(base, "spelling/Chapters/First/map.txt", "level");
+    put_file(base, "spelling/mapskin/menu\\text.txt", "literal");
+    root = open_root(base, "spelling");
+    CHECK_ERR(nx_vfs_index_add_mod(idx, "alpha", &dir, 1, &slot), NX_VFS_OK);
+    CHECK_ERR(nx_vfs_index_scan(idx, slot, root, NULL, NULL), NX_VFS_OK);
+    nx_vfs_index_finish(idx, NULL, NULL);
+    file = nx_vfs_resolve(idx, "custom/map_alpha__first/map.txt", strlen("custom/map_alpha__first/map.txt"), -1);
+    CHECK(file && !strcmp(file->src, "Chapters/First/map.txt"));
+    CHECK(!nx_vfs_resolve(idx, "data/custom/mapskin/menu/text.txt", strlen("data/custom/mapskin/menu/text.txt"), -1));
+    nx_vfs_index_free(idx);
+    nx_vfs_root_close(root);
+}
+
+static void test_total_scan_size(const char *base)
+{
+    nx_vfs_index *idx = nx_vfs_index_new();
+    nx_vfs_root *root;
+    int slot;
+    char path[1024];
+    put_dir(base, "total/mapskin");
+    for (unsigned i = 0; i < 9; i++) {
+        snprintf(path, sizeof path, "%s/total/mapskin/%u.txt", base, i);
+        int fd = open(path, O_WRONLY | O_CREAT, 0644);
+        CHECK(fd >= 0);
+        if (fd >= 0) {
+            CHECK(ftruncate(fd, (off_t)NX_VFS_FILE_SIZE_MAX) == 0);
+            close(fd);
+        }
+    }
+    root = open_root(base, "total");
+    CHECK_ERR(nx_vfs_index_add_mod(idx, "budget", NULL, 0, &slot), NX_VFS_OK);
+    CHECK_ERR(nx_vfs_index_scan(idx, slot, root, NULL, NULL), NX_VFS_E_MOD_SIZE);
+    nx_vfs_root_close(root);
+    nx_vfs_index_free(idx);
+}
+
 static void test_scan_caps(const char *base)
 {
     char p[1024];
@@ -1032,7 +1146,7 @@ static void test_scan_caps(const char *base)
 
     memset(&lb, 0, sizeof lb);
     put_dir(base, "m3/assets/data/many");
-    for (i = 0; i < NX_VFS_FILES_MAX + 5; i++) {
+    for (i = 0; i < NX_VFS_FILES_MAX; i++) {
         snprintf(p, sizeof p, "%s/m3/assets/data/many/%u.png", base, (unsigned)i);
         fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         CHECK(fd >= 0);
@@ -1046,6 +1160,12 @@ static void test_scan_caps(const char *base)
         return;
     }
     CHECK_ERR(nx_vfs_index_add_mod(idx, "gamma_mod", NULL, 0, &s), NX_VFS_OK);
+    CHECK_ERR(nx_vfs_index_scan(idx, s, r, log_cb, &lb), NX_VFS_OK);
+    CHECK(nx_vfs_index_count(idx) == NX_VFS_FILES_MAX);
+    nx_vfs_index_free(idx);
+    idx = nx_vfs_index_new();
+    CHECK_ERR(nx_vfs_index_add_mod(idx, "gamma_mod", NULL, 0, &s), NX_VFS_OK);
+    put_file(base, "m3/assets/data/many/extra.png", "");
     CHECK_ERR(nx_vfs_index_scan(idx, s, r, log_cb, &lb), NX_VFS_E_COUNT);
     CHECK(nx_vfs_index_count(idx) <= NX_VFS_FILES_MAX);
     CHECK(lb.n >= 1 && lb.rec[lb.n - 1].err == NX_VFS_E_COUNT);
@@ -1084,7 +1204,9 @@ int main(int argc, char **argv)
             test_fs(dir, 1);
             test_fs_posix_only(dir);
             if (!keep) {
+                test_disk_names(dir);
                 test_scan_caps(dir);
+                test_total_scan_size(dir);
                 nftw(dir, rm_cb, 16, FTW_DEPTH | FTW_PHYS);
             }
         }

@@ -50,7 +50,8 @@ typedef enum nx_vfs_err {
     NX_VFS_E_REPARSE,
     NX_VFS_E_LINKS,
     NX_VFS_E_ESCAPE,
-    NX_VFS_E_CHANGED
+    NX_VFS_E_CHANGED,
+    NX_VFS_E_PLACE
 } nx_vfs_err;
 
 typedef struct nx_vfs_mapdir {
@@ -103,6 +104,9 @@ nx_vfs_err nx_vfs_root_open(const char *path, nx_vfs_root **out);
 void nx_vfs_root_close(nx_vfs_root *root);
 nx_vfs_err nx_vfs_read(const nx_vfs_root *root, const char *mod_path, uint64_t expect_size,
                        unsigned char **buf, size_t *len);
+#ifdef _WIN32
+int nx_vfs_unlinked(const wchar_t *dir, const wchar_t *path);
+#endif
 
 #ifdef __cplusplus
 }

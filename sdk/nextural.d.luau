@@ -1,0 +1,115 @@
+export type Entity = {
+    read kind: string,
+    read pos: vector,
+    read ori: vector,
+    read hp: number?,
+    read alive: boolean,
+    read id: number,
+    set_hp: (self: Entity, hp: number) -> boolean,
+    set_pos: (self: Entity, pos: vector) -> boolean,
+}
+
+export type DamageInfo = { read amount: number, read source: Entity?, read kind: string }
+export type StoreScalar = boolean | number | string
+export type StoreValue = StoreScalar | { [string | number]: StoreScalar }
+export type PeerId = number
+export type PeerInfo = { id: PeerId, name: string, ping: number }
+export type FieldType = "bool" | "u8" | "u16" | "u32" | "i32" | "f32" | "str" | "vec3"
+export type MapInfo = { name: string, mod: string?, local_name: string, campaign: string?, episode: string? }
+export type MapEndReason = "exit" | "death" | "load" | "quit" | "other"
+
+export type EventRegistration = ((event: "map_start", handler: (map: string) -> ()) -> ())
+    & ((event: "map_end", handler: (map: string, reason: MapEndReason) -> ()) -> ())
+    & ((event: "tick", handler: (dt: number) -> ()) -> ())
+    & ((event: "spawn", handler: (ent: Entity) -> ()) -> ())
+    & ((event: "damage", handler: (ent: Entity, info: DamageInfo) -> ...(number | false | nil)) -> ())
+    & ((event: "death", handler: (ent: Entity, killer: Entity?) -> ()) -> ())
+    & ((event: "pickup", handler: (player: Entity, item: Entity) -> ...(false | nil)) -> ())
+    & ((event: "zone_enter", handler: (zone: Entity, ent: Entity) -> ()) -> ())
+    & ((event: "secret_found", handler: (count: number) -> ()) -> ())
+    & ((event: "input", handler: (action: string, down: boolean) -> ()) -> ())
+    & ((event: "ui_draw", handler: () -> ()) -> ())
+    & ((event: "save", handler: (slot: number) -> ()) -> ())
+    & ((event: "load", handler: (slot: number) -> ()) -> ())
+    & ((event: "net_session_start", handler: (is_host: boolean) -> ()) -> ())
+    & ((event: "net_session_end", handler: (reason: string) -> ()) -> ())
+    & ((event: "net_join", handler: (peer: PeerId, name: string) -> ()) -> ())
+    & ((event: "net_leave", handler: (peer: PeerId, reason: string) -> ()) -> ())
+declare on: EventRegistration
+
+export type World = {
+    map_name: () -> string,
+    map_info: () -> MapInfo,
+    find: (kind: string) -> { Entity },
+    raycast: (a: vector, b: vector) -> (boolean, vector?, Entity?),
+    trigger: (tag: string) -> boolean,
+    spawn: (kind: string, pos: vector, ori: vector?) -> Entity?,
+    set_next_map: (name: string) -> boolean,
+}
+export type Player = {
+    get: () -> Entity?,
+    give: (kind: string) -> boolean,
+}
+export type Game = {
+    skill: () -> (string, number),
+    time: () -> number,
+    build: () -> number,
+}
+export type TextOptions = { size: number?, color: number?, align: ("left" | "center" | "right")? }
+export type UI = {
+    text: (x: number, y: number, s: string, opts: TextOptions?) -> (),
+    rect: (x: number, y: number, w: number, h: number, color: number) -> (),
+    image: (path: string, x: number, y: number, w: number, h: number) -> (),
+    message: (s: string) -> (),
+}
+export type Store = {
+    get: (key: string) -> StoreValue?,
+    set: (key: string, value: StoreValue) -> (boolean, string?),
+    del: (key: string) -> (),
+}
+export type Assets = { read_text: (path: string) -> (string?, string?) }
+export type Log = { info: (...any) -> (), warn: (...any) -> () }
+
+export type MessageSchema = { [string]: FieldType }
+export type MessageData = { [string]: any }
+export type MessageHandler = (from: PeerId, data: MessageData) -> ()
+export type Net = {
+    state: () -> ("none" | "hosting" | "joining" | "joined"),
+    is_host: () -> boolean,
+    self: () -> PeerId?,
+    peers: () -> { PeerInfo },
+    request_host: () -> (),
+    define: (name: string, schema: MessageSchema, opts: { reliable: boolean? }?) -> (),
+    send: (to: PeerId | "all" | "host", name: string, data: MessageData) -> boolean,
+    on: (name: string, handler: MessageHandler) -> (),
+    kick: (peer: PeerId) -> boolean,
+}
+export type Sync = {
+    entity: (ent: Entity, opts: { fields: string?, rate: number? }?) -> number?,
+    var: (name: string, value: StoreScalar?) -> StoreScalar?,
+    on_var: (name: string, handler: (value: StoreScalar) -> ()) -> (),
+    rpc: (name: string, schema: MessageSchema, handler: MessageHandler) -> (),
+    call: (name: string, data: MessageData) -> boolean,
+}
+
+declare world: World
+declare player: Player
+declare game: Game
+declare ui: UI
+declare store: Store
+declare assets: Assets
+declare log: Log
+declare net: Net
+declare function print(...: any): ()
+export type ModModules = {
+    ["zt/world"]: World,
+    ["zt/player"]: Player,
+    ["zt/game"]: Game,
+    ["zt/ui"]: UI,
+    ["zt/store"]: Store,
+    ["zt/assets"]: Assets,
+    ["zt/log"]: Log,
+    ["zt/net"]: Net,
+    ["zt/sync"]: Sync,
+}
+declare function require<K>(name: K & (keyof<ModModules> | string)): index<ModModules & { [string]: any }, K>

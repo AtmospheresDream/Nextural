@@ -1,0 +1,53 @@
+# Build Nextural from source
+
+Players do not need this. The [releases page](https://github.com/AtmospheresDream/Nextural/releases) has finished downloads.
+
+Everything is built on Linux, also the files for Windows. You need `git`, `make`, gcc and g++, the 32-bit MinGW compilers and [rustup](https://rustup.rs), which fetches the right Rust version by itself. Foehn also needs 32-bit support in gcc and the headers of SDL 2 and OpenGL. On Debian, Ubuntu and their relatives:
+
+```bash
+sudo apt install git make gcc g++ gcc-mingw-w64-i686 g++-mingw-w64-i686
+sudo apt install gcc-multilib g++-multilib libsdl2-dev libgl-dev zip
+```
+
+The Rust parts are built offline, so fetch their few crates once:
+
+```bash
+for part in rust/nxmap rust/nextural-mcp; do (cd $part && cargo fetch --locked --config net.offline=false); done
+```
+
+## Only the loader
+
+```bash
+make -j4 build/win32/loader/wsteam.dll
+tools/nx-install install "/path/to/Zortch"
+```
+
+The installer takes the DLL you built. `--dll <path>` names another one. It refuses a version of the game that the loader does not know. `--force` installs it anyway, and the game then runs without mods. `tools/nx-install status "/path/to/Zortch"` says what is installed.
+
+## The programs for authors and Foehn
+
+```bash
+make tools nxmap
+make -C foehn
+```
+
+`nextural-mcp`, `nextural-check` and `nxmap` are then in `build/tools`, and the installer copies the first two and Foehn into the game's `nextural` folder. `foehn/tools/play "/path/to/Zortch"` starts the game in Foehn and builds it first if needed.
+
+## The release archives
+
+```bash
+tools/package
+```
+
+This builds everything and writes the archives for Windows and Linux and `SHA256SUMS` to `build/release`. It takes a few minutes the first time. The version number stands in the file `VERSION`. If the campaign archive `build/nextural-1.0.0-outposts.zip` is there, it is added. `tools/pack-outposts` makes it.
+
+`tools/release_scan` checks the source tree and `tools/release_scan -a build/release` the archives: no files of the game, no paths of your computer, no file that does not belong there. It needs the game, and a folder with the names and file hashes of the game in `NX_LISTS`, which is not part of this repository. Without it the scan fails.
+
+## Tests
+
+```bash
+make -j4 test
+make test-loader-wine test-install-wine
+```
+
+The first line needs no Wine and no game. The second runs the loader's Windows tests and `install.cmd` in Wine, in a prefix of its own. `foehn/README.md` lists the checks of Foehn. `tools/accept` runs the loader in the real game. It needs a test harness that is not part of this repository.

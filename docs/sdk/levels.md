@@ -1,0 +1,351 @@
+# Make a level
+
+This page explains everything a plan can hold. If you have never built a map, start with [Make a map](make-a-map.md).
+
+`nxmap` writes a level straight from a plan, a JSON file with rooms, slopes, doors, lights and things. No map editor and no light baker are needed: the walls, collision, movers and baked light all come from the plan. The same command reads, checks and measures any level.
+
+```sh
+bin/nxmap build plan.json mods/my_mod/maps/map_first
+bin/nxmap check mods/my_mod/maps/map_first "/path/to/Zortch"
+```
+
+`nxmap` is in the `bin` folder of the download. In a checkout, `make nxmap` builds it as `build/tools/nxmap`.
+
+Add the level to an episode as described in [campaigns](campaigns.md). [Two Rooms](../../examples/two_rooms) has two small plans, [Shapes](../../examples/shapes) one of every shape and one of every mechanism.
+
+## Units
+
+- Y is up. An `angle` of 0 looks along −Z, 90 along −X, 180 along +Z.
+- The player is 64 wide and needs 160 of height, or 96 crouched. He walks up steps of 96, jumps 145 high and reaches 180.
+- He crouches by himself where he already stands under a low ceiling, and has to press the key to get into such a place.
+- Only a drop of 2,500 units or more hurts, by 10 health. Falling into water never does.
+
+How wide a gap a running jump covers, measured from edge to edge. It may go in any direction, also from corner to corner. `nxmap check` and the test player use the same numbers.
+
+| The other side is | From a walk | From a sprint |
+| --- | --- | --- |
+| 300 lower | 1240 | 1500, as far as the check looks |
+| Level | 850 | 1200 |
+| 64 higher | 720 | 1020 |
+| 96 higher | 640 | 910 |
+| 128 higher | 530 | 750 |
+| More than 132 higher | none | none |
+
+A jump from a standstill covers about 390. So leave about 200 units of floor for the run-up to a jump at the walk, and 400 for a sprint.
+- Things, stairs and exits are placed by the floor below them. The writer adds each thing's own height.
+
+## The plan
+
+`start`, `exit` and at least one room are required. Everything else has a default. A mistake is named with its place, for example ``doors[0]: unknown key `widht` ``, and nothing is written.
+
+A level is air cut out of solid. Rooms, corridors, tunnels and pits are air, and where they overlap or touch they become one space. Blocks, stairs, ramps, walls, pillars and props are solid pieces put back into it. What you see is also what you bump into.
+
+| Key | What it holds |
+| --- | --- |
+| `floor`, `wall`, `ceiling`, or `texture` for all three | Texture names, without folder or extension. Every part can set its own. Default `tile157` (grey stone), `tile514` (rusty riveted metal), `tile124` (metal panels). See [Textures](#textures). |
+| `scale` | Units one repeat of a texture covers. Default 512. [Where a picture lies](#where-a-picture-lies) says where a repeat starts. |
+| `scales` | The same for single textures: `{"tile17": 1024}`. |
+| `ambient` | Light everywhere, `[red, green, blue]` from 0 to 1. Default 0.12 each. |
+| `lightmap` | Side of the baked image: 128 to 4096, a power of two. Default 1024. A small level gets a smaller one than you ask for, once every 16 units have a point of light of their own. |
+| `sky` | Light from outdoors: `light` (the colour of the sky), `sun` (its colour), `angle` (the side the sun stands on: at 0 over −Z, so shadows fall towards +Z, and at 90 over −X), `height` 50 (degrees above the ground), `soft` 2 (degrees; larger blurs the edge of the shadows). |
+| `sectors` | `false` keeps the level in one piece for drawing. Default `true`, see [Speed](#speed). |
+| `draft` | `true` bakes a coarse light in a fraction of the time: one ray for each lamp, fewer bounces, no light from the open sky besides the sun. The Bottomless campaign uses it. Default `false`. |
+| `start` | `at`, `angle`. |
+| `exit` | `kind` `button` (default): `at`, `angle`, `label`, and a `tag` if it is locked until something sends that tag. The button goes on the wall behind it, which must be within 512 units. `zone`: a box, `min` and `max`. `tag`: ends the level when something sends that `tag`. |
+
+**Spaces.** A shape seen from above is either a box, `min` and `max`, or `corners` (3 to 32 pairs `[x, z]` around it) with `bottom` and `top`.
+
+| Key | What it holds |
+| --- | --- |
+| `rooms` | `name`, a shape, and `sky`: from this height above the floor on, walls and ceiling show the sky. 0 makes everything but the floor sky. |
+| `corridors` | `from`, `to`, `width` 320, `height` 320, `across`, `step` 32. Joins two rooms whose walls face each other along X or Z. When their floors differ it climbs in steps, or as a ramp with `slope`. `across` is the middle of the opening along the shared wall, as a coordinate of the map and not as a distance from the corner. The least height is 176. `arch` rounds the top by that much. `frame` puts a raised frame around both ends: `width` 32, `depth` 16, `texture`. |
+| `doors` | As corridors, with `width` 256 and `height` 256, plus `kind`, `panel` (the texture), `opens` `up`, `down` or `side`, `leaves` 1 or 2, `hinge` `left` or `right`, `thickness` 32, `seconds` 0.4, `tag` and `set`. Both floors must be level. |
+| `windows` | As corridors, with `width` 256, `height` 160, `sill` 72 and `glass`. The pane breaks when shot. `"glass": "none"` leaves the opening empty. |
+| `tunnels` | `points`, 2 to 64 of them along the floor, `width` 256, `height` 256. Bends in any direction, climbs and falls. |
+| `pits` | A shape cut into the floor. Overlap a room with its `top`. |
+
+**Solid parts.**
+
+| Key | What it holds |
+| --- | --- |
+| `blocks` | A shape, and `turn` in degrees. A face without a texture of its own takes the one of the room around it: the floor's on top, the wall's at the sides. |
+| `stairs` | `from` the foot, `to` the top edge, `width` 256, `step` 32. Any direction. |
+| `ramps` | `from` the foot, `to` the top edge, `width` 256. Without `thickness` it is solid down to its foot, with one it is a sloping slab. |
+| `walls` | `from`, `to`, `height` 256, `thickness` 32, at any angle, with `openings`: `at` (distance from `from` to the middle), `width` 192, `height` 208, `sill`, `arch`. |
+| `pillars` | `at`, `height`, `radius` 64, `top` (radius at the top), `sides` 3 to 24, `turn`. |
+| `hulls` | `points`: the smallest straight-sided solid around 4 to 64 points. |
+| `props` | `kind`, `at`, `angle`, `size` `[wide, high, deep]`, `texture`, `edge` (the texture of legs and rims). See [Props](#props). |
+| `trims` | A raised strip along the walls of a `room`: `at` (height above the floor, or below the ceiling when negative), `height` 24, `depth` 12. It stops at openings. |
+
+**Looks, things and movement.**
+
+| Key | What it holds |
+| --- | --- |
+| `surfaces` | Changes the look inside a box: `min`, `max`, `side` (`any`, `floor`, `wall`, `ceiling`), `texture`, `scale`, `spec`. `"spec": "unlit"` makes it glow like a lamp, `"spec": "nocol"` lets everybody walk through. |
+| `lights` | `at`, `color`, `radius` 1200, `size` 48 (softer shadows when larger), `power` 1, `flare` (size of a star at the light, in the game's colour nearest to its own; try 64), `lamp` (a texture: puts a glowing panel of `size` on the ceiling above the light, with one whole picture on it). |
+| `actors` | `kind`, `at`, `angle`, `lift` (height above the floor, if the usual one is wrong), `tag`, `sends`, `skill`, `link` (the `name` of a mover it rides on), `set`. |
+| `movers` | `kind`, a box or `parts` (any of the solid parts), `texture`, `path`, `pivot` (the point it turns about), `angle` (the way it faces), `axis` (for `rotate`), `name`, `link`, `tag`, `sends`, `set`. |
+| `triggers` | `kind`, `min`, `max`, `tag`, `sends`, `set`. They stay where they are: a trigger takes no `link`. |
+
+`set` passes any other attribute of the row to the game: `{"value": 1}`.
+
+**Lamps.** Give each light a `lamp`, such as `bluelight1` (a round blue one), `lightsquare` (a warm tube), `lightplate1` (a round white grille) or `lightile03` (a caged amber one). A lamp painted with `surfaces` shows a cut picture unless its box lies on multiples of its `scale`. The panel keeps its own colour, so choose it by the colour of the light:
+
+| Light | Lamps |
+| --- | --- |
+| White, warm white | `lightplate1`, `roundlight5`, `lightsquare`, `lightile14` |
+| Amber, orange | `lightile03`, `orangelight`, `lightile10`, `light14`, `lightile18` |
+| Red | `ovenlight`, `redlight`, `light12` |
+| Blue | `bluelight1`, `bluelight3`, `lightile04`, `light5` |
+| Green | `light18`, `lightile12`, `light7` |
+| Violet, pink | `lightile11`, `lightile19`, `light19` |
+
+**Things.** Enemies are `beast_…`, guns `gun_…`, ammunition `ammo_…`. Food is `food_soda` or `food_burger`, armour `armor_low`, `armor_med` or `armor_high`, a first-aid kit `item_healthkit`, keys `item_redkey`, `item_greenkey` and `item_bluekey`. `item_scuba`, `item_nightvision` and `item_boot` refill the diving gear, the night vision and the boots that keep lava from hurting. `nxmap read` on a stock level lists what it uses. A first-aid kit is not used up at once: the player carries it. When he picks it up it comes into his hands in place of the gun, large and green, until he chooses a gun again. So lay no kit right before a place that has to look good.
+
+**Doors and other ways that open.** Use these as the `kind` of a door, or of a mover you shape yourself.
+
+| Kind | How it opens |
+| --- | --- |
+| `closedoor`, `fastdoor` | By itself when somebody comes near, and shuts again. |
+| `keepdoor` | The same, and it stays open. Give it no `tag`: with one it never opens. |
+| `usedoor`, `usedoorstay` | With the use key, or when somebody walks right up to it. The second one stays open. |
+| `swingdoor`, `wooddoor`, `rotdoor` | Swings away from whoever uses or pushes it. `leaves` and `hinge` say how it hangs. |
+| `keydoor_red`, `keydoor_green`, `keydoor_blue` | When the player comes near with that key. |
+| `energydoor` | A force field, green whatever its texture. Its `tag` switches it: off when it is on, and on when it is off. With `"set": {"exarg": 1}` it starts off. A switch whose `link` is its `name` switches it too. A field without a tag gets its power from the generator `xgen`: destroy that, and every such field in the level goes off. |
+| `destpathvator_trig` | When something sends its `tag`: it runs its path once and stays there. |
+| `glass` | Breaks when shot, and a `sends` goes off with it. |
+| `explowall` | Breaks in an explosion, not from bullets. Stand an `explobarrel` next to it. |
+
+A `tag` does not lock a door that opens by itself or with the use key. When something sends it, the door opens from afar and shuts again. To lock a way until a switch is pressed or an enemy is dead, use an `energydoor` or a `destpathvator_trig`. To shut the player in until all enemies are dead, start from [lockin.json](../design/examples.md#a-locked-arena).
+
+**Tags.** Whatever has `sends` 5 sets off everything with `tag` 5. These send: `trig` (a box, once), `trig_multi` (each time), the switches `switch_1`, `switch_3`, `switch_6`, `switch_7` and `switch_8`, an enemy when it dies, a thing when it is picked up, the generators `xgen` (550 high, 150 health; it blows up a while after the last hit) and `wgen` (140 high, 20 health) when they are destroyed, and `timed_trig`, which waits `{"value": 300}` steps of 1/60 second, here 5 seconds, after its own `tag`. Two things count:
+
+| Kind | Sends when | On the screen |
+| --- | --- | --- |
+| `toastcounter` | Every enemy that `sends` its `tag` is dead. It counts the ones that are there on the difficulty being played. | `2 more to go`, then `Sector secure!` |
+| `trigcounter` | Everything that `sends` to its `tag` has gone off once, or after `{"value": 3}` messages. For switches, breakables and triggers. | How many are left |
+
+On Maxed every monster gets up again about eight seconds after it lies still, and a `beast_hollow` does so on all difficulties until its body is destroyed. Each counts as dead the first time.
+
+Several things may listen to one tag, and a sender has one `sends`. To set off two things with different tags, let a `timed_trig` listen to the first tag and send the second.
+
+A `trig` box always `sends`. One without opens every tagged door and mover near it in the game, so `build` gives it the unused tag 18000, and `check` reports `trigger-loose` in a level made elsewhere.
+
+**Switches.** Place one by the floor in front of a wall, no farther than 512 units, with `angle` looking away from the wall.
+
+| Kind | What it looks like |
+| --- | --- |
+| `switch_1` | A box with a lever. |
+| `switch_3` | A clear lever, 128 high. |
+| `switch_6` | A valve wheel. |
+| `switch_7` | A small dark box that is easy to miss, 128 high. |
+| `switch_8` | A push button. |
+
+A script gets no event from a switch. For a plate to stand on, use a `trig_multi` box: it sends its tag, and a script gets [`zone_enter`](scripting.md#pick-an-event) with the middle of the box as `zone.pos`.
+
+**An enemy's own settings.** `sends` goes off when it dies the first time. A `tag` does not hold it back: it is there and attacks from the start. To keep enemies for later, put them in a cell behind a door that opens by a tag, as in [the arena](../design/examples.md#an-arena). `"set": {"value": -9}` starts it as a corpse, and `"set": {"exarg": 20}` (1 to 49) makes it look for other enemies to fight.
+
+**Movers.** `path` is a list of stops: `by` is the distance from where the mover began, `turn` the angles in degrees it has turned by then, `seconds` the time to get there and `wait` the seconds it rests there.
+
+| Kind | What it does |
+| --- | --- |
+| `vator` | A lift. Starts when somebody steps on it, visits every stop and comes back by itself. With a `tag` a switch can call it too. It hears no other sender. |
+| `destpathvator_trig` | Goes to its last stop once: a platform with its switch on board, a drawbridge, a trapdoor, a wall that sinks, a flood. |
+| `pathvator` | Goes round for ever. Let the last stop end where it began. |
+| `vator_backforth`, `pathvator_backforth` | Goes to and fro for ever. |
+| `rotate` | Turns for ever about `axis` through `pivot`. `{"speed": 2}` is twice as fast. |
+| `conveyor` | Carries whoever stands on it the way `angle` points. |
+| `airplank` | A floating plank that dips under the player. |
+| `boxmover` | An unseen box. With `{"exarg": 1}` it is a shaft of air that throws the player up as long as he is inside, as high as the box. With a `link` to another mover it pushes him along with that one. |
+| `teleport` | Moves whoever touches it to a `zone` with the `tag` it sends. He keeps looking the way he looked. |
+
+These stand still, unless they have a `link` to a mover:
+
+| Kind | What it is |
+| --- | --- |
+| `harddeco` | A solid piece that holds. The gaps in a texture of bars show black. |
+| `maskmover` | Solid bars, nets and fences that hold. One sees through the gaps of textures such as `rustdecomask` and `rustfencemask`. |
+| `maskdeco` | The same, but it breaks from kicks and shots. The way through it counts as open. |
+| `hardglass` | A pane that holds. `{"alpha": 0.4}` sets how clear it is, for `glass` too, and for no other kind. |
+| `fakemover` | Solid to look at, and everybody walks through. For a false wall. |
+| `addmover` | A glow that everybody walks through and sees through. Black parts of the texture are clear. With the texture `waterfall` it is a curtain of falling water that moves by itself, in a very bright blue. A PNG of your own with white streaks on black looks more like foam. |
+| `deco` | Breaks into shards. |
+| `decorock` | A rock or a cracked wall that breaks into chunks. |
+| `waterplank` | A solid plank. |
+| `camview` | A screen with the view from somewhere else in the level. |
+| `toggdeco`, `energydoor_hidden` | Showed nothing. |
+
+A thing with `link` rides on the mover of that `name`. The exception is a switch linked to an `energydoor`, which switches the field. A mover can have a `link` as well: it moves along with the other one, and its own `path` adds to that. Write the mover that is ridden on first, because the game wants it in an earlier row.
+
+**Waterfalls, floods and gas.** A waterfall is an `addmover` with the texture `waterfall` and the actor `waterfall` at its foot. For water that rises or a flood that follows the player, link `addmover` pieces to a `destpathvator_trig` that a `trig` box starts. A box that hurts, such as `nuke` or `lava`, cannot ride along, so let a script compare the player's place with that of the mover. [A run or a flood](../design/movers.md#a-run-or-a-flood) has the rules.
+
+A sliding panel that ends inside a wall needs a wall thicker than itself. In one of the same thickness both faces lie in one place and flicker. `doors` see to that themselves.
+
+**Boxes.** The `kind` of a trigger can also be one of these, or another one that `nxmap read` lists:
+
+| Kind | What it does |
+| --- | --- |
+| `secret` | Counts as a secret when the player finds it. |
+| `topwater`, `water` | Water with a surface at the top of the box, and water without one. The colours `rc`, `gc` and `bc` do not change it. |
+| `topfogwater` | Murky, dark red-brown water nobody sees through: `{"alpha": 0.7, "wname": "water"}`. |
+| `nuke`, `lava` | They hurt, 26 health a second. |
+| `nograv` | The player floats. |
+| `telezone` | As `teleport`, without a pad. |
+| `zone` | A place to arrive at. |
+| `antilight` | Makes the light change, once. The surfaces in the box start black, and light up for good when something sends its `tag`. The edges are soft, and a lamp inside turns grey while it is dark. |
+| `rain` | Rain. |
+| `makething` | When its `tag` is sent, a thing appears there: `{"wname": "food_burger", "value": 10}`. Seen with food only. With an enemy as `wname` nothing came, so put enemies behind a door that opens by a tag. |
+| `nosoundzone` | Silences the level's ambient sound inside. |
+| `smokebox`, `mirrorzone` | Showed nothing in a plain room. |
+
+**Water.** The player wades where the water is less than about 105 deep and swims where it is deeper. From the surface he climbs out onto a bank up to about 120 higher, however deep the pool is. A bank higher than that needs a `ladderwall`, stairs or a ramp under water. A `topwater` box that ends 76 above the floor makes a ford. Things on the bottom can be fetched by diving. `nxmap check` counts deep water as a way.
+
+**A pit that sends back.** For a course of jumps, put a `telezone` into the pit and a `zone` where the player starts again. Nothing is lost by a fall, and no script is needed. `check` knows that nobody walks through such a box, and the test player reports `sent` when he falls in.
+
+```json
+"triggers": [
+  {"kind": "telezone", "min": [-512, -400, -3000], "max": [512, -300, -600], "sends": 40},
+  {"kind": "zone", "min": [-64, 0, -160], "max": [64, 160, -32], "tag": 40}
+]
+```
+
+**Sounds and effects.** These are actors that go off with their `tag`: `trigsound` plays the sound named in `wname`, `setbgm` changes the music to `wname`, `trigexplo` explodes and `trigquake` shakes the ground. `ambient` plays `wname` all the time, as far as `rad`. `list_sounds` has the names of the game's own sounds, and `build_map` warns when it knows none of that name. A sound of your own is a `.wav` file in the folder `assets/data3/sound_dyn` of the mod, under a name the game does not use. The music and the sky of a map are lines in the [manifest](manifest.md). `list_stock_maps` tells which ones each stock map has. A sky of your own is a folder of six square PNG files: `sky_up`, `sky_dn`, `sky_rt`, `sky_lt`, `sky_bk` and `sky_ft`. The actor `spec_darkfog` fills the distance with black, complete at 5,000 units.
+
+These actors work all the time and need no tag:
+
+| Kind | What it shows |
+| --- | --- |
+| `waterfall` | A small spray of foam with a splash, for the foot of a waterfall. |
+| `smokegen` | A column of grey smoke. |
+| `fountsmoke` | White smoke that creeps over the floor. |
+| `bubblegen` | Small bubbles, for under water. |
+| `sparker` | Sparks from a broken wire. |
+| `torchfire`, `torchfirebig` | A flame. Give it a stand from a prop and a light. |
+| `firebarrel` | A burning barrel. |
+| `firegen` | A jet of flame to the side. It hurts. |
+| `fakeflare` | A small yellow star. |
+| `coil` | A tall coil with an electric arc. |
+| `crategen` | Drops one crate after another, and they pile up. |
+
+**Scenery.** These actors stand around:
+
+| Kind | What it is |
+| --- | --- |
+| `crate`, `trashcrate`, `emptycrate`, `hardcrate`, `trashbag`, `oil` | Crates, a bag and a metal drum that break. |
+| `explocrate`, `explobarrel` | They blow up when shot. |
+| `vending`, `vending2`, `vending3` | Bright vending machines. |
+| `vent`, `ventrust` | Air ducts. |
+| `plant` | Ferns, for a floor of sand or rock. e1m3 has 64 of them. |
+| `officechair`, `brainjar`, `statue`, `decocam`, `cadaver`, `smallpalm`, `tallpalm` | A blue chair, a brain in a jar, a large creature, a camera under a mount, a dead body and two palms. |
+
+`post`, `roadblock`, `toilet`, `trashcan`, `standtorch`, `skulltorch`, `ladder` and a few more show nothing in a level made from a plan, so `build` refuses them.
+
+**Climbing.** The player climbs every wall with the texture `ladderwall` by looking up and walking into it, in water too. Paint a strip with `surfaces`.
+
+**Difficulty.** `skill` adds up the difficulties a thing appears on: 1 Visitor, 2 Pushover, 4 Warrior, 8 Dominator, 16 Subjugator, 32 Maxed, 128 Not That Maxed. Default 255, always.
+
+**Saving.** The game has no checkpoint to place. The player saves when he likes, the game keeps his progress at each change to the next level, and whoever falls out of a level returns to the last safe place.
+
+## Textures
+
+`list_entities`, `show_textures` and the [stock maps](../design/stock-maps.md) show what the game has. `show_textures` finds textures by name, and most are called `tile` and a number. Look for stone or wood on its sheets with `on`, not with `search`.
+
+Sets that fit together, seen in the game:
+
+| Place | Floor | Wall | Ceiling |
+| --- | --- | --- | --- |
+| Rusty works | `tile157`, `tile187` (stone slabs), `tile137` (dark grating), `tile107`, `tile326` (tread plate) | `tile514` (rusty, riveted), `tile315` (studded metal, for frames) | `tile124`, `tile138`, `tile91` (panels) |
+| Old building | `tile153`, `tile135` (stone tiles) | `tile336` (brick), `tile155` (corrugated) | `tile124` |
+| Cave or desert | `tile17` (sand) | `tile18` (rock) | `tile18` or the sky |
+
+A PNG of your own is named in the plan without `.png`. Put it into the level's folder, next to `map.mdx4`, or into the mod's `mapskin/` folder when several levels share it. `build_map` of the [agent server](agents.md) copies the ones a plan uses from `mapskin/` into the level. `nxmap check` knows only the level's own folder, so it reports the ones that lie in `mapskin/` alone.
+
+### Where a picture lies
+
+A picture cannot be moved, but it starts at a known place:
+
+- On a floor or a ceiling it starts at multiples of its `scale` along X and Z.
+- On a wall it starts at multiples of its `scale` sideways. Upwards it starts at the foot of that wall, which is the floor of its room, or the lower edge of its block. So the picture stands on the floor of the room, however high that floor lies.
+- On a door panel, a lamp, a crate and a console it is fitted to the piece, and `scale` and `scales` do not count. Each leaf of a door with two `leaves` shows the whole picture. A sign across both leaves needs two pictures, or a block over the door.
+
+For a sign, paint a box of one `scale` on the wall with `surfaces`: sideways on multiples of that `scale`, upwards a multiple of it above the floor. `exitsign` has its sign in the top half only, so paint the top half. A thin block in front of the wall shows another part of the picture, because it has a foot of its own.
+
+A picture of your own is a PNG with 8 bits a colour, with or without transparency. Make its sides powers of two, such as 256 by 256. The game has no pictures for some places, for example no hospital signs. Then draw a few of your own: one sign that says where the player is does more for a room than another texture.
+
+A block with `nocol` that stands on the floor takes away the floor below it. Let it hang a little above, or use a `fakemover`.
+
+## Props
+
+`texture` and `edge` replace the two default textures. Small parts repeat a texture every 128 units at most.
+
+| Kind | Wide, high, deep | Texture, edge |
+| --- | --- | --- |
+| `crate` | 96, 96, 96 | `tile305` |
+| `barrel` | 64, 96, 64 | `tile320`, `tile332` |
+| `table` | 160, 80, 80 | `tile218`, `tile124` |
+| `bench` | 160, 48, 48 | `tile104`, `tile124` |
+| `shelf` | 160, 208, 48 | `tile104`, `tile124` |
+| `couch` | 208, 96, 88 | `tile125`, `tile94` |
+| `console` | 128, 112, 56 | `targcomp` |
+| `rail` | 256, 96, 12 | `tile218`, `tile124` |
+| `pipe` | 256, 40, 40 | `tile325`, `tile94` |
+| `beam` | 512, 48, 48 | `tile315` |
+| `lamp` | 48, 208, 48 | `lightsquare`, `tile124` |
+
+## What check finds
+
+`nxmap check` ends with code 1 if there is an error. With the game folder it also looks for missing textures.
+
+| Code | Meaning |
+| --- | --- |
+| `file` | The loader would refuse the file, or it cannot be read. |
+| `script-line` | The loader drops this line. |
+| `missing-file`, `no-lightmap` | Movers without their meshes. No baked light. |
+| `limit` | More surfaces, rows or vis boxes than the game keeps, or too far from the middle. Over 512 vis boxes, the loader leaves them all out. |
+| `surface-range`, `uncovered`, `covered-twice` | Triangles without a surface are neither drawn nor solid. |
+| `texture` | Neither the game nor the level has this texture. |
+| `mover-mesh`, `mover-path`, `link` | A mover without its mesh or path, or with a path that starts somewhere else than the mover stands, so it jumps there when it is used. A link to a row that does not come earlier. |
+| `tag-unheard`, `exit-locked` | A tag nobody listens to. An exit that nothing unlocks. |
+| `trigger-loose` | A `trig` box that sends no tag. In the game it opens every tagged door and mover near it. |
+| `door-low`, `door-narrow` | The player does not fit through the opening. |
+| `no-start`, `two-starts`, `start-blocked`, `start-low` | The start is missing, doubled, inside a wall or too low. |
+| `no-exit`, `exit-unreachable` | There is no way out, or the player cannot get to it. |
+| `hole`, `no-floor` | One can see or fall out of the level. |
+| `thing-outside`, `thing-unreachable` | A thing without a floor below it, or a pick-up nobody can get to. |
+| `does-nothing` | The game has this kind, but nothing happens: `jumppad`, the box `ladder`, a `boxmover` with neither `link` nor `exarg`, and a `keepdoor` with a `tag`. |
+| `key-missing`, `key-locked`, `exit-behind-lock` | A door without its key, a key behind its own door, and the lock that keeps the player from the exit. |
+| `key-unreached` | The check finds no way to the key, or to the generator, even with every door open. |
+| `lift-deaf`, `lift-call`, `lift-gone` | A lift that never hears its tag, one that nothing calls, and one that leaves without the player for good. |
+| `jump-far` | Something lies beyond a gap wider than the player jumps from a walk, 850. He reaches 1200 from a sprint. |
+| `ammo-short` | The guns and ammunition before a fight add up to less than 0.7 of the enemies' health. Finished stock levels have 0.75 and more, all but e3m2 and e4m3, and a median of 1.5. The check puts fights and pickups in the order of their walking distance from the start, so guns that lie farther away than the first enemies do not count for those enemies. |
+
+The check plays the level through: it opens a door only once the player has the key or has set off the tag. Some warnings also appear on the game's own levels, for example `hole` where an opening lies out of the player's sight. No finished stock level has an error.
+
+## Measure
+
+`nxmap measure <level folder>` prints the numbers for one level. `nxmap measure "/path/to/Zortch" numbers.json` reads every level in your copy of the game, writes them all to the file and prints a short table. The file defines each number under `definitions` and gives the spread over the fifteen episode levels under `summary`. With the game folder as a second argument, a single level gets `light.seen` as well: how bright its floor looks on the screen.
+
+`route_seconds` is the time for the shortest walk from the start to the exit when every door is open. A detour for a key or a switch is not in it, a force field counts as open, and so does everything that breaks. In a level with switches, compare the time of a walk-through instead. `build_map` also gives `seconds_from_start` for each room of the plan, so the rooms in that order show the way that the number stands for.
+
+## Speed
+
+The writer cuts a level into parts for drawing, one per room and doorway or more, and tells the game which parts touch. The game then draws only what can be seen through them. Nothing has to be planned for it. `"sectors": false` turns it off, for a comparison.
+
+Small levels do not need it. Measured on an Intel integrated graphics chip at 1024×768, a level with thirty rooms:
+
+| Triangles | In parts | In one piece |
+| --- | --- | --- |
+| 42,000 | 0.7 to 1.0 ms per frame | 0.7 to 1.2 ms |
+| 113,000 | 0.6 to 0.8 ms | 0.6 to 1.2 ms |
+
+At most places both cost the same. The parts saved about 0.3 ms where the player looks along a row of rooms. A frame may take 16.7 ms at 60 pictures a second, so the number of triangles is hardly ever what makes a level slow. The largest level of the game has 30,804.
+
+The loader takes at most 131,072 triangles, and `build` says so before it bakes the light. Round pillars, arches, trims and props use the most.
+
+## What it cannot make
+
+- Curved ground and smooth round shapes. Pillars and arches are made of straight pieces.
+- Overhanging shapes with dents in one piece. A `hull` has no hollows, so put several together.
+- New models, monsters or textures. It uses those of the game and the ones your mod brings along.
+- Light that moves or flickers. All light is baked, and only an `antilight` box can change it once, from black to lit.
+- A way that only a script opens. `build` cannot see it and says that the player cannot finish. Open it with a tag as well, for example by a `timed_trig`.

@@ -1,0 +1,1721 @@
+#define NX_LUAU_NET_NAMESPACED
+#include "nx_menu.h"
+#include "engine_gamedata.h"
+#include "mod_coop.h"
+#include "mod_replica.h"
+#include <math.h>
+#include <assert.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef _WIN32
+#include <direct.h>
+#include <windows.h>
+#define make_dir(p) _mkdir(p)
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#define make_dir(p) mkdir(p, 0700)
+#endif
+
+typedef struct {
+    unsigned char padding, dead, asleep;
+    float yaw;
+} fake_actor;
+static fake_actor actor;
+static unsigned generation, spawn_count;
+static float jump_speed = 13.5f, outgoing = 1.0f, boss_ratio = 1.0f;
+static int32_t difficulty = 3, creeps = 200;
+static uint8_t switches[4] = {0, 45, 67, 89};
+static nx_beast_override beast_override;
+static void (*ready)(void);
+static unsigned disabled_lines;
+static const char *const live_rows[] = {
+    "ent.spawned", "save.loaded", "map.load_end",  "ent.type",  "ent.id",
+    "ent.list",    "ent.dead",    "ent.type_name", "ent.freed", "ent.by_id"};
+
+static nx_engine_sink engine_sink;
+static void *engine_user;
+static unsigned logs;
+static unsigned traces;
+static char last_trace[512];
+static char stop_lines[512];
+static uint32_t end_title[7] = {0, 0, 0, 0, 0, 0, 15};
+static int32_t screen_size[2] = {1024, 768};
+static int draw_calls, selection;
+static uint32_t save_titles[9][7], save_notes[9][7];
+static int save_picture, pending_slot;
+static unsigned char save_used[9];
+static char slot_title[49];
+static char texts[32][80];
+static unsigned text_count, box_count;
+static int laying_out;
+static struct {
+    float x, y, w, h;
+    char text[60];
+} boxes[80];
+static unsigned registrations;
+static char script_bytes[512];
+static int moods, game_state;
+static int reading_script, menu_skill;
+static const nx_hook_bind *binding(const nx_module *m, const char *id);
+static int menu_open = 1, menu_page = 0, over;
+static const nx_addr_entry gd[] = {
+    {.id = "player.jump_speed",
+     .kind = NX_K_GD,
+     .type = NX_T_F32,
+     .writable = 1,
+     .min = 0,
+     .max = 18},
+    {.id = "game.skill", .kind = NX_K_DATA, .type = NX_T_I32},
+    {.id = "skill.player_dmg", .kind = NX_K_DATA, .type = NX_T_F32, .writable = 1},
+    {.id = "skill.max_creep", .kind = NX_K_DATA, .type = NX_T_I32, .writable = 1},
+    {.id = "skill.run_and_gun", .kind = NX_K_DATA, .type = NX_T_U8, .writable = 1},
+    {.id = "skill.boss_health_ratio", .kind = NX_K_DATA, .type = NX_T_F32, .writable = 1},
+    {.id = "skill.auto_respawn", .kind = NX_K_DATA, .type = NX_T_I32, .writable = 1},
+};
+static const nx_addr_table table = {.entries = gd, .n = NX_COUNT(gd)};
+void nx_engine_after_bind(void (*fn)(void)) { ready = fn; }
+void nx_engine_beast_overrides(nx_beast_override fn) { beast_override = fn; }
+int nx_engine_beast_ready(int damage)
+{
+    (void)damage;
+    return 1;
+}
+void *nx_engine_gd_global(uint32_t p, uint32_t n, int write)
+{
+    (void)n;
+    (void)write;
+    return (void *)(uintptr_t)p;
+}
+void nx_engine_set_sink(nx_engine_sink sink, void *u)
+{
+    engine_sink = sink;
+    engine_user = u;
+}
+void nx_engine_fill_api(nx_game_api *a)
+{
+    (void)a;
+    if (ready) {
+        void (*fn)(void) = ready;
+        ready = NULL;
+        fn();
+    }
+}
+int nx_engine_actor(nx_game_ent ent, nx_actor *out)
+{
+    (void)ent;
+    (void)out;
+    return 0;
+}
+size_t nx_engine_actors(int (*want)(const char *kind), unsigned part, unsigned parts, nx_actor *out,
+                        size_t cap)
+{
+    (void)want;
+    (void)part;
+    (void)parts;
+    (void)out;
+    (void)cap;
+    return 0;
+}
+int nx_engine_actor_set(const nx_actor *a, unsigned what)
+{
+    (void)a;
+    (void)what;
+    return 0;
+}
+void nx_engine_frame(nx_ctx *ctx, int map)
+{
+    (void)ctx;
+    (void)map;
+}
+int nx_engine_ridden(nx_game_ent rider, nx_actor *lift)
+{
+    (void)rider;
+    (void)lift;
+    return 0;
+}
+int nx_engine_lift(nx_game_ent ent, nx_lift *l, int write)
+{
+    (void)ent;
+    (void)l;
+    (void)write;
+    return 0;
+}
+void nx_engine_watch_use(int (*want)(const char *kind), nx_use_sink sink_fn)
+{
+    (void)want;
+    (void)sink_fn;
+}
+int nx_engine_use(nx_game_ent ent, uint32_t who)
+{
+    (void)ent;
+    (void)who;
+    return 0;
+}
+void nx_engine_map_reset(void) {}
+void nx_engine_kinds(const char *const (*names)[2], size_t n)
+{
+    assert(n == 73 && !strcmp(names[0][0], "beast_brute") && !strcmp(names[0][1], "xBrute"));
+}
+void nx_log(const char *fmt, ...)
+{
+    va_list ap;
+    if (strstr(fmt, "disabled: missing or unverified"))
+        ++disabled_lines;
+    va_start(ap, fmt);
+    if (!strncmp(fmt, "trace_vfs ", 10)) {
+        va_list copy;
+        va_copy(copy, ap);
+        vsnprintf(last_trace, sizeof last_trace, fmt, copy);
+        va_end(copy);
+        ++traces;
+    }
+    if (strstr(fmt, "script %s stopped")) {
+        size_t used = strlen(stop_lines);
+        va_list copy;
+        va_copy(copy, ap);
+        vsnprintf(stop_lines + used, sizeof stop_lines - used, fmt, copy);
+        va_end(copy);
+    }
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+    ++logs;
+}
+void nx_write_lock(void) {}
+void nx_write_unlock(void) {}
+void nx_read_lock(void) {}
+void nx_read_unlock(void) {}
+void nx_menu_presented(void) {}
+#ifdef _WIN32
+void nx_test_run_open(void) {}
+void nx_test_run_menu(void) {}
+void nx_test_run_frame(void) {}
+#endif
+void nx_steps_background(void) {}
+static uint32_t map_name[7];
+static int furthest = 1, level_records[25][4] = {{1, 4, 2, 8}};
+static int off_main;
+int nx_main_thread(void) { return !off_main; }
+int nx_hook_ok(const char *id)
+{
+    if (!strcmp(id, "episode.find_level") || !strcmp(id, "episode.start") || !strcmp(id, "save.loaded") ||
+        !strcmp(id, "save.before_load"))
+        return 1;
+    for (size_t i = 0; i < NX_COUNT(live_rows); ++i)
+        if (!strcmp(live_rows[i], id))
+            return 1;
+    return nx_addr_of(id) != 0;
+}
+uint32_t nx_addr_of(const char *id)
+{
+    if (!strcmp(id, "ent.by_id"))
+        return 1;
+    if (!strcmp(id, "ent.dead"))
+        return (uint32_t)offsetof(fake_actor, dead);
+    if (!strcmp(id, "ent.asleep"))
+        return (uint32_t)offsetof(fake_actor, asleep);
+    if (!strcmp(id, "ent.ori"))
+        return (uint32_t)offsetof(fake_actor, yaw);
+    void *globals[] = {&jump_speed, &difficulty, &outgoing, &creeps, switches, &boss_ratio, NULL};
+    for (size_t i = 0; i < NX_COUNT(gd); ++i)
+        if (!strcmp(id, gd[i].id))
+            return (uint32_t)(uintptr_t)globals[i];
+    if (!strcmp(id, "menu.open"))
+        return (uint32_t)(uintptr_t)&menu_open;
+    if (!strcmp(id, "level.end"))
+        return (uint32_t)(uintptr_t)&over;
+    if (!strcmp(id, "map.title"))
+        return (uint32_t)(uintptr_t)end_title;
+    if (!strcmp(id, "save.titles"))
+        return (uint32_t)(uintptr_t)save_titles;
+    if (!strcmp(id, "save.notes"))
+        return (uint32_t)(uintptr_t)save_notes;
+    if (!strcmp(id, "save.used"))
+        return (uint32_t)(uintptr_t)save_used;
+    if (!strcmp(id, "save.pending_slot"))
+        return (uint32_t)(uintptr_t)&pending_slot;
+    if (!strcmp(id, "save.picture"))
+        return (uint32_t)(uintptr_t)&save_picture;
+    if (!strcmp(id, "ui.screen"))
+        return (uint32_t)(uintptr_t)screen_size;
+    if (!strcmp(id, "menu.page"))
+        return (uint32_t)(uintptr_t)&menu_page;
+    if (!strcmp(id, "map.name"))
+        return (uint32_t)(uintptr_t)map_name;
+    if (!strcmp(id, "game.state"))
+        return game_state ? (uint32_t)(uintptr_t)&game_state : 0;
+    if (!strcmp(id, "map.reach"))
+        return (uint32_t)(uintptr_t)&furthest;
+    if (!strcmp(id, "map.records"))
+        return (uint32_t)(uintptr_t)level_records;
+    if (!strcmp(id, "menu.skill"))
+        return (uint32_t)(uintptr_t)&menu_skill;
+    return 0;
+}
+int nx_call_special(const char *id, const char *conv, const uint32_t *a, unsigned n, uint32_t *ret)
+{
+    (void)ret;
+    if (!strcmp(id, "episode.start"))
+        return !strcmp(conv, "eax=level") && n == 1 && (a[0] == 37 || !a[0]) && menu_skill == 3;
+    return 0;
+}
+void *nx_game_buffer(const void *data, uint32_t len)
+{
+    if (reading_script) {
+        assert(len < sizeof script_bytes);
+        memcpy(script_bytes, data, len);
+        script_bytes[len] = 0;
+        return script_bytes;
+    }
+    char *p = malloc(len + 1);
+    assert(p);
+    memcpy(p, data, len);
+    p[len] = 0;
+    return p;
+}
+int nx_gstr_make(void *p, const char *s, uint32_t n)
+{
+    uint32_t *w = p;
+    char *kept = texts[text_count++ % NX_COUNT(texts)];
+    snprintf(kept, sizeof texts[0], "%.*s", (int)n, s);
+    memset(p, 0, 28);
+    w[5] = n;
+    w[6] = n <= 15 ? 15 : n;
+    if (n <= 15)
+        memcpy(w + 1, s, n);
+    else {
+#ifdef _WIN32
+        w[1] = (uint32_t)(uintptr_t)nx_game_buffer(s, n);
+#else
+        if (n >= sizeof texts[0])
+            return -1;
+        w[1] = (uint32_t)(uintptr_t)kept;
+#endif
+    }
+    return 0;
+}
+void nx_gstr_free(void *p)
+{
+    uint32_t *w = p;
+#ifdef _WIN32
+    if (w[6] > 15)
+        free((void *)(uintptr_t)w[1]);
+#endif
+    w[6] = 15;
+}
+long nx_gstr_read(const void *p, char *out, size_t cap)
+{
+    const uint32_t *w = p;
+    if (!p || w[5] >= cap)
+        return -1;
+    memcpy(out, w[6] > 15 ? (const void *)(uintptr_t)w[1] : (const void *)(w + 1), w[5]);
+    out[w[5]] = 0;
+    return (long)w[5];
+}
+static float number(uint32_t bits)
+{
+    float f;
+    memcpy(&f, &bits, 4);
+    return f;
+}
+static void lay_out(float x, float y, float w, float h, const void *text)
+{
+    if (!laying_out)
+        return;
+    assert(box_count < NX_COUNT(boxes) && nx_gstr_read(text, boxes[box_count].text, sizeof boxes[0].text) != 0);
+    for (unsigned i = 0; i < box_count; ++i)
+        if (x < boxes[i].x + boxes[i].w && boxes[i].x < x + w && y < boxes[i].y + boxes[i].h && boxes[i].y < y + h) {
+            fprintf(stderr, "\"%s\" lies over \"%s\"\n", boxes[box_count].text, boxes[i].text);
+            abort();
+        }
+    boxes[box_count].x = x, boxes[box_count].y = y, boxes[box_count].w = w, boxes[box_count++].h = h;
+}
+static int says;
+int nx_game_call(const char *id, const uint32_t *a, unsigned n, uint64_t *ret)
+{
+    if (!strcmp(id, "ui.message")) {
+        char line[64];
+        assert(n == 7 && nx_gstr_read(a, line, sizeof line) >= 0);
+        says += !strncmp(line, "Not saved", 9);
+        nx_gstr_free((void *)a);
+        return 0;
+    }
+    if (!strcmp(id, "ui.draw_text") && laying_out) {
+        const char *s = texts[(text_count - 1) % NX_COUNT(texts)];
+        float w = 0;
+        for (size_t i = 0; s[i]; ++i)
+            w += (float)nx_glyph_advance(s[i]) * 14 / 86;
+        lay_out((float)a[0], (float)a[1], w, 14, a + 2);
+    }
+    if (!strcmp(id, "script.run_text")) {
+        uint32_t size = 0;
+        assert(n == 7);
+        reading_script = 1;
+        nx_str28_fn read = (nx_str28_fn)binding(&nx_mod_vfs, "fs.open_read")->handler;
+        uint32_t result = read(&size, (void *)a);
+        reading_script = 0;
+        assert(result == (uint32_t)(uintptr_t)script_bytes && size == strlen(script_bytes));
+        moods += !strncmp(script_bytes, "SETMAPBGM pit__", 15) && strstr(script_bytes, "\nSETMAPSKY pit__");
+        assert(moods || strstr(script_bytes, "ADDMAP campaign__first\n") || strstr(script_bytes, "ADDMAP pit__floor\n"));
+        registrations += !moods;
+        return 0;
+    }
+    if (!strcmp(id, "episode.find_level")) {
+        char map[59];
+        assert(n == 7 && nx_gstr_read(a, map, sizeof map) >= 0);
+        *ret = registrations && !strcmp(map, "campaign__first") ? 37 : 0;
+        nx_gstr_free((void *)a);
+        return 0;
+    }
+    if (!strcmp(id, "ent.by_id")) {
+        assert(n == 1 && a[0] == 73);
+        *ret = (uint32_t)(uintptr_t)&actor;
+        return 0;
+    }
+    if (!strcmp(id, "menu.button")) {
+        assert(n == 13);
+        ++draw_calls;
+        lay_out(number(a[1]), number(a[2]), number(a[3]), number(a[4]), a + 5);
+        *ret = a[0] == (uint32_t)selection;
+        nx_gstr_free((void *)(a + 5));
+        return 0;
+    }
+    return -1;
+}
+uint32_t nx_str28_call(nx_fn orig, uint32_t *size, const void *str)
+{
+    (void)orig;
+    (void)size;
+    nx_gstr_free((void *)str);
+    return 0;
+}
+
+#ifndef _WIN32
+int nx_file_unlinked(const char *path)
+{
+    struct stat s;
+    return lstat(path, &s) || !S_ISLNK(s.st_mode);
+}
+uint64_t nx_file_stamp(const char *path)
+{
+    struct stat s;
+    return stat(path, &s) ? 0 : (uint64_t)s.st_mtime;
+}
+int nx_file_read(const char *path, size_t cap, unsigned char **out, size_t *len)
+{
+    FILE *f = fopen(path, "rb");
+    *out = NULL;
+    *len = 0;
+    if (!f)
+        return 0;
+    assert(!fseek(f, 0, SEEK_END));
+    long size = ftell(f);
+    assert(size >= 0 && (size_t)size <= cap);
+    rewind(f);
+    *out = malloc((size_t)size + 1);
+    assert(*out && fread(*out, 1, (size_t)size, f) == (size_t)size);
+    assert(!fclose(f));
+    *len = (size_t)size;
+    return 1;
+}
+size_t nx_file_head(const char *path, void *out, size_t cap)
+{
+    FILE *f = fopen(path, "rb");
+    size_t n = f ? fread(out, 1, cap, f) : 0;
+    if (f)
+        fclose(f);
+    return n;
+}
+int nx_file_write(const char *path, const void *data, size_t len, int append)
+{
+    FILE *f = fopen(path, append ? "ab" : "wb");
+    if (!f)
+        return 0;
+    assert(fwrite(data, 1, len, f) == len);
+    return !fclose(f);
+}
+int nx_loose_writable(const char *path)
+{
+    int had = nx_file_stamp(path) != 0, ok = nx_file_write(path, "", 0, 1);
+    return ok && (had || !remove(path));
+}
+static int remove_file(void *ctx, const char *p)
+{
+    (void)ctx;
+    return !nx_file_stamp(p) || !remove(p);
+}
+static int write_temp(void *ctx, const char *p, const void *d, size_t n)
+{
+    (void)ctx;
+    return nx_file_write(p, d, n, 0);
+}
+static int replace_file(void *ctx, const char *a, const char *b)
+{
+    (void)ctx;
+    return !rename(a, b);
+}
+const nx_save_io nx_file_io = {NULL, remove_file, write_temp, replace_file};
+size_t nx_menu_slots(nx_save_context c, nx_menu_slot *s, size_t n)
+{
+    size_t found = 0;
+    for (int i = 0; i < 10 && found < n; ++i) {
+        char source[40], path[241];
+        snprintf(source, sizeof source, "save/slot%d.sav", i);
+        if (nx_save_redirect(1, c, NX_SAVE_SLOT, source, path) == NX_SAVE_REDIRECTED && nx_file_stamp(path))
+            s[found++].number = i;
+    }
+    return found;
+}
+#endif
+
+static void put(const char *path, const char *s)
+{
+    FILE *f = fopen(path, "wb");
+    assert(f && fwrite(s, 1, strlen(s), f) == strlen(s) && !fclose(f));
+}
+
+static void write_campaign_gd(int multiplier)
+{
+    char body[512];
+    snprintf(body, sizeof body,
+             "[player]\njump_speed = 6\n[skill.dominator]\nplayerDmg *= %d\nmaxCreep *= 0.5\n"
+             "[beast_brute]\nhealth *= 1.5\ndamage *= 2\n[beast_hunter]\nhealth *= 2\n"
+             "[beast_spiderfall]\nhealth = 99\n", multiplier);
+    put("mods/campaign/gamedata/health.gd", body);
+}
+
+static void mod(const char *id, const char *extra)
+{
+    char dir[150], path[170], body[1024];
+    snprintf(dir, sizeof dir, "mods/%s", id);
+    assert(!make_dir(dir));
+    snprintf(path, sizeof path, "%s/mod.txt", dir);
+    snprintf(body, sizeof body, "format=1\nid=%s\ntitle=%s\nversion=1.2.3\n%s", id, id, extra);
+    put(path, body);
+}
+
+static size_t record(const char *id)
+{
+    for (size_t i = 0; i < nx.set.count; ++i)
+        if (!strcmp(nx.set.mods[i].folder, id))
+            return i;
+    abort();
+}
+
+static const nx_hook_bind *binding(const nx_module *m, const char *id)
+{
+    for (size_t i = 0; i < m->nbinds; ++i)
+        if (!strcmp(m->binds[i].id, id))
+            return &m->binds[i];
+    abort();
+}
+
+typedef struct {
+    uint32_t words[7];
+} gd_path;
+static unsigned char packed_file(gd_path path)
+{
+    char key[241];
+    assert(nx_gstr_read(&path, key, sizeof key) >= 0);
+    nx_gstr_free(&path);
+    if (!strcmp(key, "data/loose.png")) {
+        nx_trace_loose_open(key, "rb", 1);
+        return 1;
+    }
+    return !strcmp(key, "data/packed.txt") || !strcmp(key, "data/base.png");
+}
+
+static void original_episodes(void) {}
+
+static void trace_test(void)
+{
+    unsigned char (*exists)(gd_path) =
+        (unsigned char (*)(gd_path))binding(&nx_mod_vfs, "fs.exists")->handler;
+    const char *names[] = {"data/packed.txt", "data/base.png", "data/loose.png", "data/miss.png"};
+    const char *results[] = {"served by mod global", "game archive", "loose file", "missing"};
+    for (size_t i = 0; i < NX_COUNT(names); ++i) {
+        gd_path path;
+        char expected[128];
+        unsigned before = traces;
+        for (size_t j = 0; j < 2; ++j) {
+            assert(!nx_gstr_make(&path, names[i], (uint32_t)strlen(names[i])));
+            assert(exists(path) == (i != 3));
+        }
+        snprintf(expected, sizeof expected, "trace_vfs fs.exists %s path=%s", results[i], names[i]);
+        assert(traces == before + 1 && !strcmp(last_trace, expected));
+    }
+    unsigned before = traces;
+    nx_trace_loose_open("data/loose.png", "wb", 1);
+    nx_trace_loose_open("save/slot0.png", "rb", 1);
+    nx_trace_loose_open("data/loose.png", "rb", 1);
+    nx_trace_loose_open("DATA\\LOOSE.PNG", "rb", 1);
+    assert(traces == before + 1 && !strcmp(last_trace, "trace_vfs save.path loose file path=data/loose.png"));
+    gd_path path;
+    uint32_t size;
+    assert(!nx_gstr_make(&path, "data/miss.png", 13));
+    nx_str28_fn open = (nx_str28_fn)binding(&nx_mod_vfs, "fs.open_read")->handler;
+    assert(!open(&size, &path) && !strcmp(last_trace, "trace_vfs fs.open_read missing path=data/miss.png"));
+}
+
+static char restored_map[32];
+static int restored_preset, reject_load, loaded_ends;
+static float restored_dmg, expected_dmg, expected_jump;
+static int32_t restored_creeps, expected_creeps;
+
+static void fake_loaded_map(void)
+{
+    ++loaded_ends;
+    assert(outgoing == expected_dmg && creeps == expected_creeps);
+    assert(jump_speed == expected_jump);
+    assert((beast_override != NULL) == (strcmp(restored_map, "base") != 0));
+    if (beast_override) {
+        float hp = 170, max = 170, dmg = 31;
+        beast_override("xBrute", NULL, &hp, &max, &dmg);
+        assert(hp == 255 && max == 255 && dmg == 62);
+    }
+}
+
+static void fake_read_slot(gd_path path)
+{
+    nx_gstr_free(&path);
+    assert(!beast_override);
+    if (reject_load)
+        return;
+    nx_campaign_map(restored_map);
+    nx_gamedata_map();
+    assert(jump_speed == expected_jump && !beast_override);
+    difficulty = restored_preset;
+    outgoing = restored_dmg;
+    creeps = restored_creeps;
+    binding(&nx_mod_campaign, "map.load_end")->handler();
+}
+
+static void nothing(void) {}
+
+static void choose_nothing(void)
+{
+    game_state = -3;
+}
+
+static void read_any_slot(gd_path path)
+{
+    nx_gstr_free(&path);
+    binding(&nx_mod_campaign, "map.load_end")->handler();
+}
+
+static void enter(const char *map)
+{
+    assert(!nx_gstr_make(map_name, map, (uint32_t)strlen(map)));
+    ((void (*)(nx_regs *))binding(&nx_mod_campaign, "map.load_begin")->handler)(NULL);
+}
+
+static void enter_first(gd_path path)
+{
+    nx_gstr_free(&path);
+    enter("campaign__first");
+}
+
+static size_t stored(int slot)
+{
+    unsigned char *data;
+    size_t len;
+    assert(nx_luau_store_export(nx.host, (size_t)slot, &data, &len));
+    free(data);
+    return len;
+}
+
+static void write_bytes(const char *path, const void *data, size_t len)
+{
+    FILE *f = fopen(path, "wb");
+    assert(f && fwrite(data, 1, len, f) == len && !fclose(f));
+}
+
+static void fake_write_slot(gd_path path)
+{
+    char physical[241];
+    assert(nx_save_redirect(1, nx_save_current(), NX_SAVE_TEMP, "tempsave.sav", physical) == NX_SAVE_REDIRECTED);
+    assert(!access(physical, F_OK));
+    assert(nx_slot_path(8, physical));
+    put(physical, "slot");
+    assert(nx_gstr_read(end_title, slot_title, sizeof slot_title) >= 0);
+    nx_gstr_free(&path);
+}
+
+static void slot_call(const char *id, const char *name)
+{
+    gd_path str;
+    assert(!nx_gstr_make(&str, name, (uint32_t)strlen(name)));
+    ((void (*)(gd_path))binding(&nx_mod_campaign, id)->handler)(str);
+}
+
+static int mesh_kept(const char *folder, const char *file)
+{
+    char path[64];
+    snprintf(path, sizeof path, "data/mesh_%s/%s", folder, file);
+    return nx_early_kept(path);
+}
+
+static void title_test(void)
+{
+    char out[49];
+    const int32_t narrow[2] = {1024, 768}, wide[2] = {2560, 1080};
+    nx_title_fit("Ember Station", narrow, out);
+    assert(!strcmp(out, "Ember Station"));
+    nx_title_fit("The Long Road Home", narrow, out);
+    assert(!strcmp(out, "The Long Roa..."));
+    nx_title_fit("The Long Road Home", wide, out);
+    assert(!strcmp(out, "The Long Road Home"));
+    nx_title_fit("WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", wide, out);
+    assert(!strcmp(out, "WWWWWWWWWWWWWWWWWW..."));
+}
+
+static void gameplay_lifetime(nx_ctx *ctx)
+{
+    float hp = 19500, max = hp, dmg = 31;
+    unsigned initial_logs = disabled_lines;
+    unsigned char *schema;
+    size_t n;
+    assert(nx_file_read("mods/schema.txt", 32768, &schema, &n));
+    char *text = malloc(n + 1);
+    assert(text);
+    memcpy(text, schema, n);
+    text[n] = 0;
+    assert(strstr(text, "skill.dominator.maxCreep i32 32 270 200\n") &&
+           strstr(text, "beast_hunter.health f32 1 100000 13000 * bossHealthRatio\n") &&
+           !strstr(text, ".autoRespawn ") && !strstr(text, ".stateRatio "));
+    free(text);
+    free(schema);
+    assert(initial_logs == 42);
+    nx_campaign_map("campaign__first");
+    difficulty = 3;
+    outgoing = 2.5f;
+    creeps = 200;
+    nx_gamedata_map();
+    assert(outgoing == 5 && creeps == 100 && beast_override);
+    beast_override("xHunter", NULL, &hp, &max, &dmg);
+    assert(hp == 39000 && hp == max);
+    hp = max = 220;
+    beast_override("xSpiderBomb", NULL, &hp, &max, &dmg);
+    assert(hp == 220);
+    beast_override("xSpiderBomb", "beast_spiderbomb", &hp, &max, &dmg);
+    assert(hp == 220);
+    beast_override("xSpiderBomb", "beast_spiderfall", &hp, &max, &dmg);
+    assert(hp == 99 && hp == max);
+    hp = -1;
+    max = 170;
+    beast_override("xBrute", NULL, &hp, &max, &dmg);
+    assert(hp == -1 && max == 170 && dmg == 31);
+    hp = 42;
+    beast_override("xBrute", NULL, &hp, &max, &dmg);
+    assert(hp == 42 && max == 170);
+    hp = max = INFINITY;
+    beast_override("xBrute", NULL, &hp, &max, &dmg);
+    assert(isinf(hp) && isinf(max));
+    switches[0] = 1;
+    nx_gamedata_map();
+    assert(outgoing == 5 && creeps == 100 && switches[0] == 1 && switches[1] == 45);
+    char blocked[241], kept[sizeof nx.notice];
+    assert(nx_save_redirect(1, nx_save_current(), NX_SAVE_TEMP, "tempsave.sav", blocked) == NX_SAVE_REDIRECTED);
+    strcpy(kept, nx.notice);
+    assert(!make_dir(blocked));
+    slot_call("save.written", "save/slot8.sav");
+    assert(says == 1 && strstr(nx.notice, "in the game folder"));
+    assert(!strncmp(nx.notice, "Not saved: ", 11) && !nx_file_stamp("modsaves/campaign/camp/slot8.sav"));
+    off_main = 1;
+    assert(!strcmp(nx_refused_file("save/slot8.png", 1), "NUL"));
+    assert(!strcmp(nx_refused_file("save\\slot8.png", 1), "NUL"));
+    assert(!strcmp(nx_refused_file("save/slot7.png", 1), "save/slot7.png"));
+    off_main = 0;
+    assert(!strcmp(nx_refused_file("save/slot8.sav", 0), "save/slot8.sav"));
+    slot_call("save.written", "save/slot0.sav");
+    assert(says == 2);
+    off_main = 1;
+    assert(nx_refused_file("save/slot0.sav", 0));
+    off_main = 0;
+    assert(!nx_refused_file("save/slot0.sav", 0) && nx_refused_file("save/slot0.sav", 0));
+    slot_call("save.written", "save/slot0.sav");
+    assert(nx_refused_file("settings.conf", 0) && nx_refused_file("save/slot0.sav", 0));
+    assert(!rmdir(blocked));
+    slot_call("save.written", "save/slot8.sav");
+    assert(!nx.notice[0]);
+    strcpy(nx.notice, kept);
+    assert(access(blocked, F_OK));
+    assert(!strcmp(nx_refused_file("save/slot8.png", 1), "save/slot8.png"));
+    assert(nx_file_stamp("modsaves/campaign/camp/slot8.gdb"));
+    assert(!strcmp(slot_title, "Till I Fal...") && end_title[5] == 14);
+    reject_load = 1;
+    slot_call("save.loaded", "save/slot8.sav");
+    assert(beast_override && !loaded_ends);
+    reject_load = 0;
+    difficulty = 0;
+    outgoing = 5;
+    nx_gamedata_map();
+    assert(outgoing == 15 && switches[0] == 0 && switches[1] == 45);
+    switches[0] = 1;
+    restored_dmg = expected_dmg = 5;
+    restored_preset = 3;
+    restored_creeps = expected_creeps = 100;
+    expected_jump = 6;
+    strcpy(restored_map, "campaign__first");
+    slot_call("save.loaded", "save/slot8.sav");
+    assert(loaded_ends == 1 && outgoing == 5 && switches[0] == 1);
+    assert(end_title[5] == 14 && !memcmp(end_title + 1, "Till I Fall In", 14));
+    nx_gamedata_map();
+    assert(outgoing == 5 && creeps == 100);
+    strcpy(restored_map, "base");
+    expected_dmg = 2.5f;
+    expected_creeps = 200;
+    expected_jump = 16.875f;
+    slot_call("save.loaded", "save/slot8.sav");
+    assert(loaded_ends == 2 && !beast_override && ctx->in_level);
+    ctx->in_level = 0;
+    nx_campaign_map("menu2");
+    binding(&nx_mod_campaign, "map.load_end")->handler();
+    assert(loaded_ends == 3 && !ctx->in_level);
+    nx_campaign_map("campaign__first");
+    strcpy(restored_map, "campaign__first");
+    expected_jump = 6;
+    put("modsaves/campaign/camp/slot9.sav", "stock");
+    restored_dmg = 2;
+    expected_dmg = 4;
+    restored_creeps = 200;
+    expected_creeps = 100;
+    slot_call("save.loaded", "save/slot9.sav");
+    put("modsaves/campaign/camp/slot9.mod", "old modded slot");
+    expected_dmg = restored_dmg = 7;
+    expected_creeps = restored_creeps = 81;
+    slot_call("save.loaded", "save/slot9.sav");
+    nx_gamedata_map();
+    assert(outgoing == 7 && creeps == 81);
+    difficulty = 0;
+    nx_mod_gamedata.frame(ctx, 0);
+    difficulty = 3;
+    nx_gamedata_map();
+    assert(outgoing == 14 && creeps == 40 && disabled_lines == initial_logs);
+    nx_mod_gamedata.shutdown(ctx);
+    write_campaign_gd(3);
+    jump_speed = 13.5f;
+    assert(!nx_mod_gamedata.init(ctx));
+    nx_engine_fill_api(&nx.api);
+    restored_dmg = 5;
+    expected_dmg = 7.5f;
+    restored_creeps = expected_creeps = 100;
+    slot_call("save.loaded", "save/slot8.sav");
+    nx_gamedata_map();
+    assert(outgoing == 7.5f && creeps == 100);
+}
+
+static int listed(int slot, const char *title, const char *note)
+{
+    char text[64];
+    return nx_gstr_read(save_titles[slot], text, sizeof text) >= 0 && !strcmp(text, title) &&
+           nx_gstr_read(save_notes[slot], text, sizeof text) >= 0 && !strcmp(text, note);
+}
+static void save_list_test(void)
+{
+    put("modsaves/campaign/camp/slot5.sav", "cave 00:07 <desc>  Thu");
+    put("modsaves/campaign/camp/slot6.sav", "no marker");
+    nx_campaign_map("campaign__first");
+    assert(listed(5, "cave 00:07 ", "  Thu") && listed(6, "no marker", "") && listed(7, "empty", ""));
+    assert(save_used[5] && save_used[6] && !save_used[7]);
+    save_picture = 5;
+    nx_campaign_map("menu2");
+    assert(listed(5, "empty", "") && listed(6, "empty", "") && !save_used[5] && save_picture == -1);
+}
+static void original_frame(void) { ++draw_calls; }
+static int drew(const char *want)
+{
+    char all[NX_COUNT(texts) * sizeof texts[0]] = "";
+    for (unsigned i = 0; i < text_count && i < NX_COUNT(texts); ++i)
+        sprintf(all + strlen(all), "%s ", texts[i]);
+    if (strstr(all, want))
+        return 1;
+    fprintf(stderr, "no \"%s\" in: %s\n", want, all);
+    return 0;
+}
+
+static void press(int id)
+{
+    selection = id < 0 ? 0 : 0x6e7800 + id;
+    text_count = 0;
+    binding(&nx_mod_menu, "menu.frame")->handler();
+    selection = 0;
+    text_count = box_count = 0;
+    laying_out = 1;
+    binding(&nx_mod_menu, "menu.frame")->handler();
+    laying_out = 0;
+}
+
+static unsigned box(const char *text)
+{
+    for (unsigned i = 0; i < box_count; ++i)
+        if (strstr(boxes[i].text, text))
+            return i;
+    fprintf(stderr, "no box \"%s\"\n", text);
+    abort();
+}
+
+static void press_and_stay(int id, const char *text, const char *then)
+{
+    unsigned i = box(text), j;
+    float x = boxes[i].x, y = boxes[i].y, w = boxes[i].w, h = boxes[i].h;
+    press(id);
+    j = box(then);
+    assert(x >= boxes[j].x + boxes[j].w || boxes[j].x >= x + w || y >= boxes[j].y + boxes[j].h || boxes[j].y >= y + h);
+}
+
+static void type(const char *s)
+{
+    for (; *s; ++s)
+        ((void (*)(int))binding(&nx_mod_menu, "input.text")->handler)(*s);
+    press(-1);
+}
+
+enum { BACK = 1, CAMPAIGNS = 2, MULTIPLAYER = 3, ENABLE = 10, CONFLICTS = 13, SKILL = 17, NEW = 18, CONTINUE = 19,
+       SLOTS = 20, HOST = 37, JOIN = 38, NOT_LOADED = 53, SWITCH_OFF = 54, YES = 60, NO = 61, FIRST_MOD = 100, FIRST_CAMPAIGN = 400,
+       FIRST_SLOT = 500, NEXT = 91 };
+
+static void pages_test(nx_ctx *ctx)
+{
+    size_t station = record("campaign");
+    nx.set.mods[station].enabled = 1;
+    put("modsaves/campaign/camp/slot0.sav", "hall 01:20 <desc>  Fri Dec 25 09:00:00 2026\nSkill: Visitor");
+    put("modsaves/campaign/camp/slot5.sav", "cave 00:07 <desc>  Thu Dec 24 16:15:32 2026\nSkill: Pushover");
+    snprintf(nx.skipped[0], sizeof nx.skipped[0], "Nested Mod: put it right");
+    nx.skipped_count = 1;
+    press(-1);
+    assert(drew("Mods (") && drew("Not loaded (1)") && drew("the lower one wins"));
+    press_and_stay(NOT_LOADED, "Not loaded (1)", "Switch off missing");
+    assert(drew("Nested Mod: put it right") && drew("Switch off missing"));
+    size_t on = nx.set.active.enabled_count;
+    press(SWITCH_OFF);
+    assert(!drew("Switch off missing") && nx.set.active.enabled_count == on - 1 && drew("missing mods are switched off"));
+    press(BACK);
+    nx.skipped_count = 0;
+    press(FIRST_MOD + (int)station);
+    assert(drew("campaign  1.2.3") && !drew("Author") && drew("Place 2 of") && drew("Conflicts (3)"));
+    int slot = nx.set.mods[station].slot;
+    nx_warn(slot, "line 1");
+    nx_warn(slot, "line 2");
+    nx_warn(slot, "line 2");
+    press(-1);
+    assert(drew("map first") && drew("Script stopped") && drew("line 2") && !drew("more, see"));
+    nx_warn(slot, "line 3");
+    press(-1);
+    assert(drew("line 1") && !drew("line 2") && drew("and 2 more, see mods/loader.log"));
+    press(CONFLICTS);
+    assert(drew("data/shared.txt: global wins over campaign") && drew("data/honest_mod _game .txt: global wins over campaign") &&
+           drew("player.jump_speed: global wins") &&
+           !drew("packed.txt"));
+    nx.active_slot = nx.set.mods[station].slot;
+    press(-1);
+    assert(drew("data/shared.txt: campaign wins over global") && drew("player.jump_speed: campaign wins") &&
+           drew("its mod wins over all others"));
+    nx.active_slot = -1;
+    press(BACK);
+    press(BACK);
+    press(NEXT);
+    press(FIRST_MOD + (int)record("spare_c"));
+    assert(drew("Place 10 of"));
+    press(BACK);
+    assert(drew("spare_c") && drew("Previous") && !drew("Mods changed"));
+    press(BACK);
+    press(0);
+    press(FIRST_MOD + (int)record("broken"));
+    assert(drew("mod.txt line 5: expected key = value") && drew("Disable"));
+    press(ENABLE);
+    assert(!drew("Enable") && nx_menu_toggle(record("broken")));
+    press(BACK);
+    press(CAMPAIGNS);
+    assert(drew("Station"));
+    nx.set.mods[station].enabled = 0;
+    press(-1);
+    assert(drew("not running: campaign, quiet") && drew("Start the game again to play"));
+    assert(nx_menu_toggle(station));
+    press(-1);
+    assert(drew("not running: campaign, quiet") && drew("Its page has Enable"));
+    assert(nx_menu_toggle(station));
+    nx.set.mods[station].enabled = 1;
+    press(FIRST_CAMPAIGN);
+    const char *const skills[] = {"Warrior", "Dominator", "Subjugator", "Not that MAXED", "MAXED", "Visitor", "Pushover"};
+    for (size_t i = 0; i < NX_COUNT(skills); ++i) {
+        press(SKILL);
+        assert(drew(skills[i]));
+    }
+    ctx->in_level = 1;
+    press_and_stay(NEW, "New", "Yes");
+    assert(drew("End current game?"));
+    press(NO);
+    assert(drew("Skill: "));
+    press_and_stay(CONTINUE, "Continue", "Yes");
+    assert(drew("End current game?"));
+    press(NO);
+    press(SLOTS);
+    press_and_stay(FIRST_SLOT, "cave 00:07", "Yes");
+    press(NO);
+    press(BACK);
+    press(CONTINUE);
+    press(YES);
+    assert(drew("Mods changed since this save") && drew("Skill: "));
+    ctx->in_level = 0;
+    press(NEW);
+    assert(drew("Map first is not in the mod campaign"));
+    press(BACK);
+    assert(!drew("Map first"));
+    press(FIRST_CAMPAIGN);
+    press(SLOTS);
+    assert(drew("cave 00:07") && drew("Slot 5  Pushover") && drew("Thu Dec 24 16:15") && drew("Quick save") && !drew("shipped"));
+    press(FIRST_SLOT);
+    assert(drew("Mods changed since this save"));
+    press(BACK);
+    assert(!drew("Mods changed"));
+    press(BACK);
+    press(BACK);
+    press(MULTIPLAYER);
+    press(HOST);
+    uint32_t own = nx_net_own_ip();
+    char address[16];
+    snprintf(address, sizeof address, "%u.%u.%u.%u", own >> 24, own >> 16 & 255, own >> 8 & 255, own & 255);
+    assert(!own || drew(address));
+    press(42);
+    type("10.0.0.7");
+    assert(drew("10.0.0.7") && !drew(address));
+    press(33);
+    type("\b\b\b\b\b");
+    press(34);
+    assert(drew("The port must be a number"));
+    press(BACK);
+    assert(!drew("The port"));
+    press(JOIN);
+    type("ZT-");
+    press(36);
+    assert(drew("This is not a whole join code"));
+    press(BACK);
+    press(BACK);
+    press(BACK);
+    menu_page = 3;
+    snprintf(nx.notice, sizeof nx.notice, "Mods changed since this save: needs x");
+    press(-1);
+    assert(!drew("Mods changed"));
+    snprintf(nx.notice, sizeof nx.notice, "Mods changed since this save: needs x");
+    press(-1);
+    assert(drew("Mods changed"));
+    menu_page = 4;
+    press(-1);
+    assert(drew("Only modded saves. Campaign saves: MODS"));
+    snprintf(nx.notice, sizeof nx.notice, "Mods changed since this save: needs x");
+    press(-1);
+    assert(drew("Mods changed") && !drew("Only modded saves"));
+    menu_page = 0;
+    press(-1);
+}
+
+static void menu_test(nx_ctx *ctx)
+{
+    const nx_hook_bind *b = binding(&nx_mod_menu, "menu.frame");
+    *b->orig = original_frame;
+    assert(!nx_mod_menu.init(ctx));
+    menu_open = 0;
+    b->handler();
+    assert(draw_calls == 1);
+    menu_open = 1;
+    menu_page = 2;
+    b->handler();
+    assert(draw_calls == 2);
+    menu_page = 0;
+    const char *notice = ctx->notice;
+    ctx->notice = NX_MSG_SAFE_MODE;
+    text_count = 0;
+    b->handler();
+    assert(draw_calls == 4 && !strncmp(texts[0], "The game crashed", 16));
+    ctx->notice = notice;
+    selection = 0x6e7800;
+    b->handler();
+    assert(draw_calls == 6);
+    char before[sizeof nx.notice];
+    int cut = 0;
+    strcpy(before, nx.notice);
+    memset(nx.notice, 'W', sizeof nx.notice - 1);
+    memcpy(nx.notice, "short words first ", 18);
+    text_count = 0;
+    b->handler();
+    for (unsigned i = 0; i < text_count && i < NX_COUNT(texts); ++i) {
+        size_t n = strlen(texts[i]);
+        unsigned width = 0;
+        if (texts[i][0] != 'W' && texts[i][0] != 's')
+            continue;
+        for (size_t j = 0; j < n; ++j)
+            width += nx_glyph_advance(texts[i][j]);
+        assert(width * 14 / 86 <= 600);
+        cut += !strcmp(texts[i], "short words first") || !strcmp(texts[i] + n - 4, "W...");
+    }
+    assert(cut == 2);
+    strcpy(nx.notice, before);
+}
+
+#ifdef _WIN32
+typedef struct {
+    uint32_t words[7];
+} string28;
+static unsigned char miss(string28 p)
+{
+    nx_gstr_free(&p);
+    return 0;
+}
+static void *test_open(const char *path, const char *mode, int share)
+{
+    (void)share;
+    return fopen(path, mode);
+}
+
+static DWORD WINAPI screenshot(void *unused)
+{
+    const nx_hook_bind *save = binding(&nx_mod_campaign, "save.path");
+    FILE *(*open)(const char *, const char *, int) =
+        (FILE * (*)(const char *, const char *, int)) save->handler;
+    (void)unused;
+    FILE *f = open("save/slot3.png", "wb", 0);
+    assert(f && fputc('x', f) != EOF && !fclose(f));
+    assert(!open("save/../../escape.txt", "wb", 0));
+    return 0;
+}
+
+static const char checked_mover[] =
+    "\nfunc \"setMover\"\nSETMSKIN Door rust 0 0 0\nendfunc\n";
+
+static const char checked_zone[] =
+    "<vecsurf><zone spec=\"mover\" type=\"conveyor\" name=\"Door\"/>"
+    "<zone spec=\"_____\" type=\"________\" name=\"none\"/></vecsurf>";
+
+static void wine_abi(void)
+{
+    const nx_hook_bind *exists = binding(&nx_mod_vfs, "fs.exists"),
+                       *open = binding(&nx_mod_vfs, "fs.open_read");
+    *exists->orig = (nx_fn)miss;
+    *binding(&nx_mod_campaign, "save.path")->orig = (nx_fn)test_open;
+    nx_campaign_map("campaign__first");
+    HANDLE worker = CreateThread(NULL, 0, screenshot, NULL, 0, NULL);
+    assert(worker && WaitForSingleObject(worker, 10000) == WAIT_OBJECT_0);
+    CloseHandle(worker);
+    assert(nx_file_stamp("modsaves/campaign/camp/slot3.png"));
+    assert(GetFileAttributesA("save/slot3.png") == INVALID_FILE_ATTRIBUTES);
+    assert(GetFileAttributesA("escape.txt") == INVALID_FILE_ATTRIBUTES);
+    const char *key = "data/test.script";
+    for (int i = 0; i < 1000; ++i) {
+        string28 s;
+        assert(!nx_gstr_make(&s, key, (uint32_t)strlen(key)));
+        assert(((unsigned char (*)(string28))exists->handler)(s) == 1);
+        assert(!nx_gstr_make(&s, "data/absent.script", 18));
+        assert(!((unsigned char (*)(string28))exists->handler)(s));
+    }
+    uint32_t size = 0;
+    string28 s;
+    assert(!nx_gstr_make(&s, key, (uint32_t)strlen(key)));
+    char *data = (char *)(uintptr_t)((nx_str28_fn)open->handler)(&size, &s);
+    assert(data && size == 8 && !memcmp(data, "IMAGE x\n", 8) && !data[size]);
+    free(data);
+    key = "custom/map_campaign__first/mover.script";
+    assert(!nx_gstr_make(&s, key, (uint32_t)strlen(key)));
+    data = (char *)(uintptr_t)((nx_str28_fn)open->handler)(&size, &s);
+    assert(data && size == strlen(checked_mover) && !memcmp(data, checked_mover, size + 1));
+    free(data);
+    key = "custom/map_campaign__first/map.zone";
+    assert(!nx_gstr_make(&s, key, (uint32_t)strlen(key)));
+    data = (char *)(uintptr_t)((nx_str28_fn)open->handler)(&size, &s);
+    assert(data && size == strlen(checked_zone) && !memcmp(data, checked_zone, size + 1));
+    free(data);
+}
+#endif
+
+static int in_map(void *user)
+{
+    (void)user;
+    return 1;
+}
+static uint32_t actor_generation(void *user, uint32_t id)
+{
+    (void)user;
+    return id == 73 ? generation : 0;
+}
+static int registered(void *user, const char *kind)
+{
+    (void)user;
+    return !strcmp(kind, "fixture_kind");
+}
+static int spawn_actor(void *user, const char *kind, const float pos[3], const float ori[3],
+                       nx_game_ent *out)
+{
+    (void)pos;
+    (void)ori;
+    assert(registered(user, kind));
+    *out = (nx_game_ent){73, ++generation};
+    ++spawn_count;
+    return 1;
+}
+
+static const char *actor_kind(void *user, uint32_t id)
+{
+    (void)user;
+    return id == 73 ? "fixture_kind" : NULL;
+}
+static int actor_vector(void *user, uint32_t id, float out[3])
+{
+    (void)user;
+    memset(out, 0, 3 * sizeof *out);
+    return id == 73;
+}
+static int actor_hp(void *user, uint32_t id, double *hp)
+{
+    (void)user;
+    *hp = 5;
+    return id == 73;
+}
+
+static void sync_twice_test(void)
+{
+    nx_game_api previous = nx.api;
+    nx_luau_event event = {.kind = NX_EV_SPAWN, .ent = {73, generation + 1}};
+    unsigned char *data;
+    size_t len;
+    ++generation;
+    nx.api.in_map = in_map;
+    nx.api.ent_gen = actor_generation;
+    nx.api.ent_kind = actor_kind;
+    nx.api.ent_pos = nx.api.ent_ori = actor_vector;
+    nx.api.ent_hp = actor_hp;
+    engine_sink(engine_user, &event, NULL);
+    assert(nx_file_read("mods/global/log.txt", NX_LUAU_LOG_FILE_MAX, &data, &len));
+    data[len - 1] = 0;
+    assert(strstr((char *)data, "synced\t1\t1"));
+    free(data);
+    nx.api = previous;
+}
+
+static void replica_test(nx_ctx *ctx, int mod)
+{
+    nx_addr_entry fields[] = {{.id = "ent.dead", .kind = NX_K_FIELD, .type = NX_T_U8},
+                              {.id = "ent.asleep", .kind = NX_K_FIELD, .type = NX_T_U8},
+                              {.id = "ent.ori", .kind = NX_K_FIELD, .type = NX_T_F32}};
+    nx_addr_table image = {.entries = fields, .n = 3};
+    nx_game_api previous = nx.api;
+    ctx->table = &image;
+    nx.api = (nx_game_api){.in_map = in_map,
+                           .spawn = spawn_actor,
+                           .ent_gen = actor_generation,
+                           .kind_registered = registered};
+    nx_net_entity value = {.ori = {90, 0, 0}};
+    nx_replica_spawn(NULL, mod, 2, "fixture_kind", NX_NET_SYNC_ORI, &value);
+    nx_replica_step(0);
+    assert(!spawn_count);
+    nx_replica_step(1);
+    assert(spawn_count == 1 && actor.asleep && fabs(actor.yaw - 1.570796) < 0.0001);
+    actor.asleep = 0;
+    value.ori[0] = 180;
+    nx_replica_update(NULL, 2, NX_NET_SYNC_ORI, &value);
+    nx_replica_step(1);
+    assert(actor.asleep && fabs(actor.yaw - 3.141593) < 0.0001);
+    nx_replica_remove(NULL, 2);
+    nx_replica_step(0);
+    assert(actor.dead);
+    actor.dead = 0;
+    nx_replica_spawn(NULL, mod, 2, "fixture_kind", NX_NET_SYNC_ORI, &value);
+    nx_replica_step(1);
+    assert(spawn_count == 2);
+    ++generation;
+    nx_replica_reset();
+    nx_replica_step(0);
+    assert(!actor.dead);
+    nx.api = previous;
+    ctx->table = &table;
+}
+
+static int peer_map_allowed(void *user, const char *map)
+{
+    (void)user;
+    return map != NULL;
+}
+
+static void network_peer(nx_ctx *ctx, const char *invite)
+{
+    const char *ids[3];
+    unsigned char uses_net[3];
+    nx_net_config cfg = {0};
+    int slot = -1;
+    for (size_t i = 0; i < nx.set.enabled_count; ++i) {
+        nx_mod_record *m = nx_slot((int)i);
+        if (!m->enabled)
+            continue;
+        assert(cfg.nmods < 2);
+        ids[cfg.nmods] = m->folder;
+        uses_net[cfg.nmods] = (unsigned char)(m->manifest.net != 0);
+        if (uses_net[cfg.nmods])
+            slot = cfg.nmods;
+        ++cfg.nmods;
+    }
+    int coop = cfg.nmods++;
+    ids[coop] = "_coop";
+    uses_net[coop] = 1;
+    cfg.mod_ids = ids;
+    cfg.mod_net = uses_net;
+    cfg.cb.map_allowed = peer_map_allowed;
+    memcpy(cfg.game_build, ctx->table->exe_sha256, 32);
+    for (int i = 0; i < 32; ++i) {
+        char hex[] = {nx.hash[i * 2], nx.hash[i * 2 + 1], 0};
+        cfg.mod_set_hash[i] = (uint8_t)strtoul(hex, NULL, 16);
+    }
+    for (int i = 0; i < NX_MODS_DISCOVERY_MAX; ++i)
+        if (nx_script_stopped(i))
+            cfg.mod_set_hash[i / 8] ^= (uint8_t)(1u << i % 8);
+    nx_net *peer = nx_net_create(&cfg);
+    nx_net_field nonce = {"nonce", NX_NET_U32}, x = {"x", NX_NET_U32};
+    assert(peer && slot >= 0 && nx_net_define(peer, slot, "hello", &nonce, 1, 1, 1) == 0);
+    assert(nx_net_define(peer, slot, "test", &x, 1, 0, 0) == 1);
+    assert(nx_coop_define(peer, coop));
+    uint32_t ip;
+    uint16_t port;
+    uint8_t key[16];
+    assert(!nx_net_join_code_parse(invite, strlen(invite), &ip, &port, key));
+    assert(!nx_net_join(peer, 0, ip, port, key, "Fixture", nx_net_now_ms()));
+    nx_net_var v = {0};
+    uint64_t until = nx_net_now_ms() + 2500;
+    while (nx_net_now_ms() < until && !nx_net_var_get(peer, slot, "value", &v)) {
+        nx_mod_net.frame(ctx, 0);
+        nx_net_poll(peer, nx_net_now_ms());
+        nx_net_flush(peer);
+    }
+    assert(nx_net_state_get(peer) == NX_NET_JOINED && v.type == NX_NET_VAR_NUM &&
+           v.num == 123456789.125);
+    nx_net_value arg = {.num = 119};
+    assert(nx_net_send(peer, slot, NX_NET_HOST_ID, 0, &arg, 1));
+    nx_net_flush(peer);
+    for (int i = 0; i < 16; ++i)
+        nx_mod_net.frame(ctx, 0);
+    nx_net_leave(peer);
+    nx_net_destroy(peer);
+}
+
+static void floor_is(const char *seed, unsigned number, const char *title)
+{
+    char name[64], want[64];
+    assert(nx_gstr_read(map_name, name, sizeof name) >= 0);
+    snprintf(want, sizeof want, "pit__%.8s_%u", seed, number);
+    assert(!strcmp(name, want) && !strcmp(nx.map, want) && nx_map_present(want) && nx_map_allowed(want));
+    assert(nx.active_slot == nx.set.mods[record("pit")].slot);
+    binding(&nx_mod_campaign, "map.load_end")->handler();
+    assert(nx_gstr_read(end_title, name, sizeof name) >= 0 && !strcmp(name, title));
+}
+
+static size_t floor_file(const char *seed, unsigned number, unsigned char **data)
+{
+    char path[128];
+    size_t len = 0;
+    int n = snprintf(path, sizeof path, "custom/map_pit__%.8s_%u/map.mdx4", seed, number);
+    return nx_asset_read(path, (size_t)n, data, &len) ? len : 0;
+}
+
+static void test_floors(nx_ctx *ctx)
+{
+    unsigned char *one, *again;
+    char seed[64], other[64], name[64];
+    mod("pit", "[campaign down]\ntitle=Pit\nendless=1\nepisode=down\n[episode down]\ntitle=Down\n"
+               "maps=floor ending\n[map floor]\ntitle=Floor\n");
+    put("mods/active.txt", "format=1\nenabled=pit\n");
+    assert(!nx_mod_mods.init(ctx) && !nx_mod_vfs.init(ctx) && !nx_mod_filter.init(ctx) && !nx_mod_campaign.init(ctx));
+    assert(nx.set.mods[record("pit")].enabled && !nx.warnings[nx.set.mods[record("pit")].slot][0]);
+    *binding(&nx_mod_campaign, "map.load_end")->orig = nothing;
+    *binding(&nx_mod_campaign, "map.choose_next")->orig = choose_nothing;
+    game_state = -3;
+    enter("pit__floor");
+    assert(nx_gstr_read(map_name, seed, sizeof seed) >= 0);
+    memmove(seed, seed + 5, sizeof seed - 5);
+    floor_is(seed, 1, "Floor 1");
+    size_t len = floor_file(seed, 1, &one);
+    assert(len && moods == 1);
+    enter(nx.map);
+    floor_is(seed, 1, "Floor 1");
+    assert(moods == 1);
+    for (unsigned i = 2; i < 5; ++i) {
+        binding(&nx_mod_campaign, "map.choose_next")->handler();
+        assert(nx_gstr_read(map_name, name, sizeof name) >= 0 && game_state == -3);
+        enter(name);
+        snprintf(other, sizeof other, "Floor %u", i);
+        floor_is(seed, i, other);
+    }
+    assert(!floor_file(seed, 1, &again));
+    snprintf(name, sizeof name, "pit__%.8s_1", seed);
+    enter(name);
+    floor_is(seed, 1, "Floor 1");
+    assert(floor_file(seed, 1, &again) == len && !memcmp(one, again, len));
+    free(one);
+    free(again);
+    enter("pit__floor");
+    assert(nx_gstr_read(map_name, other, sizeof other) >= 0 && strncmp(other + 5, seed, 8));
+    assert(!nx_map_allowed("pit__0_1") && !nx_map_allowed("pit__89abcdef_0") && !nx_map_allowed("gone__89abcdef_1"));
+    nx_mod_campaign.shutdown(ctx);
+    nx_mod_vfs.shutdown(ctx);
+    puts("loader floors ok");
+}
+
+int main(int argc, char **argv)
+{
+    nx_ctx ctx = {.mode = NX_MODE_MODDED,
+                  .tainted = 1,
+                  .build = 17658549,
+                  .table = &table,
+                  .mods_dir = L"mods",
+                  .game_dir = L""};
+    unsigned char *data;
+    size_t len;
+    nx_luau_event event = {.kind = NX_EV_SECRET_FOUND, .num = 2};
+#ifdef _WIN32
+    static wchar_t here[512];
+    DWORD in = GetCurrentDirectoryW(NX_COUNT(here) - 1, here);
+    assert(in && in < NX_COUNT(here) - 1);
+    wcscat(here, L"\\");
+    ctx.game_dir = here;
+#endif
+    assert(!make_dir("mods"));
+    assert(!make_dir("modsaves"));
+    if (argc == 2 && !strcmp(argv[1], "--floors")) {
+        test_floors(&ctx);
+        return 0;
+    }
+    assert(!make_dir("modsaves/global"));
+    mod("campaign", "scope=campaign\nscript=scripts/main.luau\ngamedata=gamedata/health.gd\n[campaign "
+                    "camp]\ntitle=Station\nepisode=ep\n[episode ep]\ntitle=Station "
+                    "One\nmaps=first ending\n[map first]\ntitle=Till I Fall In\n");
+    assert(!make_dir("mods/campaign/gamedata"));
+    write_campaign_gd(2);
+    assert(!make_dir("mods/campaign/maps"));
+    assert(!make_dir("mods/campaign/maps/map_first"));
+    put("mods/campaign/maps/map_first/map.xtmap", "editor only");
+    put("mods/campaign/maps/map_first/mover.script",
+        "#mover script\nfunc \"setMover\"\nSETMSKIN Door rust 0 0 0\n"
+        "SETMSKIN Gate rust 0 0 0\nSETMSKIN Door rust 1 0 1\nendfunc\n");
+    put("mods/campaign/maps/map_first/map.zone",
+        "<vecsurf><zone spec=\"mover\" type=\"conveyor\" name=\"Door\"/>"
+        "<zone spec=\"mover\" type=\"conveyor\" name=\"none\"/></vecsurf>");
+    put("mods/campaign/maps/map_first/map.surf", "<vecsurf></vecsurf>");
+    unsigned char door[148] = "mdx4vec";
+    door[32] = 1;
+    memcpy(door + 36, "Door", 4);
+    FILE *meshes = fopen("mods/campaign/maps/map_first/moverData.mdv4", "wb");
+    assert(meshes && fwrite(door, 1, sizeof door, meshes) == sizeof door && !fclose(meshes));
+    mod("global", "scope=global\nscript=scripts/main.luau\ngamedata=gamedata/"
+                  "health.gd\nnet=host_authority\ncolour=red\n");
+    assert(!make_dir("mods/global/scripts"));
+    put("mods/global/store.dat", "a store that came with the mod");
+    assert(!make_dir("mods/global/gamedata"));
+    assert(!make_dir("mods/global/assets"));
+    assert(!make_dir("mods/global/assets/data"));
+    assert(!make_dir("mods/global/assets/data/font"));
+    put("mods/global/assets/data/test.script", "IMAGE x\nNO_SUCH_COMMAND 1\n");
+    put("mods/global/gamedata/health.gd",
+        "[player]\njump_speed *= 1.25\n[skill.visitor]\nplayerDmg *= 3\nrunAndGun = 0\n[gun_shotgun]\n[gun_shotgun]\n");
+    put("mods/global/scripts/main.luau",
+        "on('secret_found',function(n) if n==2 then log.info('fixture event received') end end)\n"
+        "local ok,msg=pcall(game.time); assert(not ok and string.find(msg,'unavailable'))\n"
+        "store.set('counter',37)\n"
+        "on('map_start',function() log.info('starts with',store.get('counter')) end)\n"
+        "on('load',function(slot) log.info('slot',slot,'of',store.get('counter')) end)\n"
+        "local sync=require('zt/sync'); sync.rpc('hello',{nonce='u32'},function(from,p) if from>1 "
+        "and p.nonce==119 then log.info('RPC received') end end)\n"
+        "sync.on_var('value',function(v) if v==123456789.125 then log.info('sync var received') "
+        "end end)\n"
+        "on('net_session_start',function(host) if host then sync.var('value',123456789.125) end "
+        "end)\n"
+        "on('ui_draw',function() error('oops') end)\n"
+        "local drawn=0 on('ui_draw',function() drawn+=1 log.info('drawn',drawn) end)\n"
+        "on('spawn',function(e) log.info('synced',sync.entity(e),sync.entity(e)) end)\n"
+        "net.define('test',{x='u32'})\n");
+    assert(!make_dir("mods/campaign/scripts"));
+    assert(!make_dir("mods/campaign/save") && !make_dir("mods/campaign/save/camp"));
+    put("mods/campaign/save/camp/slot7.sav", "shipped 00:01 <desc>  Fri Dec 25 09:00:00 2026\nSkill: Visitor");
+    put("mods/campaign/save/camp/slot7.mod", "shipped");
+    put("mods/campaign/scripts/main.luau", "while true do end");
+    mod("loop", "scope=global\nscript=scripts/loop.luau\nscript_required=1\n");
+    assert(!make_dir("mods/loop/assets"));
+    assert(!make_dir("mods/loop/assets/data"));
+    put("mods/loop/assets/data/test.script", "IMAGE bad\n");
+    assert(!make_dir("mods/campaign/assets"));
+    assert(!make_dir("mods/campaign/assets/data"));
+    put("mods/campaign/assets/data/shared.txt", "campaign");
+    put("mods/campaign/assets/data/honest_mod _game .txt", "campaign");
+    put("mods/global/assets/data/honest_mod _game .txt", "global");
+    put("mods/global/assets/data/shared.txt", "global");
+    put("mods/global/assets/data/packed.txt", "replacement");
+    put("mods/global/assets/data/font/lost.txt", "a font");
+    assert(!make_dir("mods/loop/scripts"));
+    put("mods/loop/scripts/loop.luau", "while true do end");
+    mod("broken", "bad syntax\n");
+    mod("escape", "script=../outside.luau\n");
+    mod("large", "");
+    mod("quiet", "scope=campaign\n[campaign camp]\ntitle=Quiet\nepisode=ep\n[episode ep]\ntitle=Quiet\n"
+                 "maps=first ending\n[map first]\ntitle=Quiet\n");
+    assert(!make_dir("mods/quiet/maps"));
+    assert(!make_dir("mods/quiet/maps/map_first"));
+    mod("spare_a", "");
+    mod("spare_b", "");
+    mod("spare_c", "");
+    assert(!make_dir("mods/large/assets"));
+    assert(!make_dir("mods/large/assets/data"));
+    FILE *large = fopen("mods/large/assets/data/big.txt", "wb");
+    assert(large && !fseek(large, 128L * 1024 * 1024, SEEK_SET) && fputc('x', large) != EOF &&
+           !fclose(large));
+    static const char list[] = "format=1\ntrace_vfs=1\nenabled=campaign,global,loop,broken,escape\nenabled = Heavy-Boots\nenabled=large,gone,\n";
+    put("mods/active.txt", list);
+    put("mods/loadorder.txt", "campaign\nglobal\n");
+    assert(!nx_mod_mods.init(&ctx));
+    assert(nx.trace_vfs && nx.list_damaged && nx.skipped_count == 2);
+    assert(!strcmp(nx.skipped[0], "mods/active.txt line 4: Heavy-Boots is not a mod folder name, ignored"));
+    assert(!strcmp(nx.skipped[1], "mods/gone: switched on, but this folder is missing"));
+    assert(!nx.set.mods[record("broken")].enabled && !nx.set.mods[record("escape")].enabled);
+    assert(!nx_mod_vfs.init(&ctx));
+    assert(!nx.set.mods[record("large")].enabled && nx.set.mods[record("global")].enabled);
+    assert(!nx_mod_filter.init(&ctx));
+    assert(!make_dir("modsaves/_tainted"));
+    put("modsaves/_tainted/globsave.save",
+        "SETREACH 3 \r\nSETMAPSTAT 0 1 5 8 \r\nSETMAPSTAT 2 2 6 9\nSETMAPSTAT 25 1 1 1\nSETMAPSTAT -1 1 1 1\n"
+        "SETREACH 25\nSETREACH\nSETMAPSTAT 3 1");
+    assert(!nx_mod_campaign.init(&ctx));
+    assert(furthest == 3 && level_records[0][1] == 4 && level_records[0][2] == 5 && level_records[0][3] == 8);
+    assert(level_records[2][0] == 1 && level_records[2][1] == 2 && level_records[2][3] == 9 && !level_records[3][0]);
+    *binding(&nx_mod_campaign, "save.loaded")->orig = (nx_fn)fake_read_slot;
+    *binding(&nx_mod_campaign, "save.written")->orig = (nx_fn)fake_write_slot;
+    *binding(&nx_mod_campaign, "map.load_end")->orig = fake_loaded_map;
+    assert(!nx_mod_gamedata.init(&ctx));
+    assert(!nx_mod_luau.init(&ctx));
+    int station = nx.set.mods[record("campaign")].slot;
+    assert(nx.set.mods[record("campaign")].enabled && nx_script_stopped(station));
+    assert(!strcmp(nx.warnings[station], "Script stopped: CPU budget. Details: mods/campaign/log.txt"));
+    assert(strstr(stop_lines, "script scripts/main.luau stopped: CPU budget"));
+    assert(!nx.set.mods[record("loop")].enabled &&
+           nx.set.mods[record("loop")].issue.code == NX_MOD_RUNTIME);
+    assert(nx_asset_read("data/test.script", 16, &data, &len) && len == 8 &&
+           !memcmp(data, "IMAGE x\n", 8));
+    free(data);
+    assert(nx_asset_read(NX_EPISODE_FILE, strlen(NX_EPISODE_FILE), &data, &len));
+    const char script[] =
+        "ADDCUSTOMEP \"Station One\" \"campaign__first\"\nADDMAP campaign__first\nADDMAP ending\n";
+    assert(len == sizeof script - 1 && !memcmp(data, script, len));
+    free(data);
+    *binding(&nx_mod_vfs, "fs.exists")->orig = (nx_fn)packed_file;
+    trace_test();
+    const nx_hook_bind *discovery = binding(&nx_mod_campaign, "script.custom_episodes_loaded");
+    *discovery->orig = original_episodes;
+    assert(!nx_menu_start("campaign__first", 3));
+    nx_campaign_menu_ready();
+    nx_campaign_menu_ready();
+    assert(registrations == 1 && nx_menu_start("campaign__first", 3));
+    assert(!nx_menu_start("absent", 3) && nx_menu_start(NX_FIRST_MAP, 3));
+    assert(nx_map_allowed("_lobby") && nx_map_allowed(NX_FIRST_MAP) &&
+           nx_map_allowed("campaign__first") && !nx_map_allowed("absent") &&
+           !nx_map_allowed("menu1"));
+    assert(!nx_mod_campaign.init(&ctx));
+    discovery->handler();
+    nx_campaign_menu_ready();
+    assert(registrations == 2);
+    nx_conflicts();
+    assert(nx_file_read("mods/conflicts.log", 65536, &data, &len));
+    const char conflict[] =
+        "asset\tdata/honest_mod _game .txt\tglobal\tcampaign\nasset\tdata/packed.txt\tglobal\t_game\n"
+        "asset\tdata/shared.txt\tglobal\tcampaign\ngamedata\tplayer.jump_speed\tglobal\tcampaign\n";
+    assert(nx.gameplay_conflicts[nx.set.mods[record("global")].slot] == 1);
+    assert(len == sizeof conflict - 1 && !memcmp(data, conflict, len));
+    free(data);
+    nx_campaign_map("campaign__first");
+    assert(!nx.list_damaged && strstr(nx.notice, "mods/active.old.txt"));
+    assert(nx_file_read("mods/active.old.txt", 512, &data, &len) && len == strlen(list) && !memcmp(data, list, len));
+    free(data);
+    assert(nx_file_read("mods/active.txt", 512, &data, &len));
+    data[len - 1] = 0;
+    assert(strstr((char *)data, "enabled = campaign, global, loop, broken, escape, large, gone\n") &&
+           strstr((char *)data, "last_campaign = campaign:camp\n"));
+    free(data);
+    assert(nx_asset_read("data/shared.txt", 15, &data, &len) && len == 8 &&
+           !memcmp(data, "campaign", 8));
+    free(data);
+    char redirected[241];
+    assert(nx_file_stamp("mods/global/store.dat") && !nx_file_stamp("mods/global/store.dat.bad"));
+    assert(nx_slot_path(3, redirected) && !strcmp(redirected, "modsaves/campaign/camp/slot3.sav"));
+    nx_gamedata_map();
+    assert(jump_speed == 6);
+    nx_gamedata_map();
+    const char *told = nx.warnings[nx.set.mods[record("global")].slot];
+    assert(!strncmp(told, "mod.txt line ", 13) && strstr(told, ": unknown key ignored\n") &&
+           strstr(told, "gamedata/health.gd line 6: unknown section\n") &&
+           strstr(told, "gamedata/health.gd line 7: ") && !strstr(told, "Script error"));
+    assert(jump_speed == 6);
+    assert(!make_dir("modsaves/campaign"));
+    assert(!make_dir("modsaves/campaign/camp"));
+    assert(!nx_slot_allowed(3));
+    nx_slot_written(3);
+    assert(nx_slot_allowed(3));
+    size_t global_slot = (size_t)nx.set.mods[record("global")].slot;
+    unsigned char *store, *restored;
+    size_t store_len, restored_len;
+    assert(nx_luau_store_export(nx.host, global_slot, &store, &store_len) && store_len > 8);
+    nx_luau_store_clear(nx.host, global_slot);
+    nx_slot_stores(3);
+    assert(nx_luau_store_export(nx.host, global_slot, &restored, &restored_len) &&
+           restored_len == store_len);
+    assert(!memcmp(store, restored, store_len));
+    free(restored);
+    put("modsaves/campaign/camp/slot3.mst", "garbage");
+    nx_slot_stores(3);
+    assert(nx_luau_store_export(nx.host, global_slot, &restored, &restored_len) &&
+           restored_len == store_len && !memcmp(store, restored, store_len));
+    free(restored);
+    nx_slot_written(3);
+    nx_luau_store_clear(nx.host, global_slot);
+    nx_fn *reader = binding(&nx_mod_campaign, "save.loaded")->orig, old_reader = *reader;
+    nx_fn *ender = binding(&nx_mod_campaign, "map.load_end")->orig, old_ender = *ender;
+    *reader = (nx_fn)read_any_slot;
+    *ender = nothing;
+    slot_call("save.loaded", "save/slot3.sav");
+    *reader = old_reader;
+    *ender = old_ender;
+    ctx.in_level = 0;
+    assert(nx_file_read("mods/global/log.txt", NX_LUAU_LOG_FILE_MAX, &data, &len) && len);
+    data[len - 1] = 0;
+    assert(strstr((char *)data, "starts with\t37") && strstr((char *)data, "slot\t3\tof\t37"));
+    free(data);
+    nx_store_new_run((int)global_slot);
+    nx_scripts_scope();
+    assert(nx_luau_store_export(nx.host, global_slot, &restored, &restored_len) && restored_len == store_len);
+    free(restored);
+    assert(nx_luau_store_import(nx.host, (size_t)station, store, store_len));
+    nx_scripts_scope();
+    assert(nx_luau_store_export(nx.host, (size_t)station, &restored, &restored_len) && restored_len == store_len);
+    free(restored);
+    nx_store_new_run(station);
+    nx_scripts_scope();
+    assert(nx_luau_store_export(nx.host, (size_t)station, &restored, &restored_len) && restored_len == 8);
+    free(restored);
+    write_bytes("modsaves/campaign/camp/store.dat", store, store_len);
+    enter("menu1");
+    enter("campaign__first");
+    assert(stored(station) == 8);
+    assert(nx_luau_store_import(nx.host, (size_t)station, store, store_len));
+    enter("campaign__first");
+    assert(stored(station) == store_len);
+    write_bytes("modsaves/campaign/camp/store.dat", store, store_len);
+    enter("menu1");
+    *reader = (nx_fn)enter_first;
+    slot_call("save.loaded", "save/slot3.sav");
+    *reader = old_reader;
+    assert(stored(station) == store_len);
+    free(store);
+    put("modsaves/campaign/camp/slot3.mod", "bad metadata");
+    assert(!nx_slot_allowed(3));
+    nx.set.active.allow_hash_mismatch = 1;
+    assert(nx_slot_allowed(3));
+    nx.set.active.allow_hash_mismatch = 0;
+    nx_campaign_map("base");
+    nx_gamedata_map();
+    assert(jump_speed == 16.875f);
+    assert(nx_slot_path(3, redirected) && !strcmp(redirected, "modsaves/_tainted/slot3.sav"));
+    assert(nx_asset_read("data/shared.txt", 15, &data, &len) && len == 6 &&
+           !memcmp(data, "global", 6));
+    free(data);
+    nx_scripts_scope();
+    nx.api.log_write(nx.api.ctx, (int)global_slot, "before a hang\n", 14);
+    assert(nx_file_read("mods/global/log.txt", NX_LUAU_LOG_FILE_MAX, &data, &len));
+    assert(len >= 14 && !memcmp(data + len - 14, "before a hang\n", 14));
+    free(data);
+    assert(engine_sink);
+    engine_sink(engine_user, &event, NULL);
+    assert(nx_file_read("mods/global/log.txt", NX_LUAU_LOG_FILE_MAX, &data, &len));
+    assert(len >= 23 && !memcmp(data + len - 23, "fixture event received\n", 23));
+    free(data);
+    *binding(&nx_mod_luau, "frame.hud_drawn")->orig = nothing;
+    ctx.in_level = 1;
+    for (int i = 0; i < 8; ++i) {
+        menu_open = i & 1;
+        over = i & 2;
+        ctx.in_level = !(i & 4);
+        binding(&nx_mod_luau, "frame.hud_drawn")->handler();
+    }
+    menu_open = 1;
+    over = ctx.in_level = 0;
+    nx_mod_luau.frame(&ctx, 0);
+    assert(nx_file_read("mods/global/log.txt", NX_LUAU_LOG_FILE_MAX, &data, &len));
+    assert(len >= 8 && !memcmp(data + len - 8, "drawn\t1\n", 8));
+    free(data);
+    nx_scripts_status();
+    assert(strstr(told, "\nScript error in ui_draw handler. Details: mods/global/log.txt"));
+    size_t global = record("global"), order[NX_MODS_DISCOVERY_MAX];
+    assert(nx_menu_enabled(global) && nx_menu_toggle(global) && !nx_menu_enabled(global) &&
+           nx.restart);
+    assert(nx.set.mods[global].enabled && nx_menu_move(global, -1));
+    assert(nx_menu_order(order) > 1 && order[0] == global);
+    nx_mod_set disk;
+    int trace = 0;
+    assert(!nx_mod_discover_trace(&disk, "mods", (int32_t)ctx.build, NULL, NULL, &trace) && trace);
+    assert(!disk.mods[global].requested && !strcmp(disk.priority.ids[0], "global"));
+    nx_mod_set_free(&disk);
+    assert(!nx_mod_net.init(&ctx));
+    nx_mod_net.frame(&ctx, 1);
+    nx_mod_net.frame(&ctx, 0);
+    assert(strstr(nx_session_host("abc", "127.0.0.1", 27960), "listen on") && !nx_session_join("bad-code"));
+    assert(strstr(nx_session_host("0.0.0.0", "", 27960), "your friend uses first") &&
+           strstr(nx_session_host("0.0.0.0", "a friend", 27960), "your friend uses is not") &&
+           strstr(nx_session_host("0.0.0.0", "127.0.0.1", 0), "port"));
+    int network_test = argc == 2 && !strcmp(argv[1], "--udp");
+#ifdef NX_TEST_DATAGRAMS
+    network_test = 1;
+#endif
+    if (network_test) {
+        int hosted = 0;
+        for (unsigned p = 36232; p < 36240 && !hosted; ++p)
+            hosted = !nx_session_host("0.0.0.0", "127.0.0.1", p);
+        if (!hosted) {
+            fputs("Loopback UDP host unavailable\n", stderr);
+            return 77;
+        }
+        char invite[65];
+        assert(nx_session_code(invite) && !strncmp(invite, "ZT-127.0.0.1:", 13));
+        nx_mod_net.frame(&ctx, 0);
+        assert(nx_file_read("mods/global/log.txt", NX_LUAU_LOG_FILE_MAX, &data, &len));
+        assert(len >= 18 && !memcmp(data + len - 18, "sync var received\n", 18));
+        free(data);
+        sync_twice_test();
+        network_peer(&ctx, invite);
+        assert(nx_file_read("mods/global/log.txt", NX_LUAU_LOG_FILE_MAX, &data, &len));
+        assert(len >= 13 && !memcmp(data + len - 13, "RPC received\n", 13));
+        free(data);
+        nx_session_leave();
+        assert(!nx_session_state());
+        puts("host, join, replicated variable and Luau RPC passed");
+    }
+    replica_test(&ctx, (int)global_slot);
+    menu_test(&ctx);
+    title_test();
+    save_list_test();
+    pages_test(&ctx);
+    assert(nx_early_kept("data/any.xms") && mesh_kept("beast", "brutex/brutex.mdx4") &&
+           mesh_kept("door", "switch.mdx4") && !mesh_kept("door", "switch5.mdx4") &&
+           !mesh_kept("beast", "brutex/brutex.png") && !mesh_kept("item", "gun_pistol.mdx4"));
+    size_t lost = 0;
+    while (strcmp(nx_vfs_index_at(nx.index, lost)->vpath, "data/font/lost.txt"))
+        ++lost;
+    assert(nx.admitted[lost] == 1 && !nx_early_kept("data/font/lost.txt"));
+    nx.admitted[lost] = NX_FILE_UNUSED;
+    assert(nx_early_kept("data/font/lost.txt"));
+    gameplay_lifetime(&ctx);
+#ifdef _WIN32
+    wine_abi();
+#endif
+    nx_mod_net.shutdown(&ctx);
+    nx_mod_luau.shutdown(&ctx);
+    nx_mod_gamedata.shutdown(&ctx);
+    nx_mod_campaign.shutdown(&ctx);
+    nx_mod_filter.shutdown(&ctx);
+    nx_mod_vfs.shutdown(&ctx);
+    nx_mod_mods.shutdown(&ctx);
+    assert(logs);
+    puts("loader feature integration passed");
+    return 0;
+}

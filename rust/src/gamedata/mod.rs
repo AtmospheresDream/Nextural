@@ -1,0 +1,680 @@
+mod ffi;
+mod v1;
+
+use core::ffi::CStr;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::CString;
+use std::fmt::Write;
+
+const ROWS_MAX: usize = 4096;
+const MODS_MAX: usize = 1024;
+const FILES_MAX: usize = 16;
+const FILE_MAX: usize = 256 * 1024;
+const LINES_MAX: usize = 10000;
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Int,
+    Float,
+    Bool,
+    Drops,
+}
+
+impl Kind {
+    fn from_raw(raw: i32) -> Option<Self> {
+        match raw {
+            0 => Some(Self::Int),
+            1 => Some(Self::Float),
+            2 => Some(Self::Bool),
+            3 => Some(Self::Drops),
+            _ => None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Int => "i32",
+            Self::Float => "f32",
+            Self::Bool => "bool",
+            Self::Drops => "drops",
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct DropItem {
+    item: [u8; 49],
+    chance: f64,
+}
+impl Default for DropItem {
+    fn default() -> Self {
+        Self {
+            item: [0; 49],
+            chance: 0.0,
+        }
+    }
+}
+impl DropItem {
+    fn name(&self) -> Option<&str> {
+        CStr::from_bytes_until_nul(&self.item).ok()?.to_str().ok()
+    }
+}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Value {
+    number: f64,
+    drop_count: usize,
+    drops: [DropItem; 8],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Entry {
+    hook: u32,
+    kind: i32,
+    value: Value,
+    changed: i32,
+}
+
+fn ident(s: &str, section: bool) -> bool {
+    (1..=48).contains(&s.len())
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || (section && c == b'.'))
+}
+
+struct Row<'a> {
+    section: &'a str,
+    key: &'a str,
+    kind: Kind,
+    min: f64,
+    max: f64,
+    vanilla: Value,
+    hook: u32,
+}
+
+impl Row<'_> {
+    fn accepts(&self, v: &Value) -> bool {
+        if self.kind == Kind::Drops {
+            return self.min <= v.drop_count as f64
+                && v.drop_count as f64 <= self.max
+                && v.drops.get(..v.drop_count).is_some_and(|drops| {
+                    drops.iter().all(|d| {
+                        d.name().is_some_and(|s| ident(s, false)) && (0.0..=1.0).contains(&d.chance)
+                    })
+                });
+        }
+        (self.min..=self.max).contains(&v.number)
+            && match self.kind {
+                Kind::Int => v.number.trunc() == v.number,
+                Kind::Bool => matches!(v.number, 0.0 | 1.0),
+                Kind::Float => true,
+                _ => false,
+            }
+    }
+
+    fn valid(&self) -> bool {
+        let bounds = match self.kind {
+            Kind::Int => {
+                self.min >= f64::from(i32::MIN)
+                    && self.max <= f64::from(i32::MAX)
+                    && self.min.trunc() == self.min
+                    && self.max.trunc() == self.max
+            }
+            Kind::Float => self.min >= f64::from(f32::MIN) && self.max <= f64::from(f32::MAX),
+            Kind::Bool => self.min == 0.0 && self.max == 1.0,
+            Kind::Drops => {
+                self.min >= 0.0
+                    && self.max <= 8.0
+                    && self.min.trunc() == self.min
+                    && self.max.trunc() == self.max
+            }
+        };
+        bounds
+            && self.min.is_finite()
+            && self.max.is_finite()
+            && self.min <= self.max
+            && ident(self.section, true)
+            && ident(self.key, false)
+            && self.accepts(&self.vanilla)
+    }
+}
+
+type Index<'a> = BTreeMap<&'a str, BTreeMap<&'a str, usize>>;
+
+fn schema<'a>(rows: &[Row<'a>]) -> Option<Index<'a>> {
+    if rows.len() > ROWS_MAX {
+        return None;
+    }
+    let mut index = Index::new();
+    let mut hooks = BTreeSet::new();
+    for (i, row) in rows.iter().enumerate() {
+        if !row.valid()
+            || !hooks.insert(row.hook)
+            || index
+                .entry(row.section)
+                .or_default()
+                .insert(row.key, i)
+                .is_some()
+        {
+            return None;
+        }
+    }
+    Some(index)
+}
+
+fn write_schema(
+    rows: &[Row<'_>],
+    mut number: impl FnMut(f64) -> Option<String>,
+    mut emit: impl FnMut(&str) -> Option<()>,
+) -> Option<()> {
+    schema(rows)?;
+    emit("# section.key type min max default\n")?;
+    for row in rows {
+        let kind = row.kind.name();
+        let mut line = format!(
+            "{}.{} {kind} {} {} ",
+            row.section,
+            row.key,
+            number(row.min)?,
+            number(row.max)?
+        );
+        if row.kind == Kind::Drops {
+            for (i, d) in row
+                .vanilla
+                .drops
+                .get(..row.vanilla.drop_count)?
+                .iter()
+                .enumerate()
+            {
+                if i != 0 {
+                    line.push(' ');
+                }
+                write!(line, "{}:{}", d.name()?, number(d.chance)?).ok()?;
+            }
+        } else {
+            line.push_str(&number(row.vanilla.number)?);
+        }
+        if row.key == "health" && v1::boss(row.section) {
+            line.push_str(" * bossHealthRatio");
+        }
+        line.push('\n');
+        emit(&line)?;
+    }
+    Some(())
+}
+
+fn capture(
+    rows: &mut [Row<'_>],
+    mut read: impl FnMut(&Row<'_>) -> Option<Value>,
+    mut save: impl FnMut(usize, Value),
+) -> Option<()> {
+    schema(rows)?;
+    for row in rows.iter_mut() {
+        let value = read(row)?;
+        if !row.accepts(&value) {
+            return None;
+        }
+        row.vanilla = value;
+    }
+    for (i, row) in rows.iter().enumerate() {
+        save(i, row.vanilla);
+    }
+    Some(())
+}
+
+fn apply(
+    rows: &[Row<'_>],
+    plan: &[Entry],
+    ever: &mut [u8],
+    mut write: impl FnMut(&Row<'_>, &Value) -> Option<()>,
+) -> Option<()> {
+    schema(rows)?;
+    if plan.len() != rows.len()
+        || ever.len() != rows.len()
+        || rows
+            .iter()
+            .zip(plan)
+            .any(|(r, p)| r.hook != p.hook || r.kind as i32 != p.kind || !r.accepts(&p.value))
+    {
+        return None;
+    }
+    for (r, e) in rows.iter().zip(ever.iter()) {
+        if *e != 0 {
+            write(r, &r.vanilla)?;
+        }
+    }
+    for ((r, p), e) in rows.iter().zip(plan).zip(ever) {
+        if p.changed != 0 {
+            *e = 1;
+            write(r, &p.value)?;
+        }
+    }
+    Some(())
+}
+
+struct Mod<'a> {
+    id: &'a str,
+    campaign: bool,
+    files: Option<Vec<Option<&'a [u8]>>>,
+}
+
+type Warning<'a> = dyn FnMut(Option<usize>, usize, usize, &CStr) + 'a;
+
+fn decimal(text: &str) -> Option<f64> {
+    text.parse::<f64>().ok().filter(|n| n.is_finite())
+}
+
+const LINE: &CStr = c"a line has to be a [section] or key = value";
+const NUMBER: &CStr = c"the value has to be a number, such as 120 or 0.5";
+const WHOLE: &CStr = c"the value has to be a whole number";
+const SWITCH: &CStr = c"the value has to be 0 or 1, set with =";
+const HOMELESS: &CStr = c"a key has to stand below a [section]";
+
+#[derive(Clone, Copy)]
+enum ScalarOp {
+    Set(f64),
+    Multiply(f64),
+}
+
+impl ScalarOp {
+    fn parse(kind: Kind, mult: bool, text: &str) -> Result<Self, &'static CStr> {
+        if kind == Kind::Bool {
+            return match (mult, text) {
+                (false, "0") => Ok(Self::Set(0.0)),
+                (false, "1") => Ok(Self::Set(1.0)),
+                _ => Err(SWITCH),
+            };
+        }
+        let n = decimal(text).ok_or(NUMBER)?;
+        match (kind, mult) {
+            (Kind::Int | Kind::Float, true) => Ok(Self::Multiply(n)),
+            (Kind::Float, false) => Ok(Self::Set(n)),
+            (Kind::Int, false) if n == n.trunc() => Ok(Self::Set(n)),
+            (Kind::Int, false) => Err(WHOLE),
+            _ => Err(LINE),
+        }
+    }
+    fn apply(self, kind: Kind, baseline: f64) -> Result<f64, &'static CStr> {
+        match self {
+            Self::Set(n) => Ok(n),
+            Self::Multiply(n) => {
+                let product = baseline * n;
+                if !product.is_finite() {
+                    return Err(c"numeric overflow");
+                }
+                Ok(if kind == Kind::Int {
+                    product.trunc()
+                } else {
+                    product
+                })
+            }
+        }
+    }
+}
+
+fn stored_number(kind: Kind, bounded: f64, min: f64, max: f64) -> f64 {
+    if kind != Kind::Float {
+        return bounded;
+    }
+    let mut rounded = bounded as f32;
+    if f64::from(rounded) > max {
+        rounded = rounded.next_down();
+    }
+    if f64::from(rounded) < min {
+        rounded = rounded.next_up();
+    }
+    f64::from(rounded)
+}
+
+struct ScalarPlan {
+    ops: Vec<ScalarOp>,
+    last: (usize, Place),
+    kind: Kind,
+    min: f64,
+    max: f64,
+}
+
+impl ScalarPlan {
+    fn evaluate(&self, baseline: f64) -> Option<(f64, bool, bool)> {
+        if !baseline.is_finite() || self.ops.is_empty() {
+            return None;
+        }
+        let mut value = baseline;
+        let mut overflow = false;
+        let mut applied = false;
+        for op in &self.ops {
+            if let Ok(next) = op.apply(self.kind, value) {
+                value = next;
+                applied = true;
+            } else {
+                overflow = true;
+            }
+        }
+        let bounded = value.clamp(self.min, self.max);
+        applied.then_some((
+            stored_number(self.kind, bounded, self.min, self.max),
+            bounded != value,
+            overflow,
+        ))
+    }
+}
+
+pub struct Program(Vec<ScalarPlan>);
+
+fn compile(
+    rows: &[Row<'_>],
+    mods: &[Mod<'_>],
+    active: Option<&str>,
+    warn: &mut Warning<'_>,
+) -> Option<Program> {
+    for row in rows {
+        let key = v1::key(row.hook as usize)?;
+        if key.section.to_bytes() != row.section.as_bytes()
+            || key.name.to_bytes() != row.key.as_bytes()
+            || key.kind != row.kind
+            || key.min != row.min
+            || key.max != row.max
+            || key.default != row.vanilla.number
+        {
+            return None;
+        }
+    }
+    let mut plans: Vec<_> = rows
+        .iter()
+        .map(|r| ScalarPlan {
+            ops: Vec::new(),
+            last: (0, (0, 0)),
+            kind: r.kind,
+            min: r.min,
+            max: r.max,
+        })
+        .collect();
+    parse_files(rows, mods, active, warn, &mut |idx, mi, at, mult, text| {
+        let plan = plans.get_mut(idx).ok_or(LINE)?;
+        let op = ScalarOp::parse(plan.kind, mult, text)?;
+        if !mult {
+            plan.ops.clear();
+        }
+        plan.ops.push(op);
+        plan.last = (mi, at);
+        Ok(())
+    })?;
+    Some(Program(plans))
+}
+
+fn operation(
+    row: &Row<'_>,
+    current: &Value,
+    mult: bool,
+    text: &str,
+    item: &mut dyn FnMut(&str) -> bool,
+) -> Result<Value, &'static CStr> {
+    let mut v = Value::default();
+    match row.kind {
+        Kind::Drops if !mult => {
+            for pair in text.split_ascii_whitespace() {
+                let drop = v.drops.get_mut(v.drop_count).ok_or(LINE)?;
+                let (name, chance) = pair.split_once(':').ok_or(LINE)?;
+                if !ident(name, false) || !item(name) {
+                    return Err(LINE);
+                }
+                drop.chance = decimal(chance)
+                    .filter(|p| (0.0..=1.0).contains(p))
+                    .ok_or(LINE)?;
+                crate::ffi::write_cstr(&mut drop.item, name.as_bytes());
+                v.drop_count = v.drop_count.checked_add(1).ok_or(LINE)?;
+            }
+            if !row.accepts(&v) {
+                return Err(LINE);
+            }
+        }
+        Kind::Bool | Kind::Int | Kind::Float => {
+            v.number = ScalarOp::parse(row.kind, mult, text)?.apply(row.kind, current.number)?;
+        }
+        _ => return Err(LINE),
+    }
+    Ok(v)
+}
+
+#[derive(Default)]
+struct Contributors([u64; 16]);
+impl Contributors {
+    fn mark(&mut self, i: usize) -> Option<()> {
+        *self.0.get_mut(i / 64)? |= 1u64 << (i % 64);
+        Some(())
+    }
+    fn has(&self, i: usize) -> bool {
+        self.0
+            .get(i / 64)
+            .is_some_and(|bits| bits & (1u64 << (i % 64)) != 0)
+    }
+}
+
+type Place = (usize, usize);
+type Accept<'a> = dyn FnMut(usize, usize, Place, bool, &str) -> Result<(), &'static CStr> + 'a;
+
+fn parse_file(
+    index: &Index<'_>,
+    bytes: Option<&[u8]>,
+    mi: usize,
+    file: usize,
+    warn: &mut Warning<'_>,
+    accept: &mut Accept<'_>,
+) -> Option<()> {
+    let text = bytes
+        .filter(|b| b.len() <= FILE_MAX && !b.contains(&0))
+        .and_then(|b| str::from_utf8(b).ok())
+        .filter(|s| s.split_terminator('\n').count() <= LINES_MAX);
+    let Some(text) = text else {
+        warn(Some(mi), file, 0, c"invalid gameplay data file");
+        return Some(());
+    };
+    let mut section = None;
+    let mut skip = false;
+    for (i, line) in text
+        .strip_prefix('\u{feff}')
+        .unwrap_or(text)
+        .split_inclusive('\n')
+        .enumerate()
+    {
+        let mut issue = |msg: &CStr| warn(Some(mi), file, i.saturating_add(1), msg);
+        let line = line
+            .strip_suffix("\r\n")
+            .or_else(|| line.strip_suffix('\n'))
+            .unwrap_or(line);
+        if line.bytes().any(|c| c.is_ascii_control() && c != b'\t') {
+            if line.trim_start_matches([' ', '\t']).starts_with('[') {
+                section = None;
+                skip = false;
+            }
+            issue(LINE);
+            continue;
+        }
+        let line = line
+            .split_once('#')
+            .map_or(line, |(s, _)| s)
+            .trim_matches([' ', '\t']);
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(s) = line.strip_prefix('[') {
+            section = None;
+            skip = false;
+            let Some(name) = s.strip_suffix(']').filter(|s| ident(s, true)) else {
+                issue(LINE);
+                continue;
+            };
+            section = index.get(name);
+            if section.is_none() {
+                skip = true;
+                issue(c"unknown section");
+            }
+            continue;
+        }
+        if skip {
+            continue;
+        }
+        let Some((key, text)) = line.split_once('=') else {
+            issue(LINE);
+            continue;
+        };
+        let base = key.strip_suffix('*');
+        let key = base.unwrap_or(key).trim_matches([' ', '\t']);
+        if !ident(key, false) {
+            issue(LINE);
+            continue;
+        }
+        let Some(keys) = section else {
+            issue(HOMELESS);
+            continue;
+        };
+        let Some(&idx) = keys.get(key) else {
+            issue(c"unknown key");
+            continue;
+        };
+        let at = (file, i.saturating_add(1));
+        let text = text.trim_matches([' ', '\t']);
+        if let Err(reason) = accept(idx, mi, at, base.is_some(), text) {
+            issue(reason);
+        }
+    }
+    Some(())
+}
+
+fn own_last(mods: &[Mod<'_>], active: Option<&str>) -> Vec<usize> {
+    let own = |i: &usize| mods.get(*i).is_some_and(|m| active == Some(m.id));
+    let (own, mut order): (Vec<_>, Vec<_>) = (0..mods.len()).partition(own);
+    order.extend(own);
+    order
+}
+
+fn parse_files(
+    rows: &[Row<'_>],
+    mods: &[Mod<'_>],
+    active: Option<&str>,
+    warn: &mut Warning<'_>,
+    accept: &mut Accept<'_>,
+) -> Option<()> {
+    let index = schema(rows)?;
+    if mods.len() > MODS_MAX {
+        return None;
+    }
+    let mut ids = BTreeSet::new();
+    if !mods
+        .iter()
+        .all(|m| crate::store::mod_id(m.id) && ids.insert(m.id))
+    {
+        return None;
+    }
+    let own = own_last(mods, active);
+    for (i, m) in own.into_iter().filter_map(|i| Some((i, mods.get(i)?))) {
+        if rows.is_empty() || (m.campaign && active != Some(m.id)) {
+            continue;
+        }
+        let Some(files) = m.files.as_ref().filter(|f| f.len() <= FILES_MAX) else {
+            warn(Some(i), 0, 0, c"too many gameplay data files");
+            continue;
+        };
+        for (j, bytes) in files.iter().enumerate() {
+            parse_file(&index, *bytes, i, j.checked_add(1)?, warn, accept)?;
+        }
+    }
+    Some(())
+}
+
+fn resolve(
+    rows: &[Row<'_>],
+    mods: &[Mod<'_>],
+    active: Option<&str>,
+    item: &mut dyn FnMut(&str) -> bool,
+    warn: &mut Warning<'_>,
+    mut log: Option<&mut dyn FnMut(&str) -> bool>,
+) -> Option<Vec<Entry>> {
+    let mut plan: Vec<_> = rows
+        .iter()
+        .map(|r| Entry {
+            hook: r.hook,
+            kind: r.kind as i32,
+            value: r.vanilla,
+            changed: 0,
+        })
+        .collect();
+    let mut seen: Vec<_> = (0..rows.len())
+        .map(|_| (Contributors::default(), (0, 0)))
+        .collect();
+    parse_files(rows, mods, active, warn, &mut |idx, mi, at, mult, text| {
+        let entry = plan.get_mut(idx).ok_or(LINE)?;
+        entry.value = operation(rows.get(idx).ok_or(LINE)?, &entry.value, mult, text, item)?;
+        entry.changed = 1;
+        let (seen, last) = seen.get_mut(idx).ok_or(LINE)?;
+        *last = at;
+        seen.mark(mi).ok_or(LINE)
+    })?;
+    let order = own_last(mods, active);
+    for ((r, e), (seen, last)) in rows.iter().zip(&mut plan).zip(&seen) {
+        let contributors = || {
+            let used = order.iter().rev().filter(|i| seen.has(**i));
+            used.filter_map(|&i| Some((i, mods.get(i)?)))
+        };
+        if r.kind != Kind::Drops && e.changed != 0 {
+            let v = &mut e.value.number;
+            let bounded = v.clamp(r.min, r.max);
+            if bounded != *v {
+                let msg = CString::new(format!(
+                    "{}.{} is {v} and becomes {bounded}: it can be {} to {}",
+                    r.section, r.key, r.min, r.max
+                ))
+                .ok()?;
+                warn(contributors().next().map(|(i, _)| i), last.0, last.1, &msg);
+            }
+            *v = stored_number(r.kind, bounded, r.min, r.max);
+            if !r.accepts(&e.value) {
+                return None;
+            }
+        }
+        if let Some(write) = log.as_mut()
+            && contributors().nth(1).is_some()
+        {
+            let mut line = format!("gamedata {}.{}", r.section, r.key);
+            for (_, m) in contributors() {
+                line.push(' ');
+                line.push_str(m.id);
+            }
+            line.push('\n');
+            if !write(&line) {
+                return None;
+            }
+        }
+    }
+    Some(plan)
+}
+
+pub struct KeyInfo {
+    pub section: &'static str,
+    pub key: &'static str,
+    pub kind: &'static str,
+    pub min: f64,
+    pub max: f64,
+    pub vanilla: f64,
+    pub scales_with_difficulty: bool,
+}
+
+pub fn keys() -> impl Iterator<Item = KeyInfo> {
+    (0..).map_while(v1::key).map(|k| {
+        let section = k.section.to_str().unwrap_or_default();
+        let key = k.name.to_str().unwrap_or_default();
+        KeyInfo {
+            section,
+            key,
+            kind: k.kind.name(),
+            min: k.min,
+            max: k.max,
+            vanilla: k.default,
+            scales_with_difficulty: key == "health" && v1::boss(section),
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,3 @@
+#!/bin/bash
+PID=${2:-}
+[[ $PID =~ ^[0-9]+$ ]] && [ "$PID" -gt 1 ] && ps -ww -o args= -p "$PID" | grep -q -- "$1" && kill "$PID"

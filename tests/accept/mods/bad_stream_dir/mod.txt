@@ -1,0 +1,5 @@
+format = 1
+id = bad_stream_dir
+title = bad_stream_dir
+version = 1.0.0
+script = scripts/file::$DATA/probe.luau

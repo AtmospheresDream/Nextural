@@ -1,0 +1,117 @@
+#!/bin/bash
+set -u
+[ $# -ge 1 ] || { echo "usage: controls GAME.exe [output folder]" >&2; exit 2; }
+. "$(dirname "$0")/stage.sh"
+GAME=$(realpath "$1")
+SETTINGS=$(dirname "$GAME")/settings.conf
+export ALSOFT_DRIVERS=${ALSOFT_DRIVERS:-null} FOEHN_TRACE=input,window
+open_stage "${2:-$HERE/build/controls}"
+finish() {
+	close_stage
+	rm -f "$SETTINGS"
+	[ -f "$OUT/settings.before" ] && mv "$OUT/settings.before" "$SETTINGS"
+}
+trap finish EXIT
+[ -f "$SETTINGS" ] && mv "$SETTINGS" "$OUT/settings.before"
+printf 'SETWINPOS 128 96\nSETSCREEN 1024 768 0\nSETMUTE 1\nVSYNC 0\n' > "$SETTINGS"
+start_game "$GAME" "$OUT/foehn.log"
+
+sleep 12
+logged 'samples: available' "antialiased pixel format"
+logged 'focus gained' "focus on start"
+expect new-game 'menu == 1 && page == 6' click 640 428
+expect level 'menu == 0' click 640 327
+sleep 12
+console debug
+console hax
+console ammo
+expect walk 'walked > 1' hold w 0.8
+gun_changes gun-key xdotool key 3 sleep 1.5
+mark
+gun_changes gun-wheel xdotool click 5 sleep 1.5
+logged 'message 20a' "wheel message"
+gun_changes fire xdotool mousedown 1 sleep 0.2
+xdotool mouseup 1 sleep 1
+mark
+expect look-right 'turned > 0.2' look 20 0 45
+logged 'message ff 0 14$' "raw mouse motion"
+expect look-up 'tilted > 0.1' look 0 -10 20
+look 0 10 20
+expect jump 'rose > 1' air space
+xdotool keyup space sleep 1
+expect pause 'menu == 1' hold Escape 0.1
+mark
+look 1 1 2
+logged 'mouse free' "mouse released in the menu"
+expect options 'page == 1' click 640 611
+click 282 520
+click 958 409
+shot rebind-ask
+xdotool key j sleep 0.5 mousemove 700 780 sleep 0.5
+shot rebind-done
+click 282 328
+mark
+click 742 226
+shot fullscreen
+logged 'window: size 1280x960' "fullscreen size"
+grep -qE 'SETSCREEN 1280 960 1' "$SETTINGS"
+result $? "fullscreen saved"
+grep -q 'SETK alt_k_jump 74' "$SETTINGS"
+result $? "jump bound to J in settings.conf"
+mark
+click 768 504
+shot windowed
+logged 'window: size 1024x768' "back to a 1024x768 window"
+hold Escape 0.1
+expect resume 'menu == 0' hold Escape 0.1
+expect jump-rebound 'rose > 1' air j
+xdotool keyup j sleep 1
+mark
+lose_focus
+sleep 1.5
+shot focus-lost
+logged 'focus lost' "focus lost"
+logged 'mouse free' "mouse released on focus loss"
+expect focus-back 'menu == 1' regain_focus
+expect back-to-game 'menu == 0' click 640 429
+mark
+tell attach
+logged 'gamepad: Foehn test pad' "gamepad plugged in"
+expect pad-look 'turned > 0.1' tell 'axis 2 25000'
+mark
+tell detach
+logged 'gamepad: none' "gamepad unplugged with the stick held"
+expect pad-gone 'turned == 0' sleep 0.5
+tell attach
+expect pad-walk 'walked > 1' tell 'axis 1 32000'
+tell 'axis 1 0'
+expect pad-jump 'rose > 1' tell 'button 3 1'
+tell 'button 3 0'
+sleep 1
+expect pad-crouch 'rose < -1' tell 'button 0 1'
+tell 'button 0 0'
+expect pad-start 'menu == 1' tell 'button 6 1'
+tell 'button 6 0'
+pad_pages "490 3" "550 4" "611 1" "672 21"
+pad_press 640 428 'menu == 0'
+result $? "pad-back: Back to game with the pad: $WORLD"
+gun_changes pad-fire tell 'axis 5 32000'
+tell 'axis 5 -32768' 'button 6 1' 'button 6 0'
+pad_press 640 733 'menu == 1'
+pad_press 502 549 'menu == 1 && page == 0 && substr(map, 1, 4) == "menu"'
+result $? "pad-end: End Game with the pad: $WORLD"
+pad_pages "428 6" "611 4" "672 1" "733 21"
+for PAGE in "490 15" "550 19"; do
+	pad_press 640 ${PAGE% *} "page == 6" && pad_press 640 327 "page == ${PAGE#* }"
+	result $? "pad-page-${PAGE#* }: opened behind the difficulty page with the pad: $WORLD"
+	shot pad-page-${PAGE#* }
+	pad_press 280 826 "page != ${PAGE#* }" && { until_world 1 "page == 0" || pad_press 280 826 "page == 0"; }
+	result $? "pad-title: back at the title with the pad: $WORLD"
+done
+pad_press 640 428 'page == 6'
+pad_press 640 327 'menu == 0 && game == 0 && map == "e1m1"'
+result $? "pad-new-game: a new game with the pad: $WORLD"
+shot pad-new-game
+stop_game
+result $CODE "exit status after a close request is $CODE"
+[ $FAILED = 0 ] && echo PASS || { echo FAIL; exit 1; }

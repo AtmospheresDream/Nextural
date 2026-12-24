@@ -3,6 +3,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 typedef struct mod_rec {
     char id[NX_VFS_MOD_ID_MAX + 1];
@@ -22,11 +23,12 @@ struct nx_vfs_index {
 
 static const char *const read_roots[] = {
     "assets/data", "assets/data3", "assets/data5", "maps", "music",
-    "sky", "mapskin", "scripts", "gamedata",
+    "sky", "mapskin", "scripts", "gamedata", "ui",
 };
 
 static const char *const reserved_tops[] = {
-    "assets", "music", "sky", "mapskin", "scripts", "gamedata", "save",
+    "assets", "music", "sky", "mapskin", "scripts", "gamedata", "ui", "save",
+    "mod.txt", "log.txt", "store.dat",
 };
 
 #define N_READ_ROOTS (sizeof read_roots / sizeof read_roots[0])
@@ -80,7 +82,12 @@ int nx_vfs__slot_ok(const nx_vfs_index *idx, int slot)
 static int under(const char *path, const char *root)
 {
     size_t n = strlen(root);
-    return strncmp(path, root, n) == 0 && (path[n] == '\0' || path[n] == '/');
+#ifdef _WIN32
+    int same = _strnicmp(path, root, n) == 0;
+#else
+    int same = strncmp(path, root, n) == 0;
+#endif
+    return same && (path[n] == '\0' || path[n] == '/');
 }
 
 static nx_vfs_err check_dir(const char *dir, char *out)
@@ -94,7 +101,7 @@ static nx_vfs_err check_dir(const char *dir, char *out)
     for (i = 0; i < sizeof reserved_tops / sizeof reserved_tops[0]; i++)
         if (strlen(reserved_tops[i]) == n && memcmp(out, reserved_tops[i], n) == 0)
             return NX_VFS_E_FOLDER;
-    return NX_VFS_OK;
+    return nx_vfs_path_normalize(dir, strlen(dir), NX_VFS_KEEP_CASE, out);
 }
 
 nx_vfs_err nx_vfs_index_add_mod(nx_vfs_index *idx, const char *mod_id,
@@ -243,9 +250,43 @@ static int cmp_entry(const void *pa, const void *pb)
     return strcmp(a->src, b->src);
 }
 
+static int misplaced(const char *vpath)
+{
+    const char *ext = strrchr(vpath, '.');
+    int wav = ext && strcmp(ext, ".wav") == 0, ogg = ext && strcmp(ext, ".ogg") == 0;
+
+    if (strncmp(vpath, "data3/", 6) == 0)
+        return !wav;
+    if (strncmp(vpath, "data5/", 6) == 0)
+        return !ogg;
+    return (wav || ogg) &&
+           (strncmp(vpath, "data/", 5) == 0 || strncmp(vpath, "custom/map_", 11) == 0);
+}
+
+int nx_vfs__stray(const nx_vfs_index *idx, int slot, const char *rel, int folder)
+{
+    char tmp[NX_VFS_PATH_MAX + 1];
+    const char *slash = strrchr(rel, '/'), *name = slash ? slash + 1 : rel, *root;
+    size_t i;
+    int skip;
+
+    if (!folder) {
+        const char *ext = strrchr(name, '.');
+        return nx_vfs_path_normalize(rel, strlen(rel), NX_VFS_FILE, tmp) == NX_VFS_OK &&
+               strcasecmp(ext, ".txt") != 0 && (slash || strcasecmp(ext, ".png") != 0);
+    }
+    if (name[0] == '.' || under(rel, "save"))
+        return 0;
+    for (i = 0; (root = nx_vfs__scan_root(idx, slot, i, &skip)) != NULL; i++)
+        if (under(rel, root))
+            return 0;
+    return 1;
+}
+
 void nx_vfs_index_finish(nx_vfs_index *idx, nx_vfs_log_fn log, void *ctx)
 {
     size_t i, o = 0;
+    const char *told = NULL;
 
     if (!idx)
         return;
@@ -269,6 +310,17 @@ void nx_vfs_index_finish(nx_vfs_index *idx, nx_vfs_log_fn log, void *ctx)
     }
     idx->n = o;
     idx->sorted = 1;
+    for (i = 0; i < o; i++) {
+        const nx_vfs_entry *e = &idx->e[i];
+        size_t folder;
+        if (e->loader_only || !misplaced(e->vpath))
+            continue;
+        folder = (size_t)(strrchr(e->vpath, '/') - e->vpath) + 1;
+        if (told && strncmp(told, e->vpath, folder) == 0 && !strchr(told + folder, '/'))
+            continue;
+        told = e->vpath;
+        nx_vfs__report(log, ctx, e->slot, e->src, strlen(e->src), NX_VFS_E_PLACE);
+    }
 }
 
 size_t nx_vfs_index_count(const nx_vfs_index *idx)
@@ -365,7 +417,7 @@ const char *nx_vfs__scan_root(const nx_vfs_index *idx, int slot, size_t i, int *
         if (under(d, read_roots[j]))
             *skip = 1;
     for (j = 0; j < m->ndirs; j++)
-        if (j != i && under(d, m->dirs[j].dir) && (strcmp(d, m->dirs[j].dir) != 0 || j < i))
+        if (j != i && under(d, m->dirs[j].dir) && (strlen(d) != strlen(m->dirs[j].dir) || j < i))
             *skip = 1;
     return d;
 }

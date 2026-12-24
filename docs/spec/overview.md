@@ -8,7 +8,7 @@ v1 has four features:
 
 1. **Campaigns and levels.** Mods add campaigns, episodes and maps, with their own music and level order, picked from an in-game MODS menu. Each campaign has its own saves.
 2. **Asset overrides.** Loose files in a mod replace packed game assets: textures, sounds, models, music and scripts.
-3. **Gameplay data.** Plain-text files change enemy, weapon, item, skill and player values.
+3. **Gameplay data.** Plain-text files change monster health, brute damage, skill profiles and the jump speed. Weapon and item values are not supported (gamedata.md "Not supported in v1").
 4. **Code mods.** Sandboxed Luau scripts react to game events and can use a `net` API for multiplayer. Mods never ship native code.
 
 ## Installed layout
@@ -41,13 +41,13 @@ If `wsteam_orig.dll` is missing, the loader still runs, and every Steam export r
 | Net | UDP transport, sessions, message schemas, sync helpers | net.md |
 | Hooks | Detours and game calls, all taken from the address table | hook-points.md |
 
-All of these run on the game's main thread. The loader starts no threads of its own. Network I/O is non-blocking and polled once per game frame.
+The loader starts one thread of its own: during a multiplayer session a reader empties the UDP socket (limits.md, “Reading the socket”). It never decodes a packet, enters Luau or calls the game. All other features run on the game's main thread, except the few detours the game also calls from its own worker threads (hook-points.md "Threads"), which follow the thread rules there. Received datagrams are handled once per game frame, and sending is non-blocking.
 
 ## Start-up sequence
 
 The game calls the proxy's `steamStart` on its main thread, early in start-up and outside the loader lock. The proxy then runs these steps in order.
 
-1. Open `mods/loader.log` (create `mods/` if needed). Log the Nextural version.
+1. Open `mods/loader.log` (create `mods/` if needed). Log the Nextural version. If the folder cannot be written, go on in **menu-only mode** with a message (saves-and-menu.md "Safe mode").
 2. Read the command line. If it contains `-nomods`: **vanilla mode**.
 3. Hash the game executable with SHA-256 and look it up in the built-in address tables. No match: vanilla mode, with a log line naming the hash.
 4. Verify every entry of the build's address table (hook-points.md "Verification"). If the menu hooks fail: vanilla mode.
@@ -74,7 +74,7 @@ The game calls the proxy's `steamStart` on its main thread, early in start-up an
 
 ## Failure policy
 
-- Vanilla and menu-only modes must play exactly like the game without Nextural: no save redirect, no file overrides, no gameplay changes, every Steam export forwarded. Menu-only mode adds only the MODS menu entry, so the player can enable mods.
+- Vanilla and menu-only modes must play exactly like the game without Nextural: no save redirect, no file overrides, no gameplay changes, every Steam export forwarded. Menu-only mode adds only the MODS menu entry, so the player can enable mods, and refuses a save that cannot be written, where the game alone would crash (saves-and-menu.md).
 - A loader error in menu-only mode removes the menu hooks and falls back to vanilla mode.
 - **After taint**, a loader error never clears taint. A failing feature turns itself off and logs; a failing mod is disabled and shown in the menu; the game keeps running where it safely can.
 - The loader never writes outside `mods/`, apart from the files the game itself writes (which may be redirected into `mods/`, never out of it).
@@ -105,4 +105,4 @@ The player's files and Steam account; process integrity; other mods' saves; the 
 - No mod can run native code. Luau is source-only and runs under the limits in sandbox.md.
 - Scripts never get sockets, DNS, HTTP, addresses, file writes (beyond `store` and `log`), or process control.
 - Multiplayer integrity comes from a keyed tag over every packet. v1 has no encryption, so traffic is readable on the path. That is accepted for v1.
-- The audit (sweeps and fuzzing of every surface above) must pass before any binary release. Until then, players must not load mods from people they don't trust.
+- The security review (sweeps and fuzzing of every surface above) is not finished. Until it is, players should only use mods from people they trust and play with people they trust.

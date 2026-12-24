@@ -1,0 +1,5 @@
+format = 1
+id = bad_stream
+title = bad_stream
+version = 1.0.0
+script = scripts/file::$DATA

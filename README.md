@@ -1,26 +1,132 @@
 # Nextural
 
-Nextural is an unofficial mod loader and modding SDK for **Zortch**. It adds:
+Nextural is an unofficial mod loader for **Zortch**. It puts a **MODS** button in the game's main menu. With it you can:
 
-- Mod folders with new campaigns, episodes and levels, picked from an in-game menu, each with its own saves.
-- Loose-file overrides for the game's textures, sounds, models, music and scripts.
-- Data files to tweak enemy, weapon and item stats.
-- Sandboxed [Luau](https://luau.org) scripting for game events, with a networking API for multiplayer mods. Scripts get no file, OS or raw network access.
+- play new campaigns and levels made by others, each with its own saves,
+- play the normal game, a campaign or a co-op mod together with friends,
+- change textures, sounds, music and the health of monsters, or write scripts of your own.
 
-With any mod active, Nextural blocks Steam achievements and stats. Unmodded play behaves exactly like the normal game.
+You need your own copy of Zortch. Nextural holds no files of the game, and your normal saves stay as they are.
 
-> **Status: pre-release, in development.** Nextural has not had its security audit yet. Don't load mods from people you don't trust. There will be no binary releases until the audit is done.
+> **The security review of Nextural is not finished. Only use mods from people you trust, and only play with people you trust.** [SECURITY.md](SECURITY.md) says what the loader protects you from and what not.
 
-## What this repository contains
+## Install
 
-This repository holds only Nextural's own code and documentation: the loader, the Luau SDK, the file-format docs and example mods. It contains no game files, game code or decompiled code. You need your own copy of Zortch.
+Get the archive for your computer from the [releases page](https://github.com/AtmospheresDream/Nextural/releases/latest) and unpack it anywhere. Close the game first.
+
+### Windows
+
+You need Windows 10 or newer.
+
+1. Unpack all of `nextural-1.0.0-windows.zip`. Do not start the installer from inside the ZIP file.
+2. Double-click `install.cmd`. It looks for the game in your Steam libraries. If it does not find it, it asks for the game's folder: in Steam, right-click Zortch and choose **Manage → Browse local files**, then drag that folder into the window and press Enter.
+3. Start the game in Steam as usual. **MODS** is at the bottom right of the main menu.
+
+Windows may warn about a file from the internet, because the files are not signed. `install.cmd` is a short text file, so you can read it first.
+
+By hand it is three steps in the game's folder, the one with `Zortch.exe`:
+
+1. Rename `wsteam.dll` to `wsteam_orig.dll`.
+2. Copy the `wsteam.dll` of Nextural there.
+3. Make a folder named `mods` there.
+
+### Linux, with Steam and Proton
+
+Unpack `nextural-1.0.0-linux.tar.gz`, open a terminal in its folder and run:
+
+```bash
+tools/nx-install install
+```
+
+If it does not find the game, name the folder: `tools/nx-install install "/path/to/Zortch"`. Then start the game in Steam as usual.
+
+### After an update or a repair of the game
+
+Steam's **Verify integrity of game files** puts the original `wsteam.dll` back. Run the installer again afterwards. Nextural 1.0 knows one version of the game, Steam build 17658549. With any other version it changes nothing, the game runs as normal, and there is no **MODS** button.
+
+## Your first campaign
+
+Outposts has nine levels in three episodes, about an hour of play. It is a download of its own, `nextural-1.0.0-outposts.zip`, on the [releases page](https://github.com/AtmospheresDream/Nextural/releases/latest).
+
+1. Unpack it into the `mods` folder in the game's folder, so that `mods/outposts/mod.txt` exists.
+2. Start the game and choose **MODS → Outposts → Enable**. Close the game and start it again.
+3. Choose **MODS → Campaigns → Outposts**. Pick an episode and a skill, then **New**.
+
+**Bottomless** is already there: the installer puts this campaign without an end into `mods`, and if you install by hand, copy it there from `examples/bottomless`. Switch it on under **MODS → Bottomless → Enable**, start the game again and choose **MODS → Campaigns → Bottomless → New** for floors that nobody has seen before, each harder than the last. **Continue** and **Slots** bring you back to your own floors. Bottomless was made on the last evening before 1.0 and has been played much less than the rest, so expect rough floors.
+
+## Play with mods
+
+- **Install a mod:** put its folder into `mods`, so that `mods/<name>/mod.txt` exists. If something is wrong with it, **MODS → Not loaded** names it and says what to do. `examples/hello_world` in the download is the smallest mod to try: it greets you in every map.
+- **Turn it on or off:** choose it under **MODS**, then **Enable** or **Disable**. A change always needs a restart of the game.
+- **Campaigns** are under **MODS → Campaigns**. **Continue** loads the newest save, **Slots** lists all of them. While you play, save and load with the game's own pause menu and quick save keys.
+- **Saves need the same mods.** After you add, remove or update a mod, older modded saves are refused, and the message names what is missing. Put the mods back as they were, or finish the campaign before you change them. If you want to load such a save anyway, add the line `allow_hash_mismatch = 1` to `mods/active.txt`. The game may then behave oddly.
+- **Two mods that change the same thing:** the one lower in the list wins. **Move up** and **Move down** on a mod's page change the order, **Conflicts** shows what it shares with others.
+- **Your normal saves** are not in the **Load Game** list while a mod is on. They are safe, and they are back once every mod is off and the game has been restarted.
+- **Achievements** and Steam statistics are off while a mod is on.
+- **Without mods for once:** start the game with the launch option `-nomods`.
+
+## Play with a friend
+
+The **Multiplayer** button is there while a mod is on, and everybody needs the same mods with the same versions. For a first try, everybody copies `examples/horde_coop`, waves of brutes for two or more players, into `mods`, enables it and restarts. `examples/hello_world` is enough for playing the normal game together.
+
+1. One of you hosts: **MODS → Multiplayer → Host → Start hosting → Copy join code**, then sends the code to the others, for example in a chat. The others can join while your game is in the background, but it stands still for all until its window is in front again.
+2. The others copy the code and choose **MODS → Multiplayer → Join → Paste → Join session**.
+3. The host goes back to the main menu and starts a map, or a campaign under **MODS → Campaigns**. The others come along.
+
+In your home network nothing else is needed. Over the internet the host's router must forward UDP port 27960 to the host's computer, and before **Start hosting** the host replaces the shown address with the public IPv4 address. The join code contains that address, so give it only to people you want to play with.
+
+The first player to reach the end of a map ends it for all, and the next one starts when the host presses fire. If the host dies, the map starts again for everybody. If another player dies, only that player starts again, next to the host. **End Game** takes a joined player out of the session, and **Join the last session again** on the Multiplayer page leads back in. Hosting again makes a new join code. The host can remove a player with **Kick**. The [multiplayer guide](docs/sdk/multiplayer.md#what-the-loader-already-shares) lists what is shared.
+
+## Play on Linux without Wine
+
+The Linux download also holds Foehn. It runs the unchanged game directly on Linux, with or without mods, and players in Foehn and in the normal game can join each other:
+
+```bash
+tools/play "/path/to/Zortch"
+```
+
+It needs an x86-64 computer with Linux 5.6 and glibc 2.34 or newer (Ubuntu 22.04, Debian 12, Fedora 35 or anything later), and these 32-bit libraries. If one is missing, `tools/play` names the package.
+
+| | Debian, Ubuntu | Arch | Fedora |
+|-|-|-|-|
+| C library | `libc6:i386` | `lib32-glibc` | `glibc.i686` |
+| SDL 2 | `libsdl2-2.0-0:i386` | `lib32-sdl2` | `SDL2.i686` |
+| OpenAL | `libopenal1:i386` | `lib32-openal` | `openal-soft.i686` |
+| OpenGL | `libgl1:i386` | `lib32-libglvnd` | `libglvnd-glx.i686` |
+| Graphics driver, Intel and AMD | `libglx-mesa0:i386` `libgl1-mesa-dri:i386` | `lib32-mesa` | `mesa-libGL.i686` |
+
+On Debian and Ubuntu, run `sudo dpkg --add-architecture i386 && sudo apt update` first if you have never installed a 32-bit package. Foehn has no Steam support, so there are no achievements and no overlay. On Linux 6.2 or newer it also fences the game off from your other files, [which helps but is not a sealed box](https://github.com/AtmospheresDream/Nextural/blob/main/foehn/README.md#what-the-game-can-reach). [More about Foehn](https://github.com/AtmospheresDream/Nextural/blob/main/foehn/README.md).
+
+## Remove it
+
+- Windows: double-click `uninstall.cmd`. By hand: delete `wsteam.dll` in the game's folder and rename `wsteam_orig.dll` to `wsteam.dll`.
+- Linux: `tools/nx-install uninstall`, with the game's folder behind it if you named it for the installation.
+
+The game is then as before. The folders `mods`, with your mods, and `modsaves`, with their saves, stay. Delete them if you do not want them.
+
+## What is known not to work
+
+- Nextural was tested in Wine and in Foehn. It has never been run on a real Windows computer.
+- Playing together was only tested with two players and with all games on one computer, never over a real network or the internet.
+- Together, these things are not shared: crates and glass that break, switches that react to shots, trains and lifts that run by themselves, and corpses. The other player's shots are not seen or heard. Another player has the body of an armed woman from the game's monsters, because the game has no model of its own hero.
+- A level can have at most 256 monsters when you play together.
+- At a screen shape of 4:3 the **MODS** button covers a part of the ammunition number in the pause menu.
+- Mods cannot replace the weapons in your hands, most monster models, or sprites.
+
+If something goes wrong, `mods/loader.log` and `mods/<name>/log.txt` say what happened, and [troubleshooting](docs/sdk/troubleshooting.md) explains the messages. If it looks like a fault in Nextural, [open an issue](https://github.com/AtmospheresDream/Nextural/issues) and add `loader.log`.
+
+## Make your own mod
+
+Start with the [SDK guide](docs/sdk/README.md). To build your first map, follow [Make a map](docs/sdk/make-a-map.md). The download holds the documents, the examples and three programs in `bin`: `nextural-check` finds mistakes in a mod, `nxmap` builds and measures maps, and `nextural-mcp` lets an AI agent such as Claude Code make a mod from a request in plain words. The [agent guide](docs/sdk/agents.md) says how to set it up. `examples/ember_station` is a template for a campaign. It has no maps, so it cannot be played as it is.
+
+To build Nextural itself, see [building](https://github.com/AtmospheresDream/Nextural/blob/main/docs/building.md).
 
 ## Not affiliated
 
-Nextural is a fan project. It isn't made, endorsed or supported by Zortch's developer. The name "Zortch" appears only to say which game it works with.
+Nextural is a fan project. It is not made, endorsed or supported by Zortch's developer. The name "Zortch" appears only to say which game it works with.
 
 ## Licence
 
-Nextural is released under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). It's free for personal, hobby, research and other noncommercial use. You may not sell it or use it commercially. Third-party components, such as Luau (MIT), keep their own licences.
+Nextural is released under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). It is free for personal, hobby, research and other noncommercial use. You may not sell it or use it commercially. Third-party components, such as Luau (MIT), keep their own licences, see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 Required Notice: Copyright (c) 2026 Atmosphere Studios

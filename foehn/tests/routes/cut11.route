@@ -1,0 +1,9 @@
+go -80 -128 976
+go -208 -128 912
+save
+key 33
+clear 6000 1
+key 32
+clear 6000 1
+key 35
+clear 6000 1

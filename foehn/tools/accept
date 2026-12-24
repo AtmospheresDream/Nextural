@@ -1,0 +1,21 @@
+#!/bin/bash
+set -eu
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+SMOKE=$(realpath "${Z:-.}")
+[ -x "$SMOKE/tools/smoke/nx-deploy" ] || { echo "usage: accept [criteria of the mod loader's tools/accept] (Z names the folder with the smoke harness, which is not part of this repository, FOEHN_DISPLAY and JOIN_DISPLAY two free displays)" >&2; exit 2; }
+make -s -C "$HERE" build/foehn
+RIG=$HERE/build/accept/$(basename "$SMOKE")
+BIN=$RIG/run/proton/files/bin
+mkdir -p "$BIN" "$RIG/run/shots"
+ln -sfn "$SMOKE/tools" "$RIG/tools"
+ln -sfn "$SMOKE/stub" "$RIG/stub"
+ln -sfn "$HERE/tools/as-wine" "$BIN/wine"
+ln -sfn /bin/true "$BIN/wineserver"
+for side in host join; do
+	mkdir -p "$RIG/run/rigs/$side"/{locks,pfx/dosdevices}
+	cp "$HERE/build/foehn" "$RIG/run/rigs/$side/pfx/Zortch.exe"
+done
+export Z=$RIG PFX=$RIG/run/rigs/host/pfx NXG=$RIG/run/rigs/host/nxgame LOCKS=$RIG/run/rigs/host/locks DISP=${FOEHN_DISPLAY:-:78}
+export PFX2=$RIG/run/rigs/join/pfx NXG2=$RIG/run/rigs/join/nxgame DISP2=${JOIN_DISPLAY:-:79}
+export ACCEPT_HOLD=1 SMOKE_CPUS=${SMOKE_CPUS:-0-$(($(nproc) - 1))}
+exec "$HERE/../tools/accept" "$@"

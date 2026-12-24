@@ -1,0 +1,708 @@
+#include "nx_loader.h"
+#include "nx_sha256.h"
+#include "nx_engine.h"
+#include "../vfs/nx_vfs.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <windows.h>
+
+#define PATH_W 1024
+
+enum {
+    M_CORE,
+    M_MODS,
+    M_VFS,
+    M_FILTER,
+    M_CAMPAIGN,
+    M_GAMEDATA,
+    M_ENGINE,
+    M_MENU,
+    M_LUAU,
+    M_NET,
+    M_COUNT
+};
+enum { LOCK_AT_MENU = 1, LOCK_AT_TICK, LOCK_AT_START };
+
+typedef struct det_rec {
+    nx_detour d;
+    int owner;
+    long idx;
+} det_rec;
+
+static nx_ctx g_ctx;
+static HANDLE g_log = INVALID_HANDLE_VALUE;
+static uint32_t g_log_bytes;
+static int g_log_full, g_started, g_stopped;
+static wchar_t g_game_dir[PATH_W], g_mods_dir[PATH_W], g_lock[PATH_W];
+static const nx_addr_table *g_tab;
+static uint8_t *g_ok, *g_hooked;
+static int g_lock_written, g_lock_released, g_lock_at;
+static det_rec g_det[NX_MAX_DETOURS];
+static size_t g_ndet;
+static int g_on[M_COUNT];
+static SRWLOCK g_rw = SRWLOCK_INIT, g_logl = SRWLOCK_INIT;
+static DWORD g_main_tid, g_tls = TLS_OUT_OF_INDEXES;
+
+static void on_tick(nx_regs *r);
+static void on_menu_tick(nx_regs *r);
+
+static const nx_hook_bind core_binds[] = {
+    {"frame.tick", NX_CONV_NOTIFY, NULL, (nx_fn)on_tick, NULL},
+    {"frame.menu_tick", NX_CONV_NOTIFY, NULL, (nx_fn)on_menu_tick, NULL},
+    {"ach.unlock", NX_CONV_NOOP, NULL, NULL, NULL},
+    {"ach.reset_all", NX_CONV_NOOP, NULL, NULL, NULL},
+};
+static const nx_module nx_mod_core = {"core", core_binds, 4, NULL, NULL, NULL};
+static nx_module engine = {"engine", NULL, 0, nx_engine_init, nx_engine_frame, nx_engine_shutdown};
+static const nx_module *const g_mods[M_COUNT] = {
+    &nx_mod_core,     &nx_mod_mods, &nx_mod_vfs,  &nx_mod_filter, &nx_mod_campaign,
+    &nx_mod_gamedata, &engine,      &nx_mod_menu, &nx_mod_luau,   &nx_mod_net};
+
+void nx_log(const char *fmt, ...)
+{
+    char buf[NX_LOG_LINE + 1];
+    va_list ap;
+    int n, i;
+    DWORD w, err;
+    if (g_log == INVALID_HANDLE_VALUE)
+        return;
+    err = GetLastError();
+    va_start(ap, fmt);
+    n = vsnprintf(buf, NX_LOG_LINE, fmt, ap);
+    va_end(ap);
+    if (n < 0)
+        return;
+    if (n >= NX_LOG_LINE)
+        n = NX_LOG_LINE - 1;
+    for (i = 0; i < n; i++)
+        if ((unsigned char)buf[i] < 0x20 || buf[i] == 0x7F)
+            buf[i] = '?';
+    buf[n++] = '\n';
+    AcquireSRWLockExclusive(&g_logl);
+    if (!g_log_full && g_log_bytes + (uint32_t)n > NX_LOG_MAX - 16) {
+        WriteFile(g_log, "log full\n", 9, &w, NULL);
+        g_log_full = 1;
+    } else if (!g_log_full && WriteFile(g_log, buf, (DWORD)n, &w, NULL)) {
+        g_log_bytes += w;
+    }
+    ReleaseSRWLockExclusive(&g_logl);
+    SetLastError(err);
+}
+
+int nx_main_thread(void)
+{
+    return g_main_tid != 0 && GetCurrentThreadId() == g_main_tid;
+}
+
+void nx_read_lock(void)
+{
+    DWORD err = GetLastError();
+    uintptr_t d = (uintptr_t)TlsGetValue(g_tls);
+    if (d == 0)
+        AcquireSRWLockShared(&g_rw);
+    TlsSetValue(g_tls, (void *)(d + 1));
+    SetLastError(err);
+}
+
+void nx_read_unlock(void)
+{
+    DWORD err = GetLastError();
+    uintptr_t d = (uintptr_t)TlsGetValue(g_tls);
+    if (d > 1) {
+        TlsSetValue(g_tls, (void *)(d - 1));
+    } else {
+        TlsSetValue(g_tls, NULL);
+        ReleaseSRWLockShared(&g_rw);
+    }
+    SetLastError(err);
+}
+
+void nx_write_lock(void) { AcquireSRWLockExclusive(&g_rw); }
+
+void nx_write_unlock(void) { ReleaseSRWLockExclusive(&g_rw); }
+
+static int mods_path(wchar_t *out, const wchar_t *name)
+{
+    if (wcslen(g_mods_dir) + wcslen(name) >= PATH_W)
+        return -1;
+    wcscpy(out, g_mods_dir);
+    wcscat(out, name);
+    return 0;
+}
+
+static int dirs_init(void)
+{
+    wchar_t *s;
+    DWORD n = GetModuleFileNameW(NULL, g_game_dir, PATH_W);
+    if (n == 0 || n >= PATH_W - 32)
+        return -1;
+    s = wcsrchr(g_game_dir, L'\\');
+    if (!s)
+        return -1;
+    s[1] = 0;
+    wcscpy(g_mods_dir, g_game_dir);
+    wcscat(g_mods_dir, L"mods\\");
+    if (mods_path(g_lock, L"startup.lock") != 0)
+        return -1;
+    g_ctx.game_dir = g_game_dir;
+    g_ctx.mods_dir = g_mods_dir;
+    CreateDirectoryW(g_mods_dir, NULL);
+    DWORD attrs = GetFileAttributesW(g_mods_dir);
+    return attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY) ||
+           (attrs & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+static int delete_file(const wchar_t *path)
+{
+    if (nx_vfs_unlinked(g_mods_dir, path))
+        return DeleteFileW(path);
+    SetLastError(ERROR_ACCESS_DENIED);
+    return 0;
+}
+
+static int log_open(void)
+{
+    wchar_t p[PATH_W];
+    if (mods_path(p, L"loader.log") != 0)
+        return -1;
+    if (!delete_file(p) && GetLastError() != ERROR_FILE_NOT_FOUND)
+        return -1;
+    g_log = CreateFileW(p, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL,
+                        NULL);
+    return g_log == INVALID_HANDLE_VALUE ? -1 : 0;
+}
+
+static int exe_hash(uint8_t out[32])
+{
+    static uint8_t buf[65536];
+    wchar_t path[PATH_W];
+    nx_sha256_ctx c;
+    HANDLE h;
+    DWORD n = 0;
+#ifdef NX_TEST_BUILD
+    n = GetEnvironmentVariableW(L"NXTEST_EXE", path, PATH_W);
+    if (n >= PATH_W)
+        n = 0;
+#endif
+    if (n == 0) {
+        n = GetModuleFileNameW(NULL, path, PATH_W);
+        if (n == 0 || n >= PATH_W)
+            return -1;
+    }
+    h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return -1;
+    nx_sha256_init(&c);
+    for (;;) {
+        DWORD got;
+        if (!ReadFile(h, buf, sizeof buf, &got, NULL)) {
+            CloseHandle(h);
+            return -1;
+        }
+        if (got == 0)
+            break;
+        nx_sha256_update(&c, buf, got);
+    }
+    CloseHandle(h);
+    nx_sha256_final(&c, out);
+    return 0;
+}
+
+static int write_lock(void)
+{
+    DWORD w;
+    int ok;
+    HANDLE h = CreateFileW(g_lock, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    ok = WriteFile(h, "nextural start-up\n", 18, &w, NULL) && w == 18 && FlushFileBuffers(h);
+    CloseHandle(h);
+    return ok;
+}
+
+static void release_lock(const char *where)
+{
+    if (!g_lock_written || g_lock_released)
+        return;
+    g_lock_released = 1;
+    if (delete_file(g_lock))
+        nx_log("start-up complete at %s: mods/startup.lock removed", where);
+    else
+        nx_log("error: could not remove mods/startup.lock (%lu)", GetLastError());
+}
+
+static void set_mode(nx_mode m, nx_reason why)
+{
+    nx_write_lock();
+    g_ctx.mode = m;
+    nx_write_unlock();
+    nx_log("mode %s: %s", nx_mode_name(m), nx_reason_text(why));
+}
+
+static int run_init(int mi)
+{
+    const nx_module *m = g_mods[mi];
+    int rc = m->init ? m->init(&g_ctx) : 0;
+    g_on[mi] = rc == 0;
+    if (rc != 0)
+        nx_log("%s: init failed (%d), feature off", m->name, rc);
+    return rc;
+}
+
+static void install_selected(int mi, nx_mode mode, const char *only)
+{
+    const nx_module *m = g_mods[mi];
+    size_t i;
+    for (i = 0; i < m->nbinds; i++) {
+        const nx_hook_bind *b = &m->binds[i];
+        const nx_addr_entry *e;
+        const char *why;
+        nx_fn h = b->handler, tramp = NULL;
+        nx_notify_fn nf = NULL;
+        long k;
+        if ((only && strcmp(b->id, only)) || !nx_bind_allowed(mode, b->id))
+            continue;
+        k = nx_addr_index(g_tab, b->id);
+        if (k < 0 || !g_ok[k]) {
+            nx_log("%s: hook %s missing, not installed", m->name, b->id);
+            continue;
+        }
+        e = &g_tab->entries[k];
+        if (!nx_bind_check(e, b->conv, b->custom, &why)) {
+            nx_log("%s: hook %s refused: %s", m->name, b->id, why);
+            continue;
+        }
+        if (g_hooked[k]) {
+            size_t j = 0;
+            while (j < g_ndet && (g_det[j].idx != k || !g_det[j].d.target))
+                ++j;
+            if (j < g_ndet && g_det[j].owner == mi)
+                continue;
+        }
+        if (g_hooked[k] || g_ndet == NX_MAX_DETOURS) {
+            nx_log("%s: hook %s refused: already hooked", m->name, b->id);
+            continue;
+        }
+        if (b->conv == NX_CONV_NOTIFY) {
+            nf = (nx_notify_fn)b->handler;
+            h = NULL;
+        } else if (b->conv == NX_CONV_NOOP) {
+            h = nx_thunk_noop((unsigned)nx_noop_pop(e));
+        } else if (b->conv == NX_CONV_CUSTOM) {
+            h = nx_thunk_custom(b->custom, b->handler);
+        }
+        if ((!h && !nf) || nx_detour_install(&g_det[g_ndet].d, (void *)(uintptr_t)e->addr, e->steal,
+                                             h, nf, b->orig ? b->orig : &tramp) != 0) {
+            nx_log("%s: hook %s install failed", m->name, b->id);
+            nx_write_lock();
+            g_ok[k] = 0;
+            nx_write_unlock();
+            continue;
+        }
+        g_det[g_ndet].owner = mi;
+        g_det[g_ndet].idx = k;
+        g_ndet++;
+        nx_write_lock();
+        g_hooked[k] = 1;
+        nx_write_unlock();
+        nx_log("%s: hook %s installed", m->name, b->id);
+    }
+}
+
+static void install_binds(int mi) { install_selected(mi, g_ctx.mode, NULL); }
+
+static int remove_binds(int mi)
+{
+    size_t i;
+    int rc = 0;
+    for (i = 0; i < g_ndet; i++) {
+        if (g_det[i].owner != mi || !g_det[i].d.target)
+            continue;
+        if (nx_detour_remove(&g_det[i].d) == 0) {
+            nx_write_lock();
+            g_hooked[g_det[i].idx] = 0;
+            nx_write_unlock();
+            nx_log("%s: hook %s removed", g_mods[mi]->name, g_tab->entries[g_det[i].idx].id);
+        } else {
+            nx_log("error: %s: hook %s could not be removed", g_mods[mi]->name,
+                   g_tab->entries[g_det[i].idx].id);
+            rc = -1;
+        }
+    }
+    return rc;
+}
+
+static void frame_all(int in_map)
+{
+    int mi;
+    for (mi = 0; mi < M_COUNT; mi++)
+        if (g_on[mi] && g_mods[mi]->frame && (mi != M_ENGINE || in_map == g_ctx.in_level))
+            g_mods[mi]->frame(&g_ctx, in_map);
+}
+
+static void on_tick(nx_regs *r)
+{
+    (void)r;
+    if (!nx_main_thread())
+        return;
+    if (g_lock_at == LOCK_AT_TICK)
+        release_lock("first map frame");
+    frame_all(1);
+}
+
+static void on_menu_tick(nx_regs *r)
+{
+    (void)r;
+    if (!nx_main_thread())
+        return;
+    frame_all(0);
+}
+
+void nx_menu_presented(void)
+{
+    if (nx_main_thread())
+        release_lock("first menu frame");
+}
+
+static void menu_only(nx_reason why)
+{
+    set_mode(NX_MODE_MENU_ONLY, why);
+    g_on[M_MENU] = 1;
+    install_binds(M_MENU);
+    if (run_init(M_MENU) == 0) {
+        install_binds(M_CAMPAIGN);
+        return;
+    }
+    if (remove_binds(M_MENU) == 0)
+        set_mode(NX_MODE_VANILLA, NX_R_ERROR);
+    else
+        nx_log("error: menu hooks still installed; menu-only with the menu off");
+}
+
+static int verify_table(void)
+{
+    size_t i;
+    uint8_t *ok = calloc(g_tab->n ? g_tab->n : 1, 1), *hooked = calloc(g_tab->n ? g_tab->n : 1, 1);
+    if (!ok || !hooked) {
+        free(ok);
+        free(hooked);
+        return -1;
+    }
+    nx_addr_verify(g_tab, nx_mem_hash, ok);
+    nx_write_lock();
+    g_ok = ok;
+    g_hooked = hooked;
+    nx_write_unlock();
+    for (i = 0; i < g_tab->n; i++)
+        nx_log("entry %s %s", g_tab->entries[i].id, g_ok[i] ? "verified" : "MISSING (check failed)");
+    return 0;
+}
+
+void nx_startup(void)
+{
+    uint8_t hash[32];
+    char hex[65];
+    nx_reason why;
+    int m, mi, nomods, read_only, menu_ok = 0, core_ok = 0, lock_present = 0;
+    if (g_started)
+        return;
+    g_started = 1;
+    g_main_tid = GetCurrentThreadId();
+    g_tls = TlsAlloc();
+    g_ctx.mode = NX_MODE_VANILLA;
+    read_only = dirs_init();
+    if (read_only < 0)
+        return;
+    read_only = read_only || log_open() != 0;
+    nx_log("Nextural %s", NX_VERSION);
+    if (g_tls == TLS_OUT_OF_INDEXES)
+        return;
+    nomods = nx_cmdline_has_nomods((const uint16_t *)GetCommandLineW());
+    if (!nomods) {
+        if (exe_hash(hash) != 0) {
+            set_mode(NX_MODE_VANILLA, NX_R_ERROR);
+            nx_log("error: cannot read the game executable");
+            return;
+        }
+        nx_sha256_hex(hash, hex);
+        g_tab = nx_addr_find(nx_addr_tables, nx_addr_ntables, hash);
+        nx_log("game executable sha256 %s", hex);
+        if (g_tab) {
+            nx_log("address table %s, build %u, %u entries", g_tab->name, (unsigned)g_tab->build,
+                   (unsigned)g_tab->n);
+            if (verify_table() != 0) {
+                set_mode(NX_MODE_VANILLA, NX_R_ERROR);
+                return;
+            }
+            menu_ok = nx_addr_menu_ok(g_tab, g_ok);
+            core_ok = nx_addr_core_ok(g_tab, g_ok);
+            lock_present = GetFileAttributesW(g_lock) != INVALID_FILE_ATTRIBUTES;
+        }
+    }
+    m = nx_decide_early(nomods, g_tab != NULL, menu_ok, lock_present, core_ok, &why);
+    if (m == NX_MODE_VANILLA) {
+        set_mode(NX_MODE_VANILLA, why);
+        return;
+    }
+    g_ctx.table = g_tab;
+    g_ctx.build = g_tab->build;
+    g_ctx.ach_hooks_missing = !nx_hook_ok("ach.unlock") || !nx_hook_ok("ach.reset_all");
+    if (m == NX_MODE_MENU_ONLY) {
+        if (why == NX_R_SAFE_MODE) {
+            g_ctx.safe_mode = 1;
+            g_ctx.notice = NX_MSG_SAFE_MODE;
+            if (!delete_file(g_lock))
+                nx_log("error: could not delete mods/startup.lock (%lu)", GetLastError());
+        } else {
+            g_ctx.unsupported = 1;
+            g_ctx.notice = NX_MSG_UNSUPPORTED;
+        }
+        nx_log("notice: %s", g_ctx.notice);
+        run_init(M_MODS);
+        menu_only(why);
+        return;
+    }
+    if (run_init(M_MODS) != 0 && !read_only) {
+        set_mode(NX_MODE_VANILLA, NX_R_ERROR);
+        return;
+    }
+    nx_log("enabled mods: %u", g_ctx.enabled_mods);
+    g_lock_written = g_ctx.enabled_mods && !read_only ? write_lock() : 0;
+    if (nx_decide_late(g_ctx.enabled_mods, g_lock_written, &why) == NX_MODE_MENU_ONLY) {
+        if (read_only || why == NX_R_LOCK_FAILED) {
+            g_ctx.notice = NX_MSG_READ_ONLY;
+            nx_log("notice: %s", g_ctx.notice);
+        }
+        menu_only(why);
+        return;
+    }
+    static const char *const critical[] = {"save.path", "fs.open_read", "map.load_begin"};
+    for (size_t i = 0; i < sizeof critical / sizeof critical[0]; ++i) {
+        long k = nx_addr_index(g_tab, critical[i]);
+        for (mi = M_MODS; k >= 0 && !g_hooked[k] && mi < M_COUNT; ++mi)
+            install_selected(mi, NX_MODE_MODDED, critical[i]);
+        if (k < 0 || !g_hooked[k]) {
+            for (mi = M_MODS; mi < M_COUNT; ++mi)
+                remove_binds(mi);
+            release_lock("core hook unavailable");
+            g_ctx.unsupported = 1;
+            g_ctx.notice = NX_MSG_UNSUPPORTED;
+            menu_only(NX_R_CORE_HOOKS);
+            return;
+        }
+    }
+    g_ctx.tainted = 1;
+    set_mode(NX_MODE_MODDED, why);
+    engine.binds = nx_engine_binds;
+    engine.nbinds = nx_engine_nbinds;
+    g_on[M_ENGINE] = nx_engine_init(&g_ctx) != 0;
+    run_init(M_VFS);
+    run_init(M_FILTER);
+    run_init(M_CAMPAIGN);
+    run_init(M_GAMEDATA);
+    g_on[M_CORE] = g_on[M_MENU] = g_on[M_LUAU] = g_on[M_NET] = 1;
+    for (mi = 0; mi < M_COUNT; mi++)
+        if (g_on[mi])
+            install_binds(mi);
+    g_lock_at =
+        nx_hook_ok("menu.frame") && g_hooked[nx_addr_index(g_tab, "menu.frame")]   ? LOCK_AT_MENU
+        : nx_hook_ok("frame.tick") && g_hooked[nx_addr_index(g_tab, "frame.tick")] ? LOCK_AT_TICK
+                                                                                   : LOCK_AT_START;
+    g_ctx.ach_hooks_missing = !nx_hook_ok("ach.unlock") || !nx_hook_ok("ach.reset_all");
+    if (g_ctx.ach_hooks_missing)
+        nx_log("note: achievement hooks missing; the game may show unlock pop-ups that do nothing");
+    for (mi = M_MENU; mi <= M_NET; mi++)
+        if (run_init(mi) != 0)
+            remove_binds(mi);
+    if (!g_on[M_MENU])
+        g_lock_at = nx_hook_ok("frame.tick") ? LOCK_AT_TICK : LOCK_AT_START;
+    if (g_lock_at == LOCK_AT_START)
+        release_lock("end of start-up (no frame hook)");
+}
+
+void nx_shutdown(void)
+{
+    int mi;
+    if (g_stopped)
+        return;
+    g_stopped = 1;
+    for (mi = M_COUNT - 1; mi >= 0; mi--)
+        if (g_on[mi] && g_mods[mi]->shutdown)
+            g_mods[mi]->shutdown(&g_ctx);
+    memset(g_on, 0, sizeof g_on);
+    nx_log("shutdown");
+}
+
+int nx_tainted(void)
+{
+    return g_ctx.tainted;
+}
+
+int nx_test_running(void) { return g_ctx.test_run; }
+
+int nx_hook_ok(const char *id)
+{
+    long k;
+    int r;
+    nx_read_lock();
+    k = nx_addr_index(g_tab, id);
+    r = k >= 0 && g_ok && g_ok[k];
+    nx_read_unlock();
+    return r;
+}
+
+uint32_t nx_addr_of(const char *id)
+{
+    long k;
+    uint32_t a;
+    nx_read_lock();
+    k = nx_addr_index(g_tab, id);
+    a = k >= 0 && g_ok && g_ok[k] ? g_tab->entries[k].addr : 0;
+    nx_read_unlock();
+    return a;
+}
+
+int nx_game_call(const char *id, const uint32_t *args, unsigned n, uint64_t *ret)
+{
+    const nx_addr_entry *e = NULL;
+    const char *why = NULL;
+    uint64_t r;
+    long k;
+    nx_read_lock();
+    k = nx_addr_index(g_tab, id);
+    if (g_ctx.mode != NX_MODE_VANILLA && k >= 0 && g_ok && g_ok[k] && (!n || args))
+        e = &g_tab->entries[k];
+    nx_read_unlock();
+    if (!e)
+        return -1;
+    if (!nx_call_check(e, n, &why)) {
+        nx_log("call %s refused: %s", id, why);
+        return -1;
+    }
+    r = nx_call_raw((nx_fn)(uintptr_t)e->addr, nx_call_regs((nx_conv)e->conv, n), args, n);
+    if (ret)
+        *ret = r;
+    return 0;
+}
+
+int nx_call_special(const char *id, const char *convention, const uint32_t *args, unsigned n,
+                    uint32_t *ret)
+{
+    long i = nx_addr_index(g_tab, id);
+    const nx_addr_entry *e;
+    uint32_t value;
+    if (!nx_main_thread() || !args || !n || i < 0 || !nx_hook_ok(id))
+        return 0;
+    e = &g_tab->entries[i];
+    if (e->kind != NX_K_CALL || e->conv != NX_CONV_CUSTOM || !e->custom ||
+        strcmp(e->custom, convention))
+        return 0;
+    if (!strcmp(convention, "ecx=len,pop=0") && n == 4 && e->arg_bytes == 12)
+        value = (uint32_t)nx_call_raw((nx_fn)(uintptr_t)e->addr, 1, args, n);
+    else if ((!strcmp(convention, "eax=level") || !strcmp(convention, "eax=slot")) && n == 1 &&
+             !e->arg_bytes) {
+        typedef void(__attribute__((regparm(1))) * eax_call)(uint32_t);
+        ((eax_call)(uintptr_t)e->addr)(args[0]);
+        value = 0;
+    } else
+        return 0;
+    if (ret)
+        *ret = value;
+    return 1;
+}
+
+void *nx_game_buffer(const void *data, uint32_t len)
+{
+    uint32_t a[1];
+    uint64_t r = 0;
+    uint8_t *p;
+    if ((len && !data) || len >= 0x7FFFFFFFu)
+        return NULL;
+    a[0] = len + 1;
+    if (nx_game_call("crt.malloc", a, 1, &r) != 0 || (uint32_t)r == 0)
+        return NULL;
+    p = (uint8_t *)(uintptr_t)(uint32_t)r;
+    if (len)
+        memcpy(p, data, len);
+    p[len] = 0;
+    return p;
+}
+
+static void put32(uint8_t *p, uint32_t v)
+{
+    memcpy(p, &v, 4);
+}
+
+long nx_gstr_read(const void *str, char *out, size_t cap)
+{
+    const uint8_t *o = str, *src;
+    uint32_t len, heap;
+    int k;
+    if (!out || cap == 0)
+        return -1;
+    out[0] = 0;
+    if (!o || !nx_mem_readable(o, NX_GSTR_SIZE))
+        return -1;
+    k = nx_gstr_view(o, &len, &heap);
+    if (k < 0 || (uint64_t)len + 1 > cap)
+        return -1;
+    src = k == 0 ? o + 4 : (const uint8_t *)(uintptr_t)heap;
+    if (k == 1 && len && !nx_mem_readable(src, len))
+        return -1;
+    memcpy(out, src, len);
+    out[len] = 0;
+    return (long)len;
+}
+
+int nx_gstr_make(void *str, const char *s, uint32_t len)
+{
+    uint8_t *o = str;
+    void *heap;
+    if (!o)
+        return -1;
+    memset(o, 0, NX_GSTR_SIZE);
+    put32(o + 24, NX_GSTR_INLINE);
+    if (len && !s)
+        return -1;
+    if (len <= NX_GSTR_INLINE) {
+        if (len)
+            memcpy(o + 4, s, len);
+    } else {
+        heap = nx_game_buffer(s, len);
+        if (!heap)
+            return -1;
+        put32(o + 4, (uint32_t)(uintptr_t)heap);
+        put32(o + 24, len);
+    }
+    put32(o + 20, len);
+    return 0;
+}
+
+void nx_gstr_free(void *str)
+{
+    uint8_t *o = str;
+    uint32_t len, heap, a[1];
+    if (!o || !nx_mem_readable(o, NX_GSTR_SIZE))
+        return;
+    if (nx_gstr_view(o, &len, &heap) == 1) {
+        a[0] = heap;
+        nx_game_call("crt.free", a, 1, NULL);
+    }
+    memset(o, 0, NX_GSTR_SIZE);
+    put32(o + 24, NX_GSTR_INLINE);
+}
+
+uint32_t nx_str28_call(nx_fn orig, uint32_t *size_out, const void *str)
+{
+    uint64_t r;
+    if (!orig || !str)
+        return 0;
+    r = nx_call_str28_raw(orig, size_out, str);
+    if ((uint32_t)(r >> 32) != 0)
+        nx_log("error: game string call left %u stack bytes", (unsigned)(uint32_t)(r >> 32));
+    return (uint32_t)r;
+}

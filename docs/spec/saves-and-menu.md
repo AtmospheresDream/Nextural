@@ -8,15 +8,25 @@ Rule: **whenever the process is tainted, the loader redirects every game write a
 
 | Active campaign | Redirect target |
 |-|-|
-| A mod campaign `M:C` | `mods/M/save/C/` |
-| None (base-game maps while tainted) | `mods/_tainted/save/` |
+| A mod campaign `M:C` | `modsaves/M/C/` |
+| None (base-game maps while tainted) | `modsaves/_tainted/` |
 
 - Redirected: the `save/` prefix, the temporary save, the global progress file, and `demo/`. The file names inside the target stay the game's own.
-- Reads are redirected the same way, so a tainted process never reads vanilla saves or progress either. The game sees an empty save list the first time a campaign runs.
+- Reads are redirected the same way, so a tainted process never reads vanilla saves. The one exception is the progress file: the game reads its own before it loads the loader. At start-up the loader therefore adds the furthest level and the records of the campaign levels from `modsaves/_tainted/globsave.save` to what the game has read, the better value of each. Levels opened in the normal game stay open with mods on, and levels opened with mods on are open again after a restart with mods on. Nothing goes back into the normal game's file.
 - With no mod active there is no redirect and no extra file. Vanilla saves are never touched.
 - Target folders are created on first write. A redirected path that would leave the target folder is refused (vfs.md path rules apply to the game's file name too).
 
 This keeps modded saves out of Steam Cloud, keeps vanilla progress away from modded play, and keeps each campaign's slots apart.
+
+### The game's save list
+
+The Save and Load pages do not read the folder. They show arrays of nine entries that the game fills when it starts and again after each save: `save.titles` holds `empty` or the map title and level time, `save.notes` holds the date and skill, and the bytes at `save.used` say which slots have a save. The Load page does nothing for a slot whose byte is 0. Without help, a campaign would therefore show the slots of the last folder that was listed, and offer to overwrite a save that is not in its own folder.
+
+The loader fills all three from the current redirect target at every `map.load_begin`, which includes the scene behind the main menu. It reads the first 256 bytes of each `slotN.sav`: a save starts with the two texts, with `<desc>` between them and a zero byte after them. It also sets `save.picture` to -1. The pages keep one slot picture and read `slotN.png` only when the pointer is over a slot with another number, so a slot would otherwise keep the picture of the last campaign. The addresses and this layout were found by watching the running game's files and memory. No game code was read for them.
+
+A slot button has room for 13 letters beside the level time, less than the end screen has in a wide window. While the game writes a save, the loader therefore gives it a title of at most 13 letters, ending in `...` when it was cut, and puts the longer one back afterwards.
+
+With a mod enabled, saves made in the normal game are not listed, because the normal episodes then save to `modsaves/_tainted/`. They are listed again as soon as no mod is enabled.
 
 ## Sidecar files
 
@@ -34,13 +44,20 @@ Every slot save written while tainted gets two loader files next to it:
   ```
 
 - `slotN.mst`, the Luau store snapshot of every mod with a store, in the store format below with one block per mod.
+- `slotN.gdb`, the gamedata skill baseline for the slot, written by the gamedata module. See [gamedata](gamedata.md).
 
-Both are written to a temporary name and renamed into place after the game's save write succeeds.
+All are written to a temporary name and renamed into place after the game's save write succeeds.
 
 Loading a slot:
 
-- If `slotN.mod` is missing or unreadable, or its `modset` differs from the running mod-set hash, the menu shows "Mods changed since this save" and refuses the load. `allow_hash_mismatch = 1` in `active.txt` turns the refusal into a warning.
-- After the game's load succeeds, each mod's store is replaced by its block from `slotN.mst` (a missing block means an empty store), then the `load(slot)` event fires.
+- If `slotN.mod` is missing or unreadable, or its `modset` differs from the running mod-set hash, the load is refused. The message starts with "Mods changed since this save:" and names the mods that are missing or additional, taken from the `mod` lines, or says that the file has no record or that only files differ. It stands on the page where the player chose the slot, on the game's own Load page and in `loader.log`. `allow_hash_mismatch = 1` in `active.txt` turns the refusal into a warning.
+- When the game has loaded the saved map, and before scripts get `map_start`, look up each mod in `slotN.mst`. A valid block replaces that mod's current store. A missing block means an empty store. If the block is present but corrupt, keep the current store and log a warning for that mod. Other mods can still load their valid blocks.
+- If the snapshot framing is corrupt, block membership cannot be established. Keep the current stores and log a warning.
+- Fire `load(slot)` after the load has succeeded, which is after `map_start`.
+
+**New** starts with an empty store for the campaign's mod. A global store is kept. The same holds for every other way into a campaign from outside it that does not load a save, such as the game's own Custom Map list. A player who joined a session keeps his store.
+
+Before the game writes a save, the loader opens the slot and the temporary save for writing. If one cannot be written, the save is refused with a message, because the game would crash on it. The same holds in menu-only mode for the game's own save folder. The picture of a refused save goes nowhere, so the picture of an older save in that slot stays, and the game's own "Game saved" line does not appear. Any other file that the game cannot open for writing is written to nowhere, because the game does not check.
 
 ## Store files
 
@@ -48,8 +65,8 @@ Each mod has one store per context. The context is the active campaign's id for 
 
 | Context | File |
 |-|-|
-| Campaign `C` of the mod's own | `mods/<id>/save/C/store.dat` |
-| `_global` | `mods/<id>/store.dat` |
+| Campaign `C` of the mod's own | `modsaves/<id>/C/store.dat` |
+| `_global` | `modsaves/<id>/store.dat` |
 
 The live store is written at map end, after a save, and at exit, always to a temporary file that is then renamed over the old one.
 
@@ -73,15 +90,15 @@ value:
 
 A `.mst` file is a sequence of blocks: `u8 idlen, id, u32 bodylen, body`, where body is one store in the format above.
 
-Reading validates every length against the bytes left before using it. Any error makes that store start empty; the bad file is renamed to `store.bad` and the mod gets a log line.
+Reading validates every length against the bytes left before using it. A missing `store.dat` starts the mod with an empty store. If an existing `store.dat` fails to decode, log a warning, start the mod with an empty store and rename the original to `store.dat.bad`, replacing any older backup of that name. If the rename fails, report the failure and suspend writes to this store path until the original has been preserved.
 
 ## The MODS menu
 
 A new **MODS** entry on the main menu (hook-points.md `menu.main_build`). Its screens are drawn with the game's own menu art and fonts through the game's draw calls, and use the game's menu input.
 
-1. **Mod list.** Every mod found in `mods/`, with enabled state, title, version, and a status mark (ok, warning, disabled with a reason). Controls: enable, disable, move up, move down, open detail.
-2. **Detail.** Title, author, version, description, scope, net use, error messages with line numbers, conflict count, "replaces base map" flag, runtime disable reason.
-3. **Campaigns.** One entry per campaign of the enabled mods. For each: New (pick an episode and skill), Continue (the newest slot in that campaign's save folder), and the slot list.
+1. **Mod list.** Every mod found in `mods/`, with enabled state, title, version, and a mark for a warning or an error. **Not loaded** lists files and folders in `mods/` that are no mod, with what to do. The MODS button is on the main menu and on the page after a finished episode, also when no mod is found.
+2. **Detail.** Title, author, version, description, scope, net use, error messages with line numbers, a **Conflicts** page that names the winner of each file and key, "replaces a map of the game" flag, why the script was stopped or the mod disabled. Controls: enable, disable, move up, move down.
+3. **Campaigns.** One entry per campaign of the enabled mods. For each: New (pick an episode and skill), Continue (the newest slot in that campaign's save folder), and the slot list with level, date and skill. New, Continue and a slot ask first when a game is running. The page names a map without files.
 4. **Host and Join** (net.md "Sessions").
 
 Changes to the enabled set or order write `active.txt` and `loadorder.txt` and show "Restart to apply". The loader never reloads mods in a running process in v1, because assets, gameplay data and Luau states are built at start-up.
@@ -91,5 +108,6 @@ Menu text from mods is shown only after replacing control and non-ASCII characte
 ## Safe mode
 
 - `-nomods` on the command line: vanilla mode (overview.md "Modes"). No hooks, no MODS entry.
-- Crash safe mode: if `mods/startup.lock` exists at start, the previous start crashed between writing the lock and the first main-menu frame. The loader deletes the lock and starts in menu-only mode. The MODS entry shows "Mods were turned off because the game crashed while loading them." The mod list works, so the player can disable the bad mod and restart.
+- Crash safe mode: if `mods/startup.lock` exists at start, the previous start crashed between writing the lock and the first main-menu frame. The loader deletes the lock and starts in menu-only mode. The main menu and the MODS list show "The game crashed while loading mods, so they are off now. Mods marked [on] load again next time." The mod list works, so the player can disable the bad mod and restart.
+- Read-only `mods/` folder: menu-only mode with "Mods are off: the mods folder cannot be written. Allow writing, or close the other running game."
 - In both cases no mod content loads, nothing is tainted, and achievements work as normal.

@@ -1,0 +1,246 @@
+#!/usr/bin/env bash
+set -uo pipefail
+export LC_ALL=C
+root=$(cd -- "$(dirname -- "$0")/.." && pwd -P) || exit 1
+tests=$root/tests/accept
+[[ -n ${Z:-} ]] || { echo "tools/accept: Z must name the folder of the test harness, which is not part of this repository" >&2; exit 2; }
+export Z
+deploy=$Z/tools/smoke/nx-deploy
+game=${NXG:-$Z/run/nxgame}
+export SMOKE_EXTRA_SUITES=$tests/suites.sh
+export NX=$root
+declare -A selected=()
+criteria=(1 2 3 4 5 6 7 8 9 10 gamedata)
+for arg in "$@"; do
+    case $arg in
+        -k) ;;
+        -h|--help) echo 'Usage: tools/accept [-k] [1..10 | gamedata ...]'; exit 0 ;;
+        1|2|3|4|5|6|7|8|9|10|gamedata) selected[$arg]=1 ;;
+        *) printf 'Unknown criterion %s (use 1 through 10 or gamedata)\n' "$arg" >&2; exit 64 ;;
+    esac
+done
+if (("${#selected[@]}" == 0)); then
+    for arg in "${criteria[@]}"; do selected[$arg]=1; done
+fi
+build=$root/build/accept
+mkdir -p "$build" || exit 1
+run=$(mktemp -d "$build/run.XXXXXXXX") || exit 1
+summary=$run/summary.txt
+: > "$summary" && ln -sfn "${run##*/}/summary.txt" "$build/summary.txt" || exit 1
+source "$tests/fixtures.sh"
+source "$tests/checks.sh"
+source "$tests/pair.sh"
+failed=0
+stopped=
+seeded=0
+infra=
+export ACCEPT_SENDER=$run/udpfuzz
+port_of=${DISP:-:77}
+export ACCEPT_PORT=$((28000+${port_of#:}))
+export ACCEPT_UDP=${selected[8]:-0}
+export ACCEPT_CAPTURE=${selected[gamedata]:-0}
+export ACCEPT_SLOTXML=$run/slotxml
+export ACCEPT_TOOLS=$root/build
+targets=(build/win32/loader/wsteam.dll)
+[[ ${selected[8]:-0} == 0 ]] || targets+=(build/accept/flood)
+[[ ${selected[9]:-0} == 0 ]] || targets+=(build/win32/accept/exports.exe build/win32/loader/fake_orig.dll)
+if ! nice -n 10 make -C "$root" -j2 "${targets[@]}" > "$run/build.txt" 2>&1; then
+    infra="build failed (see $run/build.txt)"
+fi
+capture_error=
+if [[ $ACCEPT_CAPTURE == 1 ]] && ! "${CC_HOST:-cc}" -std=c11 -O2 -Wall -Wextra -Werror "$tests/slotxml.c" -o "$ACCEPT_SLOTXML" > "$run/slot-cc.txt" 2>&1; then
+    capture_error="host cc failed (see $run/slot-cc.txt)"
+    ACCEPT_CAPTURE=0
+fi
+udp_error=
+if [[ $ACCEPT_UDP == 1 ]] && ! "${CC_HOST:-cc}" -std=c11 -O2 -Wall -Wextra -Werror "$tests/udpfuzz.c" -o "$ACCEPT_SENDER" > "$run/cc.txt" 2>&1; then
+    udp_error="host cc failed (see $run/cc.txt)"
+    ACCEPT_UDP=0
+fi
+export ACCEPT_CLIP=$run/clip
+clip_error=
+if [[ -n ${selected[7]:-}${selected[8]:-} ]] && ! "${CC_HOST:-cc}" -std=c11 -O2 -Wall -Wextra -Werror "$tests/clip.c" -o "$ACCEPT_CLIP" -lX11 > "$run/clip-cc.txt" 2>&1; then
+    clip_error="host cc failed (see $run/clip-cc.txt)"
+fi
+
+report() {
+    local status=$1 reason=$2
+    if [[ $group == ember && $status == FAIL && -s $out/loader.log && $reason != *episode.find_level* ]]; then
+        local lookup
+        lookup=$(grep -F 'episode.find_level map=ember_station__ember_a result=' "$out/loader.log" | tail -1)
+        reason+="; ${lookup:-no episode.find_level result}"
+    fi
+    [[ $status == PASS ]] || failed=1
+    printf '%s %s %s %s [%s]\n' "$status" "$criterion" "$case_name" "${reason//$'\n'/ }" "$case_dir" | tee -a "$summary"
+}
+
+run_deploy() {
+    local label=$1 start=$SECONDS attempt=0 gaming=0 rc log
+    shift
+    while :; do
+        attempt=$((attempt+1))
+        local name="nx-${run##*/}-$group-$label-$attempt"
+        out="$Z/run/shots/$name"
+        log="$case_dir/$label-$attempt.txt"
+        printf '%s\n' "$out" >> "$case_dir/evidence-paths.txt"
+        "$deploy" -d "$root/build/win32/loader/wsteam.dll" -n "$name" "$@" > "$log" 2>&1
+        rc=$?
+        case $rc in
+            0) return 0 ;;
+            5)
+                if ((++gaming < 4)); then
+                    attempt=$((attempt-1))
+                    sleep 20 || return 1
+                    continue
+                fi
+                stopped="a game is being played on this computer (nx-deploy exit 5), stopped"; return 5 ;;
+            3)
+                if [[ -f $out/result.json ]]; then
+                    trouble=$(jq -r '(.result + " " + .reason)' "$out/result.json") || trouble="invalid result.json"
+                    [[ $trouble == 'harness only '*' GiB available' ]] || return 1
+                    trouble=
+                fi
+                if ((SECONDS-start+30 > 1800)); then
+                    trouble="nx-deploy exit 3 persisted for the 30-minute retry window, see $log"
+                    return 3
+                fi
+                sleep 30 || return 1 ;;
+            *) [[ -s $out/loader.log ]] || ((attempt >= 3)) || continue
+               trouble="nx-deploy exit $rc, see $log"
+               if [[ -s $out/result.json ]]; then trouble+=" ($(jq -r '.result + " " + .reason' "$out/result.json"))"; fi
+               return 1 ;;
+        esac
+    done
+}
+
+snapshot() {
+    local file path
+    if [[ -e $stage/.accept-run ]]; then
+        [[ -f $game/mods/.accept-run && $(<"$game/mods/.accept-run") == "$(<"$stage/.accept-run")" ]] || return 1
+    fi
+    mkdir -p "$case_dir/mods" || return 1
+    for file in "$game"/mods/{active.txt,conflicts.log,schema.txt} "$game"/mods/*/log.txt; do
+        [[ -f $file && ! -L $file ]] || continue
+        path=${file#"$game/mods/"}
+        mkdir -p "$(dirname "$case_dir/mods/$path")" && cp -- "$file" "$case_dir/mods/$path" || return 1
+    done
+    if [[ $group == ember ]]; then
+        (cd "$game" || exit 1
+         shopt -s nullglob globstar
+         for path in save/**/* modsaves/**/* tempsave.sav; do
+             [[ -f $path ]] && printf '%s\t%s\n' "$path" "$(stat -c %s "$path")"
+         done
+         exit 0) > "$case_dir/save-files.txt" || return 1
+        for file in "$game"/modsaves/ember_station/ember/slot0.*; do
+            [[ -f $file ]] || continue
+            cp --reflink=auto -- "$file" "$case_dir/" || return 1
+        done
+    fi
+    if [[ -e $stage/.accept-run ]]; then
+        [[ -f $game/mods/.accept-run && $(<"$game/mods/.accept-run") == "$(<"$stage/.accept-run")" ]] || return 1
+    fi
+    return 0
+}
+
+drive() {
+    local group=$1 suite=$2
+    shift 2
+    local pairs=() pair criterion case_name
+    for pair in "$@"; do
+        criterion=${pair%/*}
+        [[ ${selected[$criterion]:-0} == 1 ]] && pairs+=("$pair")
+    done
+    ((${#pairs[@]})) || return 0
+    local case_dir="$run/$group" stage="$run/$group/input" out= trouble= fixture_error= status=FAIL
+    local extra=() guard_mods=(accept_probe) rc
+    mkdir -p "$case_dir" || exit 1
+    case $group in
+        bypass_flag) extra+=(-a -nomods) ;;
+        bypass_lock) extra+=(-l) ;;
+        guards)
+            [[ ${selected[5]:-0} == 0 ]] || guard_mods+=(budget_cpu budget_memory budget_pattern)
+            [[ ${selected[6]:-0} == 0 ]] || guard_mods+=(sandbox_probe) ;;
+    esac
+    if [[ -n $stopped || -n $infra ]]; then
+        trouble=${stopped:-$infra}; status=BLOCKED
+    elif [[ $group == art || $group == ember ]] && ((!seeded)); then
+        run_deploy prepare -b
+        rc=$?
+        if ((rc == 0)); then seeded=1; elif ((rc != 1)); then status=BLOCKED; fi
+    fi
+    if [[ -z $trouble && -z $stopped ]]; then
+        if ! prepare_mods > "$case_dir/prepare.txt" 2>&1; then
+            trouble=${fixture_error:-"could not stage fixtures, see prepare.txt"}
+            [[ -z $fixture_error ]] || status=BLOCKED
+        else
+            run_deploy smoke -s "$suite" -m "$stage" "${extra[@]}"
+            rc=$?
+            if ((rc == 0)); then
+                seeded=1
+                if ! jq -e --arg s "$suite" --arg n "${out##*/}" '.suite==$s and .name==$n and .result=="pass" and .isolation=="ok"' "$out/result.json" >/dev/null ||
+                    ! contains "$out/harness.txt" "] suite $suite complete"; then
+                    trouble="missing matching pass, isolation, or suite completion evidence"
+                fi
+            elif ((rc != 1)); then status=BLOCKED; fi
+            if [[ -s $out/result.json ]] && ! snapshot; then trouble+=" could not snapshot game evidence"; fi
+        fi
+    fi
+    if [[ -n $stopped ]]; then trouble=$stopped; status=BLOCKED; fi
+    for pair in "${pairs[@]}"; do
+        criterion=${pair%/*}; case_name=${pair#*/}
+        if [[ -n $trouble ]]; then report "$status" "$trouble"; continue; fi
+        local reason= verdict=PASS
+        if ! check_mode || ! check_case; then
+            [[ $verdict != PASS ]] || verdict=FAIL
+        fi
+        report "$verdict" "$reason"
+    done
+}
+
+call_exports() {
+    local original=$1 dir="$case_dir/$1"
+    mkdir "$dir" && cp "$root/build/win32/accept/exports.exe" "$root/build/win32/loader/wsteam.dll" "$dir/" || return 1
+    [[ -z ${2:-} ]] || cp "$2" "$dir/wsteam_orig.dll" || return 1
+    wine_env timeout 60 "$WINESERVER" -w
+    cd "$dir" && wine_env timeout 120 nice -n 19 "$WINE" "n:\\$original\\exports.exe" 2> stderr.txt | tr -d '\r' > returned.txt
+}
+
+drive_exports() {
+    [[ ${selected[9]:-0} == 1 ]] || return 0
+    local group=exports criterion=9 case_name=all-exports case_dir="$run/exports" reason=
+    mkdir "$case_dir" || exit 1
+    if [[ -n $stopped || -n $infra ]]; then report BLOCKED "${stopped:-$infra}"; return; fi
+    (
+        source "$Z/tools/smoke/lib.sh"
+        exec 9> "$LOCKS/smoke.lock" && flock -w 1800 9 || exit 3
+        ln -sfn "$case_dir" "$PFX/dosdevices/n:" || exit 1
+        (call_exports stub "$Z/stub/wsteam.dll") && (call_exports returns "$root/build/win32/loader/fake_orig.dll") &&
+            (call_exports missing)
+        rc=$?
+        wineserver_kill
+        exit "$rc"
+    ) > "$case_dir/run.txt" 2>&1
+    case $? in
+        0) if check_exports; then report PASS "$reason"; else report FAIL "$reason"; fi ;;
+        3) report BLOCKED "the test prefix stayed locked for 30 minutes" ;;
+        *) report FAIL "the export caller did not run, see run.txt" ;;
+    esac
+}
+
+drive empty baseline 1/baseline
+drive ember accept_ember 2/campaign 2/slots 2/ending gamedata/jump gamedata/placements gamedata/boss gamedata/brute-damage gamedata/reload
+drive art accept_art 3/title
+drive hostile accept_play 4/parent 4/absolute 4/stream 4/link 4/size
+drive guards accept_play 5/cpu 5/memory 5/pattern 6/sandbox
+drive host accept_host 7/host 8/packets
+drive_pair duo_play duo_play 7/matched-join 7/same-map 7/movement 7/leave 7/killed
+drive_pair duo_mods duo_mods 7/mismatch
+drive_pair duo_ban duo_ban 7/kick 7/ban
+drive flood accept_flood 8/rate
+drive_pair duo_flood duo_flood 8/fair
+drive_exports
+drive ach_empty accept_ach 9/stub-control
+drive ach_mod accept_ach 9/tainted
+drive bypass_flag accept_play 10/nomods
+drive bypass_lock accept_play 10/startup-lock
+exit "$failed"

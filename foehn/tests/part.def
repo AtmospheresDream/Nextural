@@ -1,0 +1,11 @@
+LIBRARY part.dll
+EXPORTS
+attach_count
+thread_count
+next_in_thread
+jump_back
+print_into
+inside
+outside_case
+by_number @77 NONAME
+forwarded = KERNEL32.GetTickCount

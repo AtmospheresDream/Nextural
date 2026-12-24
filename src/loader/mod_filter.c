@@ -1,0 +1,110 @@
+#include "nx_state.h"
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    const nx_vfs_entry *entry;
+    int at_start;
+} check_context;
+static int preflight;
+
+static void rejected_line(void *ctx, uint64_t line, nx_content_err why)
+{
+    check_context *check = ctx;
+    const nx_vfs_entry *e = check->entry;
+    if (check->at_start) {
+        nx_warn(e->slot, "%.100s line %lu: %s", e->src, (unsigned long)line, nx_content_strerror(why));
+        nx_log("%s: %s line %lu: %s", nx_slot(e->slot)->folder, e->src, (unsigned long)line,
+               nx_content_strerror(why));
+    }
+}
+
+static void refused(const nx_mod_record *m, const nx_vfs_entry *e, const char *why)
+{
+    nx_log("%s/%s: %s", m->folder, e->src, why);
+    if (preflight)
+        nx_warn(e->slot, "%.80s is not used: %.100s. If the mod is not yours, install it again.",
+                e->src, why);
+}
+
+int nx_checked_read(const nx_vfs_entry *e, size_t max, unsigned char **buf, size_t *len)
+{
+    nx_mod_record *m = nx_slot(e->slot);
+    nx_content_script script = {0};
+    check_context check = {e, preflight};
+    nx_content_err c;
+    nx_vfs_err v;
+    *buf = NULL;
+    *len = 0;
+    if (!m || !m->enabled || e->size > max)
+        return 0;
+    v = nx_vfs_read(m->root, e->src, e->size, buf, len);
+    if (v) {
+        refused(m, e, nx_vfs_strerror(v));
+        return 0;
+    }
+    c = nx_content_check(e->src, strlen(e->src), *buf, *len, m->folder, &script, rejected_line,
+                         &check);
+    if (c || script.data) {
+        free(*buf);
+        *buf = script.data;
+        *len = script.len;
+    }
+    if (c)
+        refused(m, e, nx_content_strerror(c));
+    return !c;
+}
+
+int nx_mod_read(void *ctx, int slot, const char *path, size_t max, unsigned char **buf, size_t *len)
+{
+    size_t i;
+    char key[241], source[241];
+    (void)ctx;
+    *buf = NULL;
+    *len = 0;
+    if (!path || nx_vfs_path_normalize(path, strlen(path), NX_VFS_FILE, key))
+        return 0;
+    for (i = 0; i < nx_vfs_index_count(nx.index); ++i) {
+        const nx_vfs_entry *e = nx_vfs_index_at(nx.index, i);
+        if (e->slot == slot &&
+            !nx_vfs_path_normalize(e->src, strlen(e->src), NX_VFS_FILE, source) &&
+            !strcmp(key, source))
+            return nx_checked_read(e, max, buf, len);
+    }
+    return 0;
+}
+
+static int init(nx_ctx *ctx)
+{
+    size_t n = nx_vfs_index_count(nx.index);
+    (void)ctx;
+    nx.admitted = calloc(n + 1, 1);
+    if (!nx.admitted) {
+        for (size_t i = 0; i < nx.set.enabled_count; ++i)
+            nx_stop_mod(nx_slot((int)i), "content filter unavailable");
+        return -1;
+    }
+    preflight = 1;
+    for (size_t i = 0; i < n; ++i) {
+        const nx_vfs_entry *e = nx_vfs_index_at(nx.index, i);
+        unsigned char *bytes = NULL;
+        size_t len;
+        if (e->loader_only)
+            continue;
+        nx.admitted[i] = (unsigned char)nx_checked_read(e, SIZE_MAX, &bytes, &len);
+        free(bytes);
+    }
+    preflight = 0;
+    return 0;
+}
+
+static void shutdown(nx_ctx *ctx)
+{
+    (void)ctx;
+    nx_write_lock();
+    free(nx.admitted);
+    nx.admitted = NULL;
+    nx_write_unlock();
+}
+
+const nx_module nx_mod_filter = {"filter", NULL, 0, init, NULL, shutdown};

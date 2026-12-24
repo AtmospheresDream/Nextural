@@ -1,0 +1,90 @@
+{
+  "floor": "tile17",
+  "wall": "tile514",
+  "ceiling": "tile18",
+  "scales": {"bluelight1": 128},
+  "ambient": [0.06, 0.07, 0.09],
+  "sky": {"light": [0.30, 0.36, 0.48], "sun": [1.0, 0.84, 0.6], "angle": 150, "height": 40},
+  "start": {"at": [0, 0, 1280], "angle": 0},
+  "exit": {"at": [0, 256, -2900], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "yard", "corners": [[-1024, 256], [-768, 0], [768, 0], [1024, 256], [1024, 1536], [-1024, 1536]],
+     "bottom": 0, "top": 1408, "sky": 512, "wall": "tile315"},
+    {"name": "hall", "corners": [[-640, -1700], [640, -1700], [900, -1100], [640, -256], [-640, -256], [-900, -1100]],
+     "bottom": 0, "top": 640},
+    {"name": "gallery", "min": [-512, 256, -3000], "max": [512, 768, -2000]}
+  ],
+  "corridors": [
+    {"from": "yard", "to": "hall", "width": 320, "height": 352, "arch": 128, "texture": "tile315",
+     "frame": {"width": 48, "depth": 24, "texture": "tile202"}},
+    {"from": "hall", "to": "gallery", "width": 320, "height": 352, "slope": true, "texture": "tile315"}
+  ],
+  "windows": [
+    {"from": "yard", "to": "hall", "across": 448, "width": 256, "height": 160, "sill": 96,
+     "frame": {"width": 24, "depth": 12, "texture": "tile202"}},
+    {"from": "yard", "to": "hall", "across": -448, "width": 256, "height": 160, "sill": 96, "glass": "none"}
+  ],
+  "tunnels": [
+    {"points": [[500, 256, -2500], [860, 256, -2500], [1280, 128, -2000], [1280, 0, -1100], [840, 0, -1100]],
+     "width": 256, "height": 288, "texture": "tile202"}
+  ],
+  "pits": [
+    {"corners": [[0, -1420], [320, -1100], [0, -780], [-320, -1100]], "bottom": -128, "top": 0, "texture": "tile315"}
+  ],
+  "ramps": [
+    {"from": [420, 0, 1300], "to": [700, 160, 1020], "width": 224, "texture": "tile315"},
+    {"from": [-380, 0, -1100], "to": [380, 0, -1100], "width": 112, "thickness": 16, "texture": "tile202"}
+  ],
+  "stairs": [
+    {"from": [-420, 0, 900], "to": [-640, 128, 1120], "width": 256, "step": 32, "texture": "tile315"}
+  ],
+  "blocks": [
+    {"corners": [[620, 1100], [780, 940], [1024, 940], [1024, 1300], [820, 1300]], "bottom": 0, "top": 160, "texture": "tile315"},
+    {"min": [-900, 0, 1110], "max": [-600, 128, 1410], "turn": 45, "texture": "tile315"}
+  ],
+  "walls": [
+    {"from": [-760, 0, 420], "to": [-240, 0, 700], "height": 256, "thickness": 48, "texture": "tile202",
+     "openings": [{"at": 160, "width": 176, "height": 208, "arch": 80}, {"at": 430, "width": 144, "height": 96, "sill": 88}]}
+  ],
+  "pillars": [
+    {"at": [-460, 0, -640], "radius": 56, "height": 640, "sides": 8, "texture": "tile315"},
+    {"at": [460, 0, -640], "radius": 56, "height": 640, "sides": 8, "texture": "tile315"},
+    {"at": [-460, 0, -1440], "radius": 72, "top": 40, "height": 640, "sides": 6, "texture": "tile315"},
+    {"at": [460, 0, -1440], "radius": 72, "top": 40, "height": 640, "sides": 6, "texture": "tile315"}
+  ],
+  "hulls": [
+    {"points": [[300, 0, 420], [460, 0, 360], [560, 0, 480], [440, 0, 580], [330, 0, 540], [400, 110, 440], [470, 90, 500], [380, 80, 510]], "texture": "tile315"}
+  ],
+  "trims": [
+    {"room": "hall", "height": 24, "depth": 12, "texture": "tile202"},
+    {"room": "hall", "at": -48, "height": 48, "depth": 32, "texture": "tile202"},
+    {"room": "gallery", "at": -32, "height": 32, "depth": 24, "texture": "tile202"}
+  ],
+  "props": [
+    {"kind": "crate", "at": [-160, 0, 420], "angle": 20},
+    {"kind": "barrel", "at": [-40, 0, 330]},
+    {"kind": "table", "at": [-300, 256, -2300], "angle": 90},
+    {"kind": "bench", "at": [-180, 256, -2300], "angle": 90},
+    {"kind": "shelf", "at": [-480, 256, -2600], "angle": -90},
+    {"kind": "couch", "at": [300, 256, -2920], "angle": 180},
+    {"kind": "console", "at": [420, 256, -2700], "angle": 90},
+    {"kind": "rail", "at": [900, 160, 1290]},
+    {"kind": "pipe", "at": [0, 700, -2030]},
+    {"kind": "beam", "at": [0, 700, -2500], "size": [1000, 40, 40]},
+    {"kind": "lamp", "at": [-420, 256, -2900]}
+  ],
+  "lights": [
+    {"at": [0, 560, -560], "color": [0.7, 0.85, 1.0], "radius": 1300, "size": 96, "lamp": "bluelight1"},
+    {"at": [0, 560, -1600], "color": [0.7, 0.85, 1.0], "radius": 1300, "size": 96, "lamp": "bluelight1"},
+    {"at": [0, 640, -2700], "color": [1.0, 0.7, 0.4], "radius": 1300, "size": 96, "lamp": "lightsquare"},
+    {"at": [-420, 420, -2860], "color": [1.0, 0.7, 0.4], "radius": 500, "size": 32, "power": 0.6},
+    {"at": [1240, 240, -1500], "color": [0.6, 1.0, 0.7], "radius": 900, "size": 48, "lamp": "lightsquare"},
+    {"at": [1040, 420, -2290], "color": [0.6, 1.0, 0.7], "radius": 700, "size": 32, "power": 0.6}
+  ],
+  "actors": [
+    {"kind": "gun_shotgun", "at": [0, 0, 900]},
+    {"kind": "ammo_shell", "at": [900, 160, 1100]},
+    {"kind": "beast_hollow", "at": [0, 0, -1560], "angle": 180},
+    {"kind": "item_healthkit", "at": [1280, 28, -1300]}
+  ]
+}

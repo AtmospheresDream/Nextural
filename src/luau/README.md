@@ -1,0 +1,120 @@
+# Luau host: mod scripts in a sandbox
+
+This module runs mod scripts. It implements [docs/spec/sandbox.md](../../docs/spec/sandbox.md) and [docs/spec/luau-api.md](../../docs/spec/luau-api.md), and the shape of the `net` table from [docs/spec/net.md](../../docs/spec/net.md). It owns one Luau state per mod, the sandboxed environment, the CPU and memory limits, event dispatch, `require`, `store`, `log` and entity handles.
+
+It never touches the game directly. Every game operation goes through the function table in `nx_game_api.h`, which the hook-binding lane fills in. The network transport is another lane too: this module only builds the `net` table on top of the function table in `nx_luau_net.h`.
+
+## Files
+
+| File | Contents |
+|-|-|
+| `nx_luau.h` | Public C interface and the limits from limits.md |
+| `nx_game_api.h` | Function table the game side provides |
+| `nx_luau_net.h` | Function table the net transport provides, the message schema types, and the calls the transport makes into this module |
+| `luau_int.h` | Internal types shared by the files below |
+| `host.c` | States, allocator, interrupt, budgets, strikes, disabling, event dispatch and queue, logging, script loading |
+| `env.c` | Global allowlist, replaced functions (`tostring`, `print`, `collectgarbage`, `math.random`, the pattern and `string.rep` guards, `string.format`) and the per-mod RNG |
+| `api.c` | `world`, `player`, `game`, `ui`, `assets`, `log`, `on`, `require` and entity handles |
+| `store.c` | `store` and the snapshot format used for saves |
+| `net.c` | The `net` table, schema checks, delivery of incoming messages, and the `zt/sync` binding |
+
+The vendored Luau source is in `third_party/luau/` (see its `VENDOR.md`).
+
+## Building and linking
+
+The build rules are in `mk/luau.mk`.
+
+- `make test-luau` builds Luau and this module with ASan and UBSan and runs `tests/luau/test_luau.c`.
+- `make build/win32/luau/luau_test.exe` builds the Windows libraries and test program. `make test-wine-luau` runs it under Wine in a throwaway prefix under `build/luau/`.
+- Windows outputs: `build/win32/luau/libnxluau.a` (this module) and `build/win32/luau/libluau.a` (Luau). `mk/luau.mk` exports both as `LUAU_WIN32_LIBS`.
+
+To link the loader DLL, put `$(LUAU_WIN32_LIBS)` before `$(RUST_WIN32_LDLIBS)` (this module calls `nx_vfs_path_normalize` and `nx_vfs_valid_mod_id`, which live in `nxparse`), add `src/common/sha256.c`, and link with `i686-w64-mingw32-g++` and `$(LUAU_WIN32_LDFLAGS)` (`-static-libgcc -static-libstdc++`). The Luau part then needs no runtime DLL. The test program's link checks that no `libstdc++`, `libgcc` or `libwinpthread` DLL is imported.
+
+Luau is built with `LUA_USE_LONGJMP=1` and C linkage for its API, so this module is plain C99 and no C++ exception ever crosses into the game. A Luau error outside a protected call would abort the process, so every entry into a state goes through `lua_cpcall` or `lua_pcall`.
+
+## Use from the loader
+
+```c
+nx_luau *h = nx_luau_create(&cfg, mods, nmods);
+nx_luau_run_main(h);
+nx_luau_tick_begin(h, dt);
+nx_luau_dispatch(h, &ev, &amount);
+nx_luau_tick_end(h);
+nx_luau_destroy(h);
+```
+
+1. `nx_luau_create` takes the game table, the optional net table, the session seed and one `nx_luau_mod_config` per mod with a script, in load order. Mods with a bad id or a script path that is not `scripts/...luau` get status `NX_LUAU_NOT_STARTED` and a reason. The tables are copied, so they need not outlive the call.
+2. `nx_luau_run_main` runs every main chunk once, after the hooks are installed.
+3. Each game tick: `nx_luau_tick_begin(h, dt)` delivers `tick`. Events that happen during the tick go through `nx_luau_dispatch`. `nx_luau_tick_end` closes the tick window.
+4. Each rendered frame, after the game's HUD, dispatch `NX_EV_UI_DRAW`.
+5. `nx_luau_dispatch` returns 1 when a `damage` or `pickup` handler cancelled. For `damage`, pass the amount in `*amount`; it comes back changed and clamped to 0 to 1,000,000.
+6. `nx_luau_set_active` turns a mod's event delivery on or off (campaign-scope mods outside their campaign).
+7. Saves: `nx_luau_store_export` and `nx_luau_store_import` move one mod's store as a byte string. The store survives a disabled mod.
+8. Menu: `nx_luau_mod_status`, `nx_luau_mod_reason` and `nx_luau_mod_message` give the state and the "<title>: script stopped (<reason>)." text.
+
+Every call must come from the game's main thread.
+
+Event fields per kind (`nx_luau_event`):
+
+| Event | Fields used |
+|-|-|
+| `map_start`, `net_session_end` | `str` |
+| `map_end` | `str` (map), `str2` (reason) |
+| `tick`, `secret_found`, `save`, `load` | `num` |
+| `spawn` | `ent` |
+| `damage` | `ent`, `ent2` (source, may be `{0, 0}`), `str` (kind), and `*amount` |
+| `death`, `pickup`, `zone_enter` | `ent`, `ent2` |
+| `input` | `str` (action), `flag` (down) |
+| `net_session_start` | `flag` |
+| `net_join`, `net_leave` | `num` (peer id), `str` (name) |
+
+Event strings are cut at 255 bytes, and a `NULL` string arrives as an empty string.
+
+## The game function table
+
+Every operation may be `NULL`; the matching script call then returns its failure value. `ctx` is passed back unchanged. Entities are `{index, gen}` pairs: a handle is live while `ent_gen(index)` equals its `gen`, and a generation of 0 means no entity. `read_file` reads only inside the given mod's folder and must refuse files over `max`; the host frees the buffer with `free`. `log_write` appends one finished line to that mod's log file.
+
+## Design notes
+
+- **Loading.** Source passes `nx_luau_source_ok` first: at most 256 KiB, no NUL byte, and a first byte that is printable, a tab or a line break (every Luau bytecode version byte is below 0x20). A UTF-8 byte order mark is skipped. The source is then compiled with `luau_compile` (optimisation 1, debug 1), and only that output is passed to `luau_load`. Chunk names are `=` plus the mod-relative path, so tracebacks never show a local path.
+- **Environment.** The base, coroutine, table, string, math, utf8, bit32, buffer and vector libraries are opened; os and debug are not. The globals table is then cut down to the allowlist, the replaced functions are installed, the API is registered, and `luaL_sandbox` makes everything read-only. Each mod runs on a thread prepared with `luaL_sandboxthread`. The compiler is told which built-ins are replaced, so it never inlines the originals.
+- **tostring.** Tables, functions, threads, buffers and userdata print their type name. A `__tostring` metamethod still works. `string.format` converts its arguments the same way before formatting, and `print` and `log` use the same conversion.
+- **Memory.** The allocator counts live bytes per mod and for all mods together in 64 bits. A refused allocation marks the mod, and from then on the interrupt aborts every call into it, so `pcall` cannot hide it. The state is closed at the next point where no Luau code is running, which brings its memory back to 0. If the cap of all mods is reached, `make_room` closes the mod with the most live bytes inside the allocator call of the one that asks. That is safe because only one mod runs at a time: events raised meanwhile wait in the queue.
+- **CPU.** The interrupt reads a monotonic clock and `nx_meter` adds up the intervals between two readings, each counted for at most `NX_LUAU_SLICE_US`. That sum is the script's own running time without the time other programs took. The thread times of the system are not used: they move in steps of 10 to 16 ms, more than a whole tick budget, and Foehn does not offer them. `nx_luau_clock_us` starts with the system clock (`QueryPerformanceCounter` on Windows, `CLOCK_MONOTONIC` elsewhere). One reading of it takes 200 to 300 ns under Wine, more than most steps of a script, so 2,000 allowed calls could use up a tick on the clock alone. After 100 ms the function changes over to the processor's time stamp counter, scaled by the system clock, which takes about 20 ns. It does so only if the processor reports a counter of constant speed, and it scales only with two readings that no other program interrupted. A second sum with a much larger cap per interval is the hard stop. After an overrun the interrupt raises at every check until control returns to the host. Luau's pattern matcher also checks the interrupt, so a slow pattern is stopped by the budget as well as by the size guards.
+- **Work inside library functions.** The interrupt runs at loop turns and calls of the script, never inside a function written in C. Three things cover that. `nx_vm.h` replaces `memcmp` in `lvmutils.cpp` and `strtod` in `lobject.cpp` through `mk/luau.mk`, without a change to the vendored files. `nx_compare` meters long comparisons and answers 0 once the budget is gone, which is harmless because the call is aborted at its next check. `nx_number` refuses strings of 1,024 bytes or more. `nx_alloc` meters every block of 4 KiB or more and refuses memory to a script that is 100 ms over its budget. The wrappers in `env.c` call `nx_bulk` before functions that go through a whole table or string. They pass the least time the work can take, which stops hopeless calls before they start, and the most time that may be charged for it. A single call over a table or string of many megabytes can still run past its budget by some tens of milliseconds. It then counts as a strike.
+- **Strikes and errors.** A budget overrun is one strike: 3 within 10 seconds disable the mod. Handler errors are logged with a traceback: 50 within 10 seconds disable the mod. Any failure of the main chunk, including a budget overrun or a refused allocation, disables the mod at once.
+- **Dispatch.** Handlers run in mod order, then registration order. Events raised while a handler runs (by the game reacting to an API call) are queued, at most 256 per tick or frame, and delivered when the outer dispatch ends. Their cancel results are ignored.
+- **Entities.** A handle is userdata tagged with `{index, gen}` whose metatable is read-only and has `__metatable` set. A stale handle reads `nil` for every field, `alive` reads `false`, setters return `false`, and `tostring` shows `Entity(stale#id)`. Two handles to the same entity compare equal.
+- **require.** `zt/...` names return the built-in tables. Other names are normalised by the VFS path rules (with the `scripts/` prefix and `.luau` suffix added by the host), read through `read_file`, compiled and run once per state under the same budget as the caller. Cycles raise an error, and a module that fails is not cached.
+- **RNG.** xoshiro128** seeded with SHA-256 of the mod id, a zero byte and the session seed (8 bytes, little-endian). `nx_luau_set_session_seed` reseeds every mod for a new map epoch.
+- **store.** Values are nil, booleans, finite numbers, strings and flat tables of those. The snapshot format starts with `NXS1`, then a 32-bit entry count and sorted entries. Import checks the whole input, and on any error it returns 0 and leaves the store empty.
+- **log.** Each line gets `[seconds] level: `. Control bytes become `?`, lines are cut at 1 KiB, and the file stops at 256 KiB with one final "log limit reached" line.
+
+Choices where the spec left room, all taken on the safer side:
+
+- `_G` and `_VERSION` are not on the kept list, so they are removed.
+- The 2 ms per-tick budget applies to calls between `nx_luau_tick_begin` and `nx_luau_tick_end`. Outside a tick all handlers of a mod share 20 ms. Events that the game sends once (`NX_OWN_BUDGET`: `ui_draw`, map, save and session events) start with a full budget. Events that can come in any number, such as `damage` and `input`, share one budget per frame.
+- Network messages are delivered outside the tick. `nx_luau_net_deliver` and `nx_luau_var_changed` add their time to `net_used`, `nx_luau_net_frame` takes 2 ms off it once a frame, and while `nx_luau_net_ready` is 0 the net layer keeps the mod's messages (`script_ready` and `resume` in `src/net/session.c`). Before, a joiner could make a costly but honest handler run 256 times a second and slow the host down to a few frames.
+- The 2,000 API calls are counted per tick and also reset per `ui_draw` frame, so a paused game can still draw.
+- `ui.message` is limited to 4 per second per mod, and `ui.text` to 256 bytes.
+- `net` exists for every mod; every call on it raises "net not declared" unless the manifest declares net use. `net.define` works only in the main chunk.
+- Every main-chunk failure disables the mod: with "damaged file" if the source cannot be read or compiled, otherwise with "error at start", not only overruns.
+
+## Status
+
+Done and tested natively under ASan and UBSan, and as a Windows program under Wine:
+
+- vendored Luau 0.749, built natively and with mingw (static libstdc++ and libgcc);
+- the environment, removed globals, read-only built-ins and the `tostring` rules;
+- source-only loading with bytecode and `.luauc` rejection;
+- memory caps per mod and for all mods, CPU budgets for the main chunk, handlers and ticks, strikes, the error limit and disabling;
+- the pattern and `string.rep` guards, deep recursion and deep nesting in the parser;
+- events, the queue and the `damage` and `pickup` chains, `require` with path tricks and cycles;
+- `store` with a fuzzed import, `log` caps, entity handles with generations, per-tick limits;
+- the `net` table and incoming delivery against a fake transport;
+- `zt/sync` vars and `on_var` through the host's sync callbacks, which the loader wires to `src/net/sync.c`.
+
+Not done here:
+
+- The SDK file `nextural.d.luau` belongs to the SDK.
+- Binding `nx_game_api.h` to the game belongs to the hook-binding lane.

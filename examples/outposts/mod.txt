@@ -1,0 +1,64 @@
+format = 1
+id = outposts
+title = Outposts
+version = 1.0.0
+author = Atmosphere Studios
+description = Nine levels in three episodes, from a dark warehouse to a flooded gorge.
+script = scripts/main.luau
+scope = campaign
+net = host_authority
+
+[campaign main]
+title = Outposts
+description = Nine places that should have been left alone. The episodes go from easy to hard.
+episode = shift
+episode = jobs
+episode = water
+
+[episode shift]
+title = Night Shift
+maps = warehouse skua pit ending
+
+[episode jobs]
+title = Odd Jobs
+maps = slimeline silo ward ending
+
+[episode water]
+title = High Water
+maps = falls drain gorge ending
+
+[map warehouse]
+title = Dead Stock
+
+[map skua]
+title = Skua Station
+
+[map pit]
+title = Deadbolt
+
+[map slimeline]
+title = Split Second
+sky = dirt
+bgm = zortch88
+
+[map silo]
+title = Two-Man Rule
+
+[map ward]
+title = Red Ward
+bgm = zortch96
+
+[map falls]
+title = Veilwater
+sky = canyon
+bgm = nature
+
+[map drain]
+title = Undertow
+bgm = nature
+sky = canyon
+
+[map gorge]
+title = Low Water
+bgm = zortch13
+sky = canyon

@@ -1,0 +1,43 @@
+{
+  "floor": "tile157",
+  "wall": "tile514",
+  "ceiling": "tile124",
+  "scale": 512,
+  "ambient": [0.06, 0.07, 0.09],
+  "start": {"at": [0, 0, 640], "angle": 0},
+  "exit": {"at": [0, 0, -2368], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "landing", "min": [-256, 0, 0], "max": [256, 448, 768]},
+    {"name": "fight", "min": [-832, 0, -1728], "max": [832, 1024, -64]},
+    {"name": "way out", "min": [-256, 0, -2432], "max": [256, 448, -1792]}
+  ],
+  "doors": [
+    {"from": "landing", "to": "fight", "width": 256, "height": 256, "panel": "bigdoor8", "texture": "tile315"},
+    {"from": "fight", "to": "way out", "width": 256, "height": 256, "panel": "bigdoor8", "texture": "tile315"}
+  ],
+  "stairs": [
+    {"from": [320, 0, -1472], "to": [576, 128, -1472], "width": 384, "step": 32, "texture": "tile315"}
+  ],
+  "blocks": [
+    {"min": [576, 0, -1728], "max": [832, 128, -1216], "texture": "tile315"},
+    {"min": [-640, 0, -576], "max": [-512, 1024, -448], "texture": "tile315"},
+    {"min": [512, 0, -576], "max": [640, 1024, -448], "texture": "tile315"},
+    {"min": [-640, 0, -1280], "max": [-512, 1024, -1152], "texture": "tile315"},
+    {"min": [512, 0, -1088], "max": [640, 1024, -960], "texture": "tile315"},
+    {"min": [-256, 0, -960], "max": [-64, 192, -832], "texture": "tile315"}
+  ],
+  "lights": [
+    {"at": [0, 384, 384], "color": [0.75, 0.88, 1.0], "radius": 900, "size": 96, "power": 0.7, "lamp": "bluelight1"},
+    {"at": [0, 960, -576], "color": [0.75, 0.88, 1.0], "radius": 2000, "size": 128, "power": 1.0, "lamp": "bluelight1"},
+    {"at": [0, 960, -1216], "color": [0.75, 0.88, 1.0], "radius": 2000, "size": 128, "power": 1.0, "lamp": "bluelight1"},
+    {"at": [0, 384, -2112], "color": [1.0, 0.7, 0.35], "radius": 1300, "size": 96, "power": 1.4, "lamp": "lightsquare"}
+  ],
+  "actors": [
+    {"kind": "gun_shotgun", "at": [0, 0, 256]},
+    {"kind": "beast_brute", "at": [-352, 0, -1408], "angle": 90},
+    {"kind": "beast_jumpbrute", "at": [704, 128, -1472], "angle": 0, "skill": 254},
+    {"kind": "beast_jumpbrute", "at": [0, 0, -1536], "angle": -90, "skill": 252},
+    {"kind": "food_soda", "at": [704, 128, -1600]},
+    {"kind": "food_soda", "at": [128, 0, -2112]}
+  ]
+}

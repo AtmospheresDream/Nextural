@@ -1,0 +1,99 @@
+# Ember Station: the plan for one campaign
+
+This page is no rule. It settles what the three maps of `examples/ember_station` share, so that three builders can work at the same time. The rules on the other pages apply to all three.
+
+## The place
+
+Ember Station is a power station in the wall of an orange canyon. Its reactor has lost its cooling, so every map is hotter than the last. Everything stands around the reactor tower. The player sees it whole from the landing deck and walks to its foot, sets the coolant works below it running, climbs into the hall beneath it, and ends on its roof, looking down at the deck where he began.
+
+## The look
+
+| Part | Use |
+| --- | --- |
+| Walls | `tile514`, rusty riveted plate. Frames and pillars: `tile315`, scale `256` |
+| Floors | `tile356`, dark hexagons. Outdoor decks: `tile137`. Ceilings: `tile192`. All scale `256` |
+| Canyon | Rock `tile515`, sand `tile17`, scale `1024` |
+| Doors | `closedoor`, [256](numbers.md#door-width) wide, panel `tile339`. Gates: `512` by `384`, panel `bigdoor8`. Frames: `tile315` |
+
+Each light colour means one thing:
+
+- Cold `[0.55, 0.75, 1.0]`, lamp `lightile04`: the station as it should be. Every room has it.
+- Amber `[1.0, 0.62, 0.28]`, lamp `lightile03`: the way on. It hangs over each door that leads forward and nowhere else.
+- Red `[1.0, 0.2, 0.05]`, no lamp: heat that hurts. Never over anything safe.
+
+The shape that comes back is the ring: an eight-sided column with lit collars and a flat side towards the player. Make it from `pillars` with `"sides": 8` and no `turn`. A collar stands at a multiple of its own height. It glows through a `surfaces` box of exactly its size with `"side": "wall"`, `"spec": "unlit"`, texture `light14` and its height as `scale`. Each map has one large ring in its main room.
+
+Heat is a pit [128](numbers.md#ledge) deep, so that he can jump out, with red lights and a `lava` box up to `40` below the rim. The box draws its own glow and takes `26` health a second. The texture called `lava` is a placeholder: do not use it.
+
+A secret is a `usedoor` with the panel `tile231`, a vent plate, on a wall without other vents. The first map teaches it.
+
+## How the maps join
+
+The first two maps end in a room called `lock`, and the next map starts in the same room: eight corners, `768` across, `480` high, one cold lamp, amber over the door. The exit button is beside that door.
+
+| Map | Title | Exit button | Guns he brings |
+| --- | --- | --- | --- |
+| `ember_a` | Landing Deck | `go down` | none |
+| `ember_b` | Heat Exchange | `open the reactor` | pistol, shotgun |
+| `ember_boss` | Reactor Core | `leave` | also sub-machine gun, launcher |
+
+Lay the guns he brings in the first room again with `skill` `1279`: only somebody who starts on that map finds them.
+
+## Landing Deck, about five minutes
+
+| Room | What happens | Enemies |
+| --- | --- | --- |
+| `pad` | Start indoors, pistol within [2](numbers.md#first-gun) seconds, one gate | none |
+| `overlook` | The gate opens on the whole tower, about `5000` away. A railed deck, quiet | none |
+| `tunnel` | Down through the rock | `1` hollow |
+| `bunks` | First fight, shotgun on the far side | `2` hollows, `1` brute |
+| `stores` | Two ways round. A window shows the tower, now close. The secret, with `armor_low` | `2` brutes, `1` femmach |
+| `yard` | The canyon floor at the foot of the tower, boulders as cover, the largest fight | `3` hollows, `5` brutes, `2` femmachs |
+| `lock` | Inside the foot | none |
+
+The tower has radius `1664` and height `3840`, in `tile514`. Its collars have radius `1856` and height `160`, at `960`, `1920` and `2880`. For the sky use `"sun": [1.0, 0.72, 0.45]`, `"angle": -85`, `"height": 49`.
+
+## Heat Exchange, about eight minutes
+
+| Room | What happens | Enemies |
+| --- | --- | --- |
+| `lock` | Start | none |
+| `well` | The hub: a ring in a heat pit, a lift, the blue door in sight on the upper walk. Sub-machine gun, first fight | `2` hollows, `2` brutes, `1` gunbot |
+| `pumps` | The cold way, knee-deep in coolant (`topwater`). A secret with `armor_low` | `3` sawbots, `1` femmach |
+| `furnace` | The hot way, over heat pits. A secret with `armor_med` | `2` flamebrutes, `1` brute |
+| `valves` | Both ways meet. Second fight, then the blue key and the launcher | `3` sawbots, `2` gunbots, `1` minibloop |
+| `gallery` | Rest: health, a window, a drop back into the `well` | none |
+| `heatlock` | Behind the blue door, third fight | `1` bloop, `1` minibloop, `2` flamebrutes, `2` gunbots |
+| `lock` | Exit | none |
+
+Either way alone leads to `valves`. The lift is a `vator`, [384](numbers.md#lift-side) wide, at [262](numbers.md#lift-speed) a second. The key is `item_bluekey`, its door `keydoor_blue` with the lamp `bluelight1`. No red key: red means heat.
+
+## Reactor Core, about six minutes
+
+| Room | What happens | Enemies |
+| --- | --- | --- |
+| `lock` | Start | none |
+| `stair` | Two flights of [12](numbers.md#stair-steps) steps, redder as he climbs | `3` hollows, `1` flamebrute |
+| `armoury` | Quiet. Supplies, and the boss seen through a grille | none |
+| `core` | The fight. A field shuts behind him | `beast_hunter` |
+| `shaft` | A lift, `2048` up in about eight seconds | none |
+| `deck` | The roof in daylight, the canyon below, the button | none |
+
+`core` has eight corners, is `5120` across and `2048` high. In its middle, in a heat pit `1920` across, stands a column of radius `448`. Its collars have radius `576` and height `96`, at `384`, `960` and `1536`. The boss waits on the far side.
+
+- Cover: four eight-sided pillars, radius `192`, height `288`, at `1600` to the sides and `900` before and behind the middle. They stop rockets, but he can jump onto them.
+- Danger: his rockets trail smoke, and a hit takes `64` to `83` of the player's [200](numbers.md#player-health) health. So no fog, no dark corner, and no helpers below Dominator. Only red floor hurts as well.
+- Supplies: ammunition for at least `3.5` times his `13000` health, as in the stock boss maps, `3` first-aid kits, and a `lowammozone` over the hall. Spread them along the walls, so that he keeps moving.
+- The end: the boss sends one tag. The ground shakes (`trigquake`), coolant falls down the column (a `waterfall` sheet linked to a `destpathvator_trig`), the top collar lights up cold (`antilight`), and the field before `shaft` goes out (`energydoor`).
+
+If the hunter fails in the finished hall, use `beast_frogboss` with `3300` health.
+
+## Counts
+
+The tables count all difficulties together. Of every six enemies give three `skill` `255`, one `252` and two `248`. That is near the stock share for Warrior, [64%](numbers.md#on-warrior).
+
+A brute has `255` health in this campaign, not [170](numbers.md#brute), and `nxmap` does not know it. So aim for `1.8` where it prints ammunition for each enemy health, not [1.5](numbers.md#ammo-ratio).
+
+## Files
+
+Each builder adds one file, the plan `examples/ember_station/<map>.json`, and builds it into `examples/ember_station/maps/map_<map>`, which git ignores. `mod.txt` already holds titles, music and sky. Leave every other file of the example alone.

@@ -1,0 +1,398 @@
+#include "mods_int.h"
+#include "nx_content.h"
+#include "nx_gamedata.h"
+#include "nx_luau.h"
+#include "luacode.h"
+
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#define SEPARATORS "/\\"
+#else
+#define SEPARATORS "/"
+#endif
+
+typedef struct {
+    const char *path;
+    int failed;
+} diagnostics;
+
+static void report(diagnostics *diag, const char *file, const char *reason)
+{
+    fprintf(stderr, "%s/%s: %s\n", diag->path, file, reason);
+    diag->failed = 1;
+}
+
+static void manifest_issue(void *ctx, const char *line)
+{
+    diagnostics *diag = ctx;
+    fprintf(stderr, "%s\n", line);
+    diag->failed = 1;
+}
+
+static void vfs_issue(void *ctx, int slot, const char *path, nx_vfs_err err)
+{
+    (void)slot;
+    report(ctx, path, nx_vfs_strerror(err));
+}
+
+static void removed_command(void *ctx, uint64_t line, nx_content_err reason)
+{
+    diagnostics *file = ctx;
+    fprintf(stderr, "%s:%" PRIu64 ": %s\n", file->path, line, nx_content_strerror(reason));
+    file->failed = 1;
+}
+
+static int check_content(const char *path, const unsigned char *data, size_t len, const char *id)
+{
+    nx_content_script filtered = {0};
+    diagnostics file = {.path = path};
+    nx_content_err err = nx_content_check(path, strlen(path), data, len, id, &filtered,
+                                          removed_command, &file);
+    nx_content_script_free(&filtered);
+    if (err != NX_CONTENT_OK)
+        fprintf(stderr, "%s/%s: %s\n", id, path, nx_content_strerror(err));
+    return err == NX_CONTENT_OK && !file.failed;
+}
+
+static void gd_issue(void *ctx, const char *id, size_t file, size_t line, const char *reason)
+{
+    diagnostics *diag = ctx;
+    (void)id;
+    (void)file;
+    fprintf(stderr, "%s:%zu: %s%s\n", diag->path, line, reason,
+            strncmp(reason, "unknown", 7) ? "" : ", the game has only those in docs/spec/gamedata.md");
+    diag->failed = 1;
+}
+
+static int check_gamedata(const char *id, const char *path, const unsigned char *data, size_t len)
+{
+    static nx_gd_row schema[256];
+    static nx_gd_entry plan[256];
+    static size_t rows;
+    nx_gd_binding binding;
+    nx_gd_file file = {data, len};
+    nx_gd_mod mod = {id, 0, &file, 1};
+    diagnostics diag = {.path = path};
+    while (rows < 256 && nx_gd_v1_key((uint32_t)rows, &schema[rows], &binding))
+        ++rows;
+    return nx_gd_resolve(schema, rows, &mod, 1, NULL, NULL, gd_issue, &diag, NULL, plan) &&
+           !diag.failed;
+}
+
+static int check_pair(nx_vfs_root *root, const nx_vfs_index *index, const char *path,
+                      unsigned char *data, size_t len, const char *id)
+{
+    char beside[NX_VFS_PATH_MAX + 16];
+    unsigned char *meshes = NULL;
+    size_t meshes_len = 0;
+    nx_content_script out = {0};
+    diagnostics file = {.path = path};
+    nx_content_err err;
+    snprintf(beside, sizeof beside, "%.*s/moverData.mdv4", (int)(strrchr(path, '/') - path), path);
+    for (size_t i = 0; i < nx_vfs_index_count(index); ++i) {
+        const nx_vfs_entry *entry = nx_vfs_index_at(index, i);
+        if (!strcasecmp(entry->src, beside) &&
+            nx_vfs_read(root, entry->src, entry->size, &meshes, &meshes_len))
+            return 0;
+    }
+    if (!strcasecmp(strrchr(path, '/'), "/map.zone"))
+        err = nx_content_zone(data, len, meshes, meshes_len, removed_command, &file);
+    else
+        err = nx_content_mover(data, len, meshes, meshes_len, id, &out, removed_command, &file);
+    nx_content_script_free(&out);
+    free(meshes);
+    return err == NX_CONTENT_OK && !file.failed;
+}
+
+static void check_index(nx_vfs_root *root, const nx_vfs_index *index,
+                        const nx_mod_manifest *mod, diagnostics *diag)
+{
+    int main_found = !mod->script[0];
+    int gd_found[NX_MODS_GAMEDATA_MAX] = {0};
+    for (size_t i = 0; i < nx_vfs_index_count(index); ++i) {
+        const nx_vfs_entry *entry = nx_vfs_index_at(index, i);
+        const char *path = entry->src;
+        const char *ext = strrchr(path, '.');
+        unsigned char *data = NULL;
+        size_t len = 0;
+        nx_vfs_err err = nx_vfs_read(root, path, entry->size, &data, &len);
+        if (err) {
+            report(diag, path, nx_vfs_strerror(err));
+            continue;
+        }
+        if (!check_content(path, data, len, mod->id))
+            diag->failed = 1;
+        if (ext && !strcasecmp(ext, ".gd") &&
+            !check_gamedata(mod->id, path, data, len))
+            report(diag, path, "gameplay data has problems");
+        const char *name = strrchr(path, '/');
+        if (name && (!strcasecmp(name, "/mover.script") || !strcasecmp(name, "/map.zone")) &&
+            !check_pair(root, index, path, data, len, mod->id))
+            report(diag, path, "the loader leaves lines out");
+        free(data);
+        if (entry->loader_only) {
+            if (!strcasecmp(path, mod->script))
+                main_found = 1;
+            for (size_t j = 0; j < mod->gamedata_count; ++j)
+                if (!strcasecmp(path, mod->gamedata[j]))
+                    gd_found[j] = 1;
+        }
+    }
+    if (!main_found)
+        report(diag, mod->script, "main script missing from loader index");
+    for (size_t i = 0; i < mod->gamedata_count; ++i)
+        if (!gd_found[i])
+            report(diag, mod->gamedata[i], "gameplay data missing from loader index");
+}
+
+typedef struct {
+    diagnostics *diag;
+    const nx_vfs_index *index;
+    char names[4096];
+} map_files;
+
+static int has_file(void *ctx, const char *path)
+{
+    const map_files *files = ctx;
+    return nx_vfs_resolve(files->index, path, strlen(path), -1) ? 1 : strncmp(path, "data", 4) ? 0 : -1;
+}
+
+static void map_fault(void *ctx, nx_mod_map_state state, const char *text)
+{
+    map_files *files = ctx;
+    size_t used = strlen(files->names), len = strlen(text);
+    if (state == NX_MOD_MAP_FAULT)
+        report(files->diag, "mod.txt", text);
+    else if (state == NX_MOD_MAP_EMPTY)
+        printf("%s: %s\n", files->diag->path, text);
+    else {
+        for (const char *at = files->names; (at = strstr(at, text)) != NULL; at += len)
+            if (at[-1] == ' ' && (!at[len] || at[len] == ' '))
+                return;
+        snprintf(files->names + used, sizeof files->names - used, " %s", text);
+    }
+}
+
+static void check_map(nx_vfs_root *root, const nx_mod_map *map, const char *id, map_files *files)
+{
+    char path[NX_VFS_PATH_MAX + 1];
+    unsigned char *surf = NULL;
+    size_t len = 0;
+    int n = snprintf(path, sizeof path, "custom/map_%s__%s/map.surf", id, map->id);
+    const nx_vfs_entry *entry = nx_vfs_resolve(files->index, path, (size_t)n, -1);
+    if (entry && nx_vfs_read(root, entry->src, entry->size, &surf, &len))
+        len = 0;
+    nx_mod_map_check(map, id, surf, len, has_file, map_fault, files);
+    free(surf);
+}
+
+static int entrance(const nx_mod_manifest *mod, const char *map)
+{
+    for (size_t i = 0; i < mod->campaign_count; ++i)
+        for (size_t j = 0; mod->campaigns[i].endless && j < mod->campaigns[i].episode_count; ++j)
+            for (size_t k = 0; k < mod->episode_count; ++k)
+                if (!strcmp(mod->episodes[k].id, mod->campaigns[i].episodes[j]) && !strcmp(mod->episodes[k].maps[0], map))
+                    return 1;
+    return 0;
+}
+
+static void check_files(nx_vfs_root *root, const nx_mod_manifest *mod, diagnostics *diag)
+{
+    nx_vfs_index *index = nx_vfs_index_new();
+    nx_vfs_mapdir *dirs = calloc(mod->map_count + 1, sizeof *dirs);
+    size_t count = 0;
+    int slot;
+    nx_vfs_err err = NX_VFS_E_NOMEM;
+    if (dirs && index) {
+        for (size_t i = 0; i < mod->map_count; ++i) {
+            const nx_mod_map *map = &mod->maps[i];
+            if (entrance(mod, map->id))
+                continue;
+            if (!nx_mod_directory(diag->path, map->dir))
+                report(diag, map->dir, "missing or unsafe map directory");
+            if (map->explicit_dir)
+                dirs[count++] = (nx_vfs_mapdir){map->dir, map->id};
+        }
+        err = nx_vfs_index_add_mod(index, mod->id, dirs, count, &slot);
+        if (!err)
+            err = nx_vfs_index_scan(index, slot, root, vfs_issue, diag);
+        if (!err) {
+            nx_vfs_index_finish(index, vfs_issue, diag);
+            check_index(root, index, mod, diag);
+            map_files files = {diag, index, ""};
+            for (size_t i = 0; i < mod->map_count; ++i)
+                if (!entrance(mod, mod->maps[i].id))
+                    check_map(root, &mod->maps[i], mod->id, &files);
+            if (*files.names)
+                printf("%s: not in the mod, so the game has to have these pictures, music and skies:%s\n",
+                       diag->path, files.names);
+        }
+    }
+    if (err)
+        report(diag, "mod.txt", nx_vfs_strerror(err));
+    free(dirs);
+    nx_vfs_index_free(index);
+}
+
+typedef struct {
+    nx_vfs_root *root;
+    const char *path;
+    char rel[NX_VFS_PATH_MAX + 1];
+    int depth, failed;
+} sources;
+
+static int compile_source(const sources *at)
+{
+    lua_CompileOptions opts = {.optimizationLevel = 1, .debugLevel = 1};
+    unsigned char *data = NULL;
+    const char *source;
+    char *bytecode = NULL;
+    size_t len = 0, bytecode_len = 0;
+    int ok = 0;
+    nx_vfs_err err = nx_vfs_read(at->root, at->rel, NX_VFS_SIZE_ANY, &data, &len);
+    if (err || len > NX_LUAU_SOURCE_MAX) {
+        fprintf(stderr, "%s/%s: invalid source file\n", at->path, at->rel);
+        free(data);
+        return 0;
+    }
+    if (nx_luau_source_ok(data, len)) {
+        source = (const char *)data;
+        if (len >= 3 && !memcmp(source, "\xef\xbb\xbf", 3)) {
+            source += 3;
+            len -= 3;
+        }
+        bytecode = luau_compile(source, len, &opts, &bytecode_len);
+        ok = bytecode && bytecode_len && bytecode[0] != 0;
+    }
+    if (!ok) {
+        fprintf(stderr, "%s/%s: Luau source or compile error", at->path, at->rel);
+        if (bytecode && bytecode_len > 1)
+            fwrite(bytecode + 1, 1, bytecode_len - 1, stderr);
+        fputc('\n', stderr);
+    }
+    free(bytecode);
+    free(data);
+    return ok;
+}
+
+static void compile_folder(sources *at);
+
+static int compile_entry(void *ctx, const char *name, int kind)
+{
+    sources *at = ctx;
+    size_t end = strlen(at->rel), room = sizeof at->rel - end;
+    const char *ext = strrchr(name, '.');
+    int source = ext && (!strcasecmp(ext, ".luau") || !strcasecmp(ext, ".lua"));
+    if (kind != 1 && !source)
+        return 1;
+    if ((size_t)snprintf(at->rel + end, room, "%s%s", end ? "/" : "", name) >= room) {
+        fprintf(stderr, "%s/%s: path too long\n", at->path, at->rel);
+        at->failed = 1;
+    } else if (kind == 1) {
+        compile_folder(at);
+    } else if (!compile_source(at)) {
+        at->failed = 1;
+    }
+    at->rel[end] = 0;
+    return 1;
+}
+
+static void compile_folder(sources *at)
+{
+    size_t size = strlen(at->path) + strlen(at->rel) + 2;
+    char *folder = malloc(size);
+    int listed = 0;
+    if (folder && at->depth < NX_VFS_DEPTH_MAX) {
+        snprintf(folder, size, "%s%s%s", at->path, at->rel[0] ? "/" : "", at->rel);
+        ++at->depth;
+        listed = !nx_mod_list_folders(folder, compile_entry, at);
+        --at->depth;
+    }
+    if (!listed) {
+        fprintf(stderr, "%s/%s: cannot inspect file tree\n", at->path, at->rel);
+        at->failed = 1;
+    }
+    free(folder);
+}
+
+static const char *last_part(char *path)
+{
+    size_t end = strlen(path);
+    while (end > 1 && strchr(SEPARATORS, path[end - 1]))
+        path[--end] = 0;
+    while (end && !strchr(SEPARATORS, path[end - 1]))
+        --end;
+    return path + end;
+}
+
+static int check_mod(char *path)
+{
+    nx_mod_manifest mod = {0};
+    nx_vfs_root *root = NULL;
+    nx_mod_issue issue = {0};
+    diagnostics diag = {.path = path};
+    unsigned char *data = NULL;
+    size_t len = 0;
+    const char *id = last_part(path);
+    nx_vfs_err err = nx_vfs_root_open(path, &root);
+    if (!err)
+        err = nx_mod_small_read(path, root, "mod.txt", &data, &len);
+    if (err)
+        report(&diag, "mod.txt", nx_vfs_strerror(err));
+    else if (check_content("mod.txt", data, len, id) &&
+             !nx_mod_manifest_parse(&mod, id, data, len, &issue, manifest_issue, &diag))
+        check_files(root, &mod, &diag);
+    else
+        diag.failed = 1;
+    if (root) {
+        sources at = {.root = root, .path = path};
+        compile_folder(&at);
+        diag.failed |= at.failed;
+    }
+    free(data);
+    nx_mod_manifest_free(&mod);
+    nx_vfs_root_close(root);
+    printf("%s: %s\n", path, diag.failed ? "FAIL" : "PASS");
+    return !diag.failed;
+}
+
+static int check_all(int argc, char **argv)
+{
+    int failed = 0;
+    if (argc < 2) {
+        fprintf(stderr, "usage: nextural-check MOD_FOLDER...\n");
+        return 2;
+    }
+    for (int i = 1; i < argc; ++i)
+        if (!check_mod(argv[i]))
+            failed = 1;
+    return failed;
+}
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t **wide)
+{
+    char **argv = calloc((size_t)argc + 1, sizeof *argv);
+    if (!argv)
+        return 2;
+    for (int i = 0; i < argc; ++i) {
+        int size = WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, NULL, 0, NULL, NULL);
+        argv[i] = size > 0 ? malloc((size_t)size) : NULL;
+        if (!argv[i] || !WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, argv[i], size, NULL, NULL))
+            return 2;
+    }
+    SetConsoleOutputCP(CP_UTF8);
+    return check_all(argc, argv);
+}
+#else
+int main(int argc, char **argv)
+{
+    return check_all(argc, argv);
+}
+#endif

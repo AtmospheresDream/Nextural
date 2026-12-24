@@ -1,0 +1,1468 @@
+#include "nx_luau.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/time.h>
+
+#define MAXMODS 8
+#define MAXFILES 32
+#define MAXENTS 64
+#define LOGCAP (300u * 1024u)
+
+typedef struct fent {
+    uint32_t gen;
+    int alive;
+    char kind[32];
+    float pos[3];
+    double hp;
+} fent;
+
+typedef struct ffile {
+    int mod;
+    char path[64];
+    const char *data;
+    size_t len;
+} ffile;
+
+static struct {
+    nx_luau *h;
+    int in_map;
+    fent ents[MAXENTS];
+    uint32_t next_gen;
+    ffile files[MAXFILES];
+    int nfiles;
+    char *logs[MAXMODS];
+    size_t loglen[MAXMODS];
+    char last_message[256];
+    int messages;
+    int draws;
+    int spawns;
+    int dispatch_spawn;
+    int use_fake_clock;
+    uint64_t fake_now;
+    uint64_t fake_step, fake_stall, game_cost;
+    unsigned stall_every, reads;
+    nx_net_schema defined[4];
+    int ndefined;
+    nx_net_value sent[NX_NET_FIELDS_MAX];
+    char sent_str[NX_NET_STR_MAX + 1];
+    size_t nsent;
+    int sends;
+} G;
+
+static int failures;
+
+#define CHECK(c, what)                                                                         \
+    do {                                                                                       \
+        if (!(c)) {                                                                            \
+            failures++;                                                                        \
+            printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, what);                              \
+            dump_logs();                                                                       \
+        }                                                                                      \
+    } while (0)
+
+static void dump_logs(void)
+{
+    int i;
+    for (i = 0; i < MAXMODS; i++)
+        if (G.loglen[i])
+            printf("  log[%d]:\n%.*s\n", i, (int)(G.loglen[i] > 4000 ? 4000 : G.loglen[i]),
+                   G.logs[i]);
+}
+
+static int log_count(int mod, const char *s)
+{
+    size_t n = strlen(s), i;
+    int found = 0;
+    if (!G.logs[mod] || G.loglen[mod] < n)
+        return 0;
+    for (i = 0; i + n <= G.loglen[mod]; i++)
+        found += memcmp(G.logs[mod] + i, s, n) == 0;
+    return found;
+}
+
+static int log_has(int mod, const char *s) { return log_count(mod, s) > 0; }
+
+static void add_file(int mod, const char *path, const char *src)
+{
+    ffile *f = &G.files[G.nfiles++];
+    f->mod = mod;
+    snprintf(f->path, sizeof f->path, "%s", path);
+    f->data = src;
+    f->len = strlen(src);
+}
+
+static void add_file_n(int mod, const char *path, const char *src, size_t len)
+{
+    add_file(mod, path, src);
+    G.files[G.nfiles - 1].len = len;
+}
+
+static int g_in_map(void *c)
+{
+    (void)c;
+    return G.in_map;
+}
+
+static int g_map_info(void *c, nx_game_map_info *mi)
+{
+    (void)c;
+    mi->name = "custom/map_m1__start";
+    mi->mod = "m1";
+    mi->local_name = "start";
+    mi->campaign = NULL;
+    mi->episode = NULL;
+    return 1;
+}
+
+static int g_bounds(void *c, float mn[3], float mx[3])
+{
+    int i;
+    (void)c;
+    for (i = 0; i < 3; i++) {
+        mn[i] = -1000.0f;
+        mx[i] = 1000.0f;
+    }
+    return 1;
+}
+
+static uint32_t g_ent_gen(void *c, uint32_t i)
+{
+    (void)c;
+    return i < MAXENTS ? G.ents[i].gen : 0;
+}
+
+static const char *g_ent_kind(void *c, uint32_t i)
+{
+    (void)c;
+    return i < MAXENTS && G.ents[i].gen ? G.ents[i].kind : NULL;
+}
+
+static int g_ent_alive(void *c, uint32_t i)
+{
+    (void)c;
+    return i < MAXENTS && G.ents[i].gen && G.ents[i].alive;
+}
+
+static int g_ent_pos(void *c, uint32_t i, float out[3])
+{
+    (void)c;
+    if (i >= MAXENTS || !G.ents[i].gen)
+        return 0;
+    memcpy(out, G.ents[i].pos, sizeof G.ents[i].pos);
+    return 1;
+}
+
+static int g_ent_hp(void *c, uint32_t i, double *hp)
+{
+    (void)c;
+    if (i >= MAXENTS || !G.ents[i].gen)
+        return 0;
+    *hp = G.ents[i].hp;
+    return 1;
+}
+
+static int g_ent_set_hp(void *c, uint32_t i, double hp)
+{
+    (void)c;
+    if (i >= MAXENTS || !G.ents[i].gen)
+        return 0;
+    G.ents[i].hp = hp > 100.0 ? 100.0 : hp;
+    if (G.ents[i].hp <= 0.0)
+        G.ents[i].alive = 0;
+    return 1;
+}
+
+static int g_ent_set_pos(void *c, uint32_t i, const float p[3])
+{
+    (void)c;
+    if (i >= MAXENTS || !G.ents[i].gen)
+        return 0;
+    memcpy(G.ents[i].pos, p, sizeof G.ents[i].pos);
+    return 1;
+}
+
+static uint32_t new_ent(const char *kind)
+{
+    uint32_t i;
+    for (i = 1; i < MAXENTS; i++) {
+        if (!G.ents[i].gen) {
+            G.ents[i].gen = ++G.next_gen;
+            G.ents[i].alive = 1;
+            G.ents[i].hp = 50.0;
+            snprintf(G.ents[i].kind, sizeof G.ents[i].kind, "%s", kind);
+            return i;
+        }
+    }
+    return 0;
+}
+
+static size_t g_find(void *c, const char *kind, nx_game_ent *out, size_t cap)
+{
+    size_t n = 0;
+    uint32_t i;
+    (void)c;
+    for (i = 1; i < MAXENTS && n < cap; i++)
+        if (G.ents[i].gen && (strcmp(kind, "*") == 0 || strcmp(kind, G.ents[i].kind) == 0)) {
+            out[n].index = i;
+            out[n].gen = G.ents[i].gen;
+            n++;
+        }
+    return n;
+}
+
+static int g_kind_registered(void *c, const char *kind)
+{
+    (void)c;
+    return strcmp(kind, "beast_brute") == 0 || strcmp(kind, "item_healthkit") == 0;
+}
+
+static int g_spawn(void *c, const char *kind, const float pos[3], const float ori[3],
+                   nx_game_ent *out)
+{
+    uint32_t i = new_ent(kind);
+    (void)c;
+    (void)ori;
+    if (!i)
+        return 0;
+    memcpy(G.ents[i].pos, pos, sizeof G.ents[i].pos);
+    out->index = i;
+    out->gen = G.ents[i].gen;
+    G.spawns++;
+    if (G.dispatch_spawn) {
+        nx_luau_event ev;
+        memset(&ev, 0, sizeof ev);
+        ev.kind = NX_EV_SPAWN;
+        ev.ent = *out;
+        nx_luau_dispatch(G.h, &ev, NULL);
+    }
+    return 1;
+}
+
+static int g_player_get(void *c, nx_game_ent *out)
+{
+    (void)c;
+    G.fake_now += G.game_cost;
+    out->index = 1;
+    out->gen = G.ents[1].gen;
+    return G.ents[1].gen != 0;
+}
+
+static double g_time(void *c)
+{
+    (void)c;
+    return 1.5;
+}
+
+static int g_build(void *c)
+{
+    (void)c;
+    return 2008;
+}
+
+static void g_ui_text(void *c, float x, float y, const char *s, size_t len, float size,
+                      uint32_t color, int align)
+{
+    (void)c;
+    (void)x;
+    (void)y;
+    (void)s;
+    (void)len;
+    (void)size;
+    (void)color;
+    (void)align;
+    G.draws++;
+}
+
+static void g_ui_message(void *c, const char *s, size_t len)
+{
+    (void)c;
+    snprintf(G.last_message, sizeof G.last_message, "%.*s", (int)len, s);
+    G.messages++;
+}
+
+static int g_read_file(void *c, int mod, const char *path, size_t max, unsigned char **buf,
+                       size_t *len)
+{
+    int i;
+    (void)c;
+    for (i = 0; i < G.nfiles; i++) {
+        if (G.files[i].mod == mod && strcmp(G.files[i].path, path) == 0) {
+            if (G.files[i].len > max)
+                return 0;
+            *buf = (unsigned char *)malloc(G.files[i].len ? G.files[i].len : 1);
+            if (!*buf)
+                return 0;
+            memcpy(*buf, G.files[i].data, G.files[i].len);
+            *len = G.files[i].len;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void g_log_write(void *c, int mod, const char *line, size_t len)
+{
+    (void)c;
+    if (mod < 0 || mod >= MAXMODS)
+        return;
+    if (!G.logs[mod])
+        G.logs[mod] = (char *)malloc(LOGCAP);
+    if (G.loglen[mod] + len > LOGCAP)
+        return;
+    memcpy(G.logs[mod] + G.loglen[mod], line, len);
+    G.loglen[mod] += len;
+    if (getenv("NX_LUAU_VERBOSE"))
+        printf("[mod %d] %.*s", mod, (int)len, line);
+}
+
+static const nx_game_api fake_game = {
+    NULL,          g_in_map,     g_map_info,     g_bounds,     g_ent_gen,
+    g_ent_kind,    g_ent_alive,  g_ent_pos,      g_ent_pos,    g_ent_hp,
+    g_ent_set_hp,  g_ent_set_pos, g_find,        NULL,         NULL,
+    g_kind_registered, g_spawn,  NULL,           g_player_get, NULL,
+    NULL,          g_time,       g_build,        g_ui_text,    NULL,
+    NULL,          g_ui_message, g_read_file,    g_log_write,
+    1u << NX_EV_INPUT};
+
+static int n_state(void *c)
+{
+    (void)c;
+    return NX_NET_HOSTING;
+}
+
+static int n_is_host(void *c)
+{
+    (void)c;
+    return 1;
+}
+
+static int n_define(void *c, int mod, int slot, const nx_net_schema *s)
+{
+    (void)c;
+    (void)mod;
+    if (slot < 4)
+        G.defined[slot] = *s;
+    G.ndefined++;
+    return 1;
+}
+
+static int n_send(void *c, int mod, int slot, int to, uint32_t peer, const nx_net_value *v,
+                  size_t n)
+{
+    size_t i;
+    (void)c;
+    (void)mod;
+    (void)slot;
+    (void)to;
+    (void)peer;
+    G.sends++;
+    G.nsent = n;
+    for (i = 0; i < n; i++) {
+        G.sent[i] = v[i];
+        if (v[i].type == NX_NET_STR) {
+            snprintf(G.sent_str, sizeof G.sent_str, "%.*s", (int)v[i].as.s.len, v[i].as.s.p);
+            G.sent[i].as.s.p = G.sent_str;
+        }
+    }
+    return 1;
+}
+
+static const nx_luau_net_api fake_net = {NULL, n_state, n_is_host, NULL, NULL,
+                                         NULL, n_define, n_send,   NULL};
+
+static uint64_t fake_clock(void *c)
+{
+    (void)c;
+    G.fake_now += G.fake_step;
+    if (G.stall_every && ++G.reads % G.stall_every == 0)
+        G.fake_now += G.fake_stall;
+    return G.fake_now;
+}
+
+static void reset(void)
+{
+    int i;
+    for (i = 0; i < MAXMODS; i++) {
+        free(G.logs[i]);
+        G.logs[i] = NULL;
+        G.loglen[i] = 0;
+    }
+    memset(&G, 0, sizeof G);
+}
+
+static nx_luau *start(int nmods, const unsigned *mem_mb, int net)
+{
+    nx_luau_config cfg;
+    nx_luau_mod_config mods[MAXMODS];
+    static char ids[MAXMODS][16];
+    int i;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.game = &fake_game;
+    cfg.net = &fake_net;
+    cfg.session_seed = 42;
+    if (G.use_fake_clock)
+        cfg.clock_us = fake_clock;
+    memset(mods, 0, sizeof mods);
+    for (i = 0; i < nmods; i++) {
+        snprintf(ids[i], sizeof ids[i], "m%d", i + 1);
+        mods[i].id = ids[i];
+        mods[i].title = ids[i];
+        mods[i].script = "scripts/main.luau";
+        mods[i].memory_mb = mem_mb ? mem_mb[i] : 0;
+        mods[i].net = (net >> i) & 1;
+        mods[i].active = 1;
+    }
+    G.h = nx_luau_create(&cfg, mods, (size_t)nmods);
+    return G.h;
+}
+
+static nx_luau *run1(const char *src)
+{
+    reset();
+    add_file(0, "scripts/main.luau", src);
+    start(1, NULL, 0);
+    nx_luau_run_main(G.h);
+    return G.h;
+}
+
+static void finish(void)
+{
+    size_t i;
+    for (i = 0; i < nx_luau_mod_count(G.h); i++)
+        CHECK(nx_luau_mod_status(G.h, i) == NX_LUAU_DISABLED || nx_luau_mod_memory(G.h, i) > 0 ||
+                  nx_luau_mod_status(G.h, i) != NX_LUAU_RUNNING,
+              "memory accounted while running");
+    nx_luau_destroy(G.h);
+    G.h = NULL;
+}
+
+static int running(int mod)
+{
+    return nx_luau_mod_status(G.h, (size_t)mod) == NX_LUAU_RUNNING;
+}
+
+static const char *reason(int mod)
+{
+    const char *r = nx_luau_mod_reason(G.h, (size_t)mod);
+    return r ? r : "";
+}
+
+static void ev_simple(nx_luau_event_kind k)
+{
+    nx_luau_event ev;
+    memset(&ev, 0, sizeof ev);
+    ev.kind = k;
+    ev.str = "custom/map_m1__start";
+    nx_luau_dispatch(G.h, &ev, NULL);
+}
+
+static void test_environment(void)
+{
+    run1("assert(type(print) == 'function' and type(tostring) == 'function')\n"
+         "for _, t in ipairs({world, player, game, ui, store, assets, log, string, table, math,\n"
+         "  utf8, bit32, vector, buffer, coroutine, net}) do assert(type(t) == 'table') end\n"
+         "assert(os == nil and io == nil and debug == nil and load == nil)\n"
+         "assert(loadstring == nil and dofile == nil and loadfile == nil)\n"
+         "assert(getfenv == nil and setfenv == nil and newproxy == nil and gcinfo == nil)\n"
+         "assert(string.dump == nil)\n"
+         "assert(type(collectgarbage('count')) == 'number')\n"
+         "assert(not pcall(collectgarbage))\n"
+         "assert(not pcall(collectgarbage, 'collect'))\n"
+         "assert(not pcall(collectgarbage, 'count\\0x'))\n"
+         "assert(type(require) == 'function' and type(on) == 'function')\n"
+         "assert(type(string) == 'table' and type(unpack) == 'function')\n"
+         "assert(type(vector.create) == 'function' and type(buffer.create) == 'function')\n"
+         "assert(not pcall(function() string.upper = nil end))\n"
+         "assert(not pcall(function() math.floor = nil end))\n"
+         "assert(not pcall(function() table.insert = nil end))\n"
+         "assert(not pcall(rawset, string, 'x', 1))\n"
+         "assert(not pcall(setmetatable, string, {}))\n"
+         "assert(not pcall(function() getmetatable('').__index = {} end))\n"
+         "assert(not pcall(function() world.find = nil end))\n"
+         "assert(not pcall(function() log.info = print end))\n"
+         "assert(not pcall(function() getmetatable(vector.create(1,2,3)).x = 1 end))\n"
+         "x = 1\n"
+         "assert(x == 1)\n"
+         "local orig = tostring tostring = nil\n"
+         "assert(tostring == orig and _G == nil and _VERSION == nil)\n");
+    CHECK(running(0), "environment checks");
+    finish();
+}
+
+static void test_tostring(void)
+{
+    run1("local function noaddr(s) return not s:find('0x') and not s:find('%x%x%x%x%x%x') end\n"
+         "assert(tostring({}) == 'table')\n"
+         "assert(tostring(print) == 'function')\n"
+         "assert(tostring(function() end) == 'function')\n"
+         "assert(tostring(coroutine.create(function() end)) == 'thread')\n"
+         "assert(tostring(buffer.create(4)) == 'buffer')\n"
+         "assert(tostring(nil) == 'nil' and tostring(true) == 'true' and tostring(12) == '12')\n"
+         "assert(tostring(setmetatable({}, {__tostring = function() return 'hi' end})) == 'hi')\n"
+         "assert(string.format('%s', {}) == 'table')\n"
+         "assert(string.format('%s|%s', print, 5) == 'function|5')\n"
+         "assert(noaddr(string.format('%*', {})))\n"
+         "assert(noaddr(tostring(coroutine.running())))\n"
+         "local ok, err = pcall(error, {})\n"
+         "print({}, print, 'x')\n");
+    CHECK(running(0), "tostring checks");
+    CHECK(log_has(0, "table\tfunction\tx"), "print uses safe tostring");
+    CHECK(!log_has(0, "0x"), "no address in log");
+    finish();
+}
+
+static void test_bytecode(void)
+{
+    static const char bc[] = "\x06\x03\x00\x01print";
+    static const char nul[] = "print('a')\0print('b')";
+    unsigned char ok_src[] = "-- hi\n";
+    CHECK(!nx_luau_source_ok((const unsigned char *)bc, sizeof bc - 1), "bytecode rejected");
+    CHECK(!nx_luau_source_ok((const unsigned char *)"\x1b" "Lua", 4), "Lua bytecode rejected");
+    CHECK(!nx_luau_source_ok((const unsigned char *)nul, sizeof nul - 1), "NUL rejected");
+    CHECK(nx_luau_source_ok(ok_src, sizeof ok_src - 1), "source accepted");
+    CHECK(nx_luau_source_ok(ok_src, 0), "empty source accepted");
+
+    reset();
+    add_file_n(0, "scripts/main.luau", bc, sizeof bc - 1);
+    start(1, NULL, 0);
+    nx_luau_run_main(G.h);
+    CHECK(!running(0) && strcmp(reason(0), NX_LUAU_DAMAGED) == 0, "bytecode main chunk");
+    CHECK(log_has(0, "bytecode"), "bytecode log line");
+    finish();
+
+    reset();
+    add_file(0, "scripts/main.luau", "local x = require('evil')\n");
+    add_file_n(0, "scripts/evil.luau", bc, sizeof bc - 1);
+    start(1, NULL, 0);
+    nx_luau_run_main(G.h);
+    CHECK(!running(0), "bytecode via require rejected");
+    finish();
+
+    reset();
+    {
+        nx_luau_config cfg;
+        nx_luau_mod_config mc[3];
+        memset(&cfg, 0, sizeof cfg);
+        memset(mc, 0, sizeof mc);
+        cfg.game = &fake_game;
+        mc[0].id = "m1";
+        mc[0].script = "scripts/main.luauc";
+        mc[1].id = "m2";
+        mc[1].script = "../main.luau";
+        mc[2].id = "Bad";
+        mc[2].script = "scripts/main.luau";
+        G.h = nx_luau_create(&cfg, mc, 3);
+        CHECK(nx_luau_mod_status(G.h, 0) == NX_LUAU_NOT_STARTED, ".luauc refused");
+        CHECK(nx_luau_mod_status(G.h, 1) == NX_LUAU_NOT_STARTED, "path escape refused");
+        CHECK(nx_luau_mod_status(G.h, 2) == NX_LUAU_NOT_STARTED, "bad id refused");
+        nx_luau_destroy(G.h);
+    }
+    run1("local ok = pcall(require, 'x') assert(not ok)\n"
+         "syntax error here (\n");
+    CHECK(!running(0) && log_has(0, "scripts/main.luau"), "compile error reported");
+    finish();
+}
+
+static void test_main_loop(void)
+{
+    uint64_t t0;
+    reset();
+    add_file(0, "scripts/main.luau",
+             "while true do pcall(function() while true do end end) end\n");
+    add_file(1, "scripts/main.luau", "store.set('ok', true)\n");
+    start(2, NULL, 0);
+    t0 = nx_luau_clock_us();
+    nx_luau_run_main(G.h);
+    CHECK(!running(0) && strcmp(reason(0), "CPU budget") == 0, "main loop disabled");
+    CHECK(nx_luau_clock_us() - t0 < 5000000u, "main loop stopped quickly");
+    CHECK(running(1), "other mod runs");
+    CHECK(strcmp(G.last_message, "m1: script stopped (CPU budget).") == 0, "stop message");
+    CHECK(nx_luau_mod_memory(G.h, 0) == 0, "disabled state closed");
+    finish();
+}
+
+static void test_handler_loop(void)
+{
+    int i;
+    reset();
+    add_file(0, "scripts/main.luau", "on('tick', function() while true do end end)\n");
+    add_file(1, "scripts/main.luau",
+             "n = 0\non('tick', function() n = n + 1 store.set('ticks', n) end)\n");
+    start(2, NULL, 0);
+    nx_luau_run_main(G.h);
+    for (i = 0; i < 2; i++) {
+        nx_luau_tick_begin(G.h, 0.016);
+        nx_luau_tick_end(G.h);
+    }
+    CHECK(running(0), "two strikes keep the mod");
+    nx_luau_tick_begin(G.h, 0.016);
+    nx_luau_tick_end(G.h);
+    CHECK(!running(0) && strcmp(reason(0), "CPU budget") == 0, "three strikes disable");
+    for (i = 0; i < 2; i++) {
+        nx_luau_tick_begin(G.h, 0.016);
+        nx_luau_tick_end(G.h);
+    }
+    CHECK(running(1), "other mod keeps running");
+    {
+        unsigned char *buf;
+        size_t len;
+        CHECK(nx_luau_store_export(G.h, 1, &buf, &len), "export");
+        CHECK(len > 8 && buf[len - 9] == 3 && buf[len - 1] == 0x40, "ticks reached 5");
+        free(buf);
+    }
+    finish();
+
+    reset();
+    add_file(0, "scripts/main.luau",
+             "on('map_start', function() local t = os and 1 or 0 while true do t = t + 1 end end)\n");
+    start(1, NULL, 0);
+    nx_luau_run_main(G.h);
+    {
+        uint64_t t0 = nx_luau_clock_us(), dt;
+        ev_simple(NX_EV_MAP_START);
+        dt = nx_luau_clock_us() - t0;
+        CHECK(dt >= 19000u && dt < 2000000u, "handler budget about 20 ms");
+    }
+    CHECK(running(0), "one strike only");
+    CHECK(log_has(0, "CPU budget exceeded"), "strike logged");
+    finish();
+}
+
+static void clock_mod(const char *src, uint64_t step, unsigned every, uint64_t stall)
+{
+    reset();
+    G.use_fake_clock = 1;
+    G.fake_step = step;
+    G.stall_every = every;
+    G.fake_stall = stall;
+    add_file(0, "scripts/main.luau", src);
+    start(1, NULL, 0);
+    nx_luau_run_main(G.h);
+}
+
+static uint64_t wall_us(void)
+{
+    struct timeval t;
+    gettimeofday(&t, NULL);
+    return (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_usec;
+}
+
+static void test_clock(void)
+{
+    uint64_t start = wall_us(), last = nx_luau_clock_us(), now = last, clock, wall;
+    int back = 0;
+    while (wall_us() - start < 250000u) {
+        now = nx_luau_clock_us();
+        back += now < last;
+        last = now;
+    }
+    CHECK(!back, "clock never runs backwards");
+    wall = wall_us();
+    clock = nx_luau_clock_us();
+    while (wall_us() - wall < 300000u)
+        ;
+    clock = nx_luau_clock_us() - clock;
+    wall = wall_us() - wall;
+    CHECK(clock > wall - wall / 10 && clock < wall + wall / 10, "clock keeps the system's time");
+}
+
+static void test_busy_machine(void)
+{
+    uint64_t before;
+    int i;
+    clock_mod("for i = 1, 50000 do end\n"
+              "on('tick', function() for i = 1, 500 do end end)\n",
+              1, 200, 5000);
+    CHECK(running(0), "main chunk is not charged for time taken by other programs");
+    for (i = 0; i < 300; i++) {
+        nx_luau_tick_begin(G.h, 0.016);
+        nx_luau_tick_end(G.h);
+    }
+    CHECK(running(0) && !log_has(0, "CPU budget"), "a small handler never strikes when descheduled");
+    finish();
+
+    clock_mod("on('map_start', function() while true do end end)\n", 0, 1, 90000);
+    before = G.fake_now;
+    ev_simple(NX_EV_MAP_START);
+    CHECK(G.fake_now - before <= NX_LUAU_HARD_STOP_US + 10u * 90000u, "hard stop");
+    CHECK(log_has(0, "CPU budget exceeded"), "hard stop is a strike");
+    finish();
+
+    clock_mod("on('map_start', function() for i = 1, 1500 do local p = player.get() end end)\n", 0, 0,
+              0);
+    G.game_cost = 100;
+    G.in_map = 1;
+    before = G.fake_now;
+    for (i = 0; i < 3; i++)
+        ev_simple(NX_EV_MAP_START);
+    CHECK(G.fake_now - before >= NX_LUAU_API_CALLS * 100u, "the game was asked");
+    CHECK(running(0) && !log_has(0, "CPU budget"), "answers from the game are not charged");
+    finish();
+}
+
+static void test_unsupported(void)
+{
+    char *first, *second;
+    run1("on('input', function() end)\non('input', function() end)\non('tick', function() end)\n"
+         "on('map_start', function() player.give('item_a') world.raycast(vector.create(0, 0, 0), "
+         "vector.create(1, 1, 1)) end)\n");
+    G.in_map = 1;
+    ev_simple(NX_EV_MAP_START);
+    CHECK(running(0) && log_has(0, "warn: player.give is not supported on this game build"), "give");
+    CHECK(log_has(0, "warn: world.raycast is not supported on this game build"), "raycast");
+    CHECK(!log_has(0, "event tick"), "supported event");
+    G.logs[0][G.loglen[0]] = 0;
+    first = strstr(G.logs[0], "event input is not supported on this game build");
+    second = first ? strstr(first + 1, "event input") : NULL;
+    CHECK(first && !second, "unsupported event is named once");
+    finish();
+}
+
+static void test_memory(void)
+{
+    run1("local b = buffer.create(1024 * 1024 * 1024)\n");
+    CHECK(!running(0) && strcmp(reason(0), "memory cap, see memory_mb in mod.txt") == 0, "1 GiB allocation");
+    finish();
+
+    run1("local t = {} local s = string.rep('x', 100000)\n"
+         "while true do t[#t + 1] = s .. #t end\n");
+    CHECK(!running(0) && strcmp(reason(0), "memory cap, see memory_mb in mod.txt") == 0, "growth hits cap");
+    finish();
+
+    reset();
+    add_file(0, "scripts/main.luau",
+             "on('map_start', function()\n"
+             "  local ok = pcall(buffer.create, 2^30)\n"
+             "  store.set('after', true)\n"
+             "  while true do pcall(function() end) end\n"
+             "end)\n");
+    start(1, NULL, 0);
+    nx_luau_run_main(G.h);
+    ev_simple(NX_EV_MAP_START);
+    CHECK(!running(0) && strcmp(reason(0), "memory cap, see memory_mb in mod.txt") == 0, "pcall cannot hide memory cap");
+    {
+        unsigned char *buf;
+        size_t len;
+        nx_luau_store_export(G.h, 0, &buf, &len);
+        CHECK(len == 8, "no API call after memory failure");
+        free(buf);
+    }
+    finish();
+
+    reset();
+    {
+        static const char fill[] = "t = {} for i = 1, 50 do t[i] = buffer.create(2^20) end\n";
+        static const char more[] = "t = buffer.create(55 * 2^20)\n";
+        unsigned mem[4] = {64, 64, 64, 64};
+        int i;
+        for (i = 0; i < 4; i++)
+            add_file(i, "scripts/main.luau", i == 3 ? "x = 1\n" : i == 2 ? more : fill);
+        start(4, mem, 0);
+        nx_luau_run_main(G.h);
+        CHECK(running(0) && running(1), "memory of all mods is counted by use");
+        CHECK(!running(2) && strcmp(reason(2), "memory cap of all mods together, 128 MB") == 0,
+              "third mod takes more than is left");
+        CHECK(running(3), "a stopped mod gives its memory back");
+        finish();
+    }
+
+    reset();
+    {
+        unsigned mem[3] = {64, 64, 64};
+        add_file(0, "scripts/main.luau", "t = buffer.create(60 * 2^20)\n");
+        add_file(1, "scripts/main.luau", "t = buffer.create(62 * 2^20)\n");
+        add_file(2, "scripts/main.luau", "t = {} for i = 1, 8 do t[i] = buffer.create(2^20) end\n");
+        start(3, mem, 0);
+        nx_luau_run_main(G.h);
+        CHECK(running(0) && running(2), "a small mod is not stopped for what others hold");
+        CHECK(!running(1) && strcmp(reason(1), "memory cap of all mods together, 128 MB") == 0,
+              "the mod that holds the most is stopped");
+        CHECK(log_has(1, "holds 62 MB of the 128 MB"), "the log says who holds the memory");
+        CHECK(nx_luau_mod_memory(G.h, 1) == 0, "its memory is free at once");
+        finish();
+    }
+}
+
+static void test_unknown_names(void)
+{
+    run1("on('map_start', function()\n"
+         "  for i = 1, 3 do\n"
+         "    assert(not world.spawn('brute', vector.create(0, 0, 0)))\n"
+         "    assert(#world.find('brute') == 0)\n"
+         "    assert(not player.give('shotgun'))\n"
+         "    assert(not world.spawn('food_soda', vector.create(0, 0, 0)))\n"
+         "    assert(not world.trigger('door'))\n"
+         "    assert(not world.set_next_map('yard_nite'))\n"
+         "  end\n"
+         "  assert(#world.find('beast_brute') == 0)\n"
+         "end)\n");
+    G.in_map = 1;
+    ev_simple(NX_EV_MAP_START);
+    CHECK(running(0) && log_has(0, "world.spawn: \"brute\" is not a kind of thing"), "unknown spawn kind");
+    CHECK(log_has(0, "world.find: \"brute\" is not a kind of thing"), "unknown find kind");
+    CHECK(log_has(0, "world.spawn: \"food_soda\" is a pick-up"), "a pick-up is named as one");
+    CHECK(!log_has(0, "beast_brute"), "a known kind that is not on the map is no mistake");
+    CHECK(log_has(0, "world.trigger: \"door\" is not a tag"), "tag that is no number");
+    CHECK(log_has(0, "world.set_next_map: \"yard_nite\" is not a map"), "unknown map");
+    CHECK(log_count(0, "yard_nite") == 1, "one line for each name");
+    finish();
+    G.in_map = 0;
+    run1("ui.message('too early') ui.message('too early')\n");
+    CHECK(log_count(0, "ui.message shows nothing while no map is running") == 1, "message without a map");
+    finish();
+}
+
+static void test_recursion(void)
+{
+    char *deep;
+    size_t i, n;
+    run1("local function f(n) return f(n + 1) + 1 end\n"
+         "local ok, err = pcall(f, 1)\n"
+         "assert(not ok)\n"
+         "local t = setmetatable({}, {__index = function(t, k) return t[k] end})\n"
+         "assert(not pcall(function() return t.x end))\n"
+         "local function g(s) return (s:gsub('.', function(c) return g(c) end)) end\n"
+         "assert(not pcall(g, 'ab'))\n"
+         "local co\n"
+         "local function nest(d) if d > 0 then return coroutine.wrap(nest)(d - 1) end return 0 end\n"
+         "assert(not pcall(nest, 100000))\n");
+    CHECK(running(0), "recursion caught");
+    finish();
+
+    n = 900;
+    deep = (char *)malloc(n * 2 + 32);
+    memcpy(deep, "local x = ", 10);
+    for (i = 0; i < n; i++)
+        deep[10 + i] = '(';
+    deep[10 + n] = '1';
+    for (i = 0; i < n; i++)
+        deep[11 + n + i] = ')';
+    deep[11 + 2 * n] = '\n';
+    deep[12 + 2 * n] = 0;
+    run1(deep);
+    CHECK(running(0) || strcmp(reason(0), NX_LUAU_DAMAGED) == 0, "deep nesting no crash");
+    finish();
+    free(deep);
+
+    n = 100000;
+    deep = (char *)malloc(n * 2 + 32);
+    memcpy(deep, "local x = ", 10);
+    for (i = 0; i < n; i++)
+        deep[10 + i] = '(';
+    deep[10 + n] = '1';
+    for (i = 0; i < n; i++)
+        deep[11 + n + i] = ')';
+    deep[11 + 2 * n] = '\n';
+    deep[12 + 2 * n] = 0;
+    run1(deep);
+    CHECK(!running(0) && strcmp(reason(0), NX_LUAU_DAMAGED) == 0, "very deep nesting refused");
+    finish();
+    free(deep);
+}
+
+static void test_patterns(void)
+{
+    run1("assert(not pcall(string.find, string.rep('a', 4097), 'a'))\n"
+         "assert(not pcall(string.match, 'a', string.rep('a', 257)))\n"
+         "assert(not pcall(string.gsub, string.rep('a', 5000), 'a', 'b'))\n"
+         "assert(not pcall(string.gmatch, string.rep('a', 5000), 'a'))\n"
+         "assert(not pcall(function() return ('a'):rep(5000):find('a') end))\n"
+         "assert(string.find(string.rep('a', 4096), 'a', 1, true) == 1)\n"
+         "assert(string.match('key=value', '(%w+)=(%w+)') == 'key')\n"
+         "local n = 0 for w in string.gmatch('a b c', '%a') do n = n + 1 end assert(n == 3)\n"
+         "assert(select(2, string.gsub('aaa', 'a', 'b')) == 3)\n");
+    CHECK(running(0), "pattern guards");
+    finish();
+
+    run1("string.find(string.rep('a', 4000), string.rep('a*', 60) .. 'b')\n");
+    CHECK(!running(0) && strcmp(reason(0), "CPU budget") == 0, "catastrophic pattern stopped");
+    finish();
+
+    run1("assert(#string.rep('ab', 2^19) == 2^20)\n"
+         "assert(not pcall(string.rep, 'x', 2^20 + 1))\n"
+         "assert(not pcall(function() return ('x'):rep(2^21) end))\n"
+         "assert(not pcall(string.rep, 'xy', 2^19 + 1))\n"
+         "assert(not pcall(string.rep, 'x', 1e300))\n"
+         "assert(string.rep('x', -5) == '' and string.rep('', 1e300) == '')\n"
+         "assert(string.rep('ab', 3) == 'ababab')\n");
+    CHECK(running(0), "string.rep guard");
+    finish();
+}
+
+static void test_errors(void)
+{
+    int i;
+    reset();
+    G.use_fake_clock = 1;
+    G.fake_now = 1000000;
+    add_file(0, "scripts/main.luau", "on('map_start', function() error('boom') end)\n");
+    add_file(1, "scripts/main.luau", "n = 0 on('map_start', function() n = n + 1 end)\n");
+    start(2, NULL, 0);
+    nx_luau_run_main(G.h);
+    for (i = 0; i < 49; i++)
+        ev_simple(NX_EV_MAP_START);
+    CHECK(running(0), "49 errors keep the mod");
+    G.fake_now += 11000000u;
+    for (i = 0; i < 49; i++)
+        ev_simple(NX_EV_MAP_START);
+    CHECK(running(0), "errors spread over 10 s keep the mod");
+    ev_simple(NX_EV_MAP_START);
+    CHECK(!running(0) && strcmp(reason(0), "error rate") == 0, "50 errors in 10 s disable");
+    CHECK(running(1), "other mod unaffected");
+    CHECK(log_has(0, "boom") && log_has(0, "error in map_start handler"), "error logged with traceback");
+    finish();
+
+    run1("on('map_start', function() coroutine.yield() end)\n");
+    ev_simple(NX_EV_MAP_START);
+    CHECK(running(0) && log_has(0, "yield"), "yield in handler is an error");
+    finish();
+}
+
+static void test_require(void)
+{
+    reset();
+    add_file(0, "scripts/main.luau",
+             "local function bad(n) local ok = pcall(require, n) assert(not ok, n) end\n"
+             "bad('../x') bad('/etc/passwd') bad('C:/x') bad('a/../../b') bad('con')\n"
+             "bad('x\\\\..\\\\y') bad('') bad('a//b/') bad('zt/nope') bad('missing')\n"
+             "bad('x:y') bad('\\\\\\\\server\\\\share') bad(string.rep('a', 300))\n"
+             "assert(require('zt/world') == world and require('zt/net') == net)\n"
+             "assert(type(require('zt/sync')) == 'table')\n"
+             "local m = require('util/maths')\n"
+             "assert(m.add(2, 3) == 5)\n"
+             "assert(require('UTIL/maths') == m)\n"
+             "assert(loads == 1)\n"
+             "assert(require('nothing') == true)\n"
+             "assert(not pcall(require, 'cyc_a'))\n"
+             "assert(not pcall(require, 'broken'))\n"
+             "assert(not pcall(require, 'broken'))\n");
+    add_file(0, "scripts/util/maths.luau",
+             "loads = (loads or 0) + 1\nreturn { add = function(a, b) return a + b end }\n");
+    add_file(0, "scripts/nothing.luau", "local x = 1\n");
+    add_file(0, "scripts/cyc_a.luau", "return require('cyc_b')\n");
+    add_file(0, "scripts/cyc_b.luau", "return require('cyc_a')\n");
+    add_file(0, "scripts/broken.luau", "error('module failed')\n");
+    add_file(1, "scripts/main.luau", "local ok = pcall(require, 'util/maths') assert(not ok)\n");
+    start(2, NULL, 0);
+    nx_luau_run_main(G.h);
+    CHECK(running(0), "require rules");
+    CHECK(running(1), "require reads only own mod");
+    finish();
+
+    reset();
+    add_file(0, "scripts/main.luau",
+             "for _, name in {'nowhere', 'faulty'} do\n"
+             "  local _, first = pcall(require, name)\n"
+             "  local _, again = pcall(require, name)\n"
+             "  assert(first == again and not string.find(again, 'cycle'), again)\n"
+             "end\n"
+             "local n = 0\n"
+             "for i = 1, 100 do local _, e = pcall(require, 'heavy') "
+             "if string.find(e, 'heavy failed') then n = n + 1 end end\n"
+             "assert(n > 1 and n <= 8, n)\n");
+    add_file(0, "scripts/faulty.luau", "syntax error here (\n");
+    {
+        static char heavy[NX_LUAU_SOURCE_MAX + 2];
+        memset(heavy, ' ', sizeof heavy - 1);
+        memcpy(heavy, "error('heavy failed')\n", 22);
+        add_file_n(0, "scripts/heavy.luau", heavy, NX_LUAU_SOURCE_MAX);
+        add_file_n(1, "scripts/main.luau", heavy, NX_LUAU_SOURCE_MAX + 1);
+        start(2, NULL, 0);
+        nx_luau_run_main(G.h);
+        CHECK(running(0), "a failed module is named and not compiled without end");
+        CHECK(!running(1) && log_has(1, "cannot read file"), "source over the limit refused");
+    }
+    finish();
+}
+
+static uint64_t fake_time(int kind, int times)
+{
+    uint64_t before = G.fake_now;
+    while (times--)
+        ev_simple(kind);
+    return G.fake_now - before;
+}
+
+static void test_library_calls(void)
+{
+    static const char *const slow[] = {
+        "local a, t = string.rep('x', 2^20), {}\n"
+        "local y, z = a .. a .. 'y', a .. a .. 'z'\n"
+        "for i = 1, 400 do t[i] = i % 2 == 0 and y or z end\n"
+        "on('map_start', function() table.sort(t) end)\n",
+        "local a = string.rep('x', 2^20)\n"
+        "local b, c = a .. 'y', a .. 'z'\n"
+        "on('map_start', function() while b < c do end end)\n",
+        "on('map_start', function() table.move({}, 1, 2^31 - 2, 1, {}) end)\n",
+        "local t = table.create(1500000, 0)\n"
+        "on('map_start', function() table.sort(t) end)\n",
+        "local s = string.rep('x', 2^20) s = s .. s .. s\n"
+        "on('map_start', function() string.split(s, string.rep('x', 256)) end)\n",
+    };
+    size_t i;
+    for (i = 0; i < sizeof slow / sizeof *slow; i++) {
+        clock_mod(slow[i], 5, 0, 0);
+        CHECK(running(0), "main chunk of a slow mod");
+        CHECK(fake_time(NX_EV_MAP_START, 1) < 40000u, "a slow library call ends near its budget");
+        CHECK(running(0) && log_has(0, "CPU budget exceeded"), "a slow library call is a strike");
+        fake_time(NX_EV_MAP_START, 2);
+        CHECK(!running(0) && strcmp(reason(0), "CPU budget") == 0, "three slow calls stop the mod");
+        finish();
+    }
+
+    run1("assert(not pcall(string.split, 'abc', string.rep('b', 257)))\n"
+         "local p = string.split('a,b,,c', ',') assert(#p == 4 and p[3] == '' and p[4] == 'c')\n"
+         "assert(#string.split('abc', '') == 3 and #string.split('a, b', ', ') == 2)\n"
+         "assert(tonumber(string.rep('1', 1024)) == nil and tonumber(string.rep('1', 1024), 2) == nil)\n"
+         "assert(tonumber(string.rep('0', 1000) .. '7') == 7 and tonumber(' 0x10 ') == 16)\n"
+         "assert(tonumber('ff', 16) == 255 and '12' + 1 == 13 and tonumber({}) == nil)\n"
+         "assert(not pcall(function() return string.rep('1', 2000) + 1 end))\n"
+         "local t = {5, 3, 9} table.sort(t) assert(t[1] == 3 and t[3] == 9)\n"
+         "table.sort(t, function(a, b) return a > b end) assert(t[1] == 9 and t[3] == 3)\n"
+         "local w = {'b', 'a', 'ab', 'a\\0b', ''} table.sort(w)\n"
+         "assert(table.concat(w, '|') == '|a|a\\0b|ab|b')\n"
+         "table.insert(t, 1, 7) assert(t[1] == 7 and table.remove(t, 1) == 7 and #t == 3)\n"
+         "table.move(t, 1, 3, 2) assert(t[2] == 9 and #t == 4 and table.find(t, 5) == 3)\n"
+         "assert(('aB'):upper() == 'AB' and utf8.len('ab') == 2)\n");
+    CHECK(running(0), "checked library functions work as before");
+    finish();
+}
+
+static void test_slow_work(void)
+{
+    int i;
+    clock_mod("on('map_start', function() log.info(string.rep('\\n', 2^20)) end)\n", 0, 0, 0);
+    ev_simple(NX_EV_MAP_START);
+    CHECK(log_has(0, "log limit reached"), "a long text fills the log");
+    G.loglen[0] = 0;
+    ev_simple(NX_EV_MAP_START);
+    CHECK(G.loglen[0] == 0, "a full log takes nothing");
+    finish();
+
+    clock_mod("on('tick', function() end)\n", 0, 0, 0);
+    G.stall_every = 2;
+    G.fake_stall = 900000;
+    for (i = 0; i < 60 && running(0); i++) {
+        G.fake_now += 1000000;
+        nx_luau_tick_begin(G.h, 0.016);
+        nx_luau_tick_end(G.h);
+    }
+    CHECK(running(0), "a mod that has less than half of the time stays");
+    for (i = 0; i < 20 && running(0); i++) {
+        G.fake_now += 16000;
+        nx_luau_tick_begin(G.h, 0.016);
+        nx_luau_tick_end(G.h);
+    }
+    CHECK(!running(0) && log_has(0, "waiting for this script"),
+          "a mod that holds up the game is stopped whatever the reason");
+    finish();
+}
+
+static void test_many_handlers(void)
+{
+    uint64_t before;
+    clock_mod("n = 0\nfor i = 1, 500 do on('ui_draw', function() n = n + 1 store.set('n', n)\n"
+              "for j = 1, 100 do end end) end\n",
+              10, 0, 0);
+    before = fake_time(NX_EV_UI_DRAW, 1);
+    CHECK(before >= 10000u && before < 40000u, "all handlers of a mod share one budget per frame");
+    fake_time(NX_EV_UI_DRAW, 2);
+    CHECK(!running(0) && strcmp(reason(0), "CPU budget") == 0, "three such frames stop the mod");
+    finish();
+
+    clock_mod("on('ui_draw', function() for j = 1, 1000 do end end)\n", 10, 0, 0);
+    fake_time(NX_EV_UI_DRAW, 20);
+    CHECK(running(0) && !log_has(0, "CPU budget"), "every frame has its own budget");
+    finish();
+}
+
+static void test_entities(void)
+{
+    uint32_t idx;
+    nx_luau_event ev;
+    reset();
+    G.in_map = 1;
+    add_file(0, "scripts/main.luau",
+             "on('spawn', function(e)\n"
+             "  held = e\n"
+             "  assert(typeof(e) == 'Entity' and type(e) == 'userdata')\n"
+             "  assert(e.kind == 'beast_brute' and e.alive == true and e.hp == 50)\n"
+             "  assert(e.id == " "3" ")\n"
+             "  assert(tostring(e) == 'Entity(beast_brute#3)')\n"
+             "  assert(getmetatable(e) == 'locked')\n"
+             "  assert(not pcall(setmetatable, e, {}))\n"
+             "  assert(not pcall(function() e.kind = 'x' end))\n"
+             "  assert(not pcall(function() e.foo = 1 end))\n"
+             "  assert(e.foo == nil)\n"
+             "  assert(e:set_pos(vector.create(5000, 1, 2)) == true)\n"
+             "  assert(e.pos == vector.create(1000, 1, 2))\n"
+             "  assert(not pcall(e.set_pos, e, vector.create(0/0, 1, 2)))\n"
+             "  assert(not pcall(e.set_hp, e, math.huge))\n"
+             "  assert(e:set_hp(500) == true and e.hp == 100)\n"
+             "  local again = world.find('beast_brute')[1]\n"
+             "  assert(again == e and rawequal(again, e) == false)\n"
+             "  store.set('spawn_ok', true)\n"
+             "end)\n"
+             "on('map_end', function()\n"
+             "  assert(held.alive == false and held.kind == nil and held.pos == nil)\n"
+             "  assert(held:set_hp(1) == false)\n"
+             "  assert(tostring(held) == 'Entity(stale#3)')\n"
+             "  local now = world.find('*')[1]\n"
+             "  assert(now ~= held and now.kind == 'item_healthkit')\n"
+             "  store.set('stale_ok', true)\n"
+             "end)\n");
+    start(1, NULL, 0);
+    nx_luau_run_main(G.h);
+    new_ent("player");
+    new_ent("door");
+    idx = new_ent("beast_brute");
+    memset(&ev, 0, sizeof ev);
+    ev.kind = NX_EV_SPAWN;
+    ev.ent.index = idx;
+    ev.ent.gen = G.ents[idx].gen;
+    nx_luau_dispatch(G.h, &ev, NULL);
+    G.ents[1].gen = 0;
+    G.ents[2].gen = 0;
+    G.ents[idx].gen = 0;
+    new_ent("item_healthkit");
+    ev_simple(NX_EV_MAP_END);
+    {
+        unsigned char *buf;
+        size_t len;
+        nx_luau_store_export(G.h, 0, &buf, &len);
+        CHECK(len > 8 && buf[4] == 2, "entity checks ran");
+        free(buf);
+    }
+    CHECK(running(0), "entity handle rules");
+    finish();
+}
+
+static void test_dispatch(void)
+{
+    nx_luau_event ev;
+    double amount = 10;
+    int cancel;
+    reset();
+    G.in_map = 1;
+    G.dispatch_spawn = 1;
+    add_file(0, "scripts/main.luau",
+             "on('damage', function(e, info)\n"
+             "  assert(not pcall(function() info.amount = 1 end))\n"
+             "  assert(info.kind == 'fire')\n"
+             "  return info.amount * 2\n"
+             "end)\n"
+             "on('map_start', function()\n"
+             "  inside = true\n"
+             "  for i = 1, 20 do world.spawn('beast_brute', vector.create(0, 0, 0)) end\n"
+             "  assert(world.spawn('not_registered', vector.create(0, 0, 0)) == nil)\n"
+             "  inside = false\n"
+             "end)\n"
+             "spawned = 0\n"
+             "on('spawn', function(e) assert(not inside) spawned = spawned + 1\n"
+             "  store.set('spawned', spawned) end)\n");
+    add_file(1, "scripts/main.luau",
+             "on('damage', function(e, info) assert(info.amount == 20) return 1e9 end)\n");
+    add_file(2, "scripts/main.luau",
+             "on('damage', function(e, info) assert(info.amount == 1e6) return false end)\n"
+             "on('pickup', function() return false end)\n");
+    start(3, NULL, 0);
+    nx_luau_run_main(G.h);
+    new_ent("player");
+    memset(&ev, 0, sizeof ev);
+    ev.kind = NX_EV_DAMAGE;
+    ev.ent.index = 1;
+    ev.ent.gen = G.ents[1].gen;
+    ev.str = "fire";
+    cancel = nx_luau_dispatch(G.h, &ev, &amount);
+    CHECK(cancel == 1, "damage cancelled by third mod");
+    CHECK(amount == 1e6, "damage amount chained and clamped");
+    nx_luau_set_active(G.h, 2, 0);
+    amount = 10;
+    cancel = nx_luau_dispatch(G.h, &ev, &amount);
+    CHECK(cancel == 0 && amount == 1e6, "inactive mod skipped");
+    ev.kind = NX_EV_PICKUP;
+    CHECK(nx_luau_dispatch(G.h, &ev, NULL) == 0, "inactive pickup handler skipped");
+    nx_luau_set_active(G.h, 2, 1);
+    CHECK(nx_luau_dispatch(G.h, &ev, NULL) == 1, "pickup cancelled");
+    nx_luau_tick_begin(G.h, 0.016);
+    ev_simple(NX_EV_MAP_START);
+    nx_luau_tick_end(G.h);
+    CHECK(G.spawns == 16, "spawn limit per tick");
+    CHECK(running(0) && running(1) && running(2), "dispatch mods running");
+    CHECK(log_has(0, "world.spawn limit"), "spawn limit warned");
+    {
+        unsigned char *buf;
+        size_t len;
+        nx_luau_store_export(G.h, 0, &buf, &len);
+        CHECK(len == 8 + 1 + 7 + 9 && buf[len - 2] == 0x30, "16 queued spawn events delivered");
+        free(buf);
+    }
+    finish();
+}
+
+static void test_limits(void)
+{
+    nx_luau_event ev;
+    reset();
+    G.in_map = 1;
+    add_file(0, "scripts/main.luau",
+             "local again\n"
+             "assert(not pcall(ui.text, 0, 0, 'x'))\n"
+             "ui.message('hello from main')\n"
+             "on('ui_draw', function()\n"
+             "  for i = 1, 600 do ui.text(0.1, 0.1, 'hi\\n', {size = 5, color = 0xFF0000FF}) end\n"
+             "  assert(not pcall(ui.text, 0, 0, string.rep('x', 257)))\n"
+             "  assert(not pcall(ui.text, 0/0, 0, 'x'))\n"
+             "  assert(not pcall(ui.rect, 0, 0, 1, 1, -1))\n"
+             "  ui.text(0, 0, 'x', {color = 0x00FF00FF})\n"
+             "  if again then ui.text(0, 0, 'x', {color = 0xFF8000}) end\n"
+             "  again = true\n"
+             "  assert(not pcall(ui.text, 0, 0, 'x', {align = 'up'}))\n"
+             "end)\n"
+             "on('tick', function()\n"
+             "  local last\n"
+             "  for i = 1, 2100 do last = game.build() end\n"
+             "  store.set('last', last == nil)\n"
+             "  for i = 1, 10 do ui.message('m') end\n"
+             "end)\n");
+    start(1, NULL, 0);
+    nx_luau_run_main(G.h);
+    CHECK(running(0) && G.messages == 1, "main chunk ui.message");
+    memset(&ev, 0, sizeof ev);
+    ev.kind = NX_EV_UI_DRAW;
+    nx_luau_dispatch(G.h, &ev, NULL);
+    CHECK(G.draws == 512, "draw limit per frame");
+    CHECK(!log_has(0, "eight digits"), "no warning for a solid colour without red");
+    nx_luau_dispatch(G.h, &ev, NULL);
+    CHECK(log_has(0, "colour 0xFF8000 is read as 0x00FF8000, which is 0% opaque"), "six-digit colour warned");
+    CHECK(G.draws == 1024, "draw limit resets per frame");
+    nx_luau_tick_begin(G.h, 0.016);
+    nx_luau_tick_end(G.h);
+    nx_luau_dispatch(G.h, &ev, NULL);
+    CHECK(log_count(0, "eight digits") == 1, "six-digit colour warned once");
+    CHECK(running(0), "limits keep mod running");
+    CHECK(log_has(0, "API call limit"), "API limit warned");
+    finish();
+
+    run1("for i = 1, 4000 do log.info(string.rep('y', 200)) end\n");
+    CHECK(G.loglen[0] <= NX_LUAU_LOG_FILE_MAX && log_has(0, "log limit reached"), "log cap");
+    finish();
+    run1("log.info('a\\nb\\27[31m', {}, nil)\nlog.warn(string.rep('z', 5000))\n");
+    CHECK(log_has(0, "info: a\n") && log_has(0, "info: b?[31m\ttable\tnil"), "log sanitised");
+    CHECK(log_has(0, "warn: zzz"), "warn level");
+    finish();
+}
+
+static void test_store(void)
+{
+    unsigned char *buf, *copy;
+    size_t len, i;
+    unsigned seed = 1;
+    run1("assert(store.set('a', 1))\n"
+         "assert(store.set('b', 'text'))\n"
+         "assert(store.set('c', {x = 1, [2] = 'y', z = true}))\n"
+         "assert(store.get('a') == 1 and store.get('b') == 'text')\n"
+         "local t = store.get('c') t.x = 5 assert(store.get('c').x == 1)\n"
+         "assert(not store.set('d', {{}}))\n"
+         "assert(not store.set('d', 0/0))\n"
+         "assert(not store.set('d', print))\n"
+         "assert(not store.set('d', string.rep('x', 16380)))\n"
+         "assert(store.set('d', string.rep('x', 16379)))\n"
+         "local big = {} for i = 1, 257 do big[i] = i end assert(not store.set('e', big))\n"
+         "assert(not pcall(store.set, string.rep('k', 65), 1))\n"
+         "assert(not pcall(store.set, '', 1))\n"
+         "assert(not pcall(store.set, '\\255', 1))\n"
+         "for i = 1, 20 do store.set('f' .. i, string.rep('v', 16000)) end\n"
+         "local ok, why = store.set('g', string.rep('v', 16000))\n"
+         "assert(not ok and why:find('256'))\n"
+         "store.del('d') store.del('nope')\n"
+         "assert(store.get('d') == nil)\n");
+    CHECK(running(0), "store API");
+    CHECK(nx_luau_store_export(G.h, 0, &buf, &len), "store export");
+    CHECK(len <= NX_LUAU_STORE_TOTAL_MAX, "store total cap");
+    CHECK(nx_luau_store_import(G.h, 0, buf, len), "store import roundtrip");
+    copy = (unsigned char *)malloc(len);
+    for (i = 0; i < 20000; i++) {
+        size_t j, flips = 1 + (size_t)(seed % 4);
+        memcpy(copy, buf, len);
+        for (j = 0; j < flips; j++) {
+            seed = seed * 1103515245u + 12345u;
+            copy[(seed >> 8) % len] = (unsigned char)(seed >> 16);
+        }
+        seed = seed * 1103515245u + 12345u;
+        nx_luau_store_import(G.h, 0, copy, (seed >> 4) % 3 == 0 ? (seed >> 8) % (len + 1) : len);
+    }
+    CHECK(!nx_luau_store_import(G.h, 0, (const unsigned char *)"NXS1\xff\xff\xff\xff", 8),
+          "huge count refused");
+    CHECK(!nx_luau_store_import(G.h, 0, (const unsigned char *)"NXS2\0\0\0\0", 8), "magic");
+    CHECK(nx_luau_store_import(G.h, 0, (const unsigned char *)"NXS1\0\0\0\0", 8), "empty ok");
+    {
+        static const unsigned char nan_val[] = {'N', 'X', 'S', '1', 1, 0, 0, 0, 1, 'k', 3,
+                                                0, 0, 0, 0, 0, 0, 0xF8, 0x7F};
+        static const unsigned char bad_key[] = {'N', 'X', 'S', '1', 1, 0, 0, 0, 1, 0xFF, 2};
+        static const unsigned char str_over[] = {'N', 'X', 'S', '1', 1, 0, 0, 0, 1, 'k', 4,
+                                                 0xFF, 0xFF, 0xFF, 0x7F};
+        CHECK(!nx_luau_store_import(G.h, 0, nan_val, sizeof nan_val), "NaN refused");
+        CHECK(!nx_luau_store_import(G.h, 0, bad_key, sizeof bad_key), "bad UTF-8 key refused");
+        CHECK(!nx_luau_store_import(G.h, 0, str_over, sizeof str_over), "long string refused");
+    }
+    CHECK(nx_luau_store_import(G.h, 0, buf, len), "store import again");
+    free(copy);
+    free(buf);
+    finish();
+}
+
+static void test_net_time(void)
+{
+    nx_net_value v = {.type = NX_LNET_U8};
+    int frames = 0;
+    reset();
+    G.use_fake_clock = 1;
+    add_file(0, "scripts/main.luau",
+             "net.define('work', {n = 'u8'})\n"
+             "net.on('work', function() for i = 1, 20 do end store.set('done', true) end)\n");
+    start(1, NULL, 1);
+    nx_luau_run_main(G.h);
+    CHECK(running(0) && nx_luau_net_ready(G.h, 0), "net handlers may run at first");
+    CHECK(nx_luau_net_deliver(G.h, 0, 0, 2, &v, 1) && nx_luau_net_ready(G.h, 0), "a cheap handler leaves time");
+    G.fake_step = 1000;
+    CHECK(nx_luau_net_deliver(G.h, 0, 0, 2, &v, 1), "a slow handler still runs to its end");
+    CHECK(!nx_luau_net_ready(G.h, 0) && !log_has(0, "CPU budget"), "then the mod's messages wait");
+    while (!nx_luau_net_ready(G.h, 0) && frames < 100) {
+        nx_luau_net_frame(G.h);
+        frames++;
+    }
+    CHECK(frames >= 2 && frames <= 10, "for as many frames as it took too long");
+    CHECK(nx_luau_net_ready(G.h, 7) && nx_luau_net_ready(NULL, 0), "nothing to wait for");
+    finish();
+}
+
+static void test_net(void)
+{
+    nx_net_value v[3];
+    reset();
+    add_file(0, "scripts/main.luau",
+             "net.define('hit', {who = 'u8', name = 'str', at = 'vec3'}, {reliable = true})\n"
+             "assert(not pcall(net.define, 'hit', {a = 'u8'}))\n"
+             "assert(not pcall(net.define, 'Bad', {a = 'u8'}))\n"
+             "assert(not pcall(net.define, 'x', {a = 'u64'}))\n"
+             "assert(net.state() == 'hosting' and net.is_host() == true)\n"
+             "assert(net.send('all', 'hit', {who = 300, name = 'a', at = vector.create(0,0,0)}) == false)\n"
+             "assert(net.send('all', 'hit', {who = 1, name = 'a', at = vector.create(0,0,0), x = 1}) == false)\n"
+             "assert(net.send('all', 'hit', {who = 1, name = 'a\\0', at = vector.create(0,0,0)}) == false)\n"
+             "assert(net.send('all', 'hit', {who = 1, name = 'a'}) == false)\n"
+             "assert(net.send('all', 'nope', {}) == false)\n"
+             "assert(not pcall(net.send, 'everyone', 'hit', {}))\n"
+             "assert(net.send(2, 'hit', {who = 7, name = 'bob', at = vector.create(1,2,3)}) == true)\n"
+             "net.on('hit', function(from, data)\n"
+             "  assert(from == 2 and data.who == 9 and data.name == 'zed' and data.at.y == 2)\n"
+             "  assert(not pcall(function() data.who = 1 end))\n"
+             "  store.set('got', true)\n"
+             "end)\n"
+             "assert(not pcall(net.on, 'other', print))\n"
+             "on('map_start', function() assert(not pcall(net.define, 'late', {})) store.set('late', true) end)\n");
+    add_file(1, "scripts/main.luau",
+             "local ok, err = pcall(net.state) assert(not ok and err:find('net not declared'))\n"
+             "assert(not pcall(require('zt/sync').var, 'x'))\n");
+    start(2, NULL, 1);
+    nx_luau_run_main(G.h);
+    CHECK(running(0), "net script");
+    CHECK(G.ndefined == 1 && G.defined[0].nfields == 3 && G.defined[0].reliable, "define");
+    CHECK(strcmp(G.defined[0].fields[0].name, "at") == 0 &&
+              strcmp(G.defined[0].fields[1].name, "name") == 0 &&
+              strcmp(G.defined[0].fields[2].name, "who") == 0,
+          "fields sorted");
+    CHECK(G.sends == 1 && G.nsent == 3 && G.sent[2].as.u == 7 && strcmp(G.sent_str, "bob") == 0,
+          "send values");
+    v[0].type = NX_NET_VEC3;
+    v[0].as.v[0] = 1;
+    v[0].as.v[1] = 2;
+    v[0].as.v[2] = 3;
+    v[1].type = NX_NET_STR;
+    v[1].as.s.p = "zed";
+    v[1].as.s.len = 3;
+    v[2].type = NX_NET_U8;
+    v[2].as.u = 9;
+    CHECK(nx_luau_net_deliver(G.h, 0, 0, 2, v, 3), "deliver");
+    v[1].as.s.p = "\xff";
+    v[1].as.s.len = 1;
+    CHECK(!nx_luau_net_deliver(G.h, 0, 0, 2, v, 3), "bad UTF-8 refused");
+    v[1].as.s.p = "zed";
+    v[2].as.u = 256;
+    CHECK(!nx_luau_net_deliver(G.h, 0, 0, 2, v, 3), "u8 range refused");
+    v[2].as.u = 9;
+    v[0].as.v[1] = NAN;
+    CHECK(!nx_luau_net_deliver(G.h, 0, 0, 2, v, 3), "NaN refused");
+    CHECK(!nx_luau_net_deliver(G.h, 0, 5, 2, v, 3), "bad slot refused");
+    CHECK(!nx_luau_net_deliver(G.h, 0, 0, 2, v, 2), "bad count refused");
+    ev_simple(NX_EV_MAP_START);
+    {
+        unsigned char *buf;
+        size_t len;
+        nx_luau_store_export(G.h, 0, &buf, &len);
+        CHECK(len > 8 && buf[4] == 2, "net handler and late define ran");
+        free(buf);
+    }
+    CHECK(running(1), "non-net mod");
+    finish();
+}
+
+static void test_random(void)
+{
+    char a[64], b[64];
+    int r;
+    const char *src = "local s = '' for i = 1, 8 do s = s .. math.random(1, 9) end\n"
+                      "math.randomseed(1)\n"
+                      "for i = 1, 1000 do local v = math.random(3, 5) assert(v >= 3 and v <= 5) end\n"
+                      "for i = 1, 1000 do local v = math.random() assert(v >= 0 and v < 1) end\n"
+                      "assert(not pcall(math.random, 5, 1))\n"
+                      "assert(not pcall(math.random, 1e300))\n"
+                      "assert(math.random(-2147483648, 2147483647) ~= nil)\n"
+                      "log.info('seq=' .. s)\n";
+    run1(src);
+    CHECK(running(0), "random api");
+    r = G.loglen[0] > 0 && sscanf(strstr(G.logs[0], "seq="), "seq=%63s", a) == 1;
+    finish();
+    run1(src);
+    r = r && sscanf(strstr(G.logs[0], "seq="), "seq=%63s", b) == 1;
+    CHECK(r && strcmp(a, b) == 0, "same seed same sequence");
+    finish();
+}
+
+int main(void)
+{
+    test_environment();
+    test_tostring();
+    test_bytecode();
+    test_main_loop();
+    test_handler_loop();
+    test_clock();
+    test_busy_machine();
+    test_unsupported();
+    test_memory();
+    test_unknown_names();
+    test_recursion();
+    test_patterns();
+    test_errors();
+    test_require();
+    test_library_calls();
+    test_slow_work();
+    test_many_handlers();
+    test_entities();
+    test_dispatch();
+    test_limits();
+    test_store();
+    test_net();
+    test_net_time();
+    test_random();
+    reset();
+    if (failures) {
+        printf("luau tests: %d failure(s)\n", failures);
+        return 1;
+    }
+    printf("luau tests: all passed\n");
+    return 0;
+}

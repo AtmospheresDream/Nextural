@@ -1,0 +1,896 @@
+#define NX_LUAU_NET_NAMESPACED
+#include "nx_state.h"
+#include "engine_gamedata.h"
+#include "mod_coop.h"
+#include "mod_replica.h"
+#include "nx_menu.h"
+#include <stdlib.h>
+#include <string.h>
+
+static nx_net *session;
+static int to_wire[NX_MODS_DISCOVERY_MAX], from_wire[NX_MODS_DISCOVERY_MAX];
+typedef struct {
+    char name[NX_NET_NAME_MAX + 1];
+    int pending;
+} watched_var;
+static watched_var local_vars[NX_MODS_DISCOVERY_MAX][NX_NET_VARS_PER_MOD];
+static int vars_pending;
+static uint32_t advertised;
+static char pending_map[NX_NET_MAP_MAX + 1];
+static uint64_t pending_seed;
+
+enum { SKILL_BITS = 7, NO_SKILL = 6 };
+
+static int skill_now(void)
+{
+    const int *skill = nx_engine_gd_global(nx_addr_of("game.skill"), sizeof *skill, 0);
+    return skill && *skill >= 0 && *skill <= SKILL_BITS ? *skill : NO_SKILL;
+}
+
+static uint64_t with_skill(uint64_t seed) { return (seed & ~(uint64_t)SKILL_BITS) | (unsigned)skill_now(); }
+static int waiting_for_map, seen_menu_tick, coop_wire = -1;
+static uint64_t framed_at, idled_at;
+static unsigned kicks;
+static uint16_t joining_port;
+static char remote_map[NX_NET_MAP_MAX + 1];
+static nx_net_var var_result;
+static struct {
+    nx_game_ent ent;
+    unsigned fields;
+    int mod;
+} tracked[NX_NET_ENTITIES_MAX + 1];
+
+int nx_session_state(void) { return nx_net_state_get(session); }
+static int state(void *ctx)
+{
+    (void)ctx;
+    return nx_session_state();
+}
+static int is_host(void *ctx)
+{
+    (void)ctx;
+    return nx_net_is_host(session);
+}
+static int self(void *ctx, uint32_t *id)
+{
+    int n = nx_net_self(session);
+    (void)ctx;
+    if (n <= 0)
+        return 0;
+    *id = (uint32_t)n;
+    return 1;
+}
+
+static size_t peers(void *ctx, nx_luau_net_peer *out, size_t cap)
+{
+    nx_net_peer p[NX_NET_PEERS_MAX];
+    int n = nx_net_peers(session, p, (int)(cap < NX_COUNT(p) ? cap : NX_COUNT(p)));
+    (void)ctx;
+    for (int i = 0; i < n; ++i) {
+        out[i].id = (uint32_t)p[i].id;
+        strcpy(out[i].name, p[i].name);
+        out[i].ping = p[i].ping;
+    }
+    return (size_t)n;
+}
+
+static void request(void *ctx, int mod)
+{
+    (void)ctx;
+    if (nx_slot(mod) && nx_slot(mod)->enabled)
+        nx.host_prompt = mod + 1;
+}
+
+static int define(void *ctx, int mod, int slot, const nx_luau_message_schema *s)
+{
+    nx_net_field fields[NX_NET_FIELDS_MAX];
+    (void)ctx;
+    if (!session)
+        return 1;
+    for (size_t i = 0; i < s->nfields; ++i) {
+        fields[i].name = s->fields[i].name;
+        fields[i].type = (nx_net_type)(s->fields[i].type - 1);
+    }
+    return nx_net_define(session, to_wire[mod], s->name, fields, (int)s->nfields, s->reliable,
+                         s->rpc) == slot;
+}
+
+static int send_msg(void *ctx, int mod, int slot, int to, uint32_t peer, const nx_luau_net_value *v,
+                    size_t n)
+{
+    nx_net_value values[NX_NET_FIELDS_MAX] = {{0}};
+    int dest = to == NX_LNET_TO_ALL    ? NX_NET_TO_ALL
+               : to == NX_LNET_TO_HOST ? NX_NET_HOST_ID
+                                       : (int)peer;
+    (void)ctx;
+    if (n > NX_COUNT(values) || (!is_host(NULL) && to != NX_LNET_TO_HOST))
+        return 0;
+    for (size_t i = 0; i < n; ++i) {
+        switch (v[i].type) {
+        case NX_LNET_STR:
+            values[i].str = v[i].as.s.p;
+            values[i].len = v[i].as.s.len;
+            break;
+        case NX_LNET_VEC3:
+            for (int j = 0; j < 3; ++j)
+                values[i].vec[j] = v[i].as.v[j];
+            break;
+        case NX_LNET_F32:
+            values[i].num = v[i].as.f;
+            break;
+        case NX_LNET_I32:
+            values[i].num = v[i].as.i;
+            break;
+        default:
+            values[i].num = v[i].as.u;
+        }
+    }
+    return nx_net_send(session, to_wire[mod], dest, slot, values, (int)n);
+}
+
+static void message(void *ctx, int mod, int slot, int from, const nx_net_value *v, int n)
+{
+    if (mod == coop_wire) {
+        nx_coop_message(from, slot, v, n);
+        return;
+    }
+    mod = from_wire[mod];
+    const nx_luau_message_schema *s = nx_luau_net_schema(nx.host, mod, slot);
+    nx_luau_net_value values[NX_NET_FIELDS_MAX];
+    (void)ctx;
+    if (!s || !nx_slot(mod)->enabled || n != (int)s->nfields)
+        return;
+    for (int i = 0; i < n; ++i) {
+        values[i].type = s->fields[i].type;
+        switch (values[i].type) {
+        case NX_LNET_STR:
+            values[i].as.s.p = v[i].str;
+            values[i].as.s.len = v[i].len;
+            break;
+        case NX_LNET_VEC3:
+            for (int j = 0; j < 3; ++j)
+                values[i].as.v[j] = (float)v[i].vec[j];
+            break;
+        case NX_LNET_F32:
+            values[i].as.f = (float)v[i].num;
+            break;
+        case NX_LNET_I32:
+            values[i].as.i = (int32_t)v[i].num;
+            break;
+        default:
+            values[i].as.u = (uint32_t)v[i].num;
+        }
+    }
+    nx_luau_net_deliver(nx.host, mod, slot, (uint32_t)from, values, (size_t)n);
+}
+
+static int ready(void *ctx, int mod)
+{
+    (void)ctx;
+    return mod == coop_wire || nx_luau_net_ready(nx.host, from_wire[mod]);
+}
+
+static void list_mods(char *out, size_t cap)
+{
+    out[0] = 0;
+    for (size_t i = 0; i < nx.set.enabled_count; ++i) {
+        const nx_mod_record *m = nx_slot((int)i);
+        nx_mod_version v = m->manifest.version;
+        char row[64];
+        int n = snprintf(row, sizeof row, "%s %u.%u.%u\n", m->folder, v.major, v.minor, v.patch);
+        if (m->enabled && strlen(out) + (size_t)n < cap)
+            strcat(out, row);
+    }
+}
+
+static int kick(void *ctx, uint32_t peer)
+{
+    nx_net_peer p[NX_NET_PEERS_MAX];
+    int n = is_host(ctx) ? nx_net_peers(session, p, NX_NET_PEERS_MAX) : 0;
+    for (int i = 0; i < n; ++i)
+        if (peer != NX_NET_HOST_ID && (uint32_t)p[i].id == peer && !(kicks >> peer & 1)) {
+            kicks |= 1u << peer;
+            return 1;
+        }
+    return 0;
+}
+
+static char note[320], my_name[NX_NET_PEER_NAME_MAX + 1];
+static char known[NX_NET_PEERS_MAX + 1][NX_NET_PEER_NAME_MAX + 1];
+static int was_joined, name_read;
+
+const char *nx_session_note(void) { return note; }
+
+char *nx_session_name(void)
+{
+    unsigned char *data;
+    size_t len;
+    if (!name_read && nx_file_read("mods/player.txt", 64, &data, &len)) {
+        size_t n = 0;
+        while (n < len && n < NX_NET_PEER_NAME_MAX && data[n] >= 32 && data[n] < 127) {
+            my_name[n] = (char)data[n];
+            ++n;
+        }
+        free(data);
+    }
+    name_read = 1;
+    return my_name;
+}
+
+static const char *own_name(const char *otherwise)
+{
+    const char *name = nx_session_name();
+    if (nx_file_io.remove_file(NULL, "mods/player.txt") && *name)
+        nx_file_write("mods/player.txt", name, strlen(name), 0);
+    return *name ? name : otherwise;
+}
+
+static void tell(const char *s)
+{
+    snprintf(note, sizeof note, "%s", s);
+    nx_log("%s", s);
+    nx_coop_say(s);
+}
+
+static void compare_mods(char *out, size_t cap)
+{
+    const char *theirs = nx_net_host_mods(session);
+    char mine[NX_NET_MODS_TEXT_MAX + 1], row[64];
+    list_mods(mine, sizeof mine);
+    if (!*theirs || strlen(theirs) > sizeof mine - sizeof row || strlen(mine) > sizeof mine - sizeof row)
+        return;
+    for (int pass = 0; pass < 2; ++pass) {
+        const char *from = pass ? mine : theirs, *in = pass ? theirs : mine;
+        int n = 0;
+        for (const char *end; (end = strchr(from, '\n')) != NULL; from = end + 1) {
+            const char *at = in;
+            size_t len = (size_t)(end - from) + 1;
+            while (*at && strncmp(at, from, len))
+                at = strchr(at, '\n') ? strchr(at, '\n') + 1 : "";
+            if (*at)
+                continue;
+            snprintf(out + strlen(out), cap - strlen(out), "%s%.*s",
+                     n++ ? ", " : pass ? " Only you have: " : " Only the host has: ", (int)len - 1, from);
+        }
+        if (n)
+            snprintf(out + strlen(out), cap - strlen(out), ".");
+    }
+    if (!strstr(out, "Only "))
+        snprintf(out + strlen(out), cap - strlen(out),
+                 " The names and versions are the same, but a file differs or a script was stopped. Copy the host's mod "
+                 "folders, then restart.");
+}
+
+static void explain(const char *reason)
+{
+    static const char *const text[][2] = {
+        {"full", "The session is full."},
+        {"build", "Refused: the host runs a different game build."},
+        {"mods", "Refused: your mods differ from the host's mods."},
+        {"schema", "Refused: you have the host's mods in another order. Ask for the host's order, change yours with Move "
+                   "up and Move down under MODS, then restart."},
+        {"version", "Refused: the host runs a different Nextural version."},
+        {"banned", "Refused: the host has banned you. To let you in again, the host opens Banned players on the "
+                   "Multiplayer page."},
+        {"busy", "The host is busy. Try again in a moment."},
+        {"timeout", "Connection lost: the host does not answer any more."},
+        {"kicked", "The host kicked you."},
+        {"flood", "You were kicked for sending too much data."},
+        {"bad_packets", "You were kicked for sending invalid data."},
+        {"host_left", "The host ended the session."},
+        {"map", "Session ended: you do not have the host's map."}};
+    char line[sizeof note] = "";
+    for (size_t i = 0; i < NX_COUNT(text); ++i)
+        if (!strcmp(reason, text[i][0]))
+            snprintf(line, sizeof line, "%s", text[i][1]);
+    if (!was_joined && !strcmp(reason, "timeout"))
+        snprintf(line, sizeof line,
+                 "No answer. Does your friend still host? Each new session has a new join code, so ask for the "
+                 "latest. If that is the one you used, your friend has to bring the game's window to the front, or "
+                 "UDP port %u is blocked at the host.",
+                 (unsigned)joining_port);
+    if (!strcmp(reason, "mods"))
+        compare_mods(line, sizeof line);
+    if (strstr(line, "kicked"))
+        snprintf(line + strlen(line), sizeof line - strlen(line),
+                 " To let you in again, the host opens Banned players on the Multiplayer page.%s",
+                 nx.ctx->in_level ? " You play alone now." : "");
+    else if (was_joined && *line && nx.ctx->in_level)
+        snprintf(line + strlen(line), sizeof line - strlen(line),
+                 " You play alone now. To join again, open MODS, Multiplayer.");
+    note[0] = 0;
+    if (*line)
+        tell(line);
+}
+
+static void started(void *ctx, int host)
+{
+    (void)ctx;
+    was_joined = !host;
+    nx_event(NX_EV_NET_SESSION_START, NULL, 0, host);
+}
+static void ended(void *ctx, const char *reason)
+{
+    (void)ctx;
+    memset(local_vars, 0, sizeof local_vars);
+    vars_pending = 0;
+    pending_map[0] = remote_map[0] = 0;
+    waiting_for_map = 0;
+    kicks = 0;
+    nx_replica_reset();
+    memset(tracked, 0, sizeof tracked);
+    explain(reason);
+    was_joined = 0;
+    nx_event(NX_EV_NET_SESSION_END, reason, 0, 0);
+}
+static void joined(void *ctx, int id, const char *name)
+{
+    char line[NX_NET_PEER_NAME_MAX + 32];
+    (void)ctx;
+    snprintf(known[id], sizeof known[0], "%s", name);
+    snprintf(line, sizeof line, id == NX_NET_HOST_ID ? "You joined the game of %s." : "%s joined.", name);
+    tell(line);
+    nx_event(NX_EV_NET_JOIN, name, id, 0);
+}
+static void left(void *ctx, int id, const char *why)
+{
+    (void)ctx;
+    char line[NX_NET_PEER_NAME_MAX + 32];
+    nx_coop_left(id);
+    snprintf(line, sizeof line, "%s %s", known[id],
+             !strcmp(why, "timeout") ? "lost the connection."
+             : !strcmp(why, "left")  ? "left."
+                                     : "was kicked.");
+    tell(line);
+    nx_event(NX_EV_NET_LEAVE, why, id, 0);
+}
+
+static void refused(void *ctx, const char *name, const char *why)
+{
+    char line[NX_NET_PEER_NAME_MAX + 96];
+    (void)ctx;
+    snprintf(line, sizeof line, "%s could not join: %s.", name,
+             !strcmp(why, "full")                                ? "the session is full"
+             : !strcmp(why, "mods")   ? "you do not both have the same mods, see your friend's screen"
+             : !strcmp(why, "schema") ? "you have the same mods, but not in the same order"
+                                      : "another version of the game");
+    tell(line);
+}
+
+void nx_session_kick(uint32_t id) { kick(NULL, id); }
+
+size_t nx_session_players(nx_luau_net_peer *out, size_t cap)
+{
+    size_t n = peers(NULL, out, cap), kept = 0;
+    for (size_t i = 0; i < n; ++i)
+        if (out[i].id != (uint32_t)nx_net_self(session))
+            out[kept++] = out[i];
+    return kept;
+}
+
+int nx_map_allowed(const char *name)
+{
+    const char *split = strstr(name = nx_registry_listed(nx.registry, name), "__");
+    uint32_t s[7];
+    uint64_t ret = 0;
+    if (!strcmp(name, "_lobby"))
+        return 1;
+    if (split) {
+        for (size_t i = 0; i < nx.set.enabled_count; ++i) {
+            nx_mod_record *m = nx_slot((int)i);
+            if (!m->enabled || strlen(m->folder) != (size_t)(split - name) ||
+                strncmp(m->folder, name, (size_t)(split - name)))
+                continue;
+            for (size_t j = 0; j < m->manifest.map_count; ++j)
+                if (!strcmp(m->manifest.maps[j].id, split + 2))
+                    return 1;
+        }
+        return 0;
+    }
+    if (strchr(name, '/') || strchr(name, '.') || !strcmp(name, "ending") ||
+        !strcmp(name, "skiprow") || !nx_hook_ok("episode.find_level") ||
+        nx_gstr_make(s, name, (uint32_t)strlen(name)))
+        return 0;
+    if (nx_game_call("episode.find_level", s, 7, &ret)) {
+        nx_gstr_free(s);
+        return 0;
+    }
+    return (int32_t)ret > 0 || !strcmp(name, NX_FIRST_MAP);
+}
+
+static int allowed(void *ctx, const char *name)
+{
+    (void)ctx;
+    return nx_map_allowed(name);
+}
+static void change(void *ctx, const char *name, int epoch, uint64_t seed)
+{
+    (void)ctx;
+    (void)epoch;
+    nx_replica_reset();
+    if (waiting_for_map && nx.ctx->in_level && !pending_map[0] && !strcmp(name, nx.map)) {
+        snprintf(remote_map, sizeof remote_map, "%s", name);
+        nx_luau_set_session_seed(nx.host, seed);
+        waiting_for_map = 0;
+        return;
+    }
+    if (nx.ctx->in_level && !strcmp(name, nx.map) && nx_coop_down(NX_NET_HOST_ID))
+        nx_coop_say("The host died, so the map starts again for everybody.");
+    snprintf(pending_map, sizeof pending_map, "%s", name);
+    pending_seed = seed;
+    waiting_for_map = 1;
+    snprintf(remote_map, sizeof remote_map, "%s", name);
+}
+
+static void follow_map(void)
+{
+    uint32_t replacement[7];
+    void *map = (void *)(uintptr_t)nx_addr_of("map.name");
+    int *game = (int *)(uintptr_t)nx_addr_of("game.state");
+    int *open = (int *)(uintptr_t)nx_addr_of("menu.open");
+    int *page = (int *)(uintptr_t)nx_addr_of("menu.page");
+    int *skill = (int *)(uintptr_t)nx_addr_of("menu.skill"), theirs = (int)(pending_seed & SKILL_BITS);
+    int in_game = nx.ctx->in_level && nx_map_allowed(nx.map) && (theirs == NO_SKILL || theirs == skill_now());
+    nx_luau_set_session_seed(nx.host, pending_seed);
+    if (skill && theirs != NO_SKILL)
+        *skill = theirs;
+    if (strcmp(pending_map, "_lobby") &&
+        (in_game || !skill || !nx_menu_start(pending_map, *skill))) {
+        if (!map || !game || !open || !page ||
+            nx_gstr_make(replacement, pending_map, (uint32_t)strlen(pending_map))) {
+            nx_net_leave(session);
+            return;
+        }
+        nx_gstr_free(map);
+        memcpy(map, replacement, sizeof replacement);
+        *open = 0;
+        *page = 0;
+        *game = -3;
+    }
+    pending_map[0] = 0;
+}
+
+int nx_session_waits(void) { return nx_session_state() == NX_NET_JOINED && nx_coop_follows(); }
+
+void nx_session_map(void)
+{
+    uint64_t seed;
+    nx_coop_round();
+    if (nx_session_state() == NX_NET_JOINED)
+        waiting_for_map = strcmp(nx.map, remote_map) != 0;
+    if (nx_net_is_host(session) && !nx_net_random(&seed, sizeof seed) && nx_map_allowed(nx.map)) {
+        seed = with_skill(seed);
+        nx_net_map_change(session, nx.map, seed);
+        nx_luau_set_session_seed(nx.host, seed);
+        memset(tracked, 0, sizeof tracked);
+    }
+}
+
+static int var_value(const nx_net_var *v, nx_luau_net_value *out)
+{
+    switch (v->type) {
+    case NX_NET_VAR_BOOL:
+        out->type = NX_LNET_BOOL;
+        out->as.u = v->num != 0;
+        break;
+    case NX_NET_VAR_NUM:
+        out->type = NX_LNET_NUMBER;
+        out->as.number = v->num;
+        break;
+    case NX_NET_VAR_STR:
+        out->type = NX_LNET_STR;
+        out->as.s.p = v->str;
+        out->as.s.len = v->len;
+        break;
+    default:
+        return 0;
+    }
+    return 1;
+}
+
+static int variable(int mod, const char *name, const nx_luau_net_value *in, nx_luau_net_value *out)
+{
+    nx_net_var v = {0};
+    if (in) {
+        if (in->type == NX_LNET_STR) {
+            if (in->as.s.len > NX_NET_STR_MAX)
+                return 0;
+            v.type = NX_NET_VAR_STR;
+            v.len = in->as.s.len;
+            memcpy(v.str, in->as.s.p, v.len);
+        } else if (in->type == NX_LNET_NUMBER) {
+            v.type = NX_NET_VAR_NUM;
+            v.num = in->as.number;
+        } else {
+            v.type = NX_NET_VAR_BOOL;
+            v.num = in->as.u != 0;
+        }
+        nx_net_var old = {0};
+        int same = nx_net_var_get(session, to_wire[mod], name, &old) && old.type == v.type &&
+                   old.num == v.num && old.len == v.len && !memcmp(old.str, v.str, v.len);
+        if (!nx_net_var_set(session, to_wire[mod], name, &v))
+            return 0;
+        if (!same)
+            for (size_t i = 0; i < NX_NET_VARS_PER_MOD; ++i) {
+                watched_var *entry = &local_vars[mod][i];
+                if (!entry->name[0] || !strcmp(entry->name, name)) {
+                    strcpy(entry->name, name);
+                    entry->pending = vars_pending = 1;
+                    break;
+                }
+            }
+    }
+    return nx_net_var_get(session, to_wire[mod], name, &var_result) && var_value(&var_result, out);
+}
+
+static void changed(void *ctx, int mod, const char *name, const nx_net_var *v)
+{
+    nx_luau_net_value value;
+    (void)ctx;
+    if (mod != coop_wire && var_value(v, &value))
+        nx_luau_var_changed(nx.host, from_wire[mod], name, &value);
+}
+
+static void flush_vars(void)
+{
+    if (!vars_pending)
+        return;
+    vars_pending = 0;
+    for (size_t mod = 0; mod < nx.set.enabled_count; ++mod)
+        for (size_t i = 0; i < NX_NET_VARS_PER_MOD && local_vars[mod][i].name[0]; ++i) {
+            watched_var *v = &local_vars[mod][i];
+            nx_net_var current;
+            if (!v->pending)
+                continue;
+            v->pending = 0;
+            if (nx_net_var_get(session, to_wire[mod], v->name, &current))
+                changed(NULL, to_wire[mod], v->name, &current);
+        }
+}
+
+static void replica(void *ctx, int mod, int id, const char *kind, unsigned fields,
+                    const nx_net_entity *value)
+{
+    if (mod != coop_wire)
+        nx_replica_spawn(ctx, from_wire[mod], id, kind, fields, value);
+}
+
+static int entity_state(nx_game_ent ent, unsigned fields, nx_net_entity *out)
+{
+    nx_game_api *a = &nx.api;
+    double hp = 0;
+    if (!ent.gen || !a->ent_gen || a->ent_gen(a->ctx, ent.index) != ent.gen)
+        return 0;
+    if ((fields & NX_NET_SYNC_POS) && (!a->ent_pos || !a->ent_pos(a->ctx, ent.index, out->pos)))
+        return 0;
+    if ((fields & NX_NET_SYNC_ORI) && (!a->ent_ori || !a->ent_ori(a->ctx, ent.index, out->ori)))
+        return 0;
+    if ((fields & NX_NET_SYNC_HP) && (!a->ent_hp || !a->ent_hp(a->ctx, ent.index, &hp)))
+        return 0;
+    out->hp = (float)hp;
+    return 1;
+}
+
+static int entity(int mod, uint32_t index, uint32_t gen, unsigned fields, int rate)
+{
+    nx_net_entity value = {0};
+    nx_game_ent ent = {index, gen};
+    const char *kind;
+    int id;
+    if (!nx_net_is_host(session) || !nx.api.ent_kind || !entity_state(ent, fields, &value))
+        return 0;
+    kind = nx.api.ent_kind(nx.api.ctx, index);
+    if (!kind)
+        return 0;
+    for (id = 1; id <= NX_NET_ENTITIES_MAX; ++id)
+        if (tracked[id].ent.gen == gen && gen && tracked[id].ent.index == index && tracked[id].mod == mod)
+            return id;
+    id = nx_net_entity_add(session, to_wire[mod], kind, fields, rate, &value);
+    if (id > 0) {
+        tracked[id].ent = ent;
+        tracked[id].fields = fields;
+        tracked[id].mod = mod;
+    }
+    return id;
+}
+
+const nx_luau_net_api *nx_session_api(void)
+{
+    static const nx_luau_net_api api = {NULL,    state,  is_host,  self, peers,
+                                        request, define, send_msg, kick};
+    return &api;
+}
+
+#ifdef NX_NET_BANS_PATH
+static void session_log(void *ctx, const char *line)
+{
+    (void)ctx;
+    nx_log("%s", line);
+}
+#endif
+
+int nx_session_bans(char names[][96], int indices[], int start, int cap)
+{
+#ifdef NX_NET_BANS_PATH
+    if (!cap)
+        return 0;
+    nx_net_ban list[NXN_BANS];
+    int n = nx_net_bans(session, list, NXN_BANS);
+    for (int i = start; i < n && i - start < cap; ++i) {
+        snprintf(names[i - start], 96, "%s (%s)", list[i].name,
+                 list[i].kind == NX_NET_BAN_STEAM ? "Steam" : "IPv4");
+        indices[i - start] = list[i].index;
+    }
+    return n;
+#else
+    (void)names;
+    (void)indices;
+    (void)start;
+    (void)cap;
+    return -1;
+#endif
+}
+
+int nx_session_unban(int index)
+{
+#ifdef NX_NET_BANS_PATH
+    return nx_net_remove_ban(session, index);
+#else
+    (void)index;
+    return 0;
+#endif
+}
+
+static int create_session(nx_ctx *ctx)
+{
+    const char *ids[NX_MODS_DISCOVERY_MAX];
+    unsigned char net[NX_MODS_DISCOVERY_MAX];
+    char mods_text[NX_NET_MODS_TEXT_MAX + 1];
+    nx_net_config cfg = {0};
+    nx_luau_sync_api sync = {variable, entity};
+    const nx_net_callbacks cb = {.session_start = started,
+                                 .session_end = ended,
+                                 .peer_join = joined,
+                                 .peer_leave = left,
+                                 .message = message,
+                                 .ready = ready,
+                                 .refused = refused,
+                                 .map_allowed = allowed,
+                                 .map_change = change,
+                                 .var_changed = changed,
+                                 .entity_spawn = replica,
+                                 .entity_update = nx_replica_update,
+                                 .entity_remove = nx_replica_remove};
+    if (strlen(nx.hash) != 64)
+        return -1;
+    for (size_t i = 0; i < nx.set.enabled_count; ++i) {
+        nx_mod_record *m = nx_slot((int)i);
+        to_wire[i] = -1;
+        if (!m->enabled)
+            continue;
+        int wire = cfg.nmods++;
+        to_wire[i] = wire;
+        from_wire[wire] = (int)i;
+        ids[wire] = m->folder;
+        net[wire] = m->manifest.net == NX_MOD_NET_HOST_AUTHORITY;
+    }
+    int scripts = cfg.nmods;
+    coop_wire = -1;
+    if (scripts < NX_NET_MODS_MAX) {
+        coop_wire = cfg.nmods++;
+        ids[coop_wire] = "_coop";
+        net[coop_wire] = 1;
+    }
+    list_mods(mods_text, sizeof mods_text);
+    cfg.mods_text = mods_text;
+    cfg.mod_ids = ids;
+    cfg.mod_net = net;
+    cfg.cb = cb;
+#ifdef NX_NET_BANS_PATH
+    char ban_file[sizeof nx.directory + 16];
+    snprintf(ban_file, sizeof ban_file, "%s/bans.txt", nx.directory);
+    cfg.cb.host_log = session_log;
+    cfg.bans_path = ban_file;
+    if (!nx_file_unlinked("mods/bans.txt")) {
+        cfg.bans_path = "";
+        nx_log("mods/bans.txt is a link: bans are kept for this session only");
+    }
+#endif
+    memcpy(cfg.game_build, ctx->table->exe_sha256, 32);
+    for (size_t i = 0; i < 32; ++i) {
+        char byte[] = {nx.hash[i * 2], nx.hash[i * 2 + 1], 0};
+        cfg.mod_set_hash[i] = (uint8_t)strtoul(byte, NULL, 16);
+    }
+    for (int i = 0; i < NX_MODS_DISCOVERY_MAX; ++i)
+        if (nx_script_stopped(i))
+            cfg.mod_set_hash[i / 8] ^= (uint8_t)(1u << i % 8);
+    session = nx_net_create(&cfg);
+    if (!session)
+        return -1;
+    nx_luau_set_sync(nx.host, &sync);
+    if (coop_wire >= 0 && !nx_coop_define(session, coop_wire))
+        return -1;
+    for (int i = 0; i < scripts; ++i)
+        if (net[i])
+            for (int j = 0; j < (int)nx_luau_net_schema_count(nx.host, from_wire[i]); ++j)
+                if (!define(NULL, from_wire[i], j, nx_luau_net_schema(nx.host, from_wire[i], j))) {
+                    nx_stop_mod(nx_slot(from_wire[i]), "network schema refused by the transport");
+                    nx_net_destroy(session);
+                    session = NULL;
+                    return 1;
+                }
+    return 0;
+}
+
+static int init(nx_ctx *ctx)
+{
+    int result;
+    while ((result = create_session(ctx)) == 1) {
+        if (!nx.map_generation)
+            nx_campaign_script();
+        if (!nx_refresh_hash())
+            return -1;
+        nx_conflicts();
+    }
+    return result;
+}
+
+const char *nx_session_host(const char *bind_ip, const char *public_ip, unsigned port)
+{
+    uint8_t key[16];
+    uint16_t parsed_port;
+    char code[65];
+    uint32_t local = 0;
+    uint64_t seed;
+    static const char unavailable[] = "Multiplayer is not available, look at mods/loader.log.";
+    if (!port || port > 65535)
+        return "The port must be a number from 1 to 65535.";
+    if (!public_ip[0])
+        return "Fill in the address your friend uses first.";
+    if (strlen(bind_ip) > 15 || strlen(public_ip) > 15)
+        return "Those are not IPv4 addresses.";
+    snprintf(code, sizeof code, "ZT-%s:%u-00000000000000000000000000", public_ip, port);
+    if (nx_net_join_code_parse(code, strlen(code), &advertised, &parsed_port, key) || !advertised)
+        return "The address your friend uses is not an IPv4 address such as 192.168.1.20.";
+    snprintf(code, sizeof code, "ZT-%s:%u-00000000000000000000000000", bind_ip, port);
+    if (strcmp(bind_ip, "0.0.0.0") &&
+        nx_net_join_code_parse(code, strlen(code), &local, &parsed_port, key))
+        return "The address to listen on is not an IPv4 address. 0.0.0.0 always works.";
+    if (nx_net_random(&seed, sizeof seed))
+        return unavailable;
+    seed = with_skill(seed);
+    const char *map = nx.ctx->in_level && nx_map_allowed(nx.map) ? nx.map : "_lobby";
+    note[0] = 0;
+    nx_steps_background();
+    int error = nx_net_host(session, local, parsed_port, own_name("Host"), map, nx_net_now_ms());
+    if (error)
+        return error == NX_NET_E_SOCKET ? local ? "Cannot listen there: the port is in use, or the address to listen "
+                                                  "on is not one of this computer. 0.0.0.0 always works."
+                                                : "The port is in use by another program. Choose another one."
+                                        : unavailable;
+    if (!nx_net_map_change(session, map, seed)) {
+        nx_net_leave(session);
+        return unavailable;
+    }
+    nx_luau_set_session_seed(nx.host, seed);
+    return NULL;
+}
+
+int nx_session_code(char out[65])
+{
+    uint8_t key[16];
+    return nx_net_is_host(session) && !nx_net_session_key(session, key) &&
+           !nx_net_join_code_format(advertised, (uint16_t)nx_net_local_port(session), key, out);
+}
+
+int nx_session_join(const char *code)
+{
+    uint32_t ip;
+    uint16_t port;
+    uint8_t key[16];
+    if (nx_net_join_code_parse(code, strlen(code), &ip, &port, key))
+        return 0;
+    note[0] = 0;
+    joining_port = port;
+    nx_steps_background();
+    return !nx_net_join(session, 0, ip, port, key, own_name("Player"), nx_net_now_ms());
+}
+
+void nx_session_leave(void) { nx_net_leave(session); }
+
+void nx_session_quit(void)
+{
+    if (nx_session_state() != NX_NET_JOINED)
+        return;
+    nx_net_leave(session);
+    snprintf(note, sizeof note, "You left the game of %s. To join again, open MODS, Multiplayer.",
+             known[NX_NET_HOST_ID]);
+}
+
+static void coop_frame(int tick)
+{
+    nx_coop_frame(session, tick, nx_net_is_host(session) || (!waiting_for_map && !strcmp(remote_map, nx.map)));
+}
+
+static void serve(void)
+{
+    unsigned kicked = kicks;
+    kicks = 0;
+    for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
+        if (kicked >> id & 1)
+            nx_net_kick(session, id);
+    nx_luau_net_frame(nx.host);
+    nx_net_poll(session, nx_net_now_ms());
+    nx_net_flush(session);
+    flush_vars();
+    nx_scripts_status();
+}
+
+static void frame(nx_ctx *ctx, int tick)
+{
+    static int astray;
+    (void)ctx;
+    if (nx.set_changed) {
+        if (nx_session_state())
+            nx_net_leave(session);
+        nx_net_destroy(session);
+        session = NULL;
+        if (nx_refresh_hash())
+            init(ctx);
+        nx_conflicts();
+    }
+    if (tick && is_host(NULL)) {
+        for (int i = 1; i <= NX_NET_ENTITIES_MAX; ++i)
+            if (tracked[i].ent.gen) {
+                nx_net_entity value = {0};
+                if (entity_state(tracked[i].ent, tracked[i].fields, &value))
+                    nx_net_entity_update(session, i, &value);
+                else {
+                    nx_net_entity_remove(session, i);
+                    tracked[i].ent.gen = 0;
+                }
+            }
+    }
+    if (tick)
+        astray = waiting_for_map && !pending_map[0] && nx_session_waits() && strcmp(remote_map, "_lobby") ? astray + 1 : 0;
+    if (astray == 120) {
+        astray = 0;
+        snprintf(pending_map, sizeof pending_map, "%s", remote_map);
+        nx_coop_say("You are in your friend's game, so you go back to its map. To play alone, open MODS, Multiplayer and "
+                    "leave the session.");
+    }
+    if (!tick && pending_map[0])
+        follow_map();
+    if (tick)
+        nx_replica_step(nx_session_state() == NX_NET_JOINED && !waiting_for_map &&
+                        !strcmp(remote_map, nx.map));
+    framed_at = nx_net_now_ms();
+    coop_frame(tick);
+    if (tick && seen_menu_tick)
+        return;
+    if (!tick)
+        seen_menu_tick = 1;
+    serve();
+}
+
+void nx_session_idle(void)
+{
+    const uint8_t *inactive = nx_engine_gd_global(nx_addr_of("window.inactive"), 1, 0);
+    const int *game = nx_engine_gd_global(nx_addr_of("game.state"), sizeof *game, 0);
+    uint64_t now = nx_net_now_ms();
+    if (!nx_main_thread() || !nx_session_state() || !inactive || !*inactive || !game || *game ||
+        now - framed_at < 250 || now - idled_at < 16)
+        return;
+    idled_at = now;
+    coop_frame(0);
+    serve();
+}
+
+static void shutdown(nx_ctx *ctx)
+{
+    (void)ctx;
+    nx_net_leave(session);
+    nx_net_destroy(session);
+    session = NULL;
+}
+const nx_module nx_mod_net = {"net", NULL, 0, init, frame, shutdown};

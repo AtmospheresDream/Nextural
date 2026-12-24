@@ -1,0 +1,4 @@
+format = 1
+id = bad_link
+title = bad_link
+version = 1.0.0

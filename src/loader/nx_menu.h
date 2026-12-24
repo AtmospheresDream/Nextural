@@ -1,0 +1,22 @@
+#ifndef NX_MENU_H
+#define NX_MENU_H
+#include "nx_state.h"
+
+size_t nx_menu_order(size_t out[NX_MODS_DISCOVERY_MAX]);
+int nx_menu_enabled(size_t record);
+int nx_menu_missing(size_t listed);
+int nx_menu_toggle(size_t record);
+void nx_menu_forget(void);
+int nx_menu_move(size_t record, int direction);
+int nx_menu_level(const char *map);
+int nx_menu_start(const char *map, int skill);
+typedef struct {
+    int number;
+    uint64_t stamp;
+    char title[40], when[24], skill[24];
+} nx_menu_slot;
+size_t nx_menu_slots(nx_save_context context, nx_menu_slot *out, size_t cap);
+void nx_menu_describe(nx_save_context context, nx_menu_slot *slot);
+int nx_menu_load(nx_save_context context, int slot);
+
+#endif

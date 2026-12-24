@@ -1,0 +1,103 @@
+{
+  "wall": "tile514",
+  "ceiling": "tile202",
+  "scale": 512,
+  "scales": {"lightile09":128,"white_light":128,"danger6":128,"tile203":256,"tile360":256},
+  "ambient": [0.26,0.27,0.3],
+  "start": {"at":[-704,0,448],"angle":-90},
+  "exit": {"at":[0,0,1280],"angle":0,"label":"leave"},
+  "rooms": [
+    {"name":"lock","min":[-896,0,64],"max":[320,448,832]},
+    {"name":"nest","min":[-1152,256,576],"max":[-896,448,832]},
+    {"name":"pit","min":[-1216,0,-2496],"max":[1216,1024,-64]},
+    {"name":"den","min":[-512,0,-3264],"max":[512,768,-2624]},
+    {"name":"west cell","min":[-960,0,-3008],"max":[-576,448,-2624]},
+    {"name":"east cell","min":[576,0,-3008],"max":[960,448,-2624]},
+    {"name":"way out","min":[-256,0,960],"max":[256,448,1344]}
+  ],
+  "corridors": [
+    {"from":"lock","to":"pit","across":0,"width":384,"height":320,"texture":"tile315","frame":{"width":32,"depth":16,"texture":"danger6"}}
+  ],
+  "doors": [
+    {"from":"pit","to":"den","kind":"energydoor","panel":"energy","tag":2,"across":0,"width":768,"height":576,"texture":"tile315","frame":{"width":32,"depth":16,"texture":"tile315"}},
+    {"from":"pit","to":"west cell","kind":"energydoor","panel":"energy","tag":3,"across":-768,"width":384,"height":256,"texture":"tile315","frame":{"width":32,"depth":16,"texture":"tile315"}},
+    {"from":"pit","to":"east cell","kind":"energydoor","panel":"energy","tag":3,"across":768,"width":384,"height":256,"texture":"tile315","frame":{"width":32,"depth":16,"texture":"tile315"}},
+    {"from":"lock","to":"way out","kind":"energydoor","panel":"energy","tag":7,"across":0,"width":256,"height":256,"texture":"tile315","frame":{"width":32,"depth":16,"texture":"tile315"}}
+  ],
+  "stairs": [
+    {"from":[-1088,0,-512],"to":[-1088,192,-896],"width":256,"step":32,"texture":"tile315"},
+    {"from":[1088,0,-512],"to":[1088,192,-896],"width":256,"step":32,"texture":"tile315"},
+    {"from":[-1088,0,-2048],"to":[-1088,192,-1664],"width":256,"step":32,"texture":"tile315"},
+    {"from":[1088,0,-2048],"to":[1088,192,-1664],"width":256,"step":32,"texture":"tile315"}
+  ],
+  "blocks": [
+    {"min":[-1216,0,-1664],"max":[-960,192,-896],"texture":"tile315"},
+    {"min":[960,0,-1664],"max":[1216,192,-896],"texture":"tile315"},
+    {"min":[-608,0,-896],"max":[-416,1024,-704],"texture":"tile360"},
+    {"min":[416,0,-896],"max":[608,1024,-704],"texture":"tile360"},
+    {"min":[-608,0,-1856],"max":[-416,1024,-1664],"texture":"tile360"},
+    {"min":[416,0,-1856],"max":[608,1024,-1664],"texture":"tile360"},
+    {"min":[-896,0,704],"max":[-768,128,832],"texture":"tile315"}
+  ],
+  "trims": [
+    {"room":"pit","at":640,"height":32,"depth":16,"texture":"tile315"}
+  ],
+  "surfaces": [
+    {"min":[-192,-8,-64],"max":[192,8,64],"side":"floor","texture":"danger6"}
+  ],
+  "lights": [
+    {"at":[-352,400,448],"color":[0.75,0.88,1],"radius":1000,"size":96,"power":0.8,"lamp":"lightile09"},
+    {"at":[-1024,420,704],"color":[1,0.72,0.4],"radius":600,"size":48,"power":0.9,"lamp":"white_light"},
+    {"at":[0,960,-1280],"color":[0.75,0.88,1],"radius":2600,"size":128,"power":1.3,"lamp":"lightile09"},
+    {"at":[-800,960,-576],"color":[0.75,0.88,1],"radius":1800,"size":128,"power":0.9,"lamp":"lightile09"},
+    {"at":[800,960,-576],"color":[0.75,0.88,1],"radius":1800,"size":128,"power":0.9,"lamp":"lightile09"},
+    {"at":[-800,960,-1984],"color":[0.75,0.88,1],"radius":1800,"size":128,"power":0.9,"lamp":"lightile09"},
+    {"at":[800,960,-1984],"color":[0.75,0.88,1],"radius":1800,"size":128,"power":0.9,"lamp":"lightile09"},
+    {"at":[0,700,-2944],"color":[1,0.45,0.2],"radius":1300,"size":96,"power":1.3,"lamp":"white_light"},
+    {"at":[-768,400,-2816],"color":[1,0.45,0.2],"radius":800,"size":64,"power":1,"lamp":"white_light"},
+    {"at":[768,400,-2816],"color":[1,0.45,0.2],"radius":800,"size":64,"power":1,"lamp":"white_light"},
+    {"at":[0,400,1152],"color":[1,0.72,0.4],"radius":1300,"size":96,"power":2,"lamp":"white_light"}
+  ],
+  "movers": [
+    {"kind":"destpathvator_trig","name":"drop","tag":1,"texture":"tile315","min":[-32,-96,-16],"max":[32,-64,16],"pivot":[0,0,0],"path":[{"by":[0,-336,0],"seconds":0.4}]},
+    {"kind":"destpathvator_trig","name":"gate","link":"drop","tag":7,"texture":"bigdoor8","min":[-192,336,-16],"max":[192,656,16],"path":[{"by":[0,336,0],"seconds":0.8}]}
+  ],
+  "triggers": [
+    {"kind":"trig","min":[-1216,0,-2496],"max":[1216,1024,-960],"sends":1},
+    {"kind":"alertmonst","min":[-1216,0,-3264],"max":[1216,1024,-64],"tag":3},
+    {"kind":"secret","min":[-1152,256,576],"max":[-896,448,832]}
+  ],
+  "actors": [
+    {"kind":"gun_shotgun","at":[-384,0,448]},
+    {"kind":"ammo_shell","at":[-256,0,224]},
+    {"kind":"gun_subgun","at":[-128,0,448]},
+    {"kind":"item_healthkit","at":[224,0,192]},
+    {"kind":"armor_med","at":[-1024,256,704]},
+    {"kind":"item_healthkit","at":[1088,192,-1280]},
+    {"kind":"ammo_shell","at":[-1088,192,-1280]},
+    {"kind":"ammo_shell","at":[1088,0,-2304]},
+    {"kind":"ammo_mach","at":[-1088,0,-192]},
+    {"kind":"ammo_mach","at":[1088,0,-192]},
+    {"kind":"food_soda","at":[-512,0,-992]},
+    {"kind":"food_soda","at":[512,0,-992]},
+    {"kind":"food_soda","at":[-512,0,-1568]},
+    {"kind":"food_soda","at":[512,0,-1568]},
+    {"kind":"item_healthkit","at":[0,0,-3168]},
+    {"kind":"beast_frogboss","at":[0,0,-2912],"angle":180,"sends":9},
+    {"kind":"beast_brute","at":[-768,0,-2720],"angle":180,"sends":9},
+    {"kind":"beast_brute","at":[768,0,-2720],"angle":180,"sends":9},
+    {"kind":"beast_jumpbrute","at":[-864,0,-2880],"angle":180,"sends":9,"skill":252},
+    {"kind":"beast_femmach","at":[768,0,-2880],"angle":180,"sends":9,"skill":248},
+    {"kind":"beast_shotbrute","at":[-672,0,-2880],"angle":180,"sends":9,"skill":240},
+    {"kind":"timed_trig","at":[-640,0,-128],"tag":1,"sends":3,"set":{"value":60}},
+    {"kind":"timed_trig","at":[640,0,-128],"tag":1,"sends":2,"set":{"value":600}},
+    {"kind":"toastcounter","at":[0,0,-128],"tag":9,"sends":7},
+    {"kind":"trigsound","at":[0,160,-96],"tag":1,"set":{"wname":"door5"}},
+    {"kind":"trigsound","at":[0,160,-96],"tag":7,"set":{"wname":"door5"}},
+    {"kind":"trigsound","at":[0,160,-2432],"tag":3,"set":{"wname":"door5"}},
+    {"kind":"trigquake","at":[0,0,-1280],"tag":2},
+    {"kind":"trigquake","at":[0,0,-1280],"tag":7},
+    {"kind":"setbgm","at":[64,0,-128],"tag":2,"set":{"wname":"zortchboss"}},
+    {"kind":"setbgm","at":[-64,0,-128],"tag":7,"set":{"wname":"zortch88"}}
+  ]
+}
