@@ -871,3 +871,15 @@ fn a_pane_is_as_clear_as_its_plan_says() {
         .collect();
     assert_eq!(clear, [102, 127]);
 }
+
+#[test]
+fn the_pictures_of_a_plan_lie_beside_its_level() {
+    let mut plan = example();
+    add(
+        &mut plan,
+        "pictures",
+        json!({"name": "my_water", "kind": "fall"}),
+    );
+    let png = fs::read(build("pictures", &plan).join("my_water.png")).unwrap();
+    assert!(png.starts_with(b"\x89PNG"));
+}
