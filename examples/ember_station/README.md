@@ -16,7 +16,7 @@ You need [Nextural](https://github.com/AtmospheresDream/Nextural) 1.0.0 or newer
 | Heat Exchange | The coolant works. Two ways lead to the valve, one cold and one hot. |
 | Reactor Core | One machine guards the reactor. Rockets hurt: keep moving. |
 
-Guns and ammunition stay with you until the end. Save with the game's own menu or quick save: the saves of this campaign have a list of their own. Brutes have half as much health again as in the game.
+Guns and ammunition stay with you until the end. Save with the game's own menu or quick save: the saves of this campaign have a list of their own. Saves that you made with Ember Station 1.0.0 still load if your Nextural is 1.0.1 or newer. Brutes have half as much health again as in the game.
 
 ## Make your own from it
 

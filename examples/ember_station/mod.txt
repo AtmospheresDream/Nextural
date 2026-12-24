@@ -2,6 +2,7 @@ format = 1
 id = ember_station
 title = Ember Station
 version = 1.0.1
+saves_from = 1.0.0
 author = Atmosphere Studios
 description = Three levels in a power station whose reactor has lost its cooling.
 scope = campaign
