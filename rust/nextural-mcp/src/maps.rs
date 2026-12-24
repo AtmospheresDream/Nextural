@@ -1104,6 +1104,7 @@ pub fn plan_fields() -> Value {
             "ceiling": word("The texture for ceilings."),
             "scale": {"type": "number", "description": "Units that one repeat of a texture covers. Default 512."},
             "scales": {"type": "object", "description": "The scale of single textures, such as {\"tile17\": 1024}."},
+            "pictures": list(16, "Pictures of the map's own, painted into its folder: name, kind fall (falling water) or spot (a soft pool of light), dark and bright colors from 0 to 1. For addmover pieces."),
             "ambient": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "description": "Light that is everywhere, red, green and blue from 0 to 1. Default 0.12 each."},
             "lightmap": {"type": "integer", "enum": [128, 256, 512, 1024, 2048, 4096], "description": "Size of the picture that holds the baked light. Default 1024."},
             "draft": {"type": "boolean", "description": "true bakes a quick, coarser light, for trying things out. Leave it out of the map you hand out."},

@@ -45,6 +45,7 @@ A level is air cut out of solid. Rooms, corridors, tunnels and pits are air, and
 | `floor`, `wall`, `ceiling`, or `texture` for all three | Texture names, without folder or extension. Every part can set its own. Default `tile157` (grey stone), `tile514` (rusty riveted metal), `tile124` (metal panels). See [Textures](#textures). |
 | `scale` | Units one repeat of a texture covers. Default 512. [Where a picture lies](#where-a-picture-lies) says where a repeat starts. |
 | `scales` | The same for single textures: `{"tile17": 1024}`. |
+| `pictures` | Textures of your own that `build` paints into the folder of the level, so no picture file has to travel with the plan. `name` is the texture name to use in the plan: small letters, digits and `_`. `kind` `fall` is falling water, streaks from `dark` to `bright`, and needs `waterfall` in its name to move. `kind` `spot` is a soft pool of light in the color `bright`, and its middle lies where a repeat starts. Both are for `addmover` pieces. |
 | `ambient` | Light everywhere, `[red, green, blue]` from 0 to 1. Default 0.12 each. |
 | `lightmap` | Side of the baked image: 128 to 4096, a power of two. Default 1024. A small level gets a smaller one than you ask for, once every 16 units have a point of light of their own. |
 | `sky` | Light from outdoors: `light` (the colour of the sky), `sun` (its colour), `angle` (the side the sun stands on: at 0 over −Z, so shadows fall towards +Z, and at 90 over −X), `height` 50 (degrees above the ground), `soft` 2 (degrees; larger blurs the edge of the shadows). |
@@ -129,7 +130,7 @@ On Maxed every monster gets up again about eight seconds after it lies still, an
 
 Several things may listen to one tag, and a sender has one `sends`. To set off two things with different tags, let a `timed_trig` listen to the first tag and send the second.
 
-A `trig` box always `sends`. One without opens every tagged door and mover near it in the game, so `build` gives it the unused tag 18000, and `check` reports `trigger-loose` in a level made elsewhere.
+A `trig` box with a `tag` of its own sleeps until something sends that tag, and goes off when the player walks in after that. In [Heat Exchange](../../examples/ember_station/ember_b.json) one covers the hub, so a second wave comes out when he returns with the valve turned. A `trig` box always `sends`. One without opens every tagged door and mover near it in the game, so `build` gives it the unused tag 18000, and `check` reports `trigger-loose` in a level made elsewhere.
 
 **Switches.** Place one by the floor in front of a wall, no farther than 512 units, with `angle` looking away from the wall.
 
@@ -168,7 +169,7 @@ These stand still, unless they have a `link` to a mover:
 | `maskdeco` | The same, but it breaks from kicks and shots. The way through it counts as open. |
 | `hardglass` | A pane that holds. `{"alpha": 0.4}` sets how clear it is, for `glass` too, and for no other kind. |
 | `fakemover` | Solid to look at, and everybody walks through. For a false wall. |
-| `addmover` | A glow that everybody walks through and sees through. Black parts of the texture are clear. With the texture `waterfall` it is a curtain of falling water that moves by itself, in a very bright blue. A PNG of your own with white streaks on black looks more like foam. |
+| `addmover` | A glow that everybody walks through and sees through. Black parts of the texture are clear. With the texture `waterfall` it is a curtain of falling water that moves by itself, in a very bright blue. A picture of your own, a `fall` from [`pictures`](#the-plan) with `waterfall` in its name, is darker and looks more like foam. A flat sheet just above the floor with a `spot` passes for light from the water: give its `wall` the texture `fullblack`, or its edges shine. |
 | `deco` | Breaks into shards. |
 | `decorock` | A rock or a cracked wall that breaks into chunks. |
 | `waterplank` | A solid plank. |

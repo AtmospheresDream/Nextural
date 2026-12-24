@@ -321,6 +321,15 @@ pub struct Plan {
     pub actors: Vec<Actor>,
     pub movers: Vec<Moving>,
     pub triggers: Vec<Trigger>,
+    pub pictures: Vec<Picture>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Picture {
+    pub name: String,
+    pub falls: bool,
+    pub dark: Vec3,
+    pub bright: Vec3,
 }
 
 type Result<T> = std::result::Result<T, String>;
@@ -937,6 +946,27 @@ impl Plan {
                         Some(_) => Some(k.within("sky", 0.0, 0.0, 32_000.0)?),
                     },
                     skins: k.skins()?,
+                })
+            })?,
+            pictures: k.list("pictures", |k| {
+                let name = k.need_text("name")?;
+                let plain = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_';
+                if name.len() > 31 || !name.bytes().all(plain) || name.starts_with("lmap") {
+                    return k.wrong(
+                        "name",
+                        "at most 31 small letters, digits and _, and not begin with lmap",
+                    );
+                }
+                let falls = match k.need_text("kind")?.as_str() {
+                    "fall" => true,
+                    "spot" => false,
+                    _ => return k.wrong("kind", "fall or spot"),
+                };
+                Ok(Picture {
+                    name,
+                    falls,
+                    dark: k.color("dark", [0.16, 0.51, 0.75])?,
+                    bright: k.color("bright", [0.78, 0.93, 1.0])?,
                 })
             })?,
             pits: k.list("pits", |k| {

@@ -581,7 +581,14 @@ pub fn write_map(plan: &Plan, out_dir: &Path) -> Result<Vec<String>> {
     for (name, data) in &files {
         std::fs::write(out_dir.join(name), data).map_err(failed)?;
     }
-    Ok(files.into_iter().map(|(name, _)| name.to_owned()).collect())
+    let mut names: Vec<String> = files.into_iter().map(|(name, _)| name.to_owned()).collect();
+    for picture in &plan.pictures {
+        let name = format!("{}.png", picture.name);
+        std::fs::write(out_dir.join(&name), crate::paint::paint(picture).encode())
+            .map_err(failed)?;
+        names.push(name);
+    }
+    Ok(names)
 }
 
 pub fn map_files(plan: &Plan) -> Result<Vec<(&'static str, Vec<u8>)>> {

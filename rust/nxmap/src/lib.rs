@@ -10,6 +10,7 @@ mod guide;
 mod light;
 mod map;
 mod measure;
+mod paint;
 pub mod plan;
 mod png;
 mod progress;
