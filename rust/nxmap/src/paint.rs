@@ -58,6 +58,7 @@ pub fn paint(picture: &Picture) -> Image {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::{SIDE, paint};
     use crate::plan::Picture;
