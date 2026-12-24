@@ -3,7 +3,7 @@
   "wall": "tile514",
   "ceiling": "tile192",
   "scales": {"tile356": 256, "tile315": 256, "tile192": 256, "tile137": 256, "tile339": 256, "lightile03": 128, "lightile04": 128, "waterfall": 256},
-  "ambient": [0.1, 0.11, 0.14],
+  "ambient": [0.12, 0.13, 0.16],
   "lightmap": 2048,
   "start": {"at": [-1920, 0, 512], "angle": -90},
   "exit": {"at": [4576, 512, 1376], "angle": 45, "label": "open the reactor"},
@@ -47,7 +47,7 @@
     {"from": "last lock", "to": "way on", "kind": "destpathvator_trig", "tag": 90, "panel": "tile339", "texture": "tile315", "frame": {"width": 32, "depth": 16}}
   ],
   "windows": [
-    {"from": "gallery", "to": "well", "across": 256, "width": 320, "height": 224, "sill": 64, "texture": "tile315", "frame": {"width": 24, "depth": 12}},
+    {"from": "gallery", "to": "well", "across": 256, "width": 320, "height": 224, "sill": 64, "glass": "none", "texture": "tile315", "frame": {"width": 24, "depth": 12}},
     {"from": "gallery", "to": "well", "across": 576, "width": 192, "height": 256, "sill": 0, "glass": "none", "texture": "tile315"}
   ],
   "pits": [
@@ -59,6 +59,11 @@
     {"min": [2176, 384, 320], "max": [3200, 512, 1344], "texture": "tile315"}
   ],
   "pillars": [
+    {"at": [2688, 384, 512], "radius": 160, "height": 1152, "sides": 8, "texture": "tile514"},
+    {"at": [2688, 896, 512], "radius": 197, "height": 128, "sides": 8, "texture": "tile315"},
+    {"at": [2688, 384, 1152], "radius": 160, "height": 1152, "sides": 8, "texture": "tile514"},
+    {"at": [2688, 896, 1152], "radius": 197, "height": 128, "sides": 8, "texture": "tile315"},
+
     {"at": [-896, 0, -960], "radius": 104, "height": 1408, "sides": 8, "texture": "tile514"},
     {"at": [-896, 192, -960], "radius": 136, "height": 64, "sides": 8, "texture": "tile315"},
     {"at": [-896, 0, 960], "radius": 104, "height": 1408, "sides": 8, "texture": "tile514"},
@@ -95,6 +100,34 @@
     {"at": [3472, 512, 1536], "radius": 104, "height": 1024, "sides": 8, "texture": "tile315"}
   ],
   "surfaces": [
+    {"min": [2490, 896, 314], "max": [2886, 1024, 710], "side": "wall", "texture": "light14", "scale": 128, "spec": "unlit"},
+    {"min": [2490, 896, 954], "max": [2886, 1024, 1350], "side": "wall", "texture": "light14", "scale": 128, "spec": "unlit"},
+    {"min": [1535, 768, -128], "max": [1537, 896, 0], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [-640, 256, 1279], "max": [-512, 384, 1281], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [512, 256, 1279], "max": [640, 384, 1281], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [-1281, 256, -256], "max": [-1279, 384, -128], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [128, 256, -1281], "max": [256, 384, -1279], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [-705, 640, -4864], "max": [-703, 768, -4736], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [1983, 640, -4864], "max": [1985, 768, -4736], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [-705, 640, -5632], "max": [-703, 768, -5504], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [1983, 640, -5632], "max": [1985, 768, -5504], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [-384, 640, -6017], "max": [-256, 768, -6015], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [1536, 640, -6017], "max": [1664, 768, -6015], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [-128, 640, -4225], "max": [0, 768, -4223], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [1024, 640, -4225], "max": [1152, 768, -4223], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [1535, 768, 1152], "max": [1537, 896, 1280], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [2304, 896, -193], "max": [2432, 1024, -191], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [2944, 896, -193], "max": [3072, 1024, -191], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [2304, 768, 1855], "max": [2432, 896, 1857], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [2944, 768, 1855], "max": [3072, 896, 1857], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [3839, 768, 640], "max": [3841, 896, 768], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [-2305, 256, -2816], "max": [-2303, 384, -2688], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [-2305, 256, -1792], "max": [-2303, 384, -1664], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [-1280, 256, -1409], "max": [-1152, 384, -1407], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [3455, 256, -768], "max": [3457, 384, -640], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [3455, 256, -2176], "max": [3457, 384, -2048], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [2560, 256, -2433], "max": [2688, 384, -2431], "side": "wall", "texture": "lightile04", "scale": 128, "spec": "unlit"},
+    {"min": [-512, 512, 1279], "max": [512, 1024, 1281], "side": "wall", "texture": "tile211", "scale": 512},
     {"min": [-1033, 192, -1097], "max": [-759, 256, -823], "side": "wall", "texture": "lightile04", "scale": 64, "spec": "unlit"},
     {"min": [-1033, 192, 823], "max": [-759, 256, 1097], "side": "wall", "texture": "lightile04", "scale": 64, "spec": "unlit"},
     {"min": [759, 192, -1097], "max": [1033, 256, -823], "side": "wall", "texture": "lightile04", "scale": 64, "spec": "unlit"},
@@ -169,6 +202,8 @@
     {"from": [3456, 512, -64], "to": [3200, 640, -64], "width": 256, "step": 32, "texture": "tile315"}
   ],
   "props": [
+    {"kind": "pipe", "at": [-456, 960, -5120], "size": [496, 128, 128]},
+    {"kind": "pipe", "at": [1736, 960, -5120], "size": [496, 128, 128]},
     {"kind": "pipe", "at": [-808, 944, 0], "size": [944, 128, 128]},
     {"kind": "pipe", "at": [808, 944, 0], "size": [944, 128, 128]},
     {"kind": "pipe", "at": [0, 944, 808], "angle": 90, "size": [944, 128, 128]},
@@ -186,7 +221,7 @@
     {"kind": "bench", "at": [112, 768, -1920], "angle": -90}
   ],
   "trims": [
-    {"room": "well", "at": 672, "height": 48, "depth": 24, "texture": "tile315"},
+    {"room": "well", "at": 464, "height": 48, "depth": 24, "texture": "tile315"},
     {"room": "pumps", "at": 416, "height": 32, "depth": 16, "texture": "tile315"},
     {"room": "furnace", "at": 480, "height": 48, "depth": 24, "texture": "tile315"},
     {"room": "valves", "at": 480, "height": 48, "depth": 24, "texture": "tile315"},
@@ -196,6 +231,32 @@
     {"room": "last lock", "at": -32, "height": 32, "depth": 24, "texture": "tile315"}
   ],
   "lights": [
+    {"at": [1632, 832, -64], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.9},
+    {"at": [-576, 320, 1184], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [576, 320, 1184], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [-1184, 320, -192], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [192, 320, -1184], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [-608, 704, -4800], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [1888, 704, -4800], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [-608, 704, -5568], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [1888, 704, -5568], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [-320, 704, -5920], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [1600, 704, -5920], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [-64, 704, -4320], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [1088, 704, -4320], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [1632, 832, 1216], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [2368, 960, -96], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [3008, 960, -96], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [2368, 832, 1760], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [3008, 832, 1760], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [3744, 832, 704], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [-2208, 320, -2752], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [-2208, 320, -1728], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [-1216, 320, -1504], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [3360, 320, -704], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [3360, 320, -2112], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+    {"at": [2624, 320, -2336], "color": [0.55, 0.75, 1.0], "radius": 900, "size": 96, "power": 0.75},
+
     {"at": [-706, 224, -770], "color": [0.55, 0.75, 1.0], "radius": 640, "size": 64, "power": 0.6},
     {"at": [-706, 224, 770], "color": [0.55, 0.75, 1.0], "radius": 640, "size": 64, "power": 0.6},
     {"at": [706, 224, -770], "color": [0.55, 0.75, 1.0], "radius": 640, "size": 64, "power": 0.6},
@@ -293,6 +354,8 @@
     {"kind": "maskmover", "texture": "rustfencemask", "min": [-1088, 64, -2180], "max": [-832, 256, -2172]},
     {"kind": "maskmover", "texture": "rustfencemask", "min": [-640, 64, -2180], "max": [-384, 256, -2172]},
     {"kind": "destpathvator_trig", "name": "coolant", "texture": "waterfall", "min": [-8, 1500, -8], "max": [8, 1516, 8], "tag": 20, "path": [{"by": [0, -1440, 0], "seconds": 2}]},
+    {"kind": "destpathvator_trig", "name": "crust", "texture": "tile05", "tag": 20, "parts": {"blocks": [{"corners": [[-239, -575], [239, -575], [575, -239], [575, 239], [239, 575], [-239, 575], [-575, 239], [-575, -239]], "bottom": -160, "top": -136}]}, "path": [{"seconds": 2.5}, {"by": [0, 112, 0], "seconds": 4}]},
+    {"kind": "glass", "texture": "tile218", "min": [96, 832, -1348], "max": [416, 1056, -1340], "set": {"alpha": 0.15}},
     {"kind": "addmover", "link": "coolant", "texture": "waterfall", "parts": {"pillars": [{"at": [0, 1424, 0], "radius": 284, "height": 1424, "sides": 8}]}}
   ],
   "triggers": [
@@ -311,13 +374,12 @@
     {"kind": "gun_shotgun", "at": [-1696, 0, 624], "skill": 1279},
     {"kind": "ammo_shell", "at": [-1600, 0, 512]},
 
-    {"kind": "beast_hollow", "at": [512, 0, -928], "angle": -90},
-    {"kind": "beast_hollow", "at": [832, 0, -512], "angle": 180},
-    {"kind": "beast_brute", "at": [128, 0, -960], "angle": -90},
-    {"kind": "beast_brute", "at": [512, 0, 960], "angle": -90, "skill": 248},
-    {"kind": "beast_gunbot", "at": [1088, 512, 640], "angle": 0, "skill": 252},
+    {"kind": "beast_hollow", "at": [320, 0, 992], "angle": 0},
+    {"kind": "beast_hollow", "at": [-320, 0, -992], "angle": -90},
+    {"kind": "beast_brute", "at": [640, 0, -576], "angle": 180},
+    {"kind": "beast_brute", "at": [128, 0, -960], "angle": -90, "skill": 248},
+    {"kind": "beast_gunbot", "at": [1088, 512, 640], "angle": 45, "skill": 252},
     {"kind": "gun_subgun", "at": [256, 0, -1120]},
-    {"kind": "ammo_mach", "at": [384, 0, -1120]},
     {"kind": "food_soda", "at": [1152, 0, 640]},
     {"kind": "food_soda", "at": [-960, 0, -832]},
 
@@ -326,7 +388,6 @@
     {"kind": "beast_sawbot", "at": [-1984, 0, -1600], "angle": 90, "skill": 248},
     {"kind": "beast_femmach", "at": [-448, 0, -2816], "angle": 90, "skill": 252},
     {"kind": "armor_low", "at": [-2560, 0, -2304]},
-    {"kind": "ammo_shell", "at": [-2240, 0, -1600]},
 
     {"kind": "beast_flamebrute", "at": [3200, 0, -2176], "angle": 0},
     {"kind": "beast_flamebrute", "at": [2240, 0, -2176], "angle": 0, "skill": 248},
@@ -356,7 +417,6 @@
 
     {"kind": "item_healthkit", "at": [608, 768, -2304]},
     {"kind": "food_soda", "at": [160, 768, -2048]},
-    {"kind": "ammo_mach", "at": [608, 768, -2112]},
     {"kind": "vending", "at": [656, 768, -1856], "angle": 90},
 
     {"kind": "beast_bloop", "at": [3520, 512, 832], "angle": -90, "sends": 42},
@@ -366,7 +426,7 @@
     {"kind": "beast_gunbot", "at": [2432, 640, -64], "angle": -90, "sends": 42},
     {"kind": "beast_gunbot", "at": [2944, 640, -64], "angle": -90, "sends": 42, "skill": 248},
     {"kind": "toastcounter", "at": [1600, 512, 1792], "tag": 42, "sends": 22},
-    {"kind": "ammo_shell", "at": [1664, 512, 1024]},
+    {"kind": "ammo_mach", "at": [1664, 512, 1024]},
     {"kind": "item_healthkit", "at": [2688, 512, 1728]},
     {"kind": "food_soda", "at": [3712, 512, 256]},
 
