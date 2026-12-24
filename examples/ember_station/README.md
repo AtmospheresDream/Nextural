@@ -6,7 +6,7 @@ You need [Nextural](https://github.com/AtmospheresDream/Nextural) 1.0.0 or newer
 
 ## Install
 
-1. Unpack the archive `nextural-1.0.0-ember.zip` into the game's `mods` folder, so that `mods/ember_station/mod.txt` exists.
+1. Unpack the archive `nextural-1.0.1-ember.zip` into the game's `mods` folder, so that `mods/ember_station/mod.txt` exists.
 2. Start the game and choose **MODS**, then **Ember Station**, then **Enable**. Close the game and start it again.
 3. Choose **MODS → Campaigns → Ember Station**. Pick a skill, then **New**.
 

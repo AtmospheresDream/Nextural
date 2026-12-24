@@ -43,10 +43,12 @@ chmod 755 "$work/$linux"/{bin,tools}/*
 find "$work" -exec touch -hd "@$(git log -1 --format=%ct)" {} +
 (cd "$work" && find "$windows" -type f | sort | zip -qX9 "../release/$windows.zip" -@)
 tar -C "$work" --sort=name --owner=0 --group=0 --numeric-owner -c "$linux" | gzip -9n > "$out/$linux.tar.gz"
-outposts=nextural-$version-outposts.zip
-if [[ -f build/$outposts ]]; then
-    cp -- "build/$outposts" "$out/"
-else
-    echo "build/$outposts is missing, so the campaign is not part of this release. tools/pack-outposts makes it." >&2
-fi
+for campaign in outposts ember; do
+    archive=nextural-$version-$campaign.zip
+    if [[ -f build/$archive ]]; then
+        cp -- "build/$archive" "$out/"
+    else
+        echo "build/$archive is missing, so this campaign is not part of the release. tools/pack-$campaign makes it." >&2
+    fi
+done
 (cd "$out" && sha256sum *.zip *.tar.gz > SHA256SUMS && cat SHA256SUMS)
