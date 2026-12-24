@@ -526,7 +526,7 @@
     {"kind": "beast_hollow", "at": [900, 0, -3560], "angle": -60},
     {"kind": "beast_hollow", "at": [160, 0, -3420], "angle": -60, "skill": 252},
     {"kind": "beast_femmach", "at": [-760, 0, -3660], "angle": -60, "skill": 248},
-    {"kind": "beast_brute", "at": [-540, 0, -2010], "angle": 0},
+    {"kind": "beast_jumpbrute", "at": [-540, 0, -2010], "angle": 0},
     {"kind": "beast_brute", "at": [-300, 0, -2010], "angle": 0, "skill": 252},
     {"kind": "beast_jumpbrute", "at": [-60, 0, -5060], "angle": 180},
     {"kind": "beast_hollow", "at": [60, 0, -5560], "angle": 180},
