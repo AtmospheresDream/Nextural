@@ -390,6 +390,7 @@
     {"kind": "beast_sawbot", "at": [-1984, 0, -1600], "angle": 90, "skill": 248},
     {"kind": "beast_femmach", "at": [-448, 0, -2816], "angle": 90, "skill": 252},
     {"kind": "armor_low", "at": [-2560, 0, -2304]},
+    {"kind": "ammo_shell", "at": [-576, 0, -2816]},
 
     {"kind": "beast_flamebrute", "at": [3200, 0, -2176], "angle": 0},
     {"kind": "beast_flamebrute", "at": [2240, 0, -2176], "angle": 0, "skill": 248},
@@ -419,6 +420,7 @@
 
     {"kind": "item_healthkit", "at": [608, 768, -2304]},
     {"kind": "food_soda", "at": [160, 768, -2048]},
+    {"kind": "ammo_mach", "at": [224, 768, -2304]},
     {"kind": "vending", "at": [656, 768, -1856], "angle": 90},
 
     {"kind": "beast_bloop", "at": [3520, 512, 832], "angle": -90, "sends": 42},
