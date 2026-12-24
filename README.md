@@ -108,7 +108,7 @@ The game is then as before. The folders `mods`, with your mods, and `modsaves`, 
 
 ## What is known not to work
 
-- Nextural was tested in Wine and in Foehn. It has never been run on a real Windows computer.
+- Nextural was tested mostly in Wine and in Foehn. It was tried on one real Windows computer so far.
 - Playing together was only tested with two players and with all games on one computer, never over a real network or the internet.
 - Together, these things are not shared: crates and glass that break, switches that react to shots, trains and lifts that run by themselves, and corpses. The other player's shots are not seen or heard. Another player has the body of an armed woman from the game's monsters, because the game has no model of its own hero.
 - A level can have at most 256 monsters when you play together.
