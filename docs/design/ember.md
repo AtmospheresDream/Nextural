@@ -77,13 +77,13 @@ Either way alone leads to `valves`, and a six-pack lies on the landing before ea
 | Room | What happens | Enemies |
 | --- | --- | --- |
 | `lock` | Start | none |
-| `stair` | Two flights of [12](numbers.md#stair-steps) steps, redder as he climbs | `3` hollows, `1` flamebrute |
-| `armoury` | Quiet. Supplies, and the boss seen through a grille | none |
+| `stair` | Two flights of [12](numbers.md#stair-steps) steps, redder as he climbs. The group at the top comes down both sides of the pit while two shooters hold the edge above it. Low walls on the landing give cover | `8` hollows, `1` femmach, `1` flamebrute |
+| `armoury` | Quiet. Supplies, and the boss seen through a barred window, dark against the light in his cage | none |
 | `core` | The fight. A field shuts behind him | `beast_hunter` |
 | `shaft` | A lift, `2048` up in about eight seconds | none |
 | `deck` | The roof in daylight, the canyon below, the button | none |
 
-`core` has eight corners, is `5120` across and `2048` high. In its middle, in a heat pit `1920` across, stands a column of radius `448`. Its collars have radius `576` and height `96`, at `384`, `960` and `1536`. The boss waits on the far side.
+`core` has eight corners, is `5120` across and `2048` high. In its middle, in a heat pit `1920` across, stands a column of radius `448`. Its collars have radius `576` and height `96`, at `384`, `960` and `1536`. The boss waits on the far side, in a cage beside the column, so that he is in sight from the window and from the door. The way out lies behind him.
 
 - Cover: four eight-sided pillars, radius `192`, height `288`, at `1600` to the sides and `900` before and behind the middle. They stop rockets, but he can jump onto them.
 - Danger: his rockets trail smoke, and a hit takes `64` to `83` of the player's [200](numbers.md#player-health) health. So no fog, no dark corner, and no helpers below Dominator. Only red floor hurts as well.
