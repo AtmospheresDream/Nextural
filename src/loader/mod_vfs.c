@@ -129,38 +129,6 @@ typedef struct {
     int trace;
 } request;
 
-static int lookup(request *r, const game_string *str, uint8_t hook, unsigned char **buf, size_t *len)
-{
-    size_t cap = sizeof r->local;
-    r->path = r->local;
-    if (nx.trace_vfs && str->words[5] >= cap && str->words[5] < 32768) {
-        cap = (size_t)str->words[5] + 1;
-        r->path = malloc(cap);
-        if (!r->path)
-            return ASSET_MISSING;
-    }
-    long n = nx_gstr_read(str, r->path, cap);
-    if (n < 0)
-        return ASSET_MISSING;
-    r->trace = nx.trace_vfs && nx_vfs_trace_first(r->path, (size_t)n, hook);
-    nx_read_lock();
-    int slot = read_asset(r->path, (size_t)n, buf, len);
-    if (r->trace && slot >= 0)
-        snprintf(r->result, sizeof r->result, "served by mod %s", nx_slot(slot)->folder);
-    else if (r->trace && slot == ASSET_EPISODES)
-        strcpy(r->result, "generated campaign script");
-    nx_read_unlock();
-    return slot;
-}
-
-static void finish_request(request *r, const char *hook, const char *fallback)
-{
-    if (r->trace)
-        nx_log("trace_vfs %s %s path=%s", hook, fallback ? fallback : r->result, r->path);
-    if (r->path != r->local)
-        free(r->path);
-}
-
 int nx_archive_read(const char *path, unsigned char **buf, size_t *len)
 {
     game_string s;
@@ -177,6 +145,98 @@ int nx_archive_read(const char *path, unsigned char **buf, size_t *len)
     }
     nx_game_call("crt.free", &block, 1, NULL);
     return *buf != NULL;
+}
+
+static uint64_t pictures, lasting;
+
+void nx_pictures_reset(void) { pictures = lasting; }
+
+int nx_picture_fits(const char *path, uint64_t bytes)
+{
+    if (bytes <= NX_CONTENT_PICTURES_MAX - pictures)
+        return 1;
+    nx_log("%s: not used, the pictures of mods would unpack to more than 1 GiB in this map", path);
+    return 0;
+}
+
+int nx_picture_room(const char *path, uint64_t bytes, int lasts)
+{
+    if (!nx_picture_fits(path, bytes))
+        return 0;
+    pictures += bytes;
+    if (lasts)
+        lasting += bytes;
+    return 1;
+}
+
+static int bones_fit(const char *path, size_t size)
+{
+    static const char *const ends[] = {".xskb", "_anim.xska"};
+    char key[241], name[2][256];
+    unsigned char *buf[2] = {NULL, NULL};
+    size_t len[2] = {0}, n;
+    int from[2], half = -1;
+    nx_content_err err = NX_CONTENT_OK;
+    if (nx_vfs_path_normalize(path, size, NX_VFS_FILE, key))
+        return 1;
+    n = strlen(key);
+    for (int i = 0; i < 2; ++i)
+        if (n > strlen(ends[i]) && !strcmp(key + n - strlen(ends[i]), ends[i]))
+            half = i;
+    if (half < 0)
+        return 1;
+    n -= strlen(ends[half]);
+    for (int i = 0; i < 2; ++i) {
+        snprintf(name[i], sizeof name[i], "%.*s%s", (int)n, key, ends[i]);
+        from[i] = read_asset(name[i], strlen(name[i]), &buf[i], &len[i]);
+    }
+    for (int i = 0; i < 2 && (from[0] >= 0 || from[1] >= 0); ++i)
+        if (from[i] < 0)
+            nx_archive_read(name[i], &buf[i], &len[i]);
+    if (buf[0] && buf[1])
+        err = nx_content_bones(buf[0], len[0], buf[1], len[1]);
+    free(buf[0]);
+    free(buf[1]);
+    if (err)
+        nx_log("%s: not used, %s", name[half], nx_content_strerror(err));
+    return !err;
+}
+
+static int lookup(request *r, const game_string *str, uint8_t hook, unsigned char **buf, size_t *len)
+{
+    size_t cap = sizeof r->local;
+    r->path = r->local;
+    if (nx.trace_vfs && str->words[5] >= cap && str->words[5] < 32768) {
+        cap = (size_t)str->words[5] + 1;
+        r->path = malloc(cap);
+        if (!r->path)
+            return ASSET_MISSING;
+    }
+    long n = nx_gstr_read(str, r->path, cap);
+    if (n < 0)
+        return ASSET_MISSING;
+    r->trace = nx.trace_vfs && nx_vfs_trace_first(r->path, (size_t)n, hook);
+    nx_read_lock();
+    int slot = read_asset(r->path, (size_t)n, buf, len);
+    if (slot >= 0 && !bones_fit(r->path, (size_t)n)) {
+        free(*buf);
+        *buf = NULL;
+        slot = ASSET_MISSING;
+    }
+    if (r->trace && slot >= 0)
+        snprintf(r->result, sizeof r->result, "served by mod %s", nx_slot(slot)->folder);
+    else if (r->trace && slot == ASSET_EPISODES)
+        strcpy(r->result, "generated campaign script");
+    nx_read_unlock();
+    return slot;
+}
+
+static void finish_request(request *r, const char *hook, const char *fallback)
+{
+    if (r->trace)
+        nx_log("trace_vfs %s %s path=%s", hook, fallback ? fallback : r->result, r->path);
+    if (r->path != r->local)
+        free(r->path);
 }
 
 typedef struct {
@@ -243,6 +303,10 @@ static uint32_t open_read(uint32_t *size, void *str)
     nx_read_lock();
     slot = check_pair(r.path, slot, &buf, &len);
     nx_read_unlock();
+    if (slot >= 0 && size && !nx_picture_room(r.path, nx_content_picture(buf, len), 0)) {
+        free(buf);
+        slot = ASSET_MISSING;
+    }
     if (slot != ASSET_MISSING) {
         void *game = size ? nx_game_buffer(buf, (uint32_t)len) : NULL;
         free(buf);

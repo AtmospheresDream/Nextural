@@ -59,7 +59,7 @@ network() {
 for who in host join; do
 	make_variant "$SIDE/duo_$who"
 	cp "$WRAPPER" "$SIDE/duo_$who/wsteam.dll" || exit 2
-	"$HERE/../tools/nx-install" install "$SIDE/duo_$who" --dll "$LOADER" || exit 2
+	XDG_DATA_HOME=$OUT/data "$HERE/../tools/nx-install" install "$SIDE/duo_$who" --dll "$LOADER" || exit 2
 	cp -a "$ACCEPT/mods/duo_probe" "$SIDE/duo_$who/mods/" || exit 2
 	printf 'format = 1\nenabled = duo_probe\n' > "$SIDE/duo_$who/mods/active.txt"
 	sed -i 's/SETMUTE 0/SETMUTE 1/' "$SIDE/duo_$who/settings.conf"

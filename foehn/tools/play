@@ -6,6 +6,15 @@ GAME=$1
 shift
 [ -d "$GAME" ] && GAME=$GAME/Zortch.exe
 [ -f "$GAME" ] || { echo "There is no Zortch.exe in ${GAME%/*}. Give the folder the game is installed in." >&2; exit 2; }
+FOLDER=$(realpath "$(dirname "$GAME")")
+if [ "${FOEHN_FENCE:-}" != off ]; then
+	case $HERE/ in
+	"$FOLDER"/* | /tmp/*)
+		echo "Foehn lies in $HERE, where the game may write, so a mod could replace it. Move it out of the game's folder and out of /tmp and start it there." >&2
+		exit 2
+		;;
+	esac
+fi
 
 MISSING=0
 need() {

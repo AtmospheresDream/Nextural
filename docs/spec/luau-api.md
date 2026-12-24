@@ -47,7 +47,7 @@ Dispatch rules:
 - For `pickup`, `false` stops the chain and cancels.
 - Events caused by API calls inside a handler (for example `spawn` from `world.spawn`) are queued and delivered after the current dispatch finishes, never re-entrantly. The queue holds 256 events per frame; more are dropped with a warning.
 - Handlers cannot yield. A handler that yields raises an error.
-- An error in a handler is logged with a traceback and the chain continues with the next handler. 50 errors from one mod within 10 seconds stop that mod's script for the session.
+- An error in a handler is logged with a traceback and the chain continues with the next handler. 50 errors from one mod within 10 seconds stop that mod's script for the session. Errors that another player can cause (handlers for messages, shared variables, `net_join` and `net_leave`) are not counted.
 
 ## Entities
 
@@ -118,7 +118,7 @@ store.del(key: string) -> ()
 ```
 
 - `StoreValue` is `boolean`, a finite `number`, `string`, or a flat table whose keys are strings or numbers and whose values are booleans, numbers or strings, with at most 256 entries.
-- Keys are 1-64 bytes. One value is at most 16 KiB once serialised. A mod's store is at most 256 KiB per context. `set` returns `false` and a reason when a limit would be broken; nothing changes.
+- Keys are 1-64 bytes of UTF-8 without a zero byte. One value is at most 16 KiB once serialised. A mod's store is at most 256 KiB per context. `set` returns `false` and a reason when a limit would be broken; nothing changes.
 - `store.get` returns a copy of tables, never a live reference.
 - The store is per mod and per context (saves-and-menu.md "Store files"). It is written at map end, after a save and at exit, and is snapshotted into save sidecars.
 

@@ -12,13 +12,13 @@ You need your own copy of Zortch. Nextural holds no files of the game, and your 
 
 ## Install
 
-Get the archive for your computer from the [releases page](https://github.com/AtmospheresDream/Nextural/releases/latest) and unpack it anywhere. Close the game first.
+Get the archive for your computer from the [releases page](https://github.com/AtmospheresDream/Nextural/releases/latest) and unpack it into a folder of its own, not into the game's folder. Close the game first.
 
 ### Windows
 
 You need Windows 10 or newer.
 
-1. Unpack all of `nextural-1.0.0-windows.zip`. Do not start the installer from inside the ZIP file.
+1. Unpack all of `nextural-1.0.1-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
 2. Double-click `install.cmd`. It looks for the game in your Steam libraries. If it does not find it, it asks for the game's folder: in Steam, right-click Zortch and choose **Manage → Browse local files**, then drag that folder into the window and press Enter.
 3. Start the game in Steam as usual. **MODS** is at the bottom right of the main menu.
 
@@ -32,7 +32,7 @@ By hand it is three steps in the game's folder, the one with `Zortch.exe`:
 
 ### Linux, with Steam and Proton
 
-Unpack `nextural-1.0.0-linux.tar.gz`, open a terminal in its folder and run:
+Unpack `nextural-1.0.1-linux.tar.gz`, open a terminal in its folder and run:
 
 ```bash
 tools/nx-install install
@@ -46,20 +46,20 @@ Steam's **Verify integrity of game files** puts the original `wsteam.dll` back. 
 
 ## Your first campaign
 
-Outposts has nine levels in three episodes, about an hour of play. It is a download of its own, `nextural-1.0.0-outposts.zip`, on the [releases page](https://github.com/AtmospheresDream/Nextural/releases/latest).
+Outposts has nine levels in three episodes, about an hour of play. It is a download of its own, `nextural-1.0.1-outposts.zip`, on the [releases page](https://github.com/AtmospheresDream/Nextural/releases/latest).
 
 1. Unpack it into the `mods` folder in the game's folder, so that `mods/outposts/mod.txt` exists.
 2. Start the game and choose **MODS → Outposts → Enable**. Close the game and start it again.
 3. Choose **MODS → Campaigns → Outposts**. Pick an episode and a skill, then **New**.
 
-**Bottomless** is already there: the installer puts this campaign without an end into `mods`, and if you install by hand, copy it there from `examples/bottomless`. Switch it on under **MODS → Bottomless → Enable**, start the game again and choose **MODS → Campaigns → Bottomless → New** for floors that nobody has seen before, each harder than the last. **Continue** and **Slots** bring you back to your own floors. Bottomless was made on the last evening before 1.0 and has been played much less than the rest, so expect rough floors.
+**Bottomless** is already there: the installer puts this campaign without an end into `mods`, and if you install by hand, copy it there from `examples/bottomless`. An update replaces it, unless you changed something in its folder. Switch it on under **MODS → Bottomless → Enable**, start the game again and choose **MODS → Campaigns → Bottomless → New** for floors that nobody has seen before, each harder than the last. **Continue** and **Slots** bring you back to your own floors. Bottomless is the newest part of Nextural and has been played much less than the rest, so expect rough floors.
 
 ## Play with mods
 
 - **Install a mod:** put its folder into `mods`, so that `mods/<name>/mod.txt` exists. If something is wrong with it, **MODS → Not loaded** names it and says what to do. `examples/hello_world` in the download is the smallest mod to try: it greets you in every map.
 - **Turn it on or off:** choose it under **MODS**, then **Enable** or **Disable**. A change always needs a restart of the game.
 - **Campaigns** are under **MODS → Campaigns**. **Continue** loads the newest save, **Slots** lists all of them. While you play, save and load with the game's own pause menu and quick save keys.
-- **Saves need the same mods.** After you add, remove or update a mod, older modded saves are refused, and the message names what is missing. Put the mods back as they were, or finish the campaign before you change them. If you want to load such a save anyway, add the line `allow_hash_mismatch = 1` to `mods/active.txt`. The game may then behave oddly.
+- **Saves need the same mods.** After you add, remove or update a mod, older modded saves are refused, and the message names what is missing. The exception is an update whose maker says that it still takes the saves of the version before, as Outposts 1.0.1 does. Update Nextural first and the mod after it: with only the mod updated, Nextural 1.0.0 refuses those saves until you update Nextural too, and nothing is lost. Otherwise put the mods back as they were, or finish the campaign before you change them. If you want to load such a save anyway, add the line `allow_hash_mismatch = 1` to `mods/active.txt`. The game may then behave oddly.
 - **Two mods that change the same thing:** the one lower in the list wins. **Move up** and **Move down** on a mod's page change the order, **Conflicts** shows what it shares with others.
 - **Your normal saves** are not in the **Load Game** list while a mod is on. They are safe, and they are back once every mod is off and the game has been restarted.
 - **Achievements** and Steam statistics are off while a mod is on.
@@ -67,7 +67,7 @@ Outposts has nine levels in three episodes, about an hour of play. It is a downl
 
 ## Play with a friend
 
-The **Multiplayer** button is there while a mod is on, and everybody needs the same mods with the same versions. For a first try, everybody copies `examples/horde_coop`, waves of brutes for two or more players, into `mods`, enables it and restarts. `examples/hello_world` is enough for playing the normal game together.
+The **Multiplayer** button is there while a mod is on, and everybody needs the same mods with the same versions. Bottomless also needs the same version of Nextural on every computer. For a first try, everybody copies `examples/horde_coop`, waves of brutes for two or more players, into `mods`, enables it and restarts. `examples/hello_world` is enough for playing the normal game together.
 
 1. One of you hosts: **MODS → Multiplayer → Host → Start hosting → Copy join code**, then sends the code to the others, for example in a chat. The others can join while your game is in the background, but it stands still for all until its window is in front again.
 2. The others copy the code and choose **MODS → Multiplayer → Join → Paste → Join session**.
@@ -84,6 +84,8 @@ The Linux download also holds Foehn. It runs the unchanged game directly on Linu
 ```bash
 tools/play "/path/to/Zortch"
 ```
+
+Keep the unpacked folder outside the game's folder and outside `/tmp`. The game may write there, so a mod could replace Foehn, and `tools/play` refuses to start.
 
 It needs an x86-64 computer with Linux 5.6 and glibc 2.34 or newer (Ubuntu 22.04, Debian 12, Fedora 35 or anything later), and these 32-bit libraries. If one is missing, `tools/play` names the package.
 

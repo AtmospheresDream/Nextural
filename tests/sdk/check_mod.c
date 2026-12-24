@@ -2,9 +2,9 @@
 #include "nx_content.h"
 #include "nx_gamedata.h"
 #include "nx_luau.h"
-#include "luacode.h"
 
 #include <inttypes.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,16 +22,36 @@ typedef struct {
     int failed;
 } diagnostics;
 
+static void say(FILE *out, const char *fmt, ...)
+{
+    va_list args, again;
+    va_start(args, fmt);
+    va_copy(again, args);
+    int n = vsnprintf(NULL, 0, fmt, args);
+    char *line = n < 0 ? NULL : malloc((size_t)n + 1);
+    if (line)
+        vsnprintf(line, (size_t)n + 1, fmt, again);
+    va_end(again);
+    va_end(args);
+    for (unsigned char *c = (unsigned char *)line; c && *c; ++c)
+        if (*c == 0xC2 && c[1] >= 0x80 && c[1] < 0xA0)
+            c[0] = c[1] = '?';
+        else if (*c < 0x20 || *c == 0x7F)
+            *c = '?';
+    fprintf(out, "%s\n", line ? line : "out of memory");
+    free(line);
+}
+
 static void report(diagnostics *diag, const char *file, const char *reason)
 {
-    fprintf(stderr, "%s/%s: %s\n", diag->path, file, reason);
+    say(stderr, "%s/%s: %s", diag->path, file, reason);
     diag->failed = 1;
 }
 
 static void manifest_issue(void *ctx, const char *line)
 {
     diagnostics *diag = ctx;
-    fprintf(stderr, "%s\n", line);
+    say(stderr, "%s", line);
     diag->failed = 1;
 }
 
@@ -44,7 +64,7 @@ static void vfs_issue(void *ctx, int slot, const char *path, nx_vfs_err err)
 static void removed_command(void *ctx, uint64_t line, nx_content_err reason)
 {
     diagnostics *file = ctx;
-    fprintf(stderr, "%s:%" PRIu64 ": %s\n", file->path, line, nx_content_strerror(reason));
+    say(stderr, "%s:%" PRIu64 ": %s", file->path, line, nx_content_strerror(reason));
     file->failed = 1;
 }
 
@@ -56,7 +76,7 @@ static int check_content(const char *path, const unsigned char *data, size_t len
                                           removed_command, &file);
     nx_content_script_free(&filtered);
     if (err != NX_CONTENT_OK)
-        fprintf(stderr, "%s/%s: %s\n", id, path, nx_content_strerror(err));
+        say(stderr, "%s/%s: %s", id, path, nx_content_strerror(err));
     return err == NX_CONTENT_OK && !file.failed;
 }
 
@@ -65,7 +85,7 @@ static void gd_issue(void *ctx, const char *id, size_t file, size_t line, const 
     diagnostics *diag = ctx;
     (void)id;
     (void)file;
-    fprintf(stderr, "%s:%zu: %s%s\n", diag->path, line, reason,
+    say(stderr, "%s:%zu: %s%s", diag->path, line, reason,
             strncmp(reason, "unknown", 7) ? "" : ", the game has only those in docs/spec/gamedata.md");
     diag->failed = 1;
 }
@@ -110,10 +130,30 @@ static int check_pair(nx_vfs_root *root, const nx_vfs_index *index, const char *
     return err == NX_CONTENT_OK && !file.failed;
 }
 
+static int bones_fit(nx_vfs_root *root, const nx_vfs_index *index, const nx_vfs_entry *entry,
+                     const unsigned char *data, size_t len)
+{
+    static const char ending[] = "_anim.xska";
+    char beside[NX_VFS_PATH_MAX + 16];
+    size_t n = strlen(entry->vpath), end = sizeof ending - 1;
+    unsigned char *skeleton = NULL;
+    size_t skeleton_len = 0;
+    if (n <= end || strcmp(entry->vpath + n - end, ending))
+        return 1;
+    snprintf(beside, sizeof beside, "%.*s.xskb", (int)(n - end), entry->vpath);
+    const nx_vfs_entry *bones = nx_vfs_resolve(index, beside, strlen(beside), -1);
+    int fits = !bones || (!nx_vfs_read(root, bones->src, bones->size, &skeleton, &skeleton_len) &&
+                          !nx_content_bones(skeleton, skeleton_len, data, len));
+    free(skeleton);
+    return fits;
+}
+
 static void check_index(nx_vfs_root *root, const nx_vfs_index *index,
                         const nx_mod_manifest *mod, diagnostics *diag)
 {
     int main_found = !mod->script[0];
+    uint64_t pictures = 0;
+    const char *folder = "";
     int gd_found[NX_MODS_GAMEDATA_MAX] = {0};
     for (size_t i = 0; i < nx_vfs_index_count(index); ++i) {
         const nx_vfs_entry *entry = nx_vfs_index_at(index, i);
@@ -135,6 +175,19 @@ static void check_index(nx_vfs_root *root, const nx_vfs_index *index,
         if (name && (!strcasecmp(name, "/mover.script") || !strcasecmp(name, "/map.zone")) &&
             !check_pair(root, index, path, data, len, mod->id))
             report(diag, path, "the loader leaves lines out");
+        size_t in = strlen(entry->vpath);
+        while (in && entry->vpath[in - 1] != '/')
+            --in;
+        if (strncmp(entry->vpath, folder, in))
+            pictures = 0;
+        folder = entry->vpath;
+        uint64_t before = pictures;
+        if (!strncmp(folder, "custom/map_", 11))
+            pictures += ext && !strcasecmp(ext, ".png") ? nx_content_picture(data, len) : 0;
+        if (before <= NX_CONTENT_PICTURES_MAX && pictures > NX_CONTENT_PICTURES_MAX)
+            report(diag, path, "the pictures of this map unpack to more than 1 GiB together");
+        if (!entry->loader_only && !bones_fit(root, index, entry, data, len))
+            report(diag, path, nx_content_strerror(NX_CONTENT_E_BONES));
         free(data);
         if (entry->loader_only) {
             if (!strcasecmp(path, mod->script))
@@ -170,7 +223,7 @@ static void map_fault(void *ctx, nx_mod_map_state state, const char *text)
     if (state == NX_MOD_MAP_FAULT)
         report(files->diag, "mod.txt", text);
     else if (state == NX_MOD_MAP_EMPTY)
-        printf("%s: %s\n", files->diag->path, text);
+        say(stdout, "%s: %s", files->diag->path, text);
     else {
         for (const char *at = files->names; (at = strstr(at, text)) != NULL; at += len)
             if (at[-1] == ' ' && (!at[len] || at[len] == ' '))
@@ -230,7 +283,7 @@ static void check_files(nx_vfs_root *root, const nx_mod_manifest *mod, diagnosti
                 if (!entrance(mod, mod->maps[i].id))
                     check_map(root, &mod->maps[i], mod->id, &files);
             if (*files.names)
-                printf("%s: not in the mod, so the game has to have these pictures, music and skies:%s\n",
+                say(stdout, "%s: not in the mod, so the game has to have these pictures, music and skies:%s",
                        diag->path, files.names);
         }
     }
@@ -249,32 +302,23 @@ typedef struct {
 
 static int compile_source(const sources *at)
 {
-    lua_CompileOptions opts = {.optimizationLevel = 1, .debugLevel = 1};
     unsigned char *data = NULL;
-    const char *source;
     char *bytecode = NULL;
     size_t len = 0, bytecode_len = 0;
     int ok = 0;
     nx_vfs_err err = nx_vfs_read(at->root, at->rel, NX_VFS_SIZE_ANY, &data, &len);
     if (err || len > NX_LUAU_SOURCE_MAX) {
-        fprintf(stderr, "%s/%s: invalid source file\n", at->path, at->rel);
+        say(stderr, "%s/%s: invalid source file", at->path, at->rel);
         free(data);
         return 0;
     }
     if (nx_luau_source_ok(data, len)) {
-        source = (const char *)data;
-        if (len >= 3 && !memcmp(source, "\xef\xbb\xbf", 3)) {
-            source += 3;
-            len -= 3;
-        }
-        bytecode = luau_compile(source, len, &opts, &bytecode_len);
+        bytecode = nx_luau_compile(data, len, &bytecode_len);
         ok = bytecode && bytecode_len && bytecode[0] != 0;
     }
     if (!ok) {
-        fprintf(stderr, "%s/%s: Luau source or compile error", at->path, at->rel);
-        if (bytecode && bytecode_len > 1)
-            fwrite(bytecode + 1, 1, bytecode_len - 1, stderr);
-        fputc('\n', stderr);
+        int size = !bytecode || !bytecode_len ? 0 : bytecode_len < 4096 ? (int)bytecode_len - 1 : 4096;
+        say(stderr, "%s/%s: Luau source or compile error%.*s", at->path, at->rel, size, size ? bytecode + 1 : "");
     }
     free(bytecode);
     free(data);
@@ -292,7 +336,7 @@ static int compile_entry(void *ctx, const char *name, int kind)
     if (kind != 1 && !source)
         return 1;
     if ((size_t)snprintf(at->rel + end, room, "%s%s", end ? "/" : "", name) >= room) {
-        fprintf(stderr, "%s/%s: path too long\n", at->path, at->rel);
+        say(stderr, "%s/%s: path too long", at->path, at->rel);
         at->failed = 1;
     } else if (kind == 1) {
         compile_folder(at);
@@ -315,7 +359,7 @@ static void compile_folder(sources *at)
         --at->depth;
     }
     if (!listed) {
-        fprintf(stderr, "%s/%s: cannot inspect file tree\n", at->path, at->rel);
+        say(stderr, "%s/%s: cannot inspect file tree", at->path, at->rel);
         at->failed = 1;
     }
     free(folder);
@@ -358,7 +402,7 @@ static int check_mod(char *path)
     free(data);
     nx_mod_manifest_free(&mod);
     nx_vfs_root_close(root);
-    printf("%s: %s\n", path, diag.failed ? "FAIL" : "PASS");
+    say(stdout, "%s: %s", path, diag.failed ? "FAIL" : "PASS");
     return !diag.failed;
 }
 
@@ -366,7 +410,7 @@ static int check_all(int argc, char **argv)
 {
     int failed = 0;
     if (argc < 2) {
-        fprintf(stderr, "usage: nextural-check MOD_FOLDER...\n");
+        say(stderr, "usage: nextural-check MOD_FOLDER...");
         return 2;
     }
     for (int i = 1; i < argc; ++i)

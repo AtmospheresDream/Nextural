@@ -36,6 +36,7 @@ Put mod keys first. A header such as `[campaign ember]` starts a section. Keys m
 | `script` | One main source path below `scripts/`, ending in `.luau`. |
 | `script_required` | `0` (default) or `1`. With `1` the whole mod is switched off when its script is stopped. Use it only when the campaign cannot be finished without the script. |
 | `gamedata` | List of up to 16 paths below `gamedata/`, ending in `.gd`. Order matters. |
+| `saves_from` | List of up to 16 older versions of your mod, such as `1.0.0, 1.0.1`, whose saves this version still takes. Needs Nextural 1.0.1. See [update a mod without losing saves](campaigns.md#update-a-mod-without-losing-saves). |
 
 Mod IDs match `[a-z][a-z0-9_]{1,31}`. Local campaign, episode and map IDs match `[a-z0-9][a-z0-9_]{0,23}`. Neither can contain `__`. Reserve `ending` for the episode terminator. Titles are 1–48 bytes of printable ASCII and exclude double quotes and backslashes. Use safe relative paths for files. See [asset path rules](assets.md).
 

@@ -9,6 +9,7 @@ typedef uint16_t WORD;
 typedef void *HANDLE;
 
 #define INVALID_HANDLE ((HANDLE)-1)
+#define ASK_MEMORY_MAP 0xC0686611
 
 struct Export {
 	const char *name;
@@ -60,6 +61,7 @@ void release_stack(Teb *t);
 void catch_faults();
 void fix_game();
 void raise_fence();
+void clean_output();
 [[noreturn]] void run_program(void *entry);
 bool close_object(HANDLE h);
 bool watch_arrivals(int fd, HANDLE event);

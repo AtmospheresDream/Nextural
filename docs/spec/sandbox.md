@@ -32,6 +32,10 @@ Metatables: built-in tables and the string metatable are read-only after `luaL_s
 
 Each mod gets a generator (xoshiro128** or similar, in loader code) seeded from SHA-256 of the mod id and a session seed. The session seed is random in single-player; in multiplayer the host sends it with each map epoch, so every peer's generators match (net.md).
 
+## Order of keys
+
+The hash of strings, numbers and vectors is keyed with a random number that the loader draws at each start and never shows to a script. Nobody can therefore prepare keys that all share one hash and make every table access or join of strings slow. The order in which `pairs` and `next` visit keys outside a list follows from that hash: it differs between starts and between players.
+
 ## Memory
 
 - One `lua_State` per mod, each with its own allocator.

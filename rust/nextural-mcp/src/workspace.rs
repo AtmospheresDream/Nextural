@@ -131,7 +131,7 @@ pub struct NewMod<'a> {
 impl Workspace {
     pub fn game(&self) -> Result<&Path, String> {
         self.game.as_deref().ok_or_else(|| {
-            "The game folder is not known. Start the server from the game's nextural folder, or with --game and the folder that holds Zortch.exe.".to_owned()
+            "The game folder is not known. Start the server with --game and the folder that holds Zortch.exe.".to_owned()
         })
     }
 

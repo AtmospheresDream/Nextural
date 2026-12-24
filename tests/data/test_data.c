@@ -263,7 +263,7 @@ static void metadata(void)
     const char *hash="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     const char *other="1123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     nx_save_mod mod={"alpha","1.2.3"};
-    nx_save_metadata m={{"alpha","story"},hash,1234,&mod,1};
+    nx_save_metadata m={{"alpha","story"},hash,1234,&mod,1,NULL};
     char text[512]; size_t n;
     assert(nx_save_metadata_write(&m,text,sizeof text,&n));
     assert(nx_save_metadata_check(text,n,hash,0)==NX_SIDECAR_MATCH);
@@ -343,7 +343,7 @@ static int replace_file(void *ctx,const char *from,const char *to)
 static void publishing(void)
 {
     const char *hash="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-    nx_save_metadata m={{"alpha","story"},hash,1234,NULL,0};
+    nx_save_metadata m={{"alpha","story"},hash,1234,NULL,0,NULL};
     io_trace trace={0};
     nx_save_io io={&trace,remove_file,write_temp,replace_file};
     unsigned char empty[8]; size_t n;

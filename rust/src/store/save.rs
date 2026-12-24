@@ -130,9 +130,10 @@ pub(super) fn metadata<'a>(
     ctx: Context<'_>,
     modset: &str,
     build: u32,
+    floor: Option<&str>,
     mods: impl ExactSizeIterator<Item = Option<(&'a str, &'a str)>>,
 ) -> Option<String> {
-    if !hash(modset) || mods.len() > BLOCKS_MAX {
+    if !hash(modset) || !floor.is_none_or(hash) || mods.len() > BLOCKS_MAX {
         return None;
     }
     let campaign = match ctx {
@@ -141,6 +142,9 @@ pub(super) fn metadata<'a>(
     };
     let mut text =
         format!("format = 1\ncampaign = {campaign}\nmodset = {modset}\ngame_build = {build}\n");
+    if let Some(floor) = floor {
+        writeln!(text, "floor = {floor}").ok()?;
+    }
     let mut ids = BTreeSet::new();
     for entry in mods {
         let (id, v) = entry?;
@@ -154,6 +158,7 @@ pub(super) fn metadata<'a>(
 
 struct Recorded<'a> {
     modset: &'a str,
+    floor: &'a str,
     mods: BTreeMap<&'a str, &'a str>,
 }
 
@@ -164,6 +169,7 @@ fn recorded(input: &[u8]) -> Option<Recorded<'_>> {
     let text = str::from_utf8(input.strip_prefix(b"\xef\xbb\xbf").unwrap_or(input)).ok()?;
     let mut fields = 0;
     let mut modset = "";
+    let mut floor = "";
     let mut mods = BTreeMap::new();
     for (i, line) in text.split_inclusive('\n').enumerate() {
         let raw = line.strip_suffix('\n').unwrap_or(line);
@@ -194,6 +200,10 @@ fn recorded(input: &[u8]) -> Option<Recorded<'_>> {
                 modset = val;
                 4
             }
+            "floor" if hash(val) => {
+                floor = val;
+                16
+            }
             "game_build"
                 if val.bytes().all(|c| c.is_ascii_digit()) && val.parse::<u32>().is_ok() =>
             {
@@ -218,11 +228,23 @@ fn recorded(input: &[u8]) -> Option<Recorded<'_>> {
         }
         fields |= bit;
     }
-    (fields == 15).then_some(Recorded { modset, mods })
+    (fields & 15 == 15).then_some(Recorded {
+        modset,
+        floor,
+        mods,
+    })
 }
 
 pub(super) fn matches_metadata(input: &[u8], expected: &str) -> Option<()> {
     (hash(expected) && recorded(input)?.modset == expected).then_some(())
+}
+
+pub(super) fn same_floor(input: &[u8], now: &str) -> bool {
+    hash(now) && recorded(input).is_some_and(|r| r.floor == now)
+}
+
+pub(super) fn version_of<'a>(input: &'a [u8], id: &str) -> Option<&'a str> {
+    recorded(input)?.mods.get(id).copied()
 }
 
 pub(super) fn difference(input: &[u8], now: &BTreeMap<&str, &str>) -> Option<String> {

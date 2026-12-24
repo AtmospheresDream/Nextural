@@ -481,7 +481,7 @@ static bool ask_kernel(uint32_t a, Region *r)
 	q.size = sizeof q;
 	q.flags = 0x10;
 	q.address = a;
-	if (ioctl(maps, _IOWR('f', 17, MapQuery), &q)) return errno == ENOENT;
+	if (ioctl(maps, ASK_MEMORY_MAP, &q)) return errno == ENOENT;
 	if (q.start > a) r->end = q.start;
 	else *r = {(uint32_t)q.start, (uint32_t)q.end, (int)(q.prot & 7)};
 	return true;

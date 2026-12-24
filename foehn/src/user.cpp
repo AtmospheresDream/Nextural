@@ -73,6 +73,23 @@ static int API UnregisterClassA(const char *name, void *)
 	return c != nullptr;
 }
 
+void main_screen(int *x, int *y)
+{
+	SDL_Rect r = {};
+	if (sdl.GetDisplayBounds(0, &r)) r = {};
+	*x = r.x;
+	*y = r.y;
+}
+
+void window_corner(Window *w, int *x, int *y)
+{
+	int left, top;
+	main_screen(&left, &top);
+	sdl.GetWindowPosition(w->sdl, x, y);
+	*x -= left;
+	*y -= top;
+}
+
 void tell_size(Window *w)
 {
 	int cx, cy;
@@ -121,7 +138,9 @@ static Window *API CreateWindowExA(DWORD ex, const char *cls, const char *title,
 	Window *w = (Window *)calloc(1, sizeof *w);
 	w->proc = c->proc;
 	w->style = style;
-	w->sdl = make_window(title, x, y, cx, cy, frame_flags(style), best_samples);
+	int left, top;
+	main_screen(&left, &top);
+	w->sdl = make_window(title, left + x, top + y, cx, cy, frame_flags(style), best_samples);
 	w->samples = best_samples;
 	if (!w->sdl) die("SDL window: %s", sdl.GetError());
 	sdl.SetWindowMinimumSize(w->sdl, 320, 240);
@@ -186,7 +205,9 @@ static int API SetWindowPos(Window *w, void *, int x, int y, int cx, int cy, DWO
 		sdl.SetWindowBordered(w->sdl, (SDL_bool)!(frame & SDL_WINDOW_BORDERLESS));
 		sdl.SetWindowResizable(w->sdl, (SDL_bool)!!(frame & SDL_WINDOW_RESIZABLE));
 		if (!(flags & NOSIZE)) sdl.SetWindowSize(w->sdl, cx, cy);
-		if (!(flags & NOMOVE)) sdl.SetWindowPosition(w->sdl, x, y);
+		int left, top;
+		main_screen(&left, &top);
+		if (!(flags & NOMOVE)) sdl.SetWindowPosition(w->sdl, left + x, top + y);
 	}
 	tell_size(w);
 	return 1;
@@ -212,7 +233,7 @@ static int API GetWindowRect(Window *w, int *r)
 		r[3] = GetSystemMetrics(1);
 		return 1;
 	}
-	sdl.GetWindowPosition(w->sdl, &r[0], &r[1]);
+	window_corner(w, &r[0], &r[1]);
 	sdl.GetWindowSize(w->sdl, &r[2], &r[3]);
 	r[2] += r[0];
 	r[3] += r[1];

@@ -608,6 +608,11 @@ static void actors(void)
     assert(uses == 1 && used.who == 4 && used.ent.gen == item.gen && !strcmp(used.kind, "HealthPickup"));
     assert(nx_engine_use(item, 5) && method_args[0] == 5 && uses == 1);
     assert(!used.param[0] && api.player_get(NULL, &player));
+    char param[65];
+    nx_gstr_make(engine_memory(at(ITEM, "ent.param"), NX_GSTR_SIZE, 1), "red key", 7);
+    assert(nx_engine_param(item, param) && !strcmp(param, "red key"));
+    nx_gstr_free(engine_memory(at(ITEM, "ent.param"), NX_GSTR_SIZE, 1));
+    nx_gstr_make(engine_memory(at(ITEM, "ent.param"), NX_GSTR_SIZE, 1), "", 0);
     word(at(PLAYER, "ent.ridden"), (uint32_t)-13);
     assert(!nx_engine_ridden(player, &a));
     word(at(PLAYER, "ent.ridden"), item.index);

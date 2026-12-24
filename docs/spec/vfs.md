@@ -69,6 +69,7 @@ Each mod's folder tree is limited to 16 levels and 10,000 files.
 - After opening, the loader rejects the handle if it is not a regular file, if it is a reparse point, if it has more than one hard link, or if its final path does not start with the mod root's final path plus a separator.
 - From then on the loader uses the handle, never the path. It reads the whole file into one buffer, checks it, and closes the handle.
 - Directory walking skips reparse points and does not descend into them.
+- The game's own opens of loose files (`save.path`) follow the same path rules, apart from the extension and with other bytes above 0x7F allowed. A name that breaks them, or that leads into `mods/` or `modsaves/`, counts as a missing file. The game itself never asks for such a name; it can only come from a map. The loader reads the files of mods with its own functions.
 - Under Wine, Unix symlinks to files inside a mod folder show no reparse point and no other final path. The loader therefore also resolves the Unix path and refuses the file when it differs (src/vfs/README.md). `make test-wine` and `make test-loader-links` test it.
 
 ## Extension allowlist
@@ -92,7 +93,7 @@ Before any bytes reach the game, the loader checks the buffer by extension. A fa
 
 | Extension | Check |
 |-|-|
-| `png` | PNG signature; first chunk `IHDR` of length 13; width and height 1-8,192; width × height × 4 at most 256 MiB; at most 8 bits per channel, because the game shows 16 as white; chunk lengths stay inside the file; the compressed data is whole and unpacks to exactly the bytes the picture needs. Only PNG is accepted, so the game's image decoder never sees another format from a mod. |
+| `png` | PNG signature; first chunk `IHDR` of length 13; width and height 1-8,192; width × height × 4 at most 256 MiB; at most 8 bits per channel, because the game shows 16 as white; chunk lengths stay inside the file; the compressed data is whole and unpacks to exactly the bytes the picture needs. Only PNG is accepted, so the game's image decoder never sees another format from a mod. The game is a 32-bit program and keeps the unpacked pictures of a map, so the pictures that mods bring to one map may take 1 GiB unpacked. A picture beyond that is not served, as if it were missing, and `loader.log` names it. Its header says how large it is, so it is refused before it is unpacked. Four pictures of 8,192 × 8,192 fill the limit; in Foehn on Intel graphics the game then takes about 4 GB with everything the driver keeps, and 5 GB for a moment. |
 | `ogg` | One Vorbis stream that starts with `OggS`; identification, comment and setup packet present; 1-2 channels; sample rate 8,000-192,000; at most 256 MiB of 16-bit samples when decoded. The setup packet is read in full: every code table is complete, every index names a table that exists, and every range fits the block size. In every audio packet the mode and the volume curve are read too, because the game's decoder trusts all of these. |
 | `wav` | `RIFF` … `WAVE`; every chunk size inside the file; `fmt` chunk present with PCM (plain, or the extensible header naming PCM with as many valid bits as stored bits), 1-2 channels, 8, 16 or 24 bits, rate 8,000-192,000; `data` chunk present. |
 | `mdv4` | The `mdx4vec` tag with its NUL. Every mesh name ends inside its 32 bytes. Each mesh has ordered, finite bounds within ±65,536, every triangle index below its vertex count and every vertex inside the bounds. The last mesh ends exactly at the end of the file. Totals stay within the caps in limits.md, including the collision grid the game builds from the bounds. Texture coordinates are not checked, because stock files hold non-finite ones that the game never uses. |
@@ -147,6 +148,10 @@ Some rows of a level's `map.zone` stop the game. When the game asks for the file
 - **`conveyor`** needs its mesh: the game reads through a null pointer without one. The loader looks the name up in the `moverData.mdv4` that the game will use for the folder, as it does for a mover script. Every other mover type starts without a mesh.
 - **`vis`**: at most 512 rows. The time to link them grows with the third power of their number where they overlap: 1,000 took 36 seconds and 4,000 did not end. Stock maps have at most 292. With more, all of them are left out, and the game draws the whole level.
 - **`sandbox`**: the boxes together cover at most 16,384 × 16,384 units, in finite numbers. A box that goes over is left out. One of 40,000 × 40,000 took 29 seconds, and larger ones ended the game.
+
+### Skeletons and animations
+
+A model `name` has its bones in `name.xskb` and moves them with `name_anim.xska`. An animation with more bones than the skeleton makes the game read past the skeleton. When the game asks for either file and a mod brings one of them, the loader compares the two that the game would get, from mods or from the game's archives. If the animation has more bones, both files of the mods count as missing and the game falls back to its own. `nextural-check` compares the two files of one mod. It cannot see the game's own.
 
 ## Request tracing
 

@@ -24,7 +24,7 @@ else
     game=$1
     shift
 fi
-root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 dll="$root/wsteam.dll"
 programs=("$root"/bin/{nextural-mcp,nextural-check,foehn})
 if [[ ! -f $dll ]]; then
@@ -47,12 +47,12 @@ case $action in
 esac
 
 [[ -d $game ]] || die "Game folder not found: $game"
-game=$(cd -- "$game" && pwd)
+game=$(cd -- "$game" && pwd -P)
 exe="$game/Zortch.exe"
 active="$game/wsteam.dll"
 backup="$game/wsteam_orig.dll"
 mods="$game/mods"
-helpers="$game/nextural"
+helpers="${XDG_DATA_HOME:-$HOME/.local/share}/nextural"
 [[ -f $exe ]] || die "Zortch.exe not found in $game"
 
 file_or_absent() {
@@ -99,12 +99,27 @@ check_backup() {
     fi
 }
 
+is_our_bottomless() {
+    local ours
+    for ours in "$root/examples/bottomless" "$root"/tools/old/bottomless-*; do
+        ! diff -r -x log.txt -- "$ours" "$mods/bottomless" > /dev/null 2>&1 || return 0
+    done
+    return 1
+}
+
 need_writable() {
     [[ -w $game && -x $game ]] || die "The game folder is read-only for you: $game. Allow writing there, for example with chmod u+w, then run this again."
 }
 
+remove_helpers() {
+    [[ -d $1 && ! -L $1 ]] || return 0
+    rm -f -- "$1/nextural-mcp" "$1/nextural-check" "$1/foehn"
+    rmdir --ignore-fail-on-non-empty -- "$1"
+}
+
 case $action in
     install)
+        [[ $root/ != "$game"/* ]] || die "This download was unpacked into the game's folder, where a mod could replace its programs. Move $root somewhere else and run it there."
         if ! known_build; then
             (( force )) || die 'Unsupported Zortch.exe SHA-256; the game will run vanilla. Use --force to install anyway.'
             printf 'Warning: unsupported Zortch.exe SHA-256; the game will run vanilla.\n' >&2
@@ -115,7 +130,6 @@ case $action in
         [[ -f $active || -f $backup ]] || die 'Original Steam wrapper is missing'
         need_writable
         [[ -d $mods || ( ! -e $mods && ! -L $mods ) ]] || die "Not a directory: $mods"
-        [[ ! -L $helpers && ( ! -e $helpers || -d $helpers ) ]] || die "Not a directory: $helpers"
 
         if [[ ! -f $active ]] || ! cmp -s -- "$dll" "$active"; then
             tmp=$(mktemp -- "$game/.nx-install.XXXXXXXX")
@@ -128,8 +142,16 @@ case $action in
             mv -fT -- "$tmp" "$active"
         fi
         mkdir -p -- "$mods"
-        if [[ -d $root/examples/bottomless && ! -e $mods/bottomless && ! -L $mods/bottomless ]]; then
-            cp -R -- "$root/examples/bottomless" "$mods/"
+        if [[ -d $root/examples/bottomless ]]; then
+            if [[ ! -L $mods/bottomless ]] && { [[ ! -e $mods/bottomless ]] || is_our_bottomless; }; then
+                fresh=$(mktemp -d -- "$game/.nx-install.XXXXXXXX")
+                trap 'rm -rf -- "$fresh"' EXIT
+                cp -R -- "$root/examples/bottomless" "$fresh/"
+                rm -rf -- "$mods/bottomless"
+                mv -T -- "$fresh/bottomless" "$mods/bottomless"
+            else
+                printf 'Bottomless in %s is not the one that Nextural put there, so it stays as it is. The new one is in %s.\n' "$mods" "$root/examples"
+            fi
         fi
         if [[ -x ${programs[0]} && -x ${programs[1]} ]]; then
             mkdir -p -- "$helpers"
@@ -138,20 +160,20 @@ case $action in
                 cp -- "$tool" "$helpers/.${tool##*/}.new"
                 mv -fT -- "$helpers/.${tool##*/}.new" "$helpers/${tool##*/}"
             done
-            printf 'Mod making tools for agents: %s\n' "$helpers/nextural-mcp"
+            printf 'Mod making tools for agents, for example in Claude Code:\n  claude mcp add --scope user nextural -- %q --game %q\n' "$helpers/nextural-mcp" "$game"
+            [[ ! -e $game/nextural/nextural-mcp ]] || printf 'They are no longer in the folder of the game, where a mod could replace them. Remove the old entry first: claude mcp remove --scope user nextural\n'
         else
             printf 'Mod making tools for agents not built, so not installed. Build them with: make tools\n'
         fi
+        remove_helpers "$game/nextural"
         printf 'Nextural installed in %s\n' "$game"
         printf 'Mods go into %s. Start the game as usual and look for MODS in the main menu.\n' "$mods"
         ;;
     uninstall)
         check_backup
-        [[ ! -f $backup && ! -d $helpers ]] || need_writable
-        if [[ -d $helpers && ! -L $helpers ]]; then
-            rm -f -- "$helpers/nextural-mcp" "$helpers/nextural-check" "$helpers/foehn"
-            rmdir --ignore-fail-on-non-empty -- "$helpers"
-        fi
+        [[ ! -f $backup && ! -d $game/nextural ]] || need_writable
+        remove_helpers "$game/nextural"
+        remove_helpers "$helpers"
         if [[ -f $backup ]]; then
             mv -fT -- "$backup" "$active"
             printf 'Original wsteam.dll restored; mods left in place.\n'
@@ -189,9 +211,9 @@ case $action in
             printf 'mods/: missing or not a directory\n'
         fi
         if [[ -x "$helpers/nextural-mcp" ]]; then
-            printf 'nextural/: mod making tools present\n'
+            printf 'Mod making tools: present in %s\n' "$helpers"
         else
-            printf 'nextural/: no mod making tools\n'
+            printf 'Mod making tools: not installed\n'
         fi
         ;;
 esac

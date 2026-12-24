@@ -19,13 +19,14 @@ trap close_stage EXIT
 check() { until_world ${3:-60} "$2"; result $? "$1: $WORLD"; shot "$1"; }
 second() { echo $(($(stat -c %s "$OUT/$RUN.wav") / 192000)); }
 heading() { import -window root - | convert - -crop 300x44+140+104 +repage -colorspace Gray -threshold 70% -trim -format '%w' info: 2>/dev/null; }
+slots_button() { [ "$(import -window root - | convert - -crop 110x40+890+342 +repage -channel G -separate -threshold 50% -format '%[fx:mean>0.05]' info: 2>/dev/null)" = 1 ]; }
 press_mods() {
-	local i wide
+	local i wide also=${5:-true}
 	for i in 1 2 3 4 5 6; do
 		click $1 $2
 		sleep 1
 		wide=$(heading)
-		[ "$wide" -ge $3 ] && [ "$wide" -le $4 ] && return 0
+		[ "$wide" -ge $3 ] && [ "$wide" -le $4 ] && $also && return 0
 	done
 	return 1
 }
@@ -158,7 +159,8 @@ restore() {
 	return 1
 }
 follow() {
-	local file=$HERE/tests/routes/$1.route from=0 last tries=0 kept i
+	local file=$OUT/$1.route from=0 last tries=0 kept i
+	cp "$HERE/tests/routes/$1.route" "$file"
 	[ "$2" = start ] || from=$(grep -n "^pause" "$file" | cut -d: -f1)
 	while :; do
 		mark
@@ -315,7 +317,7 @@ mods_page() {
 campaign_page() {
 	mods_page
 	press_mods 305 648 151 200
-	press_mods 640 191 $2 $3
+	press_mods 640 191 $2 $3 slots_button
 	result $? "$RUN-$1: the only campaign is listed under Campaigns and has a page"
 	shot $RUN-$1
 }
@@ -345,8 +347,9 @@ part_mods() {
 	cp "$OUT/saved.world" "$OUT/normal.world"
 	cp "$OUT/saved.state" "$OUT/normal.state"
 	finish
-	"$HERE/../tools/nx-install" install "$SIDE/mods" --dll "$LOADER" && "$HERE/../tools/nx-install" status "$SIDE/mods"
+	XDG_DATA_HOME=$OUT/data "$HERE/../tools/nx-install" install "$SIDE/mods" --dll "$LOADER" && XDG_DATA_HOME=$OUT/data "$HERE/../tools/nx-install" status "$SIDE/mods"
 	result $? "mods-install: nx-install put the loader in"
+	rm -rf "$SIDE/mods/mods/bottomless"
 	add_ember "$SIDE/mods"
 	begin switch-on mods
 	switch_ember 1
@@ -383,14 +386,53 @@ part_mods() {
 	load_game click 438 384
 	check switched-off-map 'menu == 0 && game == 0 && map == "e1m1" && health > 0'
 	finish
-	"$HERE/../tools/nx-install" uninstall "$SIDE/mods"
+	XDG_DATA_HOME=$OUT/data "$HERE/../tools/nx-install" uninstall "$SIDE/mods"
 	cmp "$WRAPPER" "$SIDE/mods/wsteam.dll"
 	result $? "mods-uninstall: nx-install put the original wsteam.dll back"
 	START=start_game
 }
 
+gate_plan() {
+	awk '{delete v; n = split($0, part, "\""); for (i = 1; i < n; i += 2) {k = part[i]; gsub(/.* |=/, "", k); v[k] = part[i + 1]}}
+		v["type"] ~ /boss$/ {x = v["cx"] + 0; z = v["cz"] + 0}
+		v["type"] == "trig" {box[++boxes] = v["x0"] " " v["x1"] " " v["z0"] " " v["z1"] " " v["y0"] " " v["dtag"]}
+		v["type"] == "destpathvator_trig" {gate[v["tag"]] = v["cx"] " " v["cz"]}
+		END {for (i = 1; i <= boxes; i++) {
+			split(box[i], b, " ")
+			if (x < b[1] || x > b[2] || z < b[3] || z > b[4] || !((b[6] + 1) in gate)) continue
+			split(gate[b[6] + 1], g, " ")
+			dx = g[1] < b[1] + 0 ? -1 : g[1] > b[2] + 0
+			dz = g[2] < b[3] + 0 ? -1 : g[2] > b[4] + 0
+			if (dx * dx + dz * dz == 1) {print g[1] + 0, g[2] + 0, dx, dz, b[5] + 0; exit}
+		}}' "$1/map.zone"
+}
+past_gate() { ask state | awk -v x=$GX -v z=$GZ -v dx=$DX -v dz=$DZ '{print int(($3 - x) * dx + ($5 - z) * dz)}'; }
+boss_gate() {
+	local floor=bottomless__00000005_5 plan=$OUT/boss-floor GX GZ DX DZ y= from now
+	"$HERE/../build/tools/nxmap" floor 5 5 "$plan" > "$plan.txt" 2>&1 && read -r GX GZ DX DZ y < <(gate_plan "$plan")
+	[ -n "$y" ] || { result 1 "floors-gate: build/tools/nxmap shows no gate of a boss room on floor $floor"; return; }
+	to_map "gomap $floor" $floor
+	printf 'go %d %d %d\ngo %d %d %d\nwait 9999\n' $((GX - 100 * DX)) $y $((GZ - 100 * DZ)) $((GX + 240 * DX)) $y $((GZ + 240 * DZ)) > "$plan.route"
+	console "setcoord $((GX - 260 * DX)) $((y + 100)) $((GZ - 260 * DZ))"
+	sleep 0.5
+	from=$(past_gate)
+	tell "route $plan.route 0"
+	sleep 3
+	now=$(past_gate)
+	mark
+	tell monsters
+	sleep 0.5
+	shot floors-gate-shut
+	tail -n +$MARK "$LOG" | grep -aqE '^monster: [a-z]*boss at .* health [1-9]' && [ $from -lt -200 ] && [ $now -gt -110 ] && [ $now -lt -30 ]
+	result $? "floors-gate-shut: the boss lives, and the player walks from $from to $now units past the gate's middle"
+	tell slay
+	for i in $(seq 40); do now=$(past_gate); [ $now -gt 150 ] && break; sleep 0.5; done
+	shot floors-gate-open
+	[ $now -gt 150 ]
+	result $? "floors-gate-open: the boss is dead, and the player walks on to $now units past the gate's middle"
+}
 part_floors() {
-	local at=$SIDE/floors tower i
+	local at=$SIDE/floors tower i again="_3 is not the floor that was saved, so it starts again"
 	[ -f "$LOADER" ] || { result 1 "floors: no loader at $LOADER"; return; }
 	make_variant "$at"
 	mkdir "$at/mods"
@@ -423,8 +465,19 @@ part_floors() {
 	campaign_page bottomless 165 200
 	click 305 364
 	check floors-new 'menu == 0 && game == 0 && map ~ /_1$/ && map != "'${tower}_1'" && health > 0 && tick > 90' 90
+	boss_gate
 	finish
 	grep -a "floor .* made\|floor .*cannot" "$at/mods/loader.log"
+	sed -i "s/^floor = .*/floor = $(printf %064d 0)/" "$at"/modsaves/bottomless/down/slot*.mod
+	begin floors-other floors
+	campaign_page bottomless 165 200
+	click 621 364
+	for i in $(seq 90); do grep -aq "$again" "$at/mods/loader.log" && break; sleep 1; done
+	grep -aq "$again" "$at/mods/loader.log"
+	result $? "floors-other: a save from a floor that has changed since"
+	sleep 2
+	check floors-other 'menu == 0 && game == 0 && health > 0 && tick > 90 && tick < 1800 && map == "'${tower}_3'"'
+	finish
 }
 
 for part in $PARTS; do part_$part; done

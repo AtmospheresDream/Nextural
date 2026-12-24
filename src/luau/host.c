@@ -205,6 +205,10 @@ void nx_luau_log(nx_mod *m, const char *level, const char *text, size_t len)
         size_t o = pre > 0 ? (size_t)pre : 0;
         while (i < len && text[i] != '\n') {
             unsigned char c = (unsigned char)text[i++];
+            if (c == 0xC2 && i < len && (unsigned char)text[i] >= 0x80 && (unsigned char)text[i] < 0xA0) {
+                c = '?';
+                i++;
+            }
             if (o < sizeof line - 1)
                 line[o++] = (char)((c < 0x20 && c != '\t') || c == 0x7F ? '?' : c);
         }
@@ -279,6 +283,8 @@ static int bulk_refused(nx_mod *m, size_t size)
 {
     if (!m->in_call || size < NX_BULK_ALLOC)
         return 0;
+    if (m->abort)
+        return 1;
     m->bulk_ns += (uint64_t)size * 2u;
     if (!nx_meter(m) || (m->work < m->budget + NX_LUAU_STALL_US && m->wall < 2u * NX_LUAU_HARD_STOP_US))
         return 0;
@@ -288,6 +294,8 @@ static int bulk_refused(nx_mod *m, size_t size)
 }
 
 static nx_mod *running;
+static int loading;
+uint32_t nx_lookups_left = UINT32_MAX;
 
 int nx_compare(const void *l, const void *r, size_t n)
 {
@@ -310,6 +318,73 @@ int nx_compare(const void *l, const void *r, size_t n)
             return d;
     }
     return n ? memcmp(a, b, n) : 0;
+}
+
+static void string_work(nx_mod *m, size_t n)
+{
+    m->bulk_ns += n;
+    m->compared += n + NX_COMPARE_CALL;
+    if (m->compared < NX_COMPARE_STEP)
+        return;
+    m->compared = 0;
+    if (!m->abort && nx_meter(m))
+        over_budget(m);
+}
+
+int nx_same(const void *l, const void *r, size_t n)
+{
+    if (loading) {
+        if (!nx_lookups_left)
+            return 0;
+        --nx_lookups_left;
+    }
+    if (running) {
+        string_work(running, n);
+        if (running->abort && n >= NX_BULK_ALLOC)
+            return 1;
+    }
+    return memcmp(l, r, n);
+}
+
+void *nx_copy(void *to, const void *from, size_t n)
+{
+    if (running)
+        string_work(running, n);
+    return memcpy(to, from, n);
+}
+
+static uint32_t turn(uint32_t x, int by)
+{
+    return x << by | x >> (32 - by);
+}
+
+static uint32_t hash_key[2];
+
+uint32_t nx_hash(const void *data, size_t n)
+{
+    const unsigned char *p = (const unsigned char *)data;
+    uint32_t v[4] = {hash_key[0], hash_key[1], hash_key[0] ^ 0x6c796765u, hash_key[1] ^ 0x74656462u};
+    size_t words = n / 4 + 1, i;
+    for (i = 0; i < words + 3; i++) {
+        uint32_t m = i == words - 1 ? (uint32_t)n << 24 : 0;
+        if (i < words)
+            memcpy(&m, p + i * 4, i < words - 1 ? 4 : n % 4);
+        else if (i == words)
+            v[2] ^= 0xff;
+        v[3] ^= m;
+        v[0] += v[1];
+        v[1] = turn(v[1], 5) ^ v[0];
+        v[0] = turn(v[0], 16);
+        v[2] += v[3];
+        v[3] = turn(v[3], 8) ^ v[2];
+        v[0] += v[3];
+        v[3] = turn(v[3], 7) ^ v[0];
+        v[2] += v[1];
+        v[1] = turn(v[1], 13) ^ v[2];
+        v[2] = turn(v[2], 16);
+        v[0] ^= m;
+    }
+    return v[1] ^ v[3];
 }
 
 static const char *no_memory(const nx_mod *m)
@@ -446,14 +521,46 @@ int nx_luau_source_ok(const unsigned char *src, size_t len)
     return 1;
 }
 
+char *nx_luau_compile(const unsigned char *src, size_t len, size_t *size)
+{
+    lua_CompileOptions opts;
+    char *code;
+    if (len >= 3 && src[0] == 0xEF && src[1] == 0xBB && src[2] == 0xBF) {
+        src += 3;
+        len -= 3;
+    }
+    memset(&opts, 0, sizeof opts);
+    opts.optimizationLevel = 1;
+    opts.debugLevel = 1;
+    opts.disabledBuiltins = disabled_builtins;
+    nx_lookups_left = NX_LUAU_LOOKUPS;
+    code = luau_compile((const char *)src, len, &opts, size);
+    nx_lookups_left = UINT32_MAX;
+    return code;
+}
+
+static int load_code(lua_State *L, const char *name, const char *code, size_t size)
+{
+    int st, all;
+    nx_lookups_left = NX_LUAU_LOOKUPS;
+    loading = 1;
+    st = luau_load(L, name, code, size, 0);
+    loading = 0;
+    all = nx_lookups_left != 0;
+    nx_lookups_left = UINT32_MAX;
+    if (all)
+        return st;
+    lua_pop(L, 1);
+    lua_pushfstringL(L, "%s: " NX_LUAU_ALIKE, name + 1);
+    return 1;
+}
+
 int nx_load_chunk(lua_State *L, nx_mod *m, const char *path, const char **err)
 {
     nx_luau *h = m->h;
     unsigned char *buf = NULL;
-    const char *src;
     size_t len = 0, bclen = 0;
     char name[NX_VFS_PATH_MAX + 2];
-    lua_CompileOptions opts;
     int st;
     free(m->scratch);
     m->scratch = NULL;
@@ -472,16 +579,7 @@ int nx_load_chunk(lua_State *L, nx_mod *m, const char *path, const char **err)
         *err = "not Luau source text (bytecode and binary data are rejected)";
         return 0;
     }
-    src = (const char *)buf;
-    if (len >= 3 && buf[0] == 0xEF && buf[1] == 0xBB && buf[2] == 0xBF) {
-        src += 3;
-        len -= 3;
-    }
-    memset(&opts, 0, sizeof opts);
-    opts.optimizationLevel = 1;
-    opts.debugLevel = 1;
-    opts.disabledBuiltins = disabled_builtins;
-    m->scratch = luau_compile(src, len, &opts, &bclen);
+    m->scratch = nx_luau_compile(buf, len, &bclen);
     free(buf);
     if (!m->scratch) {
         *err = "out of memory";
@@ -495,7 +593,7 @@ int nx_load_chunk(lua_State *L, nx_mod *m, const char *path, const char **err)
     }
     name[0] = '=';
     memcpy(name + 1, path, strlen(path) + 1);
-    st = luau_load(L, name, m->scratch, bclen, 0);
+    st = load_code(L, name, m->scratch, bclen);
     free(m->scratch);
     m->scratch = NULL;
     return st == 0 ? 1 : -1;
@@ -522,8 +620,8 @@ static int nx_protected(nx_mod *m, lua_State *L, int nargs, int nres, int msgh, 
     m->in_call = 0;
     if (nx_meter(m) && m->work >= budget + NX_LUAU_TICK_BUDGET_US)
         m->over = 1;
-    if (h->net_mod)
-        h->net_mod->net_used += m->work;
+    if (h->net_mod == m)
+        m->net_used += m->work;
     else
         m->used += m->work;
     if (budget == NX_LUAU_MAIN_BUDGET_US)
@@ -548,7 +646,7 @@ static const char *top_message(lua_State *L, size_t *len)
     return "(no message)";
 }
 
-static void record_failure(nx_mod *m, int r, const char *what, lua_State *L)
+static void record_failure(nx_mod *m, int r, const char *what, int remote, lua_State *L)
 {
     size_t len;
     const char *msg = top_message(L, &len);
@@ -565,9 +663,13 @@ static void record_failure(nx_mod *m, int r, const char *what, lua_State *L)
             nx_disable(m, "CPU budget");
         return;
     }
+    if (remote && nx_window_hit(m->remote_errors, &m->nremote_errors, NX_LUAU_ERRORS, now, NX_LUAU_WINDOW_US)) {
+        nx_warn_once(m, NX_WARN_REMOTE, "many errors caused by messages of other players, only some are listed");
+        return;
+    }
     nx_logf(m, "error", "error in %s:", what);
     nx_luau_log(m, "error", msg, len);
-    if (nx_window_hit(m->errors, &m->nerrors, NX_LUAU_ERRORS, now, NX_LUAU_WINDOW_US))
+    if (!remote && nx_window_hit(m->errors, &m->nerrors, NX_LUAU_ERRORS, now, NX_LUAU_WINDOW_US))
         nx_disable(m, "error rate");
 }
 
@@ -640,7 +742,7 @@ static int push_args(lua_State *L, nx_mod *m, const nx_luau_event *ev, double am
 uint64_t nx_call_budget(nx_mod *m)
 {
     uint64_t b = m->h->in_tick ? NX_LUAU_TICK_BUDGET_US : NX_LUAU_CALL_BUDGET_US;
-    if (m->h->net_mod)
+    if (m->h->net_mod == m)
         return b;
     return m->used < b ? b - m->used : 0;
 }
@@ -671,7 +773,7 @@ static int deliver_mod(lua_State *L)
         nargs = push_args(L, m, c->ev, c->amount);
         r = nx_protected(m, L, nargs, 1, msgh, budget);
         if (r != NX_OK) {
-            record_failure(m, r, what, L);
+            record_failure(m, r, what, m->h->net_mod || c->ev->kind == NX_EV_NET_JOIN || c->ev->kind == NX_EV_NET_LEAVE, L);
         } else if (c->ev->kind == NX_EV_DAMAGE) {
             if (lua_type(L, -1) == LUA_TNUMBER) {
                 double v = lua_tonumber(L, -1);
@@ -705,6 +807,8 @@ static void close_pending(nx_luau *h)
 
 static void finish_call(nx_mod *m, int st)
 {
+    loading = 0;
+    nx_lookups_left = UINT32_MAX;
     if (m->mem_failed)
         nx_disable(m, no_memory(m));
     else if (st && m->status == NX_LUAU_RUNNING)
@@ -818,7 +922,7 @@ void nx_luau_tick_begin(nx_luau *h, double dt)
         m->used = 0;
         m->api_calls = 0;
         m->spawns = 0;
-        m->warned &= NX_WARN_COLOR;
+        m->warned &= NX_WARN_COLOR | NX_WARN_REMOTE;
     }
     memset(&ev, 0, sizeof ev);
     ev.kind = NX_EV_TICK;
@@ -993,9 +1097,14 @@ static void create_mod(nx_luau *h, nx_mod *m, const nx_luau_mod_config *c)
 nx_luau *nx_luau_create(const nx_luau_config *cfg, const nx_luau_mod_config *mods, size_t n)
 {
     nx_luau *h;
+    static int keyed;
     size_t i;
     if (!cfg || !cfg->game || (n && !mods) || n > 4096)
         return NULL;
+    if (!keyed) {
+        memcpy(hash_key, &cfg->hash_key, sizeof hash_key);
+        keyed = 1;
+    }
     h = (nx_luau *)calloc(1, sizeof *h);
     if (!h)
         return NULL;
@@ -1092,7 +1201,7 @@ int nx_call(nx_mod *m, lua_State *L, int nargs, int nres, int msgh, uint64_t bud
 {
     int r = nx_protected(m, L, nargs, nres, msgh, budget);
     if (r != NX_OK) {
-        record_failure(m, r, what, L);
+        record_failure(m, r, what, 1, L);
         return 0;
     }
     return 1;

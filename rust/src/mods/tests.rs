@@ -83,6 +83,10 @@ fn manifest_cases() {
 (true,b"requires=bravo >=\n",E::Value),
 (true,b"requires=bravo > 1.2.3\n",E::Value),
 (true,b"requires=bravo,,delta\n",E::Value),
+(true,b"saves_from = 1.0.0, 1.0.1\nsaves_from = 0.9.0\n",E::Ok),
+(true,b"saves_from = 1.0\n",E::Value),
+(true,b"saves_from = 1.0.0,\n",E::Value),
+(true,b"saves_from = >= 1.0.0\n",E::Value),
 (true,b"load_after = a\n",E::Value),
 (true,b"conflicts = _internal\n",E::Value),
 (true,b"[map a]\nsun = nan 2 3 4\n",E::Value),
@@ -127,6 +131,11 @@ fn limits_and_example() {
     }
     check(&bytes, E::Ok);
     check(&[BASE, &vec![b'\n'; 1996]].concat(), E::Ok);
+    check(&[BASE, &b"saves_from=1.0.0\n".repeat(16)].concat(), E::Ok);
+    check(
+        &[BASE, &b"saves_from=1.0.0\n".repeat(17)].concat(),
+        E::Limit,
+    );
     for n in [512, 513] {
         check(
             &[BASE, b"description=", &vec![b'x'; n]].concat(),

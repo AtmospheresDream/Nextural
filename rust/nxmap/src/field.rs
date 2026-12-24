@@ -32,6 +32,7 @@ pub struct Field {
     wide: usize,
     deep: usize,
     columns: Vec<Vec<u32>>,
+    boxes: Vec<(Vec3, Vec3)>,
 }
 
 pub fn length(v: Vec3) -> f32 {
@@ -105,6 +106,7 @@ impl Field {
             wide: cells(0),
             deep: cells(2),
             columns: Vec::new(),
+            boxes: triangles.iter().map(|t| bounds(&t.corners, 1.0)).collect(),
             triangles,
             min,
             max,
@@ -159,13 +161,17 @@ impl Field {
 
     pub fn ray(&self, from: Vec3, to: Vec3) -> Option<f32> {
         let way = sub(to, from);
+        let (low, high) = bounds(&[from, to], 0.0);
+        let near =
+            |(min, max): &(Vec3, Vec3)| (0..3).all(|a| min[a] <= high[a] && max[a] >= low[a]);
         let mut best: Option<f32> = None;
         let (mut x, mut z) = self.column(from[0], from[2]);
         let goal = self.column(to[0], to[2]);
         let steps = x.abs_diff(goal.0) + z.abs_diff(goal.1);
         for _ in 0..=steps {
             for &i in &self.columns[z * self.wide + x] {
-                if let Some(part) = strike(&self.triangles[i as usize], from, way)
+                if near(&self.boxes[i as usize])
+                    && let Some(part) = strike(&self.triangles[i as usize], from, way)
                     && best.is_none_or(|b| part < b)
                 {
                     best = Some(part);
@@ -203,6 +209,15 @@ impl Field {
         let to = add(from, scaled(way, range));
         self.ray(from, to).map_or(range, |part| part * range)
     }
+}
+
+fn bounds(points: &[Vec3], by: f32) -> (Vec3, Vec3) {
+    let side =
+        |a: usize, f: fn(f32, f32) -> f32, from: f32| points.iter().map(|p| p[a]).fold(from, f);
+    (
+        [0, 1, 2].map(|a| side(a, f32::min, f32::INFINITY) - by),
+        [0, 1, 2].map(|a| side(a, f32::max, f32::NEG_INFINITY) + by),
+    )
 }
 
 fn strike(t: &Triangle, from: Vec3, way: Vec3) -> Option<f32> {

@@ -348,6 +348,7 @@ pub struct Meta {
     build: u32,
     mods: *const Mod,
     count: usize,
+    floor: *const c_char,
 }
 impl Meta {
     fn render(&self) -> Option<String> {
@@ -355,6 +356,11 @@ impl Meta {
             self.context.context()?,
             text(self.hash)?,
             self.build,
+            if self.floor.is_null() {
+                None
+            } else {
+                Some(text(self.floor)?)
+            },
             array(self.mods, self.count, BLOCKS_MAX)?
                 .iter()
                 .map(|m| Some((text(m.id)?, text(m.version)?))),
@@ -416,6 +422,36 @@ pub extern "C" fn nx_save_metadata_check(
     } else {
         SidecarResult::Refuse
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nx_save_metadata_floor(
+    data: *const c_void,
+    n: usize,
+    floor: *const c_char,
+) -> c_int {
+    input(data.cast(), n, save::META_MAX)
+        .zip(text(floor))
+        .is_some_and(|(d, f)| save::same_floor(d, f))
+        .into()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nx_save_metadata_version(
+    data: *const c_void,
+    n: usize,
+    id: *const c_char,
+    out: *mut c_char,
+    cap: usize,
+) -> c_int {
+    let found = input(data.cast(), n, save::META_MAX)
+        .zip(text(id))
+        .and_then(|(d, id)| save::version_of(d, id));
+    let Some(out) = (unsafe { crate::ffi::array_mut(out.cast::<u8>(), cap) }) else {
+        return 0;
+    };
+    crate::ffi::write_cstr(out, found.unwrap_or_default().as_bytes());
+    c_int::from(found.is_some())
 }
 
 #[unsafe(no_mangle)]
@@ -623,6 +659,7 @@ mod tests {
             build: 2008,
             mods: ptr::null(),
             count: 0,
+            floor: ptr::null(),
         };
         let empty = b"NXS1\0\0\0\0";
         assert_eq!(

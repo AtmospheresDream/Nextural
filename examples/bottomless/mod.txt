@@ -1,7 +1,8 @@
 format = 1
 id = bottomless
 title = Bottomless
-version = 1.0.0
+version = 1.0.1
+saves_from = 1.0.0
 description = A campaign without an end. Every floor is new, and every floor is harder than the one above it.
 script = scripts/main.luau
 

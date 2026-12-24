@@ -209,6 +209,21 @@ pub extern "C" fn nx_content_zone(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn nx_content_bones(
+    skeleton: *const c_void,
+    skeleton_len: usize,
+    animation: *const c_void,
+    animation_len: usize,
+) -> Error {
+    status((|| {
+        binary::bones_fit(
+            input(skeleton, skeleton_len, FILE_SIZE_MAX)?,
+            input(animation, animation_len, FILE_SIZE_MAX)?,
+        )
+    })())
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn nx_content_script_free(out: *mut Script) {
     if !out.is_null() {
         unsafe {
@@ -265,6 +280,9 @@ pub(super) const REASONS: &[&CStr] = &[
     c"16 bits per channel, which the game shows as white: save it with 8",
     c"a surface starts below triangle 0, ends too high or shares triangles with another one",
     c"over 512 vis boxes, or sandbox boxes that cover more than 16384 x 16384 units",
+    c"a name leads out of its folder with '..'",
+    c"the animation moves more bones than the skeleton has",
+    c"zonedebris boxes whose values are not plain numbers of together at most 1000",
 ];
 
 #[unsafe(no_mangle)]
@@ -345,7 +363,7 @@ mod tests {
                 *expected
             );
         }
-        for code in [-1, 29, c_int::MAX, c_int::MIN] {
+        for code in [-1, 32, c_int::MAX, c_int::MIN] {
             assert_eq!(
                 unsafe { CStr::from_ptr(nx_content_strerror(code)) },
                 c"unknown content error"

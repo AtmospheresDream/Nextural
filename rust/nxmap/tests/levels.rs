@@ -240,6 +240,10 @@ fn a_thing_behind_a_wall_is_out_of_reach() {
     });
     let map = read_map(&build("map_behind", &plan)).unwrap();
     assert!(codes(&map).contains("thing-unreachable"));
+    let mut plan = plan;
+    plan["exit"] = json!({"at": [610, 0, 0], "angle": 270});
+    let map = read_map(&build("map_exit_behind", &plan)).unwrap();
+    assert!(codes(&map).contains("exit-unreachable"));
 }
 
 fn chasm(gap: i32) -> Value {
@@ -847,4 +851,23 @@ fn a_teleport_zone_is_no_floor_and_deep_water_is_swum() {
         "{swum:?}"
     );
     assert!(swum.iter().any(|h| h.by == By::Water), "{swum:?}");
+}
+
+#[test]
+fn a_pane_is_as_clear_as_its_plan_says() {
+    let mut plan = example();
+    for (i, alpha) in [Some(0.4), None].into_iter().enumerate() {
+        let x = i as i32 * 64;
+        let mut pane = json!({"kind": "hardglass", "min": [x, 64, 0], "max": [x + 32, 96, 8], "texture": "glass"});
+        if let Some(alpha) = alpha {
+            pane["set"] = json!({"alpha": alpha});
+        }
+        add(&mut plan, "movers", pane);
+    }
+    let map = read_map(&build("panes", &plan)).unwrap();
+    let panes = map.zones.iter().filter(|z| z.kind == "hardglass");
+    let clear: Vec<u8> = panes
+        .filter_map(|z| Some(map.mover(&z.name)?.mesh.vertices.first()?.color[3]))
+        .collect();
+    assert_eq!(clear, [102, 127]);
 }

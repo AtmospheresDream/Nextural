@@ -280,18 +280,10 @@ static void take_input(void)
 
 static void read_bindings(void)
 {
-    unsigned char *data;
-    size_t len;
+    static char text[1 << 16];
     for (int i = 0; i < KEYS; ++i)
         code[i] = bindings[i].usual;
-    if (!nx_file_read("settings.conf", 1 << 20, &data, &len))
-        return;
-    char *text = realloc(data, len + 1);
-    if (!text) {
-        free(data);
-        return;
-    }
-    text[len] = 0;
+    nx_settings_text(text, sizeof text);
     for (char *line = text; line; line = strchr(line, '\n')) {
         line += *line == '\n';
         if (strncmp(line, "SETK ", 5))
@@ -303,7 +295,6 @@ static void read_bindings(void)
                 code[i] = key;
         }
     }
-    free(text);
 }
 
 void nx_steps_open(int route)

@@ -15,7 +15,7 @@ linux=nextural-$version-linux
 shared() {
     local to=$work/$1
     mkdir -p "$to"
-    git ls-files -z -- README.md SECURITY.md LICENSE.md THIRD_PARTY_LICENSES.md VERSION docs/sdk docs/spec docs/design examples sdk ':!examples/outposts' |
+    git ls-files -z -- README.md SECURITY.md LICENSE.md THIRD_PARTY_LICENSES.md VERSION docs/sdk docs/spec docs/design examples sdk tools/old ':!examples/outposts' |
         xargs -0 cp --parents -t "$to"
     cp build/win32/loader/wsteam.dll "$to/"
     mkdir "$to/bin"
@@ -26,7 +26,7 @@ cp tools/windows/install.cmd tools/windows/uninstall.cmd "$work/$windows/"
 cp build/dist/windows/{nxmap,nextural-mcp}.exe build/win32/tools/nextural-check.exe "$work/$windows/bin/"
 
 shared "$linux"
-mkdir "$work/$linux/tools" "$work/$linux/addr"
+mkdir -p "$work/$linux/tools" "$work/$linux/addr"
 cp tools/nx-install foehn/tools/play "$work/$linux/tools/"
 grep -hE '^[[:space:]]*exe_sha256' $(ls addr/*.tbl | grep -v '/test.tbl$') > "$work/$linux/addr/known.tbl"
 cp build/dist/linux/{nxmap,nextural-mcp} build/tools/nextural-check "$work/$linux/bin/"

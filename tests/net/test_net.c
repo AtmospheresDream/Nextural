@@ -2522,6 +2522,18 @@ static void test_flood(world *w)
     w_free(w);
 
     w_init(w, 1, 4);
+    len = ticks_payload(40);
+    for (i = 0; i < 1000 && !w->ev[1].ends; i++) {
+        inject(w->host, w->c[0], NXN_T_DATA, 0, g_pl, len);
+        if (i % 10 == 9)
+            h_step(&w->h, 100);
+    }
+    CHECK(w->ev[1].ends == 1 && !strcmp(w->ev[1].end_reason, "host_flood"));
+    steps(w, 2, 10);
+    CHECK(w->ev[0].leaves == 1 && !strcmp(w->ev[0].leave_reason, "left"));
+    w_free(w);
+
+    w_init(w, 1, 4);
     len = ticks_payload(20);
     for (i = 0; i < 100; i++) {
         inject(w->c[0], w->host, NXN_T_DATA, 0, g_pl, len);
@@ -2635,7 +2647,7 @@ static void test_bad(world *w)
     w_init(w, 1, 4);
     for (i = 0; i < 101; i++)
         inject(w->host, w->c[0], NXN_T_DATA, 0, g_pl, bad_variant(3));
-    CHECK(w->ev[1].ends == 1 && !strcmp(w->ev[1].end_reason, "bad_packets"));
+    CHECK(w->ev[1].ends == 1 && !strcmp(w->ev[1].end_reason, "host_bad_packets"));
     steps(w, 2, 10);
     CHECK(w->ev[0].leaves == 1 && !strcmp(w->ev[0].leave_reason, "left"));
     w_free(w);
@@ -3063,6 +3075,7 @@ static void test_sync(world *w)
     steps(w, 4, 10);
     CHECK(w->ev[1].ends == 1 && !strcmp(w->ev[1].end_reason, "map"));
     CHECK(w->ev[0].leaves == 1 && w->ev[0].last_leave == 2 && w->ev[2].ends == 0 && w->ev[2].maps == 3);
+    CHECK(!strcmp(w->ev[0].leave_reason, "map") && !strcmp(w->ev[2].leave_reason, "left"));
     c2 = w_client(w, 3, "mods-a", "build-1", 0);
     w->ev[3].deny_map = 1;
     CHECK(!h_join(&w->h, w->host, c2, "picky"));

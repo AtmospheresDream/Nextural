@@ -1,6 +1,6 @@
-use super::fights::{entry, mouths, Need};
+use super::fights::{Need, entry, mouths};
 use super::space::{Area, Floor, Rng, Role, Room, Spot, Way};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 struct Gun {
     kind: &'static str,
@@ -12,7 +12,15 @@ struct Gun {
     often: u32,
 }
 
-const fn gun(kind: &'static str, holds: i64, ammo: &'static str, worth: i64, share: u32, from: u32, often: u32) -> Gun {
+const fn gun(
+    kind: &'static str,
+    holds: i64,
+    ammo: &'static str,
+    worth: i64,
+    share: u32,
+    from: u32,
+    often: u32,
+) -> Gun {
     Gun {
         kind,
         holds,
@@ -66,7 +74,15 @@ pub fn health_percent(floor: u32) -> i64 {
 }
 
 impl Shelf {
-    fn lay(&mut self, level: &mut Floor, index: usize, kind: &str, mask: i64, place: Place, rng: &mut Rng) -> bool {
+    fn lay(
+        &mut self,
+        level: &mut Floor,
+        index: usize,
+        kind: &str,
+        mask: i64,
+        place: Place,
+        rng: &mut Rng,
+    ) -> bool {
         let doors = mouths(level, index);
         let door = entry(level, index).map(|e| e.1);
         let Some(room) = level.rooms.get_mut(index) else {
@@ -75,7 +91,8 @@ impl Shelf {
         let mut spots = room.spots(96, 96);
         rng.shuffle(&mut spots);
         let clear = |s: &Spot, gap: i64| {
-            self.laid.iter().all(|l| distance(*s, *l) >= square(gap)) && doors.iter().all(|d| distance(*s, *d) >= square(224))
+            self.laid.iter().all(|l| distance(*s, *l) >= square(gap))
+                && doors.iter().all(|d| distance(*s, *d) >= square(224))
         };
         let mut good: Vec<Spot> = spots.iter().copied().filter(|s| clear(s, 384)).collect();
         if good.is_empty() {
@@ -104,13 +121,9 @@ impl Shelf {
 }
 
 fn ahead(room: &Room, start: Spot, angle: i32) -> Option<Spot> {
-    let step = match angle.rem_euclid(360) {
-        45..=134 => [-1, 0],
-        135..=224 => [0, 1],
-        225..=314 => [1, 0],
-        _ => [0, -1],
-    };
-    let wanted = [start[0] + step[0] * 416, start[1], start[2] + step[1] * 416];
+    let (x, z) = f64::from(angle).to_radians().sin_cos();
+    let [x, z] = [x, z].map(|part| (part * 416.0).round() as i32);
+    let wanted = [start[0] - x, start[1], start[2] - z];
     let mut spots = room.spots(96, 96);
     spots.retain(|s| s[1] == start[1] && distance(*s, start) >= square(192));
     spots.sort_by_key(|s| (distance(*s, wanted), *s));
@@ -119,8 +132,16 @@ fn ahead(room: &Room, start: Spot, angle: i32) -> Option<Spot> {
 
 pub fn first_gun(level: &mut Floor, rng: &mut Rng) -> Result<(), String> {
     let (start, angle) = level.start;
-    let kind = if level.number >= 4 && rng.chance(35) { "gun_subgun" } else { "gun_shotgun" };
-    let home = level.rooms.iter_mut().find(|r| r.role == Role::Start).ok_or("no room to start in")?;
+    let kind = if level.number >= 4 && rng.chance(35) {
+        "gun_subgun"
+    } else {
+        "gun_shotgun"
+    };
+    let home = level
+        .rooms
+        .iter_mut()
+        .find(|r| r.role == Role::Start)
+        .ok_or("no room to start in")?;
     let at = ahead(home, start, angle).ok_or("no place for the first gun")?;
     home.take(Area::around(at, 96, 96));
     level.add("actors", json!({"kind": kind, "at": at}));
@@ -147,7 +168,11 @@ struct Owned {
 
 fn choose_ammo(owned: &[Owned], step: u32, most: i64, rng: &mut Rng) -> Option<&'static Gun> {
     let able: Vec<&Owned> = owned.iter().filter(|o| o.step <= step).collect();
-    let fitting: Vec<&Owned> = able.iter().copied().filter(|o| o.gun.worth <= most.max(1000)).collect();
+    let fitting: Vec<&Owned> = able
+        .iter()
+        .copied()
+        .filter(|o| o.gun.worth <= most.max(1000))
+        .collect();
     let able = if fitting.is_empty() { able } else { fitting };
     let mut at = rng.below(able.iter().map(|o| o.gun.share).sum());
     for one in &able {
@@ -172,9 +197,14 @@ fn way_there(level: &Floor, hidden: bool) -> Vec<usize> {
 }
 
 fn food(due: i64) -> Option<(&'static str, i64)> {
-    [("item_chocbar", 200), ("food_sixpack", 120), ("food_burger", 30), ("food_soda", 20)]
-        .into_iter()
-        .find(|f| f.1 <= due)
+    [
+        ("item_chocbar", 200),
+        ("food_sixpack", 120),
+        ("food_burger", 30),
+        ("food_soda", 20),
+    ]
+    .into_iter()
+    .find(|f| f.1 <= due)
 }
 
 fn armour(floor: u32) -> &'static str {
@@ -187,7 +217,11 @@ fn armour(floor: u32) -> &'static str {
 
 fn find_secrets(level: &mut Floor) {
     let known: Vec<Value> = match level.plan.get("triggers") {
-        Some(Value::Array(list)) => list.iter().filter(|t| t.get("kind").and_then(Value::as_str) == Some("secret")).cloned().collect(),
+        Some(Value::Array(list)) => list
+            .iter()
+            .filter(|t| t.get("kind").and_then(Value::as_str) == Some("secret"))
+            .cloned()
+            .collect(),
         _ => Vec::new(),
     };
     let corner = |t: &Value, key: &str| {
@@ -197,12 +231,17 @@ fn find_secrets(level: &mut Floor) {
     };
     for index in way_there(level, true) {
         let area = level.rooms[index].area;
-        let marked = known.iter().any(|t| match (corner(t, "min"), corner(t, "max")) {
-            (Some(min), Some(max)) => Area { min, max }.meets(&area),
-            _ => false,
-        });
+        let marked = known
+            .iter()
+            .any(|t| match (corner(t, "min"), corner(t, "max")) {
+                (Some(min), Some(max)) => Area { min, max }.meets(&area),
+                _ => false,
+            });
         if !marked {
-            level.add("triggers", json!({"kind": "secret", "min": area.min, "max": area.max}));
+            level.add(
+                "triggers",
+                json!({"kind": "secret", "min": area.min, "max": area.max}),
+            );
         }
     }
 }
@@ -214,7 +253,16 @@ pub fn stock(level: &mut Floor, needs: &[Need], rng: &mut Rng) -> Result<(), Str
     find_secrets(level);
     let way = way_there(level, false);
     let secrets = way_there(level, true);
-    let mut owned: Vec<Owned> = GUNS.iter().filter(|g| g.kind == first).map(|gun| Owned { gun, step: 0 }).collect();
+    if floor >= 3
+        && let Some(&home) = way.first()
+    {
+        shelf.lay(level, home, armour(floor), ALWAYS, Place::Any, rng);
+    }
+    let mut owned: Vec<Owned> = GUNS
+        .iter()
+        .filter(|g| g.kind == first)
+        .map(|gun| Owned { gun, step: 0 })
+        .collect();
     let mut have: i64 = owned.iter().map(|o| o.gun.holds).sum();
 
     let calm: Vec<usize> = way
@@ -239,7 +287,11 @@ pub fn stock(level: &mut Floor, needs: &[Need], rng: &mut Rng) -> Result<(), Str
             }
             continue;
         }
-        let early = calm.iter().take(if needed { 2 } else { calm.len().div_ceil(2) }).copied().collect::<Vec<_>>();
+        let early = calm
+            .iter()
+            .take(if needed { 2 } else { calm.len().div_ceil(2) })
+            .copied()
+            .collect::<Vec<_>>();
         let index = if gun.from >= 5 && !new && !behind.is_empty() && rng.chance(50) {
             rng.pick(&behind).copied()
         } else {
@@ -271,11 +323,19 @@ pub fn stock(level: &mut Floor, needs: &[Need], rng: &mut Rng) -> Result<(), Str
         need += one.work[0] * much / 100;
         let mut laid = 0;
         while need > have && laid < 24 {
-            let inside = if one.hard { laid % 3 != 0 } else { laid % 3 == 1 };
+            let inside = if one.hard {
+                laid % 3 != 0
+            } else {
+                laid % 3 == 1
+            };
             let index = if inside { one.room } else { before };
             let own = level.rooms.get(index).map_or(0, |r| r.step);
             let short = need - have;
-            if floor >= 12 && short > 7000 && laid < 6 && shelf.lay(level, before, "ammo_box", ALWAYS, Place::Any, rng) {
+            if floor >= 12
+                && short > 7000
+                && laid < 6
+                && shelf.lay(level, before, "ammo_box", ALWAYS, Place::Any, rng)
+            {
                 have += 5000;
                 laid += 1;
                 continue;
@@ -295,7 +355,9 @@ pub fn stock(level: &mut Floor, needs: &[Need], rng: &mut Rng) -> Result<(), Str
         for (tier, mask) in [(0, 248), (1, 240)] {
             extra[tier] += one.work[tier + 1] * much / 100;
             for _ in 0..4 {
-                let Some(gun) = choose_ammo(&owned, step, extra[tier], rng).filter(|g| g.worth <= extra[tier]) else {
+                let Some(gun) =
+                    choose_ammo(&owned, step, extra[tier], rng).filter(|g| g.worth <= extra[tier])
+                else {
                     break;
                 };
                 if !shelf.lay(level, one.room, gun.ammo, mask, Place::Any, rng) {
@@ -307,13 +369,24 @@ pub fn stock(level: &mut Floor, needs: &[Need], rng: &mut Rng) -> Result<(), Str
         if one.hard && shelf.lay(level, before, "item_healthkit", ALWAYS, Place::Any, rng) {
             hunger[0] -= 100;
         }
+        if level
+            .rooms
+            .get(one.room)
+            .is_some_and(|r| r.role == Role::Boss)
+        {
+            shelf.lay(level, before, armour(floor), ALWAYS, Place::Any, rng);
+        }
         for (tier, mask) in [(0, ALWAYS), (1, 248), (2, 240)] {
             hunger[tier] += one.health[tier] * some / 100;
             for _ in 0..5 {
                 let Some((kind, gives)) = food(hunger[tier]) else {
                     break;
                 };
-                let index = if one.hard || rng.chance(40) { one.room } else { before };
+                let index = if one.hard || rng.chance(40) {
+                    one.room
+                } else {
+                    before
+                };
                 if !shelf.lay(level, index, kind, mask, Place::Any, rng) {
                     break;
                 }

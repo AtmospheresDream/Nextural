@@ -12,6 +12,7 @@ enum { PRESENT = 1, ALIVE = 2, PAUSED = 4, FINISHED = 8, FIRING = 16 };
 enum { STILL = 1, UP = 2, HELD = 59, SETS = 24, SLOTS = 16, AGAIN = 30, STRAY = 1000 };
 enum { WAITING = SETS * NX_NET_PEERS_MAX, PAST = 1024, REPEATS = 4 };
 enum { FALLEN = 52, LAID = 40 };
+enum { RIDES = 12, RIDES_MS = 1000 };
 enum { AWAY = 1 << 28, SILENT = 1 << 29, SAY_MS = 12000 };
 #define LIFT "xVator"
 #define BODY "xFemBrute"
@@ -21,10 +22,10 @@ enum { AWAY = 1 << 28, SILENT = 1 << 29, SAY_MS = 12000 };
 typedef struct {
     float pos[3], shown[3], yaw, stride;
     unsigned flags, load, hp;
-    uint64_t heard, spoke;
+    uint64_t heard, spoke, rode;
     uint32_t mood;
     nx_game_ent body;
-    int ready, awake, told, fresh, fell;
+    int ready, awake, told, fresh, fell, rides;
 } person;
 
 typedef struct {
@@ -732,6 +733,12 @@ static void on_use(const nx_used *u)
     tell_use(me(), u->kind, u->start);
 }
 
+static int shared(const nx_actor *a)
+{
+    char param[65];
+    return !item(a->kind) || (nx_engine_param(a->ent, param) && strstr(param, "key"));
+}
+
 static void hear_use(int from, const nx_net_value *v)
 {
     use *u = &waiting[nwaiting];
@@ -752,7 +759,7 @@ static void hear_use(int from, const nx_net_value *v)
     if (!usable(u->kind))
         return;
     if (nx_net_is_host(net)) {
-        if (!nx.ctx->in_level || !find_twin(usable, u->kind, u->start, &twin))
+        if (!nx.ctx->in_level || !find_twin(usable, u->kind, u->start, &twin) || !shared(&twin))
             return;
         memcpy(u->start, twin.start, sizeof u->start);
         tell_use(from, u->kind, u->start);
@@ -769,7 +776,7 @@ static void repeat_uses(void)
         return;
     use u = waiting[0];
     memmove(waiting, waiting + 1, (size_t)--nwaiting * sizeof *waiting);
-    if (!find_twin(usable, u.kind, u.start, &twin))
+    if (!find_twin(usable, u.kind, u.start, &twin) || !shared(&twin))
         return;
     note(u.kind, u.start);
     relaying = 1;
@@ -857,21 +864,35 @@ static void let_go(int all)
     }
 }
 
+static void pass_ride(int from, const nx_net_value *v)
+{
+    person *p = &people[from];
+    uint64_t now = nx_net_now_ms();
+    if (now - p->rode >= RIDES_MS) {
+        p->rode = now;
+        p->rides = 0;
+    }
+    for (int id = 2; p->rides < RIDES && id <= NX_NET_PEERS_MAX; ++id)
+        if (id != from && here(id))
+            nx_net_send(net, wire, id, RIDE, v, 4);
+    ++p->rides;
+}
+
 static void hear_ride(int from, const nx_net_value *v)
 {
     nx_actor self, under, twin;
     nx_lift l;
     float start[3];
     int state = (int)v[3].num, still = state & STILL, up = (state & UP) != 0;
-    if ((unsigned)v[2].num != round_id || !(v[1].num >= 0 && v[1].num < 100000))
+    if ((unsigned)v[2].num != round_id || !(v[1].num >= 0 && v[1].num < 100000) || !nx.ctx->in_level)
         return;
-    if (nx_net_is_host(net))
-        for (int id = 2; id <= NX_NET_PEERS_MAX; ++id)
-            if (id != from && here(id))
-                nx_net_send(net, wire, id, RIDE, v, 4);
     for (int i = 0; i < 3; ++i)
         start[i] = (float)v[0].vec[i];
-    if (idle > 20 || !find_twin(mover, NULL, start, &twin) || !nx_engine_lift(twin.ent, &l, 0) ||
+    if (!find_twin(mover, NULL, start, &twin) || !nx_engine_lift(twin.ent, &l, 0))
+        return;
+    if (nx_net_is_host(net))
+        pass_ride(from, v);
+    if (idle > 20 ||
         (local_player(&self) && nx_engine_ridden(self.ent, &under) && same_ent(under.ent, twin.ent)))
         return;
     if (still && !up)
@@ -925,7 +946,7 @@ void nx_coop_message(int from, int msg, const nx_net_value *v, int n)
 static void adopt(const nx_actor *a)
 {
     beast *nearest = NULL;
-    float best = boss(a->kind) ? INFINITY : 64;
+    float best = boss(a->kind) ? INFINITY : 96 * 96;
     if (is_body(a->ent) || a->hp <= 0)
         return;
     for (int i = 0; i < HERD; ++i) {
@@ -979,7 +1000,7 @@ static void follow_beast(beast *b, int id, int frozen)
     }
     if (!b->ent.gen) {
         float ori[3] = {yaw_of(b->word) * 57.2957795f, 0, 0};
-        if (++b->missing < 30 || !ready_at || b->made > 2 || !ordinary(b->kind) || created >= CREATED_MAX ||
+        if (!ready_at || ++b->missing < 30 || b->made > 2 || !ordinary(b->kind) || created >= CREATED_MAX ||
             created_at == clock_ticks)
             return;
         b->missing = 0;

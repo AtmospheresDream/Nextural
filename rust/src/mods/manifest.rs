@@ -248,6 +248,13 @@ impl Model {
                     h.gamedata_count = h.gamedata_count.saturating_add(1)
                 }
             }
+            "saves_from" => {
+                for v in s.split(',') {
+                    *h.saves_from.get_mut(h.saves_from_count).ok_or(E::Limit)? =
+                        version(trim(v), false)?;
+                    h.saves_from_count = h.saves_from_count.saturating_add(1)
+                }
+            }
             _ => return Err(E::Value),
         }
         Ok(())
@@ -422,6 +429,7 @@ fn expected(kind: &str, key: &str) -> &'static str {
         ("", "id") => "2 to 32 of a-z, 0-9 and _, starting with a letter",
         (_, "title") => "1 to 48 plain characters without quotes or backslashes",
         ("", "version") => "three numbers such as 1.2.3",
+        ("", "saves_from") => "versions such as 1.0.0 with commas between them",
         ("", "requires") => "mod ids such as core_lib, core_lib>=1.2 or core_lib=1.2.3",
         ("", "load_after" | "conflicts") => "mod ids with commas between them",
         ("", "scope") => "global or campaign",
@@ -556,6 +564,7 @@ pub(super) fn parse(
                     | "script"
                     | "script_required"
                     | "gamedata"
+                    | "saves_from"
             ),
             "campaign" => matches!(key, "title" | "description" | "episode" | "endless"),
             "episode" => matches!(key, "title" | "maps"),
@@ -569,7 +578,7 @@ pub(super) fn parse(
         if !seen.insert(key)
             && !matches!(
                 key,
-                "requires" | "load_after" | "conflicts" | "gamedata" | "episode"
+                "requires" | "load_after" | "conflicts" | "gamedata" | "saves_from" | "episode"
             )
         {
             return Err(Diagnostic::new(E::DupKey, line, "repeated non-list key"));

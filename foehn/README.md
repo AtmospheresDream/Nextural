@@ -14,7 +14,7 @@ Needs `gcc` and `g++` with `-m32` support, the SDL2 and OpenGL headers (on Debia
 tools/play /path/to/game-folder
 ```
 
-That checks for the 32-bit libraries, builds Foehn if needed and starts the game on your desktop with your normal graphics driver, sound and the game's own settings. If a library is missing it names the package for Debian, Arch and Fedora. The game's messages go to `~/.local/state/foehn/last.log`, and if the game stops with an error the end of that file is printed.
+That checks for the 32-bit libraries, builds Foehn if needed and starts the game on your desktop with your normal graphics driver, sound and the game's own settings. If a library is missing it names the package for Debian, Arch and Fedora. The game's messages go to `~/.local/state/foehn/last.log`, with a `?` for every control character, and if the game stops with an error the end of that file is printed.
 
 To run the program directly:
 
@@ -35,7 +35,9 @@ Foehn enters the game's folder first, because the game opens its files relative 
   - `tests/files.c`: names, folders, searches and error codes, and attempts to leave the game folder through `..`, absolute paths, drives and symbolic links, also by way of the DLL C runtime and `LoadLibrary`. The outside checks are skipped under Wine.
   - `tests/dll.c` loads the same DLL (`tests/part.c`) under two names and checks moving a DLL to a new address, exports by name, number and forward, thread-local storage, `DllMain`, `setjmp`, page protection, memory queries, UDP sockets and a thread that waits for datagrams.
   - `tests/damage.c` makes some forty damaged copies of that DLL, and `tests/load.c` tries to load each. They must be refused with a reason, or their broken exports must not be found.
-  - `tests/fence.c` asks Linux directly for files outside, for a program and for a signal, and is refused. The same test sees the difference with `FOEHN_FENCE=off`.
+  - `tests/links.cpp` raises the fence in made-up systems, one of them with `/home`, `/mnt`, `/srv` and `/root` as links into `/usr`, and tries the closed folders on both ways, and also bind mounts, disks and backups under other names.
+  - `tests/sound.c` runs with a library named like OpenAL in its own folder and with unsafe entries in `LD_LIBRARY_PATH`; the library must never run.
+  - `tests/fence.c` asks Linux directly for files outside, for a program and for a signal, also with calls of 64-bit programs, and is refused. The same test sees the difference with `FOEHN_FENCE=off`.
   - `make test GAME=/path/to/Zortch.exe` adds `tests/runtime.c` and `tests/throw.cpp`. They map the game, let its own statically linked C++ runtime start, and then throw and catch through that runtime across frames, with destructors, rethrows and nested throws, on three threads. This part needs `clang` for its MSVC-compatible exception tables.
 - `make soak GAME=/path/to/Zortch.exe` runs the game for 60 seconds on its own Xvfb display `:78`, saves screenshots in `build/soak`, and fails if the game exits, stops drawing or has a Wine library mapped. `tools/soak GAME.exe 90 folder` changes the length and the output folder. `FOEHN_DISPLAY=:83` picks another display. Sound goes to OpenAL's null driver unless `ALSOFT_DRIVERS` says otherwise.
 - `make sound GAME=/path/to/Zortch.exe MUSIC=track.ogg SECS=60` is a soak that writes the sound to `build/sound/out.wav` instead of playing it, then compares each second with the decoded track (`tests/wave.cpp`, needs `ffmpeg`). `table.txt` lists peak and RMS level, correlation with the track, gain, what is left after the track is removed (menu sounds and noise), and the slip in samples. It fails on silence, on other music, or on a speed error above 100 parts per million. Without `MUSIC` it only fails on silence. `SETMUTE` must be 0 in the game's `settings.conf`.
@@ -64,15 +66,24 @@ Foehn enters the game's folder first, because the game opens its files relative 
 
 The first wall is in the mod loader: a Luau script has no files, no programs and no raw network. The Windows calls that Foehn answers are the second, and they keep the game and its DLLs inside the game folder, see **Files** below. Neither holds code that is no longer a script, for example after a bug in the loader or in the way the game reads a map. Such code can ask Linux directly, with all the rights of the player who started the game. The same is true on Windows and in Wine, where nothing else stands in its way.
 
-Foehn therefore puts a fence around itself with Landlock, right before the game's first instruction. Behind it, whatever asks:
+Foehn therefore puts a fence around itself, right before the game's first instruction. Landlock guards the files, and a seccomp filter refuses the calls to Linux that the game never needs. Behind it, whatever asks:
 
-- Your home folder, other users' homes, `/root`, `/mnt`, `/media`, `/srv` and `/run/user` cannot be read. Exceptions are the few settings that the graphics, sound and window libraries need, such as `~/.config/pulse`, `~/.drirc`, `~/.icons` and the file named by `XAUTHORITY`. The rest of the system, such as `/usr` and `/etc`, stays readable.
-- Files can be changed only in the game folder, `/tmp`, `/dev` and the graphics drivers' own caches (`~/.nv`, `~/.cache/nvidia`, `~/.cache/mesa_shader_cache`). Symbolic links cannot be made anywhere.
-- No program can be started, and no program can raise its rights (`no_new_privs`). With Linux 6.12 or newer, no other program can be signalled.
+- Files can be read only in the game folder, in `/tmp` and in the folders that hold the system itself: `/usr`, `/etc`, `/opt`, `/lib*`, `/bin`, `/sbin`, `/proc`, `/sys`, their counterparts in NixOS, Guix, Flatpak, Snap and Steam's containers, a few folders in `/run` and `/var` that the graphics, sound and window libraries use, and the system folders named by `LD_LIBRARY_PATH`. `/proc` shows the command lines of your other programs.
+- So your home folder, other disks, backups and everything else cannot be read, whatever the path under which they are mounted, unless you mount them inside one of those folders. Exceptions are the few settings that the libraries need, such as `~/.config/pulse`, `~/.drirc`, `~/.icons` and the file named by `XAUTHORITY`. Homes, `/root`, `/mnt`, `/media` and `/srv` stay closed also where they are links into a system folder.
+- Files can be changed only in the game folder, `/tmp` and the graphics drivers' own caches (`~/.nv`, `~/.cache/nvidia`, `~/.cache/mesa_shader_cache`). Symbolic links cannot be made anywhere.
+- Of the devices in `/dev`, only those for graphics, sound and input (`dri`, `nvidia*`, `dxg`, `snd`, `dsp`, `input`) and the plain ones such as `null` and `urandom` can be opened. Other terminals, cameras, security keys and the shared memory in `/dev/shm` cannot. Gamepads are therefore read through `/dev/input` and never through `/dev/hidraw`.
+- Rights, owners, times and attributes of files cannot be changed anywhere, and no folder can be watched for new files.
+- What stays possible in the closed folders: whoever knows or guesses the full name of a file there can see that it exists, how large it is, when it was changed and where a link points. Programs that listen on a socket there can be reached.
+- No program can be started, neither from a file nor from memory, and the game cannot split off a copy of itself that goes on after it has ended. Nothing can be typed into the terminal that started it. No program can raise its rights (`no_new_privs`).
+- No other program can be signalled, also not through a file, pipe or connection that sends signals by itself, and none can be ended by a limit on its processor time, memory or files. The game can still change the priority of your other programs and so make them slower.
+- No other program can be traced, and the memory and open files of other programs cannot be read or changed.
+- The keys that the kernel keeps for you and the message queues of other programs are out of reach, and so is the old System V shared memory. The latter stays open on a system without PulseAudio or PipeWire, because ALSA then mixes the sound of all programs in it.
+
+The game may change what lies in its own folder, and a program there that you start later runs without the fence. So `tools/play` does not start from inside the game's folder or `/tmp`, and the installer puts the tools for mod makers into `~/.local/share/nextural`. Do not start programs that you find in the game's folder. For the same reason Foehn takes empty and relative entries, the game's folder and `/tmp` out of `LD_LIBRARY_PATH` before it loads a library.
 
 It is a fence and not a sealed box. The network, the display, the sound server and the session bus stay open, because the game and its libraries need them, and through the display or the session bus a skilled attacker can still make other programs act for him. So the rule for mods stays the same: do not install what you do not trust.
 
-The fence needs Linux 6.2 or newer with Landlock, which most distributions switch on. Without it the game runs as before, and one line in the log says so. If a driver or a tool of yours does not work behind it, `FOEHN_FENCE=off` leaves it out. `FOEHN_TRACE=files` and `strace` show what was refused.
+The fence around the files needs Linux 6.2 or newer with Landlock, which most distributions switch on. Without it only the filter for calls is left, and one line in the log says so: the game can still start no program, signal none and trace none, but it can read and change every file that you can, and through files such as `/proc/PID/mem` or your shell's start files it can reach your other programs too. If a driver or a tool of yours does not work behind it, `FOEHN_FENCE=off` leaves it out. `FOEHN_TRACE=files` and `strace` show what was refused.
 
 ## Compared with Wine
 
@@ -109,7 +120,7 @@ In `tools/longrun` the program's own memory at the title stayed between 182 and 
 | `src/kernel_dll.cpp` | KERNEL32, NTDLL, USER32 and random-number calls that only DLLs use |
 | `src/msvcrt.cpp` | the C runtime for DLLs, on glibc |
 | `src/winsock.cpp` | sockets |
-| `src/fence.cpp` | the Landlock fence |
+| `src/fence.cpp` | the fence: Landlock rules and the filter for calls to Linux |
 
 **Imports.** Each file has a table of names and functions. An import that no table has gets a small generated stub that stops the program and prints the import's name and caller. A traced import gets a stub that logs the call and then jumps to the real function.
 

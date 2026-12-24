@@ -10,16 +10,22 @@ set "FAIL=1"
 echo.
 
 if not "%DO%"=="install" goto look
-if exist "%HERE%wsteam.dll" goto look
+if exist "%HERE%wsteam.dll" goto ours
 echo wsteam.dll is not next to install.cmd.
 echo Unpack the whole ZIP file into a folder first, then start install.cmd in that folder.
 goto end
+
+:ours
+for %%F in ("%HERE%wsteam.dll") do if %%~zF GTR 1000000 goto look
+echo The wsteam.dll next to install.cmd is the game's own, not the one of Nextural,
+echo so nothing was changed. The ZIP file was unpacked into the game's folder.
+goto elsewhere
 
 :look
 if defined GAME goto check
 call :try "%HERE%."
 call :try "%HERE%.."
-for /f "tokens=2,*" %%A in ('reg query "HKCU\Software\Valve\Steam" /v SteamPath 2^>nul') do call :steam "%%B"
+for /f "tokens=2,*" %%A in ('%SystemRoot%\System32\reg.exe query "HKCU\Software\Valve\Steam" /v SteamPath 2^>nul') do call :steam "%%B"
 if defined GAME goto check
 echo The Zortch folder was not found by itself.
 echo In Steam, right-click Zortch and choose Manage, then Browse local files.
@@ -61,7 +67,30 @@ if errorlevel 1 goto refused
 move /y wsteam.new wsteam.dll >nul 2>&1
 if errorlevel 1 goto refused
 if not exist mods\ md mods
-if exist "%HERE%examples\bottomless\mod.txt" if not exist mods\bottomless xcopy "%HERE%examples\bottomless" mods\bottomless\ /e /q >nul 2>&1
+if not exist "%HERE%examples\bottomless\mod.txt" goto tools
+if not exist mods\bottomless goto bottomless
+set "MOD=%CD%\mods\bottomless"
+call :compare "%HERE%examples\bottomless"
+if defined OURS goto bottomless
+pushd "%HERE%tools\old"
+if errorlevel 1 goto kept
+for /d %%D in (bottomless-*) do if not defined OURS call :compare "%%D"
+popd
+if defined OURS goto bottomless
+:kept
+echo mods\bottomless is not the one that Nextural put there, so it stays as it is.
+echo The new one is in the folder examples of this download.
+echo.
+goto tools
+:bottomless
+if exist bottomless.new rd /s /q bottomless.new
+"%SystemRoot%\System32\xcopy.exe" "%HERE%examples\bottomless" bottomless.new\ /e /q >nul 2>&1
+if errorlevel 1 echo The campaign Bottomless could not be copied. The rest works without it.
+if errorlevel 1 goto tools
+if exist mods\bottomless rd /s /q mods\bottomless >nul 2>&1
+if not exist mods\bottomless move /y bottomless.new mods\bottomless >nul 2>&1
+if exist bottomless.new echo mods\bottomless could not be replaced. The new one is in the folder bottomless.new.
+:tools
 if not exist "%HERE%bin\nextural-mcp.exe" goto installed
 if not exist nextural\ md nextural
 copy /b /y "%HERE%bin\*.exe" nextural >nul 2>&1
@@ -94,7 +123,15 @@ goto leave
 echo The game's own wsteam.dll is missing, so nothing was changed.
 echo In Steam, right-click Zortch and choose Properties, Installed Files,
 echo Verify integrity of game files. Then start this again.
-goto leave
+if "%DO%"=="uninstall" goto leave
+if /i not "%HERE%"=="%CD%\" goto leave
+popd
+goto elsewhere
+
+:elsewhere
+echo Unpack the ZIP file into a new folder of its own, outside the game's folder,
+echo and start install.cmd there.
+goto end
 
 :refused
 if exist wsteam.new del wsteam.new >nul 2>&1
@@ -118,6 +155,24 @@ set "STEAM=%STEAM:/=\%"
 call :try "%STEAM%\steamapps\common\Zortch"
 if not exist "%STEAM%\steamapps\libraryfolders.vdf" goto :eof
 for /f usebackq^ tokens^=2^,4^ delims^=^" %%A in ("%STEAM%\steamapps\libraryfolders.vdf") do if "%%A"=="path" call :try "%%B\steamapps\common\Zortch"
+goto :eof
+
+:compare
+set "OURS=1"
+set "FILES=0"
+for /r "%~1" %%F in (*) do set /a FILES+=1
+for /r "%MOD%" %%F in (*) do if /i not "%%~nxF"=="log.txt" set /a FILES-=1
+if not "%FILES%"=="0" set "OURS="
+if defined OURS call :same "%~1" "%MOD%"
+goto :eof
+
+:same
+pushd "%~1"
+if errorlevel 1 set "OURS="
+if errorlevel 1 goto :eof
+for %%F in (*) do "%SystemRoot%\System32\fc.exe" "%%F" "%~2\%%F" >nul 2>&1 || set "OURS="
+for /d %%S in (*) do call :same "%%S" "%~2\%%S"
+popd
 goto :eof
 
 :try

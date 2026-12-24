@@ -73,6 +73,8 @@ pub struct Manifest {
     pub(super) script: Path,
     pub(super) gamedata: [Path; 16],
     pub gamedata_count: usize,
+    pub(super) saves_from: [Version; 16],
+    pub saves_from_count: usize,
     pub requires: *mut Dependency,
     pub requires_count: usize,
     pub(super) load_after: *mut Id,

@@ -101,6 +101,47 @@ static void insert(nx_net *n, const nxn_ban *record, uint64_t now, int loading)
     n->bans[n->nbans++] = *record;
 }
 
+#ifdef _WIN32
+static wchar_t *wide(const char *path)
+{
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
+    wchar_t *name = n > 0 ? malloc((size_t)n * sizeof *name) : NULL;
+    if (name)
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, name, n);
+    return name;
+}
+
+static HANDLE open_file(const char *path, DWORD access, DWORD share, DWORD how, DWORD flags)
+{
+    wchar_t *name = wide(path);
+    HANDLE handle = name ? CreateFileW(name, access, share, NULL, how, flags, NULL) : INVALID_HANDLE_VALUE;
+    DWORD error = name ? GetLastError() : ERROR_INVALID_NAME;
+    free(name);
+    SetLastError(error);
+    return handle;
+}
+
+static void remove_file(const char *path)
+{
+    wchar_t *name = wide(path);
+    if (name)
+        DeleteFileW(name);
+    free(name);
+}
+
+static int replace_file(const char *from, const char *to)
+{
+    wchar_t *old = wide(from), *name = wide(to);
+    int ok = old && name && MoveFileExW(old, name, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    free(old);
+    free(name);
+    return ok;
+}
+#else
+#define remove_file remove
+#define replace_file(from, to) (!rename(from, to))
+#endif
+
 enum file_status { MISSING, READABLE, OVERSIZE, UNREADABLE, CHANGED };
 
 static enum file_status open_source(const char *path, size_t *length, FILE **stream)
@@ -108,8 +149,8 @@ static enum file_status open_source(const char *path, size_t *length, FILE **str
     int fd;
     enum file_status status = READABLE;
 #ifdef _WIN32
-    HANDLE handle = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    HANDLE handle = open_file(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING,
+                              FILE_FLAG_OPEN_REPARSE_POINT);
     if (handle == INVALID_HANDLE_VALUE) {
         DWORD error = GetLastError();
         return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? MISSING : UNREADABLE;
@@ -219,7 +260,12 @@ static FILE *open_temp(char *path)
     if (nx_net_random(&suffix, sizeof suffix))
         return NULL;
     sprintf(path + strlen(path) - 8, "%08x", (unsigned)suffix);
-    int fd = _open(path, _O_CREAT | _O_EXCL | _O_BINARY | _O_WRONLY, _S_IREAD | _S_IWRITE);
+    HANDLE handle = open_file(path, GENERIC_WRITE, 0, CREATE_NEW, FILE_ATTRIBUTE_NORMAL);
+    int fd = handle == INVALID_HANDLE_VALUE ? -1 : _open_osfhandle((intptr_t)handle, _O_BINARY | _O_WRONLY);
+    if (fd < 0 && handle != INVALID_HANDLE_VALUE) {
+        CloseHandle(handle);
+        remove_file(path);
+    }
 #else
     int fd = mkstemp(path);
 #endif
@@ -228,7 +274,7 @@ static FILE *open_temp(char *path)
     FILE *f = fdopen(fd, "wb");
     if (!f) {
         close(fd);
-        remove(path);
+        remove_file(path);
     }
     return f;
 }
@@ -315,16 +361,12 @@ static void persist(nx_net *n)
                     ok = 0;
                 }
             }
-#ifdef _WIN32
-            ok = ok && MoveFileExA(tmp, n->bans_path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-#else
-            ok = ok && !rename(tmp, n->bans_path);
-#endif
+            ok = ok && replace_file(tmp, n->bans_path);
             if (ok) {
                 n->bans_file_present = 1;
                 memcpy(n->bans_file_hash, digest, sizeof digest);
             } else
-                remove(tmp);
+                remove_file(tmp);
         }
         free(tmp);
     }

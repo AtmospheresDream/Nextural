@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
+#include <time.h>
 
 #define MAXMODS 8
 #define MAXFILES 32
@@ -403,6 +404,7 @@ static nx_luau *start(int nmods, const unsigned *mem_mb, int net)
     cfg.game = &fake_game;
     cfg.net = &fake_net;
     cfg.session_seed = 42;
+    cfg.hash_key = 0x0706050403020100u;
     if (G.use_fake_clock)
         cfg.clock_us = fake_clock;
     memset(mods, 0, sizeof mods);
@@ -978,6 +980,207 @@ static void test_require(void)
     finish();
 }
 
+static uint32_t name_hash(int kind, const char *s, size_t len)
+{
+    uint32_t h = kind == 0 ? 2166136261u : (uint32_t)len;
+    size_t i;
+    for (i = 0; i < len; i++)
+        if (kind == 0)
+            h = (h ^ (uint8_t)s[i]) * 16777619u;
+        else
+            h ^= (h << 5) + (h >> 2) + (uint8_t)s[len - 1 - i];
+    return h;
+}
+
+static uint32_t number_hash(double d)
+{
+    const uint32_t m = 0x5bd1e995u;
+    uint64_t v;
+    uint32_t a, b;
+    memcpy(&v, &d, sizeof v);
+    a = (uint32_t)v;
+    b = (uint32_t)(v >> 32) ^ 2u * m;
+    a = (a ^ b >> 18) * m;
+    b = (b ^ a >> 22) * m;
+    a = (a ^ b >> 17) * m;
+    return (b ^ a >> 19) * m;
+}
+
+static size_t many_words(char *out, int kind)
+{
+    size_t len = (size_t)sprintf(out, "return{"), n = 0;
+    uint32_t i, k, h;
+    for (i = 0; n < 32000; i++) {
+        char word[8] = "_aaaaaa";
+        if (kind == 2)
+            sprintf(word, "%u", 1000000u + i);
+        else
+            for (h = i, k = 1; k < 7; k++, h /= 26u)
+                word[k] = (char)('a' + h % 26u);
+        h = kind == 2 ? number_hash(1000000.0 + i) : name_hash(kind, word, 7);
+        if (kind == 1 ? (h & 2047u) == 291u : kind == 3 || (h * UINT64_C(11400714819323198485)) >> 47 < 1500u) {
+            len += (size_t)sprintf(out + len, "%s,", word);
+            n++;
+        }
+    }
+    return len + (size_t)sprintf(out + len, "}");
+}
+
+static void test_alike_words(void)
+{
+    char *text = (char *)malloc(NX_LUAU_SOURCE_MAX + 1);
+    int kind;
+    CHECK(text != NULL, "memory for a long script");
+    for (kind = 0; text && kind < 4; kind++) {
+        reset();
+        add_file_n(0, "scripts/main.luau", text, many_words(text, kind));
+        start(1, NULL, 0);
+        nx_luau_run_main(G.h);
+        if (kind == 1 || kind == 3)
+            CHECK(running(0), "a script with many names runs");
+        else
+            CHECK(!running(0) && log_has(0, NX_LUAU_ALIKE), "words chosen to share a hash are refused");
+        finish();
+    }
+    free(text);
+}
+
+static uint32_t inverse(uint32_t odd)
+{
+    uint32_t x = odd;
+    int i;
+    for (i = 0; i < 4; i++)
+        x *= 2u - odd * x;
+    return x;
+}
+
+static void alike_word(char *out, size_t cap, uint32_t *seed)
+{
+    static const char letters[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789";
+    char s[16];
+    size_t len = 10 + *seed % 5, i;
+    uint32_t a, b, c;
+    for (;;) {
+        for (i = 3; i < len; i++)
+            s[i] = letters[(*seed = *seed * 1664525u + 1013904223u) >> 16 & 63 ? (*seed >> 16 & 63) - 1 : 0];
+        for (a = 0; a < 63; a++)
+            for (b = 0; b < 63; b++) {
+                uint32_t h = (uint32_t)len;
+                s[2] = letters[a];
+                s[1] = letters[b];
+                for (i = len; i > 1; i--)
+                    h ^= (h << 5) + (h >> 2) + (uint8_t)s[i - 1];
+                c = ((h ^ 77u) - (h << 5) - (h >> 2)) & 255u;
+                if (c && c < 128 && strchr(letters, (int)c)) {
+                    s[0] = (char)c;
+                    if ((name_hash(1, s, len) & 0x3FFFu) == 77u) {
+                        snprintf(out, cap, "%.*s", (int)len, s);
+                        return;
+                    }
+                }
+            }
+    }
+}
+
+static void alike_number(char *out, size_t cap, uint32_t *seed)
+{
+    const uint32_t back = inverse(0x5bd1e995u);
+    for (;;) {
+        uint32_t a = *seed = *seed * 1664525u + 1013904223u, b = (a >> 3) << 17;
+        uint64_t v;
+        double d, again;
+        b = b * back ^ a >> 19;
+        a = a * back ^ b >> 17;
+        b = b * back ^ a >> 22;
+        a = a * back ^ b >> 18;
+        v = (uint64_t)b << 32 | a;
+        memcpy(&d, &v, sizeof d);
+        if (b >> 31 || !(fabs(d) < 1.7e308))
+            continue;
+        snprintf(out, cap, "%.17g", d);
+        again = strtod(out, NULL);
+        if (again == d)
+            return;
+    }
+}
+
+static void alike_vector(char *out, size_t cap, uint32_t *seed)
+{
+    for (;;) {
+        uint32_t x = *seed = *seed * 1664525u + 1013904223u, y = (x ^ x >> 17) * 73856093u * inverse(19349663u);
+        float a, b;
+        y ^= y >> 17;
+        memcpy(&a, &x, sizeof a);
+        memcpy(&b, &y, sizeof b);
+        if (isfinite(a) && isfinite(b)) {
+            snprintf(out, cap, "%.9g %.9g", (double)a, (double)b);
+            return;
+        }
+    }
+}
+
+static double alike_keys(void (*word)(char *, size_t, uint32_t *), const char *key, int plain)
+{
+    static char words[2][NX_LUAU_SOURCE_MAX];
+    char script[65536];
+    size_t len;
+    uint32_t seed = 88172645u;
+    clock_t before;
+    int i, k;
+    reset();
+    G.use_fake_clock = 1;
+    for (i = 0; i < 2; i++) {
+        len = (size_t)sprintf(words[i], "return '");
+        for (k = 0; k < 5000; k++) {
+            char one[64];
+            if (plain)
+                snprintf(one, sizeof one, "%u.5 %u", seed = seed * 1664525u + 1013904223u, (unsigned)k);
+            else
+                word(one, sizeof one, &seed);
+            len += (size_t)sprintf(words[i] + len, "%s%s", k ? "," : "", one);
+        }
+        sprintf(words[i] + len, "'");
+        add_file(0, i ? "scripts/b.luau" : "scripts/a.luau", words[i]);
+    }
+    len = (size_t)sprintf(script,
+                          "local t, first, count = {}, nil, 0\n"
+                          "local function key(w) %s end\n"
+                          "for _, name in {'a', 'b'} do for _, w in string.split(require(name)) do\n"
+                          "  local k = key(w) if k and not t[k] then t[k] = true first = first or k count += 1 end\n"
+                          "end end\n"
+                          "assert(count >= 9000, count)\n"
+                          "local head, tail = string.sub(tostring(first), 1, 4), string.sub(tostring(first), 5)\n"
+                          "on('map_start', function() local x\n",
+                          key);
+    for (i = 0; i < 2000; i++)
+        len += (size_t)sprintf(script + len, "x = t[first] x = head .. tail\n");
+    sprintf(script + len, "assert(x == tostring(first)) store.set('done', true) end)\n");
+    add_file(0, "scripts/main.luau", script);
+    before = clock();
+    start(1, NULL, 0);
+    nx_luau_run_main(G.h);
+    ev_simple(NX_EV_MAP_START);
+    CHECK(running(0) && !log_has(0, "error"), "a script with many keys runs");
+    finish();
+    return (double)(clock() - before) / CLOCKS_PER_SEC;
+}
+
+static void test_alike_keys(void)
+{
+    static const struct {
+        void (*word)(char *, size_t, uint32_t *);
+        const char *key;
+    } kinds[] = {{alike_word, "return w"},
+                 {alike_number, "return tonumber(string.split(w, ' ')[1])"},
+                 {alike_vector, "local p = string.split(w, ' ') return vector.create(tonumber(p[1]), tonumber(p[2]), 0)"}};
+    size_t i;
+    for (i = 0; i < sizeof kinds / sizeof *kinds; i++) {
+        double plain = alike_keys(kinds[i].word, kinds[i].key, 1), alike = alike_keys(kinds[i].word, kinds[i].key, 0);
+        printf("keys of kind %d: %.0f ms, chosen to share a hash: %.0f ms\n", (int)i, plain * 1000, alike * 1000);
+        CHECK(alike < plain * 4 + 0.05, "keys chosen to share a hash cost no more than others");
+    }
+}
+
 static uint64_t fake_time(int kind, int times)
 {
     uint64_t before = G.fake_now;
@@ -1002,7 +1205,24 @@ static void test_library_calls(void)
         "local s = string.rep('x', 2^20) s = s .. s .. s\n"
         "on('map_start', function() string.split(s, string.rep('x', 256)) end)\n",
     };
-    size_t i;
+    static const char *const lines[] = {"sub(s, 1, n)\n", "a = s .. b\n"};
+    size_t i, k;
+    char *row = (char *)malloc(1u << 17);
+    CHECK(row != NULL, "memory for a long script");
+    for (i = 0; row && i < sizeof lines / sizeof *lines; i++) {
+        size_t len = (size_t)sprintf(row, "local a, b, n, sub = '', 'yz', 2^20 - 1, string.sub\n"
+                                          "local s = string.rep('x', 2^20) local t = sub(s, 1, n)\n"
+                                          "on('map_start', function()\n");
+        for (k = 0; k < 4000; k++)
+            len += (size_t)sprintf(row + len, "%s", lines[i]);
+        sprintf(row + len, "end)\n");
+        clock_mod(row, 5, 0, 0);
+        CHECK(running(0), "main chunk of a mod with long strings");
+        CHECK(fake_time(NX_EV_MAP_START, 1) < 40000u, "calls in a row end near the budget");
+        CHECK(running(0) && log_has(0, "CPU budget exceeded"), "calls in a row are a strike");
+        finish();
+    }
+    free(row);
     for (i = 0; i < sizeof slow / sizeof *slow; i++) {
         clock_mod(slow[i], 5, 0, 0);
         CHECK(running(0), "main chunk of a slow mod");
@@ -1218,6 +1438,7 @@ static void test_limits(void)
              "  assert(not pcall(ui.text, 0/0, 0, 'x'))\n"
              "  assert(not pcall(ui.rect, 0, 0, 1, 1, -1))\n"
              "  ui.text(0, 0, 'x', {color = 0x00FF00FF})\n"
+             "  ui.text(0, 0, 'x', {color = 0x000000A0})\n"
              "  if again then ui.text(0, 0, 'x', {color = 0xFF8000}) end\n"
              "  again = true\n"
              "  assert(not pcall(ui.text, 0, 0, 'x', {align = 'up'}))\n"
@@ -1235,7 +1456,7 @@ static void test_limits(void)
     ev.kind = NX_EV_UI_DRAW;
     nx_luau_dispatch(G.h, &ev, NULL);
     CHECK(G.draws == 512, "draw limit per frame");
-    CHECK(!log_has(0, "eight digits"), "no warning for a solid colour without red");
+    CHECK(!log_has(0, "eight digits"), "no warning for a solid colour without red or a clear black");
     nx_luau_dispatch(G.h, &ev, NULL);
     CHECK(log_has(0, "colour 0xFF8000 is read as 0x00FF8000, which is 0% opaque"), "six-digit colour warned");
     CHECK(G.draws == 1024, "draw limit resets per frame");
@@ -1250,8 +1471,10 @@ static void test_limits(void)
     run1("for i = 1, 4000 do log.info(string.rep('y', 200)) end\n");
     CHECK(G.loglen[0] <= NX_LUAU_LOG_FILE_MAX && log_has(0, "log limit reached"), "log cap");
     finish();
-    run1("log.info('a\\nb\\27[31m', {}, nil)\nlog.warn(string.rep('z', 5000))\n");
-    CHECK(log_has(0, "info: a\n") && log_has(0, "info: b?[31m\ttable\tnil"), "log sanitised");
+    run1("log.info('a\\nb\\27[31m', {}, nil)\nlog.info('\\194\\15531m \\195\\171')\nlog.warn(string.rep('z', 5000))\n");
+    CHECK(log_has(0, "info: a\n") && log_has(0, "info: b?[31m\ttable\tnil") &&
+              log_has(0, "info: ?31m \xc3\xab\n"),
+          "log sanitised");
     CHECK(log_has(0, "warn: zzz"), "warn level");
     finish();
 }
@@ -1275,6 +1498,8 @@ static void test_store(void)
          "assert(not pcall(store.set, string.rep('k', 65), 1))\n"
          "assert(not pcall(store.set, '', 1))\n"
          "assert(not pcall(store.set, '\\255', 1))\n"
+         "assert(not pcall(store.set, 'a\\0b', 1))\n"
+         "assert(not pcall(store.set, string.pack('<I4', 1), true))\n"
          "for i = 1, 20 do store.set('f' .. i, string.rep('v', 16000)) end\n"
          "local ok, why = store.set('g', string.rep('v', 16000))\n"
          "assert(not ok and why:find('256'))\n"
@@ -1303,10 +1528,12 @@ static void test_store(void)
         static const unsigned char nan_val[] = {'N', 'X', 'S', '1', 1, 0, 0, 0, 1, 'k', 3,
                                                 0, 0, 0, 0, 0, 0, 0xF8, 0x7F};
         static const unsigned char bad_key[] = {'N', 'X', 'S', '1', 1, 0, 0, 0, 1, 0xFF, 2};
+        static const unsigned char nul_key[] = {'N', 'X', 'S', '1', 1, 0, 0, 0, 2, 'k', 0, 2};
         static const unsigned char str_over[] = {'N', 'X', 'S', '1', 1, 0, 0, 0, 1, 'k', 4,
                                                  0xFF, 0xFF, 0xFF, 0x7F};
         CHECK(!nx_luau_store_import(G.h, 0, nan_val, sizeof nan_val), "NaN refused");
         CHECK(!nx_luau_store_import(G.h, 0, bad_key, sizeof bad_key), "bad UTF-8 key refused");
+        CHECK(!nx_luau_store_import(G.h, 0, nul_key, sizeof nul_key), "key with a zero byte refused");
         CHECK(!nx_luau_store_import(G.h, 0, str_over, sizeof str_over), "long string refused");
     }
     CHECK(nx_luau_store_import(G.h, 0, buf, len), "store import again");
@@ -1337,6 +1564,43 @@ static void test_net_time(void)
     }
     CHECK(frames >= 2 && frames <= 10, "for as many frames as it took too long");
     CHECK(nx_luau_net_ready(G.h, 7) && nx_luau_net_ready(NULL, 0), "nothing to wait for");
+    finish();
+
+    reset();
+    G.use_fake_clock = 1;
+    add_file(0, "scripts/main.luau",
+             "net.define('work', {n = 'u8'})\n"
+             "net.on('work', function() world.spawn('beast_brute', vector.create(0, 0, 0)) end)\n");
+    add_file(1, "scripts/main.luau", "on('spawn', function() for i = 1, 20 do end end)\n");
+    start(2, NULL, 1);
+    nx_luau_run_main(G.h);
+    G.in_map = 1;
+    G.dispatch_spawn = 1;
+    G.fake_step = 200;
+    CHECK(nx_luau_net_deliver(G.h, 0, 0, 2, &v, 1) && G.spawns == 1 && G.fake_now > 4000, "another mod is slow");
+    CHECK(nx_luau_net_ready(G.h, 0) && nx_luau_net_ready(G.h, 1), "and the message is not charged for it");
+    for (frames = 0; frames < 20; frames++)
+        nx_luau_net_deliver(G.h, 0, 0, 2, &v, 1);
+    CHECK(log_has(1, "CPU budget used up"), "the slow one keeps within its own share");
+    finish();
+
+    reset();
+    add_file(0, "scripts/main.luau",
+             "net.define('work', {n = 'u8'})\n"
+             "net.on('work', function(_, data) error('bad number ' .. data.n) end)\n"
+             "on('net_join', function() error('bad name') end)\n"
+             "on('ui_draw', function() error('own') end)\n");
+    start(1, NULL, 1);
+    nx_luau_run_main(G.h);
+    for (frames = 0; frames < 200; frames++) {
+        nx_luau_net_deliver(G.h, 0, 0, 2, &v, 1);
+        ev_simple(NX_EV_NET_JOIN);
+    }
+    CHECK(running(0) && log_has(0, "bad number 0"), "messages of a player cannot stop a mod by its errors");
+    CHECK(log_has(0, "many errors caused by messages") && G.loglen[0] < 20000, "nor fill its log");
+    for (frames = 0; frames < 50; frames++)
+        ev_simple(NX_EV_UI_DRAW);
+    CHECK(!running(0) && strcmp(reason(0), "error rate") == 0, "the mod's own errors still do");
     finish();
 }
 
@@ -1408,6 +1672,27 @@ static void test_net(void)
     }
     CHECK(running(1), "non-net mod");
     finish();
+
+    reset();
+    add_file(0, "scripts/main.luau",
+             "for i = 1, 14 do net.define('m' .. i, {a = 'u8'}) end\n"
+             "local depth = 0\n"
+             "local function options() return setmetatable({}, {__index = function()\n"
+             "  depth += 1\n"
+             "  if depth < 6 then pcall(net.define, 'n' .. depth, {a = 'u8'}, options()) end\n"
+             "  return true\n"
+             "end}) end\n"
+             "assert(not pcall(net.define, 'last', {a = 'u8'}, options()))\n"
+             "local same = setmetatable({}, {__index = function() pcall(net.define, 'same', {a = 'u8'}) end})\n"
+             "assert(not pcall(net.define, 'same', {a = 'u8'}, same))\n"
+             "assert(not pcall(net.define, 'more', {a = 'u8'}))\n");
+    add_file(1, "scripts/main.luau", "store.set('here', true)\n");
+    start(2, NULL, 3);
+    nx_luau_run_main(G.h);
+    CHECK(running(0) && running(1), "options that define messages themselves");
+    CHECK(nx_luau_net_schema_count(G.h, 0) == NX_NET_NAMES_MAX && G.ndefined == NX_NET_NAMES_MAX,
+          "never more than 16 messages");
+    finish();
 }
 
 static void test_random(void)
@@ -1448,6 +1733,8 @@ int main(void)
     test_patterns();
     test_errors();
     test_require();
+    test_alike_words();
+    test_alike_keys();
     test_library_calls();
     test_slow_work();
     test_many_handlers();

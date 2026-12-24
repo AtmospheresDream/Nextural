@@ -1106,6 +1106,7 @@ pub fn plan_fields() -> Value {
             "scales": {"type": "object", "description": "The scale of single textures, such as {\"tile17\": 1024}."},
             "ambient": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "description": "Light that is everywhere, red, green and blue from 0 to 1. Default 0.12 each."},
             "lightmap": {"type": "integer", "enum": [128, 256, 512, 1024, 2048, 4096], "description": "Size of the picture that holds the baked light. Default 1024."},
+            "draft": {"type": "boolean", "description": "true bakes a quick, coarser light, for trying things out. Leave it out of the map you hand out."},
             "sky": {"type": "object", "description": "Light from outdoors: light and sun, two colors from 0 to 1, angle of the side where the sun stands, so shadows fall the other way, height of the sun in degrees, soft. Rooms with sky show it."},
             "sectors": {"type": "boolean", "description": "false draws the level in one piece. Leave it out."},
             "start": {"type": "object", "description": "Where the player starts: at on the floor, angle."},

@@ -292,11 +292,16 @@ static const char *store_put(nx_store *s, const char *k, size_t kl, unsigned cha
     return NULL;
 }
 
+static int key_ok(const char *k, size_t kl)
+{
+    return kl >= 1 && kl <= NX_LUAU_STORE_KEY_MAX && !memchr(k, 0, kl) && nx_utf8_ok(k, kl);
+}
+
 static const char *check_key(lua_State *L, int arg, size_t *kl)
 {
     const char *k = luaL_checklstring(L, arg, kl);
-    if (*kl < 1 || *kl > NX_LUAU_STORE_KEY_MAX || !nx_utf8_ok(k, *kl))
-        luaL_argerrorL(L, arg, "key must be 1-64 bytes of UTF-8");
+    if (!key_ok(k, *kl))
+        luaL_argerrorL(L, arg, "key must be 1-64 bytes of UTF-8 without a zero byte");
     return k;
 }
 
@@ -435,8 +440,7 @@ int nx_luau_store_import(nx_luau *h, size_t mod, const unsigned char *buf, size_
         if (o >= len)
             goto bad;
         kl = buf[o++];
-        if (kl < 1 || kl > NX_LUAU_STORE_KEY_MAX || kl > len - o ||
-            !nx_utf8_ok((const char *)buf + o, kl))
+        if (kl > len - o || !key_ok((const char *)buf + o, kl))
             goto bad;
         vl = parse_value(buf + o + kl, len - o - kl);
         if (!vl || vl > NX_LUAU_STORE_VALUE_MAX)

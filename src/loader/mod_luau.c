@@ -1,4 +1,6 @@
+#define NX_LUAU_NET_NAMESPACED
 #include "nx_state.h"
+#include "../net/nx_net.h"
 #include <limits.h>
 #include <math.h>
 #ifdef _WIN32
@@ -19,10 +21,6 @@ typedef struct {
 } texture_cache;
 static texture_cache images[NX_MODS_DISCOVERY_MAX];
 
-static uint32_t png_dimension(const unsigned char *p)
-{
-    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
-}
 static int log_opened[NX_MODS_DISCOVERY_MAX];
 
 static int map_info(void *ctx, nx_game_map_info *out)
@@ -148,8 +146,7 @@ static uint32_t load_image(texture_cache *cache, int mod, const char *path)
     uint32_t name = 0;
     if (!nx_mod_read(NULL, mod, path, NX_VFS_FILE_SIZE_MAX, &data, &len))
         return 0;
-    uint64_t bytes =
-        len < 24 ? 0 : (uint64_t)png_dimension(data + 16) * png_dimension(data + 20) * 4;
+    uint64_t bytes = nx_content_picture(data, len);
     uint32_t upload[4] = {(uint32_t)len, (uint32_t)(uintptr_t)data, 1, 0};
     if (bytes && bytes <= 64u * 1024u * 1024u - cache->bytes &&
         nx_call_special("ui.texture_from_png", "ecx=len,pop=0", upload, 4, &name) && name)
@@ -412,6 +409,7 @@ static void draw(void)
         if (nx.ctx->in_level && (!over || !*over))
             nx_event(NX_EV_UI_DRAW, NULL, 0, 0);
         nx_coop_draw();
+        nx_floor_draw();
         if (view == VIEW_OPEN)
             view = VIEW_CLOSED;
     }
@@ -506,6 +504,8 @@ static int init(nx_ctx *ctx)
     cfg.game = &nx.api;
     cfg.net = nx_session_api();
     cfg.session_seed = nx_luau_clock_us();
+    if (nx_net_random(&cfg.hash_key, sizeof cfg.hash_key))
+        cfg.hash_key = nx_luau_clock_us();
     nx.host = nx_luau_create(&cfg, mods, nx.set.enabled_count);
     if (nx.host) {
         nx_luau_set_branch(nx.host, nx_campaign_branch);

@@ -3,6 +3,9 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
+
+#define NX_CONTENT_PICTURES_MAX (UINT64_C(1) << 30)
 
 #ifdef __cplusplus
 extern "C" {
@@ -37,7 +40,10 @@ typedef enum nx_content_err {
     NX_CONTENT_E_MESH,
     NX_CONTENT_E_WIDE,
     NX_CONTENT_E_SURFACE,
-    NX_CONTENT_E_ZONE
+    NX_CONTENT_E_ZONE,
+    NX_CONTENT_E_OUTSIDE,
+    NX_CONTENT_E_BONES,
+    NX_CONTENT_E_DEBRIS
 } nx_content_err;
 
 typedef struct nx_content_script {
@@ -59,7 +65,19 @@ nx_content_err nx_content_mover(const void *data, size_t len, const void *meshes
                                 nx_content_script *out, nx_content_log_fn log, void *ctx);
 nx_content_err nx_content_zone(void *data, size_t len, const void *meshes, size_t meshes_len,
                                nx_content_log_fn log, void *ctx);
+nx_content_err nx_content_bones(const void *skeleton, size_t skeleton_len, const void *animation,
+                                size_t animation_len);
 void nx_content_script_free(nx_content_script *script);
+
+static inline uint64_t nx_content_picture(const unsigned char *png, size_t len)
+{
+    uint64_t side[2] = {0, 0};
+    if (len < 24 || memcmp(png, "\x89PNG\r\n\x1a\n", 8))
+        return 0;
+    for (int i = 0; i < 8; ++i)
+        side[i / 4] = side[i / 4] << 8 | png[16 + i];
+    return side[0] > 8192 || side[1] > 8192 ? UINT64_MAX : side[0] * side[1] * 4;
+}
 
 #ifdef __cplusplus
 }

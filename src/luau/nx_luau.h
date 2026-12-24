@@ -48,6 +48,8 @@ extern "C" {
 #define NX_LUAU_READ_TEXT_MAX (1u << 20)
 #define NX_LUAU_SOURCE_MAX (256u << 10)
 #define NX_LUAU_SOURCE_TOTAL_MAX (2u << 20)
+#define NX_LUAU_LOOKUPS (8u << 20)
+#define NX_LUAU_ALIKE "too many names or numbers with the same hash"
 #define NX_LUAU_LOG_LINE_MAX 1024u
 #define NX_LUAU_LOG_FILE_MAX (256u * 1024u)
 #define NX_LUAU_EVENT_STR_MAX 255u
@@ -106,6 +108,7 @@ typedef struct nx_luau_config {
     const nx_game_api *game;
     const nx_luau_net_api *net;
     uint64_t session_seed;
+    uint64_t hash_key;
     uint64_t (*clock_us)(void *ctx);
     void *clock_ctx;
 } nx_luau_config;
@@ -134,6 +137,7 @@ int nx_luau_store_import(nx_luau *h, size_t mod, const unsigned char *buf, size_
 void nx_luau_store_clear(nx_luau *h, size_t mod);
 
 int nx_luau_source_ok(const unsigned char *src, size_t len);
+char *nx_luau_compile(const unsigned char *src, size_t len, size_t *size);
 uint64_t nx_luau_clock_us(void);
 
 #ifdef __cplusplus

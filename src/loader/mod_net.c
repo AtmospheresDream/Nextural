@@ -17,6 +17,7 @@ static watched_var local_vars[NX_MODS_DISCOVERY_MAX][NX_NET_VARS_PER_MOD];
 static int vars_pending;
 static uint32_t advertised;
 static char pending_map[NX_NET_MAP_MAX + 1];
+static int followed;
 static uint64_t pending_seed;
 
 enum { SKILL_BITS = 7, NO_SKILL = 6 };
@@ -33,6 +34,8 @@ static uint64_t framed_at, idled_at;
 static unsigned kicks;
 static uint16_t joining_port;
 static char remote_map[NX_NET_MAP_MAX + 1];
+static const char FLOOR_MARK[] = "." NX_VERSION;
+static int other_floors;
 static nx_net_var var_result;
 static struct {
     nx_game_ent ent;
@@ -277,6 +280,8 @@ static void explain(const char *reason)
         {"kicked", "The host kicked you."},
         {"flood", "You were kicked for sending too much data."},
         {"bad_packets", "You were kicked for sending invalid data."},
+        {"host_flood", "Session ended: the host's game sent far too much data, so yours hung up."},
+        {"host_bad_packets", "Session ended: the host's game sent invalid data, so yours hung up."},
         {"host_left", "The host ended the session."},
         {"map", "Session ended: you do not have the host's map."}};
     char line[sizeof note] = "";
@@ -291,6 +296,10 @@ static void explain(const char *reason)
                  (unsigned)joining_port);
     if (!strcmp(reason, "mods"))
         compare_mods(line, sizeof line);
+    if (!strcmp(reason, "map") && other_floors)
+        snprintf(line, sizeof line,
+                 "Session ended: you and the host have different versions of Nextural, and each builds its own "
+                 "floors here. You both need the same version. Yours is " NX_VERSION ".");
     if (strstr(line, "kicked"))
         snprintf(line + strlen(line), sizeof line - strlen(line),
                  " To let you in again, the host opens Banned players on the Multiplayer page.%s",
@@ -298,6 +307,7 @@ static void explain(const char *reason)
     else if (was_joined && *line && nx.ctx->in_level)
         snprintf(line + strlen(line), sizeof line - strlen(line),
                  " You play alone now. To join again, open MODS, Multiplayer.");
+    other_floors = 0;
     note[0] = 0;
     if (*line)
         tell(line);
@@ -335,11 +345,17 @@ static void joined(void *ctx, int id, const char *name)
 static void left(void *ctx, int id, const char *why)
 {
     (void)ctx;
-    char line[NX_NET_PEER_NAME_MAX + 32];
+    char line[NX_NET_PEER_NAME_MAX + 192];
+    uint32_t seed, number;
+    int on_floor = nx_registry_floor(nx.registry, nx.map, &seed, &number) != NULL;
     nx_coop_left(id);
     snprintf(line, sizeof line, "%s %s", known[id],
              !strcmp(why, "timeout") ? "lost the connection."
              : !strcmp(why, "left")  ? "left."
+             : !strcmp(why, "map")   ? on_floor ? "cannot follow you: you have different versions of Nextural, and each "
+                                                  "builds its own floors here. You both need the same version. Yours is "
+                                                  NX_VERSION "."
+                                                : "does not have your map."
                                      : "was kicked.");
     tell(line);
     nx_event(NX_EV_NET_LEAVE, why, id, 0);
@@ -398,15 +414,36 @@ int nx_map_allowed(const char *name)
     return (int32_t)ret > 0 || !strcmp(name, NX_FIRST_MAP);
 }
 
+static const char *on_wire(const char *map)
+{
+    static char name[sizeof nx.map + sizeof FLOOR_MARK];
+    uint32_t seed, number;
+    snprintf(name, sizeof name, "%s%s", map, nx_registry_floor(nx.registry, map, &seed, &number) ? FLOOR_MARK : "");
+    return name;
+}
+
+static void off_wire(const char *name, char out[NX_NET_MAP_MAX + 1])
+{
+    snprintf(out, NX_NET_MAP_MAX + 1, "%.*s", (int)strcspn(name, "."), name);
+}
+
 static int allowed(void *ctx, const char *name)
 {
+    char map[NX_NET_MAP_MAX + 1];
+    uint32_t seed, number;
     (void)ctx;
-    return nx_map_allowed(name);
+    off_wire(name, map);
+    if (!nx_registry_floor(nx.registry, map, &seed, &number))
+        return nx_map_allowed(name);
+    other_floors = strcmp(name + strlen(map), FLOOR_MARK) != 0;
+    return number && !other_floors;
 }
-static void change(void *ctx, const char *name, int epoch, uint64_t seed)
+static void change(void *ctx, const char *wire, int epoch, uint64_t seed)
 {
+    char name[NX_NET_MAP_MAX + 1];
     (void)ctx;
     (void)epoch;
+    off_wire(wire, name);
     nx_replica_reset();
     if (waiting_for_map && nx.ctx->in_level && !pending_map[0] && !strcmp(name, nx.map)) {
         snprintf(remote_map, sizeof remote_map, "%s", name);
@@ -447,10 +484,18 @@ static void follow_map(void)
         *page = 0;
         *game = -3;
     }
+    followed = strcmp(pending_map, "_lobby") != 0;
     pending_map[0] = 0;
 }
 
 int nx_session_waits(void) { return nx_session_state() == NX_NET_JOINED && nx_coop_follows(); }
+
+int nx_session_followed(void)
+{
+    int was = followed;
+    followed = 0;
+    return was;
+}
 
 void nx_session_map(void)
 {
@@ -460,7 +505,7 @@ void nx_session_map(void)
         waiting_for_map = strcmp(nx.map, remote_map) != 0;
     if (nx_net_is_host(session) && !nx_net_random(&seed, sizeof seed) && nx_map_allowed(nx.map)) {
         seed = with_skill(seed);
-        nx_net_map_change(session, nx.map, seed);
+        nx_net_map_change(session, on_wire(nx.map), seed);
         nx_luau_set_session_seed(nx.host, seed);
         memset(tracked, 0, sizeof tracked);
     }
@@ -759,7 +804,7 @@ const char *nx_session_host(const char *bind_ip, const char *public_ip, unsigned
     if (nx_net_random(&seed, sizeof seed))
         return unavailable;
     seed = with_skill(seed);
-    const char *map = nx.ctx->in_level && nx_map_allowed(nx.map) ? nx.map : "_lobby";
+    const char *map = nx.ctx->in_level && nx_map_allowed(nx.map) ? on_wire(nx.map) : "_lobby";
     note[0] = 0;
     nx_steps_background();
     int error = nx_net_host(session, local, parsed_port, own_name("Host"), map, nx_net_now_ms());

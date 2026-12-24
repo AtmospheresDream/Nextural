@@ -10,12 +10,15 @@ game="$tmp/Fake game"
 mkdir -p "$fixture/tools" "$fixture/addr" "$fixture/build/win32/loader" "$fixture/examples" "$game"
 cp -- "$root/tools/nx-install" "$fixture/tools/"
 cp -R -- "$root/examples/bottomless" "$fixture/examples/"
+cp -R -- "$root/tools/old" "$fixture/tools/"
 dll="$fixture/build/win32/loader/wsteam.dll"
 printf 'dummy executable\n' > "$tmp/exe"
 printf 'original wrapper\n' > "$tmp/original"
 printf '\x00nextural start-up\n\x00dummy loader' > "$dll"
 printf 'exe_sha256 = %s\n' "$(sha256sum < "$tmp/exe" | cut -d ' ' -f 1)" > "$fixture/addr/fixture.tbl"
 
+export XDG_DATA_HOME="$tmp/data"
+helpers="$XDG_DATA_HOME/nextural"
 run() { "$fixture/tools/nx-install" "$@"; }
 refuse() {
     if run "$@" > "$tmp/result" 2>&1; then
@@ -40,6 +43,39 @@ test -d "$game/mods"
 printf 'keep me\n' > "$game/mods/my-mod"
 diff -r -- "$root/examples/bottomless" "$game/mods/bottomless"
 test ! -e "$game/mods/active.txt"
+version=$(sed -n 's/^version = //p' "$root/examples/bottomless/mod.txt")
+for old in "$root"/tools/old/bottomless-*; do
+    grep -qx "version = ${old##*-}" "$old/mod.txt"
+    if [[ $version == "${old##*-}" ]]; then
+        printf 'Bottomless %s is already out, raise the version in examples/bottomless/mod.txt\n' "$version" >&2
+        exit 1
+    fi
+    grep -q "^saves_from = .*${old##*-}" "$root/examples/bottomless/mod.txt"
+    rm -r -- "$game/mods/bottomless"
+    cp -R -- "$old" "$game/mods/bottomless"
+    printf 'said something\n' > "$game/mods/bottomless/log.txt"
+    run install "$game"
+    diff -r -- "$root/examples/bottomless" "$game/mods/bottomless"
+    test -z "$(find "$game" -name '.nx-install.*')"
+    rm -r -- "$game/mods/bottomless"
+    cp -R -- "$old" "$game/mods/bottomless"
+    printf -- '-- mine\n' >> "$game/mods/bottomless/scripts/main.luau"
+    run install "$game" > "$tmp/result"
+    grep -q 'stays as it is' "$tmp/result"
+    grep -qx -- '-- mine' "$game/mods/bottomless/scripts/main.luau"
+    cp -- "$old/scripts/main.luau" "$game/mods/bottomless/scripts/"
+    printf 'mine\n' > "$game/mods/bottomless/scripts/mine.luau"
+    run install "$game" > "$tmp/result"
+    grep -q 'stays as it is' "$tmp/result"
+    test -f "$game/mods/bottomless/scripts/mine.luau"
+done
+ln -s "$root/examples/bottomless" "$tmp/linked"
+rm -r -- "$game/mods/bottomless"
+mv -T -- "$tmp/linked" "$game/mods/bottomless"
+run install "$game" > "$tmp/result"
+test -L "$game/mods/bottomless"
+rm -- "$game/mods/bottomless"
+run install "$game"
 printf 'changed by the player\n' > "$game/mods/bottomless/mod.txt"
 printf '\x00nextural start-up\n\x00updated loader' > "$tmp/updated loader.dll"
 run install "$game" --dll "$tmp/updated loader.dll"
@@ -150,40 +186,59 @@ cmp -- "$tmp/original" "$library/steamapps/common/Zortch/wsteam.dll"
 reset_game
 run install "$game" > "$tmp/result"
 grep -q 'make tools' "$tmp/result"
-test ! -e "$game/nextural"
-mkdir -p "$fixture/build/tools"
+test ! -e "$helpers"
+mkdir -p "$fixture/build/tools" "$game/nextural"
 for tool in nextural-mcp nextural-check; do
     printf 'stand-in %s\n' "$tool" > "$fixture/build/tools/$tool"
     chmod +x "$fixture/build/tools/$tool"
+    printf 'replaced by a mod\n' > "$game/nextural/$tool"
 done
-run install "$game"
-run install "$game"
-cmp -- "$fixture/build/tools/nextural-mcp" "$game/nextural/nextural-mcp"
-test -x "$game/nextural/nextural-check"
-test "$(ls -A "$game/nextural" | wc -l)" = 2
+run install "$game" > "$tmp/result"
+grep -q 'mcp remove' "$tmp/result"
+test ! -e "$game/nextural"
+run install "$game" > "$tmp/result"
+! grep -q 'mcp remove' "$tmp/result"
+grep -qF -- "$(printf '%q --game %q' "$helpers/nextural-mcp" "$game")" "$tmp/result"
+cmp -- "$fixture/build/tools/nextural-mcp" "$helpers/nextural-mcp"
+test -x "$helpers/nextural-check"
+test "$(ls -A "$helpers" | wc -l)" = 2
 run status "$game" > "$tmp/result"
-grep -q 'tools present' "$tmp/result"
+grep -q 'tools: present' "$tmp/result"
 if [[ $(id -u) != 0 ]]; then
     chmod 555 "$game"
     refuse uninstall "$game"
     chmod 755 "$game"
-    test -x "$game/nextural/nextural-mcp"
+    test -x "$helpers/nextural-mcp"
 fi
 mkdir -p "$fixture/foehn/build"
 printf 'stand-in foehn\n' > "$fixture/foehn/build/foehn"
 chmod +x "$fixture/foehn/build/foehn"
 run install "$game"
-cmp -- "$fixture/foehn/build/foehn" "$game/nextural/foehn"
-printf 'keep me\n' > "$game/nextural/notes"
+cmp -- "$fixture/foehn/build/foehn" "$helpers/foehn"
+printf 'keep me\n' > "$helpers/notes"
 run uninstall "$game"
-test "$(ls -A "$game/nextural")" = notes
-rm -f -- "$game/nextural/notes"
+test "$(ls -A "$helpers")" = notes
+rm -f -- "$helpers/notes"
 run install "$game"
 run uninstall "$game"
-test ! -e "$game/nextural"
-ln -s "$tmp" "$game/nextural"
-refuse install "$game"
+test ! -e "$helpers"
+mkdir "$tmp/elsewhere"
+touch "$tmp/elsewhere/foehn"
+ln -s "$tmp/elsewhere" "$game/nextural"
+run install "$game"
+run uninstall "$game"
+test -e "$tmp/elsewhere/foehn"
 cmp -- "$tmp/original" "$game/wsteam.dll"
+reset_game
+cp -R -- "$fixture" "$game/unpacked here"
+ln -s "$game" "$tmp/link to the game"
+for unpacked in "$game" "$tmp/link to the game"; do
+    for named in "$game" "$tmp/link to the game"; do
+        if "$unpacked/unpacked here/tools/nx-install" install "$named" 2> "$tmp/result"; then exit 1; fi
+        grep -q "into the game's folder" "$tmp/result"
+        cmp -- "$tmp/original" "$game/wsteam.dll"
+    done
+done
 
 release="$tmp/Unpacked release"
 mkdir -p "$release/tools" "$release/bin" "$release/addr"
@@ -197,6 +252,6 @@ done
 reset_game
 "$release/tools/nx-install" install "$game"
 cmp -- "$dll" "$game/wsteam.dll"
-cmp -- "$release/bin/foehn" "$game/nextural/foehn"
+cmp -- "$release/bin/foehn" "$helpers/foehn"
 
 printf 'Installer tests passed\n'

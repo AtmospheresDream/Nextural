@@ -154,6 +154,27 @@ uint64_t nx_file_stamp(const char *path)
     return stamp;
 }
 
+static int in_game_folder(wchar_t out[1536], const char *path)
+{
+    size_t n = wcslen(nx.ctx->game_dir), len = strlen(path);
+    if (n + len >= 1536)
+        return 0;
+    wcscpy(out, nx.ctx->game_dir);
+    for (size_t i = 0; i <= len; ++i)
+        out[n + i] = (unsigned char)path[i];
+    return 1;
+}
+
+int nx_file_missing(const char *path)
+{
+    wchar_t full[1536];
+    DWORD error;
+    if (!in_game_folder(full, path) || GetFileAttributesW(full) != INVALID_FILE_ATTRIBUTES)
+        return 0;
+    error = GetLastError();
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+}
+
 int nx_file_read(const char *path, size_t cap, unsigned char **data, size_t *len)
 {
     guarded_path p;
@@ -196,6 +217,22 @@ size_t nx_file_head(const char *path, void *out, size_t cap)
         got = 0;
     CloseHandle(h);
     return got;
+}
+
+size_t nx_settings_text(char *out, size_t cap)
+{
+    wchar_t path[1536];
+    DWORD n = 0;
+    HANDLE h = INVALID_HANDLE_VALUE;
+    if (in_game_folder(path, "settings.conf"))
+        h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    if (h != INVALID_HANDLE_VALUE) {
+        if (!ReadFile(h, out, (DWORD)cap - 1, &n, NULL))
+            n = 0;
+        CloseHandle(h);
+    }
+    out[n] = 0;
+    return n;
 }
 
 int nx_file_write(const char *path, const void *data, size_t len, int append)
@@ -265,14 +302,60 @@ int nx_loose_writable(const char *path)
     return 1;
 }
 
+static int same_file(HANDLE one, HANDLE other)
+{
+    BY_HANDLE_FILE_INFORMATION a, b;
+    return one != INVALID_HANDLE_VALUE && other != INVALID_HANDLE_VALUE && GetFileInformationByHandle(one, &a) &&
+           GetFileInformationByHandle(other, &b) && a.dwVolumeSerialNumber == b.dwVolumeSerialNumber &&
+           a.nFileIndexHigh == b.nFileIndexHigh && a.nFileIndexLow == b.nFileIndexLow;
+}
+
+static HANDLE pin_for_game(guarded_path *p, const char *path, int writing, char name[4096])
+{
+    BOOL used = FALSE;
+    HANDLE pin, near_by;
+    if (!parents(p, path, writing))
+        return INVALID_HANDLE_VALUE;
+    pin = regular(p, 0, writing ? OPEN_ALWAYS : OPEN_EXISTING, FILE_SHARE_READ | FILE_SHARE_WRITE);
+    if (pin == INVALID_HANDLE_VALUE) {
+        release(p);
+        return pin;
+    }
+    snprintf(name, 4096, "%s", path);
+    near_by = CreateFileA(name, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT,
+                          NULL);
+    if (same_file(pin, near_by) || (WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, p->path, -1, name, 4096, NULL, &used) &&
+                                    !used)) {
+        if (near_by != INVALID_HANDLE_VALUE)
+            CloseHandle(near_by);
+        return pin;
+    }
+    if (near_by != INVALID_HANDLE_VALUE)
+        CloseHandle(near_by);
+    CloseHandle(pin);
+    release(p);
+    return INVALID_HANDLE_VALUE;
+}
+
+int nx_save_reachable(const char *path)
+{
+    guarded_path p;
+    char name[4096];
+    HANDLE pin = pin_for_game(&p, path, 0, name);
+    if (pin == INVALID_HANDLE_VALUE)
+        return 0;
+    CloseHandle(pin);
+    release(&p);
+    return 1;
+}
+
 typedef void *(*open_fn)(const char *, const char *, int);
 
 static void *open_target(nx_fn orig, const char *path, const char *mode, int share, int writing, int *refused)
 {
-    char redirected[241], ansi[4096];
+    char redirected[241], name[4096];
     guarded_path p;
-    BOOL used = FALSE;
-    void *file = NULL;
+    void *file;
     HANDLE pin;
     nx_save_kind kind;
     if (!nx.ctx->tainted)
@@ -291,16 +374,10 @@ static void *open_target(nx_fn orig, const char *path, const char *mode, int sha
     nx_save_result result = nx_save_redirect(1, nx_save_current(), kind, path, redirected);
     nx_read_unlock();
     *refused = result != NX_SAVE_REDIRECTED;
-    if (*refused || !parents(&p, redirected, writing))
+    if (*refused || (pin = pin_for_game(&p, redirected, writing, name)) == INVALID_HANDLE_VALUE)
         return NULL;
-    pin = regular(&p, 0, writing ? OPEN_ALWAYS : OPEN_EXISTING, FILE_SHARE_READ | FILE_SHARE_WRITE);
-    if (pin != INVALID_HANDLE_VALUE) {
-        if (WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, p.path, -1, ansi, sizeof ansi, NULL,
-                                &used) &&
-            !used)
-            file = ((open_fn)orig)(ansi, mode, share);
-        CloseHandle(pin);
-    }
+    file = ((open_fn)orig)(name, mode, share);
+    CloseHandle(pin);
     release(&p);
     return file;
 }

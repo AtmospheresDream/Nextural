@@ -640,6 +640,14 @@ pub(super) fn skeleton(mut data: &[u8]) -> Result {
     Ok(())
 }
 
+pub(super) fn bones_fit(skeleton: &[u8], animation: &[u8]) -> Result {
+    let [held, moved] = [skeleton, animation].map(|file| field(file, 12).map(u32::from_le_bytes));
+    if moved? > held? {
+        return Err(Error::Bones);
+    }
+    Ok(())
+}
+
 pub(super) fn animation(mut data: &[u8]) -> Result {
     let (bones, frames) = bones_head(&mut data, b"BAX003_2013\0", PATH_FRAMES_MAX)?;
     let poses = within(bones.saturating_mul(frames), 1, POSES_MAX)?;

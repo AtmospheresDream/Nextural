@@ -6,13 +6,15 @@ It runs on Linux and Windows and needs your own copy of the game with Nextural i
 
 ## Set up
 
-[Install Nextural](../../README.md#install). The installer puts the server into the folder `nextural` in the game's folder, on Linux together with Foehn. Then add it to Claude Code with one line. On Linux:
+[Install Nextural](../../README.md#install). Then add the server to Claude Code with one line. On Linux the installer puts it into `~/.local/share/nextural`, together with Foehn, and prints the line for your computer:
 
 ```sh
-claude mcp add --scope user nextural -- "/path/to/Zortch/nextural/nextural-mcp"
+claude mcp add --scope user nextural -- ~/.local/share/nextural/nextural-mcp --game "/path/to/Zortch"
 ```
 
-On Windows:
+With Nextural 1.0.0 the server was in the game's folder, where a mod could replace it. The installer takes it away there, so run `claude mcp remove --scope user nextural` before the line above.
+
+On Windows it is in the folder `nextural` in the game's folder, and finds the game by itself:
 
 ```bat
 claude mcp add --scope user nextural -- "C:\path\to\Zortch\nextural\nextural-mcp.exe"
@@ -91,7 +93,7 @@ A test run is silent, on Foehn and with the OpenAL library that comes with the g
 
 A test run always starts a new game. So these cannot be tried in it: saving and loading in the middle of a level, and what a script reads back from the [store](scripting.md) after the game was closed.
 
-The game window opens on your desktop during a run, on the display named in `DISPLAY`. To keep it away from the desktop, start the server with `DISPLAY` set to a second X server. The server starts the game with Foehn when the `foehn` program lies beside the server, in `nextural/` in the game folder or on your `PATH`. It uses Wine when there is no Foehn, or when Foehn cannot start the game. The report names the program that was used. `--foehn` or `--wine` leaves only that program. Under Wine it uses `WINEPREFIX`, or its own folder `nextural-mods/.wine`.
+The game window opens on your desktop during a run, on the display named in `DISPLAY`. To keep it away from the desktop, start the server with `DISPLAY` set to a second X server. The server starts the game with Foehn when the `foehn` program lies beside the server or on your `PATH`. It uses Wine when there is no Foehn, or when Foehn cannot start the game. The report names the program that was used. `--foehn` or `--wine` leaves only that program. Under Wine it uses `WINEPREFIX`, or its own folder `nextural-mods/.wine`.
 
 ## Options
 
@@ -99,7 +101,7 @@ The game window opens on your desktop during a run, on the display named in `DIS
 nextural-mcp [--game DIR] [--work DIR] [--check FILE] [--foehn FILE] [--wine FILE] [--prefix DIR] [--loading N]
 ```
 
-The server finds the game from its own place in `nextural/`. Use `--game` when it runs from somewhere else, and `--work` to make mods in another folder. `--loading` is the time in seconds that the game may take to start, 180 by default. Put options after the program in the setup line.
+`--game` names the folder with `Zortch.exe`. A server inside that folder, as on Windows, does not need it. Use `--work` to make mods in another folder. `--loading` is the time in seconds that the game may take to start, 180 by default. Put options after the program in the setup line.
 
 ## Without an MCP client
 

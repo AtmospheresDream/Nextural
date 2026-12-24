@@ -732,6 +732,15 @@ static void param_of(uint32_t ptr, char out[KIND_MAX + 1])
         out[0] = 0;
 }
 
+int nx_engine_param(nx_game_ent ent, char out[KIND_MAX + 1])
+{
+    live_ent *e = resolve(ent.index);
+    if (!e || e->handle.gen != ent.gen)
+        return 0;
+    param_of(e->ptr, out);
+    return 1;
+}
+
 int nx_engine_ridden(nx_game_ent rider, nx_actor *lift)
 {
     live_ent *e = resolve(rider.index);

@@ -188,10 +188,9 @@ fn finished(map: &Map, walk: &Walk, state: &State) -> bool {
 }
 
 pub fn finishes(map: &Map) -> bool {
-    let mut walk = Walk::explored(map);
-    walk.start.is_some_and(|start| {
-        State::explore(map, &mut walk, start, LEAP, &BTreeSet::new()).done
-    })
+    let mut walk = Walk::placed(map);
+    walk.start
+        .is_some_and(|start| State::explore(map, &mut walk, start, LEAP, &BTreeSet::new()).done)
 }
 
 pub fn progress(map: &Map, walk: &mut Walk, start: usize, report: &mut Report) {

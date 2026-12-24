@@ -164,7 +164,7 @@ fn paths_and_metadata() {
             Some("modsaves/_tainted/a.sav")
         );
         let mods = || [Some(("alpha", "1.2.3"))].into_iter();
-        let s = metadata(c, HASH, 1234, mods())?;
+        let s = metadata(c, HASH, 1234, None, mods())?;
         assert!(matches_metadata(s.as_bytes(), HASH).is_some());
         for bad in [
             s.replace("1234", "4294967296"),
@@ -177,8 +177,18 @@ fn paths_and_metadata() {
         }
         assert!(matches_metadata(s.as_bytes(), &"0".repeat(64)).is_none());
         assert!(matches_metadata(b"", HASH).is_none());
-        assert!(metadata(t, HASH, 1, mods())?.contains("campaign = none\n"));
-        assert!(metadata(t, HASH, 1, [Some(("alpha", "65536.1.2"))].into_iter()).is_none());
+        let floor = "f".repeat(64);
+        let on_floor = metadata(c, HASH, 1234, Some(&floor), mods())?;
+        assert!(matches_metadata(on_floor.as_bytes(), HASH).is_some());
+        assert!(same_floor(on_floor.as_bytes(), &floor));
+        assert!(!same_floor(on_floor.as_bytes(), HASH));
+        assert!(!same_floor(s.as_bytes(), &floor) && !same_floor(s.as_bytes(), ""));
+        assert!(metadata(c, HASH, 1234, Some("f"), mods()).is_none());
+        assert_eq!(version_of(s.as_bytes(), "alpha"), Some("1.2.3"));
+        assert_eq!(version_of(s.as_bytes(), "gone"), None);
+        assert_eq!(version_of(b"bad", "alpha"), None);
+        assert!(metadata(t, HASH, 1, None, mods())?.contains("campaign = none\n"));
+        assert!(metadata(t, HASH, 1, None, [Some(("alpha", "65536.1.2"))].into_iter()).is_none());
         Some(())
     };
     assert!(exercise().is_some());
@@ -189,7 +199,7 @@ fn fixed_seed_wire_mutations() {
     let exercise = || {
         let body = b"NXS1\x01\0\0\0\x01x\x05\x01\0\x04\x03\0\0\0key\x03\0\0\0\0\0\0\x08\x40";
         let mst = block("alpha", body)?;
-        let meta = metadata(Context::Tainted, HASH, 1234, std::iter::empty())?;
+        let meta = metadata(Context::Tainted, HASH, 1234, None, std::iter::empty())?;
         let mut seed = 0x32fb91u32;
         for sample in [body.as_slice(), mst.as_slice(), meta.as_bytes()] {
             for _ in 0..1024 {

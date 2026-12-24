@@ -1,3 +1,4 @@
+use super::fights::PATIENCE;
 use super::rooms;
 use super::space::{Area, Floor, Link, Rng, Role, Room, Spot, Way};
 use serde_json::json;
@@ -411,6 +412,7 @@ impl Draft {
         let level = gate == Gate::Shut;
         let style = match gate {
             Gate::Hidden => 0,
+            _ if a.role == Role::Start => 60 + rng.below(40),
             _ if gate == Gate::Free => rng.below(100),
             _ => 40 + rng.below(60),
         };
@@ -754,7 +756,7 @@ pub fn release(level: &mut Floor, gates: &[(i64, i64)]) {
 
 pub fn lay(level: &mut Floor, rng: &mut Rng) -> Result<(), String> {
     let number = level.number;
-    let boss = number > 0 && number % 5 == 0;
+    let boss = number > 0 && number.is_multiple_of(5);
     let draft = (0..PLANS)
         .find_map(|_| {
             if boss {
@@ -827,12 +829,13 @@ fn write(level: &mut Floor, draft: &Draft, rng: &mut Rng) -> Result<(), String> 
     let shut = level.tag();
     let done = level.tag();
     let field = level.tag();
+    let free = level.tag();
     for (n, join) in draft.joins.iter().enumerate() {
         connect(level, n, join, [shut, done, field], rng)?;
     }
     ends(level, draft)?;
     windows(level, draft);
-    goals(level, draft, [shut, done, field], rng)?;
+    goals(level, draft, [shut, free, field], rng)?;
     for i in 0..level.rooms.len() {
         rooms::furnish(level, i, rng);
     }
@@ -1128,19 +1131,8 @@ fn ends(level: &mut Floor, draft: &Draft) -> Result<(), String> {
         room.keep.push(self::mouth(flat, dir, 256, at[1], deep));
         let angle = if i == start {
             let (x, z) = (mouth[0] - at[0], mouth[2] - at[2]);
-            if x.abs() > z.abs() * 2 {
-                Dir {
-                    axis: 0,
-                    sign: x.signum(),
-                }
-                .angle()
-            } else {
-                Dir {
-                    axis: 1,
-                    sign: z.signum(),
-                }
-                .angle()
-            }
+            let exact = f64::from(-x).atan2(f64::from(-z)).to_degrees();
+            (exact / 15.0).round() as i32 * 15
         } else {
             dir.angle()
         };
@@ -1259,7 +1251,7 @@ fn windows(level: &mut Floor, draft: &Draft) {
 fn goals(
     level: &mut Floor,
     draft: &Draft,
-    [shut, done, field]: [i64; 3],
+    [shut, free, field]: [i64; 3],
     rng: &mut Rng,
 ) -> Result<(), String> {
     let missing = || "layout: a goal without its room".to_owned();
@@ -1319,9 +1311,18 @@ fn goals(
                     max[dir.axis * 2] -= 160;
                 }
                 max[1] = min[1] + 512;
+                let limit = PATIENCE[usize::from(room.role == Role::Boss)];
                 level.add(
                     "triggers",
                     json!({"kind": "trig", "min": min, "max": max, "sends": shut}),
+                );
+                level.add(
+                    "actors",
+                    json!({"kind": "timed_trig", "at": level.start.0, "tag": shut, "sends": free, "set": {"value": limit}}),
+                );
+                level.add(
+                    "actors",
+                    json!({"kind": "timed_trig", "at": level.start.0, "tag": free, "sends": shut, "set": {"value": 1}}),
                 );
             }
             Gate::Clear => {
@@ -1330,12 +1331,11 @@ fn goals(
                 max[1] = min[1] + 256;
                 level.add(
                     "triggers",
-                    json!({"kind": "trig", "min": min, "max": max, "sends": shut}),
+                    json!({"kind": "trig", "min": min, "max": max, "tag": shut, "sends": free}),
                 );
             }
             _ => {}
         }
     }
-    let _ = done;
     Ok(())
 }

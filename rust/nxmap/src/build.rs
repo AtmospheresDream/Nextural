@@ -82,6 +82,20 @@ const FRAMES_MAX: usize = 4096;
 
 type Result<T> = std::result::Result<T, String>;
 
+fn tint(body: &Body) -> [u8; 4] {
+    let text = |key: &str| body.row.get(key).map(String::as_str);
+    if !matches!(text("type"), Some("glass" | "hardglass")) {
+        return [255; 4];
+    }
+    let clear: f32 = text("alpha").and_then(|a| a.parse().ok()).unwrap_or(0.5);
+    let [r, g, b] = if body.skin == "glass" {
+        [158, 194, 213]
+    } else {
+        [255; 3]
+    };
+    [r, g, b, (clear.clamp(0.0, 1.0) * 255.0) as u8]
+}
+
 fn body_mesh(plan: &Plan, body: &Body) -> Result<Mesh> {
     let (min, max) = limits(&body.parts);
     let around = crate::brush::Brush::cuboid(min.map(|v| v - 8.0), max.map(|v| v + 8.0));
@@ -116,6 +130,7 @@ fn body_mesh(plan: &Plan, body: &Body) -> Result<Mesh> {
     let model = Model::new(&bare, &shape);
     let scale = f64::from(plan.scales.get(&body.skin).copied().unwrap_or(plan.scale));
     let mut out = Mesh::default();
+    let color = tint(body);
     for flat in &model.flats {
         if matches!(model.looks[flat.look].object, Object::Air(_)) {
             continue;
@@ -145,7 +160,7 @@ fn body_mesh(plan: &Plan, body: &Body) -> Result<Mesh> {
                 at: crate::field::turned([-x, -y, -z, w], own),
                 uv: uv(&from, seen, flat.normal, scale),
                 light_uv: [0.0; 2],
-                color: [255; 4],
+                color,
             });
         }
         for t in &flat.triangles {
@@ -596,7 +611,7 @@ pub fn map_files(plan: &Plan) -> Result<Vec<(&'static str, Vec<u8>)>> {
         .flat_map(|face| {
             (2..face.len()).map(|i| ([face[0], face[i - 1], face[i]].map(corner), false))
         });
-    let scene = Scene::new(level.chain(doors));
+    let scene = Scene::new(level.chain(doors), plan.draft);
     let baked = light::bake(plan, &shape, &model, &scene)?;
 
     let mut mesh = Mesh::default();

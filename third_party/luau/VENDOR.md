@@ -23,7 +23,7 @@ The folders are copied unchanged from the tag. Nothing else from the upstream tr
 
 Native objects use `g++` with ASan and UBSan for the tests. Windows objects use `i686-w64-mingw32-g++` (GCC 13, win32 threads) with `-O2 -msse2 -mfpmath=sse`, and programs link libstdc++ and libgcc statically. The mingw toolchain builds all five folders without changes, `TimeTrace.cpp` included.
 
-`lvmutils.cpp` and `lobject.cpp` are compiled with `-include src/luau/nx_vm.h`, which sends their calls of `memcmp` and `strtod` to checked functions of the host. See `src/luau/README.md`.
+`lvmutils.cpp`, `lobject.cpp` and `lstring.cpp` are compiled with `-include src/luau/nx_vm.h`, which sends their calls of `memcmp`, `memcpy` and `strtod` to checked functions of the host. The files of `Ast`, `Bytecode` and `Compiler` are compiled with `-include src/luau/nx_lookup.h`, which counts the comparisons in their hash tables. It relies on the one call of `eq(` in `DenseHash.h`, on `ParseError` and on `CompileError`. See `src/luau/README.md`.
 
 Upstream warnings are silenced with `-w` for vendored files only. Fast flags (`FFlag`, `FInt`) stay at their upstream defaults. The host relies on the parser's default recursion limit of 1000, which the tests show fits a 1 MiB stack under Wine.
 

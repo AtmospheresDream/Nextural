@@ -7,11 +7,11 @@ pub struct Rng(u64);
 impl Rng {
     pub fn new(seed: u32, floor: u32, attempt: u32) -> Self {
         let mut rng = Self(u64::from(seed) << 32 | u64::from(floor));
-        rng.0 = rng.next() ^ u64::from(attempt);
+        rng.0 = rng.draw() ^ u64::from(attempt);
         rng
     }
 
-    pub fn next(&mut self) -> u64 {
+    pub fn draw(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -20,7 +20,7 @@ impl Rng {
     }
 
     pub fn below(&mut self, n: u32) -> u32 {
-        (self.next() >> 32) as u32 % n.max(1)
+        (self.draw() >> 32) as u32 % n.max(1)
     }
 
     pub fn range(&mut self, low: i32, high: i32) -> i32 {

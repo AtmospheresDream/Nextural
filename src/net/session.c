@@ -1139,7 +1139,7 @@ static void receive_one(nx_net *n, uint32_t ip, uint16_t port, const uint8_t *bu
     default:
         p->kick_quiet = 1;
         if (n->is_host)
-            nxn_kick(n, p, NXN_BYE_LEFT);
+            nxn_kick(n, p, val == NXN_BYE_MAP ? NXN_BYE_MAP : NXN_BYE_LEFT);
         else
             nxn_kick(n, p, val == NXN_BYE_LEFT ? NXN_BYE_HOST_LEFT : (int)val);
         return;
@@ -1162,7 +1162,11 @@ static void drop_peer(nx_net *n, nxn_peer *p, int code)
     uint8_t c = (uint8_t)code, body[2];
     int id = p->id;
     if (!n->is_host) {
-        end_session(n, bye_str[code], p->kick_quiet ? -1 : code);
+        end_session(n, p->kick_quiet           ? bye_str[code]
+                       : code == NXN_BYE_FLOOD ? "host_flood"
+                       : code == NXN_BYE_BAD   ? "host_bad_packets"
+                                               : bye_str[code],
+                    p->kick_quiet ? -1 : code);
         return;
     }
     if (!p->kick_quiet)
@@ -1178,7 +1182,7 @@ static void drop_peer(nx_net *n, nxn_peer *p, int code)
     if (n->state != NX_NET_HOSTING)
         return;
     body[0] = (uint8_t)id;
-    body[1] = c;
+    body[1] = code == NXN_BYE_MAP ? NXN_BYE_LEFT : c;
     nxn_queue_all(n, NXN_R_SYS, 0, NXN_SYS_LEAVE, body, 2, NXN_Q_REL | NXN_Q_FORCE);
 }
 

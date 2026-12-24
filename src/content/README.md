@@ -25,7 +25,7 @@ Every buffer is capped at 128 MiB before inspection. Parsers consume checked sli
 | mdv4 | Tag, terminated names, per-mesh counts, ordered bounds, index range, vertices inside the bounds, collision-grid budget, exact end of file. |
 | pbin | Tag for either frame layout, terminated names, 1–4,096 frames per path, finite transforms, exact end of file. |
 | surf, zone, xfnt, xms | UTF-8, XML structure, balanced named tags, quoted attributes, one root, optional BOM, limited XML declaration, comments and CDATA, depth/element limits. |
-| surf | `start` and `num` in plain digits; no surface past the triangle cap; no two surfaces share a triangle (`map.rs`). |
+| surf | `start` and `num` in plain digits; no surface past the triangle cap; no two surfaces share a triangle; no name with a component `..` (`map.rs`). |
 | txt, gd, luau | Strict UTF-8, no NUL; gd also limited to 256 KiB. Format-specific gameplay and Luau parsing remain in their own lanes. |
 | mdx4 | Exact length, index range, finite positions. `map.mdx4` also needs ordered bounds that hold every vertex, and its triangles stay within the collision work budget. |
 | xskb | Tag, exact length, parents before children, bone numbers and weights of each skin vertex, finite numbers, unit rotations. |
@@ -56,14 +56,15 @@ The remaining allowlisted commands (`SETMSKIN`, `SETANIM`, `SETMUZZLEID`, `SETMU
 
 `mover.script` is the exception. It takes one `func "setMover"` block, and in it only five-argument `SETMSKIN` lines whose names, slot and triangle range are checked as described in [VFS](../../docs/spec/vfs.md#mover-scripts).
 
-`nx_content_zone` is the same kind of filter for `map.zone` (`map.rs`). It edits the caller's copy: a row that the game cannot take gets `_` for every letter of its `spec` and `type`, and the game skips it. Both are needed: the game counts `vis` rows by their `type` alone. The length does not change and each such row is logged. These are a `conveyor` whose name is not a mesh of the mover file, every `vis` row of a file with over 512 of them, and each `sandbox` row that takes their total area above 16,384 × 16,384 units. A refused file would leave the player in a level without a start.
+`nx_content_zone` is the same kind of filter for `map.zone` (`map.rs`). It edits the caller's copy: a row that the game cannot take gets `_` for every letter of its `spec` and `type`, and the game skips it. Both are needed: the game counts `vis` rows by their `type` alone. The length does not change and each such row is logged. These are a `conveyor` whose name is not a mesh of the mover file, every `vis` row of a file with over 512 of them, each `sandbox` row that takes their total area above 16,384 × 16,384 units, and every row with a component `..` in one of its values. A refused file would leave the player in a level without a start.
 
 The filter checks the map's namespace, not its actual registry membership; the campaign registry is responsible for validating declared map existence.
 
 ## Status
 
 - The native C tests and the Win32 test executable both link the Rust content implementation through the public header.
-- Open: a skeleton, its animation and its mesh are checked one by one, not against each other. Non-campaign commands outside mover scripts reach the interpreter with arbitrary tokenized arguments. Refine per-parser checks during the security audit. No assertion is made about the safety of the downstream decoder or interpreter beyond the documented checks.
+- `nx_content_bones` compares a skeleton with its animation: the game follows the animation past the end of a shorter skeleton. A mesh with another number of vertices than its skeleton is harmless, the game takes the smaller number.
+- Open: non-campaign commands outside mover scripts reach the interpreter with arbitrary tokenized arguments. Refine per-parser checks during the security audit. No assertion is made about the safety of the downstream decoder or interpreter beyond the documented checks.
 
 The C and Rust tests cover cap boundaries, every strict fixture prefix and 20,000 seeded mutations per extension. The Rust suite checks the ordered return codes against per-extension fingerprints, using the xorshift seed 123456789. Text and size-only formats may accept valid truncated prefixes. The native C test uses the linker's malloc wrapper to exercise allocation failure.
 

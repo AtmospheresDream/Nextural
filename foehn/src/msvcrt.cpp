@@ -48,7 +48,11 @@ static int crt_fputc(int c, void *f) { return fputc(c, stream(f)); }
 static int crt_fputs(const char *s, void *f) { return fputs(s, stream(f)); }
 static size_t crt_fread(void *p, size_t size, size_t n, void *f) { return fread(p, size, n, stream(f)); }
 static size_t crt_fwrite(const void *p, size_t size, size_t n, void *f) { return fwrite(p, size, n, stream(f)); }
-static int crt__fileno(void *f) { return fileno(stream(f)); }
+static int crt__fileno(void *f)
+{
+	FILE *s = stream(f);
+	return s == stdout ? STDOUT_FILENO : s == stderr ? STDERR_FILENO : fileno(s);
+}
 
 static const char *plain_mode(const char *in, char *out)
 {

@@ -80,6 +80,7 @@ typedef struct nx_used {
 typedef void (*nx_use_sink)(const nx_used *use);
 void nx_engine_watch_use(int (*want)(const char *kind), nx_use_sink sink_fn);
 int nx_engine_use(nx_game_ent ent, uint32_t who);
+int nx_engine_param(nx_game_ent ent, char out[65]);
 
 typedef struct nx_lift {
     float frame;

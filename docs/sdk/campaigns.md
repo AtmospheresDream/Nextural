@@ -36,7 +36,22 @@ The game plays the maps in the order of the list. To branch, call `world.set_nex
 
 Put `endless = 1` into a `[campaign]` section, and the loader makes the maps itself while the game runs. Give the campaign one episode with one map, for example `maps = floor ending`. This map needs no folder: it is the entrance. **New** picks a random seed and starts at floor 1, each exit leads one floor down, and the last floor, 999,999, leads back to the first.
 
-A floor's map ID is the seed as eight hex digits, `_` and the number, for example `89abcdef_12`, and the game knows it as `bottomless__89abcdef_12`. The same ID always gives the same floor, so saves need nothing else, and `map_start` hands it to your script. The title in the save list is the entrance's title and the number. A script cannot choose the seed. If a floor cannot be made, the player gets the next one and a message, and `mods/loader.log` says why. [Bottomless](../../examples/bottomless) is the whole of such a mod.
+A floor's map ID is the seed as eight hex digits, `_` and the number, for example `89abcdef_12`, and the game knows it as `bottomless__89abcdef_12`. The same ID always gives the same floor in one version of Nextural, and `map_start` hands it to your script. A newer version may build that floor differently: then a save from it starts the floor from its beginning, with the weapons that the player had, and says so. The title in the save list is the entrance's title and the number. Two players who go down together need the same version of Nextural. If they have different ones, the session ends when the host enters a floor, and the screen says why. A script cannot choose the seed. If a floor cannot be made, the player gets the next one and a message, and `mods/loader.log` says why. After eight failures in a row the game shows its MAP NOT FOUND screen with a line that sends the player to the menu. [Bottomless](../../examples/bottomless) is the whole of such a mod.
+
+## Update a mod without losing saves
+
+A save belongs to the exact files of the mods it was made with, so after an update the loader refuses it. Name the older versions in `mod.txt` when their saves still fit:
+
+```ini
+version = 1.0.1
+saves_from = 1.0.0
+```
+
+A save holds the monsters, things, doors and lifts with their places, and the stores of the scripts. Rooms, light, textures, sounds, scripts and gameplay data come from the new version. So name a version only if a player can go on from any point of it: the maps have the same IDs, floors and walls are where they were, the doors and lifts are the same ones, and your script can read what the old one stored. New colours, light, sounds and repaired scripts are fine. After moving a wall or a door, leave the version out, or a player may stand inside the wall.
+
+- Raise `version` with every release. A save made with other files of the same version is always refused.
+- The key speaks only for your mod. If another mod was added, removed or updated too, the save is refused as before, unless that mod names its older version as well.
+- Nextural 1.0.0 loads a mod with this key, warns about an unknown key and refuses the older saves.
 
 ## Find saves
 

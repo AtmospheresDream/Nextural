@@ -1,4 +1,5 @@
 #include "nx_state.h"
+#include "../luau/nx_luau.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -7,6 +8,7 @@ typedef struct {
     int at_start;
 } check_context;
 static int preflight;
+uint64_t nx_start_check_us = 3000000;
 
 static void rejected_line(void *ctx, uint64_t line, nx_content_err why)
 {
@@ -43,6 +45,11 @@ int nx_checked_read(const nx_vfs_entry *e, size_t max, unsigned char **buf, size
         refused(m, e, nx_vfs_strerror(v));
         return 0;
     }
+    if (!preflight && !e->loader_only && !nx_picture_fits(e->vpath, nx_content_picture(*buf, *len))) {
+        free(*buf);
+        *buf = NULL;
+        return 0;
+    }
     c = nx_content_check(e->src, strlen(e->src), *buf, *len, m->folder, &script, rejected_line,
                          &check);
     if (c || script.data) {
@@ -77,9 +84,15 @@ int nx_mod_read(void *ctx, int slot, const char *path, size_t max, unsigned char
 static int init(nx_ctx *ctx)
 {
     size_t n = nx_vfs_index_count(nx.index);
+    uint64_t *took = calloc(nx.set.enabled_count + 1, sizeof *took), spent = 0, before = nx_luau_clock_us();
+    unsigned later = 0;
+    int slowest = 0;
     (void)ctx;
     nx.admitted = calloc(n + 1, 1);
-    if (!nx.admitted) {
+    if (!nx.admitted || !took) {
+        free(took);
+        free(nx.admitted);
+        nx.admitted = NULL;
         for (size_t i = 0; i < nx.set.enabled_count; ++i)
             nx_stop_mod(nx_slot((int)i), "content filter unavailable");
         return -1;
@@ -91,10 +104,25 @@ static int init(nx_ctx *ctx)
         size_t len;
         if (e->loader_only)
             continue;
+        if (spent >= nx_start_check_us) {
+            nx.admitted[i] = 1;
+            ++later;
+            continue;
+        }
         nx.admitted[i] = (unsigned char)nx_checked_read(e, SIZE_MAX, &bytes, &len);
         free(bytes);
+        uint64_t now = nx_luau_clock_us();
+        spent += now - before;
+        took[e->slot] += now - before;
+        before = now;
+        if (took[e->slot] > took[slowest])
+            slowest = e->slot;
     }
     preflight = 0;
+    if (later)
+        nx_log("%s: its files take long to check, so %u files of mods are checked only when the game uses them",
+               nx_slot(slowest) ? nx_slot(slowest)->folder : "mods", later);
+    free(took);
     return 0;
 }
 

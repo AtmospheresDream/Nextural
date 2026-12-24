@@ -4,7 +4,7 @@
 
 #define SDL_CALLS(X) \
 	X(Init) X(GetError) X(PollEvent) X(CreateWindow) X(DestroyWindow) X(ShowWindow) X(HideWindow) X(SetWindowTitle) \
-	X(SetWindowSize) X(SetWindowPosition) X(GetWindowSize) X(GetWindowPosition) X(GetCurrentDisplayMode) \
+	X(SetWindowSize) X(SetWindowPosition) X(GetWindowSize) X(GetWindowPosition) X(GetCurrentDisplayMode) X(GetDisplayBounds) \
 	X(MinimizeWindow) X(MaximizeWindow) X(RestoreWindow) X(SetWindowFullscreen) X(SetWindowBordered) X(SetWindowResizable) \
 	X(SetWindowMinimumSize) X(GetWindowDisplayIndex) \
 	X(WarpMouseInWindow) X(SetRelativeMouseMode) X(ShowCursor) \
@@ -37,3 +37,5 @@ extern Window *main_window;
 static inline uintptr_t pack(int x, int y) { return (y & 0xFFFF) << 16 | (x & 0xFFFF); }
 
 void tell_size(Window *w);
+void main_screen(int *x, int *y);
+void window_corner(Window *w, int *x, int *y);

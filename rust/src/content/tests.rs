@@ -851,6 +851,30 @@ fn level_mesh_work() {
 }
 
 #[test]
+fn bones_that_fit() {
+    use super::binary::bones_fit;
+    let with = |mut file: Vec<u8>, bones: u32| {
+        if let Some(count) = file.get_mut(12..16) {
+            count.copy_from_slice(&bones.to_le_bytes());
+        }
+        file
+    };
+    for (held, moved, wanted) in [
+        (2, 1, Ok(())),
+        (2, 2, Ok(())),
+        (2, 3, Err(Error::Bones)),
+        (2, u32::MAX, Err(Error::Bones)),
+    ] {
+        assert_eq!(
+            bones_fit(&with(skeleton(), held), &with(animation(), moved)),
+            wanted
+        );
+    }
+    assert_eq!(bones_fit(b"short", &animation()), Err(Error::Frame));
+    assert_eq!(bones_fit(&skeleton(), b""), Err(Error::Frame));
+}
+
+#[test]
 fn surface_ranges() {
     let surf = |rows: &str| trial(b"map.surf", format!("<vecsurf>{rows}</vecsurf>").as_bytes());
     for good in [
@@ -876,6 +900,23 @@ fn surface_ranges() {
     ] {
         assert_eq!(surf(bad), Err(Error::Surface), "{bad}");
     }
+    assert_eq!(surf("<mesh skin='a..b/c...d' num='1'/>"), Ok(()));
+    for name in ["../mods/x/a", "a\\..\\b", "a/..", ".."] {
+        let row = format!("<mesh num='1'/><mesh skin='{name}' start='1' num='1'/>");
+        assert_eq!(surf(&row), Err(Error::Outside), "{name}");
+    }
+}
+
+#[test]
+fn zones_that_lead_out() {
+    let rows = "<zone spec='zone' type='vis' wname='a..b'/>\n<zone\n wname='../../mods/x/song' spec='zone' type='vis'/>\n<zone wname='..'/>\n";
+    let out = [(4, Error::Outside), (5, Error::Outside)];
+    let whole = format!("<vecsurf>\n{rows}</vecsurf>");
+    let found = super::map::unsafe_rows(whole.as_bytes(), &[]).unwrap_or_default();
+    assert_eq!(
+        found.iter().map(|row| (row.0, row.2)).collect::<Vec<_>>(),
+        out
+    );
 }
 
 fn rows_out(rows: &str, meshes: &[u8]) -> Vec<(u64, Error)> {
@@ -887,7 +928,10 @@ fn rows_out(rows: &str, meshes: &[u8]) -> Vec<(u64, Error)> {
         let words = words.clone().map(|word| data.get(word));
         assert!(matches!(
             words,
-            [Some("vis" | "sandbox" | "conveyor"), Some("zone" | "mover")]
+            [
+                Some("vis" | "sandbox" | "conveyor" | "zonedebris"),
+                Some("zone" | "mover")
+            ]
         ));
     }
     found
@@ -942,6 +986,40 @@ fn sandbox_area() {
     assert_eq!(rows_out(&half.repeat(2), &[]), []);
     let out = [(4, Error::Zone), (5, Error::Zone)];
     assert_eq!(rows_out(&half.repeat(4), &[]), out);
+}
+
+#[test]
+fn debris_pieces() {
+    let pieces = |values: &[&str]| {
+        let rows: String = values
+            .iter()
+            .map(|value| format!("<zone spec='zone' type='zonedebris' {value}/>\n"))
+            .collect();
+        rows_out(&rows, &[])
+    };
+    let out =
+        |lines: &[u64]| -> Vec<_> { lines.iter().map(|line| (*line, Error::Debris)).collect() };
+    assert_eq!(pieces(&["", "value='0'", "value='1000'"]), []);
+    assert_eq!(
+        pieces(&["value='600'", "value='401'", "value='400'", "value='1'"]),
+        out(&[3, 5])
+    );
+    for bad in [
+        "1001",
+        "4294967295",
+        "4294967297",
+        "99999999999",
+        "-1",
+        "+9",
+        " 9",
+        "1e3",
+        "9.5",
+        "0x9",
+        "&amp;9",
+        "",
+    ] {
+        assert_eq!(pieces(&[&format!("value='{bad}'")]), out(&[2]), "{bad}");
+    }
 }
 
 #[test]

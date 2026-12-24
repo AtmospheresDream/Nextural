@@ -27,10 +27,10 @@ const USAGE: &str = "nextural-mcp: tools for making Zortch mods, over the Model 
 
 It speaks JSON-RPC on standard input and output. An MCP client starts it.
 
-  --game DIR     the folder that holds Zortch.exe (default: found from where this program is)
+  --game DIR     the folder that holds Zortch.exe (default: the one this program lies in)
   --work DIR     where mods are made (default: nextural-mods in your home folder)
   --check FILE   the nextural-check program (default: beside this program)
-  --foehn FILE   the Foehn host (default: beside this program, in the game, then on PATH)
+  --foehn FILE   the Foehn host (default: beside this program, then on PATH)
   --wine FILE    the Wine program (default: on PATH, when there is no Foehn)
   --prefix DIR   the Wine folder (default: WINEPREFIX, then .wine in the work folder)
   --loading N    seconds the game may take to start and load a map (default: 180)

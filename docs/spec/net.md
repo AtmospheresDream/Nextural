@@ -54,6 +54,8 @@ Events (luau-api.md):
 | `net_join` | `peer: PeerId, name: string` |
 | `net_leave` | `peer: PeerId, reason: string` |
 
+A joiner's `net_session_end` gets `flood` or `bad_packets` when the host threw this player out, and `host_flood` or `host_bad_packets` when this player's own game hung up because the host broke the same limits.
+
 ## Field encoding
 
 | Type | Wire form | Check on receive |
@@ -193,7 +195,9 @@ System records (kind 5) carry map changes, seeds and peer list updates, and come
 
 ### Map changes
 
-The host's map decides everyone's map. When the host loads a map, it increments the map epoch, sends the map name and new seed in a reliable system record, and clients load that map through the game's map-load call (hook-points.md `map.load_named`). The name must be a base map or a map of the shared mod set; anything else ends the session on the client.
+The host's map decides everyone's map. When the host loads a map, it increments the map epoch, sends the map name and new seed in a reliable system record, and clients load that map through the game's map-load call (hook-points.md `map.load_named`). The name must be a base map or a map of the shared mod set; anything else ends the session on the client. The client's BYE then carries the reason `map`. The host hands it to its own scripts and names the cause on screen, and tells the other players only that this one left.
+
+A floor of an endless campaign is made by each player's own loader, and another version of Nextural may make another floor from the same seed and number. Its name therefore travels with a mark, `.` and the version of Nextural, for example `bottomless__89abcdef_12.1.0.1`. A client follows only if the mark is, byte for byte, that of its own version. It takes the mark off before it uses the name and never shows it. Version 1.0.0 sends no mark and does not know a name with one, so the session ends on whichever side is the client. The mark is not a hash of the floor, because the last digits of a texture position differ between the maths libraries of two systems. All other maps travel without a mark, so different versions still play them together.
 
 The low three bits of the map seed carry the host's difficulty, 0 to 5 or 7. The value 6 means unknown, and the joiner then keeps its own. A joiner on the title screen, or one whose running difficulty differs, enters the map through the game's own `episode.start` with that difficulty. That call ends the title demo, which would otherwise go on steering the player. A joiner already in a map at the same difficulty gets the new map name and `game.state` -3, as in a normal level change.
 
@@ -223,9 +227,13 @@ Rules on receive:
 - A `use` must name a kind from a fixed list and match an object of the receiver's own map within 8 units of its start position. The host checks this before it passes the use on or remembers it, and uses the start position of its own object from then on. 24 per sender per second are taken, at most 24 of one sender wait at a time, and one runs per step.
 - The host remembers up to 1,024 uses of the round, at most 4 of one object, and repeats them to a player who joins late or restarts. Repeating trigger boxes are left out. When the same object is used a fifth time, two older ones are dropped, so a switch with two positions still ends up in the right one. Uses beyond 1,024 go only to the players who are there.
 - The kinds for `use` are `xSwitch`, `xSwitchUse`, `xActivator`, `xNumPad`, `xLiftCall`, `xTargButton`, `xPathButton`, `xPathUse`, `xDoorUse`, `xDoorUseStay`, `xTrig` and `xTrigMulti`, and for keys `xItem`, `xWalkItem`, `xFixedItem` and `xKeyCard`. These are the names the running game gives its objects. `world.find("*")` shows them to any script.
-- A `ride` moves only a lift, key door or use door that exists at that place in the receiver's own map. A door that follows another player's game is not reported back until it has closed, unless its own player opens it again. Otherwise two players beside one door would keep opening it for each other.
+- A `ride` moves only a lift, key door or use door that exists at that place in the receiver's own map. The host passes on only such a `ride`, and at most 12 a second for each sender, so that nobody can use up the share of `people` and `beasts`. A door that follows another player's game is not reported back until it has closed, unless its own player opens it again. Otherwise two players beside one door would keep opening it for each other.
 
 A client's game still runs its own monsters' animation and shots at the local player. The host decides position, health, target and death. The body of another player is an ordinary `xFemBrute` that is kept asleep, cannot die and is moved every step.
+
+A client pairs each monster of its own map with the nearest introduced monster of the same kind whose start is within 96 units, and a boss at any distance. The two starts differ a little: a map puts most monsters above the floor, some set off at once, and each game notes the place when it first sees the monster. Only after `ready` and 30 more steps does the client make a monster it still lacks, or take one away that the host does not have. Pairing matters because a monster the client makes itself carries no tag: a `toastcounter` in that game no longer counts it, and what opens when all monsters are dead would open too early.
+
+Timed triggers run in each game by themselves. When a client restarts, the remembered uses are repeated at that moment, so a timer that one of them starts ends later in his game than in the others, by the time that has passed since the first use.
 
 ### Timeouts
 

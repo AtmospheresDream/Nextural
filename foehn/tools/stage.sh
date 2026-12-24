@@ -44,7 +44,7 @@ start_game() {
 }
 
 play_game() {
-	local host=$OUT/host i
+	local host=$HERE/build/host${DISPLAY#:} i
 	mkdir -p "$host/tools" "$host/build" "$OUT/state/foehn"
 	cp "$HERE/tools/play" "$host/tools/" && cp "$HERE/build/foehn-test" "$host/build/foehn" || exit 1
 	LOG=$OUT/state/foehn/last.log MARK=1

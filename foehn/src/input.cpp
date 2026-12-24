@@ -236,7 +236,7 @@ static DWORD API GetRawInputData(uintptr_t raw, DWORD, void *out, DWORD *size, D
 static int API GetCursorPos(int *p)
 {
 	int x = 0, y = 0;
-	if (main_window) sdl.GetWindowPosition(main_window->sdl, &x, &y);
+	if (main_window) window_corner(main_window, &x, &y);
 	p[0] = x + cursor_x;
 	p[1] = y + cursor_y;
 	return 1;
@@ -245,7 +245,7 @@ static int API GetCursorPos(int *p)
 static int API ScreenToClient(Window *w, int *p)
 {
 	int x, y;
-	sdl.GetWindowPosition(w->sdl, &x, &y);
+	window_corner(w, &x, &y);
 	p[0] -= x;
 	p[1] -= y;
 	return 1;

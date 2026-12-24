@@ -547,7 +547,7 @@ static uint32_t check_color(lua_State *L, int arg)
     double c = check_finite(L, arg);
     if (c < 0.0 || c > 4294967295.0 || c != floor(c))
         luaL_argerrorL(L, arg, "colour must be an integer 0x00000000-0xFFFFFFFF");
-    if (c <= 0xFFFFFF && ((uint32_t)c & 255) != 255) {
+    if ((c == 0.0 || c > 255.0) && c <= 0xFFFFFF && ((uint32_t)c & 255) != 255) {
         char text[160];
         snprintf(text, sizeof text,
                  "colour 0x%06X is read as 0x%08X, which is %u%% opaque: colours need eight digits, "

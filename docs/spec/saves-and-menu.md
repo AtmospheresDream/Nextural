@@ -43,6 +43,7 @@ Every slot save written while tainted gets two loader files next to it:
   mod = ember_station 1.0.0
   ```
 
+  A save on a floor of an endless campaign also has `floor = <64 hex characters>`, the SHA-256 of the names and contents of the floor's files without the baked light.
 - `slotN.mst`, the Luau store snapshot of every mod with a store, in the store format below with one block per mod.
 - `slotN.gdb`, the gamedata skill baseline for the slot, written by the gamedata module. See [gamedata](gamedata.md).
 
@@ -51,6 +52,8 @@ All are written to a temporary name and renamed into place after the game's save
 Loading a slot:
 
 - If `slotN.mod` is missing or unreadable, or its `modset` differs from the running mod-set hash, the load is refused. The message starts with "Mods changed since this save:" and names the mods that are missing or additional, taken from the `mod` lines, or says that the file has no record or that only files differ. It stands on the page where the player chose the slot, on the game's own Load page and in `loader.log`. `allow_hash_mismatch = 1` in `active.txt` turns the refusal into a warning.
+- The load is not refused when every difference between the `mod` lines and the running mods is another version of a mod that names the saved version in its `saves_from`. A mod speaks for itself only. The save, the stores and the gameplay baseline then go through the same checks as in any other load. The old mod-set hash cannot be checked in this case, so a change in the files of another mod whose version stayed the same goes unnoticed. If the versions are the same and only files differ, `saves_from` does not help.
+- A save of an endless campaign is not refused either when the campaign's own mod has another version. If `floor` in `slotN.mod` is missing or is not the hash of the floor that the loader makes now, the player keeps his weapons and starts that floor from its beginning, with the message "This floor has changed since you saved, so it starts from the beginning."
 - When the game has loaded the saved map, and before scripts get `map_start`, look up each mod in `slotN.mst`. A valid block replaces that mod's current store. A missing block means an empty store. If the block is present but corrupt, keep the current store and log a warning for that mod. Other mods can still load their valid blocks.
 - If the snapshot framing is corrupt, block membership cannot be established. Keep the current stores and log a warning.
 - Fire `load(slot)` after the load has succeeded, which is after `map_start`.
@@ -90,7 +93,7 @@ value:
 
 A `.mst` file is a sequence of blocks: `u8 idlen, id, u32 bodylen, body`, where body is one store in the format above.
 
-Reading validates every length against the bytes left before using it. A missing `store.dat` starts the mod with an empty store. If an existing `store.dat` fails to decode, log a warning, start the mod with an empty store and rename the original to `store.dat.bad`, replacing any older backup of that name. If the rename fails, report the failure and suspend writes to this store path until the original has been preserved.
+Reading validates every length against the bytes left before using it. A missing `store.dat` starts the mod with an empty store. If a `store.dat` is there but cannot be opened or read, for example because another program holds it or its rights changed, log a warning, start the mod with an empty store and do not write this store until it is loaded again: the file on disk is the only copy. If an existing `store.dat` fails to decode, log a warning, start the mod with an empty store and rename the original to `store.dat.bad`, replacing any older backup of that name. If the rename fails, report the failure and suspend writes to this store path until the original has been preserved.
 
 ## The MODS menu
 

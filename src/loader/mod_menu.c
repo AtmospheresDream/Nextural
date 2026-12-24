@@ -130,6 +130,8 @@ static int block(int x, int y, int width, int lines, const char *text)
 
 static void paragraph(int y, int lines, const char *text) { block(20, y, 600, lines, text); }
 
+void nx_show_text(const char *s) { paragraph(240, 3, s); }
+
 static void label(int y, const char *fmt, ...)
 {
     char text[513];

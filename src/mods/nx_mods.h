@@ -17,6 +17,7 @@ extern "C" {
 #define NX_MODS_MAPS_PER_EPISODE 64
 #define NX_MODS_DISCOVERY_MAX 256
 #define NX_MODS_GAMEDATA_MAX 16
+#define NX_MODS_SAVES_FROM_MAX 16
 #define NX_MOD_BASE_FILE 1u
 #define NX_MOD_BASE_MAP 2u
 #define NX_MOD_BASE_KEPT 4u
@@ -72,6 +73,8 @@ typedef struct {
     int script_required;
     nx_mod_path script, gamedata[NX_MODS_GAMEDATA_MAX];
     size_t gamedata_count;
+    nx_mod_version saves_from[NX_MODS_SAVES_FROM_MAX];
+    size_t saves_from_count;
     nx_mod_dependency *requires;
     size_t requires_count;
     nx_mod_id *load_after, *conflicts;

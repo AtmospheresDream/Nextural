@@ -442,15 +442,21 @@ impl Walk {
             .collect()
     }
 
-    fn begun(mut self, map: &Map) -> Self {
-        let walk = &mut self;
-        if let Some(start) = map.start() {
-            walk.start = walk.under(start.at, 32.0);
-        }
+    pub fn placed(map: &Map) -> Self {
+        Self::new(map).starting(map)
+    }
+
+    fn starting(mut self, map: &Map) -> Self {
+        self.start = map.start().and_then(|start| self.under(start.at, 32.0));
+        self
+    }
+
+    fn begun(self, map: &Map) -> Self {
+        let mut walk = self.starting(map);
         if let Some(node) = walk.start {
             walk.explore(map, node, &Rule::default());
         }
-        self
+        walk
     }
 
     pub fn reached(&self) -> impl Iterator<Item = usize> {
@@ -521,7 +527,18 @@ impl Walk {
                 let p = self.at(i);
                 length(sub([p[0], p[1] + EYE, p[2]], at)) <= USE + CELL
             });
-            found
+            let seeing = |&i: &usize| {
+                let p = self.at(i);
+                let eye = [
+                    p[0],
+                    p[1] + EYE.min((self.nodes[i].roof - p[1]) * 0.9),
+                    p[2],
+                ];
+                let near = [0, 1, 2].map(|k| eye[k] + (at[k] - eye[k]) * 0.9);
+                self.field.ray(eye, near).is_none() || self.sees(i, (at, at))
+            };
+            let seen: Vec<usize> = found.iter().copied().filter(seeing).collect();
+            if seen.is_empty() { found } else { seen }
         };
         found.into_iter().collect()
     }

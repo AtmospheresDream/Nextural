@@ -17,7 +17,7 @@ static inline int nx_finite(double d)
 
 #define NX_TAG_ENT 1
 
-enum { NX_UNKNOWN_NAMES = 16, NX_MEM_SHARED = 2, NX_BULK_ALLOC = 4096, NX_COMPARE_STEP = 65536 };
+enum { NX_UNKNOWN_NAMES = 16, NX_MEM_SHARED = 2, NX_BULK_ALLOC = 4096, NX_COMPARE_STEP = 65536, NX_COMPARE_CALL = 64 };
 
 #define NX_OWN_BUDGET                                                                          \
     (1u << NX_EV_MAP_START | 1u << NX_EV_MAP_END | 1u << NX_EV_UI_DRAW | 1u << NX_EV_SAVE |    \
@@ -32,7 +32,8 @@ enum {
     NX_WARN_QUEUE = 32u,
     NX_WARN_NO_MAP = 64u,
     NX_WARN_COLOR = 128u,
-    NX_WARN_BUDGET = 256u
+    NX_WARN_BUDGET = 256u,
+    NX_WARN_REMOTE = 512u
 };
 
 typedef struct nx_store_entry {
@@ -105,6 +106,8 @@ typedef struct nx_mod {
     unsigned nstrikes;
     uint64_t errors[NX_LUAU_ERRORS];
     unsigned nerrors;
+    uint64_t remote_errors[NX_LUAU_ERRORS];
+    unsigned nremote_errors;
     char failed[48];
     uint64_t msgs[NX_LUAU_UI_MESSAGES_PER_S];
     unsigned nmsgs;

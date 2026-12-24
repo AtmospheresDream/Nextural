@@ -205,14 +205,31 @@ static ssize_t show(int fd, const char *s, size_t n)
 	return write(fd, clean, n);
 }
 
+static ssize_t show_line(void *fd, const char *s, size_t n)
+{
+	for (size_t done = 0; done < n;) {
+		ssize_t r = show((intptr_t)fd, s + done, n - done);
+		if (r < 0) break;
+		done += r;
+	}
+	return n;
+}
+
+void clean_output()
+{
+	static const cookie_io_functions_t to = {nullptr, show_line, nullptr, nullptr};
+	if (FILE *f = fopencookie((void *)STDOUT_FILENO, "w", to)) setvbuf(stdout = f, nullptr, _IOLBF, 0);
+	if (FILE *f = fopencookie((void *)STDERR_FILENO, "w", to)) setvbuf(stderr = f, nullptr, _IONBF, 0);
+}
+
 static int API WriteFile(HANDLE h, const void *buf, DWORD n, DWORD *put, void *)
 {
 	DWORD done = 0;
 	int fd = to_fd(h);
-	bool terminal = isatty(fd);
+	bool read_by_people = fd == STDOUT_FILENO || fd == STDERR_FILENO || isatty(fd);
 	while (done < n) {
 		const char *s = (const char *)buf + done;
-		ssize_t r = terminal ? show(fd, s, n - done) : write(fd, s, n - done);
+		ssize_t r = read_by_people ? show(fd, s, n - done) : write(fd, s, n - done);
 		if (r < 0) break;
 		done += r;
 	}

@@ -189,6 +189,13 @@ static int define(lua_State *L, int rpc)
     size_t len, i, j;
     const char *name = luaL_checklstring(L, 1, &len);
     nx_net_schema sc;
+    int reliable = rpc;
+    if (!rpc && !lua_isnoneornil(L, 3)) {
+        luaL_checktype(L, 3, LUA_TTABLE);
+        lua_getfield(L, 3, "reliable");
+        reliable = lua_toboolean(L, -1);
+        lua_pop(L, 1);
+    }
     if (!m->in_main)
         luaL_errorL(L, "net.define works only in the main chunk");
     if (!name_ok(name, len))
@@ -230,13 +237,7 @@ static int define(lua_State *L, int rpc)
             sc.fields[j - 1] = tmp;
         }
     sc.rpc = rpc;
-    sc.reliable = rpc;
-    if (!rpc && !lua_isnoneornil(L, 3)) {
-        luaL_checktype(L, 3, LUA_TTABLE);
-        lua_getfield(L, 3, "reliable");
-        sc.reliable = lua_toboolean(L, -1);
-        lua_pop(L, 1);
-    }
+    sc.reliable = reliable;
     m->schemas[m->nschemas] = sc;
     if (m->h->has_net && NETAPI(m)->define &&
         !NETAPI(m)->define(NETAPI(m)->ctx, m->index, (int)m->nschemas, &sc))
@@ -559,6 +560,8 @@ void nx_luau_net_frame(nx_luau *h)
     for (size_t i = 0; h && i < h->nmods; i++) {
         nx_mod *m = &h->mods[i];
         m->net_used = m->net_used > NX_LUAU_TICK_BUDGET_US ? m->net_used - NX_LUAU_TICK_BUDGET_US : 0;
+        if (!h->in_tick)
+            m->used = 0;
     }
 }
 

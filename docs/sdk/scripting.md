@@ -68,7 +68,7 @@ on("map_start", function(map)
 end)
 ```
 
-Every edit to a file of your mod locks the saves you made before it: they are refused with “Mods changed since this save”. To load your older test saves anyway, set `allow_hash_mismatch = 1` in `mods/active.txt`. Your players meet the same refusal after an update of your mod, so say in the update that a running game should be finished first.
+Every edit to a file of your mod locks the saves you made before it: they are refused with “Mods changed since this save”. To load your older test saves anyway, set `allow_hash_mismatch = 1` in `mods/active.txt`. Your players meet the same refusal after an update of your mod, unless the update [names the older version](campaigns.md#update-a-mod-without-losing-saves).
 
 Quick saves count as saves. A death also restarts the map, with `map_end(map, "death")` before the new `map_start`, and leaves the stores as they are.
 
@@ -148,7 +148,7 @@ In a session each player has his own things, so a script that wants to give some
 
 ## Keep state between maps
 
-Store booleans, finite numbers, strings or flat tables. Table keys may be numbers or strings. Values in a table must be scalars. Tables may contain 256 entries. Top-level keys are 1–64 bytes. Limits are 16 KiB per serialised value, 256 KiB per mod per context and 4,096 entries per store file. Check the success result of `store.set`. On failure the second result explains why and the old value survives. `get` returns a copy of a table. Call `set` to write it back.
+Store booleans, finite numbers, strings or flat tables. Table keys may be numbers or strings. Values in a table must be scalars. Tables may contain 256 entries. Top-level keys are 1–64 bytes of text without a zero byte, so turn a number into a key with `tostring`, not with `string.pack`. Limits are 16 KiB per serialised value, 256 KiB per mod per context and 4,096 entries per store file. Check the success result of `store.set`. On failure the second result explains why and the old value survives. `get` returns a copy of a table. Call `set` to write it back.
 
 Campaign-scope stores live in `modsaves/<mod_id>/<campaign>/store.dat`. **New** starts the campaign with an empty one. Global stores live in `modsaves/<mod_id>/store.dat`, and **New** leaves them alone. The loader writes at map end, after save and at exit. Loading a slot restores its snapshot before `map_start`. A missing block gives that mod an empty store.
 
@@ -159,7 +159,7 @@ Campaign-scope stores live in `modsaves/<mod_id>/<campaign>/store.dat`. **New** 
 | Main chunk and all its imports, 200 ms | Overrun or main-chunk failure stops the script immediately. |
 | All handlers of one tick together, 2 ms. All handlers of one other event or frame, such as `ui_draw`, 20 ms | An overrun aborts the call. Three CPU strikes within 10 seconds stop the script. |
 | All handlers run by network messages in one frame, 2 ms | The mod's next messages wait for a later frame. No strike. |
-| 50 handler errors within 10 seconds | The loader stops the script for the session. |
+| 50 handler errors within 10 seconds | The loader stops the script for the session. Errors in handlers for messages, shared variables, `net_join` and `net_leave` do not count, and no more than 50 of them in 10 seconds are logged. |
 | Memory, 32 MiB default, 64 MiB maximum | Allocation past the cap stops the script, even inside `pcall`. All scripts together may use 128 MiB. If they need more, the script that holds the most is stopped. Only memory in use counts, not the caps, so any number of small scripts can run. |
 | One source file, 256 KiB. All source files of a mod, 2 MiB | `require` fails. A module that could not be read or compiled is not tried again. |
 | 2,000 API calls and 16 spawn calls per tick. 256 live mod-spawned entities | Calls over a limit return their failure value. The loader warns once per tick. |
@@ -168,4 +168,4 @@ The CPU budgets count only the time the script itself runs. Time taken by other 
 
 A stopped script receives no more calls until the game is restarted. The rest of the mod stays: the campaign is still in the menu, its saves load, and its files and gameplay numbers stay in use. The player is told which script stopped and why. If the campaign cannot be finished without its script, write `script_required = 1` in `mod.txt`, and the whole mod is switched off instead. Spawned entities remain and the last written store survives. Achievements stay blocked until exit.
 
-The sandbox provides Luau's string, table, math, UTF-8, bit, vector, buffer and coroutine libraries with restrictions. File access goes through the mod APIs. Native code, bytecode, OS and debug access, dynamic loaders and raw network access are unavailable. The only garbage-collection query is `collectgarbage("count")`. Randomness is seeded per mod and session. `math.randomseed` does nothing. Pattern subjects fit 4 KiB and patterns fit 256 bytes. A `string.rep` result fits 1 MiB, a `string.split` separator 256 bytes, and a string that is read as a number 1,023 bytes. See the [full sandbox environment](../spec/sandbox.md#environment).
+The sandbox provides Luau's string, table, math, UTF-8, bit, vector, buffer and coroutine libraries with restrictions. File access goes through the mod APIs. Native code, bytecode, OS and debug access, dynamic loaders and raw network access are unavailable. The only garbage-collection query is `collectgarbage("count")`. Randomness is seeded per mod and session. `math.randomseed` does nothing. `pairs` visits keys that are not part of a list in an order that differs from one start of the game to the next and between two players, so sort the keys when the order matters. Pattern subjects fit 4 KiB and patterns fit 256 bytes. A `string.rep` result fits 1 MiB, a `string.split` separator 256 bytes, and a string that is read as a number 1,023 bytes. See the [full sandbox environment](../spec/sandbox.md#environment).

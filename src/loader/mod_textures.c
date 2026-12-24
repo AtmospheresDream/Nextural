@@ -131,6 +131,10 @@ static unsigned replace(picture *loaded, size_t count, const char *path)
             if (!data)
                 break;
         }
+        uint64_t old = (uint64_t)from.width * (uint64_t)from.height * 4;
+        uint64_t now = (uint64_t)to.width * (uint64_t)to.height * 4;
+        if (now > old && !nx_picture_room(path, now - old, 1))
+            break;
         store(p->name, to.width, to.height, data);
         p->width = 0;
         ++hits;

@@ -144,16 +144,16 @@ $(LOADER_W32)/links.exe: tests/loader/links.c $(LOADER_W32)/rel/mod_files.o $$(L
 test-loader-wine: test-loader-links
 test-loader-links: $(LOADER_W32)/links.exe
 	@set -e; mkdir -p $(BUILD)/loader-links; d=$$(mktemp -d "$(abspath $(BUILD))/loader-links/XXXXXX"); cd "$$d"; \
-	    mkdir -p outside game/save game/mods/evil game/modsaves/evil/ember game/mods/folder game/mods/nowhere; \
-	    printf ORIGINAL | tee outside/victim.txt outside/store.dat game/mods/evil/target.txt > game/save/slot1.sav; \
-	    cd game/mods; \
+	    mkdir -p outside Игры/save Игры/mods/evil Игры/modsaves/evil/ember Игры/mods/folder Игры/mods/nowhere; \
+	    printf ORIGINAL | tee outside/victim.txt outside/store.dat Игры/mods/evil/target.txt > Игры/save/slot1.sav; \
+	    cd Игры/mods; \
 	    ln -s ../../../outside/victim.txt evil/log.txt; ln -s log.txt evil/chain.txt; \
 	    ln -s ../../../outside/made.txt evil/dangling.txt; ln -s ../../../outside/victim.txt evil/upper.TXT; \
 	    ln -s target.txt evil/inside.txt; ln -s ../../../outside folder/save; ln -s ../../../outside/made nowhere/save; \
 	    ln -s ../../outside whole; ln -s ../../outside/victim.txt bans.txt; ln -s ../../outside/victim.txt conflicts.log; \
 	    ln -s ../../../save/slot1.sav ../modsaves/evil/ember/slot1.sav; \
 	    ln -s ../../../../outside/made.txt ../modsaves/evil/ember/slot2.sav; cd ..; \
-	    env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID -u DISPLAY -u WAYLAND_DISPLAY WINEDEBUG=-all \
+	    env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID -u DISPLAY -u WAYLAND_DISPLAY LC_ALL=C.UTF-8 WINEDEBUG=-all \
 	    WINEPREFIX=$(abspath $(BUILD)/loader-links/prefix) WINEDLLOVERRIDES="mscoree,mshtml=" \
 	    timeout 300 nice -n 10 $(WINE) $(abspath $(LOADER_W32)/links.exe)
 

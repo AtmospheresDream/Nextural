@@ -7,6 +7,7 @@ use core::ops::Range;
 
 pub const VIS_MAX: usize = 512;
 const SAND_MAX: f32 = 16_384.0 * 16_384.0;
+const DEBRIS_MAX: u32 = 1000;
 
 fn value<'a>(row: &[Attribute<'a>], key: &[u8]) -> &'a [u8] {
     row.iter()
@@ -14,7 +15,7 @@ fn value<'a>(row: &[Attribute<'a>], key: &[u8]) -> &'a [u8] {
         .map_or(&[], |(_, value)| value)
 }
 
-fn index(row: &[Attribute<'_>], key: &[u8]) -> Option<u32> {
+fn count(row: &[Attribute<'_>], key: &[u8], most: u32) -> Option<u32> {
     let digits = value(row, key);
     if row.iter().all(|(name, _)| *name != key) {
         return Some(0);
@@ -23,19 +24,37 @@ fn index(row: &[Attribute<'_>], key: &[u8]) -> Option<u32> {
         return None;
     }
     let number: u32 = core::str::from_utf8(digits).ok()?.parse().ok()?;
-    (number <= TRIANGLES_MAX).then_some(number)
+    (number <= most).then_some(number)
+}
+
+fn index(row: &[Attribute<'_>], key: &[u8]) -> Option<u32> {
+    count(row, key, TRIANGLES_MAX)
+}
+
+fn leads_out(row: &[Attribute<'_>]) -> bool {
+    row.iter().any(|(_, value)| {
+        value.contains(&b'.')
+            && value
+                .split(|c| matches!(c, b'/' | b'\\'))
+                .any(|part| part == b"..")
+    })
 }
 
 pub(super) fn surfaces(data: &[u8]) -> Result {
     let mut ranges = Vec::new();
     let mut known = true;
+    let mut inside = true;
     walk(data, false, |_, row| {
+        inside &= !leads_out(row);
         match index(row, b"start").zip(index(row, b"num")) {
             Some((_, 0)) => {}
             Some((start, count)) => ranges.push((start, start.saturating_add(count))),
             None => known = false,
         }
     })?;
+    if !inside {
+        return Err(Error::Outside);
+    }
     ranges.sort_unstable();
     let apart = ranges
         .windows(2)
@@ -70,6 +89,7 @@ pub(super) fn unsafe_rows(data: &[u8], meshes: &[Mesh<'_>]) -> Result<Vec<Row>> 
     let mut found = Vec::new();
     let mut vis = Vec::new();
     let mut sand = 0.0f32;
+    let mut debris = 0u32;
     walk(data, false, |_, row| {
         let (kind, name) = (value(row, b"type"), value(row, b"name"));
         let words = [kind, value(row, b"spec")].map(|word| match word {
@@ -77,35 +97,42 @@ pub(super) fn unsafe_rows(data: &[u8], meshes: &[Mesh<'_>]) -> Result<Vec<Row>> 
             _ => place(data, word),
         });
         let kind = kind.to_ascii_lowercase();
-        if kind == b"conveyor" {
+        let at = row.first().map_or(0, |(_, value)| place(data, value).start);
+        if leads_out(row) {
+            found.push((at, words, Error::Outside));
+        } else if kind == b"conveyor" {
             if name.contains(&b'&') || meshes.iter().all(|mesh| mesh.name != name) {
-                found.push((words, Error::Mesh));
+                found.push((at, words, Error::Mesh));
             }
         } else if kind == b"vis" {
-            vis.push((words, Error::Zone));
+            vis.push((at, words, Error::Zone));
         } else if kind.windows(7).any(|word| word == b"sandbox") {
             let area = side(row, b"x0", b"x1").zip(side(row, b"z0", b"z1"));
             let area = area.map_or(f32::INFINITY, |(x, z)| x * z);
             if sand + area <= SAND_MAX {
                 sand += area;
             } else {
-                found.push((words, Error::Zone));
+                found.push((at, words, Error::Zone));
+            }
+        } else if kind.windows(10).any(|word| word == b"zonedebris") {
+            match count(row, b"value", DEBRIS_MAX.saturating_sub(debris)) {
+                Some(more) => debris = debris.saturating_add(more),
+                None => found.push((at, words, Error::Debris)),
             }
         }
     })?;
     if vis.len() > VIS_MAX {
         found.append(&mut vis);
-        found.sort_unstable_by_key(|([kind, _], _)| kind.start);
+        found.sort_unstable_by_key(|(at, _, _)| *at);
     }
     let mut line = 1u64;
     let mut seen = 0usize;
     let mut rows = Vec::new();
-    for (words, why) in found {
-        let [Range { start, .. }, _] = words;
-        let between = data.get(seen..start).unwrap_or_default();
+    for (at, words, why) in found {
+        let between = data.get(seen..at).unwrap_or_default();
         let breaks = between.iter().filter(|&&c| c == b'\n').count() as u64;
         line = line.saturating_add(breaks);
-        seen = start;
+        seen = at;
         rows.push((line, words, why));
     }
     Ok(rows)

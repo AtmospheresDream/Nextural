@@ -36,9 +36,19 @@ $(BUILD)/dll.exe: tests/dll.c tests/part.c tests/part.def Makefile
 	cp $(BUILD)/part.dll $(BUILD)/part2.dll
 	i686-w64-mingw32-gcc -O1 -Wall -Wextra -nostdlib -Wl,--image-base,0x400000,--disable-dynamicbase,-e,_start -o $@ tests/dll.c -lkernel32
 
+$(BUILD)/sound.exe: tests/sound.c tests/sound.def tests/planted.c Makefile
+	i686-w64-mingw32-dlltool -d tests/sound.def -l $(BUILD)/libsound.a
+	i686-w64-mingw32-gcc -O1 -Wall -Wextra -nostdlib -Wl,--image-base,0x400000,--disable-dynamicbase,-e,_start -o $@ tests/sound.c $(BUILD)/libsound.a -lkernel32
+	gcc -m32 -shared -fPIC -o $(BUILD)/planted.so tests/planted.c
+
 $(BUILD)/damage: tests/damage.c
 	@mkdir -p $(BUILD)
 	gcc -O1 -Wall -Wextra -o $@ $<
+
+$(BUILD)/links: tests/links.cpp src/fence.cpp src/foehn.h Makefile
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) -c $< -o $@.o
+	gcc -m32 -no-pie -o $@ $@.o
 
 $(BUILD)/foehn-test: tests/drive.cpp tests/route.inc $(OBJS)
 	$(CXX) $(CXXFLAGS) -c $< -o $(BUILD)/drive.o
@@ -82,5 +92,5 @@ controls: $(BUILD)/foehn-test
 playthrough: $(BUILD)/foehn-test $(BUILD)/wave
 	tools/playthrough "$(GAME)"
 
-test: $(BUILD)/foehn $(TESTS) $(BUILD)/dll.exe $(BUILD)/damage
+test: $(BUILD)/foehn $(TESTS) $(BUILD)/dll.exe $(BUILD)/sound.exe $(BUILD)/damage $(BUILD)/links
 	tests/run "$(GAME)"

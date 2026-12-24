@@ -70,10 +70,13 @@ typedef struct {
     uint32_t game_build;
     const nx_save_mod *mods;
     size_t mod_count;
+    const char *floor;
 } nx_save_metadata;
 int nx_save_metadata_write(const nx_save_metadata *, char *, size_t, size_t *);
 typedef enum { NX_SIDECAR_MATCH, NX_SIDECAR_WARN, NX_SIDECAR_REFUSE } nx_sidecar_result;
 nx_sidecar_result nx_save_metadata_check(const void *, size_t, const char *, int);
+int nx_save_metadata_floor(const void *, size_t, const char *);
+int nx_save_metadata_version(const void *, size_t, const char *, char *, size_t);
 int nx_save_metadata_difference(const void *, size_t, const nx_save_mod *, size_t, char *, size_t);
 
 typedef struct { const unsigned char *data; size_t len; } nx_store_bytes;

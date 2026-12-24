@@ -11,10 +11,11 @@ trap '"${wine}server" -k 2> /dev/null || true; chmod 755 "$game" 2> /dev/null ||
 
 drive="$WINEPREFIX/drive_c"
 timeout 300 "$wine" cmd /c exit > "$tmp/start.log" 2>&1 || { cat "$tmp/start.log"; exit 1; }
-unpacked="$drive/Spiele für Zoë (neu) & mehr/nextural-1.0.0"
+unpacked="$drive/Spiele für Zoë (neu) & mehr/nextural-1.0.1"
 game="$drive/Program Files (x86)/Größe & Co/Zortch"
-mkdir -p "$unpacked/bin" "$unpacked/examples" "$game"
+mkdir -p "$unpacked/bin" "$unpacked/examples" "$unpacked/tools" "$game"
 cp -R -- "$root/examples/bottomless" "$unpacked/examples/"
+cp -R -- "$root/tools/old" "$unpacked/tools/"
 cp -- "$root"/tools/windows/*.cmd "$unpacked/"
 printf 'original wrapper\n' > "$tmp/original"
 head -c 1000001 /dev/zero > "$unpacked/wsteam.dll"
@@ -38,6 +39,7 @@ fresh() {
     printf 'program\n' > "$game/Zortch.exe"
     cp -- "$tmp/original" "$game/wsteam.dll"
 }
+new_bottomless() { diff -r -- "$root/examples/bottomless" "$game/mods/bottomless" || say 'Bottomless is not the new one'; gone bottomless.new; }
 installed() { is "$unpacked/wsteam.dll" wsteam.dll; is "$tmp/original" wsteam_orig.dll; gone wsteam.new; }
 folder='C:\Program Files (x86)\Größe & Co\Zortch'
 
@@ -46,7 +48,25 @@ good 'install into a named folder' install.cmd "$folder"
 installed
 [[ -d $game/mods ]] || say 'no mods folder'
 is "$unpacked/bin/nextural-mcp.exe" nextural/nextural-mcp.exe
-diff -r -- "$root/examples/bottomless" "$game/mods/bottomless" || say 'Bottomless is not there'
+new_bottomless
+for old in "$root"/tools/old/bottomless-*; do
+    rm -r -- "$game/mods/bottomless"
+    cp -R -- "$old" "$game/mods/bottomless"
+    printf 'said something\n' > "$game/mods/bottomless/log.txt"
+    good "install over $old" install.cmd "$folder"
+    new_bottomless
+    rm -r -- "$game/mods/bottomless"
+    cp -R -- "$old" "$game/mods/bottomless"
+    printf -- '-- mine\n' >> "$game/mods/bottomless/scripts/main.luau"
+    good "install over a changed $old" install.cmd "$folder"
+    told 'stays as it is'
+    grep -qx -- '-- mine' "$game/mods/bottomless/scripts/main.luau" || say 'a changed script was replaced'
+    cp -- "$old/scripts/main.luau" "$game/mods/bottomless/scripts/"
+    printf 'mine\n' > "$game/mods/bottomless/scripts/mine.luau"
+    good "install over $old with one more file" install.cmd "$folder"
+    told 'stays as it is'
+    [[ -f $game/mods/bottomless/scripts/mine.luau ]] || say 'a file of the player is gone'
+done
 printf 'changed by the player\n' > "$game/mods/bottomless/mod.txt"
 printf 'keep me\n' > "$game/mods/mine"
 good 'install twice, with the other kind of slash' install.cmd "${folder//\\//}"
@@ -125,6 +145,30 @@ mv -- "$game" "$steam/steamapps/common/Zortch"
 game="$steam/steamapps/common/Zortch"
 good 'find the game in the first Steam library' install.cmd
 installed
+
+fresh
+for tool in xcopy reg fc; do printf '@echo planted > "%%~dp0ran.txt"\r\n' > "$game/$tool.cmd"; done
+good 'programs of the same name in the game folder' install.cmd
+installed
+new_bottomless
+good 'the same again, with a Bottomless to compare' install.cmd 'C:\Program Files (x86)\Steam\steamapps\common\Zortch'
+gone ran.txt
+
+fresh
+cp -Rn -- "$unpacked/." "$game/"
+apart=$unpacked unpacked=$game
+bad 'unpacked into the game folder, its own file kept' install.cmd
+told 'outside the game'
+is "$tmp/original" wsteam.dll
+gone wsteam_orig.dll
+cp -- "$apart/wsteam.dll" "$game/wsteam.dll"
+bad 'unpacked into the game folder over its own file' install.cmd
+told 'Verify integrity'
+told 'outside the game'
+cp -- "$tmp/original" "$game/wsteam_orig.dll"
+good 'unpacked into the game folder, its own file kept under the other name' install.cmd
+installed
+unpacked=$apart
 
 mv -- "$unpacked/wsteam.dll" "$tmp/away"
 bad 'started from inside the ZIP file' install.cmd

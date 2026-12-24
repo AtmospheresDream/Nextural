@@ -37,6 +37,13 @@ static void *open_real(const char *path, const char *mode, int share)
     return _fsopen(path, mode, share);
 }
 
+static void *open_nothing(const char *path, const char *mode, int share)
+{
+    (void)mode;
+    (void)share;
+    return !strcmp(path, "NUL") ? stdout : NULL;
+}
+
 static int save(const char *path)
 {
     FILE *f = nx_save_open((nx_fn)open_real, path, "wb", 0x40);
@@ -53,6 +60,7 @@ int main(void)
     };
     unsigned char *data;
     size_t len;
+    FILE *f;
     GetCurrentDirectoryW(1000, dir);
     wcscat(dir, L"\\");
     ctx.game_dir = dir;
@@ -85,6 +93,20 @@ int main(void)
     check(save("save/slot3.sav") && holds("modsaves/evil/ember/slot3.sav", "SAVE") &&
               nx_mod_write_bytes("mods", "schema.txt", (const unsigned char *)"x", 1) == NX_MOD_OK,
           "an ordinary save and list");
+    check(nx_save_reachable("modsaves/evil/ember/slot3.sav") && !nx_save_reachable("modsaves/evil/ember/slot4.sav") &&
+              (f = nx_save_open((nx_fn)open_real, "save/slot3.sav", "rb", 0x40)) != NULL && !fclose(f),
+          "reading an ordinary save");
+    check(SetCurrentDirectoryW(L"..") && !nx_save_reachable("modsaves/evil/ember/slot3.sav") &&
+              !nx_save_open((nx_fn)open_real, "save/slot3.sav", "rb", 0x40) &&
+              nx_save_open((nx_fn)open_nothing, "save/slot3.sav", "wb", 0x40) == stdout && SetCurrentDirectoryW(dir),
+          "a save that the game cannot name");
+    char settings[16];
+    check(!nx_settings_text(settings, sizeof settings) && !*settings, "settings that are not there");
+    f = fopen("settings.conf", "wb");
+    check(f && fputs("SETK k_up 84\nSETK k_down 71\n", f) >= 0 && !fclose(f) &&
+              nx_settings_text(settings, sizeof settings) == 15 && !strcmp(settings, "SETK k_up 84\nSE") &&
+              !nx_file_read("settings.conf", 4096, &data, &len) && !nx_file_write("settings.conf", "x", 1, 1),
+          "the player's settings");
     if (!failures)
         puts("links: nothing outside was read or changed");
     return failures != 0;

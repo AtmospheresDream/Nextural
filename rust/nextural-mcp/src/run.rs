@@ -195,8 +195,7 @@ impl Runner {
         let exe = game.join("Zortch.exe").display().to_string();
         let beside = || {
             let own = env::current_exe().ok()?.parent()?.join("foehn");
-            let installed = game.join("nextural/foehn");
-            [own, installed].into_iter().find(|p| p.is_file())
+            own.is_file().then_some(own)
         };
         let chosen = self.host.foehn.is_some() || self.host.wine.is_some();
         let found = |name: &str| (!chosen).then(|| on_path(name)).flatten();

@@ -487,6 +487,7 @@ pub fn furnish(level: &mut Floor, index: usize, rng: &mut Rng) {
         _ => return,
     };
     rng.shuffle(&mut large);
+    large.sort_by_key(|(name, _)| level.rooms.iter().filter(|r| r.kind == *name).count());
     let most = match role {
         Role::Arena | Role::Boss => 2,
         Role::Fight => 1 + rng.range(0, 1),

@@ -37,6 +37,7 @@ Every mod has a manifest at `mods/<mod_id>/mod.txt`. A folder without one is ign
 | `script` | no | mod path | none | Main Luau file, under `scripts/`, ending `.luau`. |
 | `script_required` | no | `0` or `1` | `0` | `1` disables the whole mod when its script is stopped. `0` keeps the campaign, files and gameplay data (sandbox.md "Stopping a script"). |
 | `gamedata` | no | list of mod path | none | `.gd` files under `gamedata/`, applied in the order listed. |
+| `saves_from` | no | list of version | none | Other versions of this mod whose saves this version still takes, at most 16, each `MAJOR.MINOR.PATCH`. See saves-and-menu.md "Loading a slot". Nextural 1.0.0 warns about the key and ignores it. |
 
 Lists can also be written on one line, separated by commas, as in `requires = aa, bb >= 1.2`. Both forms combine.
 

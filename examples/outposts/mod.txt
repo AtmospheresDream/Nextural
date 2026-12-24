@@ -1,7 +1,8 @@
 format = 1
 id = outposts
 title = Outposts
-version = 1.0.0
+version = 1.0.1
+saves_from = 1.0.0
 author = Atmosphere Studios
 description = Nine levels in three episodes, from a dark warehouse to a flooded gorge.
 script = scripts/main.luau

@@ -161,7 +161,7 @@ impl Room<'_> {
                 continue;
             }
             let power = light.power * fade(distance, light.radius) * facing;
-            if power > 0.002 {
+            if power > if self.plan.draft { 0.008 } else { 0.002 } {
                 out = add(
                     out,
                     scaled(light.color, power * self.seen(at, &lamp.points, last)),
@@ -249,23 +249,23 @@ fn bounces(light: &Light, scene: &Scene, ways: usize) -> Vec<Spot> {
 }
 
 fn glow(group: &[Spot], first: usize, faint: f32) -> Glow {
-        let mut low = [f32::INFINITY; 3];
-        let mut high = [f32::NEG_INFINITY; 3];
-        for spot in group {
-            for a in 0..3 {
-                low[a] = low[a].min(spot.at[a]);
-                high[a] = high[a].max(spot.at[a]);
-            }
+    let mut low = [f32::INFINITY; 3];
+    let mut high = [f32::NEG_INFINITY; 3];
+    for spot in group {
+        for a in 0..3 {
+            low[a] = low[a].min(spot.at[a]);
+            high[a] = high[a].max(spot.at[a]);
         }
-        let middle = scaled(add(low, high), 0.5);
-        let most = |f: &dyn Fn(&Spot) -> f32| group.iter().map(f).fold(0.0, f32::max);
-        let wide = most(&|s| length(sub(s.at, middle)));
-        let bright = most(&|s| s.color.iter().sum());
-        Glow {
-            middle,
-            reach: (bright / faint).sqrt() * 1.01 + wide + 1.0,
-            spots: first..first + group.len(),
-        }
+    }
+    let middle = scaled(add(low, high), 0.5);
+    let most = |f: &dyn Fn(&Spot) -> f32| group.iter().map(f).fold(0.0, f32::max);
+    let wide = most(&|s| length(sub(s.at, middle)));
+    let bright = most(&|s| s.color.iter().sum());
+    Glow {
+        middle,
+        reach: (bright / faint).sqrt() * 1.01 + wide + 1.0,
+        spots: first..first + group.len(),
+    }
 }
 
 fn shafts(sun: &Sun, model: &Model, scene: &Scene) -> Vec<Spot> {
@@ -480,7 +480,11 @@ fn sun(plan: &Plan) -> Option<Sun> {
 
 pub fn bake(plan: &Plan, shape: &Shape, model: &Model, scene: &Scene) -> Result<Baked, String> {
     let charts = &model.charts;
-    let mut texel = if plan.draft { 2.0 * TEXEL_MIN } else { TEXEL_MIN };
+    let mut texel = if plan.draft {
+        2.0 * TEXEL_MIN
+    } else {
+        TEXEL_MIN
+    };
     let (sizes, image, places) = loop {
         let sizes = sizes(charts, texel);
         let mut order: Vec<usize> = (0..charts.len()).collect();
@@ -502,7 +506,11 @@ pub fn bake(plan: &Plan, shape: &Shape, model: &Model, scene: &Scene) -> Result<
         .lights
         .iter()
         .map(|light| {
-            let count = if light.size == 0.0 || plan.draft { 1 } else { SOFT };
+            let count = if light.size == 0.0 || plan.draft {
+                1
+            } else {
+                SOFT
+            };
             let points = (0..count)
                 .map(|i| {
                     let off = scaled(even[i * 5 % SOFT], light.size / 2.0);

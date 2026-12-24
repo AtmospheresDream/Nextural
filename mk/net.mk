@@ -37,7 +37,13 @@ test-net-decoders: $(BUILD)/net/net_test
 $(BUILD)/win32/net/net_link.exe: tests/net/win32_link.c $(BUILD)/win32/net/libnxnet.a $(WIN32_OBJS_COMMON) mk/net.mk
 	$(WIN32_CC) $(CFLAGS_WIN32) -Isrc/net -Isrc/common -o $@ tests/net/win32_link.c $(BUILD)/win32/net/libnxnet.a $(WIN32_OBJS_COMMON) $(NET_WIN32_LDLIBS)
 
-.PHONY: test-net-decoders
+test-loader-wine: test-net-wine
+test-net-wine: $(BUILD)/win32/net/net_link.exe
+	mkdir -p $(BUILD)/net-wine && cd $(BUILD)/net-wine && env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID -u DISPLAY \
+	    -u WAYLAND_DISPLAY LC_ALL=C.UTF-8 WINEDEBUG=-all WINEPREFIX=$(abspath $(BUILD)/net-wine/prefix) \
+	    WINEDLLOVERRIDES="mscoree,mshtml=" timeout 300 nice -n 10 $(WINE) $(abspath $<)
+
+.PHONY: test-net-decoders test-net-wine
 
 TEST_TARGETS += test-net
 WIN32_TARGETS += $(BUILD)/win32/net/libnxnet.a $(BUILD)/win32/net/net_link.exe

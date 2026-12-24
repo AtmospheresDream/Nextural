@@ -14,6 +14,7 @@ enum { WORLD = 160, MAIL = 256, HOST = 1, JOINER = 2 };
 typedef struct {
     nx_actor a;
     int live, monster;
+    const char *param;
 } thing;
 
 typedef struct {
@@ -138,7 +139,15 @@ int nx_engine_use(nx_game_ent e, uint32_t who)
     pressed = e.index;
     nx_used u = {.ent = e, .kind = t->a.kind, .who = who};
     memcpy(u.start, t->a.start, sizeof u.start);
+    nx_engine_param(e, u.param);
     use_sink(&u);
+    return 1;
+}
+int nx_engine_param(nx_game_ent e, char out[65])
+{
+    if (!at(e))
+        return 0;
+    strcpy(out, at(e)->param ? at(e)->param : "");
     return 1;
 }
 int nx_engine_ridden(nx_game_ent rider, nx_actor *out)
@@ -250,6 +259,17 @@ static int count(const char *kind)
     return n;
 }
 
+static int passed(const letter *shot, int id, int times)
+{
+    int n = 0;
+    nmail = 0;
+    for (int i = 0; i < times; ++i)
+        nx_coop_message(JOINER, shot->msg, shot->v, shot->n);
+    for (int i = 0; i < nmail; ++i)
+        n += mail[i].msg == shot->msg && mail[i].to == id;
+    return n;
+}
+
 static void press(int from, const letter *shot, int times)
 {
     for (int i = 0; i < times; ++i) {
@@ -259,6 +279,46 @@ static void press(int from, const letter *shot, int times)
             run(60);
         }
     }
+}
+
+static void keeps_its_monsters(const letter *hello, int meet, int beasts, int ready, float fallen, float swum)
+{
+    static letter box[MAIL];
+    letter go = {0};
+    uint32_t own[5], gen[5];
+    int n = 0;
+    begin(HOST);
+    for (int i = 0; i < 5; ++i)
+        put("xBrute", (float)(500 + 300 * i), 60);
+    nmail = 0;
+    deliver(hello, 1);
+    run(40);
+    for (int i = 0; i < nmail; ++i)
+        if (mail[i].msg == meet || mail[i].msg == beasts) {
+            box[n] = mail[i];
+            for (int j = 0; j < box[n].n; ++j)
+                if (box[n].v[j].str)
+                    box[n].v[j].str = box[n].text[j];
+            ++n;
+        }
+    go = *last(ready);
+
+    begin(JOINER);
+    for (int i = 0; i < 5; ++i) {
+        own[i] = put("xBrute", (float)(500 + 300 * i) + swum, 60);
+        world[own[i]].a.start[1] = -fallen;
+        gen[i] = world[own[i]].a.ent.gen;
+    }
+    nmail = 0;
+    run(4);
+    go.v[0].num = (unsigned)last(0)->v[1 + NX_NET_PEERS_MAX].num >> 4 & 31;
+    deliver(box, n);
+    run(60);
+    deliver(&go, 1);
+    run(80);
+    assert(count("xBrute") == 5);
+    for (int i = 0; i < 5; ++i)
+        assert(world[own[i]].live && world[own[i]].a.ent.gen == gen[i]);
 }
 
 static int told(int id, const letter *hello, int msg, float x, int *all)
@@ -316,6 +376,29 @@ static void uses(const letter *hello, int ready, int use)
     run(26);
     assert(pressed == other);
     pressed = 0;
+}
+
+static void rides(const letter *hello, int ready, int ride)
+{
+    enum { THIRD = 3 };
+    letter shot = {.msg = ride, .n = 4};
+    begin(HOST);
+    now += 100000;
+    put("xVator", 60, 10);
+    for (int id = JOINER; id <= THIRD; ++id)
+        nx_coop_message(id, hello->msg, hello->v, hello->n);
+    run(30);
+    lift = (nx_lift){10, 60, 0, 1};
+    shot.v[1].num = 10;
+    shot.v[2].num = last(ready)->v[1].num;
+    shot.v[3].num = 2;
+    shot.v[0].vec[0] = -50000;
+    assert(!passed(&shot, THIRD, 100));
+    shot.v[0].vec[0] = 60;
+    assert(passed(&shot, THIRD, 1) == 1 && !passed(&shot, JOINER, 1));
+    assert(passed(&shot, THIRD, 100) == 10 && !passed(&shot, THIRD, 1));
+    now += 1000;
+    assert(passed(&shot, THIRD, 1) == 1);
 }
 
 int main(void)
@@ -505,6 +588,10 @@ int main(void)
     shot.v[1].len = 9;
     shot.v[0].vec[0] = 50;
     pressed = 0;
+    int others = passed(&shot, 3, 1);
+    run(1);
+    assert(world[item].a.pos[0] == 50 && !others);
+    world[item].param = "red key";
     deliver(&shot, 1);
     run(1);
     assert(world[item].a.pos[0] == world[1].a.pos[0] && !pressed);
@@ -568,6 +655,10 @@ int main(void)
     run(1);
     assert(!count("xFemBrute"));
 
+    keeps_its_monsters(&hello, MEET, BEASTS, READY, 0, 0);
+    keeps_its_monsters(&hello, MEET, BEASTS, READY, 56, 0);
+    keeps_its_monsters(&hello, MEET, BEASTS, READY, 0, 40);
+
     begin(HOST);
     for (int i = 0; i < 120; ++i)
         brute = put("xBrute", (float)(500 + 50 * i), 60);
@@ -592,6 +683,7 @@ int main(void)
     run(48);
     assert(last(GONE));
     uses(&hello, READY, USE);
+    rides(&hello, READY, RIDE);
     puts("co-op: people, monsters, hits and level ends passed");
     return 0;
 }

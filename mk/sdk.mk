@@ -17,6 +17,28 @@ test-sdk: $(SDK_CHECKER)
 	@printf 'format = 1\nid = no_such_key\ntitle = T\nversion = 1.0.0\ngamedata = gamedata/a.gd\n' > $(BUILD)/sdk/no_such_key/mod.txt
 	@printf '[gun_shotgun]\ndamage = 3\n' > $(BUILD)/sdk/no_such_key/gamedata/a.gd
 	$(SDK_CHECKER) $(BUILD)/sdk/no_such_key 2>&1 | grep -q 'gamedata/a.gd:1: unknown section, the game has only those'
+	@rm -rf $(BUILD)/sdk/control; mkdir -p $(BUILD)/sdk/control/scripts
+	@printf 'format = 1\nid = control\ntitle = T\nversion = 1.0.0\n' > $(BUILD)/sdk/control/mod.txt
+	@printf 'local \033]0;a\007 = 1\n' | tee $(BUILD)/sdk/control/scripts/a.luau > "`printf '$(BUILD)/sdk/control/scripts/\033[31m\302\233m\nb.luau'`"
+	! $(SDK_CHECKER) $(BUILD)/sdk/control > $(BUILD)/sdk/control.log 2>&1
+	grep -q "a.luau: Luau source or compile error:1: .*'?'" $(BUILD)/sdk/control.log
+	grep -q 'scripts/?.31m??m?b.luau: ' $(BUILD)/sdk/control.log
+	test `LC_ALL=C tr -d '\n -~' < $(BUILD)/sdk/control.log | wc -c` = 0
+	@mkdir -p $(BUILD)/sdk/wrong_bones/assets/data
+	@printf 'format = 1\nid = wrong_bones\ntitle = T\nversion = 1.0.0\n' > $(BUILD)/sdk/wrong_bones/mod.txt
+	@sh tests/sdk/wrong_bones.sh $(BUILD)/sdk/wrong_bones/assets/data/thing
+	! $(SDK_CHECKER) $(BUILD)/sdk/wrong_bones > $(BUILD)/sdk/wrong_bones.log 2>&1
+	grep -q 'thing_anim.xska: the animation moves more bones than the skeleton has' $(BUILD)/sdk/wrong_bones.log
+	test `wc -l < $(BUILD)/sdk/wrong_bones.log` = 2
+	@rm -rf $(BUILD)/sdk/many_pictures; mkdir -p $(BUILD)/sdk/many_pictures/maps/map_a $(BUILD)/sdk/many_pictures/maps/map_b
+	@printf 'format = 1\nid = many_pictures\ntitle = T\nversion = 1.0.0\n' > $(BUILD)/sdk/many_pictures/mod.txt
+	@sh tests/sdk/large_picture.sh $(BUILD)/sdk/many_pictures/maps/map_a/1.png
+	@cd $(BUILD)/sdk/many_pictures/maps; for n in a/2 a/3 a/4 b/1; do cp map_a/1.png map_$$n.png; done
+	$(SDK_CHECKER) $(BUILD)/sdk/many_pictures
+	@cd $(BUILD)/sdk/many_pictures/maps; cp map_a/1.png map_a/5.png
+	! $(SDK_CHECKER) $(BUILD)/sdk/many_pictures > $(BUILD)/sdk/many_pictures.log 2>&1
+	grep -q 'map_a/5.png: the pictures of this map unpack to more than 1 GiB together' $(BUILD)/sdk/many_pictures.log
+	@rm -r $(BUILD)/sdk/many_pictures
 	@mkdir -p $(BUILD)/sdk/half_a_map/maps/map_a $(BUILD)/sdk/half_a_map/maps/map_b
 	@printf 'format = 1\nid = half_a_map\ntitle = T\nversion = 1.0.0\nscope = campaign\n[campaign c]\ntitle = T\nepisode = e\n[episode e]\ntitle = T\nmaps = a b ending\n[map a]\ntitle = T\nbgm = @music/song\nsky = @sky/dusk\n[map b]\ntitle = T\nbgm = theirs\n' > $(BUILD)/sdk/half_a_map/mod.txt
 	@printf '<surf><s skin="Brick"/><s skin="none"/></surf>\n' > $(BUILD)/sdk/half_a_map/maps/map_a/map.surf

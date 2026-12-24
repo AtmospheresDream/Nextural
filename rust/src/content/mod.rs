@@ -45,6 +45,9 @@ enum Error {
     Wide,
     Surface,
     Zone,
+    Outside,
+    Bones,
+    Debris,
 }
 
 type Result<T = ()> = core::result::Result<T, Error>;

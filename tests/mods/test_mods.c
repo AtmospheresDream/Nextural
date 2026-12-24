@@ -189,7 +189,7 @@ static void manifest_cases(void)
         const char valid[] = "\xef\xbb\xbf# comment\r\nformat = 1\r\nid = alpha\r\ntitle = Alpha\r\nversion = 65535.0.12\r\n"
             "author = \xc3\xa9 # name\r\ndescription = text\r\ngame_build = -12\r\nrequires = bravo, charlie >= 1.2.3\r\nrequires = delta=0.0.0\r\n"
             "load_after = bravo,delta\r\nconflicts = echo\r\nnet = host_authority\r\nmemory_mb = 64\r\nscript = scripts\\Main.LUAU\r\nscript_required = 1\r\n"
-            "gamedata = gamedata/a.gd,gamedata/b.gd\r\n[campaign camp]\r\ntitle = Camp\r\ndescription = Details\r\nepisode = ep\r\n"
+            "gamedata = gamedata/a.gd,gamedata/b.gd\r\nsaves_from = 1.0.0, 0.9.12\r\n[campaign camp]\r\ntitle = Camp\r\ndescription = Details\r\nepisode = ep\r\n"
             "[episode ep]\r\ntitle = Episode\r\nmaps = zeta beta ending\r\n[map beta]\r\ndir = levels/beta\r\nbgm = @music/track\r\n"
             "sky = @sky/cloud plane\r\nsun = .5 -2e2 +3.0 4\r\ntitle = Beta";
         nx_mod_manifest m;
@@ -203,6 +203,7 @@ static void manifest_cases(void)
         }
         assert(m.requires_count == 3 && m.requires[1].compare == NX_MOD_AT_LEAST && m.requires[2].compare == NX_MOD_EQUAL);
         assert(m.load_after_count == 2 && m.conflict_count == 1 && m.gamedata_count == 2);
+        assert(m.saves_from_count == 2 && m.saves_from[0].major == 1 && m.saves_from[1].minor == 9 && m.saves_from[1].patch == 12);
         assert(m.campaign_count == 1 && m.episode_count == 1 && m.map_count == 2);
         assert(m.maps[0].custom_bgm && m.maps[0].custom_sky && m.maps[0].plane && m.maps[0].has_sun);
         assert(m.maps[0].sun[0] == .5 && m.maps[0].sun[1] == -200 && m.maps[0].sun[2] == 3);

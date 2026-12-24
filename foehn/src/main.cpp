@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <libgen.h>
+#include <limits.h>
 #include <malloc.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -318,9 +319,35 @@ void leave_thread()
 	free(t);
 }
 
+static bool lies_in(const char *path, const char *folder)
+{
+	size_t n = strlen(folder);
+	return !strncmp(path, folder, n) && (!path[n] || path[n] == '/');
+}
+
+static void use_safe_library_folders(char **argv)
+{
+	const char *list = getenv("LD_LIBRARY_PATH");
+	char game[PATH_MAX], real[PATH_MAX], *rest = list ? strdup(list) : nullptr;
+	if (!rest || !getcwd(game, sizeof game)) return;
+	size_t room = 1, n = 0;
+	for (const char *c = list; *c; c++) room += *c == ':' || *c == ';' ? PATH_MAX : 0;
+	char *safe = (char *)calloc(room + PATH_MAX, 1);
+	while (char *folder = strsep(&rest, ":;")) {
+		if (*folder != '/' || !realpath(folder, real) || lies_in(real, game) || lies_in(real, "/tmp") || strpbrk(real, ":;")) continue;
+		n += sprintf(safe + n, "%s%s", n ? ":" : "", real);
+	}
+	if (!strcmp(safe, list)) return;
+	setenv("LD_LIBRARY_PATH", safe, 1);
+	argv[1] = image_path;
+	execv("/proc/self/exe", argv);
+	die("cannot start again without the unsafe folders in LD_LIBRARY_PATH: %s", strerror(errno));
+}
+
 int main(int argc, char **argv)
 {
 	if (argc < 2) die("usage: foehn PATH/TO/GAME.exe [arguments]");
+	clean_output();
 	mallopt(M_MMAP_MAX, 0);
 	mallopt(M_ARENA_MAX, 1);
 	catch_faults();
@@ -333,6 +360,7 @@ int main(int argc, char **argv)
 	char *copy = strdup(image_path);
 	if (chdir(dirname(copy))) die("cannot enter the game folder");
 	free(copy);
+	use_safe_library_folders(argv);
 	size_t n = snprintf(command_line, sizeof command_line, "\"%s\"", basename(image_path));
 	for (int i = 2; i < argc && n < sizeof command_line; i++)
 		n += snprintf(command_line + n, sizeof command_line - n, " %s", argv[i]);

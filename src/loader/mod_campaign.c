@@ -280,19 +280,21 @@ static int restoring = -1;
 static void begin(nx_regs *r)
 {
     char name[241] = "";
-    int before = nx.active_slot;
+    int before = nx.active_slot, follows;
     (void)r;
     if (!nx_main_thread())
         return;
+    follows = nx_session_followed() || nx_session_state() == NX_NET_JOINED;
     end_level("load");
     nx_engine_map_reset();
     nx_images_release();
+    nx_pictures_reset();
     void *map = (void *)(uintptr_t)nx_addr_of("map.name");
     nx_gstr_read(map, name, sizeof name);
     if (nx_floor_enter(name, sizeof name))
         replace_string(map, name);
     nx_campaign_map(name);
-    if (nx.active_slot != before && restoring < 0 && nx_session_state() != NX_NET_JOINED)
+    if (nx.active_slot != before && restoring < 0 && !follows)
         nx_store_new_run(nx.active_slot);
     nx_gamedata_map();
     nx_scripts_scope();
@@ -489,8 +491,8 @@ static int slot_number(game_string *str)
 
 static int can_write(const char *path)
 {
-    int had = nx_file_stamp(path) != 0, ok = nx_file_write(path, "", 0, 1);
-    if (ok && !had)
+    int had = nx_file_stamp(path) != 0, ok = nx_file_write(path, "", 0, 1) && nx_save_reachable(path);
+    if (!had)
         nx_file_io.remove_file(NULL, path);
     return ok;
 }
@@ -509,8 +511,25 @@ static void refuse_save(int slot)
         nx_gstr_free(args);
 }
 
+static int leads_away(const char *path)
+{
+    char plain[NX_VFS_PATH_MAX + 1], key[NX_VFS_PATH_MAX + 1];
+    size_t n = strlen(path);
+    if (n > NX_VFS_PATH_MAX)
+        return 1;
+    for (size_t i = 0; i < n; ++i)
+        plain[i] = (char)((unsigned char)path[i] > 0x7f ? '_' : path[i]);
+    return nx_vfs_path_normalize(plain, n, 0, key) || !strncmp(key, "mods/", 5) || !strncmp(key, "modsaves/", 9);
+}
+
 const char *nx_refused_file(const char *path, int writing)
 {
+    static int told;
+    if (path && leads_away(path)) {
+        if (told < 20 && ++told)
+            nx_log("%.200s: not opened, the name leads out of the folders of the game", path);
+        return NULL;
+    }
     if (!path || refused_slot < 0)
         return path;
     if (writing)
@@ -534,7 +553,7 @@ static void written(game_string str)
             nx.notice[0] = 0;
         if (tainted)
             blocked = (slot >= 0 && nx_slot_path(slot, path) && !can_write(path)) ||
-                      (temp && !nx_file_write(temporary, "", 0, 1));
+                      (temp && (!nx_file_write(temporary, "", 0, 1) || !nx_save_reachable(temporary)));
         else
             blocked = (nx_gstr_read(&str, path, sizeof path) > 0 && !nx_loose_writable(path)) ||
                       !nx_loose_writable(temporary);
@@ -563,6 +582,7 @@ static void loaded(game_string str)
 {
     int slot = loading_slot >= 0 ? loading_slot : slot_number(&str);
     unsigned gen = nx.map_generation;
+    int *state = (int *)(uintptr_t)nx_addr_of("game.state");
     restoring = slot;
     ((void (*)(game_string))orig_loaded)(str);
     if (gen != nx.map_generation) {
@@ -571,6 +591,11 @@ static void loaded(game_string str)
             nx_slot_stores(slot);
         if (slot >= 0)
             nx_event(NX_EV_LOAD, NULL, slot, 0);
+        if (slot >= 0 && state && !nx_slot_floor(slot)) {
+            nx_log("slot %d: %s is not the floor that was saved, so it starts again", slot, nx.map);
+            nx_floor_changed();
+            *state = -3;
+        }
     }
     restoring = -1;
     finish_selection();

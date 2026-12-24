@@ -23,6 +23,8 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | VFS | Total per mod | 1 GiB | VFS index |
 | VFS | PNG width, height | 8,192 each | content check |
 | VFS | PNG decoded size | 256 MiB | content check |
+| VFS | PNG decoded size of all mod pictures in one map, with the growth of replaced art | 1 GiB | file hook, `nextural-check` |
+| VFS | Time for checking the files of all mods before the menu | 3 s, the rest is checked when the game asks for it | start of the game |
 | VFS | Ogg decoded size | 256 MiB of 16-bit samples (25 minutes of stereo at 44,100 Hz) | content check |
 | VFS | Ogg code tables | 1,048,576 values each, 4,194,304 together | content check |
 | VFS | Audio channels / rate | 1-2 / 8,000-192,000 Hz | content check |
@@ -36,6 +38,7 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | VFS | Level collision cells, added up over the triangles | 16,777,216 (stock at most 829,618) | content check |
 | VFS | `vis` rows per `zone` | 512 (stock at most 292); with more, all are left out | row filter |
 | VFS | Area of all `sandbox` boxes per `zone` | 16,384 × 16,384 units; a box above it is left out | row filter |
+| VFS | Sum of `value` in all `zonedebris` rows per `zone` | 1,000 pieces; a row above it is left out | row filter |
 | VFS | Path frames per path / per file | 4,096 / 65,536 | content check |
 | VFS | Mover and path coordinates | ±65,536 | content check |
 | Script filter | Mover mesh / skin name | 31 B / 64 B | script filter |
@@ -51,8 +54,9 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | Luau | All calls per mod per frame for network messages | 2 ms of their own running time, then the messages wait | net layer |
 | Luau | Any single call, waiting included | 2 s | interrupt |
 | Luau | Time inside one script, less the time outside it | 5 s | sandbox |
+| Luau | Comparisons of names and numbers while one file is compiled, and again while it is loaded | 8,388,608 | compiler |
 | Luau | Strikes before the script is stopped | 3 in 10 s | sandbox |
-| Luau | Handler errors before the script is stopped | 50 in 10 s | event dispatch |
+| Luau | Handler errors before the script is stopped, without those that messages of other players cause | 50 in 10 s | event dispatch |
 | Luau | API calls per mod per tick | 2,000 | API layer |
 | Luau | Spawns per mod per tick | 16 | API layer |
 | Luau | Spawned entities per mod still in the level, corpses included | 256 | API layer |
@@ -66,7 +70,7 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | UI | Text length | 256 B | API layer |
 | UI | Messages | 128 B, 4/s per mod | API layer |
 | UI | Images per mod | 64, 64 MiB decoded | API layer |
-| Store | Key | 1-64 B | store |
+| Store | Key | 1-64 B of UTF-8 without a zero byte | store |
 | Store | Value | 16 KiB serialised | store |
 | Store | Table entries | 256 | store |
 | Store | Total per mod per context | 256 KiB | store |
@@ -108,6 +112,7 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | Co-op | Monsters followed at once | 512 | co-op layer |
 | Co-op | Monsters added on a client per level | 256, one per tick | co-op layer |
 | Co-op | Switch and key uses kept for a late joiner | 1,024 per level, 4 per object, only objects of the host's map | co-op layer |
+| Co-op | Lift messages that the host passes on | 12 per second for each sender, only for lifts and doors of the host's map | co-op layer |
 
 ## Reading the socket
 
