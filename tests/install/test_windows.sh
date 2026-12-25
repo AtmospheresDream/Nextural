@@ -13,12 +13,15 @@ drive="$WINEPREFIX/drive_c"
 timeout 300 "$wine" cmd /c exit > "$tmp/start.log" 2>&1 || { cat "$tmp/start.log"; exit 1; }
 unpacked="$drive/Spiele für Zoë (neu) & mehr/nextural-1.0.3"
 game="$drive/Program Files (x86)/Größe & Co/Zortch"
-mkdir -p "$unpacked/bin" "$unpacked/examples" "$unpacked/tools" "$game"
+mkdir -p "$unpacked/bin" "$unpacked/examples" "$unpacked/tools" "$unpacked/nextural/1.1.0" "$game"
 cp -R -- "$root/examples/bottomless" "$unpacked/examples/"
 cp -R -- "$root/tools/old" "$unpacked/tools/"
 cp -- "$root"/tools/windows/*.cmd "$unpacked/"
 printf 'original wrapper\n' > "$tmp/original"
 head -c 1000001 /dev/zero > "$unpacked/wsteam.dll"
+head -c 1000002 /dev/zero > "$tmp/older"
+printf 'the loader\n' > "$unpacked/nextural/1.1.0/nextural.dll"
+printf '1.1.0 %s\n' "$(sha256sum < "$unpacked/nextural/1.1.0/nextural.dll" | cut -c1-64)" > "$unpacked/nextural/current.txt"
 for tool in nextural-mcp nextural-check nxmap; do printf '%s\n' "$tool" > "$unpacked/bin/$tool.exe"; done
 
 run() {
@@ -40,7 +43,14 @@ fresh() {
     cp -- "$tmp/original" "$game/wsteam.dll"
 }
 new_bottomless() { diff -r -- "$root/examples/bottomless" "$game/mods/bottomless" || say 'Bottomless is not the new one'; gone bottomless.new; }
-installed() { is "$unpacked/wsteam.dll" wsteam.dll; is "$tmp/original" wsteam_orig.dll; gone wsteam.new; }
+layout() {
+    is "$unpacked/wsteam.dll" wsteam.dll
+    is "$unpacked/nextural/current.txt" nextural/current.txt
+    is "$unpacked/nextural/1.1.0/nextural.dll" nextural/1.1.0/nextural.dll
+    gone wsteam.new
+    [[ -z $(find "$game/nextural" -name 'new-*') ]] || say 'a new file was left'
+}
+installed() { layout; is "$tmp/original" wsteam_orig.dll; }
 folder='C:\Program Files (x86)\Größe & Co\Zortch'
 
 fresh
@@ -74,8 +84,10 @@ installed
 printf 'newer wrapper\n' > "$game/wsteam.dll"
 cp -- "$game/wsteam.dll" "$tmp/newer"
 good 'install after Steam put its file back' install.cmd "$folder"
-is "$unpacked/wsteam.dll" wsteam.dll
+layout
 is "$tmp/newer" wsteam_orig.dll
+mkdir -p "$game"/nextural/{1.1.1,1.1.0-beta.2,new-7,new-9,for-foehn}
+for name in 1.1.1/nextural.dll 1.1.0-beta.2/nextural.dll new-7/nextural.dll new-8.txt for-foehn/list tries.txt update.txt starter.log; do printf 'x\n' > "$game/nextural/$name"; done
 good 'uninstall' uninstall.cmd "$folder"
 is "$tmp/newer" wsteam.dll
 gone wsteam_orig.dll
@@ -101,6 +113,19 @@ cp -- "$tmp/newer" "$game/wsteam.dll"
 good 'uninstall after Steam put its file back' uninstall.cmd "$folder"
 is "$tmp/newer" wsteam.dll
 gone wsteam_orig.dll
+
+fresh
+mv -- "$game/wsteam.dll" "$game/wsteam_orig.dll"
+cp -- "$tmp/older" "$game/wsteam.dll"
+mkdir "$game/nextural"
+printf 'x\n' > "$game/nextural/tries.txt"
+printf 'mine\n' > "$game/nextural/notes"
+good 'install over 1.0.2' install.cmd "$folder"
+installed
+[[ -f $game/nextural/tries.txt ]] || say 'tries.txt is gone'
+good 'uninstall with a file of the player' uninstall.cmd "$folder"
+is "$tmp/original" wsteam.dll
+[[ $(ls "$game/nextural") == notes ]] || say 'nextural does not hold the file of the player alone'
 
 fresh
 mv -- "$game/wsteam.dll" "$game/wsteam_orig.dll"
@@ -180,6 +205,10 @@ good 'unpacked into the game folder, its own file kept under the other name' ins
 installed
 unpacked=$apart
 
+mv -- "$unpacked/nextural/1.1.0/nextural.dll" "$tmp/away"
+bad 'only half unpacked' install.cmd "$folder"
+told 'not complete'
+mv -- "$tmp/away" "$unpacked/nextural/1.1.0/nextural.dll"
 mv -- "$unpacked/wsteam.dll" "$tmp/away"
 bad 'started from inside the ZIP file' install.cmd
 told 'Unpack the whole ZIP'

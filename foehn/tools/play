@@ -70,9 +70,21 @@ if [ ! -x "$FOEHN" ]; then
 fi
 LOG=${XDG_STATE_HOME:-$HOME/.local/state}/foehn/last.log
 mkdir -p "${LOG%/*}"
-"$FOEHN" "$GAME" "$@" > "$LOG" 2>&1
+UPDATE=$HERE/bin/nextural-update
+GIVEN=$FOEHN
+if [ "$GIVEN" = "$HERE/bin/foehn" ] && [ -x "$UPDATE" ]; then
+	NEWER=$("$UPDATE" "$FOLDER" "$FOEHN" 2> "$LOG") && [ -x "$NEWER" ] && FOEHN=$NEWER
+	export FOEHN_UPDATES=on
+else
+	: > "$LOG"
+	unset FOEHN_UPDATES
+fi
+"$FOEHN" "$GAME" "$@" >> "$LOG" 2>&1
 CODE=$?
-[ $CODE = 0 ] && exit 0
+if [ $CODE = 0 ]; then
+	[ "$FOEHN" = "$GIVEN" ] || "$UPDATE" --ended "$FOEHN" 2>> "$LOG"
+	exit 0
+fi
 {
 	echo "The game stopped with status $CODE. The end of $LOG:"
 	tail -n 15 "$LOG" | cat -v

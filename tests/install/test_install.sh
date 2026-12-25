@@ -9,14 +9,17 @@ trap 'rm -rf -- "$tmp" "$open"' EXIT
 
 fixture="$tmp/Nextural checkout"
 game="$tmp/Fake game"
-mkdir -p "$fixture/tools" "$fixture/addr" "$fixture/build/win32/loader" "$fixture/examples" "$game"
+mkdir -p "$fixture/tools" "$fixture/addr" "$fixture/build/win32/loader" "$fixture/build/win32/starter" "$fixture/examples" "$game"
 cp -- "$root/tools/nx-install" "$fixture/tools/"
 cp -R -- "$root/examples/bottomless" "$fixture/examples/"
 cp -R -- "$root/tools/old" "$fixture/tools/"
 dll="$fixture/build/win32/loader/wsteam.dll"
+starter="$fixture/build/win32/starter/wsteam.dll"
+own="$game/nextural"
 printf 'dummy executable\n' > "$tmp/exe"
 printf 'original wrapper\n' > "$tmp/original"
 printf '\x00nextural start-up\n\x00dummy loader' > "$dll"
+printf '\x00nextural start-up\n\x00dummy starter' > "$starter"
 printf 'exe_sha256 = %s\n' "$(sha256sum < "$tmp/exe" | cut -d ' ' -f 1)" > "$fixture/addr/fixture.tbl"
 
 export XDG_DATA_HOME="$tmp/data"
@@ -27,6 +30,12 @@ refuse() {
         printf 'Unexpected success: %s\n' "$*" >&2
         exit 1
     fi
+}
+installed() {
+    cmp -- "$tmp/original" "$game/wsteam_orig.dll"
+    cmp -- "$starter" "$game/wsteam.dll"
+    cmp -- "$2" "$own/$1/nextural.dll"
+    test "$(cat "$own/current.txt")" = "$1 $(sha256sum < "$2" | cut -d ' ' -f 1)"
 }
 reset_game() {
     rm -rf -- "$game"
@@ -39,8 +48,7 @@ reset_game
 run status "$game" > "$tmp/result"
 grep -qi vanilla "$tmp/result"
 run install "$game"
-cmp -- "$tmp/original" "$game/wsteam_orig.dll"
-cmp -- "$dll" "$game/wsteam.dll"
+installed source "$dll"
 test -d "$game/mods"
 printf 'keep me\n' > "$game/mods/my-mod"
 diff -r -- "$root/examples/bottomless" "$game/mods/bottomless"
@@ -81,20 +89,21 @@ run install "$game"
 printf 'changed by the player\n' > "$game/mods/bottomless/mod.txt"
 printf '\x00nextural start-up\n\x00updated loader' > "$tmp/updated loader.dll"
 run install "$game" --dll "$tmp/updated loader.dll"
-cmp -- "$tmp/original" "$game/wsteam_orig.dll"
-cmp -- "$tmp/updated loader.dll" "$game/wsteam.dll"
+installed source "$tmp/updated loader.dll"
 run install "$game" --dll "$tmp/updated loader.dll"
-cmp -- "$tmp/original" "$game/wsteam_orig.dll"
-cmp -- "$tmp/updated loader.dll" "$game/wsteam.dll"
+installed source "$tmp/updated loader.dll"
 run status "$game" > "$tmp/result"
 grep -qi 'Nextural' "$tmp/result"
 grep -qi 'wsteam_orig.dll' "$tmp/result"
 
 cp -- "$tmp/original" "$game/wsteam.dll"
 run install "$game"
-cmp -- "$tmp/original" "$game/wsteam_orig.dll"
-cmp -- "$dll" "$game/wsteam.dll"
-mkdir -p "$game/modsget/kept"
+installed source "$dll"
+mkdir -p "$own/1.1.1" "$own/1.1.0" "$own/for-foehn" "$own/new-7" "$game/modsget/kept"
+cp -- "$dll" "$own/1.1.1/nextural.dll"
+cp -- "$dll" "$own/1.1.0/nextural.dll"
+printf 'mine\n' > "$own/1.1.0/notes"
+for name in tries.txt update.txt starter.log new-7/nextural.dll new-8.txt for-foehn/list; do printf 'x\n' > "$own/$name"; done
 printf 'keep me\n' > "$game/modsget/kept/mine"
 mkdir "$game/online"
 printf 'secret' > "$game/online/token"
@@ -107,6 +116,7 @@ grep -qx 'keep me' "$game/modsget/kept/mine"
 rm -r "$game/modsget" "$game/online"
 cmp -- "$tmp/original" "$game/wsteam.dll"
 test ! -e "$game/wsteam_orig.dll"
+test "$(cd "$own" && find . -type f)" = ./1.1.0/notes
 grep -qx 'keep me' "$game/mods/my-mod"
 grep -qx 'changed by the player' "$game/mods/bottomless/mod.txt"
 
@@ -119,7 +129,7 @@ test ! -e "$game/wsteam_orig.dll"
 test ! -e "$game/mods"
 run install "$game" --force > "$tmp/result" 2>&1
 grep -qi vanilla "$tmp/result"
-cmp -- "$dll" "$game/wsteam.dll"
+cmp -- "$starter" "$game/wsteam.dll"
 run uninstall "$game"
 cmp -- "$tmp/original" "$game/wsteam.dll"
 
@@ -161,7 +171,7 @@ grep -qx 'not a directory' "$game/mods"
 reset_game
 mv -- "$game/wsteam.dll" "$game/wsteam_orig.dll"
 run install "$game"
-cmp -- "$dll" "$game/wsteam.dll"
+cmp -- "$starter" "$game/wsteam.dll"
 run uninstall "$game"
 cmp -- "$tmp/original" "$game/wsteam.dll"
 
@@ -176,7 +186,7 @@ if [[ $(id -u) != 0 ]]; then
     refuse uninstall "$game"
     grep -q 'read-only for you' "$tmp/result"
     chmod 755 "$game"
-    cmp -- "$dll" "$game/wsteam.dll"
+    installed source "$dll"
     refuse install "$game" --dll "$tmp/nothing"
     grep -q 'Build it first' "$tmp/result"
 fi
@@ -190,7 +200,7 @@ printf '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}\n' "$library
 reset_game
 mv -- "$game" "$library/steamapps/common/Zortch"
 HOME="$tmp/home" run install --dll "$dll"
-cmp -- "$dll" "$library/steamapps/common/Zortch/wsteam.dll"
+cmp -- "$dll" "$library/steamapps/common/Zortch/nextural/source/nextural.dll"
 HOME="$tmp/home" run uninstall
 cmp -- "$tmp/original" "$library/steamapps/common/Zortch/wsteam.dll"
 
@@ -206,7 +216,7 @@ for tool in nextural-mcp nextural-check; do
 done
 run install "$game" > "$tmp/result"
 grep -q 'mcp remove' "$tmp/result"
-test ! -e "$game/nextural"
+test "$(ls "$game/nextural" | xargs)" = 'current.txt source'
 run install "$game" > "$tmp/result"
 ! grep -q 'mcp remove' "$tmp/result"
 grep -qF -- "$(printf '%q --game %q' "$helpers/nextural-mcp" "$game")" "$tmp/result"
@@ -226,6 +236,12 @@ printf 'stand-in foehn\n' > "$fixture/foehn/build/foehn"
 chmod +x "$fixture/foehn/build/foehn"
 run install "$game"
 cmp -- "$fixture/foehn/build/foehn" "$helpers/foehn"
+mkdir -p "$helpers/versions/1.1.1"
+touch "$helpers/versions/1.1.1/foehn" "$helpers/versions/"{current,tries,state}.txt
+run install "$game"
+test ! -e "$helpers/versions"
+mkdir -p "$helpers/versions/1.1.1"
+touch "$helpers/versions/1.1.1/foehn" "$helpers/versions/current.txt"
 printf 'keep me\n' > "$helpers/notes"
 run uninstall "$game"
 test "$(ls -A "$helpers")" = notes
@@ -235,8 +251,10 @@ run uninstall "$game"
 test ! -e "$helpers"
 mkdir "$tmp/elsewhere"
 touch "$tmp/elsewhere/foehn"
+reset_game
 ln -s "$tmp/elsewhere" "$game/nextural"
-run install "$game"
+refuse install "$game"
+grep -q 'Not a directory' "$tmp/result"
 run uninstall "$game"
 test -e "$tmp/elsewhere/foehn"
 cmp -- "$tmp/original" "$game/wsteam.dll"
@@ -252,17 +270,21 @@ for unpacked in "$game" "$tmp/link to the game"; do
 done
 
 release="$tmp/Unpacked release"
-mkdir -p "$release/tools" "$release/bin" "$release/addr"
+mkdir -p "$release/tools" "$release/bin" "$release/addr" "$release/nextural/1.1.0"
+printf '1.1.0\n' > "$release/VERSION"
 cp -- "$root/tools/nx-install" "$release/tools/"
 cp -- "$fixture/addr/fixture.tbl" "$release/addr/"
-cp -- "$dll" "$release/wsteam.dll"
+cp -- "$starter" "$release/wsteam.dll"
+cp -- "$dll" "$release/nextural/1.1.0/nextural.dll"
 for tool in nextural-mcp nextural-check foehn; do
     printf 'released %s\n' "$tool" > "$release/bin/$tool"
     chmod +x "$release/bin/$tool"
 done
 reset_game
+cp -- "$tmp/updated loader.dll" "$game/wsteam.dll"
+cp -- "$tmp/original" "$game/wsteam_orig.dll"
 "$release/tools/nx-install" install "$game"
-cmp -- "$dll" "$game/wsteam.dll"
+installed 1.1.0 "$dll"
 cmp -- "$release/bin/foehn" "$helpers/foehn"
 run uninstall "$game"
 cp -R -- "$release" "$open/release"

@@ -17,8 +17,10 @@ shared() {
     mkdir -p "$to"
     git ls-files -z -- README.md SECURITY.md LICENSE.md THIRD_PARTY_LICENSES.md VERSION docs/sdk docs/spec docs/design examples sdk tools/old ':!examples/outposts' |
         xargs -0 cp --parents -t "$to"
-    cp build/win32/loader/wsteam.dll "$to/"
-    mkdir "$to/bin"
+    cp build/win32/starter/wsteam.dll "$to/"
+    mkdir -p "$to/bin" "$to/nextural/$version"
+    cp build/win32/loader/wsteam.dll "$to/nextural/$version/nextural.dll"
+    printf '%s %s\n' "$version" "$(sha256sum < build/win32/loader/wsteam.dll | cut -d ' ' -f 1)" > "$to/nextural/current.txt"
 }
 
 shared "$windows"
@@ -29,15 +31,18 @@ shared "$linux"
 mkdir -p "$work/$linux/tools" "$work/$linux/addr"
 cp tools/nx-install foehn/tools/play "$work/$linux/tools/"
 grep -hE '^[[:space:]]*exe_sha256' $(ls addr/*.tbl | grep -v '/test.tbl$') > "$work/$linux/addr/known.tbl"
-cp build/dist/linux/{nxmap,nextural-mcp} build/tools/nextural-check "$work/$linux/bin/"
+cp build/dist/linux/{nxmap,nextural-mcp} build/tools/nextural-{check,update} "$work/$linux/bin/"
 strip -o "$work/$linux/bin/foehn" foehn/build/foehn
 
-for program in "$work"/*/wsteam.dll "$work"/*/bin/*; do
+for program in "$work"/*/wsteam.dll "$work"/*/nextural/*/nextural.dll "$work"/*/bin/*; do
     if strings -n 6 "$program" | grep -F -e "$HOME" -e "$PWD" -e /.cargo/; then
         echo "$program holds a path of this computer" >&2
         exit 1
     fi
 done
+rm -rf -- build/update
+mkdir build/update
+cp "$work/$linux/nextural/$version/nextural.dll" "$work/$linux/bin/foehn" build/update/
 find "$work" -type d -exec chmod 755 {} + -o -type f -exec chmod 644 {} +
 chmod 755 "$work/$linux"/{bin,tools}/*
 find "$work" -exec touch -hd "@$(git log -1 --format=%ct)" {} +

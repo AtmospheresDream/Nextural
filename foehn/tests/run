@@ -101,7 +101,7 @@ if grep -q landlock /sys/kernel/security/lsm; then
 fi
 mkdir build/box/get
 cp build/load.exe build/get.dll build/box/get/
-GET_CASE=none expect 42 build/foehn build/box/get/load.exe get.dll 2> build/box/get/none.txt
+GET_KEYS=0 GET_CASE=none expect 42 build/foehn-get build/box/get/load.exe get.dll 2> build/box/get/none.txt
 build/server > build/box/get/port &
 printf secret > build/curl-secret.txt
 TLS=0
@@ -134,9 +134,11 @@ end_waiting() {
 	wait "$RUNS" 2> build/box/get/ended.txt || :
 }
 helpers() { ps -o $1= -o comm= --ppid "$RUNS" | grep -v 'foehn-output$' | awk '{print $1}' | sort | xargs; }
-start_waiting build/foehn build/box/get/alone
+export GET_KEYS=0
+start_waiting build/foehn-get build/box/get/alone
 [ -z "$(helpers pid)" ] || { echo "FAIL: Foehn without a key starts a helper"; exit 1; }
 end_waiting
+unset GET_KEYS
 start_waiting build/foehn-get build/box/get/helped
 HELPER=$(helpers pid)
 [ "$(ps -o comm= -p "$HELPER")" = foehn-fetch ] && CURL=$(ps -o pid= --ppid "$HELPER" | xargs) && [ -n "$CURL" ] || { echo "FAIL: no helper with its curl beside the game"; exit 1; }

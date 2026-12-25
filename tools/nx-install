@@ -25,9 +25,14 @@ else
     shift
 fi
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-dll="$root/wsteam.dll"
+starter="$root/wsteam.dll"
 programs=("$root"/bin/{nextural-mcp,nextural-check,foehn})
-if [[ ! -f $dll ]]; then
+if [[ -f $starter ]]; then
+    name=$(< "$root/VERSION")
+    dll="$root/nextural/$name/nextural.dll"
+else
+    name=source
+    starter="$root/build/win32/starter/wsteam.dll"
     dll="$root/build/win32/loader/wsteam.dll"
     programs=("$root"/build/tools/{nextural-mcp,nextural-check} "$root/foehn/build/foehn")
 fi
@@ -36,7 +41,7 @@ case $action in
     install)
         while (( $# )); do
             case $1 in
-                --dll) (( $# >= 2 )) || usage; dll=$2; shift 2 ;;
+                --dll) (( $# >= 2 )) || usage; dll=$2; name=source; shift 2 ;;
                 --force) force=1; shift ;;
                 *) usage ;;
             esac
@@ -52,6 +57,7 @@ exe="$game/Zortch.exe"
 active="$game/wsteam.dll"
 backup="$game/wsteam_orig.dll"
 mods="$game/mods"
+own="$game/nextural"
 helpers="${XDG_DATA_HOME:-$HOME/.local/share}/nextural"
 [[ -f $exe ]] || die "Zortch.exe not found in $game"
 
@@ -111,10 +117,45 @@ need_writable() {
     [[ -w $game && -x $game ]] || die "The game folder is read-only for you: $game. Allow writing there, for example with chmod u+w, then run this again."
 }
 
+put() {
+    local tmp
+    tmp=$(mktemp -- "$game/.nx-install.XXXXXXXX")
+    if ! { cat > "$tmp" && chmod 644 -- "$tmp" && sync -- "$tmp" && mv -fT -- "$tmp" "$1"; }; then
+        rm -f -- "$tmp"
+        die "Could not write $1"
+    fi
+}
+
+remove_loaders() {
+    local folder
+    [[ -d $own && ! -L $own ]] || return 0
+    for folder in "$own"/*/; do
+        folder=${folder%/}
+        [[ -f $folder/nextural.dll && ! -L $folder ]] || continue
+        rm -f -- "$folder/nextural.dll"
+        rmdir --ignore-fail-on-non-empty -- "$folder"
+    done
+    rm -rf -- "$own/for-foehn" "$own"/new-*
+    rm -f -- "$own"/{current,tries,update}.txt "$own/starter.log"
+    rmdir --ignore-fail-on-non-empty -- "$own"
+}
+
 remove_helpers() {
     [[ -d $1 && ! -L $1 ]] || return 0
     rm -f -- "$1/nextural-mcp" "$1/nextural-check" "$1/foehn"
     rmdir --ignore-fail-on-non-empty -- "$1"
+}
+
+remove_versions() {
+    local versions=$helpers/versions folder
+    [[ -d $versions && ! -L $versions ]] || return 0
+    for folder in "$versions"/*/; do
+        [[ -d $folder && ! -L ${folder%/} ]] || continue
+        rm -f -- "${folder}foehn"
+        rmdir --ignore-fail-on-non-empty -- "$folder"
+    done
+    rm -f -- "$versions"/{current,tries,state}.txt "$versions"/new-*.txt
+    rmdir --ignore-fail-on-non-empty -- "$versions"
 }
 
 case $action in
@@ -126,22 +167,20 @@ case $action in
             printf 'Warning: unsupported Zortch.exe SHA-256; the game will run vanilla.\n' >&2
         fi
         [[ -f $dll ]] || die "Loader DLL not found: $dll. Build it first, see docs/building.md, or name it with --dll."
+        [[ -f $starter ]] || die "Starter DLL not found: $starter. Build it first, see docs/building.md."
         is_nextural "$dll" || die "Not a Nextural DLL: $dll"
+        is_nextural "$starter" || die "Not a Nextural DLL: $starter"
         check_backup
         [[ -f $active || -f $backup ]] || die 'Original Steam wrapper is missing'
         need_writable
         [[ -d $mods || ( ! -e $mods && ! -L $mods ) ]] || die "Not a directory: $mods"
 
-        if [[ ! -f $active ]] || ! cmp -s -- "$dll" "$active"; then
-            tmp=$(mktemp -- "$game/.nx-install.XXXXXXXX")
-            trap 'rm -f -- "$tmp"' EXIT
-            cp --preserve=mode -- "$dll" "$tmp"
-            if [[ ! -f $backup ]]; then
-                mv -nT -- "$active" "$backup"
-                [[ ! -e $active ]] || die 'Could not save original wrapper without overwriting wsteam_orig.dll'
-            fi
-            mv -fT -- "$tmp" "$active"
-        fi
+        [[ ! -L $own && ( -d $own || ! -e $own ) ]] || die "Not a directory: $own"
+        mkdir -p -- "$own/$name"
+        put "$own/$name/nextural.dll" < "$dll"
+        printf '%s %s\n' "$name" "$(sha256sum < "$dll" | cut -d ' ' -f 1)" | put "$own/current.txt"
+        [[ -f $backup ]] || put "$backup" < "$active"
+        put "$active" < "$starter"
         mkdir -p -- "$mods"
         if [[ -d $root/examples/bottomless ]]; then
             if [[ ! -L $mods/bottomless ]] && { [[ ! -e $mods/bottomless ]] || is_our_bottomless; }; then
@@ -166,15 +205,14 @@ case $action in
         else
             printf 'Mod making tools for agents not built, so not installed. Build them with: make tools\n'
         fi
-        remove_helpers "$game/nextural"
+        remove_helpers "$own"
+        remove_versions
         printf 'Nextural installed in %s\n' "$game"
         printf 'Mods go into %s. Start the game as usual and look for MODS in the main menu.\n' "$mods"
         ;;
     uninstall)
         check_backup
-        [[ ! -f $backup && ! -d $game/nextural ]] || need_writable
-        remove_helpers "$game/nextural"
-        remove_helpers "$helpers"
+        [[ ! -f $backup && ! -d $own ]] || need_writable
         if [[ -f $backup ]]; then
             mv -fT -- "$backup" "$active"
             printf 'Original wsteam.dll restored; mods, modsaves and modsget left in place.\n'
@@ -183,6 +221,10 @@ case $action in
         else
             die 'Neither wsteam.dll nor wsteam_orig.dll exists'
         fi
+        remove_helpers "$own"
+        remove_loaders
+        remove_versions
+        remove_helpers "$helpers"
         [[ ! -d $game/online ]] || printf 'The folder online links this game with your nextural.dev account. Delete it to forget the account.\n'
         ;;
     status)

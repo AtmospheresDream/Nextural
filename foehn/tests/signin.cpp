@@ -75,7 +75,7 @@ static int visit(unsigned port, const char *state, char *answer, size_t room)
 	for (ssize_t r; n < room - 1 && (r = recv(s, answer + n, room - 1 - n, 0)) > 0;) n += r;
 	answer[n] = 0;
 	close(s);
-	return atoi(answer + 9);
+	return n > 9 ? atoi(answer + 9) : 0;
 }
 
 static int openings(const char *told, int ms)

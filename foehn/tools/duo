@@ -62,6 +62,7 @@ for who in host join; do
 	XDG_DATA_HOME=$OUT/data "$HERE/../tools/nx-install" install "$SIDE/duo_$who" --dll "$LOADER" || exit 2
 	cp -a "$ACCEPT/mods/duo_probe" "$SIDE/duo_$who/mods/" || exit 2
 	printf 'format = 1\nenabled = duo_probe\n' > "$SIDE/duo_$who/mods/active.txt"
+	mkdir "$SIDE/duo_$who/online" && touch "$SIDE/duo_$who/online/told"
 	sed -i 's/SETMUTE 0/SETMUTE 1/' "$SIDE/duo_$who/settings.conf"
 done
 PROGRAM=$HERE/build/foehn PLAY=Zortch.exe
@@ -79,6 +80,7 @@ sleep 2
 
 network host
 at 125 112
+at 200 250
 replace 145 110 7 127.0.0.1
 replace 145 190 0 127.0.0.1
 replace 368 110 5 $PORT

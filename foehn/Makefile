@@ -4,7 +4,8 @@ ifdef GET_TEST
 BUILD := build/get-test
 ONLINE_TEST := $(wildcard $(dir $(abspath $(GET_TEST)))nx_online_test.h)
 endif
-CXXFLAGS := -m32 -std=gnu++17 -O1 -g -fno-pie -nostdinc++ -fno-exceptions -fno-rtti -fno-threadsafe-statics -mincoming-stack-boundary=2 \
+NX_VERSION := -DNX_VERSION='"$(shell cat ../VERSION)"'
+CXXFLAGS := $(NX_VERSION) -m32 -std=gnu++17 -O1 -g -fno-pie -nostdinc++ -fno-exceptions -fno-rtti -fno-threadsafe-statics -mincoming-stack-boundary=2 \
 	-fno-strict-aliasing -D_FILE_OFFSET_BITS=64 -Wall -Wextra -idirafter /usr/include/x86_64-linux-gnu
 OLDER_LIBC := $(foreach f,sscanf strtol strtoul strtoull,--redefine-sym __isoc23_$f=$f)
 OBJS := $(patsubst src/%.cpp,$(BUILD)/%.o,$(wildcard src/*.cpp))
@@ -19,7 +20,7 @@ $(BUILD)/%.o: src/%.cpp $(wildcard src/*.h) $(wildcard src/*.inc) Makefile
 
 FETCH_HDR := ../src/get/nx_fetch.h ../src/get/nx_get_keys.h ../src/online/nx_call.h ../src/online/nx_online_keys.h
 SIGNIN_HDR := ../src/online/nx_callback.h ../src/online/nx_signin.h ../src/online/nx_proof.h ../src/online/nx_online_keys.h
-$(BUILD)/fetch.o: $(FETCH_HDR)
+$(BUILD)/fetch.o: $(FETCH_HDR) ../VERSION
 $(BUILD)/signin.o: $(SIGNIN_HDR)
 ifdef GET_TEST
 $(BUILD)/signin.o: CXXFLAGS += $(if $(ONLINE_TEST),-DNX_ONLINE_TEST='"$(ONLINE_TEST)"') -DNX_SIGN_OPENER='"$(abspath $(BUILD))/opener"'

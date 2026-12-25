@@ -16,10 +16,18 @@ echo Unpack the whole ZIP file into a folder first, then start install.cmd in th
 goto end
 
 :ours
-for %%F in ("%HERE%wsteam.dll") do if %%~zF GTR 1000000 goto look
+for %%F in ("%HERE%wsteam.dll") do if %%~zF GTR 1000000 goto version
 echo The wsteam.dll next to install.cmd is the game's own, not the one of Nextural,
 echo so nothing was changed. The ZIP file was unpacked into the game's folder.
 goto elsewhere
+
+:version
+set "NEW="
+for /f "usebackq" %%V in ("%HERE%nextural\current.txt") do if not defined NEW set "NEW=%%V"
+if defined NEW if exist "%HERE%nextural\%NEW%\nextural.dll" goto look
+echo The folder nextural next to install.cmd is not complete.
+echo Unpack the whole ZIP file into a new folder first, then start install.cmd there.
+goto end
 
 :look
 if defined GAME goto check
@@ -58,6 +66,15 @@ if exist wsteam_orig.dll for %%F in (wsteam_orig.dll) do if %%~zF GTR 1000000 se
 if not "%ACTIVE%"=="game" if not "%KEPT%"=="game" goto lost
 if "%DO%"=="uninstall" goto uninstall
 
+if not exist "nextural\%NEW%\" md "nextural\%NEW%" >nul 2>&1
+copy /b /y "%HERE%nextural\%NEW%\nextural.dll" nextural\new-loader.dll >nul 2>&1
+if errorlevel 1 goto refused
+move /y nextural\new-loader.dll "nextural\%NEW%\nextural.dll" >nul 2>&1
+if errorlevel 1 goto refused
+copy /b /y "%HERE%nextural\current.txt" nextural\new-current.txt >nul 2>&1
+if errorlevel 1 goto refused
+move /y nextural\new-current.txt nextural\current.txt >nul 2>&1
+if errorlevel 1 goto refused
 copy /b /y "%HERE%wsteam.dll" wsteam.new >nul 2>&1
 if errorlevel 1 goto refused
 if not "%ACTIVE%"=="game" goto swap
@@ -92,7 +109,6 @@ if not exist mods\bottomless move /y bottomless.new mods\bottomless >nul 2>&1
 if exist bottomless.new echo mods\bottomless could not be replaced. The new one is in the folder bottomless.new.
 :tools
 if not exist "%HERE%bin\nextural-mcp.exe" goto installed
-if not exist nextural\ md nextural
 copy /b /y "%HERE%bin\*.exe" nextural >nul 2>&1
 if errorlevel 1 echo The tools for mod authors could not be copied. Playing works without them.
 :installed
@@ -113,6 +129,11 @@ if exist wsteam_orig.dll del wsteam_orig.dll >nul 2>&1
 if exist wsteam_orig.dll goto refused
 :clean
 for %%F in (nextural-mcp nextural-check nxmap) do if exist "nextural\%%F.exe" del "nextural\%%F.exe"
+for /d %%D in (nextural\*) do if exist "%%D\nextural.dll" call :forget "%%D"
+if exist nextural\for-foehn\ rd /s /q nextural\for-foehn
+for /d %%D in (nextural\new-*) do rd /s /q "%%D"
+for %%F in (nextural\new-*) do del "%%F"
+for %%F in (current.txt tries.txt update.txt starter.log) do if exist "nextural\%%F" del "nextural\%%F"
 if exist nextural\ rd nextural >nul 2>&1
 set "FAIL=0"
 echo Nextural is removed and the game has its own wsteam.dll again.
@@ -137,6 +158,8 @@ goto end
 
 :refused
 if exist wsteam.new del wsteam.new >nul 2>&1
+if exist nextural\new-loader.dll del nextural\new-loader.dll >nul 2>&1
+if exist nextural\new-current.txt del nextural\new-current.txt >nul 2>&1
 if not exist wsteam.dll if exist wsteam_orig.dll move wsteam_orig.dll wsteam.dll >nul 2>&1
 echo The files in the game folder could not be changed.
 echo Close the game if it is running. If the folder is read-only for you,
@@ -157,6 +180,11 @@ set "STEAM=%STEAM:/=\%"
 call :try "%STEAM%\steamapps\common\Zortch"
 if not exist "%STEAM%\steamapps\libraryfolders.vdf" goto :eof
 for /f usebackq^ tokens^=2^,4^ delims^=^" %%A in ("%STEAM%\steamapps\libraryfolders.vdf") do if "%%A"=="path" call :try "%%B\steamapps\common\Zortch"
+goto :eof
+
+:forget
+del "%~1\nextural.dll" >nul 2>&1
+rd "%~1" >nul 2>&1
 goto :eof
 
 :compare

@@ -3,8 +3,9 @@ make_variant() {
 	[ ! -e "$to" ] || [ -f "$to/.playthrough" ] || { echo "$to exists and is not a playthrough copy" >&2; exit 2; }
 	rm -rf "$to"
 	cp -al "$GAME" "$to" || exit 2
-	rm -rf "$to"/{settings.conf,save,mods,globsave.save,tempsave.sav,wsteam.dll,wsteam_orig.dll}
-	mkdir "$to/save"
+	rm -rf "$to"/{settings.conf,save,mods,globsave.save,tempsave.sav,wsteam.dll,wsteam_orig.dll,nextural,online}
+	mkdir "$to/save" "$to/nextural"
+	echo "choice = no" > "$to/nextural/update.txt"
 	touch "$to/.playthrough"
 	printf 'SETWINPOS 128 96\nSETSCREEN 1024 768 0\nSETMUTE 0\nVSYNC 0\n' > "$to/settings.conf"
 }

@@ -540,8 +540,19 @@ static int API FoehnCallLook(uint32_t which, uint8_t *answer, uint32_t *size)
 	return g.result == NX_FETCH_NO_CURL ? NX_CALL_NO_TOOL : g.result >= NX_FETCH_UNSAFE || g.result == NX_FETCH_SLOW ? NX_CALL_NO_WAY : NX_CALL_BAD;
 }
 
+static const char version_text[] __attribute__((used)) = "nextural version " NX_VERSION;
+
+static void API FoehnVersion(uint16_t *out)
+{
+	const char *version = version_text + strlen("nextural version ");
+	unsigned v[3] = {};
+	char more;
+	const bool updates = getenv("FOEHN_UPDATES") && sscanf(version, "%5u.%5u.%5u%c", &v[0], &v[1], &v[2], &more) == 3;
+	for (int i = 0; i < 3; i++) out[i] = updates ? v[i] : 0xFFFF;
+}
+
 const Export fetch_exports[] = {
 	FN(FoehnFetchStart), FN(FoehnFetchRead), FN(FoehnFetchStop),
-	FN(FoehnCallStart), FN(FoehnCallLook), FN(FoehnCallStop),
+	FN(FoehnCallStart), FN(FoehnCallLook), FN(FoehnCallStop), FN(FoehnVersion),
 	{},
 };
