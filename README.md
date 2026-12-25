@@ -12,13 +12,15 @@ You need your own copy of Zortch. Nextural holds no files of the game, and your 
 
 ## Install
 
-Get the archive for your computer from the [releases page](https://github.com/AtmospheresDream/Nextural/releases/latest) and unpack it into a folder of its own, not into the game's folder. Close the game first.
+**1.1 is a beta for now.** This page describes the beta, [1.1.0-beta.1](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.1.0-beta.1), with online play and Get mods. The last finished version is [1.0.2](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.0.2).
+
+Get the archive for your computer from the [releases page](https://github.com/AtmospheresDream/Nextural/releases) and unpack it into a folder of its own, not into the game's folder. Close the game first.
 
 ### Windows
 
 You need Windows 10 or newer.
 
-1. Unpack all of `nextural-1.0.2-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
+1. Unpack all of `nextural-1.1.0-beta.1-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
 2. Double-click `install.cmd`. It looks for the game in your Steam libraries. If it does not find it, it asks for the game's folder: in Steam, right-click Zortch and choose **Manage → Browse local files**, then drag that folder into the window and press Enter.
 3. Start the game in Steam as usual. **MODS** is at the bottom right of the main menu.
 
@@ -32,7 +34,7 @@ By hand it is three steps in the game's folder, the one with `Zortch.exe`:
 
 ### Linux, with Steam and Proton
 
-Unpack `nextural-1.0.2-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
+Unpack `nextural-1.1.0-beta.1-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
 
 ```bash
 tools/nx-install install
@@ -48,7 +50,7 @@ Steam's **Verify integrity of game files** puts the original `wsteam.dll` back. 
 
 ## Your first campaign
 
-Outposts has nine levels in three episodes, about an hour of play. It is a download of its own, `nextural-1.0.2-outposts.zip`, on the [releases page](https://github.com/AtmospheresDream/Nextural/releases/latest).
+Outposts has nine levels in three episodes, about an hour of play. It is a download of its own, on [nextural.dev](https://nextural.dev/mods/outposts) or in the game under **MODS → Get mods**. Get mods needs no unpacking.
 
 1. Unpack it into the `mods` folder in the game's folder, so that `mods/outposts/mod.txt` exists.
 2. Start the game and choose **MODS → Outposts → Enable**. Close the game and start it again.
@@ -71,13 +73,15 @@ Outposts has nine levels in three episodes, about an hour of play. It is a downl
 
 The **Multiplayer** button is there while a mod is on, and everybody needs the same mods with the same versions. Bottomless also needs the same version of Nextural on every computer. For a first try, everybody copies `examples/horde_coop`, waves of brutes for two or more players, into `mods`, enables it and restarts. `examples/hello_world` is enough for playing the normal game together.
 
-1. One of you hosts: **MODS → Multiplayer → Host → Start hosting → Copy join code**, then sends the code to the others, for example in a chat. The others can join while your game is in the background, but it stands still for all until its window is in front again.
+1. One of you hosts: **MODS → Multiplayer → Host → Host online → Copy code**, then sends the code to the others, for example in a chat. It has twelve letters and digits, so it can also be read out and typed. The others can join while your game is in the background, but it stands still for all until its window is in front again.
 2. The others copy the code and choose **MODS → Multiplayer → Join → Paste → Join session**.
 3. The host goes back to the main menu and starts a map, or a campaign under **MODS → Campaigns**. The others come along.
 
-In your home network nothing else is needed. Over the internet the host's router must forward UDP port 27960 to the host's computer, and before **Start hosting** the host replaces the shown address with the public IPv4 address. The join code contains that address, so give it only to people you want to play with.
+Up to eight people can play, and nobody has to change a router. The games find each other through nextural.dev and then talk directly, so the other players see your IP address and you see theirs. While Steam runs, host and guests also see each other's SteamID, the number that leads to a public Steam profile. If the connection breaks off, a joined game tries to come back by itself. With **Only signed-in players: on** the host lets in only players whose game is linked with an account on nextural.dev.
 
-The first player to reach the end of a map ends it for all, and the next one starts when the host presses fire. If the host dies, the map starts again for everybody. If another player dies, only that player starts again, next to the host. **End Game** takes a joined player out of the session, and **Join the last session again** on the Multiplayer page leads back in. Hosting again makes a new join code. The host can remove a player with **Kick**. The [multiplayer guide](docs/sdk/multiplayer.md#what-the-loader-already-shares) lists what is shared.
+Some pairs of networks do not let the games meet, mostly when one of them is a mobile network. The game says so after a quarter of a minute. The old way then still works, and it needs no service: the host's router forwards UDP port 27960 to the host's computer, the host chooses **Host → Host with a forwarded port**, replaces the shown address with the public IPv4 address, and sends the longer code from **Start hosting → Copy join code**. The others join with it as with the short one. The code contains that address, so give it only to people you want to play with.
+
+The first player to reach the end of a map ends it for all, and the next one starts when the host presses fire. If the host dies, the map starts again for everybody. If another player dies, only that player starts again, next to the host. **End Game** takes a joined player out of the session, and **Join the last session again** on the Multiplayer page leads back in. Hosting again makes a new code. The host can remove a player with **Kick**. The [multiplayer guide](docs/sdk/multiplayer.md#what-the-loader-already-shares) lists what is shared.
 
 ## Play on Linux without Wine
 
@@ -106,14 +110,14 @@ On Debian and Ubuntu, run `sudo dpkg --add-architecture i386 && sudo apt update`
 - Windows: double-click `uninstall.cmd`. By hand: delete `wsteam.dll` in the game's folder and rename `wsteam_orig.dll` to `wsteam.dll`.
 - Linux: `tools/nx-install uninstall`, with the game's folder behind it if you named it for the installation.
 
-The game is then as before. The folders `mods`, with your mods, and `modsaves`, with their saves, stay. Delete them if you do not want them.
+The game is then as before. These folders stay: `mods`, with your mods, `modsaves`, with their saves, `modsget`, with old copies of mods that **Get mods** has kept, and `online`, with the link to your nextural.dev account and the last players you met. Delete them if you do not want them. The link itself you end on the page Account in the game or at nextural.dev/account.
 
 ## What is known not to work
 
 - Nextural was tested mostly in Wine and in Foehn. It was tried on one real Windows computer so far.
-- Playing together was mostly tested with two players and both games on one computer. Two people have played a campaign over the internet once, with 1.0.1, and reached its end. They saw faults that are not repaired yet: monsters stood in other places for each of them, turned in jerks, and some that one had killed still stood for the other. Names of players and other texts ran off the screen.
-- Together, these things are not shared: crates and glass that break, switches that react to shots, trains and lifts that run by themselves, and corpses. The other player's shots are not seen or heard. Another player has the body of an armed woman from the game's monsters, because the game has no model of its own hero.
-- A level can have at most 256 monsters when you play together.
+- Playing together was mostly tested with two players and both games on one computer. Two people have played a campaign over the internet once, with 1.0.1, and reached its end. The faults that they saw are repaired in this version: monsters that stood in other places, turned in jerks or were dead for one player only, and names that ran off the screen. It has not been played over the internet since.
+- Together, these things are not shared: crates and glass that break, switches that react to shots, and trains and lifts that run by themselves. Two things of another player cannot be seen: the shield of his pistol and a trip mine that he put on a wall.
+- A level can have at most 512 monsters when you play together.
 - At a screen shape of 4:3 the **MODS** button covers a part of the ammunition number in the pause menu.
 - Mods cannot replace the weapons in your hands, most monster models, or sprites.
 
@@ -121,7 +125,7 @@ If something goes wrong, `mods/loader.log` and `mods/<name>/log.txt` say what ha
 
 ## Make your own mod
 
-Start with the [SDK guide](docs/sdk/README.md). To build your first map, follow [Make a map](docs/sdk/make-a-map.md). The download holds the documents, the examples and three programs in `bin`: `nextural-check` finds mistakes in a mod, `nxmap` builds and measures maps, and `nextural-mcp` lets an AI agent such as Claude Code make a mod from a request in plain words. The [agent guide](docs/sdk/agents.md) says how to set it up. `examples/ember_station` is a template for a campaign. It has no maps, so it cannot be played as it is. The finished campaign, three levels, is a download of its own, `nextural-1.0.2-ember.zip`.
+Start with the [SDK guide](docs/sdk/README.md). To build your first map, follow [Make a map](docs/sdk/make-a-map.md). The download holds the documents, the examples and three programs in `bin`: `nextural-check` finds mistakes in a mod, `nxmap` builds and measures maps, and `nextural-mcp` lets an AI agent such as Claude Code make a mod from a request in plain words. The [agent guide](docs/sdk/agents.md) says how to set it up. `examples/ember_station` is a template for a campaign. It has no maps, so it cannot be played as it is. The finished campaign, three levels, is a download of its own, on [nextural.dev](https://nextural.dev/mods/ember_station) or in the game under **MODS → Get mods**.
 
 To build Nextural itself, see [building](https://github.com/AtmospheresDream/Nextural/blob/main/docs/building.md).
 
