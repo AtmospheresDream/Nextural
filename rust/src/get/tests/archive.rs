@@ -1,0 +1,417 @@
+use super::*;
+
+fn verdict(files: &[Raw]) -> Result<Contents, Error> {
+    check_archive("ember", &zip(files))
+}
+
+fn with(name: &str) -> Vec<Raw> {
+    let mut files = vec![
+        Raw::stored("ember/mod.txt", &manifest("1.0.0")),
+        Raw::stored(&format!("ember/{name}"), b"x"),
+    ];
+    files.sort_by_key(|file| file.name.to_ascii_lowercase());
+    files
+}
+
+#[test]
+fn good_archives_are_read_whole() {
+    let files = sample("1.0.0");
+    let found = verdict(&files).unwrap();
+    assert_eq!(found.files, 6);
+    assert_eq!(found.unpacked, files.iter().map(|f| f.size).sum::<u32>());
+    assert_eq!(found.manifest, manifest("1.0.0"));
+    let plain: [(&str, Vec<u8>); 6] = [
+        ("maps/map_one/a.png", b"a picture".to_vec()),
+        ("maps/map_one/b.png", b"another picture".to_vec()),
+        ("mod.txt", manifest("1.0.0")),
+        ("readme.md", b"read me\n".to_vec()),
+        ("scripts/main.luau", words()),
+        ("scripts/part.luau", Vec::new()),
+    ];
+    let mut lines = Vec::new();
+    for (path, data) in &plain {
+        lines.extend(path.as_bytes());
+        lines.push(0);
+        lines.extend(hex(&sha256(data)));
+        lines.push(b'\n');
+    }
+    assert_eq!(found.tree, sha256(&lines));
+    assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
+}
+
+#[test]
+fn the_order_is_that_of_the_lower_case_names() {
+    let mut files = sample("1.0.0");
+    assert_eq!(verdict(&files[1..]).unwrap().files, 5);
+    let papers = files.remove(3);
+    files.insert(0, papers);
+    assert_eq!(verdict(&files), Err(Error::Archive));
+}
+
+#[test]
+fn names_that_reach_outside_or_change_on_windows_are_refused() {
+    assert!(verdict(&with("maps/map_one/a.png")).is_ok());
+    assert!(verdict(&with("LICENSE.txt")).is_ok());
+    for name in [
+        "",
+        "/",
+        "/a.png",
+        "../a.png",
+        "maps/../../a.png",
+        "maps/map_one/../a.png",
+        "./maps/map_one/a.png",
+        "maps/map_one/./a.png",
+        "maps//map_one/a.png",
+        "maps/map_one/a.png/",
+        "maps/map_one/",
+        "c:/a.png",
+        "c:a.png",
+        "maps/map_one/c:a.png",
+        "maps/map_one/a.png:hidden",
+        "\\\\server\\share\\a.png",
+        "maps\\map_one\\a.png",
+        "maps/map_one\\a.png",
+        "maps/map_one/con.png",
+        "maps/map_one/con",
+        "maps/con/a.png",
+        "maps/map_one/aux.png",
+        "maps/map_one/nul.txt",
+        "maps/map_one/COM1.png",
+        "maps/map_one/lpt9.png",
+        "maps/map_one/a.png.",
+        "maps/map_one/a.png ",
+        "maps/map_one./a.png",
+        "maps/map_one /a.png",
+        "maps/map_one/a?.png",
+        "maps/map_one/a*.png",
+        "maps/map_one/a<.png",
+        "maps/map_one/a|.png",
+        "maps/map_one/a\".png",
+        "maps/map_one/a\u{1}.png",
+        "maps/map_one/a\n.png",
+        "maps/map_one/a\u{7f}.png",
+        "maps/map_one/ä.png",
+        "maps/map_one/\u{202e}gnp.a.png",
+        "maps/map_one/a.exe",
+        "maps/map_one/a.dll",
+        "maps/map_one/a.bat",
+        "maps/map_one/a.cmd",
+        "maps/map_one/a.com",
+        "maps/map_one/a.ps1",
+        "maps/map_one/a.sh",
+        "maps/map_one/a.so",
+        "maps/map_one/a.lnk",
+        "maps/map_one/a.url",
+        "maps/map_one/a.scr",
+        "maps/map_one/a.msi",
+        "maps/map_one/a.jar",
+        "maps/map_one/a.js",
+        "maps/map_one/a.vbs",
+        "maps/map_one/a.hta",
+        "maps/map_one/desktop.ini",
+        "maps/map_one/autorun.inf",
+        "maps/map_one/a.zip",
+        "maps/map_one/MICROS~1.PNG",
+        "store.dat",
+        "log.txt",
+        "save/slot0.txt",
+        "wsteam.dll",
+        "steam_api.dll",
+        "maps/map_ending/a.png",
+        "readme",
+        "readme.exe",
+        "docs/readme.md",
+        "MOD.TXT",
+        "Mod.txt",
+        "a.png",
+        "scripts/a",
+        "scripts/.luau",
+    ] {
+        assert_eq!(verdict(&with(name)), Err(Error::Archive), "{name:?}");
+    }
+    let long = format!("maps/map_one/{}.png", "a".repeat(240));
+    assert_eq!(verdict(&with(&long)), Err(Error::Archive));
+    let deep = format!("maps/map_one/{}a.png", "d/".repeat(DEPTH_MAX));
+    assert_eq!(verdict(&with(&deep)), Err(Error::Archive));
+}
+
+#[test]
+fn names_must_be_one_of_a_kind() {
+    let all = |names: &[&str]| {
+        let files: Vec<_> = names.iter().map(|n| Raw::stored(n, b"")).collect();
+        let mut files = files;
+        let at = files.partition_point(|f| f.name.to_ascii_lowercase() < b"ember/mod.txt".to_vec());
+        files.insert(at, Raw::stored("ember/mod.txt", &manifest("1.0.0")));
+        verdict(&files)
+    };
+    assert!(all(&["ember/maps/map_one/a.png", "ember/maps/map_one/b.png"]).is_ok());
+    for names in [
+        &["ember/maps/map_one/a.png", "ember/maps/map_one/a.png"][..],
+        &["ember/maps/map_one/A.png", "ember/maps/map_one/a.png"],
+        &["ember/maps/map_one/a.png", "ember/maps/MAP_one/b.png"],
+        &["ember/maps/map_one/a.png", "ember/Maps/map_one/b.png"],
+        &["ember/maps/map_one/a.png", "ember/maps/map_one/a.png/b.png"],
+        &["ember/maps/map_one/a.png", "Ember/maps/map_one/b.png"],
+        &["ember/maps/map_one/a.png", "other/maps/map_one/b.png"],
+        &["ember/maps/map_one/a.png", "ember2/maps/map_one/b.png"],
+        &["a.png"],
+        &["embermaps/map_one/a.png"],
+        &["ember"],
+        &["ember/"],
+    ] {
+        assert_eq!(all(names), Err(Error::Archive), "{names:?}");
+    }
+}
+
+#[test]
+fn there_is_exactly_one_right_manifest() {
+    let mut files = sample("1.0.0");
+    let one = files.remove(2);
+    assert_eq!(verdict(&files), Err(Error::Archive));
+    files.insert(2, one.clone());
+    files.insert(2, one);
+    assert_eq!(verdict(&files), Err(Error::Archive));
+    assert_eq!(
+        check_archive("other", &zip(&sample("1.0.0"))),
+        Err(Error::Archive)
+    );
+    for text in [
+        "",
+        "id = ember\n",
+        "format = 1\nid = other\ntitle = A\nversion = 1.0.0\n",
+    ] {
+        let mut files = sample("1.0.0");
+        files[2] = Raw::stored("ember/mod.txt", text.as_bytes());
+        assert_eq!(verdict(&files), Err(Error::Manifest), "{text:?}");
+    }
+    for id in ["", "..", "con", "a/b", "EMBER", "ember/maps"] {
+        assert_eq!(
+            check_archive(id, &zip(&sample("1.0.0"))),
+            Err(Error::Archive)
+        );
+    }
+}
+
+#[test]
+fn every_header_field_is_checked() {
+    let good = zip(&sample("1.0.0"));
+    let entry = good.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    let end = good.len() - 22;
+    let same = check_archive("ember", &good).unwrap();
+    let both = |at: usize, bytes: &[u8]| {
+        let mut data = good.clone();
+        data[4 + at..4 + at + bytes.len()].copy_from_slice(bytes);
+        data[entry + 6 + at..entry + 6 + at + bytes.len()].copy_from_slice(bytes);
+        check_archive("ember", &data)
+    };
+    for (what, at, bytes) in [
+        ("needs a newer unpacker", 0, &[45, 0][..]),
+        ("made for encryption", 2, &[1, 0]),
+        ("sizes behind the data", 2, &[8, 0]),
+        ("other names", 2, &[0, 8]),
+        ("bzip2", 4, &[12, 0]),
+        ("lzma", 4, &[14, 0]),
+        ("deflate64", 4, &[9, 0]),
+        ("deflated without being so", 4, &[8, 0]),
+        ("wrong sum", 10, &[0, 0, 0, 0]),
+        ("smaller inside", 14, &[7, 0, 0, 0]),
+        ("larger inside", 14, &[10, 0, 0, 0]),
+        ("huge inside", 14, &[255, 255, 255, 255]),
+        ("smaller", 18, &[7, 0, 0, 0]),
+        ("huge", 18, &[255, 255, 255, 255]),
+        ("no name", 22, &[0, 0]),
+        ("long name", 22, &[255, 255]),
+        ("extra field", 24, &[4, 0]),
+    ] {
+        assert_eq!(both(at, bytes), Err(Error::Archive), "{what}");
+    }
+    assert!(both(6, &[1, 2, 3, 4]).is_ok());
+    for at in (0..46).chain(end - entry..good.len() - entry) {
+        for value in [0u8, 1, 2, 8, 20, 45, 63, 127, 128, 255] {
+            let mut data = good.clone();
+            if data[entry + at] == value {
+                continue;
+            }
+            data[entry + at] = value;
+            assert_eq!(
+                check_archive("ember", &data),
+                Err(Error::Archive),
+                "{at} {value}"
+            );
+        }
+    }
+    for at in 0..good.len() {
+        for bit in 0..8 {
+            let mut data = good.clone();
+            data[at] ^= 1 << bit;
+            if let Ok(found) = check_archive("ember", &data) {
+                assert_eq!(found, same, "byte {at} bit {bit}");
+            }
+        }
+    }
+}
+
+#[test]
+fn nothing_hides_between_before_or_behind() {
+    let files = sample("1.0.0");
+    let good = zip(&files);
+    let entry = good.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    for length in 0..good.len() {
+        assert_eq!(check_archive("ember", &good[..length]), Err(Error::Archive));
+    }
+    for at in [0, entry, good.len() - 22, good.len()] {
+        for extra in [&b"\0"[..], b"PK", b"MZ and more", &[0; 22]] {
+            let mut data = good.clone();
+            data.splice(at..at, extra.iter().copied());
+            assert_eq!(check_archive("ember", &data), Err(Error::Archive), "{at}");
+        }
+    }
+    assert_eq!(
+        check_archive("ember", &[good.clone(), good.clone()].concat()),
+        Err(Error::Archive)
+    );
+    assert_eq!(check_archive("ember", &zip(&[])), Err(Error::Archive));
+    let mut data = good.clone();
+    let first = data
+        .windows(4)
+        .skip(1)
+        .position(|w| w == b"PK\x03\x04")
+        .unwrap()
+        + 1;
+    let second = entry + 46 + files[0].name.len();
+    data[second + 42..second + 46].copy_from_slice(&0u32.to_le_bytes());
+    assert_eq!(check_archive("ember", &data), Err(Error::Archive));
+    data[second + 42..second + 46].copy_from_slice(&(first as u32).to_le_bytes());
+    assert!(check_archive("ember", &data).is_ok());
+}
+
+#[test]
+fn stated_sizes_are_never_exceeded() {
+    let bomb = |size: u32, packed: &[u8], crc: u32| {
+        let mut files = sample("1.0.0");
+        files[4] = Raw {
+            method: 8,
+            packed: packed.to_vec(),
+            crc,
+            size,
+            name: b"ember/scripts/main.luau".to_vec(),
+        };
+        verdict(&files)
+    };
+    let real = words();
+    let (size, crc) = (real.len() as u32, crc32(&real));
+    assert!(bomb(size, WORDS, crc).is_ok());
+    assert_eq!(bomb(size - 1, WORDS, crc), Err(Error::Archive));
+    assert_eq!(bomb(size + 1, WORDS, crc), Err(Error::Archive));
+    assert_eq!(
+        bomb(size, &[WORDS, b"\0"].concat(), crc),
+        Err(Error::Archive)
+    );
+    assert_eq!(
+        bomb(size, &WORDS[..WORDS.len() - 1], crc),
+        Err(Error::Archive)
+    );
+    assert_eq!(bomb(0, &[], 0), Err(Error::Archive));
+    assert_eq!(bomb(FILE_MAX + 1, WORDS, crc), Err(Error::Archive));
+    let fixed = [
+        0x4b, 0x54, 0x28, 0xce, 0x4d, 0xcc, 0xc9, 0x51, 0x28, 0x49, 0xad, 0x28, 0xd1, 0x51, 0x48,
+        0xc4, 0xc9, 0xe3, 0x02, 0x00,
+    ];
+    let small = b"a small text, a small text, a small text\n";
+    assert!(bomb(small.len() as u32, &fixed, crc32(small)).is_ok());
+    let far = [0x4b, 0x04, 0x42, 0x00];
+    assert_eq!(bomb(4, &far, 0), Err(Error::Archive));
+
+    let heavy = |n: usize| {
+        let mut files = vec![Raw::stored("ember/mod.txt", &manifest("1.0.0"))];
+        files.extend((0..n).map(|n| Raw {
+            size: FILE_MAX,
+            method: 8,
+            ..Raw::stored(&format!("ember/scripts/{n}.luau"), b"x")
+        }));
+        verdict(&files)
+    };
+    assert_eq!(heavy(1), Err(Error::Archive));
+    assert_eq!(heavy(4), Err(Error::Archive));
+    let many: Vec<_> = (0..=FILES_MAX)
+        .map(|n| Raw::stored(&format!("ember/scripts/{n:05}.luau"), b""))
+        .collect();
+    let mut files = vec![Raw::stored("ember/mod.txt", &manifest("1.0.0"))];
+    files.extend_from_slice(&many[2..]);
+    assert_eq!(verdict(&files).unwrap().files as usize, FILES_MAX);
+    files.push(Raw::stored("ember/scripts/zz.luau", b""));
+    assert_eq!(verdict(&files), Err(Error::Archive));
+    assert_eq!(
+        check_archive("ember", &vec![0; ARCHIVE_MAX + 1]),
+        Err(Error::Archive)
+    );
+}
+
+#[test]
+fn the_archive_must_be_the_one_in_the_list() {
+    let data = zip(&sample("1.0.0"));
+    let release = release_of("1.0.0", &data);
+    assert!(check_release("ember", &release, &data).is_ok());
+    let refused = |change: &dyn Fn(&mut Release)| {
+        let mut other = release.clone();
+        change(&mut other);
+        check_release("ember", &other, &data).unwrap_err()
+    };
+    assert_eq!(refused(&|r| r.size += 1), Error::Size);
+    assert_eq!(refused(&|r| r.sha256[31] ^= 1), Error::Hash);
+    assert_eq!(refused(&|r| r.unpacked += 1), Error::Archive);
+    assert_eq!(refused(&|r| r.files -= 1), Error::Archive);
+    assert_eq!(refused(&|r| r.tree[0] ^= 1), Error::Archive);
+    assert_eq!(refused(&|r| r.manifest[0] ^= 1), Error::Manifest);
+    assert_eq!(refused(&|r| r.version.patch = 1), Error::Manifest);
+    let mut other = data.clone();
+    other[40] ^= 1;
+    assert_eq!(check_release("ember", &release, &other), Err(Error::Hash));
+}
+
+#[test]
+fn too_little_memory_is_not_a_damaged_archive() {
+    let mut files = sample("1.0.0");
+    files.push(Raw::deflated(
+        "ember/scripts/z.luau",
+        &vec![b'-'; 1_000_000],
+    ));
+    let data = zip(&files);
+    assert!(check_archive("ember", &data).is_ok());
+    short::MOST.set(999_999);
+    let short = check_archive("ember", &data);
+    short::MOST.set(usize::MAX);
+    assert_eq!(short, Err(Error::Memory));
+    files[6].packed[0] ^= 2;
+    assert_eq!(verdict(&files), Err(Error::Archive));
+}
+
+#[test]
+fn random_damage_never_gets_through() {
+    let good = zip(&sample("1.0.0"));
+    let same = check_archive("ember", &good).unwrap();
+    let mut dice = Dice(0x9e37_79b9_7f4a_7c15);
+    let rounds = std::env::var("NX_GET_FUZZ")
+        .ok()
+        .and_then(|n| n.parse().ok());
+    let mut passed = 0u32;
+    for _ in 0..rounds.unwrap_or(20_000) {
+        let mut data = good.clone();
+        damage(&mut dice, &mut data);
+        if let Ok(found) = check_archive("ember", &data) {
+            assert_eq!(found, same);
+            passed += 1;
+        }
+    }
+    for _ in 0..rounds.unwrap_or(20_000) {
+        let mut files = sample("1.0.0");
+        let at = dice.below(files.len());
+        damage(&mut dice, &mut files[at].packed);
+        let _ = verdict(&files);
+        let file = &mut files[at];
+        if let Ok(data) = crate::content::inflated(&file.packed, file.size as usize) {
+            assert_eq!(data.len(), file.size as usize);
+        }
+    }
+    println!("{passed} harmless changes");
+}

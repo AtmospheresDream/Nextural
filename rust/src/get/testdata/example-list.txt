@@ -1,0 +1,70 @@
+NXLIST1
+sign = b7a988364fb096a1 2b037351387140b5bf5bf38b7c5ba33f4109a33f65cf149af5bfc4f6dfe759bb765f583e3eeb360e88e8c741d791d5f4dc08250c743e492da8b0fa802b9b6003
+
+format = 1
+serial = 1
+made = 1798147255
+until = 1813699255
+
+[mod outposts]
+title = Outposts
+author = Atmosphere Studios
+about = Nine levels in three episodes, from a dark warehouse to a flooded gorge.
+
+[release outposts]
+version = 1.0.1
+nextural = 1.0.0
+made = 1798147255
+size = 9567986
+unpacked = 14272797
+files = 111
+sha256 = 1842824da744cce4fde859c5177dfce23a03f283e8d8668e55ce00633d12db2d
+tree = 748da891d05886fe363bfe5dc15c9669feb0cf789de52c9eeae1c18d716ce125
+manifest = f297e273e508cd1066d06ea810b256a845b10916bf500bb041000eb7aa0cb6ef
+saves_from = 1.0.0
+
+[mod ember_station]
+title = Ember Station
+author = Atmosphere Studios
+about = Three levels in a power station whose reactor has lost its cooling.
+
+[release ember_station]
+version = 1.0.0
+nextural = 1.0.0
+made = 1798147255
+size = 6937160
+unpacked = 9944186
+files = 30
+sha256 = 5bfa3ac24bc96611a683a30601ca2da174f06c40b06b08947240c378eede9542
+tree = b50772793f90640ba32af9633f31a37e47a9ae119655b06664cfd915f99a80af
+manifest = fb2248700ed37811751a1963b47bf35ea0fe4312c4a3c4c79c519efcc12bba94
+
+[mod bottomless]
+title = Bottomless
+about = A campaign without an end. Every floor is new, and every floor is harder than the one above it.
+
+[release bottomless]
+version = 1.0.1
+nextural = 1.0.0
+made = 1798147255
+size = 656
+unpacked = 655
+files = 2
+sha256 = c6bbadcb4bd4c67f3dfd334bcb319f21c38b91943b4ab49e30194ab498151895
+tree = 518d76b359767c59c79cc092538ee433026c3bdd4c287a62a5b8f1395460a500
+manifest = 88e857ccea7ce103a16afce9e180388b85d42f620ea049731428246a43bacc38
+
+[mod horde_coop]
+title = Horde Co-op
+about = Survive twelve waves of brutes together. Host or join a game under Multiplayer first.
+
+[release horde_coop]
+version = 1.1.0
+nextural = 1.0.0
+made = 1798147255
+size = 3578
+unpacked = 8807
+files = 3
+sha256 = 7ba50ffe8fc2ba87757ab3429d3e9e6ad18566bb1fdd1a48df244645d298dcf6
+tree = 2c8d65d353126c3b382d70da9f31369ec8b3f4005f51e2f38db81b67f5db6782
+manifest = dfce475ed55d22dadf260234baaf8842fd1840458b285941c6649fc4d72806e1

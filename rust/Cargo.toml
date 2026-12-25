@@ -11,6 +11,7 @@ path = "src/lib.rs"
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
+ed25519-compact = { path = "../third_party/ed25519-compact", default-features = false, features = ["x25519"] }
 
 [profile.release]
 panic = "abort"
@@ -23,3 +24,6 @@ debug = false
 [profile.dev]
 panic = "abort"
 overflow-checks = true
+
+[profile.dev.package.ed25519-compact]
+opt-level = 3

@@ -1,0 +1,146 @@
+# Get mods: the list, the archive, the folder
+
+The page "Get mods" installs mods from the mod service. The service, its storage and the connection are not trusted. The only thing that is trusted is the owner's key, whose public half is built into the loader. This page tells how a list and an archive are checked and how a mod gets into `mods/`.
+
+| Part | Where |
+|-|-|
+| Reading and checking the list, the archive and the release | `rust/src/get/list.rs`, `rust/src/get/archive.rs`, also used by the website and the publishing tool |
+| Looking at `mods/`, unpacking, moving, recovering | `rust/src/get/place.rs`, with the disk calls in `src/get/place.c` |
+| Functions and types for the loader | `src/get/nx_get.h`, with the Rust side in `rust/src/get/ffi.rs` |
+| The page in the MODS menu | `src/get/page.inc`, included by `src/loader/mod_menu.c` |
+| The job beside the game | `src/get/job.c`, `src/get/nx_job.h` |
+| The connection | `src/get/fetch.c`, `src/get/nx_fetch.h`, and `foehn/src/fetch.cpp` on Linux without Wine |
+| Signature code | `third_party/ed25519-compact`, copied from crates.io, sources unchanged |
+
+## The list
+
+One file of at most 65,536 bytes, UTF-8, line feeds only:
+
+```
+NXLIST1
+sign = <key id> <signature>
+<empty line>
+<body>
+```
+
+- One or two `sign` lines with exactly this spacing and lower-case hex. A key id is the first 8 bytes of the SHA-256 of the 32-byte public key.
+- Ed25519 (RFC 8032). The signed message is the 20 bytes `nextural mod list 1\n` followed by the body up to the end of the file. The words in front make sure that a signature made for something else never counts.
+- The list is taken if at least one line has a known key and every line with a known key is right. Two lines exist so that a key can be changed: a new Nextural knows both keys, the list carries both signatures, and later the old one goes.
+- The signature is checked before a single line of the body is read.
+
+The body follows the line rules of [manifest.md](manifest.md). Unknown keys and unknown kinds of section are skipped, so an old Nextural can read newer lists. A known key that comes twice, is missing or has a bad value refuses the whole list, because a list with one wrong entry was not made by the tool that makes lists.
+
+| Place | Key | Value |
+|-|-|-|
+| top | `format` | `1` |
+| | `serial` | 1 to 4294967295, larger with every publication |
+| | `made`, `until` | Unix seconds, `until` after `made` by at most 400 days |
+| `[mod <id>]` | `title`, `author`, `about` | as in `mod.txt`, the last two are optional |
+| `[release <id>]`, after its mod, newest first | `version`, `nextural` | `MAJOR.MINOR.PATCH`. `nextural` is the oldest version that can run it |
+| | `made` | Unix seconds |
+| | `size`, `unpacked`, `files` | bytes of the archive, bytes of all files, number of files |
+| | `sha256`, `tree`, `manifest` | 64 hex digits each: archive, folder, `mod.txt` |
+| | `saves_from`, `requires` | as in `mod.txt`, optional |
+
+**Old lists.** A signature stays valid for ever, so an attacker could show an old list with an old, weak version of a mod. Three things stand against that. The highest `serial` ever seen is kept in `modsget/state.txt` and a lower one is refused. The loader has a smallest `serial` built in. After `until` the list can be read, but nothing can be installed from it. Whoever deletes `modsget/state.txt` falls back to the built-in smallest serial.
+
+**`tree`.** For every file in the mod folder, in byte order of the lower-case path: the lower-case path with `/`, a zero byte, 64 hex digits of the file's SHA-256, a line feed. SHA-256 over all of that. `log.txt`, `store.dat` and the folder `save` at the top are left out. A link, a file over the limits or a name that is not plain ASCII gives a hash that no release has. The one exception is a link that leads nowhere under Wine, because Wine does not show it to programs.
+
+## The archive
+
+A strict kind of ZIP, which a player can also unpack into `mods/` by hand. Whatever is not named here is refused:
+
+- Every name is `<id>/<path>`. The path passes the rules of [vfs.md](vfs.md), which allow only the folders and file types that the loader reads. So there are no programs, libraries, device names, drive letters, `..`, backslashes, or names that Windows would change. `readme`, `license` and `credits` with `.md` or `.txt` may lie at the top. At most 16 folders deep.
+- `<id>/mod.txt` is there once, spelled like that, reads without an error, and has the id and the version of the list.
+- Names rise strictly in lower-case byte order. So no two names are equal or differ only in case. A folder is spelled the same way in every name, and no file has the name of a folder. There are no entries for folders.
+- Stored or deflated. Flags, extra fields, comments, disk numbers and attributes are 0. This leaves no room for links, encryption or 64-bit sizes.
+- The first header is at byte 0, the entries follow each other without a gap, then the directory, then the 22 bytes of the end record, then nothing. The two headers of an entry agree in every byte.
+- A file unpacks to exactly the size that is stated, uses all its packed bytes and has the right CRC. The unpacker stops as soon as the stated size would be passed.
+
+## Installing
+
+1. The archive is in memory and stays there, so that nobody can change it between the check and the use.
+2. The folder in `mods/` is hashed again. If it is no longer what the player saw, nothing happens.
+3. There must be room for the files and 16 MiB more.
+4. Size, then SHA-256, then all rules above, then the sums, `tree` and `mod.txt` against the list. Until here nothing was written.
+5. The files are written into the new folder `modsget/new-<n>`. A file that is already there is an error, never overwritten.
+6. A note with the hash of the new folder goes to `modsget/ready/<id>.txt`, and the folder to `modsget/ready/<id>`.
+7. If the mod is not loaded and no other game with mods runs, the folder moves in now, otherwise at the next start.
+
+**Moving in.** The waiting folder is hashed once more and must match its note. `mods/<id>` goes to `modsget/old/<id>`, the new folder to `mods/<id>`. If the second step fails, the first is undone. The old folder is deleted only if its hash is that of a release in the list and it holds no `store.dat` and no `save` folder. Otherwise it goes to `modsget/kept/<id>-<n>`, and nothing ever deletes that.
+
+**After a cut.** `nx_get_begin` runs before the mods are searched. It finishes or undoes every move that was cut off and removes what is left in `modsget/new-*`. At any moment, `mods/<id>` is the whole old folder, the whole new one, or missing for the time between two renames, and in the last case the next start puts it right.
+
+**Several games.** `mods/use.lock` has two bytes that are locked. Every game with mods shares byte 0 for as long as it runs. A game that wants to move a folder first takes byte 1 alone, then changes byte 0 from shared to alone. Because of byte 1, no other game can move anything in the moment of the change. The lock works between Windows programs, between Wine and Foehn, and is gone when a game ends in any way.
+
+**Links.** A mod folder that is a link, also a Unix link under Wine, is never replaced and never followed. Mod makers use such links to work on their mods. If `mods`, `modsget`, `modsget/ready` or `modsget/old` is a link, nothing is installed, and nothing is left waiting for the next start either. The start of the game keeps to the same rule: as long as one of these four is not a real folder, nothing is moved, finished, undone or deleted, so what lies behind a link stays as it is. A link in the place of a file in `modsget` is left alone too: only real files are deleted, because under Wine deleting a link to a file deletes the file behind it. The page says which one it is: `mods/<id>`, `mods`, or a folder in `modsget`.
+
+## The page
+
+**Get mods** is a button on the MODS page. It is there only if a key is built in, see "Keys" below. The page lists each mod with version, size and state. A mod's own page has its text and one button.
+
+| State in the list | Button on the mod's page |
+|-|-|
+| not installed | Install |
+| installed | Enable, if the mod is still off |
+| update | Update to 1.2.0. If the new version cannot load the old saves, the page says so and asks first |
+| yours is newer | none |
+| yours is different, because the player changed it or because the version is not in the list | Replace mine. The page asks first, and the player's folder goes to `modsget/kept/` |
+| ready, restart | Enable, if the mod is still off |
+| needs Nextural 1.3.0 | none |
+| cannot be read | none |
+| is a link, or mods is a link | none. The page says which folder it is, and that it is left alone |
+
+- If a mod has `requires` in the list and one of these mods is missing, off or in the wrong version, the page says so before and after the install, for example "Needs Horde Co-op 1.1.0 or newer." or "Needs Horde Co-op, which is not enabled yet." It names one mod at a time, the first that is not right, and the next one when that is settled. It installs nothing by itself, and **Install** works all the same.
+- An installed mod is off until the player chooses **Enable**, and it is loaded at the next start. The page says both. The list of the MODS page is made at the start of the game, so it shows a new mod after the next start. Until then the MODS page says "Start the game again to see the new mods.", and so does the page Campaigns when it has nothing to show. They do not say it after an update or after **Replace mine**, because that mod is in the list already.
+- Nothing is loaded from the network before the player opens the page. Each time the player comes to the page from MODS, the mods in `mods/` are looked at again, and the list is loaded again if it is older than five minutes or could not be loaded before. While the page stays open, nothing is loaded by itself.
+- If the server does not hand out an archive, the job loads the list again. If the version is no longer in it, the page says so and shows the new list.
+- "You have 1.0.0" stands on the page of an older, newer or different mod. The line is missing when the version cannot be read from `mod.txt`.
+- The player may leave the page, the menu and the level while a mod is on its way. The page shows how far it is. **Stop** works at any time until the folder moves in.
+- The words are the ones in `content/game.json` of the website, where a test checks them for length and letters.
+
+## The job
+
+One thread does one thing at a time: load and check the list, or load and install one mod. It never touches the game or the menu. The menu asks `nx_job_look` once per frame, which waits for nothing: bytes, phase and stop sign are atomic numbers, and the results are read only after the thread has ended. The thread runs below normal priority.
+
+When the game ends, the job gets the stop sign and two seconds. If it needs longer, it ends with the game. What it leaves is only in `modsget/`, and the next start clears that up.
+
+## The connection
+
+On Windows and Wine it is WinHTTP, loaded from the system folder when the page is opened, not at the start. In Foehn it is the helper that is described in `foehn/README.md`. Both give the same errors.
+
+| Rule | Value |
+|-|-|
+| Addresses | `https://nextural.dev/api/v1/index` and `https://nextural.dev/files/<sha256>.zip`, nothing else |
+| TLS | 1.2 or 1.3, and the certificate must be right |
+| Answer | Only status 200. A redirect is an error and is not followed |
+| Size | The list 65,536 bytes, an archive exactly what the signed list says. The transfer ends at the first byte too many |
+| Time | 10 s for connecting, 20 s for the list, 15 minutes for an archive and at least 20 KiB in every 20 s |
+| Sent about the player | Nothing. The agent name is `Nextural`, without a version. There are no cookies and no logins, also not at a proxy |
+
+WinHTTP runs in its asynchronous mode, because only then can a transfer that hangs be stopped at once.
+
+## Keys
+
+`src/get/nx_get_keys.h` holds the public keys. With `NX_GET_KEY_COUNT 0` the button is missing, `modsget/` is not made and WinHTTP is not loaded.
+
+`make win32 GET_TEST=/path/nx_get_test.h` builds one file more, `build/get-test/wsteam.dll`, with another address and another key. It is for tests with a local service, says TEST on the page, writes the frame times beside a job to `mods/loader.log`, and holds the text `NX_GET_TEST_BUILD`, which `tools/release_scan` refuses. The website's `npm start` writes such a header to `.local/state-<port>/seed/nx_get_test.h`.
+
+## What this does not do
+
+- It does not judge what a mod does. A mod from the list runs with the same rights as one that was copied by hand, see [sandbox.md](sandbox.md).
+- Another program of the same user can change `mods/` at any time, before and after.
+- A stolen owner key can sign anything. Only a new Nextural without that key helps.
+
+## Tests
+
+| Command | What runs |
+|-|-|
+| `make test-get` | The job with a made-up connection, a made-up core and a clock that is moved, under the thread checker: every state, stop in every state, a list that is too old, a version that was withdrawn, the end of the game in the middle |
+| `make test-loader-features` | The page: every state and every message, 64 mods, the longest names, no two texts over each other, no button without a key |
+| `make test-rust` | The vectors of RFC 8032, a list signed by Node, every byte of a list changed, every bit of an archive changed, about a hundred bad names, bad headers, bad sizes, random damage, and the install with a made-up disk that is full or stops at any call, with a second stop during the recovery |
+| `make test-place` | The same functions on a real disk, with the address checker on: links, also a start and an install with links in `modsget`, six games at once, 150 games that die at a random moment |
+| `make test-place-wine` | The Windows build under Wine, without the random deaths. The starts with a link run a second time with the check for Unix links switched off, as on Windows |
+| `make test-place-foehn` | The Windows build in Foehn behind its fence, also beside a Linux process that holds the lock. Needs `make -C foehn build/foehn build/load.exe` first |
+
+`NX_GET_FUZZ=1000000 cargo test --release get::` in `rust/` makes the random damage longer. `NX_GET_WRITE=1 cargo test fixtures` writes the files in `tests/get/data` again after a change of the format. Their key is a throwaway one, made from a fixed seed in the test.

@@ -1,0 +1,50 @@
+NXLIST1
+sign = fe812c12f3ab4ce6 79184c13faa91880dbc119272a3b3adc291f699aa73b50df08b3ebd903afbc17c243ff76e3692fb265385675c9fb710110d09241b9b4ef5ca8eb20234bed020c
+
+format = 1
+serial = 5
+made = 1700000000
+until = 1710000000
+
+[mod ember]
+title = Ember
+author = Somebody
+about = A mod for a test.
+
+[release ember]
+version = 1.1.0
+nextural = 1.1.0
+made = 1700000000
+size = 2985
+unpacked = 15944
+files = 7
+sha256 = d06913fab1cc9969073e13d063f875c78fd2dcafe73001ac96fe3ebae931ef10
+tree = 6af6a96ef90902bccf67f5407dc32b1575e0fc3d621f4a7546fc7731876a54c9
+manifest = 18a3cf6cd0608a82aee6e7ce5aafe8bb3f5937c623d09e274d0678db5f5a9e3e
+saves_from = 1.0.0
+requires = later >= 1.2, base_lib = 2, tools
+
+[release ember]
+version = 1.0.0
+nextural = 1.0.0
+made = 1700000000
+size = 2985
+unpacked = 15944
+files = 7
+sha256 = cc76a03a76ee67c4f44bc4e4358952dcb7b10eca1a2acd9e1d44301106cc0c23
+tree = 00f080742201437a8f10919cf0bde9758e622b7aec95a060b8ea3732d5642b31
+manifest = e4ac2ae69c288b03217d84d9135c73f2af6efe9f1cac1382ccc0a5ec2fbc7e72
+
+[mod later]
+title = Later
+
+[release later]
+version = 1.0.0
+nextural = 9.0.0
+made = 1700000000
+size = 2985
+unpacked = 15944
+files = 7
+sha256 = cc76a03a76ee67c4f44bc4e4358952dcb7b10eca1a2acd9e1d44301106cc0c23
+tree = 00f080742201437a8f10919cf0bde9758e622b7aec95a060b8ea3732d5642b31
+manifest = e4ac2ae69c288b03217d84d9135c73f2af6efe9f1cac1382ccc0a5ec2fbc7e72

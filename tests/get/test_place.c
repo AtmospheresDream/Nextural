@@ -1,0 +1,467 @@
+#ifndef _WIN32
+#define _GNU_SOURCE
+#endif
+#include "../../src/get/nx_get.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <process.h>
+#define make_folder(path) CreateDirectoryA(path, NULL)
+typedef intptr_t child;
+#else
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#define make_folder(path) mkdir(path, 0755)
+typedef pid_t child;
+#endif
+
+#define TEXT_OF(x) #x
+#define LINE_OF(x) TEXT_OF(x)
+#define CHECK(x) do { if (!(x)) { \
+    say("test_place.c:" LINE_OF(__LINE__) ": " #x "\n"); leave(1); } } while (0)
+
+#ifdef _WIN32
+#define leave(code) ExitProcess(code)
+static void say(const char *text)
+{
+    DWORD put;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), text, (DWORD)strlen(text), &put, NULL);
+}
+#else
+#define leave(code) exit(code)
+static void say(const char *text)
+{
+    fputs(text, stdout);
+    fflush(stdout);
+}
+#endif
+
+static const char *self, *data_dir, *game;
+static nx_get_list list;
+static uint8_t key[2][32];
+static char list_text[8192], old_zip[8192], new_zip[8192];
+static size_t list_len, old_len, new_len;
+static const nx_get_version now_version = {1, 1, 0}, first_version = {1, 0, 0};
+static const int64_t today = 1700001000;
+
+static const char *path_of(const char *folder, const char *name)
+{
+    static char path[1024];
+    size_t n = strlen(folder), m = strlen(name);
+
+    CHECK(n + m + 2 < sizeof path);
+    memcpy(path, folder, n);
+    path[n] = '/';
+    memcpy(path + n + 1, name, m + 1);
+    return path;
+}
+
+#ifdef _WIN32
+static size_t load(const char *folder, const char *name, void *out, size_t cap)
+{
+    HANDLE h = CreateFileA(path_of(folder, name), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    DWORD got = 0;
+
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    ReadFile(h, out, (DWORD)cap, &got, NULL);
+    CloseHandle(h);
+    return got;
+}
+
+static void save(const char *name, const char *text)
+{
+    HANDLE h = CreateFileA(path_of(game, name), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    DWORD put = 0;
+
+    CHECK(h != INVALID_HANDLE_VALUE);
+    CHECK(WriteFile(h, text, (DWORD)strlen(text), &put, NULL) && put == strlen(text));
+    CloseHandle(h);
+}
+#else
+static size_t load(const char *folder, const char *name, void *out, size_t cap)
+{
+    FILE *f = fopen(path_of(folder, name), "rb");
+    size_t n;
+
+    if (!f)
+        return 0;
+    n = fread(out, 1, cap, f);
+    fclose(f);
+    return n;
+}
+
+static void save(const char *name, const char *text)
+{
+    FILE *f = fopen(path_of(game, name), "wb");
+
+    CHECK(f);
+    fputs(text, f);
+    fclose(f);
+}
+#endif
+
+#ifdef _WIN32
+int __real_nx_vfs_unlinked(const wchar_t *dir, const wchar_t *path);
+int __wrap_nx_vfs_unlinked(const wchar_t *dir, const wchar_t *path);
+static int like_windows;
+
+int __wrap_nx_vfs_unlinked(const wchar_t *dir, const wchar_t *path)
+{
+    return like_windows || __real_nx_vfs_unlinked(dir, path);
+}
+#endif
+
+static int there(const char *name)
+{
+    char byte;
+    return load(game, name, &byte, 1) > 0;
+}
+
+static nx_get_error read_as(nx_get_version nextural, int64_t now, uint32_t least)
+{
+    return nx_get_list_read(&list, game, list_text, list_len, (const uint8_t (*)[32])key, 1,
+                            nextural, now, least);
+}
+
+static nx_get_local look(void)
+{
+    nx_get_local local;
+    CHECK(nx_get_look(&local, game, &list.mods[0]) == NX_GET_OK);
+    return local;
+}
+
+static nx_get_error put(int newer, const nx_get_local *seen, unsigned flags, int *waiting)
+{
+    return nx_get_install(game, &list.mods[0], seen, newer ? new_zip : old_zip,
+                          newer ? new_len : old_len, flags, NULL, NULL, waiting);
+}
+
+#ifndef NX_PLACE_DLL
+static child start(const char *mode)
+{
+#ifdef _WIN32
+    child c = _spawnl(_P_NOWAIT, self, "test", data_dir, game, mode, NULL);
+    CHECK(c != -1);
+#else
+    child c = fork();
+    CHECK(c >= 0);
+    if (c == 0) {
+        execl(self, self, data_dir, game, mode, (char *)NULL);
+        _exit(127);
+    }
+#endif
+    return c;
+}
+
+static int ended(child c)
+{
+    int status = -1;
+#ifdef _WIN32
+    CHECK(_cwait(&status, c, 0) != -1);
+    return status;
+#else
+    CHECK(waitpid(c, &status, 0) == c);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 1000;
+#endif
+}
+
+#endif
+
+static void lists(void)
+{
+    char wrong[8192];
+    const nx_get_mod *m = &list.mods[0];
+
+    CHECK(read_as(now_version, today, 0) == NX_GET_OK);
+    CHECK(list.serial == 5 && list.count == 2 && !list.stale && list.made == 1700000000 &&
+          list.until == 1710000000);
+    CHECK(!strcmp(m->id, "ember") && !strcmp(m->title, "Ember") && !strcmp(m->author, "Somebody") &&
+          !strcmp(m->about, "A mod for a test."));
+    CHECK(m->fits && m->releases == 2 && m->version.minor == 1 && m->nextural.minor == 1 &&
+          m->size == new_len && m->files == 7 && !m->stale);
+    CHECK(m->saves_from_count == 1 && m->saves_from[0].major == 1 && m->saves_from[0].minor == 0);
+    CHECK(m->needs_count == 3 && !strcmp(m->needs[0].id, "later") &&
+          m->needs[0].compare == NX_MOD_AT_LEAST && m->needs[0].version.major == 1 &&
+          m->needs[0].version.minor == 2 && !strcmp(m->needs[1].id, "base_lib") &&
+          m->needs[1].compare == NX_MOD_EQUAL && m->needs[1].version.major == 2 &&
+          !strcmp(m->needs[2].id, "tools") && m->needs[2].compare == NX_MOD_ANY);
+    CHECK(!list.mods[1].needs_count);
+    CHECK(!memcmp(m->known[0], m->tree, 32) && memcmp(m->known[1], m->tree, 32));
+    CHECK(!list.mods[1].fits && list.mods[1].nextural.major == 9 && !list.mods[1].author[0]);
+    CHECK(there("modsget/state.txt"));
+
+    CHECK(read_as(now_version, today, 6) == NX_GET_OLD_LIST && list.count == 0);
+    CHECK(read_as(now_version, 1700000000 - 172801, 0) == NX_GET_EARLY && list.count == 0);
+    CHECK(read_as(now_version, 1700000000 - 172800, 0) == NX_GET_OK);
+    CHECK(read_as(now_version, 1710000000, 0) == NX_GET_OK && list.stale && list.mods[0].stale);
+    CHECK(put(1, &(nx_get_local){0}, 0, NULL) == NX_GET_STALE);
+    save("modsget/state.txt", "serial = 6\n");
+    CHECK(read_as(now_version, today, 0) == NX_GET_OLD_LIST);
+    save("modsget/state.txt", "serial = 5\n");
+
+    memcpy(wrong, list_text, list_len);
+    wrong[list_len - 3] ^= 1;
+    CHECK(nx_get_list_read(&list, game, wrong, list_len, (const uint8_t (*)[32])key, 1, now_version,
+                           today, 0) == NX_GET_NOT_SIGNED);
+    CHECK(nx_get_list_read(&list, game, list_text, list_len, (const uint8_t (*)[32])key + 1, 1,
+                           now_version, today, 0) == NX_GET_NOT_SIGNED);
+    CHECK(nx_get_list_read(&list, game, list_text, list_len, NULL, 0, now_version, today, 0) ==
+          NX_GET_NOT_SIGNED);
+    CHECK(nx_get_list_read(&list, game, NULL, 0, (const uint8_t (*)[32])key, 1, now_version, today,
+                           0) == NX_GET_NOT_SIGNED);
+    CHECK(nx_get_list_read(&list, game, list_text, (size_t)-1, (const uint8_t (*)[32])key, 1,
+                           now_version, today, 0) == NX_GET_NOT_SIGNED);
+    CHECK(nx_get_list_read(NULL, game, list_text, list_len, (const uint8_t (*)[32])key, 1,
+                           now_version, today, 0) == NX_GET_MEMORY);
+    CHECK(nx_get_list_read(&list, NULL, list_text, list_len, (const uint8_t (*)[32])key, 1,
+                           now_version, today, 0) == NX_GET_DISK);
+}
+
+static int stop_at(void *ctx, uint32_t done, uint32_t total)
+{
+    int *left = ctx;
+    CHECK(done <= total);
+    return --*left == 0;
+}
+
+static void places(void)
+{
+    nx_get_local seen;
+    int waiting = 7, left;
+
+    CHECK(read_as(first_version, today, 0) == NX_GET_OK && list.mods[0].version.minor == 0);
+    seen = look();
+    CHECK(seen.state == NX_GET_ABSENT);
+    CHECK(put(1, &seen, 0, &waiting) == NX_GET_HASH && waiting == 0);
+    CHECK(nx_get_install(game, &list.mods[0], &seen, old_zip, old_len - 1, 0, NULL, NULL, NULL) ==
+          NX_GET_SIZE);
+    old_zip[60] ^= 1;
+    CHECK(put(0, &seen, 0, NULL) == NX_GET_HASH);
+    old_zip[60] ^= 1;
+    for (left = 1; left < 16; left++) {
+        int n = left;
+        CHECK(nx_get_install(game, &list.mods[0], &seen, old_zip, old_len, 0, stop_at, &n, NULL) ==
+              NX_GET_STOPPED);
+    }
+    CHECK(look().state == NX_GET_ABSENT && !there("modsget/new-1/mod.txt"));
+    CHECK(put(0, &seen, 0, &waiting) == NX_GET_OK && waiting == 0);
+    CHECK(look().state == NX_GET_SAME && there("mods/ember/scripts/main.luau"));
+    save("mods/ember/log.txt", "log");
+    CHECK(look().state == NX_GET_SAME);
+
+    CHECK(read_as(now_version, today, 0) == NX_GET_OK);
+    seen = look();
+    CHECK(seen.state == NX_GET_UPDATE && !seen.saves_lost && seen.version.minor == 0);
+    save("mods/ember/notes.txt", "mine");
+    CHECK(put(1, &seen, NX_GET_REPLACE, &waiting) == NX_GET_CHANGED);
+    seen = look();
+    CHECK(seen.state == NX_GET_MINE);
+    CHECK(put(1, &seen, 0, &waiting) == NX_GET_CHANGED && there("mods/ember/notes.txt"));
+    CHECK(put(1, &seen, NX_GET_REPLACE, &waiting) == NX_GET_OK && waiting == 0);
+    CHECK(look().state == NX_GET_SAME && !there("mods/ember/notes.txt"));
+    CHECK(there("modsget/kept/ember-1/notes.txt") && there("modsget/kept/ember-1/log.txt"));
+
+    CHECK(read_as(first_version, today, 0) == NX_GET_OK);
+    seen = look();
+    CHECK(seen.state == NX_GET_NEWER && seen.version.minor == 1);
+    CHECK(put(0, &seen, NX_GET_REPLACE | NX_GET_LOADED, &waiting) == NX_GET_OK && waiting == 1);
+    CHECK(look().state == NX_GET_WAITING && there("modsget/ready/ember/mod.txt"));
+    nx_get_begin(game, 1);
+    CHECK(look().state == NX_GET_SAME && !there("modsget/ready/ember.txt"));
+    nx_get_end();
+}
+
+#ifndef NX_PLACE_DLL
+static void processes(void)
+{
+    nx_get_local seen;
+    child c[6];
+    int i, n, stopped = 0;
+
+    nx_get_begin(game, 1);
+    CHECK(read_as(now_version, today, 0) == NX_GET_OK);
+    CHECK(look().state == NX_GET_UPDATE);
+    CHECK(ended(start("waits")) == 0);
+    CHECK(look().state == NX_GET_WAITING);
+    CHECK(ended(start("busy")) == 0);
+    CHECK(look().state == NX_GET_WAITING);
+    nx_get_end();
+    nx_get_begin(game, 1);
+    CHECK(look().state == NX_GET_SAME);
+    nx_get_end();
+
+    for (n = 0; n < 5; n++) {
+        for (i = 0; i < 6; i++)
+            c[i] = start(i % 2 ? "swap-old" : "swap-new");
+        for (i = 0; i < 6; i++)
+            CHECK(ended(c[i]) == 0);
+        nx_get_begin(game, 0);
+        seen = look();
+        CHECK(seen.state == NX_GET_SAME || seen.state == NX_GET_UPDATE);
+        CHECK(!there("modsget/ready/ember.txt") && !there("modsget/new-1/mod.txt"));
+        nx_get_end();
+    }
+#ifndef _WIN32
+    for (n = 0; n < 150; n++) {
+        char mode[32];
+        snprintf(mode, sizeof mode, "dies-%d", 300 + n * 37);
+        stopped += ended(start(mode)) == 1000;
+        nx_get_begin(game, 0);
+        seen = look();
+        CHECK(seen.state == NX_GET_SAME || seen.state == NX_GET_UPDATE);
+        nx_get_end();
+    }
+    printf("%d of 150 were stopped in the middle\n", stopped);
+    CHECK(stopped > 20);
+#else
+    (void)stopped;
+#endif
+}
+
+#endif
+
+static void links(void)
+{
+    nx_get_local seen;
+
+    CHECK(read_as(now_version, today, 0) == NX_GET_OK);
+    seen = look();
+    CHECK(seen.state == NX_GET_IS_LINK);
+    CHECK(put(1, &seen, NX_GET_REPLACE, NULL) == NX_GET_LINKED);
+    CHECK(there("mods/ember/mine.txt") && !there("mods/ember/mod.txt"));
+}
+
+static void linked_file(void)
+{
+    nx_get_local seen;
+    int waiting = 7;
+
+    CHECK(read_as(now_version, today, 0) == NX_GET_OK);
+    seen = look();
+    CHECK(seen.state == NX_GET_MINE);
+    CHECK(put(1, &seen, 0, NULL) == NX_GET_CHANGED);
+    CHECK(put(1, &seen, NX_GET_REPLACE, &waiting) == NX_GET_OK && waiting == 0);
+    CHECK(look().state == NX_GET_SAME);
+}
+
+static void linked_mods(void)
+{
+    nx_get_local seen;
+
+    CHECK(read_as(now_version, today, 0) == NX_GET_OK);
+    seen = look();
+#ifdef _WIN32
+    CHECK(seen.state == NX_GET_MODS_LINK);
+#else
+    CHECK(seen.state == NX_GET_MINE);
+#endif
+    CHECK(put(1, &seen, NX_GET_REPLACE, NULL) == NX_GET_LINKED);
+}
+
+int main(int argc, char **argv)
+{
+    const char *mode = argc > 3 ? argv[3] : "";
+    int waiting = 0, i;
+    nx_get_local seen;
+
+    CHECK(argc > 2);
+    self = argv[0];
+    data_dir = argv[1];
+    game = argv[2];
+    CHECK(load(data_dir, "key.bin", key[0], 32) == 32);
+    list_len = load(data_dir, "list.txt", list_text, sizeof list_text);
+    old_len = load(data_dir, "old.zip", old_zip, sizeof old_zip);
+    new_len = load(data_dir, "new.zip", new_zip, sizeof new_zip);
+    CHECK(list_len && old_len && new_len);
+
+    if (!strcmp(mode, "links")) {
+        links();
+    } else if (!strcmp(mode, "linked-mods")) {
+        linked_mods();
+    } else if (!strcmp(mode, "linked-file")) {
+        linked_file();
+    } else if (!strncmp(mode, "installs", 8)) {
+        int newer = !strcmp(mode, "installs-new");
+        CHECK(read_as(newer ? now_version : first_version, today, 0) == NX_GET_OK);
+        seen = look();
+        CHECK(put(newer, &seen, 0, &waiting) == NX_GET_OK && waiting == 0);
+    } else if (!strncmp(mode, "starts", 6)) {
+#ifdef _WIN32
+        like_windows = !strcmp(mode, "starts-like-windows");
+#endif
+        nx_get_begin(game, 1);
+        nx_get_end();
+    } else if (!strcmp(mode, "waits")) {
+        nx_get_begin(game, 1);
+        CHECK(read_as(now_version, today, 0) == NX_GET_OK);
+        seen = look();
+        CHECK(put(1, &seen, 0, &waiting) == NX_GET_OK && waiting == 1);
+        nx_get_end();
+    } else if (!strcmp(mode, "holds")) {
+        nx_get_begin(game, 1);
+        say("held\n");
+#ifndef NX_PLACE_DLL
+        while (getchar() != EOF)
+            ;
+#endif
+        nx_get_end();
+    } else if (!strcmp(mode, "busy")) {
+        nx_get_begin(game, 1);
+        CHECK(read_as(now_version, today, 0) == NX_GET_OK);
+        CHECK(look().state == NX_GET_WAITING);
+        nx_get_end();
+    } else if (!strncmp(mode, "swap", 4) || !strncmp(mode, "dies", 4)) {
+#ifndef _WIN32
+        if (mode[0] == 'd') {
+            struct itimerval t = {{0, 0}, {0, atoi(mode + 5)}};
+            setitimer(ITIMER_REAL, &t, NULL);
+        }
+#endif
+        for (i = 0; i < (mode[0] == 'd' ? 1000 : 12); i++) {
+            int newer = mode[0] == 'd' ? i % 2 : !strcmp(mode, "swap-new");
+            nx_get_begin(game, i % 3 == 0);
+            CHECK(read_as(newer ? now_version : first_version, today, 0) == NX_GET_OK);
+            if (nx_get_look(&seen, game, &list.mods[0]) == NX_GET_OK && seen.state != NX_GET_SAME)
+                put(newer, &seen, NX_GET_REPLACE, &waiting);
+            nx_get_end();
+        }
+    } else {
+        make_folder(game);
+        nx_get_begin(game, 0);
+        nx_get_end();
+        CHECK(!there("mods/use.lock"));
+        lists();
+        places();
+#ifndef NX_PLACE_DLL
+        processes();
+#endif
+        say("get: all of it is right\n");
+    }
+    return 0;
+}
+
+#ifdef NX_PLACE_DLL
+BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID reserved)
+{
+    char name[] = "test", data[] = "data", folder[] = ".", mode[32] = "";
+    char *args[5];
+
+    (void)module;
+    (void)reserved;
+    args[0] = name;
+    args[1] = data;
+    args[2] = folder;
+    args[3] = mode;
+    args[4] = NULL;
+    if (reason == DLL_PROCESS_ATTACH) {
+        load(data, "mode.txt", mode, sizeof mode - 1);
+        ExitProcess(main(4, args) ? 1 : 7);
+    }
+    return TRUE;
+}
+#endif

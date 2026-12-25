@@ -1,0 +1,23 @@
+[package]
+name = "ed25519-compact"
+version = "2.6.0"
+edition = "2018"
+authors = ["Frank Denis <github@pureftpd.org>"]
+description = "Ed25519 digital signatures and X25519 key exchange in pure Rust, with no_std and WebAssembly support"
+repository = "https://github.com/jedisct1/rust-ed25519-compact"
+license = "MIT"
+publish = false
+
+[features]
+blind-keys = []
+disable-signatures = []
+opt_size = []
+pem = []
+random = []
+self-verify = []
+std = []
+traits = []
+x25519 = []
+
+[lints.rust]
+dead_code = "allow"
