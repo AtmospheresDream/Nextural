@@ -18,5 +18,5 @@ $(DIST_WIN32): $(DIST)/windows/%.exe: $(DIST_SRCS)
 win32-tools: $(DIST_WIN32) $(SDK_TOOL_WIN32)
 foehn:
 	$(MAKE) -C foehn build/foehn
-package-programs: $(LOADER_W32)/wsteam.dll win32-tools $(DIST_LINUX) $(SDK_TOOL) foehn
+package-programs: $(LOADER_W32)/wsteam.dll $(STARTER) win32-tools $(DIST_LINUX) $(SDK_TOOL) foehn
 WIN32_TARGETS += win32-tools

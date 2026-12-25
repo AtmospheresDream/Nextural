@@ -209,7 +209,9 @@ static char known[NX_NET_PEERS_MAX + 1][NX_NET_PEER_NAME_MAX + 1];
 static int was_joined, name_read, first_list;
 static uint64_t greet_by[NX_NET_PEERS_MAX + 1];
 
+static int behind;
 const char *nx_session_note(void) { return note; }
+int nx_session_behind(void) { return behind && note[0]; }
 
 char *nx_session_name(void)
 {
@@ -238,6 +240,7 @@ static const char *own_name(const char *otherwise)
 
 static void show(const char *s)
 {
+    behind = 0;
     snprintf(note, sizeof note, "%s", s);
     nx_coop_say(s);
 }
@@ -303,6 +306,7 @@ static void explain(const char *reason)
         {"signed", "The host lets in signed-in players only. Open Account on the Multiplayer page to sign in."},
         {"map", "Session ended: you do not have the host's map."}};
     char line[sizeof note] = "";
+    int floors = !strcmp(reason, "map") && other_floors;
     for (size_t i = 0; i < NX_COUNT(text); ++i)
         if (!strcmp(reason, text[i][0]))
             snprintf(line, sizeof line, "%s", text[i][1]);
@@ -314,7 +318,7 @@ static void explain(const char *reason)
                  (unsigned)joining_port);
     if (!strcmp(reason, "mods"))
         compare_mods(line, sizeof line);
-    if (!strcmp(reason, "map") && other_floors)
+    if (floors)
         snprintf(line, sizeof line,
                  "Session ended: you and the host have different versions of Nextural, and each builds its own "
                  "floors here. You both need the same version. Yours is " NX_VERSION ".");
@@ -329,6 +333,7 @@ static void explain(const char *reason)
     note[0] = 0;
     if (*line)
         tell(line);
+    behind = !strcmp(reason, "version") || !strcmp(reason, "mods") || floors;
 }
 
 static void started(void *ctx, int host)
@@ -415,6 +420,7 @@ static void left(void *ctx, int id, const char *why)
                                      : "was kicked.");
     nx_log("Player %d%s", id, line + strlen(known[id]));
     show(line);
+    behind = on_floor && !strcmp(why, "map");
     nx_event(NX_EV_NET_LEAVE, why, id, 0);
 }
 
@@ -424,6 +430,7 @@ static void refused(void *ctx, const char *name, const char *why)
     (void)ctx;
     if (!strcmp(why, "version")) {
         tell("Somebody with another version of Nextural could not join. You both need the same one. Yours is " NX_VERSION ".");
+        behind = 1;
         return;
     }
     snprintf(line, sizeof line, "%s could not join: %s.", name,
@@ -434,6 +441,7 @@ static void refused(void *ctx, const char *name, const char *why)
                                       : "another version of the game");
     nx_log("A player%s", line + strlen(name));
     show(line);
+    behind = !strcmp(why, "mods");
 }
 
 static int proven(void *ctx, const uint8_t secret[NX_NET_KEY_LEN], int role, const uint8_t nonce[16],

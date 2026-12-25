@@ -16,7 +16,8 @@ void nx_online_poll(uint64_t now) { (void)now; }
 void nx_online_end(unsigned wait_ms) { (void)wait_ms; }
 void nx_online_alone(void) { ++online.alone; }
 void nx_online_look(nx_online_view *out) { *out = online.view; }
-const char *nx_online_line(void) { return "The state of online play."; }
+static int update_there;
+const char *nx_online_line(void) { return update_there ? "" : "The state of online play."; }
 const char *nx_online_way_out(void) { return online.view.why ? "The old way\nstill works." : ""; }
 
 int nx_online_host(int signed_only)

@@ -252,7 +252,7 @@ static const scen g_scen[] = {
     {"release dll, no wsteam_orig.dll", "wsteam.dll", "-", "", 0, 1, "vanilla",
      ZERO " lock=00 " VAN " fake=", "wsteam_orig.dll not loaded"},
     {"-nomods", "wsteam_t.dll", "A", "nxtest_enabled", 1, 0, "vanilla",
-     FWD " lock=00 " VAN " " FAKE_ALL, "-nomods on the command line"},
+     FWD " lock=00 " VAN " " FAKE_ALL, "-nomods on the command line|testupdate how=0 self=0 game=1|testupdate reached|testupdate end"},
     {"menu-only, no enabled mod", "wsteam_t.dll", "A", "", 0, 0, "menu-only",
      FWD " lock=00 " MENU_SAVES " " FAKE_ALL,
      "no enabled mod|entry t.unverified MISSING|entry fs.open_read verified|menu: hook menu.frame installed|"
@@ -260,7 +260,7 @@ static const scen g_scen[] = {
     {"modded", "wsteam_t.dll", "A", "nxtest_enabled", 0, 0, "modded",
      BLK " lock=10 " MOD " " FAKE_MOD,
      "testcall cdecl=123 stdcall=123 thiscall=723 fastcall=1234 custom=-1 badcount=-1|"
-     "testbuf abc term=1 bad=11|"
+     "testbuf abc term=1 bad=11|testupdate how=2 self=0 game=1|testupdate reached|testupdate end|"
      "testgstr short=5 long=26:a path longer than fifteen cap=26 small=-1 freed=0|"
      "testthread main=1 worker=0 hook=1 alloc=1|vfs: hook t.open_str28 installed|"
      "luau: hook t.open_str28 refused: custom convention differs from the table|"
@@ -284,7 +284,7 @@ static const scen g_scen[] = {
     {"luau init fails", "wsteam_t.dll", "A", "nxtest_enabled,nxtest_luau_fail", 0, 0, "modded",
      BLK " lock=10 " MOD_NO_LUAU " " FAKE_MOD, "luau: init failed|luau: hook map.load_begin removed"},
     {"unknown build", "wsteam_t.dll", "Z", "nxtest_enabled", 0, 0, "vanilla",
-     FWD " lock=00 " VAN " " FAKE_ALL, "unknown game build"},
+     FWD " lock=00 " VAN " " FAKE_ALL, "unknown game build|testupdate how=1 self=0 game=1|testupdate reached"},
     {"empty folder for a log", "wsteam_t.dll", "A", "nxtest_enabled,loader.log/", 0, 0, "modded",
      BLK " lock=10 " MOD " " FAKE_MOD, "start-up complete at first menu frame"},
     {"full folder for a log", "wsteam_t.dll", "A", "nxtest_enabled,loader.log/,loader.log/x", 0, 0, NULL,

@@ -2,6 +2,7 @@
 #include "nx_engine.h"
 #include "nx_menu.h"
 #include "../get/nx_job.h"
+#include "../get/nx_update.h"
 #include "../net/nx_net.h"
 #include "../online/nx_online.h"
 #include "mod_online.h"
@@ -34,13 +35,15 @@ enum screen {
     PLAYED,
     SUPPORT,
     GET,
-    GET_MOD
+    GET_MOD,
+    ASK,
+    UPDATES
 };
 enum field { NO_FIELD, IP, ADVERTISE, PORT, CODE, KEY, NAME, LINK };
 static enum screen page;
 static enum field focus;
 static nx_fn orig_frame, orig_text;
-static size_t selected, offset, offsets[GET_MOD + 1], campaign, episode, slot_count;
+static size_t selected, offset, offsets[UPDATES + 1], campaign, episode, slot_count;
 static int skill = 1, reveal, wanted;
 static enum screen came_from;
 static nx_menu_slot slots[256];
@@ -230,6 +233,7 @@ static void pager(size_t total, size_t rows)
 }
 
 #include "../get/page.inc"
+#include "../get/update.inc"
 
 static const char *mod_name(const nx_mod_record *m)
 {
@@ -242,9 +246,9 @@ static void mod_list(void)
 {
     size_t order[NX_MODS_DISCOVERY_MAX], n = nx_menu_order(order);
     char s[192];
-    int crowded = nx.skipped_count && nx_job_ready();
-    snprintf(s, sizeof s, "Mods (%u)    Nextural %s", (unsigned)n, NX_VERSION);
-    block(20, crowded ? 8 : 12, crowded ? 150 : 600, 2, s);
+    int crowded = nx.skipped_count && nx_job_ready(), updated = nx_update_there();
+    snprintf(s, sizeof s, crowded && updated ? "Mods (%u)" : "Mods (%u)    Nextural %s", (unsigned)n, NX_VERSION);
+    block(20, crowded && !updated ? 8 : 12, crowded ? 150 : 600, 2, s);
     for (size_t i = offset; i < n && i < offset + 8; ++i) {
         nx_mod_record *m = &nx.set.mods[order[i]];
         nx_mod_version v = m->manifest.version;
@@ -273,13 +277,15 @@ static void mod_list(void)
         label(306, "If two mods change the same thing, the lower one wins.");
     if (nx.skipped_count) {
         snprintf(s, sizeof s, "Not loaded (%u)", (unsigned)nx.skipped_count);
-        if (button(53, crowded ? 240 : 408, 8, 212, s))
+        if (button(53, !crowded ? 408 : updated ? 276 : 240, 8, crowded && updated ? 208 : 212, s))
             set_page(SKIPPED);
     }
-    if (nx_job_ready() && button(55, 470, 8, 150, "Get mods")) {
+    if (nx_job_ready() && button(55, crowded && updated ? 490 : 470, 8, crowded && updated ? 130 : 150, "Get mods")) {
         nx_job_open();
         set_page(GET);
     }
+    if (updated && button(56, crowded ? 156 : 350, 8, 114, "Updates"))
+        open_updates(0);
     if (nx_online_there()) {
         const nx_player *me = nx_link_player();
         if (button(89, 20, 362, 180, me ? me->name : "Sign in")) {
@@ -761,6 +767,12 @@ static int note(int y, int lines)
     return more > 0 ? 16 * more : 0;
 }
 
+static void friend_update(int x, int y, int width)
+{
+    if (nx_session_behind() && nx_update_there() && button(FRIENDS, x, y, width, "Update"))
+        open_updates(1);
+}
+
 static void fitted(int x, int y, int width, char *name)
 {
     int size = 14;
@@ -775,6 +787,7 @@ static void hosting(int down, const nx_online_view *v)
     char s[200];
     nx_luau_net_peer peers[NX_NET_PEERS_MAX];
     size_t n = nx_session_players(peers, NX_COUNT(peers));
+    friend_update(530, 120 + down, 90);
     if (v->step) {
         online_code(v, 120 + down);
     } else {
@@ -916,6 +929,7 @@ static void network(void)
         }
         if (button(38, 252, 96 + down, 210, "Join"))
             open_play(JOIN);
+        friend_update(482, 96 + down, 138);
         if ((join_parts ? key : code)[0] && !nx_session_over() && button(39, 20, 140 + down, 442, "Join the last session again"))
             join_now();
         label(196 + down, "The name other players see");
@@ -1033,6 +1047,8 @@ static void draw(void)
 #ifdef _WIN32
     nx_test_run_menu();
 #endif
+    if (page == MAIN && !nx.host_prompt && wants_choice())
+        set_page(ASK);
     if (page == MAIN && !nx.host_prompt) {
         orig_frame();
         nx_menu_presented();
@@ -1059,7 +1075,7 @@ static void draw(void)
             else if (nx.skipped_count && !nx.set.count)
                 strcpy(say, "The mods folder has nothing that can be loaded, see MODS.");
             else if (!nx_session_state() || !nx.ctx->in_level)
-                snprintf(say, sizeof say, "%s", *nx_session_note() ? nx_session_note() : nx_online_line());
+                snprintf(say, sizeof say, "%s", *nx_session_note() ? nx_session_note() : *nx_online_line() ? nx_online_line() : update_line());
             block(12, 200, 200, 14, say);
             if (button(0, 512, 440, 120, "MODS"))
                 set_page(LIST);
@@ -1109,6 +1125,12 @@ static void draw(void)
     case GET_MOD:
         get_mod();
         break;
+    case ASK:
+        ask_updates();
+        break;
+    case UPDATES:
+        updates();
+        break;
     case LEAVE:
         leave_game();
         break;
@@ -1131,7 +1153,7 @@ static void draw(void)
     }
     if (nx.restart)
         block(170, 432, 210, 1, "Restart to apply");
-    if (page == previous && button(1, 20, 424, 130, "Back")) {
+    if (page == previous && page != ASK && button(1, 20, 424, 130, "Back")) {
         switch (page) {
         case LIST:
             set_page(MAIN);
@@ -1146,7 +1168,7 @@ static void draw(void)
             set_page(DETAIL);
             break;
         case GET:
-            if (nx_job_look().state == NX_JOB_LISTING)
+            if (nx_job_look().state == NX_JOB_LISTING && !nx_job_look().updating)
                 nx_job_stop();
             nx_job_seen();
             set_page(LIST);
@@ -1154,6 +1176,9 @@ static void draw(void)
         case GET_MOD:
             nx_job_seen();
             set_page(GET);
+            break;
+        case UPDATES:
+            set_page(for_friend ? NETWORK : LIST);
             break;
         case LEAVE:
         case ACCOUNT:

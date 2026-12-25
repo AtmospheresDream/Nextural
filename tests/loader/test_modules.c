@@ -1,10 +1,20 @@
 #pragma GCC diagnostic ignored "-Wattributes"
 
 #include "nx_modules.h"
+#include "../../src/get/nx_update_start.h"
 
 #include <windows.h>
 
 void (*nx_ui_text_seen)(double left, double top, double wide, double tall);
+
+void nx_update_start(const char *game, int self, nx_update_how how)
+{
+    nx_log("testupdate how=%d self=%d game=%d", how, self, game[0] != 0);
+}
+
+void nx_update_reached(int quiet) { nx_log(quiet ? "testupdate quiet" : "testupdate reached"); }
+
+void nx_update_end(void) { nx_log("testupdate end"); }
 
 static int flag(const nx_ctx *c, const wchar_t *name)
 {

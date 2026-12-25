@@ -60,6 +60,7 @@ static unsigned text_count, box_count;
 static int laying_out;
 static struct {
     float x, y, w, h;
+    uint32_t id;
     char text[60];
 } boxes[80];
 static unsigned registrations;
@@ -371,7 +372,7 @@ static float number(uint32_t bits)
     memcpy(&f, &bits, 4);
     return f;
 }
-static void lay_out(float x, float y, float w, float h, const void *text)
+static void lay_out(uint32_t id, float x, float y, float w, float h, const void *text)
 {
     if (!laying_out)
         return;
@@ -385,6 +386,9 @@ static void lay_out(float x, float y, float w, float h, const void *text)
             fprintf(stderr, "\"%s\" lies over \"%s\"\n", boxes[box_count].text, boxes[i].text);
             abort();
         }
+    for (unsigned i = 0; id && i < box_count; ++i)
+        assert(boxes[i].id != id);
+    boxes[box_count].id = id;
     boxes[box_count].x = x, boxes[box_count].y = y, boxes[box_count].w = w, boxes[box_count++].h = h;
 }
 static int says;
@@ -402,7 +406,7 @@ int nx_game_call(const char *id, const uint32_t *a, unsigned n, uint64_t *ret)
         float w = 0;
         for (size_t i = 0; s[i]; ++i)
             w += (float)nx_glyph_advance(s[i]) * (float)a[9] / 86;
-        lay_out((float)a[0], (float)a[1], w, (float)a[9], a + 2);
+        lay_out(0, (float)a[0], (float)a[1], w, (float)a[9], a + 2);
     }
     if (!strcmp(id, "script.run_text")) {
         uint32_t size = 0;
@@ -432,7 +436,7 @@ int nx_game_call(const char *id, const uint32_t *a, unsigned n, uint64_t *ret)
     if (!strcmp(id, "menu.button")) {
         assert(n == 13);
         ++draw_calls;
-        lay_out(number(a[1]), number(a[2]), number(a[3]), number(a[4]), a + 5);
+        lay_out(a[0], number(a[1]), number(a[2]), number(a[3]), number(a[4]), a + 5);
         assert(!laying_out || (int)strlen(boxes[box_count - 1].text) * 16 * 0.77 <= number(a[3]) - 8);
         *ret = a[0] == (uint32_t)selection;
         nx_gstr_free((void *)(a + 5));
@@ -2696,6 +2700,7 @@ int main(int argc, char **argv)
     lost_test(&ctx);
 #endif
     get_test();
+    update_test();
     if (!network_test)
         put_players();
     online_test(&ctx);

@@ -22,7 +22,7 @@ make -j4 build/win32/loader/wsteam.dll
 tools/nx-install install "/path/to/Zortch"
 ```
 
-The installer takes the DLL you built. `--dll <path>` names another one. It refuses a version of the game that the loader does not know. `--force` installs it anyway, and the game then runs without mods. `tools/nx-install status "/path/to/Zortch"` says what is installed.
+The first line also builds the starter, `build/win32/starter/wsteam.dll`. The installer puts both into the game, the loader you built as `nextural/source/nextural.dll`. A loader from source does not update itself. `--dll <path>` names another loader. It refuses a version of the game that the loader does not know. `--force` installs it anyway, and the game then runs without mods. `tools/nx-install status "/path/to/Zortch"` says what is installed.
 
 ## The programs for authors and Foehn
 
@@ -39,7 +39,7 @@ make -C foehn
 tools/package
 ```
 
-This builds everything and writes the archives for Windows and Linux and `SHA256SUMS` to `build/release`. It takes a few minutes the first time. The version number stands in the file `VERSION`. If the campaign archives `build/nextural-1.1.0-beta.1-outposts.zip` and `build/nextural-1.1.0-beta.1-ember.zip` are there, they are added. `tools/pack-outposts` and `tools/pack-ember` make them.
+This builds everything and writes the archives for Windows and Linux and `SHA256SUMS` to `build/release`. The loader and Foehn also go to `build/update`, for the tool that publishes an update. It takes a few minutes the first time. The version number stands in the file `VERSION`. If the campaign archives `build/nextural-1.1.0-beta.2-outposts.zip` and `build/nextural-1.1.0-beta.2-ember.zip` are there, they are added. `tools/pack-outposts` and `tools/pack-ember` make them.
 
 `tools/release_scan` checks the source tree and `tools/release_scan -a build/release` the archives: no files of the game, no paths of your computer, no file that does not belong there. It needs the game, and a folder with the names and file hashes of the game in `NX_LISTS`, which is not part of this repository. Without it the scan fails.
 
@@ -47,7 +47,7 @@ This builds everything and writes the archives for Windows and Linux and `SHA256
 
 ```bash
 make -j4 test
-make test-loader-wine test-install-wine
+make test-loader-wine test-starter-wine test-install-wine
 ```
 
-The first line needs no Wine and no game. The second runs the loader's Windows tests and `install.cmd` in Wine, in a prefix of its own. `foehn/README.md` lists the checks of Foehn. `tools/accept` runs the loader in the real game. It needs a test harness that is not part of this repository.
+The first line needs no Wine and no game. The second runs the Windows tests of the loader and the starter and `install.cmd` in Wine, in a prefix of its own. `foehn/README.md` lists the checks of Foehn. `tools/accept` runs the loader in the real game. It needs a test harness that is not part of this repository.

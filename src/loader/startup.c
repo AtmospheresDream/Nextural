@@ -1,6 +1,7 @@
 #include "nx_loader.h"
 #include "nx_sha256.h"
 #include "nx_engine.h"
+#include "../get/nx_update_start.h"
 #include "../vfs/nx_vfs.h"
 
 #include <stdarg.h>
@@ -41,7 +42,7 @@ static int g_log_full, g_started, g_stopped;
 static wchar_t g_game_dir[PATH_W], g_mods_dir[PATH_W], g_lock[PATH_W];
 static const nx_addr_table *g_tab;
 static uint8_t *g_ok, *g_hooked;
-static int g_lock_written, g_lock_released, g_lock_at;
+static int g_lock_written, g_lock_released, g_lock_at, g_nomods;
 static det_rec g_det[NX_MAX_DETOURS];
 static size_t g_ndet;
 static int g_on[M_COUNT];
@@ -389,8 +390,36 @@ static void on_menu_tick(nx_regs *r)
 
 void nx_menu_presented(void)
 {
-    if (nx_main_thread())
-        release_lock("first menu frame");
+    static int reached;
+    if (!nx_main_thread())
+        return;
+    release_lock("first menu frame");
+    if (!reached)
+        nx_update_reached(g_ctx.test_run);
+    reached = 1;
+}
+
+static void update_start(nx_update_how how)
+{
+    static const wchar_t version[] = L"nextural\\" L"" NX_VERSION L"\\nextural.dll";
+    static int started;
+    wchar_t own[PATH_W], installed[PATH_W];
+    char game[3 * PATH_W];
+    HMODULE self = NULL;
+    DWORD n = 0;
+    if (started || !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, g_game_dir, -1, game,
+                                        sizeof game, NULL, NULL))
+        return;
+    started = 1;
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (const wchar_t *)&started, &self))
+        n = GetModuleFileNameW(self, own, PATH_W);
+    if (!n || n >= PATH_W || wcslen(g_game_dir) + sizeof version / sizeof *version > PATH_W)
+        own[0] = installed[0] = 0;
+    else
+        wcscat(wcscpy(installed, g_game_dir), version);
+    nx_update_start(game, own[0] && !_wcsicmp(own, installed), how);
 }
 
 static void menu_only(nx_reason why)
@@ -427,28 +456,27 @@ static int verify_table(void)
     return 0;
 }
 
-void nx_startup(void)
+static void begin(void)
 {
     uint8_t hash[32];
     char hex[65];
     nx_reason why;
-    int m, mi, nomods, read_only, menu_ok = 0, core_ok = 0, lock_present = 0;
-    if (g_started)
-        return;
-    g_started = 1;
+    int m, mi, read_only, menu_ok = 0, core_ok = 0, lock_present = 0;
     g_main_tid = GetCurrentThreadId();
     g_tls = TlsAlloc();
     g_ctx.mode = NX_MODE_VANILLA;
     read_only = dirs_init();
-    if (read_only < 0)
+    if (read_only < 0) {
+        g_game_dir[0] = 0;
         return;
+    }
     if (!read_only)
         read_only = log_open();
     nx_log("Nextural %s", NX_VERSION);
     if (g_tls == TLS_OUT_OF_INDEXES)
         return;
-    nomods = nx_cmdline_has_nomods((const uint16_t *)GetCommandLineW());
-    if (!nomods) {
+    g_nomods = nx_cmdline_has_nomods((const uint16_t *)GetCommandLineW());
+    if (!g_nomods) {
         if (exe_hash(hash) != 0) {
             set_mode(NX_MODE_VANILLA, NX_R_ERROR);
             nx_log("error: cannot read the game executable");
@@ -471,7 +499,7 @@ void nx_startup(void)
                            !((lock & FILE_ATTRIBUTE_DIRECTORY) && delete_file(g_lock));
         }
     }
-    m = nx_decide_early(nomods, g_tab != NULL, menu_ok, lock_present, core_ok, &why);
+    m = nx_decide_early(g_nomods, g_tab != NULL, menu_ok, lock_present, core_ok, &why);
     if (m == NX_MODE_VANILLA) {
         set_mode(NX_MODE_VANILLA, why);
         return;
@@ -492,10 +520,12 @@ void nx_startup(void)
             g_ctx.notice = NX_MSG_UNSUPPORTED;
         }
         nx_log("notice: %s", g_ctx.notice);
+        update_start(NX_UPDATE_MENU);
         run_init(M_MODS);
         menu_only(why);
         return;
     }
+    update_start(NX_UPDATE_MENU);
     if (run_init(M_MODS) != 0 && !read_only) {
         set_mode(NX_MODE_VANILLA, NX_R_ERROR);
         return;
@@ -557,6 +587,18 @@ void nx_startup(void)
         release_lock("end of start-up (no frame hook)");
 }
 
+void nx_startup(void)
+{
+    if (g_started)
+        return;
+    g_started = 1;
+    begin();
+    if (g_ctx.mode == NX_MODE_VANILLA && g_game_dir[0]) {
+        update_start(g_nomods ? NX_UPDATE_QUIET : NX_UPDATE_ALONE);
+        nx_update_reached(0);
+    }
+}
+
 void nx_shutdown(void)
 {
     int mi;
@@ -566,6 +608,7 @@ void nx_shutdown(void)
     for (mi = M_COUNT - 1; mi >= 0; mi--)
         if (g_on[mi] && g_mods[mi]->shutdown)
             g_mods[mi]->shutdown(&g_ctx);
+    nx_update_end();
     memset(g_on, 0, sizeof g_on);
     nx_log("shutdown");
 }

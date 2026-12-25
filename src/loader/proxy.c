@@ -7,11 +7,12 @@
 typedef int (*fn0)(void);
 typedef int (*fn1)(const char *);
 
-static HMODULE g_self, g_orig;
+static HMODULE g_orig;
 static int g_orig_tried;
 static nx_fn g_fn[NX_EXP_COUNT];
 static const char *const g_names[NX_EXP_COUNT] = {"steamStart", "steamStop", "steamAch",
                                                   "steamDelAch", "steamResetAll"};
+__attribute__((used)) static const char stamp[] = "nextural version " NX_VERSION;
 
 static void orig_load(void)
 {
@@ -21,7 +22,7 @@ static void orig_load(void)
     if (g_orig_tried)
         return;
     g_orig_tried = 1;
-    n = GetModuleFileNameW(g_self, path, PATH_W);
+    n = GetModuleFileNameW(NULL, path, PATH_W);
     if (n == 0 || n >= PATH_W - 20 || !(s = wcsrchr(path, L'\\'))) {
         nx_log("error: cannot build the wsteam_orig.dll path; Steam exports return 0");
         return;
@@ -100,9 +101,7 @@ int __cdecl steamResetAll(void)
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID reserved)
 {
     (void)reserved;
-    if (reason == DLL_PROCESS_ATTACH) {
-        g_self = h;
+    if (reason == DLL_PROCESS_ATTACH)
         DisableThreadLibraryCalls(h);
-    }
     return TRUE;
 }

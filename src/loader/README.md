@@ -1,6 +1,6 @@
 # Loader and feature modules
 
-This module is the part of Nextural that the game loads. It builds `wsteam.dll`, a proxy for the game's Steam wrapper, and holds the start-up sequence from [overview.md](../../docs/spec/overview.md), the build check, the x86-32 detour engine and the module interface that every feature plugs into. The achievement rules come from [achievements.md](../../docs/spec/achievements.md).
+This module is the mod loader itself. It builds `wsteam.dll`, a proxy for the game's Steam wrapper, which the installers put into the game as `nextural/<version>/nextural.dll` behind the [starter](../starter/README.md). It also works in the place of the game's `wsteam.dll`, as the tests use it, but then it does not update itself. The module holds the start-up sequence from [overview.md](../../docs/spec/overview.md), the build check, the x86-32 detour engine and the module interface that every feature plugs into. The achievement rules come from [achievements.md](../../docs/spec/achievements.md).
 
 The loader builds for i686-w64-mingw32 with C99 and an x86 call thunk. The DLL statically links the feature lanes, nxparse and Luau. Its five exports use the original wrapper ABI.
 
@@ -16,7 +16,7 @@ The loader builds for i686-w64-mingw32 with C99 and an x86 call thunk. The DLL s
 | `detour.c` | Detour engine, executable code pool, notify, no-op and custom-convention thunks, memory hashing |
 | `call32.S` | `nx_call_raw`: one call thunk for cdecl, stdcall, thiscall and fastcall; `nx_call_str28_raw` for the game-string convention |
 | `startup.c` | Start-up steps, `mods/loader.log`, `mods/startup.lock`, frame dispatch, the state lock, `nx_game_call`, game buffers and game strings |
-| `proxy.c` | The five `wsteam.dll` exports and the load of `wsteam_orig.dll` |
+| `proxy.c` | The five exports, the load of `wsteam_orig.dll` and the text `nextural version <version>`, by which the publishing tool knows a loader |
 | `wsteam.def` | Export list, undecorated cdecl names |
 | `mod_mods.c`, `mod_vfs.c`, `mod_filter.c` | Mod discovery, ordered file lookup and content validation |
 | `mod_textures.c` | Replaces textures the game loaded before the loader started |
@@ -140,7 +140,7 @@ The list of players, names and pointers also keep off the text of mods. While th
 
 ## Proxy
 
-The game loads `wsteam.dll` from its own folder. Nextural's `wsteam.dll` loads the real one, renamed `wsteam_orig.dll`, with `LoadLibraryExW` and a full path built from its own module path (`GetModuleFileNameW` on its own handle), so the search order is never used. The load is lazy and logged once. If `wsteam_orig.dll` is missing, every export returns 0 and the game runs without Steam.
+The loader loads the game's own wrapper, renamed `wsteam_orig.dll`, with `LoadLibraryExW` and a full path built from the path of the game's program, so the search order is never used. The load is lazy and logged once. If `wsteam_orig.dll` is missing, every export returns 0 and the game runs without Steam.
 
 | Export | Behaviour |
 |-|-|

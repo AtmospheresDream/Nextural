@@ -7,9 +7,12 @@
 | Version | Repairs |
 |-|-|
 | the newest 1.0.x | yes |
+| the newest beta of 1.1 | in the next beta or in 1.1.0 |
 | anything older | no |
 
 Everybody should leave 1.0.0 and 1.0.1. The review found faults in them that a mod, a map, another player or code behind Foehn's fence could use, and 1.0.2 repairs them. On Linux, run `tools/nx-install install` of the new version again, also if you only make mods: it takes programs out of the game's folder that a mod could have replaced there.
+
+1.0.x and the betas cannot update themselves, so everybody installs 1.1.0 by hand one last time. After that Nextural can load repairs by itself, if you let it.
 
 ## The review so far
 
@@ -32,6 +35,10 @@ Two are open, and a part of another:
 - A host who also has the join code of another session can pass on the Steam ticket of a player who joins him, and appear there under that player's name. We know no repair that can be tested without Steam. So join only hosts you know.
 - After a fight with the monster Emperor Bloop, and now and then also without one, the game reads memory that it has already given back when it loads the next map. That is a fault of the game itself, with and without mods. A crash is possible. We saw none in the game as it is, only under a test tool that takes such memory away at once.
 - On Linux, `LD_LIBRARY_PATH` or `LD_PRELOAD` with an empty or relative entry lets every program that you start from inside the game's folder take libraries from there, also Foehn. `tools/play` removes such entries, but only once it runs. Do not set them that way.
+
+### What is new in 1.1
+
+Online play with a short code, **Get mods**, **Sign in** and updating are newer than the rounds in the table, and so is most of the new co-op. Each was attacked on its own while it was built, and what was found there and mattered is repaired, but the rounds above do not cover them. None of it was tried on a real Windows computer. Updating was never tried through nextural.dev, only with a server and a key of our own.
 
 ### The eighth look, 26 December 2026
 
@@ -63,15 +70,16 @@ These are the aims. The review that shows how well they are met is not finished.
 
 ## What it does not protect against
 
-- **A replaced loader.** `wsteam.dll` is a program that runs with your rights. Take it only from the [releases page](https://github.com/AtmospheresDream/Nextural/releases) and compare it with `SHA256SUMS`. A "mod" that asks you to copy a DLL or start a program is not a Nextural mod.
+- **A replaced loader.** `wsteam.dll` and `nextural/<version>/nextural.dll` are programs that run with your rights. Take them only from the [releases page](https://github.com/AtmospheresDream/Nextural/releases), or from the page **Updates** in the game, and compare the download with `SHA256SUMS`. A "mod" that asks you to copy a DLL or start a program is not a Nextural mod.
 - **Faults in the game itself.** The game was never made for files and packets from strangers. The checks block what is known to crash it. They cannot promise that nothing else does.
-- **Listening in.** Packets between players are not encrypted. Somebody on the way can read them, and somebody who has the join code can join. The code contains the host's address.
+- **A stolen key.** Nextural 1.1 can load new versions of itself, but a beta does not. It takes only what is in the list that the maintainer has signed on his own computer, never an older version, and never a file with another check sum. So a break-in at nextural.dev is not enough. But whoever steals the key can run a program on the computer of everybody who chose **By itself** or presses **Update**. The key file can have a password. If you do not want to depend on that, choose **Only tell me** or **No** and take new versions from the releases page.
+- **Listening in.** Packets between players are not encrypted. Somebody on the way can read them, and somebody who has the join code can join. The long join code contains the host's address. The short code of online play does not, but whoever uses it gets the host's address from nextural.dev, and the host gets his.
 - **A flood of packets.** The host drops them, but a flood larger than the connection still stops the game for everybody. The public address of the host is known to all who join.
 - **A cheating player.** The host decides about monsters and picks the maps, but believes what the other players say about their own position and hits. The first player who says that he reached the end of a map ends it for all, so a cheater can end every map at once. The host sees on the screen and in `mods/loader.log` who it was, except when the end comes some time after a switch was used or because a boss died, and can remove that player with **Kick** on the Multiplayer page. No two players of a session have the same name: the second one gets a number behind it. A name that only looks much like another, such as one with a full stop behind it, is not noticed.
 - **Annoying content.** A mod can still show rude pictures, make noise, or change the game so that it cannot be won.
 - **Programs on your computer.** Anything that already runs with your rights can change the game and the loader.
 
-`nextural-mcp`, the server for AI agents, writes only into its work folder and into mods that it installed itself. For a test run it also moves your list of mods aside inside `mods/`, and moves it back afterwards. If that fails, the next start of the server or the next test run does it. If you have switched on other mods by then, your new list stays and the old one lies beside it. It does not protect you from what else an agent may do on your computer. On Linux do not start programs that you find in the game's folder. A mod that breaks out of the game could have put them there. The installer keeps its own tools outside that folder, and `tools/play` does not start from inside it. The same goes for `/tmp`, so do not unpack Nextural there.
+`nextural-mcp`, the server for AI agents, writes only into its work folder and into mods that it installed itself. For a test run it also moves your list of mods aside inside `mods/`, and moves it back afterwards. If that fails, the next start of the server or the next test run does it. If you have switched on other mods by then, your new list stays and the old one lies beside it. It does not protect you from what else an agent may do on your computer. On Linux do not start programs that you find in the game's folder. A mod that breaks out of the game could have put them there. The installer keeps its own tools outside that folder, and `tools/play` does not start from inside it. A new Foehn that the game has loaded lies there only as data. `bin/nextural-update` checks its signature again, outside the fence, before it is used. The same goes for `/tmp`, so do not unpack Nextural there.
 
 Foehn, the program for Linux, keeps the game inside its folder when it opens files. It also puts a fence around the game: the game can start no programs, it cannot end, signal or trace your other programs, it cannot change rights or times of files, it cannot build a world of its own with other files in it, it cannot read the most direct counters that tell when you type in other programs, and it cannot reach the terminal that started it. On Linux 6.2 or newer it can read files only in its own folder and in the folders that hold the system, so your home folder, other disks and backups stay closed, whatever the path under which they appear. Of the devices it can use only those for graphics, sound and input, so not your other terminals or a camera. Before Linux 6.2 the files are open to it, and Foehn says so in its log. The game also sees every environment variable that it was started with. So do not start it from a shell that exports passwords or access tokens.
 

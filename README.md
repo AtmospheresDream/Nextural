@@ -12,7 +12,7 @@ You need your own copy of Zortch. Nextural holds no files of the game, and your 
 
 ## Install
 
-**1.1 is a beta for now.** This page describes the beta, [1.1.0-beta.1](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.1.0-beta.1), with online play and Get mods. The last finished version is [1.0.2](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.0.2).
+**1.1 is a beta for now.** This page describes the beta, [1.1.0-beta.2](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.1.0-beta.2), with online play and Get mods. The last finished version is [1.0.2](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.0.2).
 
 Get the archive for your computer from the [releases page](https://github.com/AtmospheresDream/Nextural/releases) and unpack it into a folder of its own, not into the game's folder. Close the game first.
 
@@ -20,7 +20,7 @@ Get the archive for your computer from the [releases page](https://github.com/At
 
 You need Windows 10 or newer.
 
-1. Unpack all of `nextural-1.1.0-beta.1-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
+1. Unpack all of `nextural-1.1.0-beta.2-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
 2. Double-click `install.cmd`. It looks for the game in your Steam libraries. If it does not find it, it asks for the game's folder: in Steam, right-click Zortch and choose **Manage → Browse local files**, then drag that folder into the window and press Enter.
 3. Start the game in Steam as usual. **MODS** is at the bottom right of the main menu.
 
@@ -29,12 +29,12 @@ Windows may warn about a file from the internet, because the files are not signe
 By hand it is three steps in the game's folder, the one with `Zortch.exe`:
 
 1. Rename `wsteam.dll` to `wsteam_orig.dll`.
-2. Copy the `wsteam.dll` of Nextural there.
+2. Copy the `wsteam.dll` and the folder `nextural` of Nextural there.
 3. Make a folder named `mods` there.
 
 ### Linux, with Steam and Proton
 
-Unpack `nextural-1.1.0-beta.1-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
+Unpack `nextural-1.1.0-beta.2-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
 
 ```bash
 tools/nx-install install
@@ -47,6 +47,14 @@ Do not unpack it in `/tmp`. The game may write there, so a bad mod could replace
 ### After an update or a repair of the game
 
 Steam's **Verify integrity of game files** puts the original `wsteam.dll` back. Run the installer again afterwards. Nextural 1.0 knows one version of the game, Steam build 17658549. With any other version it changes nothing, the game runs as normal, and there is no **MODS** button.
+
+### Updates
+
+At the first start Nextural asks whether it may keep itself and your mods up to date. **By itself** loads new versions while you play and uses them from the next start on. **Only tell me** writes a line into the main menu. **No** asks nobody. You can change that under **MODS → Updates**. The game loads a signed list from nextural.dev for it, at most once an hour, and sends nothing about you. nextural.dev sees your IP address, like every web server.
+
+If a new version does not reach the main menu twice in a row, the one before runs again. In Foehn, only a game that was started with `tools/play` uses a new version of Foehn. The small `wsteam.dll`, the installer and `tools/play` themselves only change when you run the installer of a new download.
+
+1.0.x and the betas cannot do this, so everybody installs 1.1.0 by hand one last time. A beta, such as 1.1.0-beta.2, does not update itself or your mods and does not ask, and **MODS** has no **Updates**. To get the next version, run the installer of a new download. Mods you still update under **MODS → Get mods**.
 
 ## Your first campaign
 
@@ -109,7 +117,7 @@ On Debian and Ubuntu, run `sudo dpkg --add-architecture i386 && sudo apt update`
 
 ## Remove it
 
-- Windows: double-click `uninstall.cmd`. By hand: delete `wsteam.dll` in the game's folder and rename `wsteam_orig.dll` to `wsteam.dll`.
+- Windows: double-click `uninstall.cmd`. By hand: delete `wsteam.dll` in the game's folder and the folder `nextural`, and rename `wsteam_orig.dll` to `wsteam.dll`.
 - Linux: `tools/nx-install uninstall`, with the game's folder behind it if you named it for the installation.
 
 The game is then as before. These folders stay: `mods`, with your mods, `modsaves`, with their saves, `modsget`, with old copies of mods that **Get mods** has kept, and `online`, with the link to your nextural.dev account and the last players you met. Delete them if you do not want them. The link itself you end on the page Account in the game or at nextural.dev/account.

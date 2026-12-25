@@ -9,4 +9,4 @@ make tools nxmap
 tools/pack-outposts "/path/to/unpacked/outposts/mapskin" "/path/to/Zortch"
 ```
 
-It writes `build/nextural-1.1.0-beta.1-outposts.zip`. It stops if a level has an error, or if a file has the same content as a file of the game, inside its archives or beside them. Files of up to 36 bytes are left out of that comparison: a level where nothing moves has a path file with a header and no entry, and that is the same in every such level.
+It writes `build/nextural-1.1.0-beta.2-outposts.zip`. It stops if a level has an error, or if a file has the same content as a file of the game, inside its archives or beside them. Files of up to 36 bytes are left out of that comparison: a level where nothing moves has a path file with a header and no entry, and that is the same in every such level.
