@@ -3,18 +3,26 @@ type Best = { [string]: number }
 
 local START = vector.create(-4672, 80, 5776)
 local GATES: { { name: string, box: Box, back: vector } } = {
-    { name = "Gantry", box = { -5100, -100, -5100, -3900, 600, -3456 }, back = vector.create(-4672, 80, -3900) },
-    { name = "Pits", box = { 2400, -100, -5000, 4400, 600, -3600 }, back = vector.create(2700, 80, -4300) },
+    { name = "Gantry", box = { -5200, -100, -5200, -3900, 600, -3456 }, back = vector.create(-4672, 80, -3900) },
+    { name = "Pits", box = { 2400, -100, -5800, 4400, 600, -3600 }, back = vector.create(2700, 80, -4300) },
     { name = "Stacks", box = { 3800, 1500, 2700, 5400, 2200, 5000 }, back = vector.create(4500, 1616, 3300) },
-    { name = "Belts", box = { -1900, 1500, -1900, 1900, 2400, 1900 }, back = vector.create(0, 1616, 1776) },
-    { name = "Rings", box = { -1230, 2200, -1230, 1230, 2900, 1230 }, back = vector.create(0, 1616, 1776) },
-    { name = "Drop", box = { -1200, 0, -960, 960, 200, 960 }, back = vector.create(0, 1616, 1776) },
+    { name = "Belts", box = { -2200, 1500, -2200, 2200, 2250, 2200 }, back = vector.create(0, 1616, 1900) },
+    { name = "Rings", box = { -1230, 2250, -1230, 1230, 2900, 1480 }, back = vector.create(0, 1616, 1900) },
+    { name = "Drop", box = { -1200, 0, -960, 960, 200, 960 }, back = vector.create(0, 1616, 1900) },
 }
-local SHORTCUTS: { { name: string, box: Box } } = {
-    { name = "Behind the pump house", box = { -5400, 100, -2300, -5100, 400, -1500 } },
-    { name = "Over the pump house", box = { -5056, 220, -448, -4096, 500, 0 } },
+local SHORTCUTS: { { name: string, boxes: { Box } } } = {
+    { name = "Long pipe", boxes = { { -5352, 100, -1400, -5200, 420, -400 } } },
+    { name = "Pump house roof", boxes = { { -5056, 195, -448, -4096, 500, 600 } } },
+    { name = "Slag belt", boxes = { { 0, 60, -5760, 1500, 400, -5480 } } },
+    { name = "Old bridge", boxes = { { 450, 1355, -2280, 860, 1500, -2040 } } },
+    { name = "Steam", boxes = { { 2700, 1200, -3520, 3120, 2400, -3100 } } },
+    { name = "Rock shelf", boxes = { { 5300, 1400, -2800, 6100, 1700, -1400 } } },
+    { name = "Crane", boxes = { { 3130, 1750, 560, 3300, 2000, 730 } } },
+    { name = "Lower belt", boxes = { { 300, 1200, 4540, 1500, 1500, 4810 } } },
+    { name = "Straight up", boxes = { { 300, 2010, -1480, 1480, 2250, 1480 }, { -1480, 2010, -1480, 1480, 2250, -200 } } },
+    { name = "Chimney", boxes = { { -1176, 300, -128, -1008, 1800, 128 } } },
 }
-local TARGETS = { { "Rigger", 30 }, { "Fitter", 45 }, { "Apprentice", 70 } }
+local TARGETS = { { "Rigger", 30 }, { "Fitter", 45 }, { "Trainee", 70 } }
 local WHITE, GREY, AMBER, GREEN, RED = 0xFFFFFFFF, 0xB4B4C0FF, 0xFFB850FF, 0x7CFF6BFF, 0xFF7060FF
 local LAST = #GATES
 
@@ -29,6 +37,8 @@ local best: Best = store.get("best") :: any or {}
 local found: { [string]: boolean } = store.get("found") :: any or {}
 local old: Best = best
 local record = false
+local note: { string } = {}
+local noted = -100
 
 local function inside(p: vector, b: Box): boolean
     return p.x > b[1] and p.x < b[4] and p.y - 80 > b[2] and p.y - 80 < b[5] and p.z > b[3] and p.z < b[6]
@@ -67,6 +77,10 @@ local function count(): number
     return n
 end
 
+local function say(first: string, second: string)
+    note, noted = { first, second }, game.time()
+end
+
 local function move(to: number)
     place = to
     save("place", to)
@@ -95,6 +109,11 @@ local function pass(gate: number)
             end
             save("best", best)
         end
+        local name = "Finished"
+        for i = #TARGETS, 1, -1 do
+            name = if clock <= TARGETS[i][2] then TARGETS[i][1] :: string else name
+        end
+        say(name .. ": " .. clip(clock), if record then "New best. The pad starts a new run." else "The pad starts a new run.")
     end
 end
 
@@ -104,9 +123,9 @@ on("map_start", function()
     if not here then
         return
     end
-    state, place, back = "off", 0, nil
+    state, place, back, noted = "off", 0, nil, -100
     for _, zone in world.find("xActZone") do
-        if math.abs(zone.pos.z - START.z) > 4 or math.abs(zone.pos.x - START.x) > 4 then
+        if math.abs(zone.pos.z - START.z) > 4 then
             back = zone
         end
     end
@@ -161,50 +180,52 @@ on("tick", function()
         end
     end
     for _, s in SHORTCUTS do
-        if not found[s.name] and inside(p, s.box) then
-            found[s.name] = true
-            save("found", found)
-            world.trigger("42")
-            ui.message(string.format("Shortcut found: %s (%d of %d)", s.name, count(), #SHORTCUTS))
+        for _, box in s.boxes do
+            if not found[s.name] and inside(p, box) then
+                found[s.name] = true
+                save("found", found)
+                world.trigger("42")
+                say("Shortcut found: " .. s.name, string.format("%d of %d", count(), #SHORTCUTS))
+            end
         end
     end
 end)
 
-local function right(x: number, y: number, s: string, color: number, size: number?)
-    ui.text(x, y, s, { size = size or 0.022, color = color, align = "right" })
+local function line(y: number, name: string, value: string?, color: number, dim: boolean?)
+    ui.text(0.826, y, name, { size = 0.017, color = if dim then GREY else WHITE })
+    if value then
+        ui.text(0.985, y, value, { size = 0.017, color = color, align = "right" })
+    end
 end
 
 on("ui_draw", function()
     if not here then
         return
     end
-    local y = 0.075
-    ui.rect(0.775, 0.012, 0.215, 0.33, 0x00000080)
-    right(0.98, 0.02, if state == "off" then "-:--.--" else clip(clock), if state == "done" then AMBER else WHITE, 0.045)
+    local rows = if state == "ready" then 13 else 9
+    ui.rect(0.818, 0.012, 0.174, 0.05 + rows * 0.021, 0x00000080)
+    ui.text(0.985, 0.018, if state == "off" then "-:--.--" else clip(clock), { size = 0.034, color = if record then GREEN elseif state == "done" then AMBER else WHITE, align = "right" })
+    local y = 0.058
     for i, gate in GATES do
         local mine, theirs = splits[i], old[tostring(i)]
-        ui.text(0.785, y, gate.name, { size = 0.022, color = if i == reached + 1 and state == "run" then WHITE else GREY })
-        if mine and theirs then
-            right(0.98, y, string.format("%+.2f", mine - theirs), if mine < theirs then GREEN else RED)
-        elseif mine then
-            right(0.98, y, clip(mine), WHITE)
-        elseif theirs then
-            right(0.98, y, clip(theirs), GREY)
-        end
-        y += 0.027
+        local ahead = mine and theirs and mine < theirs + 0.005
+        local value = if mine and theirs then string.format("%+.2f", mine - theirs) elseif mine then clip(mine) elseif theirs then clip(theirs) else nil
+        line(y, gate.name, value, if ahead then GREEN elseif mine and theirs then RED elseif mine then WHITE else GREY, i ~= reached + 1 or state ~= "run")
+        y += 0.021
     end
     local top, sum = best[tostring(LAST)], possible()
-    for _, row in { { "Best", top and clip(top) or "none" }, { "Best possible", sum and clip(sum) or "none" }, { "Shortcuts", count() .. " of " .. #SHORTCUTS } } do
-        y += 0.005
-        ui.text(0.785, y, row[1], { size = 0.022, color = GREY })
-        right(0.98, y, row[2], AMBER)
-        y += 0.022
-    end
+    line(y + 0.006, "Best", top and clip(top) or "none", AMBER, true)
+    line(y + 0.027, "Possible", sum and clip(sum) or "none", AMBER, true)
+    line(y + 0.048, "Shortcuts", count() .. " of " .. #SHORTCUTS, AMBER, true)
     if state == "ready" then
-        for _, target in TARGETS do
-            y += 0.027
-            ui.text(0.785, y, target[1] :: string, { size = 0.022, color = GREY })
-            right(0.98, y, clip(target[2] :: number), if top and top <= target[2] then GREEN else WHITE)
+        for i, target in TARGETS do
+            line(y + 0.060 + i * 0.021, target[1] :: string, clip(target[2] :: number), if top and top <= target[2] then GREEN else WHITE, true)
         end
+    end
+    if game.time() - noted < 4 then
+        ui.text(0.5, 0.2, note[1], { size = 0.034, color = AMBER, align = "center" })
+        ui.text(0.5, 0.245, note[2], { size = 0.022, color = WHITE, align = "center" })
+    elseif state == "ready" and not top then
+        ui.text(0.5, 0.2, "The clock starts at the yellow line", { size = 0.022, color = WHITE, align = "center" })
     end
 end)
