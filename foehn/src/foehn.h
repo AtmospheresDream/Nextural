@@ -54,7 +54,7 @@ static inline Teb *teb()
 }
 
 void enter_thread();
-bool outlived_window();
+bool outlived_game();
 void leave_thread();
 void guard_stack(Teb *t);
 void release_stack(Teb *t);
@@ -62,6 +62,9 @@ void catch_faults();
 void fix_game();
 void raise_fence();
 void clean_output();
+void close_inherited_files();
+void keep_output_outside();
+[[noreturn]] void leave(int code);
 [[noreturn]] void run_program(void *entry);
 bool close_object(HANDLE h);
 bool watch_arrivals(int fd, HANDLE event);
@@ -70,7 +73,7 @@ void note(const char *what, const char *fmt, ...) __attribute__((format(printf, 
 [[noreturn]] void die(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 extern uint8_t *image_base;
-extern bool window_gone;
+extern bool closing;
 extern char image_path[4096];
 extern char command_line[4096];
 

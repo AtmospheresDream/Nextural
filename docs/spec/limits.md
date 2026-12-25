@@ -23,8 +23,14 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | VFS | Total per mod | 1 GiB | VFS index |
 | VFS | PNG width, height | 8,192 each | content check |
 | VFS | PNG decoded size | 256 MiB | content check |
-| VFS | PNG decoded size of all mod pictures in one map, with the growth of replaced art | 1 GiB | file hook, `nextural-check` |
-| VFS | Time for checking the files of all mods before the menu | 3 s, the rest is checked when the game asks for it | start of the game |
+| VFS | PNG compressed data that is read | twice the unpacked size and 64 KiB | content check |
+| VFS | PNG compressed blocks with code tables of their own | one for every 120 unpacked bytes, and 64 | content check |
+| VFS | All mod pictures in one map, each with its decoded size or the size of its file if that is larger, with the growth of replaced art and with damaged pictures | 1 GiB | file hook, `nextural-check` |
+| VFS | All sounds of mods in one map, each with its size as 16-bit samples or the size of its file if that is larger. Sounds that replace one of the game's own count in every map. Music does not count, because the game reads it bit by bit | 512 MiB | file hook |
+| VFS | Time for checking the files of all mods before the menu | 3 s, also in the middle of a picture, a sound or a text file; the rest is checked when the game asks for it | start of the game |
+| VFS | Time for looking for missing files of all maps before the menu | 1 s, and up to 2 s more to finish a `map.surf` of the largest size; the rest is not looked for | start of the game |
+| VFS | Time for the fingerprint of the enabled mods, which players compare and saves record | no limit of its own. Every file is read once, about 5 s for 1 GiB, and a mod has at most 1 GiB | start of the game |
+| VFS | Faults of maps in the log per mod / rows of `map.surf` that are looked at | 100 / 8,191, as many as the game keeps | start of the game; the rows also in `nextural-check` |
 | VFS | Ogg decoded size | 256 MiB of 16-bit samples (25 minutes of stereo at 44,100 Hz) | content check |
 | VFS | Ogg code tables | 1,048,576 values each, 4,194,304 together | content check |
 | VFS | Audio channels / rate | 1-2 / 8,000-192,000 Hz | content check |
@@ -37,7 +43,8 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | VFS | Mover collision cells / cells × triangles per file | 262,144 / 16,777,216 | content check |
 | VFS | Level collision cells, added up over the triangles | 16,777,216 (stock at most 829,618) | content check |
 | VFS | `vis` rows per `zone` | 512 (stock at most 292); with more, all are left out | row filter |
-| VFS | Area of all `sandbox` boxes per `zone` | 16,384 × 16,384 units; a box above it is left out | row filter |
+| VFS | Area of all `sandbox` boxes per `zone` | 16,384 × 16,384 units, where a side counts as at least 512; a box above it is left out | row filter |
+| VFS | `sandbox` coordinates | ±65,536; a box outside is left out | row filter |
 | VFS | Sum of `value` in all `zonedebris` rows per `zone` | 1,000 pieces; a row above it is left out | row filter |
 | VFS | Path frames per path / per file | 4,096 / 65,536 | content check |
 | VFS | Mover and path coordinates | ±65,536 | content check |
@@ -51,15 +58,17 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | Luau | Main chunk | 200 ms of its own running time | interrupt |
 | Luau | All calls per mod per event or frame outside the tick | 20 ms of their own running time | interrupt |
 | Luau | All calls per mod per tick | 2 ms of their own running time | interrupt |
-| Luau | All calls per mod per frame for network messages | 2 ms of their own running time, then the messages wait | net layer |
+| Luau | All calls per mod per frame for network messages | 2 ms of their own running time, then the messages wait. While all scripts and messages together take more than half of the time, the messages of all mods together have 2 ms a frame. They also wait once they have taken 50 ms more than everything else since | net layer |
 | Luau | Any single call, waiting included | 2 s | interrupt |
-| Luau | Time inside one script, less the time outside it | 5 s | sandbox |
+| Luau | Running time between two checks before the script is stopped at once | 500 ms | interrupt |
+| Luau | Time inside all scripts together, less the time outside them. The script with the largest share is stopped. Time that other players cause has an account of its own with the same limit, and counts as time outside here | 5 s | sandbox |
+| Luau | Time in which all scripts together make the picture stand still for 100 ms or longer, less a twentieth of the time outside them. The script with the largest share is stopped | 5 s | sandbox |
 | Luau | Comparisons of names and numbers while one file is compiled, and again while it is loaded | 8,388,608 | compiler |
-| Luau | Strikes before the script is stopped | 3 in 10 s | sandbox |
-| Luau | Handler errors before the script is stopped, without those that messages of other players cause | 50 in 10 s | event dispatch |
+| Luau | Strikes before the script is stopped. A `spawn`, `damage`, `death`, `pickup`, `zone_enter` or `secret_found` handler that other players or other mods set off, and that was only cut short because the budget was shared, is no strike | 3 in 10 s | sandbox |
+| Luau | Handler errors before the script is stopped, without those that other players or other mods can cause | 50 in 10 s | event dispatch |
 | Luau | API calls per mod per tick | 2,000 | API layer |
-| Luau | Spawns per mod per tick | 16 | API layer |
-| Luau | Spawned entities per mod still in the level, corpses included | 256 | API layer |
+| Luau | Spawns per mod per tick, `player.give` included | 16 | API layer |
+| Luau | Spawned entities still in the level, corpses and given pickups included | 256 per mod, 512 for all mods together | API layer |
 | Luau | Queued events per frame | 256 | event dispatch |
 | Luau | Pattern subject / pattern | 4 KiB / 256 B | string wrappers |
 | Luau | `string.rep` result | 1 MiB | string wrappers |
@@ -83,9 +92,10 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | Net | Payload | 1,100 B | receive path |
 | Net | Message | 1,024 B, 32 fields | schema |
 | Net | Entities from `sync.entity` | 1,024; one mod at most as many as are still free | host |
+| Net | Entities that a joiner creates for `sync.entity` | kinds of ordinary monsters only, one in a tick, 256 in a map | joiner |
 | Net | Message names per mod | 16 | schema |
 | Net | Short string | 128 B | schema |
-| Net | Peer name | 24 printable ASCII | session |
+| Net | Peer name | 24 printable ASCII, no two alike in a session | session |
 | Net | Sync variables per mod | 64 | sync |
 | Net | Sync entity rate | 1-30 /s | sync |
 | Net | HELLO minimum size | 512 B | handshake |
@@ -112,6 +122,7 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | Co-op | Monsters followed at once | 512 | co-op layer |
 | Co-op | Monsters added on a client per level | 256, one per tick | co-op layer |
 | Co-op | Switch and key uses kept for a late joiner | 1,024 per level, 4 per object, only objects of the host's map | co-op layer |
+| Co-op | Part of a player's allowance that must be free before a joiner's message is passed on to him | 50 %, up to 90 % for a busy sender | co-op layer |
 | Co-op | Lift messages that the host passes on | 12 per second for each sender, only for lifts and doors of the host's map | co-op layer |
 
 ## Reading the socket

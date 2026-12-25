@@ -127,6 +127,7 @@ const nx_luau_message_schema *nx_luau_net_schema(const struct nx_luau *h, int mo
 int nx_luau_net_deliver(struct nx_luau *h, int mod, int slot, uint32_t from,
                         const nx_luau_net_value *values, size_t n);
 void nx_luau_net_frame(struct nx_luau *h);
+void nx_luau_net_remote(struct nx_luau *h, int on);
 int nx_luau_net_ready(const struct nx_luau *h, int mod);
 
 #ifdef __cplusplus

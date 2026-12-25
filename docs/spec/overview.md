@@ -47,7 +47,7 @@ The loader starts one thread of its own: during a multiplayer session a reader e
 
 The game calls the proxy's `steamStart` on its main thread, early in start-up and outside the loader lock. The proxy then runs these steps in order.
 
-1. Open `mods/loader.log` (create `mods/` if needed). Log the Nextural version. If the folder cannot be written, go on in **menu-only mode** with a message (saves-and-menu.md "Safe mode").
+1. Open `mods/loader.log` (create `mods/` if needed). Log the Nextural version. Where a folder with files in it or a link has that name, take `loader-2.log`, up to `loader-4.log`. If the folder cannot be written or all four names are taken, go on in **menu-only mode** with a message (saves-and-menu.md "Safe mode").
 2. Read the command line. If it contains `-nomods`: **vanilla mode**.
 3. Hash the game executable with SHA-256 and look it up in the built-in address tables. No match: vanilla mode, with a log line naming the hash.
 4. Verify every entry of the build's address table (hook-points.md "Verification"). If the menu hooks fail: vanilla mode.

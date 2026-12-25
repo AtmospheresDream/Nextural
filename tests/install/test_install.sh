@@ -2,8 +2,10 @@
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-tmp=$(mktemp -d)
-trap 'rm -rf -- "$tmp"' EXIT
+mkdir -p -- "$root/build"
+tmp=$(mktemp -d -- "$root/build/install.XXXXXXXX")
+open=$(mktemp -d /tmp/nextural-install.XXXXXXXX)
+trap 'rm -rf -- "$tmp" "$open"' EXIT
 
 fixture="$tmp/Nextural checkout"
 game="$tmp/Fake game"
@@ -253,5 +255,14 @@ reset_game
 "$release/tools/nx-install" install "$game"
 cmp -- "$dll" "$game/wsteam.dll"
 cmp -- "$release/bin/foehn" "$helpers/foehn"
+run uninstall "$game"
+cp -R -- "$release" "$open/release"
+ln -s "$open" "$tmp/link to tmp"
+for unpacked in "$open" "$tmp/link to tmp"; do
+    if "$unpacked/release/tools/nx-install" install "$game" 2> "$tmp/result"; then exit 1; fi
+    grep -q 'unpacked into /tmp' "$tmp/result"
+    test ! -e "$helpers"
+    cmp -- "$tmp/original" "$game/wsteam.dll"
+done
 
 printf 'Installer tests passed\n'

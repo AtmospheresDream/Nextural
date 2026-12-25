@@ -1,6 +1,7 @@
 #define NX_LUAU_NET_NAMESPACED
 #include "nx_state.h"
 #include "mod_replica.h"
+#include "mod_coop.h"
 #include <math.h>
 #include <string.h>
 #ifdef _WIN32
@@ -15,7 +16,8 @@ typedef struct {
     unsigned fields, dirty;
 } replica;
 static replica replicas[NX_NET_ENTITIES_MAX + 1];
-static int outstanding;
+static int outstanding, created;
+enum { CREATED_MAX = 256 };
 
 void nx_replica_remove(void *ctx, int id)
 {
@@ -28,6 +30,7 @@ void nx_replica_remove(void *ctx, int id)
 
 void nx_replica_reset(void)
 {
+    created = 0;
     if (!outstanding)
         return;
     for (int i = 1; i <= NX_NET_ENTITIES_MAX; ++i)
@@ -38,7 +41,8 @@ void nx_replica_spawn(void *ctx, int mod, int id, const char *kind, unsigned fie
                       const nx_net_entity *value)
 {
     (void)ctx;
-    if (!kind || !value || strlen(kind) > NX_NET_KIND_MAX || id < 1 || id > NX_NET_ENTITIES_MAX)
+    if (!kind || !value || strlen(kind) > NX_NET_KIND_MAX || id < 1 || id > NX_NET_ENTITIES_MAX ||
+        !nx_coop_ordinary(kind))
         return;
     replica *r = &replicas[id];
     r->mod = mod;
@@ -95,6 +99,7 @@ void nx_replica_step(int spawn)
     uint32_t dead = field_offset("ent.dead", NX_T_U8), asleep = field_offset("ent.asleep", NX_T_U8);
     uint32_t ori = field_offset("ent.ori", NX_T_F32);
     outstanding = 0;
+    int fresh = 0;
     for (int i = 1; i <= NX_NET_ENTITIES_MAX; ++i) {
         replica *r = &replicas[i];
         if (r->replace) {
@@ -118,7 +123,9 @@ void nx_replica_step(int spawn)
             nx_replica_remove(NULL, i);
             continue;
         }
-        if (!r->handle.gen &&
+        if (!r->handle.gen && (fresh++ || created >= CREATED_MAX))
+            continue;
+        if (!r->handle.gen && ++created &&
             !nx.api.spawn(nx.api.ctx, r->kind, r->value.pos, r->value.ori, &r->handle)) {
             r->kind[0] = 0;
             continue;

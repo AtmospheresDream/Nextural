@@ -109,8 +109,7 @@ static unsigned replace(picture *loaded, size_t count, const char *path)
     size_t stock_len, len;
     picture from = {0}, to = {0};
     unsigned hits = 0;
-    if (!nx_archive_read(path, &stock, &stock_len) ||
-        !nx_asset_read(path, strlen(path), &data, &len))
+    if (!nx_archive_read(path, &stock, &stock_len))
         goto done;
     from.name = upload(stock, stock_len);
     if (!from.name)
@@ -125,15 +124,18 @@ static unsigned replace(picture *loaded, size_t count, const char *path)
         if (p->hash != from.hash)
             continue;
         if (!to.name) {
-            to.name = upload(data, len);
-            free(data);
+            unsigned char *file;
+            if (!nx_asset_read(path, strlen(path), &file, &len))
+                break;
+            to.name = upload(file, len);
+            free(file);
             data = to.name ? pixels(&to) : NULL;
             if (!data)
                 break;
         }
         uint64_t old = (uint64_t)from.width * (uint64_t)from.height * 4;
         uint64_t now = (uint64_t)to.width * (uint64_t)to.height * 4;
-        if (now > old && !nx_picture_room(path, now - old, 1))
+        if (now > old && !nx_room_take(path, now - old, 1))
             break;
         store(p->name, to.width, to.height, data);
         p->width = 0;

@@ -36,7 +36,7 @@ odd=$(cd "$out" && find ember_station -type f | grep -vxE 'ember_station/(mod\.t
 "$root/tools/mcp-call" --game "$game" --work "$out" -- check_mod '{"id":"ember_station"}' > "$out/check.log" ||
     { cat "$out/check.log" >&2; die 'the check found an error'; }
 
-version=$(sed -n 's/^version = //p' "$mod/mod.txt")
+version=$(<"$root/VERSION")
 zip=$root/build/nextural-$version-ember.zip
 rm -f -- "$zip"
 find "$mod" -exec touch -d '2026-12-25 00:00:00 UTC' {} +

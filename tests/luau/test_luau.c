@@ -9,7 +9,7 @@
 
 #define MAXMODS 8
 #define MAXFILES 32
-#define MAXENTS 64
+#define MAXENTS 700
 #define LOGCAP (300u * 1024u)
 
 typedef struct fent {
@@ -29,7 +29,7 @@ typedef struct ffile {
 
 static struct {
     nx_luau *h;
-    int in_map;
+    int in_map, alone, gives;
     fent ents[MAXENTS];
     uint32_t next_gen;
     ffile files[MAXFILES];
@@ -42,6 +42,8 @@ static struct {
     int spawns;
     int dispatch_spawn;
     int use_fake_clock;
+    int busy;
+    uint64_t fake_ran;
     uint64_t fake_now;
     uint64_t fake_step, fake_stall, game_cost;
     unsigned stall_every, reads;
@@ -251,6 +253,12 @@ static int g_player_get(void *c, nx_game_ent *out)
     return G.ents[1].gen != 0;
 }
 
+static int g_give(void *c, const char *kind, nx_game_ent *out)
+{
+    static const float at[3];
+    return g_spawn(c, kind, at, at, out);
+}
+
 static double g_time(void *c)
 {
     (void)c;
@@ -331,7 +339,7 @@ static const nx_game_api fake_game = {
 static int n_state(void *c)
 {
     (void)c;
-    return NX_NET_HOSTING;
+    return G.alone ? NX_NET_NONE : NX_NET_HOSTING;
 }
 
 static int n_is_host(void *c)
@@ -378,9 +386,17 @@ static uint64_t fake_clock(void *c)
 {
     (void)c;
     G.fake_now += G.fake_step;
-    if (G.stall_every && ++G.reads % G.stall_every == 0)
+    if (G.stall_every && ++G.reads % G.stall_every == 0) {
         G.fake_now += G.fake_stall;
+        G.fake_ran += G.busy ? G.fake_stall : 0;
+    }
     return G.fake_now;
+}
+
+static uint64_t fake_thread(void *c)
+{
+    (void)c;
+    return G.fake_ran;
 }
 
 static void reset(void)
@@ -397,16 +413,21 @@ static void reset(void)
 static nx_luau *start(int nmods, const unsigned *mem_mb, int net)
 {
     nx_luau_config cfg;
+    nx_game_api game = fake_game;
     nx_luau_mod_config mods[MAXMODS];
     static char ids[MAXMODS][16];
     int i;
     memset(&cfg, 0, sizeof cfg);
-    cfg.game = &fake_game;
+    if (G.gives)
+        game.player_give = g_give;
+    cfg.game = &game;
     cfg.net = &fake_net;
     cfg.session_seed = 42;
     cfg.hash_key = 0x0706050403020100u;
-    if (G.use_fake_clock)
+    if (G.use_fake_clock) {
         cfg.clock_us = fake_clock;
+        cfg.thread_us = fake_thread;
+    }
     memset(mods, 0, sizeof mods);
     for (i = 0; i < nmods; i++) {
         snprintf(ids[i], sizeof ids[i], "m%d", i + 1);
@@ -703,6 +724,67 @@ static void test_busy_machine(void)
     CHECK(G.fake_now - before >= NX_LUAU_API_CALLS * 100u, "the game was asked");
     CHECK(running(0) && !log_has(0, "CPU budget"), "answers from the game are not charged");
     finish();
+}
+
+static uint64_t fake_time(int kind, int times)
+{
+    uint64_t before = G.fake_now;
+    while (times--)
+        ev_simple(kind);
+    return G.fake_now - before;
+}
+
+static void test_long_gap(void)
+{
+    int i;
+    clock_mod("on('tick', function() end)\n", 0, 0, 0);
+    G.stall_every = 40;
+    G.fake_stall = 1900000;
+    for (i = 0; i < 200; i++) {
+        G.fake_now += 200000;
+        nx_luau_tick_begin(G.h, 0.016);
+        nx_luau_tick_end(G.h);
+    }
+    CHECK(running(0) && !log_has(0, "CPU budget"), "time that another program took is not charged");
+    G.busy = 1;
+    for (i = 0; i < 80 && running(0); i++) {
+        G.fake_now += 200000;
+        nx_luau_tick_begin(G.h, 0.016);
+        nx_luau_tick_end(G.h);
+    }
+    CHECK(!running(0) && strcmp(reason(0), "CPU budget") == 0, "one freeze that the script caused stops it");
+    finish();
+}
+
+static void test_straight_line(void)
+{
+    static const char *const kinds[][2] = {
+        {"local t = setmetatable({[0.5] = 1}, {__len = next})\n", "x = #t\n"},
+        {"local t = setmetatable({}, {__concat = rawequal})\n", "x = t .. t\n"},
+        {"local t = setmetatable({}, {__index = rawget})\n", "x = t[1]\n"},
+        {"local t = setmetatable({}, {__newindex = rawequal})\n", "t[1] = 1\n"},
+        {"local t = '1.' .. string.rep('9', 1000)\n", "x = -t\n"},
+        {"local t = '1.' .. string.rep('9', 1000)\n", "x = tonumber(t)\n"},
+        {"local t = {[0.5] = 1} for i = 1, 90 do t = setmetatable({[0.5 + i] = 1}, {__index = t}) end\n", "x = t[0.5]\n"},
+        {"local t = {k = 1} for i = 1, 90 do t = setmetatable({['k' .. i] = 1}, {__index = t}) end\n", "x = t.k\n"},
+        {"local k = {} k[k] = 1 local t = table.create(4000, k)\n", "table.sort(t, next)\n"}};
+    size_t i, k;
+    char *row = (char *)malloc(1u << 17);
+    CHECK(row != NULL, "memory for a long script");
+    for (i = 0; row && i < sizeof kinds / sizeof *kinds; i++) {
+        size_t len = (size_t)sprintf(row, "%son('map_start', function() local x\n", kinds[i][0]);
+        for (k = 0; k < 4000; k++)
+            len += (size_t)sprintf(row + len, "%s", kinds[i][1]);
+        sprintf(row + len, "end)\n");
+        clock_mod(row, 300, 0, 0);
+        CHECK(running(0), "main chunk before a row of statements");
+        if (fake_time(NX_EV_MAP_START, 1) >= 40000u || !log_has(0, "CPU budget exceeded")) {
+            printf("kind %d: %s", (int)i, kinds[i][1]);
+            CHECK(0, "a row of statements without a loop ends near the budget");
+        }
+        finish();
+    }
+    free(row);
 }
 
 static void test_unsupported(void)
@@ -1181,14 +1263,6 @@ static void test_alike_keys(void)
     }
 }
 
-static uint64_t fake_time(int kind, int times)
-{
-    uint64_t before = G.fake_now;
-    while (times--)
-        ev_simple(kind);
-    return G.fake_now - before;
-}
-
 static void test_library_calls(void)
 {
     static const char *const slow[] = {
@@ -1263,7 +1337,7 @@ static void test_slow_work(void)
     finish();
 
     clock_mod("on('tick', function() end)\n", 0, 0, 0);
-    G.stall_every = 2;
+    G.stall_every = 4;
     G.fake_stall = 900000;
     for (i = 0; i < 60 && running(0); i++) {
         G.fake_now += 1000000;
@@ -1278,6 +1352,47 @@ static void test_slow_work(void)
     }
     CHECK(!running(0) && log_has(0, "waiting for this script"),
           "a mod that holds up the game is stopped whatever the reason");
+    finish();
+}
+
+static int frames_of(const char *src, int nmods, uint64_t cost, uint64_t between, int most)
+{
+    int i;
+    reset();
+    G.use_fake_clock = 1;
+    for (i = 0; i < nmods; i++)
+        add_file(i, "scripts/main.luau", src);
+    add_file(nmods, "scripts/main.luau", "on('ui_draw', function() local p = player.get() end)\n");
+    start(nmods + 1, NULL, 0);
+    nx_luau_run_main(G.h);
+    G.in_map = 1;
+    G.game_cost = cost;
+    for (i = 0; i < most; i++) {
+        int left = 0, k;
+        for (k = 0; k < nmods; k++)
+            left += running(k);
+        if (!left)
+            break;
+        ev_simple(NX_EV_UI_DRAW);
+        G.fake_now += between;
+    }
+    CHECK(running(nmods), "a small script beside slow ones is never the one that is stopped");
+    return i;
+}
+
+static void test_slow_together(void)
+{
+    static const char busy[] = "on('ui_draw', function() for i = 1, 1000 do local p = player.get() end end)\n";
+    CHECK(frames_of(busy, 3, 2000, 16000, 40) < 10, "scripts that take turns in holding up the game are stopped");
+    CHECK(log_has(0, "waiting for") || log_has(1, "waiting for"), "and the log says why");
+    finish();
+    CHECK(frames_of(busy, 1, 2000, 3400000, 40) < 6, "so is one that makes the game stand still now and then");
+    CHECK(log_has(0, "stand still"), "and the log says that too");
+    finish();
+    CHECK(frames_of(busy, 2, 90, 100000, 2000) == 2000, "two that hold up the game together lose the slower one");
+    CHECK(running(0) != running(1), "and only that one");
+    finish();
+    CHECK(frames_of(busy, 3, 4, 16000, 5000) == 5000 && !log_has(0, "waiting for"), "scripts that fit in stay");
     finish();
 }
 
@@ -1296,6 +1411,122 @@ static void test_many_handlers(void)
     clock_mod("on('ui_draw', function() for j = 1, 1000 do end end)\n", 10, 0, 0);
     fake_time(NX_EV_UI_DRAW, 20);
     CHECK(running(0) && !log_has(0, "CPU budget"), "every frame has its own budget");
+    finish();
+}
+
+static void forget_ents(void)
+{
+    uint32_t i;
+    for (i = 2; i < MAXENTS; i++)
+        G.ents[i].gen = 0;
+}
+
+static void test_split_freeze(void)
+{
+    static const char split[] = "for i = 1, 40 do on('ui_draw', function() for j = 1, 10 do local p = player.get() end end) end\n";
+    CHECK(frames_of(split, 1, 5000, 3400000, 40) < 6, "a freeze that is split over many handlers counts as one");
+    CHECK(log_has(0, "stand still"), "and the log says so");
+    finish();
+    CHECK(frames_of(split, 4, 1200, 3400000, 80) < 60, "so does one that is split over several mods");
+    finish();
+    CHECK(frames_of(split, 1, 200, 3400000, 200) == 200 && !log_has(0, "stand still"), "80 ms now and then are no freeze");
+    finish();
+}
+
+static void test_stopped_share(void)
+{
+    int i;
+    reset();
+    G.use_fake_clock = 1;
+    add_file(0, "scripts/main.luau",
+             "local k = 0\non('ui_draw', function() k += 1 for _ = 1, 900 do local p = player.get() end end)\n"
+             "for _ = 1, 50 do on('ui_draw', function() if k == 3 then error('done') end end) end\n");
+    add_file(1, "scripts/main.luau",
+             "local k = 0\non('ui_draw', function() k += 1 if k == 1 then for _ = 1, 1600 do local p = player.get() end end\n"
+             "if k == 3 then for _ = 1, 800 do local p = player.get() end end end)\n");
+    for (i = 2; i < 5; i++)
+        add_file(i, "scripts/main.luau", "on('ui_draw', function() local p = player.get() end)\n");
+    start(5, NULL, 0);
+    nx_luau_run_main(G.h);
+    G.in_map = 1;
+    G.game_cost = 1000;
+    for (i = 0; i < 6; i++) {
+        ev_simple(NX_EV_UI_DRAW);
+        G.fake_now += 1000;
+    }
+    CHECK(!running(0) && strcmp(reason(0), "error rate") == 0, "a slow script is stopped for its errors");
+    CHECK(running(1) && running(2) && running(3) && running(4), "and nobody else pays for the time it took");
+    finish();
+}
+
+static void test_events_of_mods(void)
+{
+    int i;
+    reset();
+    G.use_fake_clock = 1;
+    add_file(0, "scripts/main.luau",
+             "on('tick', function() for i = 1, 16 do world.spawn('beast_brute', vector.create(0, 0, 0)) end end)\n");
+    add_file(1, "scripts/main.luau", "on('spawn', function() for i = 1, 15 do end end)\n");
+    add_file(2, "scripts/main.luau", "on('spawn', function() error('odd monster') end)\n");
+    start(3, NULL, 0);
+    nx_luau_run_main(G.h);
+    G.alone = G.in_map = G.dispatch_spawn = 1;
+    G.fake_step = 20;
+    for (i = 0; i < 600; i++) {
+        nx_luau_tick_begin(G.h, 0.016);
+        nx_luau_tick_end(G.h);
+        G.fake_now += 14000;
+        forget_ents();
+    }
+    CHECK(G.spawns == 600 * 16 && running(0), "a mod may spawn without end");
+    CHECK(running(1) && !log_has(1, "exceeded"), "what one mod sets off is no strike for another");
+    CHECK(running(2) && log_has(2, "only some are listed"), "nor are the errors in it");
+    G.fake_step = 100;
+    for (i = 0; i < 4000 && running(0); i++) {
+        nx_luau_tick_begin(G.h, 0.016);
+        nx_luau_tick_end(G.h);
+        forget_ents();
+    }
+    CHECK(!running(0) && running(1), "and the one that sets it off pays for the time it takes");
+    finish();
+}
+
+static void test_give(void)
+{
+    int i;
+    reset();
+    G.in_map = G.gives = 1;
+    add_file(0, "scripts/main.luau",
+             "on('tick', function() local n = 0\nfor _ = 1, 10 do world.spawn('beast_brute', vector.create(0, 0, 0)) end\n"
+             "for _ = 1, 400 do if player.give('item_healthkit') then n += 1 end end\nlog.info('gave ' .. n) end)\n");
+    start(1, NULL, 0);
+    nx_luau_run_main(G.h);
+    nx_luau_tick_begin(G.h, 0.016);
+    nx_luau_tick_end(G.h);
+    CHECK(G.spawns == NX_LUAU_SPAWNS && log_has(0, "gave 6"), "player.give and world.spawn share the limit of a tick");
+    for (i = 0; i < 30; i++) {
+        nx_luau_tick_begin(G.h, 0.016);
+        nx_luau_tick_end(G.h);
+    }
+    CHECK(G.spawns == NX_LUAU_LIVE_SPAWNS && log_has(0, "live spawned entity limit"), "and the limit of what may lie around");
+    forget_ents();
+    nx_luau_tick_begin(G.h, 0.016);
+    nx_luau_tick_end(G.h);
+    CHECK(running(0) && G.spawns == NX_LUAU_LIVE_SPAWNS + NX_LUAU_SPAWNS, "what the player took makes room");
+    finish();
+
+    reset();
+    G.in_map = 1;
+    for (i = 0; i < 4; i++)
+        add_file(i, "scripts/main.luau",
+                 "on('tick', function() for _ = 1, 16 do world.spawn('beast_brute', vector.create(0, 0, 0)) end end)\n");
+    start(4, NULL, 0);
+    nx_luau_run_main(G.h);
+    for (i = 0; i < 30; i++) {
+        nx_luau_tick_begin(G.h, 0.016);
+        nx_luau_tick_end(G.h);
+    }
+    CHECK(G.spawns == NX_LUAU_LIVE_SPAWNS_ALL && log_has(3, "all mods together"), "all mods share a limit too");
     finish();
 }
 
@@ -1584,6 +1815,58 @@ static void test_net_time(void)
     CHECK(log_has(1, "CPU budget used up"), "the slow one keeps within its own share");
     finish();
 
+    for (int spawn = 0; spawn < 2; spawn++) {
+        reset();
+        G.use_fake_clock = 1;
+        add_file(0, "scripts/main.luau",
+                 "local n = 0\nlocal function work() for i = 1, 20 do end n += 1 end\n"
+                 "on('net_join', work)\non('net_leave', work)\non('spawn', work)\n"
+                 "on('ui_draw', function() log.info('seen ' .. n) end)\n");
+        start(1, NULL, 1);
+        nx_luau_run_main(G.h);
+        G.in_map = 1;
+        G.fake_step = 20;
+        nx_luau_event ev = {.kind = spawn ? NX_EV_SPAWN : NX_EV_NET_JOIN, .str = "guest", .num = 2, .ent = {1, 1}};
+        nx_luau_net_remote(G.h, spawn);
+        for (frames = 0; frames < 60; frames++) {
+            for (int i = 0; i < 100 && (spawn || nx_luau_net_ready(G.h, 0)); i++)
+                nx_luau_dispatch(G.h, &ev, NULL);
+            nx_luau_net_frame(G.h);
+        }
+        nx_luau_net_remote(G.h, 0);
+        ev.kind = NX_EV_UI_DRAW;
+        nx_luau_dispatch(G.h, &ev, NULL);
+        CHECK(running(0) && !log_has(0, "exceeded") && log_has(0, "seen "), "what other players cause is no strike");
+        finish();
+    }
+
+    for (int alone = 0; alone < 2; alone++) {
+        nx_luau_event ev = {.kind = NX_EV_SPAWN, .ent = {1, 1}};
+        reset();
+        G.use_fake_clock = 1;
+        add_file(0, "scripts/main.luau", "on('spawn', function() for i = 1, 15 do end end)\n");
+        add_file(1, "scripts/main.luau", "on('spawn', function() error('odd monster') end)\n");
+        add_file(2, "scripts/main.luau", "on('spawn', function() while true do end end)\n");
+        start(3, NULL, 1);
+        nx_luau_run_main(G.h);
+        G.in_map = 1;
+        G.fake_step = 200;
+        for (frames = 0; frames < 20; frames++) {
+            G.alone = alone || frames >= 10;
+            for (int i = 0; i < 20; i++)
+                nx_luau_dispatch(G.h, &ev, NULL);
+            nx_luau_tick_begin(G.h, 0.016);
+            for (int i = 0; i < 3; i++)
+                nx_luau_dispatch(G.h, &ev, NULL);
+            nx_luau_tick_end(G.h);
+        }
+        CHECK(running(0) == !alone && running(1) == !alone,
+              "what happens in a session, and right after it, stops no mod that would do alone");
+        CHECK(!running(2), "a handler that never ends is stopped in both");
+        CHECK(alone || (log_has(0, "cut short") && log_has(1, "only some are listed")), "and the log tells of it");
+        finish();
+    }
+
     reset();
     add_file(0, "scripts/main.luau",
              "net.define('work', {n = 'u8'})\n"
@@ -1597,10 +1880,163 @@ static void test_net_time(void)
         ev_simple(NX_EV_NET_JOIN);
     }
     CHECK(running(0) && log_has(0, "bad number 0"), "messages of a player cannot stop a mod by its errors");
-    CHECK(log_has(0, "many errors caused by messages") && G.loglen[0] < 20000, "nor fill its log");
+    CHECK(log_has(0, "many errors in handlers") && G.loglen[0] < 20000, "nor fill its log");
     for (frames = 0; frames < 50; frames++)
         ev_simple(NX_EV_UI_DRAW);
     CHECK(!running(0) && strcmp(reason(0), "error rate") == 0, "the mod's own errors still do");
+    finish();
+}
+
+static void test_messages_beside_a_busy_script(void)
+{
+    nx_net_value v = {.type = NX_LNET_U8};
+    int frames, silent = 0, longest = 0, told = 0, busy = 0;
+    uint64_t cost = 0;
+    reset();
+    G.use_fake_clock = 1;
+    add_file(0, "scripts/main.luau", "on('ui_draw', function() local p = player.get() end)\n");
+    add_file(1, "scripts/main.luau",
+             "net.define('work', {n = 'u8'})\nnet.on('work', function() local p = player.get() end)\n");
+    start(2, NULL, 2);
+    nx_luau_run_main(G.h);
+    G.in_map = 1;
+    for (frames = 0; frames < 6000; frames++) {
+        uint64_t began = G.fake_now;
+        G.game_cost = busy ? 8000 : 10000;
+        ev_simple(NX_EV_UI_DRAW);
+        G.game_cost = 1000;
+        nx_luau_net_frame(G.h);
+        busy = frames >= 640;
+        cost = G.fake_now;
+        if (busy) {
+            for (int k = 0; k < 20 && nx_luau_net_ready(G.h, 1); k++, silent = -1)
+                told += nx_luau_net_deliver(G.h, 1, 0, 2, &v, 1);
+            silent++;
+            longest = longest > silent ? longest : silent;
+        }
+        cost = G.fake_now - cost;
+        G.fake_now = began + 16000 + cost;
+    }
+    CHECK(running(0) && running(1) && busy, "a script takes just under half of the time for minutes");
+    CHECK(longest <= 4 && told > 2000, "messages still arrive every few frames");
+    CHECK(told <= 2 * frames, "but take no more than 2 ms of a frame in all");
+    finish();
+}
+
+typedef struct nx_guest {
+    uint64_t own, hand;
+    int mods, calm, on, off, kills;
+} nx_guest;
+
+static uint64_t play_with(nx_guest g, int seconds)
+{
+    nx_net_value v = {.type = NX_LNET_U8};
+    nx_luau_event kill = {.kind = NX_EV_DEATH, .ent = {1, 1}};
+    uint64_t start_at, heard, longest = 0;
+    int i, k;
+    reset();
+    G.use_fake_clock = 1;
+    add_file(0, "scripts/main.luau", "on('ui_draw', function() local p = player.get() end)\n");
+    for (i = 1; i <= g.mods; i++)
+        add_file(i, "scripts/main.luau",
+                 "local function work() local p = player.get() end\n"
+                 "net.define('work', {n = 'u8'})\nnet.on('work', work)\non('death', work)\n");
+    start(g.mods + 1, NULL, 0xFE);
+    nx_luau_run_main(G.h);
+    G.in_map = 1;
+    start_at = heard = G.fake_now;
+    while (G.fake_now - start_at < (uint64_t)seconds * 1000000 && running(0)) {
+        uint64_t began = G.fake_now;
+        int second = (int)((began - start_at) / 1000000), talks = second % (g.on + g.off) < g.on;
+        G.game_cost = second < g.calm ? 100 : g.own;
+        ev_simple(NX_EV_UI_DRAW);
+        G.game_cost = g.hand;
+        nx_luau_net_frame(G.h);
+        nx_luau_net_remote(G.h, 1);
+        for (k = 0; k < g.kills; k++)
+            nx_luau_dispatch(G.h, &kill, NULL);
+        nx_luau_net_remote(G.h, 0);
+        for (k = 0; talks && k < 4 * g.mods; k++)
+            if (nx_luau_net_ready(G.h, k % g.mods + 1) && nx_luau_net_deliver(G.h, k % g.mods + 1, 0, 2, &v, 1))
+                heard = G.fake_now;
+        if (!talks)
+            heard = G.fake_now;
+        longest = longest > G.fake_now - heard ? longest : G.fake_now - heard;
+        if (G.fake_now < began + 16000)
+            G.fake_now = began + 16000;
+    }
+    return longest;
+}
+
+static int all_run(int n)
+{
+    while (n && running(n - 1))
+        n--;
+    return !n;
+}
+
+static void test_guests_stop_no_script(void)
+{
+    static const uint64_t own[] = {7000, 7900, 8000}, hand[] = {1000, 5000, 19000};
+    int i, k;
+    for (i = 0; i < 3; i++)
+        for (k = 0; k < 3; k++) {
+            uint64_t silent = play_with((nx_guest){.own = own[i], .hand = hand[k], .mods = 1, .on = 1}, 130);
+            CHECK(all_run(2), "messages to one mod do not get another one stopped that is busy");
+            CHECK(silent < 1000000, "and still arrive");
+            finish();
+        }
+    CHECK(play_with((nx_guest){.own = 8000, .hand = 1000, .mods = 2, .calm = 60, .on = 1}, 90) < 1000000 && all_run(3),
+          "messages that came while the scripts had time do not make later ones wait");
+    finish();
+    play_with((nx_guest){.own = 5000, .hand = 19000, .mods = 3, .on = 3, .off = 4}, 60);
+    CHECK(all_run(4), "messages in bursts to several mods stop none of them");
+    finish();
+    play_with((nx_guest){.own = 7600, .hand = 3000, .mods = 3, .on = 1, .kills = 5}, 60);
+    CHECK(all_run(4), "neither does what other players kill");
+    finish();
+    play_with((nx_guest){.own = 9500, .hand = 1000, .mods = 1, .on = 1}, 60);
+    CHECK(!running(0) && running(1) && log_has(0, "waiting for this script"), "a script that takes more than half by itself is stopped as before");
+    finish();
+}
+
+static void test_messages_and_work(void)
+{
+    nx_net_value v = {.type = NX_LNET_U8};
+    int frames, i, k, told = 0, waited = 0;
+    reset();
+    G.use_fake_clock = 1;
+    for (i = 0; i < 5; i++)
+        add_file(i, "scripts/main.luau",
+                 "net.define('work', {n = 'u8'})\nnet.on('work', function() local p = player.get() end)\n"
+                 "on('ui_draw', function() local p = player.get() end)\n");
+    start(5, NULL, 31);
+    nx_luau_run_main(G.h);
+    G.in_map = 1;
+    G.game_cost = 600;
+    for (frames = 0; frames < 4000; frames++) {
+        ev_simple(NX_EV_UI_DRAW);
+        nx_luau_net_frame(G.h);
+        for (k = 0; k < 20; k++)
+            for (i = 0; i < 5; i++)
+                if (nx_luau_net_ready(G.h, i))
+                    told += nx_luau_net_deliver(G.h, i, 0, 2, &v, 1);
+                else
+                    waited++;
+        G.fake_now += 9000;
+    }
+    CHECK(running(0) && running(1) && running(2) && running(3) && running(4),
+          "messages at the allowed rate stop no mod that has work of its own");
+    CHECK(told > 4000 && waited > 4000, "they wait while all scripts together take half of the time");
+    G.fake_now += 3000000;
+    nx_luau_net_frame(G.h);
+    CHECK(nx_luau_net_ready(G.h, 0), "and go on afterwards");
+    G.game_cost = 90000;
+    for (frames = 0; frames < 100 && running(0); frames++) {
+        nx_luau_net_deliver(G.h, 0, 0, 2, &v, 1);
+        G.fake_now += 16000;
+    }
+    CHECK(!running(0) && running(1), "a mod that takes long for a single message is still stopped");
     finish();
 }
 
@@ -1726,6 +2162,8 @@ int main(void)
     test_handler_loop();
     test_clock();
     test_busy_machine();
+    test_long_gap();
+    test_straight_line();
     test_unsupported();
     test_memory();
     test_unknown_names();
@@ -1737,13 +2175,21 @@ int main(void)
     test_alike_keys();
     test_library_calls();
     test_slow_work();
+    test_slow_together();
     test_many_handlers();
+    test_split_freeze();
+    test_stopped_share();
+    test_events_of_mods();
+    test_give();
     test_entities();
     test_dispatch();
     test_limits();
     test_store();
     test_net();
     test_net_time();
+    test_messages_beside_a_busy_script();
+    test_guests_stop_no_script();
+    test_messages_and_work();
     test_random();
     reset();
     if (failures) {

@@ -24,6 +24,24 @@ int nx_api_enter(lua_State *L, nx_mod *m)
     return 1;
 }
 
+static int api_call(lua_State *L)
+{
+    int n = ((const luaL_Reg *)lua_tolightuserdata(L, lua_upvalueindex(1)))->func(L);
+    nx_game_done(nx_mod_of(L));
+    return n;
+}
+
+void nx_push_api(lua_State *L, const luaL_Reg *fn)
+{
+    union {
+        const luaL_Reg *fn;
+        void *p;
+    } u;
+    u.fn = fn;
+    lua_pushlightuserdata(L, u.p);
+    lua_pushcclosure(L, api_call, fn->name, 1);
+}
+
 static size_t bounded_len(const char *s, size_t cap)
 {
     size_t n = 0;
@@ -178,7 +196,7 @@ static int push_vec(lua_State *L, int ok, const float v[3])
     return 1;
 }
 
-static int ent_index(lua_State *L)
+static int ent_field(lua_State *L)
 {
     nx_mod *m = nx_mod_of(L);
     nx_ent_ud *u = (nx_ent_ud *)lua_touserdatatagged(L, 1, NX_TAG_ENT);
@@ -223,6 +241,13 @@ static int ent_index(lua_State *L)
     else
         lua_pushnil(L);
     return 1;
+}
+
+static int ent_index(lua_State *L)
+{
+    int n = ent_field(L);
+    nx_game_done(nx_mod_of(L));
+    return n;
 }
 
 static int ent_newindex(lua_State *L)
@@ -400,6 +425,27 @@ static size_t live_spawns(nx_mod *m)
     return o;
 }
 
+static int may_place(nx_mod *m)
+{
+    size_t i, all = 0;
+    if (m->spawns >= NX_LUAU_SPAWNS) {
+        nx_warn_once(m, NX_WARN_SPAWN, "world.spawn limit for this tick reached, which player.give shares");
+        return 0;
+    }
+    m->spawns++;
+    if (live_spawns(m) >= NX_LUAU_LIVE_SPAWNS) {
+        nx_warn_once(m, NX_WARN_LIVE, "live spawned entity limit reached, which player.give shares");
+        return 0;
+    }
+    for (i = 0; i < m->h->nmods; i++)
+        all += live_spawns(&m->h->mods[i]);
+    if (all >= NX_LUAU_LIVE_SPAWNS_ALL) {
+        nx_warn_once(m, NX_WARN_LIVE, "live spawned entity limit of all mods together reached");
+        return 0;
+    }
+    return 1;
+}
+
 static int w_spawn(lua_State *L)
 {
     nx_mod *m = nx_mod_of(L);
@@ -414,21 +460,14 @@ static int w_spawn(lua_State *L)
     need_map(L, m);
     if (!has_authority(m))
         return fail_nil(L);
-    if (m->spawns >= NX_LUAU_SPAWNS) {
-        nx_warn_once(m, NX_WARN_SPAWN, "world.spawn limit for this tick reached");
-        return fail_nil(L);
-    }
-    if (live_spawns(m) >= NX_LUAU_LIVE_SPAWNS) {
-        nx_warn_once(m, NX_WARN_LIVE, "live spawned entity limit reached");
-        return fail_nil(L);
-    }
     if (!GAME(m)->kind_registered || !GAME(m)->spawn)
         return fail_nil(L);
     if (!known_kind(m, kind)) {
         unknown(m, "world.spawn", kind, give_prefix_ok(kind) ? no_pickups : no_kind);
         return fail_nil(L);
     }
-    m->spawns++;
+    if (!may_place(m))
+        return fail_nil(L);
     clamp_pos(m, pos);
     if (!GAME(m)->spawn(CTX(m), kind, pos, ori, &e) || !e.gen)
         return fail_nil(L);
@@ -481,8 +520,13 @@ static int p_give(lua_State *L)
     need_map(L, m);
     if (!GAME(m)->player_give)
         unsupported(m, 1u << 31, "", "player.give");
-    int done = give_prefix_ok(kind) && GAME(m)->player_give && GAME(m)->player_give(CTX(m), kind);
-    nx_game_ent player;
+    nx_game_ent player, item = {0, 0};
+    int known = give_prefix_ok(kind) && GAME(m)->player_give;
+    if (known && !may_place(m))
+        return fail_false(L);
+    int done = known && GAME(m)->player_give(CTX(m), kind, &item) && item.gen;
+    if (done)
+        m->spawned[m->nspawned++] = item;
     if (!done && GAME(m)->player_give && GAME(m)->player_get && GAME(m)->player_get(CTX(m), &player) &&
         (!GAME(m)->ent_alive || GAME(m)->ent_alive(CTX(m), player.index)))
         unknown(m, "player.give", kind, "cannot be given, see the give names in the scripting guide");
@@ -768,7 +812,7 @@ static int f_on(lua_State *L)
     if (idx < 0)
         luaL_argerrorL(L, 1, "unknown event");
     luaL_checktype(L, 2, LUA_TFUNCTION);
-    if (GAME(m)->missing_events & 1u << idx)
+    if (m->h->game.missing_events & 1u << idx)
         unsupported(m, 1u << idx, "event ", ev);
     lua_getref(L, m->ref_handlers);
     lua_rawgeti(L, -1, idx + 1);
@@ -826,7 +870,9 @@ int nx_require(lua_State *L)
     lua_setfield(L, -2, norm);
     if (m->chunks++ > 0)
         lua_setsafeenv(L, LUA_GLOBALSINDEX, 0);
+    m->in_game = 1;
     r = nx_load_chunk(L, m, norm, &err);
+    nx_game_done(m);
     if (r == 0)
         lua_pushfstringL(L, "cannot load module '%s': %s", norm, err);
     if (r <= 0) {
@@ -855,7 +901,7 @@ static void new_lib(lua_State *L, int builtins, const char *name, const luaL_Reg
 {
     lua_newtable(L);
     for (; fns->name; fns++) {
-        lua_pushcfunction(L, fns->func, fns->name);
+        nx_push_api(L, fns);
         lua_setfield(L, -2, fns->name);
     }
     lua_pushvalue(L, -1);
@@ -888,6 +934,8 @@ void nx_api_open(lua_State *L, nx_mod *m)
                                   {NULL, NULL}};
     static const luaL_Reg assets[] = {{"read_text", a_read_text}, {NULL, NULL}};
     static const luaL_Reg log[] = {{"info", l_info}, {"warn", l_warn}, {NULL, NULL}};
+    static const luaL_Reg ent[] = {
+        {"set_hp", ent_set_hp}, {"set_pos", ent_set_pos}, {"__tostring", ent_tostring}};
     int builtins;
 
     m->ref_handlers = ref_new_table(L);
@@ -896,15 +944,15 @@ void nx_api_open(lua_State *L, nx_mod *m)
     m->ref_nethandlers = ref_new_table(L);
 
     lua_createtable(L, 0, 8);
-    lua_pushcfunction(L, ent_set_hp, "set_hp");
-    lua_pushcfunction(L, ent_set_pos, "set_pos");
+    nx_push_api(L, &ent[0]);
+    nx_push_api(L, &ent[1]);
     lua_pushcclosure(L, ent_index, "__index", 2);
     lua_setfield(L, -2, "__index");
     lua_pushcfunction(L, ent_newindex, "__newindex");
     lua_setfield(L, -2, "__newindex");
     lua_pushcfunction(L, ent_eq, "__eq");
     lua_setfield(L, -2, "__eq");
-    lua_pushcfunction(L, ent_tostring, "__tostring");
+    nx_push_api(L, &ent[2]);
     lua_setfield(L, -2, "__tostring");
     lua_pushliteral(L, "Entity");
     lua_setfield(L, -2, "__type");

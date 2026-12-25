@@ -460,7 +460,7 @@ int nx_save_reachable(const char *path) { return !no_name && nx_file_stamp(path)
 static int remove_file(void *ctx, const char *p)
 {
     (void)ctx;
-    return !nx_file_stamp(p) || !remove(p);
+    return nx_file_missing(p) || !remove(p);
 }
 static int write_temp(void *ctx, const char *p, const void *d, size_t n)
 {
@@ -842,6 +842,10 @@ static void gameplay_lifetime(nx_ctx *ctx)
     assert(!strncmp(nx.notice, "Not saved: ", 11) && !nx_file_stamp("modsaves/campaign/camp/slot8.sav") &&
            !nx_file_stamp(blocked));
     no_name = 0;
+    assert(!symlink("none/there", "modsaves/campaign/camp/slot8.sav"));
+    slot_call("save.written", "save/slot8.sav");
+    assert(!strncmp(nx.notice, "Not saved: ", 11) && !nx_file_missing("modsaves/campaign/camp/slot8.sav") &&
+           !remove("modsaves/campaign/camp/slot8.sav"));
 #endif
     slot_call("save.written", "save/slot8.sav");
     assert(!nx.notice[0]);
@@ -1247,7 +1251,7 @@ static uint32_t actor_generation(void *user, uint32_t id)
 static int registered(void *user, const char *kind)
 {
     (void)user;
-    return !strcmp(kind, "fixture_kind");
+    return !strcmp(kind, "xWasp");
 }
 static int spawn_actor(void *user, const char *kind, const float pos[3], const float ori[3],
                        nx_game_ent *out)
@@ -1278,7 +1282,7 @@ static int actor_hp(void *user, uint32_t id, double *hp)
     return id == 73;
 }
 
-static void sync_twice_test(void)
+static void sync_test(void)
 {
     nx_game_api previous = nx.api;
     nx_luau_event event = {.kind = NX_EV_SPAWN, .ent = {73, generation + 1}};
@@ -1293,7 +1297,7 @@ static void sync_twice_test(void)
     engine_sink(engine_user, &event, NULL);
     assert(nx_file_read("mods/global/log.txt", NX_LUAU_LOG_FILE_MAX, &data, &len));
     data[len - 1] = 0;
-    assert(strstr((char *)data, "synced\t1\t1"));
+    assert(strstr((char *)data, "synced\tnil\tnil"));
     free(data);
     nx.api = previous;
 }
@@ -1311,7 +1315,7 @@ static void replica_test(nx_ctx *ctx, int mod)
                            .ent_gen = actor_generation,
                            .kind_registered = registered};
     nx_net_entity value = {.ori = {90, 0, 0}};
-    nx_replica_spawn(NULL, mod, 2, "fixture_kind", NX_NET_SYNC_ORI, &value);
+    nx_replica_spawn(NULL, mod, 2, "xWasp", NX_NET_SYNC_ORI, &value);
     nx_replica_step(0);
     assert(!spawn_count);
     nx_replica_step(1);
@@ -1325,13 +1329,26 @@ static void replica_test(nx_ctx *ctx, int mod)
     nx_replica_step(0);
     assert(actor.dead);
     actor.dead = 0;
-    nx_replica_spawn(NULL, mod, 2, "fixture_kind", NX_NET_SYNC_ORI, &value);
+    nx_replica_spawn(NULL, mod, 2, "xWasp", NX_NET_SYNC_ORI, &value);
     nx_replica_step(1);
     assert(spawn_count == 2);
     ++generation;
     nx_replica_reset();
     nx_replica_step(0);
     assert(!actor.dead);
+    spawn_count = 0;
+    nx_replica_spawn(NULL, mod, 1, "beast_hunter", NX_NET_SYNC_ORI, &value);
+    nx_replica_step(1);
+    assert(!spawn_count);
+    for (int i = 1; i <= NX_NET_ENTITIES_MAX; ++i)
+        nx_replica_spawn(NULL, mod, i, "xWasp", NX_NET_SYNC_ORI, &value);
+    nx_replica_step(1);
+    assert(spawn_count == 1);
+    for (int i = 0; i < NX_NET_ENTITIES_MAX; ++i)
+        nx_replica_step(1);
+    assert(spawn_count == 256);
+    nx_replica_reset();
+    nx_replica_step(0);
     nx.api = previous;
     ctx->table = &table;
 }
@@ -1676,13 +1693,19 @@ static int load_floor(const char *sidecar)
     return game_state == -3;
 }
 
-static void put_dot(const char *path)
+static const unsigned char dot[] = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\1\0\0\0\1\b\0\0\0\0crc."
+                                   "\0\0\0\rIDAT\x78\1\1\2\0\xfd\xff\0\0\0\2\0\1crc.\0\0\0\0IENDcrc.";
+
+static const unsigned char beep[] = "RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\1\0\1\0\x40\x1f\0\0\x80\x3e\0\0\2\0\x10\0data"
+                                    "\4\0\0\0\0\0\0\0";
+
+static void put_bytes(const char *path, const unsigned char *data, size_t len)
 {
-    static const unsigned char dot[] = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\1\0\0\0\1\b\0\0\0\0crc."
-                                       "\0\0\0\rIDAT\x78\1\1\2\0\xfd\xff\0\0\0\2\0\1crc.\0\0\0\0IENDcrc.";
     FILE *f = fopen(path, "wb");
-    assert(f && fwrite(dot, 1, sizeof dot - 1, f) == sizeof dot - 1 && !fclose(f));
+    assert(f && fwrite(data, 1, len, f) == len && !fclose(f));
 }
+
+static void put_dot(const char *path) { put_bytes(path, dot, sizeof dot - 1); }
 
 static int dot_read(void)
 {
@@ -1693,6 +1716,47 @@ static int dot_read(void)
     return served;
 }
 
+static void torn_dot(void)
+{
+    static const char path[] = "mods/global/assets/data/dot.png";
+    FILE *f = fopen(path, "r+b");
+    assert(f && !fseek(f, 47, SEEK_SET) && fputc('!', f) != EOF && !fclose(f));
+    assert(nx_room_take("map.png", NX_CONTENT_PICTURES_MAX - (sizeof dot - 1) - 1, 0) && !dot_read());
+    assert(!nx_room_take("map.png", 2, 0));
+    put_dot(path);
+    assert(!dot_read());
+    nx_room_reset();
+    assert(!dot_read());
+}
+
+static void count_name(void *ctx, const char *name) { *(int *)ctx += *name == 's'; }
+
+static size_t surfaces(char *out, int rows)
+{
+    size_t n = (size_t)sprintf(out, "<vecsurf>");
+    for (int i = 0; i < rows; ++i)
+        n += (size_t)sprintf(out + n, "<mesh skin='S%d'/>", i);
+    return n + (size_t)sprintf(out + n, "</vecsurf>");
+}
+
+static void missing_pictures(void)
+{
+    static char rows[9000 * 24];
+    uint64_t budget = nx_map_check_us;
+    int names = 0, before = logs;
+    size_t n = surfaces(rows, 9000);
+    nx_mod_skins((unsigned char *)rows, n, count_name, &names);
+    assert(names == 8191);
+    surfaces(rows, 200);
+    put("mods/campaign/maps/map_first/map.surf", rows);
+    nx_check_maps();
+    assert(logs - before == 101);
+    nx_map_check_us = 0;
+    nx_check_maps();
+    assert(logs - before == 102);
+    nx_map_check_us = budget;
+}
+
 static int admitted(const char *path)
 {
     size_t i = 0;
@@ -1701,16 +1765,50 @@ static int admitted(const char *path)
     return nx.admitted[i];
 }
 
+static int sound_opens(const char *path)
+{
+    gd_path asked;
+    uint32_t size = 0;
+    assert(!nx_gstr_make(&asked, path, (uint32_t)strlen(path)));
+    if (!((nx_str28_fn)binding(&nx_mod_vfs, "fs.open_read")->handler)(&size, &asked))
+        return 0;
+    free(opened);
+    return (int)size;
+}
+
+static void sounds_of_a_map(void)
+{
+    char dynamic[32], library[32], capitals[32], mixed[32];
+    size_t len = sizeof beep - 1;
+    snprintf(dynamic, sizeof dynamic, "%s_dyn/beep.wav", "data3/sound");
+    snprintf(library, sizeof library, "%s/beep.wav", "data3/sound");
+    snprintf(capitals, sizeof capitals, "%s_dyn/BEEP.wav", "data3/sound");
+    snprintf(mixed, sizeof mixed, "%s_dyn/Beep.wav", "Data3\\sound");
+    assert(nx_content_sound(beep, len) == len && nx_content_sound(beep, 5) == 5);
+    nx_room_reset();
+    assert(nx_room_take(dynamic, NX_CONTENT_SOUNDS_MAX - 3 * len, 0));
+    assert(sound_opens(dynamic) && sound_opens(capitals) && dot_read());
+    assert(sound_opens(library) && !sound_opens(mixed) && !sound_opens(dynamic));
+    assert(admitted(dynamic) == NX_FILE_FULL && !nx_room_take(dynamic, 1, 0));
+    nx_room_reset();
+    assert(admitted(dynamic) == 1 && sound_opens(dynamic));
+    assert(!nx_room_take(dynamic, NX_CONTENT_SOUNDS_MAX - 2 * len + 1, 0));
+    assert(nx_room_take(dynamic, NX_CONTENT_SOUNDS_MAX - 2 * len, 0));
+    nx_room_reset();
+}
+
 static void slow_files(nx_ctx *ctx)
 {
     uint64_t budget = nx_start_check_us;
     unsigned char *data;
     size_t len;
-    nx_start_check_us = 0;
-    assert(!nx_mod_filter.init(ctx) && admitted("data/torn.png") && admitted("data/packed.txt"));
-    assert(!nx_asset_read("data/torn.png", 13, &data, &len) && nx_asset_read("data/packed.txt", 15, &data, &len));
-    free(data);
-    nx_mod_filter.shutdown(ctx);
+    for (nx_start_check_us = 0; nx_start_check_us < 2; ++nx_start_check_us) {
+        assert(!nx_mod_filter.init(ctx) && admitted("data/torn.png") && admitted("data/packed.txt"));
+        assert(!nx_asset_read("data/torn.png", 13, &data, &len) && nx_asset_read("data/packed.txt", 15, &data, &len));
+        assert(!admitted("data/torn.png") && admitted("data/packed.txt"));
+        free(data);
+        nx_mod_filter.shutdown(ctx);
+    }
     nx_start_check_us = budget;
 }
 
@@ -1880,7 +1978,10 @@ int main(int argc, char **argv)
     put("mods/campaign/maps/map_first/map.zone",
         "<vecsurf><zone spec=\"mover\" type=\"conveyor\" name=\"Door\"/>"
         "<zone spec=\"mover\" type=\"conveyor\" name=\"none\"/></vecsurf>");
-    put("mods/campaign/maps/map_first/map.surf", "<vecsurf></vecsurf>");
+    static char spaces[8192];
+    size_t surf = surfaces(spaces, 200);
+    memset(spaces + 9, ' ', surf - 19);
+    put("mods/campaign/maps/map_first/map.surf", spaces);
     unsigned char door[148] = "mdx4vec";
     door[32] = 1;
     memcpy(door + 36, "Door", 4);
@@ -1932,6 +2033,13 @@ int main(int argc, char **argv)
     put("mods/global/assets/data/font/lost.txt", "a font");
     put("mods/global/assets/data/torn.png", "no picture");
     put_dot("mods/global/assets/data/dot.png");
+    assert(!make_dir("mods/global/assets/data3") && !make_dir("mods/global/assets/data3/sound") &&
+           !make_dir("mods/global/assets/data3/sound_dyn"));
+    for (int i = 0; i < 2; ++i) {
+        char path[64];
+        snprintf(path, sizeof path, "mods/global/assets/data3/sound%s/beep.wav", i ? "_dyn" : "");
+        put_bytes(path, beep, sizeof beep - 1);
+    }
     put_bones("mods/global/assets/data/own.xskb", 2);
     put_bones("mods/global/assets/data/own_anim.xska", 3);
     put_bones("mods/global/assets/data/both.xskb", 2);
@@ -2052,14 +2160,17 @@ int main(int argc, char **argv)
     unsigned char sides[24] = "\x89PNG\r\n\x1a\n";
     sides[18] = sides[22] = 32;
     assert(nx_content_picture(sides, 24) == NX_CONTENT_PICTURES_MAX / 4 && !nx_content_picture(sides, 23));
+    assert(nx_content_picture(sides, NX_CONTENT_PICTURES_MAX) == NX_CONTENT_PICTURES_MAX);
     sides[19] = 1;
-    assert(nx_content_picture(sides, 24) == UINT64_MAX && !nx_picture_room("wide.png", UINT64_MAX, 0));
-    nx_pictures_reset();
-    assert(nx_picture_room("art.png", 1, 1) && nx_picture_room("map.png", NX_CONTENT_PICTURES_MAX - 1, 0) &&
-           !nx_picture_room("one more.png", 1, 0) && !dot_read());
-    nx_pictures_reset();
-    assert(dot_read());
-    assert(!nx_picture_room("map.png", NX_CONTENT_PICTURES_MAX, 0) && nx_picture_room("map.png", 4096, 0));
+    assert(nx_content_picture(sides, 24) == UINT64_MAX && !nx_room_take("wide.png", UINT64_MAX, 0));
+    nx_room_reset();
+    assert(nx_room_take("art.png", 1, 1) && nx_room_take("map.png", NX_CONTENT_PICTURES_MAX - 1, 0) &&
+           !nx_room_take("one more.png", 1, 0) && !dot_read() && admitted("data/dot.png") == NX_FILE_FULL);
+    nx_room_reset();
+    assert(admitted("data/dot.png") == 1 && dot_read());
+    sounds_of_a_map();
+    torn_dot();
+    assert(!nx_room_take("map.png", NX_CONTENT_PICTURES_MAX, 0) && nx_room_take("map.png", 4096, 0));
     size_t global_slot = (size_t)nx.set.mods[record("global")].slot;
     unsigned char *store, *restored;
     size_t store_len, restored_len;
@@ -2188,7 +2299,7 @@ int main(int argc, char **argv)
         assert(nx_file_read("mods/global/log.txt", NX_LUAU_LOG_FILE_MAX, &data, &len));
         assert(len >= 18 && !memcmp(data + len - 18, "sync var received\n", 18));
         free(data);
-        sync_twice_test();
+        sync_test();
         network_peer(&ctx, invite);
         nx_session_leave();
         assert(!nx_session_state());
@@ -2199,6 +2310,7 @@ int main(int argc, char **argv)
     title_test();
     save_list_test();
     pages_test(&ctx);
+    missing_pictures();
     assert(nx_early_kept("data/any.xms") && mesh_kept("beast", "brutex/brutex.mdx4") &&
            mesh_kept("door", "switch.mdx4") && !mesh_kept("door", "switch5.mdx4") &&
            !mesh_kept("beast", "brutex/brutex.png") && !mesh_kept("item", "gun_pistol.mdx4"));

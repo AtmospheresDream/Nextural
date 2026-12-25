@@ -1,6 +1,10 @@
-use super::{Error, Result};
+use super::{Error, Result, in_time};
 
 const FAST: u32 = 10;
+const SPARE_INPUT: u64 = 64 << 10;
+const SPARE_TABLES: u64 = 64;
+const BYTES_PER_TABLE: u64 = 120;
+const BLOCKS_PER_LOOK: u32 = 256;
 const LENGTHS: [(u16, u8); 29] = [
     (3, 0),
     (4, 0),
@@ -261,6 +265,10 @@ pub(super) fn zlib(data: &[u8], size: u64) -> Result {
     {
         return Err(Error::Frame);
     }
+    let useful = size.saturating_mul(2).saturating_add(SPARE_INPUT);
+    let data = data.get(..useful as usize).unwrap_or(data);
+    let mut tables = (size / BYTES_PER_TABLE).saturating_add(SPARE_TABLES);
+    let mut blocks = 0u32;
     let bits = &mut Bits {
         data,
         hold: 0,
@@ -270,6 +278,10 @@ pub(super) fn zlib(data: &[u8], size: u64) -> Result {
     let fixed = fixed().ok_or(Error::Frame)?;
     let mut done = 0;
     loop {
+        if blocks.is_multiple_of(BLOCKS_PER_LOOK) {
+            in_time()?;
+        }
+        blocks = blocks.wrapping_add(1);
         let last = bits.take(1)? == 1;
         match bits.take(2)? {
             0 => {
@@ -291,6 +303,7 @@ pub(super) fn zlib(data: &[u8], size: u64) -> Result {
             }
             1 => block(bits, &fixed, &mut done, size)?,
             2 => {
+                tables = tables.checked_sub(1).ok_or(Error::Count)?;
                 let codes = dynamic(bits)?;
                 block(bits, &codes, &mut done, size)?;
             }

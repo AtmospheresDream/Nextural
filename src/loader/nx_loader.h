@@ -38,6 +38,12 @@ typedef enum nx_export {
     "The game crashed while loading mods, so they are off now. Mods marked [on] load again next time."
 #define NX_MSG_READ_ONLY \
     "Mods are off: the mods folder cannot be written. Allow writing, or close the other running game."
+#define NX_MSG_LINKED \
+    "Mods are off: the mods folder is a link to another place. Put a real folder there, then start again."
+#define NX_MSG_NO_LOG \
+    "Mods are off: folders or links are in the way of mods/loader.log. Delete every loader*.log there."
+#define NX_MSG_LOCK_STAYS \
+    "Mods are off: mods/startup.lock is in the way or cannot be written. Delete it, then start again."
 #define NX_MSG_UNSUPPORTED "This game build is not fully supported"
 
 int nx_decide_early(int nomods, int build_known, int menu_ok, int lock_present, int core_ok,

@@ -46,6 +46,8 @@ bool resolve(const char *in, char *out);
 bool resolve_name(const char *in, char *out);
 int open_beneath(const char *path, int flags, int mode = 0);
 int open_parent(const char *path, const char **base);
+int open_shared(const char *path, int flags, int mode, bool writes, DWORD shared);
+bool in_use(const char *path);
 void fail();
 size_t to_utf8(const uint16_t *in, char *out, size_t room);
 size_t to_utf16(const char *in, uint16_t *out, size_t room);

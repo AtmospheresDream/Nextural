@@ -1003,9 +1003,9 @@ static void test_decoders(void)
 
 typedef struct world {
     harness h;
-    evlog ev[6];
+    evlog ev[NX_NET_PEERS_MAX];
     hep *host;
-    hep *c[5];
+    hep *c[NX_NET_PEERS_MAX - 1];
 } world;
 
 static world W;
@@ -1171,6 +1171,23 @@ static size_t blob_payload(const nx_net *n)
     return put_rec(g_pl, NXN_R_MSG, 0, 3, body, bl);
 }
 
+static void test_names(world *w)
+{
+    static const char *const names[][2] = {{"host", "host (2)"}, {"H 0sT", "H 0sT (3)"},
+                                           {"pI", "pI (2)"}, {"p2", "p2"},
+                                           {"abcdefghijklmnopqrstuvwx", "abcdefghijklmnopqrstuvwx"},
+                                           {"abcdefghijklmnopqrstuvwx", "abcdefghijklmnopqrst (2)"}};
+    nx_net_peer seen[2][NX_NET_PEERS_MAX];
+    w_init(w, 1, NX_NET_PEERS_MAX);
+    for (int i = 0; i < 6; i++)
+        CHECK(h_join(&w->h, w->host, w_client(w, i + 2, "mods-a", "build-1", 0), names[i][0]));
+    steps(w, 4, 10);
+    CHECK(nx_net_peers(w->host->n, seen[0], 8) == 8 && nx_net_peers(w->c[0]->n, seen[1], 8) == 8);
+    for (int i = 0; i < 6; i++)
+        CHECK(!strcmp(seen[0][i + 2].name, names[i][1]) && !strcmp(seen[1][i + 2].name, names[i][1]));
+    w_free(w);
+}
+
 static void test_session_basic(world *w)
 {
     nx_net_value v[NX_NET_FIELDS_MAX], q;
@@ -1230,6 +1247,10 @@ static void test_session_basic(world *w)
     CHECK(np == 3 && pr[1].ping > 0 && pr[1].ping < 100);
     CHECK(w->ev[0].leaves == 0 && w->ev[1].ends == 0 && w->ev[2].ends == 0);
     CHECK(nx_net_join(w->host->n, LOOPBACK, LOOPBACK, 1, w->host->n->key, "x", w->h.now) == NX_NET_E_STATE);
+    for (np = 0; np < 60 && nx_net_spare(w->host->n, 0, 2, 50); ++np)
+        CHECK(send_seq(w->host->n, 2, 1, np));
+    CHECK(np > 0 && np <= 31 && nx_net_spare(w->host->n, 0, 3, 100) && send_seq(w->host->n, 2, 1, np));
+    CHECK(!nx_net_spare(w->host->n, 0, 7, 0) && !nx_net_spare(w->host->n, 99, 2, 0) && !nx_net_spare(NULL, 0, 2, 0));
     w_free(w);
 }
 
@@ -1732,6 +1753,82 @@ static void test_map_epoch_transition(world *w)
     steps(w, 2, 10);
     CHECK(w->ev[1].maps == 1 && !w->c[0]->n->epoch);
     w_free(w);
+}
+
+typedef struct slow_line {
+    hq q[4096];
+    uint64_t at[4096];
+    unsigned head, tail;
+    uint64_t now, busy_until;
+    uint16_t client;
+} slow_line;
+
+static slow_line g_line;
+
+static int line_fn(void *ctx, hq *p)
+{
+    slow_line *l = ctx;
+    if (l->tail - l->head < 4096) {
+        l->q[l->tail % 4096] = *p;
+        l->at[l->tail++ % 4096] = l->now;
+    }
+    return 0;
+}
+
+static void test_quick_map_changes(world *w)
+{
+    static const struct {
+        int changes;
+        uint32_t apart, delay, load;
+    } cases[] = {{2, 200, 100, 0}, {3, 1500, 30, 3000}, {4, 1000, 30, 1500}, {40, 100, 60, 200}, {3, 1200, 5, 1500}};
+    for (size_t k = 0; k < sizeof cases / sizeof *cases; k++) {
+        slow_line *l = &g_line;
+        int maps = 1;
+        memset(l, 0, sizeof *l);
+        w_init(w, 1, 4);
+        hep *c = w->c[0];
+        uint32_t host_said = 0, client_said = 0;
+        w->h.filter = line_fn;
+        w->h.fctx = l;
+        for (uint64_t t = 0; t < 30000; t += 10) {
+            w->h.now += 10;
+            l->now = w->h.now;
+            if (maps <= cases[k].changes && t >= (uint64_t)maps * cases[k].apart) {
+                char name[8];
+                snprintf(name, sizeof name, "map%02d", ++maps);
+                CHECK(nx_net_map_change(w->host->n, name, (uint64_t)maps));
+            }
+            if (t % 100 == 0) {
+                host_said += (uint32_t)send_seq(w->host->n, 2, 1, host_said + 1);
+                client_said += (uint32_t)send_seq(c->n, NX_NET_HOST_ID, 1, client_said + 1);
+            }
+            nx_net_poll(w->host->n, w->h.now);
+            int seen = w->ev[1].maps;
+            if (w->h.now >= l->busy_until)
+                nx_net_poll(c->n, w->h.now);
+            h_deliver(&w->h);
+            for (unsigned i = l->head, end = l->tail; i != end; i++) {
+                hq *p = &l->q[i % 4096];
+                int to_client = p->dport == c->port;
+                if (!p->len || l->now - l->at[i % 4096] < cases[k].delay || (to_client && w->h.now < l->busy_until))
+                    continue;
+                nxn_receive(to_client ? c->n : w->host->n, p->sip, p->sport, p->buf, p->len);
+                p->len = 0;
+            }
+            while (l->head != l->tail && !l->q[l->head % 4096].len)
+                l->head++;
+            if (w->ev[1].maps != seen)
+                l->busy_until = w->h.now + cases[k].load;
+        }
+        CHECK(w->ev[0].leaves == 0 && w->ev[1].ends == 0 && w->ev[1].maps == cases[k].changes + 1);
+        CHECK(c->n->epoch == cases[k].changes && !strcmp(w->ev[1].map, w->host->n->map));
+        CHECK(w->ev[0].nrel > 290 && w->ev[1].nrel > 290);
+        for (int i = 1; i < w->ev[0].nrel; i++)
+            CHECK(w->ev[0].rel[i] == w->ev[0].rel[i - 1] + 1);
+        for (int i = 1; i < w->ev[1].nrel; i++)
+            CHECK(w->ev[1].rel[i] == w->ev[1].rel[i - 1] + 1);
+        w_free(w);
+    }
 }
 
 static void test_sync_mod_budget(world *w)
@@ -2873,6 +2970,25 @@ static void test_script_backlog(world *w)
     w_free(w);
 }
 
+static void test_joins_wait(world *w)
+{
+    w_init(w, 1, 4);
+    w->c[0]->n->cb.ready = turns_left;
+    for (int k = 0, had = w->ev[1].joins; k < 2; k++) {
+        g_turns = 0;
+        CHECK(h_join(&w->h, w->host, w_client(w, 2 + k, "mods-a", "build-1", 0), "late"));
+        steps(w, 10, 20);
+        CHECK(w->ev[1].joins == had + k && w->ev[1].leaves == k && w->ev[1].ends == 0);
+        g_turns = 1;
+        steps(w, 2, 20);
+        CHECK(w->ev[1].joins == had + k + 1 && w->ev[1].leaves == k);
+        nx_net_leave(w->c[1 + k]->n);
+        steps(w, 10, 20);
+        CHECK(w->ev[1].joins == had + k + 1 && w->ev[1].leaves == k + 1);
+    }
+    w_free(w);
+}
+
 static hq g_held[512];
 static int g_nheld;
 
@@ -3543,6 +3659,7 @@ int main(int argc, char **argv)
     test_join_code();
     test_registry();
     test_decoders();
+    test_names(&W);
     test_session_basic(&W);
     test_frame_limits();
     test_map_admission(&W);
@@ -3551,6 +3668,7 @@ int main(int argc, char **argv)
     test_data_validation(&W);
     test_map_queue_epoch(&W);
     test_map_epoch_transition(&W);
+    test_quick_map_changes(&W);
     test_sync_mod_budget(&W);
     test_welcome_leave(&W);
     test_entity_share(&W);
@@ -3580,6 +3698,7 @@ int main(int argc, char **argv)
     test_mute_peer(&W);
     test_short_silence(&W);
     test_script_backlog(&W);
+    test_joins_wait(&W);
     test_ordering(&W);
     test_sync(&W);
     test_reentrancy(&W);

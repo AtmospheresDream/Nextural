@@ -54,7 +54,7 @@ Ship ordinary files. Reparse points and multiply linked files are refused. Stay 
 | Extensions | Checks to account for |
 | --- | --- |
 | `png` | PNG with IHDR. Each dimension is 1–8,192. Decoded RGBA fits 256 MiB, and all pictures of mods in one map together 1 GiB, which is 64 pictures of 2,048 × 2,048. Further ones are missing in the game. Use 8 bits per channel or a palette. A file with 16 bits per channel is refused, because the game would show it as white. |
-| `ogg`, `wav` | One or two channels at 8,000–192,000 Hz. Use valid Ogg headers or RIFF/WAVE PCM with 8-, 16- or 24-bit samples. |
+| `ogg`, `wav` | One or two channels at 8,000–192,000 Hz. Use valid Ogg headers or RIFF/WAVE PCM with 8-, 16- or 24-bit samples. All sounds of mods in one map together take at most 512 MiB as 16-bit samples, which is 50 minutes of stereo at 44,100 Hz. Music does not count. |
 | `surf`, `zone`, `xfnt`, `xms` | XML with no NUL, DOCTYPE or ENTITY declaration. Depth at most 64 and at most 1,000,000 elements. An `xfnt` file needs the same elements and attributes as the game's fonts, with character numbers from 0 to 255. |
 | `mdv4`, `pbin` | Mover meshes and mover paths as the map editor exports them. See the [content checks](../spec/vfs.md#content-checks). |
 | `mdx4` | A mesh whose length, counts and indices agree. At most 131,072 triangles and 262,144 vertices. |

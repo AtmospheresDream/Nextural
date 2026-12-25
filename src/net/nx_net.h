@@ -214,6 +214,7 @@ int nx_net_peers(const nx_net *n, nx_net_peer *out, int max);
 void nx_net_stats_get(const nx_net *n, nx_net_stats *out);
 
 int nx_net_send(nx_net *n, int mod, int to, int msg, const nx_net_value *vals, int nvals);
+int nx_net_spare(nx_net *n, int mod, int to, unsigned percent);
 int nx_net_map_change(nx_net *n, const char *map, uint64_t seed);
 
 int nx_net_var_set(nx_net *n, int mod, const char *name, const nx_net_var *value);

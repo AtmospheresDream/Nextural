@@ -204,7 +204,7 @@ static DWORD API ResumeThread(HANDLE h)
 
 static Teb *program;
 
-bool outlived_window() { return window_gone && teb() != program; }
+bool outlived_game() { return closing && teb() != program; }
 
 static void *run_entry(void *entry)
 {
@@ -213,7 +213,7 @@ static void *run_entry(void *entry)
 	DWORD code = ((DWORD(*)())entry)();
 	note("process", "the program returned %u", code);
 	fflush(nullptr);
-	_exit(code);
+	leave(code);
 }
 
 void run_program(void *entry)
@@ -221,7 +221,7 @@ void run_program(void *entry)
 	pthread_t t = start_thread(run_entry, entry);
 	if (!t) die("cannot start the main thread");
 	pthread_join(t, nullptr);
-	_exit(1);
+	leave(1);
 }
 
 static HANDLE API CreateEventA(void *, int manual, int signaled, const char *) { return add_object(new_object(manual, signaled)); }
@@ -423,11 +423,13 @@ static void *API HeapReAlloc(HANDLE, DWORD flags, void *p, size_t n)
 		mark_block(p);
 		return n + HEAP_TAIL <= old ? p : nullptr;
 	}
-	uint8_t *q = (uint8_t *)realloc(p, n + HEAP_TAIL);
+	bool keep = closing;
+	uint8_t *q = (uint8_t *)realloc(keep ? nullptr : p, n + HEAP_TAIL);
 	if (!q) {
 		mark_block(p);
 		return nullptr;
 	}
+	if (keep) memcpy(q, p, n + HEAP_TAIL < old ? n + HEAP_TAIL : old);
 	if (n + HEAP_TAIL > old) memset(q + old, 0, n + HEAP_TAIL - old);
 	memset(q + n, 0, HEAP_TAIL);
 	return mark_block(q);
@@ -436,7 +438,7 @@ static void *API HeapReAlloc(HANDLE, DWORD flags, void *p, size_t n)
 static int API HeapFree(HANDLE, DWORD, void *p)
 {
 	if (p && !is_block(p, true)) return 0;
-	free(p);
+	if (!closing) free(p);
 	return 1;
 }
 
@@ -566,7 +568,7 @@ static void API ExitProcess(DWORD code)
 {
 	note("process", "exit %u", code);
 	fflush(nullptr);
-	_exit(code & 0xFF ? code : code != 0);
+	leave(code & 0xFF ? code : code != 0);
 }
 
 static int API TerminateProcess(HANDLE, DWORD code)

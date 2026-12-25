@@ -53,7 +53,7 @@ void die(const char *fmt, ...)
 	vfprintf(stderr, fmt, ap);
 	fputc('\n', stderr);
 	va_end(ap);
-	_exit(1);
+	leave(1);
 }
 
 static const Export *const dll_tables[] = {module_dll_exports, kernel_dll_exports, msvcrt_exports, winsock_exports};
@@ -347,6 +347,7 @@ static void use_safe_library_folders(char **argv)
 int main(int argc, char **argv)
 {
 	if (argc < 2) die("usage: foehn PATH/TO/GAME.exe [arguments]");
+	close_inherited_files();
 	clean_output();
 	mallopt(M_MMAP_MAX, 0);
 	mallopt(M_ARENA_MAX, 1);
@@ -370,6 +371,7 @@ int main(int argc, char **argv)
 	}
 	fix_game();
 	protect_image(image_base, modules[0].size);
+	keep_output_outside();
 	raise_fence();
 	run_program(image_base + pe32(image_base, 0x28));
 }

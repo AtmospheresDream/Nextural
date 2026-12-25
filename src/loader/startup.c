@@ -25,6 +25,7 @@ enum {
     M_COUNT
 };
 enum { LOCK_AT_MENU = 1, LOCK_AT_TICK, LOCK_AT_START };
+enum { MODS_CLOSED = 1, MODS_LINKED, MODS_NO_LOG };
 
 typedef struct det_rec {
     nx_detour d;
@@ -135,7 +136,7 @@ static int mods_path(wchar_t *out, const wchar_t *name)
 
 static int dirs_init(void)
 {
-    wchar_t *s;
+    wchar_t *s, mods[PATH_W];
     DWORD n = GetModuleFileNameW(NULL, g_game_dir, PATH_W);
     if (n == 0 || n >= PATH_W - 32)
         return -1;
@@ -149,30 +150,52 @@ static int dirs_init(void)
         return -1;
     g_ctx.game_dir = g_game_dir;
     g_ctx.mods_dir = g_mods_dir;
-    CreateDirectoryW(g_mods_dir, NULL);
-    DWORD attrs = GetFileAttributesW(g_mods_dir);
-    return attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY) ||
-           (attrs & FILE_ATTRIBUTE_REPARSE_POINT);
+    wcscpy(mods, g_mods_dir);
+    mods[wcslen(mods) - 1] = 0;
+    int taken = !CreateDirectoryW(mods, NULL) && GetLastError() == ERROR_ALREADY_EXISTS;
+    DWORD attrs = GetFileAttributesW(mods);
+    if (attrs == INVALID_FILE_ATTRIBUTES)
+        return taken ? MODS_LINKED : MODS_CLOSED;
+    if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) || !nx_vfs_unlinked(g_game_dir, mods))
+        return MODS_LINKED;
+    return attrs & FILE_ATTRIBUTE_DIRECTORY ? 0 : MODS_CLOSED;
 }
 
 static int delete_file(const wchar_t *path)
 {
-    if (nx_vfs_unlinked(g_mods_dir, path))
-        return DeleteFileW(path);
+    if (nx_vfs_unlinked(g_game_dir, path))
+        return RemoveDirectoryW(path) || DeleteFileW(path);
     SetLastError(ERROR_ACCESS_DENIED);
     return 0;
 }
 
+static int in_the_way(const wchar_t *path)
+{
+    DWORD attrs = GetFileAttributesW(path);
+    return (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY)) ||
+           !nx_vfs_unlinked(g_game_dir, path);
+}
+
 static int log_open(void)
 {
+    static const wchar_t *const names[] = {L"loader.log", L"loader-2.log", L"loader-3.log",
+                                           L"loader-4.log"};
     wchar_t p[PATH_W];
-    if (mods_path(p, L"loader.log") != 0)
-        return -1;
-    if (!delete_file(p) && GetLastError() != ERROR_FILE_NOT_FOUND)
-        return -1;
-    g_log = CreateFileW(p, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL,
-                        NULL);
-    return g_log == INVALID_HANDLE_VALUE ? -1 : 0;
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; ++i) {
+        if (mods_path(p, names[i]) != 0)
+            return MODS_CLOSED;
+        if (delete_file(p) || GetLastError() == ERROR_FILE_NOT_FOUND) {
+            g_log = CreateFileW(p, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_NEW,
+                                FILE_ATTRIBUTE_NORMAL, NULL);
+            if (g_log != INVALID_HANDLE_VALUE)
+                return 0;
+            if (GetLastError() != ERROR_FILE_EXISTS && GetLastError() != ERROR_ALREADY_EXISTS)
+                return MODS_CLOSED;
+        } else if (!in_the_way(p)) {
+            return MODS_CLOSED;
+        }
+    }
+    return MODS_NO_LOG;
 }
 
 static int exe_hash(uint8_t out[32])
@@ -417,7 +440,8 @@ void nx_startup(void)
     read_only = dirs_init();
     if (read_only < 0)
         return;
-    read_only = read_only || log_open() != 0;
+    if (!read_only)
+        read_only = log_open();
     nx_log("Nextural %s", NX_VERSION);
     if (g_tls == TLS_OUT_OF_INDEXES)
         return;
@@ -440,7 +464,9 @@ void nx_startup(void)
             }
             menu_ok = nx_addr_menu_ok(g_tab, g_ok);
             core_ok = nx_addr_core_ok(g_tab, g_ok);
-            lock_present = GetFileAttributesW(g_lock) != INVALID_FILE_ATTRIBUTES;
+            DWORD lock = GetFileAttributesW(g_lock);
+            lock_present = read_only != MODS_LINKED && lock != INVALID_FILE_ATTRIBUTES &&
+                           !((lock & FILE_ATTRIBUTE_DIRECTORY) && delete_file(g_lock));
         }
     }
     m = nx_decide_early(nomods, g_tab != NULL, menu_ok, lock_present, core_ok, &why);
@@ -455,8 +481,10 @@ void nx_startup(void)
         if (why == NX_R_SAFE_MODE) {
             g_ctx.safe_mode = 1;
             g_ctx.notice = NX_MSG_SAFE_MODE;
-            if (!delete_file(g_lock))
+            if (!delete_file(g_lock)) {
                 nx_log("error: could not delete mods/startup.lock (%lu)", GetLastError());
+                g_ctx.notice = NX_MSG_LOCK_STAYS;
+            }
         } else {
             g_ctx.unsupported = 1;
             g_ctx.notice = NX_MSG_UNSUPPORTED;
@@ -474,7 +502,10 @@ void nx_startup(void)
     g_lock_written = g_ctx.enabled_mods && !read_only ? write_lock() : 0;
     if (nx_decide_late(g_ctx.enabled_mods, g_lock_written, &why) == NX_MODE_MENU_ONLY) {
         if (read_only || why == NX_R_LOCK_FAILED) {
-            g_ctx.notice = NX_MSG_READ_ONLY;
+            g_ctx.notice = read_only == MODS_LINKED   ? NX_MSG_LINKED
+                           : read_only == MODS_NO_LOG ? NX_MSG_NO_LOG
+                           : read_only                ? NX_MSG_READ_ONLY
+                                                      : NX_MSG_LOCK_STAYS;
             nx_log("notice: %s", g_ctx.notice);
         }
         menu_only(why);

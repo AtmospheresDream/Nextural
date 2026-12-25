@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
-use nxmap::{Plan, check, measure, read_map, write_map};
+use nxmap::{Image, Plan, check, measure, read_map, write_map};
+use std::collections::BTreeMap;
 use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -116,6 +117,46 @@ fn built(name: &str, plan: &str) -> PathBuf {
     let plan = Plan::from_json(&serde_json::from_str(&text).unwrap()).unwrap();
     write_map(&plan, &dir).unwrap();
     dir
+}
+
+#[test]
+fn only_plain_pictures_beside_the_level_are_opened() {
+    let folder = built("pictures", "two_rooms/plan.json");
+    let map = || read_map(&folder).unwrap();
+    let skin = map().surfaces[0].skin.clone();
+    let picture = |grey: u8| {
+        Image {
+            width: 8,
+            height: 8,
+            pixels: vec![[grey; 4]; 64],
+        }
+        .encode()
+    };
+    let shade = |skin: &str| {
+        let mut map = map();
+        map.surfaces[0].skin = skin.to_owned();
+        let name = skin.to_ascii_lowercase();
+        map.shaded(&BTreeMap::new()).shades.get(&name).copied()
+    };
+    let own = folder.join(format!("{skin}.png"));
+    fs::write(&own, picture(200)).unwrap();
+    assert!(shade(&skin).is_some());
+    let outside = folder.with_file_name("outside.png");
+    fs::write(&outside, picture(200)).unwrap();
+    let whole = outside.with_extension("");
+    for name in ["../outside", whole.to_str().unwrap()] {
+        assert_eq!(shade(name), None, "{name}");
+    }
+    let started = Instant::now();
+    fs::File::create(&own).unwrap().set_len(1 << 40).unwrap();
+    assert_eq!(shade(&skin), None);
+    #[cfg(unix)]
+    for target in [Path::new("/dev/zero"), &outside] {
+        fs::remove_file(&own).unwrap();
+        std::os::unix::fs::symlink(target, &own).unwrap();
+        assert_eq!(shade(&skin), None);
+    }
+    assert!(started.elapsed() < SLOWEST);
 }
 
 #[test]

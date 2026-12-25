@@ -10,6 +10,7 @@ void nx_coop_left(int peer);
 void nx_coop_say(const char *text);
 int nx_coop_down(int peer);
 int nx_coop_follows(void);
+int nx_coop_ordinary(const char *kind);
 void nx_coop_message(int from, int msg, const nx_net_value *v, int n);
 void nx_coop_frame(nx_net *session, int tick, int same_map);
 

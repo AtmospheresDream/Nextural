@@ -503,8 +503,41 @@ static void send_welcome(nx_net *n, nxn_peer *p)
     p->last_welcome = n->now;
 }
 
+static char seen_as(char c)
+{
+    if (c >= 'A' && c <= 'Z')
+        c = (char)(c - 'A' + 'a');
+    return c == '0' ? 'o' : c == '1' || c == 'i' || c == '|' ? 'l' : c;
+}
+
+static int look_alike(const char *a, const char *b)
+{
+    for (;;) {
+        a += strspn(a, " ");
+        b += strspn(b, " ");
+        if (seen_as(*a) != seen_as(*b))
+            return 0;
+        if (!*a)
+            return 1;
+        a++;
+        b++;
+    }
+}
+
+static void own_name(const nx_net *n, const char *wish, char name[NX_NET_PEER_NAME_MAX + 1])
+{
+    char number = '1';
+    snprintf(name, NX_NET_PEER_NAME_MAX + 1, "%s", wish);
+    for (int i = 0; i < NX_NET_PEERS_MAX; i++)
+        if (n->peers[i].used && look_alike(n->peers[i].name, name)) {
+            snprintf(name, NX_NET_PEER_NAME_MAX + 1, "%.*s (%c)", NX_NET_PEER_NAME_MAX - 4, wish, ++number);
+            i = -1;
+        }
+}
+
 static void admit(nx_net *n, const nxn_pending *join, uint64_t verified_id)
 {
+    char name[NX_NET_PEER_NAME_MAX + 1];
     uint8_t body[2 + NX_NET_PEER_NAME_MAX], salt[16];
     nxn_peer *p = NULL;
     int reason = join->mismatch;
@@ -513,6 +546,7 @@ static void admit(nx_net *n, const nxn_pending *join, uint64_t verified_id)
             p = &n->peers[i];
             break;
         }
+    own_name(n, join->name, name);
     if (nxn_banned(n, verified_id, join->ip))
         reason = NXN_REJ_BANNED;
     else if (!reason && !p)
@@ -525,7 +559,7 @@ static void admit(nx_net *n, const nxn_pending *join, uint64_t verified_id)
         send_reject(n, join->ip, join->port, join->nonce, reason);
         if (n->cb.refused && reason != NXN_REJ_BANNED && n->now - n->refused_at >= NXN_REFUSED_GAP_MS) {
             n->refused_at = n->now;
-            n->cb.refused(n->cb.user, join->name, rej_str[reason]);
+            n->cb.refused(n->cb.user, name, rej_str[reason]);
         }
         return;
     }
@@ -533,7 +567,7 @@ static void admit(nx_net *n, const nxn_pending *join, uint64_t verified_id)
     peer_link(n, p, (int)(p - n->peers) + 1, join->ip, join->port, join->seq, join->nonce, salt);
     p->auth_claim = join->steam_id;
     p->steam_id = verified_id;
-    memcpy(p->name, join->name, sizeof p->name);
+    memcpy(p->name, name, sizeof p->name);
     send_welcome(n, p);
     nxn_sync_snapshot_begin(n, p);
     if (n->cb.peer_join)
@@ -913,6 +947,12 @@ static int bodies_valid(const nx_net *n, const nxn_data_p *data, uint8_t epoch)
 
 static int script_ready(const nx_net *n, const nxn_record *rec)
 {
+    if (n->cb.ready && rec->kind == NXN_R_SYS && rec->msg != NXN_SYS_MAP) {
+        int mod = 0;
+        while (mod < n->nmods && n->cb.ready(n->cb.user, mod))
+            mod++;
+        return mod == n->nmods;
+    }
     return !n->cb.ready || (rec->kind != NXN_R_MSG && rec->kind != NXN_R_RPC && rec->kind != NXN_R_VAR) ||
            n->cb.ready(n->cb.user, rec->mod);
 }
@@ -1005,7 +1045,7 @@ static void receive_one(nx_net *n, uint32_t ip, uint16_t port, const uint8_t *bu
     nxn_hdr h;
     nxn_data_p dp;
     nxn_peer *p = NULL;
-    int r, ok, dup = 0, has = 0, linked = len > 3 && buf[3] >= NXN_T_DATA;
+    int r, ok, current, dup = 0, has = 0, linked = len > 3 && buf[3] >= NXN_T_DATA;
     uint32_t val = 0, turn = 0;
     uint16_t d = 0;
     uint64_t records = 0;
@@ -1057,7 +1097,8 @@ static void receive_one(nx_net *n, uint32_t ip, uint16_t port, const uint8_t *bu
         bad_packet(n, p);
         return;
     }
-    if (h.epoch != n->epoch && h.epoch != (uint8_t)(n->epoch - 1)) {
+    current = h.epoch == n->epoch || h.epoch == (uint8_t)(n->epoch - 1);
+    if (n->is_host && (uint8_t)(n->epoch - h.epoch) >= 128) {
         n->stats.drop_session++;
         return;
     }
@@ -1110,7 +1151,10 @@ static void receive_one(nx_net *n, uint32_t ip, uint16_t port, const uint8_t *bu
     case NXN_T_DATA:
         nxn_win_mark(&p->acked, h.seq);
         if (!dp.reliable) {
-            deliver(n, p, dp.body, dp.len, h.epoch);
+            if (current)
+                deliver(n, p, dp.body, dp.len, h.epoch);
+            else
+                n->stats.drop_session++;
             return;
         }
         p->ack_due = 1;
@@ -1646,6 +1690,14 @@ int nx_net_send(nx_net *n, int mod, int to, int msg, const nx_net_value *vals, i
     if (to == NX_NET_HOST_ID)
         return 0;
     return nxn_queue(n, nxn_peer_by_id(n, to), kind, mod, msg, body, blen, flags);
+}
+
+int nx_net_spare(nx_net *n, int mod, int to, unsigned percent)
+{
+    nxn_peer *p = n ? nxn_peer_by_id(n, to) : NULL;
+    return p && mod >= 0 && mod < n->nmods &&
+           nxn_bucket_has(&p->mod_m[mod], (uint64_t)NXN_OUT_MOD_MSGS * percent / 100, n->now) &&
+           nxn_bucket_has(&p->mod_b[mod], (uint64_t)NXN_OUT_MOD_BYTES * percent / 100, n->now);
 }
 
 int nx_net_map_change(nx_net *n, const char *map, uint64_t seed)

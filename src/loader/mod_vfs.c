@@ -51,6 +51,8 @@ static int init(nx_ctx *ctx)
 
 enum { ASSET_MISSING = -2, ASSET_EPISODES = -1 };
 
+static int usable(size_t entry) { return nx.admitted[entry] && nx.admitted[entry] != NX_FILE_FULL; }
+
 static size_t find(const char *key)
 {
     size_t lo = 0, hi = nx_vfs_index_count(nx.index);
@@ -101,13 +103,13 @@ static int read_asset(const char *path, size_t size, unsigned char **buf, size_t
         const nx_vfs_entry *e = nx_vfs_index_at(nx.index, lo);
         if (!e || e->loader_only || strcmp(e->vpath, key))
             break;
-        if (nx.admitted[lo] && e->slot == nx.active_slot && nx_checked_read(e, SIZE_MAX, buf, len))
+        if (usable(lo) && e->slot == nx.active_slot && nx_checked_read(e, SIZE_MAX, buf, len))
             return e->slot;
         ++lo;
     }
     while (lo > begin) {
         const nx_vfs_entry *e = nx_vfs_index_at(nx.index, --lo);
-        if (nx.admitted[lo] && e->slot != nx.active_slot && nx_checked_read(e, SIZE_MAX, buf, len))
+        if (usable(lo) && e->slot != nx.active_slot && nx_checked_read(e, SIZE_MAX, buf, len))
             return e->slot;
     }
     return ASSET_MISSING;
@@ -147,25 +149,45 @@ int nx_archive_read(const char *path, unsigned char **buf, size_t *len)
     return *buf != NULL;
 }
 
-static uint64_t pictures, lasting;
+static struct {
+    uint64_t most, taken, lasting;
+    const char *why;
+} rooms[] = {{NX_CONTENT_PICTURES_MAX, 0, 0, "the pictures of mods would unpack to more than 1 GiB in this map"},
+             {NX_CONTENT_SOUNDS_MAX, 0, 0, "the sounds of mods would take more than 512 MiB in this map"}};
 
-void nx_pictures_reset(void) { pictures = lasting; }
+static int is_sound(const char *path) { return !strncmp(path, "data3/sound", 11); }
 
-int nx_picture_fits(const char *path, uint64_t bytes)
+void nx_room_reset(void)
 {
-    if (bytes <= NX_CONTENT_PICTURES_MAX - pictures)
+    for (size_t i = 0; i < NX_COUNT(rooms); ++i)
+        rooms[i].taken = rooms[i].lasting;
+    for (size_t i = 0; nx.admitted && i < nx_vfs_index_count(nx.index); ++i)
+        if (nx.admitted[i] == NX_FILE_FULL)
+            nx.admitted[i] = 1;
+}
+
+uint64_t nx_room_needed(const char *path, const unsigned char *data, size_t len)
+{
+    return is_sound(path) ? nx_content_sound(data, len) : nx_content_picture(data, len);
+}
+
+int nx_room_for(const char *path, uint64_t bytes)
+{
+    int kind = is_sound(path);
+    if (bytes <= rooms[kind].most - rooms[kind].taken)
         return 1;
-    nx_log("%s: not used, the pictures of mods would unpack to more than 1 GiB in this map", path);
+    nx_log("%s: not used, %s", path, rooms[kind].why);
     return 0;
 }
 
-int nx_picture_room(const char *path, uint64_t bytes, int lasts)
+int nx_room_take(const char *path, uint64_t bytes, int lasts)
 {
-    if (!nx_picture_fits(path, bytes))
+    int kind = is_sound(path);
+    if (!nx_room_for(path, bytes))
         return 0;
-    pictures += bytes;
+    rooms[kind].taken += bytes;
     if (lasts)
-        lasting += bytes;
+        rooms[kind].lasting += bytes;
     return 1;
 }
 
@@ -303,7 +325,10 @@ static uint32_t open_read(uint32_t *size, void *str)
     nx_read_lock();
     slot = check_pair(r.path, slot, &buf, &len);
     nx_read_unlock();
-    if (slot >= 0 && size && !nx_picture_room(r.path, nx_content_picture(buf, len), 0)) {
+    char key[241];
+    if (slot >= 0 && size && !nx_vfs_path_normalize(r.path, strlen(r.path), NX_VFS_FILE, key) &&
+        !nx_room_take(key, nx_room_needed(key, buf, len),
+                      is_sound(key) && strncmp(key + 11, "_dyn/", 5))) {
         free(buf);
         slot = ASSET_MISSING;
     }

@@ -549,6 +549,8 @@ static int var_handler(lua_State *L)
 static int enter_for_net(nx_mod *m, lua_CFunction fn, void *ud)
 {
     int ok;
+    m->spare = NX_LUAU_TICK_BUDGET_US;
+    m->payer = NULL;
     m->h->net_mod = m;
     ok = nx_enter_mod(m, fn, ud);
     m->h->net_mod = NULL;
@@ -557,6 +559,10 @@ static int enter_for_net(nx_mod *m, lua_CFunction fn, void *ud)
 
 void nx_luau_net_frame(nx_luau *h)
 {
+    if (h && !h->depth)
+        nx_settle(h);
+    if (h)
+        h->heard = h->busy >= NX_LUAU_HELD_US / 2 && h->heard > NX_LUAU_TICK_BUDGET_US ? h->heard - NX_LUAU_TICK_BUDGET_US : 0;
     for (size_t i = 0; h && i < h->nmods; i++) {
         nx_mod *m = &h->mods[i];
         m->net_used = m->net_used > NX_LUAU_TICK_BUDGET_US ? m->net_used - NX_LUAU_TICK_BUDGET_US : 0;
@@ -565,10 +571,17 @@ void nx_luau_net_frame(nx_luau *h)
     }
 }
 
+void nx_luau_net_remote(nx_luau *h, int on)
+{
+    if (h)
+        h->remote = on;
+}
+
 int nx_luau_net_ready(const nx_luau *h, int mod)
 {
     return !h || mod < 0 || (size_t)mod >= h->nmods || h->mods[mod].status != NX_LUAU_RUNNING ||
-           h->mods[mod].net_used < NX_LUAU_TICK_BUDGET_US;
+           (h->mods[mod].net_used < NX_LUAU_TICK_BUDGET_US && h->accounts[NX_HEARD].us < NX_LUAU_STALL_US / 2 &&
+            !nx_heard_enough(h, NX_LUAU_TICK_BUDGET_US));
 }
 
 void nx_luau_var_changed(nx_luau *h, int mod, const char *name, const nx_net_value *value)
@@ -596,7 +609,7 @@ void nx_net_open(lua_State *L, nx_mod *m, int builtins)
     (void)m;
     lua_newtable(L);
     for (r = net; r->name; r++) {
-        lua_pushcfunction(L, r->func, r->name);
+        nx_push_api(L, r);
         lua_setfield(L, -2, r->name);
     }
     lua_pushvalue(L, -1);
@@ -604,7 +617,7 @@ void nx_net_open(lua_State *L, nx_mod *m, int builtins)
     lua_setglobal(L, "net");
     lua_newtable(L);
     for (r = sync; r->name; ++r) {
-        lua_pushcfunction(L, r->func, r->name);
+        nx_push_api(L, r);
         lua_setfield(L, -2, r->name);
     }
     lua_setfield(L, builtins, "sync");

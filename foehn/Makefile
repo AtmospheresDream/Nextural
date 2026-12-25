@@ -17,7 +17,7 @@ TEST_BASE := 0x400000
 $(BUILD)/%.exe: tests/%.c tests/check.h tests/addr.h Makefile
 	@mkdir -p $(BUILD)
 	i686-w64-mingw32-gcc -O1 -Wall -Wextra -Wno-infinite-recursion -msse -fno-builtin -fno-omit-frame-pointer -nostdlib \
-		-Wl,--image-base,$(TEST_BASE),--disable-dynamicbase,-e,_start -o $@ $(filter-out %.h Makefile,$^) -lkernel32
+		-Wl,--image-base,$(TEST_BASE),--disable-dynamicbase,-e,_start -o $@ $(filter-out %.h Makefile,$^) -lkernel32 -lwinmm
 
 $(BUILD)/throw.o: tests/throw.cpp Makefile
 	clang --target=i686-pc-windows-msvc -std=c++17 -O1 -fcxx-exceptions -fexceptions -Wall -Wextra -c $< -o $@
@@ -26,7 +26,7 @@ $(BUILD)/throw.o: tests/throw.cpp Makefile
 $(BUILD)/runtime.exe: TEST_BASE := 0x10000000
 $(BUILD)/runtime.exe: $(BUILD)/throw.o
 
-TESTS := $(BUILD)/seh.exe $(BUILD)/kernel.exe $(BUILD)/files.exe $(BUILD)/load.exe $(BUILD)/fence.exe
+TESTS := $(BUILD)/seh.exe $(BUILD)/kernel.exe $(BUILD)/close.exe $(BUILD)/files.exe $(BUILD)/load.exe $(BUILD)/fence.exe
 ifneq ($(and $(GAME),$(shell command -v clang)),)
 TESTS += $(BUILD)/runtime.exe
 endif
@@ -48,7 +48,11 @@ $(BUILD)/damage: tests/damage.c
 $(BUILD)/links: tests/links.cpp src/fence.cpp src/foehn.h Makefile
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) -c $< -o $@.o
-	gcc -m32 -no-pie -o $@ $@.o
+	gcc -m32 -no-pie -o $@ $@.o -lpthread
+
+$(BUILD)/beneath: tests/beneath.cpp $(BUILD)/beneath.o
+	$(CXX) $(CXXFLAGS) -c $< -o $@-test.o
+	gcc -m32 -no-pie -o $@ $@-test.o $(BUILD)/beneath.o
 
 $(BUILD)/foehn-test: tests/drive.cpp tests/route.inc $(OBJS)
 	$(CXX) $(CXXFLAGS) -c $< -o $(BUILD)/drive.o
@@ -92,5 +96,5 @@ controls: $(BUILD)/foehn-test
 playthrough: $(BUILD)/foehn-test $(BUILD)/wave
 	tools/playthrough "$(GAME)"
 
-test: $(BUILD)/foehn $(TESTS) $(BUILD)/dll.exe $(BUILD)/sound.exe $(BUILD)/damage $(BUILD)/links
+test: $(BUILD)/foehn $(TESTS) $(BUILD)/dll.exe $(BUILD)/sound.exe $(BUILD)/damage $(BUILD)/links $(BUILD)/beneath
 	tests/run "$(GAME)"

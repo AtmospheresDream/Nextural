@@ -13,6 +13,12 @@ expect 42 build/foehn build/seh.exe
 expect 5 build/foehn build/seh.exe ! 2> build/crash.log
 grep -q 'unhandled exception c0000005 at eip .* with 1, 50$' build/crash.log || { echo "FAIL: no crash report"; cat build/crash.log; exit 1; }
 expect 42 build/foehn build/kernel.exe
+expect 42 build/foehn build/close.exe
+expect 5 build/foehn build/close.exe ! 2> build/crash.log
+grep -q 'unhandled exception c0000005 at eip .* with 1, 4$' build/crash.log || { echo "FAIL: no crash report of a thread"; cat build/crash.log; exit 1; }
+for f in socket socketpair; do
+	nm -D build/foehn | grep -q " T $f\$" || { echo "FAIL: libraries do not use Foehn's $f, the fence would refuse theirs"; exit 1; }
+done
 expect 42 build/foehn build/dll.exe
 rm -rf build/box
 mkdir -p build/box/outside build/box/game/Data/Sub build/box/game/unix build/box/game2
@@ -31,6 +37,9 @@ expect 42 build/foehn build/box/game/files.exe
 [ "$(find build/box/outside build/box/game2 -type f | sort | xargs cat)" = nearsecret ] && [ "$(ls build/box | xargs)" = "game game2 outside" ] && [ ! -e /tmp/foehn-made.txt ] ||
 	{ echo "FAIL: something outside the game folder changed"; exit 1; }
 
+rm -rf build/ways
+mkdir build/ways
+build/beneath build/ways
 mkdir build/box/sound
 cp build/sound.exe build/box/sound/
 cp build/planted.so build/box/sound/libopenal.so.1
@@ -38,11 +47,17 @@ for folders in "" : x: :/usr/lib /usr/lib::/lib . "$PWD/build/box/sound" "/usr/l
 	LD_LIBRARY_PATH=$folders expect 42 build/foehn build/box/sound/sound.exe
 done
 
-mkdir -p build/box/home/.config/pulse build/box/home/.cache/mesa_shader_cache
+mkdir -p build/box/home/.config/pulse build/box/home/.cache/mesa_shader_cache build/box/home/.nv
 printf secret > build/box/home/secret.txt
 printf cookie > build/box/home/.config/pulse/cookie
 cp build/fence.exe build/box/game/
-PULSE_SERVER=none HOME=$PWD/build/box/home expect 42 build/foehn build/box/game/fence.exe
+PULSE_SERVER=none HOME=$PWD/build/box/home expect 42 build/foehn build/box/game/fence.exe 9>> build/box/ninth.txt > build/box/told.txt 2>&1 || { cat -v build/box/told.txt; exit 1; }
+tail -n 1 build/box/told.txt
+if command -v script > /dev/null; then
+	PULSE_SERVER=none HOME=$PWD/build/box/home script -qec 'build/foehn build/box/game/fence.exe' /dev/null < /dev/null >> build/box/told.txt || true
+fi
+[ ! -s build/box/ninth.txt ] && grep -q '^?]11;??codes' build/box/told.txt && ! grep -q FAIL build/box/told.txt && ! LC_ALL=C grep -q "[$(printf '\001-\010\033\200-\237')]" build/box/told.txt ||
+	{ echo "FAIL: code behind the fence can write codes for the terminal"; cat -v build/box/told.txt; exit 1; }
 code=0
 FOEHN_FENCE=off HOME=$PWD/build/box/home timeout 20 build/foehn build/box/game/fence.exe || code=$?
 [ $code -eq 9 ] || grep -vq landlock /sys/kernel/security/lsm || { echo "FAIL: the fence check does not see a missing fence ($code)"; exit 1; }
@@ -53,7 +68,8 @@ if grep -q landlock /sys/kernel/security/lsm; then
 		mkdir -p build/links.d/$d
 	done
 	for d in plain linked; do
-		mkdir -p build/links.d/$d/usr build/links.d/$d/game build/links.d/$d/tmp build/links.d/$d/etc build/links.d/$d/opt build/links.d/$d/run/udev build/links.d/$d/run/host/usr build/links.d/$d/run/host$homes/me build/links.d/$d/run/user build/links.d/$d/run/timeshift/1/backup build/links.d/$d/persist$homes/me build/links.d/$d/btrfs/@home build/links.d/$d/var/tmp build/links.d/$d/data/lib build/links.d/$d/dev/pts build/links.d/$d/dev/input build/links.d/$d/dev/nvidia0
+		mkdir -p build/links.d/$d/usr build/links.d/$d/game build/links.d/$d/tmp build/links.d/$d/etc build/links.d/$d/opt build/links.d/$d/run/udev build/links.d/$d/run/host/usr build/links.d/$d/run/host$homes/me build/links.d/$d/run/user build/links.d/$d/run/timeshift/1/backup build/links.d/$d/persist$homes/me build/links.d/$d/btrfs/@home build/links.d/$d/var/tmp build/links.d/$d/data/lib build/links.d/$d/dev/pts build/links.d/$d/dev/input build/links.d/$d/dev/nvidia0 build/links.d/$d/proc/self build/links.d/$d/proc/17 build/links.d/$d/proc/driver build/links.d/$d/sys/class build/links.d/$d/sys/kernel/irq
+		touch build/links.d/$d/proc/interrupts build/links.d/$d/proc/stat build/links.d/$d/proc/meminfo
 		find build/links.d/$d -type d -exec touch {}/file \;
 	done
 	for d in home mnt srv; do ln -s usr/$d build/links.d/linked/$d; done
@@ -63,9 +79,25 @@ if grep -q landlock /sys/kernel/security/lsm; then
 		[ "$seen" = ++-----++-- ] || { echo "FAIL: the fence of a system with $d folders lets through $seen"; exit 1; }
 		seen=$(LD_LIBRARY_PATH=/data/lib:$homes/other build/links "$PWD/build/links.d/$d" "$homes/me" /etc/file /opt/file /run/udev/file /run/host/usr/file /data/lib/file /data/file "$homes/other/file" "/run/host$homes/me/file" /run/user/file /run/timeshift/1/backup/file "/persist$homes/me/file" /btrfs/@home/file /var/tmp/file)
 		[ "$seen" = +++++-------- ] || { echo "FAIL: the fence of a system with $d folders lets through $seen on other ways"; exit 1; }
+		seen=$(build/links "$PWD/build/links.d/$d" "$homes/me" /proc/self/file /proc/driver/file /proc/meminfo /sys/class/file /sys/kernel/file /proc/17/file /proc/interrupts /proc/stat /sys/kernel/irq/file)
+		[ "$seen" = +++++---- ] || { echo "FAIL: the fence of a system with $d folders lets through $seen of what the kernel tells"; exit 1; }
+		for whole in LD_LIBRARY_PATH=/ LD_LIBRARY_PATH=/data/lib:// LD_LIBRARY_PATH=/usr/.. XAUTHORITY=/ ALSOFT_CONF=$homes; do
+			seen=$(env "$whole" build/links "$PWD/build/links.d/$d" "$homes/me" /usr/file /data/file "$homes/me/file" "$homes/other/file" /mnt/file /var/tmp/file)
+			[ "$seen" = +----- ] || { echo "FAIL: $whole opens the fence of a system with $d folders: $seen"; exit 1; }
+		done
 	done
 	seen=$(build/links "$PWD/build/links.d/linked" "/usr$homes/me" /usr/file "/usr$homes/me/file" "/usr$homes/other/file" /usr/mnt/file /usr/srv/file /usr/roothome/file /sysroot/file)
 	[ "$seen" = +------ ] || { echo "FAIL: the fence lets through $seen"; exit 1; }
+	seen=$(EARLY_THREAD=1 build/links "$PWD/build/links.d/plain" "$homes/me" /usr/file "$homes/me/file" /mnt/file || true)
+	case $seen in
+	+-- | *"has started a thread that would stay outside the fence"*) ;;
+	*) echo "FAIL: a thread from before the fence reaches $seen"; exit 1 ;;
+	esac
+	seen=$(EARLY_THREAD=filter build/links "$PWD/build/links.d/plain" "$homes/me" /usr/file "$homes/me/file" /mnt/file || true)
+	case $seen in
+	*"has started a thread with a filter for calls of its own"*) ;;
+	*) echo "FAIL: a thread with a filter of its own is not noticed: $seen"; exit 1 ;;
+	esac
 fi
 mkdir build/box/bad
 build/damage build/part.dll build/box/bad
@@ -91,6 +123,12 @@ XDG_STATE_HOME=$PWD/build/box/state tools/play build/box/shown "$CODES" 2> build
 build/foehn "$CODES" 2>> build/box/state/foehn/last.log || true
 [ "$(grep -c 'x?]0;TITLE??\[31m' build/box/state/foehn/last.log)" = 2 ] && ! LC_ALL=C grep -q "[$(printf '\001-\010\033\200-\237')]" build/box/state/foehn/last.log ||
 	{ echo "FAIL: last.log holds codes for the terminal"; cat -v build/box/state/foehn/last.log; exit 1; }
+mkdir -p build/box/raw
+cp build/fence.exe build/box/raw/Zortch.exe
+code=0
+PULSE_SERVER=none HOME=$PWD/build/box/home XDG_STATE_HOME=$PWD/build/box/state tools/play build/box/raw 2> build/box/raw/play.txt || code=$?
+[ $code -eq 42 ] && grep -q '^?]11;??codes' build/box/state/foehn/last.log && ! LC_ALL=C grep -q "[$(printf '\001-\010\033\200-\237')]" build/box/state/foehn/last.log ||
+	{ echo "FAIL: last.log holds codes that code in the game wrote ($code)"; cat -v build/box/state/foehn/last.log; exit 1; }
 if command -v script > /dev/null; then
 	CODES=$CODES script -qec 'build/foehn build/box/shown/Zortch.exe "$CODES"' /dev/null < /dev/null > build/box/shown/direct.txt || true
 	grep -q 'loading x?]0;TITLE??\[31m' build/box/shown/direct.txt && ! LC_ALL=C grep -q "[$(printf '\001-\010\033\200-\237')]" build/box/shown/direct.txt ||
@@ -121,6 +159,15 @@ for lacks in stdio.h SDL.h gl.h; do
 	case $lacks in stdio.h) want=gcc-multilib;; SDL.h) want=libsdl2-dev;; *) want=libgl-dev;; esac
 	[ "$(grep -c 'It needs' build/play/log)" = 1 ] && grep -q "It needs.* $want " build/play/log || { echo "FAIL: play does not say that $want is missing"; cat build/play/log; exit 1; }
 done
+
+printf '#!/bin/sh\nprintf "%%s\\n" "folders $LD_LIBRARY_PATH" "loads $LD_PRELOAD"\n' > build/play/bin/foehn
+chmod +x build/play/bin/foehn
+mkdir -p build/play/other
+inside=$PWD/build/play/game
+(cd build/play/game && LDCONFIG=../bin/ldconfig XDG_STATE_HOME=../state LD_LIBRARY_PATH="/usr/lib::.:copy:$inside/copy:/tmp/x;/opt/a b:../other:" LD_PRELOAD="./hook.so libnone.so copy/hook.so $inside/hook.so /opt/none.so" ../tools/play .) 2> build/play/log ||
+	{ echo "FAIL: play does not start with unsafe library folders"; cat build/play/log; exit 1; }
+grep -qxF 'folders /usr/lib:/opt/a b' build/play/state/foehn/last.log && grep -qxF 'loads libnone.so:/opt/none.so' build/play/state/foehn/last.log ||
+	{ echo "FAIL: play passes on folders from which the game could load its own libraries"; cat build/play/state/foehn/last.log; exit 1; }
 
 if [ -n "$GAME" ] && [ -f build/runtime.exe ]; then
 	rm -rf build/runtime

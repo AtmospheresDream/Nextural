@@ -119,7 +119,8 @@ remove_helpers() {
 
 case $action in
     install)
-        [[ $root/ != "$game"/* ]] || die "This download was unpacked into the game's folder, where a mod could replace its programs. Move $root somewhere else and run it there."
+        [[ $root/ != "$game"/* ]] || die "This download was unpacked into the game's folder, where a mod could replace its programs. Unpack the archive again somewhere else and run it there."
+        [[ $root/ != "$(realpath /tmp)"/* ]] || die "This download was unpacked into /tmp, where the game may change files, so a mod could replace its programs. Unpack the archive again somewhere else, for example in your home folder, and run it there."
         if ! known_build; then
             (( force )) || die 'Unsupported Zortch.exe SHA-256; the game will run vanilla. Use --force to install anyway.'
             printf 'Warning: unsupported Zortch.exe SHA-256; the game will run vanilla.\n' >&2

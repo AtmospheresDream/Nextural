@@ -4,7 +4,7 @@ use crate::png::Image;
 use crate::vector::add;
 use crate::zip::Archive;
 use nxparse::content;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -147,13 +147,18 @@ pub struct Map {
 impl Map {
     pub fn shaded(mut self, stock: &BTreeMap<String, f32>) -> Self {
         self.shades.clone_from(stock);
-        for name in self.surfaces.iter().map(|s| s.skin.to_ascii_lowercase()) {
-            let own = self.path.join(format!("{name}.png"));
-            if let Some(shade) = fs::read(own)
-                .ok()
-                .and_then(|d| Some(Image::decode(&d)?.shade()))
+        let Ok(place @ Place::Folder(_)) = Place::open(&self.path) else {
+            return self;
+        };
+        let skins = self.surfaces.iter().map(|s| s.skin.to_ascii_lowercase());
+        let skins: BTreeSet<String> = skins.collect();
+        for file in place.files().unwrap_or_default().into_keys() {
+            let name = file.strip_suffix(".png").unwrap_or_default();
+            let name = name.to_ascii_lowercase();
+            if skins.contains(&name)
+                && let Some(image) = place.read(&file).ok().and_then(|d| Image::decode(&d))
             {
-                self.shades.insert(name, shade);
+                self.shades.insert(name, image.shade());
             }
         }
         self
@@ -238,14 +243,18 @@ impl Place<'_> {
         match self {
             Self::Folder(path) => {
                 let failed = |e: std::io::Error| format!("cannot be read: {e}");
-                let file = fs::File::open(path.join(name)).map_err(failed)?;
-                let mut out = Vec::new();
-                file.take(FILE_MAX + 1)
-                    .read_to_end(&mut out)
-                    .map_err(failed)?;
-                if out.len() as u64 > FILE_MAX {
+                let path = path.join(name);
+                let meta = fs::symlink_metadata(&path).map_err(failed)?;
+                if !meta.is_file() {
+                    return Err("is a link or a special file".into());
+                }
+                if meta.len() > FILE_MAX {
                     return Err(format!("larger than {} MiB", FILE_MAX >> 20));
                 }
+                let mut out = Vec::new();
+                fs::File::open(path)
+                    .and_then(|file| file.take(FILE_MAX).read_to_end(&mut out))
+                    .map_err(failed)?;
                 Ok(out)
             }
             Self::Archive(archive, prefix) => archive.read(&format!("{prefix}{name}")),

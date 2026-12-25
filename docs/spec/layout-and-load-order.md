@@ -6,7 +6,7 @@
 mods/
   active.txt            enabled mods and options (written by the menu)
   loadorder.txt         order, lowest priority first (written by the menu, may be hand-edited)
-  loader.log            loader log, capped
+  loader.log            loader log, capped. loader-2.log to loader-4.log where a full folder or a link has this name
   conflicts.log         generated: overridden paths and gameplay-data keys
   schema.txt            generated: supported gameplay-data keys
   startup.lock          present only during mod start-up
@@ -15,7 +15,9 @@ mods/
   test_shot_<n>.bmp     screenshots of the last test run
   test_steps.txt        steps for the player of a test run, read and deleted (see "Test runs")
   test_steps.log        what came of each step
-  test_run.lock         held by a tool while its test run is going
+  test_run.lock         held by a tool while its test run is going, always empty
+  active.txt.<run>      the player's own active.txt while such a run is going
+  startup.lock.<run>    the same for a startup.lock
   <mod_id>/
     mod.txt             manifest (required)
     scripts/            Luau source, *.luau only
@@ -109,7 +111,7 @@ When the base game also supplies an asset, the last loser is the reserved token 
 
 ## Test runs
 
-A tool can have the loader play one map and close the game. It writes `mods/test_run.txt` before it starts the game:
+A tool can have the loader play one map and close the game. It writes `mods/test_run.txt`, then starts the game with the environment variable `NEXTURAL_RUN` set to any text:
 
 ```
 map = my_mod__yard
@@ -128,11 +130,12 @@ shots = 2
 
 - Lines are `key = value` with one space on each side of `=`. Other lines are skipped. At most 1,024 bytes are read.
 - The loader deletes the file before it acts on it, so a plan is used once. If the file cannot be deleted, the plan is ignored.
+- Without `NEXTURAL_RUN` in the environment the plan is deleted and ignored, so a plan that came with a mod does nothing.
 - The game's Steam calls are left out for the whole process.
 - The map starts from the first main menu. If no mod is active, the game is closed at that menu instead. Screenshots are saved as `mods/test_shot_1.bmp` and so on, bottom row first, 24 bits. If the map does not start within 120 seconds, one screenshot is taken anyway.
 - The game is then closed as if the player had closed the window, and after 10 seconds it is ended. `loader.log` gets a line `test run: playing <map>` when the map runs and `test run: done` at the end.
 - The game gets no input from the keyboard, the mouse or a gamepad during a test run, and it does not hold or move the mouse pointer. It goes on when its window is not in front.
-- A mod cannot start a test run: scripts cannot write files, and the loader reads the plan only at start-up from `mods/` itself.
+- A mod cannot start a test run: it cannot set the environment of the game, scripts cannot write files, and the loader reads the plan only at start-up from `mods/` itself.
 
 ### Steps
 
@@ -167,7 +170,9 @@ number outcome point x y z yaw health armour hurt seconds ended shots enemy red 
 
 The run ends when no new file comes for 60 seconds after the last step.
 
-`nextural-mcp` also keeps `mods/test_run.lock` while its run is going. It holds the player's own `active.txt` and `startup.lock`, which the server puts back after the run, or at its next start if it was killed.
+`nextural-mcp` keeps `mods/test_run.lock` while its run is going, so that no second run starts. The file is empty.
+
+Before the run the server renames the player's own `active.txt` and `startup.lock` to `active.txt.<run>` and `startup.lock.<run>`, whatever they are, also links, folders and files that it cannot read. Afterwards it renames them back. This needs no room on the disk and changes no byte. It notes the run in its work folder, in `.test_run-<folder>`, and removes the note only when both files are back. If it was killed, or if a file could not go back, it does that at its next start and before its next run, and says so. Where `active.txt` then switches on other mods than the killed run did, the player has chosen them since: that file stays, and the older one keeps the name `active.txt.<run>`. It believes only its own note. A `mods/test_run.lock` with something in it came with a mod or from version 1.0.1 or older: the server then starts no run and says what to do.
 
 ## Mod-set hash
 

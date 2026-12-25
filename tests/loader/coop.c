@@ -5,11 +5,12 @@
 
 #include <assert.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { WORLD = 160, MAIL = 256, HOST = 1, JOINER = 2 };
+enum { WORLD = 160, MAIL = 256, HOST = 1, JOINER = 2, THIRD = 3, FOURTH = 4 };
 
 typedef struct {
     nx_actor a;
@@ -32,6 +33,16 @@ static char lines[2048];
 static int32_t end_flag, game_state;
 static uint64_t now = 100000;
 static nx_net *session = (nx_net *)&now;
+static char logged[128];
+static const char *second = "Player";
+
+void nx_log(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(logged, sizeof logged, fmt, ap);
+    va_end(ap);
+}
 
 nx_net_state nx_net_state_get(const nx_net *n) { return n ? (nx_net_state)state : NX_NET_NONE; }
 int nx_net_is_host(const nx_net *n) { return n && side == HOST; }
@@ -41,7 +52,8 @@ int nx_net_peers(const nx_net *n, nx_net_peer *out, int max)
 {
     assert(n && max >= 2);
     out[0] = (nx_net_peer){.id = 1, .name = "Host"};
-    out[1] = (nx_net_peer){.id = 2, .name = "Player"};
+    out[1] = (nx_net_peer){.id = 2};
+    strcpy(out[1].name, second);
     return 2;
 }
 int nx_net_define(nx_net *n, int mod, const char *name, const nx_net_field *f, int count, int reliable, int rpc)
@@ -51,8 +63,17 @@ int nx_net_define(nx_net *n, int mod, const char *name, const nx_net_field *f, i
         assert(strcmp(f[i - 1].name, f[i].name) < 0);
     return messages++;
 }
+static unsigned left = 100;
+int nx_net_spare(nx_net *n, int mod, int to, unsigned percent)
+{
+    assert(n && mod == 3 && side == HOST && to != NX_NET_HOST_ID && percent >= 50 && percent < 100);
+    return percent <= left;
+}
+
 int nx_net_send(nx_net *n, int mod, int to, int msg, const nx_net_value *v, int count)
 {
+    if (!left)
+        return 0;
     letter *l = &mail[nmail++];
     assert(n && mod == 3 && nmail <= MAIL && (side == HOST ? to != NX_NET_HOST_ID : to == NX_NET_HOST_ID));
     l->msg = msg;
@@ -137,10 +158,13 @@ int nx_engine_use(nx_game_ent e, uint32_t who)
     if (!t)
         return 0;
     pressed = e.index;
+    if (t->param && !strcmp(t->param, "exit"))
+        end_flag = 3;
     nx_used u = {.ent = e, .kind = t->a.kind, .who = who};
     memcpy(u.start, t->a.start, sizeof u.start);
     nx_engine_param(e, u.param);
-    use_sink(&u);
+    if (use_sink)
+        use_sink(&u);
     return 1;
 }
 int nx_engine_param(nx_game_ent e, char out[65])
@@ -340,7 +364,6 @@ static int told(int id, const letter *hello, int msg, float x, int *all)
 
 static void uses(const letter *hello, int ready, int use)
 {
-    enum { THIRD = 3 };
     int all;
     letter shot = {.msg = use, .n = 3};
     begin(HOST);
@@ -373,14 +396,165 @@ static void uses(const letter *hello, int ready, int use)
     shot.v[0].vec[0] = 400;
     nx_coop_message(THIRD, shot.msg, shot.v, shot.n);
     nmail = 0;
+    int waits = 0;
+    while (pressed != other && ++waits < 26)
+        run(1);
+    assert(waits <= 2);
     run(26);
-    assert(pressed == other);
+    assert(pressed == lever);
     pressed = 0;
+}
+
+static void stay(const letter *hello, const letter *shot, int from, int other, int ticks)
+{
+    letter push = *shot;
+    nmail = 0;
+    for (int i = 0; i < ticks; ++i) {
+        for (int id = JOINER; id <= FOURTH; ++id)
+            nx_coop_message(id, hello->msg, hello->v, hello->n);
+        if (from && (other || i % 2)) {
+            push.v[0].vec[0] = shot->v[0].vec[0] + (float)(other ? 0 : 20 * (i / 2 % 60));
+            nx_coop_message(other && i % 2 ? other : from, push.msg, push.v, push.n);
+        }
+        run(1);
+    }
+}
+
+static int first_told(int id, int msg, float x, int *times)
+{
+    int first = -1, before = 0;
+    *times = 0;
+    for (int i = 0; i < nmail; ++i)
+        if (mail[i].msg == msg && mail[i].to == id) {
+            ++before;
+            if (mail[i].v[0].vec[0] == x && ++*times == 1)
+                first = before;
+        }
+    return first;
+}
+
+static letter many_uses(const letter *hello, int ready, int use)
+{
+    enum { DOOR = 40, FAR = 5000 };
+    letter shot = {.msg = use, .n = 3}, honest, begun;
+    int times, all;
+    begin(HOST);
+    now += 100000;
+    put("xSwitch", DOOR, 10);
+    put("xSwitch", FAR, 10);
+    for (int i = 0; i < 60; ++i)
+        put("xSwitch", (float)(1000 + 20 * i), 10);
+    stay(hello, &shot, 0, 0, 60);
+    shot.v[1].str = "xSwitch";
+    shot.v[1].len = 7;
+    begun = *last(ready);
+    shot.v[2].num = begun.v[1].num;
+    honest = shot;
+    honest.v[0].vec[0] = FAR;
+
+    shot.v[0].vec[0] = DOOR;
+    for (int i = 0; i < 60; ++i)
+        stay(hello, &shot, JOINER, THIRD, 120);
+    stay(hello, &shot, 0, 0, 60);
+    assert(told(5, hello, use, DOOR, &all) <= 4 && all <= 4);
+    nx_coop_message(THIRD, honest.msg, honest.v, honest.n);
+    stay(hello, &shot, 0, 0, 30);
+    assert(first_told(FOURTH, use, FAR, &times) == 1 && times == 1);
+    assert(first_told(5, use, FAR, &times) == 1 && times == 1);
+
+    shot.v[0].vec[0] = 1000;
+    for (int i = 0; i < 12; ++i)
+        stay(hello, &shot, JOINER, 0, 60);
+    nx_coop_message(THIRD, honest.msg, honest.v, honest.n);
+    stay(hello, &shot, JOINER, 0, 60);
+    int first = first_told(FOURTH, use, FAR, &times);
+    assert(first >= 1 && first <= 3 && times == 1);
+    nx_engine_use(world[3].a.ent, 1);
+    stay(hello, &shot, JOINER, 0, 60);
+    first = first_told(FOURTH, use, FAR, &times);
+    assert(first >= 1 && first <= 3 && times == 1);
+    return begun;
+}
+
+static void burst_from_host(letter go, int use)
+{
+    letter shot = {.msg = use, .n = 3};
+    int seen = 0;
+    begin(JOINER);
+    for (int i = 0; i < 60; ++i)
+        put("xSwitch", (float)(1000 + 20 * i), 10);
+    nmail = 0;
+    run(120);
+    go.v[0].num = (unsigned)last(0)->v[1 + NX_NET_PEERS_MAX].num >> 4 & 31;
+    nx_coop_message(HOST, go.msg, go.v, go.n);
+    shot.v[1].str = "xSwitch";
+    shot.v[1].len = 7;
+    shot.v[2].num = go.v[1].num;
+    for (int i = 0; i < 60; ++i) {
+        shot.v[0].vec[0] = 1000 + 20 * i;
+        nx_coop_message(HOST, shot.msg, shot.v, shot.n);
+    }
+    for (int i = 0; i < 60; ++i) {
+        pressed = 0;
+        run(1);
+        seen += pressed != 0;
+    }
+    assert(seen == 60);
+}
+
+static void greet(const letter *hello)
+{
+    for (int id = JOINER; id <= THIRD; ++id)
+        nx_coop_message(id, hello->msg, hello->v, hello->n);
+    nmail = 0;
+    run(60);
+}
+
+static void leaves_room(const letter *hello, int ready, int use, int ride)
+{
+    letter press_it = {.msg = use, .n = 3}, lifted = {.msg = ride, .n = 4};
+    begin(HOST);
+    now += 100000;
+    put("xTrigMulti", 40, 10);
+    put("xSwitch", 400, 10);
+    put("xVator", 60, 10);
+    greet(hello);
+    lift = (nx_lift){10, 60, 0, 1};
+    lifted.v[0].vec[0] = 60;
+    lifted.v[1].num = 10;
+    lifted.v[3].num = 2;
+    press_it.v[0].vec[0] = 40;
+    press_it.v[1].str = "xTrigMulti";
+    press_it.v[1].len = 10;
+    lifted.v[2].num = press_it.v[2].num = last(ready)->v[1].num;
+
+    left = 49;
+    assert(!passed(&press_it, THIRD, 1) && !passed(&lifted, THIRD, 1));
+    press_it.v[0].vec[0] = 400;
+    press_it.v[1].str = "xSwitch";
+    press_it.v[1].len = 7;
+    nx_coop_message(JOINER, press_it.msg, press_it.v, press_it.n);
+    greet(hello);
+    assert(!last(use));
+    left = 100;
+    greet(hello);
+    assert(last(use) && last(use)->to == THIRD);
+
+    now += 1000;
+    left = 60;
+    press_it.v[0].vec[0] = 40;
+    press_it.v[1].str = "xTrigMulti";
+    press_it.v[1].len = 10;
+    greet(hello);
+    assert(passed(&press_it, THIRD, 20) == 11 && !passed(&lifted, THIRD, 1));
+    nmail = 0;
+    nx_coop_message(THIRD, lifted.msg, lifted.v, lifted.n);
+    assert(last(ride) && last(ride)->to == JOINER);
+    left = 100;
 }
 
 static void rides(const letter *hello, int ready, int ride)
 {
-    enum { THIRD = 3 };
     letter shot = {.msg = ride, .n = 4};
     begin(HOST);
     now += 100000;
@@ -399,6 +573,38 @@ static void rides(const letter *hello, int ready, int ride)
     assert(passed(&shot, THIRD, 100) == 10 && !passed(&shot, THIRD, 1));
     now += 1000;
     assert(passed(&shot, THIRD, 1) == 1);
+}
+
+static void exit_from_afar(const letter *hello, int ready, int use, int ended)
+{
+    letter shot = {.msg = use, .n = 3};
+    enum { STAYS, LEAVES, HOST_HIMSELF, WAYS };
+    for (int way = 0; way < WAYS; ++way) {
+        begin(HOST);
+        world[put("xSwitch", 4000, 10)].param = "exit";
+        nmail = 0;
+        deliver(hello, 1);
+        run(30);
+        shot.v[0].vec[0] = 4000;
+        shot.v[1].str = "xSwitch";
+        shot.v[1].len = 7;
+        shot.v[2].num = last(ready)->v[1].num;
+        logged[0] = 0;
+        nmail = 0;
+        if (way == HOST_HIMSELF)
+            end_flag = 3;
+        else
+            deliver(&shot, 1);
+        if (way == LEAVES) {
+            nx_coop_left(JOINER);
+            second = "Newcomer";
+        }
+        run(4);
+        second = "Player";
+        assert(end_flag == 3 && last(ended));
+        assert(!strcmp(logged, way == HOST_HIMSELF ? "" : "Player ended the level."));
+    }
+    end_flag = 0;
 }
 
 int main(void)
@@ -468,6 +674,11 @@ int main(void)
     assert(last(GONE));
     n = nmail;
     memcpy(box, mail, sizeof box);
+    letter over = {.msg = ENDED, .n = 2};
+    over.v[0].num = 3;
+    over.v[1].num = last(GONE)->v[1].num;
+    deliver(&over, 1);
+    assert(end_flag == 3 && !strcmp(logged, "Player ended the level.") && drew("Player ended the level."));
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < box[i].n; ++j)
             if (box[i].v[j].str)
@@ -501,10 +712,22 @@ int main(void)
     end_flag = 3;
     nx_coop_frame(session, 0, 1);
     assert(last(ENDED));
+    end_flag = 0;
+    nx_coop_frame(session, 0, 1);
+    end_flag = 3;
+    left = 0;
+    nx_coop_frame(session, 0, 1);
+    left = 100;
+    nmail = 0;
+    nx_coop_frame(session, 0, 1);
+    assert(last(ENDED));
+    finished = *last(ENDED);
+    nmail = 0;
+    nx_coop_frame(session, 0, 1);
+    assert(!last(ENDED));
     nx.ctx->in_level = 0;
     assert(drew("The next map starts when Host presses fire.") && labels == 1);
     nx.ctx->in_level = 1;
-    finished = *last(ENDED);
     end_flag = 0;
     run(1);
     deliver(&finished, 1);
@@ -683,7 +906,10 @@ int main(void)
     run(48);
     assert(last(GONE));
     uses(&hello, READY, USE);
+    burst_from_host(many_uses(&hello, READY, USE), USE);
     rides(&hello, READY, RIDE);
+    leaves_room(&hello, READY, USE, RIDE);
+    exit_from_afar(&hello, READY, USE, ENDED);
     puts("co-op: people, monsters, hits and level ends passed");
     return 0;
 }

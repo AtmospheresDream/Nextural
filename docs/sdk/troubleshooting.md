@@ -10,6 +10,7 @@ Open the **MODS** page and click the mod: its page shows the first problem. A mo
 | `unknown key ignored` | Check spelling and whether the key belongs before or after a section header. |
 | No **MODS** button | The loader is not installed, or the game build is unknown to it. Run the installer again and read `mods/loader.log`. |
 | “Mods are off: the mods folder cannot be written” | The loader needs to write into `mods/`. Allow writing there, or close another copy of the game that is still running. |
+| “Mods are off: the mods folder is a link to another place” | The loader follows no links, so that no mod can lead it out of the game folder. Replace the link with a real folder named `mods` and move your mods into it. |
 | “Not saved: the save folder is read-only” | The game would crash if it tried, so the loader stops the save. Allow writing in the game folder, where modded saves go into `modsaves/`, and save again. A save file that is a link is refused too. |
 | A mod is not in the list | See **Not loaded** on the MODS page, or lines in `mods/loader.log` that end in `skipped`. |
 | `mod.txt:13: error: map <map> has no folder maps/map_<map>` | An episode lists a map whose folder is missing. Put the map there, or take it out of the line `maps =`. |
@@ -45,7 +46,7 @@ If New reports “Episode is unavailable”, look for `episode.find_level map=<n
 
 ## Recover from a startup crash
 
-A leftover `mods/startup.lock` means startup did not reach the first main-menu frame with all main chunks finished. On a supported build the loader removes the lock and enters safe mode. Open the MODS list, disable the suspect mod and restart. Safe mode loads manifests for the menu and leaves achievements and vanilla saves available. It lasts for one start: mods that are still marked `[on]` load again the next time.
+A leftover `mods/startup.lock` means startup did not reach the first main-menu frame with all main chunks finished. On a supported build the loader removes the lock and enters safe mode. Open the MODS list, disable the suspect mod and restart. Safe mode loads manifests for the menu and leaves achievements and vanilla saves available. It lasts for one start: mods that are still marked `[on]` load again the next time. If the menu says that `mods/startup.lock` is in the way, something other than the loader put a folder or a link there. Delete it yourself.
 
 For a vanilla start, add `-nomods` to the game's launch arguments. It skips mods and hooks, including the MODS menu. Remove the flag to use the menu again. Changes to the enabled set and order always need a restart. An empty session or one with every mod disabled at discovery stays menu-only on a supported build.
 

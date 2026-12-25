@@ -86,7 +86,7 @@ Entities are opaque handles. A handle holds an index and a generation number, ne
 | Function | Returns | Notes |
 |-|-|-|
 | `player.get()` | `Entity?` | The local player, or `nil` outside a map. |
-| `player.give(kind: string)` | `boolean` | Puts a pickup at the local player's feet, and the game hands it over by its own rules: a full player leaves it on the floor. `kind` is one of the names in [scripting](../sdk/scripting.md#give-names). False outside a map, for a dead player and for any other name. Works on clients too. |
+| `player.give(kind: string)` | `boolean` | Puts a pickup at the local player's feet, and the game hands it over by its own rules: a full player leaves it on the floor. `kind` is one of the names in [scripting](../sdk/scripting.md#give-names). False outside a map, for a dead player, for any other name and over the [limits](sandbox.md#per-tick-call-limits) that it shares with `world.spawn`. Works on clients too. |
 
 ## Game
 
@@ -104,7 +104,7 @@ Coordinates are normalised: `(0, 0)` is the top left of the screen and `(1, 1)` 
 |-|-|
 | `ui.text(x, y, s: string, opts: {size: number?, color: number?, align: ("left" \| "center" \| "right")?}?)` | Printable ASCII only; other bytes draw as `?`. At most 256 bytes. `size` is a fraction of screen height, 0.01-0.2, default 0.03. |
 | `ui.rect(x, y, w, h, color: number)` | Filled rectangle. |
-| `ui.image(path: string, x, y, w, h)` | `path` is a PNG of the mod, relative to the mod folder, for example `ui/badge.png`. It must be in a folder the loader reads (layout-and-load-order.md) and have at most 8 bits per channel. Drawn at the size asked for, whatever the size of the picture. Loaded on first use and freed at every map load; at most 64 images and 64 MiB of decoded pixels per mod. |
+| `ui.image(path: string, x, y, w, h)` | `path` is a PNG of the mod, relative to the mod folder, for example `ui/badge.png`. It must be in a folder the loader reads (layout-and-load-order.md) and have at most 8 bits per channel. Drawn at the size asked for, whatever the size of the picture. Loaded on first use and freed at every map load; at most 64 images and 64 MiB of decoded pixels per mod. A picture whose file is larger than its pixels counts with the size of the file. |
 | `ui.message(s: string)` | A one-line in-game message in the game's own message style. At most 128 bytes and 4 per second per mod. Works outside `ui_draw`. Shown for 2 seconds. During the first 100 steps of a map, while it fades in, the message is held back. |
 
 `ui.text`, `ui.rect` and `ui.image` work only inside a `ui_draw` handler, and each mod gets at most 512 of them per frame.

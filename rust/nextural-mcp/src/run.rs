@@ -1,7 +1,7 @@
 use crate::apart;
 use crate::image;
 use crate::system::own_group;
-use crate::watch::{SHOTS_MAX, game_open, recover, shot_path};
+use crate::watch::{SHOTS_MAX, game_open, note, recover, shot_path};
 use crate::workspace::{Workspace, read_plain};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -294,7 +294,8 @@ impl Runner {
             state.stop = Some(Arc::clone(&stop));
         }
         let _turn = Turn(self);
-        recover(&mods);
+        let note = note(&w.work, &mods)?;
+        recover(&mods, &note);
         if game_open(game) {
             return Err(
                 "The game is already open from this folder. Close it, then run again.".into(),
@@ -315,6 +316,7 @@ impl Runner {
             };
             let job = json!({
                 "game": game.display().to_string(),
+                "note": note.display().to_string(),
                 "run": format!("{}-{now}", std::process::id()),
                 "limit": limit,
                 "mods": enabled,
@@ -349,7 +351,7 @@ impl Runner {
                     report
                 }
                 (Err(e), _) => {
-                    recover(&mods);
+                    recover(&mods, &note);
                     return Err(e);
                 }
             }?;

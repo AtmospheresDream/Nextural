@@ -45,6 +45,10 @@ void nx_test_run_open(void)
         nx_log("test run: cannot remove %s, plan ignored", PLAN);
         return;
     }
+    if (!GetEnvironmentVariableW(L"NEXTURAL_RUN", NULL, 0)) {
+        nx_log("test run: no tool has started this game, %s ignored", PLAN);
+        return;
+    }
     for (char *line = text, *next; line; line = next) {
         next = strchr(line, '\n');
         if (next)

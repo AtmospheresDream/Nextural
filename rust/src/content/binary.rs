@@ -1,4 +1,4 @@
-use super::{Error, Result, inflate, vorbis};
+use super::{Error, Result, in_time, inflate, vorbis};
 
 fn take<'a>(input: &mut &'a [u8], len: usize) -> Result<&'a [u8]> {
     let (part, rest) = input.split_at_checked(len).ok_or(Error::Frame)?;
@@ -129,7 +129,7 @@ fn scanlines(body: &[u8], bits: u32, laced: bool) -> Result<u64> {
     Ok(total)
 }
 
-pub(super) fn ogg(mut pages: &[u8]) -> Result {
+pub(super) fn ogg(mut pages: &[u8]) -> Result<u64> {
     if !pages.starts_with(b"OggS") {
         return Err(Error::Magic);
     }
@@ -140,6 +140,7 @@ pub(super) fn ogg(mut pages: &[u8]) -> Result {
     let mut continued = false;
     let mut eos = false;
     while !pages.is_empty() {
+        in_time()?;
         let page = take(&mut pages, 27)?;
         if !page.starts_with(b"OggS") {
             return Err(Error::Frame);
@@ -214,7 +215,7 @@ pub(super) fn ogg(mut pages: &[u8]) -> Result {
 
 const PCM_GUID: &[u8] = b"\x01\0\0\0\0\0\x10\0\x80\0\0\xaa\0\x38\x9b\x71";
 
-fn pcm_alignment(body: &[u8]) -> Result<u32> {
+fn pcm_alignment(body: &[u8]) -> Result<(u32, u16)> {
     let encoding = match (u16::from_le_bytes(field(body, 0)?), body.len()) {
         (tag, 16) => tag,
         (tag, 18) if body.ends_with(&[0, 0]) => tag,
@@ -246,10 +247,10 @@ fn pcm_alignment(body: &[u8]) -> Result<u32> {
     {
         return Err(Error::Audio);
     }
-    Ok(align)
+    Ok((align, channels))
 }
 
-pub(super) fn wav(data: &[u8]) -> Result {
+pub(super) fn wav(data: &[u8]) -> Result<u64> {
     if !data.starts_with(b"RIFF") || data.get(8..12) != Some(b"WAVE") {
         return Err(Error::Magic);
     }
@@ -258,7 +259,7 @@ pub(super) fn wav(data: &[u8]) -> Result {
     }
     let mut chunks = data.get(12..).ok_or(Error::Frame)?;
     let mut align = None;
-    let mut audio = false;
+    let mut audio = None;
     while !chunks.is_empty() {
         let kind = take(&mut chunks, 4)?;
         let size = u32::from_le_bytes(field(chunks, 0)?);
@@ -267,17 +268,19 @@ pub(super) fn wav(data: &[u8]) -> Result {
         take(&mut chunks, (size & 1) as usize)?;
         match kind {
             b"fmt " if align.is_none() => align = Some(pcm_alignment(body)?),
-            b"data" if !audio => {
-                if !size.is_multiple_of(align.ok_or(Error::Header)?) {
+            b"data" if audio.is_none() => {
+                let (align, channels) = align.ok_or(Error::Header)?;
+                if !size.is_multiple_of(align) {
                     return Err(Error::Audio);
                 }
-                audio = true;
+                let samples = u64::from(size.checked_div(align).unwrap_or(0));
+                audio = Some(samples.saturating_mul(u64::from(channels) << 1));
             }
             b"fmt " | b"data" => return Err(Error::Header),
             _ => {}
         }
     }
-    if audio { Ok(()) } else { Err(Error::Header) }
+    audio.ok_or(Error::Header)
 }
 
 fn table<'a>(
@@ -340,7 +343,7 @@ fn cells(min: f32, max: f32) -> u32 {
     ((f64::from(max) - f64::from(min) + 256.0) / 128.0 + 2.0) as u32
 }
 
-const WORLD_MAX: f32 = 65536.0;
+pub(super) const WORLD_MAX: f32 = 65536.0;
 const MODEL_MAX: f32 = 32768.0;
 const TABLE_MAX: u32 = 1024;
 pub const TRIANGLES_MAX: u32 = 131_072;

@@ -11,7 +11,7 @@ trap '"${wine}server" -k 2> /dev/null || true; chmod 755 "$game" 2> /dev/null ||
 
 drive="$WINEPREFIX/drive_c"
 timeout 300 "$wine" cmd /c exit > "$tmp/start.log" 2>&1 || { cat "$tmp/start.log"; exit 1; }
-unpacked="$drive/Spiele für Zoë (neu) & mehr/nextural-1.0.1"
+unpacked="$drive/Spiele für Zoë (neu) & mehr/nextural-1.0.2"
 game="$drive/Program Files (x86)/Größe & Co/Zortch"
 mkdir -p "$unpacked/bin" "$unpacked/examples" "$unpacked/tools" "$game"
 cp -R -- "$root/examples/bottomless" "$unpacked/examples/"

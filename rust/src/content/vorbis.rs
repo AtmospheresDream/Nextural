@@ -452,7 +452,8 @@ impl Mapping {
     ) -> Result<Self> {
         known(bits.need(16)? == 0)?;
         let maps = if bits.flag()? { bits.count(4)? } else { 1 };
-        if bits.flag()? {
+        let coupled = bits.flag()?;
+        if coupled {
             known(bits.count(8)? < channels)?;
             let size = width(channels.saturating_sub(1));
             let (one, other) = (bits.need(size)?, bits.need(size)?);
@@ -478,6 +479,7 @@ impl Mapping {
             let sharing = of.iter().filter(|map| **map == i).count() as u32;
             known(sharing > 0)?;
             let shares = if residue.joined { sharing } else { 1 };
+            known(shares == 1 || coupled)?;
             widest = residue.end.div_ceil(shares).max(widest);
         }
         let floors = of.iter().filter_map(|map| Some(parts.get(*map)?.0));
@@ -622,10 +624,7 @@ impl Stream {
                 self.last = Some(block);
                 self.fresh = self.fresh.saturating_add(added.into());
                 self.total = self.total.saturating_add(added.into());
-                let bytes = self
-                    .total
-                    .saturating_mul(self.channels.saturating_mul(2).into());
-                if bytes > DECODED_MAX {
+                if self.bytes() > DECODED_MAX {
                     return Err(Error::Size);
                 }
             }
@@ -647,9 +646,14 @@ impl Stream {
         }
     }
 
-    pub(super) fn end(&self) -> Result {
+    fn bytes(&self) -> u64 {
+        self.total
+            .saturating_mul(self.channels.saturating_mul(2).into())
+    }
+
+    pub(super) fn end(&self) -> Result<u64> {
         if self.total > 0 {
-            Ok(())
+            Ok(self.bytes())
         } else {
             Err(Error::Frame)
         }

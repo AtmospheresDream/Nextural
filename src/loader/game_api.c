@@ -969,7 +969,7 @@ static int spawn(void *ctx, const char *kind, const float pos[3], const float or
     return spawn_named(ctx, kind, NULL, pos, ori, out);
 }
 
-static int player_give(void *ctx, const char *kind)
+static int player_give(void *ctx, const char *kind, nx_game_ent *item)
 {
     static const char *const gifts[] = {
         "gun_tool", "gun_pistol", "gun_shotgun", "gun_shotgun_low", "gun_subgun", "gun_remote", "gun_launcher",
@@ -979,7 +979,7 @@ static int player_give(void *ctx, const char *kind)
         "item_bluekey", "item_greenkey", "item_boot", "item_scuba", "item_nightvision", "food_soda", "food_burger",
         "food_sixpack", "armor_low", "armor_med", "armor_high", "powerup_bucket", "powerup_damage",
         "powerup_sphere"};
-    nx_game_ent player, item;
+    nx_game_ent player;
     live_ent *e;
     float pos[3], hp;
     const size_t n = sizeof gifts / sizeof *gifts;
@@ -988,7 +988,7 @@ static int player_give(void *ctx, const char *kind)
         ++i;
     return i < n && player_get(ctx, &player) && (e = resolve(player.index)) &&
            read_field(e->ptr, HP, &hp, 4) && hp > 0 && read_field(e->ptr, POS, pos, 12) &&
-           spawn_named(ctx, "xItem", gifts[i], pos, NULL, &item);
+           spawn_named(ctx, "xItem", gifts[i], pos, NULL, item);
 }
 
 static int trigger(void *ctx, const char *tag)

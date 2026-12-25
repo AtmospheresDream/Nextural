@@ -8,6 +8,7 @@ typedef struct {
     wchar_t path[1536];
     HANDLE dirs[NX_VFS_DEPTH_MAX + 2];
     size_t depth;
+    int saves;
 } guarded_path;
 
 static void release(guarded_path *p)
@@ -25,6 +26,7 @@ static int parents(guarded_path *p, const char *path, int create)
         (strncmp(key, "mods/", 5) && strncmp(key, "modsaves/", 9)) ||
         n + strlen(key) >= NX_COUNT(p->path))
         return 0;
+    p->saves = key[4] == 'a';
     wcscpy(p->path, nx.ctx->game_dir);
     for (size_t i = 0; key[i]; ++i) {
         if (key[i] == '/') {
@@ -68,12 +70,41 @@ static HANDLE regular(guarded_path *p, DWORD access, DWORD creation, DWORD shari
         h = CreateFileW(p->path, access, sharing, NULL, CREATE_NEW, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
     if (h != INVALID_HANDLE_VALUE &&
         (GetFileType(h) != FILE_TYPE_DISK || !GetFileInformationByHandle(h, &i) ||
-         i.nNumberOfLinks != 1 ||
+         (i.nNumberOfLinks != 1 && !(p->saves && creation == OPEN_EXISTING)) ||
          (i.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))) {
         CloseHandle(h);
         return INVALID_HANDLE_VALUE;
     }
     return h;
+}
+
+static void own_copy(guarded_path *p)
+{
+    BY_HANDLE_FILE_INFORMATION i;
+    wchar_t copy[NX_COUNT(p->path) + 4];
+    char part[4096];
+    DWORD got = 0, wrote;
+    int ok;
+    HANDLE to, from = p->saves ? regular(p, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ) : INVALID_HANDLE_VALUE;
+    if (from == INVALID_HANDLE_VALUE)
+        return;
+    if (!GetFileInformationByHandle(from, &i) || i.nNumberOfLinks == 1) {
+        CloseHandle(from);
+        return;
+    }
+    wcscpy(copy, p->path);
+    wcscat(copy, L".own");
+    DeleteFileW(copy);
+    to = CreateFileW(copy, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    ok = to != INVALID_HANDLE_VALUE;
+    while (ok && (ok = ReadFile(from, part, sizeof part, &got, NULL)) && got)
+        ok = WriteFile(to, part, got, &wrote, NULL) && wrote == got;
+    CloseHandle(from);
+    if (to == INVALID_HANDLE_VALUE)
+        return;
+    CloseHandle(to);
+    if (!ok || !MoveFileExW(copy, p->path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        DeleteFileW(copy);
 }
 
 static int newest(const void *left, const void *right)
@@ -243,6 +274,8 @@ int nx_file_write(const char *path, const void *data, size_t len, int append)
     HANDLE h;
     if (!parents(&p, path, 1))
         return 0;
+    if (append)
+        own_copy(&p);
     h = regular(&p, GENERIC_WRITE, append ? OPEN_ALWAYS : CREATE_NEW, FILE_SHARE_READ);
     release(&p);
     if (h == INVALID_HANDLE_VALUE)
@@ -316,6 +349,8 @@ static HANDLE pin_for_game(guarded_path *p, const char *path, int writing, char 
     HANDLE pin, near_by;
     if (!parents(p, path, writing))
         return INVALID_HANDLE_VALUE;
+    if (writing)
+        own_copy(p);
     pin = regular(p, 0, writing ? OPEN_ALWAYS : OPEN_EXISTING, FILE_SHARE_READ | FILE_SHARE_WRITE);
     if (pin == INVALID_HANDLE_VALUE) {
         release(p);

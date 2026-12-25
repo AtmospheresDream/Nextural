@@ -133,7 +133,7 @@ UI coordinates run from (0, 0) at top left to (1, 1) at bottom right. Colours ar
 
 ## Give names
 
-`player.give` knows these names and no others. The game decides whether the player can take the pickup. If he is full, it stays on the floor.
+`player.give` knows these names and no others. The game decides whether the player can take the pickup. If he is full, it stays on the floor. A pickup on the floor counts as a spawned entity, so give things when the player needs them and not in every tick.
 
 | Group | Names |
 | --- | --- |
@@ -162,9 +162,9 @@ Campaign-scope stores live in `modsaves/<mod_id>/<campaign>/store.dat`. **New** 
 | 50 handler errors within 10 seconds | The loader stops the script for the session. Errors in handlers for messages, shared variables, `net_join` and `net_leave` do not count, and no more than 50 of them in 10 seconds are logged. |
 | Memory, 32 MiB default, 64 MiB maximum | Allocation past the cap stops the script, even inside `pcall`. All scripts together may use 128 MiB. If they need more, the script that holds the most is stopped. Only memory in use counts, not the caps, so any number of small scripts can run. |
 | One source file, 256 KiB. All source files of a mod, 2 MiB | `require` fails. A module that could not be read or compiled is not tried again. |
-| 2,000 API calls and 16 spawn calls per tick. 256 live mod-spawned entities | Calls over a limit return their failure value. The loader warns once per tick. |
+| 2,000 API calls and 16 calls of `world.spawn` and `player.give` per tick. 256 live entities from them, 512 for all mods together | Calls over a limit return their failure value. The loader warns once per tick. |
 
-The CPU budgets count only the time the script itself runs. Time taken by other programs, or by the game while it answers an API call, is not charged, but the player still waits for it. A single call that lasts 2 seconds, answers of the game included, is stopped in any case. A script that keeps the game waiting for more than half of the time over several seconds is stopped too.
+The CPU budgets count only the time the script itself runs. Time taken by other programs, or by the game while it answers an API call, is not charged, but the player still waits for it. A single call that lasts 2 seconds, answers of the game included, is stopped in any case. Scripts that keep the game waiting for more than half of the time over several seconds, or that make the picture stand still again and again, are stopped too, beginning with the one that did the most of it. The time that handlers take for messages of other players does not count against the other work of the scripts. A handler for something that another mod did, such as a `spawn` event, may take 2 ms at that mod's expense.
 
 A stopped script receives no more calls until the game is restarted. The rest of the mod stays: the campaign is still in the menu, its saves load, and its files and gameplay numbers stay in use. The player is told which script stopped and why. If the campaign cannot be finished without its script, write `script_required = 1` in `mod.txt`, and the whole mod is switched off instead. Spawned entities remain and the last written store survives. Achievements stay blocked until exit.
 

@@ -45,6 +45,17 @@ $(LUAU_LOOKUP_WIN32): LUAU_CXXFLAGS_WIN32 += -include src/luau/nx_lookup.h
 $(LUAU_LOOKUP_NATIVE) $(LUAU_LOOKUP_WIN32): mk/luau.mk src/luau/nx_lookup.h
 LUAU_STRINGS_NATIVE := $(BUILD)/luau/vendor/VM/src/lstring.o
 LUAU_STRINGS_WIN32 := $(BUILD)/win32/luau/vendor/VM/src/lstring.o
+LUAU_CALLS := $(LUAU_DIR)/VM/src/lapi.cpp $(LUAU_DIR)/VM/src/ltablib.cpp
+LUAU_WALKS := $(LUAU_DIR)/VM/src/lvmutils.cpp $(LUAU_DIR)/VM/src/lvmexecute.cpp $(LUAU_DIR)/VM/src/lbuiltins.cpp
+LUAU_CHECKED_NATIVE := $(patsubst $(LUAU_DIR)/%.cpp,$(BUILD)/luau/vendor/%.o,$(LUAU_CALLS))
+LUAU_CHECKED_WIN32 := $(patsubst $(LUAU_DIR)/%.cpp,$(BUILD)/win32/luau/vendor/%.o,$(LUAU_CALLS))
+LUAU_WALKED_NATIVE := $(patsubst $(LUAU_DIR)/%.cpp,$(BUILD)/luau/vendor/%.o,$(LUAU_WALKS))
+LUAU_WALKED_WIN32 := $(patsubst $(LUAU_DIR)/%.cpp,$(BUILD)/win32/luau/vendor/%.o,$(LUAU_WALKS))
+$(LUAU_CHECKED_NATIVE): LUAU_CXXFLAGS_NATIVE += -DNX_VM_CALLS -include src/luau/nx_vm.h
+$(LUAU_CHECKED_WIN32): LUAU_CXXFLAGS_WIN32 += -DNX_VM_CALLS -include src/luau/nx_vm.h
+$(LUAU_WALKED_NATIVE): LUAU_CXXFLAGS_NATIVE += -DNX_VM_WALKS -include src/luau/nx_vm.h
+$(LUAU_WALKED_WIN32): LUAU_CXXFLAGS_WIN32 += -DNX_VM_WALKS -include src/luau/nx_vm.h
+$(LUAU_CHECKED_NATIVE) $(LUAU_CHECKED_WIN32) $(LUAU_WALKED_NATIVE) $(LUAU_WALKED_WIN32): mk/luau.mk src/luau/nx_vm.h
 LUAU_TABLES_NATIVE := $(BUILD)/luau/vendor/VM/src/ltable.o
 LUAU_TABLES_WIN32 := $(BUILD)/win32/luau/vendor/VM/src/ltable.o
 $(LUAU_STRINGS_NATIVE): LUAU_CXXFLAGS_NATIVE += -DNX_VM_STRINGS -include src/luau/nx_vm.h

@@ -1,4 +1,5 @@
 use super::{Error, Result, binary::Mesh, check, script};
+use std::time::{Duration, Instant};
 
 type Drops = Vec<(u64, Error)>;
 
@@ -542,6 +543,31 @@ fn png_streams() {
     ] {
         assert_eq!(fixed(&bad), Err(Error::Frame));
     }
+    let mut table = vec![(0, 1), (2, 2), (0, 5), (0, 5), (14, 4)];
+    table.extend((0..18).map(|at| (u32::from(at == 2 || at == 17), 3)));
+    table.extend([(1, 1), (127, 7), (1, 1), (107, 7), (0, 1), (0, 1), (0, 1)]);
+    let last = [(1, 1), (1, 2), literal, four, (0, 5), end];
+    for (count, expected) in [(64, Ok(())), (65, Err(Error::Count))] {
+        let data = bits(&[&[(0x178, 16)], table.repeat(count).as_slice(), &last].concat());
+        assert_eq!(
+            trial(b"a.png", &picture([1, 1], [8, 6, 0], &data)),
+            expected,
+            "{count}"
+        );
+    }
+    for (count, expected) in [(13000, Ok(())), (13200, Err(Error::Frame))] {
+        let data = [
+            b"\x78\x01",
+            b"\0\0\0\xff\xff".repeat(count).as_slice(),
+            &bits(&last),
+        ]
+        .concat();
+        assert_eq!(
+            trial(b"a.png", &picture([1, 1], [8, 6, 0], &data)),
+            expected,
+            "{count}"
+        );
+    }
 }
 
 #[test]
@@ -596,6 +622,24 @@ fn ogg_streams() {
     ] {
         let bad = tune(setup, sound, length);
         assert_eq!(trial(b"a.ogg", &bad), Err(reason), "{length}");
+    }
+    let stereo = |kind: u32, coupling: &[(u32, u32)]| {
+        let mut setup = SETUP.to_vec();
+        setup.splice(47..48, coupling.iter().copied());
+        setup.splice(35..36, [(kind, 16)]);
+        let mut file = tune(&setup, &[SOUND.as_slice(), &[(0, 1)]].concat(), 64);
+        if let Some(channels) = file.get_mut(39) {
+            *channels = 2;
+        }
+        trial(b"a.ogg", &file)
+    };
+    let coupled = [(1, 1), (0, 8), (0, 1), (1, 1)];
+    for (kind, coupling, expected) in [
+        (1, &[(0, 1)][..], Ok(())),
+        (2, &[(0, 1)], Err(Header)),
+        (2, &coupled, Ok(())),
+    ] {
+        assert_eq!(stereo(kind, coupling), expected, "{kind}");
     }
     let mut tall = SETUP.to_vec();
     tall.splice(3..8, [(512, 24), (0, 1), (0, 1)]);
@@ -694,6 +738,13 @@ fn reference_mutations() -> Result {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
     Ok(())
+}
+
+#[test]
+fn sounds_count_as_the_game_keeps_them() {
+    use super::binary::{ogg, wav};
+    assert_eq!(wav(WAV), Ok(2));
+    assert_eq!(ogg(&tune(&SETUP, &SOUND, 64)), Ok(128));
 }
 
 #[test]
@@ -962,6 +1013,51 @@ fn belts_without_a_mesh() {
     assert_eq!(dropped.map(|rows| rows.len()), Ok(4));
 }
 
+fn fastest(mut work: impl FnMut()) -> Duration {
+    let times = (0..7).map(|_| {
+        let start = Instant::now();
+        work();
+        start.elapsed()
+    });
+    times.min().unwrap_or_default()
+}
+
+#[test]
+fn much_of_one_kind_costs_no_more_than_its_size() {
+    let row = |width: usize| {
+        let words: String = (0..width).map(|n| format!(" name{n:03}='1'")).collect();
+        format!("<z{words}/>").repeat(12_800 / width)
+    };
+    let of = |width| format!("<vecsurf>{}</vecsurf>", row(width));
+    let time = |text: &str| fastest(|| assert_eq!(trial(b"a.zone", text.as_bytes()), Ok(())));
+    let (narrow, wide) = (time(&of(8)), time(&of(128)));
+    assert!(wide < narrow * 3, "{wide:?} for {narrow:?}");
+    let twice = of(127).replace("name126", "name001");
+    assert_eq!(trial(b"a.zone", twice.as_bytes()), Err(Error::Xml));
+
+    let door = door();
+    let mut one = super::binary::meshes(&door).unwrap_or_default();
+    let names: Vec<String> = (0..1023).map(|n| format!("belt{n:04}")).collect();
+    let belts = "<z type='conveyor' spec='mover' name='belt9999'/>".repeat(2000);
+    let belts = format!("<vecsurf>{belts}</vecsurf>");
+    let time = |meshes: &[Mesh<'_>]| {
+        fastest(|| {
+            let rows = super::map::unsafe_rows(belts.as_bytes(), meshes).unwrap_or_default();
+            assert_eq!(rows.len(), 2000);
+        })
+    };
+    let few = time(&one);
+    for name in &names {
+        let more = super::binary::meshes(&door).unwrap_or_default();
+        one.extend(more.into_iter().map(|mesh| Mesh {
+            name: name.as_bytes(),
+            ..mesh
+        }));
+    }
+    let many = time(&one);
+    assert!(many < few * 3, "{many:?} for {few:?}");
+}
+
 #[test]
 fn sandbox_area() {
     let sand = |low: &str, high: &str| {
@@ -979,9 +1075,23 @@ fn sandbox_area() {
         ("nan", "1"),
         ("0", "inf"),
         ("0", "12a"),
+        ("1e9", "1e9"),
+        ("-65537", "-65536"),
     ] {
         assert_eq!(sand(low, high), 1, "{low} {high}");
     }
+    let flat = |x: &str, z: &str| {
+        rows_out(&format!("<zone spec='zone' type='sandbox' {x} {z}/>"), &[]).len()
+    };
+    assert_eq!(flat("x0='-65536' x1='65536'", ""), 0);
+    for wide in ["='1e9'", "='-65537'", "='6000000'"] {
+        assert_eq!(flat(&format!("x1{wide}"), ""), 1, "{wide}");
+        assert_eq!(flat("", &format!("z0{wide}")), 1, "{wide}");
+    }
+    let thin = "<zone spec='zone' type='sandbox' x0='-65536' x1='65536'/>\n";
+    assert_eq!(rows_out(&thin.repeat(5), &[]), [(6, Error::Zone)]);
+    let points = rows_out(&"<zone spec='zone' type='sandbox'/>\n".repeat(1025), &[]);
+    assert_eq!(points, [(1026, Error::Zone)]);
     let half = "<zone spec='zone' type='sandbox' x1='16384' z1='8192'/>\n";
     assert_eq!(rows_out(&half.repeat(2), &[]), []);
     let out = [(4, Error::Zone), (5, Error::Zone)];

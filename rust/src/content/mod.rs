@@ -9,6 +9,8 @@ mod vorbis;
 mod xml;
 
 use crate::vfs;
+use std::sync::Mutex;
+use std::time::Instant;
 
 const FILE_SIZE_MAX: usize = 128 << 20;
 const VFS_FILE: u32 = 1;
@@ -48,9 +50,19 @@ enum Error {
     Outside,
     Bones,
     Debris,
+    Late,
 }
 
 type Result<T = ()> = core::result::Result<T, Error>;
+
+static UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn in_time() -> Result {
+    match UNTIL.lock() {
+        Ok(until) if until.is_some_and(|until| Instant::now() >= until) => Err(Error::Late),
+        _ => Ok(()),
+    }
+}
 
 pub type Reason = &'static str;
 pub use binary::{Mesh, Path, TRIANGLES_MAX, VERTICES_MAX};
@@ -163,8 +175,8 @@ fn check(path: &[u8], data: &[u8], filter: impl FnOnce(&[u8], bool) -> Result) -
         .ok_or(Error::Path)?;
     match extension {
         b"png" => binary::png(data),
-        b"ogg" => binary::ogg(data),
-        b"wav" => binary::wav(data),
+        b"ogg" => binary::ogg(data).map(drop),
+        b"wav" => binary::wav(data).map(drop),
         b"mdx4" if file == Some(b"map.mdx4") => binary::level(data).map(drop),
         b"mdx4" => binary::model(data).map(drop),
         b"mdv4" => binary::meshes(data).map(drop),

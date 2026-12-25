@@ -7,5 +7,6 @@ jump_back
 print_into
 inside
 outside_case
+sharing_case
 by_number @77 NONAME
 forwarded = KERNEL32.GetTickCount

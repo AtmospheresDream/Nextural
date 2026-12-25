@@ -3,13 +3,16 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <linux/openat2.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <signal.h>
+#include <sys/file.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static const uint64_t EPOCH_1601 = 116444736000000000ull;
@@ -19,7 +22,7 @@ void fail()
 {
 	static const struct { int from; DWORD to; } map[] = {
 		{ENOENT, 2}, {ENOTDIR, 3}, {EMFILE, 4}, {EACCES, 5}, {EISDIR, 5}, {EROFS, 5}, {EPERM, 5}, {ENXIO, 5}, {EBADF, 6},
-		{EXDEV, 5}, {ELOOP, 5}, {ENOSPC, 112}, {EDQUOT, 112}, {ENOTEMPTY, 145}, {EEXIST, 183}, {ENAMETOOLONG, 206},
+		{EXDEV, 5}, {ELOOP, 5}, {ENOSPC, 112}, {EDQUOT, 112}, {ENOTEMPTY, 145}, {ETXTBSY, 32}, {EEXIST, 183}, {ENAMETOOLONG, 206},
 	};
 	DWORD e = 87;
 	for (auto &m : map)
@@ -33,21 +36,30 @@ static int refuse(DWORD error)
 	return 0;
 }
 
-int open_beneath(const char *path, int flags, int mode)
+static bool taken(int fd, int lock) { return flock(fd, lock | LOCK_NB) && errno == EWOULDBLOCK; }
+
+int open_shared(const char *path, int flags, int mode, bool writes, DWORD shared)
 {
-	struct open_how how = {};
-	how.flags = flags | O_CLOEXEC | (flags & O_PATH ? 0 : O_LARGEFILE | O_NONBLOCK);
-	how.mode = mode;
-	how.resolve = RESOLVE_BENEATH;
-	int fd;
-	do fd = syscall(SYS_openat2, AT_FDCWD, path, &how, sizeof how);
-	while (fd < 0 && errno == EAGAIN);
-	if (fd < 0 && errno == ENOSYS) die("Linux 5.6 or newer is needed");
-	struct stat st;
-	if (fd < 0 || flags & O_PATH || (!fstat(fd, &st) && (S_ISREG(st.st_mode) || S_ISDIR(st.st_mode)))) return fd;
+	const bool lets_write = shared & 2, empty = flags & O_TRUNC;
+	if (empty && (flags & O_ACCMODE) == O_RDONLY) flags |= O_RDWR;
+	int fd = open_beneath(path, flags & ~O_TRUNC, mode);
+	if (fd < 0) return fd;
+	if ((writes || !lets_write) && taken(fd, writes && !lets_write ? LOCK_EX : LOCK_SH)) errno = ETXTBSY;
+	else if (!empty || !ftruncate(fd, 0)) return fd;
+	int error = errno;
 	close(fd);
-	errno = EACCES;
+	errno = error;
 	return -1;
+}
+
+bool in_use(const char *path)
+{
+	int fd = open_beneath(path, O_RDONLY | O_NOFOLLOW);
+	if (fd < 0) return false;
+	bool used = taken(fd, LOCK_EX);
+	close(fd);
+	if (used) errno = ETXTBSY;
+	return used;
 }
 
 static bool exists(const char *path)
@@ -160,7 +172,7 @@ static int open_device(const char *name)
 	return !strcasecmp(name, "NUL") || !strcasecmp(name, "CONIN$") ? open("/dev/null", O_RDWR | O_CLOEXEC) : -1;
 }
 
-static HANDLE API CreateFileA(const char *name, DWORD want, DWORD, void *, DWORD how, DWORD, HANDLE)
+static HANDLE API CreateFileA(const char *name, DWORD want, DWORD shared, void *, DWORD how, DWORD, HANDLE)
 {
 	static const int create[] = {0, O_CREAT | O_EXCL, O_CREAT | O_TRUNC, 0, O_CREAT, O_TRUNC};
 	if (how < 1 || how > 5) return refuse(87), INVALID_HANDLE;
@@ -170,7 +182,7 @@ static HANDLE API CreateFileA(const char *name, DWORD want, DWORD, void *, DWORD
 	if (fd >= 0) return from_fd(fd);
 	if (!resolve_name(name, path)) return INVALID_HANDLE;
 	bool existed = !(how & 1) && exists(path);
-	fd = open_beneath(path, (w ? r ? O_RDWR : O_WRONLY : O_RDONLY) | create[how], create[how] & O_CREAT ? 0644 : 0);
+	fd = open_shared(path, (w ? r ? O_RDWR : O_WRONLY : O_RDONLY) | create[how], create[how] & O_CREAT ? 0644 : 0, w, r || w ? shared : 2);
 	struct stat st;
 	if (fd >= 0 && !fstat(fd, &st) && S_ISDIR(st.st_mode)) {
 		close(fd);
@@ -222,6 +234,65 @@ void clean_output()
 	if (FILE *f = fopencookie((void *)STDERR_FILENO, "w", to)) setvbuf(stderr = f, nullptr, _IONBF, 0);
 }
 
+static pid_t helpers[2];
+static bool for_terminal[3];
+
+void close_inherited_files()
+{
+	int fd;
+	while ((fd = open("/dev/null", O_RDWR)) >= 0 && fd <= STDERR_FILENO) {}
+	if (fd >= 0) close(fd);
+	DIR *d = opendir("/proc/self/fd");
+	while (struct dirent *e = d ? readdir(d) : nullptr) {
+		fd = atoi(e->d_name);
+		if (fd > STDERR_FILENO && !(fcntl(fd, F_GETFD) & FD_CLOEXEC)) close(fd);
+	}
+	if (d) closedir(d);
+}
+
+[[noreturn]] static void pass_on(int from, int to)
+{
+	static const int ignored[] = {SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGPIPE};
+	char text[4096];
+	ssize_t n;
+	for (int s : ignored) signal(s, SIG_IGN);
+	prctl(PR_SET_NAME, "foehn-output");
+	close(to == STDOUT_FILENO ? STDERR_FILENO : STDOUT_FILENO);
+	while ((n = read(from, text, sizeof text)) > 0) show_line((void *)(intptr_t)to, text, n);
+	_exit(0);
+}
+
+void keep_output_outside()
+{
+	struct stat a, b;
+	const bool same = !fstat(STDOUT_FILENO, &a) && !fstat(STDERR_FILENO, &b) && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+	int ends[2], nothing = open("/dev/null", O_RDONLY | O_CLOEXEC);
+	for (int fd = STDOUT_FILENO; fd <= STDERR_FILENO; fd++) for_terminal[fd] = isatty(fd);
+	fflush(nullptr);
+	for (int i = 0; i < (same ? 1 : 2); i++) {
+		if (pipe2(ends, O_CLOEXEC) || (helpers[i] = fork()) < 0) die("cannot start the helper that writes the game's messages: %s", strerror(errno));
+		if (!helpers[i]) {
+			close(ends[1]);
+			pass_on(ends[0], STDOUT_FILENO + i);
+		}
+		dup2(ends[1], STDOUT_FILENO + i);
+		close(ends[0]);
+		close(ends[1]);
+	}
+	if (same) dup2(STDOUT_FILENO, STDERR_FILENO);
+	dup2(nothing, STDIN_FILENO);
+	close(nothing);
+}
+
+void leave(int code)
+{
+	for (int fd = STDOUT_FILENO; fd <= STDERR_FILENO; fd++)
+		if (dup2(STDIN_FILENO, fd) < 0) close(fd);
+	for (pid_t helper : helpers)
+		for (int ms = 0; helper > 0 && ms < 1000 && !waitpid(helper, nullptr, WNOHANG); ms++) usleep(1000);
+	_exit(code);
+}
+
 static int API WriteFile(HANDLE h, const void *buf, DWORD n, DWORD *put, void *)
 {
 	DWORD done = 0;
@@ -258,7 +329,9 @@ static int API FlushFileBuffers(HANDLE h) { return fsync(to_fd(h)) ? fail(), 0 :
 static DWORD API GetFileType(HANDLE h)
 {
 	struct stat st;
-	if (fstat(to_fd(h), &st)) return fail(), 0;
+	int fd = to_fd(h);
+	if (fstat(fd, &st)) return fail(), 0;
+	if (fd >= 0 && fd <= STDERR_FILENO && for_terminal[fd]) return 2;
 	return S_ISCHR(st.st_mode) ? 2 : S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode) ? 3 : 1;
 }
 
@@ -286,7 +359,7 @@ static int API DeleteFileA(const char *name)
 	const char *base;
 	if (!resolve_name(name, path)) return 0;
 	note("files", "delete %s", path);
-	int dir = open_parent(path, &base), bad = dir < 0 || unlinkat(dir, base, 0);
+	int dir = open_parent(path, &base), bad = dir < 0 || in_use(path) || unlinkat(dir, base, 0);
 	if (bad) path_error(path);
 	if (dir >= 0) close(dir);
 	return !bad;

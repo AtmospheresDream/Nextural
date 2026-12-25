@@ -77,8 +77,10 @@ fn server(options: Options) -> Result<Tools, String> {
         work: system::real_path(&work).unwrap_or(work),
         game: game_folder(options.game)?,
     };
-    if let Ok(mods) = workspace.mods() {
-        watch::recover(&mods);
+    if let Ok(mods) = workspace.mods()
+        && let Ok(note) = watch::note(&workspace.work, &mods)
+    {
+        watch::recover(&mods, &note);
     }
     Ok(Tools {
         workspace,

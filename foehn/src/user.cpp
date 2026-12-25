@@ -6,7 +6,7 @@
 
 Sdl sdl;
 Window *main_window;
-bool window_gone;
+bool closing;
 
 struct WndClass {
 	DWORD style;
@@ -70,6 +70,7 @@ static int API UnregisterClassA(const char *name, void *)
 {
 	Class *c = find_class(name);
 	if (c) c->proc = nullptr;
+	closing = !main_window;
 	return c != nullptr;
 }
 
@@ -145,7 +146,7 @@ static Window *API CreateWindowExA(DWORD ex, const char *cls, const char *title,
 	if (!w->sdl) die("SDL window: %s", sdl.GetError());
 	sdl.SetWindowMinimumSize(w->sdl, 320, 240);
 	main_window = w;
-	window_gone = false;
+	closing = false;
 	uintptr_t create[] = {(uintptr_t)param, (uintptr_t)instance, (uintptr_t)menu, (uintptr_t)parent, (uintptr_t)cy, (uintptr_t)cx,
 		(uintptr_t)y, (uintptr_t)x, style, (uintptr_t)title, (uintptr_t)cls, ex};
 	w->proc(w, WM_NCCREATE, 0, (uintptr_t)create);
@@ -160,7 +161,6 @@ static int API DestroyWindow(Window *w)
 	sdl.DestroyWindow(w->sdl);
 	if (main_window == w) main_window = nullptr;
 	w->sdl = nullptr;
-	window_gone = !main_window;
 	return 1;
 }
 
@@ -319,6 +319,12 @@ static void *API wglGetProcAddress(const char *name)
 
 static DWORD API timeGetTime() { return now_ms(); }
 
+static DWORD API timeEndPeriod(DWORD)
+{
+	closing = true;
+	return 0;
+}
+
 const Export user_exports[] = {
 	FN(RegisterClassA), FN(UnregisterClassA), FN(CreateWindowExA), FN(DestroyWindow), FN(ShowWindow), FN(DefWindowProcA),
 	FN(GetWindowLongA), FN(SetWindowLongA), FN(SetWindowPos), FN(SetWindowTextA),
@@ -329,6 +335,6 @@ const Export user_exports[] = {
 	STUB(LoadIconA, 1, void *, void *), STUB(LoadCursorA, 1, void *, void *), STUB(GetDesktopWindow, 0),
 	STUB(SetForegroundWindow, 1, void *), STUB(SetFocus, 0, void *),
 	STUB(GetStockObject, 1, int), STUB(ChoosePixelFormat, 1, void *, void *), FN(SetPixelFormat),
-	STUB(timeBeginPeriod, 0, DWORD), STUB(timeEndPeriod, 0, DWORD),
+	STUB(timeBeginPeriod, 0, DWORD), FN(timeEndPeriod),
 	{},
 };

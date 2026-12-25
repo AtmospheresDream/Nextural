@@ -18,7 +18,7 @@ Get the archive for your computer from the [releases page](https://github.com/At
 
 You need Windows 10 or newer.
 
-1. Unpack all of `nextural-1.0.1-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
+1. Unpack all of `nextural-1.0.2-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
 2. Double-click `install.cmd`. It looks for the game in your Steam libraries. If it does not find it, it asks for the game's folder: in Steam, right-click Zortch and choose **Manage → Browse local files**, then drag that folder into the window and press Enter.
 3. Start the game in Steam as usual. **MODS** is at the bottom right of the main menu.
 
@@ -32,7 +32,7 @@ By hand it is three steps in the game's folder, the one with `Zortch.exe`:
 
 ### Linux, with Steam and Proton
 
-Unpack `nextural-1.0.1-linux.tar.gz`, open a terminal in its folder and run:
+Unpack `nextural-1.0.2-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
 
 ```bash
 tools/nx-install install
@@ -40,13 +40,15 @@ tools/nx-install install
 
 If it does not find the game, name the folder: `tools/nx-install install "/path/to/Zortch"`. Then start the game in Steam as usual.
 
+Do not unpack it in `/tmp`. The game may write there, so a bad mod could replace the programs before you install them. If the archive or its folder has been in `/tmp` while the game ran, download it again.
+
 ### After an update or a repair of the game
 
 Steam's **Verify integrity of game files** puts the original `wsteam.dll` back. Run the installer again afterwards. Nextural 1.0 knows one version of the game, Steam build 17658549. With any other version it changes nothing, the game runs as normal, and there is no **MODS** button.
 
 ## Your first campaign
 
-Outposts has nine levels in three episodes, about an hour of play. It is a download of its own, `nextural-1.0.1-outposts.zip`, on the [releases page](https://github.com/AtmospheresDream/Nextural/releases/latest).
+Outposts has nine levels in three episodes, about an hour of play. It is a download of its own, `nextural-1.0.2-outposts.zip`, on the [releases page](https://github.com/AtmospheresDream/Nextural/releases/latest).
 
 1. Unpack it into the `mods` folder in the game's folder, so that `mods/outposts/mod.txt` exists.
 2. Start the game and choose **MODS → Outposts → Enable**. Close the game and start it again.
@@ -85,7 +87,7 @@ The Linux download also holds Foehn. It runs the unchanged game directly on Linu
 tools/play "/path/to/Zortch"
 ```
 
-Keep the unpacked folder outside the game's folder and outside `/tmp`. The game may write there, so a mod could replace Foehn, and `tools/play` refuses to start.
+Keep the unpacked folder outside the game's folder and outside `/tmp`, for the same reason. `tools/play` and the installer refuse to start there.
 
 It needs an x86-64 computer with Linux 5.6 and glibc 2.34 or newer (Ubuntu 22.04, Debian 12, Fedora 35 or anything later), and these 32-bit libraries. If one is missing, `tools/play` names the package.
 
@@ -109,7 +111,7 @@ The game is then as before. The folders `mods`, with your mods, and `modsaves`, 
 ## What is known not to work
 
 - Nextural was tested mostly in Wine and in Foehn. It was tried on one real Windows computer so far.
-- Playing together was only tested with two players and with all games on one computer, never over a real network or the internet.
+- Playing together was mostly tested with two players and both games on one computer. Two people have played a campaign over the internet once, with 1.0.1, and reached its end. They saw faults that are not repaired yet: monsters stood in other places for each of them, turned in jerks, and some that one had killed still stood for the other. Names of players and other texts ran off the screen.
 - Together, these things are not shared: crates and glass that break, switches that react to shots, trains and lifts that run by themselves, and corpses. The other player's shots are not seen or heard. Another player has the body of an armed woman from the game's monsters, because the game has no model of its own hero.
 - A level can have at most 256 monsters when you play together.
 - At a screen shape of 4:3 the **MODS** button covers a part of the ammunition number in the pause menu.
@@ -119,7 +121,7 @@ If something goes wrong, `mods/loader.log` and `mods/<name>/log.txt` say what ha
 
 ## Make your own mod
 
-Start with the [SDK guide](docs/sdk/README.md). To build your first map, follow [Make a map](docs/sdk/make-a-map.md). The download holds the documents, the examples and three programs in `bin`: `nextural-check` finds mistakes in a mod, `nxmap` builds and measures maps, and `nextural-mcp` lets an AI agent such as Claude Code make a mod from a request in plain words. The [agent guide](docs/sdk/agents.md) says how to set it up. `examples/ember_station` is a template for a campaign. It has no maps, so it cannot be played as it is.
+Start with the [SDK guide](docs/sdk/README.md). To build your first map, follow [Make a map](docs/sdk/make-a-map.md). The download holds the documents, the examples and three programs in `bin`: `nextural-check` finds mistakes in a mod, `nxmap` builds and measures maps, and `nextural-mcp` lets an AI agent such as Claude Code make a mod from a request in plain words. The [agent guide](docs/sdk/agents.md) says how to set it up. `examples/ember_station` is a template for a campaign. It has no maps, so it cannot be played as it is. The finished campaign, three levels, is a download of its own, `nextural-1.0.2-ember.zip`.
 
 To build Nextural itself, see [building](https://github.com/AtmospheresDream/Nextural/blob/main/docs/building.md).
 

@@ -34,7 +34,7 @@ Each mod gets a generator (xoshiro128** or similar, in loader code) seeded from 
 
 ## Order of keys
 
-The hash of strings, numbers and vectors is keyed with a random number that the loader draws at each start and never shows to a script. Nobody can therefore prepare keys that all share one hash and make every table access or join of strings slow. The order in which `pairs` and `next` visit keys outside a list follows from that hash: it differs between starts and between players.
+The hash of strings, numbers and vectors is keyed with a random number that the loader draws at each start and never shows to a script. Nobody can therefore prepare keys in advance that all share one hash and make every table access or join of strings slow. While the game runs a script can still find such keys by watching the order of `next`, so the steps of every search in a table are counted, see CPU. The order in which `pairs` and `next` visit keys outside a list follows from that hash: it differs between starts and between players.
 
 ## Memory
 
@@ -56,27 +56,35 @@ The loader installs a Luau interrupt callback. Every entry into a mod (main chun
 | All handler calls for one mod in one game tick | 2 ms |
 | All calls for one mod caused by network messages in one frame | 2 ms, then its messages wait |
 
-The interrupt runs at every loop turn and function call, normally less than a microsecond apart. Library functions do not reach it, so the loader checks there itself: a comparison of long strings every 64 KiB, and every allocation of 4 KiB or more. Functions that go through a whole table or string announce the amount of work first. `table.sort` without a function of its own, `table.move` and `string.split` do not start if the work cannot fit the budget.
+The interrupt runs at every loop turn and function call, normally less than a microsecond apart. Library functions and long rows of statements do not reach it, so the loader checks there itself: before every function that a library or a metatable calls, every 4,096 steps of searching in tables, a comparison of long strings every 64 KiB, a text that is read as a number for every 1,000 digits, and every allocation of 4 KiB or more. Functions that go through a whole table or string announce the amount of work first. `table.sort` without a function of its own, `table.move` and `string.split` do not start if the work cannot fit the budget.
 
-The budget is the sum of the times between two checks, and one interval counts for at most 250 microseconds plus the time that the announced work may take. A longer interval means that the script was not running: another program had the processor. The time the game takes to answer an API call counts for at most 1 microsecond per interval, and the number of calls has its own limit. A busy or slow machine therefore does not use up a script's budget.
+The budget is the sum of the times between two checks, and one interval counts for at most 250 microseconds plus the time that the announced work may take. A longer interval normally means that the script was not running: another program had the processor. For an interval of 20 ms or more the loader does not guess. It asks the system how long this thread really ran, and that time counts in full. The time the game takes to answer an API call counts for at most 1 microsecond per call, and the number of calls has its own limit. A busy or slow machine therefore does not use up a script's budget.
 
-Network messages arrive outside the game tick, and how many arrive is up to the other player. They therefore have an account of their own. When a mod has used its 2 ms, its further messages and variables stay in the network layer until a later frame. Nothing is lost and no strike counts, because the script did nothing wrong. A handler that took 10 ms is paid off over five frames. The player whose message waits also waits with everything he sent after it, in order; the other players' messages go on.
+Network messages arrive outside the game tick, and how many arrive is up to the other player. They therefore have an account of their own. When a mod has used its 2 ms, its further messages and variables stay in the network layer until a later frame. While all scripts and messages together take more than half of the time, the messages of all mods share one such account of 2 ms a frame. What was used before that time does not count in it. In any case they wait once all of them together have taken 50 ms more than everything else since, so that messages to several mods at once do not make the picture stand still. They never wait for the scripts alone, because players whose messages are not heard for 20 seconds lose the session. Nothing is lost and no strike counts, because the script did nothing wrong. A handler that took 10 ms is paid off over five frames. The player whose message waits also waits with everything he sent after it, in order; the other players' messages go on.
 
-A call that lasts 2 seconds is stopped in any case. One interval counts for at most 100 ms of that, so a machine that freezes once does not stop a script. This hard stop ends loops made of slow work that the first rule charges too little.
+A call that lasts 2 seconds is stopped in any case. One interval counts for at most 100 ms of that unless the thread really ran, so a machine that freezes once does not stop a script. This hard stop ends loops made of slow work that the first rule charges too little.
 
-The last guard compares a script with the clock on the wall. Once the main chunk is through, the time spent inside a script counts up and the time spent outside counts down. A script that is 5 seconds ahead has taken more than half of the player's time, and it is stopped at once, whatever the reason was.
+Three more guards compare the scripts with the clock on the wall, whatever the reason for a delay was. Each is one account for all scripts, because several scripts can otherwise take turns, each within its own limit. None of them counts main chunks. When an account is full, the script with the largest share of it is stopped at once, and its share goes with it. If the others still hold more than half, the next one follows.
+
+- The time spent inside any script counts up and the time spent outside all of them counts down. The account is full at 5 seconds: the scripts have then taken more than half of the player's time together.
+- The time that other players cause, by messages, by joining and leaving or by what they do in the world, does not count in that account. There it is time outside the scripts, because a busy but honest script would otherwise be stopped for what somebody else sends. It has an account of its own with the same limit, and in that one the scripts' own work is time outside. Messages wait long before it is full. Events of the shared world cannot wait. While all scripts and messages together take more than half of the time, their handlers are not called once 40 ms are used up for all mods together.
+- Time in which the picture stands still because of scripts, 100 milliseconds or longer, counts in the third account. It does not matter whether one call lasted that long or many calls shortly after one another. The account is full at 5 seconds and gets back one second for every 20 seconds outside the scripts.
+
+What a script does because of somebody else is not all its own doing. Up to 2 ms of a handler for a message, for an event of the session or for an event that another script set off do not count for the script that handles it. If another script set off the event, they count for that one. If another player did, they count for nobody, and messages wait instead, as described above.
 
 When a budget is used up, the interrupt raises an error. It then raises again at every later check until control returns to the loader, so a script cannot `pcall` its way past the budget. The call is aborted and counts as one **strike**.
 
-Three strikes within 10 seconds stop the script for the session. An overrun of the main chunk stops it at once.
+While a session with other players runs, and for 10 seconds after it, the number of `spawn`, `damage`, `death`, `pickup`, `zone_enter` and `secret_found` events is up to other players too. A handler of these is still cut when the budget of the tick or the frame is used up, but it earns a strike only if that one call ran for 20 ms itself. Its errors do not count either. The same holds without a session when another script set off the event, for example by spawning or damaging something. Otherwise one mod could get another one stopped.
+
+Three strikes within 10 seconds stop the script for the session. An overrun of the main chunk stops it at once, and so does a single interval in which the thread really ran for half a second: the player saw the game freeze, and the next freeze would come later than the 10 seconds.
 
 ## Per-tick call limits
 
 Per mod, per game tick:
 
 - at most 2,000 API calls;
-- at most 16 `world.spawn` calls;
-- at most 256 live entities spawned by the mod at any time.
+- at most 16 calls of `world.spawn` and `player.give` together;
+- at most 256 live entities from these calls at any time, and at most 512 from all mods together. A pickup counts until a player has taken it.
 
 Over a limit, the API call returns its failure value (`nil` or `false`) and logs one warning per tick.
 

@@ -191,14 +191,14 @@ struct Trap {
 		}
 	}
 	Pointers p = {rec, &t->ctx};
-	if (outlived_window()) {
-		note("seh", "a thread that outlived the window stops here");
+	if (outlived_game()) {
+		note("seh", "a thread that outlived the game stops here");
 		sleep(3);
-		_exit(0);
+		leave(0);
 	}
 	if (UnhandledExceptionFilter(&p) == -1) resume(&t->ctx);
 	fflush(nullptr);
-	_exit(rec->code & 0xFF ? rec->code : 1);
+	leave(rec->code & 0xFF ? rec->code : 1);
 }
 
 static uint32_t *leave_import(Trap *t, int args)

@@ -76,6 +76,24 @@ static void contents_case(void)
 	CHECK(!DeleteFileA("data") && GetLastError() == ERROR_ACCESS_DENIED);
 }
 
+static void sharing_case(void)
+{
+	enum { ALL = FILE_SHARE_READ | FILE_SHARE_WRITE };
+	put("save\\log.txt", CREATE_NEW, "first");
+	HANDLE log = CreateFileA("save\\log.txt", GENERIC_WRITE, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
+	CHECK(log != INVALID_HANDLE_VALUE && reads("save\\log.txt", "first"));
+	CHECK(refused("save\\log.txt", GENERIC_WRITE, OPEN_EXISTING, ERROR_SHARING_VIOLATION));
+	CHECK(refused("save\\log.txt", GENERIC_WRITE, CREATE_ALWAYS, ERROR_SHARING_VIOLATION));
+	CHECK(CreateFileA("save\\log.txt", GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0) == INVALID_HANDLE_VALUE);
+	CHECK(!DeleteFileA("save\\log.txt") && GetLastError() == ERROR_SHARING_VIOLATION && reads("save\\log.txt", "first"));
+	int bad = ((int (*)(void))(void *)GetProcAddress(LoadLibraryA("part.dll"), "sharing_case"))();
+	if (bad) say("part.dll case "), say_number(bad), CHECK(0);
+	CHECK(CloseHandle(log));
+	HANDLE one = open_as("save\\log.txt", GENERIC_WRITE, OPEN_EXISTING), two = CreateFileA("save\\log.txt", GENERIC_WRITE, ALL, 0, CREATE_ALWAYS, 0, 0);
+	CHECK(one != INVALID_HANDLE_VALUE && two != INVALID_HANDLE_VALUE && CloseHandle(one) && CloseHandle(two));
+	CHECK(reads("save\\log.txt", "") && DeleteFileA("save\\log.txt"));
+}
+
 static int same_text(const char *a, const char *b)
 {
 	while (*a && *a == *b) a++, b++;
@@ -143,6 +161,7 @@ void start(void)
 {
 	names_case();
 	contents_case();
+	sharing_case();
 	search_case();
 	if (!GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version")) escape_case();
 	say("files: pass\n");

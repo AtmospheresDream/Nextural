@@ -41,7 +41,7 @@ done < <(cd "$mod" && find . -type f -size +36c -exec sha256sum {} +)
 "$root/tools/mcp-call" --game "$game" --work "$out" -- check_mod '{"id":"outposts"}' > "$out/check.log" ||
     { cat "$out/check.log" >&2; die 'the check found an error'; }
 
-version=$(sed -n 's/^version = //p' "$mod/mod.txt")
+version=$(<"$root/VERSION")
 zip=$root/build/nextural-$version-outposts.zip
 rm -f -- "$zip"
 find "$mod" -exec touch -d '2026-12-24 12:00:00 UTC' {} +

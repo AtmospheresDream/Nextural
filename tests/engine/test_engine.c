@@ -662,20 +662,21 @@ static void world_ui(void)
     unsigned n;
     char given[64];
     const char *name;
+    nx_game_ent gift = {0, 0};
     assert(!api.raycast && !api.set_next_map);
-    assert(!api.player_give(NULL, "gun_railgun"));
-    assert(!api.player_give(NULL, "item_nightvision"));
+    assert(!api.player_give(NULL, "gun_railgun", &gift));
+    assert(!api.player_give(NULL, "item_nightvision", &gift));
     word(nx_addr_of("type.names") + 4, 3);
     word(ROOT + 8, GIFT);
     node(GIFT, "xItem", HEAD, HEAD, BASE);
     n = ncreated;
-    assert(api.player_give(NULL, "item_nightvision") && ncreated == n + 1);
+    assert(api.player_give(NULL, "item_nightvision", &gift) && ncreated == n + 1 && gift.gen);
     assert(nx_gstr_read(engine_memory(at(CREATED, "ent.param"), NX_GSTR_SIZE, 0), given, sizeof given) == 16 &&
            !strcmp(given, "item_nightvision"));
     nx_gstr_free(engine_memory(at(CREATED, "ent.param"), NX_GSTR_SIZE, 1));
     retire(CREATED);
     number(at(PLAYER, "ent.hp"), 0);
-    assert(!api.player_give(NULL, "gun_pistol") && ncreated == n + 1);
+    assert(!api.player_give(NULL, "gun_pistol", &gift) && ncreated == n + 1);
     number(at(PLAYER, "ent.hp"), 80);
     assert(api.missing_events == (1u << NX_EV_DAMAGE | 1u << NX_EV_DEATH | 1u << NX_EV_INPUT));
     assert(!api.trigger(NULL, "door") && !api.trigger(NULL, "2147483648") && !api.trigger(NULL, "0"));

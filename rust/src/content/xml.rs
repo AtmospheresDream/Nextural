@@ -1,4 +1,7 @@
-use super::{Error, Result, text};
+use super::{Error, Result, in_time, text};
+
+const ATTRIBUTES_MAX: usize = 128;
+const PARTS_PER_LOOK: u32 = 1024;
 
 fn space(c: u8) -> bool {
     matches!(c, b' ' | b'\t' | b'\r' | b'\n')
@@ -95,25 +98,29 @@ impl<'a> Cursor<'a> {
         }
     }
 
-    fn attributes(&mut self, pairs: &mut [Attribute<'a>; 128]) -> Result<(bool, usize)> {
-        for count in 0..=pairs.len() {
+    fn attributes(
+        &mut self,
+        pairs: &mut [Attribute<'a>; ATTRIBUTES_MAX],
+        names: &mut [&'a [u8]; ATTRIBUTES_MAX],
+    ) -> Result<(bool, usize)> {
+        for count in 0..=ATTRIBUTES_MAX {
             let separated = self.whitespace();
-            if self.eat(b"/>") {
-                return Ok((true, count));
-            }
-            if self.eat(b">") {
-                return Ok((false, count));
+            let closed = self.eat(b"/>");
+            if closed || self.eat(b">") {
+                let names = names.get_mut(..count).ok_or(Error::Count)?;
+                names.sort_unstable();
+                return if names.array_windows().any(|[a, b]| a == b) {
+                    Err(Error::Xml)
+                } else {
+                    Ok((closed, count))
+                };
             }
             if !separated {
                 return Err(Error::Xml);
             }
             let pair = self.attr()?;
-            let (used, free) = pairs.split_at_mut_checked(count).ok_or(Error::Count)?;
-            let slot = free.first_mut().ok_or(Error::Count)?;
-            if used.iter().any(|(key, _)| *key == pair.0) {
-                return Err(Error::Xml);
-            }
-            *slot = pair;
+            *pairs.get_mut(count).ok_or(Error::Count)? = pair;
+            *names.get_mut(count).ok_or(Error::Count)? = pair.0;
         }
         Err(Error::Count)
     }
@@ -203,8 +210,14 @@ pub(super) fn walk<'a>(
     let mut stack: [&[u8]; 64] = [&[]; 64];
     let mut depth = 0usize;
     let mut elements = 0u32;
-    let mut pairs: [Attribute<'_>; 128] = [(&[], &[]); 128];
+    let mut pairs: [Attribute<'_>; ATTRIBUTES_MAX] = [(&[], &[]); ATTRIBUTES_MAX];
+    let mut names: [&[u8]; ATTRIBUTES_MAX] = [&[]; ATTRIBUTES_MAX];
+    let mut parts = 0u32;
     while !src.0.is_empty() {
+        if parts.is_multiple_of(PARTS_PER_LOOK) {
+            in_time()?;
+        }
+        parts = parts.wrapping_add(1);
         if !src.eat(b"<") {
             let n = src.0.iter().position(|&c| c == b'<').unwrap_or(src.0.len());
             let value = src.until(n)?;
@@ -246,7 +259,7 @@ pub(super) fn walk<'a>(
                 .checked_add(1)
                 .filter(|&n| n <= 1_000_000)
                 .ok_or(Error::Count)?;
-            let (closed, count) = src.attributes(&mut pairs)?;
+            let (closed, count) = src.attributes(&mut pairs, &mut names)?;
             let given = pairs.get(..count).ok_or(Error::Count)?;
             if font && !font_element(depth, name, given) {
                 return Err(Error::Xml);

@@ -10,6 +10,12 @@ pub struct Known {
     file: u64,
 }
 
+impl Known {
+    pub fn name(&self) -> String {
+        format!("{:x}-{:x}", self.volume, self.file)
+    }
+}
+
 pub fn real_path(path: &Path) -> io::Result<PathBuf> {
     let path = path.canonicalize()?;
     let plain = path

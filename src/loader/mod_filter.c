@@ -29,8 +29,15 @@ static void refused(const nx_mod_record *m, const nx_vfs_entry *e, const char *w
                 e->src, why);
 }
 
+static void leave_out(const nx_vfs_entry *e, unsigned char why)
+{
+    if (!preflight && !e->loader_only && nx.admitted)
+        nx.admitted[e - nx_vfs_index_at(nx.index, 0)] = why;
+}
+
 int nx_checked_read(const nx_vfs_entry *e, size_t max, unsigned char **buf, size_t *len)
 {
+    uint64_t room;
     nx_mod_record *m = nx_slot(e->slot);
     nx_content_script script = {0};
     check_context check = {e, preflight};
@@ -45,7 +52,9 @@ int nx_checked_read(const nx_vfs_entry *e, size_t max, unsigned char **buf, size
         refused(m, e, nx_vfs_strerror(v));
         return 0;
     }
-    if (!preflight && !e->loader_only && !nx_picture_fits(e->vpath, nx_content_picture(*buf, *len))) {
+    room = preflight || e->loader_only ? 0 : nx_room_needed(e->vpath, *buf, *len);
+    if (!nx_room_for(e->vpath, room)) {
+        leave_out(e, NX_FILE_FULL);
         free(*buf);
         *buf = NULL;
         return 0;
@@ -57,8 +66,13 @@ int nx_checked_read(const nx_vfs_entry *e, size_t max, unsigned char **buf, size
         *buf = script.data;
         *len = script.len;
     }
-    if (c)
+    if (c == NX_CONTENT_E_LATE)
+        return -1;
+    if (c) {
         refused(m, e, nx_content_strerror(c));
+        leave_out(e, 0);
+        nx_room_take(e->vpath, room, 0);
+    }
     return !c;
 }
 
@@ -109,7 +123,10 @@ static int init(nx_ctx *ctx)
             ++later;
             continue;
         }
-        nx.admitted[i] = (unsigned char)nx_checked_read(e, SIZE_MAX, &bytes, &len);
+        nx_content_time_left(nx_start_check_us - spent);
+        int good = nx_checked_read(e, SIZE_MAX, &bytes, &len);
+        nx.admitted[i] = good != 0;
+        later += good < 0;
         free(bytes);
         uint64_t now = nx_luau_clock_us();
         spent += now - before;
@@ -119,6 +136,7 @@ static int init(nx_ctx *ctx)
             slowest = e->slot;
     }
     preflight = 0;
+    nx_content_time_left(UINT64_MAX);
     if (later)
         nx_log("%s: its files take long to check, so %u files of mods are checked only when the game uses them",
                nx_slot(slowest) ? nx_slot(slowest)->folder : "mods", later);

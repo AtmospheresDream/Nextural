@@ -17,11 +17,15 @@ static inline int nx_finite(double d)
 
 #define NX_TAG_ENT 1
 
-enum { NX_UNKNOWN_NAMES = 16, NX_MEM_SHARED = 2, NX_BULK_ALLOC = 4096, NX_COMPARE_STEP = 65536, NX_COMPARE_CALL = 64 };
+enum { NX_UNKNOWN_NAMES = 16, NX_MEM_SHARED = 2, NX_BULK_ALLOC = 4096, NX_COMPARE_STEP = 65536, NX_COMPARE_CALL = 64, NX_DIGIT_COST = 64 };
 
 #define NX_OWN_BUDGET                                                                          \
     (1u << NX_EV_MAP_START | 1u << NX_EV_MAP_END | 1u << NX_EV_UI_DRAW | 1u << NX_EV_SAVE |    \
      1u << NX_EV_LOAD | 1u << NX_EV_NET_SESSION_START | 1u << NX_EV_NET_SESSION_END)
+
+#define NX_SHARED_WORLD                                                                        \
+    (1u << NX_EV_SPAWN | 1u << NX_EV_DAMAGE | 1u << NX_EV_DEATH | 1u << NX_EV_PICKUP |         \
+     1u << NX_EV_ZONE_ENTER | 1u << NX_EV_SECRET_FOUND)
 
 enum {
     NX_WARN_API = 1u,
@@ -50,8 +54,16 @@ typedef struct nx_store {
     uint64_t bytes;
 } nx_store;
 
+enum { NX_HELD, NX_HEARD, NX_FROZEN, NX_ACCOUNTS };
+
+typedef struct nx_account {
+    uint64_t us;
+    uint64_t round;
+} nx_account;
+
 typedef struct nx_qevent {
     nx_luau_event ev;
+    struct nx_mod *by;
     char s1[NX_LUAU_EVENT_STR_MAX + 1];
     char s2[NX_LUAU_EVENT_STR_MAX + 1];
 } nx_qevent;
@@ -97,7 +109,9 @@ typedef struct nx_mod {
     uint64_t wall;
     uint64_t net_used;
     uint64_t used;
-    uint64_t held;
+    nx_account shares[NX_ACCOUNTS];
+    uint64_t spare;
+    struct nx_mod *payer;
     uint64_t bulk_ns;
     uint64_t source;
     size_t compared;
@@ -138,7 +152,10 @@ struct nx_luau {
     nx_luau_sync_api sync;
     int (*choose)(int mod, const char *name);
     uint64_t (*clock_us)(void *ctx);
+    uint64_t (*thread_us)(void *ctx);
     void *clock_ctx;
+    uint64_t sampled;
+    uint64_t sampled_ran;
     uint64_t seed;
     nx_mod *mods;
     size_t nmods;
@@ -148,6 +165,13 @@ struct nx_luau {
     int in_ui_draw;
     nx_mod *cur;
     nx_mod *net_mod;
+    int remote;
+    uint64_t shared_until;
+    nx_account accounts[NX_ACCOUNTS];
+    uint64_t busy;
+    uint64_t heard;
+    uint64_t still;
+    uint64_t left;
     nx_qevent *queue;
     size_t qlen;
     size_t qcount;
@@ -161,6 +185,7 @@ void nx_luau_log(nx_mod *m, const char *level, const char *text, size_t len);
 void nx_logf(nx_mod *m, const char *level, const char *fmt, ...);
 void nx_warn_once(nx_mod *m, unsigned bit, const char *text);
 void nx_disable(nx_mod *m, const char *reason);
+void nx_settle(nx_luau *h);
 int nx_window_hit(uint64_t *t, unsigned *n, unsigned cap, uint64_t now, uint64_t span);
 int nx_utf8_ok(const char *s, size_t len);
 
@@ -168,7 +193,10 @@ const char *nx_safe_tostring(lua_State *L, int idx, size_t *len);
 void nx_env_open(lua_State *L, nx_mod *m);
 void nx_rng_seed(nx_mod *m, uint64_t seed);
 
+void nx_game_done(nx_mod *m);
+void nx_push_api(lua_State *L, const luaL_Reg *fn);
 void nx_bulk(lua_State *L, uint64_t least_us, uint64_t most_ns);
+int nx_heard_enough(const nx_luau *h, uint64_t most);
 uint64_t nx_call_budget(nx_mod *m);
 int nx_call(nx_mod *m, lua_State *L, int nargs, int nres, int msgh, uint64_t budget,
             const char *what);

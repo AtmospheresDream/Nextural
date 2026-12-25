@@ -61,6 +61,24 @@ static int memory_case(void)
 	return 0;
 }
 
+static ULONGLONG ran(void)
+{
+	FILETIME born, gone, kernel;
+	ULARGE_INTEGER user;
+	return GetThreadTimes(GetCurrentThread(), &born, &gone, &kernel, (FILETIME *)&user) ? user.QuadPart : 0;
+}
+
+static int running_time_case(void)
+{
+	ULONGLONG before = ran();
+	DWORD start = GetTickCount();
+	Sleep(60);
+	if (!before || ran() - before > 300000) return 26;
+	for (before = ran(); ran() - before < 100000;)
+		if (GetTickCount() - start > 10000) return 27;
+	return 0;
+}
+
 static SRWLOCK arrivals_lock;
 static HANDLE arrivals[2];
 static SOCKET listener;
@@ -143,6 +161,19 @@ static int socket_case(void)
 	return bad;
 }
 
+int sharing_case(void)
+{
+	static const WCHAR log[] = L"save\\log.txt", other[] = L"save\\new.txt";
+	HANDLE h = CreateFileW(log, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, 0, NULL);
+	if (h != INVALID_HANDLE_VALUE || GetLastError() != ERROR_SHARING_VIOLATION) return 80;
+	if (DeleteFileW(log) || GetLastError() != ERROR_SHARING_VIOLATION) return 81;
+	h = CreateFileW(other, GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
+	if (h == INVALID_HANDLE_VALUE || MoveFileExW(other, log, MOVEFILE_REPLACE_EXISTING) || !CloseHandle(h)) return 82;
+	if (MoveFileExW(other, log, MOVEFILE_REPLACE_EXISTING) || !DeleteFileW(other)) return 83;
+	h = CreateFileW(log, FILE_READ_ATTRIBUTES, 0, NULL, OPEN_EXISTING, 0, NULL);
+	return h == INVALID_HANDLE_VALUE || !CloseHandle(h) ? 84 : 0;
+}
+
 int outside_case(void)
 {
 	static const char *const outside[] = {"link-out\\secret.txt", "..\\outside\\secret.txt", "file-out", "C:\\windows\\win.ini", "/etc/passwd"};
@@ -173,5 +204,6 @@ int outside_case(void)
 int inside(void)
 {
 	int bad = memory_case();
+	if (!bad) bad = running_time_case();
 	return bad ? bad : socket_case();
 }

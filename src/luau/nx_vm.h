@@ -9,11 +9,14 @@
 extern "C" {
 #endif
 
+struct lua_State;
 int nx_compare(const void *l, const void *r, size_t n);
 int nx_same(const void *l, const void *r, size_t n);
 void *nx_copy(void *to, const void *from, size_t n);
 double nx_number(const char *s, char **end);
 uint32_t nx_hash(const void *data, size_t n);
+extern uint32_t nx_walked;
+void nx_walked_far(struct lua_State *L);
 
 #ifdef __cplusplus
 }
@@ -44,7 +47,24 @@ inline void nx_key(unsigned int (&to)[3], const float *from, size_t)
     to[0] = nx_hash(key, sizeof key);
     to[1] = to[2] = 0;
 }
+#include "ltable.h"
 #define memcpy nx_key
+#undef gkey
+#define gkey(n) (&(++nx_walked, (n))->key)
+#endif
+
+#if defined NX_VM_CALLS || defined NX_VM_WALKS
+#include "ldo.h"
+#define luaD_call(L, func, nresults) (nx_walked_far(L), luaD_call(L, func, nresults))
+#endif
+
+#ifdef NX_VM_WALKS
+#include "ltable.h"
+#define NX_WALK_STEP 4096u
+#define nx_walk(L) (nx_walked >= NX_WALK_STEP ? nx_walked_far(L) : (void)0)
+#define luaH_get(t, key) (nx_walk(L), luaH_get(t, key))
+#define luaH_getstr(t, key) (nx_walk(L), luaH_getstr(t, key))
+#define luaH_set(L, t, key) (nx_walk(L), luaH_set(L, t, key))
 #endif
 
 #if defined NX_VM_BUILD || defined NX_VM_STRINGS

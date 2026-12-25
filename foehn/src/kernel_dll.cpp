@@ -161,7 +161,7 @@ static int done(int bad) { return bad ? fail(), 0 : 1; }
 
 static int fd_of(HANDLE h) { return (uintptr_t)h - FILE_HANDLES < 0x10000 ? (int)((uintptr_t)h - FILE_HANDLES) : -1; }
 
-static HANDLE open_file(const Path &path, DWORD access, DWORD how, DWORD flags)
+static HANDLE open_file(const Path &path, DWORD access, DWORD shared, DWORD how, DWORD flags)
 {
 	static const int create[] = {0, O_CREAT | O_EXCL, O_CREAT | O_TRUNC, 0, O_CREAT, O_TRUNC};
 	if (how < 1 || how > 5) return refuse(INVALID_PARAMETER), INVALID_HANDLE;
@@ -170,7 +170,7 @@ static HANDLE open_file(const Path &path, DWORD access, DWORD how, DWORD flags)
 	int mode = (w || append ? r ? O_RDWR : O_WRONLY : r || create[how] ? O_RDONLY : O_PATH) | create[how];
 	if (append) mode |= O_APPEND;
 	if (flags & 0x00200000) mode |= O_NOFOLLOW;
-	int fd = open_beneath(path.s, mode, mode & O_CREAT ? 0644 : 0);
+	int fd = open_shared(path.s, mode, mode & O_CREAT ? 0644 : 0, w || append, r || w || append ? shared : 2);
 	struct stat64 st;
 	if (fd >= 0 && !(flags & 0x02000000) && !fstat64(fd, &st) && S_ISDIR(st.st_mode)) {
 		close(fd);
@@ -186,8 +186,8 @@ static HANDLE open_file(const Path &path, DWORD access, DWORD how, DWORD flags)
 	return INVALID_HANDLE;
 }
 
-static HANDLE API CreateFileA(const char *name, DWORD access, DWORD, void *, DWORD how, DWORD flags, HANDLE) { return open_file(name, access, how, flags); }
-static HANDLE API CreateFileW(const uint16_t *name, DWORD access, DWORD, void *, DWORD how, DWORD flags, HANDLE) { return open_file(name, access, how, flags); }
+static HANDLE API CreateFileA(const char *name, DWORD access, DWORD shared, void *, DWORD how, DWORD flags, HANDLE) { return open_file(name, access, shared, how, flags); }
+static HANDLE API CreateFileW(const uint16_t *name, DWORD access, DWORD shared, void *, DWORD how, DWORD flags, HANDLE) { return open_file(name, access, shared, how, flags); }
 
 struct FileTime {
 	uint32_t low, high;
@@ -349,7 +349,7 @@ static DWORD API GetCurrentDirectoryW(DWORD room, uint16_t *out)
 static int remove(const Path &p, int flags)
 {
 	Parent at(p);
-	return at.fd < 0 ? 0 : done(unlinkat(at.fd, at.base, flags));
+	return at.fd < 0 ? 0 : done((!flags && in_use(p.s)) || unlinkat(at.fd, at.base, flags));
 }
 
 static int API DeleteFileW(const uint16_t *name) { return remove(name, 0); }
@@ -364,7 +364,7 @@ static int API CreateDirectoryW(const uint16_t *name, void *)
 static int move(const Path &from, const Path &to, DWORD flags)
 {
 	Parent a(from), b(to);
-	return a.fd < 0 || b.fd < 0 ? 0 : done(syscall(SYS_renameat2, a.fd, a.base, b.fd, b.base, flags & 1 ? 0 : 1));
+	return a.fd < 0 || b.fd < 0 ? 0 : done(in_use(from.s) || in_use(to.s) || syscall(SYS_renameat2, a.fd, a.base, b.fd, b.base, flags & 1 ? 0 : 1));
 }
 
 static int API MoveFileExA(const char *from, const char *to, DWORD flags) { return to ? move(from, to, flags) : refuse(INVALID_PARAMETER); }
@@ -446,6 +446,13 @@ static uint64_t clock_ns(clockid_t c)
 	struct timespec t;
 	clock_gettime(c, &t);
 	return t.tv_sec * 1000000000ull + t.tv_nsec;
+}
+
+static int API GetThreadTimes(HANDLE, uint64_t *born, uint64_t *gone, uint64_t *kernel, uint64_t *user)
+{
+	*born = *gone = *kernel = 0;
+	*user = clock_ns(CLOCK_THREAD_CPUTIME_ID) / 100;
+	return 1;
 }
 
 static uint64_t API GetTickCount64() { return clock_ns(CLOCK_MONOTONIC) / 1000000; }
@@ -773,7 +780,7 @@ const Export kernel_dll_exports[] = {
 	FN(GetFinalPathNameByHandleW), FN(GetCurrentDirectoryW), FN(CreateDirectoryW), FN(RemoveDirectoryW), FN(DeleteFileW),
 	FN(MoveFileExA), FN(MoveFileExW), FN(FindFirstFileW), FN(FindFirstFileExW), FN(FindNextFileW),
 	FN(NtReadFile), FN(NtWriteFile), FN(RtlNtStatusToDosError),
-	FN(CreateEventW), FN(GetTickCount64), FN(QueryPerformanceCounter), FN(QueryPerformanceFrequency), FN(GetSystemTimePreciseAsFileTime), FN(GetSystemInfo),
+	FN(CreateEventW), FN(GetTickCount64), FN(GetThreadTimes), FN(QueryPerformanceCounter), FN(QueryPerformanceFrequency), FN(GetSystemTimePreciseAsFileTime), FN(GetSystemInfo),
 	FN(VirtualQuery), FN(VirtualProtect),
 	FN(InitializeSRWLock), FN(AcquireSRWLockExclusive), FN(AcquireSRWLockShared), FN(ReleaseSRWLockExclusive), FN(ReleaseSRWLockShared),
 	FN(InitializeConditionVariable), FN(WakeAllConditionVariable), FN(WakeConditionVariable), FN(SleepConditionVariableCS), FN(TryEnterCriticalSection),

@@ -3,6 +3,7 @@
 use super::{Error, FILE_SIZE_MAX, Result, binary, check, map, script, text, xml};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use std::time::{Duration, Instant};
 
 #[repr(C)]
 pub struct Script {
@@ -127,6 +128,13 @@ pub extern "C" fn nx_content_check(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn nx_content_time_left(us: u64) {
+    if let Ok(mut until) = super::UNTIL.lock() {
+        *until = Instant::now().checked_add(Duration::from_micros(us));
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn nx_content_filter(
     data: *const c_void,
     len: usize,
@@ -224,6 +232,17 @@ pub extern "C" fn nx_content_bones(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn nx_content_sound(data: *const c_void, len: usize) -> u64 {
+    let decoded = input(data, len, FILE_SIZE_MAX).and_then(|sound| {
+        binary::wav(sound).or_else(|e| match e {
+            Error::Magic => binary::ogg(sound),
+            _ => Err(e),
+        })
+    });
+    decoded.unwrap_or(0).max(len as u64)
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn nx_content_script_free(out: *mut Script) {
     if !out.is_null() {
         unsafe {
@@ -283,6 +302,7 @@ pub(super) const REASONS: &[&CStr] = &[
     c"a name leads out of its folder with '..'",
     c"the animation moves more bones than the skeleton has",
     c"zonedebris boxes whose values are not plain numbers of together at most 1000",
+    c"the time for the check is used up",
 ];
 
 #[unsafe(no_mangle)]
@@ -363,7 +383,7 @@ mod tests {
                 *expected
             );
         }
-        for code in [-1, 32, c_int::MAX, c_int::MIN] {
+        for code in [-1, 33, c_int::MAX, c_int::MIN] {
             assert_eq!(
                 unsafe { CStr::from_ptr(nx_content_strerror(code)) },
                 c"unknown content error"

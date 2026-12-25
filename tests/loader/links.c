@@ -1,4 +1,5 @@
 #include "nx_menu.h"
+#include "nx_steps.h"
 #include "../../src/mods/mods_int.h"
 #include <io.h>
 #include <stdio.h>
@@ -13,6 +14,11 @@ static int failures;
 nx_save_context nx_save_current(void) { return (nx_save_context){"evil", "ember"}; }
 void nx_read_lock(void) {}
 void nx_read_unlock(void) {}
+int nx_menu_start(const char *map, int skill) { return map && skill < 0; }
+void nx_log(const char *fmt, ...) { (void)fmt; }
+void nx_steps_open(int route) { (void)route; }
+void nx_steps_awake(int playing) { (void)playing; }
+int nx_steps_frame(void) { return 0; }
 
 static void check(int ok, const char *what)
 {
@@ -57,6 +63,7 @@ int main(void)
         "mods/evil/log.txt",     "mods/evil/chain.txt",       "mods/evil/dangling.txt",
         "mods/evil/UPPER.txt",   "mods/evil/inside.txt",      "mods/folder/save/store.dat",
         "mods/whole/victim.txt", "mods/nowhere/save/new.txt", "mods/bans.txt",
+        "mods/evil/hard.txt",
     };
     unsigned char *data;
     size_t len;
@@ -76,6 +83,18 @@ int main(void)
         nx_file_io.remove_file(NULL, "mods/evil/plain.tmp");
         nx_file_io.replace_file(NULL, linked[i], "mods/evil/moved.txt");
     }
+    check(holds("../outside/hard.txt", "ORIGINAL"), "a second name of a file outside");
+    check(nx_file_stamp("modsaves/evil/ember/slot5.sav") && nx_save_reachable("modsaves/evil/ember/slot5.sav") &&
+              nx_file_read("modsaves/evil/ember/slot5.sav", 4096, &data, &len) && len == 8,
+          "reading a save that a backup shares");
+    check(save("save/slot5.sav") && holds("modsaves/evil/ember/slot5.sav", "SAVE") &&
+              holds("../outside/slot5.sav", "ORIGINAL") &&
+              nx_file_write("modsaves/evil/ember/slot6.sav", "", 0, 1) &&
+              holds("modsaves/evil/ember/slot6.sav", "ORIGINAL") &&
+              nx_file_write("modsaves/evil/ember/slot6.sav", " two", 4, 1) &&
+              holds("../outside/slot6.sav", "ORIGINAL") &&
+              GetFileAttributesA("modsaves/evil/ember/slot6.sav.own") == INVALID_FILE_ATTRIBUTES,
+          "writing a save that a backup shares");
     save("save/slot1.sav");
     save("save/slot2.sav");
     check(nx_mod_write_bytes("mods", "conflicts.log", (const unsigned char *)"MARK", 4) != NX_MOD_OK,
@@ -100,6 +119,14 @@ int main(void)
               !nx_save_open((nx_fn)open_real, "save/slot3.sav", "rb", 0x40) &&
               nx_save_open((nx_fn)open_nothing, "save/slot3.sav", "wb", 0x40) == stdout && SetCurrentDirectoryW(dir),
           "a save that the game cannot name");
+    static const char plan[] = "map = x\nseconds = 600\n";
+    for (int tool = 0; tool < 2; ++tool) {
+        SetEnvironmentVariableW(L"NEXTURAL_RUN", tool ? L"1-1" : NULL);
+        check(nx_file_write("mods/test_run.txt", plan, sizeof plan - 1, 0), "a plan");
+        nx_test_run_open();
+        check(ctx.test_run == tool && GetFileAttributesA("mods/test_run.txt") == INVALID_FILE_ATTRIBUTES,
+              "a plan for a test run counts only when a tool has started the game");
+    }
     char settings[16];
     check(!nx_settings_text(settings, sizeof settings) && !*settings, "settings that are not there");
     f = fopen("settings.conf", "wb");

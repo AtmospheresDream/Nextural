@@ -7,14 +7,31 @@ shift
 [ -d "$GAME" ] && GAME=$GAME/Zortch.exe
 [ -f "$GAME" ] || { echo "There is no Zortch.exe in ${GAME%/*}. Give the folder the game is installed in." >&2; exit 2; }
 FOLDER=$(realpath "$(dirname "$GAME")")
+TEMP=$(realpath /tmp)
 if [ "${FOEHN_FENCE:-}" != off ]; then
 	case $HERE/ in
-	"$FOLDER"/* | /tmp/*)
-		echo "Foehn lies in $HERE, where the game may write, so a mod could replace it. Move it out of the game's folder and out of /tmp and start it there." >&2
+	"$FOLDER"/* | "$TEMP"/*)
+		echo "Foehn lies in $HERE, where the game may write, so a mod could replace it. Unpack the download again outside the game's folder and outside /tmp and start it there." >&2
 		exit 2
 		;;
 	esac
 fi
+
+keep_safe() {
+	local entry kept=
+	while IFS= read -r entry; do
+		case $entry in
+		/*) case $(realpath -m -- "$entry")/ in "$FOLDER"/* | "$TEMP"/*) continue ;; esac ;;
+		*/* | '') continue ;;
+		*) [ "$1" != LD_LIBRARY_PATH ] || continue ;;
+		esac
+		kept=$kept${kept:+:}$entry
+	done < <(printf '%s\n' "${!1}" | tr "$2" '\n\n')
+	export "$1=$kept"
+}
+[ -z "${LD_LIBRARY_PATH:-}" ] || keep_safe LD_LIBRARY_PATH ':;'
+[ -z "${LD_PRELOAD:-}" ] || keep_safe LD_PRELOAD ': '
+[ -z "${LD_AUDIT:-}" ] || keep_safe LD_AUDIT ':'
 
 MISSING=0
 need() {

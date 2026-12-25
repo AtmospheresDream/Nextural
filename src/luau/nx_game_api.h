@@ -48,7 +48,7 @@ typedef struct nx_game_api {
     int (*set_next_map)(void *ctx, const char *name);
 
     int (*player_get)(void *ctx, nx_game_ent *out);
-    int (*player_give)(void *ctx, const char *kind);
+    int (*player_give)(void *ctx, const char *kind, nx_game_ent *out);
 
     int (*skill)(void *ctx, const char **name, int *id);
     double (*time)(void *ctx);

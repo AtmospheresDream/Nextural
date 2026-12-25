@@ -13,9 +13,10 @@ trap close_stage EXIT
 BAD=0
 for ((i = 0; i < ROUNDS; i++)); do
 	start_game "$COPY/Zortch.exe" "$OUT/$i.log"
-	until_world 60 'menu == 1 && page == 0' || { echo "FAIL: no menu"; exit 1; }
-	when="while the title loads"
-	if ((i % 2)); then
+	when="as the title appears"
+	((i % 4)) && when="at the title"
+	until_world 60 "$((i % 4)) == 0 || (menu == 1 && page == 0)" || { echo "FAIL: no menu"; exit 1; }
+	if ((i % 4 == 2)); then
 		when="after End Game"
 		press 640 428 'page == 6' && press 640 327 'menu == 0'
 		until_world 60 'menu == 0 && game == 0 && map == "e1m1" && tick > 60'
@@ -26,10 +27,19 @@ for ((i = 0; i < ROUNDS; i++)); do
 		until_world 60 'menu == 1 && page == 0 && substr(map, 1, 4) == "menu" && health > 0'
 	fi
 	sleep 0.$((RANDOM % 10))
+	if ((i % 4 == 3)); then
+		when="with Exit in the menu"
+		for ((k = 0; k < 3; k++)); do
+			click 640 795
+			sleep 1
+			kill -0 "$FPID" 2>/dev/null || break
+		done
+		((k < 3)) || MISSED=$((${MISSED:-0} + 1))
+	fi
 	stop_game
 	[ $CODE = 0 ] && { grep -aq "outlived" "$OUT/$i.log" && LATE=$((${LATE:-0} + 1)); continue; }
 	BAD=$((BAD + 1))
 	echo "      $when: exit status $CODE, $(grep -a "unhandled exception" "$OUT/$i.log")"
 done
-result $BAD "$BAD of $ROUNDS closes ended with an error, in ${LATE:-0} a thread was stopped quietly"
+result $BAD "$BAD of $ROUNDS closes ended with an error, in ${LATE:-0} a thread was stopped quietly, ${MISSED:-0} clicks on Exit did not arrive"
 exit $FAILED

@@ -288,7 +288,7 @@ static void begin(nx_regs *r)
     end_level("load");
     nx_engine_map_reset();
     nx_images_release();
-    nx_pictures_reset();
+    nx_room_reset();
     void *map = (void *)(uintptr_t)nx_addr_of("map.name");
     nx_gstr_read(map, name, sizeof name);
     if (nx_floor_enter(name, sizeof name))
@@ -491,8 +491,8 @@ static int slot_number(game_string *str)
 
 static int can_write(const char *path)
 {
-    int had = nx_file_stamp(path) != 0, ok = nx_file_write(path, "", 0, 1) && nx_save_reachable(path);
-    if (!had)
+    int missing = nx_file_missing(path), ok = nx_file_write(path, "", 0, 1) && nx_save_reachable(path);
+    if (missing)
         nx_file_io.remove_file(NULL, path);
     return ok;
 }
@@ -629,25 +629,42 @@ static void *save_open(const char *path, const char *mode, int share)
 }
 #endif
 
+enum { MAP_FAULTS_MAX = 100 };
+uint64_t nx_map_check_us = 1000000;
+
+typedef struct {
+    const nx_mod_record *mod;
+    uint64_t end;
+    unsigned faults;
+    int late;
+} map_look;
+
 static int has_file(void *ctx, const char *path)
 {
-    (void)ctx;
-    return nx_vfs_resolve(nx.index, path, strlen(path), -1) || (nx_base_file(NULL, path) & NX_MOD_BASE_FILE);
+    map_look *look = ctx;
+    look->late |= nx_luau_clock_us() >= look->end;
+    return look->late || look->faults >= MAP_FAULTS_MAX || nx_vfs_resolve(nx.index, path, strlen(path), -1) ||
+           (nx_base_file(NULL, path) & NX_MOD_BASE_FILE);
 }
 
 static void map_fault(void *ctx, nx_mod_map_state state, const char *text)
 {
-    const nx_mod_record *m = ctx;
+    map_look *look = ctx;
     (void)state;
-    nx_log("%s: %s", m->folder, text);
-    nx_warn(m->slot, "%s", text);
+    nx_log("%s: %s", look->mod->folder, text);
+    nx_warn(look->mod->slot, "%s", text);
+    if (++look->faults == MAP_FAULTS_MAX)
+        nx_log("%s: more faults of its maps are not listed here, nextural-check names all of them", look->mod->folder);
 }
 
 void nx_check_maps(void)
 {
+    map_look look = {NULL, nx_luau_clock_us() + nx_map_check_us, 0, 0};
     for (size_t i = 0; i < nx.set.enabled_count; ++i) {
         nx_mod_record *m = nx_slot((int)i);
-        for (size_t j = 0; m->enabled && j < m->manifest.map_count; ++j) {
+        look.mod = m;
+        look.faults = 0;
+        for (size_t j = 0; m->enabled && j < m->manifest.map_count && look.faults < MAP_FAULTS_MAX; ++j) {
             const nx_mod_map *map = &m->manifest.maps[j];
             unsigned char *surf = NULL;
             size_t len = 0;
@@ -657,8 +674,12 @@ void nx_check_maps(void)
                 continue;
             int n = snprintf(path, sizeof path, "custom/map_%s__%s/map.surf", m->folder, map->id);
             nx_asset_read(path, (size_t)n, &surf, &len);
-            nx_mod_map_check(map, m->folder, surf, len, has_file, map_fault, m);
+            nx_mod_map_check(map, m->folder, surf, len, has_file, map_fault, &look);
             free(surf);
+            if (look.late) {
+                nx_log("%s: looking for missing files of maps takes long, so the rest is not looked for", m->folder);
+                return;
+            }
         }
     }
 }

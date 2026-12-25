@@ -12,7 +12,7 @@ enum { PRESENT = 1, ALIVE = 2, PAUSED = 4, FINISHED = 8, FIRING = 16 };
 enum { STILL = 1, UP = 2, HELD = 59, SETS = 24, SLOTS = 16, AGAIN = 30, STRAY = 1000 };
 enum { WAITING = SETS * NX_NET_PEERS_MAX, PAST = 1024, REPEATS = 4 };
 enum { FALLEN = 52, LAID = 40 };
-enum { RIDES = 12, RIDES_MS = 1000 };
+enum { RIDES = 12, PASSED_MS = 1000, OWN = 50, MOST = 90 };
 enum { AWAY = 1 << 28, SILENT = 1 << 29, SAY_MS = 12000 };
 #define LIFT "xVator"
 #define BODY "xFemBrute"
@@ -22,10 +22,10 @@ enum { AWAY = 1 << 28, SILENT = 1 << 29, SAY_MS = 12000 };
 typedef struct {
     float pos[3], shown[3], yaw, stride;
     unsigned flags, load, hp;
-    uint64_t heard, spoke, rode;
+    uint64_t heard, spoke, passing;
     uint32_t mood;
     nx_game_ent body;
-    int ready, awake, told, fresh, fell, rides;
+    int ready, awake, fresh, turn, fell, rides, passed;
 } person;
 
 typedef struct {
@@ -47,16 +47,20 @@ typedef struct {
     float start[3];
     unsigned at;
     int from;
+    uint8_t met;
+    char by[NX_NET_PEER_NAME_MAX + 1];
 } use;
 
-static use waiting[WAITING], done[SLOTS], past[PAST];
-static int npast, arrived;
+static use waiting[WAITING], done[SLOTS], past[PAST + 1];
+static int npast, arrived, repeated;
 static struct {
     nx_game_ent door;
     unsigned until;
     int up;
 } followed[SLOTS];
 static int nwaiting, relaying;
+static char presser[NX_NET_PEER_NAME_MAX + 1];
+static unsigned pressed_at;
 static unsigned done_at, uses[NX_NET_PEERS_MAX + 1];
 static person people[NX_NET_PEERS_MAX + 1];
 static beast herd[HERD];
@@ -99,9 +103,9 @@ static int listed(const char *kind, const char *const *list, size_t n)
     return 0;
 }
 
-static int ordinary(const char *kind) { return listed(kind, monsters, NX_COUNT(monsters)); }
+int nx_coop_ordinary(const char *kind) { return listed(kind, monsters, NX_COUNT(monsters)); }
 static int boss(const char *kind) { return listed(kind, bosses, NX_COUNT(bosses)); }
-static int monster(const char *kind) { return ordinary(kind) || boss(kind); }
+static int monster(const char *kind) { return nx_coop_ordinary(kind) || boss(kind); }
 
 static int lever(const char *kind) { return listed(kind, levers, NX_COUNT(levers)); }
 static int item(const char *kind) { return listed(kind, items, NX_COUNT(items)); }
@@ -198,7 +202,7 @@ void nx_coop_round(void)
 {
     for (int i = 1; i <= NX_NET_PEERS_MAX; ++i) {
         people[i].body.gen = 0;
-        people[i].ready = people[i].told = people[i].fresh = 0;
+        people[i].ready = people[i].fresh = 0;
     }
     memset(herd, 0, sizeof herd);
     ++loads;
@@ -246,8 +250,10 @@ static void hear(int id, const double pos[3], uint32_t word)
     if (!here(id) || p->load != load || apart(p->pos, p->shown) > 512 * 512)
         memcpy(p->shown, p->pos, sizeof p->shown);
     if (p->load != load || !(p->flags & PRESENT)) {
-        p->ready = p->told = 0;
+        p->ready = 0;
         p->fresh = npast;
+        for (int i = 0; i < npast; ++i)
+            past[i].met &= (uint8_t)~(1u << (id - 1));
         for (int i = 0; i < HERD; ++i)
             herd[i].met &= (uint8_t)~(1u << (id - 1));
     }
@@ -493,6 +499,17 @@ static void share_beasts(void)
     }
 }
 
+static int room(int to, int from)
+{
+    person *p = &people[from];
+    uint64_t now = nx_net_now_ms();
+    if (now - p->passing >= PASSED_MS) {
+        p->passing = now;
+        p->rides = p->passed = 0;
+    }
+    return nx_net_spare(net, wire, to, (unsigned)(OWN + (p->passed < MOST - OWN ? p->passed : MOST - OWN)));
+}
+
 static int send_use(int to, const char *kind, const float start[3])
 {
     nx_net_value v[3] = {{0}};
@@ -504,9 +521,25 @@ static int send_use(int to, const char *kind, const float start[3])
     return nx_net_send(net, wire, to, USE, v, 3);
 }
 
-static int knows(int id, int i)
+static int turns(int lane, int last) { return (lane - last + NX_NET_PEERS_MAX) % (NX_NET_PEERS_MAX + 1); }
+
+static int lane(int id, int i) { return i < people[id].fresh ? 0 : past[i].from; }
+
+static int next_use(int id)
 {
-    return people[id].told > i || (past[i].from == id && i >= people[id].fresh);
+    int best = -1, last = people[id].turn;
+    unsigned full = 0;
+    for (int i = 0; i < npast; ++i) {
+        int from = lane(id, i);
+        if (past[i].met >> (id - 1) & 1 || full >> from & 1 ||
+            (best >= 0 && turns(from, last) >= turns(lane(id, best), last)))
+            continue;
+        if (room(id, from ? from : me()))
+            best = i;
+        else
+            full |= 1u << from;
+    }
+    return best;
 }
 
 static void introduce(int id)
@@ -543,10 +576,12 @@ static void introduce(int id)
     } else if (!p->ready) {
         nx_net_value r[2] = {{.num = p->load}, {.num = round_id}};
         p->ready = nx_net_send(net, wire, id, READY, r, 2);
-    } else if (p->told < npast) {
-        const use *u = &past[p->told];
-        if (knows(id, p->told) || send_use(id, u->kind, u->start))
-            ++p->told;
+    } else {
+        int i = next_use(id);
+        if (i >= 0 && send_use(id, past[i].kind, past[i].start)) {
+            past[i].met |= bit;
+            p->turn = lane(id, i);
+        }
     }
 }
 
@@ -677,39 +712,39 @@ static void note(const char *kind, const float start[3])
 static void forget(int i)
 {
     memmove(&past[i], &past[i + 1], (size_t)(--npast - i) * sizeof *past);
-    for (int id = 0; id <= NX_NET_PEERS_MAX; ++id) {
-        people[id].told -= people[id].told > i;
+    for (int id = 0; id <= NX_NET_PEERS_MAX; ++id)
         people[id].fresh -= people[id].fresh > i;
-    }
-}
-
-static int half_known(int a, int b)
-{
-    for (int id = 2; id <= NX_NET_PEERS_MAX; ++id)
-        if ((people[id].flags & PRESENT) && knows(id, a) != knows(id, b))
-            return 1;
-    return 0;
 }
 
 static int remember(int from, const char *kind, const float start[3])
 {
-    int same[REPEATS], n = 0;
-    for (int i = 0; i < npast && n < REPEATS; ++i)
-        if (!strcmp(past[i].kind, kind) && apart(past[i].start, start) < 1)
-            same[n++] = i;
-    for (int i = 0; n == REPEATS && i < REPEATS - 1; ++i)
-        if (!half_known(same[i], same[i + 1])) {
-            forget(same[i + 1]);
-            forget(same[i]);
-            break;
-        }
-    if (npast == PAST)
-        return 0;
+    int most = npast < PAST / 2 ? REPEATS : 2;
     use *u = &past[npast++];
     strcpy(u->kind, kind);
     memcpy(u->start, start, sizeof u->start);
     u->from = from;
-    return 1;
+    u->met = (uint8_t)(1u << (from - 1));
+    for (;;) {
+        int same[REPEATS + 1], n = 0, first = 0, second = 1, keep;
+        for (int i = 0; i < npast && n <= REPEATS; ++i)
+            if (!strcmp(past[i].kind, kind) && apart(past[i].start, start) < 1)
+                same[n++] = i;
+        if (n <= most)
+            break;
+        for (int i = 0, found = 0; i < n && !found; ++i)
+            for (int j = i + 1; j < n && !found; ++j)
+                if (past[same[i]].from == past[same[j]].from)
+                    first = i, second = j, found = 1;
+        for (keep = n - 1; keep == first || keep == second;)
+            --keep;
+        past[same[keep]].met ^= past[same[first]].met ^ past[same[second]].met;
+        forget(same[second]);
+        forget(same[first]);
+    }
+    if (npast <= PAST)
+        return 1;
+    --npast;
+    return 0;
 }
 
 static void tell_use(int from, const char *kind, const float start[3])
@@ -718,8 +753,10 @@ static void tell_use(int from, const char *kind, const float start[3])
         send_use(NX_NET_HOST_ID, kind, start);
     else if (!strcmp(kind, "xTrigMulti") || !remember(from, kind, start))
         for (int id = 2; id <= NX_NET_PEERS_MAX; ++id)
-            if (id != from && people[id].ready && here(id))
+            if (id != from && people[id].ready && here(id) && room(id, from))
                 send_use(id, kind, start);
+    if (nx_net_is_host(net))
+        ++people[from].passed;
 }
 
 static void on_use(const nx_used *u)
@@ -739,21 +776,32 @@ static int shared(const nx_actor *a)
     return !item(a->kind) || (nx_engine_param(a->ent, param) && strstr(param, "key"));
 }
 
+static const char *name_of(int id)
+{
+    static nx_net_peer list[NX_NET_PEERS_MAX];
+    int n = nx_net_peers(net, list, NX_NET_PEERS_MAX);
+    for (int i = 0; i < n; ++i)
+        if (list[i].id == id)
+            return list[i].name;
+    return "Player";
+}
+
 static void hear_use(int from, const nx_net_value *v)
 {
     use *u = &waiting[nwaiting];
-    int queued = 0;
+    int queued = 0, most = nx_net_is_host(net) ? SETS : WAITING;
     nx_actor twin;
     if ((unsigned)v[2].num != round_id || !v[1].len || v[1].len > NX_NET_KIND_MAX || nwaiting == WAITING ||
-        ++uses[from] > SETS)
+        ++uses[from] > (unsigned)most)
         return;
     for (int i = 0; i < nwaiting; ++i)
         queued += waiting[i].from == from;
-    if (queued >= SETS)
+    if (queued >= most)
         return;
     memcpy(u->kind, v[1].str, v[1].len);
     u->kind[v[1].len] = 0;
     u->from = from;
+    u->by[0] = 0;
     for (int i = 0; i < 3; ++i)
         u->start[i] = (float)v[0].vec[i];
     if (!usable(u->kind))
@@ -762,6 +810,7 @@ static void hear_use(int from, const nx_net_value *v)
         if (!nx.ctx->in_level || !find_twin(usable, u->kind, u->start, &twin) || !shared(&twin))
             return;
         memcpy(u->start, twin.start, sizeof u->start);
+        snprintf(u->by, sizeof u->by, "%s", name_of(from));
         tell_use(from, u->kind, u->start);
     }
     ++nwaiting;
@@ -774,8 +823,13 @@ static void repeat_uses(void)
         memset(uses, 0, sizeof uses);
     if (!nwaiting || !local_player(&self))
         return;
-    use u = waiting[0];
-    memmove(waiting, waiting + 1, (size_t)--nwaiting * sizeof *waiting);
+    int next = 0;
+    for (int i = 1; i < nwaiting; ++i)
+        if (turns(waiting[i].from, repeated) < turns(waiting[next].from, repeated))
+            next = i;
+    use u = waiting[next];
+    repeated = u.from;
+    memmove(&waiting[next], &waiting[next + 1], (size_t)(--nwaiting - next) * sizeof *waiting);
     if (!find_twin(usable, u.kind, u.start, &twin) || !shared(&twin))
         return;
     note(u.kind, u.start);
@@ -783,8 +837,11 @@ static void repeat_uses(void)
     if (item(u.kind)) {
         memcpy(twin.pos, self.pos, sizeof twin.pos);
         nx_engine_actor_set(&twin, NX_ACTOR_POS);
-    } else
+    } else {
+        strcpy(presser, finish && !*finish ? u.by : "");
+        pressed_at = clock_ticks;
         nx_engine_use(twin.ent, self.ent.index);
+    }
     relaying = 0;
 }
 
@@ -867,15 +924,11 @@ static void let_go(int all)
 static void pass_ride(int from, const nx_net_value *v)
 {
     person *p = &people[from];
-    uint64_t now = nx_net_now_ms();
-    if (now - p->rode >= RIDES_MS) {
-        p->rode = now;
-        p->rides = 0;
-    }
-    for (int id = 2; p->rides < RIDES && id <= NX_NET_PEERS_MAX; ++id)
-        if (id != from && here(id))
+    for (int id = 2; id <= NX_NET_PEERS_MAX; ++id)
+        if (id != from && here(id) && room(id, from) && p->rides < RIDES)
             nx_net_send(net, wire, id, RIDE, v, 4);
     ++p->rides;
+    ++p->passed;
 }
 
 static void hear_ride(int from, const nx_net_value *v)
@@ -908,6 +961,17 @@ static void hear_ride(int from, const nx_net_value *v)
     nx_engine_lift(twin.ent, &l, 1);
 }
 
+static void ended_by(const char *name)
+{
+    char line[NX_NET_PEER_NAME_MAX + 32];
+    snprintf(line, sizeof line, "%s ended the level.", name);
+    presser[0] = 0;
+    if (!nx_net_is_host(net))
+        return;
+    nx_log("%s", line);
+    nx_coop_say(line);
+}
+
 void nx_coop_message(int from, int msg, const nx_net_value *v, int n)
 {
     int host = nx_net_is_host(net);
@@ -930,9 +994,10 @@ void nx_coop_message(int from, int msg, const nx_net_value *v, int n)
         enter_round((unsigned)v[1].num);
         ready_at = clock_ticks ? clock_ticks : 1;
     } else if (msg == ENDED && (unsigned)v[1].num == round_id && finish && !*finish && idle <= 20 &&
-               here(from) && (v[0].num == 1 || v[0].num == 3 || v[0].num == 5))
+               here(from) && (v[0].num == 1 || v[0].num == 3 || v[0].num == 5)) {
         *finish = (int32_t)v[0].num;
-    else if (msg == USE && (host || from == NX_NET_HOST_ID))
+        ended_by(name_of(from));
+    } else if (msg == USE && (host || from == NX_NET_HOST_ID))
         hear_use(from, v);
     else if (msg == RIDE && (host || from == NX_NET_HOST_ID))
         hear_ride(from, v);
@@ -1000,7 +1065,7 @@ static void follow_beast(beast *b, int id, int frozen)
     }
     if (!b->ent.gen) {
         float ori[3] = {yaw_of(b->word) * 57.2957795f, 0, 0};
-        if (!ready_at || ++b->missing < 30 || b->made > 2 || !ordinary(b->kind) || created >= CREATED_MAX ||
+        if (!ready_at || ++b->missing < 30 || b->made > 2 || !nx_coop_ordinary(b->kind) || created >= CREATED_MAX ||
             created_at == clock_ticks)
             return;
         b->missing = 0;
@@ -1064,10 +1129,11 @@ void nx_coop_frame(nx_net *session, int tick, int same_map)
     if (tick && fire && *fire)
         fired_at = nx_net_now_ms();
     if (same_map && finish && *finish != level_end) {
+        if (*finish && presser[0] && clock_ticks - pressed_at < 3)
+            ended_by(presser);
         nx_net_value ending[2] = {{.num = *finish & 255}, {.num = round_id}};
-        level_end = *finish;
-        if (level_end)
-            nx_net_send(net, wire, host ? NX_NET_TO_ALL : NX_NET_HOST_ID, ENDED, ending, 2);
+        if (!*finish || nx_net_send(net, wire, host ? NX_NET_TO_ALL : NX_NET_HOST_ID, ENDED, ending, 2))
+            level_end = *finish;
     }
     share_people(same_map);
     if (!tick || !same_map)
@@ -1103,16 +1169,6 @@ void nx_coop_frame(nx_net *session, int tick, int same_map)
             if (herd[i].used)
                 follow_beast(&herd[i], i, frozen);
     }
-}
-
-static const char *name_of(int id)
-{
-    static nx_net_peer list[NX_NET_PEERS_MAX];
-    int n = nx_net_peers(net, list, NX_NET_PEERS_MAX);
-    for (int i = 0; i < n; ++i)
-        if (list[i].id == id)
-            return list[i].name;
-    return "Player";
 }
 
 static void say(float x, float y, float size, uint32_t color, int align, const char *text)

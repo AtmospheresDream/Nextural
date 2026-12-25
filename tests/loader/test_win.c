@@ -285,12 +285,22 @@ static const scen g_scen[] = {
      BLK " lock=10 " MOD_NO_LUAU " " FAKE_MOD, "luau: init failed|luau: hook map.load_begin removed"},
     {"unknown build", "wsteam_t.dll", "Z", "nxtest_enabled", 0, 0, "vanilla",
      FWD " lock=00 " VAN " " FAKE_ALL, "unknown game build"},
-    {"log cannot be written", "wsteam_t.dll", "A", "nxtest_enabled,loader.log/", 0, 0, NULL,
-     FWD " lock=00 " MENU_SAVES " " FAKE_ALL, ""},
+    {"empty folder for a log", "wsteam_t.dll", "A", "nxtest_enabled,loader.log/", 0, 0, "modded",
+     BLK " lock=10 " MOD " " FAKE_MOD, "start-up complete at first menu frame"},
+    {"full folder for a log", "wsteam_t.dll", "A", "nxtest_enabled,loader.log/,loader.log/x", 0, 0, NULL,
+     BLK " lock=10 " MOD " " FAKE_MOD, ""},
     {"lock cannot be written", "wsteam_t.dll", "A", "nxtest_enabled,nxtest_lock_fail", 0, 0, "menu-only",
-     FWD " lock=11 " MENU_SAVES " " FAKE_ALL, "notice: " NX_MSG_READ_ONLY "|could not write mods/startup.lock"},
+     FWD " lock=11 " MENU_SAVES " " FAKE_ALL, "notice: " NX_MSG_LOCK_STAYS "|could not write mods/startup.lock"},
+    {"empty folder for a lock", "wsteam_t.dll", "A", "nxtest_enabled,startup.lock/", 0, 0, "modded",
+     BLK " lock=10 " MOD " " FAKE_MOD, "start-up complete at first menu frame"},
+    {"full folder for a lock", "wsteam_t.dll", "A", "nxtest_enabled,startup.lock/,startup.lock/x", 0, 0, "menu-only",
+     FWD " lock=11 " MENU_SAVES " " FAKE_ALL, "notice: " NX_MSG_LOCK_STAYS "|could not delete mods/startup.lock"},
     {"discovery fails", "wsteam_t.dll", "A", "nxtest_enabled,nxtest_mods_fail", 0, 0, "vanilla",
      FWD " lock=00 " VAN " " FAKE_ALL, "mods: init failed|mode vanilla: loader error"},
+    {"full folders for every log", "wsteam_t.dll", "A",
+     "nxtest_enabled,loader.log/,loader.log/x,loader-2.log/,loader-2.log/x,loader-3.log/,loader-3.log/x,"
+     "loader-4.log/,loader-4.log/x", 0, 0, NULL,
+     FWD " lock=00 " MENU_SAVES " " FAKE_ALL, ""},
 };
 
 static void path(char *out, const char *rel)
@@ -442,7 +452,7 @@ static const char *last_mode(char *log)
 
 static void run_scen(const scen *s)
 {
-    static const char *const scrub[] = {"mods\\loader.log", "mods\\startup.lock", "mods\\nxtest_enabled",
+    static const char *const scrub[] = {"mods\\loader.log", "mods\\loader-2.log", "mods\\startup.lock", "mods\\nxtest_enabled",
                                         "mods\\nxtest_mods_fail", "mods\\nxtest_menu_fail",
                                         "mods\\nxtest_luau_fail", "mods\\nxtest_lock_fail", "fake_orig.log", "child.out",
                                         "nxtest_exe.bin"};
@@ -456,7 +466,9 @@ static void run_scen(const scen *s)
     int ok = 1;
     for (i = 0; i < sizeof scrub / sizeof scrub[0]; i++)
         del(scrub[i]);
+    RemoveDirectoryA("mods\\loader.log\\x");
     RemoveDirectoryA("mods\\loader.log");
+    RemoveDirectoryA("mods\\startup.lock\\x");
     RemoveDirectoryA("mods\\startup.lock");
     CreateDirectoryA("mods", NULL);
     snprintf(flags, sizeof flags, "%s", s->flags);

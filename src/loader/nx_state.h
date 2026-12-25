@@ -15,6 +15,7 @@
 #define NX_COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define NX_EPISODE_FILE "nxep.script"
 #define NX_FILE_UNUSED 2
+#define NX_FILE_FULL 3
 typedef struct nx_runtime {
     nx_ctx *ctx;
     char directory[4096];
@@ -130,10 +131,11 @@ int nx_file_missing(const char *path);
 int nx_loose_writable(const char *path);
 int nx_save_reachable(const char *path);
 int nx_slot_path(int slot, char out[241]);
-void nx_pictures_reset(void);
-extern uint64_t nx_start_check_us;
-int nx_picture_fits(const char *path, uint64_t bytes);
-int nx_picture_room(const char *path, uint64_t bytes, int lasts);
+void nx_room_reset(void);
+extern uint64_t nx_start_check_us, nx_map_check_us;
+uint64_t nx_room_needed(const char *path, const unsigned char *data, size_t len);
+int nx_room_for(const char *path, uint64_t bytes);
+int nx_room_take(const char *path, uint64_t bytes, int lasts);
 int nx_archive_read(const char *path, unsigned char **buf, size_t *len);
 #ifdef _WIN32
 void nx_test_run_open(void);

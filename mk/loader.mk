@@ -134,9 +134,9 @@ test-loader-foehn: $(LOADER_W32)/wsteam.dll
 	    grep -qE "[(\"]$$name[)\",]" foehn/src/*.cpp foehn/src/*.inc || missing="$$missing $$name"; done < $(BUILD)/loader-imports.txt; \
 	    [ -z "$$missing" ] || { echo "Foehn does not have what the loader calls:$$missing"; exit 1; }
 
-$(LOADER_W32)/links.exe: tests/loader/links.c $(LOADER_W32)/rel/mod_files.o $$(LOADER_LANES) $(WIN32_OBJS_COMMON) \
+$(LOADER_W32)/links.exe: tests/loader/links.c $(LOADER_W32)/rel/mod_files.o $(LOADER_W32)/rel/mod_testrun.o $$(LOADER_LANES) $(WIN32_OBJS_COMMON) \
 		$$(LOADER_FEATURE_HEADERS) $$(RUST_WIN32_LIB)
-	$(WIN32_CC) $(CFLAGS_LOADER_W32) $(LDFLAGS_LOADER_W32) -o $@ $< $(LOADER_W32)/rel/mod_files.o \
+	$(WIN32_CC) $(CFLAGS_LOADER_W32) $(LDFLAGS_LOADER_W32) -o $@ $< $(LOADER_W32)/rel/mod_files.o $(LOADER_W32)/rel/mod_testrun.o \
 	    -Wl,--start-group $(MODS_WIN32) $(DATA_WIN32) $(DATA_WIN32_OBJ) $(BUILD)/win32/libnxvfs.a $(WIN32_OBJS_COMMON) \
 	    $(RUST_WIN32_LDLIBS) -Wl,--end-group
 
@@ -145,14 +145,16 @@ test-loader-wine: test-loader-links
 test-loader-links: $(LOADER_W32)/links.exe
 	@set -e; mkdir -p $(BUILD)/loader-links; d=$$(mktemp -d "$(abspath $(BUILD))/loader-links/XXXXXX"); cd "$$d"; \
 	    mkdir -p outside Игры/save Игры/mods/evil Игры/modsaves/evil/ember Игры/mods/folder Игры/mods/nowhere; \
-	    printf ORIGINAL | tee outside/victim.txt outside/store.dat Игры/mods/evil/target.txt > Игры/save/slot1.sav; \
+	    printf ORIGINAL | tee outside/victim.txt outside/store.dat outside/hard.txt outside/slot5.sav outside/slot6.sav Игры/mods/evil/target.txt > Игры/save/slot1.sav; \
 	    cd Игры/mods; \
 	    ln -s ../../../outside/victim.txt evil/log.txt; ln -s log.txt evil/chain.txt; \
 	    ln -s ../../../outside/made.txt evil/dangling.txt; ln -s ../../../outside/victim.txt evil/upper.TXT; \
 	    ln -s target.txt evil/inside.txt; ln -s ../../../outside folder/save; ln -s ../../../outside/made nowhere/save; \
 	    ln -s ../../outside whole; ln -s ../../outside/victim.txt bans.txt; ln -s ../../outside/victim.txt conflicts.log; \
 	    ln -s ../../../save/slot1.sav ../modsaves/evil/ember/slot1.sav; \
-	    ln -s ../../../../outside/made.txt ../modsaves/evil/ember/slot2.sav; cd ..; \
+	    ln -s ../../../../outside/made.txt ../modsaves/evil/ember/slot2.sav; \
+	    ln ../../outside/hard.txt evil/hard.txt; \
+	    ln ../../outside/slot5.sav ../modsaves/evil/ember/slot5.sav; ln ../../outside/slot6.sav ../modsaves/evil/ember/slot6.sav; cd ..; \
 	    env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID -u DISPLAY -u WAYLAND_DISPLAY LC_ALL=C.UTF-8 WINEDEBUG=-all \
 	    WINEPREFIX=$(abspath $(BUILD)/loader-links/prefix) WINEDLLOVERRIDES="mscoree,mshtml=" \
 	    timeout 300 nice -n 10 $(WINE) $(abspath $(LOADER_W32)/links.exe)
@@ -169,6 +171,19 @@ test-loader-wine: $(LOADER_WIN32_OUT)
 		-u WAYLAND_DISPLAY WINEPREFIX=$(abspath $(BUILD)/loader-wine/prefix) WINEDEBUG=-all \
 		WINEDLLOVERRIDES="mscoree,mshtml=" \
 		timeout 300 nice -n 10 $(WINE) loader_test.exe && \
+	rm -rf mods && mkdir mods outside && touch mods/nxtest_enabled && ln -s ../outside mods/startup.lock && \
+	printf ORIGINAL > victim && ln -s ../victim mods/loader.log && ln -s ../made mods/loader-2.log && \
+	env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID -u DISPLAY -u WAYLAND_DISPLAY \
+	    WINEPREFIX=$(abspath $(BUILD)/loader-wine/prefix) WINEDEBUG=-all \
+	    timeout 90 nice -n 10 $(WINE) loader_test.exe child wsteam_t.dll A && \
+	test -d outside && test -L mods/startup.lock && grep "notice: .*startup.lock is in the way" mods/loader-3.log && \
+	test "$$(cat victim)" = ORIGINAL && test ! -e made && test -L mods/loader.log && test -L mods/loader-2.log && \
+	mv mods lock-fixture && mkdir -p elsewhere/startup.lock && touch elsewhere/nxtest_enabled && \
+	printf ORIGINAL | tee elsewhere/loader.log > /dev/null && ln -s elsewhere mods && \
+	env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID -u DISPLAY -u WAYLAND_DISPLAY \
+	    WINEPREFIX=$(abspath $(BUILD)/loader-wine/prefix) WINEDEBUG=-all \
+	    timeout 90 nice -n 10 $(WINE) loader_test.exe child wsteam_t.dll A && \
+	test "$$(cat elsewhere/loader.log)" = ORIGINAL && test "$$(ls elsewhere | xargs)" = "loader.log nxtest_enabled startup.lock" && \
 	mkdir feature-fixture && cd feature-fixture && \
 	env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID -u DISPLAY -u WAYLAND_DISPLAY \
 	    WINEPREFIX=$(abspath $(BUILD)/loader-wine/prefix) WINEDEBUG=-all \

@@ -442,6 +442,11 @@ int main(void)
     init_samples(s);
     for(size_t i=0;i<sizeof s/sizeof s[0];++i) sample_trials(&s[i]);
     assert(check("../a.png",NULL,0)==NX_CONTENT_E_PATH);
+    nx_content_time_left(0);
+    assert(check("a.png",s[0].bytes,s[0].len)==NX_CONTENT_E_LATE && check("a.ogg",s[1].bytes,s[1].len)==NX_CONTENT_E_LATE
+        && check("a.surf",s[5].bytes,s[5].len)==NX_CONTENT_E_LATE && check("a.zone",s[6].bytes,s[6].len)==NX_CONTENT_E_LATE);
+    nx_content_time_left(UINT64_MAX);
+    assert(!check("a.png",s[0].bytes,s[0].len) && !check("a.ogg",s[1].bytes,s[1].len));
     assert(check("archive.dat",NULL,0)==NX_CONTENT_E_PATH);
     assert(check("a.txt",NULL,1)==NX_CONTENT_E_ARG);
     assert(nx_content_check("a.script",8,NULL,0,"demo",NULL,NULL,NULL)==NX_CONTENT_E_ARG);

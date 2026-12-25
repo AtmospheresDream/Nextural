@@ -6,6 +6,7 @@
 #include <string.h>
 
 #define NX_CONTENT_PICTURES_MAX (UINT64_C(1) << 30)
+#define NX_CONTENT_SOUNDS_MAX (UINT64_C(512) << 20)
 
 #ifdef __cplusplus
 extern "C" {
@@ -43,7 +44,8 @@ typedef enum nx_content_err {
     NX_CONTENT_E_ZONE,
     NX_CONTENT_E_OUTSIDE,
     NX_CONTENT_E_BONES,
-    NX_CONTENT_E_DEBRIS
+    NX_CONTENT_E_DEBRIS,
+    NX_CONTENT_E_LATE
 } nx_content_err;
 
 typedef struct nx_content_script {
@@ -54,6 +56,7 @@ typedef struct nx_content_script {
 typedef void (*nx_content_log_fn)(void *ctx, uint64_t line, nx_content_err reason);
 
 const char *nx_content_strerror(nx_content_err err);
+void nx_content_time_left(uint64_t us);
 nx_content_err nx_content_check(const char *path, size_t path_len,
                                 const void *data, size_t len, const char *mod_id,
                                 nx_content_script *script,
@@ -67,6 +70,7 @@ nx_content_err nx_content_zone(void *data, size_t len, const void *meshes, size_
                                nx_content_log_fn log, void *ctx);
 nx_content_err nx_content_bones(const void *skeleton, size_t skeleton_len, const void *animation,
                                 size_t animation_len);
+uint64_t nx_content_sound(const void *sound, size_t len);
 void nx_content_script_free(nx_content_script *script);
 
 static inline uint64_t nx_content_picture(const unsigned char *png, size_t len)
@@ -76,7 +80,8 @@ static inline uint64_t nx_content_picture(const unsigned char *png, size_t len)
         return 0;
     for (int i = 0; i < 8; ++i)
         side[i / 4] = side[i / 4] << 8 | png[16 + i];
-    return side[0] > 8192 || side[1] > 8192 ? UINT64_MAX : side[0] * side[1] * 4;
+    uint64_t bytes = side[0] > 8192 || side[1] > 8192 ? UINT64_MAX : side[0] * side[1] * 4;
+    return bytes > len ? bytes : len;
 }
 
 #ifdef __cplusplus

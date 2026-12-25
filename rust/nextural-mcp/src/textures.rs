@@ -1,4 +1,5 @@
 use crate::image::{base64, png};
+use crate::workspace::read_plain;
 use nxmap::{Image, stock_files};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -9,6 +10,7 @@ const COLUMNS: usize = 8;
 const SIDE: usize = 128;
 const STRIP: usize = 14;
 const LETTER: usize = 6;
+const PICTURE_MAX: u64 = 128 << 20;
 const GLYPHS: [(char, [u8; 7]); 38] = [
     ('0', [14, 17, 19, 21, 25, 17, 14]),
     ('1', [4, 12, 4, 4, 4, 4, 14]),
@@ -131,7 +133,7 @@ pub fn sheet(job: &Value) -> Result<Value, String> {
     for path in words("files") {
         let path = Path::new(path);
         let name = path.file_stem().unwrap_or_default().to_string_lossy();
-        if let Some(image) = std::fs::read(path).ok().and_then(|d| Image::decode(&d)) {
+        if let Some(image) = read_plain(path, PICTURE_MAX).and_then(|d| Image::decode(&d)) {
             found.insert(name.to_ascii_lowercase(), image);
         }
     }

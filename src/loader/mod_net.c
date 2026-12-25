@@ -134,7 +134,9 @@ static int send_msg(void *ctx, int mod, int slot, int to, uint32_t peer, const n
 static void message(void *ctx, int mod, int slot, int from, const nx_net_value *v, int n)
 {
     if (mod == coop_wire) {
+        nx_luau_net_remote(nx.host, 1);
         nx_coop_message(from, slot, v, n);
+        nx_luau_net_remote(nx.host, 0);
         return;
     }
     mod = from_wire[mod];
@@ -625,7 +627,7 @@ static int entity(int mod, uint32_t index, uint32_t gen, unsigned fields, int ra
     if (!nx_net_is_host(session) || !nx.api.ent_kind || !entity_state(ent, fields, &value))
         return 0;
     kind = nx.api.ent_kind(nx.api.ctx, index);
-    if (!kind)
+    if (!kind || !nx_coop_ordinary(kind))
         return 0;
     for (id = 1; id <= NX_NET_ENTITIES_MAX; ++id)
         if (tracked[id].ent.gen == gen && gen && tracked[id].ent.index == index && tracked[id].mod == mod)
@@ -906,11 +908,13 @@ static void frame(nx_ctx *ctx, int tick)
     }
     if (!tick && pending_map[0])
         follow_map();
+    nx_luau_net_remote(nx.host, 1);
     if (tick)
         nx_replica_step(nx_session_state() == NX_NET_JOINED && !waiting_for_map &&
                         !strcmp(remote_map, nx.map));
     framed_at = nx_net_now_ms();
     coop_frame(tick);
+    nx_luau_net_remote(nx.host, 0);
     if (tick && seen_menu_tick)
         return;
     if (!tick)
@@ -927,7 +931,9 @@ void nx_session_idle(void)
         now - framed_at < 250 || now - idled_at < 16)
         return;
     idled_at = now;
+    nx_luau_net_remote(nx.host, 1);
     coop_frame(0);
+    nx_luau_net_remote(nx.host, 0);
     serve();
 }
 

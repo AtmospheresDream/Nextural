@@ -21,14 +21,20 @@ extern "C" {
 #define NX_LUAU_GAME_US 1u
 #define NX_LUAU_STALL_US 100000u
 #define NX_LUAU_HARD_STOP_US 2000000u
+#define NX_LUAU_LONG_GAP_US 20000u
+#define NX_LUAU_SAMPLE_US 10000u
+#define NX_LUAU_FREEZE_US 500000u
 #define NX_LUAU_HELD_GAP_US 1000000u
 #define NX_LUAU_HELD_US 5000000u
+#define NX_LUAU_THAW 20u
+#define NX_LUAU_STILL_FALL 4u
 #define NX_LUAU_STRIKES 3u
 #define NX_LUAU_ERRORS 50u
 #define NX_LUAU_WINDOW_US 10000000u
 #define NX_LUAU_API_CALLS 2000u
 #define NX_LUAU_SPAWNS 16u
 #define NX_LUAU_LIVE_SPAWNS 256u
+#define NX_LUAU_LIVE_SPAWNS_ALL 512u
 #define NX_LUAU_QUEUE_MAX 256u
 #define NX_LUAU_PATTERN_SUBJECT_MAX 4096u
 #define NX_LUAU_PATTERN_MAX 256u
@@ -110,6 +116,7 @@ typedef struct nx_luau_config {
     uint64_t session_seed;
     uint64_t hash_key;
     uint64_t (*clock_us)(void *ctx);
+    uint64_t (*thread_us)(void *ctx);
     void *clock_ctx;
 } nx_luau_config;
 

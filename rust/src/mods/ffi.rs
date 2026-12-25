@@ -659,8 +659,14 @@ pub extern "C" fn nx_mod_skins(surf: *const u8, len: usize, each: Log, ctx: Opaq
     let (Some(data), Some(each)) = (unsafe { crate::ffi::bytes(surf, len) }, each) else {
         return;
     };
+    const KEPT_ROWS: u32 = 8191;
     let mut skins = BTreeSet::new();
-    let _ = crate::content::elements(data, |_, attributes| {
+    let mut rows = 0u32;
+    let _ = crate::content::elements(data, |element, attributes| {
+        rows = rows.saturating_add((element == b"mesh").into());
+        if rows > KEPT_ROWS {
+            return;
+        }
         for (_, name) in attributes.iter().filter(|(key, _)| *key == b"skin") {
             skins.extend(CString::new(name.to_ascii_lowercase()));
         }
