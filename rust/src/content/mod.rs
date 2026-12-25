@@ -1,4 +1,5 @@
 mod binary;
+#[cfg(not(target_family = "wasm"))]
 mod ffi;
 mod inflate;
 mod map;
@@ -9,6 +10,7 @@ mod vorbis;
 mod xml;
 
 use crate::vfs;
+use core::ffi::CStr;
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -17,7 +19,7 @@ const VFS_FILE: u32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
-enum Error {
+pub(crate) enum Error {
     Ok = 0,
     Arg,
     Path,
@@ -66,12 +68,49 @@ fn in_time() -> Result {
 
 pub type Reason = &'static str;
 pub use binary::{Mesh, Path, TRIANGLES_MAX, VERTICES_MAX};
+pub(crate) use inflate::whole as inflated;
 pub use map::VIS_MAX;
 pub use xml::Attribute;
 
+const REASONS: &[&CStr] = &[
+    c"ok",
+    c"invalid argument",
+    c"invalid virtual path",
+    c"file too large",
+    c"the contents are of another kind than the ending says: save it again in that format",
+    c"the file is damaged or cut short",
+    c"the file has a header that the game does not read: save it again with common settings",
+    c"dimensions or coordinates out of range",
+    c"a sound needs 1 or 2 channels, 8000 to 192000 Hz and, as wav, whole numbers of 8, 16 or 24 bits",
+    c"invalid or excessive count",
+    c"unconfirmed format or command",
+    c"embedded NUL",
+    c"the text is not saved as UTF-8",
+    c"malformed XML",
+    c"forbidden XML declaration",
+    c"XML depth limit",
+    c"invalid script byte",
+    c"too many script lines",
+    c"script line too long",
+    c"unclosed quote",
+    c"malformed function block",
+    c"out of memory",
+    c"command not allowed",
+    c"invalid command arguments",
+    c"map not in the mod namespace",
+    c"mesh, triangle range or slot not in the mover mesh file",
+    c"16 bits per channel, which the game shows as white: save it with 8",
+    c"a surface starts below triangle 0, ends too high or shares triangles with another one",
+    c"over 512 vis boxes, or sandbox boxes that cover more than 16384 x 16384 units",
+    c"a name leads out of its folder with '..'",
+    c"the animation moves more bones than the skeleton has",
+    c"zonedebris boxes whose values are not plain numbers of together at most 1000",
+    c"the time for the check is used up",
+];
+
 impl Error {
     fn reason(self) -> Reason {
-        ffi::REASONS
+        REASONS
             .get(self as usize)
             .and_then(|r| r.to_str().ok())
             .unwrap_or("unknown content error")

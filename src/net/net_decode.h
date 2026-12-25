@@ -8,8 +8,9 @@
 
 #define NXN_MAGIC 0x545Au
 #define NXN_VERSION 1
-#define NXN_HANDSHAKE_VERSION 4
-#define NXN_TICKET_MAX 937
+#define NXN_HANDSHAKE_VERSION 5
+#define NXN_TICKET_MAX 730
+#define NXN_OPEN_LEN 45
 #define NXN_HDR 20
 #define NXN_TAG 8
 #define NXN_MIN 28
@@ -25,11 +26,12 @@ enum {
     NXN_T_DATA,
     NXN_T_ACK,
     NXN_T_PING,
-    NXN_T_BYE
+    NXN_T_BYE,
+    NXN_T_OPEN
 };
 
 enum { NXN_R_MSG = 0, NXN_R_SNAP, NXN_R_DELTA, NXN_R_VAR, NXN_R_RPC, NXN_R_SYS };
-enum { NXN_SYS_MAP = 0, NXN_SYS_JOIN, NXN_SYS_LEAVE };
+enum { NXN_SYS_MAP = 0, NXN_SYS_JOIN, NXN_SYS_LEAVE, NXN_SYS_PROOF };
 
 enum {
     NXN_REJ_FULL = 1,
@@ -39,6 +41,7 @@ enum {
     NXN_REJ_VERSION,
     NXN_REJ_BANNED,
     NXN_REJ_BUSY,
+    NXN_REJ_SIGNED,
     NXN_REJ_COUNT
 };
 
@@ -50,6 +53,7 @@ enum {
     NXN_BYE_BAD,
     NXN_BYE_HOST_LEFT,
     NXN_BYE_MAP,
+    NXN_BYE_ELSEWHERE,
     NXN_BYE_COUNT
 };
 
@@ -106,11 +110,13 @@ typedef struct nxn_challenge_p {
     uint32_t sid;
     const uint8_t *cookie;
     uint64_t host_id;
+    const uint8_t *pub;
 } nxn_challenge_p;
 
 typedef struct nxn_join_p {
     const uint8_t *cookie;
     const uint8_t *nonce;
+    const uint8_t *pub;
     const uint8_t *name;
     size_t name_len;
     const uint8_t *build;
@@ -119,6 +125,8 @@ typedef struct nxn_join_p {
     uint64_t steam_id;
     const uint8_t *ticket;
     size_t ticket_len;
+    const uint8_t *proof;
+    const uint8_t *signature;
 } nxn_join_p;
 
 typedef struct nxn_welcome_p {
@@ -176,6 +184,14 @@ typedef struct nxn_var_p {
     nx_net_var v;
 } nxn_var_p;
 
+typedef struct nxn_seat {
+    uint8_t nonce[16];
+    uint8_t pub[NX_NET_PUBLIC_LEN];
+    uint8_t cookie[16];
+    uint8_t proof[NX_NET_PROOF_LEN];
+    uint8_t signature[64];
+} nxn_seat;
+
 typedef struct nxn_sys_p {
     int sub;
     uint8_t epoch;
@@ -184,7 +200,13 @@ typedef struct nxn_sys_p {
     uint64_t seed;
     char map[NX_NET_MAP_MAX + 1];
     char name[NX_NET_PEER_NAME_MAX + 1];
+    const nxn_seat *seat;
 } nxn_sys_p;
+
+typedef struct nxn_open_p {
+    uint8_t nonce[16];
+    uint8_t heard;
+} nxn_open_p;
 
 static inline int nxn_fin(double d)
 {
@@ -260,6 +282,7 @@ static inline const uint8_t *nxn_rbytes(nxn_rd *r, size_t len)
 void nxn_tag(const uint8_t key[NX_NET_KEY_LEN], const uint8_t *buf, size_t len, uint8_t out[NXN_TAG]);
 int nxn_parse(const uint8_t key[NX_NET_KEY_LEN], const uint8_t *buf, size_t len, nxn_hdr *h);
 
+int nxn_dec_open(const uint8_t key[NX_NET_KEY_LEN], const uint8_t *buf, size_t len, nxn_open_p *out);
 int nxn_dec_hello(const nxn_hdr *h, size_t dgram_len, nxn_hello_p *out);
 int nxn_dec_challenge(const nxn_hdr *h, nxn_challenge_p *out);
 int nxn_dec_join(const nxn_hdr *h, nxn_join_p *out);
@@ -276,6 +299,11 @@ int nxn_dec_var(const uint8_t *body, size_t len, nxn_var_p *out);
 int nxn_dec_snap(const uint8_t *body, size_t len, nxn_snap_p *out);
 int nxn_dec_delta(const uint8_t *body, size_t len, nxn_delta_p *out);
 int nxn_dec_sys(int sub, const uint8_t *body, size_t len, nxn_sys_p *out);
+
+int nxo_public(const uint8_t seed[32], uint8_t out[NX_NET_PUBLIC_LEN]);
+int nxo_shared(const uint8_t seed[32], const uint8_t other[NX_NET_PUBLIC_LEN], uint8_t out[32]);
+int nxo_sign(const uint8_t seed[32], const uint8_t *message, size_t len, uint8_t signature[64]);
+int nxo_signed(const uint8_t *message, size_t len, const uint8_t signature[64], const uint8_t (*keys)[32], size_t count);
 
 int nxn_utf8_ok(const uint8_t *s, size_t len);
 int nxn_ident_ok(const char *s, size_t len, int fieldname);

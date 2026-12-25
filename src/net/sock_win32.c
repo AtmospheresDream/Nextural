@@ -9,6 +9,46 @@
 #define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR, 12)
 #endif
 
+#ifdef NX_ONLINE_TEST
+enum { ROUTE_HEAD = 6 };
+
+static uint16_t route(uint32_t *home)
+{
+    const char *text = getenv("NX_ROUTE");
+    char *at;
+    unsigned long port = text ? strtoul(text, &at, 10) : 0;
+    for (int i = 0; port && home && i < 4; ++i)
+        *home = *home << 8 | (uint32_t)strtoul(at + 1, &at, 10);
+    return (uint16_t)port;
+}
+
+static size_t wrap(uint32_t *ip, uint16_t *port, const void *buf, size_t len, uint8_t *out)
+{
+    uint16_t router = route(NULL);
+    if (!router)
+        return 0;
+    for (int i = 0; i < 4; ++i)
+        out[i] = (uint8_t)(*ip >> (24 - 8 * i));
+    memcpy(out + 4, port, 2);
+    memcpy(out + ROUTE_HEAD, buf, len);
+    *ip = 0x7f000001;
+    *port = router;
+    return len + ROUTE_HEAD;
+}
+
+static long unwrap(uint32_t *ip, uint16_t *port, const uint8_t *in, long len, void *buf, size_t cap)
+{
+    if (len < ROUTE_HEAD || (size_t)len - ROUTE_HEAD > cap)
+        return -2;
+    *ip = 0;
+    for (int i = 0; i < 4; ++i)
+        *ip = *ip << 8 | in[i];
+    memcpy(port, in + 4, 2);
+    memcpy(buf, in + ROUTE_HEAD, (size_t)len - ROUTE_HEAD);
+    return len - ROUTE_HEAD;
+}
+#endif
+
 int nxn_sock_open(nxn_sock *s, uint32_t ip, uint16_t port)
 {
     WSADATA wsa;
@@ -58,6 +98,14 @@ int nxn_sock_send(nxn_sock *s, uint32_t ip, uint16_t port, const void *buf, size
     struct sockaddr_in a;
     if (!s->open || len > NX_NET_DGRAM_MAX)
         return -1;
+#ifdef NX_ONLINE_TEST
+    uint8_t routed[NX_NET_DGRAM_MAX + ROUTE_HEAD];
+    size_t size = wrap(&ip, &port, buf, len, routed);
+    if (size) {
+        buf = routed;
+        len = size;
+    }
+#endif
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;
     a.sin_port = htons(port);
@@ -71,6 +119,15 @@ long nxn_sock_recv(nxn_sock *s, uint32_t *ip, uint16_t *port, void *buf, size_t 
     int al = sizeof a, r;
     if (!s->open || cap > 65536)
         return -1;
+#ifdef NX_ONLINE_TEST
+    uint8_t routed[2 * NX_NET_DGRAM_MAX];
+    void *out = buf;
+    size_t room = cap;
+    if (route(NULL)) {
+        buf = routed;
+        cap = sizeof routed;
+    }
+#endif
     r = recvfrom((SOCKET)s->h, (char *)buf, (int)cap, 0, (struct sockaddr *)&a, &al);
     if (r == SOCKET_ERROR)
         return WSAGetLastError() == WSAEWOULDBLOCK ? -1 : -2;
@@ -78,6 +135,10 @@ long nxn_sock_recv(nxn_sock *s, uint32_t *ip, uint16_t *port, void *buf, size_t 
         return -2;
     *ip = ntohl(a.sin_addr.s_addr);
     *port = ntohs(a.sin_port);
+#ifdef NX_ONLINE_TEST
+    if (route(NULL))
+        return unwrap(ip, port, routed, r, out, room);
+#endif
     return (long)r;
 }
 
@@ -96,6 +157,10 @@ uint32_t nx_net_own_ip(void)
     struct sockaddr_in a;
     int size = sizeof a;
     uint32_t ip = 0;
+#ifdef NX_ONLINE_TEST
+    if (route(&ip))
+        return ip;
+#endif
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
         return 0;
     SOCKET h = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -136,6 +201,30 @@ int nx_net_random(void *buf, size_t len)
         len -= chunk;
     }
     return 0;
+}
+
+struct nxn_lock {
+    SRWLOCK m;
+};
+
+nxn_lock *nxn_lock_new(void)
+{
+    return (nxn_lock *)calloc(1, sizeof(nxn_lock));
+}
+
+void nxn_lock_free(nxn_lock *l)
+{
+    free(l);
+}
+
+void nxn_lock_take(nxn_lock *l)
+{
+    AcquireSRWLockExclusive(&l->m);
+}
+
+void nxn_lock_drop(nxn_lock *l)
+{
+    ReleaseSRWLockExclusive(&l->m);
 }
 
 struct nxn_worker {

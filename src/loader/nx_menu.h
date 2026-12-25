@@ -3,6 +3,8 @@
 #include "nx_state.h"
 
 size_t nx_menu_order(size_t out[NX_MODS_DISCOVERY_MAX]);
+int nx_menu_listed(const char *folder);
+int nx_menu_switch(const char *folder, int on);
 int nx_menu_enabled(size_t record);
 int nx_menu_missing(size_t listed);
 int nx_menu_toggle(size_t record);

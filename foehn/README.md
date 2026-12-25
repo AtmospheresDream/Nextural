@@ -25,7 +25,7 @@ build/foehn /path/to/Zortch.exe
 
 Foehn enters the game's folder first, because the game opens its files relative to it. It writes its saves and settings there too, so point it at a copy.
 
-`FOEHN_TRACE` prints what happens, to stderr. It takes `all`, or a list of topics: `imports`, `modules`, `files`, `window`, `input`, `frames`, `seh`, `process`, `sockets`, `heap` (refused frees), `fixes`, or the name of a DLL to log each call to it (`FOEHN_TRACE=kernel32,files`).
+`FOEHN_TRACE` prints what happens, to stderr. It takes `all`, or a list of topics: `imports`, `modules`, `files`, `window`, `input`, `frames`, `seh`, `process`, `sockets`, `heap` (refused frees), `fixes`, `fetch`, or the name of a DLL to log each call to it (`FOEHN_TRACE=kernel32,files`).
 
 ## Checks
 
@@ -40,6 +40,8 @@ Foehn enters the game's folder first, because the game opens its files relative 
   - `tests/sound.c` runs with a library named like OpenAL in its own folder and with unsafe entries in `LD_LIBRARY_PATH`; the library must never run.
   - `tests/beneath.cpp` opens made-up paths through a tree of links, and gets the same answer as from Linux itself.
   - `tests/fence.c` asks Linux directly for files outside, for a program and for a signal, also with calls of 64-bit programs, and is refused. The same test sees the difference with `FOEHN_FENCE=off`.
+  - `tests/fetch.cpp` starts the helper of **Get mods** (see below) as the game does and plays both ends of its life: `tests/server.c` is a web server with 20 ways to answer, among them endless, dripping, silent, cut off, moved and larger than announced. Sixty-nine wrong or random packets must end the helper. The helper is killed, the game exits, crashes and is killed, and nothing may be left running. `tests/curl.c` takes the place of curl and tries what curl must not do. With `openssl` and `setpriv` at hand a server with a self-made certificate must be refused too. The same program goes through the calls of online play: every body arrives as it was sent, wrong answers end in the right number, three lanes and a list run at the same time, and fourteen wrong packets end the helper.
+  - `tests/get.c` is a DLL that loads the list and an archive from behind the real fence and then tries to reach the helper. `tests/run` compares `/proc` of the game with and without a helper: the same filters and rights, one open file more.
   - `make test GAME=/path/to/Zortch.exe` adds `tests/runtime.c` and `tests/throw.cpp`. They map the game, let its own statically linked C++ runtime start, and then throw and catch through that runtime across frames, with destructors, rethrows and nested throws, on three threads. This part needs `clang` for its MSVC-compatible exception tables.
 - `make soak GAME=/path/to/Zortch.exe` runs the game for 60 seconds on its own Xvfb display `:78`, saves screenshots in `build/soak`, and fails if the game exits, stops drawing or has a Wine library mapped. `tools/soak GAME.exe 90 folder` changes the length and the output folder. `FOEHN_DISPLAY=:83` picks another display. Sound goes to OpenAL's null driver unless `ALSOFT_DRIVERS` says otherwise.
 - `make sound GAME=/path/to/Zortch.exe MUSIC=track.ogg SECS=60` is a soak that writes the sound to `build/sound/out.wav` instead of playing it, then compares each second with the decoded track (`tests/wave.cpp`, needs `ffmpeg`). `table.txt` lists peak and RMS level, correlation with the track, gain, what is left after the track is removed (menu sounds and noise), and the slip in samples. It fails on silence, on other music, or on a speed error above 100 parts per million. Without `MUSIC` it only fails on silence. `SETMUTE` must be 0 in the game's `settings.conf`.
@@ -58,6 +60,7 @@ Foehn enters the game's folder first, because the game opens its files relative 
 - `tools/closes GAME_FOLDER 40` starts the game 40 times and closes it at a random moment: as the title appears, at the title, just after End Game, and with Exit in the menu. Every close must end with status 0. It also counts the closes in which a background thread was stopped quietly, which is allowed.
 - `tools/accept [CRITERIA]` runs the mod loader's own acceptance checks (`../tests/accept`) with Foehn in the place of Wine: campaigns, the title picture, refused files, script limits, two players, bad packets, the Steam wrapper and safe mode. The checks themselves are the same. The tool only gives the smoke harness a `wine` that starts Foehn (`tools/as-wine`). It needs a test harness that is not part of this repository: `Z` names its folder, and `FOEHN_DISPLAY` and `JOIN_DISPLAY` two free displays.
 - `tools/duo GAME_FOLDER` joins two games over loopback with the mod loader: one hosts, the other pastes the code that the first one copied to the clipboard and joins with it, both walk in the first map and the second leaves. With `WINE` and `WINEPREFIX` the second one runs in Wine, which was the last run.
+- `tools/online GAME_FOLDER SITE_FOLDER PART` plays online without a forwarded port, `whole` from the website's sign-in to the record on the profile: two to eight games, each on its own display, find each other through the Workers of the website (`npm start` there) and its pretended routers. `../docs/spec/online.md` names the parts and the two test builds it needs. `INWINE="1"` with `WINE` and `WINEPREFIX` puts players into Wine.
 
 **Finishing a level.** `tests/route.inc` is a small player inside `build/foehn-test`. It gets a list of steps such as `go X Y Z`, `use`, `clear RADIUS` and `rise HEIGHT`, looks at the player and the monsters once a step, and answers with key presses and mouse motion that go into SDL's queue like real ones. It opens doors, rides lifts, turns to monsters and shoots them, but it never changes the game's memory. The routes are in `tests/routes`, with floor heights as `Y`.
 
@@ -92,6 +95,34 @@ The game may change what lies in its own folder, and a program there that you st
 It is a fence and not a sealed box. The network, the display, the sound server and the session bus stay open, because the game and its libraries need them, and through the display or the session bus a skilled attacker can still make other programs act for him. So the rule for mods stays the same: do not install what you do not trust.
 
 The fence around the files needs Linux 6.2 or newer with Landlock, which most distributions switch on. Without it only the filter for calls is left, and one line in the log says so: the game can still start no program, signal none and trace none, but it can read and change every file that you can, and through files such as `/proc/PID/mem` or your shell's start files it can reach your other programs too. If a driver or a tool of yours does not work behind it, `FOEHN_FENCE=off` leaves it out. `FOEHN_TRACE=files` and `strace` show what was refused.
+
+## The helper of Get mods
+
+The mod loader's page "Get mods" needs a list and archives from one web address. The game cannot start programs, and it stays that way. So Foehn splits off a small helper before it does anything else, before the game's file is even read, and the fence goes up after that. The game gets one open file more, a socket to the helper, and no other right.
+
+The helper can do one thing. It takes packets of exactly 48 bytes: load the list, load the archive with these 32 bytes as its SHA-256, or stop. A packet of another size or kind, with a wrong number, a limit out of range or anything in the unused field ends the helper, and the page says that the download program has stopped. The game never names an address or a file. The address is part of the program, and the file name is made from the 32 bytes as 64 digits. The packets are described in `../src/get/nx_fetch.h` and `src/fetch.cpp`.
+
+For each transfer the helper starts `/usr/bin/curl`, without a shell, with an empty environment, without a settings file, over HTTPS only and without following redirects. Curl gets a limit in bytes, 20 seconds for the list, 15 minutes for an archive, 10 seconds to connect, and gives up below 1 KiB a second over 20 seconds. The helper counts bytes and time itself as well, and only the answer 200 counts. A refusal with a page that is larger than the limit still counts as a refusal, so the caller hears its number. Curl is started only when the page asks for something. Whether the bytes are the right ones is checked in the loader, with the signature of the list and the SHA-256 of each archive.
+
+Both are fenced in themselves, also with `FOEHN_FENCE=off`:
+
+- The helper can read and start what lies outside the closed folders above, change no file, and open connections over TCP only to the port of the address and to port 53 for names. It does not share memory or open files with the game or with the process that writes its messages, and the game can neither signal nor trace it.
+- Curl can read `/usr`, `/etc`, the certificates and the settings for names, and nothing else, not even `/proc`. It cannot write to any file, split itself, send a signal or open other sockets than those of the internet. So it can never start a second program. At most it can replace itself with another program that it can read, through the system's loader, and that program stays behind the same fence. `tests/curl.c` does this and checks the fence again from there. Curl holds three open files: the empty input, its output and its messages.
+- Both end with the game, also when the game is killed or crashes. The helper leaves when its socket closes or when the kernel says that the game has ended, which it watches with a process handle (`pidfd`, Linux 5.3 or newer). The second way counts when something else still holds the game's end of the socket. The helper then ends curl, and if the helper itself is killed, the kernel ends curl with it (`PR_SET_PDEATHSIG`). That signal cannot do the same between the game and the helper from Linux 6.12 on, because the fence of the game holds back the signals of the game, also this one.
+
+What this does not do: Landlock knows ports and not addresses, and it does not cover UDP. A curl that was taken over by a hostile server could send what it can read, the readable parts of `/etc` and `/usr`, to another address on the same port. The rules for ports need Linux 6.7 and those for signals and hidden sockets Linux 6.12; on older kernels the lists of refused calls still hold. They also refuse the calls that send a signal to another program, directly or through the owner of a file.
+
+### Online play
+
+Online play asks nextural.dev nine fixed questions and has to know the IPv4 addresses of one name, the server that tells a player's public address. Three more helpers of the same kind do that, one for each lane of the loader's web client, because a host's `wait` stays open for up to 50 seconds while other questions go on. They run only in a build that has an address in `../src/online/nx_online_keys.h`, and the game gets three open files more and no other right.
+
+A helper for calls takes packets of exactly 112 bytes: the number of the call, the number of the transfer, the size of the body and the body. The size has to be the one in the table `NX_CALLS` in `../src/online/nx_call.h`, and the path, the time limit and the largest answer come from the same table in the helper. The game cannot name a path, a header or an address. A packet with anything else ends the helper, and the page says that the site does not answer. Curl reads the body from its standard input, so no code and no token stands in a list of processes. The answer goes back with the HTTP status; the game never sees where a redirect points to.
+
+The name is looked up by a short-lived copy of the helper with `getaddrinfo`, behind the same fence, and the game gets at most four addresses. The datagrams themselves are the game's: they use the UDP socket that the session has anyway.
+
+A start costs 0.1 to 0.2 ms more with the helper (300 starts each of a small test program, on a busy machine).
+
+A build without a key in `../src/get/nx_get_keys.h` starts no helper. For tests `make GET_TEST=/absolute/path/nx_get_test.h` builds `build/get-test/foehn` with the address and key from that file, and with those of `nx_online_test.h` for online play if that file lies beside it. It says so in its first line, and `tools/release_scan` refuses it. No variable, argument or file changes the address of a normal build. `FOEHN_TRACE=fetch` shows each transfer.
 
 ## Compared with Wine
 
@@ -129,7 +160,9 @@ In `tools/longrun` the program's own memory at the title stayed between 182 and 
 | `src/kernel_dll.cpp` | KERNEL32, NTDLL, USER32 and random-number calls that only DLLs use |
 | `src/msvcrt.cpp` | the C runtime for DLLs, on glibc |
 | `src/winsock.cpp` | sockets |
-| `src/fence.cpp` | the fence: Landlock rules and the filter for calls to Linux |
+| `src/fence.cpp`, `src/calls.h` | the fences of the game, the helper and curl: Landlock rules and filters for calls to Linux |
+| `src/calls64.cpp` | the filter for curl, which is a 64-bit program |
+| `src/fetch.cpp` | the helpers of Get mods and online play, and the six functions that the mod loader calls |
 
 **Imports.** Each file has a table of names and functions. An import that no table has gets a small generated stub that stops the program and prints the import's name and caller. A traced import gets a stub that logs the call and then jumps to the real function.
 
@@ -151,7 +184,7 @@ In `tools/longrun` the program's own memory at the title stayed between 182 and 
 
 **Waiting.** Threads, events and timers share one table, one lock and one condition variable. Handles are 0x40000 and up, files 0x30000 and up, so a handle of one kind is never taken for the other.
 
-**Files.** A Windows path is first reduced without touching the disk: slashes, `.`, `..`, trailing dots and spaces. It must then lie inside the game folder, either relative or as the absolute path the game was told (`GetModuleFileNameA`, drive `Z:` or none). Each part is matched exactly first and then without case. Foehn then goes down from the game folder one folder at a time, holds each one open, and never lets Linux follow a link: it reads the link itself and goes on from there (`src/beneath.cpp`). So a symbolic link that leads out of the folder is refused too, also when it appears between the check and the open. Links that stay inside work. The result is the same as that of the call `openat2` with `RESOLVE_BENEATH`, which the fence does not allow, and `tests/beneath.cpp` compares the two with 300,000 made-up paths, also for new files. A program that asks for a file that must not exist yet never gets one through a link. Searches skip links that lead out. DLLs and the files of the DLL C runtime are opened the same way. A name that starts with `\\?\` must go on with a drive letter. Only ordinary files can be opened, so a named pipe cannot make the game wait for ever. A refused path looks like a missing one to the game. `FOEHN_TRACE=files` shows every request. Control characters in the game's messages are shown as `?`, because names from a map end up in them.
+**Files.** A Windows path is first reduced without touching the disk: slashes, `.`, `..`, trailing dots and spaces. It must then lie inside the game folder, either relative or as the absolute path the game was told (`GetModuleFileNameA`, drive `Z:` or none). Each part is matched exactly first and then without case. Foehn then goes down from the game folder one folder at a time, holds each one open, and never lets Linux follow a link: it reads the link itself and goes on from there (`src/beneath.cpp`). So a symbolic link that leads out of the folder is refused too, also when it appears between the check and the open. Links that stay inside work. The result is the same as that of the call `openat2` with `RESOLVE_BENEATH`, which the fence does not allow, and `tests/beneath.cpp` compares the two with 300,000 made-up paths, also for new files. A program that asks for a file that must not exist yet never gets one through a link. The game's searches skip links that lead out or lead nowhere. A search by a DLL (`FindFirstFileW`) names them as links without a size, so Nextural finds them in a mod and refuses it, as it does under Wine. DLLs and the files of the DLL C runtime are opened the same way. A name that starts with `\\?\` must go on with a drive letter. Only ordinary files can be opened, so a named pipe cannot make the game wait for ever. A refused path looks like a missing one to the game. `FOEHN_TRACE=files` shows every request. When the output is a terminal, control characters in the game's messages are shown as `?`, because names from a map end up in them.
 
 **Input.** `PeekMessageA` takes one SDL event at a time and turns it into the Windows messages the game expects. `src/keys.inc` has one row per key: SDL scancode, Windows key code, scan code (0x100 marks an extended key) and the name for the options screen. A key is matched by the character it types first and by its position second, so letters follow the keyboard layout, as they do on Windows.
 
@@ -166,6 +199,8 @@ The game holds the mouse for looking around by hiding the cursor, clipping it an
 ## Known limits
 
 - `steam_api.dll` is refused, so there are no Steam achievements and no overlay.
+- "Get mods" needs `/usr/bin/curl` as a 64-bit program, version 7.63 or newer. Without it the page says so. On systems that keep curl elsewhere, such as NixOS, the page does not work.
+- `LockFileEx` takes and tests locks at once or waits in the call; it knows no overlapped waiting.
 - Needs Linux 5.6 or later.
 - The most negative number divided by -1 is reported as a division by zero, and a privileged instruction as an access violation. Wine does the first as well.
 - The code page is always 1252. The code page argument is ignored.

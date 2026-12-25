@@ -833,8 +833,8 @@ static void test_decoders(void)
 
     w = wr(tmp, sizeof tmp);
     memset(buf, 1, 32);
-    nxn_wbytes(&w, buf, 16);
-    nxn_wbytes(&w, buf, 16);
+    nxn_wbytes(&w, buf, 32);
+    nxn_wbytes(&w, buf, 32);
     nxn_w8(&w, 3);
     nxn_wbytes(&w, "eve", 3);
     nxn_wbytes(&w, buf, 32);
@@ -843,19 +843,20 @@ static void test_decoders(void)
     nxn_w64(&w, UINT64_C(0xabcdef0123456789));
     nxn_w16(&w, 3);
     nxn_wbytes(&w, "abc", 3);
+    nxn_w8(&w, 0);
     h = mkh(NXN_T_JOIN, 0, 5, tmp, w.n);
-    CHECK(nxn_dec_join(&h, &jp) && jp.name_len == 3 && !memcmp(jp.name, "eve", 3));
+    CHECK(nxn_dec_join(&h, &jp) && jp.pub == tmp + 32 && !jp.proof && !jp.signature && jp.name_len == 3 && !memcmp(jp.name, "eve", 3));
     CHECK(jp.steam_id == UINT64_C(0xabcdef0123456789) && jp.ticket_len == 3 && !memcmp(jp.ticket, "abc", 3));
     h = mkh(NXN_T_JOIN, 0, 5, tmp, w.n - 1);
     CHECK(!nxn_dec_join(&h, &jp));
     tmp[w.n] = 0;
     h = mkh(NXN_T_JOIN, 0, 5, tmp, w.n + 1);
     CHECK(!nxn_dec_join(&h, &jp));
-    tmp[32] = 25;
+    tmp[64] = 25;
     h = mkh(NXN_T_JOIN, 0, 5, tmp, w.n + 22);
     memset(tmp + w.n, 0, 30);
     CHECK(!nxn_dec_join(&h, &jp));
-    tmp[32] = 3;
+    tmp[64] = 3;
     h = mkh(NXN_T_HELLO, 0, 5, tmp, w.n);
     CHECK(!nxn_dec_join(&h, &jp));
 
@@ -874,9 +875,10 @@ static void test_decoders(void)
     nxn_w32(&w, 77);
     nxn_wbytes(&w, buf, 16);
     nxn_w64(&w, UINT64_C(0xabcdef0123456789));
+    nxn_wbytes(&w, buf, 32);
     h = mkh(NXN_T_CHALLENGE, 0, 77, tmp, w.n);
     CHECK(nxn_dec_challenge(&h, &challenge) && challenge.sid == 77 && challenge.nonce == tmp && challenge.cookie == tmp + 20 &&
-          challenge.host_id == UINT64_C(0xabcdef0123456789));
+          challenge.host_id == UINT64_C(0xabcdef0123456789) && challenge.pub == tmp + 44);
     h.sid = 78;
     CHECK(!nxn_dec_challenge(&h, &challenge));
     h = mkh(NXN_T_CHALLENGE, 0, 77, tmp, w.n - 1);
@@ -967,7 +969,7 @@ static void test_decoders(void)
     BADR(1, NXN_R_RPC, 0, 0, 2);
     BADR(1, NXN_R_SYS, 0, 0, 2);
     BADR(0, NXN_R_SYS, 1, 0, 2);
-    BADR(0, NXN_R_SYS, 0, 3, 2);
+    BADR(0, NXN_R_SYS, 0, 4, 2);
     BADR(1, NXN_R_SNAP, 0, 0, 2);
     BADR(1, NXN_R_VAR, 0, 0, 2);
     BADR(0, NXN_R_DELTA, 0, 1, 2);
@@ -1611,7 +1613,7 @@ static void test_hello(world *w)
     for (i = 0; i < 10; i++)
         nxn_receive(w->host->n, LOOPBACK + 77, 50000, buf, len);
     CHECK(count_out(w, 50000, NXN_T_CHALLENGE, &clen, NULL) == 5);
-    CHECK(clen > 0 && clen < len && clen == NXN_MIN + 44);
+    CHECK(clen > 0 && clen < len && clen == NXN_MIN + 76);
     CHECK(st_of(w->host).drop_hello_rate == 5);
     steps(w, 1, 1000);
     w->h.qn = 0;
@@ -1644,15 +1646,15 @@ static void test_hello(world *w)
     CHECK(a.drop_tag == b.drop_tag + 1 && w->h.qn == 0);
     key[3] ^= 1;
     memset(pl, 0, sizeof pl);
-    len = craft(key, NXN_T_JOIN, 0, 0, w->host->n->sid, 0, pl, 16 + 16 + 1 + 96 + 10, buf);
+    len = craft(key, NXN_T_JOIN, 0, 0, w->host->n->sid, 0, pl, 16 + 16 + 32 + 1 + 96 + 10, buf);
     nxn_receive(w->host->n, LOOPBACK + 82, 50004, buf, len);
     b = st_of(w->host);
     CHECK(b.drop_decode == a.drop_decode + 1 && w->h.qn == 0);
-    len = craft(key, NXN_T_JOIN, 0, 0, w->host->n->sid + 1, 0, pl, 16 + 16 + 1 + 96 + 10, buf);
+    len = craft(key, NXN_T_JOIN, 0, 0, w->host->n->sid + 1, 0, pl, 16 + 16 + 32 + 1 + 96 + 10, buf);
     nxn_receive(w->host->n, LOOPBACK + 82, 50004, buf, len);
     a = st_of(w->host);
     CHECK(a.drop_session == b.drop_session + 1 && w->h.qn == 0);
-    len = craft(key, NXN_T_CHALLENGE, 0, 0, w->host->n->sid, 0, pl, 44, buf);
+    len = craft(key, NXN_T_CHALLENGE, 0, 0, w->host->n->sid, 0, pl, 76, buf);
     nxn_receive(w->host->n, LOOPBACK + 82, 50004, buf, len);
     CHECK(w->h.qn == 0 && w->ev[0].joins == 0);
     w_free(w);
@@ -2047,7 +2049,7 @@ static void test_steam_bans(world *w)
     steps(w, 2, 10);
     record = &w->host->n->bans[0];
     CHECK(record->steam_id == alice.id && record->ip == home && !strcmp(record->name, "Alice"));
-    CHECK(!strcmp(ban_line, "net ban (kicked) name=Alice steam=76561198000000001 ip=127.0.0.2"));
+    CHECK(!strcmp(ban_line, "net ban (kicked) player 2"));
     CHECK(host.ended == 1 && host.ended_id == alice.id && alice.cancelled == 1);
     a->ip += 8;
     CHECK(!h_join(&w->h, w->host, a, "new name") && !strcmp(w->ev[1].end_reason, "banned"));
@@ -2066,7 +2068,7 @@ static void test_steam_bans(world *w)
     CHECK(nx_net_kick(w->host->n, 2));
     steps(w, 2, 10);
     CHECK(!record->steam_id && record->ip == home && !strcmp(record->name, "guest"));
-    CHECK(!strcmp(ban_line, "net ban (kicked) name=guest steam=unverified ip=127.0.0.2"));
+    CHECK(!strcmp(ban_line, "net ban (kicked) player 2"));
     CHECK(!h_join(&w->h, w->host, a, "guest2") && !strcmp(w->ev[1].end_reason, "banned"));
     CHECK(h_join(&w->h, w->host, b, "Bob") && w->host->n->peers[1].steam_id == bob.id);
     nx_net_leave(w->host->n);
@@ -2135,7 +2137,7 @@ static void test_ticket_wire(world *w)
     nxn_join_p join;
     nxn_welcome_p welcome;
     const char *names[] = {"abcdefghijklmnopqrstuvwx", "short"};
-    uint8_t *length;
+    uint8_t *length, mac[NX_SHA256_LEN];
     int i;
     w_init(w, 0, 4);
     c = w_client(w, 1, "mods-a", "build-1", 0);
@@ -2143,11 +2145,12 @@ static void test_ticket_wire(world *w)
     attach_steam(c, &client, host.id + 1);
     client.size = NXN_TICKET_MAX;
     for (i = 0; i < 2; i++) {
+        nx_net_proof_set(c->n, i ? NULL : (const uint8_t[NX_NET_PROOF_LEN]){1});
         CHECK(nx_net_join(c->n, LOOPBACK, w->host->ip, w->host->port, w->host->n->key, names[i], w->h.now) == NX_NET_OK);
         packet = &w->h.q[0];
         CHECK(w->h.qn == 1 && packet->len == NXN_HELLO_MIN);
         h_deliver(&w->h);
-        CHECK(w->h.qn == 1 && packet->len == 72 && !nxn_parse(c->n->key, packet->buf, packet->len, &h));
+        CHECK(w->h.qn == 1 && packet->len == 104 && !nxn_parse(c->n->key, packet->buf, packet->len, &h));
         CHECK(nxn_dec_challenge(&h, &challenge) && challenge.host_id == host.id);
         CHECK(host.begun == i && !w->host->n->peers[1].used);
         h_deliver(&w->h);
@@ -2162,10 +2165,10 @@ static void test_ticket_wire(world *w)
             nxn_receive(w->host->n, c->ip, c->port, invalid, packet->len);
             CHECK(!host.begun && !w->host->n->peers[1].used);
         } else {
-            length = packet->buf + NXN_HDR + h.len - NXN_TICKET_MAX - 2;
+            length = packet->buf + NXN_HDR + h.len - 1 - NXN_TICKET_MAX - 2;
             length[0] = (uint8_t)(NXN_TICKET_MAX + 1);
             length[1] = (uint8_t)((NXN_TICKET_MAX + 1) >> 8);
-            packet->buf[NXN_HDR + h.len] = 7;
+            packet->buf[NXN_HDR + h.len] = 0;
             h.len++;
             packet->len = (uint16_t)nxn_build(c->n->key, &h, packet->buf);
         }
@@ -2175,7 +2178,9 @@ static void test_ticket_wire(world *w)
             nx_net_poll(w->host->n, w->h.now);
         }
         CHECK(host.begun == 1 && w->host->n->peers[1].steam_id == (i == 0 ? client.id : 0));
-        CHECK(w->h.qn == 1 && !nxn_parse(c->n->key, packet->buf, packet->len, &h) && nxn_dec_welcome(&h, &welcome));
+        nx_hmac_sha256(c->n->shared, 32, "nextural welcome", 16, mac);
+        CHECK(w->h.qn == 1 && nxn_parse(c->n->key, packet->buf, packet->len, &h));
+        CHECK(!nxn_parse(mac, packet->buf, packet->len, &h) && nxn_dec_welcome(&h, &welcome));
         CHECK(welcome.count == 2 && !strcmp(welcome.names[0], "host") && !strcmp(welcome.names[1], names[i]));
         CHECK(h.len == 57 + strlen(names[i]));
         h_deliver(&w->h);
@@ -2185,6 +2190,53 @@ static void test_ticket_wire(world *w)
     }
     CHECK(client.cancelled == 2 && host.ended == 1 && host.ended_id == client.id);
     w_free(w);
+}
+
+static int fake_proven(void *user, const uint8_t key[16], int role, const uint8_t nonce[16],
+                       const uint8_t pub[NX_NET_PUBLIC_LEN], const uint8_t proof[NX_NET_PROOF_LEN], uint8_t account[NX_NET_ACCOUNT_LEN],
+                       char name[NX_NET_PEER_NAME_MAX + 1])
+{
+    (void)user;
+    if (proof[0] != role || memcmp(proof + 1, nonce, 16) || memcmp(proof + 17, key, 16) || memcmp(proof + 58, pub, NX_NET_PUBLIC_LEN))
+        return 0;
+    memset(account, proof[33], NX_NET_ACCOUNT_LEN);
+    memcpy(name, proof + 34, NX_NET_PEER_NAME_MAX);
+    return 1;
+}
+
+static void state(uint8_t proof[NX_NET_PROOF_LEN], const nx_net *n, int role, const uint8_t *nonce, const uint8_t key[16],
+                  int account, const char *name)
+{
+    memset(proof, 0, NX_NET_PROOF_LEN);
+    proof[0] = (uint8_t)role;
+    if (nonce)
+        memcpy(proof + 1, nonce, 16);
+    memcpy(proof + 17, key, 16);
+    proof[33] = (uint8_t)account;
+    memcpy(proof + 34, name, strlen(name));
+    nx_net_public(n, proof + 58);
+}
+
+static int join_known(world *w, hep *c, int account, const char *name, const char *said)
+{
+    uint8_t key[16], nonce[16], proof[NX_NET_PROOF_LEN];
+    static uint8_t count;
+    CHECK(nx_net_session_key(w->host->n, key) == NX_NET_OK);
+    memset(nonce, 0x40 + ++count, sizeof nonce);
+    CHECK(nx_net_prepare(c->n, LOOPBACK, 0, key, nonce, w->h.now) == NX_NET_OK);
+    state(proof, c->n, 2, nonce, key, account, name);
+    nx_net_proof_set(c->n, account ? proof : NULL);
+    return h_join(&w->h, w->host, c, said);
+}
+
+static int seen_as(nx_net *n, int id, const char *name, int known)
+{
+    nx_net_peer list[NX_NET_PEERS_MAX];
+    int count = nx_net_peers(n, list, NX_NET_PEERS_MAX);
+    for (int i = 0; i < count; i++)
+        if (list[i].id == id)
+            return !strcmp(list[i].name, name) && list[i].known == known;
+    return 0;
 }
 
 static void test_steam_peer_update(world *w)
@@ -2370,27 +2422,35 @@ static void test_ban_file(world *w, const char *path)
     fprintf(seed, "steam 777 1 Old Name\nip 10.0.0.1 %llu expired\nip 10.0.0.2 %llu live\r\n",
             (unsigned long long)(now - NXN_IP_BAN_SECONDS), (unsigned long long)now);
     CHECK(fwrite(preserved, 1, sizeof preserved - 1, seed) == sizeof preserved - 1 && !fclose(seed));
-    w_init_at(w, 0, 4, path);
-    nx_net *n = w->host->n;
-    nx_net_leave(n);
-    n->cb.host_log = capture_ban;
-    CHECK(h_host(&w->h, w->host) == NX_NET_OK && strstr(ban_line, "malformed"));
-    CHECK(nx_net_bans(n, list, 4) == 2 && list[0].kind == NX_NET_BAN_STEAM && list[0].time == 1 &&
-          !strcmp(list[0].name, "Old Name") && list[1].kind == NX_NET_BAN_IP && list[1].time == now);
-    CHECK(nxn_banned(n, 777, 0) && !nxn_banned(n, 0, 0x0a000001) && nxn_banned(n, 0, 0x0a000002));
     FILE *old = fopen(path, "rb");
     struct stat before, after;
     CHECK(old && !fstat(fileno(old), &before));
-    hep *p = w_client(w, 1, "mods-a", "build-1", 0);
-    CHECK(h_join(&w->h, w->host, p, "  New\r Guest ") && nx_net_kick(n, 2));
-    CHECK(old && !stat(path, &after) && before.st_ino != after.st_ino);
+    w_init_at(w, 0, 4, path);
+    nx_net *n = w->host->n;
+    CHECK(!stat(path, &after) && before.st_ino != after.st_ino);
     if (old) {
         uint8_t raw[512];
-        size_t len = fread(raw, 1, sizeof raw - 1, old);
-        raw[len] = 0;
-        CHECK(strstr((char *)raw, "expired") && !strstr((char *)raw, "New Guest") && !fclose(old));
+        size_t got = fread(raw, 1, sizeof raw - 1, old);
+        raw[got] = 0;
+        CHECK(strstr((char *)raw, " expired\n") && !fclose(old));
     }
     int len = file_bytes(path, contents, sizeof contents - 1);
+    CHECK(len >= (int)sizeof preserved && !memcmp(contents + len - (sizeof preserved - 1), preserved, sizeof preserved - 1));
+    if (len > 0) {
+        contents[len] = 0;
+        CHECK(!strstr((char *)contents, "expired") && strstr((char *)contents, "steam 777 1 Old Name\nip 10.0.0.2 ") == (char *)contents);
+    }
+    nx_net_leave(n);
+    n->cb.host_log = capture_ban;
+    CHECK(h_host(&w->h, w->host) == NX_NET_OK && strstr(ban_line, "malformed"));
+    CHECK(!stat(path, &before) && before.st_ino == after.st_ino);
+    CHECK(nx_net_bans(n, list, 4) == 2 && list[0].kind == NX_NET_BAN_STEAM && list[0].time == 1 &&
+          !strcmp(list[0].name, "Old Name") && list[1].kind == NX_NET_BAN_IP && list[1].time == now);
+    CHECK(nxn_banned(n, 777, 0, NULL) && !nxn_banned(n, 0, 0x0a000001, NULL) && nxn_banned(n, 0, 0x0a000002, NULL));
+    hep *p = w_client(w, 1, "mods-a", "build-1", 0);
+    CHECK(h_join(&w->h, w->host, p, "  New\r Guest ") && nx_net_kick(n, 2));
+    CHECK(!stat(path, &after) && before.st_ino != after.st_ino);
+    len = file_bytes(path, contents, sizeof contents - 1);
     CHECK(len >= (int)sizeof preserved && !memcmp(contents + len - (sizeof preserved - 1), preserved, sizeof preserved - 1));
     if (len > 0) {
         contents[len] = 0;
@@ -2400,10 +2460,10 @@ static void test_ban_file(world *w, const char *path)
     w_free(w);
     w_init_at(w, 0, 4, path);
     n = w->host->n;
-    CHECK(nx_net_bans(n, list, 4) == 3 && nxn_banned(n, 0, LOOPBACK + 1));
+    CHECK(nx_net_bans(n, list, 4) == 3 && nxn_banned(n, 0, LOOPBACK + 1, NULL));
     CHECK(!nx_net_remove_ban(n, -1) && !nx_net_remove_ban(n, 3) && nx_net_remove_ban(n, list[0].index));
     nx_net_leave(n);
-    CHECK(h_host(&w->h, w->host) == NX_NET_OK && !nxn_banned(n, 777, 0) && nx_net_bans(n, list, 4) == 2);
+    CHECK(h_host(&w->h, w->host) == NX_NET_OK && !nxn_banned(n, 777, 0, NULL) && nx_net_bans(n, list, 4) == 2);
     fake_steam host = {0}, account = {0};
     attach_steam(w->host, &host, 700);
     p = w_client(w, 1, "mods-a", "build-1", 0);
@@ -2411,7 +2471,339 @@ static void test_ban_file(world *w, const char *path)
     CHECK(h_join(&w->h, w->host, p, "Verified") && nx_net_kick(n, 2));
     w_free(w);
     w_init_at(w, 0, 4, path);
-    CHECK(nxn_banned(w->host->n, 777, LOOPBACK + 8) && nx_net_bans(w->host->n, list, 4) == 3);
+    CHECK(nxn_banned(w->host->n, 777, LOOPBACK + 8, NULL) && nx_net_bans(w->host->n, list, 4) == 3);
+    w_free(w);
+}
+
+static void test_namesakes(world *w, const char *path)
+{
+    static const char dog[] = "Olive The Dog", other[] = "Olive The Dog (2)", longest[] = "ABCDEFGHIJKLMNOPQRSTUVWX";
+    hep *a, *b, *c, *d;
+    w_init_at(w, 0, 5, path);
+    a = w_client(w, 1, "mods-a", "build-1", 0);
+    b = w_client(w, 2, "mods-a", "build-1", 0);
+    c = w_client(w, 3, "mods-a", "build-1", 0);
+    d = w_client(w, 4, "mods-a", "build-1", 0);
+    for (int i = 0; i < w->h.nep; i++)
+        w->h.ep[i].n->cb.proven = fake_proven;
+    CHECK(join_known(w, a, 0x5e, dog, "a") && join_known(w, b, 0, "", dog));
+    steps(w, 10, 20);
+    CHECK(seen_as(w->host->n, 2, dog, 1) && seen_as(w->host->n, 3, other, 0) && seen_as(b->n, 2, dog, 1));
+    CHECK(join_known(w, c, 0xa1, dog, "c") && join_known(w, d, 7, "Kim", "d"));
+    steps(w, 10, 20);
+    CHECK(seen_as(w->host->n, 2, "5E5E Olive The Dog", 1) && seen_as(w->host->n, 3, other, 0) &&
+          seen_as(w->host->n, 4, "A1A1 Olive The Dog", 1) && seen_as(w->host->n, 5, "Kim", 1));
+    CHECK(seen_as(d->n, 2, "5E5E Olive The Dog", 1) && seen_as(d->n, 4, "A1A1 Olive The Dog", 1) && seen_as(d->n, 3, other, 0));
+    CHECK(seen_as(a->n, 4, "A1A1 Olive The Dog", 1) && seen_as(c->n, 2, "5E5E Olive The Dog", 1) && seen_as(c->n, 3, other, 0));
+    CHECK(nx_net_kick(w->host->n, 4) && nx_net_kick(w->host->n, 5));
+    steps(w, 10, 20);
+    CHECK(seen_as(w->host->n, 2, dog, 1) && seen_as(b->n, 2, dog, 1));
+    w_free(w);
+    w_init_at(w, 0, 3, path);
+    a = w_client(w, 1, "mods-a", "build-1", 0);
+    b = w_client(w, 2, "mods-a", "build-1", 0);
+    w->host->n->cb.proven = a->n->cb.proven = b->n->cb.proven = fake_proven;
+    CHECK(join_known(w, a, 1, longest, "a") && join_known(w, b, 2, longest, "b"));
+    CHECK(seen_as(w->host->n, 2, "0101 ABCDEFGHIJKLMNOPQRS", 1) && seen_as(w->host->n, 3, "0202 ABCDEFGHIJKLMNOPQRS", 1));
+    w_free(w);
+    remove(path);
+    w_init_at(w, 0, 5, path);
+    for (int i = 1; i < 5; i++)
+        w_client(w, i, "mods-a", "build-1", 0);
+    for (int i = 0; i < w->h.nep; i++)
+        w->h.ep[i].n->cb.proven = fake_proven;
+    CHECK(join_known(w, &w->h.ep[1], 2, "Kim", "a") && join_known(w, &w->h.ep[2], 4, "0202 Kim", "b"));
+    steps(w, 10, 20);
+    CHECK(seen_as(w->host->n, 2, "Kim", 1) && seen_as(w->host->n, 3, "0404 0202 Kim", 1) && seen_as(w->h.ep[1].n, 3, "0404 0202 Kim", 1));
+    CHECK(join_known(w, &w->h.ep[3], 3, "Kim", "c") && join_known(w, &w->h.ep[4], 5, "O2O2 Kim", "d"));
+    steps(w, 10, 20);
+    CHECK(seen_as(w->host->n, 2, "0202 Kim", 1) && seen_as(w->host->n, 3, "0404 0202 Kim", 1) &&
+          seen_as(w->host->n, 4, "0303 Kim", 1) && seen_as(w->host->n, 5, "0505 O2O2 Kim", 1));
+    for (int i = 2; i < 6; i++)
+        CHECK(nx_net_kick(w->host->n, i));
+    nx_net_ban bans[8];
+    int count = nx_net_bans(w->host->n, bans, 8);
+    CHECK(count == 4);
+    for (int i = 0; i < count; i++)
+        for (int j = 0; j < i; j++)
+            CHECK(strcmp(bans[i].name, bans[j].name));
+    CHECK(count == 4 && !strcmp(bans[0].name, "0202 Kim") && !strcmp(bans[1].name, "0404 0202 Kim"));
+    w_free(w);
+    static const uint8_t account[NX_NET_ACCOUNT_LEN] = {0xdd, 0xc1};
+    char shown[NX_NET_PEER_NAME_MAX + 1];
+    CHECK(nx_net_shown_name(shown, account, "1337 Kim") && !strcmp(shown, "DDC1 1337 Kim"));
+    CHECK(nx_net_shown_name(shown, account, "FEED ABCDEFGHIJKLMNOPQRS") && !strcmp(shown, "DDC1 FEED ABCDEFGHIJKLMN"));
+    CHECK(!nx_net_shown_name(shown, account, longest) && !strcmp(shown, longest));
+    CHECK(!nx_net_shown_name(shown, account, "1337") && !nx_net_shown_name(shown, account, "13375 Kim"));
+    remove(path);
+    w_init_at(w, 0, 6, path);
+    for (int i = 1; i < 6; i++)
+        w_client(w, i, "mods-a", "build-1", 0);
+    for (int i = 0; i < w->h.nep; i++)
+        w->h.ep[i].n->cb.proven = fake_proven;
+    static const char *const alike[] = {dog, "OIive The Dog", "0live The Dog", "Olive The Dot", "Olive The D"};
+    static const char *const told[] = {"0101 Olive The Dog", "0202 OIive The Dog", "0303 0live The Dog", "Olive The Dot", "Olive The D"};
+    for (int i = 0; i < 5; i++)
+        CHECK(join_known(w, &w->h.ep[i + 1], i + 1, alike[i], "a"));
+    steps(w, 10, 20);
+    for (int i = 0; i < 5; i++)
+        CHECK(seen_as(w->host->n, i + 2, told[i], 1) && seen_as(w->h.ep[i ? 1 : 2].n, i + 2, told[i], 1));
+    for (int i = 2; i < 7; i++)
+        CHECK(nx_net_kick(w->host->n, i));
+    count = nx_net_bans(w->host->n, bans, 8);
+    CHECK(count == 5);
+    for (int i = 0; i < count; i++)
+        CHECK(!strcmp(bans[i].name, told[i]));
+    w_free(w);
+}
+
+static void test_statements(world *w, const char *path)
+{
+    uint8_t proof[NX_NET_PROOF_LEN], key[16], other[16], text[256];
+    nx_net_ban bans[4];
+    hep *a, *b, *c, *d;
+    hq join;
+    capf cap = {0};
+    int before, len;
+    w_init_at(w, 0, 4, path);
+    a = w_client(w, 1, "mods-a", "build-1", 0);
+    b = w_client(w, 2, "mods-a", "build-1", 0);
+    c = w_client(w, 3, "mods-a", "build-1", 0);
+    d = w_client(w, 4, "mods-a", "build-1", 0);
+    w->host->n->cb.host_log = capture_ban;
+    for (int i = 0; i < w->h.nep; i++)
+        w->h.ep[i].n->cb.proven = fake_proven;
+    CHECK(nx_net_session_key(w->host->n, key) == NX_NET_OK);
+    memset(other, 9, sizeof other);
+    state(proof, w->host->n, 1, NULL, key, 1, "Mara");
+    nx_net_proof_set(w->host->n, proof);
+    cap.sport = a->port;
+    cap.type = NXN_T_JOIN;
+    w->h.filter = cap_fn;
+    w->h.fctx = &cap;
+    CHECK(join_known(w, a, 2, "Kim", "liar"));
+    CHECK(join_known(w, b, 0, "", "guest"));
+    CHECK(join_known(w, c, 3, "Tom", "x"));
+    steps(w, 10, 20);
+    CHECK(cap.got && seen_as(w->host->n, 1, "host", 1) && seen_as(w->host->n, 2, "Kim", 1) &&
+          seen_as(w->host->n, 3, "guest", 0) && seen_as(w->host->n, 4, "Tom", 1));
+    CHECK(seen_as(b->n, 1, "Mara", 1) && seen_as(b->n, 2, "Kim", 1) && seen_as(b->n, 3, "guest", 0) &&
+          seen_as(b->n, 4, "Tom", 1));
+    CHECK(seen_as(a->n, 1, "Mara", 1) && seen_as(a->n, 2, "Kim", 1) && seen_as(a->n, 4, "Tom", 1));
+    CHECK(seen_as(c->n, 1, "Mara", 1) && seen_as(c->n, 2, "Kim", 1) && seen_as(c->n, 3, "guest", 0));
+
+    join = cap.pkt;
+    before = w->ev[0].leaves;
+    for (int i = 0; i < 3; i++)
+        nxn_receive(w->host->n, LOOPBACK + 70, 47000, join.buf, join.len);
+    steps(w, 5, 20);
+    CHECK(w->ev[0].leaves == before && seen_as(w->host->n, 2, "Kim", 1));
+
+    CHECK(nx_net_kick(w->host->n, 3));
+    steps(w, 5, 20);
+    CHECK(join_known(w, d, 2, "Kim", "again"));
+    steps(w, 5, 20);
+    CHECK(w->ev[0].leaves == before + 2 && w->ev[1].ends == 1 && !strcmp(w->ev[1].end_reason, "elsewhere"));
+    CHECK(!strcmp(w->ev[0].leave_reason, "timeout") && w->ev[3].last_leave == 2 && !strcmp(w->ev[3].leave_reason, "timeout"));
+    CHECK(seen_as(w->host->n, 2, "Kim", 1) && w->host->n->peers[1].port == d->port);
+
+    CHECK(nx_net_kick(w->host->n, 2));
+    steps(w, 5, 20);
+    CHECK(nx_net_bans(w->host->n, bans, 4) == 2 && bans[0].kind == NX_NET_BAN_IP && bans[1].kind == NX_NET_BAN_ACCOUNT &&
+          !strcmp(bans[1].name, "Kim"));
+    CHECK(!strcmp(ban_line, "net ban (kicked) player 2"));
+    CHECK(!join_known(w, d, 0, "", "Kim") && !strcmp(w->ev[4].end_reason, "banned"));
+    CHECK(join_known(w, d, 7, "Sis", "Sis"));
+    nx_net_leave(d->n);
+    steps(w, 5, 20);
+    d->ip += 30;
+    CHECK(!join_known(w, d, 2, "Kim", "Kim") && !strcmp(w->ev[4].end_reason, "banned"));
+    CHECK(join_known(w, d, 5, "Ann", "Ann"));
+    nx_net_leave(d->n);
+    steps(w, 5, 20);
+
+    nx_net_signed_only(w->host->n, 1);
+    a->ip += 40;
+    CHECK(!join_known(w, a, 0, "", "nobody") && !strcmp(w->ev[1].end_reason, "signed"));
+    CHECK(nx_net_prepare(a->n, LOOPBACK, 0, key, other, w->h.now) == NX_NET_OK);
+    state(proof, a->n, 1, other, key, 6, "Role");
+    nx_net_proof_set(a->n, proof);
+    CHECK(!h_join(&w->h, w->host, a, "Role") && !strcmp(w->ev[1].end_reason, "signed"));
+    CHECK(join_known(w, a, 6, "Eve", "Eve") && seen_as(w->host->n, 2, "Eve", 1));
+    w->h.filter = NULL;
+    w_free(w);
+    len = file_bytes(path, text, sizeof text - 1);
+    text[len < 0 ? 0 : len] = 0;
+    CHECK(strstr((char *)text, "account 02020202020202020202020202020202 ") && strstr((char *)text, " Kim\n"));
+    w_init_at(w, 0, 4, path);
+    memset(other, 2, sizeof other);
+    CHECK(nxn_banned(w->host->n, 0, LOOPBACK + 99, other) && !nxn_banned(w->host->n, 0, LOOPBACK + 99, NULL));
+    nxn_peer twin = {.known = 1, .ip = LOOPBACK + 98, .name = "Kim", .account = {3}};
+    nxn_ban_peer(w->host->n, &twin, "kicked");
+    for (int i = 0; i < w->host->n->nbans; i++)
+        if (w->host->n->bans[i].ip == twin.ip || w->host->n->bans[i].account[0] == 3)
+            w->host->n->bans[i].time -= 5;
+    len = nx_net_bans(w->host->n, bans, 4);
+    int kims = 0, second = -1;
+    for (int i = 0; i < len; i++) {
+        kims += !strcmp(bans[i].name, "0202 Kim");
+        if (!strcmp(bans[i].name, "0300 Kim"))
+            second = bans[i].index;
+    }
+    CHECK(kims == 1 && second >= 0 && nx_net_remove_ban(w->host->n, second));
+    len = nx_net_bans(w->host->n, bans, 4);
+    kims = 0;
+    for (int i = 0; i < len; i++)
+        kims += !strcmp(bans[i].name, "Kim");
+    CHECK(kims == 1);
+    int bans_held = w->host->n->nbans;
+    len = nx_net_bans(w->host->n, bans, 4);
+    for (int i = 0; i < len; i++)
+        if (bans[i].kind == NX_NET_BAN_ACCOUNT)
+            CHECK(nx_net_remove_ban(w->host->n, bans[i].index));
+    CHECK(!nxn_banned(w->host->n, 0, LOOPBACK + 99, other) && w->host->n->nbans == bans_held - 2);
+    w_free(w);
+}
+
+static uint8_t stolen[2][NX_NET_PROOF_LEN], stolen_nonce[16];
+
+static int steal(void *user, const uint8_t key[16], int role, const uint8_t nonce[16],
+                 const uint8_t pub[NX_NET_PUBLIC_LEN], const uint8_t proof[NX_NET_PROOF_LEN],
+                 uint8_t account[NX_NET_ACCOUNT_LEN], char name[NX_NET_PEER_NAME_MAX + 1])
+{
+    memcpy(stolen[role - 1], proof, NX_NET_PROOF_LEN);
+    if (role == 2)
+        memcpy(stolen_nonce, nonce, 16);
+    return fake_proven(user, key, role, nonce, pub, proof, account, name);
+}
+
+static int enter(world *w, hep *host, hep *c, const uint8_t key[16], const uint8_t nonce[16], const uint8_t *proof,
+                 const char *said)
+{
+    CHECK(nx_net_prepare(c->n, LOOPBACK, 0, key, nonce, w->h.now) == NX_NET_OK);
+    nx_net_proof_set(c->n, proof);
+    CHECK(nx_net_join(c->n, LOOPBACK, host->ip, host->port, key, said, w->h.now) == NX_NET_OK);
+    for (int i = 0; i < 300 && nx_net_state_get(c->n) == NX_NET_JOINING; i++)
+        h_step(&w->h, 10);
+    steps(w, 5, 20);
+    return nx_net_state_get(c->n) == NX_NET_JOINED;
+}
+
+static void test_stolen_statement(world *w)
+{
+    uint8_t key[16], nonce[16], proof[NX_NET_PROOF_LEN];
+    hep *kim, *thief, *late;
+    w_init(w, 0, 4);
+    kim = w_client(w, 1, "mods-a", "build-1", 0);
+    thief = w_client(w, 2, "mods-a", "build-1", 0);
+    late = w_client(w, 3, "mods-a", "build-1", 0);
+    thief->ip += 10;
+    for (int i = 0; i < w->h.nep; i++)
+        w->h.ep[i].n->cb.proven = steal;
+    CHECK(nx_net_session_key(w->host->n, key) == NX_NET_OK);
+    state(proof, w->host->n, 1, NULL, key, 1, "Mara");
+    nx_net_proof_set(w->host->n, proof);
+    memset(nonce, 1, sizeof nonce);
+    CHECK(enter(w, w->host, thief, key, nonce, NULL, "thief"));
+    CHECK(join_known(w, kim, 2, "Kim", "Kim"));
+    steps(w, 10, 20);
+    CHECK(stolen[0][0] == 1 && stolen[1][0] == 2 && seen_as(thief->n, 1, "Mara", 1) && seen_as(thief->n, 3, "Kim", 1));
+    nx_net_leave(thief->n);
+    steps(w, 5, 20);
+
+    for (int i = 0; i < NXN_SPENT + 1; i++) {
+        memset(nonce, i, sizeof nonce);
+        nonce[0] = 0xee;
+        CHECK(enter(w, w->host, thief, key, nonce, NULL, "thief"));
+        nx_net_leave(thief->n);
+        steps(w, NXN_JOIN_EACH_MS / 100, 100);
+    }
+    CHECK(!enter(w, w->host, thief, key, stolen_nonce, stolen[1], "thief"));
+    CHECK(seen_as(w->host->n, 3, "Kim", 1) && nx_net_state_get(kim->n) == NX_NET_JOINED);
+    nx_net_leave(thief->n);
+    nx_net_leave(kim->n);
+    steps(w, 50, 100);
+    CHECK(enter(w, w->host, thief, key, stolen_nonce, stolen[1], "thief") && seen_as(w->host->n, 2, "thief", 0));
+    nx_net_leave(thief->n);
+    steps(w, 5, 20);
+
+    nx_net_leave(w->host->n);
+    steps(w, 5, 20);
+    CHECK(nx_net_prepare(thief->n, LOOPBACK, 0, key, NULL, w->h.now) == NX_NET_OK);
+    nx_net_proof_set(thief->n, stolen[0]);
+    CHECK(h_host(&w->h, thief) == NX_NET_OK);
+    memset(nonce, 7, sizeof nonce);
+    CHECK(enter(w, thief, late, key, nonce, NULL, "late") && seen_as(late->n, 1, "host", 0));
+
+    nx_net_leave(late->n);
+    steps(w, 5, 20);
+    CHECK(nx_net_prepare(w->host->n, LOOPBACK, 0, key, NULL, w->h.now) == NX_NET_OK);
+    CHECK(h_host(&w->h, w->host) == NX_NET_OK);
+    nx_net_signed_only(w->host->n, 1);
+    memset(nonce, 8, sizeof nonce);
+    CHECK(nx_net_prepare(kim->n, LOOPBACK, 0, key, nonce, w->h.now) == NX_NET_OK);
+    state(proof, kim->n, 2, nonce, key, 2, "Kim");
+    CHECK(enter(w, thief, kim, key, nonce, proof, "Kim") && seen_as(thief->n, 2, "Kim", 1));
+    CHECK(!enter(w, w->host, late, key, stolen_nonce, stolen[1], "late") && !strcmp(w->ev[3].end_reason, "signed"));
+    nxn_seat seat = thief->n->peers[1].seat;
+    uint8_t account[NX_NET_ACCOUNT_LEN], text[80];
+    char name[NX_NET_PEER_NAME_MAX + 1];
+    memcpy(text, "nextural seat 1\n", 16);
+    memcpy(text + 16, w->host->n->pub, 32);
+    memcpy(text + 48, seat.nonce, 16);
+    memcpy(text + 64, seat.cookie, 16);
+    CHECK(steal(NULL, key, 2, seat.nonce, seat.pub, seat.proof, account, name));
+    CHECK(!nxo_signed(text, sizeof text, seat.signature, (const uint8_t(*)[32]) & seat.pub, 1));
+    memcpy(text + 16, thief->n->pub, 32);
+    CHECK(nxo_signed(text, sizeof text, seat.signature, (const uint8_t(*)[32]) & seat.pub, 1));
+    w_free(w);
+}
+
+static void test_name_after_statement(world *w)
+{
+    uint8_t body[1 + sizeof(nxn_seat)] = {3};
+    static const uint8_t other[] = {3, 5, 'O', 't', 'h', 'e', 'r'};
+    static const uint8_t left[] = {3, NXN_BYE_LEFT};
+    hep *a, *b;
+    w_init(w, 0, 4);
+    a = w_client(w, 1, "mods-a", "build-1", 0);
+    b = w_client(w, 2, "mods-a", "build-1", 0);
+    for (int i = 0; i < w->h.nep; i++)
+        w->h.ep[i].n->cb.proven = fake_proven;
+    CHECK(join_known(w, a, 0, "", "a") && join_known(w, b, 2, "Kim", "b"));
+    steps(w, 5, 20);
+    CHECK(seen_as(a->n, 3, "Kim", 1));
+    nxn_peer *to = &w->host->n->peers[1];
+    memcpy(body + 1, &w->host->n->peers[2].seat, sizeof(nxn_seat));
+    CHECK(nxn_queue(w->host->n, to, NXN_R_SYS, 0, NXN_SYS_PROOF, body, sizeof body, NXN_Q_REL | NXN_Q_FORCE));
+    CHECK(nxn_queue(w->host->n, to, NXN_R_SYS, 0, NXN_SYS_JOIN, other, sizeof other, NXN_Q_REL | NXN_Q_FORCE));
+    steps(w, 5, 20);
+    CHECK(seen_as(a->n, 3, "Kim", 1));
+    CHECK(nxn_queue(w->host->n, to, NXN_R_SYS, 0, NXN_SYS_LEAVE, left, sizeof left, NXN_Q_REL | NXN_Q_FORCE));
+    CHECK(nxn_queue(w->host->n, to, NXN_R_SYS, 0, NXN_SYS_JOIN, other, sizeof other, NXN_Q_REL | NXN_Q_FORCE));
+    steps(w, 5, 20);
+    CHECK(seen_as(a->n, 3, "Other", 0));
+    w_free(w);
+}
+
+static void test_lost_bye(world *w)
+{
+    dropf loss = {0};
+    uint8_t nonce[16] = {5};
+    w_init(w, 1, 4);
+    loss.type = NXN_T_BYE;
+    loss.max = 3;
+    w->h.filter = drop_fn;
+    w->h.fctx = &loss;
+    CHECK(nx_net_met(w->host->n, w->host->n->peers[1].nonce) && !nx_net_met(w->host->n, nonce));
+    memcpy(nonce, w->host->n->peers[1].nonce, sizeof nonce);
+    CHECK(nx_net_kick(w->host->n, 2));
+    steps(w, 10, 100);
+    CHECK(loss.dropped == 3 && !strcmp(w->ev[1].end_reason, "kicked") && nx_net_met(w->host->n, nonce));
+    CHECK(nx_net_prepare(w->c[0]->n, LOOPBACK, 0, w->host->n->key, (const uint8_t[16]){6}, w->h.now) == NX_NET_OK);
+    CHECK(!h_join(&w->h, w->host, w->c[0], "again") && nx_net_met(w->host->n, (const uint8_t[16]){6}));
+    steps(w, 100, 100);
+    CHECK(!w->host->n->byes[0].left);
     w_free(w);
 }
 
@@ -2431,8 +2823,8 @@ static void test_file_limits(world *w, const char *path)
     nx_net *n = w->host->n;
     hep *p = w_client(w, 1, "mods-a", "build-1", 0);
     CHECK(h_join(&w->h, w->host, p, "guest") && nx_net_kick(n, 2));
-    CHECK(n->nbans == NXN_BANS && !nxn_banned(n, 0, 0x0a020304) && nxn_banned(n, 0, 0x0a010203) &&
-          nxn_banned(n, 1, 0) && nxn_banned(n, 0, p->ip));
+    CHECK(n->nbans == NXN_BANS && !nxn_banned(n, 0, 0x0a020304, NULL) && nxn_banned(n, 0, 0x0a010203, NULL) &&
+          nxn_banned(n, 1, 0, NULL) && nxn_banned(n, 0, p->ip, NULL));
     w_free(w);
 
     for (int extra = 0; extra <= 1; extra++) {
@@ -2448,7 +2840,7 @@ static void test_file_limits(world *w, const char *path)
         n = w->host->n;
         CHECK(n->bans_readonly == extra && n->nbans == 0);
         p = w_client(w, 1, "mods-a", "build-1", 0);
-        CHECK(h_join(&w->h, w->host, p, "memory") && nx_net_kick(n, 2) && nxn_banned(n, 0, p->ip));
+        CHECK(h_join(&w->h, w->host, p, "memory") && nx_net_kick(n, 2) && nxn_banned(n, 0, p->ip, NULL));
         f = fopen(path, "rb");
         CHECK(f != NULL);
         if (f) {
@@ -2483,7 +2875,7 @@ static void test_failed_flush(world *w, const char *path)
         if (setrlimit(RLIMIT_FSIZE, &limit))
             _exit(2);
         nx_net *n = w->host->n;
-        _exit(nx_net_kick(n, 2) && nxn_banned(n, 0, w->c[0]->ip) ? 0 : 1);
+        _exit(nx_net_kick(n, 2) && nxn_banned(n, 0, w->c[0]->ip, NULL) ? 0 : 1);
     }
     int status = 0;
     CHECK(child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status));
@@ -2506,7 +2898,7 @@ static void test_changed_ban_file(world *w, const char *path)
     CHECK(nx_net_kick(w->host->n, 2));
     CHECK(file_bytes(path, (uint8_t *)bytes, sizeof bytes) == (int)sizeof changed - 1 &&
           !memcmp(bytes, changed, sizeof changed - 1));
-    CHECK(nxn_banned(w->host->n, 0, w->c[0]->ip));
+    CHECK(nxn_banned(w->host->n, 0, w->c[0]->ip, NULL));
     w_free(w);
 }
 
@@ -2521,12 +2913,12 @@ static void test_ip_ban_interval(world *w, const char *path)
     w_init_at(w, 0, 4, path);
     nx_net *n = w->host->n;
     hep *client = w_client(w, 1, "mods-a", "build-1", 0);
-    CHECK(!nxn_banned(n, 0, client->ip));
+    CHECK(!nxn_banned(n, 0, client->ip, NULL));
     CHECK(h_join(&w->h, w->host, client, "guest") && nx_net_kick(n, 2));
-    CHECK(nxn_banned(n, 0, client->ip));
+    CHECK(nxn_banned(n, 0, client->ip, NULL));
     w_free(w);
     w_init_at(w, 0, 4, path);
-    CHECK(nxn_banned(w->host->n, 0, LOOPBACK + 1) && w->host->n->nbans == 2);
+    CHECK(nxn_banned(w->host->n, 0, LOOPBACK + 1, NULL) && w->host->n->nbans == 2);
     w_free(w);
 }
 
@@ -2564,6 +2956,13 @@ static void test_ban_storage(world *w)
     test_client_ban_file(w, path);
     test_changed_ban_file(w, path);
     test_ip_ban_interval(w, path);
+    CHECK(!unlink(path));
+    test_namesakes(w, path);
+    remove(path);
+    test_statements(w, path);
+    test_stolen_statement(w);
+    test_name_after_statement(w);
+    test_lost_bye(w);
     CHECK(!unlink(path) && !rmdir(dir));
 }
 
@@ -3464,6 +3863,113 @@ static void test_loopback(void)
     nx_net_destroy(c2);
 }
 
+static int small_open(const uint8_t key[16], uint8_t out[NX_NET_DGRAM_MAX])
+{
+    uint8_t body[NXN_OPEN_LEN - NXN_MIN] = {7};
+    return (int)craft(key, NXN_T_OPEN, 0, 0, 0, 0, body, sizeof body, out);
+}
+
+static int take_small(nx_net *n, nx_net_small *out)
+{
+    for (int i = 0; i < 200; i++) {
+        if (nx_net_take_small(n, out))
+            return 1;
+        sleep_ms(1);
+    }
+    return 0;
+}
+
+static void test_prepared(void)
+{
+    static evlog eh, e1;
+    nx_net *h = mk_net(&eh, "mods-a", "build-1", 4, 0), *c = mk_net(&e1, "mods-a", "build-1", 4, 0);
+    uint8_t key[16], wrong[16], nonce[16], again[16], buf[NX_NET_DGRAM_MAX], ask[20] = {0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42},
+        answer[32] = {1, 1, 0, 12, 0x21, 0x12, 0xa4, 0x42};
+    nx_net_small got;
+    nxn_sock server = {0};
+    uint64_t now = nx_net_now_ms();
+    int hp, cp, len, passed = 0;
+    CHECK(h && c && !nxn_sock_open(&server, LOOPBACK, 0));
+    if (!h || !c)
+        return;
+    memset(key, 3, sizeof key);
+    memset(wrong, 4, sizeof wrong);
+    memset(nonce, 5, sizeof nonce);
+    CHECK(!nx_net_send_small(c, LOOPBACK, 9, ask, sizeof ask) && !nx_net_take_small(c, &got));
+    CHECK(nx_net_prepare(h, LOOPBACK, 0, NULL, NULL, now) == NX_NET_E_ARG);
+    CHECK(nx_net_prepare(h, LOOPBACK, 0, key, NULL, now) == NX_NET_OK);
+    CHECK(nx_net_prepare(c, LOOPBACK, 0, key, nonce, now) == NX_NET_OK);
+    CHECK(nx_net_prepare(c, LOOPBACK, 0, wrong, nonce, now) == NX_NET_E_STATE);
+    hp = nx_net_local_port(h);
+    cp = nx_net_local_port(c);
+    CHECK(hp > 0 && cp > 0 && nx_net_state_get(h) == NX_NET_NONE);
+    len = small_open(key, buf);
+    CHECK(len == NXN_OPEN_LEN);
+    CHECK(!nx_net_send_small(c, LOOPBACK, (uint16_t)hp, buf, 65));
+    CHECK(nx_net_send_small(c, LOOPBACK, (uint16_t)hp, buf, (size_t)len));
+    CHECK(take_small(h, &got) && got.port == cp && got.len == len && !memcmp(got.data, buf, (size_t)len));
+    CHECK(nx_net_send_small(h, LOOPBACK, (uint16_t)cp, buf, (size_t)len) && take_small(c, &got) && got.port == hp);
+    small_open(wrong, buf);
+    CHECK(nx_net_send_small(c, LOOPBACK, (uint16_t)hp, buf, (size_t)len));
+    CHECK(!nxn_sock_send(&server, LOOPBACK, (uint16_t)hp, answer, sizeof answer));
+    sleep_ms(30);
+    CHECK(!nx_net_take_small(h, &got));
+    CHECK(nx_net_send_small(h, LOOPBACK, (uint16_t)nxn_sock_port(&server), ask, sizeof ask));
+    CHECK(!nxn_sock_send(&server, LOOPBACK, (uint16_t)hp, answer, sizeof answer));
+    CHECK(take_small(h, &got) && got.port == nxn_sock_port(&server) && got.len == sizeof answer);
+    small_open(key, buf);
+    for (int i = 0; i < 40; i++)
+        CHECK(!nxn_sock_send(&server, LOOPBACK, (uint16_t)hp, buf, (size_t)len));
+    sleep_ms(50);
+    while (nx_net_take_small(h, &got))
+        passed++;
+    CHECK(passed >= 1 && passed <= NXN_SMALL_BOX);
+
+    CHECK(nx_net_join(c, LOOPBACK, LOOPBACK, (uint16_t)hp, key, "late", now) == NX_NET_OK);
+    for (int i = 0; i < 8; i++) {
+        CHECK(nx_net_state_get(c) == NX_NET_JOINING);
+        CHECK(nx_net_send_small(h, LOOPBACK, (uint16_t)cp, buf, (size_t)len));
+        sleep_ms(20);
+        nx_net_poll(c, now + (uint64_t)i * 6000);
+    }
+    nx_net_poll(c, now + 44900);
+    CHECK(nx_net_state_get(c) == NX_NET_JOINING);
+    nx_net_poll(c, now + 45100);
+    CHECK(nx_net_state_get(c) == NX_NET_NONE && !strcmp(e1.end_reason, "timeout") && !nx_net_local_port(c));
+
+    now += 46000;
+    CHECK(nx_net_prepare(c, LOOPBACK, 0, key, nonce, now) == NX_NET_OK);
+    CHECK(nx_net_join(c, LOOPBACK, LOOPBACK, (uint16_t)hp, key, "late", now) == NX_NET_OK);
+    nx_net_poll(c, now + 9900);
+    CHECK(nx_net_state_get(c) == NX_NET_JOINING);
+    nx_net_poll(c, now + 10100);
+    CHECK(nx_net_state_get(c) == NX_NET_NONE);
+    now += 11000;
+    memset(again, 6, sizeof again);
+    CHECK(nx_net_prepare(c, LOOPBACK, 0, key, nonce, now) == NX_NET_OK);
+    CHECK(nx_net_prepare(c, LOOPBACK, 0, key, again, now) == NX_NET_OK && !memcmp(c->nonce, again, 16));
+    cp = nx_net_local_port(c);
+    CHECK(nx_net_host(h, LOOPBACK, 0, "host", "map01", now) == NX_NET_OK && nx_net_local_port(h) == hp);
+    CHECK(!memcmp(h->key, key, 16));
+    CHECK(nx_net_join(c, LOOPBACK, LOOPBACK, (uint16_t)hp, key, "late", now) == NX_NET_OK && nx_net_local_port(c) == cp);
+    for (int i = 0; i < 400 && nx_net_state_get(c) != NX_NET_JOINED; i++) {
+        nx_net_poll(h, now += 5);
+        nx_net_poll(c, now);
+        sleep_ms(1);
+    }
+    CHECK(nx_net_state_get(c) == NX_NET_JOINED && h->peers[1].port == cp && !memcmp(h->peers[1].nonce, again, 16));
+    CHECK(nx_net_send_small(h, LOOPBACK, (uint16_t)cp, buf, (size_t)len) && take_small(c, &got));
+    nx_net_leave(c);
+    CHECK(!nx_net_send_small(c, LOOPBACK, (uint16_t)hp, buf, (size_t)len));
+    nx_net_leave(h);
+    CHECK(nx_net_prepare(h, LOOPBACK, 0, wrong, NULL, now) == NX_NET_OK && nx_net_local_port(h) > 0);
+    nx_net_leave(h);
+    CHECK(!nx_net_local_port(h));
+    nxn_sock_close(&server);
+    nx_net_destroy(h);
+    nx_net_destroy(c);
+}
+
 static void blast(nxn_sock *s, int port, const uint8_t *buf, size_t len, int count)
 {
     while (count-- > 0)
@@ -3746,6 +4252,7 @@ int main(int argc, char **argv)
         puts("net: skipping real UDP tests (--in-memory)");
     } else {
         test_loopback();
+        test_prepared();
         test_fair_reader();
         test_two_process();
     }

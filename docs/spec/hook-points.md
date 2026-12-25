@@ -144,7 +144,7 @@ Any other missing entry turns off the features that need it (column "Used by"), 
 | Id | Kind | Behaviour | Used by |
 |-|-|-|-|
 | `ui.draw_text` | call | Draws a string with a game font at a screen position, size and colour. | `ui.text`, MODS screens |
-| `ui.draw_rect` | call | Draws a filled rectangle. | `ui.rect`, MODS screens |
+| `ui.draw_rect` | call | Draws a filled rectangle. It rounds the corner to whole units, so the loader moves the rest through the matrix. | `ui.rect`, MODS screens |
 | `ui.texture_from_png` | call | Makes a texture from a PNG in memory. | `ui.image` |
 | `ui.bind_texture` | call | Binds a game texture for the following 2D draw. | `ui.image`, MODS screens |
 | `ui.draw_image` | call | Draws a texture as a screen rectangle. | `ui.image`, MODS screens |

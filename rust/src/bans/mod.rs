@@ -1,3 +1,4 @@
+#[cfg(not(target_family = "wasm"))]
 mod ffi;
 #[cfg(test)]
 mod tests;
@@ -13,6 +14,7 @@ struct Ban {
     time: u64,
     ip: u32,
     name: [u8; 25],
+    account: [u8; 16],
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -30,6 +32,17 @@ fn number(raw: &[u8]) -> Option<u64> {
         n.checked_mul(10)?
             .checked_add(u64::from(b.checked_sub(b'0')?))
     })
+}
+
+fn account(hex: &[u8]) -> Option<[u8; 16]> {
+    let mut out = [0; 16];
+    if hex.len() != 32 || !hex.iter().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')) {
+        return None;
+    }
+    for (o, pair) in out.iter_mut().zip(hex.as_chunks::<2>().0) {
+        *o = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+    }
+    (out != [0; 16]).then_some(out)
 }
 
 fn record(line: &[u8]) -> Option<Ban> {
@@ -54,6 +67,7 @@ fn record(line: &[u8]) -> Option<Ban> {
         b"steam" => {
             ban.steam_id = number(address).filter(|id| *id != 0)?;
         }
+        b"account" => ban.account = account(address)?,
         b"ip" => {
             ban.ip = u32::from(
                 std::str::from_utf8(address)

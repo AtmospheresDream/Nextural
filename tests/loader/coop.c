@@ -44,13 +44,16 @@ nx_net_state nx_net_state_get(const nx_net *n) { return n ? (nx_net_state)state 
 int nx_net_is_host(const nx_net *n) { return n && side == HOST; }
 int nx_net_self(const nx_net *n) { return n ? side : 0; }
 uint64_t nx_net_now_ms(void) { return now; }
+static int present = 3;
 int nx_net_peers(const nx_net *n, nx_net_peer *out, int max)
 {
-    assert(n && max >= 2);
-    out[0] = (nx_net_peer){.id = 1, .name = "Host"};
-    out[1] = (nx_net_peer){.id = 2};
-    strcpy(out[1].name, second);
-    return 2;
+    static const char *const names[] = {"Host", "Player", "Third", "Fourth", "Fifth"};
+    assert(n && max >= present && present <= 5);
+    for (int i = 0; i < present; ++i) {
+        out[i] = (nx_net_peer){.id = i + 1};
+        strcpy(out[i].name, i == 1 ? second : names[i]);
+    }
+    return present;
 }
 int nx_net_define(nx_net *n, int mod, const char *name, const nx_net_field *f, int count, int reliable, int rpc)
 {
@@ -526,6 +529,7 @@ static letter many_uses(const letter *hello, int ready, int use)
     enum { DOOR = 40, FAR = 5000 };
     letter shot = {.msg = use, .n = 3}, honest, begun;
     int times, all;
+    present = 5;
     begin(HOST);
     now += 100000;
     put("xSwitch", DOOR, 10);
@@ -561,6 +565,7 @@ static letter many_uses(const letter *hello, int ready, int use)
     stay(hello, &shot, JOINER, 0, 60);
     first = first_told(FOURTH, use, FAR, &times);
     assert(first >= 1 && first <= 3 && times == 1);
+    present = THIRD;
     return begun;
 }
 
@@ -1053,6 +1058,13 @@ int main(void)
     deliver(&away, 1);
     now += 3000;
     assert(drew("Player loading"));
+    nx_coop_left(JOINER);
+    present = HOST;
+    deliver(&hello, 1);
+    now += 3000;
+    assert(!drew("Player "));
+    present = THIRD;
+    deliver(&hello, 1);
     nmail = 0;
     ctx.in_level = 0;
     world[wasp].live = 0;

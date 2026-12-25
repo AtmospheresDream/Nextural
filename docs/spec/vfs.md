@@ -70,7 +70,7 @@ Each mod's folder tree is limited to 16 levels and 10,000 files.
 - The files below `modsaves/` may have more than one hard link, because backups are made that way (`cp -al`). The loader reads them as they are. Before it or the game writes into one, the loader puts a copy in its place, so the backup keeps the old content. `make test-loader-links` tests it.
 - From then on the loader uses the handle, never the path. It reads the whole file into one buffer, checks it, and closes the handle.
 - Directory walking skips reparse points and does not descend into them.
-- The game's own opens of loose files (`save.path`) follow the same path rules, apart from the extension and with other bytes above 0x7F allowed. A name that breaks them, or that leads into `mods/` or `modsaves/`, counts as a missing file. The game itself never asks for such a name; it can only come from a map. The loader reads the files of mods with its own functions.
+- The game's own opens of loose files (`save.path`) follow the same path rules, apart from the extension and with other bytes above 0x7F allowed. A name that breaks them, or that leads into `mods/`, `modsaves/` or `online/`, counts as a missing file. The game itself never asks for such a name; it can only come from a map. The loader reads the files of mods with its own functions.
 - Under Wine, Unix symlinks to files inside a mod folder show no reparse point and no other final path. The loader therefore also resolves the Unix path and refuses the file when it differs (src/vfs/README.md). `make test-wine` and `make test-loader-links` test it.
 
 ## Extension allowlist

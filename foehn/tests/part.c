@@ -61,6 +61,44 @@ static int memory_case(void)
 	return 0;
 }
 
+static int lock_case(void)
+{
+	OVERLAPPED at = {0};
+	HANDLE h[3];
+	for (int i = 0; i < 3; i++) {
+		h[i] = CreateFileW(L"use.lock", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_ALWAYS, 0, 0);
+		if (h[i] == INVALID_HANDLE_VALUE) return 80;
+	}
+	if (!LockFileEx(h[0], LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &at) || !LockFileEx(h[1], 0, 0, 1, 0, &at)) return 81;
+	if (LockFileEx(h[2], LOCKFILE_FAIL_IMMEDIATELY | LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &at) || GetLastError() != ERROR_LOCK_VIOLATION) return 82;
+	if (!UnlockFileEx(h[0], 0, 1, 0, &at) || !CloseHandle(h[1])) return 83;
+	if (!LockFileEx(h[2], LOCKFILE_FAIL_IMMEDIATELY | LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &at)) return 84;
+	if (LockFileEx(h[0], LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &at) || GetLastError() != ERROR_LOCK_VIOLATION) return 85;
+	at.Offset = 1;
+	if (!LockFileEx(h[0], LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &at)) return 86;
+	CloseHandle(h[0]), CloseHandle(h[2]);
+	return DeleteFileW(L"use.lock") ? 0 : 87;
+}
+
+static int folder_case(void)
+{
+	static const WCHAR *const made[] = {L"disk", L"disk\\old", L"disk\\new", L"disk\\new\\deep", L"disk\\other"};
+	static const DWORD through = MOVEFILE_WRITE_THROUGH;
+	ULARGE_INTEGER room = {.QuadPart = 0};
+	for (int i = 0; i < 5; i++)
+		if (!CreateDirectoryW(made[i], 0)) return 90;
+	HANDLE h = CreateFileW(L"disk\\new\\deep\\a.txt", GENERIC_WRITE, 0, 0, CREATE_NEW, 0, 0);
+	if (h == INVALID_HANDLE_VALUE || !CloseHandle(h)) return 91;
+	if (MoveFileExW(L"disk\\new", L"disk\\other", through) || GetLastError() != ERROR_ALREADY_EXISTS) return 92;
+	if (!MoveFileExW(L"disk\\new", L"disk\\old\\moved", through) || GetFileAttributesW(L"disk\\old\\moved\\deep\\a.txt") == INVALID_FILE_ATTRIBUTES) return 93;
+	if (MoveFileExW(L"disk\\new", L"disk\\again", through) || GetLastError() != ERROR_FILE_NOT_FOUND) return 94;
+	if (!GetDiskFreeSpaceExW(L"disk\\old", &room, 0, 0) || !room.QuadPart) return 95;
+	if (GetDiskFreeSpaceExW(L"disk\\absent", &room, 0, 0)) return 96;
+	if (RemoveDirectoryW(L"disk\\old") || GetLastError() != ERROR_DIR_NOT_EMPTY) return 97;
+	if (!DeleteFileW(L"disk\\old\\moved\\deep\\a.txt") || !RemoveDirectoryW(L"disk\\old\\moved\\deep") || !RemoveDirectoryW(L"disk\\old\\moved")) return 98;
+	return RemoveDirectoryW(L"disk\\old") && RemoveDirectoryW(L"disk\\other") && RemoveDirectoryW(L"disk") ? 0 : 99;
+}
+
 static ULONGLONG ran(void)
 {
 	FILETIME born, gone, kernel;
@@ -190,6 +228,13 @@ int outside_case(void)
 	wcscpy(wcsrchr(whole, L'\\') + 1, L"part2.dll");
 	if (GetFileAttributesW(whole) == INVALID_FILE_ATTRIBUTES || !LoadLibraryW(whole)) return 67;
 	if (LoadLibraryA("linked.dll")) return 68;
+	static const WCHAR *const leaving[] = {L"link-out", L"file-out", L"hang", L"linked.dll"};
+	for (int i = 0; i < 4; i++) {
+		WIN32_FIND_DATAW found;
+		HANDLE search = FindFirstFileW(leaving[i], &found);
+		if (search == INVALID_HANDLE_VALUE || wcscmp(found.cFileName, leaving[i]) || !(found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) return 74 + i;
+		if (found.nFileSizeLow || found.nFileSizeHigh || FindNextFileW(search, &found) || !FindClose(search)) return 78 + i;
+	}
 	HANDLE h = CreateFileA("pipe", GENERIC_WRITE, 0, 0, OPEN_EXISTING, 0, 0);
 	if (h != INVALID_HANDLE_VALUE || _open("pipe", _O_RDONLY) != -1 || _open("pipe", _O_WRONLY) != -1) return 65;
 	int fd = _open("link-in\\crt.txt", _O_CREAT | _O_EXCL | _O_RDWR, _S_IREAD | _S_IWRITE);
@@ -204,6 +249,8 @@ int outside_case(void)
 int inside(void)
 {
 	int bad = memory_case();
+	if (!bad) bad = lock_case();
+	if (!bad) bad = folder_case();
 	if (!bad) bad = running_time_case();
 	return bad ? bad : socket_case();
 }

@@ -112,6 +112,14 @@ int main(void)
     check(save("save/slot3.sav") && holds("modsaves/evil/ember/slot3.sav", "SAVE") &&
               nx_mod_write_bytes("mods", "schema.txt", (const unsigned char *)"x", 1) == NX_MOD_OK,
           "an ordinary save and list");
+    check(nx_file_private("online/token", "first", 5) && nx_file_private("online/token", "second", 6) &&
+              holds("online/token", "second") && nx_file_read("ONLINE/token", 4096, &data, &len) && len == 6 &&
+              GetFileAttributesA("online/token.new") == INVALID_FILE_ATTRIBUTES,
+          "a private file");
+    check(!nx_file_private("mods/evil/log.txt", "MARK", 4) && !nx_file_private("mods/folder/save/store.dat", "MARK", 4) &&
+              !nx_file_private("settings.conf", "MARK", 4) && !nx_file_private("mods/../online/token", "MARK", 4) &&
+              holds("online/token", "second") && holds("../outside/victim.txt", "ORIGINAL"),
+          "a private file in the wrong place");
     check(nx_save_reachable("modsaves/evil/ember/slot3.sav") && !nx_save_reachable("modsaves/evil/ember/slot4.sav") &&
               (f = nx_save_open((nx_fn)open_real, "save/slot3.sav", "rb", 0x40)) != NULL && !fclose(f),
           "reading an ordinary save");

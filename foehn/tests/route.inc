@@ -4,7 +4,7 @@ struct Step {
 };
 
 static Step steps[600];
-static int step_count, step, step_ticks, ignored[4096];
+static int step_count, step, step_ticks, foe, ignored[4096];
 static float closest;
 static int closest_tick;
 
@@ -74,7 +74,7 @@ static void let_go()
 
 static Entity *threat(Entity *p, float range, int tick, int patience)
 {
-	static int id, since;
+	static int since;
 	static float health, own;
 	if (p->health < own) memset(ignored, 0, sizeof ignored);
 	own = p->health;
@@ -85,8 +85,8 @@ static Entity *threat(Entity *p, float range, int tick, int patience)
 		if (d < range && fabsf((*e)->pos[1] - p->pos[1]) < 900) range = d, found = *e;
 	}
 	if (!found) return nullptr;
-	if (found->id != id || found->health < health || tick < since) id = found->id, health = found->health, since = tick;
-	if (tick - since > patience) ignored[id & 4095] = tick + 3000;
+	if (found->id != foe || found->health < health || tick < since) foe = found->id, health = found->health, since = tick;
+	if (tick - since > patience) ignored[foe & 4095] = tick + 3000;
 	return found;
 }
 
@@ -105,6 +105,7 @@ static void start_route(const char *line)
 	}
 	fclose(f);
 	memset(ignored, 0, sizeof ignored);
+	foe = 0;
 	step = from;
 	step_ticks = 0;
 	fprintf(stderr, "\nroute: %d steps from %d\n", step_count, from);

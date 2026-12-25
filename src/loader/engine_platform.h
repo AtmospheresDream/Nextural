@@ -78,16 +78,19 @@ typedef void (APIENTRY *pop_fn)(void);
 typedef void (APIENTRY *state_fn)(GLenum);
 typedef void (APIENTRY *blend_fn)(GLenum, GLenum);
 typedef void (APIENTRY *color_fn)(GLfloat, GLfloat, GLfloat, GLfloat);
+typedef void (APIENTRY *move_fn)(GLfloat, GLfloat, GLfloat);
 
-static pop_fn pop_attrib;
+static pop_fn pop_attrib, pop_matrix;
 
-static int engine_rect_begin(const float rgba[4])
+static int engine_rect_begin(const float rgba[4], const float shift[2])
 {
     HMODULE gl = GetModuleHandleW(L"opengl32.dll");
     static push_fn push;
     static state_fn enable, disable;
     static blend_fn blend;
     static color_fn color;
+    static pop_fn push_matrix;
+    static move_fn move;
     if (!gl)
         return 0;
     if (!push) {
@@ -97,8 +100,11 @@ static int engine_rect_begin(const float rgba[4])
         disable = (state_fn)(nx_fn)GetProcAddress(gl, "glDisable");
         blend = (blend_fn)(nx_fn)GetProcAddress(gl, "glBlendFunc");
         color = (color_fn)(nx_fn)GetProcAddress(gl, "glColor4f");
+        push_matrix = (pop_fn)(nx_fn)GetProcAddress(gl, "glPushMatrix");
+        pop_matrix = (pop_fn)(nx_fn)GetProcAddress(gl, "glPopMatrix");
+        move = (move_fn)(nx_fn)GetProcAddress(gl, "glTranslatef");
     }
-    if (!push || !pop_attrib || !enable || !disable || !blend || !color)
+    if (!push || !pop_attrib || !enable || !disable || !blend || !color || !push_matrix || !pop_matrix || !move)
         return 0;
     push(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_COLOR_BUFFER_BIT);
     enable(GL_BLEND);
@@ -106,11 +112,14 @@ static int engine_rect_begin(const float rgba[4])
     disable(GL_DEPTH_TEST);
     disable(GL_TEXTURE_2D);
     color(rgba[0], rgba[1], rgba[2], rgba[3]);
+    push_matrix();
+    move(shift[0], shift[1], 0);
     return 1;
 }
 
 static void engine_rect_end(void)
 {
+    pop_matrix();
     pop_attrib();
 }
 
@@ -131,7 +140,7 @@ uint32_t engine_method(uint32_t fn, uint32_t ent, const uint32_t args[3]);
 uint32_t nx_engine_used(uint32_t ptr, uint32_t who);
 int engine_patch_use(uint32_t slot);
 void engine_skill_name(uint32_t addr, uint32_t id, void *out);
-int engine_rect_begin(const float rgba[4]);
+int engine_rect_begin(const float rgba[4], const float shift[2]);
 void engine_rect_end(void);
 
 #endif

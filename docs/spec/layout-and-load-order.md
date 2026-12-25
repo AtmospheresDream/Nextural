@@ -18,6 +18,7 @@ mods/
   test_run.lock         held by a tool while its test run is going, always empty
   active.txt.<run>      the player's own active.txt while such a run is going
   startup.lock.<run>    the same for a startup.lock
+  use.lock              empty, locked by every game that runs with mods (see get-mods.md)
   <mod_id>/
     mod.txt             manifest (required)
     scripts/            Luau source, *.luau only
@@ -36,6 +37,16 @@ modsaves/               saves and stores, written by the loader
   <mod_id>/
     store.dat           global-scope store
     <campaign>/         saves and store of one campaign
+modsget/                work folder of "Get mods" (see get-mods.md)
+  state.txt             highest serial number of a list seen so far
+  new-<n>/              being unpacked, removed at the next start
+  ready/<mod_id>/       moves into mods/ at the next start
+  old/<mod_id>/         the folder that was replaced, until the move is done
+  kept/<mod_id>-<n>/    replaced folders that you had changed, never deleted
+online/                 never opened for a mod or for the game (see online.md)
+  token                 links the game with an account, readable by the player alone
+  players.txt           the last 30 people played with
+  told                  the sentence about IP addresses and SteamIDs was confirmed
 ```
 
 - The loader reads only the folders above, and only files whose extension is on the VFS allowlist. Loose `.dll`, `.exe`, `.bat`, `.cmd`, `.lnk`, `.luauc` and any other extension are never opened.

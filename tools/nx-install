@@ -177,12 +177,13 @@ case $action in
         remove_helpers "$helpers"
         if [[ -f $backup ]]; then
             mv -fT -- "$backup" "$active"
-            printf 'Original wsteam.dll restored; mods left in place.\n'
+            printf 'Original wsteam.dll restored; mods, modsaves and modsget left in place.\n'
         elif [[ -f $active ]]; then
-            printf 'Already vanilla; mods left in place.\n'
+            printf 'Already vanilla; mods, modsaves and modsget left in place.\n'
         else
             die 'Neither wsteam.dll nor wsteam_orig.dll exists'
         fi
+        [[ ! -d $game/online ]] || printf 'The folder online links this game with your nextural.dev account. Delete it to forget the account.\n'
         ;;
     status)
         if known_build; then

@@ -18,12 +18,13 @@ typedef struct {
     size_t head, count;
 } endpoint;
 
-static endpoint ends[2];
+enum { ENDS = 3 };
+static endpoint ends[ENDS];
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
 static endpoint *by_fd(int fd)
 {
-    for (size_t i = 0; i < 2; ++i)
+    for (size_t i = 0; i < ENDS; ++i)
         if (ends[i].fd == fd)
             return &ends[i];
     return NULL;
@@ -32,7 +33,7 @@ static endpoint *by_fd(int fd)
 int __wrap_socket(int family, int type, int protocol)
 {
     assert(family == AF_INET && type == SOCK_DGRAM && !protocol);
-    for (size_t i = 0; i < 2; ++i)
+    for (size_t i = 0; i < ENDS; ++i)
         if (!ends[i].fd) {
             ends[i].fd = eventfd(0, EFD_NONBLOCK | EFD_SEMAPHORE);
             assert(ends[i].fd > 0);
@@ -93,7 +94,7 @@ ssize_t __wrap_sendto(int fd, const void *buf, size_t len, int flags, const stru
     assert(sender && !flags && len <= 1200 && n == sizeof address);
     memcpy(&address, to, n);
     pthread_mutex_lock(&lock);
-    for (size_t i = 0; i < 2; ++i) {
+    for (size_t i = 0; i < ENDS; ++i) {
         endpoint *ep = &ends[i];
         if (ep->fd && address.sin_port == ep->address.sin_port && ep->count < 64) {
             packet *p = &ep->pending[(ep->head + ep->count++) % 64];

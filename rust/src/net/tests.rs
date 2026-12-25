@@ -46,7 +46,7 @@ fn welcome_bytes(me: u8, count: u8, a: u8, b: u8, map: &[u8]) -> Vec<u8> {
 const STEAM_ID: u64 = 0x0123_4567_89ab_cdef;
 
 fn join_bytes(name: &[u8], ticket: &[u8]) -> Vec<u8> {
-    let mut v = vec![1; 32];
+    let mut v = vec![1; 64];
     v.push(u8::try_from(name.len()).unwrap_or_default());
     v.extend(name);
     v.extend([2; 96]);
@@ -57,6 +57,7 @@ fn join_bytes(name: &[u8], ticket: &[u8]) -> Vec<u8> {
             .to_le_bytes(),
     );
     v.extend(ticket);
+    v.push(0);
     v
 }
 
@@ -327,34 +328,41 @@ fn handshakes() {
     b.extend([77, 0, 0, 0]);
     b.extend([1; 16]);
     b.extend(STEAM_ID.to_le_bytes());
+    b.extend([3; 32]);
     assert!(challenge(&h(2, 0, 77, &b), &b).is_some_and(|p| p.sid == 77
         && p.nonce == b.as_ptr()
         && p.cookie == b.as_ptr().wrapping_add(20)
-        && p.host_id == STEAM_ID));
+        && p.host_id == STEAM_ID
+        && p.public == b.as_ptr().wrapping_add(44)));
     assert!(challenge(&h(2, 0, 78, &b), &b).is_none());
     truncations(&b, |x| challenge(&h(2, 0, 77, x), x).is_none());
     mutated(&b, |x| {
         if let Some(p) = challenge(&h(2, 0, 77, x), x) {
             assert_eq!(p.sid, 77);
-            assert_eq!(x.get(36..), Some(p.host_id.to_le_bytes().as_slice()));
+            assert_eq!(x.get(36..44), Some(p.host_id.to_le_bytes().as_slice()));
         }
     });
-    assert!(challenge(&h(2, 0, 0, &[0; 44]), &[0; 44]).is_none());
+    assert!(challenge(&h(2, 0, 0, &[0; 76]), &[0; 76]).is_none());
 
     let b = join_bytes(b"eve", b"ticket");
     assert!(join(&h(3, 0, 5, &b), &b).is_some_and(|x| x.name_len == 3
-        && x.name == b.as_ptr().wrapping_add(33)
+        && x.public == b.as_ptr().wrapping_add(32)
+        && x.name == b.as_ptr().wrapping_add(65)
         && x.steam_id == STEAM_ID
         && x.ticket_len == 6
-        && x.ticket == b.as_ptr().wrapping_add(142)));
+        && x.ticket == b.as_ptr().wrapping_add(174)));
     truncations(&b, |x| join(&h(3, 0, 5, x), x).is_none());
     let too_long = join_bytes(&[1; 25], &[]);
     assert!(join(&h(3, 0, 5, &too_long), &too_long).is_none());
     assert!(join(&h(1, 0, 5, &b), &b).is_none());
     mutated(&b, |x| {
         if let Some(p) = join(&h(3, 0, 5, x), x) {
-            let offset = 139usize.saturating_add(p.name_len);
-            assert_eq!(x.len(), offset.saturating_add(p.ticket_len));
+            let offset = 171usize.saturating_add(p.name_len);
+            let proof = if p.proof.is_null() { 1 } else { 175 };
+            assert_eq!(
+                x.len(),
+                offset.saturating_add(p.ticket_len).saturating_add(proof)
+            );
             assert_eq!(p.ticket.is_null(), p.ticket_len == 0);
             if p.ticket_len > 0 {
                 assert_eq!(p.ticket, x.as_ptr().wrapping_add(offset));
@@ -370,6 +378,24 @@ fn handshakes() {
         );
         truncations(&b, |x| join(&h(3, 0, 5, x), x).is_none());
     }
+
+    let mut b = join_bytes(b"abcdefghijklmnopqrstuvwx", &[7; TICKET_MAX]);
+    let at = b.len();
+    if let Some(x) = b.last_mut() {
+        *x = 1;
+    }
+    b.extend([9; PROOF_LEN + 64]);
+    assert_eq!(b.len(), PAYLOAD_MAX);
+    assert!(
+        join(&h(3, 0, 5, &b), &b).is_some_and(|p| p.ticket_len == TICKET_MAX
+            && p.proof == b.as_ptr().wrapping_add(at)
+            && p.signature == p.proof.wrapping_add(PROOF_LEN))
+    );
+    truncations(&b, |x| join(&h(3, 0, 5, x), x).is_none());
+    if let Some(x) = b.get_mut(at.saturating_sub(1)) {
+        *x = 2;
+    }
+    assert!(join(&h(3, 0, 5, &b), &b).is_none());
 
     let b = welcome_bytes(2, 2, 1, 2, b"map01");
     assert!(welcome(&h(4, 0, 5, &b), &b).is_some_and(|x| x.me == 2
@@ -410,10 +436,10 @@ fn handshakes() {
     truncations(&b, |x| reject(&h(5, 0, 5, x), x).is_none());
     mutated(&b, |x| {
         if let Some(p) = reject(&h(5, 0, 5, x), x) {
-            assert!((1..8).contains(&p.code));
+            assert!((1..9).contains(&p.code));
         }
     });
-    for c in [0, 8] {
+    for c in [0, 9] {
         if let Some(v) = b.last_mut() {
             *v = c;
         }
@@ -428,7 +454,8 @@ fn control_and_records() {
     assert_eq!(ctl(&h(7, 0, 5, &b), &b), Some((1, 0x04030201)));
     assert_eq!(ctl(&h(8, 0, 5, &b), &b), Some((1, 0x04030201)));
     assert_eq!(ctl(&h(9, 0, 5, &[1]), &[1]), Some((1, 1)));
-    assert!(ctl(&h(9, 0, 5, &[7]), &[7]).is_none());
+    assert_eq!(ctl(&h(9, 0, 5, &[7]), &[7]), Some((1, 7)));
+    assert!(ctl(&h(9, 0, 5, &[8]), &[8]).is_none());
     assert!(ctl(&h(9, 0, 5, &[1, 0]), &[1, 0]).is_none());
     assert!(ctl(&h(8, 0, 5, &[]), &[]).is_none());
     assert!(ctl(&h(6, 0, 5, &b), &b).is_none());
@@ -480,7 +507,8 @@ fn control_and_records() {
         (true, 4, 0, 0),
         (true, 5, 0, 0),
         (false, 5, 1, 0),
-        (false, 5, 0, 3),
+        (false, 5, 0, 4),
+        (true, 5, 0, 3),
         (true, 1, 0, 0),
         (true, 3, 0, 0),
         (false, 2, 0, 1),
@@ -491,6 +519,11 @@ fn control_and_records() {
         let b = [kind, slot, msg, 1, 0, 0];
         assert!(data(&h(6, 0, 5, &b), &b, |r| record_ok(r, host, lookup)).is_none());
     }
+    let proof = [5, 0, 3, 1, 0, 0];
+    assert!(
+        data(&h(6, 0, 5, &proof), &proof, |r| record_ok(r, false, lookup))
+            .is_some_and(|x| x.records == 1)
+    );
     mutated(&b, |x| {
         for host in [false, true] {
             if let Some(p) = data(&h(6, 0, 5, x), x, |r| record_ok(r, host, lookup)) {
@@ -657,9 +690,172 @@ fn sync_records() {
     assert!(sys(1, b"\x09\x03bob").is_none());
     assert!(sys(2, &[3, 1]).is_some_and(|p| p.id == 3 && p.code == 1));
     assert!(sys(2, &[3, 7]).is_none() && sys(2, &[3, 0, 0]).is_none());
-    for (sub, b) in [(0, b.as_slice()), (1, b"\x02\x03bob"), (2, b"\x03\x01")] {
+    let mut proof = vec![1];
+    proof.extend([5; SEAT_LEN]);
+    assert!(sys(3, &proof).is_some_and(|p| p.id == 1 && p.seat == proof.as_ptr().wrapping_add(1)));
+    truncations(&proof, |x| sys(3, x).is_none());
+    for id in [0, 9] {
+        let mut x = proof.clone();
+        if let Some(d) = x.first_mut() {
+            *d = id;
+        }
+        assert!(sys(3, &x).is_none());
+    }
+    for (sub, b) in [
+        (0, b.as_slice()),
+        (1, b"\x02\x03bob"),
+        (2, b"\x03\x01"),
+        (3, proof.as_slice()),
+    ] {
         mutated(b, |x| {
             let _ = sys(sub, x);
         });
     }
+}
+
+fn stun_bytes(id: &[u8; 12], attributes: &[(u16, &[u8])]) -> Vec<u8> {
+    let mut body = Vec::new();
+    for (name, value) in attributes {
+        body.extend(name.to_be_bytes());
+        body.extend(u16::try_from(value.len()).unwrap_or_default().to_be_bytes());
+        body.extend(*value);
+        while body.len() & 3 != 0 {
+            body.push(0);
+        }
+    }
+    let mut b = vec![1, 1];
+    b.extend(u16::try_from(body.len()).unwrap_or_default().to_be_bytes());
+    b.extend([0x21, 0x12, 0xa4, 0x42]);
+    b.extend(id);
+    b.extend(body);
+    b
+}
+
+#[test]
+fn stun_answers() {
+    let id = [3; 12];
+    let mapped = [
+        0,
+        1,
+        0x6d ^ 0x21,
+        0x38 ^ 0x12,
+        5 ^ 0x21,
+        6 ^ 0x12,
+        7 ^ 0xa4,
+        8 ^ 0x42,
+    ];
+    let expected = Some(way::Place {
+        ip: 0x0506_0708,
+        port: 0x6d38,
+    });
+    let b = stun_bytes(&id, &[(0x0020, &mapped)]);
+    assert_eq!(way::stun(&b, &id), expected);
+    truncations(&b, |x| way::stun(x, &id).is_none());
+    assert_eq!(way::stun(&b, &[4; 12]), None);
+    let b = stun_bytes(
+        &id,
+        &[(0x8022, b"a server"), (0x0001, &mapped), (0x0020, &mapped)],
+    );
+    assert_eq!(way::stun(&b, &id), expected);
+    let b = stun_bytes(&id, &[(0x8022, b"odd"), (0x0020, &mapped)]);
+    assert_eq!(way::stun(&b, &id), expected);
+    let mut six = mapped;
+    six[1] = 2;
+    let zero = [0, 1, 0x21, 0x12, 0x21, 0x12, 0xa4, 0x42];
+    for value in [six.as_slice(), &zero, &[0, 1, 2, 3], &[0; 20], &[]] {
+        assert_eq!(way::stun(&stun_bytes(&id, &[(0x0020, value)]), &id), None);
+    }
+    assert_eq!(way::stun(&stun_bytes(&id, &[(0x0001, &mapped)]), &id), None);
+    assert_eq!(way::stun(&stun_bytes(&id, &[]), &id), None);
+    for i in 0..8 {
+        let mut x = stun_bytes(&id, &[(0x0020, &mapped)]);
+        if let Some(d) = x.get_mut(i) {
+            *d ^= 0x80;
+        }
+        assert_eq!(way::stun(&x, &id), None);
+    }
+    mutated(&b, |x| {
+        if let Some(p) = way::stun(x, &id) {
+            assert!(p.ip != 0 && p.port != 0);
+        }
+    });
+}
+
+#[test]
+fn open_packets() {
+    let key = [8; 16];
+    let mut b = vec![0x5a, 0x54, 1, 10];
+    b.extend([0; 14]);
+    b.extend([17, 0]);
+    b.extend([6; 16]);
+    b.push(1);
+    let signed = |x: &[u8]| {
+        let mut x = x.to_vec();
+        x.extend(tag(&key, &x));
+        x
+    };
+    assert_eq!(
+        way::open(&key, &signed(&b)),
+        Some(way::Open {
+            nonce: [6; 16],
+            heard: 1
+        })
+    );
+    assert_eq!(parse(&key, &signed(&b)).err(), Some(2));
+    for heard in 0..=255 {
+        let mut x = b.clone();
+        x.pop();
+        x.push(heard);
+        assert_eq!(
+            way::open(&key, &signed(&x)).map(|p| p.heard),
+            (heard < 3).then_some(heard)
+        );
+    }
+    assert!(way::open(&[9; 16], &signed(&b)).is_none());
+    truncations(&signed(&b), |x| way::open(&key, x).is_none());
+    for i in (0..20).chain([36]) {
+        let mut x = b.clone();
+        if let Some(d) = x.get_mut(i) {
+            *d ^= 4;
+        }
+        assert!(way::open(&key, &signed(&x)).is_none());
+    }
+    mutated(&signed(&b), |x| {
+        assert!(way::open(&key, x).is_none_or(|_| x == signed(&b)));
+    });
+}
+
+#[test]
+fn offers() {
+    let seal = [7; 32];
+    let make = |head: &[u8], places: &[u8]| {
+        let mask = hmac_sha256(&seal, &[b"nextural hide 1\n".as_slice(), head].concat());
+        let mut b = head.to_vec();
+        b.extend(places.iter().zip(mask).map(|(a, b)| a ^ b));
+        let sum = hmac_sha256(&seal, &[b"nextural seal 1\n".as_slice(), &b].concat());
+        b.extend(sum.get(..16).unwrap_or_default());
+        b
+    };
+    let mut head = vec![1, 2];
+    head.extend([5; 16]);
+    let places = [
+        1, 2, 3, 4, 0x38, 0x6d, 192, 168, 1, 9, 0x39, 0x6d, 10, 0, 0, 1, 0, 0,
+    ];
+    let b = make(&head, &places);
+    let got = way::offer(&seal, 2, &b).unwrap_or_default();
+    assert_eq!(got.nonce, [5; 16]);
+    assert_eq!(
+        got.places.map(|p| (p.ip, p.port)),
+        [(0x0102_0304, 0x6d38), (0xc0a8_0109, 0x6d39), (0, 0)]
+    );
+    assert!(way::offer(&seal, 1, &b).is_none());
+    assert!(way::offer(&[8; 32], 2, &b).is_none());
+    truncations(&b, |x| way::offer(&seal, 2, x).is_none());
+    mutated(&b, |x| {
+        assert!(way::offer(&seal, 2, x).is_none_or(|_| x == b));
+    });
+    if let Some(d) = head.first_mut() {
+        *d = 2;
+    }
+    assert!(way::offer(&seal, 2, &make(&head, &places)).is_none());
 }

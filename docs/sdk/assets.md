@@ -1,6 +1,6 @@
-# Override an asset
+# Replace a picture, a sound or another file
 
-Match the virtual path the game requests. For example, `assets/data/ember_station/arrival.txt` provides `data/ember_station/arrival.txt`. To replace an existing asset, give your own file its target's relative path and extension. Two ways lead to the right path: open the game's `data*.dat` files with any ZIP program and read the names, or [trace the requests](troubleshooting.md#trace-assets-and-episode-startup) while you play.
+Your file needs the same path as the game's own, with the same extension. For example, `assets/data/ember_station/arrival.txt` takes the place of `data/ember_station/arrival.txt`. Two ways lead to the right path: open the game's `data*.dat` files with any ZIP program and read the names, or [trace the requests](troubleshooting.md#trace-assets-and-episode-startup) while you play.
 
 | File in your mod | Requested path |
 | --- | --- |
@@ -47,9 +47,9 @@ The first main-menu frame refreshes the conflict list against the game's open ar
 
 ## Choose paths and formats
 
-Paths fold to lower-case ASCII, use `/` and collapse repeated separators. Use relative printable ASCII paths up to 240 bytes after normalisation. Both slash styles count as separators. Avoid absolute paths, drive letters, UNC paths, `.` and `..` components, control bytes and `< > : " | ? *`. A component cannot end in a dot or space, or include `~` followed by a digit. Reserved base names include `con`, `prn`, `aux`, `nul`, `conin$`, `conout$`, `com0`–`com9` and `lpt0`–`lpt9`, even with an extension.
+Capital letters do not matter, and `\` counts as `/`. A path has at most 240 characters, all of them printable ASCII. It starts inside your mod, so absolute paths, drive letters, network paths, `.` and `..` are refused, and so are the characters `< > : " | ? *`. No name in it may end in a dot or a space, or contain `~` followed by a digit. Windows keeps some names for itself, so these are refused: `con`, `prn`, `aux`, `nul`, `conin$`, `conout$`, `com0`–`com9` and `lpt0`–`lpt9`, even with an extension.
 
-Ship ordinary files. Reparse points and multiply linked files are refused. Stay within 16 levels, 10,000 files, 128 MiB per file and 1 GiB per mod.
+Ship ordinary files. Links are refused, and so are files with more than one hard link. Stay within 16 levels, 10,000 files, 128 MiB per file and 1 GiB per mod.
 
 | Extensions | Checks to account for |
 | --- | --- |

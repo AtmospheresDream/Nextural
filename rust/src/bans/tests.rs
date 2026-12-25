@@ -8,6 +8,20 @@ fn records() {
         record(b"ip 255.0.128.1 18446744073709551615 Z")
             .is_some_and(|b| b.ip == 0xff008001 && b.time == u64::MAX)
     );
+    assert!(
+        record(b"account 000102030405060708090a0b0c0d0eff 5 Kim").is_some_and(|b| b.account
+            == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 255]
+            && b.steam_id == 0
+            && b.time == 5)
+    );
+    for line in [
+        b"account 000102030405060708090a0b0c0d0eFF 5 Kim".as_slice(),
+        b"account 000102030405060708090a0b0c0d0e 5 Kim",
+        b"account 00000000000000000000000000000000 5 Kim",
+        b"account 000102030405060708090a0b0c0d0e+f 5 Kim",
+    ] {
+        assert_eq!(next_line(line), Some((line.len(), Line::Malformed)));
+    }
     for line in [
         b"ip 1.2.3.256 0 a".as_slice(),
         b"ip 01.0.0.0 0 a",
@@ -33,7 +47,7 @@ fn records() {
 #[test]
 fn seeded_line_mutations() {
     let mut seed = 42u32;
-    let source = b"steam 12345 90 Test name\r\nip 10.0.0.3 1 Player\n#\n\nunknown";
+    let source = b"steam 12345 90 Test name\r\nip 10.0.0.3 1 Player\n#\n\nunknown\naccount 000102030405060708090a0b0c0d0eff 5 K";
     for _ in 0..4096 {
         let mut data = *source;
         for _ in 0..4 {
@@ -52,7 +66,9 @@ fn seeded_line_mutations() {
                 assert!(!name.is_empty() && name.len() <= 24);
                 assert!(name.iter().all(|b| (32..=126).contains(b)));
                 let name = String::from_utf8_lossy(name);
-                let key = if ban.steam_id == 0 {
+                let key = if ban.account != [0; 16] {
+                    format!("account {:032x}", u128::from_be_bytes(ban.account))
+                } else if ban.steam_id == 0 {
                     format!("ip {}", Ipv4Addr::from(ban.ip))
                 } else {
                     format!("steam {}", ban.steam_id)

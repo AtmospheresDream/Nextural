@@ -1,4 +1,5 @@
 #include "nx_menu.h"
+#include "../get/nx_job.h"
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -117,6 +118,7 @@ void nx_stop_mod(nx_mod_record *m, const char *reason)
 
 static int discover(nx_ctx *ctx)
 {
+    char game[sizeof nx.directory];
     size_t n;
     nx.ctx = ctx;
     nx.active_slot = -1;
@@ -132,6 +134,10 @@ static int discover(nx_ctx *ctx)
     n = strlen(nx.directory);
     while (n && (nx.directory[n - 1] == '/' || nx.directory[n - 1] == '\\'))
         nx.directory[--n] = 0;
+    while (n && nx.directory[n - 1] != '/' && nx.directory[n - 1] != '\\')
+        --n;
+    snprintf(game, sizeof game, "%.*s", (int)n, nx.directory);
+    nx_job_begin(game, !ctx->safe_mode && !ctx->unsupported);
     if (nx_mod_discover_trace(&nx.set, nx.directory, (int32_t)ctx->build, discovery_log, NULL,
                               &nx.trace_vfs))
         return -1;
@@ -153,6 +159,7 @@ static int discover(nx_ctx *ctx)
 static void shutdown(nx_ctx *ctx)
 {
     (void)ctx;
+    nx_job_end();
     nx_write_lock();
     nx_mod_set_free(&nx.set);
     nx_write_unlock();

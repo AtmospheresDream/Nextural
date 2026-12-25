@@ -746,3 +746,46 @@ fn summary_lists_campaign_maps() {
     );
     assert!(summary("other", text).is_err_and(|e| e.contains("line 2")));
 }
+
+#[test]
+fn summary_tells_what_the_website_shows() {
+    let text = b"format = 1\nid = ember\ntitle = Ember\nversion = 1.2.3\nauthor = A\n\
+        description = D\nsaves_from = 1.0.0, 1.1.0\nrequires = base, core>=1.2, lib=2.0.1\n\
+        net = host_authority\nscript = scripts/main.luau\n[campaign c]\ntitle = C\nepisode = e\n\
+        [episode e]\ntitle = First\nmaps = a b ending\n[map b]\ntitle = Second Level\n";
+    let found = summary("ember", text);
+    assert!(found.is_ok());
+    let Ok(s) = found else { return };
+    assert_eq!((s.id.as_str(), s.author.as_str()), ("ember", "A"));
+    assert_eq!(s.description, "D");
+    assert_eq!(Ok(s.version), "1.2.3".parse());
+    assert!(s.campaign && s.net && s.script);
+    assert_eq!(
+        Ok(s.saves_from),
+        "1.0.0 1.1.0".split(' ').map(str::parse).collect()
+    );
+    assert_eq!(s.needs, ["base", "core>=1.2.0", "lib=2.0.1"]);
+    assert_eq!(
+        s.campaigns
+            .first()
+            .map(|c| c.episode_titles.concat())
+            .as_deref(),
+        Some("First")
+    );
+    assert_eq!(
+        s.maps.iter().map(|m| m.0.as_str()).collect::<String>(),
+        "ba"
+    );
+    assert_eq!(s.map_titles, ["Second Level", "a"]);
+    for bad in [
+        "1.2",
+        "1.2.3.4",
+        "",
+        "1.2.x",
+        "+1.2.3",
+        "1.2.65536",
+        " 1.2.3",
+    ] {
+        assert!(bad.parse::<Version>().is_err(), "{bad}");
+    }
+}

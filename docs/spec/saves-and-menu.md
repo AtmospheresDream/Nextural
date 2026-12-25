@@ -103,6 +103,7 @@ A new **MODS** entry on the main menu (hook-points.md `menu.main_build`). Its sc
 2. **Detail.** Title, author, version, description, scope, net use, error messages with line numbers, a **Conflicts** page that names the winner of each file and key, "replaces a map of the game" flag, why the script was stopped or the mod disabled. Controls: enable, disable, move up, move down.
 3. **Campaigns.** One entry per campaign of the enabled mods. For each: New (pick an episode and skill), Continue (the newest slot in that campaign's save folder), and the slot list with level, date and skill. New, Continue and a slot ask first when a game is running. The page names a map without files.
 4. **Host and Join** (net.md "Sessions").
+5. **Get mods.** The mods of nextural.dev with their state, and a page for each with one button. Installs and updates beside the running game ([get-mods.md](get-mods.md) "The page"). Missing in a build without a key.
 
 Changes to the enabled set or order write `active.txt` and `loadorder.txt` and show "Restart to apply". The loader never reloads mods in a running process in v1, because assets, gameplay data and Luau states are built at start-up.
 

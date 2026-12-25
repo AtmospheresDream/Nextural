@@ -72,7 +72,7 @@ Every edit to a file of your mod locks the saves you made before it: they are re
 
 Quick saves count as saves. A death also restarts the map, with `map_end(map, "death")` before the new `map_start`, and leaves the stores as they are.
 
-Handlers cannot yield. Events caused inside a handler queue until dispatch finishes. The queue holds 256 events per frame. Excess events are dropped with a warning. A handler error logs a traceback and dispatch moves on. The mod list marks the mod with a warning, and its page names the event and the log.
+You cannot wait inside a handler. If your handler causes another event, that event comes after the current one is finished. Up to 256 events per frame can wait like this, and the rest is dropped with a warning. An error in a handler is written to `log.txt` with its place in the script, and the next handler runs. The mod list marks the mod with a warning, and its page names the event and the log.
 
 ## Draw a page
 
@@ -150,7 +150,7 @@ In a session each player has his own things, so a script that wants to give some
 
 Store booleans, finite numbers, strings or flat tables. Table keys may be numbers or strings. Values in a table must be scalars. Tables may contain 256 entries. Top-level keys are 1–64 bytes of text without a zero byte, so turn a number into a key with `tostring`, not with `string.pack`. Limits are 16 KiB per serialised value, 256 KiB per mod per context and 4,096 entries per store file. Check the success result of `store.set`. On failure the second result explains why and the old value survives. `get` returns a copy of a table. Call `set` to write it back.
 
-Campaign-scope stores live in `modsaves/<mod_id>/<campaign>/store.dat`. **New** starts the campaign with an empty one. Global stores live in `modsaves/<mod_id>/store.dat`, and **New** leaves them alone. The loader writes at map end, after save and at exit. Loading a slot restores its snapshot before `map_start`. A missing block gives that mod an empty store.
+Campaign-scope stores live in `modsaves/<mod_id>/<campaign>/store.dat`. **New** starts the campaign with an empty one. Global stores live in `modsaves/<mod_id>/store.dat`, and **New** leaves them alone. The loader writes at map end, after save and at exit. A loaded save brings back the store it was made with, before `map_start`. If the save holds nothing for your mod, the store is empty.
 
 ## Stay within a tick
 

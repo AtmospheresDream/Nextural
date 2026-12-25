@@ -50,8 +50,8 @@ With any mod active, achievements and Steam stat changes are blocked until exit.
 ## Next steps
 
 - [Make a map](make-a-map.md): from an empty folder to a map in the game, step by step.
-- Choose a [manifest and folder layout](manifest.md), [override an asset](assets.md), [build an episode](campaigns.md) or look up what a [level](levels.md) can hold.
+- Choose a [manifest and folder layout](manifest.md), [replace a picture or a sound](assets.md), [build an episode](campaigns.md) or look up what a [level](levels.md) can hold.
 - Change a [gameplay value](gamedata.md), write an [event handler](scripting.md), or [share state between peers](multiplayer.md).
 - [Set up editor types and run the checker](../../sdk/README.md).
 - [Let an agent make the mod](agents.md): one line sets up Claude Code or another MCP client.
-- Read a [diagnostic](troubleshooting.md) or look up a [reference](reference.md).
+- Look up an [error message](troubleshooting.md), or see [where to find what](reference.md).

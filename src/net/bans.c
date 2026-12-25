@@ -38,17 +38,24 @@ static int expired(uint64_t timestamp, uint64_t now)
     return now >= timestamp && now - timestamp >= NXN_IP_BAN_SECONDS;
 }
 
-int nxn_banned(const nx_net *n, uint64_t steam_id, uint32_t ip)
+static nx_net_ban_kind kind_of(const nxn_ban *b)
+{
+    static const uint8_t none[NX_NET_ACCOUNT_LEN];
+    return b->steam_id ? NX_NET_BAN_STEAM : memcmp(b->account, none, sizeof none) ? NX_NET_BAN_ACCOUNT : NX_NET_BAN_IP;
+}
+
+int nxn_banned(const nx_net *n, uint64_t steam_id, uint32_t ip, const uint8_t *account)
 {
     uint64_t now = unix_time();
     for (int i = 0; i < n->nbans; i++) {
         const nxn_ban *b = &n->bans[i];
-        if (steam_id) {
-            if (b->steam_id == steam_id)
-                return 1;
-        } else if (b->ip == ip && (ip || !b->steam_id) && b->time <= now && !expired(b->time, now)) {
+        nx_net_ban_kind kind = kind_of(b);
+        if ((kind == NX_NET_BAN_STEAM && b->steam_id == steam_id) ||
+            (kind == NX_NET_BAN_ACCOUNT && account && !memcmp(b->account, account, sizeof b->account)))
             return 1;
-        }
+        if (kind != NX_NET_BAN_ACCOUNT && !steam_id && !account && b->ip == ip && (ip || kind == NX_NET_BAN_IP) &&
+            b->time <= now && !expired(b->time, now))
+            return 1;
     }
     return 0;
 }
@@ -63,7 +70,7 @@ static void prune(nx_net *n, uint64_t now)
 {
     int count = 0;
     for (int i = 0; i < n->nbans; i++) {
-        if (!n->bans[i].steam_id && expired(n->bans[i].time, now))
+        if (kind_of(&n->bans[i]) == NX_NET_BAN_IP && expired(n->bans[i].time, now))
             continue;
         n->bans[count++] = n->bans[i];
     }
@@ -72,8 +79,9 @@ static void prune(nx_net *n, uint64_t now)
 
 static int evict_first(const nxn_ban *a, const nxn_ban *b)
 {
-    if (!!a->steam_id != !!b->steam_id)
-        return !a->steam_id;
+    int first = kind_of(a) == NX_NET_BAN_IP;
+    if (first != (kind_of(b) == NX_NET_BAN_IP))
+        return first;
     return a->time < b->time;
 }
 
@@ -81,8 +89,11 @@ static void insert(nx_net *n, const nxn_ban *record, uint64_t now, int loading)
 {
     for (int i = 0; i < n->nbans; i++) {
         nxn_ban *old = &n->bans[i];
-        if (old->steam_id == record->steam_id && (old->steam_id || old->ip == record->ip)) {
-            if (!old->steam_id && old->time != record->time && (old->time > now || record->time > now))
+        nx_net_ban_kind kind = kind_of(old);
+        if (kind == kind_of(record) && old->steam_id == record->steam_id &&
+            !memcmp(old->account, record->account, sizeof old->account) &&
+            (kind != NX_NET_BAN_IP || old->ip == record->ip)) {
+            if (kind == NX_NET_BAN_IP && old->time != record->time && (old->time > now || record->time > now))
                 continue;
             if (record->time >= old->time)
                 *old = *record;
@@ -204,11 +215,13 @@ static void disable_writes(nx_net *n, enum file_status status)
                                     "net bans: unreadable file; using session memory");
 }
 
+static void persist(nx_net *n);
+
 void nxn_bans_load(nx_net *n)
 {
     size_t length = 0, offset = 0;
     uint64_t now = unix_time();
-    int malformed = 0;
+    int malformed = 0, stale = 0;
     n->nbans = 0;
     n->retained_size = 0;
     n->bans_readonly = 0;
@@ -240,7 +253,9 @@ void nxn_bans_load(nx_net *n)
             return;
         }
         if (kind == 1) {
-            if (record.steam_id || !expired(record.time, now))
+            if (kind_of(&record) == NX_NET_BAN_IP && expired(record.time, now))
+                stale = 1;
+            else
                 insert(n, &record, now, 1);
         } else {
             malformed |= kind < 0;
@@ -251,6 +266,8 @@ void nxn_bans_load(nx_net *n)
     }
     if (malformed)
         host_log(n, "net bans: ignored malformed or unknown lines; preserving their bytes");
+    if (stale)
+        persist(n);
 }
 
 static FILE *open_temp(char *path)
@@ -314,7 +331,12 @@ static int write_contents(nx_net *n, FILE *f, uint8_t digest[NX_SHA256_LEN])
         const nxn_ban *b = &n->bans[i];
         char line[96];
         int size;
-        if (b->steam_id)
+        if (kind_of(b) == NX_NET_BAN_ACCOUNT) {
+            char hex[2 * NX_NET_ACCOUNT_LEN + 1];
+            for (int k = 0; k < NX_NET_ACCOUNT_LEN; k++)
+                sprintf(hex + 2 * k, "%02x", b->account[k]);
+            size = snprintf(line, sizeof line, "account %s %llu %s\n", hex, (unsigned long long)b->time, b->name);
+        } else if (b->steam_id)
             size = snprintf(line, sizeof line, "steam %llu %llu %s\n", (unsigned long long)b->steam_id,
                             (unsigned long long)b->time, b->name);
         else
@@ -376,18 +398,43 @@ static void persist(nx_net *n)
 
 void nxn_ban_peer(nx_net *n, const nxn_peer *p, const char *reason)
 {
-    nxn_ban record = {p->steam_id, unix_time(), p->ip, {0}};
-    char line[160], identity[24] = "unverified";
+    nxn_ban record = {.steam_id = p->steam_id, .time = unix_time(), .ip = p->ip};
+    char line[80];
     memcpy(record.name, p->name, sizeof record.name);
     prune(n, record.time);
     insert(n, &record, record.time, 0);
+    if (p->known) {
+        record.steam_id = 0;
+        memcpy(record.account, p->account, sizeof record.account);
+        insert(n, &record, record.time, 0);
+    }
     persist(n);
-    if (p->steam_id)
-        snprintf(identity, sizeof identity, "%llu", (unsigned long long)p->steam_id);
-    snprintf(line, sizeof line, "net ban (%s) name=%s steam=%s ip=%u.%u.%u.%u", reason, p->name, identity,
-             (unsigned)(p->ip >> 24), (unsigned)(p->ip >> 16 & 255), (unsigned)(p->ip >> 8 & 255),
-             (unsigned)(p->ip & 255));
+    snprintf(line, sizeof line, "net ban (%s) player %u", reason, (unsigned)p->id);
     host_log(n, line);
+}
+
+static int same_kick(const nxn_ban *address, const nxn_ban *account)
+{
+    return kind_of(address) != NX_NET_BAN_ACCOUNT && kind_of(account) == NX_NET_BAN_ACCOUNT &&
+           address->time == account->time && !strcmp(address->name, account->name);
+}
+
+static int beside_account(const nx_net *n, const nxn_ban *b)
+{
+    for (int i = 0; i < n->nbans; i++)
+        if (same_kick(b, &n->bans[i]))
+            return 1;
+    return 0;
+}
+
+static int numbered(const nx_net *n, const nxn_ban *b)
+{
+    int account = kind_of(b) == NX_NET_BAN_ACCOUNT;
+    for (int i = 0; account && i < n->nbans; i++)
+        if (kind_of(&n->bans[i]) == NX_NET_BAN_ACCOUNT && nx_net_alike(n->bans[i].name, b->name) &&
+            memcmp(n->bans[i].account, b->account, sizeof b->account))
+            return 1;
+    return account && nxn_like_number(b->name);
 }
 
 int nx_net_bans(const nx_net *n, nx_net_ban *out, int max)
@@ -398,12 +445,15 @@ int nx_net_bans(const nx_net *n, nx_net_ban *out, int max)
         return 0;
     for (int i = 0; i < n->nbans && count < max; i++) {
         const nxn_ban *b = &n->bans[i];
-        if (!b->steam_id && expired(b->time, now))
+        if ((kind_of(b) == NX_NET_BAN_IP && expired(b->time, now)) || beside_account(n, b))
             continue;
         out[count].index = i;
-        out[count].kind = b->steam_id ? NX_NET_BAN_STEAM : NX_NET_BAN_IP;
+        out[count].kind = kind_of(b);
         out[count].time = b->time;
-        memcpy(out[count++].name, b->name, sizeof b->name);
+        memcpy(out[count].name, b->name, sizeof b->name);
+        if (numbered(n, b))
+            nxn_number_name(out[count].name, b->account, b->name);
+        count++;
     }
     return count;
 }
@@ -412,7 +462,11 @@ int nx_net_remove_ban(nx_net *n, int index)
 {
     if (!n || !n->is_host || index < 0 || index >= n->nbans)
         return 0;
+    nxn_ban gone = n->bans[index];
     erase(n, index);
+    for (int i = n->nbans - 1; i >= 0; i--)
+        if (same_kick(&n->bans[i], &gone))
+            erase(n, i);
     prune(n, unix_time());
     persist(n);
     return 1;

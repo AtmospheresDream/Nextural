@@ -519,7 +519,8 @@ static int leads_away(const char *path)
         return 1;
     for (size_t i = 0; i < n; ++i)
         plain[i] = (char)((unsigned char)path[i] > 0x7f ? '_' : path[i]);
-    return nx_vfs_path_normalize(plain, n, 0, key) || !strncmp(key, "mods/", 5) || !strncmp(key, "modsaves/", 9);
+    return nx_vfs_path_normalize(plain, n, 0, key) || !strncmp(key, "mods/", 5) || !strncmp(key, "modsaves/", 9) ||
+           !strncmp(key, "online/", 7);
 }
 
 const char *nx_refused_file(const char *path, int writing)

@@ -1,5 +1,9 @@
 CXX := g++
 BUILD := build
+ifdef GET_TEST
+BUILD := build/get-test
+ONLINE_TEST := $(wildcard $(dir $(abspath $(GET_TEST)))nx_online_test.h)
+endif
 CXXFLAGS := -m32 -std=gnu++17 -O1 -g -fno-pie -nostdinc++ -fno-exceptions -fno-rtti -fno-threadsafe-statics -mincoming-stack-boundary=2 \
 	-fno-strict-aliasing -D_FILE_OFFSET_BITS=64 -Wall -Wextra -idirafter /usr/include/x86_64-linux-gnu
 OLDER_LIBC := $(foreach f,sscanf strtol strtoul strtoull,--redefine-sym __isoc23_$f=$f)
@@ -12,6 +16,15 @@ $(BUILD)/%.o: src/%.cpp $(wildcard src/*.h) $(wildcard src/*.inc) Makefile
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 	objcopy $(OLDER_LIBC) $@
+
+FETCH_HDR := ../src/get/nx_fetch.h ../src/get/nx_get_keys.h ../src/online/nx_call.h ../src/online/nx_online_keys.h
+$(BUILD)/fetch.o: $(FETCH_HDR)
+ifdef GET_TEST
+$(BUILD)/fetch.o: CXXFLAGS += -DNX_GET_TEST='"$(abspath $(GET_TEST))"'
+$(BUILD)/fetch.o: CXXFLAGS += $(if $(ONLINE_TEST),-DNX_ONLINE_TEST='"$(ONLINE_TEST)"')
+$(BUILD)/fetch.o: $(GET_TEST) $(ONLINE_TEST) again
+.PHONY: again
+endif
 
 TEST_BASE := 0x400000
 $(BUILD)/%.exe: tests/%.c tests/check.h tests/addr.h Makefile
@@ -36,6 +49,9 @@ $(BUILD)/dll.exe: tests/dll.c tests/part.c tests/part.def Makefile
 	cp $(BUILD)/part.dll $(BUILD)/part2.dll
 	i686-w64-mingw32-gcc -O1 -Wall -Wextra -nostdlib -Wl,--image-base,0x400000,--disable-dynamicbase,-e,_start -o $@ tests/dll.c -lkernel32
 
+$(BUILD)/get.dll: tests/get.c tests/check.h tests/server.h ../src/get/nx_fetch.h Makefile
+	i686-w64-mingw32-gcc -O1 -Wall -Wextra -shared -msse -fno-builtin -fno-omit-frame-pointer -nostdlib -Wl,-e,_start@12 -o $@ $< -lkernel32
+
 $(BUILD)/sound.exe: tests/sound.c tests/sound.def tests/planted.c Makefile
 	i686-w64-mingw32-dlltool -d tests/sound.def -l $(BUILD)/libsound.a
 	i686-w64-mingw32-gcc -O1 -Wall -Wextra -nostdlib -Wl,--image-base,0x400000,--disable-dynamicbase,-e,_start -o $@ tests/sound.c $(BUILD)/libsound.a -lkernel32
@@ -45,10 +61,31 @@ $(BUILD)/damage: tests/damage.c
 	@mkdir -p $(BUILD)
 	gcc -O1 -Wall -Wextra -o $@ $<
 
-$(BUILD)/links: tests/links.cpp src/fence.cpp src/foehn.h Makefile
+$(BUILD)/links: tests/links.cpp src/fence.cpp src/foehn.h $(BUILD)/calls64.o Makefile
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) -c $< -o $@.o
-	gcc -m32 -no-pie -o $@ $@.o -lpthread
+	gcc -m32 -no-pie -o $@ $@.o $(BUILD)/calls64.o -lpthread
+
+GET_OBJS := $(BUILD)/fetch-test.o $(BUILD)/get.o
+$(BUILD)/fetch-test.o: src/fetch.cpp tests/get.h $(FETCH_HDR) $(wildcard src/*.h) Makefile
+	$(CXX) $(CXXFLAGS) -DNX_GET_TEST='"$(abspath tests/get.h)"' -DNX_ONLINE_TEST='"$(abspath tests/get.h)"' -c $< -o $@
+
+$(BUILD)/get.o: tests/get.cpp tests/get.h Makefile
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/fetch: tests/fetch.cpp tests/server.h tests/get.h $(FETCH_HDR) src/foehn.h $(GET_OBJS) $(BUILD)/fence.o $(BUILD)/calls64.o Makefile
+	$(CXX) $(CXXFLAGS) -D_GNU_SOURCE -c $< -o $(BUILD)/fetch-main.o
+	gcc -m32 -no-pie -o $@ $(BUILD)/fetch-main.o $(GET_OBJS) $(BUILD)/fence.o $(BUILD)/calls64.o -lpthread
+
+$(BUILD)/foehn-get: $(GET_OBJS) $(OBJS)
+	gcc -m32 -no-pie -Wl,-Ttext-segment=0x24000000 -o $@ $(GET_OBJS) $(filter-out $(BUILD)/fetch.o,$(OBJS)) -ldl -lpthread -lm
+
+$(BUILD)/server: tests/server.c tests/server.h
+	@mkdir -p $(BUILD)
+	gcc -O2 -Wall -Wextra -Wno-implicit-fallthrough -D_GNU_SOURCE -o $@ $<
+
+$(BUILD)/curl: tests/curl.c Makefile
+	gcc -O1 -Wall -Wextra -no-pie -DSECRET='"$(abspath $(BUILD))/curl-secret.txt"' -o $@ $<
 
 $(BUILD)/beneath: tests/beneath.cpp $(BUILD)/beneath.o
 	$(CXX) $(CXXFLAGS) -c $< -o $@-test.o
@@ -96,5 +133,5 @@ controls: $(BUILD)/foehn-test
 playthrough: $(BUILD)/foehn-test $(BUILD)/wave
 	tools/playthrough "$(GAME)"
 
-test: $(BUILD)/foehn $(TESTS) $(BUILD)/dll.exe $(BUILD)/sound.exe $(BUILD)/damage $(BUILD)/links $(BUILD)/beneath
+test: $(BUILD)/foehn $(TESTS) $(BUILD)/dll.exe $(BUILD)/sound.exe $(BUILD)/damage $(BUILD)/links $(BUILD)/beneath $(BUILD)/fetch $(BUILD)/foehn-get $(BUILD)/server $(BUILD)/curl $(BUILD)/get.dll
 	tests/run "$(GAME)"

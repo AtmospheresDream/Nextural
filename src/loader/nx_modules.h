@@ -75,6 +75,7 @@ extern const nx_module nx_mod_gamedata;
 extern const nx_module nx_mod_menu;
 extern const nx_module nx_mod_luau;
 extern const nx_module nx_mod_net;
+extern const nx_module nx_mod_online;
 
 void nx_log(const char *fmt, ...)
 #ifdef __GNUC__

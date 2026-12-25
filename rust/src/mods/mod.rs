@@ -1,14 +1,21 @@
 mod abi;
 mod config;
 mod discovery;
+#[cfg(not(target_family = "wasm"))]
 mod ffi;
-mod manifest;
+#[cfg(target_family = "wasm")]
+#[path = "portable.rs"]
+mod ffi;
+pub(crate) mod manifest;
 mod resolve;
 #[cfg(test)]
 mod tests;
 
 use crate::{ffi::write_cstr, vfs};
 use std::ffi::CStr;
+
+pub(crate) use abi::Dependency;
+pub use abi::Version;
 
 const FILE_MAX: usize = 65536;
 const LINES: usize = 2000;
@@ -17,7 +24,7 @@ const MOD_MAX: usize = 256;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(i32)]
-enum Error {
+pub(crate) enum Error {
     Ok,
     Syntax,
     Limit,
@@ -37,11 +44,11 @@ enum Error {
 }
 
 use Error as E;
-type Result<T> = std::result::Result<T, Error>;
+pub(crate) type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Clone, Copy, Eq, Debug)]
 #[repr(transparent)]
-struct Field<const N: usize>([u8; N]);
+pub(crate) struct Field<const N: usize>([u8; N]);
 
 impl<const N: usize> PartialEq for Field<N> {
     fn eq(&self, other: &Self) -> bool {
@@ -73,7 +80,7 @@ impl<const N: usize> Field<N> {
     fn bytes(&self) -> &[u8] {
         self.0.split(|&b| b == 0).next().unwrap_or_default()
     }
-    fn text(&self) -> &str {
+    pub(crate) fn text(&self) -> &str {
         std::str::from_utf8(self.bytes()).unwrap_or_default()
     }
     fn cstr(&self) -> Result<&CStr> {
@@ -81,7 +88,7 @@ impl<const N: usize> Field<N> {
     }
 }
 
-type Id = Field<33>;
+pub(crate) type Id = Field<33>;
 type Name = Field<25>;
 type Path = Field<241>;
 
@@ -94,7 +101,7 @@ fn normalized(s: &str, file: bool, keep_case: bool) -> Result<Path> {
 }
 const FOLDER_NAME: &str = "a folder name needs 2 to 32 of a-z, 0-9 and _, starting with a letter";
 
-fn mod_id(s: &str) -> Result<Id> {
+pub(crate) fn mod_id(s: &str) -> Result<Id> {
     if vfs::valid_mod_id(s.as_bytes()) && normalized(s, false, false).is_ok() {
         Ok(Id::new(s))
     } else {
@@ -108,19 +115,19 @@ fn local(s: &str) -> Result<Name> {
         Err(E::Value)
     }
 }
-fn trim(s: &str) -> &str {
+pub(crate) fn trim(s: &str) -> &str {
     s.trim_matches([' ', '\t'])
 }
-fn words(s: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn words(s: &str) -> impl Iterator<Item = &str> {
     s.split([' ', '\t']).filter(|v| !v.is_empty())
 }
-fn key_valid(s: &str) -> bool {
+pub(crate) fn key_valid(s: &str) -> bool {
     s.len() <= 32
         && s.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
-fn pair(s: &str) -> Option<(&str, &str)> {
+pub(crate) fn pair(s: &str) -> Option<(&str, &str)> {
     let (key, value) = s.split_once('=')?;
     key_valid(trim(key)).then_some((trim(key), trim(value)))
 }
@@ -132,7 +139,7 @@ fn integer(s: &str) -> Result<i32> {
 }
 
 #[derive(Debug)]
-struct Diagnostic {
+pub(crate) struct Diagnostic {
     code: Error,
     line: u32,
     reason: String,
@@ -146,13 +153,13 @@ impl Diagnostic {
         }
     }
 }
-type Parsed<T> = std::result::Result<T, Diagnostic>;
+pub(crate) type Parsed<T> = std::result::Result<T, Diagnostic>;
 
-struct Lines<'a> {
+pub(crate) struct Lines<'a> {
     text: &'a str,
 }
 impl<'a> Lines<'a> {
-    fn new(data: &'a [u8]) -> Parsed<Self> {
+    pub(crate) fn new(data: &'a [u8]) -> Parsed<Self> {
         if data.len() > FILE_MAX {
             return Err(Diagnostic::new(E::Limit, 0, "file exceeds 64 KiB"));
         }
@@ -185,7 +192,7 @@ impl<'a> Lines<'a> {
                 .map_err(|_| Diagnostic::new(E::Syntax, 0, "invalid UTF-8 or control byte"))?,
         })
     }
-    fn iter(&self) -> impl Iterator<Item = (u32, &str)> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (u32, &str)> {
         self.text
             .lines()
             .enumerate()
@@ -195,16 +202,34 @@ impl<'a> Lines<'a> {
 }
 
 pub struct Summary {
+    pub id: String,
     pub title: String,
+    pub version: Version,
+    pub author: String,
+    pub description: String,
+    pub campaign: bool,
+    pub net: bool,
+    pub script: bool,
+    pub saves_from: Vec<Version>,
     pub requires: Vec<String>,
+    pub needs: Vec<String>,
     pub campaigns: Vec<CampaignSummary>,
     pub maps: Vec<(String, String)>,
+    pub map_titles: Vec<String>,
 }
 
 pub struct CampaignSummary {
     pub id: String,
     pub title: String,
     pub episodes: Vec<(String, Vec<String>)>,
+    pub episode_titles: Vec<String>,
+}
+
+impl std::str::FromStr for Version {
+    type Err = String;
+    fn from_str(s: &str) -> std::result::Result<Self, String> {
+        manifest::version(s, false).map_err(|_| "expected three numbers such as 1.2.3".to_owned())
+    }
 }
 
 pub fn summary(folder: &str, data: &[u8]) -> std::result::Result<Summary, String> {
@@ -220,12 +245,35 @@ pub fn summary(folder: &str, data: &[u8]) -> std::result::Result<Summary, String
             .map(|(_, maps)| names(maps))
             .unwrap_or_default()
     };
+    let title_of = |episode: &Name| {
+        let found = model.episodes.iter().find(|(e, _)| e.id == *episode);
+        found.map_or("", |(e, _)| e.title.text()).to_owned()
+    };
+    let head = &model.header;
+    let saves_from = head.saves_from.get(..head.saves_from_count);
     Ok(Summary {
-        title: model.header.title.text().to_owned(),
+        id: head.id.text().to_owned(),
+        title: head.title.text().to_owned(),
+        version: head.version,
+        author: head.author.text().to_owned(),
+        description: head.description.text().to_owned(),
+        campaign: head.scope == 1,
+        net: head.net == 1,
+        script: !head.script.bytes().is_empty(),
+        saves_from: saves_from.unwrap_or_default().to_vec(),
         requires: model
             .requires
             .iter()
             .map(|d| d.id.text().to_owned())
+            .collect(),
+        needs: model
+            .requires
+            .iter()
+            .map(|d| match d.compare {
+                1 => format!("{}={}", d.id.text(), d.version),
+                2 => format!("{}>={}", d.id.text(), d.version),
+                _ => d.id.text().to_owned(),
+            })
             .collect(),
         campaigns: model
             .campaigns
@@ -237,12 +285,18 @@ pub fn summary(folder: &str, data: &[u8]) -> std::result::Result<Summary, String
                     .iter()
                     .map(|e| (e.text().to_owned(), maps_of(e)))
                     .collect(),
+                episode_titles: episodes.iter().map(title_of).collect(),
             })
             .collect(),
         maps: model
             .maps
             .iter()
             .map(|m| (m.id.text().to_owned(), m.dir.text().to_owned()))
+            .collect(),
+        map_titles: model
+            .maps
+            .iter()
+            .map(|m| m.title.text().to_owned())
             .collect(),
     })
 }

@@ -1,10 +1,14 @@
 #define NX_LUAU_NET_NAMESPACED
 #include "nx_engine.h"
 #include "nx_menu.h"
+#include "../get/nx_job.h"
 #include "../net/nx_net.h"
+#include "../online/nx_online.h"
+#include "mod_online.h"
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #ifdef _WIN32
 #include <windows.h>
 #include <GL/gl.h>
@@ -22,20 +26,26 @@ enum screen {
     LEAVE,
     NETWORK,
     HOST,
+    PORTS,
     JOIN,
+    TOLD,
     BANS,
-    SUPPORT
+    ACCOUNT,
+    PLAYED,
+    SUPPORT,
+    GET,
+    GET_MOD
 };
-enum field { NO_FIELD, IP, ADVERTISE, PORT, CODE, KEY, NAME };
+enum field { NO_FIELD, IP, ADVERTISE, PORT, CODE, KEY, NAME, LINK };
 static enum screen page;
 static enum field focus;
 static nx_fn orig_frame, orig_text;
-static size_t selected, offset, offsets[SUPPORT + 1], campaign, episode, slot_count;
+static size_t selected, offset, offsets[GET_MOD + 1], campaign, episode, slot_count;
 static int skill = 1, reveal, wanted;
 static enum screen came_from;
 static nx_menu_slot slots[256];
 static char ip[16] = "0.0.0.0", public_ip[16], port[6] = "27960", code[65], key[27];
-static int join_parts, suggested;
+static int join_parts, suggested = 1 << IP, asking;
 static unsigned char *conflicts;
 static size_t conflicts_len;
 enum { NEW_GAME = -1, NOT_BY_CHOICE = NX_MOD_DEPENDENCY };
@@ -62,6 +72,8 @@ static int button(unsigned id, int x, int y, int w, const char *s)
     a[2] = bits((float)y);
     a[3] = bits((float)w);
     a[4] = bits(28);
+    for (char *c = clean; *c; ++c)
+        *c = *c == '{' ? '}' : *c == '}' ? '{' : *c;
     if (nx_gstr_make(a + 5, clean, (uint32_t)strlen(clean)))
         return 0;
     if (nx_game_call("menu.button", a, 13, &ret))
@@ -69,12 +81,12 @@ static int button(unsigned id, int x, int y, int w, const char *s)
     return (uint8_t)ret != 0;
 }
 
-static void line(int x, int y, const char *s, size_t n)
+static void text(int x, int y, int size, const char *s, size_t n)
 {
     uint32_t a[14] = {0};
     a[0] = (uint32_t)x;
     a[1] = (uint32_t)y;
-    a[9] = 14;
+    a[9] = (uint32_t)size;
     for (int i = 10; i < 14; ++i)
         a[i] = bits(1);
     if (nx_gstr_make(a + 2, s, (uint32_t)n))
@@ -82,6 +94,8 @@ static void line(int x, int y, const char *s, size_t n)
     if (nx_game_call("ui.draw_text", a, 14, NULL))
         nx_gstr_free(a + 2);
 }
+
+static void line(int x, int y, const char *s, size_t n) { text(x, y, 14, s, n); }
 
 void nx_show_now(const char *s)
 {
@@ -204,27 +218,33 @@ static void set_page(enum screen next)
     offset = next < page ? offsets[next] : 0;
     page = next;
     focus = NO_FIELD;
-    reveal = 0;
+    reveal = asking = 0;
 }
 
-static void pager(size_t total)
+static void pager(size_t total, size_t rows)
 {
     if (offset && button(90, 362, 424, 130, "Previous"))
-        offset -= 8;
-    if (offset + 8 < total && button(91, 500, 424, 100, "Next"))
-        offset += 8;
+        offset -= rows;
+    if (offset + rows < total && button(91, 500, 424, 100, "Next"))
+        offset += rows;
 }
+
+#include "../get/page.inc"
 
 static const char *mod_name(const nx_mod_record *m)
 {
     return m->manifest.title[0] ? m->manifest.title : m->folder;
 }
 
+static const char new_mods[] = "Start the game again to see the new mods.";
+
 static void mod_list(void)
 {
     size_t order[NX_MODS_DISCOVERY_MAX], n = nx_menu_order(order);
     char s[192];
-    label(12, "Mods (%u)    Nextural %s", (unsigned)n, NX_VERSION);
+    int crowded = nx.skipped_count && nx_job_ready();
+    snprintf(s, sizeof s, "Mods (%u)    Nextural %s", (unsigned)n, NX_VERSION);
+    block(20, crowded ? 8 : 12, crowded ? 150 : 600, 2, s);
     for (size_t i = offset; i < n && i < offset + 8; ++i) {
         nx_mod_record *m = &nx.set.mods[order[i]];
         nx_mod_version v = m->manifest.version;
@@ -240,17 +260,25 @@ static void mod_list(void)
             return;
         }
     }
-    if (!n)
+    if (nx_job_added())
+        label(n ? 306 : 60, new_mods);
+    else if (!n) {
+        if (nx_job_ready())
+            label(150, "Or choose Get mods and take one from the list.");
         paragraph(60, 4,
                   "No mods here yet. Unpack each mod into a folder of its own inside the mods folder of "
                   "the game, so that there is a file like mods/hello_world/mod.txt. Then start the game "
                   "again.");
-    else if (n > 1)
+    } else if (n > 1)
         label(306, "If two mods change the same thing, the lower one wins.");
     if (nx.skipped_count) {
         snprintf(s, sizeof s, "Not loaded (%u)", (unsigned)nx.skipped_count);
-        if (button(53, 408, 8, 212, s))
+        if (button(53, crowded ? 240 : 408, 8, 212, s))
             set_page(SKIPPED);
+    }
+    if (nx_job_ready() && button(55, 470, 8, 150, "Get mods")) {
+        nx_job_open();
+        set_page(GET);
     }
     if (button(2, 20, 330, 180, "Campaigns"))
         set_page(CAMPAIGNS);
@@ -263,7 +291,7 @@ static void mod_list(void)
     else if (nx.ctx->tainted && nx.ctx->ach_hooks_missing)
         label(362, "The game may show achievement pop-ups while mods are active.");
     label(388, "%s", nx.notice);
-    pager(n);
+    pager(n, 8);
 }
 
 static void skipped(void)
@@ -278,7 +306,7 @@ static void skipped(void)
     if (gone < nx.set.active.enabled_count && button(54, 20, 358, 270, "Switch off missing"))
         nx_menu_forget();
     label(388, "%s", nx.notice);
-    pager(shown);
+    pager(shown, 8);
 }
 
 static void support(void)
@@ -316,7 +344,7 @@ static void support(void)
     }
     if (!n)
         label(54, "All listed features available");
-    pager(n);
+    pager(n, 8);
 }
 
 static size_t conflict_count(const nx_mod_record *m)
@@ -411,7 +439,7 @@ static void conflict_page(void)
     }
     paragraph(340, 3, "A mod lower in the list wins. Move a mod on its page to change that. While you play a "
                       "campaign, its mod wins over all others.");
-    pager(n);
+    pager(n, 8);
 }
 
 static nx_mod_episode *selected_episode(nx_mod_manifest *m)
@@ -504,8 +532,9 @@ static void campaigns(void)
                   : waiting ? "Start the game again to play what you have switched on."
                   : off[0] ? "Go back and choose the mod in the list. Its page has Enable, or says why the mod "
                              "does not run. Then start the game again."
-                           : "No mod with a campaign is installed.");
-    pager(n);
+                  : nx_job_added() ? new_mods
+                                   : "No mod with a campaign is installed.");
+    pager(n, 8);
 }
 
 static void begin_game(int slot, int agreed)
@@ -594,7 +623,7 @@ static void campaign_screen(void)
         if (!slot_count)
             label(60, "No saves in this campaign yet. Save from the game's own menu while you play it.");
         paragraph(310, 6, nx.notice);
-        pager(slot_count);
+        pager(slot_count, 8);
         return;
     }
     if (!ep || !m->enabled)
@@ -633,20 +662,31 @@ static void field(enum field which, unsigned id, int x, int y, int w, char *s, c
     char shown[80];
     size_t n = strlen(s), room = button_letters(w) - 1;
     if (focus != which) {
-        if (button(id, x, y, w, n ? s : empty))
+        if (button(id, x, y, w, n ? s : empty)) {
             focus = which;
+            if (which == PORT)
+                suggested |= 1 << PORT;
+        }
         return;
     }
     snprintf(shown, sizeof shown, "%s%c", s + (n > room ? n - room : 0), nx_net_now_ms() / 500 % 2 ? '_' : ' ');
     button(id, x, y, w, shown);
 }
 
+static char link_code[NX_LINK_CODE_LEN + 2];
+
 static void paste(void)
 {
-    char text[256], *from, *s = focus == KEY || (!focus && join_parts) ? key : code;
-    size_t n = 0, cap = s == key ? sizeof key : sizeof code;
+    char text[256], plain[NX_CODE_LEN + 1], *from, *s = focus == LINK ? link_code : focus == KEY || (!focus && join_parts) ? key : code;
+    size_t n = 0, cap = s == link_code ? sizeof link_code : s == key ? sizeof key : sizeof code;
     if (!paste_text(text, sizeof text)) {
         nx_notice("There is no text to paste.");
+        return;
+    }
+    if (s == code && nx_code_read(text, plain)) {
+        nx_code_show(plain, code);
+        nx.notice[0] = 0;
+        suggested &= ~(1 << CODE);
         return;
     }
     from = strstr(text, "ZT-");
@@ -662,8 +702,10 @@ static void paste(void)
     }
     s[n] = 0;
     nx.notice[0] = 0;
-    suggested &= ~(1 << (s == key ? KEY : CODE));
+    suggested &= ~(1 << (s == link_code ? LINK : s == key ? KEY : CODE));
 }
+
+#include "../online/pages.inc"
 
 static void suggest_address(void)
 {
@@ -684,8 +726,8 @@ static void join_now(void)
         set_page(NETWORK);
     } else
         nx_notice(join_parts ? "Check the address, the port and the key: the key has 26 letters and digits."
-                             : "This is not a whole join code. It looks like ZT-192.0.2.7:27960- and 26 "
-                               "letters and digits.");
+                             : "This is not a whole join code. A short one has twelve letters and digits, a long "
+                               "one starts with ZT-.");
 }
 
 static struct {
@@ -693,83 +735,125 @@ static struct {
     uint64_t until;
 } copied;
 
+static void copied_say(const char *says)
+{
+    copied.says = says;
+    copied.until = nx_net_now_ms() + 5000;
+    nx_notice(says);
+}
+
+#include "../online/play.inc"
+
 static int note(int y, int lines)
 {
     int more = block(20, y, 600, lines, nx_session_note()) - 3;
     return more > 0 ? 16 * more : 0;
 }
 
-static void hosting(int down)
+static void fitted(int x, int y, int width, char *name)
 {
-    char s[100];
+    int size = 14;
+    while (size > 10 && nx_text_width(name, strlen(name), size) > width)
+        --size;
+    nx_text_cut(name, size, width);
+    text(x, y, size, name, strlen(name));
+}
+
+static void hosting(int down, const nx_online_view *v)
+{
+    char s[200];
     nx_luau_net_peer peers[NX_NET_PEERS_MAX];
     size_t n = nx_session_players(peers, NX_COUNT(peers));
-    if (button(31, 20, 120 + down, 240, reveal ? "Hide join code" : "Reveal join code"))
-        reveal = !reveal;
-    if (button(49, 280, 120 + down, 240, "Copy join code")) {
-        copied.says = nx_session_code(s) && copy_text(s) ? "Join code copied." : "Could not copy the join code.";
-        copied.until = nx_net_now_ms() + 5000;
-        nx_notice(copied.says);
+    if (v->step) {
+        online_code(v, 120 + down);
+    } else {
+        if (button(31, 20, 120 + down, 240, reveal ? "Hide join code" : "Reveal join code"))
+            reveal = !reveal;
+        if (button(49, 280, 120 + down, 240, "Copy join code"))
+            copied_say(nx_session_code(s) && copy_text(s) ? "Join code copied." : "Could not copy the join code.");
+        if (reveal && nx_session_code(s))
+            label(158 + down, "%s", s);
     }
-    if (reveal && nx_session_code(s))
-        label(158 + down, "%s", s);
     if (nx_session_bans(NULL, NULL, 0, 0) >= 0 && button(48, 20, 188 + down, 240, "Banned players"))
         set_page(BANS);
     for (size_t i = 0; i < n; ++i) {
-        int row = 188 + down + 32 * (int)i;
-        block(280, row + 8, 140, 1, peers[i].name);
-        snprintf(s, sizeof s, "%.0f ms", peers[i].ping);
-        block(424, row + 8, 92, 1, s);
+        int row = 188 + down + 32 * (int)i, signed_in = 1;
+        if (v->step || nx_link_linked())
+            nx_name_of((int)peers[i].id, &signed_in);
+        fitted(280, row, 232, peers[i].name);
+        snprintf(s, sizeof s, "%.0f ms%s", peers[i].ping, signed_in ? "" : ", not signed in");
+        block(280, row + 15, 232, 1, s);
         if (button(800 + peers[i].id, 520, row, 100, "Kick"))
             nx_session_kick(peers[i].id);
     }
     if (!n)
-        block(280, 196 + down, 340, 2, "No other player is here. Send your friend the join code.");
-    if (n && !nx.ctx->in_level)
+        block(280, 196 + down, 340, 2, v->step ? "No other player is here. Send your friends the code."
+                                               : "No other player is here. Send your friend the join code.");
+    if (v->why)
+        for (size_t i = 0, end = (size_t)snprintf(s, sizeof s, "%s%s", v->why == NX_WHY_OLD_CODE ? "" : TRIES_AGAIN " ", nx_online_way_out()); i < end; ++i)
+            s[i] = s[i] == '\n' ? ' ' : s[i];
+    else if (v->missed)
+        snprintf(s, sizeof s, "Perhaps your routers do not let the games meet. The old way then helps: "
+                              "forward UDP port 27960 and send the old join code.");
+    else if (n && !nx.ctx->in_level)
         snprintf(s, sizeof s, "Now start a map from the main menu or under Campaigns. The other players come along.");
+    else if (v->step)
+        snprintf(s, sizeof s, "%s", n ? "" : "They choose Join and type the code.");
     else
         snprintf(s, sizeof s, "Over the internet, your router must forward UDP port %s to this computer.", port);
-    int y = 266 + down + 16 * block(20, 266 + down, 240, 5, s);
-    if (n)
-        block(20, y, 240, 2, "A kicked player stays banned for 24 hours.");
+    int y = 266 + down + 16 * block(20, 266 + down, 240, 6, s);
+    if (n && !v->why && !v->missed)
+        block(20, y, 240, 2, "Kicked players are under Banned players.");
 }
 
 static void network(void)
 {
     char s[100];
     int status = nx_session_state();
+    nx_online_view v = online_view();
     label(20, "Multiplayer");
     if (page == BANS && status == 1) {
         char names[8][96];
         int indices[8];
         int n = nx_session_bans(names, indices, (int)offset, 8);
-        label(44, "Banned players");
+        label(44, "Banned players. If the game does not know the account of a player, the ban ends after 24 hours.");
         for (int j = 0; j < 8 && (int)offset + j < n; ++j) {
             snprintf(s, sizeof s, "Unban %.84s", names[j]);
-            if (button(700 + (unsigned)indices[j], 20, 76 + 32 * j, 500, s)) {
+            if (button(700 + (unsigned)indices[j], 20, 86 + 32 * j, 600, s)) {
                 if (nx_session_unban(indices[j]))
                     offset = 0;
                 return;
             }
         }
         if (n <= 0)
-            label(76, "Nobody is banned. A player you kick on the page before this one is listed here.");
+            label(86, "Nobody is banned. A player you kick on the page before this one is listed here.");
         else
-            pager((size_t)n);
+            pager((size_t)n, 8);
         return;
     }
-    if (status) {
-        label(44, "%s", status == 1 ? "Hosting" : status == 2 ? "Joining" : "Connected");
+    if (v.step == NX_ONLINE_FAILED) {
+        online_failed(&v);
+    } else if (v.step && status != 3 && (!v.host || !*v.code)) {
+        online_joining(&v);
+    } else if (status) {
+        label(44, "%s", v.host       ? hosting_line(&v)
+                        : status == 1 ? "Hosting"
+                        : status == 2 ? "Joining"
+                                      : "Connected");
         int down = note(64, 4);
         if (status == 1)
-            hosting(down);
-        else if (status == 3 && !nx.ctx->in_level)
+            hosting(down, &v);
+        else if (status == 3 && (!nx.ctx->in_level || nx_session_lobby()))
             label(130 + down, "Your game starts together with the host's next map.");
         if (button(30, 20, (status == 1 ? 224 : 280) + down, 240, "Leave session")) {
             nx_session_leave();
             set_page(NETWORK);
         }
-    } else if (page == HOST) {
+    } else if (page == TOLD) {
+        told_page();
+    } else if (page == HOST && nx_online_there()) {
+        host_page();
+    } else if (page == HOST || page == PORTS) {
         label(66, "Listen on (0.0.0.0 is every network) and UDP port");
         field(IP, 32, 20, 96, 260, ip, "Enter IPv4 address");
         field(PORT, 33, 302, 96, 132, port, "Port");
@@ -779,7 +863,8 @@ static void network(void)
         if (button(34, 20, 232, 220, "Start hosting")) {
             const char *problem =
                 nx_session_host(ip, public_ip, (unsigned)strtoul(port, NULL, 10));
-            set_page(problem ? HOST : NETWORK);
+            if (!problem)
+                set_page(NETWORK);
             if (problem)
                 nx_notice(problem);
         }
@@ -787,14 +872,18 @@ static void network(void)
         if (button(43, 20, 60, 320, join_parts ? "Use join code" : "Enter address and key")) {
             join_parts = !join_parts;
             focus = join_parts ? ADVERTISE : CODE;
+            nx.notice[0] = 0;
         }
         if (join_parts) {
+            label(92, "The host's address, the UDP port and the key");
             field(ADVERTISE, 44, 20, 110, 252, public_ip, "Host IPv4 address");
             field(PORT, 45, 286, 110, 110, port, "Port");
             field(KEY, 46, 20, 154, 480, key, "Session key");
         } else {
             field(CODE, 35, 20, 110, 600, code, "Enter join code");
-            label(150, "Copy the join code your friend sent you, then choose Paste here.");
+            say(146, nx_online_there() ? "Type the short code from your friend, or copy\nit and choose Paste. A long old join code\n"
+                                         "goes here too."
+                                       : "Copy the join code your friend sent you, then\nchoose Paste here.");
         }
         if (button(36, 20, 212, 200, "Join session"))
             join_now();
@@ -804,25 +893,35 @@ static void network(void)
             char *s2 = join_parts ? key : code;
             s2[0] = 0;
             focus = join_parts ? KEY : CODE;
+            nx.notice[0] = 0;
         }
         if (nx.ctx->in_level)
             label(260, "Joining ends the game you are playing now.");
     } else {
         int down = note(40, 6);
         if (button(37, 20, 96 + down, 210, "Host")) {
-            set_page(HOST);
+            open_play(HOST);
             suggest_address();
         }
-        if (button(38, 252, 96 + down, 210, "Join")) {
-            set_page(JOIN);
-            focus = join_parts ? KEY : CODE;
-        }
-        if ((join_parts ? key : code)[0] && button(39, 20, 140 + down, 442, "Join the last session again"))
+        if (button(38, 252, 96 + down, 210, "Join"))
+            open_play(JOIN);
+        if ((join_parts ? key : code)[0] && !nx_session_over() && button(39, 20, 140 + down, 442, "Join the last session again"))
             join_now();
         label(196 + down, "The name other players see");
-        field(NAME, 47, 20, 216 + down, 442, nx_session_name(), "Enter your name");
+        const nx_player *me = nx_link_player();
+        if (me) {
+            nx_net_shown_name(s, me->id, me->name);
+            label(222 + down, "%s, the name of your account.", s);
+        } else
+            field(NAME, 47, 20, 216 + down, 442, nx_session_name(), "Enter your name");
         paragraph(262 + down, 4, "Both players need the same mods, switched on in the same order. One of you chooses "
-                                 "Host and sends the join code to the other, who chooses Join.");
+                                 "Host and sends the code to the other, who chooses Join.");
+        if (nx_online_there() && button(77, 20, 330 + down, 210, "Account")) {
+            set_page(ACCOUNT);
+            nx_link_refresh();
+        }
+        if (nx_online_there() && button(78, 252, 330 + down, 210, "Played with"))
+            set_page(PLAYED);
     }
     if (copied.says && (status != 1 || nx_net_now_ms() > copied.until)) {
         if (!strcmp(nx.notice, copied.says))
@@ -851,18 +950,20 @@ static void text_input(int ch)
               : focus == PORT      ? port
               : focus == KEY       ? key
               : focus == NAME      ? nx_session_name()
+              : focus == LINK      ? link_code
                                    : code;
     size_t cap = focus == IP || focus == ADVERTISE ? sizeof ip
                  : focus == PORT                   ? sizeof port
                  : focus == KEY                    ? sizeof key
                  : focus == NAME                   ? NX_NET_PEER_NAME_MAX + 1
+                 : focus == LINK                   ? sizeof link_code
                                                    : sizeof code;
-    if (ch == 22 && (focus == CODE || focus == KEY)) {
+    if (ch == 22 && (focus == CODE || focus == KEY || focus == LINK)) {
         paste();
         return;
     }
     if (ch >= 32 && ch <= 126 &&
-        (focus == CODE || focus == KEY || focus == NAME || (ch >= '0' && ch <= '9') ||
+        (focus == CODE || focus == KEY || focus == NAME || focus == LINK || (ch >= '0' && ch <= '9') ||
          ((focus == IP || focus == ADVERTISE) && ch == '.'))) {
         if (suggested >> focus & 1)
             s[0] = 0;
@@ -871,8 +972,14 @@ static void text_input(int ch)
             s[n] = (char)ch;
             s[n + 1] = 0;
         }
-    } else if (ch == 8 && s[0])
+        nx.notice[0] = 0;
+    } else if (ch == 8 && s[0]) {
         s[strlen(s) - 1] = 0;
+        nx.notice[0] = 0;
+    } else if (ch == 13 && (focus == CODE || focus == KEY))
+        join_now();
+    else if (ch == 13 && focus == LINK)
+        link_now();
     else if (ch == 13 || ch == 27)
         focus = NO_FIELD;
     if (focus)
@@ -938,7 +1045,7 @@ static void draw(void)
             else if (nx.skipped_count && !nx.set.count)
                 strcpy(say, "The mods folder has nothing that can be loaded, see MODS.");
             else if (!nx_session_state() || !nx.ctx->in_level)
-                snprintf(say, sizeof say, "%s", nx_session_note());
+                snprintf(say, sizeof say, "%s", *nx_session_note() ? nx_session_note() : nx_online_line());
             block(12, 200, 200, 14, say);
             if (button(0, 512, 440, 120, "MODS"))
                 set_page(LIST);
@@ -982,6 +1089,12 @@ static void draw(void)
     case CONFLICTS:
         conflict_page();
         break;
+    case GET:
+        get_list();
+        break;
+    case GET_MOD:
+        get_mod();
+        break;
     case LEAVE:
         leave_game();
         break;
@@ -991,6 +1104,12 @@ static void draw(void)
     case CAMPAIGN:
     case SLOTS:
         campaign_screen();
+        break;
+    case ACCOUNT:
+        account();
+        break;
+    case PLAYED:
+        played_with();
         break;
     default:
         network();
@@ -1012,12 +1131,34 @@ static void draw(void)
         case CONFLICTS:
             set_page(DETAIL);
             break;
+        case GET:
+            if (nx_job_look().state == NX_JOB_LISTING)
+                nx_job_stop();
+            nx_job_seen();
+            set_page(LIST);
+            break;
+        case GET_MOD:
+            nx_job_seen();
+            set_page(GET);
+            break;
         case LEAVE:
             set_page(came_from);
             break;
+        case PORTS:
+            set_page(nx_online_there() ? HOST : NETWORK);
+            break;
+        case NETWORK:
+            if (online_view().step == NX_ONLINE_FAILED)
+                nx_online_leave();
+            else
+                set_page(LIST);
+            break;
         case JOIN:
         case HOST:
+        case TOLD:
         case BANS:
+        case ACCOUNT:
+        case PLAYED:
             set_page(NETWORK);
             break;
         default:

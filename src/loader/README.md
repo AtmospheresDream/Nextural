@@ -178,7 +178,7 @@ Choices made where the spec left room:
 
 At start-up the loader hashes the running executable (the file named by `GetModuleFileNameW(NULL)`) and picks the table with that exact hash. No match means an unknown build and vanilla mode. With a match, every entry is verified: the check range must lie in committed readable memory (`VirtualQuery`, 64-bit bounds arithmetic) and its hash must match. Each entry keeps its own verified or missing state, logged as `entry <id> verified` or `entry <id> MISSING (check failed)`. A module that binds a missing entry logs `hook <id> missing, not installed` and carries on without it.
 
-Modded mode needs verified and installed file, save and map hooks plus both game allocator calls. Build 17658549 uses `fs.open_read`. Menu support requires `menu.frame`, `menu.button`, `menu.open` and `menu.page`. Missing menu support selects vanilla. Missing core support selects menu-only and sets the unsupported-build notice.
+Modded mode needs verified and installed file, save and map hooks plus both game allocator calls. Build 17658549 uses `fs.open_read`. Menu support requires `menu.frame`, `menu.button`, `menu.open` and `menu.page`. Missing menu support selects vanilla. Missing core support selects menu-only and sets the unsupported-build notice. The font of the game's buttons, `outx`, has `{` and `}` the wrong way round, so `button` in `mod_menu.c` swaps them.
 
 ## Modes and the start-up sequence
 
@@ -209,7 +209,7 @@ The log is capped at 1 MiB (then one `log full` line), each line at 1 KiB, and c
 
 ## Module interface
 
-`nx_modules.h` declares one `nx_module` per feature: `nx_mod_mods`, `nx_mod_vfs`, `nx_mod_filter`, `nx_mod_campaign`, `nx_mod_gamedata`, `nx_mod_menu`, `nx_mod_luau`, `nx_mod_net`. The release links each descriptor from its module. The test proxy substitutes fixture descriptors for controlled startup failures.
+`nx_modules.h` declares one `nx_module` per feature: `nx_mod_mods`, `nx_mod_vfs`, `nx_mod_filter`, `nx_mod_campaign`, `nx_mod_gamedata`, `nx_mod_menu`, `nx_mod_luau`, `nx_mod_net`, `nx_mod_online`. The release links each descriptor from its module. The test proxy substitutes fixture descriptors for controlled startup failures.
 
 | Entry point | Called |
 |-|-|

@@ -48,5 +48,5 @@ measure() {
 }
 for ((round = 0; round < ROUNDS; round++)); do
 	measure foehn "$HERE/build/foehn" Zortch.exe
-	[ -z "${WINE:-}" ] || measure wine "$WINE" Zortch.exe
+	[ -z "${WINE:-}" ] || measure wine env -u ALSOFT_DRIVERS "$WINE" Zortch.exe
 done

@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
+#include <sddl.h>
 
 typedef struct {
     wchar_t path[1536];
@@ -23,7 +24,7 @@ static int parents(guarded_path *p, const char *path, int create)
     size_t n = wcslen(nx.ctx->game_dir);
     memset(p, 0, sizeof *p);
     if (nx_vfs_path_normalize(path, strlen(path), 0, key) ||
-        (strncmp(key, "mods/", 5) && strncmp(key, "modsaves/", 9)) ||
+        (strncmp(key, "mods/", 5) && strncmp(key, "modsaves/", 9) && strncmp(key, "online/", 7)) ||
         n + strlen(key) >= NX_COUNT(p->path))
         return 0;
     p->saves = key[4] == 'a';
@@ -321,6 +322,72 @@ static int write_temp(void *ctx, const char *path, const void *data, size_t len)
 }
 
 const nx_save_io nx_file_io = {NULL, remove_file, write_temp, replace_file};
+
+#define ACCESS_CALLS(X)                                       \
+    X(OpenProcessToken) X(GetTokenInformation) X(ConvertSidToStringSidW) \
+    X(ConvertStringSecurityDescriptorToSecurityDescriptorW)
+
+static SECURITY_ATTRIBUTES *owner_only(void)
+{
+#define MEMBER(name) __typeof__(name) *name;
+    struct {
+        ACCESS_CALLS(MEMBER)
+    } f = {0};
+#undef MEMBER
+    static SECURITY_ATTRIBUTES rights = {.nLength = sizeof rights};
+    union {
+        TOKEN_USER user;
+        BYTE room[256];
+    } who;
+    wchar_t *sid, text[256] = L"O:SYD:P(A;;FRFW;;;SY)";
+    HANDLE token;
+    DWORD n;
+    HMODULE m = rights.lpSecurityDescriptor ? NULL : LoadLibraryExW(L"advapi32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!m)
+        return &rights;
+#define LOOK_UP(name) f.name = (__typeof__(f.name))(void (*)(void))GetProcAddress(m, #name);
+    ACCESS_CALLS(LOOK_UP)
+#undef LOOK_UP
+    if (!f.OpenProcessToken || !f.GetTokenInformation || !f.ConvertSidToStringSidW ||
+        !f.ConvertStringSecurityDescriptorToSecurityDescriptorW)
+        return &rights;
+    if (!GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) {
+        if (!f.OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+            return &rights;
+        int known = f.GetTokenInformation(token, TokenUser, &who, sizeof who, &n) &&
+                    f.ConvertSidToStringSidW(who.user.User.Sid, &sid) && wcslen(sid) <= 200;
+        CloseHandle(token);
+        if (!known)
+            return &rights;
+        wcscpy(text, L"D:P(A;;FA;;;");
+        wcscat(text, sid);
+        wcscat(text, L")");
+    }
+    f.ConvertStringSecurityDescriptorToSecurityDescriptorW(text, SDDL_REVISION_1, &rights.lpSecurityDescriptor, NULL);
+    return &rights;
+}
+
+int nx_file_private(const char *path, const void *data, size_t len)
+{
+    char fresh[241];
+    guarded_path p;
+    DWORD wrote;
+    HANDLE h;
+    int ok;
+    if (snprintf(fresh, sizeof fresh, "%s.new", path) >= (int)sizeof fresh || !remove_file(NULL, fresh) ||
+        !parents(&p, fresh, 1))
+        return 0;
+    h = CreateFileW(p.path, GENERIC_WRITE, 0, owner_only(), CREATE_NEW, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    release(&p);
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    ok = WriteFile(h, data, (DWORD)len, &wrote, NULL) && wrote == len && FlushFileBuffers(h);
+    CloseHandle(h);
+    ok = ok && replace_file(NULL, fresh, path);
+    if (!ok)
+        remove_file(NULL, fresh);
+    return ok;
+}
 
 int nx_loose_writable(const char *path)
 {

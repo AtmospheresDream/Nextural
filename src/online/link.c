@@ -1,0 +1,268 @@
+#include "nx_call.h"
+#include "../net/nx_net.h"
+#include "nx_proof.h"
+#include "nx_sha256.h"
+
+#include <string.h>
+
+enum { ANSWER = NX_LINK_FILE - NX_TOKEN_LEN - NX_LINK_MARK, MARK = NX_TOKEN_LEN + ANSWER, SWITCHES = ANSWER - 1, BOX = 8, FLOOR = 1, CAMPAIGN, TOGETHER, ASK_AFTER = 15, ASK_AGAIN = 600 };
+
+static const char silent[] = "nextural.dev does not answer.", ended[] = "The site has ended this link.";
+static const char alphabet[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+static uint8_t file[NX_LINK_FILE], fresh[NX_TOKEN_LEN], old[NX_TOKEN_LEN], typed[NX_LINK_CODE_LEN];
+static nx_player player;
+static const char *line = "";
+static int loaded, linked, refused, due, known, have_fresh, want_link, want_end;
+static nx_call_kind running;
+static uint32_t deepest, kept, sending;
+static uint8_t box[BOX][NX_TOKEN_LEN + 8];
+static int boxed;
+
+static int get(int *flag) { return __atomic_load_n(flag, __ATOMIC_ACQUIRE); }
+static void put(int *flag, int value) { __atomic_store_n(flag, value, __ATOMIC_RELEASE); }
+
+static int seconds(void) { return (int)(nx_net_now_ms() / 1000) + 1; }
+
+static void load(void)
+{
+    if (loaded)
+        return;
+    loaded = 1;
+    if (nx_link_load(file) && nx_player_read(file + NX_TOKEN_LEN, &player))
+        put(&linked, 1);
+}
+
+static void forget(void)
+{
+    put(&linked, 0);
+    put(&known, 0);
+    nx_link_save(NULL);
+    memset(file, 0, sizeof file);
+    boxed = 0;
+    deepest = kept = 0;
+}
+
+static int learn(const uint8_t *token, const uint8_t *mark, const uint8_t *answer, size_t len)
+{
+    nx_player who;
+    uint8_t next[NX_LINK_FILE];
+    if (len != ANSWER || !nx_player_read(answer, &who))
+        return -1;
+    memcpy(next, token, NX_TOKEN_LEN);
+    memcpy(next + NX_TOKEN_LEN, answer, ANSWER);
+    memcpy(next + MARK, mark, NX_LINK_MARK);
+    if (linked && !memcmp(next, file, sizeof next))
+        return 1;
+    player = who;
+    memcpy(file, next, sizeof next);
+    put(&linked, 1);
+    return nx_link_save(file);
+}
+
+static const char *trouble(int status)
+{
+    return status == 429               ? "Too many tries. Wait a minute."
+           : status == NX_CALL_NO_TOOL ? "Online play needs the program curl."
+                                       : silent;
+}
+
+static void link_answer(int status, const uint8_t *answer, size_t len)
+{
+    int saved = status == 200 ? learn(fresh, typed + sizeof typed - NX_LINK_MARK, answer, len) : -1;
+    if (saved >= 0) {
+        memset(fresh, 0, sizeof fresh);
+        have_fresh = 0;
+    }
+    line = saved > 0       ? "This game is linked."
+           : !saved        ? "The link lasts until you quit. The game\ncannot write into its folder online."
+           : status == 404 ? "This code is wrong or too old.\nMake a new one on the site."
+           : status == 409 ? "Five games are linked already.\nEnd one of them on your account page."
+                           : trouble(status);
+}
+
+static void finish(int status, const uint8_t *answer, size_t len)
+{
+    nx_call_kind kind = running;
+    running = NX_CALL_NONE;
+    if (kind == NX_CALL_LINK) {
+        link_answer(status, answer, len);
+    } else if (kind == NX_CALL_END) {
+        memset(old, 0, sizeof old);
+        line = status == 204 || status == 410 ? "This game is no longer linked."
+                                              : "This game is no longer linked, but the site\nstill lists it. End it there too.";
+    } else if (!linked) {
+        return;
+    } else if (status == 410) {
+        forget();
+        line = ended;
+    } else if (kind == NX_CALL_WHO) {
+        put(&known, status == 200 ? seconds() : 0);
+        line = status == 200 && learn(file, file + MARK, answer, len) >= 0 ? "" : trouble(status);
+    } else if (status == 409) {
+        file[NX_TOKEN_LEN + SWITCHES] = 0;
+        boxed = 0;
+        nx_link_save(file);
+    } else if (status == 204 && sending > kept) {
+        kept = sending;
+    }
+}
+
+static void start(nx_call_kind kind, const void *body, size_t len)
+{
+    running = kind;
+    if (!nx_call_start(NX_LANE_ACCOUNT, kind, body, len))
+        finish(NX_CALL_NO_TOOL, NULL, 0);
+}
+
+static void put_value(uint8_t *r, uint32_t value)
+{
+    for (int i = 0; i < 4; ++i)
+        r[4 + i] = (uint8_t)(value >> 8 * i);
+}
+
+static void next_call(void)
+{
+    uint8_t body[NX_CALL_BODY_MAX];
+    if (want_end) {
+        want_end = 0;
+        start(NX_CALL_END, old, sizeof old);
+    } else if (want_link) {
+        want_link = 0;
+        if (!have_fresh && nx_net_random(fresh, sizeof fresh)) {
+            line = "This computer gives no random numbers.";
+            return;
+        }
+        have_fresh = 1;
+        memcpy(body, typed, sizeof typed);
+        nx_sha256(fresh, sizeof fresh, body + sizeof typed);
+        start(NX_CALL_LINK, body, sizeof typed + NX_SHA256_LEN);
+    } else if (linked && get(&due) && get(&due) <= seconds()) {
+        put(&due, 0);
+        start(NX_CALL_WHO, file, NX_TOKEN_LEN);
+    } else if (linked && boxed) {
+        sending = box[0][0] == FLOOR ? deepest : 0;
+        if (sending)
+            put_value(box[0], sending);
+        memcpy(body, file, NX_TOKEN_LEN);
+        memcpy(body + NX_TOKEN_LEN, box[0], sizeof box[0]);
+        memmove(box, box + 1, (size_t)--boxed * sizeof box[0]);
+        start(NX_CALL_RECORD, body, NX_TOKEN_LEN + sizeof box[0]);
+    }
+}
+
+void nx_link_poll(void)
+{
+    uint8_t answer[NX_CALL_ANSWER_MAX];
+    size_t len = 0;
+    load();
+    if (get(&refused)) {
+        put(&refused, 0);
+        if (linked) {
+            forget();
+            line = ended;
+        }
+    }
+    if (running) {
+        int status = nx_call_look(NX_LANE_ACCOUNT, answer, &len);
+        if (status)
+            finish(status, answer, len);
+    } else {
+        next_call();
+    }
+}
+
+int nx_link_linked(void) { return get(&linked); }
+
+int nx_link_token(uint8_t token[NX_TOKEN_LEN])
+{
+    if (!get(&linked))
+        return 0;
+    memcpy(token, file, NX_TOKEN_LEN);
+    if (!get(&due) && (!get(&known) || seconds() - get(&known) >= ASK_AGAIN))
+        put(&due, seconds() + ASK_AFTER);
+    return get(&linked);
+}
+
+int nx_link_begin(const char *code)
+{
+    uint8_t read[NX_LINK_CODE_LEN];
+    size_t n = 0;
+    for (; *code; ++code) {
+        char c = *code;
+        if (c == ' ' || c == '-')
+            continue;
+        if (c >= 'a' && c <= 'z')
+            c = (char)(c - 32);
+        c = c == 'O' ? '0' : c == 'I' || c == 'L' ? '1' : c;
+        if (n == sizeof read || !strchr(alphabet, c))
+            return 0;
+        read[n++] = (uint8_t)c;
+    }
+    if (n != sizeof read)
+        return 0;
+    if (running == NX_CALL_LINK || linked)
+        return 1;
+    memcpy(typed, read, sizeof typed);
+    want_link = 1;
+    line = "Asking nextural.dev.";
+    return 1;
+}
+
+void nx_link_end(void)
+{
+    if (!linked)
+        return;
+    memcpy(old, file, sizeof old);
+    forget();
+    want_end = 1;
+    line = "Asking nextural.dev.";
+}
+
+const char *nx_link_line(void) { return line; }
+const nx_player *nx_link_player(void) { return linked ? &player : NULL; }
+
+const char *nx_link_mark(void)
+{
+    static char mark[NX_LINK_MARK + 1];
+    memcpy(mark, file + MARK, NX_LINK_MARK);
+    return mark;
+}
+
+int nx_link_records(void) { return linked && file[NX_TOKEN_LEN + SWITCHES] & 1; }
+void nx_link_refused(void) { put(&refused, 1); }
+
+void nx_link_refresh(void)
+{
+    line = "";
+    put(&due, 1);
+}
+
+static void record(uint8_t kind, uint32_t value, const char *id)
+{
+    size_t n = strlen(id);
+    uint8_t *r = box[boxed];
+    if (!nx_link_records() || boxed == BOX || !n || n > 32)
+        return;
+    memset(r, 0, sizeof box[0]);
+    r[0] = kind;
+    put_value(r, value);
+    memcpy(r + 8, id, n);
+    ++boxed;
+}
+
+void nx_record_floor(uint32_t floor)
+{
+    if (!nx_link_records() || floor > 100000)
+        return;
+    if (floor > deepest)
+        deepest = floor;
+    for (int i = 0; i < boxed; ++i)
+        if (box[i][0] == FLOOR)
+            return;
+    if (deepest > kept && (running != NX_CALL_RECORD || sending != deepest))
+        record(FLOOR, deepest, "bottomless");
+}
+
+void nx_record_campaign(const char *id) { record(CAMPAIGN, 1, id); }
+void nx_record_together(void) { record(TOGETHER, 1, "together"); }

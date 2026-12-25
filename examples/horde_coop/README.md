@@ -1,6 +1,6 @@
 # Horde Co-op
 
-Two to four players against waves of brutes, on any map of the base game.
+Two to eight players against waves of brutes, on any map of the base game.
 
 Enable this folder on every computer and restart. Use the same game build and mod files. Choose **Host** on one computer and **Join** on the others. Share the host's join code privately. Then the host starts a map.
 

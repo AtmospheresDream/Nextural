@@ -67,11 +67,20 @@ void nx_coop_clean_map(void)
             nx_engine_actor_set(&found[i], NX_ACTOR_REMOVE);
 }
 
+static int in_session(int id)
+{
+    nx_net_peer list[NX_NET_PEERS_MAX];
+    int n = nx_net_peers(coop.net, list, NX_NET_PEERS_MAX);
+    while (n && list[n - 1].id != id)
+        --n;
+    return n;
+}
+
 static void hear(const coop_told *t, double at)
 {
     person *p = &people[t->id];
     float place[COOP_PARTS] = {t->pos[0], t->pos[1], t->pos[2], t->yaw, t->pitch, 0};
-    if (t->id == coop_me())
+    if (t->id == coop_me() || !in_session(t->id))
         return;
     if (!(t->flags & SILENT))
         p->spoke = nx_net_now_ms();

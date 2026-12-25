@@ -1,5 +1,10 @@
 #define NX_LUAU_NET_NAMESPACED
 #include "nx_menu.h"
+#include "../../src/get/nx_job.h"
+#include "../../src/online/nx_call.h"
+#include "../../src/online/nx_online.h"
+#include "mod_online.h"
+#include "net_int.h"
 #include "engine_gamedata.h"
 #include "mod_coop.h"
 #include "mod_replica.h"
@@ -394,8 +399,8 @@ int nx_game_call(const char *id, const uint32_t *a, unsigned n, uint64_t *ret)
         const char *s = texts[(text_count - 1) % NX_COUNT(texts)];
         float w = 0;
         for (size_t i = 0; s[i]; ++i)
-            w += (float)nx_glyph_advance(s[i]) * 14 / 86;
-        lay_out((float)a[0], (float)a[1], w, 14, a + 2);
+            w += (float)nx_glyph_advance(s[i]) * (float)a[9] / 86;
+        lay_out((float)a[0], (float)a[1], w, (float)a[9], a + 2);
     }
     if (!strcmp(id, "script.run_text")) {
         uint32_t size = 0;
@@ -1028,7 +1033,7 @@ static void type(const char *s)
 }
 
 enum { BACK = 1, CAMPAIGNS = 2, MULTIPLAYER = 3, ENABLE = 10, CONFLICTS = 13, SKILL = 17, NEW = 18, CONTINUE = 19,
-       SLOTS = 20, HOST = 37, JOIN = 38, NOT_LOADED = 53, SWITCH_OFF = 54, YES = 60, NO = 61, FIRST_MOD = 100, FIRST_CAMPAIGN = 400,
+       SLOTS = 20, CONTINUE_PLAY = 82, FORWARDED = 81, HOST = 37, JOIN = 38, OTHER_FIELDS = 43, CLEAR_FIELD = 51, NOT_LOADED = 53, SWITCH_OFF = 54, YES = 60, NO = 61, FIRST_MOD = 100, FIRST_CAMPAIGN = 400,
        FIRST_SLOT = 500, NEXT = 91 };
 
 static void pages_test(nx_ctx *ctx)
@@ -1129,6 +1134,16 @@ static void pages_test(nx_ctx *ctx)
     press(BACK);
     press(MULTIPLAYER);
     press(HOST);
+    assert(drew("The other players will see your IP address,") && drew("and you will see theirs. While Steam runs,") &&
+           drew("host and guests see each other's SteamID too."));
+    press(BACK);
+    assert(drew("The name other players see") && nx_file_missing("online/told"));
+    press(JOIN);
+    press(CONTINUE_PLAY);
+    assert(drew("Type the short code") && !nx_file_missing("online/told"));
+    press(BACK);
+    press(HOST);
+    press(FORWARDED);
     uint32_t own = nx_net_own_ip();
     char address[16];
     snprintf(address, sizeof address, "%u.%u.%u.%u", own >> 24, own >> 16 & 255, own >> 8 & 255, own & 255);
@@ -1136,16 +1151,42 @@ static void pages_test(nx_ctx *ctx)
     press(42);
     type("10.0.0.7");
     assert(drew("10.0.0.7") && !drew(address));
+    press(32);
+    type("10.0.0.8");
+    assert(drew("10.0.0.8") && !drew("0.0.0.01"));
     press(33);
-    type("\b\b\b\b\b");
+    type("34744");
+    assert(drew("34744") && !drew("27960"));
+    press(32);
+    press(33);
+    type("4");
+    assert(!drew("34744"));
+    type("4");
+    assert(drew("44"));
+    type("\b\b");
     press(34);
     assert(drew("The port must be a number"));
     press(BACK);
-    assert(!drew("The port"));
+    assert(!drew("The port") && drew("Host online"));
+    press(BACK);
     press(JOIN);
-    type("ZT-");
+    for (const char *changed = "ZT\b"; *changed; ++changed) {
+        press(36);
+        assert(drew("This is not a whole join code"));
+        type((char[]){*changed, 0});
+        assert(!nx.notice[0]);
+    }
     press(36);
     assert(drew("This is not a whole join code"));
+    press(CLEAR_FIELD);
+    assert(!nx.notice[0] && drew("Paste"));
+    press(36);
+    press(OTHER_FIELDS);
+    assert(!nx.notice[0] && drew("Session key"));
+    press(36);
+    assert(drew("Check the address"));
+    press(OTHER_FIELDS);
+    assert(!nx.notice[0] && drew("Paste"));
     press(BACK);
     press(BACK);
     press(BACK);
@@ -1165,6 +1206,8 @@ static void pages_test(nx_ctx *ctx)
     menu_page = 0;
     press(-1);
 }
+
+#include "../get/pages.inc"
 
 #ifdef NX_TEST_DATAGRAMS
 static int pretended;
@@ -1203,7 +1246,7 @@ int __wrap_nx_session_bans(char names[][96], int indices[], int start, int cap)
     if (!pretended)
         return __real_nx_session_bans(names, indices, start, cap);
     for (int i = start; i < 20 && i - start < cap; ++i) {
-        strcpy(names[i - start], "WWWWWWWWWWWWWWWWWWWWWWWW (Steam)");
+        strcpy(names[i - start], i ? "WWWWWWWWWWWWWWWWWWWWWWWW (nextural.dev)" : "{Kim} (IPv4)");
         indices[i - start] = i;
     }
     return 20;
@@ -1258,9 +1301,9 @@ static void session_pages_test(nx_ctx *ctx)
     skipped_ms = 0;
     nx.notice[0] = 0;
     press(REVEAL);
-    assert(drew("Hide join code") && drew("WWW... 1999 ms") && drew("banned for 24 hours."));
+    assert(drew("Hide join code") && drew("WWW... 1999 ms") && drew("under Banned players."));
     press(BANNED);
-    assert(drew("WWWWWWWWWWWWWWWWWWWWWWWW (Steam)"));
+    assert(drew("Unban WWWWWWWWWWWWWWWWWWWWWWWW (nextural.dev)") && drew("Unban }Kim{ (IPv4)") && drew("the ban ends after 24 hours."));
     press(NEXT);
     assert(drew("Previous") && drew("Next"));
     press(BACK);
@@ -1270,6 +1313,8 @@ static void session_pages_test(nx_ctx *ctx)
     press(BACK);
 }
 #endif
+
+#include "../online/pages.inc"
 
 static void menu_test(nx_ctx *ctx)
 {
@@ -1559,14 +1604,22 @@ static int log_ends(const char *text)
     return found;
 }
 
+static void put_players(void);
+static nx_net *peer_talks(nx_ctx *ctx, int *slot)
+{
+    int coop;
+    nx_net *peer = peer_new(ctx, slot, &coop);
+    nx_net_field nonce = {"nonce", NX_NET_U32}, x = {"x", NX_NET_U32};
+    assert(peer && *slot >= 0 && nx_net_define(peer, *slot, "hello", &nonce, 1, 1, 1) == 0);
+    assert(nx_net_define(peer, *slot, "test", &x, 1, 0, 0) == 1);
+    assert(nx_coop_define(peer, coop));
+    return peer;
+}
+
 static void network_peer(nx_ctx *ctx, const char *invite)
 {
-    int slot, coop;
-    nx_net *peer = peer_new(ctx, &slot, &coop);
-    nx_net_field nonce = {"nonce", NX_NET_U32}, x = {"x", NX_NET_U32};
-    assert(peer && slot >= 0 && nx_net_define(peer, slot, "hello", &nonce, 1, 1, 1) == 0);
-    assert(nx_net_define(peer, slot, "test", &x, 1, 0, 0) == 1);
-    assert(nx_coop_define(peer, coop));
+    int slot;
+    nx_net *peer = peer_talks(ctx, &slot);
     uint32_t ip;
     uint16_t port;
     uint8_t key[16];
@@ -1589,6 +1642,24 @@ static void network_peer(nx_ctx *ctx, const char *invite)
         nx_mod_net.frame(ctx, 0);
     }
     assert(log_ends("RPC received\n"));
+    until = nx_net_now_ms() + 9000;
+    size_t met = 0;
+    const nx_met *last = nx_players_met(&met);
+    assert(met == 30 && last[0].known && last[0].who.id[15] == 1 && !last[1].known && !strcmp(last[1].who.name, "Player 2"));
+    last += 29;
+    while (nx_net_now_ms() < until && strcmp(last->who.name, "Fixture")) {
+        nx_net_poll(peer, nx_net_now_ms());
+        nx_net_flush(peer);
+        nx_mod_net.frame(ctx, 0);
+        nx_mod_online.frame(ctx, 0);
+    }
+    int signed_in = 1;
+    assert(!strcmp(nx_players_met(&met)->who.name, "Player 1") && met == 30 && !strcmp(last->who.name, "Fixture") && !last->known);
+    assert(!strcmp(nx_name_of(2, &signed_in), "Fixture") && !signed_in && !strcmp(nx_name_of(7, &signed_in), "Player"));
+    unsigned char *data;
+    size_t len;
+    assert(nx_file_read("online/players.txt", 4096, &data, &len) && len > 20 && !memcmp(data + len - 11, " - Fixture\n", 11));
+    free(data);
     nx_net_leave(peer);
     nx_net_destroy(peer);
 }
@@ -1729,6 +1800,144 @@ static void floors_joined(nx_ctx *ctx)
     }
 }
 
+static void lost_test(nx_ctx *ctx)
+{
+    enum { CANCEL = 30 };
+    static const struct {
+        int code, keeps, in_level;
+        const char *note;
+    } cases[] = {{NXN_BYE_ELSEWHERE, 0, 0, "Your account joined this game from another computer."},
+                 {NXN_BYE_ELSEWHERE, 0, 1, "from another computer. You play alone now."},
+                 {NXN_BYE_TIMEOUT, 1, 0, "Your game tries to come back by itself."},
+                 {NXN_BYE_TIMEOUT, 1, 1, "Your game tries to come back by itself."}};
+    press(0);
+    press(MULTIPLAYER);
+    for (size_t i = 0; i < 2 * NX_COUNT(cases); ++i) {
+        int slot, gives_up = i & 1;
+        uint8_t key[16];
+        char invite[65];
+        nx_net *host = peer_talks(ctx, &slot);
+        assert(!nx_net_host(host, 0, 36241, "Host", "_lobby", nx_net_now_ms()) && !nx_net_session_key(host, key));
+        assert(!nx_net_join_code_format(0x7f000001, 36241, key, invite) && nx_session_join(invite));
+        assert(both_until(ctx, host, settled, NULL) && nx_session_state() == NX_NET_JOINED);
+        memset(&online, 0, sizeof online);
+        online.keeps = cases[i / 2].keeps;
+        online.view.step = online.keeps ? NX_ONLINE_JOINED : NX_ONLINE_OFF;
+        nx_mod_net.frame(ctx, 0);
+        ctx->in_level = cases[i / 2].in_level;
+        nxn_kick(host, &host->peers[1], cases[i / 2].code);
+        assert(both_until(ctx, host, noted, cases[i / 2].note) && !nx_session_state());
+        for (int k = 0; k < 3; ++k)
+            nx_mod_net.frame(ctx, 0);
+        assert(noted(host, cases[i / 2].note));
+        if (online.keeps && gives_up) {
+            online.view = (nx_online_view){.step = NX_ONLINE_FAILED, .why = NX_WHY_HOST_AWAY};
+            nx_mod_net.frame(ctx, 0);
+            assert(!strcmp(nx_session_note(), nx_online_line()));
+        }
+        if (online.keeps && !gives_up) {
+            shows("Cancel");
+            press(CANCEL);
+            assert(online.left && !online.view.step);
+            nx_mod_net.frame(ctx, 0);
+            press(-1);
+            assert(drew("You left the session.") && !drew("tries to come back"));
+        }
+        nx_net_leave(host);
+        nx_net_destroy(host);
+        nx_session_leave();
+        nx_mod_net.frame(ctx, 0);
+        assert(!noted(host, "tries to come back"));
+    }
+    ctx->in_level = 0;
+    memset(&online, 0, sizeof online);
+    press(BACK);
+    press(BACK);
+}
+
+static int three_until(nx_ctx *ctx, nx_net *host, nx_net *third, const char *what, const char *never)
+{
+    uint64_t until = nx_net_now_ms() + 4000;
+    while (nx_net_now_ms() < until && !noted(host, what)) {
+        nx_net_poll(host, nx_net_now_ms());
+        nx_net_poll(third, nx_net_now_ms());
+        nx_mod_net.frame(ctx, 0);
+        assert(!never || !noted(host, never));
+    }
+    return noted(host, what);
+}
+
+static void greetings(nx_ctx *ctx)
+{
+    uint8_t key[16];
+    char invite[65];
+    int slot, coop;
+    nx_net *host = peer_new(ctx, &slot, &coop), *third = peer_new(ctx, &slot, &coop);
+    assert(host && third && nx_coop_define(host, coop) && nx_coop_define(third, coop));
+    assert(!nx_net_host(host, 0, 36241, "Old", "_lobby", nx_net_now_ms()) && !nx_net_session_key(host, key));
+    assert(!nx_net_join_code_format(0x7f000001, 36241, key, invite));
+    assert(!nx_net_join(third, 0, 0x7f000001, 36241, key, "Third", nx_net_now_ms()));
+    assert(!three_until(ctx, host, third, "Third", NULL) && nx_net_state_get(third) == NX_NET_JOINED);
+    assert(nx_session_join(invite));
+    assert(three_until(ctx, host, third, "You joined the game of Old (not signed in).", "Third"));
+    nx_net_leave(third);
+    assert(three_until(ctx, host, third, "Third left.", NULL));
+    assert(!nx_net_join(third, 0, 0x7f000001, 36241, key, "Third", nx_net_now_ms()));
+    assert(three_until(ctx, host, third, "Third (not signed in) joined.", NULL));
+    nx_net *mine = nx_session_net();
+    for (int i = 0; i < NX_NET_PEERS_MAX; ++i)
+        if (mine->peers[i].used && mine->peers[i].id != nx_net_self(mine)) {
+            mine->peers[i].known = 1;
+            memset(mine->peers[i].account, mine->peers[i].id, NX_NET_ACCOUNT_LEN);
+            strcpy(mine->peers[i].name, "Kim");
+        }
+    nx_mod_net.frame(ctx, 0);
+    int guest = 0;
+    nx_net_peer list[NX_NET_PEERS_MAX];
+    for (int i = nx_net_peers(host, list, NX_NET_PEERS_MAX); i--;)
+        if (!strcmp(list[i].name, "Third"))
+            guest = list[i].id;
+    snprintf(invite, sizeof invite, "%02X%02X Kim was kicked.", guest, guest);
+    assert(nx_net_kick(host, guest) && three_until(ctx, host, third, invite, NULL) && nx_net_remove_ban(host, 0));
+    nx.set_changed = 1;
+    nx_mod_net.frame(ctx, 0);
+    nx.set_changed = 0;
+    assert(!nx_session_state() && noted(host, "one of your mods stopped"));
+    nx_net_destroy(third);
+    nx_net_destroy(host);
+}
+
+static void joined_from_the_map(nx_ctx *ctx)
+{
+    uint8_t key[16];
+    char invite[65];
+    int slot, coop;
+    nx_net *peer = peer_new(ctx, &slot, &coop);
+    enter("hall__start");
+    binding(&nx_mod_campaign, "map.load_end")->handler();
+    ctx->in_level = 1;
+    assert(peer && nx_coop_define(peer, coop) && !nx_net_host(peer, 0, 36241, "Again", "_lobby", nx_net_now_ms()));
+    assert(!nx_net_session_key(peer, key));
+    assert(!nx_net_join_code_format(0x7f000001, 36241, key, invite) && nx_session_join(invite));
+    assert(both_until(ctx, peer, settled, NULL) && nx_session_lobby());
+    nx_mod_net.frame(ctx, 0);
+    game_state = 1;
+    nx_session_followed();
+    assert(nx_net_map_change(peer, "hall__start", 6));
+    int came = 0;
+    for (uint64_t until = nx_net_now_ms() + 2500; nx_net_now_ms() < until && !came;) {
+        nx_net_poll(peer, nx_net_now_ms());
+        nx_mod_net.frame(ctx, 0);
+        came = nx_session_followed();
+    }
+    assert(came && !nx_session_lobby());
+    nx_session_leave();
+    nx_net_leave(peer);
+    nx_net_destroy(peer);
+    ctx->in_level = 0;
+    enter("menu1");
+}
+
 static void host_sends_and_goes(nx_ctx *ctx)
 {
     static const char kept[] = "NXS1\1\0\0\0\6visits\3\0\0\0\0\0\0\0@";
@@ -1751,8 +1960,21 @@ static void host_sends_and_goes(nx_ctx *ctx)
     for (uint64_t until = nx_net_now_ms() + 100; nx_net_now_ms() < until;)
         nx_net_poll(peer, nx_net_now_ms());
     nx_mod_net.frame(ctx, 0);
+    assert(!nx_session_over());
     nx_net_leave(peer);
     nx_mod_net.frame(ctx, 0);
+    assert(nx_session_over() && noted(peer, "The next one has a new code."));
+    *binding(&nx_mod_menu, "menu.frame")->orig = original_frame;
+    menu_open = 1;
+    press(0);
+    press(MULTIPLAYER);
+    press(JOIN);
+    press(CONTINUE_PLAY);
+    press(35);
+    type("K7QM");
+    press(BACK);
+    assert(drew("The name other players see") && !drew("Join the last session again"));
+    press(BACK);
     assert(nx_gstr_read(map_name, name, sizeof name) >= 0 && !strcmp(name, "hall__start") && !nx_session_state());
     enter(name);
     assert(nx.active_slot == hall && nx_luau_store_export(nx.host, (size_t)hall, &data, &len));
@@ -2081,6 +2303,8 @@ static void test_floors(nx_ctx *ctx)
     floors_hosted(ctx, seed);
     floors_joined(ctx);
     host_sends_and_goes(ctx);
+    greetings(ctx);
+    joined_from_the_map(ctx);
     nx_mod_net.shutdown(ctx);
     nx_mod_luau.shutdown(ctx);
 #endif
@@ -2445,6 +2669,7 @@ int main(int argc, char **argv)
         }
         char invite[65];
         assert(nx_session_code(invite) && !strncmp(invite, "ZT-127.0.0.1:", 13));
+        put_players();
         nx_mod_net.frame(&ctx, 0);
         assert(nx_file_read("mods/global/log.txt", NX_LUAU_LOG_FILE_MAX, &data, &len));
         assert(len >= 18 && !memcmp(data + len - 18, "sync var received\n", 18));
@@ -2462,7 +2687,13 @@ int main(int argc, char **argv)
     pages_test(&ctx);
 #ifdef NX_TEST_DATAGRAMS
     session_pages_test(&ctx);
+    play_test(&ctx);
+    lost_test(&ctx);
 #endif
+    get_test();
+    if (!network_test)
+        put_players();
+    online_test(&ctx);
     missing_pictures();
     assert(nx_early_kept("data/any.xms") && mesh_kept("beast", "brutex/brutex.mdx4") &&
            mesh_kept("door", "switch.mdx4") && !mesh_kept("door", "switch5.mdx4") &&

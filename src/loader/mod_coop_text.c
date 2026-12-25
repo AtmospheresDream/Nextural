@@ -16,7 +16,7 @@ static int order[NX_NET_PEERS_MAX];
 static coop_box of_mods[32], taken[4 * NX_NET_PEERS_MAX + 8 + NX_COUNT(of_mods)];
 static int nof_mods, ntaken, listed;
 void (*nx_ui_text_seen)(double left, double top, double wide, double tall);
-static float width;
+static float width, pixels[2];
 
 static uint64_t said_at;
 static char said[320];
@@ -35,16 +35,24 @@ void nx_coop_say(const char *text)
     said_at = nx_net_now_ms();
 }
 
-const char *coop_name_of(int id)
+static const char *name_and_proof(int id, int *proven)
 {
     static nx_net_peer list[NX_NET_PEERS_MAX];
     int n = nx_net_peers(coop.net, list, NX_NET_PEERS_MAX);
+    *proven = 0;
     for (int i = 0; i < n; ++i)
         if (list[i].id == id) {
             nx_text_cut(list[i].name, LIST, NAME);
+            *proven = list[i].known;
             return list[i].name;
         }
     return "Player";
+}
+
+const char *coop_name_of(int id)
+{
+    int proven;
+    return name_and_proof(id, &proven);
 }
 
 void coop_say_ended(const char *name)
@@ -75,8 +83,10 @@ static uint32_t weaker(uint32_t rgba, float seen)
 
 static void block(float x, float y, float w, float h, uint32_t rgba)
 {
-    if (w > 0 && h > 0)
-        nx.api.ui_rect(nx.api.ctx, x / width, y / 480, w / width, h / 480, rgba);
+    float across = pixels[0] / width, down = pixels[1] / 480;
+    float left = roundf(x * across), right = roundf((x + w) * across), top = roundf(y * down), end = roundf((y + h) * down);
+    if (right > left && end > top)
+        nx.api.ui_rect(nx.api.ctx, left / pixels[0], top / pixels[1], (right - left) / pixels[0], (end - top) / pixels[1], rgba);
 }
 
 static void write_at(float x, float y, float size, uint32_t rgba, const char *text)
@@ -141,6 +151,16 @@ static void arrow(float x, float y, float size, int side, uint32_t rgba)
     }
 }
 
+static float tick_width(int proven, float size) { return proven ? 0.95f * size : 0; }
+
+static void tick(float x, float y, float size, uint32_t rgba)
+{
+    enum { COLUMNS = 14, TURN = 5 };
+    float side = 0.72f * size, step = side / COLUMNS;
+    for (int i = 0; i < COLUMNS; ++i)
+        block(x + step * (float)i, y + 0.32f * size + step * (float)(i <= TURN ? 3 + i : 3 + 2 * TURN - i), step, 0.26f * side, rgba);
+}
+
 static const char *state_of(int id)
 {
     const person *p = &people[id];
@@ -165,15 +185,18 @@ static void list_everybody(void)
             snprintf(line, sizeof line, " %s", state);
         else
             snprintf(line, sizeof line, " %u", people[id].hp);
-        const char *name = coop_name_of(id);
-        float tail = (float)nx_text_width(line, strlen(line), (int)lroundf(size));
-        float all = tail + (float)nx_text_width(name, strlen(name), (int)lroundf(size)), x = width - 14 - all;
+        int proven;
+        const char *name = name_and_proof(id, &proven);
+        float tail = (float)nx_text_width(line, strlen(line), (int)lroundf(size)), mark = tick_width(proven, size);
+        float all = mark + tail + (float)nx_text_width(name, strlen(name), (int)lroundf(size)), x = width - 14 - all;
         coop_box row = {x - 5, y - 1, all + 10, step};
         coop_view_place(&row, taken, ntaken, width, row.y, 340, 1);
         x = row.x + 5;
         y = row.y + 1;
         block(x - 5, y - 1, all + 10, step - 1, PLATE);
-        write_at(x, y, size, tone(coop_colour(id), 1), name);
+        if (proven)
+            tick(x, y, size, 0xffffffff);
+        write_at(x + mark, y, size, tone(coop_colour(id), 1), name);
         write_at(x + all - tail, y, size, !state && people[id].hp <= (unsigned)LOW ? 0xff4a3dff : 0xffffffff, line);
         take(row);
         ++listed;
@@ -185,6 +208,8 @@ static void read_screen(void)
 {
     const int32_t *screen = nx_engine_gd_global(nx_addr_of("ui.screen"), 8, 0);
     width = screen && nx.api.ui_rect ? (float)nx_screen_width(screen) : 0;
+    for (int i = 0; width > 0 && i < 2; ++i)
+        pixels[i] = (float)screen[i];
 }
 
 static int read_view(coop_view *v)
@@ -234,8 +259,9 @@ static void name_tag(int id, const coop_view *v, const float place[2], float dep
     char name[64];
     float seen = marks[id].seen;
     int size = (int)lroundf(fmaxf(SMALL, fminf(listed > 3 ? CROWDED : LARGE, coop_view_size(v, NAME_TALL, depth))));
-    snprintf(name, sizeof name, "%s", coop_name_of(id));
-    float w = (float)nx_text_width(name, strlen(name), size), more = 0;
+    int proven;
+    snprintf(name, sizeof name, "%s", name_and_proof(id, &proven));
+    float mark = tick_width(proven, (float)size), w = mark + (float)nx_text_width(name, strlen(name), size), more = 0;
     if (state)
         more = (float)nx_text_width(state, strlen(state), size) + 0.5f * (float)size;
     float pad = 0.35f * (float)size, bar = state ? 0 : fmaxf(2.4f, 0.26f * (float)size);
@@ -250,7 +276,9 @@ static void name_tag(int id, const coop_view *v, const float place[2], float dep
     marks[id].lift = want.y - wish;
     take((coop_box){want.x - 1, want.y - 1, want.w + 2, want.h + 2});
     block(want.x, want.y, want.w, want.h, weaker(PLATE, seen));
-    write_at(want.x + pad, want.y + 0.1f * (float)size, (float)size, tone(coop_colour(id), seen), name);
+    if (proven)
+        tick(want.x + pad, want.y + 0.1f * (float)size, (float)size, tone(0xffffff, seen));
+    write_at(want.x + pad + mark, want.y + 0.1f * (float)size, (float)size, tone(coop_colour(id), seen), name);
     if (state)
         write_at(want.x + pad + w + 0.5f * (float)size, want.y + 0.1f * (float)size, (float)size,
                  tone(p->flags & ALIVE ? 0xffffff : 0xff4a3d, seen), state);
@@ -264,8 +292,9 @@ static void name_tag(int id, const coop_view *v, const float place[2], float dep
 static void pointer(int id, int side, float along, float distance, float time)
 {
     char line[96];
-    snprintf(line, sizeof line, "%s %.0f m", coop_name_of(id), distance / METRE);
-    float w = (float)nx_text_width(line, strlen(line), (int)POINTER), h = 1.42f * POINTER, tip = 0.75f * POINTER, pad = 4;
+    int proven;
+    snprintf(line, sizeof line, "%s %.0f m", name_and_proof(id, &proven), distance / METRE);
+    float mark = tick_width(proven, POINTER), w = mark + (float)nx_text_width(line, strlen(line), (int)POINTER), h = 1.42f * POINTER, tip = 0.75f * POINTER, pad = 4;
     int upright = side == COOP_ABOVE || side == COOP_BELOW;
     if (marks[id].side != side)
         marks[id].along = along;
@@ -281,7 +310,10 @@ static void pointer(int id, int side, float along, float distance, float time)
     block(b.x, b.y, b.w, b.h, PLATE);
     int first = side != COOP_RIGHT;
     arrow(first ? b.x + pad : b.x + b.w - pad - tip, b.y + (h - tip) / 2, tip, side, tone(coop_colour(id), 1));
-    write_at(first ? b.x + 2 * pad + tip : b.x + pad, b.y + 1, POINTER, tone(coop_colour(id), 1), line);
+    float at = first ? b.x + 2 * pad + tip : b.x + pad;
+    if (proven)
+        tick(at, b.y + 1, POINTER, 0xffffffff);
+    write_at(at + mark, b.y + 1, POINTER, tone(coop_colour(id), 1), line);
 }
 
 static int on_screen(const float at[2]) { return at[0] > 0 && at[0] < 1 && at[1] > 0 && at[1] < 1; }

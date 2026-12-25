@@ -117,6 +117,8 @@ if exist nextural\ rd nextural >nul 2>&1
 set "FAIL=0"
 echo Nextural is removed and the game has its own wsteam.dll again.
 echo Your mods are still in the mods folder and their saves in modsaves. Delete both if you do not want them.
+if exist modsget\ echo The folder modsget can hold old copies of mods that Get mods has kept. Delete it too if you do not want them.
+if exist online\ echo The folder online links this game with your nextural.dev account. Delete it to forget the account.
 goto leave
 
 :lost

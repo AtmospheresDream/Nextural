@@ -4,9 +4,10 @@
 #include <stdlib.h>
 
 static const char *const bye_str[NXN_BYE_COUNT] = {"left",        "kicked",    "timeout", "flood",
-                                                   "bad_packets", "host_left", "map"};
-static const char *const rej_str[NXN_REJ_COUNT] = {"", "full", "build", "mods", "schema", "version", "banned", "busy"};
+                                                   "bad_packets", "host_left", "map",     "elsewhere"};
+static const char *const rej_str[NXN_REJ_COUNT] = {"", "full", "build", "mods", "schema", "version", "banned", "busy", "signed"};
 
+static void drop_peer(nx_net *n, nxn_peer *p, int code);
 static void end_session(nx_net *n, const char *reason, int bye);
 static void run_deferred(nx_net *n);
 
@@ -48,7 +49,7 @@ static void send_raw(nx_net *n, uint32_t ip, uint16_t port, uint8_t type, uint32
     raw_send(n, ip, port, buf, nxn_build(n->key, &h, buf));
 }
 
-static void link_key(const nx_net *n, const nxn_peer *p, int from_host, uint32_t turn, uint8_t out[NX_NET_KEY_LEN])
+static void link_key(const nxn_peer *p, int from_host, uint32_t turn, uint8_t out[NX_NET_KEY_LEN])
 {
     uint8_t msg[37], mac[NX_SHA256_LEN];
     nxn_wr w = {msg, sizeof msg, 0, 0};
@@ -56,18 +57,46 @@ static void link_key(const nx_net *n, const nxn_peer *p, int from_host, uint32_t
     nxn_w32(&w, turn);
     nxn_wbytes(&w, p->nonce, sizeof p->nonce);
     nxn_wbytes(&w, p->salt, sizeof p->salt);
-    nx_hmac_sha256(n->key, sizeof n->key, msg, w.n, mac);
+    nx_hmac_sha256(p->shared, sizeof p->shared, msg, w.n, mac);
     memcpy(out, mac, NX_NET_KEY_LEN);
 }
 
-static uint16_t send_pkt(nx_net *n, nxn_peer *p, uint8_t type, uint8_t flags, uint8_t epoch,
-                         const uint8_t *payload, size_t len)
+static void welcome_key(const uint8_t shared[32], uint8_t out[NX_NET_KEY_LEN])
 {
-    uint8_t buf[NX_NET_DGRAM_MAX];
+    uint8_t mac[NX_SHA256_LEN];
+    nx_hmac_sha256(shared, 32, "nextural welcome", 16, mac);
+    memcpy(out, mac, NX_NET_KEY_LEN);
+}
+
+static int share(const nx_net *n, const uint8_t *host, const uint8_t *guest, uint8_t out[32])
+{
+    uint8_t msg[112];
+    memcpy(msg, "nextural pair 1\n", 16);
+    if (!nxo_shared(n->secret, n->is_host ? guest : host, msg + 16))
+        return 0;
+    memcpy(msg + 48, host, NX_NET_PUBLIC_LEN);
+    memcpy(msg + 80, guest, NX_NET_PUBLIC_LEN);
+    nx_hmac_sha256(n->key, sizeof n->key, msg, sizeof msg, out);
+    memset(msg, 0, sizeof msg);
+    return 1;
+}
+
+static void seat_text(const uint8_t *host, const uint8_t *nonce, const uint8_t *cookie, uint8_t out[80])
+{
+    memcpy(out, "nextural seat 1\n", 16);
+    memcpy(out + 16, host, NX_NET_PUBLIC_LEN);
+    memcpy(out + 48, nonce, 16);
+    memcpy(out + 64, cookie, 16);
+}
+
+static size_t make_pkt(nx_net *n, nxn_peer *p, uint8_t type, uint8_t flags, uint8_t epoch,
+                       const uint8_t *payload, size_t len, uint8_t *buf)
+{
+    uint8_t key[NX_NET_KEY_LEN];
     nxn_hdr h;
     p->tx_seq = (uint16_t)(p->tx_seq + 1);
     if (!p->tx_seq)
-        link_key(n, p, n->is_host, ++p->tx_turn, p->tx_key);
+        link_key(p, n->is_host, ++p->tx_turn, p->tx_key);
     h.type = type;
     h.flags = flags;
     h.epoch = epoch;
@@ -77,16 +106,45 @@ static uint16_t send_pkt(nx_net *n, nxn_peer *p, uint8_t type, uint8_t flags, ui
     h.ack_bits = p->acked.bits;
     h.len = (uint16_t)len;
     h.payload = payload;
-    raw_send(n, p->ip, p->port, buf, nxn_build(type == NXN_T_WELCOME ? n->key : p->tx_key, &h, buf));
+    memcpy(key, p->tx_key, sizeof key);
+    if (type == NXN_T_WELCOME)
+        welcome_key(p->shared, key);
     p->ack_due = 0;
-    return h.seq;
+    return nxn_build(key, &h, buf);
+}
+
+static uint16_t send_pkt(nx_net *n, nxn_peer *p, uint8_t type, uint8_t flags, uint8_t epoch,
+                         const uint8_t *payload, size_t len)
+{
+    uint8_t buf[NX_NET_DGRAM_MAX];
+    raw_send(n, p->ip, p->port, buf, make_pkt(n, p, type, flags, epoch, payload, len, buf));
+    return p->tx_seq;
+}
+
+static void repeat_byes(nx_net *n)
+{
+    for (int i = 0; i < NXN_BYES; i++) {
+        nxn_bye *b = &n->byes[i];
+        if (!b->left || n->now < b->at)
+            continue;
+        raw_send(n, b->ip, b->port, b->packet, b->len);
+        b->at = n->now + (NXN_BYE_GAP_MS << (NXN_BYE_REPEATS - b->left--));
+    }
 }
 
 static void close_socket(nx_net *n)
 {
+    n->proven = 0;
+    memset(n->proof, 0, sizeof n->proof);
+    memset(n->secret, 0, sizeof n->secret);
+    memset(n->shared, 0, sizeof n->shared);
+    memset(n->byes, 0, sizeof n->byes);
+    nxn_lock_take(n->lock);
+    n->prepared = 0;
     nxn_reader_stop(n->reader);
     n->reader = NULL;
     nxn_sock_close(&n->sock);
+    nxn_lock_drop(n->lock);
 }
 
 static void peer_reset(nx_net *n, nxn_peer *p)
@@ -102,7 +160,7 @@ static void peer_reset(nx_net *n, nxn_peer *p)
 }
 
 static void peer_link(nx_net *n, nxn_peer *p, int id, uint32_t ip, uint16_t port, uint16_t first_seq,
-                      const uint8_t nonce[16], const uint8_t salt[16])
+                      const uint8_t nonce[16], const uint8_t salt[16], const uint8_t shared[32])
 {
     int i, wide = 0;
     peer_reset(n, p);
@@ -113,8 +171,9 @@ static void peer_link(nx_net *n, nxn_peer *p, int id, uint32_t ip, uint16_t port
     p->port = port;
     memcpy(p->nonce, nonce, sizeof p->nonce);
     memcpy(p->salt, salt, sizeof p->salt);
-    link_key(n, p, n->is_host, 0, p->tx_key);
-    link_key(n, p, !n->is_host, 0, p->rx_key);
+    memcpy(p->shared, shared, sizeof p->shared);
+    link_key(p, n->is_host, 0, p->tx_key);
+    link_key(p, !n->is_host, 0, p->rx_key);
     if (n->is_host)
         nxn_reader_from(n->reader, (int)(p - n->peers), ip, port);
     p->last_rx = n->now;
@@ -457,7 +516,7 @@ static void tell_refused(nx_net *n, const char *name, int reason)
 static void on_hello(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h, size_t dlen)
 {
     nxn_hello_p hp;
-    uint8_t buf[44], ck[16];
+    uint8_t buf[44 + NX_NET_PUBLIC_LEN], ck[16];
     nxn_wr w = {buf, sizeof buf, 0, 0};
     if (!nxn_dec_hello(h, dlen, &hp)) {
         n->stats.drop_decode++;
@@ -477,6 +536,7 @@ static void on_hello(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h, si
     nxn_w32(&w, n->sid);
     nxn_wbytes(&w, ck, sizeof ck);
     nxn_w64(&w, nxn_steam_id(&n->steam));
+    nxn_wbytes(&w, n->pub, sizeof n->pub);
     send_raw(n, ip, port, NXN_T_CHALLENGE, n->sid, buf, w.n);
 }
 
@@ -513,6 +573,39 @@ static void send_welcome(nx_net *n, nxn_peer *p)
         return;
     send_pkt(n, p, NXN_T_WELCOME, 0, n->epoch, buf, w.n);
     p->last_welcome = n->now;
+}
+
+static void send_proof(nx_net *n, nxn_peer *to, int id, const nxn_seat *seat)
+{
+    uint8_t body[1 + sizeof *seat];
+    body[0] = (uint8_t)id;
+    memcpy(body + 1, seat, sizeof *seat);
+    if (!nxn_queue(n, to, NXN_R_SYS, 0, NXN_SYS_PROOF, body, sizeof body, NXN_Q_REL | NXN_Q_FORCE))
+        nxn_kick(n, to, NXN_BYE_TIMEOUT);
+}
+
+static int prove(nx_net *n, int role, const uint8_t *host, const nxn_seat *seat,
+                 uint8_t account[NX_NET_ACCOUNT_LEN], char name[NX_NET_PEER_NAME_MAX + 1])
+{
+    char told[NX_NET_PEER_NAME_MAX + 1] = {0};
+    uint8_t text[80];
+    seat_text(host, seat->nonce, seat->cookie, text);
+    if (role == 1 ? memcmp(seat->pub, host, sizeof seat->pub)
+                  : !nxo_signed(text, sizeof text, seat->signature, (const uint8_t(*)[32]) & seat->pub, 1))
+        return 0;
+    if (!n->cb.proven || !n->cb.proven(n->cb.user, n->key, role, seat->nonce, seat->pub, seat->proof, account, told))
+        return 0;
+    nxn_sanitize_name((const uint8_t *)told, bounded_len(told, NX_NET_PEER_NAME_MAX), name);
+    return 1;
+}
+
+static void replace_known(nx_net *n, const nxn_pending *join)
+{
+    for (int i = 1; i < n->max_peers && join->known; i++) {
+        nxn_peer *old = &n->peers[i];
+        if (old->used && old->known && !old->kick_pending && !memcmp(old->account, join->account, sizeof old->account))
+            drop_peer(n, old, NXN_BYE_ELSEWHERE);
+    }
 }
 
 static char seen_as(char c)
@@ -552,31 +645,44 @@ static void admit(nx_net *n, const nxn_pending *join, uint64_t verified_id)
     char name[NX_NET_PEER_NAME_MAX + 1];
     uint8_t body[2 + NX_NET_PEER_NAME_MAX], salt[16];
     nxn_peer *p = NULL;
-    int reason = join->mismatch;
+    int reason = nxn_banned(n, verified_id, join->ip, join->known ? join->account : NULL) ? NXN_REJ_BANNED : join->mismatch;
+    if (!reason) {
+        replace_known(n, join);
+        if (n->leave_pending || n->state != NX_NET_HOSTING) {
+            if (verified_id)
+                n->steam.end(n->steam.user, verified_id);
+            return;
+        }
+    }
     for (int i = 1; i < n->max_peers; i++)
         if (!n->peers[i].used) {
             p = &n->peers[i];
             break;
         }
-    own_name(n, join->name, name);
-    if (nxn_banned(n, verified_id, join->ip))
-        reason = NXN_REJ_BANNED;
-    else if (!reason && !p)
+    if (join->known)
+        memcpy(name, join->name, sizeof name);
+    else
+        own_name(n, join->name, name);
+    if (!reason && !p)
         reason = NXN_REJ_FULL;
     else if (!reason && rnd(n, salt, sizeof salt))
         reason = NXN_REJ_BUSY;
     if (reason) {
         if (verified_id)
             n->steam.end(n->steam.user, verified_id);
-        send_reject(n, join->ip, join->port, join->nonce, reason);
+        memcpy(n->refused[n->nrefused++ % NXN_REFUSED], join->seat.nonce, sizeof join->seat.nonce);
+        send_reject(n, join->ip, join->port, join->seat.nonce, reason);
         tell_refused(n, name, reason);
         return;
     }
-    memcpy(n->spent[n->nspent++ % NXN_SPENT], join->nonce, sizeof join->nonce);
-    peer_link(n, p, (int)(p - n->peers) + 1, join->ip, join->port, join->seq, join->nonce, salt);
+    memcpy(n->spent[n->nspent++ % NXN_SPENT], join->seat.nonce, sizeof join->seat.nonce);
+    peer_link(n, p, (int)(p - n->peers) + 1, join->ip, join->port, join->seq, join->seat.nonce, salt, join->shared);
     p->auth_claim = join->steam_id;
     p->steam_id = verified_id;
     memcpy(p->name, name, sizeof p->name);
+    p->known = join->known;
+    memcpy(p->account, join->account, sizeof p->account);
+    p->seat = join->seat;
     send_welcome(n, p);
     nxn_sync_snapshot_begin(n, p);
     if (n->cb.peer_join)
@@ -592,6 +698,21 @@ static void admit(nx_net *n, const nxn_pending *join, uint64_t verified_id)
         if (q != p && q->used && q->linked && !q->kick_pending &&
             !nxn_queue(n, q, NXN_R_SYS, 0, NXN_SYS_JOIN, body, 2 + nl, NXN_Q_REL | NXN_Q_FORCE))
             nxn_kick(n, q, NXN_BYE_TIMEOUT);
+    }
+    if (n->proven) {
+        nxn_seat own = {{0}, {0}, {0}, {0}, {0}};
+        memcpy(own.pub, n->pub, sizeof own.pub);
+        memcpy(own.proof, n->proof, sizeof own.proof);
+        send_proof(n, p, NX_NET_HOST_ID, &own);
+    }
+    for (int i = 1; i < NX_NET_PEERS_MAX; i++) {
+        nxn_peer *q = &n->peers[i];
+        if (q == p || !q->used || !q->linked || q->kick_pending)
+            continue;
+        if (q->known)
+            send_proof(n, p, q->id, &q->seat);
+        if (p->known)
+            send_proof(n, q, p->id, &p->seat);
     }
 }
 
@@ -626,6 +747,11 @@ static void on_join(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h)
             send_reject(n, ip, port, jp.nonce, NXN_REJ_BUSY);
             return;
         }
+    for (int i = 1; i < n->max_peers; i++)
+        if (n->peers[i].linked && !memcmp(n->peers[i].nonce, jp.nonce, 16)) {
+            n->stats.drop_replay++;
+            return;
+        }
     nxn_pending *available = NULL;
     int count = 0, duplicate = 0;
     for (int i = 0; i < NXN_PENDING_MAX; i++) {
@@ -635,7 +761,7 @@ static void on_join(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h)
             continue;
         }
         if (held->ip == ip && held->port == port) {
-            if (memcmp(held->nonce, jp.nonce, sizeof held->nonce))
+            if (memcmp(held->seat.nonce, jp.nonce, sizeof held->seat.nonce))
                 send_reject(n, ip, port, jp.nonce, NXN_REJ_BUSY);
             return;
         }
@@ -656,8 +782,24 @@ static void on_join(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h)
         return;
     }
     nxn_pending join = {.start = n->now, .ip = ip, .port = port, .seq = h->seq};
-    memcpy(join.nonce, jp.nonce, sizeof join.nonce);
+    if (!share(n, n->pub, jp.pub, join.shared)) {
+        n->stats.drop_decode++;
+        return;
+    }
+    memcpy(join.seat.nonce, jp.nonce, sizeof join.seat.nonce);
+    memcpy(join.seat.pub, jp.pub, sizeof join.seat.pub);
+    memcpy(join.seat.cookie, jp.cookie, sizeof join.seat.cookie);
     nxn_sanitize_name(jp.name, jp.name_len, join.name);
+    if (jp.proof) {
+        memcpy(join.seat.proof, jp.proof, sizeof join.seat.proof);
+        memcpy(join.seat.signature, jp.signature, sizeof join.seat.signature);
+        join.known = (uint8_t)prove(n, 2, n->pub, &join.seat, join.account, join.name);
+    }
+    if (n->signed_only && !join.known) {
+        join.mismatch = NXN_REJ_SIGNED;
+        admit(n, &join, 0);
+        return;
+    }
     if (memcmp(jp.build, n->build, NX_NET_HASH_LEN))
         join.mismatch = NXN_REJ_BUILD;
     else if (memcmp(jp.mods, n->modset, NX_NET_HASH_LEN))
@@ -703,7 +845,7 @@ static void finish_validations(nx_net *n)
         n->steam.end(n->steam.user, p->steam_id);
         p->steam_id = 0;
         p->revoked = 0;
-        if (nxn_banned(n, 0, p->ip)) {
+        if (nxn_banned(n, 0, p->ip, p->known ? p->account : NULL)) {
             p->existing_ban = 1;
             nxn_kick(n, p, NXN_BYE_KICKED);
         }
@@ -770,6 +912,7 @@ static void send_join(nx_net *n)
     w.bad = 0;
     nxn_wbytes(&w, n->cookie, 16);
     nxn_wbytes(&w, n->nonce, 16);
+    nxn_wbytes(&w, n->pub, sizeof n->pub);
     nxn_w8(&w, (uint32_t)nl);
     nxn_wbytes(&w, n->self_name, nl);
     nxn_wbytes(&w, n->build, NX_NET_HASH_LEN);
@@ -778,6 +921,11 @@ static void send_join(nx_net *n)
     nxn_w64(&w, n->ticket_owner);
     nxn_w16(&w, n->ticket_len);
     nxn_wbytes(&w, n->ticket, n->ticket_len);
+    nxn_w8(&w, n->proven);
+    if (n->proven) {
+        nxn_wbytes(&w, n->proof, sizeof n->proof);
+        nxn_wbytes(&w, n->signature, sizeof n->signature);
+    }
     if (!w.bad)
         send_raw(n, n->host_ip, n->host_port, NXN_T_JOIN, n->sid, buf, w.n);
     n->join_tx = n->now;
@@ -789,7 +937,7 @@ static int on_welcome(nx_net *n, const nxn_hdr *h)
     int i;
     if (!nxn_dec_welcome(h, &wp) || memcmp(wp.nonce, n->nonce, 16))
         return 0;
-    peer_link(n, &n->peers[0], NX_NET_HOST_ID, n->host_ip, n->host_port, h->seq, wp.nonce, wp.salt);
+    peer_link(n, &n->peers[0], NX_NET_HOST_ID, n->host_ip, n->host_port, h->seq, wp.nonce, wp.salt, n->shared);
     for (i = 0; i < wp.count; i++) {
         nxn_peer *q = &n->peers[wp.ids[i] - 1];
         q->used = 1;
@@ -831,9 +979,16 @@ static void on_handshake(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h
     if (h->type == NXN_T_CHALLENGE) {
         if (n->phase != 1)
             return;
-        if (!nxn_dec_challenge(h, &challenge) || memcmp(challenge.nonce, n->nonce, 16)) {
+        if (!nxn_dec_challenge(h, &challenge) || memcmp(challenge.nonce, n->nonce, 16) ||
+            !share(n, challenge.pub, n->pub, n->shared)) {
             n->stats.drop_decode++;
             return;
+        }
+        memcpy(n->host_pub, challenge.pub, sizeof n->host_pub);
+        if (n->proven) {
+            uint8_t text[80];
+            seat_text(n->host_pub, n->nonce, challenge.cookie, text);
+            nxo_sign(n->secret, text, sizeof text, n->signature);
         }
         n->sid = challenge.sid;
         memcpy(n->cookie, challenge.cookie, 16);
@@ -880,15 +1035,22 @@ static int apply_sys(nx_net *n, const nxn_record *rec, int current_epoch)
             n->cb.map_change(n->cb.user, n->map, sp.epoch, sp.seed);
         return 1;
     }
+    p = &n->peers[sp.id - 1];
+    if (sp.sub == NXN_SYS_PROOF) {
+        if (sp.id != n->self_id && p->used &&
+            prove(n, sp.id == NX_NET_HOST_ID ? 1 : 2, n->host_pub, sp.seat, p->account, p->name))
+            p->known = 1;
+        return 1;
+    }
     if (sp.id == n->self_id)
         return 0;
-    p = &n->peers[sp.id - 1];
     if (sp.sub == NXN_SYS_JOIN) {
-        int fresh = !p->used;
+        if (p->used)
+            return 1;
         p->used = 1;
         p->id = sp.id;
         memcpy(p->name, sp.name, sizeof p->name);
-        if (fresh && n->cb.peer_join)
+        if (n->cb.peer_join)
             n->cb.peer_join(n->cb.user, sp.id, p->name);
         return 1;
     }
@@ -1040,10 +1202,10 @@ static int parse_linked(const nx_net *n, const nxn_peer *p, const uint8_t *buf, 
         --*turn;
     memcpy(key, p->rx_key, sizeof key);
     if (*turn != p->rx_turn)
-        link_key(n, p, !n->is_host, *turn, key);
+        link_key(p, !n->is_host, *turn, key);
     r = nxn_parse(key, buf, len, h);
     if (r > 3) {
-        link_key(n, p, !n->is_host, ++*turn, key);
+        link_key(p, !n->is_host, ++*turn, key);
         r = nxn_parse(key, buf, len, h);
     }
     return r;
@@ -1055,6 +1217,7 @@ static void receive_one(nx_net *n, uint32_t ip, uint16_t port, const uint8_t *bu
     nxn_data_p dp;
     nxn_peer *p = NULL;
     int r, ok, current, dup = 0, has = 0, linked = len > 3 && buf[3] >= NXN_T_DATA;
+    uint8_t key[NX_NET_KEY_LEN];
     uint32_t val = 0, turn = 0;
     uint16_t d = 0;
     uint64_t records = 0;
@@ -1075,7 +1238,10 @@ static void receive_one(nx_net *n, uint32_t ip, uint16_t port, const uint8_t *bu
             return;
         }
     }
-    r = linked ? parse_linked(n, p, buf, len, &h, &turn) : nxn_parse(n->key, buf, len, &h);
+    memcpy(key, n->key, sizeof key);
+    if (n->phase == 2 && len > 3 && buf[3] == NXN_T_WELCOME)
+        welcome_key(n->shared, key);
+    r = linked ? parse_linked(n, p, buf, len, &h, &turn) : nxn_parse(key, buf, len, &h);
     if (r) {
         if (r == 1)
             n->stats.drop_size++;
@@ -1118,7 +1284,7 @@ static void receive_one(nx_net *n, uint32_t ip, uint16_t port, const uint8_t *bu
     }
     if (turn != p->rx_turn && nxn_win_newer(&p->replay, h.seq)) {
         p->rx_turn = turn;
-        link_key(n, p, !n->is_host, turn, p->rx_key);
+        link_key(p, !n->is_host, turn, p->rx_key);
     }
     nxn_win_mark(&p->replay, h.seq);
     memset(&dp, 0, sizeof dp);
@@ -1222,8 +1388,17 @@ static void drop_peer(nx_net *n, nxn_peer *p, int code)
                     p->kick_quiet ? -1 : code);
         return;
     }
-    if (!p->kick_quiet)
-        send_pkt(n, p, NXN_T_BYE, 0, n->epoch, &c, 1);
+    if (!p->kick_quiet) {
+        nxn_bye *b = &n->byes[n->nbyes++ % NXN_BYES];
+        b->ip = p->ip;
+        b->port = p->port;
+        b->len = (uint8_t)make_pkt(n, p, NXN_T_BYE, 0, n->epoch, &c, 1, b->packet);
+        b->left = NXN_BYE_REPEATS;
+        b->at = n->now + NXN_BYE_GAP_MS;
+        raw_send(n, b->ip, b->port, b->packet, b->len);
+    }
+    if (code == NXN_BYE_ELSEWHERE)
+        code = c = NXN_BYE_TIMEOUT;
     if (code == NXN_BYE_KICKED || code == NXN_BYE_FLOOD || code == NXN_BYE_BAD) {
         if (!p->existing_ban)
             nxn_ban_peer(n, p, bye_str[code]);
@@ -1247,8 +1422,12 @@ static void end_session(nx_net *n, const char *reason, int bye)
         return;
     if (bye >= 0)
         for (i = 0; i < NX_NET_PEERS_MAX; i++)
-            if (n->peers[i].used && n->peers[i].linked)
-                send_pkt(n, &n->peers[i], NXN_T_BYE, 0, n->epoch, &c, 1);
+            if (n->peers[i].used && n->peers[i].linked) {
+                uint8_t buf[NX_NET_DGRAM_MAX];
+                size_t len = make_pkt(n, &n->peers[i], NXN_T_BYE, 0, n->epoch, &c, 1, buf);
+                for (int k = 0; k < 3; k++)
+                    raw_send(n, n->peers[i].ip, n->peers[i].port, buf, len);
+            }
     close_socket(n);
     nxn_steam_unlisten(n);
     for (i = 0; i < NXN_PENDING_MAX; i++)
@@ -1266,6 +1445,7 @@ static void end_session(nx_net *n, const char *reason, int bye)
     n->sid = 0;
     n->epoch = 0;
     n->map[0] = 0;
+    n->signed_only = 0;
     memset(n->key, 0, sizeof n->key);
     memset(n->cookie_key, 0, sizeof n->cookie_key);
     memset(n->hello, 0, sizeof n->hello);
@@ -1312,7 +1492,8 @@ static void timers(nx_net *n)
     uint8_t ping[4];
     if (n->state == NX_NET_JOINING) {
         uint64_t timeout = NXN_TIMEOUT_MS + (n->phase == 2 ? NXN_AUTH_WAIT_MS : 0);
-        if (n->now - n->join_start >= timeout) {
+        int patient = n->prepared && n->phase == 1 && n->now - n->join_start < NXN_PATIENCE_MS;
+        if (n->now - (patient ? n->open_at : n->join_start) >= timeout) {
             end_session(n, "timeout", -1);
             return;
         }
@@ -1324,6 +1505,7 @@ static void timers(nx_net *n)
         }
         return;
     }
+    repeat_byes(n);
     for (i = 0; i < NX_NET_PEERS_MAX; i++) {
         nxn_peer *p = &n->peers[i];
         if (!p->used || !p->linked || p->kick_pending)
@@ -1369,6 +1551,11 @@ nx_net *nx_net_create(const nx_net_config *cfg)
     n = (nx_net *)calloc(1, sizeof *n);
     if (!n)
         return NULL;
+    n->lock = nxn_lock_new();
+    if (!n->lock) {
+        free(n);
+        return NULL;
+    }
     n->max_peers = mp;
     n->read_us = NXN_READ_US;
     n->nmods = cfg->nmods;
@@ -1440,6 +1627,7 @@ void nx_net_destroy(nx_net *n)
     free(n->peers);
     free(n->ents);
     free(n->bans_path);
+    nxn_lock_free(n->lock);
     free(n);
 }
 
@@ -1453,19 +1641,88 @@ static int session_begin(nx_net *n, uint32_t bind_ip, uint16_t port, const char 
     if (now > n->now)
         n->now = now;
     nxn_sanitize_name((const uint8_t *)(name ? name : ""), nl, n->self_name);
-    if (!n->tap_only && nxn_sock_open(&n->sock, bind_ip, port))
+    if (!n->prepared && (rnd(n, n->secret, sizeof n->secret) || !nxo_public(n->secret, n->pub)))
+        return NX_NET_E_SOCKET;
+    if (!n->prepared && !n->tap_only && nxn_sock_open(&n->sock, bind_ip, port))
         return NX_NET_E_SOCKET;
     if (!n->steam.user)
         nxn_steam_resolve(&n->steam);
     return NX_NET_OK;
 }
 
-static int start_reader(nx_net *n, int strangers)
+static int start_reader(nx_net *n, int strangers, const uint8_t *way_key)
 {
-    if (n->tap_only)
+    if (n->tap_only || n->prepared)
         return 0;
-    n->reader = nxn_reader_start(&n->sock, strangers, n->hello_salt);
+    n->opens = 0;
+    n->reader = nxn_reader_start(&n->sock, strangers, n->hello_salt, way_key);
     return !n->reader;
+}
+
+int nx_net_prepare(nx_net *n, uint32_t bind_ip, uint16_t port, const uint8_t key[NX_NET_KEY_LEN],
+                   const uint8_t *nonce, uint64_t now)
+{
+    if (!n || n->state != NX_NET_NONE || n->in_poll)
+        return NX_NET_E_STATE;
+    if (!key)
+        return NX_NET_E_ARG;
+    if (n->prepared && memcmp(n->key, key, sizeof n->key))
+        return NX_NET_E_STATE;
+    if (!n->prepared) {
+        int r = session_begin(n, bind_ip, port, "", now);
+        if (r)
+            return r;
+        if (rnd(n, &n->hello_salt, sizeof n->hello_salt) || start_reader(n, !nonce, key)) {
+            close_socket(n);
+            return NX_NET_E_SOCKET;
+        }
+    }
+    memcpy(n->key, key, sizeof n->key);
+    if (nonce)
+        memcpy(n->nonce, nonce, sizeof n->nonce);
+    nxn_lock_take(n->lock);
+    n->prepared = 1;
+    nxn_lock_drop(n->lock);
+    return NX_NET_OK;
+}
+
+int nx_net_send_small(nx_net *n, uint32_t ip, uint16_t port, const void *data, size_t len)
+{
+    int sent = 0;
+    nxn_lock_take(n->lock);
+    if (n->prepared && n->reader && len && len <= NXN_SMALL_SEND) {
+        if (!*(const uint8_t *)data)
+            nxn_reader_asks(n->reader, ip, port);
+        sent = !nxn_sock_send(&n->sock, ip, port, data, len);
+    }
+    nxn_lock_drop(n->lock);
+    return sent;
+}
+
+int nx_net_take_small(nx_net *n, nx_net_small *out)
+{
+    int found;
+    nxn_lock_take(n->lock);
+    found = n->prepared && n->reader && nxn_reader_small(n->reader, out);
+    nxn_lock_drop(n->lock);
+    return found;
+}
+
+void nx_net_public(const nx_net *n, uint8_t out[NX_NET_PUBLIC_LEN])
+{
+    memcpy(out, n->pub, sizeof n->pub);
+}
+
+void nx_net_proof_set(nx_net *n, const uint8_t *proof)
+{
+    n->proven = proof != NULL;
+    if (proof)
+        memcpy(n->proof, proof, sizeof n->proof);
+}
+
+void nx_net_signed_only(nx_net *n, int on)
+{
+    n->signed_only = on != 0;
 }
 
 int nx_net_host(nx_net *n, uint32_t bind_ip, uint16_t port, const char *name, const char *map, uint64_t now)
@@ -1479,9 +1736,9 @@ int nx_net_host(nx_net *n, uint32_t bind_ip, uint16_t port, const char *name, co
     r = session_begin(n, bind_ip, port, name, now);
     if (r)
         return r;
-    if (rnd(n, n->key, sizeof n->key) || rnd(n, n->cookie_key, sizeof n->cookie_key) ||
+    if ((!n->prepared && rnd(n, n->key, sizeof n->key)) || rnd(n, n->cookie_key, sizeof n->cookie_key) ||
         rnd(n, &n->sid, sizeof n->sid) || rnd(n, &n->seed, sizeof n->seed) ||
-        rnd(n, &n->hello_salt, sizeof n->hello_salt) || start_reader(n, 1)) {
+        (!n->prepared && rnd(n, &n->hello_salt, sizeof n->hello_salt)) || start_reader(n, 1, NULL)) {
         close_socket(n);
         return NX_NET_E_SOCKET;
     }
@@ -1493,6 +1750,7 @@ int nx_net_host(nx_net *n, uint32_t bind_ip, uint16_t port, const char *name, co
     memset(n->hello, 0, sizeof n->hello);
     memset(n->spent, 0, sizeof n->spent);
     n->nspent = 0;
+    n->nrefused = 0;
     n->peers[0].used = 1;
     n->peers[0].id = NX_NET_HOST_ID;
     memcpy(n->peers[0].name, n->self_name, sizeof n->self_name);
@@ -1523,7 +1781,7 @@ int nx_net_join(nx_net *n, uint32_t bind_ip, uint32_t host_ip, uint16_t host_por
     r = session_begin(n, bind_ip, 0, name, now);
     if (r)
         return r;
-    if (rnd(n, n->nonce, sizeof n->nonce) || start_reader(n, 0)) {
+    if ((!n->prepared && rnd(n, n->nonce, sizeof n->nonce)) || start_reader(n, 0, NULL)) {
         close_socket(n);
         return NX_NET_E_SOCKET;
     }
@@ -1534,7 +1792,7 @@ int nx_net_join(nx_net *n, uint32_t bind_ip, uint32_t host_ip, uint16_t host_por
     n->sid = 0;
     n->epoch = 0;
     n->phase = 1;
-    n->join_start = n->now;
+    n->join_start = n->open_at = n->now;
     n->state = NX_NET_JOINING;
     n->is_host = 0;
     nxn_steam_listen(n);
@@ -1558,8 +1816,13 @@ int nx_net_local_port(const nx_net *n)
 
 void nx_net_leave(nx_net *n)
 {
-    if (!n || n->state == NX_NET_NONE)
+    if (!n)
         return;
+    if (n->state == NX_NET_NONE) {
+        if (n->prepared)
+            close_socket(n);
+        return;
+    }
     if (n->in_poll) {
         n->leave_pending = 1;
         return;
@@ -1590,7 +1853,10 @@ static void read_mail(nx_net *n)
     unsigned resting = resume(n);
     if (!n->reader)
         return;
-    nxn_reader_frame(n->reader, &n->stats);
+    uint32_t opens = nxn_reader_frame(n->reader, &n->stats);
+    if (opens != n->opens)
+        n->open_at = n->now;
+    n->opens = opens;
     while (n->state != NX_NET_NONE && !n->leave_pending &&
            nxn_reader_next(n->reader, resting, n->rx, &ip, &port, &len)) {
         receive_one(n, ip, port, n->rx, len);
@@ -1647,9 +1913,52 @@ int nx_net_is_host(const nx_net *n)
     return n && n->state == NX_NET_HOSTING;
 }
 
+int nx_net_met(const nx_net *n, const uint8_t nonce[16])
+{
+    for (unsigned i = 0; n && n->is_host && i < NXN_SPENT && i < n->nspent; i++)
+        if (!memcmp(n->spent[i], nonce, 16))
+            return 1;
+    for (unsigned i = 0; n && n->is_host && i < NXN_REFUSED && i < n->nrefused; i++)
+        if (!memcmp(n->refused[i], nonce, 16))
+            return 1;
+    return 0;
+}
+
 int nx_net_self(const nx_net *n)
 {
     return n && (n->state == NX_NET_HOSTING || n->state == NX_NET_JOINED) ? n->self_id : 0;
+}
+
+static int numbered(const nx_net *n, const nxn_peer *p)
+{
+    for (int i = 0; p->known && i < NX_NET_PEERS_MAX; i++) {
+        const nxn_peer *q = &n->peers[i];
+        if (q->used && (q->known || (q->id == n->self_id && n->proven)) && nx_net_alike(q->name, p->name) &&
+            memcmp(q->account, p->account, sizeof q->account))
+            return 1;
+    }
+    return p->known && nxn_like_number(p->name);
+}
+
+void nxn_number_name(char out[NX_NET_PEER_NAME_MAX + 1], const uint8_t *account, const char *name)
+{
+    snprintf(out, NX_NET_PEER_NAME_MAX + 1, "%02X%02X %.*s", account[0], account[1],
+             NX_NET_PEER_NAME_MAX - NX_NET_NUMBER_LEN, name);
+}
+
+int nxn_like_number(const char *name)
+{
+    return strspn(name, "0123456789ABCDEFOIl") >= 4 && name[4] == ' ';
+}
+
+int nx_net_shown_name(char out[NX_NET_PEER_NAME_MAX + 1], const uint8_t *account, const char *name)
+{
+    int like = nxn_like_number(name);
+    if (like)
+        nxn_number_name(out, account, name);
+    else
+        snprintf(out, NX_NET_PEER_NAME_MAX + 1, "%s", name);
+    return like;
 }
 
 int nx_net_peers(const nx_net *n, nx_net_peer *out, int max)
@@ -1664,6 +1973,11 @@ int nx_net_peers(const nx_net *n, nx_net_peer *out, int max)
         out[c].id = p->id;
         memcpy(out[c].name, p->name, sizeof out[c].name);
         out[c].ping = p->linked ? (int)p->srtt : 0;
+        out[c].known = p->known || (p->id == n->self_id && n->proven);
+        memcpy(out[c].account, p->account, sizeof out[c].account);
+        out[c].numbered = numbered(n, p);
+        if (out[c].numbered)
+            nxn_number_name(out[c].name, p->account, p->name);
         c++;
     }
     return c;

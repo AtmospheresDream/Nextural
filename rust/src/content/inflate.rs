@@ -220,12 +220,60 @@ fn dynamic(bits: &mut Bits<'_>) -> Result<(Codes, Codes)> {
         .ok_or(Error::Frame)
 }
 
-fn block(bits: &mut Bits<'_>, codes: &(Codes, Codes), done: &mut u64, size: u64) -> Result {
+trait Out {
+    fn len(&self) -> u64;
+    fn byte(&mut self, byte: u8);
+    fn copy(&mut self, distance: u32, length: u32);
+    fn raw(&mut self, data: &[u8]);
+}
+
+impl Out for u64 {
+    fn len(&self) -> u64 {
+        *self
+    }
+    fn byte(&mut self, _: u8) {
+        *self = self.saturating_add(1);
+    }
+    fn copy(&mut self, _: u32, length: u32) {
+        *self = self.saturating_add(length.into());
+    }
+    fn raw(&mut self, data: &[u8]) {
+        *self = self.saturating_add(data.len() as u64);
+    }
+}
+
+impl Out for Vec<u8> {
+    fn len(&self) -> u64 {
+        self.len() as u64
+    }
+    fn byte(&mut self, byte: u8) {
+        self.push(byte);
+    }
+    fn copy(&mut self, distance: u32, length: u32) {
+        let from = Vec::len(self).saturating_sub(distance as usize);
+        let mut left = length as usize;
+        while left > 0 {
+            let end = from.saturating_add(left).min(Vec::len(self));
+            self.extend_from_within(from..end);
+            left = left.saturating_sub(end.saturating_sub(from).max(1));
+        }
+    }
+    fn raw(&mut self, data: &[u8]) {
+        self.extend_from_slice(data);
+    }
+}
+
+fn block(bits: &mut Bits<'_>, codes: &(Codes, Codes), out: &mut impl Out, size: u64) -> Result {
     let (literals, distances) = codes;
     loop {
         bits.fill();
         match literals.next(bits)? {
-            0..256 => *done = done.saturating_add(1),
+            symbol @ 0..256 => {
+                if out.len() >= size {
+                    return Err(Error::Frame);
+                }
+                out.byte(symbol as u8);
+            }
             256 => return bits.real(),
             symbol => {
                 let &(base, extra) = LENGTHS
@@ -243,16 +291,73 @@ fn block(bits: &mut Bits<'_>, codes: &(Codes, Codes), done: &mut u64, size: u64)
                     (2 | slot & 1) << extra
                 };
                 let distance = base.saturating_add(bits.held(extra)).saturating_add(1);
-                if u64::from(distance) > *done {
+                if u64::from(distance) > out.len() || out.len().saturating_add(length.into()) > size
+                {
                     return Err(Error::Frame);
                 }
-                *done = done.saturating_add(length.into());
+                out.copy(distance, length);
             }
         }
-        if *done > size {
-            return Err(Error::Frame);
-        }
         bits.real()?;
+    }
+}
+
+fn stream(
+    bits: &mut Bits<'_>,
+    out: &mut impl Out,
+    size: u64,
+    mut limits: impl FnMut(bool) -> Result,
+) -> Result {
+    let fixed = fixed().ok_or(Error::Frame)?;
+    loop {
+        let last = bits.take(1)? == 1;
+        let kind = bits.take(2)?;
+        limits(kind == 2)?;
+        match kind {
+            0 => {
+                bits.held(bits.count & 7);
+                let length = bits.take(16)?;
+                if bits.take(16)? != length ^ 0xffff
+                    || out.len().saturating_add(length.into()) > size
+                {
+                    return Err(Error::Frame);
+                }
+                let held = bits.count.saturating_sub(bits.beyond) >> 3;
+                let inside = length.min(held);
+                for _ in 0..inside {
+                    out.byte(bits.held(8) as u8);
+                }
+                if inside < length {
+                    let rest = length.saturating_sub(inside) as usize;
+                    let (now, later) = bits.data.split_at_checked(rest).ok_or(Error::Frame)?;
+                    out.raw(now);
+                    bits.data = later;
+                }
+            }
+            1 => block(bits, &fixed, out, size)?,
+            2 => {
+                let codes = dynamic(bits)?;
+                block(bits, &codes, out, size)?;
+            }
+            _ => return Err(Error::Frame),
+        }
+        if last {
+            break;
+        }
+    }
+    if out.len() == size {
+        Ok(())
+    } else {
+        Err(Error::Frame)
+    }
+}
+
+fn bits(data: &[u8]) -> Bits<'_> {
+    Bits {
+        data,
+        hold: 0,
+        count: 0,
+        beyond: 0,
     }
 }
 
@@ -269,55 +374,27 @@ pub(super) fn zlib(data: &[u8], size: u64) -> Result {
     let data = data.get(..useful as usize).unwrap_or(data);
     let mut tables = (size / BYTES_PER_TABLE).saturating_add(SPARE_TABLES);
     let mut blocks = 0u32;
-    let bits = &mut Bits {
-        data,
-        hold: 0,
-        count: 0,
-        beyond: 0,
-    };
-    let fixed = fixed().ok_or(Error::Frame)?;
-    let mut done = 0;
-    loop {
-        if blocks.is_multiple_of(BLOCKS_PER_LOOK) {
-            in_time()?;
+    let limits = |own_table: bool| {
+        if own_table {
+            tables = tables.checked_sub(1).ok_or(Error::Count)?;
         }
         blocks = blocks.wrapping_add(1);
-        let last = bits.take(1)? == 1;
-        match bits.take(2)? {
-            0 => {
-                bits.held(bits.count & 7);
-                let length = bits.take(16)?;
-                if bits.take(16)? != length ^ 0xffff {
-                    return Err(Error::Frame);
-                }
-                done = u64::from(length).saturating_add(done);
-                let held = bits.count.saturating_sub(bits.beyond) >> 3;
-                let inside = length.min(held);
-                for _ in 0..inside {
-                    bits.held(8);
-                }
-                if inside < length {
-                    let rest = length.saturating_sub(inside) as usize;
-                    bits.data = bits.data.get(rest..).ok_or(Error::Frame)?;
-                }
-            }
-            1 => block(bits, &fixed, &mut done, size)?,
-            2 => {
-                tables = tables.checked_sub(1).ok_or(Error::Count)?;
-                let codes = dynamic(bits)?;
-                block(bits, &codes, &mut done, size)?;
-            }
-            _ => return Err(Error::Frame),
+        if blocks % BLOCKS_PER_LOOK == 1 {
+            in_time()?;
         }
-        if done > size {
-            return Err(Error::Frame);
-        }
-        if last {
-            break;
-        }
-    }
-    if done == size {
         Ok(())
+    };
+    stream(&mut bits(data), &mut 0u64, size, limits)
+}
+
+pub(crate) fn whole(data: &[u8], size: usize) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(size).map_err(|_| Error::Nomem)?;
+    let bits = &mut bits(data);
+    stream(bits, &mut out, size as u64, |_| Ok(()))?;
+    let unread = bits.count.saturating_sub(bits.beyond);
+    if bits.data.is_empty() && unread < 8 && bits.hold == 0 {
+        Ok(out)
     } else {
         Err(Error::Frame)
     }

@@ -1,13 +1,17 @@
+#[cfg(not(target_family = "wasm"))]
 mod ffi;
 #[cfg(test)]
 mod tests;
+mod way;
 
 use crate::crypto::{ct_equal, hmac_sha256};
 use core::ptr;
 
 const ALPHA: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const PAYLOAD_MAX: usize = 1100;
-const TICKET_MAX: usize = 937;
+const TICKET_MAX: usize = 730;
+const PROOF_LEN: usize = 110;
+const SEAT_LEN: usize = 16 + 32 + 16 + PROOF_LEN + 64;
 const MODS_TEXT_MAX: usize = 900;
 
 #[repr(C)]
@@ -36,12 +40,14 @@ struct Challenge {
     sid: u32,
     cookie: *const u8,
     host_id: u64,
+    public: *const u8,
 }
 
 #[repr(C)]
 struct Join {
     cookie: *const u8,
     nonce: *const u8,
+    public: *const u8,
     name: *const u8,
     name_len: usize,
     build: *const u8,
@@ -50,6 +56,8 @@ struct Join {
     steam_id: u64,
     ticket: *const u8,
     ticket_len: usize,
+    proof: *const u8,
+    signature: *const u8,
 }
 
 #[repr(C)]
@@ -171,6 +179,7 @@ struct Sys {
     seed: u64,
     map: [u8; 97],
     name: [u8; 25],
+    seat: *const u8,
 }
 
 struct Reader<'a> {
@@ -425,11 +434,13 @@ fn challenge(h: &Header, b: &[u8]) -> Option<Challenge> {
     let sid = r.u32()?;
     let cookie = r.take(16)?.as_ptr();
     let host_id = r.u64()?;
+    let public = r.take(32)?.as_ptr();
     (sid != 0 && sid == h.sid && r.done()).then_some(Challenge {
         nonce,
         sid,
         cookie,
         host_id,
+        public,
     })
 }
 
@@ -440,6 +451,7 @@ fn join(h: &Header, b: &[u8]) -> Option<Join> {
     let mut r = Reader::new(b);
     let cookie = r.take(16)?.as_ptr();
     let nonce = r.take(16)?.as_ptr();
+    let public = r.take(32)?.as_ptr();
     let name = r.sized()?;
     let build = r.take(32)?.as_ptr();
     let mods = r.take(32)?.as_ptr();
@@ -452,9 +464,15 @@ fn join(h: &Header, b: &[u8]) -> Option<Join> {
     } else {
         (ptr::null(), 0)
     };
+    let (proof, signature) = match r.u8()? {
+        0 => (ptr::null(), ptr::null()),
+        1 => (r.take(PROOF_LEN)?.as_ptr(), r.take(64)?.as_ptr()),
+        _ => return None,
+    };
     (r.done() && name.len() <= 24).then_some(Join {
         cookie,
         nonce,
+        public,
         name: name.as_ptr(),
         name_len: name.len(),
         build,
@@ -463,6 +481,8 @@ fn join(h: &Header, b: &[u8]) -> Option<Join> {
         steam_id,
         ticket,
         ticket_len,
+        proof,
+        signature,
     })
 }
 
@@ -520,7 +540,7 @@ fn reject(h: &Header, b: &[u8]) -> Option<Reject> {
     let mods = code == 3
         && text.len() <= MODS_TEXT_MAX
         && text.iter().all(|c| matches!(c, b'\n' | b' '..=b'~'));
-    (h.ty == 5 && (1..8).contains(&code) && (text.is_empty() || mods)).then_some(Reject {
+    (h.ty == 5 && (1..9).contains(&code) && (text.is_empty() || mods)).then_some(Reject {
         nonce: nonce.as_ptr(),
         code,
         text: text.as_ptr(),
@@ -532,7 +552,7 @@ fn ctl(h: &Header, b: &[u8]) -> Option<(i32, u32)> {
     match (h.ty, b) {
         (7, []) => Some((0, 0)),
         (7 | 8, [a, b, c, d]) => Some((1, u32::from_le_bytes([*a, *b, *c, *d]))),
-        (9, [v]) if *v < 7 => Some((1, u32::from(*v))),
+        (9, [v]) if *v < 8 => Some((1, u32::from(*v))),
         _ => None,
     }
 }
@@ -559,7 +579,7 @@ fn record_ok(
     lookup: impl FnOnce(u8, u8) -> Option<(bool, Option<bool>)>,
 ) -> bool {
     if rec.kind == 5 {
-        return !host && rec.slot == 0 && rec.msg <= 2;
+        return !host && rec.slot == 0 && rec.msg <= 3;
     }
     if rec.kind > 5 {
         return false;
@@ -773,6 +793,7 @@ fn sys(sub: i32, b: &[u8]) -> Option<Sys> {
         seed: 0,
         map: [0; 97],
         name: [0; 25],
+        seat: ptr::null(),
     };
     match sub {
         0 => {
@@ -796,6 +817,13 @@ fn sys(sub: i32, b: &[u8]) -> Option<Sys> {
             out.id = r.u8()?;
             out.code = r.u8()?;
             if !(2..=8).contains(&out.id) || out.code >= 7 {
+                return None;
+            }
+        }
+        3 => {
+            out.id = r.u8()?;
+            out.seat = r.take(SEAT_LEN)?.as_ptr();
+            if !(1..=8).contains(&out.id) {
                 return None;
             }
         }

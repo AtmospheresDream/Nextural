@@ -1,5 +1,4 @@
 #include "foehn.h"
-#include "modules.h"
 #include <errno.h>
 #include <malloc.h>
 #include <pthread.h>
@@ -42,6 +41,12 @@ static void sleep_until(uint64_t ns)
 	while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, nullptr) == EINTR) {}
 }
 
+static void API Sleep(DWORD ms)
+{
+	if (ms) sleep_until(now_ns() + ms * 1000000ull);
+	else sched_yield();
+}
+
 static DWORD API GetTickCount() { return now_ms(); }
 
 static int API QueryPerformanceCounter(uint64_t *v)
@@ -79,43 +84,6 @@ struct Locked {
 	Locked() { pthread_mutex_lock(&objects_lock); }
 	~Locked() { pthread_mutex_unlock(&objects_lock); }
 };
-
-static __thread bool game_thread;
-static int working;
-
-static void rest()
-{
-	Locked lock;
-	if (!--working && window_gone) pthread_cond_broadcast(&objects_changed);
-}
-
-static void work()
-{
-	Locked lock;
-	while (window_gone) pthread_cond_wait(&objects_changed, &objects_lock);
-	working++;
-}
-
-void window_ended(bool gone)
-{
-	Locked lock;
-	window_gone = gone;
-	pthread_cond_broadcast(&objects_changed);
-	struct timespec limit = to_timespec(now_ns() + 2000000000ull);
-	while (window_gone && working > game_thread)
-		if (pthread_cond_clockwait(&objects_changed, &objects_lock, CLOCK_MONOTONIC, &limit)) {
-			note("process", "a thread of the game still works after the window");
-			break;
-		}
-}
-
-static void API Sleep(DWORD ms)
-{
-	if (game_thread) rest();
-	if (ms) sleep_until(now_ns() + ms * 1000000ull);
-	else sched_yield();
-	if (game_thread) work();
-}
 
 static int refuse(DWORD error)
 {
@@ -193,11 +161,8 @@ static void *run_thread(void *p)
 		o->tid = teb()->tid;
 		pthread_cond_broadcast(&objects_changed);
 		while (o->suspended) pthread_cond_wait(&objects_changed, &objects_lock);
-		game_thread = (uint32_t)o->entry - (uint32_t)image_base < pe32(image_base, 0x50);
-		working += game_thread;
 	}
 	o->entry(o->arg);
-	if (game_thread) rest();
 	leave_thread();
 	Locked lock;
 	set_signal(o, true);

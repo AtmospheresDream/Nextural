@@ -30,6 +30,11 @@ extern "C" {
 #define NX_NET_HASH_LEN 32
 #define NX_NET_JOIN_CODE_MAX 64
 #define NX_NET_MODS_TEXT_MAX 900
+#define NX_NET_PROOF_LEN 110
+#define NX_NET_PUBLIC_LEN 32
+#define NX_NET_ACCOUNT_LEN 16
+#define NX_NET_NUMBER_LEN 5
+#define NX_NET_SMALL_MAX 128
 
 #define NX_NET_BANS_PATH "mods/bans.txt"
 #define NXN_BANS 1024
@@ -123,9 +128,28 @@ typedef struct nx_net_peer {
     int id;
     char name[NX_NET_PEER_NAME_MAX + 1];
     int ping;
+    int known;
+    int numbered;
+    uint8_t account[NX_NET_ACCOUNT_LEN];
 } nx_net_peer;
 
-typedef enum nx_net_ban_kind { NX_NET_BAN_IP, NX_NET_BAN_STEAM } nx_net_ban_kind;
+typedef struct nx_net_small {
+    uint32_t ip;
+    uint16_t port;
+    uint16_t len;
+    uint8_t data[NX_NET_SMALL_MAX];
+} nx_net_small;
+
+static inline char nx_net_letter(char c) { return c == 'O' ? '0' : c == 'I' || c == 'l' ? '1' : c; }
+
+static inline int nx_net_alike(const char *a, const char *b)
+{
+    while (*a && nx_net_letter(*a) == nx_net_letter(*b))
+        ++a, ++b;
+    return nx_net_letter(*a) == nx_net_letter(*b);
+}
+
+typedef enum nx_net_ban_kind { NX_NET_BAN_IP, NX_NET_BAN_STEAM, NX_NET_BAN_ACCOUNT } nx_net_ban_kind;
 
 typedef struct nx_net_ban {
     int index;
@@ -168,6 +192,9 @@ typedef struct nx_net_callbacks {
     void (*host_log)(void *user, const char *line);
     void (*refused)(void *user, const char *name, const char *reason);
     int (*ready)(void *user, int mod);
+    int (*proven)(void *user, const uint8_t key[NX_NET_KEY_LEN], int role, const uint8_t nonce[16],
+                  const uint8_t pub[NX_NET_PUBLIC_LEN], const uint8_t proof[NX_NET_PROOF_LEN],
+                  uint8_t account[NX_NET_ACCOUNT_LEN], char name[NX_NET_PEER_NAME_MAX + 1]);
 } nx_net_callbacks;
 
 typedef struct nx_net_config {
@@ -200,6 +227,13 @@ int nx_net_host(nx_net *n, uint32_t bind_ip, uint16_t port, const char *name, co
                 uint64_t now);
 int nx_net_join(nx_net *n, uint32_t bind_ip, uint32_t host_ip, uint16_t host_port,
                 const uint8_t key[NX_NET_KEY_LEN], const char *name, uint64_t now);
+int nx_net_prepare(nx_net *n, uint32_t bind_ip, uint16_t port, const uint8_t key[NX_NET_KEY_LEN],
+                   const uint8_t *nonce, uint64_t now);
+int nx_net_send_small(nx_net *n, uint32_t ip, uint16_t port, const void *data, size_t len);
+int nx_net_take_small(nx_net *n, nx_net_small *out);
+void nx_net_public(const nx_net *n, uint8_t out[NX_NET_PUBLIC_LEN]);
+void nx_net_proof_set(nx_net *n, const uint8_t *proof);
+void nx_net_signed_only(nx_net *n, int on);
 int nx_net_session_key(const nx_net *n, uint8_t key[NX_NET_KEY_LEN]);
 int nx_net_local_port(const nx_net *n);
 void nx_net_leave(nx_net *n);
@@ -212,8 +246,10 @@ void nx_net_flush(nx_net *n);
 
 nx_net_state nx_net_state_get(const nx_net *n);
 int nx_net_is_host(const nx_net *n);
+int nx_net_met(const nx_net *n, const uint8_t nonce[16]);
 int nx_net_self(const nx_net *n);
 int nx_net_peers(const nx_net *n, nx_net_peer *out, int max);
+int nx_net_shown_name(char out[NX_NET_PEER_NAME_MAX + 1], const uint8_t *account, const char *name);
 void nx_net_stats_get(const nx_net *n, nx_net_stats *out);
 
 int nx_net_send(nx_net *n, int mod, int to, int msg, const nx_net_value *vals, int nvals);

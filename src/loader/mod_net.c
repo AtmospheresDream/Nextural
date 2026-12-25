@@ -2,10 +2,13 @@
 #include "nx_state.h"
 #include "engine_gamedata.h"
 #include "mod_coop.h"
+#include "mod_online.h"
 #include "mod_replica.h"
 #include "nx_menu.h"
+#include "../online/nx_online.h"
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static nx_net *session;
 static int to_wire[NX_MODS_DISCOVERY_MAX], from_wire[NX_MODS_DISCOVERY_MAX];
@@ -20,7 +23,7 @@ static char pending_map[NX_NET_MAP_MAX + 1];
 static int followed;
 static uint64_t pending_seed;
 
-enum { SKILL_BITS = 7, NO_SKILL = 6 };
+enum { SKILL_BITS = 7, NO_SKILL = 6, PROOF_MS = 1000 };
 
 static int skill_now(void)
 {
@@ -200,9 +203,11 @@ static int kick(void *ctx, uint32_t peer)
     return 0;
 }
 
+static const char COMES_BACK[] = "Connection lost. Your game tries to come back by itself.";
 static char note[320], my_name[NX_NET_PEER_NAME_MAX + 1];
 static char known[NX_NET_PEERS_MAX + 1][NX_NET_PEER_NAME_MAX + 1];
-static int was_joined, name_read;
+static int was_joined, name_read, first_list;
+static uint64_t greet_by[NX_NET_PEERS_MAX + 1];
 
 const char *nx_session_note(void) { return note; }
 
@@ -225,9 +230,10 @@ char *nx_session_name(void)
 static const char *own_name(const char *otherwise)
 {
     const char *name = nx_session_name();
+    const nx_player *me = nx_link_player();
     if (nx_file_io.remove_file(NULL, "mods/player.txt") && *name)
         nx_file_write("mods/player.txt", name, strlen(name), 0);
-    return *name ? name : otherwise;
+    return me ? me->name : *name ? name : otherwise;
 }
 
 static void show(const char *s)
@@ -235,6 +241,8 @@ static void show(const char *s)
     snprintf(note, sizeof note, "%s", s);
     nx_coop_say(s);
 }
+
+void nx_session_say(const char *text) { show(text); }
 
 static void tell(const char *s)
 {
@@ -290,7 +298,9 @@ static void explain(const char *reason)
         {"bad_packets", "You were kicked for sending invalid data."},
         {"host_flood", "Session ended: the host's game sent far too much data, so yours hung up."},
         {"host_bad_packets", "Session ended: the host's game sent invalid data, so yours hung up."},
-        {"host_left", "The host ended the session."},
+        {"elsewhere", "Your account joined this game from another computer."},
+        {"host_left", "The host ended the session. The next one has a new code."},
+        {"signed", "The host lets in signed-in players only. Open Account on the Multiplayer page to sign in."},
         {"map", "Session ended: you do not have the host's map."}};
     char line[sizeof note] = "";
     for (size_t i = 0; i < NX_COUNT(text); ++i)
@@ -324,9 +334,12 @@ static void explain(const char *reason)
 static void started(void *ctx, int host)
 {
     (void)ctx;
-    was_joined = !host;
+    was_joined = first_list = !host;
     nx_event(NX_EV_NET_SESSION_START, NULL, 0, host);
 }
+static int host_ended;
+int nx_session_over(void) { return host_ended; }
+
 static void ended(void *ctx, const char *reason)
 {
     (void)ctx;
@@ -335,20 +348,53 @@ static void ended(void *ctx, const char *reason)
     pending_map[0] = remote_map[0] = 0;
     waiting_for_map = 0;
     kicks = 0;
+    first_list = 0;
+    host_ended = !strcmp(reason, "host_left");
+    memset(greet_by, 0, sizeof greet_by);
     nx_replica_reset();
     memset(tracked, 0, sizeof tracked);
-    explain(reason);
+    if (!nx_online_ended(reason))
+        explain(reason);
+    else if (was_joined)
+        tell(COMES_BACK);
     was_joined = 0;
     nx_event(NX_EV_NET_SESSION_END, reason, 0, 0);
 }
+static const char NO_LINK[] = " The site has ended the link of this game. You play without your account now.";
+
+static void greet(int id)
+{
+    char line[NX_NET_PEER_NAME_MAX + 48 + sizeof NO_LINK];
+    nx_online_view v;
+    int signed_in;
+    const char *name = nx_name_of(id, &signed_in), *mark;
+    if (signed_in)
+        snprintf(known[id], sizeof known[0], "%s", name);
+    if (!greet_by[id] || (!signed_in && nx_net_now_ms() < greet_by[id]))
+        return;
+    greet_by[id] = 0;
+    snprintf(known[id], sizeof known[0], "%s", name);
+    mark = signed_in || !nx_online_there() ? "" : " (not signed in)";
+    if (id == NX_NET_HOST_ID) {
+        nx_online_look(&v);
+        snprintf(line, sizeof line, "You joined the game of %.*s%s.%s", NX_NET_PEER_NAME_MAX, known[id], mark, v.unlinked ? NO_LINK : "");
+    } else {
+        snprintf(line, sizeof line, "%.*s%s joined.", NX_NET_PEER_NAME_MAX, known[id], mark);
+        nx_log("Player %d joined%s.", id, *mark ? ", not signed in" : "");
+    }
+    show(line);
+}
 static void joined(void *ctx, int id, const char *name)
 {
-    char line[NX_NET_PEER_NAME_MAX + 32];
+    int signed_in;
     (void)ctx;
-    snprintf(known[id], sizeof known[0], "%s", name);
-    snprintf(line, sizeof line, id == NX_NET_HOST_ID ? "You joined the game of %s." : "%s joined.", name);
-    nx_log(id == NX_NET_HOST_ID ? "Joined a game." : "Player %d joined.", id);
-    show(line);
+    snprintf(known[id], sizeof known[0], "%s", nx_name_of(id, &signed_in));
+    if (id == NX_NET_HOST_ID)
+        nx_log("Joined a game.");
+    if (id == NX_NET_HOST_ID || !first_list) {
+        greet_by[id] = nx_net_now_ms() + (is_host(NULL) || !nx_online_there() ? 0 : PROOF_MS);
+        greet(id);
+    }
     nx_event(NX_EV_NET_JOIN, name, id, 0);
 }
 static void left(void *ctx, int id, const char *why)
@@ -358,6 +404,7 @@ static void left(void *ctx, int id, const char *why)
     uint32_t seed, number;
     int on_floor = nx_registry_floor(nx.registry, nx.map, &seed, &number) != NULL;
     nx_coop_left(id);
+    greet_by[id] = 0;
     snprintf(line, sizeof line, "%s %s", known[id],
              !strcmp(why, "timeout") ? "lost the connection."
              : !strcmp(why, "left")  ? "left."
@@ -383,8 +430,25 @@ static void refused(void *ctx, const char *name, const char *why)
              !strcmp(why, "full")                                ? "the session is full"
              : !strcmp(why, "mods")   ? "you do not both have the same mods, see your friend's screen"
              : !strcmp(why, "schema") ? "you have the same mods, but not in the same order"
+             : !strcmp(why, "signed") ? "only signed-in players may join"
                                       : "another version of the game");
-    tell(line);
+    nx_log("A player%s", line + strlen(name));
+    show(line);
+}
+
+static int proven(void *ctx, const uint8_t secret[NX_NET_KEY_LEN], int role, const uint8_t nonce[16],
+                  const uint8_t pub[NX_NET_PUBLIC_LEN], const uint8_t proof[NX_NET_PROOF_LEN],
+                  uint8_t player[NX_NET_ACCOUNT_LEN], char name[NX_NET_PEER_NAME_MAX + 1])
+{
+    uint8_t bind[NX_BIND_LEN];
+    nx_player who;
+    (void)ctx;
+    nx_proof_bind(secret, role, nonce, pub, bind);
+    if (!nx_proof_check(proof, bind, (uint64_t)time(NULL), &who))
+        return 0;
+    memcpy(player, who.id, NX_NET_ACCOUNT_LEN);
+    memcpy(name, who.name, sizeof who.name);
+    return 1;
 }
 
 void nx_session_kick(uint32_t id) { kick(NULL, id); }
@@ -396,6 +460,28 @@ size_t nx_session_players(nx_luau_net_peer *out, size_t cap)
         if (out[i].id != (uint32_t)nx_net_self(session))
             out[kept++] = out[i];
     return kept;
+}
+
+size_t nx_session_people(nx_net_peer *out, size_t cap)
+{
+    int n = nx_net_peers(session, out, (int)cap), kept = 0;
+    for (int i = 0; i < n; ++i)
+        if (out[i].id != nx_net_self(session))
+            out[kept++] = out[i];
+    return (size_t)kept;
+}
+
+const char *nx_name_of(int id, int *signed_in)
+{
+    static nx_net_peer list[NX_NET_PEERS_MAX];
+    int n = nx_net_peers(session, list, NX_NET_PEERS_MAX);
+    for (int i = 0; i < n; ++i)
+        if (list[i].id == id) {
+            *signed_in = list[i].known;
+            return list[i].name;
+        }
+    *signed_in = 0;
+    return "Player";
 }
 
 int nx_map_allowed(const char *name)
@@ -452,14 +538,18 @@ static int allowed(void *ctx, const char *name)
     other_floors = strcmp(name + strlen(map), FLOOR_MARK) != 0;
     return number && !other_floors;
 }
+
+static int in_lobby(void) { return !strcmp(remote_map, "_lobby"); }
+
 static void change(void *ctx, const char *wire, int epoch, uint64_t seed)
 {
     char name[NX_NET_MAP_MAX + 1];
     (void)ctx;
     (void)epoch;
+    first_list = 0;
     off_wire(wire, name);
     nx_replica_reset();
-    if (waiting_for_map && nx.ctx->in_level && !pending_map[0] && !strcmp(name, nx.map)) {
+    if (waiting_for_map && !in_lobby() && nx.ctx->in_level && !pending_map[0] && !strcmp(name, nx.map)) {
         snprintf(remote_map, sizeof remote_map, "%s", name);
         nx_luau_set_session_seed(nx.host, seed);
         waiting_for_map = 0;
@@ -506,6 +596,8 @@ static void follow_map(void)
 
 int nx_session_waits(void) { return nx_session_state() == NX_NET_JOINED && nx_coop_follows(); }
 
+int nx_session_lobby(void) { return nx_session_state() == NX_NET_JOINED && in_lobby(); }
+
 int nx_session_followed(void)
 {
     int was = followed;
@@ -516,6 +608,7 @@ int nx_session_followed(void)
 void nx_session_map(void)
 {
     uint64_t seed;
+    nx_online_alone();
     nx_coop_round();
     if (nx_session_state() == NX_NET_JOINED)
         waiting_for_map = strcmp(nx.map, remote_map) != 0;
@@ -679,7 +772,9 @@ int nx_session_bans(char names[][96], int indices[], int start, int cap)
     int n = nx_net_bans(session, list, NXN_BANS);
     for (int i = start; i < n && i - start < cap; ++i) {
         snprintf(names[i - start], 96, "%s (%s)", list[i].name,
-                 list[i].kind == NX_NET_BAN_STEAM ? "Steam" : "IPv4");
+                 list[i].kind == NX_NET_BAN_STEAM     ? "Steam"
+                 : list[i].kind == NX_NET_BAN_ACCOUNT ? "nextural.dev"
+                                                      : "IPv4");
         indices[i - start] = list[i].index;
     }
     return n;
@@ -716,6 +811,7 @@ static int create_session(nx_ctx *ctx)
                                  .message = message,
                                  .ready = ready,
                                  .refused = refused,
+                                 .proven = proven,
                                  .map_allowed = allowed,
                                  .map_change = change,
                                  .var_changed = changed,
@@ -796,13 +892,33 @@ static int init(nx_ctx *ctx)
     return result;
 }
 
+static int open_session(uint32_t local, uint16_t port)
+{
+    const char *map = nx.ctx->in_level && nx_map_allowed(nx.map) ? on_wire(nx.map) : "_lobby";
+    uint64_t seed;
+    int error;
+    if (nx_net_random(&seed, sizeof seed))
+        return NX_NET_E_STATE;
+    seed = with_skill(seed);
+    note[0] = 0;
+    nx_steps_background();
+    error = nx_net_host(session, local, port, own_name("Host"), map, nx_net_now_ms());
+    if (error)
+        return error;
+    if (!nx_net_map_change(session, map, seed)) {
+        nx_net_leave(session);
+        return NX_NET_E_STATE;
+    }
+    nx_luau_set_session_seed(nx.host, seed);
+    return NX_NET_OK;
+}
+
 const char *nx_session_host(const char *bind_ip, const char *public_ip, unsigned port)
 {
     uint8_t key[16];
     uint16_t parsed_port;
     char code[65];
     uint32_t local = 0;
-    uint64_t seed;
     static const char unavailable[] = "Multiplayer is not available, look at mods/loader.log.";
     if (!port || port > 65535)
         return "The port must be a number from 1 to 65535.";
@@ -817,24 +933,34 @@ const char *nx_session_host(const char *bind_ip, const char *public_ip, unsigned
     if (strcmp(bind_ip, "0.0.0.0") &&
         nx_net_join_code_parse(code, strlen(code), &local, &parsed_port, key))
         return "The address to listen on is not an IPv4 address. 0.0.0.0 always works.";
-    if (nx_net_random(&seed, sizeof seed))
-        return unavailable;
-    seed = with_skill(seed);
-    const char *map = nx.ctx->in_level && nx_map_allowed(nx.map) ? on_wire(nx.map) : "_lobby";
-    note[0] = 0;
-    nx_steps_background();
-    int error = nx_net_host(session, local, parsed_port, own_name("Host"), map, nx_net_now_ms());
+    nx_online_leave();
+    int error = open_session(local, parsed_port);
     if (error)
         return error == NX_NET_E_SOCKET ? local ? "Cannot listen there: the port is in use, or the address to listen "
                                                   "on is not one of this computer. 0.0.0.0 always works."
                                                 : "The port is in use by another program. Choose another one."
                                         : unavailable;
-    if (!nx_net_map_change(session, map, seed)) {
-        nx_net_leave(session);
-        return unavailable;
-    }
-    nx_luau_set_session_seed(nx.host, seed);
     return NULL;
+}
+
+nx_net *nx_session_net(void) { return session; }
+void nx_session_reached(uint32_t ip) { advertised = ip; }
+
+int nx_session_open(const uint8_t secret[16], uint16_t port, int signed_only)
+{
+    advertised = nx_net_own_ip();
+    if (nx_net_prepare(session, 0, port, secret, NULL, nx_net_now_ms()))
+        return 0;
+    nx_net_signed_only(session, signed_only);
+    return !open_session(0, 0);
+}
+
+int nx_session_enter(nx_place at, const uint8_t secret[16])
+{
+    note[0] = 0;
+    joining_port = at.port;
+    nx_steps_background();
+    return !nx_net_join(session, 0, at.ip, at.port, secret, own_name("Player"), nx_net_now_ms());
 }
 
 int nx_session_code(char out[65])
@@ -849,15 +975,16 @@ int nx_session_join(const char *code)
     uint32_t ip;
     uint16_t port;
     uint8_t key[16];
+    host_ended = 0;
+    if (nx_online_join(code))
+        return 1;
     if (nx_net_join_code_parse(code, strlen(code), &ip, &port, key))
         return 0;
-    note[0] = 0;
-    joining_port = port;
-    nx_steps_background();
-    return !nx_net_join(session, 0, ip, port, key, own_name("Player"), nx_net_now_ms());
+    nx_online_leave();
+    return nx_session_enter((nx_place){ip, port}, key);
 }
 
-void nx_session_leave(void) { nx_net_leave(session); }
+void nx_session_leave(void) { nx_online_leave(); }
 
 void nx_session_quit(void)
 {
@@ -873,16 +1000,43 @@ static void coop_frame(int tick)
     nx_coop_frame(session, tick, nx_net_is_host(session) || (!waiting_for_map && !strcmp(remote_map, nx.map)));
 }
 
+static void follow_online(void)
+{
+    static nx_online_view before;
+    nx_online_view v;
+    nx_online_look(&v);
+    if (v.host && v.unlinked && !before.unlinked)
+        tell(NO_LINK + 1);
+    if (v.step == before.step && v.why == before.why && v.host == before.host) {
+        before = v;
+        return;
+    }
+    int comes_back = !strcmp(note, COMES_BACK);
+    if (v.step && (!before.step || before.step == NX_ONLINE_FAILED))
+        note[0] = 0;
+    if (*nx_online_line())
+        nx_log("online: %s", nx_online_line());
+    if (v.step == NX_ONLINE_FAILED && before.step != v.step && !v.host && (nx.ctx->in_level || comes_back))
+        tell(nx_online_line());
+    else if (!v.step && comes_back)
+        tell("You left the session. To join again, open MODS, Multiplayer.");
+    before = v;
+}
+
 static void serve(void)
 {
     unsigned kicked = kicks;
     kicks = 0;
+    nx_online_poll(nx_net_now_ms());
+    follow_online();
     for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
         if (kicked >> id & 1)
             nx_net_kick(session, id);
     nx_luau_net_frame(nx.host);
     nx_net_poll(session, nx_net_now_ms());
     nx_net_flush(session);
+    for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
+        greet(id);
     flush_vars();
     nx_scripts_status();
 }
@@ -892,8 +1046,11 @@ static void frame(nx_ctx *ctx, int tick)
     static int astray;
     (void)ctx;
     if (nx.set_changed) {
-        if (nx_session_state())
+        nx_online_end(0);
+        if (nx_session_state()) {
             nx_net_leave(session);
+            tell("The session ended, because one of your mods stopped. The page MODS says why.");
+        }
         nx_net_destroy(session);
         session = NULL;
         if (nx_refresh_hash())
@@ -913,7 +1070,7 @@ static void frame(nx_ctx *ctx, int tick)
             }
     }
     if (tick)
-        astray = waiting_for_map && !pending_map[0] && nx_session_waits() && strcmp(remote_map, "_lobby") ? astray + 1 : 0;
+        astray = waiting_for_map && !pending_map[0] && nx_session_waits() && !in_lobby() ? astray + 1 : 0;
     if (astray == 120) {
         astray = 0;
         snprintf(pending_map, sizeof pending_map, "%s", remote_map);
@@ -941,7 +1098,9 @@ void nx_session_idle(void)
     const uint8_t *inactive = nx_engine_gd_global(nx_addr_of("window.inactive"), 1, 0);
     const int *game = nx_engine_gd_global(nx_addr_of("game.state"), sizeof *game, 0);
     uint64_t now = nx_net_now_ms();
-    if (!nx_main_thread() || !nx_session_state() || !inactive || !*inactive || !game || *game ||
+    nx_online_view online;
+    nx_online_look(&online);
+    if (!nx_main_thread() || (!nx_session_state() && !online.step) || !inactive || !*inactive || !game || *game ||
         now - framed_at < 250 || now - idled_at < 16)
         return;
     idled_at = now;
@@ -954,6 +1113,7 @@ void nx_session_idle(void)
 static void shutdown(nx_ctx *ctx)
 {
     (void)ctx;
+    nx_online_end(1500);
     nx_coop_log();
     nx_net_leave(session);
     nx_net_destroy(session);

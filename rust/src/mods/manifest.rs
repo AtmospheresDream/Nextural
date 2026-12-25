@@ -14,7 +14,7 @@ pub(super) struct Model {
     maps_lines: Vec<u32>,
 }
 
-fn version(s: &str, short: bool) -> Result<Version> {
+pub(crate) fn version(s: &str, short: bool) -> Result<Version> {
     let mut parts = s.split('.');
     let mut part = |required: bool| match parts.next() {
         Some(s) if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) => {
@@ -34,7 +34,7 @@ fn version(s: &str, short: bool) -> Result<Version> {
         Ok(v)
     }
 }
-fn dependency(s: &str) -> Result<Dependency> {
+pub(crate) fn dependency(s: &str) -> Result<Dependency> {
     let Some(at) = s.find(['<', '>', '=', '!']) else {
         return Ok(Dependency {
             id: mod_id(s)?,
@@ -53,7 +53,7 @@ fn dependency(s: &str) -> Result<Dependency> {
         version: version(trim(num), true)?,
     })
 }
-fn title(s: &str) -> Result<Field<49>> {
+pub(crate) fn title(s: &str) -> Result<Field<49>> {
     if (1..=48).contains(&s.len())
         && s.bytes()
             .all(|b| (32..127).contains(&b) && b != b'"' && b != b'\\')
@@ -63,7 +63,7 @@ fn title(s: &str) -> Result<Field<49>> {
         Err(E::Value)
     }
 }
-fn description(s: &str) -> Result<Field<513>> {
+pub(crate) fn description(s: &str) -> Result<Field<513>> {
     if s.len() > 512 {
         Err(E::Value)
     } else {

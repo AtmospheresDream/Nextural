@@ -54,6 +54,20 @@ static nxn_peer *link_to(nx_net *from, const hep *to)
     return NULL;
 }
 
+static int proven(void *user, const uint8_t key[16], int role, const uint8_t nonce[16],
+                  const uint8_t pub[NX_NET_PUBLIC_LEN], const uint8_t proof[NX_NET_PROOF_LEN],
+                  uint8_t account[NX_NET_ACCOUNT_LEN], char name[NX_NET_PEER_NAME_MAX + 1])
+{
+    (void)user;
+    (void)key;
+    (void)role;
+    (void)pub;
+    (void)nonce;
+    memset(account, proof[0] & 3, NX_NET_ACCOUNT_LEN);
+    memcpy(name, proof + 1, NX_NET_PEER_NAME_MAX);
+    return proof[0] & 1;
+}
+
 static int sometimes(void *user, int mod)
 {
     static unsigned asked;
@@ -69,6 +83,8 @@ static hep *fw_ep(fworld *w, int slot, const char *mods, uint64_t seed, uint16_t
     if (!n)
         die("mk_net");
     n->cb.ready = sometimes;
+    n->cb.proven = proven;
+    nx_net_proof_set(n, slot & 1 ? (const uint8_t[NX_NET_PROOF_LEN]){(uint8_t)(slot * 2 + 1), 'f', 'z'} : NULL);
     e = h_add(&w->h, n, port, seed);
     e->ip = LOOPBACK + (uint32_t)slot;
     return e;
@@ -361,7 +377,11 @@ static void retag(fworld *w, rng_t *r, uint8_t *b, size_t len, hep *src, hep *ds
         p->tx_seq = (uint16_t)(p->tx_seq + 1);
         put16(b + 8, p->tx_seq);
     }
-    nxn_tag(p && b[3] >= NXN_T_DATA ? p->tx_key : w->host->n->key, b, len - NXN_TAG, b + len - NXN_TAG);
+    uint8_t welcome[NX_SHA256_LEN];
+    if (dst)
+        nx_hmac_sha256(dst->n->shared, sizeof dst->n->shared, "nextural welcome", 16, welcome);
+    nxn_tag(dst && b[3] == NXN_T_WELCOME ? welcome : p && b[3] >= NXN_T_DATA ? p->tx_key : w->host->n->key, b,
+            len - NXN_TAG, b + len - NXN_TAG);
     S.retagged++;
 }
 
@@ -609,6 +629,10 @@ static size_t rand_body(fworld *w, rng_t *r, int kind, int mod, int msg, uint8_t
             nxn_w8(&wr, 1 + rng_below(r, 9));
             nxn_w8(&wr, 3);
             nxn_wbytes(&wr, "zed", 3);
+        } else if (msg == NXN_SYS_PROOF) {
+            nxn_w8(&wr, 1 + rng_below(r, 9));
+            for (i = 0; i < (int)sizeof(nxn_seat); i++)
+                nxn_w8(&wr, (uint32_t)rng_next(r) & 0xff);
         } else {
             nxn_w8(&wr, 1 + rng_below(r, 9));
             nxn_w8(&wr, rng_below(r, 8));
@@ -652,7 +676,7 @@ static size_t structured(fworld *w, rng_t *r, uint8_t *b, hep **src, hep **dst)
         *dst = rand_ep(w, r);
         break;
     }
-    type = rng_below(r, 3) ? NXN_T_DATA : 1 + rng_below(r, 9);
+    type = rng_below(r, 3) ? NXN_T_DATA : 1 + rng_below(r, 10);
     memset(b, 0, NXN_HDR);
     b[3] = (uint8_t)type;
     b[16] = (uint8_t)(type == NXN_T_DATA && rng_below(r, 3) == 0);
@@ -730,6 +754,8 @@ static void direct(fworld *w, const uint8_t *b, size_t len)
     uint32_t val;
     int has, t, at, i, k;
     size_t off = len < NXN_HDR ? len : NXN_HDR;
+    nxn_open_p open;
+    S.dec_ok[5] += (uint64_t)nxn_dec_open(n->key, b, len, &open);
     memset(&h, 0, sizeof h);
     h.payload = b + off;
     h.len = (uint16_t)(len >= NXN_MIN ? len - NXN_MIN : len - off);

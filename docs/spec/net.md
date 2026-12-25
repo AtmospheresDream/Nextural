@@ -13,10 +13,11 @@ Only mods with `net = host_authority` in their manifest can use `net` and `zt/sy
 - Join code: `ZT-<ipv4>:<port>-<key>`, where `<key>` is the 128-bit session key in Crockford base32 (26 characters). At most 64 characters in total. v1 accepts IPv4 literals only; there is no name resolution.
 - The host creates a fresh random session key for every session. Anyone with the key can join, so the menu shows it hidden until the player chooses to reveal or copy it.
 - The menu shows a port-forward note for hosts. The loader never uses UPnP or any other router automation. It fills in the address of the network interface that leads to the internet, which it learns from the system's routing table without sending anything.
-- **Join** can paste the code from the clipboard. The player's name is up to 24 printable ASCII characters, kept in `mods/player.txt`. If it looks like the name of somebody who is there already, the host included, the host adds a number: `Ann (2)`. Capitals, spaces and letters that look the same, such as l, I and 1, make no difference. Nothing else is compared, so `Tim.` gets no number beside `Tim`.
+- **Join** can paste the code from the clipboard. The player's name is up to 24 printable ASCII characters, kept in `mods/player.txt`. If it looks like the name of somebody who is there already, the host included, the host adds a number: `Ann (2)`. Capitals, spaces and letters that look the same, such as l, I and 1, make no difference. Nothing else is compared, so `Tim.` gets no number beside `Tim`. A checked name from an account stays as it is.
 - While the game's window is not in front, the game runs no frames. The loader then serves an open session from the game's message loop, about 60 times a second, with the same step as in an open menu. The others see the player as `paused`. A joined player follows to another map when the window is in front again.
 - A connected player is told when the connection ends, why, and how to join again. The menu keeps the last code for that.
-- 4 peers including the host. The protocol has room for 8, but the menu offers no choice yet.
+- 8 peers including the host.
+- **Host online** and the short code find the other game through nextural.dev and open the way between two routers. [online.md](online.md) describes that. The session on top of it is the one of this document.
 
 ## Script API
 
@@ -54,7 +55,7 @@ Events (luau-api.md):
 | `net_join` | `peer: PeerId, name: string` |
 | `net_leave` | `peer: PeerId, reason: string` |
 
-A joiner's `net_session_end` gets `flood` or `bad_packets` when the host threw this player out, and `host_flood` or `host_bad_packets` when this player's own game hung up because the host broke the same limits.
+A joiner's `net_session_end` gets `flood` or `bad_packets` when the host threw this player out, and `host_flood` or `host_bad_packets` when this player's own game hung up because the host broke the same limits. It gets `elsewhere` when the player's nextural.dev account joined the same session from another game.
 
 ## Field encoding
 
@@ -115,9 +116,11 @@ offset size field
 
 ### Keys
 
-HELLO, CHALLENGE, JOIN, WELCOME and REJECT are tagged with the session key. The type fixes their direction, and each answer repeats the client nonce it belongs to.
+HELLO, CHALLENGE, JOIN and REJECT are tagged with the session key. The type fixes their direction, and each answer repeats the client nonce it belongs to.
 
-DATA, ACK, PING and BYE are tagged with a key that is good for one connection, one direction and one turn of the 16-bit `seq`: the first 16 bytes of HMAC-SHA256, keyed by the session key, over
+Every session makes a fresh Ed25519 key pair for each game and wipes it at the end. CHALLENGE and JOIN carry the two public keys. The secret of a connection is HMAC-SHA256, keyed by the session key, over `"nextural pair 1\n"`, the X25519 secret of the two pairs (32 bytes), the public key of the host and the one of the guest. A public key that gives an empty secret is refused. WELCOME is tagged with the first 16 bytes of HMAC-SHA256 of `"nextural welcome"`, keyed by that secret.
+
+DATA, ACK, PING and BYE are tagged with a key that is good for one connection, one direction and one turn of the 16-bit `seq`: the first 16 bytes of HMAC-SHA256, keyed by the secret of the connection, over
 
 ```
 u8   1 from the host, 0 from the client
@@ -147,10 +150,10 @@ A malformed packet is dropped. Each drop after step 5 counts against the peer as
 
 ### Handshake
 
-1. **HELLO** (client to host), session id 0. Send the handshake version (u8, currently 4), a 16-byte client nonce and padding to at least 512 bytes per datagram. The packet header version is 1. A host rejects an incompatible handshake version with `version`.
-2. **CHALLENGE** (host to client). Send the client nonce, the session id (u32 LE), a 16-byte cookie and the host's SteamID64 (u64 LE, zero when Steam is unavailable). The host truncates `HMAC-SHA256(cookie key, client address, client port, time slot)` to 16 bytes. The cookie key is random per session. The host accepts the current and previous 10-second slots. A CHALLENGE is 72 bytes including header and tag. The client ignores one with another nonce. Only the HELLO rate limiter keeps per-source state before JOIN.
-3. **JOIN** (client to host). Send the cookie, client nonce, player name (u8 length and up to 24 bytes), game build hash, mod-set hash and net-schema hash (32 bytes each). Append the claimed SteamID64 (u64 LE), ticket length (u16 LE) and that many ticket bytes. A client with Steam requests a ticket bound to the SteamID64 in CHALLENGE and reuses it for retries. If either side lacks Steam or ticket acquisition fails, send zero for both identity and length. The ticket cap is **937 bytes**. With the longest name, JOIN uses at most 1,100 payload bytes and 1,128 datagram bytes.
-4. **WELCOME** (host to client): the client nonce, the 16-byte host salt, the peer id, the peer list, the current map name, the map epoch, the session seed, then a snapshot. Or **REJECT** with a reason: `full`, `build`, `mods`, `schema`, `version`, `banned`, `busy`. With `mods`, up to 900 bytes of text follow, one line `<id> <version>` per enabled mod of the host. The client uses them only to name the differences on screen. The host tells its player who was refused and why, at most every 5 seconds and never for a banned player.
+1. **HELLO** (client to host), session id 0. Send the handshake version (u8, currently 5), a 16-byte client nonce and padding to at least 512 bytes per datagram. The packet header version is 1. A host rejects an incompatible handshake version with `version`.
+2. **CHALLENGE** (host to client). Send the client nonce, the session id (u32 LE), a 16-byte cookie, the host's SteamID64 (u64 LE, zero when Steam is unavailable) and the public key of the host for this session (32 bytes). The host truncates `HMAC-SHA256(cookie key, client address, client port, time slot)` to 16 bytes. The cookie key is random per session. The host accepts the current and previous 10-second slots. A CHALLENGE is 104 bytes including header and tag. The client ignores one with another nonce. Only the HELLO rate limiter keeps per-source state before JOIN.
+3. **JOIN** (client to host). Send the cookie, client nonce, the public key of the client for this session (32 bytes), player name (u8 length and up to 24 bytes), game build hash, mod-set hash and net-schema hash (32 bytes each). Append the claimed SteamID64 (u64 LE), ticket length (u16 LE) and that many ticket bytes. A client with Steam requests a ticket bound to the SteamID64 in CHALLENGE and reuses it for retries. If either side lacks Steam or ticket acquisition fails, send zero for both identity and length. The ticket cap is **730 bytes**. Then u8 `has` and, if it is 1, a signed statement of 110 bytes about the player’s nextural.dev account ([online.md](online.md)) and a signature of 64 bytes, made with the client's key pair over `"nextural seat 1\n"`, the public key of the host, the client nonce and the cookie. The statement names the client's public key, so only the game that asked for it can sign, and what it signs is good for this host and this cookie alone. With the longest name, JOIN uses at most 1,100 payload bytes and 1,128 datagram bytes.
+4. **WELCOME** (host to client): the client nonce, the 16-byte host salt, the peer id, the peer list, the current map name, the map epoch, the session seed, then a snapshot. Or **REJECT** with a reason: `full`, `build`, `mods`, `schema`, `version`, `banned`, `busy`, `signed`. `signed` comes after the check of the cookie when the host lets in signed-in players only and the statement is missing or wrong. With `mods`, up to 900 bytes of text follow, one line `<id> <version>` per enabled mod of the host. The client uses them only to name the differences on screen. The host tells its player who was refused and why, at most every 5 seconds and never for a banned player.
 
 The host allows at most 5 HELLO per second per source address and at most 16 pending joins. One address may join 8 times at once and after that once every 2.5 seconds. A JOIN over that gets no answer, and a later retry of the same client gets in. The host remembers the client nonces of the last 64 admitted players. A JOIN that repeats one of them is answered with `busy`, so a recorded JOIN cannot bring a player back who has left. Join requires an exact match of game build, mod-set hash and net-schema hash. The schema hash covers every enabled mod's message and RPC definitions in load order using SHA-256.
 
@@ -167,11 +170,14 @@ An explicit kick, flood kick or bad-packet kick creates a ban. A normal leave, t
 ```text
 steam <SteamID64> <unix time> <name>
 ip <a.b.c.d> <unix time> <name>
+account <32 hex digits> <unix time> <name>
 ```
+
+A player whose statement was checked matches the bans by the number of his nextural.dev account, from any address. A kick records that line and, for 24 hours, his address, so that he cannot come back at once without his statement. The list of bans shows both as one, and removing it removes both. A signed-in player at the same address gets in.
 
 A verified peer matches its SteamID64 from any address. Steam bans last until removal or capacity eviction. Unverified peers match IPv4 bans for **86,400 seconds** from the recorded time (`NXN_IP_BAN_SECONDS`). A verified kick also remembers its source IPv4 for that interval within the hosting session. Only the account key is persisted for that kick. Verified housemates can join from the same address.
 
-The host retains up to **1,024** bans. A new ban evicts the oldest IP ban first, then the oldest Steam ban if all remaining bans are account bans. Expired IP records are ignored and disappear on the next write. Blank lines, `#` comments and unknown or malformed lines retain their original bytes. The loader logs one diagnostic per load containing malformed lines and ignores those lines for matching.
+The host retains up to **1,024** bans. A new ban evicts the oldest IP ban first, then the oldest Steam ban if all remaining bans are account bans. When a session starts, expired IP records are left out and the file is written again without them, so an address is kept no longer than until the next session after its 24 hours. A file without expired records is not written at that moment. Blank lines, `#` comments and unknown or malformed lines retain their original bytes. The loader logs one diagnostic per load containing malformed lines and ignores those lines for matching.
 
 The file limit is **128 KiB**. An oversized file stays untouched, the host logs the condition and uses session memory until the next host session. A failed write or a rewrite that cannot fit the preserved bytes leaves the previous file intact. Replacement uses a flushed temporary file in the same directory.
 
@@ -192,7 +198,7 @@ u16 record length
 ... record body
 ```
 
-System records (kind 5) carry map changes, seeds and peer list updates, and come only from the host. A record whose kind, slot or length does not check out drops the whole packet.
+System records (kind 5) carry map changes, seeds, peer list updates and the statements of signed-in players, and come only from the host. A record whose kind, slot or length does not check out drops the whole packet.
 
 ### Map changes
 
@@ -338,10 +344,10 @@ Excess traffic is dropped. A peer over its inbound limit for 3 seconds in a row,
 - **Joining and leaving in a loop:** every join and leave is told to all players over the reliable channel. The limit per address keeps that far below what an honest player's window holds.
 - **Banned addresses:** a ban by address does not block HELLO and JOIN from it, because a verified player may share that address. Such a sender gets no more than a stranger does.
 - **Replay:** a key for each connection, direction and turn of `seq`, a sequence window per peer, and session id and map epoch checks. Somebody who only sees or repeats datagrams can neither speak for a player nor count bad packets against him.
-- **A joined peer who also sees another player's datagrams** has the session key and can read that player's nonce and salt, so he can still work out that player's keys. Without encryption v1 cannot prevent this.
+- **A joined peer who also sees another player's datagrams** has the session key, but not the secret of the two key pairs, so he can read those datagrams and cannot make any. Somebody with the session key who can also hold back and change datagrams during the handshake can put his own keys in between. He then carries on two connections, and in both of them the other side is not signed in, because he cannot sign with the key that a statement names.
 - **A malicious joined peer:** can send only schema-checked messages. The host's scripts decide game state. Through the co-op layer it can claim any position, kill monsters, press any switch and end the level, which is what a player can do anyway. It cannot name an object or map outside the fixed lists, and nothing it sends about monsters is taken except `hit`. Kick it.
 - **A malicious host:** can choose the map, but only from the shared mod set or the base game; can send only schema-checked messages and well-formed system records. It can fill a client's map with up to 512 monsters of the kinds the game has, corpses included, and hurt him with them, which is its right as host. A number that it gives again takes the old monster or corpse away, and while 512 things that dead monsters threw lie in the map, the dead throw no more. What is there when the session ends stays until the client's map ends: he plays on alone with it.
-- **Privacy.** Only the joining client receives the host identity in CHALLENGE. Only the host receives a joiner's account and ticket. The host logs each new ban with its kick reason, sanitised name, SteamID64 or `unverified`, and dotted IPv4. WELCOME and peer updates identify players by session peer id and name. Luau has no access to SteamIDs, tickets, addresses or ban records.
+- **Privacy.** CHALLENGE names the host's SteamID64 to everybody who holds the session key, before the host decides about him. In an online session that is everybody with the short code, also somebody who was kicked. The field stays because Steam binds a joiner's ticket to it and only a confirmed ticket makes a ban on a player without an account last. The game says so before the first use, and so do the README and the privacy page of the site. Only the host receives a joiner's account and ticket. The host logs each new ban with its kick reason and the session peer id. Name, account, SteamID64 and address stand in `mods/bans.txt` alone, because players show their logs to others. WELCOME and peer updates identify players by session peer id and name. Luau has no access to SteamIDs, tickets, addresses or ban records.
 - **A malicious host and the joiner's Steam ticket:** a ticket is bound to the SteamID64 that CHALLENGE names, and the joiner cannot check that this account belongs to the host he talks to. A host who also holds the join code of another session can name that session's host, pass the ticket on and enter there under the joiner's Steam account, while the ticket is fresh. A ban he earns there then falls on the joiner. Steam accepts a ticket only for the host's account or address, so the session cannot be bound into it, and v1 does not prevent this. Join only hosts you trust.
 - **Secrecy:** v1 has no encryption. The tag gives integrity, not secrecy.
 

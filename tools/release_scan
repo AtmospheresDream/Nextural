@@ -84,6 +84,8 @@ scan_archives() {
 			strings -a -n 6 "$f" | grep -E '/home/[a-z]|/Users/[A-Za-z]|[A-Z]:\\Users\\|/\.cargo/|/\.rustup/' | sed "s|^|  $f: |"
 		done < "$TMP/files") | cut -c1-200 > "$TMP/hits"
 		[ -s "$TMP/hits" ] && { head -20 "$TMP/hits"; fail "$kind: paths of a computer"; }
+		grep -rlaF --include=wsteam.dll --include=foehn NX_GET_TEST_BUILD "$TMP/out/$kind" && fail "$kind: a test build of Get mods, with another address and key"
+		grep -rlaF --include=wsteam.dll --include=foehn NX_ONLINE_TEST_BUILD "$TMP/out/$kind" && fail "$kind: a test build of online play, with another address and key"
 		SCAN_EXCEPTIONS=$ROOT/tools/scan-exceptions.txt more "$TMP/out/$kind" "$TMP/files"
 	done
 	[ "$FAIL" -eq 0 ] && echo "release_scan of the archives: PASS" || echo "release_scan of the archives: FAIL"
@@ -99,14 +101,15 @@ grep -v '^third_party/' "$TMP/scanfiles" > "$TMP/ownfiles"
 echo "[1] binaries"
 while IFS= read -r f; do
 	[ -s "$f" ] || continue
-	grep -qI '' "$f" || fail "binary file: $f"
+	grep -qI '' "$f" || grep -qxF "$(sha256sum "$f")" tools/scan-binaries.txt || fail "binary file: $f"
 done < "$TMP/files"
 
 echo "[2] secrets"
 xargs -d '\n' grep -nEI -e '-----BEGIN [A-Z ]*PRIVATE KEY' -e 'ghp_[A-Za-z0-9]{20,}' -e 'github_pat_[A-Za-z0-9_]{20,}' \
 	-e 'AKIA[0-9A-Z]{16}' -e 'xox[abp]-[0-9A-Za-z-]{10,}' -e 'sk-[A-Za-z0-9]{32,}' \
 	-e '(password|passwd|secret|api_?key|token)[[:space:]]*[:=][[:space:]]*["'\''][^"'\'' ]{8,}' \
-	-e '/home/[a-z_][a-z0-9_-]*/' -e '/Users/[A-Za-z]' < "$TMP/scanfiles" > "$TMP/hits"
+	-e '/home/[a-z_][a-z0-9_-]*/' -e '/Users/[A-Za-z]' < "$TMP/scanfiles" |
+	grep -v '^third_party/ed25519-compact/src/pem\.rs:.*-----BEGIN PRIVATE KEY-----' > "$TMP/hits"
 [ -s "$TMP/hits" ] && { cat "$TMP/hits"; fail "secrets or absolute paths"; }
 
 echo "[3] game file hashes (tree and git history)"

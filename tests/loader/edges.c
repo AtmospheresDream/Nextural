@@ -40,9 +40,10 @@ void nx_read_lock(void) {}
 void nx_read_unlock(void) {}
 static void lock_messages(void) {}
 static void unlock_messages(void) {}
-static float plate_alpha;
-static int engine_rect_begin(const float rgba[4])
+static float plate_alpha, moved[2];
+static int engine_rect_begin(const float rgba[4], const float shift[2])
 {
+    memcpy(moved, shift, sizeof moved);
     if (rgba[0] == 0)
         plate_alpha = rgba[3];
     return rgba[3] >= 0;
@@ -59,6 +60,9 @@ int nx_game_call(const char *id, const uint32_t *a, unsigned n, uint64_t *ret)
     }
     assert(!strcmp(id, "ui.draw_rect") && n == 8 && nboxes < BOXES);
     memcpy(quad, a, sizeof quad);
+    assert(quad[0] == roundf(quad[0]) && quad[1] == roundf(quad[1]));
+    quad[0] += moved[0];
+    quad[1] += moved[1];
     boxes[nboxes++] = (box){quad[0], quad[1], quad[0] + quad[2], quad[1] + quad[3], "", 0};
     return 0;
 }
@@ -111,6 +115,7 @@ int nx_net_peers(const nx_net *n, nx_net_peer *out, int max)
     for (int i = 0; i < GUESTS; ++i) {
         out[i] = (nx_net_peer){.id = i + 1};
         strcpy(out[i].name, name);
+        out[i].known = i % 2;
     }
     return GUESTS;
 }

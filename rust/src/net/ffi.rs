@@ -1,6 +1,7 @@
 #![allow(unsafe_code)]
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+use super::way::{Offer, Open, Place, offer, open, stun};
 use super::*;
 use crate::ffi::bytes;
 use core::ffi::{c_char, c_void};
@@ -353,6 +354,28 @@ pub extern "C" fn nxn_dec_sys(sub: i32, b: *const u8, len: usize, out: *mut Sys)
     set(out, unsafe { input(b, len) }.and_then(|b| sys(sub, b)))
 }
 
+#[unsafe(no_mangle)]
+extern "C" fn nxn_dec_open(key: *const u8, b: *const u8, len: usize, out: *mut Open) -> i32 {
+    let key = unsafe { input(key, 16) };
+    let b = unsafe { input(b, len) };
+    set(out, key.zip(b).and_then(|(k, b)| open(k, b)))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nxn_dec_stun(b: *const u8, len: usize, id: *const u8, out: *mut Place) -> i32 {
+    let id = unsafe { input(id, 12) }.and_then(|x| x.try_into().ok());
+    let b = unsafe { input(b, len) };
+    set(out, id.zip(b).and_then(|(id, b)| stun(b, id)))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nxn_dec_offer(seal: *const u8, role: i32, b: *const u8, out: *mut Offer) -> i32 {
+    let seal = unsafe { input(seal, 32) };
+    let b = unsafe { input(b, 52) };
+    let role = u8::try_from(role).unwrap_or_default();
+    set(out, seal.zip(b).and_then(|(s, b)| offer(s, role, b)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -432,5 +455,8 @@ mod tests {
         assert_eq!(nxn_dec_snap(null, 0, ptr::null_mut()), 0);
         assert_eq!(nxn_dec_delta(null, 0, ptr::null_mut()), 0);
         assert_eq!(nxn_dec_sys(0, null, 0, ptr::null_mut()), 0);
+        assert_eq!(nxn_dec_open(null, null, 45, ptr::null_mut()), 0);
+        assert_eq!(nxn_dec_stun(null, 32, null, ptr::null_mut()), 0);
+        assert_eq!(nxn_dec_offer(null, 1, null, ptr::null_mut()), 0);
     }
 }

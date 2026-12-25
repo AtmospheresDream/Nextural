@@ -71,7 +71,7 @@ if [ -n "${WINE:-}" ]; then
 	sed -i 's/^SETWINPOS .*/SETWINPOS 124 66/' "$SIDE/duo_join/settings.conf"
 fi
 join
-(cd "$SIDE/duo_join" && exec env -u FOEHN_TEST nice -n 19 "$PROGRAM" "$PLAY") > "$OUT/join.log" 2>&1 9>&- &
+(cd "$SIDE/duo_join" && exec env -u FOEHN_TEST ${WINE:+-u ALSOFT_DRIVERS} nice -n 19 "$PROGRAM" "$PLAY") > "$OUT/join.log" 2>&1 9>&- &
 JOIN_PID=$!
 host start_game "$SIDE/duo_host/Zortch.exe" "$OUT/host.log"
 until_world 60 'menu == 1 && page == 0 && health > 0' || { echo "no menu in Foehn"; exit 1; }

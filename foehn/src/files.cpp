@@ -250,7 +250,7 @@ void close_inherited_files()
 	if (d) closedir(d);
 }
 
-[[noreturn]] static void pass_on(int from, int to)
+[[noreturn]] static void pass_on(int to)
 {
 	static const int ignored[] = {SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGPIPE};
 	char text[4096];
@@ -258,7 +258,8 @@ void close_inherited_files()
 	for (int s : ignored) signal(s, SIG_IGN);
 	prctl(PR_SET_NAME, "foehn-output");
 	close(to == STDOUT_FILENO ? STDERR_FILENO : STDOUT_FILENO);
-	while ((n = read(from, text, sizeof text)) > 0) show_line((void *)(intptr_t)to, text, n);
+	syscall(SYS_close_range, STDERR_FILENO + 1, ~0u, 0);
+	while ((n = read(STDIN_FILENO, text, sizeof text)) > 0) show_line((void *)(intptr_t)to, text, n);
 	_exit(0);
 }
 
@@ -272,8 +273,10 @@ void keep_output_outside()
 	for (int i = 0; i < (same ? 1 : 2); i++) {
 		if (pipe2(ends, O_CLOEXEC) || (helpers[i] = fork()) < 0) die("cannot start the helper that writes the game's messages: %s", strerror(errno));
 		if (!helpers[i]) {
+			dup2(ends[0], STDIN_FILENO);
+			close(ends[0]);
 			close(ends[1]);
-			pass_on(ends[0], STDOUT_FILENO + i);
+			pass_on(STDOUT_FILENO + i);
 		}
 		dup2(ends[1], STDOUT_FILENO + i);
 		close(ends[0]);
@@ -388,6 +391,7 @@ struct Find {
 	char dir[PATH_MAX], pattern[256];
 	struct dirent **list;
 	int count, next;
+	bool links;
 };
 
 static bool matches(const char *p, const char *s)
@@ -420,14 +424,15 @@ static int API FindNextFileA(Find *f, FindData *out)
 	while (f->next < f->count) {
 		const struct dirent *e = f->list[f->next++];
 		char path[PATH_MAX + 256];
-		struct stat st;
+		struct stat64 st;
 		if (!matches(f->pattern, e->d_name)) continue;
 		snprintf(path, sizeof path, is_dots(e->d_name) ? "%s" : "%s/%s", f->dir, e->d_name);
-		int fd = open_beneath(path, O_PATH);
-		if (fd < 0) continue;
-		int bad = fstat(fd, &st);
-		close(fd);
-		if (bad) continue;
+		if (!stat_beneath(path, is_dots(e->d_name) ? 0 : O_NOFOLLOW, &st)) continue;
+		bool link = S_ISLNK(st.st_mode);
+		if (link && !stat_beneath(path, 0, &st)) {
+			if (!f->links) continue;
+			st.st_size = 0;
+		}
 		memset(out, 0, sizeof *out);
 		out->attributes = S_ISDIR(st.st_mode) ? 0x10 : 0x20;
 		file_time(out->created, st.st_mtim);
@@ -435,7 +440,7 @@ static int API FindNextFileA(Find *f, FindData *out)
 		file_time(out->written, st.st_mtim);
 		out->size_high = S_ISDIR(st.st_mode) ? 0 : st.st_size >> 32;
 		out->size_low = S_ISDIR(st.st_mode) ? 0 : st.st_size;
-		if (e->d_type == DT_LNK) out->reserved[0] = 0xA000000C;
+		if (link) out->reserved[0] = 0xA000000C;
 		snprintf(out->name, sizeof out->name, "%s", e->d_name);
 		return 1;
 	}
@@ -450,7 +455,7 @@ static int API FindClose(Find *f)
 	return 1;
 }
 
-static HANDLE API FindFirstFileA(const char *spec, FindData *out)
+HANDLE find_first(const char *spec, void *out, bool links)
 {
 	char dir[PATH_MAX];
 	const char *pattern = spec;
@@ -458,6 +463,7 @@ static HANDLE API FindFirstFileA(const char *spec, FindData *out)
 		if (strchr("/\\:", *c)) pattern = c + 1;
 	snprintf(dir, sizeof dir, "%.*s", (int)(pattern - spec), spec);
 	Find *f = (Find *)calloc(1, sizeof *f);
+	f->links = links;
 	int fd = resolve(*dir ? dir : ".", f->dir) ? open_beneath(f->dir, O_RDONLY | O_DIRECTORY) : (errno = 0, -1);
 	snprintf(f->pattern, sizeof f->pattern, "%s", pattern);
 	f->count = fd < 0 ? -1 : scandirat(fd, ".", &f->list, nullptr, by_name);
@@ -468,12 +474,14 @@ static HANDLE API FindFirstFileA(const char *spec, FindData *out)
 	}
 	if (fd >= 0) close(fd);
 	if (f->count) {
-		if (FindNextFileA(f, out)) return f;
+		if (FindNextFileA(f, (FindData *)out)) return f;
 		refuse(2);
 	}
 	FindClose(f);
 	return INVALID_HANDLE;
 }
+
+static HANDLE API FindFirstFileA(const char *spec, FindData *out) { return find_first(spec, out, false); }
 
 static int API WriteConsoleA(HANDLE h, const char *s, DWORD n, DWORD *put, void *) { return WriteFile(h, s, n, put, nullptr); }
 

@@ -1,6 +1,6 @@
 CARGO ?= cargo
 RUST_TARGET_DIR := $(abspath $(BUILD))/rust
-RUST_SRCS := $(shell find rust/src -name '*.rs') rust/Cargo.toml rust/Cargo.lock rust/rust-toolchain.toml
+RUST_SRCS := $(shell find rust/src third_party/ed25519-compact -name '*.rs') third_party/ed25519-compact/Cargo.toml rust/Cargo.toml rust/Cargo.lock rust/rust-toolchain.toml
 RUST_NATIVE_LIB := $(RUST_TARGET_DIR)/release/libnxparse.a
 RUST_WIN32_LIB := $(RUST_TARGET_DIR)/i686-pc-windows-gnu/release/libnxparse.a
 RUST_NATIVE_LDLIBS := $(RUST_NATIVE_LIB) -lgcc_s -lutil -lrt -lpthread -lm -ldl

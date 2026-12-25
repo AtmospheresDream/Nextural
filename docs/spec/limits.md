@@ -109,7 +109,7 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | Net | Outbound per mod per peer | 60 msg/s, 8 KiB/s | token bucket |
 | Net | Inbound per peer | 256 msg/s, 32 KiB/s | token bucket |
 | Net | Sustained excess before kick | 3 s | token bucket |
-| Net | Bad packets before kick | 100 in 10 s | receive path |
+| Net | Bad packets and messages before kick | more than 100 in 10 s | receive path |
 | Net | System receive buffer | 256 KiB requested | socket |
 | Net | Waiting datagrams per player | 64 | socket reader |
 | Net | Waiting datagrams from strangers | 64 for all, 4 per address slot and frame | socket reader |
@@ -125,6 +125,11 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | Co-op | Switch and key uses kept for a late joiner | 1,024 per level, 4 per object, only objects of the host's map | co-op layer |
 | Co-op | Part of a player's allowance that must be free before a joiner's message is passed on to him | 50 %, up to 90 % for a busy sender | co-op layer |
 | Co-op | Lift messages that the host passes on | 12 per second for each sender, only for lifts and doors of the host's map | co-op layer |
+| Get mods | List / mods / releases of a mod | 65,536 bytes / 64 / 8 | list reader |
+| Get mods | Archive / one file / all files unpacked | 67,108,864 / 67,108,864 / 268,435,456 bytes | list reader, archive reader |
+| Get mods | Files in an archive / folders deep | 10,000 / 16 | archive reader |
+| Get mods | Life of a list / clock may be behind by | 400 days / 2 days | list reader |
+| Get mods | Room that stays free on the disk | 16 MiB | installer |
 
 ## Reading the socket
 

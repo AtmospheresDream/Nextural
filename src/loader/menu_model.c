@@ -18,21 +18,29 @@ size_t nx_menu_order(size_t out[NX_MODS_DISCOVERY_MAX])
     return n;
 }
 
+int nx_menu_listed(const char *folder)
+{
+    for (size_t i = 0; i < nx.set.active.enabled_count; ++i)
+        if (!strcmp(nx.set.active.enabled[i], folder))
+            return 1;
+    return 0;
+}
+
 int nx_menu_enabled(size_t record)
 {
-    if (record < nx.set.count)
-        for (size_t i = 0; i < nx.set.active.enabled_count; ++i)
-            if (!strcmp(nx.set.active.enabled[i], nx.set.mods[record].folder))
-                return 1;
-    return 0;
+    return record < nx.set.count && nx_menu_listed(nx.set.mods[record].folder);
 }
 
 int nx_menu_missing(size_t listed)
 {
-    size_t i = 0;
-    while (i < nx.set.count && strcmp(nx.set.mods[i].folder, nx.set.active.enabled[listed]))
-        ++i;
-    return i == nx.set.count;
+    const char *folder = nx.set.active.enabled[listed];
+    char fetched[2][64];
+    for (size_t i = 0; i < nx.set.count; ++i)
+        if (!strcmp(nx.set.mods[i].folder, folder))
+            return 0;
+    snprintf(fetched[0], sizeof fetched[0], "mods/%s/mod.txt", folder);
+    snprintf(fetched[1], sizeof fetched[1], "modsget/ready/%s/mod.txt", folder);
+    return nx_file_missing(fetched[0]) && nx_file_missing(fetched[1]);
 }
 
 static int save(nx_mod_active a)
@@ -62,26 +70,27 @@ void nx_menu_forget(void)
         nx_notice("The missing mods are switched off.");
 }
 
-int nx_menu_toggle(size_t record)
+int nx_menu_switch(const char *folder, int on)
 {
     nx_mod_active a = nx.set.active;
-    int enable;
-    if (record >= nx.set.count)
-        return 0;
-    enable = !nx_menu_enabled(record);
     a.enabled = calloc(a.enabled_count + 1, sizeof *a.enabled);
     if (!a.enabled)
         return 0;
     a.enabled_count = 0;
     for (size_t i = 0; i < nx.set.active.enabled_count; ++i)
-        if (strcmp(nx.set.active.enabled[i], nx.set.mods[record].folder))
+        if (strcmp(nx.set.active.enabled[i], folder))
             strcpy(a.enabled[a.enabled_count++], nx.set.active.enabled[i]);
-    if (enable)
-        strcpy(a.enabled[a.enabled_count++], nx.set.mods[record].folder);
+    if (on)
+        strcpy(a.enabled[a.enabled_count++], folder);
     if (!save(a))
         return 0;
     nx.restart = 1;
     return 1;
+}
+
+int nx_menu_toggle(size_t record)
+{
+    return record < nx.set.count && nx_menu_switch(nx.set.mods[record].folder, !nx_menu_enabled(record));
 }
 
 int nx_menu_move(size_t record, int direction)

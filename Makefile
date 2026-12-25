@@ -16,6 +16,9 @@ CFLAGS_WIN32 := -std=c99 $(NX_VERSION) -D_WIN32_WINNT=0x0601 -DWIN32_LEAN_AND_ME
 TEST_TARGETS :=
 WIN32_TARGETS :=
 include $(sort $(wildcard mk/*.mk))
+ifneq ($(GET_TEST),)
+WIN32_TARGETS := $(BUILD)/get-test/wsteam.dll
+endif
 
 .PHONY: all test win32 clean $(TEST_TARGETS)
 

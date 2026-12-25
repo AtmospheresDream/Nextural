@@ -22,6 +22,7 @@ enum {
     M_MENU,
     M_LUAU,
     M_NET,
+    M_ONLINE,
     M_COUNT
 };
 enum { LOCK_AT_MENU = 1, LOCK_AT_TICK, LOCK_AT_START };
@@ -60,7 +61,8 @@ static const nx_module nx_mod_core = {"core", core_binds, 4, NULL, NULL, NULL};
 static nx_module engine = {"engine", NULL, 0, nx_engine_init, nx_engine_frame, nx_engine_shutdown};
 static const nx_module *const g_mods[M_COUNT] = {
     &nx_mod_core,     &nx_mod_mods, &nx_mod_vfs,  &nx_mod_filter, &nx_mod_campaign,
-    &nx_mod_gamedata, &engine,      &nx_mod_menu, &nx_mod_luau,   &nx_mod_net};
+    &nx_mod_gamedata, &engine,      &nx_mod_menu, &nx_mod_luau,   &nx_mod_net,
+    &nx_mod_online};
 
 void nx_log(const char *fmt, ...)
 {
@@ -535,7 +537,7 @@ void nx_startup(void)
     run_init(M_FILTER);
     run_init(M_CAMPAIGN);
     run_init(M_GAMEDATA);
-    g_on[M_CORE] = g_on[M_MENU] = g_on[M_LUAU] = g_on[M_NET] = 1;
+    g_on[M_CORE] = g_on[M_MENU] = g_on[M_LUAU] = g_on[M_NET] = g_on[M_ONLINE] = 1;
     for (mi = 0; mi < M_COUNT; mi++)
         if (g_on[mi])
             install_binds(mi);
@@ -546,7 +548,7 @@ void nx_startup(void)
     g_ctx.ach_hooks_missing = !nx_hook_ok("ach.unlock") || !nx_hook_ok("ach.reset_all");
     if (g_ctx.ach_hooks_missing)
         nx_log("note: achievement hooks missing; the game may show unlock pop-ups that do nothing");
-    for (mi = M_MENU; mi <= M_NET; mi++)
+    for (mi = M_MENU; mi <= M_ONLINE; mi++)
         if (run_init(mi) != 0)
             remove_binds(mi);
     if (!g_on[M_MENU])

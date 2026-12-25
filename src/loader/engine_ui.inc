@@ -82,7 +82,7 @@ static void ui_text(void *ctx, float x, float y, const char *s, size_t len, floa
 
 static void ui_rect(void *ctx, float x, float y, float w, float h, uint32_t color)
 {
-    float quad[8] = {0, 0, 0, 0, 0, 0, 1, 1}, rgba[4];
+    float quad[8] = {0, 0, 0, 0, 0, 0, 1, 1}, rgba[4], shift[2];
     uint32_t args[8];
     double width, dims[4];
     (void)ctx;
@@ -97,8 +97,12 @@ static void ui_rect(void *ctx, float x, float y, float w, float h, uint32_t colo
             return;
         quad[i] = (float)dims[i];
     }
+    for (int i = 0; i < 2; ++i) {
+        quad[i] = roundf(quad[i]);
+        shift[i] = (float)(dims[i] - quad[i]);
+    }
     channels(color, rgba);
-    if (engine_rect_begin(rgba)) {
+    if (engine_rect_begin(rgba, shift)) {
         memcpy(args, quad, sizeof args);
         nx_game_call("ui.draw_rect", args, 8, NULL);
         engine_rect_end();

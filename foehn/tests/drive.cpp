@@ -111,6 +111,11 @@ static void slay()
 		if (*e && *e != p && !(*e)->removed && (*e)->monster) (*e)->health = 0;
 }
 
+static void heal()
+{
+	if (Entity *p = find_player()) p->health = 200;
+}
+
 static void print_state()
 {
 	int menu = *(int *)0x7F7C84, page = *(int *)0x7F24F4;
@@ -175,6 +180,7 @@ static void run(const char *line)
 	else if (!strcmp(line, "monsters")) print_monsters();
 	else if (!strcmp(line, "slay")) slay();
 	else if (!strcmp(line, "die") && find_player()) find_player()->health = 0;
+	else if (!strcmp(line, "heal")) heal();
 	else if (!strncmp(line, "heap", 4)) print_heap(line + 4);
 	else if (!strncmp(line, "route ", 6)) start_route(line + 6);
 	else if (!strcmp(line, "attach")) {

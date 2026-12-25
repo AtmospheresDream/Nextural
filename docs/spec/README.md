@@ -18,6 +18,8 @@ Status: version 1.0. The security review is not finished, see [SECURITY.md](../.
 | [luau-api.md](luau-api.md) | Events, entities, world, player, game, UI, storage, assets, log, with type declarations |
 | [sandbox.md](sandbox.md) | Luau build, removed libraries, CPU, memory and call limits, strikes |
 | [net.md](net.md) | The `net` API, sync helpers, UDP transport, framing, handshake, rate limits |
+| [get-mods.md](get-mods.md) | Installing mods from the mod service: the signed list, the archive, moving a folder in, recovery, the page, the connection |
+| [online.md](online.md) | Playing without a forwarded port: the code, opening the way, linked games and signed statements, the web client, pages |
 | [achievements.md](achievements.md) | Taint, the `wsteam.dll` proxy, achievement and stat blocking |
 | [hook-points.md](hook-points.md) | Every game hook and call the loader needs, named by behaviour, and the address table format |
 | [limits.md](limits.md) | Every numeric limit in one table |
@@ -27,7 +29,7 @@ Status: version 1.0. The security review is not finished, see [SECURITY.md](../.
 - "Must" and "never" are requirements. "Should" is a default that can change with a reason written down.
 - Paths in this spec use `/`. "Game folder" means the folder that holds the game executable. `mods/` means `<game folder>/mods/`.
 - Sizes: KiB = 1,024 bytes, MiB = 1,024 KiB. All size arithmetic in the loader is done in 64 bits.
-- Language: the parsers of untrusted input (manifests, load order files, content checks, gameplay data, store and sidecar files, network packets) are Rust, in the `nxparse` crate under `rust/`, with no third-party crates and `panic = "abort"`, behind the C headers the loader calls. Everything else is C99, plus the vendored Luau (C++17).
+- Language: the parsers of untrusted input (manifests, load order files, content checks, gameplay data, store and sidecar files, network packets) are Rust, in the `nxparse` crate under `rust/`, with no third-party crate except `ed25519-compact` for one signature ([get-mods.md](get-mods.md)) and `panic = "abort"`, behind the C headers the loader calls. Everything else is C99, plus the vendored Luau (C++17).
 - "Tainted" means the process started with at least one mod active (see [achievements.md](achievements.md)).
 - Byte order on the wire and in binary files is little-endian.
 - Text files the loader reads are UTF-8, with an optional BOM that is skipped, and LF or CRLF line ends.

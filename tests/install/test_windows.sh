@@ -82,8 +82,18 @@ gone wsteam_orig.dll
 gone nextural
 grep -qx 'keep me' "$game/mods/mine" || say 'the mods folder changed'
 grep -qx 'changed by the player' "$game/mods/bottomless/mod.txt" || say 'the mod was replaced'
+! grep -q 'account' "$tmp/out" || say 'an account without the folder online'
+mkdir "$game/online"
+printf 'secret' > "$game/online/token"
+if grep -q modsget "$tmp/out"; then say 'it names modsget, which is not there'; fi
+mkdir -p "$game/modsget/kept"
+printf 'keep me\n' > "$game/modsget/kept/mine"
 good 'uninstall twice' uninstall.cmd "$folder"
+told 'The folder modsget'
+grep -qx 'keep me' "$game/modsget/kept/mine" || say 'the modsget folder changed'
 is "$tmp/newer" wsteam.dll
+told 'The folder online links this game'
+! grep -q 'secret' "$tmp/out" || say 'the token was shown'
 
 fresh
 good 'install before Steam puts its file back' install.cmd "$folder"

@@ -94,5 +94,5 @@ The most important ones. [docs/spec/limits.md](docs/spec/limits.md) has all of t
 | Mod store | 256 KiB |
 | Packet | 1,200 bytes |
 | Messages from one player | 256 in a second, 32 KiB in a second |
-| Bad packets before a player is removed | 100 in 10 seconds |
+| Broken packets and messages before a player is removed | more than 100 in 10 seconds |
 | Players | 4, at most 8 |

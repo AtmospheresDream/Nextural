@@ -1,5 +1,6 @@
 use core::ffi::CStr;
 
+#[cfg(not(target_family = "wasm"))]
 mod ffi;
 #[cfg(test)]
 mod tests;

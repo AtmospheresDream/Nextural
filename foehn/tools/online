@@ -1,0 +1,410 @@
+#!/bin/bash
+set -u
+[ $# -ge 2 ] || { echo "usage: online GAME_FOLDER SITE_FOLDER [kinds|open|eight|troubles|whole|names] [output folder] (WRAPPER names the original wsteam.dll; INWINE=\"0 1\" lets these players run in Wine and needs WINE and WINEPREFIX; HOSTS, GUESTS, LOSS, DELAY and JITTER change the lines of kinds; URL is the address of the site for whole and names)" >&2; exit 2; }
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+export GAME=$(realpath "$1") SITE=$(realpath "$2")
+PART=${3:-kinds}
+OUT=$(mkdir -p "${4:-$HERE/build/online-$PART}" && cd "${4:-$HERE/build/online-$PART}" && pwd)
+LOADER=${LOADER:-$HERE/../build/get-test/wsteam.dll}
+FOEHN=${FOEHN:-$HERE/build/get-test/foehn-test}
+WRAPPER=${WRAPPER:-$GAME/wsteam.dll}
+BASE=${BASE:-150} WAY=${WAY:-28000}
+MOD=$HERE/../tests/accept/mods/duo_probe
+NAMES=(Kim Ada Bo Cy Dee Eli Fay Gus)
+unset SESSION_MANAGER DESKTOP_AUTOSTART_ID SteamAppId SteamGameId SteamOverlayGameId SteamEnv LD_PRELOAD WAYLAND_DISPLAY
+export SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null __GLX_VENDOR_LIBRARY_NAME=mesa LP_NUM_THREADS=${LP_NUM_THREADS:-1}
+export FOEHN_FENCE=${FOEHN_FENCE:-on} SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x1209/0xfeed
+. "$HERE/tools/variants.sh"
+declare -A XP WP FP PF WINES
+URL=${URL:-http://127.0.0.1:8787}
+WUSED= FAILED=0 ROUTER= FROM=1
+cc -O2 -o "$OUT/clip" "$HERE/../tests/accept/clip.c" -lX11 || exit 2
+
+result() { if [ "$1" = 0 ]; then echo "ok    $2"; else echo "FAIL  $2"; FAILED=$((FAILED + 1)); [ -z "${I:-}" ] || shot "failed-$FAILED"; fi; }
+as() { I=$1; export DISPLAY=:$((BASE + I)); G=$OUT/p$I; LOG=$OUT/p$I.log; PIPE=$G/test.pipe; }
+screen() {
+	local i
+	as $1
+	[ ! -e /tmp/.X11-unix/X$((BASE + I)) ] || { echo "display $DISPLAY is in use"; exit 1; }
+	nice -n 19 Xvfb $DISPLAY -screen 0 800x600x24 -nolisten tcp > "$OUT/x$I.log" 2>&1 & XP[$I]=$!
+	for ((i = 0; i < 100; i++)); do [ -S /tmp/.X11-unix/X$((BASE + I)) ] && break; sleep 0.2; done
+	sleep 1
+	nice -n 19 openbox > "$OUT/openbox$I.log" 2>&1 & WP[$I]=$!
+	sleep 0.5
+}
+player() {
+	local place="80 60" fd
+	screen $1
+	[[ " ${INWINE:-} " != *" $I "* ]] || place=76\ 37
+	make_variant "$G"
+	cp "$WRAPPER" "$G/wsteam.dll"
+	XDG_DATA_HOME=$OUT/data "$HERE/../tools/nx-install" install "$G" --dll "$LOADER" > "$OUT/install$I.log" || exit 1
+	cp -a "$MOD" "$G/mods/"
+	printf 'format = 1\nenabled = %s\n' "${MOD##*/}" > "$G/mods/active.txt"
+	printf '%s' "${NAMES[$I]}" > "$G/mods/player.txt"
+	printf 'SETWINPOS %s\nSETSCREEN 640 480 0\nSETMUTE 1\nVSYNC 0\n' "$place" > "$G/settings.conf"
+	: > "$LOG"
+	if [[ " ${INWINE:-} " = *" $I "* ]]; then
+		WINES[$I]=1 WUSED=1
+		ln -sfn "$G" "$WINEPREFIX/dosdevices/$(printf "\\x$(printf %x $((112 + I)))"):"
+		(cd "$G" && exec env -u ALSOFT_DRIVERS WINEDEBUG=${WINEDEBUG:--all} NX_ROUTE=$2 WINEDLLOVERRIDES="mscoree,mshtml,winepulse.drv,winealsa.drv,wineoss.drv=;winemenubuilder.exe=d" \
+			nice -n 19 "$WINE" "$(printf "\\x$(printf %x $((112 + I)))"):\\Zortch.exe") > "$LOG" 2>&1 &
+	else
+		rm -f "$PIPE"
+		mkfifo "$PIPE"
+		exec {fd}<>"$PIPE"
+		PF[$I]=$fd
+		FOEHN_TEST=$PIPE NX_ROUTE=$2 nice -n 19 "$FOEHN" "$G/Zortch.exe" > "$LOG" 2>&1 &
+		FP[$I]=$!
+	fi
+}
+ready() {
+	as $1
+	wait_for 'start-up complete' 90
+	result $? "player $I is up"
+	if [ -n "${WINES[$I]:-}" ]; then sleep 4; else until_world 60 'menu == 1 && page == 0 && health > 0'; fi
+}
+ask() {
+	local word=${1%% *} n i
+	n=$(grep -ac "^$word:" "$LOG")
+	echo "$1" >&${PF[$I]}
+	for ((i = 0; i < 500; i++)); do
+		[ $(grep -ac "^$word:" "$LOG") = $n ] || { grep -a "^$word:" "$LOG" | tail -1 | cut -d" " -f2-; return 0; }
+		sleep 0.02
+	done
+	return 1
+}
+until_world() {
+	local limit=$1 test=$2 i
+	[ -z "${WINES[$I]:-}" ] || { sleep 1; WORLD="not seen in Wine"; return 0; }
+	for ((i = 0; i < limit * 2; i++)); do
+		WORLD=$(ask world) || return 1
+		echo "$WORLD" | awk '{menu = $1; page = $2; game = $3; tick = $4; health = $5; map = $9; exit !('"$test"')}' && return 0
+		sleep 0.5
+	done
+	return 1
+}
+click() { xdotool mousemove_relative 1 1 sleep 0.1 mousemove $1 $2 sleep 0.1 mousedown 1 sleep 0.4 mouseup 1 sleep 0.5; }
+press() {
+	local i
+	for i in 1 2 3 4 5; do at $1 $2; until_world 3 "$3" && return 0; done
+	return 1
+}
+at() { click $((80 + $1)) $((60 + $2)); }
+shot() { import -window root -crop 640x480+80+60 +repage "$OUT/$1.png"; }
+loaded() { tail -n +${1:-1} "$G/mods/loader.log" 2>/dev/null | tr -d '\r'; }
+from() { FROM=$(($(loaded | wc -l) + 1)); }
+wait_for() {
+	local i
+	for ((i = 0; i < ${2:-30} * 5; i++)); do loaded $FROM | grep -qE "$1" && return 0; sleep 0.2; done
+	return 1
+}
+says() { wait_for "$2" ${3:-30}; result $? "$1: $2"; sleep 0.4; shot "$1"; }
+network() {
+	local k
+	as $1
+	for k in 1 2 3 4 5 6; do
+		sleep 1
+		at 572 454
+		at 304 344
+		if [ $2 = host ]; then at 125 110; else at 357 110; fi
+		at 100 134
+		[ ! -e "$G/online/told" ] || { at 100 437; return 0; }
+		at 100 437
+		at 100 437
+		at 70 25
+	done
+	result 1 "player $I finds the page Multiplayer"
+	shot lost$I
+	exit 1
+}
+routers() {
+	local i
+	node "$SITE/tests/routers/routers.mjs" "$1" > "$OUT/routers.log" 2>&1 < /dev/null & ROUTER=$!
+	for i in $(seq 50); do grep -q ready "$OUT/routers.log" && return 0; sleep 0.1; done
+	cat "$OUT/routers.log"
+	exit 1
+}
+route() { node -e '
+const s = require("node:dgram").createSocket("udp4");
+s.on("message", () => process.exit(0));
+s.send(process.argv[2], Number(process.argv[1]), "127.0.0.1");
+setTimeout(() => process.exit(1), 2000);' $((WAY + 1)) "$1" || result 1 "router takes '$1'"; }
+finish() {
+	local i
+	[ -z "${VISIT_PID:-}" ] || echo quit >&${VISIT[1]}
+	[ -z "$WUSED" ] || "${WINE%/*}/wineserver" -k
+	for i in "${!WINES[@]}"; do rm -f "$WINEPREFIX/dosdevices/$(printf "\\x$(printf %x $((112 + i)))"):"; done
+	for i in "${!FP[@]}"; do "$HERE/tools/stop" "$(basename "$FOEHN")" "${FP[$i]}"; done
+	for i in "${!WP[@]}"; do "$HERE/tools/stop" openbox "${WP[$i]}"; done
+	for i in "${!XP[@]}"; do "$HERE/tools/stop" Xvfb "${XP[$i]}"; done
+	"$HERE/tools/stop" routers.mjs "$ROUTER"
+}
+trap finish EXIT
+world() { routers "{\"stun\":$WAY,\"control\":$((WAY + 1)),\"routers\":{$1},\"computers\":{$2}}"; }
+host_now() {
+	as $1
+	from
+	at 125 110; [ -z "${2:-}" ] || at 200 154; at 140 114
+	wait_for 'online: ' 5 || at 140 114
+	wait_for 'online: Your game waits' 30 || return 1
+	sleep 0.5; at 95 164; sleep 0.5
+	CODE=$("$OUT/clip")
+}
+type_code() { at 357 110; at 370 226; xdotool type --delay 40 "$1"; sleep 0.3; }
+END='Joined a game|online: (Your two|No open|Too many|The host|nextural|Your network|The service)'
+judge() {
+	local since=$1 good=$2 name=$3 took said
+	wait_for "$END" 60
+	took=$((($(date +%s%N) - since) / 1000000))
+	said=$(loaded $FROM | grep -oE "Joined a game|online: .*" | tail -1)
+	case $good in
+		yes) [ "$said" = 'Joined a game' ] ;;
+		*) [ "$said" = 'online: Your two routers do not let the games meet.' ] ;;
+	esac
+	result $? "$name, $took ms: $said"
+}
+
+kinds() {
+	local line="\"loss\":${LOSS:-0},\"delay\":${DELAY:-20},\"jitter\":${JITTER:-5}" h g good t
+	world '"a":{"kind":"P","ip":"5.5.1.1"},"b":{"kind":"P","ip":"5.5.2.1"}' "\"host\":{\"port\":$((WAY + 10)),\"router\":\"a\",\"home\":\"192.168.1.10\",$line},\"guest\":{\"port\":$((WAY + 20)),\"router\":\"b\",\"home\":\"192.168.1.11\",$line}"
+	player 0 $((WAY + 10)),192.168.1.10
+	player 1 $((WAY + 20)),192.168.1.11
+	ready 0; ready 1
+	network 0 host
+	network 1 guest
+	for h in ${HOSTS:-F A P S}; do
+		route "kind a $h"
+		host_now 0 || { result 1 "host $h waits"; at 100 154; continue; }
+		as 1; type_code "$CODE"; at 100 437
+		for g in ${GUESTS:-F A P S}; do
+			route "kind b $g"
+			good=yes
+			case $h$g in PS|SP|SS) good=no ;; esac
+			as 1; from; t=$(date +%s%N); at 240 154
+			judge $t $good "host behind $h, guest behind $g"
+			if loaded $FROM | grep -q 'Joined a game'; then sleep 0.5; at 140 294; else at 100 437; fi
+			sleep 1
+		done
+		as 0; at 140 238; sleep 1
+	done
+}
+open() {
+	local k g t i
+	world '"a":{"kind":"P","ip":"5.5.1.1"},"b":{"kind":"P","ip":"5.5.2.1"}' "\"openhost\":{\"port\":$((WAY + 30)),\"home\":\"5.5.3.1\"},\"guest\":{\"port\":$((WAY + 20)),\"router\":\"b\",\"home\":\"192.168.1.11\"},\"openguest\":{\"port\":$((WAY + 40)),\"home\":\"5.5.4.1\"},\"host\":{\"port\":$((WAY + 10)),\"router\":\"a\",\"home\":\"192.168.1.10\"},\"brother\":{\"port\":$((WAY + 50)),\"router\":\"a\",\"home\":\"192.168.1.12\"}"
+	player 0 $((WAY + 30)),5.5.3.1
+	player 1 $((WAY + 20)),192.168.1.11
+	player 2 $((WAY + 40)),5.5.4.1
+	player 3 $((WAY + 10)),192.168.1.10
+	player 4 $((WAY + 50)),192.168.1.12
+	for i in 0 1 2 3 4; do ready $i; done
+	for i in 0 1 2 3 4; do case $i in 0|3) network $i host ;; *) network $i guest ;; esac; done
+	pair() {
+		host_now $1; result $? "$3: the host waits"
+		as $2; from; type_code "$CODE"; t=$(date +%s%N); at 120 226
+		judge $t yes "$3"
+		sleep 0.5; at 140 294; sleep 0.5
+		as $1; at 140 238; sleep 1
+	}
+	for k in F A P S; do route "kind b $k"; pair 0 1 "host without a router, guest behind $k"; done
+	pair 0 2 "nobody behind a router"
+	pair 3 4 "both behind one router"
+	for k in F A P S; do route "kind a $k"; pair 3 2 "host behind $k, guest without a router"; done
+}
+eight() {
+	local kinds=(P F A P F A P F) seen=() i r= c= t
+	for i in 0 1 2 3 4 5 6 7; do
+		r+=",\"r$i\":{\"kind\":\"${kinds[$i]}\",\"ip\":\"5.5.$i.1\"}"
+		c+=",\"c$i\":{\"port\":$((WAY + 10 + i)),\"router\":\"r$i\",\"home\":\"192.168.1.$((10 + i))\",\"loss\":${LOSS:-2},\"delay\":$((10 + 10 * i)),\"jitter\":5}"
+	done
+	world "${r#,}" "${c#,}"
+	for i in 0 1 2 3 4 5 6 7; do player $i $((WAY + 10 + i)),192.168.1.$((10 + i)); done
+	for i in 0 1 2 3 4 5 6 7; do ready $i; done
+	network 0 host; host_now 0 || { result 1 "the host waits"; exit 1; }
+	for i in 1 2 3 4 5 6 7; do network $i guest; from; type_code "$CODE"; t=$(date +%s%N); at 120 226; judge $t yes "player $i behind ${kinds[$i]}"; done
+	as 0; sleep 2; shot host-full
+	as 3; at 140 294; sleep 1; from; t=$(date +%s%N); at 240 154; judge $t yes "player 3 left and came back with one press"
+	as 0; at 100 437; at 100 437; sleep 1; click 400 268; until_world 5 'page == 6'; click 400 205
+	until_world 60 'menu == 0 && game == 0 && map == "e1m1" && tick > 200'; result $? "the host starts a map: $WORLD"
+	for i in 1 2 3 4 5 6 7; do as $i; until_world 90 'map == "e1m1" && tick > 60'; result $? "player $i comes along: $WORLD"; done
+	sleep 3
+	for i in 1 2 3 4 5 6 7; do as $i; from; seen[$i]=$FROM; done
+	route "newip r0 5.5.0.9"
+	for i in 1 2 3 4 5 6 7; do as $i; FROM=${seen[$i]}; wait_for 'Connection lost' 40 && wait_for 'Joined a game' 60; result $? "player $i comes back after the host got a new address"; shot back$i; done
+}
+troubles() {
+	world '"a":{"kind":"P","ip":"5.5.1.1"},"b":{"kind":"S","ip":"5.5.2.1"}' "\"host\":{\"port\":$((WAY + 10)),\"router\":\"a\",\"home\":\"192.168.1.10\",\"delay\":40},\"guest\":{\"port\":$((WAY + 20)),\"router\":\"b\",\"home\":\"192.168.1.11\",\"delay\":40}"
+	player 0 $((WAY + 10)),192.168.1.10
+	player 1 $((WAY + 20)),192.168.1.11
+	ready 0; ready 1
+	network 0 host
+	network 1 guest
+	as 0; at 125 110; route "stun off"; from; at 140 114; says host-without-udp 'gives no answer over UDP'
+	route "stun on"; says host-waits 'Your game waits'
+	at 95 164; sleep 0.5; CODE=$("$OUT/clip")
+	as 1; from; type_code 0000-0000-0000; at 120 226; says wrong-code 'No open game has this code'
+	at 100 184; at 370 226; xdotool type --delay 40 "$CODE"; from; at 120 226; says routers 'Your two routers'
+	from; at 100 144; says opening 'Opening the way' 10
+	at 100 154; sleep 0.5; shot cancelled
+	route "stun off"; from; at 240 154; says guest-without-udp 'gives no answer over UDP'; at 100 437
+	route "stun on"; route "kind b P"; from; at 240 154; says joined 'Joined a game'
+	from; route "cut guest 40"; says lost 'Your game tries again' 40; says back 'Joined a game' 60
+	from; route "cut guest 60"; says lost-again 'Your game tries again' 40; at 100 154; says gave-up 'You left the session'
+	from; route "cut guest 0"; at 240 154; says again 'Joined a game' 60
+	from; as 0; at 140 238; as 1; says host-left 'The host ended the session'
+	from; type_code "$CODE"; at 120 226; says closed 'No open game has this code'; at 100 437
+	host_now 0 signed; result $? "the host waits for signed-in players"
+	as 1; from; type_code "$CODE"; at 120 226; says signed-only 'signed-in players only'
+	at 357 110; at 100 68; at 320 118; xdotool type --delay 40 34744; sleep 0.5; shot port
+}
+site() {
+	local said
+	echo "$*" >&${VISIT[1]}
+	read -r -t 120 -u ${VISIT[0]} said
+	[ "${said%% *}" = ok ] || result 1 "site: $* says ${said:-nothing}"
+	SAID=${said#ok} SAID=${SAID# }
+}
+both() {
+	as 0; shot $1-host
+	as 1; shot $1-guest
+	convert "$OUT/$1-host.png" "$OUT/$1-guest.png" +append "$OUT/$1.png"
+	rm "$OUT/$1-host.png" "$OUT/$1-guest.png"
+}
+link() {
+	site who $2
+	site go /account; site press button.steam; site press "#$3"
+	site go /account/delete; site press button.get
+	site go /account/link; site shot $4-sign-in
+	site press button.steam; site press "#$3"; site shot $4-may-link
+	site press button.get; site shot $4-code
+	site read p.code
+	as $1
+	at 125 344; at 120 110
+	xdotool type --delay 60 "$SAID"
+	at 480 110; sleep 2
+	site go /account; site read .linked
+	[ -n "$SAID" ]; result $? "$2: the account page lists the game: $SAID"
+}
+to_menu() {
+	as 0
+	echo heal >&${PF[0]}
+	xdotool keydown Escape sleep 0.2 keyup Escape
+	until_world 5 'menu == 1 && page == 0'; sleep 1; shot pause
+	at 320 398; at 320 398; at 234 283
+	until_world 60 'menu == 1 && page == 0 && substr(map, 1, 4) == "menu"'; result $? "the host is back in the menu: $WORLD"
+	sleep 2
+}
+arena() {
+	as 0
+	at 100 437; at 100 437; sleep 1
+	press 320 284 'page == 6 || page == 19' || { at 100 437; press 320 284 'page == 6 || page == 19'; }
+	[ "$(echo "$WORLD" | cut -d" " -f2)" = 19 ] || press 320 144 'page == 19'
+	at 195 157
+	until_world 60 'menu == 0 && game == 0 && map == "cut11" && tick > 200'; result $? "the host starts a map: $WORLD"
+	as 1; wait_for 'map.load_end map=cut11'; result $? "the guest comes along"
+	sleep 4
+	as 0; xdotool keydown w sleep 0.7 keyup w; sleep 1
+}
+fight() {
+	local i mark quest end from
+	as 0
+	mark=$(($(wc -l < "$LOG") + 1))
+	cp "$HERE/tests/routes/$1.route" "$G/map.route"
+	echo "route $G/map.route 0" >&${PF[0]}
+	for ((i = 0; i < 400; i++)); do
+		sleep 1
+		echo heal >&${PF[0]}
+		quest=$(ask quest)
+		[ "${quest%% *}" = 0 ] || return 0
+		end=$(tail -n +$mark "$LOG" | grep -aE '^(done|stuck):' | tail -1)
+		[ -n "$end" ] || continue
+		mark=$(($(wc -l < "$LOG") + 1)) from=0
+		[[ $end =~ ^stuck:\ ([0-9]+) ]] && from=$((BASH_REMATCH[1] > 0 ? BASH_REMATCH[1] - 1 : 0))
+		[[ $(tail -1 "$G/map.route") == use* && $end =~ ^done:\ ([0-9]+) ]] && from=$((BASH_REMATCH[1] - 2))
+		echo "route $G/map.route $from" >&${PF[0]}
+	done
+	return 1
+}
+pages() { as $1; at 572 454; at 304 344; }
+two_with_a_browser() {
+	MOD=$HERE/../tests/accept/mods/title_art
+	coproc VISIT { SCRATCH=$OUT exec node "$SITE/tests/visit.mjs" "$URL" "$OUT"; }
+	read -r -t 60 -u ${VISIT[0]} SAID && [ "$SAID" = ready ] || { result 1 "Chrome is up"; exit 1; }
+	world '"a":{"kind":"P","ip":"5.5.1.1"},"b":{"kind":"P","ip":"5.5.2.1"}' "\"host\":{\"port\":$((WAY + 10)),\"router\":\"a\",\"home\":\"192.168.1.10\",\"delay\":25,\"jitter\":5},\"guest\":{\"port\":$((WAY + 20)),\"router\":\"b\",\"home\":\"10.0.0.5\",\"delay\":25,\"jitter\":5}"
+	player 0 $((WAY + 10)),192.168.1.10
+	player 1 $((WAY + 20)),10.0.0.5
+	ready 0; ready 1
+}
+names() {
+	two_with_a_browser
+	network 0 host; network 1 guest
+	link 0 olive p1 02; link 1 twin p8 03
+	both 04-linked
+	as 0; at 80 437
+	mkdir -p "$G/online"
+	echo "1766620800 00112233445566778899aabbccddeeff Olive The Dog" > "$G/online/players.txt"
+	host_now 0; result $? "the host waits: $CODE"
+	as 1; at 80 437; from; type_code "$CODE"; at 120 226
+	wait_for 'Joined a game' 30; result $? "somebody of the same name is in"
+	sleep 5; both 07-joined
+	[ $(grep -c "Olive The Dog" "$OUT/p0/online/players.txt") = 2 ]; result $? "the host keeps both: $(cut -d" " -f2- "$OUT/p0/online/players.txt" | cut -c1-4,33- | tr "\n" ";")"
+	as 1; from; arena; both 08-names
+}
+whole() {
+	local i before
+	two_with_a_browser
+	site who olive; site go /; site shot 01-site
+	network 0 host; network 1 guest
+	link 0 olive p1 02; link 1 juniper p7 03
+	both 04-linked
+	site who olive; site press 'form[action="/account/records"] button'; site show 'form[action="/account/records"]'; site shot 05-records-on
+	as 0; at 80 437; at 125 344; sleep 2; shot 05-records-in-game
+
+	as 0; at 80 437; host_now 0; result $? "the host waits: $CODE"
+	at 250 164; sleep 0.5
+	site who juniper
+	LINK=$("$OUT/clip"); site go "/join${LINK#*/join}"; site shot 06-join-link; site read '#code .code'
+	[ "$SAID" = "$CODE" ]; result $? "the page behind the link shows the code: $LINK"
+	as 1; at 80 437; from; type_code "$SAID"; at 120 226
+	wait_for 'Joined a game' 30; result $? "the guest is in, without a forwarded port"
+	sleep 1; both 07-joined
+	as 1; from; arena; both 08-names
+	as 0; from; as 1; from
+	fight cut11; result $? "the host kills the boss: end of the map"
+	sleep 3; both 09-end-of-map
+	as 0
+	for i in 1 2 3 4 5 6; do click 400 300; until_world 10 'menu == 0 && game == 0 && health > 0 && tick > 90 && map == "cut12"' && break; done
+	[ "${WORLD##* }" = cut12 ]; result $? "the next map: $WORLD"
+	as 1; wait_for 'map.load_end map=cut12'; result $? "the guest is in the next map too"
+	sleep 3; both 10-next-map
+	site who olive
+	for ((i = 0; i < 100; i++)); do echo heal >&${PF[0]}; site go /account; site read .pairs; [ -z "$SAID" ] || break; sleep 5; done
+	[ -n "$SAID" ]; result $? "the profile has a record: $SAID"
+	site show .pairs; site shot 11-record
+	site who juniper; site go /account; site read .pairs; [ -z "$SAID" ]; result $? "nothing is kept for the player with records off"
+	fight cut12; result $? "the host reaches the exit of the second map"
+	as 1; xdotool keydown Escape sleep 0.2 keyup Escape; sleep 1; pages 1; at 140 294; sleep 1; both 12-left
+	to_menu; pages 0; at 140 238; sleep 1
+
+	site who olive; site go /account; site press 'form[action="/account/end"] button'; site read .linked; [ -z "$SAID" ]; result $? "the link is ended on the account page"
+	site show 'a[href="/account/link"]'; site shot 13-link-ended
+	as 0; at 125 344; sleep 3
+	as 1; at 125 344; at 125 258; at 80 126; sleep 2; both 14-accounts-after
+	[ ! -s "$OUT/p0/online/token" ] && [ ! -s "$OUT/p1/online/token" ]; result $? "both games have forgotten their accounts"
+	as 0; at 80 437; as 1; at 80 437
+
+	host_now 0; result $? "without an account the host waits: $CODE"
+	as 1; from; type_code "$CODE"; at 120 226; wait_for 'Joined a game' 30; result $? "without an account the guest is in"
+	sleep 1; both 15-joined-unsigned
+	as 1; from; arena; both 16-names-unsigned
+	as 1; xdotool keydown Escape sleep 0.2 keyup Escape; sleep 1; pages 1; at 140 294; sleep 1
+	to_menu; pages 0; at 140 238; sleep 1
+
+	route "kind b S"
+	host_now 0; result $? "the host waits behind P: $CODE"
+	as 1; from; type_code "$CODE"; at 120 226
+	wait_for 'online: Your two routers do not let the games meet' 60; result $? "the guest behind S reads why it cannot join"
+	sleep 1; both 17-no-way
+}
+"$PART"
+exit $((FAILED > 0))

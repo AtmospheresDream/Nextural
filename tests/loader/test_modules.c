@@ -156,3 +156,4 @@ const nx_module nx_mod_luau = {"luau", luau_binds, 5, luau_init, NULL, NULL};
 const nx_module nx_mod_gamedata = {"gamedata", NULL, 0, NULL, NULL, NULL};
 const nx_module nx_mod_filter = {"filter", NULL, 0, NULL, NULL, NULL};
 const nx_module nx_mod_net = {"net", NULL, 0, NULL, NULL, NULL};
+const nx_module nx_mod_online = {"online", NULL, 0, NULL, NULL, NULL};

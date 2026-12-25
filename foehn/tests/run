@@ -99,6 +99,61 @@ if grep -q landlock /sys/kernel/security/lsm; then
 	*) echo "FAIL: a thread with a filter of its own is not noticed: $seen"; exit 1 ;;
 	esac
 fi
+mkdir build/box/get
+cp build/load.exe build/get.dll build/box/get/
+GET_CASE=none expect 42 build/foehn build/box/get/load.exe get.dll 2> build/box/get/none.txt
+build/server > build/box/get/port &
+printf secret > build/curl-secret.txt
+TLS=0
+if command -v openssl setpriv > build/box/get/tools.txt; then
+	openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout build/box/get/key.pem -out build/box/get/cert.pem 2> build/box/get/openssl.txt
+	setpriv --pdeathsig KILL openssl s_server -accept 127.0.0.1:0 -cert build/box/get/cert.pem -key build/box/get/key.pem -www > build/box/get/tls.txt 2>&1 &
+	for i in 1 2 3 4 5 6 7 8 9; do
+		TLS=$(sed -n 's/^ACCEPT .*:\([0-9]*\)$/\1/p' build/box/get/tls.txt)
+		[ -z "$TLS" ] || break
+		sleep 0.2
+	done
+fi
+[ "${TLS:-0}" != 0 ] || echo "skipped a self-made certificate: needs openssl and setpriv"
+export GET_PORT=$(cat build/box/get/port)
+build/fetch "$GET_PORT" "$PWD/build/curl" "${TLS:-0}"
+GET_CASE=get expect 42 build/foehn-get build/box/get/load.exe get.dll 2> build/box/get/get.txt || { cat build/box/get/get.txt; exit 1; }
+start_waiting() {
+	GET_CASE=wait "$1" build/box/get/load.exe get.dll 2> build/box/get/wait.txt &
+	RUNS=$!
+	for i in 1 2 3 4 5 6 7 8 9; do
+		grep -q waiting build/box/get/wait.txt && break
+		sleep 0.2
+	done
+	grep -E '^(NoNewPrivs|Seccomp|Seccomp_filters|Cap.*):' /proc/$RUNS/status > "$2"
+	ls /proc/$RUNS/fd | wc -l > "$2.files"
+}
+end_waiting() {
+	[ "$RUNS" -gt 1 ] && [ "$(ps -o ppid= -p "$RUNS" | xargs)" = $$ ] && kill -9 "$RUNS"
+	wait "$RUNS" 2> build/box/get/ended.txt || :
+}
+helpers() { ps -o $1= -o comm= --ppid "$RUNS" | grep -v 'foehn-output$' | awk '{print $1}' | sort | xargs; }
+start_waiting build/foehn build/box/get/alone
+[ -z "$(helpers pid)" ] || { echo "FAIL: Foehn without a key starts a helper"; exit 1; }
+end_waiting
+start_waiting build/foehn-get build/box/get/helped
+HELPER=$(helpers pid)
+[ "$(ps -o comm= -p "$HELPER")" = foehn-fetch ] && CURL=$(ps -o pid= --ppid "$HELPER" | xargs) && [ -n "$CURL" ] || { echo "FAIL: no helper with its curl beside the game"; exit 1; }
+end_waiting
+sleep 0.3
+[ -z "$(ps -o pid= -p "$HELPER,$CURL")" ] || { echo "FAIL: the helper or curl goes on after the game was killed"; exit 1; }
+cmp build/box/get/alone build/box/get/helped && [ "$(cat build/box/get/helped.files)" -eq $(($(cat build/box/get/alone.files) + 1)) ] || { echo "FAIL: the game has other rights when the helper runs"; exit 1; }
+export ONLINE_HOST=127.0.0.1
+start_waiting build/foehn-get build/box/get/online
+HELPERS=$(helpers pid)
+[ "$(helpers comm)" = "foehn-call foehn-call foehn-call foehn-fetch" ] || { echo "FAIL: not one helper for Get mods and three for online play"; exit 1; }
+end_waiting
+unset ONLINE_HOST
+sleep 0.3
+for HELPER in $HELPERS; do
+	[ -z "$(ps -o pid= -p "$HELPER")" ] || { echo "FAIL: a helper of online play goes on after the game was killed"; exit 1; }
+done
+cmp build/box/get/alone build/box/get/online && [ "$(cat build/box/get/online.files)" -eq $(($(cat build/box/get/alone.files) + 4)) ] || { echo "FAIL: the game has other rights when the helpers of online play run"; exit 1; }
 mkdir build/box/bad
 build/damage build/part.dll build/box/bad
 cp build/load.exe build/box/bad/

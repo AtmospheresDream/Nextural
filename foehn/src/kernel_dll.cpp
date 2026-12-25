@@ -16,13 +16,14 @@
 #include <sys/random.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
 static const uint64_t EPOCH_1601 = 116444736000000000ull;
 static const DWORD INFINITE = 0xFFFFFFFF, CP_UTF8 = 65001, NO_ATTRIBUTES = 0xFFFFFFFF;
-enum { ACCESS_DENIED = 5, INVALID_PARAMETER = 87, FILE_EXISTS = 80, SMALL_BUFFER = 122, NO_ENVVAR = 203, INVALID_ADDRESS = 487,
+enum { ACCESS_DENIED = 5, INVALID_PARAMETER = 87, FILE_EXISTS = 80, LOCK_VIOLATION = 33, ALREADY_EXISTS = 183, SMALL_BUFFER = 122, NO_ENVVAR = 203, INVALID_ADDRESS = 487,
 	BAD_UNICODE = 1113, TIMED_OUT = 1460 };
 
 static int refuse(DWORD error)
@@ -161,7 +162,7 @@ static int done(int bad) { return bad ? fail(), 0 : 1; }
 
 static int fd_of(HANDLE h) { return (uintptr_t)h - FILE_HANDLES < 0x10000 ? (int)((uintptr_t)h - FILE_HANDLES) : -1; }
 
-static HANDLE open_file(const Path &path, DWORD access, DWORD shared, DWORD how, DWORD flags)
+static HANDLE open_file(const Path &path, DWORD access, DWORD shared, const void *rights, DWORD how, DWORD flags)
 {
 	static const int create[] = {0, O_CREAT | O_EXCL, O_CREAT | O_TRUNC, 0, O_CREAT, O_TRUNC};
 	if (how < 1 || how > 5) return refuse(INVALID_PARAMETER), INVALID_HANDLE;
@@ -170,7 +171,7 @@ static HANDLE open_file(const Path &path, DWORD access, DWORD shared, DWORD how,
 	int mode = (w || append ? r ? O_RDWR : O_WRONLY : r || create[how] ? O_RDONLY : O_PATH) | create[how];
 	if (append) mode |= O_APPEND;
 	if (flags & 0x00200000) mode |= O_NOFOLLOW;
-	int fd = open_shared(path.s, mode, mode & O_CREAT ? 0644 : 0, w || append, r || w || append ? shared : 2);
+	int fd = open_shared(path.s, mode, mode & O_CREAT ? rights ? 0600 : 0644 : 0, w || append, r || w || append ? shared : 2);
 	struct stat64 st;
 	if (fd >= 0 && !(flags & 0x02000000) && !fstat64(fd, &st) && S_ISDIR(st.st_mode)) {
 		close(fd);
@@ -186,8 +187,8 @@ static HANDLE open_file(const Path &path, DWORD access, DWORD shared, DWORD how,
 	return INVALID_HANDLE;
 }
 
-static HANDLE API CreateFileA(const char *name, DWORD access, DWORD shared, void *, DWORD how, DWORD flags, HANDLE) { return open_file(name, access, shared, how, flags); }
-static HANDLE API CreateFileW(const uint16_t *name, DWORD access, DWORD shared, void *, DWORD how, DWORD flags, HANDLE) { return open_file(name, access, shared, how, flags); }
+static HANDLE API CreateFileA(const char *name, DWORD access, DWORD shared, void *rights, DWORD how, DWORD flags, HANDLE) { return open_file(name, access, shared, rights, how, flags); }
+static HANDLE API CreateFileW(const uint16_t *name, DWORD access, DWORD shared, void *rights, DWORD how, DWORD flags, HANDLE) { return open_file(name, access, shared, rights, how, flags); }
 
 struct FileTime {
 	uint32_t low, high;
@@ -207,7 +208,7 @@ static DWORD attributes(const struct stat64 &st, bool link_to_dir)
 	return a ? a : 0x80;
 }
 
-static bool stat_beneath(const char *path, int flags, struct stat64 *st)
+bool stat_beneath(const char *path, int flags, struct stat64 *st)
 {
 	int fd = open_beneath(path, O_PATH | flags);
 	if (fd < 0) return false;
@@ -317,6 +318,40 @@ static int API SetFilePointerEx(HANDLE h, int64_t to, int64_t *now, DWORD whence
 	return 1;
 }
 
+struct Overlapped {
+	DWORD status, count, low, high;
+	HANDLE event;
+};
+
+static int lock(HANDLE h, short kind, bool wait, const Overlapped *at, uint64_t n)
+{
+	struct flock l = {};
+	l.l_type = kind;
+	l.l_start = (uint64_t)at->high << 32 | at->low;
+	l.l_len = n > (uint64_t)INT64_MAX - l.l_start ? 0 : n;
+	int bad;
+	do bad = fcntl(fd_of(h), wait ? F_OFD_SETLKW : F_OFD_SETLK, &l);
+	while (bad && errno == EINTR);
+	return bad && (errno == EAGAIN || errno == EACCES) ? refuse(LOCK_VIOLATION) : done(bad);
+}
+
+static int API LockFileEx(HANDLE h, DWORD flags, DWORD, DWORD low, DWORD high, const Overlapped *at) { return lock(h, flags & 2 ? F_WRLCK : F_RDLCK, !(flags & 1), at, (uint64_t)high << 32 | low); }
+static int API UnlockFileEx(HANDLE h, DWORD, DWORD low, DWORD high, const Overlapped *at) { return lock(h, F_UNLCK, false, at, (uint64_t)high << 32 | low); }
+
+static int API GetDiskFreeSpaceExW(const uint16_t *name, uint64_t *mine, uint64_t *all, uint64_t *unused)
+{
+	struct statvfs v;
+	Path p(name ? Narrow(name).s : ".");
+	int fd = p.ok ? open_beneath(p.s, O_PATH) : -1, bad = fd < 0 || fstatvfs(fd, &v);
+	if (bad && p.ok) fail();
+	if (fd >= 0) close(fd);
+	if (bad) return 0;
+	if (mine) *mine = (uint64_t)v.f_bavail * v.f_frsize;
+	if (all) *all = (uint64_t)v.f_blocks * v.f_frsize;
+	if (unused) *unused = (uint64_t)v.f_bfree * v.f_frsize;
+	return 1;
+}
+
 static DWORD give(const char *s, uint16_t *out, DWORD room)
 {
 	uint16_t wide[PATH_MAX + 8];
@@ -363,8 +398,16 @@ static int API CreateDirectoryW(const uint16_t *name, void *)
 
 static int move(const Path &from, const Path &to, DWORD flags)
 {
+	enum { KEEP_TARGET = 1 };
 	Parent a(from), b(to);
-	return a.fd < 0 || b.fd < 0 ? 0 : done(in_use(from.s) || in_use(to.s) || syscall(SYS_renameat2, a.fd, a.base, b.fd, b.base, flags & 1 ? 0 : 1));
+	if (a.fd < 0 || b.fd < 0) return 0;
+	if (in_use(from.s) || in_use(to.s)) return done(1);
+	int how = flags & 1 ? 0 : KEEP_TARGET, bad = syscall(SYS_renameat2, a.fd, a.base, b.fd, b.base, how);
+	if (bad && errno == EINVAL && how) {
+		if (!faccessat(b.fd, b.base, F_OK, AT_SYMLINK_NOFOLLOW)) return refuse(ALREADY_EXISTS);
+		bad = syscall(SYS_renameat2, a.fd, a.base, b.fd, b.base, 0);
+	}
+	return done(bad);
 }
 
 static int API MoveFileExA(const char *from, const char *to, DWORD flags) { return to ? move(from, to, flags) : refuse(INVALID_PARAMETER); }
@@ -391,7 +434,7 @@ static void convert(const FindA &a, FindW *w)
 static HANDLE API FindFirstFileExW(const uint16_t *spec, int, FindW *out, int, void *, DWORD)
 {
 	FindA a;
-	HANDLE h = OTHER(FindFirstFileA, HANDLE, const char *, FindA *)(Narrow(spec).s, &a);
+	HANDLE h = find_first(Narrow(spec).s, &a, true);
 	if (h != INVALID_HANDLE) convert(a, out);
 	return h;
 }
@@ -778,7 +821,7 @@ const Export kernel_dll_exports[] = {
 	FN(CreateFileA), FN(CreateFileW), FN(GetFileAttributesA), FN(GetFileAttributesW), FN(GetFileAttributesExW),
 	FN(GetFileInformationByHandle), FN(GetFileInformationByHandleEx), FN(GetFileSize), FN(GetFileSizeEx), FN(GetFileTime), FN(SetFilePointerEx),
 	FN(GetFinalPathNameByHandleW), FN(GetCurrentDirectoryW), FN(CreateDirectoryW), FN(RemoveDirectoryW), FN(DeleteFileW),
-	FN(MoveFileExA), FN(MoveFileExW), FN(FindFirstFileW), FN(FindFirstFileExW), FN(FindNextFileW),
+	FN(MoveFileExA), FN(MoveFileExW), FN(LockFileEx), FN(UnlockFileEx), FN(GetDiskFreeSpaceExW), FN(FindFirstFileW), FN(FindFirstFileExW), FN(FindNextFileW),
 	FN(NtReadFile), FN(NtWriteFile), FN(RtlNtStatusToDosError),
 	FN(CreateEventW), FN(GetTickCount64), FN(GetThreadTimes), FN(QueryPerformanceCounter), FN(QueryPerformanceFrequency), FN(GetSystemTimePreciseAsFileTime), FN(GetSystemInfo),
 	FN(VirtualQuery), FN(VirtualProtect),

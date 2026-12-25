@@ -34,6 +34,37 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## ed25519-compact
+
+- Folder: `third_party/ed25519-compact/` (the sources are unchanged; `Cargo.toml` leaves out the optional crates that Nextural does not use)
+- Upstream: https://github.com/jedisct1/rust-ed25519-compact, version `2.6.0` from crates.io, commit `c0acfdb30b0a5586232b9ed9555498a3b115d48c`, SHA-256 of the package `1454db4f2edb7f0e8fe0c5b375b0c978fc63244cc9f010d160e417eb10139aa8`
+- Used by: `rust/src/get/`, which checks the signature of the mod list, linked statically into the loader DLL
+- Licence: MIT. The upstream file is `third_party/ed25519-compact/LICENSE`.
+
+```
+MIT License
+
+Copyright (c) 2020-2026 Frank Denis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Rust crates in the modding tools
 
 `nextural-mcp` and `nxmap` link these crates statically. They are fetched by Cargo, not kept in this repository, and no part of the loader uses them. Each is used under the MIT licence, whose permission text is the one quoted above for Luau.

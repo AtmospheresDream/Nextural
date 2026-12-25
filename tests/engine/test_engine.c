@@ -20,7 +20,7 @@ static unsigned ev_count[NX_EV_COUNT], ntriggers, forbidden_reads, locks, by_id_
 static uint32_t trigger_args[2];
 static char message_text[256];
 static uint32_t drawn[14];
-static float rgba[4];
+static float rgba[4], moved[2];
 static int cancel, free_on_spawn, replace_on_secret, malformed_create;
 static nx_luau_event last;
 static nx_game_api api;
@@ -204,11 +204,12 @@ static void note_use(const nx_used *u)
 
 static int pickup_kind(const char *kind) { return !strcmp(kind, "HealthPickup"); }
 
-int engine_rect_begin(const float color[4])
+int engine_rect_begin(const float color[4], const float shift[2])
 {
     assert(nx_main_thread() && !ngl);
     ++ngl;
     memcpy(rgba, color, sizeof rgba);
+    memcpy(moved, shift, sizeof moved);
     return 1;
 }
 
@@ -750,8 +751,8 @@ static void world_ui(void)
     assert(ntext == 1 && drawn[0] == 280 && drawn[1] == 240 && drawn[9] == 24);
     assert(as_float(drawn[11]) == 1 && as_float(drawn[12]) == 0);
     api.ui_rect(NULL, 0, 0.5f, 1, 0.2f, 0xff0080ff);
-    assert(nrect == 1 && ngl == 0 && fabs(as_float(drawn[0]) + 80.6) < 0.001);
-    assert(as_float(drawn[1]) == 240 && rgba[0] == 1 && rgba[1] == 0);
+    assert(nrect == 1 && ngl == 0 && as_float(drawn[0]) == -81 && fabs(moved[0] - 0.4) < 0.001);
+    assert(as_float(drawn[1]) == 240 && moved[1] == 0 && rgba[0] == 1 && rgba[1] == 0);
     word(nx_addr_of("ui.screen") + 4, 0);
     api.ui_rect(NULL, 0, 0, 1, 1, 0);
     assert(nrect == 1);

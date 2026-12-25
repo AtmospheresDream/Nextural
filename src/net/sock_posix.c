@@ -128,6 +128,35 @@ int nx_net_random(void *buf, size_t len)
     return 0;
 }
 
+struct nxn_lock {
+    pthread_mutex_t m;
+};
+
+nxn_lock *nxn_lock_new(void)
+{
+    nxn_lock *l = (nxn_lock *)calloc(1, sizeof *l);
+    if (l)
+        pthread_mutex_init(&l->m, NULL);
+    return l;
+}
+
+void nxn_lock_free(nxn_lock *l)
+{
+    if (l)
+        pthread_mutex_destroy(&l->m);
+    free(l);
+}
+
+void nxn_lock_take(nxn_lock *l)
+{
+    pthread_mutex_lock(&l->m);
+}
+
+void nxn_lock_drop(nxn_lock *l)
+{
+    pthread_mutex_unlock(&l->m);
+}
+
 struct nxn_worker {
     pthread_t thread;
     pthread_mutex_t lock;
