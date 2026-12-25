@@ -463,11 +463,13 @@ static void test_binds(void)
     CHECK(nx_bind_allowed(NX_MODE_MENU_ONLY, "menu.frame"));
     CHECK(nx_bind_allowed(NX_MODE_MENU_ONLY, "save.path"));
     CHECK(nx_bind_allowed(NX_MODE_MENU_ONLY, "save.written"));
+    CHECK(nx_bind_allowed(NX_MODE_MENU_ONLY, "input.text"));
     CHECK(!nx_bind_allowed(NX_MODE_MENU_ONLY, "save.loaded"));
     CHECK(!nx_bind_allowed(NX_MODE_VANILLA, "save.written"));
     CHECK(!nx_bind_allowed(NX_MODE_MENU_ONLY, "frame.menu_tick"));
     CHECK(!nx_bind_allowed(NX_MODE_MENU_ONLY, "menux.frame"));
     CHECK(!nx_bind_allowed(NX_MODE_VANILLA, "menu.frame"));
+    CHECK(!nx_bind_allowed(NX_MODE_VANILLA, "input.text"));
 }
 
 static void test_calls(void)

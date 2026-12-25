@@ -92,7 +92,7 @@ static void refuse_what_nobody_needs(Calls &c)
 
 static void refuse_calls()
 {
-	enum { OLD_SOCKET = 1, OLD_PAIR = 8 };
+	enum { OLD_SOCKET = 1, OLD_LISTEN = 4, OLD_PAIR = 8 };
 	static const unsigned signals[] = {SYS_kill, SYS_tgkill, SYS_rt_sigqueueinfo, SYS_rt_tgsigqueueinfo};
 	static const uint8_t families[] = {AF_UNIX, AF_INET, AF_INET6, AF_NETLINK};
 	Calls c(AUDIT_ARCH_I386, Calls::MISSING);
@@ -102,7 +102,9 @@ static void refuse_calls()
 	c.on_socket(SYS_socket, families, sizeof families);
 	c.on_socket(SYS_socketpair, families, 1);
 	c.on_argument(SYS_socketcall, 0, BPF_JEQ, OLD_SOCKET, c.NO);
+	c.on_argument(SYS_socketcall, 0, BPF_JEQ, OLD_LISTEN, c.NO);
 	c.on_argument(SYS_socketcall, 0, BPF_JEQ, OLD_PAIR, c.NO);
+	c.on(SYS_listen, c.NO);
 	c.on_argument(SYS_clone, 0, BPF_JSET, CLONE_THREAD, c.YES);
 	c.on(SYS_clone, c.NO);
 	for (unsigned call : signals) {

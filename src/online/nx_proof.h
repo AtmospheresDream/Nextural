@@ -22,6 +22,9 @@ int nx_proof_check(const uint8_t proof[NX_PROOF_LEN], const uint8_t bind[NX_BIND
 int nx_link_linked(void);
 int nx_link_token(uint8_t token[NX_TOKEN_LEN]);
 int nx_link_begin(const char *code);
+void nx_link_sign_in(void);
+void nx_link_sign_in_stop(void);
+const char *nx_link_address(void);
 void nx_link_end(void);
 void nx_link_poll(void);
 const char *nx_link_line(void);

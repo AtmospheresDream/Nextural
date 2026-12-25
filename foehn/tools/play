@@ -23,12 +23,13 @@ keep_safe() {
 		case $entry in
 		/*) case $(realpath -m -- "$entry")/ in "$FOLDER"/* | "$TEMP"/*) continue ;; esac ;;
 		*/* | '') continue ;;
-		*) [ "$1" != LD_LIBRARY_PATH ] || continue ;;
+		*) case $1 in LD_LIBRARY_PATH | PATH) continue ;; esac ;;
 		esac
 		kept=$kept${kept:+:}$entry
 	done < <(printf '%s\n' "${!1}" | tr "$2" '\n\n')
 	export "$1=$kept"
 }
+keep_safe PATH ':'
 [ -z "${LD_LIBRARY_PATH:-}" ] || keep_safe LD_LIBRARY_PATH ':;'
 [ -z "${LD_PRELOAD:-}" ] || keep_safe LD_PRELOAD ': '
 [ -z "${LD_AUDIT:-}" ] || keep_safe LD_AUDIT ':'

@@ -117,6 +117,7 @@ fi
 [ "${TLS:-0}" != 0 ] || echo "skipped a self-made certificate: needs openssl and setpriv"
 export GET_PORT=$(cat build/box/get/port)
 build/fetch "$GET_PORT" "$PWD/build/curl" "${TLS:-0}"
+GET_PORT=1 ONLINE_HOST=127.0.0.1 SIGN_OPENER=$PWD/build/opener OPENER_TOLD=$PWD/build/box/get/opened.txt expect 0 build/signin "$PWD/build/box/get/opened.txt"
 GET_CASE=get expect 42 build/foehn-get build/box/get/load.exe get.dll 2> build/box/get/get.txt || { cat build/box/get/get.txt; exit 1; }
 start_waiting() {
 	GET_CASE=wait "$1" build/box/get/load.exe get.dll 2> build/box/get/wait.txt &
@@ -146,14 +147,14 @@ cmp build/box/get/alone build/box/get/helped && [ "$(cat build/box/get/helped.fi
 export ONLINE_HOST=127.0.0.1
 start_waiting build/foehn-get build/box/get/online
 HELPERS=$(helpers pid)
-[ "$(helpers comm)" = "foehn-call foehn-call foehn-call foehn-fetch" ] || { echo "FAIL: not one helper for Get mods and three for online play"; exit 1; }
+[ "$(helpers comm)" = "foehn-call foehn-call foehn-call foehn-fetch foehn-signin" ] || { echo "FAIL: not one helper for Get mods, three for online play and one for the sign-in"; exit 1; }
 end_waiting
 unset ONLINE_HOST
 sleep 0.3
 for HELPER in $HELPERS; do
 	[ -z "$(ps -o pid= -p "$HELPER")" ] || { echo "FAIL: a helper of online play goes on after the game was killed"; exit 1; }
 done
-cmp build/box/get/alone build/box/get/online && [ "$(cat build/box/get/online.files)" -eq $(($(cat build/box/get/alone.files) + 4)) ] || { echo "FAIL: the game has other rights when the helpers of online play run"; exit 1; }
+cmp build/box/get/alone build/box/get/online && [ "$(cat build/box/get/online.files)" -eq $(($(cat build/box/get/alone.files) + 5)) ] || { echo "FAIL: the game has other rights when the helpers of online play run"; exit 1; }
 mkdir build/box/bad
 build/damage build/part.dll build/box/bad
 cp build/load.exe build/box/bad/
@@ -215,14 +216,16 @@ for lacks in stdio.h SDL.h gl.h; do
 	[ "$(grep -c 'It needs' build/play/log)" = 1 ] && grep -q "It needs.* $want " build/play/log || { echo "FAIL: play does not say that $want is missing"; cat build/play/log; exit 1; }
 done
 
-printf '#!/bin/sh\nprintf "%%s\\n" "folders $LD_LIBRARY_PATH" "loads $LD_PRELOAD"\n' > build/play/bin/foehn
+printf '#!/bin/sh\nprintf "%%s\\n" "folders $LD_LIBRARY_PATH" "loads $LD_PRELOAD" "programs $PATH"\n' > build/play/bin/foehn
 chmod +x build/play/bin/foehn
 mkdir -p build/play/other
 inside=$PWD/build/play/game
-(cd build/play/game && LDCONFIG=../bin/ldconfig XDG_STATE_HOME=../state LD_LIBRARY_PATH="/usr/lib::.:copy:$inside/copy:/tmp/x;/opt/a b:../other:" LD_PRELOAD="./hook.so libnone.so copy/hook.so $inside/hook.so /opt/none.so" ../tools/play .) 2> build/play/log ||
+(cd build/play/game && LDCONFIG=../bin/ldconfig XDG_STATE_HOME=../state PATH="$inside:.::copy:/tmp:$PATH" LD_LIBRARY_PATH="/usr/lib::.:copy:$inside/copy:/tmp/x;/opt/a b:../other:" LD_PRELOAD="./hook.so libnone.so copy/hook.so $inside/hook.so /opt/none.so" ../tools/play .) 2> build/play/log ||
 	{ echo "FAIL: play does not start with unsafe library folders"; cat build/play/log; exit 1; }
 grep -qxF 'folders /usr/lib:/opt/a b' build/play/state/foehn/last.log && grep -qxF 'loads libnone.so:/opt/none.so' build/play/state/foehn/last.log ||
 	{ echo "FAIL: play passes on folders from which the game could load its own libraries"; cat build/play/state/foehn/last.log; exit 1; }
+! grep '^programs ' build/play/state/foehn/last.log | tr ' ' : | grep -qE "::|:(\.|copy|/tmp|$inside)(:|\$)" ||
+	{ echo "FAIL: play passes on folders in which the browser could find programs of the game"; cat build/play/state/foehn/last.log; exit 1; }
 
 if [ -n "$GAME" ] && [ -f build/runtime.exe ]; then
 	rm -rf build/runtime

@@ -1,5 +1,6 @@
 #include "nx_call.h"
 #include "nx_proof.h"
+#include "nx_signin.h"
 #include "nx_sha256.h"
 #include "vectors.h"
 
@@ -64,6 +65,25 @@ int nx_call_look(nx_call_lane lane, uint8_t answer[NX_CALL_ANSWER_MAX], size_t *
     *len = net.answer_len;
     return net.status;
 }
+
+static struct {
+    int broken, starts, stops, state;
+    const char *text;
+} sign;
+
+int nx_sign_start(void)
+{
+    ++sign.starts;
+    return !sign.broken;
+}
+
+int nx_sign_look(char text[NX_SIGN_TEXT])
+{
+    strcpy(text, sign.text);
+    return sign.state;
+}
+
+void nx_sign_stop(void) { ++sign.stops; }
 
 static void person(const char *name, int records)
 {
@@ -291,6 +311,50 @@ static void endings(void)
     CHECK(says("curl") && !nx_link_linked());
 }
 
+static void signing_in(void)
+{
+    static const char at[] = "https://nextural.dev/account/link?port=40000&state=0";
+    CHECK(!nx_link_address());
+    sign.broken = 1;
+    nx_link_sign_in();
+    CHECK(says("Type a code") && !nx_link_address());
+    sign.broken = 0;
+    for (int late = 0; late < 2; ++late) {
+        nx_link_sign_in();
+        CHECK(!strcmp(nx_link_address(), "") && !strcmp(nx_link_line(), ""));
+        sign.state = NX_SIGN_WAITING;
+        sign.text = at;
+        nx_link_poll();
+        CHECK(!strcmp(nx_link_address(), at) && !net.kind);
+        nx_link_sign_in();
+        sign.state = late ? NX_SIGN_LATE : NX_SIGN_FAILED;
+        nx_link_poll();
+        CHECK(!nx_link_address() && says(late ? "Ten minutes" : "Type a code") && !net.kind);
+    }
+    CHECK(sign.starts == 3 && !sign.stops);
+
+    sign.state = NX_SIGN_WAITING;
+    nx_link_sign_in();
+    CHECK(!nx_link_begin("K7QM") && nx_link_address() && nx_link_begin("k7qm-2xra") && !nx_link_address() && sign.stops == 1);
+    nx_link_sign_in();
+    CHECK(sign.starts == 4 && answered(NX_CALL_LINK, 404, 0));
+
+    nx_link_sign_in();
+    nx_link_sign_in_stop();
+    nx_link_sign_in_stop();
+    CHECK(sign.starts == 5 && sign.stops == 2 && !nx_link_address());
+
+    nx_link_sign_in();
+    sign.state = NX_SIGN_CODE;
+    sign.text = "K7QM2XRA";
+    person("Olive", 0);
+    CHECK(answered(NX_CALL_LINK, 200, 42) && !memcmp(net.body, "K7QM2XRA", 8) && nx_link_linked() && says("is linked"));
+    nx_link_sign_in();
+    CHECK(sign.starts == 6 && !nx_link_address() && !strcmp(nx_link_mark(), "2XRA"));
+    nx_link_end();
+    CHECK(answered(NX_CALL_END, 204, 0) && !nx_link_linked());
+}
+
 int main(void)
 {
     proofs();
@@ -298,6 +362,8 @@ int main(void)
     linking();
     records();
     endings();
+    net.tool = 1;
+    signing_in();
     printf("%s\n", failed ? "FAILED" : "statements, linking and records are right");
     return failed != 0;
 }

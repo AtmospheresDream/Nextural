@@ -1,6 +1,7 @@
 extern const char *get_host, *get_curl;
 extern int get_port, get_secure;
-extern const char *online_host, *online_stun;
+extern const char *online_host, *online_stun, *sign_opener;
+#define NX_SIGN_OPENER sign_opener
 #define NX_GET_HOST get_host
 #define NX_GET_PORT get_port
 #define NX_GET_SECURE get_secure

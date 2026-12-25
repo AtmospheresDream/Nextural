@@ -159,7 +159,8 @@ int nx_bind_allowed(nx_mode mode, const char *id)
     if (mode == NX_MODE_MODDED)
         return 1;
     if (mode == NX_MODE_MENU_ONLY)
-        return !strncmp(id, "menu.", 5) || !strcmp(id, "save.path") || !strcmp(id, "save.written");
+        return !strncmp(id, "menu.", 5) || !strcmp(id, "input.text") ||
+               !strcmp(id, "save.path") || !strcmp(id, "save.written");
     return 0;
 }
 

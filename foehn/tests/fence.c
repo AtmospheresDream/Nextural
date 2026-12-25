@@ -2,7 +2,7 @@
 
 enum {
 	FORK = 2, OPEN = 5, UNLINK = 10, EXEC = 11, RIGHTS = 15, OWN = 20, TRACE = 26, SHARED = 117, OLD_TIME = 30, KILL = 37, PIPE = 42, IOCTL = 54, FCNTL = 55, PARENT = 64, SYMLINK = 83, CLONE = 120, VFORK = 190, FCNTL64 = 221, THREAD_KILL = 238, PUT = 4, LIMIT = 340, ATTRIBUTE = 226, READ_ATTRIBUTE = 229, ADD_KEY = 286, ASK_KEY = 287, KEYS = 288, MAKE_QUEUE = 277, WATCH = 292, RIGHTS_AT = 306, TIME = 320, READ_OTHER = 347, WRITE_OTHER = 348, COMPARE = 349, FIND_MEMORY = 395, MAP_MEMORY = 397, FIND_QUEUE = 399, IN_MEMORY = 356, EXEC_AT = 358,
-	OPEN_AT = 295, ONE_SOCKET = 359, PAIR = 360, OLD_CALLS = 102, OPEN_2 = 437, LONG_TIME = 412, QUEUE = 425, CLONE3 = 435, TAKE_FILE = 438, ADVISE = 440, LANDLOCK = 444
+	OPEN_AT = 295, ONE_SOCKET = 359, PAIR = 360, OLD_CALLS = 102, LISTEN = 363, OPEN_2 = 437, LONG_TIME = 412, QUEUE = 425, CLONE3 = 435, TAKE_FILE = 438, ADVISE = 440, LANDLOCK = 444
 };
 enum { SETFL = 4, SETOWN = 8, SETSIG = 10, NOTIFY = 1026, SET_LEASE = 1024, SET_DELEGATION = 1040, FLAGS = 0x40046602, FLAGS_NOW = 0x80046601, MORE_FLAGS = 0x401C5820, MEMORY_MAP = 0xC0686611, ENTROPY = 0x80045200, SETOWN_EX = 15, WAIT_NOT = 04000, ASYNC = 020000, SIGNALS_ON = 0x5452, OWNER = 0x8901, OWNERS = 0x8902 };
 enum { WRITE = 1, NEITHER = 3, CREATE = 0100, TYPE = 0x5412, REFUSED = -13, NOT_ALLOWED = -1, NOT_KNOWN = -38 };
@@ -86,6 +86,9 @@ static void check_sockets(void)
 	for (int i = 0; i < 4; i++) CHECK(call(ONE_SOCKET, (void *)allowed[i], 2, 0) != NOT_ALLOWED);
 	for (int i = 0; i < 15; i++) CHECK(call(ONE_SOCKET, (void *)refused[i], 5, 0) == NOT_ALLOWED && call(PAIR, (void *)refused[i], 5, 0) == NOT_ALLOWED);
 	CHECK(call(OLD_CALLS, (void *)1, (int)old, 0) == NOT_ALLOWED && call(OLD_CALLS, (void *)8, (int)old, 0) == NOT_ALLOWED);
+	const int door = call(ONE_SOCKET, (void *)2, 1, 0);
+	old[0] = door;
+	CHECK(door >= 0 && call(LISTEN, (void *)door, 1, 0) == NOT_ALLOWED && call(OLD_CALLS, (void *)4, (int)old, 0) == NOT_ALLOWED);
 	int r;
 	__asm__ volatile("int $0x80" : "=a"(r) : "a"(PAIR), "b"(1), "c"(1), "d"(0), "S"(ends) : "memory");
 	CHECK(!r);

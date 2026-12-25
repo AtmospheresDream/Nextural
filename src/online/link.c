@@ -1,6 +1,7 @@
 #include "nx_call.h"
 #include "../net/nx_net.h"
 #include "nx_proof.h"
+#include "nx_signin.h"
 #include "nx_sha256.h"
 
 #include <string.h>
@@ -13,6 +14,8 @@ static const char alphabet[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 static uint8_t file[NX_LINK_FILE], fresh[NX_TOKEN_LEN], old[NX_TOKEN_LEN], typed[NX_LINK_CODE_LEN];
 static nx_player player;
 static const char *line = "";
+static char address[NX_SIGN_TEXT];
+static int signing;
 static int loaded, linked, refused, due, known, have_fresh, want_link, want_end;
 static nx_call_kind running;
 static uint32_t deepest, kept, sending;
@@ -108,6 +111,19 @@ static void finish(int status, const uint8_t *answer, size_t len)
     }
 }
 
+static void sign_in_answer(void)
+{
+    char text[NX_SIGN_TEXT] = "";
+    const int state = nx_sign_look(text);
+    if (state == NX_SIGN_WAITING) {
+        memcpy(address, text, sizeof address);
+        return;
+    }
+    signing = 0;
+    if (state != NX_SIGN_CODE || !nx_link_begin(text))
+        line = state == NX_SIGN_LATE ? "Ten minutes are over. Choose Sign in again." : "Sign in does not work now. Type a code.";
+}
+
 static void start(nx_call_kind kind, const void *body, size_t len)
 {
     running = kind;
@@ -156,6 +172,8 @@ void nx_link_poll(void)
     uint8_t answer[NX_CALL_ANSWER_MAX];
     size_t len = 0;
     load();
+    if (signing)
+        sign_in_answer();
     if (get(&refused)) {
         put(&refused, 0);
         if (linked) {
@@ -203,11 +221,30 @@ int nx_link_begin(const char *code)
         return 0;
     if (running == NX_CALL_LINK || linked)
         return 1;
+    nx_link_sign_in_stop();
     memcpy(typed, read, sizeof typed);
     want_link = 1;
     line = "Asking nextural.dev.";
     return 1;
 }
+
+void nx_link_sign_in(void)
+{
+    if (signing || linked || want_link || running == NX_CALL_LINK)
+        return;
+    address[0] = 0;
+    signing = nx_sign_start();
+    line = signing ? "" : "Sign in does not work now. Type a code.";
+}
+
+void nx_link_sign_in_stop(void)
+{
+    if (signing)
+        nx_sign_stop();
+    signing = 0;
+}
+
+const char *nx_link_address(void) { return signing ? address : NULL; }
 
 void nx_link_end(void)
 {

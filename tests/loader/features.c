@@ -3,6 +3,8 @@
 #include "../../src/get/nx_job.h"
 #include "../../src/online/nx_call.h"
 #include "../../src/online/nx_online.h"
+#include "../../src/online/nx_signin.h"
+#include "nx_loader.h"
 #include "mod_online.h"
 #include "net_int.h"
 #include "engine_gamedata.h"
@@ -1009,6 +1011,9 @@ static void press(int id)
 
 static unsigned box(const char *text)
 {
+    for (unsigned i = 0; i < box_count; ++i)
+        if (!strcmp(boxes[i].text, text))
+            return i;
     for (unsigned i = 0; i < box_count; ++i)
         if (strstr(boxes[i].text, text))
             return i;

@@ -46,25 +46,45 @@ static void account(void)
         if (button(70, 20, 240, 210, "End the link"))
             asking = 1;
     } else {
-        say(52, "Open nextural.dev/account/link and type the\ncode from there.");
-        field(LINK, 71, 20, 96, 240, link_code, "Enter the code");
-        if (button(72, 280, 96, 120, "Paste")) {
+        const char *address = nx_link_address();
+        if (address) {
+            say(48, "Your browser opens. Sign in there and come\n"
+                    "back to the game. If no browser opens, copy\n"
+                    "the address into one.");
+            say(108, "Does the browser not find the game? Go back\n"
+                     "there and choose Type a code instead.");
+            if (*address && button(87, 20, 146, 180, "Copy address"))
+                nx_notice(copy_text(address) ? "Address copied." : "Could not copy the address.");
+            if (button(88, 214, 146, 146, "Cancel")) {
+                nx_link_sign_in_stop();
+                nx.notice[0] = 0;
+            }
+        } else {
+            say(48, "Your browser opens nextural.dev. Sign in\n"
+                    "there with Steam. The first time that makes\n"
+                    "your account.");
+            if (button(86, 20, 104, 340, "Sign in"))
+                nx_link_sign_in();
+            say(150, "Or open nextural.dev/account/link yourself\n"
+                     "and type the code from there.");
+        }
+        field(LINK, 71, 20, 188, 240, link_code, "Enter the code");
+        if (button(72, 280, 188, 120, "Paste")) {
             focus = LINK;
             paste();
         }
-        if (button(73, 420, 96, 120, "Link"))
+        if (button(73, 420, 188, 120, "Link"))
             link_now();
-        say(142, "Then the players you meet online see the\n"
-                 "name of your account. Without one you play\n"
-                 "the same, marked as not signed in.");
-        say(212, "The site gets this code. Later the game\n"
-                 "asks it to sign your name when you host or\n"
-                 "join online. Records of your games are sent\n"
-                 "only if you switch them on at the site.");
+        say(232, "Players you meet online then see the name of\n"
+                 "your account. Without one you play the same,\n"
+                 "marked as not signed in. When you host or\n"
+                 "join, the game asks the site to sign your\n"
+                 "name. Records of your games are sent only if\n"
+                 "you switch them on at the site.");
     }
     if (me || !*link_code)
-        say(300, nx_link_line());
-    label(362, "%s", nx.notice);
+        say(me ? 340 : 354, nx_link_line());
+    label(384, "%s", nx.notice);
 }
 
 static int namesake(const nx_met *met, size_t n, const nx_met *m)

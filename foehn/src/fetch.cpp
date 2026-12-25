@@ -331,11 +331,11 @@ static void send_answer()
 	}
 }
 
-[[noreturn]] static void run_helper(int line, pid_t game, bool calls)
+int settle_helper(int line, pid_t game, const char *name)
 {
-	const int own = 3, end = 4;
+	const int own = HELPER_LINE, end = own + 1;
 	prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
-	prctl(PR_SET_NAME, calls ? "foehn-call" : "foehn-fetch", 0, 0, 0);
+	prctl(PR_SET_NAME, name, 0, 0, 0);
 	if (line != own && dup3(line, own, O_CLOEXEC) < 0) _exit(1);
 	const int life = syscall(SYS_pidfd_open, game, 0);
 	if (getppid() != game || (life >= 0 && life != end && dup3(life, end, O_CLOEXEC) < 0)) _exit(1);
@@ -345,8 +345,14 @@ static void send_answer()
 	if (syscall(SYS_close_range, first, ~0u, 0))
 		for (int fd = first; fd < 1024; fd++) close(fd);
 	if (chdir("/")) _exit(1);
+	return life < 0 ? -1 : end;
+}
+
+[[noreturn]] static void run_helper(int line, pid_t game, bool calls)
+{
+	const int end = settle_helper(line, game, calls ? "foehn-call" : "foehn-fetch");
 	if (!fence_helper(calls ? NX_ONLINE_PORT : NX_GET_PORT, NX_GET_CURL)) _exit(1);
-	serve(own, life < 0 ? -1 : end, calls);
+	serve(HELPER_LINE, end, calls);
 }
 
 struct Line {

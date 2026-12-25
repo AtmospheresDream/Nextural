@@ -1,6 +1,6 @@
 #!/bin/bash
 set -u
-[ $# -ge 2 ] || { echo "usage: online GAME_FOLDER SITE_FOLDER [kinds|open|eight|troubles|whole|names] [output folder] (WRAPPER names the original wsteam.dll; INWINE=\"0 1\" lets these players run in Wine and needs WINE and WINEPREFIX; HOSTS, GUESTS, LOSS, DELAY and JITTER change the lines of kinds; URL is the address of the site for whole and names)" >&2; exit 2; }
+[ $# -ge 2 ] || { echo "usage: online GAME_FOLDER SITE_FOLDER [kinds|open|eight|troubles|whole|names|sign_in] [output folder] (WRAPPER names the original wsteam.dll; INWINE=\"0 1\" lets these players run in Wine and needs WINE and WINEPREFIX; HOSTS, GUESTS, LOSS, DELAY and JITTER change the lines of kinds; URL is the address of the site for whole, names and sign_in)" >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 export GAME=$(realpath "$1") SITE=$(realpath "$2")
 PART=${3:-kinds}
@@ -11,7 +11,7 @@ WRAPPER=${WRAPPER:-$GAME/wsteam.dll}
 BASE=${BASE:-150} WAY=${WAY:-28000}
 MOD=$HERE/../tests/accept/mods/duo_probe
 NAMES=(Kim Ada Bo Cy Dee Eli Fay Gus)
-unset SESSION_MANAGER DESKTOP_AUTOSTART_ID SteamAppId SteamGameId SteamOverlayGameId SteamEnv LD_PRELOAD WAYLAND_DISPLAY
+unset SESSION_MANAGER DESKTOP_AUTOSTART_ID DBUS_SESSION_BUS_ADDRESS SteamAppId SteamGameId SteamOverlayGameId SteamEnv LD_PRELOAD WAYLAND_DISPLAY
 export SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null __GLX_VENDOR_LIBRARY_NAME=mesa LP_NUM_THREADS=${LP_NUM_THREADS:-1}
 export FOEHN_FENCE=${FOEHN_FENCE:-on} SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x1209/0xfeed
 . "$HERE/tools/variants.sh"
@@ -39,15 +39,17 @@ player() {
 	make_variant "$G"
 	cp "$WRAPPER" "$G/wsteam.dll"
 	XDG_DATA_HOME=$OUT/data "$HERE/../tools/nx-install" install "$G" --dll "$LOADER" > "$OUT/install$I.log" || exit 1
-	cp -a "$MOD" "$G/mods/"
-	printf 'format = 1\nenabled = %s\n' "${MOD##*/}" > "$G/mods/active.txt"
+	if [ -n "$MOD" ]; then
+		cp -a "$MOD" "$G/mods/"
+		printf 'format = 1\nenabled = %s\n' "${MOD##*/}" > "$G/mods/active.txt"
+	fi
 	printf '%s' "${NAMES[$I]}" > "$G/mods/player.txt"
 	printf 'SETWINPOS %s\nSETSCREEN 640 480 0\nSETMUTE 1\nVSYNC 0\n' "$place" > "$G/settings.conf"
 	: > "$LOG"
 	if [[ " ${INWINE:-} " = *" $I "* ]]; then
 		WINES[$I]=1 WUSED=1
 		ln -sfn "$G" "$WINEPREFIX/dosdevices/$(printf "\\x$(printf %x $((112 + I)))"):"
-		(cd "$G" && exec env -u ALSOFT_DRIVERS WINEDEBUG=${WINEDEBUG:--all} NX_ROUTE=$2 WINEDLLOVERRIDES="mscoree,mshtml,winepulse.drv,winealsa.drv,wineoss.drv=;winemenubuilder.exe=d" \
+		(cd "$G" && exec env -u ALSOFT_DRIVERS PATH="$OUT/bin:$PATH" WINEDEBUG=${WINEDEBUG:--all} NX_ROUTE=$2 WINEDLLOVERRIDES="mscoree,mshtml,winepulse.drv,winealsa.drv,wineoss.drv=;winemenubuilder.exe=d" \
 			nice -n 19 "$WINE" "$(printf "\\x$(printf %x $((112 + I)))"):\\Zortch.exe") > "$LOG" 2>&1 &
 	else
 		rm -f "$PIPE"
@@ -60,7 +62,7 @@ player() {
 }
 ready() {
 	as $1
-	wait_for 'start-up complete' 90
+	wait_for "${UP:-start-up complete}" 90
 	result $? "player $I is up"
 	if [ -n "${WINES[$I]:-}" ]; then sleep 4; else until_world 60 'menu == 1 && page == 0 && health > 0'; fi
 }
@@ -279,9 +281,9 @@ link() {
 	site press button.get; site shot $4-code
 	site read p.code
 	as $1
-	at 125 344; at 120 110
+	at 125 344; at 120 202
 	xdotool type --delay 60 "$SAID"
-	at 480 110; sleep 2
+	at 480 202; sleep 2
 	site go /account; site read .linked
 	[ -n "$SAID" ]; result $? "$2: the account page lists the game: $SAID"
 }
@@ -405,6 +407,43 @@ whole() {
 	as 1; from; type_code "$CODE"; at 120 226
 	wait_for 'online: Your two routers do not let the games meet' 60; result $? "the guest behind S reads why it cannot join"
 	sleep 1; both 17-no-way
+}
+sign_in() {
+	MOD= UP='mode menu-only'
+	export OPENER_TOLD=$OUT/opened.txt
+	rm -f "$OPENER_TOLD"
+	mkdir -p "$OUT/bin" && cp "${FOEHN%/*}/opener" "$OUT/bin/xdg-open" || exit 2
+	coproc VISIT { SCRATCH=$OUT exec node "$SITE/tests/visit.mjs" "$URL" "$OUT"; }
+	read -r -t 60 -u ${VISIT[0]} SAID && [ "$SAID" = ready ] || { result 1 "Chrome is up"; exit 1; }
+	player 0 $((WAY + 10)),192.168.1.10
+	ready 0
+	sleep 4; at 572 454; shot 1-first-page
+	at 110 376; sleep 2; shot 2-browser-opens
+	ADDRESS=$(sed -n 's/^address //p' "$OPENER_TOLD")
+	[[ $ADDRESS =~ ^$URL/account/link\?port=[0-9]+\&state=[0-9a-f]{32}$ ]]; result $? "the browser is asked for $ADDRESS"
+	site who olive
+	site go "$ADDRESS"; site shot 3-site
+	site press 'form[action="/account/signin"] button'; site shot 4-steam
+	site press "#p1"; site shot 5-link-your-game
+	site press 'form[action="/account/link"] button'; sleep 1; site shot 6-done
+	site read h1; result 0 "the site ends with: $SAID"
+	for ((i = 0; i < 100; i++)); do [ ! -s "$G/online/token" ] || break; sleep 0.1; done
+	[ -s "$G/online/token" ]; result $? "the game is linked, without a mod and without typing"
+	sleep 1; shot 7-linked
+	at 80 437; shot 8-first-page
+	at 110 376; sleep 2; shot 9-account
+	site go /account; site read .linked; [ -n "$SAID" ]; result $? "the account page lists the game: $SAID"
+	at 125 254; at 90 126; sleep 2; shot 10-link-ended
+	[ ! -s "$G/online/token" ]; result $? "the link is ended in the game"
+	xdotool mousemove 380 178 sleep 0.2 mousedown 1 sleep 0.07 mouseup 1 sleep 0.12 mousedown 1 sleep 0.07 mouseup 1
+	sleep 3; shot 11-double-click
+	ADDRESS=$(sed -n 's/^address //p' "$OPENER_TOLD" | tail -1)
+	(: < "/dev/tcp/127.0.0.1/$(echo "$ADDRESS" | grep -oP 'port=\K[0-9]+')"); result $? "after a double click on Sign in the game waits"
+	site go "$ADDRESS"; site press 'a[href="/account/link"]'; site press button.get; site shot 12-type-a-code
+	site read p.code
+	at 125 202; xdotool type --delay 60 "$SAID"; sleep 0.5; shot 13-typed
+	at 480 202; sleep 2; shot 14-linked-by-typing
+	[ -s "$G/online/token" ]; result $? "the game is linked with the typed code $SAID, without a mod"
 }
 "$PART"
 exit $((FAILED > 0))

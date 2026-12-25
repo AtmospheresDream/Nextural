@@ -18,8 +18,12 @@ $(BUILD)/%.o: src/%.cpp $(wildcard src/*.h) $(wildcard src/*.inc) Makefile
 	objcopy $(OLDER_LIBC) $@
 
 FETCH_HDR := ../src/get/nx_fetch.h ../src/get/nx_get_keys.h ../src/online/nx_call.h ../src/online/nx_online_keys.h
+SIGNIN_HDR := ../src/online/nx_callback.h ../src/online/nx_signin.h ../src/online/nx_proof.h ../src/online/nx_online_keys.h
 $(BUILD)/fetch.o: $(FETCH_HDR)
+$(BUILD)/signin.o: $(SIGNIN_HDR)
 ifdef GET_TEST
+$(BUILD)/signin.o: CXXFLAGS += $(if $(ONLINE_TEST),-DNX_ONLINE_TEST='"$(ONLINE_TEST)"') -DNX_SIGN_OPENER='"$(abspath $(BUILD))/opener"'
+$(BUILD)/signin.o: $(ONLINE_TEST) again
 $(BUILD)/fetch.o: CXXFLAGS += -DNX_GET_TEST='"$(abspath $(GET_TEST))"'
 $(BUILD)/fetch.o: CXXFLAGS += $(if $(ONLINE_TEST),-DNX_ONLINE_TEST='"$(ONLINE_TEST)"')
 $(BUILD)/fetch.o: $(GET_TEST) $(ONLINE_TEST) again
@@ -66,7 +70,10 @@ $(BUILD)/links: tests/links.cpp src/fence.cpp src/foehn.h $(BUILD)/calls64.o Mak
 	$(CXX) $(CXXFLAGS) -c $< -o $@.o
 	gcc -m32 -no-pie -o $@ $@.o $(BUILD)/calls64.o -lpthread
 
-GET_OBJS := $(BUILD)/fetch-test.o $(BUILD)/get.o
+GET_OBJS := $(BUILD)/fetch-test.o $(BUILD)/signin-test.o $(BUILD)/get.o
+$(BUILD)/signin-test.o: src/signin.cpp tests/get.h $(SIGNIN_HDR) $(wildcard src/*.h) Makefile
+	$(CXX) $(CXXFLAGS) -DNX_ONLINE_TEST='"$(abspath tests/get.h)"' -c $< -o $@
+
 $(BUILD)/fetch-test.o: src/fetch.cpp tests/get.h $(FETCH_HDR) $(wildcard src/*.h) Makefile
 	$(CXX) $(CXXFLAGS) -DNX_GET_TEST='"$(abspath tests/get.h)"' -DNX_ONLINE_TEST='"$(abspath tests/get.h)"' -c $< -o $@
 
@@ -77,8 +84,16 @@ $(BUILD)/fetch: tests/fetch.cpp tests/server.h tests/get.h $(FETCH_HDR) src/foeh
 	$(CXX) $(CXXFLAGS) -D_GNU_SOURCE -c $< -o $(BUILD)/fetch-main.o
 	gcc -m32 -no-pie -o $@ $(BUILD)/fetch-main.o $(GET_OBJS) $(BUILD)/fence.o $(BUILD)/calls64.o -lpthread
 
+$(BUILD)/signin: tests/signin.cpp ../src/online/nx_signin.h src/foehn.h $(GET_OBJS) $(BUILD)/fence.o $(BUILD)/calls64.o Makefile
+	$(CXX) $(CXXFLAGS) -D_GNU_SOURCE -c $< -o $(BUILD)/signin-main.o
+	gcc -m32 -no-pie -o $@ $(BUILD)/signin-main.o $(GET_OBJS) $(BUILD)/fence.o $(BUILD)/calls64.o -lpthread
+
+$(BUILD)/opener: tests/opener.c Makefile
+	@mkdir -p $(BUILD)
+	gcc -O1 -Wall -Wextra -o $@ $<
+
 $(BUILD)/foehn-get: $(GET_OBJS) $(OBJS)
-	gcc -m32 -no-pie -Wl,-Ttext-segment=0x24000000 -o $@ $(GET_OBJS) $(filter-out $(BUILD)/fetch.o,$(OBJS)) -ldl -lpthread -lm
+	gcc -m32 -no-pie -Wl,-Ttext-segment=0x24000000 -o $@ $(GET_OBJS) $(filter-out $(BUILD)/fetch.o $(BUILD)/signin.o,$(OBJS)) -ldl -lpthread -lm
 
 $(BUILD)/server: tests/server.c tests/server.h
 	@mkdir -p $(BUILD)
@@ -91,7 +106,7 @@ $(BUILD)/beneath: tests/beneath.cpp $(BUILD)/beneath.o
 	$(CXX) $(CXXFLAGS) -c $< -o $@-test.o
 	gcc -m32 -no-pie -o $@ $@-test.o $(BUILD)/beneath.o
 
-$(BUILD)/foehn-test: tests/drive.cpp tests/route.inc $(OBJS)
+$(BUILD)/foehn-test: tests/drive.cpp tests/route.inc $(OBJS) $(if $(GET_TEST),$(BUILD)/opener)
 	$(CXX) $(CXXFLAGS) -c $< -o $(BUILD)/drive.o
 	gcc -m32 -no-pie -Wl,-Ttext-segment=0x24000000 -o $@ $(BUILD)/drive.o $(OBJS) -ldl -lpthread -lm
 
@@ -133,5 +148,5 @@ controls: $(BUILD)/foehn-test
 playthrough: $(BUILD)/foehn-test $(BUILD)/wave
 	tools/playthrough "$(GAME)"
 
-test: $(BUILD)/foehn $(TESTS) $(BUILD)/dll.exe $(BUILD)/sound.exe $(BUILD)/damage $(BUILD)/links $(BUILD)/beneath $(BUILD)/fetch $(BUILD)/foehn-get $(BUILD)/server $(BUILD)/curl $(BUILD)/get.dll
+test: $(BUILD)/foehn $(TESTS) $(BUILD)/dll.exe $(BUILD)/sound.exe $(BUILD)/damage $(BUILD)/links $(BUILD)/beneath $(BUILD)/fetch $(BUILD)/signin $(BUILD)/opener $(BUILD)/foehn-get $(BUILD)/server $(BUILD)/curl $(BUILD)/get.dll
 	tests/run "$(GAME)"

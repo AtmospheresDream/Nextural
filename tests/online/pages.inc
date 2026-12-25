@@ -51,6 +51,20 @@ int nx_online_ended(const char *reason)
     return online.keeps;
 }
 
+static struct {
+    int starts, stops, state;
+    const char *text;
+} sign;
+
+int nx_sign_start(void) { return ++sign.starts; }
+void nx_sign_stop(void) { ++sign.stops; }
+
+int nx_sign_look(char text[NX_SIGN_TEXT])
+{
+    strcpy(text, sign.text);
+    return sign.state;
+}
+
 int nx_call_start(nx_call_lane lane, nx_call_kind kind, const void *body, size_t len)
 {
     assert(lane == NX_LANE_ACCOUNT && !call.kind && len <= sizeof call.body);
@@ -79,7 +93,7 @@ int nx_file_private(const char *path, const void *data, size_t len)
 }
 #endif
 
-enum { UNLINK = 70, LINK_CODE = 71, LINK_NOW = 73, SURE = 74, NOT_SURE = 75, CLEAR = 76, ACCOUNT = 77, PLAYED = 78 };
+enum { UNLINK = 70, LINK_CODE = 71, LINK_NOW = 73, SURE = 74, NOT_SURE = 75, CLEAR = 76, ACCOUNT = 77, PLAYED = 78, SIGN_IN = 86, COPY_ADDRESS = 87, STOP_SIGN_IN = 88, FIRST_PAGE = 89 };
 
 static void answer(nx_ctx *ctx, nx_call_kind kind, int status, const char *name, int records)
 {
@@ -112,17 +126,77 @@ static void put_players(void)
     put("online/players.txt", list);
 }
 
+static void sign_in_test(nx_ctx *ctx)
+{
+    static const char *const notices[] = {NX_MSG_SAFE_MODE, NX_MSG_READ_ONLY, NX_MSG_LINKED, NX_MSG_NO_LOG, NX_MSG_LOCK_STAYS};
+    const nx_mode mode = ctx->mode;
+    const char *notice = ctx->notice;
+    press(0);
+    for (size_t i = 0; i < NX_COUNT(notices); ++i) {
+        ctx->notice = notices[i];
+        shows(notices[i]);
+        shows("Sign in");
+    }
+    ctx->notice = notice;
+    press(BACK);
+    for (int modded = 0; modded < 2; ++modded) {
+        ctx->mode = modded ? NX_MODE_MODDED : NX_MODE_MENU_ONLY;
+        press(0);
+        shows("Sign in");
+        sign.state = NX_SIGN_WAITING;
+        sign.text = "https://nextural.dev/account/link?port=40000&state=00112233445566778899aabbccddeeff";
+        press(FIRST_PAGE);
+        assert(sign.starts == 2 * modded + 1);
+        shows("Your browser opens. Sign in there");
+        shows("Does the browser not find the game? Go back there and choose Type a code instead.");
+        if (modded) {
+            assert(!drew("Copy address"));
+            nx_mod_online.frame(ctx, 0);
+        }
+        press(COPY_ADDRESS);
+        shows("Could not copy the address.");
+        press_and_stay(STOP_SIGN_IN, "Copy address", "Sign in");
+        assert(sign.stops == modded + 1 && !call.kind);
+        shows("The first time that makes your account.");
+        press_and_stay(SIGN_IN, "Sign in", "Cancel");
+        assert(sign.starts == 2 * modded + 2);
+        press(BACK);
+        shows("Sign in");
+        sign.state = NX_SIGN_CODE;
+        sign.text = "K7QM2XRA";
+        if (modded)
+            nx_mod_online.frame(ctx, 0);
+        else
+            press(-1);
+        assert(call.kind == NX_CALL_LINK && !memcmp(call.body, "K7QM2XRA", 8));
+        answer(ctx, NX_CALL_LINK, 200, "Olive The Dog", 0);
+        shows("Olive The Dog");
+        assert(!drew("Sign in"));
+        press(FIRST_PAGE);
+        answer(ctx, NX_CALL_WHO, 200, "Olive The Dog", 0);
+        shows("This game is linked with Olive The Dog (2XRA).");
+        press(UNLINK);
+        press(SURE);
+        answer(ctx, NX_CALL_END, 204, NULL, 0);
+        press(BACK);
+        shows("Sign in");
+        press(BACK);
+    }
+    ctx->mode = mode;
+}
+
 static void online_test(nx_ctx *ctx)
 {
     unsigned char *data;
     size_t len, met;
+    sign_in_test(ctx);
     press(0);
     press(MULTIPLAYER);
     nx_mod_online.frame(ctx, 0);
     press(ACCOUNT);
     nx_mod_online.frame(ctx, 0);
     assert(!call.kind);
-    shows("Open nextural.dev/account/link");
+    shows("Or open nextural.dev/account/link");
     shows("only if you switch them on");
     press(LINK_CODE);
     type("k7qm-2x!");
@@ -185,7 +259,7 @@ static void online_test(nx_ctx *ctx)
     shows("linked with Kim (2XRA).");
     press(UNLINK);
     press(SURE);
-    shows("Open nextural.dev/account/link");
+    shows("Or open nextural.dev/account/link");
     assert(nx_file_missing("online/token"));
     answer(ctx, NX_CALL_END, 204, NULL, 0);
     shows("no longer linked");

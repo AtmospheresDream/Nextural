@@ -185,7 +185,7 @@ Modded mode needs verified and installed file, save and map hooks plus both game
 | Mode | When | Detours |
 |-|-|-|
 | vanilla | `-nomods`, unknown build, menu support missing, or a loader error | none |
-| menu-only | safe mode, core entries missing, no enabled mods, or the lock could not be written | `menu.*` only |
+| menu-only | safe mode, core entries missing, no enabled mods, or the lock could not be written | `menu.*`, `input.text`, `save.path` and `save.written` |
 | modded | everything else | all |
 
 ### Startup and data flow
@@ -244,7 +244,7 @@ A `custom:` entry is bound only when the bind names the identical custom string 
 - forward: `return nx_str28_call(orig, size_out, str);` the original destroys the string, so the handler must not touch it afterwards;
 - serve: `nx_gstr_free(str)`, then return a buffer from `nx_game_buffer` and store its length (without the trailing 0) through `size_out`. Returning 0 makes the game fall back to the loose file.
 
-In menu-only mode only `menu.*` binds are installed.
+In menu-only mode only the binds of `menu.*`, `input.text` (the link code on the page Account), `save.path` and `save.written` are installed.
 
 ### Threads
 

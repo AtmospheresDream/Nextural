@@ -280,17 +280,28 @@ static void mod_list(void)
         nx_job_open();
         set_page(GET);
     }
+    if (nx_online_there()) {
+        const nx_player *me = nx_link_player();
+        if (button(89, 20, 362, 180, me ? me->name : "Sign in")) {
+            came_from = LIST;
+            set_page(ACCOUNT);
+            if (me)
+                nx_link_refresh();
+            else
+                nx_link_sign_in();
+        }
+    }
     if (button(2, 20, 330, 180, "Campaigns"))
         set_page(CAMPAIGNS);
     if (nx.ctx->mode == NX_MODE_MODDED && button(3, 214, 330, 180, "Multiplayer"))
         set_page(NETWORK);
     if (button(52, 408, 330, 212, "Build support"))
         set_page(SUPPORT);
-    if (nx.ctx->notice)
-        label(362, "%s", nx.ctx->notice);
-    else if (nx.ctx->tainted && nx.ctx->ach_hooks_missing)
-        label(362, "The game may show achievement pop-ups while mods are active.");
-    label(388, "%s", nx.notice);
+    const char *notice = nx.ctx->notice ? nx.ctx->notice
+                         : nx.ctx->tainted && nx.ctx->ach_hooks_missing ? "The game may show achievement pop-ups while mods are active."
+                                                                        : "";
+    block(214, 362, 406, *notice ? 2 : 3, nx.notice);
+    label(394, "%s", notice);
     pager(n, 8);
 }
 
@@ -917,6 +928,7 @@ static void network(void)
         paragraph(262 + down, 4, "Both players need the same mods, switched on in the same order. One of you chooses "
                                  "Host and sends the code to the other, who chooses Join.");
         if (nx_online_there() && button(77, 20, 330 + down, 210, "Account")) {
+            came_from = NETWORK;
             set_page(ACCOUNT);
             nx_link_refresh();
         }
@@ -1001,6 +1013,8 @@ static const char *load_hint(void)
 
 static void draw(void)
 {
+    if (nx_main_thread() && nx.ctx->mode == NX_MODE_MENU_ONLY)
+        nx_link_poll();
     if (!nx_main_thread() || !on_main_page()) {
         const int *shown = (const int *)(uintptr_t)nx_addr_of("menu.page");
         static int last;
@@ -1142,6 +1156,7 @@ static void draw(void)
             set_page(GET);
             break;
         case LEAVE:
+        case ACCOUNT:
             set_page(came_from);
             break;
         case PORTS:
@@ -1157,7 +1172,6 @@ static void draw(void)
         case HOST:
         case TOLD:
         case BANS:
-        case ACCOUNT:
         case PLAYED:
             set_page(NETWORK);
             break;

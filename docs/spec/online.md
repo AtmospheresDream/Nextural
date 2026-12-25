@@ -12,6 +12,8 @@ What the loader does. The service, all sizes on the wire and the reasons are in 
 | `src/online/play.inc` | The pages from Host and Join to playing | way |
 | `src/online/nx_call.h` | Calls to the service. `NX_CALLS` is the one table of paths and sizes for WinHTTP and for Foehn's helper | account and menu |
 | `src/online/nx_proof.h` | Statements, the linked game, records | account and menu |
+| `src/online/nx_signin.h`, `signin.c` | Sign in through the browser: start, look, stop | account and menu |
+| `src/online/nx_callback.h` | The one listener on 127.0.0.1, for the loader and for Foehn's helper | account and menu |
 | `src/loader/mod_online.c` | Pages | account and menu |
 
 A test build gets `-DNX_ONLINE_TEST='"file"'` with the same names as `nx_online_keys.h`. `npm start` of the website writes that file as `nx_online_test.h` beside `nx_get_test.h`. It is marked `NX_ONLINE_TEST_BUILD`, and `tools/release_scan` refuses the mark. Only a test build accepts loopback addresses.
@@ -86,6 +88,30 @@ Only 410 means that the site has ended the link; the game then deletes `token`. 
 
 Each call has its own time for the answer, and `nx_http_begin` gives it to WinHTTP twice, as the time between two packets and as the time until the answer begins. Without the second one Wine ends a held `wait` after 21 s. `who` is asked when the Account page opens, and 15 s after a `sign` if the last answer is more than ten minutes old: a full home of friends who join at once would otherwise reach the limit in front of the site (20 requests of one address in 10 s). Nothing is called before the player presses Host, Join or a button on the Account page, with two exceptions, both only for a linked game: opening the Account page asks `who`, and a record is sent when there is one and the player has records switched on. A guest who joins with an old code asks for a statement only if his game is linked, for at most 3 s.
 
+## Sign in through the browser
+
+**Sign in** gives the game a link code without typing. Nothing at the service knows the difference: the code goes into the same call `LINK`, with the token that never leaves the game, and typed codes go on working.
+
+1. The game takes a state of 16 random bytes, written as 32 lower case hexadecimal digits, and opens a TCP listener on 127.0.0.1. The system chooses the port.
+2. It opens the browser with `https://nextural.dev/account/link?port=PORT&state=STATE`. The player signs in with Steam there, which also makes the account the first time, and presses **Link my game**.
+3. The site makes a code and sends the browser to `http://127.0.0.1:PORT/link?code=CODE&state=STATE`. It shows the code too, for the case that this does not arrive.
+4. The listener answers with a 303 to `https://nextural.dev/account/link/done`, closes, and the game sends `LINK`.
+
+`nx_callback.h` holds steps 1, 3 and 4 as functions that never wait. The first line of a request must be `GET /link?code=` with eight letters and digits, `&state=` with the 32 digits, and HTTP/1.0 or 1.1, letter by letter. There must be one `Host` line, exactly `127.0.0.1:PORT`, so a page on another site cannot reach the listener under a name of its own. The state is compared in constant time. A request has 2 KB and 2 s, and one connection is served after the other. Everything wrong gets a 404, and the listener goes on. It ends with the first right request, after ten minutes, with Cancel, when the player types a code instead, and with the game.
+
+The state proves that the answer belongs to this start: without it any page could link the game to an account of somebody else. The browser gets the address on its command line, which other programs of the same user can read while it starts. They could use it only to give the game another code within these ten minutes, and the page Account shows the name that came of it.
+
+On Windows and under Wine `signin.c` does all this in the process of the game, on a thread of its own, and opens the browser with `ShellExecuteW`. In Foehn the game can neither listen nor start a program, so a helper does it (`foehn/src/signin.cpp`); the loader finds it through `FoehnSignStart`, `FoehnSignLook` and `FoehnSignStop`. `nx_sign_look` gives `WAITING` with the address for Copy address, `CODE` with the code, `FAILED` or `LATE`.
+
+| What happened | Sentence |
+|-|-|
+| `LATE` | "Ten minutes are over. Choose Sign in again." |
+| `FAILED` | "Sign in does not work now. Type a code." |
+
+When no mod is on, only the menu runs, and the first page of MODS asks for the answer itself. The field for the code takes letters there too, because `input.text` is hooked in that mode.
+
+When the browser cannot reach the listener, it shows its own error in the place of the code after a second. So the page Account says "Does the browser not find the game? Go back" / "there and choose Type a code instead."
+
 ## Pages
 
 Lines have at most 45 characters. Under Multiplayer:
@@ -98,10 +124,11 @@ Lines have at most 45 characters. Under Multiplayer:
 | Hosting | the step, the last news, the code in large letters, Copy code, Copy link, Copy old join code, Banned players, players with Kick, Leave session |
 | Join | one field that takes the new code, the link and the old code; Join session, Paste, Clear; Enter address and key |
 | joining | the step, the code, Cancel; after a failure the sentence, Try again and Enter another code |
-| Account | not linked: "Open nextural.dev/account/link and type the" / "code from there." with a field, and what is sent; linked: the name with the last four letters of the link code, the four digits for namesakes or, if the name begins with such digits itself, that others always see them, whether records are on, and End the link with a question |
+| MODS | the first page of all, also when no mod is on: **Sign in**, which starts at once and shows the page Account. When the game is linked, the name stands there and leads to the same page |
+| Account | not linked: Sign in, below it "Or open nextural.dev/account/link yourself" / "and type the code from there." with a field, and what is sent; while the browser is open Copy address and Cancel, below the place of Sign in, so that a double click presses neither; linked: the name with the last four letters of the link code, the four digits for namesakes or, if the name begins with such digits itself, that others always see them, whether records are on, and End the link with a question |
 | Played with | the last 30 names, the four digits if two look the same or a name begins with such digits itself, who of them was not signed in, the date, Clear list |
 
-Join the last session again is on the first Multiplayer page, except after the host has ended the session, because his next one has a new code. Return in the field of a code does what Join session or Link does. A sentence about a wrong entry goes away when the text in the field changes. `src/online/pages.inc` holds Account and Played with; their buttons have the numbers 70 to 78. `src/online/play.inc` holds the rest with the numbers 79 to 85.
+Join the last session again is on the first Multiplayer page, except after the host has ended the session, because his next one has a new code. Return in the field of a code does what Join session or Link does. A sentence about a wrong entry goes away when the text in the field changes. `src/online/pages.inc` holds Account and Played with; their buttons have the numbers 70 to 78 and 86 to 88, and Sign in on the first page has 89. `src/online/play.inc` holds the rest with the numbers 79 to 85.
 
 Without an address in `nx_online_keys.h` the pages are those of 1.0.1, with the forwarded port only.
 
@@ -148,11 +175,13 @@ Two players behind one router meet through their home addresses. P is what most 
 
 ## Tests
 
-- `make test-online` runs four programs. `test_formats` checks the vectors of the website's repository (`tests/online/vectors.h`). `test_way` simulates STUN, routers of all kinds, loss and delay in one process with its own clock. `test_online` runs the thread of `online.c` with nine players in nine processes, a stand-in for the service and routers, under the thread sanitizer: sessions, troubles, codes that are taken or lost, two computers with one account, a computer that slept, a host who plays on for days, and cancelling at any moment. `test_link` is about the linked game and its files.
-- `make test-online-wine` runs the web client in Wine against a server that misbehaves (`call.sh`). The same calls go through the helper in the tests of Foehn (`foehn/tests/fetch.cpp`).
+- `make test-online` runs five programs. `test_formats` checks the vectors of the website's repository (`tests/online/vectors.h`). `test_way` simulates STUN, routers of all kinds, loss and delay in one process with its own clock. `test_online` runs the thread of `online.c` with nine players in nine processes, a stand-in for the service and routers, under the thread sanitizer: sessions, troubles, codes that are taken or lost, two computers with one account, a computer that slept, a host who plays on for days, and cancelling at any moment. `test_link` is about the linked game and its files. `test_callback` sends the listener right and wrong requests, too long ones and none at all.
+- `make test-online-wine` runs the web client in Wine against a server that misbehaves (`call.sh`), and `test_callback`. The same calls go through the helper in the tests of Foehn (`foehn/tests/fetch.cpp`).
 - `make test-loader-features` goes through every page and every sentence with a stand-in for `nx_online.h`.
 - `make test-rust` and `make test-net` hold the decoders and the fuzzing of the packets that are new here.
-- `foehn/tools/online GAME_FOLDER SITE_FOLDER PART` plays with real games, in Foehn or in Wine, through the website's Workers (`npm start` there) and its pretended routers. `kinds` tries all pairs of routers, `open` those with a computer that has no router, `eight` a full session with a guest who comes back and a host whose address changes, `troubles` every failure. `whole` goes the way of two players from the first page to the last, once with accounts and once without: Chrome signs both in with the pretended Steam, both games are linked, the host's join link is opened and typed into the other game, two maps are played to their ends, between them the record of five minutes together appears on the profile, both links are ended, and at last a pair of routers that cannot meet reads why. Its mod has no script: on a busy computer a script can be stopped for its CPU budget, and that ends the session. `names` lets two accounts with the same Steam name meet. Both leave a picture of every step in the output folder and need `tests/visit.mjs` of the website's repository. Two builds are needed: `make win32 GET_TEST=/absolute/path/nx_get_test.h` here and in `foehn` `make build/get-test/foehn-test` with the same variable.
+- `foehn/tools/online GAME_FOLDER SITE_FOLDER PART` plays with real games, in Foehn or in Wine, through the website's Workers (`npm start` there) and its pretended routers. `kinds` tries all pairs of routers, `open` those with a computer that has no router, `eight` a full session with a guest who comes back and a host whose address changes, `troubles` every failure. `whole` goes the way of two players from the first page to the last, once with accounts and once without: Chrome signs both in with the pretended Steam, both games are linked, the host's join link is opened and typed into the other game, two maps are played to their ends, between them the record of five minutes together appears on the profile, both links are ended, and at last a pair of routers that cannot meet reads why. Its mod has no script: on a busy computer a script can be stopped for its CPU budget, and that ends the session. `names` lets two accounts with the same Steam name meet. Both leave a picture of every step in the output folder and need `tests/visit.mjs` of the website's repository. Two builds are needed: `make win32 GET_TEST=/absolute/path/nx_get_test.h` here and in `foehn` `make build/get-test/foehn-test` with the same variable. `sign_in` goes the way of **Sign in** without a mod: the button on the first page, the address that the browser gets, Chrome with the pretended Steam, the way back to the game, the name on both pages, and the end of the link. Then a double click on Sign in must leave the game waiting, and the code that the site shows behind Type a code instead is typed into the game.
+
+A test build of Foehn never starts the player's browser. It starts `build/get-test/opener` instead of `xdg-open`, which writes the address into the file named by `OPENER_TOLD`.
 
 A test build takes `NX_ROUTE=PORT,HOME-ADDRESS`, wraps every datagram with the 6 bytes of its other end and sends it to that port of 127.0.0.1, where the pretended router of that player listens. The code for it is compiled only with `NX_ONLINE_TEST`.
 
