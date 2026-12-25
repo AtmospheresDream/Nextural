@@ -104,7 +104,7 @@ static void peer_reset(nx_net *n, nxn_peer *p)
 static void peer_link(nx_net *n, nxn_peer *p, int id, uint32_t ip, uint16_t port, uint16_t first_seq,
                       const uint8_t nonce[16], const uint8_t salt[16])
 {
-    int i;
+    int i, wide = 0;
     peer_reset(n, p);
     p->used = 1;
     p->linked = 1;
@@ -122,14 +122,17 @@ static void peer_link(nx_net *n, nxn_peer *p, int id, uint32_t ip, uint16_t port
     p->srtt = NXN_RTT_INIT;
     nxn_win_mark(&p->replay, first_seq);
     nxn_win_mark(&p->acked, first_seq);
-    nxn_bucket_init(&p->in_m, NXN_IN_MSGS, n->now);
-    nxn_bucket_init(&p->in_b, NXN_IN_BYTES, n->now);
-    nxn_bucket_init(&p->out_m, NXN_OUT_PEER_MSGS, n->now);
-    nxn_bucket_init(&p->out_b, NXN_OUT_PEER_BYTES, n->now);
     for (i = 0; i < n->nmods; i++) {
-        nxn_bucket_init(&p->mod_m[i], NXN_OUT_MOD_MSGS, n->now);
-        nxn_bucket_init(&p->mod_b[i], NXN_OUT_MOD_BYTES, n->now);
+        int w = n->mods[i].net == NX_NET_WIDE;
+        wide |= w;
+        nxn_bucket_init(&p->mod_m[i], !w ? NXN_OUT_MOD_MSGS : n->is_host ? NXN_HOST_WIDE_MSGS : NXN_GUEST_WIDE_MSGS, n->now);
+        nxn_bucket_init(&p->mod_b[i], !w ? NXN_OUT_MOD_BYTES : n->is_host ? NXN_HOST_WIDE_BYTES : NXN_GUEST_WIDE_BYTES, n->now);
     }
+    int out = wide && n->is_host, in = wide && !n->is_host;
+    nxn_bucket_init(&p->in_m, NXN_IN_MSGS + (in ? NXN_HOST_WIDE_MSGS : 0), n->now);
+    nxn_bucket_init(&p->in_b, NXN_IN_BYTES + (in ? NXN_HOST_WIDE_BYTES : 0), n->now);
+    nxn_bucket_init(&p->out_m, NXN_OUT_PEER_MSGS + (out ? NXN_HOST_WIDE_MSGS : 0), n->now);
+    nxn_bucket_init(&p->out_b, NXN_OUT_PEER_BYTES + (out ? NXN_HOST_WIDE_BYTES : 0), n->now);
 }
 
 nxn_peer *nxn_peer_by_id(nx_net *n, int id)
@@ -443,6 +446,14 @@ static void send_reject(nx_net *n, uint32_t ip, uint16_t port, const uint8_t non
     send_raw(n, ip, port, NXN_T_REJECT, n->sid, buf, 17 + len);
 }
 
+static void tell_refused(nx_net *n, const char *name, int reason)
+{
+    if (!n->cb.refused || reason == NXN_REJ_BANNED || n->now - n->refused_at < NXN_REFUSED_GAP_MS)
+        return;
+    n->refused_at = n->now;
+    n->cb.refused(n->cb.user, name, rej_str[reason]);
+}
+
 static void on_hello(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h, size_t dlen)
 {
     nxn_hello_p hp;
@@ -458,6 +469,7 @@ static void on_hello(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h, si
     }
     if (hp.version != NXN_HANDSHAKE_VERSION) {
         send_reject(n, ip, port, hp.nonce, NXN_REJ_VERSION);
+        tell_refused(n, "", NXN_REJ_VERSION);
         return;
     }
     cookie(n, ip, port, n->now / NXN_COOKIE_SLOT_MS, ck);
@@ -557,10 +569,7 @@ static void admit(nx_net *n, const nxn_pending *join, uint64_t verified_id)
         if (verified_id)
             n->steam.end(n->steam.user, verified_id);
         send_reject(n, join->ip, join->port, join->nonce, reason);
-        if (n->cb.refused && reason != NXN_REJ_BANNED && n->now - n->refused_at >= NXN_REFUSED_GAP_MS) {
-            n->refused_at = n->now;
-            n->cb.refused(n->cb.user, name, rej_str[reason]);
-        }
+        tell_refused(n, name, reason);
         return;
     }
     memcpy(n->spent[n->nspent++ % NXN_SPENT], join->nonce, sizeof join->nonce);
@@ -1392,7 +1401,7 @@ nx_net *nx_net_create(const nx_net_config *cfg)
         if (l == 0 || l > NX_NET_NAME_MAX)
             goto fail;
         memcpy(n->mods[i].id, cfg->mod_ids[i], l);
-        n->mods[i].net = cfg->mod_net && cfg->mod_net[i];
+        n->mods[i].net = cfg->mod_net ? cfg->mod_net[i] : 0;
         if (n->mods[i].net) {
             n->mods[i].msgs = (nxn_msg *)calloc(NX_NET_NAMES_PER_MOD, sizeof(nxn_msg));
             n->mods[i].vars = (nxn_var *)calloc(NX_NET_VARS_PER_MOD, sizeof(nxn_var));
@@ -1696,8 +1705,8 @@ int nx_net_spare(nx_net *n, int mod, int to, unsigned percent)
 {
     nxn_peer *p = n ? nxn_peer_by_id(n, to) : NULL;
     return p && mod >= 0 && mod < n->nmods &&
-           nxn_bucket_has(&p->mod_m[mod], (uint64_t)NXN_OUT_MOD_MSGS * percent / 100, n->now) &&
-           nxn_bucket_has(&p->mod_b[mod], (uint64_t)NXN_OUT_MOD_BYTES * percent / 100, n->now);
+           nxn_bucket_has(&p->mod_m[mod], (uint64_t)p->mod_m[mod].rate * percent / 100, n->now) &&
+           nxn_bucket_has(&p->mod_b[mod], (uint64_t)p->mod_b[mod].rate * percent / 100, n->now);
 }
 
 int nx_net_map_change(nx_net *n, const char *map, uint64_t seed)

@@ -4,6 +4,8 @@
 
 #include <windows.h>
 
+void (*nx_ui_text_seen)(double left, double top, double wide, double tall);
+
 static int flag(const nx_ctx *c, const wchar_t *name)
 {
     wchar_t p[1100];

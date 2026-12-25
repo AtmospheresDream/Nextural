@@ -107,7 +107,7 @@ suite_accept_host() {
         "$ACCEPT_SENDER" "$ACCEPT_PORT" > "$OUT/udp.txt" 2>&1 || fail harness "UDP sends failed, see udp.txt"
         settle 4 || return 1
     fi
-    accept_click 135 294 && accept_click 77 438 && accept_click 77 438 && accept_play ||
+    accept_click 135 238 && accept_click 77 438 && accept_click 77 438 && accept_play ||
         fail harness "could not leave the session and play map 1"
 }
 

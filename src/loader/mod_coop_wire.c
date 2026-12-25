@@ -1,55 +1,120 @@
 #include "mod_coop_wire.h"
 #include "mod_coop.h"
+#include <math.h>
+#include <string.h>
 
-static void label(char out[4], char part, int i)
+#define WORLD_END 1e6f
+static const float TURN_STEP = 6.2831853f / 65536, TILT_STEP = 0.0125f;
+
+size_t coop_tell_person(uint8_t *out, const coop_told *t)
 {
-    out[0] = part;
-    out[1] = (char)('0' + i);
-    out[2] = 0;
+    uint16_t turn = (uint16_t)lroundf(remainderf(t->yaw, 6.2831853f) / TURN_STEP);
+    int8_t tilt = (int8_t)lroundf(fmaxf(-127, fminf(127, t->pitch / TILT_STEP)));
+    uint16_t hp = (uint16_t)(t->hp > 9999 ? 9999 : t->hp), flags = (uint16_t)t->flags;
+    out[0] = (uint8_t)t->id;
+    out[1] = (uint8_t)(t->age / COOP_AGE_MS > 255 ? 255 : t->age / COOP_AGE_MS);
+    memcpy(out + 2, &flags, 2);
+    out[4] = (uint8_t)t->load;
+    if (!(t->flags & PRESENT))
+        return COOP_AWAY_BYTES;
+    memcpy(out + 5, t->pos, 12);
+    memcpy(out + 17, &turn, 2);
+    memcpy(out + 19, &tilt, 1);
+    out[20] = (uint8_t)((t->gun & 15) | (t->hits & 15) << 4);
+    memcpy(out + 21, &hp, 2);
+    return COOP_PERSON_BYTES;
+}
+
+size_t coop_told_person(const uint8_t *in, size_t len, coop_told *t)
+{
+    uint16_t flags, turn, hp;
+    int8_t tilt;
+    if (len < COOP_AWAY_BYTES)
+        return 0;
+    memcpy(&flags, in + 2, 2);
+    *t = (coop_told){.id = in[0], .age = in[1] * COOP_AGE_MS, .flags = flags, .load = in[4]};
+    if (t->id < 1 || t->id > NX_NET_PEERS_MAX || t->load > 31)
+        return 0;
+    if (!(t->flags & PRESENT))
+        return COOP_AWAY_BYTES;
+    if (len < COOP_PERSON_BYTES)
+        return 0;
+    memcpy(t->pos, in + 5, 12);
+    memcpy(&turn, in + 17, 2);
+    memcpy(&tilt, in + 19, 1);
+    memcpy(&hp, in + 21, 2);
+    t->yaw = remainderf((float)turn * TURN_STEP, 6.2831853f);
+    t->pitch = (float)tilt * TILT_STEP;
+    t->gun = in[20] & 15;
+    t->hits = in[20] >> 4;
+    t->hp = hp;
+    for (int i = 0; i < 3; ++i)
+        if (!(fabsf(t->pos[i]) < WORLD_END))
+            return 0;
+    return hp <= 9999 ? COOP_PERSON_BYTES : 0;
+}
+
+size_t coop_tell_fired(uint8_t *out, const coop_fired *f)
+{
+    unsigned age = f->age / COOP_AGE_MS;
+    out[0] = (uint8_t)f->id;
+    out[1] = (uint8_t)f->kind;
+    out[2] = (uint8_t)f->seq;
+    out[3] = (uint8_t)(age > 255 ? 255 : age);
+    memcpy(out + 4, f->pos, 12);
+    memcpy(out + 16, &f->speed, 4);
+    out[20] = (uint8_t)f->n;
+    for (int i = 0; i < f->n; ++i) {
+        uint16_t turn = (uint16_t)lroundf(remainderf(f->way[i][0], 6.2831853f) / TURN_STEP);
+        int16_t tilt = (int16_t)lroundf(f->way[i][1] / TURN_STEP);
+        memcpy(out + COOP_FIRED_BYTES + 4 * i, &turn, 2);
+        memcpy(out + COOP_FIRED_BYTES + 4 * i + 2, &tilt, 2);
+    }
+    return COOP_FIRED_BYTES + 4 * (size_t)f->n;
+}
+
+size_t coop_told_fired(const uint8_t *in, size_t len, coop_fired *f)
+{
+    if (len < COOP_FIRED_BYTES)
+        return 0;
+    *f = (coop_fired){.id = in[0], .kind = in[1], .seq = in[2], .age = in[3] * COOP_AGE_MS, .n = in[20]};
+    memcpy(f->pos, in + 4, 12);
+    memcpy(&f->speed, in + 16, 4);
+    if (f->id < 1 || f->id > NX_NET_PEERS_MAX || f->n < 1 || f->n > COOP_PELLETS ||
+        len < COOP_FIRED_BYTES + 4 * (size_t)f->n || !(f->speed > 0 && f->speed <= 1000))
+        return 0;
+    for (int i = 0; i < 3; ++i)
+        if (!(fabsf(f->pos[i]) < WORLD_END))
+            return 0;
+    for (int i = 0; i < f->n; ++i) {
+        uint16_t turn;
+        int16_t tilt;
+        memcpy(&turn, in + COOP_FIRED_BYTES + 4 * i, 2);
+        memcpy(&tilt, in + COOP_FIRED_BYTES + 4 * i + 2, 2);
+        f->way[i][0] = (float)turn * TURN_STEP;
+        f->way[i][1] = (float)tilt * TURN_STEP;
+    }
+    return COOP_FIRED_BYTES + 4 * (size_t)f->n;
 }
 
 int nx_coop_messages(nx_net *session, int slot)
 {
-    static const nx_net_type batch[] = {NX_NET_U16, NX_NET_VEC3, NX_NET_U32};
-    char names[NX_NET_FIELDS_MAX][4];
-    nx_net_field f[NX_NET_FIELDS_MAX];
-    int n = 0;
-    f[n++] = (nx_net_field){"count", NX_NET_U8};
-    for (int part = 1; part < 3; ++part)
-        for (int i = 0; i < NX_NET_PEERS_MAX; ++i, ++n) {
-            label(names[n], "ips"[part], i);
-            f[n] = (nx_net_field){names[n], batch[part]};
-        }
-    if (nx_net_define(session, slot, "people", f, n, 0, 0) != PEOPLE)
-        return 0;
-    n = 0;
-    f[n++] = (nx_net_field){"count", NX_NET_U16};
-    for (int part = 0; part < 3; ++part)
-        for (int i = 0; i < BATCH; ++i, ++n) {
-            label(names[n], "ips"[part], i);
-            f[n] = (nx_net_field){names[n], batch[part]};
-        }
-    if (nx_net_define(session, slot, "beasts", f, n, 0, 0) != BEASTS)
-        return 0;
-    static const nx_net_type intro[] = {NX_NET_F32, NX_NET_U16, NX_NET_STR, NX_NET_VEC3};
-    n = 0;
-    f[n++] = (nx_net_field){"count", NX_NET_U16};
-    for (int part = 0; part < 4; ++part)
-        for (int i = 0; i < MEETING; ++i, ++n) {
-            label(names[n], "hikp"[part], i);
-            f[n] = (nx_net_field){names[n], intro[part]};
-        }
+    static const nx_net_field all[] = {{"all", NX_NET_BLOB}};
     static const nx_net_field ready[] = {{"load", NX_NET_U8}, {"round", NX_NET_U8}};
-    static const nx_net_field gone[] = {{"id", NX_NET_U16}, {"round", NX_NET_U8}};
-    static const nx_net_field hit[] = {{"damage", NX_NET_F32}, {"id", NX_NET_U16}, {"round", NX_NET_U8}};
     static const nx_net_field ended[] = {{"how", NX_NET_U8}, {"round", NX_NET_U8}};
     static const nx_net_field used[] = {{"at", NX_NET_VEC3}, {"kind", NX_NET_STR}, {"round", NX_NET_U8}};
     static const nx_net_field ride[] = {{"at", NX_NET_VEC3}, {"frame", NX_NET_F32}, {"round", NX_NET_U8}, {"state", NX_NET_U8}};
-    return nx_net_define(session, slot, "meet", f, n, 1, 0) == MEET &&
+    static const nx_net_field heard[] = {{"bits", NX_NET_U32}, {"number", NX_NET_U16}, {"round", NX_NET_U8}};
+    return nx_net_define(session, slot, "people", all, 1, 0, 0) == PEOPLE &&
+           nx_net_define(session, slot, "beasts", all, 1, 0, 0) == BEASTS &&
+           nx_net_define(session, slot, "meet", all, 1, 1, 0) == MEET &&
            nx_net_define(session, slot, "ready", ready, 2, 1, 0) == READY &&
-           nx_net_define(session, slot, "gone", gone, 2, 1, 0) == GONE &&
-           nx_net_define(session, slot, "hit", hit, 3, 1, 0) == HIT &&
+           nx_net_define(session, slot, "gone", all, 1, 1, 0) == GONE &&
+           nx_net_define(session, slot, "hit", all, 1, 1, 0) == HIT &&
            nx_net_define(session, slot, "ended", ended, 2, 1, 0) == ENDED &&
            nx_net_define(session, slot, "use", used, 3, 1, 0) == USE &&
-           nx_net_define(session, slot, "ride", ride, 4, 0, 0) == RIDE;
+           nx_net_define(session, slot, "ride", ride, 4, 0, 0) == RIDE &&
+           nx_net_define(session, slot, "acts", all, 1, 0, 0) == ACTS_NOW &&
+           nx_net_define(session, slot, "touch", all, 1, 1, 0) == TOUCH &&
+           nx_net_define(session, slot, "heard", heard, 3, 0, 0) == HEARD;
 }

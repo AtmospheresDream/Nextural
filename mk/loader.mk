@@ -1,7 +1,7 @@
 LOADER_DIR := src/loader
 LOADER_NAT := $(BUILD)/loader
 LOADER_W32 := $(BUILD)/win32/loader
-LOADER_HDR := $(wildcard src/loader/mod_*.h src/loader/nx_*.h src/luau/*.h src/net/nx_net.h) \
+LOADER_HDR := $(wildcard src/loader/mod_*.h src/loader/nx_*.h src/loader/*.inc src/luau/*.h src/net/nx_net.h) \
 	$(LOADER_DIR)/nx_addr.h $(LOADER_DIR)/nx_loader.h $(LOADER_DIR)/nx_modules.h $(LOADER_DIR)/nx_engine.h \
 	src/common/nx_sha256.h VERSION
 LOADER_REAL_TBL := $(filter-out addr/test.tbl,$(sort $(wildcard addr/*.tbl)))
@@ -90,11 +90,12 @@ $(LOADER_W32)/loader_test.exe: tests/loader/test_win.c tests/loader/victims.h $(
 		$(WIN32_OBJS_COMMON)
 
 LOADER_TEST_SOCKETS := -Wl,--wrap=socket,--wrap=bind,--wrap=connect,--wrap=getsockname,--wrap=sendto,--wrap=recvfrom,--wrap=close
+LOADER_TEST_SESSION := -Wl,--wrap=nx_session_state,--wrap=nx_session_players,--wrap=nx_session_note,--wrap=nx_session_bans,--wrap=nx_session_code,--wrap=nx_net_now_ms
 
 $(LOADER_NAT)/features: tests/loader/features.c tests/loader/datagrams.c $$(LOADER_NATIVE_SRC) $$(LOADER_FEATURE_HEADERS) \
         $$(NXLUAU_NATIVE_OBJ) $(BUILD)/luau/libluau.a $$(FLOORS_NATIVE_LIB) mk/loader.mk
 	$(CC) $(CFLAGS_NATIVE) -no-pie -I$(LOADER_DIR) -Isrc/common $(DATA_INC) \
-	    -DNX_TEST_DATAGRAMS $(LOADER_TEST_SOCKETS) -o $@ $< tests/loader/datagrams.c $(LOADER_NATIVE_SRC) $(NXLUAU_NATIVE_OBJ) $(BUILD)/luau/libluau.a -lstdc++ $(FLOORS_NATIVE_LDLIBS)
+	    -DNX_TEST_DATAGRAMS $(LOADER_TEST_SOCKETS) $(LOADER_TEST_SESSION) -o $@ $< tests/loader/datagrams.c $(LOADER_NATIVE_SRC) $(NXLUAU_NATIVE_OBJ) $(BUILD)/luau/libluau.a -lstdc++ $(FLOORS_NATIVE_LDLIBS)
 
 $(LOADER_W32)/features.o: tests/loader/features.c $$(LOADER_FEATURE_HEADERS)
 	@mkdir -p $(dir $@)
@@ -102,18 +103,36 @@ $(LOADER_W32)/features.o: tests/loader/features.c $$(LOADER_FEATURE_HEADERS)
 
 $(LOADER_W32)/features.exe: $(LOADER_W32)/features.o \
         $(patsubst $(LOADER_DIR)/%.c,$(LOADER_W32)/rel/%.o,$(filter-out $(LOADER_DIR)/mod_testrun.c $(LOADER_DIR)/mod_steps.c,$(LOADER_MODULE_SRC))) \
-        $(WIN32_OBJS_COMMON) $$(LOADER_LANES) $$(FLOORS_WIN32_LIB)
+        $(addprefix $(LOADER_W32)/rel/,detour.o decide.o call32.o) $(WIN32_OBJS_COMMON) $$(LOADER_LANES) $$(FLOORS_WIN32_LIB)
 	$(WIN32_CXX) $(LDFLAGS_LOADER_W32) -o $@ $(filter %.o,$^) -Wl,--start-group $(filter %.a,$(LOADER_LANES)) \
 	    -lbcrypt -lopengl32 -lgdi32 $(FLOORS_WIN32_LDLIBS) -Wl,--end-group
 
-$(LOADER_NAT)/coop: tests/loader/coop.c $(LOADER_DIR)/mod_coop.c $(LOADER_DIR)/mod_coop_wire.c $(LOADER_HDR) mk/loader.mk
+$(LOADER_NAT)/coop: tests/loader/coop.c tests/loader/coop_beasts.inc $(wildcard $(LOADER_DIR)/mod_coop*.c) $(LOADER_HDR) mk/loader.mk $$(RUST_NATIVE_LIB)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS_NATIVE) -no-pie -I$(LOADER_DIR) -Isrc/common -o $@ $(filter %.c,$^) -lm
+	$(CC) $(CFLAGS_NATIVE) -no-pie -I$(LOADER_DIR) -Isrc/common -o $@ $(filter %.c,$^) $(RUST_NATIVE_LDLIBS)
 
 .PHONY: test-loader-coop
 test-loader: test-loader-coop
 test-loader-coop: $(LOADER_NAT)/coop
 	$(LOADER_NAT)/coop
+
+$(LOADER_NAT)/coop_time: tests/loader/coop_time.c $(LOADER_DIR)/mod_coop_time.c $(LOADER_DIR)/mod_coop_time.h mk/loader.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_NATIVE) -I$(LOADER_DIR) -o $@ $(filter %.c,$^) -lm
+
+.PHONY: test-loader-coop-time
+test-loader: test-loader-coop-time
+test-loader-coop-time: $(LOADER_NAT)/coop_time
+	$(LOADER_NAT)/coop_time
+
+$(LOADER_NAT)/edges: tests/loader/edges.c $(LOADER_DIR)/mod_coop_text.c $(LOADER_DIR)/mod_coop_view.c $(LOADER_DIR)/engine_ui.inc $(LOADER_HDR) mk/loader.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_NATIVE) -no-pie -I$(LOADER_DIR) -Isrc/common -o $@ $(filter %.c,$^) -lm
+
+.PHONY: test-loader-edges
+test-loader: test-loader-edges
+test-loader-edges: $(LOADER_NAT)/edges
+	$(LOADER_NAT)/edges
 
 .PHONY: test-loader-features
 test-loader: test-loader-features

@@ -302,7 +302,7 @@ static void begin(nx_regs *r)
 
 void nx_title_fit(const char *title, const int32_t screen[2], char out[49])
 {
-    int room = (int)(fmax(640, 480.0 * screen[0] / screen[1]) * 86 / 32) - 527 - 32, used = 0;
+    int room = (int)(nx_screen_width(screen) * 86 / 32) - 527 - 32, used = 0;
     size_t n, keep = 0;
     for (n = 0; title[n] && used <= room; ++n) {
         used += (int)nx_glyph_advance(title[n] >= 'a' && title[n] <= 'z' ? title[n] - 32 : title[n]);
@@ -540,6 +540,14 @@ const char *nx_refused_file(const char *path, int writing)
     return slot_file(path, ".sav") ? path : NULL;
 }
 
+static void write_save(game_string str)
+{
+    nx_engine_beasts_rest(1);
+    nx_coop_people_out();
+    ((void (*)(game_string))orig_written)(str);
+    nx_engine_beasts_rest(0);
+}
+
 static void written(game_string str)
 {
     int slot = slot_number(&str), tainted = nx.ctx->tainted;
@@ -564,12 +572,12 @@ static void written(game_string str)
         }
     }
     if (!tainted) {
-        ((void (*)(game_string))orig_written)(str);
+        write_save(str);
         return;
     }
     uint64_t before = slot >= 0 && nx_slot_path(slot, path) ? nx_file_stamp(path) : 0;
     set_title(NX_SLOT_TITLE);
-    ((void (*)(game_string))orig_written)(str);
+    write_save(str);
     set_title(SIZE_MAX);
     if (temp)
         nx_file_io.remove_file(NULL, temporary);
@@ -586,6 +594,7 @@ static void loaded(game_string str)
     restoring = slot;
     ((void (*)(game_string))orig_loaded)(str);
     if (gen != nx.map_generation) {
+        nx_coop_clean_map();
         set_title(SIZE_MAX);
         if (restoring >= 0)
             nx_slot_stores(slot);

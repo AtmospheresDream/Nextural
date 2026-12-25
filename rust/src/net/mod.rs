@@ -638,6 +638,15 @@ fn message(types: impl IntoIterator<Item = i32>, b: &[u8], vals: &mut [Value]) -
                     *x = f64::from(finite32(&mut r)?);
                 }
             }
+            8 => {
+                let len = usize::from(r.u16()?);
+                if len > 1000 {
+                    return None;
+                }
+                let s = r.take(len)?;
+                v.str = s.as_ptr();
+                v.len = s.len();
+            }
             _ => return None,
         }
     }

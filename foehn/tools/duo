@@ -116,7 +116,7 @@ xdotool keydown w sleep 2 keyup w sleep 1
 said host 'peer 2 moved'
 host xdotool keydown w sleep 2 keyup w sleep 1
 said join 'peer 1 moved'
-host hold s 1.2
+host hold s 0.3
 sleep 1
 host shot host-moved
 join shot join-moved

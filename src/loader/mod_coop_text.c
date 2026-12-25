@@ -1,0 +1,374 @@
+#include "mod_coop_state.h"
+#include "mod_coop_view.h"
+
+enum { SAY_MS = 12000, LIST = 11, NAME = 140, NEWS = 11, NEWS_WIDTH = 376, WORD = 260 };
+static const float LIST_TOP = 0.26f, LIST_STEP = 0.034f, NEWS_END = 0.86f, NEWS_STEP = 0.0345f;
+enum { LOW = 50, FULL = 200, CHECKS = 3 };
+static const uint32_t NEWS_COLOUR = 0xffd070ff, PLATE = 0x0000008c, TROUGH = 0x000000a0;
+static const float SMALL = 9.5f, LARGE = 15.5f, CROWDED = 12.5f, NAME_TALL = 21, OVER_HEAD = 8, POINTER = 12, METRE = 100;
+static const float HIGHEST = 118, LOWEST = 372, FAINT = 0.38f;
+
+static struct {
+    float seen, lift, along;
+    int free, doubt, side, looked, turn;
+} marks[NX_NET_PEERS_MAX + 1];
+static int order[NX_NET_PEERS_MAX];
+static coop_box of_mods[32], taken[4 * NX_NET_PEERS_MAX + 8 + NX_COUNT(of_mods)];
+static int nof_mods, ntaken, listed;
+void (*nx_ui_text_seen)(double left, double top, double wide, double tall);
+static float width;
+
+static uint64_t said_at;
+static char said[320];
+
+void nx_coop_say(const char *text)
+{
+    size_t n = 0;
+    for (said[0] = 0; *(text += strspn(text, " ")) && n + 1 < sizeof said; n = strlen(said)) {
+        char word[sizeof said];
+        size_t len = strcspn(text, " ");
+        snprintf(word, sizeof word, "%.*s", (int)len, text);
+        nx_text_cut(word, NEWS, WORD);
+        snprintf(said + n, sizeof said - n, "%s%.*s", n ? " " : "", (int)(sizeof said - n - 2), word);
+        text += len;
+    }
+    said_at = nx_net_now_ms();
+}
+
+const char *coop_name_of(int id)
+{
+    static nx_net_peer list[NX_NET_PEERS_MAX];
+    int n = nx_net_peers(coop.net, list, NX_NET_PEERS_MAX);
+    for (int i = 0; i < n; ++i)
+        if (list[i].id == id) {
+            nx_text_cut(list[i].name, LIST, NAME);
+            return list[i].name;
+        }
+    return "Player";
+}
+
+void coop_say_ended(const char *name)
+{
+    char line[NX_NET_PEER_NAME_MAX + 32];
+    snprintf(line, sizeof line, "%s ended the level.", name);
+    nx_coop_say(line);
+}
+
+void coop_say(float x, float y, float size, uint32_t color, int align, const char *text)
+{
+    nx.api.ui_text(nx.api.ctx, x, y, text, strlen(text), size, color, align);
+}
+
+uint32_t coop_colour(int id)
+{
+    static const uint32_t colours[NX_NET_PEERS_MAX] = {0xffb81c, 0x3fc4ff, 0x7be33c, 0xff72b6,
+                                                       0xb08cff, 0xff6a3a, 0x2ee6c0, 0xf4f4f4};
+    return id < 1 || id > NX_NET_PEERS_MAX ? 0xffffff : colours[id - 1];
+}
+
+static uint32_t tone(uint32_t rgb, float seen) { return rgb << 8 | (uint32_t)lroundf(255 * fminf(1, seen)); }
+
+static uint32_t weaker(uint32_t rgba, float seen)
+{
+    return (rgba & 0xffffff00) | (uint32_t)lroundf((float)(rgba & 255) * fminf(1, seen));
+}
+
+static void block(float x, float y, float w, float h, uint32_t rgba)
+{
+    if (w > 0 && h > 0)
+        nx.api.ui_rect(nx.api.ctx, x / width, y / 480, w / width, h / 480, rgba);
+}
+
+static void write_at(float x, float y, float size, uint32_t rgba, const char *text)
+{
+    coop_say(x / width, y / 480, size / 480, rgba, NX_GAME_ALIGN_LEFT, text);
+}
+
+static void take(coop_box b)
+{
+    if (ntaken < (int)NX_COUNT(taken))
+        taken[ntaken++] = b;
+}
+
+void nx_coop_text_seen(double left, double top, double wide, double tall)
+{
+    if (nof_mods < (int)NX_COUNT(of_mods))
+        of_mods[nof_mods++] = (coop_box){(float)left - 320, (float)top, (float)wide, (float)tall};
+}
+
+static void take_text_of_mods(void)
+{
+    for (int i = 0; i < nof_mods; ++i) {
+        of_mods[i].x += width / 2;
+        take(of_mods[i]);
+    }
+    nof_mods = 0;
+}
+
+static void say_news(void)
+{
+    char line[24][128];
+    int n = 0;
+    if (nx_net_now_ms() - said_at > SAY_MS)
+        said[0] = 0;
+    for (const char *at = said; *at && n < 24; ++n) {
+        size_t len = nx_text_fit(at, NEWS, NEWS_WIDTH);
+        snprintf(line[n], sizeof line[n], "%.*s", (int)len, at);
+        for (at += len; *at == ' ';)
+            ++at;
+    }
+    for (int i = 0; i < n; ++i)
+        coop_say(0.5f, NEWS_END - NEWS_STEP * (float)(n - i), 0.023f, NEWS_COLOUR, NX_GAME_ALIGN_CENTER, line[i]);
+    float tall = 480 * NEWS_STEP * (float)n;
+    if (n)
+        take((coop_box){(width - NEWS_WIDTH) / 2 - 8, 480 * NEWS_END - tall - 2, NEWS_WIDTH + 16, tall + 4});
+}
+
+static void arrow(float x, float y, float size, int side, uint32_t rgba)
+{
+    enum { SLICES_OF_ARROW = 12 };
+    float step = size / SLICES_OF_ARROW;
+    for (int i = 0; i < SLICES_OF_ARROW; ++i) {
+        float along = step * (float)i, wide = step * (float)(i + 1);
+        if (side == COOP_LEFT)
+            block(x + along, y + (size - wide) / 2, step, wide, rgba);
+        else if (side == COOP_RIGHT)
+            block(x + size - along - step, y + (size - wide) / 2, step, wide, rgba);
+        else if (side == COOP_ABOVE)
+            block(x + (size - wide) / 2, y + along, wide, step, rgba);
+        else
+            block(x + (size - wide) / 2, y + size - along - step, wide, step, rgba);
+    }
+}
+
+static const char *state_of(int id)
+{
+    const person *p = &people[id];
+    uint32_t away = coop_mood(id);
+    return !coop_here(id) ? away & SILENT ? "no answer" : away & AWAY ? "in the menu" : "loading"
+           : p->flags & FINISHED ? "at the exit"
+           : p->flags & PAUSED   ? "paused"
+           : p->flags & ALIVE    ? NULL
+                                 : "down";
+}
+
+static void list_everybody(void)
+{
+    char line[96];
+    listed = 0;
+    float y = LIST_TOP * 480, step = LIST_STEP * 480, size = 0.022f * 480;
+    for (int id = 1; id <= NX_NET_PEERS_MAX; ++id) {
+        const char *state = state_of(id);
+        if (id == coop_me() || !people[id].spoke)
+            continue;
+        if (state)
+            snprintf(line, sizeof line, " %s", state);
+        else
+            snprintf(line, sizeof line, " %u", people[id].hp);
+        const char *name = coop_name_of(id);
+        float tail = (float)nx_text_width(line, strlen(line), (int)lroundf(size));
+        float all = tail + (float)nx_text_width(name, strlen(name), (int)lroundf(size)), x = width - 14 - all;
+        coop_box row = {x - 5, y - 1, all + 10, step};
+        coop_view_place(&row, taken, ntaken, width, row.y, 340, 1);
+        x = row.x + 5;
+        y = row.y + 1;
+        block(x - 5, y - 1, all + 10, step - 1, PLATE);
+        write_at(x, y, size, tone(coop_colour(id), 1), name);
+        write_at(x + all - tail, y, size, !state && people[id].hp <= (unsigned)LOW ? 0xff4a3dff : 0xffffffff, line);
+        take(row);
+        ++listed;
+        y += step;
+    }
+}
+
+static void read_screen(void)
+{
+    const int32_t *screen = nx_engine_gd_global(nx_addr_of("ui.screen"), 8, 0);
+    width = screen && nx.api.ui_rect ? (float)nx_screen_width(screen) : 0;
+}
+
+static int read_view(coop_view *v)
+{
+    const float *view = nx_engine_gd_global(nx_addr_of("view.matrix"), sizeof v->view, 0);
+    const float *lens = nx_engine_gd_global(nx_addr_of("view.projection"), sizeof v->lens, 0);
+    if (!view || !lens)
+        return 0;
+    memcpy(v->view, view, sizeof v->view);
+    memcpy(v->lens, lens, sizeof v->lens);
+    return 1;
+}
+
+static int free_line(const float eye[3], const float to[3])
+{
+    uint32_t line[6];
+    uint64_t seen = 1;
+    memcpy(line, eye, 12);
+    memcpy(line + 3, to, 12);
+    return nx_game_call("world.sight", line, 6, &seen) || (uint32_t)seen;
+}
+
+static float glide(float from, float to, float time, float span)
+{
+    return from + (to - from) * fminf(1, time / span);
+}
+
+static void look_for(int id, const float head[3], const float chest[3], float time)
+{
+    const float *eye = nx_engine_gd_global(nx_addr_of("view.place"), 12, 0);
+    if (eye && marks[id].turn++ % 3 == 0) {
+        int now = free_line(eye, head) || free_line(eye, chest);
+        marks[id].doubt = !marks[id].looked || now == marks[id].free ? 0 : marks[id].doubt + 1;
+        if (!marks[id].looked || marks[id].doubt >= CHECKS) {
+            marks[id].free = now;
+            marks[id].doubt = 0;
+            marks[id].looked = 1;
+        }
+    }
+    marks[id].seen = glide(marks[id].seen, marks[id].free ? 1 : FAINT, time, 90);
+}
+
+static void name_tag(int id, const coop_view *v, const float place[2], float depth, float time)
+{
+    const person *p = &people[id];
+    const char *state = state_of(id);
+    char name[64];
+    float seen = marks[id].seen;
+    int size = (int)lroundf(fmaxf(SMALL, fminf(listed > 3 ? CROWDED : LARGE, coop_view_size(v, NAME_TALL, depth))));
+    snprintf(name, sizeof name, "%s", coop_name_of(id));
+    float w = (float)nx_text_width(name, strlen(name), size), more = 0;
+    if (state)
+        more = (float)nx_text_width(state, strlen(state), size) + 0.5f * (float)size;
+    float pad = 0.35f * (float)size, bar = state ? 0 : fmaxf(2.4f, 0.26f * (float)size);
+    coop_box want = {place[0] * width - (w + more) / 2 - pad, 0, w + more + 2 * pad, 1.42f * (float)size + bar + (state ? 0 : pad)};
+    want.y = place[1] * 480 - want.h;
+    float wish = fmaxf(4, fminf(want.y, 476 - want.h));
+    coop_view_place(&want, taken, ntaken, width, 4, 476, 0);
+    coop_box moving = want;
+    moving.y = fmaxf(4, fminf(wish + glide(marks[id].lift, want.y - wish, time, 80), 476 - want.h));
+    if (coop_view_free(&moving, taken, ntaken))
+        want = moving;
+    marks[id].lift = want.y - wish;
+    take((coop_box){want.x - 1, want.y - 1, want.w + 2, want.h + 2});
+    block(want.x, want.y, want.w, want.h, weaker(PLATE, seen));
+    write_at(want.x + pad, want.y + 0.1f * (float)size, (float)size, tone(coop_colour(id), seen), name);
+    if (state)
+        write_at(want.x + pad + w + 0.5f * (float)size, want.y + 0.1f * (float)size, (float)size,
+                 tone(p->flags & ALIVE ? 0xffffff : 0xff4a3d, seen), state);
+    else {
+        float left = want.x + pad, y = want.y + want.h - pad - bar, long_ = want.w - 2 * pad;
+        block(left, y, long_, bar, weaker(TROUGH, seen));
+        block(left, y, long_ * fminf(1, (float)p->hp / FULL), bar, tone(p->hp <= (unsigned)LOW ? 0xff3b30 : 0xffffff, seen));
+    }
+}
+
+static void pointer(int id, int side, float along, float distance, float time)
+{
+    char line[96];
+    snprintf(line, sizeof line, "%s %.0f m", coop_name_of(id), distance / METRE);
+    float w = (float)nx_text_width(line, strlen(line), (int)POINTER), h = 1.42f * POINTER, tip = 0.75f * POINTER, pad = 4;
+    int upright = side == COOP_ABOVE || side == COOP_BELOW;
+    if (marks[id].side != side)
+        marks[id].along = along;
+    marks[id].side = side;
+    along = marks[id].along = glide(marks[id].along, along, time, 120);
+    coop_box b = {side == COOP_LEFT ? 6 : width - 6 - w - tip - 3 * pad, HIGHEST + along * (LOWEST - HIGHEST - h), w + tip + 3 * pad, h};
+    if (upright) {
+        b.x = along * width - b.w / 2;
+        b.y = side == COOP_ABOVE ? HIGHEST : 392;
+    }
+    coop_view_place(&b, taken, ntaken, width, HIGHEST, 410, side != COOP_BELOW);
+    take((coop_box){b.x, b.y - 1, b.w, b.h + 2});
+    block(b.x, b.y, b.w, b.h, PLATE);
+    int first = side != COOP_RIGHT;
+    arrow(first ? b.x + pad : b.x + b.w - pad - tip, b.y + (h - tip) / 2, tip, side, tone(coop_colour(id), 1));
+    write_at(first ? b.x + 2 * pad + tip : b.x + pad, b.y + 1, POINTER, tone(coop_colour(id), 1), line);
+}
+
+static int on_screen(const float at[2]) { return at[0] > 0 && at[0] < 1 && at[1] > 0 && at[1] < 1; }
+
+static void mark_everybody(const nx_actor *me)
+{
+    static double drawn_at;
+    coop_view v;
+    float depth[NX_NET_PEERS_MAX + 1] = {0}, time = (float)fmin(200, fmax(0, coop.now - drawn_at));
+    float head[NX_NET_PEERS_MAX + 1][3], spot[NX_NET_PEERS_MAX + 1][2] = {{0}};
+    int in_view[NX_NET_PEERS_MAX + 1] = {0};
+    drawn_at = coop.now;
+    list_everybody();
+    if (!read_view(&v))
+        return;
+    take((coop_box){0, 340, 135, 140});
+    take((coop_box){width - 104, 404, 104, 76});
+    for (int id = 1; id <= NX_NET_PEERS_MAX; ++id) {
+        const person *p = &people[id];
+        float feet[3], chest[3], low[2], middle[2];
+        if (!p->body.gen || id == coop_me() || !coop_here(id)) {
+            memset(&marks[id], 0, sizeof marks[id]);
+            continue;
+        }
+        memcpy(feet, p->shown, sizeof feet);
+        feet[1] -= 128;
+        memcpy(chest, feet, sizeof chest);
+        chest[1] += 0.6f * p->tall;
+        memcpy(head[id], feet, sizeof feet);
+        head[id][1] += p->tall + OVER_HEAD;
+        look_for(id, head[id], chest, time);
+        depth[id] = coop_view_point(&v, head[id], spot[id]);
+        in_view[id] = (depth[id] > 0 && on_screen(spot[id])) || (coop_view_point(&v, chest, middle) > 0 && on_screen(middle)) ||
+                      (coop_view_point(&v, feet, low) > 0 && on_screen(low));
+        if (in_view[id] && depth[id] <= 0) {
+            depth[id] = 5;
+            spot[id][0] = middle[0];
+            spot[id][1] = 0;
+        }
+    }
+    for (int i = 0; i < NX_NET_PEERS_MAX; ++i)
+        if (!order[i])
+            order[i] = i + 1;
+    for (int pass = 0; pass < NX_NET_PEERS_MAX; ++pass)
+        for (int i = 1; i < NX_NET_PEERS_MAX; ++i)
+            if (depth[order[i - 1]] > depth[order[i]] + 48) {
+                int far = order[i - 1];
+                order[i - 1] = order[i];
+                order[i] = far;
+            }
+    for (int i = 0; i < NX_NET_PEERS_MAX; ++i) {
+        int id = order[i];
+        if (in_view[id]) {
+            marks[id].side = COOP_HERE;
+            name_tag(id, &v, spot[id], depth[id], time);
+        }
+    }
+    for (int id = 1; id <= NX_NET_PEERS_MAX; ++id) {
+        float along, distance = sqrtf(coop_apart(people[id].shown, me->pos));
+        if (people[id].body.gen && id != coop_me() && coop_here(id) && !in_view[id]) {
+            int side = coop_view_side(&v, people[id].shown, marks[id].side, &along);
+            marks[id].lift = 0;
+            pointer(id, side, along, distance, time);
+        }
+    }
+}
+
+void nx_coop_draw(void)
+{
+    nx_actor a;
+    int state = nx_net_state_get(coop.net);
+    char line[96];
+#ifdef NX_COOP_RECORD
+    coop_record();
+#endif
+    ntaken = 0;
+    read_screen();
+    take_text_of_mods();
+    if (nx.api.ui_text && nx.ctx->in_level)
+        say_news();
+    if (coop.wire >= 0 && nx.api.ui_text && coop.level_end && state == NX_NET_JOINED && nx_coop_follows()) {
+        snprintf(line, sizeof line, "The next map starts when %s presses fire.", coop_name_of(NX_NET_HOST_ID));
+        coop_say(0.5f, 0.94f, 0.025f, NEWS_COLOUR, NX_GAME_ALIGN_CENTER, line);
+    }
+    if (coop.wire < 0 || !nx.api.ui_text || !nx.ctx->in_level || (state != NX_NET_HOSTING && state != NX_NET_JOINED) ||
+        !coop_local_player(&a))
+        return;
+    if (width > 0)
+        mark_everybody(&a);
+}

@@ -230,11 +230,16 @@ static const char *own_name(const char *otherwise)
     return *name ? name : otherwise;
 }
 
-static void tell(const char *s)
+static void show(const char *s)
 {
     snprintf(note, sizeof note, "%s", s);
-    nx_log("%s", s);
     nx_coop_say(s);
+}
+
+static void tell(const char *s)
+{
+    nx_log("%s", s);
+    show(s);
 }
 
 static void compare_mods(char *out, size_t cap)
@@ -274,7 +279,8 @@ static void explain(const char *reason)
         {"mods", "Refused: your mods differ from the host's mods."},
         {"schema", "Refused: you have the host's mods in another order. Ask for the host's order, change yours with Move "
                    "up and Move down under MODS, then restart."},
-        {"version", "Refused: the host runs a different Nextural version."},
+        {"version", "Refused: you and the host have different versions of Nextural. You both need the same one. Yours is " NX_VERSION
+                    "."},
         {"banned", "Refused: the host has banned you. To let you in again, the host opens Banned players on the "
                    "Multiplayer page."},
         {"busy", "The host is busy. Try again in a moment."},
@@ -341,7 +347,8 @@ static void joined(void *ctx, int id, const char *name)
     (void)ctx;
     snprintf(known[id], sizeof known[0], "%s", name);
     snprintf(line, sizeof line, id == NX_NET_HOST_ID ? "You joined the game of %s." : "%s joined.", name);
-    tell(line);
+    nx_log(id == NX_NET_HOST_ID ? "Joined a game." : "Player %d joined.", id);
+    show(line);
     nx_event(NX_EV_NET_JOIN, name, id, 0);
 }
 static void left(void *ctx, int id, const char *why)
@@ -359,14 +366,19 @@ static void left(void *ctx, int id, const char *why)
                                                   NX_VERSION "."
                                                 : "does not have your map."
                                      : "was kicked.");
-    tell(line);
+    nx_log("Player %d%s", id, line + strlen(known[id]));
+    show(line);
     nx_event(NX_EV_NET_LEAVE, why, id, 0);
 }
 
 static void refused(void *ctx, const char *name, const char *why)
 {
-    char line[NX_NET_PEER_NAME_MAX + 96];
+    char line[NX_NET_PEER_NAME_MAX + 160];
     (void)ctx;
+    if (!strcmp(why, "version")) {
+        tell("Somebody with another version of Nextural could not join. You both need the same one. Yours is " NX_VERSION ".");
+        return;
+    }
     snprintf(line, sizeof line, "%s could not join: %s.", name,
              !strcmp(why, "full")                                ? "the session is full"
              : !strcmp(why, "mods")   ? "you do not both have the same mods, see your friend's screen"
@@ -451,6 +463,7 @@ static void change(void *ctx, const char *wire, int epoch, uint64_t seed)
         snprintf(remote_map, sizeof remote_map, "%s", name);
         nx_luau_set_session_seed(nx.host, seed);
         waiting_for_map = 0;
+        nx_coop_moves(0);
         return;
     }
     if (nx.ctx->in_level && !strcmp(name, nx.map) && nx_coop_down(NX_NET_HOST_ID))
@@ -458,6 +471,7 @@ static void change(void *ctx, const char *wire, int epoch, uint64_t seed)
     snprintf(pending_map, sizeof pending_map, "%s", name);
     pending_seed = seed;
     waiting_for_map = 1;
+    nx_coop_moves(nx.ctx->in_level);
     snprintf(remote_map, sizeof remote_map, "%s", name);
 }
 
@@ -693,7 +707,7 @@ static int create_session(nx_ctx *ctx)
     const char *ids[NX_MODS_DISCOVERY_MAX];
     unsigned char net[NX_MODS_DISCOVERY_MAX];
     char mods_text[NX_NET_MODS_TEXT_MAX + 1];
-    nx_net_config cfg = {0};
+    nx_net_config cfg = {.max_peers = NX_NET_PEERS_MAX};
     nx_luau_sync_api sync = {variable, entity};
     const nx_net_callbacks cb = {.session_start = started,
                                  .session_end = ended,
@@ -726,7 +740,7 @@ static int create_session(nx_ctx *ctx)
     if (scripts < NX_NET_MODS_MAX) {
         coop_wire = cfg.nmods++;
         ids[coop_wire] = "_coop";
-        net[coop_wire] = 1;
+        net[coop_wire] = NX_NET_WIDE;
     }
     list_mods(mods_text, sizeof mods_text);
     cfg.mods_text = mods_text;
@@ -940,6 +954,7 @@ void nx_session_idle(void)
 static void shutdown(nx_ctx *ctx)
 {
     (void)ctx;
+    nx_coop_log();
     nx_net_leave(session);
     nx_net_destroy(session);
     session = NULL;

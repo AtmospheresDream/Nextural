@@ -119,8 +119,9 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | Net | Join code length | 64 | join-code parser |
 | Net | Steam ticket validation wait | 5 s | handshake |
 | Net | Ban records / file size / IP ban lifetime | 1,024 / 128 KiB / 86,400 s | host ban store |
-| Co-op | Monsters followed at once | 512 | co-op layer |
-| Co-op | Monsters added on a client per level | 256, one per tick | co-op layer |
+| Co-op | Monsters followed at once | 512, corpses included. When the host gives the number of a corpse again, the corpse goes from the client's map | co-op layer |
+| Co-op | Monsters that a client makes because its map does not have them | 4 per frame, no more than the 512 it follows at once | co-op layer |
+| Co-op | Things that dead monsters throw in a client's map | no more while 512 of them lie there, counted every 30 steps | co-op layer |
 | Co-op | Switch and key uses kept for a late joiner | 1,024 per level, 4 per object, only objects of the host's map | co-op layer |
 | Co-op | Part of a player's allowance that must be free before a joiner's message is passed on to him | 50 %, up to 90 % for a busy sender | co-op layer |
 | Co-op | Lift messages that the host passes on | 12 per second for each sender, only for lifts and doors of the host's map | co-op layer |

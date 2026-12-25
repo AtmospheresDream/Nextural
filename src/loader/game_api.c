@@ -49,6 +49,9 @@ enum entry {
     VT_KILL,
     VT_PLACE,
     VT_USE,
+    VT_UPDATE,
+    VT_HURT,
+    VT_PUSH,
     PARAM,
     RIDDEN,
     LIFT_WAIT,
@@ -105,6 +108,9 @@ static const struct {
                       {"vt.kill", NX_K_FIELD, NX_T_PTR, 0, NULL},
                       {"vt.place", NX_K_FIELD, NX_T_PTR, 0, NULL},
                       {"vt.use", NX_K_FIELD, NX_T_PTR, 0, NULL},
+                      {"vt.update", NX_K_FIELD, NX_T_PTR, 0, NULL},
+                      {"vt.hurt", NX_K_FIELD, NX_T_PTR, 0, NULL},
+                      {"vt.push", NX_K_FIELD, NX_T_PTR, 0, NULL},
                       {"ent.param", NX_K_FIELD, NX_T_GSTR, 0, NULL},
                       {"ent.ridden", NX_K_FIELD, NX_T_I32, 0, NULL},
                       {"lift.wait", NX_K_FIELD, NX_T_I32, 0, NULL},
@@ -129,6 +135,9 @@ typedef struct live_ent {
     size_t slot_hint;
     char kind[KIND_MAX + 1];
     float start[3];
+    struct class_name *class;
+    int32_t think;
+    int held, slept;
     struct live_ent *next;
 } live_ent;
 
@@ -138,7 +147,9 @@ static uint32_t last_gen;
 typedef struct class_name {
     uint32_t vtable;
     char rtti[KIND_MAX + 1], normalized[KIND_MAX + 1], factory[KIND_MAX + 1];
-    int ambiguous;
+    int ambiguous, beast, fires;
+    uint32_t fn[9];
+    uint16_t parts[3];
     struct class_name *next;
 } class_name;
 
@@ -301,6 +312,9 @@ static live_ent *remember(uint32_t id, uint32_t ptr, size_t hint)
     (*slot)->slot_hint = hint;
     (*slot)->handle.index = id;
     (*slot)->handle.gen = ++last_gen;
+    (*slot)->class = NULL;
+    (*slot)->think = 0;
+    (*slot)->held = (*slot)->slept = 0;
     if (!read_field(ptr, POS, (*slot)->start, 12))
         memset((*slot)->start, 0, sizeof (*slot)->start);
     return *slot;
@@ -713,6 +727,37 @@ size_t nx_engine_actors(int (*want)(const char *kind), unsigned part, unsigned p
     return found;
 }
 
+void nx_engine_spare(uint32_t flags, uint32_t bits)
+{
+    enum { MOST = 4096 };
+    static struct {
+        uint32_t ptr, flags, bits;
+        size_t slot;
+    } spared[MOST];
+    static size_t nspared;
+    const uint8_t *slots;
+    size_t n;
+    uint32_t ptr, *held;
+    while (nspared) {
+        --nspared;
+        if (locate(spared[nspared].ptr, &spared[nspared].slot) &&
+            (held = span(spared[nspared].ptr, spared[nspared].flags, 4, 1)))
+            *held |= spared[nspared].bits;
+    }
+    if (!bits || !list_view(&slots, &n))
+        return;
+    for (size_t i = 0; i < n && nspared < MOST; ++i) {
+        memcpy(&ptr, slots + i * 4, 4);
+        if (!ptr || !(held = span(ptr, flags, 4, 1)) || !(*held & bits))
+            continue;
+        spared[nspared].ptr = ptr;
+        spared[nspared].flags = flags;
+        spared[nspared].slot = i;
+        spared[nspared++].bits = *held & bits;
+        *held &= ~bits;
+    }
+}
+
 static int method(uint32_t ptr, enum entry e, const uint32_t args[3])
 {
     uint32_t vtable, fn;
@@ -1050,6 +1095,7 @@ static int game_build(void *ctx)
     return nx_main_thread() ? build_id : 0;
 }
 
+#include "engine_beasts.inc"
 #include "engine_events.inc"
 #include "engine_ui.inc"
 
@@ -1058,6 +1104,7 @@ void nx_engine_map_reset(void)
     if (!nx_main_thread())
         return;
     in_map = map_steps = 0;
+    nheard = 0;
     for (size_t i = 0; i < BUCKETS; ++i) {
         while (entities[i])
             forget(&entities[i]);
@@ -1095,6 +1142,7 @@ int nx_engine_init(nx_ctx *ctx)
             entry[i] = e;
     }
     messages_enable(entry[MESSAGE] != NULL);
+    beasts_init();
     return build_id != 0;
 }
 
@@ -1124,6 +1172,8 @@ void nx_engine_shutdown(nx_ctx *ctx)
     nkinds = 0;
     sink = NULL;
     sink_user = NULL;
+    beasts_on = 0;
+    nx_engine_beast_watch(NULL);
     build_id = 0;
     memset(entry, 0, sizeof entry);
 }

@@ -66,8 +66,8 @@ typedef struct harness {
 } harness;
 
 typedef struct evlog {
-    int starts, ends, joins, leaves, maps, vars, spawns, updates, removes, msgs;
-    char end_reason[32], leave_reason[32];
+    int starts, ends, joins, leaves, maps, vars, spawns, updates, removes, msgs, refusals;
+    char end_reason[32], leave_reason[32], refused_name[32], refused_reason[32];
     int last_join, last_leave, is_host;
     int last_mod, last_msg, last_from, last_n;
     nx_net_value vals[NX_NET_FIELDS_MAX];
@@ -116,6 +116,14 @@ static inline void ev_leave(void *u, int peer, const char *reason)
     e->leaves++;
     e->last_leave = peer;
     snprintf(e->leave_reason, sizeof e->leave_reason, "%s", reason);
+}
+
+static inline void ev_refused(void *u, const char *name, const char *reason)
+{
+    evlog *e = (evlog *)u;
+    e->refusals++;
+    snprintf(e->refused_name, sizeof e->refused_name, "%s", name);
+    snprintf(e->refused_reason, sizeof e->refused_reason, "%s", reason);
 }
 
 static inline void ev_msg(void *u, int mod, int msg, int from, const nx_net_value *vals, int n)
@@ -197,11 +205,13 @@ static inline void hash_str(const char *s, uint8_t out[32])
     nx_sha256(s, strlen(s), out);
 }
 
+static int h_wide;
+
 static inline nx_net *mk_net_at(evlog *ev, const char *modset, const char *build, int max_peers, int variant,
                                 const char *path)
 {
     static const char *const ids[] = {"alpha", "beta", "gamma", "delta"};
-    static const unsigned char net[] = {1, 0, 1, 1};
+    const unsigned char net[] = {(unsigned char)(h_wide ? NX_NET_WIDE : 1), 0, 1, 1};
     nx_net_config cfg;
     nx_net *n;
     nx_net_field all[8] = {{"v", NX_NET_VEC3}, {"s", NX_NET_STR},  {"f", NX_NET_F32}, {"i", NX_NET_I32},
@@ -224,6 +234,7 @@ static inline nx_net *mk_net_at(evlog *ev, const char *modset, const char *build
     cfg.cb.session_end = ev_end;
     cfg.cb.peer_join = ev_join;
     cfg.cb.peer_leave = ev_leave;
+    cfg.cb.refused = ev_refused;
     cfg.cb.message = ev_msg;
     cfg.cb.map_allowed = ev_map_allowed;
     cfg.cb.map_change = ev_map;

@@ -18,6 +18,8 @@ extern "C" {
 #define NX_NET_NAMES_PER_MOD 16
 #define NX_NET_NAME_MAX 32
 #define NX_NET_STR_MAX 128
+#define NX_NET_BLOB_MAX 1000
+#define NX_NET_WIDE 2
 #define NX_NET_PEER_NAME_MAX 24
 #define NX_NET_VARS_PER_MOD 64
 #define NX_NET_ENTITIES_MAX 1024
@@ -59,7 +61,8 @@ typedef enum nx_net_type {
     NX_NET_I32,
     NX_NET_F32,
     NX_NET_STR,
-    NX_NET_VEC3
+    NX_NET_VEC3,
+    NX_NET_BLOB
 } nx_net_type;
 
 typedef enum nx_net_err {

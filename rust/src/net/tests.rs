@@ -540,6 +540,16 @@ fn messages_and_vars() {
         }
         assert!(message(TYPES, &x, &mut v).is_none());
     }
+    for len in [0u16, 1, 1000] {
+        let mut blob = len.to_le_bytes().to_vec();
+        blob.extend(vec![255; usize::from(len)]);
+        assert!(message([8], &blob, &mut v).is_some());
+        assert!(v.first().is_some_and(|x| x.len == usize::from(len)));
+        truncations(&blob, |x| message([8], x, &mut v).is_none());
+    }
+    let mut blob = 1001u16.to_le_bytes().to_vec();
+    blob.extend([0; 1001]);
+    assert!(message([8], &blob, &mut v).is_none());
     let mut long = vec![128];
     long.extend([b'a'; 128]);
     assert!(message([6], &long, &mut v).is_some());

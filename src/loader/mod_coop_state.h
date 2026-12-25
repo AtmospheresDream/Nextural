@@ -1,0 +1,113 @@
+#ifndef NX_MOD_COOP_STATE_H
+#define NX_MOD_COOP_STATE_H
+
+#define NX_LUAU_NET_NAMESPACED
+#include "nx_state.h"
+#include "engine_gamedata.h"
+#include "mod_coop_wire.h"
+#include "mod_coop_time.h"
+#include "mod_coop.h"
+#include <math.h>
+#include <string.h>
+
+enum { SLICES = 15, FRESH_MS = 1500, STROKE = 15 };
+#define BODY_HP 100000.0f
+#define ELBOW 56.0f
+
+typedef struct {
+    float pos[3], shown[3], track_at[3], yaw, pitch, speed, rise, lying, tall;
+    unsigned flags, load, hp, gun, hits, hurt, known, flash, stroke;
+    uint64_t heard, spoke;
+    uint32_t mood;
+    nx_game_ent body;
+    int ready, fell, ntold, air;
+    coop_clock clock;
+    coop_track track;
+    coop_told told[COOP_KNOWN];
+    double told_at[COOP_KNOWN], then;
+} person;
+
+typedef struct {
+    nx_net *net;
+    int wire, joined, level_end, idle, moves;
+    unsigned ticks, loads, round, ready_at;
+    double now, then;
+    coop_clock host;
+} coop_session;
+
+extern coop_session coop;
+extern person people[NX_NET_PEERS_MAX + 1];
+
+int coop_listed(const char *kind, const char *const *list, size_t n);
+int coop_me(void);
+int coop_here(int id);
+int coop_same_ent(nx_game_ent a, nx_game_ent b);
+float coop_apart(const float a[3], const float b[3]);
+int coop_local_player(nx_actor *out);
+uint32_t coop_yaw_bits(float yaw);
+float coop_yaw_of(uint32_t word);
+
+uint32_t coop_mood(int id);
+uint32_t coop_colour(int id);
+int coop_is_body(nx_game_ent ent);
+uint32_t coop_person_ent(int id);
+int coop_person_of(uint32_t ent);
+void coop_drop_body(person *p);
+void coop_hear_people(int from, const uint8_t *in, size_t len);
+void coop_touched(int id, float damage, uint32_t by);
+void coop_pushed(int id, float x, float y, float z);
+void coop_share_people(int same_map);
+void coop_share_loading(void);
+const char *coop_name_of(int id);
+void coop_say_ended(const char *name);
+void coop_pressed(int id, const char *name);
+void coop_show_people(int same_map);
+double coop_show_time(int id);
+
+struct nx_body_shot;
+void coop_fired_shot(const struct nx_body_shot *b);
+size_t coop_tell_shots(uint8_t *out, size_t room);
+void coop_hear_shots(int from, const uint8_t *in, size_t len, double sent);
+void coop_show_shots(void);
+void coop_shots_reset(void);
+void coop_charges_left(int id);
+void coop_charges_out(void);
+int coop_shot_paid(int who, int weight);
+void coop_shot_lives(int who, int weight, nx_game_ent ent);
+
+int coop_monster(const char *kind);
+void coop_beasts_reset(void);
+void coop_beasts_release(void);
+void coop_beasts_unmet(int id);
+void coop_beasts_left(int id);
+void coop_enter_round(unsigned round);
+void coop_share_beasts(void);
+int coop_introduce_beasts(int id);
+void coop_strike(int from, const uint8_t *data, size_t len);
+void coop_heard(int from, const nx_net_value *v);
+void coop_meet(const uint8_t *data, size_t len);
+void coop_hear_beasts(const uint8_t *data, size_t len);
+void coop_hear_ends(const uint8_t *data, size_t len);
+void coop_hear_acts(const uint8_t *data, size_t len);
+void coop_hear_touches(const uint8_t *data, size_t len);
+void coop_follow_beasts(void);
+int coop_beast_number(nx_game_ent ent);
+
+int coop_usable(const char *kind);
+int coop_mover(const char *kind);
+int coop_door(const char *kind);
+void coop_doors_reset(void);
+void coop_doors_release(void);
+void coop_doors_left(int id);
+void coop_uses_restart(int id);
+void coop_uses_introduce(int id);
+void coop_doors_frame(void);
+void coop_tell_ride(const nx_actor *a);
+void coop_hear_use(int from, const nx_net_value *v);
+void coop_hear_ride(int from, const nx_net_value *v);
+
+#ifdef NX_COOP_RECORD
+void coop_record(void);
+#endif
+
+#endif

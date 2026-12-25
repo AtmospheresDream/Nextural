@@ -8,7 +8,8 @@ Every session is a co-op game without any script. The loader draws the other pla
 
 | Thing | What each player sees |
 | --- | --- |
-| Other players | A body with a weapon that stands, runs, aims and falls, a name above it, a direction and distance when it is out of sight, and a line at the right edge with health, `down`, `paused`, `loading`, `at the exit`, `in the menu` or `no answer`. The body is that of an armed woman from the game's monsters, because the game has no model of its own hero |
+| Other players | A body with a weapon that stands, runs, aims and falls, a name above it, a direction and distance when it is out of sight, and a line at the right edge with health, `down`, `paused`, `loading`, `at the exit`, `in the menu` or `no answer`. The body is the game's own hero. Crouching, falling, the muzzle flash, the stroke of the wrench and the sound of the weapon are seen and heard as well |
+| Shots of other players | Bullets, beams, flames, grenades and fire on the floor are shown in every game. They are a picture only there and hurt nobody: the damage to monsters is counted once, in the game of the player who fired |
 | Monsters | The host runs them. The others see them in the same places with the same health. Shots from every player count. A monster that a host script spawns appears for everybody |
 | Switches, use-doors, trigger boxes | Used in one game, used in all |
 | Red, blue and green key | Found by one player, given to all |
@@ -20,7 +21,11 @@ Every session is a co-op game without any script. The loader draws the other pla
 
 For a script, another player is an entity like this player: its `kind` is `player`, `world.find("player")` returns it while it is alive, and `hp` is that player's health. A script cannot change that health.
 
-These are not shared: breakable objects and glass, switches and doors that react to shots, trains and lifts that run on their own, corpses, and the flash and sound of another player's gun.
+These are not shared: breakable objects and glass, switches and doors that react to shots, and trains and lifts that run on their own. The shield of the pistol and a trip mine on a wall are seen only by the player who uses them.
+
+Other players and, on a client, the monsters are shown about a tenth of a second in the past, plus the time that a packet needs. That keeps them smooth when packets come late or get lost. What a player hits on his own screen counts, even when the host sees the monster somewhere else by then. The host subtracts the damage, and a monster that has died there is dead for everybody. For a script this means: `pos`, `ori` and `hp` of a monster on a client are what that player sees, a little behind the host.
+
+To look into a report, ask for `mods/loader.log` of both players. At the end of every map each game writes how long it lasted, the round trip, how many updates were lost, how many monsters it knew, how many deaths it saw and how many did not agree. No name, address or join code stands in these lines. The [loader's README](https://github.com/AtmospheresDream/Nextural/blob/main/src/loader/README.md#monsters-in-co-op) explains them.
 
 ## Send a message
 

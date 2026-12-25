@@ -1,0 +1,21 @@
+#!/bin/bash
+set -u
+PORT=$((29200 + $$ % 300 * 2))
+OUT=$(mktemp -d)
+"$1" $PORT $((PORT + 1)) 50 10 10 3 1:200 > "$OUT/wire" &
+RELAY=$!
+exec 5<> /dev/udp/127.0.0.1/$PORT
+sleep 0.3
+timeout 6 nc -u -l 127.0.0.1 $((PORT + 1)) 2>/dev/null | while IFS= read -r line; do echo "$line $(($(date +%s%N) / 1000))"; done > "$OUT/heard" &
+sleep 0.5
+for ((i = 0; i < 400; i++)); do echo "$i $(($(date +%s%N) / 1000))" >&5; sleep 0.005; done
+sleep 2
+[ -d /proc/$RELAY ] && kill $RELAY
+wait 2>/dev/null
+awk '{n++; d = ($3 - $2) / 1000; sum += d; if (n == 1 || d < low) low = d; if (d > high) high = d; if (n > 1 && $1 <= last) wrong++; if (n > 1 && $2 - sent > hole) hole = $2 - sent; last = $1; sent = $2}
+	END {hole /= 1000; ok = n > 290 && n < 370 && hole > 180 && hole < 300 && low >= 49.9 && sum / n < 75 && !wrong
+	printf "relay: %s (%d of 400 arrived, delay %.1f to %.1f ms, mean %.1f, longest silence %.0f ms, %d out of order)\n", ok ? "check passed" : "check FAILED", n, low, high, sum / n, hole, wrong; exit !ok}' "$OUT/heard"
+CODE=$?
+rm -f "${OUT:?}/wire" "${OUT:?}/heard"
+rmdir "$OUT"
+exit $CODE

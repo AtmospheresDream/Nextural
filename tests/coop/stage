@@ -1,0 +1,81 @@
+#!/bin/bash
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/../.." && pwd)
+export Z=${Z:?names the folder of the test harness, which is not part of this repository}
+GAME=${COOP_GAME:-$Z/run/foehn/game}
+WRAPPER=${COOP_WRAPPER:-$Z/stub/wsteam.dll}
+LOADER=${COOP_LOADER:-$ROOT/build/win32/coop/wsteam.dll}
+FOEHN=${COOP_FOEHN:-$ROOT/foehn/build/foehn}
+CROWD=${COOP_CROWD:-$ROOT/build/accept/crowd}
+NAME=c-stage SIZE=1024x768 WHAT=scenes PLACE="0 8 900 0" SHOTS=8 LINE="0 0 0"
+usage() { echo "usage: stage [-n name] [-w window, 1024x768] [-m scenes|guns|horde] [-p 'x y z direction'] [-s pictures] [-l 'delay jitter loss']" >&2; exit 2; }
+while getopts "n:w:m:p:s:l:h" o; do
+	case $o in
+	n) NAME=c-${OPTARG#c-} ;;
+	w) SIZE=$OPTARG ;;
+	m) WHAT=$OPTARG ;;
+	p) PLACE=$OPTARG ;;
+	s) SHOTS=$OPTARG ;;
+	l) LINE=$OPTARG ;;
+	*) usage ;;
+	esac
+done
+[[ $NAME =~ ^c-[a-z0-9-]+$ && $SIZE =~ ^[0-9]+x[0-9]+$ && $WHAT =~ ^(scenes|guns|horde)$ && $SHOTS =~ ^[0-9]+$ && $LINE =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]] || usage
+[ -n "${TURN_CAGED:-}" ] || TURN_MEMORY=${TURN_MEMORY:-7G} exec "$Z/tools/smoke/turn" "$HERE/stage" -n "$NAME" -w "$SIZE" -m "$WHAT" -p "$PLACE" -s "$SHOTS" -l "$LINE"
+unset SESSION_MANAGER DESKTOP_AUTOSTART_ID SteamAppId SteamGameId SteamOverlayGameId SteamEnv LD_PRELOAD WAYLAND_DISPLAY
+RIG=$Z/run/rigs/$NAME
+OUT=$RIG/out/$WHAT-$SIZE
+TO=$RIG/stage-$WHAT-$SIZE
+end() { [[ ${2:-} =~ ^[0-9]+$ ]] && [ "$2" -gt 1 ] && ps -ww -o args= -p "$2" | grep -q -- "$1" && kill "$2"; }
+
+[ ! -e "$TO" ] || { [ -f "$TO/.coop" ] && rm -rf "${TO:?}"; } || exit 1
+mkdir -p "$TO/save" "$TO/mods/coop_horde/maps" "$TO/mods/coop_horde/scripts" "$OUT"
+touch "$TO/.coop"
+cp -a "$GAME"/{Zortch.exe,data.dat,data3.dat,data5.dat,OpenAL32.dll,steam_api.dll,custom,chair,help} "$TO/" || exit 1
+cp "$WRAPPER" "$TO/wsteam_orig.dll" && cp "$LOADER" "$TO/wsteam.dll" || exit 1
+grep -v "^net" "$HERE/mods/coop_horde/mod.txt" > "$TO/mods/coop_horde/mod.txt"
+jq "$([ $WHAT = horde ] && echo . || echo "del(.actors)")" "$HERE/mods/coop_horde/field.json" > "$TO/field.json" || exit 1
+: > "$TO/mods/coop_horde/scripts/main.luau"
+"$ROOT/build/tools/nxmap" build "$TO/field.json" "$TO/mods/coop_horde/maps/map_field" > /dev/null || exit 1
+printf 'SETWINPOS 0 0\nSETSCREEN %d %d 0\nSETMUTE %d\nVSYNC 0\nSETFRAMEMODE 1\n%s' ${SIZE/x/ } ${COOP_MUTE:-1} "${COOP_SETTINGS:-}" > "$TO/settings.conf"
+printf 'format = 1\nenabled = coop_horde\n' > "$TO/mods/active.txt"
+printf 'map = coop_horde__field\nskill = 2\nseconds = %d\nroute = 1\n' ${LONG:-60} > "$TO/mods/test_run.txt"
+rm -f "${OUT:?}"/*
+for ((slot = 0; slot < 40; slot++)); do
+	exec 7> "$Z/run/locks/coop-stage-$slot"
+	flock -n 7 && [ ! -e /tmp/.X11-unix/X$((480 + slot)) ] && break
+done
+[ $slot -lt 40 ] || { echo "no free place"; exit 1; }
+PORT=$((29200 + slot))
+printf 'role = host\nport = %d\nkeep = 200\nshots = %d\nplace = %s\nstage = %d\n' $PORT $SHOTS "$PLACE" $([ $WHAT = guns ] && echo 2 || echo 1) > "$TO/mods/coop_test.txt"
+PATH=$Z/tools/smoke/igpu:$PATH Xvfb :$((480 + slot)) -screen 0 ${SIZE}x24 -nolisten tcp > "$OUT/x.log" 2>&1 7>&- &
+X=$!
+for ((i = 0; i < 50; i++)); do [ -S /tmp/.X11-unix/X$((480 + slot)) ] && break; sleep 0.2; done
+export SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null __GLX_VENDOR_LIBRARY_NAME=mesa LP_NUM_THREADS=4 FOEHN_FENCE=off FOEHN_TRACE=fixes NEXTURAL_RUN=coop
+(cd "$TO" && DISPLAY=:$((480 + slot)) exec "$FOEHN" "$TO/Zortch.exe") > "$OUT/game.log" 2>&1 7>&- &
+GAME_PID=$!
+CROWD_PID= RELAY=
+for ((i = 0; i < 300; i++)); do [ -s "$TO/mods/coop_code.txt" ] && break; sleep 0.2; done
+if [ $WHAT != guns ] && [ -s "$TO/mods/coop_code.txt" ]; then
+	mkdir -p "$TO/crowd_mods"
+	cp -a "$TO/mods/coop_horde" "$TO/mods/active.txt" "$TO/crowd_mods/"
+	sleep 4
+	CODE=$(cat "$TO/mods/coop_code.txt")
+	"$ROOT/build/coop/relay" $((PORT + 100)) $PORT $LINE 7 > "$OUT/wire.txt" 2> "$OUT/wire.log" 7>&- &
+	RELAY=$!
+	sleep 0.5
+	"$CROWD" "${CODE/:$PORT-/:$((PORT + 100))-}" "$(sha256sum "$TO/Zortch.exe" | cut -d' ' -f1)" "$TO/crowd_mods" x scenes > "$OUT/crowd.log" 2>&1 7>&- &
+	CROWD_PID=$!
+fi
+for ((i = 0; i < ${LONG:-60} + 60; i++)); do kill -0 $GAME_PID 2>/dev/null || break; sleep 1; done
+end crowd $CROWD_PID
+end relay $RELAY
+end foehn $GAME_PID
+end Xvfb $X
+cp "$TO/mods/loader.log" "$TO/mods/coop_shots.txt" "$OUT/" 2>/dev/null
+for ((n = 1; n <= SHOTS; n++)); do
+	[ ! -f "$TO/mods/test_shot_$n.bmp" ] || convert "$TO/mods/test_shot_$n.bmp" "$OUT/$n-scene$(awk -v n=$n '$1 == n {print $2}' "$OUT/coop_shots.txt").png"
+done
+rm -rf "${TO:?}"
+ls "$OUT"

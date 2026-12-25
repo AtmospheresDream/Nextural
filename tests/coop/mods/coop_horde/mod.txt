@@ -1,0 +1,19 @@
+format = 1
+id = coop_horde
+title = Horde
+version = 1.0.0
+description = One wide room with sixty monsters, for the measurement of two games.
+script = scripts/main.luau
+scope = campaign
+net = host_authority
+
+[campaign horde]
+title = Horde
+episode = horde1
+
+[episode horde1]
+title = Horde
+maps = field ending
+
+[map field]
+title = Field

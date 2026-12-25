@@ -1,0 +1,7 @@
+format = 1
+id = text_probe
+title = text_probe
+version = 1.0.0
+scope = global
+memory_mb = 4
+script = scripts/main.luau

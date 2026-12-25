@@ -423,7 +423,7 @@ static void test_registry(void)
     nx_net *n, *n2, *n3, *s1, *s2, *s3, *s4;
     nx_net_field f1[1] = {{"x", NX_NET_U8}};
     nx_net_field dup[2] = {{"x", NX_NET_U8}, {"x", NX_NET_U16}};
-    nx_net_field badt[1] = {{"x", (nx_net_type)8}};
+    nx_net_field badt[1] = {{"x", (nx_net_type)9}};
     nx_net_field badn[1] = {{"a b", NX_NET_U8}};
     nx_net_field ba[2] = {{"b", NX_NET_U8}, {"a", NX_NET_U16}};
     nx_net_field ab[2] = {{"a", NX_NET_U16}, {"b", NX_NET_U8}};
@@ -1633,6 +1633,9 @@ static void test_hello(world *w)
     nxn_receive(w->host->n, LOOPBACK + 80, 50002, buf, len);
     CHECK(count_out(w, 50002, NXN_T_REJECT, NULL, &code) == 1 && code == NXN_REJ_VERSION);
     CHECK(w->h.q[w->h.qn - 1].len < len && w->h.q[w->h.qn - 1].buf[NXN_HDR] == 0x33);
+    CHECK(w->ev[0].refusals == 1 && !w->ev[0].refused_name[0] && !strcmp(w->ev[0].refused_reason, "version"));
+    nxn_receive(w->host->n, LOOPBACK + 82, 50002, buf, len);
+    CHECK(w->ev[0].refusals == 1);
     key[3] ^= 1;
     w->h.qn = 0;
     len = hello_pkt(key, NXN_HANDSHAKE_VERSION, 0, 512, buf);
@@ -2794,6 +2797,42 @@ static void test_outbound(world *w)
     w_free(w);
 }
 
+static void test_wide(world *w)
+{
+    static uint8_t raw[NX_NET_BLOB_MAX + 1], out[NX_NET_MSG_MAX];
+    static const nx_net_type wrong[] = {NX_NET_STR, NX_NET_U16};
+    nx_net_value v = {.str = (const char *)raw, .len = NX_NET_BLOB_MAX}, got = {0};
+    nxn_msg m = {.nfields = 1, .pub = {{"d", NX_NET_BLOB}}};
+    size_t len = 0;
+    int host = 0, guest = 0;
+    memset(raw, 0xfe, sizeof raw);
+    CHECK(nxn_encode_msg(&m, &v, 1, out, sizeof out, &len) && len == NX_NET_BLOB_MAX + 2);
+    CHECK(nxn_decode_msg(&m, out, len, &got) && got.len == NX_NET_BLOB_MAX && !memcmp(got.str, raw, got.len));
+    CHECK(!nxn_decode_msg(&m, out, len - 1, &got) && !nxn_decode_msg(&m, out, len + 1, &got));
+    v.len++;
+    CHECK(!nxn_encode_msg(&m, &v, 1, out, sizeof out, &len));
+    for (int i = 0; i < 2; i++) {
+        m.pub[0].type = wrong[i];
+        CHECK(!nxn_decode_msg(&m, out, NX_NET_BLOB_MAX + 2, &got));
+    }
+    h_wide = 1;
+    w_init(w, 1, 4);
+    h_wide = 0;
+    for (int second = 0; second < 5; second++) {
+        for (int i = 0; i < 60; i++) {
+            for (int k = 0; k < 4; k++)
+                host += send_seq(w->host->n, 2, 2, (uint32_t)i);
+            for (int k = 0; k < 2; k++)
+                guest += send_seq(w->c[0]->n, NX_NET_HOST_ID, 2, (uint32_t)i);
+            steps(w, 1, 17);
+        }
+    }
+    CHECK(host >= 4 * 60 * 5 && guest >= 2 * 60 * 5);
+    CHECK(!w->ev[0].leaves && !w->ev[1].ends && w->ev[1].nunrel == host && w->ev[0].nunrel == guest);
+    CHECK(!st_of(w->host).drop_rate && !st_of(w->c[0]).drop_rate);
+    w_free(w);
+}
+
 static void test_reliable_limits(world *w)
 {
     dropf f;
@@ -3694,6 +3733,7 @@ int main(int argc, char **argv)
     test_flood(&W);
     test_bad(&W);
     test_outbound(&W);
+    test_wide(&W);
     test_reliable_limits(&W);
     test_mute_peer(&W);
     test_short_silence(&W);

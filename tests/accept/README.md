@@ -63,6 +63,10 @@ The flood_probe mod counts what the host accepts and answers each message of the
 
 The frame rate of a phase is its best full second, so a short stall caused by other work on the machine does not count. It must stay within 10 percent of the lower of the quiet windows before and after the phase, and the last quiet window must be within 10 percent of the first. Other work on the machine can still lower the frame rate of a single phase. If the game’s main thread spent at least 10 percent of the phase waiting for a free CPU, the phase also passes when that thread used at most 10 percent of a CPU more than in the quiet windows. flood.txt shows both numbers. The suite samples the game’s resident plus swapped memory every 2 s. It must not grow by more than 32 MiB. See flood.txt and rss.txt in the smoke shots directory. `make test-flood` runs the same sequence against a host inside the client process, without a game.
 
+### Crowd
+
+`crowd.c` uses the same parts as the flood client, but it is polite: `crowd JOIN-CODE EXE-SHA256 MODS-FOLDER NAME` lets seven players without a game join a host and stand around him, one in every state that the list at the right edge can show, two of them out of sight. It prints how many are in, and why one is not: a host with room for four refuses the last four. `foehn/tools/edges` uses it together with the mod `text_probe` to take pictures of every text at several screen sizes. It sends the message `people` of `mod_coop_wire.c`, so a change there needs a change here.
+
 ### Flood during a two-player game
 
 The flood client has a second mode for criterion 8 fair. The host and the second player are both full games on map 1. Every five frames the second player's flood_probe sends a numbered reliable message, and the host answers. The probe counts how many frames each answer took. The client turns frames into milliseconds with the second game's own frame rate, reads the host's frame rate from the host's log, and reads processor time, memory and the receive queue from the system.

@@ -1,0 +1,502 @@
+#define nx_steps_open steps_open
+#define nx_steps_awake steps_awake
+#define nx_steps_frame steps_frame
+#include "../../src/loader/mod_steps.c"
+#undef nx_steps_open
+#undef nx_steps_awake
+#undef nx_steps_frame
+#include "nx_menu.h"
+#include "robot.h"
+
+#define PLAN "mods/coop_test.txt"
+#define CODE "mods/coop_code.txt"
+#define JOIN "mods/coop_join.txt"
+#define SHOTS "mods/coop_shots.txt"
+
+enum { NOBODY, HOSTS, JOINS };
+enum { ROUND = 600, ROAM = 180, FIGHT = 480 };
+
+static struct {
+    int role, port, shots, die, kill, late, waiting, has_place, stage, duel, show, only, duck, blow, leave, save, load, loaded, flood;
+    float keep, yaw, angle, watch, pace;
+    vec place;
+} plan;
+
+static struct {
+    int began, down, still, lonely, alone;
+    float yaw, pitch, base;
+    uint64_t second;
+} robot;
+
+void nx_steps_open(int route);
+void nx_steps_awake(int playing);
+int nx_steps_frame(void);
+int coop_test_start(const char *map, int skill);
+
+void nx_steps_open(int route)
+{
+    unsigned char *data;
+    size_t len;
+    char text[512] = "";
+    steps_open(route);
+    memset(&plan, 0, sizeof plan);
+    memset(&robot, 0, sizeof robot);
+    if (!nx_file_read(PLAN, sizeof text - 1, &data, &len))
+        return;
+    memcpy(text, data, len);
+    free(data);
+    nx_file_io.remove_file(NULL, PLAN);
+    for (char *line = strtok(text, "\r\n"); line; line = strtok(NULL, "\r\n")) {
+        char *value = strstr(line, " = ");
+        if (!value)
+            continue;
+        *value = 0;
+        value += 3;
+        int whole = (int)strtoul(value, NULL, 10);
+        if (!strcmp(line, "role"))
+            plan.role = !strcmp(value, "host") ? HOSTS : JOINS;
+        else if (!strcmp(line, "place")) {
+            plan.place.x = (float)strtod(value, &value);
+            plan.place.y = (float)strtod(value, &value);
+            plan.place.z = (float)strtod(value, &value);
+            plan.has_place = 1;
+            plan.yaw = (float)strtod(value, &value);
+        } else if (!strcmp(line, "stage"))
+            plan.stage = whole;
+        else if (!strcmp(line, "duel"))
+            plan.duel = whole;
+        else if (!strcmp(line, "show"))
+            plan.show = whole;
+        else if (!strcmp(line, "only"))
+            plan.only = whole;
+        else if (!strcmp(line, "duck"))
+            plan.duck = whole;
+        else if (!strcmp(line, "blow"))
+            plan.blow = whole;
+        else if (!strcmp(line, "leave"))
+            plan.leave = whole;
+        else if (!strcmp(line, "save"))
+            plan.save = whole;
+        else if (!strcmp(line, "load"))
+            plan.load = whole;
+        else if (!strcmp(line, "flood"))
+            plan.flood = whole;
+        else if (!strcmp(line, "pace"))
+            plan.pace = (float)strtod(value, NULL);
+        else if (!strcmp(line, "watch"))
+            plan.watch = (float)whole;
+        else if (!strcmp(line, "angle"))
+            plan.angle = (float)whole;
+        else if (!strcmp(line, "keep"))
+            plan.keep = (float)whole;
+        else if (!strcmp(line, "port"))
+            plan.port = whole;
+        else if (!strcmp(line, "shots"))
+            plan.shots = whole;
+        else if (!strcmp(line, "die"))
+            plan.die = whole;
+        else if (!strcmp(line, "kill"))
+            plan.kill = whole;
+        else if (!strcmp(line, "late"))
+            plan.late = whole;
+    }
+    nx_log("coop robot: role %d port %d", plan.role, plan.port);
+}
+
+int coop_test_start(const char *map, int skill)
+{
+    char ticket[66];
+    if (plan.role == JOINS)
+        return plan.waiting = 1;
+    if (plan.role == HOSTS) {
+        const char *trouble = nx_session_host("127.0.0.1", "127.0.0.1", (unsigned)plan.port);
+        if (trouble || !nx_session_code(ticket)) {
+            nx_log("coop robot: cannot host: %s", trouble ? trouble : "no code");
+            return 0;
+        }
+        nx_file_write(CODE, ticket, strlen(ticket), 0);
+    }
+    return nx_menu_start(map, skill);
+}
+
+void nx_steps_awake(int playing)
+{
+    unsigned char *data;
+    size_t len;
+    char ticket[66] = "";
+    steps_awake(playing);
+    if (!plan.waiting || !nx_file_read(JOIN, sizeof ticket - 1, &data, &len))
+        return;
+    memcpy(ticket, data, len);
+    free(data);
+    ticket[strcspn(ticket, "\r\n")] = 0;
+    plan.waiting = 0;
+    nx_log("coop robot: join %s", nx_session_join(ticket) ? "sent" : "refused");
+}
+
+static int free_line(vec a, vec b)
+{
+    uint32_t line[6];
+    uint64_t seen = 0;
+    float all_six[6] = {a.x, a.y, a.z, b.x, b.y, b.z};
+    memcpy(line, all_six, sizeof line);
+    return !nx_game_call("world.sight", line, 6, &seen) && (uint32_t)seen;
+}
+
+static vec along(vec from, float yaw, float reach)
+{
+    return (vec){from.x - sinf(yaw) * reach, from.y, from.z - cosf(yaw) * reach};
+}
+
+static int ground(vec at, float *floor)
+{
+    vec top = at, low = at;
+    top.y += 60;
+    low.y -= 300;
+    if (free_line(top, low))
+        return 0;
+    for (int i = 0; i < 10; ++i) {
+        vec middle = at;
+        middle.y = (top.y + low.y) / 2;
+        if (free_line(top, middle))
+            top = middle;
+        else
+            low = middle;
+    }
+    *floor = low.y;
+    return 1;
+}
+
+static int walkable(float yaw, float reach)
+{
+    vec eye = run.at;
+    float floor;
+    eye.y += 90;
+    vec to = along(eye, yaw, reach);
+    return free_line(eye, to) && ground(to, &floor) && fabsf(floor - run.at.y) < 70;
+}
+
+static void stand_at(vec to)
+{
+    uint32_t place = nx_addr_of("vt.stand");
+    uint8_t *me = player(), *table;
+    stand_fn stand;
+    if (!place || !me)
+        return;
+    memcpy(&table, me, sizeof table);
+    memcpy(&stand, table + place, sizeof stand);
+    stand(me, to.x, to.y, to.z);
+}
+
+static int place_near(vec foe_at)
+{
+    float best = 0, floor;
+    vec spot = {0}, eye = foe_at;
+    eye.y += 40;
+    for (int i = 0; i < 16; ++i) {
+        float yaw = (float)(plan.role * 5 + i) * PI / 8;
+        for (float reach = 560; reach > 160 && reach > best; reach -= 80) {
+            vec to = along(eye, yaw, reach);
+            if (!free_line(eye, along(eye, yaw, reach + 60)) || !ground(to, &floor))
+                continue;
+            best = reach;
+            spot = (vec){to.x, floor + 8, to.z};
+            robot.yaw = yaw + PI;
+        }
+    }
+    if (best > 0)
+        stand_at(spot);
+    return best > 0;
+}
+
+static void find_fight(void)
+{
+    enum { TRIES = 8 };
+    struct {
+        float gap;
+        vec at;
+    } nearest[TRIES + 1];
+    float friend_at[3], friend_yaw;
+    int found = 0;
+    vec me = run.at, at;
+    double hp;
+    if (plan.role == JOINS && coop_friend(friend_at, &friend_yaw))
+        me = (vec){friend_at[0], friend_at[1], friend_at[2]};
+    size_t n = nx.api.find(nx.api.ctx, "*", all, NX_COUNT(all));
+    for (size_t i = 0; i < n; ++i) {
+        if (!living(all[i].index, &at, &hp))
+            continue;
+        vec way = sub(at, me);
+        float gap = flat(way) + 2 * fabsf(way.y);
+        int k = found;
+        for (; k > 0 && nearest[k - 1].gap > gap; --k)
+            nearest[k] = nearest[k - 1];
+        nearest[k].gap = gap;
+        nearest[k].at = at;
+        found += found < TRIES;
+    }
+    for (int i = 0; i < found && !place_near(nearest[i].at); ++i)
+        ;
+}
+
+static float steer(float yaw, float pitch, float most)
+{
+    float turn = remainderf(yaw - robot.yaw, 2 * PI), tilt = pitch - robot.pitch;
+    float left = fabsf(turn) + fabsf(tilt);
+    robot.yaw += turn > most ? most : turn < -most ? -most : turn;
+    robot.pitch += tilt > most ? most : tilt < -most ? -most : tilt;
+    look(robot.yaw, robot.pitch);
+    return left;
+}
+
+static void give(int t)
+{
+    static const char *const gifts[] = {"gun_pistol", "gun_shotgun", "gun_subgun", "ammo_shell", "ammo_mach"};
+    if (t >= 20 && t < 20 + (int)NX_COUNT(gifts) * 10 && t % 10 == 0)
+        nx.api.player_give(nx.api.ctx, gifts[t / 10 - 2], &(nx_game_ent){0});
+    else if (t % 300 == 200)
+        nx.api.player_give(nx.api.ctx, t % 600 == 200 ? "ammo_shell" : "ammo_mach", &(nx_game_ent){0});
+}
+
+static int picture(int t)
+{
+    uint64_t now = coop_clock_us(), second = now / 1000000;
+    float health, friend_at[3], friend_yaw;
+    char line[48];
+    vec at, way;
+    if (t < 900 || run.shots >= plan.shots || (now + 1200000) / 1000000 % 9 > 1 || second == robot.second)
+        return 0;
+    for (int i = 0; i < CONTROLS; ++i)
+        press(i, 0);
+    if (plan.role == JOINS && coop_friend(friend_at, &friend_yaw)) {
+        vec host = {friend_at[0], friend_at[1] - 60, friend_at[2]}, beside = along(host, friend_yaw - PI / 2, 100);
+        if (!free_line(host, beside))
+            beside = along(host, friend_yaw + PI / 2, 100);
+        for (float ahead = 300; plan.duel && ahead > 80; ahead -= 40)
+            if (free_line(host, beside = along(along(host, friend_yaw, ahead), friend_yaw - PI / 2, 50)))
+                break;
+        if (flat(sub(beside, run.at)) > 60)
+            stand_at(beside);
+        robot.yaw = friend_yaw + (plan.duel ? PI : 0);
+        look(robot.yaw, robot.pitch = 0);
+    } else if (!plan.duel && foe(&at, &health)) {
+        way = sub(at, run.at);
+        steer(atan2f(-way.x, -way.z), 0, 0.09f);
+    }
+    press(FIRE, plan.duel);
+    if (second % 9)
+        return 1;
+    robot.second = second;
+    run.shots = nx_test_run_shot();
+    coop_record_mark(run.shots);
+    nx_file_write(SHOTS, line, (size_t)snprintf(line, sizeof line, "%d %u\n", run.shots, (unsigned)second), 1);
+    return 1;
+}
+
+static void strike(int key, int down)
+{
+    UINT scan = MapVirtualKeyA((UINT)key, 0);
+    tell(down ? WM_KEYDOWN : WM_KEYUP, (WPARAM)key, (LPARAM)(1 | scan << 16 | (down ? 0u : 0xC0000000u)));
+}
+
+static void write_slot(int t)
+{
+    typedef struct {
+        uint32_t words[7];
+    } string;
+    string at;
+    char path[] = "save/slot0.sav";
+    uint32_t save = nx_addr_of("save.written");
+    path[9] = (char)('0' + plan.loaded);
+    if (plan.save <= 0 || t < plan.save * 60 || !save || nx_gstr_make(&at, path, sizeof path - 1))
+        return;
+    plan.save = 0;
+    ((void (*)(string))(uintptr_t)save)(at);
+}
+
+static void read_slot(int t)
+{
+    int *slot = (int *)(uintptr_t)nx_addr_of("save.pending_slot");
+    if (!plan.load || t < plan.load * 60 || !slot)
+        return;
+    plan.load = 0;
+    plan.loaded = 1;
+    plan.save = -3;
+    *slot = 0;
+}
+
+static void stage(int t)
+{
+    enum { TURN = 200 };
+    static const char *const gifts[] = {"gun_tool", "gun_pistol", "gun_shotgun", "gun_subgun", "gun_remote", "gun_launcher",
+                                        "gun_flame", "gun_bloop", "ammo_remote", "ammo_grenade", "ammo_flame", "ammo_bloop",
+                                        "ammo_shell", "ammo_mach", "ammo_pistol", "ammo_tripmine"};
+    int now = t % TURN, gun = t / TURN % 9 + 1;
+    if (t < 10)
+        robot.yaw = plan.yaw;
+    look(robot.yaw, plan.stage == 2 ? 0.1f : 0);
+    if (t < (int)NX_COUNT(gifts) * 3 && t % 3 == 0)
+        nx.api.player_give(nx.api.ctx, gifts[t / 3], &(nx_game_ent){0});
+    if (plan.stage != 2)
+        return;
+    if (now == 5)
+        strike('0' + gun, 1);
+    if (now == 8)
+        strike('0' + gun, 0);
+    press(FIRE, now >= 60 && now < 90);
+    if (now == 120 || now == 150)
+        tell(now == 120 ? WM_RBUTTONDOWN : WM_RBUTTONUP, now == 120 ? MK_RBUTTON : 0, 0);
+}
+
+static void act(int t)
+{
+    int now = (t + (plan.role == JOINS ? ROUND / 2 : 0)) % ROUND, gun;
+    float health = 0;
+    vec at = {0}, way;
+    int seen = foe(&at, &health);
+    vec eye = run.at;
+    eye.y += 80;
+    seen = seen && free_line(eye, at);
+    robot.lonely = seen ? 0 : robot.lonely + 1;
+    if (robot.lonely > 90) {
+        robot.lonely = 0;
+        find_fight();
+        return;
+    }
+    if (now < ROAM) {
+        press(FIRE, 0);
+        robot.still = flat(run.speed) < 2 ? robot.still + 1 : 0;
+        if (!walkable(robot.yaw, 130) || robot.still > 25) {
+            robot.base = robot.yaw + 1.7f;
+            robot.still = 0;
+        }
+        steer(robot.base + 0.8f * sinf((float)now * 2 * PI / 150), 0, 0.06f);
+        press(FORWARD, walkable(robot.yaw, 130));
+        press(BACK, 0);
+    } else if (now < FIGHT) {
+        if (now == ROAM && (gun = armed()) >= 0)
+            tap(GUNS + (number("player.guns", guns[(t / ROUND + 1) % 3 + 1].id) > 0 ? (t / ROUND + 1) % 3 + 1 : gun));
+        if (!seen) {
+            press(FIRE, 0);
+            press(FORWARD, 0);
+            return;
+        }
+        if (health < run.target_health - 0.5f) {
+            run.target_health = health;
+            run.target_since = run.last;
+        }
+        if (run.last - run.target_since > 240)
+            skipped[run.skips++ % SKIPPED_MAX] = run.target;
+        way = sub(at, run.at);
+        way.y -= EYE - 80;
+        float off = steer(atan2f(-way.x, -way.z), atan2f(way.y, flat(way)), 0.09f);
+        press(FIRE, off < 0.12f && t % 60 < 45);
+        press(FORWARD, flat(way) > 420 && walkable(robot.yaw, 130));
+        press(BACK, flat(way) < 220 && walkable(robot.yaw + PI, 130));
+        robot.base = robot.yaw;
+    } else {
+        press(FIRE, 0);
+        press(FORWARD, 0);
+        press(BACK, 0);
+        if (now == FIGHT + 10)
+            tap(JUMP);
+        press(DUCK, now > FIGHT + 80 && now < ROUND - 10);
+        if (now < FIGHT + 90)
+            steer(robot.yaw + 0.07f, 0.5f * sinf((float)(now - FIGHT) * 2 * PI / 90), 0.07f);
+        robot.base = robot.yaw;
+        run.skips = 0;
+    }
+}
+
+#include "show.inc"
+
+static void count_charges(void)
+{
+    static int known;
+    int n = (int)nx.api.find(nx.api.ctx, "xRemote", all, NX_COUNT(all));
+    if (n != known)
+        nx_log("coop robot: %d sticks of dynamite at step %d", n, run.last);
+    known = n;
+}
+
+int nx_steps_frame(void)
+{
+    int before = run.last;
+    if (!plan.role)
+        return steps_frame();
+    if (!run.told) {
+        run.told = 1;
+        coop_record_start();
+    }
+    watch();
+    if (run.last == before)
+        return 1;
+    count_charges();
+    if (run.last < before || !robot.began) {
+        robot.began = run.last ? run.last : 1;
+        plan.save = abs(plan.save);
+    }
+    float friend_at[3], friend_yaw;
+    if (robot.alone < (plan.late ? 30 : 3600) && plan.stage != 2 && !coop_friend(friend_at, &friend_yaw)) {
+        ++robot.alone;
+        robot.began = run.last ? run.last : 1;
+        run.keep = plan.keep;
+        return 1;
+    }
+    robot.alone = 3600;
+    int t = run.last - robot.began;
+    if (run.health <= 0) {
+        for (int i = 0; i < FIRE; ++i)
+            press(i, 0);
+        if (++robot.down > 150 && robot.down % 40 == 0)
+            tap(FIRE);
+        return 1;
+    }
+    robot.down = 0;
+    run.keep = plan.die && t > plan.die * 60 ? 0 : plan.keep;
+    if (plan.die && t > plan.die * 60) {
+        float *left = player_field("ent.hp", 4);
+        plan.die = 0;
+        if (left)
+            *left = 0;
+        return 1;
+    }
+    if (plan.kill && t > ROUND && coop_record_silence() > 120) {
+        plan.kill = 0;
+        coop_record_kill();
+    }
+    if (t < 60 && plan.has_place) {
+        plan.has_place = 0;
+        stand_at(plan.place);
+        return 1;
+    }
+    if (t % 60 == 0)
+        coop_record_flush();
+    if (plan.leave && t > plan.leave * 60) {
+        plan.leave = 0;
+        nx_session_leave();
+    }
+    write_slot(t);
+    read_slot(t);
+    if (plan.flood && t > 300)
+        coop_record_flood(plan.flood - 1, plan.pace, (float[3]){run.at.x, run.at.y + 80, run.at.z}, robot.yaw);
+    if (plan.stage) {
+        uint64_t second = coop_clock_us() / 1000000;
+        stage(t);
+        if (plan.stage == 1 && second % 4 == 2 && second != robot.second && run.shots < plan.shots) {
+            char line[48];
+            robot.second = second;
+            run.shots = nx_test_run_shot();
+            nx_file_write(SHOTS, line, (size_t)snprintf(line, sizeof line, "%d %u\n", run.shots, (unsigned)(second / 4 % 8)), 1);
+        }
+        return 1;
+    }
+    if (plan.show || plan.watch > 0) {
+        plan.show ? show(t) : watch_show(t);
+        return 1;
+    }
+    give(t);
+    if (!picture(t))
+        act(t);
+    return 1;
+}

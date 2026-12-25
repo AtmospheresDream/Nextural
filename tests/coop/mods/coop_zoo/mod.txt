@@ -1,0 +1,19 @@
+format = 1
+id = coop_zoo
+title = Zoo
+version = 1.0.0
+description = One monster of every kind, one after the other, for the measurement of two games.
+script = scripts/main.luau
+scope = campaign
+net = host_authority
+
+[campaign zoo]
+title = Zoo
+episode = zoo1
+
+[episode zoo1]
+title = Zoo
+maps = field ending
+
+[map field]
+title = Field

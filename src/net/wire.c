@@ -201,6 +201,12 @@ int nxn_encode_msg(const nxn_msg *m, const nx_net_value *vals, int nvals, uint8_
             nxn_w8(&w, (uint32_t)v->len);
             nxn_wbytes(&w, v->str, v->len);
             break;
+        case NX_NET_BLOB:
+            if (v->len > NX_NET_BLOB_MAX || (v->len && !v->str))
+                return 0;
+            nxn_w16(&w, (uint32_t)v->len);
+            nxn_wbytes(&w, v->str, v->len);
+            break;
         default:
             return 0;
         }

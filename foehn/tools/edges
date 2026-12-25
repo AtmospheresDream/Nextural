@@ -1,0 +1,130 @@
+#!/bin/bash
+set -u
+[ $# -ge 2 ] || { echo "usage: edges GAME_FOLDER WIDTHxHEIGHT [output folder] (LOADER, WRAPPER, ACCEPT and CROWD name the loader, the original wsteam.dll, the folder with clip.c and mods/text_probe, and the program that joins seven players)" >&2; exit 2; }
+export SCREEN=$2
+. "$(dirname "$0")/stage.sh"
+. "$HERE/tools/variants.sh"
+GAME=$(realpath "$1")
+W=${2%x*} H=${2#*x}
+LOADER=${LOADER:-$HERE/../build/win32/loader/wsteam.dll}
+WRAPPER=${WRAPPER:-$GAME/wsteam.dll}
+ACCEPT=${ACCEPT:-$HERE/../tests/accept}
+CROWD=${CROWD:-$HERE/../build/accept/crowd}
+PLACE=$(dirname "$GAME")/edges_$2
+PORT=${PORT:-27971}
+WIDEST=$(printf 'W%.0s' $(seq 24))
+CROWD_PID=
+export ALSOFT_DRIVERS=null
+
+open_stage "${3:-$HERE/build/edges/$2}"
+cc -O2 -o "$OUT/clip" "$ACCEPT/clip.c" -lX11 || exit 2
+finish() {
+	"$HERE/tools/stop" crowd "$CROWD_PID"
+	close_stage
+}
+trap finish EXIT
+
+click() { xdotool mousemove_relative 1 1 sleep 0.3 mousemove $1 $2 sleep 0.3 mousedown 1 sleep 0.5 mouseup 1 sleep 1; }
+at() { click $(awk "BEGIN {s = $H / 480; printf \"%d %d\", $W / 2 + ($1 - 320) * s, $2 * s}"); }
+enter() { xdotool type --delay 40 "$1"; xdotool key Return sleep 0.4; }
+replace() { local i; at $1 $2; for ((i = 0; i < $3; i++)); do xdotool key BackSpace sleep 0.05; done; enter "$4"; }
+said() {
+	local i
+	for ((i = 0; i < ${2:-60} * 5; i++)); do
+		tr -d '\r' 2>/dev/null < "$PLACE/mods/text_probe/log.txt" | grep -qE "info: $1\$" && return 0
+		sleep 0.2
+	done
+	echo "FAIL  no '$1' in the log of text_probe"
+	FAILED=1
+	return 1
+}
+
+make_variant "$PLACE"
+cp "$WRAPPER" "$PLACE/wsteam.dll" || exit 2
+XDG_DATA_HOME=$OUT/data "$HERE/../tools/nx-install" install "$PLACE" --dll "$LOADER" || exit 2
+cp -a "$ACCEPT/mods/text_probe" "$PLACE/mods/" || exit 2
+printf 'format = 1\nenabled = text_probe\n' > "$PLACE/mods/active.txt"
+[ "${LETTERS:-}" ] || sed -i 's/^local frames, page = 0, 0/local frames, page = 0, 9/' "$PLACE/mods/text_probe/scripts/main.luau"
+printf 'SETWINPOS 0 0\nSETSCREEN %d %d 1\nSETMUTE 1\nVSYNC 0\n' $W $H > "$PLACE/settings.conf"
+start_game "$PLACE/Zortch.exe" "$OUT/game.log"
+until_world 60 'menu == 1 && page == 0 && health > 0' || { echo "no menu"; exit 1; }
+sleep 2
+SEEN=$(ask screen)
+echo "screen $SEEN"
+shot menu
+start_map() {
+	local i
+	for i in 1 2 3; do
+		at 320 207; at 320 144
+		until_world 30 'menu == 0 && game == 0 && tick > 150' && return 0
+	done
+	echo "FAIL  no map"
+	exit 1
+}
+if [ "${LETTERS:-}" ]; then
+	start_map
+	for i in 1 2 3 4 5 6; do said "page $i"; sleep 0.5; shot letters-$i; done
+	exit
+fi
+
+crowd() {
+	"$CROWD" "$CODE_TEXT" "$(sha256sum "$PLACE/Zortch.exe" | cut -d' ' -f1)" "$1" "$WIDEST" > "$OUT/crowd.log" 2>&1 9>&- &
+	CROWD_PID=$!
+	sleep 1
+}
+crowd_joins() {
+	local i j in out
+	for ((i = 0; i < 12; i++)); do
+		crowd "$PLACE/mods"
+		for ((j = 0; j < 50; j++)); do
+			in=$(sed -n 's/ guests joined$//p' "$OUT/crowd.log" | tail -1)
+			out=$(grep -c ended "$OUT/crowd.log")
+			[ $((${in:-0} + out)) -ge 7 ] && break
+			sleep 0.2
+		done
+		[ "${in:-0}" -ge "${GUESTS:-3}" ] && return 0
+		"$HERE/tools/stop" crowd "$CROWD_PID"
+		sleep 2
+	done
+	echo "FAIL  $(tail -1 "$OUT/crowd.log")"
+	FAILED=1
+}
+
+at 572 454; shot mods
+at 304 344; shot network
+replace 240 230 0 "$WIDEST"; shot network-name
+at 357 110; shot join
+at 120 226; shot join-wrong-code
+replace 150 120 0 "ZT-127.0.0.1:$((PORT + 100))-$(printf 'A%.0s' $(seq 25))0"
+at 120 226; sleep 13; shot join-no-answer
+at 357 126
+at 180 74; shot join-parts
+at 85 438
+at 125 126; shot host
+replace 150 190 15 255.255.255.255
+at 130 246; shot host-wrong-address
+replace 150 190 15 127.0.0.1
+replace 368 110 5 $PORT
+at 130 246; shot hosting-alone
+at 400 134
+CODE_TEXT=$("$OUT/clip")
+crowd_joins
+at 140 134; sleep 1; shot hosting
+at 85 438; at 85 438
+start_map
+sleep 3
+shot map
+xdotool key Tab; sleep 0.3; shot map-later
+"$HERE/tools/stop" crowd "$CROWD_PID"
+sleep 9; shot map-lost
+mkdir -p "$OUT/other"; printf 'format = 1\nenabled =\n' > "$OUT/other/active.txt"
+crowd "$OUT/other"
+sleep 2; shot map-refused
+"$HERE/tools/stop" crowd "$CROWD_PID"
+crowd_joins
+sleep 1; shot map-joined
+xdotool key Escape; sleep 1; shot pause
+at 572 454; at 304 344; sleep 0.5; shot paused-hosting
+at 570 202; sleep 0.5; at 570 202; sleep 1; shot kicked
+at 139 202; sleep 0.5; shot bans
+[ $FAILED = 0 ] && echo "PASS $SCREEN" || exit 1

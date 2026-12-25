@@ -66,6 +66,7 @@ A joiner's `net_session_end` gets `flood` or `bad_packets` when the host threw t
 | `f32` | IEEE 754 LE | finite |
 | `str` | u8 length, bytes | length ≤ 128, valid UTF-8, no NUL |
 | `vec3` | 3 × f32 | each finite |
+| `blob` | u16 length + bytes | length at most 1,000. Only messages that the loader itself defines have this type; Luau does not offer it |
 
 A message that fails any check is dropped whole, before any handler runs, and counts against the sender as a bad message.
 
@@ -146,7 +147,7 @@ A malformed packet is dropped. Each drop after step 5 counts against the peer as
 
 ### Handshake
 
-1. **HELLO** (client to host), session id 0. Send the handshake version (u8, currently 3), a 16-byte client nonce and padding to at least 512 bytes per datagram. The packet header version is 1. A host rejects an incompatible handshake version with `version`.
+1. **HELLO** (client to host), session id 0. Send the handshake version (u8, currently 4), a 16-byte client nonce and padding to at least 512 bytes per datagram. The packet header version is 1. A host rejects an incompatible handshake version with `version`.
 2. **CHALLENGE** (host to client). Send the client nonce, the session id (u32 LE), a 16-byte cookie and the host's SteamID64 (u64 LE, zero when Steam is unavailable). The host truncates `HMAC-SHA256(cookie key, client address, client port, time slot)` to 16 bytes. The cookie key is random per session. The host accepts the current and previous 10-second slots. A CHALLENGE is 72 bytes including header and tag. The client ignores one with another nonce. Only the HELLO rate limiter keeps per-source state before JOIN.
 3. **JOIN** (client to host). Send the cookie, client nonce, player name (u8 length and up to 24 bytes), game build hash, mod-set hash and net-schema hash (32 bytes each). Append the claimed SteamID64 (u64 LE), ticket length (u16 LE) and that many ticket bytes. A client with Steam requests a ticket bound to the SteamID64 in CHALLENGE and reuses it for retries. If either side lacks Steam or ticket acquisition fails, send zero for both identity and length. The ticket cap is **937 bytes**. With the longest name, JOIN uses at most 1,100 payload bytes and 1,128 datagram bytes.
 4. **WELCOME** (host to client): the client nonce, the 16-byte host salt, the peer id, the peer list, the current map name, the map epoch, the session seed, then a snapshot. Or **REJECT** with a reason: `full`, `build`, `mods`, `schema`, `version`, `banned`, `busy`. With `mods`, up to 900 bytes of text follow, one line `<id> <version>` per enabled mod of the host. The client uses them only to name the differences on screen. The host tells its player who was refused and why, at most every 5 seconds and never for a banned player.
@@ -205,25 +206,90 @@ The game's level lookup returns 0 both for a name it does not know and for the f
 
 ### Co-op layer
 
-`src/loader/mod_coop.c` registers nine messages under one extra mod slot. They pass the same schema checks and rate limits as mod messages.
+`src/loader/mod_coop.c` registers twelve messages under one extra mod slot. They pass the same schema checks and rate limits as mod messages.
 
 | Message | From | Channel | Content |
 |-|-|-|-|
-| `people` | everyone, 20 times a second | unreliable | Position and one packed word: state bits, map load counter, heading, health up to 1,023. A player without a map sends only a state: loading, or in the menu. The host adds a state for a player it has not heard from, `no answer`. A dead player sends the place where he stood: his box has shrunk and rests 52 units lower. The others draw his lying body 40 units above that place, because the model sinks as it falls. The host passes everybody's entry on |
-| `meet` | host | reliable | Up to 5 monsters: id, kind, start position, full health |
-| `beasts` | host, every third step | unreliable | Up to 10 monsters: id, position and one packed word with heading, target, sleep and health |
-| `gone` | host | reliable | A monster was removed |
+| `people` | everyone, 30 times a second, 10 times while the game stands still | unreliable | One `blob`, see [below](#the-people-message). The host passes everybody's entry on |
+| `meet` | host | reliable | One `blob`: the monsters of this map, see [below](#the-monster-messages) |
+| `beasts` | host, at most one a step for each client | unreliable | One `blob`: what monsters do now |
+| `acts` | host, when something happens | unreliable, shots sent three times, the rest twice | One `blob`: shots, sounds and wounds of monsters |
+| `gone` | host | reliable | One `blob`: monsters that died or were removed, and how |
 | `ready` | host | reliable | All monsters of this round have been introduced |
-| `hit` | client | reliable | Damage done to a monster in the client's game |
+| `hit` | client | reliable | One `blob`: damage that the client did to monsters |
+| `touch` | host | reliable | One `blob`: damage and pushes that a monster in the host's game gave to the body of this client |
+| `heard` | client, at most every second step | unreliable | Which `beasts` arrived: `u16` number of the newest one, `u32` with one bit for each of the 32 before it, `u8` round |
 | `use` | everyone | reliable | Kind and start position of a switch, trigger box or key |
 | `ride` | everyone | unreliable | Path frame and direction of the lift the sender stands on, or of a key door or use door beside him |
 | `ended` | everyone | reliable | The level end was reached, with the way it ends. The first one counts, whoever sends it. The host shows and logs who it was, also when the level ended in his own game within 3 ticks after a joiner's `use`. A later end, or one by the death of a boss, has no name |
 
+#### The `people` message
+
+Little endian. `u16` time of the sender in milliseconds, `u8` number of entries, then the entries. A client sends one entry, the host one for every player it knows. The id in the entry of a client is ignored: it is always the peer that sent it.
+
+| Offset | Type | Meaning |
+|-|-|-|
+| 0 | u8 | peer id, 1 to 8 |
+| 1 | u8 | age of this state at the time of the message, in steps of 4 ms. 0 for the own one |
+| 2 | u16 | 1 in the map, 2 alive, 4 paused, 8 at the exit, 16 crouched, 32 in the air, 64 aiming, 128 kicking, 256 in the menu, 512 no answer |
+| 4 | u8 | map load counter, 0 to 31 |
+| 5 | 3 × f32 | the feet, 128 units higher. Only with bit 1, as everything below. Finite and within 1,000,000, else the rest of the message is dropped |
+| 17 | u16 | heading, 65,536 to the turn |
+| 19 | i8 | up and down, in steps of 0.0125 |
+| 20 | u8 | low half: number of the weapon in the hand. High half: counts the hits he took, so that a hit is seen even when a message is lost |
+| 21 | u16 | health, at most 9,999 |
+
+An entry has 5 bytes without a map and 23 in it, so eight players are at most 187 bytes.
+
+Behind the players come the shots of their guns: `u8` number, then the entries. Every shot is in two messages, because a message can be lost. The host passes the shots of a client on in the same way. What does not fit into 1,000 bytes waits for the next message.
+
+| Offset | Type | Meaning |
+|-|-|-|
+| 0 | u8 | peer id |
+| 1 | u8 | kind, in the order of `NX_SHOT_...` in `mod_coop_wire.h`. The last one says that a stick of dynamite blew up at this place |
+| 2 | u8 | counts the shots of this player. A number that is not newer than the last one is dropped, unless 1.5 seconds have passed |
+| 3 | u8 | age, as above |
+| 4 | 3 × f32 | where it began |
+| 16 | f32 | speed per step, above 0 and at most 1,000 |
+| 20 | u8 | number of pellets, 1 to 26 |
+| 21 | n × (u16, i16) | heading and tilt of each pellet, 65,536 to the turn |
+
+#### The monster messages
+
+Little endian. All six begin with the same five bytes: `u8` round, `u16` number of the message (counts `beasts` for one client, 0 in the others), `u16` time of the host in milliseconds. Then come entries until the end of the message, at most 1,000 bytes. When one entry is wrong or something is left over, the whole message is dropped.
+
+An entry begins with `u16`: 9 bits number of the monster, 1 bit that turns over when the host uses a number again, 6 bits for the message. A place is 3 × 24 bits in sixteenths of a unit, a heading 65,536 to the turn.
+
+| Message | 6 bits | Then |
+|-|-|-|
+| `meet` | 0 alive, 1 its corpse lies there, 2 to 4 it is gone already | `u32` number of the object in the host's map, `u8` length and name of the kind, place at the start, place now, `u16` heading, `f32` full health, `f32` size, 3 × `u16` colour in 1/4,096 |
+| `beasts` | which groups follow | place, `u16` heading of the body, `u16` picture of the move in 1/32, then the groups |
+| ... 1 | | `i16` state, `u16` first and `u16` last picture of the move, `i16` pace, `u8` whether the move is at its end |
+| ... 2 | | `i16` tilt |
+| ... 4 | | 4 × `i16` rotation, for kinds that turn freely |
+| ... 8 | | `i16` roll, `f32` pulse, 3 × `f32` parts that move by themselves, such as arms and turrets |
+| ... 16 | | `f32` health, `i16` height above its place, `u8` flags (1 shown, 2 without its gun, 4 without its head, 8 looks at a place, 16 asleep), `u8` the player it is after and in the high half how it ended, `u8` rest of the flash of a shot, `u8` rest of the flash of a hit |
+| ... 32 | | nothing. It moved at once, for example through a teleporter: do not glide |
+| `gone` | 1 fell, 2 burst by its own way of dying, 3 blown apart by the hit, 4 removed without a death | `u8` player who did it, `u16` time |
+| `hit` | 0 | `i16` part of the body, -1 to 1,000, `f32` damage above 0, at most 10,000 |
+| `acts` | 0 shot, 1 sound, 2 wound | `u16` number of the act, `u16` time. A shot: name, `u8` target and pellet, place, 3 × `i16` speed, 4 × `i16` rotation, `f32` damage, life and one number that some shots need. A sound: name, `u8` loudness. A wound: `f32` damage |
+
+`touch` has no bits: `u16` monster or 512, `f32` damage, 3 × `i16` push.
+
+What the host sends of a monster:
+
+- For each client the host remembers which groups of which monster he has confirmed with `heard`. A group that changed is in every message about this monster until a message that carried it is confirmed. So after a break in the line, however long, the first message that gets through brings everything that the client missed: deaths, moves and health. A client confirms a message only when it knows all monsters in it, so nothing is confirmed that it could not use because `meet` was still on its way.
+- A monster that came to rest is sent for eight more steps, so that the client sees it stop. After that, one that does nothing costs 15 bytes every 1.5 seconds. Of a corpse only place and health travel.
+- A monster that moves is sent every 28 ms when it is within 1,200 units of the client or after him, every 45 ms within 2,600 units, and every 62 ms beyond. When a message is full, the next step goes on where it stopped, so nobody is forgotten.
+- In a test with 60 monsters that all walk, a client gets 17 kB a second, with 140 it gets 36 kB. A real fight with 60 monsters, shots, sounds, players and headers included, is 19 to 23 kB a second for each client, and the client sends 3 kB a second to the host.
+
 Rules on receive:
 
-- Every message except `people` carries the round number of the current map load. Another number is dropped.
-- A monster id is below 512. A kind must be in the fixed list in `mod_coop.c`, never any name a peer sends. A client creates at most 256 monsters per map, and only from that list.
-- `hit` must be finite and positive and is capped by the monster's health. Only the host applies it.
+- Every message except `people` carries the round number of the current map load. Another number is dropped. Between the host's new start of a map and the client's own load, the client drops everything except `people`.
+- Every number of a monster message is checked while it is read, in `rust/src/coop/mod.rs`: finite, inside its range, names only from letters, digits and `_`, at most 32 long. The client makes a monster only when its name is on a fixed list of 74 monsters in `nx_engine_is_beast`, and it looks there before the game makes anything. Making an object to ask it what it is would be too late: some of the 400 classes of the game cannot live outside their own map, and one of them, `xConveyor`, ends the game as soon as it is made this way. A shot is made only when the name is a shot of the game.
+- A `beasts` that came twice is dropped. One that was overtaken still counts for the monsters of which nothing newer is known. An act that was already done is not done again.
+- Of all this a client can only send `hit` and `heard`. The host takes hits from everyone who is in its session and in this round, also from a player of whom it has heard nothing for some seconds, because `hit` is reliable and arrives after a break. It drops one when the number of the monster is not in use, was used again since, or the monster is dead, and the log counts these as refused. `heard` changes only what the sender himself is told. The damage then goes through the game's own routine, with the body of that client as the one who did it, so armour, weak spots, pain and death are decided by the host's game.
+- Shots are only a picture, and a picture must not stop the game of another player. A shot of a player that is slower than half the slowest one of its gun is dropped. Each player has a budget for shots, all players together have one three times as large, and the monsters have one of their own. A shot above the budget is neither shown nor passed on by the host. When too many shots are alive, the oldest are removed. The numbers are in `src/loader/README.md`, and honest play stays below them.
 - A `use` must name a kind from a fixed list and match an object of the receiver's own map within 8 units of its start position. The host checks this before it passes the use on or remembers it, and uses the start position of its own object from then on. The host takes 24 per sender per second, and at most 24 of one sender wait at a time. A client takes up to 192 from its host, which has already limited them. One runs per step. The sender may stand anywhere: he reports his own position, so a check of the distance would stop no cheater, but would drop the uses of a player whose last position was lost.
 - What the host passes on for a joiner never takes the share of its own messages. It passes a `use` or `ride` on to a player only while at least half of that player's allowance (limits.md, "Outbound per mod per peer") is free, and one per cent more for each one that the same sender has had passed on in this second, up to 90 %. So the rest goes to the quieter senders first. A remembered `use` waits and is sent later; a repeating trigger box or a `ride` is left out.
 - Waiting uses are carried out and passed on in turn, one of each sender, and the uses of one sender stay in their order. So a sender with many uses delays only his own. What happened before a player came is a turn of its own.
@@ -232,9 +298,13 @@ Rules on receive:
 - The kinds for `use` are `xSwitch`, `xSwitchUse`, `xActivator`, `xNumPad`, `xLiftCall`, `xTargButton`, `xPathButton`, `xPathUse`, `xDoorUse`, `xDoorUseStay`, `xTrig` and `xTrigMulti`, and for keys `xItem`, `xWalkItem`, `xFixedItem` and `xKeyCard`. These are the names the running game gives its objects. `world.find("*")` shows them to any script.
 - A `ride` moves only a lift, key door or use door that exists at that place in the receiver's own map. The host passes on only such a `ride`, and at most 12 a second for each sender. A door that follows another player's game is not reported back until it has closed, unless its own player opens it again. Otherwise two players beside one door would keep opening it for each other.
 
-A client's game still runs its own monsters' animation and shots at the local player. The host decides position, health, target and death. The body of another player is an ordinary `xFemBrute` that is kept asleep, cannot die and is moved every step.
+A client's game does not think for a monster. It holds each one still and shows what the host said, about 100 ms in the past, so that late and lost messages do not show. Nothing in the client's game can hurt, kill or wake it: his own hits go to the host, and he sees blood and pain at once. The shots of a monster start in every game at the same place in the same direction and hurt only the player of that game. What touches the body of a client in the host's game, a bite or an explosion, reaches him as `touch`. The body of another player stands in the place of an `xFemBrute` that is kept asleep, cannot be hit and is moved every step.
 
-A client pairs each monster of its own map with the nearest introduced monster of the same kind whose start is within 96 units, and a boss at any distance. The two starts differ a little: a map puts most monsters above the floor, some set off at once, and each game notes the place when it first sees the monster. Only after `ready` and 30 more steps does the client make a monster it still lacks, or take one away that the host does not have. Pairing matters because a monster the client makes itself carries no tag: a `toastcounter` in that game no longer counts it, and what opens when all monsters are dead would open too early.
+A death is final. It is sent safely in `gone` and also stands in the flags of the monster in `beasts`, so it is seen at the right moment in the right way even when one of the two is late. Only a monster that rises in the host's game, such as an `xHollow`, rises for the client.
+
+A client pairs each monster of the host with one of his own map: the same kind with the same object number when it starts within 96 units, else the nearest of the same kind within 96 units. What it still lacks it makes. After `ready`, monsters that only its own map has are removed. Pairing matters because a monster the client makes itself carries no tag: a `toastcounter` in that game no longer counts it, and what opens when all monsters are dead would open too early. For the same reason monsters that died before the client came are ended in his map in a way that lets the doors open that wait for them. Until the client knows the state of the host, its own monsters are not drawn.
+
+A client who comes late, or whose map starts again, gets the present state in `meet`: living monsters where they are now, corpses where they lie, and which ones are gone.
 
 Timed triggers run in each game by themselves. When a client restarts, the remembered uses are repeated at that moment, so a timer that one of them starts ends later in his game than in the others, by the time that has passed since the first use.
 
@@ -249,7 +319,11 @@ Token buckets, refilled continuously:
 | Bucket | Rate | Burst |
 |-|-|-|
 | Outbound per mod per peer | 60 messages/s, 8 KiB/s | 1 s worth |
-| Inbound per peer | 256 messages/s, 32 KiB/s | 1 s worth |
+| Outbound of the co-op slot, host to each client | 240 messages/s, 72 KiB/s | 1 s worth |
+| Outbound of the co-op slot, client to host | 120 messages/s, 16 KiB/s | 1 s worth |
+| Outbound per peer, all mods | 160 messages/s, 24 KiB/s, on the host the co-op share on top | 1 s worth |
+| Inbound per peer at the host | 256 messages/s, 32 KiB/s | 1 s worth |
+| Inbound at a client | 496 messages/s, 104 KiB/s | 1 s worth |
 | HELLO per source address (host) | 5/s | 5 |
 | JOIN per source address (host) | 1 every 2.5 s | 8 |
 
@@ -265,8 +339,8 @@ Excess traffic is dropped. A peer over its inbound limit for 3 seconds in a row,
 - **Banned addresses:** a ban by address does not block HELLO and JOIN from it, because a verified player may share that address. Such a sender gets no more than a stranger does.
 - **Replay:** a key for each connection, direction and turn of `seq`, a sequence window per peer, and session id and map epoch checks. Somebody who only sees or repeats datagrams can neither speak for a player nor count bad packets against him.
 - **A joined peer who also sees another player's datagrams** has the session key and can read that player's nonce and salt, so he can still work out that player's keys. Without encryption v1 cannot prevent this.
-- **A malicious joined peer:** can send only schema-checked messages. The host's scripts decide game state. Through the co-op layer it can claim any position, kill monsters, press any switch and end the level, which is what a player can do anyway. It cannot name a kind, object or map outside the fixed lists. Kick it.
-- **A malicious host:** can choose the map, but only from the shared mod set or the base game; can send only schema-checked messages and well-formed system records.
+- **A malicious joined peer:** can send only schema-checked messages. The host's scripts decide game state. Through the co-op layer it can claim any position, kill monsters, press any switch and end the level, which is what a player can do anyway. It cannot name an object or map outside the fixed lists, and nothing it sends about monsters is taken except `hit`. Kick it.
+- **A malicious host:** can choose the map, but only from the shared mod set or the base game; can send only schema-checked messages and well-formed system records. It can fill a client's map with up to 512 monsters of the kinds the game has, corpses included, and hurt him with them, which is its right as host. A number that it gives again takes the old monster or corpse away, and while 512 things that dead monsters threw lie in the map, the dead throw no more. What is there when the session ends stays until the client's map ends: he plays on alone with it.
 - **Privacy.** Only the joining client receives the host identity in CHALLENGE. Only the host receives a joiner's account and ticket. The host logs each new ban with its kick reason, sanitised name, SteamID64 or `unverified`, and dotted IPv4. WELCOME and peer updates identify players by session peer id and name. Luau has no access to SteamIDs, tickets, addresses or ban records.
 - **A malicious host and the joiner's Steam ticket:** a ticket is bound to the SteamID64 that CHALLENGE names, and the joiner cannot check that this account belongs to the host he talks to. A host who also holds the join code of another session can name that session's host, pass the ticket on and enter there under the joiner's Steam account, while the ticket is fresh. A ban he earns there then falls on the joiner. Steam accepts a ticket only for the host's account or address, so the session cannot be bound into it, and v1 does not prevent this. Join only hosts you trust.
 - **Secrecy:** v1 has no encryption. The tag gives integrity, not secrecy.

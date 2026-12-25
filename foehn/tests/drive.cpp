@@ -167,6 +167,7 @@ static void run(const char *line)
 	note("input", "test: %s", line);
 	if (!strcmp(line, "state")) print_state();
 	else if (!strcmp(line, "world")) print_world();
+	else if (!strcmp(line, "screen")) fprintf(stderr, "\nscreen: %d %d %.2f %.2f\n", *(int *)0x65AE50, *(int *)0x65AE54, *(float *)0x7F7C8C, *(float *)0x65B6AC);
 	else if (!strcmp(line, "quest")) print_quest();
 	else if (!strcmp(line, "watch")) watching = true;
 	else if (!strcmp(line, "cursor")) print_cursor();

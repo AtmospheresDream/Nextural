@@ -33,6 +33,32 @@ static void placement_name(uint32_t caller, uint32_t placement, char out[KIND_MA
         out[0] = 0;
 }
 
+enum { ADDED_SINKS = 4 };
+static nx_added added[ADDED_SINKS];
+
+int nx_engine_watch_added(nx_added sink_fn)
+{
+    for (int i = 0; i < ADDED_SINKS; ++i)
+        if (!added[i] || added[i] == sink_fn) {
+            added[i] = sink_fn;
+            return 1;
+        }
+    return 0;
+}
+
+static int refused(uint32_t ptr)
+{
+    live_ent probe = {0};
+    const char *kind = NULL;
+    int no = 0;
+    probe.ptr = ptr;
+    if (added[0])
+        kind = runtime_class(&probe, entity_class(&probe));
+    for (int i = 0; kind && i < ADDED_SINKS && added[i]; ++i)
+        no |= added[i](ptr, kind);
+    return no;
+}
+
 void nx_gamedata_spawned(uint32_t ptr, uint32_t caller, uint32_t placement)
 {
     observation call = {0};
@@ -57,9 +83,13 @@ void nx_gamedata_spawned(uint32_t ptr, uint32_t caller, uint32_t placement)
     call.ptr = ptr;
     call.prev = observing;
     observing = &call;
+    int no = publish && (refused(ptr) | beast_adding(ptr));
     ((spawn_fn)orig_spawn)(ptr);
     observing = call.prev;
-    if (!call.ptr || !(e = from_ptr(ptr)))
+    uint8_t *dead = no && call.ptr ? field(ptr, DEAD, 1, 1) : NULL;
+    if (dead)
+        *dead = 1;
+    if (no || !call.ptr || !(e = from_ptr(ptr)))
         return;
     if (request) {
         remember_kind(e, request->kind);
@@ -77,6 +107,8 @@ void nx_gamedata_spawned(uint32_t ptr, uint32_t caller, uint32_t placement)
     }
     if (!publish)
         return;
+    if (!request || !own_call)
+        beast_added(e);
     ev.kind = NX_EV_SPAWN;
     ev.ent = e->handle;
     emit(&ev, NULL, request == NULL);
@@ -243,7 +275,12 @@ const nx_hook_bind nx_engine_binds[] = {
     {"item.pickup", NX_CONV_NOTIFY, NULL, (nx_fn)pickup, NULL},
     {"zone.enter", NX_CONV_THISCALL, NULL, (nx_fn)zone, &orig_zone},
     {"zone.enter_multi", NX_CONV_THISCALL, NULL, (nx_fn)multi_zone, &orig_multi},
-    {"secret.found", NX_CONV_THISCALL, NULL, (nx_fn)secret, &orig_secret}
+    {"secret.found", NX_CONV_THISCALL, NULL, (nx_fn)secret, &orig_secret},
+    {"beast.hurt", NX_CONV_THISCALL, NULL, (nx_fn)beast_hurt, &orig_hurt},
+    {"beast.hurt_fish", NX_CONV_THISCALL, NULL, (nx_fn)fish_hurt, &orig_fish},
+    {"beast.hurt_bone", NX_CONV_THISCALL, NULL, (nx_fn)bone_hurt, &orig_bone},
+    {"beast.kill", NX_CONV_THISCALL, NULL, (nx_fn)beast_kill, &orig_beast_kill},
+    {"sound.play_at", NX_CONV_CDECL, NULL, (nx_fn)sound_at, &orig_sound}
 };
 
 const size_t nx_engine_nbinds = sizeof nx_engine_binds / sizeof nx_engine_binds[0];

@@ -9,6 +9,7 @@
 
 pub mod bans;
 pub mod content;
+pub mod coop;
 pub mod crypto;
 pub mod ffi;
 pub mod gamedata;

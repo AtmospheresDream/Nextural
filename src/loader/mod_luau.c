@@ -160,11 +160,11 @@ static void view_keep(void);
 static int image(void *ctx, int mod, const char *path, float x, float y, float w, float h)
 {
     const int32_t *screen = (const int32_t *)(uintptr_t)nx_addr_of("ui.screen");
-    if (!screen || screen[0] <= 0 || screen[1] <= 0 || !nx_slot(mod))
+    if (!screen || !nx_slot(mod))
         return 0;
-    double width = fmax(640, 480.0 * screen[0] / screen[1]);
+    double width = nx_screen_width(screen);
     float quad[8] = {
-        (float)((640 - width) / 2 + width * x), 480 * y, (float)(width * w), 480 * h, 0, 0, 1, 1};
+        (float)(320 - width / 2 + width * x), 480 * y, (float)(width * w), 480 * h, 0, 0, 1, 1};
     for (int j = 0; j < 4; ++j)
         if (!isfinite(quad[j]) || (double)quad[j] < INT_MIN || (double)quad[j] > INT_MAX)
             return 0;
@@ -172,7 +172,7 @@ static int image(void *ctx, int mod, const char *path, float x, float y, float w
     uint32_t args[8];
     size_t i;
     (void)ctx;
-    if (!nx_main_thread() || !nx_hook_ok("ui.bind_texture") || !nx_hook_ok("ui.draw_image"))
+    if (width <= 0 || !nx_main_thread() || !nx_hook_ok("ui.bind_texture") || !nx_hook_ok("ui.draw_image"))
         return 0;
     for (i = 0; i < cache->count; ++i)
         if (!strcmp(cache->list[i].path, path))
@@ -406,8 +406,10 @@ static void draw(void)
     const int *over = (const int *)(uintptr_t)nx_addr_of("level.end");
     if (!menu || !*menu) {
         view = VIEW_OPEN;
+        nx_ui_text_seen = nx_coop_text_seen;
         if (nx.ctx->in_level && (!over || !*over))
             nx_event(NX_EV_UI_DRAW, NULL, 0, 0);
+        nx_ui_text_seen = NULL;
         nx_coop_draw();
         nx_floor_draw();
         if (view == VIEW_OPEN)

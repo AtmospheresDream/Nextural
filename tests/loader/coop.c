@@ -2,6 +2,9 @@
 #include "nx_state.h"
 #include "engine_gamedata.h"
 #include "mod_coop.h"
+#include "mod_coop_time.h"
+#include "mod_coop_wire.h"
+#include "mod_body.h"
 
 #include <assert.h>
 #include <math.h>
@@ -10,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { WORLD = 160, MAIL = 256, HOST = 1, JOINER = 2, THIRD = 3, FOURTH = 4 };
+enum { WORLD = 640, MAIL = 2048, HOST = 1, JOINER = 2, THIRD = 3, FOURTH = 4 };
 
 typedef struct {
     nx_actor a;
@@ -21,7 +24,7 @@ typedef struct {
 typedef struct {
     int msg, n, to;
     nx_net_value v[NX_NET_FIELDS_MAX];
-    char text[NX_NET_FIELDS_MAX][NX_NET_KIND_MAX + 1];
+    char text[NX_NET_FIELDS_MAX][NX_NET_KIND_MAX + 1], blob[NX_NET_BLOB_MAX];
 } letter;
 
 nx_runtime nx;
@@ -30,19 +33,12 @@ static thing world[WORLD];
 static letter mail[MAIL];
 static int nmail, side, state, messages, labels, flushes;
 static char lines[2048];
-static int32_t end_flag, game_state;
+static int32_t end_flag, game_state, window[2] = {1920, 1080};
+static nx_body worn[NX_BODIES];
 static uint64_t now = 100000;
 static nx_net *session = (nx_net *)&now;
-static char logged[128];
+static char logged[512];
 static const char *second = "Player";
-
-void nx_log(const char *fmt, ...)
-{
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(logged, sizeof logged, fmt, ap);
-    va_end(ap);
-}
 
 nx_net_state nx_net_state_get(const nx_net *n) { return n ? (nx_net_state)state : NX_NET_NONE; }
 int nx_net_is_host(const nx_net *n) { return n && side == HOST; }
@@ -81,7 +77,11 @@ int nx_net_send(nx_net *n, int mod, int to, int msg, const nx_net_value *v, int 
     l->n = count;
     memcpy(l->v, v, (size_t)count * sizeof *v);
     for (int i = 0; i < count; ++i)
-        if (v[i].str) {
+        if (v[i].str && msg != USE) {
+            assert(!i && v[i].len <= NX_NET_BLOB_MAX);
+            memcpy(l->blob, v[i].str, v[i].len);
+            l->v[i].str = l->blob;
+        } else if (v[i].str) {
             assert(v[i].len <= NX_NET_KIND_MAX);
             memcpy(l->text[i], v[i].str, v[i].len);
             l->text[i][v[i].len] = 0;
@@ -92,13 +92,25 @@ int nx_net_send(nx_net *n, int mod, int to, int msg, const nx_net_value *v, int 
 
 void nx_net_flush(nx_net *n) { assert(n), ++flushes; }
 
+static uint8_t no_drops;
 uint32_t nx_addr_of(const char *id)
 {
     return !strcmp(id, "level.end")    ? (uint32_t)(uintptr_t)&end_flag
            : !strcmp(id, "game.state") ? (uint32_t)(uintptr_t)&game_state
+           : !strcmp(id, "ui.screen")  ? (uint32_t)(uintptr_t)window
+           : !strcmp(id, "skill.no_item_drop") ? (uint32_t)(uintptr_t)&no_drops
                                        : 0;
 }
-void *nx_engine_gd_global(uint32_t p, uint32_t n, int write) { return n == 4 && write ? (void *)(uintptr_t)p : NULL; }
+void *nx_engine_gd_global(uint32_t p, uint32_t n, int write)
+{
+    (void)n, (void)write;
+    return (void *)(uintptr_t)p;
+}
+int nx_game_call(const char *id, const uint32_t *a, unsigned n, uint64_t *ret)
+{
+    (void)id, (void)a, (void)n, (void)ret;
+    return -1;
+}
 
 static thing *at(nx_game_ent e)
 {
@@ -142,6 +154,56 @@ int nx_engine_actor_set(const nx_actor *a, unsigned what)
     if (what & (NX_ACTOR_REMOVE | NX_ACTOR_KILL))
         t->live = 0;
     return 1;
+}
+
+int nx_body_read(nx_game_ent e, nx_body *b)
+{
+    *b = (nx_body){.feet = {at(e)->a.pos[0], at(e)->a.pos[1] - 2 * at(e)->a.half_height, at(e)->a.pos[2]}, .gun = 3};
+    return 1;
+}
+int nx_body_wear(int who, nx_game_ent e, const nx_body *b)
+{
+    assert(who > 0 && who < NX_BODIES && at(e) && isfinite(b->yaw) && isfinite(b->speed) && b->lying >= 0 && b->lying <= 1);
+    worn[who] = *b;
+    memcpy(at(e)->a.pos, b->feet, sizeof b->feet);
+    at(e)->a.pos[1] += 128;
+    return 1;
+}
+void nx_body_touched(nx_body_hurt hurt, nx_body_push push) { assert(hurt && push); }
+static nx_body_fired pull;
+static nx_body_shot flown[256];
+static int nflown, sounded, flies;
+#define SHOWN "xShownBull"
+int nx_body_watch_shots(nx_body_fired fired)
+{
+    pull = fired;
+    return 1;
+}
+size_t nx_body_charges(nx_actor *out, size_t cap)
+{
+    size_t n = 0;
+    for (unsigned i = 1; i < WORLD; ++i)
+        if (world[i].live && !strcmp(world[i].a.kind, "xRemote") && n < cap)
+            out[n++] = world[i].a;
+    return n;
+}
+static uint32_t put(const char *kind, float x, float hp);
+int nx_body_shoot(int who, const nx_body_shot *shot, nx_game_ent *made)
+{
+    assert(who > 0 && who <= NX_NET_PEERS_MAX && nflown < 256 && shot->kind >= 0 && shot->kind < NX_SHOTS);
+    flown[nflown++] = *shot;
+    *made = shot->kind == NX_SHOT_CHARGE ? world[put("xRemote", shot->pos[0], 20)].a.ent
+            : flies                      ? world[put(SHOWN, shot->pos[0], 20)].a.ent
+                                         : (nx_game_ent){0};
+    return 1;
+}
+void nx_body_untouched(int on) { (void)on; }
+static uint32_t showing;
+uint32_t nx_body_showing(void) { return showing; }
+void nx_body_sound(const char *name, const float at[3], float volume)
+{
+    assert(name && *name && isfinite(at[0]) && volume > 0);
+    ++sounded;
 }
 
 static nx_use_sink use_sink;
@@ -196,7 +258,7 @@ static uint32_t put(const char *kind, float x, float hp)
         if (!world[i].live) {
             world[i] = (thing){.live = 1};
             world[i].a = (nx_actor){.ent = {i, ++gen}, .kind = kind, .pos = {x, 0, 0}, .start = {x, 0, 0},
-                                    .hp = hp, .hp_max = hp, .target = 1};
+                                    .hp = hp, .hp_max = hp, .target = 1, .half_height = 64};
             return i;
         }
     abort();
@@ -234,8 +296,13 @@ static void text(void *user, float x, float y, const char *s, size_t len, float 
     (void)user, (void)size, (void)color, (void)align;
     assert(isfinite(x) && isfinite(y) && strlen(s) == len);
     ++labels;
-    strcat(strcat(lines, s), "\n");
+    strcat(lines, s);
     assert(strlen(lines) < sizeof lines - 300);
+}
+static void rect(void *user, float x, float y, float w, float h, uint32_t color)
+{
+    (void)user, (void)color;
+    assert(isfinite(x) && isfinite(y) && w > 0 && h > 0);
 }
 static int drew(const char *want)
 {
@@ -263,10 +330,62 @@ static void run(int ticks)
         nx_coop_frame(session, 1, 1);
     }
 }
+static int told_of(const letter *l, int id, coop_told *t, size_t *at)
+{
+    size_t took;
+    *at = 3;
+    for (int i = 0; i < l->blob[2] && (took = coop_told_person((const uint8_t *)l->blob + *at, l->v[0].len - *at, t)); ++i, *at += took)
+        if (t->id == id)
+            return 1;
+    return 0;
+}
+static coop_told told_by(const letter *l, int id)
+{
+    coop_told t;
+    size_t where;
+    int found = told_of(l, id, &t, &where);
+    assert(found);
+    return t;
+}
+static letter telling(const letter *l, coop_told t)
+{
+    letter out = {.msg = PEOPLE, .n = 1, .to = l->to};
+    size_t len = 3, at = 3, took;
+    coop_told old;
+    memcpy(out.blob, l->blob, 3);
+    for (int i = 0; i < l->blob[2]; ++i, at += took) {
+        took = coop_told_person((const uint8_t *)l->blob + at, l->v[0].len - at, &old);
+        assert(took);
+        len += coop_tell_person((uint8_t *)out.blob + len, old.id == t.id ? &t : &old);
+    }
+    memcpy(out.blob + len, l->blob + at, l->v[0].len - at);
+    out.v[0].len = len + l->v[0].len - at;
+    return out;
+}
+static void say(int id, const letter *l)
+{
+    letter sent = *l;
+    uint16_t stamp = coop_stamp((double)now);
+    if (l->msg != PEOPLE) {
+        nx_coop_message(id, l->msg, l->v, l->n);
+        return;
+    }
+    memcpy(sent.blob, &stamp, 2);
+    sent.v[0].str = sent.blob;
+    nx_coop_message(id, PEOPLE, sent.v, 1);
+}
 static void deliver(const letter *from, int n)
 {
     for (int i = 0; i < n; ++i)
-        nx_coop_message(side == HOST ? JOINER : HOST, from[i].msg, from[i].v, from[i].n);
+        say(side == HOST ? JOINER : HOST, &from[i]);
+}
+static void keep_saying(const letter *l, int ticks)
+{
+    for (int i = 0; i < ticks; ++i) {
+        if (i % 2 == 0)
+            deliver(l, 1);
+        run(1);
+    }
 }
 static const letter *last(int msg)
 {
@@ -274,6 +393,13 @@ static const letter *last(int msg)
         if (mail[i].msg == msg)
             return &mail[i];
     return NULL;
+}
+static int count_of(int msg)
+{
+    int n = 0;
+    for (int i = 0; i < nmail; ++i)
+        n += mail[i].msg == msg;
+    return n;
 }
 static int count(const char *kind)
 {
@@ -305,45 +431,7 @@ static void press(int from, const letter *shot, int times)
     }
 }
 
-static void keeps_its_monsters(const letter *hello, int meet, int beasts, int ready, float fallen, float swum)
-{
-    static letter box[MAIL];
-    letter go = {0};
-    uint32_t own[5], gen[5];
-    int n = 0;
-    begin(HOST);
-    for (int i = 0; i < 5; ++i)
-        put("xBrute", (float)(500 + 300 * i), 60);
-    nmail = 0;
-    deliver(hello, 1);
-    run(40);
-    for (int i = 0; i < nmail; ++i)
-        if (mail[i].msg == meet || mail[i].msg == beasts) {
-            box[n] = mail[i];
-            for (int j = 0; j < box[n].n; ++j)
-                if (box[n].v[j].str)
-                    box[n].v[j].str = box[n].text[j];
-            ++n;
-        }
-    go = *last(ready);
-
-    begin(JOINER);
-    for (int i = 0; i < 5; ++i) {
-        own[i] = put("xBrute", (float)(500 + 300 * i) + swum, 60);
-        world[own[i]].a.start[1] = -fallen;
-        gen[i] = world[own[i]].a.ent.gen;
-    }
-    nmail = 0;
-    run(4);
-    go.v[0].num = (unsigned)last(0)->v[1 + NX_NET_PEERS_MAX].num >> 4 & 31;
-    deliver(box, n);
-    run(60);
-    deliver(&go, 1);
-    run(80);
-    assert(count("xBrute") == 5);
-    for (int i = 0; i < 5; ++i)
-        assert(world[own[i]].live && world[own[i]].a.ent.gen == gen[i]);
-}
+#include "coop_beasts.inc"
 
 static int told(int id, const letter *hello, int msg, float x, int *all)
 {
@@ -351,7 +439,7 @@ static int told(int id, const letter *hello, int msg, float x, int *all)
     *all = 0;
     for (int turn = 0; turn < 60; ++turn) {
         nmail = 0;
-        nx_coop_message(id, hello->msg, hello->v, hello->n);
+        say(id, hello);
         run(20);
         for (int i = 0; i < nmail; ++i)
             if (mail[i].msg == msg && mail[i].to == id) {
@@ -370,7 +458,7 @@ static void uses(const letter *hello, int ready, int use)
     now += 100000;
     pressed = 0;
     uint32_t lever = put("xSwitch", 40, 10), other = put("xSwitch", 400, 10);
-    nx_coop_message(JOINER, hello->msg, hello->v, hello->n);
+    say(JOINER, hello);
     run(60);
     shot.v[1].str = "xSwitch";
     shot.v[1].len = 7;
@@ -411,7 +499,7 @@ static void stay(const letter *hello, const letter *shot, int from, int other, i
     nmail = 0;
     for (int i = 0; i < ticks; ++i) {
         for (int id = JOINER; id <= FOURTH; ++id)
-            nx_coop_message(id, hello->msg, hello->v, hello->n);
+            say(id, hello);
         if (from && (other || i % 2)) {
             push.v[0].vec[0] = shot->v[0].vec[0] + (float)(other ? 0 : 20 * (i / 2 % 60));
             nx_coop_message(other && i % 2 ? other : from, push.msg, push.v, push.n);
@@ -485,7 +573,7 @@ static void burst_from_host(letter go, int use)
         put("xSwitch", (float)(1000 + 20 * i), 10);
     nmail = 0;
     run(120);
-    go.v[0].num = (unsigned)last(0)->v[1 + NX_NET_PEERS_MAX].num >> 4 & 31;
+    go.v[0].num = told_by(last(PEOPLE), JOINER).load;
     nx_coop_message(HOST, go.msg, go.v, go.n);
     shot.v[1].str = "xSwitch";
     shot.v[1].len = 7;
@@ -505,7 +593,7 @@ static void burst_from_host(letter go, int use)
 static void greet(const letter *hello)
 {
     for (int id = JOINER; id <= THIRD; ++id)
-        nx_coop_message(id, hello->msg, hello->v, hello->n);
+        say(id, hello);
     nmail = 0;
     run(60);
 }
@@ -560,7 +648,7 @@ static void rides(const letter *hello, int ready, int ride)
     now += 100000;
     put("xVator", 60, 10);
     for (int id = JOINER; id <= THIRD; ++id)
-        nx_coop_message(id, hello->msg, hello->v, hello->n);
+        say(id, hello);
     run(30);
     lift = (nx_lift){10, 60, 0, 1};
     shot.v[1].num = 10;
@@ -575,11 +663,308 @@ static void rides(const letter *hello, int ready, int ride)
     assert(passed(&shot, THIRD, 1) == 1);
 }
 
+static void bad_people(const letter *hello)
+{
+    coop_told t = told_by(hello, JOINER), back;
+    uint8_t good[COOP_PERSON_BYTES], bad[COOP_PERSON_BYTES];
+    float wrong[] = {NAN, INFINITY, 2e6f};
+    t.yaw = -3.0f;
+    t.pitch = 1.2f;
+    assert(coop_tell_person(good, &t) == sizeof good && coop_told_person(good, sizeof good, &back) == sizeof good);
+    assert(fabsf(back.yaw - t.yaw) < 1e-4f && fabsf(back.pitch - t.pitch) < 0.0063f && back.hp == t.hp && back.gun == t.gun);
+    for (size_t n = 0; n < sizeof good; ++n)
+        assert(!coop_told_person(good, n, &back));
+    for (int i = 0; i < 3; ++i) {
+        memcpy(bad, good, sizeof bad);
+        memcpy(bad + 5 + 4 * i, &wrong[i], 4);
+        assert(!coop_told_person(bad, sizeof bad, &back));
+    }
+    memcpy(bad, good, sizeof bad);
+    bad[0] = 0;
+    assert(!coop_told_person(bad, sizeof bad, &back));
+    bad[0] = NX_NET_PEERS_MAX + 1;
+    assert(!coop_told_person(bad, sizeof bad, &back));
+    letter noise = {.msg = PEOPLE, .n = 1};
+    begin(HOST);
+    srand(7);
+    for (int i = 0; i < 20000; ++i) {
+        noise.v[0].len = (size_t)(rand() % 60);
+        for (size_t j = 0; j < noise.v[0].len; ++j)
+            noise.blob[j] = (char)rand();
+        noise.v[0].str = noise.blob;
+        nx_coop_message(JOINER, PEOPLE, noise.v, 1);
+        if (i % 16 == 0)
+            run(1);
+    }
+    nx_coop_left(JOINER);
+}
+
+static int shots_in(const letter *l)
+{
+    coop_told t;
+    size_t at;
+    told_of(l, 0, &t, &at);
+    return l->msg == PEOPLE && at < l->v[0].len ? l->blob[at] : 0;
+}
+
+static void charges(void)
+{
+    static letter told[64], hello;
+    int n = 0;
+    nx_body_shot s = {.kind = NX_SHOT_CHARGE, .pos = {5, 13, 0}, .speed = {0, 0, 28}};
+    begin(JOINER);
+    run(10);
+    hello = *last(PEOPLE);
+    nmail = 0;
+    pull(&s);
+    uint32_t own = put("xRemote", 5, 20);
+    run(30);
+    world[own].a.pos[0] = 90;
+    run(4);
+    world[own].live = 0;
+    run(8);
+    for (int i = 0; i < nmail; ++i)
+        if (mail[i].msg == PEOPLE)
+            told[n++] = mail[i];
+    begin(HOST);
+    keep_saying(&hello, 30);
+    nflown = 0;
+    for (int i = 0; i < n; ++i) {
+        say(JOINER, &told[i]);
+        run(2);
+        assert(count("xRemote") <= nflown);
+    }
+    assert(nflown == 1);
+    run(12);
+    assert(nflown == 1 && !count("xRemote"));
+}
+
+static void fired(void)
+{
+    static letter told[64], hello;
+    int n = 0, with = 0;
+    nx_body_shot s = {.kind = NX_SHOT_SHELL, .pos = {5, 13, 0}};
+    begin(JOINER);
+    run(10);
+    hello = *last(PEOPLE);
+    nmail = nflown = sounded = 0;
+    for (int i = 0; i < 13; ++i) {
+        memcpy(s.speed, (float[3]){(float)i, (float)-i, 300}, sizeof s.speed);
+        pull(&s);
+    }
+    s.kind = NX_SHOT_PLASMA;
+    memcpy(s.speed, (float[3]){-50, 0, -50}, sizeof s.speed);
+    pull(&s);
+    run(20);
+    for (int i = 0; i < nmail; ++i)
+        if (mail[i].msg == PEOPLE)
+            told[n++] = mail[i];
+    begin(HOST);
+    keep_saying(&hello, 30);
+    nmail = 0;
+    for (int i = 0; i < n; ++i) {
+        assert(shots_in(&told[i]) == 0 || shots_in(&told[i]) == 2);
+        if (shots_in(&told[i]) && ++with == 1)
+            continue;
+        say(JOINER, &told[i]);
+        assert(with > 2 || !nflown || !shots_in(&told[i]));
+        run(2);
+    }
+    assert(with == 2);
+    run(12);
+    assert(nflown == 14 && sounded == 2);
+    assert(flown[3].kind == NX_SHOT_SHELL && fabsf(flown[3].speed[0] - 3) < 0.1f && fabsf(flown[3].speed[1] + 3) < 0.1f &&
+           fabsf(flown[3].speed[2] - 300) < 0.5f && flown[3].pos[0] == 5);
+    assert(flown[13].kind == NX_SHOT_PLASMA && fabsf(flown[13].speed[0] + 50) < 0.1f);
+    with = 0;
+    for (int i = 0; i < nmail; ++i)
+        with += shots_in(&mail[i]) == 2;
+    assert(with == 2);
+    coop_fired f = {.id = JOINER, .n = 2, .speed = 10}, back;
+    uint8_t good[COOP_FIRED_BYTES + 8], bad[sizeof good];
+    float wrong[] = {NAN, INFINITY, -1, 0, 1e9f};
+    assert(coop_tell_fired(good, &f) == sizeof good && coop_told_fired(good, sizeof good, &back) == sizeof good);
+    for (size_t i = 0; i < sizeof good; ++i)
+        assert(!coop_told_fired(good, i, &back));
+    for (size_t i = 0; i < NX_COUNT(wrong); ++i) {
+        memcpy(bad, good, sizeof bad);
+        memcpy(bad + 16, &wrong[i], 4);
+        assert(!coop_told_fired(bad, sizeof bad, &back));
+    }
+    memcpy(bad, good, sizeof bad);
+    bad[20] = COOP_PELLETS + 1;
+    assert(!coop_told_fired(bad, sizeof bad, &back));
+}
+
+static letter firing(const letter *hello, coop_fired f, int times)
+{
+    letter l = *hello;
+    size_t len = 3, took;
+    coop_told t;
+    static unsigned seq;
+    while ((took = len < l.v[0].len - 1 ? coop_told_person((const uint8_t *)l.blob + len, l.v[0].len - len, &t) : 0))
+        len += took;
+    l.blob[len++] = (char)times;
+    for (int i = 0; i < times; ++i) {
+        f.seq = ++seq & 255;
+        len += coop_tell_fired((uint8_t *)l.blob + len, &f);
+    }
+    l.v[0].len = len;
+    return l;
+}
+
+static void lights_up(const letter *hello)
+{
+    for (int kind = 0; kind < NX_SHOTS; ++kind) {
+        letter l = firing(hello, (coop_fired){.id = JOINER, .kind = kind, .n = 1, .speed = 200, .pos = {5, 13, 0}}, 1);
+        int muzzle = kind <= NX_SHOT_BOLT, lit = 0, strokes = 0;
+        begin(HOST);
+        now += 100000;
+        nflown = 0;
+        keep_saying(hello, 30);
+        float red = worn[JOINER].colour[0];
+        say(JOINER, &l);
+        for (int step = 0; step < 40; ++step) {
+            keep_saying(hello, 1);
+            assert((worn[JOINER].flash > 0) == (worn[JOINER].colour[0] > red));
+            lit += worn[JOINER].flash > 0;
+            strokes += worn[JOINER].stroke > 0.01f;
+        }
+        assert(lit == (muzzle ? 3 : 0) && strokes == (kind == NX_SHOT_TOOL || kind == NX_SHOT_SWING ? STROKE - 1 : 0));
+        assert(worn[JOINER].stroke == 0 && worn[JOINER].colour[0] == red);
+    }
+}
+
+static void sticks(const letter *hello)
+{
+    enum { LEAVES, STARTS_AGAIN, GOES_TO_THE_MENU, BLOWS };
+    coop_fired f = {.id = JOINER, .kind = NX_SHOT_CHARGE, .n = 1, .speed = 28, .pos = {5, 13, 0}};
+    int told = 0;
+    for (int ending = LEAVES; ending <= BLOWS; ++ending) {
+        coop_told t = told_by(hello, JOINER);
+        f.kind = NX_SHOT_CHARGE;
+        letter lays = firing(hello, f, 3), again;
+        begin(HOST);
+        now += 100000;
+        nflown = 0;
+        keep_saying(hello, 30);
+        say(JOINER, &lays);
+        keep_saying(hello, 20);
+        assert(count("xRemote") == 3);
+        nx_coop_people_out();
+        assert(!count("xRemote"));
+        keep_saying(hello, 4);
+        assert(count("xRemote") == 3 && nflown == 6);
+        if (ending == LEAVES)
+            nx_coop_left(JOINER);
+        else if (ending == BLOWS) {
+            f.kind = NX_SHOT_BLAST;
+            again = firing(hello, f, 2);
+            say(JOINER, &again);
+            keep_saying(hello, 20);
+            assert(count("xRemote") == 1 && nflown == 6);
+            f.pos[0] = 5000;
+            again = firing(hello, f, 1);
+            say(JOINER, &again);
+            keep_saying(hello, 20);
+            assert(count("xRemote") == 1 && nflown == 7);
+            continue;
+        } else {
+            t.load = (t.load + 1) & 31;
+            t.flags = ending == STARTS_AGAIN ? t.flags : AWAY;
+            again = telling(hello, t);
+            say(JOINER, &again);
+        }
+        run(2);
+        assert(!count("xRemote") && nflown == 6);
+    }
+    begin(HOST);
+    uint32_t loaded = put("xRemote", 40, 20);
+    put("xRemote", 90, 20);
+    keep_saying(hello, 30);
+    world[loaded].live = 0;
+    nmail = 0;
+    keep_saying(hello, 12);
+    for (int i = 0; i < nmail; ++i)
+        told += mail[i].msg == PEOPLE ? shots_in(&mail[i]) : 0;
+    assert(told == 2);
+}
+
+static struct {
+    int made, most, relayed;
+} seen;
+
+static void fires(const letter *hello, coop_fired f, int times, int every, int lasts)
+{
+    static int ends[WORLD];
+    begin(HOST);
+    now += 100000;
+    memset(ends, 0, sizeof ends);
+    memset(&seen, 0, sizeof seen);
+    keep_saying(hello, 30);
+    flies = 1;
+    for (int step = 0; step < 600; ++step) {
+        letter l = firing(hello, f, step % every ? 0 : times);
+        say(JOINER, &l);
+        nflown = nmail = 0;
+        run(1);
+        seen.made += nflown;
+        for (int i = 0; i < nmail; ++i)
+            seen.relayed += shots_in(&mail[i]);
+        for (int i = 1; i < WORLD; ++i) {
+            if (!world[i].live || strcmp(world[i].a.kind, SHOWN))
+                ends[i] = 0;
+            else if (!ends[i])
+                ends[i] = step + lasts;
+            else if (step >= ends[i])
+                world[i].live = 0;
+        }
+        seen.most = count(SHOWN) > seen.most ? count(SHOWN) : seen.most;
+    }
+    flies = 0;
+}
+
+static void floods(const letter *hello)
+{
+    static const struct {
+        coop_fired f;
+        int every, lasts, made;
+    } honest[] = {{{.kind = NX_SHOT_FLAME, .n = 1, .speed = 38}, 1, 100, 590},
+                  {{.kind = NX_SHOT_FLOW, .n = 1, .speed = 80}, 1, 50, 590},
+                  {{.kind = NX_SHOT_SHELL, .n = COOP_PELLETS, .speed = 300}, 35, 50, 17 * COOP_PELLETS},
+                  {{.kind = NX_SHOT_PLASMA, .n = 1, .speed = 37}, 9, 480, 65},
+                  {{.kind = NX_SHOT_GRENADE, .n = 1, .speed = 20}, 39, 240, 15},
+                  {{.kind = NX_SHOT_BOLT, .n = 1, .speed = 128}, 56, 5, 11},
+                  {{.kind = NX_SHOT_FIRE, .n = 1, .speed = 400}, 130, 400, 5}};
+    static const struct {
+        coop_fired f;
+        int most, made;
+    } hostile[] = {{{.kind = NX_SHOT_FIRE, .n = COOP_PELLETS, .speed = 1000}, 0, 0},
+                   {{.kind = NX_SHOT_FIRE, .n = 1, .speed = 1000}, 13, 120},
+                   {{.kind = NX_SHOT_SHELL, .n = COOP_PELLETS, .speed = 0.01f}, 0, 0},
+                   {{.kind = NX_SHOT_SHELL, .n = COOP_PELLETS, .speed = 160}, 201 + COOP_PELLETS, 1900},
+                   {{.kind = NX_SHOT_PLASMA, .n = 1, .speed = 20}, 68, 640},
+                   {{.kind = NX_SHOT_ROCKET, .n = 1, .speed = 30}, 26, 240}};
+    for (size_t i = 0; i < NX_COUNT(honest); ++i) {
+        coop_fired f = honest[i].f;
+        f.id = JOINER;
+        fires(hello, f, 1, honest[i].every, honest[i].lasts);
+        assert(seen.made >= honest[i].made && !tally.shed);
+    }
+    for (size_t i = 0; i < NX_COUNT(hostile); ++i) {
+        coop_fired f = hostile[i].f;
+        f.id = JOINER;
+        fires(hello, f, 5, 1, 100000);
+        assert(seen.most <= hostile[i].most && seen.made <= hostile[i].made && tally.shed > 500);
+        assert(seen.relayed * f.n <= 2 * hostile[i].made + 4 * COOP_PELLETS);
+    }
+}
+
 static void exit_from_afar(const letter *hello, int ready, int use, int ended)
 {
     letter shot = {.msg = use, .n = 3};
     enum { STAYS, LEAVES, HOST_HIMSELF, WAYS };
-    for (int way = 0; way < WAYS; ++way) {
+    for (int how = 0; how < WAYS; ++how) {
         begin(HOST);
         world[put("xSwitch", 4000, 10)].param = "exit";
         nmail = 0;
@@ -591,31 +976,32 @@ static void exit_from_afar(const letter *hello, int ready, int use, int ended)
         shot.v[2].num = last(ready)->v[1].num;
         logged[0] = 0;
         nmail = 0;
-        if (way == HOST_HIMSELF)
+        if (how == HOST_HIMSELF)
             end_flag = 3;
         else
             deliver(&shot, 1);
-        if (way == LEAVES) {
+        if (how == LEAVES) {
             nx_coop_left(JOINER);
             second = "Newcomer";
         }
         run(4);
         second = "Player";
         assert(end_flag == 3 && last(ended));
-        assert(!strcmp(logged, way == HOST_HIMSELF ? "" : "Player ended the level."));
+        assert(!strcmp(logged, how == HOST_HIMSELF ? "" : "Player 2 ended the level."));
+        assert(how == HOST_HIMSELF || drew("Player ended the level."));
     }
     end_flag = 0;
 }
 
 int main(void)
 {
-    enum { PEOPLE, BEASTS, MEET, READY, GONE, HIT, ENDED, USE, RIDE };
     static letter hello, box[MAIL], shot, finished;
     int n;
     nx.ctx = &ctx;
     ctx.in_level = 1;
-    nx.api = (nx_game_api){.player_get = player, .ent_gen = generation, .ent_ori = look, .spawn = spawn, .ui_text = text};
-    assert(nx_coop_define(session, 3) && messages == RIDE + 1);
+    nx.api = (nx_game_api){.player_get = player, .ent_gen = generation, .ent_ori = look, .spawn = spawn, .ui_text = text,
+                           .ui_rect = rect};
+    assert(nx_coop_define(session, 3) && messages == HEARD + 1);
 
     begin(JOINER);
     run(10);
@@ -624,9 +1010,9 @@ int main(void)
 
     nmail = 0;
     begin(HOST);
-    uint32_t brute = put("xBrute", 500, 60), wasp = put("xWasp", 900, 20);
+    uint32_t brute = beast("xBrute", 500, 60), wasp = beast("xWasp", 900, 20);
     put("xCrate", 40, 10);
-    put("xJelly", 300, 30);
+    beast("xJelly", 300, 30);
     deliver(&hello, 1);
     run(40);
     assert(last(MEET) && last(READY) && last(BEASTS) && last(PEOPLE));
@@ -635,79 +1021,86 @@ int main(void)
     nx_game_ent friends[4];
     assert(nx_coop_people(friends, 4) == 1 && nx_coop_person(friends[0].index, &hp) == JOINER && hp == 200);
     assert(!nx_coop_person(1, NULL) && !nx_coop_person(brute, NULL));
+    nx_coop_people_out();
+    assert(!count("xFemBrute") && !nx_coop_people(friends, 4));
+    uint32_t enemy = beast("xFemBrute", 1200, 150), remains = beast("xFemBrute", 1300, 100000);
+    nx_coop_clean_map();
+    assert(count("xFemBrute") == 1 && world[enemy].live && !world[remains].live);
+    world[enemy].live = 0;
+    deliver(&hello, 1);
+    run(5);
+    assert(nx_coop_people(friends, 4) == 1 && count("xFemBrute") == 1);
+    coop_touched(JOINER, 40, 1);
+    coop_pushed(JOINER, 9, 0, 0);
+    run(2);
+    assert(!last(TOUCH));
+    coop_touched(JOINER, 12, brute);
+    coop_pushed(JOINER, 9, 0, 0);
+    run(2);
+    assert(last(TOUCH));
     float mine = world[1].a.pos[2], stands = world[friends[0].index].a.pos[2];
     assert(stands - mine > 40);
-    assert(drew("Player: 200 health\n") && labels == 1);
-    world[1].a.pos[0] = 300;
-    assert(drew("Player: 200 health\n") && labels == 2);
-    world[1].a.pos[0] = 0;
+    assert(drew("Player 200") && labels == 2);
     nx_coop_say("Player joined. A long line goes on in the next row, so that nothing of it is lost at the edge.");
-    assert(drew("Player joined.") && labels == 3);
+    assert(drew("Player joined.") && labels == 4);
     now += 13000;
-    assert(!drew("Player joined.") && drew("Player: no answer\n"));
+    assert(!drew("Player joined.") && drew("Player no answer"));
     deliver(&hello, 1);
-    letter away = hello;
-    away.v[1 + NX_NET_PEERS_MAX].num = 1 << 28;
+    letter away = telling(&hello, (coop_told){.id = JOINER, .flags = AWAY});
     deliver(&away, 1);
-    assert(drew("Player: in the menu\n"));
-    away.v[1 + NX_NET_PEERS_MAX].num = 0;
+    assert(drew("Player in the menu"));
+    away = telling(&hello, (coop_told){.id = JOINER});
     deliver(&away, 1);
     now += 3000;
-    assert(drew("Player: loading\n"));
+    assert(drew("Player loading"));
     nmail = 0;
     ctx.in_level = 0;
     world[wasp].live = 0;
     deliver(&hello, 1);
     run(30);
     assert(!last(GONE) && !last(BEASTS));
-    assert(last(PEOPLE)->v[1 + NX_NET_PEERS_MAX].num == 1 << 28);
-    game_state = -8;
-    run(30);
-    assert(last(PEOPLE)->v[1 + NX_NET_PEERS_MAX].num == 0);
+    assert(told_by(last(PEOPLE), HOST).flags == AWAY);
+    for (game_state = -9; game_state < 0; ++game_state) {
+        int map_comes = game_state != -9 && game_state != -6 && game_state != -4 && game_state != -1;
+        run(30);
+        assert(told_by(last(PEOPLE), HOST).flags == (map_comes ? 0 : AWAY));
+    }
     game_state = 0;
     world[wasp].live = 1;
     ctx.in_level = 1;
     world[brute].a.pos[0] = 700;
-    world[wasp].live = 0;
     deliver(&hello, 1);
-    run(30);
+    run(20);
+    world[wasp].live = 0;
+    run(10);
     assert(last(GONE));
     n = nmail;
     memcpy(box, mail, sizeof box);
     letter over = {.msg = ENDED, .n = 2};
     over.v[0].num = 3;
-    over.v[1].num = last(GONE)->v[1].num;
+    over.v[1].num = (uint8_t)last(GONE)->blob[0];
     deliver(&over, 1);
-    assert(end_flag == 3 && !strcmp(logged, "Player ended the level.") && drew("Player ended the level."));
+    assert(end_flag == 3 && !strcmp(logged, "Player 2 ended the level.") && drew("Player ended the level."));
     for (int i = 0; i < n; ++i)
-        for (int j = 0; j < box[i].n; ++j)
-            if (box[i].v[j].str)
-                box[i].v[j].str = box[i].text[j];
+        aim_text(&box[i]);
 
     begin(JOINER);
-    brute = put("xBrute", 500, 60);
-    put("xWasp", 900, 20);
-    put("xSkullBot", 1200, 20);
+    beast("xBrute", 500, 60);
     nmail = 0;
     run(4);
-    unsigned load = (unsigned)last(PEOPLE)->v[1 + NX_NET_PEERS_MAX].num >> 4 & 31;
+    unsigned load = told_by(last(PEOPLE), JOINER).load;
     for (int i = 0; i < n; ++i)
         if (box[i].msg == READY)
             box[i].v[0].num = load;
-        else if (box[i].msg == PEOPLE)
-            box[i].v[1].vec[0] = 5000;
+        else if (box[i].msg == PEOPLE) {
+            coop_told t = told_by(&box[i], HOST);
+            t.pos[0] = 5000;
+            box[i] = telling(&box[i], t);
+        }
     deliver(box, n);
     run(80);
-    assert(world[1].a.pos[0] == 5000);
+    assert(world[1].a.pos[0] == 5000 && count("xFemBrute") == 1);
     world[1].a.pos[0] = 0;
-    assert(count("xBrute") == 1 && !count("xWasp") && !count("xSkullBot"));
-    assert(count("xJelly") == 1 && count("xFemBrute") == 1);
-    assert(fabsf(world[brute].a.pos[0] - 700) < 25);
-    nmail = 0;
-    world[brute].a.hp -= 25;
-    run(10);
-    assert(last(HIT) && last(HIT)->v[0].num == 25);
-    shot = *last(HIT);
     deliver(box, n);
     end_flag = 3;
     nx_coop_frame(session, 0, 1);
@@ -733,62 +1126,60 @@ int main(void)
     deliver(&finished, 1);
     assert(end_flag == 3);
 
-    letter bad = {.msg = MEET, .n = 21};
-    bad.v[0].num = 255;
-    deliver(&bad, 1);
-    bad.msg = BEASTS;
-    deliver(&bad, 1);
-    bad.msg = GONE;
-    bad.v[0].num = 65535;
-    deliver(&bad, 1);
-
     begin(HOST);
-    brute = put("xBrute", 500, 60);
     deliver(&hello, 1);
     run(30);
-    shot.v[2].num = finished.v[1].num = last(READY)->v[1].num;
+    finished.v[1].num = last(READY)->v[1].num;
     finished.v[0].num = 2;
     deliver(&finished, 1);
     assert(!end_flag);
     finished.v[0].num = 3;
     deliver(&finished, 1);
     assert(end_flag == 3);
-    shot.v[1].num = 0;
-    deliver(&shot, 1);
-    assert(world[brute].a.hp == 35);
-    shot.v[1].num = 511;
-    deliver(&shot, 1);
-    shot.v[1].num = 65535;
-    deliver(&shot, 1);
-    shot.v[1].num = 0;
-    shot.v[0].num = -5;
-    deliver(&shot, 1);
-    assert(world[brute].a.hp == 35);
-    shot.v[0].num = 500;
     deliver(&hello, 1);
-    deliver(&shot, 1);
-    assert(!count("xBrute"));
 
     nx_actor alive = world[1].a;
     world[1].a.hp = -1;
-    world[1].a.pos[1] = 28;
+    world[1].a.pos[1] = -64;
     world[1].a.half_height = 32;
     run(4);
-    assert(last(PEOPLE)->v[1].vec[1] == 80);
+    coop_told dead = told_by(last(PEOPLE), HOST);
+    assert(dead.pos[1] == 0 && !(dead.flags & ALIVE) && !dead.hp && dead.gun == 3 && dead.hits == 1);
     world[1].a = alive;
 
-    letter fallen = hello;
-    uint32_t body = 1;
-    while (!world[body].live || strcmp(world[body].a.kind, "xFemBrute"))
-        ++body;
-    float standing = world[body].a.pos[1];
-    fallen.v[1 + NX_NET_PEERS_MAX].num = (unsigned)fallen.v[1 + NX_NET_PEERS_MAX].num & ~2u;
-    deliver(&fallen, 1);
-    run(1);
-    assert(world[body].a.frame == 100 && fabsf(world[body].a.pos[1] - standing - 40) < 1);
-    deliver(&hello, 1);
-    run(1);
-    assert(fabsf(world[body].a.pos[1] - standing) < 1);
+    coop_told t = told_by(&hello, JOINER);
+    keep_saying(&hello, 20);
+    assert(!worn[JOINER].lying && worn[JOINER].gun == 3);
+    t.flags &= ~(unsigned)ALIVE;
+    letter fallen = telling(&hello, t);
+    keep_saying(&fallen, 4);
+    assert(!worn[JOINER].lying);
+    keep_saying(&fallen, 40);
+    assert(worn[JOINER].lying == 1);
+    keep_saying(&hello, 12);
+    assert(!worn[JOINER].lying);
+    for (int i = 0; i < 60; ++i) {
+        t = told_by(&hello, JOINER);
+        t.pos[0] = 300 + 10 * (float)i;
+        t.yaw = 3.1f + 0.02f * (float)i;
+        t.hits = i > 30;
+        letter walks = telling(&hello, t);
+        float before = worn[JOINER].feet[0], turned = worn[JOINER].yaw;
+        deliver(&walks, 1);
+        run(1);
+        if (i > 12)
+            assert(fabsf(worn[JOINER].feet[0] - before - 10) < 1 && fabsf(remainderf(worn[JOINER].yaw - turned, 6.2831853f) - 0.02f) < 0.004f);
+        if (i == 59)
+            assert(worn[JOINER].feet[0] < t.pos[0] - 50 && worn[JOINER].feet[0] > t.pos[0] - 80);
+    }
+    t.pos[0] = 9000;
+    letter leaps = telling(&hello, t);
+    for (int i = 0; i < 20; ++i) {
+        keep_saying(&leaps, 1);
+        assert(worn[JOINER].feet[0] < 901 || worn[JOINER].feet[0] == 9000);
+    }
+    assert(worn[JOINER].feet[0] == 9000);
+    keep_saying(&hello, 20);
 
     uint32_t lever = put("xSwitch", 40, 10), item = put("xWalkItem", 50, 10);
     run(61);
@@ -825,8 +1216,9 @@ int main(void)
     run(1);
     assert(!pressed);
     nmail = 0;
-    letter again = hello;
-    again.v[1 + NX_NET_PEERS_MAX].num = (unsigned)hello.v[1 + NX_NET_PEERS_MAX].num ^ 16;
+    t = told_by(&hello, JOINER);
+    t.load ^= 1;
+    letter again = telling(&hello, t);
     deliver(&again, 1);
     run(60);
     int told = 0;
@@ -878,33 +1270,14 @@ int main(void)
     run(1);
     assert(!count("xFemBrute"));
 
-    keeps_its_monsters(&hello, MEET, BEASTS, READY, 0, 0);
-    keeps_its_monsters(&hello, MEET, BEASTS, READY, 56, 0);
-    keeps_its_monsters(&hello, MEET, BEASTS, READY, 0, 40);
-
-    begin(HOST);
-    for (int i = 0; i < 120; ++i)
-        brute = put("xBrute", (float)(500 + 50 * i), 60);
-    deliver(&hello, 1);
-    for (int i = 0; i < 5; ++i) {
-        nmail = 0;
-        run(48);
-    }
-    for (int i = 0; i < 120; ++i) {
-        int heard = 0;
-        world[brute - (uint32_t)i].a.pos[1] = (float)(70 + i);
-        nmail = 0;
-        run(48);
-        for (int j = 0; j < nmail; ++j)
-            for (int k = 0; mail[j].msg == BEASTS && k < 10; ++k)
-                heard += mail[j].v[11 + k].vec[1] == 70 + i;
-        assert(heard);
-    }
-    nmail = 0;
-    world[brute].a.hp = 0;
-    deliver(&hello, 1);
-    run(48);
-    assert(last(GONE));
+    beasts_agree(&hello);
+    flood_of_beasts();
+    fired();
+    charges();
+    sticks(&hello);
+    lights_up(&hello);
+    floods(&hello);
+    bad_people(&hello);
     uses(&hello, READY, USE);
     burst_from_host(many_uses(&hello, READY, USE), USE);
     rides(&hello, READY, RIDE);

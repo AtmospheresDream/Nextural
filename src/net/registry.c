@@ -2,7 +2,7 @@
 
 #include <stdio.h>
 
-static const char *const type_names[] = {"bool", "u8", "u16", "u32", "i32", "f32", "str", "vec3"};
+static const char *const type_names[] = {"bool", "u8", "u16", "u32", "i32", "f32", "str", "vec3", "blob"};
 
 static size_t name_len(const char *s)
 {
@@ -39,7 +39,7 @@ int nx_net_define(nx_net *n, int mod, const char *name, const nx_net_field *fiel
         return NX_NET_E_FIELD;
     for (i = 0; i < nfields; i++) {
         size_t fl = name_len(fields[i].name);
-        if (!nxn_ident_ok(fields[i].name, fl, 1) || (unsigned)fields[i].type > NX_NET_VEC3)
+        if (!nxn_ident_ok(fields[i].name, fl, 1) || (unsigned)fields[i].type > NX_NET_BLOB)
             return NX_NET_E_FIELD;
         for (j = 0; j < i; j++)
             if (!strcmp(fields[i].name, fields[j].name))

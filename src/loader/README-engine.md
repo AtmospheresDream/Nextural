@@ -25,9 +25,9 @@ The host validates a Luau handle's generation immediately before each index-base
 | `trigger` | Parse a nonzero signed decimal 32-bit tag and call `world.trigger` with the player's ID, or zero, and the message `open`. The script API carries only a tag. True means the call ran. The game suppresses repeat delivery to the same recipient within a step. |
 | `player_get` | Read the current `player.entity` ID and resolve it with `ent.by_id` on each call. |
 | `skill`, `time` | Read `game.skill` and invoke `game.skill_name` with the ID in EAX and the output game string in ESI. Return the lowercase name and original ID. Convert `game.map_time` from steps to seconds at 60 steps/s. |
-| `ui_text` | Read both window dimensions at `ui.screen`. Map normalized coordinates to the game's 480-unit-high overlay, including the horizontal extension on wide windows. Call `ui.draw_text` with integer virtual coordinates, the owned string, font size and four color components. Center and right alignment add up the letter widths of the game's `tfont` table, which `nx_glyph_advance` holds for printable ASCII at the font's size of 86. A mod that replaces `tfont.xfnt` with other widths moves aligned text a little. |
+| `ui_text` | Read both window dimensions at `ui.screen`. Map normalized coordinates to the game's 2D layer, which is 480 units high and 640 * (2 - 1.33 * height / width) units wide, never less than 640 (`nx_screen_width`; 801 units at 16:9). Its middle is always at 320. The same numbers stand at `ui.left` and `ui.right`, but only while the layer is drawn: during the world pass the game keeps others there. The loader breaks a text into lines itself, because the game breaks left-aligned text 640 units from its start in the middle of a word. Every line of a text whose place lies between 0 and 1 is then moved inwards as far as it needs to stay 4 units away from every edge, with room for the shadow (2 units) and for letters such as `j` that start left of their place. Call `ui.draw_text` with integer virtual coordinates, the owned string, font size and four color components. Center and right alignment add up the letter widths of the game's `tfont` table, which `nx_glyph_advance` holds for printable ASCII at the font's size of 86. A mod that replaces `tfont.xfnt` with other widths moves aligned text a little. |
 | `ui_rect` | Use the same coordinate conversion. Save the current GL attributes, set blend and color, disable depth testing and texturing, call the game's `ui.draw_rect` quad and restore the attributes. The existing game texture binding stays valid. |
-| `ui_message` | The main thread passes an owned game string to `ui.message`. During the first 100 steps of a map, while it fades in, it queues the message instead. Worker callers copy at most 128 bytes into a synchronized 64-message queue under the loader read lock. A full queue drops the new message. The main thread drains the queue on the next frame. Shutdown closes and clears it. |
+| `ui_message` | The main thread passes an owned game string to `ui.message`. A message of more than 80 letters becomes several, because the game writes the second line of a long message over the next message. During the first 100 steps of a map, while it fades in, it queues the message instead. Worker callers copy at most 128 bytes into a synchronized 64-message queue under the loader read lock. A full queue drops the new message. The main thread drains the queue on the next frame. Shutdown closes and clears it. |
 
 For type names, `ent.type` supplies the class vtable. A loader-created entity has an exact factory key. The adapter also remembers that key for other instances of the same vtable until two distinct keys have been observed for the class. For an unknown or ambiguous class, `ent.type_name` fills a caller-owned game string using ECX for the entity and one stack argument for the output. The adapter strips the RTTI `class ` prefix and uses a lowercase spelling if that spelling is registered. A different, unobserved factory alias cannot be inferred from RTTI. Output strings are copied before release. Keys borrowed from the factory remain game-owned.
 
@@ -44,6 +44,25 @@ Filled-quad drawing uses the OpenGL library already loaded by the game. The owni
 | `secret.found` | Call the original, then emit `secret_found(count)` only if the same secret survived the call, became removed and `secret.count` increased. |
 
 Spawn and trigger calls issued synchronously from a game-originated entity hook return failure while the game may be iterating its entity list. A loader-initiated spawn can deliver its normal nested event through the host's dispatch queue. Other entity hooks forward the original behaviour on a worker without entering Luau.
+
+## Monsters of another game
+
+`engine_beasts.inc` is the layer below co-op. It is not open to scripts.
+
+| Call | Effect |
+|-|-|
+| `nx_engine_is_beast`, `nx_engine_beasts` | Whether a name is one of the 74 monsters: 1 for the 63 that a script may also show at the clients with `sync.entity`, 2 for bosses and rare ones that only co-op makes, 0 for everything else. And all monsters of the map, where the class of each object says what it is |
+| `nx_engine_pose`, `nx_engine_pose_set` | Read and write place, heading, move, health, target, flashes and the parts that move by themselves |
+| `nx_engine_hold`, `nx_engine_let_go` | Stop and resume the thinking of one monster |
+| `nx_engine_beasts_rest` | Give all held monsters back to the game while it writes a save |
+| `nx_engine_beast_end`, `nx_engine_beast_lay` | End a monster: fall, burst, remove, or a quiet end that still opens what waits for its death. Lay a corpse without the fall |
+| `nx_engine_beast_hurt`, `nx_engine_beast_bleed` | The game's own damage with a part of the body, and only the look of it |
+| `nx_engine_fire`, `nx_engine_shot`, `nx_engine_play` | One shot with its light, or a sound, at a monster |
+| `nx_engine_beast_watch` | Calls when a monster is born, is hurt, is killed, shoots, makes a sound or rises. An answer of 0 to a hit, a kill or a shot stops it |
+
+`ent.head_gone` is -1 while a monster has its head and 1 when it was shot off.
+
+`nx_engine_play` asks the game once per map whether it knows a sound, because the game keeps every name it is asked for. At most 192 names a map are remembered. A name after that stays silent, and `nx_engine_map_reset()` empties the list, so a host who sends invented names silences nothing on the next map.
 
 ## Unavailable operations
 

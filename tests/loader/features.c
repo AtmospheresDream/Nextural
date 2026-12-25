@@ -48,7 +48,7 @@ static uint32_t save_titles[9][7], save_notes[9][7];
 static int save_picture, pending_slot;
 static unsigned char save_used[9];
 static char slot_title[49];
-static char texts[32][80];
+static char texts[64][80];
 static unsigned text_count, box_count;
 static int laying_out;
 static struct {
@@ -150,6 +150,7 @@ int nx_engine_lift(nx_game_ent ent, nx_lift *l, int write)
     (void)write;
     return 0;
 }
+int nx_engine_watch_added(nx_added sink_fn) { return sink_fn != NULL; }
 void nx_engine_watch_use(int (*want)(const char *kind), nx_use_sink sink_fn)
 {
     (void)want;
@@ -162,6 +163,40 @@ int nx_engine_use(nx_game_ent ent, uint32_t who)
     return 0;
 }
 void nx_engine_map_reset(void) {}
+static int rests;
+void nx_engine_beasts_rest(int rest)
+{
+    assert(rest == !(rests % 2));
+    ++rests;
+}
+void nx_engine_beast_watch(const nx_beast_watch *w) { (void)w; }
+int nx_engine_is_beast(const char *kind) { return !strcmp(kind, "xWasp"); }
+size_t nx_engine_beasts(nx_game_ent *out, size_t cap) { return (void)out, (void)cap, 0; }
+int nx_engine_pose(nx_game_ent e, nx_pose *out) { return (void)e, !out; }
+int nx_engine_pose_set(nx_game_ent e, const nx_pose *p) { return (void)e, !p; }
+int nx_engine_look(nx_game_ent e, nx_look *l, int write) { return (void)e, (void)write, !l; }
+int nx_engine_hold(nx_game_ent e, int hide) { return (void)e, (void)hide, 0; }
+int nx_engine_move(nx_game_ent e, const float pos[3], float rise) { return (void)e, (void)rise, !pos; }
+int nx_engine_let_go(nx_game_ent e, int asleep) { return (void)e, (void)asleep, 0; }
+int nx_engine_beast_end(nx_game_ent e, int how, uint32_t who) { return (void)e, (void)how, (void)who, 0; }
+int nx_engine_beast_lay(nx_game_ent e) { return (void)e, 0; }
+int nx_engine_beast_hurt(nx_game_ent e, float damage, uint32_t who, int part)
+{
+    return (void)e, (void)damage, (void)who, (void)part, 0;
+}
+int nx_engine_beast_bleed(nx_game_ent e, float damage, uint32_t who, int silent)
+{
+    return (void)e, (void)damage, (void)who, (void)silent, 0;
+}
+int nx_engine_beast_make(const char *kind, const nx_pose *p, nx_game_ent *out) { return !kind && !p && !out; }
+int nx_engine_fire(nx_game_ent e, const nx_shot *shot, nx_game_ent *made) { return (void)e, (void)made, !shot; }
+void nx_engine_spare(uint32_t flags, uint32_t bits) { (void)flags, (void)bits; }
+int nx_engine_play(nx_game_ent e, const char *name, float volume) { return (void)e, (void)volume, !name; }
+int nx_engine_player_hurt(float damage, uint32_t who, const float push[3])
+{
+    return (void)damage, (void)who, !push;
+}
+int nx_engine_retarget(nx_game_ent e, uint32_t target) { return (void)e, (void)target, 0; }
 void nx_engine_kinds(const char *const (*names)[2], size_t n)
 {
     assert(n == 73 && !strcmp(names[0][0], "beast_brute") && !strcmp(names[0][1], "xBrute"));
@@ -334,6 +369,10 @@ static void lay_out(float x, float y, float w, float h, const void *text)
     if (!laying_out)
         return;
     assert(box_count < NX_COUNT(boxes) && nx_gstr_read(text, boxes[box_count].text, sizeof boxes[0].text) != 0);
+    if (x < 1 || x + w > 639 || y < 1 || y + h > 474) {
+        fprintf(stderr, "\"%s\" leaves the screen: %.0f %.0f %.0f %.0f\n", boxes[box_count].text, x, y, x + w, y + h);
+        abort();
+    }
     for (unsigned i = 0; i < box_count; ++i)
         if (x < boxes[i].x + boxes[i].w && boxes[i].x < x + w && y < boxes[i].y + boxes[i].h && boxes[i].y < y + h) {
             fprintf(stderr, "\"%s\" lies over \"%s\"\n", boxes[box_count].text, boxes[i].text);
@@ -387,6 +426,7 @@ int nx_game_call(const char *id, const uint32_t *a, unsigned n, uint64_t *ret)
         assert(n == 13);
         ++draw_calls;
         lay_out(number(a[1]), number(a[2]), number(a[3]), number(a[4]), a + 5);
+        assert(!laying_out || (int)strlen(boxes[box_count - 1].text) * 16 * 0.77 <= number(a[3]) - 8);
         *ret = a[0] == (uint32_t)selection;
         nx_gstr_free((void *)(a + 5));
         return 0;
@@ -684,6 +724,7 @@ static void write_bytes(const char *path, const void *data, size_t len)
 
 static void fake_write_slot(gd_path path)
 {
+    assert(rests % 2);
     char physical[241];
     assert(nx_save_redirect(1, nx_save_current(), NX_SAVE_TEMP, "tempsave.sav", physical) == NX_SAVE_REDIRECTED);
     assert(!access(physical, F_OK));
@@ -756,8 +797,12 @@ static void title_test(void)
     assert(!strcmp(out, "The Long Roa..."));
     nx_title_fit("The Long Road Home", wide, out);
     assert(!strcmp(out, "The Long Road Home"));
-    nx_title_fit("WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", wide, out);
-    assert(!strcmp(out, "WWWWWWWWWWWWWWWWWW..."));
+    const int32_t screens[][2] = {{1024, 768}, {1280, 720}, {1920, 1080}, {2560, 1600}, {3440, 1440}};
+    for (size_t i = 0; i < NX_COUNT(screens); ++i) {
+        nx_title_fit("WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", screens[i], out);
+        assert(strstr(out, "WW...") && nx_text_width("END OF ", 7, 32) + nx_text_width(out, strlen(out), 32) <
+                                           nx_screen_width(screens[i]) - 8);
+    }
 }
 
 static void gameplay_lifetime(nx_ctx *ctx)
@@ -1121,6 +1166,111 @@ static void pages_test(nx_ctx *ctx)
     press(-1);
 }
 
+#ifdef NX_TEST_DATAGRAMS
+static int pretended;
+static size_t guests;
+static const char *pretended_note;
+static uint64_t skipped_ms;
+uint64_t __real_nx_net_now_ms(void);
+uint64_t __wrap_nx_net_now_ms(void) { return __real_nx_net_now_ms() + skipped_ms; }
+int __real_nx_session_state(void);
+int __wrap_nx_session_state(void) { return pretended ? pretended : __real_nx_session_state(); }
+const char *__real_nx_session_note(void);
+const char *__wrap_nx_session_note(void) { return pretended_note ? pretended_note : __real_nx_session_note(); }
+int __real_nx_session_code(char out[65]);
+int __wrap_nx_session_code(char out[65])
+{
+    if (!pretended)
+        return __real_nx_session_code(out);
+    strcpy(out, "ZT-255.255.255.255:65535-WWWWWWWWWWWWWWWWWWWWWWWWWW");
+    return 1;
+}
+size_t __real_nx_session_players(nx_luau_net_peer *out, size_t cap);
+size_t __wrap_nx_session_players(nx_luau_net_peer *out, size_t cap)
+{
+    if (!pretended)
+        return __real_nx_session_players(out, cap);
+    assert(guests <= cap);
+    for (size_t i = 0; i < guests; ++i) {
+        out[i] = (nx_luau_net_peer){.id = (uint32_t)i + 2, .ping = 1999};
+        strcpy(out[i].name, "WWWWWWWWWWWWWWWWWWWWWWWW");
+    }
+    return guests;
+}
+int __real_nx_session_bans(char names[][96], int indices[], int start, int cap);
+int __wrap_nx_session_bans(char names[][96], int indices[], int start, int cap)
+{
+    if (!pretended)
+        return __real_nx_session_bans(names, indices, start, cap);
+    for (int i = start; i < 20 && i - start < cap; ++i) {
+        strcpy(names[i - start], "WWWWWWWWWWWWWWWWWWWWWWWW (Steam)");
+        indices[i - start] = i;
+    }
+    return 20;
+}
+
+static void session_pages_test(nx_ctx *ctx)
+{
+    enum { REVEAL = 31, COPY = 49, BANNED = 48 };
+    static const char *const notes[] = {
+        "", "WWWWWWWWWWWWWWWWWWWWWWWW joined.",
+        "WWWWWWWWWWWWWWWWWWWWWWWW could not join: you do not both have the same mods, see your friend's screen.",
+        "WWWWWWWWWWWWWWWWWWWWWWWW cannot follow you: you have different versions of Nextural, and each builds its own "
+        "floors here. You both need the same version. Yours is 10.10.10."};
+    static const char no_answer[] =
+        "No answer. Does your friend still host? Each new session has a new join code, so ask for the latest. If that is "
+        "the one you used, your friend has to bring the game's window to the front, or UDP port 65535 is blocked at the "
+        "host.";
+    press(0);
+    press(MULTIPLAYER);
+    pretended_note = no_answer;
+    press(-1);
+    assert(drew("is blocked at the host.") && drew("The name other players see"));
+    for (pretended = 1; pretended <= 3; ++pretended)
+        for (size_t i = 0; i < NX_COUNT(notes); ++i)
+            for (guests = 0; guests < NX_NET_PEERS_MAX; ++guests)
+                for (int in_level = 0; in_level < 2; ++in_level) {
+                    pretended_note = notes[i];
+                    ctx->in_level = in_level;
+                    press(COPY);
+                    assert(pretended != 1 || drew("copy the join code."));
+                    assert(!*notes[i] || drew(strrchr(notes[i], ' ') + 1));
+                }
+    pretended = 1;
+    guests = NX_NET_PEERS_MAX - 1;
+    ctx->in_level = 0;
+    press(COPY);
+    press(-1);
+    assert(drew("copy the join code."));
+    skipped_ms = 5001;
+    press(-1);
+    assert(!nx.notice[0]);
+    press(COPY);
+    pretended = 3;
+    press(-1);
+    assert(!nx.notice[0]);
+    pretended = 1;
+    press(COPY);
+    strcpy(nx.notice, "Not saved: ");
+    skipped_ms = 10003;
+    press(-1);
+    assert(drew("Not saved:"));
+    skipped_ms = 0;
+    nx.notice[0] = 0;
+    press(REVEAL);
+    assert(drew("Hide join code") && drew("WWW... 1999 ms") && drew("banned for 24 hours."));
+    press(BANNED);
+    assert(drew("WWWWWWWWWWWWWWWWWWWWWWWW (Steam)"));
+    press(NEXT);
+    assert(drew("Previous") && drew("Next"));
+    press(BACK);
+    pretended = 0;
+    pretended_note = NULL;
+    press(BACK);
+    press(BACK);
+}
+#endif
+
 static void menu_test(nx_ctx *ctx)
 {
     const nx_hook_bind *b = binding(&nx_mod_menu, "menu.frame");
@@ -1382,7 +1532,7 @@ static nx_net *peer_new(nx_ctx *ctx, int *net_slot, int *coop_slot)
     }
     int coop = cfg.nmods++;
     ids[coop] = "_coop";
-    uses_net[coop] = 1;
+    uses_net[coop] = NX_NET_WIDE;
     cfg.mod_ids = ids;
     cfg.mod_net = uses_net;
     cfg.cb.map_allowed = peer_map_allowed;
@@ -2310,6 +2460,9 @@ int main(int argc, char **argv)
     title_test();
     save_list_test();
     pages_test(&ctx);
+#ifdef NX_TEST_DATAGRAMS
+    session_pages_test(&ctx);
+#endif
     missing_pictures();
     assert(nx_early_kept("data/any.xms") && mesh_kept("beast", "brutex/brutex.mdx4") &&
            mesh_kept("door", "switch.mdx4") && !mesh_kept("door", "switch5.mdx4") &&

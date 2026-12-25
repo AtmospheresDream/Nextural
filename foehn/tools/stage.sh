@@ -8,7 +8,7 @@ XPID= WPID= FPID= PLAYPID= FAILED=0 N=0 MARK=1
 start_display() {
 	local socket=/tmp/.X11-unix/X${1#:} i
 	[ ! -e "$socket" ] || { echo "display $1 is in use"; exit 1; }
-	nice -n 19 Xvfb $1 -screen 0 1280x960x24 -nolisten tcp > "$2" 2>&1 9>&- &
+	nice -n 19 Xvfb $1 -screen 0 ${SCREEN:-1280x960}x24 -nolisten tcp > "$2" 2>&1 9>&- &
 	SERVER=$!
 	for ((i = 0; i < 100; i++)); do [ -S "$socket" ] && break; sleep 0.2; done
 	sleep 1

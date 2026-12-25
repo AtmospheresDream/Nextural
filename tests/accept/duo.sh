@@ -168,7 +168,7 @@ suite_duo_ban_host() {
         duo_says 'joined 2 Player' 1 180 && duo_close && duo_start && duo_both map &&
         duo_jump && duo_says 'left 2 kicked' && shot kicked >/dev/null && duo_wait again ||
         fail harness "kicking a player"
-    keytap Escape && settle 3 && accept_multiplayer && accept_click 140 294 && accept_click 120 110 &&
+    keytap Escape && settle 3 && accept_multiplayer && accept_click 140 238 && accept_click 120 110 &&
         accept_click 130 246 && duo_says 'session true hosting' 2 && duo_share second && duo_wait banned &&
         accept_click 129 202 && shot bans >/dev/null && ! duo_logged 'joined .*' 2 ||
         fail harness "keeping the ban in a new session"

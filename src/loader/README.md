@@ -25,11 +25,118 @@ The loader builds for i686-w64-mingw32 with C99 and an x86 call thunk. The DLL s
 | `mod_menu.c`, `menu_model.c` | Game menu drawing, persistent selections and restart state |
 | `mod_luau.c`, `game_api.c` | Script lifecycle, engine event sink, game calls and images |
 | `mod_net.c`, `mod_replica.c` | Host and join sessions, schema registration, messages and entity replication |
-| `mod_coop.c` | Co-op layer: other players, shared monsters, switches, keys, lifts and level ends (docs/spec/net.md) |
+| `mod_coop.c` | Co-op layer (docs/spec/net.md): session, rounds, messages, the frame |
+| `mod_coop_beasts.c` | Co-op: the host's side of the monsters, what it sends to whom, and the lines in the log |
+| `mod_coop_puppets.c` | Co-op: the client's side, which shows the monsters of the host |
+| `mod_coop_beasts.h` | Co-op: the entries of the monster messages. `rust/src/coop` writes and reads them |
+| `mod_coop_people.c` | Co-op: the other players, what they send and where they are shown |
+| `mod_coop_shots.c` | Co-op: the shots of the other players' guns |
+| `mod_body.c`, `mod_body.h` | The body of a player that is not the own one: reads the own player's pose, and draws another one with his gun |
+| `mod_coop_doors.c` | Co-op: switches, keys, doors and lifts |
+| `mod_coop_text.c` | Co-op: names and texts on the screen. They keep clear of the game's own displays, see below |
+| `mod_coop_view.c`, `mod_coop_view.h` | Co-op: from a point in the world to a place on the screen, and places for boxes that must not cover each other |
+| `mod_coop_wire.c`, `mod_coop_wire.h` | Co-op: the list of messages |
+| `mod_coop_time.c`, `mod_coop_time.h` | Co-op: one clock for all games and the smoothing between two known states, see below |
+| `mod_coop_state.h` | What the co-op files share: session state, the table of players, the calls from one file to another |
 | `mod_testrun.c` | Plays the map named in `mods/test_run.txt`, saves screenshots and closes the game (layout-and-load-order.md "Test runs") |
 | `mod_steps.c` | Moves the player through the steps in `mods/test_steps.txt` and writes what came of each. Keeps the real mouse, keyboard and gamepads out of a test run |
 
 `decide.c` and `addr.c` also build natively and are unit tested there. The generated tables come from `tools/tbl2c.c`.
+
+## Time in co-op
+
+Every game shows monsters and other players 100 ms in the past, between two states it knows. The times in the messages are milliseconds of the host's clock, 16 bits of them. `coop_clock_hear` learns from every message how far the clock of the sender is ahead: the fastest message of the last three to six seconds counts, so a late one changes nothing. `coop_clock_show` gives the moment to draw. It runs at most 5 percent faster or slower than time and never backwards. `coop.then` holds that moment on a guest, once for every step.
+
+`coop_track` keeps the last 16 states of one thing: place, direction, up and down, and one more number. `coop_track_look` gives the state at a moment. Between two states it goes in a straight line, directions the short way round. After the last one it goes on for 120 ms and then stands. When a message shows that a guess was wrong, the difference fades within about a tenth of a second instead of a jump, unless it is more than 200 units. A state with `jump` set is reached at once.
+
+`coop_steady` turns the uneven times of the pictures into even ones, because the game moves everything by the same step in every picture. `make test-loader-coop-time` runs it over lines with 0, 30 and 125 ms one way, up to 25 ms of jitter and up to 20 percent loss.
+
+## Monsters in co-op
+
+Only the host's game thinks. The formats are in `docs/spec/net.md`.
+
+`mod_coop_beasts.c` keeps the herd: up to 512 monsters, each with its last known pose. It looks at all of them from the first step of a map, also while nobody has joined, so a client who comes late learns which ones are dead. `share_with` fills one message a step for each client and goes on in the next step where it stopped. `on_shot`, `on_sound`, `on_hurt` and `on_kill` are called by the engine layer when a monster does something.
+
+`mod_coop_puppets.c` holds the monsters of the client still (`nx_engine_hold`), pairs them with the herd in `coop_meet`, and sets the pose of the moment `coop.then` in every step (`follow`). Monsters that wait for a partner are the strays. A number that the host gives again takes the monster away that had it, its corpse too, and a new round takes away the corpses and all monsters that were made for the host. So a host cannot leave more than 512 monsters in a client's map. What the dead throw (`xWalkItem`) stays in the game until somebody takes it. While 512 of them lie in the map, counted every 30 steps, the dead throw nothing (`skill.no_item_drop`). `put` takes the place of a monster as the host says it, also outside of the map: a blast can throw a flyer through the ceiling, and if the client kept it inside, it would hang there alive and nobody could hit it. A saved game must not contain held monsters, so `nx_engine_beasts_rest` gives them back to the game while a save is written.
+
+The host finds its monsters by their class, `nx_engine_beasts`. `nx_engine_is_beast` holds the names of all 74. A name from the network is looked up there before anything is made, because making some of the other classes ends the game. A mod cannot add a class to the game, so the list is complete for build 17658549. Fields that a kind does not have stay out of the messages.
+
+At the end of a map each game writes a few lines to `mods/loader.log`, without names, addresses or join codes. They answer the usual questions about a report:
+
+```text
+co-op: 105 s on this map as guest, 1 others, round trip 76 to 100 ms
+co-op: 5463 updates, 0 lost, 0 parts for unknown monsters, largest correction 4 units, 61 hits sent
+co-op: 132 monsters of the host, 90 made here, 0 not possible here, 11 only here and removed
+co-op: 123 deaths, 0 shown late, 1 did not agree, 762 of 762 shots shown
+```
+
+`did not agree` counts monsters that left this game without a word of the host, and ends of monsters that this game never had. `tests/coop` measures the same with two real games.
+
+## Texts on the screen
+
+`ui_text` in `engine_ui.inc` is the one place that puts a text on the screen, for mods and for co-op. It keeps the text inside (README-engine.md). Names of players and long lines are shortened with `...` by `nx_text_cut`. The pages of the menu have fixed places within the 640 by 480 units that every window shows.
+
+The game's own displays, in units of the 2D layer, with L and R for the left and the right edge of the screen: messages L+3 from y 3 down, 10 units a line; boss, big message and row of weapons in the middle, y 25-84; scuba mask R-95 to R-14, y 24-116; keys L+14 to L+65, y 343-371; armour and health L+5 to L+131, y 380-475; ammunition R-100 to R-3, y 411-479; `USE` and the like in the middle, y 416-435. So the list of players starts at y 125 at the right edge, the pointers to players keep between y 118 and 410, and the news lines end at y 412 in the middle and grow upwards.
+
+`make test-loader-edges` draws all of it at six screen sizes with eight players and the widest names, and fails when a text leaves the screen or lies over another one or over a display of the game. `make test-loader-features` does the same for the pages of the menu. `foehn/tools/edges` takes pictures of all of it in the real game.
+
+## Other players
+
+**Body.** The game has the player's own body, `zortch3`, and shows it only on monitors. `nx_body_wear` gives a held `xFemBrute` a private copy of its class table with three slots replaced: draw, hurt and push. The draw slot fills an empty block with the pose and calls the game's own `player.draw` on it, hides the gun that is built into the model, and draws the model of the right weapon in the hand. A dead player tips over backwards within 0.4 seconds and lies there without a gun, since the model has no death. The colour of the player is multiplied into the light at his place, and he never gets darker than 40 percent, so that he can be told apart in a dark hall. Nothing hits the body: what touches it goes to `nx_body_touched`.
+
+The height that is sent is that of the feet. The game keeps the place of a player at his eyes and gives the way down to the feet in `player.height_now`: 128 standing, less while he crouches. At his death that number jumps to 24 while the place is still up there and falls within about 25 steps. `fallen` therefore ignores the number for a dead player and takes the floor under him, so the body on the other screen stays on the ground.
+
+A crouching player is drawn with the model's only crouching picture, also while he walks, because the model has no crouched walk; he rises and sinks a little with his steps. He keeps that picture while he fires. His kick is only heard, because the pictures for aiming and kicking exist only for a standing player: with them he would jump up and stand above his own height.
+
+The model holds a gun of its own in every picture. For a standing player with a weapon the game leaves it out when `ent.kind` and `view.follow` say so, and then it always draws the picture for aiming. For a crouching player and for one without a weapon, as at the start of the first level, `gun_of_the_model` sets the size of the bone of that gun to 0 in all pictures while the game draws the body, and puts it back after that. `draw_gun` draws the right gun in the hand. A player without a weapon does not aim: the game says that he does while he gets up at the start of the first level.
+
+A save must not contain these bodies: `nx_coop_people_out` marks them dead before the game writes the file, and they are made again in the next frame. Saves of 1.0.0 and 1.0.1 can contain one, an `xFemBrute` with 100,000 health. `nx_coop_clean_map` removes it after such a save is loaded.
+
+**What the list says.** `tell_self` sends the state that the others read. Measured frame by frame, `game.state` goes from 0 to -8 while the screen of a dead player fades (about 260 ms), to -7 for the one frame before the map is loaded again, and back to 0. At the start of a map it is -3 and then -2. When no level is running, the others read `loading` with -2, -3, -5, -7 and -8, and `in the menu` with every other value.
+
+**Shots.** `nx_engine_watch_added` sees every entity at the moment the game adds it. A shot whose owner is the own player goes into the next `people` message with its place and speed. The others make the same shot in their game at the moment they show the body of the shooter, 100 ms in the past, with the sound of the weapon, and let it start at the gun and not between the eyes. Its damage is 0, and so is that of everything it leaves behind, because the shooter's own game decides what he hits. Two things in the game do not ask for that field. A grenade that touches a monster with little health (300 dies, 700 does not) does 1,000 to it at once, so `on_hurt` of the host refuses all damage that the body of the shooter does while his shown shot makes its step (`nx_body_showing`). The grenade still goes off there, and the hit of the shooter's own game follows as a message. The other one is fire, and there the host's game counts: a monster that a shown flame or a burning floor touches burns there by itself and loses half a point of health in every step. The shooter's game reports only the 4 points of each flame that hits and not the burning, so nothing counts twice. Measured for 25 s on a monster with 50,000 health: 1,711 lost to the flame gun of the host, 1,634 and 1,734 to that of a guest, about 760 of it from burning. A shot of a friend goes through the own player: while it moves, the two flags that let shots and blasts find him are off, and his class table is a copy whose hurt and push do nothing (`shield`). Otherwise it would burst in his face, and the game plays his pain and throws him back even for a hit of 0. Flames do not ask for the flags, and one that touches a player leaves an `xFlameFx` that goes on burning him with a damage of its own, so `added` refuses that one. In the host's game his own flames and blasts reach the body of a friend; `coop_touched` passes on only what did not come from a player, with the push that belongs to it. Dynamite stays where it lies until the thrower's stick is gone. The hit with the wrench and the kick make no shot. A friend who strikes or throws with the wrench is heard, and the wrench tips forward in his hand and comes back within 15 steps (`stroke` in `nx_body`, turned in `draw_gun`): the model shows the picture for aiming all the time while it holds a weapon, and has none for a stroke. Only the kinds before `NX_SHOT_TOOL` come out of a muzzle, so only they light up the body of the shooter for 3 steps. The shield of the pistol and a trip mine on the wall are not shown to others.
+
+**Dynamite of a friend.** `theirs` in `mod_coop_shots.c` knows the shown sticks of every other player. They go away when he leaves, goes to his menu, or starts his map again (his load number changes), because his own sticks are gone then as well. They are not written into a save: `coop_charges_out` takes them out with the bodies and makes them again in the next frame. When a friend says that a stick blew up and none is known at that place, because the map was loaded after he laid it, a stick is made there for the blast. Own sticks from a loaded save are watched like new ones, so their blast is told to the others.
+
+The owner of a shown shot is the body of the shooter. The game's own drawing of flames and lightning looks for that owner. Three things belong to the first-person weapon in the game and are drawn by the loader for others: the flash at the muzzle (`draw_flash`, the model `muzzle`), the beam of the bloop gun (`draw_flow`, a ribbon with three kinks between the last place of the shot and this one) and the start of the lightning of its second fire (`draw_bolt`). The burning floor after a flame bomb travels as a shot of its own, `NX_SHOT_FIRE`, with its life in the place of the speed, and burns no player in the other games. The monsters in the host's game burn on it, see above.
+
+The three floats at +0x78 of a shot are not in the behaviour notes. Measured in the running game: they are the way from the start of the shot, which is the eye, to the gun of the shooter, along the axes of the world, and the game multiplies them by 0.8 in every step. The pictures of the beams, tracers and flames are drawn at the place of the shot plus this way. For a shown shot the loader writes the way to the muzzle of the drawn gun there. If the field meant something else, only the first tenth of a second of these pictures would be wrong.
+
+**The burst of the large bloop shot.** An `xAccBull` that hits something bursts, with lightning around it, only when the whole number at +0x128 is large enough. The game writes 10 there for its own player, and a shot made by the loader has 0. Found by comparing the memory of both in two running games: +0x64 (damage), +0x78 (the way to the gun), +0x9c (owner), +0xd8, +0xdc and +0x128 differ, and of these +0x128 alone brings back the burst. With 1 or 4 there is no lightning. `dress` writes 10 for a shown shot. The game then also makes a blast of 512 damage within 360 units that does not ask for the damage of the shot. In the host's game it would count the hits of a guest twice. The shot adds the picture of its beam, `xAccFx`, right before that blast, so `added` takes the two flags that let blasts find something from every entity at that moment (`nx_engine_spare`), and `shot_update` gives them back when the step of the shot is over. The lightning itself has a damage of 0 like everything a shown shot leaves behind.
+
+**Limits for shown shots.** A shot is made in the game of everybody else, and a player can claim any shot. So `mod_coop_shots.c` limits what is shown, and what the host passes on:
+
+| Limit | Value |
+|-|-|
+| Weight of a shot | bullet, flame, stream, tool 1; ball of the pistol 3; grenade, rocket, flame bomb, dynamite that blows up 8; large bloop shot and burning floor 16 |
+| New shots of one player | 160 of weight in a second, at most 160 at once (`MOST_OF_ONE`) |
+| New shots of all players | 480 in a second, at most 480 at once (`MOST_OF_ALL`) |
+| New shots of monsters | 1,024 in a second. Rockets, grenades and bombs weigh 16, the others 1 |
+| Alive at the same time | 160 of weight of one player, 480 of all players, 256 shots of monsters. A quarter above it, the oldest go until the number fits again |
+| Slowest | half the slowest shot that the gun really fires (table `fair`). Slower ones are dropped |
+| Life | burning floor 400 steps, shots of monsters 600. The longest ones measured in the game are 350 and 600 |
+| Distance from the body of the shooter | 1,024, burning floor 8,192 |
+
+Honest play stays below all of it. Measured in the running game: 51 flames at once in a long hall, 26 shots with the other weapons, 69 shots of monsters with 462 entities on the map. When a limit was reached, `loader.log` says `co-op: too many shots at once, N of them left out` at the end of the map. Without the limits a player who claimed burning floor 156 times in every step brought the game of the other one from 60 pictures a second to 1 within ten seconds. `tests/loader/coop.c` (`floods`) and `coop_beasts.inc` (`flood_of_beasts`) send such floods and honest fire, and `flood` in `tests/coop` does it between two real games.
+
+**Fields without a name in the address table.** They were read in the running game and are not in the behaviour notes.
+
+| Where | Type | Meaning, and how it was found |
+|-|-|-|
+| shot of a monster, +0x1cc | i32 | 10 in the pellets of the three monsters with a shotgun when the game adds them, 0 in a pellet that is made by hand. `on_shot` sends it, and `nx_engine_fire` writes it into the copy. Values outside 1 to 15 are not sent |
+| shot, +0x78 | 3 × f32 | the way from the eye to the gun, see above |
+| `xAccBull`, +0x128 | i32 | the burst, see above |
+| model, +0x2b0 | u32 | number of bones |
+| model, +0x2b4 | u32 | number of pictures of the movement |
+| model, +0x2b8 | pointer | the poses: for every picture every bone, 40 bytes each. The three floats at +28 are the size of the bone |
+
+The three of the model were found in the loaded `zortch3`: 33 bones and 201 pictures are also what its file says (`zortch3_anim.xska`), and the poses have the order of that file. Picture 54 is the crouching one. `gun_of_the_model` uses the poses only when both numbers are plausible, the memory is readable and the size of the bone of the gun is 1 there. If one of it is wrong, a crouching player and one without a weapon are drawn with the gun of the model.
+
+**Names.** The place above the head goes through `view.matrix` and `view.projection`, the two matrices that the picture was drawn with, so it is right at every size, view angle, zoom and tilt. A standing player is 157 units high, a crouching one 118. Letters are 21 units high in the world, and on the screen between 9.5 and 15.5 of 480 lines, 12.5 with more than four players. Names are placed from the nearest player to the farthest, and one that would cover another moves up, else down, else aside. `world.sight` to head and chest is asked every third picture, three equal answers in a row change it, and behind a wall the name fades to 38 percent within a tenth of a second. A player outside the picture gets a pointer at the edge on the side of the shorter turn, or at the top or bottom, with the distance: 100 units are one metre. Directly behind the own back a pointer stays on its side until the other way is clearly shorter.
+
+The list of players, names and pointers also keep off the text of mods. While the mods draw, `ui_text` reports the place of every line through `nx_ui_text_seen`, and `take_text_of_mods` adds the first 32 of them to the places that are taken. Rectangles and pictures of mods are not avoided.
+
+`make test-loader-edges` compares the arithmetic with a camera of its own at 36 views, and walks eight players around the whole sphere.
 
 ## Proxy
 

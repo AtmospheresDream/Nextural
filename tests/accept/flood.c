@@ -181,7 +181,7 @@ static void own_join(void *user, int peer, const char *name)
 static nx_net *create(nx_net_callbacks cb)
 {
     static const char *const id[] = {"flood_probe", "_coop"};
-    static const unsigned char net[] = {1, 1};
+    static const unsigned char net[] = {1, NX_NET_WIDE};
     const nx_net_field n[] = {{"n", NX_NET_U32}};
     const nx_net_field text[] = {{"a", NX_NET_STR}, {"b", NX_NET_STR}, {"c", NX_NET_STR}, {"d", NX_NET_STR},
                                  {"e", NX_NET_STR}, {"f", NX_NET_STR}, {"g", NX_NET_STR}};

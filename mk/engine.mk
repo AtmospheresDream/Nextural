@@ -1,7 +1,7 @@
 ENGINE_DIR := $(BUILD)/engine
 ENGINE_HEADERS := src/loader/nx_engine.h src/loader/nx_modules.h src/loader/nx_loader.h \
 	src/loader/nx_addr.h $(wildcard src/luau/*.h) src/loader/engine_platform.h \
-	src/loader/engine_events.inc src/loader/engine_ui.inc
+	src/loader/engine_beasts.inc src/loader/engine_events.inc src/loader/engine_ui.inc
 
 $(ENGINE_DIR)/addr.c: tests/engine/image.tbl addr/PROVENANCE.md $(BUILD)/loader/tbl2c
 	@mkdir -p $(dir $@)

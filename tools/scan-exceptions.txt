@@ -7,6 +7,7 @@ xBruteFlame
 xBruteGreen
 xBruteLaunch
 xBruteMini
+xBruteRocket
 xBruteShot
 xCeilTurret
 xDinoShade
@@ -16,6 +17,9 @@ xFemHoming
 xFemLaunch
 xFemRocket
 xFixedItem
+xFlameArea
+xFlameBull
+xGrenadeRocket
 xJumpBrute
 xJumpBruteFlame
 xJumpBruteInvis
