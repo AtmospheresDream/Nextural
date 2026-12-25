@@ -2,7 +2,7 @@
 
 ## What Nextural is
 
-Nextural is a mod loader for Zortch. It is one DLL that the game already loads: the game looks for `wsteam.dll` (its small Steam wrapper) in its folder and calls an exported start function. Nextural takes that file name, does its own start-up inside that call, and forwards every Steam call to the original wrapper, renamed `wsteam_orig.dll`.
+Nextural is a mod loader for Zortch. The game looks for `wsteam.dll` (its small Steam wrapper) in its folder and calls an exported start function. Nextural takes that file name for its starter, a small DLL that picks a version of the loader in `nextural/` and hands every call to it. The loader does its start-up inside the first call and forwards every Steam call to the original wrapper, renamed `wsteam_orig.dll`.
 
 v1 has four features:
 
@@ -15,12 +15,15 @@ v1 has four features:
 
 ```
 <game folder>/
-  wsteam.dll          Nextural
+  wsteam.dll          the starter of Nextural
   wsteam_orig.dll     the game's original Steam wrapper, renamed by the installer
+  nextural/
+    current.txt       which version runs, and the one before it
+    1.1.0/nextural.dll    the loader of that version
   mods/               created by the loader on first start
 ```
 
-The installer and uninstaller act only on the player's own copy. The uninstaller restores `wsteam_orig.dll` to `wsteam.dll` and leaves `mods/` alone.
+The installer and uninstaller act only on the player's own copy. The uninstaller restores `wsteam_orig.dll` to `wsteam.dll` and leaves `mods/` alone. [update.md](update.md) says how the starter chooses and how a new version gets into `nextural/`.
 
 If `wsteam_orig.dll` is missing, the loader still runs, and every Steam export returns 0. That matches how the game behaves with no Steam wrapper.
 
@@ -45,7 +48,7 @@ The loader starts one thread of its own: during a multiplayer session a reader e
 
 ## Start-up sequence
 
-The game calls the proxy's `steamStart` on its main thread, early in start-up and outside the loader lock. The proxy then runs these steps in order.
+The game calls `steamStart` of the starter on its main thread, early in start-up and outside the loader lock. The starter loads the loader and calls its `steamStart`. The loader then runs these steps in order.
 
 1. Open `mods/loader.log` (create `mods/` if needed). Log the Nextural version. Where a folder with files in it or a link has that name, take `loader-2.log`, up to `loader-4.log`. If the folder cannot be written or all four names are taken, go on in **menu-only mode** with a message (saves-and-menu.md "Safe mode").
 2. Read the command line. If it contains `-nomods`: **vanilla mode**.

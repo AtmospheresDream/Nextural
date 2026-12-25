@@ -1,6 +1,6 @@
 use super::{
-    ARCHIVE_MAX, DOMAIN, Error, FILES_MAX, LIST_MAX, List, MODS_MAX, Mod, RELEASES_MAX, Release,
-    UNPACKED_MAX,
+    ARCHIVE_MAX, DOMAIN, Error, FILES_MAX, LIST_MAX, List, MODS_MAX, Mod, Nextural, PROGRAM_MAX,
+    Packed, RELEASES_MAX, Release, UNPACKED_MAX,
 };
 use crate::crypto::sha256;
 use crate::mods::{self, Lines, manifest};
@@ -88,6 +88,14 @@ fn count(text: &str, max: u64) -> Option<u32> {
     number(text, max).filter(|n| *n > 0)?.try_into().ok()
 }
 
+fn packed(text: &str) -> Option<Packed> {
+    let (size, sum) = text.split_once(' ')?;
+    Some(Packed {
+        size: count(size, PROGRAM_MAX as u64)?,
+        sha256: unhex(sum.as_bytes())?,
+    })
+}
+
 fn append<T>(list: &mut Vec<T>, text: &str, read: impl Fn(&str) -> Option<T>) -> Option<()> {
     for value in text.split(',').map(mods::trim) {
         if list.len() == VALUES_MAX {
@@ -101,6 +109,7 @@ fn append<T>(list: &mut Vec<T>, text: &str, read: impl Fn(&str) -> Option<T>) ->
 #[derive(Clone, Copy, PartialEq)]
 enum Place {
     Top,
+    Nextural,
     Mod,
     Release,
     Other,
@@ -110,6 +119,7 @@ impl Place {
     fn required(self) -> &'static [&'static str] {
         match self {
             Place::Top => &["format", "serial", "made", "until"],
+            Place::Nextural => &["loader", "foehn"],
             Place::Mod => &["title"],
             Place::Release => &[
                 "version", "nextural", "made", "size", "unpacked", "files", "sha256", "tree",
@@ -159,6 +169,16 @@ impl Draft {
         }
         let list = &mut self.list.mods;
         self.place = match kind {
+            "nextural" => {
+                let own = Nextural {
+                    version: manifest::version(id, false).ok()?,
+                    ..Default::default()
+                };
+                if own.version == Default::default() || self.list.nextural.replace(own).is_some() {
+                    return None;
+                }
+                Place::Nextural
+            }
             "mod" => {
                 mods::mod_id(id).ok()?;
                 if list.len() == MODS_MAX
@@ -219,6 +239,13 @@ impl Draft {
                 "made" => self.list.made = time(value)?,
                 _ => self.list.until = time(value)?,
             },
+            Place::Nextural => {
+                let of = self.list.nextural.as_mut()?;
+                match key {
+                    "loader" => of.loader = packed(value)?,
+                    _ => of.foehn = packed(value)?,
+                }
+            }
             Place::Mod => {
                 let of = self.list.mods.last_mut()?;
                 match key {
@@ -263,6 +290,7 @@ fn read(body: &[u8]) -> Option<List> {
             serial: 0,
             made: 0,
             until: 0,
+            nextural: None,
             mods: Vec::new(),
         },
         place: Place::Top,

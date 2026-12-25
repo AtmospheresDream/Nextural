@@ -48,12 +48,23 @@ typedef struct nx_get_mod {
     nx_mod_dependency needs[16];
 } nx_get_mod;
 
+typedef struct nx_get_packed {
+    uint32_t size;
+    uint8_t sha256[32];
+} nx_get_packed;
+
+typedef struct nx_get_nextural {
+    nx_get_version version;
+    nx_get_packed loader, foehn;
+} nx_get_nextural;
+
 typedef struct nx_get_list {
     uint32_t serial;
     int64_t made, until;
     int stale;
     size_t count;
     nx_get_mod mods[NX_GET_MODS_MAX];
+    nx_get_nextural nextural;
 } nx_get_list;
 
 typedef enum nx_get_state {
@@ -89,6 +100,37 @@ nx_get_error nx_get_look(nx_get_local *out, const char *game, const nx_get_mod *
 nx_get_error nx_get_install(const char *game, const nx_get_mod *mod, const nx_get_local *seen,
                             const void *archive, size_t len, unsigned flags, nx_get_step step,
                             void *ctx, int *waiting);
+
+#define NX_UPDATE_NAME_MAX 32
+
+typedef enum nx_update_choice {
+    NX_UPDATE_UNASKED,
+    NX_UPDATE_ITSELF,
+    NX_UPDATE_TELL,
+    NX_UPDATE_NO
+} nx_update_choice;
+
+typedef struct nx_update_notes {
+    nx_update_choice choice;
+    int64_t asked;
+    nx_get_version out;
+    char ran[NX_UPDATE_NAME_MAX + 1], next[NX_UPDATE_NAME_MAX + 1], failed[NX_UPDATE_NAME_MAX + 1];
+} nx_update_notes;
+
+nx_get_error nx_update_read(nx_update_notes *out, const char *game);
+nx_get_error nx_update_write(const char *game, const nx_update_notes *notes);
+nx_get_error nx_update_works(const char *game, const char *running);
+nx_get_error nx_update_put(const char *game, const char *running, const nx_get_nextural *own,
+                           const void *archive, size_t len);
+int nx_update_handed(const char *game, const nx_get_nextural *own, const void *list,
+                     size_t list_len);
+nx_get_error nx_update_hand(const char *game, const nx_get_nextural *own, const void *list,
+                            size_t list_len, const void *archive, size_t len);
+nx_get_error nx_update_outside(char *out, size_t cap, const char *game, const char *versions,
+                               const char *given, nx_get_version version,
+                               const uint8_t (*keys)[32], size_t key_count, int64_t now,
+                               uint32_t serial_min);
+nx_get_error nx_update_ended(const char *versions, const char *program);
 
 #ifdef __cplusplus
 }

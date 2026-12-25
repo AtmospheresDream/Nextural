@@ -1,6 +1,8 @@
+#include "../../src/get/nx_update.h"
 static nx_job_view job_view;
 static nx_get_list job_list;
 static nx_get_local job_local[NX_GET_MODS_MAX];
+static const char *pretended_note;
 static int job_ready, job_opened, job_stopped, job_added, job_installed = -1;
 static unsigned job_flags;
 
@@ -25,6 +27,17 @@ void nx_job_install(size_t mod, unsigned flags)
     job_installed = (int)mod;
     job_flags = flags;
 }
+
+static nx_update_view update_view;
+static int update_there, update_nows, update_refused;
+int nx_update_there(void) { return update_there; }
+nx_update_view nx_update_look(void) { return update_view; }
+int nx_update_choose(nx_update_choice choice)
+{
+    update_view.choice = update_refused ? NX_UPDATE_NO : choice;
+    return !update_refused;
+}
+void nx_update_now(void) { ++update_nows; }
 
 enum { TRY_AGAIN = 62, STOP = 63, ACT = 64, TURN_ON = 65, GET_MODS = 55, FIRST_GET = 900 };
 
@@ -378,4 +391,114 @@ static void get_test(void)
     nx.set.enabled_count = enabled;
     job_ready = 0;
     press(BACK);
+}
+
+static void update_test(void)
+{
+    enum { UPDATES_BUTTON = 56, BY_ITSELF = 66, ONLY_TELL, NOTHING, LOOK_NOW };
+    static const nx_get_version next = {1, 1, 11};
+    static const struct {
+        nx_update_view view;
+        const char *text, *line;
+        int button;
+    } states[] = {
+        {{.state = NX_UPDATE_RESTING}, "You have Nextural", "", 1},
+        {{.state = NX_UPDATE_ASKING}, "Looking for new versions ...", "", 0},
+        {{.state = NX_UPDATE_OUT, .version = {1, 1, 11}}, "Nextural 1.1.11 is out.", "is out, see MODS, Updates.", 1},
+        {{.state = NX_UPDATE_READY, .version = {1, 1, 11}}, "Start the game again to use it.", "is ready. Start the game", 0},
+        {{.state = NX_UPDATE_OUT, .mods = 1}, "A new version of 1 mod is out.", "New versions of mods", 1},
+        {{.state = NX_UPDATE_OUT, .mods = 12}, "New versions of 12 mods are out.", "New versions of mods", 1},
+        {{.state = NX_UPDATE_READY, .mods = 1}, "1 mod is ready.", "Mods are updated.", 0},
+        {{.state = NX_UPDATE_READY, .mods = 12}, "12 mods are ready.", "Mods are updated.", 0},
+        {{.state = NX_UPDATE_NEWEST, .asks = 1}, "Get mods has 1 update that asks first.", "", 1},
+        {{.state = NX_UPDATE_NEWEST, .fresh = 1}, "You have the newest versions.", "is new. See Changes on", 1},
+        {{.state = NX_UPDATE_OUT, .version = {1, 1, 11}, .failed = "1.1.11"}, "did not start twice.", "so ", 1},
+        {{.state = NX_UPDATE_FAILED, .fetch = NX_FETCH_OFFLINE, .at = NX_JOB_THE_LIST}, "No connection to", "", 1},
+        {{.state = NX_UPDATE_FAILED, .error = NX_GET_DISK_FULL, .at = NX_JOB_NEXTURAL}, "Not enough room for", "", 1},
+        {{.state = NX_UPDATE_FAILED, .error = NX_GET_LINKED, .at = NX_JOB_NEXTURAL}, "folder is a link", "", 1},
+        {{.state = NX_UPDATE_FAILED, .error = NX_GET_CHANGED, .at = NX_JOB_NEXTURAL}, "Run the installer again.", "", 1},
+        {{.state = NX_UPDATE_FAILED, .error = NX_GET_HASH, .at = 0}, "download is damaged", "", 1}};
+    int asked_for[NX_MODS_DISCOVERY_MAX];
+    for (size_t i = 0; i < nx.set.count; ++i) {
+        asked_for[i] = nx.set.mods[i].requested;
+        nx.set.mods[i].requested = 0;
+    }
+    size_t running = nx.set.enabled_count;
+    nx.set.enabled_count = 0;
+    pretended_note = "";
+    job_ready = 1;
+    memset(&job_view, 0, sizeof job_view);
+    job_view.state = NX_JOB_LIST;
+    job_view.listed = 1;
+    for (int i = 0; i < 4; ++i)
+        press(BACK);
+    assert(!drew("Keep Nextural"));
+    press(0);
+    assert(!drew("Updates"));
+    press(BACK);
+    update_there = 1;
+    nx.ctx->safe_mode = 1;
+    press(-1);
+    assert(!drew("Keep Nextural"));
+    nx.ctx->safe_mode = 0;
+    shows("Keep Nextural and your mods up to date?");
+    assert(drew("Only tell me") && drew("The game asks nobody.") && !drew("Back"));
+    press(ONLY_TELL);
+    assert(update_view.choice == NX_UPDATE_TELL && !drew("Keep Nextural"));
+    press(0);
+    nx.skipped_count = 1;
+    shows("Updates");
+    nx.skipped_count = 0;
+    press_and_stay(UPDATES_BUTTON, "Updates", "Back");
+    shows("[on]  Only tell me");
+    press(BY_ITSELF);
+    assert(update_view.choice == NX_UPDATE_ITSELF && drew("[on]  By itself"));
+    for (size_t i = 0; i < NX_COUNT(states); ++i) {
+        update_view = states[i].view;
+        update_view.self = i % 2 == 0;
+        update_view.choice = NX_UPDATE_ITSELF;
+        shows(states[i].text);
+        assert((drew("Look now") || drew("Update ")) == states[i].button);
+        assert(drew("not installed in the") == !update_view.self);
+        int n = update_nows;
+        press(LOOK_NOW);
+        assert(update_nows == n + states[i].button);
+        press(BACK);
+        press(BACK);
+        if (states[i].line[0])
+            shows(states[i].line);
+        press(0);
+        press(UPDATES_BUTTON);
+    }
+    update_view.state = NX_UPDATE_LOADING;
+    job_view.busy = job_view.updating = 1;
+    job_view.at = NX_JOB_NEXTURAL;
+    job_view.state = NX_JOB_FETCHING;
+    job_view.done = 1200000;
+    job_view.total = 1800000;
+    job_list.nextural.version = next;
+    shows("Nextural 1.1.11");
+    assert(drew("1.2 MB of 1.8 MB downloaded") && !drew("Look now"));
+    press(BACK);
+    press(GET_MODS);
+    shows("1.2 MB of 1.8 MB downloaded");
+    int stops = job_stopped;
+    job_view.at = NX_JOB_THE_LIST;
+    job_view.state = NX_JOB_LISTING;
+    press(BACK);
+    assert(job_stopped == stops);
+    press(UPDATES_BUTTON);
+    memset(&job_view, 0, sizeof job_view);
+    update_view.state = NX_UPDATE_NEWEST;
+    update_refused = 1;
+    press(NOTHING);
+    shows("Could not write nextural/update.txt.");
+    press(BACK);
+    press(BACK);
+    update_there = job_ready = 0;
+    nx.set.enabled_count = running;
+    pretended_note = NULL;
+    for (size_t i = 0; i < nx.set.count; ++i)
+        nx.set.mods[i].requested = asked_for[i];
+    puts("the pages for updates passed");
 }

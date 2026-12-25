@@ -175,3 +175,12 @@ void nx_fetch_stop(int which)
         live = NULL;
     }
 }
+
+int nx_fetch_foehn(uint16_t out[3])
+{
+    nx_foehn_version_fn version = (nx_foehn_version_fn)(void (*)(void))GetProcAddress(
+        GetModuleHandleW(L"kernel32.dll"), "FoehnVersion");
+    if (version)
+        version(out);
+    return version != NULL;
+}

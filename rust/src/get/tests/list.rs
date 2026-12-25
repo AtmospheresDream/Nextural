@@ -369,3 +369,47 @@ fn random_signed_bodies_never_break_the_reader() {
     }
     println!("{read} changed bodies were still lists");
 }
+
+fn own(version: &str, lines: &str) -> String {
+    format!(
+        "format = 1\nserial = 7\nmade = 1000\nuntil = 2000\n[nextural {version}]\n{lines}\
+         [mod ember]\ntitle = Ember\n{}",
+        release("1.0.0")
+    )
+}
+
+#[test]
+fn the_part_for_nextural_is_read() {
+    let (a, b) = ("ab".repeat(32), "cd".repeat(32));
+    let lines = format!("loader = 3900000 {a}\nfoehn = 400000 {b}\n");
+    let found = read(&own("1.1.1", &lines)).unwrap();
+    let nextural = found.nextural.unwrap();
+    assert_eq!(nextural.version, "1.1.1".parse().unwrap());
+    assert_eq!(
+        (nextural.loader.size, nextural.foehn.size),
+        (3_900_000, 400_000)
+    );
+    assert_eq!(
+        (nextural.loader.sha256, nextural.foehn.sha256),
+        ([0xab; 32], [0xcd; 32])
+    );
+    assert_eq!(found.mods.len(), 1);
+    assert_eq!(read(&body(&release("1.0.0"))).unwrap().nextural, None);
+    let more = read(&own("1.1.1", &format!("{lines}later = 1\n"))).unwrap();
+    assert_eq!(more.nextural, found.nextural);
+    for (version, lines) in [
+        ("1.1", lines.clone()),
+        ("0.0.0", lines.clone()),
+        ("1.1.1-beta", lines.clone()),
+        ("1.1.1", format!("loader = 1 {a}\n")),
+        ("1.1.1", format!("{lines}foehn = 1 {b}\n")),
+        ("1.1.1", format!("{lines}[nextural 1.1.2]\n{lines}")),
+        ("1.1.1", lines.replace("3900000", "0")),
+        ("1.1.1", lines.replace("3900000", "16777217")),
+        ("1.1.1", lines.replace("3900000 ", "3900000  ")),
+        ("1.1.1", lines.replace("abab", "ABAB")),
+    ] {
+        let read = read(&own(version, &lines));
+        assert_eq!(read, Err(Error::Damaged), "{version} {lines}");
+    }
+}

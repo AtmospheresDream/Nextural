@@ -140,6 +140,22 @@ nx_get_error nx_get_install(const char *game, const nx_get_mod *mod, const nx_ge
     return install_error;
 }
 
+int nx_fetch_foehn(uint16_t out[3]) { return !out; }
+int nx_update_handed(const char *game, const nx_get_nextural *own, const void *list, size_t list_len)
+{
+    return game && own && list && list_len;
+}
+nx_get_error nx_update_put(const char *game, const char *running, const nx_get_nextural *own,
+                           const void *archive, size_t len)
+{
+    return game && running && own && archive && len ? NX_GET_OK : NX_GET_DISK;
+}
+nx_get_error nx_update_hand(const char *game, const nx_get_nextural *own, const void *data, size_t data_len,
+                            const void *archive, size_t len)
+{
+    return game && own && data && data_len && archive && len ? NX_GET_OK : NX_GET_DISK;
+}
+
 static nx_job_view until(int busy)
 {
     nx_job_view v;

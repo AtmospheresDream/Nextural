@@ -7,9 +7,9 @@ use std::collections::BTreeSet;
 
 const BASE: &str = "modsget";
 const NEW: &str = "modsget/new-";
-const STATE: &str = "modsget/state.txt";
-const SPARE: u64 = 16 << 20;
-const SMALL: usize = 65_536;
+pub(super) const STATE: &str = "modsget/state.txt";
+pub(super) const SPARE: u64 = 16 << 20;
+pub(super) const SMALL: usize = 65_536;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Kind {
@@ -91,7 +91,7 @@ struct Note {
     old: Option<[u8; 32]>,
 }
 
-fn small(disk: &impl Disk, path: &str) -> Option<Vec<(String, String)>> {
+pub(super) fn small(disk: &impl Disk, path: &str) -> Option<Vec<(String, String)>> {
     let text = disk.read(path, SMALL).ok()?;
     let lines = mods::Lines::new(&text).ok()?;
     Some(
@@ -103,8 +103,8 @@ fn small(disk: &impl Disk, path: &str) -> Option<Vec<(String, String)>> {
     )
 }
 
-pub(super) fn serial(disk: &impl Disk) -> u32 {
-    small(disk, STATE)
+pub(super) fn serial(disk: &impl Disk, path: &str) -> u32 {
+    small(disk, path)
         .into_iter()
         .flatten()
         .filter(|(key, _)| key == "serial")
@@ -148,11 +148,11 @@ fn note(disk: &impl Disk, id: &str) -> Note {
     note
 }
 
-fn is(disk: &impl Disk, path: &str, kind: Kind) -> bool {
+pub(super) fn is(disk: &impl Disk, path: &str, kind: Kind) -> bool {
     disk.kind(path) == Ok(kind)
 }
 
-fn own(disk: &impl Disk, path: &str) -> Result<(), Error> {
+pub(super) fn own(disk: &impl Disk, path: &str) -> Result<(), Error> {
     if disk.folder(path)? || disk.kind(path)? == Kind::Folder {
         Ok(())
     } else {
@@ -276,7 +276,7 @@ pub(super) fn look(disk: &impl Disk, want: &Wanted<'_>) -> Result<Local, Error> 
     Ok(local)
 }
 
-fn remove_all(disk: &impl Disk, root: &str) -> Result<(), Error> {
+pub(super) fn remove_all(disk: &impl Disk, root: &str) -> Result<(), Error> {
     for found in disk.list(root)? {
         let path = format!("{root}/{}", found.name);
         match found.kind {
@@ -288,7 +288,7 @@ fn remove_all(disk: &impl Disk, root: &str) -> Result<(), Error> {
     disk.remove(root, true)
 }
 
-fn aside(disk: &impl Disk, from: &str, to: &str) -> Result<String, Error> {
+pub(super) fn aside(disk: &impl Disk, from: &str, to: &str) -> Result<String, Error> {
     for n in 1..10_000u32 {
         let path = format!("{to}{n}");
         if !is(disk, &path, Kind::Absent) {
@@ -415,9 +415,9 @@ fn write(
     Ok(())
 }
 
-fn fresh(disk: &impl Disk) -> Result<String, Error> {
+pub(super) fn fresh(disk: &impl Disk, start: &str) -> Result<String, Error> {
     for n in 1..10_000u32 {
-        let path = format!("{NEW}{n}");
+        let path = format!("{start}{n}");
         if disk.folder(&path)? {
             return Ok(path);
         }
@@ -497,7 +497,7 @@ fn put(
     step(0)?;
     let archive = archive::open_release(id, release, data, &mut step)?;
     own(disk, BASE)?;
-    let new = fresh(disk)?;
+    let new = fresh(disk, NEW)?;
     let known = want.known.contains(&now.tree).then_some(now.tree);
     let queued = write(disk, &new, &archive, &mut step)
         .and_then(|()| step(0))

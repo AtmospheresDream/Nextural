@@ -19,6 +19,7 @@ Status: version 1.0. The security review is not finished, see [SECURITY.md](../.
 | [sandbox.md](sandbox.md) | Luau build, removed libraries, CPU, memory and call limits, strikes |
 | [net.md](net.md) | The `net` API, sync helpers, UDP transport, framing, handshake, rate limits |
 | [get-mods.md](get-mods.md) | Installing mods from the mod service: the signed list, the archive, moving a folder in, recovery, the page, the connection |
+| [update.md](update.md) | Updates of Nextural and the mods: the starter, versions in the game's folder, the job, the pages, Foehn, publishing |
 | [online.md](online.md) | Playing without a forwarded port: the code, opening the way, linked games and signed statements, the web client, pages |
 | [achievements.md](achievements.md) | Taint, the `wsteam.dll` proxy, achievement and stat blocking |
 | [hook-points.md](hook-points.md) | Every game hook and call the loader needs, named by behaviour, and the address table format |

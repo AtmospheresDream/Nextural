@@ -4,31 +4,31 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq)]
-enum Node {
+pub(super) enum Node {
     File(Vec<u8>),
     Folder,
     Link,
 }
 
 #[derive(Default)]
-struct Memory {
-    tree: RefCell<BTreeMap<String, Node>>,
-    left: Cell<Option<u32>>,
-    full: Cell<Option<u32>>,
-    room: Cell<u64>,
+pub(super) struct Memory {
+    pub(super) tree: RefCell<BTreeMap<String, Node>>,
+    pub(super) left: Cell<Option<u32>>,
+    pub(super) full: Cell<Option<u32>>,
+    pub(super) room: Cell<u64>,
     busy: Cell<bool>,
     open: RefCell<String>,
     held: Cell<Option<Hold>>,
-    steps: Cell<u32>,
+    pub(super) steps: Cell<u32>,
 }
 
 impl Memory {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let disk = Self::default();
         disk.room.set(1 << 40);
         disk
     }
-    fn after(tree: &BTreeMap<String, Node>) -> Self {
+    pub(super) fn after(tree: &BTreeMap<String, Node>) -> Self {
         let disk = Self::new();
         *disk.tree.borrow_mut() = tree.clone();
         disk
@@ -45,11 +45,9 @@ impl Memory {
         }
     }
     fn inside(path: &str) -> String {
+        let top = path.split('/').next().unwrap();
         assert!(
-            path == "mods"
-                || path == "modsget"
-                || path.starts_with("mods/")
-                || path.starts_with("modsget/"),
+            ["mods", "modsget", "nextural", "versions"].contains(&top),
             "{path}"
         );
         assert!(
@@ -58,10 +56,10 @@ impl Memory {
         );
         path.to_owned()
     }
-    fn get(&self, path: &str) -> Option<Node> {
+    pub(super) fn get(&self, path: &str) -> Option<Node> {
         self.tree.borrow().get(path).cloned()
     }
-    fn put(&self, path: &str, node: Node) {
+    pub(super) fn put(&self, path: &str, node: Node) {
         for (at, _) in path.match_indices('/') {
             self.tree
                 .borrow_mut()
@@ -81,14 +79,14 @@ impl Memory {
             self.put(&format!("{folder}/{path}"), Node::File(data));
         }
     }
-    fn below(&self, folder: &str) -> BTreeMap<String, Node> {
+    pub(super) fn below(&self, folder: &str) -> BTreeMap<String, Node> {
         let start = format!("{folder}/");
         let tree = self.tree.borrow();
         tree.iter()
             .filter_map(|(path, node)| Some((path.strip_prefix(&start)?.to_owned(), node.clone())))
             .collect()
     }
-    fn has(&self, start: &str) -> bool {
+    pub(super) fn has(&self, start: &str) -> bool {
         self.tree
             .borrow()
             .keys()
@@ -232,7 +230,7 @@ struct Case {
 }
 
 impl Case {
-    fn new(version: &str, older: &[&str]) -> Self {
+    pub(super) fn new(version: &str, older: &[&str]) -> Self {
         let data = zip(&sample(version));
         let release = release_of(version, &data);
         let mut known = vec![release.tree];
@@ -707,19 +705,19 @@ fn a_cut_at_any_moment_leaves_a_whole_mod() {
 #[test]
 fn the_highest_serial_is_remembered() {
     let disk = Memory::new();
-    assert_eq!(serial(&disk), 0);
+    assert_eq!(serial(&disk, STATE), 0);
     remember(&disk, 41).unwrap();
     remember(&disk, 42).unwrap();
-    assert_eq!(serial(&disk), 42);
+    assert_eq!(serial(&disk, STATE), 42);
     for cut in 0..4 {
         let cutting = Memory::after(&disk.tree.borrow());
         cutting.left.set(Some(cut));
         let _ = remember(&cutting, 43);
-        assert!([42, 43].contains(&serial(&cutting)), "{cut}");
+        assert!([42, 43].contains(&serial(&cutting, STATE)), "{cut}");
         let next = Memory::after(&cutting.tree.borrow());
         remember(&next, 44).unwrap();
-        assert_eq!(serial(&next), 44);
+        assert_eq!(serial(&next, STATE), 44);
     }
     disk.put("modsget/state.txt", Node::File(b"serial = many\n".to_vec()));
-    assert_eq!(serial(&disk), 0);
+    assert_eq!(serial(&disk, STATE), 0);
 }

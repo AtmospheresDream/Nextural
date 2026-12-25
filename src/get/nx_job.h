@@ -19,9 +19,22 @@ typedef enum nx_job_state {
     NX_JOB_STOPPING
 } nx_job_state;
 
+enum { NX_JOB_THE_LIST = -1, NX_JOB_NEXTURAL = -2 };
+
+typedef struct nx_job_order {
+    int load, alone, self;
+    char failed[NX_UPDATE_NAME_MAX + 1];
+} nx_job_order;
+
+typedef struct nx_job_news {
+    int fetch, at, whole, ready;
+    nx_get_error error;
+    size_t out, waiting, asks;
+} nx_job_news;
+
 typedef struct nx_job_view {
     nx_job_state state;
-    int listed, installing, busy;
+    int listed, installing, busy, updating, at;
     size_t looked, mod;
     int fetch;
     nx_get_error error;
@@ -31,6 +44,8 @@ typedef struct nx_job_view {
     uint32_t done, total;
 } nx_job_view;
 
+nx_get_version nx_job_version(const char *text);
+int nx_job_compare(nx_get_version a, nx_get_version b);
 int nx_job_ready(void);
 const char *nx_job_test(void);
 void nx_job_begin(const char *game, int modded);
@@ -43,6 +58,9 @@ void nx_job_install(size_t mod, unsigned flags);
 void nx_job_stop(void);
 void nx_job_seen(void);
 int nx_job_added(void);
+void nx_job_place(const char *game);
+int nx_job_update(const nx_job_order *order);
+const nx_job_news *nx_job_told(void);
 
 #ifdef __cplusplus
 }

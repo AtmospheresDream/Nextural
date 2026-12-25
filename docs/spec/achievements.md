@@ -14,7 +14,7 @@ The game loads `wsteam.dll` by name at start-up if it exists, and looks up four 
 | `steamDelAch` | `const char *name` | never |
 | `steamResetAll` | none | from the game's reset-Steam command |
 
-Nextural's `wsteam.dll` exports the same five names with the same calling convention. It loads `wsteam_orig.dll` from the game folder (full path built from the loader's own module path, never a search-path load) and resolves the same five names from it. A missing file or missing export means the matching Nextural export returns 0.
+The starter and the loader of Nextural export the same five names with the same calling convention. The starter hands every call to the loader. The loader loads `wsteam_orig.dll` from the folder of the game's program (full path, never a search-path load) and resolves the same five names from it. A missing file or missing export means the matching Nextural export returns 0.
 
 ## Taint
 

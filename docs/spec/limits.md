@@ -130,6 +130,9 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | Get mods | Files in an archive / folders deep | 10,000 / 16 | archive reader |
 | Get mods | Life of a list / clock may be behind by | 400 days / 2 days | list reader |
 | Get mods | Room that stays free on the disk | 16 MiB | installer |
+| Updates | Archive of the loader or of Foehn / the program in it | 16,777,216 / 33,554,432 bytes | archive reader |
+| Updates | Time between two looks at the list | 1 hour, except when the player asks | loader |
+| Updates | Starts without the main menu before the old version runs again | 2 | starter, `nextural-update` |
 
 ## Reading the socket
 

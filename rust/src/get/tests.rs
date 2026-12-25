@@ -10,6 +10,7 @@ mod archive;
 mod fixtures;
 mod list;
 mod place;
+mod versions;
 
 #[allow(unsafe_code)]
 mod short {

@@ -415,3 +415,72 @@ fn random_damage_never_gets_through() {
     }
     println!("{passed} harmless changes");
 }
+
+#[test]
+fn an_archive_of_nextural_holds_one_program() {
+    let check = |kind, files: &[Raw]| {
+        let data = zip(files);
+        let want = Packed {
+            size: data.len() as u32,
+            sha256: sha256(&data),
+        };
+        check_program(kind, &want, &data)
+    };
+    let (dll, elf) = (b"MZ the loader".as_slice(), b"\x7fELF foehn".as_slice());
+    let loader = Raw::deflated("nextural/nextural.dll", dll);
+    let foehn = Raw::stored("nextural/foehn", elf);
+    assert_eq!(
+        check(Program::Loader, std::slice::from_ref(&loader)).unwrap(),
+        dll
+    );
+    assert_eq!(
+        check(Program::Foehn, std::slice::from_ref(&foehn)).unwrap(),
+        elf
+    );
+    for (kind, files) in [
+        (Program::Foehn, vec![loader.clone()]),
+        (Program::Loader, vec![foehn.clone()]),
+        (Program::Loader, vec![foehn, loader.clone()]),
+        (
+            Program::Loader,
+            vec![Raw::stored("nextural/nextural.dll", elf)],
+        ),
+        (
+            Program::Loader,
+            vec![Raw::stored("nextural/Nextural.dll", dll)],
+        ),
+        (
+            Program::Loader,
+            vec![Raw::stored("nextural/../nextural.dll", dll)],
+        ),
+        (
+            Program::Loader,
+            vec![Raw::stored("ember/nextural.dll", dll)],
+        ),
+        (Program::Loader, vec![]),
+        (Program::Loader, sample("1.0.0")),
+    ] {
+        assert_eq!(check(kind, &files), Err(Error::Archive));
+    }
+    let data = zip(&[loader]);
+    let mut want = Packed {
+        size: data.len() as u32,
+        sha256: [0; 32],
+    };
+    assert_eq!(
+        check_program(Program::Loader, &want, &data),
+        Err(Error::Hash)
+    );
+    want.size += 1;
+    assert_eq!(
+        check_program(Program::Loader, &want, &data),
+        Err(Error::Size)
+    );
+    assert_eq!(
+        check_archive(
+            "nextural",
+            &zip(&[Raw::stored("nextural/nextural.dll", dll)])
+        ),
+        Err(Error::Archive)
+    );
+}

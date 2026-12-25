@@ -9,6 +9,7 @@ The page "Get mods" installs mods from the mod service. The service, its storage
 | Functions and types for the loader | `src/get/nx_get.h`, with the Rust side in `rust/src/get/ffi.rs` |
 | The page in the MODS menu | `src/get/page.inc`, included by `src/loader/mod_menu.c` |
 | The job beside the game | `src/get/job.c`, `src/get/nx_job.h` |
+| Updates of Nextural and of the mods, see [update.md](update.md) | `rust/src/get/versions.rs`, `rust/src/get/update.rs`, `src/get/update.c`, `src/get/update.inc` |
 | The connection | `src/get/fetch.c`, `src/get/nx_fetch.h`, and `foehn/src/fetch.cpp` on Linux without Wine |
 | Signature code | `third_party/ed25519-compact`, copied from crates.io, sources unchanged |
 
@@ -35,6 +36,7 @@ The body follows the line rules of [manifest.md](manifest.md). Unknown keys and 
 | top | `format` | `1` |
 | | `serial` | 1 to 4294967295, larger with every publication |
 | | `made`, `until` | Unix seconds, `until` after `made` by at most 400 days |
+| `[nextural <version>]`, at most once, before the mods | `loader`, `foehn` | Size and SHA-256 of an archive, one space between them: the newest Nextural |
 | `[mod <id>]` | `title`, `author`, `about` | as in `mod.txt`, the last two are optional |
 | `[release <id>]`, after its mod, newest first | `version`, `nextural` | `MAJOR.MINOR.PATCH`. `nextural` is the oldest version that can run it |
 | | `made` | Unix seconds |
@@ -47,6 +49,8 @@ The body follows the line rules of [manifest.md](manifest.md). Unknown keys and 
 **`tree`.** For every file in the mod folder, in byte order of the lower-case path: the lower-case path with `/`, a zero byte, 64 hex digits of the file's SHA-256, a line feed. SHA-256 over all of that. `log.txt`, `store.dat` and the folder `save` at the top are left out. A link, a file over the limits or a name that is not plain ASCII gives a hash that no release has. The one exception is a link that leads nowhere under Wine, because Wine does not show it to programs.
 
 ## The archive
+
+This is about the archives of mods. The two archives of Nextural itself follow the same rules for headers, sizes and sums, but hold exactly one file, `nextural/nextural.dll` or `nextural/foehn`, see [update.md](update.md). Neither kind is taken for the other: `check_archive` refuses every program, and `check_program` everything else.
 
 A strict kind of ZIP, which a player can also unpack into `mods/` by hand. Whatever is not named here is refused:
 
@@ -93,15 +97,16 @@ A strict kind of ZIP, which a player can also unpack into `mods/` by hand. Whate
 
 - If a mod has `requires` in the list and one of these mods is missing, off or in the wrong version, the page says so before and after the install, for example "Needs Horde Co-op 1.1.0 or newer." or "Needs Horde Co-op, which is not enabled yet." It names one mod at a time, the first that is not right, and the next one when that is settled. It installs nothing by itself, and **Install** works all the same.
 - An installed mod is off until the player chooses **Enable**, and it is loaded at the next start. The page says both. The list of the MODS page is made at the start of the game, so it shows a new mod after the next start. Until then the MODS page says "Start the game again to see the new mods.", and so does the page Campaigns when it has nothing to show. They do not say it after an update or after **Replace mine**, because that mod is in the list already.
-- Nothing is loaded from the network before the player opens the page. Each time the player comes to the page from MODS, the mods in `mods/` are looked at again, and the list is loaded again if it is older than five minutes or could not be loaded before. While the page stays open, nothing is loaded by itself.
+- The page loads nothing from the network before the player opens it. Updates have a page and a choice of their own ([update.md](update.md)), and the two share the job: while it loads an update, this page shows how far it is. Each time the player comes to the page from MODS, the mods in `mods/` are looked at again, and the list is loaded again if it is older than five minutes or could not be loaded before. While the page stays open, nothing is loaded by itself.
 - If the server does not hand out an archive, the job loads the list again. If the version is no longer in it, the page says so and shows the new list.
 - "You have 1.0.0" stands on the page of an older, newer or different mod. The line is missing when the version cannot be read from `mod.txt`.
 - The player may leave the page, the menu and the level while a mod is on its way. The page shows how far it is. **Stop** works at any time until the folder moves in.
+- An update that the job loaded by itself has the state "ready, restart", like any other mod that waits for the next start.
 - The words are the ones in `content/game.json` of the website, where a test checks them for length and letters.
 
 ## The job
 
-One thread does one thing at a time: load and check the list, or load and install one mod. It never touches the game or the menu. The menu asks `nx_job_look` once per frame, which waits for nothing: bytes, phase and stop sign are atomic numbers, and the results are read only after the thread has ended. The thread runs below normal priority.
+One thread does one thing at a time: load and check the list, load and install one mod, or go through all updates, from the list to the last mod. It never touches the game or the menu. The menu asks `nx_job_look` once per frame, which waits for nothing: bytes, phase and stop sign are atomic numbers, and the results are read only after the thread has ended. The thread runs below normal priority.
 
 When the game ends, the job gets the stop sign and two seconds. If it needs longer, it ends with the game. What it leaves is only in `modsget/`, and the next start clears that up.
 
@@ -118,11 +123,13 @@ On Windows and Wine it is WinHTTP, loaded from the system folder when the page i
 | Time | 10 s for connecting, 20 s for the list, 15 minutes for an archive and at least 20 KiB in every 20 s |
 | Sent about the player | Nothing. The agent name is `Nextural`, without a version. There are no cookies and no logins, also not at a proxy |
 
+In Foehn, `nx_fetch_foehn` also tells the job which Foehn runs, from the function `FoehnVersion` in its kernel32. Nothing is sent for that.
+
 WinHTTP runs in its asynchronous mode, because only then can a transfer that hangs be stopped at once.
 
 ## Keys
 
-`src/get/nx_get_keys.h` holds the public keys. With `NX_GET_KEY_COUNT 0` the button is missing, `modsget/` is not made and WinHTTP is not loaded.
+`src/get/nx_get_keys.h` holds the public keys. With `NX_GET_KEY_COUNT 0` the buttons **Get mods** and **Updates** are missing, nobody is asked about updates, `modsget/` is not made and WinHTTP is not loaded.
 
 `make win32 GET_TEST=/path/nx_get_test.h` builds one file more, `build/get-test/wsteam.dll`, with another address and another key. It is for tests with a local service, says TEST on the page, writes the frame times beside a job to `mods/loader.log`, and holds the text `NX_GET_TEST_BUILD`, which `tools/release_scan` refuses. The website's `npm start` writes such a header to `.local/state-<port>/seed/nx_get_test.h`.
 
@@ -130,15 +137,15 @@ WinHTTP runs in its asynchronous mode, because only then can a transfer that han
 
 - It does not judge what a mod does. A mod from the list runs with the same rights as one that was copied by hand, see [sandbox.md](sandbox.md).
 - Another program of the same user can change `mods/` at any time, before and after.
-- A stolen owner key can sign anything. Only a new Nextural without that key helps.
+- A stolen owner key can sign anything, also a program that runs on the computer of everybody who updates by himself. Only a new Nextural without that key helps, and the players have to get it by hand.
 
 ## Tests
 
 | Command | What runs |
 |-|-|
-| `make test-get` | The job with a made-up connection, a made-up core and a clock that is moved, under the thread checker: every state, stop in every state, a list that is too old, a version that was withdrawn, the end of the game in the middle |
-| `make test-loader-features` | The page: every state and every message, 64 mods, the longest names, no two texts over each other, no button without a key |
-| `make test-rust` | The vectors of RFC 8032, a list signed by Node, every byte of a list changed, every bit of an archive changed, about a hundred bad names, bad headers, bad sizes, random damage, and the install with a made-up disk that is full or stops at any call, with a second stop during the recovery |
+| `make test-get` | The job with a made-up connection, a made-up core and a clock that is moved, under the thread checker: every state, stop in every state, a list that is too old, a version that was withdrawn, the end of the game in the middle. Also updates: the choices, the hour, a changed mod, a mod that would lose saves, a version that did not start |
+| `make test-loader-features` | The pages Get mods and Updates, and the question at the first start: every state and every message, 64 mods, the longest names, no two texts over each other, no button without a key |
+| `make test-rust` | The vectors of RFC 8032, a list signed by Node, every byte of a list changed, every bit of an archive changed, about a hundred bad names, bad headers, bad sizes, random damage, and the install with a made-up disk that is full or stops at any call, with a second stop during the recovery. Also an update of Nextural that is stopped at every call: `current.txt` always names a whole file |
 | `make test-place` | The same functions on a real disk, with the address checker on: links, also a start and an install with links in `modsget`, six games at once, 150 games that die at a random moment |
 | `make test-place-wine` | The Windows build under Wine, without the random deaths. The starts with a link run a second time with the check for Unix links switched off, as on Windows |
 | `make test-place-foehn` | The Windows build in Foehn behind its fence, also beside a Linux process that holds the lock. Needs `make -C foehn build/foehn build/load.exe` first |

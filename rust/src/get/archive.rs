@@ -1,4 +1,7 @@
-use super::{ARCHIVE_MAX, Contents, DEPTH_MAX, Error, FILE_MAX, FILES_MAX, Release, UNPACKED_MAX};
+use super::{
+    ARCHIVE_MAX, Contents, DEPTH_MAX, Error, FILE_MAX, FILES_MAX, PROGRAM_MAX,
+    PROGRAM_UNPACKED_MAX, Packed, Program, Release, UNPACKED_MAX,
+};
 use crate::crypto::{Sha256, ct_equal, hex, sha256};
 use crate::{content, mods, vfs};
 use std::borrow::Cow;
@@ -123,7 +126,11 @@ fn same_folders(path: &str, before: &str) -> bool {
     })
 }
 
-fn read<'a>(id: &str, data: &'a [u8]) -> Option<Vec<Entry<'a>>> {
+fn read<'a>(
+    id: &str,
+    data: &'a [u8],
+    allowed: impl Fn(&str, &str) -> bool,
+) -> Option<Vec<Entry<'a>>> {
     let mut end = Reader(data.get(data.len().checked_sub(22)?..)?);
     end.is(END)?;
     end.is(&[0; 4])?;
@@ -177,7 +184,7 @@ fn read<'a>(id: &str, data: &'a [u8]) -> Option<Vec<Entry<'a>>> {
             return None;
         }
         let lower = path.to_ascii_lowercase();
-        if !name_ok(id, path, &lower)
+        if !allowed(path, &lower)
             || names.last().is_some_and(|last| *last >= lower)
             || !same_folders(path, before)
             || lower
@@ -196,7 +203,7 @@ fn read<'a>(id: &str, data: &'a [u8]) -> Option<Vec<Entry<'a>>> {
             body,
         });
     }
-    (files.0.is_empty() && directory.0.is_empty() && names.contains(MANIFEST)).then_some(entries)
+    (files.0.is_empty() && directory.0.is_empty()).then_some(entries)
 }
 
 pub(super) struct Archive<'a> {
@@ -213,7 +220,10 @@ pub(super) fn open<'a>(
     if data.len() > ARCHIVE_MAX || !vfs::mod_id_ok(id) {
         return Err(Error::Archive);
     }
-    let entries = read(id, data).ok_or(Error::Archive)?;
+    let entries = read(id, data, |path, lower| name_ok(id, path, lower)).ok_or(Error::Archive)?;
+    if !entries.iter().any(|entry| entry.path == MANIFEST) {
+        return Err(Error::Archive);
+    }
     let mut tree = Tree::default();
     let mut manifest = Vec::new();
     let mut unpacked = 0u32;
@@ -272,4 +282,30 @@ pub fn check_archive(id: &str, data: &[u8]) -> Result<Contents, Error> {
 
 pub fn check_release(id: &str, release: &Release, data: &[u8]) -> Result<Contents, Error> {
     open_release(id, release, data, |_| Ok(())).map(|archive| archive.contents)
+}
+
+pub fn check_program(kind: Program, want: &Packed, data: &[u8]) -> Result<Vec<u8>, Error> {
+    if data.len() > PROGRAM_MAX || data.len() != want.size as usize {
+        return Err(Error::Size);
+    }
+    if !ct_equal(&sha256(data), &want.sha256) {
+        return Err(Error::Hash);
+    }
+    let (name, start): (_, &[u8]) = match kind {
+        Program::Loader => ("nextural.dll", b"MZ"),
+        Program::Foehn => ("foehn", b"\x7fELF"),
+    };
+    let entries = read("nextural", data, |path, _| path == name).ok_or(Error::Archive)?;
+    let [entry] = entries.as_slice() else {
+        return Err(Error::Archive);
+    };
+    if entry.size > PROGRAM_UNPACKED_MAX {
+        return Err(Error::Archive);
+    }
+    let program = entry.data()?;
+    if program.starts_with(start) {
+        Ok(program.into_owned())
+    } else {
+        Err(Error::Archive)
+    }
 }

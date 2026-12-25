@@ -1,7 +1,8 @@
 #![allow(unsafe_code)]
 
 use super::place::{self, Disk, Found, Hold, Kind, Local, State, Wanted, Wish};
-use super::{Error, List, Mod, RELEASES_MAX, Release, Version, read_list};
+use super::versions::in_time;
+use super::{Error, List, Mod, Nextural, RELEASES_MAX, Release, Version, read_list};
 use crate::ffi::write_cstr;
 use crate::mods::{Dependency, manifest};
 use crate::vfs;
@@ -11,10 +12,9 @@ use std::ffi::CString;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const KEYS_MAX: usize = 16;
+pub(super) const KEYS_MAX: usize = 16;
 const SAVES_MAX: usize = 16;
 const NEEDS_MAX: usize = 16;
-const EARLY: i64 = 2 * 86_400;
 const REPLACE: u32 = 1;
 const LOADED: u32 = 2;
 
@@ -91,13 +91,13 @@ fn result(code: c_int) -> Result<(), Error> {
         .unwrap_or(Error::Disk))
 }
 
-struct Game {
+pub(super) struct Game {
     io: &'static Io,
     root: Root,
 }
 
 impl Game {
-    fn open(game: *const c_char) -> Result<Self, Error> {
+    pub(super) fn open(game: *const c_char) -> Result<Self, Error> {
         let io = IO.get().ok_or(Error::Disk)?;
         if game.is_null() {
             return Err(Error::Disk);
@@ -242,6 +242,7 @@ pub struct RawList {
     stale: c_int,
     count: usize,
     mods: [RawMod; super::MODS_MAX],
+    nextural: Nextural,
 }
 
 #[repr(C)]
@@ -337,7 +338,7 @@ fn with_mod<T>(
     then(of, &want)
 }
 
-fn code<T>(result: Result<T, Error>) -> c_int {
+pub(super) fn code<T>(result: Result<T, Error>) -> c_int {
     result.err().map_or(0, |e| e as c_int)
 }
 
@@ -365,13 +366,8 @@ fn take_list(
     serial_min: u32,
 ) -> Result<List, Error> {
     let list = read_list(data, keys)?;
-    let highest = place::serial(game);
-    if list.serial < highest.max(serial_min) {
-        return Err(Error::OldList);
-    }
-    if now < list.made.saturating_sub(EARLY) {
-        return Err(Error::Early);
-    }
+    let highest = place::serial(game, place::STATE);
+    in_time(&list, highest.max(serial_min), now)?;
     if list.serial > highest {
         let _ = place::remember(game, list.serial);
     }
@@ -420,6 +416,7 @@ pub extern "C" fn nx_get_list_read(
         out.until = list.until;
         out.stale = stale.into();
         out.count = list.mods.len();
+        out.nextural = list.nextural.unwrap_or_default();
         Ok(())
     }))
 }
@@ -483,6 +480,7 @@ pub extern "C" fn nx_get_install(
 
 const _: () = assert!(
     size_of::<RawLocal>() == 48
+        && size_of::<Nextural>() == 80
         && core::mem::offset_of!(RawMod, known) == 1236
         && size_of::<RawMod>() == if size_of::<usize>() == 8 { 2384 } else { 2368 }
 );

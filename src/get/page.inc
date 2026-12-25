@@ -1,20 +1,27 @@
 enum { GET_ROW = 900, GET_ROWS = 6 };
 static size_t got;
 
-static void say(int y, const char *fmt, ...)
+static void say_at(int x, int y, const char *text)
 {
-    char text[NX_MODS_TEXT_MAX + 1], *at = text;
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(text, sizeof text, fmt, ap);
-    va_end(ap);
+    char s[NX_MODS_TEXT_MAX + 1], *at = s;
+    snprintf(s, sizeof s, "%s", text);
     while (at) {
         char *next = strchr(at, '\n');
         if (next)
             *next++ = 0;
-        y += 18 * block(20, y, 600, 2, at);
+        y += 18 * block(x, y, 620 - x, 2, at);
         at = next;
     }
+}
+
+static void say(int y, const char *fmt, ...)
+{
+    char text[NX_MODS_TEXT_MAX + 1];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof text, fmt, ap);
+    va_end(ap);
+    say_at(20, y, text);
 }
 
 static const char *size_text(char out[16], uint64_t bytes)
@@ -194,18 +201,37 @@ static void get_result(int y, const nx_job_view *v)
         say(y, "Installed, but not enabled yet.\nEnable it and start the game again.");
 }
 
-static int get_progress(int y, const nx_job_view *v)
+static const char *nextural_text(char out[32], nx_get_version v)
 {
-    const nx_get_mod *m = &nx_job_list()->mods[v->mod];
-    char done[16], total[16];
-    if (!v->busy || !v->installing)
+    snprintf(out, 32, "Nextural %u.%u.%u", v.major, v.minor, v.patch);
+    return out;
+}
+
+static int progress(int y, const nx_job_view *v)
+{
+    const nx_get_list *l = nx_job_list();
+    char done[16], total[16], own[32];
+    const char *title = !v->busy                   ? NULL
+                        : v->installing            ? l->mods[v->mod].title
+                        : !v->updating             ? NULL
+                        : v->at >= 0               ? l->mods[v->at].title
+                        : v->at == NX_JOB_NEXTURAL ? nextural_text(own, l->nextural.version)
+                                                   : NULL;
+    if (!title)
         return 0;
     if (v->state == NX_JOB_FETCHING)
-        say(y, "%s\n%s of %s downloaded", m->title, size_text(done, v->done), size_text(total, v->total));
+        say(y, "%s\n%s of %s downloaded", title, size_text(done, v->done), size_text(total, v->total));
     else
-        say(y, "%s\n%s", m->title, v->state == NX_JOB_STOPPING ? "Stopping ..."
-                                   : v->total                  ? "Unpacking ..."
-                                                               : "Checking the file ...");
+        say(y, "%s\n%s", title, v->state == NX_JOB_STOPPING ? "Stopping ..."
+                                : v->total                  ? "Unpacking ..."
+                                                            : "Checking the file ...");
+    return 1;
+}
+
+static int get_progress(int y, const nx_job_view *v)
+{
+    if (!progress(y, v))
+        return 0;
     if (v->state != NX_JOB_STOPPING && button(63, 20, y + 60, 180, "Stop"))
         nx_job_stop();
     return 1;
