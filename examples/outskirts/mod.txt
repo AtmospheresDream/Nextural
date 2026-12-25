@@ -1,0 +1,23 @@
+format = 1
+id = outskirts
+title = Outskirts
+version = 1.0.0
+author = Atmosphere Studios
+description = A timed run along the outside of a power station. Find your own way round.
+script = scripts/main.luau
+scope = global
+
+[campaign main]
+title = Outskirts
+description = One course, one clock. The marked way is not the fast way.
+episode = course
+
+[episode course]
+title = Outskirts
+maps = outskirts ending
+
+[map outskirts]
+title = Outskirts
+bgm = zortch63
+sky = canyon plane
+sun = 350.0 400.0 -33.0 1.0
