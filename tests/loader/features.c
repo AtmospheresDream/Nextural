@@ -245,6 +245,10 @@ void nx_test_run_menu(void) {}
 void nx_test_run_frame(void) {}
 #endif
 void nx_steps_background(void) {}
+void nx_screen_new(int in_play) { (void)in_play; }
+void nx_screen_ours(void) {}
+void nx_screen_report(void) {}
+void nx_screen_text(double left, double top, double wide, double tall) { (void)left, (void)top, (void)wide, (void)tall; }
 static uint32_t map_name[7];
 static int furthest = 1, level_records[25][4] = {{1, 4, 2, 8}};
 static int off_main;

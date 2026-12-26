@@ -217,7 +217,7 @@ static BOOL WINAPI on_swap(HDC device)
     return game_swap(device);
 }
 
-static nx_fn swap_import(const char *name, nx_fn with)
+nx_fn nx_swap_import(const char *name, nx_fn with)
 {
     uint8_t *base = (uint8_t *)GetModuleHandleW(NULL);
     const IMAGE_NT_HEADERS32 *head = (const void *)(base + ((const IMAGE_DOS_HEADER *)base)->e_lfanew);
@@ -256,7 +256,7 @@ void nx_steps_background(void)
     if (asked)
         return;
     asked = 1;
-    nx_fn was = swap_import("PeekMessageA", (nx_fn)on_peek);
+    nx_fn was = nx_swap_import("PeekMessageA", (nx_fn)on_peek);
     memcpy(&game_peek, &was, sizeof was);
     nx_log("network: the session %s while the game's window is not in front", was ? "goes on" : "stops");
 }
@@ -264,16 +264,16 @@ void nx_steps_background(void)
 static void take_input(void)
 {
     nx_fn was;
-    was = swap_import("DispatchMessageA", (nx_fn)on_dispatch);
+    was = nx_swap_import("DispatchMessageA", (nx_fn)on_dispatch);
     memcpy(&game_dispatch, &was, sizeof was);
-    was = swap_import("GetCursorPos", (nx_fn)on_cursor_get);
+    was = nx_swap_import("GetCursorPos", (nx_fn)on_cursor_get);
     memcpy(&game_cursor, &was, sizeof was);
-    was = swap_import("LoadLibraryA", (nx_fn)on_library);
+    was = nx_swap_import("LoadLibraryA", (nx_fn)on_library);
     memcpy(&game_library, &was, sizeof was);
-    was = swap_import("SwapBuffers", (nx_fn)on_swap);
+    was = nx_swap_import("SwapBuffers", (nx_fn)on_swap);
     memcpy(&game_swap, &was, sizeof was);
-    swap_import("SetCursorPos", (nx_fn)on_cursor_set);
-    swap_import("ClipCursor", (nx_fn)on_clip);
+    nx_swap_import("SetCursorPos", (nx_fn)on_cursor_set);
+    nx_swap_import("ClipCursor", (nx_fn)on_clip);
     nx_log("test run: the game's own mouse and keyboard are %s",
            game_dispatch && game_cursor && game_library && game_swap ? "off" : "NOT off");
 }

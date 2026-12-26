@@ -229,6 +229,16 @@ grep -qxF 'folders /usr/lib:/opt/a b' build/play/state/foehn/last.log && grep -q
 ! grep '^programs ' build/play/state/foehn/last.log | tr ' ' : | grep -qE "::|:(\.|copy|/tmp|$inside)(:|\$)" ||
 	{ echo "FAIL: play passes on folders in which the browser could find programs of the game"; cat build/play/state/foehn/last.log; exit 1; }
 
+echo previous > build/play/state/foehn/last.log
+touch -d '2026-12-24 10:20:30Z' build/play/state/foehn/last.log
+echo KEPT > build/play/kept
+ln -s ../../kept build/play/state/foehn/last-19990101-000000Z.log
+for d in 01 02 03 04 05 06 07 08 09 10 11; do echo $d > build/play/state/foehn/last-200001$d-000000Z.log; done
+(cd build/play/game && LDCONFIG=../bin/ldconfig XDG_STATE_HOME=../state ../tools/play .) 2> build/play/log || :
+[ "$(cat build/play/state/foehn/last-20261224-102030Z.log)" = previous ] && [ "$(cat build/play/kept)" = KEPT ] &&
+	[ "$(find build/play/state/foehn -name 'last-*Z.log' -type f | wc -l)" = 9 ] && [ ! -e build/play/state/foehn/last-20000103-000000Z.log ] ||
+	{ echo "FAIL: play does not keep the logs of the last ten starts"; ls -l build/play/state/foehn; exit 1; }
+
 if [ -n "$GAME" ] && [ -f build/runtime.exe ]; then
 	rm -rf build/runtime
 	mkdir build/runtime

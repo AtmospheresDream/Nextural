@@ -114,7 +114,7 @@ static int begin_image(uint32_t name)
     }
     if (!push || !bind || !remove_textures || !end_image || !enable || !disable || !blend || !depth || !color)
         return 0;
-    push(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_TRANSFORM_BIT);
+    push(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     enable(GL_TEXTURE_2D);
     enable(GL_BLEND);
     disable(GL_DEPTH_TEST);
@@ -307,83 +307,12 @@ void nx_scripts_scope(void)
 }
 
 static nx_game_api engine;
-static enum { VIEW_CLOSED, VIEW_OPEN, VIEW_KEPT } view;
-
-static void view_copy(int restore)
-{
-#ifdef _WIN32
-    static void(APIENTRY * copy)(GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint);
-    static void(APIENTRY * parameter)(GLenum, GLenum, GLint);
-    static void(APIENTRY * names)(GLsizei, GLuint *);
-    static void(APIENTRY * disable)(GLenum);
-    static void(APIENTRY * matrix)(GLenum);
-    static void(APIENTRY * push)(void), (APIENTRY * pop)(void), (APIENTRY * identity)(void);
-    static void(APIENTRY * begin)(GLenum), (APIENTRY * end)(void);
-    static void(APIENTRY * corner)(GLfloat, GLfloat), (APIENTRY * vertex)(GLfloat, GLfloat);
-    static GLuint picture;
-    static const GLenum off[] = {GL_BLEND,     GL_ALPHA_TEST,   GL_FOG,          GL_LIGHTING,
-                                 GL_CULL_FACE, GL_SCISSOR_TEST, GL_STENCIL_TEST, GL_DEPTH_TEST};
-    const int32_t *screen = (const int32_t *)(uintptr_t)nx_addr_of("ui.screen");
-    HMODULE gl = GetModuleHandleW(L"opengl32.dll");
-    if (!names && gl) {
-        copy = (void(APIENTRY *)(GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint))(
-            nx_fn)GetProcAddress(gl, "glCopyTexImage2D");
-        parameter = (void(APIENTRY *)(GLenum, GLenum, GLint))(nx_fn)GetProcAddress(gl, "glTexParameteri");
-        disable = (void(APIENTRY *)(GLenum))(nx_fn)GetProcAddress(gl, "glDisable");
-        matrix = (void(APIENTRY *)(GLenum))(nx_fn)GetProcAddress(gl, "glMatrixMode");
-        push = (void(APIENTRY *)(void))(nx_fn)GetProcAddress(gl, "glPushMatrix");
-        pop = (void(APIENTRY *)(void))(nx_fn)GetProcAddress(gl, "glPopMatrix");
-        identity = (void(APIENTRY *)(void))(nx_fn)GetProcAddress(gl, "glLoadIdentity");
-        begin = (void(APIENTRY *)(GLenum))(nx_fn)GetProcAddress(gl, "glBegin");
-        end = (void(APIENTRY *)(void))(nx_fn)GetProcAddress(gl, "glEnd");
-        corner = (void(APIENTRY *)(GLfloat, GLfloat))(nx_fn)GetProcAddress(gl, "glTexCoord2f");
-        vertex = (void(APIENTRY *)(GLfloat, GLfloat))(nx_fn)GetProcAddress(gl, "glVertex2f");
-        names = (void(APIENTRY *)(GLsizei, GLuint *))(nx_fn)GetProcAddress(gl, "glGenTextures");
-    }
-    if (!names || !copy || !parameter || !disable || !matrix || !push || !pop || !identity || !begin ||
-        !end || !corner || !vertex || !screen || screen[0] <= 0 || screen[1] <= 0)
-        return;
-    if (!picture)
-        names(1, &picture);
-    if (!begin_image(picture))
-        return;
-    if (!restore) {
-        parameter(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        parameter(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        copy(GL_TEXTURE_2D, 0, GL_RGB, 0, 0, screen[0], screen[1], 0);
-    } else {
-        for (size_t i = 0; i < NX_COUNT(off); ++i)
-            disable(off[i]);
-        for (int i = 0; i < 2; ++i) {
-            matrix(i ? GL_PROJECTION : GL_MODELVIEW);
-            push();
-            identity();
-        }
-        begin(GL_QUADS);
-        for (int i = 0; i < 4; ++i) {
-            float x = i == 1 || i == 2, y = i > 1;
-            corner(x, y);
-            vertex(2 * x - 1, 2 * y - 1);
-        }
-        end();
-        pop();
-        matrix(GL_MODELVIEW);
-        pop();
-    }
-    end_image();
-    uint32_t none = UINT32_MAX;
-    nx_call_special("ui.bind_texture", "eax=slot", &none, 1, NULL);
-#else
-    (void)restore;
-#endif
-}
+static int drawing;
 
 static void view_keep(void)
 {
-    if (view == VIEW_OPEN) {
-        view_copy(0);
-        view = VIEW_KEPT;
-    }
+    if (drawing)
+        nx_screen_ours();
 }
 
 static void text(void *ctx, float x, float y, const char *s, size_t len, float size, uint32_t color,
@@ -399,21 +328,28 @@ static void rect(void *ctx, float x, float y, float w, float h, uint32_t color)
     engine.ui_rect(ctx, x, y, w, h, color);
 }
 
+static void text_of_mods(double left, double top, double wide, double tall)
+{
+    nx_coop_text_seen(left, top, wide, tall);
+    nx_screen_text(left, top, wide, tall);
+}
+
 static void draw(void)
 {
-    orig_draw();
     const int *menu = (const int *)(uintptr_t)nx_addr_of("menu.open");
     const int *over = (const int *)(uintptr_t)nx_addr_of("level.end");
+    nx_screen_new((!menu || !*menu) && nx.ctx->in_level && (!over || !*over));
+    orig_draw();
     if (!menu || !*menu) {
-        view = VIEW_OPEN;
-        nx_ui_text_seen = nx_coop_text_seen;
+        drawing = 1;
+        nx_ui_text_seen = text_of_mods;
         if (nx.ctx->in_level && (!over || !*over))
             nx_event(NX_EV_UI_DRAW, NULL, 0, 0);
-        nx_ui_text_seen = NULL;
+        nx_ui_text_seen = nx_screen_text;
         nx_coop_draw();
         nx_floor_draw();
-        if (view == VIEW_OPEN)
-            view = VIEW_CLOSED;
+        nx_ui_text_seen = NULL;
+        drawing = 0;
     }
 #ifdef _WIN32
     nx_test_run_frame();
@@ -536,9 +472,6 @@ static void frame(nx_ctx *ctx, int in_map)
         nx_luau_tick_begin(nx.host, 1.0 / 60.0);
         nx_scripts_status();
     } else {
-        if (view == VIEW_KEPT)
-            view_copy(1);
-        view = VIEW_CLOSED;
         nx_luau_tick_end(nx.host);
         flush_log();
     }
@@ -547,6 +480,7 @@ static void frame(nx_ctx *ctx, int in_map)
 static void shutdown(nx_ctx *ctx)
 {
     (void)ctx;
+    nx_screen_report();
     nx_engine_set_sink(NULL, NULL);
     nx_store_live(0);
     nx_luau_destroy(nx.host);

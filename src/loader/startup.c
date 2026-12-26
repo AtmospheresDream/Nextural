@@ -179,11 +179,53 @@ static int in_the_way(const wchar_t *path)
            !nx_vfs_unlinked(g_game_dir, path);
 }
 
+static void log_keep(void)
+{
+    wchar_t p[PATH_W], old[PATH_W], spec[PATH_W], last[MAX_PATH], wide[40];
+    char name[40];
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    if (mods_path(p, L"loader.log") || !nx_vfs_unlinked(g_game_dir, p) ||
+        !GetFileAttributesExW(p, GetFileExInfoStandard, &a) ||
+        (a.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+        return;
+    uint64_t s = ((uint64_t)a.ftLastWriteTime.dwHighDateTime << 32 | a.ftLastWriteTime.dwLowDateTime) / 10000000;
+    uint32_t day = (uint32_t)(s / 86400 - 134774 + 719468), of = (uint32_t)(s % 86400);
+    uint32_t era = day / 146097, doe = day % 146097;
+    uint32_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    uint32_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+    uint32_t month = mp < 10 ? mp + 3 : mp - 9;
+    int n = snprintf(name, sizeof name, "loader-%04u%02u%02u-%02u%02u%02uZ.log", (unsigned)(yoe + era * 400 + (month <= 2)),
+                     (unsigned)month, (unsigned)(doy - (153 * mp + 2) / 5 + 1), (unsigned)(of / 3600),
+                     (unsigned)(of / 60 % 60), (unsigned)(of % 60));
+    for (int i = 0; i <= n; ++i)
+        wide[i] = (wchar_t)name[i];
+    if (mods_path(old, wide) || !MoveFileExW(p, old, 0) || mods_path(spec, L"loader-*Z.log"))
+        return;
+    for (;;) {
+        WIN32_FIND_DATAW f;
+        HANDLE h = FindFirstFileW(spec, &f);
+        int kept = 0;
+        if (h == INVALID_HANDLE_VALUE)
+            return;
+        do {
+            if ((f.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+                mods_path(p, f.cFileName) || !nx_vfs_unlinked(g_game_dir, p))
+                continue;
+            if (!kept++ || wcscmp(f.cFileName, last) < 0)
+                wcscpy(last, f.cFileName);
+        } while (FindNextFileW(h, &f));
+        FindClose(h);
+        if (kept <= NX_LOGS_OLD || mods_path(p, last) || !delete_file(p))
+            return;
+    }
+}
+
 static int log_open(void)
 {
     static const wchar_t *const names[] = {L"loader.log", L"loader-2.log", L"loader-3.log",
                                            L"loader-4.log"};
     wchar_t p[PATH_W];
+    log_keep();
     for (size_t i = 0; i < sizeof names / sizeof names[0]; ++i) {
         if (mods_path(p, names[i]) != 0)
             return MODS_CLOSED;

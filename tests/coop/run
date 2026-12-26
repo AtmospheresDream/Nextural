@@ -69,8 +69,8 @@ side() {
 	[ ! -e "$to" ] || { echo "$to is not a copy made here" >&2; return 1; }
 	cp -al "$RIG/base" "$to" && mkdir -p "$to/save" "$to/mods" || return 1
 	cp "$WRAPPER" "$to/wsteam_orig.dll" && cp "$LOADER" "$to/wsteam.dll" || return 1
-	printf 'SETWINPOS 0 0\nSETSCREEN %d %d 0\nSETMUTE 1\nVSYNC 0\nSETFRAMEMODE 1\n' ${SIZE/x/ } > "$to/settings.conf"
 	[ "${PART:-}" != way ] || { cp -a "$COOP_MOD" "$to/mods/" && mod=way; }
+	printf 'SETWINPOS 0 0\nSETSCREEN %d %d 0\nSETMUTE 1\nVSYNC 0\nSETFRAMEMODE %d\n' ${SIZE/x/ } "${COOP_FRAMES:-1}" > "$to/settings.conf"
 	case $mod in
 	way) mod=$(basename "$COOP_MOD") ;;
 	ember_station) unzip -q "$EMBER" -d "$to/mods" ;;
@@ -164,6 +164,7 @@ pair() {
 			[ ! -f "$RIG/$test-$i/mods/test_shot_$n.bmp" ] || convert "$RIG/$test-$i/mods/test_shot_$n.bmp" "$out/$i-$n.png"
 		done
 		cp "$RIG/$test-$i/mods/coop_shots.txt" "$out/$i-shots.txt" 2>/dev/null
+		! grep -E '^screen: .*(for a moment|drawing gone) [1-9]' "$out/$i-loader.log" || echo "$test: names and texts flicker at the $i"
 		[ -n "${COOP_LEAVE:-}" ] || clear_copy "$test-$i"
 	done
 	for ((n = 1; n <= SHOTS; n++)); do

@@ -12,7 +12,7 @@ bin/nextural-check examples/hello_world
 
 The `-nomods` launch option starts the game without mods and without uninstalling anything. Check `mods/loader.log` if the MODS menu is missing.
 
-## Five-minute first mod
+## Your first mod
 
 1. Create `mods/hello_world/scripts/`. Place the following two files in it and its parent, or copy the whole [hello_world folder](../../examples/hello_world) into `mods/`.
 2. Save this as `mods/hello_world/mod.txt`:

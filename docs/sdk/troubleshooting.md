@@ -1,6 +1,6 @@
 # Troubleshooting a mod
 
-Open the **MODS** page and click the mod: its page shows the first problem. A mod that is not in the list stands under **Not loaded**. Look in `mods/loader.log` for discovery and build messages. It is capped at 1 MiB. Script output goes to `mods/<id>/log.txt` with time and level, up to 1 KiB per line and 256 KiB per file. After the cap, a final notice explains why later lines are dropped.
+Open the **MODS** page and click the mod: its page shows the first problem. A mod that is not in the list stands under **Not loaded**. Look in `mods/loader.log` for discovery and build messages. It is capped at 1 MiB. At each start the log before it is kept as `mods/loader-<date>-<time>Z.log`, named after the UTC time of its last line, for the last ten starts together; older ones are deleted. In Foehn the game's own messages are kept the same way in `~/.local/state/foehn`: `last.log`, and `last-<date>-<time>Z.log` with the last 1 MiB of each earlier start. Script output goes to `mods/<id>/log.txt` with time and level, up to 1 KiB per line and 256 KiB per file. After the cap, a final notice explains why later lines are dropped.
 
 | Message or symptom | What to check |
 | --- | --- |

@@ -58,7 +58,7 @@ If a new version does not reach the main menu twice in a row, the one before run
 
 ## Your first campaign
 
-Outposts has nine levels in three episodes, about an hour of play. It is a download of its own, on [nextural.dev](https://nextural.dev/mods/outposts) or in the game under **MODS → Get mods**. Get mods needs no unpacking.
+Outposts has nine levels in three episodes. It is a download of its own, on [nextural.dev](https://nextural.dev/mods/outposts) or in the game under **MODS → Get mods**. Get mods needs no unpacking.
 
 1. Unpack it into the `mods` folder in the game's folder, so that `mods/outposts/mod.txt` exists.
 2. Start the game and choose **MODS → Outposts → Enable**. Close the game and start it again.
@@ -131,7 +131,7 @@ The game is then as before. These folders stay: `mods`, with your mods, `modsave
 - At a screen shape of 4:3 the **MODS** button covers a part of the ammunition number in the pause menu.
 - Mods cannot replace the weapons in your hands, most monster models, or sprites.
 
-If something goes wrong, `mods/loader.log` and `mods/<name>/log.txt` say what happened, and [troubleshooting](docs/sdk/troubleshooting.md) explains the messages. If it looks like a fault in Nextural, [open an issue](https://github.com/AtmospheresDream/Nextural/issues) and add `loader.log`.
+If something goes wrong, `mods/loader.log` and `mods/<name>/log.txt` say what happened, and [troubleshooting](docs/sdk/troubleshooting.md) explains the messages. If it looks like a fault in Nextural, [open an issue](https://github.com/AtmospheresDream/Nextural/issues) and add `loader.log`. If you have started the game again since, take the older file: the last ten starts are kept in `mods/`, as `loader-<date>-<time>Z.log` (UTC).
 
 ## Make your own mod
 

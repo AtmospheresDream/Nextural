@@ -7,6 +7,7 @@ mods/
   active.txt            enabled mods and options (written by the menu)
   loadorder.txt         order, lowest priority first (written by the menu, may be hand-edited)
   loader.log            loader log, capped. loader-2.log to loader-4.log where a full folder or a link has this name
+  loader-*Z.log         the logs of the nine starts before, named after their last write time (UTC)
   conflicts.log         generated: overridden paths and gameplay-data keys
   schema.txt            generated: supported gameplay-data keys
   startup.lock          present only during mod start-up

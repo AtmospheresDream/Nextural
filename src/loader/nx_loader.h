@@ -8,6 +8,7 @@
 #include "nx_modules.h"
 
 #define NX_LOG_MAX (1024u * 1024u)
+#define NX_LOGS_OLD 9
 #define NX_LOG_LINE 1024
 #define NX_ACH_NAME_MAX 64
 #define NX_MAX_DETOURS 512

@@ -40,7 +40,7 @@ The first two maps end in a room called `lock`, and the next map starts in the s
 
 Lay the guns he brings in the first room again with `skill` `1279`: only somebody who starts on that map finds them.
 
-## Landing Deck, about five minutes
+## Landing Deck
 
 | Room | What happens | Enemies |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ Lay the guns he brings in the first room again with `skill` `1279`: only somebod
 
 The tower has radius `1664` and height `3840`, in `tile514`. Its collars have radius `1856` and height `160`, at `960`, `1920` and `2880`. For the sky use `"sun": [1.0, 0.72, 0.45]`, `"angle": -85`, `"height": 49`.
 
-## Heat Exchange, about eight minutes
+## Heat Exchange
 
 | Room | What happens | Enemies |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ The tower has radius `1664` and height `3840`, in `tile514`. Its collars have ra
 
 The two gunbots and the minibloop on the dais hold the bars in front of the valve: when the last of them is dead, the game says `Sector secure!` and the bars rise. The sawbots on the floor below do not count, so nobody has to look for a straggler. Either way alone leads to `valves`, and a six-pack lies on the landing before each of its two doors. The valve cools the hub: coolant falls down the ring, and a crust closes its heat pit. It also lifts the bars in front of the blue key, so nobody can leave with the key and miss the valve. The lift is a `vator`, [384](numbers.md#lift-side) wide, at [262](numbers.md#lift-speed) a second. The key is `item_bluekey`, its door `keydoor_blue` with the lamp `bluelight1`. No red key: red means heat.
 
-## Reactor Core, about six minutes
+## Reactor Core
 
 | Room | What happens | Enemies |
 | --- | --- | --- |

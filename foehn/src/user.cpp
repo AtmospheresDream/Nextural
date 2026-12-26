@@ -248,6 +248,14 @@ static int API MessageBoxA(void *, const char *text, const char *title, DWORD)
 
 static void *API GetDC(Window *w) { return w; }
 
+static int API GetDeviceCaps(void *, int what)
+{
+	enum { VREFRESH = 116, DESKTOPVERTRES, DESKTOPHORZRES };
+	SDL_DisplayMode m;
+	if (what != VREFRESH) return what == DESKTOPHORZRES || what == DESKTOPVERTRES ? screen(what == DESKTOPVERTRES) : 0;
+	return sdl.GetCurrentDisplayMode(0, &m) ? 0 : m.refresh_rate;
+}
+
 static int API SwapBuffers(Window *w)
 {
 	static unsigned frames, last;
@@ -329,7 +337,7 @@ const Export user_exports[] = {
 	FN(RegisterClassA), FN(UnregisterClassA), FN(CreateWindowExA), FN(DestroyWindow), FN(ShowWindow), FN(DefWindowProcA),
 	FN(GetWindowLongA), FN(SetWindowLongA), FN(SetWindowPos), FN(SetWindowTextA),
 	FN(GetWindowRect), FN(GetSystemMetrics),
-	FN(MessageBoxA), FN(GetDC), FN(SwapBuffers), FN(wglGetCurrentDC), FN(timeGetTime),
+	FN(MessageBoxA), FN(GetDC), FN(GetDeviceCaps), FN(SwapBuffers), FN(wglGetCurrentDC), FN(timeGetTime),
 	FN(wglCreateContext), FN(wglMakeCurrent), FN(wglDeleteContext), FN(wglGetProcAddress),
 	STUB(ReleaseDC, 1, void *, void *), STUB(AdjustWindowRectEx, 1, int *, DWORD, int, DWORD),
 	STUB(LoadIconA, 1, void *, void *), STUB(LoadCursorA, 1, void *, void *), STUB(GetDesktopWindow, 0),

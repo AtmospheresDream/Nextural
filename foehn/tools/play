@@ -70,6 +70,15 @@ if [ ! -x "$FOEHN" ]; then
 fi
 LOG=${XDG_STATE_HOME:-$HOME/.local/state}/foehn/last.log
 mkdir -p "${LOG%/*}"
+if [ -L "$LOG" ]; then
+	rm -f "$LOG"
+elif [ -f "$LOG" ]; then
+	OLD=${LOG%/*}/last-$(date -u -r "$LOG" +%Y%m%d-%H%M%SZ).log
+	[ -L "$OLD" ] || tail -c 1048576 "$LOG" > "$OLD"
+	ls -r "${LOG%/*}"/last-*Z.log | tail -n +10 | while IFS= read -r f; do
+		[ -L "$f" ] || rm -f "$f"
+	done
+fi
 UPDATE=$HERE/bin/nextural-update
 GIVEN=$FOEHN
 if [ "$GIVEN" = "$HERE/bin/foehn" ] && [ -x "$UPDATE" ]; then

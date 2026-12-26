@@ -28,7 +28,7 @@ These are not shared: breakable objects and glass, switches and doors that react
 
 Other players and, on a client, the monsters are shown about a tenth of a second in the past, plus the time that a packet needs. That keeps them smooth when packets come late or get lost. What a player hits on his own screen counts, even when the host sees the monster somewhere else by then. The host subtracts the damage, and a monster that has died there is dead for everybody. For a script this means: `pos`, `ori` and `hp` of a monster on a client are what that player sees, a little behind the host.
 
-To look into a report, ask for `mods/loader.log` of both players. At the end of every map each game writes how long it lasted, the round trip, how many updates were lost, how many monsters it knew, how many deaths it saw and how many did not agree. No name, address or join code stands in these lines. The [loader's README](https://github.com/AtmospheresDream/Nextural/blob/main/src/loader/README.md#monsters-in-co-op) explains them.
+To look into a report, ask for `mods/loader.log` of both players. After a new start it is the newest `mods/loader-<date>-<time>Z.log` (UTC). Its `screen:` lines name the graphics card and say whether names and texts were missing in some pictures, which a player sees as flickering. At the end of every map each game writes how long it lasted, the round trip, how many updates were lost, how many monsters it knew, how many deaths it saw and how many did not agree. No name, address or join code stands in these lines. The [loader's README](https://github.com/AtmospheresDream/Nextural/blob/main/src/loader/README.md#monsters-in-co-op) explains them.
 
 ## Send a message
 

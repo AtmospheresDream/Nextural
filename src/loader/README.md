@@ -24,6 +24,7 @@ The loader builds for i686-w64-mingw32 with C99 and an x86 call thunk. The DLL s
 | `mod_gamedata.c` | Verified schema, conflict reporting and per-map overrides |
 | `mod_menu.c`, `menu_model.c` | Game menu drawing, persistent selections and restart state |
 | `mod_luau.c`, `game_api.c` | Script lifecycle, engine event sink, game calls and images |
+| `mod_screen.c` | The picture without the drawing of mods for the pause menu, and the `screen:` lines in the log, see below |
 | `mod_net.c`, `mod_replica.c` | Host and join sessions, schema registration, messages and entity replication |
 | `mod_coop.c` | Co-op layer (docs/spec/net.md): session, rounds, messages, the frame |
 | `mod_coop_beasts.c` | Co-op: the host's side of the monsters, what it sends to whom, and the lines in the log |
@@ -81,6 +82,28 @@ co-op: 123 deaths, 0 shown late, 1 did not agree, 762 of 762 shots shown
 The game's own displays, in units of the 2D layer, with L and R for the left and the right edge of the screen: messages L+3 from y 3 down, 10 units a line; boss, big message and row of weapons in the middle, y 25-84; scuba mask R-95 to R-14, y 24-116; keys L+14 to L+65, y 343-371; armour and health L+5 to L+131, y 380-475; ammunition R-100 to R-3, y 411-479; `USE` and the like in the middle, y 416-435. So the list of players starts at y 125 at the right edge, the pointers to players keep between y 118 and 410, and the news lines end at y 412 in the middle and grow upwards.
 
 `make test-loader-edges` draws all of it at six screen sizes with eight players and the widest names, and fails when a text leaves the screen or lies over another one or over a display of the game. `make test-loader-features` does the same for the pages of the menu. `foehn/tools/edges` takes pictures of all of it in the real game.
+
+## The picture behind the pause menu
+
+When the menu opens, the game reads its whole last picture back with `glReadPixels` and shows it dark behind the menu. The names of friends and the texts of mods do not belong there. So `nx_screen_ours` copies the picture into a texture right before the first of them is drawn, and when the game asks for the whole picture, `on_read` answers with that copy. As soon as the game starts the next picture with `glClear`, the copy is out of date and no longer used: the pictures for saves and the key for screenshots are read later, in the middle of a picture, and go to the real one.
+
+Nothing may be painted in `frame.menu_tick` or `frame.tick`. The order in one pass of the game depends on its video option for the frames:
+
+| Option | Number in `settings.conf` | Order |
+| --- | --- | --- |
+| 60, 30, 15 | `SETFRAMEMODE` 1, 2, 3 | `frame.menu_tick`, drawing, `frame.tick`, swap |
+| Uncap | `SETFRAMEMODE` 999 | drawing, `frame.menu_tick`, `frame.tick`, swap. Passes without a step have neither of the two |
+
+Up to 1.1.0-beta.2 the loader painted the copy back in `frame.menu_tick`. With Uncap that was after the drawing, so names, texts and clocks were missing in every picture with a step, up to 60 times a second, on every graphics card. Counted with every picture in a row: 447 of 1,800 at 228 a second, and none since.
+
+**What the log says.** `screen:` lines help with a report of flickering, because nobody has every graphics card. The first one names the graphics card and driver, the size and rate of the display, window or full screen, and the video options. It comes again when one of them has changed. -1 stands for an option that is not in `settings.conf`. The second one comes after every minute on a map, at its end and when the game closes:
+
+- how many pictures the game showed, and how many of them had something of Nextural or of mods in them;
+- how often that was away for at most 12 pictures and then came back. Our own code left it out then;
+- how many swaps came without a new picture. A driver may show any old picture then;
+- how often the loader looked at a small piece of the last text right before the swap, and how often the text was gone. It was drawn then, but something painted over it. The loader looks once in five seconds, because reading from the screen makes the graphics card wait.
+
+If a player sees flickering and all of these are 0, the pictures leave the game whole, and the fault lies behind the swap: driver, overlay or display. The rate comes from `GetDeviceCaps`. With two displays of different rates it can be the rate of the other one.
 
 ## Other players
 

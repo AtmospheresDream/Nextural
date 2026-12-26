@@ -14,7 +14,7 @@ Needs `gcc` and `g++` with `-m32` support, the SDL2 and OpenGL headers (on Debia
 tools/play /path/to/game-folder
 ```
 
-That checks for the 32-bit libraries, builds Foehn if needed and starts the game on your desktop with your normal graphics driver, sound and the game's own settings. If a library is missing it names the package for Debian, Arch and Fedora. The game's messages go to `~/.local/state/foehn/last.log`, with a `?` for every control character, and if the game stops with an error the end of that file is printed.
+That checks for the 32-bit libraries, builds Foehn if needed and starts the game on your desktop with your normal graphics driver, sound and the game's own settings. If a library is missing it names the package for Debian, Arch and Fedora. The game's messages go to `~/.local/state/foehn/last.log`, with a `?` for every control character. The last 1 MiB of each of the nine starts before is kept beside it as `last-<date>-<time>Z.log` (UTC). If the game stops with an error the end of that file is printed.
 
 To run the program directly:
 

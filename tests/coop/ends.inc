@@ -8,30 +8,32 @@ typedef struct {
 
 static void stand_at(vec to);
 static vec along(vec from, float yaw, float reach);
+static vec to_press(vec otherwise);
 static leg_plan legs[LEGS];
 static int leg_count, act_count;
 static struct {
     float at;
     char what[16], map[64];
     int did;
-} acts[LEGS];
+} acts[2 * LEGS];
 
 static void add_act(const char *value)
 {
-    if (act_count < LEGS && sscanf(value, "%f %15s %63s", &acts[act_count].at, acts[act_count].what, acts[act_count].map) > 1)
+    if (act_count < 2 * LEGS && sscanf(value, "%f %15s %63s", &acts[act_count].at, acts[act_count].what, acts[act_count].map) > 1)
         ++act_count;
 }
 
 static void do_act(const char *what, const char *map)
 {
     int *open = (int *)(uintptr_t)nx_addr_of("menu.open");
-    float *hp = player_field("ent.hp", 4);
+    float *hp = player_field("ent.hp", 4), yaw = 0;
+    vec to = {0};
     nx_log("ends: act %s %s", what, map);
     if (!strcmp(what, "menu"))
         *open = strcmp(map, "0") != 0;
     else if (!strcmp(what, "keys")) {
-        swap_import("DispatchMessageA", (nx_fn)game_dispatch);
-        swap_import("GetCursorPos", (nx_fn)game_cursor);
+        nx_swap_import("DispatchMessageA", (nx_fn)game_dispatch);
+        nx_swap_import("GetCursorPos", (nx_fn)game_cursor);
     } else if (!strcmp(what, "end"))
         *(int *)(uintptr_t)nx_addr_of("level.end") = atoi(map);
     else if (!strcmp(what, "leave"))
@@ -40,6 +42,15 @@ static void do_act(const char *what, const char *map)
         nx_menu_start(map, 2);
     else if (!strcmp(what, "die") && hp)
         *hp = 0;
+    else if (!strcmp(what, "keep"))
+        run.keep = (float)atoi(map);
+    else if (!strcmp(what, "use")) {
+        look_at(to_press(along(run.at, 0, 100)));
+        tap(USE);
+    } else if (!strcmp(what, "go") && sscanf(map, "%f,%f,%f,%f", &to.x, &to.y, &to.z, &yaw) == 4) {
+        stand_at(to);
+        look(yaw, 0);
+    }
     while (!strcmp(what, "wait") && nx_coop_patience(0) != atoi(map))
         nx_coop_patience(1);
 }
@@ -137,6 +148,7 @@ static void ends_frame(void)
         if (!strcmp(legs[i].map, nx.map))
             l = &legs[i];
     write_down(l);
+    coop_record_movers();
     do_acts(now);
     watch();
     if (strcmp(in, nx.map)) {

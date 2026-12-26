@@ -49,6 +49,8 @@ A pair needs about 65 seconds, all twelve about five minutes with three pairs at
 | `-o FILE` | write the tables into a file as well |
 | `-g 10` | film both windows side by side for 10 seconds, `film.mkv`, 10 pictures a second (`COOP_FPS`) |
 
+`COOP_FRAMES=999` runs both games with the video option Uncap, where the game draws several pictures for one step and in another order. Set `vblank_mode=0` with it, or the display of the test holds the game at 60 pictures a second. `run` names every game whose log says that names and texts were away for a moment (`screen:` in `loader.log`).
+
 Everything lands in `run/rigs/c-NAME/out/PART-CONDITION`: both records, both `loader.log`, what the games printed, and `wire.txt` with the bytes of every second. `COOP_LEAVE=1` keeps the two game folders, for example to read the `log.txt` of a mod. For one pair in full sentences:
 
 ```sh
@@ -109,9 +111,9 @@ COOP_JOIN_PLAN=$'leg = ember_station__ember_a 6 2 202 0 -5450 0' \
 | Line | |
 | --- | --- |
 | `leg = MAP AFTER FIRE X Y Z YAW` | up to 8, one for each map. AFTER seconds after the start of the map the robot is put at the place and presses use once a second until the level ends. 0 leaves him where he is. FIRE seconds after the end he begins to press fire, 0 for never |
-| `act = SECOND WHAT` | up to 8, counted from the first step in a map. `menu` opens the pause menu, `menu 0` closes it, `leave` leaves the session, `start MAP` begins a new game there, `die` takes all health, `wait N` changes the setting **Exit waits**, `end N` writes N into `level.end`, `keys` gives keyboard and mouse back to the game, which a test run otherwise takes away |
+| `act = SECOND WHAT` | up to 16, counted from the first step in a map. `menu` opens the pause menu, `menu 0` closes it, `leave` leaves the session, `start MAP` begins a new game there, `die` takes all health, `keep 200` holds it at 200, `go X,Y,Z,YAW` puts the robot at a place, `use` presses use at the nearest lever, `wait N` changes the setting **Exit waits**, `end N` writes N into `level.end`, `keys` gives keyboard and mouse back to the game, which a test run otherwise takes away |
 
-Each game writes a line `ends:` into its `loader.log` whenever the map, `level.end`, `game.state`, the menu or life and death change, with the time in seconds. Both use the same clock, so the difference of two lines is what one player waits for the other.
+The movements of doors and lifts are in `host-movers.txt` and `join-movers.txt`, as for a tour. Each game writes a line `ends:` into its `loader.log` whenever the map, `level.end`, `game.state`, the menu or life and death change, with the time in seconds. Both use the same clock, so the difference of two lines is what one player waits for the other.
 
 ## Seven players on a stage
 

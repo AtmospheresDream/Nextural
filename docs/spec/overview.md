@@ -50,7 +50,7 @@ The loader starts one thread of its own: during a multiplayer session a reader e
 
 The game calls `steamStart` of the starter on its main thread, early in start-up and outside the loader lock. The starter loads the loader and calls its `steamStart`. The loader then runs these steps in order.
 
-1. Open `mods/loader.log` (create `mods/` if needed). Log the Nextural version. Where a folder with files in it or a link has that name, take `loader-2.log`, up to `loader-4.log`. If the folder cannot be written or all four names are taken, go on in **menu-only mode** with a message (saves-and-menu.md "Safe mode").
+1. Open `mods/loader.log` (create `mods/` if needed). A plain `loader.log` that is already there is renamed to `loader-YYYYMMDD-HHMMSSZ.log` after its last write time (UTC), and only the nine newest of these stay. Links and folders are neither renamed, counted nor deleted. Log the Nextural version. Where a folder with files in it or a link has that name, take `loader-2.log`, up to `loader-4.log`. If the folder cannot be written or all four names are taken, go on in **menu-only mode** with a message (saves-and-menu.md "Safe mode").
 2. Read the command line. If it contains `-nomods`: **vanilla mode**.
 3. Hash the game executable with SHA-256 and look it up in the built-in address tables. No match: vanilla mode, with a log line naming the hash.
 4. Verify every entry of the build's address table (hook-points.md "Verification"). If the menu hooks fail: vanilla mode.

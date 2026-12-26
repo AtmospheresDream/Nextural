@@ -8,7 +8,7 @@ What to do when somebody asks for a kind of map, such as a tiny course against t
 
 | Words in the wish | What they mean here (opinion) |
 | --- | --- |
-| tiny | One to four rooms, under a minute. No key, no secret needed |
+| tiny | One to four rooms. No key, no secret needed |
 | small, short | About eight rooms, with a quarter of the enemies of a stock level |
 | a level | Fifteen rooms or more, [22](numbers.md#route) seconds of walking on the shortest way, [145](numbers.md#enemies) enemies |
 | half as long as a stock level | Half the `route_seconds` that `describe_map` gives for it, and half its enemies or fewer |
