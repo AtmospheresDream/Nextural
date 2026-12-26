@@ -1,6 +1,6 @@
 # Outskirts
 
-One timed course for Zortch, along the outside of a power station at a canyon wall. You need [Nextural](https://github.com/AtmospheresDream/Nextural) 1.0.0 or newer and your own copy of the game.
+One timed course for Zortch, along the outside of a power station at a canyon wall. You need [Nextural](https://github.com/AtmospheresDream/Nextural) 1.0.2 or newer and your own copy of the game.
 
 ## Install
 

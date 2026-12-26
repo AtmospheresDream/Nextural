@@ -48,7 +48,7 @@ scan_archives() {
 	rm -rf "$TMP/game"
 	[ "$(wc -l < "$TMP/hashes")" -gt 2000 ] || fail "too few files of the game to compare with"
 
-	(cd "$ROOT" && git ls-files docs/sdk docs/spec docs/design examples sdk tools/old README.md SECURITY.md LICENSE.md THIRD_PARTY_LICENSES.md VERSION ':!examples/outposts') > "$TMP/shared"
+	(cd "$ROOT" && git ls-files docs/sdk docs/spec docs/design examples sdk tools/old README.md SECURITY.md LICENSE.md THIRD_PARTY_LICENSES.md VERSION ':!examples/outposts' ':!examples/outskirts') > "$TMP/shared"
 	for kind in windows linux outposts ember; do
 		a=nextural-$V-$kind
 		case $kind in

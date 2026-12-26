@@ -1,3 +1,5 @@
+e31fb8cee3bf56248edc02c4994ca6ca198719f2ffa11a10837b1b558253c0f5  examples/outskirts/mapskin/outskirts_edge.png
+072442a11e143cedacad33041d28a64e8c825221b95cee105cbc17b159069376  examples/outskirts/mapskin/outskirts_magma.png
 8418b4b9eea93185fd75445724c87eec5eed15fc1b27ede9afe99ac4d5fdfb3f  rust/src/get/testdata/words.deflate
 d06913fab1cc9969073e13d063f875c78fd2dcafe73001ac96fe3ebae931ef10  tests/get/data/new.zip
 cc76a03a76ee67c4f44bc4e4358952dcb7b10eca1a2acd9e1d44301106cc0c23  tests/get/data/old.zip
