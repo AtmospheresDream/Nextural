@@ -265,10 +265,13 @@ void nx_campaign_map(const char *name)
     }
 }
 
+static int carried;
+
 static void end_level(const char *reason)
 {
     if (!nx.ctx->in_level)
         return;
+    carried = !strcmp(reason, "exit") || !strcmp(reason, "death");
     nx.ctx->in_level = 0;
     nx_event(NX_EV_MAP_END, reason, 0, 0);
     nx_store_live(0);
@@ -357,12 +360,15 @@ static void loaded_map(void)
     if (nx_main_thread()) {
         ++nx.map_generation;
         nx_log("map.load_end map=%s", nx.map);
-        if (title_scene(nx.map))
+        if (title_scene(nx.map)) {
+            carried = 0;
             return;
+        }
         set_title(SIZE_MAX);
         nx_engine_frame(nx.ctx, 1);
         nx.ctx->in_level = 1;
-        nx_session_map();
+        nx_session_map(!carried && restoring < 0);
+        carried = 0;
         if (restoring >= 0)
             nx_slot_stores(restoring);
         restoring = -1;
@@ -380,29 +386,44 @@ int nx_campaign_branch(int mod, const char *name)
                                 orig_choose && nx_hook_ok("map.name") && nx_hook_ok("game.state"));
 }
 
-static void choose_next(void)
+static void go_on(const char *next)
 {
-    const char *next;
     char chosen[sizeof nx.map];
     uint32_t args[7];
     void *map = (void *)(uintptr_t)nx_addr_of("map.name");
     int *state = (int *)(uintptr_t)nx_addr_of("game.state");
-    if (nx_main_thread()) {
-        if (nx_session_waits())
-            return;
-        end_level("exit");
-    }
+    end_level("exit");
     orig_choose();
-    if (!nx_main_thread() || !map || !state || (*state != -3 && *state != -25))
+    if (!map || !state || (*state != -3 && *state != -25))
         return;
-    next = nx_registry_next_override(nx.registry);
+    if (!next)
+        next = nx_registry_next(nx.registry);
     if (next && !nx_gstr_make(args, next, (uint32_t)strlen(next))) {
         nx_gstr_free(map);
         memcpy(map, args, sizeof args);
         *state = !strcmp(next, "ending") ? -25 : -3;
     }
-    if (nx_gstr_read(map, chosen, sizeof chosen) >= 0)
+    if (nx_gstr_read(map, chosen, sizeof chosen) >= 0) {
         nx_log("map.choose_next map=%s state=%d", chosen, *state);
+        carried = *state == -3;
+        nx_session_next(chosen);
+    }
+}
+
+void nx_campaign_next(const char *map)
+{
+    int *open = (int *)(uintptr_t)nx_addr_of("menu.open"), *page = (int *)(uintptr_t)nx_addr_of("menu.page");
+    if (open && page)
+        *open = *page = 0;
+    go_on(map);
+}
+
+static void choose_next(void)
+{
+    if (!nx_main_thread())
+        orig_choose();
+    else if (nx_coop_goes_on())
+        go_on(NULL);
 }
 
 static void observe_state(nx_ctx *ctx, int tick)

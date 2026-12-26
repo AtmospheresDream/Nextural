@@ -3,7 +3,7 @@
 
 enum { SAY_MS = 12000, LIST = 11, NAME = 140, NEWS = 11, NEWS_WIDTH = 376, WORD = 260 };
 static const float LIST_TOP = 0.26f, LIST_STEP = 0.034f, NEWS_END = 0.86f, NEWS_STEP = 0.0345f;
-enum { LOW = 50, FULL = 200, CHECKS = 3 };
+enum { LOW = 50, FULL = 200, CHECKS = 3, EPISODE_OVER = -50 };
 static const uint32_t NEWS_COLOUR = 0xffd070ff, PLATE = 0x0000008c, TROUGH = 0x000000a0;
 static const float SMALL = 9.5f, LARGE = 15.5f, CROWDED = 12.5f, NAME_TALL = 21, OVER_HEAD = 8, POINTER = 12, METRE = 100;
 static const float HIGHEST = 118, LOWEST = 372, FAINT = 0.38f;
@@ -132,6 +132,37 @@ static void say_news(void)
     float tall = 480 * NEWS_STEP * (float)n;
     if (n)
         take((coop_box){(width - NEWS_WIDTH) / 2 - 8, 480 * NEWS_END - tall - 2, NEWS_WIDTH + 16, tall + 4});
+}
+
+static void say_exit(void)
+{
+    char line[2 * NX_NET_PEER_NAME_MAX + 80];
+    float size = 0.03f * 480, y = 0.255f * 480;
+    if (nx_coop_exit_line(line, sizeof line))
+        coop_say(0.5f, 0.955f, 0.025f, NEWS_COLOUR, NX_GAME_ALIGN_CENTER, line);
+    else if (*line) {
+        float w = (float)nx_text_width(line, strlen(line), (int)lroundf(size));
+        coop_box b = {(width - w) / 2 - 8, y - 4, w + 16, 1.42f * size + 8};
+        block(b.x, b.y, b.w, b.h, PLATE);
+        write_at(b.x + 8, y, size, NEWS_COLOUR, line);
+        take(b);
+    }
+}
+
+static void say_ending(int joined)
+{
+    const int32_t *game = nx_engine_gd_global(nx_addr_of("game.state"), sizeof *game, 0);
+    char line[NX_NET_PEER_NAME_MAX + 64];
+    if (!game || *game != EPISODE_OVER || !nx_registry_active_mod(nx.registry))
+        return;
+    coop_say(0.5f, 0.86f, 0.033f, 0xffffffff, NX_GAME_ALIGN_CENTER, "Press Escape for the main menu");
+    if (!joined)
+        return;
+    char who[NX_NET_PEER_NAME_MAX + 1];
+    snprintf(who, sizeof who, "%s", coop_name_of(NX_NET_HOST_ID));
+    nx_text_cut(who, 12, 200);
+    snprintf(line, sizeof line, "When %s starts another map, you come along.", who);
+    coop_say(0.5f, 0.92f, 0.025f, NEWS_COLOUR, NX_GAME_ALIGN_CENTER, line);
 }
 
 static void arrow(float x, float y, float size, int side, uint32_t rgba)
@@ -385,7 +416,6 @@ void nx_coop_draw(void)
 {
     nx_actor a;
     int state = nx_net_state_get(coop.net);
-    char line[96];
 #ifdef NX_COOP_RECORD
     coop_record();
 #endif
@@ -394,10 +424,10 @@ void nx_coop_draw(void)
     take_text_of_mods();
     if (nx.api.ui_text && nx.ctx->in_level)
         say_news();
-    if (coop.wire >= 0 && nx.api.ui_text && coop.level_end && state == NX_NET_JOINED && nx_coop_follows()) {
-        snprintf(line, sizeof line, "The next map starts when %s presses fire.", coop_name_of(NX_NET_HOST_ID));
-        coop_say(0.5f, 0.94f, 0.025f, NEWS_COLOUR, NX_GAME_ALIGN_CENTER, line);
-    }
+    if (nx.api.ui_text)
+        say_ending(state == NX_NET_JOINED);
+    if (coop.wire >= 0 && nx.api.ui_text && (state == NX_NET_HOSTING || state == NX_NET_JOINED))
+        say_exit();
     if (coop.wire < 0 || !nx.api.ui_text || !nx.ctx->in_level || (state != NX_NET_HOSTING && state != NX_NET_JOINED) ||
         !coop_local_player(&a))
         return;

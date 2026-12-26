@@ -150,7 +150,7 @@ A malformed packet is dropped. Each drop after step 5 counts against the peer as
 
 ### Handshake
 
-1. **HELLO** (client to host), session id 0. Send the handshake version (u8, currently 5), a 16-byte client nonce and padding to at least 512 bytes per datagram. The packet header version is 1. A host rejects an incompatible handshake version with `version`.
+1. **HELLO** (client to host), session id 0. Send the handshake version (u8, currently 6), a 16-byte client nonce and padding to at least 512 bytes per datagram. The packet header version is 1. A host rejects an incompatible handshake version with `version`.
 2. **CHALLENGE** (host to client). Send the client nonce, the session id (u32 LE), a 16-byte cookie, the host's SteamID64 (u64 LE, zero when Steam is unavailable) and the public key of the host for this session (32 bytes). The host truncates `HMAC-SHA256(cookie key, client address, client port, time slot)` to 16 bytes. The cookie key is random per session. The host accepts the current and previous 10-second slots. A CHALLENGE is 104 bytes including header and tag. The client ignores one with another nonce. Only the HELLO rate limiter keeps per-source state before JOIN.
 3. **JOIN** (client to host). Send the cookie, client nonce, the public key of the client for this session (32 bytes), player name (u8 length and up to 24 bytes), game build hash, mod-set hash and net-schema hash (32 bytes each). Append the claimed SteamID64 (u64 LE), ticket length (u16 LE) and that many ticket bytes. A client with Steam requests a ticket bound to the SteamID64 in CHALLENGE and reuses it for retries. If either side lacks Steam or ticket acquisition fails, send zero for both identity and length. The ticket cap is **730 bytes**. Then u8 `has` and, if it is 1, a signed statement of 110 bytes about the player’s nextural.dev account ([online.md](online.md)) and a signature of 64 bytes, made with the client's key pair over `"nextural seat 1\n"`, the public key of the host, the client nonce and the cookie. The statement names the client's public key, so only the game that asked for it can sign, and what it signs is good for this host and this cookie alone. With the longest name, JOIN uses at most 1,100 payload bytes and 1,128 datagram bytes.
 4. **WELCOME** (host to client): the client nonce, the 16-byte host salt, the peer id, the peer list, the current map name, the map epoch, the session seed, then a snapshot. Or **REJECT** with a reason: `full`, `build`, `mods`, `schema`, `version`, `banned`, `busy`, `signed`. `signed` comes after the check of the cookie when the host lets in signed-in players only and the statement is missing or wrong. With `mods`, up to 900 bytes of text follow, one line `<id> <version>` per enabled mod of the host. The client uses them only to name the differences on screen. The host tells its player who was refused and why, at most every 5 seconds and never for a banned player.
@@ -202,11 +202,15 @@ System records (kind 5) carry map changes, seeds, peer list updates and the stat
 
 ### Map changes
 
-The host's map decides everyone's map. When the host loads a map, it increments the map epoch, sends the map name and new seed in a reliable system record, and clients load that map through the game's map-load call (hook-points.md `map.load_named`). The name must be a base map or a map of the shared mod set; anything else ends the session on the client. The client's BYE then carries the reason `map`. The host hands it to its own scripts and names the cause on screen, and tells the other players only that this one left.
+The host's map decides everyone's map. The host announces a map by a new map epoch and a reliable system record with the map name and the new seed, and clients load that map through the game's map-load call (hook-points.md `map.load_named`). After the end of a level he announces the next map as soon as it is chosen, before his own game fades and loads, so all games load at the same time. In every other case, such as a new game, a loaded save or a restart, he announces the map when his game loads it. A map that was announced when it was chosen is not announced a second time.
+
+A client whose level has ended goes on to the announced map through the game's own `map.choose_next`, as the host does, and keeps weapons and ammunition. After the last map of a campaign the announced name is `ending`. It is no map: the client shows the end screen and stays in the session until the host starts another map.
+
+ The name must be a base map or a map of the shared mod set; anything else ends the session on the client. The client's BYE then carries the reason `map`. The host hands it to its own scripts and names the cause on screen, and tells the other players only that this one left.
 
 A floor of an endless campaign is made by each player's own loader, and another version of Nextural may make another floor from the same seed and number. Its name therefore travels with a mark, `.` and the version of Nextural, for example `bottomless__89abcdef_12.1.0.1`. A client follows only if the mark is, byte for byte, that of its own version. It takes the mark off before it uses the name and never shows it. Version 1.0.0 sends no mark and does not know a name with one, so the session ends on whichever side is the client. The mark is not a hash of the floor, because the last digits of a texture position differ between the maths libraries of two systems. All other maps travel without a mark, so different versions still play them together.
 
-The low three bits of the map seed carry the host's difficulty, 0 to 5 or 7. The value 6 means unknown, and the joiner then keeps its own. A joiner on the title screen, or one whose running difficulty differs, enters the map through the game's own `episode.start` with that difficulty. That call ends the title demo, which would otherwise go on steering the player. A joiner already in a map at the same difficulty gets the new map name and `game.state` -3, as in a normal level change.
+The low three bits of the map seed carry the host's difficulty, 0 to 5 or 7. The value 6 means unknown, and the joiner then keeps its own. A joiner on the title screen, or one whose running difficulty differs, enters the map through the game's own `episode.start` with that difficulty. That call ends the title demo, which would otherwise go on steering the player. Bit 3 of the seed says that the host began a new game. The joiner then enters the map through `episode.start` too, so nobody brings weapons from the game before. A joiner already in a map at the same difficulty gets the new map name and `game.state` -3, as in a normal level change.
 
 The game's level lookup returns 0 both for a name it does not know and for the first level in its list. The loader therefore accepts the first level, `e1m1`, by exact name (`NX_FIRST_MAP`). Every other base map still needs a positive index.
 
@@ -225,9 +229,32 @@ The game's level lookup returns 0 both for a name it does not know and for the f
 | `hit` | client | reliable | One `blob`: damage that the client did to monsters |
 | `touch` | host | reliable | One `blob`: damage and pushes that a monster in the host's game gave to the body of this client |
 | `heard` | client, at most every second step | unreliable | Which `beasts` arrived: `u16` number of the newest one, `u32` with one bit for each of the 32 before it, `u8` round |
-| `use` | everyone | reliable | Kind and start position of a switch, trigger box or key |
-| `ride` | everyone | unreliable | Path frame and direction of the lift the sender stands on, or of a key door or use door beside him |
-| `ended` | everyone | reliable | The level end was reached, with the way it ends. The first one counts, whoever sends it. The host shows and logs who it was, also when the level ended in his own game within 3 ticks after a joiner's `use`. A later end, or one by the death of a boss, has no name |
+| `use` | everyone | reliable | Kind and start position of a switch, trigger box or key, `u8` round, `u8` turn |
+| `ride` | everyone | unreliable | `f32` path frame, `u8` round and `u8` state of a lift, or of a key door or use door beside the sender. State: 1 stands still, 2 up or open, 4 held by somebody below it |
+| `ended` | everyone | reliable | `u8` how, `u8` round, `u8` seconds, `u8` who. The end of a level and the way to the next map, see [below](#the-end-of-a-level) |
+
+#### The end of a level
+
+`how` is the value of the game's `level.end`: 1 ends without a scene, 3 is the exit button with the fist and the glass, 5 the short fade of an exit zone. 0 stands for the way to the next map. Any other value is dropped, and so is an `ended` with another round or a `who` above 8.
+
+A player who reaches the exit does not end the level alone. The loader takes `level.end` back, the player goes on playing, and the others get the time that the host has set (**Exit waits** on the Multiplayer page: 0, 10, 20, 30 or 60 seconds, or without a limit; 10 at the start, kept in the host's `mods/exit_wait.txt`).
+
+| Sent by | Message | Meaning |
+|-|-|-|
+| client | `how`, 0 s, `who` = himself | I am at the exit |
+| client | `how`, 0 s, `who` = 0 | The world of my game ended the level, not a player |
+| host | `how`, seconds, `who` | This player was the first at the exit. The level ends after these seconds, 255 means that there is no limit |
+| host | `how`, 0 s, `who` | The level ends now. `who` was the first at the exit, 0 for an end by the world |
+| client | 0, 0 s, `who` = himself | I have pressed fire on the end screen |
+| host | 0, 10 s, `who` | This player is ready for the next map, which starts after 10 seconds |
+
+- The host decides. The level ends when every living player is at the exit or the time is over. Dead players and players who are still loading are not waited for. If the first one leaves the session, another one at the exit takes his place and the host says so. If there is none, the level goes on.
+- An end by the world, such as an `exitmap` that a dying boss or a script sets off, ends the level for all at once. An exit that a player set off by hand or by walking into it counts as his: the loader looks at who used a switch or trigger box in the 3 steps before.
+- Health that a player loses while he waits at the exit comes back in the next step. Only a blow that takes all of it at once still kills him.
+- Only a player who used the exit button within the last second sees the fist and the glass. Everybody else gets the short fade. The game stands still behind an open menu, so the loader closes the menu when the level ends.
+- On the end screen the next map starts when all have pressed fire, or 10 seconds after the first one did. With **Exit ends at once** it starts with the first one. The host's game then chooses the map.
+- When the session breaks off while a player waits at the exit, his level ends for him alone.
+- A player who comes late gets the message with the time that is left.
 
 #### The `people` message
 
@@ -237,15 +264,21 @@ Little endian. `u16` time of the sender in milliseconds, `u8` number of entries,
 |-|-|-|
 | 0 | u8 | peer id, 1 to 8 |
 | 1 | u8 | age of this state at the time of the message, in steps of 4 ms. 0 for the own one |
-| 2 | u16 | 1 in the map, 2 alive, 4 paused, 8 at the exit, 16 crouched, 32 in the air, 64 aiming, 128 kicking, 256 in the menu, 512 no answer |
+| 2 | u16 | 1 in the map, 2 alive, 4 paused, 8 at the exit, 16 crouched, 32 in the air, 64 aiming, 128 kicking, 256 in the menu, 512 no answer, 1,024 stands on something that moves, 2,048 is pressing something |
 | 4 | u8 | map load counter, 0 to 31 |
 | 5 | 3 × f32 | the feet, 128 units higher. Only with bit 1, as everything below. Finite and within 1,000,000, else the rest of the message is dropped |
 | 17 | u16 | heading, 65,536 to the turn |
 | 19 | i8 | up and down, in steps of 0.0125 |
 | 20 | u8 | low half: number of the weapon in the hand. High half: counts the hits he took, so that a hit is seen even when a message is lost |
 | 21 | u16 | health, at most 9,999 |
+| 23 | u16 | only with bit 1,024: which lift or moving piece, 16 bits of a hash of its kind and start position |
+| 25 | 3 × i16 | only with bit 1,024: his place seen from that piece, in steps of 1/8 unit |
 
-An entry has 5 bytes without a map and 23 in it, so eight players are at most 187 bytes.
+An entry has 5 bytes without a map, 23 in it and 31 on something that moves, so eight players are at most 251 bytes.
+
+A player on a lift is drawn on the receiver's own copy of that lift, at the place the last two fields give. The copies in two games are never at the same height in the same moment, so a body at the height from offset 5 would sink into the platform or float above it. When he steps on or off, the body glides from one way of counting to the other within about ten steps.
+
+Bit 2,048 is set for 400 ms after a player used a switch or a door. The others see him put the weapon away, step up to it and reach out. The scene of the exit button, the fist and the breaking glass, comes from the value 3 in `level.end` and is only for the player who pressed: the loader never writes 3 into another game.
 
 Behind the players come the shots of their guns: `u8` number, then the entries. Every shot is in two messages, because a message can be lost. The host passes the shots of a client on in the same way. What does not fit into 1,000 bytes waits for the next message.
 
@@ -296,13 +329,15 @@ Rules on receive:
 - A `beasts` that came twice is dropped. One that was overtaken still counts for the monsters of which nothing newer is known. An act that was already done is not done again.
 - Of all this a client can only send `hit` and `heard`. The host takes hits from everyone who is in its session and in this round, also from a player of whom it has heard nothing for some seconds, because `hit` is reliable and arrives after a break. It drops one when the number of the monster is not in use, was used again since, or the monster is dead, and the log counts these as refused. `heard` changes only what the sender himself is told. The damage then goes through the game's own routine, with the body of that client as the one who did it, so armour, weak spots, pain and death are decided by the host's game.
 - Shots are only a picture, and a picture must not stop the game of another player. A shot of a player that is slower than half the slowest one of its gun is dropped. Each player has a budget for shots, all players together have one three times as large, and the monsters have one of their own. A shot above the budget is neither shown nor passed on by the host. When too many shots are alive, the oldest are removed. The numbers are in `src/loader/README.md`, and honest play stays below them.
-- A `use` must name a kind from a fixed list and match an object of the receiver's own map within 8 units of its start position. The host checks this before it passes the use on or remembers it, and uses the start position of its own object from then on. The host takes 24 per sender per second, and at most 24 of one sender wait at a time. A client takes up to 192 from its host, which has already limited them. One runs per step. The sender may stand anywhere: he reports his own position, so a check of the distance would stop no cheater, but would drop the uses of a player whose last position was lost.
+- A `use` must name a kind from a fixed list and match an object of the receiver's own map within 8 units of its start position. The host checks this before it passes the use on or remembers it, and uses the start position of its own object from then on. The host takes 24 per sender per second, and at most 24 of one sender wait at a time. A client takes up to 192 from its host, which has already limited them. One runs per step. `turn` counts how often this object was used before in this round, as the sender knows it, modulo 128. When the receiver has counted further already, two players pressed at the same moment: that is one press, it is not carried out again and not passed on, so a door does not open and close at once. The count of the receiver becomes that of the sender plus one. Trigger boxes and keys have no count. When the host repeats a use for somebody who comes late, `turn` is his own count plus 128, and the use is always carried out. The sender may stand anywhere: he reports his own position, so a check of the distance would stop no cheater, but would drop the uses of a player whose last position was lost.
 - What the host passes on for a joiner never takes the share of its own messages. It passes a `use` or `ride` on to a player only while at least half of that player's allowance (limits.md, "Outbound per mod per peer") is free, and one per cent more for each one that the same sender has had passed on in this second, up to 90 %. So the rest goes to the quieter senders first. A remembered `use` waits and is sent later; a repeating trigger box or a `ride` is left out.
 - Waiting uses are carried out and passed on in turn, one of each sender, and the uses of one sender stay in their order. So a sender with many uses delays only his own. What happened before a player came is a turn of its own.
-- `ended` is sent again in the next frame if there was no room for it.
+- `ended` is sent again in the next frame if there was no room for it. The host uses the sender of an `ended` as the player at the exit, whatever `who` says.
 - The host remembers up to 1,024 uses of the round and which player has heard which, and repeats them to a player who joins late or restarts. Repeating trigger boxes are left out. It keeps at most 4 uses of one object, and at most 2 once the list is half full. When there is one more, two are dropped, and each player still hears an even or an odd number in all as before, so a switch with two positions ends up in the right one for everybody. Uses beyond 1,024 go only to the players who are there.
 - The kinds for `use` are `xSwitch`, `xSwitchUse`, `xActivator`, `xNumPad`, `xLiftCall`, `xTargButton`, `xPathButton`, `xPathUse`, `xDoorUse`, `xDoorUseStay`, `xTrig` and `xTrigMulti`, and for keys `xItem`, `xWalkItem`, `xFixedItem` and `xKeyCard`. These are the names the running game gives its objects. `world.find("*")` shows them to any script.
-- A `ride` moves only a lift, key door or use door that exists at that place in the receiver's own map. The host passes on only such a `ride`, and at most 12 a second for each sender. A door that follows another player's game is not reported back until it has closed, unless its own player opens it again. Otherwise two players beside one door would keep opening it for each other.
+- A lift (`xVator`) moves as the host's copy does. The host counts everybody who stands on it, the clients by bit 1,024 of `people`: it starts for a client as for the host himself, 12 steps after he stepped on it, and stays at the top while anybody is on it. While it is away from its place at the bottom, and one second longer, the host sends its `ride` ten times a second. The client's lift runs by itself and only leans towards the host's: up to 6 frames of difference stay, above that it runs at most a quarter faster or slower while its player stands on it, and three quarters otherwise. It is set to the place at once only when it is more than 30 frames off and nobody of this game is on or below it.
+- When a lift comes down on a client, his own copy stops as in the single game. He sends `ride` with state 4, and the host holds his lift at that height, never above the highest place it was at, until a third of a second has passed without another one.
+- A `ride` for a door moves only a key door or use door that exists at that place in the receiver's own map. The host passes on only such a `ride`, and at most 12 a second for each sender. A door that is up to 24 frames off takes steps of 6 frames, so that it does not jump. A door that follows another player's game is not reported back until it has closed, unless its own player opens it again. Otherwise two players beside one door would keep opening it for each other.
 
 A client's game does not think for a monster. It holds each one still and shows what the host said, about 100 ms in the past, so that late and lost messages do not show. Nothing in the client's game can hurt, kill or wake it: his own hits go to the host, and he sees blood and pain at once. The shots of a monster start in every game at the same place in the same direction and hurt only the player of that game. What touches the body of a client in the host's game, a bite or an explosion, reaches him as `touch`. The body of another player stands in the place of an `xFemBrute` that is kept asleep, cannot be hit and is moved every step.
 

@@ -14,7 +14,7 @@ NAME=c-measure JOBS=3 LONG=50 SHOTS=0 KEEP=200 DIE=0 HOSTDIE=0 LATE=0 SIZE=640x4
 usage() {
 	cat >&2 <<-END
 	usage: run [-n name] [-j pairs at a time] [-t seconds of fight] [-s pictures] [-d second at which the guest dies] [-e second at which the host dies] [-l seconds the guest comes later] [-w window, 640x480] [-f: on pictures the two face each other and fire] [-g seconds of film] [-b breaks of the line, second:ms,...] [-k: the host kills all monsters in the first break] [-o file for the tables] [part-condition ...]
-	parts: ember floor horde boss zoo hall; conditions: near (0 ms) far (60 ms) bad (250 ms, 5 percent lost)
+	parts: ember floor horde boss zoo hall press start way; conditions: near (0 ms) far (60 ms) bad (250 ms, 5 percent lost)
 	no selection means every part but zoo and hall under every condition
 	END
 	exit 2
@@ -41,7 +41,7 @@ shift $((OPTIND - 1))
 [[ $NAME =~ ^c-[a-z0-9-]+$ ]] && [[ $SIZE =~ ^[0-9]+x[0-9]+$ ]] && [[ $BREAKS =~ ^([0-9.]+:[0-9]+,?)*$ ]] || usage
 RIG=$Z/run/rigs/$NAME
 [ $# -gt 0 ] || set -- {ember,floor,horde,boss}-{near,far,bad}
-for test; do [[ $test =~ ^(ember|floor|horde|boss|zoo|hall|start)-(near|far|bad)$ ]] || usage; done
+for test; do [[ $test =~ ^(ember|floor|horde|boss|zoo|hall|press|start|way)-(near|far|bad)$ ]] || usage; done
 unset SESSION_MANAGER DESKTOP_AUTOSTART_ID SteamAppId SteamGameId SteamOverlayGameId SteamEnv LD_PRELOAD WAYLAND_DISPLAY
 
 end() {
@@ -70,7 +70,9 @@ side() {
 	cp -al "$RIG/base" "$to" && mkdir -p "$to/save" "$to/mods" || return 1
 	cp "$WRAPPER" "$to/wsteam_orig.dll" && cp "$LOADER" "$to/wsteam.dll" || return 1
 	printf 'SETWINPOS 0 0\nSETSCREEN %d %d 0\nSETMUTE 1\nVSYNC 0\nSETFRAMEMODE 1\n' ${SIZE/x/ } > "$to/settings.conf"
+	[ "${PART:-}" != way ] || { cp -a "$COOP_MOD" "$to/mods/" && mod=way; }
 	case $mod in
+	way) mod=$(basename "$COOP_MOD") ;;
 	ember_station) unzip -q "$EMBER" -d "$to/mods" ;;
 	bottomless | horde_coop) cp -a "$ROOT/examples/$mod" "$to/mods/" ;;
 	coop_hall)
@@ -96,12 +98,13 @@ film() {
 
 pair() {
 	local test=$1 part=${1%-*} line=${1#*-} out=$RIG/out/$1 slot mod map skill=2 delay=0 jitter=0 loss=0 i n code
-	PLACE= HOST= JOIN= WIRE= XH= XJ=
+	PLACE= PART= HOST= JOIN= WIRE= XH= XJ=
 	case $part in
 	ember) mod=ember_station map=ember_station__ember_a ;;
 	floor) mod=bottomless map=bottomless__00000005_${COOP_FLOOR:-8} ;;
-	horde | zoo | hall) mod=coop_$part map=coop_${part}__field ;;
+	horde | zoo | hall | press) mod=coop_$part map=coop_${part}__field ;;
 	start) mod=horde_coop map=e1m1 ;;
+	way) mod=$(basename "$COOP_MOD") map=$COOP_MAP PART=way ;;
 	boss) mod=ember_station map=ember_station__ember_boss PLACE=$'place = 500 80 -2300\n' ;;
 	esac
 	case $line in
@@ -156,6 +159,7 @@ pair() {
 	for i in host join; do
 		mv "$RIG/$test-$i/mods/coop_record.bin" "$out/$i.bin" 2>/dev/null || echo "$test: no record of the $i"
 		cp "$RIG/$test-$i/mods/loader.log" "$out/$i-loader.log" 2>/dev/null
+		cp "$RIG/$test-$i/mods/coop_movers.txt" "$out/$i-movers.txt" 2>/dev/null
 		for ((n = 1; n <= SHOTS; n++)); do
 			[ ! -f "$RIG/$test-$i/mods/test_shot_$n.bmp" ] || convert "$RIG/$test-$i/mods/test_shot_$n.bmp" "$out/$i-$n.png"
 		done

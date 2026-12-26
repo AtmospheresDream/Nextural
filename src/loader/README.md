@@ -32,7 +32,9 @@ The loader builds for i686-w64-mingw32 with C99 and an x86 call thunk. The DLL s
 | `mod_coop_people.c` | Co-op: the other players, what they send and where they are shown |
 | `mod_coop_shots.c` | Co-op: the shots of the other players' guns |
 | `mod_body.c`, `mod_body.h` | The body of a player that is not the own one: reads the own player's pose, and draws another one with his gun |
-| `mod_coop_doors.c` | Co-op: switches, keys, doors and lifts |
+| `mod_coop_doors.c` | Co-op: switches, keys and doors |
+| `mod_coop_lifts.c` | Co-op: lifts |
+| `mod_coop_exit.c` | Co-op: the end of a level, who waits for whom, and the way to the next map |
 | `mod_coop_text.c` | Co-op: names and texts on the screen. They keep clear of the game's own displays, see below |
 | `mod_coop_view.c`, `mod_coop_view.h` | Co-op: from a point in the world to a place on the screen, and places for boxes that must not cover each other |
 | `mod_coop_wire.c`, `mod_coop_wire.h` | Co-op: the list of messages |
@@ -137,6 +139,25 @@ The three of the model were found in the loaded `zortch3`: 33 bones and 201 pict
 The list of players, names and pointers also keep off the text of mods. While the mods draw, `ui_text` reports the place of every line through `nx_ui_text_seen`, and `take_text_of_mods` adds the first 32 of them to the places that are taken. Rectangles and pictures of mods are not avoided.
 
 `make test-loader-edges` compares the arithmetic with a camera of its own at 36 views, and walks eight players around the whole sphere.
+
+## Buttons and lifts in co-op
+
+**Whose scene.** The game shows no scene for a lever, a use door or a key door. Only the exit button has one: the use routine writes 3 into `level.end`, and the game then takes the weapon away, turns the view to the button and draws the fist and the glass. `repeat_uses` therefore looks at `level.end` around `nx_engine_use`, takes a new value out again and gives it to `coop_exit` together with the number of the player who pressed. For everybody else the level ends with 5, the short fade of an exit zone.
+
+**The exit.** `coop_exit_frame` in `mod_coop_exit.c` looks at `level.end` before every step and takes a new value back, so the player stays in the level until the host says that it ends (docs/spec/net.md, "The end of a level"). Only then `level.end` is written in all games, and from then on it stays at that value whatever the world does. `nx_coop_exit_line` makes the line that all of them read, also in the pause menu. On the end screen `map.choose_next` asks `nx_coop_goes_on` first. It answers 0 until all are ready, and then the game asks again.
+
+**The end of a campaign.** In state -50 the game shows "Custom episode complete!" and waits for Escape without a word about it. `say_ending` in `mod_coop_text.c` writes "Press Escape for the main menu" below it, alone and in co-op, only for a campaign of a mod. The game's own last episode shows pages with a button there, and a hint about Escape would make people skip them.
+
+**The partner at the button.** `nx_body` has a `press` from 0 to 1. While it is above 0 the gun is not drawn, the arms are held forward as for aiming, and the body stands up to 26 units further in front. `dress` runs it up in 6 steps and down in 12.
+
+**Lifts.** `mod_coop_lifts.c` keeps up to 32 lifts of a map. `lead` runs in the host's game, `follow` in the others, and `hold` keeps a lift at one height although the game goes on moving it. Seen in the running game:
+
+- A lift that is written from rest to moving starts at once when its frame is at least 1. With frame 0 it waits for the next think pass, up to 30 steps. Its own start under the player of this game waits in the same way (`lift.still` and `lift.up` set, frame 0), and what is written then is overwritten in the next step, so `follow` leaves that state alone.
+- At the top `lift.wait` counts down from 60 when the player of this game is not on it. Held at 59 the lift stays.
+- A frame above the last one of the path puts the lift at the origin of the map. So nothing is written above the highest frame at which the lift was seen at rest.
+- A lift that comes down on the player of this game stops by itself: its frame does not change any more while `lift.still` is 0. That is how a client notices it.
+
+`make test-loader-coop` runs both sides with a small model of the game's lift, late and lost messages included.
 
 ## Proxy
 

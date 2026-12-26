@@ -6,12 +6,6 @@ enum { STRAY = 1000 };
 coop_session coop = {.wire = -1};
 person people[NX_NET_PEERS_MAX + 1];
 static int arrived;
-static int32_t *finish;
-static struct {
-    char name[NX_NET_PEER_NAME_MAX + 1];
-    int id;
-    unsigned at;
-} presser;
 
 int nx_coop_define(nx_net *session, int slot)
 {
@@ -68,11 +62,13 @@ void nx_coop_round(void)
         people[i].body.gen = people[i].ready = 0;
     coop_beasts_reset();
     coop_doors_reset();
+    coop_lifts_reset();
     coop_shots_reset();
+    coop_exit_reset();
     ++coop.loads;
     coop.round = (coop.round + 1) & 255;
     coop.ready_at = 0;
-    coop.level_end = coop.moves = arrived = 0;
+    coop.moves = arrived = 0;
     if (coop.joined) {
         coop_share_loading();
         nx_net_flush(coop.net);
@@ -88,6 +84,7 @@ void nx_coop_left(int peer)
     coop_doors_left(peer);
     coop_charges_left(peer);
     coop_beasts_left(peer);
+    coop_exit_left(peer);
 }
 
 static void introduce(int id)
@@ -98,6 +95,8 @@ static void introduce(int id)
     if (!p->ready) {
         nx_net_value r[2] = {{.num = p->load}, {.num = coop.round}};
         p->ready = nx_net_send(coop.net, coop.wire, id, READY, r, 2);
+        if (p->ready)
+            coop_exit_introduce(id);
     } else
         coop_uses_introduce(id);
 }
@@ -117,22 +116,6 @@ static void catch_up(void)
 }
 
 void nx_coop_moves(int away) { coop.moves = away; }
-
-void coop_pressed(int id, const char *name)
-{
-    presser.id = finish && !*finish ? id : 0;
-    presser.at = coop.ticks;
-    strcpy(presser.name, name);
-}
-
-static void ended_by(int id, const char *name)
-{
-    presser.id = 0;
-    if (!nx_net_is_host(coop.net))
-        return;
-    nx_log("Player %d ended the level.", id);
-    coop_say_ended(name);
-}
 
 void nx_coop_message(int from, int msg, const nx_net_value *v, int n)
 {
@@ -157,11 +140,9 @@ void nx_coop_message(int from, int msg, const nx_net_value *v, int n)
     else if (msg == READY && !host && (unsigned)v[0].num == (coop.loads & 31)) {
         coop_enter_round((unsigned)v[1].num);
         coop.ready_at = coop.ticks ? coop.ticks : 1;
-    } else if (msg == ENDED && (unsigned)v[1].num == coop.round && finish && !*finish && coop.idle <= 20 &&
-               (people[from].flags & PRESENT) && (v[0].num == 1 || v[0].num == 3 || v[0].num == 5)) {
-        *finish = (int32_t)v[0].num;
-        ended_by(from, coop_name_of(from));
-    } else if (msg == USE && (host || from == NX_NET_HOST_ID))
+    } else if (msg == ENDED)
+        coop_hear_end(from, v);
+    else if (msg == USE && (host || from == NX_NET_HOST_ID))
         coop_hear_use(from, v);
     else if (msg == RIDE && (host || from == NX_NET_HOST_ID))
         coop_hear_ride(from, v);
@@ -181,10 +162,11 @@ void nx_coop_frame(nx_net *session, int tick, int same_map)
         coop.then = host || !coop.host.on ? 0 : coop_clock_show(&coop.host, coop.now);
     coop.net = session;
     same_map = same_map && nx.ctx->in_level;
-    finish = nx_engine_gd_global(nx_addr_of("level.end"), sizeof *finish, 1);
+    coop.finish = nx_engine_gd_global(nx_addr_of("level.end"), sizeof *coop.finish, 1);
     coop.idle = tick ? 0 : coop.idle < 1000 ? coop.idle + 1 : coop.idle;
     if (coop.wire < 0 || (state != NX_NET_HOSTING && state != NX_NET_JOINED)) {
         if (coop.joined) {
+            coop_exit_alone();
             for (int i = 1; i <= NX_NET_PEERS_MAX; ++i)
                 nx_coop_left(i);
             coop_beasts_release();
@@ -195,13 +177,8 @@ void nx_coop_frame(nx_net *session, int tick, int same_map)
         return;
     }
     coop.joined = 1;
-    if (same_map && finish && *finish != coop.level_end) {
-        if (*finish && presser.id && coop.ticks - presser.at < 3)
-            ended_by(presser.id, presser.name);
-        nx_net_value ending[2] = {{.num = *finish & 255}, {.num = coop.round}};
-        if (!*finish || nx_net_send(coop.net, coop.wire, host ? NX_NET_TO_ALL : NX_NET_HOST_ID, ENDED, ending, 2))
-            coop.level_end = *finish;
-    }
+    if (same_map)
+        coop_exit_frame(tick);
     coop_share_people(same_map);
     if (!tick || !same_map)
         return;
@@ -209,11 +186,14 @@ void nx_coop_frame(nx_net *session, int tick, int same_map)
     coop_show_people(same_map);
     coop_show_shots();
     coop_doors_frame();
+    coop_lifts_frame();
     size_t n = nx_engine_actors(known, coop.ticks % SLICES, SLICES, seen, NX_COUNT(seen));
     for (size_t i = 0; i < n; ++i) {
         nx_actor self;
         if (coop_door(seen[i].kind) && coop_local_player(&self) && coop_apart(self.pos, seen[i].start) < 320 * 320)
             coop_tell_ride(&seen[i]);
+        else if (!strcmp(seen[i].kind, LIFT))
+            coop_lift_seen(&seen[i]);
     }
     if (host) {
         coop_share_beasts();

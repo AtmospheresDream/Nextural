@@ -2,7 +2,8 @@
 #include "mod_body.h"
 
 enum { STANDS = 128, SHARE_MS = 32, SHARE_IDLE_MS = 100, RELAYED_MS = 40, FALLS = 24, FLASH = 7, MESSAGE = 1000 };
-enum { MOODS = AWAY | SILENT, TOLD = PRESENT | ALIVE | PAUSED | FINISHED | CROUCHED | IN_AIR | AIMING | KICKING };
+enum { MOODS = AWAY | SILENT, TOLD = PRESENT | ALIVE | PAUSED | FINISHED | CROUCHED | IN_AIR | AIMING | KICKING | RIDING | PRESSING };
+enum { PRESS_MS = 400, GLIDE_MOST = 200 };
 #define BODY "xFemBrute"
 #define FAST 90.0f
 static const float STANDING = 157, SITTING = 118, LYING = 34;
@@ -120,6 +121,7 @@ static void hear(const coop_told *t, double at)
         memcpy(p->shown, t->pos, sizeof p->shown);
     p->load = t->load;
     p->flags = t->flags & TOLD;
+    p->lift = t->lift;
     p->fell = !(t->flags & (ALIVE | FINISHED));
     p->hp = t->hp;
     p->heard = nx_net_now_ms();
@@ -167,7 +169,7 @@ static void tell_self(coop_told *t, int same_map)
         t->flags = AWAY;
     if (!same_map || !nx.ctx->in_level)
         return;
-    t->flags = PRESENT | (coop.level_end ? FINISHED : 0);
+    t->flags = PRESENT | (coop_at_exit() ? FINISHED : 0);
     if (!coop_local_player(&a) || !nx.api.ent_ori(nx.api.ctx, a.ent.index, look))
         return;
     const int32_t *step = nx_engine_gd_global(nx_addr_of("game.map_time"), 4, 0);
@@ -187,7 +189,15 @@ static void tell_self(coop_told *t, int same_map)
     t->hits = hits & 15;
     t->hp = (unsigned)fmin(9999, fmax(0, ceil(a.hp)));
     t->flags |= (a.hp > 0 ? ALIVE : 0) | (coop.idle > 20 ? PAUSED : 0) | (b.crouched ? CROUCHED : 0) |
-                (b.air ? IN_AIR : 0) | (b.aiming ? AIMING : 0) | (b.kicking ? KICKING : 0);
+                (b.air ? IN_AIR : 0) | (b.aiming ? AIMING : 0) | (b.kicking ? KICKING : 0) |
+                (coop.pressed_at && nx_net_now_ms() - coop.pressed_at < PRESS_MS ? PRESSING : 0);
+    nx_actor under;
+    if (!nx_engine_ridden(a.ent, &under) || !coop_carrier(under.kind))
+        return;
+    t->flags |= RIDING;
+    t->lift = coop_mark(under.kind, under.start) & 0xffff;
+    for (int i = 0; i < 3; ++i)
+        t->on[i] = t->pos[i] - under.pos[i];
 }
 
 void coop_share_people(int same_map)
@@ -249,7 +259,7 @@ double coop_show_time(int id)
     return nx_net_is_host(coop.net) ? people[id].then : id == NX_NET_HOST_ID ? coop.then : coop.then - RELAYED_MS;
 }
 
-static const coop_told *look_at(person *p, int id, float v[COOP_PARTS])
+static const coop_told *look_at(person *p, int id, float v[COOP_PARTS], float on[3])
 {
     if (nx_net_is_host(coop.net))
         p->then = coop_clock_show(&p->clock, coop.now);
@@ -259,7 +269,41 @@ static const coop_told *look_at(person *p, int id, float v[COOP_PARTS])
         return NULL;
     while (i > 0 && p->told_at[i] > then)
         --i;
-    return &p->told[i];
+    const coop_told *a = &p->told[i], *b = a + 1;
+    float share = i + 1 < p->ntold && b->flags & RIDING && a->lift == b->lift
+                      ? (float)fmax(0, (then - p->told_at[i]) / (p->told_at[i + 1] - p->told_at[i]))
+                      : 0;
+    for (int k = 0; k < 3; ++k)
+        on[k] = share > 0 ? a->on[k] + share * (b->on[k] - a->on[k]) : a->on[k];
+    return a;
+}
+
+static void carry(person *p, const coop_told *t, const float on[3])
+{
+    static nx_actor all[256];
+    float was[3], far = 0;
+    unsigned lift = t->flags & RIDING ? t->lift : 0;
+    nx_actor a;
+    memcpy(was, p->shown, sizeof was);
+    if (lift && (lift != p->shown_lift || (!p->carrier.gen && coop.ticks % 30 == 0))) {
+        size_t n = nx_engine_actors(coop_carrier, 0, 1, all, NX_COUNT(all));
+        p->carrier.gen = 0;
+        for (size_t i = 0; i < n && !p->carrier.gen; ++i)
+            if ((coop_mark(all[i].kind, all[i].start) & 0xffff) == lift)
+                p->carrier = all[i].ent;
+    }
+    int rides = lift && nx_engine_actor(p->carrier, &a);
+    for (int i = 0; i < 3; ++i)
+        p->shown[i] = rides ? a.pos[i] + on[i] : p->track_at[i];
+    for (int i = 0; i < 3; ++i) {
+        p->glide[i] = lift != p->shown_lift && p->known ? was[i] - p->shown[i] : p->glide[i] * 0.85f;
+        far += p->glide[i] * p->glide[i];
+    }
+    if (far > GLIDE_MOST * GLIDE_MOST)
+        memset(p->glide, 0, sizeof p->glide);
+    for (int i = 0; i < 3; ++i)
+        p->shown[i] += p->glide[i];
+    p->shown_lift = lift;
 }
 
 static void dress(int id, person *p, const coop_told *t, const float v[COOP_PARTS], const float before[3], nx_body *b)
@@ -274,6 +318,8 @@ static void dress(int id, person *p, const coop_told *t, const float v[COOP_PART
     p->lying = t->flags & (ALIVE | FINISHED) ? 0 : fminf(1, p->lying + 1.0f / FALLS);
     b->lying = p->lying * p->lying;
     b->stroke = sinf(3.14159265f * (float)p->stroke / STROKE);
+    p->press = t->flags & PRESSING ? fminf(1, p->press + 1.0f / 6) : fmaxf(0, p->press - 1.0f / 12);
+    b->press = p->press;
     if (p->lying > 0) {
         b->speed = b->pitch = 0;
         b->air = b->crouched = b->kicking = b->aiming = 0;
@@ -304,16 +350,16 @@ void coop_show_people(int same_map)
         person *p = &people[id];
         nx_actor a;
         nx_body b;
-        float v[COOP_PARTS], before[3];
+        float v[COOP_PARTS], before[3], on[3];
         const coop_told *t;
-        if (!same_map || id == coop_me() || !coop_here(id) || !(t = look_at(p, id, v))) {
+        if (!same_map || id == coop_me() || !coop_here(id) || !(t = look_at(p, id, v, on))) {
             if (p->body.gen)
                 coop_drop_body(p);
             continue;
         }
         memcpy(before, p->track_at, sizeof before);
         memcpy(p->track_at, v, sizeof p->track_at);
-        memcpy(p->shown, v, sizeof p->shown);
+        carry(p, t, on);
         if (mine && self.hp > 0 && t->flags & ALIVE)
             stand_clear(p->shown, self.pos, look[0] * 0.0174532925f, id);
         p->yaw = v[COOP_TURN];

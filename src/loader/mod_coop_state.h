@@ -11,15 +11,17 @@
 #include <string.h>
 
 enum { SLICES = 15, FRESH_MS = 1500, STROKE = 15 };
+enum { STILL = 1, UP = 2, STUCK = 4, HELD = 59 };
+#define LIFT "xVator"
 #define BODY_HP 100000.0f
 #define ELBOW 56.0f
 
 typedef struct {
-    float pos[3], shown[3], track_at[3], yaw, pitch, speed, rise, lying, tall;
-    unsigned flags, load, hp, gun, hits, hurt, known, flash, stroke;
+    float pos[3], shown[3], track_at[3], glide[3], yaw, pitch, speed, rise, lying, tall, press;
+    unsigned flags, load, hp, gun, hits, hurt, known, flash, stroke, lift, shown_lift;
     uint64_t heard, spoke;
     uint32_t mood;
-    nx_game_ent body;
+    nx_game_ent body, carrier;
     int ready, fell, ntold, air;
     coop_clock clock;
     coop_track track;
@@ -31,7 +33,9 @@ typedef struct {
     nx_net *net;
     int wire, joined, level_end, idle, moves;
     unsigned ticks, loads, round, ready_at;
+    uint64_t pressed_at;
     double now, then;
+    int32_t *finish;
     coop_clock host;
 } coop_session;
 
@@ -60,7 +64,15 @@ void coop_share_people(int same_map);
 void coop_share_loading(void);
 const char *coop_name_of(int id);
 void coop_say_ended(const char *name);
-void coop_pressed(int id, const char *name);
+void coop_pressed(int id);
+void coop_exit(int id, int how);
+void coop_exit_frame(int tick);
+void coop_exit_introduce(int id);
+void coop_exit_left(int id);
+void coop_exit_reset(void);
+void coop_exit_alone(void);
+int coop_at_exit(void);
+void coop_hear_end(int from, const nx_net_value *v);
 void coop_show_people(int same_map);
 double coop_show_time(int id);
 
@@ -105,6 +117,13 @@ void coop_doors_frame(void);
 void coop_tell_ride(const nx_actor *a);
 void coop_hear_use(int from, const nx_net_value *v);
 void coop_hear_ride(int from, const nx_net_value *v);
+
+int coop_carrier(const char *kind);
+uint32_t coop_mark(const char *kind, const float start[3]);
+void coop_lift_seen(const nx_actor *a);
+int coop_hear_lift(const float start[3], float frame, int state);
+void coop_lifts_frame(void);
+void coop_lifts_reset(void);
 
 #ifdef NX_COOP_RECORD
 void coop_record(void);

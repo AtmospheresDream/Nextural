@@ -1,0 +1,337 @@
+#include "mod_coop_state.h"
+#include <stdlib.h>
+
+enum { BY_ITSELF = 1, GLASS = 3, FADE = 5 };
+enum { NO_LIMIT = NX_WAIT_FOR_ALL, ONWARD = 10, JUST_NOW = 1000 };
+#define PATIENCE "mods/exit_wait.txt"
+
+static struct {
+    int how, first, mine, due, over, seconds;
+    unsigned there;
+    uint64_t until, pressed;
+    float health;
+} way;
+static struct {
+    int waits, how, seconds, who;
+} letter;
+static struct {
+    int id;
+    unsigned at;
+} presser;
+
+int nx_coop_patience(int turn)
+{
+    static const int choices[] = {0, 10, 20, 30, 60, NO_LIMIT};
+    static int now = -1;
+    unsigned char *data;
+    size_t len, i = 0;
+    char text[8] = "10";
+    if (now < 0) {
+        if (nx_file_read(PATIENCE, sizeof text - 1, &data, &len)) {
+            snprintf(text, sizeof text, "%.*s", (int)len, (const char *)data);
+            free(data);
+        }
+        now = atoi(text);
+        while (i < NX_COUNT(choices) && choices[i] != now)
+            ++i;
+        now = i < NX_COUNT(choices) ? now : 10;
+    }
+    if (turn) {
+        while (choices[i] != now)
+            ++i;
+        now = choices[(i + 1) % NX_COUNT(choices)];
+        if (nx_file_io.remove_file(NULL, PATIENCE))
+            nx_file_write(PATIENCE, text, (size_t)snprintf(text, sizeof text, "%d", now), 0);
+    }
+    return now;
+}
+
+static int on_my_feet(void)
+{
+    nx_actor self;
+    return way.over || (coop_local_player(&self) && self.hp > 0);
+}
+
+static int awaited(int id)
+{
+    unsigned flags = people[id].flags;
+    return id != coop_me() && coop_here(id) && flags & (ALIVE | FINISHED) && !(way.there >> id & 1) &&
+           (way.over || !(flags & FINISHED));
+}
+
+static int all_there(void)
+{
+    if (!way.mine && on_my_feet())
+        return 0;
+    for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
+        if (awaited(id))
+            return 0;
+    return 1;
+}
+
+static int send_end(int to, int how, int seconds, int who)
+{
+    nx_net_value v[4] = {{.num = how}, {.num = coop.round}, {.num = seconds}, {.num = who}};
+    return nx_net_send(coop.net, coop.wire, to, ENDED, v, 4);
+}
+
+static void deliver(void)
+{
+    int to = nx_net_is_host(coop.net) ? NX_NET_TO_ALL : NX_NET_HOST_ID;
+    if (letter.waits && send_end(to, letter.how, letter.seconds, letter.who))
+        letter.waits = 0;
+}
+
+static void tell(int how, int seconds, int who)
+{
+    letter.waits = 1;
+    letter.how = how;
+    letter.seconds = seconds;
+    letter.who = who;
+    deliver();
+}
+
+static void start(int who, int seconds)
+{
+    way.first = who;
+    way.seconds = seconds;
+    way.until = nx_net_now_ms() + (uint64_t)seconds * 1000;
+}
+
+static int time_is_up(void) { return way.seconds != NO_LIMIT && nx_net_now_ms() >= way.until; }
+
+static void end_here(int how, int who)
+{
+    way.due = how;
+    if (who && who != coop_me() && !way.mine)
+        coop_say_ended(coop_name_of(who));
+}
+
+static void end_all(int how, int who)
+{
+    end_here(how, who);
+    tell(how, 0, who);
+    if (who)
+        nx_log("Player %d ended the level.", who);
+}
+
+static void go_on(void)
+{
+    memset(&way, 0, sizeof way);
+    nx_campaign_next(NULL);
+}
+
+static void settle(void)
+{
+    if (!way.first || way.due || (!all_there() && !time_is_up()))
+        return;
+    if (way.over)
+        go_on();
+    else
+        end_all(way.how, way.first);
+}
+
+void coop_pressed(int id)
+{
+    presser.id = id;
+    presser.at = coop.ticks;
+}
+
+void coop_exit(int id, int how)
+{
+    int host = nx_net_is_host(coop.net);
+    if (!coop.finish || way.over || way.due || (!host && id != coop_me()))
+        return;
+    if (id == coop_me()) {
+        way.pressed = nx_net_now_ms();
+        if (way.mine)
+            return;
+        way.mine = 1;
+    }
+    if (!way.first)
+        way.how = how;
+    if (host) {
+        way.there |= 1u << id;
+        if (!way.first) {
+            nx_log("Player %d is at the exit.", id);
+            start(id, nx_coop_patience(0));
+            if (way.seconds && !all_there())
+                tell(how, way.seconds, id);
+        }
+        settle();
+    } else {
+        tell(how, 0, id);
+        if (all_there())
+            end_here(how, id);
+    }
+}
+
+static int ready(int id)
+{
+    int patience = nx_coop_patience(0);
+    way.there |= 1u << id;
+    if (all_there() || !patience)
+        return 1;
+    if (!way.first) {
+        start(id, ONWARD);
+        tell(0, ONWARD, id);
+    }
+    return 0;
+}
+
+int nx_coop_goes_on(void)
+{
+    int guest = nx_session_waits();
+    if (!coop.joined || !way.over || (!guest && !nx_net_is_host(coop.net)))
+        return !guest;
+    way.mine = 1;
+    if (guest)
+        tell(0, 0, coop_me());
+    else if (ready(coop_me()))
+        go_on();
+    return 0;
+}
+
+void coop_hear_end(int from, const nx_net_value *v)
+{
+    int host = nx_net_is_host(coop.net), how = (int)v[0].num, seconds = (int)v[2].num, who = (int)v[3].num;
+    if ((unsigned)v[1].num != coop.round || !coop.finish || who > NX_NET_PEERS_MAX ||
+        (host && !(people[from].flags & PRESENT)) || (how && how != BY_ITSELF && how != GLASS && how != FADE))
+        return;
+    if (!how) {
+        if (way.over && !host)
+            start(who, seconds);
+        else if (way.over && ready(from))
+            go_on();
+    } else if (way.over || way.due)
+        return;
+    else if (host && who)
+        coop_exit(from, how);
+    else if (host)
+        end_all(how, 0);
+    else if (!seconds)
+        end_here(how, who);
+    else {
+        way.how = how;
+        start(who, seconds);
+    }
+}
+
+static int still_left(void)
+{
+    return way.seconds == NO_LIMIT ? NO_LIMIT : time_is_up() ? 1 : (int)(way.until - nx_net_now_ms()) / 1000 + 1;
+}
+
+void coop_exit_introduce(int id)
+{
+    if (way.over)
+        send_end(id, FADE, 0, 0);
+    else if (way.first && !way.due)
+        send_end(id, way.how, still_left(), way.first);
+}
+
+void coop_exit_left(int id)
+{
+    way.there &= ~(1u << id);
+    if (way.first != id || way.over)
+        return;
+    way.first = way.mine ? coop_me() : 0;
+    for (int i = 1; !way.first && i <= NX_NET_PEERS_MAX; ++i)
+        way.first = way.there >> i & 1 ? i : 0;
+    if (way.first && !way.due && nx_net_is_host(coop.net))
+        tell(way.how, still_left(), way.first);
+}
+
+void coop_exit_reset(void)
+{
+    memset(&way, 0, sizeof way);
+    letter.waits = presser.id = coop.level_end = 0;
+}
+
+void coop_exit_alone(void)
+{
+    if (way.mine && !way.over && coop.finish && !*coop.finish)
+        *coop.finish = way.how == GLASS ? FADE : way.how;
+    coop_exit_reset();
+}
+
+static void stay_whole(void)
+{
+    nx_actor self;
+    if (!coop_local_player(&self) || self.hp <= 0)
+        return;
+    if (self.hp < way.health) {
+        self.hp = way.health;
+        nx_engine_actor_set(&self, NX_ACTOR_HP);
+    }
+    way.health = self.hp;
+}
+
+int coop_at_exit(void) { return way.mine || way.over; }
+
+void coop_exit_frame(int tick)
+{
+    if (!coop.finish)
+        return;
+    if (*coop.finish && !way.over) {
+        int how = *coop.finish;
+        int who = presser.id && coop.ticks - presser.at < 3 ? presser.id : how == BY_ITSELF ? 0 : coop_me();
+        *coop.finish = presser.id = 0;
+        if (who)
+            coop_exit(who, how);
+        else if (!way.due)
+            end_all(how, 0);
+    }
+    if (tick && way.mine && !way.over)
+        stay_whole();
+    if (nx_net_is_host(coop.net))
+        settle();
+    if (way.over && *coop.finish)
+        *coop.finish = coop.level_end;
+    int *menu = nx_engine_gd_global(nx_addr_of("menu.open"), sizeof *menu, 1);
+    if (way.due && coop.idle > 20 && menu)
+        *menu = 0;
+    if (way.due && coop.idle <= 20) {
+        int here = way.mine && nx_net_now_ms() - way.pressed < JUST_NOW, how = way.due;
+        memset(&way, 0, sizeof way);
+        way.over = 1;
+        *coop.finish = coop.level_end = how == GLASS && !here ? FADE : how;
+    }
+    deliver();
+}
+
+static const char *called(int id, char out[NX_NET_PEER_NAME_MAX + 1])
+{
+    snprintf(out, NX_NET_PEER_NAME_MAX + 1, "%s", coop_name_of(id));
+    nx_text_cut(out, 14, 200);
+    return out;
+}
+
+static const char *laggards(char out[NX_NET_PEER_NAME_MAX + 1])
+{
+    int n = 0;
+    for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
+        if (awaited(id) && !n++)
+            called(id, out);
+    return n == 1 ? out : "the others";
+}
+
+int nx_coop_exit_line(char *out, size_t cap)
+{
+    char who[NX_NET_PEER_NAME_MAX + 1], left[24] = "";
+    uint64_t now = nx_net_now_ms();
+    out[0] = 0;
+    if (!nx.ctx->in_level)
+        return 0;
+    if (way.first && way.seconds != NO_LIMIT)
+        snprintf(left, sizeof left, "%d s", way.until > now ? (int)((way.until - now + 999) / 1000) : 0);
+    if (way.mine)
+        snprintf(out, cap, "%sWaiting for %s%s%s.", way.over ? "" : "You are at the exit. ", laggards(who), *left ? ": " : "", left);
+    else if (way.first && way.over)
+        snprintf(out, cap, "%s is ready. The next map starts in %s.", called(way.first, who), left);
+    else if (way.first && *left)
+        snprintf(out, cap, "%s is at the exit. The level ends in %s.", called(way.first, who), left);
+    else if (way.first)
+        snprintf(out, cap, "%s is at the exit and waits for you.", called(way.first, who));
+    return way.over;
+}

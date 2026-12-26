@@ -111,7 +111,7 @@ $(LOADER_W32)/features.exe: $(LOADER_W32)/features.o \
 	$(WIN32_CXX) $(LDFLAGS_LOADER_W32) -o $@ $(filter %.o,$^) -Wl,--start-group $(filter %.a,$(LOADER_LANES)) \
 	    -lbcrypt -lopengl32 -lgdi32 $(FLOORS_WIN32_LDLIBS) -Wl,--end-group
 
-$(LOADER_NAT)/coop: tests/loader/coop.c tests/loader/coop_beasts.inc $(wildcard $(LOADER_DIR)/mod_coop*.c) $(LOADER_HDR) mk/loader.mk $$(RUST_NATIVE_LIB)
+$(LOADER_NAT)/coop: tests/loader/coop.c $(wildcard tests/loader/coop_*.inc) $(wildcard $(LOADER_DIR)/mod_coop*.c) $(LOADER_HDR) mk/loader.mk $$(RUST_NATIVE_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_NATIVE) -no-pie -I$(LOADER_DIR) -Isrc/common -o $@ $(filter %.c,$^) $(RUST_NATIVE_LDLIBS)
 

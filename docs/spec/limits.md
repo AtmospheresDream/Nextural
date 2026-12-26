@@ -124,7 +124,7 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | Co-op | Things that dead monsters throw in a client's map | no more while 512 of them lie there, counted every 30 steps | co-op layer |
 | Co-op | Switch and key uses kept for a late joiner | 1,024 per level, 4 per object, only objects of the host's map | co-op layer |
 | Co-op | Part of a player's allowance that must be free before a joiner's message is passed on to him | 50 %, up to 90 % for a busy sender | co-op layer |
-| Co-op | Lift messages that the host passes on | 12 per second for each sender, only for lifts and doors of the host's map | co-op layer |
+| Co-op | Door messages that the host passes on | 12 per second for each sender, only for doors of the host's map | co-op layer |
 | Get mods | List / mods / releases of a mod | 65,536 bytes / 64 / 8 | list reader |
 | Get mods | Archive / one file / all files unpacked | 67,108,864 / 67,108,864 / 268,435,456 bytes | list reader, archive reader |
 | Get mods | Files in an archive / folders deep | 10,000 / 16 | archive reader |

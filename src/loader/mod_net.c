@@ -19,11 +19,11 @@ typedef struct {
 static watched_var local_vars[NX_MODS_DISCOVERY_MAX][NX_NET_VARS_PER_MOD];
 static int vars_pending;
 static uint32_t advertised;
-static char pending_map[NX_NET_MAP_MAX + 1];
+static char pending_map[NX_NET_MAP_MAX + 1], next_map[NX_NET_MAP_MAX + 1];
 static int followed;
-static uint64_t pending_seed;
+static uint64_t pending_seed, next_seed;
 
-enum { SKILL_BITS = 7, NO_SKILL = 6, PROOF_MS = 1000 };
+enum { SKILL_BITS = 7, NO_SKILL = 6, NEW_GAME = 8, PROOF_MS = 1000 };
 
 static int skill_now(void)
 {
@@ -31,7 +31,10 @@ static int skill_now(void)
     return skill && *skill >= 0 && *skill <= SKILL_BITS ? *skill : NO_SKILL;
 }
 
-static uint64_t with_skill(uint64_t seed) { return (seed & ~(uint64_t)SKILL_BITS) | (unsigned)skill_now(); }
+static uint64_t with_skill(uint64_t seed, int fresh)
+{
+    return (seed & ~(uint64_t)(SKILL_BITS | NEW_GAME)) | (unsigned)skill_now() | (fresh ? NEW_GAME : 0);
+}
 static int waiting_for_map, seen_menu_tick, coop_wire = -1;
 static uint64_t framed_at, idled_at;
 static unsigned kicks;
@@ -542,12 +545,13 @@ static int allowed(void *ctx, const char *name)
     (void)ctx;
     off_wire(name, map);
     if (!nx_registry_floor(nx.registry, map, &seed, &number))
-        return nx_map_allowed(name);
+        return nx_map_allowed(name) || !strcmp(name, "ending");
     other_floors = strcmp(name + strlen(map), FLOOR_MARK) != 0;
     return number && !other_floors;
 }
 
-static int in_lobby(void) { return !strcmp(remote_map, "_lobby"); }
+static int no_map(const char *name) { return !strcmp(name, "_lobby") || !strcmp(name, "ending"); }
+static int in_lobby(void) { return no_map(remote_map); }
 
 static void change(void *ctx, const char *wire, int epoch, uint64_t seed)
 {
@@ -581,12 +585,16 @@ static void follow_map(void)
     int *open = (int *)(uintptr_t)nx_addr_of("menu.open");
     int *page = (int *)(uintptr_t)nx_addr_of("menu.page");
     int *skill = (int *)(uintptr_t)nx_addr_of("menu.skill"), theirs = (int)(pending_seed & SKILL_BITS);
-    int in_game = nx.ctx->in_level && nx_map_allowed(nx.map) && (theirs == NO_SKILL || theirs == skill_now());
+    const int *over = nx_engine_gd_global(nx_addr_of("level.end"), sizeof *over, 0);
+    int in_game = nx.ctx->in_level && nx_map_allowed(nx.map) && (theirs == NO_SKILL || theirs == skill_now()) &&
+                  !(pending_seed & NEW_GAME);
     nx_luau_set_session_seed(nx.host, pending_seed);
     if (skill && theirs != NO_SKILL)
         *skill = theirs;
-    if (strcmp(pending_map, "_lobby") &&
-        (in_game || !skill || !nx_menu_start(pending_map, *skill))) {
+    pending_seed &= ~(uint64_t)NEW_GAME;
+    if (in_game && strcmp(pending_map, "_lobby") && ((over && *over) || no_map(pending_map)))
+        nx_campaign_next(pending_map);
+    else if (!no_map(pending_map) && (in_game || !skill || !nx_menu_start(pending_map, *skill))) {
         if (!map || !game || !open || !page ||
             nx_gstr_make(replacement, pending_map, (uint32_t)strlen(pending_map))) {
             nx_net_leave(session);
@@ -598,7 +606,7 @@ static void follow_map(void)
         *page = 0;
         *game = -3;
     }
-    followed = strcmp(pending_map, "_lobby") != 0;
+    followed = !no_map(pending_map);
     pending_map[0] = 0;
 }
 
@@ -613,19 +621,35 @@ int nx_session_followed(void)
     return was;
 }
 
-void nx_session_map(void)
+static void announce(const char *map, uint64_t seed)
 {
-    uint64_t seed;
+    nx_net_map_change(session, on_wire(map), seed);
+    memset(tracked, 0, sizeof tracked);
+}
+
+void nx_session_next(const char *map)
+{
+    if (!nx_net_is_host(session) || nx_net_random(&next_seed, sizeof next_seed) || (!nx_map_allowed(map) && !no_map(map)))
+        return;
+    next_seed = with_skill(next_seed, 0);
+    snprintf(next_map, sizeof next_map, "%s", map);
+    announce(map, next_seed);
+}
+
+void nx_session_map(int fresh)
+{
+    uint64_t seed = next_seed;
+    int told = !strcmp(next_map, nx.map);
     nx_online_alone();
     nx_coop_round();
+    next_map[0] = 0;
     if (nx_session_state() == NX_NET_JOINED)
         waiting_for_map = strcmp(nx.map, remote_map) != 0;
-    if (nx_net_is_host(session) && !nx_net_random(&seed, sizeof seed) && nx_map_allowed(nx.map)) {
-        seed = with_skill(seed);
-        nx_net_map_change(session, on_wire(nx.map), seed);
-        nx_luau_set_session_seed(nx.host, seed);
-        memset(tracked, 0, sizeof tracked);
-    }
+    if (!nx_net_is_host(session) || !nx_map_allowed(nx.map) || (!told && nx_net_random(&seed, sizeof seed)))
+        return;
+    if (!told)
+        announce(nx.map, seed = with_skill(seed, fresh));
+    nx_luau_set_session_seed(nx.host, seed);
 }
 
 static int var_value(const nx_net_var *v, nx_luau_net_value *out)
@@ -907,7 +931,7 @@ static int open_session(uint32_t local, uint16_t port)
     int error;
     if (nx_net_random(&seed, sizeof seed))
         return NX_NET_E_STATE;
-    seed = with_skill(seed);
+    seed = with_skill(seed, 0);
     note[0] = 0;
     nx_steps_background();
     error = nx_net_host(session, local, port, own_name("Host"), map, nx_net_now_ms());

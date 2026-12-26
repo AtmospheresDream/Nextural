@@ -10,6 +10,8 @@ enum { MODEL_BOX = 0x18, MODEL_TEXTURE = 0x68, MODEL_BONES = 0x26c, MODEL_BONE_C
 enum { MODEL_POSE_BONES = 0x2b0, MODEL_FRAMES = 0x2b4, MODEL_POSES = 0x2b8, POSE = 40, POSE_SCALE = 28, CROUCH_FRAME = 54, PICTURES = 512 };
 enum { GUN_BEFORE_AMMO = 16, PLAYER_RACE = 700, PLAYER_TEAM = 1, HIT_BY_SHOTS = 0x1001 };
 #define LEAST_LIGHT 0.4f
+#define PRESS_REACH 26.0f
+#define PRESS_BOW 0.2f
 
 enum {
     KIND, RACE, TEAM, FLAGS, SHOWN, THINK, ASLEEP, TURN, POS, PLACE, SMOOTH, RISE, LIGHT, SPEED, ROTATION, ID, YAW, PITCH, WALKED,
@@ -281,10 +283,14 @@ static void __thiscall draw(uint8_t *ent)
     if (who < 0 || !gl_ready())
         return;
     const nx_body *b = &worn[who].b;
-    int stands = !b->crouched, armed = nx_body_gun(b->gun), away = !(stands && armed) && gun_of_the_model(1);
+    int stands = !b->crouched, presses = stands && b->press > 0 && b->lying <= 0, armed = nx_body_gun(b->gun) && !presses, away = !(stands && armed) && gun_of_the_model(1);
     memset(block, 0, sizeof block);
     memcpy(place, b->feet, sizeof place);
     place[1] += STANDS + (b->crouched ? 4 * fabsf(sinf(worn[who].walked * 0.0251327f)) : 0);
+    if (presses) {
+        place[0] -= sinf(b->yaw) * PRESS_REACH * b->press;
+        place[2] -= cosf(b->yaw) * PRESS_REACH * b->press;
+    }
     put(block, PLACE, place, sizeof place);
     put(block, SMOOTH, place, sizeof place);
     for (int i = 0; i < 3; ++i) {
@@ -294,14 +300,14 @@ static void __thiscall draw(uint8_t *ent)
     put(block, LIGHT, shade, sizeof shade);
     put(block, ID, ent + at[ID], 4);
     put_float(block, YAW, b->yaw);
-    put_float(block, PITCH, b->pitch);
+    put_float(block, PITCH, b->pitch - (presses ? PRESS_BOW * b->press : 0));
     put_float(block, SPEED, b->crouched ? 0 : b->speed);
     memcpy(block + at[SPEED] + 4, &b->rise, 4);
     put_float(block, WALKED, worn[who].walked);
     put_float(block, HEIGHT, STANDS);
     put_float(block, HEIGHT_NOW, b->crouched ? DUCKS : STANDS);
     put_int(block, SLIDE, b->crouched);
-    put_int(block, BUSY, b->aiming && stands && armed ? now + 1 : 0);
+    put_int(block, BUSY, presses || (b->aiming && stands && armed) ? now + 1 : 0);
     block[at[GROUNDED]] = !b->air || b->crouched;
     static const int globals[] = {PASS, KICK, SHINE, FOLLOW};
     for (int i = 0; i < 4; ++i)
@@ -325,7 +331,7 @@ static void __thiscall draw(uint8_t *ent)
     nx_call_raw((nx_fn)(uintptr_t)at[DRAW], 1, &self, 1);
     if (away)
         gun_of_the_model(0);
-    if (b->lying <= 0)
+    if (b->lying <= 0 && !presses)
         draw_gun(b->gun, plain, b->flash, b->stroke, worn[who].muzzle);
     if (b->lying > 0)
         gl.pop();

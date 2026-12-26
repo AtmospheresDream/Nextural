@@ -15,11 +15,20 @@
 
 enum { NOBODY, HOSTS, JOINS };
 enum { ROUND = 600, ROAM = 180, FIGHT = 480 };
+enum { STOPS = 16, LOOKS = 0, PRESSES, WALKS, STAYS, FIRES, DIES };
+
+typedef struct {
+    vec at;
+    float yaw, pitch;
+    int what;
+} stop;
 
 static struct {
     int role, port, shots, die, kill, late, waiting, has_place, stage, duel, show, only, duck, blow, leave, save, load, loaded, flood;
     float keep, yaw, angle, watch, pace;
     vec place;
+    int stops, pause, press;
+    stop stop[STOPS];
 } plan;
 
 static struct {
@@ -27,6 +36,8 @@ static struct {
     float yaw, pitch, base;
     uint64_t second;
 } robot;
+
+#include "ends.inc"
 
 void nx_steps_open(int route);
 void nx_steps_awake(int playing);
@@ -37,7 +48,7 @@ void nx_steps_open(int route)
 {
     unsigned char *data;
     size_t len;
-    char text[512] = "";
+    char text[2048] = "";
     steps_open(route);
     memset(&plan, 0, sizeof plan);
     memset(&robot, 0, sizeof robot);
@@ -61,7 +72,17 @@ void nx_steps_open(int route)
             plan.place.z = (float)strtod(value, &value);
             plan.has_place = 1;
             plan.yaw = (float)strtod(value, &value);
-        } else if (!strcmp(line, "stage"))
+        } else if (!strcmp(line, "stop") && plan.stops < STOPS) {
+            stop *to = &plan.stop[plan.stops++];
+            float *const parts[] = {&to->at.x, &to->at.y, &to->at.z, &to->yaw, &to->pitch};
+            for (size_t i = 0; i < NX_COUNT(parts); ++i)
+                *parts[i] = (float)strtod(value, &value);
+            to->what = (int)strtoul(value, NULL, 10);
+        } else if (!strcmp(line, "pause"))
+            plan.pause = whole;
+        else if (!strcmp(line, "press"))
+            plan.press = whole;
+        else if (!strcmp(line, "stage"))
             plan.stage = whole;
         else if (!strcmp(line, "duel"))
             plan.duel = whole;
@@ -89,6 +110,10 @@ void nx_steps_open(int route)
             plan.angle = (float)whole;
         else if (!strcmp(line, "keep"))
             plan.keep = (float)whole;
+        else if (!strcmp(line, "leg"))
+            add_leg(value);
+        else if (!strcmp(line, "act"))
+            add_act(value);
         else if (!strcmp(line, "port"))
             plan.port = whole;
         else if (!strcmp(line, "shots"))
@@ -124,7 +149,9 @@ void nx_steps_awake(int playing)
     unsigned char *data;
     size_t len;
     char ticket[66] = "";
-    steps_awake(playing);
+    steps_awake(leg_count || act_count ? 0 : playing);
+    if (leg_count || act_count)
+        ends_frame();
     if (!plan.waiting || !nx_file_read(JOIN, sizeof ticket - 1, &data, &len))
         return;
     memcpy(ticket, data, len);
@@ -424,6 +451,8 @@ int nx_steps_frame(void)
     int before = run.last;
     if (!plan.role)
         return steps_frame();
+    if (leg_count || act_count)
+        return 1;
     if (!run.told) {
         run.told = 1;
         coop_record_start();
@@ -432,6 +461,8 @@ int nx_steps_frame(void)
     if (run.last == before)
         return 1;
     count_charges();
+    if (plan.stops)
+        coop_record_movers();
     if (run.last < before || !robot.began) {
         robot.began = run.last ? run.last : 1;
         plan.save = abs(plan.save);
@@ -489,6 +520,10 @@ int nx_steps_frame(void)
             run.shots = nx_test_run_shot();
             nx_file_write(SHOTS, line, (size_t)snprintf(line, sizeof line, "%d %u\n", run.shots, (unsigned)(second / 4 % 8)), 1);
         }
+        return 1;
+    }
+    if (plan.stops) {
+        tour(t);
         return 1;
     }
     if (plan.show || plan.watch > 0) {

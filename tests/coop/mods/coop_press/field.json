@@ -1,0 +1,40 @@
+{
+  "floor": "tile157",
+  "wall": "tile514",
+  "ceiling": "tile124",
+  "scale": 512,
+  "ambient": [0.4, 0.41, 0.45],
+  "draft": true,
+  "start": {"at": [0, 0, 300], "angle": 0},
+  "exit": {"at": [1552, 0, 400], "angle": 90, "label": "leave"},
+  "rooms": [
+    {"name": "hall", "min": [-1600, 0, -800], "max": [1600, 800, 800]},
+    {"name": "tagged", "min": [-1500, 0, 864], "max": [-900, 400, 1300]},
+    {"name": "used", "min": [-800, 0, 864], "max": [-300, 400, 1300]},
+    {"name": "keyed", "min": [-200, 0, 864], "max": [300, 400, 1300]}
+  ],
+  "doors": [
+    {"from": "hall", "to": "tagged", "across": -1200, "kind": "destpathvator_trig", "tag": 11, "seconds": 1.2, "panel": "bigdoor8"},
+    {"from": "hall", "to": "used", "across": -550, "kind": "usedoor", "panel": "tile231"},
+    {"from": "hall", "to": "keyed", "across": 50, "kind": "keydoor_red", "panel": "keydoor1"}
+  ],
+  "lights": [
+    {"at": [-900, 700, 0], "color": [1, 0.95, 0.9], "radius": 1800},
+    {"at": [0, 700, 0], "color": [1, 0.95, 0.9], "radius": 1800},
+    {"at": [900, 700, 0], "color": [1, 0.95, 0.9], "radius": 1800}
+  ],
+  "actors": [
+    {"kind": "switch_1", "at": [-1200, 0, -760], "angle": 180, "sends": 11},
+    {"kind": "switch_3", "at": [-800, 0, -760], "angle": 180, "sends": 12},
+    {"kind": "switch_6", "at": [-400, 0, -760], "angle": 180, "sends": 13},
+    {"kind": "switch_7", "at": [0, 0, -760], "angle": 180, "sends": 14},
+    {"kind": "switch_8", "at": [400, 0, -760], "angle": 180, "sends": 15},
+    {"kind": "item_redkey", "at": [-1400, 0, 300], "angle": 0}
+  ],
+  "movers": [
+    {"kind": "destpathvator_trig", "tag": 12, "texture": "tile320", "min": [-700, 0, -100], "max": [-600, 200, 0], "path": [{"by": [0, 250, 0], "seconds": 1}]},
+    {"kind": "destpathvator_trig", "tag": 13, "texture": "tile320", "min": [-400, 0, -100], "max": [-300, 200, 0], "path": [{"by": [0, 250, 0], "seconds": 1}]},
+    {"kind": "destpathvator_trig", "tag": 14, "texture": "tile320", "min": [-100, 0, -100], "max": [0, 200, 0], "path": [{"by": [0, 250, 0], "seconds": 1}]},
+    {"kind": "vator", "name": "lift", "tag": 15, "texture": "tile358", "min": [900, 0, -500], "max": [1284, 16, -116], "path": [{"by": [0, 480, 0], "seconds": 1.9, "wait": 2.5}]}
+  ]
+}

@@ -8,14 +8,14 @@ enum { PEOPLE, BEASTS, MEET, READY, GONE, HIT, ENDED, USE, RIDE, ACTS_NOW, TOUCH
 
 enum {
     PRESENT = 1, ALIVE = 2, PAUSED = 4, FINISHED = 8, CROUCHED = 16, IN_AIR = 32, AIMING = 64, KICKING = 128,
-    AWAY = 256, SILENT = 512
+    AWAY = 256, SILENT = 512, RIDING = 1024, PRESSING = 2048
 };
-enum { COOP_AWAY_BYTES = 5, COOP_PERSON_BYTES = 23, COOP_AGE_MS = 4 };
+enum { COOP_AWAY_BYTES = 5, COOP_PERSON_BYTES = 23, COOP_RIDING_BYTES = 8, COOP_AGE_MS = 4 };
 
 typedef struct {
     int id;
-    unsigned flags, load, hp, gun, hits, age;
-    float pos[3], yaw, pitch;
+    unsigned flags, load, hp, gun, hits, age, lift;
+    float pos[3], yaw, pitch, on[3];
 } coop_told;
 
 enum {

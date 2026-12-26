@@ -77,6 +77,53 @@ void coop_record_flush(void)
 
 void coop_record_mark(int number) { mark = number; }
 
+static int moves(const char *kind)
+{
+    return !strncmp(kind, "xDoor", 5) || !strncmp(kind, "xPath", 5) || !strncmp(kind, "xDest", 5) || strstr(kind, "Vator") != NULL;
+}
+
+void coop_record_movers(void)
+{
+    static nx_actor all[64];
+    static char text[1 << 16];
+    static size_t len;
+    static int last = -1, told;
+    static unsigned load;
+    const int32_t *time = (const int32_t *)(uintptr_t)nx_addr_of("game.map_time"), *ends = (const int32_t *)(uintptr_t)nx_addr_of("level.end");
+    const int32_t *kick = (const int32_t *)(uintptr_t)nx_addr_of("player.kick_until");
+    float partner[3] = {0};
+    nx_actor self, under = {0};
+    nx_lift l;
+    if (!nx.ctx->in_level || !time || !ends || !kick || *time == last || !coop_local_player(&self))
+        return;
+    last = *time;
+    size_t n = nx_engine_actors(moves, 0, 1, all, NX_COUNT(all));
+    if (load != coop.loads || !told) {
+        load = coop.loads;
+        told = 1;
+        for (size_t i = 0; i < n; ++i)
+            len += (size_t)snprintf(text + len, 128, "M %d %s %.0f %.0f %.0f\n", (int)i, all[i].kind, (double)all[i].start[0],
+                                    (double)all[i].start[1], (double)all[i].start[2]);
+    }
+    for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
+        if (id != coop_me() && people[id].body.gen)
+            memcpy(partner, people[id].shown, sizeof partner);
+    int rides = nx_engine_ridden(self.ent, &under);
+    len += (size_t)snprintf(text + len, 256, "T %.0f %d %d %d %.0f %.2f %.2f %.2f %s %.2f %.2f %.2f", (double)coop_clock_us() / 1000, last,
+                            *ends, *kick > last, (double)self.hp, (double)self.pos[0], (double)self.pos[1], (double)self.pos[2],
+                            rides ? under.kind : "-", (double)partner[0], (double)partner[1], (double)partner[2]);
+    for (size_t i = 0; i < n; ++i) {
+        int runs = nx_engine_lift(all[i].ent, &l, 0);
+        len += (size_t)snprintf(text + len, 128, " | %.1f %d %d %.2f %d", runs ? (double)l.frame : -1, runs ? l.still : 0, runs ? l.up : 0,
+                                (double)all[i].pos[1], runs ? l.wait + 1000 * all[i].asleep : 0);
+    }
+    len += (size_t)snprintf(text + len, 4, "\n");
+    if (last % 30 == 0 || len > sizeof text - 12000) {
+        nx_file_write("mods/coop_movers.txt", text, len, 1);
+        len = 0;
+    }
+}
+
 static int number_of(nx_game_ent ent)
 {
     unsigned at = (ent.index * 31 + ent.gen) % KNOWN;

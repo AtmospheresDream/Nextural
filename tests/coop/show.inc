@@ -121,3 +121,49 @@ static void watch_show(int t)
     }
     look(plan.yaw + PI, -0.05f);
 }
+
+static void tour(int t)
+{
+    static uint64_t start;
+    static int at;
+    uint64_t now = coop_clock_us() / 1000, length = (uint64_t)(plan.pause ? plan.pause : 5000), wait = (uint64_t)(plan.press ? plan.press : 1500);
+    if (t < 120) {
+        start = 0;
+        at = -1;
+        give(t);
+        look(plan.stop[0].yaw, plan.stop[0].pitch);
+        if (t == 60)
+            stand_at(plan.stop[0].at);
+        return;
+    }
+    if (!start)
+        start = (now / 10000 + 1) * 10000;
+    if (now < start)
+        return;
+    int next = (int)((now - start) / length), since = (int)((now - start) % length);
+    if (next >= plan.stops)
+        return;
+    const stop *to = &plan.stop[next];
+    if (next != at) {
+        at = next;
+        robot.still = 0;
+        nx_log("coop robot: stop %d at step %d", at, run.last);
+        if (to->what != STAYS)
+            stand_at(to->at);
+    }
+    look(to->yaw, to->pitch);
+    if ((uint64_t)since >= wait && !robot.still) {
+        robot.still = 1;
+        if (to->what == PRESSES || to->what == STAYS || to->what == DIES)
+            tap(USE);
+    }
+    if (to->what == DIES && (uint64_t)since >= wait + 100 && robot.still == 1) {
+        float *left = player_field("ent.hp", 4);
+        robot.still = 2;
+        run.keep = plan.keep = 0;
+        if (left)
+            *left = 0;
+    }
+    press(FORWARD, to->what == WALKS && (uint64_t)since >= wait && (uint64_t)since < wait + 700);
+    press(FIRE, to->what == FIRES && (uint64_t)since >= wait && (uint64_t)since < wait + 300);
+}

@@ -8,7 +8,7 @@
 
 #define NXN_MAGIC 0x545Au
 #define NXN_VERSION 1
-#define NXN_HANDSHAKE_VERSION 5
+#define NXN_HANDSHAKE_VERSION 6
 #define NXN_TICKET_MAX 730
 #define NXN_OPEN_LEN 45
 #define NXN_HDR 20

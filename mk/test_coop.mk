@@ -15,10 +15,10 @@ $(COOP_REC)/%.o: tests/coop/%.c $(wildcard tests/coop/*.h tests/coop/*.inc) $(LO
 	@mkdir -p $(dir $@)
 	$(WIN32_CC) $(CFLAGS_COOP_REC) -c -o $@ $<
 
-$(COOP_REC)/wsteam.dll: $(COOP_REC_OBJ) $(LOADER_W32)/wsteam.dll
+$(COOP_REC)/wsteam.dll: $(COOP_REC_OBJ) $(LOADER_W32)/wsteam.dll $$(GET_WIN32) $$(ONLINE_WIN32)
 	$(WIN32_CXX) -shared $(LDFLAGS_LOADER_W32) -o $@ $(COOP_REC_OBJ) \
 		$(filter-out $(addprefix $(LOADER_W32)/rel/,mod_coop_text.o mod_testrun.o mod_steps.o),$(LOADER_REL_OBJ)) \
-		$(WIN32_OBJS_COMMON) $(LOADER_DIR)/wsteam.def $(LOADER_LINK_LIBS)
+		$(WIN32_OBJS_COMMON) $(GET_WIN32) $(ONLINE_WIN32) $(LOADER_DIR)/wsteam.def $(LOADER_LINK_LIBS)
 
 $(BUILD)/coop/%: tests/coop/%.c tests/coop/record.h mk/test_coop.mk
 	@mkdir -p $(dir $@)

@@ -1,0 +1,18 @@
+format = 1
+id = coop_press
+title = Press
+version = 1.0.0
+description = One hall with every kind of button, a lift and doors, for two games side by side.
+script = scripts/main.luau
+scope = campaign
+
+[campaign press]
+title = Press
+episode = press1
+
+[episode press1]
+title = Press
+maps = field ending
+
+[map field]
+title = Field

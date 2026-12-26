@@ -24,6 +24,8 @@ A pair needs about 65 seconds, all twelve about five minutes with three pairs at
 | `zoo` | `mods/coop_zoo`: the same hall. A script of the host makes one monster of each kind, one a second, and leaves each 1 health after six seconds. Takes `-t 90`. Only when asked for by name. |
 | `boss` | The last level of Ember Station, right beside the boss. |
 | `hall` | The hall of `horde` with nobody in it, for looking at a player. Only when asked for by name. |
+| `press` | `mods/coop_press`: a hall with a lever, a switch and a valve that open things, a button that calls a lift, a use door, a key door with its key, and the exit button. For the plan lines `stop`, see below. Only when asked for by name. |
+| `way` | From the exit of one map to the first step in the next, and to the end of the campaign. `COOP_MOD` is the folder of a campaign, `COOP_MAP` the map to begin with, and the plan lines `leg` and `act` say what the robots do, see below. Only when asked for by name. |
 | `start` | The first level of the game with `examples/horde_coop`: both players begin without a weapon. Only when asked for by name. |
 
 | Condition | Line between the games |
@@ -78,6 +80,38 @@ COOP_HOST_PLAN=$'place = 0 8 900 1\nshow = 2\nonly = 7' COOP_JOIN_PLAN=$'watch =
 | `watch = 420`, `angle = 100` | distance of the guest, and the side he looks from in degrees: 0 is in front of the host, 90 at his side, 180 behind his back. If a wall is there he takes the next free side, and he follows when the other goes away |
 | `flood = 12`, `pace = 1000` | a hostile player: from the fifth second he claims 156 shots in every step, of kind `flood - 1` in the order of `NX_SHOT_...` in `mod_coop_wire.h`, each with this speed. The pictures a second of the other game in the table show whether the limits hold |
 | `save = 6`, `load = 9` | write slot 0 after 6 seconds, load it after 9, and write slot 1 three seconds after that |
+
+Both can also go on a tour. The tour starts at the next full ten seconds of the clock after both are there, so what stands in the same line of both plans happens at the same moment.
+
+```sh
+COOP_HOST_PLAN=$'stop = -1200 8 -640 0 0 1\nstop = 1040 24 -300 0 0 0' \
+COOP_JOIN_PLAN=$'stop = -900 8 -300 0.4 0 0\nstop = 1140 24 -300 0 0 0' \
+	tests/coop/run -n buttons -t 24 -g 32 press-bad
+```
+
+| Line | |
+| --- | --- |
+| `stop = X Y Z YAW PITCH WHAT` | up to 16 of them. The robot is put at the place and looks in the direction. WHAT: 0 only looks, 1 presses use, 2 walks forward, 3 stays where he is and presses use, 4 fires, 5 presses use and dies a tenth of a second later |
+| `pause = 5000` | milliseconds for each stop |
+| `press = 1500` | milliseconds from the start of a stop to its action |
+
+With a tour each game also writes `host-movers.txt` or `join-movers.txt`: an `M` line for every door and lift, then a `T` line for every step with the time in milliseconds, the step, `level.end`, whether he kicks, health, his place, what he stands on, the place where the partner is shown, and for every mover the frame, still, up, height and wait (1000 more when it sleeps).
+
+## From one map to the next
+
+```sh
+COOP_MOD=/path/to/ember_station COOP_MAP=ember_station__ember_a \
+COOP_HOST_PLAN=$'leg = ember_station__ember_a 0 2 0 1536 224 0' \
+COOP_JOIN_PLAN=$'leg = ember_station__ember_a 6 2 202 0 -5450 0' \
+	tests/coop/run -n exit -t 40 way-bad
+```
+
+| Line | |
+| --- | --- |
+| `leg = MAP AFTER FIRE X Y Z YAW` | up to 8, one for each map. AFTER seconds after the start of the map the robot is put at the place and presses use once a second until the level ends. 0 leaves him where he is. FIRE seconds after the end he begins to press fire, 0 for never |
+| `act = SECOND WHAT` | up to 8, counted from the first step in a map. `menu` opens the pause menu, `menu 0` closes it, `leave` leaves the session, `start MAP` begins a new game there, `die` takes all health, `wait N` changes the setting **Exit waits**, `end N` writes N into `level.end`, `keys` gives keyboard and mouse back to the game, which a test run otherwise takes away |
+
+Each game writes a line `ends:` into its `loader.log` whenever the map, `level.end`, `game.state`, the menu or life and death change, with the time in seconds. Both use the same clock, so the difference of two lines is what one player waits for the other.
 
 ## Seven players on a stage
 

@@ -11,11 +11,14 @@ Every session is a co-op game without any script. The loader draws the other pla
 | Other players | A body with a weapon that stands, runs, aims and falls, a name above it, a direction and distance when it is out of sight, and a line at the right edge with health, `down`, `paused`, `loading`, `at the exit`, `in the menu` or `no answer`. The body is the game's own hero. Crouching, falling, the muzzle flash, the stroke of the wrench and the sound of the weapon are seen and heard as well |
 | Shots of other players | Bullets, beams, flames, grenades and fire on the floor are shown in every game. They are a picture only there and hurt nobody: the damage to monsters is counted once, in the game of the player who fired |
 | Monsters | The host runs them. The others see them in the same places with the same health. Shots from every player count. A monster that a host script spawns appears for everybody |
-| Switches, use-doors, trigger boxes | Used in one game, used in all |
+| Switches, use-doors, trigger boxes | Used in one game, used in all. The others see the player reach for it and keep their own view and weapon. When two press at the same moment it counts once |
 | Red, blue and green key | Found by one player, given to all |
-| Key doors, use-doors and ridden lifts | Follow the game of the player at the door or on the lift |
+| Key doors and use-doors | Follow the game of the player at the door |
+| Lifts (`vator`) | Follow the host's game. They start for every player who steps on, wait at the top while anybody is on them, and stop above a player who stands below |
 | Other pickups | Each player takes his own copy |
-| Level end | Any player who reaches it ends the level for all. The next map starts when the host presses fire, and the others read that they wait for him |
+| Level end | The first player at the exit does not end the level at once. All read who is there and how long he waits, and the level ends when everybody who is alive has come or the time is over. The host sets the time with **Exit waits** on the Multiplayer page: at once, 10, 20, 30 or 60 seconds, or for all. It is 10 seconds until he changes it. An `exitmap` that a boss or a script sets off ends the level for all at once |
+| Next map | Starts when all have pressed fire on the end screen, or 10 seconds after the first one did. All games load it at the same time, and everybody keeps his weapons |
+| End of a campaign | All see the end screen, with a line that says that Escape leads to the main menu. The others stay in the session, and when the host starts another map they come along with a fresh start |
 | Death | A client restarts alone, next to the host, and finds the switches used and the keys taken. When the host dies and restarts, the map starts again for all, and everybody is told so |
 | Pause | Only the player who opens the menu stops. The others see `paused`, and while the host is paused the monsters stand still for all |
 

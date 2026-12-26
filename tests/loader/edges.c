@@ -90,6 +90,7 @@ static int string_call(int e, uint32_t *args, unsigned at, unsigned n, const cha
     return 1;
 }
 
+static int32_t game_state;
 #include "engine_ui.inc"
 
 uint32_t nx_addr_of(const char *id)
@@ -98,6 +99,7 @@ uint32_t nx_addr_of(const char *id)
                      : !strcmp(id, "view.matrix")     ? (const void *)turn_to
                      : !strcmp(id, "view.projection") ? (const void *)lens
                      : !strcmp(id, "view.place")      ? (const void *)eye
+                     : !strcmp(id, "game.state")      ? (const void *)&game_state
                                                       : NULL;
     return (uint32_t)(uintptr_t)at;
 }
@@ -119,7 +121,21 @@ int nx_net_peers(const nx_net *n, nx_net_peer *out, int max)
     }
     return GUESTS;
 }
-int nx_coop_follows(void) { return 1; }
+static const char *campaign = "ember_station";
+const char *nx_registry_active_mod(const nx_registry *r)
+{
+    (void)r;
+    return campaign;
+}
+static int exit_says;
+int nx_coop_exit_line(char *out, size_t cap)
+{
+    char who[64];
+    snprintf(who, sizeof who, "%s", name);
+    nx_text_cut(who, 14, 200);
+    snprintf(out, cap, exit_says ? "You are at the exit. Waiting for %s: 60 s." : "", who);
+    return exit_says == 2;
+}
 int coop_me(void) { return ME; }
 int coop_here(int id) { return !people[id].mood && people[id].flags & PRESENT; }
 uint32_t coop_mood(int id) { return people[id].mood; }
@@ -412,12 +428,29 @@ static void news(void)
     apart(2.1);
     state = NX_NET_JOINED;
     nx_coop_say("");
-    coop.level_end = 1;
+    for (exit_says = 1; exit_says < 3; ++exit_says) {
+        draw();
+        assert(strstr(boxes[0].text, "You are at the exit.") || strstr(boxes[1].text, "You are at the exit."));
+        inside();
+        if (exit_says == 1)
+            displays_of_the_game();
+        apart(2.1);
+    }
+    exit_says = 0;
     run.in_level = 0;
+    game_state = -50;
     draw();
-    assert(nboxes == 1 && strstr(boxes[0].text, " presses fire."));
+    assert(nboxes == 2 && strstr(boxes[0].text, "Press Escape") && strstr(boxes[1].text, "you come along."));
     inside();
-    coop.level_end = 0;
+    apart(2.1);
+    state = NX_NET_NONE;
+    draw();
+    assert(nboxes == 1 && strstr(boxes[0].text, "Press Escape"));
+    campaign = NULL;
+    draw();
+    assert(!nboxes);
+    campaign = "ember_station";
+    game_state = 0;
     run.in_level = 1;
     state = NX_NET_HOSTING;
 }

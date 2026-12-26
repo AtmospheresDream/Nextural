@@ -1,4 +1,4 @@
-enum { ONLINE = 79, SIGNED_ONLY, FORWARDED, CONTINUE, AGAIN, OTHER_CODE, COPY_LINK };
+enum { ONLINE = 79, SIGNED_ONLY, FORWARDED, CONTINUE, AGAIN, OTHER_CODE, COPY_LINK, EXIT_WAIT };
 
 #define TRIES_AGAIN "Your game tries again by itself."
 
@@ -9,6 +9,15 @@ static nx_online_view online_view(void)
     nx_online_view v;
     nx_online_look(&v);
     return v;
+}
+
+static void exit_button(int y, int w)
+{
+    char s[32];
+    int wait = nx_coop_patience(0);
+    snprintf(s, sizeof s, !wait ? "Exit ends at once" : wait == NX_WAIT_FOR_ALL ? "Exit waits for all" : "Exit waits %d s", wait);
+    if (button(EXIT_WAIT, 20, y, w, s))
+        nx_coop_patience(1);
 }
 
 static void open_play(enum screen next)
@@ -55,6 +64,8 @@ static void host_page(void)
     }
     say(270, "The old way needs no service: your router\nforwards a UDP port to this computer, and\n"
              "your friends get a longer code.");
+    exit_button(340, 360);
+    say(374, "When one of you reaches the exit, the others\nhave this long to come too. Then the level ends.");
 }
 
 static void online_code(const nx_online_view *v, int y)

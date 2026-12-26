@@ -800,6 +800,11 @@ static void hosting(int down, const nx_online_view *v)
     }
     if (nx_session_bans(NULL, NULL, 0, 0) >= 0 && button(48, 20, 188 + down, 240, "Banned players"))
         set_page(BANS);
+    int trouble = v->why || v->missed, y = 266 + down;
+    if (!trouble) {
+        exit_button(260 + down, 240);
+        y += 30;
+    }
     for (size_t i = 0; i < n; ++i) {
         int row = 188 + down + 32 * (int)i, signed_in = 1;
         if (v->step || nx_link_linked())
@@ -820,13 +825,13 @@ static void hosting(int down, const nx_online_view *v)
         snprintf(s, sizeof s, "Perhaps your routers do not let the games meet. The old way then helps: "
                               "forward UDP port 27960 and send the old join code.");
     else if (n && !nx.ctx->in_level)
-        snprintf(s, sizeof s, "Now start a map from the main menu or under Campaigns. The other players come along.");
-    else if (v->step)
+        snprintf(s, sizeof s, "Start a map. The others come along.");
+    else if (v->step || n)
         snprintf(s, sizeof s, "%s", n ? "" : "They choose Join and type the code.");
     else
         snprintf(s, sizeof s, "Over the internet, your router must forward UDP port %s to this computer.", port);
-    int y = 266 + down + 16 * block(20, 266 + down, 240, 6, s);
-    if (n && !v->why && !v->missed)
+    y += 16 * block(20, y, 240, 6, s);
+    if (n && !trouble && y <= 348)
         block(20, y, 240, 2, "Kicked players are under Banned players.");
 }
 
@@ -1079,6 +1084,8 @@ static void draw(void)
             block(12, 200, 200, 14, say);
             if (button(0, 512, 440, 120, "MODS"))
                 set_page(LIST);
+            nx_coop_exit_line(say, sizeof say);
+            label(6, "%s", say);
         }
         return;
     }
