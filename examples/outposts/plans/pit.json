@@ -15,10 +15,8 @@
     {"name":"east cell","min":[576,0,-3008],"max":[960,448,-2624]},
     {"name":"way out","min":[-256,0,960],"max":[256,448,1344]}
   ],
-  "corridors": [
-    {"from":"lock","to":"pit","across":0,"width":384,"height":320,"texture":"tile315","frame":{"width":32,"depth":16,"texture":"danger6"}}
-  ],
   "doors": [
+    {"from":"lock","to":"pit","kind":"energydoor","panel":"energy","tag":31,"set":{"exarg":1},"across":0,"width":384,"height":320,"texture":"tile315","frame":{"width":32,"depth":16,"texture":"danger6"}},
     {"from":"pit","to":"den","kind":"energydoor","panel":"energy","tag":2,"across":0,"width":768,"height":576,"texture":"tile315","frame":{"width":32,"depth":16,"texture":"tile315"}},
     {"from":"pit","to":"west cell","kind":"energydoor","panel":"energy","tag":3,"across":-768,"width":384,"height":256,"texture":"tile315","frame":{"width":32,"depth":16,"texture":"tile315"}},
     {"from":"pit","to":"east cell","kind":"energydoor","panel":"energy","tag":3,"across":768,"width":384,"height":256,"texture":"tile315","frame":{"width":32,"depth":16,"texture":"tile315"}},
@@ -58,10 +56,6 @@
     {"at":[768,400,-2816],"color":[1,0.45,0.2],"radius":800,"size":64,"power":1,"lamp":"white_light"},
     {"at":[0,400,1152],"color":[1,0.72,0.4],"radius":1300,"size":96,"power":2,"lamp":"white_light"}
   ],
-  "movers": [
-    {"kind":"destpathvator_trig","name":"drop","tag":1,"texture":"tile315","min":[-32,-96,-16],"max":[32,-64,16],"pivot":[0,0,0],"path":[{"by":[0,-336,0],"seconds":0.4}]},
-    {"kind":"destpathvator_trig","name":"gate","link":"drop","tag":7,"texture":"bigdoor8","min":[-192,336,-16],"max":[192,656,16],"path":[{"by":[0,336,0],"seconds":0.8}]}
-  ],
   "triggers": [
     {"kind":"trig","min":[-1216,0,-2496],"max":[1216,1024,-960],"sends":1},
     {"kind":"alertmonst","min":[-1216,0,-3264],"max":[1216,1024,-64],"tag":3},
@@ -91,6 +85,8 @@
     {"kind":"beast_shotbrute","at":[-672,0,-2880],"angle":180,"sends":9,"skill":240},
     {"kind":"timed_trig","at":[-640,0,-128],"tag":1,"sends":3,"set":{"value":60}},
     {"kind":"timed_trig","at":[640,0,-128],"tag":1,"sends":2,"set":{"value":600}},
+    {"kind":"timed_trig","at":[-128,0,-128],"tag":1,"sends":31,"set":{"value":1}},
+    {"kind":"timed_trig","at":[128,0,-128],"tag":7,"sends":31,"set":{"value":1}},
     {"kind":"toastcounter","at":[0,0,-128],"tag":9,"sends":7},
     {"kind":"trigsound","at":[0,160,-96],"tag":1,"set":{"wname":"door5"}},
     {"kind":"trigsound","at":[0,160,-96],"tag":7,"set":{"wname":"door5"}},

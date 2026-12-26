@@ -213,7 +213,7 @@ static int goes_on(int part, const char *what)
             news.at = part;
         }
     } else
-        nx_log("updates: %s is loaded and used from the next start on", what);
+        nx_log("updates: %s is loaded", what);
     return !fetch || fetch == NX_FETCH_STATUS || fetch == NX_FETCH_TOO_BIG;
 }
 
@@ -293,9 +293,7 @@ static int update_nextural(const uint8_t *data, size_t len)
         return 1;
     }
     job.own = own->version;
-    if (nx_job_rank(own->version, now) < 0)
-        return update_loader(own) && update_foehn(own, data, len);
-    return update_foehn(own, data, len) && update_loader(own);
+    return update_foehn(own, data, len) && (news.fetch || news.error || update_loader(own));
 }
 
 static int needs_met(const nx_get_mod *m)

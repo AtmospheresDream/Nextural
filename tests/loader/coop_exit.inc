@@ -121,6 +121,10 @@ static void exit_of_host(const letter *hello)
     for (int i = 0; i < 30; ++i, nmail = 0)
         keep_saying(hello, 60);
     assert(!end_flag && drew("You are at the exit. Waiting for Player."));
+    run(130);
+    assert(!end_flag && drew("You are at the exit. Waiting for Player."));
+    keep_saying(hello, 60);
+    assert(!end_flag);
     state = NX_NET_NONE;
     nx_coop_frame(session, 1, 1);
     assert(end_flag == 5);
@@ -159,11 +163,29 @@ static void next_map_of_host(const letter *hello)
     run(1);
     ready.v[1].num = coop.round;
     deliver(&ready, 1);
-    assert(went_on == 1 && told_end(0, 10, JOINER) && drew("Player is ready. The next map starts in 10 s."));
+    assert(went_on == 1 && told_end(0, 10, JOINER) && drew("Player is ready. It goes on in 10 s."));
+    next_map = "mod__second";
+    assert(drew("Player is ready. The next map starts in 10 s."));
+    next_map = "ending";
+    assert(drew("Player is ready. The campaign ends in 10 s."));
+    next_map = NULL;
+    run(130);
+    assert(went_on == 1);
     keep_saying(hello, 640);
     assert(went_on == 2);
     keep_saying(hello, 10);
     assert(went_on == 2);
+}
+
+static letter host_and(const letter *of_host, coop_told other)
+{
+    letter l = {.msg = PEOPLE, .n = 1};
+    coop_told host = told_by(of_host, HOST);
+    l.blob[2] = 2;
+    l.v[0].len = 3 + coop_tell_person((uint8_t *)l.blob + 3, &host);
+    l.v[0].len += coop_tell_person((uint8_t *)l.blob + l.v[0].len, &other);
+    l.blob[l.v[0].len++] = 0;
+    return l;
 }
 
 static void exit_of_guest(const letter *of_host)
@@ -186,6 +208,22 @@ static void exit_of_guest(const letter *of_host)
     l = end_letter(0, 10, HOST);
     deliver(&l, 1);
     assert(drew("Waiting for Host: 10 s.") && !nx_coop_goes_on());
+    run(130);
+    assert(nx_coop_follows());
+
+    coop_told third = told_by(of_host, HOST);
+    third.id = THIRD;
+    present = 3;
+    meets(of_host, JOINER);
+    l = host_and(of_host, third);
+    keep_saying(&l, 10);
+    third.flags = SILENT;
+    l = host_and(of_host, third);
+    keep_saying(&l, 60);
+    press_button();
+    run(2);
+    assert(!end_flag && told_end(3, 0, JOINER) && drew("Waiting for the others."));
+    present = 2;
 
     meets(of_host, JOINER);
     l = end_letter(3, 10, HOST);

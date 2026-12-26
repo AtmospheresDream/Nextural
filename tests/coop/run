@@ -92,7 +92,7 @@ film() {
 	for ((i = 0; i < 300; i++)); do grep -q ' joined' "$2" 2>/dev/null && break; sleep 0.2; done
 	timeout $((FILM + 30)) ffmpeg -nostdin -loglevel error -f x11grab -use_wallclock_as_timestamps 1 -draw_mouse 0 -framerate 30 -video_size $SIZE -i :$((400 + slot)) \
 		-f x11grab -use_wallclock_as_timestamps 1 -draw_mouse 0 -framerate 30 -video_size $SIZE -i :$((440 + slot)) \
-		-filter_complex "[0:v]fps=${COOP_FPS:-10}[a];[1:v]fps=${COOP_FPS:-10}[b];[a][b]hstack=inputs=2:shortest=1" -t $FILM -copyts -start_at_zero -fps_mode passthrough \
+		-filter_complex "[0:v]fps=${COOP_FPS:-10}[a];[1:v]fps=${COOP_FPS:-10}[b];[a][b]hstack=inputs=2:shortest=1,drawtext=font=monospace:fontsize=22:fontcolor=yellow:box=1:boxcolor=black:x=(w-tw)/2:y=4:text='%{localtime\\:%H.%M.%S}'" -t $FILM -copyts -start_at_zero -fps_mode passthrough \
 		-c:v libx264 -preset ultrafast -crf 16 -y "$1/film.mkv" 2> "$1/film.log"
 }
 
@@ -109,7 +109,7 @@ pair() {
 	esac
 	case $line in
 	far) delay=30 jitter=6 ;;
-	bad) delay=125 jitter=25 loss=5 ;;
+	bad) delay=${COOP_DELAY:-125} jitter=${COOP_JITTER:-25} loss=${COOP_LOSS:-5} ;;
 	esac
 	mkdir -p "$out"
 	for ((slot = 0; slot < 40; slot++)); do

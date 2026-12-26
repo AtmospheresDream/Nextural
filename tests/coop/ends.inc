@@ -9,18 +9,21 @@ typedef struct {
 static void stand_at(vec to);
 static vec along(vec from, float yaw, float reach);
 static vec to_press(vec otherwise);
+static void say_kinds(void);
 static leg_plan legs[LEGS];
 static int leg_count, act_count;
+enum { ACTS = 160 };
 static struct {
     float at;
-    char what[16], map[64];
+    char what[16], map[64], only[64];
     int did;
-} acts[2 * LEGS];
+} acts[ACTS];
+static char act_map[64];
 
 static void add_act(const char *value)
 {
-    if (act_count < 2 * LEGS && sscanf(value, "%f %15s %63s", &acts[act_count].at, acts[act_count].what, acts[act_count].map) > 1)
-        ++act_count;
+    if (act_count < ACTS && sscanf(value, "%f %15s %63s", &acts[act_count].at, acts[act_count].what, acts[act_count].map) > 1)
+        snprintf(acts[act_count++].only, 64, "%s", act_map);
 }
 
 static void do_act(const char *what, const char *map)
@@ -28,7 +31,7 @@ static void do_act(const char *what, const char *map)
     int *open = (int *)(uintptr_t)nx_addr_of("menu.open");
     float *hp = player_field("ent.hp", 4), yaw = 0;
     vec to = {0};
-    nx_log("ends: act %s %s", what, map);
+    nx_log("ends: %7.2f act %s %s at %.0f %.0f %.0f", (double)(coop_clock_us() / 1000 % 100000000) / 1000, what, map, (double)run.at.x, (double)run.at.y, (double)run.at.z);
     if (!strcmp(what, "menu"))
         *open = strcmp(map, "0") != 0;
     else if (!strcmp(what, "keys")) {
@@ -47,10 +50,30 @@ static void do_act(const char *what, const char *map)
     else if (!strcmp(what, "use")) {
         look_at(to_press(along(run.at, 0, 100)));
         tap(USE);
-    } else if (!strcmp(what, "go") && sscanf(map, "%f,%f,%f,%f", &to.x, &to.y, &to.z, &yaw) == 4) {
-        stand_at(to);
-        look(yaw, 0);
-    }
+    } else if (!strcmp(what, "go")) {
+        float tilt = 0;
+        if (sscanf(map, "%f,%f,%f,%f,%f", &to.x, &to.y, &to.z, &yaw, &tilt) >= 4) {
+            stand_at(to);
+            look(yaw, tilt);
+        }
+    } else if (!strcmp(what, "look")) {
+        float tilt = 0;
+        sscanf(map, "%f,%f", &yaw, &tilt);
+        look(yaw, tilt);
+    } else if (!strcmp(what, "tap"))
+        tap(USE);
+    else if (!strcmp(what, "jump"))
+        tap(JUMP);
+    else if (!strcmp(what, "fire"))
+        press(FIRE, atoi(map));
+    else if (!strcmp(what, "walk"))
+        press(FORWARD, atoi(map));
+    else if (!strcmp(what, "kill"))
+        coop_record_kill();
+    else if (!strcmp(what, "near"))
+        say_kinds();
+    else if (!strcmp(what, "gift"))
+        nx.api.player_give(nx.api.ctx, map, &(nx_game_ent){0});
     while (!strcmp(what, "wait") && nx_coop_patience(0) != atoi(map))
         nx_coop_patience(1);
 }
@@ -58,10 +81,17 @@ static void do_act(const char *what, const char *map)
 static void do_acts(uint64_t now)
 {
     static uint64_t since;
-    if (!since && nx.ctx->in_level)
+    static char in[64];
+    if (strcmp(in, nx.map)) {
+        snprintf(in, sizeof in, "%s", nx.map);
+        since = 0;
+        press(FORWARD, 0);
+    }
+    float friend_at[3], friend_yaw;
+    if (!since && nx.ctx->in_level && !number("game.state", 0) && number("game.map_time", 0) > 0 && coop_friend(friend_at, &friend_yaw))
         since = now;
     for (int i = 0; since && i < act_count; ++i)
-        if (!acts[i].did && now - since > (uint64_t)(acts[i].at * 1000)) {
+        if (!acts[i].did && (!*acts[i].only || !strcmp(acts[i].only, nx.map)) && now - since > (uint64_t)(acts[i].at * 1000)) {
             acts[i].did = 1;
             do_act(acts[i].what, acts[i].map);
         }

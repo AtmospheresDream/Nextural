@@ -128,7 +128,7 @@ A `tag` does not lock a door that opens by itself or with the use key. When some
 
 On Maxed every monster gets up again about eight seconds after it lies still, and a `beast_hollow` does so on all difficulties until its body is destroyed. Each counts as dead the first time.
 
-Several things may listen to one tag, and a sender has one `sends`. To set off two things with different tags, let a `timed_trig` listen to the first tag and send the second.
+Several things may listen to one tag, and a sender has one `sends`. To set off two things with different tags, let a `timed_trig` listen to the first tag and send the second. In co-op it also goes off when a partner sent the first tag, unless it has [`"set": {"wname": "own"}`](multiplayer.md#what-the-loader-already-shares).
 
 A `trig` box with a `tag` of its own sleeps until something sends that tag, and goes off when the player walks in after that. In [Heat Exchange](../../examples/ember_station/ember_b.json) one covers the hub, so a second wave comes out when he returns with the valve turned. A `trig` box always `sends`. One without opens every tagged door and mover near it in the game, so `build` gives it the unused tag 18000, and `check` reports `trigger-loose` in a level made elsewhere.
 

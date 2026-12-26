@@ -2,7 +2,7 @@
 #include "mod_coop_view.h"
 
 enum { SAY_MS = 12000, LIST = 11, NAME = 140, NEWS = 11, NEWS_WIDTH = 376, WORD = 260 };
-static const float LIST_TOP = 0.26f, LIST_STEP = 0.034f, NEWS_END = 0.86f, NEWS_STEP = 0.0345f;
+static const float LIST_TOP = 0.26f, LIST_STEP = 0.034f, NEWS_END = 0.86f, NEWS_OVER = 0.79f, NEWS_STEP = 0.0345f;
 enum { LOW = 50, FULL = 200, CHECKS = 3, EPISODE_OVER = -50 };
 static const uint32_t NEWS_COLOUR = 0xffd070ff, PLATE = 0x0000008c, TROUGH = 0x000000a0;
 static const float SMALL = 9.5f, LARGE = 15.5f, CROWDED = 12.5f, NAME_TALL = 21, OVER_HEAD = 8, POINTER = 12, METRE = 100;
@@ -117,6 +117,8 @@ static void take_text_of_mods(void)
 
 static void say_news(void)
 {
+    const int32_t *over = nx_engine_gd_global(nx_addr_of("level.end"), sizeof *over, 0);
+    float end = over && *over ? NEWS_OVER : NEWS_END;
     char line[24][128];
     int n = 0;
     if (nx_net_now_ms() - said_at > SAY_MS)
@@ -128,10 +130,10 @@ static void say_news(void)
             ++at;
     }
     for (int i = 0; i < n; ++i)
-        coop_say(0.5f, NEWS_END - NEWS_STEP * (float)(n - i), 0.023f, NEWS_COLOUR, NX_GAME_ALIGN_CENTER, line[i]);
+        coop_say(0.5f, end - NEWS_STEP * (float)(n - i), 0.023f, NEWS_COLOUR, NX_GAME_ALIGN_CENTER, line[i]);
     float tall = 480 * NEWS_STEP * (float)n;
     if (n)
-        take((coop_box){(width - NEWS_WIDTH) / 2 - 8, 480 * NEWS_END - tall - 2, NEWS_WIDTH + 16, tall + 4});
+        take((coop_box){(width - NEWS_WIDTH) / 2 - 8, 480 * end - tall - 2, NEWS_WIDTH + 16, tall + 4});
 }
 
 static void say_exit(void)
@@ -140,7 +142,9 @@ static void say_exit(void)
     float size = 0.03f * 480, y = 0.255f * 480;
     if (nx_coop_exit_line(line, sizeof line))
         coop_say(0.5f, 0.955f, 0.025f, NEWS_COLOUR, NX_GAME_ALIGN_CENTER, line);
-    else if (*line) {
+    else if (*line || coop_lift_hangs()) {
+        if (!*line)
+            strcpy(line, "Step aside, then the lift comes down.");
         float w = (float)nx_text_width(line, strlen(line), (int)lroundf(size));
         coop_box b = {(width - w) / 2 - 8, y - 4, w + 16, 1.42f * size + 8};
         block(b.x, b.y, b.w, b.h, PLATE);

@@ -103,6 +103,7 @@ typedef struct nx_used {
     const char *kind;
     char param[65];
     float start[3];
+    int32_t sends;
     uint32_t who;
 } nx_used;
 typedef void (*nx_use_sink)(const nx_used *use);
@@ -116,6 +117,13 @@ typedef struct nx_lift {
 } nx_lift;
 int nx_engine_ridden(nx_game_ent rider, nx_actor *lift);
 int nx_engine_lift(nx_game_ent ent, nx_lift *l, int write);
+
+typedef struct nx_wire {
+    int32_t tag, sends;
+    int off;
+    char name[65];
+} nx_wire;
+int nx_engine_wire(nx_game_ent ent, nx_wire *w, int write);
 
 typedef struct nx_pose {
     float pos[3], place[3], aim[3], rise, turn, pitch, roll, frame, row[3], pulse, rotation[4], parts[3], hp;

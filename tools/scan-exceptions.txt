@@ -13,6 +13,7 @@ xCeilTurret
 xDinoShade
 xDinoSmall
 xDoorUseStay
+xEnergyDoor
 xFemHoming
 xFemLaunch
 xFemRocket

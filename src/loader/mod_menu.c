@@ -769,8 +769,9 @@ static int note(int y, int lines)
 
 static void friend_update(int x, int y, int width)
 {
-    if (nx_session_behind() && nx_update_there() && button(FRIENDS, x, y, width, "Update"))
-        open_updates(1);
+    int behind = nx_session_behind();
+    if (behind && nx_update_there() && button(FRIENDS, x, y, width, "Update"))
+        open_updates(behind);
 }
 
 static void fitted(int x, int y, int width, char *name)

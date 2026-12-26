@@ -57,6 +57,10 @@ enum entry {
     LIFT_WAIT,
     LIFT_STILL,
     LIFT_UP,
+    TAG,
+    SENDS,
+    FIELD_OFF,
+    ENT_NAME,
     LOOK_YAW,
     LOOK_PITCH,
     NENTRIES
@@ -116,6 +120,10 @@ static const struct {
                       {"lift.wait", NX_K_FIELD, NX_T_I32, 0, NULL},
                       {"lift.still", NX_K_FIELD, NX_T_U8, 0, NULL},
                       {"lift.up", NX_K_FIELD, NX_T_U8, 0, NULL},
+                      {"ent.tag", NX_K_FIELD, NX_T_I32, 0, NULL},
+                      {"ent.sends", NX_K_FIELD, NX_T_I32, 0, NULL},
+                      {"field.off", NX_K_FIELD, NX_T_U8, 0, NULL},
+                      {"ent.name", NX_K_FIELD, NX_T_GSTR, 0, NULL},
                       {"player.yaw", NX_K_FIELD, NX_T_F32, 0, NULL},
                       {"player.pitch", NX_K_FIELD, NX_T_F32, 0, NULL}};
 
@@ -767,10 +775,10 @@ static int method(uint32_t ptr, enum entry e, const uint32_t args[3])
     return 1;
 }
 
-static void param_of(uint32_t ptr, char out[KIND_MAX + 1])
+static void text_of(uint32_t ptr, enum entry e, char out[KIND_MAX + 1])
 {
     uint32_t length, heap;
-    const void *str = entry[PARAM] && entry[PARAM]->type_len == 16 ? field(ptr, PARAM, NX_GSTR_SIZE, 0) : NULL;
+    const void *str = entry[e] && entry[e]->type_len == 16 ? field(ptr, e, NX_GSTR_SIZE, 0) : NULL;
     if (!str || nx_gstr_view(str, &length, &heap) < 0 || !length || length > KIND_MAX ||
         (heap && !span(heap, 0, length + 1, 0)) ||
         nx_gstr_read(str, out, KIND_MAX + 1) != (long)length || strlen(out) != length)
@@ -782,7 +790,7 @@ int nx_engine_param(nx_game_ent ent, char out[KIND_MAX + 1])
     live_ent *e = resolve(ent.index);
     if (!e || e->handle.gen != ent.gen)
         return 0;
-    param_of(e->ptr, out);
+    text_of(e->ptr, PARAM, out);
     return 1;
 }
 
@@ -814,6 +822,24 @@ int nx_engine_lift(nx_game_ent ent, nx_lift *l, int write)
     return isfinite(l->frame);
 }
 
+int nx_engine_wire(nx_game_ent ent, nx_wire *w, int write)
+{
+    live_ent *e = resolve(ent.index);
+    int32_t *tag, *sends;
+    uint8_t *off;
+    if (!e || e->handle.gen != ent.gen || !(tag = field(e->ptr, TAG, 4, write)) ||
+        !(sends = field(e->ptr, SENDS, 4, write)) || !(off = field(e->ptr, FIELD_OFF, 1, 0)))
+        return 0;
+    if (write) {
+        *tag = w->tag;
+        *sends = w->sends;
+        return 1;
+    }
+    *w = (nx_wire){.tag = *tag, .sends = *sends, .off = *off != 0};
+    text_of(e->ptr, ENT_NAME, w->name);
+    return 1;
+}
+
 static nx_use_sink use_sink;
 static struct {
     uint32_t vtable, fn;
@@ -840,7 +866,8 @@ uint32_t ENGINE_THISCALL nx_engine_used(uint32_t ptr, uint32_t who)
     if (e) {
         seen = (nx_used){.ent = e->handle, .kind = c->rtti, .who = who};
         memcpy(seen.start, e->start, sizeof seen.start);
-        param_of(ptr, seen.param);
+        text_of(ptr, PARAM, seen.param);
+        read_field(ptr, SENDS, &seen.sends, 4);
     }
     ret = engine_method(fn, ptr, (const uint32_t[3]){who});
     if (e && use_sink)

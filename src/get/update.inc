@@ -1,5 +1,6 @@
-enum { CHOICE = 66, RENEW = 69, FRIENDS = 59, UPDATE = 970, LATER, NEVER_BETAS, BETAS, GO_BACK, START_AGAIN, CLOSE };
+enum { CHOICE = 66, RENEW = 69, FRIENDS = 59, UPDATE = 970, LATER, NEVER_BETAS, BETAS, GO_BACK, START_AGAIN, CLOSE, OTHER_BETA };
 enum { STEADY_MS = 500 };
+enum { OTHER_VERSION = 1 };
 static int for_friend, going;
 static uint64_t popped;
 static nx_update_view offered;
@@ -95,6 +96,21 @@ static void update_state(int y, const nx_update_view *v)
         say(y, for_friend ? "You have the newest versions. Your friend\nmay have to update." : "You have the newest versions.");
 }
 
+static void friend_state(int y, const nx_update_view *v, nx_get_build beta)
+{
+    char own[48], name[NX_UPDATE_NAME_MAX + 1];
+    if (v->failed[0] || (!nx_job_any(beta) && (!v->beta || v->state == NX_UPDATE_OUT)))
+        update_state(y, v);
+    else if (nx_job_any(beta) && nx_job_rank(v->version, beta))
+        say(y, "%s is out.\nYour friend may have the beta\n%s.", nextural_text(own, v->version), nx_job_name(name, beta));
+    else if (nx_job_any(beta))
+        say(y, "Your friend may have the beta\n%s, or has to update.", nx_job_name(name, beta));
+    else if (nx_job_any(v->back))
+        say(y, "You have a beta. Your friend needs it too,\nor you go back to %s.", nx_job_name(name, v->back));
+    else
+        say(y, "You have a beta. Your friend needs it too.");
+}
+
 static int start_again(int y)
 {
     if (nx_level_runs() || nx_session_state() || !nx_again_can())
@@ -139,7 +155,7 @@ static void ask_updates(void)
         going = 0;
         popped = nx_net_now_ms();
     }
-    int beta = q->version.beta != 0, any = nx_job_any(q->version), one = q->mods == 1, y = beta ? 222 : 150;
+    int beta = q->version.beta != 0, any = nx_job_any(q->version), one = q->mods == 1, y = beta ? 252 : 150;
     if (going) {
         updating();
         return;
@@ -152,9 +168,11 @@ static void ask_updates(void)
     block(20, 74, 600, 2, any ? q->news : q->names);
     if (any && q->mods)
         label(110, one ? "1 mod is updated with it." : "%u mods are updated with it.", (unsigned)q->mods);
-    if (beta)
+    if (beta) {
         say(134, q->finished ? "Betas are less tested and can have faults.\nTo play together, both players need the same\nversion. MODS, Updates has a button that\nbrings back the finished version."
                              : "Betas are less tested and can have faults.\nTo play together, both players need the same\nversion. To go back to a finished version,\nrun its installer.");
+        label(218, "Do you want to update to the beta?");
+    }
     int yes = button(UPDATE, 20, y, 160, beta ? "Get the beta" : "Update"),
         no = button(LATER, 188, y, 160, beta ? "Not this one" : "Later"),
         never = beta && button(NEVER_BETAS, 356, y, 272, "Never ask about betas");
@@ -174,9 +192,21 @@ static void ask_updates(void)
     }
 }
 
+static void ask_about(const nx_update_view *beta)
+{
+    offered = *beta;
+    popped = nx_net_now_ms();
+    set_page(ASK);
+}
+
 static void updates(void)
 {
-    nx_update_view v = nx_update_look();
+    nx_update_view v = nx_update_look(), beta = v;
+    int settled = v.state == NX_UPDATE_OUT || v.state == NX_UPDATE_NEWEST || v.state == NX_UPDATE_RESTING;
+    int friends = for_friend == OTHER_VERSION && settled && v.told, theirs = friends && nx_update_beta(&beta);
+    int both = theirs && v.state == NX_UPDATE_OUT && nx_job_any(v.version) && !v.version.beta;
+    if (theirs && !both)
+        v = beta;
     int busy = is_busy(&v), choice, out = v.state == NX_UPDATE_OUT, y = 330;
     char s[64];
     going &= busy;
@@ -191,7 +221,10 @@ static void updates(void)
             choose_updates((int)v.choice, !v.betas);
         say_at(280, 196, "The game also asks about betas.\nThey are less tested.");
     }
-    update_state(244, &v);
+    if (friends)
+        friend_state(244, &v, theirs ? beta.version : (nx_get_build){0});
+    else
+        update_state(244, &v);
     if (v.asks && !busy)
         say(302, v.asks == 1 ? "Get mods has 1 update that asks first." : "Get mods has %u updates that ask first.", (unsigned)v.asks);
     if (v.state == NX_UPDATE_READY)
@@ -201,11 +234,14 @@ static void updates(void)
         if (!out)
             nx_update_now();
         else if (v.version.beta) {
-            popped = nx_net_now_ms();
-            set_page(ASK);
+            ask_about(&v);
             return;
         } else
             go(v.version);
+    }
+    if (both && button(OTHER_BETA, 214, y, 180, "Get the beta")) {
+        ask_about(&beta);
+        return;
     }
     if (nx_job_any(v.back) && !busy && nx_job_rank(v.back, v.version)) {
         char name[NX_UPDATE_NAME_MAX + 1];

@@ -158,6 +158,13 @@ int nx_engine_lift(nx_game_ent ent, nx_lift *l, int write)
     (void)write;
     return 0;
 }
+int nx_engine_wire(nx_game_ent ent, nx_wire *w, int write)
+{
+    (void)ent;
+    (void)w;
+    (void)write;
+    return 0;
+}
 int nx_engine_watch_added(nx_added sink_fn) { return sink_fn != NULL; }
 void nx_engine_watch_use(int (*want)(const char *kind), nx_use_sink sink_fn)
 {
@@ -1224,6 +1231,7 @@ static void pages_test(nx_ctx *ctx)
 
 static int pretended;
 static size_t guests;
+static int pretended_behind;
 static const char *pretended_note;
 static uint64_t skipped_ms;
 uint64_t __real_nx_net_now_ms(void);
@@ -1232,6 +1240,8 @@ int __real_nx_session_state(void);
 int __wrap_nx_session_state(void) { return pretended ? pretended : __real_nx_session_state(); }
 const char *__real_nx_session_note(void);
 const char *__wrap_nx_session_note(void) { return pretended_note ? pretended_note : __real_nx_session_note(); }
+int __real_nx_session_behind(void);
+int __wrap_nx_session_behind(void) { return pretended_behind ? pretended_behind : __real_nx_session_behind(); }
 int __real_nx_session_code(char out[65]);
 int __wrap_nx_session_code(char out[65])
 {

@@ -663,9 +663,10 @@ static void actors(void)
     assert(nx_engine_actor_set(&a, NX_ACTOR_POS) && as_float(method_args[0]) == 7 && as_float(method_args[1]) == 9);
     assert(nx_engine_actor_set(&a, NX_ACTOR_KILL) && method_fn == 0x1500 && !method_args[0]);
     word(VTABLE + 16, 0x1700);
+    word(at(ITEM, "ent.sends"), 9);
     nx_engine_watch_use(pickup_kind, note_use);
     assert(patched == VTABLE + 16 && nx_engine_used(ITEM, 4) == 77 && method_fn == 0x1700 && method_args[0] == 4);
-    assert(uses == 1 && used.who == 4 && used.ent.gen == item.gen && !strcmp(used.kind, "HealthPickup"));
+    assert(uses == 1 && used.who == 4 && used.sends == 9 && used.ent.gen == item.gen && !strcmp(used.kind, "HealthPickup"));
     assert(nx_engine_use(item, 5) && method_args[0] == 5 && uses == 1);
     assert(!used.param[0] && api.player_get(NULL, &player));
     char param[65];
@@ -681,6 +682,15 @@ static void actors(void)
     assert(nx_engine_lift(item, &lift, 1));
     lift = (nx_lift){0};
     assert(nx_engine_lift(item, &lift, 0) && lift.frame == 20 && lift.wait == 60 && !lift.still && lift.up);
+    word(at(ITEM, "ent.tag"), 31);
+    word(at(ITEM, "ent.sends"), 5);
+    *(uint8_t *)engine_memory(at(ITEM, "field.off"), 1, 1) = 1;
+    nx_gstr_make(engine_memory(at(ITEM, "ent.name"), NX_GSTR_SIZE, 1), "own", 3);
+    nx_wire wire;
+    assert(nx_engine_wire(item, &wire, 0) && wire.tag == 31 && wire.sends == 5 && wire.off == 1 &&
+           !strcmp(wire.name, "own"));
+    assert(nx_engine_wire(item, &(nx_wire){.tag = 7, .sends = 6}, 1) && get(at(ITEM, "ent.tag")) == 7 && get(at(ITEM, "ent.sends")) == 6);
+    assert(!nx_engine_wire((nx_game_ent){item.index, item.gen + 1}, &wire, 0));
     patched = 0;
     nx_engine_watch_use(pickup_kind, NULL);
     assert(nx_engine_used(ITEM, 4) == 77 && uses == 1 && !patched);

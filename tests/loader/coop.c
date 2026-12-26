@@ -19,6 +19,7 @@ typedef struct {
     nx_actor a;
     int live, monster;
     const char *param;
+    nx_wire wire;
 } thing;
 
 typedef struct {
@@ -107,6 +108,13 @@ const char *nx_registry_active_mod(const nx_registry *r)
 {
     (void)r;
     return NULL;
+}
+
+static const char *next_map;
+const char *nx_registry_next(const nx_registry *r)
+{
+    (void)r;
+    return next_map;
 }
 
 static char kept[8];
@@ -245,6 +253,7 @@ void nx_body_sound(const char *name, const float at[3], float volume)
 static nx_use_sink use_sink;
 static nx_lift lift;
 static uint32_t pressed, ridden;
+static int sent_tag, hands_full;
 void nx_engine_watch_use(int (*want)(const char *), nx_use_sink sink_fn)
 {
     (void)want;
@@ -258,9 +267,10 @@ int nx_engine_use(nx_game_ent e, uint32_t who)
     pressed = e.index;
     if (t->param && !strcmp(t->param, "exit"))
         end_flag = 3;
-    nx_used u = {.ent = e, .kind = t->a.kind, .who = who};
+    nx_used u = {.ent = e, .kind = t->a.kind, .sends = t->wire.sends, .who = who};
     memcpy(u.start, t->a.start, sizeof u.start);
     nx_engine_param(e, u.param);
+    t->live = strcmp(t->a.kind, "xItem") || hands_full;
     if (use_sink)
         use_sink(&u);
     return 1;
@@ -270,6 +280,17 @@ int nx_engine_param(nx_game_ent e, char out[65])
     if (!at(e))
         return 0;
     strcpy(out, at(e)->param ? at(e)->param : "");
+    return 1;
+}
+int nx_engine_wire(nx_game_ent e, nx_wire *w, int write)
+{
+    if (!at(e))
+        return 0;
+    if (write) {
+        at(e)->wire.tag = w->tag;
+        at(e)->wire.sends = w->sends;
+    } else
+        *w = at(e)->wire;
     return 1;
 }
 int nx_engine_ridden(nx_game_ent rider, nx_actor *out)
@@ -307,6 +328,12 @@ static int spawn(void *user, const char *kind, const float pos[3], const float o
     uint32_t i = put("", pos[0], 100);
     world[i].a.kind = strcpy(kinds[i], kind);
     *out = world[i].a.ent;
+    return 1;
+}
+static int send_tag(void *user, const char *tag)
+{
+    (void)user;
+    sent_tag = sent_tag ? -1 : atoi(tag);
     return 1;
 }
 static int player(void *user, nx_game_ent *out)
@@ -686,6 +713,104 @@ static void leaves_room(const letter *hello, int ready, int use, int ride)
     left = 100;
 }
 
+static uint32_t wire(const char *kind, float x, int tag, int sends, int off)
+{
+    uint32_t i = put(kind, x, 10);
+    world[i].wire = (nx_wire){.tag = tag, .sends = sends, .off = off};
+    return i;
+}
+
+static void shut_behind(const letter *hello, int ready, int use)
+{
+    letter theirs = {.msg = use, .n = 4};
+    begin(HOST);
+    now += 100000;
+    uint32_t box = wire("xTrig", 40, 0, 31, 0), late = wire("xTrig", 400, 0, 30, 0), mine = wire("xTrig", 800, 0, 33, 0);
+    uint32_t behind = wire("xEnergyDoor", 50, 31, 0, 1), ahead = wire("xEnergyDoor", 60, 31, 0, 0);
+    uint32_t after = wire("xEnergyDoor", 70, 32, 0, 1), own = wire("xEnergyDoor", 80, 33, 0, 1), dark = wire("xEnergyDoor", 90, 0, 0, 1);
+    wire("xTimeTrig", 100, 30, 34, 0);
+    wire("xTimeTrig", 110, 34, 32, 0);
+    wire("xTimeTrig", 120, 32, 30, 0);
+    greet(hello);
+    theirs.v[0].vec[0] = 40;
+    theirs.v[1].str = "xTrig";
+    theirs.v[1].len = 5;
+    theirs.v[2].num = last(ready)->v[1].num;
+    deliver(&theirs, 1);
+    greet(hello);
+    assert(pressed == box && world[behind].wire.tag == INT32_MAX && world[ahead].wire.tag == 31 && world[after].wire.tag == 32);
+    theirs.v[0].vec[0] = 400;
+    deliver(&theirs, 1);
+    greet(hello);
+    assert(pressed == late && world[after].wire.tag == INT32_MAX && !world[dark].wire.tag);
+    nmail = 0;
+    nx_engine_use(world[mine].a.ent, 1);
+    greet(hello);
+    assert(world[own].wire.tag == 33 && last(use) && last(use)->v[0].vec[0] == 800);
+    uint32_t button = wire("xSwitch", 1200, 0, 41, 0), own_press = wire("xTimeTrig", 1210, 41, 40, 0);
+    uint32_t any_press = wire("xTimeTrig", 1220, 41, 40, 0);
+    strcpy(world[own_press].wire.name, "own");
+    theirs.v[0].vec[0] = 1200;
+    theirs.v[1].str = "xSwitch";
+    theirs.v[1].len = 7;
+    greet(hello);
+    deliver(&theirs, 1);
+    run(20);
+    assert(pressed == button && world[own_press].wire.tag != 41 && world[any_press].wire.tag == 41);
+    run(70);
+    assert(world[own_press].wire.tag == 41);
+    theirs.v[3].num = 1;
+    deliver(&theirs, 1);
+    run(20);
+    assert(world[own_press].wire.tag != 41);
+    nx_engine_use(world[button].a.ent, 1);
+    assert(world[own_press].wire.tag == 41);
+    pressed = 0;
+}
+
+static void gun_opens(const letter *hello, int ready, int use)
+{
+    letter theirs = {.msg = use, .n = 4};
+    begin(HOST);
+    now += 100000;
+    uint32_t gun = put("xItem", 40, 10), field = wire("xEnergyDoor", 50, 25, 0, 1), own = wire("xTimeTrig", 60, 25, 40, 0);
+    uint32_t mine = put("xItem", 400, 10), plain = put("xItem", 800, 10);
+    world[gun].param = world[mine].param = world[plain].param = "gun_subgun";
+    world[gun].wire.sends = world[mine].wire.sends = 25;
+    strcpy(world[own].wire.name, "own");
+    greet(hello);
+    theirs.v[0].vec[0] = 800;
+    theirs.v[1].str = "xItem";
+    theirs.v[1].len = 5;
+    theirs.v[2].num = last(ready)->v[1].num;
+    nmail = pressed = sent_tag = 0;
+    deliver(&theirs, 1);
+    run(3);
+    assert(!sent_tag && !last(use));
+    theirs.v[0].vec[0] = 40;
+    deliver(&theirs, 1);
+    run(3);
+    assert(last(use) && last(use)->to == THIRD && sent_tag == 25 && !pressed);
+    assert(world[gun].live && world[gun].a.pos[0] == 40 && !world[gun].wire.sends);
+    assert(world[field].wire.tag == INT32_MAX && world[own].wire.tag == ~25);
+    greet(hello);
+    sent_tag = nmail = 0;
+    deliver(&theirs, 1);
+    nx_engine_use(world[gun].a.ent, 1);
+    run(3);
+    assert(!sent_tag && !last(use) && !world[gun].live && world[own].wire.tag == 25);
+    hands_full = 1;
+    nx_engine_use(world[mine].a.ent, 1);
+    hands_full = 0;
+    nx_engine_use(world[plain].a.ent, 1);
+    run(3);
+    assert(!last(use) && !world[plain].live && world[mine].live);
+    nx_engine_use(world[mine].a.ent, 1);
+    run(3);
+    assert(last(use) && last(use)->v[0].vec[0] == 400 && !sent_tag);
+    pressed = 0;
+}
+
 static void rides(const letter *hello, int ready, int ride)
 {
     letter shot = {.msg = ride, .n = 4};
@@ -1037,8 +1162,13 @@ int main(void)
     nx.ctx = &ctx;
     ctx.in_level = 1;
     nx.api = (nx_game_api){.player_get = player, .ent_gen = generation, .ent_ori = look, .spawn = spawn, .ui_text = text,
-                           .ui_rect = rect};
+                           .ui_rect = rect, .trigger = send_tag};
     assert(nx_coop_define(session, 3) && messages == HEARD + 1);
+    state = NX_NET_JOINED;
+    assert(!drew("Step aside"));
+    ctx.in_level = 0;
+    assert(!drew("Step aside"));
+    ctx.in_level = 1;
 
     begin(JOINER);
     run(10);
@@ -1293,6 +1423,8 @@ int main(void)
     bad_people(&hello);
     uses(&hello, READY, USE);
     burst_from_host(many_uses(&hello, READY, USE), USE);
+    shut_behind(&hello, READY, USE);
+    gun_opens(&hello, READY, USE);
     rides(&hello, READY, RIDE);
     lift_of_host(&hello, READY, RIDE);
     begun = lift_begins(&hello, READY);

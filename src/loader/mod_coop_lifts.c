@@ -1,6 +1,6 @@
 #include "mod_coop_state.h"
 
-enum { LIFTS = 32, EVERY = 6, BOARDING = 12, RESTS = 60, STUCK_AFTER = 4, STUCK_FOR = 20, SILENCE = 30, FAR_FRAMES = 30, CLOSE = 6, NEAR = 512 };
+enum { LIFTS = 32, EVERY = 6, BOARDING = 12, RESTS = 60, STUCK_AFTER = 4, STUCK_FOR = 20, SILENCE = 30, FAR_FRAMES = 30, CLOSE = 6, NEAR = 512, HANGS = 30 };
 #define STEP_MS (1000.0 / 60)
 #define MOST_EXTRA 0.75f
 #define RIDERS_EXTRA 0.25f
@@ -16,6 +16,7 @@ typedef struct {
 
 static lift lifts[LIFTS];
 static int nlifts;
+static int hangs;
 
 int coop_carrier(const char *kind) { return strstr(kind, "Vator") || !strncmp(kind, "xPath", 5); }
 
@@ -143,6 +144,7 @@ void coop_lifts_frame(void)
 {
     nx_actor self, under = {0}, a;
     int here = coop_local_player(&self) && self.hp > 0, on = here && nx_engine_ridden(self.ent, &under);
+    hangs -= hangs > 0;
     for (int i = 0; i < nlifts; ++i) {
         lift *l = &lifts[i];
         nx_lift now;
@@ -162,6 +164,8 @@ void coop_lifts_frame(void)
             l->own = coop.ticks;
         int rides = on && coop_same_ent(under.ent, l->ent), stuck = coop.ticks - l->moved > STUCK_AFTER;
         int below = here && !rides && self.pos[1] < a.pos[1] && fabsf(self.pos[0] - a.pos[0]) < NEAR && fabsf(self.pos[2] - a.pos[2]) < NEAR;
+        if (below && !now.still && !now.up && coop.ticks - l->moved > HANGS)
+            hangs = 3;
         if (nx_net_is_host(coop.net) ? lead(l, &now, rides, stuck) : follow(l, &now, rides, stuck, below))
             nx_engine_lift(l->ent, &now, 1);
         l->was = now;
@@ -193,4 +197,9 @@ int coop_hear_lift(const float start[3], float frame, int state)
     return 0;
 }
 
-void coop_lifts_reset(void) { nlifts = 0; }
+int coop_lift_hangs(void) { return nx.ctx->in_level && hangs; }
+
+void coop_lifts_reset(void)
+{
+    nlifts = hangs = 0;
+}

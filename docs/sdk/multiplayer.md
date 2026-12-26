@@ -14,8 +14,9 @@ Every session is a co-op game without any script. The loader draws the other pla
 | Switches, use-doors, trigger boxes | Used in one game, used in all. The others see the player reach for it and keep their own view and weapon. When two press at the same moment it counts once |
 | Red, blue and green key | Found by one player, given to all |
 | Key doors and use-doors | Follow the game of the player at the door |
-| Lifts (`vator`) | Follow the host's game. They start for every player who steps on, wait at the top while anybody is on them, and stop above a player who stands below |
-| Other pickups | Each player takes his own copy |
+| Lifts (`vator`) | Follow the host's game. They start for every player who steps on, wait at the top while anybody is on them, and stop above a player who stands below. He reads that he has to step aside |
+| Force field that shuts behind a player (an `energydoor` that is off until a `trig` box or a pickup switches it on) | It shuts only in the game of the player who walked into the box or took the thing. For everybody else it stays open, so the friend behind can still come in, and so can somebody who died inside and starts again next to the host. This also holds when a `timed_trig` in between switches it on |
+| Other pickups | Each player takes his own copy. What the thing `sends` goes off in every game as soon as the first player has it, and only once: a gate that opens for a gun opens for all, and the gun still lies there for the others |
 | Level end | The first player at the exit does not end the level at once. All read who is there and how long he waits, and the level ends when everybody who is alive has come or the time is over. The host sets the time with **Exit waits** on the Multiplayer page: at once, 10, 20, 30 or 60 seconds, or for all. It is 10 seconds until he changes it. An `exitmap` that a boss or a script sets off ends the level for all at once |
 | Next map | Starts when all have pressed fire on the end screen, or 10 seconds after the first one did. All games load it at the same time, and everybody keeps his weapons |
 | End of a campaign | All see the end screen, with a line that says that Escape leads to the main menu. The others stay in the session, and when the host starts another map they come along with a fresh start |
@@ -23,6 +24,8 @@ Every session is a co-op game without any script. The loader draws the other pla
 | Pause | Only the player who opens the menu stops. The others see `paused`, and while the host is paused the monsters stand still for all |
 
 For a script, another player is an entity like this player: its `kind` is `player`, `world.find("player")` returns it while it is alive, and `hp` is that player's health. A script cannot change that health.
+
+A `timed_trig` with `"set": {"wname": "own"}` hears a switch or box only when the player of this game used it himself, not when a partner did. Take one for a way that only counts what one player did. In the two-button gate of [Outposts](../../examples/outposts/plans/silo.json) such a timer stands between each button and the counter, so two late presses of two players do not open the gate, and a player alone still opens it by pressing one after the other. The switch must send the tag of the timer itself, with no other timer between them.
 
 These are not shared: breakable objects and glass, switches and doors that react to shots, and trains and lifts that run on their own. The shield of the pistol and a trip mine on a wall are seen only by the player who uses them.
 

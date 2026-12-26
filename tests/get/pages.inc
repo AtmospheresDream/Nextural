@@ -3,7 +3,7 @@ static nx_job_view job_view;
 static nx_get_list job_list;
 static nx_get_local job_local[NX_GET_MODS_MAX];
 static const char *pretended_note;
-static int pretended;
+static int pretended, pretended_behind;
 static uint64_t skipped_ms;
 static int job_ready, job_opened, job_stopped, job_added, job_installed = -1;
 static unsigned job_flags;
@@ -30,7 +30,7 @@ void nx_job_install(size_t mod, unsigned flags)
     job_flags = flags;
 }
 
-static nx_update_view update_view, asked_view;
+static nx_update_view update_view, asked_view, beta_view;
 static nx_get_build said_yes, said_no;
 static int update_there, update_nows, update_refused, update_asks, update_backs, again_can, agains;
 int nx_update_there(void) { return update_there; }
@@ -45,6 +45,13 @@ int nx_update_choose(nx_update_choice choice, int betas)
     update_view.choice = update_refused ? NX_UPDATE_NO : choice;
     update_view.betas = betas;
     return !update_refused;
+}
+int nx_update_beta(nx_update_view *v)
+{
+    if (!nx_job_any(beta_view.version))
+        return 0;
+    *v = beta_view;
+    return 1;
 }
 void nx_update_now(void) { ++update_nows; }
 void nx_update_yes(nx_get_build version) { said_yes = version; }
@@ -515,12 +522,12 @@ static void question_test(void)
     press(SECOND_ANSWER);
     pop(v);
     assert(drew("Nextural 1.2.0-beta.10 is out. It is a beta.") && drew("less tested") && drew("the same") &&
-           drew("brings back the finished version") && drew("Get the beta") && drew("Never ask about betas"));
+           drew("brings back the finished version") && drew("Do you want to update to the beta?") && drew("Get the beta") && drew("Never ask about betas"));
     press(SECOND_ANSWER);
     assert(!memcmp(&said_no, &a_beta, sizeof a_beta) && !drew("It is a beta."));
     v.finished = 0;
     pop(v);
-    assert(!drew("brings back") && drew("run its installer"));
+    assert(!drew("brings back") && drew("run its installer") && drew("Do you want to update to the beta?"));
     update_view.choice = NX_UPDATE_ITSELF;
     update_view.betas = 1;
     press(THIRD_ANSWER);
@@ -542,6 +549,77 @@ static void question_test(void)
     memset(&update_view, 0, sizeof update_view);
     skipped_ms += 600;
     press(CLOSE_BUTTON);
+}
+
+static void friend_test(void)
+{
+    enum { UPDATE_BOTH = 59, OTHER_BETA_BUTTON = CLOSE_BUTTON + 1 };
+    static const nx_get_build widest = {{65535, 65535, 65535}, 65535};
+    const nx_update_view beta = {.state = NX_UPDATE_OUT, .version = a_beta, .finished = 1, .self = 1, .told = 1, .news = "A first try."};
+    int nows = update_nows;
+    pretended_note = "Refused.";
+    pretended_behind = 1;
+    press(BACK);
+    press(MULTIPLAYER);
+    update_view = (nx_update_view){.state = NX_UPDATE_ASKING, .self = 1};
+    press(UPDATE_BOTH);
+    shows("Looking for new versions ...");
+    assert(update_nows == nows + 1 && !drew("friend"));
+
+    update_view = (nx_update_view){.state = NX_UPDATE_NEWEST, .self = 1, .told = 1};
+    shows("You have the newest versions. Your friend");
+    beta_view = beta;
+    shows("Your friend may have the beta 1.2.0-beta.10, or has to update.");
+    assert(!drew("newest versions") && !drew("Look now"));
+    memset(&said_yes, 0, sizeof said_yes);
+    press(LOOK_NOW);
+    assert(drew("is out. It is a beta.") && drew("A first try.") && drew("brings back the finished version"));
+    skipped_ms += 600;
+    press(FIRST_ANSWER);
+    assert(!memcmp(&said_yes, &a_beta, sizeof a_beta));
+    press(CLOSE_BUTTON);
+
+    press(0);
+    press(MULTIPLAYER);
+    update_view = (nx_update_view){.state = NX_UPDATE_OUT, .version = next_one, .self = 1, .told = 1, .asks = 2};
+    press(UPDATE_BOTH);
+    shows("Nextural 1.1.11 is out. Your friend may have the beta 1.2.0-beta.10.");
+    press(OTHER_BETA_BUTTON);
+    assert(drew("Nextural 1.2.0-beta.10 is out. It is a beta."));
+    skipped_ms += 600;
+    press(SECOND_ANSWER);
+    press(0);
+    press(MULTIPLAYER);
+    press(UPDATE_BOTH);
+    beta_view.version = update_view.version = widest;
+    update_view.version.beta = 0;
+    shows("Your friend may have the beta 65535.65535.65535-beta.65535.");
+    memset(&beta_view, 0, sizeof beta_view);
+    shows("is out.");
+    assert(!drew("friend") && !drew("Get the beta"));
+
+    update_view = (nx_update_view){.state = NX_UPDATE_NEWEST, .self = 1, .told = 1, .beta = 1};
+    shows("You have a beta. Your friend needs it too.");
+    assert(!drew("newest versions"));
+    update_view.back = next_one;
+    update_view.finished = 1;
+    shows("You have a beta. Your friend needs it too, or you go back to 1.1.11.");
+    assert(drew("Back to 1.1.11"));
+    strcpy(update_view.failed, "1.2.0-beta.11");
+    shows("did not start twice.");
+    update_view.failed[0] = 0;
+    press(BACK);
+    pretended_behind = 2;
+    press(UPDATE_BOTH);
+    beta_view = beta;
+    shows("You have the newest versions. Your friend");
+    memset(&beta_view, 0, sizeof beta_view);
+    pretended_behind = 0;
+    pretended_note = "";
+    press(BACK);
+    press(BACK);
+    press(UPDATES_BUTTON);
+    puts("the page for two players with different versions passed");
 }
 
 static void update_test(void)
@@ -683,6 +761,7 @@ static void update_test(void)
     update_refused = 1;
     press(NOTHING);
     shows("Could not write nextural/update.txt.");
+    friend_test();
     press(BACK);
     press(BACK);
     update_there = job_ready = 0;

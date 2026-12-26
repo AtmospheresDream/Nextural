@@ -214,7 +214,7 @@ static uint64_t greet_by[NX_NET_PEERS_MAX + 1];
 
 static int behind;
 const char *nx_session_note(void) { return note; }
-int nx_session_behind(void) { return behind && note[0]; }
+int nx_session_behind(void) { return note[0] ? behind : 0; }
 
 char *nx_session_name(void)
 {
@@ -336,7 +336,7 @@ static void explain(const char *reason)
     note[0] = 0;
     if (*line)
         tell(line);
-    behind = !strcmp(reason, "version") || !strcmp(reason, "mods") || floors;
+    behind = !strcmp(reason, "version") || floors ? 1 : !strcmp(reason, "mods") ? 2 : 0;
 }
 
 static void started(void *ctx, int host)
@@ -444,7 +444,7 @@ static void refused(void *ctx, const char *name, const char *why)
                                       : "another version of the game");
     nx_log("A player%s", line + strlen(name));
     show(line);
-    behind = !strcmp(why, "mods");
+    behind = !strcmp(why, "mods") ? 2 : 0;
 }
 
 static int proven(void *ctx, const uint8_t secret[NX_NET_KEY_LEN], int role, const uint8_t nonce[16],

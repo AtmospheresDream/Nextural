@@ -199,10 +199,13 @@ impl Shelf<'_> {
                 .as_ref()
                 .filter(|(name, _)| first && *name == line.name)
                 .map(|(_, how)| how.as_str());
-            if how == Some("2")
-                || !line.name.parse::<Build>().is_ok_and(|v| v > given || left)
-                || !self.holds(disk, &line)
-            {
+            if how == Some("2") {
+                continue;
+            }
+            if !line.name.parse::<Build>().is_ok_and(|v| v > given || left) {
+                return None;
+            }
+            if !self.holds(disk, &line) {
                 continue;
             }
             if first && how != Some("ok") {
@@ -249,6 +252,11 @@ impl Shelf<'_> {
         let Some(own) = offers.clone().find(is_it).or(offers.next()) else {
             return Ok(());
         };
+        let loader = LOADERS.lines(game).into_iter().next();
+        let loader = loader.and_then(|line| line.name.parse::<Build>().ok());
+        if loader.is_some_and(|version| version != own.version) {
+            return Ok(());
+        }
         let lines = self.lines(disk);
         let new = own.version.to_string();
         let tried = self.tried(disk);
@@ -259,8 +267,9 @@ impl Shelf<'_> {
         let left = noted(disk, &self.at("state.txt")) == Some(given);
         let runs = lines
             .iter()
-            .filter(|line| !gave_up(&line.name))
-            .find_map(|line| line.name.parse().ok().filter(|v| *v > given || left))
+            .find(|line| !gave_up(&line.name))
+            .and_then(|line| line.name.parse().ok())
+            .filter(|v| *v > given || left)
             .unwrap_or(given);
         let back = runs.beta > 0
             && own.version < runs
@@ -270,10 +279,9 @@ impl Shelf<'_> {
                 .is_some_and(|v| v.version == own.version)
             && noted(game, BACK) == Some(runs)
             && !gave_up(&new);
-        let higher = |line: &Line| line.name.parse().is_ok_and(|v: Build| v > own.version);
         let known = match lines.iter().find(|line| line.name == new) {
-            Some(line) => gave_up(&new) || self.holds(disk, line),
-            None => lines.iter().any(higher),
+            Some(line) => gave_up(&new) || runs >= own.version && self.holds(disk, line),
+            None => runs > own.version,
         };
         if !back && (own.version <= given && !left || known) {
             return Ok(());
@@ -295,7 +303,7 @@ impl Shelf<'_> {
             how == "ok" && lines.first().is_some_and(|line| line.name == *name)
         });
         let mut keep = lines.iter().skip(usize::from(!proven));
-        let keep = keep.find(|line| line.name != new);
+        let keep = keep.find(|line| line.name != new && runs != given);
         self.put(disk, keep, &new, &program)
     }
 }

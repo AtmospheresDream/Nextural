@@ -48,7 +48,8 @@ void nx_steps_open(int route)
 {
     unsigned char *data;
     size_t len;
-    char text[2048] = "";
+    static char text[16384];
+    memset(text, 0, sizeof text);
     steps_open(route);
     memset(&plan, 0, sizeof plan);
     memset(&robot, 0, sizeof robot);
@@ -112,6 +113,8 @@ void nx_steps_open(int route)
             plan.keep = (float)whole;
         else if (!strcmp(line, "leg"))
             add_leg(value);
+        else if (!strcmp(line, "map"))
+            snprintf(act_map, sizeof act_map, "%s", value);
         else if (!strcmp(line, "act"))
             add_act(value);
         else if (!strcmp(line, "port"))

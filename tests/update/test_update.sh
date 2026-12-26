@@ -48,6 +48,22 @@ make_offer() {
     cp -- "$3" "$offer/foehn.zip"
     sign "$key" "$all/body" > "$offer/list"
 }
+offer_of() {
+    make_offer "$1" 10 "$all/$1.zip"
+    sed -i 's/^\[nextural \(.*-beta\)/[beta \1/' "$all/body"
+    printf '[%s]\nloader = 1 %064d\nfoehn = 1 %064d\n' "$2" 0 0 >> "$all/body"
+    sign "$key" "$all/body" > "$offer/list"
+    [[ $# == 2 ]] || printf 'from = %s\n' "$3" > "$offer/back.txt"
+}
+loader() { printf '%s %064d\n' "$1" 0 > "$game/nextural/current.txt"; }
+runs() {
+    local try got
+    for try in 1 2 3; do
+        got=$(chosen)
+        [[ $got == "$1" && ! -s $all/why ]] || fail "$2, start $try: $got is started and not $1"
+        "$all/download/bin/nextural-update" --ended "$got"
+    done
+}
 play() { "$all/download/tools/play" "$game" "$@" > "$all/told" 2>&1; }
 named() {
     local was new=$1
@@ -200,3 +216,48 @@ make_offer 1.1.1 9 "$all/1.1.1.zip"
 [[ $(chosen) == "$own" && -s $all/why ]] || fail "a link into the game's folder is used"
 [[ $(XDG_DATA_HOME=$game/theirs chosen) == "$own" && -s $all/why ]] || fail "versions inside the game's folder are used"
 echo "ok    versions are only kept where nobody else can write"
+
+beta=1.2.0-beta.1
+printf '\x7fELF of the beta' > "$all/foehn-beta"
+pack "$all/foehn-beta" "$all/$beta.zip"
+printf '\x7fELF of the finished one' > "$all/foehn-finished"
+pack "$all/foehn-finished" "$all/1.1.0.zip"
+rm -- "$versions"
+for given in 1.1.0 1.1.0-beta.3; do
+    make -s -C "$root" BUILD="$all/$given" RUST_TARGET_DIR="$root/build/rust" NX_VERSION="-DNX_VERSION='\"$given\"'" \
+        GET_TEST="$all/nx_get_test.h" "$all/$given/get-test/nextural-update" > "$all/make.log" 2>&1 || { cat -- "$all/make.log"; exit 1; }
+    cp -- "$all/$given/get-test/nextural-update" "$all/download/bin/nextural-update"
+    finished=$versions/1.1.0/foehn
+    [[ $given != 1.1.0 ]] || finished=$own
+    loader 1.1.0
+    offer_of $beta 'nextural 1.1.0'
+    runs "$own" "$given: a yes to a beta that was cut off before the loader was in place"
+    for round in 1 2; do
+        loader $beta
+        offer_of $beta 'nextural 1.1.0'
+        runs "$versions/$beta/foehn" "$given: the beta, round $round"
+        offer_of 1.1.0 "beta $beta" $beta
+        runs "$versions/$beta/foehn" "$given: a way back that was cut off before the loader was in place, round $round"
+        loader 1.1.0
+        runs "$finished" "$given: the way back, round $round"
+    done
+    loader 1.1.1
+    offer_of 1.1.1 "beta $beta"
+    runs "$versions/1.1.1/foehn" "$given: a finished version below the beta that was left"
+    aside "$versions"
+    loader 1.1.0
+    offer_of 1.1.0 "beta $beta"
+    runs "$finished" "$given: the finished version"
+    loader $beta
+    offer_of $beta 'nextural 1.1.0'
+    for try in 1 2; do
+        [[ $(chosen) == "$versions/$beta/foehn" ]] || fail "$given: start $try of the beta that fails"
+    done
+    runs "$finished" "$given: a beta that failed twice"
+    loader 1.1.1
+    offer_of 1.1.1 "beta $beta"
+    runs "$versions/1.1.1/foehn" "$given: a finished version below the beta that failed twice"
+    aside "$versions"
+done
+echo "ok    Foehn goes to a beta and back together with the loader, also twice and to the version of the download"
+echo "ok    a finished version is taken although a higher beta was left or failed twice"

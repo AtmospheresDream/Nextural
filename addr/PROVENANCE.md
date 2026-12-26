@@ -108,6 +108,10 @@ One row per entry of each `addr/<build>.tbl`. The notes describe what a function
 | `lift.wait` | seen from outside: counts up to 60 while the player stands on a lift that is down, and down from 59 on an empty lift that is up | claude-opus | pending | 2026-12-24 |
 | `lift.still` | seen from outside: 1 at both ends of a lift's path, 0 while it moves | claude-opus | pending | 2026-12-24 |
 | `lift.up` | seen from outside: 1 from the start of the way up until the way down starts | claude-opus | pending | 2026-12-24 |
+| `ent.tag` | docs/behaviour/entities.md, object layout; the numbers of a level's plan stand there in a running game | claude-opus | pending | 2026-12-27 |
+| `ent.sends` | docs/behaviour/coop.md, deaths of monsters, for a monster; seen from outside: on trigger boxes, timers and things to pick up it holds the `sends` of the level's plan | claude-opus | pending | 2026-12-27 |
+| `field.off` | seen from outside: 1 on a force field that is off, 0 as soon as its tag has switched it on | claude-opus | pending | 2026-12-27 |
+| `ent.name` | seen from outside: on trigger boxes and timers it holds the `wname` of the level's plan, `trigger` or `none` where the plan gives none | claude-opus | pending | 2026-12-27 |
 | `ent.frame` | seen from outside in a running game: the only fields that change on a standing monster are its fall speed and this one, and a value written here picks the pose | claude-opus | pending | 2026-12-24 |
 | `vt.kill` | docs/behaviour/entities.md, virtual table slots; called on monsters in a running game | claude-opus | pending | 2026-12-24 |
 | `vt.use` | docs/behaviour/entities.md, virtual table slots | claude-opus | pending | 2026-12-24 |

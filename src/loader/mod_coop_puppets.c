@@ -702,7 +702,7 @@ void coop_follow_beasts(void)
     send_heard();
     for (size_t i = nstrays; i-- > 0;) {
         stray *s = &strays[i];
-        if (coop_is_body(s->ent) || !nx_engine_hold(s->ent, s->born || nx_coop_follows() ? 1 : s->hidden ? -1 : 0))
+        if (coop_is_body(s->ent) || !nx_engine_hold(s->ent, s->born || coop_here(NX_NET_HOST_ID) ? 1 : s->hidden ? -1 : 0))
             drop_stray(i);
         else if (s->born ? coop.ticks - s->since > STRAY_STEPS : ready) {
             nx_engine_beast_end(s->ent, s->born ? NX_BEAST_GONE : NX_BEAST_LOST, 0);

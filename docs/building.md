@@ -39,7 +39,7 @@ make -C foehn
 tools/package
 ```
 
-This builds everything and writes the archives for Windows and Linux and `SHA256SUMS` to `build/release`. The loader and Foehn also go to `build/update`, for the tool that publishes an update. It takes a few minutes the first time. The version number stands in the file `VERSION`. If the campaign archives `build/nextural-1.1.0-beta.2-outposts.zip` and `build/nextural-1.1.0-beta.2-ember.zip` are there, they are added. `tools/pack-outposts` and `tools/pack-ember` make them.
+This builds everything and writes the archives for Windows and Linux and `SHA256SUMS` to `build/release`. The loader and Foehn also go to `build/update`, for the tool that publishes an update. It takes a few minutes the first time. The version number stands in the file `VERSION`. If the campaign archives `build/nextural-1.1.0-beta.3-outposts.zip` and `build/nextural-1.1.0-beta.3-ember.zip` are there, they are added. `tools/pack-outposts` and `tools/pack-ember` make them.
 
 `tools/release_scan` checks the source tree and `tools/release_scan -a build/release` the archives: no files of the game, no paths of your computer, no file that does not belong there. It needs the game, and a folder with the names and file hashes of the game in `NX_LISTS`, which is not part of this repository. Without it the scan fails.
 

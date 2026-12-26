@@ -93,7 +93,7 @@ $(LOADER_W32)/loader_test.exe: tests/loader/test_win.c tests/loader/victims.h $(
 		$(WIN32_OBJS_COMMON)
 
 LOADER_TEST_SOCKETS := -Wl,--wrap=socket,--wrap=bind,--wrap=connect,--wrap=getsockname,--wrap=sendto,--wrap=recvfrom,--wrap=close
-LOADER_TEST_SESSION := -Wl,--wrap=nx_session_state,--wrap=nx_session_players,--wrap=nx_session_note,--wrap=nx_session_bans,--wrap=nx_session_code,--wrap=nx_net_now_ms
+LOADER_TEST_SESSION := -Wl,--wrap=nx_session_state,--wrap=nx_session_players,--wrap=nx_session_note,--wrap=nx_session_behind,--wrap=nx_session_bans,--wrap=nx_session_code,--wrap=nx_net_now_ms
 
 $(LOADER_NAT)/features: tests/loader/features.c tests/loader/datagrams.c tests/get/pages.inc tests/online/pages.inc $$(LOADER_NATIVE_SRC) $$(LOADER_FEATURE_HEADERS) \
         $$(NXLUAU_NATIVE_OBJ) $(BUILD)/luau/libluau.a $$(FLOORS_NATIVE_LIB) mk/loader.mk

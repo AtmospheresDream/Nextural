@@ -123,6 +123,7 @@ uint32_t coop_mark(const char *kind, const float start[3]);
 void coop_lift_seen(const nx_actor *a);
 int coop_hear_lift(const float start[3], float frame, int state);
 void coop_lifts_frame(void);
+int coop_lift_hangs(void);
 void coop_lifts_reset(void);
 
 #ifdef NX_COOP_RECORD

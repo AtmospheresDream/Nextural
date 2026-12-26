@@ -70,7 +70,24 @@ static void lift_of_host(const letter *hello, int ready, int ride)
     }
     assert(lift.frame <= TOP + 1);
     carries(&off, 200);
-    assert(lift.still && !lift.up && lift.frame == 0);
+    assert(lift.still && !lift.up && lift.frame == 0 && !drew("Step aside"));
+
+    uint32_t shaft = WORLD - 1;
+    while (!world[shaft].live || strcmp(world[shaft].a.kind, "xVator"))
+        --shaft;
+    world[shaft].a.pos[1] = 300;
+    lift = (nx_lift){50, 0, 0, 0};
+    run(20);
+    assert(!drew("Step aside"));
+    run(30);
+    assert(drew("Step aside, then the lift comes down."));
+    nx.ctx->in_level = 0;
+    assert(!drew("Step aside"));
+    nx.ctx->in_level = 1;
+    world[shaft].a.pos[1] = 0;
+    lift = (nx_lift){0, 0, 1, 0};
+    run(4);
+    assert(!drew("Step aside"));
 }
 
 static void lift_of_guest(const letter *go, int ride, int rides)

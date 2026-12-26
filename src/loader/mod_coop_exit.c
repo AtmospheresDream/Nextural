@@ -55,7 +55,7 @@ static int on_my_feet(void)
 static int awaited(int id)
 {
     unsigned flags = people[id].flags;
-    return id != coop_me() && coop_here(id) && flags & (ALIVE | FINISHED) && !(way.there >> id & 1) &&
+    return id != coop_me() && flags & (ALIVE | FINISHED) && !(way.there >> id & 1) &&
            (way.over || !(flags & FINISHED));
 }
 
@@ -316,6 +316,12 @@ static const char *laggards(char out[NX_NET_PEER_NAME_MAX + 1])
     return n == 1 ? out : "the others";
 }
 
+static const char *what_follows(void)
+{
+    const char *next = nx_registry_next(nx.registry);
+    return !next ? "It goes on" : strcmp(next, "ending") ? "The next map starts" : "The campaign ends";
+}
+
 int nx_coop_exit_line(char *out, size_t cap)
 {
     char who[NX_NET_PEER_NAME_MAX + 1], left[24] = "";
@@ -328,7 +334,7 @@ int nx_coop_exit_line(char *out, size_t cap)
     if (way.mine)
         snprintf(out, cap, "%sWaiting for %s%s%s.", way.over ? "" : "You are at the exit. ", laggards(who), *left ? ": " : "", left);
     else if (way.first && way.over)
-        snprintf(out, cap, "%s is ready. The next map starts in %s.", called(way.first, who), left);
+        snprintf(out, cap, "%s is ready. %s in %s.", called(way.first, who), what_follows(), left);
     else if (way.first && *left)
         snprintf(out, cap, "%s is at the exit. The level ends in %s.", called(way.first, who), left);
     else if (way.first)

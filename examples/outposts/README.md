@@ -12,7 +12,7 @@ Nine levels for Zortch in three episodes. You need [Nextural](https://github.com
 | --- | --- | --- |
 | Night Shift | Dead Stock | A dark warehouse after closing time. Find the shotgun and get the dock shutter open. |
 | | Skua Station | A base on two floors, with a lift and a door that wants a red key. Your shotgun does 30 percent more damage here. |
-| | Deadbolt | One arena, one boss. The gate stays shut until nothing is left alive. |
+| | Deadbolt | One arena, one boss. A force field shuts behind you until nothing is left alive. |
 | Odd Jobs | Split Second | No enemies, only slime and a clock. Beat 15 seconds, then your own best time. |
 | | Two-Man Rule | Two buttons open the silo. Two players press both at once. Alone, press one after the other. |
 | | Red Ward | A hospital that should be empty. Best with the lights off. |

@@ -68,7 +68,7 @@ static nx_job_order look_only(void)
 
 static const nx_get_nextural *out(void)
 {
-    if (!up.self)
+    if (!up.self || up.news.error == NX_GET_STALE)
         return NULL;
     if (newer(up.finished.version))
         return &up.finished;
@@ -204,6 +204,17 @@ void nx_update_pass(nx_get_build version)
 static nx_get_build behind(void)
 {
     return up.self && up.now.beta && !newer(up.finished.version) ? up.finished.version : (nx_get_build){0};
+}
+
+int nx_update_beta(nx_update_view *v)
+{
+    if (!up.self || !newer(up.beta.version))
+        return 0;
+    v->state = NX_UPDATE_OUT;
+    v->version = up.beta.version;
+    v->passed = 0;
+    memcpy(v->news, up.beta.news, sizeof v->news);
+    return 1;
 }
 
 void nx_update_back(void)

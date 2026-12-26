@@ -90,7 +90,7 @@ static int string_call(int e, uint32_t *args, unsigned at, unsigned n, const cha
     return 1;
 }
 
-static int32_t game_state;
+static int32_t game_state, level_end;
 #include "engine_ui.inc"
 
 uint32_t nx_addr_of(const char *id)
@@ -100,6 +100,7 @@ uint32_t nx_addr_of(const char *id)
                      : !strcmp(id, "view.projection") ? (const void *)lens
                      : !strcmp(id, "view.place")      ? (const void *)eye
                      : !strcmp(id, "game.state")      ? (const void *)&game_state
+                     : !strcmp(id, "level.end")       ? (const void *)&level_end
                                                       : NULL;
     return (uint32_t)(uintptr_t)at;
 }
@@ -128,6 +129,7 @@ const char *nx_registry_active_mod(const nx_registry *r)
     return campaign;
 }
 static int exit_says;
+int coop_lift_hangs(void) { return 0; }
 int nx_coop_exit_line(char *out, size_t cap)
 {
     char who[64];
@@ -426,6 +428,14 @@ static void news(void)
     inside();
     displays_of_the_game();
     apart(2.1);
+    nx_coop_say(said[1]);
+    for (level_end = 5, exit_says = 2; exit_says; exit_says = level_end = 0) {
+        draw();
+        inside();
+        apart(2.1);
+        for (int j = 0; j < nboxes; ++j)
+            assert(boxes[j].top > 0.68 * 480 && (boxes[j].bottom < 0.83 * 480 || boxes[j].top > 0.92 * 480));
+    }
     state = NX_NET_JOINED;
     nx_coop_say("");
     for (exit_says = 1; exit_says < 3; ++exit_says) {

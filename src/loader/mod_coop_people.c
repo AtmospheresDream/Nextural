@@ -89,7 +89,8 @@ static void hear(const coop_told *t, double at)
     if (t->flags & AWAY || (t->flags & PRESENT && p->load != t->load))
         coop_charges_left(t->id);
     if (!(t->flags & PRESENT)) {
-        p->flags = 0;
+        if (!(t->flags & SILENT))
+            p->flags = 0;
         return;
     }
     int here = coop_here(t->id), again = !here || p->load != t->load;

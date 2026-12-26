@@ -12,7 +12,7 @@ You need your own copy of Zortch. Nextural holds no files of the game, and your 
 
 ## Install
 
-**1.1 is a beta for now.** This page describes the beta, [1.1.0-beta.2](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.1.0-beta.2), with online play and Get mods. The last finished version is [1.0.2](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.0.2).
+**1.1 is a beta for now.** This page describes the beta, [1.1.0-beta.3](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.1.0-beta.3), with online play and Get mods. The last finished version is [1.0.2](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.0.2).
 
 Get the archive for your computer from the [releases page](https://github.com/AtmospheresDream/Nextural/releases) and unpack it into a folder of its own, not into the game's folder. Close the game first.
 
@@ -20,7 +20,7 @@ Get the archive for your computer from the [releases page](https://github.com/At
 
 You need Windows 10 or newer.
 
-1. Unpack all of `nextural-1.1.0-beta.2-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
+1. Unpack all of `nextural-1.1.0-beta.3-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
 2. Double-click `install.cmd`. It looks for the game in your Steam libraries. If it does not find it, it asks for the game's folder: in Steam, right-click Zortch and choose **Manage → Browse local files**, then drag that folder into the window and press Enter.
 3. Start the game in Steam as usual. **MODS** is at the bottom right of the main menu.
 
@@ -34,7 +34,7 @@ By hand it is three steps in the game's folder, the one with `Zortch.exe`:
 
 ### Linux, with Steam and Proton
 
-Unpack `nextural-1.1.0-beta.2-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
+Unpack `nextural-1.1.0-beta.3-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
 
 ```bash
 tools/nx-install install
@@ -129,7 +129,7 @@ The game is then as before. These folders stay: `mods`, with your mods, `modsave
 ## What is known not to work
 
 - Nextural was tested mostly in Wine and in Foehn. It was tried on one real Windows computer so far.
-- Playing together was mostly tested with two players and both games on one computer. Two people have played a campaign over the internet once, with 1.0.1, and reached its end. The faults that they saw are repaired in this version: monsters that stood in other places, turned in jerks or were dead for one player only, and names that ran off the screen. It has not been played over the internet since.
+- Playing together was mostly tested with two players and both games on one computer. Two people have played over the internet twice: a whole campaign with 1.0.1, and about an hour with 1.1.0-beta.1. This version has not been played over the internet yet. [What was repaired since](https://github.com/AtmospheresDream/Nextural/blob/main/docs/releases/1.1.0-beta.3.md) stands in the notes of the release.
 - Together, these things are not shared: crates and glass that break, switches that react to shots, and trains and lifts that run by themselves. Two things of another player cannot be seen: the shield of his pistol and a trip mine that he put on a wall.
 - A level can have at most 512 monsters when you play together.
 - At a screen shape of 4:3 the **MODS** button covers a part of the ammunition number in the pause menu.

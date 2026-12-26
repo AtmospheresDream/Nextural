@@ -79,7 +79,7 @@ co-op: 123 deaths, 0 shown late, 1 did not agree, 762 of 762 shots shown
 
 `ui_text` in `engine_ui.inc` is the one place that puts a text on the screen, for mods and for co-op. It keeps the text inside (README-engine.md). Names of players and long lines are shortened with `...` by `nx_text_cut`. The pages of the menu have fixed places within the 640 by 480 units that every window shows.
 
-The game's own displays, in units of the 2D layer, with L and R for the left and the right edge of the screen: messages L+3 from y 3 down, 10 units a line; boss, big message and row of weapons in the middle, y 25-84; scuba mask R-95 to R-14, y 24-116; keys L+14 to L+65, y 343-371; armour and health L+5 to L+131, y 380-475; ammunition R-100 to R-3, y 411-479; `USE` and the like in the middle, y 416-435. So the list of players starts at y 125 at the right edge, the pointers to players keep between y 118 and 410, and the news lines end at y 412 in the middle and grow upwards.
+The game's own displays, in units of the 2D layer, with L and R for the left and the right edge of the screen: messages L+3 from y 3 down, 10 units a line; boss, big message and row of weapons in the middle, y 25-84; scuba mask R-95 to R-14, y 24-116; keys L+14 to L+65, y 343-371; armour and health L+5 to L+131, y 380-475; ammunition R-100 to R-3, y 411-479; `USE` and the like in the middle, y 416-435. So the list of players starts at y 125 at the right edge, the pointers to players keep between y 118 and 410, and the news lines end at y 412 in the middle and grow upwards. On the end screen of a level they end at y 379, because some levels show that screen upside down, and then the title stands at the bottom, from y 403 on.
 
 `make test-loader-edges` draws all of it at six screen sizes with eight players and the widest names, and fails when a text leaves the screen or lies over another one or over a display of the game. `make test-loader-features` does the same for the pages of the menu. `foehn/tools/edges` takes pictures of all of it in the real game.
 
@@ -173,12 +173,14 @@ The list of players, names and pointers also keep off the text of mods. While th
 
 **The partner at the button.** `nx_body` has a `press` from 0 to 1. While it is above 0 the gun is not drawn, the arms are held forward as for aiming, and the body stands up to 26 units further in front. `dress` runs it up in 6 steps and down in 12.
 
+**Fields that shut.** `leave_fields_open` in `mod_coop_doors.c` runs before the box of another player goes off in this game. `nx_engine_wire` reads the tag an object hears (`ent.tag`), the one it sends (`ent.sends`) and whether a field is off (`field.off`), and writes only the tag. A field that would shut gets the tag 2147483647, which nobody sends. `own_timers` turns the bits of the tag of every timer named `own` (`ent.name`) around when a partner's use would set it off, and back again after 60 steps, or at once when the own player uses the same object. That has to last a while, because a switch sends its tag only about 18 steps after it was pressed.
+
 **Lifts.** `mod_coop_lifts.c` keeps up to 32 lifts of a map. `lead` runs in the host's game, `follow` in the others, and `hold` keeps a lift at one height although the game goes on moving it. Seen in the running game:
 
 - A lift that is written from rest to moving starts at once when its frame is at least 1. With frame 0 it waits for the next think pass, up to 30 steps. Its own start under the player of this game waits in the same way (`lift.still` and `lift.up` set, frame 0), and what is written then is overwritten in the next step, so `follow` leaves that state alone.
 - At the top `lift.wait` counts down from 60 when the player of this game is not on it. Held at 59 the lift stays.
 - A frame above the last one of the path puts the lift at the origin of the map. So nothing is written above the highest frame at which the lift was seen at rest.
-- A lift that comes down on the player of this game stops by itself: its frame does not change any more while `lift.still` is 0. That is how a client notices it.
+- A lift that comes down on the player of this game stops by itself: its frame does not change any more while `lift.still` is 0. That is how a client notices it. After half a second `coop_lift_hangs` is true and the player reads "Step aside, then the lift comes down."
 
 `make test-loader-coop` runs both sides with a small model of the game's lift, late and lost messages included.
 

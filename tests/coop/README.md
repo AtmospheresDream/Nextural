@@ -32,7 +32,7 @@ A pair needs about 65 seconds, all twelve about five minutes with three pairs at
 | --- | --- |
 | `near` | nothing added |
 | `far` | 60 ms there and back, up to 6 ms more each way |
-| `bad` | 250 ms there and back, up to 25 ms more each way, 5 percent of the packets lost in each direction |
+| `bad` | 250 ms there and back, up to 25 ms more each way, 5 percent of the packets lost in each direction. `COOP_DELAY`, `COOP_JITTER` and `COOP_LOSS` change it: milliseconds each way, milliseconds, percent |
 
 | Option | |
 | --- | --- |
@@ -47,7 +47,7 @@ A pair needs about 65 seconds, all twelve about five minutes with three pairs at
 | `-b 25:400,40:200` | breaks: nothing passes the line in the 400 ms after second 25 and in the 200 ms after second 40, counted from the first packet, which is a few seconds before the fight |
 | `-k` | with `-b`: the host kills all its monsters a tenth of a second after the first break begins, so their deaths fall into it |
 | `-o FILE` | write the tables into a file as well |
-| `-g 10` | film both windows side by side for 10 seconds, `film.mkv`, 10 pictures a second (`COOP_FPS`) |
+| `-g 10` | film both windows side by side for 10 seconds, `film.mkv`, 10 pictures a second (`COOP_FPS`), with the time of day in the middle |
 
 `COOP_FRAMES=999` runs both games with the video option Uncap, where the game draws several pictures for one step and in another order. Set `vblank_mode=0` with it, or the display of the test holds the game at 60 pictures a second. `run` names every game whose log says that names and texts were away for a moment (`screen:` in `loader.log`).
 
@@ -111,7 +111,8 @@ COOP_JOIN_PLAN=$'leg = ember_station__ember_a 6 2 202 0 -5450 0' \
 | Line | |
 | --- | --- |
 | `leg = MAP AFTER FIRE X Y Z YAW` | up to 8, one for each map. AFTER seconds after the start of the map the robot is put at the place and presses use once a second until the level ends. 0 leaves him where he is. FIRE seconds after the end he begins to press fire, 0 for never |
-| `act = SECOND WHAT` | up to 16, counted from the first step in a map. `menu` opens the pause menu, `menu 0` closes it, `leave` leaves the session, `start MAP` begins a new game there, `die` takes all health, `keep 200` holds it at 200, `go X,Y,Z,YAW` puts the robot at a place, `use` presses use at the nearest lever, `wait N` changes the setting **Exit waits**, `end N` writes N into `level.end`, `keys` gives keyboard and mouse back to the game, which a test run otherwise takes away |
+| `map = MAP` | the `act` lines below it are only for this map |
+| `act = SECOND WHAT` | up to 160, counted from the first step in a map at which both players are there. `menu` opens the pause menu, `menu 0` closes it, `leave` leaves the session, `start MAP` begins a new game there, `die` takes all health, `keep 200` holds it at 200, `go X,Y,Z,YAW` puts the robot at a place, with a fifth number for the tilt of the view, `look YAW,TILT` turns him, `walk 1` and `walk 0` press and let go of forward, `jump` jumps, `fire 1` and `fire 0` press and let go of fire, `tap` presses the use key once, `use` presses use at the nearest lever, `gift NAME` gives a thing, `kill` kills all monsters as the host, `near` writes what stands around into the log, `wait N` changes the setting **Exit waits**, `end N` writes N into `level.end`, `keys` gives keyboard and mouse back to the game, which a test run otherwise takes away |
 
 The movements of doors and lifts are in `host-movers.txt` and `join-movers.txt`, as for a tour. Each game writes a line `ends:` into its `loader.log` whenever the map, `level.end`, `game.state`, the menu or life and death change, with the time in seconds. Both use the same clock, so the difference of two lines is what one player waits for the other.
 

@@ -10,6 +10,8 @@ Zortch has no multiplayer levels, so nothing here is measured. **The rules on th
 
 **Do not hang the way on from one key.** The player who has it may be far behind, or gone. Open the way for all with a message from the host, or do without keys.
 
+**Lock nobody out.** A door that shuts behind the first player shuts in front of the second. Use an `energydoor` that starts off and a `trig` box for it, as in [the locked arena](examples.md#a-locked-arena): the loader shuts it only for the player who walked in, and the others can follow. It does nothing of the kind for a gate that falls (`destpathvator_trig`), so do not lock a fight with one.
+
 ## The space
 
 **Make everything one size wider.** A door of [256](numbers.md#door-width) lets [4](numbers.md#door-people) players through side by side, which is right for a group that runs. Take [512](numbers.md#door-wide) for a gate they will all use at once. Make corridors at least [512](numbers.md#corridor-wide) wide.
@@ -30,7 +32,7 @@ Two players press two buttons at the same time, or one holds the door while the 
 
 **Use a plate or a lift to feel the press.** A script gets no event from a switch. A `trig_multi` box in front of the button gives it `zone_enter`. A small `vator` out of sight that a `switch_8` calls works too: the script sees it move.
 
-**Give the gate a tag that the level can send as well.** The map check cannot read scripts, and refuses a level whose only way on needs one. For a player alone, two switches and a `trigcounter` open the same gate, and the check follows that. While a partner is there, the script keeps that way shut, for example with a force field in front of the far button.
+**Give the gate a tag that the level can send as well.** The map check cannot read scripts, and refuses a level whose only way on needs one. For a player alone, two switches and a `trigcounter` open the same gate, and the check follows that. Between switch and counter stands a `timed_trig` with [`"set": {"wname": "own"}`](../sdk/multiplayer.md#what-the-loader-already-shares), so the counter hears only what this player pressed himself. Without it two late presses of two players open the gate too. While a partner is there, the script also puts a force field in front of the far button.
 
 **Say what is missing.** A line on the screen for each side, such as `ready`, `pressed` and `on the way`, saves both players from guessing. If the loader does not show the partner, move a glowing thing to where he stands.
 

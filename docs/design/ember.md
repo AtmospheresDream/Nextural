@@ -79,7 +79,7 @@ The two gunbots and the minibloop on the dais hold the bars in front of the valv
 | `lock` | Start | none |
 | `stair` | Two flights of [12](numbers.md#stair-steps) steps, redder as he climbs. The group at the top comes down both sides of the pit while two shooters hold the edge above it. Two cold lamps behind the shooters keep them in sight from the landing, and low walls there give cover | `8` hollows, `1` femmach, `1` flamebrute |
 | `armoury` | Quiet. Supplies, and the boss seen through a barred window, dark against the light in his cage | none |
-| `core` | The fight. A field shuts behind him | `beast_hunter` |
+| `core` | The fight. A field shuts behind him, in co-op only for the one who walked in | `beast_hunter` |
 | `shaft` | A lift, `2048` up in about eight seconds | none |
 | `deck` | The roof in daylight, the canyon below, the button. The floor is `tile153`, because `tile137` looks like dusk under this sky. A rail and a lit edge stand round the open shaft | none |
 

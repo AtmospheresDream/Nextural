@@ -47,7 +47,7 @@ int coop_here(int id)
 }
 
 int nx_coop_down(int peer) { return coop.joined && people[peer].fell; }
-int nx_coop_follows(void) { return coop.joined && coop_here(NX_NET_HOST_ID); }
+int nx_coop_follows(void) { return coop.joined && people[NX_NET_HOST_ID].flags & PRESENT; }
 
 uint32_t coop_yaw_bits(float yaw)
 {
