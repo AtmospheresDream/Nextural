@@ -19,10 +19,18 @@ local SHORTCUTS: { { name: string, boxes: { Box } } } = {
     { name = "Rock shelf", boxes = { { 5300, 1400, -2800, 6100, 1700, -1400 } } },
     { name = "Crane", boxes = { { 3130, 1750, 560, 3300, 2000, 730 } } },
     { name = "Lower belt", boxes = { { 300, 1200, 4540, 1500, 1500, 4810 } } },
-    { name = "Straight up", boxes = { { 300, 2010, -1480, 1480, 2250, 1480 }, { -1480, 2010, -1480, 1480, 2250, -200 } } },
+    {
+        name = "Straight up",
+        boxes = {
+            { 300, 2010, 1000, 1480, 2250, 1480 },
+            { 1000, 2010, -1480, 1480, 2250, 1000 },
+            { -1480, 2010, -1480, 1000, 2250, -1000 },
+            { -1480, 2010, -1000, -1000, 2250, -200 },
+        },
+    },
     { name = "Chimney", boxes = { { -1176, 300, -128, -1008, 1800, 128 } } },
 }
-local TARGETS = { { "Rigger", 30 }, { "Fitter", 45 }, { "Trainee", 70 } }
+local TARGETS = { { "Rigger", 35 }, { "Fitter", 50 }, { "Trainee", 75 } }
 local WHITE, GREY, AMBER, GREEN, RED = 0xFFFFFFFF, 0xB4B4C0FF, 0xFFB850FF, 0x7CFF6BFF, 0xFF7060FF
 local LAST = #GATES
 
