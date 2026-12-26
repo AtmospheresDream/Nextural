@@ -74,6 +74,7 @@ void nx_campaign_map(const char *name);
 void nx_campaign_script(void);
 void nx_campaign_script_opened(void);
 void nx_campaign_menu_ready(void);
+int nx_level_runs(void);
 nx_save_context nx_save_current(void);
 const char *nx_refused_file(const char *path, int writing);
 void nx_gamedata_map(void);

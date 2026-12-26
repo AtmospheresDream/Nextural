@@ -2,21 +2,22 @@
 
 use super::ffi::{Game, KEYS_MAX, code};
 use super::place::{self, Disk};
-use super::versions::{LOADERS, Shelf, hand, handed, name_ok};
-use super::{Error, LIST_MAX, Nextural, PROGRAM_MAX, Program, Version, check_program};
+use super::versions::{LOADERS, Shelf, hand, handed, keep, kept, name_ok};
+use super::{Build, Error, LIST_MAX, Nextural, PROGRAM_MAX, Program, check_program};
 use crate::ffi::{array, bytes, write_cstr};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use std::ffi::CString;
 
 const NAME_MAX: usize = 32;
 const NOTES: &str = "nextural/update.txt";
-const CHOICES: [&str; 3] = ["itself", "tell", "no"];
+const CHOICES: [&str; 3] = ["ask", "itself", "no"];
 
 #[repr(C)]
 pub struct RawNotes {
     choice: c_int,
+    no_betas: c_int,
     asked: i64,
-    out: Version,
+    passed: Build,
     ran: [u8; NAME_MAX + 1],
     next: [u8; NAME_MAX + 1],
     failed: [u8; NAME_MAX + 1],
@@ -47,11 +48,12 @@ impl RawNotes {
         for (key, value) in place::small(disk, NOTES).into_iter().flatten() {
             match key.as_str() {
                 "choice" => {
-                    let at = CHOICES.iter().zip(1..).find(|(name, _)| **name == value);
+                    let at = CHOICES.iter().zip(0..).find(|(name, _)| **name == value);
                     self.choice = at.map_or(0, |(_, n)| n);
                 }
                 "asked" => self.asked = value.parse().unwrap_or_default(),
-                "out" => self.out = value.parse().unwrap_or_default(),
+                "betas" => self.no_betas = (value == "no").into(),
+                "passed" => self.passed = value.parse().unwrap_or_default(),
                 "ran" if name_ok(&value) => _ = write_cstr(&mut self.ran, value.as_bytes()),
                 _ => {}
             }
@@ -69,11 +71,14 @@ impl RawNotes {
     fn write(&self, disk: &impl Disk) -> Result<(), Error> {
         let mut text = format!("asked = {}\n", self.asked);
         let choice = usize::try_from(self.choice).ok();
-        if let Some(name) = choice.and_then(|n| CHOICES.get(n.checked_sub(1)?)) {
+        if let Some(name) = choice.and_then(|n| CHOICES.get(n)) {
             text.push_str(&format!("choice = {name}\n"));
         }
-        if self.out != Version::default() {
-            text.push_str(&format!("out = {}\n", self.out));
+        if self.no_betas != 0 {
+            text.push_str("betas = no\n");
+        }
+        if self.passed != Build::default() {
+            text.push_str(&format!("passed = {}\n", self.passed));
         }
         let ran = CStr::from_bytes_until_nul(&self.ran).map(CStr::to_str);
         if let Ok(Ok(ran)) = ran
@@ -159,12 +164,29 @@ pub extern "C" fn nx_update_hand(
     list_len: usize,
     archive: *const c_void,
     len: usize,
+    from: Build,
 ) -> c_int {
     code(Game::open(game).and_then(|game| {
         let archive = span(archive, len, PROGRAM_MAX)?;
         check_program(Program::Foehn, &own(of)?.foehn, archive)?;
-        hand(&game, span(list, list_len, LIST_MAX)?, archive)
+        let from = (from != Build::default()).then_some(from);
+        hand(&game, span(list, list_len, LIST_MAX)?, archive, from)
     }))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nx_update_keep(game: *const c_char, list: *const c_void, len: usize) -> c_int {
+    code(Game::open(game).and_then(|game| keep(&game, span(list, len, LIST_MAX)?)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nx_update_kept(game: *const c_char, out: *mut c_void, cap: usize) -> usize {
+    let list = Game::open(game).ok().and_then(|game| kept(&game));
+    let Some(list) = list.filter(|list| !out.is_null() && list.len() <= cap) else {
+        return 0;
+    };
+    unsafe { core::ptr::copy_nonoverlapping(list.as_ptr(), out.cast(), list.len()) };
+    list.len()
 }
 
 fn split(path: &str) -> Result<(CString, &str), Error> {
@@ -182,7 +204,7 @@ pub extern "C" fn nx_update_outside(
     game: *const c_char,
     versions: *const c_char,
     given: *const c_char,
-    version: Version,
+    version: Build,
     keys: *const [u8; 32],
     key_count: usize,
     now: i64,

@@ -90,6 +90,8 @@ void nx_get_begin(const char *game, int modded)
     assert(!strcmp(game, "/game/") && modded == 1);
     ++begins;
 }
+nx_get_error nx_update_keep(const char *game, const void *list, size_t len) { return game && list && len ? NX_GET_OK : NX_GET_DISK; }
+size_t nx_update_kept(const char *game, void *out, size_t cap) { return game && out && cap ? 0 : 1; }
 void nx_get_end(void) { ++ends; }
 
 nx_get_error nx_get_list_read(nx_get_list *out, const char *game, const void *data, size_t len,
@@ -140,7 +142,7 @@ nx_get_error nx_get_install(const char *game, const nx_get_mod *mod, const nx_ge
     return install_error;
 }
 
-int nx_fetch_foehn(uint16_t out[3]) { return !out; }
+int nx_fetch_foehn(uint16_t out[4]) { return !out; }
 int nx_update_handed(const char *game, const nx_get_nextural *own, const void *list, size_t list_len)
 {
     return game && own && list && list_len;
@@ -151,9 +153,9 @@ nx_get_error nx_update_put(const char *game, const char *running, const nx_get_n
     return game && running && own && archive && len ? NX_GET_OK : NX_GET_DISK;
 }
 nx_get_error nx_update_hand(const char *game, const nx_get_nextural *own, const void *data, size_t data_len,
-                            const void *archive, size_t len)
+                            const void *archive, size_t len, nx_get_build from)
 {
-    return game && own && data && data_len && archive && len ? NX_GET_OK : NX_GET_DISK;
+    return !from.beta && game && own && data && data_len && archive && len ? NX_GET_OK : NX_GET_DISK;
 }
 
 static nx_job_view until(int busy)

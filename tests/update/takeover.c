@@ -41,6 +41,7 @@ void start(void)
 	while (*word) word++;
 	switch (word[-1]) {
 	case '1': ExitProcess(1);
+	case 'a':
 	case 'v': CHECK(LoadLibraryA("tell.dll")); break;
 	case '!':
 		if (call(LANDLOCK, 0, 0, 1) < KNOWS_TRUNCATE) ExitProcess(NO_LANDLOCK);

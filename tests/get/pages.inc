@@ -3,6 +3,8 @@ static nx_job_view job_view;
 static nx_get_list job_list;
 static nx_get_local job_local[NX_GET_MODS_MAX];
 static const char *pretended_note;
+static int pretended;
+static uint64_t skipped_ms;
 static int job_ready, job_opened, job_stopped, job_added, job_installed = -1;
 static unsigned job_flags;
 
@@ -28,16 +30,34 @@ void nx_job_install(size_t mod, unsigned flags)
     job_flags = flags;
 }
 
-static nx_update_view update_view;
-static int update_there, update_nows, update_refused;
+static nx_update_view update_view, asked_view;
+static nx_get_build said_yes, said_no;
+static int update_there, update_nows, update_refused, update_asks, update_backs, again_can, agains;
 int nx_update_there(void) { return update_there; }
 nx_update_view nx_update_look(void) { return update_view; }
-int nx_update_choose(nx_update_choice choice)
+int nx_update_asks(nx_update_view *offered)
+{
+    *offered = asked_view;
+    return update_asks;
+}
+int nx_update_choose(nx_update_choice choice, int betas)
 {
     update_view.choice = update_refused ? NX_UPDATE_NO : choice;
+    update_view.betas = betas;
     return !update_refused;
 }
 void nx_update_now(void) { ++update_nows; }
+void nx_update_yes(nx_get_build version) { said_yes = version; }
+void nx_update_pass(nx_get_build version) { said_no = version; }
+void nx_update_later(void) { update_asks = 0; }
+void nx_update_back(void)
+{
+    ++update_backs;
+    update_view.state = NX_UPDATE_LOADING;
+}
+int nx_again_can(void) { return again_can; }
+int nx_again(void) { return ++agains > 1; }
+int nx_job_rank(nx_get_build a, nx_get_build b) { return memcmp(&a, &b, sizeof a); }
 
 enum { TRY_AGAIN = 62, STOP = 63, ACT = 64, TURN_ON = 65, GET_MODS = 55, FIRST_GET = 900 };
 
@@ -393,10 +413,139 @@ static void get_test(void)
     press(BACK);
 }
 
+enum { UPDATES_BUTTON = 56, BY_ITSELF = 67, NOTHING, LOOK_NOW, FIRST_ANSWER = 970, SECOND_ANSWER, THIRD_ANSWER, BETAS_BUTTON,
+       GO_BACK_BUTTON, AGAIN_BUTTON, CLOSE_BUTTON };
+static const nx_get_build next_one = {{1, 1, 11}, 0}, a_beta = {{1, 2, 0}, 10};
+
+static void pop(nx_update_view v)
+{
+    asked_view = v;
+    update_asks = 1;
+    shows(" out");
+    skipped_ms += 600;
+}
+
+static void playing(const char *map)
+{
+    nx_gstr_free(map_name);
+    assert(!nx_gstr_make(map_name, map, (uint32_t)strlen(map)));
+}
+
+static void question_test(void)
+{
+    nx_update_view v = {.version = next_one, .finished = 1, .state = NX_UPDATE_OUT};
+    strcpy(v.news, "Doors and lifts work for both players. The host may");
+    asked_view = v;
+    update_asks = 1;
+    nx.ctx->safe_mode = 1;
+    press(-1);
+    assert(!drew("Update now?"));
+    nx.ctx->safe_mode = 0;
+    pretended = 1;
+    press(-1);
+    assert(!drew("Update now?"));
+    pretended = 0;
+    nx.ctx->in_level = 1;
+    press(-1);
+    assert(!drew("Update now?"));
+    nx.ctx->in_level = 0;
+    playing("e1m1");
+    press(-1);
+    assert(!drew("Update now?"));
+    playing("menu1");
+    shows("Nextural 1.1.11 is out. Update now?");
+    assert(drew("Doors and lifts") && drew("Later") && !drew("beta") && !drew("Back"));
+    press(FIRST_ANSWER);
+    assert(!nx_job_any(said_yes) && drew("Update now?"));
+    skipped_ms += 600;
+    press(SECOND_ANSWER);
+    assert(!nx_job_any(said_yes) && !drew("Update now?") && !nx_job_any(said_no));
+    v.mods = 2;
+    pop(v);
+    assert(drew("2 mods are updated with it."));
+    update_view.state = NX_UPDATE_ASKING;
+    press_and_stay(FIRST_ANSWER, "Update", "Go on");
+    assert(!memcmp(&said_yes, &next_one, sizeof next_one) && drew("Looking for new versions"));
+    update_asks = 0;
+    press(CLOSE_BUTTON);
+    shows("The update is loading.");
+    update_view = v;
+    update_view.state = NX_UPDATE_READY;
+    again_can = 1;
+    playing("e1m1");
+    press(-1);
+    assert(!drew("Start again"));
+    playing("menu1");
+    shows("Nextural 1.1.11 is ready.");
+    press(AGAIN_BUTTON);
+    assert(!agains);
+    skipped_ms += 600;
+    press(AGAIN_BUTTON);
+    shows("That did not work.");
+    assert(agains == 1 && drew("Later"));
+    press(CLOSE_BUTTON);
+    assert(drew("is ready. Start the game again") && !drew("Later"));
+    again_can = 0;
+
+    strcpy(v.names, "Outposts, Outskirts");
+    v.version = (nx_get_build){0};
+    pop(v);
+    assert(drew("New versions of 2 mods are out. Update now?") && drew("Outposts, Outskirts"));
+    update_view = v;
+    update_view.state = NX_UPDATE_FAILED;
+    update_view.fetch = NX_FETCH_OFFLINE;
+    update_view.at = NX_JOB_THE_LIST;
+    press(FIRST_ANSWER);
+    assert(!nx_job_any(said_yes));
+    update_asks = 0;
+    shows("No connection to nextural.dev.");
+    assert(drew("Try again"));
+    update_view.state = NX_UPDATE_NEWEST;
+    update_view.fetch = 0;
+    shows("There is nothing to load for you now.");
+    press(CLOSE_BUTTON);
+    assert(!drew("nothing to load"));
+
+    v.version = a_beta;
+    v.version.version = (nx_get_version){65535, 65535, 65535};
+    v.version.beta = 65535;
+    pop(v);
+    v.version = a_beta;
+    asked_view = v;
+    press(SECOND_ANSWER);
+    pop(v);
+    assert(drew("Nextural 1.2.0-beta.10 is out. It is a beta.") && drew("less tested") && drew("the same") &&
+           drew("brings back the finished version") && drew("Get the beta") && drew("Never ask about betas"));
+    press(SECOND_ANSWER);
+    assert(!memcmp(&said_no, &a_beta, sizeof a_beta) && !drew("It is a beta."));
+    v.finished = 0;
+    pop(v);
+    assert(!drew("brings back") && drew("run its installer"));
+    update_view.choice = NX_UPDATE_ITSELF;
+    update_view.betas = 1;
+    press(THIRD_ANSWER);
+    assert(!update_view.betas && update_view.choice == NX_UPDATE_ITSELF && !drew("It is a beta."));
+    update_refused = 1;
+    pop(v);
+    press(FIRST_ANSWER);
+    assert(!memcmp(&said_yes, &a_beta, sizeof a_beta));
+    update_refused = update_asks = 0;
+    update_view = v;
+    update_view.version = next_one;
+    shows("Nextural 1.1.11 is out. Update now?");
+    assert(!drew("nothing to load"));
+    press(FIRST_ANSWER);
+    assert(!memcmp(&said_yes, &a_beta, sizeof a_beta));
+    skipped_ms += 600;
+    press(FIRST_ANSWER);
+    assert(!memcmp(&said_yes, &next_one, sizeof next_one));
+    memset(&update_view, 0, sizeof update_view);
+    skipped_ms += 600;
+    press(CLOSE_BUTTON);
+}
+
 static void update_test(void)
 {
-    enum { UPDATES_BUTTON = 56, BY_ITSELF = 66, ONLY_TELL, NOTHING, LOOK_NOW };
-    static const nx_get_version next = {1, 1, 11};
     static const struct {
         nx_update_view view;
         const char *text, *line;
@@ -404,15 +553,17 @@ static void update_test(void)
     } states[] = {
         {{.state = NX_UPDATE_RESTING}, "You have Nextural", "", 1},
         {{.state = NX_UPDATE_ASKING}, "Looking for new versions ...", "", 0},
-        {{.state = NX_UPDATE_OUT, .version = {1, 1, 11}}, "Nextural 1.1.11 is out.", "is out, see MODS, Updates.", 1},
-        {{.state = NX_UPDATE_READY, .version = {1, 1, 11}}, "Start the game again to use it.", "is ready. Start the game", 0},
+        {{.state = NX_UPDATE_OUT, .version = {{1, 1, 11}, 0}}, "Nextural 1.1.11 is out.", "is out, see MODS, Updates.", 1},
+        {{.state = NX_UPDATE_OUT, .version = {{1, 2, 0}, 10}, .news = "New."}, "1.2.0-beta.10 is out. It is a beta.", "is out, see MODS, Updates.", 1},
+        {{.state = NX_UPDATE_OUT, .version = {{1, 2, 0}, 10}, .passed = 1}, "It is a beta.", "", 1},
+        {{.state = NX_UPDATE_READY, .version = {{1, 1, 11}, 0}}, "Start the game again to use it.", "is ready. Start the game", 0},
         {{.state = NX_UPDATE_OUT, .mods = 1}, "A new version of 1 mod is out.", "New versions of mods", 1},
         {{.state = NX_UPDATE_OUT, .mods = 12}, "New versions of 12 mods are out.", "New versions of mods", 1},
         {{.state = NX_UPDATE_READY, .mods = 1}, "1 mod is ready.", "Mods are updated.", 0},
         {{.state = NX_UPDATE_READY, .mods = 12}, "12 mods are ready.", "Mods are updated.", 0},
         {{.state = NX_UPDATE_NEWEST, .asks = 1}, "Get mods has 1 update that asks first.", "", 1},
         {{.state = NX_UPDATE_NEWEST, .fresh = 1}, "You have the newest versions.", "is new. See Changes on", 1},
-        {{.state = NX_UPDATE_OUT, .version = {1, 1, 11}, .failed = "1.1.11"}, "did not start twice.", "so ", 1},
+        {{.state = NX_UPDATE_OUT, .version = {{1, 1, 11}, 0}, .failed = "1.1.11"}, "did not start twice.", "so ", 1},
         {{.state = NX_UPDATE_FAILED, .fetch = NX_FETCH_OFFLINE, .at = NX_JOB_THE_LIST}, "No connection to", "", 1},
         {{.state = NX_UPDATE_FAILED, .error = NX_GET_DISK_FULL, .at = NX_JOB_NEXTURAL}, "Not enough room for", "", 1},
         {{.state = NX_UPDATE_FAILED, .error = NX_GET_LINKED, .at = NX_JOB_NEXTURAL}, "folder is a link", "", 1},
@@ -432,37 +583,76 @@ static void update_test(void)
     job_view.listed = 1;
     for (int i = 0; i < 4; ++i)
         press(BACK);
-    assert(!drew("Keep Nextural"));
     press(0);
     assert(!drew("Updates"));
     press(BACK);
     update_there = 1;
-    nx.ctx->safe_mode = 1;
-    press(-1);
-    assert(!drew("Keep Nextural"));
-    nx.ctx->safe_mode = 0;
-    shows("Keep Nextural and your mods up to date?");
-    assert(drew("Only tell me") && drew("The game asks nobody.") && !drew("Back"));
-    press(ONLY_TELL);
-    assert(update_view.choice == NX_UPDATE_TELL && !drew("Keep Nextural"));
+    question_test();
     press(0);
     nx.skipped_count = 1;
     shows("Updates");
     nx.skipped_count = 0;
+    update_view.self = 1;
     press_and_stay(UPDATES_BUTTON, "Updates", "Back");
-    shows("[on]  Only tell me");
+    shows("[on]  Ask me");
     press(BY_ITSELF);
-    assert(update_view.choice == NX_UPDATE_ITSELF && drew("[on]  By itself"));
+    assert(update_view.choice == NX_UPDATE_ITSELF && drew("[on]  By itself") && drew("[off]  Betas"));
+    press(BETAS_BUTTON);
+    assert(update_view.betas && drew("[on]  Betas") && !drew("Back to"));
+    update_view.beta = update_view.told = 1;
+    update_view.state = NX_UPDATE_NEWEST;
+    shows("run its installer");
+    update_view.back = next_one;
+    update_view.finished = 1;
+    shows("Back to 1.1.11");
+    press(GO_BACK_BUTTON);
+    assert(update_backs == 1);
+    memset(&said_yes, 0, sizeof said_yes);
+    press(BACK);
+    press(BACK);
+    assert(!drew("Try again"));
+    update_view.state = NX_UPDATE_FAILED;
+    update_view.fetch = NX_FETCH_OFFLINE;
+    shows("Try again");
+    press(FIRST_ANSWER);
+    assert(!memcmp(&said_yes, &next_one, sizeof next_one));
+    skipped_ms += 600;
+    press(CLOSE_BUTTON);
+    update_view.fetch = 0;
+    press(0);
+    press(UPDATES_BUTTON);
+    update_view.version = a_beta;
+    update_view.state = NX_UPDATE_OUT;
+    memset(&said_yes, 0, sizeof said_yes);
+    press(LOOK_NOW);
+    assert(!nx_job_any(said_yes) && drew("Betas are less tested"));
+    skipped_ms += 600;
+    press(SECOND_ANSWER);
+    press(0);
+    press(UPDATES_BUTTON);
+    update_view.version = next_one;
+    press(LOOK_NOW);
+    assert(!memcmp(&said_yes, &next_one, sizeof next_one));
+    update_view.state = NX_UPDATE_READY;
+    again_can = 1;
+    shows("Start again");
+    again_can = 0;
+    press(BACK);
+    press(BACK);
+    press(0);
+    press(UPDATES_BUTTON);
     for (size_t i = 0; i < NX_COUNT(states); ++i) {
         update_view = states[i].view;
         update_view.self = i % 2 == 0;
         update_view.choice = NX_UPDATE_ITSELF;
         shows(states[i].text);
-        assert((drew("Look now") || drew("Update ")) == states[i].button);
+        assert((drew("Look now") || drew("Update ") || drew("Get the beta")) == states[i].button);
         assert(drew("not installed in the") == !update_view.self);
-        int n = update_nows;
-        press(LOOK_NOW);
-        assert(update_nows == n + states[i].button);
+        if (update_view.state != NX_UPDATE_OUT) {
+            int n = update_nows;
+            press(LOOK_NOW);
+            assert(update_nows == n + states[i].button);
+        }
         press(BACK);
         press(BACK);
         if (states[i].line[0])
@@ -476,7 +666,7 @@ static void update_test(void)
     job_view.state = NX_JOB_FETCHING;
     job_view.done = 1200000;
     job_view.total = 1800000;
-    job_list.nextural.version = next;
+    job_view.own = next_one;
     shows("Nextural 1.1.11");
     assert(drew("1.2 MB of 1.8 MB downloaded") && !drew("Look now"));
     press(BACK);

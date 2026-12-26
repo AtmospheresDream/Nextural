@@ -107,6 +107,8 @@ struct Handed {
     until: i64,
     signer: u8,
     program: Vec<u8>,
+    beside: &'static str,
+    from: Option<Build>,
 }
 
 impl Handed {
@@ -117,19 +119,30 @@ impl Handed {
             until: 300 * DAY,
             signer: 1,
             program: format!("\x7fELF {version}").into_bytes(),
+            beside: "",
+            from: None,
         }
     }
     fn parts(&self) -> (Vec<u8>, Vec<u8>) {
         let archive = zip(&[Raw::stored("nextural/foehn", &self.program)]);
         let sum = String::from_utf8(hex(&sha256(&archive)).to_vec()).unwrap();
-        let body = format!(
-            "format = 1\nserial = {}\nmade = {DAY}\nuntil = {}\n[nextural {}]\n\
-             loader = 5 {sum}\nfoehn = {} {sum}\n",
-            self.serial,
-            self.until,
-            self.version,
-            archive.len()
+        let mut body = format!(
+            "format = 1\nserial = {}\nmade = {DAY}\nuntil = {}\n",
+            self.serial, self.until
         );
+        for (version, sum) in [(self.version, &*sum), (self.beside, &"0".repeat(64))] {
+            if !version.is_empty() {
+                let kind = if version.contains('-') {
+                    "beta"
+                } else {
+                    "nextural"
+                };
+                let size = archive.len();
+                body.push_str(&format!(
+                    "[{kind} {version}]\nloader = 5 {sum}\nfoehn = {size} {sum}\n"
+                ));
+            }
+        }
         (signed(&pair(self.signer).0, body.as_bytes()), archive)
     }
     fn there(&self, game: &Memory) -> bool {
@@ -138,13 +151,17 @@ impl Handed {
     }
     fn lay(&self, game: &Memory) {
         let (list, archive) = self.parts();
-        hand(game, &list, &archive).unwrap();
+        hand(game, &list, &archive, self.from).unwrap();
         assert!(self.there(game) && !handed(game, &list, &[0; 32]));
     }
 }
 
 fn start(disk: &Memory, game: &Memory) -> (Result<(), Error>, Option<String>) {
-    let given = "1.1.0".parse().unwrap();
+    start_of(disk, game, "1.1.0")
+}
+
+fn start_of(disk: &Memory, game: &Memory, given: &str) -> (Result<(), Error>, Option<String>) {
+    let given = given.parse().unwrap();
     let taken = FOEHNS.take(disk, game, given, &[pair(1).1], 9 * DAY, 3);
     (taken, FOEHNS.choose(disk, given))
 }
@@ -279,4 +296,95 @@ fn nothing_the_owner_did_not_sign_is_ever_started() {
         start(&disk, &box_),
         (Err(Error::OldList), Some("1.1.1".to_owned()))
     );
+}
+
+#[test]
+fn a_beta_is_used_like_any_other_version_and_the_finished_one_after_it() {
+    let (disk, box_) = (shelf(), game());
+    let new = |name: &str| (Ok(()), Some(name.to_owned()));
+    let steps = [
+        ("1.1.1-beta.2", 5, "1.1.0"),
+        ("1.1.1-beta.10", 6, "1.1.0"),
+        ("1.1.1", 7, ""),
+    ];
+    for (version, serial, beside) in steps {
+        Handed {
+            beside,
+            ..Handed::new(version, serial)
+        }
+        .lay(&box_);
+        assert_eq!(start(&disk, &box_), new(version));
+        FOEHNS.works(&disk, version).unwrap();
+    }
+    assert!(disk.has("versions/1.1.1-beta.10/") && !disk.has("versions/1.1.1-beta.2/"));
+    disk.put("versions/tries.txt", file("1.1.1 2\n"));
+    assert_eq!(start(&disk, &box_), new("1.1.1-beta.10"));
+}
+
+#[test]
+fn only_the_note_of_the_player_goes_back_from_a_beta() {
+    let given = "1.2.0-beta.1";
+    for on_the_shelf in [false, true] {
+        let (disk, box_) = (shelf(), game());
+        let new = |name: &str| (Ok(()), Some(name.to_owned()));
+        let runs = if on_the_shelf { "1.2.0-beta.2" } else { given };
+        if on_the_shelf {
+            Handed::new(runs, 5).lay(&box_);
+            assert_eq!(start_of(&disk, &box_, given), new(runs));
+            FOEHNS.works(&disk, runs).unwrap();
+        }
+        let before = (Ok(()), on_the_shelf.then(|| runs.to_owned()));
+        let of = |version, beside, from: Option<&str>| Handed {
+            beside,
+            from: from.map(|from| from.parse().unwrap()),
+            ..Handed::new(version, 6)
+        };
+        of("1.1.1", runs, None).lay(&box_);
+        assert_eq!(start_of(&disk, &box_, given), before);
+        of("1.1.1", runs, Some("1.2.0-beta.7")).lay(&box_);
+        assert_eq!(start_of(&disk, &box_, given), before);
+        of("1.1.1", runs, Some(runs)).lay(&box_);
+        assert_eq!(start_of(&disk, &box_, given), new("1.1.1"));
+        FOEHNS.works(&disk, "1.1.1").unwrap();
+        disk.put("versions/1.1.1/foehn", file("damaged"));
+        for _ in 0..3 {
+            assert_eq!(start_of(&disk, &box_, given), new("1.1.1"));
+            FOEHNS.works(&disk, "1.1.1").unwrap();
+        }
+        assert_eq!(start_of(&disk, &box_, "1.2.0"), (Ok(()), None));
+        Handed::new("1.2.0-beta.3", 7).lay(&box_);
+        for _ in 0..2 {
+            assert_eq!(start_of(&disk, &box_, given), new("1.2.0-beta.3"));
+        }
+        assert_eq!(start_of(&disk, &box_, given), new("1.1.1"));
+        assert_eq!(start_of(&disk, &box_, given), new("1.1.1"));
+    }
+}
+
+#[test]
+fn a_step_back_that_fails_twice_ends_at_the_beta() {
+    let (disk, box_) = (shelf(), game());
+    let given = "1.2.0-beta.1";
+    Handed {
+        beside: given,
+        from: Some(given.parse().unwrap()),
+        ..Handed::new("1.1.1", 6)
+    }
+    .lay(&box_);
+    for _ in 0..2 {
+        let used = start_of(&disk, &box_, given);
+        assert_eq!(used, (Ok(()), Some("1.1.1".to_owned())));
+    }
+    for _ in 0..3 {
+        assert_eq!(start_of(&disk, &box_, given), (Ok(()), None));
+    }
+}
+
+#[test]
+fn the_last_list_is_kept_as_it_came() {
+    let disk = game();
+    assert_eq!(kept(&disk), None);
+    keep(&disk, b"one").unwrap();
+    keep(&disk, b"two").unwrap();
+    assert_eq!(kept(&disk), Some(b"two".to_vec()));
 }

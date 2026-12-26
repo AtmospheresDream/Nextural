@@ -21,17 +21,26 @@ typedef enum nx_update_state {
 typedef struct nx_update_view {
     nx_update_choice choice;
     nx_update_state state;
-    int self, fresh, fetch, at;
+    int betas, self, fresh, fetch, at, told, beta, finished, passed;
     nx_get_error error;
-    nx_get_version version;
-    char failed[NX_UPDATE_NAME_MAX + 1];
+    nx_get_build version, back;
+    char news[91], names[96], failed[NX_UPDATE_NAME_MAX + 1];
     size_t mods, asks;
 } nx_update_view;
 
 int nx_update_there(void);
 nx_update_view nx_update_look(void);
-int nx_update_choose(nx_update_choice choice);
+int nx_update_asks(nx_update_view *offered);
+int nx_update_choose(nx_update_choice choice, int betas);
 void nx_update_now(void);
+void nx_update_yes(nx_get_build version);
+void nx_update_later(void);
+void nx_update_pass(nx_get_build version);
+void nx_update_back(void);
+
+int nx_again_can(void);
+int nx_again(void);
+int nx_again_box(const char *text);
 
 #ifdef __cplusplus
 }

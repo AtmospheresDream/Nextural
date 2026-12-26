@@ -155,7 +155,11 @@ static void sign_in_test(nx_ctx *ctx)
             nx_mod_online.frame(ctx, 0);
         }
         press(COPY_ADDRESS);
+#ifdef _WIN32
+        shows("Address copied.");
+#else
         shows("Could not copy the address.");
+#endif
         press_and_stay(STOP_SIGN_IN, "Copy address", "Sign in");
         assert(sign.stops == modded + 1 && !call.kind);
         shows("The first time that makes your account.");

@@ -87,7 +87,7 @@ good 'install after Steam put its file back' install.cmd "$folder"
 layout
 is "$tmp/newer" wsteam_orig.dll
 mkdir -p "$game"/nextural/{1.1.1,1.1.0-beta.2,new-7,new-9,for-foehn}
-for name in 1.1.1/nextural.dll 1.1.0-beta.2/nextural.dll new-7/nextural.dll new-8.txt for-foehn/list tries.txt update.txt starter.log; do printf 'x\n' > "$game/nextural/$name"; done
+for name in 1.1.1/nextural.dll 1.1.0-beta.2/nextural.dll new-7/nextural.dll new-8.txt for-foehn/list tries.txt update.txt list.txt starter.log; do printf 'x\n' > "$game/nextural/$name"; done
 good 'uninstall' uninstall.cmd "$folder"
 is "$tmp/newer" wsteam.dll
 gone wsteam_orig.dll

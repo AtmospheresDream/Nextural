@@ -128,9 +128,9 @@ int main(int argc, char **argv)
     stop_at = atoi(argv[5]);
     half = atoi(argv[6]);
     memset(&own, 0, sizeof own);
-    own.version.major = (uint16_t)v[0];
-    own.version.minor = (uint16_t)v[1];
-    own.version.patch = (uint16_t)v[2];
+    own.version.version.major = (uint16_t)v[0];
+    own.version.version.minor = (uint16_t)v[1];
+    own.version.version.patch = (uint16_t)v[2];
     own.loader.size = (uint32_t)n;
     nx_sha256(data, n, own.loader.sha256);
     printf("put %d\n", nx_update_put(argv[1], argv[2], &own, data, n));

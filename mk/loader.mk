@@ -108,7 +108,7 @@ $(LOADER_W32)/features.o: tests/loader/features.c tests/get/pages.inc tests/onli
 $(LOADER_W32)/features.exe: $(LOADER_W32)/features.o \
         $(patsubst $(LOADER_DIR)/%.c,$(LOADER_W32)/rel/%.o,$(filter-out $(LOADER_DIR)/mod_testrun.c $(LOADER_DIR)/mod_steps.c $(LOADER_DIR)/mod_screen.c,$(LOADER_MODULE_SRC))) \
         $(addprefix $(LOADER_W32)/rel/,detour.o decide.o call32.o) $(WIN32_OBJS_COMMON) $$(ONLINE_LIB_WIN32) $$(LOADER_LANES) $$(FLOORS_WIN32_LIB)
-	$(WIN32_CXX) $(LDFLAGS_LOADER_W32) -o $@ $(filter %.o,$^) -Wl,--start-group $(filter %.a,$(LOADER_LANES)) \
+	$(WIN32_CXX) $(LDFLAGS_LOADER_W32) $(LOADER_TEST_SESSION) -o $@ $(filter %.o,$^) -Wl,--start-group $(filter %.a,$(LOADER_LANES)) \
 	    -lbcrypt -lopengl32 -lgdi32 $(FLOORS_WIN32_LDLIBS) -Wl,--end-group
 
 $(LOADER_NAT)/coop: tests/loader/coop.c $(wildcard tests/loader/coop_*.inc) $(wildcard $(LOADER_DIR)/mod_coop*.c) $(LOADER_HDR) mk/loader.mk $$(RUST_NATIVE_LIB)

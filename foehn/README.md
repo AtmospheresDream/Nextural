@@ -14,7 +14,7 @@ Needs `gcc` and `g++` with `-m32` support, the SDL2 and OpenGL headers (on Debia
 tools/play /path/to/game-folder
 ```
 
-That checks for the 32-bit libraries, builds Foehn if needed and starts the game on your desktop with your normal graphics driver, sound and the game's own settings. If a library is missing it names the package for Debian, Arch and Fedora. The game's messages go to `~/.local/state/foehn/last.log`, with a `?` for every control character. The last 1 MiB of each of the nine starts before is kept beside it as `last-<date>-<time>Z.log` (UTC). If the game stops with an error the end of that file is printed.
+That checks for the 32-bit libraries, builds Foehn if needed and starts the game on your desktop with your normal graphics driver, sound and the game's own settings. If a library is missing it names the package for Debian, Arch and Fedora. The game's messages go to `~/.local/state/foehn/last.log`, with a `?` for every control character. The last 1 MiB of each of the nine starts before is kept beside it as `last-<date>-<time>Z.log` (UTC). If the game stops with an error the end of that file is printed. If the file cannot be written, `play` says so and starts the game without a log.
 
 To run the program directly:
 
@@ -138,31 +138,33 @@ A build without a key in `../src/get/nx_get_keys.h` starts no helper. For tests 
 
 ## Updates
 
-A new Foehn is a program, so it must never come from a place where a mod can write. The game does not put it in place itself. It loads the signed list and one archive through the helper above and lays both into `nextural/for-foehn` in its own folder, as mere data. That happens in the background, and the player decides about it on the page Updates.
+A new Foehn is a program, so it must never come from a place where a mod can write. The game does not put it in place itself. It loads the signed list and one archive through the helper above and lays both into `nextural/for-foehn` in its own folder, as mere data. That happens in the background, after the player has said yes in the main menu or on the page Updates.
 
 At the next start `tools/play` runs `bin/nextural-update` first, outside the fence. It asks no network. It believes nothing in the game's folder:
 
 - The signature of the list has to fit the key that is built into this program. A list that has expired, or that is older than the last one it took, is refused.
 - Size and SHA-256 of the archive have to be those of the list, and the archive has to hold exactly one file, `nextural/foehn`. The strict ZIP reader of Get mods opens it. Both files are read into memory once and without following a link, so a game that is still running cannot change them between the check and the use.
-- The version has to be higher than that of `bin/foehn` and of every version that is there already.
+- The version has to be higher than that of `bin/foehn` and of every version that is there already. The one exception is the button that leads from a beta back to the finished version. Then the game also lays down `back.txt` with the version of the beta that runs, and only the finished version of the list is taken, and only if exactly that beta runs.
 
 Then it puts the program into `~/.local/share/nextural/versions/1.1.1/foehn` (or below `XDG_DATA_HOME`) and prints which Foehn to start. The folder `versions` is open to you alone, and the fence does not let the game see or change it. If it belongs to somebody else, is open to others, or lies in the game's folder or in `/tmp`, it is not used. On a Linux without Landlock there is no fence around the files, so a mod could change this folder like every other file of yours.
 
 | File in `versions` | Holds |
 |-|-|
 | `current.txt` | one or two lines with a version and its SHA-256: the one to start, and the one to fall back to. The sum is compared at every start |
-| `tries.txt` | how often the new version was started: `1.1.1 1`, `1.1.1 2`, or `1.1.1 ok` after the game ended with status 0 once |
-| `state.txt` | the highest serial number of a list |
+| `tries.txt` | how often the new version was started: `1.1.1 1`, `1.1.1 2`, or `1.1.1 ok` after the game ended with status 0 or 75 once |
+| `state.txt` | the highest serial number of a list, and after a step back the beta it started from |
 
-A new version that was started twice and never ended with status 0 is given up, and the one before runs again. A damaged or missing one is put back from the files that the game has loaded, or skipped if they are gone. In the end there is always `bin/foehn` from your download. The reason stands in `~/.local/state/foehn/last.log`. If you stop the game with Ctrl+C in the terminal, that counts as a start that did not end well.
+The button **Start again** ends the game with status 75, and `tools/play` then runs itself once more, with this check included. A Foehn that you start without `tools/play` does not offer the button.
 
-What a mod can still do if it has taken over the game: delete or damage the two files, or crash the game twice, and so stop an update. It can also lay a newer Foehn there although you chose No, but only one that the owner of Nextural has signed.
+A new version that was started twice and never ended well is given up, and the one before runs again. A damaged or missing one is put back from the files that the game has loaded, or skipped if they are gone. In the end there is always `bin/foehn` from your download. The reason stands in `~/.local/state/foehn/last.log`. If you stop the game with Ctrl+C in the terminal, that counts as a start that did not end well.
+
+What a mod can still do if it has taken over the game: delete or damage the two files, or crash the game twice, and so stop an update. It can also lay a newer Foehn or a beta there without your yes, or lead a beta back to the finished version, but only with files that the owner of Nextural has signed.
 
 With no version in the folder this costs less than 1 ms at a start, and about 4 ms with one, most of it for the SHA-256. The whole start up to the main menu took 2.42 s with a server that takes the connection and never answers, and 2.42 s with no server at all (median of 8 starts each, in turn, on a busy machine), because the game asks only after the main menu is there.
 
-A Foehn that you built yourself, or that you start without `tools/play`, is never updated. It tells the loader the version 65535.65535.65535, so nothing is loaded for it. `tools/play` and `bin/nextural-update` only change with a new download. `tools/nx-install install` and `uninstall` remove the folder `versions`, so the Foehn of the download runs after them.
+A Foehn that you built yourself, or that you start without `tools/play`, is never updated. It tells the loader no version, so nothing is loaded for it. `tools/play` and `bin/nextural-update` only change with a new download. `tools/nx-install install` and `uninstall` remove the folder `versions`, so the Foehn of the download runs after them.
 
-`make test-update-foehn` at the top of the repository tries this with a key of its own: a good update, a program in place of the game that attacks these files with direct calls to Linux, eleven lists and archives that must be refused, and versions that do not start.
+`make test-update-foehn` at the top of the repository tries this with a key of its own: a good update, a program in place of the game that attacks these files with direct calls to Linux, eleven lists and archives that must be refused, versions that do not start, and a game that asks to be started again.
 
 ## Compared with Wine
 
@@ -202,7 +204,7 @@ In `tools/longrun` the program's own memory at the title stayed between 182 and 
 | `src/winsock.cpp` | sockets |
 | `src/fence.cpp`, `src/calls.h` | the fences of the game, the helper and curl: Landlock rules and filters for calls to Linux |
 | `src/calls64.cpp` | the filter for curl, which is a 64-bit program |
-| `src/fetch.cpp` | the helpers of Get mods and online play, and the seven functions that the mod loader calls, one of them for the version of Foehn |
+| `src/fetch.cpp` | the helpers of Get mods and online play, and the nine functions that the mod loader calls, two of them for the version of Foehn and one to start the game again |
 | `src/signin.cpp` | the helper of Sign in, and its three functions |
 
 **Imports.** Each file has a table of names and functions. An import that no table has gets a small generated stub that stops the program and prints the import's name and caller. A traced import gets a stub that logs the call and then jumps to the real function.

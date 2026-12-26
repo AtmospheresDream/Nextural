@@ -27,6 +27,7 @@ static struct {
     int fetch, waiting;
     nx_get_error error;
     nx_get_local after;
+    nx_get_build own;
     char game[4096];
 } job;
 static nx_get_list list;
@@ -34,7 +35,7 @@ static nx_get_local local[NX_GET_MODS_MAX];
 static nx_get_mod wanted;
 static nx_job_order order;
 static nx_job_news news;
-static nx_get_version put_in;
+static nx_get_build put_in;
 static struct {
     int tried, in;
     nx_get_local local;
@@ -53,6 +54,22 @@ nx_get_version nx_job_version(const char *s)
 int nx_job_compare(nx_get_version a, nx_get_version b)
 {
     return a.major != b.major ? a.major - b.major : a.minor != b.minor ? a.minor - b.minor : a.patch - b.patch;
+}
+
+nx_get_build nx_job_build(const char *text)
+{
+    nx_get_build b = {nx_job_version(text), 0};
+    const char *beta = strstr(text, "-beta.");
+    char again[NX_UPDATE_NAME_MAX + 1];
+    if (beta)
+        b.beta = (uint16_t)strtoul(beta + 6, NULL, 10);
+    return strcmp(nx_job_name(again, b), text) ? (nx_get_build){0} : b;
+}
+
+int nx_job_rank(nx_get_build a, nx_get_build b)
+{
+    int more = nx_job_compare(a.version, b.version);
+    return more ? more : (a.beta ? a.beta : 65536) - (b.beta ? b.beta : 65536);
 }
 
 static uint8_t *load(uint32_t kind, const uint8_t *sha256, uint32_t limit, size_t *len)
@@ -103,10 +120,21 @@ static nx_get_local look(const nx_get_mod *m)
     return l;
 }
 
-static uint8_t *fetch_list(size_t *len)
+static uint8_t *kept_list(size_t *len)
+{
+    uint8_t *data = malloc(NX_GET_LIST_MAX);
+    *len = data ? nx_update_kept(job.game, data, NX_GET_LIST_MAX) : 0;
+    if (*len)
+        return data;
+    free(data);
+    job.error = NX_GET_DISK;
+    return NULL;
+}
+
+static uint8_t *fetch_list(size_t *len, int kept)
 {
     static const uint8_t keys[][32] = NX_GET_KEYS;
-    uint8_t *data = load(NX_FETCH_LIST, NULL, NX_GET_LIST_MAX, len);
+    uint8_t *data = kept ? kept_list(len) : load(NX_FETCH_LIST, NULL, NX_GET_LIST_MAX, len);
     if (!data)
         return NULL;
     job.error = nx_get_list_read(&list, job.game, data, *len, keys, NX_GET_KEY_COUNT, nx_job_version(NX_VERSION),
@@ -115,6 +143,8 @@ static uint8_t *fetch_list(size_t *len)
         free(data);
         return NULL;
     }
+    if (!kept && nx_update_keep(job.game, data, *len))
+        nx_log("updates: could not write nextural/list.txt");
     PUT(listed, 1);
     return data;
 }
@@ -187,33 +217,57 @@ static int goes_on(int part, const char *what)
     return !fetch || fetch == NX_FETCH_STATUS || fetch == NX_FETCH_TOO_BIG;
 }
 
-static int update_nextural(const uint8_t *data, size_t len)
+static const nx_get_nextural *chosen(nx_get_build now)
 {
-    const nx_get_nextural *own = &list.nextural;
-    nx_get_version foehn = {0};
-    char name[20], what[40];
-    uint16_t is[3];
+    const nx_get_nextural *all[] = {&list.nextural, &list.beta};
+    int itself = order.itself && (!order.self || nx_job_rank(all[0]->version, now) > 0);
+    if (nx_job_any(order.want)) {
+        for (int i = 0; i < 2; ++i)
+            if (!nx_job_rank(all[i]->version, order.want) &&
+                (nx_job_rank(order.want, now) > 0 || (!i && now.beta)))
+                return all[i];
+        return NULL;
+    }
+    for (int i = 0; !itself && i < 2; ++i)
+        if (!nx_job_rank(all[i]->version, now))
+            return all[i];
+    return itself ? all[0] : NULL;
+}
+
+static int update_foehn(const nx_get_nextural *own, const uint8_t *data, size_t len)
+{
+    int want = nx_job_any(order.want), more;
+    char name[NX_UPDATE_NAME_MAX + 1], what[48];
+    nx_get_build foehn, from = {0};
+    uint16_t is[4];
     uint8_t *file;
     size_t n;
-    snprintf(name, sizeof name, "%u.%u.%u", own->version.major, own->version.minor, own->version.patch);
-    if (own->foehn.size && nx_fetch_foehn(is)) {
-        foehn.major = is[0];
-        foehn.minor = is[1];
-        foehn.patch = is[2];
-        if (nx_job_compare(own->version, foehn) > 0 && !nx_update_handed(job.game, own, data, len)) {
-            next_part(NX_JOB_NEXTURAL, own->foehn.size);
-            file = load(NX_FETCH_ARCHIVE, own->foehn.sha256, own->foehn.size, &n);
-            if (file)
-                job.error = nx_update_hand(job.game, own, data, len, file, n);
-            free(file);
-            snprintf(what, sizeof what, "Foehn %s", name);
-            if (!goes_on(NX_JOB_NEXTURAL, what))
-                return 0;
-        }
-    }
-    if (!order.self || nx_job_compare(own->version, nx_job_version(NX_VERSION)) <= 0 || !strcmp(name, order.failed))
+    if (!own->foehn.size || !nx_fetch_foehn(is))
         return 1;
-    if (nx_job_compare(own->version, put_in)) {
+    foehn = (nx_get_build){{is[0], is[1], is[2]}, is[3]};
+    more = nx_job_rank(own->version, foehn);
+    if (!more || (!want && (more < 0 || nx_update_handed(job.game, own, data, len))))
+        return 1;
+    if (more < 0)
+        from = foehn;
+    next_part(NX_JOB_NEXTURAL, own->foehn.size);
+    file = load(NX_FETCH_ARCHIVE, own->foehn.sha256, own->foehn.size, &n);
+    if (file)
+        job.error = nx_update_hand(job.game, own, data, len, file, n, from);
+    free(file);
+    snprintf(what, sizeof what, "Foehn %s", nx_job_name(name, own->version));
+    return goes_on(NX_JOB_NEXTURAL, what);
+}
+
+static int update_loader(const nx_get_nextural *own)
+{
+    char name[NX_UPDATE_NAME_MAX + 1], what[48];
+    uint8_t *file;
+    size_t n;
+    nx_job_name(name, own->version);
+    if (!order.self || !strcmp(name, NX_VERSION) || (!nx_job_any(order.want) && !strcmp(name, order.failed)))
+        return 1;
+    if (nx_job_rank(own->version, put_in)) {
         next_part(NX_JOB_NEXTURAL, own->loader.size);
         file = load(NX_FETCH_ARCHIVE, own->loader.sha256, own->loader.size, &n);
         if (file)
@@ -225,8 +279,23 @@ static int update_nextural(const uint8_t *data, size_t len)
         if (!goes_on(NX_JOB_NEXTURAL, what))
             return 0;
     }
-    news.ready = !nx_job_compare(own->version, put_in);
+    if (!nx_job_rank(own->version, put_in))
+        news.ready = put_in;
     return 1;
+}
+
+static int update_nextural(const uint8_t *data, size_t len)
+{
+    nx_get_build now = nx_job_build(NX_VERSION);
+    const nx_get_nextural *own = chosen(now);
+    if (!own) {
+        order.load &= !nx_job_any(order.want);
+        return 1;
+    }
+    job.own = own->version;
+    if (nx_job_rank(own->version, now) < 0)
+        return update_loader(own) && update_foehn(own, data, len);
+    return update_foehn(own, data, len) && update_loader(own);
 }
 
 static int needs_met(const nx_get_mod *m)
@@ -259,8 +328,9 @@ static int update_mods(void)
         if (!is_out(i) || later[i].tried || local[i].saves_lost || !needs_met(m))
             continue;
         if (!order.load) {
+            size_t n = strlen(news.names);
             later[i].in = 1;
-            ++news.out;
+            snprintf(news.names + n, sizeof news.names - n, "%s%s", news.out++ ? ", " : "", m->title);
             i = (size_t)-1;
             continue;
         }
@@ -279,7 +349,9 @@ static int update_mods(void)
 static void update(void)
 {
     size_t len;
-    uint8_t *data = fetch_list(&len);
+    uint8_t *data = fetch_list(&len, order.kept);
+    if (!data && order.kept)
+        return;
     if (!data) {
         news.fetch = job.fetch;
         news.error = job.error;
@@ -315,7 +387,7 @@ static void work(void)
         update();
     else if (job.view.installing)
         install();
-    else if (job.listed || (data = fetch_list(&len)) != NULL)
+    else if (job.listed || (data = fetch_list(&len, 0)) != NULL)
         look_at_mods();
     free(data);
 }
@@ -492,6 +564,8 @@ nx_job_view nx_job_look(void)
         settle();
     time_frame(v);
     v->at = TAKE(at);
+    if (v->at == NX_JOB_NEXTURAL)
+        v->own = job.own;
     if (v->busy && v->state != NX_JOB_STOPPING)
         v->state = v->installing || (v->updating && v->at != NX_JOB_THE_LIST) ? (nx_job_state)TAKE(phase) : TAKE(listed) ? NX_JOB_LIST : NX_JOB_LISTING;
     v->listed = v->state != NX_JOB_IDLE && TAKE(listed);
@@ -553,6 +627,8 @@ int nx_job_update(const nx_job_order *wish)
     memset(later, 0, sizeof later);
     job.view.updating = 1;
     renew();
+    if (order.kept)
+        job.opened = 0;
     return 1;
 }
 

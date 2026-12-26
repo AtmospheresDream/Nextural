@@ -1,7 +1,7 @@
 use super::list::unhex;
 use super::place::{self, Disk, Kind};
 use super::{
-    Error, LIST_MAX, List, PROGRAM_MAX, Program, Version, archive::check_program, read_list,
+    Build, Error, LIST_MAX, List, Nextural, PROGRAM_MAX, Program, archive::check_program, read_list,
 };
 use crate::crypto::{hex, sha256};
 
@@ -11,6 +11,8 @@ const PROGRAM_FILE_MAX: usize = super::PROGRAM_UNPACKED_MAX as usize;
 const FOEHN: &str = "nextural/for-foehn";
 const LIST: &str = "nextural/for-foehn/list";
 const ARCHIVE: &str = "nextural/for-foehn/foehn.zip";
+const BACK: &str = "nextural/for-foehn/back.txt";
+const KEPT: &str = "nextural/list.txt";
 
 pub(super) const LOADERS: Shelf<'static> = Shelf {
     base: "nextural",
@@ -38,7 +40,7 @@ pub(super) fn name_ok(name: &str) -> bool {
 }
 
 fn is_version(name: &str) -> bool {
-    name.parse::<Version>().is_ok_and(|v| v.to_string() == name)
+    name.parse::<Build>().is_ok()
 }
 
 pub(super) fn in_time(list: &List, highest: u32, now: i64) -> Result<(), Error> {
@@ -49,6 +51,12 @@ pub(super) fn in_time(list: &List, highest: u32, now: i64) -> Result<(), Error> 
         return Err(Error::Early);
     }
     Ok(())
+}
+
+fn noted(disk: &impl Disk, path: &str) -> Option<Build> {
+    let lines = place::small(disk, path)?;
+    let (_, value) = lines.into_iter().find(|(key, _)| key == "from")?;
+    value.parse().ok()
 }
 
 fn read_text(disk: &impl Disk, path: &str) -> String {
@@ -183,15 +191,16 @@ impl Shelf<'_> {
         }
     }
 
-    pub fn choose(&self, disk: &impl Disk, given: Version) -> Option<String> {
+    pub fn choose(&self, disk: &impl Disk, given: Build) -> Option<String> {
         let tried = self.tried(disk);
+        let left = noted(disk, &self.at("state.txt")) == Some(given);
         for (first, line) in [true, false].into_iter().zip(self.lines(disk)) {
             let how = tried
                 .as_ref()
                 .filter(|(name, _)| first && *name == line.name)
                 .map(|(_, how)| how.as_str());
             if how == Some("2")
-                || !line.name.parse::<Version>().is_ok_and(|v| v > given)
+                || !line.name.parse::<Build>().is_ok_and(|v| v > given || left)
                 || !self.holds(disk, &line)
             {
                 continue;
@@ -212,7 +221,7 @@ impl Shelf<'_> {
         &self,
         disk: &impl Disk,
         game: &impl Disk,
-        given: Version,
+        given: Build,
         keys: &[[u8; 32]],
         now: i64,
         serial_min: u32,
@@ -233,17 +242,40 @@ impl Shelf<'_> {
         if now >= list.until {
             return Err(Error::Stale);
         }
-        let Some(own) = list.nextural else {
+        let sum = game.read(ARCHIVE, PROGRAM_MAX).map(|data| sha256(&data));
+        let is_it = |own: &&Nextural| sum == Ok(own.foehn.sha256);
+        let offers = [list.nextural.as_ref(), list.beta.as_ref()];
+        let mut offers = offers.into_iter().flatten();
+        let Some(own) = offers.clone().find(is_it).or(offers.next()) else {
             return Ok(());
         };
         let lines = self.lines(disk);
         let new = own.version.to_string();
-        let failed = self.tried(disk) == Some((new.clone(), "2".to_owned()));
-        let known = |line: &Line| match line.name.parse::<Version>() {
-            Ok(have) if have == own.version => failed || self.holds(disk, line),
-            have => have.is_ok_and(|have| have > own.version),
+        let tried = self.tried(disk);
+        let gave_up = |name: &str| {
+            let is = |(tried, how): &(String, String)| tried == name && how == "2";
+            tried.as_ref().is_some_and(is)
         };
-        if own.version <= given || lines.iter().any(known) {
+        let left = noted(disk, &self.at("state.txt")) == Some(given);
+        let runs = lines
+            .iter()
+            .filter(|line| !gave_up(&line.name))
+            .find_map(|line| line.name.parse().ok().filter(|v| *v > given || left))
+            .unwrap_or(given);
+        let back = runs.beta > 0
+            && own.version < runs
+            && list
+                .nextural
+                .as_ref()
+                .is_some_and(|v| v.version == own.version)
+            && noted(game, BACK) == Some(runs)
+            && !gave_up(&new);
+        let higher = |line: &Line| line.name.parse().is_ok_and(|v: Build| v > own.version);
+        let known = match lines.iter().find(|line| line.name == new) {
+            Some(line) => gave_up(&new) || self.holds(disk, line),
+            None => lines.iter().any(higher),
+        };
+        if !back && (own.version <= given && !left || known) {
             return Ok(());
         }
         let program = check_program(
@@ -251,11 +283,16 @@ impl Shelf<'_> {
             &own.foehn,
             &game.read(ARCHIVE, PROGRAM_MAX)?,
         )?;
-        if list.serial > highest {
-            self.swap(disk, "state.txt", &format!("serial = {}\n", list.serial))?;
+        let leaves = left || own.version < given;
+        if list.serial > highest || leaves != left {
+            let mut text = format!("serial = {}\n", list.serial.max(highest));
+            if leaves {
+                text.push_str(&format!("from = {given}\n"));
+            }
+            self.swap(disk, "state.txt", &text)?;
         }
-        let proven = self.tried(disk).is_some_and(|(name, how)| {
-            how == "ok" && lines.first().is_some_and(|line| line.name == name)
+        let proven = tried.as_ref().is_some_and(|(name, how)| {
+            how == "ok" && lines.first().is_some_and(|line| line.name == *name)
         });
         let mut keep = lines.iter().skip(usize::from(!proven));
         let keep = keep.find(|line| line.name != new);
@@ -273,13 +310,33 @@ pub(super) fn handed(game: &impl Disk, list: &[u8], sum: &[u8; 32]) -> bool {
             .is_ok_and(|data| sha256(&data) == *sum)
 }
 
-pub(super) fn hand(game: &impl Disk, list: &[u8], archive: &[u8]) -> Result<(), Error> {
+pub(super) fn keep(game: &impl Disk, list: &[u8]) -> Result<(), Error> {
+    let list = core::str::from_utf8(list).map_err(|_| Error::Damaged)?;
+    place::own(game, LOADERS.base)?;
+    LOADERS.swap(game, "list.txt", list)
+}
+
+pub(super) fn kept(game: &impl Disk) -> Option<Vec<u8>> {
+    game.read(KEPT, LIST_MAX).ok()
+}
+
+pub(super) fn hand(
+    game: &impl Disk,
+    list: &[u8],
+    archive: &[u8],
+    from: Option<Build>,
+) -> Result<(), Error> {
     if game.room()? < place::SPARE.saturating_add(archive.len() as u64) {
         return Err(Error::DiskFull);
     }
     place::own(game, LOADERS.base)?;
     place::own(game, FOEHN)?;
-    for (path, data) in [(LIST, list), (ARCHIVE, archive)] {
+    if !place::is(game, BACK, Kind::Absent) {
+        game.remove(BACK, false)?;
+    }
+    let back = from.map(|from| format!("from = {from}\n"));
+    let back = back.as_ref().map(|text| (BACK, text.as_bytes()));
+    for (path, data) in [(LIST, list), (ARCHIVE, archive)].into_iter().chain(back) {
         let new = format!("{path}.new");
         let _ = game.remove(&new, false);
         game.create(&new, data)?;

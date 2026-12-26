@@ -213,7 +213,7 @@ static void *run_entry(void *entry)
 	DWORD code = ((DWORD(*)())entry)();
 	note("process", "the program returned %u", code);
 	fflush(nullptr);
-	leave(code);
+	leave(end_status(code));
 }
 
 void run_program(void *entry)
@@ -568,7 +568,7 @@ static void API ExitProcess(DWORD code)
 {
 	note("process", "exit %u", code);
 	fflush(nullptr);
-	leave(code & 0xFF ? code : code != 0);
+	leave(end_status(code & 0xFF ? code : code != 0));
 }
 
 static int API TerminateProcess(HANDLE, DWORD code)

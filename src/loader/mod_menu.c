@@ -1052,7 +1052,7 @@ static void draw(void)
 #ifdef _WIN32
     nx_test_run_menu();
 #endif
-    if (page == MAIN && !nx.host_prompt && wants_choice())
+    if (page == MAIN && !nx.host_prompt && !online_view().step && wants_update_page())
         set_page(ASK);
     if (page == MAIN && !nx.host_prompt) {
         orig_frame();

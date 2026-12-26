@@ -551,8 +551,30 @@ static void API FoehnVersion(uint16_t *out)
 	for (int i = 0; i < 3; i++) out[i] = updates ? v[i] : 0xFFFF;
 }
 
+static int API FoehnBuild(uint16_t *out)
+{
+	unsigned v[4] = {};
+	char more;
+	const char *version = version_text + strlen("nextural version ");
+	const bool known = sscanf(version, "%5u.%5u.%5u-beta.%5u%c", &v[0], &v[1], &v[2], &v[3], &more) == 4 || sscanf(version, "%5u.%5u.%5u%c", &v[0], &v[1], &v[2], &more) == 3;
+	if (!known || !getenv("FOEHN_UPDATES")) return 0;
+	for (int i = 0; i < 4; i++) out[i] = v[i];
+	return 1;
+}
+
+static bool again;
+
+static int API FoehnAgain(int now)
+{
+	if (!getenv("FOEHN_AGAIN")) return 0;
+	again = again || now;
+	return 1;
+}
+
+int end_status(int code) { return again && !code ? START_AGAIN : code; }
+
 const Export fetch_exports[] = {
 	FN(FoehnFetchStart), FN(FoehnFetchRead), FN(FoehnFetchStop),
-	FN(FoehnCallStart), FN(FoehnCallLook), FN(FoehnCallStop), FN(FoehnVersion),
+	FN(FoehnCallStart), FN(FoehnCallLook), FN(FoehnCallStop), FN(FoehnVersion), FN(FoehnBuild), FN(FoehnAgain),
 	{},
 };

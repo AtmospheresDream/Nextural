@@ -243,6 +243,7 @@ pub struct RawList {
     count: usize,
     mods: [RawMod; super::MODS_MAX],
     nextural: Nextural,
+    beta: Nextural,
 }
 
 #[repr(C)]
@@ -417,6 +418,7 @@ pub extern "C" fn nx_get_list_read(
         out.stale = stale.into();
         out.count = list.mods.len();
         out.nextural = list.nextural.unwrap_or_default();
+        out.beta = list.beta.unwrap_or_default();
         Ok(())
     }))
 }
@@ -480,7 +482,7 @@ pub extern "C" fn nx_get_install(
 
 const _: () = assert!(
     size_of::<RawLocal>() == 48
-        && size_of::<Nextural>() == 80
+        && size_of::<Nextural>() == 172
         && core::mem::offset_of!(RawMod, known) == 1236
         && size_of::<RawMod>() == if size_of::<usize>() == 8 { 2384 } else { 2368 }
 );

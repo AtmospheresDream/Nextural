@@ -29,18 +29,17 @@ static const char *const reasons[] = {
     [NX_GET_MEMORY] = "there is not enough memory",
 };
 
-static int plain_version(nx_get_version *out)
+static int own_build(nx_get_build *out)
 {
-    static const char text[] = NX_VERSION;
-    unsigned major, minor, patch;
+    unsigned v[4] = {0};
     char more;
+    const int beta = strchr(NX_VERSION, '-') != NULL;
 
-    if (strspn(text, "0123456789.") != sizeof text - 1 ||
-        sscanf(text, "%5u.%5u.%5u%c", &major, &minor, &patch, &more) != 3 ||
-        major > UINT16_MAX || minor > UINT16_MAX || patch > UINT16_MAX)
-        return 0;
-    *out = (nx_get_version){(uint16_t)major, (uint16_t)minor, (uint16_t)patch};
-    return 1;
+    if (sscanf(NX_VERSION, "%5u.%5u.%5u-beta.%5u%c", &v[0], &v[1], &v[2], &v[3], &more) != 3 + beta) return 0;
+    for (int i = 0; i < 4; i++)
+        if (v[i] > UINT16_MAX) return 0;
+    *out = (nx_get_build){{(uint16_t)v[0], (uint16_t)v[1], (uint16_t)v[2]}, (uint16_t)v[3]};
+    return !beta || v[3];
 }
 
 static int lies_in(const char *path, const char *folder)
@@ -83,10 +82,10 @@ static const char *find_versions(char out[PATH_MAX])
 static int choose(char out[PATH_MAX], const char *game, const char *versions, const char *given)
 {
     static const uint8_t keys[][32] = NX_GET_KEYS;
-    nx_get_version version;
+    nx_get_build version;
     nx_get_error error;
 
-    if (!NX_GET_KEY_COUNT || !plain_version(&version)) return 0;
+    if (!NX_GET_KEY_COUNT || !own_build(&version)) return 0;
     if (lies_in(versions, game) || lies_in(versions, "/tmp")) {
         fprintf(stderr, "nextural-update: %s lies where the game may write, so Foehn is not updated\n", versions);
         return 0;

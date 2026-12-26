@@ -71,6 +71,8 @@ void clean_output();
 void close_inherited_files();
 void keep_output_outside();
 [[noreturn]] void leave(int code);
+enum { START_AGAIN = 75 };
+int end_status(int code);
 [[noreturn]] void run_program(void *entry);
 bool close_object(HANDLE h);
 bool watch_arrivals(int fd, HANDLE event);

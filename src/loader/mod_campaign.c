@@ -354,6 +354,13 @@ static int title_scene(const char *map)
     return !strncmp(map, "menu", 4) && map[4] >= '0' && map[4] <= '9' && !map[5];
 }
 
+int nx_level_runs(void)
+{
+    char map[sizeof nx.map];
+    const void *name = (const void *)(uintptr_t)nx_addr_of("map.name");
+    return nx.ctx->in_level || (name && nx_gstr_read(name, map, sizeof map) > 0 && !title_scene(map));
+}
+
 static void loaded_map(void)
 {
     orig_end();

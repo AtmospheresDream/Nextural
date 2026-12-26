@@ -4,6 +4,8 @@
 #include "nx_fetch.h"
 #include "nx_get.h"
 
+#include <stdio.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -22,14 +24,17 @@ typedef enum nx_job_state {
 enum { NX_JOB_THE_LIST = -1, NX_JOB_NEXTURAL = -2 };
 
 typedef struct nx_job_order {
-    int load, alone, self;
+    int load, itself, alone, self, kept;
+    nx_get_build want;
     char failed[NX_UPDATE_NAME_MAX + 1];
 } nx_job_order;
 
 typedef struct nx_job_news {
-    int fetch, at, whole, ready;
+    int fetch, at, whole;
     nx_get_error error;
+    nx_get_build ready;
     size_t out, waiting, asks;
+    char names[96];
 } nx_job_news;
 
 typedef struct nx_job_view {
@@ -39,13 +44,26 @@ typedef struct nx_job_view {
     int fetch;
     nx_get_error error;
     nx_get_state before;
+    nx_get_build own;
     int waiting;
     const nx_get_mod *withdrawn;
     uint32_t done, total;
 } nx_job_view;
 
+static inline int nx_job_any(nx_get_build b) { return b.version.major || b.version.minor || b.version.patch; }
+
+static inline const char *nx_job_name(char out[NX_UPDATE_NAME_MAX + 1], nx_get_build b)
+{
+    int n = snprintf(out, NX_UPDATE_NAME_MAX + 1, "%u.%u.%u", b.version.major, b.version.minor, b.version.patch);
+    if (b.beta)
+        snprintf(out + n, (size_t)(NX_UPDATE_NAME_MAX + 1 - n), "-beta.%u", b.beta);
+    return out;
+}
+
 nx_get_version nx_job_version(const char *text);
 int nx_job_compare(nx_get_version a, nx_get_version b);
+nx_get_build nx_job_build(const char *text);
+int nx_job_rank(nx_get_build a, nx_get_build b);
 int nx_job_ready(void);
 const char *nx_job_test(void);
 void nx_job_begin(const char *game, int modded);

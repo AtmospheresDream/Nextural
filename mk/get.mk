@@ -24,13 +24,18 @@ $(BUILD)/get/test_job: tests/get/test_job.c src/get/job.c $(GET_HDR) mk/get.mk
 	$(CC) $(filter-out -fsanitize=%,$(CFLAGS_NATIVE)) -fsanitize=thread,undefined -DNX_GET_TEST='"$(CURDIR)/tests/get/keys.h"' \
 		-Wl,--wrap=time -o $@ tests/get/test_job.c src/get/job.c -lpthread
 
-$(BUILD)/get/test_update: tests/get/test_update.c src/get/job.c src/get/update.c $(GET_HDR) mk/get.mk
+$(BUILD)/get/test_update: OWN_VERSION := 1.1.0
+$(BUILD)/get/test_update_beta: OWN_VERSION := 1.2.0-beta.1
+$(BUILD)/get/test_update $(BUILD)/get/test_update_beta: tests/get/test_update.c src/get/job.c src/get/update.c $(GET_HDR) mk/get.mk
 	@mkdir -p $(dir $@)
-	$(CC) $(filter-out -fsanitize=% -DNX_VERSION=%,$(CFLAGS_NATIVE)) -DNX_VERSION='"1.1.0"' -fsanitize=thread,undefined -DNX_GET_TEST='"$(CURDIR)/tests/get/keys.h"' \
-		-Wl,--wrap=time -o $@ tests/get/test_update.c src/get/job.c src/get/update.c -lpthread
+	$(CC) $(filter-out -fsanitize=% -DNX_VERSION=%,$(CFLAGS_NATIVE)) -DNX_VERSION='"$(OWN_VERSION)"' -fsanitize=thread,undefined -DNX_GET_TEST='"$(CURDIR)/tests/get/keys.h"' \
+		-Wl,--wrap=time -o $@ tests/get/test_update.c src/get/job.c -lpthread
 
 .PHONY: test-get
-test-get: $(BUILD)/get/test_job $(BUILD)/get/test_update
+test-get: $(BUILD)/get/test_job $(BUILD)/get/test_update $(BUILD)/get/test_update_beta
 	setarch -R $(BUILD)/get/test_job
 	setarch -R $(BUILD)/get/test_update
+	setarch -R $(BUILD)/get/test_update alone
+	setarch -R $(BUILD)/get/test_update betas
+	setarch -R $(BUILD)/get/test_update_beta betas
 TEST_TARGETS += test-get

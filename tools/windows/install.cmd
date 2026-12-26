@@ -133,7 +133,7 @@ for /d %%D in (nextural\*) do if exist "%%D\nextural.dll" call :forget "%%D"
 if exist nextural\for-foehn\ rd /s /q nextural\for-foehn
 for /d %%D in (nextural\new-*) do rd /s /q "%%D"
 for %%F in (nextural\new-*) do del "%%F"
-for %%F in (current.txt tries.txt update.txt starter.log) do if exist "nextural\%%F" del "nextural\%%F"
+for %%F in (current.txt tries.txt update.txt list.txt starter.log) do if exist "nextural\%%F" del "nextural\%%F"
 if exist nextural\ rd nextural >nul 2>&1
 set "FAIL=0"
 echo Nextural is removed and the game has its own wsteam.dll again.

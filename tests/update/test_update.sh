@@ -49,8 +49,15 @@ make_offer() {
     sign "$key" "$all/body" > "$offer/list"
 }
 play() { "$all/download/tools/play" "$game" "$@" > "$all/told" 2>&1; }
+named() {
+    local was new=$1
+    was=$(grep -aom 1 'nextural version [0-9a-z.-]*' "$foehn" | head -n 1)
+    was=${was#nextural version }
+    while (( ${#new} < 4 * (${#was} - ${#1}) + ${#1} )); do new+='\x00'; done
+    sed "s/nextural version $was/nextural version $new/" "$foehn"
+}
 program() {
-    sed "s/nextural version [0-9.]*/nextural version $1/" "$foehn" > "$all/foehn-$1"
+    named "$1" > "$all/foehn-$1"
     pack "$all/foehn-$1" "$all/$1.zip"
 }
 chosen() { "$all/download/bin/nextural-update" "$game" "$all/download/bin/foehn" 2> "$all/why"; }
@@ -71,7 +78,7 @@ mkdir -p "$HOME" "$game" "$all/aside" "$all/download/bin" "$all/download/tools"
 openssl genpkey -algorithm ed25519 -out "$other"
 cp -- "$root/foehn/tools/play" "$all/download/tools/"
 cp -- "$root/build/get-test/nextural-update" "$all/download/bin/nextural-update"
-sed 's/nextural version [0-9.]*/nextural version 1.1.0/' "$foehn" > "$all/download/bin/foehn"
+named 1.1.0 > "$all/download/bin/foehn"
 chmod 755 "$all"/download/*/*
 for_foehn=(-O1 -Wall -Wextra -msse -fno-builtin -fno-omit-frame-pointer -nostdlib)
 i686-w64-mingw32-gcc "${for_foehn[@]}" -Wl,--image-base,0x400000,--disable-dynamicbase,-e,_start -o "$game/Zortch.exe" "$root/tests/update/takeover.c" -lkernel32
@@ -90,8 +97,8 @@ cmp -- "$first" "$all/foehn-1.1.1"
 [[ $(stat -c %a "$first") == 755 && $(cat "$versions/tries.txt") == '1.1.1 ok' ]] || fail "the update did not run"
 [[ $(chosen) == "$first" && ! -s $all/why ]] || fail "the update is not used"
 play v
-grep -qx 'version 1.1.1' "$HOME/.local/state/foehn/last.log" || fail "the new Foehn does not tell its version"
-"$first" "$game/Zortch.exe" v 2>&1 | grep -qx 'version 65535.65535.65535' || fail "a Foehn that nobody updates tells a version"
+grep -qx 'version 1.1.1.0' "$HOME/.local/state/foehn/last.log" || fail "the new Foehn does not tell its version"
+"$first" "$game/Zortch.exe" v 2>&1 | grep -qx 'version none' || fail "a Foehn that nobody updates tells a version"
 aside "$versions/1.1.1"
 play quiet
 cmp -- "$first" "$all/foehn-1.1.1"
@@ -100,6 +107,10 @@ truncate -s 5000 "$first"
 cmp -- "$first" "$all/foehn-1.1.1"
 play quiet
 [[ $(cat "$versions/tries.txt") == '1.1.1 ok' ]] || fail "the Foehn that was put back did not run"
+play a
+grep -qx 'started again' "$HOME/.local/state/foehn/last.log" || fail "the game does not start again when it asks for it"
+[[ $(cat "$versions/tries.txt") == '1.1.1 ok' ]] || fail "a game that starts again counts as one that failed"
+"$first" "$game/Zortch.exe" a 2>&1 | grep -qx 'nobody starts it again' || fail "a Foehn without tools/play promises another start"
 echo "ok    a signed Foehn is used at the next start and put back when it is lost or damaged"
 
 printf mine > "$game/mine"

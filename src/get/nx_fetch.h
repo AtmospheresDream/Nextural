@@ -24,13 +24,13 @@ enum {
 int nx_fetch_start(uint32_t kind, const uint8_t sha256[32], uint32_t limit);
 int nx_fetch_read(int ticket, void *buf, uint32_t cap, uint32_t wait_ms);
 void nx_fetch_stop(int ticket);
-int nx_fetch_foehn(uint16_t out[3]);
+int nx_fetch_foehn(uint16_t out[4]);
 
 #ifdef _WIN32
 typedef int(__stdcall *nx_foehn_start_fn)(uint32_t kind, const uint8_t *sha256, uint32_t limit);
 typedef int(__stdcall *nx_foehn_read_fn)(int ticket, void *buf, uint32_t cap, uint32_t wait_ms);
 typedef void(__stdcall *nx_foehn_stop_fn)(int ticket);
-typedef void(__stdcall *nx_foehn_version_fn)(uint16_t out[3]);
+typedef int(__stdcall *nx_foehn_build_fn)(uint16_t out[4]);
 #endif
 
 #ifdef __cplusplus

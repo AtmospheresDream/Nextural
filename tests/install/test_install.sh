@@ -103,7 +103,7 @@ mkdir -p "$own/1.1.1" "$own/1.1.0" "$own/for-foehn" "$own/new-7" "$game/modsget/
 cp -- "$dll" "$own/1.1.1/nextural.dll"
 cp -- "$dll" "$own/1.1.0/nextural.dll"
 printf 'mine\n' > "$own/1.1.0/notes"
-for name in tries.txt update.txt starter.log new-7/nextural.dll new-8.txt for-foehn/list; do printf 'x\n' > "$own/$name"; done
+for name in tries.txt update.txt list.txt starter.log new-7/nextural.dll new-8.txt for-foehn/list; do printf 'x\n' > "$own/$name"; done
 printf 'keep me\n' > "$game/modsget/kept/mine"
 mkdir "$game/online"
 printf 'secret' > "$game/online/token"

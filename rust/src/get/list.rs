@@ -1,6 +1,6 @@
 use super::{
-    ARCHIVE_MAX, DOMAIN, Error, FILES_MAX, LIST_MAX, List, MODS_MAX, Mod, Nextural, PROGRAM_MAX,
-    Packed, RELEASES_MAX, Release, UNPACKED_MAX,
+    ARCHIVE_MAX, Build, DOMAIN, Error, FILES_MAX, LIST_MAX, List, MODS_MAX, Mod, News, Nextural,
+    PROGRAM_MAX, Packed, RELEASES_MAX, Release, UNPACKED_MAX,
 };
 use crate::crypto::sha256;
 use crate::mods::{self, Lines, manifest};
@@ -110,6 +110,7 @@ fn append<T>(list: &mut Vec<T>, text: &str, read: impl Fn(&str) -> Option<T>) ->
 enum Place {
     Top,
     Nextural,
+    Beta,
     Mod,
     Release,
     Other,
@@ -119,7 +120,7 @@ impl Place {
     fn required(self) -> &'static [&'static str] {
         match self {
             Place::Top => &["format", "serial", "made", "until"],
-            Place::Nextural => &["loader", "foehn"],
+            Place::Nextural | Place::Beta => &["loader", "foehn"],
             Place::Mod => &["title"],
             Place::Release => &[
                 "version", "nextural", "made", "size", "unpacked", "files", "sha256", "tree",
@@ -130,6 +131,7 @@ impl Place {
     }
     fn optional(self) -> &'static [&'static str] {
         match self {
+            Place::Nextural | Place::Beta => &["news"],
             Place::Mod => &["author", "about"],
             Place::Release => &["saves_from", "requires"],
             _ => &[],
@@ -169,15 +171,23 @@ impl Draft {
         }
         let list = &mut self.list.mods;
         self.place = match kind {
-            "nextural" => {
-                let own = Nextural {
-                    version: manifest::version(id, false).ok()?,
-                    ..Default::default()
+            "nextural" | "beta" => {
+                let version: Build = id.parse().ok()?;
+                let (own, place) = match kind {
+                    "beta" => (&mut self.list.beta, Place::Beta),
+                    _ => (&mut self.list.nextural, Place::Nextural),
                 };
-                if own.version == Default::default() || self.list.nextural.replace(own).is_some() {
+                if (version.beta > 0) != (place == Place::Beta)
+                    || version == Default::default()
+                    || own.is_some()
+                {
                     return None;
                 }
-                Place::Nextural
+                *own = Some(Nextural {
+                    version,
+                    ..Default::default()
+                });
+                place
             }
             "mod" => {
                 mods::mod_id(id).ok()?;
@@ -239,11 +249,16 @@ impl Draft {
                 "made" => self.list.made = time(value)?,
                 _ => self.list.until = time(value)?,
             },
-            Place::Nextural => {
-                let of = self.list.nextural.as_mut()?;
+            Place::Nextural | Place::Beta => {
+                let own = match self.place {
+                    Place::Beta => &mut self.list.beta,
+                    _ => &mut self.list.nextural,
+                };
+                let of = own.as_mut()?;
                 match key {
                     "loader" => of.loader = packed(value)?,
-                    _ => of.foehn = packed(value)?,
+                    "foehn" => of.foehn = packed(value)?,
+                    _ => of.news = News::new(value)?,
                 }
             }
             Place::Mod => {
@@ -291,6 +306,7 @@ fn read(body: &[u8]) -> Option<List> {
             made: 0,
             until: 0,
             nextural: None,
+            beta: None,
             mods: Vec::new(),
         },
         place: Place::Top,
@@ -307,7 +323,10 @@ fn read(body: &[u8]) -> Option<List> {
     draft.close()?;
     let list = draft.list;
     let life = list.until.checked_sub(list.made)?;
-    let whole = list.mods.last().is_none_or(|m| !m.releases.is_empty());
+    let whole = list.mods.last().is_none_or(|m| !m.releases.is_empty())
+        && list
+            .beta
+            .is_none_or(|beta| list.nextural.is_none_or(|own| own.version < beta.version));
     (whole && (1..=LIFE_MAX).contains(&life)).then_some(list)
 }
 

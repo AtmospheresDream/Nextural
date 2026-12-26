@@ -408,8 +408,72 @@ fn the_part_for_nextural_is_read() {
         ("1.1.1", lines.replace("3900000", "16777217")),
         ("1.1.1", lines.replace("3900000 ", "3900000  ")),
         ("1.1.1", lines.replace("abab", "ABAB")),
+        ("01.1.1", lines.clone()),
+        ("1.1.1-beta.1", lines.clone()),
+        ("1.1.1", format!("{lines}news = \n")),
+        ("1.1.1", format!("{lines}news = a\nnews = b\n")),
+        ("1.1.1", format!("{lines}news = {}\n", "x".repeat(91))),
+        ("1.1.1", format!("{lines}news = caf\u{e9}\n")),
     ] {
         let read = read(&own(version, &lines));
         assert_eq!(read, Err(Error::Damaged), "{version} {lines}");
     }
+    let news = "x".repeat(90);
+    let told = read(&own("1.1.1", &format!("{lines}news = {news}\n"))).unwrap();
+    assert_eq!(told.nextural.unwrap().news.text(), news);
+    assert_eq!(nextural.news.text(), "");
+}
+
+#[test]
+fn a_beta_has_a_part_of_its_own() {
+    let sum = "ab".repeat(32);
+    let part = |head: &str| format!("[{head}]\nloader = 2 {sum}\nfoehn = 3 {sum}\nnews = {head}\n");
+    let list = |parts: &[&str]| {
+        let parts: String = parts.iter().map(|head| part(head)).collect();
+        read(&body(&release("1.0.0")).replace("[mod ember]", &format!("{parts}[mod ember]")))
+    };
+    let found = list(&["nextural 1.1.0", "beta 1.1.1-beta.2"]).unwrap();
+    let (own, beta) = (found.nextural.unwrap(), found.beta.unwrap());
+    assert_eq!(
+        [own.version.to_string(), beta.version.to_string()],
+        ["1.1.0", "1.1.1-beta.2"]
+    );
+    assert_eq!((own.news.text(), beta.loader.size), ("nextural 1.1.0", 2));
+    assert_eq!(beta.news.text(), "beta 1.1.1-beta.2");
+    let alone = list(&["beta 1.1.0-beta.3"]).unwrap();
+    assert!(alone.nextural.is_none() && alone.beta.is_some());
+    for wrong in [
+        &["nextural 1.1.0", "beta 1.1.0-beta.3"][..],
+        &["beta 1.1.0-beta.3", "nextural 1.1.0"],
+        &["nextural 1.1.1", "beta 1.1.0-beta.9"],
+        &["beta 1.1.1-beta.1", "beta 1.1.1-beta.2"],
+        &["beta 1.1.1"],
+        &["beta 1.1.1-beta.0"],
+        &["beta 1.1.1-beta.01"],
+        &["beta 1.1.1-beta.65536"],
+        &["beta 1.1.1-beta.+1"],
+        &["beta 1.1.1-beta.1x"],
+        &["beta 1.1.1-beta"],
+        &["beta 1.1.1-rc.1"],
+        &["beta"],
+    ] {
+        assert_eq!(list(wrong), Err(Error::Damaged), "{wrong:?}");
+    }
+}
+
+#[test]
+fn betas_come_before_their_finished_version() {
+    let order = [
+        "1.0.9",
+        "1.1.0-beta.1",
+        "1.1.0-beta.2",
+        "1.1.0-beta.10",
+        "1.1.0-beta.65535",
+        "1.1.0",
+        "1.1.1-beta.1",
+        "1.2.0",
+    ];
+    let builds = order.map(|text| text.parse::<Build>().unwrap());
+    assert!(builds.is_sorted_by(|a, b| a < b));
+    assert_eq!(builds.map(|build| build.to_string()), order);
 }

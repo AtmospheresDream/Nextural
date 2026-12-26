@@ -239,6 +239,15 @@ for d in 01 02 03 04 05 06 07 08 09 10 11; do echo $d > build/play/state/foehn/l
 	[ "$(find build/play/state/foehn -name 'last-*Z.log' -type f | wc -l)" = 9 ] && [ ! -e build/play/state/foehn/last-20000103-000000Z.log ] ||
 	{ echo "FAIL: play does not keep the logs of the last ten starts"; ls -l build/play/state/foehn; exit 1; }
 
+printf '#!/bin/sh\necho x >> ../started\n' > build/play/bin/foehn
+mkdir -p build/play/folder/foehn/last.log build/play/locked/foehn
+chmod a-w build/play/locked/foehn
+for state in folder locked; do
+	(cd build/play/game && LDCONFIG=../bin/ldconfig XDG_STATE_HOME=../$state ../tools/play .) 2> build/play/log || :
+	grep -q 'leaves no log' build/play/log || { echo "FAIL: play does not say that there is no log"; cat build/play/log; exit 1; }
+done
+[ "$(wc -l < build/play/started)" = 2 ] || { echo "FAIL: the game does not start when its log cannot be written"; cat build/play/log; exit 1; }
+
 if [ -n "$GAME" ] && [ -f build/runtime.exe ]; then
 	rm -rf build/runtime
 	mkdir build/runtime

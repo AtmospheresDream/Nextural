@@ -1,5 +1,4 @@
-#include "../../src/get/nx_job.h"
-#include "../../src/get/nx_update.h"
+#include "../../src/get/update.c"
 
 #undef NDEBUG
 #include <assert.h>
@@ -8,13 +7,15 @@
 #include <string.h>
 #include <time.h>
 
-enum { LIST_BYTES = 40, OWN_BYTES = 3000, MOD_BYTES = 100, LOADER = 1, FOEHN = 2, MOD = 3 };
-static int lists, archives[8], ticket, live, answer, puts_, hands, installs, works, writes, bad_disk;
+enum { LIST_BYTES = 40, OWN_BYTES = 3000, MOD_BYTES = 100, LOADER = 1, FOEHN = 2, MOD = 3, BETA_LOADER = 7, BETA_FOEHN = 8 };
+static int lists, archives[9], ticket, live, answer, puts_, hands, installs, works, writes, bad_disk, keeps, kept, boxes, box_says;
 static uint32_t size, given;
 static nx_update_notes disk;
-static nx_get_version own, foehn;
+static nx_get_build own, beta, foehn, put, handed, from;
+static int loader_first;
 static nx_get_local mods[4];
 static time_t shift;
+static nx_update_how how = NX_UPDATE_MENU;
 
 time_t __real_time(time_t *t);
 time_t __wrap_time(time_t *t);
@@ -26,7 +27,6 @@ time_t __wrap_time(time_t *t)
     return now;
 }
 
-void nx_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void nx_log(const char *fmt, ...) { assert(fmt); }
 
 int nx_fetch_start(uint32_t kind, const uint8_t sha256[32], uint32_t limit)
@@ -52,12 +52,13 @@ int nx_fetch_read(int which, void *buf, uint32_t cap, uint32_t wait_ms)
     return (int)cap;
 }
 void nx_fetch_stop(int which) { live = which != ticket; }
-int nx_fetch_foehn(uint16_t out[3])
+int nx_fetch_foehn(uint16_t out[4])
 {
-    out[0] = foehn.major;
-    out[1] = foehn.minor;
-    out[2] = foehn.patch;
-    return foehn.major != 0;
+    out[0] = foehn.version.major;
+    out[1] = foehn.version.minor;
+    out[2] = foehn.version.patch;
+    out[3] = foehn.beta;
+    return foehn.version.major != 0;
 }
 
 void nx_get_begin(const char *game, int modded) { assert(!strcmp(game, "/game/") && modded); }
@@ -69,7 +70,10 @@ nx_get_error nx_get_list_read(nx_get_list *out, const char *game, const void *da
     assert(!strcmp(game, "/game/") && data && len == LIST_BYTES && keys && key_count == 1 && now && !serial_min);
     assert(nextural.major == 1);
     memset(out, 0, sizeof *out);
-    out->nextural = (nx_get_nextural){own, {OWN_BYTES, {LOADER}}, {OWN_BYTES, {FOEHN}}};
+    if (own.version.major)
+        out->nextural = (nx_get_nextural){own, {OWN_BYTES, {LOADER}}, {OWN_BYTES, {FOEHN}}, "Finished."};
+    if (beta.version.major)
+        out->beta = (nx_get_nextural){beta, {OWN_BYTES, {BETA_LOADER}}, {OWN_BYTES, {BETA_FOEHN}}, "Beta."};
     out->count = 4;
     for (size_t i = 0; i < 4; ++i) {
         nx_get_mod *m = &out->mods[i];
@@ -128,21 +132,43 @@ nx_get_error nx_update_works(const char *game, const char *running)
 nx_get_error nx_update_put(const char *game, const char *running, const nx_get_nextural *of,
                            const void *archive, size_t len)
 {
-    assert(game && !strcmp(running, NX_VERSION) && archive && len == OWN_BYTES && of->version.minor == own.minor);
-    assert(hands == (foehn.major != 0));
+    assert(game && !strcmp(running, NX_VERSION) && archive && len == OWN_BYTES);
+    put = of->version;
+    loader_first = !hands;
     ++puts_;
     return NX_GET_OK;
 }
 int nx_update_handed(const char *game, const nx_get_nextural *of, const void *list, size_t list_len)
 {
-    return game && of && list && list_len == LIST_BYTES && hands;
+    return game && list && list_len == LIST_BYTES && !memcmp(&handed, &of->version, sizeof handed);
 }
 nx_get_error nx_update_hand(const char *game, const nx_get_nextural *of, const void *list, size_t list_len,
-                            const void *archive, size_t len)
+                            const void *archive, size_t len, nx_get_build back_from)
 {
     assert(game && of && list && list_len == LIST_BYTES && archive && len == OWN_BYTES);
+    handed = of->version;
+    from = back_from;
     ++hands;
     return NX_GET_OK;
+}
+nx_get_error nx_update_keep(const char *game, const void *list, size_t len)
+{
+    assert(game && list && len == LIST_BYTES);
+    ++keeps;
+    kept = 1;
+    return NX_GET_OK;
+}
+size_t nx_update_kept(const char *game, void *out, size_t cap)
+{
+    assert(game && cap >= LIST_BYTES);
+    memset(out, 1, LIST_BYTES);
+    return kept ? LIST_BYTES : 0;
+}
+int nx_again_box(const char *text)
+{
+    assert(strstr(text, " is out. Update now?"));
+    ++boxes;
+    return box_says;
 }
 
 static nx_update_view rested(void)
@@ -163,6 +189,8 @@ static nx_update_view next_start(int64_t later, nx_update_choice choice)
 {
     shift += later;
     disk.choice = choice;
+    memset(&up, 0, sizeof up);
+    nx_update_start("/game/", 1, how);
     nx_update_reached(0);
     return rested();
 }
@@ -170,74 +198,206 @@ static nx_update_view next_start(int64_t later, nx_update_choice choice)
 static int archives_loaded(void)
 {
     int n = 0;
-    for (size_t i = 0; i < 8; ++i)
+    for (size_t i = 0; i < 9; ++i)
         n += archives[i];
     return n;
 }
 
-int main(void)
+static const nx_get_build none;
+
+static int same(nx_get_build a, nx_get_build b) { return !nx_job_rank(a, b); }
+
+static void names(void)
 {
-    nx_update_view v;
-    own = (nx_get_version){1, 9, 0};
-    foehn = (nx_get_version){1, 0, 0};
+    static const char *const good[] = {"1.1.1-beta.2", "1.1.1-beta.10", "1.1.1", "1.1.2-beta.1", "1.10.0", "65535.0.0-beta.65535"},
+                            *const bad[] = {"", "1.1", "1.1.1-beta", "1.1.1-beta.0", "1.1.1-beta.01", "1.1.1-beta.2x", "01.1.1", "1.1.1-rc.1", "1.1.65536", "source"};
+    char s[NX_UPDATE_NAME_MAX + 1];
+    for (size_t i = 0; i < sizeof good / sizeof *good; ++i) {
+        assert(!strcmp(nx_job_name(s, nx_job_build(good[i])), good[i]));
+        assert(!i || nx_job_rank(nx_job_build(good[i - 1]), nx_job_build(good[i])) < 0);
+    }
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; ++i)
+        assert(!nx_job_any(nx_job_build(bad[i])));
+}
+
+static void forget(void)
+{
+    puts_ = hands = installs = 0;
+    memset(&handed, 0, sizeof handed);
+    memset(&put, 0, sizeof put);
+    memset(archives, 0, sizeof archives);
+    memset(&disk.passed, 0, sizeof disk.passed);
+    disk.failed[0] = 0;
+}
+
+static void without_menu(nx_get_build new_one)
+{
+    how = NX_UPDATE_ALONE;
+    next_start(0, NX_UPDATE_ASK);
+    assert(lists == 1 && !boxes && !archives_loaded());
+    next_start(60, NX_UPDATE_ASK);
+    assert(lists == 1 && boxes == 1 && !archives_loaded());
+    box_says = 1;
+    next_start(60, NX_UPDATE_ASK);
+    assert(lists == 2 && boxes == 2 && same(put, new_one) && same(handed, new_one) && !installs);
+    puts("get: updates without a menu pass");
+}
+
+static void with_betas(void)
+{
+    nx_update_view v, q;
+    own = up.now;
+    beta = nx_job_build("2.0.0-beta.4");
+    for (size_t i = 0; i < 4; ++i)
+        mods[i].state = NX_GET_SAME;
+    v = next_start(7200, NX_UPDATE_ITSELF);
+    assert(!archives_loaded() && v.state == NX_UPDATE_OUT && same(v.version, beta) && !strcmp(v.news, "Beta."));
+    assert(nx_update_asks(&q) && same(q.version, beta) && q.finished && !nx_job_any(q.back));
+    assert(nx_update_choose(NX_UPDATE_ITSELF, 0) && !nx_update_asks(&q) && nx_update_look().state == NX_UPDATE_NEWEST);
+    v = next_start(7200, NX_UPDATE_ASK);
+    assert(!v.betas && v.state == NX_UPDATE_NEWEST && !nx_update_asks(&q) && !archives_loaded());
+    assert(nx_update_choose(NX_UPDATE_ASK, 1) && nx_update_asks(&q));
+    nx_update_pass(q.version);
+    v = next_start(60, NX_UPDATE_ASK);
+    assert(v.state == NX_UPDATE_OUT && v.passed && !nx_update_asks(&q));
+    mods[1].state = NX_GET_UPDATE;
+    v = next_start(60, NX_UPDATE_ASK);
+    assert(nx_update_asks(&q) && !nx_job_any(q.version) && q.mods == 1);
+    assert(v.state == NX_UPDATE_OUT && !nx_job_any(v.version) && v.mods == 1);
+    nx_update_yes(v.version);
+    v = rested();
+    assert(!puts_ && installs == 1 && v.state == NX_UPDATE_READY && !nx_job_any(v.version) && v.mods == 1);
+    forget();
+    disk.passed = beta;
+    mods[1].state = NX_GET_SAME;
+    beta.beta = 10;
+    v = next_start(7200, NX_UPDATE_ASK);
+    assert(nx_update_asks(&q) && same(q.version, beta));
+    own = nx_job_build("1.9.0");
+    v = next_start(7200, NX_UPDATE_ASK);
+    assert(nx_update_asks(&q) && same(q.version, own));
+    own = up.now;
+    nx_update_yes(beta);
+    v = rested();
+    assert(v.state == NX_UPDATE_READY && same(put, beta) && same(handed, beta) && !loader_first);
+    assert(archives[BETA_LOADER] == 1 && archives[BETA_FOEHN] == 1 && !archives[LOADER] && !nx_job_any(from));
+    puts("get: betas pass");
+}
+
+static void from_a_beta(void)
+{
+    const nx_get_build finished = nx_job_build("1.1.9"), final = nx_job_build("1.2.0");
+    nx_update_view v, q;
+    for (size_t i = 0; i < 4; ++i)
+        mods[i].state = NX_GET_SAME;
+    beta = up.now;
+    own = none;
+    v = next_start(7200, NX_UPDATE_ASK);
+    assert(v.beta && v.told && !v.finished && !nx_job_any(v.back) && v.state == NX_UPDATE_NEWEST);
+    nx_update_back();
+    assert(!nx_job_look().busy);
+    own = finished;
+    beta.beta = 2;
+    v = next_start(7200, NX_UPDATE_ITSELF);
+    assert(!archives_loaded() && same(v.version, beta) && same(v.back, finished) && nx_update_asks(&q) && same(q.version, beta));
+    nx_update_back();
+    v = rested();
+    assert(v.state == NX_UPDATE_READY && same(v.version, finished) && same(put, finished) && loader_first);
+    assert(same(handed, finished) && same(from, up.now) && same(disk.passed, beta));
+    own = final;
+    beta = none;
+    v = next_start(7200, NX_UPDATE_ASK);
+    assert(nx_update_asks(&q) && same(q.version, final) && !nx_job_any(v.back));
+    v = next_start(7200, NX_UPDATE_ITSELF);
+    assert(v.state == NX_UPDATE_READY && same(put, final) && same(handed, final) && !nx_job_any(from));
+    puts("get: updates from a beta pass");
+}
+
+int main(int argc, char **argv)
+{
+    const nx_get_build new_one = nx_job_build("1.9.0");
+    nx_update_view v, q;
+    names();
+    own = new_one;
+    foehn = nx_job_build(NX_VERSION);
     for (size_t i = 0; i < 4; ++i)
         mods[i] = (nx_get_local){NX_GET_UPDATE, {1, 0, 0}, i == 2, {0}};
     mods[3].state = NX_GET_MINE;
-
-    nx_update_start("/game/", 1, NX_UPDATE_MENU);
     nx_job_begin("/game/", 1);
+    nx_update_start("/game/", 1, how);
     assert(!nx_update_there() && !lists);
     nx_update_reached(1);
     assert(works == 1 && !nx_update_there() && !writes);
+    if (argc > 1) {
+        if (!strcmp(argv[1], "alone"))
+            without_menu(new_one);
+        else if (up.now.beta)
+            from_a_beta();
+        else
+            with_betas();
+        nx_update_end();
+        return 0;
+    }
 
-    v = next_start(0, NX_UPDATE_UNASKED);
-    assert(nx_update_there() && v.choice == NX_UPDATE_UNASKED && !lists && !v.fresh && !strcmp(disk.ran, NX_VERSION));
     v = next_start(0, NX_UPDATE_NO);
-    assert(!lists && v.state == NX_UPDATE_RESTING);
+    assert(nx_update_there() && !lists && v.state == NX_UPDATE_RESTING && !v.fresh && !strcmp(disk.ran, NX_VERSION));
+    assert(!nx_update_asks(&q));
 
-    v = next_start(0, NX_UPDATE_TELL);
-    assert(lists == 1 && !archives_loaded() && v.state == NX_UPDATE_OUT && v.version.minor == 9 && v.asks == 1);
-    assert(disk.out.minor == 9 && disk.asked);
-    v = next_start(600, NX_UPDATE_TELL);
-    assert(lists == 1 && v.state == NX_UPDATE_OUT);
-    v = next_start(3000, NX_UPDATE_TELL);
+    v = next_start(0, NX_UPDATE_ASK);
+    assert(lists == 1 && keeps == 1 && !archives_loaded() && v.state == NX_UPDATE_OUT && same(v.version, new_one));
+    assert(v.asks == 1 && v.mods == 2 && !strcmp(v.names, "Mod 1, Mod 0") && !strcmp(v.news, "Finished.") && disk.asked);
+    assert(nx_update_asks(&q) && same(q.version, new_one) && q.mods == 2);
+    v = next_start(600, NX_UPDATE_ASK);
+    assert(lists == 1 && keeps == 1 && v.state == NX_UPDATE_OUT && nx_update_asks(&q));
+    kept = 0;
+    v = next_start(600, NX_UPDATE_ASK);
+    assert(lists == 1 && !v.error && !v.fetch);
+    v = next_start(3000, NX_UPDATE_ASK);
     assert(lists == 2);
-    v = next_start(-90000, NX_UPDATE_TELL);
+    v = next_start(-90000, NX_UPDATE_ASK);
     assert(lists == 3);
+    assert(nx_update_choose(NX_UPDATE_NO, 1) && !nx_update_asks(&q));
+    assert(nx_update_choose(NX_UPDATE_ASK, 1) && nx_update_asks(&q));
 
     strcpy(disk.failed, "1.9.0");
     strcpy(disk.ran, "1.0.0");
+    v = next_start(7200, NX_UPDATE_ASK);
+    assert(v.fresh && v.state == NX_UPDATE_OUT && nx_update_asks(&q) && !nx_job_any(q.version) && q.mods == 2);
     v = next_start(7200, NX_UPDATE_ITSELF);
-    assert(v.fresh && !puts_ && hands == 1 && installs == 2 && !strcmp(v.failed, "1.9.0"));
+    assert(!puts_ && hands == 1 && installs == 2 && !strcmp(v.failed, "1.9.0") && !nx_update_asks(&q));
     assert(mods[0].state == NX_GET_WAITING && mods[1].state == NX_GET_WAITING && v.asks == 1);
     assert(!archives[MOD + 2] && !archives[MOD + 3] && nx_job_local(0)->state == NX_GET_WAITING);
-    nx_update_now();
+
+    forget();
+    mods[0].state = mods[1].state = NX_GET_UPDATE;
+    v = next_start(7200, NX_UPDATE_ASK);
+    int before = lists;
+    assert(nx_update_asks(&q));
+    nx_update_later();
+    assert(!nx_update_asks(&q) && !archives_loaded());
+    own = nx_job_build("1.9.1");
+    nx_update_yes(q.version);
     v = rested();
-    assert(puts_ == 1 && hands == 1 && v.state == NX_UPDATE_READY && v.version.minor == 9 && !v.failed[0]);
-    nx_update_now();
+    assert(lists == before + 1 && !archives_loaded() && v.state == NX_UPDATE_OUT && same(v.version, own));
+    own = new_one;
+    nx_update_yes(q.version);
+    v = rested();
+    assert(same(put, new_one) && same(handed, new_one) && !nx_job_any(from) && installs == 2);
+    assert(v.state == NX_UPDATE_READY && same(v.version, new_one) && v.mods == 2 && !nx_update_asks(&q));
+    nx_update_yes(q.version);
     rested();
     assert(archives[LOADER] == 1);
 
-    own = (nx_get_version){1, 0, 0};
-    mods[0].state = mods[1].state = NX_GET_UPDATE;
-    v = next_start(7200, NX_UPDATE_TELL);
-    assert(v.state == NX_UPDATE_OUT && v.mods == 2 && installs == 2);
-    mods[0].state = mods[1].state = NX_GET_WAITING;
-    mods[2].state = NX_GET_SAME;
-    v = next_start(7200, NX_UPDATE_ITSELF);
-    assert(v.state == NX_UPDATE_READY && v.mods == 2 && !disk.out.minor);
+    own = up.now;
     mods[0].state = mods[1].state = NX_GET_SAME;
-    assert(nx_update_choose(NX_UPDATE_NO));
-    nx_update_now();
-    assert(rested().state == NX_UPDATE_NEWEST);
-
+    mods[2].state = NX_GET_SAME;
     answer = NX_FETCH_OFFLINE;
     nx_update_now();
     v = rested();
-    assert(v.state == NX_UPDATE_FAILED && v.fetch == NX_FETCH_OFFLINE);
-    int before = lists;
+    assert(v.state == NX_UPDATE_READY && v.fetch == NX_FETCH_OFFLINE);
+    before = lists;
     bad_disk = 1;
-    assert(!nx_update_choose(NX_UPDATE_ITSELF) && nx_update_look().choice == NX_UPDATE_NO && lists == before);
+    assert(!nx_update_choose(NX_UPDATE_ITSELF, 1) && nx_update_look().choice == NX_UPDATE_NO && lists == before);
     next_start(7200, NX_UPDATE_ITSELF);
     assert(lists == before);
     nx_update_end();

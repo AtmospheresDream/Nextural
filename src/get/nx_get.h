@@ -34,6 +34,11 @@ typedef enum nx_get_error {
 
 typedef nx_mod_version nx_get_version;
 
+typedef struct nx_get_build {
+    nx_get_version version;
+    uint16_t beta;
+} nx_get_build;
+
 typedef struct nx_get_mod {
     char id[33], title[49], author[513], about[513];
     int fits, releases;
@@ -54,8 +59,9 @@ typedef struct nx_get_packed {
 } nx_get_packed;
 
 typedef struct nx_get_nextural {
-    nx_get_version version;
+    nx_get_build version;
     nx_get_packed loader, foehn;
+    char news[91];
 } nx_get_nextural;
 
 typedef struct nx_get_list {
@@ -64,7 +70,7 @@ typedef struct nx_get_list {
     int stale;
     size_t count;
     nx_get_mod mods[NX_GET_MODS_MAX];
-    nx_get_nextural nextural;
+    nx_get_nextural nextural, beta;
 } nx_get_list;
 
 typedef enum nx_get_state {
@@ -104,16 +110,16 @@ nx_get_error nx_get_install(const char *game, const nx_get_mod *mod, const nx_ge
 #define NX_UPDATE_NAME_MAX 32
 
 typedef enum nx_update_choice {
-    NX_UPDATE_UNASKED,
+    NX_UPDATE_ASK,
     NX_UPDATE_ITSELF,
-    NX_UPDATE_TELL,
     NX_UPDATE_NO
 } nx_update_choice;
 
 typedef struct nx_update_notes {
     nx_update_choice choice;
+    int no_betas;
     int64_t asked;
-    nx_get_version out;
+    nx_get_build passed;
     char ran[NX_UPDATE_NAME_MAX + 1], next[NX_UPDATE_NAME_MAX + 1], failed[NX_UPDATE_NAME_MAX + 1];
 } nx_update_notes;
 
@@ -125,9 +131,11 @@ nx_get_error nx_update_put(const char *game, const char *running, const nx_get_n
 int nx_update_handed(const char *game, const nx_get_nextural *own, const void *list,
                      size_t list_len);
 nx_get_error nx_update_hand(const char *game, const nx_get_nextural *own, const void *list,
-                            size_t list_len, const void *archive, size_t len);
+                            size_t list_len, const void *archive, size_t len, nx_get_build from);
+nx_get_error nx_update_keep(const char *game, const void *list, size_t len);
+size_t nx_update_kept(const char *game, void *out, size_t cap);
 nx_get_error nx_update_outside(char *out, size_t cap, const char *game, const char *versions,
-                               const char *given, nx_get_version version,
+                               const char *given, nx_get_build version,
                                const uint8_t (*keys)[32], size_t key_count, int64_t now,
                                uint32_t serial_min);
 nx_get_error nx_update_ended(const char *versions, const char *program);

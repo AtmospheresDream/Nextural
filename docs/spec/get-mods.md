@@ -36,7 +36,9 @@ The body follows the line rules of [manifest.md](manifest.md). Unknown keys and 
 | top | `format` | `1` |
 | | `serial` | 1 to 4294967295, larger with every publication |
 | | `made`, `until` | Unix seconds, `until` after `made` by at most 400 days |
-| `[nextural <version>]`, at most once, before the mods | `loader`, `foehn` | Size and SHA-256 of an archive, one space between them: the newest Nextural |
+| `[nextural <version>]`, at most once, before the mods | `loader`, `foehn` | Size and SHA-256 of an archive, one space between them: the newest finished Nextural |
+| | `news` | What is new, 1 to 90 printable ASCII characters, optional |
+| `[beta <version>]`, at most once, before the mods | `loader`, `foehn`, `news` | The same for the newest beta, `MAJOR.MINOR.PATCH-beta.N` with N from 1 to 65535. It is higher than the finished version in the same list, otherwise the whole list is refused. `1.1.1` is higher than every beta of 1.1.1 |
 | `[mod <id>]` | `title`, `author`, `about` | as in `mod.txt`, the last two are optional |
 | `[release <id>]`, after its mod, newest first | `version`, `nextural` | `MAJOR.MINOR.PATCH`. `nextural` is the oldest version that can run it |
 | | `made` | Unix seconds |
@@ -123,7 +125,7 @@ On Windows and Wine it is WinHTTP, loaded from the system folder when the page i
 | Time | 10 s for connecting, 20 s for the list, 15 minutes for an archive and at least 20 KiB in every 20 s |
 | Sent about the player | Nothing. The agent name is `Nextural`, without a version. There are no cookies and no logins, also not at a proxy |
 
-In Foehn, `nx_fetch_foehn` also tells the job which Foehn runs, from the function `FoehnVersion` in its kernel32. Nothing is sent for that.
+In Foehn, `nx_fetch_foehn` also tells the job which Foehn runs, from the function `FoehnBuild` in its kernel32. Nothing is sent for that.
 
 WinHTTP runs in its asynchronous mode, because only then can a transfer that hangs be stopped at once.
 
@@ -143,8 +145,8 @@ WinHTTP runs in its asynchronous mode, because only then can a transfer that han
 
 | Command | What runs |
 |-|-|
-| `make test-get` | The job with a made-up connection, a made-up core and a clock that is moved, under the thread checker: every state, stop in every state, a list that is too old, a version that was withdrawn, the end of the game in the middle. Also updates: the choices, the hour, a changed mod, a mod that would lose saves, a version that did not start |
-| `make test-loader-features` | The pages Get mods and Updates, and the question at the first start: every state and every message, 64 mods, the longest names, no two texts over each other, no button without a key |
+| `make test-get` | The job with a made-up connection, a made-up core and a clock that is moved, under the thread checker: every state, stop in every state, a list that is too old, a version that was withdrawn, the end of the game in the middle. Also updates: the choices, the hour, betas, the way back, a changed mod, a mod that would lose saves, a version that did not start |
+| `make test-loader-features` | The pages Get mods and Updates, and the questions about new versions: every state and every message, 64 mods, the longest names, no two texts over each other, no button without a key |
 | `make test-rust` | The vectors of RFC 8032, a list signed by Node, every byte of a list changed, every bit of an archive changed, about a hundred bad names, bad headers, bad sizes, random damage, and the install with a made-up disk that is full or stops at any call, with a second stop during the recovery. Also an update of Nextural that is stopped at every call: `current.txt` always names a whole file |
 | `make test-place` | The same functions on a real disk, with the address checker on: links, also a start and an install with links in `modsget`, six games at once, 150 games that die at a random moment |
 | `make test-place-wine` | The Windows build under Wine, without the random deaths. The starts with a link run a second time with the check for Unix links switched off, as on Windows |

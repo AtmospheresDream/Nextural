@@ -240,10 +240,15 @@ static int API GetWindowRect(Window *w, int *r)
 	return 1;
 }
 
-static int API MessageBoxA(void *, const char *text, const char *title, DWORD)
+static int API MessageBoxA(void *, const char *text, const char *title, DWORD type)
 {
+	enum { ASKS = 4, KIND = 15, YES = 6, NO = 7 };
 	fprintf(stderr, "foehn: message box \"%s\": %s\n", title ? title : "", text ? text : "");
-	return 1;
+	if ((type & KIND) != ASKS) return 1;
+	const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, NO, "No"}, {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, YES, "Yes"}};
+	const SDL_MessageBoxData box = {SDL_MESSAGEBOX_INFORMATION, nullptr, title ? title : "", text ? text : "", 2, buttons, nullptr};
+	int answer = NO;
+	return !sdl.ShowMessageBox(&box, &answer) && answer == YES ? YES : NO;
 }
 
 static void *API GetDC(Window *w) { return w; }

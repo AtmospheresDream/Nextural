@@ -50,11 +50,15 @@ Steam's **Verify integrity of game files** puts the original `wsteam.dll` back. 
 
 ### Updates
 
-At the first start Nextural asks whether it may keep itself and your mods up to date. **By itself** loads new versions while you play and uses them from the next start on. **Only tell me** writes a line into the main menu. **No** asks nobody. You can change that under **MODS → Updates**. The game loads a signed list from nextural.dev for it, at most once an hour, and sends nothing about you. nextural.dev sees your IP address, like every web server.
+When a new version is out, the main menu asks: **Update** or **Later**. After **Update** the game loads and checks it, and **Start again** brings you back with the new version. Your mods from **Get mods** are updated with it. No new version is loaded before you say yes.
+
+A beta asks too, and says that it is one. Betas are less tested, and to play together both players need the same version. **Never ask about betas** switches these questions off. A beta is never loaded without your yes. If you have one and want the finished version back, choose **MODS → Updates → Back to** and its number.
+
+The same page has three choices. **Ask me** is the one at the start. **By itself** loads finished versions and mods while you play and uses them from the next start on. **Never** does not look for anything. The game loads a signed list from nextural.dev for it, at most once an hour, and sends nothing about you. nextural.dev sees your IP address, like every web server.
 
 If a new version does not reach the main menu twice in a row, the one before runs again. In Foehn, only a game that was started with `tools/play` uses a new version of Foehn. The small `wsteam.dll`, the installer and `tools/play` themselves only change when you run the installer of a new download.
 
-1.0.x and the betas cannot do this, so everybody installs 1.1.0 by hand one last time. A beta, such as 1.1.0-beta.2, does not update itself or your mods and does not ask, and **MODS** has no **Updates**. To get the next version, run the installer of a new download. Mods you still update under **MODS → Get mods**.
+1.0.x, 1.1.0-beta.1 and 1.1.0-beta.2 cannot do this. From them you run the installer of a new download by hand one last time.
 
 ## Your first campaign
 

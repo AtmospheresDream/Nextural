@@ -11,7 +11,7 @@
 	X(NumJoysticks) X(IsGameController) X(GameControllerOpen) X(GameControllerClose) X(GameControllerGetAttached) \
 	X(GameControllerGetAxis) X(GameControllerGetButton) X(GameControllerName) \
 	X(GL_SetAttribute) X(GL_CreateContext) X(GL_DeleteContext) X(GL_MakeCurrent) X(GL_GetCurrentContext) X(GL_SwapWindow) \
-	X(GL_SetSwapInterval) X(GL_GetProcAddress) X(GL_LoadLibrary) X(SetClipboardText) X(GetClipboardText) X(free)
+	X(GL_SetSwapInterval) X(GL_GetProcAddress) X(GL_LoadLibrary) X(SetClipboardText) X(GetClipboardText) X(free) X(ShowMessageBox)
 
 struct Sdl {
 #define X(n) decltype(&SDL_##n) n;

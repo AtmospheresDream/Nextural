@@ -201,21 +201,22 @@ static void get_result(int y, const nx_job_view *v)
         say(y, "Installed, but not enabled yet.\nEnable it and start the game again.");
 }
 
-static const char *nextural_text(char out[32], nx_get_version v)
+static const char *nextural_text(char out[48], nx_get_build v)
 {
-    snprintf(out, 32, "Nextural %u.%u.%u", v.major, v.minor, v.patch);
+    char name[NX_UPDATE_NAME_MAX + 1];
+    snprintf(out, 48, "Nextural %s", nx_job_name(name, v));
     return out;
 }
 
 static int progress(int y, const nx_job_view *v)
 {
     const nx_get_list *l = nx_job_list();
-    char done[16], total[16], own[32];
+    char done[16], total[16], own[48];
     const char *title = !v->busy                   ? NULL
                         : v->installing            ? l->mods[v->mod].title
                         : !v->updating             ? NULL
                         : v->at >= 0               ? l->mods[v->at].title
-                        : v->at == NX_JOB_NEXTURAL ? nextural_text(own, l->nextural.version)
+                        : v->at == NX_JOB_NEXTURAL ? nextural_text(own, v->own)
                                                    : NULL;
     if (!title)
         return 0;

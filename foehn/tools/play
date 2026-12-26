@@ -79,6 +79,10 @@ elif [ -f "$LOG" ]; then
 		[ -L "$f" ] || rm -f "$f"
 	done
 fi
+if [ -L "$LOG" ] || ! { : >> "$LOG"; } 2> /dev/null; then
+	echo "$LOG cannot be written, so this start leaves no log." >&2
+	LOG=/dev/null
+fi
 UPDATE=$HERE/bin/nextural-update
 GIVEN=$FOEHN
 if [ "$GIVEN" = "$HERE/bin/foehn" ] && [ -x "$UPDATE" ]; then
@@ -88,14 +92,17 @@ else
 	: > "$LOG"
 	unset FOEHN_UPDATES
 fi
+export FOEHN_AGAIN=on
 "$FOEHN" "$GAME" "$@" >> "$LOG" 2>&1
 CODE=$?
-if [ $CODE = 0 ]; then
+if [ $CODE = 0 ] || [ $CODE = 75 ]; then
 	[ "$FOEHN" = "$GIVEN" ] || "$UPDATE" --ended "$FOEHN" 2>> "$LOG"
+	[ $CODE = 0 ] || exec "$HERE/tools/play" "$GAME" "$@"
 	exit 0
 fi
 {
-	echo "The game stopped with status $CODE. The end of $LOG:"
+	echo "The game stopped with status $CODE."
+	[ "$LOG" = /dev/null ] || echo "The end of $LOG:"
 	tail -n 15 "$LOG" | cat -v
 } >&2
 exit $CODE

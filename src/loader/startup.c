@@ -634,6 +634,7 @@ void nx_startup(void)
     if (g_started)
         return;
     g_started = 1;
+    nx_again_wait();
     begin();
     if (g_ctx.mode == NX_MODE_VANILLA && g_game_dir[0]) {
         update_start(g_nomods ? NX_UPDATE_QUIET : NX_UPDATE_ALONE);

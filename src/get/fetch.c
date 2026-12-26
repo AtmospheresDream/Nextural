@@ -176,11 +176,9 @@ void nx_fetch_stop(int which)
     }
 }
 
-int nx_fetch_foehn(uint16_t out[3])
+int nx_fetch_foehn(uint16_t out[4])
 {
-    nx_foehn_version_fn version = (nx_foehn_version_fn)(void (*)(void))GetProcAddress(
-        GetModuleHandleW(L"kernel32.dll"), "FoehnVersion");
-    if (version)
-        version(out);
-    return version != NULL;
+    nx_foehn_build_fn build = (nx_foehn_build_fn)(void (*)(void))GetProcAddress(
+        GetModuleHandleW(L"kernel32.dll"), "FoehnBuild");
+    return build && build(out);
 }

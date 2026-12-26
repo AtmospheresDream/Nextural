@@ -136,7 +136,7 @@ remove_loaders() {
         rmdir --ignore-fail-on-non-empty -- "$folder"
     done
     rm -rf -- "$own/for-foehn" "$own"/new-*
-    rm -f -- "$own"/{current,tries,update}.txt "$own/starter.log"
+    rm -f -- "$own"/{current,tries,update,list}.txt "$own/starter.log"
     rmdir --ignore-fail-on-non-empty -- "$own"
 }
 
@@ -206,6 +206,7 @@ case $action in
             printf 'Mod making tools for agents not built, so not installed. Build them with: make tools\n'
         fi
         remove_helpers "$own"
+        rm -rf -- "$own/for-foehn"
         remove_versions
         printf 'Nextural installed in %s\n' "$game"
         printf 'Mods go into %s. Start the game as usual and look for MODS in the main menu.\n' "$mods"

@@ -1222,7 +1222,6 @@ static void pages_test(nx_ctx *ctx)
 
 #include "../get/pages.inc"
 
-#ifdef NX_TEST_DATAGRAMS
 static int pretended;
 static size_t guests;
 static const char *pretended_note;
@@ -1265,6 +1264,7 @@ int __wrap_nx_session_bans(char names[][96], int indices[], int start, int cap)
     return 20;
 }
 
+#ifdef NX_TEST_DATAGRAMS
 static void session_pages_test(nx_ctx *ctx)
 {
     enum { REVEAL = 31, COPY = 49, BANNED = 48 };
