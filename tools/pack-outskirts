@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+die() { printf 'pack-outskirts: %s\n' "$*" >&2; exit 1; }
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+from=$root/examples/outskirts
+out=$root/build/outskirts
+mod=$out/outskirts
+for tool in nxmap nextural-check; do
+    [[ -x $root/build/tools/$tool ]] || die "build/tools/$tool is missing. Run: make tools nxmap"
+done
+
+rm -rf -- "$out"
+mkdir -p "$mod/maps"
+cp -r "$from/mod.txt" "$from/README.md" "$from/scripts" "$from/mapskin" "$mod/"
+"$root/build/tools/nxmap" build "$from/plans/outskirts.json" "$mod/maps/map_outskirts" > "$out/build.log" 2>&1 ||
+    { cat "$out/build.log" >&2; die 'the map was not built'; }
+"$root/build/tools/nextural-check" "$mod"
+
+zip=$root/build/nextural-$(<"$root/VERSION")-outskirts.zip
+rm -f -- "$zip"
+find "$mod" -exec touch -d '2026-12-26 12:00:00 UTC' {} +
+(cd "$out" && find outskirts -type f | LC_ALL=C sort | TZ=UTC zip -Xq "$zip" -@)
+printf '%s: %s files, %s bytes\n' "$zip" "$(find "$mod" -type f | wc -l)" "$(stat -c %s "$zip")"

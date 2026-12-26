@@ -575,7 +575,8 @@
     {"kind": "conveyor", "min": [2560, 1520, 4096], "max": [3648, 1536, 4416], "angle": -90, "texture": "conv", "set": {"speed": 2}},
     {"kind": "conveyor", "min": [1152, 1520, 4096], "max": [2240, 1536, 4416], "angle": -90, "texture": "conv", "set": {"speed": 2}},
     {"kind": "conveyor", "min": [320, 1248, 4544], "max": [3760, 1264, 4800], "angle": 90, "texture": "conv", "set": {"speed": 5}},
-    {"kind": "teleport", "min": [-174, 96, -824], "max": [-46, 112, -696], "sends": 51, "texture": "teleport_light"}
+    {"kind": "teleport", "min": [-174, 96, -824], "max": [-46, 112, -696], "sends": 51, "texture": "teleport_light"},
+    {"kind": "teleport", "min": [-382, 1536, 1784], "max": [-310, 1552, 1856], "sends": 51, "texture": "teleport_light"}
   ],
   "triggers": [
     {"kind": "telezone", "min": [-3872, -320, -4816.0], "max": [-2272, -190, -4144.0], "sends": 50},
@@ -587,7 +588,7 @@
     {"kind": "telezone", "min": [992, -320, -4742.08], "max": [2240, -190, -4217.92], "sends": 50},
     {"kind": "telezone", "min": [1353.92, -320, -5104], "max": [1878.08, -190, -3856], "sends": 50},
     {"kind": "telezone", "min": [1172.96, -320, -4923.04], "max": [2059.04, -190, -4036.96], "sends": 50},
-    {"kind": "telezone", "min": [-6200, -1200, -6200], "max": [6200, -560, 6100], "sends": 50},
+    {"kind": "telezone", "min": [-6200, -1200, -6200], "max": [6200, -250, 6100], "sends": 50},
     {"kind": "telezone", "min": [-6200, 700, -3000], "max": [-1250, 860, 5700], "sends": 50},
     {"kind": "telezone", "min": [-1250, 700, 1250], "max": [1250, 860, 5700], "sends": 50},
     {"kind": "telezone", "min": [1250, 700, -2600], "max": [2700, 860, 5700], "sends": 50},
