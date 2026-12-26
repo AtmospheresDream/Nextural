@@ -181,7 +181,7 @@ on("tick", function()
             if i > place then
                 move(i)
             end
-            if state == "run" and i > reached then
+            if state == "run" and i > reached and (i < LAST or reached > 0) then
                 pass(i)
             end
             break

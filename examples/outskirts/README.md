@@ -33,7 +33,7 @@ The clock at the edge of the screen shows each section against your best run: gr
 
 The plain way is not the fast way. Ten shortcuts are counted, and the counter tells you when you find a new one. Most of them are on the outside, where nobody put a yellow edge. There may be more than ten.
 
-Your best times and the shortcuts you found stay when you close the game or choose **New**. A run does not go on after you load a save: its clock is void until you start again.
+Your best times and the shortcuts you found stay when you close the game or choose **New**. A run does not go on after you load a save: its clock is void until you start again. To forget all times and shortcuts, close the game and delete the folder `modsaves/outskirts` in the game folder.
 
 ## Make your own from it
 
