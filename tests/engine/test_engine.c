@@ -483,7 +483,8 @@ static void handles(void)
     assert(api.player_get(NULL, &old) && old.index == 4 && old.gen);
     assert(api.ent_alive(NULL, old.index) && !strcmp(api.ent_kind(NULL, 4), "player"));
     assert(api.ent_hp(NULL, 4, &hp) && hp == 80);
-    assert(api.ent_set_hp(NULL, 4, 101) && api.ent_hp(NULL, 4, &hp) && hp == 100);
+    assert(api.ent_set_hp(NULL, 4, 101) && api.ent_hp(NULL, 4, &hp) && hp == 101);
+    assert(api.ent_set_hp(NULL, 4, 900) && api.ent_hp(NULL, 4, &hp) && hp == 200);
     assert(!api.ent_set_hp(NULL, 4, 0) && !api.ent_set_hp(NULL, 4, NAN));
     number(at(PLAYER, "ent.hp_max"), 0);
     assert(!api.ent_hp(NULL, 4, &hp) && !api.ent_set_hp(NULL, 4, 10));
@@ -493,8 +494,11 @@ static void handles(void)
     assert(!api.ent_alive(NULL, 4) && api.ent_gen(NULL, 4));
     number(at(PLAYER, "ent.hp"), 100);
     assert(api.ent_alive(NULL, 4));
-    assert(api.ent_set_pos(NULL, 4, p) && api.ent_pos(NULL, 4, v));
-    assert(v[0] == -20 && v[1] == 4 && v[2] == 5);
+    assert(!api.ent_set_pos(NULL, 4, p));
+    word(at(VTABLE, "vt.place"), 0x1600);
+    assert(api.ent_set_pos(NULL, 4, p) && method_fn == 0x1600 && method_ent == PLAYER);
+    assert(as_float(method_args[0]) == -20 && as_float(method_args[1]) == 4 && as_float(method_args[2]) == 5);
+    word(at(VTABLE, "vt.place"), 0);
     readonly = PLAYER;
     assert(!api.ent_set_pos(NULL, 4, p) && !api.ent_set_hp(NULL, 4, 1));
     readonly = 0;
@@ -533,6 +537,7 @@ static void spawning(void)
 {
     nx_game_ent e, found[3];
     float p[3] = {1, 2, 3}, ori[3] = {90, 0, 0}, v[3];
+    double hp;
     unsigned events = ev_count[NX_EV_SPAWN];
     assert(api.kind_registered(NULL, "item_healthkit") && !api.kind_registered(NULL, "invalid"));
     assert(!api.spawn(NULL, "invalid", p, ori, &e) && !ncreated);
@@ -563,6 +568,11 @@ static void spawning(void)
     assert(api.find(NULL, "beast_brute", found, 3) == 1 && api.find(NULL, "xBrute", found, 3) == 1);
     name_lookups = 0;
     assert(api.find(NULL, "beast_brute", found, 3) == 1 && !name_lookups);
+    word(at(VTABLE + 8, "vt.place"), 0x1600);
+    assert(api.ent_set_pos(NULL, last.ent.index, p) && method_fn == 0x1600 && method_ent == BEAST);
+    assert(api.ent_set_hp(NULL, last.ent.index, 900) && api.ent_hp(NULL, last.ent.index, &hp) && hp == 100);
+    word(at(VTABLE + 8, "vt.place"), 0);
+    method_fn = 0;
     unsigned calls = by_id_calls;
     assert(!api.find(NULL, "item_healthkit", found, 3) && !api.find(NULL, "xWasp", found, 3) && by_id_calls == calls);
     number(at(BEAST, "ent.hp"), 0);

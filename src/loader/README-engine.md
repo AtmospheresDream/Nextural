@@ -15,7 +15,7 @@ The host validates a Luau handle's generation immediately before each index-base
 | API member | Game data and behaviour |
 |---|---|
 | `in_map`, `build` | Return the map phase supplied by the integration and the matched loader build. |
-| `map_bounds`, `ent_pos`, `ent_set_pos` | Read `map.bounds` and `map.bounds_max` as finite, ordered corners. Read or write the live entity's `ent.pos`. Writes clamp each component to these bounds. |
+| `map_bounds`, `ent_pos`, `ent_set_pos` | Read `map.bounds` and `map.bounds_max` as finite, ordered corners. Read or write the live entity's `ent.pos`. Writes clamp each component to these bounds. The player and monsters are moved with the game's own `vt.place`, because their walking code would put them back in the next step. |
 | `ent_gen`, `ent_alive` | Resolve the issued ID. A missing, replaced or removed entity returns generation zero and alive false. A corpse keeps its generation and is not alive: its health is zero or less. |
 | `ent_kind`, `find` | Scan the current `ent.list` pointer array, skip holes and removed entities, and cross-check each candidate via `ent.by_id`. Match an exact kind or `*`, up to the caller's capacity and 256 results. A span of more than 65,536 slots fails validation. |
 | `kind_registered` | Search the current `type.names` factory tree by key. Check the sentinel, count, node and key ranges, a bounded search depth and a non-null, executable constructor. Unknown keys cause no insertion. |

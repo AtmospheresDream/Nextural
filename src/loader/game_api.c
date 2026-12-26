@@ -134,7 +134,7 @@ static unsigned unsafe_dispatch;
 static nx_engine_sink sink;
 static void *sink_user;
 
-enum { BUCKETS = 1024, KIND_MAX = 64, LIST_LIMIT = 65536 };
+enum { BUCKETS = 1024, KIND_MAX = 64, LIST_LIMIT = 65536, PLAYER_HP = 200 };
 static const double rad_to_deg = 57.29577951308232;
 
 typedef struct live_ent {
@@ -447,34 +447,6 @@ static int alive(void *ctx, uint32_t id)
     return generation(ctx, id) != 0 && !(health(ctx, id, &hp) && hp <= 0);
 }
 
-static int set_health(void *ctx, uint32_t id, double value)
-{
-    live_ent *e = resolve(id);
-    float hp, max;
-    void *dst;
-    (void)ctx;
-    if (!e || !(value > 0 && value <= DBL_MAX) || !read_field(e->ptr, HP_MAX, &max, 4) ||
-        !isfinite(max) || max <= 0 || !(dst = field(e->ptr, HP, 4, 1)))
-        return 0;
-    hp = (float)fmin(value, max);
-    if (hp <= 0)
-        return 0;
-    memcpy(dst, &hp, 4);
-    return 1;
-}
-
-static int set_position(void *ctx, uint32_t id, const float pos[3])
-{
-    live_ent *e = resolve(id);
-    float clamped[3];
-    void *dst;
-    (void)ctx;
-    if (!e || !clamp_pos(pos, clamped) || !(dst = field(e->ptr, POS, 12, 1)))
-        return 0;
-    memcpy(dst, clamped, 12);
-    return 1;
-}
-
 void nx_engine_kinds(const char *const (*names)[2], size_t n)
 {
     kinds = names;
@@ -772,6 +744,45 @@ static int method(uint32_t ptr, enum entry e, const uint32_t args[3])
     if (!read_field(ptr, TYPE, &vtable, 4) || !read_field(vtable, e, &fn, 4) || !engine_executable(fn))
         return 0;
     engine_method(fn, ptr, args);
+    return 1;
+}
+
+static int set_health(void *ctx, uint32_t id, double value)
+{
+    live_ent *e = resolve(id);
+    float hp, max;
+    void *dst;
+    (void)ctx;
+    if (!e || !(value > 0 && value <= DBL_MAX) || !read_field(e->ptr, HP_MAX, &max, 4) ||
+        !isfinite(max) || max <= 0 || !(dst = field(e->ptr, HP, 4, 1)))
+        return 0;
+    hp = (float)fmin(value, is_me(id) ? PLAYER_HP : max);
+    if (hp <= 0)
+        return 0;
+    memcpy(dst, &hp, 4);
+    return 1;
+}
+
+static int walks(live_ent *e)
+{
+    const char *name = map_name_of(e);
+    return is_me(e->handle.index) || (name && !strncmp(name, "beast_", 6));
+}
+
+static int set_position(void *ctx, uint32_t id, const float pos[3])
+{
+    live_ent *e = resolve(id);
+    float clamped[3];
+    uint32_t args[3];
+    void *dst;
+    (void)ctx;
+    if (!e || !clamp_pos(pos, clamped) || !(dst = field(e->ptr, POS, 12, 1)))
+        return 0;
+    if (walks(e)) {
+        memcpy(args, clamped, sizeof args);
+        return method(e->ptr, VT_PLACE, args);
+    }
+    memcpy(dst, clamped, 12);
     return 1;
 }
 

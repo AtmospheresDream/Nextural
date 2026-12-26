@@ -61,8 +61,8 @@ Entities are opaque handles. A handle holds an index and a generation number, ne
 | `ent.hp` | `number?` | Health, or `nil` for entities without health. |
 | `ent.alive` | `boolean` | `false` once dead or stale. |
 | `ent.id` | `number` | The handle's index; stable while the handle is valid. Not a network id. |
-| `ent:set_hp(hp: number) -> boolean` | | Clamped to the type's maximum. 0 or less returns `false` and changes nothing on this game build. |
-| `ent:set_pos(pos: vector) -> boolean` | | Clamped to the map bounds. |
+| `ent:set_hp(hp: number) -> boolean` | | Clamped to the type's maximum, and to 200 for the player. 0 or less returns `false` and changes nothing on this game build. |
+| `ent:set_pos(pos: vector) -> boolean` | | Clamped to the map bounds. For the player and for monsters `pos` is the middle of the body, as `ent.pos` gives it: 80 above the floor for the player. Too close to a wall they are pushed out of it. |
 
 - On a stale handle every field reads `nil` (except `alive`, which reads `false`) and setters return `false`.
 - Handles compare equal with `==` when they name the same live entity.
