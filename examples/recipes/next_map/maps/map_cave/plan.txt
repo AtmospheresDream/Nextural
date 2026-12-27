@@ -1,0 +1,13 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [0, 0, 288], "angle": 0},
+  "exit": {"at": [0, 0, -448], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "cave", "min": [-608, 0, -512], "max": [608, 544, 480], "wall": "tile18", "ceiling": "tile18"}
+  ],
+  "lights": [
+    {"at": [-256, 480, 64], "radius": 1400, "lamp": "bluelight1", "color": [0.38, 0.64, 1]},
+    {"at": [256, 480, 64], "radius": 1400, "lamp": "bluelight1", "color": [0.38, 0.64, 1]},
+    {"at": [0, 288, -384], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]}
+  ]
+}

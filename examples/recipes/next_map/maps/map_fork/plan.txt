@@ -1,0 +1,23 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [0, 0, 640], "angle": 0},
+  "exit": {"at": [0, 0, -832], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "hall", "min": [-448, 0, -896], "max": [448, 448, 832], "wall": "tile315"},
+    {"name": "side", "min": [576, 0, -384], "max": [1152, 384, 384], "wall": "tile336"}
+  ],
+  "corridors": [
+    {"from": "hall", "to": "side", "across": 128, "width": 384}
+  ],
+  "surfaces": [
+    {"min": [768, -8, 0], "max": [1024, 8, 256], "side": "floor", "texture": "tile326", "scale": 256}
+  ],
+  "lights": [
+    {"at": [0, 384, 448], "radius": 1400, "lamp": "lightplate1"},
+    {"at": [0, 384, -640], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]},
+    {"at": [896, 320, 128], "radius": 1400, "lamp": "bluelight1", "color": [0.38, 0.64, 1]}
+  ],
+  "triggers": [
+    {"kind": "trig_multi", "min": [768, 0, 0], "max": [1024, 160, 256]}
+  ]
+}

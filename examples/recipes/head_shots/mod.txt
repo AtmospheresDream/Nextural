@@ -1,0 +1,5 @@
+format = 1
+id = head_shots
+title = Only Head Shots Count
+version = 1.0.0
+script = scripts/main.luau

@@ -1,0 +1,39 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [0, 0, 640], "angle": 0},
+  "exit": {"at": [0, 0, -2368], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "landing", "min": [-384, 0, 0], "max": [384, 448, 832]},
+    {"name": "yard", "min": [-1024, 0, -2432], "max": [1024, 768, -64], "sky": 512},
+    {"name": "shed", "min": [1088, 0, -1536], "max": [1536, 384, -1024]}
+  ],
+  "doors": [
+    {"from": "landing", "to": "yard"},
+    {"from": "yard", "to": "shed"}
+  ],
+  "pillars": [
+    {"at": [-512, 0, -1280], "height": 384},
+    {"at": [512, 0, -1280], "height": 384}
+  ],
+  "surfaces": [
+    {"min": [-128, -8, -768], "max": [128, 8, -512], "side": "floor", "texture": "tile326", "scale": 256}
+  ],
+  "lights": [
+    {"at": [0, 384, 384], "lamp": "lightplate1"},
+    {"at": [1312, 320, -1280], "color": [1.0, 0.7, 0.4], "radius": 900, "lamp": "lightsquare"}
+  ],
+  "sky": {"light": [0.45, 0.5, 0.6], "sun": [1.0, 0.9, 0.7], "angle": 60},
+  "actors": [
+    {"kind": "gun_shotgun", "at": [0, 0, 256]},
+    {"kind": "ammo_shell", "at": [-256, 0, 256]},
+    {"kind": "ammo_shell", "at": [256, 0, 256]},
+    {"kind": "beast_brute", "at": [-640, 0, -1920], "angle": 180},
+    {"kind": "beast_brute", "at": [640, 0, -1920], "angle": 180},
+    {"kind": "beast_minibrute", "at": [0, 0, -2112], "angle": 180},
+    {"kind": "item_healthkit", "at": [1312, 0, -1280]}
+  ],
+  "triggers": [
+    {"kind": "trig_multi", "min": [-128, 0, -768], "max": [128, 160, -512]},
+    {"kind": "secret", "min": [1088, 0, -1536], "max": [1536, 160, -1024]}
+  ]
+}

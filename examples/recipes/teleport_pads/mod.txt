@@ -1,0 +1,15 @@
+format = 1
+id = teleport_pads
+title = Teleport Pads
+version = 1.0.0
+
+[campaign main]
+title = Teleport Pads
+episode = one
+
+[episode one]
+title = Teleport Pads
+maps = island ending
+
+[map island]
+title = The Island

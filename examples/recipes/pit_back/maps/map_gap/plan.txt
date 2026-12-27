@@ -1,0 +1,21 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [0, 0, 544], "angle": 0},
+  "exit": {"at": [0, 0, -1152], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "run", "min": [-352, 0, -384], "max": [352, 512, 736], "wall": "tile315"},
+    {"name": "bank", "min": [-352, 0, -1216], "max": [352, 512, -384], "wall": "tile336"}
+  ],
+  "pits": [
+    {"min": [-352, -640, -384], "max": [352, 32, 0], "wall": "tile18"}
+  ],
+  "lights": [
+    {"at": [0, 448, 288], "radius": 1400, "lamp": "lightplate1"},
+    {"at": [0, -192, -192], "radius": 1400, "lamp": "redlight", "color": [1, 0.2, 0.12]},
+    {"at": [0, 448, -864], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]}
+  ],
+  "triggers": [
+    {"kind": "telezone", "min": [-352, -640, -384], "max": [352, -256, 0], "sends": 4},
+    {"kind": "zone", "min": [-64, 0, 480], "max": [64, 160, 608], "tag": 4}
+  ]
+}

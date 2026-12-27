@@ -158,7 +158,9 @@ pub fn check_textures(map: &Map, stock: &[String]) -> Vec<Problem> {
 }
 
 pub fn no_texture(skin: &str) -> String {
-    format!("no texture called {skin}: not in the game and no {skin}.png in the level")
+    format!(
+        "no texture called {skin}: not in the game and no {skin}.png in the level or in mapskin/"
+    )
 }
 
 pub fn unknown_textures<'a>(map: &'a Map, stock: &[String]) -> Vec<&'a str> {

@@ -1,0 +1,5 @@
+format = 1
+id = quick_pistol
+title = Quick Pistol
+version = 1.0.0
+gamedata = gamedata/pistol.gd

@@ -1,0 +1,5 @@
+format = 1
+id = gift_once
+title = Gift Once
+version = 1.0.0
+script = scripts/main.luau

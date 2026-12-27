@@ -1,0 +1,5 @@
+format = 1
+id = map_title
+title = Map Title
+version = 1.0.0
+script = scripts/main.luau

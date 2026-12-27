@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+if (( $# > 1 )) || [[ $# == 1 && $1 != --write ]]; then
+    echo 'Usage: tests/sdk/recipes [--write]' >&2
+    exit 2
+fi
+
+doc=docs/sdk/recipes.md
+updated=$(mktemp)
+trap 'rm -f "$updated"' EXIT
+export LC_ALL=C
+find examples/recipes -mindepth 1 -printf '%y %s %P\n' |
+awk -v write="$#" '
+function fault(message) {
+    print message "." > "/dev/stderr"
+    failed = 1
+}
+function read_file(path,    file, line, body) {
+    file = "examples/recipes/" path
+    while ((getline line < file) > 0)
+        body = body line "\n"
+    close(file)
+    if (length(body) != size[path])
+        fault(file " must end with a newline")
+    return body
+}
+function standard(path,    id, lines, count) {
+    id = path
+    sub(/\/mod\.txt$/, "", id)
+    count = split(read_file(path), lines, "\n")
+    return (count == 6 || count == 7 && lines[6] == "requires = practice") &&
+        lines[1] == "format = 1" && lines[2] == "id = " id &&
+        lines[3] ~ /^title = [^#]+$/ && lines[4] == "version = 1.0.0" &&
+        lines[5] == "script = scripts/main.luau"
+}
+FILENAME == "-" {
+    path = substr($0, length($1) + length($2) + 3)
+    if ($1 == "d" && path !~ /\//)
+        folders[path] = 1
+    if ($1 == "f") {
+        size[path] = $2
+        if (path !~ /\.(luau|txt|gd)$/)
+            assets[path] = 1
+    }
+    next
+}
+{
+    print
+    if (/^###? /)
+        section = /^### /
+    for (asset in assets)
+        if (index($0, "`mods/" asset "`"))
+            delete assets[asset]
+    if (/^`mods\/[^/]+\/.+`$/) {
+        path = $0
+        sub(/^`mods\//, "", path)
+        sub(/`$/, "", path)
+        pending = ""
+        if (section) {
+            split(path, parts, "/")
+            sections[parts[1]] = 1
+            section = 0
+        }
+        if (!(path in size))
+            fault("No recipe file matches " $0)
+        else if (path ~ /\.(luau|txt|gd)$/)
+            pending = path
+        next
+    }
+    if (pending && /^```/) {
+        body = read_file(pending)
+        printf "%s", body
+        old = ""
+        while ((getline) > 0 && $0 != "```")
+            old = old $0 "\n"
+        if ($0 != "```")
+            fault("The block for mods/" pending " has no closing fence")
+        print
+        if (!write && old != body)
+            print "The block for mods/" pending " differs from the file." > "/dev/stderr"
+        shown[pending] = 1
+    }
+    if (NF)
+        pending = ""
+}
+END {
+    for (id in folders)
+        if (!(id in sections))
+            fault("Recipe " id " has no section in " FILENAME)
+    for (path in size) {
+        if (path in shown)
+            continue
+        if (path ~ /^[^/]+\/mod\.txt$/ && standard(path))
+            continue
+        if (path ~ /\.(luau|txt|gd)$/)
+            fault(FILENAME " has no code block for mods/" path)
+    }
+    for (asset in assets)
+        fault(FILENAME " does not name mods/" asset)
+    exit failed
+}
+' - "$doc" > "$updated"
+
+if [[ ${1-} == --write ]]; then
+    cat "$updated" > "$doc"
+elif ! cmp -s "$doc" "$updated"; then
+    echo "Run tests/sdk/recipes --write to update $doc." >&2
+    exit 1
+fi

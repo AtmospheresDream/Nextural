@@ -1,0 +1,6 @@
+format = 1
+id = ambush
+title = Ambush
+version = 1.0.0
+script = scripts/main.luau
+requires = practice

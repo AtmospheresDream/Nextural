@@ -1,0 +1,16 @@
+format = 1
+id = difficulty
+title = Difficulty
+version = 1.0.0
+script = scripts/main.luau
+
+[campaign main]
+title = Difficulty
+episode = one
+
+[episode one]
+title = Difficulty
+maps = watch ending
+
+[map watch]
+title = On Watch

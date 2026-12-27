@@ -1,0 +1,21 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [0, 0, 448], "angle": 0},
+  "exit": {"at": [0, 0, -1088], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "lobby", "min": [-704, 0, -448], "max": [448, 448, 640], "wall": "tile315"},
+    {"name": "landing", "min": [-320, 0, -1152], "max": [320, 384, -512], "wall": "tile336"}
+  ],
+  "doors": [
+    {"from": "lobby", "to": "landing", "kind": "keydoor_red", "panel": "keydoor3"}
+  ],
+  "lights": [
+    {"at": [0, 384, 288], "radius": 1400, "lamp": "lightplate1"},
+    {"at": [-448, 384, -192], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]},
+    {"at": [0, 384, -320], "radius": 1400, "lamp": "redlight", "color": [1, 0.2, 0.12]},
+    {"at": [0, 320, -864], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]}
+  ],
+  "actors": [
+    {"kind": "item_redkey", "at": [-448, 0, -192]}
+  ]
+}

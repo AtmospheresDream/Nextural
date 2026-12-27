@@ -1,0 +1,15 @@
+format = 1
+id = three_switches
+title = Three Switches
+version = 1.0.0
+
+[campaign main]
+title = Three Switches
+episode = one
+
+[episode one]
+title = Three Switches
+maps = bank ending
+
+[map bank]
+title = Switch Bank

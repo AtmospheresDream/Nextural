@@ -1,0 +1,15 @@
+format = 1
+id = practice
+title = Practice Yard
+version = 1.0.0
+
+[campaign main]
+title = Practice Yard
+episode = one
+
+[episode one]
+title = Practice Yard
+maps = yard ending
+
+[map yard]
+title = Practice Yard

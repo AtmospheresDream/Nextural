@@ -1,0 +1,6 @@
+format = 1
+id = kill_board
+title = Kills of Each Player
+version = 1.0.0
+script = scripts/main.luau
+net = host_authority

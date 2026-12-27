@@ -1,0 +1,24 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [0, 0, 544], "angle": 0},
+  "exit": {"at": [448, 0, -1216], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "hall", "min": [-832, 0, -512], "max": [832, 448, 768], "wall": "tile336"},
+    {"name": "passage", "min": [128, 0, -1280], "max": [768, 384, -576], "wall": "tile315"}
+  ],
+  "doors": [
+    {"from": "hall", "to": "passage", "kind": "destpathvator_trig", "tag": 7, "seconds": 1}
+  ],
+  "lights": [
+    {"at": [0, 384, 352], "radius": 1400, "lamp": "lightplate1"},
+    {"at": [-288, 384, -320], "radius": 1400, "lamp": "lightplate1"},
+    {"at": [448, 384, -320], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]},
+    {"at": [448, 320, -992], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]}
+  ],
+  "actors": [
+    {"kind": "switch_1", "at": [-576, 0, -448], "angle": 180, "sends": 6},
+    {"kind": "switch_1", "at": [-256, 0, -448], "angle": 180, "sends": 6},
+    {"kind": "switch_1", "at": [64, 0, -448], "angle": 180, "sends": 6},
+    {"kind": "trigcounter", "at": [0, 0, -192], "tag": 6, "sends": 7}
+  ]
+}

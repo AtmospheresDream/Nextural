@@ -1,0 +1,26 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [0, 0, 768], "angle": 0},
+  "exit": {"at": [576, 0, -704], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "hall", "min": [-832, 0, -768], "max": [832, 448, 960]},
+    {"name": "armoury", "min": [-384, 0, -1472], "max": [384, 384, -832], "wall": "tile315"}
+  ],
+  "doors": [
+    {"from": "hall", "to": "armoury", "kind": "destpathvator_trig", "tag": 7, "seconds": 1}
+  ],
+  "surfaces": [
+    {"min": [-640, -8, -128], "max": [-384, 8, 128], "side": "floor", "texture": "tile326", "scale": 256},
+    {"min": [384, -8, -128], "max": [640, 8, 128], "side": "floor", "texture": "tile326", "scale": 256}
+  ],
+  "lights": [
+    {"at": [0, 384, 640], "radius": 1400, "lamp": "lightplate1"},
+    {"at": [-512, 384, 0], "radius": 1400, "lamp": "lightile03", "color": [1, 0.65, 0.3]},
+    {"at": [512, 384, 0], "radius": 1400, "lamp": "lightile03", "color": [1, 0.65, 0.3]},
+    {"at": [0, 384, -576], "radius": 1400, "lamp": "lightplate1"},
+    {"at": [0, 320, -1152], "radius": 1400, "lamp": "lightile03", "color": [1, 0.65, 0.3]}
+  ],
+  "actors": [
+    {"kind": "gun_launcher", "at": [0, 0, -1152]}
+  ]
+}

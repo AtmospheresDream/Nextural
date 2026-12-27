@@ -1,0 +1,5 @@
+format = 1
+id = high_jump
+title = High Jump
+version = 1.0.0
+gamedata = gamedata/jump.gd

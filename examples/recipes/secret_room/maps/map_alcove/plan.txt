@@ -1,0 +1,27 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [0, 0, 576], "angle": 0},
+  "exit": {"at": [320, 0, -704], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "gallery", "min": [-640, 0, -768], "max": [640, 416, 768], "wall": "tile514"},
+    {"name": "alcove", "min": [-576, 0, -1408], "max": [0, 352, -832], "wall": "tile336"}
+  ],
+  "corridors": [
+    {"from": "gallery", "to": "alcove", "width": 256, "height": 256}
+  ],
+  "movers": [
+    {"kind": "fakemover", "min": [-416, 0, -800], "max": [-160, 256, -768], "texture": "tile315"}
+  ],
+  "lights": [
+    {"at": [0, 352, 320], "radius": 1400, "lamp": "lightplate1"},
+    {"at": [320, 352, -512], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]},
+    {"at": [-288, 352, -480], "radius": 1400, "lamp": "lightplate1"},
+    {"at": [-288, 288, -1120], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]}
+  ],
+  "actors": [
+    {"kind": "armor_high", "at": [-288, 0, -1152]}
+  ],
+  "triggers": [
+    {"kind": "secret", "min": [-576, 0, -1408], "max": [0, 192, -832]}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [0, 0, 384], "angle": 0},
+  "exit": {"at": [0, 0, -448], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "blue", "min": [-384, 0, -512], "max": [384, 416, 576], "wall": "tile315"}
+  ],
+  "lights": [
+    {"at": [0, 352, 256], "radius": 1400, "lamp": "bluelight1", "color": [0.38, 0.64, 1]},
+    {"at": [0, 352, -256], "radius": 1400, "lamp": "bluelight1", "color": [0.38, 0.64, 1]}
+  ]
+}

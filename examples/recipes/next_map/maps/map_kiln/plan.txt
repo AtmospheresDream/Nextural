@@ -1,0 +1,12 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [0, 0, 448], "angle": 0},
+  "exit": {"at": [0, 0, -576], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "kiln", "min": [-288, 0, -640], "max": [288, 448, 640], "wall": "tile336"}
+  ],
+  "lights": [
+    {"at": [0, 384, 224], "radius": 1400, "lamp": "redlight", "color": [1, 0.2, 0.12]},
+    {"at": [0, 384, -384], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]}
+  ]
+}

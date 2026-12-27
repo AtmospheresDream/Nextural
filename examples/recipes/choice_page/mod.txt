@@ -1,0 +1,5 @@
+format = 1
+id = choice_page
+title = Choice Page
+version = 1.0.0
+script = scripts/main.luau

@@ -1,0 +1,15 @@
+format = 1
+id = wall_sign
+title = Wall Sign
+version = 1.0.0
+
+[campaign main]
+title = Wall Sign
+episode = one
+
+[episode one]
+title = Wall Sign
+maps = bend ending
+
+[map bend]
+title = The Bend

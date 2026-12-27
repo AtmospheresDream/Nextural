@@ -1,0 +1,16 @@
+format = 1
+id = collect_to_open
+title = Collect to Open
+version = 1.0.0
+script = scripts/main.luau
+
+[campaign main]
+title = Collect to Open
+episode = one
+
+[episode one]
+title = Collect to Open
+maps = stores ending
+
+[map stores]
+title = Stores

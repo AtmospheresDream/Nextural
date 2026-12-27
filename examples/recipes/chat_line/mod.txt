@@ -1,0 +1,6 @@
+format = 1
+id = chat_line
+title = Call for Help
+version = 1.0.0
+script = scripts/main.luau
+net = host_authority

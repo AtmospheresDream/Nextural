@@ -1,0 +1,4 @@
+format = 1
+id = new_texture
+title = New Texture
+version = 1.0.0

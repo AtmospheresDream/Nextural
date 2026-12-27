@@ -1,0 +1,5 @@
+format = 1
+id = death_counter
+title = Death Counter
+version = 1.0.0
+script = scripts/main.luau

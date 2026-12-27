@@ -1,0 +1,5 @@
+format = 1
+id = show_keys
+title = Show Pressed Keys
+version = 1.0.0
+script = scripts/main.luau

@@ -1,5 +1,6 @@
 mod brush;
 mod build;
+pub mod catalogue;
 mod check;
 mod crew;
 mod deflate;
@@ -32,6 +33,7 @@ mod walk;
 mod zip;
 
 pub use build::{Lit, UNSEEN, lit, map_files, map_files_watched, pictures, write_map};
+pub use catalogue::find;
 pub use check::{Problem, UNHEARD, Weight, check, check_finish, check_textures};
 pub use deflate::deflate;
 pub use geometry::{Face, Flank, Geometry, Moved, Solid, Stuff, geometry, inspect, named};
@@ -39,7 +41,7 @@ pub use guide::{guide_faults, write_guide};
 pub use light::STOPPED;
 pub use map::{
     Fault, Frame, Map, Mesh, Mover, MoverPath, Source, Stock, StockMap, Surface, Vec3, Vertex,
-    Zone, read_files, read_map, stock_files, stock_maps, stock_shades, stock_textures,
+    Zone, read_files, read_map, read_zones, stock_files, stock_maps, stock_shades, stock_textures,
 };
 pub use measure::{AMMUNITION, Stats, given, measure, measure_rooms, measure_stock, table};
 pub use place::Place;

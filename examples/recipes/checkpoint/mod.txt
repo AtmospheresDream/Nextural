@@ -1,0 +1,6 @@
+format = 1
+id = checkpoint
+title = Checkpoint
+version = 1.0.0
+script = scripts/main.luau
+requires = practice

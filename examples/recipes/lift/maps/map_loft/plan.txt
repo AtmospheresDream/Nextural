@@ -1,0 +1,16 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [0, 0, 608], "angle": 0},
+  "exit": {"at": [0, 384, -704], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "shaft", "min": [-448, 0, 0], "max": [448, 832, 832], "wall": "tile336"},
+    {"name": "loft", "min": [-320, 384, -768], "max": [320, 832, 0], "wall": "tile315"}
+  ],
+  "movers": [
+    {"kind": "vator", "min": [-192, 0, 0], "max": [192, 16, 384], "texture": "tile326", "path": [{"by": [0, 368, 0], "seconds": 2, "wait": 3}]}
+  ],
+  "lights": [
+    {"at": [0, 704, 448], "radius": 1400, "lamp": "lightplate1"},
+    {"at": [0, 768, -320], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]}
+  ]
+}

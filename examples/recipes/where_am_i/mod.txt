@@ -1,0 +1,5 @@
+format = 1
+id = where_am_i
+title = Show Where You Stand
+version = 1.0.0
+script = scripts/main.luau

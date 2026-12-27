@@ -1,0 +1,22 @@
+format = 1
+id = next_map
+title = Next Map
+version = 1.0.0
+script = scripts/main.luau
+
+[campaign main]
+title = Next Map
+episode = one
+
+[episode one]
+title = Next Map
+maps = fork kiln cave ending
+
+[map fork]
+title = The Fork
+
+[map kiln]
+title = The Kiln
+
+[map cave]
+title = The Cave

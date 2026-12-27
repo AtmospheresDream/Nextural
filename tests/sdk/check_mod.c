@@ -86,23 +86,27 @@ static void gd_issue(void *ctx, const char *id, size_t file, size_t line, const 
     (void)id;
     (void)file;
     say(stderr, "%s:%zu: %s%s", diag->path, line, reason,
-            strncmp(reason, "unknown", 7) ? "" : ", the game has only those in docs/spec/gamedata.md");
+            strncmp(reason, "unknown", 7) || strchr(reason, '?') ? "" : ", the game has only those in docs/spec/gamedata.md");
     diag->failed = 1;
 }
 
 static int check_gamedata(const char *id, const char *path, const unsigned char *data, size_t len)
 {
-    static nx_gd_row schema[256];
-    static nx_gd_entry plan[256];
-    static size_t rows;
+    size_t rows = nx_gd_v1_count();
+    nx_gd_row *schema = calloc(rows, sizeof *schema);
+    nx_gd_entry *plan = calloc(rows, sizeof *plan);
     nx_gd_binding binding;
     nx_gd_file file = {data, len};
     nx_gd_mod mod = {id, 0, &file, 1};
     diagnostics diag = {.path = path};
-    while (rows < 256 && nx_gd_v1_key((uint32_t)rows, &schema[rows], &binding))
-        ++rows;
-    return nx_gd_resolve(schema, rows, &mod, 1, NULL, NULL, gd_issue, &diag, NULL, plan) &&
-           !diag.failed;
+    if (schema && plan)
+        for (size_t i = 0; i < rows; ++i)
+            nx_gd_v1_key((uint32_t)i, &schema[i], &binding);
+    int ok = schema && plan && nx_gd_resolve(schema, rows, &mod, 1, NULL, NULL, gd_issue, &diag, NULL, plan) &&
+             !diag.failed;
+    free(plan);
+    free(schema);
+    return ok;
 }
 
 static int check_pair(nx_vfs_root *root, const nx_vfs_index *index, const char *path,

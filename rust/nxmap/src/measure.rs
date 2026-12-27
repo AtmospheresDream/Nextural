@@ -291,6 +291,7 @@ pub(crate) fn at_place(map: &Map, at: Vec3) -> Value {
 }
 
 pub fn enemy_health(kind: &str) -> Option<f32> {
+    kind.strip_prefix("beast_")?;
     gamedata::keys()
         .find(|k| k.section == kind && k.key == "health")
         .map(|k| k.vanilla as f32)

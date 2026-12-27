@@ -1,0 +1,25 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [0, 0, 576], "angle": 0},
+  "exit": {"at": [0, 0, -960], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "stores", "min": [-640, 0, -1024], "max": [640, 448, 768]},
+    {"name": "locker", "min": [704, 0, -512], "max": [1216, 384, 128], "wall": "tile336"}
+  ],
+  "doors": [
+    {"from": "stores", "to": "locker", "kind": "destpathvator_trig", "tag": 9, "seconds": 1}
+  ],
+  "lights": [
+    {"at": [0, 384, 320], "radius": 1400, "lamp": "lightplate1"},
+    {"at": [0, 384, -736], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]},
+    {"at": [448, 384, -192], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]},
+    {"at": [960, 320, -192], "radius": 1400, "lamp": "lightplate1"}
+  ],
+  "actors": [
+    {"kind": "gun_shotgun", "at": [0, 0, 384]},
+    {"kind": "ammo_shell", "at": [-416, 0, 128]},
+    {"kind": "ammo_shell", "at": [288, 0, 64]},
+    {"kind": "ammo_shell", "at": [-128, 0, -608]},
+    {"kind": "armor_high", "at": [960, 0, -192]}
+  ]
+}

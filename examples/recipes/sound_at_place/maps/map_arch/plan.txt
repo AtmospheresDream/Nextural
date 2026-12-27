@@ -1,0 +1,22 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [0, 0, 512], "angle": 0},
+  "exit": {"at": [0, 0, -960], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "porch", "min": [-416, 0, 0], "max": [416, 480, 704], "wall": "tile336"},
+    {"name": "chapel", "min": [-544, 0, -1024], "max": [544, 576, -192], "wall": "tile336"}
+  ],
+  "corridors": [
+    {"from": "porch", "to": "chapel", "width": 384, "height": 384, "arch": 128, "frame": {"texture": "tile315"}}
+  ],
+  "lights": [
+    {"at": [0, 416, 256], "radius": 1400, "lamp": "lightplate1"},
+    {"at": [0, 512, -512], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]}
+  ],
+  "actors": [
+    {"kind": "trigsound", "at": [0, 0, -256], "tag": 5, "set": {"wname": "archbell"}}
+  ],
+  "triggers": [
+    {"kind": "trig", "min": [-192, 0, -192], "max": [192, 384, 0], "sends": 5}
+  ]
+}

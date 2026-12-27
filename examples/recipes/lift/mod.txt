@@ -1,0 +1,15 @@
+format = 1
+id = lift
+title = Lift
+version = 1.0.0
+
+[campaign main]
+title = Lift
+episode = one
+
+[episode one]
+title = Lift
+maps = loft ending
+
+[map loft]
+title = The Loft

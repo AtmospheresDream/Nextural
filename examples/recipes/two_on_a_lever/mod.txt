@@ -1,0 +1,17 @@
+format = 1
+id = two_on_a_lever
+title = Two on a Lever
+version = 1.0.0
+script = scripts/main.luau
+net = host_authority
+
+[campaign main]
+title = Two on a Lever
+episode = one
+
+[episode one]
+title = Two on a Lever
+maps = plates ending
+
+[map plates]
+title = Two Plates

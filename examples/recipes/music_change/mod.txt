@@ -1,0 +1,16 @@
+format = 1
+id = music_change
+title = Music Change
+version = 1.0.0
+
+[campaign main]
+title = Music Change
+episode = one
+
+[episode one]
+title = Music Change
+maps = alarm ending
+
+[map alarm]
+title = Alarm
+bgm = @music/calm

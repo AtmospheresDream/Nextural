@@ -1,0 +1,5 @@
+format = 1
+id = look_name
+title = Name What You Look At
+version = 1.0.0
+script = scripts/main.luau

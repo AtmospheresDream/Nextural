@@ -1,0 +1,16 @@
+format = 1
+id = own_sky
+title = Own Sky
+version = 1.0.0
+
+[campaign main]
+title = Own Sky
+episode = one
+
+[episode one]
+title = Own Sky
+maps = night ending
+
+[map night]
+title = Night Watch
+sky = @sky/night

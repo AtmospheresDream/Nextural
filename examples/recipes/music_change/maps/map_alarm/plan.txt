@@ -1,0 +1,23 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [0, 0, 704], "angle": 0},
+  "exit": {"at": [320, 0, -1088], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "lobby", "min": [-384, 0, 0], "max": [384, 448, 896], "wall": "tile336"},
+    {"name": "hall", "min": [-320, 0, -1152], "max": [768, 512, -96], "wall": "tile315"}
+  ],
+  "doors": [
+    {"from": "lobby", "to": "hall", "width": 320}
+  ],
+  "lights": [
+    {"at": [0, 384, 448], "radius": 1400, "lamp": "bluelight1", "color": [0.38, 0.64, 1]},
+    {"at": [0, 448, -384], "radius": 1400, "lamp": "redlight", "color": [1, 0.2, 0.12]},
+    {"at": [320, 448, -896], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]}
+  ],
+  "actors": [
+    {"kind": "setbgm", "at": [0, 0, -256], "tag": 8, "set": {"wname": "music_change__tense"}}
+  ],
+  "triggers": [
+    {"kind": "trig", "min": [-320, 0, -320], "max": [768, 512, -96], "sends": 8}
+  ]
+}

@@ -1,0 +1,19 @@
+format = 1
+id = two_maps
+title = Two Maps
+version = 1.0.0
+
+[campaign main]
+title = Two Maps
+episode = one
+
+[episode one]
+title = Two Maps
+maps = blue amber ending
+
+[map blue]
+title = Blue Room
+
+[map amber]
+title = Amber Court
+sky = canyon

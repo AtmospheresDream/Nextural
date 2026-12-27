@@ -1,0 +1,15 @@
+format = 1
+id = key_door
+title = Key Door
+version = 1.0.0
+
+[campaign main]
+title = Key Door
+episode = one
+
+[episode one]
+title = Key Door
+maps = lock ending
+
+[map lock]
+title = Red Lock

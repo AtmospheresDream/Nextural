@@ -1,0 +1,15 @@
+format = 1
+id = secret_room
+title = Secret Room
+version = 1.0.0
+
+[campaign main]
+title = Secret Room
+episode = one
+
+[episode one]
+title = Secret Room
+maps = alcove ending
+
+[map alcove]
+title = The Alcove

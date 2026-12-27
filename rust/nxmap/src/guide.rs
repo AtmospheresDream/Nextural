@@ -205,7 +205,7 @@ fn gathered(game: &Path, places: &Page) -> Result<Value, String> {
     data["pickup"] = worth();
     data["health"] = Value::Object(
         gamedata::keys()
-            .filter(|k| k.key == "health")
+            .filter(|k| k.key == "health" && k.section.starts_with("beast_"))
             .map(|k| {
                 (
                     k.section.trim_start_matches("beast_").to_owned(),

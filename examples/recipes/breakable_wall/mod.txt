@@ -1,0 +1,15 @@
+format = 1
+id = breakable_wall
+title = Breakable Wall
+version = 1.0.0
+
+[campaign main]
+title = Breakable Wall
+episode = one
+
+[episode one]
+title = Breakable Wall
+maps = breach ending
+
+[map breach]
+title = The Breach

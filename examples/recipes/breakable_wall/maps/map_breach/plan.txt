@@ -1,0 +1,25 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [0, 0, 832], "angle": 0},
+  "exit": {"at": [0, 0, -1024], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "range", "min": [-512, 0, -320], "max": [512, 448, 1024], "wall": "tile336"},
+    {"name": "cell", "min": [-384, 0, -1088], "max": [384, 384, -384], "wall": "tile18"}
+  ],
+  "corridors": [
+    {"from": "range", "to": "cell", "width": 320, "height": 256}
+  ],
+  "scales": {"breach_stone": 256},
+  "movers": [
+    {"kind": "explowall", "min": [-160, 0, -368], "max": [160, 256, -336], "texture": "breach_stone"}
+  ],
+  "lights": [
+    {"at": [0, 384, 608], "radius": 1400, "lamp": "lightplate1"},
+    {"at": [0, 384, -64], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]},
+    {"at": [0, 320, -800], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]}
+  ],
+  "actors": [
+    {"kind": "gun_shotgun", "at": [0, 0, 640]},
+    {"kind": "explobarrel", "at": [96, 0, -240]}
+  ]
+}

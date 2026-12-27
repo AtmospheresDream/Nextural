@@ -34,7 +34,7 @@ members() {
 scan_archives() {
 	V=$(cat "$ROOT/VERSION")
 	cd "$ARCHIVES" || exit 2
-	printf '%s\n' COMMIT SHA256SUMS "nextural-$V-ember.zip" "nextural-$V-linux.tar.gz" "nextural-$V-outposts.zip" "nextural-$V-windows.zip" > "$TMP/allowed"
+	printf '%s\n' COMMIT SHA256SUMS "nextural-$V-ember.zip" "nextural-$V-horde.zip" "nextural-$V-linux.tar.gz" "nextural-$V-outposts.zip" "nextural-$V-windows.zip" > "$TMP/allowed"
 	ls -A | grep -vxFf "$TMP/allowed" | sed 's/^/FAIL: unexpected file: /' > "$TMP/hits"
 	[ -s "$TMP/hits" ] && { cat "$TMP/hits"; FAIL=1; }
 	sha256sum --quiet --strict -c SHA256SUMS || fail "SHA256SUMS does not match"
@@ -49,12 +49,12 @@ scan_archives() {
 	[ "$(wc -l < "$TMP/hashes")" -gt 2000 ] || fail "too few files of the game to compare with"
 
 	(cd "$ROOT" && git ls-files docs/sdk docs/spec docs/design examples sdk tools/old README.md SECURITY.md LICENSE.md THIRD_PARTY_LICENSES.md VERSION ':!examples/outposts' ':!examples/outskirts') > "$TMP/shared"
-	for kind in windows linux outposts ember; do
+	for kind in windows linux outposts ember horde; do
 		a=nextural-$V-$kind
 		case $kind in
 			windows) [ -f "$a.zip" ] || { fail "$a.zip is missing"; continue; }; unzip -q "$a.zip" -d "$TMP/out/$kind" || fail "$a.zip" ;;
 			linux) [ -f "$a.tar.gz" ] || { fail "$a.tar.gz is missing"; continue; }; mkdir "$TMP/out/$kind"; tar -xzf "$a.tar.gz" -C "$TMP/out/$kind" || fail "$a.tar.gz" ;;
-			outposts|ember) [ -f "$a.zip" ] || { echo "$a.zip is not here"; continue; }; unzip -q "$a.zip" -d "$TMP/out/$kind" || fail "$a.zip" ;;
+			outposts|ember|horde) [ -f "$a.zip" ] || { echo "$a.zip is not here"; continue; }; unzip -q "$a.zip" -d "$TMP/out/$kind" || fail "$a.zip" ;;
 		esac
 		echo "[$kind] $(find "$TMP/out/$kind" -type f | wc -l) files"
 		[ -z "$(find "$TMP/out/$kind" ! -type f ! -type d)" ] || fail "$kind: links or special files"
@@ -69,8 +69,12 @@ scan_archives() {
 			grep -vxE 'outposts/(mod\.txt|README\.md|scripts/[a-z0-9_]+\.luau|mapskin/[a-z0-9_]+\.png|maps/map_[a-z0-9_]+/(lmap_big\.png|(day|moon)beam\.png|[a-z]+_waterfall\.png|map\.(mdx4|surf|zone)|moverData\.mdv4|mover\.script|pathMover\.pbin))' "$TMP/files" | sed 's/^/  unexpected: /' > "$TMP/hits"
 		elif [ $kind = ember ]; then
 			grep -vxE 'ember_station/(mod\.txt|README\.md|scripts/main\.luau|gamedata/ember\.gd|assets/data/ember_station/arrival\.txt|maps/map_ember_(a|b|boss)/(lmap_big\.png|ember_[a-z]+\.png|map\.(mdx4|surf|zone)|moverData\.mdv4|mover\.script|pathMover\.pbin))' "$TMP/files" | sed 's/^/  unexpected: /' > "$TMP/hits"
+		elif [ $kind = horde ]; then
+			grep -vxE 'horde_coop/(mod\.txt|README\.md|scripts/[a-z]+\.luau|plans/biteclub\.json|maps/map_biteclub/(lmap_big\.png|map\.(mdx4|surf|zone)|moverData\.mdv4|mover\.script|pathMover\.pbin))' "$TMP/files" | sed 's/^/  unexpected: /' > "$TMP/hits"
 		else
-			comm -3 "$TMP/expected" "$TMP/files" | sed 's/^/  missing or (indented) unexpected: /' > "$TMP/hits"
+			comm -3 "$TMP/expected" "$TMP/files" |
+				grep -vxE '\s[^/]+/examples/recipes/[a-z0-9_]+/maps/map_[a-z0-9_]+/(lmap_big\.png|map\.(mdx4|surf|zone)|moverData\.mdv4|mover\.script|pathMover\.pbin)' |
+				sed 's/^/  missing or (indented) unexpected: /' > "$TMP/hits"
 		fi
 		[ -s "$TMP/hits" ] && { cat "$TMP/hits"; fail "$kind: not the expected files"; }
 		if [ $kind = windows ] || [ $kind = linux ]; then
@@ -78,7 +82,7 @@ scan_archives() {
 		fi
 		(cd "$TMP/out/$kind" && find . -type f -size +36c -exec sha256sum {} +) |
 			awk 'NR==FNR{h[$1]=1;next} ($1 in h){print "FAIL: file matches game hash: "$2; bad=1} END{exit bad}' "$TMP/hashes" - || FAIL=1
-		grep -v '/maps/map_' "$TMP/files" | while IFS= read -r f; do grep -Fxq -e "${f##*/}" "$TMP/memberbase" && echo "  $f"; done > "$TMP/hits"
+		grep -vE '/maps/map_|/examples/recipes/(new_(texture|sound)/assets|own_sky/sky/night)/' "$TMP/files" | while IFS= read -r f; do grep -Fxq -e "${f##*/}" "$TMP/memberbase" && echo "  $f"; done > "$TMP/hits"
 		[ -s "$TMP/hits" ] && { cat "$TMP/hits"; fail "$kind: file name equals archive member name"; }
 		(cd "$TMP/out/$kind" && while IFS= read -r f; do
 			strings -a -n 6 "$f" | grep -E '/home/[a-z]|/Users/[A-Za-z]|[A-Z]:\\Users\\|/\.cargo/|/\.rustup/' | sed "s|^|  $f: |"
@@ -132,11 +136,13 @@ if [ -s "$TMP/members" ]; then
 	while IFS= read -r f; do
 		b=${f##*/}
 		grep -Fxq -e "$f" "$TMP/members" && fail "path equals archive member: $f"
-		grep -Fxq -e "$b" "$TMP/memberbase" && ! echo "$f" | grep -qxE 'examples/[a-z0-9_]+/sky/[a-z0-9_]+/sky_(bk|dn|ft|lt|rt|up)\.png' &&
+		grep -Fxq -e "$b" "$TMP/memberbase" && ! echo "$f" | grep -qxE 'examples/([a-z0-9_]+|recipes/own_sky)/sky/[a-z0-9_]+/sky_(bk|dn|ft|lt|rt|up)\.png' &&
 			fail "file name equals archive member name: $f"
-	done < "$TMP/files"
+	done <<-END
+	$(grep -vE '^examples/recipes/new_(texture|sound)/assets/' "$TMP/files")
+	END
 	awk 'length>=12 && !/\/$/' "$TMP/members" > "$TMP/memberlong"
-	xargs -d '\n' grep -nIFf "$TMP/memberlong" < "$TMP/scanfiles" > "$TMP/hits"
+	xargs -d '\n' grep -nIFf "$TMP/memberlong" < "$TMP/scanfiles" | grep -vE '^(docs/sdk/recipes\.md|tools/scan-binaries\.txt):.*(mods|examples/recipes)/(new_texture|new_sound|sound_at_place)/assets/' > "$TMP/hits"
 	[ -s "$TMP/hits" ] && { head -20 "$TMP/hits"; fail "archive member name in content"; }
 fi
 

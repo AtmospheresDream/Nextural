@@ -1,0 +1,6 @@
+format = 1
+id = message_at_door
+title = Message at the Door
+version = 1.0.0
+script = scripts/main.luau
+requires = practice

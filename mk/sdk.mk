@@ -79,3 +79,22 @@ $(SDK_TOOL_WIN32): tests/sdk/check_mod.c mk/sdk.mk $$(SDK_HEADERS) $$(MODS_WIN32
 	$(WIN32_CC) $(CFLAGS_WIN32) $(NXLUAU_INC) $(DATA_INC) -Isrc/mods -Isrc/content -c -o $(@:.exe=.o) $<
 	$(WIN32_CXX) -municode -s -static -Wl,--no-insert-timestamp -o $@ $(@:.exe=.o) \
 		-Wl,--start-group $(filter %.o %.a,$^) $(RUST_WIN32_LDLIBS) -Wl,--end-group
+
+SDK_RECIPES := $(BUILD)/sdk/recipes
+
+.PHONY: test-recipes
+test-recipes: $(NXMAP_TOOL) $(SDK_TOOL)
+	tests/sdk/recipes
+	rm -rf $(SDK_RECIPES)
+	mkdir -p $(dir $(SDK_RECIPES))
+	cp -R examples/recipes $(SDK_RECIPES)
+	@set -e; for plan in $(SDK_RECIPES)/*/maps/map_*/plan.txt; do \
+		map=$${plan%/*}; \
+		$(NXMAP_TOOL) build "$$plan" "$$map"; \
+		result=$$($(NXMAP_TOOL) check "$$map"); \
+		echo "$$result"; \
+		test "$$result" = '[]'; \
+	done
+	$(SDK_TOOL) $(SDK_RECIPES)/*/
+
+TEST_TARGETS += test-recipes

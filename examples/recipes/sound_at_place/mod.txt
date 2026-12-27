@@ -1,0 +1,15 @@
+format = 1
+id = sound_at_place
+title = Sound at the Arch
+version = 1.0.0
+
+[campaign main]
+title = Sound at the Arch
+episode = one
+
+[episode one]
+title = Sound at the Arch
+maps = arch ending
+
+[map arch]
+title = Bell Arch

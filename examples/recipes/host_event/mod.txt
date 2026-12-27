@@ -1,0 +1,6 @@
+format = 1
+id = host_event
+title = A Gift from the Host
+version = 1.0.0
+script = scripts/main.luau
+net = host_authority

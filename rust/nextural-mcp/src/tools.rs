@@ -137,10 +137,22 @@ impl Tools {
             tool(
                 "list_gameplay_keys",
                 "List gameplay values",
-                "Lists the numbers a mod can change in a gamedata/*.gd file: health, damage, speed, drops, skill settings and so on, each with its section, key, type, limits and stock value.",
+                "Lists what a mod can change in gamedata/*.gd files, including weapons, ammunition, pick-ups, movement, monsters and difficulty. Each key has a description, type, limits and stock value.",
                 true,
                 json!({"search": {"type": "string", "maxLength": 80, "description": "Only keys whose section or name holds this text, such as beast or damage."}}),
                 &[],
+            ),
+            tool(
+                "find_asset",
+                "Find a game asset",
+                "Search the stock catalogue by name, measurements, use or description. Returns names to use in plans or mod.txt. Model names are paths. Use list_entities for placement settings.",
+                true,
+                json!({
+                    "query": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Words to look for, such as low door or shotgun."},
+                    "kind": {"type": "string", "enum": nxmap::catalogue::KINDS},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 30, "description": "Default 8."}
+                }),
+                &["query"],
             ),
             tool(
                 "list_entities",
@@ -387,6 +399,29 @@ impl Tools {
                 }),
             },
             "list_gameplay_keys" => told(&keys(words(a, "search"))),
+            "find_asset" => {
+                if words(a, "query").trim().is_empty() {
+                    return Err("Give a name or words to search for.".into());
+                }
+                let found = nxmap::find(words(a, "query"), a.get("kind").and_then(Value::as_str))?;
+                let rows = found
+                    .into_iter()
+                    .take(count(a, "limit", 8) as usize)
+                    .map(|e| {
+                        let mut row = serde_json::Map::new();
+                        row.insert("kind".into(), json!(e.kind));
+                        row.insert("name".into(), json!(e.name));
+                        row.insert("facts".into(), json!(e.facts));
+                        for (key, text) in [("used", e.used), ("what", e.what), ("uses", e.uses)] {
+                            if !text.is_empty() {
+                                row.insert(key.into(), json!(text));
+                            }
+                        }
+                        Value::Object(row)
+                    })
+                    .collect();
+                told(&Value::Array(rows))
+            }
             "list_entities" => told(&self.maps.entities(w, words(a, "search"))?),
             "list_stock_maps" => told(&self.maps.list(w)?),
             "describe_map" => {
@@ -595,6 +630,7 @@ fn keys(search: &str) -> Value {
             json!({
                 "section": k.section,
                 "key": k.key,
+                "about": k.about,
                 "type": k.kind,
                 "min": k.min,
                 "max": k.max,
@@ -608,6 +644,40 @@ fn keys(search: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gameplay_search_includes_the_description() {
+        let result = keys("gun_shotgun.pellets");
+        let row = result.get(0);
+        assert_eq!(row.and_then(|r| r.get("stock")), Some(&json!(13.0)));
+        assert!(
+            row.and_then(|r| r.get("about"))
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.is_empty())
+        );
+    }
+
+    #[test]
+    fn find_asset_works_without_the_game() -> Result<(), String> {
+        let tools = crate::server(crate::Options {
+            work: Some(std::env::temp_dir()),
+            game: None,
+            check: None,
+            host: crate::Host::default(),
+        })?;
+        let ask = |args: Value| {
+            tools
+                .call("find_asset", &args, &AtomicBool::new(false), &|_, _, _| {})
+                .ok_or("missing tool")?
+        };
+        let result = ask(json!({"query":"door5","kind":"sound","limit":1}))?;
+        let rows: Value = serde_json::from_str(&result.text).map_err(|e| e.to_string())?;
+        assert_eq!(rows.as_array().map(Vec::len), Some(1));
+        assert_eq!(rows.pointer("/0/name"), Some(&json!("door5")));
+        assert!(ask(json!({"query":"door","limit":31})).is_err());
+        assert!(ask(json!({"query":"door","kind":"texture"})).is_err());
+        Ok(())
+    }
 
     #[test]
     fn search_and_query_mean_the_same() {

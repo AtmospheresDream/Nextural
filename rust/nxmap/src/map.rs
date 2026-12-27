@@ -467,6 +467,18 @@ pub fn read_map(dir: &Path) -> Result<Map, String> {
     load(&Store::open(dir)?, dir)
 }
 
+pub fn read_zones(dir: &Path) -> Result<Vec<Zone>, String> {
+    let place = Store::open(dir)?;
+    let files = place.files()?;
+    let Some(file) = files.keys().find(|f| f.eq_ignore_ascii_case(ZONES)) else {
+        return Ok(Vec::new());
+    };
+    let data = place.read(file)?;
+    content::accept(&format!("data/map/map_level/{file}"), &data, &[])
+        .map_err(|reason| format!("{}: {reason}", dir.join(file).display()))?;
+    zones(&data)
+}
+
 pub fn read_files(files: &[(&'static str, Vec<u8>)]) -> Result<Map, String> {
     load(&Store::Memory(files), Path::new("map"))
 }

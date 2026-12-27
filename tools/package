@@ -17,6 +17,9 @@ shared() {
     mkdir -p "$to"
     git ls-files -z -- README.md SECURITY.md LICENSE.md THIRD_PARTY_LICENSES.md VERSION docs/sdk docs/spec docs/design examples sdk tools/old ':!examples/outposts' ':!examples/outskirts' |
         xargs -0 cp --parents -t "$to"
+    for plan in "$to"/examples/recipes/*/maps/map_*/plan.txt; do
+        build/dist/linux/nxmap build "$plan" "${plan%/*}" > /dev/null
+    done
     cp build/win32/starter/wsteam.dll "$to/"
     mkdir -p "$to/bin" "$to/nextural/$version"
     cp build/win32/loader/wsteam.dll "$to/nextural/$version/nextural.dll"
@@ -48,7 +51,7 @@ chmod 755 "$work/$linux"/{bin,tools}/*
 find "$work" -exec touch -hd "@$(git log -1 --format=%ct)" {} +
 (cd "$work" && find "$windows" -type f | sort | zip -qX9 "../release/$windows.zip" -@)
 tar -C "$work" --sort=name --owner=0 --group=0 --numeric-owner -c "$linux" | gzip -9n > "$out/$linux.tar.gz"
-for campaign in outposts ember; do
+for campaign in outposts ember horde; do
     archive=nextural-$version-$campaign.zip
     if [[ -f build/$archive ]]; then
         cp -- "build/$archive" "$out/"

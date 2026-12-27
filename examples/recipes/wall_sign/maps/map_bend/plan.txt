@@ -1,0 +1,22 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [128, 0, 608], "angle": 0},
+  "exit": {"at": [128, 0, -960], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "entry", "min": [-128, 0, 0], "max": [1152, 416, 768], "wall": "tile315"},
+    {"name": "turn", "min": [0, 0, -1024], "max": [1280, 480, -128], "wall": "tile336"}
+  ],
+  "corridors": [
+    {"from": "entry", "to": "turn", "across": 896, "width": 320}
+  ],
+  "surfaces": [
+    {"min": [0, 0, -8], "max": [256, 256, 8], "side": "wall", "texture": "way_right", "scale": 256, "spec": "unlit"},
+    {"min": [768, 0, -1032], "max": [1024, 256, -1016], "side": "wall", "texture": "way_left", "scale": 256, "spec": "unlit"}
+  ],
+  "lights": [
+    {"at": [192, 352, 384], "radius": 1400, "lamp": "lightplate1"},
+    {"at": [896, 352, 224], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]},
+    {"at": [896, 416, -608], "radius": 1400, "lamp": "lightplate1"},
+    {"at": [192, 416, -800], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]}
+  ]
+}

@@ -1,0 +1,5 @@
+format = 1
+id = second_chance
+title = One Second Chance
+version = 1.0.0
+script = scripts/main.luau

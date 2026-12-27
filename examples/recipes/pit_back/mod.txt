@@ -1,0 +1,15 @@
+format = 1
+id = pit_back
+title = Back from the Pit
+version = 1.0.0
+
+[campaign main]
+title = Back from the Pit
+episode = one
+
+[episode one]
+title = Back from the Pit
+maps = gap ending
+
+[map gap]
+title = The Gap

@@ -1,0 +1,15 @@
+format = 1
+id = empty_room_door
+title = Empty Room Door
+version = 1.0.0
+
+[campaign main]
+title = Empty Room Door
+episode = one
+
+[episode one]
+title = Empty Room Door
+maps = vault ending
+
+[map vault]
+title = The Vault

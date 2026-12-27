@@ -1,0 +1,26 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [0, 0, 640], "angle": 0},
+  "exit": {"at": [0, 0, -1792], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "hall", "min": [-768, 0, -1024], "max": [768, 512, 832]},
+    {"name": "vault", "min": [-384, 0, -1856], "max": [384, 384, -1088]}
+  ],
+  "doors": [
+    {"from": "hall", "to": "vault", "kind": "destpathvator_trig", "tag": 7, "seconds": 1}
+  ],
+  "lights": [
+    {"at": [0, 448, 320], "lamp": "lightplate1"},
+    {"at": [0, 448, -704], "lamp": "lightplate1"},
+    {"at": [0, 320, -1472], "lamp": "lightile03", "color": [1, 0.7, 0.3]}
+  ],
+  "actors": [
+    {"kind": "gun_shotgun", "at": [0, 0, 448]},
+    {"kind": "ammo_shell", "at": [0, 0, 256]},
+    {"kind": "beast_brute", "at": [-416, 0, -704], "angle": 180, "sends": 6},
+    {"kind": "beast_brute", "at": [416, 0, -704], "angle": 180, "sends": 6},
+    {"kind": "toastcounter", "at": [0, 0, -512], "tag": 6, "sends": 7},
+    {"kind": "armor_high", "at": [0, 0, -1408]},
+    {"kind": "gun_launcher", "at": [192, 0, -1408]}
+  ]
+}

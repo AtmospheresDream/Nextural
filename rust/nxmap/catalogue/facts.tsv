@@ -1,0 +1,1130 @@
+model	mesh_beast/bigeye	262.3 x 268.6 x 263.3 units, skin bigeye, orange and brown	
+model	mesh_beast/bigeyelens	98.0 x 98.0 x 20.3 units, skin bigeyelens, black	
+model	mesh_beast/bigeyemap	256.0 x 256.0 x 235.6 units, skin bigeyemap, black	
+model	mesh_beast/bigeyepain	262.3 x 268.6 x 263.3 units, skin bigeye, orange and red	
+model	mesh_beast/biginsect/biginsect	417.7 x 208.8 x 366.1 units, 201 frames, skin biginsect, purple and pink	
+model	mesh_beast/bloop/bloop	361.4 x 300.8 x 332.7 units, 101 frames, skin bloop_skin, grey and brown	
+model	mesh_beast/bloop_electric/bloop_electric	77.1 x 0.0 x 61.9 units, skin bloop_electric, black and blue	
+model	mesh_beast/brainprime/brainprime	899.9 x 632.4 x 523.7 units, 201 frames, skin brainprime, green and black	
+model	mesh_beast/brainsucker/brainsucker	195.0 x 307.6 x 321.7 units, 201 frames, skin brainsucker, green	
+model	mesh_beast/brainsuckerboss/brainsuckerboss	234.1 x 369.1 x 318.8 units, skin brainsuckerboss, green	
+model	mesh_beast/brute20_gun	19.5 x 60.2 x 105.2 units, skin unknown	
+model	mesh_beast/brute20_launch	35.1 x 36.3 x 86.2 units, skin brute20_launch, grey and black	
+model	mesh_beast/brute20_shot	27.3 x 49.3 x 133.2 units, skin brute20_shot, grey and black	
+model	mesh_beast/bruteflame/bruteflame	116.0 x 183.5 x 73.7 units, 101 frames, skin bruteflame, grey and red	
+model	mesh_beast/brutex/brutex	116.0 x 183.5 x 73.7 units, 101 frames, skin brutex, brown and grey	
+model	mesh_beast/bule/frame0	171.0 x 196.8 x 213.1 units, skin unknown	
+model	mesh_beast/bule/frame1	164.4 x 193.7 x 214.5 units, skin unknown	
+model	mesh_beast/bule/frame2	168.5 x 190.4 x 213.1 units, skin unknown	
+model	mesh_beast/bule/frame3	165.1 x 177.9 x 213.4 units, skin unknown	
+model	mesh_beast/bule/frame4	162.5 x 182.9 x 213.3 units, skin unknown	
+model	mesh_beast/bule/frame5	160.1 x 189.5 x 210.2 units, skin unknown	
+model	mesh_beast/bule/frame6	158.3 x 175.0 x 208.6 units, skin unknown	
+model	mesh_beast/bule/frame7	183.2 x 171.4 x 207.0 units, skin unknown	
+model	mesh_beast/bule/frame8	171.0 x 196.8 x 213.1 units, skin unknown	
+model	mesh_beast/ceilturret/ceilturret	96.0 x 61.8 x 104.3 units, 101 frames, skin ceilturret, grey	
+model	mesh_beast/ceilturret_dest/ceilturret_dest	81.6 x 36.7 x 70.7 units, skin ceilturret_dest, grey and black	
+model	mesh_beast/chatter/chatter	151.8 x 146.0 x 142.9 units, 31 frames, skin chatter, red and brown	
+model	mesh_beast/creep/creep	223.6 x 227.3 x 226.0 units, 101 frames, skin creep, green	
+model	mesh_beast/deepmine/deepmine	206.4 x 206.4 x 206.4 units, skin deepmine, grey and black	
+model	mesh_beast/devilbat/devilbat	100.7 x 124.2 x 92.5 units, 101 frames, skin devilbat, red and pink	
+model	mesh_beast/dino/dino	101.8 x 205.6 x 309.4 units, 201 frames, skin dino, yellow	
+model	mesh_beast/dinoalt/dinoalt	109.5 x 206.8 x 317.2 units, 201 frames, skin dinoalt, blue	
+model	mesh_beast/eye	89.1 x 83.9 x 80.1 units, 101 frames, skin eye_skin, purple and white	
+model	mesh_beast/fembrute/fembrute	53.5 x 181.5 x 88.6 units, 101 frames, skin fembrute, brown and grey	
+model	mesh_beast/femflame/femflame	53.5 x 181.5 x 88.6 units, 101 frames, skin femflame, grey and red	
+model	mesh_beast/femhoming/femhoming	53.5 x 181.5 x 88.6 units, 101 frames, skin femhoming, purple and grey	
+model	mesh_beast/femlaunch/femlaunch	49.7 x 181.5 x 87.0 units, 101 frames, skin femlaunch, grey and brown	
+model	mesh_beast/femmach/femmach	53.5 x 181.5 x 88.6 units, 101 frames, skin femmach, grey and blue	
+model	mesh_beast/femrocket/femrocket	53.5 x 181.5 x 88.6 units, 101 frames, skin femrocket, green and grey	
+model	mesh_beast/femshotbrute/femshotbrute	59.1 x 181.5 x 99.3 units, 101 frames, skin femshotbrute, grey and blue	
+model	mesh_beast/fishy/fishy	119.6 x 105.9 x 141.6 units, 101 frames, skin fishy, grey and brown	
+model	mesh_beast/flamebot/flamebot	113.1 x 107.4 x 117.1 units, 101 frames, skin flamebot, brown and grey	
+model	mesh_beast/floater/floater	299.9 x 259.1 x 267.8 units, 201 frames, skin floater, blue and cyan	
+model	mesh_beast/frogboss/frogboss	383.3 x 417.4 x 331.4 units, 101 frames, skin frogboss, green	
+model	mesh_beast/globule	171.0 x 196.8 x 213.1 units, skin globule, brown and red	
+model	mesh_beast/greenbrute/greenbrute	125.6 x 197.5 x 94.5 units, 101 frames, skin greenbrute, grey and green	
+model	mesh_beast/gunbot/gunbot	113.1 x 107.4 x 117.1 units, 101 frames, skin gunbot, grey	
+model	mesh_beast/hollow/hollow	70.0 x 169.5 x 44.8 units, 201 frames, skin hollow, grey and black	
+model	mesh_beast/hunter/hunter	350.5 x 554.3 x 286.3 units, 201 frames, skin hunter, grey and brown	
+model	mesh_beast/hunter_gun/hunter_gun	173.7 x 91.9 x 109.6 units, skin hunter_gun, grey and brown	
+model	mesh_beast/insect/insect	208.9 x 104.4 x 183.1 units, 201 frames, skin insect, blue and grey	
+model	mesh_beast/invader/invader	224.4 x 170.5 x 148.6 units, 101 frames, skin invader, green and grey	
+model	mesh_beast/jelly/jelly	138.4 x 343.3 x 137.9 units, 101 frames, skin jelly, purple and grey	
+model	mesh_beast/jumpbrute/jumpbrute	116.0 x 183.5 x 73.7 units, 201 frames, skin jumpbrute, red and grey	
+model	mesh_beast/jumpbrutex/jumpbrutex	191.2 x 183.5 x 43.0 units, 201 frames, skin jumpbrutex, grey and black	
+model	mesh_beast/jumpflame/jumpflame	191.2 x 183.5 x 222.9 units, skin jumpflame, grey and red	
+model	mesh_beast/jumpmachbrute/jumpmachbrute	116.0 x 183.5 x 73.7 units, 201 frames, skin jumpmachbrute, blue and grey	
+model	mesh_beast/launchbot/launchbot	113.1 x 117.5 x 109.4 units, 101 frames, skin launchbot, grey and blue	
+model	mesh_beast/launchbrute/launchbrute	117.3 x 178.3 x 64.8 units, 101 frames, skin launchbrute, grey and brown	
+model	mesh_beast/launchbrutex/launchbrutex	111.1 x 165.9 x 176.1 units, skin launchbrutex, grey and green	
+model	mesh_beast/megabloop/megabloop	735.6 x 445.1 x 479.2 units, 101 frames, skin megabloop, grey and black	
+model	mesh_beast/minibloop/minibloop	127.7 x 162.5 x 192.1 units, 101 frames, skin minibloop, grey and brown	
+model	mesh_beast/minigunbrute/minigunbrute	116.3 x 183.5 x 103.6 units, 101 frames, skin minigunbrute, blue and grey	
+model	mesh_beast/monsthand/monsthand	145.4 x 94.2 x 203.4 units, 101 frames, skin monsthand, brown and red	
+model	mesh_beast/monsthandleft/monsthandleft	145.4 x 94.2 x 203.4 units, 101 frames, skin monsthand, brown and red	
+model	mesh_beast/orbbot/orbbot	64.0 x 63.0 x 64.0 units, 11 frames, skin orbbot, grey and brown	
+model	mesh_beast/orbbotx/orbbotx	64.0 x 71.7 x 64.0 units, 15 frames, skin orbbotx, blue and grey	
+model	mesh_beast/plasmbot/plasmbot	113.1 x 107.4 x 117.1 units, 101 frames, skin plasmbot, grey and blue	
+model	mesh_beast/rocketbeast/rocketbeast	166.1 x 188.1 x 146.2 units, 201 frames, skin rocketbeast, green and grey	
+model	mesh_beast/rocketbeastalt/rocketbeastalt	166.1 x 188.1 x 146.2 units, 201 frames, skin rocketbeastalt, red and grey	
+model	mesh_beast/rocketbot/rocketbot	113.1 x 126.2 x 134.7 units, 101 frames, skin rocketbot, red and grey	
+model	mesh_beast/rocketslug/rocketslug	359.2 x 280.3 x 452.4 units, 101 frames, skin rocketslug, red and brown	
+model	mesh_beast/rocketslug_alt/rocketslug_alt	359.2 x 280.3 x 432.1 units, 101 frames, skin rocketslug_alt, blue and grey	
+model	mesh_beast/sawbot/sawbot	121.0 x 136.7 x 128.0 units, 101 frames, skin sawbot, grey and blue	
+model	mesh_beast/shotbrute/shotbrute	118.4 x 178.3 x 70.6 units, 101 frames, skin shotbrute, grey and black	
+model	mesh_beast/shotbrutex/shotbrutex	111.1 x 165.9 x 176.1 units, skin shotbrutex, blue and grey	
+model	mesh_beast/skull/skull	88.6 x 129.8 x 120.8 units, skin skull, grey	
+model	mesh_beast/smalleye	131.2 x 134.3 x 131.6 units, skin smalleye, orange and white	
+model	mesh_beast/smalleyelens	98.0 x 98.0 x 20.3 units, skin smalleyelens, black	
+model	mesh_beast/smalleyemap	256.0 x 256.0 x 235.6 units, skin smalleyemap, black	
+model	mesh_beast/smalleyepain	262.3 x 268.6 x 263.3 units, skin smalleye, orange and red	
+model	mesh_beast/spider/spider	188.4 x 141.4 x 214.0 units, 101 frames, skin spider, black and grey	
+model	mesh_beast/spikemine/spikemine	281.6 x 293.3 x 255.2 units, 101 frames, skin spikemine, grey and black	
+model	mesh_beast/turret/turret	96.0 x 61.8 x 104.3 units, 101 frames, skin turret, grey	
+model	mesh_beast/turret_dest/turret_dest	81.6 x 36.7 x 70.7 units, skin turret_dest, grey and black	
+model	mesh_beast/uncyb8/uncyb8	107.8 x 163.1 x 84.2 units, 201 frames, skin uncyb8, grey and blue	
+model	mesh_beast/wasp/wasp	104.9 x 70.2 x 79.0 units, 101 frames, skin wasp, brown and black	
+model	mesh_beast/waspbrute/waspbrute	155.8 x 180.1 x 70.8 units, 101 frames, skin waspbrute, grey and green	
+model	mesh_beast/waspnest/waspnest	194.2 x 238.9 x 215.8 units, skin waspnest, brown and black	
+model	mesh_beast/waterbeast/waterbeast	164.0 x 187.5 x 175.4 units, 101 frames, skin waterbeast, blue	
+model	mesh_bull/bruterocket	106.6 x 106.6 x 109.2 units, skin bruterocket, grey	
+model	mesh_bull/bruterocketb	33.9 x 36.5 x 109.2 units, skin bruterocket, grey	
+model	mesh_bull/bruterocketc	106.6 x 106.6 x 109.2 units, skin bruterocket, grey	
+model	mesh_bull/bugbomb	28.9 x 28.9 x 28.9 units, skin bugbomb, yellow	
+model	mesh_bull/creepspore	84.8 x 86.8 x 89.5 units, skin creepspore, green	
+model	mesh_bull/dumpling	117.2 x 127.3 x 128.3 units, skin dumpling, green	
+model	mesh_bull/dumpling3	57.7 x 57.7 x 57.7 units, skin dumpling, green	
+model	mesh_bull/fleshbomb	52.6 x 48.1 x 53.5 units, skin fleshbomb, purple and green	
+model	mesh_bull/floaterbull	61.2 x 58.7 x 62.3 units, skin floaterbull, red	
+model	mesh_bull/grenade	27.2 x 27.2 x 38.9 units, skin grenade, red and grey	
+model	mesh_bull/grocket	37.2 x 37.3 x 86.3 units, skin grocket, grey and black	
+model	mesh_bull/handbomb	28.9 x 28.9 x 28.9 units, skin handbomb, yellow	
+model	mesh_bull/hrocket	74.0 x 64.5 x 92.8 units, skin hrocket, brown and black	
+model	mesh_bull/insectbomb	50.2 x 56.8 x 53.7 units, skin insectbomb, brown and yellow	
+model	mesh_bull/insectbombsmall	28.8 x 32.6 x 30.8 units, skin insectbombsmall, brown and yellow	
+model	mesh_bull/mortar	46.1 x 46.1 x 90.4 units, skin mortar, grey and red	
+model	mesh_bull/primeball	128.0 x 128.0 x 128.0 units, skin primeball, yellow and cyan	
+model	mesh_bull/primeballalt	114.5 x 128.0 x 108.9 units, skin primeballalt, cyan and yellow	
+model	mesh_bull/primeballsmall	64.0 x 64.0 x 64.0 units, skin primeballsmall, cyan and white	
+model	mesh_bull/purp	64.0 x 64.0 x 64.0 units, skin unknown	
+model	mesh_bull/remotebomb	68.2 x 29.2 x 39.3 units, skin remotebomb, red and grey	
+model	mesh_bull/rocket	42.9 x 42.9 x 65.2 units, skin rocket_skin, grey and red	
+model	mesh_bull/shell	12.0 x 10.4 x 24.0 units, skin shell, red and orange	
+model	mesh_bull/shield	252.4 x 252.4 x 47.8 units, skin shield, grey and white	
+model	mesh_bull/suckbomb	61.2 x 64.8 x 64.0 units, skin suckbomb, purple	
+model	mesh_bull/toolthrow	22.8 x 26.2 x 78.9 units, skin toolthrow, grey and black	
+model	mesh_debris/bloopgib0	32.4 x 33.4 x 36.0 units, skin bloopgib0, grey and brown	
+model	mesh_debris/bloopgib1	36.8 x 36.8 x 124.4 units, skin bloopgib0, black and grey	
+model	mesh_debris/bloopgib2	36.4 x 38.3 x 42.0 units, skin bloopgib0, black and grey	
+model	mesh_debris/bloopgib3	19.3 x 19.3 x 104.8 units, skin bloopgib0, black and grey	
+model	mesh_debris/bloopgib4	17.0 x 17.0 x 65.2 units, skin bloopgib0, grey and black	
+model	mesh_debris/botgib0	53.6 x 12.5 x 48.3 units, skin botgibx, grey and black	
+model	mesh_debris/botgib1	64.0 x 30.6 x 58.6 units, skin botgibx, grey and black	
+model	mesh_debris/botgib2	41.1 x 25.2 x 76.6 units, skin botgibx, grey and black	
+model	mesh_debris/botgib3	38.8 x 40.8 x 55.4 units, skin botgibx, grey	
+model	mesh_debris/botgib4	66.2 x 23.7 x 63.1 units, skin botgibx, grey and black	
+model	mesh_debris/botgib5	54.7 x 31.1 x 64.3 units, skin botgibx, grey and black	
+model	mesh_debris/botgib6	38.5 x 24.8 x 42.8 units, skin botgibx, grey and black	
+model	mesh_debris/botgib7	53.1 x 25.8 x 64.8 units, skin botgibx, grey and black	
+model	mesh_debris/botgib8	62.2 x 37.0 x 46.6 units, skin botgibx, grey and black	
+model	mesh_debris/botgibx	133.2 x 48.2 x 162.4 units, skin botgibx, grey and black	
+model	mesh_debris/braingib0	102.4 x 67.4 x 177.2 units, skin braingib0, green and black	
+model	mesh_debris/braingib1	152.8 x 52.4 x 130.4 units, skin braingib0, green and pink	
+model	mesh_debris/braingib2	108.6 x 62.1 x 134.0 units, skin braingib0, green	
+model	mesh_debris/braingib3	110.9 x 81.6 x 134.0 units, skin braingib0, green	
+model	mesh_debris/gib	73.3 x 61.0 x 80.8 units, skin gib_skin, grey	
+model	mesh_debris/gib0	43.8 x 35.4 x 77.9 units, skin gib_skin, grey	
+model	mesh_debris/gib1	73.2 x 33.3 x 78.0 units, skin gib_skin, grey	
+model	mesh_debris/gib2	46.1 x 50.2 x 95.4 units, skin gib_skin, grey	
+model	mesh_debris/gib3	88.8 x 44.7 x 90.0 units, skin gib_skin, grey	
+model	mesh_debris/gib4	72.8 x 43.5 x 68.2 units, skin gib_skin, grey	
+model	mesh_debris/gib5	45.4 x 36.4 x 95.9 units, skin gib_skin, grey	
+model	mesh_debris/gib6	89.7 x 58.8 x 72.8 units, skin gib_skin, grey	
+model	mesh_debris/gib7	61.0 x 21.0 x 62.6 units, skin gib_skin, grey	
+model	mesh_debris/gib8	46.1 x 45.3 x 71.1 units, skin gib_skin, grey	
+model	mesh_debris/gibman	97.8 x 176.6 x 36.8 units, skin gibman_skin, purple and pink	
+model	mesh_debris/gibx	73.2 x 33.3 x 78.0 units, skin gibx, purple	
+model	mesh_debris/insectgib	73.2 x 33.3 x 78.0 units, skin insectgib, green and black	
+model	mesh_debris/meat	73.3 x 61.0 x 80.8 units, skin meat, red and brown	
+model	mesh_debris/plank	128.9 x 41.3 x 13.4 units, skin plank_skin, brown	
+model	mesh_debris/pumpkin	58.7 x 57.3 x 58.5 units, skin pumpkin, brown and orange	
+model	mesh_debris/sawbotgib0	22.4 x 14.1 x 81.5 units, skin sawbotgib0, grey and black	
+model	mesh_debris/sawbotgib1	43.8 x 20.8 x 79.3 units, skin sawbotgib0, grey and black	
+model	mesh_debris/sawbotgib2	20.3 x 15.5 x 54.9 units, skin sawbotgib0, grey and black	
+model	mesh_debris/sawbotgib3	11.1 x 12.0 x 31.3 units, skin sawbotgib0, black and grey	
+model	mesh_debris/scrap	73.3 x 61.0 x 80.8 units, skin scrap_skin, grey	
+model	mesh_debris/slate0	32.0 x 32.0 x 32.0 units, skin slate0, grey	
+model	mesh_debris/slate1	66.8 x 33.4 x 47.5 units, skin slate0, grey	
+model	mesh_debris/slate2	66.8 x 33.4 x 48.1 units, skin slate0, grey	
+model	mesh_debris/slate3	66.8 x 36.7 x 47.5 units, skin slate0, grey	
+model	mesh_debris/slate4	66.8 x 33.4 x 47.5 units, skin slate0, grey	
+model	mesh_debris/slate5	68.2 x 33.4 x 75.0 units, skin slate0, grey	
+model	mesh_debris/trashgib1	64.0 x 30.6 x 58.6 units, skin trashgib1, black and grey	
+model	mesh_deco/ball	24.0 x 24.0 x 24.0 units, skin ball, purple and white	
+model	mesh_deco/barglass	24.0 x 27.8 x 20.8 units, skin barglass, blue	
+model	mesh_deco/barrel	96.0 x 128.0 x 96.0 units, skin barrel, brown and orange	
+model	mesh_deco/barstool	64.0 x 123.8 x 64.0 units, skin barstool, grey and red	
+model	mesh_deco/basketball	64.0 x 64.0 x 64.0 units, skin basketball, orange and brown	
+model	mesh_deco/beachball	128.0 x 128.0 x 128.0 units, skin beachball, red and grey	
+model	mesh_deco/cadaver	94.4 x 33.9 x 177.6 units, skin cadaver, grey	
+model	mesh_deco/ceillamp	77.7 x 26.2 x 67.3 units, skin ceillamp, grey and black	
+model	mesh_deco/coil	112.0 x 161.1 x 97.0 units, skin coil, black and grey	
+model	mesh_deco/coiltop	56.0 x 78.6 x 0.0 units, skin coiltop, black and blue	
+model	mesh_deco/crate	98.2 x 98.7 x 98.2 units, skin crate, grey and black	
+model	mesh_deco/crate_old	96.0 x 96.0 x 96.0 units, skin crate_old, grey	
+model	mesh_deco/dcam	49.1 x 63.1 x 75.9 units, 21 frames, skin dcam, grey and black	
+model	mesh_deco/dcam_hold	49.1 x 37.1 x 49.1 units, skin dcam, black and grey	
+model	mesh_deco/decocam	40.5 x 63.1 x 71.2 units, skin decocam, grey	
+model	mesh_deco/dmonitor	128.0 x 96.0 x 64.0 units, skin dmonitor, grey and black	
+model	mesh_deco/explobarrel	90.2 x 131.4 x 90.2 units, skin explobarrel, brown and grey	
+model	mesh_deco/explocrate	96.0 x 96.0 x 96.0 units, skin explocrate, grey and black	
+model	mesh_deco/extingusher	79.6 x 124.2 x 50.3 units, skin extingusher, black and red	
+model	mesh_deco/firebarrel	97.4 x 131.7 x 97.4 units, skin firebarrel, brown and black	
+model	mesh_deco/fish	17.8 x 34.1 x 63.7 units, skin fish, brown and orange	
+model	mesh_deco/generator	413.9 x 767.2 x 413.9 units, skin generator, grey	
+model	mesh_deco/genlaser	180.5 x 705.6 x 180.5 units, skin unknown	
+model	mesh_deco/hardcrate	96.0 x 96.0 x 96.0 units, skin hardcrate, grey and black	
+model	mesh_deco/hardcrate_old	96.0 x 96.0 x 96.0 units, skin hardcrate, grey and black	
+model	mesh_deco/hollowoil	97.4 x 131.0 x 97.4 units, skin hollowoil, grey	
+model	mesh_deco/icecube	86.8 x 87.7 x 86.8 units, skin icecube, blue	
+model	mesh_deco/jar	51.9 x 63.5 x 51.9 units, skin jar, grey and white	
+model	mesh_deco/jumpbarrel	90.2 x 131.4 x 90.2 units, skin jumpbarrel, brown and grey	
+model	mesh_deco/jumpblob	90.0 x 90.0 x 90.0 units, skin jumpblob, purple and pink	
+model	mesh_deco/ladder	128.0 x 256.0 x 16.0 units, skin unknown	
+model	mesh_deco/minicomp	80.0 x 48.0 x 89.0 units, skin minicomp, grey	
+model	mesh_deco/monitor_screen	112.0 x 80.0 x 0.0 units, skin unknown	
+model	mesh_deco/moviecam	79.9 x 250.1 x 148.3 units, skin moviecam, black	
+model	mesh_deco/officebin	48.0 x 68.8 x 48.0 units, skin officebin, brown and grey	
+model	mesh_deco/officechair	90.4 x 160.7 x 94.1 units, skin officechair, blue and grey	
+model	mesh_deco/oil	96.0 x 128.0 x 96.0 units, skin oil, grey	
+model	mesh_deco/palm	302.1 x 604.6 x 306.3 units, skin palm, brown and green	
+model	mesh_deco/pickledbrain	64.9 x 73.9 x 60.1 units, skin pickledbrain, green and blue	
+model	mesh_deco/plant	206.2 x 67.9 x 198.9 units, 31 frames, skin plant, green	
+model	mesh_deco/post	65.7 x 169.4 x 56.9 units, skin post, brown and black	
+model	mesh_deco/roadblock	118.1 x 141.4 x 84.5 units, skin roadblock, grey and black	
+model	mesh_deco/skulltorch	118.7 x 70.5 x 62.6 units, skin skulltorch, black and grey	
+model	mesh_deco/smallpalm_body	24.8 x 218.8 x 24.8 units, skin palm, brown and green	
+model	mesh_deco/smallpalm_top	267.5 x 179.5 x 267.5 units, skin palm, green	
+model	mesh_deco/soccer	68.3 x 67.6 x 68.7 units, skin soccer, white and black	
+model	mesh_deco/standtorch	78.2 x 164.0 x 84.7 units, skin standtorch, black and grey	
+model	mesh_deco/statue	195.1 x 308.0 x 300.5 units, skin statue, grey and black	
+model	mesh_deco/table	150.3 x 82.7 x 264.9 units, skin table, grey	
+model	mesh_deco/tallpalm_body	54.6 x 541.3 x 54.6 units, skin palm, brown and green	
+model	mesh_deco/tallpalm_top	267.5 x 179.5 x 267.5 units, skin palm, green	
+model	mesh_deco/toilet	68.0 x 74.0 x 87.0 units, skin toilet, black	
+model	mesh_deco/torchmesh	32.0 x 32.0 x 32.0 units, skin torchmesh, black	
+model	mesh_deco/trashbag	99.0 x 102.2 x 96.5 units, skin trashbag, black and grey	
+model	mesh_deco/trashcan	57.7 x 94.6 x 57.7 units, skin trashcan, grey and brown	
+model	mesh_deco/trashcrate	98.2 x 98.7 x 98.2 units, skin trashcrate, black and brown	
+model	mesh_deco/vent	128.0 x 128.0 x 16.0 units, skin vent, grey	
+model	mesh_deco/ventopen	128.0 x 128.0 x 16.0 units, skin vent, grey	
+model	mesh_deco/ventopenb	128.0 x 128.0 x 16.0 units, skin vent, grey	
+model	mesh_door/button	40.0 x 48.0 x 16.3 units, 11 frames, skin button, grey and black	
+model	mesh_door/elnode	251.7 x 250.2 x 218.0 units, skin elnode, blue and grey	
+model	mesh_door/exitbutton	64.0 x 64.0 x 32.1 units, 11 frames, skin exitbutton, black and orange	
+model	mesh_door/exitdoor	198.7 x 256.0 x 99.5 units, 11 frames, skin exitdoor, grey and brown	
+model	mesh_door/fnswitch	41.5 x 63.7 x 18.7 units, 11 frames, skin fnswitch, grey	
+model	mesh_door/glassdoor	256.0 x 256.0 x 16.0 units, 11 frames, skin glassdoor_skin, pink and grey	
+model	mesh_door/heavyball	160.0 x 160.0 x 160.0 units, skin heavyball, blue	
+model	mesh_door/hexdoor	525.2 x 454.9 x 50.8 units, 21 frames, skin hexdoor, pink and grey	
+model	mesh_door/keycard	48.0 x 68.8 x 14.7 units, skin keycard, grey and black	
+model	mesh_door/keycolor	373.2 x 202.0 x 89.3 units, skin keycolor, grey and white	
+model	mesh_door/keydoor	384.0 x 256.0 x 82.3 units, 11 frames, skin keydoor, grey	
+model	mesh_door/knob	32.0 x 71.6 x 38.8 units, 11 frames, skin knob, grey	
+model	mesh_door/liftcall	48.0 x 64.0 x 22.5 units, 11 frames, skin liftcall, grey and blue	
+model	mesh_door/liftcon	48.0 x 64.0 x 20.5 units, 11 frames, skin liftcon, grey and blue	
+model	mesh_door/meddoor	255.2 x 255.2 x 32.0 units, 11 frames, skin meddoor, grey and blue	
+model	mesh_door/nodebloop	270.6 x 255.3 x 275.1 units, skin unknown	
+model	mesh_door/numpad	48.0 x 64.0 x 17.2 units, 11 frames, skin numpad, grey and blue	
+model	mesh_door/pipeswitch	47.4 x 47.4 x 33.7 units, 11 frames, skin pipeswitch, grey	
+model	mesh_door/sbtn1	64.0 x 64.0 x 36.6 units, skin sbtn1, grey and blue	
+model	mesh_door/sbtn2	64.0 x 64.0 x 36.6 units, skin sbtn2, grey and red	
+model	mesh_door/sbtn3	64.0 x 64.0 x 21.8 units, skin sbtn3, grey and black	
+model	mesh_door/slimdoor	128.0 x 256.0 x 37.3 units, 11 frames, skin slimdoor, grey	
+model	mesh_door/switch	48.0 x 48.0 x 28.8 units, 101 frames, skin switch_off, grey and black	
+model	mesh_door/switch5	48.0 x 66.3 x 14.3 units, 101 frames, skin switch5_off, red	
+model	mesh_door/targetball	102.4 x 102.4 x 102.4 units, skin targetball, green and black	
+model	mesh_door/targetball_old	64.0 x 64.0 x 64.0 units, skin targetball_old, red and white	
+model	mesh_door/techdoor	255.2 x 270.0 x 35.4 units, 11 frames, skin techdoor, grey	
+model	mesh_door/thickdoor	310.4 x 256.9 x 60.6 units, 11 frames, skin thickdoor, grey	
+model	mesh_door/thindoor	128.0 x 256.0 x 37.3 units, 11 frames, skin thindoor, grey	
+model	mesh_door/tridoor	275.8 x 276.4 x 60.6 units, 11 frames, skin tridoor, grey	
+model	mesh_door/trigball	101.0 x 101.0 x 101.0 units, skin trigball, grey	
+model	mesh_door/trigballx	126.8 x 96.0 x 126.8 units, skin trigballx, black and green	
+model	mesh_door/twindoor	257.5 x 255.2 x 32.0 units, 11 frames, skin twindoor, grey and brown	
+model	mesh_door/wallcrack	189.6 x 218.9 x 0.0 units, skin wallcrack, black	
+model	mesh_door/wallswitch	40.0 x 48.0 x 21.2 units, 11 frames, skin wallswitch, grey and black	
+model	mesh_door/wgen	107.6 x 191.3 x 45.1 units, skin wgen, grey	
+model	mesh_door/wgenfx	76.8 x 67.4 x 18.0 units, skin wgenfx, grey and white	
+model	mesh_door/wgentrashed	107.6 x 191.3 x 47.9 units, skin wgentrashed, grey and black	
+model	mesh_door/widedoor	384.0 x 256.0 x 32.0 units, 11 frames, skin widedoor, grey	
+model	mesh_door/xgen	208.0 x 577.2 x 208.0 units, skin xgen, grey	
+model	mesh_door/xgenfx	130.6 x 512.0 x 130.6 units, skin xgenfx, grey and white	
+model	mesh_door/xgentrashed	208.0 x 577.2 x 208.0 units, skin xgentrashed, grey and black	
+model	mesh_hud/bloop3	149.7 x 120.3 x 156.1 units, 101 frames, skin bloop3, brown and grey	
+model	mesh_hud/bloopadd	63.3 x 101.6 x 88.1 units, skin unknown	
+model	mesh_hud/bloopgunfx	36.0 x 33.2 x 0.0 units, skin bloopgunfx, black and blue	
+model	mesh_hud/bombarm	55.3 x 63.2 x 177.3 units, 201 frames, skin unknown	
+model	mesh_hud/detonator	63.1 x 82.6 x 161.7 units, 101 frames, skin unknown	
+model	mesh_hud/endarm	78.3 x 59.7 x 52.0 units, 61 frames, skin endarm, brown and orange	
+model	mesh_hud/firstaid	90.7 x 82.8 x 77.1 units, 101 frames, skin firstaid, green	
+model	mesh_hud/flamegun	52.7 x 65.1 x 198.8 units, 101 frames, skin flamegun, grey and black	
+model	mesh_hud/grenadearm	173.4 x 73.3 x 125.0 units, skin unknown	
+model	mesh_hud/kgst	32.6 x 57.6 x 132.1 units, 201 frames, skin kgst, grey and black	
+model	mesh_hud/kick	27.7 x 38.4 x 100.3 units, 36 frames, skin kick, brown and black	
+model	mesh_hud/launcher	201.1 x 122.7 x 243.6 units, 301 frames, skin launcher, grey	
+model	mesh_hud/multarm	55.3 x 63.2 x 177.3 units, 201 frames, skin multarm, brown and orange	
+model	mesh_hud/multitoolhand	43.5 x 164.6 x 13.2 units, skin multitoolhand, grey and black	
+model	mesh_hud/pipe	45.5 x 125.4 x 134.8 units, 101 frames, skin unknown	
+model	mesh_hud/pistolarm	55.3 x 63.2 x 177.3 units, 301 frames, skin unknown	
+model	mesh_hud/pistolhand	66.5 x 98.8 x 97.4 units, skin pistolhand, grey and black	
+model	mesh_hud/pistolhand3	66.5 x 98.8 x 97.4 units, skin pistolhand3, black	
+model	mesh_hud/plasmapipe	28.6 x 19.0 x 39.6 units, skin unknown	
+model	mesh_hud/railarm	69.3 x 29.1 x 76.9 units, skin unknown	
+model	mesh_hud/railgunalt	82.4 x 75.8 x 176.1 units, 101 frames, skin railgunalt, black and grey	
+model	mesh_hud/railgunx	90.5 x 74.6 x 172.2 units, 101 frames, skin railgunx_skin, grey and black	
+model	mesh_hud/remotebombhand	79.4 x 33.9 x 45.8 units, skin remotebombhand, red and grey	
+model	mesh_hud/remotehand	28.7 x 96.4 x 47.3 units, skin remotehand, cyan and grey	
+model	mesh_hud/rlaunch	71.8 x 57.6 x 141.5 units, 101 frames, skin rlaunch, grey and brown	
+model	mesh_hud/screenmesh	3.1 x 2.3 x 0.0 units, skin unknown	
+model	mesh_hud/shotgun	36.3 x 49.3 x 171.7 units, skin unknown	
+model	mesh_hud/shotgunarm	22.4 x 31.0 x 81.9 units, skin unknown	
+model	mesh_hud/subarm	85.0 x 35.0 x 54.0 units, skin unknown	
+model	mesh_hud/subgun	61.3 x 79.6 x 91.6 units, 101 frames, skin subgun, grey and black	
+model	mesh_hud/subscope	8.2 x 8.2 x 1.0 units, skin subscope, blue and purple	
+model	mesh_hud/triparm	55.3 x 63.2 x 177.3 units, 201 frames, skin unknown	
+model	mesh_hud/tripminehand	90.0 x 45.0 x 28.5 units, skin tripminehand, cyan and grey	
+model	mesh_item/ammo_bloop	64.0 x 50.8 x 32.0 units, skin ammo_bloop, blue and grey	
+model	mesh_item/ammo_box	96.0 x 64.0 x 64.0 units, skin ammo_box, grey and black	
+model	mesh_item/ammo_flame	24.0 x 45.4 x 24.0 units, skin ammo_flame, brown and orange	
+model	mesh_item/ammo_grenade	88.0 x 42.3 x 91.2 units, skin ammo_grenade, grey	
+model	mesh_item/ammo_grenade3	47.6 x 31.6 x 41.2 units, skin ammo_grenade3, grey	
+model	mesh_item/ammo_grenadebox	101.3 x 109.1 x 68.5 units, skin ammo_grenadebox, grey	
+model	mesh_item/ammo_mach	24.0 x 32.0 x 48.0 units, skin ammo_mach, green	
+model	mesh_item/ammo_machgun	53.3 x 51.2 x 46.1 units, skin ammo_machgun, grey and red	
+model	mesh_item/ammo_pistol	34.5 x 43.0 x 20.6 units, skin ammo_pistol, grey	
+model	mesh_item/ammo_plasma	34.5 x 43.0 x 20.6 units, skin ammo_plasma, grey	
+model	mesh_item/ammo_remote	105.6 x 74.6 x 73.0 units, skin ammo_remote, brown and red	
+model	mesh_item/ammo_shell	35.3 x 31.1 x 50.0 units, skin ammo_shell, grey and red	
+model	mesh_item/ammo_shell3	38.0 x 24.1 x 35.3 units, skin ammo_shell3, red and orange	
+model	mesh_item/ammo_snipe	53.3 x 51.2 x 46.1 units, skin ammo_snipe, grey and blue	
+model	mesh_item/ammo_tripmine	49.5 x 27.8 x 48.4 units, skin ammo_tripmine, grey and cyan	
+model	mesh_item/armor_high	86.7 x 76.8 x 54.1 units, skin armor_high, red and grey	
+model	mesh_item/armor_low	86.7 x 76.8 x 54.1 units, skin armor_low, green and black	
+model	mesh_item/armor_med	86.7 x 76.8 x 54.1 units, skin armor_med, blue and grey	
+model	mesh_item/armorbonus	33.0 x 46.7 x 9.4 units, skin armorbonus, grey	
+model	mesh_item/armorshard	29.9 x 36.3 x 11.8 units, skin armorshard_skin, blue and grey	
+model	mesh_item/armorx	86.5 x 66.0 x 47.2 units, skin armorx_skin, grey and black	
+model	mesh_item/boots	60.1 x 64.7 x 58.5 units, skin boots_skin, grey	
+model	mesh_item/bottle	49.1 x 90.5 x 33.9 units, skin bottle_skin, red and orange	
+model	mesh_item/bucket_paint	72.7 x 46.3 x 67.4 units, skin powerup_bucket, grey	
+model	mesh_item/bulletbox	64.0 x 32.0 x 41.8 units, skin bulletbox_skin, brown	
+model	mesh_item/candy	69.6 x 36.0 x 36.2 units, skin candy, black and pink	
+model	mesh_item/cratebox	128.0 x 104.0 x 128.0 units, skin cratebox_skin, brown and grey	
+model	mesh_item/food_burger	73.1 x 45.1 x 73.1 units, skin food_burger, brown and green	
+model	mesh_item/food_sixpack	61.2 x 46.5 x 90.4 units, skin food_sixpack, blue and grey	
+model	mesh_item/food_soda	29.7 x 46.5 x 29.7 units, skin food_soda, blue and grey	
+model	mesh_item/food_soda_0	29.7 x 46.5 x 29.7 units, skin food_soda_0, blue and grey	
+model	mesh_item/food_soda_1	29.7 x 46.5 x 29.7 units, skin food_soda_1, green and grey	
+model	mesh_item/food_soda_2	29.7 x 46.5 x 29.7 units, skin food_soda_2, brown and grey	
+model	mesh_item/food_soda_3	29.7 x 46.5 x 29.7 units, skin food_soda_3, purple and grey	
+model	mesh_item/food_soda_4	29.7 x 46.5 x 29.7 units, skin food_soda_4, grey and white	
+model	mesh_item/gun_bloop	96.2 x 84.7 x 107.4 units, skin gun_bloop, brown and grey	
+model	mesh_item/gun_flame	38.9 x 51.7 x 155.8 units, skin gun_flame, grey and brown	
+model	mesh_item/gun_launcher	56.0 x 64.9 x 151.6 units, skin gun_launcher, grey	
+model	mesh_item/gun_launcher_low	58.5 x 60.5 x 143.8 units, skin gun_launcher_low, grey and black	
+model	mesh_item/gun_machgun	58.2 x 59.7 x 182.0 units, skin gun_machgun, grey and black	
+model	mesh_item/gun_pistol	31.8 x 47.3 x 46.6 units, skin gun_pistol, grey and black	
+model	mesh_item/gun_plasma	51.0 x 68.8 x 146.3 units, skin gun_plasma, grey and black	
+model	mesh_item/gun_railgun	59.1 x 70.7 x 174.1 units, skin gun_railgun, grey and black	
+model	mesh_item/gun_remote	68.2 x 29.2 x 39.3 units, skin gun_remote, red and grey	
+model	mesh_item/gun_shotgun	28.0 x 48.7 x 131.4 units, skin gun_shotgun, grey and black	
+model	mesh_item/gun_shotgun_low	27.3 x 49.3 x 133.2 units, skin gun_shotgun_low, grey and black	
+model	mesh_item/gun_subgun	17.2 x 63.5 x 85.6 units, skin gun_subgun, grey and black	
+model	mesh_item/gun_tool	22.8 x 80.3 x 6.9 units, skin gun_tool, grey	
+model	mesh_item/item_bluekey	48.0 x 68.8 x 14.7 units, skin item_bluekey, purple and blue	
+model	mesh_item/item_boot	44.6 x 49.6 x 34.5 units, skin item_boot, grey and black	
+model	mesh_item/item_chocbar	88.0 x 18.0 x 34.5 units, skin item_chocbar, black and grey	
+model	mesh_item/item_greenkey	48.0 x 68.8 x 14.7 units, skin item_greenkey, green and brown	
+model	mesh_item/item_healthkit	80.0 x 82.0 x 37.7 units, skin item_healthkit, green	
+model	mesh_item/item_heart	75.4 x 73.3 x 41.8 units, skin unknown	
+model	mesh_item/item_nightvision	53.6 x 31.3 x 54.2 units, skin item_nightvision, grey and black	
+model	mesh_item/item_redkey	48.0 x 68.8 x 14.7 units, skin item_redkey, red and brown	
+model	mesh_item/item_scuba	53.6 x 37.5 x 52.9 units, skin item_scuba, grey and black	
+model	mesh_item/molecule	137.3 x 119.9 x 57.6 units, skin molecule, green and blue	
+model	mesh_item/outofbulletbox	64.0 x 32.0 x 41.8 units, skin outofbulletbox_skin, red and pink	
+model	mesh_item/phone	82.1 x 66.1 x 43.7 units, skin phone_skin, black and grey	
+model	mesh_item/powerup_bucket	55.2 x 97.3 x 63.5 units, skin powerup_bucket, grey	
+model	mesh_item/powerup_damage	67.8 x 67.8 x 67.8 units, skin powerup_damage, red and brown	
+model	mesh_item/powerup_sphere	69.0 x 69.0 x 74.9 units, skin powerup_sphere, black	
+model	mesh_item/qmark	117.1 x 159.2 x 32.0 units, skin qmark, green	
+model	mesh_item/vendbammo	80.4 x 105.9 x 49.2 units, 11 frames, skin vendbammo, black and grey	
+model	mesh_item/vendbutton	80.4 x 105.9 x 49.2 units, 11 frames, skin vendbutton, black	
+model	mesh_item/vending	128.0 x 196.0 x 96.0 units, skin vending, black and blue	
+model	mesh_item/vending2	128.0 x 196.0 x 96.0 units, skin vending2, black and green	
+model	mesh_item/vending3	128.0 x 196.0 x 96.0 units, skin vending3, black and purple	
+model	mesh_item/vending_ammo	128.0 x 196.0 x 96.0 units, skin vending_ammo, black and red	
+music	bossnear	31.09 s, fades out	e1boss, e2boss, e3boss, e4boss, e5boss
+music	ending	40.20 s, fades out	
+music	metrofied	97.56 s	cut2
+music	nature	131.75 s, rises, fades out	e1m3 (setbgm), spiderball
+music	notthebees	149.55 s, fades out	cut1, cutmap1
+music	theme	119.25 s, fades out	
+music	zortch13	82.10 s, fades out	cut12, e1m3, e2m2
+music	zortch19	196.50 s, rises	e1m1, prison1
+music	zortch21	125.33 s, rises, fades out	d1m3, e2m1
+music	zortch23	208.46 s, rises, fades out	e5m2
+music	zortch29	131.67 s, rises	cut13
+music	zortch3	145.23 s, fades out	bowl, e1m2
+music	zortch35	266.00 s, rises, fades out	cut15, d1m2
+music	zortch37	136.88 s, rises, fades out	cut14
+music	zortch390	136.65 s, rises, fades out	cut4
+music	zortch5	73.78 s, rises, fades out	e3m2
+music	zortch50	125.50 s, rises, fades out	
+music	zortch51	132.54 s, rises, fades out	
+music	zortch510	153.37 s	cut0
+music	zortch59	109.46 s, fades out	e5m1
+music	zortch61	150.00 s, rises, fades out	hangarcut
+music	zortch63	158.00 s, rises, fades out	
+music	zortch65	178.57 s, rises	e2m3
+music	zortch68	106.00 s, rises	e4m1
+music	zortch7	301.59 s, rises, fades out	e3m1
+music	zortch71	114.24 s, rises, fades out	
+music	zortch75	140.00 s, fades out	cut16
+music	zortch8	201.36 s, rises, fades out	e3m3
+music	zortch80	136.87 s, rises, fades out	cut11, cut9
+music	zortch81	138.24 s, rises, fades out	cut8, e4m3
+music	zortch88	139.24 s, rises, fades out	cut3
+music	zortch9	261.00 s	cut10
+music	zortch90	178.69 s, fades out	cut7
+music	zortch95	130.09 s, rises, fades out	cut6
+music	zortch96	166.27 s, rises, fades out	cut5, e4m2
+music	zortch98	200.29 s, rises, fades out	e5m3
+music	zortchboss	99.47 s, steady	e1boss (setbgm), e2boss (setbgm), e2m2 (setbgm), e3boss (setbgm), e4boss (setbgm)
+music	zortchbossmix	190.11 s, fades out	e5boss (setbgm)
+music	zortchfast	76.69 s	cboss
+sky	canyon	6 faces, 512 x 512 pixels, red	cutmap1, e1m3, preview
+sky	canyon3	6 faces, 256 x 256 pixels, red	
+sky	cave	6 faces, 512 x 512 pixels, black and grey	
+sky	city	6 faces, 512 x 512 pixels, blue and black	e5m3
+sky	city3	6 faces, 512 x 512 pixels, brown and black	e5m2
+sky	crater	6 faces, 512 x 512 pixels, brown and red	e4m1
+sky	custom	6 faces, 256 x 256 pixels, grey and blue	
+sky	default	6 faces, 512 x 512 pixels, red and grey	
+sky	dirt	6 faces, 512 x 512 pixels, purple	
+sky	ice	6 faces, 512 x 512 pixels, blue	
+sky	icealt	6 faces, 512 x 512 pixels, grey and black	
+sky	jungle	6 faces, 512 x 512 pixels, orange and yellow	
+sky	night	6 faces, 512 x 512 pixels, blue and black	d1m2, e1m2, e4m2, menu2
+sky	prison	6 faces, 512 x 512 pixels, black and green	e1m1, prison1
+sky	trash	6 faces, 512 x 512 pixels, black	d1m3, e2m1
+sky	trashnight	6 faces, 512 x 512 pixels, black	e2boss, e2m3, extra1
+sound	ambcave	16.59 s, low, tonal	e3m1 (ambientsound), e3m2 (ambientsound), e3m3 (ambientsound), e5m3 (ambientsound)
+sound	ambcomp	20.50 s, high, tonal, several hits	d1m1 (ambientsound), d1m3 (ambientsound), e1boss (ambientsound), e1m1 (ambientsound), e1m2 (ambientsound), e2m1 (ambientsound), e5m1 (ambientsound), menu2 (ambientsound)
+sound	ambd	24.10 s, low, tonal, steady	e1boss (ambientsound)
+sound	ambgas	2.97 s, high, steady	d1m2 (ambient), e1m2 (ambient), e3m3 (ambient)
+sound	ambhum	15.62 s, low, tonal	cut16 (ambientsound), e3boss (ambientsound), e3m1 (ambient), e5m1 (ambientsound), e5m3 (ambientsound)
+sound	ambm9	20.32 s, low, tonal, several hits	e5m3 (ambientsound)
+sound	armorbonus	0.50 s, low, tonal, fades out	
+sound	balloon	0.63 s, fades out	
+sound	basketball	0.38 s, low, tonal, fades out	
+sound	beachball	0.34 s, low, tonal	
+sound	bigeye_fire	0.61 s, fades out	
+sound	bigeye_notice	1.03 s, fades out	
+sound	bigeye_pain	0.75 s, low, tonal, fades out	
+sound	bloop_alt	1.31 s, low, tonal, fades out	
+sound	bloop_defeat	0.20 s, high, tonal, steady, ends join	
+sound	bloop_fire	1.53 s, low, tonal, fades out	
+sound	bloop_loop	3.36 s, high, noisy	
+sound	bloop_notice	1.59 s, low, tonal, several hits	
+sound	bloop_pain	0.67 s, low, tonal	
+sound	bloop_pain2	0.57 s, high, steady	
+sound	bloop_select	6.77 s, low, tonal, steady	
+sound	bloop_step	0.51 s, fades out	
+sound	blooptank_loop	3.55 s, low, tonal, several hits, steady	
+sound	bomb_bounce	0.49 s, low, fades out	
+sound	bot_notice	0.56 s, fades out	
+sound	brainsucker_bomb	0.51 s, fades out	
+sound	brainsucker_defeat	1.74 s, fades out	
+sound	brainsucker_jump	0.52 s, low, fades out	
+sound	brainsucker_land	0.71 s, fades out	
+sound	brainsucker_melee	0.49 s, fades out	
+sound	brainsucker_notice	1.33 s, noisy, fades out	
+sound	brainsucker_pain	0.46 s, noisy, fades out	
+sound	brainsucker_step	0.39 s, high, noisy, fades out	
+sound	brainsucker_step3	0.22 s, low, tonal, fades out	
+sound	brute_defeat	1.22 s, fades out	
+sound	brute_fire	0.69 s, low, tonal, fades out	
+sound	brute_jump	0.43 s, low, tonal, fades out	
+sound	brute_knockout	0.92 s, low, tonal, fades out	
+sound	brute_land	0.50 s, low, tonal, fades out	
+sound	brute_melee	0.55 s, fades out	
+sound	brute_notice	0.55 s, fades out	
+sound	brute_pain	0.70 s, fades out	
+sound	brute_pain2	0.92 s, low, tonal, fades out	
+sound	brute_pain3	0.65 s, low, tonal	
+sound	brutemini_fire	0.21 s, low, tonal, fades out	
+sound	bull_wallhit	0.90 s, low, fades out	
+sound	bullet_splash	0.63 s, high, noisy, fades out	
+sound	bullhit	0.50 s, low, tonal, rises	
+sound	bullhit_player	0.50 s, low, tonal, rises	
+sound	candy	0.44 s, high, noisy, fades out	
+sound	canhit	0.25 s, high, noisy, fades out	
+sound	canhit2	0.28 s, fades out	
+sound	ceramic5	0.39 s, high, fades out	
+sound	chair_loop	0.51 s, low, tonal, steady	
+sound	chutmsg	2.13 s, low, tonal, several hits	
+sound	complete	1.36 s, tonal, fades out	
+sound	crate_break	0.62 s, low, fades out	
+sound	crate_hit	0.21 s, low, tonal, fades out	
+sound	creep_fire	0.62 s, low, tonal, fades out	
+sound	creep_jump	0.63 s, high, noisy, several hits, fades out	
+sound	creep_splat	0.25 s, high, fades out	
+sound	creep_split	0.66 s, high, noisy, fades out	
+sound	creep_squish	1.15 s, low, fades out	
+sound	crowd	4.86 s, tonal, fades out	
+sound	debris	2.59 s, low, tonal, fades out	
+sound	detonator	0.43 s	
+sound	devilbat_bounce	0.44 s, high, fades out	
+sound	devilbat_defeat	1.49 s, high	
+sound	devilbat_fall	0.84 s, low, fades out	
+sound	devilbat_fire	0.81 s, high, fades out	
+sound	devilbat_notice	0.61 s, high, fades out	
+sound	devilbat_pain	0.53 s, fades out	
+sound	devilbat_playerhit	1.51 s, high, fades out	
+sound	dino_attack	0.88 s, low, tonal, fades out	
+sound	dino_bite	1.09 s, low, tonal, fades out	
+sound	dino_defeat	1.12 s, fades out	
+sound	dino_jump	0.65 s, low, tonal, fades out	
+sound	dino_notice	1.50 s, low, tonal, fades out	
+sound	dino_pain	0.55 s, fades out	
+sound	dino_stomp	1.02 s, low, tonal, fades out	
+sound	dinosmall_attack	0.37 s, low, fades out	
+sound	dinosmall_bite	0.68 s, high, fades out	
+sound	dinosmall_jump	0.47 s, low, tonal	
+sound	dinosmall_land	0.36 s, low, tonal, rises	
+sound	dinosmall_notice	0.63 s, low, tonal, fades out	
+sound	dinosmall_pain	0.45 s, low, tonal, fades out	
+sound	door1	1.73 s, low, tonal, several hits, fades out	e3m1 (trigsound)
+sound	door2	1.98 s, low, tonal, fades out	d1m1 (trigsound), d1m2 (trigsound), e1boss (trigsound), e1m1 (trigsound), e1m2 (trigsound), e1m3 (trigsound), e2m3 (trigsound), e5m1 (trigsound), e5m3 (trigsound), menu2 (trigsound), menu3 (trigsound)
+sound	door3	1.45 s, low, tonal, fades out	d1m1 (trigsound), e1m1 (trigsound), e1m3 (trigsound), e2m3 (trigsound), e3m1 (trigsound), e3m2 (trigsound), e5m1 (trigsound), e5m2 (trigsound), e5m3 (trigsound)
+sound	door5	2.32 s, low, tonal, fades out	d1m1 (trigsound), e1m1 (trigsound), e2m2 (trigsound)
+sound	doorclose	2.72 s, high	
+sound	doormove	2.72 s, high	
+sound	doorstart	2.53 s, low, tonal, steady	
+sound	doorstop	0.25 s, low, tonal	
+sound	endofmap	2.24 s, low, tonal, fades out	
+sound	endswing	0.13 s, low, tonal, fades out	
+sound	endzortch	0.62 s, fades out	
+sound	endzortch1	0.94 s, high	
+sound	energy_loop	2.12 s, low, tonal, steady	
+sound	engineamb	2.60 s, low, tonal, steady	
+sound	escamb	3.14 s, low, steady	e2m3 (ambientsound), e5m2 (ambient), e5m3 (ambientsound)
+sound	exitdoor_move	0.69 s, fades out	
+sound	explo	0.83 s, low, tonal, fades out	
+sound	eye_loop	1.08 s, low, tonal	
+sound	eyebull_hit	0.71 s, low, fades out	
+sound	fanloop	4.28 s, tonal, steady	cut16 (ambientsound)
+sound	fastdoor	0.73 s, low, tonal, fades out	
+sound	fembrute_defeat	0.69 s, tonal, fades out	
+sound	fembrute_jump	0.42 s, low, tonal, fades out	
+sound	fembrute_knockout	0.74 s, tonal, fades out	
+sound	fembrute_land	0.51 s, low, tonal, fades out	
+sound	fembrute_melee	0.35 s, fades out	
+sound	fembrute_notice	1.38 s, high, noisy	
+sound	fembrute_pain	1.01 s, fades out	
+sound	firstaid	0.57 s, low, tonal, fades out	
+sound	fishbite	0.38 s, high, noisy, fades out	
+sound	fishdefeat	0.88 s, fades out	
+sound	flame_gib	1.21 s, low, tonal, fades out	
+sound	flame_loop	3.56 s, low, tonal, steady	
+sound	flap	0.28 s, low, tonal, fades out	
+sound	floater_defeat	2.81 s, fades out	
+sound	floater_fire	1.29 s, low, tonal, fades out	
+sound	floater_heal	0.83 s	
+sound	floater_notice	2.76 s, noisy, fades out	
+sound	floater_pain	0.78 s, noisy, fades out	
+sound	fps_defeat	0.45 s, tonal, fades out	
+sound	fps_drown	0.30 s, fades out	
+sound	fps_ductstep1	0.43 s, low, tonal, fades out	
+sound	fps_ductstep2	0.33 s, low, tonal, fades out	
+sound	fps_feet1	0.37 s, low, tonal, fades out	
+sound	fps_feet2	0.41 s, low, tonal, fades out	
+sound	fps_feetjump	0.31 s, fades out	
+sound	fps_feetsplash	1.59 s, low, tonal, several hits	
+sound	fps_hardland	0.46 s, low, tonal, fades out	
+sound	fps_icestep1	0.29 s, high, noisy, fades out	
+sound	fps_icestep2	0.18 s, high	
+sound	fps_jump	0.26 s, tonal, rises	
+sound	fps_jumpoutwater	0.93 s, high, noisy, steady	
+sound	fps_land	0.35 s, low, fades out	
+sound	fps_landpain	0.61 s, high, tonal, fades out	
+sound	fps_largegun	3.21 s, tonal, several hits, fades out	
+sound	fps_nukehurt	0.44 s, tonal, fades out	
+sound	fps_nukejump	0.42 s	
+sound	fps_nukeland	0.37 s, fades out	
+sound	fps_nukestep1	0.60 s, fades out	
+sound	fps_nukestep2	0.38 s, fades out	
+sound	fps_pain	0.38 s, tonal, fades out	
+sound	fps_pain2	0.37 s, tonal, fades out	
+sound	fps_pain3	0.67 s, fades out	
+sound	fps_run1	0.37 s, low, tonal, fades out	
+sound	fps_run2	0.33 s, low, tonal, fades out	
+sound	fps_slideloop	6.82 s, high, noisy	
+sound	fps_standup	0.78 s, low, fades out	
+sound	fps_waterenter	2.62 s, low, tonal, several hits, fades out	
+sound	fps_waterfeet1	0.80 s, high, noisy, fades out	
+sound	fps_waterfeet2	1.07 s, high, noisy, rises	
+sound	fps_watergasp	0.34 s, high, fades out	
+sound	frogbomb	1.34 s, low, fades out	
+sound	frogboss_defeat	3.15 s, low, tonal, fades out	
+sound	frogboss_fire	0.86 s, fades out	
+sound	frogboss_jump	1.26 s, low, tonal, fades out	
+sound	frogboss_notice	2.04 s, low, tonal, several hits	
+sound	frogboss_pain	0.70 s, low, tonal, fades out	
+sound	frogboss_step	0.46 s, low, tonal, fades out	
+sound	fx5	0.29 s, low, fades out	
+sound	genloop	13.85 s, low, tonal, steady	
+sound	gib_bounce	0.57 s, high, several hits, fades out	
+sound	gib_fall	0.32 s, high, noisy, fades out	
+sound	gib_splat	0.53 s, high, noisy, fades out	
+sound	gib_splat_old	0.74 s, high, noisy, fades out	
+sound	gibbed_flesh	1.04 s, low, fades out	
+sound	gibbed_flesh_old	0.53 s, high, noisy, fades out	
+sound	gibbed_robot	1.66 s, low, tonal, fades out	
+sound	glass_break	0.72 s, high, noisy, fades out	
+sound	glass_hit	0.65 s, high, fades out	
+sound	globule_splat	0.53 s, high, noisy, fades out	
+sound	grenade_bounce	0.24 s, low, tonal, fades out	
+sound	grenade_explo	1.66 s, low, tonal, fades out	
+sound	grenade_splash	1.08 s, low, tonal, fades out	
+sound	hand_defeat	2.32 s, fades out	
+sound	hand_jump	0.52 s, low, fades out	
+sound	hand_land	0.71 s, fades out	
+sound	hand_notice	0.78 s, fades out	
+sound	hand_pain	1.16 s, fades out	
+sound	hand_snap	0.25 s, low, tonal, fades out	
+sound	hardball	0.29 s, fades out	
+sound	hardball_loop	3.37 s, low, tonal, several hits	
+sound	headshot	0.47 s, high, fades out	
+sound	hollow_attack1	0.83 s, high, noisy, fades out	
+sound	hollow_attack2	0.65 s, high, noisy, fades out	
+sound	hollow_attack3	1.10 s, high, noisy, several hits, fades out	
+sound	hollow_defeat	1.53 s, high, noisy, several hits, fades out	
+sound	hollow_gib	1.50 s, low, tonal, fades out	
+sound	hollow_notice	1.10 s, high, noisy, several hits, fades out	
+sound	hollow_pain	0.94 s, high, noisy, several hits, fades out	
+sound	hollow_respawn	1.52 s, high, noisy, several hits, fades out	when a hollow gets back up
+sound	hollow_step	0.89 s, high, noisy, several hits, fades out	
+sound	hollow_step2	0.74 s, high	
+sound	hollow_step3	2.10 s, high, noisy, several hits, fades out	
+sound	hunter_fire	1.29 s, low, tonal, fades out	
+sound	hunter_liftleg	0.76 s, fades out	
+sound	hunter_notice	2.64 s, low, fades out	
+sound	hunter_pain	0.99 s, fades out	
+sound	hunter_step	1.00 s, low, tonal, fades out	
+sound	hunter_stomp	1.72 s, low, tonal, fades out	
+sound	icebreak	0.43 s, high, noisy, fades out	
+sound	icecube	0.24 s, high, noisy, fades out	
+sound	insect_defeat	0.63 s, fades out	
+sound	insect_fire	0.40 s, fades out	
+sound	insect_notice	0.50 s, high, fades out	
+sound	invader_defeat	0.67 s, fades out	
+sound	invader_fire	0.83 s, low, tonal, fades out	
+sound	invader_notice	0.85 s, noisy, fades out	
+sound	invader_pain	0.45 s, fades out	
+sound	jelly_attack	0.82 s, high	
+sound	jelly_defeat	1.02 s, low, tonal, fades out	
+sound	jumppad	1.21 s, low, tonal, fades out	
+sound	keycard	0.78 s, high, tonal, fades out	
+sound	keydoor_denied	0.64 s, high, fades out	
+sound	keydoor_move	0.69 s, fades out	
+sound	kickair	0.63 s, low, tonal, fades out	
+sound	kickbody	0.71 s, low, tonal, fades out	
+sound	kickrobot	0.50 s, low, tonal, fades out	
+sound	kickwall	0.56 s, low, tonal, fades out	
+sound	ladder1	0.37 s, fades out	
+sound	ladder2	0.32 s, noisy, fades out	
+sound	ladder_release	0.50 s, fades out	
+sound	largeblooploop	1.71 s, high, noisy, steady	
+sound	largebloopnotice	1.78 s, low, tonal, fades out	
+sound	largeblooppain	1.02 s, low, tonal, fades out	
+sound	largebloopstep	0.65 s, low, tonal, fades out	
+sound	launcher	0.73 s, low, fades out	
+sound	lavaloop	11.24 s, low, tonal, several hits	
+sound	lizard_defeat	0.84 s	
+sound	lizard_fire	1.24 s, low, tonal, fades out	
+sound	lizard_jump	0.52 s, low, fades out	
+sound	lizard_land	0.71 s, fades out	
+sound	lizard_notice	0.76 s, fades out	
+sound	lizard_pain	0.61 s, low, tonal	
+sound	lizard_pain2	0.73 s, fades out	
+sound	loadflame	2.14 s, high, noisy, fades out	
+sound	loadgren	1.79 s, high, noisy, several hits	
+sound	loadpistol	1.28 s, high, noisy, several hits, rises	
+sound	loadshell	0.39 s, high, noisy, fades out	
+sound	loadsubgun	1.43 s, high, noisy, several hits, fades out	
+sound	mamb	10.85 s, low, tonal, steady	e2m2 (moveamb), e2m3 (moveamb), e3m1 (moveamb), e4m1 (moveamb), e5m3 (moveamb), menu1 (moveamb)
+sound	meddoor_move	0.69 s, fades out	
+sound	melee	0.30 s, tonal, fades out	
+sound	menuback	0.21 s, high, tonal	
+sound	menubutton	0.21 s, tonal	
+sound	methit1	0.90 s, high, fades out	
+sound	methit2	0.77 s, fades out	
+sound	methit3	0.91 s, high, noisy, fades out	
+sound	metroloop	2.92 s	
+sound	mini_fire	0.15 s, low, tonal	
+sound	minibloop_fire	0.40 s, high, fades out	
+sound	minibloop_jump	0.37 s, high	
+sound	minibloop_land	0.84 s, low, tonal, fades out	
+sound	minibloop_notice	1.23 s, high, noisy, several hits, fades out	
+sound	minibloop_step	0.34 s, high, noisy, fades out	
+sound	molecule_nearby	1.91 s, high, fades out	
+sound	molecule_pickup	0.39 s, high, fades out	
+sound	ndhit1	0.90 s, high, fades out	
+sound	ndhit2	0.77 s, fades out	
+sound	ndhit3	0.91 s, high, noisy, fades out	
+sound	night_off	0.44 s, tonal, several hits, fades out	
+sound	night_on	0.36 s, low	
+sound	noammo	0.19 s, low, rises	
+sound	onfire_loop	5.70 s, high, noisy, several hits	
+sound	orb_amb	9.98 s, low	
+sound	orb_fire	0.81 s, low, fades out	
+sound	orb_notice	0.59 s, tonal, rises	
+sound	orb_open	0.32 s	
+sound	orb_pain	0.58 s, noisy, fades out	
+sound	outofsoda	0.29 s, fades out	
+sound	pickup	0.53 s, low, fades out	
+sound	pickup_ammo	0.34 s, high, noisy, fades out	
+sound	pickup_armor	0.56 s, high, fades out	
+sound	pickup_chocbar	0.61 s, noisy, fades out	
+sound	pickup_food	0.63 s, high, noisy, fades out	
+sound	pickup_generic	0.39 s, high, noisy, fades out	
+sound	pickup_gun	0.60 s, noisy, fades out	
+sound	pickup_soda	0.74 s, high, noisy, fades out	
+sound	pistol_7x	0.44 s, low, tonal, fades out	
+sound	plasmbounce	0.32 s, low, tonal, fades out	
+sound	plasmhit3	0.59 s, low, tonal, fades out	
+sound	powerup_damage	1.58 s, low, tonal, fades out	
+sound	powerup_heart	1.04 s, low, tonal, fades out	
+sound	powerup_invis	1.90 s, rises	
+sound	powerup_sphere	1.02 s, fades out	
+sound	railgun	0.93 s, low, tonal, fades out	
+sound	railhit	2.99 s, low, tonal, fades out	
+sound	rainamb	16.12 s, high, noisy, steady	
+sound	reactor_amb	5.26 s, low, tonal, steady	
+sound	respawn	1.11 s, fades out	
+sound	robot_hit	0.55 s, low, fades out	
+sound	robotgib	0.45 s, low, tonal, fades out	
+sound	robotgib_fall	0.47 s, high, noisy, fades out	
+sound	rockfall	0.47 s, low, fades out	
+sound	rustle	0.40 s, low, tonal, fades out	
+sound	sand	0.29 s, fades out	
+sound	sawbot_jump	0.99 s	
+sound	sawbot_land	0.45 s, low, tonal, fades out	
+sound	sawhit	0.63 s, high, steady	
+sound	sawloop	1.69 s, high, noisy, steady, ends join	
+sound	screen_button	0.33 s, low, tonal, rises	
+sound	screen_denied	0.29 s, low, tonal, rises	
+sound	screen_win	0.48 s, low, tonal	
+sound	secret	0.75 s, low, tonal, several hits, fades out	
+sound	secview	0.36 s, low	
+sound	sharedeco	0.84 s, low, fades out	
+sound	shell	0.88 s, high, fades out	
+sound	shell0	0.18 s, high, tonal	
+sound	shell1	0.15 s, high, fades out	
+sound	shell2	0.33 s, high, several hits, fades out	
+sound	shell3	0.16 s, high	
+sound	shell4	0.38 s, high, fades out	
+sound	shell5	0.25 s, high, fades out	
+sound	shield	0.97 s, fades out	
+sound	shot_double	1.19 s, low, tonal, fades out	
+sound	shot_pump	0.53 s, high, noisy, several hits, fades out	
+sound	shot_single	1.25 s, low, tonal, fades out	
+sound	shot_wallhit	0.52 s, fades out	
+sound	sixpackhit	0.48 s, low, tonal, fades out	
+sound	skull_amb	1.80 s, low, tonal, steady	
+sound	skull_attack	0.71 s, fades out	
+sound	skull_notice	0.73 s, fades out	
+sound	skull_wall	0.74 s, low, tonal, fades out	
+sound	slimdoor_move	0.69 s, fades out	
+sound	slime_explo	0.82 s, low, tonal, several hits	
+sound	slugalert	0.96 s, tonal, fades out	
+sound	slugdefeat	1.62 s, fades out	
+sound	slugstep	0.58 s, high, noisy, fades out	
+sound	smalleye_fire	0.41 s, fades out	
+sound	smalleye_notice	0.54 s, fades out	
+sound	smalleye_pain	0.47 s	
+sound	snooker	0.23 s, high, noisy, fades out	
+sound	spider_deploy	0.85 s, tonal	
+sound	spider_notice	0.11 s, high, tonal, fades out	
+sound	spider_step	0.83 s	
+sound	spiderbomb_digout	0.66 s, low, tonal, fades out	
+sound	spiderexplo	1.77 s, low, tonal, fades out	
+sound	spooky1	12.06 s, low, tonal, several hits	e3m3 (ambientsound)
+sound	spooky3	34.90 s, low, tonal, several hits	e1m3 (ambientsound), e3m1 (ambient)
+sound	squish	1.02 s, high, noisy, fades out	
+sound	sticky	1.15 s, low, fades out	
+sound	stoneloop	1.94 s, low, tonal, steady	
+sound	surge	0.21 s, high, noisy, fades out	
+sound	swing	0.35 s, low, tonal, rises	
+sound	switch_exitbutton	0.59 s, high, tonal, fades out	
+sound	switch_switch	0.30 s, noisy, several hits, fades out	
+sound	switch_switch5	0.15 s, high, noisy, fades out	
+sound	switch_switch_1	0.15 s, high, noisy, fades out	
+sound	switch_switch_3	0.30 s, noisy, several hits, fades out	
+sound	switch_switch_6	0.44 s, several hits, fades out	
+sound	switch_switch_7	0.17 s, fades out	
+sound	switch_switch_8	0.18 s, fades out	
+sound	targball	1.32 s, low, tonal, fades out	
+sound	techdoor_move	0.69 s, fades out	
+sound	teeth_loop	2.52 s, high, tonal, several hits	
+sound	teeth_notice	1.16 s, high, noisy, several hits, fades out	
+sound	teleport	0.95 s, low, tonal, fades out	
+sound	thickdoor_move	0.69 s, fades out	
+sound	thindoor_move	0.69 s, fades out	
+sound	tilt	0.33 s, low, tonal, fades out	
+sound	tnt_bounce	0.14 s, fades out	
+sound	tnt_explo	2.14 s, low, tonal, fades out	
+sound	tnt_throw	0.45 s, low, tonal, fades out	
+sound	tool_bounce	0.48 s, low, tonal, fades out	
+sound	tool_damage	0.72 s, low, tonal, fades out	
+sound	tool_flesh	0.41 s, low, tonal, fades out	
+sound	tool_flesh_alt	0.49 s, low, tonal, fades out	
+sound	tool_return	0.30 s, tonal, fades out	
+sound	tool_throw	0.36 s, low, fades out	
+sound	tool_throw_flesh	0.64 s, low, fades out	
+sound	tool_wall	0.32 s, low, fades out	
+sound	topwater_loop	5.18 s, high, noisy, several hits	
+sound	torch_off	0.14 s, high, fades out	
+sound	torch_on	0.25 s, high, noisy, fades out	
+sound	trashbag	0.35 s, high, noisy, fades out	
+sound	tridoor_move	0.69 s, fades out	
+sound	trigball	0.52 s, high, fades out	
+sound	trip_place	0.28 s, low, fades out	
+sound	tripmine	1.48 s, low, tonal, fades out	
+sound	tripmine_arm	1.07 s, low, tonal, fades out	
+sound	turnamb	7.80 s, several hits	d1m2 (ambient), d1m3 (ambientsound), e1m2 (ambient), e2m3 (ambientsound), e3m1 (ambient), e3m3 (ambient)
+sound	turret_notice	0.32 s, high, fades out	
+sound	twindoor_move	0.69 s, fades out	
+sound	undead_bite	0.82 s	
+sound	undead_bury	1.63 s, low, tonal, fades out	
+sound	undead_defeat	1.37 s, rises	
+sound	undead_notice	1.24 s, low, tonal, fades out	
+sound	undead_pain	0.71 s, noisy, fades out	
+sound	undead_run	0.66 s, high, noisy, several hits, fades out	
+sound	underloop	13.72 s, low, tonal, several hits	
+sound	vatormove	5.45 s, low	
+sound	vatorstop	0.40 s, low	
+sound	venderror	1.09 s, high, fades out	
+sound	vending_eject	0.69 s, noisy, fades out	
+sound	vending_push	0.27 s, high, noisy, fades out	
+sound	vendloop	4.01 s, low, tonal, steady	
+sound	warpend	1.71 s, low, tonal, fades out	
+sound	warpin	2.63 s, low	
+sound	wasp_attackloop	11.04 s, low, tonal, several hits, fades out	
+sound	wasp_defeat	0.59 s, low, tonal, fades out	
+sound	wasp_hole	1.03 s, low, tonal, fades out	
+sound	wasp_notice	0.84 s, fades out	
+sound	wasp_squish	0.55 s, high, noisy, fades out	
+sound	wasp_sting	0.48 s, low, fades out	
+sound	waterbeast_defeat	0.99 s, low, tonal, fades out	
+sound	waterbeast_fire	0.99 s, low, fades out	
+sound	waterbeast_notice	0.79 s, low, tonal, fades out	
+sound	waterbeast_pain	0.47 s, low, tonal, fades out	
+sound	waterfall	7.26 s, high, noisy	e1m3 (ambientsound)
+sound	wgendestloop	5.09 s, high, several hits	
+sound	wgenloop	6.00 s, low, tonal	
+sound	widedoor_move	0.69 s, fades out	
+sound	woau	1.30 s, tonal	d1m1 (trigsound), e1m1 (trigsound)
+sound	zpbutton	0.29 s, high, noisy, fades out	
+thing	addmover	mover, placed 13 times	d1m1, e1m1, e5m1
+thing	airplank	mover, placed 30 times	cut10, cut3, cut4, d1m3, e1m3, e2m3, e3m3, e4m1, e4m3, e5m1, e5m2, e5m3
+thing	alertmonst	zone, placed 2 times	e3m3
+thing	altmetro	mover, placed 2 times	e5m1, menu3
+thing	ambient	actor, placed 30 times	d1m2, e1m2, e3m1, e3m3, e5m2
+thing	ambientsound	zone, placed 38 times	cut16, d1m1, d1m3, e1boss, e1m1, e1m2, e1m3, e2m1, e2m3, e3boss, e3m1, e3m2, e3m3, e5m1, e5m3, menu2
+thing	ammo_bloop	actor, placed 34 times	cut0, cut15, cut6, d1m2, e2m2, e3m1, e3m2, e4boss, e4m1, e4m3, e5boss, e5m1, e5m2, menu1, menu3, oldmap/arena
+thing	ammo_box	actor, placed 29 times	cboss, cut0, cut15, cut16, cut3, cut5, cut9, d1m2, e1m2, e1m3, e2boss, e4m1, e4m2, e4m3, e5boss, e5m1, e5m2, e5m3, hangarcut, oldmap/pool
+thing	ammo_flame	actor, placed 17 times	cut0, cut15, d1m3, e2m1, e2m2, e3m1, e3m2, e4boss, e5m2
+thing	ammo_grenade	actor, placed 14 times	cut0, e2boss, e4boss, hangarcut, oldmap/arena
+thing	ammo_grenade3	actor, placed 18 times	e2boss, e2m3, e5m3
+thing	ammo_grenadebox	actor, placed 136 times	cboss, cut0, cut11, cut15, cut16, cut6, cut9, d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2boss, e2m1, e2m3, e3boss, e3m1, e3m2, e3m3, e4m1, e4m2, e4m3, e5boss, e5m1, e5m2, e5m3, menu1, menu3
+thing	ammo_mach	actor, placed 280 times	cboss, cut0, cut15, cut4, cut6, cut7, cut9, d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2boss, e2m1, e2m3, e3m1, e3m2, e3m3, e4boss, e4m1, e4m3, e5m1, e5m2, e5m3, hangarcut, menu1, menu2, menu3, spiderball
+thing	ammo_pistol	actor, placed 118 times	cboss, cut11, cut15, d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2boss, e2m1, e2m3, e3m2, e3m3, e4boss, e4m1, e4m3, e5boss, e5m1, e5m2, e5m3, hangarcut, menu2, menu3, oldmap/arena
+thing	ammo_remote	actor, placed 158 times	cboss, cut0, cut15, cut16, cut3, cut4, cut6, cut7, cut9, d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2boss, e2m1, e2m2, e2m3, e3boss, e3m1, e3m2, e3m3, e4boss, e4m1, e4m2, e4m3, e5m1, e5m2, e5m3, hangarcut, menu1, menu2, menu3, oldmap/arena, spiderball
+thing	ammo_shell	actor, placed 247 times	cboss, cut11, cut15, cut6, cut7, d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2boss, e2m1, e2m2, e2m3, e3m1, e3m2, e3m3, e4boss, e4m1, e4m2, e4m3, e5m1, e5m2, e5m3, hangarcut, menu1, menu2, menu3, oldmap/arena
+thing	ammo_shell3	actor, placed 32 times	cboss, cut15, d1m1, d1m2, e1m1, e1m2, e1m3, e2m1, e3m1, e3m3, e4boss, e5m1, e5m2, e5m3, hangarcut, menu1, menu2
+thing	ammo_snipe	actor, placed 3 times	oldmap/arena
+thing	ammo_tripmine	actor, placed 13 times	cut9, d1m2, d1m3, e1m2, e1m3, e2m3, e5m1, e5m2, e5m3, menu2
+thing	antilight	zone, placed 6 times	e5m3
+thing	armor_high	actor, placed 20 times	cut0, cut14, cut6, cut7, e1m2, e1m3, e2boss, e2m1, e3m2, e3m3, e4m1, e4m2, e4m3, e5m2, menu2
+thing	armor_low	actor, placed 12 times	cut3, cut6, d1m1, d1m3, e1m1, e1m3, e2m1, e3m3, e4m1, hangarcut
+thing	armor_med	actor, placed 34 times	cut1, cut11, cut13, cut15, cut6, d1m1, d1m2, d1m3, e1m1, e1m3, e2m1, e3m1, e3m2, e3m3, e4boss, e4m1, e5m1, e5m2, e5m3, menu1
+thing	armorbonus	actor, placed 5 times	hangarcut
+thing	ball	actor, placed 32 times	e5m1, e5m2
+thing	balltrigger	zone, placed 2 times	e1m2
+thing	basketball	actor, placed 6 times	cut9, e1m2, e1m3, e5m3, hangarcut
+thing	beachball	actor, placed 13 times	cut4, cut9, d1m1, e1m1, e1m3, e5m3, spiderball
+thing	beast_bat	actor, placed 40 times	d1m2, e1m2, e2m3, e4m1, e5m1, e5m3, menu3, oldmap/arena
+thing	beast_bigeye	actor, placed 45 times	cut1, cut15, cut2, cut5, cut7, d1m1, d1m3, e1m1, e2m1, e3m1, e3m2, e4m3, e5m1, e5m2, e5m3, hangarcut, menu3, war
+thing	beast_biginsect	actor, placed 8 times	cut7, cut9, d1m2, e1m2, hangarcut
+thing	beast_bloop	actor, placed 116 times	cut10, cut13, cut16, cut8, d1m1, d1m3, e1m1, e1m2, e2boss, e2m1, e2m2, e2m3, e3m2, e3m3, e4m1, e4m3, e5m1, e5m2, e5m3, hangarcut, menu2, menu3, oldmap/arena, oldmap/bloop, war
+thing	beast_brainprime	actor, placed once	e5boss
+thing	beast_brainsucker	actor, placed 19 times	cboss, cut15, cut2, cut6, cut9, e3m2, e4m2, e5m3, oldmap/arena
+thing	beast_brainsuckerboss	actor, placed 3 times	e1boss, e4m2, e5m1
+thing	beast_brainsuckinv	actor, placed 36 times	cut15, cut7, d1m3, e2m1, e2m3, e3m1, e3m2, e3m3, e4m1, e4m2, e4m3, e5m1, e5m2, e5m3
+thing	beast_brute	actor, placed 227 times	bowl, cboss, cut1, cut12, cut15, cut2, cut3, cut9, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e3m1, e3m2, e3m3, e5m1, e5m3, hangarcut, menu1, menu2, menu3, oldmap/arena, oldmap/brute, oldmap/floater
+thing	beast_ceilturret	actor, placed 15 times	d1m1, e1m1, e1m3, e3m3, e5m1, e5m2
+thing	beast_creep	actor, placed 29 times	cut16, d1m1, e1m1, e4m3, e5m1, e5m3, oldmap/arena
+thing	beast_creepboss	actor, placed once	e4boss
+thing	beast_creepsmall	actor, placed 3 times	hangarcut
+thing	beast_deepmine	actor, placed 19 times	cut10, cut3, e3m1
+thing	beast_dino	actor, placed 93 times	cut0, cut1, cut15, cut16, cut2, cut3, cut6, cut9, d1m1, d1m2, e1m1, e1m2, e1m3, e3m2, e3m3, e4m1, e5m1, e5m3, hangarcut, menu2, oldmap/arena
+thing	beast_dinoblue	actor, placed 9 times	d1m3, e2m1, hangarcut
+thing	beast_dinoshade	actor, placed 10 times	e5m1, hangarcut, menu3
+thing	beast_fembrute	actor, placed 108 times	cboss, cut1, cut10, cut16, cut2, cut6, cut7, d1m1, d1m2, d1m3, e1m1, e1m2, e2m1, e3m1, e3m3, e5m3, hangarcut, menu2
+thing	beast_femflame	actor, placed 40 times	cut14, cut16, cut2, d1m3, e2m1, e2m3, e3m3, e4m1, e5m3, hangarcut
+thing	beast_femhoming	actor, placed 22 times	cut9, cutmap1, d1m1, d1m2, e1m1, e1m2, e3m2, e3m3, e5m1, e5m3, hangarcut
+thing	beast_feminvis	actor, placed 18 times	cut15, e1m3, e4m3, e5m1, e5m2, e5m3
+thing	beast_femlaunch	actor, placed 26 times	cut1, cut15, cut2, cut6, cut9, d1m1, e1m1, e3m1, e4m3, e5m3
+thing	beast_femmach	actor, placed 96 times	cboss, cut15, cut16, cut2, cut6, cut8, cut9, cutmap1, d1m1, e1m1, e1m2, e1m3, e3m2, e3m3, e5m1, e5m2, e5m3, hangarcut, menu2
+thing	beast_femrocket	actor, placed 41 times	cut15, cut2, cut8, cut9, cutmap1, d1m1, e1m1, e1m3, e3m2, e3m3, e4m3, e5m2, e5m3, hangarcut, war
+thing	beast_femshot	actor, placed 42 times	cut15, cut2, cut6, cut9, d1m1, d1m3, e1m1, e2m1, e3m2, e3m3, e5m2, e5m3
+thing	beast_fishy	actor, placed 103 times	cut1, cut3, cut4, e1m3, e3m1, e3m2, e5m1, e5m3
+thing	beast_flamebot	actor, placed 36 times	cut14, cut3, d1m1, d1m3, e1m1, e2m1, e2m3, e3m3, e5m3, hangarcut
+thing	beast_flamebrute	actor, placed 55 times	cut14, cut15, cut8, cut9, d1m1, d1m3, e1m1, e2m1, e2m3, e4m1, e5m2
+thing	beast_floater	actor, placed 71 times	cut10, cut15, cut16, cut6, cut8, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e2m3, e3m1, e3m2, e3m3, e4m3, e5m1, e5m2, e5m3, hangarcut, menu2, menu3, oldmap/arena, oldmap/floater
+thing	beast_frogboss	actor, placed 13 times	cut0, cut11, cut3, cut6, cut9, d1m2, d1m3, e1m2, e2m1, e3m1, e3m2
+thing	beast_globule	actor, placed 17 times	cut1, e3m1, e3m2, e3m3, menu1
+thing	beast_greenbrute	actor, placed 116 times	cboss, cut15, cut2, cut3, cut6, cut7, cut8, cut9, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e3m2, e3m3, e4m1, e4m3, e5m2, e5m3, hangarcut, menu2, oldmap/arena, war
+thing	beast_gunbot	actor, placed 33 times	cut16, cut2, d1m1, d1m3, e1m1, e2m3, e3m3, e5m3, hangarcut
+thing	beast_hollow	actor, placed 179 times	cut10, cut15, cut9, d1m1, d1m2, e1m1, e1m2, e3m1, e4m2, e5m1, e5m2, e5m3, menu3
+thing	beast_hunter	actor, placed 9 times	cut6, cut9, e3boss, e4m1, e5m2, e5m3, oldmap/arena, oldmap/gotcha, oldmap/hunter
+thing	beast_insect	actor, placed 53 times	cut3, cut6, cut7, cut9, d1m1, d1m2, e1m1, e1m2, e1m3, e5m3, hangarcut, menu2, oldmap/arena
+thing	beast_invader	actor, placed 48 times	cut16, cut2, cut6, cutmap1, e1m3, e2m3, e4m3, e5m1, e5m2, hangarcut, oldmap/arena, war
+thing	beast_jelly	actor, placed 24 times	cut1, cut10, cut4, e3m1, e3m2, e3m3
+thing	beast_jumpbrute	actor, placed 124 times	cut9, cutmap1, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e3m1, e3m2, e4m1, e5m1, e5m2, e5m3, menu1, menu2
+thing	beast_jumpbruteflame	actor, placed 47 times	d1m3, e2m1, e2m3, e4m1, e5m2, e5m3
+thing	beast_jumpbruteinvis	actor, placed 17 times	e1m3, e3m1, e4m3, e5m1, e5m3
+thing	beast_jumpbrutelaunch	actor, placed 49 times	cut9, d1m3, e1m2, e2m1, e2m3, e3m2, e4m1, e5m3
+thing	beast_jumpbrutemach	actor, placed 123 times	cut9, cutmap1, d1m2, d1m3, e1m2, e1m3, e2m1, e3m2, e3m3, e4m1, e5m1, e5m2, e5m3, war
+thing	beast_jumpbruteshot	actor, placed 84 times	cutmap1, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e2m3, e3m2, e4m1, e5m2, e5m3, menu2, war
+thing	beast_largebloop	actor, placed 2 times	e2boss, oldmap/gotcha
+thing	beast_launchbot	actor, placed 21 times	cut14, cut3, cut5, d1m1, e1m1, e1m2, e2m1, e3m2, e3m3, e5m1, e5m3, hangarcut, menu3
+thing	beast_launchbrute	actor, placed 41 times	cboss, cut14, cut15, cut16, cut2, cut3, cut6, cut7, cut8, cut9, e3m3, e5m2, e5m3, hangarcut
+thing	beast_lizard	actor, placed 106 times	cut0, cut16, cut2, cut3, cut6, cut9, d1m1, e1m1, e1m2, e2m3, e3m1, e3m3, e4m3, e5m1, e5m2, e5m3, hangarcut, menu1, menu2, oldmap/arena, oldmap/floater, war
+thing	beast_lizardred	actor, placed 32 times	cut6, cut9, d1m2, d1m3, e1m2, e2m1, e2m3, e3m1, e3m2, e5m2, hangarcut, menu1, menu2
+thing	beast_minibloop	actor, placed 78 times	cut13, cut16, cut8, d1m1, d1m3, e1m1, e2boss, e2m2, e2m3, e3m2, e3m3, e5m2, hangarcut
+thing	beast_minibrute	actor, placed 187 times	cboss, cut12, cut15, cut16, cut2, cut4, cut5, cut6, cut7, cut8, cut9, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e3m1, e3m3, e4m1, e4m3, e5m1, e5m2, e5m3, hangarcut, menu2, menu3, oldmap/arena, oldmap/mini, war
+thing	beast_monsthand	actor, placed 109 times	cut15, cut16, cut2, cut7, cut9, d1m1, d1m2, d1m3, e1m1, e1m2, e2m1, e2m3, e3m1, e3m2, e3m3, e4m1, e4m3, e5m1, e5m2, e5m3, hangarcut, menu2, menu3, oldmap/arena, war
+thing	beast_monsthandleft	actor, placed 34 times	cut15, cut7, d1m1, d1m2, d1m3, e1m1, e1m2, e2m1, e3m1, e3m2, e4m3, e5m1, e5m2, e5m3, hangarcut, menu3
+thing	beast_orbbot	actor, placed 78 times	cut16, cut2, d1m1, d1m3, e1m1, e1m2, e1m3, e2m1, e2m3, e3m3, e4m3, e5m1, e5m2, e5m3, menu2
+thing	beast_plasmbot	actor, placed 12 times	e2m3, e3m3, e5m3
+thing	beast_rocketbot	actor, placed 40 times	cut16, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m3, e3m1, e3m2, e3m3, e5m2, e5m3, hangarcut, menu2
+thing	beast_rocketslug	actor, placed 30 times	cut0, cut6, cut7, cut8, cut9, d1m1, d1m2, e1m1, e1m2, e3m1, e3m2, e4m1, e4m3, e5m3, menu2
+thing	beast_rocketslug_small	actor, placed 34 times	cut0, cut2, cut3, cut6, cut7, d1m1, d1m3, e1m1, e2m1, e2m3, e3m1, e3m2, e4m3, e5m2, e5m3, hangarcut, menu1
+thing	beast_sawbot	actor, placed 74 times	cut10, cut16, cut2, cut3, cut8, d1m2, e1m3, e2m3, e3m1, e3m2, e3m3, e5m1, e5m3, hangarcut, menu1, menu3, oldmap/arena, oldmap/sawbot
+thing	beast_shotbrute	actor, placed 104 times	cboss, cut1, cut12, cut15, cut16, cut2, cut4, cut5, cut6, cut7, cut8, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e3m3, e4m1, e5m2, e5m3, hangarcut
+thing	beast_skull	actor, placed 166 times	cut14, cut7, cutmap1, d1m1, d1m3, e1m1, e1m3, e2m1, e2m3, e3m1, e3m2, e3m3, e4m1, e4m3, e5m2, menu1, oldmap/arena, war
+thing	beast_smalleye	actor, placed 4 times	cut1
+thing	beast_spiderclimb	actor, placed 84 times	e1m3, e5m3, spiderball
+thing	beast_splaser	actor, placed 3 times	e5m3
+thing	beast_turret	actor, placed 4 times	e1m3, e5m1, e5m2
+thing	beast_unclimb	actor, placed 21 times	e4m1, e4m2, hangarcut
+thing	beast_undead	actor, placed 4 times	oldmap/arena
+thing	beast_wasp	actor, placed 14 times	e1m3, oldmap/arena
+thing	beast_waspbrute	actor, placed 7 times	d1m2, e1m2, e3m2, e4m3, e5m2, e5m3
+thing	beast_waspnest	actor, placed 12 times	cut14, cut3, d1m2, e1m2, e1m3, e3m2, e5m2, e5m3, hangarcut
+thing	beast_waterbeast	actor, placed once	hangarcut
+thing	beast_zombiecow	actor, placed 3 times	d1m1, e1m1, e5m3
+thing	bouldx	actor, placed once	cut12
+thing	boxmover	mover, placed 23 times	cut16, e2m2, e2m3, e3m2, e4m3, e5m1, e5m3, menu3
+thing	brainjar	actor, placed 15 times	d1m1, e1boss, e1m1, e5m2
+thing	bubblegen	actor, placed 36 times	cut1, cut10, cut4, e1boss, e1m3, e3m1, e3m2, e3m3, e5m1
+thing	burger	mover, placed 4 times	d1m2, e1m2
+thing	cadaver	actdeco, placed 37 times	cboss, cut9, d1m1, d1m2, e1m1, e1m2, e2m1, e3m1, e4m2, e4m3, e5m2, spiderball
+thing	camview	mover, placed 14 times	d1m2, e1m2, e1m3, e2m1, e3m1, e3m3, e4m3, e5m1, e5m2, e5m3
+thing	candy	actor, placed 3 times	hangarcut
+thing	closedoor	mover, placed 79 times	cut1, cut16, cut2, cut4, cut8, cut9, cutmap1, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e2m2, e2m3, e3m1, e3m2, e3m3, e4m1, e4m2, e4m3, e5m1, e5m2, e5m3
+thing	coil	actor, placed once	e2m1
+thing	conturret	actor, placed 3 times	cut13, e2m3, e4m3
+thing	conveyor	mover, placed 21 times	e2m3, e5m2, e5m3
+thing	crate	actor, placed 547 times	cut13, cut3, cut4, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e2m3, e3m1, e3m2, e3m3, e4boss, e4m1, e5m1, e5m2, e5m3, hangarcut, menu1, menu2, menu3, oldmap/mini, oldmap/pool
+thing	crategen	actor, placed 2 times	e2m3
+thing	creepcounter	zone, placed once	e4boss
+thing	creepscreen	screen, placed once	e4boss
+thing	deco	mover, placed once	cut3
+thing	decocam	actor, placed 83 times	cut13, cut16, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e3m3, e4m3, e5m1, e5m2, e5m3, menu2, menu3
+thing	decorock	mover, placed 7 times	cboss, e1m3, e5m3, hangarcut
+thing	decotri	mover, placed 4 times	cut13, e2m1, e2m3, e4m3
+thing	destpathvator_stand	mover, placed 2 times	d1m1, e1m1
+thing	destpathvator_trig	mover, placed 118 times	cut1, cut14, cut16, cut3, cut4, cutmap1, d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2m1, e2m2, e2m3, e3boss, e3m1, e3m2, e5m1, e5m2, e5m3, menu2, menu3
+thing	dir	light, placed 14 times	cut11, cut13, cut2, cut6, cut8, cutmap1, d1m2, e1m2, e1m3, e2boss, e4m1, menu2, spiderball
+thing	dmonitor	sharedeco, placed 103 times	cut9, d1m1, d1m2, d1m3, e1m1, e1m2, e2m1, e5m2, e5m3
+thing	doorhack	zone, placed once	e3boss
+thing	drill	mover, placed 4 times	e2m3
+thing	emptycrate	actor, placed 28 times	cut10, cut4
+thing	endcam	actor, placed once	e4boss
+thing	energydoor	mover, placed 110 times	cut16, cut9, d1m1, d1m3, e1m1, e1m2, e1m3, e2m1, e2m2, e2m3, e3m1, e3m2, e3m3, e4m3, e5m1, e5m2, e5m3, menu2, menu3
+thing	energydoor_hidden	mover, placed once	e4m3
+thing	exitbutton	actor, placed 37 times	cboss, cut0, cut1, cut10, cut12, cut13, cut14, cut15, cut16, cut2, cut3, cut4, cut5, cut7, cut8, cut9, cutmap1, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e2m2, e2m3, e3boss, e3m1, e3m2, e3m3, e4m1, e4m2, e4m3, e5m1, e5m2, hangarcut, oldmap/steps
+thing	exitmap	actor, placed 7 times	cut11, e1boss, e2boss, e3boss, e4boss, e5boss, e5m3
+thing	exitzone	zone, placed once	cut6
+thing	explobarrel	actor, placed 305 times	cut3, cut4, cut8, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e2m3, e3m3, e4m1, e5m1, e5m2, e5m3, hangarcut, menu2, menu3, spiderball
+thing	explocrate	actor, placed 10 times	e1m3, e5m1, menu3, spiderball
+thing	explowall	mover, placed 15 times	d1m2, d1m3, e1m2, e1m3, e2m1, e3m1, e3m3, e5m2
+thing	extingusher	sharedeco, placed 4 times	d1m2, e1m2, e5m2, hangarcut
+thing	f11	light, placed 24 times	cut12, d1m1, d1m2, e1m1, e1m2, e1m3
+thing	f13	light, placed 13 times	cut6, cut9, d1m1, e1m1, e5m2
+thing	f5	light, placed 12 times	cut12, d1m1, d1m2, e1m1, e1m2, e1m3
+thing	f8	light, placed 13 times	cut13, d1m1, e1m1, e2m1
+thing	f9	light, placed 19 times	cut13, e1boss, e1m3, e4m1
+thing	fakeflare	actor, placed 39 times	e1m2, e3m2, e4m1, e5m1, menu3
+thing	fakemover	mover, placed 2 times	e2m3
+thing	firebarrel	actor, placed 24 times	cut13, cut8, d1m1, d1m2, d1m3, e1m1, e1m2, e2m2, e2m3, e3m1, e4m1, e5m2, hangarcut, menu1, menu2
+thing	firegen	actor, placed 9 times	e2m1, e2m3, e3m1, e4m1
+thing	fish	actor, placed 38 times	cut1, cut4, e1m3, e3m1, e5m1
+thing	food_burger	actor, placed 29 times	cut9, d1m1, d1m2, e1boss, e1m1, e1m2, e2m1, e5m2, oldmap/steps
+thing	food_sixpack	actor, placed 306 times	cboss, cut1, cut11, cut12, cut15, cut3, cut4, cut5, cut6, cut7, cut9, d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2boss, e2m1, e2m2, e2m3, e3boss, e3m1, e3m2, e3m3, e4boss, e4m1, e4m3, e5boss, e5m1, e5m2, e5m3, hangarcut, menu1, menu2, menu3, oldmap/steps
+thing	food_soda	actor, placed 220 times	cut15, cut4, cut5, cut9, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e2m2, e2m3, e3boss, e3m1, e3m2, e3m3, e5m1, e5m2, e5m3, menu2, menu3
+thing	fountain	actor, placed 4 times	d1m2, e1m2, e3m1, e4boss
+thing	fountsmoke	actor, placed 24 times	cut13, e1m3
+thing	glass	mover, placed 358 times	cboss, cut1, cut13, cut16, cut2, cut9, d1m1, d1m2, d1m3, e1m1, e1m2, e2m1, e2m2, e2m3, e3m1, e3m2, e3m3, e4boss, e4m1, e4m2, e4m3, e5m1, e5m2, e5m3, menu3
+thing	grind	mover, placed 6 times	e2m3
+thing	gun_bloop	actor, placed 23 times	cut0, cut15, cut6, cut9, e2m2, e2m3, e3boss, e3m1, e3m2, e4boss, e4m1, e4m2, e4m3, e5boss, e5m1, e5m2, e5m3, hangarcut, oldmap/arena
+thing	gun_flame	actor, placed 12 times	cut0, cut15, e1m2, e2m1, e2m2, e3m1, e3m2, e3m3, e4boss, e5m2, e5m3, hangarcut
+thing	gun_launcher	actor, placed 47 times	cboss, cut0, cut11, cut15, cut16, cut2, cut6, cut9, d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2boss, e2m1, e2m3, e3boss, e3m1, e3m2, e3m3, e4boss, e4m1, e4m2, e4m3, e5boss, e5m1, e5m2, e5m3, hangarcut, menu1, menu2, menu3, oldmap/arena, spiderball
+thing	gun_pistol	actor, placed 37 times	cboss, cut0, cut11, cut15, cut16, cut9, d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2boss, e2m1, e2m3, e3boss, e3m1, e3m2, e3m3, e4boss, e4m1, e4m3, e5boss, e5m1, e5m2, e5m3, hangarcut, menu1, menu2, menu3, oldmap/arena
+thing	gun_railgun	actor, placed once	oldmap/arena
+thing	gun_remote	actor, placed 16 times	cut6, d1m1, e1m1, e1m3, e3m1, e5m1, hangarcut, menu1, menu3, oldmap/arena
+thing	gun_shotgun	actor, placed 45 times	cboss, cut0, cut11, cut15, cut16, cut2, cut3, cut6, cut7, cut9, d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2boss, e2m1, e2m2, e2m3, e3boss, e3m1, e3m2, e3m3, e4boss, e4m1, e4m2, e4m3, e5m1, e5m2, e5m3, hangarcut, menu1, menu2, menu3, oldmap/arena
+thing	gun_subgun	actor, placed 39 times	cboss, cut0, cut11, cut15, cut16, cut2, cut6, cut7, cut9, d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2boss, e2m1, e2m3, e3boss, e3m1, e3m2, e3m3, e4boss, e4m1, e4m3, e5m1, e5m2, e5m3, hangarcut, menu1, menu2, menu3, spiderball
+thing	gun_tool	actor, placed 4 times	d1m1, e1m1, hangarcut, oldmap/arena
+thing	hardcrate	actor, placed 14 times	cut13, cut15, cut3, d1m1, e1m1, e2m3, e3m1, e3m3, e5m3, menu1
+thing	harddeco	mover, placed 66 times	cut0, cut1, cut14, cut16, cut3, cut4, cut5, cut6, cut9, e1boss, e1m2, e3m1, e3m2, e5m1, e5m3, menu1, menu3
+thing	hardglass	mover, placed 27 times	cut9, d1m1, d1m2, e1boss, e1m1, e1m2, e4m3, e5boss, e5m1, e5m3
+thing	icecube	actor, placed 18 times	cut10, cut4, e5m3
+thing	item_armor	item, placed once	oldmap/pool
+thing	item_bluekey	item, placed 8 times	cut1, cut10, cut12, cut16, cut2, cut5, e3m1, e5m1
+thing	item_boot	item, placed 16 times	cut14, cut15, cut5, cut7, d1m3, e2m3, e4m1, e5m2, oldmap/pool
+thing	item_burger	item, placed once	oldmap/arena
+thing	item_chocbar	item, placed 67 times	cut0, cut1, cut11, cut14, cut15, cut3, cut4, cut5, cut7, d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2m1, e2m3, e3boss, e3m1, e3m2, e3m3, e4boss, e4m1, e4m3, e5m1, e5m2, e5m3, hangarcut, menu1, menu2
+thing	item_greenkey	item, placed 11 times	cut9, d1m3, e1m3, e2m1, e2m3, e3m1, e3m2, e5m1, e5m2, e5m3, spiderball
+thing	item_healthkit	item, placed 133 times	cboss, cut0, cut1, cut11, cut14, cut15, cut2, cut3, cut4, cut5, cut6, cut7, cut9, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2boss, e2m1, e2m2, e2m3, e3boss, e3m1, e3m2, e3m3, e4boss, e4m1, e4m2, e4m3, e5boss, e5m1, e5m2, e5m3, hangarcut, menu1, menu2, menu3, oldmap/arena, oldmap/pool, spiderball
+thing	item_heart	item, placed 4 times	cut14, cut5, hangarcut, oldmap/arena
+thing	item_nightvision	item, placed 18 times	cut15, cut6, cut9, d1m1, d1m2, e1m1, e1m2, e1m3, e2m1, e3m3, e4m3, e5m1, e5m2, menu3
+thing	item_redkey	item, placed 17 times	cut1, cut2, cut5, cut7, d1m1, e1m1, e1m3, e2m3, e3m1, e3m3, e4m1, e4m2, e4m3, e5m1, e5m2, e5m3
+thing	item_scuba	item, placed 12 times	cut10, cut4, e1m3, e3m1, e3m2, e5m3, oldmap/pool
+thing	item_sixpack	item, placed once	oldmap/arena
+thing	item_soda	item, placed once	oldmap/arena
+thing	item_vest	item, placed once	oldmap/arena
+thing	jumpblob	actor, placed 37 times	cut2, cut7, d1m2, d1m3, e1m2, e1m3, e2m1, e3m2, e4m1, e4m3, e5m1
+thing	jumpexplo	actor, placed 23 times	d1m2, e1m2, e1m3, e2m3, e4m1, e5m1, menu2, menu3
+thing	jumpnode	actor, placed 956 times	cut10, cut16, cut7, cutmap1, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e2m3, e3m1, e3m2, e3m3, e4boss, e4m1, e4m3, e5m1, e5m2, e5m3, menu1, menu2, menu3
+thing	jumpnode_autolink	actor, placed 34 times	cut10, cut7, e2m3, e3m1, e4m1, e5m2, e5m3, menu1
+thing	keydoor_blue	mover, placed 6 times	cut1, cut16, cut2, e3m1, e5m1, menu1
+thing	keydoor_green	mover, placed 14 times	cut9, d1m3, e1m3, e2m1, e2m3, e3m1, e3m2, e5m1, e5m2, e5m3, menu1
+thing	keydoor_red	mover, placed 18 times	cut1, cut2, cut7, d1m1, e1m1, e1m3, e2m3, e3m1, e3m3, e4m1, e4m2, e4m3, e5m1, e5m2, e5m3, menu1, menu3
+thing	ladder	sharedeco, placed 6 times	cut15, cut16
+thing	lava	zone, placed 4 times	cut5, cut7
+thing	lensflare	actor, placed once	cut9
+thing	lowammozone	zone, placed 16 times	cboss, cut11, e1boss, e2boss, e3boss, e5boss
+thing	makething	zone, placed 3 times	d1m2, e1m2, e5m1
+thing	maskdeco	mover, placed 40 times	cut1, cut13, cut14, cut7, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m3, e3m1, e3m3, e5m1, e5m3, menu1, menu2
+thing	maskmover	mover, placed 6 times	cut4
+thing	metro	mover, placed 2 times	e5m1, menu3
+thing	metronode	actor, placed 30 times	e5m1, menu3
+thing	minicomp	sharedeco, placed 3 times	cut9, d1m2, e1m2
+thing	mirrorzone	zone, placed 3 times	d1m2, e1m2, e3m1
+thing	molecule	actor, placed 16 times	cut0, cut14, cut16, cut3, cut6, cut8
+thing	moveamb	actor, placed 11 times	e2m2, e2m3, e3m1, e4m1, e5m3, menu1
+thing	moviecam	sharedeco, placed 6 times	cut9, e5m3
+thing	nosoundzone	zone, placed 2 times	d1m1, e1m1
+thing	nuke	zone, placed 14 times	cut14, d1m3, e2m3, e4m1, e5boss, e5m2, oldmap/pool
+thing	numpad	actor, placed 6 times	d1m2, e1m2, e1m3, e5m1, e5m2, menu2
+thing	officechair	actor, placed 67 times	cut12, cut13, cut4, cut9, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e2m3, e4m3, e5m1, e5m2, e5m3, ending, hangarcut, menu2
+thing	oil	actor, placed 105 times	cut13, d1m1, d1m2, e1m1, e1m2, e1m3, e2m3, e3m3, e5m1, e5m3, hangarcut, menu2, oldmap/pool
+thing	pathvator	mover, placed 2 times	e2m3
+thing	pathvator_backforth	mover, placed 2 times	e2m3
+thing	pathvator_togg	mover, placed once	e3m1
+thing	plant	actdeco, placed 151 times	cut3, cut9, d1m1, d1m2, e1m1, e1m2, e1m3, e4m2, e5m3, spiderball
+thing	post	sharedeco, placed 164 times	d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e2m3, e3m1, e4m1, e5m1, e5m2, e5m3, menu2, menu3
+thing	powerup_bucket	actor, placed 29 times	cut0, d1m1, e1m1, e1m2, e1m3, e2m1, e3m1, e3m2, e4m2, e4m3, e5m1, oldmap/arena, oldmap/steps, war
+thing	powerup_damage	actor, placed 16 times	cut0, cut7, cut9, d1m3, e1m3, e2m1, e2m3, e3m1, e4m2, e5m1, menu1, menu3
+thing	powerup_sphere	actor, placed 12 times	cut7, cut9, d1m1, e1m1, e1m2, e2m3, e3m1, e4m2, e4m3, e5boss, e5m1, e5m3
+thing	qmark	actor, placed 35 times	d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e2m2, e2m3, e3m1, e3m3, e4m1, e4m2, e4m3, e5m1, e5m2, menu3
+thing	rain	zone, placed 6 times	cut2, e5m3
+thing	redalert	zone, placed 3 times	d1m1, e1m1, e3m2
+thing	remact	actor, placed 3 times	d1m2, e1m2, e4m3
+thing	reset_nogun	actor, placed 3 times	d1m1, e1m1, oldmap/arena
+thing	reset_nogun_debug	actor, placed 4 times	cboss, cut11, e2boss, hangarcut
+thing	roadblock	sharedeco, placed 171 times	cut1, cut12, cut13, cut4, cut7, d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2m1, e2m2, e2m3, e3m1, e3m3, e4m2, e4m3, e5m1, e5m2, e5m3, hangarcut, menu1, menu2, menu3, spiderball
+thing	rotate	mover, placed 39 times	cut10, cut16, cut4, cut5, cut9, d1m1, d1m2, d1m3, e1m1, e1m2, e2m3, e3boss, e3m1, e3m2, e3m3, e4m3, e5m1, e5m3, menu1
+thing	seccam	actor, placed 60 times	d1m2, d1m3, e1m2, e1m3, e2m1, e2m3, e3m1, e3m3, e4m3, e5m1, e5m2, e5m3, menu2, menu3
+thing	secret	zone, placed 124 times	cut14, cut7, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e2m3, e3m1, e3m2, e3m3, e4m1, e4m2, e4m3, e5m1, e5m2, e5m3, menu1, menu2, menu3
+thing	setbgm	actor, placed 7 times	e1boss, e1m3, e2boss, e2m2, e3boss, e4boss, e5boss
+thing	skulltorch	sharedeco, placed 4 times	cut15
+thing	skyhack	skyhack, placed 7 times	d1m1, d1m2, e1m1, e1m2, e2m1, e5m1, e5m3
+thing	smallglass	actor, placed 4 times	d1m1, e1boss, e1m1, e3m1
+thing	smallpalm	actor, placed 35 times	cut3, cut9, d1m1, d1m2, e1m1, e1m2, e1m3, e5m3, spiderball
+thing	smokebox	zone, placed 13 times	cboss, cut15, d1m1, e1boss, e1m1, e1m3, e3m1, e4boss, e4m2
+thing	smokegen	actor, placed 84 times	cut1, cut13, cut14, cut16, cut2, cut7, cut9, d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2m1, e2m2, e2m3, e3m1, e3m2, e3m3, e4m1, e4m2, e4m3, e5m1, e5m2, e5m3, menu2, menu3, spiderball
+thing	snowman	actor, placed once	oldmap/pool
+thing	soccerball	actor, placed 13 times	cut9, e1m3, e5m3, spiderball
+thing	sparker	actor, placed 63 times	cut1, cut13, cut16, cut2, cut7, cut9, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m2, e2m3, e3m1, e3m2, e3m3, e4m1, e4m2, e4m3, e5m1, e5m2, e5m3, menu3
+thing	spec_darkfog	actor, placed 3 times	d1m1, e1m1, e4m2
+thing	spot	light, placed 3499 times	bowl, cboss, cut1, cut10, cut11, cut12, cut13, cut16, cut2, cut4, cut6, cut7, cut8, cut9, cutmap1, d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2boss, e2m1, e2m2, e2m3, e3boss, e3m1, e3m2, e3m3, e4boss, e4m1, e4m2, e4m3, e5boss, e5m1, e5m2, e5m3, ending, hangarcut, menu1, menu2, menu3, oldmap/arena, oldmap/bloop, oldmap/brute, oldmap/floater, oldmap/hunter, oldmap/mini, oldmap/pool, oldmap/sawbot, preview, spiderball
+thing	standtorch	sharedeco, placed 54 times	cut0, cut15, cut3, cut6, cut7, e4m2
+thing	start	actor, placed 61 times	bowl, cboss, cut0, cut1, cut10, cut11, cut12, cut13, cut14, cut15, cut16, cut2, cut3, cut4, cut5, cut6, cut7, cut8, cut9, cutmap1, d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2boss, e2m1, e2m2, e2m3, e3boss, e3m1, e3m2, e3m3, e4boss, e4m1, e4m2, e4m3, e5boss, e5m1, e5m2, e5m3, ending, hangarcut, menu1, menu2, menu3, oldmap/arena, oldmap/bloop, oldmap/brute, oldmap/floater, oldmap/gotcha, oldmap/hunter, oldmap/mini, oldmap/pool, oldmap/sawbot, oldmap/steps, preview, spiderball, war
+thing	start_onfloor	actor, placed 3 times	d1m1, e1m1, e5m2
+thing	statue	actor, placed 34 times	cboss, cut0, cut6, cut7, e4m2
+thing	subcar	mover, placed 8 times	e5m1, menu3
+thing	swingdoor	mover, placed 73 times	cut8, cut9, d1m2, d1m3, e1m2, e1m3, e2m3, e3m1, e4m3, e5m1, e5m2, e5m3, menu2, menu3
+thing	switch_1	actor, placed 12 times	d1m1, d1m3, e1m1, e1m3, e2m1, e2m3, e3m1, e3m2, e5m1, e5m2, e5m3
+thing	switch_3	actor, placed 19 times	d1m2, e1m3, e2m2, e3m1, e3m2, e5m3
+thing	switch_6	actor, placed 4 times	cut4, e3m1, e4m1
+thing	switch_7	actor, placed 69 times	cut16, d1m1, e1m1, e1m3, e4m3, e5m1
+thing	switch_8	actor, placed 9 times	d1m1, d1m2, e1boss, e1m1, e1m2, e5m1, e5m3
+thing	talkscript	actor, placed 3 times	cut1, e4m3, e5m3
+thing	tallpalm	actor, placed 61 times	cut3, cut9, d1m2, e1m2, e1m3, e5m3, spiderball
+thing	teleport	mover, placed 6 times	cut16, cut2, cut8, d1m1, e1m1, e5m3
+thing	telezone	zone, placed 2 times	cut9
+thing	timed_trig	actor, placed 54 times	d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2boss, e2m1, e2m2, e2m3, e3boss, e3m2, e3m3, e4m1, e4m3, e5m1, e5m3, menu2
+thing	toastcounter	actor, placed once	e2m2
+thing	toggdeco	mover, placed 4 times	e3boss
+thing	toilet	sharedeco, placed 9 times	d1m2, e1m2, e3m1
+thing	topfogwater	zone, placed 4 times	d1m3, e2m1
+thing	topwater	zone, placed 32 times	cut1, cut10, cut2, cut3, cut4, e1m3, e3m1, e3m2, e3m3, e4boss, e5m1, e5m3, oldmap/pool
+thing	torchfire	actor, placed 28 times	cut13, cut6, cut9, d1m2, e1m2, e5m2
+thing	torchfirebig	actor, placed 14 times	cboss, cut6, e5m2
+thing	trashbag	actor, placed 187 times	cut1, cut13, cut4, cut9, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m3, e3m1, e3m3, e4boss, e4m1, e5m2, e5m3, menu2, oldmap/pool
+thing	trashcan	sharedeco, placed once	cut3
+thing	trashcrate	actor, placed 3 times	d1m3, e2m3, e5m2
+thing	trig	zone, placed 149 times	cut1, cut14, cut16, cut3, cut4, cut5, cut6, cut7, cut8, cut9, cutmap1, d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2boss, e2m1, e2m3, e3boss, e3m1, e3m2, e3m3, e4boss, e4m1, e4m2, e4m3, e5m1, e5m2, e5m3, hangarcut, menu1, menu2, menu3
+thing	trig_multi	zone, placed 22 times	cut1, cut16, cut2, cut6, cut9, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e2m2, e2m3, e3m1, e3m2, e3m3, e4m1, e4m2, e4m3, e5m2, e5m3
+thing	trigcounter	actor, placed 8 times	cboss, cut16, cut6, e3m2, e4m3, e5m1
+thing	trigexplo	actor, placed 11 times	cut3, e1m3, e3boss, e4m3, e5m3
+thing	trigquake	actor, placed 13 times	cboss, cut3, e1m3, e2m2, e3boss, e4m3, e5m3
+thing	trigsmoke	actor, placed 6 times	cboss, e1m3, e2m2
+thing	trigsound	actor, placed 49 times	d1m1, d1m2, e1boss, e1m1, e1m2, e1m3, e2m2, e2m3, e3m1, e3m2, e5m1, e5m2, e5m3, menu2, menu3
+thing	tripmine	actor, placed 87 times	cut4, e1m2, e1m3, e2m1, e3m3, e5m1, e5m3, menu2, menu3
+thing	usedoor	mover, placed 19 times	d1m1, d1m3, e1m1, e2m1, e3m2, e5m1, e5m2, e5m3, hangarcut
+thing	usedoorstay	mover, placed 14 times	cut14, d1m1, d1m2, e1m1, e1m3, e2m1, e3m1, e3m3, e5m1, hangarcut
+thing	usemover	mover, placed 3 times	cut13, e2m3, e4m3
+thing	vator	mover, placed 9 times	cut5, d1m1, d1m3, e1m1, e2m3, e5m2, e5m3
+thing	vator_backforth	mover, placed 14 times	cut5, cut7, e3m1, e4m1, e5m3, menu1
+thing	vending	sharedeco, placed 47 times	cboss, cut0, cut13, cut14, cut15, cut2, cut3, cut7, cut9, cutmap1, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e2m3, e3m1, e3m2, e3m3, e4m1, e4m3, e5m1, e5m2, e5m3, hangarcut, menu1, menu3, spiderball
+thing	vending2	sharedeco, placed 31 times	cut0, cut13, cut2, cut3, cut6, cut9, cutmap1, d1m1, d1m2, d1m3, e1m1, e1m2, e1m3, e2m1, e2m3, e3m3, e4boss, e4m1, e5m1, e5m3, menu2, menu3
+thing	vending3	sharedeco, placed 14 times	cut0, cut3, d1m2, e1m3, e2m1, e2m3, e3m1, e3m3, e4m1, e5m1, e5m2, hangarcut
+thing	vending_ammo	sharedeco, placed 5 times	cut0, cut12, cut9, e2m3, e4boss
+thing	vent	sharedeco, placed 67 times	cut16, d1m2, d1m3, e1m2, e1m3, e2m3, e3m3, e5m1, e5m2, e5m3, menu2, menu3, oldmap/steps
+thing	ventrust	sharedeco, placed 39 times	cut2, d1m1, d1m3, e1m1, e1m2, e2m1, e2m3, e5m1, e5m2, menu2
+thing	vis	zone, placed 4100 times	bowl, cboss, cut0, cut1, cut10, cut11, cut12, cut13, cut14, cut15, cut16, cut2, cut3, cut4, cut5, cut6, cut7, cut8, cut9, cutmap1, d1m1, d1m2, d1m3, e1boss, e1m1, e1m2, e1m3, e2boss, e2m1, e2m2, e2m3, e3boss, e3m1, e3m2, e3m3, e4boss, e4m1, e4m2, e4m3, e5boss, e5m1, e5m2, e5m3, ending, hangarcut, menu1, menu2, menu3, preview, spiderball, war
+thing	water	zone, placed 10 times	cut10, cut3, cut4, e1m3, e3m1, e3m2, e5m3
+thing	waterfall	actor, placed 7 times	cut3, d1m2, e1m2, e3m1, e4boss, e5m2
+thing	waterplank	mover, placed 2 times	cut5, e3m1
+thing	wgen	actor, placed 10 times	d1m1, e1m1, e1m2, e1m3, e3m3, menu2
+thing	xgen	actor, placed 12 times	cut9, d1m1, d1m3, e1m1, e1m3, e2m1, e2m3, e3m1, e3m2, e5m1, e5m2, e5m3
+thing	zone	zone, placed 36 times	cut16, cut2, cut8, cut9, d1m1, e1m1

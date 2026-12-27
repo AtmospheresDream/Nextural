@@ -1,0 +1,30 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [0, 0, 640], "angle": 0},
+  "exit": {"at": [512, 0, 256], "angle": 90, "label": "leave", "tag": 3},
+  "rooms": [
+    {"name": "pier", "min": [-576, 0, 0], "max": [576, 768, 832], "wall": "tile315", "sky": 320},
+    {"name": "gulf", "min": [-576, -640, -2944], "max": [576, 768, 0], "wall": "tile18", "sky": 960}
+  ],
+  "blocks": [
+    {"min": [-384, -640, -2944], "max": [384, 0, -2048], "texture": "tile336"},
+    {"min": [-256, 0, -2944], "max": [256, 256, -2880], "texture": "tile315"}
+  ],
+  "movers": [
+    {"kind": "teleport", "min": [-112, 0, 112], "max": [112, 16, 336], "texture": "teleport_light", "sends": 1},
+    {"kind": "teleport", "min": [128, 0, -2656], "max": [320, 16, -2464], "texture": "teleport_light", "sends": 2}
+  ],
+  "triggers": [
+    {"kind": "zone", "min": [-64, 0, -2368], "max": [64, 160, -2240], "tag": 1},
+    {"kind": "zone", "min": [192, 0, 384], "max": [320, 160, 512], "tag": 2},
+    {"kind": "telezone", "min": [-576, -640, -2944], "max": [576, -320, 0], "sends": 2}
+  ],
+  "sky": {"light": [0.32, 0.36, 0.48], "sun": [0.7, 0.6, 0.48], "angle": 40},
+  "lights": [
+    {"at": [384, 256, 256], "radius": 1400, "color": [1, 0.68, 0.34]},
+    {"at": [0, 256, -2688], "radius": 1400, "color": [1, 0.68, 0.34]}
+  ],
+  "actors": [
+    {"kind": "switch_1", "at": [0, 0, -2816], "angle": 180, "sends": 3}
+  ]
+}

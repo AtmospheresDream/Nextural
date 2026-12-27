@@ -1,0 +1,24 @@
+{
+  "ambient": [0.25, 0.25, 0.28],
+  "start": {"at": [0, 0, 576], "angle": 0},
+  "exit": {"at": [0, 0, -1472], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "post", "min": [-384, 0, 0], "max": [384, 448, 768], "wall": "tile336"},
+    {"name": "hall", "min": [-768, 0, -1536], "max": [768, 512, -64], "wall": "tile315"}
+  ],
+  "doors": [
+    {"from": "post", "to": "hall", "width": 384}
+  ],
+  "lights": [
+    {"at": [0, 384, 384], "radius": 1400, "lamp": "lightplate1"},
+    {"at": [0, 448, -448], "radius": 1400, "lamp": "lightplate1"},
+    {"at": [0, 448, -1216], "radius": 1400, "lamp": "lightile03", "color": [1, 0.68, 0.34]}
+  ],
+  "actors": [
+    {"kind": "item_healthkit", "at": [-160, 0, 288], "skill": 3},
+    {"kind": "gun_shotgun", "at": [0, 0, 224]},
+    {"kind": "ammo_shell", "at": [192, 0, 224]},
+    {"kind": "beast_brute", "at": [-384, 0, -1088], "angle": 180},
+    {"kind": "beast_brute", "at": [384, 0, -1088], "angle": 180, "skill": 184}
+  ]
+}

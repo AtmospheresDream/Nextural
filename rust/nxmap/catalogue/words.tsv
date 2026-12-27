@@ -1,0 +1,1130 @@
+model	mesh_beast/bigeye	A huge cream eyeball with a green iris and red veins curling round the back.	A giant eye overlooking an arena.	pupil organ watcher sight monster veins green
+model	mesh_beast/bigeyelens	A shallow black disc that fits the giant eye.	A dark lens over the giant pupil.	round cover iris black circle sight
+model	mesh_beast/bigeyemap	A black shell with a round socket for the giant eye.	A dark surround for the eyeball.	sphere hollow orb socket pupil mask
+model	mesh_beast/bigeyepain	The giant eye turned sideways with its red veins exposed.	A hurt pose for the giant eye.	wounded eyeball blood organ green iris side
+model	mesh_beast/biginsect/biginsect	A purple spider-like creature with a pink body and long antennae.	A large alien bug for open ground.	arachnid pointed legs crawler beetle magenta
+model	mesh_beast/bloop/bloop	A cluster of brown lumps on long jointed metal legs.	A mechanical beast for a wide passage.	walker spider robot stones brown joints
+model	mesh_beast/bloop_electric/bloop_electric	A flat black strip with a thin blue spark across it.	An electrical arc for the Bloop walker.	lightning bolt shock flash beam streak
+model	mesh_beast/brainprime/brainprime	A huge green creature with three grey bulbs above its teeth and hooked arms.	A towering monster for a boss fight.	alien claws mouth fangs green giant
+model	mesh_beast/brainsucker/brainsucker	A green creature with a swollen belly and purple spines inside its arms.	A tentacled monster for a tall space.	alien tubes green claws parasite striped
+model	mesh_beast/brainsuckerboss/brainsuckerboss	A larger, brighter green Brainsucker with a mottled brown belly.	A boss version of the green parasite.	large monster tentacles spines purple alien
+model	mesh_beast/brute20_gun	A plain grey gun shape with a block on top and a short grip for the Brute20 set.	A simple weapon outline for a Brute.	white firearm handle barrel plain rifle
+model	mesh_beast/brute20_launch	A short dark launcher with a drum and two grips for the Brute20 set.	A heavy weapon for a Brute.	grenade cannon metal magazine cylinder black
+model	mesh_beast/brute20_shot	A long dark shotgun with two grips and a thick stock for the Brute20 set.	A long gun for a Brute.	rifle barrel pump stock black firearm
+model	mesh_beast/bruteflame/bruteflame	A red armoured Brute holding a black gun with a perforated muzzle.	A heavy gunner in red.	soldier guard helmet boots cannon armour
+model	mesh_beast/brutex/brutex	An orange Brute holding a blue-grey gun with orange lights.	A heavy gunner in orange.	soldier guard helmet boots cannon armour
+model	mesh_beast/bule/frame0	A pale egg shape with crooked spikes in the first Bule frame.	The start of the Bule animation.	oval white thorn pod creature loop
+model	mesh_beast/bule/frame1	A long pale Bule with a bent spike pointing straight up in frame 1.	An elongated pose in the Bule sequence.	egg pod thorn white stretched creature
+model	mesh_beast/bule/frame2	A rounder pale Bule with a long lower spike in frame 2.	A swollen pose in the Bule sequence.	orb pod white thorn ball creature
+model	mesh_beast/bule/frame3	A squat white Bule with two widely spread top spikes in frame 3.	A low pose in the Bule sequence.	egg pod thorn pale bent creature
+model	mesh_beast/bule/frame4	A pale angular Bule with a pointed underside in frame 4.	A tilted pose in the Bule sequence.	oval white spike pod thorn creature
+model	mesh_beast/bule/frame5	A pale Bule with a flat left edge and kinked upper spikes in frame 5.	A narrow pose in the Bule sequence.	egg white thorn pod bent creature
+model	mesh_beast/bule/frame6	A low white Bule with a blunt front and flat base in frame 6.	A compressed pose in the Bule sequence.	oval spike thorn pod squat creature
+model	mesh_beast/bule/frame7	The widest Bule pose has a pale body and one spike hanging below its flat base.	A broad pose near the end of the Bule sequence.	egg white thorn pod stretched creature
+model	mesh_beast/bule/frame8	The pale spiked Bule returns to its starting shape in frame 8.	The closing pose for a Bule loop.	egg white oval thorn pod creature
+model	mesh_beast/ceilturret/ceilturret	A dark ceiling mount with two short gun barrels.	Twin guns above a passage.	overhead turret cannon metal defence sentry
+model	mesh_beast/ceilturret_dest/ceilturret_dest	A broken ceiling turret with dark metal hanging from its plate.	The remains of an overhead gun.	wreckage damaged mount scrap plate metal
+model	mesh_beast/chatter/chatter	A block of red gums with two rows of yellow teeth.	A giant toothed mouth for a monster.	jaws dentures bite fangs red lips
+model	mesh_beast/creep/creep	A green knot of tentacles with two orange eyes on stalks.	A many-legged alien for open ground.	octopus squid tubes tendrils monster green
+model	mesh_beast/deepmine/deepmine	A dark metal ball covered in short pipes.	A spiked mine for an underwater area.	naval bomb explosive hazard sphere iron
+model	mesh_beast/devilbat/devilbat	A dusky red horned creature with pointed limbs and a wide toothy mouth.	A small winged monster.	demon vampire teeth claws purple imp fly flying
+model	mesh_beast/dino/dino	An olive dinosaur with a long striped tail and raised claws.	A green reptile for an outdoor encounter.	raptor lizard teeth predator prehistoric olive
+model	mesh_beast/dinoalt/dinoalt	A blue dinosaur with a yellow throat and an open pink mouth.	A blue reptile to distinguish from the green dinosaur.	raptor lizard teeth predator prehistoric purple
+model	mesh_beast/eye	A green eye set in thick purple lids.	A staring eye on an alien wall.	iris pupil watcher flesh organ purple
+model	mesh_beast/fembrute/fembrute	A pink female Brute in orange trousers carrying a blue gun.	An orange guard with a heavy weapon.	woman soldier alien boots gunner pink
+model	mesh_beast/femflame/femflame	A pink female Brute in red with dark goggles and a black gun.	A red guard for a flamethrower squad.	woman soldier alien visor boots gunner
+model	mesh_beast/femhoming/femhoming	A purple-clad female Brute with a bright green visor and dark gun.	A purple guard for a homing weapon squad.	woman soldier alien goggles gunner pink
+model	mesh_beast/femlaunch/femlaunch	A female Brute in ochre with black boots and a short drum launcher.	A guard with a grenade launcher.	woman soldier alien brown gunner yellow
+model	mesh_beast/femmach/femmach	A female Brute in blue with a grey gun and tall brown boots.	A blue machine gunner.	woman soldier alien pink automatic rifle
+model	mesh_beast/femrocket/femrocket	A female Brute in bright green with a wide gun muzzle at her waist.	A green rocket gunner.	woman soldier alien launcher boots pink
+model	mesh_beast/femshotbrute/femshotbrute	A female Brute in navy blue with a dark twin-barrelled gun.	A shotgun guard in dark uniform.	woman soldier alien black boots gunner
+model	mesh_beast/fishy/fishy	A black and brown shark-like fish with a huge jaw full of orange teeth.	A toothed predator for deep water.	sea shark fins aquatic monster bite
+model	mesh_beast/flamebot/flamebot	An orange two-legged robot with a perforated black barrel.	A walking flamethrower unit.	machine walker cannon metal orange legs
+model	mesh_beast/floater/floater	A muscular torso with a metal box for a head and engines in place of legs.	A hovering cyborg for a tall arena.	flying robot alien arms blue jet fly
+model	mesh_beast/frogboss/frogboss	A giant green frog with bulging red eyes and thick legs.	A large amphibian for a boss arena.	toad monster green crouching feet red
+model	mesh_beast/globule	A brown oval covered in red eyes and bent spikes, shaped like the first Bule frame.	A many-eyed alien pod.	eyeball thorn spines egg creature red
+model	mesh_beast/greenbrute/greenbrute	A purple Brute in green armour carrying a long grey cannon.	A heavy gunner in green.	soldier alien boots weapon helmet purple
+model	mesh_beast/gunbot/gunbot	A grey two-legged robot with green feet and a thick gun barrel.	A walking cannon.	machine walker metal legs sentry grey
+model	mesh_beast/hollow/hollow	A thin grey humanoid with a purple waist and a grille in its chest.	A skeletal figure for a narrow passage.	undead zombie skeleton ribs robot skinny
+model	mesh_beast/hunter/hunter	A towering orange reptile in black armour with mechanical legs.	A large armoured enemy for high ceilings.	cyborg lizard claws giant robot orange
+model	mesh_beast/hunter_gun/hunter_gun	A chunky black gun with red fittings and a brass muzzle for the Hunter.	A separate weapon for the giant reptile.	cannon barrel heavy metal black firearm
+model	mesh_beast/insect/insect	A blue-grey bug with long antennae and sharp green legs, half the size of the purple one.	A smaller alien crawler.	spider beetle arthropod pointed legs grey
+model	mesh_beast/invader/invader	A green face with orange eyes and a metal claw on either side.	A clawed alien with a broad silhouette.	monster floating head pincers green machine
+model	mesh_beast/jelly/jelly	A pale purple jellyfish with long dark trailing tentacles.	A tall sea creature for deep water.	aquatic squid bell violet tendrils ocean
+model	mesh_beast/jumpbrute/jumpbrute	An orange-red Brute with a blue gun and a dark visor.	An orange gunner for the jumping Brute set.	soldier alien boots helmet cannon red
+model	mesh_beast/jumpbrutex/jumpbrutex	A grey Brute with empty hands and both arms spread wide.	An unarmed pose for the jumping Brute set.	soldier alien monochrome armour boots grey
+model	mesh_beast/jumpflame/jumpflame	A red Brute with arms spread and a separate black gun beside it.	A flamethrower pose for the jumping Brute set.	soldier alien red muzzle detached weapon
+model	mesh_beast/jumpmachbrute/jumpmachbrute	A violet Brute holding a blue gun with a long orange grille.	A machine gunner for the jumping Brute set.	soldier alien purple automatic weapon visor
+model	mesh_beast/launchbot/launchbot	A blue box on jointed legs with four round launch tubes.	A walking missile launcher.	robot walker rockets metal cannon square
+model	mesh_beast/launchbrute/launchbrute	A brown-clad Brute holding a black drum launcher across its chest.	A brown grenade gunner.	soldier alien armour magazine weapon purple
+model	mesh_beast/launchbrutex/launchbrutex	A dark green Brute with a blue gun held out in one hand.	A green gunner for the launcher squad.	soldier alien armour weapon purple barrel
+model	mesh_beast/megabloop/megabloop	A huge brown Bloop with a red mechanical eye and many black spider legs.	A giant walker for a broad arena.	cyborg crawler spider robot metal legs
+model	mesh_beast/minibloop/minibloop	A small brown Bloop with pointed metal legs and two horns.	A compact walker for tighter spaces.	cyborg crawler spider robot metal spikes
+model	mesh_beast/minigunbrute/minigunbrute	A blue Brute with a cluster of gun barrels and an orange ammunition belt.	A heavy gunner with a rotary weapon.	soldier alien gatling ammo machine cannon
+model	mesh_beast/monsthand/monsthand	A detached greenish hand with long brown fingers and dark nails.	A monster hand reaching from a surface.	claw limb giant fingers corpse flesh
+model	mesh_beast/monsthandleft/monsthandleft	A greenish monster hand with brown fingers, labelled left but shown in the same pose as its mate.	The left piece of the monster hand pair.	claw limb giant nails fingers flesh
+model	mesh_beast/orbbot/orbbot	A shiny silver sphere with ribbed panels and a thin red seam.	A small spherical robot.	metal ball chrome drone round silver
+model	mesh_beast/orbbotx/orbbotx	A taller blue-grey sphere with three black bands round it.	A dark banded robot for the orb set.	metal ball drone round stripe blue
+model	mesh_beast/plasmbot/plasmbot	A blue robot on purple legs with orange vents along its gun.	A walking plasma cannon.	machine walker metal barrel gunner violet
+model	mesh_beast/rocketbeast/rocketbeast	A green two-legged beast with two box launchers tipped in red.	A twin rocket carrier.	alien legs missile tubes green monster
+model	mesh_beast/rocketbeastalt/rocketbeastalt	A red beast with two box launchers showing black openings.	A red version of the twin rocket carrier.	alien legs missile tubes red monster
+model	mesh_beast/rocketbot/rocketbot	A black missile with a red nose and orange fin on two metal legs.	A walking rocket.	robot walker bomb projectile purple machine
+model	mesh_beast/rocketslug/rocketslug	A huge red slug with an orange belly and two square launch tubes.	A large missile carrier for open ground.	grub worm alien cannon red snail
+model	mesh_beast/rocketslug_alt/rocketslug_alt	A blue rocket slug with a striped orange belly, about 20 units shorter than the red one.	A blue version of the twin rocket slug.	grub worm alien cannon blue snail
+model	mesh_beast/sawbot/sawbot	A purple two-legged robot with an upright circular saw.	A walking blade hazard.	machine walker disc teeth cutter metal
+model	mesh_beast/shotbrute/shotbrute	A Brute in dark armour holding a black shotgun across its body.	A shotgun guard.	soldier alien navy rifle stock boots
+model	mesh_beast/shotbrutex/shotbrutex	A dark Brute with one knee raised and a blue multi-barrelled gun in one hand.	An alternate pose for the shotgun Brute set.	soldier alien navy gunner weapon boots
+model	mesh_beast/skull/skull	A silver mechanical skull with red eyes and vents at the sides.	A robotic head for a wall display.	cyborg face teeth metal skeleton chrome
+model	mesh_beast/smalleye	A cream eyeball with a gold iris, half the size of the green eye.	A smaller watching eye.	pupil organ yellow veins sphere sight
+model	mesh_beast/smalleyelens	A black disc for the gold eye, the same size as the large eye lens.	A dark cover for the gold pupil.	round iris black circle sight eyeball
+model	mesh_beast/smalleyemap	A black shell with a round socket, the same size as the large eye shell.	A surround for the gold eye set.	sphere hollow orb socket pupil mask
+model	mesh_beast/smalleyepain	The gold eye turned sideways with red veins exposed, twice its usual size.	A hurt pose for the gold eye set.	wounded eyeball yellow pupil organ blood
+model	mesh_beast/spider/spider	A black spider-like machine with a bright red stripe and pointed feet.	A low mechanical crawler.	robot walker legs red insect arachnid
+model	mesh_beast/spikemine/spikemine	A grey ball with long spikes, orange eyes and a round snout.	A spiny mine with a face.	bomb metal sphere pufferfish hazard needles
+model	mesh_beast/turret/turret	A dark metal base with twin gun barrels on top.	A pair of guns on a floor mount.	cannon sentry defence metal barrels emplacement
+model	mesh_beast/turret_dest/turret_dest	A low dark turret base with jagged metal stumps.	Wreckage from the floor gun.	broken cannon destroyed scrap mount damaged
+model	mesh_beast/uncyb8/uncyb8	A hunched blue humanoid with long arms and brown trousers.	A bulky unarmed figure.	monster giant blue muscles boots zombie
+model	mesh_beast/wasp/wasp	A brown winged insect with a pointed orange tail and a long sting.	A flying insect for a swarm.	bee hornet bug wings stinger black fly flying
+model	mesh_beast/waspbrute/waspbrute	A Brute with raised arms and bright green patches over its head and chest.	A figure beside a wasp nest.	soldier alien green slime purple armour
+model	mesh_beast/waspnest/waspnest	A lumpy brown nest with large green openings.	A hive for the wasp set.	insect colony holes pod brown swarm
+model	mesh_beast/waterbeast/waterbeast	A blue ring of thick lobes around a purple mouth with orange fangs.	A toothed creature for water.	aquatic monster sea jaws blue tentacles
+model	mesh_bull/bruterocket	A dark Brute rocket with long fins spanning about 106 units.	A wide-finned missile for a Brute launcher.	projectile shell tail warhead black metal
+model	mesh_bull/bruterocketb	A dark Brute rocket with short tail fins spanning about 36 units.	A narrow missile for a Brute launcher.	projectile shell tail warhead black metal
+model	mesh_bull/bruterocketc	The C version of the Brute rocket has the same long fins and size as the first.	A second wide-finned missile for a Brute launcher.	projectile shell tail warhead black metal
+model	mesh_bull/bugbomb	A small yellow-green ball with a mottled surface.	A round projectile for an insect attack.	acid sphere slime grenade orb yellow
+model	mesh_bull/creepspore	A cluster of striped green tubes like the Creep's tentacles.	A spore projectile for the Creep.	alien pod tendrils green seed missile
+model	mesh_bull/dumpling	A green ball ringed with curled flaps that look like little mouths.	A large organic projectile.	alien pod seed green sphere spore
+model	mesh_bull/dumpling3	A smaller green ball covered in close-set tubes with round openings.	A compact organic projectile.	seed pod alien sphere holes spore
+model	mesh_bull/fleshbomb	A purple fleshy disc with gold markings and a green metal cap.	An explosive with an organic casing.	alien mine grenade purple fuse device
+model	mesh_bull/floaterbull	A cluster of bright orange lumps for the Floater.	A distinctive projectile for the hovering cyborg.	fireball red shot alien blob missile
+model	mesh_bull/grenade	A stubby silver capsule with two red bands.	A striped grenade round.	explosive ammo shell metal red cylinder
+model	mesh_bull/grocket	A slim black and grey striped rocket with an orange tip.	A dark missile with short fins.	projectile warhead shell tail black striped
+model	mesh_bull/handbomb	A mottled yellow-green ball the same size and colour as the bug bomb.	A small round bomb for a hand attack.	acid sphere slime grenade orb yellow
+model	mesh_bull/hrocket	A dark blunt rocket with gold bands and long brown fins.	A broad-finned missile.	projectile warhead shell tail black metal
+model	mesh_bull/insectbomb	A green bomb with purple veins and round gold studs.	A large projectile for an insect.	alien egg explosive orb yellow spikes
+model	mesh_bull/insectbombsmall	A smaller green bomb with the same purple veins and gold studs.	A small projectile for an insect.	alien egg explosive orb yellow spikes
+model	mesh_bull/mortar	A dark finned shell with a wide red nose.	A heavy mortar round.	artillery bomb missile tail explosive ammunition
+model	mesh_bull/primeball	A large sphere with bright cyan and yellow bands over pink.	A rainbow projectile for Brain Prime.	energy orb sphere bright striped shot
+model	mesh_bull/primeballalt	An angular version of the Prime ball with broad cyan and yellow faces.	A pointed projectile for Brain Prime.	energy crystal rainbow diamond bright shot
+model	mesh_bull/primeballsmall	A pale rainbow sphere half the diameter of the large Prime ball.	A smaller projectile for Brain Prime.	energy orb pastel pink green shot
+model	mesh_bull/purp	A plain grey sphere despite the name suggesting purple.	A simple round projectile.	ball orb plain grey shot faceted
+model	mesh_bull/remotebomb	A bundle of red sticks wired to a small electronic panel.	A demolition charge.	dynamite timer explosives wires detonator red
+model	mesh_bull/rocket	A short grey rocket with a red nose and red fin tips.	A brightly marked missile.	projectile warhead shell tail red grey
+model	mesh_bull/shell	A short red shotgun cartridge with a brass base.	Loose ammunition beside a shotgun.	ammo casing round red brass cartridge
+model	mesh_bull/shield	A broad shallow disc with a cloudy black and white pattern.	A circular shield effect.	barrier smoke grey round protection field
+model	mesh_bull/suckbomb	A pitted purple ball with dark rings in its surface.	An organic bomb for a purple alien.	sphere orb violet grenade projectile holes
+model	mesh_bull/toolthrow	A long dark metal tool with a handle and a stepped head.	A thrown tool in flight.	bar iron handle steel weapon projectile
+model	mesh_debris/bloopgib0	A rounded brown lump from the Bloop debris set.	A chunk of the walker's body.	rubble wreckage stone fragment ball brown
+model	mesh_debris/bloopgib1	A thick black tapered piece from the Bloop debris set.	A broken section of a walker leg.	metal scrap limb wreckage shard long
+model	mesh_debris/bloopgib2	A black block with a circular joint underneath from the Bloop debris set.	A loose joint beside a broken walker.	metal scrap hinge wreckage cube part
+model	mesh_debris/bloopgib3	A long thin black spike from the Bloop debris set.	A pointed leg fragment beside a walker.	metal scrap shard wreckage rod dark
+model	mesh_debris/bloopgib4	A short dark rod with flared ends from the Bloop debris set.	A loose strut from a broken walker.	metal scrap axle wreckage shaft part
+model	mesh_debris/botgib0	A thin black metal plate with a folded edge from the robot debris set.	A strip of broken robot casing.	scrap wreckage steel armour panel shard
+model	mesh_debris/botgib1	A wide crushed panel with bright silver creases from the robot debris set.	A crumpled section of robot armour.	scrap wreckage metal bent sheet black
+model	mesh_debris/botgib2	A long black fragment with a sideways point from the robot debris set.	A torn strip of robot armour.	scrap wreckage steel panel shard silver
+model	mesh_debris/botgib3	Three silver hoops joined in a row from the robot debris set.	Exposed ribs in robot wreckage.	scrap frame grille metal prongs bent
+model	mesh_debris/botgib4	A broad black sheet with a raised triangular fold from the robot debris set.	A buckled cover beside a broken robot.	scrap wreckage steel armour panel shard
+model	mesh_debris/botgib5	A curved black fragment with a silver ridge from the robot debris set.	A bent section of robot casing.	scrap wreckage metal armour panel shard
+model	mesh_debris/botgib6	A small angular hood with a silver rim from the robot debris set.	A broken cover for a machine part.	scrap wreckage steel armour panel black
+model	mesh_debris/botgib7	A long dented black plate with an upturned corner from the robot debris set.	A damaged side panel beside a robot.	scrap wreckage steel armour casing shard
+model	mesh_debris/botgib8	A shiny black block with a silver coil sticking out of the robot casing.	A broken robot part with an exposed spring.	scrap wreckage metal coil suspension panel
+model	mesh_debris/botgibx	A group of black robot panels and three silver ribs.	Several pieces of robot wreckage in one place.	scrap fragments metal casing armour pile
+model	mesh_debris/braingib0	A green Brainsucker head fragment with a long snout and hollow tubes.	Head remains for a fallen Brainsucker.	alien gore tubes green flesh corpse
+model	mesh_debris/braingib1	A green Brainsucker limb with purple flesh and orange spikes underneath.	A severed arm for a fallen Brainsucker.	alien gore claw green flesh corpse
+model	mesh_debris/braingib2	A thick green wedge with a striped interior from the Brainsucker set.	A chunk of alien flesh beside a Brainsucker.	gore green fragment remains corpse slab
+model	mesh_debris/braingib3	A broad green flap with a pointed corner from the Brainsucker set.	A torn piece of Brainsucker skin.	alien gore green flesh remains hide
+model	mesh_debris/gib	A rough grey lump with angular sides from the grey debris set.	A large chunk of rubble.	rock fragment stone grey block wreckage
+model	mesh_debris/gib0	A grey block with a short shaft protruding at each end.	A broken axle among grey debris.	scrap metal fragment grey wreckage rod
+model	mesh_debris/gib1	A bent grey plate with a high central crease.	A buckled panel among grey debris.	scrap metal fragment grey wreckage sheet
+model	mesh_debris/gib2	A bright grey wedge with a single long rod sticking out.	A broken fitting among grey debris.	scrap metal fragment grey wreckage shaft
+model	mesh_debris/gib3	A grey slab with three prongs sticking up from it.	A broken grille among grey debris.	scrap metal fragment grey wreckage spikes
+model	mesh_debris/gib4	A squat grey chunk with a triangular fold at one end.	A crumpled block among grey debris.	scrap metal fragment grey wreckage rubble
+model	mesh_debris/gib5	A long grey wedge tapering to a narrow end.	A long shard among grey debris.	scrap metal fragment grey wreckage sliver
+model	mesh_debris/gib6	A thick grey block with a short pointed spur.	A broken mounting among grey debris.	scrap metal fragment grey wreckage spike
+model	mesh_debris/gib7	A thin grey slab with a bright ridge along its length.	A flat shard among grey debris.	scrap metal fragment grey wreckage plate
+model	mesh_debris/gib8	A grey fragment with a raised back and a low projecting lip.	A broken corner among grey debris.	scrap metal fragment grey wreckage wedge
+model	mesh_debris/gibman	Purple body parts laid out in the shape of a standing person.	A dismembered humanoid figure.	gore corpse limbs remains flesh purple
+model	mesh_debris/gibx	A purple fragment shaped like the creased plate in the grey debris set.	A folded scrap for purple wreckage.	shard violet panel bent chunk sheet
+model	mesh_debris/insectgib	A green fragment shaped like the purple creased plate.	A piece of broken insect shell.	bug carapace green alien remains shard
+model	mesh_debris/meat	A wet-looking red and brown lump of flesh.	A chunk of meat among body parts.	gore blood red corpse remains tissue
+model	mesh_debris/plank	A pale wooden board with a splintered end.	Broken timber beside a damaged crate.	wood board lumber splinter brown debris
+model	mesh_debris/pumpkin	An orange pumpkin with triangular eyes and a jagged grin.	A carved lantern for Halloween scenery.	jack lantern squash autumn face orange
+model	mesh_debris/sawbotgib0	A long dark vented bar from the saw robot debris set.	A broken section of the saw robot's frame.	scrap metal machine wreckage beam black
+model	mesh_debris/sawbotgib1	A bent black arm with a wide end from the saw robot debris set.	A broken leg for the saw robot.	scrap metal machine wreckage limb black
+model	mesh_debris/sawbotgib2	A short shaft between two dark blocks from the saw robot debris set.	A loose joint beside a wrecked saw robot.	scrap metal machine axle hinge black
+model	mesh_debris/sawbotgib3	A small straight black block from the saw robot debris set.	A small offcut among saw robot parts.	scrap metal machine wreckage bar black
+model	mesh_debris/scrap	A rough grey-brown chunk with the same shape as the grey debris lump.	A piece of weathered rubble.	rock fragment stone block brown wreckage
+model	mesh_debris/slate0	A small cube of streaked grey stone from the slate set.	A square block among broken masonry.	rock rubble grey brick cube stone
+model	mesh_debris/slate1	A long grey stone wedge with a steep slope and a squared end.	A sloping block in a pile of slate.	rock rubble grey masonry shard stone
+model	mesh_debris/slate2	A long grey stone wedge with a thin tapering edge.	A broad chip in a pile of slate.	rock rubble grey masonry shard stone
+model	mesh_debris/slate3	A grey stone wedge with a higher peak than the other slate pieces.	A raised edge in a pile of slate.	rock rubble grey masonry shard stone
+model	mesh_debris/slate4	A chunky grey slate block with a flat top and a slanted face.	A squared fragment among broken stone.	rock rubble grey masonry brick wedge
+model	mesh_debris/slate5	A broad grey slate slab with a shallow slope, the longest piece in the set.	A large flat fragment among broken stone.	rock rubble grey masonry tile wedge
+model	mesh_debris/trashgib1	A dark brown scrap with a folded end from the rubbish set.	A piece of litter for a rubbish heap.	junk waste refuse debris brown fragment
+model	mesh_deco/ball	A small white pool ball with a purple stripe and the number 12.	A numbered ball for a pool table.	billiards snooker twelve purple stripe sphere
+model	mesh_deco/barglass	A tall blue drinking glass with a square base.	A drink on a bar counter.	cup tumbler blue tableware pub vessel
+model	mesh_deco/barrel	A light wooden barrel bound with several narrow hoops.	A storage cask beside other cargo.	wood timber keg container freight staves
+model	mesh_deco/barstool	A high stool with a red seat and a silver foot ring.	Seating along a counter.	chair pub bar metal red furniture
+model	mesh_deco/basketball	An orange basketball with curved black seams.	Sports equipment for a court.	ball sport hoop orange gym game
+model	mesh_deco/beachball	A large beach ball with red and white panels and a green edge.	A poolside toy.	inflatable sphere swimming sand seaside striped
+model	mesh_deco/cadaver	A thin grey body lying on its back with purple marks on the torso.	A corpse on the ground.	dead humanoid remains victim skeleton body
+model	mesh_deco/ceillamp	A shallow black ceiling light with a pale square underneath.	An overhead light fitting.	lamp shade fixture roof dark square
+model	mesh_deco/coil	A stack of black discs with two long metal prongs on top.	An electrical coil for industrial scenery.	tesla power insulator electrodes machine black
+model	mesh_deco/coiltop	A blue spark across a flat black strip for the top of the coil.	An arc between the coil's prongs.	electricity lightning flash discharge blue bolt
+model	mesh_deco/crate	A grey metal crate with crossed braces over slatted sides.	Stacked freight in a cargo area.	box container steel shipping storage industrial
+model	mesh_deco/crate_old	A slightly smaller silver crate with inset panels and a ribbed central strip.	A smooth-sided alternative for cargo stacks.	box container steel shipping storage metal
+model	mesh_deco/dcam	A black ceiling camera with a small blue lens and a round mount.	A surveillance camera above a passage.	security CCTV monitor overhead lens black
+model	mesh_deco/dcam_hold	A black ceiling plate and short stem from the blue-lensed camera set.	An empty camera mount.	bracket support CCTV security overhead fixture
+model	mesh_deco/decocam	A narrow blue-grey camera on a matching ceiling bracket.	A plain surveillance camera for overhead scenery.	security CCTV monitor lens grey overhead
+model	mesh_deco/dmonitor	A grey monitor with a star-shaped hole in its black screen.	A damaged display for a control panel.	television broken glass cracked computer screen
+model	mesh_deco/explobarrel	A drum with yellow and orange ends and black hazard stripes, labelled as explosive.	A marked barrel for a hazardous storage area.	danger drum warning metal fuel striped
+model	mesh_deco/explocrate	A striped dark crate with large radiation signs on its sides.	A container for radioactive cargo.	nuclear hazard box warning toxic freight
+model	mesh_deco/extingusher	A red fire extinguisher with a black nozzle and wall brackets.	Fire safety equipment on a wall.	cylinder emergency flame red hose safety
+model	mesh_deco/firebarrel	A rusty brown oil drum shown without flames.	A weathered barrel for industrial scenery.	metal rust fuel container steel brown
+model	mesh_deco/fish	A gold fish with black spots and pink fins.	A small fish for a pool.	water aquatic pond orange scales tail
+model	mesh_deco/generator	Two dark grey generator plates with a tall gap between them.	The ends of a tall generator around a central beam.	power machine energy base cap industrial
+model	mesh_deco/genlaser	A tall white shaft with vertical ridges from the generator set.	A beam between the generator plates.	laser energy column power light white
+model	mesh_deco/hardcrate	A grey metal box with horizontal slats and rows of round holes in the frame.	A reinforced cargo crate.	container steel vent grille storage freight
+model	mesh_deco/hardcrate_old	An older slatted crate of the same size with more angular holes round the edges.	A second style of reinforced cargo crate.	container steel vent grille storage freight
+model	mesh_deco/hollowoil	A plain dark grey oil drum with two raised bands.	An unmarked barrel for fuel storage.	metal steel industrial container grey cylinder
+model	mesh_deco/icecube	A blue-white block of ice with rounded corners and bright reflections.	An ice block for frozen scenery.	frost cold snow crystal frozen blue
+model	mesh_deco/jar	A white jar with a large glossy dark circle on its side.	A small container for a shelf.	pot vessel canister white black round
+model	mesh_deco/jumpbarrel	The jump barrel matches the explosive drum in size and has the same orange and yellow stripes.	A hazard-striped drum for industrial scenery.	yellow orange metal cylinder warning hazard
+model	mesh_deco/jumpblob	A smooth purple ball with a slightly angular outline.	A round purple marker for a jump point.	sphere orb violet bounce magenta blob
+model	mesh_deco/ladder	A straight white ladder with eight evenly spaced rungs.	A ladder along a vertical shaft.	climb access steps rails wall rungs
+model	mesh_deco/minicomp	A low grey computer casing with a sloping front and narrow vents.	A compact computer for a worktop.	terminal console electronics machine desktop grey
+model	mesh_deco/monitor_screen	A flat blank grey rectangle for the face of a monitor.	A display surface inside a monitor frame.	display panel television computer blank grey
+model	mesh_deco/moviecam	A black film camera with a long lens on a tall tripod.	A camera for a film set.	video studio television recording lens cinema
+model	mesh_deco/officebin	A tapered brown wastepaper bin with a square rim.	A small rubbish bin beside a desk.	basket waste litter trash brown container
+model	mesh_deco/officechair	A tall blue padded chair on a wheeled metal base.	Seating at a desk or console.	office swivel seat wheels furniture blue
+model	mesh_deco/oil	A glossy black oil drum with two ribs, slightly shorter than the plain grey one.	A dark barrel for fuel storage.	metal steel industrial container black cylinder
+model	mesh_deco/palm	A tall palm tree with a knobbly brown trunk and a small crown of green leaves.	A complete tree for a tropical shore.	beach island vegetation fronds tropical trunk
+model	mesh_deco/pickledbrain	A pale brain protruding from a green container under a blue checked lid.	A preserved specimen for a shelf.	organ tissue jar sample green alien
+model	mesh_deco/plant	A low green fern with fine spreading fronds.	Ground cover under trees.	foliage bush leaves shrub jungle green
+model	mesh_deco/post	A brown lamp post with a bright cream lantern and a wide foot.	Lighting along a path.	street light lantern pillar outdoor pavement
+model	mesh_deco/roadblock	A grey trestle barrier with diagonal black and orange stripes.	A barricade across a road.	traffic warning construction hazard fence striped
+model	mesh_deco/skulltorch	A dark horned skull from the torch set with no visible flame.	A skull fitting for a wall torch.	bone demon horns face teeth gothic
+model	mesh_deco/smallpalm_body	A short straight palm trunk with alternating green and brown sections.	The trunk below the small palm crown.	tree stem tropical bark striped beach
+model	mesh_deco/smallpalm_top	A spray of long green leaves for the small palm, the same size as the tall palm crown.	The leafy top of a short palm tree.	fronds foliage tropical beach leaves green
+model	mesh_deco/soccer	A white football with black pentagons.	A ball for a football pitch.	sport pitch ball goal kick black white
+model	mesh_deco/standtorch	A black metal torch stand with a flared base and a cup at the top.	A floor stand for a flame.	brazier holder fire pedestal iron upright
+model	mesh_deco/statue	A marbled statue of a many-limbed creature with toothed jaws above its head.	A monster monument for a large space.	stone sculpture idol alien carving grey
+model	mesh_deco/table	A low rectangular metal table with a dark top and braced legs on castors.	A wheeled work surface for equipment.	trolley bench furniture steel cart wheels
+model	mesh_deco/tallpalm_body	A tall thin palm trunk with a brown middle and flared green ends.	The trunk below the tall palm crown.	tree stem tropical bark beach high
+model	mesh_deco/tallpalm_top	A green palm crown with the same spreading fronds as the small palm top.	The leafy top of a tall palm tree.	foliage leaves tropical beach canopy green
+model	mesh_deco/toilet	A very dark blue toilet with a projecting bowl on a broad base.	A fixture for a washroom.	loo lavatory bathroom WC plumbing bowl
+model	mesh_deco/torchmesh	A narrow yellow flame on intersecting black panels.	A flame for the torch fittings.	fire light orange burning glow sprite
+model	mesh_deco/trashbag	A bulging black rubbish bag tied at the top.	Bagged waste beside a bin.	refuse sack litter garbage plastic black
+model	mesh_deco/trashcan	A rectangular grey bin with a recycling mark and yellow warning stripes.	A recycling bin for a public area.	rubbish waste litter container refuse metal
+model	mesh_deco/trashcrate	A cube of compacted dark brown rubbish with scraps sticking out of the surface.	Stacks of compressed waste.	junk refuse block garbage scrap brown
+model	mesh_deco/vent	A square metal vent with horizontal slats and screws at the corners.	A grille over an air duct.	airway ventilation cover louvres wall steel
+model	mesh_deco/ventopen	An empty square vent frame with four corner screws.	A bare rim around a duct opening.	airway ventilation metal hatch hole grille
+model	mesh_deco/ventopenb	A second open vent frame with the same size and corner screws as the first.	A matching rim for another open duct.	airway ventilation metal hatch hole grille
+model	mesh_door/button	A black rocker switch on a grey plate with four screws.	A wall control beside a door.	rocker panel switch metal press trigger
+model	mesh_door/elnode	A tall blue-grey cylinder with bolted braces and a broad square base.	A large mechanical fitting beside a door.	metal tower power pillar machine node
+model	mesh_door/exitbutton	A large red push button on a plate with black and yellow stripes.	A conspicuous exit control.	switch press emergency hazard red panel
+model	mesh_door/exitdoor	A deep metal door with an orange central bar and exposed springs.	A door marking the way out.	exit gate hatch metal orange industrial
+model	mesh_door/fnswitch	A hinged steel switch with a ribbed upright handle on a bolted plate.	A wall lever for machinery.	handle pull toggle metal control panel
+model	mesh_door/glassdoor	A purple double door with hazard stripes and no obvious glass in the preview.	A patterned gate for a wide opening.	panel metal purple striped alien hatch
+model	mesh_door/heavyball	A large blue ball with a human face and pink cheeks.	A distinctive ball for a puzzle.	sphere orb face blue head round
+model	mesh_door/hexdoor	A large purple hexagonal door with a striped seam and recessed panels.	A six-sided hatch for a large passage.	gate metal hexagon purple bulkhead hazard
+model	mesh_door/keycard	A dark rectangular keycard with a raised pattern and short contact strip.	A card for a controlled entrance.	pass key access security token chip
+model	mesh_door/keycolor	Two upright rows of white bars from the key door set.	Matching markers on either side of a key door.	strips lock colour lights frame access
+model	mesh_door/keydoor	A wide grey double door with riveted panels and a deep ribbed frame.	A large entrance for the keycard set.	gate steel hatch security lock bulkhead
+model	mesh_door/knob	A slim silver lever with a red ball handle in a vertical slot.	A narrow wall control.	switch pull red handle grip panel
+model	mesh_door/liftcall	A grey panel with two triangular buttons pointing up and down.	A lift call panel at a landing.	elevator arrows control buttons floor wall
+model	mesh_door/liftcon	A grey panel with three pairs of buttons and one below.	A floor selector inside a lift.	elevator controls buttons keypad floors panel
+model	mesh_door/meddoor	A square door with blue panels behind grey radial braces.	A braced hatch for a square opening.	gate metal steel spokes blue bulkhead
+model	mesh_door/nodebloop	A plain white cluster of rounded lumps shaped like the Bloop's body.	A pale node for the Bloop set.	cluster bumpy sphere mass white organic
+model	mesh_door/numpad	A dark keypad with twelve square buttons below a long display.	A code panel beside a secure door.	number pad lock PIN access buttons
+model	mesh_door/pipeswitch	A grey six-spoked handwheel on a bolted mount.	A valve control for pipework.	wheel tap turn metal plumbing switch
+model	mesh_door/sbtn1	A square block with a yellow centre and muted orange and blue rings.	A bullseye button for a wall puzzle.	target switch circle rings striped panel
+model	mesh_door/sbtn2	A brighter version of the bullseye button with vivid blue and orange rings.	A highlighted button in a matching set.	target switch circle yellow striped panel
+model	mesh_door/sbtn3	A shallower bullseye button with dark rings and a dull yellow centre.	A dim button in a matching set.	target switch circle blue striped panel
+model	mesh_door/slimdoor	A narrow silver door with green indicators on a horizontal centre strip.	A single door for a narrow passage.	gate hatch metal shutter lights grey
+model	mesh_door/switch	A black lever beside a bright red light and a dark green light.	A wall switch with status lights.	toggle control handle indicator red panel
+model	mesh_door/switch5	A red double knife switch with a vertical handle and two contacts.	An exposed electrical control.	lever power panel red handle breaker
+model	mesh_door/targetball	A green and black ball with a swirling pattern.	A bright spherical target.	orb aim marker green sphere swirl
+model	mesh_door/targetball_old	A smaller white target ball with a large red spot.	A red bullseye for target practice.	orb aim marker white sphere circle
+model	mesh_door/techdoor	A grey steel door with two recessed panels stacked vertically.	A bolted hatch for industrial passages.	gate metal rivets grey bulkhead recessed
+model	mesh_door/thickdoor	A broad dark door with six riveted plates and a thick central rib.	A heavy barrier across a wide passage.	gate metal armour steel hatch reinforced
+model	mesh_door/thindoor	A narrow grey shutter with horizontal slats and a small plate near the bottom.	A ribbed door for a narrow opening.	gate hatch roller metal silver slats
+model	mesh_door/tridoor	A square grey door with a deep X brace dividing it into triangles.	A reinforced hatch for a square opening.	gate metal cross steel bulkhead diagonal
+model	mesh_door/trigball	A grey ball with recessed orange lights in polygonal sockets.	A lit marker for a trigger point.	sphere orb amber metal sensor glowing
+model	mesh_door/trigballx	A wider black ball with bright green knobs around its sides.	A green marker for a trigger point.	sphere orb black green sensor studs
+model	mesh_door/twindoor	A double door with brown slats and a striped centre seam between diagonal braces.	A paired gate for an industrial entrance.	metal timber hazard hatch twin panels
+model	mesh_door/wallcrack	A flat black branching crack running vertically.	A fracture on a damaged wall.	fissure split broken damage stone plaster
+model	mesh_door/wallswitch	A horizontal ribbed handle across two vertical slots on a grey plate.	A sliding wall control.	switch lever panel metal grip pull
+model	mesh_door/wgen	A grey generator frame with two narrow columns between solid blocks.	A twin-column generator beside a doorway.	power machine metal rods pillars frame
+model	mesh_door/wgenfx	Two short columns of white bands for the twin-column generator.	Bright bands around the generator rods.	energy light power stripes effect white
+model	mesh_door/wgentrashed	A blackened generator with both columns snapped in the middle.	The wreck of the twin-column generator.	damaged broken burnt power machinery debris
+model	mesh_door/widedoor	A wide steel door with diagonal braces and a horizontal hazard stripe.	A gate across a broad passage.	hatch metal barrier industrial striped bulkhead
+model	mesh_door/xgen	A tall grey generator column with wide round end caps.	A single generator pillar in a high space.	power machine cylinder tower post metal
+model	mesh_door/xgenfx	A long stack of thin white rings for the single-column generator.	Rings of light around the tall generator.	energy beam power stripes effect white
+model	mesh_door/xgentrashed	Two broken blackened ends of the single generator column.	The remains of a shattered generator pillar.	damaged burnt power machinery debris wreckage
+model	mesh_hud/bloop3	A brown knobbly Bloop gun with steel fittings and a projecting bolt.	The main weapon in a first-person Bloop gun view.	organic alien cannon metal player weapon
+model	mesh_hud/bloopadd	A plain grey block and two loose pins from the Bloop gun set.	Small fittings for the first-person Bloop gun.	bolt screw attachment weapon player parts
+model	mesh_hud/bloopgunfx	A blue electrical arc on a flat black panel from the Bloop gun set.	A spark effect for the player's Bloop gun.	lightning energy flash beam weapon blue
+model	mesh_hud/bombarm	A plain grey forearm with an open hand and raised thumb for the bomb set.	The player's hand holding a bomb.	wrist fingers explosive player arm throw
+model	mesh_hud/detonator	A grey forearm with curled fingers in the detonator set, with no device visible.	A hand pose for the player's detonator.	grip wrist remote explosive fingers player
+model	mesh_hud/endarm	A brown gloved hand hanging from a short yellow sleeve.	A lowered hand in the player's view.	fingers arm glove wrist yellow sleeve
+model	mesh_hud/firstaid	A green first aid case with a white cross and a black handle.	A medical kit in the player's hands.	health medkit healing medicine box green
+model	mesh_hud/flamegun	A black flamethrower with an orange tank and a perforated barrel.	A flamethrower in the player's view.	fire fuel burner weapon gun nozzle
+model	mesh_hud/grenadearm	A long grey forearm with fingers curled over the palm for the grenade set.	A throwing hand for the player's grenade.	arm wrist bomb grip fingers player
+model	mesh_hud/kgst	A black double-barrelled KGST shotgun with a stock and a lower loading assembly.	The player's first-person shotgun.	destroyer gun twin barrels weapon stock
+model	mesh_hud/kick	A black boot extended from an orange trouser leg.	A first-person kick.	foot boot leg melee attack player
+model	mesh_hud/launcher	A bulky grey launcher with a wide muzzle and a curved magazine underneath.	A first-person weapon for grenades and rockets.	salad cannon missile gun explosive player
+model	mesh_hud/multarm	An open brown glove with a yellow sleeve from the multitool set.	The player's hand for holding the multitool.	arm wrist fingers palm glove yellow
+model	mesh_hud/multitoolhand	A dark adjustable wrench with a screw between its jaws.	The wrench in the player's multitool set.	spanner tool melee metal handle jaws
+model	mesh_hud/pipe	A plain grey arm gripping a long pipe with a bent tip.	A pipe held upright in the player's view.	hand tube bar weapon grip melee
+model	mesh_hud/pistolarm	A grey open hand and forearm in the same pose as the bomb arm.	The player's grip for the pistol set.	wrist fingers handgun palm thumb player
+model	mesh_hud/pistolhand	A chunky black pistol with a red vent and an orange trigger.	The main pistol in the player's view.	pugon handgun sidearm plasma gun weapon
+model	mesh_hud/pistolhand3	A black silhouette of the same pistol with only its red vents picked out.	The bright vent detail for the first-person pistol.	pugon handgun sidearm plasma red lights
+model	mesh_hud/plasmapipe	A short plain grey pipe with a sharp bend in the middle.	A bent tube for the plasma weapon set.	hose elbow joint grey gun attachment
+model	mesh_hud/railarm	A short plain grey forearm with a closed hand from the railgun set.	A hand for the first-person railgun.	grip wrist fist player weapon fingers
+model	mesh_hud/railgunalt	A long black tube with ribbed cables looped round it from the railgun set.	An alternate barrel for the player's railgun.	weapon cylinder wires dark rifle cable
+model	mesh_hud/railgunx	A dark railgun with a shoulder stock and a purple side lens.	A complete railgun in the player's view.	rifle weapon scope barrel stock purple
+model	mesh_hud/remotebombhand	A bundle of wired red TNT sticks slightly larger than the projectile version.	The charge in the player's remote bomb set.	dynamite explosive timer fuse red wires
+model	mesh_hud/remotehand	A silver handheld switch with a red cap and a ribbed grip.	The detonator for the player's remote TNT.	trigger button explosive bomb controller red
+model	mesh_hud/rlaunch	A black launcher with a yellow and brown chequered muzzle and ribbed hoses.	A rocket launcher in the player's view.	missile cannon barrel weapon tube yellow
+model	mesh_hud/screenmesh	A tiny flat grey rectangle just over three units wide.	A blank screen surface for the player's display.	panel HUD overlay monitor flat grey
+model	mesh_hud/shotgun	A long plain grey shape with a ribbed grip from the shotgun set.	A fore-end for the player's shotgun.	pump handle grip weapon barrel grey
+model	mesh_hud/shotgunarm	A narrow grey arm with bent fingers from the shotgun set.	The player's hand around a shotgun grip.	wrist fingers forearm gun grip player
+model	mesh_hud/subarm	A short grey arm with curled fingers from the submachine gun set.	A supporting hand for the player's submachine gun.	wrist fingers grip automatic SMG player
+model	mesh_hud/subgun	A compact grey submachine gun with a black scope and short front grip.	The player's first-person automatic weapon.	SMG firearm rifle scope automatic gun
+model	mesh_hud/subscope	A small round purple and blue lens for the submachine gun scope.	The glass in the player's gun sight.	optic zoom lens violet sight SMG
+model	mesh_hud/triparm	A grey hand with its thumb raised in the same pose as the pistol hand.	The player's hand for the trip mine set.	wrist explosive fingers grip arm player
+model	mesh_hud/tripminehand	A low blue-grey rectangular mine with ribs across the front.	A trip mine in the player's view.	explosive trap device wall charge blue
+model	mesh_item/ammo_bloop	A blue battery with two terminals and a yellow lightning bolt.	A power pack for the Bloop gun.	energy cell electricity battery ammunition blue
+model	mesh_item/ammo_box	A dark ammunition chest with a hinged lid and two catches.	A closed supply box for an ammunition store.	crate case metal rounds military storage
+model	mesh_item/ammo_flame	An orange fuel cylinder with a short grey neck.	A fuel supply for a flamethrower.	tank canister gas fire ammunition orange
+model	mesh_item/ammo_grenade	A cluster of dark metal grenades with rounded ends and raised bands.	A large group of loose launcher rounds.	explosives bombs ammunition shells black canisters
+model	mesh_item/ammo_grenade3	A smaller block of dark grenade ammunition with a central seam.	A compact supply of launcher rounds.	explosives bombs ammunition shells black pack
+model	mesh_item/ammo_grenadebox	An open grey chest with dark grenades poking out of the top.	A visible stock of grenades in a supply area.	explosives bombs ammunition launcher crate case
+model	mesh_item/ammo_mach	A bright green ammunition tin marked with three bullets.	A small machine gun supply box.	rounds cartridges bullets green case automatic
+model	mesh_item/ammo_machgun	A chunky grey pack with a red grille and red studs underneath.	A red ammunition pack for a machine gun.	rounds bullets automatic magazine red container
+model	mesh_item/ammo_pistol	A pair of grey pistol cells with bright red diagonal slots.	A red ammunition pack for the pistol.	energy battery handgun charge cells red
+model	mesh_item/ammo_plasma	A pair of grey plasma cells with green slots in place of the pistol pack's red ones.	A green ammunition pack for a plasma weapon.	energy battery charge cells green gun
+model	mesh_item/ammo_remote	A strapped brown box full of red TNT sticks and a wired timer.	A supply of remote charges.	dynamite explosives detonator bombs ammunition crate
+model	mesh_item/ammo_shell	A black case with five red shotgun cartridges visible through a slot.	A box of shotgun ammunition.	shells rounds brass red cartridges magazine
+model	mesh_item/ammo_shell3	Three loose red shotgun cartridges with brass ends.	A small group of loose shotgun rounds.	shells ammunition brass red cartridges scattered
+model	mesh_item/ammo_snipe	A grey pack with a blue grille in place of the machine gun pack's red one.	A blue ammunition pack for a sniper weapon.	rifle rounds magazine blue container marksman
+model	mesh_item/ammo_tripmine	A stack of flat blue-grey mines with ribbed sides.	A supply of trip mines.	explosives trap charges ammunition stack metal
+model	mesh_item/armor_high	A bright red breastplate with black ribs at the waist.	The high armour tier in a supply area.	armour vest chest protection heavy red
+model	mesh_item/armor_low	A green breastplate with a ridged lower edge.	The low armour tier in a supply area.	armour vest chest protection light green
+model	mesh_item/armor_med	A blue breastplate with black ribs below the chest.	The medium armour tier in a supply area.	armour vest chest protection medium blue
+model	mesh_item/armorbonus	A curved grey armour plate with three black slots and four bolts.	A small armour bonus beside a suit.	protection metal fragment shield grey plate
+model	mesh_item/armorshard	A blue armour fragment with a ribbed centre and four corner screws.	A loose piece of body armour.	protection metal shard shield blue plate
+model	mesh_item/armorx	A dark ribbed breastplate shorter than the coloured armour sets.	A distinct black suit of body armour.	vest chest protection torso black ribs
+model	mesh_item/boots	A pair of chunky grey boots with high cuffs and thick soles.	Footwear for an equipment display.	shoes feet pair grey clothing gear
+model	mesh_item/bottle	A square amber bottle with a cork and a pale paper label.	A stoppered bottle for a shelf.	flask glass jar brown liquid container
+model	mesh_item/bucket_paint	A ring of pointed grey drips from the paint bucket set.	Paint hanging over the rim of the bucket.	spill liquid grey drops splash rim
+model	mesh_item/bulletbox	A small tan ammunition carton with a torn orange label.	Boxed rounds for a supply shelf.	ammo bullets cartridges cardboard brown pack
+model	mesh_item/candy	A sweet in a black and bright pink wrapper with twisted ends.	A wrapped sweet beside other snacks.	confectionery sugar food treat pink wrapper
+model	mesh_item/cratebox	A weathered wooden crate with reinforced corners and broad planks.	A large wooden box for cargo stacks.	timber freight storage container shipping brown
+model	mesh_item/food_burger	A burger with green leaves and red sauce inside a brown bun.	A burger for a 30 HP food item.	hamburger meal bread snack meat sandwich
+model	mesh_item/food_sixpack	Six blue drink cans grouped together in two rows.	A pack of drinks for a 120 HP health supply.	beverage fizzy soda tins blue cans
+model	mesh_item/food_soda	A single blue drink can with a white design and silver ends.	A single can for a 20 HP drink.	beverage fizzy cola blue tin drink
+model	mesh_item/food_soda_0	The first numbered can has the same blue and white design as the plain soda can.	A blue can for the numbered drinks set.	beverage fizzy cola blue tin drink
+model	mesh_item/food_soda_1	A green drink can with a white design and silver ends.	A green can for a mixed drinks display.	beverage fizzy cola green tin drink
+model	mesh_item/food_soda_2	A brown drink can with a white design and silver ends.	A brown can for a mixed drinks display.	beverage fizzy cola brown tin drink
+model	mesh_item/food_soda_3	A purple drink can with a white design and silver ends.	A purple can for a mixed drinks display.	beverage fizzy cola purple tin drink
+model	mesh_item/food_soda_4	A grey drink can with a white design and silver ends.	A silver can for a mixed drinks display.	beverage fizzy cola grey tin drink
+model	mesh_item/gun_bloop	A brown organic gun with two upright pins and a metal nozzle, smaller than the player's view model.	A Bloop gun for a weapon display.	alien energy cannon organic bolts weapon
+model	mesh_item/gun_flame	A black flamethrower with an orange cylinder and a long perforated barrel.	A flamethrower for a weapon rack.	fire fuel burner tank weapon nozzle
+model	mesh_item/gun_launcher	A dark grenade launcher with individual rounds visible in its drum.	A launcher beside a supply of grenades.	salad cannon missile weapon magazine barrel
+model	mesh_item/gun_launcher_low	A slightly shorter grenade launcher with a plain drum like the Brute's weapon.	A simpler launcher for a weapon rack.	salad cannon missile weapon magazine barrel
+model	mesh_item/gun_machgun	A long black machine gun with several barrels in a cylindrical housing.	A heavy weapon for an armoury.	gatling minigun automatic rotary barrels cannon
+model	mesh_item/gun_pistol	A squat black pistol with bright red vents, about half the size of the first-person version.	A sidearm beside pistol ammunition.	pugon handgun plasma weapon trigger black
+model	mesh_item/gun_plasma	A grey plasma rifle with a ribbed barrel and a cable over the top.	A rifle beside green plasma cells.	energy weapon stock grey trigger cable
+model	mesh_item/gun_railgun	A long grey railgun with an exposed tube assembly and a black stock.	A long rifle for a weapon rack.	energy weapon barrel stock cable rifle
+model	mesh_item/gun_remote	Red sticks of TNT with a wired panel, the same size as the thrown charge.	A bundle of explosives for a supply cache.	dynamite bomb timer detonator wires red
+model	mesh_item/gun_shotgun	A black twin-barrelled shotgun with brown rounds visible above the front grip.	A shotgun beside a box of shells.	KGST destroyer weapon stock barrels firearm
+model	mesh_item/gun_shotgun_low	A simpler shotgun with two straight grips and a plain barrel like the Brute's gun.	A second shotgun style for a weapon rack.	KGST destroyer weapon stock barrels firearm
+model	mesh_item/gun_subgun	A compact dark submachine gun with a long scope and a brown front grip.	An automatic weapon beside a supply of bullets.	SMG rifle scope automatic firearm stock
+model	mesh_item/gun_tool	A steel adjustable wrench about half the length of the first-person version.	A multitool for a workbench.	spanner jaws handle metal workshop melee
+model	mesh_item/item_bluekey	A blue-violet keycard with gold contacts and a green circuit panel.	A card to mark blue access.	pass security lock chip token purple
+model	mesh_item/item_boot	A pair of black boots with pale laces, smaller than the plain grey pair.	Protective footwear for areas with lava.	shoes feet footwear lava protection black pair
+model	mesh_item/item_chocbar	A flat chocolate bar in a dark wrapper with a green stripe.	A chocolate bar for a 200 HP food item.	sweet food confectionery treat chocolate wrapper
+model	mesh_item/item_greenkey	A bright green keycard with gold contacts and a dark circuit panel.	A card to mark green access.	pass security lock chip token green
+model	mesh_item/item_healthkit	A green medical case with a white cross, shallower than the first-person kit.	A first aid kit for healing later.	medkit medicine health healing green case
+model	mesh_item/item_heart	A plain white heart with a pointed base.	A heart for a 500 HP health bonus.	life health healing white megahealth symbol
+model	mesh_item/item_nightvision	Black night vision goggles with twin lenses and a head strap.	Night vision gear for an equipment rack.	goggles optics dark binoculars lenses strap
+model	mesh_item/item_redkey	A red keycard with gold contacts and a green circuit panel.	A card to mark red access.	pass security lock chip token red
+model	mesh_item/item_scuba	A black diving mask with a broad reflective visor and a ribbed mouthpiece.	Underwater gear beside a pool.	diver goggles breathing water snorkel mask
+model	mesh_item/molecule	A triangle of red, green and blue balls joined by black rods.	A molecular model for a science display.	atoms chemistry bonds science coloured spheres
+model	mesh_item/outofbulletbox	A pale pink version of the tan ammunition carton with the same torn label.	A second colour of ammunition box for supply shelves.	ammo bullets cartridges cardboard pink pack
+model	mesh_item/phone	A black desk telephone with a rotary dial and a curved handset.	An old telephone for a desk.	landline dial receiver call office black
+model	mesh_item/powerup_bucket	A silver paint bucket with a wire handle and a wooden brush sticking out.	A paint pot for the invisibility power-up.	pail metal paintbrush tin handle invisibility
+model	mesh_item/powerup_damage	A red face with narrowed yellow eyes and clenched teeth.	A marker for the eightfold damage bonus.	angry monster strength power red attack
+model	mesh_item/powerup_sphere	A black ball with a narrow bar across one side and no visible surface detail.	A SuperCharge marker for a large health and armour bonus.	orb ball black supercharge health armour bonus
+model	mesh_item/qmark	A thick bright green question mark with a separate square dot.	A marker for a mystery item.	unknown clue symbol hint secret green
+model	mesh_item/vendbammo	A strip of five ammunition pictures on a black bracket.	A selector panel for the ammunition vending machine.	buttons ammo supplies menu dispenser icons
+model	mesh_item/vendbutton	A strip of five coloured drink buttons on a black bracket.	A selector panel for the drinks machines.	soda cans controls menu dispenser colours
+model	mesh_item/vending	A black drinks machine with a blue front showing a green creature and a tilted can.	A blue drinks dispenser with a separate button panel.	soda beverage snack automat can blue
+model	mesh_item/vending2	A black drinks machine with a bright green front and a pale cluster of lumps.	A green drinks dispenser with a separate button panel.	soda beverage snack automat can green
+model	mesh_item/vending3	A black drinks machine with a purple front showing large teeth and a can.	A purple drinks dispenser with a separate button panel.	soda beverage snack automat can purple
+model	mesh_item/vending_ammo	A black ammunition machine with a yellow-green front showing a brown armoured creature.	A dispenser for the ammunition selector panel.	bullets weapons supplies vendor cartridges yellow
+music	bossnear	A 31.09-second track that fades out, used on all five episode boss maps.	Lead into a boss fight.	arena approach encounter warning short introduction fade
+music	ending	By its name, a closing track lasting 40.20 seconds with a fade at the end.	Play over the end credits.	finale finish conclusion outro credits closing music
+music	metrofied	A 97.56-second piece of music used in cut2.	Score a short cutscene.	cinematic film sequence scene soundtrack cut2
+music	nature	A rising track that fades out at 131.75 seconds, selected by setbgm in e1m3.	Change the music as the player reaches an outdoor area.	outdoors landscape background change rise fade spiderball e1m3
+music	notthebees	A 149.55-second track with a fade, used in cut1 and cutmap1.	Carry the same music across two scenes.	cinematic cutscene sequence soundtrack fade cut1 cutmap1
+music	theme	By its name, a theme tune lasting just under two minutes, with a fade at the end.	Play behind the title screen.	opening titles main menu introduction signature tune
+music	zortch13	An 82.10-second track with a fade, used in cut12 and e1m3.	Use the same tune for a cutscene and the level it introduces.	cinematic intro level background fade e2m2 cut12 e1m3
+music	zortch19	A rising 196.50-second track used in e1m1 and prison1.	Set the opening music for a prison map.	jail cells opening level score rise prison1 e1m1
+music	zortch21	A 125.33-second track that rises and fades out, used in d1m3 and e2m1.	Start an episode with music that builds in volume.	episode opener background rising fade d1m3 e2m1
+music	zortch23	A rising 208.46-second track with a fade, used in e5m2.	Cover a long stretch of a level with one piece of music.	long level background score rise fade e5m2
+music	zortch29	A 131.67-second piece that rises in volume, used in cut13.	Build up the music during a cutscene.	cinematic scene sequence increasing volume score cut13
+music	zortch3	A 145.23-second track that fades out, used in bowl and e1m2.	Provide background music for an arena map.	arena level soundtrack fade background bowl e1m2
+music	zortch35	A 266-second track that rises and fades out, used in cut15 and d1m2.	Score a sequence lasting over four minutes.	long cinematic level background rise fade cut15 d1m2
+music	zortch37	A rising 136.88-second track with a fade, used in cut14.	Let the music fade at the end of a scene.	cinematic scene soundtrack rise fade cut14
+music	zortch390	A 136.65-second track that rises and fades out, used in cut4.	Back a cutscene lasting a little over two minutes.	cinematic sequence background rising fade cut4
+music	zortch5	A 73.78-second track that rises and fades out, used in e3m2.	Give a short section of a map its own music.	brief level section score rise fade e3m2
+music	zortch50	By its name, a numbered music track that rises and fades out over 125.50 seconds.	Score a two-minute scene with a fade at the end.	scene soundtrack background rise fade two minutes
+music	zortch51	By its name, a numbered music track that rises and fades out over 132.54 seconds.	Let the music build during a level introduction.	level opening score rise volume fade introduction
+music	zortch510	A 153.37-second track used in cut0.	Back an opening cutscene.	intro cinematic opening scene sequence soundtrack cut0
+music	zortch59	A 109.46-second piece with a fade, used in e5m1.	Play at the start of an episode.	opening level episode background score fade e5m1
+music	zortch61	A 150-second track that rises and fades out, used in hangarcut.	Score a hangar cutscene.	aircraft hangar cinematic scene rising fade hangarcut
+music	zortch63	By its name, a numbered track that rises and fades out over 158 seconds.	Back a scene that runs for about two and a half minutes.	cinematic scene background score rise fade
+music	zortch65	A rising 178.57-second track used in e2m3.	Build up the background music over a section of a map.	level score rising volume three minutes e2m3
+music	zortch68	A 106-second piece that rises in volume, used in e4m1.	Open an episode with a rising track.	episode introduction level score rising volume e4m1
+music	zortch7	A 301.59-second track that rises and fades out, used in e3m1.	Cover five minutes of play before the music repeats.	long opening level five minutes rise fade e3m1
+music	zortch71	By its name, a numbered track that rises and fades out over 114.24 seconds.	Back a scene lasting just under two minutes.	short scene background score rise fade
+music	zortch75	A 140-second piece that fades out, used in cut16.	End a cutscene with a musical fade.	cinematic scene sequence ending fade soundtrack cut16
+music	zortch8	A rising 201.36-second track with a fade, used in e3m3.	Provide continuous music for a long level section.	level background score three minutes rising fade e3m3
+music	zortch80	A 136.87-second track that rises and fades out, used in cut11 and cut9.	Link two cutscenes with the same music.	cinematic sequence recurring music rise fade cut11 cut9
+music	zortch81	A rising 138.24-second track with a fade, used in cut8 and e4m3.	Bring back a cutscene tune during play.	cinematic level background score rise fade cut8 e4m3
+music	zortch88	A 139.24-second piece that rises and fades out, used in cut3.	Back a cutscene with a rise in volume.	scene sequence cinematic score rising fade cut3
+music	zortch9	A 261-second track used in cut10.	Score a cutscene that runs for over four minutes.	long cinematic sequence four minutes soundtrack cut10
+music	zortch90	A 178.69-second track that fades out, used in cut7.	Back a three-minute scene with a fade at the end.	cinematic sequence three minutes ending fade cut7
+music	zortch95	A rising 130.09-second track with a fade, used in cut6.	Play under a scene lasting just over two minutes.	cinematic background scene rise fade soundtrack cut6
+music	zortch96	A 166.27-second track that rises and fades out, used in cut5 and e4m2.	Use a common score for a level and a cutscene.	cinematic level background rise fade cut5 e4m2
+music	zortch98	A rising 200.29-second track with a fade, used in e5m3.	Back a longer stretch of play with a single track.	level music background three minutes rise fade e5m3
+music	zortchboss	A steady 99.47-second boss track selected by setbgm in e1boss and e2boss.	Switch to battle music when the boss fight begins.	arena battle combat encounter steady setbgm e1boss e2boss
+music	zortchbossmix	A 190.11-second boss track with a fade, selected by setbgm in e5boss.	Use the longer mix for a final boss battle.	arena battle final fight combat long fade e5boss
+music	zortchfast	A 76.69-second track used in cboss.	Score a short boss encounter.	arena battle fight combat brief score cboss
+sky	canyon	Steep red cliffs rise above a band of deeply furrowed rock.	Surround an outdoor route with a high rocky rim.	ravine gorge mountains rust red desert ridges valley
+sky	canyon3	Pale pink cliffs flank a broad rocky floor, with 256 pixels per face edge.	Use the lighter cliffs for a sunlit pass.	red salmon stone gulch mountains valley desert low resolution
+sky	cave	Dark grey rock hangs above a narrow black gap with faint purple patches.	Extend a cavern beyond the playable floor.	underground tunnel hollow ceiling shadow rock grotto
+sky	city	Black towers stand against blue light above rippled blue ground.	Give a rooftop a distant skyline at night.	urban skyscrapers buildings metropolis dark blue horizon
+sky	city3	Dark towers line a gold and brown horizon above streaks of amber.	Frame a street with a warm skyline.	urban skyscrapers downtown buildings golden orange dusk
+sky	crater	Low brown ridges break up a rocky plain with scattered upright shapes in the distance.	Extend a barren landscape past the map edge.	wasteland rubble earth rust barren hills rock plain
+sky	custom	Grey ridges stretch to a vivid blue sky that turns cyan at the horizon.	Give open ground a bright mountain backdrop.	daylight blue hills peaks rocky landscape turquoise
+sky	default	Two round discs sit behind pointed mountains in a cloudy red sky.	Sky for a red alien landscape.	moons planets peaks purple mountains dusky alien clouds
+sky	dirt	The picture shows soft purple clouds with no visible soil.	Fill the distance with violet haze.	mauve mist fog cloudy purple smoke lilac
+sky	ice	Soft patches of dark blue and turquoise blend together with no visible horizon.	Surround a cold landscape with blue mist.	frost cold haze cloudy navy cyan underwater
+sky	icealt	The picture shows a dark grey square grid in place of visible ice.	Line the background of a test map with a regular pattern.	black tiled checker squares mesh dark grey grid
+sky	jungle	The picture shows yellow and orange clouds with no visible trees.	Give open areas a warm orange haze.	gold amber mist fire yellow cloud sunset
+sky	night	Jagged rock walls surround a dark blue hollow with purple shadows.	Enclose an outdoor fight in moonlit cliffs.	dark midnight ravine mountains violet canyon rock
+sky	prison	Tall green walls have rows of narrow grilles separated by dark gaps.	Surround a yard with tiers of barred openings.	jail cells bars green towers cages detention
+sky	trash	Dark heaps of scrap and tilted structures stand above brown streaks of metal.	Extend a scrapyard past its boundary.	rubbish junk tip landfill wreckage debris industrial
+sky	trashnight	Cold blue highlights pick out the scrap heaps and buildings against black ground.	Use the darker scrapyard for a night map.	refuse tip junkyard rubbish industrial debris midnight blue
+sound	ambcave	A low background tone used in e3m1 and e3m2, named for a cave.	Background for caves and tunnels.	underground cavern tunnel low tone ambient e3m1
+sound	ambcomp	A high background tone with several hits, used in d1m1 and e1boss.	Background for a bank of computers.	computer terminal equipment high repeated hits ambient
+sound	ambd	A steady low tone used as background in e1boss.	Background for a machine room or boss arena.	low constant tone ambient machinery arena e1boss
+sound	ambgas	A steady high background sound named for gas, used in e1m2.	Mark a continuous gas leak.	pipe leak escaping vapour ambient steady high
+sound	ambhum	A low background tone used in e3boss and cut16.	Give powered equipment a continuous hum.	machinery electricity motor drone low tone ambient
+sound	ambm9	A low background tone with several hits, used in e5m3.	Background for machinery that runs in cycles.	low repeated hits machinery ambient tone e5m3
+sound	armorbonus	By its name, a low tone for an armour bonus.	Signal a small gain in protection.	armour protection extra pickup reward low tone
+sound	balloon	By its name, a balloon effect that fades out in 0.63 seconds.	Mark contact with a balloon prop.	inflatable toy party decoration contact prop fade
+sound	basketball	By its name, a low basketball tone lasting 0.38 seconds.	Mark a basketball bounce.	sport court ball bounce floor impact low
+sound	beachball	By its name, a low beach ball tone lasting 0.34 seconds.	Mark a hit on an inflatable ball.	beach toy inflatable ball strike low tone
+sound	bigeye_fire	By its name, a shot from the large Eye lasting 0.61 seconds.	Warn of an incoming Eye shot.	large eye monster projectile ranged attack shot
+sound	bigeye_notice	By its name, the large Eye spotting a target, lasting 1.03 seconds.	Signal that the large Eye has seen the player.	large eye enemy sight alert detection warning
+sound	bigeye_pain	By its name, a low tone for the large Eye taking damage.	Confirm a hit on the large Eye.	large eye monster hurt wound impact low
+sound	bloop_alt	By its name, a low tone for the Bloop gun's alternate action.	Distinguish secondary fire from a normal shot.	gun weapon secondary attack alternate fire low
+sound	bloop_defeat	By its name, a high steady tone for a Bloop defeat, with matching ends.	Mark the destruction of a Bloop Tank.	tank enemy death kill high short tone
+sound	bloop_fire	By its name, a Bloop firing effect with a low tone that fades out.	Mark the start of a Bloop attack.	weapon shot stream tank projectile attack low
+sound	bloop_loop	By its name, a high noisy Bloop loop lasting 3.36 seconds.	Keep a Bloop stream audible while it fires.	weapon continuous stream sustained attack high noisy
+sound	bloop_notice	By its name, a low Bloop alert with several hits.	Warn that a Bloop Tank has spotted a target.	tank monster sight detection warning low repeated
+sound	bloop_pain	By its name, a low tone for a wounded Bloop, lasting 0.67 seconds.	Mark damage to a Bloop Tank.	tank enemy hurt hit wound low tone
+sound	bloop_pain2	By its name, a higher, steady Bloop damage sound lasting 0.57 seconds.	Vary the sound of hits on a Bloop Tank.	tank enemy hurt wound high steady alternate
+sound	bloop_select	By its name, a steady low tone for selecting the Bloop gun.	Signal a switch to the Bloop gun.	weapon change equip draw gun low steady
+sound	bloop_step	By its name, a Bloop footstep that fades out in 0.51 seconds.	Time a sound to each step of a Bloop Tank.	tank walking movement footfall enemy step fade
+sound	blooptank_loop	By its name, a steady low Bloop Tank loop with several hits.	Keep a nearby Bloop Tank audible between attacks.	enemy vehicle continuous background low repeated hits
+sound	bomb_bounce	By its name, a low sound for a bomb bouncing.	Mark each rebound of a thrown explosive.	explosive grenade rebound ground impact ricochet low
+sound	bot_notice	By its name, a robot alert lasting 0.56 seconds.	Warn that a robot has seen the player.	machine robot enemy sight detection alarm warning
+sound	brainsucker_bomb	By its name, a Brainsucker bomb effect lasting 0.51 seconds.	Play for a Brainsucker bomb attack.	monster explosive projectile launch attack short fade
+sound	brainsucker_defeat	By its name, a Brainsucker defeat sound lasting 1.74 seconds.	Mark the end of a Brainsucker fight.	monster enemy death kill battle end fade
+sound	brainsucker_jump	By its name, a low sound for a Brainsucker jumping.	Warn of a leap towards the player.	monster enemy leap takeoff airborne attack low
+sound	brainsucker_land	By its name, a Brainsucker landing sound lasting 0.71 seconds.	Mark the end of the creature's leap.	monster jump touchdown ground impact fall fade
+sound	brainsucker_melee	By its name, a close attack by a Brainsucker, lasting 0.49 seconds.	Play for a strike at close range.	monster enemy close combat strike contact attack
+sound	brainsucker_notice	By its name, a noisy Brainsucker alert that fades out.	Warn that a Brainsucker has found a target.	monster detection sight warning alarm noisy fade
+sound	brainsucker_pain	By its name, a noisy sound for a hurt Brainsucker, lasting 0.46 seconds.	Confirm a hit on a Brainsucker.	monster damage wound hit injury noisy short
+sound	brainsucker_step	By its name, a high noisy Brainsucker footstep lasting 0.39 seconds.	Mark the creature's approach.	monster walking footfall movement approach high noisy
+sound	brainsucker_step3	By its name, a shorter, low Brainsucker footstep lasting 0.22 seconds.	Alternate the creature's footfalls as it moves.	monster walking footfall movement low tone short
+sound	brute_defeat	By its name, a Brute defeat sound lasting 1.22 seconds.	Mark a Brute's death.	enemy monster death kill fallen fight end
+sound	brute_fire	By its name, a low tone for a Brute firing.	Play for a ranged attack by a Brute.	enemy gun shot projectile attack low tone
+sound	brute_jump	By its name, a low Brute jump tone lasting 0.43 seconds.	Warn of a Brute leaping into combat.	enemy leap takeoff movement airborne low tone
+sound	brute_knockout	By its name, a low tone for a Brute being knocked out.	Mark a blow that knocks a Brute down.	enemy stun unconscious fall blow low tone
+sound	brute_land	By its name, a low Brute landing tone lasting half a second.	Mark a Brute touching down after a jump.	enemy leap touchdown ground impact low tone
+sound	brute_melee	By its name, a close attack by a Brute, lasting 0.55 seconds.	Play for a Brute striking within reach.	enemy hand combat strike close attack blow
+sound	brute_notice	By its name, a Brute alert lasting 0.55 seconds.	Signal that a Brute has spotted the player.	enemy sight detection alarm warning target alert
+sound	brute_pain	By its name, a Brute injury sound lasting 0.70 seconds.	Mark a hit on a Brute.	enemy hurt hit wound damage injury fade
+sound	brute_pain2	By its name, a longer, low Brute injury tone lasting 0.92 seconds.	Give a wounded Brute a second reaction.	enemy hurt wound damage low tone longer
+sound	brute_pain3	By its name, a low Brute injury tone lasting 0.65 seconds.	Vary quick successive hits on a Brute.	enemy hurt hit damage low tone shorter
+sound	brutemini_fire	By its name, a short low shot from a minigun Brute.	Mark individual rounds in a burst of gunfire.	enemy rotary gun burst shot minigun low
+sound	bull_wallhit	By its name, a low sound for a projectile striking a wall.	Mark a shot hitting solid scenery.	bullet projectile impact shot surface masonry low
+sound	bullet_splash	By its name, a high noisy splash from a bullet hitting water.	Mark shots striking a liquid surface.	water pool shot impact spray high noisy
+sound	bullhit	By its name, a rising low tone for a projectile hit.	Mark a projectile striking a target.	bullet shot impact collision low rising tone
+sound	bullhit_player	By its name, a rising low tone for a projectile hitting the player.	Signal a direct hit on the player.	bullet shot impact damage hurt low rising
+sound	candy	By its name, a high noisy sound for sweets.	Mark a sweet being collected.	sweet sugar food treat pickup high noisy
+sound	canhit	By its name, a high noisy can impact lasting 0.25 seconds.	Mark a strike on a drinks can.	tin drink container impact strike high noisy
+sound	canhit2	By its name, a second can impact lasting 0.28 seconds.	Vary repeated hits on a drinks can.	tin drink container impact strike alternate fade
+sound	ceramic5	By its name, a high ceramic sound lasting 0.39 seconds.	Mark a hit on pottery.	pottery china porcelain tile impact high fade
+sound	chair_loop	By its name, a steady low loop for a chair.	Play while a chair moves.	seat furniture moving continuous low steady tone
+sound	chutmsg	By its name, a message cue with several low tonal hits.	Draw attention to a message on screen.	text notification alert display low repeated hits
+sound	complete	By its name, a completion tone that fades out in 1.36 seconds.	Confirm that an objective is finished.	objective success task done finish reward tone
+sound	crate_break	By its name, a low sound for a crate breaking.	Mark a box being smashed open.	box container smash destruction debris low fade
+sound	crate_hit	By its name, a low tone for a hit on a crate.	Mark a blow to a box that stays intact.	box container strike impact damage low short
+sound	creep_fire	By its name, a low tone for a Creep firing.	Play for a shot from a Creep.	enemy monster projectile ranged attack low tone
+sound	creep_jump	By its name, a high noisy Creep jump with several hits.	Warn of a Creep leaping towards a target.	monster leap takeoff airborne high noisy repeated
+sound	creep_splat	By its name, a short high splat from a Creep.	Mark a Creep bursting on impact.	monster burst squash impact mess short high
+sound	creep_split	By its name, a high noisy sound for a Creep splitting apart.	Mark a Creep dividing.	monster divide separate burst high noisy fade
+sound	creep_squish	By its name, a low sound for a Creep being squashed.	Mark a crushing hit on a Creep.	monster squash crush flatten impact low fade
+sound	crowd	By its name, a crowd effect lasting 4.86 seconds.	Background for spectators at an arena.	audience spectators people gathering arena background tone
+sound	debris	By its name, a low debris tone lasting 2.59 seconds.	Follow a blast with the sound of falling rubble.	rubble wreckage fragments collapse destruction low tone
+sound	detonator	By its name, a detonator effect lasting 0.43 seconds.	Signal the use of a remote explosive trigger.	remote bomb charge trigger explosive switch short
+sound	devilbat_bounce	By its name, a high sound for a Devil Bat bouncing.	Mark a bat rebounding from a surface.	flying monster rebound collision impact high short
+sound	devilbat_defeat	By its name, a high Devil Bat defeat sound lasting 1.49 seconds.	Mark the death of a flying enemy.	winged monster death kill flying enemy high
+sound	devilbat_fall	By its name, a low sound for a falling Devil Bat.	Play for a bat dropping out of the air.	flying monster drop descent winged low fade
+sound	devilbat_fire	By its name, a high sound for a Devil Bat firing.	Warn of a shot from a flying enemy.	winged monster projectile shot ranged attack high
+sound	devilbat_notice	By its name, a high Devil Bat alert lasting 0.61 seconds.	Signal that a bat has spotted the player.	flying enemy detection sight warning high fade
+sound	devilbat_pain	By its name, a wounded Devil Bat effect lasting 0.53 seconds.	Confirm a hit on a flying enemy.	winged monster hurt damage wound hit fade
+sound	devilbat_playerhit	By its name, a high sound for a Devil Bat hitting the player.	Mark contact during a bat attack.	flying enemy strike contact damage high fade
+sound	dino_attack	By its name, a low Raptor attack tone lasting 0.88 seconds.	Warn of a Raptor strike.	dinosaur predator monster strike combat low tone
+sound	dino_bite	By its name, a low tone for a Raptor bite lasting 1.09 seconds.	Mark a close hit with teeth.	dinosaur predator jaws teeth chomp low tone
+sound	dino_defeat	By its name, a Raptor defeat sound lasting 1.12 seconds.	Mark the death of a large Raptor.	dinosaur predator monster death kill large fade
+sound	dino_jump	By its name, a low tone for a Raptor jump lasting 0.65 seconds.	Play for a leaping dinosaur attack.	dinosaur predator leap pounce takeoff low tone
+sound	dino_notice	By its name, a low Raptor alert lasting 1.50 seconds.	Warn that a Raptor has seen the player.	dinosaur predator detection sight warning low tone
+sound	dino_pain	By its name, a hurt Raptor sound lasting 0.55 seconds.	Mark a wound to a large Raptor.	dinosaur predator injury damage hit large fade
+sound	dino_stomp	By its name, a low tone for a Raptor stamping its foot.	Mark a heavy dinosaur footfall.	dinosaur predator footstep stamp impact low tone
+sound	dinosmall_attack	By its name, a low Mini Raptor attack lasting 0.37 seconds.	Play for a strike from a small dinosaur.	small dinosaur predator combat strike short low
+sound	dinosmall_bite	By its name, a high Mini Raptor bite lasting 0.68 seconds.	Mark a small Raptor's jaws closing on a target.	small dinosaur teeth jaws chomp high fade
+sound	dinosmall_jump	By its name, a low Mini Raptor jump tone lasting 0.47 seconds.	Warn of a small dinosaur leaping.	small dinosaur pounce leap takeoff low tone
+sound	dinosmall_land	By its name, a rising low tone for a Mini Raptor landing.	Mark a small dinosaur touching down.	small dinosaur jump touchdown impact low rising
+sound	dinosmall_notice	By its name, a low Mini Raptor alert lasting 0.63 seconds.	Signal that a small Raptor has spotted prey.	small dinosaur sight warning detection low tone
+sound	dinosmall_pain	By its name, a low tone for a wounded Mini Raptor.	Confirm a hit on a small dinosaur.	small dinosaur hurt damage injury low tone
+sound	door1	By its name, a door cue with several low tonal hits over 1.73 seconds, triggered in e3m1.	Play for a gate that moves in stages.	gate hatch entrance movement low repeated e3m1
+sound	door2	By its name, a low door tone lasting 1.98 seconds, triggered in d1m2 and e1boss.	Match a gate that takes two seconds to open.	gate hatch entrance opening low tone e1boss
+sound	door3	By its name, a low door tone lasting 1.45 seconds, triggered in e1m3.	Match a hatch that opens in under a second and a half.	gate hatch opening movement short low e1m3
+sound	door5	By its name, a low door tone lasting 2.32 seconds, triggered in e2m2.	Match a slower gate opening.	gate hatch entrance movement longer low e2m2
+sound	doorclose	By its name, a high sound for a door closing over 2.72 seconds.	Play for a gate shutting behind the player.	gate hatch shut closing entrance high movement
+sound	doormove	By its name, a high door movement sound lasting 2.72 seconds.	Play while a door travels.	gate hatch opening sliding movement high entrance
+sound	doorstart	By its name, a steady low tone for a door starting to move.	Signal the start of a gate opening.	gate hatch opening motion begin low steady
+sound	doorstop	By its name, a low quarter-second tone for a door stopping.	Mark a door reaching the end of its travel.	gate hatch halt shut motion low short
+sound	endofmap	By its name, a low tone for the end of a map.	Signal that the level is complete.	level exit finish completion success low tone
+sound	endswing	By its name, a low tone lasting 0.13 seconds at the end of a swing.	Mark the end of a weapon swing.	melee arc finish weapon strike low brief
+sound	endzortch	By its name, a Zortch ending cue lasting 0.62 seconds.	Mark the end of a sequence.	ending finale finish outro short cue fade
+sound	endzortch1	By its name, a high Zortch ending cue lasting 0.94 seconds.	Use the longer cue to close a sequence.	ending finale finish outro alternate longer high
+sound	energy_loop	By its name, a steady low energy loop lasting 2.12 seconds.	Background for a powered barrier.	power field electricity continuous low steady tone
+sound	engineamb	By its name, a steady low engine tone lasting 2.60 seconds.	Background for a running motor.	machine motor vehicle running ambient steady low
+sound	escamb	A steady low background sound used in e2m3 and e5m2.	Provide a continuous low background across an area.	ambient constant low sustained background e2m3 e5m2
+sound	exitdoor_move	By its name, an exit door movement sound lasting 0.69 seconds.	Mark the exit gate opening.	level finish gate hatch opening movement fade
+sound	explo	By its name, a low explosion tone that fades out in 0.83 seconds.	Mark a short blast.	blast detonation explosive burst damage low tone
+sound	eye_loop	By its name, a low Eye loop lasting 1.08 seconds.	Keep an Eye audible while it is nearby.	monster enemy continuous presence background low tone
+sound	eyebull_hit	By its name, a low impact from an Eye projectile.	Mark where an Eye shot lands.	monster bullet shot strike collision low fade
+sound	fanloop	A steady background tone named for a fan, used in cut16.	Background for a ventilation shaft.	vent air blower cooling steady tone cut16
+sound	fastdoor	By its name, a low tone for a fast door lasting 0.73 seconds.	Match a quick hatch opening.	gate hatch rapid opening movement low short
+sound	fembrute_defeat	By its name, a female Brute defeat tone lasting 0.69 seconds.	Mark a female Brute's death.	female enemy death kill fallen tone fade
+sound	fembrute_jump	By its name, a low tone for a female Brute jumping.	Play for a female Brute leaping into combat.	female enemy leap takeoff airborne low tone
+sound	fembrute_knockout	By its name, a female Brute knockout tone lasting 0.74 seconds.	Signal a blow that knocks a female Brute down.	female enemy stun unconscious fall blow tone
+sound	fembrute_land	By its name, a low tone for a female Brute landing.	Mark the end of a female Brute's leap.	female enemy jump touchdown impact low tone
+sound	fembrute_melee	By its name, a female Brute's close attack lasting 0.35 seconds.	Time a sound to a strike at close range.	female enemy combat strike blow short fade
+sound	fembrute_notice	By its name, a high noisy female Brute alert lasting 1.38 seconds.	Warn that a female Brute has spotted a target.	female enemy sight detection warning high noisy
+sound	fembrute_pain	By its name, a female Brute injury sound lasting 1.01 seconds.	Mark damage to a female Brute.	female enemy wound hurt hit injury fade
+sound	firstaid	By its name, a low first aid tone lasting 0.57 seconds.	Signal the use of a medical kit.	health healing medkit recovery medicine low tone
+sound	fishbite	By its name, a high noisy fish bite lasting 0.38 seconds.	Mark a shark bite underwater.	shark water jaws teeth attack high noisy
+sound	fishdefeat	By its name, a fish defeat sound lasting 0.88 seconds.	Mark the death of an underwater enemy.	shark aquatic monster death kill water fade
+sound	flame_gib	By its name, a low tone for burning body fragments.	Mark a creature breaking apart in flames.	fire burning remains pieces gore low tone
+sound	flame_loop	By its name, a steady low flame loop lasting 3.56 seconds.	Background for a continuous jet of fire.	fire burning flamethrower continuous steady low tone
+sound	flap	By its name, a low flap lasting 0.28 seconds.	Time a sound to a wing beat.	wing bird bat flight movement low short
+sound	floater_defeat	By its name, a Floater defeat sound lasting 2.81 seconds.	Mark the end of a Floater fight.	monster enemy death kill battle long fade
+sound	floater_fire	By its name, a low tone for a Floater firing.	Play for a ranged shot from a Floater.	monster enemy projectile shot attack low tone
+sound	floater_heal	By its name, a Floater healing effect lasting 0.83 seconds.	Signal a Floater restoring health.	monster enemy recovery health restore regeneration cure
+sound	floater_notice	By its name, a noisy Floater alert lasting 2.76 seconds.	Warn that a Floater has spotted a target.	monster sight detection warning alarm noisy fade
+sound	floater_pain	By its name, a noisy sound for a wounded Floater.	Confirm a hit on a Floater.	monster enemy injury damage hurt noisy fade
+sound	fps_defeat	By its name, a player defeat tone lasting 0.45 seconds.	Mark the player's death.	player death killed failure game over tone
+sound	fps_drown	By its name, a player drowning sound lasting 0.30 seconds.	Warn of drowning underwater.	player water submerged air breath suffocation short
+sound	fps_ductstep1	By its name, a low player footstep in a duct lasting 0.43 seconds.	Use the longer step while walking through vents.	player vent shaft crawl footfall low tone
+sound	fps_ductstep2	By its name, a shorter low player footstep in a duct lasting 0.33 seconds.	Alternate footfalls inside a vent.	player vent shaft walking footfall short low
+sound	fps_feet1	By its name, a low player footstep lasting 0.37 seconds.	Mark a walking pace on ordinary ground.	player walk footfall movement ground low tone
+sound	fps_feet2	By its name, a second low player footstep lasting 0.41 seconds.	Alternate walking steps on the same surface.	player walk footfall movement ground longer low
+sound	fps_feetjump	By its name, the player's feet leaving the ground, lasting 0.31 seconds.	Play for the start of a jump.	player leap takeoff foot movement short fade
+sound	fps_feetsplash	By its name, a splash at the player's feet with several low tonal hits.	Mark a landing in shallow water.	player water puddle wade footfall low repeated
+sound	fps_hardland	By its name, a low tone for a hard player landing.	Mark a drop from a height.	player fall drop ground impact heavy low
+sound	fps_icestep1	By its name, a high noisy footstep on ice lasting 0.29 seconds.	Use the longer step on frozen ground.	player frozen floor walking footfall high noisy
+sound	fps_icestep2	By its name, a shorter high footstep on ice lasting 0.18 seconds.	Alternate steps on a frozen surface.	player frozen floor walking footfall high short
+sound	fps_jump	By its name, a rising player jump tone lasting 0.26 seconds.	Mark the instant the player jumps.	player leap takeoff movement rising short tone
+sound	fps_jumpoutwater	By its name, a steady high noisy sound for a player jumping out of water.	Mark a leap out of a pool.	player swim surface exit splash high noisy
+sound	fps_land	By its name, a low player landing sound lasting 0.35 seconds.	Play for a normal touchdown after a jump.	player ground impact leap fall low fade
+sound	fps_landpain	By its name, a high tone for a painful player landing.	Distinguish a fall that causes injury.	player fall damage hurt ground high tone
+sound	fps_largegun	By its name, a player weapon effect with several tonal hits, named for a large gun.	Play for the use of a heavy weapon.	player heavy weapon firearm multiple hits tone
+sound	fps_nukehurt	By its name, a player injury tone named for harmful liquid.	Warn of damage while standing in hazardous liquid.	player toxic liquid hazard damage hurt tone
+sound	fps_nukejump	By its name, a player jump in harmful liquid lasting 0.42 seconds.	Mark a leap from a hazardous pool.	player toxic liquid hazard leap takeoff movement
+sound	fps_nukeland	By its name, a player landing in harmful liquid lasting 0.37 seconds.	Mark a drop into a hazardous pool.	player toxic liquid hazard fall touchdown fade
+sound	fps_nukestep1	By its name, a player footstep in harmful liquid lasting 0.60 seconds.	Use the longer step while wading through a hazard.	player toxic pool liquid walk wade footfall
+sound	fps_nukestep2	By its name, a shorter player footstep in harmful liquid lasting 0.38 seconds.	Alternate steps while crossing a hazardous pool.	player toxic liquid walk wade footfall short
+sound	fps_pain	By its name, a player injury tone lasting 0.38 seconds.	Mark a hit on the player.	player damage hurt wound impact tone fade
+sound	fps_pain2	By its name, a second player injury tone lasting 0.37 seconds.	Vary the response to successive hits.	player damage hurt wound alternate tone fade
+sound	fps_pain3	By its name, a longer player injury sound lasting 0.67 seconds.	Give the player a longer reaction to damage.	player hurt wound hit injury longer fade
+sound	fps_run1	By its name, a low running footstep lasting 0.37 seconds.	Time a footfall to a player running.	player sprint footfall fast movement low tone
+sound	fps_run2	By its name, a shorter low running footstep lasting 0.33 seconds.	Alternate footfalls during a sprint.	player sprint footstep fast movement short low
+sound	fps_slideloop	By its name, a high noisy player slide loop lasting 6.82 seconds.	Play while the player slides along a surface.	player sliding ground movement continuous high noisy
+sound	fps_standup	By its name, a low sound for the player standing up.	Mark a return to standing height.	player rise crouch posture movement low fade
+sound	fps_waterenter	By its name, a splash on entering water with several low tonal hits.	Mark a player plunging into water.	player dive swim pool entry low repeated
+sound	fps_waterfeet1	By its name, a high noisy player footstep in water lasting 0.80 seconds.	Use the shorter step when wading.	player wade splash shallow pool high noisy
+sound	fps_waterfeet2	By its name, a rising high noisy footstep in water lasting 1.07 seconds.	Alternate splashes in shallow water.	player wade splash shallow pool high rising
+sound	fps_watergasp	By its name, a high gasp lasting 0.34 seconds as the player surfaces.	Mark the player's first breath above water.	player air breath surface swim high short
+sound	frogbomb	By its name, a low frog bomb sound lasting 1.34 seconds.	Play for a bomb attack by the frog boss.	amphibian boss explosive projectile attack low fade
+sound	frogboss_defeat	By its name, a low frog boss defeat tone lasting 3.15 seconds.	Mark the end of the frog boss battle.	amphibian monster death kill battle low long
+sound	frogboss_fire	By its name, a frog boss shot lasting 0.86 seconds.	Warn of a projectile from the frog boss.	amphibian monster ranged attack shot projectile fade
+sound	frogboss_jump	By its name, a low frog boss jump tone lasting 1.26 seconds.	Play for a leap by the frog boss.	amphibian monster leap hop takeoff low tone
+sound	frogboss_notice	By its name, a frog boss alert with several low tonal hits.	Signal that the frog boss has spotted the player.	amphibian monster detection warning sight low repeated
+sound	frogboss_pain	By its name, a low frog boss injury tone lasting 0.70 seconds.	Confirm a hit on the frog boss.	amphibian monster hurt wound damage low tone
+sound	frogboss_step	By its name, a low frog boss footstep lasting 0.46 seconds.	Mark each step of the approaching boss.	amphibian monster walking movement footfall low tone
+sound	fx5	By its name, an unspecified effect lasting 0.29 seconds, low with a fade.	Give a trigger a brief low cue.	short low brief trigger effect fade signal
+sound	genloop	By its name, a steady low generator loop lasting 13.85 seconds.	Background for a running generator.	power electricity motor machinery continuous low steady
+sound	gib_bounce	By its name, a bouncing body fragment with several high hits.	Mark pieces rebounding off the ground.	gore remains chunks rebound impact high repeated
+sound	gib_fall	By its name, a high noisy sound for a falling body fragment.	Mark falling remains after a blast.	gore pieces chunks drop debris high noisy
+sound	gib_splat	By its name, a high noisy splat from a body fragment lasting 0.53 seconds.	Mark a piece of flesh hitting a surface.	gore remains chunks impact flesh high noisy
+sound	gib_splat_old	By its name, an older, longer splat from a body fragment lasting 0.74 seconds.	Use the older impact for scattered remains.	gore chunks impact flesh legacy longer noisy
+sound	gibbed_flesh	By its name, a low sound for flesh breaking apart, lasting 1.04 seconds.	Mark a creature being blown to pieces.	gore body chunks burst death low fade
+sound	gibbed_flesh_old	By its name, an older, high noisy sound for flesh breaking apart, lasting 0.53 seconds.	Use the shorter burst for a creature's destruction.	gore body chunks burst legacy high noisy
+sound	gibbed_robot	By its name, a low tone for a robot breaking apart.	Mark a machine enemy being blown to pieces.	machine mechanical destruction debris parts low tone
+sound	glass_break	By its name, a high noisy sound for breaking glass.	Mark a pane shattering.	window pane smash shatter shards high noisy
+sound	glass_hit	By its name, a high sound for a hit on glass.	Mark a shot striking a window.	window pane strike impact shot high fade
+sound	globule_splat	By its name, a high noisy splat from a Globule.	Mark a Globule bursting on contact.	monster burst squash impact contact high noisy
+sound	grenade_bounce	By its name, a low grenade bounce tone lasting 0.24 seconds.	Mark each rebound before detonation.	explosive bomb rebound ground impact low short
+sound	grenade_explo	By its name, a low grenade blast lasting 1.66 seconds.	Play for the detonation of a thrown explosive.	bomb detonation explosion blast weapon low tone
+sound	grenade_splash	By its name, the splash of a grenade in water, with a low tone.	Mark a thrown explosive entering water.	bomb explosive water pool entry low tone
+sound	hand_defeat	By its name, a Hand monster defeat sound lasting 2.32 seconds.	Mark the death of a Hand.	monster enemy fingers death kill long fade
+sound	hand_jump	By its name, a low sound for a Hand monster jumping.	Warn of a leaping Hand.	monster fingers enemy leap takeoff low fade
+sound	hand_land	By its name, a Hand monster landing sound lasting 0.71 seconds.	Mark the end of a Hand's leap.	monster fingers jump touchdown ground impact fade
+sound	hand_notice	By its name, a Hand monster alert lasting 0.78 seconds.	Signal that a Hand has spotted the player.	monster fingers enemy sight detection warning fade
+sound	hand_pain	By its name, a wounded Hand monster sound lasting 1.16 seconds.	Confirm a hit on a Hand.	monster fingers enemy hurt wound damage fade
+sound	hand_snap	By its name, a low snapping tone from a Hand monster.	Time a sound to a snap of the fingers.	monster fingers click attack short low tone
+sound	hardball	By its name, a hard ball effect lasting 0.29 seconds.	Mark a brief impact with a solid ball.	solid sphere contact impact short prop fade
+sound	hardball_loop	By its name, a hard ball loop with several low tonal hits over 3.37 seconds.	Play while a solid ball rolls.	solid sphere rolling motion repeated low tone
+sound	headshot	By its name, a high sound for a shot to the head.	Confirm a hit to the head.	bullet hit skull aim damage high fade
+sound	hollow_attack1	By its name, a high noisy Hollow attack lasting 0.83 seconds.	Play for a Hollow striking at close range.	monster enemy melee strike combat high noisy
+sound	hollow_attack2	By its name, a shorter high noisy Hollow attack lasting 0.65 seconds.	Vary a Hollow's quick attacks.	monster enemy melee strike short high noisy
+sound	hollow_attack3	By its name, a high noisy Hollow attack with several hits over 1.10 seconds.	Play for a longer attack by a Hollow.	monster enemy melee strike repeated high noisy
+sound	hollow_defeat	By its name, a high noisy Hollow defeat with several hits over 1.53 seconds.	Mark a Hollow going down.	monster enemy fallen collapse repeated high noisy
+sound	hollow_gib	By its name, a low tone for a Hollow breaking apart.	Mark a Hollow being blown to pieces.	monster enemy destruction gore fragments low tone
+sound	hollow_notice	By its name, a high noisy Hollow alert with several hits.	Warn of a Hollow spotting the player.	enemy monster sight detection warning high noisy
+sound	hollow_pain	By its name, a noisy Hollow injury sound with several high hits.	Confirm damage to a Hollow.	enemy monster hurt wound repeated high noisy
+sound	hollow_respawn	A high noisy sound with several hits when a Hollow gets back up.	Warn that a fallen Hollow is active again.	revive rise return resurrection enemy high noisy
+sound	hollow_step	By its name, a high noisy Hollow footstep lasting 0.89 seconds.	Mark a Hollow approaching on foot.	monster walking movement footfall repeated high noisy
+sound	hollow_step2	By its name, a shorter high Hollow step lasting 0.74 seconds.	Alternate footfalls as a Hollow walks.	enemy monster walking footfall movement short high
+sound	hollow_step3	By its name, a longer Hollow step with several high hits over 2.10 seconds.	Use the long variant for a Hollow's approach.	enemy monster walking footfall repeated long noisy
+sound	hunter_fire	By its name, a low shot from the Bounty Hunter lasting 1.29 seconds.	Warn of a ranged boss attack.	bounty boss projectile shot weapon low tone
+sound	hunter_liftleg	By its name, the Bounty Hunter raising a leg, lasting 0.76 seconds.	Warn of a coming stomp.	bounty boss foot raise movement stomp warning
+sound	hunter_notice	By its name, a low Bounty Hunter alert lasting 2.64 seconds.	Signal that the boss has spotted a target.	bounty boss sight warning detection low fade
+sound	hunter_pain	By its name, an injury sound for the Bounty Hunter lasting 0.99 seconds.	Mark a hit on the boss.	bounty boss injury wound damage hurt fade
+sound	hunter_step	By its name, a low Bounty Hunter footstep lasting one second.	Time a sound to the boss walking.	bounty boss movement footfall walking low tone
+sound	hunter_stomp	By its name, a low Bounty Hunter stomp lasting 1.72 seconds.	Mark the boss stamping down.	bounty boss foot stamp ground impact low
+sound	icebreak	By its name, a high noisy sound for ice breaking.	Mark a frozen surface cracking apart.	frozen shatter crack frost smash high noisy
+sound	icecube	By its name, a high noisy ice cube effect lasting 0.24 seconds.	Mark contact with a block of ice.	frozen block frost solid contact high noisy
+sound	insect_defeat	By its name, an insect defeat sound lasting 0.63 seconds.	Mark the death of a bug.	bug monster enemy death kill short fade
+sound	insect_fire	By its name, an insect shot lasting 0.40 seconds.	Play for a ranged attack by a bug.	bug monster enemy projectile shot attack short
+sound	insect_notice	By its name, a high insect alert lasting half a second.	Warn that a bug has spotted the player.	bug monster enemy sight warning detection high
+sound	invader_defeat	By its name, an Invader defeat sound lasting 0.67 seconds.	Mark the death of an Invader.	alien monster enemy death kill short fade
+sound	invader_fire	By its name, a low tone for an Invader firing.	Play for a shot by an Invader.	alien enemy weapon projectile attack low tone
+sound	invader_notice	By its name, a noisy Invader alert lasting 0.85 seconds.	Warn that an Invader has found a target.	alien enemy sight warning detection noisy fade
+sound	invader_pain	By its name, an Invader injury sound lasting 0.45 seconds.	Confirm a hit on an Invader.	alien enemy wound damage hurt short fade
+sound	jelly_attack	By its name, a high Jelly attack lasting 0.82 seconds.	Play for a close strike by a Jelly.	aquatic monster enemy contact strike melee high
+sound	jelly_defeat	By its name, a low Jelly defeat tone lasting 1.02 seconds.	Mark the death of a Jelly.	aquatic monster enemy death kill low tone
+sound	jumppad	By its name, a low jump pad tone lasting 1.21 seconds.	Play for a pad launching the player upwards.	spring jump launch boost bounce low tone
+sound	keycard	By its name, a high key card tone lasting 0.78 seconds.	Mark collection of an access card.	access pass key card lock security high
+sound	keydoor_denied	By its name, a high refusal sound for a locked door.	Warn when the player tries a door without the right key.	access locked gate refusal wrong key high
+sound	keydoor_move	By its name, a keyed door moving, lasting 0.69 seconds.	Play for a gate opening after an access check.	access lock gate hatch opening card movement
+sound	kickair	By its name, a low tone for a kick through the air.	Mark a kick that misses.	boot foot melee miss swing low tone
+sound	kickbody	By its name, a low tone for a kick hitting a body.	Mark a kick connecting with flesh.	boot foot melee flesh strike low tone
+sound	kickrobot	By its name, a low tone for a kick hitting a robot.	Mark a kick connecting with a machine.	boot foot melee machine impact low tone
+sound	kickwall	By its name, a low tone for a kick against a wall.	Mark a boot striking solid scenery.	boot foot melee surface impact low tone
+sound	ladder1	By its name, a ladder sound lasting 0.37 seconds.	Mark a step up a rung.	climb rung ascent descent movement step fade
+sound	ladder2	By its name, a shorter noisy ladder sound lasting 0.32 seconds.	Alternate steps while climbing.	climb rung ascent descent footstep noisy short
+sound	ladder_release	By its name, a half-second sound for letting go of a ladder.	Mark the end of a climb.	rung climb dismount detach leave drop fade
+sound	largeblooploop	By its name, a steady high noisy loop for Emperor Bloop.	Keep the boss audible between attacks.	emperor boss large monster continuous high noisy
+sound	largebloopnotice	By its name, a low Emperor Bloop alert lasting 1.78 seconds.	Signal that Emperor Bloop has spotted the player.	emperor boss large detection warning low tone
+sound	largeblooppain	By its name, a low tone for Emperor Bloop taking damage.	Confirm a hit on Emperor Bloop.	emperor boss large wound hurt damage low
+sound	largebloopstep	By its name, a low Emperor Bloop footstep lasting 0.65 seconds.	Mark the boss advancing on foot.	emperor boss large walking footfall low tone
+sound	launcher	By its name, a low launcher effect lasting 0.73 seconds.	Play for a projectile launch.	weapon grenade rocket projectile shot low fade
+sound	lavaloop	By its name, a lava loop with several low tonal hits over 11.24 seconds.	Background for a pool of molten rock.	molten heat liquid hazard volcano ambient low
+sound	lizard_defeat	By its name, a Lizard defeat sound lasting 0.84 seconds.	Mark a Lizard's death.	reptile monster enemy death kill fallen creature
+sound	lizard_fire	By its name, a low tone for a Lizard firing.	Play for a ranged attack by a Lizard.	reptile enemy projectile shot attack low tone
+sound	lizard_jump	By its name, a low sound for a Lizard jumping.	Warn of a leaping Lizard.	reptile enemy leap takeoff movement low fade
+sound	lizard_land	By its name, a Lizard landing sound lasting 0.71 seconds.	Mark the end of a Lizard's jump.	reptile enemy leap touchdown ground impact fade
+sound	lizard_notice	By its name, a Lizard alert lasting 0.76 seconds.	Warn that a Lizard has spotted the player.	reptile monster enemy sight detection warning fade
+sound	lizard_pain	By its name, a low Lizard injury tone lasting 0.61 seconds.	Confirm a hit on a Lizard.	reptile enemy wound hurt damage low tone
+sound	lizard_pain2	By its name, a longer Lizard injury sound lasting 0.73 seconds.	Vary repeated hits on a Lizard.	reptile enemy wound hurt damage alternate longer
+sound	loadflame	By its name, a high noisy flamethrower reload lasting 2.14 seconds.	Play for a change of fuel supply.	weapon flame fuel refill reload high noisy
+sound	loadgren	By its name, a grenade reload with several high noisy hits over 1.79 seconds.	Mark a launcher being reloaded.	weapon grenade ammunition refill launcher high noisy
+sound	loadpistol	By its name, a rising pistol reload with several high noisy hits.	Play for a magazine change on a handgun.	handgun sidearm magazine reload ammunition high noisy
+sound	loadshell	By its name, a high noisy shell loading sound lasting 0.39 seconds.	Mark each shell inserted into a shotgun.	shotgun cartridge round ammunition reload high noisy
+sound	loadsubgun	By its name, a submachine gun reload with several high noisy hits over 1.43 seconds.	Play for a magazine change on an automatic weapon.	submachine gun magazine ammunition reload high noisy
+sound	mamb	A steady low background tone used by moveamb in e2m2 and e3m1.	Give a moving object a continuous tone.	movement ambient steady low machinery moveamb e2m2
+sound	meddoor_move	By its name, a door movement sound labelled med, lasting 0.69 seconds.	Play for a short gate movement.	gate hatch entrance opening sliding movement fade
+sound	melee	By its name, a close combat tone lasting 0.30 seconds.	Mark a strike within arm's reach.	attack strike close combat blow short tone
+sound	menuback	By its name, a high menu tone for going back, lasting 0.21 seconds.	Confirm a return to the previous menu.	interface navigation cancel return previous high short
+sound	menubutton	By its name, a menu button tone lasting 0.21 seconds.	Confirm a menu selection.	interface navigation select press confirm short tone
+sound	methit1	By its name, a high metal impact lasting 0.90 seconds.	Mark a blow against metal.	steel iron strike collision surface high fade
+sound	methit2	By its name, a shorter metal impact lasting 0.77 seconds.	Vary repeated hits on steel.	steel iron strike collision surface shorter fade
+sound	methit3	By its name, a high noisy metal impact lasting 0.91 seconds.	Use the noisy variant for a strike on metal.	steel iron collision strike surface high noisy
+sound	metroloop	By its name, a metro loop lasting 2.92 seconds.	Background for an underground railway.	train rail subway underground transport continuous ambient
+sound	mini_fire	By its name, a short low minigun shot lasting 0.15 seconds.	Mark each shot in a rapid burst.	rotary gun weapon burst automatic low short
+sound	minibloop_fire	By its name, a high Mini Bloop shot lasting 0.40 seconds.	Play for a Mini Bloop firing.	small tank enemy projectile attack high short
+sound	minibloop_jump	By its name, a high Mini Bloop jump lasting 0.37 seconds.	Warn that a Mini Bloop is leaping.	small tank enemy leap takeoff movement high
+sound	minibloop_land	By its name, a low Mini Bloop landing tone lasting 0.84 seconds.	Mark a Mini Bloop touching down.	small tank jump ground impact low tone
+sound	minibloop_notice	By its name, a noisy Mini Bloop alert with several high hits.	Signal that a Mini Bloop has found a target.	small tank sight warning detection high noisy
+sound	minibloop_step	By its name, a high noisy Mini Bloop footstep lasting 0.34 seconds.	Mark a Mini Bloop walking nearby.	small tank enemy walking footfall high noisy
+sound	molecule_nearby	By its name, a high cue for a nearby molecule lasting 1.91 seconds.	Help the player locate a molecule.	item proximity search collectible find high fade
+sound	molecule_pickup	By its name, a high molecule collection cue lasting 0.39 seconds.	Confirm that a molecule has been collected.	item collect reward taken short high fade
+sound	ndhit1	By its name, a high impact labelled ND lasting 0.90 seconds.	Mark a strike on a solid surface.	collision strike impact contact surface high fade
+sound	ndhit2	By its name, a shorter impact labelled ND lasting 0.77 seconds.	Alternate impacts on the same surface.	collision strike impact contact surface short fade
+sound	ndhit3	By its name, a high noisy impact labelled ND lasting 0.91 seconds.	Use the noisy variant for a collision.	collision strike impact contact surface high noisy
+sound	night_off	By its name, several tonal hits for switching night vision off.	Mark a return to normal vision.	goggles darkness disable toggle sight repeated tone
+sound	night_on	By its name, a low sound for switching night vision on.	Signal that the goggles are active.	goggles darkness enable toggle sight short low
+sound	noammo	By its name, a short rising low sound for an empty weapon.	Warn when the player tries to fire without ammunition.	empty gun dry fire ammunition warning low
+sound	onfire_loop	By its name, a burning loop with several high noisy hits.	Play while a target is on fire.	flames burning damage continuous repeated high noisy
+sound	orb_amb	By its name, a low background sound for an Orb lasting 9.98 seconds.	Keep a nearby Orb robot audible.	robot sphere machine enemy presence ambient low
+sound	orb_fire	By its name, a low sound for an Orb firing.	Play for a shot from an Orb robot.	robot sphere projectile ranged attack low fade
+sound	orb_notice	By its name, a rising alert tone for an Orb.	Warn that an Orb robot has spotted the player.	robot sphere detection sight warning rising tone
+sound	orb_open	By its name, an Orb opening sound lasting 0.32 seconds.	Mark an Orb robot opening up.	robot sphere unfold expand movement short mechanical
+sound	orb_pain	By its name, a noisy injury sound for an Orb.	Confirm damage to an Orb robot.	robot sphere machine hurt impact noisy fade
+sound	outofsoda	By its name, a short cue for running out of soda.	Signal that there are no drinks left.	empty drink depleted supply warning short fade
+sound	pickup	By its name, a low item collection cue lasting 0.53 seconds.	Confirm that the player took an item.	collect item take reward inventory low fade
+sound	pickup_ammo	By its name, a high noisy ammunition collection cue.	Mark a supply of rounds being taken.	collect ammunition bullets rounds supply high noisy
+sound	pickup_armor	By its name, a high armour collection cue lasting 0.56 seconds.	Signal a gain in protection.	armour protection equipment collect item high fade
+sound	pickup_chocbar	By its name, a noisy chocolate bar collection cue lasting 0.61 seconds.	Mark a chocolate bar being taken.	chocolate sweet snack food collect noisy fade
+sound	pickup_food	By its name, a high noisy food collection cue lasting 0.63 seconds.	Confirm that the player took food.	meal snack eat collect item high noisy
+sound	pickup_generic	By its name, a high noisy general collection cue lasting 0.39 seconds.	Give miscellaneous items a common pickup sound.	collect take object item inventory high noisy
+sound	pickup_gun	By its name, a noisy weapon collection cue lasting 0.60 seconds.	Confirm that the player took a weapon.	weapon firearm collect equipment inventory noisy fade
+sound	pickup_soda	By its name, a high noisy drink collection cue lasting 0.74 seconds.	Mark a can of soda being taken.	drink can soft beverage collect high noisy
+sound	pistol_7x	By its name, a low pistol tone labelled 7x lasting 0.44 seconds.	Play for a handgun shot.	sidearm handgun firearm shot weapon low tone
+sound	plasmbounce	By its name, a low tone for a plasma shot bouncing.	Mark a plasma bolt rebounding from a surface.	energy projectile ricochet rebound impact low tone
+sound	plasmhit3	By its name, a low plasma impact tone lasting 0.59 seconds.	Mark where a plasma bolt strikes.	energy projectile shot collision strike low tone
+sound	powerup_damage	By its name, a low tone for a damage power-up.	Signal a boost to attack damage.	bonus boost weapon strength attack low tone
+sound	powerup_heart	By its name, a low tone for a heart power-up.	Mark collection of a heart bonus.	bonus health life collect reward low tone
+sound	powerup_invis	By its name, a rising invisibility effect lasting 1.90 seconds.	Signal the start of invisibility.	bonus cloak hidden stealth invisible rising effect
+sound	powerup_sphere	By its name, a sphere power-up cue lasting 1.02 seconds.	Mark collection of a sphere bonus.	orb ball bonus collect reward item fade
+sound	railgun	By its name, a low railgun tone lasting 0.93 seconds.	Play for a railgun shot.	rail gun weapon shot attack low tone
+sound	railhit	By its name, a low rail impact tone lasting 2.99 seconds.	Mark a railgun shot striking a target.	railgun shot collision strike impact low tone
+sound	rainamb	By its name, a steady high noisy rain effect lasting 16.12 seconds.	Background for outdoor areas in wet weather.	weather rainfall storm outdoors ambient high noisy
+sound	reactor_amb	By its name, a steady low reactor tone lasting 5.26 seconds.	Background for a working reactor.	power generator machinery energy ambient low steady
+sound	respawn	By its name, a respawn effect lasting 1.11 seconds.	Mark a player's return after death.	revive reappear return player life spawn fade
+sound	robot_hit	By its name, a low sound for a hit on a robot.	Confirm a strike on a mechanical enemy.	machine metal strike damage impact low fade
+sound	robotgib	By its name, a low tone for a robot fragment lasting 0.45 seconds.	Play for pieces breaking off a robot.	machine metal parts debris wreckage low tone
+sound	robotgib_fall	By its name, a high noisy sound for falling robot parts.	Mark mechanical debris dropping to the floor.	machine metal scrap debris wreckage high noisy
+sound	rockfall	By its name, a low sound for falling rock lasting 0.47 seconds.	Warn of loose stones dropping.	stone rubble collapse debris falling low fade
+sound	rustle	By its name, a low rustling tone lasting 0.40 seconds.	Mark movement through foliage.	leaves grass bushes movement vegetation low tone
+sound	sand	By its name, a sand effect lasting 0.29 seconds.	Mark a footfall on sandy ground.	beach grit desert ground step short fade
+sound	sawbot_jump	By its name, a Sawbot jump lasting 0.99 seconds.	Warn of a saw robot leaping.	robot blade machine leap takeoff movement enemy
+sound	sawbot_land	By its name, a low Sawbot landing tone lasting 0.45 seconds.	Mark a saw robot touching down.	robot blade jump ground impact low tone
+sound	sawhit	By its name, a steady high sound for a saw hit.	Mark contact with a moving blade.	blade cutting strike damage contact high steady
+sound	sawloop	By its name, a steady high noisy saw loop with matching ends.	Keep a running saw audible between cuts.	blade cutting motor continuous high noisy steady
+sound	screen_button	By its name, a rising low tone for a screen button lasting 0.33 seconds.	Confirm a press on a control screen.	panel terminal press input interface low rising
+sound	screen_denied	By its name, a rising low refusal tone lasting 0.29 seconds.	Signal that a terminal rejected an input.	panel terminal error access refusal low rising
+sound	screen_win	By its name, a low success tone for a screen lasting 0.48 seconds.	Confirm success on a terminal puzzle.	panel terminal success victory puzzle low tone
+sound	secret	By its name, a secret discovery cue with several low tonal hits.	Reward the discovery of a hidden area.	hidden discovery bonus reward reveal low repeated
+sound	secview	By its name, a low cue for a change of view labelled SEC lasting 0.36 seconds.	Mark a change of view.	camera display viewpoint change monitor low short
+sound	sharedeco	By its name, a low effect for shared scenery lasting 0.84 seconds.	Give different props the same contact sound.	prop decoration scenery object contact low fade
+sound	shell	By its name, a high shell effect lasting 0.88 seconds.	Use the longest variant for a spent cartridge.	casing cartridge ammunition ejection brass high long
+sound	shell0	By its name, a high shell tone lasting 0.18 seconds.	Mark a cartridge case being ejected.	casing cartridge ammunition ejection brass high tone
+sound	shell1	By its name, a high shell sound lasting 0.15 seconds.	Use the shortest variant for rapid ejections.	casing cartridge ammunition ejection brass high brief
+sound	shell2	By its name, a high shell sound with several hits over 0.33 seconds.	Mark a spent case bouncing.	casing cartridge ammunition rebound brass high repeated
+sound	shell3	By its name, a high shell sound lasting 0.16 seconds.	Vary the sound of cases falling in quick succession.	casing cartridge ammunition drop brass high short
+sound	shell4	By its name, a high shell sound that fades out in 0.38 seconds.	Use a longer cue for a falling case.	casing cartridge ammunition drop brass high fade
+sound	shell5	By its name, a high shell sound lasting a quarter of a second.	Alternate spent cartridge impacts.	casing cartridge ammunition impact brass high fade
+sound	shield	By its name, a shield effect lasting 0.97 seconds.	Signal that protection is active.	armour defence protection barrier energy guard fade
+sound	shot_double	By its name, a low double shotgun blast lasting 1.19 seconds.	Play for both barrels firing together.	shotgun twin barrels weapon blast low tone
+sound	shot_pump	By its name, a shotgun pump action with several high noisy hits.	Mark the shotgun cycling between shots.	shotgun action reload chamber cartridge high noisy
+sound	shot_single	By its name, a low single shotgun blast lasting 1.25 seconds.	Play for one barrel firing.	shotgun barrel weapon blast discharge low tone
+sound	shot_wallhit	By its name, a shot striking a wall, lasting 0.52 seconds.	Mark gunfire hitting solid scenery.	bullet pellet impact surface strike gunfire fade
+sound	sixpackhit	By its name, a low tone for a hit on a six-pack.	Mark a strike on a pack of drinks.	cans drink pack impact strike low tone
+sound	skull_amb	By its name, a steady low background tone for a Skull robot.	Keep a Skull robot audible nearby.	robot machine enemy presence ambient low steady
+sound	skull_attack	By its name, a Skull robot attack lasting 0.71 seconds.	Play for a Skull robot striking a target.	robot machine enemy strike combat contact fade
+sound	skull_notice	By its name, a Skull robot alert lasting 0.73 seconds.	Warn that a Skull robot has seen the player.	robot machine enemy sight detection warning fade
+sound	skull_wall	By its name, a low tone for a Skull robot hitting a wall.	Mark a collision with solid scenery.	robot machine collision surface impact low tone
+sound	slimdoor_move	By its name, a slim door moving, lasting 0.69 seconds.	Match the movement of a narrow door.	narrow gate hatch opening passage movement fade
+sound	slime_explo	By its name, a slime explosion with several low tonal hits.	Mark a burst of sludge.	goo sludge liquid blast burst low repeated
+sound	slugalert	By its name, a Rocket Slug alert tone lasting 0.96 seconds.	Warn that a Rocket Slug has found a target.	rocket slug enemy sight detection warning tone
+sound	slugdefeat	By its name, a Rocket Slug defeat sound lasting 1.62 seconds.	Mark the death of a Rocket Slug.	rocket slug monster enemy death kill fade
+sound	slugstep	By its name, a high noisy Rocket Slug step lasting 0.58 seconds.	Mark the approach of a Rocket Slug.	rocket slug monster movement footfall high noisy
+sound	smalleye_fire	By its name, a small Eye shot lasting 0.41 seconds.	Warn of a shot from a small Eye.	little eye monster projectile ranged attack short
+sound	smalleye_notice	By its name, a small Eye alert lasting 0.54 seconds.	Signal that a small Eye has spotted a target.	little eye monster sight detection warning fade
+sound	smalleye_pain	By its name, a small Eye injury sound lasting 0.47 seconds.	Confirm a hit on a small Eye.	little eye enemy wound damage hurt short
+sound	snooker	By its name, a high noisy snooker effect lasting 0.23 seconds.	Mark a collision between billiard balls.	pool billiards cue ball impact high noisy
+sound	spider_deploy	By its name, a spider deployment tone lasting 0.85 seconds.	Signal the release of a Spider Bomb.	bomb arachnid release launch enemy trap tone
+sound	spider_notice	By its name, a high spider alert tone lasting 0.11 seconds.	Warn that a Spider Bomb has spotted a target.	bomb arachnid detection warning high brief tone
+sound	spider_step	By its name, a spider footstep lasting 0.83 seconds.	Mark a Spider Bomb moving nearby.	bomb arachnid legs walking movement footfall approach
+sound	spiderbomb_digout	By its name, a low tone for a Spider Bomb digging out.	Warn of a Spider Bomb emerging from the ground.	arachnid buried emerge ground trap low tone
+sound	spiderexplo	By its name, a low spider explosion tone lasting 1.77 seconds.	Mark a Spider Bomb detonating.	bomb arachnid blast detonation explosive low tone
+sound	spooky1	A low background tone with several hits over 12.06 seconds, used in e3m3.	Use the shorter background for a haunted area.	eerie haunted horror ambient low repeated e3m3
+sound	spooky3	A low background tone with several hits over 34.90 seconds, used in e1m3 and e3m1.	Leave a longer gap between repeats in a haunted area.	eerie haunted horror ambient low repeated e1m3 e3m1
+sound	squish	By its name, a high noisy squashing sound lasting 1.02 seconds.	Mark a soft object being crushed.	squash crush flatten splat impact high noisy
+sound	sticky	By its name, a low sticking sound lasting 1.15 seconds.	Mark an object sticking to a surface.	adhesive attach cling contact glue low fade
+sound	stoneloop	By its name, a steady low stone loop lasting 1.94 seconds.	Play while a stone slab moves.	rock block slab movement continuous low steady
+sound	surge	By its name, a high noisy surge lasting 0.21 seconds.	Mark a brief surge of power.	electricity power spike energy short high noisy
+sound	swing	By its name, a rising low swing tone lasting 0.35 seconds.	Play for a weapon moving through the air.	melee weapon arc strike motion low rising
+sound	switch_exitbutton	By its name, a high exit button tone lasting 0.59 seconds.	Confirm a press on the level exit button.	finish level leave press control high tone
+sound	switch_switch	By its name, a noisy switch effect with several hits over 0.30 seconds.	Mark a control changing position.	lever button toggle control press noisy repeated
+sound	switch_switch5	By its name, a high noisy switch sound labelled 5 lasting 0.15 seconds.	Give switch 5 a brief press sound.	lever button toggle control short high noisy
+sound	switch_switch_1	By its name, a high noisy switch sound labelled 1 lasting 0.15 seconds.	Confirm a press on switch 1.	lever button toggle control short high noisy
+sound	switch_switch_3	By its name, a noisy switch effect labelled 3 with several hits over 0.30 seconds.	Mark switch 3 changing position.	lever button toggle control press noisy repeated
+sound	switch_switch_6	By its name, a switch effect labelled 6 with several hits over 0.44 seconds.	Use the longer cue for switch 6.	lever button toggle control press longer repeated
+sound	switch_switch_7	By its name, a switch effect labelled 7 lasting 0.17 seconds.	Confirm a quick press on switch 7.	lever button toggle control press short fade
+sound	switch_switch_8	By its name, a switch effect labelled 8 lasting 0.18 seconds.	Confirm a quick press on switch 8.	lever button toggle control press short fade
+sound	targball	By its name, a low target ball tone lasting 1.32 seconds.	Mark a hit on a spherical target.	sphere aim shot hit trigger low tone
+sound	techdoor_move	By its name, a tech door movement sound lasting 0.69 seconds.	Play for a mechanical hatch opening.	gate hatch panel opening movement technology fade
+sound	teeth_loop	By its name, a teeth loop with several high tonal hits over 2.52 seconds.	Play while jaws move repeatedly.	jaws biting mouth chewing continuous high repeated
+sound	teeth_notice	By its name, a noisy alert labelled teeth with several high hits.	Warn of a nearby biting enemy.	jaws mouth bite detection warning high noisy
+sound	teleport	By its name, a low teleport tone lasting 0.95 seconds.	Mark a player passing through a portal.	portal warp transport travel transfer low tone
+sound	thickdoor_move	By its name, a thick door moving, lasting 0.69 seconds.	Play for a heavy gate opening.	heavy gate hatch solid opening movement fade
+sound	thindoor_move	By its name, a thin door moving, lasting 0.69 seconds.	Play for a thin panel sliding open.	light gate hatch panel opening movement fade
+sound	tilt	By its name, a low tilt tone lasting 0.33 seconds.	Mark a platform tipping.	tip angle lean rotation movement low tone
+sound	tnt_bounce	By its name, a TNT bounce lasting 0.14 seconds.	Mark an explosive charge rebounding.	dynamite explosive charge rebound impact short fade
+sound	tnt_explo	By its name, a low TNT explosion tone lasting 2.14 seconds.	Play for a demolition blast.	dynamite explosive charge detonation demolition low tone
+sound	tnt_throw	By its name, a low TNT throw tone lasting 0.45 seconds.	Mark a charge leaving the player's hand.	dynamite explosive charge toss launch low tone
+sound	tool_bounce	By its name, a low tone for a Multitool bouncing.	Mark the weapon rebounding from a surface.	multitool weapon rebound ricochet impact low tone
+sound	tool_damage	By its name, a low Multitool damage tone lasting 0.72 seconds.	Confirm a damaging Multitool strike.	multitool weapon melee strike hit low tone
+sound	tool_flesh	By its name, a low tone for a Multitool hitting flesh, lasting 0.41 seconds.	Mark a close strike on a creature.	multitool weapon melee body impact low tone
+sound	tool_flesh_alt	By its name, a longer Multitool hit on flesh with a low tone lasting 0.49 seconds.	Alternate hits on a creature.	multitool weapon melee body impact alternate low
+sound	tool_return	By its name, a Multitool return tone lasting 0.30 seconds.	Mark the thrown weapon coming back.	multitool weapon catch retrieve throw short tone
+sound	tool_throw	By its name, a low Multitool throw sound lasting 0.36 seconds.	Play for the release of a thrown Multitool.	multitool weapon toss launch release low fade
+sound	tool_throw_flesh	By its name, a low sound for a thrown Multitool hitting flesh.	Mark a thrown weapon striking a creature.	multitool weapon projectile body impact low fade
+sound	tool_wall	By its name, a low sound for a Multitool hitting a wall.	Mark a strike against solid scenery.	multitool weapon melee surface impact low fade
+sound	topwater_loop	By its name, a water surface loop with several high noisy hits over 5.18 seconds.	Background at the surface of a pool.	liquid pool surface waves ambient high noisy
+sound	torch_off	By its name, a high torch switch sound lasting 0.14 seconds as the light goes out.	Mark the player switching off a light.	light lamp flashlight disable darkness high brief
+sound	torch_on	By its name, a high noisy torch switch sound lasting 0.25 seconds as the light comes on.	Signal that a light has been switched on.	light lamp flashlight enable illumination high noisy
+sound	trashbag	By its name, a high noisy rubbish bag effect lasting 0.35 seconds.	Mark contact with a bag of rubbish.	bin waste refuse sack contact high noisy
+sound	tridoor_move	By its name, a door movement sound labelled tri lasting 0.69 seconds.	Play for a gate opening.	gate hatch entrance panel opening movement fade
+sound	trigball	By its name, a high trigger ball sound lasting 0.52 seconds.	Confirm activation of a ball switch.	sphere trigger button target activate high fade
+sound	trip_place	By its name, a low sound for placing a trip mine.	Mark a mine being set in position.	mine trap explosive set deploy low short
+sound	tripmine	By its name, a low trip mine tone lasting 1.48 seconds.	Give a mine trap its own warning cue.	mine trap explosive proximity warning low tone
+sound	tripmine_arm	By its name, a low arming tone for a trip mine lasting 1.07 seconds.	Signal that the mine is live.	trap explosive ready activate armed low tone
+sound	turnamb	A background sound with several hits over 7.80 seconds, used in d1m2 and e1m2.	Background for rotating machinery.	turning rotation machinery ambient repeated hits e1m2
+sound	turret_notice	By its name, a high turret alert lasting 0.32 seconds.	Warn that a gun turret has acquired a target.	gun sentry detection sight warning high short
+sound	twindoor_move	By its name, a twin door movement sound lasting 0.69 seconds.	Play for a pair of doors opening together.	double gate hatch paired opening movement fade
+sound	undead_bite	By its name, an Abomination bite lasting 0.82 seconds.	Mark a bite at close range.	abomination zombie monster jaws teeth melee attack
+sound	undead_bury	By its name, a low burial tone for an Abomination lasting 1.63 seconds.	Play for an Abomination sinking into the ground.	abomination zombie monster earth burial low tone
+sound	undead_defeat	By its name, a rising Abomination defeat sound lasting 1.37 seconds.	Mark the defeat of an undead enemy.	abomination zombie monster death kill rising volume
+sound	undead_notice	By its name, a low Abomination alert tone lasting 1.24 seconds.	Warn that an Abomination has seen the player.	abomination zombie sight detection warning low tone
+sound	undead_pain	By its name, a noisy injury sound for an Abomination.	Confirm a hit on an undead enemy.	abomination zombie monster wound damage noisy fade
+sound	undead_run	By its name, a noisy Abomination run with several high hits.	Mark an undead enemy running towards the player.	abomination zombie sprint footsteps movement high noisy
+sound	underloop	By its name, a low loop labelled under with several tonal hits over 13.72 seconds.	Provide a low background beneath the water surface.	underwater submerged below ambient continuous low repeated
+sound	vatormove	By its name, a low lift movement sound lasting 5.45 seconds.	Play while a lift travels between floors.	elevator platform ascent descent movement low travel
+sound	vatorstop	By its name, a low lift stop lasting 0.40 seconds.	Mark a lift reaching its floor.	elevator platform halt arrival floor low short
+sound	venderror	By its name, a high vending machine error lasting 1.09 seconds.	Warn that a vending machine has refused a selection.	dispenser purchase failure rejection machine high fade
+sound	vending_eject	By its name, a noisy vending machine delivery sound lasting 0.69 seconds.	Mark a dispenser releasing an item.	machine dispense delivery release purchase noisy fade
+sound	vending_push	By its name, a high noisy vending machine button press lasting 0.27 seconds.	Confirm a selection on a dispenser.	machine dispenser selection button press high noisy
+sound	vendloop	By its name, a steady low vending machine loop lasting 4.01 seconds.	Background for a powered drinks dispenser.	machine vending dispenser drinks ambient low steady
+sound	warpend	By its name, a low tone for the end of a warp lasting 1.71 seconds.	Mark the end of a teleport sequence.	portal teleport travel arrival finish low tone
+sound	warpin	By its name, a low warp arrival effect lasting 2.63 seconds.	Play for an enemy appearing through a portal.	teleport portal entry arrival appear spawn low
+sound	wasp_attackloop	By its name, a Wasp attack loop with several low tonal hits over 11.04 seconds.	Play while a Wasp keeps attacking.	insect flying enemy continuous repeated low tone
+sound	wasp_defeat	By its name, a low Wasp defeat tone lasting 0.59 seconds.	Mark the death of a flying insect.	insect flying enemy death kill low tone
+sound	wasp_hole	By its name, a low tone for a Wasp hole lasting 1.03 seconds.	Mark the entrance to a wasp nest.	insect hive nest opening burrow low tone
+sound	wasp_notice	By its name, a Wasp alert lasting 0.84 seconds.	Warn that a Wasp has spotted the player.	insect flying enemy sight warning detection fade
+sound	wasp_squish	By its name, a high noisy sound for a Wasp being squashed.	Mark an insect being crushed.	insect bug crush flatten impact high noisy
+sound	wasp_sting	By its name, a low Wasp sting lasting 0.48 seconds.	Mark a hit from a stinging insect.	insect bug attack strike damage low fade
+sound	waterbeast_defeat	By its name, a low Water Beast defeat tone lasting 0.99 seconds.	Mark the death of a water monster.	aquatic creature monster death kill low tone
+sound	waterbeast_fire	By its name, a low Water Beast shot lasting 0.99 seconds.	Play for a ranged attack by a water monster.	aquatic creature monster projectile attack low fade
+sound	waterbeast_notice	By its name, a low Water Beast alert tone lasting 0.79 seconds.	Signal that a water monster has spotted the player.	aquatic monster detection sight warning low tone
+sound	waterbeast_pain	By its name, a low Water Beast injury tone lasting 0.47 seconds.	Confirm a hit on a water monster.	aquatic creature monster damage hurt low tone
+sound	waterfall	A high noisy background sound named for a waterfall, used in e1m3.	Background for falling water.	cascade river stream falling water ambient high noisy e1m3
+sound	wgendestloop	By its name, a high loop for a destroyed generator with several hits over 5.09 seconds.	Background for a damaged generator.	broken generator wreckage machinery continuous repeated high
+sound	wgenloop	By its name, a low generator loop lasting six seconds.	Background for a working generator.	power generator machinery continuous ambient low tone
+sound	widedoor_move	By its name, a wide door moving, lasting 0.69 seconds.	Play for a broad gate opening.	broad gate hatch entrance opening movement fade
+sound	woau	A 1.30-second tone triggered in d1m1 and e1m1.	Give a map trigger a distinct tone.	trigger signal cue tone trigsound d1m1 e1m1
+sound	zpbutton	By its name, a high noisy button sound labelled ZP lasting 0.29 seconds.	Confirm a button press.	switch control panel press input high noisy
+thing	addmover	A sheet of light that players can see and walk through.	Make a waterfall with the waterfall texture.	glow transparent overlay luminous water curtain pass through
+thing	airplank	A floating plank that dips under the player.	Build a crossing that moves underfoot.	platform bridge board step floating jumping walkway
+thing	alertmonst	By its name, a zone for alerting monsters, used in e3m3.	Check the two e3m3 placements before using it for an ambush.	wake enemies alarm guards trigger area encounter
+thing	altmetro	By its name, an alternative metro mover in e5m1 and menu3.	Compare it with metro when laying out a railway.	train underground subway rail transport carriage transit
+thing	ambient	A continuous sound source that reaches as far as rad.	Keep machinery audible only near its source.	loop noise local radius audio background hum
+thing	ambientsound	A zone that plays the sound in wname inside its bounds.	Give an area its own background noise.	audio loop region box music effects local
+thing	ammo_bloop	A refill of 20 units of electric charge for the Bloop gun.	Top up the Bloop gun between fights.	ammunition electric charge weapon pickup supply twenty
+thing	ammo_box	A bundle of ammunition that varies with inventory and game mode.	Restock several weapons at one supply point.	mixed ammunition cache refill supplies pack pickup
+thing	ammo_flame	A refill of 20 fuel units for the flame weapon.	Leave fuel near a flamethrower fight.	fire petrol gasoline incendiary ammunition tank refill burner
+thing	ammo_grenade	Six grenades for the launcher.	Supply one full launcher reload.	explosive ammunition bombs rounds refill six launcher
+thing	ammo_grenade3	A single launcher grenade despite the 3 in the name.	Give the player just one extra launcher shot.	explosive bomb single round launcher ammunition one
+thing	ammo_grenadebox	Eight grenades for the launcher.	Stock a large explosive ammunition cache.	launcher bombs rounds crate eight refill explosives
+thing	ammo_mach	A pack of 50 subgun rounds.	Supply a full machine gun reload.	smg automatic bullets ammunition magazine submachine gun
+thing	ammo_pistol	A pack of 20 pistol rounds.	Refill the sidearm before a fight.	handgun sidearm plasma rounds magazine ammunition reload
+thing	ammo_remote	Five TNT charges for the remote detonator.	Restock thrown charges.	detonator bombs explosives tnt refill charges ammunition
+thing	ammo_shell	A pack of 20 shotgun shells.	Leave a large shotgun refill.	buckshot cartridges pellets ammunition reload scattergun twenty
+thing	ammo_shell3	Three shotgun shells.	Offer a few shots between larger supplies.	buckshot cartridges pellets ammunition shotgun small three
+thing	ammo_snipe	By its name, sniper ammunition, found only in oldmap/arena.	Check the old arena pickup before relying on it for a refill.	rifle precision marksman rounds ammunition legacy weapon
+thing	ammo_tripmine	A pack of three trip mines.	Give the player mines to lay across a route.	trap explosives wire defence charges pickup three
+thing	antilight	A zone that starts dark and lights up permanently when it receives its tag.	Let a switch reveal a passage.	black shadow darkness lights power trigger reveal
+thing	armor_high	Heavy armour worth 300 points, taken below 300 armour.	Offer strong protection before a boss.	armour heavy shield defence protection suit pickup
+thing	armor_low	Light armour worth 100 points, taken below 100 armour.	Provide basic protection near the start.	armour light defence protection shield vest pickup
+thing	armor_med	Medium armour worth 200 points, taken below 200 armour.	Protect the player through a longer fight.	armour medium protection defence shield vest pickup
+thing	armorbonus	By its name, an armour bonus, placed five times in hangarcut.	Check the hangarcut pickup before setting an armour allowance.	protection extra armour shield defence pickup reward
+thing	ball	A purple and white pool ball marked 12.	Set out a billiards table.	pool billiards snooker cue stripe purple numbered
+thing	balltrigger	By its name, a trigger zone for a ball in e1m2.	Check the two zones in e1m2 when planning a ball game.	sport goal hoop score basket area switch
+thing	basketball	An orange ball with black seams like the one on a basketball court.	Furnish a gym or sports court.	sport hoop court game basket gym orange
+thing	beachball	A beach ball with broad red and white panels and a green edge.	Dress a beach or poolside play area.	inflatable sphere toy seaside summer pool ball
+thing	beast_bat	A horned Devil Bat with a wide mouth and 190 health.	Place a pair of bats in a cave fight.	winged red fangs monster devil horns teeth fly flying
+thing	beast_bigeye	A giant eyeball with a green iris and 800 health.	Make one large eye the main enemy in a fight.	orb pupil giant eyeball veins green monster
+thing	beast_biginsect	A purple insect with long pointed legs and 900 health.	Lead a group of smaller bugs with one large insect.	giant bug antennae legs pink arthropod monster
+thing	beast_bloop	A Bloop Tank with jointed metal legs and 1,100 health.	Give the tank space for a fight of its own.	walker tank legs mechanical heavy monster armour
+thing	beast_brainprime	Brainsucker Prime is the green boss in e5boss with 13,500 base health.	Build a final arena around a single boss.	final alien claws green brainsucker boss monster
+thing	beast_brainsucker	A green monster with hooked limbs and 2,900 health.	Guard a key with a single strong enemy.	brain sucker alien green claws heavy guard
+thing	beast_brainsuckerboss	A bright green Brainsucker boss with 5,170 base health.	Use the stronger Brainsucker for an arena fight.	brain sucker major enemy claws green leader
+thing	beast_brainsuckinv	A second Brainsucker type with the same class and 2,900 health as the ordinary one.	Compare the two types in a guard encounter.	brain sucker variant alien green guard monster
+thing	beast_brute	A gunner with 170 health who walks towards the player.	Put a few on the main approach to a fight.	soldier guard infantry gunman walking regular enemy
+thing	beast_ceilturret	A twin gun mounted on the ceiling with 90 health.	Cover an approach from above.	overhead sentry guns defence mounted twin cannon
+thing	beast_creep	A green creature with eyes on stalks and 70 health.	Group several for a light encounter.	tentacles stalks eyes green small alien monster
+thing	beast_creepboss	The Creep boss in e4boss has a count that depends on difficulty.	Use e4boss as a reference for a fight with a Creep counter.	green tentacles leader swarm counter difficulty encounter
+thing	beast_creepsmall	By its name, a small Creep in hangarcut with no matching enemy spawn routine.	Use beast_creep for a fight that needs a known enemy.	legacy missing spawn little green tentacles monster
+thing	beast_deepmine	A round metal mine with short spikes and 100 health.	Mark a hazardous route with a row of mines.	spiked explosive bomb metal sphere trap danger
+thing	beast_dino	A yellow raptor with sharp teeth and 490 health.	Use a raptor as the stronger enemy in a group.	dinosaur reptile predator claws teeth yellow monster
+thing	beast_dinoblue	A blue raptor with 340 health, less than the yellow one.	Use the blue dinosaur for a lighter fight.	blue reptile dinosaur claws teeth raptor predator
+thing	beast_dinoshade	The Shade raptor has 490 health, the same as the standard dinosaur.	Compare it with the regular raptor at equal health.	dinosaur reptile shade predator raptor variant monster
+thing	beast_fembrute	A female brute in orange with a blue gun and 150 health.	Place a lightly protected gunner beside heavier brutes.	woman soldier infantry rifle guard orange alien
+thing	beast_femflame	A female flame gunner in red with 150 health.	Include a flame weapon in a group of guards.	fire burner woman soldier flamethrower red gunner
+thing	beast_femhoming	A female brute with a green visor and 150 health, named for homing fire.	Mark out a specialist among other guards by her purple suit.	tracking guided weapon woman soldier purple visor
+thing	beast_feminvis	By its name, an invisible female brute with 150 health.	Check visibility before using her in an ambush.	cloaked stealth hidden woman soldier guard invisible
+thing	beast_femlaunch	A female launcher guard in brown with 230 health.	Pair a launcher with a machine gunner.	woman soldier launcher brown weapon infantry guard
+thing	beast_femmach	A female machine gunner in blue with 150 health.	Place her to fire across the main approach.	automatic rifle woman blue soldier gunner infantry
+thing	beast_femrocket	A female rocket gunner in green with 230 health.	Place a rocket guard where the player has cover.	missile launcher soldier green woman explosives gunner
+thing	beast_femshot	A female shotgun guard in dark blue with 260 health.	Use a tougher female guard on a short approach.	shotgun woman navy soldier scattergun infantry guard
+thing	beast_fishy	A dark shark with rows of teeth and 190 health.	Put a shark on a swimming route.	fish underwater predator teeth jaws aquatic shark
+thing	beast_flamebot	A brown two-legged flame robot with 150 health.	Mix a fire weapon into a robot encounter.	robot burner fire machine walker flamethrower brown
+thing	beast_flamebrute	A brute in red with a flame weapon and 230 health.	Replace a regular gunner with a tougher flame guard.	fire soldier red burner flamethrower infantry heavy
+thing	beast_floater	An airborne guard with a mechanical lower body and 2,300 health.	Guard the air above an open fighting area.	flying hovering cyborg aerial heavy enemy airborne fly
+thing	beast_frogboss	A green frog boss with red eyes and 3,300 base health.	Use the frog for a smaller boss encounter.	amphibian toad green monster leader arena eyes
+thing	beast_globule	A brown lump covered in red eyes with 93 health.	Scatter small enemies among larger monsters.	eyes blob orb lump red growth creature
+thing	beast_greenbrute	A gunner in green with 190 health who dealt 130 damage in one test hit.	Give the player cover against a heavy hit.	green soldier gunner infantry powerful damage guard
+thing	beast_gunbot	A grey gun on two mechanical legs with 120 health.	Place several light robots along a route.	robot walker cannon machine grey legs enemy
+thing	beast_hollow	A skeletal enemy with 60 health that gets back up unless its body is destroyed.	Make a crowd that can threaten the player again.	skeleton undead revive rise corpse bones resurrection
+thing	beast_hunter	The Bounty Hunter is an armoured boss with 13,000 base health.	Plan a long boss fight with plenty of ammunition.	bounty armour boss cyborg heavy arena predator
+thing	beast_insect	A blue-grey bug with pointed legs and 150 health.	Fill out an insect swarm with the smaller type.	bug antennae blue arthropod pointed legs swarm
+thing	beast_invader	A green creature with two gun arms and 280 health.	Use a pair of alien gunners to guard a route.	alien green guns arms monster soldier guard
+thing	beast_jelly	A purple jellyfish with trailing tentacles and 190 health.	Place jellyfish along a dive route.	aquatic purple tentacles sea underwater jellyfish creature
+thing	beast_jumpbrute	A brute with 250 health that jumps towards the player.	Put pressure on a player who stays behind cover.	leaping soldier mobile guard attacker jumper infantry
+thing	beast_jumpbruteflame	A jumping flame gunner in red with 260 health.	Bring a flame weapon close to the player.	leaping soldier burner fire flamethrower jumper guard
+thing	beast_jumpbruteinvis	By its name, an invisible jumping brute with 250 health.	Check its visibility before planning a surprise attack.	stealth cloaked hidden leaping soldier mobile jumper
+thing	beast_jumpbrutelaunch	A jumping brute with a launcher and 230 health.	Include a mobile launcher in a group of gunners.	leap jumper explosives soldier launcher mobile guard
+thing	beast_jumpbrutemach	A jumping machine gunner in blue with 250 health.	Use a mobile gunner alongside guards on foot.	automatic rifle leaping infantry blue soldier jumper
+thing	beast_jumpbruteshot	A jumping shotgun brute with 260 health.	Bring a shotgun guard into close range.	leap jumper shotgun scattergun soldier guard mobile
+thing	beast_largebloop	Emperor Bloop is the boss in e2boss with 11,500 base health.	Make the largest Bloop the centre of a boss fight.	emperor tank giant mechanical legs boss walker
+thing	beast_launchbot	A two-legged robot with four launcher tubes and 300 health.	Back up lighter robots with a heavy launcher.	walker robot machine blue launcher tubes heavy
+thing	beast_launchbrute	A brute with a drum-fed launcher and 250 health.	Give a group of foot soldiers a launcher.	soldier guard infantry drum launcher heavy gunner
+thing	beast_lizard	A reptile enemy with 380 health.	Build a reptile encounter with the standard lizard.	reptile alien creature monster dinosaur guard enemy
+thing	beast_lizardred	The red lizard has the same 380 health as the regular one.	Use red to distinguish one group of lizards from another.	reptile red variant creature dinosaur monster alien
+thing	beast_minibloop	A smaller Bloop walker with 490 health.	Lead a group with a lighter version of the Bloop Tank.	small walker mechanical legs tank armoured monster
+thing	beast_minibrute	A brute with 380 health, more than twice that of a regular brute.	Use a tougher soldier at the front of a group.	minigun heavy infantry soldier gunner guard tough
+thing	beast_monsthand	A severed hand with dark nails and 350 health.	Pair it with the left hand for a matched fight.	fingers nails wrist detached monster severed hand
+thing	beast_monsthandleft	The left version of the hand monster also has 350 health.	Use the left hand on one side of a paired encounter.	fingers nails severed wrist hand left creature
+thing	beast_orbbot	A round metal robot with 360 health.	Use a tougher round robot among light walkers.	sphere ball metal robot machine circular enemy
+thing	beast_plasmbot	A blue and purple plasma robot with 120 health.	Use a plasma gun in place of the standard robot gun.	energy gun robot walker machine blue plasma
+thing	beast_rocketbot	A red rocket on jointed legs with 250 health.	Include a missile robot in a mixed mechanical fight.	missile explosive robot red walker legs machine
+thing	beast_rocketslug	A slug with twin launch tubes and 1,900 health.	Make a single heavy slug the main threat.	missile launcher mollusc tubes monster heavy rockets
+thing	beast_rocketslug_small	A smaller rocket slug with 700 health.	Use a lighter slug beside other enemies.	missile launcher mollusc tubes monster lesser rockets
+thing	beast_sawbot	A robot with a circular saw on legs and 110 health.	Place a group of saws on a narrow approach.	blade cutter robot teeth circular machine walker
+thing	beast_shotbrute	A shotgun brute in dark armour with 250 health.	Guard a corner with a shotgun.	soldier scattergun infantry shotgun guard dark armour
+thing	beast_skull	A metal skull robot with red eyes and 190 health.	Mix mechanical skulls with skeletal enemies.	head robot metal bones machine skeleton red
+thing	beast_smalleye	A small eyeball with a gold iris and 150 health.	Use several small eyes in place of a giant one.	eyeball pupil iris gold veins orb monster
+thing	beast_spiderclimb	A Spider Bomb variant with 220 health, used in spiderball.	Use spiderball as a reference for placing mechanical spiders.	bomb arachnid robot spider legs explosive machine
+thing	beast_splaser	By its name, a laser enemy with 100 health, placed three times in e5m3.	Check the e5m3 placements before planning a laser hazard.	beam energy laser weapon enemy trap light
+thing	beast_turret	A twin gun on a base with 90 health.	Cover a route with a mounted gun at floor level.	sentry cannon defence twin barrels guns mounted
+thing	beast_unclimb	An undead variant with 300 health that shares the Abomination class.	Compare it with beast_undead when planning a close fight.	abomination zombie undead variant monster melee corpse
+thing	beast_undead	A slow Abomination with 300 health that takes 57 health per blow up close.	Make the player keep moving in a close fight.	zombie abomination melee slow corpse monster attack
+thing	beast_wasp	A winged insect with a sting and only 13 health.	Build a swarm of fragile enemies.	hornet insect wings sting swarm bee bug fly flying
+thing	beast_waspbrute	A brute with a green growth around its head and 5,950 health.	Set aside a full fight for this unusually tough brute.	insect infected soldier green heavy monster host
+thing	beast_waspnest	A brown wasp nest with green openings and 500 health.	Place a nest among a group of wasps.	hive hornet insect swarm colony nest holes
+thing	beast_waterbeast	By its name, a water monster in hangarcut with no matching enemy spawn routine.	Use beast_fishy for a known shark encounter instead.	aquatic underwater legacy missing spawn sea creature
+thing	beast_zombiecow	An undead cow with 1,700 health, found in the first campaign map.	Use a single tough animal as a major enemy.	cattle bovine undead livestock monster zombie animal
+thing	bouldx	Not known what it does beyond its single actor placement in cut12.	Check cut12 before reusing the actor.	unknown actor legacy cut12 placement stock reference
+thing	boxmover	An invisible box that can push the player along or lift them with air.	Set exarg to 1 for an updraught as high as the box.	wind shaft lift air push volume invisible
+thing	brainjar	A brain preserved in a jar with green liquid.	Put specimens on laboratory shelves.	sample organ glass container specimen science laboratory
+thing	bubblegen	A source of small bubbles.	Mark an underwater air leak.	air bubbles stream gas underwater emitter water
+thing	burger	Not known what this mover does in d1m2 and e1m2.	Use food_burger for a health pickup.	mover mesh unknown hamburger food scenery gym
+thing	cadaver	A dead body placed as scenery.	Mark the site of an earlier fight.	corpse body remains victim dead gore scenery
+thing	camview	A screen showing another part of the level.	Show the far side of a barrier on a monitor.	camera feed television monitor security surveillance display
+thing	candy	By its name, a sweet in the health and armour group, found in hangarcut.	Check its effect before counting it towards available health.	sweet confectionery food sugar health pickup legacy
+thing	closedoor	An automatic door that opens on approach and closes again.	Let players and enemies pass between areas without a switch.	sliding gate hatch proximity automatic entrance shuts
+thing	coil	A tall coil with an electric arc.	Show exposed electrical equipment.	electricity arc power lightning spark generator machinery
+thing	conturret	By its name, a turret actor used in e2m3 and e4m3.	Check how it differs from beast_turret before using it as a sentry.	gun cannon turret mounted defence sentry control
+thing	conveyor	A belt that carries anyone standing on it in the direction of angle.	Move the player along a production line.	belt transport moving floor factory carry walkway
+thing	crate	A breakable packing crate.	Build stacks of cover that can be destroyed.	box cargo storage breakable container cover goods
+thing	crategen	A dispenser that drops crates one after another into a pile.	Build a growing stack of boxes.	spawner cargo box drop pile generator supply
+thing	creepcounter	By its name, a zone for counting Creeps in e4boss.	Check how e4boss tracks the fight alongside creepscreen.	counter boss tally monsters zone count enemies
+thing	creepscreen	By its name, a display for the Creep fight in e4boss.	Compare the display with creepcounter when planning a boss fight.	monitor boss display panel count enemies screen
+thing	deco	A piece of scenery that breaks into shards.	Make a fragile panel.	breakable decoration fragments smash shatter prop debris
+thing	decocam	A dark camera hanging from a short mount.	Dress a ceiling with security cameras.	surveillance cctv lens camera security hanging prop
+thing	decorock	A breakable rock face that falls into chunks.	Hide a passage behind cracked stone.	boulder rubble breakable cliff cracked wall stone
+thing	decotri	A scenery mesh with no path, used four times in stock maps.	Check its breakage in e2m1 before using it as a barrier.	decoration mesh static piece scenery mover geometry
+thing	destpathvator_stand	By its name, a platform started by standing on it, found in d1m1 and e1m1.	Check the e1m1 platform before building a crossing around it.	lift platform step pressure travel ride mover
+thing	destpathvator_trig	A mover that follows its path once on a signal and stays at the end.	Lower a drawbridge with a switch.	platform trigger lift one way bridge trapdoor
+thing	dir	By its name, a directional light, with 14 placements including e2boss.	Check the light direction in e2boss when matching its effects.	lighting sun direction source flare effect angle
+thing	dmonitor	A grey monitor with a cracked black screen.	Show damage to a control panel.	broken computer television smashed screen terminal display
+thing	doorhack	By its name, a special door zone used once in e3boss.	Check the e3boss gate logic before reusing the zone.	gate hatch door boss trigger area special
+thing	drill	By its name, a drill mover used four times in e2m3.	Check e2m3 for examples of drilling machinery.	bore bit cutting industrial machine tool factory
+thing	emptycrate	A breakable empty crate in cut10 and cut4.	Dress a storage area with empty boxes.	cargo container box packing breakable storage open
+thing	endcam	An end camera that finishes the level with a fade when triggered.	Show a final view after a boss dies.	exit finish camera fade ending scene level
+thing	energydoor	A green force field that switches on or off when it receives its tag.	Block a route until a switch cuts the field.	barrier gate laser power shield switch lock
+thing	energydoor_hidden	A force field variant from e4m3 that showed nothing in a test map.	Use energydoor for a visible barrier.	invisible field gate shield barrier energy power
+thing	exitbutton	A button that ends the level unless it sends a tag of its own.	Leave sends unset for an exit the player presses.	finish end switch press leave level goal
+thing	exitmap	An invisible exit that ends the level when it receives its tag.	Have a boss send the exit tag on death.	finish goal trigger automatic end level leave
+thing	exitzone	A box that ends the level with a fade when the player walks in.	Finish the map at a boundary the player crosses.	exit finish area walk through end goal
+thing	explobarrel	A striped metal drum that explodes when shot.	Place it beside a wall that breaks in a blast.	explosive barrel fuel drum blast hazard destructible
+thing	explocrate	A crate with radiation signs that explodes when shot.	Hide a blast hazard among ordinary cargo.	box explosive radiation cargo danger blast breakable
+thing	explowall	A wall that breaks from an explosion and resists bullets.	Require explosives to open a shortcut.	breakable wall blast rubble demolition barrier secret
+thing	extingusher	A red fire extinguisher with a black nozzle and wall brackets.	Mark a fire point on a wall.	extinguisher safety equipment fire cylinder red emergency
+thing	f11	A light type with 24 placements across cut12 and five other maps.	Compare its flare with f5 in e1m2.	light lamp source flare effect radius lighting
+thing	f13	A light type with 13 placements including e5m2.	Check e5m2 for the flare settings on this light.	lamp lighting flare source glow radius effect
+thing	f5	A light type with 12 placements in the same maps as f11.	Compare the two light types when matching e1m3.	light source glow flare radius lamp lighting
+thing	f8	A light type with 13 placements including e2m1.	Check e2m1 for an example of this light effect.	light flare source radius lamp glow lighting
+thing	f9	A light type with 19 placements including e1boss.	Check the light settings when matching the e1boss arena.	light lamp flare source radius lighting effect
+thing	fakeflare	A small yellow star of light.	Mark a bright point on a lamp.	glint star yellow light glow sparkle flare
+thing	fakemover	A surface that looks solid but lets everyone pass through.	Conceal an entrance behind a false wall.	illusion hidden passage secret walk through wall
+thing	firebarrel	A burning metal barrel that can break.	Mark a route with burning drums.	flame oil drum blaze burning metal breakable
+thing	firegen	A sideways jet of flame that hurts the player.	Make a fire hazard across a walkway.	flame burner fire trap damage jet hazard
+thing	fish	An orange fish with dark spots and a pink tail.	Populate a pond with small fish.	aquatic pond water goldfish orange fins wildlife
+thing	food_burger	A burger that restores 30 health when the player has less than 200.	Offer a small heal between fights.	hamburger snack meal healing health pickup thirty
+thing	food_sixpack	Six drinks that restore 120 health when the player has less than 200.	Provide a large refill after a fight.	soda cans drinks heal health pickup pack
+thing	food_soda	A drink that restores 20 health when the player has less than 200.	Spread small heals along a route.	can drink fizzy pop healing health pickup
+thing	fountain	By its name, a fountain actor placed four times.	Check the example in e3m1 before using it for a water feature.	water spray jet stream pool effect feature
+thing	fountsmoke	White smoke that spreads along the ground.	Cover a floor with low mist.	fog vapour steam white smoke ground haze
+thing	glass	A pane that shatters when shot and can send a tag as it breaks.	Unlock an exit button when its glass cover breaks.	window pane breakable transparent smash shards trigger
+thing	grind	By its name, a grinder mover placed six times in e2m3.	Check the e2m3 machinery before using it as a hazard.	grinder mill industrial machine crushing rollers factory
+thing	gun_bloop	An electric weapon with a continuous stream and a second attack that spends 20 charge at once.	Give the player a choice between sustained fire and a blast.	electricity beam stream energy charge weapon blast
+thing	gun_flame	A flamethrower that can spend the whole tank on a fire bomb.	Offer a weapon for burning groups of enemies.	fire fuel burner petrol incendiary bomb flamethrower
+thing	gun_launcher	A launcher that fires bouncing grenades or rockets.	Provide explosives for breaking walls.	grenade rocket explosive weapon bounce blast demolition
+thing	gun_pistol	A plasma pistol with a shield on its second fire button.	Give the player a sidearm with a defensive option.	handgun sidearm plasma shield weapon defence energy
+thing	gun_railgun	A rail weapon placed once in oldmap/arena with no confirmed pickup amount.	Check the old arena placement before relying on this weapon.	rail projectile rifle weapon legacy ammunition arena
+thing	gun_remote	A thrown TNT charge that the player detonates with another press.	Let the player choose when an explosive goes off.	detonator bomb explosive tnt throw charge trap
+thing	gun_shotgun	A double-barrelled shotgun that fires 13 pellets per barrel.	Supply a close weapon with a choice of one or both barrels.	scattergun buckshot shells pellets double barrel weapon
+thing	gun_subgun	A submachine gun whose second fire mode tightens the spread.	Offer automatic fire for a fight across open ground.	smg automatic machine bullets rapid weapon rifle
+thing	gun_tool	A melee tool that doubles as a throwing pickaxe and returns to the player.	Give the player a weapon that needs no ammunition.	multitool axe pickaxe melee throw returning weapon
+thing	hardcrate	A breakable grey crate with slatted sides and rows of rivets.	Build metal cargo stacks with breakable cover.	box container steel storage breakable cargo riveted
+thing	harddeco	A solid piece of scenery that stays intact.	Build a permanent obstacle from a custom mesh.	fixed solid permanent prop cover barrier scenery
+thing	hardglass	A solid pane that stays intact with transparency set by alpha.	Let players see through a barrier they cannot shoot out.	window pane transparent tough solid unbreakable clear
+thing	icecube	A blue block with bright white reflections and rounded edges.	Dress frozen ground with chunks of ice.	frozen cold block cube blue frost ice
+thing	item_armor	An old name for medium armour worth 200 points when placed in a map.	Match the armour in oldmap/pool with armor_med.	armour legacy medium shield protection defence pickup
+thing	item_bluekey	A blue keycard that opens blue key doors.	Place the key on a side route before a blue gate.	blue card pass lock door access key
+thing	item_boot	Protective boots with 4,500 charge that spend one unit per step on lava.	Let the player cross lava under protection.	footwear shoes protection hot floor hazard lava
+thing	item_burger	An old map name for the burger that gives 30 health below 200.	Match the small heal in oldmap/arena with food_burger.	hamburger snack food legacy healing health meal
+thing	item_chocbar	A chocolate bar that gives 200 health when the player has less than 900.	Reward a detour with health above the usual food limit.	chocolate sweet food snack heal health bonus
+thing	item_greenkey	A green keycard that opens green key doors.	Use a green key to control access to a branch of the map.	green pass card lock access door key
+thing	item_healthkit	A first aid kit that stores 100 charge for later use if the player has less than 300.	Let players carry healing into a fight.	medical medkit first aid heal reserve health
+thing	item_heart	A heart that gives 500 health when the player has less than 300.	Offer a large health bonus before a hard encounter.	megahealth healing bonus life health boost pickup
+thing	item_nightvision	Goggles that refill to 5,000 charge and switch on with N.	Provide night vision before a dark section.	goggles sight darkness night vision equipment light
+thing	item_redkey	A red keycard that opens red key doors.	Gate a route behind a red key search.	red key card door pass access lock
+thing	item_scuba	A diving mask that refills to 10,000 charge.	Equip the player for a long dive.	water swimming breathing air mask underwater diving
+thing	item_sixpack	An old map name for six drinks that give 120 health below 200.	Match the large drink pickup in oldmap/arena with food_sixpack.	soda cans drinks pack heal health legacy
+thing	item_soda	An old map name for a drink that gives 20 health below 200.	Match the smallest drink in oldmap/arena with food_soda.	can drink fizzy pop heal health legacy
+thing	item_vest	An old map name that becomes medium armour worth 200 points on spawn.	Match the armour in oldmap/arena with armor_med.	armour legacy defence protection shield medium pickup
+thing	jumpblob	A round purple blob whose behaviour is unknown.	Check the e1m2 example before using it as a jump aid.	purple ball sphere blob jump round prop
+thing	jumpexplo	By its name, an actor for a jump or explosion, used in e1m2.	Check its effect in e1m2 before planning a jump.	blast explosive jump boost movement effect actor
+thing	jumpnode	A marker enemies use to jump between ledges.	Show enemies where to jump across a gap.	monster path navigation route waypoint leap platform
+thing	jumpnode_autolink	By its name, an enemy jump marker that links automatically.	Compare its links with ordinary jumpnode markers in e2m3.	monster path navigation automatic link leap waypoint
+thing	keydoor_blue	A door that opens when the player approaches with a blue key.	Lock a route until the player finds item_bluekey.	keycard gate hatch security access locked pass
+thing	keydoor_green	A door that opens when the player approaches with a green key.	Lock a route until the player finds item_greenkey.	keycard gate hatch security access locked pass
+thing	keydoor_red	A door that opens when the player approaches with a red key.	Lock a route until the player finds item_redkey.	keycard gate hatch security access locked pass
+thing	ladder	A rung ladder prop that the map builder refuses because it fails to appear.	Paint a wall with ladderwall for a climbable route.	rungs climb vertical wall ascent steps scenery
+thing	lava	A harmful liquid zone that costs 26 health per second without protection.	Make a hot crossing for players with protective boots.	fire heat liquid damage molten pit hazard
+thing	lensflare	By its name, a lens flare actor placed once in cut9.	Check the cut9 effect before using it on a lamp.	light glare glow reflection halo camera flare
+thing	lowammozone	A zone that helps a player running short of ammunition.	Provide a fallback for players low on rounds.	ammunition shortage supply refill bullets reserve area
+thing	makething	A zone that spawned food on a signal in tests but failed to spawn enemies.	Set wname to food_burger for a triggered health reward.	spawn create food reward signal trigger pickup
+thing	maskdeco	A see-through fence or grille that breaks under kicks and shots.	Make a breakable grate over a passage.	mesh bars fence net transparent breakable grate
+thing	maskmover	A solid mesh that lets the player see through gaps in its texture.	Build a permanent wire fence.	grille wire bars fence transparent net barrier
+thing	metro	By its name, a train mover used in e5m1 and menu3.	Compare it with altmetro for an underground railway.	train subway rail carriage transit underground transport
+thing	metronode	By its name, a metro route marker in e5m1 and menu3.	Check the node positions against the train movers in e5m1.	train rail waypoint track path subway marker
+thing	minicomp	A small grey computer unit with vents on the side.	Fit out a desk with computer equipment.	terminal pc console machine office electronics computer
+thing	mirrorzone	A lighting zone that showed no visible effect in a plain test room.	Check the e1m2 setup before planning reflections.	mirror reflection light effect area surface lighting
+thing	molecule	A triangle of linked spheres in red, green and blue.	Mark a science display with a molecular model.	atom chemistry science bonds balls laboratory diagram
+thing	moveamb	By its name, a moving source of ambient sound.	Check e2m2 for sound placement around moving scenery.	audio loop background moving source noise effects
+thing	moviecam	A black film camera on a tripod.	Set up a filming position.	video cinema camera recording tripod studio film
+thing	nosoundzone	A box that silences the level's background sound inside it.	Cut out outdoor noise when the player enters a shelter.	mute silence quiet audio ambient sound area
+thing	nuke	A harmful liquid zone that takes 26 health per second.	Make a hazardous pool that punishes a missed jump.	toxic waste radiation damage liquid hazard pit
+thing	numpad	A panel with twelve buttons arranged in four rows.	Place a keypad beside a secure entrance.	keypad code numbers panel buttons security lock
+thing	officechair	A blue desk chair on castors.	Furnish a workstation.	seat desk swivel wheels furniture office chair
+thing	oil	A breakable dark metal drum.	Stack breakable barrels in a storage area.	barrel drum metal fuel container breakable storage
+thing	pathvator	A platform that repeats its path continuously.	End the path at its start for a continuous circuit.	mover lift platform loop route cycle moving
+thing	pathvator_backforth	A platform that travels back and forth along its path without stopping for a signal.	Build a shuttle between two landing points.	lift shuttle moving platform return two way
+thing	pathvator_togg	By its name, a switchable path mover, placed once in e3m1.	Check how e3m1 controls it before planning a platform with a switch.	lift toggle switch path platform mover control
+thing	plant	A low green fern with spreading fronds.	Cover patches of sand or rock with ferns.	leaves foliage greenery bush fern vegetation ground
+thing	post	A lamp post that the map builder refuses because it fails to appear.	Use the stock lamp as a reference for path lighting.	lamp street light bollard pillar pole scenery
+thing	powerup_bucket	A bucket of paint that makes the player invisible for 2,500 steps.	Offer a chance to slip past a group of guards.	stealth cloak paint invisible hiding sneak bonus
+thing	powerup_damage	A boost that multiplies outgoing damage by eight and prevents fall damage for 2,500 steps.	Let the player take on a large wave with stronger shots.	strength multiplier attack fall protection boost eight
+thing	powerup_sphere	A boost that raises health to at least 900 and armour to at least 600.	Prepare the player for a heavy assault.	supercharge armour health protection bonus shield orb
+thing	qmark	A bright green question mark with no confirmed effect.	Use its shape as a reference for a hint marker.	question symbol hint help green sign punctuation
+thing	rain	A zone where rain falls.	Keep rainfall within the open part of a map.	weather wet drops storm shower outside water
+thing	redalert	By its name, a red alert lighting zone in e1m1 and two other maps.	Check the alarm lighting in e1m1 before reusing it.	alarm light red warning danger emergency area
+thing	remact	Not known what this actor does in d1m2, e1m2 and e4m3.	Compare its three placements before reusing it.	unknown actor stock placement reference e1m2 e4m3
+thing	reset_nogun	An actor that resets carried weapons when the map starts.	Start a level without guns from the previous map.	inventory clear weapons unarmed start equipment strip
+thing	reset_nogun_debug	By its name, a test version of the weapon reset actor.	Compare it with reset_nogun when checking starting equipment.	inventory clear test weapons unarmed start equipment
+thing	roadblock	A striped road barrier that the map builder refuses because it fails to appear.	Use its black and orange stripes as a reference for barricades.	traffic barricade barrier warning street construction stripes
+thing	rotate	A mover that turns continuously about an axis through its pivot.	Build a spinning platform.	turn spin revolving rotation axis pivot platform
+thing	seccam	By its name, a security camera actor with 60 placements.	Check its behaviour before building surveillance around it.	camera security cctv monitor lens watch surveillance
+thing	secret	A zone that counts once towards the level's secrets when found.	Mark a hidden route or reward cache.	hidden discovery bonus find count area reward
+thing	setbgm	An actor that changes the music to the track in wname when triggered.	Switch tracks at the start of a fight.	music soundtrack song background audio trigger change
+thing	skulltorch	A horned skull prop that the map builder refuses because it fails to appear.	Use its shape as a reference for a torch mount.	skull horns bone torch holder flame scenery
+thing	skyhack	A sky entry whose name field is nosky in all seven stock placements.	Set sky in the map manifest to choose a backdrop.	skybox background horizon sky override scenery nosky
+thing	smallglass	By its name, a small glass actor found in four maps.	Use the glass mover for a window that breaks when shot.	pane glass small window fragile prop actor
+thing	smallpalm	A short palm tree with green leaves on a slim trunk.	Place low palms beside a path.	tropical tree leaves foliage short palm vegetation
+thing	smokebox	A smoke effect zone that showed nothing in a plain test room.	Use smokegen for a visible column of smoke.	fog haze vapour smoke cloud effect area
+thing	smokegen	A source of rising grey smoke.	Mark damaged machinery with a column of smoke.	fumes grey chimney smoke plume emitter fire
+thing	snowman	By its name, a snowman placed once in oldmap/pool.	Check the old pool map before using it as winter scenery.	snow ice winter figure frozen cold legacy
+thing	soccerball	A white football with black panels.	Mark a football pitch with a ball.	football sport pitch goal game black white
+thing	sparker	A shower of sparks from a broken wire.	Show an electrical fault.	electricity spark short circuit cable broken wire
+thing	spec_darkfog	Black fog that hides everything at a distance of 5,000 units.	Limit the view across open ground.	black mist haze darkness distance visibility fog
+thing	spot	A light marker for flares and other effects on a map with baked lighting.	Set frad above 1 to show a flare.	lamp glow radius flare light source colour
+thing	standtorch	A freestanding torch holder that the map builder refuses because it fails to appear.	Place torchfire above a custom stand for a floor torch.	torch flame holder stand brazier fire fixture
+thing	start	The first player start sets the spawn position and initial view direction.	Face the player towards the first route.	spawn entrance beginning player position direction facing
+thing	start_onfloor	An actor that plays the opening scene of the player getting up.	Begin with the player rising from the ground.	intro scene floor wake opening rise player
+thing	statue	A large stone figure of a creature with several raised limbs.	Make a monster statue the landmark in an open area.	sculpture monument stone alien figure carving creature
+thing	subcar	By its name, a subway carriage mover in e5m1 and menu3.	Compare its placement with the metro movers for a train layout.	carriage train underground rail subway wagon transport
+thing	swingdoor	A hinged door that swings away from whoever pushes or uses it.	Build a door that opens from either side.	hinge push gate rotating entrance pivot leaf
+thing	switch_1	A boxed lever that sends a tag when pressed.	Call a lift with a wall lever.	handle control lever box button activate trigger
+thing	switch_3	A prominent lever 128 units high that sends a tag when pressed.	Make a gate control easy to see.	handle lever tall control trigger activate wall
+thing	switch_6	A valve wheel that sends a tag when pressed.	Use a wheel to start a flood.	pipe tap valve wheel control turn trigger
+thing	switch_7	A small dark control box 128 units high that sends a tag when pressed.	Hide a control for a secret passage.	button box dark hidden control trigger wall
+thing	switch_8	A push button that sends a tag when pressed.	Let the player switch a force field on and off.	press button control activate trigger panel power
+thing	talkscript	By its name, a script actor for speech, found in cut1, e4m3 and e5m3.	Check the e4m3 setup before planning dialogue.	voice speech dialogue conversation script message actor
+thing	tallpalm	A tall palm tree with a long narrow trunk and a crown of green leaves.	Line an outdoor route with high palms.	tropical tree tall foliage palm leaves vegetation
+thing	teleport	A pad that moves whoever touches it to a tagged destination without changing their facing.	Link distant sections with a visible pad.	portal warp travel pad transfer destination instant
+thing	telezone	A box that teleports anyone entering it to a random matching target.	Return players who fall into a pit to the start of a jump.	portal warp area return pit destination teleport
+thing	timed_trig	A timer that waits the number of steps in value before sending a tag.	Set value to 300 to wait five seconds.	delay timer repeat wait signal trigger countdown
+thing	toastcounter	A counter that sends a tag when all linked enemies on the current difficulty are dead.	Open the way out after the last kill.	monsters deaths kills clear arena count enemies
+thing	toggdeco	A scenery mover used in e3boss that showed nothing in a test map.	Check the e3boss setup before trying to switch scenery.	toggle decoration hidden scenery mesh mover boss
+thing	toilet	A toilet prop that the map builder refuses because it fails to appear.	Use the stock fixture as a reference for washroom scenery.	lavatory bathroom loo plumbing washroom fixture scenery
+thing	topfogwater	A pool of opaque dark reddish brown water with a surface at the top of the box.	Hide the bottom of a murky pool.	muddy fog opaque water swim liquid brown
+thing	topwater	A water volume with a visible surface at its upper edge.	Build a shallow ford or a deep swimming pool.	swim pool surface water river wade liquid
+thing	torchfire	A flame effect for a torch.	Place a flame above a holder with a separate light.	flame fire burning torch light brazier effect
+thing	torchfirebig	By its name, the larger torch flame, with 14 placements.	Use it over a broad brazier with a separate light.	large flame fire torch burning brazier effect
+thing	trashbag	A tied black rubbish bag that breaks.	Pile breakable sacks beside waste bins.	refuse sack garbage litter rubbish waste black
+thing	trashcan	A recycling bin that the map builder refuses because it fails to appear.	Use its striped rim as a reference for waste bins.	rubbish recycling garbage bin waste litter container
+thing	trashcrate	A breakable cube of compacted rubbish.	Build scrap heaps from breakable blocks.	waste junk debris refuse cargo garbage cube
+thing	trig	A box that sends a tag once on entry and can wait for a tag before becoming active.	Start an ambush the first time the player crosses a threshold.	trigger area once enter signal event activate
+thing	trig_multi	A repeatable entry trigger that fires at most once every 30 steps.	Make a floor plate that works on return trips.	repeat trigger plate area enter signal multiple
+thing	trigcounter	A counter that waits for all linked senders or a set number of messages and shows how many remain.	Require several switches to open a gate.	count messages signals switches puzzle trigger tally
+thing	trigexplo	An actor that explodes when it receives its tag.	Set off a blast with a switch or timer.	explosion bomb blast trigger detonate effect signal
+thing	trigquake	An actor that shakes the ground when it receives its tag.	Trigger a tremor as a warning.	earthquake shake ground tremor rumble trigger effect
+thing	trigsmoke	By its name, a triggered smoke effect, placed six times.	Check the e2m2 example before timing smoke with a blast.	smoke fumes cloud plume trigger signal effect
+thing	trigsound	An actor that plays the sound in wname when it receives its tag.	Play a warning when a switch is pressed.	audio effect trigger noise signal play sound
+thing	tripmine	By its name, a placed trip mine, distinct from the ammo_tripmine pickup.	Check its placement in e1m2 before laying a trap.	explosive trap wire mine wall hazard bomb
+thing	usedoor	A door that opens on use or very close approach and shuts again.	Keep a doorway closed until someone walks right up to it.	gate hatch entrance use press close passage
+thing	usedoorstay	A door that opens on use or very close approach and stays open.	Leave a shortcut open for the return journey.	gate hatch entrance permanent open use passage
+thing	usemover	By its name, a mover operated with the use key.	Check how e2m3 starts the mover before building a manual control.	interact press use activate manual moving mesh
+thing	vator	A lift that visits its stops and returns when someone steps on it or a switch calls it.	Connect floors with a lift that comes back by itself.	elevator platform ride lift return floors vertical
+thing	vator_backforth	A lift that travels back and forth continuously.	Make a moving platform the player must board in passing.	elevator shuttle lift platform travel cycle return
+thing	vending	A blue vending machine with a green figure across the front.	Furnish a refreshment area with a blue machine.	dispenser drinks machine blue refreshments kiosk snacks
+thing	vending2	A bright green vending machine with a pale cluster on the front.	Use a green machine to distinguish one refreshment point.	dispenser drinks machine green snacks kiosk refreshments
+thing	vending3	A purple vending machine with a picture of large teeth.	Place the tooth design beside the other drinks machines.	dispenser machine purple teeth snacks drinks kiosk
+thing	vending_ammo	A vending machine with a weapon on a yellow and green panel.	Mark an ammunition supply point with a gun display.	ammunition weapon dispenser machine yellow bullets supplies
+thing	vent	A grey metal air duct cover with horizontal slats.	Mark an air intake on a wall.	grille duct air fan ventilation metal slats
+thing	ventrust	By its name, the rusty air duct variant, placed 39 times.	Dress worn industrial walls with aged vents.	grille rusty air duct corroded ventilation metal
+thing	vis	A visibility sector that limits drawing to areas the camera can see through openings.	Divide a large map into adjoining boxes that cover every camera position.	sector rendering culling visibility camera performance box
+thing	water	A water volume with no visible top surface.	Fill a submerged passage.	swim dive liquid underwater volume pool submerged
+thing	waterfall	A small spray of foam with a splash at the foot of falling water.	Place it below a sheet of water made with addmover.	spray foam cascade splash drops water mist
+thing	waterplank	A solid plank, used in cut5 and e3m1.	Build a narrow crossing over water.	board bridge platform walkway timber solid crossing
+thing	wgen	A generator 140 units tall with 20 health that sends a tag when destroyed.	Let a few shots at a small generator open a route.	power generator breakable small target trigger electricity
+thing	xgen	A generator 550 units tall with 150 health that explodes after a delay and cuts untagged fields.	Let players disable every untagged energy door by destroying one generator.	power generator force field electricity explosive target
+thing	zone	A destination marker that a teleporter finds by tag.	Mark a safe landing point for a return teleport.	target arrival warp destination portal landing marker
