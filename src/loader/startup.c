@@ -544,6 +544,15 @@ static int verify_table(void)
     return 0;
 }
 
+static void log_windows(void)
+{
+    typedef LONG(WINAPI * ask)(OSVERSIONINFOW *);
+    OSVERSIONINFOW v = {.dwOSVersionInfoSize = sizeof v};
+    ask version = (ask)(void (*)(void))GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion");
+    if (version && !version(&v))
+        nx_log("Windows %lu.%lu.%lu", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber);
+}
+
 static void begin(void)
 {
     uint8_t hash[32];
@@ -561,6 +570,7 @@ static void begin(void)
     if (!read_only)
         read_only = log_open();
     nx_log("Nextural %s", NX_VERSION);
+    log_windows();
     if (g_tls == TLS_OUT_OF_INDEXES)
         return;
     g_nomods = nx_cmdline_has_nomods((const uint16_t *)GetCommandLineW());

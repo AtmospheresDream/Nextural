@@ -18,7 +18,8 @@ enum {
     NX_FETCH_SLOW = -6,
     NX_FETCH_NO_CURL = -7,
     NX_FETCH_BROKEN = -8,
-    NX_FETCH_BUSY = -9
+    NX_FETCH_BUSY = -9,
+    NX_FETCH_TOO_OLD = -10
 };
 
 int nx_fetch_start(uint32_t kind, const uint8_t sha256[32], uint32_t limit);

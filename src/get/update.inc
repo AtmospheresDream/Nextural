@@ -197,7 +197,8 @@ static void ask_updates(void)
     if (any && q->mods)
         label(110, one ? "1 mod is updated with it." : "%u mods are updated with it.", (unsigned)q->mods);
     if (beta) {
-        say(134, q->finished ? "Betas are less tested and can have faults.\nTo play together, both players need the same\nversion. MODS, Updates has a button that\nbrings back the finished version."
+        say(134, q->stuck ? "Betas are less tested and can have faults.\nTo play together, both players need the same\nversion."
+                 : q->finished ? "Betas are less tested and can have faults.\nTo play together, both players need the same\nversion. MODS, Updates has a button that\nbrings back the finished version."
                              : "Betas are less tested and can have faults.\nTo play together, both players need the same\nversion. To go back to a finished version,\nrun its installer.");
         label(218, "Do you want to update to the beta?");
     }
@@ -283,8 +284,8 @@ static void updates(void)
             nx_update_back();
             going = 1;
         }
-    } else if (v.beta && v.told && !v.finished && !busy)
-        say_at(214, y - 4, "To go back to a finished version,\nrun its installer.");
+    } else if (v.beta && v.told && (v.stuck || !v.finished) && !busy && !both)
+        say_at(214, y - 4, v.stuck ? "The last finished version needs\nWindows 8 or newer." : "To go back to a finished version,\nrun its installer.");
     if (!v.self)
         say(196, "This Nextural was not installed in the\nnew way. Only mods are updated.");
     if (v.others_fetch)

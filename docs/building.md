@@ -2,7 +2,7 @@
 
 Players do not need this. The [releases page](https://github.com/AtmospheresDream/Nextural/releases) has finished downloads.
 
-Everything is built on Linux, also the files for Windows. You need `git`, `make`, gcc and g++, the 32-bit MinGW compilers and [rustup](https://rustup.rs), which fetches the right Rust version by itself. Foehn also needs 32-bit support in gcc and the headers of SDL 2 and OpenGL. On Debian, Ubuntu and their relatives:
+Everything is built on Linux, also the files for Windows. They are 32-bit programs for Windows Vista with Service Pack 2 and newer, made with the usual Rust. [Windows Vista and 7](old-windows.md) says how, and how the build stops when something newer gets in. You need `git`, `make`, gcc and g++, the 32-bit MinGW compilers and [rustup](https://rustup.rs), which fetches the right Rust version by itself. Foehn also needs 32-bit support in gcc and the headers of SDL 2 and OpenGL. On Debian, Ubuntu and their relatives:
 
 ```bash
 sudo apt install git make gcc g++ gcc-mingw-w64-i686 g++-mingw-w64-i686
@@ -61,4 +61,4 @@ make -j4 test
 make test-loader-wine test-starter-wine test-install-wine
 ```
 
-The first line needs no Wine and no game. The second runs the Windows tests of the loader and the starter and `install.cmd` in Wine, in a prefix of its own. `foehn/README.md` lists the checks of Foehn. `tools/accept` runs the loader in the real game. It needs a test harness that is not part of this repository.
+The first line needs no Wine and no game. The second runs the Windows tests of the loader and the starter and `install.cmd` in Wine, in a prefix of its own. `make test-windows-wine` starts the programs in a Wine that says it is Vista. `foehn/README.md` lists the checks of Foehn. `tools/accept` runs the loader in the real game. It needs a test harness that is not part of this repository.

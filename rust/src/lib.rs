@@ -20,3 +20,5 @@ pub mod net;
 pub mod online;
 pub mod store;
 pub mod vfs;
+#[cfg(all(windows, target_arch = "x86"))]
+mod vista;

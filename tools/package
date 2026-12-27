@@ -27,6 +27,7 @@ shared() {
 }
 
 shared "$windows"
+find "$work/$windows"/*.md "$work/$windows/docs" -name '*.md' -exec sed -i 's/$/\r/' {} +
 cp tools/windows/install.cmd tools/windows/uninstall.cmd "$work/$windows/"
 cp build/dist/windows/{nxmap,nextural-mcp,nextural-publish}.exe build/win32/tools/nextural-check.exe "$work/$windows/bin/"
 
@@ -37,6 +38,7 @@ grep -hE '^[[:space:]]*exe_sha256' $(ls addr/*.tbl | grep -v '/test.tbl$') > "$w
 cp build/dist/linux/{nxmap,nextural-mcp,nextural-publish} build/tools/nextural-{check,update} "$work/$linux/bin/"
 strip -o "$work/$linux/bin/foehn" foehn/build/foehn
 
+tools/windows/check "$work/$windows"/{wsteam.dll,nextural/"$version"/nextural.dll,bin/*.exe}
 for program in "$work"/*/wsteam.dll "$work"/*/nextural/*/nextural.dll "$work"/*/bin/*; do
     if strings -n 6 "$program" | grep -F -e "$HOME" -e "$PWD" -e /.cargo/; then
         echo "$program holds a path of this computer" >&2

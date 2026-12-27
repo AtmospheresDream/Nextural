@@ -31,7 +31,8 @@ typedef enum nx_online_why {
     NX_WHY_GAME_FULL,
     NX_WHY_HOST_AWAY,
     NX_WHY_ROUTERS,
-    NX_WHY_OLD_CODE
+    NX_WHY_OLD_CODE,
+    NX_WHY_TOO_OLD
 } nx_online_why;
 
 typedef struct nx_online_view {

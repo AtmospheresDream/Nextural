@@ -84,7 +84,7 @@ pub struct Share {
     from: Page,
     step: Step,
     told: Option<Receiver<Told>>,
-    heard: Option<Receiver<(Option<Open>, bool)>>,
+    heard: Option<Receiver<(Result<Open, Fault>, bool)>>,
     work: Option<Receiver<(Publication, Done)>>,
     stop: Arc<AtomicBool>,
     folder: Option<PathBuf>,
@@ -97,6 +97,7 @@ pub struct Share {
     chosen: usize,
     open: Option<Open>,
     asked: bool,
+    never: Option<String>,
     known: bool,
     old: bool,
     person: bool,
@@ -245,9 +246,9 @@ impl Share {
         let (tell, heard) = channel();
         self.heard = Some(heard);
         let ask = move || {
-            let open = nextural_publish::open(&site).ok();
+            let open = nextural_publish::open(&site);
             let known =
-                open.is_some() && nextural_publish::public(&site, &id, &version).unwrap_or(false);
+                open.is_ok() && nextural_publish::public(&site, &id, &version).unwrap_or(false);
             let _ = tell.send((open, known));
             Waker.wake();
         };
@@ -469,7 +470,13 @@ impl Share {
             }
         }
         if let Some((open, known)) = self.heard.as_ref().and_then(|h| h.try_recv().ok()) {
-            (self.open, self.known, self.asked) = (open, known, true);
+            (self.known, self.asked) = (known, true);
+            self.never = open
+                .as_ref()
+                .err()
+                .filter(|f| f.is_final())
+                .map(|f| f.text.clone());
+            self.open = open.ok();
             self.heard = None;
         }
         if let Some((publication, done)) = self.work.as_ref().and_then(|w| w.try_recv().ok()) {
@@ -781,7 +788,7 @@ impl Share {
                 }
             }
             Step::Makes(words, part) => {
-                if self.aim == Aim::Publish && self.open == Some(Open::None) {
+                if self.aim == Aim::Publish && self.is_shut() {
                     lines.extend(self.site_words());
                 }
                 lines.push(words.clone());
@@ -861,9 +868,19 @@ impl Share {
         }
     }
 
+    fn is_shut(&self) -> bool {
+        self.open == Some(Open::None) || self.never.is_some()
+    }
+
     fn site_words(&self) -> Vec<String> {
         let id = self.facts.as_ref().map_or("", |f| f.id.as_str());
         let version = self.facts.as_ref().map_or("", |f| f.version.as_str());
+        if let Some(why) = &self.never {
+            return vec![
+                why.clone(),
+                "Make ZIP writes one file that you can give to others.".into(),
+            ];
+        }
         match self.open {
             None if self.asked => vec!["nextural.dev does not answer at the moment. You can make the film now and publish later.".into()],
             None => vec![],
@@ -941,9 +958,12 @@ impl Share {
         let may = can && matches!(self.open, Some(Open::All | Open::Owner));
         let level = self.facts.as_ref().and_then(|f| f.levels.get(self.chosen));
         let ends = !self.old && level.is_some_and(|l| l.ends);
-        let shut = self.open == Some(Open::None);
+        let shut = self.is_shut();
         if shut && press(ui, "zip", "Make ZIP...", can) {
             desk.order(Do::MakeZip);
+            return;
+        }
+        if self.never.is_some() {
             return;
         }
         if let Some(reel) = &self.reel {
@@ -1007,6 +1027,13 @@ mod tests {
             ..share
         };
         assert!(share.site_words()[0].contains("does not answer"));
+        let share = Share {
+            never: Some("This Windows is too old.".into()),
+            ..share
+        };
+        let words = share.site_words().join(" ");
+        assert!(words.contains("too old") && words.contains("Make ZIP"));
+        assert!(share.is_shut() && !words.contains("later"));
     }
 
     #[test]

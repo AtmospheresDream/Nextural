@@ -11,6 +11,8 @@ for word in "$@"; do
   case $word in linux | windows32 | windows64) ;; *) echo "usage: editor/sdl3/build [linux] [windows32] [windows64]" >&2; exit 2 ;; esac
 done
 mkdir -p "$out"
+exec 9> "$out/lock"
+flock 9
 [ -f "$pack" ] || curl -fL --proto =https -o "$pack" \
   "https://github.com/libsdl-org/SDL/releases/download/release-$VERSION/SDL3-$VERSION.tar.gz"
 echo "$SUM  $pack" | sha256sum -c --quiet

@@ -59,7 +59,10 @@ fn steam() -> Vec<PathBuf> {
         .lines()
         .filter_map(|line| line.split_once("REG_SZ"))
         .map(|(_, path)| PathBuf::from(path.trim()));
-    let usual = env::var_os("ProgramFiles(x86)").map(|dir| PathBuf::from(dir).join("Steam"));
+    let usual = ["ProgramFiles(x86)", "ProgramFiles"]
+        .into_iter()
+        .filter_map(env::var_os)
+        .map(|dir| PathBuf::from(dir).join("Steam"));
     chosen.chain(usual).collect()
 }
 

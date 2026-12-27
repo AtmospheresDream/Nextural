@@ -127,7 +127,7 @@ static void online_joining(const nx_online_view *v)
 {
     int again = v->host && v->why, y = again ? 42 : 52;
     label(y, "%s", nx_online_line());
-    if (again)
+    if (again && v->why != NX_WHY_TOO_OLD)
         label(y + 16, TRIES_AGAIN);
     if (*v->code)
         text(20, 88, 32, v->code, strlen(v->code));

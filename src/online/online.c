@@ -175,6 +175,7 @@ static int call(nx_call_kind kind, const void *body, size_t size, uint8_t *answe
 static nx_online_why why_of(int status)
 {
     return status == NX_CALL_NO_TOOL        ? NX_WHY_NO_TOOL
+           : status == NX_CALL_TOO_OLD      ? NX_WHY_TOO_OLD
            : status == 429 || status == 503 ? NX_WHY_BUSY
                                             : NX_WHY_NO_SERVICE;
 }
@@ -462,7 +463,7 @@ static int knock(const uint8_t nonce[16], int *waiting, nx_offer *host)
             continue;
         }
         if (failures++ || (status > 0 && status != 404 && status != 409 && status != 429 && status != 503) ||
-            status == NX_CALL_NO_TOOL) {
+            status == NX_CALL_NO_TOOL || status == NX_CALL_TOO_OLD) {
             fail(status == 404 ? NX_WHY_NO_GAME : status == 409 ? NX_WHY_GAME_FULL : why_of(status));
             return 0;
         }
@@ -872,7 +873,8 @@ const char *nx_online_line(void)
                                        "Too many players are joining. Try again.",
                                        "The host's game does not answer.",
                                        "Your two routers do not let the games meet.",
-                                       "This code no longer works."};
+                                       "This code no longer works.",
+                                       "This Windows is too old for games with a code."};
     nx_online_view v;
     nx_online_look(&v);
     if (v.step == NX_ONLINE_OPENING && v.why)
@@ -892,6 +894,7 @@ const char *nx_online_way_out(void)
             return "Either this computer is offline, or the\nnetwork or a firewall blocks UDP. Another\nnetwork can help.";
         case NX_WHY_NO_SERVICE:
         case NX_WHY_NO_TOOL:
+        case NX_WHY_TOO_OLD:
         case NX_WHY_BUSY:
         case NX_WHY_ROUTERS:
             return "The old way still works: the host forwards\nUDP port 27960 and sends the old join code.";

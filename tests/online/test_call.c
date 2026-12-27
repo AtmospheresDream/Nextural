@@ -1,4 +1,5 @@
 #include "nx_call.h"
+#include "../../src/get/nx_http.h"
 #include "../../foehn/tests/server.h"
 
 #include <stdarg.h>
@@ -84,6 +85,16 @@ static void good(nx_call_kind kind, const char *path, size_t size, size_t answer
     CHECK(strstr(seen, want));
 }
 
+static int too_old(void)
+{
+    CHECK(nx_http_is_too_old());
+    CHECK(call(NX_LANE_SHORT, NX_CALL_KNOCK, 68) == NX_CALL_TOO_OLD && !got);
+    CHECK(call(NX_LANE_ACCOUNT, NX_CALL_WHO, 32) == NX_CALL_TOO_OLD && !got);
+    CHECK(nx_call_start(NX_LANE_SHORT, NX_CALL_STUN_NAME, NULL, 0) == 1 && end(NX_LANE_SHORT, 15000) != 0 && got == 4);
+    printf("a Windows without TLS 1.2: %d failed\n", failed);
+    return failed ? 1 : 0;
+}
+
 int main(int argc, char **argv)
 {
     static const struct {
@@ -94,11 +105,14 @@ int main(int argc, char **argv)
     WSADATA w;
     DWORD start;
     int r;
-    if (argc != 2 || WSAStartup(MAKEWORD(2, 2), &w))
+    if (argc < 2 || WSAStartup(MAKEWORD(2, 2), &w))
         return 2;
     call_port = atoi(argv[1]);
     for (int i = 0; i < NX_CALL_BODY_MAX; ++i)
         body[i] = (uint8_t)(i * 37 + 200);
+    if (argc > 2)
+        return too_old();
+    CHECK(!nx_http_is_too_old());
 #define GOOD(name, path, size, answer_size, seconds) good(NX_CALL_##name, path, size, answer_size);
     NX_CALLS(GOOD)
     CHECK(nx_call_start(NX_LANE_SHORT, NX_CALL_STUN_NAME, NULL, 0) == 1);

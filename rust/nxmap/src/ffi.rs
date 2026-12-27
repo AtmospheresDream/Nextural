@@ -26,7 +26,6 @@ pub(crate) fn step_aside() {
     ASIDE.set(true);
     #[cfg(windows)]
     {
-        #[link(name = "kernel32")]
         unsafe extern "system" {
             fn GetCurrentThread() -> *mut c_void;
             fn SetThreadPriority(thread: *mut c_void, priority: c_int) -> c_int;

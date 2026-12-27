@@ -18,19 +18,33 @@ Get the archive for your computer from the [releases page](https://github.com/At
 
 ### Windows
 
-You need Windows 10 or newer.
+You need Windows Vista with Service Pack 2, Windows 7 with Service Pack 1, or a newer Windows, 32-bit or 64-bit, on a processor with SSE2 (Pentium 4, Athlon 64 or newer). On the two old ones [a few things are different](#windows-vista-and-windows-7).
 
 1. Unpack all of `nextural-1.1.0-beta.4-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
-2. Double-click `install.cmd`. It looks for the game in your Steam libraries. If it does not find it, it asks for the game's folder: in Steam, right-click Zortch and choose **Manage → Browse local files**, then drag that folder into the window and press Enter.
+2. Double-click `install.cmd`. It looks for the game in your Steam libraries, next to its own folder, on the desktop and in `C:\Games`. If it does not find it, drag `Zortch.exe` from the game's folder onto the file `install.cmd`. In Steam, a right-click on Zortch and **Manage → Browse local files** opens that folder.
 3. Start the game in Steam as usual. **MODS** is at the bottom right of the main menu.
 
-Windows may warn about a file from the internet, because the files are not signed. `install.cmd` is a short text file, so you can read it first.
+Windows may warn about a file from the internet, because the files are not signed. `install.cmd` is a short text file, so you can read it first. Then choose **Run**, or from Windows 8 on **More info** and **Run anyway**.
+
+If the installer cannot change the game's folder, right-click `install.cmd` and choose **Run as administrator**. It still knows the folder.
 
 By hand it is three steps in the game's folder, the one with `Zortch.exe`:
 
 1. Rename `wsteam.dll` to `wsteam_orig.dll`.
 2. Copy the `wsteam.dll` and the folder `nextural` of Nextural there.
 3. Make a folder named `mods` there.
+
+### Windows Vista and Windows 7
+
+So far Nextural has only been tried in Wine set to these two, not on a real computer with them. If you have one, tell us how it goes and add `mods/loader.log`.
+
+- Windows Vista has no TLS 1.2, which a safe connection to nextural.dev needs. So on Vista the game cannot open **Get mods**, look for updates, host or join with a short code, or link an account, and Quarry and `nextural-publish` cannot publish. They all say so. Everything else is there: get mods from [nextural.dev](https://nextural.dev/mods) in a browser and put them into `mods`, run the installer of a new version by hand, and play together with **Host with a forwarded port** and the old join code.
+- Internet Explorer on Vista lacks TLS 1.2 too, so it cannot open nextural.dev. Firefox 52.9 ESR, the last one for Vista, brings its own.
+- There is no way back from this beta to 1.0.2 on Vista and 7, because 1.0.2 needs Windows 8.
+- Windows 7 has TLS 1.2. If the game says that the connection is not safe, install the updates of Windows and set the clock.
+- If the download page does not open in the browser of the old computer, load the ZIP file on another one and copy it over.
+- Notepad shows some text files as one long line there, for example `mod.txt` and `loader.log`. WordPad shows them right.
+- Quarry, the map editor, needs a graphics driver with OpenGL 3.3. If it is too old, Quarry says so and does not start.
 
 ### Linux, with Steam and Proton
 
@@ -130,7 +144,7 @@ The game is then as before. These folders stay: `mods`, with your mods, `modsave
 
 ## What is known not to work
 
-- Nextural was tested mostly in Wine and in Foehn. It was tried on one real Windows computer so far.
+- Nextural was tested mostly in Wine and in Foehn. It was tried on one real Windows computer so far, and not yet on a real Vista or Windows 7.
 - Playing together was mostly tested with two players and both games on one computer. Two people have played over the internet three times: a whole campaign with 1.0.1, about an hour with 1.1.0-beta.1, and one morning with 1.1.0-beta.3. This version has not been played over the internet yet. [What was repaired since](https://github.com/AtmospheresDream/Nextural/blob/main/docs/releases/1.1.0-beta.4.md) stands in the notes of the release.
 - Together, these things are not shared: crates and glass that break, switches that react to shots, and trains and lifts that run by themselves. Two things of another player cannot be seen: the shield of his pistol and a trip mine that he put on a wall.
 - A level can have at most 512 monsters when you play together.

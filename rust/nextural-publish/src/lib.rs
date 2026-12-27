@@ -1,8 +1,12 @@
 mod browser;
+#[cfg(unix)]
+mod curl;
 pub mod folder;
 mod recording;
 mod sending;
 mod site;
+#[cfg(windows)]
+mod winhttp;
 
 pub use nxfilm::Film;
 pub use recording::Recording;
@@ -42,7 +46,18 @@ impl Fault {
         }
     }
 
+    pub fn is_final(&self) -> bool {
+        self.code == "windows"
+    }
+
     pub(crate) fn offline() -> Self {
+        #[cfg(windows)]
+        if winhttp::too_old() {
+            return Self::new(
+                "windows",
+                "This Windows is too old for a safe connection to nextural.dev. Publish from another computer.",
+            );
+        }
         Self::new(
             "offline",
             "nextural.dev does not answer. Your film is kept. Try again later.",

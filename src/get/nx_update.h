@@ -21,7 +21,7 @@ typedef enum nx_update_state {
 typedef struct nx_update_view {
     nx_update_choice choice;
     nx_update_state state;
-    int betas, self, fresh, fetch, others_fetch, at, told, beta, finished, passed;
+    int betas, self, fresh, fetch, others_fetch, at, told, beta, finished, passed, stuck;
     nx_get_error error;
     nx_get_build version, back;
     char news[91], names[96], failed[NX_UPDATE_NAME_MAX + 1];

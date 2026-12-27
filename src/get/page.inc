@@ -129,6 +129,9 @@ static void get_failure(int y, const nx_job_view *v)
     case NX_FETCH_NO_CURL:
         say(y, "This page needs the program curl.\nInstall it, or get mods at nextural.dev/mods.");
         return;
+    case NX_FETCH_TOO_OLD:
+        say(y, "This Windows is too old for a safe connection\nto nextural.dev. Open the site in a browser.");
+        return;
     case NX_FETCH_BROKEN:
     case NX_FETCH_BUSY:
         say(y, "The download program has stopped.\nStart the game again to use this page.");

@@ -16,7 +16,7 @@ linux=$out/quarry-$version-linux
 windows=$out/quarry-$version-windows
 for to in "$linux" "$windows"; do
     mkdir -p "$to"
-    git ls-files -z -- LICENSE.md THIRD_PARTY_LICENSES.md SECURITY.md docs/{sdk,spec,design,editor} docs/building.md sdk examples |
+    git ls-files -z -- LICENSE.md THIRD_PARTY_LICENSES.md SECURITY.md docs/{sdk,spec,design,editor} docs/{building,old-windows}.md sdk examples |
         xargs -0 cp --parents -t "$to"
     cp docs/editor/first-level.md "$to/README.md"
     cp "$loader" "$to/nextural.dll"
@@ -24,7 +24,9 @@ done
 cp build/editor/quarry build/tools/nextural-check "$linux/"
 strip -o "$linux/foehn" "$own/foehn/foehn"
 cp build/editor/quarry.exe build/win32/tools/nextural-check.exe "$windows/"
+find "$windows"/*.md "$windows/docs" -name '*.md' -exec sed -i 's/$/\r/' {} +
 
+tools/windows/check "$windows"/{nextural.dll,*.exe}
 for program in "$linux"/{quarry,foehn,nextural-check,nextural.dll} "$windows"/*.exe; do
     if strings -n 6 "$program" | grep -F -e "$HOME" -e "$PWD" -e /.cargo/; then
         echo "$program holds a path of this computer" >&2

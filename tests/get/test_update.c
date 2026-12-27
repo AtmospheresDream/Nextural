@@ -17,6 +17,9 @@ static nx_get_local mods[4];
 static int opens, open_there, open_used, open_answer;
 static time_t shift;
 static nx_update_how how = NX_UPDATE_MENU;
+static unsigned windows = NX_WINDOWS_8;
+
+unsigned nx_windows(void) { return windows; }
 
 time_t __real_time(time_t *t);
 time_t __wrap_time(time_t *t);
@@ -348,6 +351,17 @@ static void from_a_beta(void)
     assert(v.beta && v.told && !v.finished && !nx_job_any(v.back) && v.state == NX_UPDATE_NEWEST);
     nx_update_back();
     assert(!nx_job_look().busy && !nx_update_beta(&v));
+    windows = NX_WINDOWS_7;
+    own = nx_job_build("1.0.2");
+    v = next_start(7200, NX_UPDATE_ASK);
+    assert(v.finished && v.stuck && !nx_job_any(v.back));
+    own = finished;
+    v = next_start(7200, NX_UPDATE_ASK);
+    assert(!v.stuck && same(v.back, finished));
+    windows = NX_WINDOWS_8;
+    own = nx_job_build("1.0.2");
+    v = next_start(7200, NX_UPDATE_ASK);
+    assert(!v.stuck && same(v.back, own));
     own = finished;
     beta.beta = 2;
     v = next_start(7200, NX_UPDATE_ITSELF);

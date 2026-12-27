@@ -133,6 +133,8 @@ When the game ends, the job gets the stop sign and two seconds. If it needs long
 
 On Windows and Wine it is WinHTTP, loaded from the system folder when the page is opened, not at the start. In Foehn it is the helper that is described in `foehn/README.md`. Both give the same errors.
 
+WinHTTP has TLS 1.2 from Windows 7 on. Windows Vista has none, so there the transfer ends with `NX_FETCH_TOO_OLD` before anything is sent, and the page says "This Windows is too old for a safe connection" / "to nextural.dev. Open the site in a browser." Older TLS is not tried, because the certificate and the sign-in would no longer be safe with it. `winhttp.dll` is loaded by its full path, because the search flag for the system folder needs an update (KB2533623) on Vista and 7.
+
 | Rule | Value |
 |-|-|
 | Addresses | `https://nextural.dev/api/v1/index`, `https://nextural.dev/api/v1/open` and `https://nextural.dev/files/<sha256>.zip`, nothing else |

@@ -124,12 +124,14 @@ int nx_call_start(nx_call_lane lane, nx_call_kind kind, const void *body, size_t
     c->kind = kind;
     memcpy(c->body, body, len);
     if (!nx_http_begin(&c->http, NX_WIDE(NX_ONLINE_HOST), NX_ONLINE_PORT, NX_ONLINE_SECURE, L"POST", table[kind].path,
-                       (int)table[kind].seconds * 1000)) {
+                       (int)table[kind].seconds * 1000) &&
+        c->http.error != NX_HTTP_TOO_OLD) {
         nx_http_discard(&c->http);
         return 0;
     }
     lanes[lane].call = c;
-    if (!nx_http.WinHttpSendRequest(c->http.request, L"Content-Type: application/octet-stream", (DWORD)-1, c->body,
+    if (!c->http.error &&
+        !nx_http.WinHttpSendRequest(c->http.request, L"Content-Type: application/octet-stream", (DWORD)-1, c->body,
                                     (DWORD)len, (DWORD)len, (DWORD_PTR)c))
         c->http.error = GetLastError();
     return 1;
@@ -142,7 +144,7 @@ static int advance(call *c)
     int going = 1;
     if (c->http.error) {
         nx_log("online: WinHTTP says %lu%s", (unsigned long)c->http.error, c->http.unsafe ? ", the certificate is wrong" : "");
-        return NX_CALL_NO_WAY;
+        return c->http.error == NX_HTTP_TOO_OLD ? NX_CALL_TOO_OLD : NX_CALL_NO_WAY;
     }
     if (c->stage == SENDING) {
         going = nx_http.WinHttpReceiveResponse(c->http.request, NULL);

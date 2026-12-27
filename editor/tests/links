@@ -2,13 +2,7 @@
 set -u
 [ $# = 1 ] || { echo "usage: tests/links PROGRAM" >&2; exit 2; }
 bad() { echo "$1" >&2; exit 1; }
-if [[ $1 == *.exe ]]; then
-  known='advapi32|gdi32|imm32|kernel32|msvcrt|ntdll|ole32|oleaut32|setupapi|shell32|user32|version|winmm|bcrypt|bcryptprimitives|ws2_32|api-ms-win-core-synch-l1-2-0'
-  more=$(i686-w64-mingw32-objdump -p "$1" | sed -n 's/.*DLL Name: //p' | grep -viE "^($known)\.dll$")
-  [ -z "$more" ] || bad "this program needs more than Windows has: $more"
-else
-  more=$(objdump -p "$1" | awk '$1 == "NEEDED" {print $2}' | grep -vE '^(libc|libm|libgcc_s|ld-linux-x86-64)\.so\.[0-9]+$')
-  [ -z "$more" ] || bad "this program needs other libraries: $more"
-  newest=$(objdump -T "$1" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
-  [ "$(printf '%s\n' GLIBC_2.34 "$newest" | sort -V | tail -1)" = GLIBC_2.34 ] || bad "this program needs $newest: $(objdump -T "$1" | grep -F "$newest" | awk '{print $NF}' | xargs)"
-fi
+more=$(objdump -p "$1" | awk '$1 == "NEEDED" {print $2}' | grep -vE '^(libc|libm|libgcc_s|ld-linux-x86-64)\.so\.[0-9]+$')
+[ -z "$more" ] || bad "this program needs other libraries: $more"
+newest=$(objdump -T "$1" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+[ "$(printf '%s\n' GLIBC_2.34 "$newest" | sort -V | tail -1)" = GLIBC_2.34 ] || bad "this program needs $newest: $(objdump -T "$1" | grep -F "$newest" | awk '{print $NF}' | xargs)"

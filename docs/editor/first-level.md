@@ -1,11 +1,11 @@
 # Quarry, a map editor for Zortch
 
-With Quarry you draw maps for Zortch and play them with one key. You need your own copy of the game from Steam. Quarry finds it by itself and only reads it.
+With Quarry you draw maps for Zortch and play them with one key. You need your own copy of the game. Quarry finds it by itself if it is in a Steam library, and only reads it.
 
 ## Start it
 
 - **Linux:** double-click `quarry`, or type `./quarry` in this folder. It needs a distribution from 2022 or later (glibc 2.34). The game runs in Foehn, which lies beside it and needs a few 32-bit libraries. If you can play Zortch with `tools/play` of Nextural, you have them. If not, the [table in the README of Nextural](https://github.com/AtmospheresDream/Nextural#play-on-linux-without-wine) names the packages.
-- **Windows:** unpack the whole ZIP file first, then double-click `quarry.exe`. Windows may warn about a file from the internet, because the program is not signed. Choose **More info**, then **Run anyway**.
+- **Windows:** unpack the whole ZIP file first, then double-click `quarry.exe`. It needs Windows Vista with Service Pack 2, Windows 7 with Service Pack 1, or a newer Windows, 32-bit or 64-bit, a processor with SSE2 (Pentium 4, Athlon 64 or newer) and a graphics driver with OpenGL 3.3. If the driver is too old, Quarry says so and does not start. Windows may warn about a file from the internet, because the program is not signed. Choose **Run**, or from Windows 8 on **More info** and then **Run anyway**.
 
 Keep the files of this folder together. Do not put the folder into `/tmp` or into the folder of the game: a mod could change files there. If Quarry says that it did not find Zortch, choose **Tools, Folder of Zortch**.
 
@@ -53,6 +53,6 @@ If something goes wrong, Ctrl+Z takes back as many steps as you like. After a cr
 - Change the maps of the game itself.
 - A changed map needs a new start of the game, which F9 does. Changed scripts are read while you play.
 
-It was made and tried on Linux. The Windows program was only tried in Wine so far, not on a real Windows computer.
+It was made and tried on Linux. The Windows program was only tried in Wine so far, also set to Vista and Windows 7, not on a real Windows computer.
 
 The licences are in `LICENSE.md` and `THIRD_PARTY_LICENSES.md`.

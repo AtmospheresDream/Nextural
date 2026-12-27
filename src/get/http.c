@@ -1,10 +1,30 @@
 #include "nx_http.h"
+#include "nx_get.h"
 
 #include <stdlib.h>
+#include <wchar.h>
 
 enum { CONNECT_MS = 10000 };
 
 struct nx_http_calls nx_http;
+
+static HMODULE beside_kernel32(const wchar_t *name)
+{
+    wchar_t path[MAX_PATH + 16], *at;
+    DWORD n = GetModuleFileNameW(GetModuleHandleW(L"kernel32.dll"), path, MAX_PATH);
+    if (!n || n >= MAX_PATH || !(at = wcsrchr(path, L'\\')))
+        return NULL;
+    wcscpy(at + 1, name);
+    return LoadLibraryExW(path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+}
+
+unsigned nx_windows(void)
+{
+    typedef LONG(WINAPI * ask)(OSVERSIONINFOW *);
+    OSVERSIONINFOW v = {.dwOSVersionInfoSize = sizeof v};
+    ask version = (ask)(void (*)(void))GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion");
+    return version && !version(&v) ? v.dwMajorVersion << 8 | v.dwMinorVersion : ~0u;
+}
 
 int nx_http_load(void)
 {
@@ -12,7 +32,7 @@ int nx_http_load(void)
     HMODULE m;
     if (state)
         return state;
-    m = LoadLibraryExW(L"winhttp.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    m = beside_kernel32(L"winhttp.dll");
     if (!m)
         return 0;
 #define NEED(f)                                                                                    \
@@ -57,6 +77,8 @@ static void CALLBACK on_status(HINTERNET handle, DWORD_PTR context, DWORD status
         return;
     case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
         t->error = ((WINHTTP_ASYNC_RESULT *)info)->dwError;
+        if (nx_http_is_unsafe(t, t->error) && nx_windows() < NX_WINDOWS_7)
+            t->error = NX_HTTP_TOO_OLD;
         break;
     case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
         t->came = len;
@@ -75,6 +97,22 @@ static int set(HINTERNET handle, DWORD option, DWORD value)
     return nx_http.WinHttpSetOption(handle, option, &value, sizeof value);
 }
 
+static int set_protocols(HINTERNET session)
+{
+    return set(session, WINHTTP_OPTION_SECURE_PROTOCOLS,
+               WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3) ||
+           set(session, WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2);
+}
+
+int nx_http_is_too_old(void)
+{
+    HINTERNET session = nx_http_load() ? nx_http.WinHttpOpen(L"Nextural", WINHTTP_ACCESS_TYPE_NO_PROXY, NULL, NULL, 0) : NULL;
+    int old = session && !set_protocols(session);
+    if (session)
+        nx_http.WinHttpCloseHandle(session);
+    return old;
+}
+
 int nx_http_begin(nx_transfer *t, const wchar_t *host, INTERNET_PORT port, int secure, const wchar_t *verb,
                   const wchar_t *path, int answer_ms)
 {
@@ -85,11 +123,14 @@ int nx_http_begin(nx_transfer *t, const wchar_t *host, INTERNET_PORT port, int s
     t->session = nx_http.WinHttpOpen(L"Nextural", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, NULL, NULL, WINHTTP_FLAG_ASYNC);
     if (!t->session)
         t->session = nx_http.WinHttpOpen(L"Nextural", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, NULL, NULL, WINHTTP_FLAG_ASYNC);
-    if (!t->session || !nx_http.WinHttpSetTimeouts(t->session, CONNECT_MS, CONNECT_MS, CONNECT_MS, answer_ms) ||
-        !set(t->session, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, (DWORD)answer_ms) ||
-        (!set(t->session, WINHTTP_OPTION_SECURE_PROTOCOLS,
-              WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3) &&
-         !set(t->session, WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2)))
+    if (!t->session)
+        return 0;
+    if (!set_protocols(t->session)) {
+        t->error = NX_HTTP_TOO_OLD;
+        return 0;
+    }
+    if (!nx_http.WinHttpSetTimeouts(t->session, CONNECT_MS, CONNECT_MS, CONNECT_MS, answer_ms) ||
+        !set(t->session, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, (DWORD)answer_ms))
         return 0;
     t->connection = nx_http.WinHttpConnect(t->session, host, port, 0);
     if (!t->connection)

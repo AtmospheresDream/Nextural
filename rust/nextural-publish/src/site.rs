@@ -1,18 +1,13 @@
 use crate::Fault;
 use serde_json::Value;
-use std::fmt::Write as _;
-use std::io::{Read, Write as _};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::thread::{sleep, spawn};
+use std::path::Path;
 use std::time::Duration;
 
-const ANSWER_MAX: u64 = 65_536;
-const SHORT: u32 = 60;
-const LONG: u32 = 1_260;
-const BEAT: Duration = Duration::from_millis(50);
+pub(crate) const ANSWER_MAX: u64 = 65_536;
+pub(crate) const SHORT: u32 = 60;
+pub(crate) const LONG: u32 = 1_260;
+pub(crate) const BEAT: Duration = Duration::from_millis(50);
+pub(crate) const AGENT: &str = concat!("nextural-publish/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Site(String);
@@ -51,6 +46,7 @@ impl Site {
 
 pub(crate) enum Body<'a> {
     None,
+    Empty,
     Json(&'a str),
     File(&'a Path),
 }
@@ -68,140 +64,13 @@ pub(crate) enum Answer {
     Stopped,
 }
 
-fn quoted(text: &str) -> String {
-    let mut out = String::from("\"");
-    for c in text.chars() {
-        match c {
-            '\\' | '"' => out.extend(['\\', c]),
-            '\n' => out += "\\n",
-            '\r' => out += "\\r",
-            _ => out.push(c),
-        }
-    }
-    out + "\""
-}
-
-fn curl() -> PathBuf {
-    if cfg!(windows) {
-        let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-        Path::new(&system).join(r"System32\curl.exe")
-    } else {
-        "/usr/bin/curl".into()
-    }
-}
-
-fn percent(told: &[u8]) -> Option<f32> {
-    let text = String::from_utf8_lossy(told);
-    let before = text.rsplit_once('%')?.0;
-    let number = before.rsplit(|c: char| !c.is_ascii_digit() && c != '.');
-    number.into_iter().next()?.parse().ok()
-}
-
 impl Site {
-    fn orders(&self, ask: &Ask) -> String {
-        let mut text = String::from("proto = \"");
-        text += if self.0.starts_with("https:") {
-            "=https\"\ntlsv1.2\n"
-        } else {
-            "=http\"\nnoproxy = \"*\"\n"
-        };
-        let mut line = |key: &str, value: &str| {
-            let _ = writeln!(text, "{key} = {}", quoted(value));
-        };
-        line("url", &self.page(ask.path));
-        line("request", ask.method);
-        line("write-out", "\\n%{http_code}");
-        line("connect-timeout", "15");
-        line("speed-limit", "1");
-        line("speed-time", "60");
-        line(
-            "user-agent",
-            concat!("nextural-publish/", env!("CARGO_PKG_VERSION")),
-        );
-        if let Some(ticket) = ask.ticket {
-            line("header", &format!("Authorization: Nextural {ticket}"));
-        }
-        let most = match ask.body {
-            Body::File(path) => {
-                line("header", "Content-Type: application/octet-stream");
-                line("header", "Expect:");
-                line("upload-file", &path.to_string_lossy());
-                LONG
-            }
-            Body::Json(body) => {
-                line("header", "Content-Type: application/json");
-                line("data-raw", body);
-                SHORT
-            }
-            Body::None if ask.method == "POST" => {
-                line("header", "Content-Type:");
-                line("data-raw", "");
-                SHORT
-            }
-            Body::None => SHORT,
-        };
-        line("max-time", &most.to_string());
-        text + "globoff\n"
-    }
-
     pub(crate) fn ask(&self, ask: &Ask, told: &mut dyn FnMut(f32) -> bool) -> Answer {
-        self.asked(ask, told).unwrap_or(Answer::Lost)
-    }
-
-    fn asked(&self, ask: &Ask, told: &mut dyn FnMut(f32) -> bool) -> Option<Answer> {
-        let look = if matches!(ask.body, Body::File(_)) {
-            "--progress-bar"
-        } else {
-            "--silent"
-        };
-        let mut child = nxrun::system::unseen(&mut Command::new(curl()))
-            .args(["--disable", look, "--config", "-"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .ok()?;
-        let written = child
-            .stdin
-            .take()
-            .map(|mut to| to.write_all(self.orders(ask).as_bytes()));
-        let (out, said) = (child.stdout.take()?, child.stderr.take()?);
-        let answer = spawn(move || {
-            let mut data = Vec::new();
-            let whole = out.take(ANSWER_MAX + 1).read_to_end(&mut data).is_ok();
-            data = if whole { data } else { Vec::new() };
-            data
-        });
-        let done = Arc::new(AtomicU32::new(0));
-        let far = Arc::clone(&done);
-        spawn(move || {
-            let (mut said, mut part) = (said, [0; 512]);
-            while let Ok(n @ 1..) = said.read(&mut part) {
-                if let Some(now) = part.get(..n).and_then(percent) {
-                    far.store((now * 10.0) as u32, Ordering::Relaxed);
-                }
-            }
-        });
-        let status = loop {
-            if let Some(status) = child.try_wait().ok()? {
-                break status;
-            }
-            if !told(done.load(Ordering::Relaxed) as f32 / 1000.0) {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Some(Answer::Stopped);
-            }
-            sleep(BEAT);
-        };
-        let data = answer.join().ok()?;
-        written?.ok()?;
-        if !status.success() || data.len() as u64 > ANSWER_MAX {
-            return None;
-        }
-        let end = data.iter().rposition(|b| *b == b'\n')?;
-        let (body, code) = data.split_at(end);
-        let code = std::str::from_utf8(code).ok()?.trim().parse().ok()?;
-        Some(Answer::Good(code, body.to_vec()))
+        #[cfg(unix)]
+        use crate::curl::asked;
+        #[cfg(windows)]
+        use crate::winhttp::asked;
+        asked(&self.0, ask, told).unwrap_or(Answer::Lost)
     }
 
     pub(crate) fn get(&self, path: &str) -> Option<(u16, Value)> {
@@ -249,8 +118,13 @@ pub fn public(site: &Site, id: &str, version: &str) -> Result<bool, Fault> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::sync::mpsc::{Receiver, channel};
+    use std::thread::{sleep, spawn};
 
     #[test]
     fn only_this_computer_stands_in_for_the_site() {
@@ -268,21 +142,113 @@ mod tests {
         }
     }
 
+    fn serve() -> (Site, Receiver<(String, Vec<u8>)>) {
+        let door = TcpListener::bind("127.0.0.1:0").unwrap();
+        let site = Site::local(&format!("http://{}", door.local_addr().unwrap())).unwrap();
+        let (tell, told) = channel();
+        spawn(move || {
+            while let Ok((visitor, _)) = door.accept() {
+                let mut from = BufReader::new(visitor);
+                let (mut head, mut size) = (String::new(), 0);
+                while !head.ends_with("\r\n\r\n") && from.read_line(&mut head).unwrap() > 0 {}
+                for line in head.lines() {
+                    if let Some((name, value)) = line.split_once(": ")
+                        && name.eq_ignore_ascii_case("content-length")
+                    {
+                        size = value.parse().unwrap();
+                    }
+                }
+                let mut body = vec![0; size];
+                if from.read_exact(&mut body).is_err() {
+                    let _ = tell.send(("cut".into(), Vec::new()));
+                    continue;
+                }
+                let (state, answer) = match head.split(' ').nth(1).unwrap() {
+                    "/moved" => ("302 Found\r\nLocation: /echo", Vec::new()),
+                    "/most" => ("200 OK", vec![b'a'; 60_000]),
+                    "/more" => ("200 OK", vec![b'a'; ANSWER_MAX as usize + 1]),
+                    "/slow" => {
+                        sleep(Duration::from_secs(3));
+                        ("200 OK", Vec::new())
+                    }
+                    _ => ("201 Created", body.clone()),
+                };
+                let _ = tell.send((head, body));
+                let head = format!(
+                    "HTTP/1.1 {state}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    answer.len()
+                );
+                let _ = from
+                    .get_mut()
+                    .write_all(&[head.as_bytes(), &answer].concat());
+            }
+        });
+        (site, told)
+    }
+
+    fn ask<'a>(method: &'a str, path: &'a str, body: Body<'a>) -> Ask<'a> {
+        Ask {
+            method,
+            path,
+            ticket: Some("0123abcd"),
+            body,
+        }
+    }
+
     #[test]
-    fn orders_for_curl_keep_foreign_words_inside_their_quotes() {
-        let ask = Ask {
-            method: "POST",
-            path: "/x",
-            ticket: Some("ab"),
-            body: Body::Json("{\"a\":\"\\\"\nurl = b\"}"),
-        };
-        let text = Site::default().orders(&ask);
-        assert!(text.contains("proto = \"=https\"\ntlsv1.2\n"));
-        assert!(
-            text.contains("data-raw = \"{\\\"a\\\":\\\"\\\\\\\""),
-            "{text}"
-        );
-        assert_eq!(percent(b"\r####      7.1%\r#####   12.5%"), Some(12.5));
-        assert_eq!(percent(b"curl: (7) no"), None);
+    fn what_goes_out_and_comes_back_is_the_same_on_every_system() {
+        let (site, told) = serve();
+        let words = "{\"a\":\"\\\"\\n\u{e4}\"}";
+        let answer = site.ask(&ask("POST", "/echo", Body::Json(words)), &mut |_| true);
+        assert!(matches!(answer, Answer::Good(201, body) if body == words.as_bytes()));
+        let head = told.recv().unwrap().0;
+        assert!(head.starts_with("POST /echo HTTP/1.1\r\n"), "{head}");
+        assert!(head.contains("\r\nAuthorization: Nextural 0123abcd\r\n"));
+        assert!(head.contains("\r\nContent-Type: application/json\r\n"));
+        assert!(head.contains(&format!("\r\nUser-Agent: {AGENT}\r\n")));
+
+        let answer = site.ask(&ask("POST", "/echo", Body::None), &mut |_| true);
+        assert!(matches!(answer, Answer::Good(201, body) if body.is_empty()));
+        let head = told.recv().unwrap().0;
+        assert!(head.contains("\r\nContent-Length: 0\r\n") && !head.contains("Content-Type"));
+
+        let get = |path| site.ask(&ask("GET", path, Body::None), &mut |_| true);
+        assert!(matches!(get("/moved"), Answer::Good(302, _)));
+        assert!(matches!(get("/most"), Answer::Good(200, body) if body.len() == 60_000));
+        assert!(matches!(get("/more"), Answer::Lost));
+        assert_eq!(site.get("/none"), None);
+        let head = told.iter().nth(3).unwrap().0;
+        assert!(head.starts_with("GET /none ") && !head.contains("Authorization"));
+        let nobody = Site::local("http://127.0.0.1:1").unwrap();
+        let answer = nobody.ask(&ask("GET", "/", Body::None), &mut |_| true);
+        assert!(matches!(answer, Answer::Lost));
+    }
+
+    #[test]
+    fn a_file_goes_out_whole_and_can_be_stopped() {
+        let (site, told) = serve();
+        let path = std::env::temp_dir().join(format!("nx-site-{}", std::process::id()));
+        let data: Vec<u8> = (0..3_000_000u32).map(|n| (n * 7 % 251) as u8).collect();
+        std::fs::write(&path, &data).unwrap();
+        let put = ask("PUT", "/slow", Body::File(&path));
+        let mut far = 0.0;
+        let answer = site.ask(&put, &mut |part| {
+            far = part;
+            true
+        });
+        assert!(matches!(answer, Answer::Good(200, _)) && far > 0.9, "{far}");
+        let (head, body) = told.recv().unwrap();
+        assert!(body == data && head.contains("\r\nContent-Type: application/octet-stream\r\n"));
+
+        let answer = site.ask(&ask("PUT", "/echo", Body::Empty), &mut |_| true);
+        assert!(matches!(answer, Answer::Good(201, body) if body.is_empty()));
+        let head = told.recv().unwrap().0;
+        assert!(head.contains("\r\nContent-Type: application/octet-stream\r\n"));
+        assert!(head.contains("\r\nContent-Length: 0\r\n"));
+
+        let began = std::time::Instant::now();
+        let answer = site.ask(&put, &mut |_| false);
+        assert!(matches!(answer, Answer::Stopped) && began.elapsed().as_secs() < 2);
+        let _ = std::fs::remove_file(&path);
     }
 }

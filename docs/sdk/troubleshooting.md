@@ -9,6 +9,8 @@ Open the **MODS** page and click the mod: its page shows the first problem. A mo
 | `mod.txt:2: error: id: the folder must have the same name, <id>` | 2 is the number of the line. Give the folder the name after `id =`, or change the `id`. An error in `mod.txt` keeps the mod off. |
 | `unknown key ignored` | Check spelling and whether the key belongs before or after a section header. |
 | No **MODS** button | The loader is not installed, or the game build is unknown to it. Run the installer again and read `mods/loader.log`. |
+| “This Windows is too old …” | Windows Vista cannot open a safe connection to nextural.dev. The [README](../../README.md#windows-vista-and-windows-7) says what works there and how to do the rest by hand. |
+| `the text is not saved as UTF-8` | The editor saved the file in another encoding. In Notepad before Windows 10 choose **Save As** and set **Encoding** to UTF-8. |
 | “Mods are off: the mods folder cannot be written” | The loader needs to write into `mods/`. Allow writing there, or close another copy of the game that is still running. |
 | “Mods are off: the mods folder is a link to another place” | The loader follows no links, so that no mod can lead it out of the game folder. Replace the link with a real folder named `mods` and move your mods into it. |
 | “Not saved: the save folder is read-only” | The game would crash if it tried, so the loader stops the save. Allow writing in the game folder, where modded saves go into `modsaves/`, and save again. A save file that is a link is refused too. |

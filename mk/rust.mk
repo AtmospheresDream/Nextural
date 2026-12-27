@@ -4,12 +4,12 @@ RUST_SRCS := $(shell find rust/src third_party/ed25519-compact -name '*.rs') thi
 RUST_NATIVE_LIB := $(RUST_TARGET_DIR)/release/libnxparse.a
 RUST_WIN32_LIB := $(RUST_TARGET_DIR)/i686-pc-windows-gnu/release/libnxparse.a
 RUST_NATIVE_LDLIBS := $(RUST_NATIVE_LIB) -lgcc_s -lutil -lrt -lpthread -lm -ldl
-RUST_WIN32_LDLIBS := $(RUST_WIN32_LIB) -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp
+RUST_WIN32_LDLIBS := $(RUST_WIN32_LIB) -lkernel32 -lntdll -luserenv -lws2_32 -lbcrypt -ldbghelp
 CARGO_FLAGS := --offline --locked --target-dir $(RUST_TARGET_DIR)
 RUST_REMAP := --remap-path-prefix=$(HOME)=home --remap-path-prefix=$(or $(CARGO_HOME),$(HOME)/.cargo)/registry/src=crates --remap-path-prefix=$(CURDIR)=nextural
 CARGO_RUN := RUSTFLAGS="$(RUST_REMAP)" nice -n 10 $(CARGO)
 CARGO_STATIC := RUSTFLAGS="$(RUST_REMAP) -Ctarget-feature=+crt-static" nice -n 10 $(CARGO)
-CARGO_WIN32 := RUSTFLAGS="$(RUST_REMAP) -Clink-arg=-Wl,--no-insert-timestamp" nice -n 10 $(CARGO)
+CARGO_WIN32 = RUSTFLAGS="$(RUST_REMAP) -Clink-arg=$(LDFLAGS_WIN32) -Clink-arg=$(1)$(PROGRAM_DATA)/$(2).o" nice -n 10 $(CARGO)
 
 $(RUST_NATIVE_LIB): $(RUST_SRCS)
 	cd rust && $(CARGO_RUN) build --release $(CARGO_FLAGS)

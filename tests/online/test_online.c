@@ -479,6 +479,10 @@ static void troubles(void)
     CHECK(until(0, NX_ONLINE_SERVICE, NX_WHY_NO_SERVICE, 15000));
     order(1, JOIN, "0000-0000-0000");
     CHECK(until(1, NX_ONLINE_FAILED, NX_WHY_NO_SERVICE, 15000));
+    set(&w->status, NX_CALL_TOO_OLD);
+    order(1, JOIN, "0000-0000-0000");
+    CHECK(until(1, NX_ONLINE_FAILED, NX_WHY_TOO_OLD, 15000) && strstr(look(1).line, "too old") && strstr(look(1).out, "old way"));
+    CHECK(until(0, NX_ONLINE_SERVICE, NX_WHY_TOO_OLD, 35000) && look(0).state == NX_NET_HOSTING && strlen(look(0).old) > 40);
     set(&w->status, 0);
     CHECK(until(0, NX_ONLINE_WAITING, NX_WHY_NONE, 35000));
     snprintf(code, sizeof code, "%s", look(0).view.code);

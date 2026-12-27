@@ -55,6 +55,8 @@ static int over(transfer *t, int result)
 static int failed(transfer *t, DWORD error)
 {
     nx_log("get mods: WinHTTP says %lu%s", (unsigned long)error, t->http.unsafe ? ", the certificate is wrong" : "");
+    if (error == NX_HTTP_TOO_OLD)
+        return over(t, NX_FETCH_TOO_OLD);
     if (nx_http_is_unsafe(&t->http, error))
         return over(t, NX_FETCH_UNSAFE);
     return over(t, (error == ERROR_WINHTTP_TIMEOUT || error == WSAETIMEDOUT) && t->stage != SENDING
@@ -87,8 +89,9 @@ int nx_fetch_start(uint32_t kind, const uint8_t sha256[32], uint32_t limit)
     t->pace = GetTickCount64() + PACE_MS;
     t->end = GetTickCount64() + (kind == NX_FETCH_ARCHIVE ? ARCHIVE_MS : LIST_MS);
     if (!nx_http_begin(&t->http, NX_WIDE(NX_GET_HOST), NX_GET_PORT, NX_GET_SECURE, L"GET", path, LIST_MS)) {
+        int old = t->http.error == NX_HTTP_TOO_OLD;
         nx_http_discard(&t->http);
-        return NX_FETCH_BROKEN;
+        return old ? NX_FETCH_TOO_OLD : NX_FETCH_BROKEN;
     }
     live = t;
     if (!nx_http.WinHttpSendRequest(t->http.request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, NULL, 0, 0, (DWORD_PTR)t))

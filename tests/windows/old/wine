@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+wine=${NEW_WINE:-wine}
+prefix=${WINEPREFIX:?names the folder of the Wine to use}
+if [ ! -e "$prefix/old-windows" ]; then
+	"$wine" winecfg -v "${OLD_WINDOWS:-vista}" > /dev/null 2>&1
+	touch "$prefix/old-windows"
+fi
+program=${1:-}
+if [[ $program == *.exe && -f $program ]]; then
+	shift
+	if [[ $program == */* ]]; then
+		copy=${program%/*}/old
+		mkdir -p "$copy"
+		"$here/pretend" "$program" "$copy/${program##*/}"
+		program=$copy/${program##*/}
+	else
+		for file in *.exe *.dll; do [ ! -f "$file" ] || "$here/pretend" "$file" "$file"; done
+	fi
+	set -- "$program" "$@"
+fi
+exec "$wine" "$@"

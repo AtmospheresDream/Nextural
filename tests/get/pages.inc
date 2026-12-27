@@ -226,6 +226,7 @@ static void get_test(void)
                     {NX_FETCH_SLOW, 0, "took too long"},
                     {NX_FETCH_NO_CURL, 0, "needs the program curl"},
                     {NX_FETCH_BROKEN, 0, "download program has stopped"},
+                    {NX_FETCH_TOO_OLD, 0, "This Windows is too old"},
                     {0, NX_GET_DAMAGED, "cannot read the list"},
                     {0, NX_GET_NOT_SIGNED, "mod list is not signed by Nextural"},
                     {0, NX_GET_OLD_LIST, "older list than before"},
@@ -606,6 +607,11 @@ static void question_test(void)
     v.finished = 0;
     pop(v);
     assert(!drew("brings back") && drew("run its installer") && drew("Do you want to update to the beta?"));
+    press(SECOND_ANSWER);
+    v.stuck = 1;
+    pop(v);
+    assert(!drew("brings back") && !drew("installer") && drew("less tested") && drew("Do you want to update to the beta?"));
+    v.stuck = 0;
     update_view.choice = NX_UPDATE_ITSELF;
     update_view.betas = 1;
     press(THIRD_ANSWER);
@@ -767,6 +773,10 @@ static void update_test(void)
     update_view.beta = update_view.told = 1;
     update_view.state = NX_UPDATE_NEWEST;
     shows("run its installer");
+    update_view.stuck = 1;
+    shows("needs Windows 8 or newer.");
+    assert(!drew("installer") && !drew("Back to"));
+    update_view.stuck = 0;
     update_view.back = next_one;
     update_view.finished = 1;
     shows("Back to 1.1.11");

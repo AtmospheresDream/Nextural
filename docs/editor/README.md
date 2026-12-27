@@ -40,7 +40,7 @@ The first line fetches SDL 3.4.22, checks its sum and builds it for linking into
 
 `make editor` also builds the parts of Luau that read scripts, look for mistakes and know the names. They are in `third_party/luau` and need `g++`, or `i686-w64-mingw32-g++` for Windows.
 
-`make test-editor` runs the checks without a window. `make test-editor-window` opens Quarry on a display of its own (Xvfb) and uses it with the scripts in `editor/tests`. Its pictures are then in `build/editor/pictures`. Each release build goes through `editor/tests/links`, which stops when the program needs a library that a player may not have, or a newer Linux than glibc 2.34. Three functions would ask for a newer one: `build.rs` leaves out `pidfd_spawnp` and `pidfd_getpid`, which Rust can do without, and `src/older.rs` takes the older version of `hypot`.
+`make test-editor` runs the checks without a window. `make test-editor-window` opens Quarry on a display of its own (Xvfb) and uses it with the scripts in `editor/tests`. Its pictures are then in `build/editor/pictures`. Each release build for Linux goes through `editor/tests/links`, which stops when the program needs a library that a player may not have, or a newer Linux than glibc 2.34. The one for Windows goes through `tools/windows/check`, which stops when it needs a newer Windows than Vista. [Windows Vista and 7](../old-windows.md) has more. Three functions would ask for a newer one: `build.rs` leaves out `pidfd_spawnp` and `pidfd_getpid`, which Rust can do without, and `src/older.rs` takes the older version of `hypot`.
 
 ## The download
 

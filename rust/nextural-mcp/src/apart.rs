@@ -9,10 +9,12 @@ use std::time::{Duration, Instant};
 const MEMORY: usize = 1 << 30;
 const ANSWER_MAX: u64 = 16 * 1024 * 1024;
 const GRACE: Duration = Duration::from_secs(3);
+const NO_LIMIT: &str = "The map was not touched, because this system does not let nextural-mcp limit the memory of its map reader. On Windows Vista and 7 that happens when the program that started nextural-mcp keeps it in a job. Start nextural-mcp from another program, or use nxmap in a terminal.";
 
 pub fn main() -> Result<ExitCode, String> {
     if !system::limit_memory(MEMORY) {
-        return Err("Cannot limit the memory of this process.".into());
+        println!("{}", json!({"error": NO_LIMIT}));
+        return Ok(ExitCode::SUCCESS);
     }
     let mut job = String::new();
     std::io::stdin()

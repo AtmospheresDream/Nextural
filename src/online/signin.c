@@ -1,4 +1,5 @@
 #include "nx_callback.h"
+#include "../get/nx_http.h"
 #include "../net/nx_net.h"
 
 #include <objbase.h>
@@ -77,6 +78,8 @@ int nx_sign_start(void)
     WSADATA w;
     if (in_foehn())
         return foehn.start();
+    if (nx_http_is_too_old())
+        return -1;
     nx_sign_stop();
     visit *v = calloc(1, sizeof *v);
     if (!v || nx_net_random(chance, sizeof chance) || WSAStartup(MAKEWORD(2, 2), &w)) {

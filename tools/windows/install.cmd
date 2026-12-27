@@ -33,11 +33,18 @@ goto end
 if defined GAME goto check
 call :try "%HERE%."
 call :try "%HERE%.."
+set "LAST="
+if exist "%HERE%folder.txt" set /p "LAST="<"%HERE%folder.txt"
+if defined LAST call :try %LAST%
 for /f "tokens=2,*" %%A in ('%SystemRoot%\System32\reg.exe query "HKCU\Software\Valve\Steam" /v SteamPath 2^>nul') do call :steam "%%B"
+call :steam "%ProgramFiles%\Steam"
+call :steam "%ProgramFiles(x86)%\Steam"
+for %%D in ("%HERE%..\Zortch" "%USERPROFILE%\Desktop\Zortch" "%SystemDrive%\Zortch" "%SystemDrive%\Games\Zortch" "%ProgramFiles%\Zortch" "%ProgramFiles(x86)%\Zortch") do call :try %%D
 if defined GAME goto check
 echo The Zortch folder was not found by itself.
-echo In Steam, right-click Zortch and choose Manage, then Browse local files.
-echo Drag that folder into this window and press Enter.
+echo Close this window and drag Zortch.exe onto the file %DO%.cmd, and it starts again.
+echo Or type the folder that Zortch.exe is in, for example C:\Games\Zortch, and press Enter.
+echo In Steam that folder opens with a right-click on Zortch, Manage, Browse local files.
 echo.
 set /p "GAME=Folder: "
 if not defined GAME goto end
@@ -45,6 +52,7 @@ set "GAME=%GAME:"=%"
 
 :check
 set "GAME=%GAME:/=\%"
+if /i "%GAME:~-11%"=="\Zortch.exe" set "GAME=%GAME:~0,-11%"
 if exist "%GAME%\Zortch.exe" goto enter
 echo There is no Zortch.exe in this folder:
 echo "%GAME%"
@@ -113,6 +121,7 @@ copy /b /y "%HERE%bin\*.exe" nextural >nul 2>&1
 if errorlevel 1 echo The tools for mod authors could not be copied. Playing works without them.
 :installed
 set "FAIL=0"
+if exist "%HERE%folder.txt" del "%HERE%folder.txt" >nul 2>&1
 echo Nextural is installed. Start the game as usual.
 echo The main menu has a new button at the bottom right: MODS.
 echo Mods go into this folder:
@@ -136,6 +145,7 @@ for %%F in (nextural\new-*) do del "%%F"
 for %%F in (current.txt tries.txt update.txt list.txt starter.log) do if exist "nextural\%%F" del "nextural\%%F"
 if exist nextural\ rd nextural >nul 2>&1
 set "FAIL=0"
+if exist "%HERE%folder.txt" del "%HERE%folder.txt" >nul 2>&1
 echo Nextural is removed and the game has its own wsteam.dll again.
 echo Your mods are still in the mods folder and their saves in modsaves. Delete both if you do not want them.
 if exist modsget\ echo The folder modsget can hold old copies of mods that Get mods has kept. Delete it too if you do not want them.
@@ -145,7 +155,8 @@ goto leave
 :lost
 echo The game's own wsteam.dll is missing, so nothing was changed.
 echo In Steam, right-click Zortch and choose Properties, Installed Files,
-echo Verify integrity of game files. Then start this again.
+echo Verify integrity of game files. If you have the game without Steam,
+echo copy its wsteam.dll back from there. Then start this again.
 if "%DO%"=="uninstall" goto leave
 if /i not "%HERE%"=="%CD%\" goto leave
 popd
@@ -163,7 +174,8 @@ if exist nextural\new-current.txt del nextural\new-current.txt >nul 2>&1
 if not exist wsteam.dll if exist wsteam_orig.dll move wsteam_orig.dll wsteam.dll >nul 2>&1
 echo The files in the game folder could not be changed.
 echo Close the game if it is running. If the folder is read-only for you,
-echo right-click this file and choose Run as administrator.
+echo right-click %DO%.cmd and choose Run as administrator.
+>"%HERE%folder.txt" echo "%CD%"
 goto leave
 
 :leave

@@ -88,10 +88,10 @@ $(SDK_TOOL): tests/sdk/check_mod.c mk/sdk.mk $$(SDK_LANE_SRC) $$(SDK_HEADERS) $(
 SDK_TOOL_WIN32 := $(BUILD)/win32/tools/nextural-check.exe
 
 $(SDK_TOOL_WIN32): tests/sdk/check_mod.c mk/sdk.mk $$(SDK_HEADERS) $$(MODS_WIN32) $$(DATA_WIN32_OBJ) \
-		$$(LUAU_WIN32_LIBS) $$(WIN32_OBJS_COMMON) $(BUILD)/win32/libnxvfs.a $$(RUST_WIN32_LIB)
+		$$(LUAU_WIN32_LIBS) $$(WIN32_OBJS_COMMON) $(BUILD)/win32/libnxvfs.a $$(RUST_WIN32_LIB) $(PROGRAM_DATA)/nextural-check.o
 	@mkdir -p $(dir $@)
 	$(WIN32_CC) $(CFLAGS_WIN32) $(NXLUAU_INC) $(DATA_INC) -Isrc/mods -Isrc/content -c -o $(@:.exe=.o) $<
-	$(WIN32_CXX) -municode -s -static -Wl,--no-insert-timestamp -o $@ $(@:.exe=.o) \
+	$(WIN32_CXX) -municode -s -static $(LDFLAGS_WIN32) -o $@ $(@:.exe=.o) \
 		-Wl,--start-group $(filter %.o %.a,$^) $(RUST_WIN32_LDLIBS) -Wl,--end-group
 
 SDK_RECIPES := $(BUILD)/sdk/recipes

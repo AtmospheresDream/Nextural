@@ -87,8 +87,10 @@ impl Work {
 
     fn all(&self) -> Result<Event, Fault> {
         let site = &self.parcel.site;
-        if open(site) == Ok(Open::None) {
-            return Err(Fault::new("closed", CLOSED));
+        match open(site) {
+            Ok(Open::None) => return Err(Fault::new("closed", CLOSED)),
+            Err(fault) if fault.is_final() => return Err(fault),
+            _ => {}
         }
         let (mut ticket, mut state) = ([0; 32], [0; 16]);
         let own = |e: std::io::Error| Fault::new("offline", format!("Cannot ask the browser: {e}"));
@@ -197,20 +199,29 @@ impl Work {
         let mut damaged = false;
         for n in 1.. {
             let mut last = 0.0;
-            let ask = Ask {
-                method: "PUT",
-                path: &format!("/api/send/v1/{kind}"),
-                ticket: Some(ticket),
-                body: Body::File(path),
+            let put = |body, told: &mut dyn FnMut(f32) -> bool| {
+                let ask = Ask {
+                    method: "PUT",
+                    path: &format!("/api/send/v1/{kind}"),
+                    ticket: Some(ticket),
+                    body,
+                };
+                self.judge(self.parcel.site.ask(&ask, told), 204)
             };
-            let answer = self.parcel.site.ask(&ask, &mut |part| {
+            let mut answer = put(Body::File(path), &mut |part| {
                 if part > last {
                     last = part;
                     far(part);
                 }
                 !self.stopped()
             });
-            match self.judge(answer, 204) {
+            if answer.as_ref().is_err_and(|fault| fault.code == "offline")
+                && let Err(why) = put(Body::Empty, &mut |_| !self.stopped())
+                && why.code != "size"
+            {
+                answer = Err(why);
+            }
+            match answer {
                 Err(fault) if fault.code == "sum" && !damaged => damaged = true,
                 Err(fault) if fault.code == "offline" && n < TRIES => self.pause(n),
                 answer => return answer.map(|_| ()),

@@ -242,6 +242,7 @@ If a verified name matches one of the last 30 but its number is new for that nam
 | `NO_ADDRESS` | "Your network gives no answer over UDP." |
 | `NO_SERVICE` | "nextural.dev does not answer." |
 | `NO_TOOL` | "Online play needs the program curl." (Foehn only) |
+| `TOO_OLD` | "This Windows is too old for games with a code." (Windows Vista, which has no TLS 1.2) |
 | `BUSY` | "The service takes no more requests now." |
 | `NO_GAME` | "No open game has this code." |
 | `GAME_FULL` | "Too many players are joining. Try again." |
@@ -250,10 +251,12 @@ If a verified name matches one of the last 30 but its number is new for that nam
 | reject codes of the handshake | See [what the joiner reads](net.md#what-the-joiner-reads) and [what the host reads](net.md#what-the-host-reads). |
 | `signed` | "The host lets in signed-in players only. Open Account on the Multiplayer page to sign in." |
 
-- `NO_SERVICE`, `NO_TOOL`, `BUSY` and `ROUTERS` add "The old way still works: the host forwards" / "UDP port 27960 and sends the old join code."
+- `NO_SERVICE`, `NO_TOOL`, `TOO_OLD`, `BUSY` and `ROUTERS` add "The old way still works: the host forwards" / "UDP port 27960 and sends the old join code."
 - `NO_ADDRESS` needs different advice because forwarding also needs UDP. Show "Either this computer is offline, or the" / "network or a firewall blocks UDP. Another" / "network can help."
 - `NO_GAME` adds "Each new game has a new code. Ask your" / "friend for it."
-- During host retries, add "Your game tries again by itself."
+- During host retries, add "Your game tries again by itself.", except for `TOO_OLD`.
+
+Signing in and linking say "This Windows is too old for a safe connection to nextural.dev, so the game cannot be linked with an account.", and no browser is opened.
 
 ## Which routers work
 

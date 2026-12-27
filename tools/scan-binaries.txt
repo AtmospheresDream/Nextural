@@ -46,3 +46,4 @@ cc76a03a76ee67c4f44bc4e4358952dcb7b10eca1a2acd9e1d44301106cc0c23  tests/get/data
 f76d56400695dc85bd9697be3d7ad7840e29fc45e320603b2a9647455132ac84  tests/get/data/open/lift.zip
 000c127fdb5a4f5649e6f5bab02bc8bd3c672d57093b64a90ea9100bb7678d1e  tests/get/data/open/yard-1.0.1.zip
 9b10eba196e5ec29f8b1be3def422b30d7185abfbe7bf14dcc557d6cca10ea7e  tests/get/data/open/yard-1.0.2.zip
+5c8e4518cd9765d3730fe3ef649d776fbec0e9d2d7d6531ee637ab2f92ba79e4  tools/windows/quarry.ico

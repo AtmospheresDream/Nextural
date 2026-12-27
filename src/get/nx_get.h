@@ -33,6 +33,9 @@ typedef enum nx_get_error {
     NX_GET_STOPPED
 } nx_get_error;
 
+enum { NX_WINDOWS_7 = 0x601, NX_WINDOWS_8 = 0x602 };
+unsigned nx_windows(void);
+
 typedef nx_mod_version nx_get_version;
 
 typedef struct nx_get_build {

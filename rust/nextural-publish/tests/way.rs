@@ -168,6 +168,7 @@ struct Known {
     files: BTreeMap<String, Vec<u8>>,
     calls: Vec<String>,
     cut: Vec<String>,
+    early: bool,
     damaged: usize,
     ended: Vec<Value>,
     public: Vec<String>,
@@ -225,6 +226,10 @@ fn serve(visitor: TcpStream, known: &Mutex<Known>) {
     if let Some(at) = known.cut.iter().position(|c| *c == call) {
         known.cut.remove(at);
         let _ = read.read_exact(&mut body[..size / 2]);
+        return;
+    }
+    if known.early && size > 0 && call.starts_with("PUT ") {
+        known.ticket.clear();
         return;
     }
     read.read_exact(&mut body).unwrap();
@@ -302,6 +307,9 @@ impl Known {
             "PUT mod" | "PUT film" => {
                 assert_eq!(heads["content-type"], "application/octet-stream");
                 let kind = &call[4..];
+                if body.is_empty() {
+                    return wrong(413, "size");
+                }
                 if self.damaged > 0 || self.note[kind]["sha256"] != sum(&body) {
                     self.damaged = self.damaged.saturating_sub(1);
                     return wrong(422, "sum");
@@ -511,7 +519,11 @@ fn what_goes_wrong_is_said_and_the_film_stays() {
         !good && told.last().unwrap()["code"] == "refused",
         "{told:?}"
     );
-    service.known.lock().unwrap().cut = vec!["PUT mod".into(); 3];
+    service.known.lock().unwrap().early = true;
+    let (good, told) = bench.send(&service, &[], |address| service.allow(address, "ABCD2345"));
+    assert!(!good && told.last().unwrap()["code"] == "ended", "{told:?}");
+    service.known.lock().unwrap().early = false;
+    service.known.lock().unwrap().cut = vec!["PUT mod".into(); 6];
     let (good, told) = bench.send(&service, &[], |address| service.allow(address, "ABCD2345"));
     assert!(
         !good && told.last().unwrap()["code"] == "offline",

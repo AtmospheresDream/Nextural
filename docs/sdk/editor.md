@@ -10,7 +10,7 @@ These pictures were made without the game, so the walls are plain and monsters a
 
 Quarry is a download of its own on the [releases page](https://github.com/AtmospheresDream/Nextural/releases): `quarry-0.1.0-linux.tar.gz` for Linux, `quarry-0.1.0-windows.zip` for Windows. Unpack it into a folder of its own and start `quarry` or `quarry.exe`. The Nextural that belongs to it lies beside it, so you do not have to install anything into the game. If you would rather build it yourself, see [Build Nextural from source](../building.md#the-map-editor).
 
-The Windows program was only tried in Wine so far.
+On Windows it needs Vista with Service Pack 2 or newer. On every system it needs a graphics driver with OpenGL 3.3, and it says so if the driver is too old. The Windows program was only tried in Wine so far.
 
 ## What is where
 

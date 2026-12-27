@@ -2,7 +2,7 @@
 
 `nextural-mcp` lets an agent such as Claude Code make a Zortch mod from start to finish. The agent reads the SDK docs, writes the files, checks them with the loader's own code, installs the mod, walks through its maps in the real game and looks at the log and the pictures. It speaks the [Model Context Protocol](https://modelcontextprotocol.io) over standard input and output, so any MCP client can use it.
 
-It runs on Linux and Windows and needs your own copy of the game with Nextural installed. On Linux it starts the game with Foehn, or with Wine. On Windows it was tried only in Wine so far.
+It runs on Linux and Windows and needs your own copy of the game with Nextural installed. On Linux it starts the game with Foehn, or with Wine. On Windows it was tried only in Wine so far. The program itself also runs on Windows Vista and 7, but the agent has to run there too, and Claude Code needs Windows 10 (1809) or newer.
 
 ## Set up
 

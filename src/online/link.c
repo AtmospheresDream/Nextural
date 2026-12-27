@@ -9,6 +9,7 @@
 enum { ANSWER = NX_LINK_FILE - NX_TOKEN_LEN - NX_LINK_MARK, MARK = NX_TOKEN_LEN + ANSWER, SWITCHES = ANSWER - 1, BOX = 8, FLOOR = 1, CAMPAIGN, TOGETHER, ASK_AFTER = 15, ASK_AGAIN = 600 };
 
 static const char silent[] = "nextural.dev does not answer.", ended[] = "The site has ended this link.";
+static const char too_old[] = "This Windows is too old for a safe\nconnection to nextural.dev, so the game\ncannot be linked with an account.";
 static const char alphabet[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 static uint8_t file[NX_LINK_FILE], fresh[NX_TOKEN_LEN], old[NX_TOKEN_LEN], typed[NX_LINK_CODE_LEN];
@@ -67,6 +68,7 @@ static const char *trouble(int status)
 {
     return status == 429               ? "Too many tries. Wait a minute."
            : status == NX_CALL_NO_TOOL ? "Online play needs the program curl."
+           : status == NX_CALL_TOO_OLD ? too_old
                                        : silent;
 }
 
@@ -233,8 +235,9 @@ void nx_link_sign_in(void)
     if (signing || linked || want_link || running == NX_CALL_LINK)
         return;
     address[0] = 0;
-    signing = nx_sign_start();
-    line = signing ? "" : "Sign in does not work now. Type a code.";
+    const int began = nx_sign_start();
+    signing = began > 0;
+    line = signing ? "" : began < 0 ? too_old : "Sign in does not work now. Type a code.";
 }
 
 void nx_link_sign_in_stop(void)

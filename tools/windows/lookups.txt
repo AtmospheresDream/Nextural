@@ -1,0 +1,37 @@
+WaitOnAddress 8 | rust/src/vista.rs, SDL | sleep on a condition variable; SDL takes a kernel semaphore
+WakeByAddressSingle 8 | rust/src/vista.rs, SDL | wake the threads of the condition variable; SDL releases its semaphore
+WakeByAddressAll 8 | rust/src/vista.rs | wake the threads of the condition variable
+GetSystemTimePreciseAsFileTime 8 | rust/src/vista.rs, SDL | GetSystemTimeAsFileTime, exact to about 16 ms
+ProcessPrng 8 | nobody, rust/src/vista.rs answers for it | BCryptGenRandom on every Windows
+GetHostNameW 8 | nobody, rust/src/vista.rs answers for it | an error, no program of ours asks for the name of the computer
+SetThreadDescription 10 | Rust, SDL | threads have no name in a debugger
+GetThreadDescription 10 | Rust | not used
+GetTempPath2W 11 | Rust | GetTempPathW
+StackWalkEx 8 | Rust | StackWalk64
+TryAcquireSRWLockExclusive 7 | SDL | critical sections instead of SRW locks
+TryAcquireSRWLockShared 7 | SDL | critical sections instead of SRW locks
+SetWaitableTimerEx 7 | SDL | Sleep, exact to about 1 ms
+RoInitialize 8 | SDL | CoInitializeEx
+RoUninitialize 8 | SDL | CoUninitialize
+QueryDisplayConfig 7 | SDL | the short name of a screen
+CreateDXGIFactory1 7 | SDL | no HDR data of a screen
+RegisterTouchWindow 7 | SDL | no touch screen
+GetTouchInputInfo 7 | SDL | no touch screen
+CloseTouchInputHandle 7 | SDL | no touch screen
+GetPointerType 8 | SDL | no pen
+GetPointerPenInfo 8 | SDL | no pen
+GetPointerDeviceRects 8 | SDL | no pen
+CM_Register_Notification 8 | SDL | not used, it is for game controllers
+CM_Unregister_Notification 8 | SDL | not used, it is for game controllers
+SetWindowCompositionAttribute 10 | SDL | a light title bar
+SetProcessDpiAwareness 8.1 | SDL | SetProcessDPIAware
+GetDpiForMonitor 8.1 | SDL | the scale of the whole desktop
+SetProcessDpiAwarenessContext 10 | SDL | SetProcessDPIAware
+SetThreadDpiAwarenessContext 10 | SDL | the scale of the whole desktop
+GetThreadDpiAwarenessContext 10 | SDL | the scale of the whole desktop
+GetAwarenessFromDpiAwarenessContext 10 | SDL | the scale of the whole desktop
+AreDpiAwarenessContextsEqual 10 | SDL | the scale of the whole desktop
+IsValidDpiAwarenessContext 10 | SDL | the scale of the whole desktop
+EnableNonClientDpiScaling 10 | SDL | the scale of the whole desktop
+GetDpiForWindow 10 | SDL | the scale of the whole desktop
+AdjustWindowRectExForDpi 10 | SDL | AdjustWindowRectEx

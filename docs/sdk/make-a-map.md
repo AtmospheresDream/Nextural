@@ -8,7 +8,7 @@ This page starts with nothing and ends with a map of your own in the game. It ha
 GAME="/path/to/Zortch"
 ```
 
-On Windows use PowerShell, write `$GAME = "C:\path\to\Zortch"`, and leave out `mkdir -p`: `mkdir` alone does the same. All other commands on this page are the same there.
+On Windows use PowerShell, write `$GAME = "C:\path\to\Zortch"`, and leave out `mkdir -p`: `mkdir` alone does the same. All other commands on this page are the same there. Windows Vista has no PowerShell of its own. There, use the command prompt: write `set GAME=C:\path\to\Zortch`, then `%GAME%` in place of `$GAME`, and start the programs with a backslash, `bin\nxmap` and `bin\nextural-check`. Save the texts with WordPad as plain text, or with Notepad.
 
 ## 1. A folder for the mod
 

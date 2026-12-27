@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[ $# = 2 ] || { echo "usage: tests/windows/old/pretend PROGRAM COPY" >&2; exit 2; }
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+hide=$(awk '{ print "s/" $1 "\\x00/" substr($1, 1, length($1) - 1) "_\\x00/g" }' "$here/../../../tools/windows/lookups.txt")
+LC_ALL=C sed "$hide" "$1" > "$2.new"
+chmod --reference="$1" "$2.new"
+mv -- "$2.new" "$2"

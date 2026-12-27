@@ -8,6 +8,7 @@
 #define NX_WIDE_(s) L"" s
 #define NX_WIDE(s) NX_WIDE_(s)
 #define NX_HTTP_DLL(f) __typeof__(f) *f
+#define NX_HTTP_TOO_OLD ERROR_OLD_WIN_VERSION
 
 extern struct nx_http_calls {
     NX_HTTP_DLL(WinHttpOpen);
@@ -33,6 +34,7 @@ typedef struct nx_transfer {
 } nx_transfer;
 
 int nx_http_load(void);
+int nx_http_is_too_old(void);
 int nx_http_begin(nx_transfer *t, const wchar_t *host, INTERNET_PORT port, int secure, const wchar_t *verb,
                   const wchar_t *path, int answer_ms);
 int nx_http_is_unsafe(const nx_transfer *t, DWORD error);

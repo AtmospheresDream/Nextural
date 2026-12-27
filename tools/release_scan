@@ -78,7 +78,12 @@ scan_archives() {
 		fi
 		[ -s "$TMP/hits" ] && { cat "$TMP/hits"; fail "$kind: not the expected files"; }
 		if [ $kind = windows ] || [ $kind = linux ]; then
-			while IFS= read -r f; do cmp -s "$ROOT/$f" "$TMP/out/$kind/$a/$f" || fail "$kind: $f differs from the checkout"; done < "$TMP/shared"
+			while IFS= read -r f; do
+				case $kind/$f in
+					windows/docs/*.md|windows/[A-Z]*.md) sed 's/$/\r/' "$ROOT/$f" ;;
+					*) cat "$ROOT/$f" ;;
+				esac | cmp -s - "$TMP/out/$kind/$a/$f" || fail "$kind: $f differs from the checkout"
+			done < "$TMP/shared"
 		fi
 		(cd "$TMP/out/$kind" && find . -type f -size +36c -exec sha256sum {} +) |
 			awk 'NR==FNR{h[$1]=1;next} ($1 in h){print "FAIL: file matches game hash: "$2; bad=1} END{exit bad}' "$TMP/hashes" - || FAIL=1

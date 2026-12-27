@@ -187,13 +187,15 @@ impl Teller {
 fn check(order: &Order, tell: &Teller, folder: &str) -> Result<(), Vec<Fault>> {
     let publication = order.publication(folder)?;
     let facts = publication.facts();
-    let taken = match open(&publication.site) {
+    let asked = open(&publication.site);
+    let taken = match &asked {
         Ok(Open::All) => ("all", ""),
         Ok(Open::Owner) => (
             "owner",
             "nextural.dev takes mods only from its owner at the moment.",
         ),
         Ok(Open::None) => ("none", CLOSED),
+        Err(fault) if fault.is_final() => ("unknown", fault.text.as_str()),
         Err(_) => ("unknown", "nextural.dev does not answer."),
     };
     let known = public(&publication.site, &facts.id, &facts.version).unwrap_or(false);

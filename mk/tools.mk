@@ -9,9 +9,9 @@ $(DIST_LINUX): $(DIST)/linux/%: $(DIST_SRCS)
 	cd rust/$* && $(CARGO_STATIC) $(DIST_BUILD) x86_64-unknown-linux-gnu
 	cp $(RUST_TARGET_DIR)/$*/x86_64-unknown-linux-gnu/release/$* $@
 
-$(DIST_WIN32): $(DIST)/windows/%.exe: $(DIST_SRCS)
+$(DIST_WIN32): $(DIST)/windows/%.exe: $(DIST_SRCS) $(PROGRAM_DATA)/%.o
 	@mkdir -p $(dir $@)
-	cd rust/$* && $(CARGO_WIN32) $(DIST_BUILD) i686-pc-windows-gnu
+	cd rust/$* && $(call CARGO_WIN32,../../,$*) $(DIST_BUILD) i686-pc-windows-gnu
 	cp $(RUST_TARGET_DIR)/$*.exe/i686-pc-windows-gnu/release/$*.exe $@
 
 .PHONY: win32-tools package-programs foehn

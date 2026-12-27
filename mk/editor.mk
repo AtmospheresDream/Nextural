@@ -10,10 +10,10 @@ $(BUILD)/editor/quarry: $(EDITOR_SRCS) mk/editor.mk $(SDL3_DIR)/linux/libSDL3.a
 	$(EDITOR_DIR)/tests/links $(RUST_TARGET_DIR)/release/quarry
 	cp $(RUST_TARGET_DIR)/release/quarry $@
 
-$(BUILD)/editor/quarry.exe: $(EDITOR_SRCS) mk/editor.mk $(SDL3_DIR)/windows32/lib/libSDL3.a
+$(BUILD)/editor/quarry.exe: $(EDITOR_SRCS) mk/editor.mk $(SDL3_DIR)/windows32/lib/libSDL3.a $(PROGRAM_DATA)/quarry.o
 	@mkdir -p $(dir $@)
-	cd $(EDITOR_DIR) && $(CARGO_WIN32) build --release --target i686-pc-windows-gnu $(CARGO_FLAGS)
-	$(EDITOR_DIR)/tests/links $(RUST_TARGET_DIR)/i686-pc-windows-gnu/release/quarry.exe
+	cd $(EDITOR_DIR) && $(call CARGO_WIN32,../,quarry) build --release --target i686-pc-windows-gnu $(CARGO_FLAGS)
+	tools/windows/check $(RUST_TARGET_DIR)/i686-pc-windows-gnu/release/quarry.exe
 	cp $(RUST_TARGET_DIR)/i686-pc-windows-gnu/release/quarry.exe $@
 
 $(SDL3_DIR)/linux/libSDL3.a:

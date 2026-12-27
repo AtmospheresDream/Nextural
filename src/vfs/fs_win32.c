@@ -460,7 +460,7 @@ static nx_vfs_err walk(walk_ctx *w, size_t rl, size_t depth)
 
     if (!pat)
         return NX_VFS_E_NOMEM;
-    fh = FindFirstFileExW(pat, FindExInfoBasic, &fd, FindExSearchNameMatch, NULL, 0);
+    fh = FindFirstFileW(pat, &fd);
     free(pat);
     if (fh == INVALID_HANDLE_VALUE) {
         if (!w->stray && GetLastError() != ERROR_FILE_NOT_FOUND)

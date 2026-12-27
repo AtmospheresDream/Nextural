@@ -74,7 +74,7 @@ static struct {
 int nx_sign_start(void)
 {
     ++sign.starts;
-    return !sign.broken;
+    return sign.broken > 1 ? -1 : !sign.broken;
 }
 
 int nx_sign_look(char text[NX_SIGN_TEXT])
@@ -309,6 +309,8 @@ static void endings(void)
     CHECK(nx_link_begin("00000000"));
     nx_link_poll();
     CHECK(says("curl") && !nx_link_linked());
+    net.tool = 1;
+    CHECK(nx_link_begin("00000000") && answered(NX_CALL_LINK, NX_CALL_TOO_OLD, 0) && says("This Windows is too old") && !nx_link_linked());
 }
 
 static void signing_in(void)
@@ -318,6 +320,9 @@ static void signing_in(void)
     sign.broken = 1;
     nx_link_sign_in();
     CHECK(says("Type a code") && !nx_link_address());
+    sign.broken = 2;
+    nx_link_sign_in();
+    CHECK(says("This Windows is too old") && !nx_link_address());
     sign.broken = 0;
     for (int late = 0; late < 2; ++late) {
         nx_link_sign_in();
@@ -331,18 +336,18 @@ static void signing_in(void)
         nx_link_poll();
         CHECK(!nx_link_address() && says(late ? "Ten minutes" : "Type a code") && !net.kind);
     }
-    CHECK(sign.starts == 3 && !sign.stops);
+    CHECK(sign.starts == 4 && !sign.stops);
 
     sign.state = NX_SIGN_WAITING;
     nx_link_sign_in();
     CHECK(!nx_link_begin("K7QM") && nx_link_address() && nx_link_begin("k7qm-2xra") && !nx_link_address() && sign.stops == 1);
     nx_link_sign_in();
-    CHECK(sign.starts == 4 && answered(NX_CALL_LINK, 404, 0));
+    CHECK(sign.starts == 5 && answered(NX_CALL_LINK, 404, 0));
 
     nx_link_sign_in();
     nx_link_sign_in_stop();
     nx_link_sign_in_stop();
-    CHECK(sign.starts == 5 && sign.stops == 2 && !nx_link_address());
+    CHECK(sign.starts == 6 && sign.stops == 2 && !nx_link_address());
 
     nx_link_sign_in();
     sign.state = NX_SIGN_CODE;
@@ -350,7 +355,7 @@ static void signing_in(void)
     person("Olive", 0);
     CHECK(answered(NX_CALL_LINK, 200, 42) && !memcmp(net.body, "K7QM2XRA", 8) && nx_link_linked() && says("is linked"));
     nx_link_sign_in();
-    CHECK(sign.starts == 6 && !nx_link_address() && !strcmp(nx_link_mark(), "2XRA"));
+    CHECK(sign.starts == 7 && !nx_link_address() && !strcmp(nx_link_mark(), "2XRA"));
     nx_link_end();
     CHECK(answered(NX_CALL_END, 204, 0) && !nx_link_linked());
 }

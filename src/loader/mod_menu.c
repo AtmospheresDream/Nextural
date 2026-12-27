@@ -926,7 +926,7 @@ static void hosting(int down, const nx_online_view *v)
         block(280, 196 + down, 340, 2, v->step ? "No other player is here. Send your friends the code."
                                                : "No other player is here. Send your friends the join code.");
     if (v->why)
-        for (size_t i = 0, end = (size_t)snprintf(s, sizeof s, "%s%s", v->why == NX_WHY_OLD_CODE ? "" : TRIES_AGAIN " ", nx_online_way_out()); i < end; ++i)
+        for (size_t i = 0, end = (size_t)snprintf(s, sizeof s, "%s%s", v->why == NX_WHY_OLD_CODE || v->why == NX_WHY_TOO_OLD ? "" : TRIES_AGAIN " ", nx_online_way_out()); i < end; ++i)
             s[i] = s[i] == '\n' ? ' ' : s[i];
     else if (v->missed)
         snprintf(s, sizeof s, "Perhaps your routers do not let the games meet. The old way then helps: "

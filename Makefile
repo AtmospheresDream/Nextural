@@ -10,8 +10,10 @@ NX_VERSION := -DNX_VERSION='"$(NX_NAME)"'
 WARN := -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion -Werror
 CFLAGS_NATIVE := -std=c99 $(NX_VERSION) -D_XOPEN_SOURCE=700 $(WARN) -O1 -g \
 	-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all
-CFLAGS_WIN32 := -std=c99 $(NX_VERSION) -D_WIN32_WINNT=0x0601 -DWIN32_LEAN_AND_MEAN $(WARN) -O2 \
+CFLAGS_WIN32 := -std=c99 $(NX_VERSION) -D_WIN32_WINNT=0x0600 -DWIN32_LEAN_AND_MEAN $(WARN) -O2 \
 	-fno-strict-aliasing
+LDFLAGS_WIN32 := -Wl,--no-insert-timestamp,--major-os-version=6,--minor-os-version=0,--major-subsystem-version=6,--minor-subsystem-version=0
+PROGRAM_DATA := $(BUILD)/win32/about
 
 .DEFAULT_GOAL := all
 TEST_TARGETS := test-docs

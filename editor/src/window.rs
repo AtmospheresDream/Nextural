@@ -203,6 +203,7 @@ unsafe extern "C" {
     fn SDL_SetWindowRelativeMouseMode(w: *mut c_void, on: bool) -> bool;
     fn SDL_GetCurrentVideoDriver() -> *const c_char;
     fn SDL_GL_SetAttribute(what: c_int, value: c_int) -> bool;
+    fn SDL_GL_ResetAttributes();
     fn SDL_GL_CreateContext(w: *mut c_void) -> *mut c_void;
     fn SDL_GL_SetSwapInterval(n: c_int) -> bool;
     fn SDL_GL_GetProcAddress(name: *const c_char) -> *const c_void;
@@ -321,6 +322,51 @@ fn error() -> String {
             .to_string_lossy()
             .into_owned()
     }
+}
+
+fn version() -> String {
+    type GetString = unsafe extern "system" fn(u32) -> *const c_char;
+    unsafe {
+        let call = SDL_GL_GetProcAddress(c"glGetString".as_ptr());
+        if call.is_null() {
+            return String::new();
+        }
+        let told = std::mem::transmute::<*const c_void, GetString>(call)(0x1F02);
+        if told.is_null() {
+            return String::new();
+        }
+        let told = CStr::from_ptr(told).to_string_lossy();
+        told.split_whitespace().next().unwrap_or_default().into()
+    }
+}
+
+fn is_enough(version: &str) -> bool {
+    let mut parts = version.split('.').map(|part| part.parse().unwrap_or(0));
+    [0, 1].map(|_| parts.next().unwrap_or(0)) >= [3, 3]
+}
+
+fn context(raw: *mut c_void) -> Result<(), String> {
+    unsafe {
+        let made = !SDL_GL_CreateContext(raw).is_null();
+        if made && is_enough(&version()) {
+            return Ok(());
+        }
+        if !made {
+            let why = error();
+            SDL_GL_ResetAttributes();
+            SDL_GL_CreateContext(raw);
+            if is_enough(&version()) {
+                return Err(format!("OpenGL 3.3 cannot be started: {why}"));
+            }
+        }
+    }
+    let has = match version() {
+        none if none.is_empty() => "none".into(),
+        version => format!("only {version}"),
+    };
+    Err(format!(
+        "Quarry needs OpenGL 3.3, and the graphics driver of this computer has {has}. A newer driver from the maker of the graphics card can help."
+    ))
 }
 
 fn drivers() -> &'static CStr {
@@ -525,7 +571,7 @@ impl Window {
             must(!raw.is_null())?;
             let least = [0, 1].map(|i| ((LEAST[i] * big) as c_int).min(room[i + 2]));
             SDL_SetWindowMinimumSize(raw, least[0], least[1]);
-            must(!SDL_GL_CreateContext(raw).is_null())?;
+            context(raw)?;
             if !SDL_GL_SetSwapInterval(-1) {
                 SDL_GL_SetSwapInterval(1);
             }
@@ -875,4 +921,22 @@ pub fn paste() -> String {
 
 pub fn copy(words: &str) {
     unsafe { SDL_SetClipboardText(c(words).as_ptr()) };
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn quarry_starts_from_opengl_3_3_on() {
+        for (version, enough) in [
+            ("4.6.0", true),
+            ("3.3.11672", true),
+            ("3.3", true),
+            ("3.1.0", false),
+            ("2.1.8787", false),
+            ("1.1.0", false),
+            ("", false),
+        ] {
+            assert_eq!(super::is_enough(version), enough, "{version}");
+        }
+    }
 }

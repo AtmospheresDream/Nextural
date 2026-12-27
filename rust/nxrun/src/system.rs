@@ -123,7 +123,6 @@ mod own {
     }
 
     #[allow(unsafe_code)]
-    #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetFileInformationByHandle(file: *mut c_void, info: *mut [u32; 13]) -> i32;
         fn CreateJobObjectW(security: *const c_void, name: *const u16) -> *mut c_void;

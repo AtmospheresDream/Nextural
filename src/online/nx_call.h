@@ -32,7 +32,7 @@ typedef enum nx_call_kind {
 
 typedef enum nx_call_lane { NX_LANE_SHORT, NX_LANE_WAIT, NX_LANE_ACCOUNT, NX_LANES } nx_call_lane;
 
-enum { NX_CALL_RUNNING = 0, NX_CALL_NO_WAY = -1, NX_CALL_NO_TOOL = -2, NX_CALL_BAD = -3 };
+enum { NX_CALL_RUNNING = 0, NX_CALL_NO_WAY = -1, NX_CALL_NO_TOOL = -2, NX_CALL_BAD = -3, NX_CALL_TOO_OLD = -4 };
 
 int nx_call_start(nx_call_lane lane, nx_call_kind kind, const void *body, size_t len);
 int nx_call_look(nx_call_lane lane, uint8_t answer[NX_CALL_ANSWER_MAX], size_t *len);

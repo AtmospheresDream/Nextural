@@ -1,0 +1,6 @@
+#!/bin/sh
+for server in "${NEW_WINE:-wine}server" /usr/lib/*/wine/wineserver /usr/lib/wine/wineserver /usr/libexec/wine/wineserver; do
+	command -v "$server" > /dev/null && exec "$server" "$@"
+done
+echo "no wineserver found" >&2
+exit 1

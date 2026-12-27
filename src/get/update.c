@@ -209,9 +209,16 @@ void nx_update_pass(nx_get_build version)
     save();
 }
 
+static int runs_here(nx_get_build v)
+{
+    static const nx_get_build first_for_vista = {{1, 1, 0}, 5};
+    return nx_windows() >= NX_WINDOWS_8 || nx_job_rank(v, first_for_vista) >= 0;
+}
+
 static nx_get_build behind(void)
 {
-    return up.self && up.now.beta && !newer(up.finished.version) ? up.finished.version : (nx_get_build){0};
+    nx_get_build v = up.finished.version;
+    return up.self && up.now.beta && !newer(v) && runs_here(v) ? v : (nx_get_build){0};
 }
 
 int nx_update_beta(nx_update_view *v)
@@ -270,6 +277,7 @@ nx_update_view nx_update_look(void)
     v.told = up.told;
     v.back = behind();
     v.finished = nx_job_any(up.finished.version);
+    v.stuck = !runs_here(up.finished.version);
     v.passed = o && passed(o->version);
     if (v.passed && (up.news.out || up.news.waiting))
         o = NULL;

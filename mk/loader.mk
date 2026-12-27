@@ -13,7 +13,7 @@ LOADER_FEATURES := $(addprefix -DNX_HAVE_,MODS VFS FILTER CAMPAIGN GAMEDATA MENU
 LOADER_TEST_DEFS := -DNX_TEST_BUILD $(LOADER_FEATURES)
 LOADER_MODULE_SRC := $(wildcard $(LOADER_DIR)/mod_*.c $(LOADER_DIR)/menu_*.c)
 CFLAGS_LOADER_W32 := $(CFLAGS_WIN32) -mincoming-stack-boundary=2 -I$(LOADER_DIR) -Isrc/common
-LDFLAGS_LOADER_W32 := -s -static -static-libgcc -Wl,--no-insert-timestamp
+LDFLAGS_LOADER_W32 := -s -static -static-libgcc $(LDFLAGS_WIN32)
 LOADER_OBJ_NAMES := proxy.o startup.o detour.o decide.o addr.o call32.o game_api.o
 LOADER_REL_OBJ := $(patsubst $(LOADER_DIR)/%.c,$(LOADER_W32)/rel/%.o,$(LOADER_MODULE_SRC)) $(addprefix $(LOADER_W32)/rel/,$(LOADER_OBJ_NAMES) addr_real.o)
 LOADER_TST_OBJ := $(addprefix $(LOADER_W32)/test/,$(LOADER_OBJ_NAMES) addr_test.o test_modules.o)
@@ -187,6 +187,10 @@ test-loader-foehn: $(LOADER_W32)/wsteam.dll
 	    [ $$crt = 1 ] || grep -qx "$$name" $(BUILD)/loader-calls.txt || continue; \
 	    grep -qE "[(\"]$$name[)\",]" foehn/src/*.cpp foehn/src/*.inc || missing="$$missing $$name"; done < $(BUILD)/loader-imports.txt; \
 	    [ -z "$$missing" ] || { echo "Foehn does not have what the loader calls:$$missing"; exit 1; }
+	@i686-w64-mingw32-objdump -p $< | awk '/DLL Name:/ {name = tolower($$3); sub(/\.dll$$/, "", name); print name}' > $(BUILD)/loader-dlls.txt
+	@test -s $(BUILD)/loader-dlls.txt; missing=; while read -r name; do \
+	    grep -q "\"$$name\"" foehn/src/modules.cpp || missing="$$missing $$name"; done < $(BUILD)/loader-dlls.txt; \
+	    [ -z "$$missing" ] || { echo "Foehn does not have these DLLs, so the loader would not start there:$$missing"; exit 1; }
 
 $(LOADER_W32)/links.exe: tests/loader/links.c $(LOADER_W32)/rel/mod_files.o $(LOADER_W32)/rel/mod_testrun.o $$(LOADER_LANES) $(WIN32_OBJS_COMMON) \
 		$$(LOADER_FEATURE_HEADERS) $$(RUST_WIN32_LIB)

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+[ $# -gt 0 ] || { echo "usage: tools/windows/check PROGRAM..." >&2; exit 2; }
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+dump=${WIN32_OBJDUMP:-i686-w64-mingw32-objdump}
+vista='{e2011457-1546-43c5-a5fe-008deee3d3f0}'
+wrong=0
+for program; do
+	name=${program##*/}
+	bad() { echo "$name: $1" >&2; wrong=1; }
+	parts=$("$dump" -p "$program") || { bad 'this is not a Windows program'; continue; }
+	[[ $parts == *'file format pei-i386'* ]] || bad 'this is not a 32-bit Windows program'
+	while read -r line; do bad "$line"; done < <(awk '
+		FILENAME ~ /imports\.txt$/ { since[$1, $2] = $3; next }
+		FILENAME ~ /lookups\.txt$/ { late[$1] = $2; next }
+		/DLL Name:/ { dll = tolower($3); dlls++; next }
+		/Hint\/Ord Member-Name/ { inside = 1; next }
+		!NF { inside = 0; next }
+		!inside { next }
+		{ calls++ }
+		NF < 3 || $3 !~ /^[A-Za-z_?@]/ { print dll " is asked for a number instead of a name"; next }
+		$3 in late { print $3 " came with Windows " late[$3] ". Look it up when the program runs, as tools/windows/lookups.txt says."; next }
+		!((dll, $3) in since) { print dll " " $3 " is not in tools/windows/imports.txt. docs/old-windows.md says how to add it."; next }
+		since[dll, $3] !~ /^(2000|XP|Vista)$/ { print dll " " $3 " came with Windows " since[dll, $3] }
+		END { if (!dlls || !calls) print "no imports were read" }
+	' "$here/imports.txt" "$here/lookups.txt" - <<< "$parts")
+	for line in MajorOSystemVersion=6 MinorOSystemVersion=0 MajorSubsystemVersion=6 MinorSubsystemVersion=0; do
+		awk -v want="$line" '{ split(want, w, "=") } $1 == w[1] { found = $2 == w[2] } END { exit !found }' <<< "$parts" ||
+			bad "the header does not say $line, the version number of Windows Vista"
+	done
+	[[ $name != *.exe ]] || grep -aqiF "$vista" "$program" || bad 'the manifest does not name Windows Vista'
+	[[ $name != quarry.exe || $parts == *'large address aware'* ]] || bad 'the program is not large address aware'
+done
+exit "$wrong"

@@ -216,7 +216,7 @@ int main(void)
     assert(begins == 1 && !fetches && !nx_job_local(0));
 
     static const int errors[] = {NX_FETCH_OFFLINE, NX_FETCH_UNSAFE,  NX_FETCH_STATUS, NX_FETCH_TOO_BIG,
-                                 NX_FETCH_SLOW,    NX_FETCH_NO_CURL, NX_FETCH_BROKEN};
+                                 NX_FETCH_SLOW,    NX_FETCH_NO_CURL, NX_FETCH_BROKEN, NX_FETCH_TOO_OLD};
     for (size_t i = 0; i < sizeof errors / sizeof *errors; ++i) {
         answer = errors[i];
         nx_job_open();

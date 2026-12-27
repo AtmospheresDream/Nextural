@@ -77,7 +77,8 @@ fn run(args: &[&str]) -> Result<(String, bool), String> {
             std::fs::File::open(plan)
                 .and_then(|file| file.take(PLAN_MAX).read_to_string(&mut text))
                 .map_err(|e| format!("{plan}: {e}"))?;
-            let value = serde_json::from_str(&text).map_err(|e| format!("{plan}: {e}"))?;
+            let value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+                .map_err(|e| format!("{plan}: {e}"))?;
             let files = write_map(&Plan::from_json(&value)?, Path::new(out))?;
             let problems = geometry(&value).problems;
             let problems: Vec<Value> = problems.iter().map(Problem::to_json).collect();

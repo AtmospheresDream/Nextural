@@ -26,6 +26,8 @@ nextural-publish state yard
 
 The game is taken from the Steam library, or from `--game FOLDER`. The mod is installed there for the film, like a test run of the editor does it. Film and notes are kept in `.publish` of the work folder, `nextural-mods` in the home folder or `--work FOLDER`, and go away when the mod is public. If it is not, the film can be sent again.
 
+If an upload breaks off, the program asks for the same file once more without a body. The site looks at the permission before the length, so its answer names the true reason. Windows drops an answer that comes before the end of an upload.
+
 A mod may have 32 MiB packed, 128 MiB unpacked and 32 MiB in one file.
 
 ## The library

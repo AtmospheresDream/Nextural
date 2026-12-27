@@ -1,0 +1,42 @@
+#!/bin/sh
+set -eu
+[ $# = 3 ] || { echo "usage: about PROGRAM VERSION OUT.o" >&2; exit 2; }
+here=$(cd "$(dirname "$0")" && pwd)
+product=Nextural
+icon=
+case $1 in
+	nextural-check) what='Finds mistakes in a mod' ;;
+	nextural-mcp) what='Lets an AI agent make mods' ;;
+	nextural-publish) what='Puts a mod on nextural.dev' ;;
+	nxmap) what='Builds and measures maps' ;;
+	quarry) product=Quarry what='Quarry, a map editor for Zortch' icon="1 ICON \"$here/quarry.ico\"" ;;
+	*) echo "about: no words for $1" >&2; exit 2 ;;
+esac
+numbers=$(printf %s "${2%%-*}" | tr . ,),0
+"${WIN32_RC:-i686-w64-mingw32-windres}" -J rc -O coff -o "$3" <<RC
+$icon
+1 24 "$here/about.manifest"
+1 VERSIONINFO
+FILEVERSION $numbers
+PRODUCTVERSION $numbers
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+	BLOCK "StringFileInfo"
+	BEGIN
+		BLOCK "040904B0"
+		BEGIN
+			VALUE "FileDescription", "$what"
+			VALUE "FileVersion", "$2"
+			VALUE "InternalName", "$1"
+			VALUE "OriginalFilename", "$1.exe"
+			VALUE "ProductName", "$product"
+			VALUE "ProductVersion", "$2"
+		END
+	END
+	BLOCK "VarFileInfo"
+	BEGIN
+		VALUE "Translation", 0x409, 1200
+	END
+END
+RC

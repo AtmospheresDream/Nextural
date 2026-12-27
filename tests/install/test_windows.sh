@@ -11,6 +11,7 @@ trap '"${wine}server" -k 2> /dev/null || true; chmod 755 "$game" 2> /dev/null ||
 
 drive="$WINEPREFIX/drive_c"
 timeout 300 "$wine" cmd /c exit > "$tmp/start.log" 2>&1 || { cat "$tmp/start.log"; exit 1; }
+timeout 60 "$wine" winecfg -v vista > "$tmp/start.log" 2>&1 || { cat "$tmp/start.log"; exit 1; }
 unpacked="$drive/Spiele für Zoë (neu) & mehr/nextural-1.0.3"
 game="$drive/Program Files (x86)/Größe & Co/Zortch"
 mkdir -p "$unpacked/bin" "$unpacked/examples" "$unpacked/tools" "$unpacked/nextural/1.1.0" "$game"
@@ -128,6 +129,10 @@ is "$tmp/original" wsteam.dll
 [[ $(ls "$game/nextural") == notes ]] || say 'nextural does not hold the file of the player alone'
 
 fresh
+good 'Zortch.exe dropped on the installer' install.cmd "$folder\\Zortch.exe"
+installed
+
+fresh
 mv -- "$game/wsteam.dll" "$game/wsteam_orig.dll"
 good 'finish an interrupted install' install.cmd "$folder"
 installed
@@ -147,11 +152,13 @@ if [[ $(id -u) != 0 ]]; then
     is "$tmp/original" wsteam.dll
     gone wsteam_orig.dll
     chmod 755 "$game"
-    good 'install when it can be written again' install.cmd "$folder"
+    good 'install when it can be written again, without the folder' install.cmd
+    [[ ! -e $unpacked/folder.txt ]] || say 'the folder is still kept'
     chmod 555 "$game"
     bad 'uninstall from a read-only folder' uninstall.cmd "$folder"
     told 'could not be changed'
     installed
+    rm -- "$unpacked/folder.txt"
 fi
 
 fresh
@@ -160,8 +167,17 @@ told 'no Zortch.exe'
 bad 'no folder and no Steam' install.cmd
 told 'not found by itself'
 printf '"%s"\r\n\r\n' "$folder" | iconv -t CP850 > "$tmp/typed"
-answer="$tmp/typed" good 'a folder dragged into the window' install.cmd
+answer="$tmp/typed" good 'a folder typed into the window' install.cmd
 installed
+place=$game
+for game in "$drive/Program Files (x86)/Zortch" "$drive/Games/Zortch" "${unpacked%/*}/Zortch"; do
+    mkdir -p "$game"
+    fresh
+    good "the game in $game, without Steam" install.cmd
+    installed
+    rm -r -- "$game"
+done
+game=$place
 
 steam="$drive/Program Files (x86)/Steam"
 mkdir -p "$steam/steamapps"
@@ -212,4 +228,15 @@ mv -- "$tmp/away" "$unpacked/nextural/1.1.0/nextural.dll"
 mv -- "$unpacked/wsteam.dll" "$tmp/away"
 bad 'started from inside the ZIP file' install.cmd
 told 'Unpack the whole ZIP'
+mv -- "$tmp/away" "$unpacked/wsteam.dll"
+timeout 60 "$wine" winecfg -v win10 > "$tmp/start.log" 2>&1 || { cat "$tmp/start.log"; exit 1; }
+fresh
+good 'install on Windows 10' install.cmd 'C:\Program Files (x86)\Steam\steamapps\common\Zortch'
+installed
+new_bottomless
+good 'install on Windows 10 over an older Bottomless' install.cmd 'C:\Program Files (x86)\Steam\steamapps\common\Zortch'
+installed
+good 'uninstall on Windows 10' uninstall.cmd 'C:\Program Files (x86)\Steam\steamapps\common\Zortch'
+is "$tmp/original" wsteam.dll
+gone nextural
 echo 'install.cmd and uninstall.cmd: ok'

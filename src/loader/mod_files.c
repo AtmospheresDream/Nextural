@@ -353,7 +353,7 @@ static SECURITY_ATTRIBUTES *owner_only(void)
     wchar_t *sid, text[256] = L"O:SYD:P(A;;FRFW;;;SY)";
     HANDLE token;
     DWORD n;
-    HMODULE m = rights.lpSecurityDescriptor ? NULL : LoadLibraryExW(L"advapi32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    HMODULE m = rights.lpSecurityDescriptor ? NULL : LoadLibraryW(L"advapi32.dll");
     if (!m)
         return &rights;
 #define LOOK_UP(name) f.name = (__typeof__(f.name))(void (*)(void))GetProcAddress(m, #name);
