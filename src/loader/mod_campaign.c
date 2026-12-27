@@ -47,7 +47,8 @@ static int register_mod(nx_registry *registry, nx_mod_manifest *m, script_part p
     nx_campaign_def *cs = calloc(m->campaign_count, sizeof *cs);
     nx_episode_def *es = calloc(m->episode_count, sizeof *es);
     nx_map_def *ms = calloc(m->map_count, sizeof *ms);
-    const char **names = calloc(m->episode_count * NX_EPISODE_MAPS_MAX, sizeof *names);
+    const size_t room = NX_EPISODE_MAPS_MAX + 1;
+    const char **names = calloc(m->episode_count * room, sizeof *names);
     char(*resources)[2][48] = calloc(m->map_count, sizeof *resources);
     nx_campaign_mod def = {m->id, cs, m->campaign_count, es, m->episode_count, ms, m->map_count};
     nx_registry *local = nx_registry_new();
@@ -69,11 +70,11 @@ static int register_mod(nx_registry *registry, nx_mod_manifest *m, script_part p
         es[i].id = e->id;
         es[i].title = e->title;
         es[i].map_count = e->map_count;
-        es[i].maps = names + i * NX_EPISODE_MAPS_MAX;
-        if (e->map_count > NX_EPISODE_MAPS_MAX)
+        es[i].maps = names + i * room;
+        if (e->map_count > room)
             goto done;
         for (j = 0; j < e->map_count; ++j)
-            names[i * NX_EPISODE_MAPS_MAX + j] = e->maps[j];
+            names[i * room + j] = e->maps[j];
     }
     for (i = 0; i < m->map_count; ++i) {
         nx_mod_map *v = &m->maps[i];

@@ -72,4 +72,4 @@ Base-game episodes are untouched. A mod can still change a base map by overridin
 
 ## Limits
 
-The registry accepts at most 64 campaigns, 256 episodes and 1,024 maps across all enabled mods. Over the limit, the later mods' campaigns are not registered and the menu says why. During parsing, each manifest has a 2,000-line budget for all sections and a cap of 1,024 explicit and implicit maps combined. A manifest with more than 64 campaigns or 256 episodes can therefore parse successfully before registration.
+One episode has at most 64 levels, not counting `ending`. One mod has at most 64 campaigns, 256 episodes and 1,024 maps; `nextural-check` and the loader refuse a manifest with more. The last three numbers also count across all enabled mods. Over the limit, the later mods' campaigns are not registered and the menu says why. During parsing, each manifest has a 2,000-line budget for all sections and a cap of 1,024 explicit and implicit maps combined.

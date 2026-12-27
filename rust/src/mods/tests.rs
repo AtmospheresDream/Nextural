@@ -155,6 +155,26 @@ fn limits_and_example() {
             if n == 64 { E::Ok } else { E::Limit },
         )
     }
+    for (section, max) in [("campaign", 64), ("episode", 256)] {
+        for n in [max, max + 1] {
+            let (campaigns, episodes) = if section == "campaign" {
+                (n, n)
+            } else {
+                (1, n)
+            };
+            let mut data = String::from_utf8_lossy(BASE).into_owned();
+            for c in 0..campaigns {
+                data.push_str(&format!("[campaign c{c}]\ntitle=C\n"));
+                for e in (c..episodes).step_by(campaigns) {
+                    data.push_str(&format!("episode=e{e}\n"));
+                }
+            }
+            for e in 0..episodes {
+                data.push_str(&format!("[episode e{e}]\ntitle=E\nmaps=m{e} ending\n"));
+            }
+            check(data.as_bytes(), if n == max { E::Ok } else { E::Limit });
+        }
+    }
     check(
         &[BASE, &b"gamedata=gamedata/a.gd\n".repeat(17)].concat(),
         E::Limit,
@@ -169,10 +189,10 @@ fn limits_and_example() {
 }
 #[test]
 fn wide_sections() {
-    let ids = (0..660).map(|i| format!("e{i:03}")).collect::<Vec<_>>();
+    let ids = (0..256).map(|i| format!("e{i:03}")).collect::<Vec<_>>();
     let mut data = String::from_utf8_lossy(BASE).into_owned();
     data.push_str("[campaign c]\ntitle=C\n");
-    for group in ids.chunks(200) {
+    for group in ids.chunks(100) {
         data.push_str(&format!("episode={}\n", group.join(",")))
     }
     for (i, id) in ids.iter().enumerate() {

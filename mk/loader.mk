@@ -143,7 +143,8 @@ test-loader: test-loader-features
 test-loader-features: $(LOADER_NAT)/features
 	@set -e; d=$$(mktemp -d "$(abspath $(LOADER_NAT))/fixture.XXXXXX"); \
 	    trap 'rm -rf "$$d"' EXIT; cd "$$d"; "$(abspath $(LOADER_NAT))/features"; \
-	    mkdir floors; cd floors; "$(abspath $(LOADER_NAT))/features" --floors
+	    mkdir floors; cd floors; "$(abspath $(LOADER_NAT))/features" --floors; \
+	    mkdir ../longest; cd ../longest; "$(abspath $(LOADER_NAT))/features" --longest
 
 .PHONY: test-loader-foehn
 test-loader: test-loader-foehn

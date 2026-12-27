@@ -54,7 +54,7 @@ Lists can also be written on one line, separated by commas, as in `requires = aa
 
 ## Sections
 
-The 2,000-line manifest limit bounds campaign and episode sections at parse time. Each section, its required keys, and all other manifest lines count toward that limit. A manifest can describe more than 64 campaigns or 256 episodes. The campaign registry applies those totals across enabled mods during registration. The parser caps explicit and implicit maps together at 1,024 per manifest.
+The 2,000-line manifest limit bounds campaign and episode sections at parse time. Each section, its required keys, and all other manifest lines count toward that limit. The parser refuses more than 64 campaigns, 256 episodes, or 1,024 explicit and implicit maps together in one manifest. The campaign registry applies the same numbers across all enabled mods during registration.
 
 ### `[campaign <id>]`
 

@@ -1,6 +1,10 @@
 use super::{abi::*, *};
 use std::collections::{BTreeMap, BTreeSet};
 
+const CAMPAIGNS_MAX: usize = 64;
+const EPISODES_MAX: usize = 256;
+const EPISODE_MAPS_MAX: usize = 64;
+
 #[derive(Default)]
 pub(super) struct Model {
     pub header: Manifest,
@@ -283,7 +287,7 @@ impl Model {
                 } else {
                     let mut iter = words(s).peekable();
                     while let Some(id) = iter.next() {
-                        if maps.len() == 64 && id != "ending" {
+                        if maps.len() == EPISODE_MAPS_MAX && id != "ending" {
                             return Err(E::Limit);
                         }
                         if id == "ending" && iter.peek().is_some() {
@@ -511,6 +515,10 @@ pub(super) fn parse(
             }
             match kind {
                 "campaign" => {
+                    if model.campaigns.len() >= CAMPAIGNS_MAX {
+                        let why = format!("a mod has at most {CAMPAIGNS_MAX} campaigns");
+                        return Err(Diagnostic::new(E::Limit, line, why));
+                    }
                     model.campaigns.push((
                         Campaign {
                             id,
@@ -523,14 +531,20 @@ pub(super) fn parse(
                         model.header.scope = 1
                     }
                 }
-                "episode" => model.episodes.push((
-                    Episode {
-                        id,
-                        line,
-                        ..Default::default()
-                    },
-                    Vec::new(),
-                )),
+                "episode" => {
+                    if model.episodes.len() >= EPISODES_MAX {
+                        let why = format!("a mod has at most {EPISODES_MAX} episodes");
+                        return Err(Diagnostic::new(E::Limit, line, why));
+                    }
+                    model.episodes.push((
+                        Episode {
+                            id,
+                            line,
+                            ..Default::default()
+                        },
+                        Vec::new(),
+                    ))
+                }
                 _ => {
                     if id.text() == "ending" {
                         return Err(Diagnostic::new(E::Value, line, "reserved map id"));
@@ -586,6 +600,9 @@ pub(super) fn parse(
         scope_explicit |= kind.is_empty() && key == "scope";
         if let Err(e) = model.value(kind, key, value, folder) {
             let why = match e {
+                E::Limit if key == "maps" => {
+                    format!("an episode has at most {EPISODE_MAPS_MAX} levels before ending")
+                }
                 E::Limit => "limit exceeded".to_owned(),
                 E::IdMismatch => format!("the folder must have the same name, {value}"),
                 _ if kind.is_empty() && key == "format" && integer(value).is_ok_and(|n| n > 1) => {

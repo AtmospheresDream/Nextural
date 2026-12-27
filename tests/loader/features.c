@@ -2336,6 +2336,26 @@ static void test_floors(nx_ctx *ctx)
     puts("loader floors ok");
 }
 
+static void test_longest(nx_ctx *ctx)
+{
+    char body[768] = "[campaign c]\ntitle=Long\nepisode=e\n[episode e]\ntitle=Long\nmaps=", name[64];
+    size_t used = strlen(body);
+    for (unsigned i = 0; i < NX_EPISODE_MAPS_MAX; ++i)
+        used += (size_t)snprintf(body + used, sizeof body - used, "m%u ", i);
+    snprintf(body + used, sizeof body - used, "ending\n");
+    mod("long", body);
+    assert(!make_dir("mods/long/maps"));
+    for (unsigned i = 0; i < NX_EPISODE_MAPS_MAX; ++i) {
+        snprintf(name, sizeof name, "mods/long/maps/map_m%u", i);
+        assert(!make_dir(name));
+    }
+    put("mods/active.txt", "format=1\nenabled=long\n");
+    assert(!nx_mod_mods.init(ctx) && !nx_mod_vfs.init(ctx) && !nx_mod_filter.init(ctx) && !nx_mod_campaign.init(ctx));
+    assert(nx.set.mods[record("long")].enabled);
+    nx_mod_campaign.shutdown(ctx);
+    nx_mod_vfs.shutdown(ctx);
+}
+
 int main(int argc, char **argv)
 {
     nx_ctx ctx = {.mode = NX_MODE_MODDED,
@@ -2358,6 +2378,10 @@ int main(int argc, char **argv)
     assert(!make_dir("modsaves"));
     if (argc == 2 && !strcmp(argv[1], "--floors")) {
         test_floors(&ctx);
+        return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "--longest")) {
+        test_longest(&ctx);
         return 0;
     }
     assert(!make_dir("modsaves/global"));

@@ -42,6 +42,10 @@ test-sdk: $(SDK_CHECKER)
 	@mkdir -p $(BUILD)/sdk/half_a_map/maps/map_a $(BUILD)/sdk/half_a_map/maps/map_b
 	@printf 'format = 1\nid = half_a_map\ntitle = T\nversion = 1.0.0\nscope = campaign\n[campaign c]\ntitle = T\nepisode = e\n[episode e]\ntitle = T\nmaps = a b ending\n[map a]\ntitle = T\nbgm = @music/song\nsky = @sky/dusk\n[map b]\ntitle = T\nbgm = theirs\n' > $(BUILD)/sdk/half_a_map/mod.txt
 	@printf '<surf><s skin="Brick"/><s skin="none"/></surf>\n' > $(BUILD)/sdk/half_a_map/maps/map_a/map.surf
+	@mkdir -p $(BUILD)/sdk/long_episode
+	@printf 'format = 1\nid = long_episode\ntitle = T\nversion = 1.0.0\n[campaign c]\ntitle = T\nepisode = e\n[episode e]\ntitle = T\nmaps = %s ending\n' "$$(seq -f m%g -s ' ' 65)" > $(BUILD)/sdk/long_episode/mod.txt
+	! $(SDK_CHECKER) $(BUILD)/sdk/long_episode > $(BUILD)/sdk/long_episode.log 2>&1
+	grep -q 'maps: an episode has at most 64 levels before ending' $(BUILD)/sdk/long_episode.log
 	! $(SDK_CHECKER) $(BUILD)/sdk/half_a_map > $(BUILD)/sdk/half_a_map.log 2>&1
 	grep -q 'map a cannot be played, maps/map_a/map.mdx4 is missing' $(BUILD)/sdk/half_a_map.log
 	grep -q 'map a has no start, no things and no exit, maps/map_a/map.zone is missing' $(BUILD)/sdk/half_a_map.log
