@@ -4,7 +4,8 @@ ifdef GET_TEST
 BUILD := build/get-test
 ONLINE_TEST := $(wildcard $(dir $(abspath $(GET_TEST)))nx_online_test.h)
 endif
-NX_VERSION := -DNX_VERSION='"$(shell cat ../VERSION)"'
+NX_NAME ?= $(shell cat ../VERSION)
+NX_VERSION := -DNX_VERSION='"$(NX_NAME)"'
 CXXFLAGS := $(NX_VERSION) -m32 -std=gnu++17 -O1 -g -fno-pie -nostdinc++ -fno-exceptions -fno-rtti -fno-threadsafe-statics -mincoming-stack-boundary=2 \
 	-fno-strict-aliasing -D_FILE_OFFSET_BITS=64 -Wall -Wextra -idirafter /usr/include/x86_64-linux-gnu
 OLDER_LIBC := $(foreach f,sscanf strtol strtoul strtoull,--redefine-sym __isoc23_$f=$f)

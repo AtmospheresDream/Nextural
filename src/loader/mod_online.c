@@ -193,6 +193,8 @@ static void frame(nx_ctx *ctx, int in_map)
     (void)ctx;
     (void)in_map;
     nx_link_poll();
+    if (nx_author())
+        return;
     if (level != nx.map_generation) {
         level = nx.map_generation;
         mod = nx_registry_floor(nx.registry, nx.map, &seed, &floor);

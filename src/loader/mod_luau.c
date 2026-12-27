@@ -214,9 +214,14 @@ int nx_script_stopped(int slot)
     return s == NX_LUAU_DISABLED || s == NX_LUAU_NOT_STARTED;
 }
 
+static unsigned char reported[NX_MODS_DISCOVERY_MAX], failed[NX_MODS_DISCOVERY_MAX];
+static struct {
+    unsigned char *data;
+    size_t len;
+} stores[NX_MODS_DISCOVERY_MAX];
+
 void nx_scripts_status(void)
 {
-    static unsigned char reported[NX_MODS_DISCOVERY_MAX], failed[NX_MODS_DISCOVERY_MAX];
     flush_log();
     for (size_t i = 0; i < nx_luau_mod_count(nx.host); ++i) {
         nx_mod_record *m = nx_slot((int)i);
@@ -238,13 +243,14 @@ void nx_scripts_status(void)
                  m->folder);
         nx_warn((int)i, "%s", line);
         nx_log("%s: script %s stopped: %s", m->folder, m->manifest.script, reason);
-        if (m->manifest.script_required) {
+        if (m->manifest.script_required && !nx_author()) {
             char why[300];
             snprintf(why, sizeof why, "it cannot run without its script. %s", line);
             nx_stop_mod(m, why);
             continue;
         }
-        nx.set_changed = 1;
+        if (!nx_author())
+            nx.set_changed = 1;
         snprintf(line, sizeof line, "%.48s: script stopped (%.40s), the rest of the mod stays on",
                  m->manifest.title, reason);
         nx_notice(line);
@@ -416,18 +422,10 @@ static void name_kinds(void)
     nx_engine_kinds((const char *const (*)[2])names, n);
 }
 
-static int init(nx_ctx *ctx)
+static nx_luau *create(void)
 {
     nx_luau_mod_config mods[NX_MODS_DISCOVERY_MAX];
     nx_luau_config cfg = {0};
-    name_kinds();
-    nx_engine_fill_api(&nx.api);
-    friends_are_players(&nx.api);
-    nx.api.ctx = &nx;
-    nx.api.map_info = map_info;
-    nx.api.ui_image = image;
-    nx.api.read_file = nx_mod_read;
-    nx.api.log_write = write_log;
     for (size_t i = 0; i < nx.set.enabled_count; ++i) {
         nx_mod_record *m = nx_slot((int)i);
         mods[i] =
@@ -438,22 +436,90 @@ static int init(nx_ctx *ctx)
                                  m->manifest.net != NX_MOD_NET_NONE,
                                  m->manifest.scope == NX_MOD_GLOBAL};
     }
-    (void)ctx;
     cfg.game = &nx.api;
     cfg.net = nx_session_api();
     cfg.session_seed = nx_luau_clock_us();
     if (nx_net_random(&cfg.hash_key, sizeof cfg.hash_key))
         cfg.hash_key = nx_luau_clock_us();
-    nx.host = nx_luau_create(&cfg, mods, nx.set.enabled_count);
+    nx_luau *host = nx_luau_create(&cfg, mods, nx.set.enabled_count);
+    if (host)
+        nx_luau_set_branch(host, nx_campaign_branch);
+    return host;
+}
+
+void nx_scripts_keep(void)
+{
+    if (!nx_author())
+        return;
+    for (size_t i = 0; i < nx_luau_mod_count(nx.host); ++i) {
+        free(stores[i].data);
+        stores[i].data = NULL;
+        stores[i].len = 0;
+        if (!nx_luau_store_export(nx.host, i, &stores[i].data, &stores[i].len))
+            stores[i].data = NULL;
+    }
+}
+
+const char *nx_scripts_again(void)
+{
+    if (!nx_author() || !nx.host)
+        return "scripts are not running";
+    nx_luau *fresh = create(), *old = nx.host;
+    if (!fresh)
+        return "out of memory";
+    nx_author_errors(1);
+    if (nx.ctx->in_level)
+        nx_event(NX_EV_MAP_END, "other", 0, 0);
+    else
+        nx_scripts_keep();
+    for (size_t i = 0; i < nx_luau_mod_count(old); ++i) {
+        nx_game_ent made[NX_LUAU_LIVE_SPAWNS];
+        size_t n = nx_luau_spawned(old, i, made, NX_COUNT(made));
+        while (n--)
+            nx_engine_actor_set(&(nx_actor){.ent = made[n]}, NX_ACTOR_REMOVE);
+        if (stores[i].data)
+            nx_luau_store_import(fresh, i, stores[i].data, stores[i].len);
+    }
+    nx.host = fresh;
+    nx_luau_destroy(old);
+    nx_images_release();
+    memset(reported, 0, sizeof reported);
+    memset(failed, 0, sizeof failed);
+    nx.notice[0] = 0;
+    nx_warn_again();
+    nx_session_scripts(0);
+    nx_luau_run_main(nx.host);
+    nx_scripts_status();
+    nx_session_scripts(1);
+    if (nx.ctx->in_level) {
+        nx_scripts_scope();
+        nx_registry_map_load(nx.registry, nx.map);
+        nx_event(NX_EV_MAP_START, nx.map, 0, 0);
+    }
+    return NULL;
+}
+
+static int init(nx_ctx *ctx)
+{
+    name_kinds();
+    nx_engine_fill_api(&nx.api);
+    friends_are_players(&nx.api);
+    nx.api.ctx = &nx;
+    nx.api.map_info = map_info;
+    nx.api.ui_image = image;
+    nx.api.read_file = nx_mod_read;
+    nx.api.log_write = write_log;
+    nx.api.script_error = nx_author() ? nx_author_error : NULL;
+    (void)ctx;
+    nx.host = create();
     if (nx.host) {
-        nx_luau_set_branch(nx.host, nx_campaign_branch);
         nx_engine_set_sink(sink, NULL);
         nx_store_live(1);
         nx_luau_run_main(nx.host);
         nx_scripts_status();
     } else {
         for (size_t i = 0; i < nx.set.enabled_count; ++i)
-            if (mods[i].script)
+            if (nx_slot((int)i)->enabled && nx_slot((int)i)->manifest.script[0])
                 nx_stop_mod(nx_slot((int)i), "Luau host unavailable");
     }
     if (nx.set_changed) {
@@ -486,8 +552,11 @@ static void shutdown(nx_ctx *ctx)
     nx_luau_destroy(nx.host);
     flush_log();
     nx.host = NULL;
-    for (size_t i = 0; i < NX_COUNT(images); ++i)
+    for (size_t i = 0; i < NX_COUNT(images); ++i) {
         free(images[i].list);
+        free(stores[i].data);
+        stores[i].data = NULL;
+    }
 }
 
 static const nx_hook_bind binds[] = {{"frame.hud_drawn", NX_CONV_STDCALL, NULL, draw, &orig_draw}};

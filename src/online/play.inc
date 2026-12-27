@@ -43,7 +43,9 @@ static void told_page(void)
 
 static void host_online(void)
 {
-    if (nx_online_host(signed_only))
+    if (nx_author())
+        nx_notice(NX_MSG_ALONE);
+    else if (nx_online_host(signed_only))
         set_page(NETWORK);
     else
         nx_notice("The game could not open a session. Try again.");
@@ -65,7 +67,8 @@ static void host_page(void)
     say(270, "The old way needs no service: your router\nforwards a UDP port to this computer, and\n"
              "your friends get a longer code.");
     exit_button(340, 360);
-    say(374, "When one of you reaches the exit, the others\nhave this long to come too. Then the level ends.");
+    if (!nx.notice[0])
+        say(374, "When one of you reaches the exit, the others\nhave this long to come too. Then the level ends.");
 }
 
 static void online_code(const nx_online_view *v, int y)

@@ -86,6 +86,7 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | Store | Entries per file | 4,096 | store reader |
 | Assets | `assets.read_text` | 1 MiB | API layer |
 | Log | Line / file | 1 KiB / 256 KiB | log writer |
+| Test run | Film of a run | 10 minutes, 4 seconds waiting on the disk (93 MB), 10 seconds of waiting for a reader | film |
 | Loader log | File | 1 MiB | log writer |
 | Net | Peers | 4 default, 8 max | session |
 | Net | Datagram | 1,200 B | receive path |

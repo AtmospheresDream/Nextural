@@ -425,6 +425,16 @@ static size_t live_spawns(nx_mod *m)
     return o;
 }
 
+size_t nx_luau_spawned(nx_luau *h, size_t mod, nx_game_ent *out, size_t cap)
+{
+    size_t n = h && mod < h->nmods ? live_spawns(&h->mods[mod]) : 0;
+    if (n > cap)
+        n = cap;
+    if (n)
+        memcpy(out, h->mods[mod].spawned, n * sizeof *out);
+    return n;
+}
+
 static int may_place(nx_mod *m)
 {
     size_t i, all = 0;

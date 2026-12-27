@@ -46,6 +46,7 @@ typedef enum nx_export {
 #define NX_MSG_LOCK_STAYS \
     "Mods are off: mods/startup.lock is in the way or cannot be written. Delete it, then start again."
 #define NX_MSG_UNSUPPORTED "This game build is not fully supported"
+#define NX_MSG_ALONE "Multiplayer is off while you test your map."
 
 int nx_decide_early(int nomods, int build_known, int menu_ok, int lock_present, int core_ok,
                     nx_reason *why);

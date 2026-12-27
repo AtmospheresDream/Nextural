@@ -63,6 +63,7 @@ typedef struct nx_game_api {
     int (*read_file)(void *ctx, int mod, const char *path, size_t max, unsigned char **buf,
                      size_t *len);
     void (*log_write)(void *ctx, int mod, const char *line, size_t len);
+    void (*script_error)(void *ctx, int mod, const char *text, size_t len);
     uint32_t missing_events;
 } nx_game_api;
 

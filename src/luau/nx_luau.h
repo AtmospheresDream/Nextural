@@ -127,12 +127,14 @@ int nx_luau_dispatch(nx_luau *h, const nx_luau_event *ev, double *amount);
 void nx_luau_tick_begin(nx_luau *h, double dt);
 void nx_luau_tick_end(nx_luau *h);
 void nx_luau_set_active(nx_luau *h, size_t mod, int active);
+size_t nx_luau_spawned(nx_luau *h, size_t mod, nx_game_ent *out, size_t cap);
 void nx_luau_set_session_seed(nx_luau *h, uint64_t seed);
 void nx_luau_destroy(nx_luau *h);
 
 size_t nx_luau_mod_count(const nx_luau *h);
 nx_luau_status nx_luau_mod_status(const nx_luau *h, size_t mod);
 #define NX_LUAU_DAMAGED "damaged file"
+#define NX_LUAU_MISTAKE "mistake in the file"
 #define NX_LUAU_FAILED "error at start"
 int nx_luau_handles(const nx_luau *h, size_t mod, nx_luau_event_kind kind);
 const char *nx_luau_mod_reason(const nx_luau *h, size_t mod);

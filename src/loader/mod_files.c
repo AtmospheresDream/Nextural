@@ -287,6 +287,17 @@ int nx_file_write(const char *path, const void *data, size_t len, int append)
     return ok;
 }
 
+void *nx_file_create(const char *path)
+{
+    guarded_path p;
+    HANDLE h;
+    if (!parents(&p, path, 1))
+        return NULL;
+    h = regular(&p, GENERIC_WRITE, CREATE_NEW, FILE_SHARE_READ);
+    release(&p);
+    return h == INVALID_HANDLE_VALUE ? NULL : h;
+}
+
 static int remove_file(void *ctx, const char *path)
 {
     guarded_path p;
@@ -453,6 +464,23 @@ int nx_save_reachable(const char *path)
 
 typedef void *(*open_fn)(const char *, const char *, int);
 
+static int written_by_saving(const char *path, nx_save_kind *kind)
+{
+    if (!path)
+        return 0;
+    if (!_strnicmp(path, "save/", 5) || !_strnicmp(path, "save\\", 5))
+        *kind = NX_SAVE_SLOT;
+    else if (!_strnicmp(path, "demo/", 5) || !_strnicmp(path, "demo\\", 5))
+        *kind = NX_SAVE_DEMO;
+    else if (!_stricmp(path, "globsave.save"))
+        *kind = NX_SAVE_PROGRESS;
+    else if (!_stricmp(path, "tempsave.sav"))
+        *kind = NX_SAVE_TEMP;
+    else
+        return 0;
+    return 1;
+}
+
 static void *open_target(nx_fn orig, const char *path, const char *mode, int share, int writing, int *refused)
 {
     char redirected[241], name[4096];
@@ -460,17 +488,7 @@ static void *open_target(nx_fn orig, const char *path, const char *mode, int sha
     void *file;
     HANDLE pin;
     nx_save_kind kind;
-    if (!nx.ctx->tainted)
-        return ((open_fn)orig)(path, mode, share);
-    if (path && (!_strnicmp(path, "save/", 5) || !_strnicmp(path, "save\\", 5)))
-        kind = NX_SAVE_SLOT;
-    else if (path && (!_strnicmp(path, "demo/", 5) || !_strnicmp(path, "demo\\", 5)))
-        kind = NX_SAVE_DEMO;
-    else if (path && !_stricmp(path, "globsave.save"))
-        kind = NX_SAVE_PROGRESS;
-    else if (path && !_stricmp(path, "tempsave.sav"))
-        kind = NX_SAVE_TEMP;
-    else
+    if (!nx.ctx->tainted || !written_by_saving(path, &kind))
         return ((open_fn)orig)(path, mode, share);
     nx_read_lock();
     nx_save_result result = nx_save_redirect(1, nx_save_current(), kind, path, redirected);
@@ -487,6 +505,9 @@ static void *open_target(nx_fn orig, const char *path, const char *mode, int sha
 void *nx_save_open(nx_fn orig, const char *path, const char *mode, int share)
 {
     int writing = mode && (*mode == 'w' || *mode == 'a'), refused = 0;
+    nx_save_kind kind;
+    if (writing && nx_author() && written_by_saving(path, &kind))
+        return ((open_fn)orig)("NUL", mode, share);
     void *file = open_target(orig, path, mode, share, writing, &refused);
     return file || !writing || refused ? file : ((open_fn)orig)("NUL", mode, share);
 }

@@ -24,6 +24,8 @@ void nx_store_new_run(int slot) { new_run = slot; }
 
 void nx_store_live(int load)
 {
+    if (!load && nx_author())
+        return;
     for (size_t i = 0; i < nx_luau_mod_count(nx.host); ++i) {
         nx_mod_record *m = nx_slot((int)i);
         const char *c = context(m);

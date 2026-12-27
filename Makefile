@@ -5,7 +5,8 @@ WINE ?= wine
 
 BUILD := build
 
-NX_VERSION := -DNX_VERSION='"$(shell cat VERSION)"'
+NX_NAME ?= $(shell cat VERSION)
+NX_VERSION := -DNX_VERSION='"$(NX_NAME)"'
 WARN := -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion -Werror
 CFLAGS_NATIVE := -std=c99 $(NX_VERSION) -D_XOPEN_SOURCE=700 $(WARN) -O1 -g \
 	-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all

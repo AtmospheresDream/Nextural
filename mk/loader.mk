@@ -18,7 +18,7 @@ LOADER_OBJ_NAMES := proxy.o startup.o detour.o decide.o addr.o call32.o game_api
 LOADER_REL_OBJ := $(patsubst $(LOADER_DIR)/%.c,$(LOADER_W32)/rel/%.o,$(LOADER_MODULE_SRC)) $(addprefix $(LOADER_W32)/rel/,$(LOADER_OBJ_NAMES) addr_real.o)
 LOADER_TST_OBJ := $(addprefix $(LOADER_W32)/test/,$(LOADER_OBJ_NAMES) addr_test.o test_modules.o)
 LOADER_LANES = $(MODS_WIN32) $(WIN32_OBJS_CONTENT) $(DATA_WIN32) $(DATA_WIN32_OBJ) $(NET_WIN32_OBJS) $(LUAU_WIN32_LIBS) $(BUILD)/win32/libnxvfs.a
-LOADER_NATIVE_SRC = $(filter-out $(LOADER_DIR)/mod_files.c $(LOADER_DIR)/mod_textures.c $(LOADER_DIR)/mod_early.c $(LOADER_DIR)/mod_testrun.c $(LOADER_DIR)/mod_steps.c $(LOADER_DIR)/mod_screen.c,$(LOADER_MODULE_SRC)) $(MODS_SRC) $(VFS_SRC) \
+LOADER_NATIVE_SRC = $(filter-out $(LOADER_DIR)/mod_files.c $(LOADER_DIR)/mod_textures.c $(LOADER_DIR)/mod_early.c $(LOADER_DIR)/mod_testrun.c $(LOADER_DIR)/mod_steps.c $(LOADER_DIR)/mod_film.c $(LOADER_DIR)/mod_screen.c,$(LOADER_MODULE_SRC)) $(MODS_SRC) $(VFS_SRC) \
     $(CONTENT_SRC) $(DATA_SRC) $(NET_SRC) src/vfs/fs_posix.c src/net/sock_posix.c $(ONLINE_LIB)
 LOADER_FEATURE_HEADERS = $(MODS_HDR) $(VFS_HDR) $(CONTENT_HDR) $(DATA_HDR) $(NET_HDR) $(NXLUAU_HDR) $(LOADER_HDR)
 LOADER_LINK_LIBS = -Wl,--start-group $(LOADER_LANES) -lbcrypt -lopengl32 -lgdi32 $(FLOORS_WIN32_LDLIBS) -Wl,--end-group
@@ -106,7 +106,7 @@ $(LOADER_W32)/features.o: tests/loader/features.c tests/loader/match.inc tests/g
 	$(WIN32_CC) $(CFLAGS_LOADER_W32) -Isrc/net -c -o $@ $<
 
 $(LOADER_W32)/features.exe: $(LOADER_W32)/features.o \
-        $(patsubst $(LOADER_DIR)/%.c,$(LOADER_W32)/rel/%.o,$(filter-out $(LOADER_DIR)/mod_testrun.c $(LOADER_DIR)/mod_steps.c $(LOADER_DIR)/mod_screen.c,$(LOADER_MODULE_SRC))) \
+        $(patsubst $(LOADER_DIR)/%.c,$(LOADER_W32)/rel/%.o,$(filter-out $(LOADER_DIR)/mod_testrun.c $(LOADER_DIR)/mod_steps.c $(LOADER_DIR)/mod_film.c $(LOADER_DIR)/mod_screen.c,$(LOADER_MODULE_SRC))) \
         $(addprefix $(LOADER_W32)/rel/,detour.o decide.o call32.o) $(WIN32_OBJS_COMMON) $$(ONLINE_LIB_WIN32) $$(LOADER_LANES) $$(FLOORS_WIN32_LIB)
 	$(WIN32_CXX) $(LDFLAGS_LOADER_W32) $(LOADER_TEST_SESSION) -o $@ $(filter %.o,$^) -Wl,--start-group $(filter %.a,$(LOADER_LANES)) \
 	    -lbcrypt -lopengl32 -lgdi32 $(FLOORS_WIN32_LDLIBS) -Wl,--end-group
@@ -129,6 +129,24 @@ test-loader: test-loader-coop-time
 test-loader-coop-time: $(LOADER_NAT)/coop_time
 	$(LOADER_NAT)/coop_time
 
+$(LOADER_NAT)/firm: tests/loader/firm.c $(LOADER_DIR)/steps_firm.inc mk/loader.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_NATIVE) -I$(LOADER_DIR) -o $@ $< -lm
+
+.PHONY: test-loader-firm
+test-loader: test-loader-firm
+test-loader-firm: $(LOADER_NAT)/firm
+	$(LOADER_NAT)/firm
+
+$(LOADER_NAT)/round: tests/loader/round.c $(LOADER_DIR)/steps_round.inc mk/loader.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_NATIVE) -I$(LOADER_DIR) -o $@ $< -lm
+
+.PHONY: test-loader-round
+test-loader: test-loader-round
+test-loader-round: $(LOADER_NAT)/round
+	$(LOADER_NAT)/round
+
 $(LOADER_NAT)/edges: tests/loader/edges.c $(LOADER_DIR)/mod_coop_text.c $(LOADER_DIR)/mod_coop_view.c $(LOADER_DIR)/engine_ui.inc $(LOADER_HDR) mk/loader.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_NATIVE) -no-pie -I$(LOADER_DIR) -Isrc/common -o $@ $(filter %.c,$^) -lm
@@ -143,7 +161,8 @@ test-loader: test-loader-features
 test-loader-features: $(LOADER_NAT)/features
 	@set -e; d=$$(mktemp -d "$(abspath $(LOADER_NAT))/fixture.XXXXXX"); \
 	    trap 'rm -rf "$$d"' EXIT; cd "$$d"; "$(abspath $(LOADER_NAT))/features"; \
-	    mkdir floors match longest; cd floors; "$(abspath $(LOADER_NAT))/features" --floors; \
+	    mkdir floors author match longest; cd floors; "$(abspath $(LOADER_NAT))/features" --floors; \
+	    cd ../author; "$(abspath $(LOADER_NAT))/features" --author; \
 	    cd ../match; "$(abspath $(LOADER_NAT))/features" --match; \
 	    cd ../longest; "$(abspath $(LOADER_NAT))/features" --longest
 
@@ -224,7 +243,11 @@ test-loader-wine: $(LOADER_WIN32_OUT)
 	mkdir feature-fixture && cd feature-fixture && \
 	env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID -u DISPLAY -u WAYLAND_DISPLAY \
 	    WINEPREFIX=$(abspath $(BUILD)/loader-wine/prefix) WINEDEBUG=-all \
-	    timeout 90 nice -n 10 $(WINE) ../features.exe; \
+	    timeout 90 nice -n 10 $(WINE) ../features.exe && \
+	mkdir author && cd author && \
+	env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID -u DISPLAY -u WAYLAND_DISPLAY \
+	    WINEPREFIX=$(abspath $(BUILD)/loader-wine/prefix) WINEDEBUG=-all \
+	    timeout 90 nice -n 10 $(WINE) ../../features.exe --author; \
 	status=$$?; \
 	rm -rf $(abspath $(BUILD)/loader-wine); \
 	exit $$status

@@ -6,6 +6,8 @@
 
 enum { NX_BODIES = 16 };
 
+enum { GUN_BEFORE_AMMO = 16 };
+
 typedef struct nx_body {
     float feet[3], yaw, pitch, speed, rise, colour[3], lying, stroke, press;
     int air, crouched, aiming, kicking, gun, flash;

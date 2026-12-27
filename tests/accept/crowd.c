@@ -48,7 +48,7 @@ static const place scenes[SCENES][GUESTS] = {
      {0, 350, 0, 3.1f, 0, UP, 200, 4, 0}, {-0.10f, 350, 0, 3.1f, 0, UP, 200, 5, 0}, {-0.20f, 350, 0, 3.1f, 0, UP, 200, 6, 0},
      {-0.30f, 350, 0, 3.1f, 0, UP, 200, 7, 0}}};
 
-static const char *const names[GUESTS] = {"Anna", "Bert the Builder", "Chris", "xX_Dragonslayer_Xx", "Eve", "Fritz", "Mutantleg"};
+static const char *const names[GUESTS] = {"Anna", "Bert the Builder", "Chris", "xX_Dragonslayer_Xx", "Eve", "Fritz", "Rosamunde"};
 static nx_net *guests[GUESTS];
 static float host[3], look;
 static int seen, coop, moving, load;

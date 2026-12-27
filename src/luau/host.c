@@ -792,6 +792,13 @@ static const char *top_message(lua_State *L, size_t *len)
     return "(no message)";
 }
 
+static void tell_error(nx_mod *m, const char *msg, size_t len)
+{
+    const nx_game_api *game = &m->h->game;
+    if (game->script_error)
+        game->script_error(game->ctx, m->index, msg, len);
+}
+
 static void record_failure(nx_mod *m, int r, const char *what, int stranger, lua_State *L)
 {
     size_t len;
@@ -800,7 +807,9 @@ static void record_failure(nx_mod *m, int r, const char *what, int stranger, lua
     if (!m->failed[0])
         snprintf(m->failed, sizeof m->failed, "%s", what);
     if (r == NX_MEM) {
-        nx_disable(m, no_memory(m));
+        const char *why = no_memory(m);
+        nx_disable(m, why);
+        tell_error(m, why, strlen(why));
         return;
     }
     if (r == NX_OVER && stranger && !m->stop && m->work < NX_LUAU_CALL_BUDGET_US && m->wall < NX_LUAU_HARD_STOP_US) {
@@ -808,7 +817,13 @@ static void record_failure(nx_mod *m, int r, const char *what, int stranger, lua
         return;
     }
     if (r == NX_OVER) {
-        nx_logf(m, "error", "%s stopped: CPU budget exceeded", what);
+        char over[96];
+        snprintf(over, sizeof over, "%s stopped: CPU budget exceeded", what);
+        nx_luau_log(m, "error", over, strlen(over));
+        if (lua_type(L, -1) == LUA_TSTRING)
+            tell_error(m, msg, len);
+        else
+            tell_error(m, over, strlen(over));
         if (nx_window_hit(m->strikes, &m->nstrikes, NX_LUAU_STRIKES, now, NX_LUAU_WINDOW_US) || m->stop)
             nx_disable(m, "CPU budget");
         return;
@@ -819,6 +834,7 @@ static void record_failure(nx_mod *m, int r, const char *what, int stranger, lua
     }
     nx_logf(m, "error", "error in %s:", what);
     nx_luau_log(m, "error", msg, len);
+    tell_error(m, msg, len);
     if (!stranger && nx_window_hit(m->errors, &m->nerrors, NX_LUAU_ERRORS, now, NX_LUAU_WINDOW_US))
         nx_disable(m, "error rate");
 }
@@ -1134,21 +1150,23 @@ void nx_luau_tick_end(nx_luau *h)
 static int run_main_fn(lua_State *L)
 {
     nx_mod *m = (nx_mod *)lua_touserdata(L, 1);
-    const char *err = NULL;
+    const char *bad = m->h->game.script_error ? NX_LUAU_MISTAKE : NX_LUAU_DAMAGED, *err = NULL;
     int msgh, r;
     lua_getref(L, m->ref_msgh);
     msgh = lua_gettop(L);
     r = nx_load_chunk(L, m, m->script, &err);
     if (r == 0) {
         nx_logf(m, "error", "main chunk %s: %s", m->script, err);
-        nx_disable(m, NX_LUAU_DAMAGED);
+        tell_error(m, err, strlen(err));
+        nx_disable(m, bad);
         return 0;
     }
     if (r < 0) {
         size_t len;
         const char *msg = top_message(L, &len);
         nx_luau_log(m, "error", msg, len);
-        nx_disable(m, NX_LUAU_DAMAGED);
+        tell_error(m, msg, len);
+        nx_disable(m, bad);
         return 0;
     }
     m->chunks = 1;
@@ -1158,6 +1176,7 @@ static int run_main_fn(lua_State *L)
         size_t len;
         const char *msg = top_message(L, &len);
         nx_luau_log(m, "error", msg, len);
+        tell_error(m, msg, len);
         nx_disable(m, r == NX_MEM ? no_memory(m) : r == NX_OVER ? "CPU budget" : NX_LUAU_FAILED);
     }
     return 0;

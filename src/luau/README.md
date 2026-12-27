@@ -48,9 +48,10 @@ nx_luau_destroy(h);
 3. Each game tick: `nx_luau_tick_begin(h, dt)` delivers `tick`. Events that happen during the tick go through `nx_luau_dispatch`. `nx_luau_tick_end` closes the tick window.
 4. Each rendered frame, after the game's HUD, dispatch `NX_EV_UI_DRAW`.
 5. `nx_luau_dispatch` returns 1 when a `damage` or `pickup` handler cancelled. For `damage`, pass the amount in `*amount`; it comes back changed and clamped to 0 to 1,000,000.
-6. `nx_luau_set_active` turns a mod's event delivery on or off (campaign-scope mods outside their campaign).
-7. Saves: `nx_luau_store_export` and `nx_luau_store_import` move one mod's store as a byte string. The store survives a disabled mod.
-8. Menu: `nx_luau_mod_status`, `nx_luau_mod_reason` and `nx_luau_mod_message` give the state and the "<title>: script stopped (<reason>)." text.
+6. `nx_luau_spawned` lists what a mod's scripts spawned and what is still alive, so that the loader can take it away before it destroys the host.
+7. `nx_luau_set_active` turns a mod's event delivery on or off (campaign-scope mods outside their campaign).
+8. Saves: `nx_luau_store_export` and `nx_luau_store_import` move one mod's store as a byte string. The store survives a disabled mod.
+9. Menu: `nx_luau_mod_status`, `nx_luau_mod_reason` and `nx_luau_mod_message` give the state and the "<title>: script stopped (<reason>)." text.
 
 Every call must come from the game's main thread.
 
@@ -72,7 +73,7 @@ Event strings are cut at 255 bytes, and a `NULL` string arrives as an empty stri
 
 ## The game function table
 
-Every operation may be `NULL`; the matching script call then returns its failure value. `ctx` is passed back unchanged. Entities are `{index, gen}` pairs: a handle is live while `ent_gen(index)` equals its `gen`, and a generation of 0 means no entity. `read_file` reads only inside the given mod's folder and must refuse files over `max`; the host frees the buffer with `free`. `log_write` appends one finished line to that mod's log file.
+Every operation may be `NULL`; the matching script call then returns its failure value. `ctx` is passed back unchanged. Entities are `{index, gen}` pairs: a handle is live while `ent_gen(index)` equals its `gen`, and a generation of 0 means no entity. `read_file` reads only inside the given mod's folder and must refuse files over `max`; the host frees the buffer with `free`. `log_write` appends one finished line to that mod's log file. `script_error` gets the whole text of every error, also of a main script that cannot be read or compiled: the message, then the trace, one line for each step.
 
 ## Design notes
 

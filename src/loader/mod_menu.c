@@ -755,9 +755,10 @@ static void join_now(void)
         suggested |= 1 << CODE | 1 << KEY;
         set_page(NETWORK);
     } else
-        nx_notice(join_parts ? "Check the address, the port and the key: the key has 26 letters and digits."
-                             : "This is not a whole join code. A short one has twelve letters and digits, a long "
-                               "one starts with ZT-.");
+        nx_notice(nx_author()  ? NX_MSG_ALONE
+                  : join_parts ? "Check the address, the port and the key: the key has 26 letters and digits."
+                               : "This is not a whole join code. A short one has twelve letters and digits, a long "
+                                 "one starts with ZT-.");
 }
 
 static struct {

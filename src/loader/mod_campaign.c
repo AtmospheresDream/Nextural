@@ -381,6 +381,7 @@ static void loaded_map(void)
             nx_slot_stores(restoring);
         restoring = -1;
         nx_floor_say();
+        nx_scripts_keep();
         nx_event(NX_EV_MAP_START, nx.map, 0, 0);
         nx_scripts_report();
     }
@@ -530,13 +531,15 @@ static int refused_slot = -1, refused_unread;
 
 static void refuse_save(int slot)
 {
-    static const char line[] = "Not saved: the save folder is read-only";
+    const char *line = nx_author() ? "Not saved: this is a test of your map"
+                                   : "Not saved: the save folder is read-only";
     uint32_t args[7];
-    nx_notice("Not saved: the game cannot write to its save folder. "
-              "Allow writing in the game folder, then save again.");
+    nx_notice(nx_author() ? "Not saved: a test run writes no saves."
+                          : "Not saved: the game cannot write to its save folder. "
+                            "Allow writing in the game folder, then save again.");
     refused_slot = slot;
     refused_unread = slot == 0;
-    if (!nx_gstr_make(args, line, sizeof line - 1) && nx_game_call("ui.message", args, 7, NULL))
+    if (!nx_gstr_make(args, line, (uint32_t)strlen(line)) && nx_game_call("ui.message", args, 7, NULL))
         nx_gstr_free(args);
 }
 
@@ -582,6 +585,12 @@ static void written(game_string str)
 {
     int slot = slot_number(&str), tainted = nx.ctx->tainted;
     char path[241], temporary[241] = "tempsave.sav";
+    if (nx_author()) {
+        if (nx_main_thread())
+            refuse_save(slot);
+        nx_gstr_free(&str);
+        return;
+    }
     int temp = tainted && nx_save_redirect(1, nx_save_current(), NX_SAVE_TEMP, "tempsave.sav", temporary) ==
                               NX_SAVE_REDIRECTED;
     if (nx_main_thread()) {

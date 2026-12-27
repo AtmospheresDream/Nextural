@@ -34,6 +34,7 @@ xMiniBloop
 xMonstHand
 xMonstHandLeft
 xPathButton
+xPathMover
 xRocketBot
 xRocketSlug
 xRocketSlugSmall

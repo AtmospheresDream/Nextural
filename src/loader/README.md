@@ -43,6 +43,7 @@ The loader builds for i686-w64-mingw32 with C99 and an x86 call thunk. The DLL s
 | `mod_coop_time.c`, `mod_coop_time.h` | Co-op: one clock for all games and the smoothing between two known states, see below |
 | `mod_coop_state.h` | What the co-op files share: session state, the table of players, the calls from one file to another |
 | `mod_testrun.c` | Plays the map named in `mods/test_run.txt`, saves screenshots and closes the game (layout-and-load-order.md "Test runs") |
+| `mod_author.c` | A test run in which the author plays: the floor below the given place, and script errors as lines that a tool can read |
 | `mod_steps.c` | Moves the player through the steps in `mods/test_steps.txt` and writes what came of each. Keeps the real mouse, keyboard and gamepads out of a test run |
 
 `decide.c` and `addr.c` also build natively and are unit tested there. The generated tables come from `tools/tbl2c.c`.

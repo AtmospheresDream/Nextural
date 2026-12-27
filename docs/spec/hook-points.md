@@ -136,6 +136,8 @@ Any other missing entry turns off the features that need it (column "Used by"), 
 | `world.trigger` | call | Fires the map triggers with a given tag. | `world.trigger` |
 | `game.skill` | data | The current skill level id, and the skill table for names. | `game.skill` |
 | `game.map_time` | data | Time since the current map started. | `game.time`, log prefixes |
+| `video.step_mode` | data | How the steps of the game and the drawn pictures go together. A test run sets 1: one step, one picture. | `route` in a test run |
+| `video.leaves_out` | data | Whether pictures are left out on a slow computer. A test run sets 0. | `route` in a test run |
 | `input.action` | detour | A game action (fire, jump, use, movement, and so on) changes state. | `input` event |
 | `input.text` | detour | Text characters typed while a menu is shown. | Join code entry |
 

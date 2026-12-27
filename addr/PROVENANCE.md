@@ -120,6 +120,8 @@ One row per entry of each `addr/<build>.tbl`. The notes describe what a function
 | `player.pitch` | docs/behaviour/answers.md, section 4, turning | claude-opus | pending | 2026-12-24 |
 | `input.fire` | docs/behaviour/ui-menu.md#input.action gives the row of action bytes; which one is fire was seen from outside: it is 1 while the fire button is down. The check covers bytes that hold the address | claude-opus | pending | 2026-12-24 |
 | `level.end` | docs/behaviour/answers.md, section 5 (address and values); the check covers bytes that hold the documented address | claude-opus | pending | 2026-12-24 |
+| `video.step_mode` | docs/behaviour/answers.md, section 7 (address and values); the check covers bytes that hold the documented address | claude-opus | pending | 2026-12-27 |
+| `video.leaves_out` | docs/behaviour/answers.md, section 7 (address and values); the check covers bytes that hold the documented address | claude-opus | pending | 2026-12-27 |
 | `window.inactive` | docs/behaviour/input-window.md#focus | claude-opus nx-mcp | pending | 2026-12-24 |
 | `player.ammo` | docs/behaviour/gamedata-stats.md#weapons | claude-opus nx-mcp | pending | 2026-12-24 |
 | `player.guns` | docs/behaviour/gamedata-stats.md#weapons | claude-opus nx-mcp | pending | 2026-12-24 |

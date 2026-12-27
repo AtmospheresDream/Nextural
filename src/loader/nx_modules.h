@@ -42,6 +42,8 @@ typedef struct nx_hook_bind {
     nx_fn *orig;
 } nx_hook_bind;
 
+enum { NX_RUN_TOOL = 1, NX_RUN_AUTHOR };
+
 typedef struct nx_ctx {
     nx_mode mode;
     int tainted;

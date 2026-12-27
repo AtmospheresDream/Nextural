@@ -106,7 +106,7 @@ A new **MODS** entry on the main menu (hook-points.md `menu.main_build`). Its sc
 5. **Get mods.** The mods of nextural.dev with their state, and a page for each with one button. Installs and updates beside the running game ([get-mods.md](get-mods.md) "The page"). Missing in a build without a key.
 6. **Updates.** Whether Nextural and the mods are kept up to date by themselves, and what is out or ready. The question comes once by itself, over the first main menu ([update.md](update.md) "What the player sees"). Missing in a build without a key and in a version with a word behind it.
 
-Changes to the enabled set or order write `active.txt` and `loadorder.txt` and show "Restart to apply". The loader never reloads mods in a running process in v1, because assets, gameplay data and Luau states are built at start-up.
+Changes to the enabled set or order write `active.txt` and `loadorder.txt` and show "Restart to apply". The loader never reloads mods in a running process in v1, because assets, gameplay data and Luau states are built at start-up. The one exception is a test run in which the author plays: it can read the scripts again (layout-and-load-order.md "The author plays").
 
 Menu text from mods is shown only after replacing control and non-ASCII characters, and is cut to the width of its box.
 

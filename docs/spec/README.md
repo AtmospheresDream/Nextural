@@ -20,9 +20,12 @@ Status: version 1.0. The security review is not finished, see [SECURITY.md](../.
 | [net.md](net.md) | The `net` API, sync helpers, UDP transport, framing, handshake, rate limits |
 | [get-mods.md](get-mods.md) | Installing mods from the mod service: the signed list, the archive, moving a folder in, recovery, the page, the connection |
 | [update.md](update.md) | Updates of Nextural and the mods: the starter, versions in the game's folder, the job, the pages, Foehn, publishing |
+| [open-list.md](open-list.md) | Mods that anybody can publish, once uploads are open: the second list, what the game checks and remembers, what a break-in can do |
+| [film.md](film.md) | The film of a test run: the pieces that the loader writes and the packed file |
 | [online.md](online.md) | Playing without a forwarded port: the code, opening the way, linked games and signed statements, the web client, pages |
 | [achievements.md](achievements.md) | Taint, the `wsteam.dll` proxy, achievement and stat blocking |
 | [hook-points.md](hook-points.md) | Every game hook and call the loader needs, named by behaviour, and the address table format |
+| [level-sides.md](level-sides.md) | The sides of the things in a level plan: names, placed pictures, running on round a corner, cutting a solid in two |
 | [limits.md](limits.md) | Every numeric limit in one table |
 
 ## Conventions

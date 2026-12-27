@@ -48,7 +48,8 @@ static void *engine_user;
 static unsigned logs;
 static unsigned traces;
 static char last_trace[512];
-static char stop_lines[512];
+static char stop_lines[512], error_lines[1024];
+static unsigned removed;
 static uint32_t end_title[7] = {0, 0, 0, 0, 0, 0, 15};
 static int32_t screen_size[2] = {1024, 768};
 static int draw_calls, selection;
@@ -104,9 +105,12 @@ void nx_engine_set_sink(nx_engine_sink sink, void *u)
     engine_sink = sink;
     engine_user = u;
 }
+static int yard_open;
+static void yard_api(nx_game_api *a);
 void nx_engine_fill_api(nx_game_api *a)
 {
-    (void)a;
+    if (yard_open)
+        yard_api(a);
     if (ready) {
         void (*fn)(void) = ready;
         ready = NULL;
@@ -131,8 +135,7 @@ size_t nx_engine_actors(int (*want)(const char *kind), unsigned part, unsigned p
 }
 int nx_engine_actor_set(const nx_actor *a, unsigned what)
 {
-    (void)a;
-    (void)what;
+    removed += what == NX_ACTOR_REMOVE && a->ent.gen;
     return 0;
 }
 void nx_engine_frame(nx_ctx *ctx, int map)
@@ -241,6 +244,14 @@ void nx_log(const char *fmt, ...)
         vsnprintf(stop_lines + used, sizeof stop_lines - used, fmt, copy);
         va_end(copy);
     }
+    if (!strncmp(fmt, "script error: ", 14)) {
+        size_t used = strlen(error_lines);
+        va_list copy;
+        va_copy(copy, ap);
+        vsnprintf(error_lines + used, sizeof error_lines - used, fmt, copy);
+        va_end(copy);
+        strncat(error_lines, "\n", sizeof error_lines - strlen(error_lines) - 1);
+    }
     vfprintf(stderr, fmt, ap);
     va_end(ap);
     fputc('\n', stderr);
@@ -277,7 +288,7 @@ int nx_hook_ok(const char *id)
 }
 uint32_t nx_addr_of(const char *id)
 {
-    if (!strcmp(id, "ent.by_id"))
+    if (!strcmp(id, "ent.by_id") || !strcmp(id, "world.sight"))
         return 1;
     if (!strcmp(id, "ent.dead"))
         return (uint32_t)offsetof(fake_actor, dead);
@@ -408,8 +419,36 @@ static void lay_out(uint32_t id, float x, float y, float w, float h, const void 
     boxes[box_count].x = x, boxes[box_count].y = y, boxes[box_count].w = w, boxes[box_count++].h = h;
 }
 static int says;
+static int within(const float p[3], const float low[3], const float high[3])
+{
+    return p[0] > low[0] && p[0] < high[0] && p[1] > low[1] && p[1] < high[1] && p[2] > low[2] && p[2] < high[2];
+}
+
+static int open_way(const float line[6])
+{
+    static const float room[2][3] = {{-100, 0, -100}, {100, 300, 100}}, block[2][3] = {{20, 0, -20}, {60, 100, 20}};
+    int before = 0;
+    for (int i = 0; i <= 2000; ++i) {
+        float p[3];
+        for (int j = 0; j < 3; ++j)
+            p[j] = line[j] + (line[j + 3] - line[j]) * (float)i / 2000;
+        int now = within(p, room[0], room[1]) + 2 * within(p, block[0], block[1]);
+        if (i && now != before)
+            return 0;
+        before = now;
+    }
+    return 1;
+}
+
 int nx_game_call(const char *id, const uint32_t *a, unsigned n, uint64_t *ret)
 {
+    if (!strcmp(id, "world.sight")) {
+        float line[6];
+        assert(n == 6);
+        memcpy(line, a, sizeof line);
+        *ret = open_way(line) ? 1 : 2 * (unsigned)(line[0] == -90);
+        return 0;
+    }
     if (!strcmp(id, "ui.message")) {
         char line[64];
         assert(n == 7 && nx_gstr_read(a, line, sizeof line) >= 0);
@@ -1235,13 +1274,9 @@ static void pages_test(nx_ctx *ctx)
 
 #include "../get/pages.inc"
 
-static int pretended;
-static size_t guests;
-static int pretended_behind;
-static const char *pretended_note;
-static uint64_t skipped_ms;
 uint64_t __real_nx_net_now_ms(void);
 uint64_t __wrap_nx_net_now_ms(void) { return __real_nx_net_now_ms() + skipped_ms; }
+static size_t guests;
 int __real_nx_session_state(void);
 int __wrap_nx_session_state(void) { return pretended ? pretended : __real_nx_session_state(); }
 const char *__real_nx_session_note(void);
@@ -2297,6 +2332,143 @@ static void older_saves(void)
     put("modsaves/campaign/camp/slot3.mod", now);
 }
 
+static int yard_bounds(void *ctx, float low[3], float high[3])
+{
+    (void)ctx;
+    memcpy(low, (float[3]){-150, -50, -150}, 12);
+    memcpy(high, (float[3]){150, 400, 150}, 12);
+    return 1;
+}
+
+static int put_at(float x, float y, float z, float wanted_x, float wanted_y, float wanted_z)
+{
+    float feet[3] = {0};
+    const char *why = nx_author_floor((float[3]){x, y, z}, feet);
+    return !why && fabsf(feet[0] - wanted_x) < 1 && fabsf(feet[1] - wanted_y) < 1 && fabsf(feet[2] - wanted_z) < 1;
+}
+
+static int not_put(float x, float y, float z, const char *wanted)
+{
+    float feet[3];
+    const char *why = nx_author_floor((float[3]){x, y, z}, feet);
+    return why && strstr(why, wanted) != NULL;
+}
+
+static int in_yard(void *ctx) { return (void)ctx, 1; }
+static int any_kind(void *ctx, const char *kind) { return (void)ctx, kind != NULL; }
+static uint32_t same_life(void *ctx, uint32_t index) { return (void)ctx, index == 5 ? 9 : 0; }
+static int make_thing(void *ctx, const char *kind, const float pos[3], const float ori[3], nx_game_ent *out)
+{
+    (void)ctx, (void)kind, (void)pos, (void)ori;
+    *out = (nx_game_ent){5, 9};
+    return 1;
+}
+
+static void yard_api(nx_game_api *a)
+{
+    a->in_map = in_yard;
+    a->kind_registered = any_kind;
+    a->ent_gen = same_life;
+    a->spawn = make_thing;
+    a->map_bounds = yard_bounds;
+}
+
+static int in_log(const char *text)
+{
+    unsigned char *data;
+    size_t len;
+    assert(nx_file_read("mods/yard/log.txt", NX_LUAU_LOG_FILE_MAX, &data, &len));
+    data = realloc(data, len + 1);
+    data[len] = 0;
+    int count = 0;
+    for (const char *at = (char *)data; (at = strstr(at, text)); ++at)
+        ++count;
+    free(data);
+    return count;
+}
+
+static void test_author(nx_ctx *ctx)
+{
+    yard_open = 1;
+    ctx->test_run = NX_RUN_AUTHOR;
+    mod("yard", "script=scripts/main.luau\nscript_required=1\nnet=host_authority\n[campaign up]\ntitle=Yard\nepisode=up\n"
+                "[episode up]\ntitle=Up\nmaps=start ending\n[map start]\ntitle=Start\n");
+    assert(!make_dir("mods/yard/maps") && !make_dir("mods/yard/maps/map_start") && !make_dir("mods/yard/scripts"));
+    put("mods/yard/maps/map_start/map.mdx4", "map");
+    put("mods/yard/scripts/main.luau",
+        "net.define('gate',{x='u32'})\non('map_start',function() local n=(store.get('n') or 0)+1 store.set('n',n)\n"
+        "log.info('begins '..n) world.spawn('beast_brute',vector.create(0,0,0)) end)\n"
+        "on('map_end',function(_,why) log.info('ends '..why) end)\non('ui_draw',function() local t t.x=1 end)\n");
+    put("mods/active.txt", "format=1\nenabled=yard\n");
+    assert(!nx_mod_mods.init(ctx) && !nx_mod_vfs.init(ctx) && !nx_mod_filter.init(ctx) && !nx_mod_campaign.init(ctx) &&
+           !nx_mod_luau.init(ctx) && !nx_mod_net.init(ctx));
+    *binding(&nx_mod_campaign, "map.load_end")->orig = nothing;
+    *binding(&nx_mod_luau, "frame.hud_drawn")->orig = nothing;
+    enter("yard__start");
+    binding(&nx_mod_campaign, "map.load_end")->handler();
+    assert(ctx->in_level && in_log("begins 1\n") == 1 && !removed);
+    menu_open = 0;
+    for (int i = 0; i < 3; ++i)
+        binding(&nx_mod_luau, "frame.hud_drawn")->handler();
+    assert(!strcmp(error_lines, "script error: yard scripts/main.luau:5: attempt to index nil with 'x'\n"));
+    assert(nx_author_errors(0) == 3);
+
+    assert(!nx_scripts_again() && !nx_author_errors(0));
+    assert(in_log("ends other\n") == 1 && in_log("begins 1\n") == 2 && !in_log("begins 2\n") && removed == 1);
+    put("mods/yard/scripts/part.luau", "return { name = 'a new part that makes this file longer' }\n");
+    put("mods/yard/scripts/main.luau", "local part=require('part')\non('map_start',function() log.info('with '..part.name)\n"
+                                      "error('stop\\nhere') end)\n");
+    assert(!nx_scripts_again() && removed == 2 && in_log("with a new part") == 1 && nx_author_errors(0) == 1);
+    assert(strstr(error_lines, "\nscript error: yard scripts/main.luau:3: stop\n"));
+
+    put("mods/yard/scripts/main.luau", "local x =\n\n");
+    assert(!nx_scripts_again() && nx_author_errors(0) == 1 && strstr(error_lines, "\nscript error: yard scripts/main.luau:3: "));
+    assert(nx.set.mods[record("yard")].enabled && !nx.set_changed && nx_script_stopped(0));
+    assert(strstr(nx.notice, "mistake in the file"));
+    assert(!remove("mods/yard/scripts/main.luau"));
+    assert(!nx_scripts_again() && nx_author_errors(0) == 1 &&
+           strstr(error_lines, "\nscript error: yard scripts/main.luau:0: cannot read file\n"));
+    put("mods/yard/scripts/main.luau", "\033Lua is what compiled code begins with");
+    assert(!nx_scripts_again() && nx_author_errors(0) == 1 && nx_script_stopped(0));
+    put("mods/yard/scripts/main.luau", "on('map_start',function() log.info('well') end)\n");
+    assert(!nx_scripts_again() && !nx_author_errors(0) && in_log("well\n") == 1 && !nx_script_stopped(0) && !nx.notice[0]);
+    assert(!nx.warnings[0][0]);
+
+    assert(strstr(nx_session_host("0.0.0.0", "127.0.0.1", 27960), "test your map") &&
+           !nx_session_join("ZT-127.0.0.1:27960-AAAAAAAAAAAAAAAAAAAAAAAAAA"));
+    assert(!make_dir("modsaves") && !make_dir("modsaves/yard") && !make_dir("modsaves/yard/up") && !make_dir("modsaves/yard/up/save"));
+    says = 0;
+    slot_call("save.written", "save/slot1.sav");
+    nx_store_live(0);
+    assert(says == 1 && strstr(nx.notice, "writes no saves"));
+    assert(nx_file_missing("modsaves/yard/up/slot1.sav") && nx_file_missing("modsaves/yard/up/slot1.mod") &&
+           nx_file_missing("modsaves/yard/up/store.dat"));
+
+    assert(put_at(-30, 200, 0, -30, 0, 0) && put_at(0, 200, 0, -12, 0, 0) && put_at(95, 200, 60, 68, 0, 60) && put_at(-95, 1, -95, -68, 0, -68));
+    assert(put_at(40, 200, 0, 40, 100, 0));
+    assert(not_put(40, 50, 0, "no room") && not_put(0, 340, 0, "outside of all rooms") &&
+           not_put(120, 20, 0, "outside of all rooms") && not_put(0, 500, 0, "outside of the map") &&
+           not_put(NAN, 0, 0, "outside of the map"));
+    nx.api.map_bounds = NULL;
+    assert(not_put(0, 200, 0, "cannot be read"));
+
+    nx_author_errors(1);
+    error_lines[0] = 0;
+    nx_author_error(NULL, 0, "plain\001 words\ntest run: playing yard__start\nscripts/far.luau:12 function go\n", 69);
+    nx_author_error(NULL, 0, "scripts/far.luau:12: the same line again", 40);
+    nx_author_error(NULL, 0, "CPU budget", 10);
+    assert(!strcmp(error_lines, "script error: yard scripts/far.luau:12: plain  words\n"
+                                "script error: yard scripts/main.luau:0: CPU budget\n") && nx_author_errors(0) == 3);
+    ctx->test_run = 0;
+    assert(nx_scripts_again());
+    menu_open = 1;
+    nx_mod_net.shutdown(ctx);
+    nx_mod_luau.shutdown(ctx);
+    nx_mod_campaign.shutdown(ctx);
+    nx_mod_vfs.shutdown(ctx);
+    puts("loader author's run ok");
+}
+
 static void test_floors(nx_ctx *ctx)
 {
     unsigned char *one, *again;
@@ -2403,6 +2575,10 @@ int main(int argc, char **argv)
     ctx.game_dir = here;
 #endif
     assert(!make_dir("mods"));
+    if (argc == 2 && !strcmp(argv[1], "--author")) {
+        test_author(&ctx);
+        return 0;
+    }
     assert(!make_dir("modsaves"));
     if (argc == 2 && !strcmp(argv[1], "--floors")) {
         test_floors(&ctx);

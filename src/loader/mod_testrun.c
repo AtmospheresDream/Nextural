@@ -1,6 +1,8 @@
+#include "nx_film.h"
 #include "nx_menu.h"
 #include "nx_steps.h"
 #include <GL/gl.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
@@ -10,13 +12,19 @@
 #define MENU_MS 1500
 #define LOAD_MS 120000
 #define CLOSE_MS 10000
+#define ORDERS_MS 100
+#define IDLE_MS 250
+#define DEGREE 0.017453293f
+#define AFTER_MS 2000
 
 static enum { OFF, WAIT_MENU, LOADING, PLAYING, CLOSING, CLOSED } phase;
 static struct {
     char map[241];
-    int skill, seconds, shots, taken, route;
-    unsigned generation;
-    ULONGLONG since;
+    int skill, seconds, shots, taken, route, author, has_place, has_view, again;
+    int film, holds, from, secrets, over, whole, keep;
+    float place[3], view[2];
+    unsigned generation, placed, filmed;
+    ULONGLONG since, read, framed, ended;
 } plan;
 
 static void enter(int next)
@@ -28,6 +36,17 @@ static void enter(int next)
 static int bounded(int v, int low, int high)
 {
     return v < low ? low : v > high ? high : v;
+}
+
+static int decimals(const char *text, float *out, int count)
+{
+    char *end;
+    for (int i = 0; i < count; ++i, text = end) {
+        out[i] = strtof(text, &end);
+        if (end == text || !isfinite(out[i]))
+            return 0;
+    }
+    return 1;
 }
 
 void nx_test_run_open(void)
@@ -70,13 +89,42 @@ void nx_test_run_open(void)
             plan.shots = number;
         else if (!strcmp(line, "route"))
             plan.route = number;
+        else if (!strcmp(line, "play"))
+            plan.author = number == 1;
+        else if (!strcmp(line, "hold"))
+            plan.holds = number == 1;
+        else if (!strcmp(line, "film"))
+            plan.film = number == 1;
+        else if (!strcmp(line, "keep"))
+            plan.keep = bounded(number, 0, 200);
+        else if (!strcmp(line, "at"))
+            plan.has_place = decimals(value, plan.place, 3);
+        else if (!strcmp(line, "view"))
+            plan.has_view = decimals(value, plan.view, 2);
     }
     plan.skill = bounded(plan.skill, 0, 7);
     plan.seconds = bounded(plan.seconds, 1, 600);
     plan.shots = bounded(plan.shots, 0, 16);
-    nx.ctx->test_run = 1;
-    nx_steps_open(plan.route);
+    nx.ctx->test_run = plan.author ? NX_RUN_AUTHOR : NX_RUN_TOOL;
     enter(WAIT_MENU);
+    if (plan.author) {
+        nx_log("test run: map=%s skill=%d, the author plays, Steam left out, nothing is saved",
+               plan.map[0] ? plan.map : "(first)", plan.skill);
+        if (plan.keep)
+            nx_log("test run: health is filled up to %d", plan.keep);
+        if (!nx_steps_idle_hook())
+            nx_log("test run: scripts are read again only while the game's window is in front");
+        if (plan.film)
+            nx_film_open();
+        return;
+    }
+    nx_steps_open(plan.route);
+    if (plan.holds)
+        nx_steps_hold();
+    if (plan.route)
+        nx_film_own_settings();
+    if (plan.film)
+        nx_film_open();
     nx_log("test run: map=%s skill=%d seconds=%d shots=%d, Steam left out",
            plan.map[0] ? plan.map : "(first)", plan.skill, plan.seconds, plan.shots);
 }
@@ -137,9 +185,122 @@ int nx_test_run_shot(void)
     return plan.taken;
 }
 
+static void read_orders(void)
+{
+    char text[32] = "";
+    unsigned char *data;
+    size_t len;
+    ULONGLONG now = GetTickCount64();
+    if (now - plan.read >= ORDERS_MS) {
+        plan.read = now;
+        if (nx_file_read(NX_STEPS_ORDERS, sizeof text - 1, &data, &len)) {
+            memcpy(text, data, len);
+            free(data);
+            nx_file_io.remove_file(NULL, NX_STEPS_ORDERS);
+            if (!strncmp(text, "end", 3))
+                enter(CLOSING);
+            else if (!strncmp(text, "scripts", 7))
+                plan.again = 1;
+        }
+    }
+    if (!plan.again || phase != PLAYING)
+        return;
+    plan.again = 0;
+    const char *why = nx_scripts_again();
+    if (why)
+        nx_log("test run: scripts not read again: %s", why);
+    else
+        nx_log("test run: scripts read again, errors %u", nx_author_errors(0));
+}
+
+static int on_its_map(void)
+{
+    return nx.ctx->in_level && (!plan.map[0] || !strcmp(plan.map, nx.map) ||
+                                !strcmp(plan.map, nx_registry_listed(nx.registry, nx.map)));
+}
+
+static void put_down(void)
+{
+    nx_game_ent me;
+    float feet[3];
+    if (plan.placed == nx.map_generation || !on_its_map() || !nx.api.player_get ||
+        !nx.api.player_get(nx.api.ctx, &me))
+        return;
+    plan.placed = nx.map_generation;
+    const char *why = plan.has_place ? nx_author_floor(plan.place, feet) : "no place was given";
+    if (!why && !nx_steps_stand(feet))
+        why = "the player cannot be moved";
+    if (why) {
+        nx_log("test run: start point of the map: %s", why);
+        return;
+    }
+    if (plan.has_view)
+        nx_steps_look(plan.view[0] * DEGREE, plan.view[1] * DEGREE);
+    nx_log("test run: standing at %.1f %.1f %.1f", feet[0], feet[1], feet[2]);
+}
+
+static int game_number(const char *id)
+{
+    const int *at = (const int *)(uintptr_t)nx_addr_of(id);
+    return at ? *at : 0;
+}
+
+static int filmed(void)
+{
+    int step = nx_film_step(), secrets = game_number("secret.count");
+    if (!on_its_map())
+        return 0;
+    if (plan.filmed != nx.map_generation) {
+        if (step < 1 || step == plan.from || (!plan.author && !nx_steps_begun())) {
+            plan.from = step;
+            return 0;
+        }
+        plan.filmed = nx.map_generation;
+        plan.secrets = secrets;
+        plan.over = plan.whole = 0;
+        nx_log("test run: film from step %d", step);
+        nx_film_begin();
+    }
+    for (; plan.secrets < secrets; ++plan.secrets) {
+        nx_game_ent me;
+        float at[3] = {0};
+        if (nx.api.player_get(nx.api.ctx, &me))
+            nx.api.ent_pos(nx.api.ctx, me.index, at);
+        nx_log("test run: secret at step %d place %.0f %.0f %.0f", step, at[0], at[1], at[2]);
+    }
+    for (; plan.author && !plan.over && step - plan.from >= (plan.whole + 1) * 60; ++plan.whole)
+        nx_log("test run: played to step %d", plan.from + (plan.whole + 1) * 60);
+    if (!plan.over && game_number("level.end")) {
+        plan.over = 1;
+        plan.ended = GetTickCount64();
+        nx_log("test run: level ended at step %d", step);
+        nx_film_end();
+    }
+    return plan.over && GetTickCount64() - plan.ended >= AFTER_MS;
+}
+
+void nx_test_run_idle(void)
+{
+    const uint8_t *inactive = (const uint8_t *)(uintptr_t)nx_addr_of("window.inactive");
+    if (phase == OFF || !plan.author || !nx_main_thread() || !inactive || !*inactive ||
+        GetTickCount64() - plan.framed < IDLE_MS)
+        return;
+    if (phase == LOADING)
+        plan.since = GetTickCount64();
+    read_orders();
+    if (phase == CLOSING || phase == CLOSED) {
+        nx_test_run_frame();
+        return;
+    }
+    Sleep(10);
+}
+
 void nx_test_run_menu(void)
 {
-    if (phase != OFF)
+    plan.framed = GetTickCount64();
+    if (plan.author)
+        read_orders();
+    else if (phase != OFF)
         nx_steps_awake(0);
     if (nx.ctx->mode != NX_MODE_MODDED) {
         if (phase == WAIT_MENU)
@@ -147,9 +308,11 @@ void nx_test_run_menu(void)
         nx_test_run_frame();
         return;
     }
-    if (phase != WAIT_MENU || GetTickCount64() - plan.since < MENU_MS)
+    if (phase != WAIT_MENU || (!plan.author && GetTickCount64() - plan.since < MENU_MS))
         return;
     plan.generation = nx.map_generation;
+    if (plan.author)
+        nx_author_begin(plan.map);
     if (nx_menu_start(plan.map, plan.skill)) {
         enter(LOADING);
         return;
@@ -161,12 +324,14 @@ void nx_test_run_frame(void)
 {
     ULONGLONG spent = GetTickCount64() - plan.since;
     HWND window;
-    if (phase != OFF)
+    plan.framed = GetTickCount64();
+    if (plan.author)
+        read_orders();
+    else if (phase != OFF && !plan.author)
         nx_steps_awake(phase == PLAYING);
     switch (phase) {
     case LOADING:
-        if (nx.map_generation != plan.generation && nx.ctx->in_level &&
-            (!plan.map[0] || !strcmp(plan.map, nx.map) || !strcmp(plan.map, nx_registry_listed(nx.registry, nx.map)))) {
+        if (nx.map_generation != plan.generation && on_its_map()) {
             nx_log("test run: playing %s", nx.map);
             enter(PLAYING);
         } else if (spent > LOAD_MS) {
@@ -175,6 +340,15 @@ void nx_test_run_frame(void)
         }
         break;
     case PLAYING:
+        if (plan.film && filmed()) {
+            enter(CLOSING);
+            break;
+        }
+        if (plan.author) {
+            put_down();
+            nx_steps_fill((float)plan.keep);
+            break;
+        }
         if (plan.taken < plan.shots &&
             spent >= (ULONGLONG)(plan.seconds * 1000 / (plan.shots + 1) * (plan.taken + 1)))
             nx_test_run_shot();
@@ -182,6 +356,7 @@ void nx_test_run_frame(void)
             enter(CLOSING);
         break;
     case CLOSING:
+        nx_film_end();
         if (plan.shots && !plan.taken)
             nx_test_run_shot();
         nx_log("test run: done");

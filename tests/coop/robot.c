@@ -269,7 +269,7 @@ static void find_fight(void)
         ;
 }
 
-static float steer(float yaw, float pitch, float most)
+static float steered(float yaw, float pitch, float most)
 {
     float turn = remainderf(yaw - robot.yaw, 2 * PI), tilt = pitch - robot.pitch;
     float left = fabsf(turn) + fabsf(tilt);
@@ -311,7 +311,7 @@ static int picture(int t)
         look(robot.yaw, robot.pitch = 0);
     } else if (!plan.duel && foe(&at, &health)) {
         way = sub(at, run.at);
-        steer(atan2f(-way.x, -way.z), 0, 0.09f);
+        steered(atan2f(-way.x, -way.z), 0, 0.09f);
     }
     press(FIRE, plan.duel);
     if (second % 9)
@@ -400,7 +400,7 @@ static void act(int t)
             robot.base = robot.yaw + 1.7f;
             robot.still = 0;
         }
-        steer(robot.base + 0.8f * sinf((float)now * 2 * PI / 150), 0, 0.06f);
+        steered(robot.base + 0.8f * sinf((float)now * 2 * PI / 150), 0, 0.06f);
         press(FORWARD, walkable(robot.yaw, 130));
         press(BACK, 0);
     } else if (now < FIGHT) {
@@ -419,7 +419,7 @@ static void act(int t)
             skipped[run.skips++ % SKIPPED_MAX] = run.target;
         way = sub(at, run.at);
         way.y -= EYE - 80;
-        float off = steer(atan2f(-way.x, -way.z), atan2f(way.y, flat(way)), 0.09f);
+        float off = steered(atan2f(-way.x, -way.z), atan2f(way.y, flat(way)), 0.09f);
         press(FIRE, off < 0.12f && t % 60 < 45);
         press(FORWARD, flat(way) > 420 && walkable(robot.yaw, 130));
         press(BACK, flat(way) < 220 && walkable(robot.yaw + PI, 130));
@@ -432,7 +432,7 @@ static void act(int t)
             tap(JUMP);
         press(DUCK, now > FIGHT + 80 && now < ROUND - 10);
         if (now < FIGHT + 90)
-            steer(robot.yaw + 0.07f, 0.5f * sinf((float)(now - FIGHT) * 2 * PI / 90), 0.07f);
+            steered(robot.yaw + 0.07f, 0.5f * sinf((float)(now - FIGHT) * 2 * PI / 90), 0.07f);
         robot.base = robot.yaw;
         run.skips = 0;
     }

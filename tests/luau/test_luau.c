@@ -53,6 +53,8 @@ static struct {
     char sent_str[NX_NET_STR_MAX + 1];
     size_t nsent;
     int sends;
+    char told[4][512];
+    int ntold;
 } G;
 
 static int failures;
@@ -327,6 +329,15 @@ static void g_log_write(void *c, int mod, const char *line, size_t len)
         printf("[mod %d] %.*s", mod, (int)len, line);
 }
 
+static int telling;
+static void g_error(void *c, int mod, const char *text, size_t len)
+{
+    (void)c;
+    if (G.ntold < 4)
+        snprintf(G.told[G.ntold], sizeof G.told[0], "%d %.*s", mod, (int)len, text);
+    G.ntold++;
+}
+
 static const nx_game_api fake_game = {
     NULL,          g_in_map,     g_map_info,     g_bounds,     g_ent_gen,
     g_ent_kind,    g_ent_alive,  g_ent_pos,      g_ent_pos,    g_ent_hp,
@@ -334,7 +345,7 @@ static const nx_game_api fake_game = {
     g_kind_registered, g_spawn,  NULL,           g_player_get, NULL,
     NULL,          g_time,       g_build,        g_ui_text,    NULL,
     NULL,          g_ui_message, g_read_file,    g_log_write,
-    1u << NX_EV_INPUT};
+    g_error,       1u << NX_EV_INPUT};
 
 static int n_state(void *c)
 {
@@ -420,6 +431,8 @@ static nx_luau *start(int nmods, const unsigned *mem_mb, int net)
     memset(&cfg, 0, sizeof cfg);
     if (G.gives)
         game.player_give = g_give;
+    if (!telling)
+        game.script_error = NULL;
     cfg.game = &game;
     cfg.net = &fake_net;
     cfg.session_seed = 42;
@@ -1005,6 +1018,62 @@ static void test_errors(void)
     finish();
 }
 
+static void forget_ents(void)
+{
+    uint32_t i;
+    for (i = 2; i < MAXENTS; i++)
+        G.ents[i].gen = 0;
+}
+
+static int told(int i, const char *how)
+{
+    return i < G.ntold && !strncmp(G.told[i], how, strlen(how));
+}
+
+static void test_error_reports(void)
+{
+    nx_game_ent mine[NX_LUAU_LIVE_SPAWNS];
+    telling = 1;
+    run1("local x = 1\nlocal = 2\n");
+    CHECK(G.ntold == 1 && told(0, "0 scripts/main.luau:2: "), "a script that does not compile is told with its line");
+    CHECK(!running(0) && !strcmp(reason(0), NX_LUAU_MISTAKE), "its author reads that it has a mistake");
+    finish();
+    run1("local t\n\nt.x = 1\n");
+    CHECK(G.ntold == 1 && told(0, "0 scripts/main.luau:3: "), "an error at the start is told with its line");
+    finish();
+
+    reset();
+    add_file(1, "scripts/main.luau",
+             "local far = require('far')\non('map_start', function() far.go() end)\non('map_end', function() error('plain', 0) end)\n");
+    add_file(1, "scripts/far.luau", "return { go = function()\n    error('too far')\nend }\n");
+    start(2, NULL, 0);
+    nx_luau_run_main(G.h);
+    CHECK(G.ntold == 1 && told(0, "0 cannot read file"), "a script that is not there is told");
+    ev_simple(NX_EV_MAP_START);
+    CHECK(G.ntold == 2 && told(1, "1 scripts/far.luau:2: too far\n"), "an error in a file of its own names that file");
+    ev_simple(NX_EV_MAP_END);
+    CHECK(G.ntold == 3 && told(2, "1 plain\nscripts/main.luau:3"), "an error without a place has it in the trace");
+    finish();
+
+    run1("on('map_start', function() while true do end end)\n");
+    ev_simple(NX_EV_MAP_START);
+    CHECK(G.ntold == 1 && strstr(G.told[0], "CPU budget exceeded"), "a handler that took too long is told as that");
+    finish();
+
+    reset();
+    G.in_map = 1;
+    new_ent("player");
+    add_file(0, "scripts/main.luau", "for _ = 1, 3 do world.spawn('beast_brute', vector.create(0, 0, 0)) end\n");
+    start(1, NULL, 0);
+    nx_luau_run_main(G.h);
+    CHECK(nx_luau_spawned(G.h, 0, mine, NX_LUAU_LIVE_SPAWNS) == 3 && mine[2].gen, "what a script has put into the map is listed");
+    CHECK(nx_luau_spawned(G.h, 0, mine, 2) == 2 && !nx_luau_spawned(G.h, 1, mine, 2), "and no more than there is room for");
+    forget_ents();
+    CHECK(!nx_luau_spawned(G.h, 0, mine, NX_LUAU_LIVE_SPAWNS), "what is gone is not listed");
+    finish();
+    telling = 0;
+}
+
 static void test_require(void)
 {
     reset();
@@ -1412,13 +1481,6 @@ static void test_many_handlers(void)
     fake_time(NX_EV_UI_DRAW, 20);
     CHECK(running(0) && !log_has(0, "CPU budget"), "every frame has its own budget");
     finish();
-}
-
-static void forget_ents(void)
-{
-    uint32_t i;
-    for (i = 2; i < MAXENTS; i++)
-        G.ents[i].gen = 0;
 }
 
 static void test_split_freeze(void)
@@ -2170,6 +2232,7 @@ int main(void)
     test_recursion();
     test_patterns();
     test_errors();
+    test_error_reports();
     test_require();
     test_alike_words();
     test_alike_keys();

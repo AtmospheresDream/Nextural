@@ -290,7 +290,7 @@ static void their_order(void)
 
 static nx_get_build build_of(const uint16_t v[4]) { return (nx_get_build){{v[0], v[1], v[2]}, v[3]}; }
 
-static int newer_than_mine(nx_get_build v) { return nx_job_any(v) && nx_job_rank(v, nx_job_build(NX_VERSION)) > 0; }
+static int newer_than_mine(nx_get_build v) { return nx_job_any(v) && nx_job_rank(v, nx_job_base(NX_VERSION)) > 0; }
 
 static void explain(const char *reason)
 {
@@ -861,7 +861,7 @@ static int create_session(nx_ctx *ctx)
     unsigned char net[NX_MODS_DISCOVERY_MAX];
     uint8_t stopped[NX_NET_HASH_LEN] = {0};
     static nx_net_about abouts[NX_NET_MODS_MAX];
-    const nx_get_build own = nx_job_build(NX_VERSION);
+    const nx_get_build own = nx_job_base(NX_VERSION);
     nx_net_config cfg = {.max_peers = NX_NET_PEERS_MAX, .about = abouts, .version = {own.version.major, own.version.minor, own.version.patch, own.beta}};
     nx_luau_sync_api sync = {variable, entity};
     const nx_net_callbacks cb = {.session_start = started,
@@ -929,7 +929,7 @@ static int create_session(nx_ctx *ctx)
     for (int i = 0; i < scripts; ++i)
         if (net[i])
             for (int j = 0; j < (int)nx_luau_net_schema_count(nx.host, from_wire[i]); ++j)
-                if (!define(NULL, from_wire[i], j, nx_luau_net_schema(nx.host, from_wire[i], j))) {
+                if (!define(NULL, from_wire[i], j, nx_luau_net_schema(nx.host, from_wire[i], j)) && !nx_author()) {
                     nx_stop_mod(nx_slot(from_wire[i]), "network schema refused by the transport");
                     nx_net_destroy(session);
                     session = NULL;
@@ -974,6 +974,15 @@ static int open_session(uint32_t local, uint16_t port)
     return NX_NET_OK;
 }
 
+void nx_session_scripts(int open)
+{
+    nx_net_destroy(session);
+    session = NULL;
+    memset(tracked, 0, sizeof tracked);
+    if (open && create_session(nx.ctx) < 0)
+        nx_log("network: no session after the scripts were read again");
+}
+
 const char *nx_session_host(const char *bind_ip, const char *public_ip, unsigned port)
 {
     uint8_t key[16];
@@ -981,6 +990,8 @@ const char *nx_session_host(const char *bind_ip, const char *public_ip, unsigned
     char code[65];
     uint32_t local = 0;
     static const char unavailable[] = "Multiplayer is not available, look at mods/loader.log.";
+    if (nx_author())
+        return NX_MSG_ALONE;
     if (!port || port > 65535)
         return "The port must be a number from 1 to 65535.";
     if (!public_ip[0])
@@ -1037,6 +1048,8 @@ int nx_session_join(const char *code)
     uint32_t ip;
     uint16_t port;
     uint8_t key[16];
+    if (nx_author())
+        return 0;
     host_ended = 0;
     if (nx_online_join(code))
         return 1;

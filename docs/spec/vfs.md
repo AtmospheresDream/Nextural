@@ -79,7 +79,7 @@ Each mod's folder tree is limited to 16 levels and 10,000 files.
 
 Extensions are matched after folding to lower case.
 
-Exported map folders also hold files that only the map editor and its light generator read: `xtmap`, `xca` and `xcm`. The loader skips them without a log line or a warning. The game never asks for them, and they are never served.
+Exported map folders also hold files that only the game's own map editor and its light generator read: `xtmap`, `xca` and `xcm`. The loader skips them without a log line or a warning. The game never asks for them, and they are never served.
 
 A file with an allowed extension that lies in a folder the loader does not read, or under `assets/` in an archive that never holds that kind of file, gives one log line per folder and a menu warning.
 

@@ -76,6 +76,24 @@ int nx_checked_read(const nx_vfs_entry *e, size_t max, unsigned char **buf, size
     return !c;
 }
 
+static int script_as_it_is(int slot, const char *path, size_t max, unsigned char **buf, size_t *len)
+{
+    const nx_mod_record *m = nx_slot(slot);
+    if (!m || !m->enabled)
+        return 0;
+    nx_vfs_err v = nx_vfs_read(m->root, path, NX_VFS_SIZE_ANY, buf, len);
+    nx_content_err c = v || *len > max ? 0
+                                       : nx_content_check(path, strlen(path), *buf, *len, m->folder, NULL, NULL, NULL);
+    if (!v && !c && *len <= max)
+        return 1;
+    nx_log("%s/%s: %s", m->folder, path, v ? nx_vfs_strerror(v) : c ? nx_content_strerror(c) : "too large");
+    if (!v)
+        free(*buf);
+    *buf = NULL;
+    *len = 0;
+    return 0;
+}
+
 int nx_mod_read(void *ctx, int slot, const char *path, size_t max, unsigned char **buf, size_t *len)
 {
     size_t i;
@@ -85,14 +103,15 @@ int nx_mod_read(void *ctx, int slot, const char *path, size_t max, unsigned char
     *len = 0;
     if (!path || nx_vfs_path_normalize(path, strlen(path), NX_VFS_FILE, key))
         return 0;
+    int fresh = nx_author() && !strncmp(key, "scripts/", 8) && !strcmp(key + strlen(key) - 5, ".luau");
     for (i = 0; i < nx_vfs_index_count(nx.index); ++i) {
         const nx_vfs_entry *e = nx_vfs_index_at(nx.index, i);
         if (e->slot == slot &&
             !nx_vfs_path_normalize(e->src, strlen(e->src), NX_VFS_FILE, source) &&
             !strcmp(key, source))
-            return nx_checked_read(e, max, buf, len);
+            return fresh ? script_as_it_is(slot, e->src, max, buf, len) : nx_checked_read(e, max, buf, len);
     }
-    return 0;
+    return fresh && script_as_it_is(slot, path, max, buf, len);
 }
 
 static int init(nx_ctx *ctx)

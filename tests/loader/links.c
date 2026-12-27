@@ -17,8 +17,25 @@ void nx_read_unlock(void) {}
 int nx_menu_start(const char *map, int skill) { return map && skill < 0; }
 void nx_log(const char *fmt, ...) { (void)fmt; }
 void nx_steps_open(int route) { (void)route; }
+void nx_steps_hold(void) {}
 void nx_steps_awake(int playing) { (void)playing; }
 int nx_steps_frame(void) { return 0; }
+int nx_steps_idle_hook(void) { return 1; }
+int nx_steps_begun(void) { return 0; }
+void nx_film_open(void) {}
+void nx_film_begin(void) {}
+void nx_film_end(void) {}
+void nx_film_own_settings(void) {}
+int nx_film_step(void) { return 0; }
+int nx_steps_stand(const float feet[3]) { return feet != NULL; }
+void nx_steps_look(float yaw, float pitch) { (void)yaw, (void)pitch; }
+int nx_steps_fill(float health) { return health > 0; }
+int nx_main_thread(void) { return 1; }
+uint32_t nx_addr_of(const char *id) { return id == NULL; }
+void nx_author_begin(const char *map) { (void)map; }
+const char *nx_scripts_again(void) { return NULL; }
+const char *nx_author_floor(const float at[3], float feet[3]) { return at == feet ? "" : NULL; }
+unsigned nx_author_errors(int again) { return (unsigned)again; }
 
 static void check(int ok, const char *what)
 {
@@ -135,6 +152,18 @@ int main(void)
         check(ctx.test_run == tool && GetFileAttributesA("mods/test_run.txt") == INVALID_FILE_ATTRIBUTES,
               "a plan for a test run counts only when a tool has started the game");
     }
+    static const char mine[] = "map = x\nskill = 2\nplay = 1\nat = 1.5 -2 3\nview = 90 0\n";
+    check(nx_file_write("mods/test_run.txt", mine, sizeof mine - 1, 0), "an author's plan");
+    nx_test_run_open();
+    check(ctx.test_run == NX_RUN_AUTHOR, "a plan with play = 1 is a run in which the author plays");
+    DeleteFileA("modsaves/evil/ember/slot3.sav");
+    check(!save("save/slot3.sav") && !save("tempsave.sav") && !save("globsave.save") && !save("demo/one.dem") &&
+              GetFileAttributesA("modsaves/evil/ember/slot3.sav") == INVALID_FILE_ATTRIBUTES &&
+              GetFileAttributesA("tempsave.sav") == INVALID_FILE_ATTRIBUTES &&
+              holds("save/slot1.sav", "ORIGINAL") && save("screen.png"),
+          "nothing is saved while the author plays");
+    ctx.test_run = 0;
+    check(save("save/slot3.sav") && holds("modsaves/evil/ember/slot3.sav", "SAVE"), "saves work in an ordinary run");
     char settings[16];
     check(!nx_settings_text(settings, sizeof settings) && !*settings, "settings that are not there");
     f = fopen("settings.conf", "wb");
