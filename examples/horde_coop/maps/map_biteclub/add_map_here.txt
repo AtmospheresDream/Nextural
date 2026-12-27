@@ -1,0 +1,5 @@
+This folder is empty in the repository. Build the level from the plan, in the folder of the mod:
+
+nxmap build plans/biteclub.json maps/map_biteclub
+
+The download of Horde Co-op has it already. Without it the mod still works on every other level.

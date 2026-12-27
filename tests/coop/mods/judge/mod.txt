@@ -1,0 +1,8 @@
+format = 1
+id = judge
+title = Horde judge
+version = 1.0.0
+description = Records monster sightings and hits on players in log.txt on the host or in a solo game.
+scope = global
+net = host_authority
+script = scripts/main.luau

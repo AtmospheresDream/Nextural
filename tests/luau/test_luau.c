@@ -2832,6 +2832,7 @@ static void test_random(void)
     finish();
 }
 
+#include "horde.inc"
 int main(void)
 {
     test_environment();
@@ -2865,6 +2866,7 @@ int main(void)
     test_give();
     test_entities();
     test_coop_players();
+    test_horde();
     test_orders();
     test_view();
     test_order_ray_limits();

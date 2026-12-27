@@ -93,13 +93,13 @@ $(BUILD)/win32/luau/libnxluau.a: $(NXLUAU_WIN32_OBJ)
 	rm -f $@
 	$(WIN32_AR) rcs $@ $^
 
-$(BUILD)/luau/luau_test: $(NXLUAU_TEST) $(NXLUAU_NATIVE_OBJ) $(BUILD)/luau/libluau.a $(NXLUAU_HDR) \
+$(BUILD)/luau/luau_test: $(NXLUAU_TEST) tests/luau/horde.inc $(NXLUAU_NATIVE_OBJ) $(BUILD)/luau/libluau.a $(NXLUAU_HDR) \
 		$(LUAU_RUST_NATIVE)
 	$(CC) $(CFLAGS_NATIVE) $(NXLUAU_INC) -c -o $(BUILD)/luau/test_luau.o $(NXLUAU_TEST)
 	$(LUAU_CXX) -fsanitize=address,undefined -o $@ $(BUILD)/luau/test_luau.o \
 		$(NXLUAU_NATIVE_OBJ) $(BUILD)/luau/libluau.a $(RUST_NATIVE_LDLIBS) -lm
 
-$(BUILD)/win32/luau/luau_test.exe: $(NXLUAU_TEST) $(LUAU_WIN32_LIBS) $(NXLUAU_WIN32_SHARED) $(NXLUAU_HDR) \
+$(BUILD)/win32/luau/luau_test.exe: $(NXLUAU_TEST) tests/luau/horde.inc $(LUAU_WIN32_LIBS) $(NXLUAU_WIN32_SHARED) $(NXLUAU_HDR) \
 		$(LUAU_RUST_WIN32)
 	$(WIN32_CC) $(CFLAGS_WIN32) -msse2 -mfpmath=sse $(NXLUAU_INC) -c \
 		-o $(BUILD)/win32/luau/test_luau.o $(NXLUAU_TEST)

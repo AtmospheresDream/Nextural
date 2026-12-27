@@ -42,18 +42,14 @@ printf 'SETWINPOS 0 0\nSETSCREEN %d %d 0\nSETMUTE %d\nVSYNC 0\nSETFRAMEMODE 1\n%
 printf 'format = 1\nenabled = coop_horde\n' > "$TO/mods/active.txt"
 printf 'map = coop_horde__field\nskill = 2\nseconds = %d\nroute = 1\n' ${LONG:-60} > "$TO/mods/test_run.txt"
 rm -f "${OUT:?}"/*
-for ((slot = 0; slot < 40; slot++)); do
-	exec 7> "$Z/run/locks/coop-stage-$slot"
-	flock -n 7 && [ ! -e /tmp/.X11-unix/X$((480 + slot)) ] && break
-done
-[ $slot -lt 40 ] || { echo "no free place"; exit 1; }
-PORT=$((29200 + slot))
+. "$ROOT/foehn/tools/slot.sh"
+take_slot
 printf 'role = host\nport = %d\nkeep = 200\nshots = %d\nplace = %s\nstage = %d\n' $PORT $SHOTS "$PLACE" $([ $WHAT = guns ] && echo 2 || echo 1) > "$TO/mods/coop_test.txt"
-PATH=$Z/tools/smoke/igpu:$PATH Xvfb :$((480 + slot)) -screen 0 ${SIZE}x24 -nolisten tcp > "$OUT/x.log" 2>&1 7>&- &
+PATH=$Z/tools/smoke/igpu:$PATH Xvfb :$BASE -screen 0 ${SIZE}x24 -nolisten tcp > "$OUT/x.log" 2>&1 7>&- &
 X=$!
-for ((i = 0; i < 50; i++)); do [ -S /tmp/.X11-unix/X$((480 + slot)) ] && break; sleep 0.2; done
+for ((i = 0; i < 50; i++)); do [ -S /tmp/.X11-unix/X$BASE ] && break; sleep 0.2; done
 export SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null __GLX_VENDOR_LIBRARY_NAME=mesa LP_NUM_THREADS=4 FOEHN_FENCE=off FOEHN_TRACE=fixes NEXTURAL_RUN=coop
-(cd "$TO" && DISPLAY=:$((480 + slot)) exec "$FOEHN" "$TO/Zortch.exe") > "$OUT/game.log" 2>&1 7>&- &
+(cd "$TO" && DISPLAY=:$BASE exec "$FOEHN" "$TO/Zortch.exe") > "$OUT/game.log" 2>&1 7>&- &
 GAME_PID=$!
 CROWD_PID= RELAY=
 for ((i = 0; i < 300; i++)); do [ -s "$TO/mods/coop_code.txt" ] && break; sleep 0.2; done
@@ -62,10 +58,10 @@ if [ $WHAT != guns ] && [ -s "$TO/mods/coop_code.txt" ]; then
 	cp -a "$TO/mods/coop_horde" "$TO/mods/active.txt" "$TO/crowd_mods/"
 	sleep 4
 	CODE=$(cat "$TO/mods/coop_code.txt")
-	"$ROOT/build/coop/relay" $((PORT + 100)) $PORT $LINE 7 > "$OUT/wire.txt" 2> "$OUT/wire.log" 7>&- &
+	"$ROOT/build/coop/relay" $((PORT + 1)) $PORT $LINE 7 > "$OUT/wire.txt" 2> "$OUT/wire.log" 7>&- &
 	RELAY=$!
 	sleep 0.5
-	"$CROWD" "${CODE/:$PORT-/:$((PORT + 100))-}" "$(sha256sum "$TO/Zortch.exe" | cut -d' ' -f1)" "$TO/crowd_mods" x scenes > "$OUT/crowd.log" 2>&1 7>&- &
+	"$CROWD" "${CODE/:$PORT-/:$((PORT + 1))-}" "$(sha256sum "$TO/Zortch.exe" | cut -d' ' -f1)" "$TO/crowd_mods" x scenes > "$OUT/crowd.log" 2>&1 7>&- &
 	CROWD_PID=$!
 fi
 for ((i = 0; i < ${LONG:-60} + 60; i++)); do kill -0 $GAME_PID 2>/dev/null || break; sleep 1; done

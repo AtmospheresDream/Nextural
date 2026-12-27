@@ -1,3 +1,4 @@
+#define NX_LUAU_NET_NAMESPACED
 #define nx_steps_open steps_open
 #define nx_steps_awake steps_awake
 #define nx_steps_frame steps_frame
@@ -38,6 +39,7 @@ static struct {
 } robot;
 
 #include "ends.inc"
+#include "arena.inc"
 
 void nx_steps_open(int route);
 void nx_steps_awake(int playing);
@@ -51,6 +53,7 @@ void nx_steps_open(int route)
     static char text[16384];
     memset(text, 0, sizeof text);
     steps_open(route);
+    arena_open();
     memset(&plan, 0, sizeof plan);
     memset(&robot, 0, sizeof robot);
     if (!nx_file_read(PLAN, sizeof text - 1, &data, &len))
@@ -127,7 +130,11 @@ void nx_steps_open(int route)
             plan.kill = whole;
         else if (!strcmp(line, "late"))
             plan.late = whole;
+        else
+            arena_option(line, value, whole);
     }
+    if (horde.enabled)
+        leg_count = act_count = 0;
     nx_log("coop robot: role %d port %d", plan.role, plan.port);
 }
 
@@ -452,7 +459,7 @@ static void count_charges(void)
 int nx_steps_frame(void)
 {
     int before = run.last;
-    if (!plan.role)
+    if (!plan.role && !horde.enabled)
         return steps_frame();
     if (leg_count || act_count)
         return 1;
@@ -463,6 +470,25 @@ int nx_steps_frame(void)
     watch();
     if (run.last == before)
         return 1;
+    if (horde.enabled) {
+        if (plan.die && run.last > plan.die * 60) {
+            float *left = player_field("ent.hp", 4);
+            plan.die = 0;
+            if (left)
+                *left = 0;
+        }
+        if (horde.weak && run.last > horde.weak * 60) {
+            float *left = player_field("ent.hp", 4);
+            horde.weak = 0;
+            if (left)
+                *left = 2;
+        }
+        if (plan.leave && run.last > plan.leave * 60) {
+            plan.leave = 0;
+            nx_session_leave();
+        }
+        return arena(run.last);
+    }
     count_charges();
     if (plan.stops)
         coop_record_movers();

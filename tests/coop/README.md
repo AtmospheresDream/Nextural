@@ -51,6 +51,8 @@ A pair needs about 65 seconds, all twelve about five minutes with three pairs at
 
 `COOP_FRAMES=999` runs both games with the video option Uncap, where the game draws several pictures for one step and in another order. Set `vblank_mode=0` with it, or the display of the test holds the game at 60 pictures a second. `run` names every game whose log says that names and texts were away for a moment (`screen:` in `loader.log`).
 
+`COOP_WITH="folder folder"` switches on more mods in both games, for example `COOP_WITH=examples/recipes/kill_board`.
+
 Everything lands in `run/rigs/c-NAME/out/PART-CONDITION`: both records, both `loader.log`, what the games printed, and `wire.txt` with the bytes of every second. `COOP_LEAVE=1` keeps the two game folders, for example to read the `log.txt` of a mod. For one pair in full sentences:
 
 ```sh
@@ -59,6 +61,30 @@ cd "$Z/run/rigs/c-NAME/out/horde-far"
 ```
 
 `compare` also takes `--lag 130`, to judge against a delay you intend instead of the one it finds.
+
+## Play Horde Co-op
+
+Use `start-near` for [Horde Co-op](../../examples/horde_coop) on the first level. `horde-near` runs the separate hall test.
+
+```sh
+COOP_LEAVE=1 COOP_HOST_PLAN=$'horde = 1\ntake = left' COOP_JOIN_PLAN=$'horde = 1\ntake = right' \
+    tests/coop/run -n offers start-near
+```
+
+| Line in `mods/coop_test.txt` | What the test player does |
+| --- | --- |
+| `horde = 1` | Fights and helps fallen friends without test supplies, forced moves or fixed health. For solo play omit `role`. |
+| `start = 6` | The host or solo player waits this many seconds before holding USE. The default is 6, the range 0 to 600. |
+| `take = left` | Presses USE for supplies. Set `right` for KICK or `mix` to alternate presses (the default). |
+| `again = 1` | The host or solo player tries to start another run after 25 seconds without a live enemy. |
+| `clumsy = 40` | On 40% of aim adjustments the shot can go up to six degrees either side. The player also pauses while dodging. Set 0 to 100. |
+| `idle = 1` | Looks around without starting a run, fighting or choosing an offer. |
+| `weak = 40` | Has two health points left after 40 seconds in the level, so the next hit brings the player down. |
+| `die = 40`, `leave = 40` | Really dies, or leaves the session, after 40 seconds in the level. |
+
+Each game writes a line a second to `mods/arena_robot.txt` with the player's position, health, ammunition, nearby enemies and current action. `COOP_LEAVE=1` keeps the game folders after the test.
+
+For a closer look, copy [judge](mods/judge) into `mods` and enable it on every computer. Put it first in `mods/loadorder.txt` to see hits before Horde changes them. In solo play or on the host, `mods/judge/log.txt` records where monsters appeared, when a player first saw them and how they died. Look for `STUCK` when a monster stays out of sight in one spot and `HURT` for damage by kind.
 
 ## One player shows, the other looks
 
@@ -165,4 +191,4 @@ If you change how co-op works, three things must stay true or be changed here wi
 2. `people[id]` holds the entity that stands for another player, and its `ent.turn`, `ent.aim_pitch` and `ent.frame` are what the screen shows. The function `drawn` in `record.c` reads them and knows the rows of `xFemBrute`. Whoever draws players in another way changes that one function: it sets `yaw` (as `player.yaw`), `pitch`, `frame` and `move`.
 3. `nx_coop_draw()` runs once for every picture of a map.
 
-UDP ports 29000 to 29079 and displays `:400` to `:479` belong to `run`, ports 29200 to 29239 and 29300 to 29339 and displays `:480` to `:519` to `stage`.
+The co-op and Foehn tools share locks in `${XDG_RUNTIME_DIR:-/tmp}/nextural-$UID`. Each run takes a free slot with UDP ports below 32768 and displays from `:704` upwards.

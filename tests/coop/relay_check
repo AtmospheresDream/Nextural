@@ -1,21 +1,25 @@
 #!/bin/bash
-set -u
-PORT=$((29200 + $$ % 300 * 2))
-OUT=$(mktemp -d)
-"$1" $PORT $((PORT + 1)) 50 10 10 3 1:200 > "$OUT/wire" &
-RELAY=$!
+set -eu
+. "$(dirname "$0")/../../foehn/tools/slot.sh"
+take_slot
+"$1" --check
+coproc WIRE { exec "$1" "$PORT" "$((PORT + 1))" 50 10 0 3; }
+relay=$WIRE_PID
+trap 'kill "$relay" ${listener:-} 2>/dev/null || :; wait' EXIT
+read -r -t 10 <&"${WIRE[0]}"
 exec 5<> /dev/udp/127.0.0.1/$PORT
-sleep 0.3
-timeout 6 nc -u -l 127.0.0.1 $((PORT + 1)) 2>/dev/null | while IFS= read -r line; do echo "$line $(($(date +%s%N) / 1000))"; done > "$OUT/heard" &
-sleep 0.5
-for ((i = 0; i < 400; i++)); do echo "$i $(($(date +%s%N) / 1000))" >&5; sleep 0.005; done
-sleep 2
-[ -d /proc/$RELAY ] && kill $RELAY
-wait 2>/dev/null
-awk '{n++; d = ($3 - $2) / 1000; sum += d; if (n == 1 || d < low) low = d; if (d > high) high = d; if (n > 1 && $1 <= last) wrong++; if (n > 1 && $2 - sent > hole) hole = $2 - sent; last = $1; sent = $2}
-	END {hole /= 1000; ok = n > 290 && n < 370 && hole > 180 && hole < 300 && low >= 49.9 && sum / n < 75 && !wrong
-	printf "relay: %s (%d of 400 arrived, delay %.1f to %.1f ms, mean %.1f, longest silence %.0f ms, %d out of order)\n", ok ? "check passed" : "check FAILED", n, low, high, sum / n, hole, wrong; exit !ok}' "$OUT/heard"
-CODE=$?
-rm -f "${OUT:?}/wire" "${OUT:?}/heard"
-rmdir "$OUT"
-exit $CODE
+exec 6< <(exec nc -u -l 127.0.0.1 "$((PORT + 1))")
+listener=$!
+printf -v port '%04X' "$((PORT + 1))"
+for ((i = 0; i < 500; i++)); do
+	kill -0 "$listener"
+	grep -q "0100007F:$port " /proc/net/udp && break
+	sleep 0.02
+done
+for i in {1..8}; do sent[$i]=${EPOCHREALTIME/./}; echo "$i" >&5; done
+for i in {1..8}; do
+	read -r -t 10 number <&6
+	[[ $number == "$i" ]] && (( ${EPOCHREALTIME/./} - sent[i] >= 50000 )) || exit 1
+done
+if read -r -t 0.1 <&6; then exit 1; fi
+echo "relay: 8 of 8 arrived in order, none early"

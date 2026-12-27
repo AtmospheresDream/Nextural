@@ -11,7 +11,7 @@
 #define DANGER 1300.0f
 #define CONE 0.60f
 #define FLOWS 1.0f
-#define HEARD 1800.0f
+#define EARSHOT 1800.0f
 #define SEEN 1700.0f
 #define ROCKET_LOW 70.0f
 #define TURNS_TO 0.18f
@@ -244,7 +244,7 @@ static int danger(vec ahead, float cone, float away, vec *where, float *health)
 static int nearest_foe(vec *where)
 {
     size_t n = nx.api.find(nx.api.ctx, "*", all, NX_COUNT(all));
-    float best = HEARD;
+    float best = EARSHOT;
     for (size_t i = 0; i < n; ++i) {
         double hp;
         vec at;
@@ -253,7 +253,7 @@ static int nearest_foe(vec *where)
         best = flat(sub(at, run.at));
         *where = at;
     }
-    return best < HEARD;
+    return best < EARSHOT;
 }
 
 static void draw_gun(int gun)

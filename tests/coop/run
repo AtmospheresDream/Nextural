@@ -83,6 +83,9 @@ side() {
 	coop_*) cp -a "$HERE/mods/$mod" "$to/mods/" && "$NXMAP" build "$HERE/mods/$mod/field.json" "$to/mods/$mod/maps/map_field" > /dev/null ;;
 	esac || return 1
 	printf 'format = 1\nenabled = %s\n' "$mod" > "$to/mods/active.txt"
+	for more in ${COOP_WITH:-}; do
+		cp -a "$more" "$to/mods/" && echo "enabled = $(basename "$more")" >> "$to/mods/active.txt" || return 1
+	done
 	printf 'role = %s\nport = %d\nkeep = %d\nshots = %d\nduel = %d\n%s%s\n' $role $PORT $KEEP $SHOTS $DUEL "$PLACE" "$(plan_of $role)" > "$to/mods/coop_test.txt"
 	[ -z "$(name_of $role)" ] || name_of $role > "$to/mods/player.txt"
 }
@@ -90,14 +93,14 @@ side() {
 film() {
 	local i
 	for ((i = 0; i < 300; i++)); do grep -q ' joined' "$2" 2>/dev/null && break; sleep 0.2; done
-	timeout $((FILM + 30)) ffmpeg -nostdin -loglevel error -f x11grab -use_wallclock_as_timestamps 1 -draw_mouse 0 -framerate 30 -video_size $SIZE -i :$((400 + slot)) \
-		-f x11grab -use_wallclock_as_timestamps 1 -draw_mouse 0 -framerate 30 -video_size $SIZE -i :$((440 + slot)) \
+	timeout $((FILM + 30)) ffmpeg -nostdin -loglevel error -f x11grab -use_wallclock_as_timestamps 1 -draw_mouse 0 -framerate 30 -video_size $SIZE -i :$BASE \
+		-f x11grab -use_wallclock_as_timestamps 1 -draw_mouse 0 -framerate 30 -video_size $SIZE -i :$SECOND \
 		-filter_complex "[0:v]fps=${COOP_FPS:-10}[a];[1:v]fps=${COOP_FPS:-10}[b];[a][b]hstack=inputs=2:shortest=1,drawtext=font=monospace:fontsize=22:fontcolor=yellow:box=1:boxcolor=black:x=(w-tw)/2:y=4:text='%{localtime\\:%H.%M.%S}'" -t $FILM -copyts -start_at_zero -fps_mode passthrough \
 		-c:v libx264 -preset ultrafast -crf 16 -y "$1/film.mkv" 2> "$1/film.log"
 }
 
 pair() {
-	local test=$1 part=${1%-*} line=${1#*-} out=$RIG/out/$1 slot mod map skill=2 delay=0 jitter=0 loss=0 i n code
+	local test=$1 part=${1%-*} line=${1#*-} out=$RIG/out/$1 mod map skill=2 delay=0 jitter=0 loss=0 i n code
 	PLACE= PART= HOST= JOIN= WIRE= XH= XJ=
 	case $part in
 	ember) mod=ember_station map=ember_station__ember_a ;;
@@ -112,12 +115,8 @@ pair() {
 	bad) delay=${COOP_DELAY:-125} jitter=${COOP_JITTER:-25} loss=${COOP_LOSS:-5} ;;
 	esac
 	mkdir -p "$out"
-	for ((slot = 0; slot < 40; slot++)); do
-		exec 7> "$Z/run/locks/coop-pair-$slot"
-		flock -n 7 && [ ! -e /tmp/.X11-unix/X$((400 + slot)) ] && [ ! -e /tmp/.X11-unix/X$((440 + slot)) ] && break
-	done
-	[ $slot -lt 40 ] || { echo "$test: no free place"; return 1; }
-	PORT=$((29000 + 2 * slot))
+	. "$ROOT/foehn/tools/slot.sh"
+	take_slot
 	rm -f "${out:?}"/*.mkv "${out:?}"/*.log "${out:?}"/*.bin "${out:?}"/*.png "${out:?}"/*.txt
 	side "$test-host" host $mod || return 1
 	printf 'map = %s\nskill = %d\nseconds = %d\nroute = 1\n' $map $skill $((LONG + LATE + 30)) > "$RIG/$test-host/mods/test_run.txt"
@@ -127,17 +126,17 @@ pair() {
 	[ "$LATE" = 0 ] || echo "late = $LATE" >> "$RIG/$test-host/mods/coop_test.txt"
 	[ "$DIE" = 0 ] || echo "die = $DIE" >> "$RIG/$test-join/mods/coop_test.txt"
 	printf 'skill = %d\nseconds = %d\nroute = 1\n' $skill $((LONG + 5)) > "$RIG/$test-join/mods/test_run.txt"
-	PATH=$Z/tools/smoke/igpu:$PATH Xvfb :$((400 + slot)) -screen 0 ${SIZE}x24 -nolisten tcp > "$out/x-host.log" 2>&1 7>&- &
+	PATH=$Z/tools/smoke/igpu:$PATH Xvfb :$BASE -screen 0 ${SIZE}x24 -nolisten tcp > "$out/x-host.log" 2>&1 7>&- &
 	XH=$!
-	PATH=$Z/tools/smoke/igpu:$PATH Xvfb :$((440 + slot)) -screen 0 ${SIZE}x24 -nolisten tcp > "$out/x-join.log" 2>&1 7>&- &
+	PATH=$Z/tools/smoke/igpu:$PATH Xvfb :$SECOND -screen 0 ${SIZE}x24 -nolisten tcp > "$out/x-join.log" 2>&1 7>&- &
 	XJ=$!
 	"$TOOLS/relay" $((PORT + 1)) $PORT $delay $jitter $loss 7 $BREAKS > "$out/wire.txt" 2> "$out/wire.log" 7>&- &
 	WIRE=$!
-	for ((i = 0; i < 50; i++)); do [ -S /tmp/.X11-unix/X$((400 + slot)) ] && [ -S /tmp/.X11-unix/X$((440 + slot)) ] && break; sleep 0.2; done
+	for ((i = 0; i < 50; i++)); do [ -S /tmp/.X11-unix/X$BASE ] && [ -S /tmp/.X11-unix/X$SECOND ] && break; sleep 0.2; done
 	export SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null __GLX_VENDOR_LIBRARY_NAME=mesa LP_NUM_THREADS=4 FOEHN_FENCE=off FOEHN_TRACE=fixes NEXTURAL_RUN=coop
-	(cd "$RIG/$test-host" && DISPLAY=:$((400 + slot)) exec "$FOEHN" "$RIG/$test-host/Zortch.exe") > "$out/host.log" 2>&1 7>&- &
+	(cd "$RIG/$test-host" && DISPLAY=:$BASE exec "$FOEHN" "$RIG/$test-host/Zortch.exe") > "$out/host.log" 2>&1 7>&- &
 	HOST=$!
-	(cd "$RIG/$test-join" && DISPLAY=:$((440 + slot)) exec "$FOEHN" "$RIG/$test-join/Zortch.exe") > "$out/join.log" 2>&1 7>&- &
+	(cd "$RIG/$test-join" && DISPLAY=:$SECOND exec "$FOEHN" "$RIG/$test-join/Zortch.exe") > "$out/join.log" 2>&1 7>&- &
 	JOIN=$!
 	for ((i = 0; i < 300; i++)); do [ -s "$RIG/$test-host/mods/coop_code.txt" ] && break; sleep 0.2; done
 	code=$(cat "$RIG/$test-host/mods/coop_code.txt" 2>/dev/null)

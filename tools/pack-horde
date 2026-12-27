@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+die() { printf 'pack-horde: %s\n' "$*" >&2; exit 1; }
+(( $# == 1 )) && [[ -f $1/data.dat ]] || die 'usage: pack-horde <game folder>'
+game=$(cd -- "$1" && pwd)
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+from=$root/examples/horde_coop
+out=$root/build/horde
+mod=$out/horde_coop
+for tool in nxmap nextural-mcp nextural-check; do
+    [[ -x $root/build/tools/$tool ]] || die "build/tools/$tool is missing. Run: make tools nxmap"
+done
+
+rm -rf -- "$out"
+mkdir -p "$mod/maps" "$out/game"
+cp -r "$from/mod.txt" "$from/README.md" "$from/scripts" "$mod/"
+"$root/build/tools/nxmap" build "$from/plans/biteclub.json" "$mod/maps/map_biteclub" > "$out/biteclub.log" 2>&1 ||
+    { cat "$out/biteclub.log" >&2; die 'the map was not built'; }
+
+for archive in "$game"/data*.dat; do
+    unzip -qo "$archive" -d "$out/game" || die "cannot read $archive"
+done
+known=$(find "$out/game" "$game/custom" -type f -exec sha256sum {} + | cut -c1-64 | sort -u)
+rm -rf -- "$out/game"
+(( $(wc -l <<< "$known") > 1000 )) || die "no files of the game to compare with in $game"
+while read -r sum file; do
+    ! grep -qxF "$sum" <<< "$known" || die "$file is a file of the game"
+done < <(cd "$mod" && find . -type f -size +36c -exec sha256sum {} +)
+
+"$root/build/tools/nextural-check" "$mod"
+"$root/tools/mcp-call" --game "$game" --work "$out" -- check_mod '{"id":"horde_coop"}' > "$out/check.log" ||
+    { cat "$out/check.log" >&2; die 'the check found an error'; }
+
+version=$(<"$root/VERSION")
+zip=$root/build/nextural-$version-horde.zip
+rm -f -- "$zip"
+find "$mod" -exec touch -d '2026-12-27 12:00:00 UTC' {} +
+(cd "$out" && find horde_coop -type f | LC_ALL=C sort | TZ=UTC zip -Xq "$zip" -@)
+printf '%s: %s files, %s bytes\n' "$zip" "$(find "$mod" -type f | wc -l)" "$(stat -c %s "$zip")"

@@ -7,6 +7,10 @@ examples/two_rooms/maps/
 examples/shapes/maps/
 examples/ember_station/maps/*/*
 !examples/ember_station/maps/*/add_map_here.txt
+examples/horde_coop/maps/*/*
+!examples/horde_coop/maps/*/add_map_here.txt
 examples/outposts/maps/
 examples/outposts/mapskin/
 target/
+examples/recipes/*/maps/*/*
+!examples/recipes/*/maps/*/plan.txt

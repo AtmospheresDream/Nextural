@@ -1,7 +1,22 @@
 format = 1
 id = horde_coop
 title = Horde Co-op
-version = 1.1.0
-description = Survive twelve waves of brutes together. Host or join a game under Multiplayer first.
+version = 2.0.1
+saves_from = 1.0.0, 1.1.0, 2.0.0
+author = Atmosphere Studios
+description = Fight ten waves alone or with friends. Hold USE to start. Stay near a fallen friend to help them up.
+scope = global
 net = host_authority
 script = scripts/main.luau
+
+[campaign horde]
+title = Horde Co-op
+description = Ten waves in a fight club under the street. Alone or with friends.
+episode = club
+
+[episode club]
+title = Bite Club
+maps = biteclub ending
+
+[map biteclub]
+title = Bite Club
