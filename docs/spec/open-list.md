@@ -1,8 +1,8 @@
 # The open list: mods that anybody can publish
 
-**Uploads are not open yet.** The code here can read this list already, but no released Nextural asks for it.
+**Uploads are not open to everybody yet.** Nextural asks for this list since 1.1.0-beta.5.
 
-Once uploads are open, everybody who is signed in on nextural.dev can publish a mod. Such mods stand in a second list, the open list. The owner's list of [get-mods.md](get-mods.md) stays as it is.
+Once they are, everybody who is signed in on nextural.dev can publish a mod. Such mods stand in a second list, the open list. The owner's list of [get-mods.md](get-mods.md) stays as it is.
 
 | | Owner's list | Open list |
 |-|-|-|
@@ -28,7 +28,7 @@ until = 1806000000
 - **Changing:** for a while both keys stand there, the open list carries a signature of each, then the old one goes.
 - There is no other statement and no other file. So the owner's key signs only what it signs today, and the protection against old lists is already there.
 
-**Older versions.** 1.0.2 has no Get mods. The readers of 1.1.0-beta.1, beta.2 and the coming beta.3 skip a section with two words that they do not know. That was tried with their code: with none, one and two of these sections, all three read the same mods. They never ask for the open list.
+**Older versions.** 1.0.2 has no Get mods. The readers of 1.1.0-beta.1 to beta.4 skip a section with two words that they do not know. That was tried with their code: with none, one and two of these sections, beta.1, beta.2 and beta.3 read the same mods. None of the four asks for the open list.
 
 ## 2. The list
 

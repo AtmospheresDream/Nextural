@@ -1,6 +1,6 @@
 # Bottomless
 
-A campaign for Zortch without a last level. [Nextural](https://github.com/AtmospheresDream/Nextural) builds every floor on your computer while you play, and each floor is harder than the one above it. You need Nextural 1.1.0 or newer and your own copy of the game.
+A campaign for Zortch without a last level. [Nextural](https://github.com/AtmospheresDream/Nextural) builds every floor on your computer while you play, and each floor is harder than the one above it. You need Nextural 1.1.0-beta.5 or newer and your own copy of the game. Older versions make the old floors.
 
 ## Install
 
