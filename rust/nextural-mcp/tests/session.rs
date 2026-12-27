@@ -18,7 +18,11 @@ const HOST: &str = r#"#!/bin/sh
 cd "$(dirname "$1")" || exit 1
 seconds=$(sed -n 's/^seconds = //p' mods/test_run.txt)
 cat mods/active.txt mods/test_run.txt > ../seen.txt
-printf 'test run: playing demo__yard\nerror: a pretend \033[31mproblem\n' > mods/loader.log
+for log in mods/loader.log mods/loader-2.log mods/loader-3.log mods/loader-4.log; do
+    [ -d "$log" ] || [ -L "$log" ] || { [ -f "$log" ] && [ ! -w "$log" ]; } || break
+done
+rm -f "$log" || exit 1
+printf 'test run: playing demo__yard\nerror: a pretend \033[31mproblem\n' > "$log"
 printf '[0.00] info: script says hi\n' > mods/demo/log.txt
 cp ../shot.bmp mods/test_shot_1.bmp
 printf 'touched by the run\n' > mods/active.txt
@@ -48,7 +52,7 @@ while [ "$route" != 0 ]; do
     done < ../orders >> mods/test_steps.log
 done
 while [ "$seconds" = 300 ] && [ "$route" = 0 ]; do sleep 0.1; done
-echo 'test run: done' >> mods/loader.log
+echo 'test run: done' >> "$log"
 "#;
 const ACTIVE: &str = "format = 1\nenabled = mine\n";
 
@@ -916,6 +920,30 @@ fn builds_and_measures_maps() {
         kept.contains("moonglass") && kept.contains("\"hall\""),
         "{kept}"
     );
+    let own = kept
+        .replacen('{', "{\n\n  \"draft\" : true,", 1)
+        .replace("600", "6.00e2");
+    fs::write(folder.join("plan.txt"), &own).unwrap();
+    let change = json!({"wall": "tile157"});
+    s.good(
+        "build_map",
+        json!({"id": "demo", "map": "yard", "change": change}),
+    );
+    let after = fs::read_to_string(folder.join("plan.txt")).unwrap();
+    assert_eq!(after, own.replace("moonglass", "tile157"));
+    let change = json!({
+        "actors": [{"kind": "beast_brutte", "at": [900, 0, 100]}],
+        "blocks": [{"min": [9000, 0, 0], "max": [9100, 64, 64]}],
+    });
+    let made = s.good(
+        "build_map",
+        json!({"id": "demo", "map": "yard", "change": change}),
+    );
+    let told = made["warnings"].to_string();
+    assert!(
+        told.contains("actors[0] (actor beast_brutte)") && told.contains("blocks[0]: lies outside"),
+        "{told}"
+    );
     s.good(
         "delete_file",
         json!({"id": "demo", "path": "maps/map_yard/moonglass.png"}),
@@ -1065,6 +1093,44 @@ fn a_map_made_to_eat_memory_is_refused() {
     assert_eq!(checked["passed"], false, "{checked}");
     s.good("list_gameplay_keys", json!({"search": "brute"}));
     s.end();
+}
+
+#[test]
+fn finds_the_loader_log_after_a_directory() {
+    let bench = Bench::new("log-folder");
+    fs::create_dir(bench.mods("loader.log")).unwrap();
+    fs::write(bench.mods("loader-3.log"), "error: old").unwrap();
+    let mut s = bench.start_with(&["--wine", "/bin/false"]);
+    s.make_demo();
+    let report = s.good("run_game", json!({"id": "demo", "seconds": 1}));
+    assert_eq!(report["result"], "finished");
+    assert_eq!(report["host"], "Foehn");
+    assert_eq!(report["loader_file"], "mods/loader-2.log");
+    assert!(
+        report["logs"]
+            .as_str()
+            .unwrap()
+            .contains("mods/loader-2.log")
+    );
+}
+
+#[test]
+fn ignores_old_and_linked_loader_logs() {
+    let bench = Bench::new("log-old");
+    let old = bench.mods("loader.log");
+    fs::write(&old, "error: old").unwrap();
+    fs::set_permissions(&old, fs::Permissions::from_mode(0o444)).unwrap();
+    symlink("loader.log", bench.mods("loader-2.log")).unwrap();
+    fs::create_dir(bench.mods("loader-3.log")).unwrap();
+    fs::write(bench.mods("loader-4.log"), "error: old").unwrap();
+    let mut s = bench.start();
+    s.make_demo();
+    let report = s.good("run_game", json!({"id": "demo", "seconds": 1}));
+    assert_eq!(report["result"], "finished");
+    assert_eq!(report["loader_file"], "mods/loader-4.log");
+    assert_eq!(report["problems"][0], "error: a pretend [31mproblem");
+    assert_eq!(fs::read_to_string(old).unwrap(), "error: old");
+    assert!(bench.mods("loader-2.log").is_symlink());
 }
 
 #[test]
@@ -1226,7 +1292,8 @@ fn plays_a_campaign_in_the_real_game() {
         "run_game",
         json!({"id": id, "map": "yard", "seconds": 6, "screenshots": 2}),
     );
-    let log = fs::read_to_string(game.join("mods/loader.log")).unwrap();
+    let report: Value = serde_json::from_str(&text).unwrap();
+    let log = fs::read_to_string(game.join(report["loader_file"].as_str().unwrap())).unwrap();
     let steps = json!([
         {"do": "wait", "seconds": 0.5},
         {"do": "jump"},

@@ -94,7 +94,7 @@ So a fall costs at most `10` and never kills. With kicks on the way down a drop 
 
 ## Measure it yourself
 
-`foehn/tools/stuntman` starts the game on a hidden display and plays lists of keys. It needs a checkout, a copy of the game and `make -C foehn build/foehn-test`. [Its page](../../foehn/README.md) explains the lists.
+`foehn/tools/stuntman` starts the game on a hidden display and plays lists of keys. It needs a checkout, a copy of the game and `make -C foehn build/foehn-test`. [Its page](https://github.com/AtmospheresDream/Nextural/blob/main/foehn/README.md) explains the lists.
 
 ```sh
 make nxmap

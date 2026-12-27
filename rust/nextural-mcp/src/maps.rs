@@ -1,9 +1,11 @@
 use crate::textures::{self, PAGE};
 use crate::tools::neat;
-use crate::workspace::{Workspace, plain_file};
-use crate::{apart, docs, pilot};
-use nxmap::{AMMUNITION, Map, Mesh, Plan, Vec3, Weight, Zone};
+use crate::workspace::Workspace;
+use crate::{apart, docs};
+use nxmap::{AMMUNITION, Map, Mesh, Plan, Problem, Vec3, Weight, Zone};
 use nxparse::{gamedata, vfs};
+use nxrun::files::plain_file;
+use nxrun::pilot;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -786,6 +788,20 @@ pub fn sounds(w: &Workspace, search: &str) -> Result<Value, String> {
     }))
 }
 
+fn told(w: &Workspace, id: &str, folder: &str) -> BTreeSet<i64> {
+    let named = w.summary(id).ok();
+    let named = named.and_then(|s| s.maps.into_iter().find(|(_, dir)| dir == folder));
+    let map = named.map_or_else(|| folder.replacen("maps/map_", "", 1), |(map, _)| map);
+    let files = w.files(id).unwrap_or_default().into_iter();
+    let read = |file: String| Some((String::from_utf8(w.read(id, &file).ok()?).ok()?, file));
+    let scripts = files.map(|f| f.0).filter(|f| f.ends_with(".luau"));
+    let scripts: Vec<(String, String)> = scripts.filter_map(read).collect();
+    let scripts = scripts
+        .iter()
+        .map(|(text, file)| (file.as_str(), text.as_str()));
+    nxmap::told_in(&scripts.collect::<Vec<_>>(), &map)
+}
+
 pub fn check(w: &Workspace, id: &str, folder: &str, cancel: &AtomicBool) -> Result<Value, String> {
     let job = json!({
         "do": "check",
@@ -793,6 +809,7 @@ pub fn check(w: &Workspace, id: &str, folder: &str, cancel: &AtomicBool) -> Resu
         "folder": folder,
         "game": w.game,
         "sounds": own_sounds(w, id),
+        "told": told(w, id, folder),
     });
     let mut out = apart::run(&job, READ_SECONDS, cancel)?;
     if let Some(problems) = out.get_mut("problems").and_then(Value::as_array_mut) {
@@ -874,12 +891,15 @@ fn read(job: &Value) -> Result<Map, String> {
     nxmap::read_map(Path::new(path)).map_err(|e| format!("{folder}: {}", e.replace(path, folder)))
 }
 
-fn found(job: &Value, map: &Map) -> Value {
+fn found(job: &Value, map: &Map, buried: Vec<Problem>) -> Value {
     let folder = job
         .get("folder")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let mut all = nxmap::check(map);
+    let told = job.get("told").and_then(Value::as_array);
+    let told = told.into_iter().flatten().filter_map(Value::as_i64);
+    let mut all = nxmap::check_told(map, &told.collect());
+    all.extend(buried);
     let game = job.get("game").and_then(Value::as_str);
     if let Some(Ok(textures)) = game.map(|g| nxmap::stock_textures(Path::new(g)))
         && !textures.is_empty()
@@ -984,17 +1004,23 @@ pub fn job(job: &Value) -> Result<Value, String> {
                 _ => overview(&shaded(job, map)),
             })
         }
-        Some("check") => Ok(found(job, &read(job)?)),
+        Some("check") => Ok(found(job, &read(job)?, Vec::new())),
         Some("build") => {
-            let plan = Plan::from_json(job.get("plan").unwrap_or(&Value::Null))?;
+            let value = job.get("plan").unwrap_or(&Value::Null);
+            let plan = Plan::from_json(value)?;
             let out = job.get("map").and_then(Value::as_str).unwrap_or_default();
             let mut files = nxmap::write_map(&plan, Path::new(out))?;
             files.extend(brought(job, Path::new(out))?);
-            let kept = neat(job.get("plan").unwrap_or(&Value::Null), 0);
+            let before = job.get("before").and_then(Value::as_str);
+            let kept = before
+                .and_then(|text| nxmap::rewrite(text, value).ok())
+                .unwrap_or_else(|| neat(value, 0));
             std::fs::write(Path::new(out).join(PLAN), kept).map_err(|e| format!("{PLAN}: {e}"))?;
             files.push(PLAN.to_owned());
-            let map = read(job)?;
-            let checked = with(found(job, &map), "files", json!(files));
+            let map = nxmap::named(read(job)?, &plan);
+            let mut buried = nxmap::geometry(value).problems;
+            buried.retain(|p| p.code == "solid-outside");
+            let checked = with(found(job, &map, buried), "files", json!(files));
             let numbers = nxmap::measure_rooms(&shaded(job, map), &plan.rooms);
             let mut checked = checked;
             if let Some(Value::Array(warnings)) = checked.get_mut("warnings") {
@@ -1048,16 +1074,20 @@ pub fn build(w: &Workspace, id: &str, ask: &Value, cancel: &AtomicBool) -> Resul
     w.dir(id)?;
     let folder = format!("maps/map_{name}");
     let plan = planned(w, id, &folder, ask)?;
+    let before = w.read(id, &format!("{folder}/{PLAN}")).ok();
+    let before = before.and_then(|text| String::from_utf8(text).ok());
     let bench = w.scratch()?;
     let made = bench.0.join(format!("map_{name}"));
     let job = json!({
         "do": "build",
         "plan": plan,
+        "before": before,
         "map": made,
         "folder": folder,
         "game": w.game,
         "own": own_textures(w, id)?,
         "sounds": own_sounds(w, id),
+        "told": told(w, id, &folder),
     });
     let done = apart::run(&job, BUILD_SECONDS, cancel)?;
     let part = |name: &str| done.get(name).cloned().unwrap_or_default();
@@ -1096,7 +1126,7 @@ pub fn plan_fields() -> Value {
     json!({
         "type": "object",
         "required": ["start", "exit", "rooms"],
-        "description": "The map. docs/sdk/levels.md explains every key, with its default. Whole plans: examples/two_rooms/plan.json, examples/shapes/plan.json with each shape, examples/shapes/works.json with each mechanism. Positions are [x, y, z] with y up, and angle 0 looks along -z, 90 along -x. The player is 160 high and 64 wide. A shape is min and max, two corners of a box, or corners, a list of [x, z] around it, with bottom and top. Every part can take texture, or floor, wall and ceiling. A tag is a number that something listens to, and sends is the tag it sets off. Texture names are those describe_map shows.",
+        "description": "The map. docs/sdk/levels.md explains every key, with its default. Whole plans: examples/two_rooms/plan.json, examples/shapes/plan.json with each shape, examples/shapes/works.json with each mechanism. Positions are [x, y, z] with y up, and angle 0 looks along -z, 90 along -x. The player is 160 high and 64 wide. A shape is min and max, two corners of a box, or corners, a list of [x, z] around it, with bottom and top. Every part can take texture, or floor, wall and ceiling. Rooms, pits and solid parts can also take faces, one entry for a single side by its name, such as {\"north\": {\"texture\": \"tile12\", \"shift\": [right, up], \"scale\": 128, \"turn\": 15, \"fit\": 1, \"glows\": true}}. A tag is a number that something listens to, and sends is the tag it sets off. Texture names are those describe_map shows.",
         "properties": {
             "texture": word("The texture for every face without one of its own."),
             "floor": word("The texture for floors."),
@@ -1116,20 +1146,21 @@ pub fn plan_fields() -> Value {
             "pits": list(400, "Holes in a floor: a shape whose top overlaps the room."),
             "tunnels": list(200, "Bent passages: points along the floor, width, height."),
             "corridors": list(400, "Open passages between two rooms: from and to are room names, width, height, across to move it sideways to an x or z, step, slope for a ramp, arch, frame. Different floor heights become stairs."),
-            "doors": list(400, "Passages with a door: the keys of a corridor, and kind such as closedoor, usedoor, swingdoor, keydoor_red or energydoor, opens as up, down or side, leaves 1 or 2, hinge, panel for the door's texture, thickness, seconds, tag. A tag locks an energydoor or a destpathvator_trig, no other door."),
+            "doors": list(400, "Passages with a door: the keys of a corridor, and kind such as closedoor, usedoor, swingdoor, keydoor_red or energydoor, opens as up, down or side, leaves 1 or 2, hinge, panel for the door's texture, thickness, seconds, tag, and light from 0 to 1, because lamps do not change a door. A tag locks an energydoor or a destpathvator_trig, no other door."),
             "windows": list(400, "Openings with a pane that breaks: the keys of a corridor, sill for the height above the floor, glass for its texture, or none."),
             "stairs": list(400, "Steps inside a room: from the foot, to the top edge, width, step."),
             "ramps": list(400, "Slopes inside a room: from the foot, to the top edge, width, thickness."),
             "blocks": list(2000, "Solid pieces inside a room, such as ledges and cover: a shape, turn in degrees."),
             "walls": list(1000, "Walls inside a room at any angle: from, to, height, thickness, openings as a list of at, width, height, sill, arch."),
             "pillars": list(1000, "Round pillars and cones: at, height, radius, top for the radius at the top, sides, turn."),
-            "hulls": list(1000, "Straight-sided solids such as rocks: points, 4 to 64 corners."),
+            "hulls": list(1000, "Straight-sided solids such as rocks: points, 4 to 64 corners, and flat, true when the points are no whole numbers."),
             "props": list(1000, "Furniture that stands in the way: kind as crate, barrel, table, bench, shelf, couch, console, rail, pipe, beam or lamp, at, angle, size, texture, edge."),
             "trims": list(1000, "Raised strips along the walls of a room: room, at for the height, height, depth."),
             "surfaces": list(2000, "Another texture for the faces inside a box: min, max, side any, floor, wall or ceiling, texture, spec, which is \"unlit\" for a glowing face or \"nocol\" for a passable one, scale. The player climbs walls with the texture ladderwall."),
             "lights": list(1000, "Lights: at, color with red, green and blue from 0 to 1, radius, size for soft shadows, power, lamp for a glowing panel above it."),
             "actors": list(3000, "Enemies, weapons, items, switches and scenery: kind from list_entities, at on the floor, angle, lift above the floor, tag, sends, skill, link to the name of a mover, set for other settings."),
             "movers": list(500, "Parts that move, break or block: kind from list_entities, a shape, or parts with blocks, ramps, walls, pillars, hulls, props or stairs, texture, path as a list of by, turn, seconds and wait, pivot, angle, axis, name, link, tag, sends, set."),
+            "editor": {"type": "object", "description": "Notes of a level editor, such as groups and cameras, up to 256 KiB. The build ignores them. A row of a list can hold an editor of its own, up to 4 KiB. Leave them as they are."},
             "triggers": list(1000, "Areas that do something: kind such as trig, secret, topwater, lava or telezone, min, max, tag, sends, set."),
         },
     })

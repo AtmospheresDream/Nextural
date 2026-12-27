@@ -1,14 +1,18 @@
 use crate::brush::{P, plus, times};
 use crate::check::{UNHEARD, pickup};
-use crate::face::{Model, Object, uv};
-use crate::light;
+use crate::face::{Model, Object, seen, uv};
+use crate::light::{self, Baked, SKY, Watch};
 use crate::map::{LIGHTMAPS, MESH, Mesh, SURFACES, Vec3, Vertex, ZONES};
-use crate::plan::{Exit, Faults, Plan};
-use crate::sector::sectors;
+use crate::place::{Faults, Place, Result};
+use crate::plan::{Exit, Plan};
+use crate::png::Image;
+use crate::sector::{Cell, sectors};
 use crate::shape::{Air, Body, Mass, Shape, Texture, UP, limits, turned, wide};
+use crate::side::Coats;
 use crate::trace::Scene;
 use crate::vector::{add, scaled, sub};
 use nxparse::content;
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -80,7 +84,8 @@ const WALL_HEIGHT: f64 = 128.0;
 const WALL_FAR: f64 = 512.0;
 const FRAMES_MAX: usize = 4096;
 
-type Result<T> = std::result::Result<T, String>;
+pub type Files = Vec<(&'static str, Vec<u8>)>;
+type Row = BTreeMap<String, String>;
 
 fn tint(body: &Body) -> [u8; 4] {
     let text = |key: &str| body.row.get(key).map(String::as_str);
@@ -96,7 +101,14 @@ fn tint(body: &Body) -> [u8; 4] {
     [r, g, b, (clear.clamp(0.0, 1.0) * 255.0) as u8]
 }
 
-fn body_mesh(plan: &Plan, body: &Body) -> Result<Mesh> {
+pub fn bare(plan: &Plan) -> Plan {
+    Plan {
+        surfaces: Vec::new(),
+        ..plan.clone()
+    }
+}
+
+pub fn body_mesh(bare: &Plan, body: &Body) -> Result<Mesh> {
     let (min, max) = limits(&body.parts);
     let around = crate::brush::Brush::cuboid(min.map(|v| v - 8.0), max.map(|v| v + 8.0));
     let height = max[1] - min[1];
@@ -108,13 +120,17 @@ fn body_mesh(plan: &Plan, body: &Body) -> Result<Mesh> {
     };
     let shape = Shape {
         airs: vec![Air {
+            place: body.place,
             parts: around.into_iter().collect(),
             skins: crate::plan::Skins::all(&body.skin),
             base: 0.0,
             sky: None,
             long: false,
+            coats: Coats::default(),
         }],
         masses: vec![Mass {
+            coats: Coats::default(),
+            place: body.place,
             parts: body.parts.clone(),
             skins: crate::plan::Skins::all(&body.skin),
             spec: "none",
@@ -122,13 +138,11 @@ fn body_mesh(plan: &Plan, body: &Body) -> Result<Mesh> {
         }],
         bodies: Vec::new(),
         doors: 0,
+        torn: false,
+        gaps: false,
     };
-    let bare = Plan {
-        surfaces: Vec::new(),
-        ..plan.clone()
-    };
-    let model = Model::new(&bare, &shape);
-    let scale = f64::from(plan.scales.get(&body.skin).copied().unwrap_or(plan.scale));
+    let model = Model::new(bare, &shape);
+    let scale = f64::from(bare.scales.get(&body.skin).copied().unwrap_or(bare.scale));
     let mut out = Mesh::default();
     let color = tint(body);
     for flat in &model.flats {
@@ -169,7 +183,7 @@ fn body_mesh(plan: &Plan, body: &Body) -> Result<Mesh> {
         }
     }
     if out.triangles.is_empty() {
-        return Err(format!("{}: its shape has no faces", body.name));
+        return body.place.wrong("", "its shape has no faces");
     }
     (out.min, out.max) = bounds(&out.vertices);
     Ok(out)
@@ -242,7 +256,7 @@ fn stance(body: &Body) -> Quat {
     spun(facing([0.0, body.turn as f32, 0.0]), tilted(body.axis))
 }
 
-fn path_bytes(body: &Body, parent: Option<&Body>) -> Result<Vec<u8>> {
+pub fn path_bytes(body: &Body, parent: Option<&Body>) -> Result<Vec<u8>> {
     let home = body.home.map(|v| v as f32);
     let start = [0.0, body.turn as f32, 0.0];
     let mut frames = vec![(home, start, true, 0)];
@@ -271,11 +285,10 @@ fn path_bytes(body: &Body, parent: Option<&Body>) -> Result<Vec<u8>> {
         (last, from) = (next, to);
     }
     if frames.len() > FRAMES_MAX {
-        return Err(format!(
-            "{}: a path can take at most {} seconds in all",
-            body.name,
-            FRAMES_MAX / 60
-        ));
+        return body.place.wrong(
+            "path",
+            format!("a path can take at most {} seconds in all", FRAMES_MAX / 60),
+        );
     }
     let origin = parent.map_or([0.0; 3], |p| p.home.map(|v| v as f32));
     let [x, y, z, w] = parent.map_or([0.0, 0.0, 0.0, 1.0], stance);
@@ -297,7 +310,7 @@ fn number(value: f32) -> String {
     format!("{value:.2}")
 }
 
-fn placed(row: &mut BTreeMap<String, String>, at: Vec3, angle: f32) {
+fn placed(row: &mut Row, at: Vec3, angle: f32) {
     let half = angle.to_radians() / 2.0;
     for (key, value) in ["cx", "cy", "cz"].into_iter().zip(at) {
         row.insert(key.to_owned(), number(value));
@@ -312,7 +325,7 @@ fn placed(row: &mut BTreeMap<String, String>, at: Vec3, angle: f32) {
     }
 }
 
-fn boxed(row: &mut BTreeMap<String, String>, min: Vec3, max: Vec3) {
+fn boxed(row: &mut Row, min: Vec3, max: Vec3) {
     placed(row, scaled(add(min, max), 0.5), 0.0);
     for (key, value) in ["x0", "y0", "z0", "x1", "y1", "z1"]
         .into_iter()
@@ -322,8 +335,8 @@ fn boxed(row: &mut BTreeMap<String, String>, min: Vec3, max: Vec3) {
     }
 }
 
-fn row(spec: &str, kind: &str, more: &[(&str, String)]) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::from([
+fn row(spec: &str, kind: &str, more: &[(&str, String)]) -> Row {
+    let mut out = Row::from([
         ("spec".to_owned(), spec.to_owned()),
         ("type".to_owned(), kind.to_owned()),
     ]);
@@ -331,7 +344,7 @@ fn row(spec: &str, kind: &str, more: &[(&str, String)]) -> BTreeMap<String, Stri
     out
 }
 
-fn against_wall(shape: &Shape, at: Vec3, angle: f32, what: &str) -> Result<Vec3> {
+fn against_wall(shape: &Shape, at: Vec3, angle: f32, place: Place, what: &str) -> Result<Vec3> {
     let (sin, cos) = f64::from(angle).to_radians().sin_cos();
     let from = plus(wide(at), [0.0, WALL_HEIGHT, 0.0]);
     let back = [sin, 0.0, cos];
@@ -340,22 +353,31 @@ fn against_wall(shape: &Shape, at: Vec3, angle: f32, what: &str) -> Result<Vec3>
     if far <= WALL_FAR {
         return Ok(wall);
     }
+    if shape.torn {
+        return Err(Faults::default());
+    }
     let found = if far <= 4096.0 {
-        format!("the first wall behind it is {far:.0} units away, at {wall:?}")
+        format!(
+            "the first wall behind it is {far:.0} units away, at [{}]",
+            wall.map(crate::decimal).join(", ")
+        )
     } else {
         "there is no wall behind it".to_owned()
     };
-    Err(format!(
-        "{what} at {at:?} hangs on the wall behind it, and {found}. `angle` is the way it faces, away from its wall. Put it within {WALL_FAR} units of the wall"
+    place.wrong("at", format!(
+        "{what} at [{}] hangs on the wall behind it, and {found}. `angle` is the way it faces, away from its wall. Put it within {WALL_FAR} units of the wall",
+        at.map(crate::decimal).join(", ")
     ))
 }
 
-fn solid_at(shape: &Shape, at: P, side: f64) -> Option<String> {
-    let holds = |m: &&Mass| m.parts.iter().any(|b| b.holds(at, side));
+fn solid_at(shape: &Shape, at: P, side: f64, own: Place) -> Option<String> {
+    let holds = |m: &&Mass| m.place != own && m.parts.iter().any(|b| b.holds(at, side));
     let solid = shape.masses.iter().find(holds)?;
     let (min, max) = limits(&solid.parts);
     Some(format!(
-        "is inside a solid part that goes from {min:?} to {max:?}"
+        "is inside a solid part that goes from [{}] to [{}]",
+        min.map(crate::decimal).join(", "),
+        max.map(crate::decimal).join(", ")
     ))
 }
 
@@ -396,18 +418,24 @@ fn glow([r, g, b]: [f32; 3]) -> &'static str {
     }
 }
 
-fn zones(plan: &Plan, shape: &Shape) -> Result<String> {
+pub fn rows(
+    plan: &Plan,
+    shape: &Shape,
+    sectors: &[Cell],
+    faults: &mut Faults,
+) -> Vec<(Option<Place>, Row)> {
     let mut rows = Vec::new();
-    let mut faults = Faults::default();
     for (i, light) in plan.lights.iter().enumerate() {
         let at = wide(light.at);
-        if !shape.open(at) {
-            let why = solid_at(shape, at, 0.0)
+        let place = plan.place("lights", i);
+        if !shape.gaps && !shape.open(at) {
+            let why = solid_at(shape, at, 0.0, place)
                 .unwrap_or_else(|| "is in a wall, or outside every room".to_owned());
-            faults.keep::<()>(Err(format!(
-                "lights[{i}]: the light at {:?} {why}. Put it in the air of a room",
-                light.at
-            )));
+            let what = format!(
+                "the light at [{}] {why}. Put it in the air of a room",
+                light.at.map(crate::decimal).join(", ")
+            );
+            faults.keep::<()>(place.wrong("at", what));
         }
         let [r, g, b] = light.color.map(number);
         let mut more = vec![
@@ -424,12 +452,12 @@ fn zones(plan: &Plan, shape: &Shape) -> Result<String> {
         }
         let mut row = row("light", kind, &more);
         placed(&mut row, light.at, 0.0);
-        rows.push(row);
+        rows.push((Some(place), row));
     }
-    for (min, max) in sectors(shape, plan.sectors) {
+    for (min, max) in sectors {
         let mut vis = row("zone", "vis", &[]);
         boxed(&mut vis, min.map(|v| v as f32), max.map(|v| v as f32));
-        rows.push(vis);
+        rows.push((None, vis));
     }
     let always = [("skill", "255".to_owned())];
     let mut start = row("actor", "start", &always);
@@ -438,8 +466,12 @@ fn zones(plan: &Plan, shape: &Shape) -> Result<String> {
         add(plan.start.0, [0.0, 96.0, 0.0]),
         plan.start.1,
     );
-    rows.push(start);
+    if !plan.rows.lost("start") {
+        rows.push((Some(Place::whole("start")), start));
+    }
+    let place = Place::whole("exit");
     match &plan.exit {
+        _ if plan.rows.lost("exit") => {}
         Exit::Button {
             at,
             angle,
@@ -447,7 +479,7 @@ fn zones(plan: &Plan, shape: &Shape) -> Result<String> {
             label,
         } => {
             let mut exit = row("actor", "exitbutton", &always);
-            let wall = against_wall(shape, *at, *angle, "exit: the button");
+            let wall = against_wall(shape, *at, *angle, place, "the button");
             placed(&mut exit, faults.keep(wall).unwrap_or(*at), *angle);
             if *tag != 0 {
                 exit.insert("tag".to_owned(), tag.to_string());
@@ -455,18 +487,18 @@ fn zones(plan: &Plan, shape: &Shape) -> Result<String> {
             if !label.is_empty() {
                 exit.insert("wname".to_owned(), label.clone());
             }
-            rows.push(exit);
+            rows.push((Some(place), exit));
         }
         Exit::Zone { min, max } => {
             let mut exit = row("zone", "exitzone", &[]);
             boxed(&mut exit, *min, *max);
-            rows.push(exit);
+            rows.push((Some(place), exit));
         }
         Exit::Tag(tag) => {
             let mut exit = row("actor", "exitmap", &always);
             exit.insert("tag".to_owned(), tag.to_string());
             placed(&mut exit, add(plan.start.0, [0.0, 48.0, 0.0]), 0.0);
-            rows.push(exit);
+            rows.push((Some(place), exit));
         }
     }
     for body in &shape.bodies {
@@ -482,14 +514,17 @@ fn zones(plan: &Plan, shape: &Shape) -> Result<String> {
             }
         }
         row.extend(body.row.clone());
-        rows.push(row);
+        rows.push((Some(body.place), row));
     }
+    let few = shape.few_movers(plan);
     for (i, actor) in plan.actors.iter().enumerate() {
+        let place = plan.place("actors", i);
         if UNSEEN.contains(&actor.kind.as_str()) {
-            faults.keep::<()>(Err(format!(
-                "actors[{i}]: a {} shows nothing in a level made from a plan. Build it from props or blocks. `torchfire` is a flame, and the texture `ladderwall` can be climbed",
+            let what = format!(
+                "a {} shows nothing in a level made from a plan. Build it from props or blocks. `torchfire` is a flame, and the texture `ladderwall` can be climbed",
                 actor.kind
-            )));
+            );
+            faults.keep::<()>(place.wrong("kind", what));
         }
         let spec = if actor.kind.starts_with("item_") {
             "item"
@@ -503,8 +538,8 @@ fn zones(plan: &Plan, shape: &Shape) -> Result<String> {
         let mut row = row(spec, &actor.kind, &[("skill", actor.skill.to_string())]);
         let mounted = actor.kind.starts_with("switch_") || actor.kind == "numpad";
         let at = if mounted && actor.lift.is_none() {
-            let what = format!("actors[{i}]: the {}", actor.kind);
-            let wall = against_wall(shape, actor.at, actor.angle, &what);
+            let what = format!("the {}", actor.kind);
+            let wall = against_wall(shape, actor.at, actor.angle, place, &what);
             faults.keep(wall).unwrap_or(actor.at)
         } else {
             let usual = LIFTS
@@ -514,12 +549,14 @@ fn zones(plan: &Plan, shape: &Shape) -> Result<String> {
             add(actor.at, [0.0, actor.lift.unwrap_or(usual), 0.0])
         };
         if (actor.kind.starts_with("beast_") || pickup(&actor.kind))
-            && let Some(why) = solid_at(shape, wide(at), -1.0)
+            && let Some(why) = solid_at(shape, wide(at), -1.0, place)
         {
-            faults.keep::<()>(Err(format!(
-                "actors[{i}]: the {} at {:?} {why}. Put it beside the part, or on top of it",
-                actor.kind, actor.at
-            )));
+            let what = format!(
+                "the {} at [{}] {why}. Put it beside the part, or on top of it",
+                actor.kind,
+                actor.at.map(crate::decimal).join(", ")
+            );
+            faults.keep::<()>(place.wrong("at", what));
         }
         placed(&mut row, at, actor.angle);
         for (key, value) in [("tag", actor.tag), ("dtag", actor.sends)] {
@@ -528,19 +565,20 @@ fn zones(plan: &Plan, shape: &Shape) -> Result<String> {
             }
         }
         if !actor.link.is_empty() {
-            let body = shape.bodies.iter().find(|b| b.label == actor.link);
-            let name = body.map(|b| b.name.clone()).ok_or_else(|| {
-                format!(
-                    "actors[{i}]: `link` names `{}`, but no mover has that `name`",
+            if let Some(body) = shape.bodies.iter().find(|b| b.label == actor.link) {
+                row.insert("link".to_owned(), body.name.clone());
+            } else if !few {
+                let what = format!(
+                    "`link` names `{}`, but no mover has that `name`",
                     actor.link
-                )
-            });
-            row.extend(faults.keep(name).map(|name| ("link".to_owned(), name)));
+                );
+                faults.keep::<()>(place.wrong("link", what));
+            }
         }
         row.extend(actor.set.clone());
-        rows.push(row);
+        rows.push((Some(place), row));
     }
-    for trigger in &plan.triggers {
+    for (i, trigger) in plan.triggers.iter().enumerate() {
         let mut row = row("zone", &trigger.kind, &[]);
         for (key, value) in usual(&trigger.kind) {
             row.insert((*key).to_owned(), (*value).to_owned());
@@ -556,11 +594,14 @@ fn zones(plan: &Plan, shape: &Shape) -> Result<String> {
             }
         }
         row.extend(trigger.set.clone());
-        rows.push(row);
+        rows.push((Some(plan.place("triggers", i)), row));
     }
-    faults.told()?;
+    rows
+}
+
+fn zones(rows: &[(Option<Place>, Row)]) -> String {
     let mut out = String::from("<vecsurf>\n");
-    for (i, row) in rows.iter().enumerate() {
+    for (i, (_, row)) in rows.iter().enumerate() {
         out.push_str("\t<zone");
         if !row.contains_key("name") {
             let _ = write!(out, " name=\"zone_{i}\"");
@@ -571,10 +612,79 @@ fn zones(plan: &Plan, shape: &Shape) -> Result<String> {
         out.push_str(" />\n");
     }
     out.push_str("</vecsurf>\n");
-    Ok(out)
+    out
 }
 
-pub fn write_map(plan: &Plan, out_dir: &Path) -> Result<Vec<String>> {
+pub struct Level {
+    pub shape: Shape,
+    pub model: Model,
+    pub rows: Vec<(Option<Place>, Row)>,
+}
+
+impl Level {
+    pub fn new(plan: &Plan) -> std::result::Result<Self, String> {
+        let shape = Shape::new(plan).map_err(|e| {
+            format!(
+                "{e}\nThe things and lights are checked once the rooms and solid parts are right."
+            )
+        })?;
+        let mut faults = Faults::default();
+        let rows = rows(plan, &shape, &sectors(&shape, plan.sectors), &mut faults);
+        faults.told()?;
+        let model = Model::new(plan, &shape);
+        triangles(&model)?;
+        Ok(Self { shape, model, rows })
+    }
+
+    pub fn draft(plan: &Plan, shape: Shape) -> Self {
+        let sectors = sectors(&shape, plan.sectors);
+        let rows = rows(plan, &shape, &sectors, &mut Faults::default());
+        let model = Model::new(plan, &shape);
+        Self { shape, model, rows }
+    }
+}
+
+pub fn triangles(model: &Model) -> Result<()> {
+    let count: usize = model.flats.iter().map(|f| f.triangles.len()).sum();
+    if count > content::TRIANGLES_MAX as usize {
+        let what = format!(
+            "the level has {count} triangles; the loader takes {}. Use fewer or simpler pillars, arches, props and trims",
+            content::TRIANGLES_MAX
+        );
+        return Err(Place::PLAN.fault("", what).into());
+    }
+    Ok(())
+}
+
+pub fn level_mesh(shape: &Shape, model: &Model, light: Option<&Baked>) -> (Mesh, Vec<[usize; 2]>) {
+    let mut mesh = Mesh::default();
+    let mut ends = Vec::with_capacity(model.flats.len());
+    for flat in &model.flats {
+        let look = &model.looks[flat.look];
+        let first = mesh.vertices.len() as u32;
+        let mut ids: Vec<usize> = flat.triangles.as_flattened().to_vec();
+        ids.sort_unstable();
+        ids.dedup();
+        for &id in &ids {
+            let at = model.points[id];
+            mesh.vertices.push(Vertex {
+                at: at.map(|v| v as f32),
+                uv: seen(shape, look, at, flat.normal),
+                light_uv: light.map_or([0.0; 2], |baked| baked.uv(model, flat.chart, at)),
+                color: [255; 4],
+            });
+        }
+        for t in &flat.triangles {
+            mesh.triangles
+                .push(t.map(|id| first + ids.binary_search(&id).map_or(0, |i| i as u32)));
+        }
+        ends.push([mesh.vertices.len(), mesh.triangles.len()]);
+    }
+    (mesh.min, mesh.max) = bounds(&mesh.vertices);
+    (mesh, ends)
+}
+
+pub fn write_map(plan: &Plan, out_dir: &Path) -> std::result::Result<Vec<String>, String> {
     let files = map_files(plan)?;
     let failed = |e: std::io::Error| format!("{}: {e}", out_dir.display());
     std::fs::create_dir_all(out_dir).map_err(failed)?;
@@ -582,28 +692,58 @@ pub fn write_map(plan: &Plan, out_dir: &Path) -> Result<Vec<String>> {
         std::fs::write(out_dir.join(name), data).map_err(failed)?;
     }
     let mut names: Vec<String> = files.into_iter().map(|(name, _)| name.to_owned()).collect();
-    for picture in &plan.pictures {
-        let name = format!("{}.png", picture.name);
-        std::fs::write(out_dir.join(&name), crate::paint::paint(picture).encode())
-            .map_err(failed)?;
+    for (name, data) in pictures(plan) {
+        std::fs::write(out_dir.join(&name), data).map_err(failed)?;
         names.push(name);
     }
     Ok(names)
 }
 
-pub fn map_files(plan: &Plan) -> Result<Vec<(&'static str, Vec<u8>)>> {
-    let shape = Shape::new(plan).map_err(|e| {
-        format!("{e}\nThe things and lights are checked once the rooms and solid parts are right.")
-    })?;
-    let zones = zones(plan, &shape)?;
-    let model = Model::new(plan, &shape);
-    let triangles: usize = model.flats.iter().map(|f| f.triangles.len()).sum();
-    if triangles > content::TRIANGLES_MAX as usize {
-        return Err(format!(
-            "the level has {triangles} triangles; the loader takes {}. Use fewer or simpler pillars, arches, props and trims",
-            content::TRIANGLES_MAX
-        ));
-    }
+pub fn pictures(plan: &Plan) -> Vec<(String, Vec<u8>)> {
+    let paint = |p| crate::paint::paint(p).encode();
+    let all = plan.pictures.iter();
+    all.map(|p| (format!("{}.png", p.name), paint(p))).collect()
+}
+
+pub fn map_files(plan: &Plan) -> std::result::Result<Files, String> {
+    map_files_watched(plan, &|_| true)
+}
+
+pub fn map_files_watched(plan: &Plan, watch: &Watch<'_>) -> std::result::Result<Files, String> {
+    let level = Level::new(plan)?;
+    let baked = light::bake(
+        plan,
+        &level.shape,
+        &level.model,
+        &scene(plan, &level),
+        0,
+        watch,
+    )?;
+    files(plan, &level, Some(&baked))
+}
+
+pub struct Lit {
+    pub image: Image,
+    pub mesh: Mesh,
+}
+
+pub fn lit(value: &Value, draft: bool, watch: &Watch<'_>) -> std::result::Result<Lit, String> {
+    let (mut plan, _) = Plan::open(value);
+    plan.draft |= draft;
+    let (shape, _) = Shape::draft(&plan);
+    let model = Model::new(&plan, &shape);
+    let rows = vec![];
+    let level = Level { shape, model, rows };
+    let scene = scene(&plan, &level);
+    let baked = light::bake(&plan, &level.shape, &level.model, &scene, SKY, watch)?;
+    let (mesh, _) = level_mesh(&level.shape, &level.model, Some(&baked));
+    Ok(Lit {
+        image: baked.image,
+        mesh,
+    })
+}
+
+fn scene(plan: &Plan, Level { shape, model, .. }: &Level) -> Scene {
     let corner = |p: P| p.map(|v| v as f32);
     let points = &model.points;
     let level = model.flats.iter().flat_map(|f| {
@@ -618,55 +758,37 @@ pub fn map_files(plan: &Plan) -> Result<Vec<(&'static str, Vec<u8>)>> {
         .flat_map(|face| {
             (2..face.len()).map(|i| ([face[0], face[i - 1], face[i]].map(corner), false))
         });
-    let scene = Scene::new(level.chain(doors), plan.draft);
-    let baked = light::bake(plan, &shape, &model, &scene)?;
+    Scene::new(level.chain(doors), plan.draft)
+}
 
-    let mut mesh = Mesh::default();
+pub fn files(
+    plan: &Plan,
+    Level { shape, model, rows }: &Level,
+    light: Option<&Baked>,
+) -> std::result::Result<Files, String> {
+    let (mesh, ends) = level_mesh(shape, model, light);
     let mut surfaces = String::from("<vecsurf>\n");
-    let mut run = (0, 0);
+    let mut run = [0, 0];
     let mut count = 0;
     let key = |i: usize| {
         let look = &model.looks[model.flats[i].look];
         (look.owner, look.skin.as_str(), look.spec.as_str())
     };
     for (i, flat) in model.flats.iter().enumerate() {
-        let look = &model.looks[flat.look];
-        let texture = match look.object {
-            Object::Air(n) => Texture {
-                base: shape.airs[n].base,
-                ..Texture::default()
-            },
-            Object::Mass(n) => shape.masses[n].texture,
-        };
-        let first = mesh.vertices.len() as u32;
-        let mut ids: Vec<usize> = flat.triangles.as_flattened().to_vec();
-        ids.sort_unstable();
-        ids.dedup();
-        for &id in &ids {
-            let at = model.points[id];
-            mesh.vertices.push(Vertex {
-                at: corner(at),
-                uv: uv(&texture, at, flat.normal, f64::from(look.scale)),
-                light_uv: baked.uv(&model, flat.chart, at),
-                color: [255; 4],
-            });
-        }
-        for t in &flat.triangles {
-            mesh.triangles
-                .push(t.map(|id| first + ids.binary_search(&id).map_or(0, |i| i as u32)));
-        }
         if i + 1 < model.flats.len() && key(i + 1) == key(i) {
             continue;
         }
-        if mesh.triangles.len() > run.1 {
-            let (min, max) = bounds(&mesh.vertices[run.0..]);
+        let end = ends[i];
+        if end[1] > run[1] {
+            let look = &model.looks[flat.look];
+            let (min, max) = bounds(&mesh.vertices[run[0]..end[0]]);
             let _ = writeln!(
                 surfaces,
                 "\t<mesh id=\"{count}\" skin=\"{}\" spec=\"{}\" start=\"{}\" num=\"{}\" x0=\"{:.2}\" y0=\"{:.2}\" z0=\"{:.2}\" x1=\"{:.2}\" y1=\"{:.2}\" z1=\"{:.2}\" />",
                 look.skin,
                 look.spec,
-                run.1,
-                mesh.triangles.len() - run.1,
+                run[1],
+                end[1] - run[1],
                 min[0],
                 min[1],
                 min[2],
@@ -676,18 +798,18 @@ pub fn map_files(plan: &Plan) -> Result<Vec<(&'static str, Vec<u8>)>> {
             );
             count += 1;
         }
-        run = (mesh.vertices.len(), mesh.triangles.len());
+        run = end;
     }
     surfaces.push_str("</vecsurf>\n");
     if mesh.triangles.is_empty() {
         return Err("rooms: nothing is left of the level once the solid parts are in".to_owned());
     }
-    (mesh.min, mesh.max) = bounds(&mesh.vertices);
 
     let names: Vec<&str> = shape.bodies.iter().map(|b| b.name.as_str()).collect();
     let mut meshes = table(b"mdx4vec", &names);
+    let bare = bare(plan);
     for body in &shape.bodies {
-        meshes.extend(mesh_bytes(&body_mesh(plan, body)?));
+        meshes.extend(mesh_bytes(&body_mesh(&bare, body)?));
     }
     let moving: Vec<&Body> = shape.bodies.iter().filter(|b| !b.path.is_empty()).collect();
     let names: Vec<&str> = moving.iter().map(|b| b.name.as_str()).collect();
@@ -697,20 +819,29 @@ pub fn map_files(plan: &Plan) -> Result<Vec<(&'static str, Vec<u8>)>> {
         paths.extend(path_bytes(body, parent.filter(|_| !body.link.is_empty()))?);
     }
 
-    let files: [(&'static str, Vec<u8>); 7] = [
+    let mut files = vec![
         (MESH, mesh_bytes(&mesh)),
         (SURFACES, surfaces.into_bytes()),
-        (ZONES, zones.into_bytes()),
-        (LIGHTMAPS[0], baked.image.encode()),
+        (ZONES, zones(rows).into_bytes()),
         ("moverData.mdv4", meshes),
         ("pathMover.pbin", paths),
         ("mover.script", b"func \"setMover\"\nendfunc\n".to_vec()),
     ];
     for (name, data) in &files {
-        content::accept(&format!("data/map/map_level/{name}"), data, &files[4].1)
-            .map_err(|e| format!("{name}: the loader would refuse this level: {e}"))?;
+        accepted(name, data, &files[3].1)?;
     }
-    Ok(files.into())
+    if let Some(baked) = light {
+        let image = baked.image.encode();
+        accepted(LIGHTMAPS[0], &image, &files[3].1)?;
+        files.insert(3, (LIGHTMAPS[0], image));
+    }
+    Ok(files)
+}
+
+fn accepted(name: &str, data: &[u8], meshes: &[u8]) -> std::result::Result<(), String> {
+    content::accept(&format!("data/map/map_level/{name}"), data, meshes)
+        .map(|_| ())
+        .map_err(|e| format!("{name}: the loader would refuse this level: {e}"))
 }
 
 fn bounds(vertices: &[Vertex]) -> (Vec3, Vec3) {

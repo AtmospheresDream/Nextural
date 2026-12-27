@@ -1,6 +1,6 @@
 # Ember Station: the plan for one campaign
 
-This page is no rule. It settles what the three maps of `examples/ember_station` share, so that three builders can work at the same time. The rules on the other pages apply to all three.
+This page is no rule. It says what the three maps of `examples/ember_station` share. The rules on the other pages apply to all three.
 
 ## The place
 

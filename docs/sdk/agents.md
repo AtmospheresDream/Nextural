@@ -58,7 +58,7 @@ A mod's scripts run in the same [sandbox](../spec/sandbox.md) as any other mod. 
 
 ## How a test run works
 
-The server writes `mods/test_run.txt` and starts the game. The loader reads the file once, deletes it, starts the named map from the first menu, saves the screenshots and closes the game. The [file format](../spec/layout-and-load-order.md#test-runs) is documented, so other tools can use it.
+The server writes `mods/test_run.txt` and starts the game. The loader reads the file once, deletes it, starts the named map from the first menu, saves the screenshots and closes the game. The [file format](../spec/layout-and-load-order.md#test-runs) is documented, so other tools can use it. The same page describes a run in which a person plays the map, for level editors. The Rust crate `rust/nxrun` in the source code does all of this for both.
 
 The keyboard, the mouse and gamepads do nothing in the game during a test run, and the game does not hold your mouse pointer. You can go on working in other windows. When a run has steps, the loader itself turns the player and presses the game's own keys, so nothing is typed or clicked on your desktop.
 

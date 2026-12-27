@@ -36,7 +36,7 @@ A jump from a standstill covers about 390. So leave about 200 units of floor for
 
 ## The plan
 
-`start`, `exit` and at least one room are required. Everything else has a default. A mistake is named with its place, for example ``doors[0]: unknown key `widht` ``, and nothing is written.
+`start`, `exit` and at least one room are required. Everything else has a default. A mistake is named with its place, for example ``doors[0]: unknown key `widht` ``, and nothing is written. Every mistake is found in one go. The first 20 are printed, with the number of the rest.
 
 A level is air cut out of solid. Rooms, corridors, tunnels and pits are air, and where they overlap or touch they become one space. Blocks, stairs, ramps, walls, pillars and props are solid pieces put back into it. What you see is also what you bump into.
 
@@ -45,7 +45,7 @@ A level is air cut out of solid. Rooms, corridors, tunnels and pits are air, and
 | `floor`, `wall`, `ceiling`, or `texture` for all three | Texture names, without folder or extension. Every part can set its own. Default `tile157` (grey stone), `tile514` (rusty riveted metal), `tile124` (metal panels). See [Textures](#textures). |
 | `scale` | Units one repeat of a texture covers. Default 512. [Where a picture lies](#where-a-picture-lies) says where a repeat starts. |
 | `scales` | The same for single textures: `{"tile17": 1024}`. |
-| `pictures` | Textures of your own that `build` paints into the folder of the level, so no picture file has to travel with the plan. `name` is the texture name to use in the plan: small letters, digits and `_`. `kind` `fall` is falling water, streaks from `dark` to `bright`, and needs `waterfall` in its name to move. `kind` `spot` is a soft pool of light in the color `bright`, and its middle lies where a repeat starts. Both are for `addmover` pieces. |
+| `pictures` | Textures of your own that `build` paints into the folder of the level, so no picture file has to travel with the plan. A plan has at most 64. `name` is the texture name to use in the plan: small letters, digits and `_`. `kind` `fall` is falling water, streaks from `dark` to `bright`, and needs `waterfall` in its name to move. `kind` `spot` is a soft pool of light in the color `bright`, and its middle lies where a repeat starts. Both are for `addmover` pieces. |
 | `ambient` | Light everywhere, `[red, green, blue]` from 0 to 1. Default 0.12 each. |
 | `lightmap` | Side of the baked image: 128 to 4096, a power of two. Default 1024. A small level gets a smaller one than you ask for, once every 16 units have a point of light of their own. |
 | `sky` | Light from outdoors: `light` (the colour of the sky), `sun` (its colour), `angle` (the side the sun stands on: at 0 over −Z, so shadows fall towards +Z, and at 90 over −X), `height` 50 (degrees above the ground), `soft` 2 (degrees; larger blurs the edge of the shadows). |
@@ -53,6 +53,7 @@ A level is air cut out of solid. Rooms, corridors, tunnels and pits are air, and
 | `draft` | `true` bakes a coarse light in a fraction of the time: one ray for each lamp, fewer bounces, no light from the open sky besides the sun. The Bottomless campaign uses it. Default `false`. |
 | `start` | `at`, `angle`. |
 | `exit` | `kind` `button` (default): `at`, `angle`, `label`, and a `tag` if it is locked until something sends that tag. The button goes on the wall behind it, which must be within 512 units. `zone`: a box, `min` and `max`. `tag`: ends the level when something sends that `tag`. |
+| `editor` | An object with notes of a level editor: groups, hidden parts, cameras, a word to the next person. The build ignores it, whatever it holds, up to 256 KiB. Each row of a list can have an `editor` of its own, up to 4 KiB. |
 
 **Spaces.** A shape seen from above is either a box, `min` and `max`, or `corners` (3 to 32 pairs `[x, z]` around it) with `bottom` and `top`.
 
@@ -60,7 +61,7 @@ A level is air cut out of solid. Rooms, corridors, tunnels and pits are air, and
 | --- | --- |
 | `rooms` | `name`, a shape, and `sky`: from this height above the floor on, walls and ceiling show the sky. 0 makes everything but the floor sky. |
 | `corridors` | `from`, `to`, `width` 320, `height` 320, `across`, `step` 32. Joins two rooms whose walls face each other along X or Z. When their floors differ it climbs in steps, or as a ramp with `slope`. `across` is the middle of the opening along the shared wall, as a coordinate of the map and not as a distance from the corner. The least height is 176. `arch` rounds the top by that much. `frame` puts a raised frame around both ends: `width` 32, `depth` 16, `texture`. |
-| `doors` | As corridors, with `width` 256 and `height` 256, plus `kind`, `panel` (the texture), `opens` `up`, `down` or `side`, `leaves` 1 or 2, `hinge` `left` or `right`, `thickness` 32, `seconds` 0.4, `tag` and `set`. Both floors must be level. |
+| `doors` | As corridors, with `width` 256 and `height` 256, plus `kind`, `panel` (the texture), `opens` `up`, `down` or `side`, `leaves` 1 or 2, `hinge` `left` or `right`, `thickness` 32, `seconds` 0.4, `light`, `tag` and `set`. Both floors must be level. The game shows everything that moves at full brightness, however dark the room is. `light` from 0 to 1 makes a door darker, for example a secret one in a dark wall. |
 | `windows` | As corridors, with `width` 256, `height` 160, `sill` 72 and `glass`. The pane breaks when shot. `"glass": "none"` leaves the opening empty. |
 | `tunnels` | `points`, 2 to 64 of them along the floor, `width` 256, `height` 256. Bends in any direction, climbs and falls. |
 | `pits` | A shape cut into the floor. Overlap a room with its `top`. |
@@ -74,9 +75,41 @@ A level is air cut out of solid. Rooms, corridors, tunnels and pits are air, and
 | `ramps` | `from` the foot, `to` the top edge, `width` 256. Without `thickness` it is solid down to its foot, with one it is a sloping slab. |
 | `walls` | `from`, `to`, `height` 256, `thickness` 32, at any angle, with `openings`: `at` (distance from `from` to the middle), `width` 192, `height` 208, `sill`, `arch`. |
 | `pillars` | `at`, `height`, `radius` 64, `top` (radius at the top), `sides` 3 to 24, `turn`. |
-| `hulls` | `points`: the smallest straight-sided solid around 4 to 64 points. |
+| `hulls` | `points`: the smallest straight-sided solid around 4 to 64 points. With `"flat": true` points that nearly lie in one plane, less than a hundredth of a unit off, make one side together. Use it when the points are no whole numbers. |
 | `props` | `kind`, `at`, `angle`, `size` `[wide, high, deep]`, `texture`, `edge` (the texture of legs and rims). See [Props](#props). |
 | `trims` | A raised strip along the walls of a `room`: `at` (height above the floor, or below the ceiling when negative), `height` 24, `depth` 12. It stops at openings. |
+
+**One side by itself.** Rooms, pits, blocks, stairs, ramps, pillars, walls, hulls and props take `faces`: the name of a side, and what is different there.
+
+```json
+{"min": [0, 0, 0], "max": [256, 192, 32], "faces": {
+    "south": {"texture": "tile12", "shift": [32, 0], "turn": 15},
+    "top": {"texture": "lightsquare", "fit": 1, "glows": true}
+}}
+```
+
+| Key | What it does |
+| --- | --- |
+| `texture` | The texture of this side. |
+| `shift` | Moves the picture, `[right, up]` in units, as you see it when you stand before the side. On a floor or a ceiling right is +X; up is north on a floor and south on a ceiling. |
+| `scale` | Units one repeat covers on this side: one number, or `[across, up]`. Fractions count. |
+| `turn` | Turns the picture against the clock, in degrees from -360 to 360. |
+| `fit` | Fits the picture to the side: `1` shows it once, `[3, 1]` three times across and once upwards. It keeps fitting when the thing changes its size. It takes the place of `scale`. |
+| `glows` | `true` makes the side glow like a lamp, `false` takes the glow away. |
+
+| Thing | Its sides |
+| --- | --- |
+| A room or a pit from `min` and `max` | `floor`, `ceiling`, `north` (−Z), `east` (+X), `south` (+Z), `west` (−X) |
+| A block from `min` and `max` | `top`, `bottom`, `north`, `east`, `south`, `west`. They turn along with the `turn` of the block. |
+| Anything from `corners` | `wall0` from the first corner to the second, `wall1` from the second to the third, and so on, with `floor` and `ceiling` or `top` and `bottom` |
+| Ramp | `top`, `bottom`, `left`, `right`, `start`, `end`, as you see them on the way from `from` to `to` |
+| Stairs | `treads`, `risers`, `left`, `right`, `end`, `bottom`. A picture fits each single step. |
+| Wall | `left`, `right`, `start`, `end`, `top`, `bottom`, and `openings` for the insides of all openings |
+| Pillar | `side0`, `side1` and so on, `top`, `bottom` |
+| Prop | `front`, `back`, `left`, `right`, `top`, `bottom`. A barrel has `side0` to `side9`, `top` and `bottom`, a pipe `side0` to `side7`, `left` and `right`, a console also a `screen`. |
+| Hull | The numbers of the points on that side, counted from 0, smallest first: `0-1-4-5` |
+
+A side keeps its name when the thing moves or changes its size. A name that the thing does not have is a mistake, and the message lists the ones it has. A piece of a mover takes no `faces`: a mover has one texture for all of it. A box in `surfaces` with a texture or a scale of its own wins over `faces`. All rules and the way the numbers are worked out are in [the sides of a level](../spec/level-sides.md).
 
 **Looks, things and movement.**
 
@@ -263,13 +296,13 @@ A PNG of your own is named in the plan without `.png`. Put it into the level's f
 
 ### Where a picture lies
 
-A picture cannot be moved, but it starts at a known place:
+A picture starts at a known place, and [`faces`](#the-plan) moves, turns, stretches or fits it on one side:
 
 - On a floor or a ceiling it starts at multiples of its `scale` along X and Z.
 - On a wall it starts at multiples of its `scale` sideways. Upwards it starts at the foot of that wall, which is the floor of its room, or the lower edge of its block. So the picture stands on the floor of the room, however high that floor lies.
-- On a door panel, a lamp, a crate and a console it is fitted to the piece, and `scale` and `scales` do not count. Each leaf of a door with two `leaves` shows the whole picture. A sign across both leaves needs two pictures, or a block over the door.
+- On a door panel, a lamp, a crate and a console it is fitted to the piece, and `scale` and `scales` do not count. Each leaf of a door with two `leaves` shows the whole picture. A sign across both leaves needs two pictures, or a block over the door. In `faces` a crate or a console can still get another `fit`.
 
-For a sign, paint a box of one `scale` on the wall with `surfaces`: sideways on multiples of that `scale`, upwards a multiple of it above the floor. `exitsign` has its sign in the top half only, so paint the top half. A thin block in front of the wall shows another part of the picture, because it has a foot of its own.
+For a sign, hang a thin block before the wall and give its front `{"texture": "exitsign", "fit": 1}` in `faces`. `exitsign` has its sign in the top half only, so make the block twice as wide as high and use `"fit": [1, 0.5]`: a picture that is fitted starts at the upper left corner. Or paint a box of one `scale` on the wall with `surfaces`: sideways on multiples of that `scale`, upwards a multiple of it above the floor.
 
 A picture of your own is a PNG with 8 bits a colour, with or without transparency. Make its sides powers of two, such as 256 by 256. The game has no pictures for some places, for example no hospital signs. Then draw a few of your own: one sign that says where the player is does more for a room than another texture.
 
@@ -295,7 +328,7 @@ A block with `nocol` that stands on the floor takes away the floor below it. Let
 
 ## What check finds
 
-`nxmap check` ends with code 1 if there is an error. With the game folder it also looks for missing textures.
+`nxmap check` ends with code 1 if there is an error. With the game folder it also looks for missing textures. `nxmap build` prints the two warnings that only the plan can show, `unknown-kind` and `solid-outside`, as `problems`. The level is written all the same. A finding about a plan names its row, such as `actors[3]`, under `place`, and the setting that is wrong under `key`.
 
 | Code | Meaning |
 | --- | --- |
@@ -314,6 +347,8 @@ A block with `nocol` that stands on the floor takes away the floor below it. Let
 | `hole`, `no-floor` | One can see or fall out of the level. |
 | `thing-outside`, `thing-unreachable` | A thing without a floor below it, or a pick-up nobody can get to. |
 | `does-nothing` | The game has this kind, but nothing happens: `jumppad`, the box `ladder`, a `boxmover` with neither `link` nor `exarg`, and a `keepdoor` with a `tag`. |
+| `unknown-kind` | No level of the game has a thing of this kind and this guide does not name it, so it is most likely a slip of the pen. |
+| `solid-outside` | Only for a plan: a solid part that no room touches. The level is solid there already, so nothing of the part is to be seen. |
 | `key-missing`, `key-locked`, `exit-behind-lock` | A door without its key, a key behind its own door, and the lock that keeps the player from the exit. |
 | `key-unreached` | The check finds no way to the key, or to the generator, even with every door open. |
 | `lift-deaf`, `lift-call`, `lift-gone` | A lift that never hears its tag, one that nothing calls, and one that leaves without the player for good. |

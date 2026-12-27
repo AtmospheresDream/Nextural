@@ -1,6 +1,6 @@
 MCP_DIR := rust/nextural-mcp
 MCP_TOOL := $(BUILD)/tools/nextural-mcp
-MCP_SRCS := $(shell find $(MCP_DIR) rust/nxmap/src rust/nxmap/Cargo.toml docs/sdk docs/spec docs/design sdk examples VERSION -type f 2>/dev/null)
+MCP_SRCS := $(shell find $(MCP_DIR) rust/nxrun rust/nxmap/src rust/nxmap/Cargo.toml docs/sdk docs/spec docs/design sdk examples VERSION -type f 2>/dev/null)
 MCP_CARGO = cd $(MCP_DIR) && $(CARGO_RUN)
 
 $(MCP_TOOL): $(MCP_SRCS) $(RUST_SRCS) mk/mcp.mk

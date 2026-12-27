@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used)]
 
 use nxmap::{
-    By, Map, Need, Plan, Routes, Weight, check, check_textures, feeders, measure, measure_stock,
-    read_map, write_map,
+    Act, By, Map, Need, Pace, Plan, Routes, Weight, check, check_textures, feeders, measure,
+    measure_stock, read_map, write_map,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -555,16 +555,17 @@ fn a_wrong_plan_says_where_it_is_wrong() {
             let sunk = json!({"kind": "beast_brute", "at": [150, 0, 150]});
             let lost = json!({"kind": "gun_pistol", "at": [0, 0, 0], "link": "ghost"});
             let unseen = json!({"kind": "roadblock", "at": [0, 0, 0]});
-            let far = json!({"kind": "switch_1", "at": [0, 0, 700], "angle": 0});
+            let far = json!({"kind": "switch_1", "at": [0.12345, -0.001, 700], "angle": 0});
             p["actors"] = json!([sunk, lost, unseen, far]);
             p["lights"] = json!([{"at": [150, 32, 150], "color": [1, 1, 1]}]);
         },
         &[
             "lights[0]",
             "actors[3]",
+            "[0.12, 0, 700] hangs",
             "wall behind it is 836 units away",
             "actors[0]",
-            "inside a solid part",
+            "inside a solid part that goes from [100, 0, 100] to [200, 64, 200]",
             "actors[1]",
             "ghost",
             "actors[2]",
@@ -609,7 +610,7 @@ fn stock_levels_measure_and_have_no_errors() {
         let map = read_map(&stock.path).unwrap();
         let mut problems = check(&map);
         problems.extend(check_textures(&map, &textures));
-        problems.retain(|p| p.weight == Weight::Error);
+        problems.retain(|p| p.weight == Weight::Error || p.code == "unknown-kind");
         assert!(problems.is_empty(), "{}: {problems:?}", stock.name);
     }
     let stats = measure_stock(game).unwrap();
@@ -882,4 +883,107 @@ fn the_pictures_of_a_plan_lie_beside_its_level() {
     );
     let png = fs::read(build("pictures", &plan).join("my_water.png")).unwrap();
     assert!(png.starts_with(b"\x89PNG"));
+}
+
+#[test]
+fn a_quick_way_keeps_away_from_a_secret() {
+    let plan = json!({
+        "lightmap": 128,
+        "start": {"at": [0, 0, 800]},
+        "exit": {"at": [0, 0, -900], "angle": 180},
+        "rooms": [{"name": "a", "min": [-512, 0, -1024], "max": [512, 512, 1024]}],
+        "triggers": [{"kind": "secret", "min": [-200, 0, -100], "max": [200, 128, 100]}]
+    });
+    let map = read_map(&build("map_secret_way", &plan)).unwrap();
+    let secret = map.zones.iter().position(|z| z.kind == "secret").unwrap();
+    let mut routes = Routes::new(&map);
+    let start = routes.standing([0.0, 0.0, 800.0]).unwrap();
+    let goal = routes.touching([0.0, 0.0, -800.0]);
+    let straight = routes.path(start, &goal, &BTreeSet::new(), &[]).unwrap();
+    assert!(routes.crossed(&straight).contains(&secret));
+    routes.shun();
+    let round = routes.path(start, &goal, &BTreeSet::new(), &[]).unwrap();
+    assert!(!routes.crossed(&round).contains(&secret), "{round:?}");
+}
+
+#[test]
+fn a_jump_that_failed_is_left_out_until_it_is_forgiven() {
+    let map = read_map(&build("map_failed_jump", &chasm(700))).unwrap();
+    let mut routes = Routes::new(&map);
+    let start = routes.standing([0.0, 0.0, 1800.0]).unwrap();
+    let goal = routes.touching([0.0, 0.0, -1800.0]);
+    let none = BTreeSet::new();
+    let way = routes.path(start, &goal, &none, &[]).unwrap();
+    let leap = way.iter().position(|h| h.by == By::Leap).unwrap();
+    let (from, to) = (way[leap - 1].at, way[leap].at);
+    for x in [-200.0, -100.0, 0.0, 100.0, 200.0] {
+        routes.ban([x, from[1], from[2]], [x, to[1], to[2]]);
+    }
+    let other = routes.path(start, &goal, &none, &[]);
+    assert_ne!(other.as_ref(), Some(&way));
+    routes.forgive();
+    assert_eq!(routes.path(start, &goal, &none, &[]), Some(way));
+}
+
+#[test]
+fn a_quick_run_jumps_from_the_edge_and_brakes_for_a_corner() {
+    let map = read_map(&build("map_quick_jump", &chasm(700))).unwrap();
+    let mut routes = Routes::new(&map);
+    routes.hurry(Some(Pace::QUICK));
+    let start = routes.standing([0.0, 0.0, 1800.0]).unwrap();
+    let goal = routes.touching([0.0, 0.0, -1800.0]);
+    let way = routes.path(start, &goal, &BTreeSet::new(), &[]).unwrap();
+    let dots = routes.track(&[&way], &Pace::QUICK, 0.0);
+    let leap = dots.iter().position(|d| d.act == Act::Leap).unwrap();
+    assert!((350.0..450.0).contains(&dots[leap].at[2]), "{dots:?}");
+    assert!(dots[leap + 1].at[2] < -350.0, "{dots:?}");
+    assert!(dots.iter().all(|d| d.speed <= Pace::QUICK.top), "{dots:?}");
+
+    let plan = json!({
+        "lightmap": 128,
+        "start": {"at": [0, 0, 900]},
+        "exit": {"at": [0, 0, -900], "angle": 180},
+        "rooms": [{"name": "a", "min": [-1024, 0, -1024], "max": [1024, 512, 1024]}],
+        "blocks": [{"min": [-1024, 0, -32], "max": [800, 512, 32]}]
+    });
+    let map = read_map(&build("map_quick_corner", &plan)).unwrap();
+    let mut routes = Routes::new(&map);
+    routes.hurry(Some(Pace::QUICK));
+    let start = routes.standing([-900.0, 0.0, 900.0]).unwrap();
+    let goal = routes.touching([-900.0, 0.0, -900.0]);
+    let way = routes.path(start, &goal, &BTreeSet::new(), &[]).unwrap();
+    let dots = routes.track(&[&way], &Pace::QUICK, 0.0);
+    let corner = dots.iter().filter(|d| d.at[0] > 750.0);
+    let slowest = corner.map(|d| d.speed).fold(f32::MAX, f32::min);
+    let fastest = dots.iter().map(|d| d.speed).fold(0.0, f32::max);
+    assert!(slowest < fastest * 0.8, "{slowest} {fastest}");
+}
+
+#[test]
+fn a_fence_that_hangs_on_a_frame_opens_with_it() {
+    let plan = json!({
+        "lightmap": 128,
+        "start": {"at": [0, 0, 700]},
+        "exit": {"at": [0, 0, -900], "angle": 180},
+        "rooms": [{"name": "a", "min": [-512, 0, -1024], "max": [512, 512, 1024]}],
+        "movers": [
+            {"kind": "destpathvator_trig", "name": "bars", "tag": 5, "min": [-512, 480, -16], "max": [512, 512, 16],
+             "path": [{"by": [0, 480, 0], "seconds": 1}]},
+            {"kind": "maskmover", "link": "bars", "min": [-512, 0, -4], "max": [512, 480, 4]}
+        ],
+        "actors": [{"kind": "switch_1", "at": [500, 0, 700], "angle": 90, "sends": 5}]
+    });
+    let map = read_map(&build("map_fence", &plan)).unwrap();
+    let mut routes = Routes::new(&map);
+    let start = routes.standing([0.0, 0.0, 700.0]).unwrap();
+    let goal = routes.touching([0.0, 0.0, -900.0]);
+    assert_eq!(routes.path(start, &goal, &BTreeSet::new(), &[]), None);
+    let all: BTreeSet<usize> = (0..routes.barriers.len()).collect();
+    let way = routes.path(start, &goal, &all, &[]).unwrap();
+    let shut = routes.barriers_on(&way, &BTreeSet::new());
+    assert!(!shut.is_empty());
+    assert!(
+        shut.iter()
+            .all(|&b| routes.barriers[b].need == Need::Tag(5))
+    );
 }

@@ -118,6 +118,33 @@ pub fn split(poly: &[P], plane: &Plane) -> (Vec<P>, Vec<P>) {
     (inside, outside)
 }
 
+fn facets(points: &[P]) -> Vec<(Plane, f64)> {
+    let mut planes: Vec<(Plane, f64)> = Vec::new();
+    for (i, &a) in points.iter().enumerate() {
+        for (j, &b) in points.iter().enumerate().skip(i + 1) {
+            for &c in &points[j + 1..] {
+                let normal = cross(less(b, a), less(c, a));
+                if long(normal) < 0.05 {
+                    continue;
+                }
+                let plane = Plane::through(normal, a);
+                let most = points.iter().map(|&p| plane.height(p));
+                let (low, high) = most.fold((0.0f64, 0.0f64), |(l, h), v| (l.min(v), h.max(v)));
+                if high < TOUCH && low < -TOUCH {
+                    planes.push((plane, long(normal)));
+                } else if low > -TOUCH && high > TOUCH {
+                    let turned = Plane {
+                        normal: times(plane.normal, -1.0),
+                        at: -plane.at,
+                    };
+                    planes.push((turned, long(normal)));
+                }
+            }
+        }
+    }
+    planes
+}
+
 impl Brush {
     pub fn new(planes: &[Plane]) -> Option<Self> {
         let mut out = Self {
@@ -187,43 +214,21 @@ impl Brush {
     }
 
     pub fn hull(points: &[P]) -> Option<Self> {
-        let mut planes: Vec<Plane> = Vec::new();
-        let mut sides: Vec<(u64, f64, Plane)> = Vec::new();
-        for (i, &a) in points.iter().enumerate() {
-            for (j, &b) in points.iter().enumerate().skip(i + 1) {
-                for &c in &points[j + 1..] {
-                    let normal = cross(less(b, a), less(c, a));
-                    if long(normal) < 0.05 {
-                        continue;
-                    }
-                    let plane = Plane::through(normal, a);
-                    let most = points.iter().map(|&p| plane.height(p));
-                    let (low, high) = most.fold((0.0f64, 0.0f64), |(l, h), v| (l.min(v), h.max(v)));
-                    if high < TOUCH && low < -TOUCH {
-                        planes.push(plane);
-                    } else if low > -TOUCH && high > TOUCH {
-                        planes.push(Plane {
-                            normal: times(plane.normal, -1.0),
-                            at: -plane.at,
-                        });
-                    } else {
-                        continue;
-                    }
-                    let on =
-                        |set, (n, &p)| set | u64::from(plane.height(p).abs() < TOUCH) << (n % 64);
-                    let set = points.iter().enumerate().fold(0, on);
-                    let side = (set, long(normal), planes[planes.len() - 1]);
-                    match sides.iter_mut().find(|s| s.0 == set) {
-                        Some(old) if old.1 < side.1 => *old = side,
-                        Some(_) => {}
-                        None => sides.push(side),
-                    }
-                }
-            }
-        }
+        let found = facets(points);
+        let planes: Vec<Plane> = found.iter().map(|f| f.0).collect();
         let whole = Self::new(&planes);
         if whole.as_ref().is_some_and(Self::shut) {
             return whole;
+        }
+        let mut sides: Vec<(u64, f64, Plane)> = Vec::new();
+        for (plane, wide) in found {
+            let on = |set, (n, &p)| set | u64::from(plane.height(p).abs() < TOUCH) << (n % 64);
+            let set = points.iter().enumerate().fold(0, on);
+            match sides.iter_mut().find(|s| s.0 == set) {
+                Some(old) if old.1 < wide => *old = (set, wide, plane),
+                Some(_) => {}
+                None => sides.push((set, wide, plane)),
+            }
         }
         let once = Self::new(&sides.iter().map(|s| s.2).collect::<Vec<_>>());
         if once.as_ref().is_some_and(Self::shut) {
@@ -231,6 +236,26 @@ impl Brush {
         } else {
             whole
         }
+    }
+
+    pub fn even(points: &[P]) -> Option<Self> {
+        let mut found: Vec<(Plane, Vec<bool>, f64)> = Vec::new();
+        for (plane, _) in facets(points) {
+            let heights: Vec<f64> = points.iter().map(|&p| plane.height(p).abs()).collect();
+            let on: Vec<bool> = heights.iter().map(|h| *h < TOUCH).collect();
+            let off = heights.iter().filter(|h| **h < TOUCH).sum::<f64>();
+            let within = |a: &[bool], b: &[bool]| a.iter().zip(b).all(|(a, b)| !a || *b);
+            let facing = |other: &Plane| dot(other.normal, plane.normal) > 0.0;
+            let better = |(old, known, best): &(Plane, Vec<bool>, f64)| {
+                facing(old) && within(&on, known) && (*known != on || *best <= off)
+            };
+            if !found.iter().any(better) {
+                found.retain(|(old, known, _)| !facing(old) || !within(known, &on));
+                found.push((plane, on, off));
+            }
+        }
+        let planes: Vec<Plane> = found.into_iter().map(|(plane, ..)| plane).collect();
+        Self::new(&planes)
     }
 
     fn shut(&self) -> bool {

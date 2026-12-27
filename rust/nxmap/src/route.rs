@@ -2,6 +2,7 @@ use crate::field::{Field, length, placed_box, placed_triangles, turned};
 use crate::map::{Map, Vec3, Zone};
 use crate::measure::Space;
 use crate::progress::{self, KEYS};
+use crate::track::Pace;
 use crate::vector::{dot, sub};
 use crate::walk::{
     CELL, CROUCH, EYE, JUMP, KNEE, LEAP, NONE, RADIUS, SPRINT, STAND, STEP, USE, WAYS, Walk, fixed,
@@ -21,6 +22,12 @@ const GOALS_MAX: usize = 64;
 const HURT_COST: f32 = 10.0;
 const DIVE_COST: f32 = 5_000.0;
 const ELBOW: f32 = 48.0;
+const BANNED: f32 = 100.0;
+const BESIDE: f32 = 56.0;
+const TIGHT_MAX: usize = 40;
+const LOW_COST: f32 = 600.0;
+const INTO_SHAFT: f32 = 420.0;
+const SHUNNED: f32 = 8_000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum By {
@@ -33,6 +40,7 @@ pub enum By {
     Water,
     Teleport,
     Throw,
+    Shaft(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,6 +63,8 @@ pub struct Barrier {
     pub zone: usize,
     pub need: Need,
     pub at: Vec3,
+    pub min: Vec3,
+    pub max: Vec3,
     nodes: Vec<usize>,
     left: Vec<usize>,
 }
@@ -73,9 +83,9 @@ struct Link {
 
 pub struct Routes<'a> {
     map: &'a Map,
-    walk: Walk,
+    pub(crate) walk: Walk,
     space: Space,
-    solids: Field,
+    pub(crate) solids: Field,
     pub barriers: Vec<Barrier>,
     shut: HashMap<usize, Vec<usize>>,
     carriers: Vec<Carrier>,
@@ -85,6 +95,11 @@ pub struct Routes<'a> {
     floors: BTreeMap<usize, f32>,
     taken: HashSet<usize>,
     hurts: HashSet<usize>,
+    pace: Option<Pace>,
+    banned: Vec<(Vec3, Vec3, f32)>,
+    tight: Vec<(Vec3, Vec3, f32)>,
+    shunned: HashSet<usize>,
+    closed: HashSet<usize>,
 }
 
 pub fn senders(map: &Map, tag: i64) -> impl Iterator<Item = usize> {
@@ -126,7 +141,9 @@ impl<'a> Routes<'a> {
             if fixed(zone) {
                 placed_triangles(&mover.mesh, zone.at, zone.turn, &mut triangles);
             }
-            if let Some(need) = need(zone) {
+            let bars = zone.kind == "maskmover" && !zone.link.is_empty();
+            let frame = map.zones_of("mover").find(|z| bars && z.name == zone.link);
+            if let Some(need) = need(frame.unwrap_or(zone)) {
                 let (min, max) = placed_box(&mover.mesh, zone.at, zone.turn);
                 let mut nodes = walk.near(
                     [min[0] - 16.0, min[1] - STAND, min[2] - 16.0],
@@ -146,6 +163,8 @@ impl<'a> Routes<'a> {
                     zone: i,
                     need,
                     at: [0, 1, 2].map(|a| (min[a] + max[a]) / 2.0),
+                    min,
+                    max,
                     nodes,
                     left,
                 });
@@ -211,7 +230,137 @@ impl<'a> Routes<'a> {
             floors,
             taken,
             hurts,
+            pace: None,
+            banned: Vec::new(),
+            tight: Vec::new(),
+            shunned: HashSet::new(),
+            closed: HashSet::new(),
         }
+    }
+
+    pub fn shun(&mut self) {
+        let secrets = self.map.zones.iter().filter(|z| z.is("zone", "secret"));
+        let beside = |z: &Zone| {
+            self.walk.near(
+                [z.min[0] - BESIDE, z.min[1] - STAND, z.min[2] - BESIDE],
+                [z.max[0] + BESIDE, z.max[1], z.max[2] + BESIDE],
+            )
+        };
+        self.shunned = secrets.flat_map(beside).collect();
+    }
+
+    pub fn hurry(&mut self, pace: Option<Pace>) {
+        if self.pace != pace {
+            self.pace = pace;
+            self.links.iter_mut().for_each(|l| *l = None);
+        }
+        if self.pace.is_some() && !self.carriers.iter().any(|c| matches!(c.by, By::Shaft(_))) {
+            for carrier in self.shafts() {
+                for &node in &carrier.boards {
+                    self.boards
+                        .entry(node)
+                        .or_default()
+                        .push(self.carriers.len());
+                }
+                self.carriers.push(carrier);
+            }
+        }
+    }
+
+    fn shafts(&self) -> Vec<Carrier> {
+        let all = self.map.zones.iter().enumerate();
+        let all = all.filter(|(_, z)| z.kind == "boxmover" && z.number("exarg") == 1.0);
+        all.filter_map(|(i, zone)| {
+            let mover = self.map.mover(&zone.name)?;
+            let (min, max) = placed_box(&mover.mesh, zone.at, zone.turn);
+            let near = |side: f32, low: f32, high: f32| {
+                self.walk.near(
+                    [min[0] - side, low, min[2] - side],
+                    [max[0] + side, high, max[2] + side],
+                )
+            };
+            let mut boards = near(INTO_SHAFT, min[1] - STEP, max[1] - STAND);
+            boards.retain(|&n| {
+                let at = self.walk.at(n);
+                let to = [0, 2].map(|a| at[a].clamp(min[a], max[a]));
+                let head = [at[0], at[1] + JUMP, at[2]];
+                let far = (to[0] - at[0]).hypot(to[1] - at[2]);
+                let clear = self.walk.field.ray(head, [to[0], head[1], to[1]]).is_none();
+                far <= INTO_SHAFT && clear && !self.taken.contains(&n)
+            });
+            let mut exits = near(RADIUS * 4.0, min[1] + STAND * 2.0, max[1] + JUMP);
+            exits.retain(|n| !self.taken.contains(n));
+            let middle = [0, 2].map(|a| (min[a] + max[a]) / 2.0);
+            let jumps = |n: &usize| {
+                let at = self.walk.at(*n);
+                let edge = [0, 2].map(|a| at[a].clamp(min[a], max[a]));
+                let long = (middle[0] - edge[0]).hypot(middle[1] - edge[1]).max(1.0);
+                let deep = (90.0 / long).min(1.0);
+                let into = [0, 1].map(|a| edge[a] + (middle[a] - edge[a]) * deep);
+                self.arc(at, [into[0], at[1], into[1]])
+            };
+            if boards.iter().any(jumps) {
+                boards.retain(jumps);
+            }
+            Some(Carrier {
+                by: By::Shaft(i),
+                boards,
+                exits,
+            })
+        })
+        .collect()
+    }
+
+    pub fn ban(&mut self, from: Vec3, to: Vec3) {
+        let near = self
+            .banned
+            .iter()
+            .filter(|b| length(sub(b.0, from)) < 500.0);
+        let wide = BANNED * (1 + near.count()) as f32;
+        self.banned.push((from, to, wide));
+        self.unlink(from, wide);
+    }
+
+    fn unlink(&mut self, from: Vec3, wide: f32) {
+        for node in self
+            .walk
+            .near(from.map(|v| v - wide), from.map(|v| v + wide))
+        {
+            self.links[node] = None;
+        }
+    }
+
+    pub fn forgive(&mut self) {
+        let all = std::mem::take(&mut self.banned);
+        for (from, _, wide) in all.into_iter().chain(std::mem::take(&mut self.tight)) {
+            self.unlink(from, wide);
+        }
+    }
+
+    pub fn close(&mut self, near: Vec3) -> bool {
+        let map = self.map;
+        for zone in map.zones_of("mover").filter(|z| z.kind == "energydoor") {
+            let Some(mover) = map.mover(&zone.name) else {
+                continue;
+            };
+            let (min, max) = placed_box(&mover.mesh, zone.at, zone.turn);
+            if (0..3).all(|a| (min[a] - 140.0..=max[a] + 140.0).contains(&near[a])) {
+                self.closed.extend(self.walk.near(
+                    [min[0] - 16.0, min[1] - STAND, min[2] - 16.0],
+                    [max[0] + 16.0, max[1], max[2] + 16.0],
+                ));
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn reopen(&mut self) {
+        self.closed.clear();
+    }
+
+    pub(crate) fn left_out(&self, node: usize) -> bool {
+        self.shut.contains_key(&node) || self.shunned.contains(&node)
     }
 
     pub fn at(&self, node: usize) -> Vec3 {
@@ -341,7 +490,7 @@ impl<'a> Routes<'a> {
         self.space.centres(&self.walk)
     }
 
-    fn open_floor(&mut self, node: usize) -> bool {
+    pub(crate) fn open_floor(&mut self, node: usize) -> bool {
         if let Some(edge) = self.edge[node] {
             return !edge;
         }
@@ -378,6 +527,11 @@ impl<'a> Routes<'a> {
             return;
         }
         let here = self.walk.at(node);
+        let (edge, leap, sprint) = self
+            .pace
+            .map_or((EDGE_COST, LEAP_COST, LEAP_COST * 3.0), |p| {
+                (p.edge, p.leap, p.sprint)
+            });
         let mut out = Vec::new();
         for way in WAYS {
             let long = CELL * ((way.0 * way.0 + way.1 * way.1) as f32).sqrt();
@@ -391,7 +545,7 @@ impl<'a> Routes<'a> {
                 let leaps = rise > CLIMB;
                 out.push(Link {
                     to: b as u32,
-                    cost: long + if leaps { LEAP_COST } else { 0.0 },
+                    cost: long + if leaps { leap } else { 0.0 },
                     by: if leaps { By::Leap } else { By::Foot },
                 });
             }
@@ -399,8 +553,8 @@ impl<'a> Routes<'a> {
         let near: Vec<usize> = self.walk.leaps(node, LEAP).collect();
         let far: Vec<usize> = self.walk.leaps(node, SPRINT).collect();
         let far = far.iter().filter(|b| !near.contains(b));
-        let hops = near.iter().map(|&b| (b, By::Leap, LEAP_COST));
-        for (b, by, more) in hops.chain(far.map(|&b| (b, By::Sprint, LEAP_COST * 3.0))) {
+        let hops = near.iter().map(|&b| (b, By::Leap, leap));
+        for (b, by, more) in hops.chain(far.map(|&b| (b, By::Sprint, sprint))) {
             if !self.solid_between(node, b) {
                 out.push(Link {
                     to: b as u32,
@@ -418,13 +572,28 @@ impl<'a> Routes<'a> {
                 });
             }
         }
+        out.retain(|link| {
+            let to = self.walk.at(link.to as usize);
+            let walks = link.by == By::Foot && here[1] - to[1] <= STEP && link.cost < leap;
+            let near = |a: Vec3, b: Vec3, wide: f32| length(sub(a, b)) < wide;
+            walks
+                || !self
+                    .banned
+                    .iter()
+                    .chain(&self.tight)
+                    .any(|b| near(b.0, here, b.2) && near(b.1, to, b.2 * 1.5))
+        });
         for link in &mut out {
             let risky = matches!(link.by, By::Leap | By::Sprint);
             if risky || !self.open_floor(link.to as usize) {
-                link.cost *= EDGE_COST;
+                link.cost *= edge;
             }
             if self.hurts.contains(&(link.to as usize)) {
                 link.cost *= HURT_COST;
+            }
+            let to = &self.walk.nodes[link.to as usize];
+            if self.pace.is_some() && to.roof - to.y < STAND {
+                link.cost += LOW_COST;
             }
         }
         self.links[node] = Some(out);
@@ -466,6 +635,43 @@ impl<'a> Routes<'a> {
         opened: &BTreeSet<usize>,
         blocked: &[Vec3],
     ) -> Option<Vec<Hop>> {
+        let mut found = match self.way(from, goals, opened, blocked) {
+            Some(found) => found,
+            None if self.tight.is_empty() => return None,
+            None => {
+                for (from, _, wide) in std::mem::take(&mut self.tight) {
+                    self.unlink(from, wide);
+                }
+                self.way(from, goals, opened, blocked)?
+            }
+        };
+        for _ in 0..if self.pace.is_some() { TIGHT_MAX } else { 0 } {
+            let mut tight = found.windows(2).filter(|w| {
+                let jumps = matches!(w[1].by, By::Leap | By::Sprint);
+                let falls = w[1].by == By::Foot && w[0].at[1] - w[1].at[1] > STEP;
+                jumps && self.aim(w[0].at, w[1].at, None).is_none()
+                    || falls && self.drop_to(w[0].at, w[1].at).is_none()
+            });
+            let Some((a, b)) = tight.next().map(|w| (w[0].at, w[1].at)) else {
+                break;
+            };
+            self.tight.push((a, b, CELL * 1.5));
+            self.unlink(a, CELL * 1.5);
+            let Some(next) = self.way(from, goals, opened, blocked) else {
+                break;
+            };
+            found = next;
+        }
+        Some(found)
+    }
+
+    fn way(
+        &mut self,
+        from: usize,
+        goals: &[usize],
+        opened: &BTreeSet<usize>,
+        blocked: &[Vec3],
+    ) -> Option<Vec<Hop>> {
         let (_, came, end) = self.spread(from, goals, opened, blocked);
         let mut node = end?;
         let mut raw = Vec::new();
@@ -483,6 +689,20 @@ impl<'a> Routes<'a> {
         }
         raw.reverse();
         Some(self.straightened(&raw))
+    }
+
+    pub fn aside(&self, at: Vec3, near: f32, far: f32) -> Option<Vec3> {
+        let (low, high) = (at.map(|v| v - far), at.map(|v| v + far));
+        let gap = |p: Vec3| (p[0] - at[0]).hypot(p[2] - at[2]);
+        let spots = self
+            .walk
+            .near(low, high)
+            .into_iter()
+            .map(|i| self.walk.at(i));
+        spots
+            .filter(|&p| (near..far).contains(&gap(p)) && (p[1] - at[1]).abs() < STEP)
+            .filter(|&p| self.free(at, p))
+            .min_by(|a, b| gap(*a).total_cmp(&gap(*b)))
     }
 
     pub fn nearest_to(&mut self, from: usize, to: Vec3, opened: &BTreeSet<usize>) -> Option<Vec3> {
@@ -550,8 +770,10 @@ impl<'a> Routes<'a> {
                 .flatten()
                 .map(|l| (l.to as usize, l.cost, l.by))
                 .collect();
+            let stays = self.pace.is_none() || !self.taken.contains(&i);
             for &c in self.boards.get(&i).into_iter().flatten() {
-                if !self.waits(c, opened) && !std::mem::replace(&mut ridden[c], true) {
+                let carries = stays || self.carriers[c].by == By::Teleport;
+                if carries && !self.waits(c, opened) && !std::mem::replace(&mut ridden[c], true) {
                     let carrier = &self.carriers[c];
                     let at = self.walk.at(i);
                     let more = if carrier.by == By::Water {
@@ -566,8 +788,9 @@ impl<'a> Routes<'a> {
                 }
             }
             for (b, long, by) in next {
-                let total = here + long;
-                if total >= cost[b] || left.contains(&b) {
+                let enters = self.shunned.contains(&b) && !self.shunned.contains(&i);
+                let total = here + long + if enters { SHUNNED } else { 0.0 };
+                if total >= cost[b] || left.contains(&b) || self.closed.contains(&b) {
                     continue;
                 }
                 let Some(more) = self.cost_of_barriers(b, opened) else {
@@ -728,7 +951,8 @@ impl<'a> Routes<'a> {
             };
             if node != last {
                 let same = self.shut.get(&node) == self.shut.get(&b.node) || own.contains(&node);
-                if !same || !(own.contains(&node) || self.open_floor(node)) {
+                let strays = self.shunned.contains(&node) && !own.contains(&node);
+                if !same || strays || !(own.contains(&node) || self.open_floor(node)) {
                     return false;
                 }
                 level = level.max(self.walk.nodes[node].y);
@@ -928,6 +1152,15 @@ fn carriers(map: &Map, walk: &Walk) -> Vec<Carrier> {
                             let top = [low[0], high[1], low[2]];
                             let mut found = grown(top, high, 96.0, STEP, STEP);
                             found.retain(|&n| walk.nodes[n].triangle != NONE);
+                            let faces = |n: &usize| {
+                                let at = walk.at(*n);
+                                let inner =
+                                    |a: usize| (low[a] + 40.0..high[a] - 40.0).contains(&at[a]);
+                                inner(0) || inner(2)
+                            };
+                            if found.iter().any(faces) {
+                                found.retain(faces);
+                            }
                             exits.extend(found);
                         }
                     }

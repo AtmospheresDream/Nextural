@@ -1,12 +1,13 @@
 use crate::brush::{Brush, P, TOUCH, convex_parts, dot, less, long, plus, times, turning, unit};
 use crate::map::Vec3;
+use crate::place::{Faults, Place, Result};
 use crate::plan::{
-    Block, Faults, Frame, Moving, Opening, Opens, Outline, Panel, Parts, Passage, Pillar, Plan,
-    Prop, Ramp, Room, Skins, Stair, Stop, Wall,
+    Block, Faces, Frame, Hulk, Light, Moving, Opening, Opens, Outline, Panel, Parts, Passage,
+    Pillar, Plan, Prop, Ramp, Room, Skins, Stair, Stop, Trim, Wall,
 };
-use std::collections::BTreeMap;
+use crate::side::{self, Coats, Piece};
+use std::collections::{BTreeMap, BTreeSet};
 
-type Result<T> = std::result::Result<T, String>;
 type Flat = [f64; 2];
 
 const SLIDING: [&str; 9] = [
@@ -21,6 +22,7 @@ const SLIDING: [&str; 9] = [
     "destpathvator_trig",
 ];
 const SWINGING: [&str; 3] = ["swingdoor", "rotdoor", "wooddoor"];
+pub const OWN_LIGHT: f32 = 0.35;
 const FIELD: &str = "energydoor";
 const PATH_KINDS: [&str; 6] = [
     "vator",
@@ -37,18 +39,28 @@ const PANE: f64 = 8.0;
 const LAMP: f64 = 8.0;
 
 pub struct Air {
+    pub place: Place,
     pub parts: Vec<Brush>,
     pub skins: Skins,
     pub base: f64,
     pub sky: Option<f64>,
     pub long: bool,
+    pub coats: Coats,
+}
+
+impl Air {
+    pub fn texture(&self) -> Texture {
+        foot(self.base)
+    }
 }
 
 pub struct Mass {
+    pub place: Place,
     pub parts: Vec<Brush>,
     pub skins: Skins,
     pub spec: &'static str,
     pub texture: Texture,
+    pub coats: Coats,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -62,7 +74,9 @@ pub struct Texture {
 }
 
 pub struct Body {
+    pub place: Place,
     pub name: String,
+    pub pieces: Vec<Place>,
     pub parts: Vec<Brush>,
     pub home: P,
     pub turn: f64,
@@ -80,6 +94,8 @@ pub struct Shape {
     pub masses: Vec<Mass>,
     pub bodies: Vec<Body>,
     pub doors: usize,
+    pub torn: bool,
+    pub gaps: bool,
 }
 
 pub fn wide(v: Vec3) -> P {
@@ -94,8 +110,11 @@ pub fn turned(p: P, degrees: f64) -> P {
     [p[0] * cos + p[2] * sin, p[1], p[2] * cos - p[0] * sin]
 }
 
-fn sound(brush: Option<Brush>, place: &str) -> Result<Brush> {
-    brush.ok_or_else(|| format!("{place}: the shape is flat or too thin to build"))
+fn sound(brush: Option<Brush>, place: Place) -> Result<Brush> {
+    match brush {
+        Some(brush) => Ok(brush),
+        None => place.wrong("", "the shape is flat or too thin to build"),
+    }
 }
 
 fn upright(corners: &[Flat], bottom: f64, top: f64) -> Option<Brush> {
@@ -103,11 +122,14 @@ fn upright(corners: &[Flat], bottom: f64, top: f64) -> Option<Brush> {
     Brush::tube(&ring, [0.0, top - bottom, 0.0])
 }
 
-fn outline(o: &Outline, turn: f64, place: &str) -> Result<Vec<Brush>> {
+fn outline(o: &Outline, turn: f64, place: Place) -> Result<Vec<Brush>> {
     let corners: Vec<Flat> = o.corners.iter().map(|c| c.map(f64::from)).collect();
-    let parts = convex_parts(&corners).ok_or_else(|| {
-        format!("{place}: `corners` must go once around the shape without crossing, with sides of 1 unit or more")
-    })?;
+    let Some(parts) = convex_parts(&corners) else {
+        return place.wrong(
+            "corners",
+            "`corners` must go once around the shape without crossing, with sides of 1 unit or more",
+        );
+    };
     let middle = centre(&corners);
     parts
         .iter()
@@ -124,7 +146,7 @@ fn outline(o: &Outline, turn: f64, place: &str) -> Result<Vec<Brush>> {
         .collect()
 }
 
-fn centre(corners: &[Flat]) -> Flat {
+pub fn centre(corners: &[Flat]) -> Flat {
     [0, 1].map(|a| {
         let of = corners.iter().map(|c| c[a]);
         let (low, high) = of.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| {
@@ -256,15 +278,17 @@ impl Way {
     }
 }
 
-fn way(plan: &Plan, p: &Passage, place: &str) -> Result<Way> {
-    let room = |name: &str| {
-        plan.rooms
-            .iter()
-            .find(|r| r.name == name)
-            .map(Footprint::new)
-            .ok_or_else(|| format!("{place}: there is no room called `{name}`"))
-    };
-    let (a, b) = (room(&p.from)?, room(&p.to)?);
+fn called(plan: &Plan, place: Place, key: &str, name: &str) -> Result<usize> {
+    match plan.rooms.iter().position(|r| r.name == name) {
+        Some(index) => Ok(index),
+        None if plan.rows.lost("rooms") => Err(Faults::default()),
+        None => place.wrong(key, format!("there is no room called `{name}`")),
+    }
+}
+
+fn way(plan: &Plan, p: &Passage, place: Place) -> Result<Way> {
+    let a = Footprint::new(&plan.rooms[called(plan, place, "from", &p.from)?]);
+    let b = Footprint::new(&plan.rooms[called(plan, place, "to", &p.to)?]);
     let width = f64::from(p.width);
     let mut outside = None;
     for axis in [0, 1] {
@@ -297,7 +321,10 @@ fn way(plan: &Plan, p: &Passage, place: &str) -> Result<Way> {
                 .zip(b.edge(axis, -sign, strip.0, strip.1));
             let Some((near, far)) = edges.filter(|_| strip.0 >= low && strip.1 <= high) else {
                 outside = Some(format!(
-                    "{place}: `across` {middle} puts the opening outside the wall the rooms share ({low} to {high})"
+                    "`across` {} puts the opening outside the wall the rooms share ({} to {})",
+                    crate::decimal(middle),
+                    crate::decimal(low),
+                    crate::decimal(high)
                 ));
                 continue;
             };
@@ -314,9 +341,10 @@ fn way(plan: &Plan, p: &Passage, place: &str) -> Result<Way> {
             });
         }
     }
-    Err(outside.unwrap_or_else(|| format!(
-        "{place}: rooms `{}` and `{}` need a wall between them along x or z and must face each other over at least {} units; `tunnels` go any other way",
-        p.from, p.to, p.width
+    let key = if outside.is_some() { "across" } else { "to" };
+    place.wrong(key, outside.unwrap_or_else(|| format!(
+        "rooms `{}` and `{}` need a wall between them along x or z and must face each other over at least {} units; `tunnels` go any other way",
+        p.from, p.to, crate::decimal(p.width)
     )))
 }
 
@@ -331,7 +359,7 @@ struct Made {
     bottom: f64,
 }
 
-fn passage(plan: &Plan, p: &Passage, place: &str, out: &mut Shape) -> Result<Made> {
+fn passage(plan: &Plan, p: &Passage, place: Place, out: &mut Shape) -> Result<Made> {
     let way = way(plan, p, place)?;
     let (height, arch, step) = (f64::from(p.height), f64::from(p.arch), f64::from(p.step));
     let bottom = if p.window {
@@ -345,9 +373,7 @@ fn passage(plan: &Plan, p: &Passage, place: &str, out: &mut Shape) -> Result<Mad
         way.floors.1 - way.floors.0
     };
     if p.panel.is_some() && rise != 0.0 {
-        return Err(format!(
-            "{place}: a door needs the same floor height on both sides; join rooms at different heights with a corridor"
-        ));
+        return place.wrong("to", "a door needs the same floor height on both sides; join rooms at different heights with a corridor");
     }
     let long = (way.far.1 - way.near.1).abs();
     let steps = if p.slope {
@@ -357,18 +383,22 @@ fn passage(plan: &Plan, p: &Passage, place: &str, out: &mut Shape) -> Result<Mad
     };
     let tread = (way.far.1 - way.near.1) / steps as f64;
     if p.slope && rise.abs() > long * 1.2 {
-        return Err(format!(
-            "{place}: climbing {} units over {long} is too steep to walk; leave at least {} units between the rooms",
-            rise.abs(),
+        return place.wrong("slope", format!(
+            "climbing {} units over {} is too steep to walk; leave at least {} units between the rooms",
+            crate::decimal(rise.abs()), crate::decimal(long),
             (rise.abs() / 1.2).ceil()
         ));
     }
     if !p.slope && rise != 0.0 && tread.abs() < step * 0.75 {
-        return Err(format!(
-            "{place}: climbing {} units over {long} is too steep; leave at least {} units between the rooms",
-            rise.abs(),
-            (steps as f64 * step * 0.75).ceil()
-        ));
+        return place.wrong(
+            "step",
+            format!(
+                "climbing {} units over {} is too steep; leave at least {} units between the rooms",
+                crate::decimal(rise.abs()),
+                crate::decimal(long),
+                (steps as f64 * step * 0.75).ceil()
+            ),
+        );
     }
     let (from, to) = way.side;
     let mut parts = Vec::new();
@@ -403,11 +433,13 @@ fn passage(plan: &Plan, p: &Passage, place: &str, out: &mut Shape) -> Result<Mad
         }
     }
     out.airs.push(Air {
+        place,
         parts,
         skins: p.skins.clone(),
         base: way.floors.0,
         sky: None,
         long: false,
+        coats: Coats::default(),
     });
     if let Some(frame) = &p.frame {
         let (extra, each) = if rise != 0.0 && !p.slope {
@@ -440,12 +472,13 @@ fn surround(
     sign: f64,
     p: &Passage,
     out: &mut Shape,
-    place: &str,
+    place: Place,
 ) -> Result<()> {
     if (edge.0 - edge.1).abs() > TOUCH {
-        return Err(format!(
-            "{place}: a `frame` needs a wall that is square to the opening on both sides"
-        ));
+        return place.wrong(
+            "frame",
+            "a `frame` needs a wall that is square to the opening on both sides",
+        );
     }
     let mut line = ring[1..].to_vec();
     line.push(ring[0]);
@@ -464,6 +497,8 @@ fn surround(
         Skins::all(&frame.skin)
     };
     out.masses.push(Mass {
+        coats: Coats::default(),
+        place,
         texture: standing(&parts),
         parts,
         skins,
@@ -472,11 +507,35 @@ fn surround(
     Ok(())
 }
 
-fn standing(parts: &[Brush]) -> Texture {
+fn foot(base: f64) -> Texture {
     Texture {
-        base: limits(parts).0[1],
+        base,
         ..Texture::default()
     }
+}
+
+fn standing(parts: &[Brush]) -> Texture {
+    foot(limits(parts).0[1])
+}
+
+fn worn(
+    faces: &Faces,
+    place: Place,
+    faults: &mut Faults,
+    pieces: impl FnOnce() -> Vec<Piece>,
+) -> Vec<Piece> {
+    if place.part.is_some() {
+        if !faces.is_empty() {
+            let what = "a mover has one `texture` for all of it; `faces` goes with things that stand still";
+            faults.keep::<()>(place.wrong("faces", what));
+        }
+        return Vec::new();
+    }
+    let pieces = pieces();
+    if let Err(what) = side::check(faces, &pieces) {
+        faults.keep::<()>(place.wrong("faces", what));
+    }
+    pieces
 }
 
 pub fn limits(parts: &[Brush]) -> (P, P) {
@@ -491,20 +550,24 @@ pub fn limits(parts: &[Brush]) -> (P, P) {
     )
 }
 
-fn leaves(made: &Made, p: &Passage, panel: &Panel, place: &str) -> Result<Vec<Body>> {
+fn leaves(made: &Made, p: &Passage, panel: &Panel, place: Place) -> Result<Vec<Body>> {
     let kind = panel.kind.as_str();
     let swings = SWINGING.contains(&kind);
     if !swings && kind != FIELD && !SLIDING.contains(&kind) {
-        return Err(format!(
-            "{place}: `kind` must be one of {}, {}, {FIELD}",
-            SLIDING.join(", "),
-            SWINGING.join(", ")
-        ));
+        return place.wrong(
+            "kind",
+            format!(
+                "`kind` must be one of {}, {}, {FIELD}",
+                SLIDING.join(", "),
+                SWINGING.join(", ")
+            ),
+        );
     }
     if kind == "destpathvator_trig" && panel.tag == 0 {
-        return Err(format!(
-            "{place}: a `destpathvator_trig` door opens when something sends its tag, so it needs a `tag`"
-        ));
+        return place.wrong(
+            "tag",
+            "a `destpathvator_trig` door opens when something sends its tag, so it needs a `tag`",
+        );
     }
     let way = &made.way;
     let thick = if kind == FIELD {
@@ -514,9 +577,14 @@ fn leaves(made: &Made, p: &Passage, panel: &Panel, place: &str) -> Result<Vec<Bo
     };
     let depth = (way.far.1 - way.near.1).abs();
     if depth < thick {
-        return Err(format!(
-            "{place}: the wall is {depth} units thick and the door {thick}"
-        ));
+        return place.wrong(
+            "thickness",
+            format!(
+                "the wall is {} units thick and the door {}",
+                crate::decimal(depth),
+                crate::decimal(thick)
+            ),
+        );
     }
     let thick = thick.min((depth - 2.0 * SUNK).max(depth / 2.0));
     let middle = f64::midpoint(way.near.1, way.far.1);
@@ -524,9 +592,10 @@ fn leaves(made: &Made, p: &Passage, panel: &Panel, place: &str) -> Result<Vec<Bo
     let (height, arch) = (f64::from(p.height), f64::from(p.arch));
     let double = panel.leaves == 2;
     if double && panel.opens != Opens::Side && !swings {
-        return Err(format!(
-            "{place}: two `leaves` go with `opens` side or a door that swings"
-        ));
+        return place.wrong(
+            "leaves",
+            "two `leaves` go with `opens` side or a door that swings",
+        );
     }
     let halves = if double {
         let half = f64::midpoint(from, to);
@@ -578,12 +647,20 @@ fn leaves(made: &Made, p: &Passage, panel: &Panel, place: &str) -> Result<Vec<Bo
         if kind != FIELD {
             row.insert("extra".to_owned(), "_blockview".to_owned());
         }
+        if kind != FIELD && panel.light < 1.0 {
+            row.insert("extra".to_owned(), "_blockview_vertlight".to_owned());
+            for key in ["rc", "gc", "bc"] {
+                row.insert(key.to_owned(), format!("{:.3}", panel.light / OWN_LIGHT));
+            }
+        }
         if panel.tag != 0 {
             row.insert("tag".to_owned(), panel.tag.to_string());
         }
         row.extend(panel.set.clone());
         out.push(Body {
+            place,
             name: String::new(),
+            pieces: vec![place],
             parts: vec![part],
             home,
             turn,
@@ -615,7 +692,7 @@ fn halved(ring: &[Flat], cut: f64, right: bool) -> Vec<Flat> {
     out
 }
 
-fn heading(from: P, to: P) -> Option<(P, P, f64)> {
+pub fn heading(from: P, to: P) -> Option<(P, P, f64)> {
     let flat = [to[0] - from[0], 0.0, to[2] - from[2]];
     let run = long(flat);
     (run > 1.0).then(|| {
@@ -624,20 +701,26 @@ fn heading(from: P, to: P) -> Option<(P, P, f64)> {
     })
 }
 
-fn stair(s: &Stair, place: &str) -> Result<Mass> {
+fn stair(s: &Stair, place: Place) -> Result<Mass> {
     let (from, to) = (wide(s.from), wide(s.to));
     let rise = to[1] - from[1];
-    let (ahead, right, run) = heading(from, to).filter(|_| rise > 0.0).ok_or_else(|| {
-        format!("{place}: `from` is the foot and `to` the top edge, further on and higher up")
-    })?;
+    let Some((ahead, right, run)) = heading(from, to).filter(|_| rise > 0.0) else {
+        return place.wrong(
+            "to",
+            "`from` is the foot and `to` the top edge, further on and higher up",
+        );
+    };
     let step = f64::from(s.step);
     let steps = (rise / step).ceil() as usize;
     let tread = run / steps as f64;
     if tread < step * 0.75 {
-        return Err(format!(
-            "{place}: too steep; it needs a length of at least {}",
-            (steps as f64 * step * 0.75).ceil()
-        ));
+        return place.wrong(
+            "to",
+            format!(
+                "too steep; it needs a length of at least {}",
+                (steps as f64 * step * 0.75).ceil()
+            ),
+        );
     }
     let half = times(right, f64::from(s.width) / 2.0);
     let parts = (0..steps)
@@ -655,6 +738,8 @@ fn stair(s: &Stair, place: &str) -> Result<Mass> {
         })
         .collect::<Result<Vec<_>>>()?;
     Ok(Mass {
+        coats: Coats::default(),
+        place,
         parts,
         skins: s.skins.clone(),
         spec: "none",
@@ -677,19 +762,23 @@ fn square(ahead: P) -> f64 {
     }
 }
 
-fn ramp(r: &Ramp, place: &str) -> Result<Mass> {
+fn ramp(r: &Ramp, place: Place) -> Result<Mass> {
     let (mut from, mut to) = (wide(r.from), wide(r.to));
     if from[1] > to[1] {
         std::mem::swap(&mut from, &mut to);
     }
     let thick = f64::from(r.thickness);
-    let (ahead, right, _) = heading(from, to).ok_or_else(|| {
-        format!("{place}: `from` and `to` are the middle of the lower and the upper edge, apart along the floor")
-    })?;
+    let Some((ahead, right, _)) = heading(from, to) else {
+        return place.wrong(
+            "to",
+            "`from` and `to` are the middle of the lower and the upper edge, apart along the floor",
+        );
+    };
     if thick == 0.0 && to[1] - from[1] < 1.0 {
-        return Err(format!(
-            "{place}: a level one needs a `thickness`; a ramp without one stands on the height of its foot"
-        ));
+        return place.wrong(
+            "thickness",
+            "a level one needs a `thickness`; a ramp without one stands on the height of its foot",
+        );
     }
     let half = times(right, f64::from(r.width) / 2.0);
     let ring = if thick == 0.0 {
@@ -701,6 +790,8 @@ fn ramp(r: &Ramp, place: &str) -> Result<Mass> {
     let ring: Vec<P> = ring.into_iter().map(|p| less(p, half)).collect();
     let part = sound(Brush::tube(&ring, times(half, 2.0)), place)?;
     Ok(Mass {
+        coats: Coats::default(),
+        place,
         texture: Texture {
             base: part.min[1],
             turn: square(ahead),
@@ -724,7 +815,7 @@ fn around(at: P, y: f64, radius: f64, sides: usize, turn: f64) -> Vec<P> {
         .collect()
 }
 
-fn pillar(p: &Pillar, place: &str) -> Result<Mass> {
+fn pillar(p: &Pillar, place: Place) -> Result<Mass> {
     let at = wide(p.at);
     let (radius, top, height) = (f64::from(p.radius), f64::from(p.top), f64::from(p.height));
     let foot = around(at, at[1], radius, p.sides, f64::from(p.turn));
@@ -740,6 +831,8 @@ fn pillar(p: &Pillar, place: &str) -> Result<Mass> {
         Brush::hull(&points)
     };
     Ok(Mass {
+        coats: Coats::default(),
+        place,
         parts: vec![sound(part, place)?],
         skins: p.skins.clone(),
         spec: "none",
@@ -752,20 +845,22 @@ fn pillar(p: &Pillar, place: &str) -> Result<Mass> {
     })
 }
 
-fn wall(w: &Wall, place: &str) -> Result<Mass> {
+fn wall(w: &Wall, place: Place) -> Result<Mass> {
     let (from, to) = (wide(w.from), wide(w.to));
     if from[1] != to[1] {
-        return Err(format!(
-            "{place}: a wall stands on one height; use a narrow ramp for a sloping one"
-        ));
+        return place.wrong(
+            "to",
+            "a wall stands on one height; use a narrow ramp for a sloping one",
+        );
     }
-    let (ahead, right, run) = heading(from, to)
-        .ok_or_else(|| format!("{place}: `from` and `to` are the two ends of the wall"))?;
+    let Some((ahead, right, run)) = heading(from, to) else {
+        return place.wrong("to", "`from` and `to` are the two ends of the wall");
+    };
     let thick = times(right, f64::from(w.thickness));
     let corner = less(from, times(thick, 0.5));
     let height = f64::from(w.height);
-    let mut holes: Vec<&Opening> = w.openings.iter().collect();
-    holes.sort_by(|a, b| a.at.total_cmp(&b.at));
+    let mut holes: Vec<(usize, &Opening)> = w.openings.iter().enumerate().collect();
+    holes.sort_by(|a, b| a.1.at.total_cmp(&b.1.at));
     let mut parts = Vec::new();
     let mut slab = |ring: &[Flat]| -> Result<()> {
         let ring: Vec<P> = ring
@@ -777,13 +872,13 @@ fn wall(w: &Wall, place: &str) -> Result<Mass> {
     };
     let plain = |a: f64, b: f64, low: f64, high: f64| [[a, low], [b, low], [b, high], [a, high]];
     let mut done = 0.0;
-    for hole in holes {
+    for (i, hole) in holes {
         let half = f64::from(hole.width) / 2.0;
         let (a, b) = (f64::from(hole.at) - half, f64::from(hole.at) + half);
         if a < done || b > run {
-            return Err(format!(
-                "{place}: the opening at {} does not fit; `at` is the distance from `from` to its middle, and openings must not overlap",
-                hole.at
+            return place.wrong(&format!("openings[{i}].at"), format!(
+                "the opening at {} does not fit; `at` is the distance from `from` to its middle, and openings must not overlap",
+                crate::decimal(hole.at)
             ));
         }
         if a - done > TOUCH {
@@ -809,6 +904,8 @@ fn wall(w: &Wall, place: &str) -> Result<Mass> {
         slab(&plain(done, run, 0.0, height))?;
     }
     Ok(Mass {
+        coats: Coats::default(),
+        place,
         parts,
         skins: w.skins.clone(),
         spec: "none",
@@ -821,11 +918,13 @@ fn wall(w: &Wall, place: &str) -> Result<Mass> {
     })
 }
 
-fn block(b: &Block, place: &str) -> Result<Mass> {
+fn block(b: &Block, place: Place) -> Result<Mass> {
     let parts = outline(&b.outline, f64::from(b.turn), place)?;
     let corners: Vec<Flat> = b.outline.corners.iter().map(|c| c.map(f64::from)).collect();
     let [x, z] = centre(&corners);
     Ok(Mass {
+        coats: Coats::default(),
+        place,
         parts,
         skins: b.skins.clone(),
         spec: "none",
@@ -875,14 +974,19 @@ const PROPS: [(&str, P, &str, &str); 11] = [
     ("lamp", [48.0, 208.0, 48.0], "lightsquare", "tile124"),
 ];
 
-fn prop(p: &Prop, place: &str) -> Result<Vec<Mass>> {
-    let Some((kind, usual, skin, edge)) = PROPS.iter().find(|k| k.0 == p.kind) else {
-        return Err(format!(
-            "{place}: `kind` must be one of {}",
-            PROPS.map(|k| k.0).join(", ")
-        ));
+pub fn size(p: &Prop) -> P {
+    let usual = PROPS.iter().find(|k| k.0 == p.kind).map(|k| k.1);
+    p.size.map_or(usual.unwrap_or_default(), wide)
+}
+
+fn prop(p: &Prop, place: Place) -> Result<Vec<Mass>> {
+    let Some((kind, _, skin, edge)) = PROPS.iter().find(|k| k.0 == p.kind) else {
+        return place.wrong(
+            "kind",
+            format!("`kind` must be one of {}", PROPS.map(|k| k.0).join(", ")),
+        );
     };
-    let size = p.size.map_or(*usual, wide);
+    let size = size(p);
     let [w, h, d] = size;
     let mut kit = Kit {
         size,
@@ -1001,6 +1105,8 @@ fn prop(p: &Prop, place: &str) -> Result<Vec<Mass>> {
             .collect::<Result<Vec<_>>>()?;
         let fits = matches!(*kind, "crate" | "console" | "lamp") || spec == "unlit";
         out.push(Mass {
+            coats: Coats::default(),
+            place,
             parts,
             skins,
             spec,
@@ -1017,69 +1123,113 @@ fn prop(p: &Prop, place: &str) -> Result<Vec<Mass>> {
     Ok(out)
 }
 
-fn masses(parts: &Parts, place: &str) -> Result<Vec<Mass>> {
-    let named = |key: &str, i: usize| format!("{place}{key}[{i}]");
-    let mut out = Vec::new();
-    let mut faults = Faults::default();
-    for (i, s) in parts.stairs.iter().enumerate() {
-        out.extend(faults.keep(stair(s, &named("stairs", i))));
-    }
-    for (i, r) in parts.ramps.iter().enumerate() {
-        out.extend(faults.keep(ramp(r, &named("ramps", i))));
-    }
-    for (i, w) in parts.walls.iter().enumerate() {
-        out.extend(faults.keep(wall(w, &named("walls", i))));
-    }
-    for (i, b) in parts.blocks.iter().enumerate() {
-        out.extend(faults.keep(block(b, &named("blocks", i))));
-    }
-    for (i, p) in parts.pillars.iter().enumerate() {
-        out.extend(faults.keep(pillar(p, &named("pillars", i))));
-    }
-    for (i, h) in parts.hulls.iter().enumerate() {
-        let points: Vec<P> = h.points.iter().map(|&p| wide(p)).collect();
-        let Some(part) = faults.keep(sound(Brush::hull(&points), &named("hulls", i))) else {
-            continue;
-        };
-        let part = vec![part];
-        out.push(Mass {
-            texture: standing(&part),
-            parts: part,
-            skins: h.skins.clone(),
-            spec: "none",
-        });
-    }
-    for (i, p) in parts.props.iter().enumerate() {
-        out.extend(
-            faults
-                .keep(prop(p, &named("props", i)))
-                .into_iter()
-                .flatten(),
-        );
-    }
-    faults.told()?;
-    Ok(out)
+fn hull(h: &Hulk, place: Place) -> Result<Mass> {
+    let points: Vec<P> = h.points.iter().map(|&p| wide(p)).collect();
+    let part = if h.flat {
+        Brush::even(&points)
+    } else {
+        Brush::hull(&points)
+    };
+    let parts = vec![sound(part, place)?];
+    Ok(Mass {
+        coats: Coats::default(),
+        place,
+        texture: standing(&parts),
+        parts,
+        skins: h.skins.clone(),
+        spec: "none",
+    })
 }
 
-fn moving(m: &Moving, place: &str) -> Result<Body> {
+fn masses(
+    parts: &Parts,
+    named: impl Fn(&'static str, usize) -> Place,
+    faults: &mut Faults,
+) -> Vec<Mass> {
+    let named = |list, i| named(list, parts.rows.of(list, i));
+    let mut out = Vec::new();
+    let mut keep = |made: Result<Mass>,
+                    faces: &Faces,
+                    faults: &mut Faults,
+                    pieces: &dyn Fn(&[Brush]) -> Vec<Piece>| {
+        let Some(mut mass) = faults.keep(made) else {
+            return;
+        };
+        let pieces = worn(faces, mass.place, faults, || pieces(&mass.parts));
+        mass.coats = Coats::new(faces, &mass.texture, &pieces);
+        out.push(mass);
+    };
+    for (i, s) in parts.stairs.iter().enumerate() {
+        let made = stair(s, named("stairs", i));
+        keep(made, &s.faces, faults, &|parts| side::stair(s, parts));
+    }
+    for (i, r) in parts.ramps.iter().enumerate() {
+        let made = ramp(r, named("ramps", i));
+        keep(made, &r.faces, faults, &|parts| side::ramp(r, parts));
+    }
+    for (i, w) in parts.walls.iter().enumerate() {
+        let made = wall(w, named("walls", i));
+        keep(made, &w.faces, faults, &|parts| side::wall(w, parts));
+    }
+    for (i, b) in parts.blocks.iter().enumerate() {
+        let made = block(b, named("blocks", i));
+        keep(made, &b.faces, faults, &|_| {
+            side::around(&b.outline, f64::from(b.turn), true)
+        });
+    }
+    for (i, p) in parts.pillars.iter().enumerate() {
+        let made = pillar(p, named("pillars", i));
+        keep(made, &p.faces, faults, &|parts| side::pillar(p, parts));
+    }
+    for (i, h) in parts.hulls.iter().enumerate() {
+        let made = hull(h, named("hulls", i));
+        keep(made, &h.faces, faults, &|parts| side::hull(h, parts));
+    }
+    for (i, p) in parts.props.iter().enumerate() {
+        let place = named("props", i);
+        let mut made = faults.keep(prop(p, place)).unwrap_or_default();
+        worn(&p.faces, place, faults, || {
+            made.iter().flat_map(|m| side::prop(p, &m.parts)).collect()
+        });
+        for mass in made.iter_mut().filter(|_| place.part.is_none()) {
+            mass.coats = Coats::new(&p.faces, &mass.texture, &side::prop(p, &mass.parts));
+        }
+        out.extend(made);
+    }
+    out
+}
+
+fn moving(m: &Moving, place: Place, faults: &mut Faults) -> Result<Body> {
     if m.path.is_empty() == PATH_KINDS.contains(&m.kind.as_str()) {
-        return Err(format!(
-            "{place}: `path` goes with the kinds {} and no others",
-            PATH_KINDS.join(", ")
-        ));
+        return place.wrong(
+            "path",
+            format!(
+                "`path` goes with the kinds {} and no others",
+                PATH_KINDS.join(", ")
+            ),
+        );
     }
     let axis = unit(wide(m.axis));
     if axis != UP && !m.path.is_empty() {
-        return Err(format!(
-            "{place}: `axis` goes with the kinds that turn by themselves; a `path` turns with `turn`"
-        ));
+        return place.wrong(
+            "axis",
+            "`axis` goes with the kinds that turn by themselves; a `path` turns with `turn`",
+        );
     }
-    let parts: Vec<Brush> = masses(&m.parts, &format!("{place}.parts."))?
+    let before = faults.0.len();
+    let named = |list, i| Place {
+        part: (!m.boxed).then_some((list, i)),
+        ..place
+    };
+    let (pieces, parts): (Vec<Place>, Vec<Brush>) = masses(&m.parts, named, faults)
         .into_iter()
-        .flat_map(|m| m.parts)
-        .collect();
+        .flat_map(|m| m.parts.into_iter().map(move |brush| (m.place, brush)))
+        .unzip();
     if parts.is_empty() {
-        return Err(format!("{place}: `parts` has no shape in it"));
+        if faults.0.len() > before || m.parts.rows.any() {
+            return Err(Faults::default());
+        }
+        return place.wrong("parts", "`parts` has no shape in it");
     }
     let (min, max) = limits(&parts);
     let mut row = BTreeMap::from([("type".to_owned(), m.kind.clone())]);
@@ -1090,8 +1240,10 @@ fn moving(m: &Moving, place: &str) -> Result<Body> {
     }
     row.extend(m.set.clone());
     Ok(Body {
+        place,
         name: String::new(),
         home: m.pivot.map_or_else(|| times(plus(min, max), 0.5), wide),
+        pieces,
         parts,
         turn: f64::from(m.angle),
         axis,
@@ -1104,17 +1256,22 @@ fn moving(m: &Moving, place: &str) -> Result<Body> {
     })
 }
 
-fn tunnel(t: &crate::plan::Tunnel, place: &str) -> Result<Vec<Brush>> {
+fn tunnel(t: &crate::plan::Tunnel, place: Place) -> Result<Vec<Brush>> {
     let points: Vec<P> = t.points.iter().map(|&p| wide(p)).collect();
     let mut ways = Vec::new();
     for pair in points.windows(2) {
-        let (ahead, _, run) = heading(pair[0], pair[1])
-            .ok_or_else(|| format!("{place}: two `points` lie on top of each other"))?;
+        let Some((ahead, _, run)) = heading(pair[0], pair[1]) else {
+            return place.wrong("points", "two `points` lie on top of each other");
+        };
         if (pair[1][1] - pair[0][1]).abs() > run * 1.2 {
-            return Err(format!(
-                "{place}: the piece from {:?} to {:?} is too steep to walk",
-                pair[0], pair[1]
-            ));
+            return place.wrong(
+                "points",
+                format!(
+                    "the piece from [{}] to [{}] is too steep to walk",
+                    pair[0].map(crate::decimal).join(", "),
+                    pair[1].map(crate::decimal).join(", ")
+                ),
+            );
         }
         ways.push(ahead);
     }
@@ -1125,7 +1282,13 @@ fn tunnel(t: &crate::plan::Tunnel, place: &str) -> Result<Vec<Brush>> {
         let after = ways[i.min(ways.len() - 1)];
         let bend = dot(before, after);
         if bend < -0.2 {
-            return Err(format!("{place}: the bend at {p:?} is too sharp"));
+            return place.wrong(
+                "points",
+                format!(
+                    "the bend at [{}] is too sharp",
+                    p.map(crate::decimal).join(", ")
+                ),
+            );
         }
         let both = unit(plus(before, after));
         let aside = [-both[2], 0.0, both[0]];
@@ -1145,33 +1308,46 @@ fn tunnel(t: &crate::plan::Tunnel, place: &str) -> Result<Vec<Brush>> {
 
 impl Shape {
     pub fn new(plan: &Plan) -> Result<Self> {
+        let (shape, faults) = Self::draft(plan);
+        faults.told()?;
+        Ok(shape)
+    }
+
+    pub fn draft(plan: &Plan) -> (Self, Faults) {
         let mut out = Self {
             airs: Vec::new(),
             masses: Vec::new(),
             bodies: Vec::new(),
             doors: 0,
+            torn: false,
+            gaps: false,
         };
         let mut faults = Faults::default();
+        let mut rooms = Vec::new();
         for (i, room) in plan.rooms.iter().enumerate() {
-            let place = format!("rooms[{i}]");
+            let place = plan.place("rooms", i);
             if plan.rooms[..i].iter().any(|r| r.name == room.name) {
-                faults.keep::<()>(Err(format!("{place}: `{}` is used twice", room.name)));
+                let what = format!("`{}` is used twice", room.name);
+                faults.keep::<()>(place.wrong("name", what));
             }
-            let Some(parts) = faults.keep(outline(&room.outline, 0.0, &place)) else {
+            let Some(parts) = faults.keep(outline(&room.outline, 0.0, place)) else {
                 continue;
             };
+            let pieces = worn(&room.faces, place, &mut faults, || {
+                side::around(&room.outline, 0.0, false)
+            });
+            let base = f64::from(room.outline.bottom);
+            rooms.push(room.name.as_str());
             out.airs.push(Air {
+                place,
                 parts,
                 skins: room.skins.clone(),
-                base: f64::from(room.outline.bottom),
-                sky: room
-                    .sky
-                    .map(|h| f64::from(room.outline.bottom) + f64::from(h)),
+                base,
+                sky: room.sky.map(|h| base + f64::from(h)),
                 long: false,
+                coats: Coats::new(&room.faces, &foot(base), &pieces),
             });
         }
-        faults.told()?;
-        let rooms = out.airs.len();
         let mut reach = Vec::new();
         for (list, key) in [
             (&plan.corridors, "corridors"),
@@ -1179,12 +1355,12 @@ impl Shape {
             (&plan.windows, "windows"),
         ] {
             for (i, p) in list.iter().enumerate() {
-                let place = format!("{key}[{i}]");
-                let Some(made) = faults.keep(passage(plan, p, &place, &mut out)) else {
+                let place = plan.place(key, i);
+                let Some(made) = faults.keep(passage(plan, p, place, &mut out)) else {
                     continue;
                 };
                 if let Some(panel) = &p.panel {
-                    let hung = faults.keep(leaves(&made, p, panel, &place));
+                    let hung = faults.keep(leaves(&made, p, panel, place));
                     for body in hung.into_iter().flatten() {
                         let (mut min, mut max) = limits(&body.parts);
                         for stop in &body.path {
@@ -1193,151 +1369,185 @@ impl Shape {
                                 max[axis] += f64::from(stop.by[axis]).max(0.0);
                             }
                         }
-                        reach.push((place.clone(), min, max));
+                        reach.push((place, min, max));
                         out.bodies.push(body);
                     }
                 } else if p.window && !p.glass.is_empty() {
-                    out.bodies.extend(faults.keep(pane(&made, p, &place)));
+                    out.bodies.extend(faults.keep(pane(&made, p, place)));
                 }
             }
         }
         for (place, min, max) in reach {
             let inner = [0, 1, 2].map(|a| (min[a] + 1.0, max[a] - 1.0));
-            for (air, room) in out.airs[..rooms].iter().zip(&plan.rooms) {
+            for (air, room) in out.airs.iter().zip(&rooms) {
                 let stuck = air.parts.iter().any(|b| {
                     Brush::cuboid(inner.map(|r| r.0.min(r.1)), inner.map(|r| r.1.max(r.0)))
                         .is_some_and(|swept| overlap(b, &swept))
                 });
                 if stuck {
-                    faults.keep::<()>(Err(format!(
-                        "{place}: the open door would stick into room `{}`; choose another `opens`",
-                        room.name
-                    )));
+                    let what = format!(
+                        "the open door would stick into room `{room}`; choose another `opens`"
+                    );
+                    faults.keep::<()>(place.wrong("opens", what));
                 }
             }
         }
         for (i, pit) in plan.pits.iter().enumerate() {
-            let made = outline(&pit.outline, 0.0, &format!("pits[{i}]"));
-            out.airs.push(Air {
-                parts: faults.keep(made).unwrap_or_default(),
+            let place = plan.place("pits", i);
+            let made = faults.keep(outline(&pit.outline, 0.0, place));
+            let pieces = worn(&pit.faces, place, &mut faults, || {
+                side::around(&pit.outline, 0.0, false)
+            });
+            let base = f64::from(pit.outline.bottom);
+            out.airs.extend(made.map(|parts| Air {
+                place,
+                parts,
                 skins: pit.skins.clone(),
-                base: f64::from(pit.outline.bottom),
+                base,
                 sky: None,
                 long: false,
-            });
+                coats: Coats::new(&pit.faces, &foot(base), &pieces),
+            }));
         }
         for (i, t) in plan.tunnels.iter().enumerate() {
-            let made = tunnel(t, &format!("tunnels[{i}]"));
-            out.airs.push(Air {
-                parts: faults.keep(made).unwrap_or_default(),
+            let place = plan.place("tunnels", i);
+            let made = faults.keep(tunnel(t, place));
+            out.airs.extend(made.map(|parts| Air {
+                place,
+                parts,
                 skins: t.skins.clone(),
                 base: f64::from(t.points[0][1]),
                 sky: None,
                 long: true,
+                coats: Coats::default(),
+            }));
+        }
+        let lists = [
+            (plan.rooms.len(), "rooms"),
+            (plan.corridors.len(), "corridors"),
+            (plan.doors.len(), "doors"),
+            (plan.windows.len(), "windows"),
+            (plan.pits.len(), "pits"),
+            (plan.tunnels.len(), "tunnels"),
+        ];
+        out.torn = lists.iter().any(|(_, list)| plan.rows.lost(list))
+            || lists.iter().map(|(count, _)| count).sum::<usize>() > out.airs.len();
+        let made: BTreeSet<Place> = out.airs.iter().map(|a| a.place).collect();
+        out.gaps = lists
+            .iter()
+            .filter(|(_, list)| !matches!(*list, "doors" | "windows"))
+            .any(|&(count, list)| {
+                let gone = |i| !made.contains(&plan.place(list, i));
+                plan.rows.lost(list) || (0..count).any(gone)
             });
-        }
         out.doors = out.bodies.len();
-        faults.keep(out.trims(plan));
-        let made = faults.keep(masses(&plan.parts, ""));
-        out.masses.extend(made.into_iter().flatten());
-        for (i, m) in plan.movers.iter().enumerate() {
-            out.bodies
-                .extend(faults.keep(moving(m, &format!("movers[{i}]"))));
+        for (i, trim) in plan.trims.iter().enumerate() {
+            let made = out.trim(plan, trim, plan.place("trims", i));
+            out.masses.extend(faults.keep(made).flatten());
         }
-        faults.told()?;
-        out.lamps(plan)?;
-        out.chain()?;
-        Ok(out)
+        out.masses
+            .extend(masses(&plan.parts, Place::row, &mut faults));
+        for (i, m) in plan.movers.iter().enumerate() {
+            let made = moving(m, plan.place("movers", i), &mut faults);
+            out.bodies.extend(faults.keep(made));
+        }
+        for (i, light) in plan.lights.iter().enumerate() {
+            if !light.lamp.is_empty() {
+                let made = out.lamp(light, plan.place("lights", i));
+                out.masses.extend(faults.keep(made));
+            }
+        }
+        out.chain(plan, &mut faults);
+        (out, faults)
     }
 
-    fn chain(&mut self) -> Result<()> {
+    fn chain(&mut self, plan: &Plan, faults: &mut Faults) {
         for i in 0..self.bodies.len() {
             self.bodies[i].name = format!("mover_{}", i + 1);
         }
+        let few = self.few_movers(plan);
         for i in 0..self.bodies.len() {
             let wanted = self.bodies[i].link.clone();
             if wanted.is_empty() {
                 continue;
             }
             let found = self.bodies[..i].iter().find(|b| b.label == wanted);
-            let name = found.map(|b| b.name.clone()).ok_or_else(|| {
-                format!(
-                    "movers[{}]: `link` names `{wanted}`, but no earlier mover has that `name`",
-                    i - self.doors
-                )
-            })?;
-            self.bodies[i].row.insert("link".to_owned(), name);
+            if let Some(name) = found.map(|b| b.name.clone()) {
+                self.bodies[i].row.insert("link".to_owned(), name);
+            } else if !few {
+                let what = format!("`link` names `{wanted}`, but no earlier mover has that `name`");
+                faults.keep::<()>(self.bodies[i].place.wrong("link", what));
+            }
         }
-        Ok(())
     }
 
-    fn trims(&mut self, plan: &Plan) -> Result<()> {
-        for (i, trim) in plan.trims.iter().enumerate() {
-            let place = format!("trims[{i}]");
-            let index = plan
-                .rooms
-                .iter()
-                .position(|r| r.name == trim.room)
-                .ok_or_else(|| format!("{place}: there is no room called `{}`", trim.room))?;
-            let outline = &plan.rooms[index].outline;
-            let (bottom, top) = (f64::from(outline.bottom), f64::from(outline.top));
-            let (at, tall) = (f64::from(trim.at), f64::from(trim.height));
-            let low = if at < 0.0 { top + at } else { bottom + at };
-            if low < bottom || low + tall > top {
-                return Err(format!(
-                    "{place}: the strip does not fit between floor and ceiling"
-                ));
-            }
-            let mut corners: Vec<Flat> = outline.corners.iter().map(|c| c.map(f64::from)).collect();
-            if turning(&corners) > 0.0 {
-                corners.reverse();
-            }
-            let inner = offset(&corners, true, f64::from(trim.depth));
-            let mut parts = Vec::new();
-            for (k, a) in corners.iter().enumerate() {
-                let next = (k + 1) % corners.len();
-                let b = corners[next];
-                let ends = ([a[0], low, a[1]], [b[0], low, b[1]]);
-                let Some((ahead, _, run)) = heading(ends.0, ends.1) else {
-                    continue;
-                };
-                let inward = {
-                    let [x, z] = [ahead[2], -ahead[0]];
-                    [x, 0.0, z]
-                };
-                let walls = self.walled(index, ends.0, ahead, inward, run, low, low + tall);
-                for (from, to) in walls {
-                    let foot = |t: f64| plus(ends.0, times(ahead, t));
-                    let lifted = |t: f64, corner: Flat, end: bool| {
-                        if end {
-                            [corner[0], low, corner[1]]
-                        } else {
-                            plus(foot(t), times(inward, f64::from(trim.depth)))
-                        }
-                    };
-                    let ring = [
-                        foot(from),
-                        foot(to),
-                        lifted(to, inner[next], to >= run - TOUCH),
-                        lifted(from, inner[k], from <= TOUCH),
-                    ];
-                    parts.push(sound(Brush::tube(&ring, [0.0, tall, 0.0]), &place)?);
-                }
-            }
-            if parts.is_empty() {
-                continue;
-            }
-            self.masses.push(Mass {
-                parts,
-                skins: trim.skins.clone(),
-                spec: "none",
-                texture: Texture {
-                    base: low,
-                    ..Texture::default()
-                },
-            });
+    pub fn few_movers(&self, plan: &Plan) -> bool {
+        plan.rows.lost("movers") || self.bodies.len() - self.doors < plan.movers.len()
+    }
+
+    fn trim(&self, plan: &Plan, trim: &Trim, place: Place) -> Result<Option<Mass>> {
+        let index = called(plan, place, "room", &trim.room)?;
+        let own = plan.place("rooms", index);
+        let Some(room) = self.airs.iter().position(|a| a.place == own) else {
+            return Err(Faults::default());
+        };
+        let outline = &plan.rooms[index].outline;
+        let (bottom, top) = (f64::from(outline.bottom), f64::from(outline.top));
+        let (at, tall) = (f64::from(trim.at), f64::from(trim.height));
+        let low = if at < 0.0 { top + at } else { bottom + at };
+        if low < bottom || low + tall > top {
+            return place.wrong("at", "the strip does not fit between floor and ceiling");
         }
-        Ok(())
+        let mut corners: Vec<Flat> = outline.corners.iter().map(|c| c.map(f64::from)).collect();
+        if turning(&corners) > 0.0 {
+            corners.reverse();
+        }
+        let inner = offset(&corners, true, f64::from(trim.depth));
+        let mut parts = Vec::new();
+        for (k, a) in corners.iter().enumerate() {
+            let next = (k + 1) % corners.len();
+            let b = corners[next];
+            let ends = ([a[0], low, a[1]], [b[0], low, b[1]]);
+            let Some((ahead, _, run)) = heading(ends.0, ends.1) else {
+                continue;
+            };
+            let inward = {
+                let [x, z] = [ahead[2], -ahead[0]];
+                [x, 0.0, z]
+            };
+            let walls = self.walled(room, ends.0, ahead, inward, run, low, low + tall);
+            for (from, to) in walls {
+                let foot = |t: f64| plus(ends.0, times(ahead, t));
+                let lifted = |t: f64, corner: Flat, end: bool| {
+                    if end {
+                        [corner[0], low, corner[1]]
+                    } else {
+                        plus(foot(t), times(inward, f64::from(trim.depth)))
+                    }
+                };
+                let ring = [
+                    foot(from),
+                    foot(to),
+                    lifted(to, inner[next], to >= run - TOUCH),
+                    lifted(from, inner[k], from <= TOUCH),
+                ];
+                parts.push(sound(Brush::tube(&ring, [0.0, tall, 0.0]), place)?);
+            }
+        }
+        if parts.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Mass {
+            coats: Coats::default(),
+            place,
+            parts,
+            skins: trim.skins.clone(),
+            spec: "none",
+            texture: Texture {
+                base: low,
+                ..Texture::default()
+            },
+        }))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1408,35 +1618,34 @@ impl Shape {
         out
     }
 
-    fn lamps(&mut self, plan: &Plan) -> Result<()> {
-        for (i, light) in plan.lights.iter().enumerate() {
-            if light.lamp.is_empty() {
-                continue;
+    fn lamp(&self, light: &Light, place: Place) -> Result<Mass> {
+        let at = wide(light.at);
+        let up = self.reach(at, [0.0, 1.0, 0.0]);
+        if !up.is_finite() || up > 1024.0 {
+            if self.torn {
+                return Err(Faults::default());
             }
-            let at = wide(light.at);
-            let up = self.reach(at, [0.0, 1.0, 0.0]);
-            if !up.is_finite() || up > 1024.0 {
-                return Err(format!(
-                    "lights[{i}]: a `lamp` hangs on the ceiling above the light, and there is none within 1024 units"
-                ));
-            }
-            let half = (f64::from(light.size) / 2.0).max(16.0);
-            let top = at[1] + up;
-            let min = [at[0] - half, top - LAMP, at[2] - half];
-            let max = [at[0] + half, top, at[2] + half];
-            let part = sound(Brush::cuboid(min, max), &format!("lights[{i}]"))?;
-            self.masses.push(Mass {
-                parts: vec![part],
-                skins: Skins::all(&light.lamp),
-                spec: "unlit",
-                texture: Texture {
-                    base: top,
-                    fit: Some((min, max)),
-                    ..Texture::default()
-                },
-            });
+            return place.wrong(
+                "lamp",
+                "a `lamp` hangs on the ceiling above the light, and there is none within 1024 units",
+            );
         }
-        Ok(())
+        let half = (f64::from(light.size) / 2.0).max(16.0);
+        let top = at[1] + up;
+        let min = [at[0] - half, top - LAMP, at[2] - half];
+        let max = [at[0] + half, top, at[2] + half];
+        Ok(Mass {
+            coats: Coats::default(),
+            place,
+            parts: vec![sound(Brush::cuboid(min, max), place)?],
+            skins: Skins::all(&light.lamp),
+            spec: "unlit",
+            texture: Texture {
+                base: top,
+                fit: Some((min, max)),
+                ..Texture::default()
+            },
+        })
     }
 
     pub fn open(&self, at: P) -> bool {
@@ -1488,7 +1697,7 @@ pub fn overlap(a: &Brush, b: &Brush) -> bool {
         && Brush::new(&[a.planes.as_slice(), b.planes.as_slice()].concat()).is_some()
 }
 
-fn pane(made: &Made, p: &Passage, place: &str) -> Result<Body> {
+fn pane(made: &Made, p: &Passage, place: Place) -> Result<Body> {
     let way = &made.way;
     let middle = f64::midpoint(way.near.1, way.far.1);
     let depth = (way.far.1 - way.near.1).abs();
@@ -1504,8 +1713,10 @@ fn pane(made: &Made, p: &Passage, place: &str) -> Result<Body> {
     let near = middle - way.sign * thick / 2.0;
     let part = sound(way.tube(&ring, near, near + way.sign * thick, 0.0), place)?;
     Ok(Body {
+        place,
         name: String::new(),
         home: times(plus(part.min, part.max), 0.5),
+        pieces: vec![place],
         parts: vec![part],
         turn: 0.0,
         axis: UP,

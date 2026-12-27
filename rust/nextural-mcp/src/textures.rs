@@ -1,6 +1,6 @@
 use crate::image::{base64, png};
-use crate::workspace::read_plain;
 use nxmap::{Image, stock_files};
+use nxrun::files::read_plain;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;

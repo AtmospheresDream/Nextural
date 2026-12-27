@@ -24,6 +24,7 @@ version = "0.1.0"
 dependencies = [
  "nxmap",
  "nxparse",
+ "nxrun",
  "serde_json",
 ]
 
@@ -40,6 +41,15 @@ name = "nxparse"
 version = "0.1.0"
 dependencies = [
  "ed25519-compact",
+]
+
+[[package]]
+name = "nxrun"
+version = "0.1.0"
+dependencies = [
+ "nxmap",
+ "nxparse",
+ "serde_json",
 ]
 
 [[package]]

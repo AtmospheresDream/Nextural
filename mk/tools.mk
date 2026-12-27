@@ -1,7 +1,7 @@
 DIST := $(BUILD)/dist
-DIST_LINUX := $(addprefix $(DIST)/linux/,nxmap nextural-mcp)
-DIST_WIN32 := $(addprefix $(DIST)/windows/,nxmap.exe nextural-mcp.exe)
-DIST_SRCS := $(sort $(NXMAP_SRCS) $(MCP_SRCS) $(RUST_SRCS)) mk/tools.mk mk/rust.mk
+DIST_LINUX := $(addprefix $(DIST)/linux/,nxmap nextural-mcp nextural-publish)
+DIST_WIN32 := $(addprefix $(DIST)/windows/,nxmap.exe nextural-mcp.exe nextural-publish.exe)
+DIST_SRCS := $(sort $(NXMAP_SRCS) $(MCP_SRCS) $(PUBLISH_SRCS) $(RUST_SRCS)) mk/tools.mk mk/rust.mk
 DIST_BUILD = build -j4 --release --offline --locked --target-dir $(RUST_TARGET_DIR)/$(notdir $@) --target
 
 $(DIST_LINUX): $(DIST)/linux/%: $(DIST_SRCS)

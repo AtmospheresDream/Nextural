@@ -1,40 +1,66 @@
 mod brush;
 mod build;
 mod check;
+mod crew;
 mod deflate;
 pub mod endless;
 mod face;
 mod ffi;
 mod field;
+mod geometry;
 mod guide;
+pub mod letters;
 mod light;
 mod map;
 mod measure;
 mod paint;
+mod place;
 pub mod plan;
 mod png;
 mod progress;
 mod route;
 mod sector;
 mod shape;
+mod side;
+mod tailor;
+mod text;
+mod told;
 mod trace;
+mod track;
 mod vector;
 mod walk;
 mod zip;
 
-pub use build::{UNSEEN, map_files, write_map};
+pub use build::{Lit, UNSEEN, lit, map_files, map_files_watched, pictures, write_map};
 pub use check::{Problem, UNHEARD, Weight, check, check_finish, check_textures};
+pub use deflate::deflate;
+pub use geometry::{Face, Flank, Geometry, Moved, Solid, Stuff, geometry, inspect, named};
 pub use guide::{guide_faults, write_guide};
+pub use light::STOPPED;
 pub use map::{
-    Fault, Frame, Map, Mesh, Mover, MoverPath, Source, StockMap, Surface, Vec3, Vertex, Zone,
-    read_files, read_map, stock_files, stock_maps, stock_shades, stock_textures,
+    Fault, Frame, Map, Mesh, Mover, MoverPath, Source, Stock, StockMap, Surface, Vec3, Vertex,
+    Zone, read_files, read_map, stock_files, stock_maps, stock_shades, stock_textures,
 };
 pub use measure::{AMMUNITION, Stats, given, measure, measure_rooms, measure_stock, table};
+pub use place::Place;
 pub use plan::Plan;
 pub use png::Image;
 pub use route::{Barrier, By, Hop, Need, Routes, feeders, senders};
+pub use shape::OWN_LIGHT;
+pub use tailor::{Lie, Sheet, Tailor, cut, wrap};
+pub use text::rewrite;
+pub use told::{check_told, told, told_in};
+pub use track::{Act, Dot, Pace, airtime};
+pub use zip::Archive;
 
 use serde_json::{Value, json};
+
+pub fn painted(plan: &Value) -> Vec<(String, Image)> {
+    let small = json!({"pictures": plan.get("pictures")});
+    let (plan, _) = Plan::open(&small);
+    let paint = |p: &plan::Picture| (p.name.clone(), paint::paint(p));
+    plan.pictures.iter().map(paint).collect()
+}
 
 pub fn describe(map: &Map) -> Value {
     let mut skins: Vec<&str> = map.surfaces.iter().map(|s| s.skin.as_str()).collect();
@@ -72,4 +98,12 @@ pub fn describe(map: &Map) -> Value {
         })),
         "faults": map.faults.iter().map(|f| json!({"file": f.file, "line": f.line, "reason": f.reason})).collect::<Vec<_>>(),
     })
+}
+
+fn decimal(value: impl Into<f64>) -> String {
+    let text = format!("{:.2}", value.into());
+    match text.trim_end_matches('0').trim_end_matches('.') {
+        "-0" => "0".to_owned(),
+        short => short.to_owned(),
+    }
 }

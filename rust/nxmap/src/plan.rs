@@ -1,4 +1,6 @@
+use crate::letters::{about, odd};
 use crate::map::Vec3;
+use crate::place::{Faults, Place, Result, joined};
 use crate::walk::STEP;
 use serde_json::{Map as Object, Value};
 use std::collections::BTreeMap;
@@ -20,8 +22,26 @@ impl Skins {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Dress {
+    pub skin: String,
+    pub glows: Option<bool>,
+    pub lay: Option<Lay>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Lay {
+    pub shift: [f64; 2],
+    pub scale: Option<[f64; 2]>,
+    pub turn: f64,
+    pub fit: Option<[f64; 2]>,
+}
+
+pub type Faces = BTreeMap<String, Dress>;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outline {
+    pub boxed: bool,
     pub corners: Vec<[f32; 2]>,
     pub bottom: f32,
     pub top: f32,
@@ -44,12 +64,14 @@ pub struct Room {
     pub outline: Outline,
     pub sky: Option<f32>,
     pub skins: Skins,
+    pub faces: Faces,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pit {
     pub outline: Outline,
     pub skins: Skins,
+    pub faces: Faces,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -95,6 +117,7 @@ pub struct Panel {
     pub tag: i64,
     pub leaves: i64,
     pub right: bool,
+    pub light: f32,
     pub set: BTreeMap<String, String>,
 }
 
@@ -112,6 +135,7 @@ pub struct Stair {
     pub width: f32,
     pub step: f32,
     pub skins: Skins,
+    pub faces: Faces,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -119,6 +143,7 @@ pub struct Block {
     pub outline: Outline,
     pub turn: f32,
     pub skins: Skins,
+    pub faces: Faces,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -128,6 +153,7 @@ pub struct Ramp {
     pub width: f32,
     pub thickness: f32,
     pub skins: Skins,
+    pub faces: Faces,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -139,6 +165,7 @@ pub struct Pillar {
     pub sides: usize,
     pub turn: f32,
     pub skins: Skins,
+    pub faces: Faces,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -158,12 +185,15 @@ pub struct Wall {
     pub thickness: f32,
     pub openings: Vec<Opening>,
     pub skins: Skins,
+    pub faces: Faces,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hulk {
     pub points: Vec<Vec3>,
+    pub flat: bool,
     pub skins: Skins,
+    pub faces: Faces,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -174,6 +204,7 @@ pub struct Prop {
     pub size: Option<Vec3>,
     pub skin: String,
     pub edge: String,
+    pub faces: Faces,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -185,6 +216,7 @@ pub struct Parts {
     pub walls: Vec<Wall>,
     pub hulls: Vec<Hulk>,
     pub props: Vec<Prop>,
+    pub(crate) rows: Rows,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -252,6 +284,7 @@ pub struct Moving {
     pub kind: String,
     pub name: String,
     pub link: String,
+    pub boxed: bool,
     pub parts: Parts,
     pub pivot: Option<Vec3>,
     pub angle: f32,
@@ -322,6 +355,25 @@ pub struct Plan {
     pub movers: Vec<Moving>,
     pub triggers: Vec<Trigger>,
     pub pictures: Vec<Picture>,
+    pub(crate) rows: Rows,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Rows(BTreeMap<&'static str, Vec<usize>>);
+
+impl Rows {
+    pub fn of(&self, list: &'static str, i: usize) -> usize {
+        let kept = self.0.get(list).and_then(|kept| kept.get(i));
+        kept.copied().unwrap_or(i)
+    }
+
+    pub fn lost(&self, list: &str) -> bool {
+        self.0.contains_key(list)
+    }
+
+    pub fn any(&self) -> bool {
+        !self.0.is_empty()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -332,56 +384,62 @@ pub struct Picture {
     pub bright: Vec3,
 }
 
-type Result<T> = std::result::Result<T, String>;
-
 const FAR: f32 = 32_000.0;
 const CORNERS_MAX: usize = 32;
 const POINTS_MAX: usize = 64;
 const SIDES_MAX: i64 = 24;
+const FACES_MAX: usize = 256;
+const NAME_MAX: usize = 200;
+const PICTURES_MAX: usize = 64;
+const SHIFT_MAX: f64 = 65_536.0;
 
 const SPECS: [&str; 2] = ["unlit", "nocol"];
-const FAULTS_MAX: usize = 20;
-
-#[derive(Default)]
-pub(crate) struct Faults(Vec<String>);
-
-impl Faults {
-    pub(crate) fn keep<T>(&mut self, result: Result<T>) -> Option<T> {
-        result.map_err(|fault| self.0.push(fault)).ok()
-    }
-
-    pub(crate) fn told(&mut self) -> Result<()> {
-        let mut all = std::mem::take(&mut self.0);
-        if all.is_empty() {
-            return Ok(());
-        }
-        if all.len() > FAULTS_MAX {
-            let more = all.len() - FAULTS_MAX;
-            all.truncate(FAULTS_MAX);
-            all.push(format!("and {more} more like these"));
-        }
-        Err(all.join("\n"))
-    }
-}
+const NOTES_MAX: usize = 256 << 10;
+const ROW_NOTES_MAX: usize = 4 << 10;
 
 struct Keys<'a> {
-    place: String,
+    place: Place,
+    inner: String,
     object: &'a Object<String, Value>,
     known: Vec<&'static str>,
     faults: Faults,
+    rows: Rows,
 }
 
 impl<'a> Keys<'a> {
-    fn new(place: String, value: &'a Value) -> Result<Self> {
-        let object = value
-            .as_object()
-            .ok_or_else(|| format!("{place}: expected an object"))?;
+    fn new(place: Place, inner: String, value: &'a Value) -> Result<Self> {
+        let Some(object) = value.as_object() else {
+            let words = joined(&place.to_string(), &inner);
+            let what = format!("{words}: expected an object");
+            return Err(place.fault(&inner, what).into());
+        };
         Ok(Self {
             place,
+            inner,
             object,
             known: Vec::new(),
             faults: Faults::default(),
+            rows: Rows::default(),
         })
+    }
+
+    fn below(&self, key: &'static str, index: Option<usize>) -> (Place, String) {
+        if self.place == Place::PLAN {
+            let place = Place {
+                index,
+                ..Place::whole(key)
+            };
+            return (place, String::new());
+        }
+        if let ("parts", Some(index)) = (self.inner.as_str(), index) {
+            let place = Place {
+                part: Some((key, index)),
+                ..self.place
+            };
+            return (place, String::new());
+        }
+        let row = index.map_or(String::new(), |i| format!("[{i}]"));
+        (self.place, joined(&self.inner, &format!("{key}{row}")))
     }
 
     fn get(&mut self, key: &'static str) -> Option<&'a Value> {
@@ -389,22 +447,35 @@ impl<'a> Keys<'a> {
         self.object.get(key).filter(|v| !v.is_null())
     }
 
+    fn fault<T>(&self, key: &str, what: &str) -> Result<T> {
+        let place = joined(&self.place.to_string(), &self.inner);
+        let key = joined(&self.inner, key);
+        Err(self.place.fault(&key, format!("{place}: {what}")).into())
+    }
+
     fn wrong<T>(&self, key: &str, expected: &str) -> Result<T> {
-        Err(format!("{}: `{key}` must be {expected}", self.place))
+        self.fault(key, &format!("`{key}` must be {expected}"))
+    }
+
+    fn missing<T>(&self, key: &str) -> Result<T> {
+        self.fault(key, &format!("`{key}` is missing"))
     }
 
     fn text(&mut self, key: &'static str, default: &str) -> Result<String> {
         match self.get(key) {
             None => Ok(default.to_owned()),
             Some(Value::String(s)) if printable(s) => Ok(s.clone()),
-            Some(_) => self.wrong(key, "plain text without quotes, & or angle brackets"),
+            Some(text) => match text.as_str().and_then(odd) {
+                Some(letter) => self.fault(key, &format!("`{key}`: {}", about(letter))),
+                None => self.wrong(key, "plain text without quotes, & or angle brackets"),
+            },
         }
     }
 
     fn need_text(&mut self, key: &'static str) -> Result<String> {
         let text = self.text(key, "")?;
         if text.is_empty() {
-            return Err(format!("{}: `{key}` is missing", self.place));
+            return self.missing(key);
         }
         Ok(text)
     }
@@ -447,17 +518,19 @@ impl<'a> Keys<'a> {
     }
 
     fn point(&mut self, key: &'static str) -> Result<Vec3> {
-        self.vector(key)?
-            .ok_or_else(|| format!("{}: `{key}` is missing", self.place))
+        match self.vector(key)? {
+            Some(point) => Ok(point),
+            None => self.missing(key),
+        }
     }
 
     fn bounds(&mut self) -> Result<(Vec3, Vec3)> {
         let (min, max) = (self.point("min")?, self.point("max")?);
         if min.iter().zip(&max).any(|(a, b)| a >= b) {
-            return Err(format!(
-                "{}: every number of `max` must be larger than the one in `min`",
-                self.place
-            ));
+            return self.fault(
+                "max",
+                "every number of `max` must be larger than the one in `min`",
+            );
         }
         Ok((min, max))
     }
@@ -474,6 +547,7 @@ impl<'a> Keys<'a> {
         let Some(value) = self.get("corners") else {
             let (min, max) = self.bounds()?;
             return Ok(Outline {
+                boxed: true,
                 corners: vec![
                     [min[0], min[2]],
                     [max[0], min[2]],
@@ -507,6 +581,7 @@ impl<'a> Keys<'a> {
             return self.wrong("top", "larger than `bottom`");
         }
         Ok(Outline {
+            boxed: false,
             corners,
             bottom,
             top,
@@ -515,7 +590,7 @@ impl<'a> Keys<'a> {
 
     fn need(&mut self, key: &'static str) -> Result<f32> {
         if self.get(key).is_none() {
-            return Err(format!("{}: `{key}` is missing", self.place));
+            return self.missing(key);
         }
         self.within(key, 0.0, -FAR, FAR)
     }
@@ -539,18 +614,14 @@ impl<'a> Keys<'a> {
         }
     }
 
-    fn frame(&mut self) -> Result<Option<Frame>> {
-        let Some(value) = self.get("frame") else {
-            return Ok(None);
-        };
-        let mut k = Keys::new(format!("{}.frame", self.place), value)?;
-        let frame = Frame {
-            width: k.within("width", 32.0, 4.0, 512.0)?,
-            depth: k.within("depth", 16.0, 1.0, 512.0)?,
-            skin: k.text("texture", "")?,
-        };
-        k.done()?;
-        Ok(Some(frame))
+    fn frame(&mut self) -> Option<Frame> {
+        self.part("frame", |k| {
+            Ok(Frame {
+                width: k.within("width", 32.0, 4.0, 512.0)?,
+                depth: k.within("depth", 16.0, 1.0, 512.0)?,
+                skin: k.text("texture", "")?,
+            })
+        })
     }
 
     fn color(&mut self, key: &'static str, default: Vec3) -> Result<Vec3> {
@@ -570,27 +641,108 @@ impl<'a> Keys<'a> {
         })
     }
 
+    fn pair(
+        &mut self,
+        key: &'static str,
+        low: f64,
+        high: f64,
+        single: bool,
+    ) -> Result<Option<[f64; 2]>> {
+        let Some(value) = self.get(key) else {
+            return Ok(None);
+        };
+        let pair = match value.as_array().map(Vec::as_slice) {
+            Some([a, b]) => a.as_f64().zip(b.as_f64()),
+            None if single => value.as_f64().map(|v| (v, v)),
+            _ => None,
+        };
+        match pair {
+            Some((a, b)) if [a, b].iter().all(|v| (low..=high).contains(v)) => Ok(Some([a, b])),
+            _ if single => self.wrong(
+                key,
+                &format!("a number or two numbers [across, up] from {low} to {high}"),
+            ),
+            _ => self.wrong(
+                key,
+                &format!("two numbers [right, up] from {low} to {high}"),
+            ),
+        }
+    }
+
+    fn dress(&mut self) -> Result<Dress> {
+        let shift = self.pair("shift", -SHIFT_MAX, SHIFT_MAX, false)?;
+        let scale = self.pair("scale", 0.001, 10_000_000.0, true)?;
+        let fit = self.pair("fit", 0.01, 1000.0, true)?;
+        let turn = match self.get("turn").map(Value::as_f64) {
+            None => None,
+            Some(Some(v)) if (-360.0..=360.0).contains(&v) => Some(v),
+            Some(_) => return self.wrong("turn", "a number from -360 to 360"),
+        };
+        if fit.is_some() && scale.is_some() {
+            return self.fault(
+                "fit",
+                "`fit` and `scale` both say how large the picture is; leave one of them out",
+            );
+        }
+        let placed = shift.is_some() || scale.is_some() || fit.is_some() || turn.is_some();
+        Ok(Dress {
+            skin: self.text("texture", "")?,
+            glows: match self.get("glows") {
+                None => None,
+                Some(_) => Some(self.flag("glows", false)?),
+            },
+            lay: placed.then(|| Lay {
+                shift: shift.unwrap_or_default(),
+                scale,
+                turn: turn.unwrap_or_default(),
+                fit,
+            }),
+        })
+    }
+
+    fn faces(&mut self) -> Faces {
+        let mut out = Faces::new();
+        let Some(value) = self.get("faces") else {
+            return out;
+        };
+        let Some(object) = value.as_object().filter(|o| o.len() <= FACES_MAX) else {
+            let expected = format!("an object with the names of at most {FACES_MAX} sides");
+            self.faults.keep::<()>(self.wrong("faces", &expected));
+            return out;
+        };
+        for (name, value) in object {
+            let plain = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-';
+            if !(1..=NAME_MAX).contains(&name.len()) || !name.bytes().all(plain) {
+                let what = "a side in `faces` has a name such as `north`, `wall2` or `0-1-2-3`";
+                self.faults.keep::<()>(self.fault("faces", what));
+                continue;
+            }
+            let inner = joined(&self.inner, &format!("faces.{name}"));
+            let dress = self.inside(self.place, inner, value, Self::dress);
+            out.extend(dress.map(|dress| (name.clone(), dress)));
+        }
+        out
+    }
+
     fn set(&mut self) -> Result<BTreeMap<String, String>> {
         let Some(value) = self.get("set") else {
             return Ok(BTreeMap::new());
         };
-        let place = format!("{}.set", self.place);
-        let object = value
-            .as_object()
-            .ok_or_else(|| format!("{place}: expected an object"))?;
-        object
+        let (place, inner) = self.below("set", None);
+        let own = Keys::new(place, inner, value)?;
+        own.object
             .iter()
             .map(|(key, value)| {
                 let text = match value {
                     Value::String(s) => s.clone(),
                     Value::Number(n) => n.to_string(),
-                    _ => return Err(format!("{place}: `{key}` must be text or a number")),
+                    _ => return own.wrong(key, "text or a number"),
                 };
                 let named = !key.is_empty()
                     && key.bytes().all(|c| c.is_ascii_alphanumeric())
                     && key.starts_with(|c: char| c.is_ascii_alphabetic());
                 if !named || !printable(&text) {
-                    return Err(format!("{place}: `{key}` is not a usable attribute"));
+                    return own.fault(key, &format!("`{key}` is not a usable attribute"));
                 }
                 Ok((key.clone(), text))
             })
@@ -613,62 +765,119 @@ impl<'a> Keys<'a> {
         }
     }
 
+    fn part<T>(
+        &mut self,
+        key: &'static str,
+        read: impl FnOnce(&mut Keys<'a>) -> Result<T>,
+    ) -> Option<T> {
+        let value = self.get(key)?;
+        let (place, inner) = self.below(key, None);
+        self.inside(place, inner, value, read)
+    }
+
+    fn inside<T>(
+        &mut self,
+        place: Place,
+        inner: String,
+        value: &'a Value,
+        read: impl FnOnce(&mut Keys<'a>) -> Result<T>,
+    ) -> Option<T> {
+        let mut keys = self.faults.keep(Keys::new(place, inner, value))?;
+        let made = read(&mut keys);
+        let (made, faults) = keys.end(made);
+        self.faults.0.extend(faults.0);
+        made
+    }
+
     fn list<T>(
         &mut self,
         key: &'static str,
         mut read: impl FnMut(&mut Keys<'a>) -> Result<T>,
-    ) -> Result<Vec<T>> {
-        let Some(value) = self.get(key) else {
-            return Ok(Vec::new());
+    ) -> Vec<T> {
+        let items = match self.get(key) {
+            None => return Vec::new(),
+            Some(Value::Array(items)) => items,
+            Some(_) => {
+                self.faults.keep::<()>(self.wrong(key, "a list"));
+                self.rows.0.insert(key, Vec::new());
+                return Vec::new();
+            }
         };
-        let Some(items) = value.as_array() else {
-            return self.wrong(key, "a list");
-        };
-        let mut out = Vec::new();
+        let (mut out, mut kept) = (Vec::new(), Vec::new());
         for (i, item) in items.iter().enumerate() {
-            let place = match self.place.as_str() {
-                "plan" => format!("{key}[{i}]"),
-                place => format!("{place}.{key}[{i}]"),
-            };
-            let made = Keys::new(place, item).and_then(|mut keys| {
-                let made = read(&mut keys);
-                keys.end(made)
+            let (place, inner) = self.below(key, Some(i));
+            let own = inner.is_empty();
+            let made = self.inside(place, inner, item, |k| {
+                let made = read(k)?;
+                if own {
+                    k.notes(ROW_NOTES_MAX);
+                }
+                Ok(made)
             });
-            out.extend(self.faults.keep(made));
+            if let Some(made) = made {
+                out.push(made);
+                kept.push(i);
+            }
         }
-        Ok(out)
+        if out.len() < items.len() {
+            self.rows.0.insert(key, kept);
+        }
+        out
+    }
+
+    fn notes(&mut self, most: usize) {
+        let Some(notes) = self.get("editor") else {
+            return;
+        };
+        if !notes.is_object() || notes.to_string().len() > most {
+            let expected = format!("an object with at most {} KiB of text", most >> 10);
+            self.faults.keep::<()>(self.wrong("editor", &expected));
+        }
+    }
+
+    fn has(&self, key: &str) -> bool {
+        self.object.get(key).is_some_and(|v| !v.is_null())
+    }
+
+    fn needed<T>(
+        &mut self,
+        key: &'static str,
+        read: impl FnOnce(&mut Keys<'a>) -> Result<T>,
+    ) -> Option<T> {
+        if !self.has(key) {
+            self.faults.keep::<()>(self.missing(key));
+        }
+        let made = self.part(key, read);
+        if made.is_none() {
+            self.rows.0.insert(key, Vec::new());
+        }
+        made
     }
 
     fn or<T>(&mut self, result: Result<T>, otherwise: T) -> T {
         self.faults.keep(result).unwrap_or(otherwise)
     }
 
-    fn end<T>(mut self, result: Result<T>) -> Result<T> {
-        let whole = result.is_ok();
+    fn end<T>(mut self, result: Result<T>) -> (Option<T>, Faults) {
         let made = self.faults.keep(result);
         let known = &self.known;
         let unknown = self.object.keys().filter(|k| !known.contains(&k.as_str()));
         let unknown: Vec<&str> = unknown.map(|k| k.as_str()).collect();
-        if whole && !unknown.is_empty() {
+        if let (Some(_), Some(first)) = (&made, unknown.first()) {
             let hint = match unknown.iter().find(|k| SPECS.contains(k)) {
                 Some(word) if known.contains(&"spec") => {
                     format!(". Write it as `\"spec\": \"{word}\"`")
                 }
                 _ => String::new(),
             };
-            self.faults.0.push(format!(
-                "{}: unknown key `{}`; it takes {}{hint}",
-                self.place,
+            let what = format!(
+                "unknown key `{}`; it takes {}{hint}",
                 unknown.join("`, `"),
                 known.join(", ")
-            ));
+            );
+            self.faults.keep::<()>(self.fault(first, &what));
         }
-        self.faults.told()?;
-        made.ok_or_else(|| format!("{}: could not be read", self.place))
-    }
-
-    fn done(self) -> Result<()> {
-        self.end(Ok(()))
+        (made, self.faults)
     }
 }
 
@@ -709,6 +918,7 @@ fn passage(k: &mut Keys<'_>, way: Way) -> Result<Passage> {
                 "right" => true,
                 _ => return k.wrong("hinge", "left or right"),
             },
+            light: k.within("light", 1.0, 0.0, 1.0)?,
             set: k.set()?,
         })
     } else {
@@ -755,21 +965,22 @@ fn passage(k: &mut Keys<'_>, way: Way) -> Result<Passage> {
             },
             _ => String::new(),
         },
-        frame: k.frame()?,
+        frame: k.frame(),
         skins: k.skins()?,
         panel,
     })
 }
 
-fn parts(k: &mut Keys<'_>) -> Result<Parts> {
-    Ok(Parts {
+fn parts(k: &mut Keys<'_>) -> Parts {
+    Parts {
         blocks: k.list("blocks", |k| {
             Ok(Block {
                 outline: k.outline()?,
                 turn: k.within("turn", 0.0, -360.0, 360.0)?,
                 skins: k.skins()?,
+                faces: k.faces(),
             })
-        })?,
+        }),
         stairs: k.list("stairs", |k| {
             Ok(Stair {
                 from: k.point("from")?,
@@ -777,8 +988,9 @@ fn parts(k: &mut Keys<'_>) -> Result<Parts> {
                 width: k.within("width", 256.0, 8.0, 8192.0)?,
                 step: k.within("step", 32.0, 4.0, 90.0)?,
                 skins: k.skins()?,
+                faces: k.faces(),
             })
-        })?,
+        }),
         ramps: k.list("ramps", |k| {
             Ok(Ramp {
                 from: k.point("from")?,
@@ -786,8 +998,9 @@ fn parts(k: &mut Keys<'_>) -> Result<Parts> {
                 width: k.within("width", 256.0, 8.0, 8192.0)?,
                 thickness: k.within("thickness", 0.0, 0.0, 4096.0)?,
                 skins: k.skins()?,
+                faces: k.faces(),
             })
-        })?,
+        }),
         pillars: k.list("pillars", |k| {
             let radius = k.within("radius", 64.0, 1.0, 8192.0)?;
             Ok(Pillar {
@@ -801,8 +1014,9 @@ fn parts(k: &mut Keys<'_>) -> Result<Parts> {
                 },
                 turn: k.within("turn", 0.0, -360.0, 360.0)?,
                 skins: k.skins()?,
+                faces: k.faces(),
             })
-        })?,
+        }),
         walls: k.list("walls", |k| {
             let height = k.within("height", 256.0, 1.0, 32_000.0)?;
             Ok(Wall {
@@ -825,16 +1039,19 @@ fn parts(k: &mut Keys<'_>) -> Result<Parts> {
                         return k.wrong("height", "lower than the wall, `sill` included");
                     }
                     Ok(opening)
-                })?,
+                }),
                 skins: k.skins()?,
+                faces: k.faces(),
             })
-        })?,
+        }),
         hulls: k.list("hulls", |k| {
             Ok(Hulk {
                 points: k.points(4, POINTS_MAX)?,
+                flat: k.flag("flat", false)?,
                 skins: k.skins()?,
+                faces: k.faces(),
             })
-        })?,
+        }),
         props: k.list("props", |k| {
             let size = k.vector("size")?;
             if size.is_some_and(|s| s.iter().any(|v| !(8.0..=4096.0).contains(v))) {
@@ -847,32 +1064,70 @@ fn parts(k: &mut Keys<'_>) -> Result<Parts> {
                 size,
                 skin: k.text("texture", "")?,
                 edge: k.text("edge", "")?,
+                faces: k.faces(),
             })
-        })?,
-    })
+        }),
+        rows: k.rows.clone(),
+    }
 }
 
-fn sky(value: &Value) -> Result<Sky> {
-    let mut k = Keys::new("sky".to_owned(), value)?;
-    let sky = Sky {
+fn sky(k: &mut Keys<'_>) -> Result<Sky> {
+    Ok(Sky {
         light: k.color("light", [0.35, 0.4, 0.5])?,
         sun: k.color("sun", [0.0; 3])?,
         angle: k.within("angle", 0.0, -360.0, 360.0)?,
         height: k.within("height", 50.0, 1.0, 90.0)?,
         soft: k.within("soft", 2.0, 0.0, 45.0)?,
-    };
-    k.done()?;
-    Ok(sky)
+    })
+}
+
+fn exit(k: &mut Keys<'_>) -> Result<Exit> {
+    Ok(match k.text("kind", "button")?.as_str() {
+        "button" => Exit::Button {
+            at: k.point("at")?,
+            angle: k.within("angle", 0.0, -360.0, 360.0)?,
+            tag: k.whole("tag", 0)?,
+            label: k.text("label", "")?,
+        },
+        "zone" => {
+            let (min, max) = k.bounds()?;
+            Exit::Zone { min, max }
+        }
+        "tag" => match k.whole("tag", 0)? {
+            0 => return k.wrong("tag", "the number something sends to end the level"),
+            tag => Exit::Tag(tag),
+        },
+        _ => return k.wrong("kind", "button, zone or tag"),
+    })
 }
 
 impl Plan {
-    pub fn from_json(value: &Value) -> Result<Self> {
-        let mut k = Keys::new("plan".to_owned(), value)?;
-        let plan = Self::read(&mut k);
-        k.end(plan)
+    pub fn from_json(value: &Value) -> std::result::Result<Self, String> {
+        let (plan, faults) = Self::open(value);
+        faults.told()?;
+        Ok(plan)
     }
 
-    fn read(k: &mut Keys<'_>) -> Result<Self> {
+    pub(crate) fn open(value: &Value) -> (Self, Faults) {
+        let none = Object::new();
+        let mut k = Keys::new(Place::PLAN, String::new(), value).unwrap_or_else(|faults| Keys {
+            place: Place::PLAN,
+            inner: String::new(),
+            object: &none,
+            known: Vec::new(),
+            faults,
+            rows: Rows::default(),
+        });
+        let plan = Self::read(&mut k);
+        let (_, faults) = k.end(Ok(()));
+        (plan, faults)
+    }
+
+    pub(crate) fn place(&self, list: &'static str, i: usize) -> Place {
+        Place::row(list, self.rows.of(list, i))
+    }
+
+    fn read(k: &mut Keys<'_>) -> Self {
         let skins = k.skins();
         let mut skins = k.or(skins, Skins::default());
         for (name, default) in [
@@ -884,38 +1139,10 @@ impl Plan {
                 default.clone_into(name);
             }
         }
-        let start = k.get("start").ok_or("plan: `start` is missing".to_owned());
-        let start = start.and_then(|value| {
-            let mut s = Keys::new("start".to_owned(), value)?;
-            let start = (s.point("at")?, s.within("angle", 0.0, -360.0, 360.0)?);
-            s.done()?;
-            Ok(start)
+        let start = k.needed("start", |k| {
+            Ok((k.point("at")?, k.within("angle", 0.0, -360.0, 360.0)?))
         });
-        let start = k.or(start, ([0.0; 3], 0.0));
-        let exit = k.get("exit").ok_or("plan: `exit` is missing".to_owned());
-        let exit = exit.and_then(|value| {
-            let mut e = Keys::new("exit".to_owned(), value)?;
-            let exit = match e.text("kind", "button")?.as_str() {
-                "button" => Exit::Button {
-                    at: e.point("at")?,
-                    angle: e.within("angle", 0.0, -360.0, 360.0)?,
-                    tag: e.whole("tag", 0)?,
-                    label: e.text("label", "")?,
-                },
-                "zone" => {
-                    let (min, max) = e.bounds()?;
-                    Exit::Zone { min, max }
-                }
-                "tag" => match e.whole("tag", 0)? {
-                    0 => return e.wrong("tag", "the number something sends to end the level"),
-                    tag => Exit::Tag(tag),
-                },
-                _ => return e.wrong("kind", "button, zone or tag"),
-            };
-            e.done()?;
-            Ok(exit)
-        });
-        let exit = k.or(exit, Exit::Tag(0));
+        let exit = k.needed("exit", exit);
         let scale = k.within("scale", 512.0, 16.0, 8192.0);
         let scales = k.scales();
         let ambient = k.color("ambient", [0.12; 3]);
@@ -923,20 +1150,20 @@ impl Plan {
             128 | 256 | 512 | 1024 | 2048 | 4096 => Ok(n as usize),
             _ => k.wrong("lightmap", "128, 256, 512, 1024, 2048 or 4096"),
         });
-        let sky = k.get("sky").map(sky).transpose();
+        let sky = k.part("sky", sky);
         let sectors = k.flag("sectors", true);
         let draft = k.flag("draft", false);
-        let plan = Self {
+        let mut plan = Self {
             skins,
             scale: k.or(scale, 512.0),
             scales: k.or(scales, BTreeMap::new()),
             ambient: k.or(ambient, [0.12; 3]),
             lightmap: k.or(lightmap, 1024),
-            sky: k.or(sky, None),
+            sky,
             sectors: k.or(sectors, true),
             draft: k.or(draft, false),
-            start,
-            exit,
+            start: start.unwrap_or_default(),
+            exit: exit.unwrap_or(Exit::Tag(0)),
             rooms: k.list("rooms", |k| {
                 Ok(Room {
                     name: k.need_text("name")?,
@@ -946,8 +1173,9 @@ impl Plan {
                         Some(_) => Some(k.within("sky", 0.0, 0.0, 32_000.0)?),
                     },
                     skins: k.skins()?,
+                    faces: k.faces(),
                 })
-            })?,
+            }),
             pictures: k.list("pictures", |k| {
                 let name = k.need_text("name")?;
                 let plain = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_';
@@ -968,13 +1196,14 @@ impl Plan {
                     dark: k.color("dark", [0.16, 0.51, 0.75])?,
                     bright: k.color("bright", [0.78, 0.93, 1.0])?,
                 })
-            })?,
+            }),
             pits: k.list("pits", |k| {
                 Ok(Pit {
                     outline: k.outline()?,
                     skins: k.skins()?,
+                    faces: k.faces(),
                 })
-            })?,
+            }),
             tunnels: k.list("tunnels", |k| {
                 Ok(Tunnel {
                     points: k.points(2, POINTS_MAX)?,
@@ -982,11 +1211,11 @@ impl Plan {
                     height: k.within("height", 256.0, 100.0, 8192.0)?,
                     skins: k.skins()?,
                 })
-            })?,
-            corridors: k.list("corridors", |k| passage(k, Way::Open))?,
-            doors: k.list("doors", |k| passage(k, Way::Door))?,
-            windows: k.list("windows", |k| passage(k, Way::Window))?,
-            parts: parts(k)?,
+            }),
+            corridors: k.list("corridors", |k| passage(k, Way::Open)),
+            doors: k.list("doors", |k| passage(k, Way::Door)),
+            windows: k.list("windows", |k| passage(k, Way::Window)),
+            parts: parts(k),
             trims: k.list("trims", |k| {
                 Ok(Trim {
                     room: k.need_text("room")?,
@@ -995,10 +1224,13 @@ impl Plan {
                     depth: k.within("depth", 12.0, 1.0, 1024.0)?,
                     skins: k.skins()?,
                 })
-            })?,
+            }),
             surfaces: k.list("surfaces", |k| {
-                let (min, max) = k.bounds().map_err(|e| {
-                    format!("{e}. A surface is a box around the face: let it reach a few units past the face on both sides")
+                let (min, max) = k.bounds().map_err(|mut faults| {
+                    for fault in &mut faults.0 {
+                        fault.message += ". A surface is a box around the face: let it reach a few units past the face on both sides";
+                    }
+                    faults
                 })?;
                 Ok(Patch {
                     min,
@@ -1014,7 +1246,7 @@ impl Plan {
                     spec: k.text("spec", "none")?,
                     scale: k.within("scale", 0.0, 16.0, 8192.0)?,
                 })
-            })?,
+            }),
             lights: k.list("lights", |k| {
                 Ok(Light {
                     at: k.point("at")?,
@@ -1025,7 +1257,7 @@ impl Plan {
                     flare: k.within("flare", 0.0, 0.0, 4096.0)?,
                     lamp: k.text("lamp", "")?,
                 })
-            })?,
+            }),
             actors: k.list("actors", |k| {
                 Ok(Actor {
                     kind: k.need_text("kind")?,
@@ -1041,27 +1273,27 @@ impl Plan {
                     skill: k.whole("skill", 255)?,
                     set: k.set()?,
                 })
-            })?,
+            }),
             movers: k.list("movers", |k| {
-                let parts = match k.get("parts") {
+                let made = k.part("parts", |k| Ok(parts(k)));
+                let parts = match made {
+                    Some(parts) => parts,
+                    None if k.has("parts") => return Err(Faults::default()),
                     None => Parts {
                         blocks: vec![Block {
                             outline: k.outline()?,
                             turn: k.within("turn", 0.0, -360.0, 360.0)?,
                             skins: Skins::default(),
+                            faces: Faces::new(),
                         }],
                         ..Parts::default()
                     },
-                    Some(value) => {
-                        let mut inner = Keys::new(format!("{}.parts", k.place), value)?;
-                        let made = parts(&mut inner);
-                        inner.end(made)?
-                    }
                 };
                 Ok(Moving {
                     kind: k.need_text("kind")?,
                     name: k.text("name", "")?,
                     link: k.text("link", "")?,
+                    boxed: !k.has("parts"),
                     parts,
                     pivot: k.vector("pivot")?,
                     angle: k.within("angle", 0.0, -360.0, 360.0)?,
@@ -1078,12 +1310,12 @@ impl Plan {
                             seconds: k.within("seconds", 2.0, 0.05, 600.0)?,
                             wait: k.within("wait", 0.0, 0.0, 600.0)?,
                         })
-                    })?,
+                    }),
                     tag: k.whole("tag", 0)?,
                     sends: k.whole("sends", 0)?,
                     set: k.set()?,
                 })
-            })?,
+            }),
             triggers: k.list("triggers", |k| {
                 let (min, max) = k.bounds()?;
                 Ok(Trigger {
@@ -1094,13 +1326,19 @@ impl Plan {
                     sends: k.whole("sends", 0)?,
                     set: k.set()?,
                 })
-            })?,
+            }),
+            rows: std::mem::take(&mut k.rows),
         };
-        if plan.rooms.is_empty() && k.faults.0.is_empty() {
+        k.notes(NOTES_MAX);
+        if plan.rooms.is_empty() && !plan.rows.lost("rooms") {
             k.faults
-                .0
-                .push("plan: a level needs at least one room".to_owned());
+                .keep::<()>(k.fault("rooms", "a level needs at least one room"));
         }
-        Ok(plan)
+        if plan.pictures.len() > PICTURES_MAX {
+            plan.pictures.truncate(PICTURES_MAX);
+            let expected = format!("a list of at most {PICTURES_MAX} pictures");
+            k.faults.keep::<()>(k.wrong("pictures", &expected));
+        }
+        plan
     }
 }

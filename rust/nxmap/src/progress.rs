@@ -1,4 +1,4 @@
-use crate::check::{Report, Weight, label, pickup};
+use crate::check::{Report, Spot, Weight, label, pickup};
 use crate::field::placed_box;
 use crate::map::{Map, Vec3, Zone};
 use crate::measure::{AMMUNITION, BOX, DIFFICULTIES, enemy_health};
@@ -222,7 +222,7 @@ pub fn progress(map: &Map, walk: &mut Walk, start: usize, report: &mut Report) {
                 "the check finds no way to the generator (xgen) that feeds {}",
                 label(&map.zones[field])
             ),
-            Some(map.zones[field].at),
+            &map.zones[field],
         );
     }
     let state = State::explore(map, walk, start, LEAP, &unsure);
@@ -248,7 +248,6 @@ pub fn progress(map: &Map, walk: &mut Walk, start: usize, report: &mut Report) {
         let Some(&first) = doors.first() else {
             continue;
         };
-        let at = Some(map.zones[first].at);
         let door = label(&map.zones[first]);
         let mut keys = map.zones.iter().filter(|z| z.thing() && z.kind == *item);
         let Some(key) = keys.next() else {
@@ -256,7 +255,7 @@ pub fn progress(map: &Map, walk: &mut Walk, start: usize, report: &mut Report) {
                 weight,
                 "key-missing",
                 format!("{door} needs the {name} key, and the level has none"),
-                at,
+                &map.zones[first],
             );
             continue;
         };
@@ -264,7 +263,7 @@ pub fn progress(map: &Map, walk: &mut Walk, start: usize, report: &mut Report) {
             report.warning(
                 "key-unreached",
                 format!("the check finds no way to the {name} key for {door}"),
-                Some(key.at),
+                key,
             );
         }
         if state.keys[color] || !open.keys[color] {
@@ -279,7 +278,7 @@ pub fn progress(map: &Map, walk: &mut Walk, start: usize, report: &mut Report) {
             } else {
                 format!("the {name} key for {door} lies behind something that stays closed")
             },
-            Some(key.at),
+            key,
         );
     }
 }
@@ -299,7 +298,7 @@ fn exits(map: &Map, walk: &mut Walk, start: usize, state: &State, report: &mut R
                 Some(Need::Power) => "has no tag, and the player reaches neither a generator (xgen) nor a switch linked to it".to_owned(),
                 _ => format!("waits for tag {}", zone.tag),
             };
-            found.push((zone.at, format!("{} {why}", label(zone)), i));
+            found.push((zone, format!("{} {why}", label(zone)), i));
         }
     }
     let alone = found
@@ -316,7 +315,7 @@ fn exits(map: &Map, walk: &mut Walk, start: usize, state: &State, report: &mut R
         } else {
             format!("the player cannot finish: {}", names.join("; "))
         },
-        found.first().map(|f| f.0),
+        found.first().map_or(Spot::from(None), |f| f.0.into()),
     );
 }
 
@@ -356,7 +355,7 @@ fn lifts(map: &Map, walk: &Walk, state: &State, ridden: &BTreeSet<usize>, report
                     zone.tag,
                     label(callers[0])
                 ),
-                Some(zone.at),
+                zone,
             );
         }
         if walk.ridden.contains(&i) || !ridden.contains(&i) {
@@ -377,7 +376,7 @@ fn lifts(map: &Map, walk: &Walk, state: &State, ridden: &BTreeSet<usize>, report
         report.warning(
             "lift-call",
             format!("{} cannot be called: {why}", label(zone)),
-            Some(zone.at),
+            zone,
         );
     }
 }
@@ -443,7 +442,7 @@ fn trips(map: &Map, walk: &mut Walk, start: usize, state: &State, report: &mut R
                     label(zone),
                     zone.tag
                 ),
-                Some(zone.at),
+                zone,
             );
         }
     }
@@ -562,7 +561,7 @@ fn shortage(map: &Map, walk: &Walk, report: &mut Report) {
                 "up to {} the enemies have {health:.0} health on {name}, and what the player finds by then does {damage:.0} damage if every shot hits; the game's own levels give about 1.5 times the health",
                 label(zone)
             ),
-            Some(zone.at),
+            zone,
         );
     }
 }

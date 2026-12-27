@@ -65,6 +65,10 @@ mod own {
         options.custom_flags(NO_FOLLOW)
     }
 
+    pub fn unseen(command: &mut Command) -> &mut Command {
+        command
+    }
+
     pub fn own_group(command: &mut Command) -> &mut Command {
         command.process_group(0)
     }
@@ -97,6 +101,7 @@ mod own {
     const BACKUP_SEMANTICS: u32 = 0x0200_0000;
     const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     const NEW_PROCESS_GROUP: u32 = 0x200;
+    const NO_WINDOW: u32 = 0x0800_0000;
     const SHARING_VIOLATION: i32 = 32;
     const EXTENDED_LIMITS: i32 = 9;
     const LIMIT_PROCESS_MEMORY: u32 = 0x100;
@@ -158,6 +163,10 @@ mod own {
 
     pub fn no_follow(options: &mut OpenOptions) -> &mut OpenOptions {
         options.custom_flags(OPEN_REPARSE_POINT)
+    }
+
+    pub fn unseen(command: &mut Command) -> &mut Command {
+        command.creation_flags(NO_WINDOW)
     }
 
     pub fn own_group(command: &mut Command) -> &mut Command {

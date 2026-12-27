@@ -1,4 +1,5 @@
 use crate::brush::{P, dot as dot64, less};
+use crate::crew::each;
 use crate::face::{Chart, Model};
 use crate::map::Vec3;
 use crate::plan::{Light, Plan};
@@ -6,7 +7,10 @@ use crate::png::Image;
 use crate::shape::{Shape, wide};
 use crate::trace::Scene;
 use crate::vector::{add, cross, dot, scaled, sub};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+pub type Watch<'a> = dyn Fn(f32) -> bool + Sync + 'a;
+pub const STOPPED: &str = "stopped";
 
 const TEXEL_MIN: f32 = 16.0;
 const COARSE: usize = 4;
@@ -17,6 +21,7 @@ const SOFT: usize = 16;
 const SINGLE: f32 = 256.0;
 const DOME: usize = 48;
 const SHAFTS: usize = 512;
+pub const SKY: usize = 12;
 const AWAY: f32 = 60_000.0;
 
 pub struct Baked {
@@ -268,7 +273,7 @@ fn glow(group: &[Spot], first: usize, faint: f32) -> Glow {
     }
 }
 
-fn shafts(sun: &Sun, model: &Model, scene: &Scene) -> Vec<Spot> {
+fn shafts(sun: &Sun, model: &Model, scene: &Scene, most: usize) -> Vec<Spot> {
     let toward = sun.ways[0];
     let panes: Vec<([Vec3; 3], f32)> = model
         .flats
@@ -283,7 +288,7 @@ fn shafts(sun: &Sun, model: &Model, scene: &Scene) -> Vec<Spot> {
         })
         .collect();
     let whole: f32 = panes.iter().map(|p| p.1).sum();
-    let each = (whole / SHAFTS as f32).max(128.0 * 128.0);
+    let each = (whole / most as f32).max(128.0 * 128.0);
     let mut out = Vec::new();
     for ([a, b, c], area) in panes {
         let count = (area / each).ceil().max(1.0) as usize;
@@ -367,9 +372,14 @@ fn settled(rings: &[Ring], at: [f32; 2], slack: f32) -> Option<[f32; 2]> {
     Some(p)
 }
 
-fn shaded(room: &Room<'_>, chart: &Chart, [w, h]: [usize; 2]) -> Vec<[u8; 4]> {
+fn shaded(
+    room: &Room<'_>,
+    chart: &Chart,
+    [w, h]: [usize; 2],
+    go_on: &dyn Fn(usize) -> bool,
+) -> Option<Vec<[u8; 4]>> {
     if !chart.lit {
-        return vec![[255; 4]; w * h];
+        return Some(vec![[255; 4]; w * h]);
     }
     let rings = rings(chart);
     let size = chart.size.map(|v| v as f32);
@@ -388,40 +398,49 @@ fn shaded(room: &Room<'_>, chart: &Chart, [w, h]: [usize; 2]) -> Vec<[u8; 4]> {
     let single = room.plan.draft && size[0].max(size[1]) < SINGLE;
     let wide = (size[0] / (cw - 1) as f32).max(size[1] / (ch - 1) as f32);
     let mut last = vec![usize::MAX; room.glows.len()];
-    let mut coarse: Vec<Option<Vec3>> = (0..if single { 1 } else { cw * ch })
-        .map(|i| {
+    let mut coarse: Vec<Option<Vec3>> = Vec::with_capacity(cw * ch);
+    for i in 0..if single { 1 } else { cw * ch } {
+        if i % cw == 0 && !go_on(0) {
+            return None;
+        }
+        coarse.push(
             place(part(i % cw, cw), part(i / cw, ch), wide * 1.5)
-                .map(|at| room.indirect(at, normal, &mut last))
-        })
-        .collect();
+                .map(|at| room.indirect(at, normal, &mut last)),
+        );
+    }
     coarse.resize(cw * ch, coarse.first().copied().flatten());
     let mut last = vec![usize::MAX; room.lamps.len()];
-    let mut out: Vec<Option<Vec3>> = (0..w * h)
-        .map(|i| {
-            let (s, t) = (part(i % w, w), part(i / w, h));
-            let at = place(s, t, texel * 1.5)?;
-            let mut light = add(room.direct(at, normal, &mut last), room.plan.ambient);
-            let (x, y) = (s * (cw - 1) as f32, t * (ch - 1) as f32);
-            let (cx, cy) = ((x as usize).min(cw - 2), (y as usize).min(ch - 2));
-            let (fx, fy) = (x - cx as f32, y - cy as f32);
-            let (mut sum, mut weight) = ([0.0; 3], 0.0);
-            for (dx, dy, part) in [
-                (0, 0, (1.0 - fx) * (1.0 - fy)),
-                (1, 0, fx * (1.0 - fy)),
-                (0, 1, (1.0 - fx) * fy),
-                (1, 1, fx * fy),
-            ] {
-                if let Some(near) = coarse[(cy + dy) * cw + cx + dx] {
-                    sum = add(sum, scaled(near, part + 1e-4));
-                    weight += part + 1e-4;
-                }
+    let mut texel_at = |i: usize| -> Option<Vec3> {
+        let (s, t) = (part(i % w, w), part(i / w, h));
+        let at = place(s, t, texel * 1.5)?;
+        let mut light = add(room.direct(at, normal, &mut last), room.plan.ambient);
+        let (x, y) = (s * (cw - 1) as f32, t * (ch - 1) as f32);
+        let (cx, cy) = ((x as usize).min(cw - 2), (y as usize).min(ch - 2));
+        let (fx, fy) = (x - cx as f32, y - cy as f32);
+        let (mut sum, mut weight) = ([0.0; 3], 0.0);
+        for (dx, dy, part) in [
+            (0, 0, (1.0 - fx) * (1.0 - fy)),
+            (1, 0, fx * (1.0 - fy)),
+            (0, 1, (1.0 - fx) * fy),
+            (1, 1, fx * fy),
+        ] {
+            if let Some(near) = coarse[(cy + dy) * cw + cx + dx] {
+                sum = add(sum, scaled(near, part + 1e-4));
+                weight += part + 1e-4;
             }
-            if weight > 0.0 {
-                light = add(light, scaled(sum, 1.0 / weight));
-            }
-            Some(light)
-        })
-        .collect();
+        }
+        if weight > 0.0 {
+            light = add(light, scaled(sum, 1.0 / weight));
+        }
+        Some(light)
+    };
+    let mut out: Vec<Option<Vec3>> = Vec::with_capacity(w * h);
+    for i in 0..w * h {
+        if i % w == 0 && !go_on(w) {
+            return None;
+        }
+        out.push(texel_at(i));
+    }
     for _ in 0..2 {
         let before = out.clone();
         for (i, texel) in out.iter_mut().enumerate().filter(|(_, t)| t.is_none()) {
@@ -440,14 +459,13 @@ fn shaded(room: &Room<'_>, chart: &Chart, [w, h]: [usize; 2]) -> Vec<[u8; 4]> {
             }
         }
     }
-    out.into_iter()
-        .map(|light| {
-            let [r, g, b] = light
-                .unwrap_or([0.0; 3])
-                .map(|v| ((EXPOSURE * v).tanh() * 255.0).round() as u8);
-            [r, g, b, 255]
-        })
-        .collect()
+    let texels = out.into_iter().map(|light| {
+        let [r, g, b] = light
+            .unwrap_or([0.0; 3])
+            .map(|v| ((EXPOSURE * v).tanh() * 255.0).round() as u8);
+        [r, g, b, 255]
+    });
+    Some(texels.collect())
 }
 
 fn sun(plan: &Plan) -> Option<Sun> {
@@ -478,8 +496,16 @@ fn sun(plan: &Plan) -> Option<Sun> {
     })
 }
 
-pub fn bake(plan: &Plan, shape: &Shape, model: &Model, scene: &Scene) -> Result<Baked, String> {
+pub fn bake(
+    plan: &Plan,
+    shape: &Shape,
+    model: &Model,
+    scene: &Scene,
+    sky_when_quick: usize,
+    watch: &Watch<'_>,
+) -> Result<Baked, String> {
     let charts = &model.charts;
+    let ways = if plan.draft { sky_when_quick } else { DOME };
     let mut texel = if plan.draft {
         2.0 * TEXEL_MIN
     } else {
@@ -529,6 +555,9 @@ pub fn bake(plan: &Plan, shape: &Shape, model: &Model, scene: &Scene) -> Result<
     let faint = if plan.draft { 0.004 } else { 0.0005 };
     let (mut spots, mut glows) = (Vec::new(), Vec::new());
     for light in &plan.lights {
+        if !watch(0.0) {
+            return Err(STOPPED.to_owned());
+        }
         let first = spots.len();
         spots.extend(bounces(light, scene, if plan.draft { 8 } else { BOUNCES }));
         let mut near = glow(&spots[first..], first, faint);
@@ -537,18 +566,18 @@ pub fn bake(plan: &Plan, shape: &Shape, model: &Model, scene: &Scene) -> Result<
         }
         glows.push(near);
     }
-    if let Some(sun) = sun.as_ref().filter(|_| !plan.draft) {
+    if let Some(sun) = sun.as_ref().filter(|_| ways > 0) {
         let first = spots.len();
-        spots.extend(shafts(sun, model, scene));
+        spots.extend(shafts(sun, model, scene, SHAFTS * ways / DOME));
         glows.push(glow(&spots[first..], first, faint));
     }
     let light = plan.sky.as_ref().map_or([0.0; 3], |s| s.light);
-    let dome = if plan.draft || light == [0.0; 3] || model.looks.iter().all(|l| l.skin != "sky") {
+    let dome = if ways == 0 || light == [0.0; 3] || model.looks.iter().all(|l| l.skin != "sky") {
         Vec::new()
     } else {
-        (0..DOME)
+        (0..ways)
             .map(|i| {
-                let square = (i as f32 + 0.5) / DOME as f32;
+                let square = (i as f32 + 0.5) / ways as f32;
                 let (sin, cos) = (i as f32 * 2.399_963).sin_cos();
                 [
                     square.sqrt() * cos,
@@ -569,37 +598,26 @@ pub fn bake(plan: &Plan, shape: &Shape, model: &Model, scene: &Scene) -> Result<
         dome,
         sky: light,
     };
-    let next = AtomicUsize::new(0);
-    let workers = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2));
-    let aside = crate::ffi::aside();
-    let work = || {
-        if aside {
-            crate::ffi::step_aside();
+    let lit = charts.iter().zip(&sizes).filter(|(c, _)| c.lit);
+    let whole: usize = lit.map(|(_, [w, h])| w * h).sum();
+    let (done, stopped) = (AtomicUsize::new(0), AtomicBool::new(false));
+    let go_on = |texels: usize| {
+        let part = (done.fetch_add(texels, Ordering::Relaxed) + texels) as f32 / whole as f32;
+        if !stopped.load(Ordering::Relaxed) && !watch(part) {
+            stopped.store(true, Ordering::Relaxed);
         }
-        let mut done = Vec::new();
-        loop {
-            let i = next.fetch_add(1, Ordering::Relaxed);
-            let Some(chart) = charts.get(i) else {
-                return done;
-            };
-            done.push((i, shaded(&room, chart, sizes[i])));
-        }
+        !stopped.load(Ordering::Relaxed)
     };
-    let results = std::thread::scope(|scope| {
-        let running: Vec<_> = (1..workers)
-            .map_while(|_| std::thread::Builder::new().spawn_scoped(scope, work).ok())
-            .collect();
-        let own = work();
-        running
-            .into_iter()
-            .map(std::thread::ScopedJoinHandle::join)
-            .chain([Ok(own)])
-            .collect::<Result<Vec<_>, _>>()
+    let results = each(charts.len(), |i| {
+        shaded(&room, &charts[i], sizes[i], &go_on)
     })
     .map_err(|_| "the light calculation stopped".to_owned())?;
+    if stopped.load(Ordering::Relaxed) {
+        return Err(STOPPED.to_owned());
+    }
 
     let mut pixels = vec![[0, 0, 0, 255]; image * image];
-    for (i, texels) in results.into_iter().flatten() {
+    for (i, texels) in results.into_iter().enumerate() {
         let ([x, y], [w, h]) = (places[i], sizes[i]);
         for row in 0..=h {
             for column in 0..=w {

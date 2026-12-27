@@ -2,8 +2,10 @@ use crate::brush::{
     Brush, P, Plane, Points, Stitch, area, cross, dot, less, long, merged, plus, split, times,
     triangles, unit,
 };
+use crate::crew::all;
 use crate::plan::{Plan, Side, Skins};
 use crate::shape::{Shape, Texture, turned, wide};
+use crate::side::Coat;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -21,6 +23,7 @@ pub struct Look {
     pub spec: String,
     pub scale: u32,
     pub object: Object,
+    pub lay: Option<usize>,
 }
 
 impl Look {
@@ -100,7 +103,7 @@ fn without(polys: &mut Vec<Vec<P>>, brush: &Brush, push: P) {
     *polys = left;
 }
 
-fn boundary(shape: &Shape) -> Vec<Raw> {
+fn boundary(plan: &Plan, shape: &Shape) -> Vec<Vec<(P, Vec<P>, Look)>> {
     let airs: Vec<Part<'_>> = shape
         .airs
         .iter()
@@ -113,72 +116,90 @@ fn boundary(shape: &Shape) -> Vec<Raw> {
         .enumerate()
         .flat_map(|(object, m)| m.parts.iter().map(move |brush| Part { brush, object }))
         .collect();
+    all(airs.len() + masses.len(), 16, |i| {
+        let raws = match i.checked_sub(airs.len()) {
+            None => around_air(&airs, &masses, i),
+            Some(i) => around_mass(&airs, &masses, i),
+        };
+        let raws = raws.into_iter().flat_map(|raw| {
+            let normal = raw.normal;
+            let parts = dressed(plan, shape, raw).into_iter();
+            parts.map(move |(poly, look)| (normal, poly, look))
+        });
+        raws.collect()
+    })
+}
+
+fn around_air(airs: &[Part<'_>], masses: &[Part<'_>], i: usize) -> Vec<Raw> {
+    let part = &airs[i];
     let mut out = Vec::new();
-    for (i, part) in airs.iter().enumerate() {
-        for (plane, face) in part.brush.planes.iter().zip(&part.brush.faces) {
-            let (outward, inward) = (plane.normal, times(plane.normal, -1.0));
-            let (min, max) = extent(face);
-            let mut polys = vec![face.clone()];
-            for (j, other) in airs.iter().enumerate() {
-                if i == j || !other.brush.meets(min, max) {
-                    continue;
-                }
-                without(&mut polys, other.brush, outward);
-                if j < i {
-                    without(&mut polys, other.brush, inward);
-                }
+    for (plane, face) in part.brush.planes.iter().zip(&part.brush.faces) {
+        let (outward, inward) = (plane.normal, times(plane.normal, -1.0));
+        let (min, max) = extent(face);
+        let mut polys = vec![face.clone()];
+        for (j, other) in airs.iter().enumerate() {
+            if i == j || !other.brush.meets(min, max) {
+                continue;
             }
-            for mass in masses.iter().filter(|m| m.brush.meets(min, max)) {
-                without(&mut polys, mass.brush, outward);
-                without(&mut polys, mass.brush, inward);
+            without(&mut polys, other.brush, outward);
+            if j < i {
+                without(&mut polys, other.brush, inward);
             }
-            out.extend(polys.into_iter().map(|mut poly| {
-                poly.reverse();
-                Raw {
-                    poly,
-                    normal: inward,
-                    air: part.object,
-                    object: Object::Air(part.object),
-                }
-            }));
         }
+        for mass in masses.iter().filter(|m| m.brush.meets(min, max)) {
+            without(&mut polys, mass.brush, outward);
+            without(&mut polys, mass.brush, inward);
+        }
+        out.extend(polys.into_iter().map(|mut poly| {
+            poly.reverse();
+            Raw {
+                poly,
+                normal: inward,
+                air: part.object,
+                object: Object::Air(part.object),
+            }
+        }));
     }
-    for (i, part) in masses.iter().enumerate() {
-        for (plane, face) in part.brush.planes.iter().zip(&part.brush.faces) {
-            let (outward, inward) = (plane.normal, times(plane.normal, -1.0));
-            let (min, max) = extent(face);
-            let mut polys = vec![face.clone()];
-            for (j, other) in masses.iter().enumerate() {
-                if i == j || !other.brush.meets(min, max) {
-                    continue;
-                }
-                without(&mut polys, other.brush, outward);
-                if j > i {
-                    without(&mut polys, other.brush, inward);
-                }
+    out
+}
+
+fn around_mass(airs: &[Part<'_>], masses: &[Part<'_>], i: usize) -> Vec<Raw> {
+    let part = &masses[i];
+    let mut out = Vec::new();
+    for (plane, face) in part.brush.planes.iter().zip(&part.brush.faces) {
+        let (outward, inward) = (plane.normal, times(plane.normal, -1.0));
+        let (min, max) = extent(face);
+        let mut polys = vec![face.clone()];
+        for (j, other) in masses.iter().enumerate() {
+            if i == j || !other.brush.meets(min, max) {
+                continue;
             }
-            for air in airs.iter().filter(|a| a.brush.meets(min, max)) {
-                let mut left = Vec::new();
-                for poly in polys {
-                    let (inside, rest) = air.brush.carve(poly, outward, 0.0);
-                    if !inside.is_empty() {
-                        out.push(Raw {
-                            poly: inside,
-                            normal: outward,
-                            air: air.object,
-                            object: Object::Mass(part.object),
-                        });
-                    }
-                    left.extend(rest);
-                }
-                polys = left;
+            without(&mut polys, other.brush, outward);
+            if j > i {
+                without(&mut polys, other.brush, inward);
             }
+        }
+        for air in airs.iter().filter(|a| a.brush.meets(min, max)) {
+            let mut left = Vec::new();
+            for poly in polys {
+                let (inside, rest) = air.brush.carve(poly, outward, 0.0);
+                if !inside.is_empty() {
+                    out.push(Raw {
+                        poly: inside,
+                        normal: outward,
+                        air: air.object,
+                        object: Object::Mass(part.object),
+                    });
+                }
+                left.extend(rest);
+            }
+            polys = left;
         }
     }
     out
 }
 
-fn side_of(normal: P) -> Side {
+pub fn side_of(normal: P) -> Side {
     if normal[1] > 0.5 {
         Side::Floor
     } else if normal[1] < -0.5 {
@@ -189,24 +210,75 @@ fn side_of(normal: P) -> Side {
 }
 
 fn dressed(plan: &Plan, shape: &Shape, raw: Raw) -> Vec<(Vec<P>, Look)> {
-    let side = side_of(raw.normal);
-    let of = |s: &Skins| match side {
+    let coats = match raw.object {
+        Object::Air(i) => &shape.airs[i].coats,
+        Object::Mass(i) => &shape.masses[i].coats,
+    };
+    let parts = coats.dressed(raw.poly, raw.normal).into_iter();
+    parts
+        .flat_map(|(poly, lay)| {
+            let coat = lay.map(|i| &coats.list[i]);
+            painted(plan, shape, Raw { poly, ..raw }, lay, coat)
+        })
+        .collect()
+}
+
+pub fn skin(
+    plan: &Plan,
+    shape: &Shape,
+    object: Object,
+    air: Option<usize>,
+    normal: P,
+    coat: Option<&Coat>,
+) -> String {
+    let of = |s: &Skins| match side_of(normal) {
         Side::Floor => s.floor.clone(),
         Side::Ceiling => s.ceiling.clone(),
         _ => s.wall.clone(),
     };
-    let air = &shape.airs[raw.air];
-    let own = match raw.object {
+    let own = match object {
         Object::Air(_) => String::new(),
         Object::Mass(i) => of(&shape.masses[i].skins),
     };
-    let skin = [own, of(&air.skins), of(&plan.skins)]
-        .into_iter()
-        .find(|s| !s.is_empty())
-        .unwrap_or_default();
+    [
+        coat.map(|c| c.skin.clone()).unwrap_or_default(),
+        own,
+        air.map(|i| of(&shape.airs[i].skins)).unwrap_or_default(),
+        of(&plan.skins),
+    ]
+    .into_iter()
+    .find(|s| !s.is_empty())
+    .unwrap_or_default()
+}
+
+pub fn repeat(plan: &Plan, shape: &Shape, object: Object, skin: &str) -> u32 {
+    let small = matches!(object, Object::Mass(i) if shape.masses[i].texture.small);
+    let usual = if small {
+        plan.scale.min(SMALL)
+    } else {
+        plan.scale
+    };
+    plan.scales.get(skin).copied().unwrap_or(usual) as u32
+}
+
+fn painted(
+    plan: &Plan,
+    shape: &Shape,
+    raw: Raw,
+    lay: Option<usize>,
+    coat: Option<&Coat>,
+) -> Vec<(Vec<P>, Look)> {
+    let side = side_of(raw.normal);
+    let air = &shape.airs[raw.air];
+    let skin = skin(plan, shape, raw.object, Some(raw.air), raw.normal, coat);
     let spec = match raw.object {
         Object::Air(_) => "none",
         Object::Mass(i) => shape.masses[i].spec,
+    };
+    let spec = match coat.and_then(|c| c.glows) {
+        Some(true) => "unlit",
+        Some(false) => "none",
+        None => spec,
     };
     let look = Look {
         owner: raw.air,
@@ -214,12 +286,15 @@ fn dressed(plan: &Plan, shape: &Shape, raw: Raw) -> Vec<(Vec<P>, Look)> {
         spec: spec.to_owned(),
         scale: 0,
         object: raw.object,
+        lay: lay.filter(|_| coat.is_some_and(|c| c.print.is_some())),
     };
     let mut out = Vec::new();
     match (air.sky, raw.object) {
         (Some(height), Object::Air(_)) if side != Side::Floor => {
             let sky = Look {
                 skin: "sky".to_owned(),
+                spec: "none".to_owned(),
+                lay: None,
                 ..look.clone()
             };
             if side == Side::Ceiling {
@@ -267,6 +342,9 @@ fn dressed(plan: &Plan, shape: &Shape, raw: Raw) -> Vec<(Vec<P>, Look)> {
                 }
                 changed.spec.clone_from(&patch.spec);
                 changed.scale = patch.scale as u32;
+                if !patch.skin.is_empty() || patch.scale > 0.0 {
+                    changed.lay = None;
+                }
                 next.push((inside, changed));
             }
         }
@@ -274,13 +352,7 @@ fn dressed(plan: &Plan, shape: &Shape, raw: Raw) -> Vec<(Vec<P>, Look)> {
     }
     for (_, look) in &mut out {
         if look.scale == 0 {
-            let small = matches!(look.object, Object::Mass(i) if shape.masses[i].texture.small);
-            let usual = if small {
-                plan.scale.min(SMALL)
-            } else {
-                plan.scale
-            };
-            look.scale = plan.scales.get(&look.skin).copied().unwrap_or(usual) as u32;
+            look.scale = repeat(plan, shape, look.object, &look.skin);
         }
     }
     out
@@ -297,16 +369,13 @@ impl Model {
     pub fn new(plan: &Plan, shape: &Shape) -> Self {
         let mut points = Points::default();
         let mut groups: BTreeMap<(Look, [i64; 4]), Rings> = BTreeMap::new();
-        for raw in boundary(shape) {
-            let normal = raw.normal;
-            for (poly, look) in dressed(plan, shape, raw) {
-                let ring: Vec<usize> = poly.iter().map(|&p| points.id(p)).collect();
-                groups
-                    .entry((look, key(normal, poly[0])))
-                    .or_insert_with(|| (normal, Vec::new()))
-                    .1
-                    .push(ring);
-            }
+        for (normal, poly, look) in boundary(plan, shape).into_iter().flatten() {
+            let ring: Vec<usize> = poly.iter().map(|&p| points.id(p)).collect();
+            groups
+                .entry((look, key(normal, poly[0])))
+                .or_insert_with(|| (normal, Vec::new()))
+                .1
+                .push(ring);
         }
         let points = points.list;
         let mut looks: Vec<Look> = Vec::new();
@@ -338,9 +407,11 @@ impl Model {
             (0..points.len()).filter(|&i| used[i]).collect()
         };
         let stitch = Stitch::new(&points, &used);
-        for flat in &mut flats {
-            let ring = stitch.threaded(&points, &flat.ring);
-            flat.triangles = triangles(&points, &ring);
+        let filled = all(flats.len(), 64, |i| {
+            triangles(&points, &stitch.threaded(&points, &flats[i].ring))
+        });
+        for (flat, filled) in flats.iter_mut().zip(filled) {
+            flat.triangles = filled;
         }
         let mut charts = Vec::new();
         for ((_, _, lit, _), members) in charted {
@@ -423,7 +494,26 @@ fn chart(points: &[P], flats: &[Flat], members: &[usize], lit: bool) -> Chart {
     out
 }
 
+pub fn seen(shape: &Shape, look: &Look, at: P, normal: P) -> [f32; 2] {
+    let scale = f64::from(look.scale);
+    let (texture, coats) = match look.object {
+        Object::Air(n) => (shape.airs[n].texture(), &shape.airs[n].coats),
+        Object::Mass(n) => (shape.masses[n].texture, &shape.masses[n].coats),
+    };
+    let print = look.lay.and_then(|i| coats.list[i].print);
+    print
+        .map_or_else(
+            || uv64(&texture, at, normal, scale),
+            |print| print.uv(at, scale),
+        )
+        .map(|v| v as f32)
+}
+
 pub fn uv(texture: &Texture, at: P, normal: P, scale: f64) -> [f32; 2] {
+    uv64(texture, at, normal, scale).map(|v| v as f32)
+}
+
+pub fn uv64(texture: &Texture, at: P, normal: P, scale: f64) -> [f64; 2] {
     let at = plus(
         turned(less(at, texture.about), -texture.turn),
         texture.about,
@@ -436,7 +526,7 @@ pub fn uv(texture: &Texture, at: P, normal: P, scale: f64) -> [f32; 2] {
         let times = |a: usize, b: usize| (size[a] / size[b]).round().max(1.0);
         if normal[1].abs() > 0.5 {
             let (u, v) = (part[0] * times(0, 2), part[2] * times(2, 0));
-            return [u as f32, v as f32];
+            return [u, v];
         }
         let across = usize::from(normal[2].abs() < normal[0].abs()) * 2;
         let up = if texture.stack { times(1, across) } else { 1.0 };
@@ -447,7 +537,7 @@ pub fn uv(texture: &Texture, at: P, normal: P, scale: f64) -> [f32; 2] {
         } else {
             part[across]
         };
-        return [(u * times) as f32, ((1.0 - part[1]) * up) as f32];
+        return [u * times, (1.0 - part[1]) * up];
     }
     let (u, v) = if normal[1].abs() > 0.5 {
         (at[0], at[2] * normal[1].signum())
@@ -458,5 +548,5 @@ pub fn uv(texture: &Texture, at: P, normal: P, scale: f64) -> [f32; 2] {
             (texture.base - at[1]) / flat,
         )
     };
-    [(u / scale) as f32, (v / scale) as f32]
+    [u / scale, v / scale]
 }

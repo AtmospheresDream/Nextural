@@ -4,16 +4,14 @@ mod client;
 mod docs;
 mod image;
 mod maps;
-mod pilot;
 mod rpc;
 mod run;
-mod system;
 mod textures;
 mod tools;
 mod validate;
-mod watch;
 mod workspace;
 
+use nxrun::{system, watch};
 use run::{Host, Runner};
 use std::env;
 use std::path::PathBuf;
@@ -55,16 +53,10 @@ fn game_folder(given: Option<PathBuf>) -> Result<Option<PathBuf>, String> {
             .find(|d| d.join("Zortch.exe").is_file())
             .map(PathBuf::from)
     };
-    let asked = given.is_some();
     let Some(game) = given.or_else(near) else {
         return Ok(None);
     };
-    if asked && !game.join("Zortch.exe").is_file() {
-        return Err(format!("There is no Zortch.exe in {}.", game.display()));
-    }
-    system::real_path(&game)
-        .map(Some)
-        .map_err(|e| e.to_string())
+    nxrun::games::folder(&game).map(Some)
 }
 
 fn server(options: Options) -> Result<Tools, String> {
@@ -77,10 +69,8 @@ fn server(options: Options) -> Result<Tools, String> {
         work: system::real_path(&work).unwrap_or(work),
         game: game_folder(options.game)?,
     };
-    if let Ok(mods) = workspace.mods()
-        && let Ok(note) = watch::note(&workspace.work, &mods)
-    {
-        watch::recover(&mods, &note);
+    if let Ok(folder) = workspace.folder() {
+        run::recover(&folder);
     }
     Ok(Tools {
         workspace,
@@ -122,9 +112,9 @@ fn start() -> Result<ExitCode, String> {
             Some("--game") => &mut options.game,
             Some("--work") => &mut options.work,
             Some("--check") => &mut options.check,
-            Some("--foehn") => &mut options.host.foehn,
-            Some("--wine") => &mut options.host.wine,
-            Some("--prefix") => &mut options.host.prefix,
+            Some("--foehn") => &mut options.host.program.foehn,
+            Some("--wine") => &mut options.host.program.wine,
+            Some("--prefix") => &mut options.host.program.prefix,
             Some("--loading") => {
                 let n = left.next().and_then(|v| v.to_str()?.parse().ok());
                 options.host.loading = Some(n.ok_or("--loading needs a number of seconds.")?);

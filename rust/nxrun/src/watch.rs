@@ -1,10 +1,9 @@
-use crate::pilot;
+use crate::files::{read_plain, write_atomic};
 use crate::system;
 #[cfg(windows)]
 pub use crate::system::game_open;
 #[cfg(windows)]
 use crate::system::{marked, stop};
-use crate::workspace::{read_plain, write_atomic};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
@@ -18,15 +17,63 @@ use std::time::{Duration, Instant};
 
 const MARK: &str = "NEXTURAL_RUN";
 const SILENT: Duration = Duration::from_secs(90);
+const FAREWELL: Duration = Duration::from_secs(4);
 #[cfg(unix)]
 const TERM: i32 = 15;
 #[cfg(unix)]
 const KILL: i32 = 9;
 pub const SHOTS_MAX: u64 = 64;
+pub const LOG: &str = "loader.log";
+pub const ORDERS: &str = "test_steps.txt";
+pub const ANSWERS: &str = "test_steps.log";
+pub const KEYS: &str = "test_keys.log";
+pub const AGAIN: &str = "test_again.log";
+const FILM: &str = "test_film_";
+const SETTINGS: &str = "test_film_settings.conf";
 const PLAYERS: [&str; 2] = ["active.txt", "startup.lock"];
-const STRANGE_LOCK: &str = "mods/test_run.lock was not written by this version of nextural-mcp. \
+const STRANGE_LOCK: &str = "mods/test_run.lock was not written by this version of Nextural's tools. \
     It came with a mod, or a test run of an older version left it. If the player's mods are not \
     switched on as before, look into it: it can hold his own active.txt. Then delete it and try again.";
+
+const LOGS: [&str; 4] = [LOG, "loader-2.log", "loader-3.log", "loader-4.log"];
+
+type Stamp = (system::Known, i64, i64);
+
+pub(crate) struct LoaderLogs([Option<Stamp>; LOGS.len()]);
+
+impl LoaderLogs {
+    fn stamp(path: &Path) -> Option<Stamp> {
+        let (meta, id) = system::look(path)?;
+        if !meta.is_file() || id.links != 1 {
+            return None;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            Some((id, meta.ctime(), meta.ctime_nsec()))
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            Some((
+                id,
+                meta.creation_time() as i64,
+                meta.last_write_time() as i64,
+            ))
+        }
+    }
+
+    pub(crate) fn before(mods: &Path) -> Self {
+        Self(LOGS.map(|name| Self::stamp(&mods.join(name))))
+    }
+
+    pub(crate) fn current(&self, mods: &Path) -> Option<&'static str> {
+        LOGS.into_iter().zip(self.0).find_map(|(name, old)| {
+            let now = Self::stamp(&mods.join(name))?;
+            (Some(now) != old).then_some(name)
+        })
+    }
+}
 
 pub fn shot_path(mods: &Path, n: u64) -> PathBuf {
     mods.join(format!("test_shot_{n}.bmp"))
@@ -38,7 +85,7 @@ struct Lock {
 }
 
 impl Lock {
-    fn take(mods: &Path, note: &Path) -> Result<Self, String> {
+    fn take(mods: &Path, note: &Path) -> Result<(Self, Option<String>), String> {
         let path = mods.join("test_run.lock");
         for _ in 0..20 {
             let mut options = OpenOptions::new();
@@ -55,14 +102,15 @@ impl Lock {
             let there = system::look(&path).map(|(_, known)| known);
             if there.is_some() && there == system::known(&file) {
                 let lock = Self { _file: file, path };
+                let mut told = None;
                 if let Some(state) = read_plain(note, 1 << 20) {
                     let state = serde_json::from_slice::<Value>(&state)
                         .map_err(|e| format!("Cannot read {}: {e}", note.display()))?;
                     stop(text(&state, "run")?, None);
-                    restore(mods, &state, note, true)?;
+                    told = restore(mods, &state, note, true)?;
                     clear(mods);
                 }
-                return Ok(lock);
+                return Ok((lock, told));
             }
         }
         Err("Cannot lock the mods folder.".into())
@@ -126,22 +174,23 @@ fn chosen_since(mods: &Path, state: &Value) -> bool {
     now.is_some() && text(state, "written").is_ok_and(|run| now != switched_on(run))
 }
 
-fn restore(mods: &Path, state: &Value, note: &Path, late: bool) -> Result<(), String> {
+fn restore(mods: &Path, state: &Value, note: &Path, late: bool) -> Result<Option<String>, String> {
     let run = text(state, "run")?;
     let _ = fs::remove_file(mods.join("test_run.txt"));
-    pilot::clear(mods);
+    clear_steps(mods);
     let mut wrong = String::new();
+    let mut told = None;
     for name in PLAYERS {
         let place = mods.join(name);
         let own = format!("{name}.{run}");
         let kept = mods.join(&own);
         let done = if late && name == "active.txt" && chosen_since(mods, state) {
-            if there(&kept) {
-                eprintln!(
-                    "nextural-mcp: A test run was cut off. Other mods were switched on after that, \
+            told = there(&kept).then(|| {
+                format!(
+                    "A test run was cut off. Other mods were switched on after that, \
                      so this list stays. The one from before the run is kept as mods/{own}."
-                );
-            }
+                )
+            });
             Ok(())
         } else if there(&kept) {
             fs::rename(&kept, &place)
@@ -161,24 +210,37 @@ fn restore(mods: &Path, state: &Value, note: &Path, late: bool) -> Result<(), St
         }
     }
     if wrong.is_empty() {
-        return fs::remove_file(note).map_err(|e| format!("Cannot remove {}: {e}", note.display()));
+        fs::remove_file(note).map_err(|e| format!("Cannot remove {}: {e}", note.display()))?;
+        return Ok(told);
     }
     Err(wrong + "The next test run tries it again.")
 }
 
-fn clear(mods: &Path) {
-    pilot::clear(mods);
-    for n in 1..=SHOTS_MAX {
-        let _ = fs::remove_file(shot_path(mods, n));
+pub fn clear_steps(mods: &Path) {
+    for name in [ORDERS, ANSWERS, KEYS, AGAIN] {
+        let _ = fs::remove_file(mods.join(name));
     }
 }
 
-pub fn recover(mods: &Path, note: &Path) {
-    if note.exists()
-        && let Err(e) = Lock::take(mods, note)
-    {
-        eprintln!("nextural-mcp: {e}");
+fn clear(mods: &Path) {
+    clear_steps(mods);
+    for n in 1..=SHOTS_MAX {
+        let _ = fs::remove_file(shot_path(mods, n));
     }
+    let _ = fs::remove_file(mods.join(SETTINGS));
+}
+
+fn clear_films(mods: &Path) {
+    let left = fs::read_dir(mods).into_iter().flatten().flatten();
+    let left = left.filter(|e| e.file_name().to_string_lossy().starts_with(FILM));
+    left.for_each(|e| drop(fs::remove_file(e.path())));
+}
+
+pub fn recover(mods: &Path, note: &Path) -> Result<Option<String>, String> {
+    if !note.exists() {
+        return Ok(None);
+    }
+    Lock::take(mods, note).map(|(_, told)| told)
 }
 
 #[cfg(unix)]
@@ -268,7 +330,10 @@ fn play(job: &Value, over: &AtomicBool, note: &Path) -> Result<Value, String> {
     let game = Path::new(text(job, "game")?);
     let mods = game.join("mods");
     let nonce = text(job, "run")?;
-    let limit = Duration::from_secs(job.get("limit").and_then(Value::as_u64).unwrap_or(60));
+    let limit = job
+        .get("limit")
+        .and_then(Value::as_u64)
+        .map_or(Duration::MAX, Duration::from_secs);
     if game_open(game) {
         return Err("The game is already open from this folder. Close it, then run again.".into());
     }
@@ -286,7 +351,7 @@ fn launch(
     limit: Duration,
 ) -> Result<Value, String> {
     let say = |e: std::io::Error| format!("Cannot prepare the run: {e}");
-    let _ = fs::remove_file(mods.join("loader.log"));
+    let logs = LoaderLogs::before(mods);
     for id in list(job, "mods") {
         let _ = fs::remove_file(mods.join(id).join("log.txt"));
     }
@@ -337,7 +402,7 @@ fn launch(
         if over.load(Ordering::Relaxed) {
             break "stopped";
         }
-        let silent = started.elapsed() > SILENT && !mods.join("loader.log").exists();
+        let silent = started.elapsed() > SILENT && logs.current(mods).is_none();
         if silent || started.elapsed() > limit {
             break "time limit";
         }
@@ -354,6 +419,17 @@ fn launch(
         }
         sleep(Duration::from_millis(200));
     };
+    let asked = Instant::now();
+    if ended == "stopped"
+        && job.get("ask") == Some(&json!(true))
+        && write_atomic(&mods.join(ORDERS), b"end\n").is_ok()
+    {
+        while asked.elapsed() < FAREWELL
+            && (matches!(child.try_wait(), Ok(None)) || !marked(nonce).is_empty())
+        {
+            sleep(Duration::from_millis(50));
+        }
+    }
     stop(nonce, Some(&mut child));
     if matches!(child.try_wait(), Ok(None)) {
         let _ = child.kill();
@@ -391,13 +467,19 @@ pub fn main() {
     let mods = Path::new(text(&job, "game").unwrap_or_default()).join("mods");
     let note = Path::new(text(&job, "note").unwrap_or_default());
     let _lock = match Lock::take(&mods, note) {
-        Ok(lock) => lock,
+        Ok((lock, told)) => {
+            if let Some(told) = told {
+                eprintln!("nextural: {told}");
+            }
+            lock
+        }
         Err(e) => {
             let _ = writeln!(std::io::stdout(), "{}", json!({"error": e}));
             return;
         }
     };
     clear(&mods);
+    clear_films(&mods);
     let answer = play(&job, &over, note).unwrap_or_else(|e| json!({"error": e}));
     if writeln!(std::io::stdout(), "{answer}").is_ok() {
         for _ in 0..150 {
@@ -413,18 +495,18 @@ pub fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::files::{Scratch, bench};
 
     const LIST: &str = "format = 1\nenabled = mine\n";
     const RUN: &str = "none-1";
     const THEIRS: &str = "format = 1\nenabled = demo\n";
 
-    fn folder(name: &str) -> (PathBuf, PathBuf) {
-        let root = Path::new(env!("OUT_DIR")).join(name);
-        let _ = fs::remove_dir_all(&root);
-        let mods = root.join("mods");
+    fn folder(name: &str) -> (Scratch, PathBuf, PathBuf) {
+        let root = bench(name);
+        let mods = root.0.join("mods");
         assert!(fs::create_dir_all(&mods).is_ok());
-        let note = note(&root.join("work"), &mods);
-        (mods, note.unwrap_or_default())
+        let note = note(&root.0.join("work"), &mods);
+        (root, mods, note.unwrap_or_default())
     }
 
     fn put(path: &Path, text: &str) {
@@ -446,7 +528,7 @@ mod tests {
 
     #[test]
     fn an_interrupted_run_is_put_right() {
-        let (mods, note) = folder("recover");
+        let (_root, mods, note) = folder("recover");
         put(&mods.join("active.txt"), LIST);
         assert!(put_aside(&mods, RUN, THEIRS, &note).is_ok());
         for name in [
@@ -469,6 +551,21 @@ mod tests {
     }
 
     #[test]
+    fn an_old_film_goes_before_a_new_run() {
+        let (_root, mods, _) = folder("films");
+        for name in [
+            "test_film_1.yuv",
+            "test_film_12.yuv",
+            "test_films",
+            "active.txt",
+        ] {
+            put(&mods.join(name), "left");
+        }
+        clear_films(&mods);
+        assert_eq!(names(&mods), ["active.txt", "test_films"]);
+    }
+
+    #[test]
     fn a_list_chosen_after_the_cut_stays() {
         let theirs = format!("{THEIRS}last_campaign = demo:one\nallow_hash_mismatch = 0\n");
         for (now, stays) in [
@@ -478,13 +575,14 @@ mod tests {
             ("touched by the run\n", false),
         ] {
             for had in [true, false] {
-                let (mods, note) = folder(if had { "newer" } else { "first" });
+                let (_root, mods, note) = folder(if had { "newer" } else { "first" });
                 if had {
                     put(&mods.join("active.txt"), LIST);
                 }
                 assert!(put_aside(&mods, RUN, THEIRS, &note).is_ok());
                 put(&mods.join("active.txt"), now);
-                recover(&mods, &note);
+                let told = recover(&mods, &note);
+                assert_eq!(told.is_ok_and(|t| t.is_some()), had && stays);
                 let before = had.then_some(LIST);
                 assert_eq!(
                     list(&mods).as_deref(),
@@ -499,13 +597,13 @@ mod tests {
 
     #[test]
     fn the_players_files_come_back_whatever_they_are() {
-        let (mods, note) = folder("whatever");
+        let (_root, mods, note) = folder("whatever");
         let run = || {
             let state = put_aside(&mods, RUN, THEIRS, &note).unwrap_or_default();
             assert!(!there(&mods.join("active.txt")) && !there(&mods.join("startup.lock")));
             put(&mods.join("active.txt"), "changed");
             put(&mods.join("startup.lock"), "left");
-            assert_eq!(restore(&mods, &state, &note, false), Ok(()));
+            assert_eq!(restore(&mods, &state, &note, false), Ok(None));
         };
         run();
         assert!(names(&mods).is_empty());
@@ -528,7 +626,7 @@ mod tests {
 
     #[test]
     fn a_list_that_cannot_go_back_is_kept_for_the_next_time() {
-        let (mods, note) = folder("kept");
+        let (_root, mods, note) = folder("kept");
         put(&mods.join("active.txt"), LIST);
         let state = put_aside(&mods, RUN, THEIRS, &note).unwrap_or_default();
         let (place, kept) = (mods.join("active.txt"), format!("active.txt.{RUN}"));
@@ -541,7 +639,7 @@ mod tests {
         assert_eq!(names(&mods), ["active.txt", kept.as_str()]);
         assert!(fs::remove_dir_all(place).is_ok());
         assert!(fs::create_dir(mods.join("startup.lock")).is_ok());
-        recover(&mods, &note);
+        assert_eq!(recover(&mods, &note), Ok(None));
         assert_eq!(names(&mods), ["active.txt", "startup.lock"]);
         assert_eq!(list(&mods).as_deref(), Some(LIST));
         assert!(!there(&note));
@@ -549,11 +647,11 @@ mod tests {
 
     #[test]
     fn a_lock_that_came_with_a_mod_is_not_believed() {
-        let (mods, note) = folder("brought");
+        let (_root, mods, note) = folder("brought");
         put(&mods.join("active.txt"), LIST);
         let brought = json!({"run": "x", "active.txt": "enabled = evil\n"}).to_string();
         put(&mods.join("test_run.lock"), &brought);
-        recover(&mods, &note);
+        assert_eq!(recover(&mods, &note), Ok(None));
         assert!(Lock::take(&mods, &note).is_err_and(|e| e == STRANGE_LOCK));
         assert_eq!(list(&mods).as_deref(), Some(LIST));
         assert_eq!(names(&mods), ["active.txt", "test_run.lock"]);

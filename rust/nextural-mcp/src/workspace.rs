@@ -1,124 +1,21 @@
-use crate::system;
 use nxparse::{mods, vfs};
+use nxrun::Folder;
+use nxrun::files::{
+    COPY_FILE_MAX, FILES_MAX, MOD_MAX, Scratch, loader_file, plain_file, prune, read_plain,
+    real_dir, say, unused, walk, write_atomic,
+};
+use nxrun::install;
 use serde_json::{Value, json};
-use std::fs::{self, File, OpenOptions};
-use std::io::{ErrorKind, Read, Write};
+use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 
 pub const FILE_MAX: usize = 8 * 1024 * 1024;
-const FILES_MAX: usize = 10_000;
-const MOD_MAX: u64 = 1024 * 1024 * 1024;
-const COPY_FILE_MAX: u64 = 128 * 1024 * 1024;
 const MODS_MAX: usize = 256;
-const LOADER_FILES: [&str; 3] = ["save", "store.dat", "log.txt"];
 
 pub struct Workspace {
     pub work: PathBuf,
     pub game: Option<PathBuf>,
-}
-
-fn say(what: &str, path: &str, e: &std::io::Error) -> String {
-    format!("{what} {path}: {e}")
-}
-
-fn loader_file(name: &str) -> bool {
-    LOADER_FILES.contains(&name.split('/').next().unwrap_or_default())
-}
-
-fn real_dir(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
-}
-
-fn seen(path: &Path) -> Option<(fs::Metadata, system::Known)> {
-    system::look(path).filter(|(meta, known)| meta.is_file() && known.links == 1)
-}
-
-pub fn plain_file(path: &Path) -> Option<fs::Metadata> {
-    seen(path).map(|(meta, _)| meta)
-}
-
-pub fn read_plain(path: &Path, max: u64) -> Option<Vec<u8>> {
-    let (_, seen) = seen(path)?;
-    let file = File::open(path).ok()?;
-    if system::known(&file)? != seen || file.metadata().ok()?.len() > max {
-        return None;
-    }
-    let mut data = Vec::new();
-    file.take(max).read_to_end(&mut data).ok()?;
-    Some(data)
-}
-
-fn unused() -> String {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    format!(
-        ".nextural-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    )
-}
-
-pub struct Scratch(pub PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let parent = path.parent().ok_or(ErrorKind::InvalidInput)?;
-    let temp = parent.join(unused());
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp)?;
-    let done = file.write_all(data).and_then(|()| fs::rename(&temp, path));
-    if done.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    done
-}
-
-fn walk(
-    dir: &Path,
-    prefix: &str,
-    depth: usize,
-    found: &mut Vec<(String, u64)>,
-) -> Result<(), String> {
-    if depth > 16 {
-        return Err(format!("{prefix}: folders are too deep"));
-    }
-    let entries = fs::read_dir(dir).map_err(|e| say("Cannot read", prefix, &e))?;
-    for entry in entries {
-        let entry = entry.map_err(|e| say("Cannot read", prefix, &e))?;
-        let name = entry.file_name();
-        let name = name
-            .to_str()
-            .ok_or_else(|| format!("{prefix}: a file name is not valid text"))?;
-        let path = format!("{prefix}{name}");
-        let meta = fs::symlink_metadata(entry.path()).map_err(|e| say("Cannot read", &path, &e))?;
-        if meta.is_dir() {
-            walk(&entry.path(), &format!("{path}/"), depth + 1, found)?;
-        } else if plain_file(&entry.path()).is_some() {
-            found.push((path, meta.len()));
-        } else {
-            return Err(format!("{path}: links and special files are not allowed"));
-        }
-        if found.len() > FILES_MAX {
-            return Err(format!("More than {FILES_MAX} files"));
-        }
-    }
-    Ok(())
-}
-
-fn prune(dir: &Path) {
-    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-        if real_dir(&entry.path()) {
-            prune(&entry.path());
-            let _ = fs::remove_dir(entry.path());
-        }
-    }
 }
 
 pub struct NewMod<'a> {
@@ -142,6 +39,10 @@ impl Workspace {
         } else {
             Err("The game has no mods folder. Install Nextural first, its installer makes the folder.".into())
         }
+    }
+
+    pub fn folder(&self) -> Result<Folder, String> {
+        Folder::open(self.game()?, &self.work)
     }
 
     pub fn dir(&self, id: &str) -> Result<PathBuf, String> {
@@ -316,50 +217,7 @@ impl Workspace {
     }
 
     pub fn install(&self, id: &str) -> Result<PathBuf, String> {
-        let from = self.dir(id)?;
-        let mods = self.mods()?;
-        let target = mods.join(id);
-        let ours = self.work.join(".installed").join(id);
-        let mark = mods.display().to_string();
-        if fs::symlink_metadata(&target).is_ok()
-            && (!real_dir(&target) || read_plain(&ours, 4096).as_deref() != Some(mark.as_bytes()))
-        {
-            return Err(format!(
-                "The game's mods folder already has a mod called {id} that this server did not install. It was left alone. Give your mod another id."
-            ));
-        }
-        let files = self.files(id)?;
-        if files.iter().map(|f| f.1).sum::<u64>() > MOD_MAX {
-            return Err("The mod is larger than 1 GiB.".into());
-        }
-        for (name, _) in files.iter().filter(|f| !loader_file(&f.0)) {
-            vfs::mod_file(id, name).map_err(|why| format!("{name}: {why}"))?;
-        }
-        ours.parent()
-            .map_or(Ok(()), fs::create_dir_all)
-            .and_then(|()| write_atomic(&ours, mark.as_bytes()))
-            .map_err(|e| say("Cannot write", "the install record", &e))?;
-        let mut stale = Vec::new();
-        if real_dir(&target) {
-            walk(&target, "", 0, &mut stale)?;
-        }
-        for (name, _) in stale {
-            if !loader_file(&name) && !files.iter().any(|f| f.0 == name) {
-                fs::remove_file(target.join(&name))
-                    .map_err(|e| say("Cannot replace", &name, &e))?;
-            }
-        }
-        prune(&target);
-        for (name, _) in files.iter().filter(|f| !loader_file(&f.0)) {
-            let data = read_plain(&from.join(name), COPY_FILE_MAX)
-                .ok_or_else(|| format!("{name}: cannot be read, or larger than 128 MiB"))?;
-            let at = target.join(name);
-            at.parent()
-                .map_or(Ok(()), fs::create_dir_all)
-                .and_then(|()| write_atomic(&at, &data))
-                .map_err(|e| say("Cannot copy", name, &e))?;
-        }
-        Ok(target)
+        install::install(&self.dir(id)?, id, &self.mods()?, &self.work, None)
     }
 
     pub fn delete(&self, id: &str, path: &str) -> Result<Vec<String>, String> {
@@ -388,7 +246,7 @@ impl Workspace {
         }
         let mods = self.mods()?;
         let target = mods.join(id);
-        let ours = self.work.join(".installed").join(id);
+        let ours = install::record(&self.work, id);
         let known = read_plain(&ours, 4096);
         let there = fs::symlink_metadata(&target).is_ok();
         if there && known.as_deref() != Some(mods.display().to_string().as_bytes()) {

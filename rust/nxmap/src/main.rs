@@ -1,7 +1,8 @@
 use nxmap::endless::floor_files;
 use nxmap::{
-    Plan, Weight, check, check_textures, describe, guide_faults, measure, measure_stock, read_map,
-    stock_maps, stock_shades, stock_textures, table, write_guide, write_map,
+    Plan, Problem, Weight, check, check_textures, describe, geometry, guide_faults, measure,
+    measure_stock, read_map, stock_maps, stock_shades, stock_textures, table, write_guide,
+    write_map,
 };
 use serde_json::{Value, json};
 use std::io::Read;
@@ -58,7 +59,9 @@ fn run(args: &[&str]) -> Result<(String, bool), String> {
                 .map_err(|e| format!("{plan}: {e}"))?;
             let value = serde_json::from_str(&text).map_err(|e| format!("{plan}: {e}"))?;
             let files = write_map(&Plan::from_json(&value)?, Path::new(out))?;
-            json!({"files": files})
+            let problems = geometry(&value).problems;
+            let problems: Vec<Value> = problems.iter().map(Problem::to_json).collect();
+            json!({"files": files, "problems": problems})
         }
         ["floor", seed, floor, out] => {
             let number = |text: &str| text.parse::<u32>().map_err(|e| format!("{text}: {e}"));

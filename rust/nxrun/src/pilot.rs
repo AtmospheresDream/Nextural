@@ -1,20 +1,24 @@
-use crate::maps::PLAN;
-use crate::workspace::{FILE_MAX, read_plain, write_atomic};
+pub mod quick;
+
+use crate::files::{read_plain, write_atomic};
+use crate::watch::{AGAIN, ANSWERS, KEYS, ORDERS};
 use nxmap::plan::Room;
 use nxmap::{By, Hop, Map, Need, Plan, Routes, Vec3, Zone, feeders, senders};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 pub const PICTURES_MAX: usize = 24;
 const TAKEN_MAX: usize = 60;
+const LIGHT: &str = "from 100";
+const SILENT: [&str; 4] = ["keep", "fast", "keys ", "hold"];
+const PLAN: &str = "plan.txt";
+const PLAN_MAX: u64 = 8 << 20;
 pub const STEPS_MAX: usize = 100;
-pub const ORDERS: &str = "test_steps.txt";
-pub const ANSWERS: &str = "test_steps.log";
 const ANSWERS_MAX: u64 = 16 << 20;
 const PLACE_MAX: f32 = 100_000.0;
 const DEEP: usize = 12;
@@ -84,8 +88,8 @@ const LOADED: [Option<usize>; 8] = [
 pub static WALKING: AtomicBool = AtomicBool::new(false);
 pub static OVER: AtomicBool = AtomicBool::new(false);
 
-#[derive(Clone, Default)]
-struct Seen {
+#[derive(Clone, Debug, Default)]
+pub struct Seen {
     how: String,
     point: usize,
     at: Vec3,
@@ -174,8 +178,9 @@ fn stuck<T>(why: String) -> Done<T> {
     Err(Trouble::Stuck(why))
 }
 
-struct Game {
+pub struct Game {
     mods: PathBuf,
+    ended: Arc<AtomicBool>,
     route: u64,
     read: usize,
     until: Instant,
@@ -185,9 +190,27 @@ struct Game {
     old: bool,
     version: u32,
     done: usize,
+    times: Vec<f32>,
 }
 
 impl Game {
+    pub fn new(mods: &Path, route: u64, time: Duration, ended: Arc<AtomicBool>) -> Self {
+        Self {
+            mods: mods.to_owned(),
+            ended,
+            route,
+            read: 0,
+            until: Instant::now() + time,
+            begun: Instant::now(),
+            play: time,
+            now: Seen::default(),
+            old: false,
+            version: 0,
+            done: 0,
+            times: Vec::new(),
+        }
+    }
+
     fn new_lines(&mut self) -> Vec<String> {
         let data = read_plain(&self.mods.join(ANSWERS), ANSWERS_MAX).unwrap_or_default();
         let fresh = data.get(self.read..).unwrap_or_default();
@@ -199,8 +222,24 @@ impl Game {
             .collect()
     }
 
+    pub fn again(&mut self, keys: &str, fast: bool) -> Option<Seen> {
+        self.ready().ok()?;
+        write_atomic(&self.mods.join(AGAIN), keys.as_bytes()).ok()?;
+        let fast = format!("fast {}", u8::from(fast));
+        let lines = ["keep 200", "hold 1", &fast, "keys 1", LIGHT, "again"].map(String::from);
+        let _ = self.act(&lines);
+        Some(self.now.clone())
+    }
+
+    fn keys(&self) -> String {
+        let data = read_plain(&self.mods.join(KEYS), ANSWERS_MAX).unwrap_or_default();
+        String::from_utf8_lossy(&data).into_owned()
+    }
+
     fn over(&self) -> bool {
-        OVER.load(Ordering::Relaxed) || Instant::now() > self.until
+        OVER.load(Ordering::Relaxed)
+            || self.ended.load(Ordering::Relaxed)
+            || Instant::now() > self.until
     }
 
     fn ready(&mut self) -> Done<()> {
@@ -232,14 +271,19 @@ impl Game {
             return Ok(Ok(()));
         }
         self.done = 0;
+        self.times.clear();
         self.send(&(lines.join("\n") + "\n"))?;
-        let wanted = lines.iter().filter(|l| !l.starts_with("keep")).count();
+        let wanted = lines
+            .iter()
+            .filter(|l| !SILENT.iter().any(|s| l.starts_with(s)))
+            .count();
         loop {
             for line in self.new_lines() {
                 let Some(now) = seen(&line) else {
                     continue;
                 };
                 let good = now.how == "done";
+                self.times.push(now.time - self.now.time);
                 self.now = now;
                 if self.now.ended {
                     return Ok(Ok(()));
@@ -584,7 +628,7 @@ impl<'a> Pilot<'a> {
                     orders.push(order(format!("fire {BREAKING} {}", spot(part)), i));
                     orders.push(order("wait 240 still".to_owned(), i));
                 }
-                By::Ladder => {
+                By::Ladder | By::Shaft(_) => {
                     close(&mut going, &mut orders, low);
                     orders.push(order(format!("climb {}", spot(to.at)), i));
                 }
@@ -1757,25 +1801,17 @@ fn spread(all: usize, most: usize) -> Vec<usize> {
 
 fn planned(job: &Value) -> Option<Vec<Room>> {
     let folder = Path::new(job.get("map")?.as_str()?);
-    let plan = serde_json::from_slice(&read_plain(&folder.join(PLAN), FILE_MAX as u64)?).ok()?;
+    let plan = serde_json::from_slice(&read_plain(&folder.join(PLAN), PLAN_MAX)?).ok()?;
     Some(Plan::from_json(&plan).ok()?.rooms)
 }
 
 pub fn job(job: &Value, map: &Map) -> Result<Value, String> {
     let number = |name: &str| job.get(name).and_then(Value::as_u64);
     let mods = job.get("mods").and_then(Value::as_str).ok_or("no folder")?;
-    let game = Game {
-        mods: Path::new(mods).to_owned(),
-        route: number("route").unwrap_or_default(),
-        read: 0,
-        until: Instant::now() + Duration::from_secs(number("seconds").unwrap_or(60)),
-        begun: Instant::now(),
-        play: Duration::from_secs(number("play").unwrap_or(60)),
-        now: Seen::default(),
-        old: false,
-        version: 0,
-        done: 0,
-    };
+    let seconds = |name: &str| Duration::from_secs(number(name).unwrap_or(60));
+    let route = number("route").unwrap_or_default();
+    let mut game = Game::new(Path::new(mods), route, seconds("seconds"), Arc::default());
+    game.play = seconds("play");
     let skill = number("skill").unwrap_or(2).min(7) as u32;
     let mut pilot = Pilot::new(map, game, skill);
     pilot.rooms = planned(job).unwrap_or_default();
@@ -1788,12 +1824,6 @@ pub fn job(job: &Value, map: &Map) -> Result<Value, String> {
         Some(steps) => pilot.steps(steps),
         None => pilot.walk_through(),
     })
-}
-
-pub fn clear(mods: &Path) {
-    for name in [ORDERS, ANSWERS] {
-        let _ = fs::remove_file(mods.join(name));
-    }
 }
 
 #[cfg(test)]

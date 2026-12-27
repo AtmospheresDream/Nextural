@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use nxmap::{Image, Plan, check, measure, read_map, write_map};
+use serde_json::json;
 use std::collections::BTreeMap;
 use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -238,4 +239,39 @@ fn hunt(worker: u64, seed: u64, end: Instant) -> (usize, Vec<String>) {
         }
     }
     (count, faults)
+}
+
+#[test]
+fn a_plan_with_thousands_of_pictures_is_refused_before_they_are_painted() {
+    let row = json!({"name": "wet", "kind": "fall"});
+    let plan = json!({"pictures": vec![row; 4000]});
+    assert_eq!(nxmap::painted(&plan).len(), 64);
+    let found = nxmap::geometry(&plan).problems;
+    assert!(
+        found
+            .iter()
+            .any(|p| p.message.contains("at most 64 pictures"))
+    );
+}
+
+#[test]
+fn a_long_list_of_names_is_read_once_for_all_scripts() {
+    let row = |i: usize| {
+        format!(
+            "[\"Gate {i}\"] = {{ kind = \"xPathDest\", tag = {} }},\n",
+            i + 1
+        )
+    };
+    let names: String = (0..40_000).map(row).collect();
+    let script = format!(
+        "map.thing(\"Gate 7\"):open()\n{}",
+        "-- words \"and\" more\n".repeat(50_000)
+    );
+    let all = [
+        ("scripts/names/a.luau", &*names),
+        ("scripts/a.luau", &*script),
+    ];
+    let since = std::time::Instant::now();
+    assert_eq!(nxmap::told_in(&all, "a"), [8].into());
+    assert!(since.elapsed().as_millis() < 500);
 }

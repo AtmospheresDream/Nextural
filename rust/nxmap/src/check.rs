@@ -1,10 +1,11 @@
 use crate::field::{Field, length, placed_box};
 use crate::map::{Fault, LIGHTMAPS, MOVER_DATA, MOVER_PATHS, Map, Vec3, Zone};
+use crate::place::Place;
 use crate::progress::{finishes, progress};
 use crate::vector::{add, sub};
 use crate::walk::{BODY, CROUCH, RADIUS, STAND, Walk};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const SURFACES_MAX: usize = 8_191;
 pub const ZONES_MAX: usize = 4_095;
@@ -27,16 +28,43 @@ pub struct Problem {
     pub code: &'static str,
     pub message: String,
     pub at: Option<Vec3>,
+    pub place: Option<Place>,
+    pub key: String,
 }
 
 impl Problem {
     pub fn to_json(&self) -> Value {
-        json!({
+        let mut out = json!({
             "weight": if self.weight == Weight::Error { "error" } else { "warning" },
             "code": self.code,
             "message": self.message,
             "at": self.at,
-        })
+        });
+        if let Some(place) = self.place {
+            out["place"] = json!(place.to_string());
+            out["key"] = json!(self.key);
+        }
+        out
+    }
+}
+
+pub struct Spot {
+    at: Option<Vec3>,
+    place: Option<Place>,
+}
+
+impl From<Option<Vec3>> for Spot {
+    fn from(at: Option<Vec3>) -> Self {
+        Self { at, place: None }
+    }
+}
+
+impl From<&Zone> for Spot {
+    fn from(zone: &Zone) -> Self {
+        Self {
+            at: Some(zone.at),
+            place: zone.place,
+        }
     }
 }
 
@@ -47,39 +75,60 @@ pub struct Report {
 }
 
 impl Report {
-    pub fn add(&mut self, weight: Weight, code: &'static str, message: String, at: Option<Vec3>) {
-        let same = self.problems.iter().filter(|p| p.code == code).count();
-        if same < REPEATS {
-            self.problems.push(Problem {
-                weight,
-                code,
-                message,
-                at,
-            });
-        }
+    pub fn add(
+        &mut self,
+        weight: Weight,
+        code: &'static str,
+        message: String,
+        spot: impl Into<Spot>,
+    ) {
+        let Spot { at, place } = spot.into();
+        self.problems.push(Problem {
+            weight,
+            code,
+            message,
+            at,
+            place,
+            key: String::new(),
+        });
     }
 
-    pub fn error(&mut self, code: &'static str, message: String, at: Option<Vec3>) {
-        self.add(Weight::Error, code, message, at);
+    pub fn error(&mut self, code: &'static str, message: String, spot: impl Into<Spot>) {
+        self.add(Weight::Error, code, message, spot);
     }
 
-    pub fn warning(&mut self, code: &'static str, message: String, at: Option<Vec3>) {
-        self.add(Weight::Warning, code, message, at);
+    pub fn warning(&mut self, code: &'static str, message: String, spot: impl Into<Spot>) {
+        self.add(Weight::Warning, code, message, spot);
     }
 }
 
+fn first_few(mut problems: Vec<Problem>) -> Vec<Problem> {
+    let mut told: BTreeMap<&str, usize> = BTreeMap::new();
+    problems.retain(|p| {
+        let count = told.entry(p.code).or_default();
+        *count += 1;
+        *count <= REPEATS
+    });
+    problems.sort_by_key(|p| p.weight);
+    problems
+}
+
 pub fn check(map: &Map) -> Vec<Problem> {
+    first_few(check_all(map))
+}
+
+pub fn check_all(map: &Map) -> Vec<Problem> {
     let mut report = Report::default();
     files(map, &mut report);
     limits(map, &mut report);
     surfaces(map, &mut report);
     tags(map, &mut report);
     idle(map, &mut report);
+    report.problems.extend(kinds(&map.zones));
     movers(map, &Field::new(map), &mut report);
     if !map.surfaces.is_empty() && !map.mesh.triangles.is_empty() {
         play(map, &mut report);
     }
-    report.problems.sort_by_key(|p| p.weight);
     report.problems
 }
 
@@ -102,24 +151,28 @@ pub fn check_finish(map: &Map) -> Result<(), String> {
 
 pub fn check_textures(map: &Map, stock: &[String]) -> Vec<Problem> {
     let mut report = Report::default();
+    for skin in unknown_textures(map, stock) {
+        report.error("texture", no_texture(skin), None);
+    }
+    first_few(report.problems)
+}
+
+pub fn no_texture(skin: &str) -> String {
+    format!("no texture called {skin}: not in the game and no {skin}.png in the level")
+}
+
+pub fn unknown_textures<'a>(map: &'a Map, stock: &[String]) -> Vec<&'a str> {
     let mut skins: BTreeSet<&str> = map.surfaces.iter().map(|s| s.skin.as_str()).collect();
     skins.extend(map.zones_of("mover").map(|z| z.skin.as_str()));
     skins.extend(map.mover_skins.values().flatten().map(String::as_str));
-    for skin in skins {
+    let known = |skin: &str| {
         let own = format!("{skin}.png");
-        let known = skin.is_empty()
+        skin.is_empty()
             || matches!(skin, "none" | "sky")
             || stock.iter().any(|s| s.eq_ignore_ascii_case(skin))
-            || map.files.keys().any(|f| f.eq_ignore_ascii_case(&own));
-        if !known {
-            report.error(
-                "texture",
-                format!("no texture called {skin}: not in the game and no {own} in the level"),
-                None,
-            );
-        }
-    }
-    report.problems
+            || map.files.keys().any(|f| f.eq_ignore_ascii_case(&own))
+    };
+    skins.into_iter().filter(|skin| !known(skin)).collect()
 }
 
 fn files(map: &Map, report: &mut Report) {
@@ -210,7 +263,10 @@ fn surfaces(map: &Map, report: &mut Report) {
 }
 
 pub fn label(zone: &Zone) -> String {
-    format!("{} ({} {})", zone.name, zone.spec, zone.kind)
+    match zone.place {
+        Some(place) => format!("{place} ({} {})", zone.spec, zone.kind),
+        None => format!("{} ({} {})", zone.name, zone.spec, zone.kind),
+    }
 }
 
 fn tags(map: &Map, report: &mut Report) {
@@ -225,7 +281,7 @@ fn tags(map: &Map, report: &mut Report) {
                     label(zone),
                     zone.sends
                 ),
-                Some(zone.at),
+                zone,
             );
         }
     }
@@ -237,7 +293,7 @@ fn tags(map: &Map, report: &mut Report) {
                     "{} has no dtag, so it opens every door near it, even a locked one. Give it the dtag {UNHEARD}, which nothing hears",
                     label(zone)
                 ),
-                Some(zone.at),
+                zone,
             );
         }
     }
@@ -255,7 +311,7 @@ fn tags(map: &Map, report: &mut Report) {
                 label(zone),
                 zone.tag
             ),
-            Some(zone.at),
+            zone,
         );
     }
     let mut seen = BTreeSet::new();
@@ -268,7 +324,7 @@ fn tags(map: &Map, report: &mut Report) {
                     label(zone),
                     zone.link
                 ),
-                Some(zone.at),
+                zone,
             );
         }
         seen.insert(zone.name.as_str());
@@ -301,10 +357,103 @@ fn idle(map: &Map, report: &mut Report) {
             report.warning(
                 "does-nothing",
                 format!("{} does nothing in the game: {what}", label(zone)),
-                Some(zone.at),
+                zone,
             );
         }
     }
+}
+
+const KINDS: [(&str, &str); 6] = [
+    ("actdeco", "cadaver plant"),
+    (
+        "actor",
+        "activator alerttrig ambient ammo_bloop ammo_box ammo_flame ammo_grenade ammo_grenade3 \
+          ammo_grenadebox ammo_mach ammo_pistol ammo_remote ammo_shell ammo_shell3 ammo_snipe \
+          ammo_tripmine armor_high armor_low armor_med armorbonus ball basketball beachball \
+          beast_bat beast_bigeye beast_biginsect beast_bloop beast_brainprime beast_brainsucker \
+          beast_brainsuckerboss beast_brainsuckinv beast_brute beast_ceilturret beast_creep \
+          beast_creepboss beast_creepsmall beast_deepmine beast_dino beast_dinoblue \
+          beast_dinoshade beast_dinosmall beast_fembrute beast_femflame beast_femhoming \
+          beast_feminvis beast_femlaunch beast_femmach beast_femrocket beast_femshot beast_fishy \
+          beast_flamebot beast_flamebrute beast_floater beast_frogboss beast_globule \
+          beast_greenbrute beast_gunbot beast_hollow beast_hunter beast_insect beast_invader \
+          beast_jelly beast_jumpbrute beast_jumpbruteflame beast_jumpbruteinvis \
+          beast_jumpbrutelaunch beast_jumpbrutemach beast_jumpbruteshot beast_largebloop \
+          beast_launchbot beast_launchbrute beast_lizard beast_lizardred beast_minibloop \
+          beast_minibrute beast_monsthand beast_monsthandleft beast_orbbot beast_plasmbot \
+          beast_rocketbot beast_rocketslug beast_rocketslug_small beast_sawbot beast_shotbrute \
+          beast_skull beast_smalleye beast_spiderclimb beast_splaser beast_turret beast_unclimb \
+          beast_undead beast_wasp beast_waspbrute beast_waspnest beast_waterbeast beast_zombiecow \
+          bouldx brainjar bubblegen candy coil conturret crate crategen craw decocam decodrill \
+          dissmoke emptycrate endcam exitbutton exitmap explobarrel explocrate fakeflare \
+          fakestart firebarrel firegen fish flagcounter flare food_burger food_sixpack food_soda \
+          fountain fountsmoke gun_bloop gun_flame gun_launcher gun_pistol gun_railgun gun_remote \
+          gun_shotgun gun_subgun gun_tool hardcrate heavyball hollowgen icecube item_outofexplo \
+          jumpblob jumpexplo jumpnode jumpnode_autolink laser lensflare liftcall liftcon \
+          lightning makebeast marker metronode molecule moveamb movesub numpad officechair oil \
+          powerup_bucket powerup_damage powerup_sphere ptest qmark randen remact reset_item \
+          reset_nogun reset_nogun_debug sbtn seccam setbgm smallglass smallpalm smokegen snowman \
+          soccerball sparker spec_darkfog spec_sun start start_onfloor statue switch_1 switch_3 \
+          switch_6 switch_7 switch_8 talkscript tallpalm targetball timed_trig toastcounter \
+          toastcounter_silent toggle torchfire torchfirebig trashbag trashcrate trigball \
+          trigcounter trigcounter_silent trigcrate trigexplo triggib trigquake trigsmoke \
+          trigsound trigsoundrep tripmine wallcrack waterfall wgen xgen",
+    ),
+    (
+        "item",
+        "item_armor item_bluekey item_boot item_burger item_chocbar item_greenkey item_healthkit \
+          item_heart item_nightvision item_redkey item_scuba item_sixpack item_soda item_vest",
+    ),
+    (
+        "mover",
+        "addmover airplank altmetro blendmover boxmover burger camview chromemover closedoor \
+          conveyor deco decorock decotri decowood destpathvator destpathvator_stand \
+          destpathvator_trig drill energydoor energydoor_hidden explowall fakemover fastdoor \
+          glass grind harddeco harddeco_add harddeco_blend harddeco_fade hardglass jumppad \
+          keepdoor keydoor_blue keydoor_green keydoor_red ladmov makevator maskdeco maskmover \
+          metro pathbutton pathvator pathvator_backforth pathvator_deco pathvator_frame \
+          pathvator_noloop pathvator_onframe pathvator_onsleep pathvator_togg pathvator_use \
+          pathvator_useonce plantmover rocketmover rotate rotdoor subcar swingdoor telemonst \
+          teleplay teleplay_silent teleport teleport_silent toggdeco trigdoor trigdoorstay \
+          usedoor usedooronce usedoorstay usemover vator vator_backforth waterplank wooddoor",
+    ),
+    (
+        "sharedeco",
+        "barstool dmonitor extingusher ladder minicomp moviecam officebin post roadblock \
+          skulltorch standtorch toilet trashcan vending vending2 vending3 vending_ammo vent \
+          ventice ventrust",
+    ),
+    (
+        "zone",
+        "alertmonst ambientlight ambientsound antilight antiwater atrig atrig_multi balltrigger \
+          caustics continue creepcounter doorhack exitzone flatwater fogwater ladder lava \
+          lowammozone makething mirrorzone nograv nosoundzone nuke quakefx rain reactor redalert \
+          removeall secret smokebox telezone telezone_monst telezone_monst_silent telezone_player \
+          telezone_player_silent telezone_silent topfogwater topwater trig trig_multi vis water \
+          zone zonedebris zoneexplo",
+    ),
+];
+
+pub fn kinds<'a>(zones: impl IntoIterator<Item = &'a Zone>) -> Vec<Problem> {
+    let mut report = Report::default();
+    for zone in zones {
+        let known = KINDS.iter().find(|k| k.0 == zone.spec);
+        if known.is_none_or(|k| k.1.split(' ').any(|kind| kind == zone.kind)) {
+            continue;
+        }
+        report.warning(
+            "unknown-kind",
+            format!(
+                "{}: no level of the game has this kind and no document names it, so most likely nothing appears. Look at the spelling",
+                label(zone)
+            ),
+            zone,
+        );
+    }
+    for problem in &mut report.problems {
+        "kind".clone_into(&mut problem.key);
+    }
+    report.problems
 }
 
 pub fn needs_path(kind: &str) -> bool {
@@ -321,7 +470,7 @@ fn movers(map: &Map, field: &Field, report: &mut Report) {
             report.error(
                 "mover-mesh",
                 format!("{} has no mesh in {MOVER_DATA}", label(zone)),
-                Some(zone.at),
+                zone,
             );
             continue;
         };
@@ -340,7 +489,7 @@ fn movers(map: &Map, field: &Field, report: &mut Report) {
                             "; the path of a linked mover is measured from the mover it is linked to"
                         }
                     ),
-                    Some(zone.at),
+                    zone,
                 );
             }
         }
@@ -351,7 +500,7 @@ fn movers(map: &Map, field: &Field, report: &mut Report) {
                     "{} has no path in {MOVER_PATHS}, so it cannot move",
                     label(zone)
                 ),
-                Some(zone.at),
+                zone,
             );
         }
         if zone.kind.contains("door") && !zone.kind.contains("energy") {
@@ -396,7 +545,7 @@ fn doorway(field: &Field, zone: &Zone, (min, max): (Vec3, Vec3), report: &mut Re
                 "the opening of {} is {height:.0} high; the player needs {CROUCH:.0} crouched and {STAND:.0} standing",
                 label(zone)
             ),
-            Some(zone.at),
+            zone,
         );
     }
     if width < 2.0 * RADIUS {
@@ -407,7 +556,7 @@ fn doorway(field: &Field, zone: &Zone, (min, max): (Vec3, Vec3), report: &mut Re
                 label(zone),
                 2.0 * RADIUS
             ),
-            Some(zone.at),
+            zone,
         );
     }
 }
@@ -423,7 +572,7 @@ fn play(map: &Map, report: &mut Report) {
         report.warning(
             "two-starts",
             "more than one start: the game uses the first".to_owned(),
-            Some(second.at),
+            second,
         );
     }
     let Some(node) = walk.start else {
@@ -433,8 +582,9 @@ fn play(map: &Map, report: &mut Report) {
                 "the player does not fit at the start: he needs a floor below, {:.0} on every side and {CROUCH:.0} above",
                 RADIUS
             ),
-            Some(start.at),
+            start,
         );
+        things(map, &walk, false, report);
         return;
     };
     let roof = walk.nodes[node].roof - walk.nodes[node].y;
@@ -443,15 +593,16 @@ fn play(map: &Map, report: &mut Report) {
         report.error(
             "start-blocked",
             "the start is outside the level or inside a wall".to_owned(),
-            Some(start.at),
+            start,
         );
+        things(map, &walk, false, report);
         return;
     }
     if roof < STAND {
         report.warning(
             "start-low",
             format!("{roof:.0} free above the start; standing needs {STAND:.0}"),
-            Some(start.at),
+            start,
         );
     }
     leaks(&walk, &Field::sealed(map), report);
@@ -466,7 +617,7 @@ fn play(map: &Map, report: &mut Report) {
     let lost: Vec<&Zone> = exits
         .filter(|e| e.kind != "exitmap" && !walk.cost_to(e).is_finite())
         .collect();
-    unreachable(map, &walk, report);
+    things(map, &walk, true, report);
     let ends: Vec<String> = lost.iter().map(|e| way_ends(&walk, e)).collect();
     progress(map, &mut walk, node, report);
     for (exit, end) in lost.into_iter().zip(ends) {
@@ -474,7 +625,7 @@ fn play(map: &Map, report: &mut Report) {
             report.warning(
                 "exit-unreachable",
                 format!("the player gets to {} only with a sprint", label(exit)),
-                Some(exit.at),
+                exit,
             );
         } else {
             report.error(
@@ -483,7 +634,7 @@ fn play(map: &Map, report: &mut Report) {
                     "the player cannot get from the start to {}{end}",
                     label(exit)
                 ),
-                Some(exit.at),
+                exit,
             );
         }
     }
@@ -510,7 +661,7 @@ pub fn pickup(kind: &str) -> bool {
         .any(|p| kind.starts_with(p))
 }
 
-fn unreachable(map: &Map, walk: &Walk, report: &mut Report) {
+fn things(map: &Map, walk: &Walk, started: bool, report: &mut Report) {
     for zone in map.zones.iter().filter(|z| z.thing()) {
         let beast = zone.kind.starts_with("beast_");
         if !beast && !pickup(&zone.kind) {
@@ -523,13 +674,13 @@ fn unreachable(map: &Map, walk: &Walk, report: &mut Report) {
                     "{} has no floor below it: it is outside the rooms or inside something solid",
                     label(zone)
                 ),
-                Some(zone.at),
+                zone,
             );
-        } else if pickup(&zone.kind) && !walk.reaches(zone.at) {
+        } else if started && pickup(&zone.kind) && !walk.reaches(zone.at) {
             report.warning(
                 "thing-unreachable",
                 format!("the player cannot walk to {}", label(zone)),
-                Some(zone.at),
+                zone,
             );
         }
     }
@@ -573,11 +724,9 @@ fn leaks(walk: &Walk, sealed: &Field, report: &mut Report) {
         report.warning(
             "hole",
             format!(
-                "the level is not closed: {open} of {} test rays leave it; from here one goes out along {:.1} {:.1} {:.1}",
+                "the level is not closed: {open} of {} test rays leave it; from here one goes out along {}",
                 reached.len().div_ceil(every) * 26,
-                way[0],
-                way[1],
-                way[2]
+                way.map(crate::decimal).join(" ")
             ),
             Some(eye),
         );

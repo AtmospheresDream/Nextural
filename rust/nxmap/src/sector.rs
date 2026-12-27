@@ -1,7 +1,7 @@
 use crate::brush::{Brush, P};
 use crate::shape::{Shape, limits, overlap};
 
-type Cell = (P, P);
+pub type Cell = (P, P);
 
 const NEIGHBOURS: usize = 16;
 const SECTORS: usize = nxparse::content::VIS_MAX;

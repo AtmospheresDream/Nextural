@@ -1,6 +1,6 @@
 # Make a map
 
-This page starts with nothing and ends with a map of your own in the game. It has two rooms, a door, a shotgun and three enemies, and the exit opens when all three are dead. You need no map editor and no programming, only a text editor and a terminal.
+This page starts with nothing and ends with a map of your own in the game. It has two rooms, a door, a shotgun and three enemies, and the exit opens when all three are dead. You need no map editor and no programming, only a text editor and a terminal. If you would rather draw the map with the mouse, take [Quarry](editor.md).
 
 [Install Nextural](../../README.md#install) first. Open a terminal in the unpacked download, the folder that holds `bin`, and tell it once where the game is:
 
@@ -117,7 +117,7 @@ Close the game, build and check again with the three commands of step 3, start t
 | --- | --- |
 | A switch is pressed | `{"kind": "switch_1", "at": [-768, 0, -896], "angle": -90, "sends": 7}` in `actors`. It goes on the wall behind it. |
 | The player gets to a place | `"triggers": [{"kind": "trig", "min": [-832, 0, -1728], "max": [-512, 256, -1408], "sends": 7}]` |
-| Your script says so | `world.trigger("7")` in the script of the mod. See [scripting](scripting.md). `nxmap check` does not read scripts, so it says that nothing sends the tag. |
+| Your script says so | `world.trigger("7")` in the script of the mod. See [scripting](scripting.md). `nxmap check` does not read scripts, so it says that nothing sends the tag. `check_mod`, the editor and the check before publishing do read them. |
 | All enemies are dead and the player is locked in with them | The plan [lockin.json](../design/examples.md#a-locked-arena) |
 
 ## The files of a map

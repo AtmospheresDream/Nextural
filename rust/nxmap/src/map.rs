@@ -1,5 +1,6 @@
 use crate::build::spun;
 use crate::field::turned;
+use crate::place::Place;
 use crate::png::Image;
 use crate::vector::add;
 use crate::zip::Archive;
@@ -69,6 +70,7 @@ pub struct Zone {
     pub link: String,
     pub skin: String,
     pub attributes: BTreeMap<String, String>,
+    pub place: Option<Place>,
 }
 
 impl Zone {
@@ -147,7 +149,7 @@ pub struct Map {
 impl Map {
     pub fn shaded(mut self, stock: &BTreeMap<String, f32>) -> Self {
         self.shades.clone_from(stock);
-        let Ok(place @ Place::Folder(_)) = Place::open(&self.path) else {
+        let Ok(place @ Store::Folder(_)) = Store::open(&self.path) else {
             return self;
         };
         let skins = self.surfaces.iter().map(|s| s.skin.to_ascii_lowercase());
@@ -187,13 +189,13 @@ impl Map {
     }
 }
 
-enum Place<'a> {
+enum Store<'a> {
     Folder(PathBuf),
     Archive(Box<Archive>, String),
     Memory(&'a [(&'static str, Vec<u8>)]),
 }
 
-impl Place<'_> {
+impl Store<'_> {
     fn open(path: &Path) -> Result<Self, String> {
         if let Some(archive) = path.ancestors().skip(1).find(|p| p.is_file()) {
             let inside = path
@@ -359,26 +361,36 @@ fn zones(data: &[u8]) -> Result<Vec<Zone>, String> {
     let mut out = Vec::new();
     content::elements(data, |tag, pairs| {
         if tag == b"zone" && out.len() < ROWS_MAX {
-            let row = Row::new(pairs);
-            let [x, y, z] = row.numbers(["qx", "qy", "qz"]);
-            out.push(Zone {
-                name: row.text("name", ""),
-                spec: row.text("spec", "spec"),
-                kind: row.text("type", "none"),
-                at: row.numbers(["cx", "cy", "cz"]),
-                turn: [x, y, z, row.number("qw", 1.0) as f32],
-                min: row.numbers(["x0", "y0", "z0"]),
-                max: row.numbers(["x1", "y1", "z1"]),
-                tag: row.number("tag", 0.0) as i64,
-                sends: row.number("dtag", 0.0) as i64,
-                skill: row.number("skill", 255.0) as i64,
-                link: row.text("link", ""),
-                skin: row.text("skin", ""),
-                attributes: row.0,
-            });
+            out.push(Zone::new(Row::new(pairs), None));
         }
     })?;
     Ok(out)
+}
+
+impl Zone {
+    pub(crate) fn of(attributes: BTreeMap<String, String>, place: Option<Place>) -> Self {
+        Self::new(Row(attributes), place)
+    }
+
+    fn new(row: Row, place: Option<Place>) -> Self {
+        let [x, y, z] = row.numbers(["qx", "qy", "qz"]);
+        Self {
+            name: row.text("name", ""),
+            spec: row.text("spec", "spec"),
+            kind: row.text("type", "none"),
+            at: row.numbers(["cx", "cy", "cz"]),
+            turn: [x, y, z, row.number("qw", 1.0) as f32],
+            min: row.numbers(["x0", "y0", "z0"]),
+            max: row.numbers(["x1", "y1", "z1"]),
+            tag: row.number("tag", 0.0) as i64,
+            sends: row.number("dtag", 0.0) as i64,
+            skill: row.number("skill", 255.0) as i64,
+            link: row.text("link", ""),
+            skin: row.text("skin", ""),
+            attributes: row.0,
+            place,
+        }
+    }
 }
 
 fn source(file: &str, data: &[u8]) -> Result<Source, String> {
@@ -452,14 +464,14 @@ fn mover_skins(data: &[u8]) -> BTreeMap<String, Vec<String>> {
 }
 
 pub fn read_map(dir: &Path) -> Result<Map, String> {
-    load(&Place::open(dir)?, dir)
+    load(&Store::open(dir)?, dir)
 }
 
 pub fn read_files(files: &[(&'static str, Vec<u8>)]) -> Result<Map, String> {
-    load(&Place::Memory(files), Path::new("map"))
+    load(&Store::Memory(files), Path::new("map"))
 }
 
-fn load(place: &Place<'_>, dir: &Path) -> Result<Map, String> {
+fn load(place: &Store<'_>, dir: &Path) -> Result<Map, String> {
     let files = place.files()?;
     let find = |wanted: &str| files.keys().find(|f| f.eq_ignore_ascii_case(wanted));
     let mut map = Map {
@@ -648,6 +660,48 @@ pub fn stock_maps(game_dir: &Path) -> Result<Vec<StockMap>, String> {
 }
 
 type Contents<'a> = &'a dyn Fn() -> Result<Vec<u8>, String>;
+
+pub struct Stock {
+    archives: Vec<Archive>,
+}
+
+impl Stock {
+    pub fn open(game_dir: &Path) -> Result<Self, String> {
+        let failed = |e: std::io::Error| format!("{}: {e}", game_dir.display());
+        let mut paths = Vec::new();
+        for entry in fs::read_dir(game_dir).map_err(failed)? {
+            let path = entry.map_err(failed)?.path();
+            let ending = path.extension();
+            if ending.is_some_and(|e| e.eq_ignore_ascii_case("dat")) && path.is_file() {
+                paths.push(path);
+            }
+        }
+        paths.sort();
+        let mut fault = format!("{}: no archive of the game", game_dir.display());
+        let mut archives = Vec::new();
+        for path in &paths {
+            match Archive::open(path) {
+                Ok(archive) => archives.push(archive),
+                Err(why) => fault = why,
+            }
+        }
+        if archives.is_empty() {
+            return Err(fault);
+        }
+        Ok(Self { archives })
+    }
+
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.archives.iter().flat_map(|a| a.names().map(|n| n.0))
+    }
+
+    pub fn read(&self, name: &str) -> Result<Vec<u8>, String> {
+        match self.archives.iter().rev().find(|a| a.has(name)) {
+            Some(archive) => archive.read(name),
+            None => Err(format!("{name}: not in the archive")),
+        }
+    }
+}
 
 pub fn stock_files(game_dir: &Path, mut take: impl FnMut(&str, Contents)) -> Result<(), String> {
     let failed = |e: std::io::Error| format!("{}: {e}", game_dir.display());

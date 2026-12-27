@@ -2,11 +2,11 @@ use crate::check::check;
 use crate::docs;
 use crate::image::{base64, from_base64};
 use crate::maps::{self, Maps};
-use crate::pilot::STEPS_MAX;
-use crate::run::{Order, Report, Route, Runner, SECONDS_MAX, skills};
+use crate::run::{Order, Report, Route, Runner, SECONDS_MAX};
 use crate::validate::validate;
 use crate::workspace::{FILE_MAX, NewMod, Workspace};
 use nxparse::gamedata;
+use nxrun::pilot::STEPS_MAX;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -108,7 +108,8 @@ impl Tools {
     pub fn list(&self) -> Vec<Value> {
         let id = json!({"type": "string", "maxLength": 32, "description": "The mod's id."});
         let map = json!({"type": "string", "maxLength": 58, "description": "A map of the mod, such as yard, or a stock map, such as e1m2. Default: the mod's first map, or e1m1."});
-        let skill = json!({"type": "string", "enum": skills(), "description": "Default warrior."});
+        let skill =
+            json!({"type": "string", "enum": nxrun::SKILLS, "description": "Default warrior."});
         let from = json!({"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "description": "A floor point [x, y, z] of the map. The player is put there first, to look at a far part of the level without the way to it. He then lacks what lies on that way: keys, guns and open doors."});
         vec![
             tool(

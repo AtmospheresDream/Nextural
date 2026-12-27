@@ -1,0 +1,23 @@
+[package]
+name = "nxfilm"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license-file = "../../LICENSE.md"
+publish = false
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+
+[profile.dev]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+overflow-checks = true
+strip = true

@@ -11,6 +11,7 @@ const MEMBER_MAX: u64 = 256 << 20;
 struct Member {
     header: u64,
     method: u16,
+    sum: u32,
     packed: u64,
     size: u64,
 }
@@ -65,6 +66,7 @@ impl Archive {
             let next = name_end.checked_add((extra? + comment?) as usize)?;
             let member = Member {
                 method: number(rest, 10, 2)? as u16,
+                sum: number(rest, 16, 4)? as u32,
                 packed: number(rest, 20, 4)?,
                 size: number(rest, 24, 4)?,
                 header: number(rest, 42, 4)?,
@@ -82,6 +84,14 @@ impl Archive {
 
     pub fn names(&self) -> impl Iterator<Item = (&str, u64)> {
         self.members.iter().map(|(name, m)| (name.as_str(), m.size))
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.members.contains_key(name)
+    }
+
+    pub fn sums(&self) -> impl Iterator<Item = (u64, u32)> {
+        self.members.values().map(|m| (m.size, m.sum))
     }
 
     pub fn read(&self, name: &str) -> Result<Vec<u8>, String> {

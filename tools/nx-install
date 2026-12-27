@@ -26,7 +26,7 @@ else
 fi
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 starter="$root/wsteam.dll"
-programs=("$root"/bin/{nextural-mcp,nextural-check,foehn})
+programs=("$root"/bin/{nextural-mcp,nextural-check,nextural-publish,foehn})
 if [[ -f $starter ]]; then
     name=$(< "$root/VERSION")
     dll="$root/nextural/$name/nextural.dll"
@@ -34,7 +34,7 @@ else
     name=source
     starter="$root/build/win32/starter/wsteam.dll"
     dll="$root/build/win32/loader/wsteam.dll"
-    programs=("$root"/build/tools/{nextural-mcp,nextural-check} "$root/foehn/build/foehn")
+    programs=("$root"/build/tools/{nextural-mcp,nextural-check,nextural-publish} "$root/foehn/build/foehn")
 fi
 force=0
 case $action in
@@ -142,7 +142,7 @@ remove_loaders() {
 
 remove_helpers() {
     [[ -d $1 && ! -L $1 ]] || return 0
-    rm -f -- "$1/nextural-mcp" "$1/nextural-check" "$1/foehn"
+    rm -f -- "$1/nextural-mcp" "$1/nextural-check" "$1/nextural-publish" "$1/foehn"
     rmdir --ignore-fail-on-non-empty -- "$1"
 }
 

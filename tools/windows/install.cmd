@@ -128,7 +128,7 @@ goto clean
 if exist wsteam_orig.dll del wsteam_orig.dll >nul 2>&1
 if exist wsteam_orig.dll goto refused
 :clean
-for %%F in (nextural-mcp nextural-check nxmap) do if exist "nextural\%%F.exe" del "nextural\%%F.exe"
+for %%F in (nextural-mcp nextural-check nextural-publish nxmap) do if exist "nextural\%%F.exe" del "nextural\%%F.exe"
 for /d %%D in (nextural\*) do if exist "%%D\nextural.dll" call :forget "%%D"
 if exist nextural\for-foehn\ rd /s /q nextural\for-foehn
 for /d %%D in (nextural\new-*) do rd /s /q "%%D"
