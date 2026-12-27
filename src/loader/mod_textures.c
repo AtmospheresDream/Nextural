@@ -97,8 +97,13 @@ static void store(GLuint name, GLint width, GLint height, const void *data)
     GLint mips = 0;
     gl.bind(GL_TEXTURE_2D, name);
     gl.level(GL_TEXTURE_2D, 1, GL_TEXTURE_WIDTH, &mips);
-    if (mips > 0)
-        gl.parameter(GL_TEXTURE_2D, 0x8191, GL_TRUE);
+    if (mips > 0) {
+        const char *version = (const char *)glGetString(GL_VERSION);
+        if (version && strncmp(version, "1.4", 3) >= 0)
+            gl.parameter(GL_TEXTURE_2D, 0x8191, GL_TRUE);
+        else
+            gl.parameter(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    }
     gl.write(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
 }
 

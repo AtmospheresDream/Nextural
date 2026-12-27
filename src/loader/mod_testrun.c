@@ -176,7 +176,17 @@ int nx_test_run_shot(void)
     put32(bmp + 22, (uint32_t)view[3]);
     put32(bmp + 26, 1 | 24 << 16);
     put32(bmp + 34, (uint32_t)size);
-    gl.pixels(view[0], view[1], view[2], view[3], 0x80E0, GL_UNSIGNED_BYTE, bmp + HEADER);
+    const char *version = (const char *)glGetString(GL_VERSION);
+    if (version && strncmp(version, "1.2", 3) >= 0)
+        gl.pixels(view[0], view[1], view[2], view[3], 0x80E0, GL_UNSIGNED_BYTE, bmp + HEADER);
+    else {
+        gl.pixels(view[0], view[1], view[2], view[3], GL_RGB, GL_UNSIGNED_BYTE, bmp + HEADER);
+        for (size_t i = HEADER; i < HEADER + size; i += 3) {
+            unsigned char red = bmp[i];
+            bmp[i] = bmp[i + 2];
+            bmp[i + 2] = red;
+        }
+    }
     snprintf(path, sizeof path, "mods/test_shot_%d.bmp", ++plan.taken);
     nx_file_io.remove_file(NULL, path);
     nx_log("test run: %s %s", path,

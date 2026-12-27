@@ -129,6 +129,8 @@ void nx_session_idle(void);
 void nx_steps_background(void);
 void nx_screen_new(int in_play);
 void nx_screen_ours(void);
+int nx_gl_has(const char *list, const char *name);
+int nx_screen_read(unsigned char **pixels, size_t *capacity, int x, int y, int w, int h);
 void nx_screen_report(void);
 void nx_screen_text(double left, double top, double wide, double tall);
 void nx_coop_draw(void);

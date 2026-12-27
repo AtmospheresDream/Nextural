@@ -29,7 +29,8 @@
 #define FRAMEBUFFER 0x8D40
 #define FRAMEBUFFER_READ 0x8CA8
 #define FRAMEBUFFER_DRAW 0x8CA9
-#define FRAMEBUFFER_BOUND 0x8CA6
+#define FRAMEBUFFER_DRAW_BOUND 0x8CA6
+#define FRAMEBUFFER_READ_BOUND 0x8CAA
 #define FRAMEBUFFER_PICTURE 0x8CE0
 #define FRAMEBUFFER_WHOLE 0x8CD5
 #define PACK_BUFFER 0x88EB
@@ -71,15 +72,16 @@ static struct {
 typedef char one_entry_per_name[sizeof gl == 8 * sizeof(nx_fn) && sizeof more == 9 * sizeof(nx_fn) ? 1 : -1];
 
 static struct {
+    HGLRC context;
     int on, from, given, hits, watched, gun, gun_since;
     float health;
     GLuint window, small, frames[2], buffers[FLYING];
-    GLint size[2];
+    GLint size[2], limit;
     int flying[FLYING], hit[FLYING], changing[FLYING], dull[FLYING], next;
 } film;
 
 typedef struct {
-    enum { SHOW, BEGIN, END } what;
+    enum { SHOW, BEGIN, END, CANCEL } what;
     int times, hits, changing, dull;
     unsigned char *pixels;
 } job;
@@ -197,7 +199,7 @@ static void show(int times, int dull)
 
 static void act(const job *j)
 {
-    if (j->what == BEGIN) {
+    if (j->what == BEGIN || j->what == CANCEL) {
         drop_piece();
         work.count = work.hits = work.stands = work.walls = 0;
         work.first = 1;
@@ -252,7 +254,29 @@ static void stopped(const char *why)
 {
     if (!work.told++)
         nx_log("test run: film stopped: %s", why);
+    if (film.on)
+        hand_over(CANCEL);
     film.on = 0;
+}
+
+void nx_film_forget(void *context)
+{
+    if (context != film.context)
+        return;
+    if (film.on)
+        stopped("the graphics context changed");
+    memset(&film, 0, sizeof film);
+}
+
+static int current(void)
+{
+    HGLRC now = wglGetCurrentContext();
+    if (!now || (film.context && film.context != now)) {
+        nx_film_forget(film.context);
+        return 0;
+    }
+    film.context = now;
+    return 1;
 }
 
 static int look_up(HMODULE lib)
@@ -266,13 +290,26 @@ static int look_up(HMODULE lib)
                                         "glCheckFramebufferStatus", "glBlitFramebuffer", "glGenBuffers",
                                         "glBindBuffer",             "glBufferData",      "glGetBufferSubData"};
     nx_fn found[NX_COUNT(others)];
+    const char *version = (const char *)glGetString(GL_VERSION);
+    if (!version || strncmp(version, "2.1", 3) < 0)
+        return 0;
+    const char *extensions = (const char *)glGetString(GL_EXTENSIONS);
+    int ext = nx_gl_has(extensions, "GL_EXT_framebuffer_object") && nx_gl_has(extensions, "GL_EXT_framebuffer_blit");
+    int core = version[0] >= '3' || nx_gl_has(extensions, "GL_ARB_framebuffer_object");
+    int arb = nx_gl_has(extensions, "GL_ARB_vertex_buffer_object");
+    if (!ext && !core)
+        return 0;
     for (size_t i = 0; i < NX_COUNT(names); ++i)
         if (!lib || !(found[i] = (nx_fn)GetProcAddress(lib, names[i])))
             return 0;
     memcpy(&gl, found, sizeof gl);
-    for (size_t i = 0; i < NX_COUNT(others); ++i)
-        if (!(found[i] = gl.more(others[i])) && !(found[i] = gl.more(newer[i])))
+    for (size_t i = 0; i < NX_COUNT(others); ++i) {
+        found[i] = (i < 5 ? ext : arb) ? gl.more(others[i]) : NULL;
+        if ((uintptr_t)found[i] + 1 <= 4 && (i >= 5 || core))
+            found[i] = gl.more(newer[i]);
+        if ((uintptr_t)found[i] + 1 <= 4)
             return 0;
+    }
     memcpy(&more, found, sizeof more);
     return 1;
 }
@@ -286,10 +323,16 @@ static void texture(GLuint name, GLenum filter)
 
 static int prepare(void)
 {
+    if (film.limit < 0)
+        return 0;
     if (film.window)
         return 1;
+    film.limit = -1;
     if (!look_up(GetModuleHandleW(L"opengl32.dll")))
         return 0;
+    gl.integers(GL_MAX_TEXTURE_SIZE, &film.limit);
+    GLint bound = 0;
+    gl.integers(PACK_BUFFER_BOUND, &bound);
     gl.names(1, &film.small);
     more.frame_names(2, film.frames);
     more.buffer_names(FLYING, film.buffers);
@@ -297,20 +340,30 @@ static int prepare(void)
         more.buffer_bind(PACK_BUFFER, film.buffers[i]);
         more.buffer_data(PACK_BUFFER, PIXELS, NULL, STREAM_READ);
     }
+    more.buffer_bind(PACK_BUFFER, (GLuint)bound);
     gl.names(1, &film.window);
     return film.window != 0;
 }
 
+static void fit(const GLint view[4], int *wide, int *tall)
+{
+    *wide = WIDE;
+    *tall = TALL;
+    if ((LONGLONG)view[2] * TALL >= (LONGLONG)view[3] * WIDE)
+        *tall = (int)((LONGLONG)WIDE * view[3] / view[2]);
+    else
+        *wide = (int)((LONGLONG)TALL * view[2] / view[3]);
+}
+
 static int scale(const GLint view[4])
 {
-    int wide = WIDE, tall = TALL;
-    if ((LONGLONG)view[2] * TALL >= (LONGLONG)view[3] * WIDE)
-        tall = (int)((LONGLONG)WIDE * view[3] / view[2]);
-    else
-        wide = (int)((LONGLONG)TALL * view[2] / view[3]);
+    int wide, tall;
+    fit(view, &wide, &tall);
     int left = (WIDE - wide) / 2, low = (TALL - tall) / 2, fits = 1;
     texture(film.window, GL_LINEAR);
     gl.copy(GL_TEXTURE_2D, 0, GL_RGBA8, view[0], view[1], view[2], view[3], 0);
+    if (glGetError() != GL_NO_ERROR)
+        return 0;
     if (film.size[0] != view[2] || film.size[1] != view[3]) {
         void *black = calloc(1, PIXELS);
         texture(film.small, GL_LINEAR);
@@ -321,6 +374,8 @@ static int scale(const GLint view[4])
             more.frame_texture(FRAMEBUFFER, FRAMEBUFFER_PICTURE, GL_TEXTURE_2D, i ? film.small : film.window, 0);
             fits &= more.frame_whole(FRAMEBUFFER) == FRAMEBUFFER_WHOLE;
         }
+        if (glGetError() != GL_NO_ERROR || !fits)
+            return 0;
         film.size[0] = view[2];
         film.size[1] = view[3];
     }
@@ -328,58 +383,114 @@ static int scale(const GLint view[4])
     more.frame_bind(FRAMEBUFFER_DRAW, film.frames[1]);
     more.blit(0, 0, view[2], view[3], left, low + tall, left + wide, low, GL_COLOR_BUFFER_BIT, GL_LINEAR);
     more.frame_bind(FRAMEBUFFER, film.frames[1]);
-    return fits;
+    more.buffer_bind(PACK_BUFFER, film.buffers[film.next]);
+    gl.pixels(0, 0, WIDE, TALL, BGRA, GL_UNSIGNED_BYTE, NULL);
+    return glGetError() == GL_NO_ERROR;
 }
 
-static void land(int i)
+static int land(int i)
 {
     if (!film.flying[i])
-        return;
+        return 1;
     job *j = room();
     more.buffer_bind(PACK_BUFFER, film.buffers[i]);
     more.buffer_read(PACK_BUFFER, 0, PIXELS, j->pixels);
+    if (glGetError() != GL_NO_ERROR)
+        return 0;
     j->times = film.flying[i];
     j->hits = film.hit[i];
     j->changing = film.changing[i];
     j->dull = film.dull[i];
     film.flying[i] = 0;
     hand_over(SHOW);
+    return 1;
+}
+
+static int drain(void)
+{
+    for (int i = 0; i < FLYING; ++i)
+        if (!land((film.next + i) % FLYING))
+            return 0;
+    return 1;
+}
+
+static void read_window(const GLint view[4], int times)
+{
+    static size_t capacity;
+    static unsigned char *pixels;
+    if (!nx_screen_read(&pixels, &capacity, view[0], view[1], view[2], view[3])) {
+        stopped("the picture cannot be read");
+        return;
+    }
+    int wide, tall;
+    fit(view, &wide, &tall);
+    job *j = room();
+    memset(j->pixels, 0, PIXELS);
+    for (int y = 0; y < tall; ++y) {
+        int row = view[3] - 1 - (2 * y + 1) * view[3] / (2 * tall);
+        unsigned char *out = j->pixels + 4 * (((TALL - tall) / 2 + y) * WIDE + (WIDE - wide) / 2);
+        for (int x = 0; x < wide; ++x, out += 4) {
+            int column = (2 * x + 1) * view[2] / (2 * wide);
+            const unsigned char *p = pixels + 4 * (row * view[2] + column);
+            out[0] = p[2];
+            out[1] = p[1];
+            out[2] = p[0];
+        }
+    }
+    j->times = times;
+    j->hits = film.hits;
+    j->changing = nx_film_step() - film.gun_since < GUN_COMES;
+    j->dull = nx_steps_dull();
+    film.hits = 0;
+    hand_over(SHOW);
 }
 
 static void picture(int times)
 {
-    GLint view[4] = {0}, bound = 0, frame = 0, buffer = 0, row = 0;
-    if (!prepare()) {
-        stopped("the graphics driver is too old");
+    if (!current())
         return;
-    }
-    gl.integers(GL_VIEWPORT, view);
+    GLint view[4] = {0}, bound = 0, draw = 0, read = 0, buffer = 0, row = 0;
+    glGetIntegerv(GL_VIEWPORT, view);
     if (view[2] <= 0 || view[3] <= 0) {
         film.given -= times;
         return;
     }
+    glGetIntegerv(GL_PACK_ROW_LENGTH, &row);
+    if (row || view[2] > 8192 || view[3] > 8192) {
+        stopped("the picture cannot be read");
+        return;
+    }
+    while (glGetError() != GL_NO_ERROR)
+        ;
+    if (!prepare()) {
+        read_window(view, times);
+        return;
+    }
     gl.integers(GL_TEXTURE_BINDING_2D, &bound);
-    gl.integers(FRAMEBUFFER_BOUND, &frame);
+    gl.integers(FRAMEBUFFER_DRAW_BOUND, &draw);
+    gl.integers(FRAMEBUFFER_READ_BOUND, &read);
     gl.integers(PACK_BUFFER_BOUND, &buffer);
-    gl.integers(GL_PACK_ROW_LENGTH, &row);
-    int fits = 0, at = film.next;
-    if (!frame && !row && view[2] <= 8192 && view[3] <= 8192) {
-        fits = scale(view);
-        land(at);
-        more.buffer_bind(PACK_BUFFER, film.buffers[at]);
-        gl.pixels(0, 0, WIDE, TALL, BGRA, GL_UNSIGNED_BYTE, NULL);
+    int at = film.next, ok = land(at);
+    int fits = ok && !draw && view[2] <= film.limit && view[3] <= film.limit && WIDE <= film.limit && scale(view);
+    if (fits) {
         film.flying[at] = times;
         film.hit[at] = film.hits;
         film.changing[at] = nx_film_step() - film.gun_since < GUN_COMES;
         film.dull[at] = nx_steps_dull();
         film.hits = 0;
         film.next = (at + 1) % FLYING;
+    } else if (ok) {
+        ok = drain();
+        film.limit = -1;
     }
     more.buffer_bind(PACK_BUFFER, (GLuint)buffer);
-    more.frame_bind(FRAMEBUFFER, (GLuint)frame);
+    more.frame_bind(FRAMEBUFFER_READ, (GLuint)read);
+    more.frame_bind(FRAMEBUFFER_DRAW, (GLuint)draw);
     gl.bind(GL_TEXTURE_2D, (GLuint)bound);
-    if (!fits)
+    if (!ok)
         stopped("the picture cannot be read");
+    else if (!fits)
+        read_window(view, times);
 }
 
 static void watch_fights(int step)
@@ -502,10 +613,12 @@ void nx_film_open(void)
 
 void nx_film_begin(void)
 {
+    work.told = 0;
     if (work.failed || !game_swap) {
         stopped(work.failed ? work.failed : "the game draws in another way");
         return;
     }
+    current();
     memset(film.flying, 0, sizeof film.flying);
     film.from = nx_film_step();
     film.given = film.hits = film.watched = 0;
@@ -517,14 +630,19 @@ void nx_film_begin(void)
 
 void nx_film_end(void)
 {
-    if (!film.on)
+    if (!film.on || !current())
         return;
     GLint buffer = 0;
     if (film.window) {
+        while (glGetError() != GL_NO_ERROR)
+            ;
         gl.integers(PACK_BUFFER_BOUND, &buffer);
-        for (int i = 0; i < FLYING; ++i)
-            land((film.next + i) % FLYING);
+        int ok = drain();
         more.buffer_bind(PACK_BUFFER, (GLuint)buffer);
+        if (!ok) {
+            stopped("the picture cannot be read");
+            return;
+        }
     }
     hand_over(END);
     while (work.taken != work.put)

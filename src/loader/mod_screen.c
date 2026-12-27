@@ -1,3 +1,4 @@
+#include "nx_film.h"
 #include "nx_state.h"
 #include "nx_steps.h"
 #include <math.h>
@@ -15,9 +16,14 @@ typedef struct {
 } area;
 
 static BOOL(WINAPI *game_swap)(HDC);
+static BOOL(WINAPI *game_delete)(HGLRC);
 static void(APIENTRY *game_clear)(GLbitfield);
 static void(APIENTRY *game_read)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *);
 static GLuint picture;
+static HGLRC context;
+static unsigned char *copy;
+static size_t capacity;
+static GLint limit;
 static int kept[2], made, ours, playing;
 static struct {
     ULONGLONG since;
@@ -62,8 +68,9 @@ static void describe(HDC device)
         return;
     for (int i = 0; i < 3; ++i)
         if (!(part[i] = (const char *)glGetString(parts[i])))
-            return;
-    glGetIntegerv(SAMPLES, &samples);
+            part[i] = "unknown";
+    if (strncmp(part[2], "1.3", 3) >= 0)
+        glGetIntegerv(SAMPLES, &samples);
     nx_settings_text(file, sizeof file);
     snprintf(now, sizeof now,
              "screen: %.100s, %.60s, OpenGL %.80s; %s %dx%d on a display of %dx%d at %d Hz; "
@@ -135,15 +142,60 @@ static void APIENTRY on_clear(GLbitfield what)
     game_clear(what);
 }
 
+int nx_gl_has(const char *list, const char *name)
+{
+    size_t n = strlen(name);
+    for (const char *p = list; p && (p = strstr(p, name)); p += n)
+        if ((p == list || p[-1] == ' ') && (!p[n] || p[n] == ' '))
+            return 1;
+    return 0;
+}
+
+static int readable(void)
+{
+    const char *version = (const char *)glGetString(GL_VERSION);
+    if (!version)
+        return 0;
+    if (strncmp(version, "2.1", 3) < 0) {
+        const char *extensions = (const char *)glGetString(GL_EXTENSIONS);
+        if (!nx_gl_has(extensions, "GL_ARB_pixel_buffer_object") && !nx_gl_has(extensions, "GL_EXT_pixel_buffer_object"))
+            return 1;
+    }
+    GLint buffer = 0;
+    glGetIntegerv(0x88ED, &buffer);
+    return !buffer;
+}
+
 static void APIENTRY on_read(GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, void *out)
 {
-    if (!kept[0] || x || y || w != kept[0] || h != kept[1] || format != GL_RGBA || type != GL_UNSIGNED_BYTE) {
+    if (!kept[0] || x || y || w != kept[0] || h != kept[1] || format != GL_RGBA || type != GL_UNSIGNED_BYTE ||
+        context != wglGetCurrentContext() || !readable()) {
         game_read(x, y, w, h, format, type, out);
+        return;
+    }
+    if (w > limit || h > limit) {
+        size_t bytes = (size_t)w * h * 4;
+        memcpy(out, copy, bytes);
+        for (size_t i = 3; i < bytes; i += 4)
+            ((unsigned char *)out)[i] = 255;
         return;
     }
     glBindTexture(GL_TEXTURE_2D, picture);
     glGetTexImage(GL_TEXTURE_2D, 0, format, type, out);
     unbind();
+}
+
+static BOOL WINAPI on_delete(HGLRC gone)
+{
+    if (!game_delete(gone))
+        return FALSE;
+    if (gone == context) {
+        context = NULL;
+        picture = 0;
+        kept[0] = limit = 0;
+    }
+    nx_film_forget(gone);
+    return TRUE;
 }
 
 void nx_screen_new(int in_play)
@@ -152,6 +204,8 @@ void nx_screen_new(int in_play)
     if (!open) {
         nx_fn was = nx_swap_import("SwapBuffers", (nx_fn)on_swap);
         memcpy(&game_swap, &was, sizeof was);
+        was = nx_swap_import("wglDeleteContext", (nx_fn)on_delete);
+        memcpy(&game_delete, &was, sizeof was);
         was = nx_swap_import("glClear", (nx_fn)on_clear);
         memcpy(&game_clear, &was, sizeof was);
         was = game_clear ? nx_swap_import("glReadPixels", (nx_fn)on_read) : NULL;
@@ -165,19 +219,76 @@ void nx_screen_new(int in_play)
     ++made;
 }
 
+int nx_screen_read(unsigned char **pixels, size_t *room, int x, int y, int w, int h)
+{
+    GLint row = 0, skip = 0, rows = 0, alignment = 0;
+    if (w < 1 || h < 1 || w > 8192 || h > 8192)
+        return 0;
+    glGetIntegerv(GL_PACK_ROW_LENGTH, &row);
+    glGetIntegerv(GL_PACK_SKIP_PIXELS, &skip);
+    glGetIntegerv(GL_PACK_SKIP_ROWS, &rows);
+    glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+    if (row || skip || rows || (alignment > 4 && w % 2) || !readable())
+        return 0;
+    size_t bytes = (size_t)w * h * 4;
+    if (*room < bytes) {
+        unsigned char *larger = realloc(*pixels, bytes);
+        if (!larger)
+            return 0;
+        *pixels = larger;
+        *room = bytes;
+    }
+    while (glGetError() != GL_NO_ERROR)
+        ;
+    glReadPixels(x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, *pixels);
+    return glGetError() == GL_NO_ERROR;
+}
+
+static int keep(const int32_t size[2])
+{
+    HGLRC now = wglGetCurrentContext();
+    if (now != context) {
+        context = now;
+        picture = 0;
+        kept[0] = limit = 0;
+    }
+    if (!now)
+        return 0;
+    if (!limit) {
+        const char *version = (const char *)glGetString(GL_VERSION);
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
+        if (!version || version[0] < '2')
+            limit = -1;
+    }
+    if (size[0] > limit || size[1] > limit)
+        return nx_screen_read(&copy, &capacity, 0, 0, size[0], size[1]);
+    while (glGetError() != GL_NO_ERROR)
+        ;
+    if (!picture)
+        glGenTextures(1, &picture);
+    if (!picture)
+        return 0;
+    glBindTexture(GL_TEXTURE_2D, picture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 0, 0, size[0], size[1], 0);
+    GLenum error = glGetError();
+    unbind();
+    if (error == GL_INVALID_VALUE) {
+        limit = -1;
+        return nx_screen_read(&copy, &capacity, 0, 0, size[0], size[1]);
+    }
+    return error == GL_NO_ERROR;
+}
+
 void nx_screen_ours(void)
 {
     const int32_t *size = screen();
     if (ours || !size)
         return;
     ours = 1;
-    if (!picture)
-        glGenTextures(1, &picture);
-    glBindTexture(GL_TEXTURE_2D, picture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 0, 0, size[0], size[1], 0);
-    unbind();
-    memcpy(kept, size, sizeof kept);
+    kept[0] = 0;
+    if (keep(size))
+        memcpy(kept, size, sizeof kept);
     look.at = look.last;
     look.last.w = 0;
     if (playing && look.at.w && GetTickCount64() >= look.next) {
