@@ -78,6 +78,14 @@ static void do_act(const char *what, const char *map)
         nx_coop_patience(1);
 }
 
+static int together(void)
+{
+    static int met;
+    if (!met && coop_together(plan.players))
+        met = 1;
+    return met;
+}
+
 static void do_acts(uint64_t now)
 {
     static uint64_t since;
@@ -87,8 +95,7 @@ static void do_acts(uint64_t now)
         since = 0;
         press(FORWARD, 0);
     }
-    float friend_at[3], friend_yaw;
-    if (!since && nx.ctx->in_level && !number("game.state", 0) && number("game.map_time", 0) > 0 && coop_friend(friend_at, &friend_yaw))
+    if (!since && nx.ctx->in_level && !number("game.state", 0) && number("game.map_time", 0) > 0 && together())
         since = now;
     for (int i = 0; since && i < act_count; ++i)
         if (!acts[i].did && (!*acts[i].only || !strcmp(acts[i].only, nx.map)) && now - since > (uint64_t)(acts[i].at * 1000)) {
@@ -202,7 +209,7 @@ static void ends_frame(void)
             press(FIRE, 0);
         return;
     }
-    if (nx.ctx->in_level && !number("game.state", 0) && !began)
+    if (nx.ctx->in_level && !number("game.state", 0) && !began && together())
         began = now;
     if (!began || !player() || l->after <= 0 || now - began < (uint64_t)(l->after * 1000))
         return;

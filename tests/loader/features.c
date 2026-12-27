@@ -1517,8 +1517,8 @@ static void session_pages_test(nx_ctx *ctx)
         "WWWWWWWWWWWWWWWWWWWWWWWW cannot follow you: you have different versions of Nextural, and each builds its own "
         "floors here. You both need the same version. Yours is 10.10.10."};
     static const char no_answer[] =
-        "No answer. Does your friend still host? Each new session has a new join code, so ask for the latest. If that is "
-        "the one you used, your friend has to bring the game's window to the front, or UDP port 65535 is blocked at the "
+        "No answer. Is the host still playing? Each new session has a new join code, so ask for the latest. If that is "
+        "the one you used, the host has to bring the game's window to the front, or UDP port 65535 is blocked at the "
         "host.";
     press(0);
     press(MULTIPLAYER);
@@ -3199,8 +3199,8 @@ int main(int argc, char **argv)
     nx_mod_net.frame(&ctx, 1);
     nx_mod_net.frame(&ctx, 0);
     assert(strstr(nx_session_host("abc", "127.0.0.1", 27960), "listen on") && !nx_session_join("bad-code"));
-    assert(strstr(nx_session_host("0.0.0.0", "", 27960), "your friend uses first") &&
-           strstr(nx_session_host("0.0.0.0", "a friend", 27960), "your friend uses is not") &&
+    assert(strstr(nx_session_host("0.0.0.0", "", 27960), "address to share first") &&
+           strstr(nx_session_host("0.0.0.0", "a friend", 27960), "address to share is not") &&
            strstr(nx_session_host("0.0.0.0", "127.0.0.1", 0), "port"));
     int network_test = argc == 2 && !strcmp(argv[1], "--udp");
 #ifdef NX_TEST_DATAGRAMS

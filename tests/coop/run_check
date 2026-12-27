@@ -1,0 +1,53 @@
+#!/bin/bash
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+Z=$(mktemp -d)
+export Z
+trap 'rm -r -- "$Z"' EXIT
+mkdir -p "$Z"/{tests/coop,build/coop,build/tools,tools/smoke,run/rigs/c-check/base}
+cp "$here/run" "$Z/tests/coop/"
+cp "$1" "$Z/build/coop/compare"
+touch "$Z"/{VERSION,build/tools/nxmap,build/coop/relay,run/rigs/c-check/base/.coop,Zortch.exe}
+export COOP_GAME=$Z COOP_FOEHN=/bin/false COOP_LOADER=/bin/false COOP_WRAPPER=/bin/false
+unset COOP_PAIR
+cat > "$Z/tools/smoke/turn" <<'TURN'
+#!/bin/bash
+set -eu
+dir=$Z/run/rigs/c-check/out/$COOP_PAIR
+mkdir -p "$dir"
+frame() {
+    printf 'REC1\0\0\0\0\0\0\0\0\0\0\0\0%b\0\0\0\0\0\0\0\0\0\0\0\0\0' "$1"
+}
+frame '\x40\x42\x0f' > "$dir/host.bin"
+frame '\xc0\xcf\x6a' >> "$dir/host.bin"
+cp "$dir/host.bin" "$dir/join.bin"
+frame '\x40\x5d\xc6' >> "$dir/host.bin"
+if [ "$COOP_PAIR" != hall-near ]; then
+    cp "$dir/host.bin" "$dir/join.bin"
+fi
+for ((i = 2; i < $3; ++i)); do cp "$dir/host.bin" "$dir/join$i.bin"; done
+TURN
+chmod +x "$Z/tools/smoke/turn"
+run=$Z/tests/coop/run
+failed=0
+if "$run" -j 1 -n check hall-near horde-far > "$Z/rows" 2> "$Z/error"; then
+    echo "run: missed a short recording" >&2
+    failed=1
+fi
+grep -q 'less than five seconds together' "$Z/error"
+if [ "$(grep -c '^| horde-far |' "$Z/rows")" != 4 ]; then
+    echo "run: missing rows after a short recording" >&2
+    failed=1
+fi
+for players in 3 4; do
+    "$run" -P "$players" -j 1 -n check -o "$Z/table.md" horde-far > "$Z/rows"
+    cmp "$Z/rows" "$Z/table.md"
+    [ "$(grep -c '^| horde-far join' "$Z/rows")" = "$((4 * (players - 1)))" ]
+done
+if "$run" -j 1 -n check -o "$Z/no-dir/table.md" horde-far >/dev/null 2> "$Z/error"; then
+    echo "run: missed a failed table write" >&2
+    failed=1
+fi
+grep -q 'no-dir/table.md' "$Z/error"
+[ "$failed" = 0 ] || exit 1
+echo "run: short recordings and table writes passed"

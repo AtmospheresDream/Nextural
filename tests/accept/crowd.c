@@ -184,11 +184,17 @@ int main(int argc, char **argv)
     uint16_t port;
     char hash[65];
     size_t slot = 0;
-    moving = argc == 6 && !strcmp(argv[5], "scenes");
+    int count = GUESTS;
+    if (argc == 7) {
+        if (strlen(argv[6]) != 1 || argv[6][0] < '1' || argv[6][0] > '0' + GUESTS)
+            return 64;
+        count = argv[6][0] - '0';
+    }
+    moving = (argc == 6 || argc == 7) && !strcmp(argv[5], "scenes");
     if ((argc != 5 && !moving) || nx_net_join_code_parse(argv[1], strlen(argv[1]), &ip, &port, key) || !bytes(cfg.game_build, argv[2]) ||
         nx_mod_discover(&set, argv[3], 0, NULL, NULL) || nx_mod_build_index(&set, &index, NULL, NULL) ||
         nx_mod_set_hash(&set, index, hash) || !bytes(cfg.mod_set_hash, hash)) {
-        fprintf(stderr, "usage: crowd JOIN-CODE EXE-SHA256 MODS-FOLDER NAME [scenes]\n");
+        fprintf(stderr, "usage: crowd JOIN-CODE EXE-SHA256 MODS-FOLDER NAME [scenes [GUESTS]]\n");
         return 64;
     }
     for (size_t i = 0; i < set.count; ++i) {
@@ -205,7 +211,7 @@ int main(int argc, char **argv)
     cfg.mod_net = net;
     cfg.nmods = coop + 1;
     setvbuf(stdout, NULL, _IOLBF, 0);
-    for (int i = 0; i < GUESTS; ++i) {
+    for (int i = 0; i < count; ++i) {
         cfg.cb = (nx_net_callbacks){.user = (void *)(intptr_t)i, .message = heard, .map_allowed = any_map, .session_end = ended};
         guests[i] = nx_net_create(&cfg);
         nx_net_order_set(guests[i], order, coop, (const uint8_t[NX_NET_TAG_LEN]){0});
@@ -219,7 +225,7 @@ int main(int argc, char **argv)
         static uint64_t shared;
         uint64_t now = nx_net_now_ms();
         int joined = 0;
-        for (int i = 0; i < GUESTS; ++i) {
+        for (int i = 0; i < count; ++i) {
             nx_net_poll(guests[i], now);
             joined += nx_net_state_get(guests[i]) == NX_NET_JOINED;
         }
@@ -228,7 +234,7 @@ int main(int argc, char **argv)
         if (now - shared < 33)
             continue;
         shared = now;
-        for (int i = 0; i < GUESTS; ++i)
+        for (int i = 0; i < count; ++i)
             share(i, now);
     }
 }

@@ -1,20 +1,23 @@
-# Two games, one comparison
+# Compare each guest with the host
 
-This test answers one question with numbers: does the guest see what the host sees? Two games run at the same time on private displays, each played by a robot. A small relay between them delays and drops packets. A test build of the loader writes down in every drawn frame what its game shows, and `compare` puts the two records side by side.
+Run two to four games at once. Each robot has its own display and writes what the game draws. Each guest has a relay that can delay or drop packets. `compare` checks every guest against the host.
 
 ```sh
 export Z="/path/to/the/test/harness"
-make -j8 coop-rig
-tests/coop/run -n monsters horde-near horde-bad
+make -j4 coop-rig
+tests/coop/run -n monsters -P 4 -j 1 horde-near horde-bad
 tests/coop/run -n monsters -o /tmp/after.md
 make test-coop-tools
+bash tests/coop/run_check build/coop/compare
 ```
+
+The last command checks the tables with made-up recordings. If one fight is too short, `run` prints the rows for the others and returns failure. It also returns failure if it cannot write the table.
 
 Give `-n` a name of your own. It becomes the folder `run/rigs/c-NAME` of the test harness, so several people can measure at the same time. Build first: `run` takes the loader from `build/win32/coop/wsteam.dll` and does not notice that a source file is newer.
 
 `Z` names the folder of the test harness, which is not part of this repository. It holds a copy of the game in `run/foehn/game`. The parts `ember` and `boss` need the campaign, `build/nextural-VERSION-ember.zip` from `tools/pack-ember`, or `COOP_EMBER` with the place of another one.
 
-A pair needs about 65 seconds, all twelve about five minutes with three pairs at a time (`-j`). Every pair waits for its place in `tools/smoke/turn`.
+Each session waits for a place in `tools/smoke/turn`. Start with `-j 1` on a shared machine.
 
 | Part | What happens there |
 | --- | --- |
@@ -26,7 +29,7 @@ A pair needs about 65 seconds, all twelve about five minutes with three pairs at
 | `hall` | The hall of `horde` with nobody in it, for looking at a player. Only when asked for by name. |
 | `press` | `mods/coop_press`: a hall with a lever, a switch and a valve that open things, a button that calls a lift, a use door, a key door with its key, and the exit button. For the plan lines `stop`, see below. Only when asked for by name. |
 | `way` | From the exit of one map to the first step in the next, and to the end of the campaign. `COOP_MOD` is the folder of a campaign, `COOP_MAP` the map to begin with, and the plan lines `leg` and `act` say what the robots do, see below. Only when asked for by name. |
-| `start` | The first level of the game with `examples/horde_coop`: both players begin without a weapon. Only when asked for by name. |
+| `start` | The first level of the game with `examples/horde_coop`: all players begin without a weapon. Only when asked for by name. |
 
 | Condition | Line between the games |
 | --- | --- |
@@ -37,30 +40,32 @@ A pair needs about 65 seconds, all twelve about five minutes with three pairs at
 | Option | |
 | --- | --- |
 | `-t 50` | seconds of play |
-| `-j 3` | pairs at the same time |
-| `-w 640x480` | size of both windows. Small windows keep the pictures per second near 60. |
-| `-s 4` | take four pictures of both windows at the same moment, `both-N.png`. Use `-w 1024x768` with it. For a picture the guest is put beside the host and looks the same way, so do not mix picture runs into the numbers. |
-| `-f` | with `-s`: the guest stands in front of the host, and the two face each other and fire |
-| `-d 12` | the guest dies after 12 seconds of play |
+| `-P 2` | players including the host, from 2 to 4 |
+| `-j 3` | sessions at the same time |
+| `-w 640x480` | size of all windows. Small windows keep the pictures per second near 60. |
+| `-s 4` | take four pictures of all windows at the same moment, `both-N.png`. Use `-w 1024x768` with it. For a picture the guest is put beside the host and looks the same way, so do not mix picture runs into the numbers. |
+| `-f` | with `-s`: the guests face the host and everyone fires |
+| `-d 12` | each guest dies after 12 seconds of play |
 | `-e 12` | the host dies after 12 seconds of play |
-| `-l 20` | the host fights 20 seconds alone before the guest comes |
+| `-l 20` | the host fights 20 seconds alone before the guests come |
 | `-b 25:400,40:200` | breaks: nothing passes the line in the 400 ms after second 25 and in the 200 ms after second 40, counted from the first packet, which is a few seconds before the fight |
 | `-k` | with `-b`: the host kills all its monsters a tenth of a second after the first break begins, so their deaths fall into it |
 | `-o FILE` | write the tables into a file as well |
-| `-g 10` | film both windows side by side for 10 seconds, `film.mkv`, 10 pictures a second (`COOP_FPS`), with the time of day in the middle |
+| `-g 10` | film all windows side by side for 10 seconds, `film.mkv`, 10 pictures a second (`COOP_FPS`), with the time of day in the middle |
 
-`COOP_FRAMES=999` runs both games with the video option Uncap, where the game draws several pictures for one step and in another order. Set `vblank_mode=0` with it, or the display of the test holds the game at 60 pictures a second. `run` names every game whose log says that names and texts were away for a moment (`screen:` in `loader.log`).
+`COOP_FRAMES=999` runs all games with the video option Uncap, where the game draws several pictures for one step and in another order. Set `vblank_mode=0` with it, or the display of the test holds the game at 60 pictures a second. `run` names every game whose log says that names and texts were away for a moment (`screen:` in `loader.log`).
 
-`COOP_WITH="folder folder"` switches on more mods in both games, for example `COOP_WITH=examples/recipes/kill_board`.
+`COOP_WITH="folder folder"` switches on more mods in every game, for example `COOP_WITH=examples/recipes/kill_board`.
 
-Everything lands in `run/rigs/c-NAME/out/PART-CONDITION`: both records, both `loader.log`, what the games printed, and `wire.txt` with the bytes of every second. `COOP_LEAVE=1` keeps the two game folders, for example to read the `log.txt` of a mod. For one pair in full sentences:
+Look in `run/rigs/c-NAME/out/PART-CONDITION`. The games are called `host`, `join`, `join2` and `join3`. Each has a recording and logs. Each guest has a traffic log (`wire.txt`, `wire2.txt` or `wire3.txt`). With more than two players the tables name the guest in each row. Set `COOP_LEAVE=1` to keep the game folders as well, for example to read the `log.txt` of a mod. For one guest in full sentences:
 
 ```sh
 cd "$Z/run/rigs/c-NAME/out/horde-far"
 ~/nextural/build/coop/compare host.bin join.bin wire.txt
+~/nextural/build/coop/compare --players 4 host.bin join.bin wire.txt join2.bin wire2.txt join3.bin wire3.txt
 ```
 
-`compare` also takes `--lag 130`, to judge against a delay you intend instead of the one it finds.
+`compare` reads two to eight recordings, host first. Give a traffic log after every guest or leave them all out. It also takes `--lag 130`, to judge against a delay you intend instead of the one it finds.
 
 ## Play Horde Co-op
 
@@ -88,7 +93,7 @@ For a closer look, copy [judge](mods/judge) into `mods` and enable it on every c
 
 ## One player shows, the other looks
 
-`COOP_HOST_PLAN` and `COOP_JOIN_PLAN` add lines to what the two robots are told, `COOP_HOST_NAME` and `COOP_JOIN_NAME` give them names. With `show` the host stands at one place and goes through a fixed list, and with `watch` the guest stands still and looks at him.
+Set `COOP_HOST_PLAN` for the host and `COOP_JOIN_PLAN` for the guests. `COOP_JOIN2_PLAN` and `COOP_JOIN3_PLAN` replace the guest plan for those robots. Give each a name with `COOP_HOST_NAME`, `COOP_JOIN_NAME`, `COOP_JOIN2_NAME` or `COOP_JOIN3_NAME`. For example, to have just the last guest die, use `COOP_JOIN3_PLAN='die = 12' tests/coop/run -P 4 -j 1 -n last hall-near`.
 
 ```sh
 COOP_HOST_PLAN=$'place = 0 8 900 1\nshow = 2\nonly = 7' COOP_JOIN_PLAN=$'watch = 420\nangle = 100' \
@@ -109,7 +114,7 @@ COOP_HOST_PLAN=$'place = 0 8 900 1\nshow = 2\nonly = 7' COOP_JOIN_PLAN=$'watch =
 | `flood = 12`, `pace = 1000` | a hostile player: from the fifth second he claims 156 shots in every step, of kind `flood - 1` in the order of `NX_SHOT_...` in `mod_coop_wire.h`, each with this speed. The pictures a second of the other game in the table show whether the limits hold |
 | `save = 6`, `load = 9` | write slot 0 after 6 seconds, load it after 9, and write slot 1 three seconds after that |
 
-Both can also go on a tour. The tour starts at the next full ten seconds of the clock after both are there, so what stands in the same line of both plans happens at the same moment.
+The robots can also go on a tour. The tour starts at the next full ten seconds of the clock after everyone arrives. Put actions on the same line of each plan to do them together.
 
 ```sh
 COOP_HOST_PLAN=$'stop = -1200 8 -640 0 0 1\nstop = 1040 24 -300 0 0 0' \
@@ -138,21 +143,21 @@ COOP_JOIN_PLAN=$'leg = ember_station__ember_a 6 2 202 0 -5450 0' \
 | --- | --- |
 | `leg = MAP AFTER FIRE X Y Z YAW` | up to 8, one for each map. AFTER seconds after the start of the map the robot is put at the place and presses use once a second until the level ends. 0 leaves him where he is. FIRE seconds after the end he begins to press fire, 0 for never |
 | `map = MAP` | the `act` lines below it are only for this map |
-| `act = SECOND WHAT` | up to 160, counted from the first step in a map at which both players are there. `menu` opens the pause menu, `menu 0` closes it, `leave` leaves the session, `start MAP` begins a new game there, `die` takes all health, `keep 200` holds it at 200, `go X,Y,Z,YAW` puts the robot at a place, with a fifth number for the tilt of the view, `look YAW,TILT` turns him, `walk 1` and `walk 0` press and let go of forward, `jump` jumps, `fire 1` and `fire 0` press and let go of fire, `tap` presses the use key once, `use` presses use at the nearest lever, `gift NAME` gives a thing, `kill` kills all monsters as the host, `near` writes what stands around into the log, `wait N` changes the setting **Exit waits**, `end N` writes N into `level.end`, `keys` gives keyboard and mouse back to the game, which a test run otherwise takes away |
+| `act = SECOND WHAT` | up to 160, counted from the first step in a map. The first map waits for everyone. `menu` opens the pause menu, `menu 0` closes it, `leave` leaves the session, `start MAP` begins a new game there, `die` takes all health, `keep 200` holds it at 200, `go X,Y,Z,YAW` puts the robot at a place, with a fifth number for the tilt of the view, `look YAW,TILT` turns him, `walk 1` and `walk 0` press and let go of forward, `jump` jumps, `fire 1` and `fire 0` press and let go of fire, `tap` presses the use key once, `use` presses use at the nearest lever, `gift NAME` gives a thing, `kill` kills all monsters as the host, `near` writes what stands around into the log, `wait N` changes the setting **Exit waits**, `end N` writes N into `level.end`, `keys` gives keyboard and mouse back to the game, which a test run otherwise takes away |
 
 The movements of doors and lifts are in `host-movers.txt` and `join-movers.txt`, as for a tour. Each game writes a line `ends:` into its `loader.log` whenever the map, `level.end`, `game.state`, the menu or life and death change, with the time in seconds. Both use the same clock, so the difference of two lines is what one player waits for the other.
 
-## Seven players on a stage
+## The stage
 
-`tests/coop/stage` starts one real game as host in the hall of `horde`, without monsters, and lets `build/accept/crowd` join as seven players who change places every four seconds: side by side with different guns, in one line, close, above and below, out of sight, running around, dead, in a row. It takes a picture of each scene, `N-sceneM.png`.
+`tests/coop/stage` starts one real game as host in the hall of `horde`, without monsters, and lets `build/accept/crowd` join as seven guests who change places every four seconds: side by side with different guns, in one line, close, above and below, out of sight, running around, dead, in a row. It takes a picture of each scene, `N-sceneM.png`.
 
 ```sh
-make -j8 coop-rig build/accept/crowd
-tests/coop/stage -n names -w 1920x1080
+make -j4 coop-rig build/accept/crowd
+tests/coop/stage -n names -P 8 -w 1920x1080
 tests/coop/stage -n names -w 3440x1440 -p '-1500 8 1500 0.6'
 ```
 
-`-m horde` keeps the monsters of the hall. The line `kB/s sent for them` in `loader.log` is then the sum for all seven. `-l '125 25 5'` puts the seven behind the line `bad` (delay one way, jitter, percent lost), and `wire.txt` counts the bytes as in a pair.
+`-P` counts the host and guests, from 2 to 8. The default is 8. `-m horde` keeps the monsters of the hall. The line `kB/s sent for them` in `loader.log` is then the sum for all guests. `-l '125 25 5'` puts all guests behind the line `bad` (delay one way, jitter, percent lost), and `wire.txt` counts the bytes as in a pair.
 
 `-p` is the place and the direction of the host in radians. `-m guns` starts without the crowd, and the robot fires every weapon in turn.
 
@@ -179,9 +184,9 @@ Two runs are never the same fight. Between two full runs of the same code the me
 | --- | --- |
 | `relay.c` | UDP relay for up to eight guests, no rights needed. Packets keep their order. A list of breaks as the last argument makes it silent for a while. |
 | `record.c`, `record.h` | The recorder and its format. `coop_record()` is called at the start of `nx_coop_draw()`, only with `NX_COOP_RECORD`. |
-| `robot.c` | Hosts or joins, then walks, turns, fights and spins in turns of ten seconds. Host and guest are half a turn apart. It includes `src/loader/mod_steps.c` and uses its eyes and hands. Who has seen no monster for a second and a half is put near the next one. Health is held at 200. |
+| `robot.c` | Hosts or joins, then walks, turns, fights and spins in turns of ten seconds. The robots start at equal intervals around a turn. It includes `src/loader/mod_steps.c` and uses its eyes and hands. Who has seen no monster for a second and a half is put near the next one. Health is held at 200. |
 | `compare.c` | The comparison. `--check` runs it on two made-up records with known faults. |
-| `run`, `relay_check` | The runs, and a test of the relay. |
+| `run`, `stage`, `slots`, `relay_check` | Start the games, reserve displays and ports, and test the relay. |
 
 The rules of `mk/test_coop.mk` take every object of the normal loader and replace four of them, so the measured code is the shipped code.
 

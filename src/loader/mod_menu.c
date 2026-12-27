@@ -867,7 +867,7 @@ static void mods_apart(void)
     } else {
         block(20, 312, 600, 2, todo & NX_MATCH_CHANGE    ? "Change this in your game, start it again, then join once more."
                                : todo & NX_MATCH_RESTART ? "Start the game again, then join once more."
-                                                         : "Only the host can change this. Tell your friend, and join once more when it is done.");
+                                                         : "Ask the host to change this, then join again.");
         if (button(TO_MODS, 20, 346, 130, "MODS"))
             set_page(LIST);
         if (todo & NX_MATCH_GET && nx_job_ready() && button(TO_GET, 170, 346, 130, "Get mods")) {
@@ -924,7 +924,7 @@ static void hosting(int down, const nx_online_view *v)
     }
     if (!n)
         block(280, 196 + down, 340, 2, v->step ? "No other player is here. Send your friends the code."
-                                               : "No other player is here. Send your friend the join code.");
+                                               : "No other player is here. Send your friends the join code.");
     if (v->why)
         for (size_t i = 0, end = (size_t)snprintf(s, sizeof s, "%s%s", v->why == NX_WHY_OLD_CODE ? "" : TRIES_AGAIN " ", nx_online_way_out()); i < end; ++i)
             s[i] = s[i] == '\n' ? ' ' : s[i];
@@ -996,7 +996,7 @@ static void network(void)
         label(66, "Listen on (0.0.0.0 is every network) and UDP port");
         field(IP, 32, 20, 96, 260, ip, "Enter IPv4 address");
         field(PORT, 33, 302, 96, 132, port, "Port");
-        label(140, "Address your friend uses. At home this is the one shown; over the internet it is "
+        label(140, "Address to share. At home use the one shown. Over the internet use "
                    "your public IPv4 address.");
         field(ADVERTISE, 42, 20, 176, 260, public_ip, "Enter IPv4 address");
         if (button(34, 20, 232, 220, "Start hosting")) {
@@ -1020,9 +1020,9 @@ static void network(void)
             field(KEY, 46, 20, 154, 480, key, "Session key");
         } else {
             field(CODE, 35, 20, 110, 600, code, "Enter join code");
-            say(146, nx_online_there() ? "Type the short code from your friend, or copy\nit and choose Paste. A long old join code\n"
+            say(146, nx_online_there() ? "Type the short code from the host, or copy\nit and choose Paste. A long old join code\n"
                                          "goes here too."
-                                       : "Copy the join code your friend sent you, then\nchoose Paste here.");
+                                       : "Copy the join code from the host, then\nchoose Paste here.");
         }
         if (button(36, 20, 212, 200, "Join session"))
             join_now();
@@ -1063,8 +1063,8 @@ static void network(void)
         if (nx_match_kept())
             own_order(262 + down);
         else
-            paragraph(262 + down, 4, "Both players need the same mods switched on. One of you chooses Host and sends the code to the "
-                                     "other, who chooses Join.");
+            paragraph(262 + down, 4, "Everyone needs the same mods switched on. Choose Host and send the code to the others. "
+                                     "They choose Join.");
         if (nx_online_there() && button(77, 20, 330 + down, 210, "Account")) {
             came_from = NETWORK;
             set_page(ACCOUNT);

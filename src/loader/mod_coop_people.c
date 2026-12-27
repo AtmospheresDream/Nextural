@@ -3,7 +3,7 @@
 
 enum { STANDS = 128, SHARE_MS = 32, SHARE_IDLE_MS = 100, RELAYED_MS = 40, FALLS = 24, FLASH = 7, MESSAGE = 1000 };
 enum { MOODS = AWAY | SILENT, TOLD = PRESENT | ALIVE | PAUSED | FINISHED | CROUCHED | IN_AIR | AIMING | KICKING | RIDING | PRESSING };
-enum { PRESS_MS = 400, GLIDE_MOST = 200 };
+enum { PRESS_MS = 400, GLIDE_MOST = 200, SAY_AGAIN = 3 };
 #define BODY "xFemBrute"
 #define FAST 90.0f
 static const float STANDING = 157, SITTING = 118, LYING = 34;
@@ -83,21 +83,20 @@ void nx_coop_clean_map(void)
             nx_engine_actor_set(&found[i], NX_ACTOR_REMOVE);
 }
 
-static int in_session(int id)
+static unsigned members(void)
 {
     nx_net_peer list[NX_NET_PEERS_MAX];
     int n = nx_net_peers(coop.net, list, NX_NET_PEERS_MAX);
-    while (n && list[n - 1].id != id)
-        --n;
-    return n;
+    unsigned ids = 0;
+    for (int i = 0; i < n; ++i)
+        ids |= 1u << list[i].id;
+    return ids;
 }
 
 static void hear(const coop_told *t, double at)
 {
     person *p = &people[t->id];
     float place[COOP_PARTS] = {t->pos[0], t->pos[1], t->pos[2], t->yaw, t->pitch, 0};
-    if (t->id == coop_me() || !in_session(t->id))
-        return;
     if (!(t->flags & SILENT))
         p->spoke = nx_net_now_ms();
     p->mood = t->flags & MOODS;
@@ -154,6 +153,7 @@ void coop_hear_people(int from, const uint8_t *in, size_t len)
     size_t at = 3, n = in[2];
     if (n > (host ? 1 : NX_NET_PEERS_MAX))
         return;
+    unsigned ids = members() & ~(1u << coop_me());
     for (size_t i = 0; i < n; ++i) {
         coop_told t;
         size_t took = coop_told_person(in + at, len - at, &t);
@@ -162,7 +162,8 @@ void coop_hear_people(int from, const uint8_t *in, size_t len)
         at += took;
         if (host)
             t.id = from;
-        hear(&t, sent - t.age);
+        if (ids >> t.id & 1)
+            hear(&t, sent - t.age);
     }
     coop_hear_shots(from, in + at, len - at, sent);
 }
@@ -251,16 +252,17 @@ void coop_share_people(int same_map)
         len += coop_tell_person(out + len, &t);
         ++out[2];
     }
-    len += coop_tell_shots(out + len, sizeof out - len);
-    nx_net_value v = {.str = (const char *)out, .len = len};
-    nx_net_send(coop.net, coop.wire, host ? NX_NET_TO_ALL : NX_NET_HOST_ID, PEOPLE, &v, 1);
+    coop_send_people(out, len, sizeof out);
 }
 
 void coop_share_loading(void)
 {
-    shared_at = 0;
     loading = 1;
-    coop_share_people(0);
+    for (int i = 0; i < SAY_AGAIN; ++i) {
+        shared_at = 0;
+        coop_share_people(0);
+        nx_net_flush(coop.net);
+    }
     loading = 0;
 }
 
@@ -270,9 +272,11 @@ static void stand_clear(float pos[3], const float mine[3], float yaw, int id)
     if (d >= ELBOW || fabsf(pos[1] - mine[1]) > 2 * ELBOW)
         return;
     if (d < ELBOW / 2) {
-        x = sinf(yaw + 0.7f * (float)(id % 3 - 1));
-        z = cosf(yaw + 0.7f * (float)(id % 3 - 1));
-        d = 1;
+        int index = (id + NX_NET_PEERS_MAX - coop_me() - 1) % NX_NET_PEERS_MAX;
+        float angle = yaw + 6.2831853f * (float)index / (NX_NET_PEERS_MAX - 1);
+        pos[0] = mine[0] + sinf(angle) * 80;
+        pos[2] = mine[2] + cosf(angle) * 80;
+        return;
     }
     pos[0] = mine[0] + x * ELBOW / d;
     pos[2] = mine[2] + z * ELBOW / d;

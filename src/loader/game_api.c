@@ -165,7 +165,7 @@ static unsigned unsafe_dispatch;
 static nx_engine_sink sink;
 static void *sink_user;
 
-enum { BUCKETS = 1024, KIND_MAX = 64, LIST_LIMIT = 65536, PLAYER_HP = 200 };
+enum { BUCKETS = 1024, KIND_MAX = 64, LIST_LIMIT = 65536, PLAYER_HP = 200, USABLE = 0x800 };
 static const double rad_to_deg = 57.29577951308232;
 
 typedef struct live_ent {
@@ -932,6 +932,7 @@ int nx_engine_wire(nx_game_ent ent, nx_wire *w, int write)
     live_ent *e = resolve(ent.index);
     int32_t *tag, *sends;
     uint8_t *off;
+    uint32_t flags = 0;
     if (!e || e->handle.gen != ent.gen || !(tag = field(e->ptr, TAG, 4, write)) ||
         !(sends = field(e->ptr, SENDS, 4, write)) || !(off = field(e->ptr, FIELD_OFF, 1, 0)))
         return 0;
@@ -940,7 +941,8 @@ int nx_engine_wire(nx_game_ent ent, nx_wire *w, int write)
         *sends = w->sends;
         return 1;
     }
-    *w = (nx_wire){.tag = *tag, .sends = *sends, .off = *off != 0};
+    read_field(e->ptr, FLAGS, &flags, 4);
+    *w = (nx_wire){.tag = *tag, .sends = *sends, .off = *off != 0, .ready = (flags & USABLE) != 0};
     text_of(e->ptr, ENT_NAME, w->name);
     return 1;
 }

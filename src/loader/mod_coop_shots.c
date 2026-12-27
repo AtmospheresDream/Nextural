@@ -7,7 +7,7 @@ enum { FAR_FIRE = 8192, MOST_OF_ONE = 160, MOST_OF_ALL = 480, MOST_OF_BEASTS = 2
 typedef struct {
     coop_fired f;
     double at;
-    int left;
+    uint8_t copies[NX_NET_PEERS_MAX + 1];
 } shot;
 typedef struct {
     shot s[WAITING];
@@ -159,7 +159,7 @@ static void tell_shot(const nx_body_shot *b)
     if (!s || s->f.id != coop_me() || s->f.kind != b->kind || s->at < coop.now || s->f.n == COOP_PELLETS ||
         coop_apart(s->f.pos, b->pos) > 1) {
         shot first = {.f = {.id = coop_me(), .kind = b->kind, .seq = ++counted & 255, .speed = speed},
-                      .at = coop.now, .left = TWICE};
+                      .at = coop.now};
         memcpy(first.f.pos, b->pos, sizeof first.f.pos);
         s = join(&telling, &first);
     }
@@ -255,6 +255,28 @@ void coop_charges_left(int id)
     ntheirs = kept;
 }
 
+static void forget_shots(line *l, int id)
+{
+    int kept = 0;
+    for (int i = 0; i < l->n; ++i)
+        if (l->s[i].f.id != id)
+            l->s[kept++] = l->s[i];
+    l->n = kept;
+}
+
+void coop_shots_left(int id)
+{
+    coop_charges_left(id);
+    forget_shots(&telling, id);
+    for (int i = 0; i < telling.n; ++i)
+        telling.s[i].copies[id] = TWICE;
+    forget_shots(&coming, id);
+    memset(&from_whom[id], 0, sizeof from_whom[id]);
+    for (size_t i = 0; i < nliving; ++i)
+        if (living[i].who == id)
+            take_away(living[i].ent);
+}
+
 void coop_charges_out(void)
 {
     nx_actor a;
@@ -266,24 +288,53 @@ void coop_charges_out(void)
         }
 }
 
-size_t coop_tell_shots(uint8_t *out, size_t room)
+static void send_to(int id, uint8_t *out, size_t len, size_t room)
 {
-    size_t len = 1;
-    int kept = 0;
-    out[0] = 0;
+    uint8_t *count = out + len++;
+    shot *picked[WAITING];
+    *count = 0;
     for (int i = 0; i < telling.n; ++i) {
         shot *s = &telling.s[i];
-        if (len + COOP_FIRED_BYTES + 4 * (size_t)s->f.n <= room) {
-            s->f.age = (unsigned)fmin(1020, fmax(0, coop.now - s->at));
-            len += coop_tell_fired(out + len, &s->f);
-            ++out[0];
-            --s->left;
+        if (s->f.id == id || s->copies[id] == TWICE || coop.now - s->at >= LATE_MS)
+            continue;
+        if (len + COOP_FIRED_BYTES + 4 * (size_t)s->f.n > room)
+            break;
+        s->f.age = (unsigned)fmax(0, coop.now - s->at);
+        len += coop_tell_fired(out + len, &s->f);
+        picked[(*count)++] = s;
+    }
+    nx_net_value v = {.str = (const char *)out, .len = len};
+    if (nx_net_send(coop.net, coop.wire, id, PEOPLE, &v, 1))
+        for (int i = 0; i < *count; ++i)
+            ++picked[i]->copies[id];
+}
+
+void coop_send_people(uint8_t *out, size_t len, size_t room)
+{
+    int host = nx_net_is_host(coop.net);
+    if (!telling.n) {
+        send_to(host ? NX_NET_TO_ALL : NX_NET_HOST_ID, out, len, room);
+        return;
+    }
+    nx_net_peer peers[NX_NET_PEERS_MAX] = {{.id = NX_NET_HOST_ID}};
+    int n = host ? nx_net_peers(coop.net, peers, NX_NET_PEERS_MAX) : 1;
+    for (int j = 0; j < n; ++j)
+        if (peers[j].id != coop_me())
+            send_to(peers[j].id, out, len, room);
+    int kept = 0;
+    for (int i = 0; i < telling.n; ++i) {
+        const shot *s = &telling.s[i];
+        if (coop.now - s->at >= LATE_MS)
+            continue;
+        for (int j = 0; j < n; ++j) {
+            int id = peers[j].id;
+            if (id != coop_me() && id != s->f.id && s->copies[id] < TWICE) {
+                telling.s[kept++] = *s;
+                break;
+            }
         }
-        if (s->left > 0)
-            telling.s[kept++] = *s;
     }
     telling.n = kept;
-    return len;
 }
 
 void coop_hear_shots(int from, const uint8_t *in, size_t len, double sent)
@@ -292,12 +343,12 @@ void coop_hear_shots(int from, const uint8_t *in, size_t len, double sent)
     uint64_t now = nx_net_now_ms();
     size_t at = 1, took;
     for (int i = 0; len && i < in[0]; ++i, at += took) {
-        shot s = {.left = TWICE};
+        shot s = {0};
         if (!(took = coop_told_fired(in + at, len - at, &s.f)))
             return;
         int id = s.f.id = host ? from : s.f.id;
-        if (id == coop_me() || s.f.kind > NX_SHOT_BLAST ||
-            (now - from_whom[id].heard < SOON_MS && (int8_t)(uint8_t)(s.f.seq - from_whom[id].seq) <= 0))
+        if (id == coop_me() || !people[id].spoke || s.f.kind > NX_SHOT_BLAST ||
+            (from_whom[id].heard && now - from_whom[id].heard < SOON_MS && (int8_t)(uint8_t)(s.f.seq - from_whom[id].seq) <= 0))
             continue;
         from_whom[id].seq = s.f.seq;
         from_whom[id].heard = now;
@@ -359,7 +410,7 @@ void coop_show_shots(void)
     for (int i = 0; i < coming.n; ++i) {
         const shot *s = &coming.s[i];
         double late = coop_show_time(s->f.id) - s->at;
-        if (late < 0 && late > -SOON_MS)
+        if (late > -SOON_MS && late < LATE_MS && (late < 0 || s->f.n > most))
             coming.s[kept++] = *s;
         else if (late >= 0 && late < LATE_MS && coop_here(s->f.id) && people[s->f.id].body.gen)
             most -= fire(&s->f, most);

@@ -10,17 +10,19 @@ LOADER=${COOP_LOADER:-$ROOT/build/win32/coop/wsteam.dll}
 FOEHN=${COOP_FOEHN:-$ROOT/foehn/build/foehn}
 NXMAP=$ROOT/build/tools/nxmap
 TOOLS=$ROOT/build/coop
+PLAYERS=2
 NAME=c-measure JOBS=3 LONG=50 SHOTS=0 KEEP=200 DIE=0 HOSTDIE=0 LATE=0 SIZE=640x480 TABLE= DUEL=0 FILM=0 BREAKS= KILL=0
 usage() {
 	cat >&2 <<-END
-	usage: run [-n name] [-j pairs at a time] [-t seconds of fight] [-s pictures] [-d second at which the guest dies] [-e second at which the host dies] [-l seconds the guest comes later] [-w window, 640x480] [-f: on pictures the two face each other and fire] [-g seconds of film] [-b breaks of the line, second:ms,...] [-k: the host kills all monsters in the first break] [-o file for the tables] [part-condition ...]
+	usage: run [-n name] [-P players, 2 to 4] [-j sessions at a time] [-t seconds of fight] [-s pictures] [-d second at which the guest dies] [-e second at which the host dies] [-l seconds the guest comes later] [-w window, 640x480] [-f: on pictures the guests face the host and fire] [-g seconds of film] [-b breaks of the line, second:ms,...] [-k: the host kills all monsters in the first break] [-o file for the tables] [part-condition ...]
 	parts: ember floor horde boss zoo hall press start way; conditions: near (0 ms) far (60 ms) bad (250 ms, 5 percent lost)
 	no selection means every part but zoo and hall under every condition
 	END
 	exit 2
 }
-while getopts "n:j:t:s:d:e:l:w:o:g:b:kfh" o; do
+while getopts "P:n:j:t:s:d:e:l:w:o:g:b:kfh" o; do
 	case $o in
+	P) PLAYERS=$OPTARG ;;
 	n) NAME=c-${OPTARG#c-} ;;
 	j) JOBS=$OPTARG ;;
 	t) LONG=$OPTARG ;;
@@ -39,6 +41,9 @@ while getopts "n:j:t:s:d:e:l:w:o:g:b:kfh" o; do
 done
 shift $((OPTIND - 1))
 [[ $NAME =~ ^c-[a-z0-9-]+$ ]] && [[ $SIZE =~ ^[0-9]+x[0-9]+$ ]] && [[ $BREAKS =~ ^([0-9.]+:[0-9]+,?)*$ ]] || usage
+[[ $PLAYERS =~ ^[234]$ && $JOBS =~ ^[1-9][0-9]*$ ]] || usage
+roles=(host join join2 join3)
+roles=("${roles[@]:0:PLAYERS}")
 RIG=$Z/run/rigs/$NAME
 [ $# -gt 0 ] || set -- {ember,floor,horde,boss}-{near,far,bad}
 for test; do [[ $test =~ ^(ember|floor|horde|boss|zoo|hall|press|start|way)-(near|far|bad)$ ]] || usage; done
@@ -60,11 +65,19 @@ clear_copy() {
 	rm -rf "${RIG:?}/${1:?}"
 }
 
-name_of() { [ $1 = host ] && echo "${COOP_HOST_NAME:-}" || echo "${COOP_JOIN_NAME:-}"; }
-plan_of() { [ $1 = host ] && echo "${COOP_HOST_PLAN:-}" || echo "${COOP_JOIN_PLAN:-}"; }
+setting() {
+	local key=COOP_${1^^}_$2
+	printf '%s' "${!key-$3}"
+}
 
 side() {
-	local name=$1 role=$2 mod=$3 to=$RIG/$1
+	local name=$1 role=$2 mod=$3 to=$RIG/$1 index=$4 plan= player_name=
+	if [ "$index" -gt 0 ]; then
+		plan=${COOP_JOIN_PLAN:-}
+		[ "$PLAYERS" = 2 ] || player_name="Guest $index"
+	fi
+	plan=$(setting "$role" PLAN "$plan")
+	player_name=$(setting "$role" NAME "$player_name")
 	clear_copy "$name"
 	[ ! -e "$to" ] || { echo "$to is not a copy made here" >&2; return 1; }
 	cp -al "$RIG/base" "$to" && mkdir -p "$to/save" "$to/mods" || return 1
@@ -86,22 +99,36 @@ side() {
 	for more in ${COOP_WITH:-}; do
 		cp -a "$more" "$to/mods/" && echo "enabled = $(basename "$more")" >> "$to/mods/active.txt" || return 1
 	done
-	printf 'role = %s\nport = %d\nkeep = %d\nshots = %d\nduel = %d\n%s%s\n' $role $PORT $KEEP $SHOTS $DUEL "$PLACE" "$(plan_of $role)" > "$to/mods/coop_test.txt"
-	[ -z "$(name_of $role)" ] || name_of $role > "$to/mods/player.txt"
+	printf 'role = %s\nport = %d\nplayers = %d\nseat = %d\nkeep = %d\nshots = %d\nduel = %d\n%s%s\n' "$role" "${ports[index]}" "$PLAYERS" "$index" "$KEEP" "$SHOTS" "$DUEL" "$PLACE" "$plan" > "$to/mods/coop_test.txt" || return 1
+	[ -z "$player_name" ] || printf '%s\n' "$player_name" > "$to/mods/player.txt"
 }
 
 film() {
-	local i
+	local i filters= views=
+	local -a inputs=()
 	for ((i = 0; i < 300; i++)); do grep -q ' joined' "$2" 2>/dev/null && break; sleep 0.2; done
-	timeout $((FILM + 30)) ffmpeg -nostdin -loglevel error -f x11grab -use_wallclock_as_timestamps 1 -draw_mouse 0 -framerate 30 -video_size $SIZE -i :$BASE \
-		-f x11grab -use_wallclock_as_timestamps 1 -draw_mouse 0 -framerate 30 -video_size $SIZE -i :$SECOND \
-		-filter_complex "[0:v]fps=${COOP_FPS:-10}[a];[1:v]fps=${COOP_FPS:-10}[b];[a][b]hstack=inputs=2:shortest=1,drawtext=font=monospace:fontsize=22:fontcolor=yellow:box=1:boxcolor=black:x=(w-tw)/2:y=4:text='%{localtime\\:%H.%M.%S}'" -t $FILM -copyts -start_at_zero -fps_mode passthrough \
-		-c:v libx264 -preset ultrafast -crf 16 -y "$1/film.mkv" 2> "$1/film.log"
+	for i in "${!roles[@]}"; do
+		inputs+=(-f x11grab -use_wallclock_as_timestamps 1 -draw_mouse 0 -framerate 30 -video_size "$SIZE" -i ":${screens[i]}")
+		filters+="[$i:v]fps=${COOP_FPS:-10}[v$i];"
+		views+="[v$i]"
+	done
+	timeout $((FILM + 30)) ffmpeg -nostdin -loglevel error "${inputs[@]}" \
+		-filter_complex "${filters}${views}hstack=inputs=$PLAYERS:shortest=1,drawtext=font=monospace:fontsize=22:fontcolor=yellow:box=1:boxcolor=black:x=(w-tw)/2:y=4:text='%{localtime\\:%H.%M.%S}'" -t "$FILM" -copyts -start_at_zero -fps_mode passthrough \
+		-c:v libx264 -threads 4 -preset ultrafast -crf 16 -y "$1/film.mkv" 2> "$1/film.log"
+}
+
+stop_games() {
+	local pid
+	for pid in "${games[@]}"; do end foehn "$pid"; done
+	for pid in "${relays[@]}"; do end "$TOOLS/relay" "$pid"; done
+	for pid in "${displays[@]}"; do end Xvfb "$pid"; done
 }
 
 pair() {
 	local test=$1 part=${1%-*} line=${1#*-} out=$RIG/out/$1 mod map skill=2 delay=0 jitter=0 loss=0 i n code
-	PLACE= PART= HOST= JOIN= WIRE= XH= XJ=
+	local role dir wire ready running failed=0
+	local -a screens=() ports=() pictures=()
+	PLACE= PART= games=() relays=() displays=()
 	case $part in
 	ember) mod=ember_station map=ember_station__ember_a ;;
 	floor) mod=bottomless map=bottomless__00000005_${COOP_FLOOR:-8} ;;
@@ -116,82 +143,121 @@ pair() {
 	esac
 	mkdir -p "$out"
 	. "$ROOT/foehn/tools/slot.sh"
-	take_slot
-	rm -f "${out:?}"/*.mkv "${out:?}"/*.log "${out:?}"/*.bin "${out:?}"/*.png "${out:?}"/*.txt
-	side "$test-host" host $mod || return 1
-	printf 'map = %s\nskill = %d\nseconds = %d\nroute = 1\n' $map $skill $((LONG + LATE + 30)) > "$RIG/$test-host/mods/test_run.txt"
-	side "$test-join" join $mod || return 1
-	[ "$HOSTDIE" = 0 ] || echo "die = $HOSTDIE" >> "$RIG/$test-host/mods/coop_test.txt"
-	[ $KILL = 0 ] || echo "kill = 1" >> "$RIG/$test-host/mods/coop_test.txt"
-	[ "$LATE" = 0 ] || echo "late = $LATE" >> "$RIG/$test-host/mods/coop_test.txt"
-	[ "$DIE" = 0 ] || echo "die = $DIE" >> "$RIG/$test-join/mods/coop_test.txt"
-	printf 'skill = %d\nseconds = %d\nroute = 1\n' $skill $((LONG + 5)) > "$RIG/$test-join/mods/test_run.txt"
-	PATH=$Z/tools/smoke/igpu:$PATH Xvfb :$BASE -screen 0 ${SIZE}x24 -nolisten tcp > "$out/x-host.log" 2>&1 7>&- &
-	XH=$!
-	PATH=$Z/tools/smoke/igpu:$PATH Xvfb :$SECOND -screen 0 ${SIZE}x24 -nolisten tcp > "$out/x-join.log" 2>&1 7>&- &
-	XJ=$!
-	"$TOOLS/relay" $((PORT + 1)) $PORT $delay $jitter $loss 7 $BREAKS > "$out/wire.txt" 2> "$out/wire.log" 7>&- &
-	WIRE=$!
-	for ((i = 0; i < 50; i++)); do [ -S /tmp/.X11-unix/X$BASE ] && [ -S /tmp/.X11-unix/X$SECOND ] && break; sleep 0.2; done
+	take_slot "" "" "" $((PLAYERS - 1)) "$PLAYERS"
+	for i in "${!roles[@]}"; do screens+=($((BASE + i))) ports+=($((PORT + i))); done
+	rm -f "${out:?}"/*.{mkv,log,bin,png,txt}
+	for i in "${!roles[@]}"; do
+		role=${roles[i]}
+		dir=$RIG/$test-$role/mods
+		side "$test-$role" "$role" "$mod" "$i" || return 1
+		if [ "$i" = 0 ]; then
+			printf 'map = %s\nskill = %d\nseconds = %d\nroute = 1\n' "$map" "$skill" $((LONG + LATE + 30)) > "$dir/test_run.txt"
+			[ "$HOSTDIE" = 0 ] || echo "die = $HOSTDIE" >> "$dir/coop_test.txt"
+			[ "$KILL" = 0 ] || echo "kill = 1" >> "$dir/coop_test.txt"
+			[ "$LATE" = 0 ] || echo "late = $LATE" >> "$dir/coop_test.txt"
+		else
+			[ "$DIE" = 0 ] || echo "die = $DIE" >> "$dir/coop_test.txt"
+			printf 'skill = %d\nseconds = %d\nroute = 1\n' "$skill" $((LONG + 5)) > "$dir/test_run.txt"
+		fi
+	done
+	trap stop_games EXIT
+	trap 'exit 1' INT TERM HUP
+	for i in "${!roles[@]}"; do
+		role=${roles[i]}
+		PATH=$Z/tools/smoke/igpu:$PATH Xvfb ":${screens[i]}" -screen 0 "${SIZE}x24" -nolisten tcp > "$out/x-$role.log" 2>&1 7>&- &
+		displays+=("$!")
+		[ "$i" = 0 ] && continue
+		wire=wire${role#join}
+		"$TOOLS/relay" "${ports[i]}" "${ports[0]}" "$delay" "$jitter" "$loss" $((6 + i)) $BREAKS > "$out/$wire.txt" 2> "$out/$wire.log" 7>&- &
+		relays+=("$!")
+	done
+	for ((i = 0; i < 50; i++)); do
+		ready=1
+		for n in "${screens[@]}"; do [ -S "/tmp/.X11-unix/X$n" ] || ready=0; done
+		[ "$ready" = 1 ] && break
+		sleep 0.2
+	done
+	[ "$ready" = 1 ] || { echo "$test: display failed" >&2; return 1; }
+	for n in "${displays[@]}" "${relays[@]}"; do kill -0 "$n" 2>/dev/null || return 1; done
 	export SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null __GLX_VENDOR_LIBRARY_NAME=mesa LP_NUM_THREADS=4 FOEHN_FENCE=off FOEHN_TRACE=fixes NEXTURAL_RUN=coop
-	(cd "$RIG/$test-host" && DISPLAY=:$BASE exec "$FOEHN" "$RIG/$test-host/Zortch.exe") > "$out/host.log" 2>&1 7>&- &
-	HOST=$!
-	(cd "$RIG/$test-join" && DISPLAY=:$SECOND exec "$FOEHN" "$RIG/$test-join/Zortch.exe") > "$out/join.log" 2>&1 7>&- &
-	JOIN=$!
+	for i in "${!roles[@]}"; do
+		role=${roles[i]}
+		dir=$RIG/$test-$role
+		(cd "$dir" && DISPLAY=:${screens[i]} exec "$FOEHN" "$dir/Zortch.exe") > "$out/$role.log" 2>&1 7>&- &
+		games+=("$!")
+	done
 	for ((i = 0; i < 300; i++)); do [ -s "$RIG/$test-host/mods/coop_code.txt" ] && break; sleep 0.2; done
 	code=$(cat "$RIG/$test-host/mods/coop_code.txt" 2>/dev/null)
-	if [ -n "$code" ]; then
+	if [[ $code == *":${ports[0]}-"* ]]; then
 		[ "$LATE" = 0 ] || sleep $((LATE + 5))
-		echo "${code/:$PORT-/:$((PORT + 1))-}" > "$RIG/$test-join/mods/join.tmp"
-		mv "$RIG/$test-join/mods/join.tmp" "$RIG/$test-join/mods/coop_join.txt"
-		[ "$FILM" = 0 ] || film "$out" "$RIG/$test-host/mods/loader.log" 7>&-
-		for ((i = 0; i < LONG + 90; i++)); do kill -0 $JOIN 2>/dev/null || break; sleep 1; done
-	else
-		echo "$test: the host made no code"
-	fi
-	end foehn $JOIN
-	end foehn $HOST
-	sleep 1
-	end "$TOOLS/relay" $WIRE
-	end Xvfb $XH
-	end Xvfb $XJ
-	for i in host join; do
-		mv "$RIG/$test-$i/mods/coop_record.bin" "$out/$i.bin" 2>/dev/null || echo "$test: no record of the $i"
-		cp "$RIG/$test-$i/mods/loader.log" "$out/$i-loader.log" 2>/dev/null
-		cp "$RIG/$test-$i/mods/coop_movers.txt" "$out/$i-movers.txt" 2>/dev/null
-		for ((n = 1; n <= SHOTS; n++)); do
-			[ ! -f "$RIG/$test-$i/mods/test_shot_$n.bmp" ] || convert "$RIG/$test-$i/mods/test_shot_$n.bmp" "$out/$i-$n.png"
+		for ((i = 1; i < PLAYERS; i++)); do
+			dir=$RIG/$test-${roles[i]}/mods
+			echo "${code/":${ports[0]}-"/":${ports[i]}-"}" > "$dir/join.tmp" && mv "$dir/join.tmp" "$dir/coop_join.txt" || return 1
 		done
-		cp "$RIG/$test-$i/mods/coop_shots.txt" "$out/$i-shots.txt" 2>/dev/null
-		! grep -E '^screen: .*(for a moment|drawing gone) [1-9]' "$out/$i-loader.log" || echo "$test: names and texts flicker at the $i"
+		[ "$FILM" = 0 ] || film "$out" "$RIG/$test-host/mods/loader.log" 7>&- || failed=1
+		for ((i = 0; i < LONG + 90; i++)); do
+			running=0
+			for n in "${games[@]:1}"; do kill -0 "$n" 2>/dev/null && running=1; done
+			[ "$running" = 1 ] || break
+			sleep 1
+		done
+		[ "$running" = 0 ] || failed=1
+	else
+		echo "$test: the host made no usable code" >&2
+		failed=1
+	fi
+	stop_games
+	trap - EXIT
+	wait
+	for i in "${roles[@]}"; do
+		dir=$RIG/$test-$i/mods
+		mv "$dir/coop_record.bin" "$out/$i.bin" 2>/dev/null || { echo "$test: no record of $i" >&2; failed=1; }
+		cp "$dir/loader.log" "$out/$i-loader.log" || failed=1
+		cp "$dir/coop_movers.txt" "$out/$i-movers.txt" 2>/dev/null
+		for ((n = 1; n <= SHOTS; n++)); do
+			[ ! -f "$dir/test_shot_$n.bmp" ] || convert "$dir/test_shot_$n.bmp" "$out/$i-$n.png"
+		done
+		cp "$dir/coop_shots.txt" "$out/$i-shots.txt" 2>/dev/null
+		! grep -E '^screen: .*(for a moment|drawing gone) [1-9]' "$out/$i-loader.log" || echo "$test: names and texts flicker at $i"
 		[ -n "${COOP_LEAVE:-}" ] || clear_copy "$test-$i"
 	done
 	for ((n = 1; n <= SHOTS; n++)); do
-		[ ! -f "$out/host-$n.png" ] || [ ! -f "$out/join-$n.png" ] ||
-			convert \( "$out/host-$n.png" -background black -splice 0x40 -gravity north -fill white -pointsize 26 -annotate +0+4 HOST \) \
-				\( "$out/join-$n.png" -background black -splice 0x40 -gravity north -fill white -pointsize 26 -annotate +0+4 "GUEST, same moment" \) \
-				-background black +append "$out/both-$n.png"
+		pictures=()
+		for role in "${roles[@]}"; do
+			[ -f "$out/$role-$n.png" ] || continue 2
+			pictures+=( '(' "$out/$role-$n.png" -background black -splice 0x40 -gravity north -fill white -pointsize 26 -annotate +0+4 "${role^^}" ')' )
+		done
+		convert "${pictures[@]}" -background black +append "$out/both-$n.png" || failed=1
 	done
-	return 0
+	return "$failed"
 }
 
 if [ -n "${COOP_PAIR:-}" ]; then
+	[[ $COOP_PAIR =~ ^(ember|floor|horde|boss|zoo|hall|press|start|way)-(near|far|bad)$ ]] || usage
 	pair "$COOP_PAIR"
 	exit
 fi
 for f in "$LOADER" "$TOOLS/relay" "$TOOLS/compare" "$FOEHN" "$NXMAP" "$WRAPPER" "$GAME/Zortch.exe"; do [ -e "$f" ] || { echo "missing: $f (see $HERE/README.md)" >&2; exit 2; }; done
 [[ ! " $*" =~ \ (ember|boss)- ]] || [ -e "$EMBER" ] || { echo "missing: $EMBER (see $HERE/README.md)" >&2; exit 2; }
 base || exit 1
+runs=()
 for test; do
 	while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do sleep 0.5; done
-	COOP_PAIR=$test TURN_MEMORY=${TURN_MEMORY:-7G} "$Z/tools/smoke/turn" "$HERE/run" -n "$NAME" -t "$LONG" -s "$SHOTS" -d "$DIE" -e "$HOSTDIE" -l "$LATE" -w "$SIZE" -g "$FILM" -b "$BREAKS" $([ $DUEL = 0 ] || echo -f) $([ $KILL = 0 ] || echo -k) &
+	COOP_PAIR=$test TURN_MEMORY=${TURN_MEMORY:-7G} "$Z/tools/smoke/turn" "$HERE/run" -P "$PLAYERS" -n "$NAME" -t "$LONG" -s "$SHOTS" -d "$DIE" -e "$HOSTDIE" -l "$LATE" -w "$SIZE" -g "$FILM" -b "$BREAKS" $([ $DUEL = 0 ] || echo -f) $([ $KILL = 0 ] || echo -k) &
+	runs+=("$!")
 	sleep 1
 done
-wait
-rows=$(for test; do
+failed=0
+for pid in "${runs[@]}"; do wait "$pid" || failed=1; done
+rows=$(bad=0
+for test; do
 	out=$RIG/out/$test
-	[ ! -s "$out/host.bin" ] || [ ! -s "$out/join.bin" ] || "$TOOLS/compare" "$out/host.bin" "$out/join.bin" "$out/wire.txt" --row "$test" | sed "s/| nan \/ nan \/ nan | nan |/| - | - |/"
-done)
+	files=("$out/host.bin")
+	for role in "${roles[@]:1}"; do files+=("$out/$role.bin" "$out/wire${role#join}.txt"); done
+	"$TOOLS/compare" --players "$PLAYERS" "${files[@]}" --row "$test" || bad=1
+done
+exit "$bad") || failed=1
+rows=$(echo "$rows" | sed "s/| nan \/ nan \/ nan | nan |/| - | - |/")
 table() { echo "$2"; echo "$2" | sed 's/[^|]\{1,\}/ - /g'; echo "$rows" | sed -n "s/^$1|/|/p"; echo; }
 show() {
 	echo "### Monsters on the guest's screen"
@@ -204,4 +270,5 @@ show() {
 	echo
 	table P '| fight | who | place, same moment | lag ms | place | direction | up and down | other move | uneven steps | jumps a minute | largest jump | sudden turns a minute |'
 }
-show | tee ${TABLE:+"$TABLE"}
+show | tee ${TABLE:+"$TABLE"} || failed=1
+exit "$failed"

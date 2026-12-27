@@ -124,7 +124,7 @@ int nx_engine_lift(nx_game_ent ent, nx_lift *l, int write);
 
 typedef struct nx_wire {
     int32_t tag, sends;
-    int off;
+    int off, ready;
     char name[65];
 } nx_wire;
 int nx_engine_wire(nx_game_ent ent, nx_wire *w, int write);

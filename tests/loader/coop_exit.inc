@@ -246,10 +246,7 @@ static void exit_of_guest(const letter *of_host)
     keep_saying(&l, 60);
     press_button();
     run(2);
-    assert(!end_flag && told_end(3, 0, JOINER) && drew("Waiting for the others."));
-    l = end_letter(0, 0, HOST);
-    deliver(&l, 1);
-    assert(!drew("Waiting for the others.") && drew("You are at the exit. Waiting for Third."));
+    assert(!end_flag && told_end(3, 0, JOINER) && drew("Waiting for 2 players."));
     present = 2;
 
     meets(of_host, JOINER);

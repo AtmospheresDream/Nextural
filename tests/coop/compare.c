@@ -14,7 +14,7 @@ enum { NUMBERS = 1024, LAGS = 61, LAG_STEP = 10000 };
 #define UNEVEN 6.0
 
 typedef struct {
-    const record_frame *f;
+    record_frame f;
     const record_monster *m;
     const record_player *p;
     short at[NUMBERS];
@@ -72,13 +72,14 @@ static void find_busy(game *g)
     static float was[NUMBERS][4];
     static uint64_t since[NUMBERS], born[NUMBERS];
     static int ent[NUMBERS], gen[NUMBERS];
+    memset(was, 0, sizeof was);
     for (int way = 0; way < 2; ++way) {
         memset(since, 0, sizeof since);
         memset(born, 0, sizeof born);
         memset(gen, 0, sizeof gen);
         for (size_t n = 0; n < g->n; ++n) {
             frame *k = &g->frames[way ? g->n - 1 - n : n];
-            uint64_t us = way ? UINT64_MAX - k->f->us : k->f->us;
+            uint64_t us = way ? UINT64_MAX - k->f.us : k->f.us;
             for (int number = 0; number < NUMBERS; ++number) {
                 if (k->at[number] < 0)
                     continue;
@@ -114,15 +115,17 @@ static int open_game(const char *path, game *g)
     }
     fclose(f);
     while (at + (long)sizeof(record_frame) <= size) {
-        const record_frame *r = (const record_frame *)(void *)(g->data + at);
+        record_frame header;
+        memcpy(&header, g->data + at, sizeof header);
+        const record_frame *r = &header;
         long len = (long)(sizeof *r + r->monsters * sizeof(record_monster) + r->players * sizeof(record_player));
         if (r->magic != RECORD_MAGIC || at + len > size)
             break;
         if (g->n == cap && !(g->frames = realloc(g->frames, (cap = cap ? cap * 2 : 1024) * sizeof *g->frames)))
             return 0;
         frame *k = &g->frames[g->n++];
-        k->f = r;
-        k->m = (const record_monster *)(r + 1);
+        k->f = *r;
+        k->m = (const record_monster *)(void *)(g->data + at + sizeof header);
         k->p = (const record_player *)(k->m + r->monsters);
         memset(k->at, -1, sizeof k->at);
         memset(k->busy, 0, sizeof k->busy);
@@ -142,7 +145,7 @@ static size_t before(const game *g, uint64_t us)
     size_t low = 0, high = g->n;
     while (high - low > 1) {
         size_t middle = (low + high) / 2;
-        if (g->frames[middle].f->us <= us)
+        if (g->frames[middle].f.us <= us)
             low = middle;
         else
             high = middle;
@@ -175,7 +178,7 @@ static int monster_at(const frame *k, int number, look *out)
 
 static int player_at(const frame *k, int id, int own, look *out)
 {
-    for (int i = 0; i < k->f->players; ++i)
+    for (int i = 0; i < k->f.players; ++i)
         if (k->p[i].id == id && k->p[i].own == own) {
             const record_player *p = &k->p[i];
             memset(out, 0, sizeof *out);
@@ -203,13 +206,13 @@ static int truth_at(const game *g, uint64_t us, int players, int id, look *out)
 {
     size_t i = before(g, us);
     look next;
-    if (g->frames[i].f->us > us || !one_at(&g->frames[i], players, id, 1, out))
+    if (g->frames[i].f.us > us || !one_at(&g->frames[i], players, id, 1, out))
         return 0;
     if (!players && g->frames[i].young[id])
         return 0;
     if (i + 1 < g->n && one_at(&g->frames[i + 1], players, id, 1, &next) && far(out->pos, next.pos) < 200) {
-        double span = (double)(g->frames[i + 1].f->us - g->frames[i].f->us);
-        double t = span > 0 ? (double)(us - g->frames[i].f->us) / span : 0;
+        double span = (double)(g->frames[i + 1].f.us - g->frames[i].f.us);
+        double t = span > 0 ? (double)(us - g->frames[i].f.us) / span : 0;
         for (int k = 0; k < 3; ++k)
             out->pos[k] += (float)(t * (next.pos[k] - out->pos[k]));
         out->yaw += (float)(t * around(next.yaw - out->yaw));
@@ -221,7 +224,7 @@ static int same_move(const game *g, uint64_t us, int players, int id, const look
 {
     look t;
     int same = 0;
-    for (size_t i = before(g, us - SAME_MOVE_US); i < g->n && g->frames[i].f->us <= us + SAME_MOVE_US; ++i) {
+    for (size_t i = before(g, us - SAME_MOVE_US); i < g->n && g->frames[i].f.us <= us + SAME_MOVE_US; ++i) {
         if (!one_at(&g->frames[i], players, id, 1, &t) || t.first != shown->first || t.last != shown->last)
             continue;
         same = 1;
@@ -234,7 +237,7 @@ static double biggest_step(const game *g, uint64_t us, int players, int id)
 {
     look a, b;
     double most = 0;
-    for (size_t i = before(g, us - 800000); i + 1 < g->n && g->frames[i].f->us <= us + 200000; ++i)
+    for (size_t i = before(g, us - 800000); i + 1 < g->n && g->frames[i].f.us <= us + 200000; ++i)
         if (one_at(&g->frames[i], players, id, 1, &a) && one_at(&g->frames[i + 1], players, id, 1, &b))
             most = fmax(most, far(a.pos, b.pos));
     return most;
@@ -244,7 +247,7 @@ static double turned_most(const game *g, uint64_t us, int players, int id)
 {
     look a, b;
     double most = 0;
-    for (size_t i = before(g, us - 800000); i + 1 < g->n && g->frames[i].f->us <= us + 200000; ++i)
+    for (size_t i = before(g, us - 800000); i + 1 < g->n && g->frames[i].f.us <= us + 200000; ++i)
         if (one_at(&g->frames[i], players, id, 1, &a) && one_at(&g->frames[i + 1], players, id, 1, &b))
             most = fmax(most, fabs(around(a.yaw - b.yaw)));
     return most;
@@ -253,7 +256,7 @@ static double turned_most(const game *g, uint64_t us, int players, int id)
 static int just_put(const game *g, uint64_t us, int id)
 {
     look a, b;
-    for (size_t i = before(g, us - 700000); i + 1 < g->n && g->frames[i].f->us <= us + 400000; ++i)
+    for (size_t i = before(g, us - 700000); i + 1 < g->n && g->frames[i].f.us <= us + 400000; ++i)
         if (player_at(&g->frames[i], id, 1, &a) && player_at(&g->frames[i + 1], id, 1, &b) && far(a.pos, b.pos) > 90)
             return 1;
     return 0;
@@ -264,7 +267,7 @@ static void measure(const game *truth, const game *shown, int players, int id, u
     int one = players || id >= 0;
     for (size_t i = 1; i < shown->n; i += coarse ? 7 : 1) {
         const frame *k = &shown->frames[i], *last = &shown->frames[i - 1];
-        uint64_t us = k->f->us;
+        uint64_t us = k->f.us;
         if (us < from_us || us > to_us)
             continue;
         for (int number = one ? id : 0; number < (one ? id + 1 : NUMBERS); ++number) {
@@ -291,16 +294,16 @@ static void measure(const game *truth, const game *shown, int players, int id, u
                 ++r->other_frame;
             if (!one_at(last, players, number, 0, &b) || !b.alive || a.ent != b.ent || a.gen != b.gen)
                 continue;
-            double step = far(a.pos, b.pos) / fmax(1, k->f->step - last->f->step);
-            double spin = fabs(around(a.yaw - b.yaw)) / fmax(1, k->f->step - last->f->step);
+            double step = far(a.pos, b.pos) / fmax(1, k->f.step - last->f.step);
+            double spin = fabs(around(a.yaw - b.yaw)) / fmax(1, k->f.step - last->f.step);
             ++r->steps;
-            if (truth_at(truth, last->f->us - lag, players, number, &before_t)) {
+            if (truth_at(truth, last->f.us - lag, players, number, &before_t)) {
                 float want[3], got[3];
                 for (int c = 0; c < 3; ++c) {
                     want[c] = t.pos[c] - before_t.pos[c];
                     got[c] = a.pos[c] - b.pos[c];
                 }
-                r->uneven += far(want, got) / fmax(1, k->f->step - last->f->step) > UNEVEN;
+                r->uneven += far(want, got) / fmax(1, k->f.step - last->f.step) > UNEVEN;
             }
             if (step > JUMP && step > 1.5 * biggest_step(truth, us - lag, players, number)) {
                 ++r->jumps;
@@ -344,17 +347,17 @@ static void follow(const game *g, int number, history *h)
         look l = {0};
         const frame *k = &g->frames[i];
         int here = monster_at(k, number, &l), now = here && l.alive;
-        if (i && k->f->load != g->frames[i - 1].f->load)
+        if (i && k->f.load != g->frames[i - 1].f.load)
             alive = -1;
         if (alive < 0 && (!here || l.hidden))
             continue;
         int other = here && now && alive == 1 && (k->m[k->at[number]].ent != ent || k->m[k->at[number]].gen != gen);
-        if (alive >= 0 && now != alive && k->f->us >= from_us && k->f->us <= to_us) {
-            h->us[h->n] = k->f->us;
+        if (alive >= 0 && now != alive && k->f.us >= from_us && k->f.us <= to_us) {
+            h->us[h->n] = k->f.us;
             h->up[h->n++] = now;
         }
-        if (other && h->n < 64 && k->f->us >= from_us && k->f->us <= to_us) {
-            h->us[h->n] = k->f->us;
+        if (other && h->n < 64 && k->f.us >= from_us && k->f.us <= to_us) {
+            h->us[h->n] = k->f.us;
             h->up[h->n++] = 2;
         }
         if (here && now) {
@@ -402,7 +405,7 @@ static void count_deaths(const game *truth, const game *shown, deaths *d)
 static double rate(const game *g)
 {
     size_t a = before(g, from_us), b = before(g, to_us);
-    return b > a ? (double)(b - a) * 1e6 / (double)(g->frames[b].f->us - g->frames[a].f->us) : 0;
+    return b > a ? (double)(b - a) * 1e6 / (double)(g->frames[b].f.us - g->frames[a].f.us) : 0;
 }
 
 static void wire(const char *path, double out[4])
@@ -479,12 +482,12 @@ static void row_of_deaths(const char *name, deaths *d, const double rates[4], co
            part(&d->delay, 0), rates[0], rates[1], rate(&g[0]), rate(&g[1]));
 }
 
-static record_monster *put_monster(unsigned char *data, size_t *used, uint64_t us, int step, int number, double x, double yaw,
+static void put_monster(unsigned char *data, size_t *used, uint64_t us, int step, int number, double x, double yaw,
                                    int first, double hp)
 {
-    record_frame *f = (record_frame *)(void *)(data + *used);
-    record_monster *m = (record_monster *)(void *)(f + 1);
-    *f = (record_frame){.magic = RECORD_MAGIC, .step = (uint32_t)step, .us = us, .monsters = 1};
+    record_frame f = {.magic = RECORD_MAGIC, .step = (uint32_t)step, .us = us, .monsters = 2, .players = 3};
+    record_monster *m = (record_monster *)(void *)(data + *used + sizeof f);
+    memcpy(data + *used, &f, sizeof f);
     memset(m, 0, sizeof *m);
     m->number = number;
     m->pos[0] = (float)x;
@@ -492,13 +495,18 @@ static record_monster *put_monster(unsigned char *data, size_t *used, uint64_t u
     m->first = (float)first;
     m->last = (float)(first + 10);
     m->hp = (float)hp;
-    *used += sizeof *f + sizeof *m;
-    return m;
+    m[1] = (record_monster){.number = 4, .pos = {1700}, .hp = 100};
+    *used += sizeof f + 2 * sizeof *m;
+    for (int i = 1; i <= f.players; ++i) {
+        record_player p = {.id = i, .alive = 1, .pos = {(float)(step + i)}};
+        memcpy(data + *used, &p, sizeof p);
+        *used += sizeof p;
+    }
 }
 
 static int self_check(void)
 {
-    static unsigned char a[1 << 20], b[1 << 20];
+    _Alignas(record_monster) static unsigned char a[1 << 20], b[1 << 20];
     size_t na = 0, nb = 0;
     const char *const names[2] = {"compare-check-a.bin", "compare-check-b.bin"};
     char path[2][512];
@@ -518,60 +526,43 @@ static int self_check(void)
             return 0;
         remove(path[i]);
     }
-    from_us = g[0].frames[0].f->us + 700000;
-    to_us = g[0].frames[g[0].n - 1].f->us;
+    from_us = g[0].frames[0].f.us + 700000;
+    to_us = g[0].frames[g[0].n - 1].f.us;
     uint64_t lag = best_lag(&g[0], &g[1], 0, -1);
     result raw = {0}, right = {0};
     deaths d = {0};
     measure(&g[0], &g[1], 0, -1, 0, 0, &raw);
     measure(&g[0], &g[1], 0, -1, lag, 0, &right);
     count_deaths(&g[0], &g[1], &d);
-    int ok = lag == 100000 && part(&raw.place, 0.5) > 20 && part(&right.place, 0.5) < 0.5 && fabs(part(&right.turn, 0.5) - 28.65) < 0.1 &&
+    int ok = g[0].n == 1200 && g[1].frames[1].p[2].pos[0] == 4 && lag == 100000 && part(&raw.place, 0.5) > 20 && part(&right.place, 0.5) < 0.5 && fabs(part(&right.turn, 0.5) - 28.65) < 0.1 &&
              fabs(share(right.other_move, right.looks) - 47) < 6 && right.jumps == 2 && d.died == 1 && d.both == 1 && d.only_shown == 1 &&
              d.up_again == 1 && fabs(part(&d.delay, 0.5) - 200) < 20;
+    for (int i = 0; i < 2; ++i)
+        ok = ok && !g[i].frames[g[i].n - 1].busy[4];
     printf("compare: self-check %s (lag %llu, place %.2f to %.2f, turn %.2f, move %.1f, jumps %zu, deaths %zu %zu %zu, up %zu, delay %.0f)\n",
            ok ? "passed" : "FAILED", (unsigned long long)lag, part(&raw.place, 0.5), part(&right.place, 0.5), part(&right.turn, 0.5),
            share(right.other_move, right.looks), right.jumps, d.died, d.both, d.only_shown, d.up_again, part(&d.delay, 0.5));
     return ok;
 }
 
-int main(int argc, char **argv)
+static int compare(const game g[2], const char *path, const char *name, double fixed)
 {
-    game g[2];
-    const char *files[3] = {0}, *name = NULL;
-    double fixed = -1, rates[4];
-    int n = 0;
-    for (int i = 1; i < argc; ++i) {
-        if (!strcmp(argv[i], "--check"))
-            return !self_check();
-        else if (!strcmp(argv[i], "--lag") && i + 1 < argc)
-            fixed = atof(argv[++i]);
-        else if (!strcmp(argv[i], "--row") && i + 1 < argc)
-            name = argv[++i];
-        else if (n < 3)
-            files[n++] = argv[i];
-    }
-    if (n < 2) {
-        fprintf(stderr, "usage: compare HOST.bin GUEST.bin [wire.txt] [--lag MS] [--row NAME]\n       compare --check\n");
-        return 2;
-    }
-    if (!open_game(files[0], &g[0]) || !open_game(files[1], &g[1]))
-        return 1;
-    uint64_t end[2] = {g[0].frames[g[0].n - 1].f->us, g[1].frames[g[1].n - 1].f->us};
-    from_us = (g[0].frames[0].f->us > g[1].frames[0].f->us ? g[0].frames[0].f->us : g[1].frames[0].f->us) + 3000000;
+    double rates[4];
+    uint64_t end[2] = {g[0].frames[g[0].n - 1].f.us, g[1].frames[g[1].n - 1].f.us};
+    from_us = (g[0].frames[0].f.us > g[1].frames[0].f.us ? g[0].frames[0].f.us : g[1].frames[0].f.us) + 3000000;
     to_us = end[0] < end[1] ? end[0] : end[1];
     if (to_us < from_us + 5000000) {
         fprintf(stderr, "compare: less than five seconds together\n");
         return 1;
     }
-    wire(files[2] ? files[2] : "", rates);
+    wire(path, rates);
     if (!name) {
         printf("%.1f seconds together, host %.1f and guest %.1f pictures a second\n", (double)(to_us - from_us) / 1e6, rate(&g[0]),
                rate(&g[1]));
         printf("network: host to guest %.1f kB/s in %.0f packets/s, guest to host %.1f kB/s in %.0f packets/s\n", rates[0], rates[2],
                rates[1], rates[3]);
     }
-    int self[2] = {g[0].frames[g[0].n - 1].f->self, g[1].frames[g[1].n - 1].f->self};
+    int self[2] = {g[0].frames[g[0].n - 1].f.self, g[1].frames[g[1].n - 1].f.self};
     for (int view = 0; view < 3; ++view) {
         static const char *const titles[] = {"monsters on the guest's screen", "the host on the guest's screen",
                                              "the guest on the host's screen"};
@@ -603,6 +594,61 @@ int main(int argc, char **argv)
             printf("  delay of a death (ms) median %.0f  95%% %.0f  worst %.0f  earliest %.0f\n", part(&d.delay, 0.5),
                    part(&d.delay, 0.95), part(&d.delay, 1), part(&d.delay, 0));
         }
+        free(d.delay.v);
     }
     return 0;
+}
+
+int main(int argc, char **argv)
+{
+    game g[2];
+    const char *files[15], *name = NULL;
+    double fixed = -1;
+    int n = 0, players = 2, failed = 0;
+    for (int i = 1; i < argc; ++i) {
+        if (!strcmp(argv[i], "--check"))
+            return !self_check();
+        else if (!strcmp(argv[i], "--lag") && i + 1 < argc)
+            fixed = atof(argv[++i]);
+        else if (!strcmp(argv[i], "--row") && i + 1 < argc)
+            name = argv[++i];
+        else if (!strcmp(argv[i], "--players") && i + 1 < argc) {
+            const char *arg = argv[++i];
+            players = strlen(arg) == 1 ? *arg - '0' : 0;
+        } else if (n < 15 && strncmp(argv[i], "--", 2))
+            files[n++] = argv[i];
+        else
+            return 2;
+    }
+    if (players < 2 || players > 8 || (n != players && n != 2 * players - 1)) {
+        fprintf(stderr, "usage: compare [--players N] HOST.bin GUEST.bin [wire.txt] ... [--lag MS] [--row NAME]\n       compare --check\n");
+        return 2;
+    }
+    if (!open_game(files[0], &g[0]))
+        return 1;
+    int stride = n == players ? 1 : 2;
+    for (int seat = 1, i = 1; seat < players; ++seat, i += stride) {
+        char label[512];
+        const char *title = name;
+        if (!open_game(files[i], &g[1])) {
+            failed = 1;
+            continue;
+        }
+        if (players > 2) {
+            if (name) {
+                if (seat == 1)
+                    snprintf(label, sizeof label, "%s join", name);
+                else
+                    snprintf(label, sizeof label, "%s join%d", name, seat);
+                title = label;
+            } else
+                printf("%s (player %d)\n", files[i], g[1].frames[g[1].n - 1].f.self);
+        }
+        failed |= compare(g, stride == 2 ? files[i + 1] : "", title, fixed);
+        free(g[1].frames);
+        free(g[1].data);
+    }
+    free(g[0].frames);
+    free(g[0].data);
+    return failed;
 }

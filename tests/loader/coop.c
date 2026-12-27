@@ -49,8 +49,8 @@ uint64_t nx_net_now_ms(void) { return now; }
 static int present = 3;
 int nx_net_peers(const nx_net *n, nx_net_peer *out, int max)
 {
-    static const char *const names[] = {"Host", "Player", "Third", "Fourth", "Fifth"};
-    assert(n && max >= present && present <= 5);
+    static const char *const names[] = {"Host", "Player", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth"};
+    assert(n && max >= present && present <= NX_NET_PEERS_MAX);
     for (int i = 0; i < present; ++i) {
         out[i] = (nx_net_peer){.id = i + 1};
         strcpy(out[i].name, i == 1 ? second : names[i]);
@@ -65,15 +65,16 @@ int nx_net_define(nx_net *n, int mod, const char *name, const nx_net_field *f, i
     return messages++;
 }
 static unsigned left = 100;
+static int held_end, congested, blocked_peer;
 int nx_net_spare(nx_net *n, int mod, int to, unsigned percent)
 {
     assert(n && mod == 3 && side == HOST && to != NX_NET_HOST_ID && percent >= 50 && percent < 100);
-    return percent <= left;
+    return percent <= (to == congested ? 50 : left);
 }
 
 int nx_net_send(nx_net *n, int mod, int to, int msg, const nx_net_value *v, int count)
 {
-    if (!left)
+    if (!left || (blocked_peer && to == blocked_peer) || (held_end && to == held_end && msg == ENDED))
         return 0;
     letter *l = &mail[nmail++];
     assert(n && mod == 3 && nmail <= MAIL && (side == HOST ? to != NX_NET_HOST_ID : to == NX_NET_HOST_ID));
@@ -98,7 +99,7 @@ int nx_net_send(nx_net *n, int mod, int to, int msg, const nx_net_value *v, int 
 void nx_net_flush(nx_net *n) { assert(n), ++flushes; }
 
 void nx_campaign_next(const char *map) { assert(!map), ++went_on; }
-int nx_session_waits(void) { return side == JOINER && state == NX_NET_JOINED; }
+int nx_session_waits(void) { return side != HOST && state == NX_NET_JOINED; }
 int nx_file_read(const char *path, size_t cap, unsigned char **data, size_t *len)
 {
     assert(!strcmp(path, "mods/exit_wait.txt") && cap && data && len);
@@ -162,9 +163,20 @@ void *nx_engine_gd_global(uint32_t p, uint32_t n, int write)
     (void)n, (void)write;
     return (void *)(uintptr_t)p;
 }
+static int room_test, pane;
 int nx_game_call(const char *id, const uint32_t *a, unsigned n, uint64_t *ret)
 {
-    (void)id, (void)a, (void)n, (void)ret;
+    if (!strcmp(id, "world.sight")) {
+        float ray[6];
+        assert(n == 6);
+        memcpy(ray, a, sizeof ray);
+        *ret = (!room_test || ray[3] < 5050) && ((room_test && ray[3] > 4700 && ray[5] < -40) || ray[4] > -128);
+        if (room_test == 2)
+            *ret = ray[3] >= 4960 && ray[3] <= 5040 && ray[5] >= -40 && ray[5] <= 140 && ray[4] > -128;
+        if (pane && *ret && (ray[2] >= 48) != (ray[5] >= 48))
+            *ret = (unsigned)pane;
+        return 0;
+    }
     return -1;
 }
 
@@ -827,6 +839,45 @@ static void gun_opens(const letter *hello, int ready, int use)
     pressed = 0;
 }
 
+static void code_opens(const letter *hello, int use)
+{
+    letter theirs = {.msg = use, .n = 4};
+    begin(HOST);
+    now += 100000;
+    uint32_t mine = wire("xNumPad", 40, 0, 25, 0), other = wire("xNumPad", 400, 0, 26, 0), solved = wire("xNumPad", 800, 0, 27, 0);
+    world[mine].wire.ready = world[other].wire.ready = 1;
+    greet(hello);
+    nmail = pressed = sent_tag = 0;
+    run(20);
+    assert(!last(use));
+    world[mine].wire.ready = 0;
+    run(20);
+    assert(last(use) && last(use)->v[0].vec[0] == 40 && !world[mine].wire.sends && !sent_tag);
+    theirs.v[1].str = "xNumPad";
+    theirs.v[1].len = 7;
+    theirs.v[2].num = coop.round;
+    theirs.v[3].num = 1;
+    theirs.v[0].vec[0] = 40;
+    deliver(&theirs, 1);
+    run(3);
+    assert(!sent_tag);
+    theirs.v[3].num = 0;
+    theirs.v[0].vec[0] = 800;
+    deliver(&theirs, 1);
+    run(3);
+    assert(!sent_tag && world[solved].wire.sends == 27);
+    theirs.v[0].vec[0] = 400;
+    greet(hello);
+    nmail = 0;
+    deliver(&theirs, 1);
+    run(3);
+    assert(last(use) && last(use)->to == THIRD && sent_tag == 26 && !pressed && !world[other].wire.sends);
+    nmail = sent_tag = 0;
+    world[other].wire.ready = 0;
+    run(20);
+    assert(!last(use) && !sent_tag);
+}
+
 static void rides(const letter *hello, int ready, int ride)
 {
     letter shot = {.msg = ride, .n = 4};
@@ -1060,7 +1111,7 @@ static void sticks(const letter *hello)
 {
     enum { LEAVES, STARTS_AGAIN, GOES_TO_THE_MENU, BLOWS };
     coop_fired f = {.id = JOINER, .kind = NX_SHOT_CHARGE, .n = 1, .speed = 28, .pos = {5, 13, 0}};
-    int told = 0;
+    int told[NX_NET_PEERS_MAX + 1] = {0};
     for (int ending = LEAVES; ending <= BLOWS; ++ending) {
         coop_told t = told_by(hello, JOINER);
         f.kind = NX_SHOT_CHARGE;
@@ -1107,8 +1158,10 @@ static void sticks(const letter *hello)
     nmail = 0;
     keep_saying(hello, 12);
     for (int i = 0; i < nmail; ++i)
-        told += mail[i].msg == PEOPLE ? shots_in(&mail[i]) : 0;
-    assert(told == 2);
+        if (mail[i].msg == PEOPLE)
+            told[mail[i].to] += shots_in(&mail[i]);
+    for (int id = JOINER; id <= present; ++id)
+        assert(told[id] == 2);
 }
 
 static struct {
@@ -1260,7 +1313,9 @@ static void marked_players(const letter *host_says)
     run(4);
     assert(told_by(last(PEOPLE), HOST).flags & ALIVE);
     nx_coop_set_down(NULL, 0, 1);
+    nmail = flushes = 0;
     nx_coop_round();
+    assert(count_of(PEOPLE) == 3 && flushes == 3 && !told_by(last(PEOPLE), HOST).flags);
     run(4);
     assert(told_by(last(PEOPLE), HOST).flags & ALIVE);
     nx_coop_set_down(NULL, 0, 1);
@@ -1291,6 +1346,8 @@ static void marked_players(const letter *host_says)
     a_guest_gets_his_kill(&down);
     uses(&down, READY, USE);
 }
+
+#include "coop_group.inc"
 
 int main(void)
 {
@@ -1565,6 +1622,7 @@ int main(void)
     burst_from_host(many_uses(&hello, READY, USE), USE);
     shut_behind(&hello, READY, USE);
     gun_opens(&hello, READY, USE);
+    code_opens(&hello, USE);
     rides(&hello, READY, RIDE);
     lift_of_host(&hello, READY, RIDE);
     begun = lift_begins(&hello, READY);
@@ -1578,6 +1636,7 @@ int main(void)
     next_map_of_host(&hello);
     exit_of_guest(&host_says);
     marked_players(&host_says);
+    groups(&hello, &host_says);
     puts("co-op: people, monsters, hits and level ends passed");
     return 0;
 }

@@ -11,7 +11,9 @@ typedef struct {
     nx_lift was;
     uint32_t mark, aboard;
     int state;
-    unsigned heard, own, moved, busy, boarding, stopped_until;
+    unsigned heard, own, moved, busy, boarding;
+    unsigned until[NX_NET_PEERS_MAX + 1];
+    float below[NX_NET_PEERS_MAX + 1];
 } lift;
 
 static lift lifts[LIFTS];
@@ -49,7 +51,7 @@ void coop_lift_seen(const nx_actor *a)
     if (nlifts == LIFTS || !nx_engine_lift(a->ent, &now, 0))
         return;
     lifts[nlifts] = (lift){.ent = a->ent, .mark = coop_mark(a->kind, a->start) & 0xffff, .was = now, .pace = 1, .moved = coop.ticks,
-                           .own = coop.ticks - 1000, .heard = coop.ticks - 1000, .busy = coop.ticks - 1000, .stopped_until = coop.ticks};
+                           .own = coop.ticks - 1000, .heard = coop.ticks - 1000, .busy = coop.ticks - 1000};
     memcpy(lifts[nlifts++].start, a->start, sizeof a->start);
 }
 
@@ -82,8 +84,11 @@ static int lead(lift *l, nx_lift *now, int rides, int stuck)
     for (int id = 2; id <= NX_NET_PEERS_MAX; ++id)
         if (coop_here(id) && people[id].hp && (people[id].flags & RIDING) && people[id].lift == l->mark) {
             aboard |= 1u << id;
-            if (aboard & ~l->aboard)
-                late = steps_to(id);
+            if (!(l->aboard >> id & 1)) {
+                int delay = steps_to(id);
+                if (delay > late)
+                    late = delay;
+            }
         }
     if (!aboard || !rest)
         l->boarding = 0;
@@ -98,9 +103,15 @@ static int lead(lift *l, nx_lift *now, int rides, int stuck)
         now->wait = HELD;
         set = 1;
     }
-    if (!now->still && !now->up && (int)(l->stopped_until - coop.ticks) > 0) {
-        set = hold(l, now, l->stopped);
-        stuck = 2;
+    if (!now->still && !now->up) {
+        l->stopped = -1;
+        for (int id = 2; id <= NX_NET_PEERS_MAX; ++id)
+            if (l->until[id] && (int)(l->until[id] - coop.ticks) > 0)
+                l->stopped = fmaxf(l->stopped, l->below[id]);
+        if (l->stopped >= 0 && (!stuck || l->stopped > now->frame)) {
+            set = hold(l, now, l->stopped);
+            stuck = 2;
+        }
     }
     if (!now->still || now->up)
         l->busy = coop.ticks;
@@ -153,7 +164,7 @@ void coop_lifts_frame(void)
             --i;
             continue;
         }
-        float step = fabsf(now.frame - l->was.frame);
+        float step = now.up ? now.frame - l->was.frame : l->was.frame - now.frame;
         if (now.still && now.up)
             l->top = now.frame;
         if (step > 0 || now.still)
@@ -172,7 +183,15 @@ void coop_lifts_frame(void)
     }
 }
 
-int coop_hear_lift(const float start[3], float frame, int state)
+void coop_lifts_left(int id)
+{
+    for (int i = 0; i < nlifts; ++i) {
+        lifts[i].until[id] = 0;
+        lifts[i].aboard &= ~(1u << id);
+    }
+}
+
+int coop_hear_lift(int from, const float start[3], float frame, int state)
 {
     for (int i = 0; i < nlifts; ++i) {
         lift *l = &lifts[i];
@@ -180,9 +199,9 @@ int coop_hear_lift(const float start[3], float frame, int state)
             continue;
         if (nx_net_is_host(coop.net)) {
             if (state & STUCK) {
-                if ((int)(l->stopped_until - coop.ticks) <= 0)
-                    l->stopped = fmaxf(0, fminf(frame, l->top));
-                l->stopped_until = coop.ticks + STUCK_FOR;
+                if (!l->until[from] || (int)(l->until[from] - coop.ticks) <= 0)
+                    l->below[from] = fmaxf(0, fminf(frame, l->top));
+                l->until[from] = coop.ticks + STUCK_FOR;
             } else if (state == UP && l->was.still && !l->was.up)
                 l->boarding = coop.ticks ? coop.ticks : 1;
             return 1;

@@ -8,10 +8,12 @@ WRAPPER=${COOP_WRAPPER:-$Z/stub/wsteam.dll}
 LOADER=${COOP_LOADER:-$ROOT/build/win32/coop/wsteam.dll}
 FOEHN=${COOP_FOEHN:-$ROOT/foehn/build/foehn}
 CROWD=${COOP_CROWD:-$ROOT/build/accept/crowd}
+PLAYERS=8
 NAME=c-stage SIZE=1024x768 WHAT=scenes PLACE="0 8 900 0" SHOTS=8 LINE="0 0 0"
-usage() { echo "usage: stage [-n name] [-w window, 1024x768] [-m scenes|guns|horde] [-p 'x y z direction'] [-s pictures] [-l 'delay jitter loss']" >&2; exit 2; }
-while getopts "n:w:m:p:s:l:h" o; do
+usage() { echo "usage: stage [-P players, 2 to 8] [-n name] [-w window, 1024x768] [-m scenes|guns|horde] [-p 'x y z direction'] [-s pictures] [-l 'delay jitter loss']" >&2; exit 2; }
+while getopts "P:n:w:m:p:s:l:h" o; do
 	case $o in
+	P) PLAYERS=$OPTARG ;;
 	n) NAME=c-${OPTARG#c-} ;;
 	w) SIZE=$OPTARG ;;
 	m) WHAT=$OPTARG ;;
@@ -21,8 +23,8 @@ while getopts "n:w:m:p:s:l:h" o; do
 	*) usage ;;
 	esac
 done
-[[ $NAME =~ ^c-[a-z0-9-]+$ && $SIZE =~ ^[0-9]+x[0-9]+$ && $WHAT =~ ^(scenes|guns|horde)$ && $SHOTS =~ ^[0-9]+$ && $LINE =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]] || usage
-[ -n "${TURN_CAGED:-}" ] || TURN_MEMORY=${TURN_MEMORY:-7G} exec "$Z/tools/smoke/turn" "$HERE/stage" -n "$NAME" -w "$SIZE" -m "$WHAT" -p "$PLACE" -s "$SHOTS" -l "$LINE"
+[[ $PLAYERS =~ ^[2-8]$ && $NAME =~ ^c-[a-z0-9-]+$ && $SIZE =~ ^[0-9]+x[0-9]+$ && $WHAT =~ ^(scenes|guns|horde)$ && $SHOTS =~ ^[0-9]+$ && $LINE =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]] || usage
+[ -n "${TURN_CAGED:-}" ] || TURN_MEMORY=${TURN_MEMORY:-7G} exec "$Z/tools/smoke/turn" "$HERE/stage" -P "$PLAYERS" -n "$NAME" -w "$SIZE" -m "$WHAT" -p "$PLACE" -s "$SHOTS" -l "$LINE"
 unset SESSION_MANAGER DESKTOP_AUTOSTART_ID SteamAppId SteamGameId SteamOverlayGameId SteamEnv LD_PRELOAD WAYLAND_DISPLAY
 RIG=$Z/run/rigs/$NAME
 OUT=$RIG/out/$WHAT-$SIZE
@@ -44,7 +46,7 @@ printf 'map = coop_horde__field\nskill = 2\nseconds = %d\nroute = 1\n' ${LONG:-6
 rm -f "${OUT:?}"/*
 . "$ROOT/foehn/tools/slot.sh"
 take_slot
-printf 'role = host\nport = %d\nkeep = 200\nshots = %d\nplace = %s\nstage = %d\n' $PORT $SHOTS "$PLACE" $([ $WHAT = guns ] && echo 2 || echo 1) > "$TO/mods/coop_test.txt"
+printf 'role = host\nport = %d\nplayers = %d\nkeep = 200\nshots = %d\nplace = %s\nstage = %d\n' $PORT $PLAYERS $SHOTS "$PLACE" $([ $WHAT = guns ] && echo 2 || echo 1) > "$TO/mods/coop_test.txt"
 PATH=$Z/tools/smoke/igpu:$PATH Xvfb :$BASE -screen 0 ${SIZE}x24 -nolisten tcp > "$OUT/x.log" 2>&1 7>&- &
 X=$!
 for ((i = 0; i < 50; i++)); do [ -S /tmp/.X11-unix/X$BASE ] && break; sleep 0.2; done
@@ -61,7 +63,7 @@ if [ $WHAT != guns ] && [ -s "$TO/mods/coop_code.txt" ]; then
 	"$ROOT/build/coop/relay" $((PORT + 1)) $PORT $LINE 7 > "$OUT/wire.txt" 2> "$OUT/wire.log" 7>&- &
 	RELAY=$!
 	sleep 0.5
-	"$CROWD" "${CODE/:$PORT-/:$((PORT + 1))-}" "$(sha256sum "$TO/Zortch.exe" | cut -d' ' -f1)" "$TO/crowd_mods" x scenes > "$OUT/crowd.log" 2>&1 7>&- &
+	"$CROWD" "${CODE/:$PORT-/:$((PORT + 1))-}" "$(sha256sum "$TO/Zortch.exe" | cut -d' ' -f1)" "$TO/crowd_mods" x scenes $((PLAYERS - 1)) > "$OUT/crowd.log" 2>&1 7>&- &
 	CROWD_PID=$!
 fi
 for ((i = 0; i < ${LONG:-60} + 60; i++)); do kill -0 $GAME_PID 2>/dev/null || break; sleep 1; done

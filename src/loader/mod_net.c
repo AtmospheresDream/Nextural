@@ -325,8 +325,8 @@ static void explain(const char *reason)
             snprintf(line, sizeof line, "%s", text[i][1]);
     if (!was_joined && !strcmp(reason, "timeout"))
         snprintf(line, sizeof line,
-                 "No answer. Does your friend still host? Each new session has a new join code, so ask for the "
-                 "latest. If that is the one you used, your friend has to bring the game's window to the front, or "
+                 "No answer. Is the host still playing? Each new session has a new join code, so ask for the "
+                 "latest. If that is the one you used, the host has to bring the game's window to the front, or "
                  "UDP port %u is blocked at the host.",
                  (unsigned)joining_port);
     if (!strcmp(reason, "version") && nx_net_host_version(session, theirs))
@@ -429,6 +429,7 @@ static void left(void *ctx, int id, const char *why)
     uint32_t seed, number;
     int on_floor = nx_registry_floor(nx.registry, nx.map, &seed, &number) != NULL;
     nx_coop_left(id);
+    kicks &= ~(1u << id);
     greet_by[id] = 0;
     coop_line_name shown;
     snprintf(line, sizeof line, "%s %s", coop_sentence_name(shown, known[id], 0),
@@ -999,12 +1000,12 @@ const char *nx_session_host(const char *bind_ip, const char *public_ip, unsigned
     if (!port || port > 65535)
         return "The port must be a number from 1 to 65535.";
     if (!public_ip[0])
-        return "Fill in the address your friend uses first.";
+        return "Fill in the address to share first.";
     if (strlen(bind_ip) > 15 || strlen(public_ip) > 15)
         return "Those are not IPv4 addresses.";
     snprintf(code, sizeof code, "ZT-%s:%u-00000000000000000000000000", public_ip, port);
     if (nx_net_join_code_parse(code, strlen(code), &advertised, &parsed_port, key) || !advertised)
-        return "The address your friend uses is not an IPv4 address such as 192.168.1.20.";
+        return "The address to share is not an IPv4 address such as 192.168.1.20.";
     snprintf(code, sizeof code, "ZT-%s:%u-00000000000000000000000000", bind_ip, port);
     if (strcmp(bind_ip, "0.0.0.0") &&
         nx_net_join_code_parse(code, strlen(code), &local, &parsed_port, key))
@@ -1105,10 +1106,10 @@ static void follow_online(void)
 
 static void serve(void)
 {
-    unsigned kicked = kicks;
-    kicks = 0;
     nx_online_poll(nx_net_now_ms());
     follow_online();
+    unsigned kicked = kicks;
+    kicks = 0;
     for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
         if (kicked >> id & 1)
             nx_net_kick(session, id);
@@ -1154,7 +1155,7 @@ static void frame(nx_ctx *ctx, int tick)
     if (astray == 120) {
         astray = 0;
         snprintf(pending_map, sizeof pending_map, "%s", remote_map);
-        nx_coop_say("You are in your friend's game, so you go back to its map. To play alone, open MODS, Multiplayer and "
+        nx_coop_say("You are in a session, so you go back to the host's map. To play alone, open MODS, Multiplayer and "
                     "leave the session.");
     }
     if (!tick && pending_map[0])

@@ -2,7 +2,7 @@
 #include "mod_body.h"
 
 enum { ACTS = 256, NEAR = 1200, FAR = 2600, HEARING = 2600, TOUCHES = 16, BIRTHS = 128, FULL = NX_NET_BLOB_MAX };
-enum { PARCELS = 64, PARTS = 80, REST = 8 };
+enum { PARCELS = 64, PARTS = 80, REST = 8, ROOM_FOR_USES = 55 };
 enum { NEAR_MS = 28, MIDDLE_MS = 45, FAR_MS = 62, STILL_MS = 1500 };
 
 typedef struct {
@@ -28,6 +28,7 @@ typedef struct {
 
 typedef struct {
     coop_act a;
+    double at;
     uint8_t left[NX_NET_PEERS_MAX + 1];
 } doing;
 
@@ -50,8 +51,10 @@ int nx_coop_ordinary(const char *kind) { return nx_engine_is_beast(kind) == 1; }
 int coop_mail(int to, int msg, const uint8_t *data, size_t len)
 {
     nx_net_value v = {.str = (const char *)data, .len = len};
-    tally.bytes += len;
-    return nx_net_send(coop.net, coop.wire, to, msg, &v, 1);
+    int sent = nx_net_send(coop.net, coop.wire, to, msg, &v, 1);
+    if (sent)
+        tally.bytes += len;
+    return sent;
 }
 
 static coop_head head_now(void) { return (coop_head){.round = (uint8_t)coop.round, .stamp = coop_stamp(coop.now)}; }
@@ -252,8 +255,10 @@ static void hunt(beast *b)
             nearest = d;
         }
     }
-    if (best && best != now && nx_engine_retarget(b->ent, coop_person_ent(best)))
+    if (best && best != now && nx_engine_retarget(b->ent, coop_person_ent(best))) {
         b->now.target = coop_person_ent(best);
+        b->changed[BEAT_VITAL] = b->changed[BEAT_PLACE] = turn;
+    }
 }
 
 static void look_at(beast *b, int i)
@@ -381,12 +386,15 @@ static void share_with(int id)
         used = more;
         p->part[p->n].id = (uint16_t)i;
         p->part[p->n++].has = (uint8_t)(r.has | 1u << BEAT_PLACE);
-        b->sent[id] = coop.now;
     }
-    if (p->n && coop_mail(id, BEASTS, room, used))
+    if (p->n && coop_mail(id, BEASTS, room, used)) {
+        for (int k = 0; k < p->n; ++k)
+            herd[p->part[k].id].sent[id] = coop.now;
         ++numbers[id];
-    else
+    } else {
+        cursor[id] = from;
         p->n = 0;
+    }
 }
 
 void coop_heard(int from, const nx_net_value *v)
@@ -413,20 +421,25 @@ static void share_acts(int id)
     coop_head head = head_now();
     size_t used = nxc_put_head(room, sizeof room, &head), more;
     int fresh = coop.ticks % 2 == 0, n = 0;
+    doing *picked[ACTS];
     for (unsigned k = 0; k < ACTS && !fresh; ++k)
         fresh = acts[k].left[id] >= KEEP;
     for (unsigned k = 0; k < ACTS && fresh; ++k) {
         doing *d = &acts[(next_act + k) % ACTS];
         if (!d->left[id])
             continue;
+        if (coop.now - d->at > 700) {
+            d->left[id] = 0;
+            continue;
+        }
         if (!(more = nxc_put_act(room, sizeof room, used, &d->a)))
             break;
         used = more;
-        --d->left[id];
-        ++n;
+        picked[n++] = d;
     }
-    if (n)
-        coop_mail(id, ACTS_NOW, room, used);
+    if (n && coop_mail(id, ACTS_NOW, room, used))
+        while (n)
+            --picked[--n]->left[id];
 }
 
 static void share_ends(int id)
@@ -507,6 +520,7 @@ static void do_act(coop_act *a, int i, const float at[3], int times, int except)
     a->number = act_number++;
     a->stamp = coop_stamp(coop.now);
     d->a = *a;
+    d->at = coop.now;
     for (int id = 1; id <= NX_NET_PEERS_MAX; ++id) {
         d->left[id] = (uint8_t)(id != except && (herd[i].met >> (id - 1) & 1) &&
                                         (a->what == ACT_SHOT ||
@@ -652,7 +666,7 @@ void coop_share_beasts(void)
 {
     static const nx_beast_watch host = {
         .born = on_born, .hurt = on_hurt, .kill = on_kill, .shot = on_shot, .sound = on_sound};
-    static nx_game_ent all[HERD];
+    static nx_game_ent all[HERD + NX_NET_PEERS_MAX - 1];
     guests = 0;
     for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
         guests += id != coop_me() && coop_here(id);
@@ -677,9 +691,10 @@ void coop_share_beasts(void)
             forget_acts(id);
             continue;
         }
-        share_with(id);
-        share_acts(id);
         share_ends(id);
+        share_acts(id);
+        if (nx_net_spare(coop.net, coop.wire, id, ROOM_FOR_USES))
+            share_with(id);
     }
     ++turn;
 }

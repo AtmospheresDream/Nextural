@@ -11,6 +11,7 @@ void coop_record_mark(int number);
 double coop_record_silence(void);
 void coop_record_kill(void);
 void coop_record_flood(int kind, float pace, const float from[3], float yaw);
+int coop_together(int count);
 int coop_friend(float out[3], float *yaw);
 
 #endif

@@ -28,7 +28,7 @@ static struct {
     int role, port, shots, die, kill, late, waiting, has_place, stage, duel, show, only, duck, blow, leave, save, load, loaded, flood;
     float keep, yaw, angle, watch, pace;
     vec place;
-    int stops, pause, press;
+    int stops, pause, press, players, seat;
     stop stop[STOPS];
 } plan;
 
@@ -55,6 +55,7 @@ void nx_steps_open(int route)
     steps_open(route);
     arena_open();
     memset(&plan, 0, sizeof plan);
+    plan.players = 2;
     memset(&robot, 0, sizeof robot);
     if (!nx_file_read(PLAN, sizeof text - 1, &data, &len))
         return;
@@ -70,6 +71,10 @@ void nx_steps_open(int route)
         int whole = (int)strtoul(value, NULL, 10);
         if (!strcmp(line, "role"))
             plan.role = !strcmp(value, "host") ? HOSTS : JOINS;
+        else if (!strcmp(line, "players") && whole >= 2 && whole <= 8)
+            plan.players = whole;
+        else if (!strcmp(line, "seat") && whole >= 0 && whole < 8)
+            plan.seat = whole;
         else if (!strcmp(line, "place")) {
             plan.place.x = (float)strtod(value, &value);
             plan.place.y = (float)strtod(value, &value);
@@ -136,6 +141,9 @@ void nx_steps_open(int route)
     if (horde.enabled)
         leg_count = act_count = 0;
     nx_log("coop robot: role %d port %d", plan.role, plan.port);
+    if (plan.role == JOINS && (!plan.seat || plan.seat >= plan.players))
+        plan.seat = 1;
+    nx_log("coop robot: role %d port %d seat %d of %d", plan.role, plan.port, plan.seat + 1, plan.players);
 }
 
 int coop_test_start(const char *map, int skill)
@@ -231,7 +239,7 @@ static int place_near(vec foe_at)
     vec spot = {0}, eye = foe_at;
     eye.y += 40;
     for (int i = 0; i < 16; ++i) {
-        float yaw = (float)(plan.role * 5 + i) * PI / 8;
+        float yaw = (float)((plan.seat + 1) * 5 + i) * PI / 8;
         for (float reach = 560; reach > 160 && reach > best; reach -= 80) {
             vec to = along(eye, yaw, reach);
             if (!free_line(eye, along(eye, yaw, reach + 60)) || !ground(to, &floor))
@@ -306,11 +314,13 @@ static int picture(int t)
     for (int i = 0; i < CONTROLS; ++i)
         press(i, 0);
     if (plan.role == JOINS && coop_friend(friend_at, &friend_yaw)) {
-        vec host = {friend_at[0], friend_at[1] - 60, friend_at[2]}, beside = along(host, friend_yaw - PI / 2, 100);
+        float side = friend_yaw + (plan.seat % 2 ? -PI : PI) / 2;
+        float distance = 100 * (float)((plan.seat + 1) / 2);
+        vec host = {friend_at[0], friend_at[1] - 60, friend_at[2]}, beside = along(host, side, distance);
         if (!free_line(host, beside))
-            beside = along(host, friend_yaw + PI / 2, 100);
+            beside = along(host, side + PI, distance);
         for (float ahead = 300; plan.duel && ahead > 80; ahead -= 40)
-            if (free_line(host, beside = along(along(host, friend_yaw, ahead), friend_yaw - PI / 2, 50)))
+            if (free_line(host, beside = along(along(host, friend_yaw, ahead), side, distance - 50)))
                 break;
         if (flat(sub(beside, run.at)) > 60)
             stand_at(beside);
@@ -387,7 +397,7 @@ static void stage(int t)
 
 static void act(int t)
 {
-    int now = (t + (plan.role == JOINS ? ROUND / 2 : 0)) % ROUND, gun;
+    int now = (t + ROUND * plan.seat / plan.players) % ROUND, gun;
     float health = 0;
     vec at = {0}, way;
     int seen = foe(&at, &health);
@@ -461,12 +471,12 @@ int nx_steps_frame(void)
     int before = run.last;
     if (!plan.role && !horde.enabled)
         return steps_frame();
-    if (leg_count || act_count)
-        return 1;
     if (!run.told) {
         run.told = 1;
         coop_record_start();
     }
+    if (leg_count || act_count)
+        return 1;
     watch();
     if (run.last == before)
         return 1;
@@ -496,8 +506,7 @@ int nx_steps_frame(void)
         robot.began = run.last ? run.last : 1;
         plan.save = abs(plan.save);
     }
-    float friend_at[3], friend_yaw;
-    if (robot.alone < (plan.late ? 30 : 3600) && plan.stage != 2 && !coop_friend(friend_at, &friend_yaw)) {
+    if (robot.alone < (plan.late ? 30 : 3600) && plan.stage != 2 && !coop_together(plan.players)) {
         ++robot.alone;
         robot.began = run.last ? run.last : 1;
         run.keep = plan.keep;

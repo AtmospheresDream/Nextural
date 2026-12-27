@@ -5,7 +5,9 @@ enum { STRAY = 1000 };
 
 coop_session coop = {.wire = -1};
 person people[NX_NET_PEERS_MAX + 1];
-static int arrived;
+static int arrived, started, stay;
+static uint64_t retry_at;
+static float start[3];
 static unsigned char down_by[NX_MODS_DISCOVERY_MAX];
 
 void nx_coop_reset_down(void)
@@ -87,11 +89,10 @@ void nx_coop_round(void)
     ++coop.loads;
     coop.round = (coop.round + 1) & 255;
     coop.ready_at = 0;
-    coop.moves = arrived = 0;
-    if (coop.joined) {
+    coop.moves = arrived = started = stay = 0;
+    retry_at = 0;
+    if (coop.joined)
         coop_share_loading();
-        nx_net_flush(coop.net);
-    }
 }
 
 void nx_coop_left(int peer)
@@ -100,8 +101,10 @@ void nx_coop_left(int peer)
         return;
     coop_drop_body(&people[peer]);
     memset(&people[peer], 0, sizeof people[peer]);
+    coop_text_left(peer);
     coop_doors_left(peer);
-    coop_charges_left(peer);
+    coop_lifts_left(peer);
+    coop_shots_left(peer);
     coop_beasts_left(peer);
     coop_exit_left(peer);
 }
@@ -114,10 +117,39 @@ static void introduce(int id)
     if (!p->ready) {
         nx_net_value r[2] = {{.num = p->load}, {.num = coop.round}};
         p->ready = nx_net_send(coop.net, coop.wire, id, READY, r, 2);
-        if (p->ready)
-            coop_exit_introduce(id);
-    } else
+    }
+    if (p->ready == 1)
+        p->ready += coop_exit_introduce(id);
+    else if (p->ready)
         coop_uses_introduce(id);
+}
+
+static int sight(const float a[3], const float b[3])
+{
+    uint32_t line[6];
+    uint64_t clear = 0;
+    memcpy(line, a, 12);
+    memcpy(line + 3, b, 12);
+    return nx_game_call("world.sight", line, 6, &clear) ? -1 : (int)(uint32_t)clear;
+}
+
+static int can_stand(const float anchor[3], const float at[3])
+{
+    static const float corners[][2] = {{0, 0}, {-32, -32}, {-32, 32}, {32, -32}, {32, 32}};
+    for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
+        if (id != coop_me() && coop_here(id) && (people[id].flags & ALIVE) && coop_apart(at, people[id].pos) < 68 * 68)
+            return 0;
+    float middle[3] = {anchor[0], anchor[1] - 64, anchor[2]};
+    for (size_t i = 0; i < NX_COUNT(corners); ++i) {
+        float high[3] = {at[0] + corners[i][0], at[1] + 24, at[2] + corners[i][1]};
+        float low[3] = {high[0], at[1] - 124, high[2]};
+        if (sight(middle, high) != 1 || sight(middle, low) != 1 || sight(high, low) != 1)
+            return 0;
+        low[1] -= 20;
+        if (sight(high, low) != 0)
+            return 0;
+    }
+    return 1;
 }
 
 static void catch_up(void)
@@ -126,14 +158,67 @@ static void catch_up(void)
     const person *host = &people[NX_NET_HOST_ID];
     if (coop.down)
         arrived = 1;
-    if (arrived || !coop.ready_at || coop.ticks - coop.ready_at < 30 || !coop_here(NX_NET_HOST_ID) ||
-        !(host->flags & ALIVE) || !coop_local_player(&self) || self.hp <= 0)
+    if (arrived || !coop_local_player(&self) || self.hp <= 0)
         return;
-    arrived = 1;
-    if (coop_apart(self.pos, host->pos) < STRAY * (float)STRAY)
+    if (!started) {
+        memcpy(start, self.pos, sizeof start);
+        started = 1;
+    }
+    float dx = self.pos[0] - start[0], dz = self.pos[2] - start[2];
+    if (coop_at_exit() || dx * dx + dz * dz >= 32 * 32) {
+        arrived = 1;
         return;
-    memcpy(self.pos, host->pos, sizeof self.pos);
-    nx_engine_actor_set(&self, NX_ACTOR_POS);
+    }
+    if (!coop.ready_at || coop.ticks - coop.ready_at < 30 || !coop_here(NX_NET_HOST_ID) || host->heard < retry_at)
+        return;
+    if (!(host->flags & ALIVE))
+        return;
+    float gap = coop_apart(self.pos, host->pos);
+    if (gap >= 64 * 64 && gap < STRAY * (float)STRAY)
+        stay = 1;
+    if (!stay && (host->flags & (RIDING | IN_AIR | CROUCHED)))
+        return;
+    nx_net_peer peers[NX_NET_PEERS_MAX];
+    int count = nx_net_peers(coop.net, peers, NX_NET_PEERS_MAX), sharing = 0, loading = 0;
+    for (int i = 0; i < count; ++i) {
+        int id = peers[i].id;
+        if (id <= NX_NET_HOST_ID || id >= coop_me())
+            continue;
+        if (!coop_here(id))
+            ++loading;
+        else if ((people[id].flags & ALIVE) && coop_apart(people[id].pos, self.pos) < 64 * 64)
+            ++sharing;
+    }
+    if (stay && !sharing) {
+        arrived = !loading;
+        return;
+    }
+    nx_body body;
+    if (!nx_body_read(self.ent, &body) || body.air || body.crouched)
+        return;
+    const float *anchor = stay ? self.pos : host->pos;
+    int skip = retry_at ? 0 : stay ? sharing - 1 : sharing + loading;
+    int skipped = 0;
+    for (int i = 0; i < 16; ++i) {
+        float angle = (float)(i % 8) * 0.78539816f;
+        float distance = i < 8 ? 96 : 176;
+        float at[3] = {anchor[0] + sinf(angle) * distance, anchor[1], anchor[2] + cosf(angle) * distance};
+        if (!can_stand(anchor, at))
+            continue;
+        if (skip) {
+            --skip;
+            skipped = 1;
+            continue;
+        }
+        memcpy(self.pos, at, sizeof at);
+        nx_engine_actor_set(&self, NX_ACTOR_POS);
+        arrived = 1;
+        return;
+    }
+    if (skipped)
+        retry_at = nx_net_now_ms() + 500;
+    else
+        arrived = 1;
 }
 
 void nx_coop_moves(int away) { coop.moves = away; }
@@ -160,6 +245,8 @@ void nx_coop_message(int from, int msg, const nx_net_value *v, int n)
         coop_hear_touches((const uint8_t *)v[0].str, v[0].len);
     else if (msg == READY && !host && (unsigned)v[0].num == (coop.loads & 31)) {
         coop_enter_round((unsigned)v[1].num);
+        if (!coop.ready_at)
+            coop_exit_ready();
         coop.ready_at = coop.ticks ? coop.ticks : 1;
     } else if (msg == ENDED)
         coop_hear_end(from, v);
@@ -209,6 +296,10 @@ void nx_coop_frame(nx_net *session, int tick, int same_map)
     if (same_map)
         coop_exit_frame(tick);
     coop_share_people(same_map);
+    if (host && !tick && same_map)
+        for (int id = 2; id <= NX_NET_PEERS_MAX; ++id)
+            if (people[id].ready < 2 && coop_here(id))
+                introduce(id);
     if (!tick || !same_map)
         return;
     ++coop.ticks;

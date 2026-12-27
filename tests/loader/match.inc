@@ -138,7 +138,7 @@ static void order_page(nx_ctx *ctx)
     shows("Your own order is kept, and this page has a button that brings it back.");
     assert(drew("Then start the game again") && !agains);
     press(BACK);
-    shows("Both players need the same mods switched on.");
+    shows("Everyone needs the same mods switched on.");
     assert(drew("You cannot join yet, because of the order of your mods.") && drew("See why"));
     press(WHY);
     shows("change the same thing");
@@ -167,7 +167,7 @@ static void order_page(nx_ctx *ctx)
     press(OWN);
     assert(text_is("mods/loadorder.txt", own) && nx_file_missing("mods/loadorder.mine.txt"));
     shows("Your own order is back. Start the game again to use it.");
-    assert(drew("Both players need the same mods switched on."));
+    assert(drew("Everyone needs the same mods switched on."));
     agains = 0;
     press(START_AGAIN_HERE);
     assert(agains == 1);
@@ -355,7 +355,7 @@ static void only_the_host(void)
     line_is("\"fruit\": you have version 1.2.3, the host has 1.2.1. The host has to update it.");
     press(0);
     press(MULTIPLAYER);
-    shows("Only the host can change this. Tell your friend, and join once more when it is done.");
+    shows("Ask the host to change this, then join again.");
     nx_match_clear();
     press(BACK);
     press(BACK);

@@ -6,6 +6,8 @@ enum { NOBODY = INT32_MAX, EVERY_ONE = INT32_MIN, HOPS = 8, DEAF = 60 };
 #define FIELD "xEnergyDoor"
 #define TIMER "xTimeTrig"
 #define FOR_ONE "own"
+#define PAD "xNumPad"
+enum { PADS = 16, PAD_STEPS = 8 };
 enum { RIDES = 12, PASSED_MS = 1000, OWN = 50, MOST = 90 };
 
 typedef struct {
@@ -29,6 +31,10 @@ static struct {
     unsigned until;
     int up;
 } followed[SLOTS];
+static struct {
+    nx_game_ent ent;
+    int ready;
+} pads[PADS];
 static int nwaiting, relaying;
 static struct {
     uint32_t mark;
@@ -265,6 +271,30 @@ static void on_use(const nx_used *u)
     coop.pressed_at = nx_net_now_ms();
 }
 
+static int pad(const char *kind) { return !strcmp(kind, PAD); }
+
+static void watch_pads(void)
+{
+    static nx_actor all[PADS];
+    nx_actor self;
+    size_t n = nx_engine_actors(pad, 0, 1, all, PADS);
+    for (size_t i = 0; i < n; ++i) {
+        nx_wire w;
+        if (!nx_engine_wire(all[i].ent, &w, 0))
+            continue;
+        int typed = pads[i].ready && !w.ready && coop_same_ent(pads[i].ent, all[i].ent);
+        pads[i].ent = all[i].ent;
+        pads[i].ready = w.ready;
+        if (!typed || w.sends <= 0 || !coop.joined || !coop_local_player(&self))
+            continue;
+        nx_used u = {.ent = all[i].ent, .kind = PAD, .sends = w.sends, .who = self.ent.index};
+        memcpy(u.start, all[i].start, sizeof u.start);
+        on_use(&u);
+        w.sends = 0;
+        nx_engine_wire(all[i].ent, &w, 1);
+    }
+}
+
 static int shared(const nx_actor *a)
 {
     char param[65];
@@ -357,6 +387,8 @@ static void repeat_uses(void)
         return;
     note(u.kind, u.start);
     nx_engine_wire(twin.ent, &w, 0);
+    if (pad(u.kind) && (!w.ready || w.sends <= 0))
+        return;
     if (item(u.kind) || !strcmp(u.kind, "xTrig"))
         leave_fields_open(w.sends);
     own_timers(w.sends, 0);
@@ -367,14 +399,15 @@ static void repeat_uses(void)
     } else {
         int32_t *end = nx_engine_gd_global(nx_addr_of("level.end"), sizeof *end, 1), ends = end ? *end : 0;
         coop_pressed(u.from);
-        if (item(u.kind))
+        if (item(u.kind) || pad(u.kind))
             send_for(&twin, &w);
         else
             nx_engine_use(twin.ent, self.ent.index);
         if (end && !ends && *end) {
             ends = *end;
             *end = 0;
-            coop_exit(u.from, ends);
+            if (u.from)
+                coop_exit(u.from, ends);
         }
     }
     relaying = 0;
@@ -455,7 +488,7 @@ void coop_hear_ride(int from, const nx_net_value *v)
         return;
     for (int i = 0; i < 3; ++i)
         start[i] = (float)v[0].vec[i];
-    if (coop_hear_lift(start, (float)v[1].num, state) || !find_twin(coop_door, NULL, start, &twin) || !nx_engine_lift(twin.ent, &l, 0))
+    if (coop_hear_lift(from, start, (float)v[1].num, state) || !find_twin(coop_door, NULL, start, &twin) || !nx_engine_lift(twin.ent, &l, 0))
         return;
     if (nx_net_is_host(coop.net))
         pass_ride(from, v);
@@ -475,7 +508,14 @@ void coop_hear_ride(int from, const nx_net_value *v)
     nx_engine_lift(twin.ent, &l, 1);
 }
 
-void coop_doors_left(int id) { memset(&guests[id], 0, sizeof guests[id]); }
+void coop_doors_left(int id)
+{
+    memset(&guests[id], 0, sizeof guests[id]);
+    uses[id] = 0;
+    for (int i = 0; i < nwaiting; ++i)
+        if (waiting[i].from == id)
+            waiting[i].from = 0;
+}
 
 void coop_doors_reset(void)
 {
@@ -499,6 +539,8 @@ void coop_doors_frame(void)
 {
     if (coop.ticks % 60 == 1)
         nx_engine_watch_use(coop_usable, on_use);
+    if (coop.ticks % PAD_STEPS == 0)
+        watch_pads();
     if (coop.ticks - deaf_at == DEAF)
         own_timers(EVERY_ONE, 1);
     repeat_uses();

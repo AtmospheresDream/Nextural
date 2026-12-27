@@ -4,7 +4,7 @@
 #include "robot.h"
 #include <windows.h>
 
-enum { KNOWN = 1024, SEEN = 512 };
+enum { KNOWN = 1024, SEEN = 512 + NX_NET_PEERS_MAX - 1 };
 #define FILE_NAME L"\\mods\\coop_record.bin"
 
 __declspec(dllimport) void WINAPI GetSystemTimePreciseAsFileTime(LPFILETIME);
@@ -14,7 +14,7 @@ static struct {
     int number;
 } known[KNOWN];
 static unsigned known_round;
-static unsigned char buffer[1 << 20];
+static unsigned char buffer[1 << 20] __attribute__((aligned(8)));
 static size_t used;
 static HANDLE file = INVALID_HANDLE_VALUE;
 static int on, mark;
@@ -193,6 +193,14 @@ static void drawn(int id, record_player *r)
                              : MOVE_STAND;
 }
 
+int coop_together(int count)
+{
+    int present = 1;
+    for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
+        present += id != coop_me() && coop_here(id);
+    return present >= count;
+}
+
 int coop_friend(float out[3], float *yaw)
 {
     for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
@@ -215,9 +223,8 @@ void coop_record(void)
         return;
     last = *time;
     size_t n = nx_engine_actors(coop_monster, 0, 1, seen, SEEN), monsters = 0;
-    record_frame *f = (record_frame *)(void *)(buffer + used);
-    record_monster *m = (record_monster *)(void *)(f + 1);
-    *f = (record_frame){.magic = RECORD_MAGIC, .step = (uint32_t)last, .load = coop.loads, .us = coop_clock_us(),
+    record_monster *m = (record_monster *)(void *)(buffer + used + sizeof(record_frame));
+    record_frame f = {.magic = RECORD_MAGIC, .step = (uint32_t)last, .load = coop.loads, .us = coop_clock_us(),
                         .self = coop_me(), .mark = mark};
     mark = 0;
     for (size_t i = 0; i < n; ++i) {
@@ -244,7 +251,7 @@ void coop_record(void)
         r->yaw = turned(r->yaw);
         strncpy(r->kind, seen[i].kind, sizeof r->kind - 1);
     }
-    f->monsters = (uint16_t)monsters;
+    f.monsters = (uint16_t)monsters;
     record_player *p = (record_player *)(void *)(m + monsters);
     for (int id = 1; id <= NX_NET_PEERS_MAX; ++id) {
         record_player r = {.id = id, .own = id == coop_me()};
@@ -267,9 +274,10 @@ void coop_record(void)
             }
         } else
             drawn(id, &r);
-        p[f->players++] = r;
+        p[f.players++] = r;
     }
-    used = (size_t)((unsigned char *)(p + f->players) - buffer);
-    if (used > sizeof buffer / 4)
+    memcpy(buffer + used, &f, sizeof f);
+    used = (size_t)((unsigned char *)(p + f.players) - buffer);
+    if (used > sizeof buffer / 4 || !(last % 60))
         coop_record_flush();
 }

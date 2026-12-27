@@ -428,7 +428,7 @@ static void play_test(nx_ctx *ctx)
     press(39);
     online.view = (nx_online_view){.step = NX_ONLINE_FAILED, .why = NX_WHY_NO_GAME, .code = "K7QM-2XRA-7ZN4"};
     press(OTHER);
-    shows("Type the short code from your friend");
+    shows("Type the short code from the host");
     press(BACK);
     online.view = (nx_online_view){.step = NX_ONLINE_JOINED, .code = "K7QM-2XRA-7ZN4"};
     pretended = 3;

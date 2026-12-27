@@ -44,24 +44,36 @@ void nx_coop_say(const char *text)
     said_end = 0;
 }
 
+static nx_net_peer names[NX_NET_PEERS_MAX + 1];
+
+static void read_names(void)
+{
+    nx_net_peer list[NX_NET_PEERS_MAX];
+    int n = nx_net_peers(coop.net, list, NX_NET_PEERS_MAX);
+    memset(names, 0, sizeof names);
+    for (int i = 0; i < n; ++i) {
+        nx_text_cut(list[i].name, LIST, NAME);
+        names[list[i].id] = list[i];
+    }
+}
+
 static const char *name_and_proof(int id, int *proven)
+{
+    *proven = names[id].known;
+    return names[id].id ? names[id].name : "Player";
+}
+
+const char *coop_name_of(int id)
 {
     static nx_net_peer list[NX_NET_PEERS_MAX];
     int n = nx_net_peers(coop.net, list, NX_NET_PEERS_MAX);
-    if (proven)
-        *proven = 0;
     for (int i = 0; i < n; ++i)
-        if (list[i].id == id) {
-            if (proven) {
-                nx_text_cut(list[i].name, LIST, NAME);
-                *proven = list[i].known;
-            }
+        if (list[i].id == id)
             return list[i].name;
-        }
     return "Player";
 }
 
-const char *coop_name_of(int id) { return name_and_proof(id, NULL); }
+void coop_text_left(int id) { memset(&marks[id], 0, sizeof marks[id]); }
 
 void coop_say_ended(const char *name)
 {
@@ -374,6 +386,7 @@ static void mark_everybody(const nx_actor *me)
     float head[NX_NET_PEERS_MAX + 1][3], spot[NX_NET_PEERS_MAX + 1][2] = {{0}};
     int in_view[NX_NET_PEERS_MAX + 1] = {0};
     drawn_at = coop.now;
+    read_names();
     list_everybody();
     if (!coop_read_view(&v))
         return;
