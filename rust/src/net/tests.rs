@@ -320,9 +320,26 @@ fn handshakes() {
     assert!(hello(&h(1, 0, 0, &b), b.get(..16).unwrap_or_default(), 512).is_none());
     mutated(&b, |x| {
         if let Some(p) = hello(&h(1, 0, 0, x), x, 512) {
-            assert!(x.len() >= 17 && Some(&p.version) == x.first());
+            assert!(x.len() >= 17 && Some(&p.version) == x.first() && p.name_len <= 24);
         }
     });
+    if let Some(v) = b.first_mut() {
+        *v = 7;
+    }
+    if let Some(v) = b.get_mut(17..29) {
+        v.copy_from_slice(b"\x01\0\x02\0\x03\0\0\x01\x03eve");
+    }
+    assert!(
+        hello(&h(1, 0, 0, &b), &b, 512).is_some_and(|x| x.build == [1, 2, 3, 256]
+            && x.name_len == 3
+            && x.name == b.as_ptr().wrapping_add(26))
+    );
+    for (len, good) in [(24, true), (25, false), (255, false)] {
+        if let Some(v) = b.get_mut(25) {
+            *v = len;
+        }
+        assert_eq!(hello(&h(1, 0, 0, &b), &b, 512).is_some(), good);
+    }
 
     let mut b = vec![5; 16];
     b.extend([77, 0, 0, 0]);
@@ -431,20 +448,77 @@ fn handshakes() {
     });
 
     let mut b = vec![9; 16];
-    b.push(3);
-    assert!(reject(&h(5, 0, 5, &b), &b).is_some_and(|x| x.code == 3));
+    b.push(1);
+    assert!(reject(&h(5, 0, 5, &b), &b).is_some_and(|x| x.code == 1));
     truncations(&b, |x| reject(&h(5, 0, 5, x), x).is_none());
     mutated(&b, |x| {
         if let Some(p) = reject(&h(5, 0, 5, x), x) {
             assert!((1..9).contains(&p.code));
         }
     });
-    for c in [0, 9] {
+    for c in [0, 9, 10] {
         if let Some(v) = b.last_mut() {
             *v = c;
         }
         assert!(reject(&h(5, 0, 5, &b), &b).is_none());
     }
+}
+
+fn mod_row(id: &[u8], stopped: u8, title: &[u8]) -> Vec<u8> {
+    let mut v = vec![u8::try_from(id.len()).unwrap_or_default()];
+    v.extend(id);
+    v.extend([1; 10]);
+    v.push(stopped);
+    v.push(u8::try_from(title.len()).unwrap_or_default());
+    v.extend(title);
+    v
+}
+
+#[test]
+fn what_a_reject_says() {
+    let detail = |code: u8, d: &[u8]| {
+        let mut b = vec![9; 16];
+        b.push(code);
+        b.extend(d);
+        reject(&h(5, 0, 5, &b), &b).is_some_and(|x| x.detail_len == d.len())
+    };
+    let list = |total: u16, rows: &[Vec<u8>]| {
+        detail(3, &[total.to_le_bytes().to_vec(), rows.concat()].concat())
+    };
+    let [one, two] = [
+        mod_row(b"alpha", 0, b"Alpha"),
+        mod_row(b"beta", 1, &[b'~'; 32]),
+    ];
+    assert!(
+        list(2, &[one.clone(), two.clone()])
+            && list(256, std::slice::from_ref(&one))
+            && list(0, &[])
+    );
+    assert!(!list(1, &[one.clone(), two.clone()]) && !list(2, &[two, one.clone()]));
+    assert!(!list(2, &[one.clone(), one]));
+    for bad in [
+        mod_row(b"", 0, b""),
+        mod_row(b"a", 0, b""),
+        mod_row(&[b'a'; 33], 0, b""),
+        mod_row(b"_coop", 0, b""),
+        mod_row(b"Alpha", 0, b""),
+        mod_row(b"alpha", 2, b""),
+        mod_row(b"alpha", 0, &[b'a'; 33]),
+        mod_row(b"alpha", 0, b"a\nb"),
+        mod_row(b"alpha", 0, "\u{e4}".as_bytes()),
+    ] {
+        assert!(!list(9, &[bad]));
+    }
+    mutated(&mod_row(b"alpha", 0, b"Alpha"), |x| {
+        detail(3, x);
+    });
+    assert!(detail(5, &[1; 8]) && !detail(5, &[1; 7]) && !detail(5, &[1; 9]));
+    assert!(detail(9, &[2, 0, 1]) && !detail(9, &[2, 0, 2]) && !detail(9, &[3, 0, 1]));
+    for code in [1, 2, 4, 6, 7, 8] {
+        assert!(detail(code, &[]) && !detail(code, &[0]));
+    }
+    let many: Vec<u8> = (0..=255).collect();
+    assert!(detail(9, &many) && !detail(9, &[many.as_slice(), &[0]].concat()));
 }
 
 #[test]

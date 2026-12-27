@@ -71,7 +71,13 @@ Choose **MODS → Multiplayer → Host → Host online**, then **Copy code**. Th
 
 Show either code only to the people who should join. Whoever has it can try to. The short one has twelve letters and digits and counts while the game is open. The long one looks like `ZT-<ipv4>:<port>-<key>` and has at most 64 characters. The key is made anew for each session: 128 random bits, written as 26 letters and digits. Instead of the long code a player can enter the address, the port and the key one by one. The address has to be an IPv4 address, not a name. Nobody can change the packets on the way without being noticed, but they are not encrypted. Scripts see no addresses, tickets or Steam IDs.
 
-All players need the same version of the game and the same mods, in the same versions and the same order. One changed file in a mod is enough to keep somebody out. When the mods differ, the host sends the names and versions of his mods, and the joiner is shown which ones only one side has. When only the order differs, the joiner is told so. Whoever does not answer for 20 seconds is out of the session. The same goes for a reliable packet that is not confirmed for so long.
+All players need the same version of the game and of Nextural and the same mods in the same versions. One changed file in a mod is enough to keep somebody out. When the mods differ, the joiner reads which ones: missing, not switched on, too many, in another version, or with another file, each with title and version, what to do and whether he or the host has to do it.
+
+The load order may differ. It matters only if two of the mods change the same thing: the same gameplay value so that the result depends on the order, the same file other than a picture or a sound, or both handle `pickup` or both `damage`. Two campaign mods that handle the same event do not count, because only one campaign runs at a time. Then the joiner reads which two mods it is, and the button **Use the host's order** takes over the order and starts the game again. His own order is kept, and **My order back** on the same page brings it back. If you make two mods that belong together, name one in the other's `load_after`, and the order is the same for everybody.
+
+The game compares when the player joins. Call `on('pickup', ...)` and `on('damage', ...)` when your script starts, not in `map_start` or later. A handler added later is not seen, and players with different orders then get in although their games may do different things.
+
+The host reads on the Multiplayer page and in `mods/loader.log` who could not join and why. Whoever does not answer for 20 seconds is out of the session. The same goes for a reliable packet that is not confirmed for so long.
 
 ## Kicks and bans
 

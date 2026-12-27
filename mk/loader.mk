@@ -95,13 +95,13 @@ $(LOADER_W32)/loader_test.exe: tests/loader/test_win.c tests/loader/victims.h $(
 LOADER_TEST_SOCKETS := -Wl,--wrap=socket,--wrap=bind,--wrap=connect,--wrap=getsockname,--wrap=sendto,--wrap=recvfrom,--wrap=close
 LOADER_TEST_SESSION := -Wl,--wrap=nx_session_state,--wrap=nx_session_players,--wrap=nx_session_note,--wrap=nx_session_behind,--wrap=nx_session_bans,--wrap=nx_session_code,--wrap=nx_net_now_ms
 
-$(LOADER_NAT)/features: tests/loader/features.c tests/loader/datagrams.c tests/get/pages.inc tests/online/pages.inc $$(LOADER_NATIVE_SRC) $$(LOADER_FEATURE_HEADERS) \
+$(LOADER_NAT)/features: tests/loader/features.c tests/loader/match.inc tests/loader/datagrams.c tests/get/pages.inc tests/online/pages.inc $$(LOADER_NATIVE_SRC) $$(LOADER_FEATURE_HEADERS) \
         $$(NXLUAU_NATIVE_OBJ) $(BUILD)/luau/libluau.a $$(FLOORS_NATIVE_LIB) mk/loader.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_NATIVE) -no-pie -I$(LOADER_DIR) -Isrc/common -Isrc/net $(DATA_INC) \
 	    -DNX_TEST_DATAGRAMS $(LOADER_TEST_SOCKETS) $(LOADER_TEST_SESSION) -o $@ $< tests/loader/datagrams.c $(LOADER_NATIVE_SRC) $(NXLUAU_NATIVE_OBJ) $(BUILD)/luau/libluau.a -lstdc++ $(FLOORS_NATIVE_LDLIBS)
 
-$(LOADER_W32)/features.o: tests/loader/features.c tests/get/pages.inc tests/online/pages.inc $$(LOADER_FEATURE_HEADERS)
+$(LOADER_W32)/features.o: tests/loader/features.c tests/loader/match.inc tests/get/pages.inc tests/online/pages.inc $$(LOADER_FEATURE_HEADERS)
 	@mkdir -p $(dir $@)
 	$(WIN32_CC) $(CFLAGS_LOADER_W32) -Isrc/net -c -o $@ $<
 
@@ -143,8 +143,9 @@ test-loader: test-loader-features
 test-loader-features: $(LOADER_NAT)/features
 	@set -e; d=$$(mktemp -d "$(abspath $(LOADER_NAT))/fixture.XXXXXX"); \
 	    trap 'rm -rf "$$d"' EXIT; cd "$$d"; "$(abspath $(LOADER_NAT))/features"; \
-	    mkdir floors; cd floors; "$(abspath $(LOADER_NAT))/features" --floors; \
-	    mkdir ../longest; cd ../longest; "$(abspath $(LOADER_NAT))/features" --longest
+	    mkdir floors match longest; cd floors; "$(abspath $(LOADER_NAT))/features" --floors; \
+	    cd ../match; "$(abspath $(LOADER_NAT))/features" --match; \
+	    cd ../longest; "$(abspath $(LOADER_NAT))/features" --longest
 
 .PHONY: test-loader-foehn
 test-loader: test-loader-foehn

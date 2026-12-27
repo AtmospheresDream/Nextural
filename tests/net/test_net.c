@@ -561,6 +561,77 @@ static size_t mk_welcome(uint8_t *b, int self, int count, int id1, int id2, cons
     return w.n;
 }
 
+static void test_dec_details(void)
+{
+    static nx_net_about many[NX_NET_MODS_MAX];
+    nxn_reject_p rp;
+    nxn_hdr h;
+    uint8_t p[17 + NX_NET_DETAIL_MAX + 1] = {0};
+    size_t len = nxn_write_rows(h_about, 4, p + 17);
+    p[16] = NXN_REJ_MODS;
+    h = mkh(NXN_T_REJECT, 0, 5, p, 17 + len);
+    CHECK(len == 120 && nxn_dec_reject(&h, &rp) && rp.detail == p + 17 && rp.detail_len == len);
+    for (size_t cut = 17; cut < 17 + len; cut++) {
+        h = mkh(NXN_T_REJECT, 0, 5, p, cut);
+        CHECK(!nxn_dec_reject(&h, &rp) || cut == 17 || cut == 19 || cut == 47 || cut == 64 || cut == 87);
+    }
+    h = mkh(NXN_T_REJECT, 0, 5, p, 17 + len);
+    p[17] = 3;
+    CHECK(!nxn_dec_reject(&h, &rp));
+    p[17] = 5;
+    CHECK(nxn_dec_reject(&h, &rp));
+    p[20] = 'z';
+    CHECK(!nxn_dec_reject(&h, &rp));
+    p[20] = 'A';
+    CHECK(!nxn_dec_reject(&h, &rp));
+    p[20] = 'a';
+    p[38] = '\n';
+    CHECK(!nxn_dec_reject(&h, &rp));
+    p[38] = 'A';
+    p[35] = 2;
+    CHECK(!nxn_dec_reject(&h, &rp));
+    p[35] = 0;
+    CHECK(nxn_dec_reject(&h, &rp));
+    p[16] = NXN_REJ_FULL;
+    CHECK(!nxn_dec_reject(&h, &rp));
+    for (int i = 0; i < NX_NET_MODS_MAX; i++) {
+        snprintf(many[i].id, sizeof many[i].id, "m%03d", i);
+        memset(many[i].title, 'W', NX_NET_TITLE_MAX);
+    }
+    len = nxn_write_rows(many, 20, p + 17);
+    CHECK(len == 2 + 20 * (5 + 11 + 33) && p[17] == 20);
+    len = nxn_write_rows(many, 21, p + 17);
+    CHECK(len == 2 + 21 * (5 + 11 + 1) && p[17] == 21);
+    len = nxn_write_rows(many, NX_NET_MODS_MAX, p + 17);
+    p[16] = NXN_REJ_MODS;
+    h = mkh(NXN_T_REJECT, 0, 5, p, 17 + len);
+    CHECK(len == 2 + 58 * 17 && !p[17] && p[18] == 1 && nxn_dec_reject(&h, &rp));
+    memset(p, 0, sizeof p);
+    p[16] = NXN_REJ_VERSION;
+    for (size_t n = 0; n < 12; n++) {
+        h = mkh(NXN_T_REJECT, 0, 5, p, 17 + n);
+        CHECK(nxn_dec_reject(&h, &rp) == (!n || n == 8));
+    }
+    p[16] = NXN_REJ_ORDER;
+    for (int i = 0; i < NX_NET_MODS_MAX; i++)
+        p[17 + i] = (uint8_t)(255 - i);
+    h = mkh(NXN_T_REJECT, 0, 5, p, 17 + NX_NET_MODS_MAX);
+    CHECK(nxn_dec_reject(&h, &rp) && rp.detail_len == NX_NET_MODS_MAX);
+    for (int i = 0; i < 255; i++)
+        p[17 + i] = (uint8_t)(254 - i);
+    h = mkh(NXN_T_REJECT, 0, 5, p, 17 + 255);
+    CHECK(nxn_dec_reject(&h, &rp) && rp.detail_len == 255);
+    h = mkh(NXN_T_REJECT, 0, 5, p, 17 + 254);
+    CHECK(!nxn_dec_reject(&h, &rp));
+    p[17] = 0;
+    h = mkh(NXN_T_REJECT, 0, 5, p, 17 + 255);
+    CHECK(!nxn_dec_reject(&h, &rp));
+    h = mkh(NXN_T_REJECT, 0, 5, p, 17);
+    CHECK(!nxn_dec_reject(&h, &rp));
+    h = mkh(NXN_T_REJECT, 0, 5, p, 18);
+    CHECK(nxn_dec_reject(&h, &rp));
+}
+
 static void test_decoders(void)
 {
     evlog ev;
@@ -863,7 +934,14 @@ static void test_decoders(void)
     memset(tmp, 0, 600);
     tmp[0] = 1;
     h = mkh(NXN_T_HELLO, 0, 0, tmp, 484);
-    CHECK(nxn_dec_hello(&h, 512, &hp) && hp.version == 1);
+    CHECK(nxn_dec_hello(&h, 512, &hp) && hp.version == 1 && !hp.name_len && !hp.build[0]);
+    memcpy(tmp + 17, "\1\0\2\0\3\0\4\1\3eve", 12);
+    tmp[0] = 7;
+    CHECK(nxn_dec_hello(&h, 512, &hp) && hp.build[0] == 1 && hp.build[1] == 2 && hp.build[2] == 3 && hp.build[3] == 260);
+    CHECK(hp.name == tmp + 26 && hp.name_len == 3);
+    tmp[25] = 25;
+    CHECK(!nxn_dec_hello(&h, 512, &hp));
+    tmp[0] = 1;
     CHECK(!nxn_dec_hello(&h, 511, &hp));
     h.sid = 1;
     CHECK(!nxn_dec_hello(&h, 512, &hp));
@@ -890,21 +968,8 @@ static void test_decoders(void)
     memset(tmp, 9, 16);
     tmp[16] = NXN_REJ_MODS;
     h = mkh(NXN_T_REJECT, 0, 5, tmp, 17);
-    CHECK(nxn_dec_reject(&h, &rp) && rp.code == NXN_REJ_MODS && !rp.text_len);
-    uint8_t listed[17 + NX_NET_MODS_TEXT_MAX + 1];
-    memset(listed, 'a', sizeof listed);
-    listed[16] = NXN_REJ_MODS;
-    listed[20] = '\n';
-    h = mkh(NXN_T_REJECT, 0, 5, listed, sizeof listed - 1);
-    CHECK(nxn_dec_reject(&h, &rp) && rp.text == listed + 17 && rp.text_len == NX_NET_MODS_TEXT_MAX);
-    h = mkh(NXN_T_REJECT, 0, 5, listed, sizeof listed);
-    CHECK(!nxn_dec_reject(&h, &rp));
-    listed[30] = 7;
-    h = mkh(NXN_T_REJECT, 0, 5, listed, 40);
-    CHECK(!nxn_dec_reject(&h, &rp));
-    listed[30] = 'a';
-    listed[16] = NXN_REJ_FULL;
-    CHECK(!nxn_dec_reject(&h, &rp));
+    CHECK(nxn_dec_reject(&h, &rp) && rp.code == NXN_REJ_MODS && !rp.detail_len);
+    test_dec_details();
     h = mkh(NXN_T_REJECT, 0, 5, tmp, 17);
     tmp[16] = 0;
     CHECK(!nxn_dec_reject(&h, &rp));
@@ -1583,6 +1648,16 @@ static size_t hello_pkt(const uint8_t key[16], uint8_t version, uint32_t sid, si
     return craft(key, NXN_T_HELLO, 0, 0, sid, 0, pl, total - NXN_MIN, out);
 }
 
+static size_t hello_named(const uint8_t key[16], uint8_t version, const char *name, uint8_t *out)
+{
+    uint8_t pl[NXN_HELLO_MIN - NXN_MIN] = {version};
+    memset(pl + 1, 0x33, 16);
+    memcpy(pl + 17, "\1\0\1\0\0\0\5", 8);
+    pl[25] = (uint8_t)strlen(name);
+    memcpy(pl + 26, name, strlen(name));
+    return craft(key, NXN_T_HELLO, 0, 0, 0, 0, pl, sizeof pl, out);
+}
+
 static int count_out(world *w, uint16_t dport, int type, size_t *len, uint8_t *code)
 {
     int i, c = 0;
@@ -1631,13 +1706,20 @@ static void test_hello(world *w)
     nxn_receive(w->host->n, LOOPBACK + 79, 50001, buf, len);
     b = st_of(w->host);
     CHECK(b.drop_decode == a.drop_decode + 2 && w->h.qn == 0);
-    len = hello_pkt(key, 1, 0, 512, buf);
+    len = hello_pkt(key, 6, 0, 512, buf);
     nxn_receive(w->host->n, LOOPBACK + 80, 50002, buf, len);
     CHECK(count_out(w, 50002, NXN_T_REJECT, NULL, &code) == 1 && code == NXN_REJ_VERSION);
+    CHECK(w->h.q[w->h.qn - 1].len == NXN_MIN + 17);
     CHECK(w->h.q[w->h.qn - 1].len < len && w->h.q[w->h.qn - 1].buf[NXN_HDR] == 0x33);
     CHECK(w->ev[0].refusals == 1 && !w->ev[0].refused_name[0] && !strcmp(w->ev[0].refused_reason, "version"));
-    nxn_receive(w->host->n, LOOPBACK + 82, 50002, buf, len);
+    CHECK(!w->ev[0].refused_version[0]);
+    nxn_receive(w->host->n, LOOPBACK + 80, 50002, buf, len);
     CHECK(w->ev[0].refusals == 1);
+    w->h.qn = 0;
+    len = hello_named(key, 8, "Kim", buf);
+    nxn_receive(w->host->n, LOOPBACK + 83, 50005, buf, len);
+    CHECK(w->ev[0].refusals == 2 && !strcmp(w->ev[0].refused_name, "Kim") && w->ev[0].refused_version[3] == 5);
+    CHECK(w->h.qn == 1 && w->h.q[0].len == NXN_MIN + 25 && !memcmp(w->h.q[0].buf + NXN_HDR + 17, "\1\0\1\0\0\0\4", 8));
     key[3] ^= 1;
     w->h.qn = 0;
     len = hello_pkt(key, NXN_HANDSHAKE_VERSION, 0, 512, buf);
@@ -1852,8 +1934,92 @@ static void test_sync_mod_budget(world *w)
     w_free(w);
 }
 
+static void test_order(world *w)
+{
+    static const uint8_t other[] = {1, 0, 3, 2}, twice[] = {1, 1, 3, 2}, clash[NX_NET_TAG_LEN] = {9};
+    uint8_t got[NX_NET_MODS_MAX];
+    hep *c;
+    w_init(w, 0, 4);
+    c = w_client(w, 1, "mods-a", "build-1", 0);
+    nx_net_order_set(c->n, other, 4, (const uint8_t[NX_NET_TAG_LEN]){0});
+    CHECK(h_join(&w->h, w->host, c, "calm"));
+    c = w_client(w, 2, "mods-a", "build-1", 0);
+    nx_net_order_set(c->n, other, 4, clash);
+    CHECK(!nx_net_host_order(c->n, got));
+    CHECK(!h_join(&w->h, w->host, c, "Kim") && !strcmp(w->ev[2].end_reason, "order"));
+    CHECK(!strcmp(w->ev[0].refused_name, "Kim") && !strcmp(w->ev[0].refused_reason, "order"));
+    CHECK(nx_net_host_order(c->n, got) == 4 && !memcmp(got, "\0\1\2\3", 4));
+    nx_net_order_set(c->n, got, 4, clash);
+    CHECK(h_join(&w->h, w->host, c, "Kim") && !nx_net_host_order(c->n, got));
+    nx_net_order_set(w->host->n, twice, 4, clash);
+    c = w_client(w, 3, "mods-a", "build-1", 0);
+    CHECK(!h_join(&w->h, w->host, c, "x") && !w->ev[3].ends && c->n->stats.drop_decode);
+    uint8_t whole[NX_NET_MODS_MAX];
+    for (int i = 0; i < NX_NET_MODS_MAX; i++)
+        whole[i] = (uint8_t)i;
+    nx_net_order_set(c->n, whole, NX_NET_MODS_MAX, clash);
+    CHECK(c->n->norder == NX_NET_MODS_MAX && !memcmp(c->n->tags + NX_NET_TAG_LEN, clash, sizeof clash));
+    w_free(w);
+}
+
+static void test_told(world *w)
+{
+    char name[16];
+    w_init(w, 0, 4);
+    nx_net *n = w->host->n;
+    uint8_t buf[NX_NET_DGRAM_MAX];
+    for (int i = 0; i < 20; i++) {
+        snprintf(name, sizeof name, "n%d", i);
+        nxn_receive(n, LOOPBACK + 200 + (uint32_t)i, 50000, buf, hello_named(n->key, 8, name, buf));
+    }
+    CHECK(w->ev[0].refusals == NXN_TOLD_BURST && !strcmp(w->ev[0].refused_name, "n3"));
+    CHECK(!h_join(&w->h, w->host, w_client(w, 1, "mods-b", "build-1", 0), "Kim"));
+    CHECK(w->ev[0].refusals == NXN_TOLD_BURST + 1 && !strcmp(w->ev[0].refused_name, "Kim"));
+    CHECK(!h_join(&w->h, w->host, w->c[0], "Kim") && w->ev[0].refusals == NXN_TOLD_BURST + 1);
+    CHECK(!h_join(&w->h, w->host, w->c[0], "Tom") && w->ev[0].refusals == NXN_TOLD_BURST + 2);
+    steps(w, 1, NXN_TOLD_EARLY_MS);
+    nxn_receive(n, LOOPBACK + 199, 50000, buf, hello_named(n->key, 8, "n0", buf));
+    CHECK(w->ev[0].refusals == NXN_TOLD_BURST + 3);
+    steps(w, 1, NXN_TOLD_EARLY_MS);
+    nxn_receive(n, LOOPBACK + 200, 50000, buf, hello_named(n->key, 8, "n0", buf));
+    CHECK(w->ev[0].refusals == NXN_TOLD_BURST + 4);
+    w_free(w);
+}
+
+static void test_told_one_address(world *w)
+{
+    char name[16];
+    w_init(w, 0, 4);
+    hep *loud = w_client(w, 1, "mods-b", "build-1", 0), *quiet = w_client(w, 2, "mods-b", "build-1", 0);
+    uint64_t start = w->h.now;
+    for (int i = 0; w->h.now - start < 10 * NXN_TOLD_ONE_MS; i++) {
+        snprintf(name, sizeof name, "n%d", i);
+        CHECK(!h_join(&w->h, w->host, loud, name));
+        steps(w, 1, NXN_TOLD_EACH_MS);
+    }
+    CHECK(w->ev[0].refusals >= 12 && w->ev[0].refusals <= NXN_TOLD_BURST + 10);
+    int before = w->ev[0].refusals;
+    CHECK(!h_join(&w->h, w->host, quiet, "Kim") && w->ev[0].refusals == before + 1 && !strcmp(w->ev[0].refused_name, "Kim"));
+
+    CHECK(h_join(&w->h, w->host, w_client(w, 3, "mods-a", "build-1", 0), "Tom") && nx_net_kick(w->host->n, 2));
+    steps(w, 4, 10);
+    before = w->ev[0].refusals;
+    start = w->h.now;
+    for (int i = 0; w->h.now - start < NXN_TOLD_BANNED_MS - NXN_TOLD_EACH_MS; i++) {
+        uint8_t buf[NX_NET_DGRAM_MAX];
+        snprintf(name, sizeof name, "b%d", i);
+        CHECK(!h_join(&w->h, w->host, &w->h.ep[3], name) && !strcmp(w->ev[3].end_reason, "banned"));
+        nxn_receive(w->host->n, LOOPBACK + 3, 50000, buf, hello_named(w->host->n->key, 8, name, buf));
+        steps(w, 1, NXN_TOLD_EACH_MS);
+    }
+    CHECK(w->ev[0].refusals == before + 1 && !strcmp(w->ev[0].refused_name, "b0") && !strcmp(w->ev[0].refused_reason, "banned"));
+    w_free(w);
+}
+
 static void test_rejects(world *w)
 {
+    nx_net_about got[NX_NET_MODS_MAX];
+    int total;
     hep *c;
     uint8_t key[16];
     uint64_t t0;
@@ -1866,6 +2032,8 @@ static void test_rejects(world *w)
     CHECK(!h_join(&w->h, w->host, c, "x") && !strcmp(w->ev[1].end_reason, "build"));
     c = w_client(w, 2, "mods-b", "build-1", 0);
     CHECK(!h_join(&w->h, w->host, c, "x") && !strcmp(w->ev[2].end_reason, "mods"));
+    CHECK(nx_net_host_mods(c->n, got, 3, &total) == 3 && total == 4);
+    CHECK(nx_net_host_mods(c->n, got, NX_NET_MODS_MAX, &total) == 4 && total == 4 && !memcmp(got, h_about, sizeof h_about));
     c = w_client(w, 3, "mods-a", "build-1", 1);
     CHECK(!h_join(&w->h, w->host, c, "x") && !strcmp(w->ev[3].end_reason, "schema"));
     CHECK(w->ev[0].joins == 0 && nx_net_state_get(c->n) == NX_NET_NONE);
@@ -4225,6 +4393,9 @@ int main(int argc, char **argv)
     test_join_rate(&W);
     test_hello(&W);
     test_rejects(&W);
+    test_order(&W);
+    test_told(&W);
+    test_told_one_address(&W);
     test_lost_handshake(&W);
     test_steam_bans(&W);
     test_steam_fallback(&W);

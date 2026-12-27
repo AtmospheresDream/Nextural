@@ -31,16 +31,22 @@ int nx_menu_enabled(size_t record)
     return record < nx.set.count && nx_menu_listed(nx.set.mods[record].folder);
 }
 
+int nx_menu_ready(const char *folder)
+{
+    char fetched[64];
+    snprintf(fetched, sizeof fetched, "modsget/ready/%s/mod.txt", folder);
+    return !nx_file_missing(fetched);
+}
+
 int nx_menu_missing(size_t listed)
 {
     const char *folder = nx.set.active.enabled[listed];
-    char fetched[2][64];
+    char fetched[64];
     for (size_t i = 0; i < nx.set.count; ++i)
         if (!strcmp(nx.set.mods[i].folder, folder))
             return 0;
-    snprintf(fetched[0], sizeof fetched[0], "mods/%s/mod.txt", folder);
-    snprintf(fetched[1], sizeof fetched[1], "modsget/ready/%s/mod.txt", folder);
-    return nx_file_missing(fetched[0]) && nx_file_missing(fetched[1]);
+    snprintf(fetched, sizeof fetched, "mods/%s/mod.txt", folder);
+    return nx_file_missing(fetched) && !nx_menu_ready(folder);
 }
 
 static int save(nx_mod_active a)
@@ -118,6 +124,7 @@ int nx_menu_move(size_t record, int direction)
     }
     nx_mod_order_free(&nx.set.priority);
     nx.set.priority = priority;
+    nx_match_moved();
     nx.restart = 1;
     return 1;
 }

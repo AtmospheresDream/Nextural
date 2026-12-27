@@ -2,9 +2,11 @@
 #include "nx_state.h"
 #include "engine_gamedata.h"
 #include "mod_coop.h"
+#include "mod_match.h"
 #include "mod_online.h"
 #include "mod_replica.h"
 #include "nx_menu.h"
+#include "../get/nx_job.h"
 #include "../online/nx_online.h"
 #include <stdlib.h>
 #include <string.h>
@@ -23,7 +25,7 @@ static char pending_map[NX_NET_MAP_MAX + 1], next_map[NX_NET_MAP_MAX + 1];
 static int followed;
 static uint64_t pending_seed, next_seed;
 
-enum { SKILL_BITS = 7, NO_SKILL = 6, NEW_GAME = 8, PROOF_MS = 1000 };
+enum { SKILL_BITS = 7, NO_SKILL = 6, NEW_GAME = 8, PROOF_MS = 1000, REFUSALS = 50 };
 
 static int skill_now(void)
 {
@@ -37,7 +39,7 @@ static uint64_t with_skill(uint64_t seed, int fresh)
 }
 static int waiting_for_map, seen_menu_tick, coop_wire = -1;
 static uint64_t framed_at, idled_at;
-static unsigned kicks;
+static unsigned kicks, refusals[2];
 static uint16_t joining_port;
 static char remote_map[NX_NET_MAP_MAX + 1];
 static const char FLOOR_MARK[] = "." NX_VERSION;
@@ -181,17 +183,31 @@ static int ready(void *ctx, int mod)
     return mod == coop_wire || nx_luau_net_ready(nx.host, from_wire[mod]);
 }
 
-static void list_mods(char *out, size_t cap)
+static nx_net_about about(int slot)
 {
-    out[0] = 0;
-    for (size_t i = 0; i < nx.set.enabled_count; ++i) {
-        const nx_mod_record *m = nx_slot((int)i);
-        nx_mod_version v = m->manifest.version;
-        char row[64];
-        int n = snprintf(row, sizeof row, "%s %u.%u.%u\n", m->folder, v.major, v.minor, v.patch);
-        if (m->enabled && strlen(out) + (size_t)n < cap)
-            strcat(out, row);
-    }
+    const nx_mod_record *m = nx_slot(slot);
+    nx_mod_version v = m->manifest.version;
+    nx_net_about a = {.version = {v.major, v.minor, v.patch}, .stopped = (uint8_t)nx_script_stopped(slot)};
+    char title[NX_MODS_TEXT_MAX + 1];
+    nx_mod_text_ascii(title, m->manifest.title);
+    snprintf(a.id, sizeof a.id, "%s", m->folder);
+    snprintf(a.title, sizeof a.title, "%.*s", NX_NET_TITLE_MAX, title);
+    memcpy(a.mark, m->mark, sizeof a.mark);
+    return a;
+}
+
+static void set_order(void)
+{
+    uint8_t order[NX_MODS_DISCOVERY_MAX], clash[NX_NET_TAG_LEN];
+    int slots[NX_MODS_DISCOVERY_MAX], n = 0;
+    for (size_t i = 0; i < nx.set.enabled_count; ++i)
+        if (to_wire[i] >= 0) {
+            slots[n] = (int)i;
+            order[n++] = (uint8_t)to_wire[i];
+        }
+    nx_match_clear();
+    nx_match_tag(slots, n, clash);
+    nx_net_order_set(session, order, n, clash);
 }
 
 static int kick(void *ctx, uint32_t peer)
@@ -256,45 +272,37 @@ static void tell(const char *s)
     show(s);
 }
 
-static void compare_mods(char *out, size_t cap)
+static void their_mods(void)
 {
-    const char *theirs = nx_net_host_mods(session);
-    char mine[NX_NET_MODS_TEXT_MAX + 1], row[64];
-    list_mods(mine, sizeof mine);
-    if (!*theirs || strlen(theirs) > sizeof mine - sizeof row || strlen(mine) > sizeof mine - sizeof row)
-        return;
-    for (int pass = 0; pass < 2; ++pass) {
-        const char *from = pass ? mine : theirs, *in = pass ? theirs : mine;
-        int n = 0;
-        for (const char *end; (end = strchr(from, '\n')) != NULL; from = end + 1) {
-            const char *at = in;
-            size_t len = (size_t)(end - from) + 1;
-            while (*at && strncmp(at, from, len))
-                at = strchr(at, '\n') ? strchr(at, '\n') + 1 : "";
-            if (*at)
-                continue;
-            snprintf(out + strlen(out), cap - strlen(out), "%s%.*s",
-                     n++ ? ", " : pass ? " Only you have: " : " Only the host has: ", (int)len - 1, from);
-        }
-        if (n)
-            snprintf(out + strlen(out), cap - strlen(out), ".");
-    }
-    if (!strstr(out, "Only "))
-        snprintf(out + strlen(out), cap - strlen(out),
-                 " The names and versions are the same, but a file differs or a script was stopped. Copy the host's mod "
-                 "folders, then restart.");
+    static nx_net_about host[NX_NET_MODS_MAX];
+    int total, listed = nx_net_host_mods(session, host, NX_NET_MODS_MAX, &total);
+    nx_match_mods(host, listed, total);
 }
+
+static void their_order(void)
+{
+    uint8_t wires[NX_NET_MODS_MAX];
+    int slots[NX_NET_MODS_MAX], n = nx_net_host_order(session, wires);
+    for (int i = 0; i < n; ++i)
+        slots[i] = from_wire[wires[i]];
+    nx_match_order(slots, n);
+}
+
+static nx_get_build build_of(const uint16_t v[4]) { return (nx_get_build){{v[0], v[1], v[2]}, v[3]}; }
+
+static int newer_than_mine(nx_get_build v) { return nx_job_any(v) && nx_job_rank(v, nx_job_build(NX_VERSION)) > 0; }
 
 static void explain(const char *reason)
 {
     static const char *const text[][2] = {
         {"full", "The session is full."},
         {"build", "Refused: the host runs a different game build."},
-        {"mods", "Refused: your mods differ from the host's mods."},
-        {"schema", "Refused: you have the host's mods in another order. Ask for the host's order, change yours with Move "
-                   "up and Move down under MODS, then restart."},
-        {"version", "Refused: you and the host have different versions of Nextural. You both need the same one. Yours is " NX_VERSION
-                    "."},
+        {"mods", "Refused: you and the host do not have the same mods. MODS, Multiplayer shows what is different."},
+        {"order", "Refused: the host has the same mods in another order, and with these mods that makes a difference. "
+                  "MODS, Multiplayer has a button for it."},
+        {"schema", "Refused: one of the mods started differently at the host. Both of you start the game again, then try "
+                   "once more."},
+        {"version", "Refused: the host has an older Nextural and has to update. You both need the same version. Yours is " NX_VERSION "."},
         {"banned", "Refused: the host has banned you. To let you in again, the host opens Banned players on the "
                    "Multiplayer page."},
         {"busy", "The host is busy. Try again in a moment."},
@@ -308,7 +316,8 @@ static void explain(const char *reason)
         {"host_left", "The host ended the session. The next one has a new code."},
         {"signed", "The host lets in signed-in players only. Open Account on the Multiplayer page to sign in."},
         {"map", "Session ended: you do not have the host's map."}};
-    char line[sizeof note] = "";
+    char line[sizeof note] = "", name[NX_UPDATE_NAME_MAX + 1];
+    uint16_t theirs[4] = {0};
     int floors = !strcmp(reason, "map") && other_floors;
     for (size_t i = 0; i < NX_COUNT(text); ++i)
         if (!strcmp(reason, text[i][0]))
@@ -319,8 +328,13 @@ static void explain(const char *reason)
                  "latest. If that is the one you used, your friend has to bring the game's window to the front, or "
                  "UDP port %u is blocked at the host.",
                  (unsigned)joining_port);
+    if (!strcmp(reason, "version") && nx_net_host_version(session, theirs))
+        snprintf(line, sizeof line, "Refused: the host has Nextural %s and you have " NX_VERSION ". You both need the same version. %s",
+                 nx_job_name(name, build_of(theirs)), newer_than_mine(build_of(theirs)) ? "Update yours." : "The host has to update.");
     if (!strcmp(reason, "mods"))
-        compare_mods(line, sizeof line);
+        their_mods();
+    if (!strcmp(reason, "order"))
+        their_order();
     if (floors)
         snprintf(line, sizeof line,
                  "Session ended: you and the host have different versions of Nextural, and each builds its own "
@@ -336,7 +350,7 @@ static void explain(const char *reason)
     note[0] = 0;
     if (*line)
         tell(line);
-    behind = !strcmp(reason, "version") || floors ? 1 : !strcmp(reason, "mods") ? 2 : 0;
+    behind = floors || newer_than_mine(build_of(theirs)) ? 1 : nx_match_todo() & NX_MATCH_UPDATE ? 2 : 0;
 }
 
 static void started(void *ctx, int host)
@@ -427,24 +441,36 @@ static void left(void *ctx, int id, const char *why)
     nx_event(NX_EV_NET_LEAVE, why, id, 0);
 }
 
-static void refused(void *ctx, const char *name, const char *why)
+static void refused(void *ctx, const char *name, const char *why, const uint16_t version[4])
 {
-    char line[NX_NET_PEER_NAME_MAX + 160];
+    static const char LAST[] = "More players could not join. This session writes no more of them down.";
+    static const char *const text[][2] = {
+        {"full", "the session is full"},
+        {"build", "you do not both have the same version of the game"},
+        {"mods", "you do not both have the same mods. The other game says who has to change what"},
+        {"order", "you have the same mods in another order. The other game has a button for it"},
+        {"schema", "one of the mods started differently there. Both of you start the game again"},
+        {"banned", "you banned this player. To let the player in again, open Banned players"},
+        {"busy", "too many players asked at the same moment"},
+        {"signed", "only signed-in players may join"}};
+    char line[sizeof note], who[NX_NET_PEER_NAME_MAX + 3] = "Somebody", theirs[NX_UPDATE_NAME_MAX + 1];
+    nx_get_build v = build_of(version);
     (void)ctx;
-    if (!strcmp(why, "version")) {
-        tell("Somebody with another version of Nextural could not join. You both need the same one. Yours is " NX_VERSION ".");
-        behind = 1;
-        return;
-    }
-    snprintf(line, sizeof line, "%s could not join: %s.", name,
-             !strcmp(why, "full")                                ? "the session is full"
-             : !strcmp(why, "mods")   ? "you do not both have the same mods, see your friend's screen"
-             : !strcmp(why, "schema") ? "you have the same mods, but not in the same order"
-             : !strcmp(why, "signed") ? "only signed-in players may join"
-                                      : "another version of the game");
-    nx_log("A player%s", line + strlen(name));
+    if (*name)
+        snprintf(who, sizeof who, "\"%s\"", name);
+    for (char *c = who + 1; *name && c[1]; ++c)
+        *c = *c == '"' ? '\'' : *c;
+    snprintf(line, sizeof line, "%s could not join: you need the same version of Nextural. Yours is " NX_VERSION ", the other one is %s.",
+             who, nx_job_any(v) ? nx_job_name(theirs, v) : "older");
+    for (size_t i = 0; i < NX_COUNT(text); ++i)
+        if (!strcmp(why, text[i][0]))
+            snprintf(line, sizeof line, "%s could not join: %s.", who, text[i][1]);
+    unsigned *written = &refusals[!strcmp(why, "version") || !strcmp(why, "banned")];
+    if (*written <= REFUSALS)
+        nx_log("%s", *written < REFUSALS ? line : LAST);
+    *written += *written <= REFUSALS;
     show(line);
-    behind = !strcmp(why, "mods") ? 2 : 0;
+    behind = !strcmp(why, "version") && newer_than_mine(v);
 }
 
 static int proven(void *ctx, const uint8_t secret[NX_NET_KEY_LEN], int role, const uint8_t nonce[16],
@@ -833,8 +859,10 @@ static int create_session(nx_ctx *ctx)
 {
     const char *ids[NX_MODS_DISCOVERY_MAX];
     unsigned char net[NX_MODS_DISCOVERY_MAX];
-    char mods_text[NX_NET_MODS_TEXT_MAX + 1];
-    nx_net_config cfg = {.max_peers = NX_NET_PEERS_MAX};
+    uint8_t stopped[NX_NET_HASH_LEN] = {0};
+    static nx_net_about abouts[NX_NET_MODS_MAX];
+    const nx_get_build own = nx_job_build(NX_VERSION);
+    nx_net_config cfg = {.max_peers = NX_NET_PEERS_MAX, .about = abouts, .version = {own.version.major, own.version.minor, own.version.patch, own.beta}};
     nx_luau_sync_api sync = {variable, entity};
     const nx_net_callbacks cb = {.session_start = started,
                                  .session_end = ended,
@@ -852,26 +880,27 @@ static int create_session(nx_ctx *ctx)
                                  .entity_remove = nx_replica_remove};
     if (strlen(nx.hash) != 64)
         return -1;
-    for (size_t i = 0; i < nx.set.enabled_count; ++i) {
-        nx_mod_record *m = nx_slot((int)i);
-        to_wire[i] = -1;
-        if (!m->enabled)
+    memset(to_wire, -1, sizeof to_wire);
+    for (size_t i = 0; i < nx.set.count; ++i) {
+        const nx_mod_record *m = &nx.set.mods[i];
+        if (!m->enabled || m->slot < 0)
             continue;
         int wire = cfg.nmods++;
-        to_wire[i] = wire;
-        from_wire[wire] = (int)i;
+        to_wire[m->slot] = wire;
+        from_wire[wire] = m->slot;
         ids[wire] = m->folder;
         net[wire] = m->manifest.net == NX_MOD_NET_HOST_AUTHORITY;
+        abouts[wire] = about(m->slot);
+        if (abouts[wire].stopped)
+            stopped[wire / 8] ^= (uint8_t)(1u << wire % 8);
     }
-    int scripts = cfg.nmods;
+    int scripts = cfg.nabout = cfg.nmods;
     coop_wire = -1;
     if (scripts < NX_NET_MODS_MAX) {
         coop_wire = cfg.nmods++;
         ids[coop_wire] = "_coop";
         net[coop_wire] = NX_NET_WIDE;
     }
-    list_mods(mods_text, sizeof mods_text);
-    cfg.mods_text = mods_text;
     cfg.mod_ids = ids;
     cfg.mod_net = net;
     cfg.cb = cb;
@@ -888,11 +917,9 @@ static int create_session(nx_ctx *ctx)
     memcpy(cfg.game_build, ctx->table->exe_sha256, 32);
     for (size_t i = 0; i < 32; ++i) {
         char byte[] = {nx.hash[i * 2], nx.hash[i * 2 + 1], 0};
-        cfg.mod_set_hash[i] = (uint8_t)strtoul(byte, NULL, 16);
+        cfg.mod_set_hash[i] = (uint8_t)strtoul(byte, NULL, 16) ^ stopped[i];
     }
-    for (int i = 0; i < NX_MODS_DISCOVERY_MAX; ++i)
-        if (nx_script_stopped(i))
-            cfg.mod_set_hash[i / 8] ^= (uint8_t)(1u << i % 8);
+    nx_match_clear();
     session = nx_net_create(&cfg);
     if (!session)
         return -1;
@@ -933,6 +960,8 @@ static int open_session(uint32_t local, uint16_t port)
         return NX_NET_E_STATE;
     seed = with_skill(seed, 0);
     note[0] = 0;
+    memset(refusals, 0, sizeof refusals);
+    set_order();
     nx_steps_background();
     error = nx_net_host(session, local, port, own_name("Host"), map, nx_net_now_ms());
     if (error)
@@ -991,6 +1020,7 @@ int nx_session_enter(nx_place at, const uint8_t secret[16])
 {
     note[0] = 0;
     joining_port = at.port;
+    set_order();
     nx_steps_background();
     return !nx_net_join(session, 0, at.ip, at.port, secret, own_name("Player"), nx_net_now_ms());
 }

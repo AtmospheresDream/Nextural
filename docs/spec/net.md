@@ -150,12 +150,45 @@ A malformed packet is dropped. Each drop after step 5 counts against the peer as
 
 ### Handshake
 
-1. **HELLO** (client to host), session id 0. Send the handshake version (u8, currently 6), a 16-byte client nonce and padding to at least 512 bytes per datagram. The packet header version is 1. A host rejects an incompatible handshake version with `version`.
+1. **HELLO** (client to host), session id 0. Send the handshake version (u8, currently 7), a 16-byte client nonce, the version of Nextural (4 u16: major, minor, patch, beta, where beta 0 is a release), the player name (u8 length and up to 24 bytes) and padding to at least 512 bytes per datagram. The packet header version is 1. A host rejects another handshake version with `version`. Version and name are there since handshake 7, so that the host can say who has which version. They are read only from a HELLO with 7 or more.
 2. **CHALLENGE** (host to client). Send the client nonce, the session id (u32 LE), a 16-byte cookie, the host's SteamID64 (u64 LE, zero when Steam is unavailable) and the public key of the host for this session (32 bytes). The host truncates `HMAC-SHA256(cookie key, client address, client port, time slot)` to 16 bytes. The cookie key is random per session. The host accepts the current and previous 10-second slots. A CHALLENGE is 104 bytes including header and tag. The client ignores one with another nonce. Only the HELLO rate limiter keeps per-source state before JOIN.
-3. **JOIN** (client to host). Send the cookie, client nonce, the public key of the client for this session (32 bytes), player name (u8 length and up to 24 bytes), game build hash, mod-set hash and net-schema hash (32 bytes each). Append the claimed SteamID64 (u64 LE), ticket length (u16 LE) and that many ticket bytes. A client with Steam requests a ticket bound to the SteamID64 in CHALLENGE and reuses it for retries. If either side lacks Steam or ticket acquisition fails, send zero for both identity and length. The ticket cap is **730 bytes**. Then u8 `has` and, if it is 1, a signed statement of 110 bytes about the player’s nextural.dev account ([online.md](online.md)) and a signature of 64 bytes, made with the client's key pair over `"nextural seat 1\n"`, the public key of the host, the client nonce and the cookie. The statement names the client's public key, so only the game that asked for it can sign, and what it signs is good for this host and this cookie alone. With the longest name, JOIN uses at most 1,100 payload bytes and 1,128 datagram bytes.
-4. **WELCOME** (host to client): the client nonce, the 16-byte host salt, the peer id, the peer list, the current map name, the map epoch, the session seed, then a snapshot. Or **REJECT** with a reason: `full`, `build`, `mods`, `schema`, `version`, `banned`, `busy`, `signed`. `signed` comes after the check of the cookie when the host lets in signed-in players only and the statement is missing or wrong. With `mods`, up to 900 bytes of text follow, one line `<id> <version>` per enabled mod of the host. The client uses them only to name the differences on screen. The host tells its player who was refused and why, at most every 5 seconds and never for a banned player.
+3. **JOIN** (client to host). Send the cookie, client nonce, the public key of the client for this session (32 bytes), player name (u8 length and up to 24 bytes), game build hash and mod-set hash (32 bytes each), net-schema hash (16 bytes), order tag and clash tag (8 bytes each, see below). Append the claimed SteamID64 (u64 LE), ticket length (u16 LE) and that many ticket bytes. A client with Steam requests a ticket bound to the SteamID64 in CHALLENGE and reuses it for retries. If either side lacks Steam or ticket acquisition fails, send zero for both identity and length. The ticket cap is **730 bytes**. Then u8 `has` and, if it is 1, a signed statement of 110 bytes about the player’s nextural.dev account ([online.md](online.md)) and a signature of 64 bytes, made with the client's key pair over `"nextural seat 1\n"`, the public key of the host, the client nonce and the cookie. The statement names the client's public key, so only the game that asked for it can sign, and what it signs is good for this host and this cookie alone. With the longest name, JOIN uses at most 1,100 payload bytes and 1,128 datagram bytes.
+4. **WELCOME** (host to client): the client nonce, the 16-byte host salt, the peer id, the peer list, the current map name, the map epoch, the session seed, then a snapshot. Or **REJECT** with a reason: `full`, `build`, `mods`, `schema`, `version`, `banned`, `busy`, `signed`, `order`. `signed` comes after the check of the cookie when the host lets in signed-in players only and the statement is missing or wrong. Three reasons carry more, at most 1,000 bytes, and any other length or an extra byte makes the packet malformed:
+   - `version`: the host's version, 4 u16. A HELLO below 7 gets a REJECT without it, because older games accept no more bytes there.
+   - `mods`: u16 number of enabled mods, then one row per mod, sorted by id: id (u8 length, up to 32 bytes), version (3 u16), the first 4 bytes of the hash of its files, u8 1 if its script stopped, title (u8 length, up to 32 bytes). If the rows do not fit, all titles are left out. If that is not enough, the last rows are, and the joiner reads how many are missing.
+   - `order`: the host's load order, one mod number per byte. It must hold each number once.
 
-The host allows at most 5 HELLO per second per source address and at most 16 pending joins. One address may join 8 times at once and after that once every 2.5 seconds. A JOIN over that gets no answer, and a later retry of the same client gets in. The host remembers the client nonces of the last 64 admitted players. A JOIN that repeats one of them is answered with `busy`, so a recorded JOIN cannot bring a player back who has left. Join requires an exact match of game build, mod-set hash and net-schema hash. The schema hash covers every enabled mod's message and RPC definitions in load order using SHA-256.
+The host allows at most 5 HELLO per second per source address and at most 16 pending joins. One address may join 8 times at once and after that once every 2.5 seconds. A JOIN over that gets no answer, and a later retry of the same client gets in. The host remembers the client nonces of the last 64 admitted players. A JOIN that repeats one of them is answered with `busy`, so a recorded JOIN cannot bring a player back who has left. Join requires an exact match of game build, mod-set hash and net-schema hash. The schema hash covers every enabled mod's message and RPC definitions, sorted by mod id, and is the first half of a SHA-256.
+
+#### Load order
+
+Mods are numbered by their id in byte order, not by their place in the load order, and the number is what a DATA record carries. Two players whose load orders differ therefore understand each other. The order tag covers the load order. The clash tag covers only what the load order decides between the mods that are on. A join is refused with `order` only if both tags differ. The clash tag is made of:
+
+- for each file that two or more mods bring, whatever their scope: its path and the mod that wins outside a campaign. A campaign mod's files count whenever the mod is on, so the order decides in every map that is not its own. Pictures and sounds (`png`, `ogg`, `wav`) are left out, because each player sees and hears his own.
+- if two or more mods with `scope = global` have gameplay values, for each value that one of them sets: what comes out when all changes run in this order, once from the game's own value and once from 100. `*= 2` and `*= 3` give the same in both orders, `= 5` and `*= 2` do not.
+- for each two mods that both handle `pickup`, or both `damage`: which of them comes first. Two mods with `scope = campaign` are left out, because only one campaign runs at a time. These two events can be changed or stopped by a handler. Whether a handler really does so cannot be seen from outside, so handling the event is enough. Only handlers that are there when the player joins count. One that a script adds later, for example in `map_start`, is not seen.
+
+The gameplay values of a campaign mod are left out, because they apply only in its own campaign, and there they come last.
+
+On `order` the joiner's page names two mods that behave differently and offers one button, **Use the host's order**. [layout-and-load-order.md](layout-and-load-order.md) says what it writes. Without the button nothing is written.
+
+#### What the host reads
+
+The host's page and `mods/loader.log` say who could not join and why, for every reason. The name is the one the other game sent, in quotation marks and with any quotation mark in it replaced. An address is never written. A game older than handshake 7 sends no name before the refusal, so it is called Somebody. The host tells no more than this, so that nobody who has the join code can fill the page or the log, or hide the others:
+
+- the same name, address and reason once in 30 seconds, one address 4 times at once and then once a minute, and all together 4 at once and then one every 5 seconds.
+- a banned address once in 10 minutes, whatever name it sends. It is not told at all if its handshake version is another one.
+- `version` has a count of its own, 4 at once and then one every 30 seconds, because it is answered before the address is proven and the name can be invented.
+
+The log takes 50 of these lines per session, and another 50 for `version` and `banned` together, then one line that says that no more follow.
+
+#### What the joiner reads
+
+For each mod the page says what is different and who has to do something: the joiner updates his older version, or the host has to update. A mod that the joiner has switched on or off, updated or put into the folder since then is shown as done, with the hint to start the game again. **Update** is there only if the joiner's mod or Nextural is the older one, **Get mods** only if a mod is missing. **Back** keeps the list, and **See why** opens it again. It goes away with the next session or the next start.
+
+The button **Start again** keeps the join code for the next start in `mods/join.txt`, and so does **Use the host's order**. The game reads the file at the start, deletes it and says that it is time to join once more.
+
+What the other side sent is shown only in fixed places inside the game's own sentences. A mod title from outside keeps letters, digits, single spaces and `'&+-` and is cut at 32 characters. An id is checked like a folder name.
 
 After checking the cookie, the host passes a nonempty ticket and nonzero account claim to `BeginAuthSession`. A synchronous OK reserves one pending join for **5 seconds**. Retries from the same endpoint and nonce share that reservation and deadline. The host waits for Steam callback 143 (`ValidateAuthTicketResponse_t`) before checking bans or sending WELCOME or REJECT. A successful response for the claimed `m_SteamID` verifies that account. With Family Sharing, `m_OwnerSteamID` names the lender. The borrower’s `m_SteamID` remains the ban key. [Steamworks authentication and callback fields](https://partner.steamgames.com/doc/api/ISteamUser#ValidateAuthTicketResponse_t)
 
@@ -192,7 +225,7 @@ A sequence of records:
 
 ```
 u8  record kind: 0 mod message, 1 sync snapshot, 2 sync delta, 3 sync var, 4 rpc, 5 system
-u8  mod slot (index in load order)
+u8  mod number (index of the enabled mods sorted by id, the co-op layer last)
 u8  message slot (index in that mod's definitions)
 u16 record length
 ... record body

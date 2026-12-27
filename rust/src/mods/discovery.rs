@@ -27,7 +27,8 @@ pub(super) fn hash_mod<B: AsRef<[u8]>>(
     r: &Record,
     mut files: Vec<IndexedFile<'_>>,
     mut read: impl FnMut(&CStr, u64) -> std::result::Result<B, (E, String)>,
-) -> std::result::Result<(), HashError> {
+) -> std::result::Result<[u8; 4], HashError> {
+    let mut own = Sha256::new();
     files.sort_unstable_by(|a, b| folded_cmp(a.path, b.path));
     let version = r.manifest.version.to_string();
     let mut hash_file = |path: &CStr, size: u64, manifest: bool| {
@@ -42,12 +43,20 @@ pub(super) fn hash_mod<B: AsRef<[u8]>>(
             ));
         }
         let norm = normalized(name, true, false).map_err(HashError::Invalid)?;
-        for field in [r.folder.bytes(), version.as_bytes(), norm.bytes()] {
-            stream.update(field);
-            stream.update(b"\0")
+        let sum = hex(&digest);
+        for part in [
+            r.folder.bytes(),
+            b"\0",
+            version.as_bytes(),
+            b"\0",
+            norm.bytes(),
+            b"\0",
+            &sum,
+            b"\n",
+        ] {
+            stream.update(part);
+            own.update(part)
         }
-        stream.update(&hex(&digest));
-        stream.update(b"\n");
         Ok(())
     };
     let mut pending = true;
@@ -66,7 +75,8 @@ pub(super) fn hash_mod<B: AsRef<[u8]>>(
     if pending {
         hash_file(c"mod.txt", r.manifest_size as u64, true)?
     }
-    Ok(())
+    let [a, b, c, d, ..] = own.finish();
+    Ok([a, b, c, d])
 }
 
 pub(super) fn match_files(m: &mut Manifest, actual: &str) -> u32 {
@@ -149,7 +159,7 @@ pub(super) fn hash_set<'a, B: AsRef<[u8]>>(
                 issue(m, e, &why);
                 blamed = true
             }
-            Ok(()) => (),
+            Ok(mark) => m.mark = mark,
         }
     }
     if blamed {

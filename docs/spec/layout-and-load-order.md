@@ -6,6 +6,8 @@
 mods/
   active.txt            enabled mods and options (written by the menu)
   loadorder.txt         order, lowest priority first (written by the menu, may be hand-edited)
+  loadorder.mine.txt    the player's own order while the mods run in the order of a host (see below)
+  join.txt              the join code from before a restart, read and deleted at the next start (net.md)
   loader.log            loader log, capped. loader-2.log to loader-4.log where a full folder or a link has this name
   loader-*Z.log         the logs of the nine starts before, named after their last write time (UTC)
   conflicts.log         generated: overridden paths and gameplay-data keys
@@ -85,6 +87,16 @@ An enabled id without a folder is named in the same places. It stays in the list
 ## `loadorder.txt`
 
 One mod id per line, lowest priority first. `#` comments and blank lines are allowed. Unknown ids are ignored. Mods not listed sort after all listed mods, by id.
+
+### The order of a host
+
+Two players may have different load orders. A join is refused for it only where the order changes the result ([net.md](net.md), Load order). The Multiplayer page then has the button **Use the host's order**. It does this and nothing else:
+
+1. It copies `loadorder.txt` byte for byte to `loadorder.mine.txt`. If there was no file, the copy is empty. If the current file already came from a host and nobody has changed it, the copy that exists stays, so it always holds the player's own order.
+2. It writes the host's order to `loadorder.txt`, with a first line that says so and has a check number of the lines below it. Mods that are off stay in the list.
+3. It keeps the join code for the next start ([net.md](net.md)) and starts the game again, or says that this is needed.
+
+If `loadorder.txt` cannot be written, the page says so and the player's file is as before. **My order back** on the Multiplayer page puts the copy back and removes it, or removes `loadorder.txt` if there was none before. Moving a mod under MODS or changing the file by hand makes the order the player's own from then on, and the button goes away. The copy stays in the folder until the next time a host's order is taken over.
 
 ## Load order
 

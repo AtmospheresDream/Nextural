@@ -68,6 +68,7 @@ typedef struct harness {
 typedef struct evlog {
     int starts, ends, joins, leaves, maps, vars, spawns, updates, removes, msgs, refusals;
     char end_reason[32], leave_reason[32], refused_name[32], refused_reason[32];
+    uint16_t refused_version[4];
     int last_join, last_leave, is_host;
     int last_mod, last_msg, last_from, last_n;
     nx_net_value vals[NX_NET_FIELDS_MAX];
@@ -118,9 +119,10 @@ static inline void ev_leave(void *u, int peer, const char *reason)
     snprintf(e->leave_reason, sizeof e->leave_reason, "%s", reason);
 }
 
-static inline void ev_refused(void *u, const char *name, const char *reason)
+static inline void ev_refused(void *u, const char *name, const char *reason, const uint16_t version[4])
 {
     evlog *e = (evlog *)u;
+    memcpy(e->refused_version, version, sizeof e->refused_version);
     e->refusals++;
     snprintf(e->refused_name, sizeof e->refused_name, "%s", name);
     snprintf(e->refused_reason, sizeof e->refused_reason, "%s", reason);
@@ -205,7 +207,11 @@ static inline void hash_str(const char *s, uint8_t out[32])
     nx_sha256(s, strlen(s), out);
 }
 
-static int h_wide;
+static int h_wide, h_abouts = 4;
+static const nx_net_about h_about[] = {{"alpha", "Alpha Pack", {1, 2, 3}, {1, 2, 3, 4}, 0},
+                                       {"beta", "", {0, 9, 0}, {5, 6, 7, 8}, 1},
+                                       {"delta", "Delta", {65535, 65535, 65535}, {0}, 0},
+                                       {"gamma", "12345678901234567890123456789012", {2, 0, 0}, {9}, 0}};
 
 static inline nx_net *mk_net_at(evlog *ev, const char *modset, const char *build, int max_peers, int variant,
                                 const char *path)
@@ -229,6 +235,9 @@ static inline nx_net *mk_net_at(evlog *ev, const char *modset, const char *build
     hash_str(build, cfg.game_build);
     hash_str(modset, cfg.mod_set_hash);
     cfg.max_peers = max_peers;
+    cfg.about = h_about;
+    cfg.nabout = h_abouts;
+    memcpy(cfg.version, (const uint16_t[4]){1, 1, 0, 4}, sizeof cfg.version);
     cfg.cb.user = ev;
     cfg.cb.session_start = ev_start;
     cfg.cb.session_end = ev_end;

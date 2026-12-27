@@ -111,12 +111,20 @@ static void friend_state(int y, const nx_update_view *v, nx_get_build beta)
         say(y, "You have a beta. Your friend needs it too.");
 }
 
+static int may_restart(void) { return !nx_level_runs() && !nx_session_state() && nx_again_can(); }
+
+static void restart_now(void)
+{
+    if (!nx_again())
+        nx_notice("That did not work. Close the game and start\nit again yourself.");
+}
+
 static int start_again(int y)
 {
-    if (nx_level_runs() || nx_session_state() || !nx_again_can())
+    if (!may_restart())
         return 0;
-    if (button(START_AGAIN, 20, y, 180, "Start again") && nx_net_now_ms() - popped > STEADY_MS && !nx_again())
-        nx_notice("That did not work. Close the game and start\nit again yourself.");
+    if (button(START_AGAIN, 20, y, 180, "Start again") && nx_net_now_ms() - popped > STEADY_MS)
+        restart_now();
     return 1;
 }
 

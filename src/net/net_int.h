@@ -25,7 +25,13 @@
 #define NXN_PING_MS 1000
 #define NXN_RETRY_MS 500
 #define NXN_WELCOME_GAP_MS 200
-#define NXN_REFUSED_GAP_MS 5000
+#define NXN_TOLD 32
+#define NXN_TOLD_BURST 4
+#define NXN_TOLD_EACH_MS 5000
+#define NXN_TOLD_EARLY_MS 30000
+#define NXN_TOLD_SAME_MS 30000
+#define NXN_TOLD_ONE_MS 60000
+#define NXN_TOLD_BANNED_MS 600000
 #define NXN_COOKIE_SLOT_MS 10000
 #define NXN_RTO_MIN 100
 #define NXN_RTT_INIT 100
@@ -279,6 +285,13 @@ typedef struct nxn_reader {
     uint8_t rx[NX_NET_DGRAM_MAX + 1];
 } nxn_reader;
 
+typedef struct nxn_told {
+    uint64_t due, same;
+    uint32_t ip;
+    uint8_t reason, banned;
+    char name[NX_NET_PEER_NAME_MAX + 1];
+} nxn_told;
+
 struct nx_net {
     nx_net_callbacks cb;
     int nmods;
@@ -286,6 +299,10 @@ struct nx_net {
     uint8_t build[NX_NET_HASH_LEN];
     uint8_t modset[NX_NET_HASH_LEN];
     uint8_t schema[NX_NET_HASH_LEN];
+    uint8_t order[NX_NET_MODS_MAX];
+    int norder;
+    uint8_t tags[2 * NX_NET_TAG_LEN];
+    uint16_t version[4];
     uint8_t frozen;
     int max_peers;
     nx_net_state state;
@@ -329,8 +346,11 @@ struct nx_net {
     uint64_t join_start;
     uint64_t join_tx;
     char self_name[NX_NET_PEER_NAME_MAX + 1];
-    char mods_text[NX_NET_MODS_TEXT_MAX + 1], host_mods[NX_NET_MODS_TEXT_MAX + 1];
-    uint64_t refused_at;
+    uint8_t rows[NX_NET_DETAIL_MAX], host_detail[NX_NET_DETAIL_MAX];
+    size_t nrows, nhost_detail;
+    uint8_t host_code;
+    nxn_told told[2][NXN_TOLD];
+    uint64_t told_due[2];
     nxn_hello hello[NXN_HELLO_SLOTS];
     uint8_t spent[NXN_SPENT][16];
     unsigned nspent;
@@ -458,6 +478,7 @@ void nxn_kick(nx_net *n, nxn_peer *p, int code);
 
 void nxn_sync_reset(nx_net *n, int vars);
 void nxn_schema_compute(nx_net *n);
+size_t nxn_write_rows(const nx_net_about *about, int count, uint8_t out[NX_NET_DETAIL_MAX]);
 void nxn_sync_flush(nx_net *n);
 void nxn_sync_snapshot_begin(nx_net *n, nxn_peer *p);
 int nxn_sync_record(nx_net *n, const nxn_record *rec, int epoch_current);

@@ -5,6 +5,7 @@
 #include "../../src/online/nx_online.h"
 #include "../../src/online/nx_signin.h"
 #include "nx_loader.h"
+#include "mod_match.h"
 #include "mod_online.h"
 #include "net_int.h"
 #include "engine_gamedata.h"
@@ -216,9 +217,13 @@ void nx_engine_kinds(const char *const (*names)[2], size_t n)
 {
     assert(n == 73 && !strcmp(names[0][0], "beast_brute") && !strcmp(names[0][1], "xBrute"));
 }
+static char last_log[512];
 void nx_log(const char *fmt, ...)
 {
-    va_list ap;
+    va_list ap, last;
+    va_start(last, fmt);
+    vsnprintf(last_log, sizeof last_log, fmt, last);
+    va_end(last);
     if (strstr(fmt, "disabled: missing or unverified"))
         ++disabled_lines;
     va_start(ap, fmt);
@@ -524,10 +529,11 @@ static int remove_file(void *ctx, const char *p)
     (void)ctx;
     return nx_file_missing(p) || !remove(p);
 }
+static int no_writing;
 static int write_temp(void *ctx, const char *p, const void *d, size_t n)
 {
     (void)ctx;
-    return nx_file_write(p, d, n, 0);
+    return !no_writing && nx_file_write(p, d, n, 0);
 }
 static int replace_file(void *ctx, const char *a, const char *b)
 {
@@ -1280,7 +1286,7 @@ static void session_pages_test(nx_ctx *ctx)
     enum { REVEAL = 31, COPY = 49, BANNED = 48 };
     static const char *const notes[] = {
         "", "WWWWWWWWWWWWWWWWWWWWWWWW joined.",
-        "WWWWWWWWWWWWWWWWWWWWWWWW could not join: you do not both have the same mods, see your friend's screen.",
+        "\"WWWWWWWWWWWWWWWWWWWWWWWW\" could not join: you have the same mods in another order. The other game has a button for it.",
         "WWWWWWWWWWWWWWWWWWWWWWWW cannot follow you: you have different versions of Nextural, and each builds its own "
         "floors here. You both need the same version. Yours is 10.10.10."};
     static const char no_answer[] =
@@ -1583,15 +1589,26 @@ static int peer_map_allowed(void *user, const char *map)
 
 static nx_net *peer_new(nx_ctx *ctx, int *net_slot, int *coop_slot)
 {
-    const char *ids[3];
-    unsigned char uses_net[3];
-    nx_net_config cfg = {0};
+    const char *ids[8];
+    unsigned char uses_net[8];
+    uint8_t order[8], clash[NX_NET_TAG_LEN], stopped[32] = {0};
+    int slots[8];
+    nx_net_about abouts[8] = {{{0}, {0}, {0}, {0}, 0}};
+    nx_net_config cfg = {.about = abouts};
     int slot = -1;
-    for (size_t i = 0; i < nx.set.enabled_count; ++i) {
-        nx_mod_record *m = nx_slot((int)i);
+    for (size_t i = 0; i < nx.set.count; ++i) {
+        nx_mod_record *m = &nx.set.mods[i];
         if (!m->enabled)
             continue;
-        assert(cfg.nmods < 2);
+        assert(cfg.nmods < 7);
+        order[cfg.nmods] = (uint8_t)cfg.nmods;
+        slots[cfg.nmods] = m->slot;
+        nx_net_about *a = &abouts[cfg.nabout++];
+        strcpy(a->id, m->folder);
+        memcpy(a->version, (const uint16_t[3]){m->manifest.version.major, m->manifest.version.minor, m->manifest.version.patch}, sizeof a->version);
+        memcpy(a->mark, m->mark, sizeof a->mark);
+        a->stopped = (uint8_t)nx_script_stopped(m->slot);
+        stopped[0] |= (uint8_t)(nx_script_stopped(m->slot) << cfg.nmods);
         ids[cfg.nmods] = m->folder;
         uses_net[cfg.nmods] = (unsigned char)(m->manifest.net != 0);
         if (uses_net[cfg.nmods])
@@ -1607,14 +1624,23 @@ static nx_net *peer_new(nx_ctx *ctx, int *net_slot, int *coop_slot)
     memcpy(cfg.game_build, ctx->table->exe_sha256, 32);
     for (int i = 0; i < 32; ++i) {
         char hex[] = {nx.hash[i * 2], nx.hash[i * 2 + 1], 0};
-        cfg.mod_set_hash[i] = (uint8_t)strtoul(hex, NULL, 16);
+        cfg.mod_set_hash[i] = (uint8_t)strtoul(hex, NULL, 16) ^ stopped[i];
     }
-    for (int i = 0; i < NX_MODS_DISCOVERY_MAX; ++i)
-        if (nx_script_stopped(i))
-            cfg.mod_set_hash[i / 8] ^= (uint8_t)(1u << i % 8);
     *net_slot = slot;
     *coop_slot = coop;
-    return nx_net_create(&cfg);
+    nx_net *net = nx_net_create(&cfg);
+    for (int i = 1; i < coop; ++i)
+        for (int j = i; j && slots[order[j - 1]] > slots[order[j]]; --j) {
+            uint8_t later = order[j];
+            order[j] = order[j - 1];
+            order[j - 1] = later;
+        }
+    int by_order[8];
+    for (int i = 0; i < coop; ++i)
+        by_order[i] = slots[order[i]];
+    nx_match_tag(by_order, coop, clash);
+    nx_net_order_set(net, order, coop, clash);
+    return net;
 }
 
 static int log_ends(const char *text)
@@ -2336,6 +2362,8 @@ static void test_floors(nx_ctx *ctx)
     puts("loader floors ok");
 }
 
+#include "match.inc"
+
 static void test_longest(nx_ctx *ctx)
 {
     char body[768] = "[campaign c]\ntitle=Long\nepisode=e\n[episode e]\ntitle=Long\nmaps=", name[64];
@@ -2378,6 +2406,10 @@ int main(int argc, char **argv)
     assert(!make_dir("modsaves"));
     if (argc == 2 && !strcmp(argv[1], "--floors")) {
         test_floors(&ctx);
+        return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "--match")) {
+        test_match(&ctx);
         return 0;
     }
     if (argc == 2 && !strcmp(argv[1], "--longest")) {

@@ -29,7 +29,10 @@ extern "C" {
 #define NX_NET_KEY_LEN 16
 #define NX_NET_HASH_LEN 32
 #define NX_NET_JOIN_CODE_MAX 64
-#define NX_NET_MODS_TEXT_MAX 900
+#define NX_NET_DETAIL_MAX 1000
+#define NX_NET_TITLE_MAX 32
+#define NX_NET_TAG_LEN 8
+#define NX_NET_SCHEMA_LEN 16
 #define NX_NET_PROOF_LEN 110
 #define NX_NET_PUBLIC_LEN 32
 #define NX_NET_ACCOUNT_LEN 16
@@ -190,12 +193,18 @@ typedef struct nx_net_callbacks {
     void (*entity_update)(void *user, int netid, unsigned fields, const nx_net_entity *state);
     void (*entity_remove)(void *user, int netid);
     void (*host_log)(void *user, const char *line);
-    void (*refused)(void *user, const char *name, const char *reason);
+    void (*refused)(void *user, const char *name, const char *reason, const uint16_t version[4]);
     int (*ready)(void *user, int mod);
     int (*proven)(void *user, const uint8_t key[NX_NET_KEY_LEN], int role, const uint8_t nonce[16],
                   const uint8_t pub[NX_NET_PUBLIC_LEN], const uint8_t proof[NX_NET_PROOF_LEN],
                   uint8_t account[NX_NET_ACCOUNT_LEN], char name[NX_NET_PEER_NAME_MAX + 1]);
 } nx_net_callbacks;
+
+typedef struct nx_net_about {
+    char id[NX_NET_NAME_MAX + 1], title[NX_NET_TITLE_MAX + 1];
+    uint16_t version[3];
+    uint8_t mark[4], stopped;
+} nx_net_about;
 
 typedef struct nx_net_config {
     int nmods;
@@ -206,7 +215,9 @@ typedef struct nx_net_config {
     int max_peers;
     nx_net_callbacks cb;
     const char *bans_path;
-    const char *mods_text;
+    const nx_net_about *about;
+    int nabout;
+    uint16_t version[4];
 } nx_net_config;
 
 nx_net *nx_net_create(const nx_net_config *cfg);
@@ -217,6 +228,8 @@ int nx_net_define(nx_net *n, int mod, const char *name, const nx_net_field *fiel
 int nx_net_find(const nx_net *n, int mod, const char *name);
 int nx_net_msg_info_get(const nx_net *n, int mod, int msg, nx_net_msg_info *out);
 void nx_net_schema_hash(const nx_net *n, uint8_t out[NX_NET_HASH_LEN]);
+
+void nx_net_order_set(nx_net *n, const uint8_t *order, int count, const uint8_t clash[NX_NET_TAG_LEN]);
 
 int nx_net_join_code_parse(const char *code, size_t len, uint32_t *ip, uint16_t *port,
                            uint8_t key[NX_NET_KEY_LEN]);
@@ -265,7 +278,9 @@ int nx_net_entity_remove(nx_net *n, int netid);
 
 uint64_t nx_net_now_ms(void);
 uint32_t nx_net_own_ip(void);
-const char *nx_net_host_mods(const nx_net *n);
+int nx_net_host_mods(const nx_net *n, nx_net_about *out, int max, int *total);
+int nx_net_host_order(const nx_net *n, uint8_t out[NX_NET_MODS_MAX]);
+int nx_net_host_version(const nx_net *n, uint16_t out[4]);
 int nx_net_random(void *buf, size_t len);
 
 #ifdef __cplusplus

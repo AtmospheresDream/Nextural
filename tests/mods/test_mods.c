@@ -12,7 +12,7 @@
 
 #define BASE "format = 1\nid = alpha\ntitle = Alpha\nversion = 1.2.3\n"
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
-#define WIDE_EPISODES 660
+#define WIDE_EPISODES 256
 
 #ifndef _WIN32
 #ifdef __SANITIZE_ADDRESS__
@@ -509,8 +509,13 @@ static void fixture(void)
     expect_order(&set, swapped, 2);
     assert(nx_mod_build_index(&set, &idx, NULL, NULL) == NX_MOD_OK);
     assert(nx_mod_set_hash(&set, idx, second) == NX_MOD_OK && !strcmp(first, second));
+    uint8_t marks[2][4];
+    memcpy(marks[0], record(&set, "alpha")->mark, 4);
+    memcpy(marks[1], record(&set, "bravo")->mark, 4);
+    assert(memcmp(marks[0], marks[1], 4));
     write_file(dir, "alpha/assets/data/Foo.TXT", "alpha edit");
     assert(nx_mod_set_hash(&set, idx, second) == NX_MOD_OK && strcmp(first, second));
+    assert(memcmp(marks[0], record(&set, "alpha")->mark, 4) && !memcmp(marks[1], record(&set, "bravo")->mark, 4));
     write_file(dir, "alpha/assets/data/Foo.TXT", "longer alpha edit");
     assert(nx_mod_set_hash(&set, idx, second) == NX_MOD_IO && !second[0]);
     assert(record(&set, "alpha")->issue.code == NX_MOD_IO && !record(&set, "alpha")->enabled);
@@ -623,7 +628,7 @@ static size_t wide_manifest(char *b, const char *id)
     size_t n = (size_t)sprintf(b, "format=1\nid=%s\ntitle=%s\nversion=1.2.3\n[campaign c]\ntitle=C\n", id, id);
     unsigned i;
     for (i = 0; i < WIDE_EPISODES; ++i)
-        n += (size_t)sprintf(b + n, "%s%se%03u", i % 200 ? "" : i ? "\n" : "", i % 200 ? "," : "episode=", i);
+        n += (size_t)sprintf(b + n, "%s%se%03u", i % 100 ? "" : i ? "\n" : "", i % 100 ? "," : "episode=", i);
     b[n++] = '\n';
     for (i = 0; i < WIDE_EPISODES; ++i) n += (size_t)sprintf(b + n, "[episode e%03u]\ntitle=t\nmaps=m%03u ending\n", i, i);
     assert(n <= NX_MODS_FILE_MAX);
@@ -643,9 +648,9 @@ static void memory_bounds(void)
     before = heap_bytes();
     assert(nx_mod_manifest_parse(&m, "alpha", b, n, &issue, NULL, NULL) == NX_MOD_OK);
     assert(m.campaign_count == 1 && m.episode_count == WIDE_EPISODES && m.map_count == WIDE_EPISODES);
-    assert(m.episodes[WIDE_EPISODES - 1].map_count == 2 && !strcmp(m.episodes[WIDE_EPISODES - 1].maps[0], "m659"));
+    assert(m.episodes[WIDE_EPISODES - 1].map_count == 2 && !strcmp(m.episodes[WIDE_EPISODES - 1].maps[0], "m255"));
     assert(!strcmp(m.episodes[WIDE_EPISODES - 1].maps[1], "ending"));
-    assert(heap_bytes() - before < 768 * 1024);
+    assert(heap_bytes() - before < 256 * 1024);
     nx_mod_manifest_free(&m);
     assert(heap_bytes() == before);
     assert(mkdtemp(dir));

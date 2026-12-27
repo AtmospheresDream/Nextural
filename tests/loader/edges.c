@@ -392,6 +392,14 @@ static void behind_a_wall(void)
     in_sight = 1;
 }
 
+static void on_a_plate(void)
+{
+    const box *plate = boxes, *b = boxes + 1;
+    assert(!*plate->text && *b->text);
+    for (; b < boxes + nboxes && *b->text; ++b)
+        assert(b->left >= plate->left && b->right <= plate->right && b->top >= plate->top && b->bottom <= plate->bottom);
+}
+
 static void news(void)
 {
     char longest[320];
@@ -399,7 +407,11 @@ static void news(void)
     longest[sizeof longest - 1] = 0;
     static const char *const said[] = {
         "WWWWWWWWWWWWWWWWWWWWWWWW joined.",
-        "WWWWWWWWWWWWWWWWWWWWWWWW could not join: you do not both have the same mods, see your friend's screen.",
+        "\"WWWWWWWWWWWWWWWWWWWWWWWW\" could not join: you have the same mods in another order. The other game has a button for it.",
+        "\"WWWWWWWWWWWWWWWWWWWWWWWW\" could not join: you do not both have the same mods. The other game says who has to change what.",
+        "\"WWWWWWWWWWWWWWWWWWWWWWWW\" could not join: you need the same version of Nextural. Yours is 1.10.10-beta.10, the other "
+        "one is 1.10.10-beta.10.",
+        "\"WWWWWWWWWWWWWWWWWWWWWWWW\" could not join: you banned this player. To let the player in again, open Banned players.",
         "WWWWWWWWWWWWWWWWWWWWWWWW cannot follow you: you have different versions of Nextural, and each builds its own "
         "floors here. You both need the same version. Yours is 10.10.10.",
         "The host kicked you. To let you in again, the host opens Banned players on the Multiplayer page. You play alone "
@@ -419,6 +431,7 @@ static void news(void)
             for (const char *p = boxes[j].text; boxes[j].top > 230 && boxes[j].left > 60 && *p; ++p)
                 shown += *p != ' ';
         assert(shown >= letters);
+        on_a_plate();
         displays_of_the_game();
         apart(2.1);
     }
@@ -428,13 +441,16 @@ static void news(void)
     inside();
     displays_of_the_game();
     apart(2.1);
-    nx_coop_say(said[1]);
-    for (level_end = 5, exit_says = 2; exit_says; exit_says = level_end = 0) {
+    for (size_t i = 1; i < 5; ++i) {
+        nx_coop_say(said[i]);
+        level_end = 5;
+        exit_says = 2;
         draw();
         inside();
         apart(2.1);
         for (int j = 0; j < nboxes; ++j)
             assert(boxes[j].top > 0.68 * 480 && (boxes[j].bottom < 0.83 * 480 || boxes[j].top > 0.92 * 480));
+        exit_says = level_end = 0;
     }
     state = NX_NET_JOINED;
     nx_coop_say("");

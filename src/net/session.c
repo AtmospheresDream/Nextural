@@ -5,7 +5,7 @@
 
 static const char *const bye_str[NXN_BYE_COUNT] = {"left",        "kicked",    "timeout", "flood",
                                                    "bad_packets", "host_left", "map",     "elsewhere"};
-static const char *const rej_str[NXN_REJ_COUNT] = {"", "full", "build", "mods", "schema", "version", "banned", "busy", "signed"};
+static const char *const rej_str[NXN_REJ_COUNT] = {"", "full", "build", "mods", "schema", "version", "banned", "busy", "signed", "order"};
 
 static void drop_peer(nx_net *n, nxn_peer *p, int code);
 static void end_session(nx_net *n, const char *reason, int bye);
@@ -482,35 +482,70 @@ static int hello_allow(nx_net *n, uint32_t ip)
     return 1;
 }
 
+static uint64_t next_due(uint64_t due, uint64_t now, unsigned burst, uint64_t each)
+{
+    if (due < now)
+        due = now;
+    return due - now > (burst - 1) * each ? 0 : due + each;
+}
+
 static int join_allow(nx_net *n, uint32_t ip)
 {
     nxn_hello *e = caller(n, ip);
-    uint64_t due;
-    if (!e)
-        return 0;
-    due = e->joins > n->now ? e->joins : n->now;
-    if (due - n->now > (NXN_JOIN_BURST - 1) * NXN_JOIN_EACH_MS)
-        return 0;
-    e->joins = due + NXN_JOIN_EACH_MS;
-    return 1;
+    uint64_t due = e ? next_due(e->joins, n->now, NXN_JOIN_BURST, NXN_JOIN_EACH_MS) : 0;
+    if (due)
+        e->joins = due;
+    return due != 0;
+}
+
+static void write_version(const nx_net *n, nxn_wr *w)
+{
+    for (int k = 0; k < 4; k++)
+        nxn_w16(w, n->version[k]);
 }
 
 static void send_reject(nx_net *n, uint32_t ip, uint16_t port, const uint8_t nonce[16], int code)
 {
-    uint8_t buf[17 + NX_NET_MODS_TEXT_MAX];
-    size_t len = code == NXN_REJ_MODS ? strlen(n->mods_text) : 0;
-    memcpy(buf, nonce, 16);
-    buf[16] = (uint8_t)code;
-    memcpy(buf + 17, n->mods_text, len);
-    send_raw(n, ip, port, NXN_T_REJECT, n->sid, buf, 17 + len);
+    uint8_t buf[17 + NX_NET_DETAIL_MAX];
+    nxn_wr w = {buf, sizeof buf, 0, 0};
+    nxn_wbytes(&w, nonce, 16);
+    nxn_w8(&w, (uint32_t)code);
+    if (code == NXN_REJ_MODS)
+        nxn_wbytes(&w, n->rows, n->nrows);
+    else if (code == NXN_REJ_ORDER)
+        nxn_wbytes(&w, n->order, (size_t)n->norder);
+    else if (code == NXN_REJ_VERSION)
+        write_version(n, &w);
+    send_raw(n, ip, port, NXN_T_REJECT, n->sid, buf, w.n);
 }
 
-static void tell_refused(nx_net *n, const char *name, int reason)
+static nxn_told *told_row(nxn_told *rows, uint32_t ip, int banned)
 {
-    if (!n->cb.refused || reason == NXN_REJ_BANNED || n->now - n->refused_at < NXN_REFUSED_GAP_MS)
+    nxn_told *oldest = rows;
+    for (int i = 0; i < NXN_TOLD; i++) {
+        if (rows[i].ip == ip && rows[i].banned == banned)
+            return &rows[i];
+        if (rows[i].due < oldest->due)
+            oldest = &rows[i];
+    }
+    *oldest = (nxn_told){.ip = ip, .banned = (uint8_t)banned};
+    return oldest;
+}
+
+static void tell_refused(nx_net *n, uint32_t ip, const char *name, int reason, const uint16_t version[4])
+{
+    int early = reason == NXN_REJ_VERSION, banned = reason == NXN_REJ_BANNED;
+    nxn_told *row = told_row(n->told[early], ip, banned);
+    uint64_t own = next_due(row->due, n->now, banned ? 1 : NXN_TOLD_BURST, banned ? NXN_TOLD_BANNED_MS : NXN_TOLD_ONE_MS);
+    uint64_t all = next_due(n->told_due[early], n->now, NXN_TOLD_BURST, early ? NXN_TOLD_EARLY_MS : NXN_TOLD_EACH_MS);
+    if (!n->cb.refused || !own || !all || (n->now < row->same && row->reason == reason && !strcmp(row->name, name)))
         return;
-    n->refused_at = n->now;
-    n->cb.refused(n->cb.user, name, rej_str[reason]);
+    n->told_due[early] = all;
+    row->due = own;
+    row->same = n->now + NXN_TOLD_SAME_MS;
+    row->reason = (uint8_t)reason;
+    snprintf(row->name, sizeof row->name, "%s", name);
+    n->cb.refused(n->cb.user, name, rej_str[reason], version);
 }
 
 static void on_hello(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h, size_t dlen)
@@ -527,8 +562,18 @@ static void on_hello(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h, si
         return;
     }
     if (hp.version != NXN_HANDSHAKE_VERSION) {
-        send_reject(n, ip, port, hp.nonce, NXN_REJ_VERSION);
-        tell_refused(n, "", NXN_REJ_VERSION);
+        char name[NX_NET_PEER_NAME_MAX + 1] = "";
+        if (hp.version >= NXN_HELLO_NAMED) {
+            nxn_sanitize_name(hp.name, hp.name_len, name);
+            send_reject(n, ip, port, hp.nonce, NXN_REJ_VERSION);
+        } else {
+            uint8_t bare[17];
+            memcpy(bare, hp.nonce, 16);
+            bare[16] = NXN_REJ_VERSION;
+            send_raw(n, ip, port, NXN_T_REJECT, n->sid, bare, sizeof bare);
+        }
+        if (!nxn_banned(n, 0, ip, NULL))
+            tell_refused(n, ip, name, NXN_REJ_VERSION, hp.build);
         return;
     }
     cookie(n, ip, port, n->now / NXN_COOKIE_SLOT_MS, ck);
@@ -672,7 +717,7 @@ static void admit(nx_net *n, const nxn_pending *join, uint64_t verified_id)
             n->steam.end(n->steam.user, verified_id);
         memcpy(n->refused[n->nrefused++ % NXN_REFUSED], join->seat.nonce, sizeof join->seat.nonce);
         send_reject(n, join->ip, join->port, join->seat.nonce, reason);
-        tell_refused(n, name, reason);
+        tell_refused(n, join->ip, name, reason, n->version);
         return;
     }
     memcpy(n->spent[n->nspent++ % NXN_SPENT], join->seat.nonce, sizeof join->seat.nonce);
@@ -774,7 +819,10 @@ static void on_join(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h)
         duplicate |= peer->linked && peer->auth_claim == jp.steam_id;
     }
     if (count >= NXN_PENDING_MAX) {
+        char name[NX_NET_PEER_NAME_MAX + 1];
+        nxn_sanitize_name(jp.name, jp.name_len, name);
         send_reject(n, ip, port, jp.nonce, NXN_REJ_BUSY);
+        tell_refused(n, ip, name, NXN_REJ_BUSY, n->version);
         return;
     }
     if (!join_allow(n, ip)) {
@@ -804,8 +852,10 @@ static void on_join(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h)
         join.mismatch = NXN_REJ_BUILD;
     else if (memcmp(jp.mods, n->modset, NX_NET_HASH_LEN))
         join.mismatch = NXN_REJ_MODS;
-    else if (memcmp(jp.schema, n->schema, NX_NET_HASH_LEN))
+    else if (memcmp(jp.schema, n->schema, NX_NET_SCHEMA_LEN))
         join.mismatch = NXN_REJ_SCHEMA;
+    else if (memcmp(jp.order, n->tags, NX_NET_TAG_LEN) && memcmp(jp.clash, n->tags + NX_NET_TAG_LEN, NX_NET_TAG_LEN))
+        join.mismatch = NXN_REJ_ORDER;
     if (jp.steam_id && jp.ticket_len && !duplicate && n->callback.session) {
         uint64_t host = nxn_steam_id(&n->steam);
         if (host && host != jp.steam_id &&
@@ -870,10 +920,14 @@ static void finish_validations(nx_net *n)
 
 static void send_hello(nx_net *n)
 {
-    uint8_t buf[NXN_HELLO_MIN - NXN_HDR - NXN_TAG];
-    memset(buf, 0, sizeof buf);
-    buf[0] = NXN_HANDSHAKE_VERSION;
-    memcpy(buf + 1, n->nonce, 16);
+    uint8_t buf[NXN_HELLO_MIN - NXN_HDR - NXN_TAG] = {0};
+    nxn_wr w = {buf, sizeof buf, 0, 0};
+    size_t nl = strlen(n->self_name);
+    nxn_w8(&w, NXN_HANDSHAKE_VERSION);
+    nxn_wbytes(&w, n->nonce, 16);
+    write_version(n, &w);
+    nxn_w8(&w, (uint32_t)nl);
+    nxn_wbytes(&w, n->self_name, nl);
     send_raw(n, n->host_ip, n->host_port, NXN_T_HELLO, 0, buf, sizeof buf);
     n->join_tx = n->now;
 }
@@ -917,7 +971,8 @@ static void send_join(nx_net *n)
     nxn_wbytes(&w, n->self_name, nl);
     nxn_wbytes(&w, n->build, NX_NET_HASH_LEN);
     nxn_wbytes(&w, n->modset, NX_NET_HASH_LEN);
-    nxn_wbytes(&w, n->schema, NX_NET_HASH_LEN);
+    nxn_wbytes(&w, n->schema, NX_NET_SCHEMA_LEN);
+    nxn_wbytes(&w, n->tags, sizeof n->tags);
     nxn_w64(&w, n->ticket_owner);
     nxn_w16(&w, n->ticket_len);
     nxn_wbytes(&w, n->ticket, n->ticket_len);
@@ -1003,8 +1058,9 @@ static void on_handshake(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h
             n->stats.drop_decode++;
             return;
         }
-        memcpy(n->host_mods, rp.text, rp.text_len);
-        n->host_mods[rp.text_len] = 0;
+        n->host_code = rp.code;
+        n->nhost_detail = rp.detail_len;
+        memcpy(n->host_detail, rp.detail, rp.detail_len);
         end_session(n, rej_str[rp.code], -1);
         return;
     }
@@ -1449,6 +1505,8 @@ static void end_session(nx_net *n, const char *reason, int bye)
     memset(n->key, 0, sizeof n->key);
     memset(n->cookie_key, 0, sizeof n->cookie_key);
     memset(n->hello, 0, sizeof n->hello);
+    memset(n->told, 0, sizeof n->told);
+    memset(n->told_due, 0, sizeof n->told_due);
     memset(n->bans, 0, sizeof n->bans);
     memset(n->retained, 0, n->retained_size);
     n->retained_size = 0;
@@ -1568,8 +1626,15 @@ nx_net *nx_net_create(const nx_net_config *cfg)
     if (!n->bans_path)
         goto fail;
     memcpy(n->bans_path, path, path_len + 1);
-    if (cfg->mods_text)
-        memcpy(n->mods_text, cfg->mods_text, bounded_len(cfg->mods_text, NX_NET_MODS_TEXT_MAX));
+    n->nrows = nxn_write_rows(cfg->about, cfg->nabout, n->rows);
+    memcpy(n->version, cfg->version, sizeof n->version);
+    uint8_t plain[NX_NET_MODS_MAX];
+    int own = cfg->nmods;
+    while (own && cfg->mod_ids[own - 1] && cfg->mod_ids[own - 1][0] == '_')
+        own--;
+    for (i = 0; i < own; i++)
+        plain[i] = (uint8_t)i;
+    nx_net_order_set(n, plain, own, (const uint8_t[NX_NET_TAG_LEN]){0});
     memcpy(n->build, cfg->game_build, NX_NET_HASH_LEN);
     memcpy(n->modset, cfg->mod_set_hash, NX_NET_HASH_LEN);
     n->mods = (nxn_mod *)calloc(cfg->nmods ? (size_t)cfg->nmods : 1, sizeof *n->mods);
@@ -1792,6 +1857,7 @@ int nx_net_join(nx_net *n, uint32_t bind_ip, uint32_t host_ip, uint16_t host_por
     n->sid = 0;
     n->epoch = 0;
     n->phase = 1;
+    n->host_code = 0;
     n->join_start = n->open_at = n->now;
     n->state = NX_NET_JOINING;
     n->is_host = 0;
@@ -1900,8 +1966,6 @@ void nx_net_flush(nx_net *n)
             flush_peer(n, p);
     }
 }
-
-const char *nx_net_host_mods(const nx_net *n) { return n ? n->host_mods : ""; }
 
 nx_net_state nx_net_state_get(const nx_net *n)
 {

@@ -102,7 +102,7 @@ static void schema_hash(const nx_net *n, uint8_t out[NX_NET_HASH_LEN])
     char line[160];
     int i, k, f;
     nx_sha256_init(&c);
-    hash_line(&c, "nextural-net-schema 1\n");
+    hash_line(&c, "nextural-net-schema 2\n");
     for (i = 0; i < n->nmods; i++) {
         const nxn_mod *m = &n->mods[i];
         snprintf(line, sizeof line, "mod %d %s %d\n", i, m->id, m->net);
@@ -123,6 +123,100 @@ static void schema_hash(const nx_net *n, uint8_t out[NX_NET_HASH_LEN])
 void nxn_schema_compute(nx_net *n)
 {
     schema_hash(n, n->schema);
+}
+
+static int write_rows(const nx_net_about *about, int count, int titles, nxn_wr *w)
+{
+    nxn_w16(w, (uint32_t)count);
+    for (int i = 0; i < count; i++) {
+        size_t before = w->n, id = name_len(about[i].id), title = titles ? strlen(about[i].title) : 0;
+        nxn_w8(w, (uint32_t)id);
+        nxn_wbytes(w, about[i].id, id);
+        for (int k = 0; k < 3; k++)
+            nxn_w16(w, about[i].version[k]);
+        nxn_wbytes(w, about[i].mark, sizeof about[i].mark);
+        nxn_w8(w, about[i].stopped != 0);
+        nxn_w8(w, (uint32_t)title);
+        nxn_wbytes(w, about[i].title, title);
+        if (w->bad) {
+            w->n = before;
+            return 0;
+        }
+    }
+    return 1;
+}
+
+size_t nxn_write_rows(const nx_net_about *about, int count, uint8_t out[NX_NET_DETAIL_MAX])
+{
+    nxn_wr full = {out, NX_NET_DETAIL_MAX, 0, 0}, bare = full;
+    if (count < 0 || count > NX_NET_MODS_MAX || (count && !about))
+        return 0;
+    if (write_rows(about, count, 1, &full))
+        return full.n;
+    write_rows(about, count, 0, &bare);
+    return bare.n;
+}
+
+int nx_net_host_mods(const nx_net *n, nx_net_about *out, int max, int *total)
+{
+    nxn_rd r;
+    int count = 0;
+    *total = 0;
+    if (!n || n->host_code != NXN_REJ_MODS || !n->nhost_detail)
+        return -1;
+    nxn_rd_init(&r, n->host_detail, n->nhost_detail);
+    *total = nxn_r16(&r);
+    while (r.i < r.n && count < max) {
+        nx_net_about a = {0};
+        size_t len = nxn_r8(&r);
+        const uint8_t *id = nxn_rbytes(&r, len);
+        if (r.bad || len > NX_NET_NAME_MAX)
+            return -1;
+        memcpy(a.id, id, len);
+        for (int k = 0; k < 3; k++)
+            a.version[k] = nxn_r16(&r);
+        const uint8_t *mark = nxn_rbytes(&r, sizeof a.mark);
+        a.stopped = nxn_r8(&r);
+        len = nxn_r8(&r);
+        const uint8_t *title = nxn_rbytes(&r, len);
+        if (r.bad || len > NX_NET_TITLE_MAX)
+            return -1;
+        memcpy(a.mark, mark, sizeof a.mark);
+        memcpy(a.title, title, len);
+        out[count++] = a;
+    }
+    return count;
+}
+
+int nx_net_host_order(const nx_net *n, uint8_t out[NX_NET_MODS_MAX])
+{
+    if (!n || n->host_code != NXN_REJ_ORDER || n->nhost_detail != (size_t)n->norder)
+        return 0;
+    memcpy(out, n->host_detail, n->nhost_detail);
+    return n->norder;
+}
+
+int nx_net_host_version(const nx_net *n, uint16_t out[4])
+{
+    nxn_rd r;
+    if (!n || n->host_code != NXN_REJ_VERSION || !n->nhost_detail)
+        return 0;
+    nxn_rd_init(&r, n->host_detail, n->nhost_detail);
+    for (int k = 0; k < 4; k++)
+        out[k] = nxn_r16(&r);
+    return !r.bad;
+}
+
+void nx_net_order_set(nx_net *n, const uint8_t *order, int count, const uint8_t clash[NX_NET_TAG_LEN])
+{
+    uint8_t hash[NX_NET_HASH_LEN];
+    if (!n || count < 0 || count > NX_NET_MODS_MAX)
+        return;
+    n->norder = count;
+    memcpy(n->order, order, (size_t)count);
+    nx_sha256(n->order, (size_t)count, hash);
+    memcpy(n->tags, hash, NX_NET_TAG_LEN);
+    memcpy(n->tags + NX_NET_TAG_LEN, clash, NX_NET_TAG_LEN);
 }
 
 void nx_net_schema_hash(const nx_net *n, uint8_t out[NX_NET_HASH_LEN])

@@ -5,14 +5,16 @@ mod tests;
 mod way;
 
 use crate::crypto::{ct_equal, hmac_sha256};
-use core::ptr;
+use crate::vfs::valid_mod_id;
+use core::{mem, ptr};
 
 const ALPHA: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const PAYLOAD_MAX: usize = 1100;
 const TICKET_MAX: usize = 730;
 const PROOF_LEN: usize = 110;
 const SEAT_LEN: usize = 16 + 32 + 16 + PROOF_LEN + 64;
-const MODS_TEXT_MAX: usize = 900;
+const DETAIL_MAX: usize = 1000;
+const TITLE_MAX: usize = 32;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -31,7 +33,10 @@ struct Header {
 #[repr(C)]
 struct Hello {
     version: u8,
+    build: [u16; 4],
     nonce: *const u8,
+    name: *const u8,
+    name_len: usize,
 }
 
 #[repr(C)]
@@ -53,6 +58,8 @@ struct Join {
     build: *const u8,
     mods: *const u8,
     schema: *const u8,
+    order: *const u8,
+    clash: *const u8,
     steam_id: u64,
     ticket: *const u8,
     ticket_len: usize,
@@ -77,8 +84,8 @@ struct Welcome {
 struct Reject {
     nonce: *const u8,
     code: u8,
-    text: *const u8,
-    text_len: usize,
+    detail: *const u8,
+    detail_len: usize,
 }
 
 #[repr(C)]
@@ -418,10 +425,20 @@ fn hello(h: &Header, b: &[u8], dgram: usize) -> Option<Hello> {
     if h.ty != 1 || h.sid != 0 || dgram < 512 || dgram.checked_sub(28) != Some(b.len()) {
         return None;
     }
-    let (version, rest) = b.split_first()?;
-    Some(Hello {
-        version: *version,
-        nonce: rest.as_ptr(),
+    let mut r = Reader::new(b);
+    let version = r.u8()?;
+    let nonce = r.take(16)?.as_ptr();
+    let (build, name) = if version < 7 {
+        ([0; 4], b"".as_slice())
+    } else {
+        ([r.u16()?, r.u16()?, r.u16()?, r.u16()?], r.sized()?)
+    };
+    (name.len() <= 24).then_some(Hello {
+        version,
+        build,
+        nonce,
+        name: name.as_ptr(),
+        name_len: name.len(),
     })
 }
 
@@ -455,7 +472,9 @@ fn join(h: &Header, b: &[u8]) -> Option<Join> {
     let name = r.sized()?;
     let build = r.take(32)?.as_ptr();
     let mods = r.take(32)?.as_ptr();
-    let schema = r.take(32)?.as_ptr();
+    let schema = r.take(16)?.as_ptr();
+    let order = r.take(8)?.as_ptr();
+    let clash = r.take(8)?.as_ptr();
     let steam_id = r.u64()?;
     let len = usize::from(r.u16()?);
     let bytes = r.take(len)?;
@@ -478,6 +497,8 @@ fn join(h: &Header, b: &[u8]) -> Option<Join> {
         build,
         mods,
         schema,
+        order,
+        clash,
         steam_id,
         ticket,
         ticket_len,
@@ -534,17 +555,55 @@ fn welcome(h: &Header, b: &[u8]) -> Option<Welcome> {
     })
 }
 
+fn mod_rows(b: &[u8]) -> Option<()> {
+    let mut r = Reader::new(b);
+    let mut left = r.u16()?;
+    let mut last = b"".as_slice();
+    while !r.done() {
+        left = left.checked_sub(1)?;
+        let id = r.sized()?;
+        r.take(10)?;
+        let stopped = r.u8()?;
+        let title = r.sized()?;
+        if !valid_mod_id(id)
+            || id <= last
+            || stopped > 1
+            || title.len() > TITLE_MAX
+            || !title.iter().all(|c| (b' '..=b'~').contains(c))
+        {
+            return None;
+        }
+        last = id;
+    }
+    Some(())
+}
+
+fn permutation(b: &[u8]) -> bool {
+    let mut seen = [false; 256];
+    !b.is_empty()
+        && b.iter().all(|&i| {
+            usize::from(i) < b.len()
+                && seen
+                    .get_mut(usize::from(i))
+                    .is_some_and(|s| !mem::replace(s, true))
+        })
+}
+
 fn reject(h: &Header, b: &[u8]) -> Option<Reject> {
     let (nonce, rest) = b.split_at_checked(16)?;
-    let (&code, text) = rest.split_first()?;
-    let mods = code == 3
-        && text.len() <= MODS_TEXT_MAX
-        && text.iter().all(|c| matches!(c, b'\n' | b' '..=b'~'));
-    (h.ty == 5 && (1..9).contains(&code) && (text.is_empty() || mods)).then_some(Reject {
+    let (&code, detail) = rest.split_first()?;
+    let known = match code {
+        _ if detail.len() > DETAIL_MAX => false,
+        3 => detail.is_empty() || mod_rows(detail).is_some(),
+        5 => matches!(detail.len(), 0 | 8),
+        9 => permutation(detail),
+        _ => (1..9).contains(&code) && detail.is_empty(),
+    };
+    (h.ty == 5 && known).then_some(Reject {
         nonce: nonce.as_ptr(),
         code,
-        text: text.as_ptr(),
-        text_len: text.len(),
+        detail: detail.as_ptr(),
+        detail_len: detail.len(),
     })
 }
 

@@ -125,6 +125,7 @@ pub struct Record {
     pub root: *mut c_void,
     pub manifest_hash: [u8; 32],
     pub manifest_size: usize,
+    pub mark: [u8; 4],
 }
 #[derive(Default)]
 #[repr(C)]

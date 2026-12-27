@@ -1,5 +1,7 @@
+#define NX_LUAU_NET_NAMESPACED
 #include "nx_state.h"
 #include "../mods/mods_int.h"
+#include "mod_match.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -521,6 +523,30 @@ void nx_gamedata_map(void)
             global_field(i, &profile.fields[t->binding.field], 0);
     }
     enable_beasts();
+}
+
+int nx_gamedata_has(int slot) { return !mods[slot].campaign_scope && mods[slot].file_count; }
+
+void nx_gamedata_outcome(const int *slots, size_t n, nx_sha256_ctx *hash)
+{
+    nx_gd_mod *list = calloc(n + 1, sizeof *list);
+    nx_gd_program *result;
+    size_t count = 0;
+    for (size_t i = 0; list && i < n; ++i)
+        if (nx_gamedata_has(slots[i]))
+            list[count++] = mods[slots[i]];
+    result = count > 1 ? nx_gd_compile(rows, row_count, list, count, NULL, NULL, NULL) : NULL;
+    for (size_t i = 0; result && i < row_count; ++i) {
+        const double starts[] = {rows[i].vanilla.number, 100};
+        for (size_t k = 0; nx_gd_configured(result, i) && k < NX_COUNT(starts); ++k) {
+            double value = 0;
+            nx_gd_evaluate(result, i, starts[k], &value);
+            const int64_t line[] = {(int64_t)i, (int64_t)floor(value * 1000 + 0.5)};
+            nx_sha256_update(hash, line, sizeof line);
+        }
+    }
+    nx_gd_program_free(result);
+    free(list);
 }
 
 int nx_refresh_hash(void)

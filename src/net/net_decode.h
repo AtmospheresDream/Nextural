@@ -8,7 +8,8 @@
 
 #define NXN_MAGIC 0x545Au
 #define NXN_VERSION 1
-#define NXN_HANDSHAKE_VERSION 6
+#define NXN_HANDSHAKE_VERSION 7
+#define NXN_HELLO_NAMED 7
 #define NXN_TICKET_MAX 730
 #define NXN_OPEN_LEN 45
 #define NXN_HDR 20
@@ -42,6 +43,7 @@ enum {
     NXN_REJ_BANNED,
     NXN_REJ_BUSY,
     NXN_REJ_SIGNED,
+    NXN_REJ_ORDER,
     NXN_REJ_COUNT
 };
 
@@ -102,7 +104,10 @@ typedef struct nxn_mod {
 
 typedef struct nxn_hello_p {
     uint8_t version;
+    uint16_t build[4];
     const uint8_t *nonce;
+    const uint8_t *name;
+    size_t name_len;
 } nxn_hello_p;
 
 typedef struct nxn_challenge_p {
@@ -122,6 +127,8 @@ typedef struct nxn_join_p {
     const uint8_t *build;
     const uint8_t *mods;
     const uint8_t *schema;
+    const uint8_t *order;
+    const uint8_t *clash;
     uint64_t steam_id;
     const uint8_t *ticket;
     size_t ticket_len;
@@ -144,8 +151,8 @@ typedef struct nxn_welcome_p {
 typedef struct nxn_reject_p {
     const uint8_t *nonce;
     uint8_t code;
-    const uint8_t *text;
-    size_t text_len;
+    const uint8_t *detail;
+    size_t detail_len;
 } nxn_reject_p;
 
 typedef struct nxn_data_p {

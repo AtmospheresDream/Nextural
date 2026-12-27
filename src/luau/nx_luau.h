@@ -134,6 +134,7 @@ size_t nx_luau_mod_count(const nx_luau *h);
 nx_luau_status nx_luau_mod_status(const nx_luau *h, size_t mod);
 #define NX_LUAU_DAMAGED "damaged file"
 #define NX_LUAU_FAILED "error at start"
+int nx_luau_handles(const nx_luau *h, size_t mod, nx_luau_event_kind kind);
 const char *nx_luau_mod_reason(const nx_luau *h, size_t mod);
 const char *nx_luau_mod_message(const nx_luau *h, size_t mod);
 const char *nx_luau_mod_error(const nx_luau *h, size_t mod);

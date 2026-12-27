@@ -103,6 +103,9 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | Net | JOIN rate per source | 8, then one every 2.5 s | handshake |
 | Net | Used client nonces remembered | 64 | handshake |
 | Net | Pending joins | 16 | handshake |
+| Net | Details in a refusal | 1,000 B, titles 32 B | handshake |
+| Net | Refusals told to the host | 4, then one every 5 s, the same one every 30 s; for one address 4, then one a minute; a banned address one in 10 min; `version` 4, then one every 30 s | session |
+| Net | Refusals in `loader.log` | 50 per session, and 50 for `version` and `banned` | net adapter |
 | Net | Cookie time slot | 10 s (current and previous) | handshake |
 | Net | Replay window | 32 | receive path |
 | Net | Reliable in flight / out of order | 64 / 64 | reliable channel |

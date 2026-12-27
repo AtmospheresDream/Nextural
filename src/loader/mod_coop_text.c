@@ -120,18 +120,22 @@ static void say_news(void)
     const int32_t *over = nx_engine_gd_global(nx_addr_of("level.end"), sizeof *over, 0);
     float end = over && *over ? NEWS_OVER : NEWS_END;
     char line[24][128];
+    float wide = 0;
     int n = 0;
     if (nx_net_now_ms() - said_at > SAY_MS)
         said[0] = 0;
     for (const char *at = said; *at && n < 24; ++n) {
         size_t len = nx_text_fit(at, NEWS, NEWS_WIDTH);
         snprintf(line[n], sizeof line[n], "%.*s", (int)len, at);
+        wide = fmaxf(wide, (float)nx_text_width(at, len, NEWS));
         for (at += len; *at == ' ';)
             ++at;
     }
+    float tall = 480 * NEWS_STEP * (float)n;
+    if (n && width > 0)
+        block((width - wide) / 2 - 8, 480 * end - tall - 2, wide + 16, tall + 4, PLATE);
     for (int i = 0; i < n; ++i)
         coop_say(0.5f, end - NEWS_STEP * (float)(n - i), 0.023f, NEWS_COLOUR, NX_GAME_ALIGN_CENTER, line[i]);
-    float tall = 480 * NEWS_STEP * (float)n;
     if (n)
         take((coop_box){(width - NEWS_WIDTH) / 2 - 8, 480 * end - tall - 2, NEWS_WIDTH + 16, tall + 4});
 }

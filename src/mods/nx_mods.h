@@ -103,6 +103,7 @@ typedef struct {
     nx_vfs_root *root;
     uint8_t manifest_hash[32];
     size_t manifest_size;
+    uint8_t mark[4];
 } nx_mod_record;
 typedef struct {
     nx_mod_record *mods;

@@ -949,6 +949,19 @@ static int deliver_mod(lua_State *L)
     return 0;
 }
 
+int nx_luau_handles(const nx_luau *h, size_t mod, nx_luau_event_kind kind)
+{
+    const nx_mod *m = h && mod < h->nmods ? &h->mods[mod] : NULL;
+    int found;
+    if (!m || m->status != NX_LUAU_RUNNING || !m->L || h->game.missing_events & 1u << kind)
+        return 0;
+    lua_getref(m->L, m->ref_handlers);
+    lua_rawgeti(m->L, -1, (int)kind + 1);
+    found = lua_istable(m->L, -1);
+    lua_pop(m->L, 2);
+    return found;
+}
+
 static void close_pending(nx_luau *h)
 {
     size_t i;

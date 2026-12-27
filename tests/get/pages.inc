@@ -64,6 +64,13 @@ void nx_update_back(void)
 }
 int nx_again_can(void) { return again_can; }
 int nx_again(void) { return ++agains > 1; }
+nx_get_build nx_job_build(const char *text)
+{
+    unsigned v[4] = {0};
+    int n = sscanf(text, "%u.%u.%u-beta.%u", v, v + 1, v + 2, v + 3);
+    assert(n == 3 || n == 4);
+    return (nx_get_build){{(uint16_t)v[0], (uint16_t)v[1], (uint16_t)v[2]}, (uint16_t)v[3]};
+}
 int nx_job_rank(nx_get_build a, nx_get_build b) { return memcmp(&a, &b, sizeof a); }
 
 enum { TRY_AGAIN = 62, STOP = 63, ACT = 64, TURN_ON = 65, GET_MODS = 55, FIRST_GET = 900 };

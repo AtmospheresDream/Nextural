@@ -1,0 +1,227 @@
+#!/bin/bash
+set -u
+[ $# = 3 ] || { echo "usage: order GAME_FOLDER OUTPUT_FOLDER calm|clash|mods|lacks|version (LOADER, WRAPPER and ACCEPT as in tools/duo; GUEST_LOADER is another loader for the second game; FOEHN_DISPLAY and JOIN_DISPLAY name two free displays)" >&2; exit 2; }
+. "$(dirname "$0")/stage.sh"
+. "$HERE/tools/variants.sh"
+GAME=$(realpath "$1")
+SIDE=$(dirname "$GAME")
+PART=$3
+LOADER=${LOADER:-$HERE/../build/win32/loader/wsteam.dll}
+WRAPPER=${WRAPPER:-$GAME/wsteam.dll}
+ACCEPT=${ACCEPT:-$HERE/../tests/accept}
+PORT=${PORT:-27971}
+export ALSOFT_DRIVERS=null FOEHN_TRACE=fixes
+HOST_DISPLAY=$DISPLAY JOIN_DISPLAY=${JOIN_DISPLAY:-:79}
+JOIN_X= JOIN_W= JOIN_PID=
+HOST=$SIDE/order_${PART}_host GUEST=$SIDE/order_${PART}_guest
+
+open_stage "$2"
+finish() {
+	close_guest
+	"$HERE/tools/stop" openbox "$JOIN_W"
+	"$HERE/tools/stop" Xvfb "$JOIN_X"
+	close_stage
+}
+trap finish EXIT
+cc -O2 -o "$OUT/clip" "$ACCEPT/clip.c" -lX11 || exit 2
+start_display $JOIN_DISPLAY "$OUT/xvfb2.log"
+JOIN_X=$SERVER JOIN_W=$MANAGER
+
+host() { DISPLAY=$HOST_DISPLAY; "$@"; }
+guest() { DISPLAY=$JOIN_DISPLAY; "$@"; }
+at() { click $(awk "BEGIN {printf \"%d %d\", 128 + 1.6 * $1, 96 + 1.6 * $2}"); }
+enter() { xdotool type --delay 80 "$1"; xdotool key Return sleep 0.4; }
+replace() { at $1 $2; for ((i = 0; i < $3; i++)); do xdotool key BackSpace sleep 0.05; done; enter "$4"; }
+until_log() {
+	local i
+	for ((i = 0; i < ${3:-40} * 2; i++)); do
+		tr -d '\r' 2>/dev/null < "$1" | grep -qE "$2" && break
+		sleep 0.5
+	done
+	[ $i -lt $((${3:-40} * 2)) ]
+	result $? "${1#"$SIDE/order_${PART}_"}: $2"
+}
+heading() { import -window root - | convert - -crop 300x44+140+104 +repage -colorspace Gray -threshold 70% -trim -format '%w' info: 2>/dev/null; }
+network() {
+	local i wide
+	for i in $(seq 40); do
+		click 1050 826
+		sleep 1
+		wide=$(heading)
+		[ "${wide:-0}" -ge 261 ] && [ "$wide" -le 299 ] && break
+	done
+	at 304 346
+}
+new_mod() {
+	mkdir -p "$1/mods/$2/gamedata"
+	printf 'format = 1\nid = %s\ntitle = %s\nversion = %s\nscope = global\ngamedata = gamedata/a.gd\n' "$2" "$3" "$4" > "$1/mods/$2/mod.txt"
+	printf '[player]\n%s\n' "$5" > "$1/mods/$2/gamedata/a.gd"
+}
+prepare() {
+	make_variant "$1"
+	cp "$WRAPPER" "$1/wsteam.dll" || exit 2
+	XDG_DATA_HOME=$OUT/data "$HERE/../tools/nx-install" install "$1" --dll "$2" || exit 2
+	cp -a "$ACCEPT/mods/duo_probe" "$1/mods/" || exit 2
+	new_mod "$1" high_jump "High Jump" 1.0.0 'jump_speed = 9'
+	new_mod "$1" low_jump "Low Jump" 1.0.0 'jump_speed = 5'
+	new_mod "$1" quick_feet "Quick Feet" 1.2.0 'run_speed *= 1.1'
+	printf 'format = 1\nenabled = duo_probe, high_jump, low_jump, quick_feet\n' > "$1/mods/active.txt"
+	mkdir "$1/online" && touch "$1/online/told"
+	sed -i 's/SETMUTE 0/SETMUTE 1/' "$1/settings.conf"
+}
+open_guest() {
+	(cd "$GUEST" && exec env -u FOEHN_TEST DISPLAY=$JOIN_DISPLAY FOEHN_AGAIN=on nice -n 19 "$HERE/build/foehn" Zortch.exe) >> "$OUT/guest.log" 2>&1 9>&- &
+	JOIN_PID=$!
+}
+close_guest() {
+	[ -n "$JOIN_PID" ] || return 0
+	"$HERE/tools/stop" foehn "$JOIN_PID"
+	wait $JOIN_PID
+	JOIN_PID=
+}
+again() {
+	wait $JOIN_PID
+	CODE=$?
+	[ $CODE = 75 ]
+	result $? "$1: $CODE"
+	[ -s "$GUEST/mods/join.txt" ]
+	result $? "the join code is kept for the next start"
+	open_guest
+	sleep 8
+	[ ! -e "$GUEST/mods/join.txt" ]
+	result $? "and gone after it"
+}
+once_more() {
+	guest network
+	guest shot once-more
+	at 240 154
+}
+asks() {
+	guest network
+	at 357 112
+	"$OUT/clip" "$CODE_TEXT" &
+	sleep 1
+	at 300 226
+	at 120 228
+}
+
+prepare "$HOST" "$LOADER"
+prepare "$GUEST" "${GUEST_LOADER:-$LOADER}"
+printf 'high_jump\nlow_jump\nquick_feet\nduo_probe\n' > "$HOST/mods/loadorder.txt"
+case $PART in
+calm) printf 'duo_probe\nquick_feet\nhigh_jump\nlow_jump\n' > "$GUEST/mods/loadorder.txt" ;;
+clash) printf 'low_jump\nduo_probe\nhigh_jump\nquick_feet\n' > "$GUEST/mods/loadorder.txt" ;;
+mods)
+	rm -r "$GUEST/mods/quick_feet"
+	sed -i 's/1.0.0/1.1.0/' "$GUEST/mods/low_jump/mod.txt"
+	new_mod "$GUEST" own_thing "Own Thing" 0.3.0 'run_speed *= 1.2'
+	printf 'format = 1\nenabled = low_jump, own_thing, duo_probe\n' > "$GUEST/mods/active.txt" ;;
+lacks)
+	rm -rf "$OUT/sent"
+	mv "$GUEST/mods/quick_feet" "$OUT/sent"
+	printf 'format = 1\nenabled = duo_probe, high_jump, low_jump\n' > "$GUEST/mods/active.txt" ;;
+esac
+cp "$GUEST/mods/loadorder.txt" "$OUT/own.txt" 2>/dev/null
+: > "$OUT/guest.log"
+open_guest
+host start_game "$HOST/Zortch.exe" "$OUT/host.log"
+until_world 60 'menu == 1 && page == 0 && health > 0' || { echo "no menu in Foehn"; exit 1; }
+sleep 2
+network
+at 125 112
+at 200 250
+replace 145 110 7 127.0.0.1
+replace 145 190 0 127.0.0.1
+replace 368 110 5 $PORT
+at 130 246
+until_log "$HOST/mods/duo_probe/log.txt" 'session true hosting'
+for i in 1 2 3; do
+	at 400 134
+	CODE_TEXT=$("$OUT/clip")
+	[[ $CODE_TEXT =~ ^ZT-127\.0\.0\.1:$PORT-[0-9A-Z]{26}$ ]] && break
+done
+[[ $CODE_TEXT =~ ^ZT-127\.0\.0\.1:$PORT-[0-9A-Z]{26}$ ]]
+result $? "the join code was copied"
+
+asks
+case $PART in
+calm)
+	until_log "$GUEST/mods/duo_probe/log.txt" 'session false joined'
+	guest shot joined
+	cmp -s "$OUT/own.txt" "$GUEST/mods/loadorder.txt" && [ ! -e "$GUEST/mods/loadorder.mine.txt" ]
+	result $? "the order of the guest is as it was" ;;
+clash)
+	until_log "$HOST/mods/loader.log" '"Player" could not join: you have the same mods in another order'
+	guest shot refused
+	host shot host-refused
+	cmp -s "$OUT/own.txt" "$GUEST/mods/loadorder.txt"
+	result $? "nothing was written before the button"
+	guest at 85 438
+	sleep 1
+	guest shot back
+	at 550 154
+	sleep 1
+	guest shot see-why
+	at 170 194
+	again "Use the host's order ends the game with the wish to start again"
+	guest shot menu
+	cmp -s "$OUT/own.txt" "$GUEST/mods/loadorder.mine.txt"
+	result $? "the guest's own order is kept"
+	once_more
+	until_log "$GUEST/mods/duo_probe/log.txt" 'session false joined'
+	guest shot joined
+	at 140 296
+	sleep 1
+	guest shot left
+	at 125 298
+	sleep 1
+	guest shot own-order
+	cmp -s "$OUT/own.txt" "$GUEST/mods/loadorder.txt" && [ ! -e "$GUEST/mods/loadorder.mine.txt" ]
+	result $? "My order back brings back the file as it was" ;;
+mods)
+	until_log "$HOST/mods/loader.log" '"Player" could not join: you do not both have the same mods'
+	guest shot refused
+	host shot host-refused ;;
+lacks)
+	until_log "$HOST/mods/loader.log" '"Player" could not join: you do not both have the same mods'
+	guest shot refused
+	cp -r "$OUT/sent" "$GUEST/mods/quick_feet"
+	at 85 360
+	sleep 1
+	at 304 344
+	sleep 1
+	guest shot put-there
+	at 255 438
+	again "Start again ends the game with the wish to start again"
+	guest shot menu
+	once_more
+	sleep 5
+	guest shot switched-off
+	at 85 360
+	sleep 1
+	guest shot mods
+	at 300 184
+	sleep 1
+	at 105 259
+	sleep 1
+	guest shot switched-on
+	at 85 438
+	sleep 1
+	at 304 344
+	sleep 1
+	guest shot restart
+	at 255 438
+	again "Start again after switching the mod on"
+	once_more
+	until_log "$GUEST/mods/duo_probe/log.txt" 'session false joined'
+	guest shot joined ;;
+version)
+	until_log "$HOST/mods/loader.log" "could not join: .*version|version .*could not join"
+	until_log "$GUEST/mods/loader.log" "Refused: .*version"
+	guest shot refused
+	host shot host-refused ;;
+esac
+close_guest
+host stop_game
+result $CODE "host closed with status $CODE"
+[ $FAILED = 0 ] && echo PASS || { echo FAIL; exit 1; }

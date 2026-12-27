@@ -40,6 +40,7 @@ said() {
 }
 
 make_variant "$PLACE"
+mkdir "$PLACE/online" && touch "$PLACE/online/told"
 cp "$WRAPPER" "$PLACE/wsteam.dll" || exit 2
 XDG_DATA_HOME=$OUT/data "$HERE/../tools/nx-install" install "$PLACE" --dll "$LOADER" || exit 2
 cp -a "$ACCEPT/mods/text_probe" "$PLACE/mods/" || exit 2

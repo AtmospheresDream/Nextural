@@ -7,9 +7,11 @@ int nx_menu_listed(const char *folder);
 int nx_menu_switch(const char *folder, int on);
 int nx_menu_enabled(size_t record);
 int nx_menu_missing(size_t listed);
+int nx_menu_ready(const char *folder);
 int nx_menu_toggle(size_t record);
 void nx_menu_forget(void);
 int nx_menu_move(size_t record, int direction);
+void nx_match_moved(void);
 int nx_menu_level(const char *map);
 int nx_menu_start(const char *map, int skill);
 typedef struct {
