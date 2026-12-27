@@ -1136,6 +1136,7 @@ pub fn plan_fields() -> Value {
             "scales": {"type": "object", "description": "The scale of single textures, such as {\"tile17\": 1024}."},
             "pictures": list(16, "Pictures of the map's own, painted into its folder: name, kind fall (falling water) or spot (a soft pool of light), dark and bright colors from 0 to 1. For addmover pieces."),
             "ambient": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "description": "Light that is everywhere, red, green and blue from 0 to 1. Default 0.12 each."},
+            "lighting": {"type": "string", "enum": ["quarry", "game"], "description": "game: a lamp fades steadily to zero at its radius, and only the sun gives daylight, as in new maps of Quarry. Default quarry."},
             "lightmap": {"type": "integer", "enum": [128, 256, 512, 1024, 2048, 4096], "description": "Size of the picture that holds the baked light. Default 1024."},
             "draft": {"type": "boolean", "description": "true bakes a quick, coarser light, for trying things out. Leave it out of the map you hand out."},
             "sky": {"type": "object", "description": "Light from outdoors: light and sun, two colors from 0 to 1, angle of the side where the sun stands, so shadows fall the other way, height of the sun in degrees, soft. Rooms with sky show it."},

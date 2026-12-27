@@ -4,8 +4,10 @@
 
 typedef unsigned GLuint, GLenum, GLbitfield;
 typedef int GLint, GLsizei, BOOL, HWND, HDC;
+typedef void *HGLRC;
 typedef uint64_t ULONGLONG;
-enum { GL_RENDERER, GL_VENDOR, GL_VERSION, GL_RGBA, GL_UNSIGNED_BYTE, GL_COLOR_BUFFER_BIT, WS_CAPTION };
+enum { GL_RENDERER, GL_VENDOR, GL_VERSION, GL_EXTENSIONS, GL_RGBA, GL_UNSIGNED_BYTE, GL_COLOR_BUFFER_BIT, WS_CAPTION };
+enum { GL_NO_ERROR, GL_INVALID_VALUE, FALSE = 0, TRUE };
 #define WINAPI
 #define APIENTRY
 #define WindowFromDC(device) (device)
@@ -14,20 +16,22 @@ enum { GL_RENDERER, GL_VENDOR, GL_VERSION, GL_RGBA, GL_UNSIGNED_BYTE, GL_COLOR_B
 #define GetTickCount64() 1000u
 #define glGetString(i) names[i]
 #define glGetIntegerv(...) ((void)0)
-#define glReadPixels(...) ((void)0)
+#define glReadPixels(x, y, ...) ((void)(x), (void)(y))
+#define glGetError() GL_NO_ERROR
+#define wglGetCurrentContext() NULL
 #define glBindTexture(...) ((void)0)
 #define glGenTextures(...) ((void)0)
 #define glTexParameteri(...) ((void)0)
 #define glCopyTexImage2D(...) ((void)0)
 #define glGetTexImage(...) ((void)0)
 
-static const char *names[] = {"Card", "Vendor", "4.6"};
-static int32_t pixels[2] = {2560, 1440};
+static const char *names[] = {"Card", "Vendor", "4.6", ""};
+static int32_t screen_size[2] = {2560, 1440};
 static char report[512];
 uint32_t nx_addr_of(const char *id)
 {
     assert(!strcmp(id, "ui.screen"));
-    return (uint32_t)(uintptr_t)pixels;
+    return (uint32_t)(uintptr_t)screen_size;
 }
 
 size_t nx_settings_text(char *out, size_t cap)
@@ -49,8 +53,8 @@ void nx_log(const char *fmt, ...)
 
 static int covers(int w, int h, int height)
 {
-    pixels[0] = w;
-    pixels[1] = h;
+    screen_size[0] = w;
+    screen_size[1] = h;
     nx_screen_text(320, 100, 150, 1.42 * height);
     area a = look.last;
     int middle = (int)(h - (100 + height / 2.0) * h / 480);

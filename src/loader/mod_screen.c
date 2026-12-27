@@ -68,7 +68,7 @@ static void describe(HDC device)
         return;
     for (int i = 0; i < 3; ++i)
         if (!(part[i] = (const char *)glGetString(parts[i])))
-            part[i] = "unknown";
+            return;
     if (strncmp(part[2], "1.3", 3) >= 0)
         glGetIntegerv(SAMPLES, &samples);
     nx_settings_text(file, sizeof file);

@@ -388,14 +388,14 @@ fn a_key_on_another_difficulty_cannot_open_the_way_to_a_caller() {
 }
 
 #[test]
-fn only_open_counts_and_only_a_death_counts_for_all_dead() {
+fn every_switch_counts_and_only_a_death_counts_for_all_dead() {
     let mut plan = called();
     plan["actors"][1] = json!({"kind":"switch_1","angle":270,"at":[-960,0,0],"sends":6});
     plan["actors"]
         .as_array_mut()
         .unwrap()
         .push(json!({"kind":"trigcounter","at":[0,0,0],"tag":6,"sends":7}));
-    assert!(problems(&plan).contains(&"enemy-unreached"));
+    assert!(!problems(&plan).contains(&"enemy-unreached"));
     plan["actors"][1]["set"] = json!({"exarg":"2"});
     assert!(!problems(&plan).contains(&"enemy-unreached"));
     plan["actors"][2]["kind"] = json!("toastcounter");

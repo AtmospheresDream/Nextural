@@ -197,7 +197,7 @@ Give a waiting enemy a caller on each difficulty where it appears. The check fol
 
 Leave `value` and `skill` out of `set` with either choice. On an ordinary enemy `"set": {"value": -9}` starts a corpse. Argument `exarg` 10 makes an ally and 50 a prisoner. A call removes a prisoner.
 
-For switches feeding a `trigcounter`, use `"set": {"exarg": 2}` on each switch to send open. A pane of `glass` sends when it breaks. The sliding doors `closedoor`, `fastdoor`, `keepdoor`, `usedoor`, `usedoorstay` and the three key doors can have `sends` too. They call when they open. On a double door only the first leaf sends. Remove `set.dtag` from an old door before adding `sends`. A gate of kind `destpathvator_trig` needs a caller of its own. To bring out an enemy with the gate, give them the same tag.
+A `trigcounter` counts every switch that sends to it, whatever its `exarg`. A pane of `glass` sends when it breaks. The sliding doors `closedoor`, `fastdoor`, `keepdoor`, `usedoor`, `usedoorstay` and the three key doors can have `sends` too. They call when they open. On a double door only the first leaf sends. Remove `set.dtag` from an old door before adding `sends`. A gate of kind `destpathvator_trig` needs a caller of its own. To bring out an enemy with the gate, give them the same tag.
 
 **Jump nodes.** Add `{"kind": "jumpnode", "at": [0, 128, -640], "lift": 96}` to `actors` for a landing on a ledge 128 high. The node is a cube 128 across. Quarry puts its centre 96 above the floor. A monster jumps from where it stands. For jumps both ways put a node at each end. Leave out `tag` and `sends`.
 

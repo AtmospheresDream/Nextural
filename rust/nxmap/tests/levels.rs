@@ -535,7 +535,7 @@ fn a_key_above_a_solid_ceiling_is_out_of_reach() {
     add(
         &mut plan,
         "actors",
-        json!({"kind":"trigcounter","at":[0,0,0],"tag":8,"sends":9}),
+        json!({"kind":"trigcounter","at":[0,0,0],"tag":8,"sends":9,"set":{"value":2}}),
     );
     let map = read_map(&build("map_key_above_counter", &plan)).unwrap();
     let found = check(&map);

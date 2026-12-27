@@ -116,7 +116,7 @@ impl Zone {
         }
         match self.kind.as_str() {
             "toastcounter" => signal.command == Command::Death,
-            "trigcounter" => matches!(signal.command, Command::Open | Command::Death),
+            "trigcounter" => true,
             "vator" => signal.command == Command::Toggle,
             _ => signal.command != Command::Close || self.waiting_enemy() && !self.hidden_enemy(),
         }
