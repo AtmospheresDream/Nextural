@@ -1,6 +1,6 @@
 local on = require("level")("slimeline")
 
-local TARGET = 15
+local TARGET = 25
 local WHITE, GREY, GOLD, GREEN, RED = 0xFFFFFFFF, 0xB8B8C8FF, 0xFFC45CFF, 0x7CFF6BFF, 0xFF6B5CFF
 
 local state = "off"
@@ -11,13 +11,14 @@ local note, note_color, note_left = "", WHITE, 0
 local record = false
 
 local function in_start(p: vector): boolean
-    return p.x < 0 and p.z > 0
+    return p.x < 0 and p.z > 0 and p.y < 600
 end
 
 local GATES = {
-    { name = "LEDGE", sound = "41", hit = function(p: vector) return p.z < -3392 end },
-    { name = "TOP", sound = "42", hit = function(p: vector) return p.y > 480 and (p.x > 736 or p.x > 64 and p.z > -3392) end },
-    { name = "FINISH", sound = "43", hit = function(p: vector) return p.z > -64 and p.x > 0 and p.y > 480 end },
+    { name = "LEDGE", sound = "41", hit = function(p: vector) return p.z < -4160 end },
+    { name = "TOP", sound = "42", hit = function(p: vector) return p.y > 620 and p.x > 200 end },
+    { name = "TURN", sound = "44", hit = function(p: vector) return p.z > -640 and p.x > 64 and p.y > 620 end },
+    { name = "FINISH", sound = "43", hit = function(p: vector) return p.z < -5120 and p.y > 1060 end },
 }
 
 local function format(t: number): string
@@ -47,7 +48,7 @@ local function pass(gate)
     record = not best or clock < best[#GATES]
     if record then
         best = splits
-        local saved, reason = store.set("best", splits)
+        local saved, reason = store.set("best_long", splits)
         if not saved then
             log.warn("Best time not saved", reason)
         end
@@ -56,14 +57,14 @@ end
 
 on("map_start", function()
     state = "off"
-    best = store.get("best") :: any
+    best = store.get("best_long") :: any
 end)
 
 on("load", function()
     state = "off"
-    local saved = store.get("best") :: any
+    local saved = store.get("best_long") :: any
     if best and (not saved or best[#GATES] < saved[#GATES]) then
-        store.set("best", best)
+        store.set("best_long", best)
     else
         best = saved
     end
@@ -86,6 +87,12 @@ on("tick", function(dt: number)
         local gate = GATES[#splits + 1]
         if gate.hit(p) then
             pass(gate)
+        else
+            for later = #splits + 2, #GATES do
+                if GATES[later].hit(p) then
+                    note, note_color, note_left = "MISSED " .. gate.name .. ", GO BACK", RED, 3
+                end
+            end
         end
     end
 end)

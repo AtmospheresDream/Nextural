@@ -1,8 +1,7 @@
 format = 1
 id = outposts
 title = Outposts
-version = 1.0.1
-saves_from = 1.0.0
+version = 1.1.0
 author = Atmosphere Studios
 description = Nine levels in three episodes, from a dark warehouse to a flooded gorge.
 script = scripts/main.luau
@@ -30,12 +29,15 @@ maps = falls drain gorge ending
 
 [map warehouse]
 title = Dead Stock
+sky = night
 
 [map skua]
 title = Skua Station
+sky = ice
 
 [map pit]
 title = Deadbolt
+sky = night
 
 [map slimeline]
 title = Split Second
@@ -44,6 +46,7 @@ bgm = zortch88
 
 [map silo]
 title = Two-Man Rule
+sky = night
 
 [map ward]
 title = Red Ward

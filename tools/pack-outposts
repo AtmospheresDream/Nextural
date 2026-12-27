@@ -38,8 +38,8 @@ while read -r sum file; do
 done < <(cd "$mod" && find . -type f -size +36c -exec sha256sum {} +)
 
 "$root/build/tools/nextural-check" "$mod"
-"$root/tools/mcp-call" --game "$game" --work "$out" -- check_mod '{"id":"outposts"}' > "$out/check.log" ||
-    { cat "$out/check.log" >&2; die 'the check found an error'; }
+"$root/tools/mcp-call" --game "$game" --work "$out" -- check_mod '{"id":"outposts"}' > "$out/check.log" &&
+    grep -Eq '"passed": *true' "$out/check.log" || { cat "$out/check.log" >&2; die 'the check found an error'; }
 
 version=$(<"$root/VERSION")
 zip=$root/build/nextural-$version-outposts.zip
