@@ -140,7 +140,9 @@ impl Sheet {
             if word(open) != "(" || kind(k) != Some(Kind::Name) {
                 continue;
             }
-            let first = inner(word(open + 1)).filter(|_| kind(open + 1) == Some(Kind::Text));
+            let alone = matches!(word(open + 2), "," | ")" | "");
+            let first =
+                inner(word(open + 1)).filter(|_| alone && kind(open + 1) == Some(Kind::Text));
             calls.push(Call {
                 on: on.clone(),
                 name: name.into(),

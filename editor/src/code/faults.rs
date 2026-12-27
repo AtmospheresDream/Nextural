@@ -37,8 +37,7 @@ const GLOBALS: &str = "world player game ui store assets log net on print requir
     ipairs pairs next select type typeof tonumber tostring rawequal rawget rawset rawlen \
     setmetatable getmetatable pcall xpcall unpack collectgarbage math string table utf8 bit32 \
     vector buffer coroutine";
-const SILENT: [&str; 3] = ["damage", "death", "input"];
-const DEAF: [&str; 3] = ["pickup", "zone_enter", "secret_found"];
+const DEAF: [&str; 4] = ["damage", "pickup", "zone_enter", "secret_found"];
 
 fn of_type(name: &str) -> Option<(&str, &'static str)> {
     let bare = name.strip_suffix('?').unwrap_or(name);
@@ -75,9 +74,10 @@ fn keys_of(name: &str) -> &'static [&'static str] {
             "when", "open", "start", "alive", "moved", "at", "name", "entity",
         ],
         "Entity" => &[
-            "kind", "pos", "ori", "hp", "alive", "id", "set_hp", "set_pos",
+            "kind", "pos", "ori", "vel", "hp", "alive", "awake", "id", "peer", "set_hp", "set_pos",
+            "hurt", "kill", "push",
         ],
-        "ui" => &["message", "text", "rect", "image"],
+        "ui" => &["message", "text", "rect", "image", "project"],
         "world" => &[
             "spawn",
             "find",
@@ -87,7 +87,7 @@ fn keys_of(name: &str) -> &'static [&'static str] {
             "map_name",
             "map_info",
         ],
-        "player" => &["get", "give"],
+        "player" => &["get", "give", "view", "set_down"],
         "game" => &["time", "skill", "build"],
         "store" => &["get", "set", "del"],
         "assets" => &["read_text"],
@@ -394,10 +394,14 @@ impl Reader<'_> {
                     "number", "string", "boolean", "vector", "nil", "true", "false",
                 ];
                 let plain = basic.contains(&got) || simple(got).is_some_and(|s| s == "a text");
-                if !plain || want == "string" && got == "number" {
+                let given = self.sheet.call_at(at.start, self.text).is_some();
+                let guessed = !given || got == "nil" && &self.text[at.clone()] != "nil";
+                if !plain || guessed || want == "string" && got == "number" {
                     return;
                 }
-                if let (Some(want), Some(got)) = (simple(want), simple(got)) {
+                if let (Some(want), Some(got)) = (simple(want), simple(got))
+                    && want != got
+                {
                     self.put(at, format!("This has to be {want}, not {got}."), true);
                 }
             }
@@ -446,7 +450,10 @@ impl Reader<'_> {
                     .split_once("operands of types ")
                     .and_then(|w| w.1.split_once(';'))
                     .and_then(|w| w.0.split_once(" and "));
-                let plain = plain.filter(|(a, b)| !a.contains('?') && !b.contains('?'));
+                let sure = |t: &str| !t.contains('?') && !t.starts_with("{ read ");
+                let sign = words.split('\'').nth(1).unwrap_or("");
+                let seen = self.has_sign(&at, sign);
+                let plain = plain.filter(|(a, b)| seen && sure(a) && sure(b));
                 if let Some((a, b)) = plain.and_then(|(a, b)| Some((simple(a)?, simple(b)?)))
                     && a != b
                     && ![a, b].contains(&"nothing (nil)")
@@ -456,6 +463,22 @@ impl Reader<'_> {
             }
             _ => {}
         }
+    }
+
+    fn has_sign(&self, at: &Range<usize>, sign: &str) -> bool {
+        let tokens = self.sheet.tokens.iter();
+        let here = tokens.filter(|t| at.contains(&t.from));
+        let mut deep = 0;
+        let mut found = false;
+        for word in here.map(|t| &self.text[t.range()]) {
+            match word {
+                "[" => return false,
+                "(" | "{" => deep += 1,
+                ")" | "}" => deep -= 1,
+                _ => found |= deep == 0 && word == sign,
+            }
+        }
+        found
     }
 
     fn is_made(&self, name: &str) -> bool {
@@ -560,9 +583,7 @@ impl Reader<'_> {
             };
             let at = call.first_at.start + 1..call.first_at.end - 1;
             match (call.on.as_str(), call.name.as_str()) {
-                ("on", "") | ("map", "on")
-                    if help::event(first).is_none() && !SILENT.contains(&first.as_str()) =>
-                {
+                ("on", "") | ("map", "on") if help::event(first).is_none() => {
                     let all = help::GROUPS[1].1.iter().map(|h| h.name.trim_matches('"'));
                     let more = did_you_mean(first, all.filter(|n| *n != "on"));
                     self.put(at, format!("There is no event \"{first}\".{more}"), true);
@@ -597,13 +618,6 @@ impl Reader<'_> {
     }
 
     fn event(&mut self, when: &super::sheet::When) {
-        if SILENT.contains(&when.what.as_str()) {
-            let words = format!(
-                "The game never tells about \"{}\", so this does not run.",
-                when.what
-            );
-            self.put(when.what_at.clone(), words, false);
-        }
         if !DEAF.contains(&when.what.as_str()) {
             return;
         }
@@ -734,8 +748,12 @@ mod tests {
                 "There is no event \"tik\". Did you mean tick?",
             ),
             (
-                "on(\"death\", function() end)",
-                "The game never tells about \"death\", so this does not run.",
+                "on(\"deth\", function() end)",
+                "There is no event \"deth\". Did you mean death?",
+            ),
+            (
+                "on(\"damage\", function() world.trigger(\"5\") end)",
+                "world.trigger does nothing inside \"damage\". Note that it happened and do it in the next \"tick\".",
             ),
             ("local a = 1.5x", "This number is not written right."),
             ("break", "break only works inside a loop."),
@@ -780,6 +798,33 @@ mod tests {
         ] {
             assert_eq!(one(text), words);
         }
+    }
+
+    #[test]
+    fn a_name_that_is_put_together_is_not_a_mistake() {
+        let at = "vector.create(0, 0, 0)";
+        let text = format!("local all = {{ \"sawbot\" }}\nworld.spawn(\"beast_\" .. all[1], {at})");
+        assert_eq!(look(&text), []);
+        let text = "local own = {}\nown.dead = true\non(\"tick\", function() own.dead = nil end)";
+        assert_eq!(look(text), []);
+        let text = "local function hit(hp: number)\n    if hp < 1 then return false end\n    return hp - 1\nend\nreturn hit";
+        assert_eq!(look(text), []);
+        assert_eq!(
+            one("world.spawn(\"beast_sawbot\", nil)"),
+            "This has to be a place, such as vector.create(0, 0, 0), not nothing (nil)."
+        );
+    }
+
+    #[test]
+    fn a_place_known_only_by_its_use_goes_with_a_place() {
+        let text = "local up = vector.create(0, 1, 0)\nlocal function over(at)\n    if at.y > 5 then return at + up end\n    return nil\nend\nreturn over\n";
+        assert_eq!(look(text), []);
+        let text = "local function wide(lines)\n    for i = 1, #lines do\n        local s: string = lines[i][1]\n        print(s, lines[i][2] / 2)\n    end\nend\nreturn wide\n";
+        assert_eq!(look(text), []);
+        assert_eq!(
+            one("local a = { 1 } + vector.create(0, 1, 0)"),
+            "a list and a place, such as vector.create(0, 0, 0) do not go together here."
+        );
     }
 
     #[test]
@@ -874,14 +919,18 @@ mod tests {
     #[test]
     fn the_scripts_we_ship_have_no_mistakes() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples");
-        for name in [
+        let recipes = std::fs::read_dir(root.join("recipes")).unwrap();
+        let recipes = recipes.map(|r| r.unwrap().path());
+        let ours = [
             "ember_station",
             "outposts",
             "horde_coop",
             "hello_world",
             "bottomless",
-        ] {
-            let folder = root.join(name).join("scripts");
+        ];
+        for folder in ours.iter().map(|n| root.join(n)).chain(recipes) {
+            let name = folder.display().to_string();
+            let folder = folder.join("scripts");
             let checker = Checker::new().unwrap();
             let mut files = vec![];
             for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {

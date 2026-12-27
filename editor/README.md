@@ -201,7 +201,7 @@ A few places where areas meet:
 
 `make test-editor` runs the checks of the code and the tests without a window. Anything that works on a plan, a text or numbers gets a test beside it. `doc/mod.rs` has a bench with a mod in a temporary folder.
 
-`make test-editor-window` uses the real window on a display of its own. Each file `editor/tests/NAME.txt` is one run, with the steps from [drive.md](../docs/editor/drive.md). Names that start with `map-` get a real mod in the folder `rooms`, a copy of the example Two Rooms. The others run with `--sample`. A file `NAME.sh` is started with the path of the program, for tests that need two programs or a crash. All of them run at the same time, each with its own home folder.
+`make test-editor-window` uses the real window on a display of its own. Each file `editor/tests/<name>.txt` is one run, with the steps from [drive.md](../docs/editor/drive.md). Names that start with `map-` get a real mod in the folder `rooms`, a copy of the example Two Rooms. The others run with `--sample`. A file `NAME.sh` is started with the path of the program, for tests that need two programs or a crash. All of them run at the same time, each with its own home folder.
 
 ```
 size 1920 1080

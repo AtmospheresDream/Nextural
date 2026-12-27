@@ -89,6 +89,21 @@ pub const GROUPS: [(&str, &[Help]); 10] = [
                 "Something new appeared. The things that are there from the start do not count.",
             ),
             help(
+                "\"damage\"",
+                "(ent, info)",
+                "Something is about to be hit. info has amount, source and kind. Return another number to change the hit, or false to cancel it.",
+            ),
+            help(
+                "\"death\"",
+                "(ent, killer)",
+                "A monster or the player died. killer is nil when nobody knows who did it.",
+            ),
+            help(
+                "\"input\"",
+                "(action, down)",
+                "The player pressed a control, or let go of it. The action is its name in the game, such as \"use\" or \"jump\", whichever key it is.",
+            ),
+            help(
                 "\"pickup\"",
                 "(player, item)",
                 "The player touches something to take. Return false and he does not get it.",
@@ -148,8 +163,8 @@ pub const GROUPS: [(&str, &[Help]); 10] = [
             ),
             help(
                 "world.raycast",
-                "(from, to)",
-                "Looks along a line. Gives true if something is in the way, then where, then what.",
+                "(from, to, ignore)",
+                "Looks along a line. Gives true if something is in the way, then where, then what, nil for a wall. It looks past the thing to ignore.",
             ),
             help(
                 "world.set_next_map",
@@ -177,6 +192,16 @@ pub const GROUPS: [(&str, &[Help]); 10] = [
                 "(kind)",
                 "Puts something to take at the feet of the player.",
             ),
+            help(
+                "player.view",
+                "()",
+                "Where the eye of the player is, and in which direction it looks. nil while a camera of the map has the view.",
+            ),
+            help(
+                "player.set_down",
+                "(down)",
+                "true shows the others in a game together that this player has fallen, false that he is up again.",
+            ),
         ],
     ),
     (
@@ -188,6 +213,36 @@ pub const GROUPS: [(&str, &[Help]); 10] = [
             help("ent.hp", "", "Its health. nil for things without health."),
             help("ent.alive", "", "false once it is dead or gone."),
             help("ent.id", "", "Its number in the running game."),
+            help(
+                "ent.vel",
+                "",
+                "How fast it moves, in units a second. nil where nobody knows.",
+            ),
+            help(
+                "ent.awake",
+                "",
+                "false as long as a monster has not noticed anybody. nil for everything that is no monster.",
+            ),
+            help(
+                "ent.peer",
+                "",
+                "In a game together the number of this player. nil for everything that is no player.",
+            ),
+            help(
+                "ent:hurt",
+                "(amount, source)",
+                "A hit, with armour and difficulty as always. In a game together only the host can do this.",
+            ),
+            help(
+                "ent:kill",
+                "(source)",
+                "Kills a monster or the player. In a game together only the host can do this.",
+            ),
+            help(
+                "ent:push",
+                "(speed)",
+                "Gives it a push, in units a second. Heavy things move less.",
+            ),
             help(
                 "ent:set_hp",
                 "(health)",
@@ -222,6 +277,11 @@ pub const GROUPS: [(&str, &[Help]); 10] = [
                 "ui.image",
                 "(file, x, y, w, h)",
                 "A PNG picture of the mod, only in ui_draw.",
+            ),
+            help(
+                "ui.project",
+                "(place)",
+                "Where a place of the map is on the screen, as x and y for ui.text. Only in ui_draw, nil behind the player.",
             ),
         ],
     ),
@@ -374,6 +434,6 @@ mod tests {
         assert_eq!(of("me.hp").unwrap().name, "ent.hp");
         assert_eq!(of("on").unwrap().name, "on");
         assert!(of("ui.hp").is_none() && of("open").is_none());
-        assert!(event("tick").is_some() && event("damage").is_none());
+        assert!(event("tick").is_some() && event("damage").is_some() && event("hit").is_none());
     }
 }
