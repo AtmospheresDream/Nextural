@@ -1,6 +1,8 @@
 use super::fights::PATIENCE;
+use super::outside::{self, Plot};
 use super::rooms;
-use super::space::{Area, Floor, Link, Rng, Role, Room, Spot, Way};
+use super::space::{Area, Floor, Link, Rng, Role, Roof, Room, Spot, Way};
+use super::theme::Theme;
 use serde_json::json;
 
 pub const GRID: i32 = 64;
@@ -76,7 +78,7 @@ fn wider(area: &Area, by: i32) -> Area {
     }
 }
 
-fn over(a: &Area, b: &Area) -> bool {
+pub fn over(a: &Area, b: &Area) -> bool {
     [0, 2]
         .iter()
         .all(|&i| a.min[i] < b.max[i] && b.min[i] < a.max[i])
@@ -307,6 +309,7 @@ struct Draft {
     cells: Vec<Cell>,
     joins: Vec<Join>,
     taken: Vec<Area>,
+    sinks: bool,
 }
 
 struct Wish {
@@ -341,7 +344,7 @@ fn wish(role: Role, number: u32, rng: &mut Rng) -> Wish {
     let small = size[0].min(size[2]);
     match role {
         Role::Fight | Role::Arena | Role::Boss => {
-            wish.sky = rng.chance(if role == Role::Fight { 30 } else { 40 }) && number > 0;
+            wish.sky = rng.chance(if role == Role::Fight { 42 } else { 40 }) && number > 0;
             match rng.below(10) {
                 0..=2 => wish.cut = Cut::Eight(snap(small / 4)),
                 3..=5 if role != Role::Boss => {
@@ -412,13 +415,13 @@ impl Draft {
         let level = gate == Gate::Shut;
         let style = match gate {
             Gate::Hidden => 0,
-            _ if a.role == Role::Start => 60 + rng.below(40),
+            _ if a.role == Role::Start => 63 + rng.below(37),
             _ if gate == Gate::Free => rng.below(100),
-            _ => 40 + rng.below(60),
+            _ => 43 + rng.below(57),
         };
         if gate == Gate::Hidden {
             width = 192;
-        } else if style < 18 {
+        } else if style < 25 {
             width = 256;
         }
         let side = a.opening(d1, width, rng)?;
@@ -435,6 +438,9 @@ impl Draft {
                 rise = *rng
                     .pick(&[-256, -192, -160, -128, -96, 96, 128, 160, 192, 256])
                     .unwrap_or(&96);
+                if self.sinks {
+                    rise = -rise.abs();
+                }
             }
             if rise == 0 {
                 WALL
@@ -443,16 +449,16 @@ impl Draft {
             }
         };
         match style {
-            0..=17 => at = d1.step(at, WALL),
-            18..=39 => {
+            0..=24 => at = d1.step(at, WALL),
+            25..=42 => {
                 let gap = climb(rng, 100);
                 at = d1.step(at, gap);
             }
-            40..=59 => {
+            43..=62 => {
                 let gap = climb(rng, 55);
                 at = d1.step(at, WALL + gap + rng.range(6, 14) * GRID);
             }
-            60..=79 => {
+            63..=80 => {
                 let gap = climb(rng, 45);
                 at = d1.step(at, WALL + width / 2 + rng.range(5, 9) * GRID);
                 points.push(at);
@@ -471,7 +477,7 @@ impl Draft {
         points.push(at);
         let route = Route::new(points, [d1, d2], width, rise)?;
         let floor = a.area.min[1] + rise;
-        if floor.abs() > 900 {
+        if floor.abs() > if self.sinks { 1600 } else { 600 } {
             return None;
         }
         let mut cell = Cell {
@@ -621,8 +627,82 @@ fn first(role: Role, number: u32, rng: &mut Rng) -> Cell {
     }
 }
 
-fn plain_floor(number: u32, rng: &mut Rng) -> Option<Draft> {
+fn hub_floor(number: u32, rng: &mut Rng) -> Option<Draft> {
     let mut draft = Draft::default();
+    draft.put(first(Role::Start, number, rng));
+    let arena = number > 1 && rng.chance(50);
+    let lock = if rng.chance(50) {
+        Gate::Key(rng.below(3) as u8)
+    } else {
+        Gate::Field
+    };
+    let next = |rng: &mut Rng| {
+        if rng.chance(45) {
+            Role::Quiet
+        } else {
+            Role::Fight
+        }
+    };
+    let mut hall = wish(Role::Arena, number, rng);
+    hall.role = Role::Fight;
+    hall.cut = if rng.chance(50) {
+        Cut::Eight(snap(hall.size[0].min(hall.size[2]) / 4))
+    } else {
+        Cut::Plain
+    };
+    let way = next(rng);
+    let steps = [
+        (0, wish(Role::Fight, number, rng), Gate::Free),
+        (1, hall, Gate::Free),
+        (2, wish(way, number, rng), Gate::Free),
+        (3, wish(Role::Key, number, rng), Gate::Free),
+        (2, wish(next(rng), number, rng), lock),
+    ];
+    for (from, wish, gate) in &steps {
+        if !draft.grow(*from, wish, *gate, rng) {
+            return None;
+        }
+    }
+    let mut last = 5;
+    for (role, gate) in [
+        if arena {
+            (Role::Arena, Gate::Shut)
+        } else {
+            (Role::Fight, Gate::Free)
+        },
+        (Role::Exit, if arena { Gate::Clear } else { Gate::Free }),
+    ] {
+        if !draft.grow(last, &wish(role, number, rng), gate, rng) {
+            return None;
+        }
+        last = draft.cells.len() - 1;
+    }
+    let long: i32 = draft.joins.iter().map(|j| j.route.long()).sum();
+    if !(10_500..=20_000).contains(&long) {
+        return None;
+    }
+    let mut before = vec![1, 2, 3, 4];
+    if rng.chance(60) {
+        let extra = wish(next(rng), number, rng);
+        if draft.grow(*rng.pick(&[2, 3, 4])?, &extra, Gate::Free, rng) {
+            before.push(draft.cells.len() - 1);
+        }
+    }
+    for chance in [100, 60] {
+        if rng.chance(chance) {
+            let ways = pairs(&draft, &before);
+            draft.close(&ways, rng);
+        }
+    }
+    hide(&mut draft, 1 + rng.below(2), number, rng);
+    Some(draft)
+}
+
+fn plain_floor(number: u32, sinks: bool, rng: &mut Rng) -> Option<Draft> {
+    let mut draft = Draft {
+        sinks,
+        ..Draft::default()
+    };
     draft.put(first(Role::Start, number, rng));
     let arena = number > 1 && rng.chance(60);
     let lock = if rng.chance(60) {
@@ -630,25 +710,35 @@ fn plain_floor(number: u32, rng: &mut Rng) -> Option<Draft> {
     } else {
         Gate::Field
     };
-    let steps = [
-        (Role::Fight, Gate::Free),
-        (
-            if rng.chance(60) {
-                Role::Quiet
+    let early = arena && rng.chance(40);
+    let second = if rng.chance(60) {
+        Role::Quiet
+    } else {
+        Role::Fight
+    };
+    let steps = if early {
+        [
+            (Role::Fight, Gate::Free),
+            (Role::Arena, Gate::Shut),
+            (Role::Quiet, Gate::Clear),
+            (Role::Fight, Gate::Free),
+            (Role::Fight, lock),
+            (Role::Exit, Gate::Free),
+        ]
+    } else {
+        [
+            (Role::Fight, Gate::Free),
+            (second, Gate::Free),
+            (Role::Fight, Gate::Free),
+            (if arena { Role::Quiet } else { Role::Fight }, lock),
+            if arena {
+                (Role::Arena, Gate::Shut)
             } else {
-                Role::Fight
+                (Role::Fight, Gate::Free)
             },
-            Gate::Free,
-        ),
-        (Role::Fight, Gate::Free),
-        (if arena { Role::Quiet } else { Role::Fight }, lock),
-        if arena {
-            (Role::Arena, Gate::Shut)
-        } else {
-            (Role::Fight, Gate::Free)
-        },
-        (Role::Exit, if arena { Gate::Clear } else { Gate::Free }),
-    ];
+            (Role::Exit, if arena { Gate::Clear } else { Gate::Free }),
+        ]
+    };
     let mut last = 0;
     for (role, gate) in steps {
         let wish = wish(role, number, rng);
@@ -661,14 +751,18 @@ fn plain_floor(number: u32, rng: &mut Rng) -> Option<Draft> {
         return None;
     }
     let key = draft.cells.len();
-    let off = if rng.chance(60) { 3 } else { 2 };
+    let free = if early { [3, 4] } else { [2, 3] };
+    let turn = usize::from(rng.chance(60));
     let guarded = wish(Role::Key, number, rng);
-    if !draft.grow(off, &guarded, Gate::Free, rng)
-        && !draft.grow(5 - off, &guarded, Gate::Free, rng)
+    if !draft.grow(free[turn], &guarded, Gate::Free, rng)
+        && !draft.grow(free[1 - turn], &guarded, Gate::Free, rng)
     {
         return None;
     }
-    let mut before = vec![1, 2, 3, key];
+    let mut before = vec![free[0], free[1], key];
+    if !early {
+        before.push(1);
+    }
     if rng.chance(70) {
         let role = if rng.chance(50) {
             Role::Quiet
@@ -676,7 +770,8 @@ fn plain_floor(number: u32, rng: &mut Rng) -> Option<Draft> {
             Role::Fight
         };
         let extra = wish(role, number, rng);
-        let from = *rng.pick(&[1, 2, key])?;
+        let from = *rng.pick(&free)?;
+        let from = if rng.chance(33) { key } else { from };
         if draft.grow(from, &extra, Gate::Free, rng) {
             before.push(draft.cells.len() - 1);
         }
@@ -700,7 +795,8 @@ fn boss_floor(number: u32, rng: &mut Rng) -> Option<Draft> {
         (Role::Fight, Gate::Free),
         (Role::Quiet, Gate::Free),
         (Role::Boss, Gate::Shut),
-        (Role::Exit, Gate::Clear),
+        (Role::Quiet, Gate::Clear),
+        (Role::Exit, Gate::Free),
     ] {
         let wish = wish(role, number, rng);
         if !draft.grow(draft.cells.len() - 1, &wish, gate, rng) {
@@ -754,19 +850,55 @@ pub fn release(level: &mut Floor, gates: &[(i64, i64)]) {
     }
 }
 
-pub fn lay(level: &mut Floor, rng: &mut Rng) -> Result<(), String> {
+pub fn lay(level: &mut Floor, theme: &'static Theme, rng: &mut Rng) -> Result<(), String> {
     let number = level.number;
     let boss = number > 0 && number.is_multiple_of(5);
-    let draft = (0..PLANS)
+    let form = rng.below(100);
+    let mut draft = (0..PLANS)
         .find_map(|_| {
             if boss {
                 boss_floor(number, rng)
+            } else if form < 40 {
+                hub_floor(number, rng)
             } else {
-                plain_floor(number, rng)
+                plain_floor(number, form < 60, rng)
             }
         })
         .ok_or("layout: no arrangement of the rooms fits")?;
+    if theme.outdoors {
+        for cell in &mut draft.cells {
+            cell.sky |= match cell.role {
+                Role::Secret => false,
+                Role::Quiet => rng.chance(50),
+                _ => true,
+            };
+        }
+    }
+    if let Some(last) = draft.cells.iter().position(|c| c.role == Role::Boss) {
+        for cell in draft.cells.iter_mut().skip(last + 1) {
+            cell.sky = false;
+        }
+    }
     write(level, &draft, rng)
+}
+
+fn plots(draft: &Draft) -> (Vec<Plot>, Vec<Area>) {
+    let plots = draft.cells.iter().map(|c| Plot {
+        area: c.area,
+        role: c.role,
+        sky: c.sky,
+    });
+    let mut halls = Vec::new();
+    for join in &draft.joins {
+        let of = |i: usize| draft.cells.get(i).map_or(0, |c| c.area.min[1]);
+        let floors = [of(join.from), of(join.to)];
+        for mut part in join.route.cover() {
+            part.min[1] = floors[0].min(floors[1]);
+            part.max[1] = floors[0].max(floors[1]) + 480;
+            halls.push(part);
+        }
+    }
+    (plots.collect(), halls)
 }
 
 fn steps(draft: &Draft) -> Vec<u32> {
@@ -793,8 +925,15 @@ fn steps(draft: &Draft) -> Vec<u32> {
 
 fn write(level: &mut Floor, draft: &Draft, rng: &mut Rng) -> Result<(), String> {
     let steps = steps(draft);
+    let (plots, halls) = plots(draft);
+    let sky = outside::plan(&plots, &halls, rng);
     for (i, cell) in draft.cells.iter().enumerate() {
         let name = format!("r{i}");
+        let yard = sky.yards.iter().find(|y| y.room == i);
+        let mut cell = cell.clone();
+        if let Some(yard) = yard {
+            cell.area.max[1] = yard.area.min[1];
+        }
         let corners = cell.corners();
         let mut room = json!({"name": name});
         if cell.cut == Cut::Plain {
@@ -805,7 +944,7 @@ fn write(level: &mut Floor, draft: &Draft, rng: &mut Rng) -> Result<(), String> 
             room["bottom"] = json!(cell.area.min[1]);
             room["top"] = json!(cell.area.max[1]);
         }
-        if cell.sky {
+        if cell.sky && yard.is_none() {
             room["sky"] = json!(((cell.area.max[1] - cell.area.min[1]) * 5 / 8).max(448));
         }
         level.add("rooms", room);
@@ -815,6 +954,7 @@ fn write(level: &mut Floor, draft: &Draft, rng: &mut Rng) -> Result<(), String> 
             role: cell.role,
             step: steps.get(i).copied().unwrap_or(0),
             open_sky: cell.sky,
+            yard: yard.is_some(),
             kind: "",
             solid: if cell.cut == Cut::Plain {
                 Vec::new()
@@ -824,6 +964,29 @@ fn write(level: &mut Floor, draft: &Draft, rng: &mut Rng) -> Result<(), String> 
             corners,
             keep: Vec::new(),
             stands: Vec::new(),
+        });
+    }
+    for (n, yard) in sky.yards.iter().enumerate() {
+        let (min, max) = (yard.area.min, yard.area.max);
+        level.add(
+            "rooms",
+            json!({"name": format!("roof{n}"), "min": min, "max": max, "sky": 0}),
+        );
+        level.roofs.push(Roof {
+            room: Some(yard.room),
+            area: yard.area,
+            reached: yard.joined,
+        });
+    }
+    for (n, walk) in sky.walks.iter().enumerate() {
+        level.add(
+            "rooms",
+            json!({"name": format!("walk{n}"), "min": walk.min, "max": walk.max, "sky": 96}),
+        );
+        level.roofs.push(Roof {
+            room: None,
+            area: *walk,
+            reached: true,
         });
     }
     let shut = level.tag();
@@ -836,13 +999,14 @@ fn write(level: &mut Floor, draft: &Draft, rng: &mut Rng) -> Result<(), String> 
     ends(level, draft)?;
     windows(level, draft);
     goals(level, draft, [shut, free, field], rng)?;
+    outside::climbs(level, rng);
     for i in 0..level.rooms.len() {
         rooms::furnish(level, i, rng);
     }
     Ok(())
 }
 
-fn inside(corners: &[Flat], x: i32, z: i32) -> bool {
+pub fn inside(corners: &[Flat], x: i32, z: i32) -> bool {
     let mut crossed = false;
     for (i, a) in corners.iter().enumerate() {
         let Some(b) = corners.get((i + 1) % corners.len().max(1)) else {
@@ -1007,14 +1171,17 @@ fn connect(
     }
     if join.gate == Gate::Hidden {
         let along = route.dirs[0].axis * 2;
-        let mut panel = flat_box(p, route.dirs[0].step(p, 16), floors[0], floors[0] + 192);
+        let mut panel = flat_box(p, route.dirs[0].step(p, 4), floors[0], floors[0] + 192);
         panel.min[2 - along] -= 96;
         panel.max[2 - along] += 96;
         let texture = format!("@{}", names[0]);
+        panel.min[1] += 4;
+        let (min, max) = (panel.min.map(|v| v - 1), panel.max.map(|v| v + 1));
         level.add(
-            "movers",
-            json!({"kind": "fakemover", "min": panel.min, "max": panel.max, "texture": texture}),
+            "blocks",
+            json!({"min": panel.min, "max": panel.max, "texture": texture}),
         );
+        level.add("surfaces", json!({"min": min, "max": max, "spec": "nocol"}));
         if let Some(room) = level.rooms.get(join.to) {
             let (min, max) = (room.area.min, room.area.max);
             level.add(

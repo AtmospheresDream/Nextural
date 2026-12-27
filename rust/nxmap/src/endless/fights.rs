@@ -96,6 +96,7 @@ const SIDE_EACH: i64 = 420;
 const MOUTH: i32 = 640;
 const DEEPEST: u32 = 5000;
 pub const PATIENCE: [i32; 2] = [2 * 60 * 60, 5 * 60 * 60];
+const HELP: i32 = 30 * 60;
 const WASTED: i64 = 100;
 const FRESH: i64 = 107;
 
@@ -211,13 +212,12 @@ fn budget(floor: u32) -> i64 {
     420 + 150 * i64::from(floor.min(DEEPEST))
 }
 
-fn weight(role: Role, floor: u32) -> i64 {
+fn weight(role: Role) -> i64 {
     match role {
         Role::Fight => 100,
         Role::Key => 120,
         Role::Arena => 220,
         Role::Boss => 60,
-        Role::Exit if floor > 3 => 40,
         _ => 0,
     }
 }
@@ -582,15 +582,15 @@ fn numbers(value: &Value) -> Option<Spot> {
     Some([one(0)?, one(1)?, one(2)?])
 }
 
-struct Wall {
-    axis: usize,
-    at: i32,
-    high: bool,
-    from: i32,
-    to: i32,
+pub struct Wall {
+    pub axis: usize,
+    pub at: i32,
+    pub high: bool,
+    pub from: i32,
+    pub to: i32,
 }
 
-fn walls(level: &Floor, index: usize) -> Vec<Wall> {
+pub fn walls(level: &Floor, index: usize) -> Vec<Wall> {
     let mut out = Vec::new();
     let (Some(room), Some(Value::Array(rooms))) = (level.rooms.get(index), level.plan.get("rooms"))
     else {
@@ -649,7 +649,7 @@ fn walls(level: &Floor, index: usize) -> Vec<Wall> {
     out
 }
 
-fn spaces(level: &Floor) -> Vec<Area> {
+pub fn spaces(level: &Floor) -> Vec<Area> {
     let mut out: Vec<Area> = level.rooms.iter().map(|r| r.area).collect();
     out.extend(
         level
@@ -703,20 +703,28 @@ fn spaces(level: &Floor) -> Vec<Area> {
     for link in &level.links {
         let half = link.width / 2 + 32;
         let [a, b] = link.mouths;
-        out.push(Area {
-            min: [
-                a[0].min(b[0]) - half,
-                a[1].min(b[1]) - 32,
-                a[2].min(b[2]) - half,
-            ],
-            max: [
-                a[0].max(b[0]) + half,
-                a[1].max(b[1]) + link.height + 32,
-                a[2].max(b[2]) + half,
-            ],
-        });
+        let pairs = match (link.halls.first(), link.halls.last()) {
+            (Some(first), Some(last)) => vec![(a, nearest(first, a)), (nearest(last, b), b)],
+            _ => vec![(a, b)],
+        };
+        for (a, b) in pairs {
+            let along = usize::from((a[2] - b[2]).abs() > (a[0] - b[0]).abs()) * 2;
+            let mut way = Area {
+                min: [0, 1, 2].map(|i| a[i].min(b[i])),
+                max: [0, 1, 2].map(|i| a[i].max(b[i])),
+            };
+            way.min[2 - along] -= half;
+            way.max[2 - along] += half;
+            way.min[1] -= 32;
+            way.max[1] += link.height + 96;
+            out.push(way);
+        }
     }
     out
+}
+
+fn nearest(area: &Area, to: Spot) -> Spot {
+    [0, 1, 2].map(|i| to[i].clamp(area.min[i], area.max[i]))
 }
 
 fn skin_of(level: &Floor, room: &str) -> String {
@@ -746,7 +754,7 @@ pub fn reserve(level: &mut Floor, rng: &mut Rng) -> Vec<Cell> {
     for index in 0..level.rooms.len() {
         let count = match level.rooms[index].role {
             Role::Arena => 6,
-            Role::Key => 4,
+            Role::Key | Role::Boss => 4,
             Role::Fight if level.number >= 2 && rng.chance(45) => 4,
             _ => continue,
         };
@@ -930,7 +938,54 @@ fn lever_of(level: &Floor, index: usize) -> Option<i64> {
         .as_i64()
 }
 
-fn wake(level: &mut Floor, index: usize, tag: i64) -> bool {
+fn bait(level: &mut Floor, index: usize, tag: i64, rng: &mut Rng) -> bool {
+    let doors = mouths(level, index);
+    let floor = level.number;
+    let Some(room) = level.rooms.get_mut(index) else {
+        return false;
+    };
+    let middle = center(&room.area);
+    let mut spots = room.spots(192, 160);
+    spots.retain(|s| doors.iter().all(|d| apart(*s, *d) > square(512)));
+    spots.sort_by_key(|s| (apart(*s, middle), *s));
+    let Some(&at) = spots.first() else {
+        return false;
+    };
+    room.take(Area::around(at, 192, 160));
+    let foot = Area::around(at, 128, 24);
+    let kind = match rng.below(3) {
+        0 if floor >= 6 => "armor_high",
+        0 | 1 => "armor_med",
+        _ => "item_healthkit",
+    };
+    level.add("blocks", json!({"min": foot.min, "max": foot.max}));
+    level.add(
+        "actors",
+        json!({"kind": kind, "at": [at[0], at[1] + 24, at[2]], "sends": tag}),
+    );
+    true
+}
+
+fn wake(level: &mut Floor, index: usize, tag: i64, rng: &mut Rng) -> bool {
+    let role = level.rooms.get(index).map(|r| r.role);
+    if role == Some(Role::Fight) && rng.chance(35) && bait(level, index, tag, rng) {
+        return true;
+    }
+    if role == Some(Role::Boss)
+        && let Some(out) = switch_out(level, index)
+        && let Some((entered, _)) = super::layout::gates(level)
+            .into_iter()
+            .find(|g| g.1 == i64::from(out))
+    {
+        logic(
+            level,
+            index,
+            "timed_trig",
+            2,
+            json!({"tag": entered, "sends": tag, "set": {"value": HELP}}),
+        );
+        return true;
+    }
     if let Some(key) = key_of(level, index)
         && let Some(Value::Array(actors)) = level.plan.get_mut("actors")
         && let Some(fields) = actors.get_mut(key).and_then(Value::as_object_mut)
@@ -1031,7 +1086,7 @@ pub fn fill(level: &mut Floor, cells: &[Cell], rng: &mut Rng) -> Result<(), Stri
     order.sort_by_key(|&i| (level.rooms[i].step, i));
     let fighting = order
         .iter()
-        .filter(|&&i| weight(level.rooms[i].role, floor) > 0)
+        .filter(|&&i| weight(level.rooms[i].role) > 0)
         .count();
     let mut scene = Scene {
         masks: Masks([0; 6]),
@@ -1043,9 +1098,10 @@ pub fn fill(level: &mut Floor, cells: &[Cell], rng: &mut Rng) -> Result<(), Stri
     let mut needs = Vec::new();
     let mut last = None;
     let mut met = Vec::new();
+    let mut feud = false;
     for index in order {
         let role = level.rooms[index].role;
-        let share = weight(role, floor);
+        let share = weight(role);
         if share == 0 {
             continue;
         }
@@ -1091,7 +1147,7 @@ pub fn fill(level: &mut Floor, cells: &[Cell], rng: &mut Rng) -> Result<(), Stri
         let ambush = cells.iter().any(|c| c.room == index);
         let mut hidden = Vec::new();
         let mut wave = None;
-        if ambush && role != Role::Boss && beasts.iter().all(|b| b.side() <= 128) {
+        if ambush && beasts.iter().all(|b| b.side() <= 128) {
             let behind = if role == Role::Arena {
                 beasts.len() / 2
             } else {
@@ -1121,7 +1177,7 @@ pub fn fill(level: &mut Floor, cells: &[Cell], rng: &mut Rng) -> Result<(), Stri
                         rng,
                     );
                     if group.actors.is_empty() {
-                        wake(level, index, tag);
+                        wake(level, index, tag, rng);
                     } else {
                         logic(
                             level,
@@ -1143,12 +1199,13 @@ pub fn fill(level: &mut Floor, cells: &[Cell], rng: &mut Rng) -> Result<(), Stri
                         &mut group,
                         rng,
                     );
-                    wake(level, index, tag);
+                    wake(level, index, tag, rng);
                 }
             }
             let (kinds, cells): (Vec<&'static Beast>, Vec<Closet>) = hidden.into_iter().unzip();
+            let counted = count_tag.filter(|_| role != Role::Boss);
             cast(
-                level, index, &kinds, count_tag, &cells, &mut scene, &mut group, rng,
+                level, index, &kinds, counted, &cells, &mut scene, &mut group, rng,
             );
         } else {
             cast(
@@ -1157,6 +1214,32 @@ pub fn fill(level: &mut Floor, cells: &[Cell], rng: &mut Rng) -> Result<(), Stri
                 &beasts,
                 count_tag,
                 &[],
+                &mut scene,
+                &mut group,
+                rng,
+            );
+        }
+        for leap in level.leaps.clone().iter().filter(|l| l.room == index) {
+            let want = budget(floor) / 3;
+            let Some(beast) = BEASTS
+                .iter()
+                .filter(|b| b.from <= floor && b.hit < 60 && !met.contains(&b.kind))
+                .filter(|b| matches!(b.style, Style::Close | Style::Leap))
+                .min_by_key(|b| (b.strength() - want).abs())
+            else {
+                continue;
+            };
+            met.push(beast.kind);
+            let closet = [Closet {
+                inside: leap.at,
+                angle: leap.angle,
+            }];
+            cast(
+                level,
+                index,
+                &[beast],
+                None,
+                &closet,
                 &mut scene,
                 &mut group,
                 rng,
@@ -1189,6 +1272,12 @@ pub fn fill(level: &mut Floor, cells: &[Cell], rng: &mut Rng) -> Result<(), Stri
                 );
             }
         }
+        if role == Role::Fight && !fresh && !feud && group.actors.len() >= 4 && rng.chance(15) {
+            feud = true;
+            for actor in &mut group.actors {
+                actor["set"] = json!({"exarg": 20});
+            }
+        }
         for actor in group.actors {
             level.add("actors", actor);
         }
@@ -1205,7 +1294,7 @@ pub fn fill(level: &mut Floor, cells: &[Cell], rng: &mut Rng) -> Result<(), Stri
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use super::super::{dress, layout, space::*, theme};
+    use super::super::{dress, events, halls, layout, space::*, theme};
     use super::*;
     use crate::map::read_files;
     use crate::plan::Plan;
@@ -1216,13 +1305,16 @@ mod tests {
     fn level(seed: u32, number: u32, attempt: u32) -> Result<Floor, String> {
         let mut rng = Rng::new(seed, number, attempt);
         let mut level = Floor::new(number);
-        layout::lay(&mut level, &mut rng)?;
-        let cells = reserve(&mut level, &mut rng);
         let theme = theme::of(seed, number);
+        layout::lay(&mut level, theme, &mut rng)?;
+        halls::walk(&mut level, theme, &mut rng);
+        let cells = reserve(&mut level, &mut rng);
+        events::nooks(&mut level, &mut rng);
         dress::furnish(&mut level, theme, &mut rng);
         let gates = layout::gates(&level);
         fill(&mut level, &cells, &mut rng)?;
         layout::release(&mut level, &gates);
+        events::stage(&mut level, theme, theme::mood(seed, number).0, &mut rng);
         dress::light(&mut level, theme, &mut rng);
         Ok(level)
     }
@@ -1604,7 +1696,8 @@ mod tests {
             )
             .unwrap();
         }
-        let things: Vec<(String, Spot)> = level.plan["actors"]
+        let plain = std::env::var("PLAIN").is_ok();
+        let things: Vec<(String, Spot, i64)> = level.plan["actors"]
             .as_array()
             .unwrap()
             .iter()
@@ -1612,9 +1705,26 @@ mod tests {
                 (
                     a["kind"].as_str().unwrap().to_owned(),
                     numbers(&a["at"]).unwrap(),
+                    a.get("angle").and_then(Value::as_i64).unwrap_or(0),
                 )
             })
             .collect();
+        let press = |out: &mut String, at: Spot, angle: i64| {
+            let wall = (angle as f64).to_radians();
+            let by = |v: f64, far: f64| (v * far) as i32;
+            let stand = [
+                at[0] - by(wall.sin(), 48.0),
+                at[1],
+                at[2] - by(wall.cos(), 48.0),
+            ];
+            let aim = [
+                at[0] + by(wall.sin(), 64.0),
+                at[1] + 128,
+                at[2] + by(wall.cos(), 64.0),
+            ];
+            writeln!(out, "go {} {} {}", stand[0], stand[1], stand[2]).unwrap();
+            writeln!(out, "use {} {} {}", aim[0], aim[1], aim[2]).unwrap();
+        };
         let mut here = level
             .rooms
             .iter()
@@ -1624,7 +1734,7 @@ mod tests {
         let go =
             |out: &mut String, at: Spot| writeln!(out, "go {} {} {}", at[0], at[1], at[2]).unwrap();
         let home = &level.rooms[here].area;
-        for (kind, at) in &things {
+        for (kind, at, _) in things.iter().filter(|_| !plain) {
             let lies = (0..3).all(|i| home.min[i] <= at[i] && at[i] <= home.max[i]);
             if lies
                 && ["gun_", "ammo_", "armor_"]
@@ -1652,11 +1762,12 @@ mod tests {
             let shut = matches!(level.rooms[here].role, Role::Arena | Role::Boss)
                 .then(|| switch_out(&level, here))
                 .flatten();
-            for last in [
+            let passes = [
                 &[Role::Arena, Role::Boss, Role::Exit][..],
                 &[Role::Exit],
                 &[],
-            ] {
+            ];
+            for (pass, last) in passes.into_iter().enumerate() {
                 if found.is_some() {
                     break;
                 }
@@ -1678,7 +1789,8 @@ mod tests {
                         } else {
                             continue;
                         };
-                        let wait = !seen.contains(&to) && last.contains(&level.rooms[to].role);
+                        let role = level.rooms[to].role;
+                        let wait = !seen.contains(&to) && !plain && last.contains(&role);
                         let through = reached[at] != here
                             || shut.is_none_or(|tag| link.way == Way::Switch(tag));
                         if reached.contains(&to) || wait || !through {
@@ -1688,7 +1800,9 @@ mod tests {
                         path.push((to, line));
                         reached.push(to);
                         trail.push(path);
-                        if !seen.contains(&to) {
+                        let early =
+                            plain && (pass == 0 && role != Role::Exit || role == Role::Secret);
+                        if !seen.contains(&to) && !early {
                             found = Some(trail.len() - 1);
                             break;
                         }
@@ -1709,10 +1823,11 @@ mod tests {
             writeln!(out, "clear 2200 1").unwrap();
             let mut left: Vec<Spot> = things
                 .iter()
-                .filter(|(k, at)| {
-                    ["gun_", "ammo_", "food_", "armor_", "item_"]
-                        .iter()
-                        .any(|p| k.starts_with(p))
+                .filter(|(k, at, _)| {
+                    !plain
+                        && ["gun_", "ammo_", "food_", "armor_", "item_"]
+                            .iter()
+                            .any(|p| k.starts_with(p))
                         && at[1] <= room.min[1] + 32
                         && (0..3).all(|i| room.min[i] <= at[i] && at[i] <= room.max[i])
                 })
@@ -1723,28 +1838,20 @@ mod tests {
                 now = left.swap_remove(i);
                 go(&mut out, now);
             }
-            for (kind, at) in &things {
-                if kind.starts_with("switch_")
-                    && (0..3).all(|i| room.min[i] <= at[i] && at[i] <= room.max[i])
-                {
+            for (kind, at, angle) in &things {
+                let lies = (0..3).all(|i| room.min[i] <= at[i] && at[i] <= room.max[i]);
+                if lies && kind.starts_with("switch_") {
+                    press(&mut out, *at, *angle);
+                }
+                if plain && lies && kind.ends_with("key") {
                     go(&mut out, *at);
-                    writeln!(out, "use {} {} {}", at[0], at[1] + 128, at[2]).unwrap();
                 }
             }
             writeln!(out, "clear 3000 1").unwrap();
         }
         let (exit, angle) = level.exit;
-        let wall = f64::from(angle).to_radians();
         for _ in 0..4 {
-            go(&mut out, exit);
-            writeln!(
-                out,
-                "use {} {} {}",
-                exit[0] + (wall.sin() * 64.0) as i32,
-                exit[1] + 128,
-                exit[2] + (wall.cos() * 64.0) as i32
-            )
-            .unwrap();
+            press(&mut out, exit, i64::from(angle));
         }
         let map = read_files(&files).unwrap();
         let mut routes = Routes::new(&map);

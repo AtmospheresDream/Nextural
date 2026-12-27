@@ -84,6 +84,7 @@ pub struct Room {
     pub role: Role,
     pub step: u32,
     pub open_sky: bool,
+    pub yard: bool,
     pub kind: &'static str,
     pub corners: Vec<[i32; 2]>,
     pub keep: Vec<Area>,
@@ -149,6 +150,36 @@ pub struct Link {
     pub halls: Vec<Area>,
 }
 
+#[derive(Clone, Debug)]
+pub struct Roof {
+    pub room: Option<usize>,
+    pub area: Area,
+    pub reached: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hide {
+    Roof,
+    Alcove,
+    Wall,
+}
+
+#[derive(Clone, Debug)]
+pub struct Nook {
+    pub at: Spot,
+    pub hide: Hide,
+    pub room: Option<usize>,
+    pub front: Spot,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Leap {
+    pub room: usize,
+    pub tag: i64,
+    pub at: Spot,
+    pub angle: i32,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Floor {
     pub number: u32,
@@ -158,6 +189,11 @@ pub struct Floor {
     pub exit: (Spot, i32),
     pub plan: Map<String, Value>,
     pub windows: Vec<Area>,
+    pub roofs: Vec<Roof>,
+    pub climbs: Vec<Area>,
+    pub nooks: Vec<Nook>,
+    pub leaps: Vec<Leap>,
+    pub marks: Vec<(usize, Spot)>,
     last_tag: i64,
 }
 

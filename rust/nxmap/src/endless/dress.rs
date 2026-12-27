@@ -1,5 +1,5 @@
 use super::space::{Area, Floor, Link, Rng, Role, Room, Spot, Way};
-use super::theme::{Lamp, Piece, SCALES, Theme};
+use super::theme::{Lamp, Mark, Outside, Piece, SCALES, Theme};
 use serde_json::{Map, Value, json};
 
 const BAY: i32 = 512;
@@ -18,20 +18,20 @@ const ADVERTS: [&str; 6] = [
     "zposter",
 ];
 
-#[derive(Clone, Copy)]
-struct Wall {
-    axis: usize,
-    base: i32,
-    inward: i32,
-    from: i32,
-    to: i32,
-    floor: i32,
-    top: i32,
-    open: bool,
+#[derive(Clone, Copy, Debug)]
+pub struct Wall {
+    pub axis: usize,
+    pub base: i32,
+    pub inward: i32,
+    pub from: i32,
+    pub to: i32,
+    pub floor: i32,
+    pub top: i32,
+    pub(super) open: bool,
 }
 
 impl Wall {
-    fn of(area: &Area, side: usize) -> Self {
+    pub fn of(area: &Area, side: usize) -> Self {
         let (across, axis) = if side < 2 { (0, 2) } else { (2, 0) };
         let low = side.is_multiple_of(2);
         Self {
@@ -50,7 +50,7 @@ impl Wall {
         }
     }
 
-    fn all(room: &Room) -> Vec<Self> {
+    pub fn all(room: &Room) -> Vec<Self> {
         let edge = |(i, a): (usize, &[i32; 2])| {
             let b = room.corners.get((i + 1) % room.corners.len().max(1))?;
             let axis = usize::from(a[0] == b[0]);
@@ -84,7 +84,7 @@ impl Wall {
         room.corners.iter().enumerate().filter_map(edge).collect()
     }
 
-    fn at(&self, along: i32, out: i32, up: i32) -> Spot {
+    pub fn at(&self, along: i32, out: i32, up: i32) -> Spot {
         let across = self.base + self.inward * out;
         if self.axis == 2 {
             [across, up, along]
@@ -93,7 +93,7 @@ impl Wall {
         }
     }
 
-    fn area(&self, along: [i32; 2], out: [i32; 2], up: [i32; 2]) -> Area {
+    pub fn area(&self, along: [i32; 2], out: [i32; 2], up: [i32; 2]) -> Area {
         let (a, b) = (
             self.at(along[0], out[0], up[0]),
             self.at(along[1], out[1], up[1]),
@@ -104,7 +104,7 @@ impl Wall {
         }
     }
 
-    fn angle(&self) -> i32 {
+    pub fn angle(&self) -> i32 {
         match (self.axis, self.inward) {
             (2, 1) => -90,
             (2, _) => 90,
@@ -113,16 +113,16 @@ impl Wall {
         }
     }
 
-    fn middle(&self) -> i32 {
+    pub fn middle(&self) -> i32 {
         (self.from + self.to) / 2
     }
 
-    fn long(&self) -> i32 {
+    pub fn long(&self) -> i32 {
         self.to - self.from
     }
 }
 
-fn grown(area: &Area, by: i32) -> Area {
+pub(super) fn grown(area: &Area, by: i32) -> Area {
     Area {
         min: [area.min[0] - by, area.min[1], area.min[2] - by],
         max: [area.max[0] + by, area.max[1], area.max[2] + by],
@@ -147,7 +147,7 @@ fn inside(corners: &[[i32; 2]], at: [i32; 2]) -> bool {
     crossed
 }
 
-fn bays(from: i32, to: i32, step: i32) -> Vec<i32> {
+pub(super) fn bays(from: i32, to: i32, step: i32) -> Vec<i32> {
     let count = ((to - from) / step.max(1)).max(1);
     (0..count)
         .map(|i| (from + to) / 2 + (2 * i - count + 1) * step / 2)
@@ -160,21 +160,21 @@ fn snapped(middle: i32, wide: i32) -> [i32; 2] {
     [from, from + wide]
 }
 
-struct Dresser<'a> {
-    level: &'a mut Floor,
-    theme: &'static Theme,
-    rng: &'a mut Rng,
+pub(super) struct Dresser<'a> {
+    pub(super) level: &'a mut Floor,
+    pub(super) theme: &'static Theme,
+    pub(super) rng: &'a mut Rng,
 }
 
 impl Dresser<'_> {
-    fn block(&mut self, area: &Area, skin: &str) {
+    pub(super) fn block(&mut self, area: &Area, skin: &str) {
         self.level.add(
             "blocks",
             json!({"min": area.min, "max": area.max, "texture": skin}),
         );
     }
 
-    fn patch(&mut self, area: &Area, side: &str, skin: &str) {
+    pub(super) fn patch(&mut self, area: &Area, side: &str, skin: &str) {
         let (min, max) = (area.min.map(|v| v - 2), area.max.map(|v| v + 2));
         self.level.add(
             "surfaces",
@@ -182,7 +182,7 @@ impl Dresser<'_> {
         );
     }
 
-    fn glow(&mut self, area: &Area, skin: &str) {
+    pub(super) fn glow(&mut self, area: &Area, skin: &str) {
         self.block(area, skin);
         let (min, max) = (area.min.map(|v| v - 2), area.max.map(|v| v + 2));
         self.level.add(
@@ -191,7 +191,15 @@ impl Dresser<'_> {
         );
     }
 
-    fn prop(&mut self, kind: &str, at: Spot, angle: i32, size: Spot, skin: &str, edge: &str) {
+    pub(super) fn prop(
+        &mut self,
+        kind: &str,
+        at: Spot,
+        angle: i32,
+        size: Spot,
+        skin: &str,
+        edge: &str,
+    ) {
         let angle = (angle + 180).rem_euclid(360) - 180;
         let mut part = json!({"kind": kind, "at": at, "angle": angle, "size": size});
         if let Some(part) = part.as_object_mut() {
@@ -204,14 +212,21 @@ impl Dresser<'_> {
         self.level.add("props", part);
     }
 
-    fn pillar(&mut self, at: Spot, radii: [i32; 2], height: i32, sides: i32, skin: &str) {
+    pub(super) fn pillar(
+        &mut self,
+        at: Spot,
+        radii: [i32; 2],
+        height: i32,
+        sides: i32,
+        skin: &str,
+    ) {
         self.level.add(
             "pillars",
             json!({"at": at, "radius": radii[0], "top": radii[1], "height": height, "sides": sides, "texture": skin}),
         );
     }
 
-    fn brazier(&mut self, at: Spot, angle: i32) {
+    pub(super) fn brazier(&mut self, at: Spot, angle: i32) {
         let theme = self.theme;
         let up = |by: i32| [at[0], at[1] + by, at[2]];
         self.pillar(at, [34, 26], 20, 8, theme.trim);
@@ -238,7 +253,7 @@ impl Dresser<'_> {
             let up = |by: i32| [at[0], at[1] + by, at[2]];
             let torch = theme.bays.contains(&Piece::Torch);
             if !self.claim(room, Area::around(at, 112, 288)) {
-                self.light(up(420), theme.lamp.color, 960, 1.0);
+                self.light(up(420), theme.lamp.color, 900, 2.0);
                 continue;
             }
             if torch {
@@ -258,7 +273,7 @@ impl Dresser<'_> {
         }
     }
 
-    fn riser(&mut self, wall: &Wall, along: i32, out: i32, radius: i32, from: i32) {
+    pub(super) fn riser(&mut self, wall: &Wall, along: i32, out: i32, radius: i32, from: i32) {
         let end = if wall.open { wall.top - 64 } else { wall.top };
         if end - from < 24 {
             return;
@@ -277,13 +292,16 @@ impl Dresser<'_> {
     }
 
     fn brim(&self, room: &Room) -> Option<i32> {
+        if room.yard {
+            return Some(room.area.max[1]);
+        }
         let mut parts = self.level.plan.get("rooms")?.as_array()?.iter();
         let own = parts.find(|r| r["name"] == room.name.as_str())?;
         let sky = own.get("sky")?.as_i64()?.clamp(0, 8192) as i32;
         Some((room.area.min[1] + sky).min(room.area.max[1]))
     }
 
-    fn actor(&mut self, kind: &str, at: Spot, angle: i32, lift: Option<i32>) {
+    pub(super) fn actor(&mut self, kind: &str, at: Spot, angle: i32, lift: Option<i32>) {
         let mut part = json!({"kind": kind, "at": at, "angle": angle});
         if let (Some(lift), Some(part)) = (lift, part.as_object_mut()) {
             part.insert("lift".to_owned(), json!(lift));
@@ -291,14 +309,14 @@ impl Dresser<'_> {
         self.level.add("actors", part);
     }
 
-    fn light(&mut self, at: Spot, color: [f64; 3], radius: i32, power: f64) {
+    pub(super) fn light(&mut self, at: Spot, color: [f64; 3], radius: i32, power: f64) {
         self.level.add(
             "lights",
             json!({"at": at, "color": color, "radius": radius, "power": power}),
         );
     }
 
-    fn lamp(&mut self, at: Spot, lamp: &Lamp, radius: i32, power: f64, size: i32) {
+    pub(super) fn lamp(&mut self, at: Spot, lamp: &Lamp, radius: i32, power: f64, size: i32) {
         self.level.add(
             "lights",
             json!({"at": at, "color": lamp.color, "radius": radius, "power": power, "size": size, "lamp": lamp.panel}),
@@ -337,9 +355,10 @@ impl Dresser<'_> {
             .collect()
     }
 
-    fn opening(&self, room: usize, link: &Link, mouth: Spot) -> i32 {
+    fn opening(&self, room: usize, link: &Link, mouth: Spot) -> [i32; 2] {
+        let usual = [link.width, link.height];
         let Some(own) = self.level.rooms.get(room) else {
-            return link.height;
+            return usual;
         };
         let lists =
             ["doors", "corridors"].map(|k| self.level.plan.get(k).and_then(Value::as_array));
@@ -350,9 +369,12 @@ impl Dresser<'_> {
                 .as_i64()
                 .is_some_and(|v| mouth.iter().any(|m| i64::from(*m) == v))
         })
-        .filter_map(|p| p["height"].as_i64())
-        .max()
-        .map_or(link.height, |h| h.clamp(0, 2048) as i32)
+        .filter_map(|p| {
+            let of = |key: &str| Some(p[key].as_i64()?.clamp(0, 2048) as i32);
+            Some([of("width")?, of("height")?])
+        })
+        .max_by_key(|s| s[1])
+        .unwrap_or(usual)
     }
 
     fn hull(&mut self, at: Spot, size: Spot, skin: &str) {
@@ -389,17 +411,29 @@ impl Dresser<'_> {
         if along - half < wall.from || along + half > wall.to {
             return false;
         }
-        self.claim(
-            room,
-            wall.area(
-                [along - half, along + half],
-                [0, size[2]],
-                [wall.floor, top],
-            ),
-        )
+        let place = wall.area(
+            [along - half, along + half],
+            [0, size[2]],
+            [wall.floor, top],
+        );
+        !self.squeezes(room, &place) && self.claim(room, place)
     }
 
-    fn frame(&mut self, wall: &Wall, along: [i32; 2], up: [i32; 2], skin: &str) {
+    fn squeezes(&self, room: usize, place: &Area) -> bool {
+        let Some(room) = self.level.rooms.get(room) else {
+            return false;
+        };
+        let near = grown(place, SLIM);
+        let open = |s: &&Area| {
+            let inside =
+                |a: usize| room.area.min[a] + SLIM < s.min[a] && s.max[a] < room.area.max[a] - SLIM;
+            inside(0) && inside(2)
+        };
+        let mut lone = room.solid.iter().filter(open);
+        lone.any(|s| s.meets(&near))
+    }
+
+    pub(super) fn frame(&mut self, wall: &Wall, along: [i32; 2], up: [i32; 2], skin: &str) {
         for (a, u) in [
             ([along[0] - 16, along[0]], [up[0] - 16, up[1] + 16]),
             ([along[1], along[1] + 16], [up[0] - 16, up[1] + 16]),
@@ -410,7 +444,7 @@ impl Dresser<'_> {
         }
     }
 
-    fn piece(&mut self, room: usize, wall: &Wall, along: i32, piece: Piece) -> bool {
+    pub(super) fn piece(&mut self, room: usize, wall: &Wall, along: i32, piece: Piece) -> bool {
         let theme = self.theme;
         let (floor, top, angle) = (wall.floor, wall.top, wall.angle());
         let tall = top - floor;
@@ -443,7 +477,7 @@ impl Dresser<'_> {
                     &wall.area([a - 32, a + 32], [12, 24], [low + 32, low + 160]),
                     theme.lamp.strip,
                 );
-                self.light(wall.at(a, 72, low + 96), theme.lamp.color, 640, 0.7);
+                self.light(wall.at(a, 72, low + 96), theme.lamp.color, 600, 1.9);
             }
             Piece::Pipes => {
                 if !self.stand(room, wall, along, [240, tall, 72]) {
@@ -552,7 +586,7 @@ impl Dresser<'_> {
                     &wall.area(a, [0, 14], [floor + 160, floor + 288]),
                     "tile222",
                 );
-                self.light(wall.at(along, 96, floor + 170), [0.4, 1.0, 0.9], 380, 0.6);
+                self.light(wall.at(along, 96, floor + 170), [0.4, 1.0, 0.9], 460, 1.4);
             }
             Piece::Shelf => {
                 if !self.stand(room, wall, along, [208, 224, 60]) {
@@ -628,7 +662,7 @@ impl Dresser<'_> {
                     ),
                     theme.lamp.strip,
                 );
-                self.light(wall.at(along, 150, floor + 150), theme.lamp.color, 360, 0.5);
+                self.light(wall.at(along, 150, floor + 150), theme.lamp.color, 420, 1.2);
             }
             Piece::Tank => {
                 if !self.stand(room, wall, along, [208, tall, 208]) {
@@ -656,7 +690,7 @@ impl Dresser<'_> {
                     "surfaces",
                     json!({"min": inner.min, "max": inner.max, "side": "wall", "texture": "slime", "scale": 128, "spec": "unlit"}),
                 );
-                self.light(wall.at(along, 200, floor + 130), [0.35, 1.0, 0.4], 440, 0.8);
+                self.light(wall.at(along, 200, floor + 130), [0.35, 1.0, 0.4], 520, 1.6);
             }
             Piece::Rack => {
                 let a = snapped(along, 256);
@@ -724,7 +758,7 @@ impl Dresser<'_> {
                         self.actor(kind, wall.at(along + off, 48, floor), angle, None);
                     }
                 }
-                self.light(wall.at(along, 160, floor + 150), [0.7, 0.85, 1.0], 420, 0.6);
+                self.light(wall.at(along, 160, floor + 150), [0.7, 0.85, 1.0], 480, 1.3);
             }
             Piece::Poster => return self.advert(room, wall, along),
             Piece::Plant => {
@@ -785,7 +819,7 @@ impl Dresser<'_> {
                     return false;
                 }
                 self.brazier(wall.at(along, 48, floor), angle);
-                self.light(wall.at(along, 80, floor + 210), theme.lamp.color, 820, 0.9);
+                self.light(wall.at(along, 80, floor + 210), theme.lamp.color, 800, 1.9);
             }
             Piece::Statue => {
                 if !self.stand(room, wall, along, [176, 320, 176]) {
@@ -842,6 +876,61 @@ impl Dresser<'_> {
                     360,
                     0.6,
                 );
+            }
+            Piece::Fire => {
+                if !self.stand(room, wall, along, [160, 256, 144]) {
+                    return false;
+                }
+                self.actor("firebarrel", wall.at(along, 72, floor), angle, None);
+                self.light(wall.at(along, 96, floor + 200), [1.0, 0.45, 0.12], 760, 1.2);
+            }
+            Piece::Cage => {
+                let (a, up) = (snapped(along, 256), [floor, floor + 256]);
+                let around = wall.area([a[0] - 24, a[1] + 24], [0, 32], [up[0], up[1] + 24]);
+                if a[0] < wall.from || a[1] > wall.to || !self.claim(room, around) {
+                    return false;
+                }
+                self.block(&wall.area(a, [0, 8], up), "wallmask");
+                for part in [
+                    wall.area([a[0] - 24, a[0]], [0, 28], [up[0], up[1] + 24]),
+                    wall.area([a[1], a[1] + 24], [0, 28], [up[0], up[1] + 24]),
+                    wall.area(a, [0, 28], [up[1], up[1] + 24]),
+                ] {
+                    self.block(&part, theme.trim);
+                }
+            }
+            Piece::Fan => {
+                let middle = floor + 288;
+                if middle + 200 > top
+                    || !self.claim(
+                        room,
+                        wall.area(
+                            [along - 176, along + 176],
+                            [0, 64],
+                            [middle - 176, middle + 176],
+                        ),
+                    )
+                {
+                    return false;
+                }
+                let sides = ([along - 144, along + 144], [middle - 144, middle + 144]);
+                self.block(&wall.area(sides.0, [0, 4], sides.1), "black");
+                self.frame(wall, sides.0, sides.1, theme.trim);
+                let blade = |a: [i32; 2], u: [i32; 2]| {
+                    let part = wall.area(
+                        [along + a[0], along + a[1]],
+                        [16, 28],
+                        [middle + u[0], middle + u[1]],
+                    );
+                    json!({"min": part.min, "max": part.max})
+                };
+                let axis = if wall.axis == 0 { [0, 0, 1] } else { [1, 0, 0] };
+                self.level.add(
+                    "movers",
+                    json!({"kind": "rotate", "axis": axis, "pivot": wall.at(along, 22, middle), "texture": theme.pipe, "set": {"speed": 3},
+                        "parts": {"blocks": [blade([-128, 128], [-22, 22]), blade([-22, 22], [22, 128]), blade([-22, 22], [-128, -22])]}}),
+                );
+                self.light(wall.at(along, 120, middle), theme.counter.color, 560, 1.7);
             }
             Piece::Rocks => {
                 if !self.stand(room, wall, along, [320, 280, 176]) {
@@ -1105,13 +1194,18 @@ impl Dresser<'_> {
             "sky".to_owned(),
             json!({"light": theme.sky_light, "sun": theme.sun, "angle": side - 180, "height": self.rng.range(42, 62)}),
         );
-        for room in &mut self.level.rooms {
-            let indoors =
-                room.role == Role::Secret || (room.role == Role::Quiet && self.rng.chance(50));
-            room.open_sky |= theme.outdoors && !indoors;
-        }
         let rooms = self.level.rooms.clone();
         for part in rows(&mut self.level.plan, "rooms") {
+            let name = part.get("name").and_then(Value::as_str).unwrap_or_default();
+            if name.starts_with("roof") || name.starts_with("walk") {
+                let (floor, wall) = if theme.outdoors {
+                    (theme.floor, theme.wall_alt)
+                } else {
+                    (theme.ceiling, theme.trim)
+                };
+                part.insert("floor".to_owned(), json!(floor));
+                part.insert("wall".to_owned(), json!(wall));
+            }
             let name = part.get("name").and_then(Value::as_str).unwrap_or_default();
             let Some(room) = rooms.iter().find(|r| r.name == name) else {
                 continue;
@@ -1123,7 +1217,7 @@ impl Dresser<'_> {
             if room.role == Role::Secret {
                 part.entry("floor").or_insert(json!(theme.floor_alt));
             }
-            if room.open_sky {
+            if room.open_sky && !room.yard {
                 part.entry("sky")
                     .or_insert(json!((tall * 4 / 5).max(448.min(tall - 32))));
             }
@@ -1136,6 +1230,14 @@ impl Dresser<'_> {
                     .is_some_and(|l| l.way == Way::Hidden)
             })
             .map(|n| format!("h{n}_"))
+            .collect();
+        let names = |l: &Link| [l.from, l.to].map(|i| format!("r{i}"));
+        let direct: Vec<[String; 2]> = self
+            .level
+            .links
+            .iter()
+            .filter(|l| l.way == Way::Hidden && l.halls.is_empty())
+            .map(names)
             .collect();
         let mut slanted = Vec::new();
         for (n, link) in self.level.links.iter().enumerate() {
@@ -1164,9 +1266,10 @@ impl Dresser<'_> {
                         .unwrap_or_default()
                         .to_owned()
                 });
-                if ends
-                    .iter()
-                    .any(|e| hidden.iter().any(|h| e.starts_with(h.as_str())))
+                if direct.contains(&ends)
+                    || ends
+                        .iter()
+                        .any(|e| hidden.iter().any(|h| e.starts_with(h.as_str())))
                 {
                     continue;
                 }
@@ -1197,6 +1300,14 @@ impl Dresser<'_> {
             }
         }
         self.covers(&rooms);
+        for part in rows(&mut self.level.plan, "hulls") {
+            let skin = if theme.outdoors {
+                theme.wall_alt
+            } else {
+                theme.trim
+            };
+            part.entry("texture").or_insert(json!(skin));
+        }
         for key in ["blocks", "stairs", "ramps", "walls", "pillars"] {
             for part in rows(&mut self.level.plan, key) {
                 if !part.contains_key("texture") {
@@ -1225,7 +1336,7 @@ impl Dresser<'_> {
                 part.insert("height".to_owned(), json!(brim));
             }
         }
-        let mut belts = Vec::new();
+        let (mut belts, mut stripes) = (Vec::new(), Vec::new());
         for part in rows(&mut self.level.plan, "blocks") {
             let (Some(min), Some(mut max)) = (spot(part.get("min")), spot(part.get("max"))) else {
                 continue;
@@ -1248,57 +1359,408 @@ impl Dresser<'_> {
                 json!(if other { theme.wall } else { theme.wall_alt }),
             );
             part.insert("floor".to_owned(), json!(theme.floor_alt));
-            for up in [[min[1], min[1] + 16], [max[1] - 28, max[1] - 8]] {
-                belts.push(Area {
-                    min: [min[0] - 6, up[0], min[2] - 6],
-                    max: [max[0] + 6, up[1], max[2] + 6],
-                });
+            let ring = |by: i32, up: [i32; 2]| Area {
+                min: [min[0] - by, up[0], min[2] - by],
+                max: [max[0] + by, up[1], max[2] + by],
+            };
+            belts.push(ring(6, [min[1], min[1] + 16]));
+            let top = [max[1] - 28, max[1] - 8];
+            if size[1] > HIGHEST {
+                belts.push(ring(6, top));
+            } else {
+                stripes.push(ring(2, top));
             }
+        }
+        for stripe in stripes {
+            self.level.add(
+                "surfaces",
+                json!({"min": stripe.min, "max": stripe.max, "side": "wall", "texture": theme.trim, "scale": 128}),
+            );
         }
         for belt in belts {
             self.block(&belt, theme.trim);
         }
     }
 
-    fn halls(&mut self) {
+    pub(super) fn rock(&mut self, at: Spot, size: Spot, skin: &str) {
+        let turn = self.rng.range(0, 1);
+        let mut points = Vec::new();
+        for (up, narrow) in [(1, 100), (size[1] * 3 / 5, 84), (size[1], 50)] {
+            for i in 0..6 {
+                let mut way = [
+                    [100, 0],
+                    [50, 87],
+                    [-50, 87],
+                    [-100, 0],
+                    [-50, -87],
+                    [50, -87],
+                ][i];
+                if turn == 1 {
+                    way.reverse();
+                }
+                let reach = narrow * self.rng.range(78, 108);
+                let [dx, dz] = [0, 1].map(|a| way[a] * size[a * 2] / 2 * reach / 1_000_000);
+                let lift = if up == size[1] {
+                    self.rng.range(-size[1] / 7, 0)
+                } else {
+                    0
+                };
+                points.push([at[0] + dx, at[1] + up + lift, at[2] + dz]);
+            }
+        }
+        self.level
+            .add("hulls", json!({"points": points, "texture": skin}));
+    }
+
+    pub(super) fn tower(&mut self, at: Spot, size: Spot, out: &Wall) {
         let theme = self.theme;
-        let links = self.level.links.clone();
-        let every: Vec<Area> = links.iter().flat_map(|l| l.halls.iter().copied()).collect();
-        for (n, link) in links
+        let area = Area {
+            min: [at[0] - size[0] / 2, at[1], at[2] - size[2] / 2],
+            max: [at[0] + size[0] / 2, at[1] + size[1], at[2] + size[2] / 2],
+        };
+        self.block(&area, theme.wall_alt);
+        let mut cap = grown(&area, 12);
+        (cap.min[1], cap.max[1]) = (area.max[1], area.max[1] + 36);
+        self.block(&cap, theme.trim);
+        let half = if out.axis == 0 { size[0] } else { size[2] } / 2;
+        let face = Wall {
+            base: if out.axis == 0 { at[2] } else { at[0] }
+                + out.inward * if out.axis == 0 { size[2] } else { size[0] } / 2,
+            ..*out
+        };
+        let middle = at[out.axis];
+        let mut up = area.min[1] + 160;
+        while up + 96 < area.max[1] {
+            let mut along = middle - half + 64;
+            while along + 128 <= middle + half - 32 {
+                if self.rng.chance(50) {
+                    let pane = face.area([along, along + 96], [0, 6], [up, up + 64]);
+                    let skin = if self.rng.chance(75) {
+                        theme.lamp.strip
+                    } else {
+                        theme.counter.strip
+                    };
+                    self.glow(&pane, skin);
+                }
+                along += 192;
+            }
+            up += 208;
+        }
+    }
+
+    pub(super) fn stack(&mut self, at: Spot, radius: i32, height: i32) {
+        let theme = self.theme;
+        let up = |by: i32| [at[0], at[1] + by, at[2]];
+        self.pillar(at, [radius, radius * 3 / 4], height, 10, theme.pipe);
+        for part in [0, 45, 92] {
+            let wide = radius - radius * part / 400 + 10;
+            self.pillar(up(height * part / 100), [wide; 2], 28, 10, theme.trim);
+        }
+        self.actor("smokegen", up(height - 40), 0, Some(height + 24));
+    }
+
+    pub(super) fn ruin(&mut self, at: Spot, radius: i32, height: i32) {
+        let theme = self.theme;
+        let up = |by: i32| [at[0], at[1] + by, at[2]];
+        self.pillar(at, [radius + 14, radius], height, 8, theme.wall_alt);
+        self.pillar(up(height), [radius + 26; 2], 40, 8, theme.trim);
+        for (x, z) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            if self.rng.chance(80) {
+                let tooth = [at[0] + x * radius, at[1] + height + 40, at[2] + z * radius];
+                self.block(&Area::around(tooth, 48, 72), theme.trim);
+            }
+        }
+        if self.rng.chance(60) {
+            let high = height + 40;
+            self.actor("torchfirebig", up(high), 0, Some(high + 40));
+        }
+    }
+
+    fn roofs(&mut self) {
+        let theme = self.theme;
+        let rocky = theme.outside == Outside::Rocks;
+        let climbs = self.level.climbs.clone();
+        let nooks = self.level.nooks.clone();
+        let roofs = self.level.roofs.clone();
+        let walks: Vec<Area> = roofs
             .iter()
-            .enumerate()
-            .filter(|(_, l)| l.way != Way::Hidden)
-        {
-            for (i, hall) in link.halls.iter().enumerate() {
-                let name = format!("h{n}_{i}");
-                for part in rows(&mut self.level.plan, "rooms")
-                    .filter(|r| r.get("name") == Some(&json!(name)))
-                {
-                    part.insert("wall".to_owned(), json!(theme.wall_alt));
-                    part.insert("floor".to_owned(), json!(theme.floor_alt));
+            .filter(|r| r.room.is_none())
+            .map(|r| grown(&r.area, 64))
+            .collect();
+        for roof in &roofs {
+            let Some(yard) = roof.room.and_then(|i| self.level.rooms.get(i)).cloned() else {
+                continue;
+            };
+            let high = roof.area.min[1];
+            let busy = |area: &Area| {
+                climbs.iter().any(|c| {
+                    let mut lip = grown(c, 176);
+                    lip.max[1] = high + 400;
+                    lip.meets(area)
+                }) || walks.iter().any(|w| w.meets(area))
+                    || nooks
+                        .iter()
+                        .any(|n| Area::around(n.at, 288, 300).meets(area))
+                    || roofs.iter().any(|r| {
+                        let other = r.room.and_then(|i| self.level.rooms.get(i));
+                        r.area.min[1] == high
+                            && other.is_some_and(|o| {
+                                o.name != yard.name && {
+                                    let mut pit = o.area;
+                                    pit.max[1] = high + 400;
+                                    pit.meets(area)
+                                }
+                            })
+                    })
+            };
+            let mut plan = Vec::new();
+            for side in 0..4 {
+                let edge = Wall::of(&roof.area, side);
+                let deep = (Wall::of(&yard.area, side).base - edge.base).abs();
+                if deep < 64 {
+                    continue;
                 }
-                let long = usize::from(hall.max[2] - hall.min[2] >= hall.max[0] - hall.min[0]) * 2;
-                let wall = Wall::of(hall, 2 - long);
-                let width = hall.max[2 - long] - hall.min[2 - long];
-                let others: Vec<&Area> = every.iter().filter(|o| *o != hall).collect();
-                for along in bays(wall.from + 64, wall.to - 64, 384) {
-                    let rib =
-                        |out: [i32; 2], up: [i32; 2]| wall.area([along - 20, along + 20], out, up);
-                    let whole = rib([0, width], [wall.floor, wall.top]);
-                    if others.iter().any(|o| grown(o, 48).meets(&whole)) {
-                        continue;
+                let mut along = edge.from + 160;
+                while deep >= 256 && along < edge.to - 160 {
+                    let wide = self.rng.range(5, 10) * 64;
+                    let thick = (deep - 160).min(self.rng.range(3, 5) * 64);
+                    let middle = along + wide / 2;
+                    let area = edge.area(
+                        [middle - wide / 2, middle + wide / 2],
+                        [0, thick],
+                        [high, high + 256],
+                    );
+                    if middle + wide / 2 <= edge.to && !busy(&area) && self.rng.chance(62) {
+                        plan.push((edge, middle, wide, thick, true));
                     }
-                    for part in [
-                        rib([0, 20], [wall.floor, wall.top]),
-                        rib([width - 20, width], [wall.floor, wall.top]),
-                        rib([20, width - 20], [wall.top - 36, wall.top]),
+                    along += wide + 64 * self.rng.range(1, 5);
+                }
+                let mut along = edge.from + 128;
+                while along < edge.to {
+                    let wide = self.rng.range(180, 340);
+                    let thick = deep.min(self.rng.range(120, 200));
+                    let area = edge.area(
+                        [along - wide / 2, along + wide / 2],
+                        [deep - thick, deep],
+                        [high, high + 128],
+                    );
+                    if !busy(&area) && self.rng.chance(if rocky { 78 } else { 40 }) {
+                        plan.push((edge, along, wide, thick, false));
+                    }
+                    along += wide + self.rng.range(0, 160);
+                }
+            }
+            for (edge, along, wide, thick, back) in plan {
+                let deep = (Wall::of(
+                    &yard.area,
+                    usize::from(edge.axis == 0) * 2 + usize::from(edge.inward < 0),
+                )
+                .base
+                    - edge.base)
+                    .abs();
+                if !back {
+                    let at = edge.at(along, deep - thick / 2 + 24, high);
+                    let tall = self.rng.range(70, if rocky { 260 } else { 120 });
+                    let size = if edge.axis == 0 {
+                        [wide, tall, thick]
+                    } else {
+                        [thick, tall, wide]
+                    };
+                    match theme.outside {
+                        Outside::Rocks => self.rock(at, size, theme.wall_alt),
+                        Outside::Ruins => self.rock(at, size, theme.wall),
+                        Outside::Works | Outside::Towers => {
+                            let area = edge.area(
+                                [along - wide / 2, along + wide / 2],
+                                [deep - 40, deep - 8],
+                                [high, high + 56],
+                            );
+                            self.block(&area, theme.trim);
+                        }
+                    }
+                    continue;
+                }
+                let at = edge.at(along, thick / 2 + 8, high);
+                let tall = self.rng.range(7, 18) * 64;
+                let size = if edge.axis == 0 {
+                    [wide, tall, thick]
+                } else {
+                    [thick, tall, wide]
+                };
+                match theme.outside {
+                    Outside::Rocks => self.rock(at, size, theme.wall),
+                    Outside::Towers => self.tower(at, size, &edge),
+                    Outside::Works if self.rng.chance(60) => {
+                        self.stack(at, (thick / 2).min(96), tall + 128);
+                    }
+                    Outside::Works => self.tower(at, size, &edge),
+                    Outside::Ruins => self.ruin(at, (thick / 2).min(120), tall * 3 / 4),
+                }
+            }
+            if theme.rain {
+                let mut min = yard.area.min;
+                min[1] += 8;
+                self.level.add(
+                    "triggers",
+                    json!({"kind": "rain", "min": min, "max": [yard.area.max[0], high + 600, yard.area.max[2]]}),
+                );
+            }
+        }
+    }
+
+    fn band(&mut self, at: Spot, radius: i32, height: i32, sides: i32, skin: &str) {
+        self.pillar(at, [radius; 2], height, sides, skin);
+        let inner = Area::around([at[0], at[1] + 2, at[2]], radius * 2 + 8, height - 4);
+        self.level.add(
+            "surfaces",
+            json!({"min": inner.min, "max": inner.max, "side": "wall", "texture": skin, "scale": 128, "spec": "unlit"}),
+        );
+    }
+
+    fn marks(&mut self) {
+        let theme = self.theme;
+        for (index, at) in self.level.marks.clone() {
+            let Some(room) = self.level.rooms.get(index).cloned() else {
+                continue;
+            };
+            let open = self.brim(&room).is_some();
+            let tall = room.area.max[1] - room.area.min[1];
+            let up = |by: i32| [at[0], at[1] + by, at[2]];
+            let (warm, cold) = (theme.lamp.color, theme.counter.color);
+            let mut around = Vec::new();
+            match theme.mark {
+                Mark::Pump => {
+                    let high = (tall - 224).clamp(256, 512);
+                    self.pillar(at, [196, 180], 32, 12, theme.trim);
+                    self.pillar(up(32), [148; 2], high - 32, 12, theme.pipe);
+                    for part in [96, high - 64] {
+                        self.pillar(up(part), [164; 2], 28, 12, theme.trim);
+                    }
+                    self.band(up(high / 2), 156, 48, 12, theme.counter.strip);
+                    self.pillar(up(high), [156, 72], 72, 12, theme.trim);
+                    if !open {
+                        self.pillar(up(high + 72), [48; 2], tall - high - 72, 8, theme.pipe);
+                    }
+                    around = vec![(cold, 1.6)];
+                }
+                Mark::Furnace => {
+                    self.pillar(at, [196, 176], 176, 8, theme.wall_alt);
+                    self.pillar(up(176), [188; 2], 24, 8, theme.trim);
+                    let pool = Area {
+                        min: [at[0] - 104, at[1] + 200, at[2] - 104],
+                        max: [at[0] + 104, at[1] + 206, at[2] + 104],
+                    };
+                    self.glow(&pool, "lava");
+                    if open {
+                        self.actor("torchfirebig", up(204), 0, Some(208));
+                    } else {
+                        let low = (tall - 176).max(400);
+                        self.pillar(up(low), [180, 80], tall - low, 8, theme.trim);
+                    }
+                    self.light(up(300), [1.0, 0.42, 0.1], 1500, 2.4);
+                }
+                Mark::Reactor => {
+                    self.pillar(at, [180, 160], 40, 12, theme.trim);
+                    self.band(up(40), 132, 24, 12, theme.counter.strip);
+                    self.pillar(up(64), [140; 2], 16, 12, theme.trim);
+                    self.actor("coil", up(80), 0, None);
+                    for (x, z) in [(1, 1), (-1, 1), (1, -1), (-1, -1)] {
+                        let foot = [at[0] + x * 136, at[1], at[2] + z * 136];
+                        let high = if open { 420 } else { tall };
+                        self.pillar(foot, [22; 2], high, 8, theme.pipe);
+                        self.band(
+                            [foot[0], at[1] + 176, foot[2]],
+                            28,
+                            40,
+                            8,
+                            theme.counter.strip,
+                        );
+                    }
+                    around = vec![(cold, 2.0)];
+                }
+                Mark::Heart => {
+                    for (x, z, side, high) in
+                        [(0, 0, 330, 300), (90, 60, 190, 170), (-80, -90, 210, 210)]
+                    {
+                        self.rock([at[0] + x, at[1], at[2] + z], [side, high, side], "tile133");
+                    }
+                    if !open {
+                        for (x, z) in [(40, -20), (-50, 40)] {
+                            let from = [at[0] + x, at[1] + 180, at[2] + z];
+                            self.pillar(from, [26, 40], tall - 180, 7, "tile132");
+                        }
+                    }
+                    around = vec![([1.0, 0.12, 0.2], 1.9)];
+                }
+                Mark::Arch => {
+                    for x in [-1, 1] {
+                        let foot = [at[0] + x * 130, at[1], at[2] + x * 24];
+                        self.rock(foot, [170, 430, 200], theme.wall_alt);
+                    }
+                    let mut points = Vec::new();
+                    for (x, low, high) in [
+                        (-196, 330, 400),
+                        (-70, 300, 500),
+                        (80, 310, 470),
+                        (196, 340, 410),
                     ] {
-                        self.block(&part, theme.trim);
+                        for z in [-70, 76] {
+                            points.push([at[0] + x, at[1] + low, at[2] + z]);
+                            points.push([at[0] + x * 9 / 10, at[1] + high, at[2] + z * 7 / 10]);
+                        }
                     }
+                    self.level.add(
+                        "hulls",
+                        json!({"points": points, "texture": theme.wall_alt}),
+                    );
+                    self.light(up(150), theme.ahead.color, 900, 1.2);
                 }
-                if !theme.outdoors {
-                    self.level.add("trims", json!({"room": name, "at": 0, "height": 24, "depth": 8, "texture": theme.trim}));
+                Mark::Mast => {
+                    let high = if open { tall + 420 } else { tall };
+                    self.pillar(at, [150, 130], 40, 8, theme.trim);
+                    self.pillar(up(40), [40, 28], high - 40, 8, theme.pipe);
+                    let side = Area::around(up(224), 256, 256);
+                    self.block(&side, "black");
+                    for (axis, sign, skin) in [
+                        (0, 1, "billboard1"),
+                        (0, -1, "billboard3"),
+                        (2, 1, "beachad"),
+                        (2, -1, "zposter"),
+                    ] {
+                        let mut face = side;
+                        if sign > 0 {
+                            (face.min[axis], face.max[axis]) = (side.max[axis], side.max[axis] + 6);
+                        } else {
+                            (face.min[axis], face.max[axis]) = (side.min[axis] - 6, side.min[axis]);
+                        }
+                        self.glow(&face, skin);
+                    }
+                    for lift in [208, 480] {
+                        self.block(&Area::around(up(lift), 280, 16), theme.trim);
+                    }
+                    if open {
+                        self.glow(&Area::around(up(high), 48, 48), "redlight");
+                    }
+                    around = vec![(cold, 1.3), (warm, 1.0)];
                 }
+                Mark::Idol => {
+                    self.pillar(at, [200, 188], 32, 8, theme.trim);
+                    self.pillar(up(32), [160, 144], 128, 8, theme.wall_alt);
+                    self.pillar(up(160), [168; 2], 24, 8, theme.trim);
+                    let turn = self.rng.range(0, 3) * 90 - 90;
+                    self.actor("statue", up(184), turn, Some(184));
+                    around = vec![(theme.ahead.color, 1.6), (cold, 1.4)];
+                }
+            }
+            for (n, (color, power)) in around.into_iter().enumerate() {
+                let by = if n == 0 { 236 } else { -236 };
+                self.light([at[0] + by, at[1] + 220, at[2] + by], color, 1100, power);
+                self.light(
+                    [at[0] - by, at[1] + 220, at[2] + by],
+                    color,
+                    1100,
+                    power * 0.7,
+                );
             }
         }
     }
@@ -1364,8 +1826,45 @@ impl Dresser<'_> {
         }
     }
 
+    fn lintels(&mut self, link: &Link) {
+        for (end, hall) in [(0, link.halls.first()), (1, link.halls.last())] {
+            let index = [link.from, link.to][end];
+            let mouth = link.mouths[end];
+            let Some(room) = self.level.rooms.get(index).cloned() else {
+                continue;
+            };
+            let [width, height] = self.opening(index, link, mouth);
+            let mut sides = Vec::new();
+            let near = |w: &Wall, far: i32| {
+                (mouth[2 - w.axis] - w.base).abs() <= far
+                    && w.from < mouth[w.axis]
+                    && mouth[w.axis] < w.to
+            };
+            if let Some(wall) = Wall::all(&room).into_iter().find(|w| near(w, 24)) {
+                sides.push((wall, self.brim(&room).unwrap_or(wall.top)));
+            }
+            if let Some(hall) = hall {
+                let mut walls: Vec<Wall> = (0..4).map(|s| Wall::of(hall, s)).collect();
+                walls.retain(|w| near(w, 640));
+                walls.sort_by_key(|w| (mouth[2 - w.axis] - w.base).abs());
+                sides.extend(walls.first().map(|w| (*w, w.top)));
+            }
+            for (wall, top) in sides {
+                let low = wall.floor + height + 32;
+                if low < top && top - low <= HEAD {
+                    let (along, half) = (mouth[wall.axis], width / 2 + 32);
+                    let ends = [(along - half).max(wall.from), (along + half).min(wall.to)];
+                    self.block(&wall.area(ends, [0, 20], [low, top]), self.theme.trim);
+                }
+            }
+        }
+    }
+
     fn doorways(&mut self) {
         let links = self.level.links.clone();
+        for link in links.iter().filter(|l| l.way != Way::Hidden) {
+            self.lintels(link);
+        }
         for link in links {
             let step = |r: usize| self.level.rooms.get(r).map_or(0, |r| r.step);
             if link.way == Way::Hidden || step(link.to) < step(link.from) {
@@ -1373,27 +1872,6 @@ impl Dresser<'_> {
             }
             let theme = self.theme;
             let here = link.mouths[0];
-            if !link.halls.is_empty() {
-                let roof = link.halls.first().map_or(256, |h| h.max[1] - h.min[1]);
-                let mut due = 200;
-                for pair in link.path.windows(2) {
-                    let [a, b] = pair else { continue };
-                    let run = (a[0] - b[0]).abs() + (a[2] - b[2]).abs();
-                    while run > 0 && due < run {
-                        let spot = [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * due / run);
-                        let lit = [spot[0], here[1] + roof - 48, spot[2]];
-                        if link
-                            .halls
-                            .iter()
-                            .any(|h| h.holds(&Area { min: lit, max: lit }))
-                        {
-                            self.lamp(lit, &theme.lamp, 760, 1.0, 64);
-                        }
-                        due += 480;
-                    }
-                    due -= run;
-                }
-            }
             let Some(room) = self.level.rooms.get(link.from).cloned() else {
                 continue;
             };
@@ -1407,10 +1885,10 @@ impl Dresser<'_> {
             let gap = if brim.is_some() { 32 } else { 48 };
             let (along, low) = (
                 here[wall.axis],
-                here[1] + self.opening(link.from, &link, here) + gap,
+                here[1] + self.opening(link.from, &link, here)[1] + gap,
             );
             let half = (link.width / 2 / 64 * 64).clamp(64, 128);
-            let strip = wall.area([along - half, along + half], [0, 20], [low, low + 64]);
+            let strip = wall.area([along - half, along + half], [0, 26], [low, low + 64]);
             let (skin, color) = match link.way {
                 Way::Key(color) => KEYS.get(usize::from(color)).copied().unwrap_or(KEYS[0]),
                 _ => (theme.ahead.strip, theme.ahead.color),
@@ -1421,8 +1899,140 @@ impl Dresser<'_> {
                     room.take(wall.area([along - half, along + half], [0, 72], [low, low + 64]));
                 }
             }
-            self.light(wall.at(along, 112, low - 24), color, 720, 1.0);
+            self.light(wall.at(along, 112, low - 24), color, 700, 1.7);
         }
+    }
+
+    fn glows(&mut self, index: usize, room: &Room) {
+        let theme = self.theme;
+        let mut places = Vec::new();
+        for wall in Wall::all(room) {
+            for along in [wall.from + 112, wall.to - 112, wall.middle()] {
+                places.push((wall, along));
+            }
+        }
+        self.rng.shuffle(&mut places);
+        let wide = (room.area.max[0] - room.area.min[0]).max(room.area.max[2] - room.area.min[2]);
+        let mut left = 1 + wide / 900;
+        for (wall, along) in places {
+            let a = (along + 32).div_euclid(64) * 64;
+            let strip = wall.area(
+                [a - 32, a + 32],
+                [0, 14],
+                [wall.floor + 24, wall.floor + 152],
+            );
+            if left == 0 || a - 48 < wall.from || a + 48 > wall.to || !self.claim(index, strip) {
+                continue;
+            }
+            if !theme.outdoors {
+                self.block(
+                    &wall.area(
+                        [a - 44, a + 44],
+                        [0, 10],
+                        [wall.floor + 12, wall.floor + 164],
+                    ),
+                    theme.trim,
+                );
+                self.glow(
+                    &wall.area(
+                        [a - 32, a + 32],
+                        [10, 16],
+                        [wall.floor + 24, wall.floor + 152],
+                    ),
+                    theme.counter.strip,
+                );
+            }
+            self.light(
+                wall.at(a, 88, wall.floor + 96),
+                theme.counter.color,
+                820,
+                2.3,
+            );
+            left -= 1;
+        }
+    }
+
+    fn shaft(&mut self, index: usize, room: &Room) -> bool {
+        let area = room.area;
+        let sides = [0, 2].map(|a| area.max[a] - area.min[a]);
+        if sides.iter().any(|s| *s < 768) {
+            return false;
+        }
+        let long = usize::from(sides[1] >= sides[0]);
+        let half = [128, 128 + 64 * self.rng.range(0, 3)];
+        for _ in 0..8 {
+            let at = [0, 2].map(|a| {
+                let by = (area.max[a] - area.min[a]) / 5;
+                (i32::midpoint(area.min[a], area.max[a]) + self.rng.range(-by, by)).div_euclid(64)
+                    * 64
+            });
+            let reach = if long == 1 {
+                [half[0], half[1]]
+            } else {
+                [half[1], half[0]]
+            };
+            let hole = Area {
+                min: [at[0] - reach[0], area.max[1], at[1] - reach[1]],
+                max: [at[0] + reach[0], area.max[1] + 192, at[1] + reach[1]],
+            };
+            let mut below = grown(&hole, 48);
+            (below.min[1], below.max[1]) = (area.max[1] - 64, area.max[1]);
+            let mut around = grown(&hole, 64);
+            (around.min[1], around.max[1]) = (area.max[1] + 1, area.max[1] + 256);
+            let busy = self.spaces().iter().any(|s| s.meets(&around));
+            let inner = [
+                [below.min[0], below.min[2]],
+                [below.max[0], below.min[2]],
+                [below.max[0], below.max[2]],
+                [below.min[0], below.max[2]],
+            ];
+            let within = room.corners.is_empty() || inner.iter().all(|c| inside(&room.corners, *c));
+            if busy || !within || !self.free(index, &below) {
+                continue;
+            }
+            let name = format!("shaft{index}");
+            self.level.add(
+                "rooms",
+                json!({"name": name, "min": hole.min, "max": hole.max, "sky": 96, "wall": self.theme.trim}),
+            );
+            for (a, b) in [(0, 2), (2, 0)] {
+                for side in [hole.min[a], hole.max[a]] {
+                    let mut bar = Area {
+                        min: [0, area.max[1] - 24, 0],
+                        max: [0, area.max[1], 0],
+                    };
+                    (bar.min[a], bar.max[a]) = if side == hole.min[a] {
+                        (side - 24, side)
+                    } else {
+                        (side, side + 24)
+                    };
+                    (bar.min[b], bar.max[b]) = (hole.min[b] - 24, hole.max[b] + 24);
+                    if a == 2 {
+                        (bar.min[b], bar.max[b]) = (hole.min[b], hole.max[b]);
+                    }
+                    self.block(&bar, self.theme.trim);
+                }
+            }
+            if let Some(room) = self.level.rooms.get_mut(index) {
+                room.take(below);
+            }
+            return true;
+        }
+        false
+    }
+
+    fn spaces(&mut self) -> Vec<Area> {
+        let mut out: Vec<Area> = self.level.rooms.iter().map(|r| r.area).collect();
+        out.extend(self.level.roofs.iter().map(|r| r.area));
+        for link in &self.level.links {
+            out.extend(link.halls.iter().copied());
+        }
+        for part in rows(&mut self.level.plan, "rooms") {
+            if let (Some(min), Some(max)) = (spot(part.get("min")), spot(part.get("max"))) {
+                out.push(Area { min, max });
+            }
+        }
+        out
     }
 
     fn lamps(&mut self, index: usize) {
@@ -1433,19 +2043,37 @@ impl Dresser<'_> {
         let area = room.area;
         let middle = [0, 2].map(|a| (area.min[a] + area.max[a]) / 2);
         let tall = area.max[1] - area.min[1];
+        let fights = matches!(
+            room.role,
+            Role::Fight | Role::Arena | Role::Boss | Role::Key
+        );
+        if fights || room.role == Role::Quiet {
+            self.glows(index, &room);
+        }
+        if matches!(room.role, Role::Arena | Role::Boss) {
+            let reach = |a: usize| (area.max[a] - area.min[a]) / 4;
+            let high = area.min[1] + (tall - 96).min(440);
+            for (x, z, color) in [
+                (-1, -1, theme.lamp.color),
+                (1, 1, theme.lamp.color),
+                (1, -1, theme.counter.color),
+                (-1, 1, theme.counter.color),
+            ] {
+                let at = [middle[0] + x * reach(0), high, middle[1] + z * reach(2)];
+                let radius = reach(0).max(reach(2)) * 2 + 400;
+                self.light(at, color, radius, 1.4);
+            }
+        }
         if room.open_sky {
-            if !theme.outdoors {
+            if !theme.outdoors || theme.bays.contains(&Piece::Torch) {
                 self.posts(index, &room);
             }
             return;
         }
         let share = match room.role {
-            Role::Secret => 0.8,
-            Role::Quiet | Role::Key => 0.6,
-            Role::Start => 0.8,
-            Role::Arena | Role::Boss | Role::Exit => 1.0,
-            Role::Fight if room.step % 2 == 0 => 0.75,
-            Role::Fight => 0.95,
+            Role::Quiet | Role::Key => 0.8,
+            Role::Fight if room.step % 2 == 0 => 0.9,
+            _ => 1.0,
         };
         let secret = Lamp {
             panel: "lightile19",
@@ -1457,13 +2085,24 @@ impl Dresser<'_> {
         } else {
             &theme.lamp
         };
-        let radius = (tall + 480).min(2400);
+        let shaft = fights && self.rng.chance(50) && self.shaft(index, &room);
+        let radius = (tall + 420).min(2000);
         let sides = [area.max[0] - area.min[0], area.max[2] - area.min[2]];
         let long = usize::from(sides[1] >= sides[0]);
         let rows = if sides[1 - long] >= 1152 { 2 } else { 1 };
         let along = [0, 2].map(|a| (area.min[a], area.max[a]))[long];
-        for at in bays(along.0, along.1, BAY) {
+        let scheme = self.rng.below(3);
+        let one = self.rng.range(0, 1);
+        for (n, at) in bays(along.0, along.1, BAY).into_iter().enumerate() {
             for row in 0..rows {
+                let dark = match scheme {
+                    0 if rows == 2 => (n as i32 + row) % 2 == one,
+                    1 if rows == 2 => row == one,
+                    _ => false,
+                } || shaft && rows == 1 && n % 2 == 1;
+                if dark {
+                    continue;
+                }
                 let across = middle[1 - long] + (2 * row - rows + 1) * sides[1 - long] / 4;
                 let spot = if long == 1 {
                     [across, area.max[1] - 40, at + 3]
@@ -1471,19 +2110,25 @@ impl Dresser<'_> {
                     [at + 3, area.max[1] - 40, across]
                 };
                 let size = if tall > 640 { 128 } else { 96 };
-                let power = share * theme.power / f64::from(rows).sqrt();
+                let power = share * theme.power * 1.6;
+                let room = self.level.rooms.get(index);
                 let place = [[0, 0], [112, 0], [-112, 0], [0, 112], [0, -112]]
                     .map(|by| [spot[0] + by[0], spot[1], spot[2] + by[1]])
                     .into_iter()
-                    .find(|at| room.free(&Area::around([at[0], at[1] - 24, at[2]], size, 60)));
+                    .find(|at| {
+                        room.is_some_and(|r| {
+                            r.free(&Area::around([at[0], at[1] - 24, at[2]], size, 60))
+                        })
+                    });
                 match place {
                     Some(at) => self.lamp(at, lamp, radius, power, size),
-                    None if room.corners.is_empty()
-                        || inside(&room.corners, [spot[0], spot[2]]) =>
+                    None if room.is_some_and(|r| {
+                        r.corners.is_empty() || inside(&r.corners, [spot[0], spot[2]])
+                    }) && !shaft =>
                     {
                         self.light([spot[0], spot[1] - 40, spot[2]], lamp.color, radius, power);
                     }
-                    None => {}
+                    _ => {}
                 }
             }
         }
@@ -1573,7 +2218,7 @@ impl Dresser<'_> {
     }
 }
 
-fn rows<'a>(
+pub(super) fn rows<'a>(
     plan: &'a mut Map<String, Value>,
     key: &str,
 ) -> impl Iterator<Item = &'a mut Map<String, Value>> {
@@ -1593,8 +2238,13 @@ pub fn furnish(level: &mut Floor, theme: &'static Theme, rng: &mut Rng) {
     let mut dresser = Dresser { level, theme, rng };
     dresser.level.plan.insert("lightmap".to_owned(), json!(512));
     dresser.level.plan.insert("draft".to_owned(), json!(true));
+    dresser
+        .level
+        .plan
+        .insert("sectors".to_owned(), json!(false));
     dresser.skins();
-    dresser.halls();
+    dresser.roofs();
+    dresser.marks();
     dresser.way_out();
     dresser.doorways();
     for room in 0..count {
@@ -1641,20 +2291,122 @@ fn clear(plan: &mut Map<String, Value>) {
         if let Some(at) = spot(part.get("at")) {
             solid.push(Area::around(
                 at,
-                number("radius").max(number("top")) * 2,
+                number("radius").max(number("top")) * 9 / 4,
                 number("height"),
             ));
         }
     }
-    if let Some(lights) = plan.get_mut("lights").and_then(Value::as_array_mut) {
-        lights.retain(|light| {
-            spot(light.get("at")).is_some_and(|at| {
-                let around = Area {
-                    min: at.map(|v| v - 4),
-                    max: at.map(|v| v + 4),
-                };
-                !solid.iter().any(|s| s.meets(&around))
+    for part in rows(plan, "props") {
+        if let (Some(at), Some(size)) = (spot(part.get("at")), spot(part.get("size"))) {
+            let side = size[0].max(size[2]) * 3 / 2;
+            solid.push(Area::around(at, side, size[1]));
+        }
+    }
+    for part in rows(plan, "hulls") {
+        let points = part.get("points").and_then(Value::as_array);
+        let points = points.into_iter().flatten().filter_map(|p| spot(Some(p)));
+        let around = |a: Option<Area>, p: Spot| {
+            Some(a.map_or(Area { min: p, max: p }, |a| Area {
+                min: [0, 1, 2].map(|i| a.min[i].min(p[i])),
+                max: [0, 1, 2].map(|i| a.max[i].max(p[i])),
+            }))
+        };
+        solid.extend(points.fold(None, around));
+    }
+    for part in rows(plan, "walls") {
+        let number = |key: &str| part.get(key).and_then(Value::as_i64).unwrap_or(0) as i32;
+        if let (Some(from), Some(to)) = (spot(part.get("from")), spot(part.get("to"))) {
+            let half = number("thickness") / 2;
+            solid.push(Area {
+                min: [0, 1, 2].map(|i| from[i].min(to[i]) - if i == 1 { 0 } else { half }),
+                max: [
+                    from[0].max(to[0]) + half,
+                    from[1] + number("height"),
+                    from[2].max(to[2]) + half,
+                ],
+            });
+        }
+    }
+    let bent: Vec<(Vec<[i32; 2]>, i32, i32)> =
+        rows(plan, "rooms").filter_map(|r| bent(r)).collect();
+    let straight: Vec<Area> = rows(plan, "rooms")
+        .filter_map(|r| {
+            Some(Area {
+                min: spot(r.get("min"))?,
+                max: spot(r.get("max"))?,
             })
+        })
+        .collect();
+    let free = |at: Spot, moved: bool| {
+        let around = Area {
+            min: at.map(|v| v - 4),
+            max: at.map(|v| v + 4),
+        };
+        let mut lies = bent.iter().filter_map(|room| within(room, at));
+        let inside = straight.iter().any(|r| r.holds(&around));
+        !solid.iter().any(|s| s.meets(&around))
+            && (inside || lies.next().unwrap_or(!moved) || lies.any(|l| l))
+    };
+    if let Some(lights) = plan.get_mut("lights").and_then(Value::as_array_mut) {
+        lights.retain_mut(|light| {
+            let Some(at) = spot(light.get("at")) else {
+                return false;
+            };
+            let near = BESIDE.map(|by| [0, 1, 2].map(|i| at[i] + by[i]));
+            let Some(found) = near.into_iter().find(|&to| free(to, to != at)) else {
+                return false;
+            };
+            light["at"] = json!(found);
+            true
         });
     }
+}
+
+pub(super) const HEAD: i32 = 224;
+const HIGHEST: i32 = 608;
+const SLIM: i32 = 80;
+
+const BESIDE: [Spot; 6] = [
+    [0, 0, 0],
+    [96, 0, 0],
+    [-96, 0, 0],
+    [0, 0, 96],
+    [0, 0, -96],
+    [0, -96, 0],
+];
+
+fn bent(room: &Map<String, Value>) -> Option<(Vec<[i32; 2]>, i32, i32)> {
+    let number = |v: Option<&Value>| v.and_then(Value::as_i64).map(|v| v as i32);
+    let corners = room.get("corners")?.as_array()?;
+    let corners = corners
+        .iter()
+        .filter_map(|c| Some([number(c.get(0))?, number(c.get(1))?]))
+        .collect();
+    Some((
+        corners,
+        number(room.get("bottom"))?,
+        number(room.get("top"))?,
+    ))
+}
+
+fn within((corners, bottom, top): &(Vec<[i32; 2]>, i32, i32), at: Spot) -> Option<bool> {
+    let of = |i: usize| corners.iter().map(move |c| c[i]);
+    let limits = |i: usize| (of(i).min().unwrap_or(0), of(i).max().unwrap_or(0));
+    let ((west, east), (south, north)) = (limits(0), limits(1));
+    let around = west < at[0] && at[0] < east && south < at[2] && at[2] < north;
+    if !around || at[1] <= *bottom || *top <= at[1] {
+        return None;
+    }
+    let inside = |x: i64, z: i64| {
+        let next = corners.iter().cycle().skip(1);
+        let crossed = corners.iter().zip(next).filter(|(a, b)| {
+            let (a, b) = (a.map(i64::from), b.map(i64::from));
+            let side = (b[0] - a[0]) * (z - a[1]) - (x - a[0]) * (b[1] - a[1]);
+            (a[1] <= z) != (b[1] <= z) && (side > 0) == (b[1] > a[1])
+        });
+        crossed.count() % 2 == 1
+    };
+    let (x, z) = (i64::from(at[0]), i64::from(at[2]));
+    let sides = [[-8, -8], [-8, 8], [8, -8], [8, 8]];
+    Some(sides.iter().all(|by| inside(x + by[0], z + by[1])))
 }

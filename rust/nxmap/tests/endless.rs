@@ -187,7 +187,7 @@ fn spread(mut values: Vec<f64>) -> String {
     shown.join(" ")
 }
 
-fn survey(seeds: u32, floors: u32, threads: usize) -> Survey {
+fn survey(first: u32, seeds: u32, floors: u32, threads: usize) -> Survey {
     let next = AtomicU32::new(0);
     let out = Mutex::new(Survey::default());
     std::thread::scope(|scope| {
@@ -198,7 +198,8 @@ fn survey(seeds: u32, floors: u32, threads: usize) -> Survey {
                     if i >= seeds * floors || !out.lock().unwrap().lost.is_empty() {
                         break;
                     }
-                    let (seed, floor) = ((i / floors).wrapping_mul(0x9e37_79b9), i % floors + 1);
+                    let seed = (first + i / floors).wrapping_mul(0x9e37_79b9);
+                    let floor = i % floors + 1;
                     let begun = Instant::now();
                     let made = floor_files(seed, floor);
                     let took = begun.elapsed().as_secs_f64();
@@ -258,7 +259,7 @@ fn survey(seeds: u32, floors: u32, threads: usize) -> Survey {
 
 #[test]
 fn floors_can_be_finished_and_stay_the_same() {
-    let found = survey(2, 5, 5);
+    let found = survey(0, 2, 5, 5);
     assert_eq!(found.lost, []);
     assert_eq!(found.changed, []);
     assert!(found.shut > 0);
@@ -272,6 +273,7 @@ fn many_floors() {
         set.and_then(|v| v.parse().ok()).unwrap_or(usual)
     };
     let found = survey(
+        wanted("FIRST", 0),
         wanted("SEEDS", 120),
         wanted("FLOORS", 26),
         wanted("THREADS", 16) as usize,

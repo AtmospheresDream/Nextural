@@ -153,7 +153,7 @@ A script gets no event from a switch. For a plate to stand on, use a `trig_multi
 | `vator` | A lift. Starts when somebody steps on it, visits every stop and comes back by itself. With a `tag` a switch can call it too. It hears no other sender. |
 | `destpathvator_trig` | Goes to its last stop once: a platform with its switch on board, a drawbridge, a trapdoor, a wall that sinks, a flood. |
 | `pathvator` | Goes round for ever. Let the last stop end where it began. |
-| `vator_backforth`, `pathvator_backforth` | Goes to and fro for ever. |
+| `vator_backforth`, `pathvator_backforth` | Goes to and fro for ever. A cabin with `vator_backforth` took 7.4 seconds in the game for a stop with `seconds` 3.6, and its `wait` was right. So give about half the time, and measure it. |
 | `rotate` | Turns for ever about `axis` through `pivot`. `{"speed": 2}` is twice as fast. |
 | `conveyor` | Carries whoever stands on it the way `angle` points. |
 | `airplank` | A floating plank that dips under the player. |
@@ -330,7 +330,9 @@ The check plays the level through: it opens a door only once the player has the 
 
 ## Speed
 
-The writer cuts a level into parts for drawing, one per room and doorway or more, and tells the game which parts touch. The game then draws only what can be seen through them. Nothing has to be planned for it. `"sectors": false` turns it off, for a comparison.
+The writer cuts a level into parts for drawing, one per room and doorway or more, and tells the game which parts touch. The game then draws only what can be seen through them. Nothing has to be planned for it. `"sectors": false` turns it off.
+
+Turn it off when a doorway is black from afar and the room behind it appears only when the player stands in the doorway. The game hides too much where a part with open sky, or an upper room, lies over a room and reaches out over one of its doorways. Look through every doorway from 400 to 900 units away to find out.
 
 Small levels do not need it. Measured on an Intel integrated graphics chip at 1024×768, a level with thirty rooms:
 

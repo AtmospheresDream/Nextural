@@ -57,6 +57,7 @@ struct Piece {
     keep: Vec<Area>,
     stand: Vec<Area>,
     parts: Vec<(&'static str, Value)>,
+    mark: Option<Spot>,
 }
 
 impl Piece {
@@ -134,6 +135,7 @@ fn add(level: &mut Floor, index: usize, piece: Piece, apart: i32) -> bool {
     for (key, part) in piece.parts {
         level.add(key, part);
     }
+    level.marks.extend(piece.mark.map(|at| (index, at)));
     true
 }
 
@@ -399,6 +401,227 @@ fn island(view: &View, rng: &mut Rng) -> Option<Piece> {
     Some(piece)
 }
 
+fn ziggurat(view: &View, rng: &mut Rng) -> Option<Piece> {
+    let [w, l] = view.size();
+    let (u, v) = (w / 2 / GRID * GRID, l / 2 / GRID * GRID);
+    let tiers = rng.range(2, 4);
+    let step = 64 * rng.range(2, 3);
+    let top = [64 * rng.range(2, 3), 64 * rng.range(2, 4)];
+    let foot = [0, 1].map(|a| top[a] + step * (tiers - 1));
+    if u - foot[0] < 288 || v - foot[1] < 288 || view.tall() < 96 * tiers + 288 {
+        return None;
+    }
+    let mut piece = Piece::default();
+    for i in 0..tiers {
+        let half = [0, 1].map(|a| foot[a] - step * i);
+        let block = view.area(
+            [u - half[0], u + half[0]],
+            [v - half[1], v + half[1]],
+            [96 * i, 96 * (i + 1)],
+        );
+        piece.block(block);
+        piece.top(block);
+    }
+    Some(piece)
+}
+
+fn nave(view: &View, rng: &mut Rng) -> Option<Piece> {
+    let [w, l] = view.size();
+    let aisle = (w / 4 / 32 * 32).clamp(256, 448);
+    let high = view.tall().min(32 * rng.range(13, 16));
+    if w < 1088 || l < 1152 || view.tall() < 448 {
+        return None;
+    }
+    let mut piece = Piece::default();
+    let count = (l - 64) / 384;
+    let first = (l - count * 384) / 2 / 32 * 32;
+    for u in [aisle, w - aisle] {
+        let openings: Vec<Value> = (0..count)
+            .map(|i| json!({"at": first + 384 * i + 192, "width": 256, "height": high - 96, "arch": 112}))
+            .collect();
+        piece.parts.push((
+            "walls",
+            json!({"from": view.at(u, 0, 0), "to": view.at(u, l, 0), "height": high, "thickness": 56, "openings": openings}),
+        ));
+        for i in 0..=count {
+            let v = first + 384 * i;
+            let ends = [(v - 64).max(0), (v + 64).min(l)];
+            piece
+                .solid
+                .push(view.area([u - 28, u + 28], ends, [0, high]));
+        }
+    }
+    if rng.chance(70) {
+        let block = view.area([aisle + 96, w - aisle - 96], [0, 256], [0, 96]);
+        piece.block(block);
+        piece.top(block);
+    }
+    Some(piece)
+}
+
+fn stacks(view: &View, rng: &mut Rng) -> Option<Piece> {
+    let [w, l] = view.size();
+    if w < 1216 || l < 1216 {
+        return None;
+    }
+    let mut piece = Piece::default();
+    let (long, wide) = (448, 224);
+    let rows = (w - 512) / 480;
+    let lines = (l - 384) / 704;
+    let edge = [
+        (w - rows * wide - (rows - 1) * 256) / 2 / 32 * 32,
+        (l - lines * long - (lines - 1) * 256) / 2 / 32 * 32,
+    ];
+    for i in 0..rows {
+        for k in 0..lines {
+            if rng.chance(22) {
+                continue;
+            }
+            let (u, v) = (edge[0] + i * (wide + 256), edge[1] + k * (long + 256));
+            let high = if rng.chance(30) && view.tall() > 700 {
+                416
+            } else {
+                208
+            };
+            let block = view.area([u, u + wide], [v, v + long], [0, high]);
+            piece.block(block);
+            if high == 208 {
+                piece.top(block);
+                if rng.chance(60) {
+                    piece.block(view.area([u + 48, u + 176], [v + long, v + long + 128], [0, 104]));
+                }
+            }
+        }
+    }
+    (piece.solid.len() >= 3).then_some(piece)
+}
+
+fn spiral(view: &View, rng: &mut Rng) -> Option<Piece> {
+    let [w, l] = view.size();
+    let steps = ((view.tall() - 320) / 96).min(7);
+    if w < 1216 || l < 1216 || steps < 4 {
+        return None;
+    }
+    let side = 176;
+    let reach = side * 3 / 2;
+    let (u, v) = (
+        64 * rng.range((reach + 288) / 64, (w - reach - 288) / 64),
+        64 * rng.range((reach + 288) / 64, (l - reach - 288) / 64),
+    );
+    let mut piece = Piece::default();
+    let ring = [
+        [-1, -1],
+        [0, -1],
+        [1, -1],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+        [-1, 1],
+        [-1, 0],
+    ];
+    let half = side / 2;
+    let at = |c: [i32; 2], up: i32| {
+        let (a, b) = (u + c[0] * side, v + c[1] * side);
+        view.area([a - half, a + half], [b - half, b + half], [0, up])
+    };
+    for (i, c) in ring.into_iter().enumerate().take(steps as usize) {
+        piece.block(at(c, 96 * (i as i32 + 1)));
+    }
+    let core = at([0, 0], 96 * (steps + 1));
+    piece.block(core);
+    piece.top(core);
+    let first = at(ring[0], 0);
+    piece.keep.push(Area {
+        min: [first.min[0] - 96, view.floor(), first.min[2] - 96],
+        max: [first.min[0], view.floor() + 256, first.min[2]],
+    });
+    Some(piece)
+}
+
+fn chasm(view: &View, rng: &mut Rng) -> Option<Piece> {
+    let [w, l] = view.size();
+    let (deep, wide) = (256, 512);
+    if w < 1024 || l < wide + 832 {
+        return None;
+    }
+    let v = 64 * rng.range(6, (l - wide) / 64 - 6);
+    let across = 64 * rng.range(7, w / 64 - 5);
+    let pit = view.area([0, w], [v, v + wide], [-deep, 0]);
+    let mut piece = Piece::default();
+    piece
+        .parts
+        .push(("pits", json!({"min": pit.min, "max": pit.max})));
+    let up = if rng.chance(50) {
+        [v, v + wide]
+    } else {
+        [v + wide, v]
+    };
+    piece.stairs(view, [32, 256], up, [-deep, 0], false);
+    let bridge = view.area(
+        [across - 112, across + 112],
+        [v - 16, v + wide + 16],
+        [-32, 0],
+    );
+    piece
+        .parts
+        .push(("blocks", json!({"min": bridge.min, "max": bridge.max})));
+    let rail = |u: i32| view.area([u - 8, u + 8], [v, v + wide], [0, 72]);
+    if rng.chance(50) {
+        for u in [across - 104, across + 104] {
+            piece.block(rail(u));
+        }
+    }
+    piece
+        .solid
+        .push(view.area([0, w], [v, v + wide], [-16, 16]));
+    for (a, b) in [(v - 160, v), (v + wide, v + wide + 160)] {
+        piece
+            .keep
+            .push(view.area([across - 112, across + 112], [a, b], [0, 256]));
+        piece.keep.push(view.area([32, 256], [a, b], [0, 256]));
+    }
+    Some(piece)
+}
+
+fn perch(view: &View, rng: &mut Rng) -> Option<Piece> {
+    let [w, l] = view.size();
+    let high = 32 * rng.range(11, 14);
+    if w < 1024 || l < 1024 || view.tall() < high + 288 {
+        return None;
+    }
+    let mut piece = Piece::default();
+    let block = view.area([0, 320], [0, 320], [0, high]);
+    piece.block(block);
+    piece.top(block);
+    let shaft = view.area([48, 240], [336, 528], [0, high + 160]);
+    piece.parts.push((
+        "movers",
+        json!({"kind": "boxmover", "min": shaft.min, "max": shaft.max, "set": {"exarg": 1}}),
+    ));
+    let pad = view.area([64, 224], [352, 512], [0, 8]);
+    piece.parts.push((
+        "blocks",
+        json!({"min": pad.min, "max": pad.max, "texture": "teleport_light"}),
+    ));
+    piece.solid.push(shaft);
+    piece.keep.push(view.area([32, 256], [544, 704], [0, 256]));
+    Some(piece)
+}
+
+fn mark(view: &View, _rng: &mut Rng) -> Option<Piece> {
+    let [w, l] = view.size();
+    let (u, v) = (w / 2 / GRID * GRID, l / 2 / GRID * GRID);
+    if u < 640 || v < 640 {
+        return None;
+    }
+    let mut piece = Piece::default();
+    piece
+        .solid
+        .push(view.area([u - 208, u + 208], [v - 208, v + 208], [0, view.tall()]));
+    piece.mark = Some(view.at(u, v, 0));
+    Some(piece)
+}
+
 fn columns(level: &mut Floor, index: usize, rng: &mut Rng) -> bool {
     let Some(room) = level.rooms.get(index) else {
         return false;
@@ -463,24 +686,32 @@ pub fn furnish(level: &mut Floor, index: usize, rng: &mut Rng) {
         .get(index)
         .is_some_and(|r| r.corners.len() == 12);
     let mut large: Vec<(&'static str, Recipe)> = match role {
-        Role::Fight | Role::Arena if round => vec![("shaft", drum)],
+        Role::Fight | Role::Arena if round => vec![("shaft", drum), ("mark", mark)],
         Role::Fight => vec![
             ("gallery", gallery),
             ("walkway", walkway),
             ("pits", pits),
             ("platform", platform),
             ("split", split),
+            ("ziggurat", ziggurat),
+            ("nave", nave),
+            ("stacks", stacks),
+            ("spiral", spiral),
+            ("chasm", chasm),
         ],
         Role::Arena => vec![
             ("walkway", walkway),
-            ("platform", platform),
+            ("ziggurat", ziggurat),
+            ("mark", mark),
+            ("stacks", stacks),
             ("pits", pits),
-            ("gallery", gallery),
+            ("nave", nave),
         ],
         Role::Boss => vec![
             ("walkway", walkway),
-            ("corner", corner),
-            ("gallery", gallery),
+            ("mark", mark),
+            ("ziggurat", ziggurat),
+            ("nave", nave),
         ],
         Role::Key => vec![("gallery", gallery), ("split", split), ("corner", corner)],
         Role::Quiet => vec![("pool", pool), ("split", split), ("corner", corner)],
@@ -488,8 +719,13 @@ pub fn furnish(level: &mut Floor, index: usize, rng: &mut Rng) {
     };
     rng.shuffle(&mut large);
     large.sort_by_key(|(name, _)| level.rooms.iter().filter(|r| r.kind == *name).count());
+    if matches!(role, Role::Arena | Role::Boss) {
+        for _ in 0..rng.range(1, 2) {
+            attempt(level, index, perch, rng);
+        }
+    }
     let most = match role {
-        Role::Arena | Role::Boss => 2,
+        Role::Arena | Role::Boss => 1 + rng.range(0, 1),
         Role::Fight => 1 + rng.range(0, 1),
         _ => 1,
     };

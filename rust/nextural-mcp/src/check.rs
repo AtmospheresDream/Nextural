@@ -84,7 +84,11 @@ pub fn check(
     let (mut good, mut problems) = loader_check(&checker, w, id)?;
     let mut warnings = Vec::new();
     if let Ok(summary) = w.summary(id) {
-        for (map, dir) in &summary.maps {
+        let made_in_play = |map: &String| {
+            let mut endless = summary.campaigns.iter().filter(|c| c.endless);
+            endless.any(|c| c.episodes.iter().any(|(_, maps)| maps.contains(map)))
+        };
+        for (map, dir) in summary.maps.iter().filter(|(map, _)| !made_in_play(map)) {
             let wanted = format!("{dir}/map.mdx4");
             if !files.iter().any(|(f, _)| f.eq_ignore_ascii_case(&wanted)) {
                 problems.retain(|l| !l.ends_with(&format!(", {wanted} is missing")));

@@ -221,6 +221,7 @@ pub struct Summary {
 pub struct CampaignSummary {
     pub id: String,
     pub title: String,
+    pub endless: bool,
     pub episodes: Vec<(String, Vec<String>)>,
     pub episode_titles: Vec<String>,
 }
@@ -281,6 +282,7 @@ pub fn summary(folder: &str, data: &[u8]) -> std::result::Result<Summary, String
             .map(|(c, episodes)| CampaignSummary {
                 id: c.id.text().to_owned(),
                 title: c.title.text().to_owned(),
+                endless: c.endless == 1,
                 episodes: episodes
                     .iter()
                     .map(|e| (e.text().to_owned(), maps_of(e)))

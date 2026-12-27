@@ -188,6 +188,7 @@ impl Brush {
 
     pub fn hull(points: &[P]) -> Option<Self> {
         let mut planes: Vec<Plane> = Vec::new();
+        let mut sides: Vec<(u64, f64, Plane)> = Vec::new();
         for (i, &a) in points.iter().enumerate() {
             for (j, &b) in points.iter().enumerate().skip(i + 1) {
                 for &c in &points[j + 1..] {
@@ -205,11 +206,40 @@ impl Brush {
                             normal: times(plane.normal, -1.0),
                             at: -plane.at,
                         });
+                    } else {
+                        continue;
+                    }
+                    let on =
+                        |set, (n, &p)| set | u64::from(plane.height(p).abs() < TOUCH) << (n % 64);
+                    let set = points.iter().enumerate().fold(0, on);
+                    let side = (set, long(normal), planes[planes.len() - 1]);
+                    match sides.iter_mut().find(|s| s.0 == set) {
+                        Some(old) if old.1 < side.1 => *old = side,
+                        Some(_) => {}
+                        None => sides.push(side),
                     }
                 }
             }
         }
-        Self::new(&planes)
+        let whole = Self::new(&planes);
+        if whole.as_ref().is_some_and(Self::shut) {
+            return whole;
+        }
+        let once = Self::new(&sides.iter().map(|s| s.2).collect::<Vec<_>>());
+        if once.as_ref().is_some_and(Self::shut) {
+            once
+        } else {
+            whole
+        }
+    }
+
+    fn shut(&self) -> bool {
+        let (mut sum, mut all) = ([0.0; 3], 0.0);
+        for (plane, face) in self.planes.iter().zip(&self.faces) {
+            sum = plus(sum, times(plane.normal, area(face)));
+            all += area(face);
+        }
+        long(sum) < all * 1e-3
     }
 
     pub fn tube(ring: &[P], way: P) -> Option<Self> {
@@ -662,6 +692,28 @@ mod tests {
         assert_eq!(ramp.faces.len(), 5);
         assert!(ramp.holds([32.0, 40.0, 100.0], 0.0));
         assert!(!ramp.holds([32.0, 90.0, 100.0], 0.0));
+    }
+
+    #[test]
+    fn a_hull_of_rounded_points_has_no_hole() {
+        let mound = Brush::hull(
+            &[
+                [1675.9184f32, 442.0, -2810.1176],
+                [1825.0966, 442.0, -2794.4383],
+                [1693.2941, 468.0, -2822.3684],
+                [1806.6696, 468.0, -2810.4522],
+                [1683.8625, 442.0, -2885.7013],
+                [1833.0408, 442.0, -2870.022],
+                [1698.3115, 468.0, -2870.1055],
+                [1811.687, 468.0, -2858.1893],
+            ]
+            .map(|p| p.map(f64::from)),
+        )
+        .unwrap();
+        assert!(mound.shut());
+        assert_eq!(mound.faces.len(), 6);
+        assert!(mound.holds([1750.0, 450.0, -2840.0], 0.0));
+        assert!(!mound.holds([1760.0, 448.0, -2440.0], 0.0));
     }
 
     #[test]

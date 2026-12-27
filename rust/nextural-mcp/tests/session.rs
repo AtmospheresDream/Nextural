@@ -687,6 +687,13 @@ fn makes_checks_installs_and_plays_a_mod() {
     assert_eq!(found["passed"], false);
     assert!(found["problems"].to_string().contains("yard"));
     s.bad("install_mod", json!({"id": "demo"}));
+    let endless = "format = 1\nid = demo\ntitle = Demo\nversion = 1.0.0\n[campaign demo]\ntitle = Demo\nendless = 1\nepisode = down\n[episode down]\ntitle = Down\nmaps = yard ending\n";
+    s.good(
+        "write_file",
+        json!({"id": "demo", "path": "mod.txt", "text": endless}),
+    );
+    let found = s.good("check_mod", json!({"id": "demo"}));
+    assert_eq!(found["passed"], true, "{found}");
     let manifest = "format = 1\nid = demo\ntitle = Demo\nversion = 1.0.0\nscript = scripts/main.luau\ngamedata = gamedata/a.gd\n";
     for (path, text) in [
         ("mod.txt", manifest),

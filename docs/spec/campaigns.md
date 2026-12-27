@@ -66,6 +66,25 @@ A campaign with `endless = 1` has an episode whose first map is its entrance. Th
 
 The files of `custom/map_<name>/` come from the generator that is linked into the loader, a pure function of seed and number, and pass the content checks of every mod file. The floor is made when the map begins to load, and the last two are kept. A mod's hash does not cover the generator, so a release that changes the floors must raise the version of every mod that ships with it and uses them.
 
+### How a floor is made
+
+The generator is `rust/nxmap/src/endless`. It draws every decision from one stream of random numbers that starts from the seed, the number and the attempt, so the same seed and number give the same rooms, things and events on every computer with the same version of Nextural. Only the rounding in the light picture and in texture places can differ between a loader for Windows and the 64-bit build that the tests use. Its decisions use whole numbers. Floats go into light, texture places and the angle at the start, which is rounded to steps of 15 degrees. The steps, in their order:
+
+| File | What it does |
+| --- | --- |
+| `theme.rs` | Picks one of twelve places: skins, sky, music, lamp colours, what stands on the walls and on the roofs. A place lasts one or two floors and never follows itself |
+| `layout.rs` | Sets the rooms and the ways between them. A floor is a chain, a chain with its arena near the start, a chain that goes down, or a hall with several ways out of it. Every fifth floor has a boss |
+| `halls.rs` | Gives each corridor a look of its own from the list of the place: niches, a terrace under open sky, a window on a view, a skylight, water beside the path, light in the floor and others. What the walker faces at a bend stands in a lit niche. A window into the next room where one lies close |
+| `outside.rs` | Builds what lies outside the rooms under open sky |
+| `rooms.rs` | Builds the inside of each room from a list of recipes, the ones first that this floor has not used yet |
+| `dress.rs` | Skins, lamps, furniture, landmarks and what stands on the horizon |
+| `fights.rs`, `prizes.rs` | Enemies, waves, weapons, ammunition and health, counted against each other |
+| `events.rs` | Small things that happen between the fights |
+
+A finished floor goes through the same checks as a map that somebody drew, and through a walk from the start to the exit. A floor that fails is thrown away, and the next attempt gets another stream. After twelve failed attempts the floor cannot be made. `cargo test --release --test endless many_floors -- --ignored --nocapture` in `rust/nxmap` checks many floors at once and prints how often that happened, how long the way is and how many triangles there are. `SEEDS`, `FLOORS` and `THREADS` set how many, and `FIRST` the number of the first seed, so that several runs can share the work.
+
+The number of the place is in the position of every `ambient` thing: its X is 1 to 12 more than a multiple of 32. The script of `examples/bottomless` reads it there and names the place in its message, and a test compares its list with `theme.rs`.
+
 ## Base-game episodes
 
 Base-game episodes are untouched. A mod can still change a base map by overriding its files under `assets/data/...`; the menu flags such a mod "Replaces a map of the game".
