@@ -1,0 +1,169 @@
+put -5120 0 2600 180
+80 w sprint yaw=180 z>3940
+150 w sprint y>990
+mark run-20
+put -4320 0 2600 180
+80 w sprint yaw=180 z>3940
+150 w sprint y>990
+mark run-30
+put -3520 0 2600 180
+80 w sprint yaw=180 z>3940
+150 w sprint y>990
+mark run-40
+put -2720 0 2600 180
+80 w sprint yaw=180 z>3940
+150 w sprint y>990
+mark run-45
+put -1920 0 2600 180
+80 w sprint yaw=180 z>3940
+150 w sprint y>990
+mark run-50
+put -1120 0 2600 180
+80 w sprint yaw=180 z>3940
+150 w sprint y>990
+mark run-52
+put -320 0 2600 180
+80 w sprint yaw=180 z>3940
+150 w sprint y>990
+mark run-55
+put 480 0 2600 180
+80 w sprint yaw=180 z>3940
+150 w sprint y>990
+mark run-60
+put 1280 0 2600 180
+80 w sprint yaw=180 z>3940
+150 w sprint y>990
+mark run-65
+put 2080 0 2600 180
+80 w sprint yaw=180 z>3940
+150 w sprint y>990
+mark run-70
+put 2880 0 2600 180
+80 w sprint yaw=180 z>3940
+150 w sprint y>990
+mark run-75
+put 3680 0 2600 180
+80 w sprint yaw=180 z>3940
+150 w sprint y>990
+mark run-80
+put 4480 0 2600 180
+80 w sprint yaw=180 z>3940
+150 w sprint y>990
+mark run-85
+put -1920 0 2600 180
+80 w sprint yaw=180 z>3940
+200 w sprint hop y>990
+mark hop-50
+put -1120 0 2600 180
+80 w sprint yaw=180 z>3940
+200 w sprint hop y>990
+mark hop-52
+put -320 0 2600 180
+80 w sprint yaw=180 z>3940
+200 w sprint hop y>990
+mark hop-55
+put 480 0 2600 180
+80 w sprint yaw=180 z>3940
+200 w sprint hop y>990
+mark hop-60
+put 1280 0 2600 180
+80 w sprint yaw=180 z>3940
+200 w sprint hop y>990
+mark hop-65
+put 2080 0 2600 180
+80 w sprint yaw=180 z>3940
+200 w sprint hop y>990
+mark hop-70
+put 2880 0 2600 180
+80 w sprint yaw=180 z>3940
+200 w sprint hop y>990
+mark hop-75
+put 3680 0 2600 180
+80 w sprint yaw=180 z>3940
+200 w sprint hop y>990
+mark hop-80
+put 4480 0 2600 180
+80 w sprint yaw=180 z>3940
+200 w sprint hop y>990
+mark hop-85
+put -1920 0 2600 180
+80 w sprint yaw=180 z>3940
+200 w sprint hop kicks y>990
+mark hop-kick-50
+put -1120 0 2600 180
+80 w sprint yaw=180 z>3940
+200 w sprint hop kicks y>990
+mark hop-kick-52
+put -320 0 2600 180
+80 w sprint yaw=180 z>3940
+200 w sprint hop kicks y>990
+mark hop-kick-55
+put 480 0 2600 180
+80 w sprint yaw=180 z>3940
+200 w sprint hop kicks y>990
+mark hop-kick-60
+put 1280 0 2600 180
+80 w sprint yaw=180 z>3940
+200 w sprint hop kicks y>990
+mark hop-kick-65
+put 2080 0 2600 180
+80 w sprint yaw=180 z>3940
+200 w sprint hop kicks y>990
+mark hop-kick-70
+put 2880 0 2600 180
+80 w sprint yaw=180 z>3940
+200 w sprint hop kicks y>990
+mark hop-kick-75
+put 3680 0 2600 180
+80 w sprint yaw=180 z>3940
+200 w sprint hop kicks y>990
+mark hop-kick-80
+put 4480 0 2600 180
+80 w sprint yaw=180 z>3940
+200 w sprint hop kicks y>990
+mark hop-kick-85
+put -1920 0 2600 180
+80 w sprint yaw=180 z>3940
+1 w sprint jump
+150 w sprint duck y>990
+mark duck-50
+put -1120 0 2600 180
+80 w sprint yaw=180 z>3940
+1 w sprint jump
+150 w sprint duck y>990
+mark duck-52
+put -320 0 2600 180
+80 w sprint yaw=180 z>3940
+1 w sprint jump
+150 w sprint duck y>990
+mark duck-55
+put 480 0 2600 180
+80 w sprint yaw=180 z>3940
+1 w sprint jump
+150 w sprint duck y>990
+mark duck-60
+put 1280 0 2600 180
+80 w sprint yaw=180 z>3940
+1 w sprint jump
+150 w sprint duck y>990
+mark duck-65
+put 2080 0 2600 180
+80 w sprint yaw=180 z>3940
+1 w sprint jump
+150 w sprint duck y>990
+mark duck-70
+put 2880 0 2600 180
+80 w sprint yaw=180 z>3940
+1 w sprint jump
+150 w sprint duck y>990
+mark duck-75
+put 3680 0 2600 180
+80 w sprint yaw=180 z>3940
+1 w sprint jump
+150 w sprint duck y>990
+mark duck-80
+put 4480 0 2600 180
+80 w sprint yaw=180 z>3940
+1 w sprint jump
+150 w sprint duck y>990
+mark duck-85

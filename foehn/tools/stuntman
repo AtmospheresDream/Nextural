@@ -1,0 +1,94 @@
+#!/bin/bash
+set -u
+usage() {
+	cat >&2 <<'T'
+usage: stuntman GAME_FOLDER MAP_OR_MOD OUTPUT_FOLDER LIST...
+  MAP_OR_MOD  a built map (the folder with map.zone), the name of a map of the game, or a mod (the folder with mod.txt)
+  LIST        lists of keys, played one after the other; see README.md, "The test player"
+              - reads the names of lists from the standard input, so that the game stays open
+  MAP=name    the map of the mod to start in; the first one without it
+  SPEED=4     how many times faster the clock of the game runs; 1 for a mod
+  SIZE=1280x960    size of the pictures
+  LOADER, WRAPPER  the loader and the original wsteam.dll, for a mod
+T
+	exit 2
+}
+[ $# -ge 4 ] || usage
+GAME=$(realpath "$1") WHAT=$2 ID=
+SIZE=${SIZE:-640x480}
+export SCREEN=$SIZE
+if [ -z "${FOEHN_DISPLAY:-}" ]; then
+	for ((i = 601 + RANDOM % 300; i < 1000; i++)); do [ -e "/tmp/.X11-unix/X$i" ] || [ -e "/tmp/.X$i-lock" ] || break; done
+	export FOEHN_DISPLAY=:$i
+fi
+. "$(dirname "$0")/stage.sh"
+. "$HERE/tools/variants.sh"
+export ALSOFT_DRIVERS=null STUNT_SPEED=${SPEED:-$([ -f "$2/mod.txt" ] && echo 1 || echo 4)}
+WHERE=$3
+shift 3
+LISTS=()
+for list in "$@"; do [ "$list" = - ] && LISTS+=(-) || LISTS+=("$(realpath "$list")"); done
+open_stage "$WHERE"
+COPY=$(dirname "$GAME")/stunt${DISPLAY#:}
+finish() {
+	close_stage
+	[ -z "${ID:-}" ] || cp "$COPY/mods/$ID/log.txt" "$COPY/mods/loader.log" "$OUT/" 2>/dev/null
+	[ -f "$COPY/.playthrough" ] && rm -rf "$COPY"
+}
+trap finish EXIT
+make_variant "$COPY"
+printf 'SETWINPOS 0 0\nSETSCREEN %d %d 1\nSETMUTE 1\nVSYNC 0\nSETMSPEED 50\nSETMRAW 1\nSETNOCAMBOB 1\n' ${SIZE%x*} ${SIZE#*x} > "$COPY/settings.conf"
+if [ -f "$WHAT/mod.txt" ]; then
+	ID=$(sed -n 's/^id *= *//p' "$WHAT/mod.txt" | tr -d '\r')
+	MAP=${MAP:-$(sed -n 's/^maps *= *//p' "$WHAT/mod.txt" | tr -d '\r' | head -1 | cut -d' ' -f1)}
+	cp "${WRAPPER:-$GAME/wsteam_orig.dll}" "$COPY/wsteam_orig.dll" && cp "${LOADER:-$HERE/../build/win32/loader/wsteam.dll}" "$COPY/wsteam.dll" || exit 2
+	mkdir -p "$COPY/mods" "$COPY/online"
+	touch "$COPY/online/told"
+	cp -rL "$WHAT" "$COPY/mods/$ID" || exit 2
+	printf 'format = 1\nenabled = %s\n' "$ID" > "$COPY/mods/active.txt"
+	GO=${ID}__$MAP
+elif [ -f "$WHAT/map.zone" ]; then
+	cp -rL "$WHAT" "$COPY/custom/map_stunt" || exit 2
+	GO=stunt
+else
+	GO=$WHAT
+fi
+export STUNT_PICTURES=$OUT
+cc -m32 -shared -fPIC -O2 -o "$OUT/quick.so" "$HERE/tests/quick.c" -ldl || exit 2
+LOG=$OUT/game.log
+: > "$LOG"
+cd "$COPY" || exit 2
+LD_PRELOAD="$OUT/quick.so" nice -n 19 "$HERE/build/foehn-test" "$COPY/Zortch.exe" > "$LOG" 2>&1 9>&- &
+FPID=$!
+until_world 90 'menu == 1 && page == 0 && health > 0' || { echo "no menu, see $LOG"; exit 1; }
+[ "$(ask "map $GO")" ] || exit 1
+until_world 60 'menu == 0 && game == 0 && tick > 5 && tick < 3000 && map == "'"$GO"'"' || { echo "the map $GO did not start, see $LOG"; exit 1; }
+echo "in $GO: $WORLD"
+develop() {
+	local picture
+	for picture in "$OUT"/*.ppm; do
+		[ -f "$picture" ] && convert "$picture" -quality 92 "${picture%.ppm}.jpg" && rm -f "$picture"
+	done
+}
+play() {
+	local list=$1 name from i
+	[ -f "$list" ] || { echo "no list $list"; FAILED=1; return; }
+	name=$(basename "${list%.*}")
+	from=$(($(wc -l < "$LOG") + 1))
+	echo "keys $list $OUT/$name.csv" >&9
+	for ((i = 0; ; i++)); do
+		tail -n +$from "$LOG" | grep -aq "^played:" && break
+		[ $i -lt ${LIMIT:-1200} ] || { echo "$name: not finished after two minutes, $(ask world)"; exit 1; }
+		kill -0 $FPID 2>/dev/null || { echo "$name: the game ended, see $LOG"; tail -3 "$LOG"; exit 1; }
+		sleep 0.1
+	done
+	develop
+	tail -n +$from "$LOG" | grep -aE '^(mark|missed|played):' | sed "s/^/$name /"
+	tail -n +$from "$LOG" | grep -aq '^missed:' && FAILED=1
+}
+for list in "${LISTS[@]}"; do
+	if [ "$list" = - ]; then while read -r list; do play "$list"; done
+	else play "$list"; fi
+done
+rm -f "$OUT/quick.so"
+exit $FAILED

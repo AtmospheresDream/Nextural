@@ -1,3 +1,4 @@
+#include "addr.h"
 #include "../src/sdl.h"
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -61,6 +62,24 @@ static void print_world()
 }
 
 extern uint32_t live_blocks[1 << 23];
+
+static void go_to_map(const char *name)
+{
+	Text *now = (Text *)0x65F318;
+	size_t n = strlen(name);
+	if (n > now->capacity) {
+		if (now->capacity >= 16) die("test: the name %s is too long", name);
+		now->there = ((char *(*)(size_t))GAME_MALLOC)(64);
+		now->capacity = 63;
+	}
+	strcpy((char *)now->c_str(), name);
+	now->length = n;
+	*(int *)0x7F7C84 = *(int *)0x7F24F4 = 0;
+	*(uint8_t *)0x7F13DB = 0;
+	*(int *)0x65B6A8 = -1;
+	*(int *)0x7EF29C = -3;
+	fprintf(stderr, "\nmap: %s\n", name);
+}
 
 static void print_heap(const char *file)
 {
@@ -126,6 +145,7 @@ static void print_state()
 }
 
 #include "route.inc"
+#include "keys.inc"
 
 static bool watching;
 
@@ -183,6 +203,8 @@ static void run(const char *line)
 	else if (!strcmp(line, "heal")) heal();
 	else if (!strncmp(line, "heap", 4)) print_heap(line + 4);
 	else if (!strncmp(line, "route ", 6)) start_route(line + 6);
+	else if (!strncmp(line, "keys ", 5)) start_keys(line + 5);
+	else if (!strncmp(line, "map ", 4)) go_to_map(line + 4);
 	else if (!strcmp(line, "attach")) {
 		SDL_VirtualJoystickDesc d = {};
 		d.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
@@ -206,6 +228,7 @@ void test_hook()
 	if (!lib) lib = dlopen("libSDL2-2.0.so.0", RTLD_NOW);
 	watch_load();
 	follow_route();
+	play_keys();
 	static int fd = open(getenv("FOEHN_TEST") ?: "/dev/null", O_RDWR | O_NONBLOCK);
 	static char line[512];
 	static size_t used;

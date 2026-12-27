@@ -1,0 +1,69 @@
+put 0 0 6000 0
+30
+mark stand-start
+1 jump
+150  up<0
+mark stand-top
+150  ground
+mark stand-end
+put 0 0 6000 0
+90 w yaw=0
+mark walk-start
+1 w jump
+150 w up<0
+mark walk-top
+150 w ground
+mark walk-end
+put 0 0 6000 0
+90 w sprint yaw=0
+mark sprint-start
+1 w sprint jump
+150 w sprint up<0
+mark sprint-top
+150 w sprint ground
+mark sprint-end
+put 0 0 6000 0
+120 w d sprint yaw=0
+mark sideways-start
+1 w d sprint jump
+150 w d sprint up<0
+mark sideways-top
+150 w d sprint ground
+mark sideways-end
+put 0 0 6000 0
+30
+mark kick-stand-start
+1 jump kick
+150  up<0
+mark kick-stand-top
+150  ground
+mark kick-stand-end
+put 0 0 6000 0
+90 w yaw=0
+mark kick-walk-start
+1 w jump kick
+150 w up<0
+mark kick-walk-top
+150 w ground
+mark kick-walk-end
+put 0 0 6000 0
+90 w sprint yaw=0
+mark kick-sprint-start
+1 w sprint jump kick
+150 w sprint up<0
+mark kick-sprint-top
+150 w sprint ground
+mark kick-sprint-end
+put 0 0 6000 0
+90 w sprint yaw=0
+mark two-kicks-start
+1 w sprint jump kick
+30 w sprint
+2 w sprint kick
+150 w sprint ground
+mark two-kicks-end
+put 0 0 6000 0
+90 w sprint yaw=0
+mark many-kicks-start
+400 w sprint jump kicks ground
+mark many-kicks-end

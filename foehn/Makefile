@@ -107,7 +107,7 @@ $(BUILD)/beneath: tests/beneath.cpp $(BUILD)/beneath.o
 	$(CXX) $(CXXFLAGS) -c $< -o $@-test.o
 	gcc -m32 -no-pie -o $@ $@-test.o $(BUILD)/beneath.o
 
-$(BUILD)/foehn-test: tests/drive.cpp tests/route.inc $(OBJS) $(if $(GET_TEST),$(BUILD)/opener)
+$(BUILD)/foehn-test: tests/drive.cpp tests/route.inc tests/keys.inc $(OBJS) $(if $(GET_TEST),$(BUILD)/opener)
 	$(CXX) $(CXXFLAGS) -c $< -o $(BUILD)/drive.o
 	gcc -m32 -no-pie -Wl,-Ttext-segment=0x24000000 -o $@ $(BUILD)/drive.o $(OBJS) -ldl -lpthread -lm
 

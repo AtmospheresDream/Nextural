@@ -9,6 +9,7 @@ How to make a level that plays like the ones in Zortch. The rules come from meas
 | [Make one room](room.md) | Everything for one good room, on one page |
 | [Kinds of map](kinds.md) | From a wish to a plan: a course against the clock, a map that frightens, one after a stock map |
 | [Scale and movement](scale.md) | Doors, corridors, stairs, jumps, headroom |
+| [How the player moves](movement.md) | Speeds, jumps, the kick in the air, ledges, leaning walls, falls: what he can reach and what stops him |
 | [Layout and flow](layout.md) | Start, route, loops, keys, secrets, exit |
 | [Combat](combat.md) | How many enemies, how strong, where |
 | [Pick-ups](pickups.md) | Ammunition, health, guns, armour |

@@ -28,7 +28,7 @@ Sizes that feel right, because the player moves the way he does in Zortch. All l
 
 **Make a ledge that needs a jump [128](numbers.md#ledge) high.** The player gets onto [145](numbers.md#jump-height) at most. Up to [96](numbers.md#step) he simply walks. Close to the top a jump feels like luck.
 
-**Keep a gap on the main way far below [850](numbers.md#jump-length).** That is the longest jump at walking speed, and [1200](numbers.md#jump-sprint) is the longest when he sprints. The middle stock gap is [128](numbers.md#gap). The wide ones are [576](numbers.md#gap-wide). Keep anything wider for secrets.
+**Keep a gap on the main way far below [850](numbers.md#jump-length).** That is the longest jump at walking speed, and [1200](numbers.md#jump-sprint) is the longest when he sprints. With kicks in the air he gets much further and higher, see [How the player moves](movement.md). The middle stock gap is [128](numbers.md#gap). The wide ones are [576](numbers.md#gap-wide). Keep anything wider for secrets.
 
 **Take off a third where the far side is a ledge.** A gap that ends [128](numbers.md#ledge) higher can be only about `530` wide at the walk and `750` in a sprint, and one that ends lower may be wider. The [table](../sdk/levels.md#units) has the steps between.
 

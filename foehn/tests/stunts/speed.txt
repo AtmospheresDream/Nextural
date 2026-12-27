@@ -1,0 +1,22 @@
+put 0 0 6000 0
+40 ground
+200 w yaw=0
+mark walk
+120 v<1
+put 0 0 6000 0
+200 w sprint
+mark sprint
+120 v<1
+put -3000 0 6000 0
+200 w d sprint
+mark sprint-and-sideways
+120 v<1
+put 0 0 6000 0
+200 w duck
+mark duck
+120 v<1
+put 0 0 6000 0
+90 w sprint
+mark before-duck
+60 w sprint duck
+mark ducked-one-second

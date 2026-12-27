@@ -67,6 +67,25 @@ Foehn enters the game's folder first, because the game opens its files relative 
 
 `playthrough levels` starts a new game, plays the first map to the middle, saves in the menu and closes the program. A second start loads that save and plays on: energy generators, lifts, glass, a lever, the red key and its door, monsters, the exit and the loading of map 2. Then it plays two custom maps in a row to the next one, with a boss, a blue key and an exit button, and in the first of them it lets the player die. The routes make a quick save (F6) after each hard part, unless the player has less than 100 health left (200 is the start). When the player dies or gets stuck, the check does what a person would, goes back to that save (F9 twice, or Y after dying) and tries again, up to 15 times. Monsters do not always do the same thing, so the number of tries differs from run to run and is printed. The check fails when a route does not reach the exit.
 
+**The test player.** `tools/stuntman GAME_FOLDER MAP OUTPUT_FOLDER LIST...` plays lists of keys in a level and writes down where the player is after every step. Use it to measure a jump, to try a way through a level again and again, and to take pictures from any place. `make build/foehn-test` builds the game host for it, and `tests/keys.inc` is the player. MAP is the folder of a built level, a mod folder with `mod.txt` (then `LOADER` and `WRAPPER` name the loader and the original `wsteam.dll`, and `MAP=name` the level), or the name of a level of the game. It plays a copy made of hard links beside GAME_FOLDER and removes it afterwards. It takes a free display above `:600`, or the one in `FOEHN_DISPLAY`. `SPEED=8` runs the clock of the game faster, as far as the computer keeps up: the player still gets one decision for each step of 1/60 second, so the result is the same. The clock is 4 times faster without it. A mod runs at 1, because the loader measures the time of its script with the same clock.
+
+A list is a text file with one order per line. A `#` starts a line that is not read.
+
+| Order | What happens |
+| --- | --- |
+| `put X Y Z YAW` | The player stands on the floor at this place. Angles are in degrees, as in a plan: 0 looks along −Z, 90 along −X |
+| `90 w sprint yaw=0` | These keys for 90 steps. Keys: `w` `a` `s` `d` `jump` `duck` `sprint` `use` `kick` `fire` `alt` |
+| `60 w sprint z<-300 ground` | The same until all of it is true, for at most 60 steps. If it never is, the list says `missed` and the tool ends with status 1 |
+| `shot NAME` | A picture of this moment, `OUTPUT_FOLDER/NAME.jpg`. `SIZE=1280x960` sets its size |
+| `mark NAME` | Prints place, speed and health |
+| `heal`, `slay` | Full health, or no monsters |
+
+Other words in a line with keys: `yaw=`, `turn=`, `pitch=` and `to=X,Z` move the mouse. `hop` presses jump every fourth step and `kicks` kicks whenever it is ready. `hang` holds the player in the air, for a picture from above. Things to wait for: `x` `y` `z` (feet), `v` (speed over the ground), `up`, `hp` and `far` (distance to the point of `to=`), each with `<` or `>`, and `ground` and `air`.
+
+The path of `LIST.txt` is in `OUTPUT_FOLDER/LIST.csv`, one line per step. For a mod, `log.txt` and `loader.log` lie there too. If `log.txt` says `CPU budget`, drawing in software was so slow that the loader stopped the script: use a display with a graphics chip behind it, or a smaller `SIZE`. With `-` in the place of a list the names of lists come from the standard input, so the game stays open between them. The first seconds of a level are dark, so wait 120 steps before the first picture. `put`, `heal`, `slay` and `hang` change the game's memory. Everything else is a key or the mouse.
+
+`tests/stunts` holds the lists behind [How the player moves](../docs/design/movement.md) and `hall.json`, the plan of the hall they are played in.
+
 **Wayland.** `tests/wayland.c` stands in for a desktop, because none can run in the background here. It speaks the parts of Wayland that SDL uses: one window, dma-buf pictures, keyboard, pointer, relative motion, pointer lock, fullscreen and decorations. It takes its orders on stdin and writes the picture that the game last handed over to a file. It shows that Foehn asks for the right things and reacts to the answers. It is not a real compositor, so scaling, several monitors and the quirks of GNOME, KDE or wlroots are not covered.
 
 ## What the game can reach
