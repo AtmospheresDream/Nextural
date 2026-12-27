@@ -363,6 +363,94 @@ static void linked_mods(void)
     CHECK(put(1, &seen, NX_GET_REPLACE, NULL) == NX_GET_LINKED);
 }
 
+static nx_get_error with_owner(const char *owner_name, const char *open_name)
+{
+    static char owner[8192], open[8192], about[1024];
+    uint8_t owner_key[1][32];
+    size_t owner_len = load(data_dir, owner_name, owner, sizeof owner);
+    size_t open_len = load(data_dir, open_name, open, sizeof open);
+    const char *hex;
+    int i;
+
+    memset(about, 0, sizeof about);
+    CHECK(owner_len && open_len && load(data_dir, "open/about.txt", about, sizeof about - 1));
+    hex = strstr(about, "owner = ") + 8;
+    for (i = 0; i < 32; i++) {
+        char two[3] = {hex[2 * i], hex[2 * i + 1], 0};
+        owner_key[0][i] = (uint8_t)strtoul(two, NULL, 16);
+    }
+    CHECK(nx_get_list_read(&list, game, owner, owner_len, (const uint8_t (*)[32])owner_key, 1,
+                           now_version, 1798300000, 0) == NX_GET_OK);
+    CHECK(list.count == 1 && list.own == 1 && !list.mods[0].open);
+    return nx_get_open_read(&list, game, owner, owner_len, open, open_len,
+                            (const uint8_t (*)[32])owner_key, 1, now_version, 1798300000);
+}
+
+static nx_get_local look_at(size_t i)
+{
+    nx_get_local local;
+    CHECK(nx_get_look(&local, game, &list.mods[i]) == NX_GET_OK);
+    return local;
+}
+
+static nx_get_error take(size_t i, const char *zip_name, unsigned flags)
+{
+    static char zip[8192];
+    size_t len = load(data_dir, zip_name, zip, sizeof zip);
+    nx_get_local seen = look_at(i);
+    int waiting = 7;
+    nx_get_error error;
+
+    CHECK(len);
+    error = nx_get_install(game, &list.mods[i], &seen, zip, len, flags, NULL, NULL, &waiting);
+    CHECK(!waiting);
+    return error;
+}
+
+static void open_mods(void)
+{
+    char notes[4096] = "";
+    const nx_get_mod *yard = &list.mods[1];
+    nx_get_local seen;
+
+    CHECK(with_owner("open/owner-withdrawn.txt", "open/open.txt") == NX_GET_NOT_SIGNED && !list.sites);
+    CHECK(with_owner("open/owner.txt", "open/refused/one-letter-in-the-title.txt") == NX_GET_NOT_SIGNED);
+    CHECK(list.sites == 1 && list.count == 1 && !nx_get_open_used(game));
+
+    CHECK(with_owner("open/owner.txt", "open/open-program.txt") == NX_GET_OK && list.count == 2);
+    CHECK(take(1, "open/lift.zip", NX_GET_TAKE_MAKER) == NX_GET_ARCHIVE && !there("mods/lift/mod.txt"));
+
+    CHECK(with_owner("open/owner.txt", "open/open.txt") == NX_GET_OK && list.count == 3);
+    CHECK(yard->open && yard->fits && !yard->stale && !strcmp(yard->id, "yard") && !strcmp(yard->author, "Rosa"));
+    seen = look_at(1);
+    CHECK(seen.state == NX_GET_ABSENT && seen.new_maker);
+    CHECK(take(1, "open/yard-1.0.1.zip", 0) == NX_GET_CHANGED && !there("mods/yard/mod.txt"));
+    CHECK(take(1, "open/yard-1.0.1.zip", NX_GET_TAKE_MAKER) == NX_GET_OK && there("mods/yard/mod.txt"));
+    seen = look_at(1);
+    CHECK(seen.state == NX_GET_SAME && !seen.new_maker && nx_get_open_used(game));
+    CHECK(look_at(2).new_maker);
+
+    CHECK(with_owner("open/owner.txt", "open/open-taken-over.txt") == NX_GET_OK);
+    seen = look_at(1);
+    CHECK(seen.state == NX_GET_OTHER_MAKER && seen.new_maker && seen.version.patch == 1);
+    CHECK(take(1, "open/yard-1.0.2.zip", NX_GET_REPLACE) == NX_GET_CHANGED);
+    CHECK(with_owner("open/owner.txt", "open/open.txt") == NX_GET_OLD_LIST && list.count == 1);
+
+    CHECK(with_owner("open/owner.txt", "open/open-update.txt") == NX_GET_OK);
+    seen = look_at(1);
+    CHECK(seen.state == NX_GET_UPDATE && !seen.new_maker && !seen.saves_lost);
+    CHECK(load(game, "modsget/makers.txt", notes, sizeof notes - 1));
+    save("modsget/makers.txt", "");
+    seen = look_at(1);
+    CHECK(seen.state == NX_GET_MINE && seen.new_maker);
+    save("modsget/makers.txt", notes);
+    CHECK(take(1, "open/yard-1.0.2.zip", 0) == NX_GET_OK && look_at(1).state == NX_GET_SAME);
+    CHECK(!there("modsget/kept/yard-1/mod.txt"));
+
+    CHECK(with_owner("open/owner-next-key.txt", "open/open-next-key.txt") == NX_GET_OK && list.count == 3);
+    CHECK(look_at(1).state == NX_GET_NEWER);
+}
+
 int main(int argc, char **argv)
 {
     const char *mode = argc > 3 ? argv[3] : "";
@@ -440,6 +528,7 @@ int main(int argc, char **argv)
 #ifndef NX_PLACE_DLL
         processes();
 #endif
+        open_mods();
         say("get: all of it is right\n");
     }
     return 0;

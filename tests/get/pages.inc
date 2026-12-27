@@ -64,7 +64,7 @@ void nx_update_back(void)
 }
 int nx_again_can(void) { return again_can; }
 int nx_again(void) { return ++agains > 1; }
-nx_get_build nx_job_build(const char *text)
+nx_get_build nx_job_base(const char *text)
 {
     unsigned v[4] = {0};
     int n = sscanf(text, "%u.%u.%u-beta.%u", v, v + 1, v + 2, v + 3);
@@ -157,6 +157,56 @@ static void needs_test(nx_get_mod *m, nx_get_local *l)
     assert(!drew("Needs"));
 }
 
+static void makers_test(nx_get_mod *m, nx_get_local *l)
+{
+    static const char other[] = "The maker of this mod is not the one you", first[] = "Your first mod by WWW";
+    m->open = l->new_maker = 1;
+    memset(m->author, 'W', 24);
+    m->author[24] = 0;
+    l->saves_lost = 0;
+    l->state = NX_GET_ABSENT;
+    offers(ACT, "Install", -1);
+    shows(first);
+    assert(drew("sounds, never programs.") && drew("Install"));
+    press(BACK);
+    shows("by WWW");
+    press(FIRST_GET);
+    assert(!drew(first));
+    press(ACT);
+    offers(YES, first, NX_GET_TAKE_MAKER);
+    l->state = NX_GET_MINE;
+    press(ACT);
+    offers(YES, first, -1);
+    offers(YES, "Yours is different. Replace it?", NX_GET_REPLACE | NX_GET_TAKE_MAKER);
+    l->state = NX_GET_OTHER_MAKER;
+    l->version = (nx_get_version){1, 0, 0};
+    for (l->new_maker = 0; l->new_maker < 2; ++l->new_maker) {
+        offers(ACT, other, NX_GET_TAKE_MAKER);
+        assert(drew("You have 1.0.0") && drew("Take it from WWWWWWWWWWWWWWWWWWWWWWWW"));
+    }
+    l->saves_lost = 1;
+    offers(ACT, other, -1);
+    offers(YES, "Saves made with 1.0.0 may not load.", NX_GET_TAKE_MAKER);
+    m->fits = 0;
+    shows("Needs Nextural");
+    assert(!drew(other) && !drew("Take it from"));
+    m->fits = 1;
+    m->author[0] = 0;
+    shows("Take it from nextural.dev");
+    job_view.state = NX_JOB_DONE;
+    job_view.before = NX_GET_OTHER_MAKER;
+    shows("Your old copy is in modsget/kept.");
+    job_view.state = NX_JOB_LIST;
+    job_view.others = NX_JOB_OTHERS_FAILED;
+    press(BACK);
+    shows("Mods by other makers cannot be loaded now.");
+    job_view.others = NX_JOB_OTHERS;
+    shows("Outposts");
+    assert(!drew("Mods by other makers"));
+    press(FIRST_GET);
+    m->open = l->new_maker = l->saves_lost = 0;
+}
+
 static void get_test(void)
 {
     static const struct {
@@ -236,10 +286,10 @@ static void get_test(void)
     snprintf(m[0].title, sizeof m[0].title, "Outposts");
     m[0].version = (nx_get_version){1, 0, 1};
     shows("Outposts");
-    assert(drew("64 mods") && drew("1.0.1   67.1 MB") && drew("...") && drew("Next") && !drew("installed"));
+    assert(drew("320 mods") && drew("1.0.1   67.1 MB") && drew("...") && drew("Next") && !drew("installed"));
     job_view.looked = job_list.count;
     static const char *const states[] = {"not installed", "installed", "update", "yours is newer", "yours is different",
-                                         "ready, restart", "cannot be read", "is a link", "mods is a link"};
+                                         "has another maker", "ready, restart", "cannot be read", "is a link", "mods is a link"};
     for (int s = NX_GET_ABSENT; s <= NX_GET_MODS_LINK; ++s) {
         for (size_t i = 0; i < job_list.count; ++i)
             l[i].state = (nx_get_state)s;
@@ -247,11 +297,11 @@ static void get_test(void)
     }
     m[1].fits = 0;
     shows("needs Nextural 10.10.10");
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 53; ++i)
         press(NEXT);
     shows("Previous");
     assert(!drew("Next") && !drew("Outposts"));
-    press(FIRST_GET + 63);
+    press(FIRST_GET + 1);
     shows("Download 67.1 MB, 14.3 MB on the disk");
     press(BACK);
     assert(drew("Previous") && !drew("Next"));
@@ -314,6 +364,7 @@ static void get_test(void)
     shows("mods is a link.");
     assert(drew("Nothing can be installed into it.") && !drew("mods/fetched_0") && !drew("Install"));
     needs_test(m, l);
+    makers_test(m, l);
 
     job_view.busy = job_view.installing = 1;
     job_view.state = NX_JOB_FETCHING;
@@ -646,7 +697,7 @@ static void update_test(void)
         {{.state = NX_UPDATE_OUT, .mods = 12}, "New versions of 12 mods are out.", "New versions of mods", 1},
         {{.state = NX_UPDATE_READY, .mods = 1}, "1 mod is ready.", "Mods are updated.", 0},
         {{.state = NX_UPDATE_READY, .mods = 12}, "12 mods are ready.", "Mods are updated.", 0},
-        {{.state = NX_UPDATE_NEWEST, .asks = 1}, "Get mods has 1 update that asks first.", "", 1},
+        {{.state = NX_UPDATE_NEWEST, .asks = 1}, "Get mods has 1 update that asks first.", "are out, see MODS, Get mods.", 1},
         {{.state = NX_UPDATE_NEWEST, .fresh = 1}, "You have the newest versions.", "is new. See Changes on", 1},
         {{.state = NX_UPDATE_OUT, .version = {{1, 1, 11}, 0}, .failed = "1.1.11"}, "did not start twice.", "so ", 1},
         {{.state = NX_UPDATE_FAILED, .fetch = NX_FETCH_OFFLINE, .at = NX_JOB_THE_LIST}, "No connection to", "", 1},

@@ -28,7 +28,7 @@ for link in ready old; do
 done
 at=$run/files
 mkdir -p "$at/mods" "$at/modsget/ready" "$at/pictures"
-for name in new-notes new-state state ready/ember ready/holiday; do
+for name in new-notes new-1-state new-1-makers state makers ready/ember ready/holiday; do
 	echo mine > "$at/pictures/$(basename $name).txt"
 	ln -sr "$at/pictures/$(basename $name).txt" "$at/modsget/$name.txt"
 done

@@ -1,6 +1,6 @@
 use super::{
-    ARCHIVE_MAX, Contents, DEPTH_MAX, Error, FILE_MAX, FILES_MAX, PROGRAM_MAX,
-    PROGRAM_UNPACKED_MAX, Packed, Program, Release, UNPACKED_MAX,
+    ARCHIVE_MAX, Contents, DEPTH_MAX, Error, FILE_MAX, FILES_MAX, OPEN_ARCHIVE_MAX, OPEN_FILE_MAX,
+    OPEN_UNPACKED_MAX, PROGRAM_MAX, PROGRAM_UNPACKED_MAX, Packed, Program, Release, UNPACKED_MAX,
 };
 use crate::crypto::{Sha256, ct_equal, hex, sha256};
 use crate::{content, mods, vfs};
@@ -19,6 +19,28 @@ const PAPERS: [&str; 6] = [
     "credits.md",
     "credits.txt",
 ];
+
+pub(super) struct Limits {
+    archive: usize,
+    unpacked: u64,
+    file: u32,
+}
+
+pub(super) const LIMITS: Limits = Limits {
+    archive: ARCHIVE_MAX,
+    unpacked: UNPACKED_MAX,
+    file: FILE_MAX,
+};
+
+pub(super) const OPEN_LIMITS: Limits = Limits {
+    archive: OPEN_ARCHIVE_MAX,
+    unpacked: OPEN_UNPACKED_MAX,
+    file: OPEN_FILE_MAX,
+};
+
+pub fn paper(path: &str) -> bool {
+    PAPERS.contains(&path.to_ascii_lowercase().as_str())
+}
 
 pub fn crc32(data: &[u8]) -> u32 {
     const TABLE: [u32; 256] = {
@@ -61,16 +83,16 @@ impl Tree {
     }
 }
 
-pub(super) struct Entry<'a> {
+pub struct Entry<'a> {
     pub path: &'a str,
     pub size: u32,
-    crc: u32,
+    pub crc: u32,
     packed: bool,
     body: &'a [u8],
 }
 
 impl<'a> Entry<'a> {
-    pub(super) fn data(&self) -> Result<Cow<'a, [u8]>, Error> {
+    pub fn data(&self) -> Result<Cow<'a, [u8]>, Error> {
         let data = if self.packed {
             content::inflated(self.body, self.size as usize)
                 .map(Cow::Owned)
@@ -111,7 +133,7 @@ impl<'a> Reader<'a> {
 fn name_ok(id: &str, path: &str, lower: &str) -> bool {
     path.bytes().all(|c| (32..127).contains(&c))
         && path.bytes().filter(|c| *c == b'/').count() <= DEPTH_MAX
-        && (PAPERS.contains(&lower)
+        && (paper(lower)
             || vfs::mod_file(id, path).is_ok_and(|plain| plain == lower)
                 && (lower != MANIFEST || path == MANIFEST))
 }
@@ -129,6 +151,7 @@ fn same_folders(path: &str, before: &str) -> bool {
 fn read<'a>(
     id: &str,
     data: &'a [u8],
+    limits: &Limits,
     allowed: impl Fn(&str, &str) -> bool,
 ) -> Option<Vec<Entry<'a>>> {
     let mut end = Reader(data.get(data.len().checked_sub(22)?..)?);
@@ -180,7 +203,7 @@ fn read<'a>(
         let body = files.take(inside as usize)?;
 
         total = total.checked_add(size.into())?;
-        if size > FILE_MAX || total > UNPACKED_MAX || !packed && inside != size {
+        if size > limits.file || total > limits.unpacked || !packed && inside != size {
             return None;
         }
         let lower = path.to_ascii_lowercase();
@@ -206,7 +229,7 @@ fn read<'a>(
     (files.0.is_empty() && directory.0.is_empty()).then_some(entries)
 }
 
-pub(super) struct Archive<'a> {
+pub struct Archive<'a> {
     pub entries: Vec<Entry<'a>>,
     pub contents: Contents,
     pub about: mods::Summary,
@@ -215,12 +238,14 @@ pub(super) struct Archive<'a> {
 pub(super) fn open<'a>(
     id: &str,
     data: &'a [u8],
+    limits: &Limits,
     mut step: impl FnMut(u32) -> Result<(), Error>,
 ) -> Result<Archive<'a>, Error> {
-    if data.len() > ARCHIVE_MAX || !vfs::mod_id_ok(id) {
+    if data.len() > limits.archive || !vfs::mod_id_ok(id) {
         return Err(Error::Archive);
     }
-    let entries = read(id, data, |path, lower| name_ok(id, path, lower)).ok_or(Error::Archive)?;
+    let allowed = |path: &str, lower: &str| name_ok(id, path, lower);
+    let entries = read(id, data, limits, allowed).ok_or(Error::Archive)?;
     if !entries.iter().any(|entry| entry.path == MANIFEST) {
         return Err(Error::Archive);
     }
@@ -253,6 +278,7 @@ pub(super) fn open_release<'a>(
     id: &str,
     release: &Release,
     data: &'a [u8],
+    limits: &Limits,
     mut step: impl FnMut(u32) -> Result<(), Error>,
 ) -> Result<Archive<'a>, Error> {
     if data.len() != release.size as usize {
@@ -262,7 +288,7 @@ pub(super) fn open_release<'a>(
         return Err(Error::Hash);
     }
     step(release.size)?;
-    let archive = open(id, data, step)?;
+    let archive = open(id, data, limits, step)?;
     let found = &archive.contents;
     if found.unpacked != release.unpacked
         || found.files != release.files
@@ -277,11 +303,20 @@ pub(super) fn open_release<'a>(
 }
 
 pub fn check_archive(id: &str, data: &[u8]) -> Result<Contents, Error> {
-    open(id, data, |_| Ok(())).map(|archive| archive.contents)
+    open(id, data, &LIMITS, |_| Ok(())).map(|archive| archive.contents)
+}
+
+pub fn check_open_archive<'a>(id: &str, data: &'a [u8]) -> Result<Archive<'a>, Error> {
+    open(id, data, &OPEN_LIMITS, |_| Ok(()))
 }
 
 pub fn check_release(id: &str, release: &Release, data: &[u8]) -> Result<Contents, Error> {
-    open_release(id, release, data, |_| Ok(())).map(|archive| archive.contents)
+    let limits = if release.sign.is_some() {
+        &OPEN_LIMITS
+    } else {
+        &LIMITS
+    };
+    open_release(id, release, data, limits, |_| Ok(())).map(|archive| archive.contents)
 }
 
 pub fn check_program(kind: Program, want: &Packed, data: &[u8]) -> Result<Vec<u8>, Error> {
@@ -295,7 +330,7 @@ pub fn check_program(kind: Program, want: &Packed, data: &[u8]) -> Result<Vec<u8
         Program::Loader => ("nextural.dll", b"MZ"),
         Program::Foehn => ("foehn", b"\x7fELF"),
     };
-    let entries = read("nextural", data, |path, _| path == name).ok_or(Error::Archive)?;
+    let entries = read("nextural", data, &LIMITS, |path, _| path == name).ok_or(Error::Archive)?;
     let [entry] = entries.as_slice() else {
         return Err(Error::Archive);
     };

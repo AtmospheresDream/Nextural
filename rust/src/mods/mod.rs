@@ -18,7 +18,7 @@ pub(crate) use abi::Dependency;
 pub use abi::Version;
 
 const FILE_MAX: usize = 65536;
-const LINES: usize = 2000;
+pub(crate) const LINES: usize = 2000;
 const LINE_MAX: usize = 1024;
 const MOD_MAX: usize = 256;
 
@@ -163,10 +163,14 @@ impl<'a> Lines<'a> {
         if data.len() > FILE_MAX {
             return Err(Diagnostic::new(E::Limit, 0, "file exceeds 64 KiB"));
         }
+        Self::up_to(data, LINES)
+    }
+    pub(crate) fn up_to(data: &'a [u8], most: usize) -> Parsed<Self> {
         let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data);
         let lines = || data.split_inclusive(|&c| c == b'\n');
-        if lines().count() > LINES {
-            return Err(Diagnostic::new(E::Limit, 0, "file exceeds 2000 lines"));
+        if lines().count() > most {
+            let reason = format!("file exceeds {most} lines");
+            return Err(Diagnostic::new(E::Limit, 0, reason));
         }
         for (i, raw) in lines().enumerate() {
             let bytes = raw

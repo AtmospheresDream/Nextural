@@ -81,7 +81,7 @@ static void run(WCHAR part)
 		CHECK(fetch_start(NX_FETCH_LIST, 0, 65536) == NX_FETCH_BROKEN && fetch_read(1, &byte, 1, 0) == NX_FETCH_BROKEN);
 		fetch_stop(1);
 	} else if (part == 'g') {
-		CHECK(!fetch(NX_FETCH_LIST, 0, LIST_SIZE) && !fetch(NX_FETCH_ARCHIVE, file, 0x200000) && fetch(NX_FETCH_ARCHIVE, endless, 100000) == NX_FETCH_TOO_BIG);
+		CHECK(!fetch(NX_FETCH_LIST, 0, LIST_SIZE) && !fetch(NX_FETCH_OPEN, 0, OPEN_SIZE) && !fetch(NX_FETCH_ARCHIVE, file, 0x200000) && fetch(NX_FETCH_ARCHIVE, endless, 100000) == NX_FETCH_TOO_BIG);
 		check_helper_is_out_of_reach();
 		CHECK(!fetch(NX_FETCH_LIST, 0, LIST_SIZE));
 	} else {

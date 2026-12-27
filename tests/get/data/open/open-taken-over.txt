@@ -1,0 +1,48 @@
+NXOPEN1
+sign = c6107c1842c20449 9106907da3a1c047957e6628ecfb3968b8876354d28b3727b9fa7976ec19a82e948002d0bb691694a3af6f1c3d71400179f83620f755acd4c264ad4502599e0c
+
+format = 1
+serial = 813
+made = 1798213600
+until = 1799423200
+log = 1290 0909090909090909090909090909090909090909090909090909090909090909
+
+[mod yard]
+title = Yard
+author = Otto 2
+about = A small yard with a lift.
+key = 74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9
+
+[release yard]
+version = 1.0.2
+nextural = 1.1.0
+made = 1798127200
+size = 469
+unpacked = 105
+files = 3
+sha256 = 9b10eba196e5ec29f8b1be3def422b30d7185abfbe7bf14dcc557d6cca10ea7e
+tree = f2b4612b8e504a84b06e2465b86b0a40d6c201e3d6497a91feefd4184e43b1e2
+manifest = 96a79b347882704f0ddb73a4da91b1334787152e91f6d9e612daf50fded4c2cb
+saves_from = 1.0.0
+saves_from = 1.0.1
+sign = 5c07b2ecc4d3d1b68b06224d868ab9d9b552948450923fc2a086be1c995f651ff1b73400204c09f1c9583cd449591e428b5ee39bf23be868d3f59d1fb7192b0b
+
+[mod pond]
+title = The Pond
+author = Otto 2
+about = A small yard with a lift.
+key = 74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9
+
+[release pond]
+version = 1.0.0
+nextural = 1.1.0
+made = 1798127200
+size = 469
+unpacked = 105
+files = 3
+sha256 = f0caffbb80f6e2c25941018729fc19a9373d9c73a8d4596f3485a974d1e4a23d
+tree = c0eb9bacfd8f8bd638af242c07fe85f5816d5308cdaa0d0f54431e8d2f5beca5
+manifest = 1197764245aacfdda6af6cdd9176efa7312892be8b60b69f8b7be7770134d1e7
+requires = yard >= 1.0
+requires = outposts
+sign = 9bb6f139db2b50863fd39a2028dc747900dfe5830c7c822a4ce1b80080b25576d63e85c6252bb9d1189c1c49524777538e5b55d90405c4f76a384cbb849e000e

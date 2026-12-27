@@ -297,5 +297,7 @@ static const char *update_line(void)
     else if (v.mods)
         snprintf(s, sizeof s, v.state == NX_UPDATE_READY ? "Mods are updated. Start the game again to use them."
                                                          : "New versions of mods are out, see MODS, Updates.");
+    else if (v.asks)
+        strcpy(s, "New versions of mods are out, see MODS, Get mods.");
     return s;
 }

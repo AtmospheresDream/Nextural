@@ -1,8 +1,12 @@
 #![allow(unsafe_code)]
 
+use super::makers::Makers;
 use super::place::{self, Disk, Found, Hold, Kind, Local, State, Wanted, Wish};
 use super::versions::in_time;
-use super::{Error, List, Mod, Nextural, RELEASES_MAX, Release, Version, read_list};
+use super::{
+    Error, List, MODS_MAX, Mod, Nextural, OPEN_LIST_MAX, OPEN_MODS_MAX, RELEASES_MAX, Release,
+    Version, check_open, open_keys, read_list,
+};
 use crate::ffi::write_cstr;
 use crate::mods::{Dependency, manifest};
 use crate::vfs;
@@ -17,6 +21,8 @@ const SAVES_MAX: usize = 16;
 const NEEDS_MAX: usize = 16;
 const REPLACE: u32 = 1;
 const LOADED: u32 = 2;
+const MAKER: u32 = 4;
+const ALL_MODS_MAX: usize = MODS_MAX.saturating_add(OPEN_MODS_MAX);
 
 type Root = *mut c_void;
 type Each = extern "C" fn(ctx: *mut c_void, name: *const c_char, kind: c_int, size: u64);
@@ -232,6 +238,8 @@ pub struct RawMod {
     stale: c_int,
     needs_count: usize,
     needs: [Dependency; NEEDS_MAX],
+    open: c_int,
+    key: [u8; 32],
 }
 
 #[repr(C)]
@@ -241,7 +249,9 @@ pub struct RawList {
     until: i64,
     stale: c_int,
     count: usize,
-    mods: [RawMod; super::MODS_MAX],
+    own: usize,
+    sites: c_int,
+    mods: [RawMod; ALL_MODS_MAX],
     nextural: Nextural,
     beta: Nextural,
 }
@@ -252,6 +262,7 @@ pub struct RawLocal {
     state: c_int,
     version: Version,
     saves_lost: c_int,
+    new_maker: c_int,
     tree: [u8; 32],
 }
 
@@ -261,6 +272,7 @@ impl RawLocal {
             state: local.state as c_int,
             version: local.version,
             saves_lost: local.saves_lost.into(),
+            new_maker: local.new_maker.into(),
             tree: local.tree,
         }
     }
@@ -296,6 +308,8 @@ impl RawMod {
         for (slot, text) in self.needs.iter_mut().zip(&release.requires) {
             *slot = manifest::dependency(text).ok()?;
         }
+        self.open = of.key.is_some().into();
+        self.key = of.key.unwrap_or_default();
         Some(())
     }
 
@@ -317,6 +331,8 @@ impl RawMod {
             manifest: self.manifest,
             saves_from: self.saves_from.get(..self.saves_from_count)?.to_vec(),
             requires: Vec::new(),
+            page: None,
+            sign: None,
         })
     }
 
@@ -335,6 +351,7 @@ fn with_mod<T>(
         id: of.id().ok_or(Error::Damaged)?,
         release: &release,
         known: of.known().ok_or(Error::Damaged)?,
+        maker: (of.open != 0).then_some(of.key),
     };
     then(of, &want)
 }
@@ -412,6 +429,8 @@ pub extern "C" fn nx_get_list_read(
         for (slot, of) in out.mods.iter_mut().zip(&list.mods) {
             slot.fill(of, nextural, stale).ok_or(Error::Damaged)?;
         }
+        out.own = list.mods.len();
+        out.sites = open_keys(&list, now).len() as c_int;
         out.serial = list.serial;
         out.made = list.made;
         out.until = list.until;
@@ -421,6 +440,57 @@ pub extern "C" fn nx_get_list_read(
         out.beta = list.beta.unwrap_or_default();
         Ok(())
     }))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nx_get_open_read(
+    out: *mut RawList,
+    game: *const c_char,
+    owner: *const c_void,
+    owner_len: usize,
+    data: *const c_void,
+    len: usize,
+    keys: *const [u8; 32],
+    key_count: usize,
+    nextural: Version,
+    now: i64,
+) -> c_int {
+    let Some(out) = (unsafe { out.as_mut() }) else {
+        return Error::Memory as c_int;
+    };
+    if owner_len > super::LIST_MAX || len > OPEN_LIST_MAX || key_count > KEYS_MAX {
+        return Error::NotSigned as c_int;
+    }
+    let spans = unsafe {
+        (
+            crate::ffi::bytes(owner.cast(), owner_len),
+            crate::ffi::bytes(data.cast(), len),
+            crate::ffi::array(keys, key_count),
+        )
+    };
+    let (Some(owner), Some(data), Some(keys)) = spans else {
+        return Error::NotSigned as c_int;
+    };
+    code(Game::open(game).and_then(|game| {
+        let owner = read_list(owner, keys)?;
+        let makers = Makers::read(&game);
+        let open = check_open(data, &owner, now, makers.serials())?;
+        let own = owner.mods.len();
+        let slots = out.mods.get_mut(own..).ok_or(Error::Damaged)?;
+        for (slot, of) in slots.iter_mut().zip(&open.list.mods) {
+            slot.fill(of, nextural, false).ok_or(Error::Damaged)?;
+        }
+        out.count = own.saturating_add(open.list.mods.len());
+        let _ = makers.saw(&game, &open.keys, open.list.serial);
+        Ok(())
+    }))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nx_get_open_used(game: *const c_char) -> c_int {
+    Game::open(game)
+        .is_ok_and(|game| Makers::read(&game).any_open(&game))
+        .into()
 }
 
 #[unsafe(no_mangle)]
@@ -469,6 +539,7 @@ pub extern "C" fn nx_get_install(
         let wish = Wish {
             replace: flags & REPLACE != 0,
             loaded: flags & LOADED != 0,
+            maker: flags & MAKER != 0,
             keep: SHARED.load(Ordering::SeqCst),
         };
         let mut step = |done, total| step.is_some_and(|step| step(ctx, done, total) != 0);
@@ -481,8 +552,8 @@ pub extern "C" fn nx_get_install(
 }
 
 const _: () = assert!(
-    size_of::<RawLocal>() == 48
+    size_of::<RawLocal>() == 52
         && size_of::<Nextural>() == 172
         && core::mem::offset_of!(RawMod, known) == 1236
-        && size_of::<RawMod>() == if size_of::<usize>() == 8 { 2384 } else { 2368 }
+        && size_of::<RawMod>() == if size_of::<usize>() == 8 { 2424 } else { 2404 }
 );

@@ -143,6 +143,8 @@ void nx_update_reached(int quiet)
         return;
     if (nx_update_read(&up.notes, up.game))
         return;
+    if (!up.self)
+        up.notes.failed[0] = 0;
     up.there = 1;
     nx_job_place(up.game);
     if (up.self && strcmp(up.notes.ran, NX_VERSION)) {

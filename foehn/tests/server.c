@@ -131,6 +131,7 @@ static void answer(int s)
 	strcpy(shared->last, ask);
 	__atomic_add_fetch(&shared->requests, 1, __ATOMIC_SEQ_CST);
 	if (!strncmp(ask, "GET /api/v1/index ", 18)) return serve(s, shared->list_mode, LIST_SIZE);
+	if (!strncmp(ask, "GET /api/v1/open ", 17)) return serve(s, shared->list_mode, OPEN_SIZE);
 	if (sscanf(ask, "GET /files/%2x%2x%2x%2x%2x", &mode, &b[0], &b[1], &b[2], &b[3]) == 5) return serve(s, mode, b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24);
 	head(s, "404 Not Found", 0, "");
 }

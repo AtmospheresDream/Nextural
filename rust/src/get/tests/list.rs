@@ -106,6 +106,22 @@ fn the_example_list_is_read() {
 }
 
 #[test]
+fn a_release_can_name_its_page() {
+    let of = |more: &str| read(&body(&(release("1.0.0") + more)));
+    let page = |list: List| list.mods[0].releases[0].page;
+    assert_eq!(of("").map(page), Ok(None));
+    let sum = "0c".repeat(32);
+    assert_eq!(of(&format!("page = {sum}\n")).map(page), Ok(Some([12; 32])));
+    for wrong in [
+        "page = 0c\n".to_owned(),
+        format!("page = {}\n", sum.to_uppercase()),
+        format!("page = {sum}\npage = {sum}\n"),
+    ] {
+        assert_eq!(of(&wrong).map(page), Err(Error::Damaged), "{wrong}");
+    }
+}
+
+#[test]
 fn every_byte_of_the_list_counts() {
     let keys = [key()];
     for at in 0..EXAMPLE.len() {
@@ -242,7 +258,7 @@ fn a_wrong_body_refuses_the_whole_list() {
             .map(|n| release(&format!("1.0.{n}")))
             .collect::<String>(),
     );
-    let versions = vec!["1.0.0"; 17].join(", ");
+    let versions = ["1.0.0"; 17].join(", ");
     for (from, to) in [
         ("format = 1\n", ""),
         ("format = 1\n", "format = 2\n"),
@@ -476,4 +492,41 @@ fn betas_come_before_their_finished_version() {
     let builds = order.map(|text| text.parse::<Build>().unwrap());
     assert!(builds.is_sorted_by(|a, b| a < b));
     assert_eq!(builds.map(|build| build.to_string()), order);
+}
+
+#[test]
+fn the_site_keys_are_read() {
+    let key = |c: &str| c.repeat(32);
+    let part = |c: &str, until: i64| format!("[open {}]\nuntil = {until}\n", key(c));
+    let list = |parts: &str| read(&body(&release("1.0.0")).replace("[mod ember]", parts));
+    let end = 1000 + OPEN_LIFE_MAX;
+    let found = list(&format!("{}[mod ember]", part("ab", end))).unwrap();
+    let first = SiteKey {
+        key: [0xab; 32],
+        until: end,
+    };
+    assert_eq!((found.open, found.mods.len()), (vec![first], 1));
+    let both = format!(
+        "{}[mod ember]\ntitle = A\n{}",
+        part("ab", end),
+        part("cd", 5)
+    );
+    let both = body(&release("1.0.0")).replace("[mod ember]\ntitle = Ember\n", &both);
+    let found = read(&both).unwrap();
+    assert_eq!(found.open.len(), 2);
+    assert_eq!((found.open[1].until, found.mods[0].releases.len()), (5, 1));
+    for wrong in [
+        part("ab", end + 1),
+        format!("[open {}]\n", key("ab")),
+        format!("{}until = 5\n", part("ab", end)),
+        part("ab", 5) + &part("ab", 6),
+        part("ab", 5) + &part("cd", 5) + &part("ef", 5),
+        part("AB", 5),
+        part("ab", 5).replace("abab]", "ab]"),
+        part("ab", 5).replace("= 5", "= -5"),
+        part("ab", 5).replace("[open ", "[open now "),
+    ] {
+        let read = list(&format!("{wrong}[mod ember]"));
+        assert_eq!(read, Err(Error::Damaged), "{wrong}");
+    }
 }

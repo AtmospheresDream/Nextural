@@ -91,19 +91,7 @@ impl Shelf<'_> {
     }
 
     pub fn swap(&self, disk: &impl Disk, name: &str, text: &str) -> Result<(), Error> {
-        for n in 1..10_000u32 {
-            let new = self.at(&format!("new-{n}-{name}"));
-            match disk.create(&new, text.as_bytes()) {
-                Err(Error::Changed) => continue,
-                done => done?,
-            }
-            let done = disk.rename(&new, &self.at(name), true);
-            if done.is_err() {
-                let _ = disk.remove(&new, false);
-            }
-            return done;
-        }
-        Err(Error::Disk)
+        place::swap(disk, self.base, name, text)
     }
 
     fn holds(&self, disk: &impl Disk, line: &Line) -> bool {

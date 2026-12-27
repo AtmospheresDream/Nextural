@@ -1,10 +1,12 @@
 # Get mods: the list, the archive, the folder
 
-The page "Get mods" installs mods from the mod service. The service, its storage and the connection are not trusted. The only thing that is trusted is the owner's key, whose public half is built into the loader. This page tells how a list and an archive are checked and how a mod gets into `mods/`.
+The page "Get mods" installs mods from the mod service. The service, its storage and the connection are not trusted. The only thing that is trusted is the owner's key, whose public half is built into the loader. Mods that everybody can publish will stand in a second list, the open list, which the owner's list allows. Its format and its rules are in [open-list.md](open-list.md), and this page tells only what the game does with it. This page tells how a list and an archive are checked and how a mod gets into `mods/`.
 
 | Part | Where |
 |-|-|
 | Reading and checking the list, the archive and the release | `rust/src/get/list.rs`, `rust/src/get/archive.rs`, also used by the website and the publishing tool |
+| Reading and checking the open list, and the text that an author signs | `rust/src/get/open.rs` |
+| What the game remembers about makers, `modsget/makers.txt` | `rust/src/get/makers.rs` |
 | Looking at `mods/`, unpacking, moving, recovering | `rust/src/get/place.rs`, with the disk calls in `src/get/place.c` |
 | Functions and types for the loader | `src/get/nx_get.h`, with the Rust side in `rust/src/get/ffi.rs` |
 | The page in the MODS menu | `src/get/page.inc`, included by `src/loader/mod_menu.c` |
@@ -39,12 +41,14 @@ The body follows the line rules of [manifest.md](manifest.md). Unknown keys and 
 | `[nextural <version>]`, at most once, before the mods | `loader`, `foehn` | Size and SHA-256 of an archive, one space between them: the newest finished Nextural |
 | | `news` | What is new, 1 to 90 printable ASCII characters, optional |
 | `[beta <version>]`, at most once, before the mods | `loader`, `foehn`, `news` | The same for the newest beta, `MAJOR.MINOR.PATCH-beta.N` with N from 1 to 65535. It is higher than the finished version in the same list, otherwise the whole list is refused. `1.1.1` is higher than every beta of 1.1.1 |
+| `[open <key>]`, at most two, before the mods | `until` | The public key of the site in 64 hex digits, and until when it may sign open lists ([open-list.md](open-list.md)). Older versions skip the section |
 | `[mod <id>]` | `title`, `author`, `about` | as in `mod.txt`, the last two are optional |
 | `[release <id>]`, after its mod, newest first | `version`, `nextural` | `MAJOR.MINOR.PATCH`. `nextural` is the oldest version that can run it |
 | | `made` | Unix seconds |
 | | `size`, `unpacked`, `files` | bytes of the archive, bytes of all files, number of files |
 | | `sha256`, `tree`, `manifest` | 64 hex digits each: archive, folder, `mod.txt` |
 | | `saves_from`, `requires` | as in `mod.txt`, optional |
+| | `page` | 64 hex digits, optional: the SHA-256 of the file about its page on the website. The game does not use it, and older versions skip it |
 
 **Old lists.** A signature stays valid for ever, so an attacker could show an old list with an old, weak version of a mod. Three things stand against that. The highest `serial` ever seen is kept in `modsget/state.txt` and a lower one is refused. The loader has a smallest `serial` built in. After `until` the list can be read, but nothing can be installed from it. Whoever deletes `modsget/state.txt` falls back to the built-in smallest serial.
 
@@ -68,12 +72,20 @@ A strict kind of ZIP, which a player can also unpack into `mods/` by hand. Whate
 1. The archive is in memory and stays there, so that nobody can change it between the check and the use.
 2. The folder in `mods/` is hashed again. If it is no longer what the player saw, nothing happens.
 3. There must be room for the files and 16 MiB more.
-4. Size, then SHA-256, then all rules above, then the sums, `tree` and `mod.txt` against the list. Until here nothing was written.
+4. Size, then SHA-256, then all rules above, then the sums, `tree` and `mod.txt` against the list. Until here nothing was written. A mod of the open list has lower limits: 32 MiB for the archive, 128 MiB unpacked, 32 MiB for one file.
 5. The files are written into the new folder `modsget/new-<n>`. A file that is already there is an error, never overwritten.
-6. A note with the hash of the new folder goes to `modsget/ready/<id>.txt`, and the folder to `modsget/ready/<id>`.
+6. The maker is written into `modsget/makers.txt`, see "Makers". A note with the hash of the new folder goes to `modsget/ready/<id>.txt`, and the folder to `modsget/ready/<id>`.
 7. If the mod is not loaded and no other game with mods runs, the folder moves in now, otherwise at the next start.
 
-**Moving in.** The waiting folder is hashed once more and must match its note. `mods/<id>` goes to `modsget/old/<id>`, the new folder to `mods/<id>`. If the second step fails, the first is undone. The old folder is deleted only if its hash is that of a release in the list and it holds no `store.dat` and no `save` folder. Otherwise it goes to `modsget/kept/<id>-<n>`, and nothing ever deletes that.
+**Moving in.** The waiting folder is hashed once more and must match its note. `mods/<id>` goes to `modsget/old/<id>`, the new folder to `mods/<id>`. If the second step fails, the first is undone. The old folder is deleted only if its hash is that of a release in the list, or the one that the game itself put there from the same maker, and it holds no `store.dat` and no `save` folder. Otherwise it goes to `modsget/kept/<id>-<n>`, and nothing ever deletes that.
+
+**Makers.** `modsget/makers.txt` holds who made a mod, as section 4 of [open-list.md](open-list.md) says. The rules:
+
+- An installed folder counts as a mod of a maker only if its hash is the remembered one. A changed folder, a folder without a line and a missing file all mean that nothing is known, and then the page asks.
+- The line is written before the folder moves in, and the one for the folder that is still there stays beside it. So there can be two lines for a mod, the newer one first, and whichever folder a cut leaves behind has its line.
+- A mod of another maker, also from an author to the owner's list or back, replaces nothing without its own question. The old folder always goes to `modsget/kept/`.
+- `nx_get_install` checks this again and refuses without `NX_GET_TAKE_MAKER`. The page alone is not trusted with it.
+- The file has at most 16,384 lines and 1 MiB. A line that cannot be read is dropped.
 
 **After a cut.** `nx_get_begin` runs before the mods are searched. It finishes or undoes every move that was cut off and removes what is left in `modsget/new-*`. At any moment, `mods/<id>` is the whole old folder, the whole new one, or missing for the time between two renames, and in the last case the next start puts it right.
 
@@ -83,7 +95,7 @@ A strict kind of ZIP, which a player can also unpack into `mods/` by hand. Whate
 
 ## The page
 
-**Get mods** is a button on the MODS page. It is there only if a key is built in, see "Keys" below. The page lists each mod with version, size and state. A mod's own page has its text and one button.
+**Get mods** is a button on the MODS page. It is there only if a key is built in, see "Keys" below. The page lists each mod with version, size and state, first the owner's, then those of the open list with "by NAME" in the place of version and size. That can be 64 and 256 mods, six on a page. A mod's own page has its text and one button.
 
 | State in the list | Button on the mod's page |
 |-|-|
@@ -92,11 +104,14 @@ A strict kind of ZIP, which a player can also unpack into `mods/` by hand. Whate
 | update | Update to 1.2.0. If the new version cannot load the old saves, the page says so and asks first |
 | yours is newer | none |
 | yours is different, because the player changed it or because the version is not in the list | Replace mine. The page asks first, and the player's folder goes to `modsget/kept/` |
+| has another maker: the installed one came from somebody else, or its author has a new key | Take it from NAME. The page says so, and the old folder goes to `modsget/kept/` |
 | ready, restart | Enable, if the mod is still off |
 | needs Nextural 1.3.0 | none |
 | cannot be read | none |
 | is a link, or mods is a link | none. The page says which folder it is, and that it is left alone |
 
+- Before the first mod of an author who has none on this computer, the page asks once: "Your first mod by NAME.", what the site checks and what it does not, and **Install**. The **Back** button leaves the question. The questions about a folder that is replaced and about saves come after it, if they apply.
+- If the open list cannot be loaded or is refused, the owner's mods are there as always, and below them stands "Mods by other makers cannot be loaded now." The reason is in `mods/loader.log`. Coming to the page again loads both lists again.
 - If a mod has `requires` in the list and one of these mods is missing, off or in the wrong version, the page says so before and after the install, for example "Needs Horde Co-op 1.1.0 or newer." or "Needs Horde Co-op, which is not enabled yet." It names one mod at a time, the first that is not right, and the next one when that is settled. It installs nothing by itself, and **Install** works all the same.
 - An installed mod is off until the player chooses **Enable**, and it is loaded at the next start. The page says both. The list of the MODS page is made at the start of the game, so it shows a new mod after the next start. Until then the MODS page says "Start the game again to see the new mods.", and so does the page Campaigns when it has nothing to show. They do not say it after an update or after **Replace mine**, because that mod is in the list already.
 - The page loads nothing from the network before the player opens it. Updates have a page and a choice of their own ([update.md](update.md)), and the two share the job: while it loads an update, this page shows how far it is. Each time the player comes to the page from MODS, the mods in `mods/` are looked at again, and the list is loaded again if it is older than five minutes or could not be loaded before. While the page stays open, nothing is loaded by itself.
@@ -108,7 +123,9 @@ A strict kind of ZIP, which a player can also unpack into `mods/` by hand. Whate
 
 ## The job
 
-One thread does one thing at a time: load and check the list, load and install one mod, or go through all updates, from the list to the last mod. It never touches the game or the menu. The menu asks `nx_job_look` once per frame, which waits for nothing: bytes, phase and stop sign are atomic numbers, and the results are read only after the thread has ended. The thread runs below normal priority.
+One thread does one thing at a time: load and check both lists, load and install one mod, or go through all updates, from the list to the last mod. It never touches the game or the menu. The menu asks `nx_job_look` once per frame, which waits for nothing: bytes, phase and stop sign are atomic numbers, and the results are read only after the thread has ended. The thread runs below normal priority.
+
+The open list is loaded right after the owner's and only if that one names a site key that is still good. The page sees the two together or, if the open one failed, the first alone. A job that looks for updates loads it only if a mod of the open list is installed, and never the hour after it asked the server, because then it reads the owner's list that it has kept. It counts the updates it finds among open mods as ones that ask first and loads none of them ([update.md](update.md)).
 
 When the game ends, the job gets the stop sign and two seconds. If it needs longer, it ends with the game. What it leaves is only in `modsget/`, and the next start clears that up.
 
@@ -118,11 +135,11 @@ On Windows and Wine it is WinHTTP, loaded from the system folder when the page i
 
 | Rule | Value |
 |-|-|
-| Addresses | `https://nextural.dev/api/v1/index` and `https://nextural.dev/files/<sha256>.zip`, nothing else |
+| Addresses | `https://nextural.dev/api/v1/index`, `https://nextural.dev/api/v1/open` and `https://nextural.dev/files/<sha256>.zip`, nothing else |
 | TLS | 1.2 or 1.3, and the certificate must be right |
 | Answer | Only status 200. A redirect is an error and is not followed |
-| Size | The list 65,536 bytes, an archive exactly what the signed list says. The transfer ends at the first byte too many |
-| Time | 10 s for connecting, 20 s for the list, 15 minutes for an archive and at least 20 KiB in every 20 s |
+| Size | The list 65,536 bytes, the open list 524,288 bytes, an archive exactly what the signed list says. The transfer ends at the first byte too many |
+| Time | 10 s for connecting, 20 s for each list, 15 minutes for an archive and at least 20 KiB in every 20 s |
 | Sent about the player | Nothing. The agent name is `Nextural`, without a version. There are no cookies and no logins, also not at a proxy |
 
 In Foehn, `nx_fetch_foehn` also tells the job which Foehn runs, from the function `FoehnBuild` in its kernel32. Nothing is sent for that.
@@ -139,17 +156,18 @@ WinHTTP runs in its asynchronous mode, because only then can a transfer that han
 
 - It does not judge what a mod does. A mod from the list runs with the same rights as one that was copied by hand, see [sandbox.md](sandbox.md).
 - Another program of the same user can change `mods/` at any time, before and after.
+- The site checks the files of an open mod and nobody plays it. What a stolen key of the site or of an author can do is in section 6 of [open-list.md](open-list.md).
 - A stolen owner key can sign anything, also a program that runs on the computer of everybody who updates by himself. Only a new Nextural without that key helps, and the players have to get it by hand.
 
 ## Tests
 
 | Command | What runs |
 |-|-|
-| `make test-get` | The job with a made-up connection, a made-up core and a clock that is moved, under the thread checker: every state, stop in every state, a list that is too old, a version that was withdrawn, the end of the game in the middle. Also updates: the choices, the hour, betas, the way back, a changed mod, a mod that would lose saves, a version that did not start |
-| `make test-loader-features` | The pages Get mods and Updates, and the questions about new versions: every state and every message, 64 mods, the longest names, no two texts over each other, no button without a key |
-| `make test-rust` | The vectors of RFC 8032, a list signed by Node, every byte of a list changed, every bit of an archive changed, about a hundred bad names, bad headers, bad sizes, random damage, and the install with a made-up disk that is full or stops at any call, with a second stop during the recovery. Also an update of Nextural that is stopped at every call: `current.txt` always names a whole file |
-| `make test-place` | The same functions on a real disk, with the address checker on: links, also a start and an install with links in `modsget`, six games at once, 150 games that die at a random moment |
+| `make test-get` | The job with a made-up connection, a made-up core and a clock that is moved, under the thread checker: every state, stop in every state, a list that is too old, a version that was withdrawn, the end of the game in the middle. The open list: loaded, not offered, damaged, stopped, and never without the owner's list. Also updates: the choices, the hour, betas, the way back, a changed mod, a mod that would lose saves, a version that did not start, and an open mod that is never updated by itself |
+| `make test-loader-features` | The pages Get mods and Updates, and the questions about new versions: every state and every message, the questions about makers, 320 mods, the longest names, no two texts over each other, no button without a key |
+| `make test-rust` | The vectors of RFC 8032, a list signed by Node, every byte of a list changed, every bit of an archive changed, about a hundred bad names, bad headers, bad sizes, random damage, and the install with a made-up disk that is full or stops at any call, with a second stop during the recovery. The open list: the examples in `tests/get/data/open`, twenty lists that must be refused, a full one, and makers with a stop at every call. Also an update of Nextural that is stopped at every call: `current.txt` always names a whole file |
+| `make test-place` | The same functions on a real disk, with the address checker on: links, also a start and an install with links in `modsget`, six games at once, 150 games that die at a random moment. An open mod: installed, updated, from another maker, without `makers.txt`, with a program in the archive |
 | `make test-place-wine` | The Windows build under Wine, without the random deaths. The starts with a link run a second time with the check for Unix links switched off, as on Windows |
 | `make test-place-foehn` | The Windows build in Foehn behind its fence, also beside a Linux process that holds the lock. Needs `make -C foehn build/foehn build/load.exe` first |
 
-`NX_GET_FUZZ=1000000 cargo test --release get::` in `rust/` makes the random damage longer. `NX_GET_WRITE=1 cargo test fixtures` writes the files in `tests/get/data` again after a change of the format. Their key is a throwaway one, made from a fixed seed in the test.
+`NX_GET_FUZZ=1000000 cargo test --release get::` in `rust/` makes the random damage longer. `NX_GET_WRITE=1 cargo test fixtures` writes the files in `tests/get/data` again after a change of the format. Their key is a throwaway one, made from a fixed seed in the test. The files in `tests/get/data/open` have a page of their own, [README.md](https://github.com/AtmospheresDream/Nextural/blob/main/tests/get/data/open/README.md).

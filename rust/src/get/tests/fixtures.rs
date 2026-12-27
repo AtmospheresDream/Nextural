@@ -37,21 +37,13 @@ fn the_files_for_the_c_test_are_current() {
     ]
     .concat();
     let (pair, key) = pair(7);
-    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/get/data");
-    for (name, data) in [
-        ("old.zip", old),
-        ("new.zip", new),
-        ("list.txt", signed(&pair, body.as_bytes())),
-        ("key.bin", key.to_vec()),
-    ] {
-        let path = format!("{folder}/{name}");
-        if std::env::var_os("NX_GET_WRITE").is_some() {
-            std::fs::create_dir_all(folder).unwrap();
-            std::fs::write(&path, &data).unwrap();
-        }
-        assert!(
-            std::fs::read(&path).is_ok_and(|found| found == data),
-            "{path}"
-        );
-    }
+    on_disk(
+        "",
+        &[
+            ("old.zip".into(), old),
+            ("new.zip".into(), new),
+            ("list.txt".into(), signed(&pair, body.as_bytes())),
+            ("key.bin".into(), key.to_vec()),
+        ],
+    );
 }

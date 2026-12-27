@@ -83,7 +83,7 @@ These are the aims. The review that shows how well they are met is not finished.
 
 Foehn, the program for Linux, keeps the game inside its folder when it opens files. It also puts a fence around the game: the game can start no programs, it cannot end, signal or trace your other programs, it cannot change rights or times of files, it cannot build a world of its own with other files in it, it cannot read the most direct counters that tell when you type in other programs, and it cannot reach the terminal that started it. On Linux 6.2 or newer it can read files only in its own folder and in the folders that hold the system, so your home folder, other disks and backups stay closed, whatever the path under which they appear. Of the devices it can use only those for graphics, sound and input, so not your other terminals or a camera. Before Linux 6.2 the files are open to it, and Foehn says so in its log. The game also sees every environment variable that it was started with. So do not start it from a shell that exports passwords or access tokens.
 
-That helps, but it is not a sealed box. The network, the display and the session bus stay open to the game's code, and it can see whether a file exists whose full name it knows. [What the game can reach](foehn/README.md#what-the-game-can-reach) has the details. On Windows and in Wine there is no such fence.
+That helps, but it is not a sealed box. The network, the display and the session bus stay open to the game's code, and it can see whether a file exists whose full name it knows. [What the game can reach](https://github.com/AtmospheresDream/Nextural/blob/main/foehn/README.md#what-the-game-can-reach) has the details. On Windows and in Wine there is no such fence.
 
 ## Limits
 

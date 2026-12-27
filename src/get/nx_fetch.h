@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-enum { NX_FETCH_LIST = 1, NX_FETCH_ARCHIVE = 2 };
+enum { NX_FETCH_LIST = 1, NX_FETCH_ARCHIVE = 2, NX_FETCH_OPEN = 4 };
 enum {
     NX_FETCH_END = 0,
     NX_FETCH_WAIT = -1,

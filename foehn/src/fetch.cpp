@@ -26,7 +26,7 @@
 #endif
 
 enum { DATA = 1, END, FAILED, STOP = 3 };
-enum : uint32_t { LIST_BYTES = 65536, ARCHIVE_BYTES = 67108864, PACKET = 16384, LIST_SECONDS = 20, ARCHIVE_SECONDS = 900, SPARE_SECONDS = 3 };
+enum : uint32_t { LIST_BYTES = 65536, OPEN_BYTES = 524288, ARCHIVE_BYTES = 67108864, PACKET = 16384, LIST_SECONDS = 20, ARCHIVE_SECONDS = 900, SPARE_SECONDS = 3 };
 static const char NEVER_CONNECTED[] = "000 0.000000";
 
 struct Request {
@@ -65,6 +65,7 @@ struct Job {
 static uint32_t most_bytes(uint32_t kind)
 {
 	if (kind == NX_FETCH_LIST) return LIST_BYTES;
+	if (kind == NX_FETCH_OPEN) return OPEN_BYTES;
 	return kind == NX_FETCH_ARCHIVE ? +ARCHIVE_BYTES : 0;
 }
 
@@ -198,9 +199,10 @@ static void start_job(const Job &job)
 
 static void start_curl(const Request &r)
 {
-	Job job = {r.ticket, r.limit, r.kind == NX_FETCH_LIST ? +LIST_SECONDS : +ARCHIVE_SECONDS, nullptr, {}};
+	Job job = {r.ticket, r.limit, r.kind == NX_FETCH_ARCHIVE ? +ARCHIVE_SECONDS : +LIST_SECONDS, nullptr, {}};
+	const char *const path = r.kind == NX_FETCH_LIST ? "/api/v1/index" : r.kind == NX_FETCH_OPEN ? "/api/v1/open" : "/files/";
 	char *const url = job.url;
-	size_t n = snprintf(url, sizeof job.url, "%s://%s:%u%s", NX_GET_SECURE ? "https" : "http", NX_GET_HOST, (unsigned)NX_GET_PORT, r.kind == NX_FETCH_LIST ? "/api/v1/index" : "/files/");
+	size_t n = snprintf(url, sizeof job.url, "%s://%s:%u%s", NX_GET_SECURE ? "https" : "http", NX_GET_HOST, (unsigned)NX_GET_PORT, path);
 	if (r.kind == NX_FETCH_ARCHIVE) {
 		for (uint8_t byte : r.sha256) n += snprintf(url + n, sizeof job.url - n, "%02x", byte);
 		snprintf(url + n, sizeof job.url - n, ".zip");
@@ -295,7 +297,7 @@ static void read_request()
 	bool hashed = memcmp(r.sha256, none, sizeof none);
 	if (stopped(r.kind == STOP && !r.limit && !hashed, r.ticket)) return;
 	bool free = !helper.curl && !helper.waiting;
-	if (!free || !r.limit || r.limit > most_bytes(r.kind) || (r.kind == NX_FETCH_LIST && hashed) || r.ticket != helper.ticket + 1) leave();
+	if (!free || !r.limit || r.limit > most_bytes(r.kind) || (r.kind != NX_FETCH_ARCHIVE && hashed) || r.ticket != helper.ticket + 1) leave();
 	start_curl(r);
 }
 

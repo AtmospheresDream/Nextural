@@ -3,6 +3,9 @@ mod archive;
 mod ffi;
 mod list;
 #[cfg(not(target_family = "wasm"))]
+mod makers;
+mod open;
+#[cfg(not(target_family = "wasm"))]
 mod place;
 #[cfg(test)]
 mod tests;
@@ -12,8 +15,14 @@ mod update;
 mod versions;
 
 pub use crate::mods::Version;
-pub use archive::{check_archive, check_program, check_release, crc32};
-pub use list::{key_id, read_list};
+pub use archive::{
+    Archive, Entry, check_archive, check_open_archive, check_program, check_release, crc32, paper,
+};
+pub use list::{body, key_id, read_list};
+pub use open::{
+    OPEN_ARCHIVE_MAX, OPEN_DOMAIN, OPEN_FILE_MAX, OPEN_LIST_MAX, OPEN_MODS_MAX, OPEN_UNPACKED_MAX,
+    Open, alike, author_ok, check_open, copies, open_keys, read_open, statement, vouched,
+};
 use std::cmp::Ordering;
 
 pub const DOMAIN: &[u8; 20] = b"nextural mod list 1\n";
@@ -28,6 +37,8 @@ pub const DEPTH_MAX: usize = 16;
 pub const PROGRAM_MAX: usize = 16_777_216;
 pub const PROGRAM_UNPACKED_MAX: u32 = 33_554_432;
 pub const NEWS_MAX: usize = 90;
+pub const OPEN_KEYS_MAX: usize = 2;
+pub const OPEN_LIFE_MAX: i64 = 100 * 86_400;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(i32)]
@@ -62,6 +73,8 @@ pub struct Release {
     pub manifest: [u8; 32],
     pub saves_from: Vec<Version>,
     pub requires: Vec<String>,
+    pub page: Option<[u8; 32]>,
+    pub sign: Option<[u8; 64]>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -70,6 +83,7 @@ pub struct Mod {
     pub title: String,
     pub author: String,
     pub about: String,
+    pub key: Option<[u8; 32]>,
     pub releases: Vec<Release>,
 }
 
@@ -174,13 +188,21 @@ pub struct Nextural {
     pub news: News,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SiteKey {
+    pub key: [u8; 32],
+    pub until: i64,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct List {
     pub serial: u32,
     pub made: i64,
     pub until: i64,
+    pub log: Option<(u32, [u8; 32])>,
     pub nextural: Option<Nextural>,
     pub beta: Option<Nextural>,
+    pub open: Vec<SiteKey>,
     pub mods: Vec<Mod>,
 }
 

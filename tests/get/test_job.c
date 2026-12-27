@@ -7,12 +7,12 @@
 #include <string.h>
 #include <time.h>
 
-enum { LIST_BYTES = 40, SIZE = 200000 };
+enum { LIST_BYTES = 40, OPEN_BYTES = 50, SIZE = 200000 };
 static int fetches, live, ends_with, ticket, answer, hold, installs, step_stop, begins, ends;
 static uint32_t given, size, seen_limit;
-static nx_get_error list_error, install_error, look_error;
+static nx_get_error list_error, open_error, install_error, look_error;
 static nx_get_state found = NX_GET_ABSENT;
-static int install_waits, looks, hold_look, removed, withdrawn, archive_answer;
+static int sites, reading, opens, open_answer, install_waits, looks, hold_look, removed, withdrawn, archive_answer;
 static time_t shift;
 static unsigned install_flags;
 
@@ -47,13 +47,13 @@ void nx_log(const char *fmt, ...)
 
 int nx_fetch_start(uint32_t kind, const uint8_t sha256[32], uint32_t limit)
 {
-    assert(!live && (kind == NX_FETCH_LIST ? !sha256 : sha256[0] == 9));
+    assert(!live && (kind == NX_FETCH_ARCHIVE ? sha256[0] == 9 : !sha256));
     SET(fetches, GET(fetches) + 1);
     live = 1;
     given = 0;
     seen_limit = limit;
-    size = kind == NX_FETCH_LIST ? LIST_BYTES : SIZE;
-    ends_with = kind == NX_FETCH_ARCHIVE && archive_answer ? archive_answer : answer;
+    size = kind == NX_FETCH_LIST ? LIST_BYTES : kind == NX_FETCH_OPEN ? OPEN_BYTES : SIZE;
+    ends_with = kind == NX_FETCH_ARCHIVE && archive_answer ? archive_answer : kind == NX_FETCH_OPEN ? open_answer : answer;
     if (ends_with == NX_FETCH_BROKEN) {
         live = 0;
         return ends_with;
@@ -103,7 +103,8 @@ nx_get_error nx_get_list_read(nx_get_list *out, const char *game, const void *da
     if (list_error)
         return list_error;
     memset(out, 0, sizeof *out);
-    out->count = withdrawn == 2 ? 1 : 3;
+    out->count = out->own = withdrawn == 2 ? 1 : 3;
+    out->sites = sites;
     for (size_t i = 0; i < out->count; ++i) {
         snprintf(out->mods[i].id, sizeof out->mods[i].id, "mod_%u", (unsigned)i);
         out->mods[i].sha256[0] = 9;
@@ -114,6 +115,25 @@ nx_get_error nx_get_list_read(nx_get_list *out, const char *game, const void *da
     }
     return NX_GET_OK;
 }
+
+nx_get_error nx_get_open_read(nx_get_list *out, const char *game, const void *owner, size_t owner_len,
+                              const void *data, size_t len, const uint8_t (*keys)[32], size_t key_count,
+                              nx_get_version nextural, int64_t now)
+{
+    assert(!strcmp(game, "/game/") && owner && owner_len == LIST_BYTES && data && len == OPEN_BYTES && key_count == 1 && keys[0][0] == 7);
+    assert(nextural.major == 1 && now > 1700000000 && seen_limit == NX_GET_OPEN_LIST_MAX);
+    ++opens;
+    SET(reading, 1);
+    for (int i = 0; i < 5; ++i)
+        nap();
+    SET(reading, 0);
+    if (open_error)
+        return open_error;
+    strcpy(out->mods[out->count].id, "theirs");
+    out->mods[out->count++].open = 1;
+    return NX_GET_OK;
+}
+int nx_get_open_used(const char *game) { return !game; }
 
 nx_get_error nx_get_look(nx_get_local *out, const char *game, const nx_get_mod *mod)
 {
@@ -162,7 +182,9 @@ static nx_job_view until(int busy)
 {
     nx_job_view v;
     for (int i = 0; i < 5000; ++i) {
+        int early = GET(reading);
         v = nx_job_look();
+        assert(!early || !GET(reading) || !v.listed);
         if (v.busy == busy)
             return v;
         nap();
@@ -348,6 +370,32 @@ int main(void)
     nx_job_open();
     v = until(0);
     assert(v.state == NX_JOB_LIST && !v.withdrawn);
+    assert(!opens && v.others == NX_JOB_NO_OTHERS);
+    sites = 1;
+    static const int time_after[] = {20000, 40000, 40000, 60000, 80000, 80000};
+    static const int transfers[] = {NX_FETCH_OFFLINE, 0, 0, NX_FETCH_STATUS, 0, 0};
+    static const nx_get_error checks[] = {NX_GET_OK, NX_GET_OLD_LIST, NX_GET_NOT_SIGNED, NX_GET_OK, NX_GET_OK, NX_GET_OK};
+    for (size_t i = 0; i < 6; ++i) {
+        SET(shift, time_after[i]);
+        open_answer = transfers[i];
+        open_error = checks[i];
+        n = fetches;
+        nx_job_open();
+        v = until(0);
+        assert(v.state == NX_JOB_LIST && !v.fetch && !v.error && v.listed && v.looked == nx_job_list()->count);
+        assert(v.others == (transfers[i] || checks[i] ? NX_JOB_OTHERS_FAILED : NX_JOB_OTHERS));
+        assert(nx_job_list()->count == (i < 4 ? 3 : 4) && fetches == n + (i < 5 ? 2 : 0));
+    }
+    SET(shift, 100000);
+    SET(hold, 1);
+    nx_job_open();
+    nx_job_stop();
+    SET(hold, 0);
+    v = until(0);
+    assert(v.state == NX_JOB_IDLE && !v.listed);
+    sites = 0;
+    nx_job_open();
+    until(0);
     look_error = NX_GET_DISK;
     answer = NX_FETCH_OFFLINE;
     nx_job_install(1, 0);

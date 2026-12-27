@@ -191,7 +191,7 @@ static void get_result(int y, const nx_job_view *v)
         get_failure(y, v);
     else if (v->waiting)
         say(y, "Downloaded and checked.\nIt is installed at the next start.");
-    else if (v->before == NX_GET_MINE)
+    else if (v->before == NX_GET_MINE || v->before == NX_GET_OTHER_MAKER)
         say(y, "%s\nYour old copy is in modsget/kept.",
             nx_menu_listed(m->id) ? "Updated. Start the game again to use it." : "Installed, but not enabled yet.");
     else if (nx_menu_listed(m->id))
@@ -241,7 +241,7 @@ static int get_progress(int y, const nx_job_view *v)
 static const char *get_state(char out[64], const nx_get_mod *m, const nx_get_local *l)
 {
     static const char *const names[] = {"not installed", "installed", "update", "yours is newer", "yours is different",
-                                        "ready, restart", "cannot be read", "is a link", "mods is a link"};
+                                        "has another maker", "ready, restart", "cannot be read", "is a link", "mods is a link"};
     if (!m->fits)
         snprintf(out, 64, "needs Nextural %u.%u.%u", m->nextural.major, m->nextural.minor, m->nextural.patch);
     else
@@ -258,7 +258,7 @@ static void get_list(void)
         nx_job_open();
         v = nx_job_look();
     }
-    snprintf(s, sizeof s, v.listed ? "    %u mods" : "", (unsigned)l->count);
+    snprintf(s, sizeof s, v.listed ? "    %u mod%s" : "", (unsigned)l->count, l->count == 1 ? "" : "s");
     label(12, "Get mods from nextural.dev%s%s", s, nx_job_test() ? "    TEST" : "");
     if (!v.listed) {
         if (v.state == NX_JOB_FAILED) {
@@ -274,9 +274,11 @@ static void get_list(void)
     for (size_t i = offset; i < l->count && i < offset + GET_ROWS; ++i) {
         const nx_get_mod *m = &l->mods[i];
         int y = 44 + 42 * (int)(i - offset);
-        int go = button(GET_ROW + (unsigned)i, 20, y, 336, m->title);
-        snprintf(s, sizeof s, "%u.%u.%u   %s", m->version.major, m->version.minor, m->version.patch,
-                 size_text(text, m->size));
+        int go = button(GET_ROW + (unsigned)(i - offset), 20, y, 336, m->title);
+        int n = snprintf(s, sizeof s, "%u.%u.%u   ", m->version.major, m->version.minor, m->version.patch);
+        size_text(s + n, m->size);
+        if (m->open)
+            snprintf(s, sizeof s, "by %s", m->author);
         block(366, y, 254, 1, s);
         block(366, y + 15, 254, 1, get_state(text, m, nx_job_local(i)));
         if (go) {
@@ -301,8 +303,26 @@ static void get_list(void)
             }
         } else if (l->stale)
             say(306, "This list is from %s.\nIt is too old to install from.", date_text(text, l->made));
+        else if (v.others == NX_JOB_OTHERS_FAILED)
+            say(306, "Mods by other makers cannot be loaded now.");
     }
     pager(l->count, GET_ROWS);
+}
+
+enum { NEW_MAKER = 2 };
+
+static void install(const nx_get_mod *m, const nx_get_local *l)
+{
+    nx_job_install(got, (l->state == NX_GET_MINE ? NX_GET_REPLACE : 0) |
+                            (l->new_maker || l->state == NX_GET_OTHER_MAKER ? NX_GET_TAKE_MAKER : 0) |
+                            (has_slot(m->id) ? NX_GET_LOADED : 0));
+}
+
+static void go_on(const nx_get_mod *m, const nx_get_local *l)
+{
+    asking = l->state == NX_GET_MINE || l->saves_lost;
+    if (!asking)
+        install(m, l);
 }
 
 static void get_mod(void)
@@ -316,7 +336,7 @@ static void get_mod(void)
     const nx_get_mod *m = &list->mods[got];
     const nx_get_local *l = nx_job_local(got);
     char s[64], text[32], disk[16];
-    int on = nx_menu_listed(m->id), here = v.mod == got && (v.state == NX_JOB_DONE || v.state == NX_JOB_FAILED);
+    int other, on = nx_menu_listed(m->id), here = v.mod == got && (v.state == NX_JOB_DONE || v.state == NX_JOB_FAILED);
     label(16, "%s  %u.%u.%u%s", m->title, m->version.major, m->version.minor, m->version.patch,
           nx_job_test() ? "    TEST" : "");
     if (m->author[0]) {
@@ -330,8 +350,16 @@ static void get_mod(void)
         return;
     if (!l)
         return;
+    if (asking == NEW_MAKER) {
+        say(270, "Your first mod by %s.\nnextural.dev checks files, it does not play\nthem. It holds maps, scripts, pictures and\n"
+                 "sounds, never programs.", m->author);
+        if (button(60, 20, 372, 140, "Install"))
+            go_on(m, l);
+        return;
+    }
     say_needs(306, &v, m);
-    if ((l->state == NX_GET_UPDATE || l->state == NX_GET_NEWER || l->state == NX_GET_MINE) &&
+    if ((l->state == NX_GET_UPDATE || l->state == NX_GET_NEWER || l->state == NX_GET_MINE ||
+         l->state == NX_GET_OTHER_MAKER) &&
         (l->version.major || l->version.minor || l->version.patch))
         label(94, "You have %u.%u.%u", l->version.major, l->version.minor, l->version.patch);
     if (asking) {
@@ -344,14 +372,17 @@ static void get_mod(void)
         if (yes || button(61, 180, 330, 140, "No")) {
             asking = 0;
             if (yes)
-                nx_job_install(got, (l->state == NX_GET_MINE ? NX_GET_REPLACE : 0) |
-                                        (has_slot(m->id) ? NX_GET_LOADED : 0));
+                install(m, l);
         }
         return;
     }
     const char *act = NULL;
+    other = m->fits && !list->stale && l->state == NX_GET_OTHER_MAKER;
     if (m->fits && !list->stale && l->state == NX_GET_UPDATE) {
         snprintf(s, sizeof s, "Update to %u.%u.%u", m->version.major, m->version.minor, m->version.patch);
+        act = s;
+    } else if (other) {
+        snprintf(s, sizeof s, "Take it from %s", m->author[0] ? m->author : "nextural.dev");
         act = s;
     } else if (m->fits && !list->stale)
         act = l->state == NX_GET_ABSENT ? "Install" : l->state == NX_GET_MINE ? "Replace mine" : NULL;
@@ -359,6 +390,8 @@ static void get_mod(void)
         get_result(270, &v);
     else if (list->stale)
         say(270, "This list is from %s.\nIt is too old to install from.", date_text(text, list->made));
+    else if (other)
+        say(270, "The maker of this mod is not the one you\ninstalled it from, or has a new key.");
     else if (m->fits && l->state == NX_GET_WAITING)
         say(270, "Downloaded and checked.\nIt is installed at the next start.");
     else if (m->fits && l->state == NX_GET_SAME && !on)
@@ -371,11 +404,11 @@ static void get_mod(void)
     }
     if (v.busy)
         return;
-    if (act && button(64, 20, 330, 260, act)) {
-        if (l->state == NX_GET_MINE || l->saves_lost)
-            asking = 1;
+    if (act && button(64, 20, 330, other ? 470 : 260, act)) {
+        if (l->new_maker && !other)
+            asking = NEW_MAKER;
         else
-            nx_job_install(got, has_slot(m->id) ? NX_GET_LOADED : 0);
+            go_on(m, l);
     }
     if (!on && (l->state == NX_GET_SAME || l->state == NX_GET_WAITING) &&
         button(65, 20, 330, 260, "Enable") && nx_menu_switch(m->id, 1))

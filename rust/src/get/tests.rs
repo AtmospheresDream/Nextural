@@ -9,6 +9,7 @@
 mod archive;
 mod fixtures;
 mod list;
+mod open;
 mod place;
 mod versions;
 
@@ -101,7 +102,11 @@ fn pair(seed: u8) -> (KeyPair, [u8; 32]) {
 }
 
 fn sign_line(pair: &KeyPair, body: &[u8]) -> String {
-    let signature = pair.sk.sign([DOMAIN.as_slice(), body].concat(), None);
+    sign_line_for(DOMAIN, pair, body)
+}
+
+fn sign_line_for(domain: &[u8], pair: &KeyPair, body: &[u8]) -> String {
+    let signature = pair.sk.sign([domain, body].concat(), None);
     format!(
         "sign = {} {}\n",
         text(&key_id(&pair.pk)),
@@ -187,6 +192,21 @@ fn zip(files: &[Raw]) -> Vec<u8> {
     out
 }
 
+fn on_disk(folder: &str, files: &[(String, Vec<u8>)]) {
+    let folder = format!("{}/../tests/get/data/{folder}", env!("CARGO_MANIFEST_DIR"));
+    for (name, data) in files {
+        let path = format!("{folder}{name}");
+        if std::env::var_os("NX_GET_WRITE").is_some() {
+            std::fs::create_dir_all(std::path::Path::new(&path).parent().unwrap()).unwrap();
+            std::fs::write(&path, data).unwrap();
+        }
+        assert!(
+            std::fs::read(&path).is_ok_and(|found| found == *data),
+            "{path}"
+        );
+    }
+}
+
 const WORDS: &[u8] = include_bytes!("testdata/words.deflate");
 
 fn words() -> Vec<u8> {
@@ -217,7 +237,11 @@ fn sample(version: &str) -> Vec<Raw> {
 }
 
 fn release_of(version: &str, data: &[u8]) -> Release {
-    let found = check_archive("ember", data).unwrap();
+    release_from("ember", version, data)
+}
+
+fn release_from(id: &str, version: &str, data: &[u8]) -> Release {
+    let found = check_archive(id, data).unwrap();
     Release {
         version: version.parse().unwrap(),
         nextural: "1.0.0".parse().unwrap(),
@@ -230,5 +254,7 @@ fn release_of(version: &str, data: &[u8]) -> Release {
         manifest: sha256(&found.manifest),
         saves_from: Vec::new(),
         requires: Vec::new(),
+        page: None,
+        sign: None,
     }
 }

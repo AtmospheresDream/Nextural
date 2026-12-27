@@ -1,5 +1,6 @@
 use super::archive::{self, Tree};
 use super::list::unhex;
+use super::makers::{Key, Makers};
 use super::{DEPTH_MAX, Error, FILE_MAX, FILES_MAX, Release, UNPACKED_MAX, Version};
 use crate::crypto::hex;
 use crate::{mods, vfs};
@@ -53,6 +54,7 @@ pub(super) enum State {
     Update,
     Newer,
     Mine,
+    OtherMaker,
     Waiting,
     Unreadable,
     Link,
@@ -64,6 +66,8 @@ pub(super) struct Local {
     pub state: State,
     pub version: Version,
     pub saves_lost: bool,
+    pub new_maker: bool,
+    pub ours: bool,
     pub tree: [u8; 32],
 }
 
@@ -71,6 +75,7 @@ pub(super) struct Wanted<'a> {
     pub id: &'a str,
     pub release: &'a Release,
     pub known: &'a [[u8; 32]],
+    pub maker: Option<Key>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -78,6 +83,7 @@ pub(super) struct Wish {
     pub replace: bool,
     pub loaded: bool,
     pub keep: bool,
+    pub maker: bool,
 }
 
 struct Scan {
@@ -112,12 +118,29 @@ pub(super) fn serial(disk: &impl Disk, path: &str) -> u32 {
         .unwrap_or_default()
 }
 
-pub(super) fn remember(disk: &impl Disk, serial: u32) -> Result<(), Error> {
-    let new = "modsget/new-state.txt";
+pub(super) fn swap(disk: &impl Disk, base: &str, name: &str, text: &str) -> Result<(), Error> {
+    for n in 1..10_000u32 {
+        let new = format!("{base}/new-{n}-{name}");
+        match disk.create(&new, text.as_bytes()) {
+            Err(Error::Changed) => continue,
+            done => done?,
+        }
+        let done = disk.rename(&new, &format!("{base}/{name}"), true);
+        if done.is_err() {
+            let _ = disk.remove(&new, false);
+        }
+        return done;
+    }
+    Err(Error::Disk)
+}
+
+pub(super) fn keep(disk: &impl Disk, name: &str, text: &str) -> Result<(), Error> {
     own(disk, BASE)?;
-    let _ = disk.remove(new, false);
-    disk.create(new, format!("serial = {serial}\n").as_bytes())?;
-    disk.rename(new, STATE, true)
+    swap(disk, BASE, name, text)
+}
+
+pub(super) fn remember(disk: &impl Disk, serial: u32) -> Result<(), Error> {
+    keep(disk, "state.txt", &format!("serial = {serial}\n"))
 }
 
 fn ready(id: &str) -> String {
@@ -229,13 +252,21 @@ pub(super) const ABSENT: Local = Local {
         patch: 0,
     },
     saves_lost: false,
+    new_maker: false,
+    ours: false,
     tree: [0; 32],
 };
 
-fn installed(disk: &impl Disk, want: &Wanted<'_>) -> Result<Local, Error> {
+fn installed(disk: &impl Disk, want: &Wanted<'_>, makers: &Makers) -> Result<Local, Error> {
     let path = here(want.id);
+    let new_maker = want.maker.is_some_and(|key| !makers.knows(&key));
     match disk.kind(&path)? {
-        Kind::Absent => return Ok(ABSENT),
+        Kind::Absent => {
+            return Ok(Local {
+                new_maker,
+                ..ABSENT
+            });
+        }
         Kind::Folder => {}
         Kind::File => return Err(Error::Disk),
         Kind::Odd => return Err(Error::Linked),
@@ -243,11 +274,16 @@ fn installed(disk: &impl Disk, want: &Wanted<'_>) -> Result<Local, Error> {
     let tree = scan(disk, &path)?.tree;
     let release = want.release;
     let found = version(disk, &path, want.id);
+    let (maker, exact) = makers.of(want.id, &tree).unwrap_or((want.maker, false));
+    let other = maker != want.maker;
+    let listed = want.known.contains(&tree);
     let state = if tree == release.tree {
         State::Same
+    } else if other {
+        State::OtherMaker
     } else if found.is_some_and(|v| v > release.version) {
         State::Newer
-    } else if want.known.contains(&tree) {
+    } else if listed || exact && found.is_some_and(|v| v < release.version) {
         State::Update
     } else {
         State::Mine
@@ -256,13 +292,15 @@ fn installed(disk: &impl Disk, want: &Wanted<'_>) -> Result<Local, Error> {
         state,
         version: found.unwrap_or_default(),
         saves_lost: found.is_some_and(|v| v != release.version && !release.saves_from.contains(&v)),
+        new_maker,
+        ours: !other && (listed || exact),
         tree,
     })
 }
 
 pub(super) fn look(disk: &impl Disk, want: &Wanted<'_>) -> Result<Local, Error> {
     let linked = |state| Ok(Local { state, ..ABSENT });
-    let mut local = match installed(disk, want) {
+    let mut local = match installed(disk, want, &Makers::read(disk)) {
         Err(_) if is(disk, "mods", Kind::Odd) => return linked(State::ModsLink),
         Err(Error::Linked) => return linked(State::Link),
         found => found?,
@@ -468,15 +506,21 @@ fn put(
     step: &mut dyn FnMut(u32, u32) -> bool,
 ) -> Result<bool, Error> {
     let (id, release) = (want.id, want.release);
-    let now = installed(disk, want)?;
+    let makers = Makers::read(disk);
+    let now = installed(disk, want, &makers)?;
     if now.state == State::Same {
         return Ok(false);
     }
-    if now.tree != *seen || matches!(now.state, State::Mine | State::Newer) && !wish.replace {
+    let asks = now.state == State::OtherMaker || now.new_maker;
+    if now.tree != *seen
+        || matches!(now.state, State::Mine | State::Newer) && !wish.replace
+        || asks && !wish.maker
+    {
         return Err(Error::Changed);
     }
+    let take = || makers.take(disk, id, want.maker, &release.tree, &now.tree);
     if is(disk, &ready(id), Kind::Folder) && note(disk, id).tree == Some(release.tree) {
-        return Ok(true);
+        return take().map(|()| true);
     }
     if disk.room()? < SPARE.saturating_add(release.unpacked.into()) {
         return Err(Error::DiskFull);
@@ -495,12 +539,17 @@ fn put(
         }
     };
     step(0)?;
-    let archive = archive::open_release(id, release, data, &mut step)?;
+    let limits = match want.maker {
+        Some(_) => &archive::OPEN_LIMITS,
+        None => &archive::LIMITS,
+    };
+    let archive = archive::open_release(id, release, data, limits, &mut step)?;
     own(disk, BASE)?;
     let new = fresh(disk, NEW)?;
-    let known = want.known.contains(&now.tree).then_some(now.tree);
+    let known = now.ours.then_some(now.tree);
     let queued = write(disk, &new, &archive, &mut step)
         .and_then(|()| step(0))
+        .and_then(|()| take())
         .and_then(|()| queue(disk, want, &new, known));
     if let Err(e) = queued {
         let _ = remove_all(disk, &new);

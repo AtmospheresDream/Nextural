@@ -23,6 +23,12 @@ typedef enum nx_job_state {
 
 enum { NX_JOB_THE_LIST = -1, NX_JOB_NEXTURAL = -2 };
 
+typedef enum nx_job_others {
+    NX_JOB_NO_OTHERS,
+    NX_JOB_OTHERS,
+    NX_JOB_OTHERS_FAILED
+} nx_job_others;
+
 typedef struct nx_job_order {
     int load, itself, alone, self, kept;
     nx_get_build want;
@@ -40,6 +46,7 @@ typedef struct nx_job_news {
 typedef struct nx_job_view {
     nx_job_state state;
     int listed, installing, busy, updating, at;
+    nx_job_others others;
     size_t looked, mod;
     int fetch;
     nx_get_error error;
@@ -62,6 +69,7 @@ static inline const char *nx_job_name(char out[NX_UPDATE_NAME_MAX + 1], nx_get_b
 
 nx_get_version nx_job_version(const char *text);
 int nx_job_compare(nx_get_version a, nx_get_version b);
+nx_get_build nx_job_base(const char *text);
 nx_get_build nx_job_build(const char *text);
 int nx_job_rank(nx_get_build a, nx_get_build b);
 int nx_job_ready(void);

@@ -170,6 +170,10 @@ static void good_answers()
 	char want[256];
 	snprintf(want, sizeof want, "GET /api/v1/index HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nUser-Agent: Nextural\r\nAccept: */*\r\n\r\n", server_port);
 	CHECK(strstr(seen, want));
+	CHECK(fetch(NX_FETCH_OPEN, nullptr, OPEN_SIZE) == NX_FETCH_END && got == OPEN_SIZE);
+	talk("/last", seen, sizeof seen);
+	CHECK(strstr(seen, "GET /api/v1/open HTTP/1.1\r\n"));
+	CHECK(fetch(NX_FETCH_OPEN, nullptr, OPEN_SIZE - 1) == NX_FETCH_TOO_BIG && got <= OPEN_SIZE - 1);
 	CHECK(fetch(WHOLE, large, large) == NX_FETCH_END && got == large);
 	CHECK(fetch(WHOLE, large, large, 70000) == NX_FETCH_END && got == large);
 	CHECK(fetch(WHOLE, 100, 100, 1) == NX_FETCH_END && got == 100);
@@ -251,6 +255,7 @@ static void wrong_calls()
 	const File f(WHOLE, 10);
 	CHECK(fetch_start(0, f.sha256, 10) == NX_FETCH_BROKEN && fetch_start(3, f.sha256, 10) == NX_FETCH_BROKEN && fetch_start(NX_FETCH_ARCHIVE, nullptr, 10) == NX_FETCH_BROKEN);
 	CHECK(fetch_start(NX_FETCH_LIST, nullptr, 0) == NX_FETCH_BROKEN && fetch_start(NX_FETCH_LIST, nullptr, 65537) == NX_FETCH_BROKEN);
+	CHECK(fetch_start(NX_FETCH_OPEN, nullptr, 0) == NX_FETCH_BROKEN && fetch_start(NX_FETCH_OPEN, nullptr, 524289) == NX_FETCH_BROKEN);
 	CHECK(fetch_start(NX_FETCH_ARCHIVE, f.sha256, 67108865) == NX_FETCH_BROKEN && fetch_start(NX_FETCH_ARCHIVE, f.sha256, ~0u) == NX_FETCH_BROKEN);
 	CHECK(fetch_read(0, &byte, 1, 0) == NX_FETCH_BROKEN && fetch_read(1, &byte, 1, 0) == NX_FETCH_BROKEN && fetch_read(-1, &byte, 1, 0) == NX_FETCH_BROKEN);
 	fetch_stop(0), fetch_stop(-5), fetch_stop(99);
@@ -610,7 +615,7 @@ static void run_bad_packets()
 		size_t size;
 	} first[] = {
 		{LIST, 0}, {LIST, 1}, {LIST, 12}, {LIST, 47}, {LIST, 49}, {LIST, 1048},
-		{{0, 1, 5, 0, {}, {}}, 48}, {{4, 1, 5, 0, {}, {}}, 48}, {{~0u, 1, 5, 0, {}, {}}, 48}, {{1, 1, 5, 1, {}, {}}, 48}, {{1, 1, 5, 0, {0, 1}, {}}, 48},
+		{{0, 1, 5, 0, {}, {}}, 48}, {{5, 1, 5, 0, {}, {}}, 48}, {{4, 1, 524289, 0, {}, {}}, 48}, {{4, 1, 5, 0, {0, 1}, {}}, 48}, {{~0u, 1, 5, 0, {}, {}}, 48}, {{1, 1, 5, 1, {}, {}}, 48}, {{1, 1, 5, 0, {0, 1}, {}}, 48},
 		{{1, 0, 5, 0, {}, {}}, 48}, {{1, 2, 5, 0, {}, {}}, 48}, {{2, ~0u, 5, 0, {}, {}}, 48}, {{1, 1, 0, 0, {}, {}}, 48}, {{1, 1, 65537, 0, {}, {}}, 48}, {{1, 1, ~0u, 0, {}, {}}, 48},
 		{{2, 1, 0, 0, {1}, {}}, 48}, {{2, 1, 67108865, 0, {1}, {}}, 48}, {STOP_ONE, 48}, {{3, 0, 0, 0, {}, {}}, 48},
 	}, later[] = {
@@ -624,7 +629,7 @@ static void run_bad_packets()
 	for (int i = 0; i < 40; i++) {
 		for (uint8_t *p = (uint8_t *)&bad; p < bad.more; p++) *p = (seed = seed * 1103515245 + 12345) >> 16;
 		bad_size = 48;
-		if (i % 2) bad.kind = 1 + i % 3, bad.zero = 0;
+		if (i % 2) bad.kind = 1 + i % 4, bad.zero = 0;
 		run("random packet", bad_packet);
 	}
 }

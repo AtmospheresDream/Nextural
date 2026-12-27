@@ -10,7 +10,8 @@ extern "C" {
 #endif
 
 #define NX_GET_LIST_MAX 65536u
-#define NX_GET_MODS_MAX 64u
+#define NX_GET_OPEN_LIST_MAX 524288u
+#define NX_GET_MODS_MAX 320u
 #define NX_GET_ARCHIVE_MAX 67108864u
 
 typedef enum nx_get_error {
@@ -51,6 +52,8 @@ typedef struct nx_get_mod {
     int stale;
     size_t needs_count;
     nx_mod_dependency needs[16];
+    int open;
+    uint8_t key[32];
 } nx_get_mod;
 
 typedef struct nx_get_packed {
@@ -68,7 +71,8 @@ typedef struct nx_get_list {
     uint32_t serial;
     int64_t made, until;
     int stale;
-    size_t count;
+    size_t count, own;
+    int sites;
     nx_get_mod mods[NX_GET_MODS_MAX];
     nx_get_nextural nextural, beta;
 } nx_get_list;
@@ -79,6 +83,7 @@ typedef enum nx_get_state {
     NX_GET_UPDATE,
     NX_GET_NEWER,
     NX_GET_MINE,
+    NX_GET_OTHER_MAKER,
     NX_GET_WAITING,
     NX_GET_UNREADABLE,
     NX_GET_IS_LINK,
@@ -88,11 +93,11 @@ typedef enum nx_get_state {
 typedef struct nx_get_local {
     nx_get_state state;
     nx_get_version version;
-    int saves_lost;
+    int saves_lost, new_maker;
     uint8_t tree[32];
 } nx_get_local;
 
-enum { NX_GET_REPLACE = 1, NX_GET_LOADED = 2 };
+enum { NX_GET_REPLACE = 1, NX_GET_LOADED = 2, NX_GET_TAKE_MAKER = 4 };
 
 typedef int (*nx_get_step)(void *ctx, uint32_t done, uint32_t total);
 
@@ -102,6 +107,10 @@ void nx_get_end(void);
 nx_get_error nx_get_list_read(nx_get_list *out, const char *game, const void *data, size_t len,
                               const uint8_t (*keys)[32], size_t key_count,
                               nx_get_version nextural, int64_t now, uint32_t serial_min);
+nx_get_error nx_get_open_read(nx_get_list *out, const char *game, const void *owner, size_t owner_len,
+                              const void *data, size_t len, const uint8_t (*keys)[32], size_t key_count,
+                              nx_get_version nextural, int64_t now);
+int nx_get_open_used(const char *game);
 nx_get_error nx_get_look(nx_get_local *out, const char *game, const nx_get_mod *mod);
 nx_get_error nx_get_install(const char *game, const nx_get_mod *mod, const nx_get_local *seen,
                             const void *archive, size_t len, unsigned flags, nx_get_step step,

@@ -72,6 +72,8 @@ int nx_fetch_start(uint32_t kind, const uint8_t sha256[32], uint32_t limit)
         return foehn.start(kind, sha256, limit);
     if (live)
         return NX_FETCH_BUSY;
+    if (kind == NX_FETCH_OPEN)
+        wcscpy(path, L"/api/v1/open");
     if (kind == NX_FETCH_ARCHIVE) {
         wcscpy(path, L"/files/");
         for (int i = 0; i < 64; ++i)
@@ -83,7 +85,7 @@ int nx_fetch_start(uint32_t kind, const uint8_t sha256[32], uint32_t limit)
         return NX_FETCH_BROKEN;
     t->limit = limit;
     t->pace = GetTickCount64() + PACE_MS;
-    t->end = GetTickCount64() + (kind == NX_FETCH_LIST ? LIST_MS : ARCHIVE_MS);
+    t->end = GetTickCount64() + (kind == NX_FETCH_ARCHIVE ? ARCHIVE_MS : LIST_MS);
     if (!nx_http_begin(&t->http, NX_WIDE(NX_GET_HOST), NX_GET_PORT, NX_GET_SECURE, L"GET", path, LIST_MS)) {
         nx_http_discard(&t->http);
         return NX_FETCH_BROKEN;

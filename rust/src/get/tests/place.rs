@@ -1,3 +1,4 @@
+use super::super::makers::Makers;
 use super::super::place::*;
 use super::*;
 use std::cell::{Cell, RefCell};
@@ -227,6 +228,7 @@ struct Case {
     data: Vec<u8>,
     release: Release,
     known: Vec<[u8; 32]>,
+    maker: Option<[u8; 32]>,
 }
 
 impl Case {
@@ -239,6 +241,13 @@ impl Case {
             data,
             release,
             known,
+            maker: None,
+        }
+    }
+    fn by(version: &str, maker: u8) -> Self {
+        Self {
+            maker: Some([maker; 32]),
+            ..Self::new(version, &[])
         }
     }
     fn want(&self) -> Wanted<'_> {
@@ -246,6 +255,7 @@ impl Case {
             id: "ember",
             release: &self.release,
             known: &self.known,
+            maker: self.maker,
         }
     }
     fn look(&self, disk: &Memory) -> Local {
@@ -268,7 +278,15 @@ const PLAIN: Wish = Wish {
     replace: false,
     loaded: false,
     keep: false,
+    maker: false,
 };
+
+const YES: Wish = Wish {
+    maker: true,
+    ..PLAIN
+};
+
+const MAKERS: &str = "modsget/makers.txt";
 
 #[test]
 fn a_new_mod_is_put_in_place_whole() {
@@ -720,4 +738,180 @@ fn the_highest_serial_is_remembered() {
     }
     disk.put("modsget/state.txt", Node::File(b"serial = many\n".to_vec()));
     assert_eq!(serial(&disk, STATE), 0);
+}
+
+fn makers(disk: &Memory) -> String {
+    match disk.get(MAKERS) {
+        Some(Node::File(data)) => String::from_utf8(data).unwrap(),
+        _ => String::new(),
+    }
+}
+
+#[test]
+fn an_author_is_asked_about_once() {
+    let (disk, first) = (Memory::new(), Case::by("1.0.0", 1));
+    let found = first.look(&disk);
+    assert_eq!((found.state, found.new_maker), (State::Absent, true));
+    assert_eq!(first.install(&disk, PLAIN), Err(Error::Changed));
+    assert!(!disk.has("mods/") && !disk.has("modsget"));
+    assert_eq!(first.install(&disk, YES), Ok(false));
+    let (key, tree) = (text(&[1; 32]), text(&first.release.tree));
+    assert_eq!(
+        makers(&disk),
+        format!("known = {key}\nmod = ember {key} {tree}\n")
+    );
+    let found = first.look(&disk);
+    assert_eq!((found.state, found.new_maker), (State::Same, false));
+
+    let mut next = Case::by("1.1.0", 1);
+    next.release.saves_from = vec!["1.0.0".parse().unwrap()];
+    let found = next.look(&disk);
+    assert_eq!(
+        (found.state, found.new_maker, found.saves_lost),
+        (State::Update, false, false)
+    );
+    assert_eq!(next.install(&disk, PLAIN), Ok(false));
+    assert_eq!(disk.below("mods/ember"), next.files("1.1.0"));
+    assert!(!disk.has("modsget/kept"));
+    assert_eq!(first.look(&disk).state, State::Newer);
+}
+
+#[test]
+fn an_update_comes_only_from_the_same_maker() {
+    let start = Memory::new();
+    assert_eq!(Case::by("1.0.0", 1).install(&start, YES), Ok(false));
+    let other = Case::by("1.1.0", 2);
+    let owner = Case::new("1.1.0", &["1.0.0"]);
+    for case in [&other, &owner] {
+        for changed in [false, true] {
+            let disk = Memory::after(&start.tree.borrow());
+            if changed {
+                disk.put("mods/ember/notes.txt", Node::File(b"mine".to_vec()));
+            }
+            let old = disk.below("mods/ember");
+            assert_eq!(case.look(&disk).state, State::OtherMaker);
+            let replace = Wish {
+                replace: true,
+                ..PLAIN
+            };
+            for wish in [PLAIN, replace] {
+                assert_eq!(case.install(&disk, wish), Err(Error::Changed));
+            }
+            assert_eq!(disk.below("mods/ember"), old);
+            assert_eq!(case.install(&disk, YES), Ok(false));
+            assert_eq!(case.look(&disk).state, State::Same);
+            assert_eq!(disk.below("modsget/kept/ember-1"), old);
+            assert_eq!(
+                Case::by("1.2.0", 1).look(&disk).state,
+                State::OtherMaker,
+                "the way back asks too"
+            );
+        }
+    }
+    let disk = Memory::new();
+    assert_eq!(owner.install(&disk, PLAIN), Ok(false));
+    assert!(makers(&disk).starts_with("mod = ember owner "));
+    assert_eq!(Case::by("1.2.0", 1).look(&disk).state, State::OtherMaker);
+    assert_eq!(Case::new("1.2.0", &[]).look(&disk).state, State::Update);
+}
+
+#[test]
+fn a_changed_or_unknown_folder_is_the_players() {
+    let disk = Memory::new();
+    assert_eq!(Case::by("1.0.0", 1).install(&disk, YES), Ok(false));
+    let next = Case::by("1.1.0", 1);
+    let same_number = Case {
+        release: Release {
+            tree: [9; 32],
+            ..Case::by("1.0.0", 1).release
+        },
+        known: vec![[9; 32]],
+        ..Case::by("1.0.0", 1)
+    };
+    assert_eq!(same_number.look(&disk).state, State::Mine);
+    let changed = Memory::after(&disk.tree.borrow());
+    changed.put("mods/ember/notes.txt", Node::File(b"mine".to_vec()));
+    assert_eq!(next.look(&changed).state, State::Mine);
+    assert_eq!(next.install(&changed, PLAIN), Err(Error::Changed));
+    let replace = Wish {
+        replace: true,
+        ..PLAIN
+    };
+    assert_eq!(next.install(&changed, replace), Ok(false));
+    assert!(changed.has("modsget/kept/ember-1/notes.txt"));
+
+    disk.remove(MAKERS, false).unwrap();
+    let found = next.look(&disk);
+    assert_eq!((found.state, found.new_maker), (State::Mine, true));
+    assert_eq!(next.install(&disk, replace), Err(Error::Changed));
+    let both = Wish {
+        replace: true,
+        ..YES
+    };
+    assert_eq!(next.install(&disk, both), Ok(false));
+    disk.put(
+        MAKERS,
+        Node::File(b"known = 12\nmod = ember x\n\0".to_vec()),
+    );
+    assert_eq!(Case::by("1.2.0", 1).look(&disk).state, State::Mine);
+}
+
+#[test]
+fn a_cut_never_makes_an_update_of_the_same_author_look_strange() {
+    for loaded in [false, true] {
+        let start = Memory::new();
+        assert_eq!(Case::by("1.0.0", 1).install(&start, YES), Ok(false));
+        let case = Case::by("1.1.0", 1);
+        let wish = Wish { loaded, ..PLAIN };
+        for cut in 0..200 {
+            let first = Memory::after(&start.tree.borrow());
+            first.left.set(Some(cut));
+            let _ = case.install(&first, wish);
+            if first.left.get() != Some(0) {
+                assert!(cut > 10);
+                break;
+            }
+            let last = Memory::after(&first.tree.borrow());
+            begin(&last, true);
+            let found = case.look(&last);
+            assert!(
+                matches!(found.state, State::Same | State::Update) && !found.new_maker,
+                "{cut} {found:?}"
+            );
+            assert!(!last.has("modsget/kept"), "{cut}");
+        }
+    }
+}
+
+#[test]
+fn a_program_in_an_open_archive_is_refused_when_installing() {
+    let mut files = sample("1.0.0");
+    files.insert(4, Raw::stored("ember/scripts/a.dll", b"MZ"));
+    let data = zip(&files);
+    let mut case = Case::by("1.0.0", 1);
+    (case.release.size, case.release.sha256) = (data.len() as u32, sha256(&data));
+    (case.release.files, case.data) = (files.len() as u32, data);
+    let disk = Memory::new();
+    assert_eq!(case.install(&disk, YES), Err(Error::Archive));
+    assert!(!disk.has("mods/") && !disk.has(MAKERS));
+}
+
+#[test]
+fn a_serial_is_kept_for_each_of_the_last_four_site_keys() {
+    let disk = Memory::new();
+    for key in 1..=6 {
+        Makers::read(&disk)
+            .saw(&disk, &[[key; 32]], u32::from(key))
+            .unwrap();
+    }
+    Makers::read(&disk).saw(&disk, &[[3; 32]], 9).unwrap();
+    let found = Makers::read(&disk).serials().to_vec();
+    assert_eq!(
+        found,
+        [([4; 32], 4), ([5; 32], 5), ([6; 32], 6), ([3; 32], 9)]
+    );
+    assert!(!Makers::read(&disk).any_open(&disk));
+    assert_eq!(Case::by("1.0.0", 1).install(&disk, YES), Ok(false));
+    assert_eq!(Makers::read(&disk).serials(), found);
+    assert!(Makers::read(&disk).any_open(&disk));
 }

@@ -8,7 +8,7 @@ base=$3
 new() {
 	game=$(mktemp -d "$base/foehn-XXXXXX")
 	mkdir "$game/data"
-	cp tests/get/data/* "$game/data/"
+	cp -r tests/get/data/* "$game/data/"
 	cp "$load" "$dll" "$game/"
 }
 run() {
@@ -45,7 +45,7 @@ for link in ready old; do
 done
 new
 mkdir -p "$game/mods" "$game/modsget/ready" "$game/pictures"
-for name in new-notes new-state state ready/ember ready/holiday; do
+for name in new-notes new-1-state new-1-makers state makers ready/ember ready/holiday; do
 	echo mine > "$game/pictures/$(basename $name).txt"
 	ln -sr "$game/pictures/$(basename $name).txt" "$game/modsget/$name.txt"
 done
