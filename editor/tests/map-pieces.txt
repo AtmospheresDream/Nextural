@@ -1,0 +1,29 @@
+size 1920 1080
+open rooms
+until Opened rooms
+do view.script
+click 1251,232
+see When Hollow 2
+click @piece.dies
+click @piece.say
+type The last one.
+see When it dies: a message
+picture message.png
+click @piece.open
+click @popup.click-it-in-a-view
+see Click what opens then.
+click 1313,394
+see A script cannot open
+click 1292,357
+see This door now stays shut until the script opens it.
+see When it dies: a message, Door to
+picture open.png
+do edit.undo
+do edit.undo
+do edit.undo
+do edit.undo
+miss Two Rooms*
+do edit.redo
+do file.save
+until Saved
+picture saved.png

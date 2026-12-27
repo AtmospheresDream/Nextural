@@ -1,0 +1,36 @@
+size 1920 1080
+open rooms
+until Opened rooms
+click 1251,232
+see When it dies
+click @values.kind
+see type to find
+see In this map
+see On the ground
+picture list.png
+type rocket sl
+see Rocket slug
+miss On the ground
+picture found.png
+key Backspace Backspace
+see Rocketbot
+type sl
+key Enter
+wait 200
+see Rocket slug
+miss type to find
+do edit.undo
+miss Rocket slug
+click @values.kind
+type zzz
+see Nothing has that name
+key Enter
+key Esc
+miss type to find
+key Esc
+do tool.door
+click @strip.door
+key W
+key Enter
+click 1295,358
+see Window

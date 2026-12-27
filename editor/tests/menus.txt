@@ -1,0 +1,78 @@
+size 1920 1080
+click @menu.view
+see Hide the rest
+key Down Down Down Down
+picture view.png
+key Enter
+miss Hide the rest
+click @menu.file
+move @popup.recent
+move @menu.map
+see Check all maps
+miss Save a copy
+click @popup.difficulty
+click @popup.dominator
+click @play.more
+move @popup.difficulty
+picture play.png
+key Esc
+key Esc
+miss Check all maps
+
+click @view.3 right
+see Flip across
+key Esc
+click @view.3.name
+click @popup.top
+click @view.2.name
+see Front
+key Esc
+
+move @tool.connect
+wait 700
+see Shift+C
+picture hint.png
+key Shift+E
+see Difficulty
+key Shift+D
+miss Difficulty
+see Kind
+key Esc
+see Turn by
+
+do help.keys
+see Look round and walk
+picture page.png
+do help.about
+see Licences
+miss Look round and walk
+do help.keys
+click @page.keys
+miss Look round and walk
+click @keys.list.3
+click @keys.change
+see press a key
+key Ctrl+Shift+S
+see Ctrl+Shift+S
+click @keys.list.2
+click @keys.change
+key Ctrl+O
+wait 20
+picture keys.png
+key Esc
+click @menu.file
+see Ctrl+Shift+S
+key Esc
+
+click @window.close
+see Save the changes?
+picture question.png
+key Esc
+miss Save the changes?
+click @window.close
+key Enter
+see not built yet
+report
+click @window.close
+key Tab Enter
+see the end of the program

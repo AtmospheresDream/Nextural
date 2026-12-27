@@ -1,0 +1,552 @@
+use super::lex;
+use super::sheet::{Sheet, inner};
+use crate::plan::kinds::LEVELS;
+use crate::plan::links::SIGN;
+use crate::plan::rows;
+use nxmap::{Geometry, Place, Zone};
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write;
+
+pub const ENEMIES: &str = "bat bigeye biginsect bloop brainprime brainsucker brainsuckerboss \
+    brainsuckinv brute ceilturret creep creepboss deepmine dino dinoblue dinoshade dinosmall \
+    fembrute femflame femhoming feminvis femlaunch femmach femrocket femshot fishy flamebot \
+    flamebrute floater frogboss globule greenbrute gunbot hollow hunter insect invader jelly \
+    jumpbrute jumpbruteflame jumpbruteinvis jumpbrutelaunch jumpbrutemach jumpbruteshot \
+    largebloop launchbot launchbrute lizard lizardred minibloop minibrute monsthand \
+    monsthandleft orbbot plasmbot rocketbot rocketslug rocketslug_small sawbot shotbrute skull \
+    smalleye spiderbomb spiderclimb spiderfall splaser turret unclimb undead wasp waspbrute \
+    waspnest zombiecow";
+
+pub const GIFTS: &str = "gun_tool gun_pistol gun_shotgun gun_shotgun_low gun_subgun gun_remote \
+    gun_launcher gun_launcher_low gun_flame gun_bloop ammo_pistol ammo_shell ammo_shell3 \
+    ammo_mach ammo_remote ammo_grenade ammo_grenade3 ammo_grenadebox ammo_flame ammo_tripmine \
+    ammo_bloop ammo_box item_healthkit item_hp item_heart item_chocbar item_redkey item_bluekey \
+    item_greenkey item_boot item_scuba item_nightvision food_soda food_burger food_sixpack \
+    armor_low armor_med armor_high powerup_bucket powerup_damage powerup_sphere";
+
+const CLASSES: [(&str, &str); 41] = [
+    ("exitbutton", "xSwitch"),
+    ("destpathvator_trig", "xPathDest"),
+    ("destpathvator", "xPathDest"),
+    ("vator", "xVator"),
+    ("vator_backforth", "xVatorBackForth"),
+    ("pathvator", "xPathMover"),
+    ("pathvator_backforth", "xPathBackForth"),
+    ("closedoor", "xDoorClose"),
+    ("fastdoor", "xDoorFast"),
+    ("keepdoor", "xDoorKeep"),
+    ("usedoor", "xDoorUse"),
+    ("usedoorstay", "xDoorUseStay"),
+    ("swingdoor", "xWoodDoor"),
+    ("wooddoor", "xWoodDoor"),
+    ("keydoor_blue", "xDoorKeyRed"),
+    ("energydoor", "xEnergyDoor"),
+    ("glass", "xGlass"),
+    ("explowall", "xDeco"),
+    ("rotdoor", "xImpDoor"),
+    ("trig", "xTrig"),
+    ("trig_multi", "xTrigMulti"),
+    ("secret", "xSecret"),
+    ("zone", "xActZone"),
+    ("toastcounter", "xTrigToast"),
+    ("trigcounter", "xTrigCounter"),
+    ("timed_trig", "xTimeTrig"),
+    ("trigsound", "xTrigSound"),
+    ("trigquake", "xTrigQuake"),
+    ("trigexplo", "xTrigExplo"),
+    ("setbgm", "xSetBgm"),
+    ("explobarrel", ""),
+    ("explocrate", ""),
+    ("crate", ""),
+    ("hardcrate", ""),
+    ("trashcrate", ""),
+    ("trigcrate", ""),
+    ("emptycrate", ""),
+    ("firebarrel", ""),
+    ("smallglass", ""),
+    ("xgen", ""),
+    ("wgen", ""),
+];
+
+const HEADS: [&str; 5] = ["beast_", "gun_", "ammo_", "food_", "armor_"];
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Named {
+    pub name: String,
+    pub place: Place,
+    pub kind: String,
+    pub at: [f64; 3],
+    pub tag: i64,
+    pub sends: i64,
+    pub skill: i64,
+}
+
+impl Named {
+    pub fn class(&self) -> Option<&'static str> {
+        if self.kind.starts_with("switch_") {
+            return Some("xSwitch");
+        }
+        let known = CLASSES.iter().find(|c| c.0 == self.kind);
+        known.map(|c| c.1).filter(|c| !c.is_empty())
+    }
+
+    fn own_kind(&self) -> bool {
+        HEADS.iter().any(|h| self.kind.starts_with(h)) || self.kind.starts_with("item_")
+    }
+
+    pub fn is_seen(&self) -> bool {
+        self.class().is_some() || self.own_kind()
+    }
+
+    pub fn is_switch(&self) -> bool {
+        self.class() == Some("xSwitch")
+    }
+
+    pub fn is_door(&self) -> bool {
+        self.place.list == "doors"
+            && self.class().is_some_and(|c| c.starts_with("xDoor"))
+            && !self.kind.starts_with("keydoor_")
+    }
+
+    pub fn opens(&self) -> bool {
+        self.is_door() || self.class().is_some_and(|c| OPENS.contains(&c))
+    }
+
+    pub fn seen_as(&self) -> &str {
+        self.class().unwrap_or(&self.kind)
+    }
+
+    pub fn whats(&self) -> Vec<&'static str> {
+        whats(self.seen_as())
+    }
+
+    pub fn missing_on(&self) -> Vec<&'static str> {
+        let on = |l: &&(&'static str, i64)| self.skill & l.1 == 0;
+        let out: Vec<_> = LEVELS.iter().filter(on).map(|l| l.0).collect();
+        if out.len() == LEVELS.len() {
+            vec![]
+        } else {
+            out
+        }
+    }
+}
+
+pub const OPENS: [&str; 9] = [
+    "xPathDest",
+    "xPathMover",
+    "xEnergyDoor",
+    "xTrigSound",
+    "xTrigQuake",
+    "xTrigExplo",
+    "xTrigToast",
+    "xTrigCounter",
+    "xSetBgm",
+];
+
+pub fn whats(kind: &str) -> Vec<&'static str> {
+    let is = |heads: &[&str]| heads.iter().any(|h| kind.starts_with(h));
+    let mut out = vec![];
+    if is(&["beast_", "xGlass", "xDeco"]) {
+        out.push("dies");
+    }
+    if is(&["gun_", "ammo_", "food_", "armor_", "item_"]) {
+        out.push("taken");
+    }
+    if kind == "xSwitch" {
+        out.push("used");
+    }
+    if matches!(kind, "xTrig" | "xTrigMulti") {
+        out.push("entered");
+    }
+    if is(&["xPath", "xVator", "xDoor", "xWoodDoor", "xImpDoor"]) {
+        out.extend(["moves", "returns"]);
+    }
+    out.push("near");
+    out
+}
+
+pub fn words_of(what: &str) -> &'static str {
+    match what {
+        "dies" => "dies",
+        "taken" => "is taken",
+        "used" => "is used",
+        "entered" => "is walked into",
+        "near" => "someone comes near",
+        "moves" => "opens or leaves",
+        "returns" => "is back in its place",
+        _ => "",
+    }
+}
+
+#[derive(Default, Debug)]
+pub struct Names {
+    pub all: Vec<Named>,
+    pub twice: Vec<String>,
+    index: HashMap<String, usize>,
+}
+
+impl Names {
+    pub fn new(plan: &Value, geometry: &Geometry, titles: &HashMap<Place, String>) -> Names {
+        let places = rows::places(plan);
+        let mut zones: HashMap<Place, &Zone> = HashMap::new();
+        let movers = geometry.movers.iter().map(|m| &m.zone);
+        for zone in geometry.things.iter().chain(movers) {
+            if let Some(place) = zone.place {
+                let whole = Place {
+                    part: None,
+                    ..place
+                };
+                zones.entry(whole).or_insert(zone);
+            }
+        }
+        let mut out = Names::default();
+        let mut signs = vec![];
+        for place in places {
+            let Some(zone) = zones.get(&place) else {
+                continue;
+            };
+            let Some(title) = titles.get(&place) else {
+                let mark = rows::row(plan, &place).and_then(|r| rows::note(r, "link"));
+                if mark.is_some_and(|m| m == SIGN) {
+                    signs.push((place, *zone));
+                }
+                continue;
+            };
+            if place.list == "lights" || zone.kind == "start" {
+                continue;
+            }
+            if out.index.contains_key(title) {
+                out.twice.push(title.clone());
+                continue;
+            }
+            out.index.insert(title.clone(), out.all.len());
+            out.all.push(Named {
+                name: title.clone(),
+                place,
+                kind: zone.kind.clone(),
+                at: zone.at.map(f64::from),
+                tag: zone.tag,
+                sends: zone.sends,
+                skill: zone.skill,
+            });
+        }
+        for (place, zone) in signs {
+            let Some(of) = out.all.iter().find(|n| n.sends == zone.tag) else {
+                continue;
+            };
+            out.all.push(Named {
+                name: format!("sign of {}", of.name),
+                place,
+                kind: zone.kind.clone(),
+                at: zone.at.map(f64::from),
+                tag: zone.tag,
+                sends: 0,
+                skill: zone.skill,
+            });
+        }
+        out
+    }
+
+    pub fn get(&self, name: &str) -> Option<&Named> {
+        self.index.get(name).and_then(|i| self.all.get(*i))
+    }
+
+    pub fn at(&self, place: &Place) -> Option<&Named> {
+        self.all.iter().find(|n| n.place == *place)
+    }
+
+    pub fn sign(&self, thing: &Named) -> Option<&Named> {
+        if !thing.is_switch() || thing.sends == 0 {
+            return None;
+        }
+        let of = |class: &str| {
+            self.all
+                .iter()
+                .find(|n| n.tag == thing.sends && n.class() == Some(class))
+        };
+        of("xVator").or_else(|| of("xPathDest"))
+    }
+
+    pub fn file(&self) -> String {
+        let mut out = String::from("return {\n");
+        for thing in &self.all {
+            let kind = match thing.class() {
+                Some(class) => class,
+                None if thing.is_seen() => &thing.kind,
+                None => continue,
+            };
+            let [x, y, z] = thing.at.map(short);
+            let _ = write!(
+                out,
+                "    [{}] = {{ kind = \"{kind}\", at = vector.create({x}, {y}, {z})",
+                quoted(&thing.name)
+            );
+            if thing.tag != 0 {
+                let _ = write!(out, ", tag = {}", thing.tag);
+            }
+            if let Some(sign) = self.sign(thing) {
+                let _ = write!(out, ", sign = {}", quoted(&sign.name));
+            }
+            out.push_str(" },\n");
+        }
+        out + "}\n"
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Known {
+    rows: Vec<Row>,
+}
+
+#[derive(Clone, Default, PartialEq, Debug)]
+struct Row {
+    name: String,
+    kind: String,
+    sign: bool,
+    tag: bool,
+}
+
+impl Known {
+    pub fn of(names: &Names) -> Known {
+        let seen = names.all.iter().filter(|n| n.is_seen());
+        let row = |n: &Named| Row {
+            name: n.name.clone(),
+            kind: n.seen_as().to_owned(),
+            sign: names.sign(n).is_some(),
+            tag: n.tag != 0,
+        };
+        Known {
+            rows: seen.map(row).collect(),
+        }
+    }
+
+    pub fn read(text: &str) -> Known {
+        let mut rows: Vec<Row> = vec![];
+        let tokens = lex::read(text);
+        let word = |i: usize| tokens.get(i).map_or("", |t: &lex::Token| &text[t.range()]);
+        for i in 0..tokens.len() {
+            let value = |i: usize| inner(word(i)).map(|w| w.replace("\\\"", "\""));
+            if word(i) == "[" && word(i + 2) == "]" {
+                rows.extend(value(i + 1).map(|name| Row {
+                    name,
+                    ..Row::default()
+                }));
+            } else if let (Some(row), "=") = (rows.last_mut(), word(i + 1)) {
+                match word(i) {
+                    "kind" => row.kind = value(i + 2).unwrap_or_default(),
+                    "sign" => row.sign = true,
+                    "tag" => row.tag = true,
+                    _ => {}
+                }
+            }
+        }
+        Known { rows }
+    }
+
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.rows.iter().map(|r| r.name.as_str())
+    }
+
+    fn row(&self, name: &str) -> Option<&Row> {
+        self.rows.iter().find(|r| r.name == name)
+    }
+
+    pub fn kind(&self, name: &str) -> Option<&str> {
+        self.row(name).map(|r| r.kind.as_str())
+    }
+
+    pub fn has_sign(&self, name: &str) -> bool {
+        self.row(name).is_some_and(|r| r.sign)
+    }
+
+    pub fn has_tag(&self, name: &str) -> bool {
+        self.row(name).is_some_and(|r| r.tag)
+    }
+}
+
+pub fn short(value: f64) -> String {
+    let value = (value * 10.0).round() / 10.0;
+    if value == 0.0 {
+        "0".into()
+    } else {
+        value.to_string()
+    }
+}
+
+pub fn quoted(words: &str) -> String {
+    let mut out = String::from("\"");
+    for c in words.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            c if c.is_control() => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out + "\""
+}
+
+pub fn renamed(text: &str, sheet: &Sheet, new: &HashMap<String, String>) -> Option<String> {
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    for named in &sheet.things {
+        let Some(new) = new.get(&named.name) else {
+            continue;
+        };
+        out.push_str(&text[from..named.at.start]);
+        let bare = quoted(new);
+        out.push_str(&bare[1..bare.len() - 1]);
+        from = named.at.end;
+    }
+    if from == 0 {
+        return None;
+    }
+    out.push_str(&text[from..]);
+    Some(out)
+}
+
+pub fn near<'a>(word: &str, all: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let most = (word.chars().count() / 3).clamp(1, 3);
+    let mut seen = HashSet::new();
+    all.filter(|w| seen.insert(*w))
+        .map(|w| (steps(&word.to_lowercase(), &w.to_lowercase()), w))
+        .filter(|w| w.0 <= most)
+        .min_by_key(|w| w.0)
+        .map(|w| w.1)
+}
+
+fn steps(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut rows = vec![vec![0; b.len() + 1]; a.len() + 1];
+    for (i, row) in rows.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for (k, cell) in rows[0].iter_mut().enumerate() {
+        *cell = k;
+    }
+    for i in 1..=a.len() {
+        for k in 1..=b.len() {
+            let same = a[i - 1] == b[k - 1];
+            let mut best = rows[i - 1][k - 1] + usize::from(!same);
+            best = best.min(rows[i - 1][k] + 1).min(rows[i][k - 1] + 1);
+            if i > 1 && k > 1 && a[i - 1] == b[k - 2] && a[i - 2] == b[k - 1] {
+                best = best.min(rows[i - 2][k - 2] + 1);
+            }
+            rows[i][k] = best;
+        }
+    }
+    rows[a.len()][b.len()]
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    pub fn hall() -> Value {
+        json!({
+            "start": {"at": [0, 0, 200]},
+            "exit": {"kind": "button", "at": [0, 0, -480], "angle": 180, "tag": 9},
+            "rooms": [{"name": "hall", "min": [-512, 0, -512], "max": [512, 384, 512]}],
+            "blocks": [{"min": [-64, 0, -64], "max": [64, 64, 64]}],
+            "actors": [
+                {"kind": "beast_sawbot", "at": [100, 0, 100], "skill": 252},
+                {"kind": "beast_sawbot", "at": [200, 0, 100]},
+                {"kind": "switch_1", "at": [-300, 0, -500], "angle": 180, "sends": 5},
+                {"kind": "switch_8", "at": [-100, 0, -500], "angle": 180}
+            ],
+            "movers": [
+                {"kind": "destpathvator_trig", "name": "gate", "min": [300, 0, 300], "max": [340, 200, 400], "tag": 5, "path": [{"by": [0, 200, 0], "seconds": 1}]}
+            ],
+            "triggers": [{"kind": "trig_multi", "min": [0, 0, 300], "max": [64, 64, 400], "sends": 9}]
+        })
+    }
+
+    fn names(plan: &Value) -> Names {
+        let titles = crate::plan::kinds::titles(plan, &rows::places(plan));
+        Names::new(plan, &nxmap::geometry(plan), &titles)
+    }
+
+    #[test]
+    fn a_script_sees_things_and_no_walls() {
+        let names = names(&hall());
+        let all: Vec<&str> = names.all.iter().map(|n| n.name.as_str()).collect();
+        for name in [
+            "Exit",
+            "Sawbot",
+            "Sawbot 2",
+            "Lever",
+            "Push button",
+            "gate",
+            "Trigger, again",
+        ] {
+            assert!(all.contains(&name), "{name}: {all:?}");
+        }
+        assert!(names.get("Block").is_none() && names.get("hall").is_none());
+        let lever = names.get("Lever").unwrap();
+        assert_eq!(lever.whats(), ["used", "near"]);
+        assert_eq!(names.sign(lever).unwrap().name, "gate");
+        assert!(names.sign(names.get("Push button").unwrap()).is_none());
+        assert_eq!(
+            names.get("Sawbot").unwrap().missing_on(),
+            ["Visitor", "Pushover"]
+        );
+    }
+
+    #[test]
+    fn the_names_file_holds_a_line_for_each() {
+        let file = names(&hall()).file();
+        assert!(file.starts_with("return {\n") && file.ends_with("}\n"));
+        assert!(file.contains("[\"Lever\"] = { kind = \"xSwitch\", at = vector.create(-300, "));
+        assert!(file.contains("sign = \"gate\" },"), "{file}");
+        assert!(file.contains("[\"gate\"] = { kind = \"xPathDest\""));
+        assert!(file.contains("tag = 5 },"));
+        assert_eq!(Known::read(&file), Known::of(&names(&hall())));
+    }
+
+    #[test]
+    fn the_hidden_lift_of_a_switch_is_known_to_scripts_only() {
+        let mut plan = hall();
+        plan["actors"][3]["sends"] = json!(6);
+        let lift = json!({"kind": "vator", "editor": {"link": SIGN}, "min": [900, 0, 0], "max": [916, 16, 16], "tag": 6, "path": [{"by": [0, 8, 0], "seconds": 0.1, "wait": 1}]});
+        plan["movers"].as_array_mut().unwrap().push(lift);
+        let found = names(&plan);
+        let button = found.get("Push button").unwrap();
+        let sign = found.sign(button).unwrap();
+        assert_eq!(sign.name, "sign of Push button");
+        assert!(found.file().contains("sign = \"sign of Push button\" },"));
+        assert_eq!(crate::plan::links::out(&plan, &button.place), []);
+        let (button, sign) = (button.place, sign.place);
+        assert_eq!(
+            crate::live::bodies(&plan, &nxmap::geometry(&plan))
+                .iter()
+                .filter(|b| b.place == sign)
+                .count(),
+            0
+        );
+        rows::remove(&mut plan, &[button]);
+        assert_eq!(plan["movers"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn names_change_places_in_one_go() {
+        let text = "local a = map.thing(\"Sawbot\") map.thing(\"Sawbot 2\"):when(\"dies\", f) x(\"Sawbot\")";
+        let new = [("Sawbot", "Sawbot 2"), ("Sawbot 2", "The \"big\" one")]
+            .map(|(a, b)| (a.to_owned(), b.to_owned()));
+        let out = renamed(text, &Sheet::new(text), &new.into()).unwrap();
+        assert_eq!(
+            out,
+            "local a = map.thing(\"Sawbot 2\") map.thing(\"The \\\"big\\\" one\"):when(\"dies\", f) x(\"Sawbot\")"
+        );
+        assert_eq!(renamed(text, &Sheet::new(text), &HashMap::new()), None);
+    }
+
+    #[test]
+    fn a_small_slip_finds_the_right_word() {
+        let all = ["message", "image", "text", "rect"];
+        assert_eq!(near("mesage", all.into_iter()), Some("message"));
+        assert_eq!(near("txet", all.into_iter()), Some("text"));
+        assert_eq!(near("banana", all.into_iter()), None);
+    }
+}

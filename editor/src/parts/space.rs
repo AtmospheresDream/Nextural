@@ -1,0 +1,412 @@
+use super::Part;
+use crate::commands::Do;
+use crate::desk::{Desk, Tool};
+use crate::files::Files;
+use crate::keys;
+use crate::live::Shape;
+use crate::look::{thin, view};
+use crate::paint::Area;
+use crate::paint::stage::{Grid, Line, Mesh, PEN, Pen, Port, moved};
+use crate::plan::{Place, class, rows};
+use crate::tools;
+use crate::ui::{Touch, Ui};
+use crate::view::scene::Scene;
+use crate::window::{Button, Shape as Pointer};
+use nxmap::Flank;
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, Debug)]
+pub struct Shared {
+    pub at: [f64; 3],
+    pub yaw: f64,
+    pub pitch: f64,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        Shared {
+            at: [-700.0, 520.0, 900.0],
+            yaw: 37.0,
+            pitch: -22.0,
+        }
+    }
+}
+
+pub const HALF_VIEW: f64 = 0.6623;
+const NEAR: f64 = 4.0;
+const FAR: f64 = 65536.0;
+
+impl Shared {
+    pub fn axes(&self) -> [[f64; 3]; 3] {
+        let (sy, cy) = self.yaw.to_radians().sin_cos();
+        let (sp, cp) = self.pitch.to_radians().sin_cos();
+        [
+            [cy, 0.0, sy],
+            [-sy * sp, cp, cy * sp],
+            [sy * cp, sp, -cy * cp],
+        ]
+    }
+
+    pub fn ahead(&self) -> [f64; 3] {
+        self.axes()[2]
+    }
+
+    pub fn grid(&self, area: Area) -> Grid {
+        let [right, up, ahead] = self.axes();
+        let f = 1.0 / HALF_VIEW;
+        let wide = f * f64::from(area.h) / f64::from(area.w.max(1.0));
+        let (p, q) = (
+            (FAR + NEAR) / (FAR - NEAR),
+            -2.0 * FAR * NEAR / (FAR - NEAR),
+        );
+        let off = |v: [f64; 3]| -(0..3).map(|i| v[i] * self.at[i]).sum::<f64>();
+        let mut out = [0.0; 16];
+        for i in 0..3 {
+            out[i * 4] = (right[i] * wide) as f32;
+            out[i * 4 + 1] = (up[i] * f) as f32;
+            out[i * 4 + 2] = (ahead[i] * p) as f32;
+            out[i * 4 + 3] = ahead[i] as f32;
+        }
+        out[12] = (off(right) * wide) as f32;
+        out[13] = (off(up) * f) as f32;
+        out[14] = (off(ahead) * p + q) as f32;
+        out[15] = off(ahead) as f32;
+        out
+    }
+
+    pub fn ray(&self, area: Area, spot: [f32; 2]) -> [f64; 3] {
+        let [right, up, ahead] = self.axes();
+        let [x, y] = area.middle();
+        let half = f64::from(area.h) / 2.0;
+        let a = f64::from(spot[0] - x) / half * HALF_VIEW;
+        let b = f64::from(y - spot[1]) / half * HALF_VIEW;
+        [0, 1, 2].map(|i| ahead[i] + right[i] * a + up[i] * b)
+    }
+
+    pub fn to_view(&self, area: Area, p: [f64; 3]) -> Option<[f32; 2]> {
+        let [right, up, ahead] = self.axes();
+        let by = [0, 1, 2].map(|i| p[i] - self.at[i]);
+        let of = |v: [f64; 3]| (0..3).map(|i| v[i] * by[i]).sum::<f64>();
+        let deep = of(ahead);
+        let half = f64::from(area.h) / 2.0 / HALF_VIEW;
+        let [x, y] = area.middle();
+        (deep > NEAR).then(|| {
+            [
+                x + (of(right) / deep * half) as f32,
+                y - (of(up) / deep * half) as f32,
+            ]
+        })
+    }
+}
+
+const BIAS: f32 = 2e-5;
+
+#[derive(Default)]
+pub struct Space {
+    lines: Option<Mesh>,
+    marks: Option<Mesh>,
+    scene: Scene,
+    about: [i32; 2],
+    last: Option<Instant>,
+    far: f32,
+    looks: bool,
+    faster: i32,
+    deep: f64,
+}
+
+impl Space {
+    fn speed(&self) -> f64 {
+        (900.0 * 1.25f64.powi(self.faster)).round()
+    }
+
+    fn turns(&mut self, ui: &mut Ui, by: [f32; 2], eye: &mut Shared) {
+        ui.grab = true;
+        eye.yaw = (eye.yaw + f64::from(by[0]) * 0.2).rem_euclid(360.0);
+        eye.pitch = (eye.pitch - f64::from(by[1]) * 0.2).clamp(-89.0, 89.0);
+        self.far += by[0].abs() + by[1].abs();
+    }
+
+    fn walks(&mut self, ui: &mut Ui, eye: &mut Shared) {
+        let now = Instant::now();
+        let step = self
+            .last
+            .replace(now)
+            .map_or(0.0, |t| (now - t).as_secs_f64().min(0.1));
+        let [right, _, ahead] = eye.axes();
+        let up = [0.0, 1.0, 0.0];
+        let more = if keys::shift(ui.mods) { 2.7 } else { 1.0 };
+        let fast = self.speed() * more;
+        let mut moves = false;
+        for (keys, way, by) in [
+            (['w' as u32, keys::UP], ahead, 1.0),
+            (['s' as u32, keys::DOWN], ahead, -1.0),
+            (['d' as u32, keys::RIGHT], right, 1.0),
+            (['a' as u32, keys::LEFT], right, -1.0),
+            (['e' as u32, keys::SPACE], up, 1.0),
+            (['q' as u32; 2], up, -1.0),
+        ] {
+            if !keys::ctrl(ui.mods) && keys.iter().any(|k| ui.is_down(*k)) {
+                eye.at = [0, 1, 2].map(|i| eye.at[i] + way[i] * by * fast * step);
+                moves = true;
+            }
+        }
+        if moves {
+            self.far = f32::MAX;
+            ui.wake_in(Duration::ZERO);
+        }
+    }
+
+    fn pans(&mut self, ui: &mut Ui, area: Area, touch: &Touch, desk: &mut Desk) {
+        if touch.press.is_some() {
+            let ray = desk.space.ahead();
+            let hit = desk.strikes(desk.space.at, ray);
+            self.deep = hit.map_or(1024.0, |h| h.far).clamp(64.0, 8192.0);
+        }
+        let [right, up, _] = desk.space.axes();
+        let part = self.deep * HALF_VIEW * 2.0 / f64::from(area.h.max(1.0));
+        let [x, y] = touch.by.map(|v| f64::from(v) * part);
+        let eye = &mut desk.space;
+        eye.at = [0, 1, 2].map(|i| eye.at[i] - right[i] * x + up[i] * y);
+        ui.cursor = Pointer::Move;
+    }
+
+    fn ground(&mut self, ui: &mut Ui, port: &Port, grid: &Grid, at: [f64; 3]) {
+        let about = [0, 2].map(|i| (at[i] / 1024.0).round() as i32 * 8);
+        if self.lines.is_none() || self.about != about {
+            let line = |from: [f32; 3], to: [f32; 3], at: i32| Line {
+                from,
+                to,
+                tint: thin([255; 4], if at == 0 { 110 } else { 40 }),
+            };
+            let all: Vec<Line> = (-64..=64)
+                .flat_map(|i| {
+                    let at = |k: usize, i: i32| (about[k] + i) as f32 * 128.0;
+                    let (x, z) = (at(0, i), at(1, i));
+                    [
+                        line([x, 0.0, at(1, -64)], [x, 0.0, at(1, 64)], about[0] + i),
+                        line([at(0, -64), 0.0, z], [at(0, 64), 0.0, z], about[1] + i),
+                    ]
+                })
+                .collect();
+            self.about = about;
+            if self.lines.is_none() {
+                self.lines = Mesh::lines(&ui.gl).ok();
+            }
+            if let Some(mesh) = &mut self.lines {
+                mesh.set_lines(&all);
+            }
+        }
+        if let Some(mesh) = &self.lines {
+            ui.stage.lines(port, grid, mesh, &FREE);
+        }
+    }
+
+    fn map(&mut self, ui: &mut Ui, port: &Port, grid: &Grid, desk: &mut Desk) {
+        let shape = desk.live.shape.clone();
+        let skins = desk.shown.textures.then_some(&mut desk.skins);
+        let eye = desk.space.at;
+        let sky = desk.sky.cube().map(|cube| (eye, cube));
+        let sky = sky.filter(|_| desk.shown.textures);
+        let lighting = desk.shown.lighting && desk.shown.textures;
+        let light = lighting.then(|| desk.light.fit(&shape)).flatten();
+        let draw = (shape.version, &shape.draw);
+        self.scene.show(ui, grid, draw, skins, sky, light);
+        desk.live.draft(&desk.doc, &desk.models);
+        let lag = desk.live.lag(&desk.doc);
+        if desk.shown.textures {
+            let away = moved(grid, lag);
+            let (doc, shown) = (&desk.doc, &desk.shown);
+            let along = &doc.drift().places;
+            let grid = |place: &Place| {
+                let class = rows::row(&shape.plan, place).map(|row| class(place, row));
+                class.filter(|c| shown.has(*c))?;
+                let goes = doc.is_chosen(place) || along.contains(place);
+                Some(if goes { away } else { *grid })
+            };
+            let light = &desk.light;
+            let tint = |place: &Place| {
+                if lighting && !doc.is_chosen(place) {
+                    light.tint(place)
+                } else {
+                    [255; 4]
+                }
+            };
+            desk.models.show(ui, &shape, grid, tint);
+        }
+        let Some(wire) = &mut desk.wire else {
+            return;
+        };
+        wire.update(&desk.live, &desk.doc, &desk.shown, &desk.models, eye);
+        let mut near = *grid;
+        for i in 0..4 {
+            near[i * 4 + 2] -= BIAS * grid[i * 4 + 3];
+        }
+        ui.stage.depth(true);
+        ui.stage.lines(port, &near, &wire.bare, &FREE);
+        ui.stage.depth(false);
+        let near = moved(&near, lag);
+        let thin = Pen {
+            tint: [255, 255, 255, 90],
+            ..FREE
+        };
+        ui.stage.lines(port, &near, &wire.chosen, &thin);
+        ui.stage.depth(true);
+        let thick = Pen { wide: 3.0, ..FREE };
+        ui.stage.lines(port, &near, &wire.chosen, &thick);
+        ui.stage.depth(false);
+        self.sides(ui, port, &near, &shape, desk);
+    }
+
+    fn sides(&mut self, ui: &mut Ui, port: &Port, grid: &Grid, shape: &Shape, desk: &Desk) {
+        let sides = desk.doc.chosen_sides();
+        if sides.is_empty() {
+            return;
+        }
+        let on = |f: &&Flank| sides.iter().any(|s| s.0 == f.place && s.1 == f.name);
+        let mut all = vec![];
+        for flank in shape.geometry.flanks.iter().filter(on) {
+            let ring = &flank.ring;
+            for (i, from) in ring.iter().enumerate() {
+                all.push(Line {
+                    from: from.map(|v| v as f32),
+                    to: ring[(i + 1) % ring.len()].map(|v| v as f32),
+                    tint: view::CHOSEN,
+                });
+            }
+        }
+        if self.marks.is_none() {
+            self.marks = Mesh::lines(&ui.gl).ok();
+        }
+        if let Some(mesh) = &mut self.marks {
+            mesh.set_lines(&all);
+            let thick = Pen { wide: 3.0, ..FREE };
+            ui.stage.lines(port, grid, mesh, &thick);
+        }
+    }
+}
+
+const FREE: Pen = Pen { snap: false, ..PEN };
+
+impl Part for Space {
+    fn show(&mut self, ui: &mut Ui, area: Area, slot: usize, desk: &mut Desk) {
+        if ui.over(area) && !ui.is_writing() && ui.key('z' as u32).is_some() {
+            self.looks = !self.looks;
+            desk.say(if self.looks {
+                "The mouse looks around, W A S D walk. Z ends."
+            } else {
+                ""
+            });
+        }
+        if self.looks {
+            let ends = !ui.live() || !desk.facts.map || ui.key(keys::ESC).is_some();
+            self.looks = !ends;
+            ui.mouse = area.middle();
+        }
+        let touch = ui.touch(&format!("view.{}", slot + 1), area);
+        let map = desk.facts.map && !desk.sample;
+        if touch.press.is_some() {
+            desk.active = slot;
+            self.far = 0.0;
+        }
+        let flies = touch.held == Some(Button::Right);
+        let wheel = ui.wheel(area);
+        if wheel != 0.0 && (flies || self.looks) {
+            self.faster = (self.faster + wheel.signum() as i32).clamp(-10, 12);
+            self.far = f32::MAX;
+            desk.say(&format!("Speed {}", self.speed()));
+        } else if wheel != 0.0 {
+            let ray = desk.space.ray(area, ui.mouse);
+            let eye = &mut desk.space;
+            eye.at = [0, 1, 2].map(|i| eye.at[i] + ray[i] * f64::from(wheel) * 96.0);
+        }
+        if flies || self.looks {
+            let by = if flies { touch.by } else { ui.moved() };
+            self.turns(ui, by, &mut desk.space);
+            self.walks(ui, &mut desk.space);
+        } else {
+            self.last = None;
+            if touch.over {
+                ui.cursor = Pointer::Arrow;
+            }
+        }
+        if touch.held == Some(Button::Middle) {
+            self.pans(ui, area, &touch, desk);
+        }
+        let mut space = tools::Space {
+            area,
+            eye: desk.space,
+            port: None,
+            right: touch.drop == Some(Button::Right) && self.far < 4.0,
+        };
+        if map {
+            tools::space(ui, &space, &touch, desk);
+            space.eye = desk.space;
+        }
+        let grid = desk.space.grid(area);
+        let port = ui.port(area, view::GROUND);
+        space.port = Some(port);
+        if map {
+            self.map(ui, &port, &grid, desk);
+        }
+        if desk.grid3 || !desk.facts.map {
+            ui.stage.depth(true);
+            self.ground(ui, &port, &grid, desk.space.at);
+            ui.stage.depth(false);
+        }
+        if map {
+            ui.tags.clear();
+            crate::view::links::space(ui, &space, desk);
+            tools::space_over(ui, &space, desk);
+        }
+        if self.looks {
+            let [x, y] = area.middle();
+            let tint = [255, 255, 255, 200];
+            ui.paint.across(x - 6.0, y, 13.0, tint);
+            ui.paint.down(x, y - 6.0, 13.0, tint);
+        }
+        if space.right && !(map && desk.tool == Tool::Texture) {
+            if map
+                && let Some(hit) = desk.strikes(space.eye.at, space.ray(ui.mouse))
+                && let Some(place) = desk.now(hit.place).filter(|p| !desk.doc.is_chosen(p))
+            {
+                tools::select::choose(desk, place, false);
+            }
+            desk.flat.spot = None;
+            super::flat::popup(ui, desk);
+        }
+    }
+
+    fn order(&mut self, id: Do, _: &mut Ui, desk: &mut Desk, _: &mut Files) -> bool {
+        if id == Do::Reset {
+            desk.space = Shared::default();
+        }
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::paint::area;
+
+    #[test]
+    fn a_ray_through_a_dot_hits_what_is_drawn_there() {
+        let eye = Shared::default();
+        let room = area(40.0, 90.0, 832.0, 483.0);
+        let grid = eye.grid(room);
+        for spot in [[100.0, 120.0], [456.0, 331.5], [800.0, 500.0]] {
+            let ray = eye.ray(room, spot);
+            let p = [0, 1, 2].map(|i| (eye.at[i] + ray[i] * 700.0) as f32);
+            let c =
+                |k: usize| grid[k] * p[0] + grid[4 + k] * p[1] + grid[8 + k] * p[2] + grid[12 + k];
+            let x = room.x + (c(0) / c(3) * 0.5 + 0.5) * room.w;
+            let y = room.y + (0.5 - c(1) / c(3) * 0.5) * room.h;
+            assert!(
+                (x - spot[0]).abs() < 0.2 && (y - spot[1]).abs() < 0.2,
+                "{x} {y}"
+            );
+            let back = eye.to_view(room, p.map(f64::from));
+            assert!(back.is_some_and(|b| (b[0] - x).abs() < 0.2 && (b[1] - y).abs() < 0.2));
+        }
+    }
+}

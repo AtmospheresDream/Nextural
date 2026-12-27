@@ -1,0 +1,76 @@
+size 1920 1080
+click @values.name
+key Ctrl+A
+type Kessel Größe
+key Enter
+see Kessel Groesse
+
+click @values.size.0
+key Ctrl+A
+type 1500
+click @values.size.1
+see 1500
+key Up Up
+key Enter
+see 1794
+click @values.size.1
+key Ctrl+A
+type nonsense
+key Tab
+see 1794
+key Ctrl+A
+type 77
+key Shift+Tab
+see 77
+key Esc
+
+click @values.name
+key Ctrl+A Ctrl+C
+key Esc
+click @values.place.0
+key Ctrl+A
+type 1
+click @tool.select
+click @values.name
+key Ctrl+A Ctrl+V
+see Kessel Groesse
+key Esc
+
+click @tool.room
+see 1500
+click @values.walls
+picture list.png
+click @popup.tile218
+see tile218
+click @grid.size
+key Down Enter
+see 128
+
+click @tool.light
+see Brightness
+click @strip.colour
+drag @strip.colour.colours.colour by:40,0
+picture colour.png
+key Esc
+click @strip.brightness
+key Ctrl+A
+type 55 %
+key Enter
+see 55
+
+click @tool.thing
+click @shelf.find
+type gun
+see Shotgun
+miss Vending
+picture find.png
+key Ctrl+A Backspace
+see Launcher
+wheel -8 @shelf.list.4
+wait 20
+see Earthquake
+
+click @column.map
+drag @values.fog by:0,0
+see Strength
+key Esc

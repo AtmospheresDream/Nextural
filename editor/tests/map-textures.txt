@@ -1,0 +1,67 @@
+size 1920 1080
+open rooms
+until Opened rooms
+click @view.2+280,250
+do tool.texture
+miss Two Rooms*
+key Esc
+do tool.texture
+see tile514
+see tile202
+click @browser.find
+type rust
+see The first 2 are used here
+see tile514
+miss tile202
+key Ctrl+A
+key Backspace
+key Esc
+see tile202
+click @strip.wall
+click 120,250
+see Right click puts tile315 on
+see Block 2, south
+click 450,180
+see landing, north
+click 780,250 right
+see tile514 is on Block 3, south
+twice @strip.size.0
+type 333
+key Enter
+see 333
+click 450,180
+miss 333
+click 780,250
+see 333
+do edit.undo
+picture texture-one.png
+do edit.undo
+see Undone: Put tile514 on
+click 120,250
+hold Alt
+click 780,250 right
+let Alt
+see The picture runs on
+see Block 3, south
+do edit.undo
+click 120,250
+twice @strip.size.0
+type 512
+key Enter
+see Two Rooms*
+do edit.undo
+miss Two Rooms*
+drag 120,250 220,220
+see Texture +
+do edit.undo
+click @strip.fit
+see Two Rooms*
+do edit.undo
+miss Two Rooms*
+click @strip.whole
+click 120,250
+do tools.replace
+see Replace a texture everywhere
+key Esc
+miss Replace a texture everywhere
+report

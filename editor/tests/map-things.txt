@@ -1,0 +1,33 @@
+size 1920 1080
+open rooms
+until Opened rooms
+do tool.thing
+see Everything
+click @shelf.find
+key Ctrl+A
+type sawbot
+click @shelf.list.0
+drag 1240,440 1290,440
+see Sawbot
+see 270
+picture sawbot.png
+click @shelf.find
+key Ctrl+A
+type push button
+click @shelf.list.0
+click 1236,500
+wait 100
+see Push button
+click @shelf.find
+key Ctrl+A
+type trigger box
+click @shelf.list.0
+drag 1270,420 1330,460
+see Triggers
+picture box.png
+key Esc
+do edit.undo
+do edit.undo
+do edit.undo
+miss Two Rooms*
+report

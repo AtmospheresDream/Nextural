@@ -1,0 +1,69 @@
+size 1920 1080
+open rooms
+until Opened rooms
+see Nothing is selected
+click 1251,232
+see Hollow 2
+see Difficulty
+click @values.difficulty
+click @values.levels.visitor
+key Esc
+see Pushover up
+do edit.undo
+twice @values.name
+key Ctrl+A
+type Guard
+key Enter
+see Guard
+twice @values.place.0
+key Ctrl+A
+type 320
+key Enter
+wait 100
+see 320
+picture enemy.png
+do edit.undo
+do edit.undo
+miss Two Rooms*
+
+click 1600,600
+click 1240,500
+see landing
+see Doors
+see Shotgun
+twice @values.size.2
+key Ctrl+A
+type 640
+key Enter
+see 640
+do edit.undo
+click @values.walls
+see Usual one, tile514
+click @popup.tile315
+see tile315
+do edit.undo
+miss Two Rooms*
+picture room.png
+
+click @column.map
+see Title
+see Daylight
+twice @values.title
+key Ctrl+A
+type Cellar
+key Enter
+see Cellar
+do edit.undo
+click @values.daylight
+see Sun height
+do edit.undo
+miss Sun height
+twice @values.base-light.0
+key Ctrl+A
+type 20
+key Enter
+see 20
+picture map.png
+do edit.undo
+miss Two Rooms*
+report

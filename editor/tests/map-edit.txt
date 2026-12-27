@@ -1,0 +1,101 @@
+size 1920 1080
+open rooms
+until Opened rooms
+see Two Rooms - Two Rooms - Quarry
+see vault
+see Hollow 2
+picture map.png
+
+click 1251,232
+see When it dies
+drag 1251,232 by:49,28
+see across +448, deep +240
+see Two Rooms* - Two Rooms
+do edit.undo
+see Undone: Move Hollow 2
+miss Two Rooms*
+do edit.redo
+key Up Up
+wait 50
+do edit.undo
+do edit.undo
+miss Two Rooms*
+
+click 1240,500
+see landing
+do edit.copy
+do edit.paste
+see landing 2
+picture pasted.png
+do edit.delete
+see Delete landing 2
+do edit.undo
+see landing 2
+do edit.undo
+miss landing 2
+
+do view.reset
+open rooms/mod.txt
+until Opened rooms
+click 1251,232
+hold Ctrl
+click 1340,223
+let Ctrl
+see 2 things
+do edit.group
+do tool.select
+click 1300,300
+see vault
+click 1251,232
+see 2 things
+do edit.ungroup
+do view.hide
+see 2 hidden
+miss Hollow 2
+do view.show-all
+see Hollow 2
+drag 1500,200 1210,350
+see 8 things
+key Esc
+miss 8 things
+
+click @strip.wall
+click 456,250
+see landing,
+click @strip.whole
+key Esc
+do map.campaign
+see Episode 1
+twice @campaign.maps.2
+until Parts - Two Rooms - Quarry
+picture parts.png
+do map.campaign
+twice @campaign.maps.1
+until landing
+
+do view.problems
+until , checked
+see Nothing is wrong with this map.
+click 1240,480
+see landing
+do edit.delete
+see Delete landing, and 1 that need it
+until , checked
+see Go there
+click @checks.go
+see Light
+wait 50
+picture problem.png
+do edit.undo
+until Nothing is wrong
+miss Two Rooms*
+click 1240,480
+key Right
+see Two Rooms*
+do view.go
+wait 50
+picture go.png
+do file.save
+see Saved
+miss Two Rooms*
+report

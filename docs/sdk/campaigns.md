@@ -20,7 +20,7 @@ A `[map <id>]` section is optional. Set `dir` to another safe mod-relative direc
 
 ## Keep the exit shut until a goal is reached
 
-Give the exit button a `tag`. It then does nothing until something sends that tag. In a plan write `"exit": {…, "tag": 7}`, in a map from the map editor put `tag="7"` on the `exitbutton`. Without a `tag` the button always ends the map. Three things can send the tag:
+Give the exit button a `tag`. It then does nothing until something sends that tag. In a plan write `"exit": {…, "tag": 7}`, in a map from the game's own map editor put `tag="7"` on the `exitbutton`. Without a `tag` the button always ends the map. Three things can send the tag:
 
 - **All enemies are dead.** Give every enemy `"sends": 6` and add `{"kind": "toastcounter", "at": […], "tag": 6, "sends": 7}`. [Make a map](make-a-map.md) does this step by step.
 - **A switch or a place.** Give a `switch_1` or a `trig` box `"sends": 7`.

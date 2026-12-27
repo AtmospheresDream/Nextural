@@ -1,0 +1,379 @@
+pub struct Help {
+    pub name: &'static str,
+    pub shape: &'static str,
+    pub words: &'static str,
+}
+
+const fn help(name: &'static str, shape: &'static str, words: &'static str) -> Help {
+    Help { name, shape, words }
+}
+
+pub const GROUPS: [(&str, &[Help]); 10] = [
+    (
+        "Things of the map",
+        &[
+            help(
+                "map.thing",
+                "(name)",
+                "A thing of this map, by the name it has here in the editor.",
+            ),
+            help(
+                "thing:when",
+                "(what, function, distance)",
+                "Runs the function when something happens to the thing: \"dies\", \"taken\", \"used\", \"entered\", \"near\", \"moves\" or \"returns\". The distance is for \"near\", 300 if there is none.",
+            ),
+            help(
+                "thing:open",
+                "()",
+                "Opens the gate or sets the thing off, and everything else that has the same number.",
+            ),
+            help(
+                "thing:start",
+                "()",
+                "The same as open. It reads better for a sound or an earthquake.",
+            ),
+            help(
+                "thing.alive",
+                "",
+                "true as long as the thing is there: not dead, not taken, not broken.",
+            ),
+            help(
+                "thing.moved",
+                "",
+                "true while a gate, door or lift is away from its place.",
+            ),
+            help("thing.at", "", "Where the thing stands on the map."),
+            help(
+                "thing.entity",
+                "",
+                "The thing in the running game, with its place and health. nil when it is not on the map, for example on another difficulty.",
+            ),
+            help(
+                "map.on",
+                "(event, function)",
+                "The same as on, but only while this map runs.",
+            ),
+            help(
+                "map.say",
+                "(words)",
+                "Large words in the lower middle of the screen, for three seconds and longer the more there is to read. ui.message is a small line at the top left.",
+            ),
+        ],
+    ),
+    (
+        "Events",
+        &[
+            help(
+                "on",
+                "(event, function)",
+                "Runs the function each time the event happens, on every map.",
+            ),
+            help(
+                "\"map_start\"",
+                "(map)",
+                "A map has started and its monsters are there. It also comes after a saved game was loaded.",
+            ),
+            help(
+                "\"map_end\"",
+                "(map, reason)",
+                "A map ends. The reason is \"exit\", \"death\", \"load\", \"quit\" or \"other\".",
+            ),
+            help(
+                "\"tick\"",
+                "(dt)",
+                "Many times a second, while the game runs. dt is the time since the last one, in seconds.",
+            ),
+            help(
+                "\"spawn\"",
+                "(ent)",
+                "Something new appeared. The things that are there from the start do not count.",
+            ),
+            help(
+                "\"pickup\"",
+                "(player, item)",
+                "The player touches something to take. Return false and he does not get it.",
+            ),
+            help(
+                "\"zone_enter\"",
+                "(zone, ent)",
+                "Somebody walked into a trigger box.",
+            ),
+            help(
+                "\"secret_found\"",
+                "(count)",
+                "The player found a secret. count is how many he has on this map.",
+            ),
+            help(
+                "\"ui_draw\"",
+                "()",
+                "Once for every picture. The only place where ui.text, ui.rect and ui.image work.",
+            ),
+            help("\"save\"", "(slot)", "The game was saved."),
+            help(
+                "\"load\"",
+                "(slot)",
+                "A saved game was loaded. map_start came just before.",
+            ),
+            help(
+                "\"net_session_start\"",
+                "(is_host)",
+                "A game together has begun.",
+            ),
+            help(
+                "\"net_session_end\"",
+                "(reason)",
+                "The game together is over.",
+            ),
+            help("\"net_join\"", "(peer, name)", "Another player came in."),
+            help("\"net_leave\"", "(peer, reason)", "Another player left."),
+        ],
+    ),
+    (
+        "World",
+        &[
+            help(
+                "world.spawn",
+                "(kind, place, turn)",
+                "Lets a monster appear. A place on the floor is right.",
+            ),
+            help(
+                "world.find",
+                "(kind)",
+                "A list of all things of a kind, at most 256. Slow on a big map, so not in every tick.",
+            ),
+            help(
+                "world.trigger",
+                "(number)",
+                "Sets off everything with this number, as a switch does. The number is written as a text: \"12\".",
+            ),
+            help(
+                "world.raycast",
+                "(from, to)",
+                "Looks along a line. Gives true if something is in the way, then where, then what.",
+            ),
+            help(
+                "world.set_next_map",
+                "(name)",
+                "Which map comes after this one.",
+            ),
+            help("world.map_name", "()", "The name of the map in the game."),
+            help(
+                "world.map_info",
+                "()",
+                "More about the map: name, local_name, mod, campaign, episode.",
+            ),
+        ],
+    ),
+    (
+        "Player",
+        &[
+            help(
+                "player.get",
+                "()",
+                "The player with place and health, or nil while no map runs.",
+            ),
+            help(
+                "player.give",
+                "(kind)",
+                "Puts something to take at the feet of the player.",
+            ),
+        ],
+    ),
+    (
+        "A monster or thing in the running game",
+        &[
+            help("ent.kind", "", "What it is, for example \"beast_gunbot\"."),
+            help("ent.pos", "", "Where it is."),
+            help("ent.ori", "", "Where it looks, in degrees."),
+            help("ent.hp", "", "Its health. nil for things without health."),
+            help("ent.alive", "", "false once it is dead or gone."),
+            help("ent.id", "", "Its number in the running game."),
+            help(
+                "ent:set_hp",
+                "(health)",
+                "Changes its health. It has to be above 0 and never gets above the full health of its kind.",
+            ),
+            help(
+                "ent:set_pos",
+                "(place)",
+                "Moves it. Good for monsters. A door moved like this looks as if it stayed.",
+            ),
+        ],
+    ),
+    (
+        "On the screen",
+        &[
+            help(
+                "ui.message",
+                "(words)",
+                "A line at the top left for two seconds, at most 128 letters.",
+            ),
+            help(
+                "ui.text",
+                "(x, y, words, options)",
+                "Writes on the screen, only in ui_draw. x and y go from 0 to 1. Options: size, color, align.",
+            ),
+            help(
+                "ui.rect",
+                "(x, y, w, h, color)",
+                "A filled box, only in ui_draw. The colour is 0xRRGGBBAA, the last two digits say how solid it is.",
+            ),
+            help(
+                "ui.image",
+                "(file, x, y, w, h)",
+                "A PNG picture of the mod, only in ui_draw.",
+            ),
+        ],
+    ),
+    (
+        "Game",
+        &[
+            help("game.time", "()", "Seconds since the map started."),
+            help(
+                "game.skill",
+                "()",
+                "The difficulty: its name in small letters, then its number.",
+            ),
+            help("game.build", "()", "The number of the game version."),
+        ],
+    ),
+    (
+        "Values that stay",
+        &[
+            help(
+                "store.get",
+                "(name)",
+                "A value that was kept, or nil. It is still there on the next map and in a saved game.",
+            ),
+            help(
+                "store.set",
+                "(name, value)",
+                "Keeps a number, a text, true or false, or a flat list.",
+            ),
+            help("store.del", "(name)", "Forgets a value."),
+            help(
+                "assets.read_text",
+                "(file)",
+                "Reads a text file of the mod, or gives nil and the reason.",
+            ),
+        ],
+    ),
+    (
+        "The log",
+        &[
+            help(
+                "log.info",
+                "(...)",
+                "Writes into the log of the run, below this window.",
+            ),
+            help("log.warn", "(...)", "The same, as a warning."),
+            help("print", "(...)", "The same as log.info."),
+        ],
+    ),
+    (
+        "Playing together",
+        &[
+            help(
+                "net.state",
+                "()",
+                "\"none\", \"hosting\", \"joining\" or \"joined\".",
+            ),
+            help("net.is_host", "()", "true for the one who opened the game."),
+            help("net.self", "()", "The number of this player, or nil."),
+            help(
+                "net.peers",
+                "()",
+                "All players, each with id, name and ping.",
+            ),
+            help(
+                "net.request_host",
+                "()",
+                "Asks the player whether he wants to open a game.",
+            ),
+            help(
+                "net.define",
+                "(name, fields, options)",
+                "Names a message and what is in it. Do this once, at the start of the script.",
+            ),
+            help(
+                "net.send",
+                "(to, name, values)",
+                "Sends a message to one player, \"all\" or \"host\".",
+            ),
+            help(
+                "net.on",
+                "(name, function)",
+                "Runs the function when the message arrives.",
+            ),
+            help("net.kick", "(peer)", "Sends a player away. Host only."),
+        ],
+    ),
+];
+
+pub fn of(name: &str) -> Option<&'static Help> {
+    let (on, last) = match name.rfind(['.', ':']) {
+        Some(0) => ("?", &name[1..]),
+        Some(at) => (&name[..at], &name[at + 1..]),
+        None => ("", name),
+    };
+    let known = |on: &str| {
+        let own = [
+            "world", "player", "game", "ui", "store", "assets", "log", "net",
+        ];
+        own.contains(&on) || on == "map"
+    };
+    let all = GROUPS.iter().flat_map(|g| g.1);
+    let mut close = all.filter(|h| {
+        let (head, tail) = h
+            .name
+            .rfind(['.', ':'])
+            .map_or(("", h.name), |at| (&h.name[..at], &h.name[at + 1..]));
+        tail == last
+            && (head == on || !known(on) && !on.is_empty() && !known(head) && !head.is_empty())
+    });
+    close.next()
+}
+
+pub fn event(name: &str) -> Option<&'static Help> {
+    let bare = |h: &&Help| h.name.trim_matches('"') == name && h.name.starts_with('"');
+    GROUPS[1].1.iter().find(bare)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::code::host::Checker;
+
+    #[test]
+    fn every_function_of_nextural_has_its_words() {
+        let checker = Checker::new().unwrap();
+        for on in [
+            "world", "player", "game", "ui", "store", "assets", "log", "net",
+        ] {
+            checker.put("main", Some(&format!("{on}.\n")));
+            for offer in checker.complete("main", (0, on.len() + 1)) {
+                let name = format!("{on}.{}", offer.label);
+                assert!(of(&name).is_some(), "{name}");
+            }
+        }
+        checker.put(
+            "main",
+            Some("local me = player.get()\nif me then me. end\n"),
+        );
+        for offer in checker.complete("main", (1, 14)) {
+            let name = format!("me.{}", offer.label);
+            assert!(of(&name).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_name_finds_its_own_words() {
+        assert_eq!(of("ui.message").unwrap().name, "ui.message");
+        assert_eq!(of("gate:open").unwrap().name, "thing:open");
+        assert_eq!(of("me.hp").unwrap().name, "ent.hp");
+        assert_eq!(of("on").unwrap().name, "on");
+        assert!(of("ui.hp").is_none() && of("open").is_none());
+        assert!(event("tick").is_some() && event("damage").is_none());
+    }
+}

@@ -1,0 +1,39 @@
+{
+  "floor": "tile157",
+  "wall": "tile514",
+  "ceiling": "tile124",
+  "scale": 512,
+  "scales": {"tile315": 256},
+  "ambient": [0.05, 0.06, 0.08],
+  "start": {"at": [0, 0, 640], "angle": 0},
+  "exit": {"at": [0, 0, -1632], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "hall", "min": [-768, 0, -768], "max": [768, 512, 768]},
+    {"name": "store", "min": [896, 0, -640], "max": [1920, 384, 384], "wall": "tile202"},
+    {"name": "way out", "min": [-320, 0, -1728], "max": [320, 384, -832]}
+  ],
+  "doors": [
+    {"from": "hall", "to": "store", "width": 256, "height": 256, "panel": "bigdoor8", "texture": "tile315"},
+    {"from": "hall", "to": "way out", "kind": "keydoor_red", "width": 256, "height": 256, "panel": "keydoor3", "texture": "tile315"}
+  ],
+  "blocks": [
+    {"min": [-448, 0, -320], "max": [-320, 512, -192], "texture": "tile315"},
+    {"min": [320, 0, -320], "max": [448, 512, -192], "texture": "tile315"},
+    {"min": [1344, 0, -192], "max": [1472, 96, -64], "texture": "tile315"}
+  ],
+  "lights": [
+    {"at": [0, 448, 320], "color": [0.75, 0.88, 1.0], "radius": 1700, "size": 128, "lamp": "bluelight1"},
+    {"at": [0, 448, -448], "color": [0.75, 0.88, 1.0], "radius": 1700, "size": 128, "lamp": "bluelight1"},
+    {"at": [1408, 336, -128], "color": [1.0, 0.6, 0.3], "radius": 1400, "size": 128, "lamp": "lightile03"},
+    {"at": [0, 336, -1280], "color": [0.75, 0.88, 1.0], "radius": 1100, "size": 128, "lamp": "bluelight1"}
+  ],
+  "actors": [
+    {"kind": "gun_shotgun", "at": [0, 0, 320]},
+    {"kind": "ammo_shell", "at": [-576, 0, 0]},
+    {"kind": "beast_hollow", "at": [0, 0, -512], "angle": 180},
+    {"kind": "item_redkey", "at": [1728, 0, -128]},
+    {"kind": "beast_brute", "at": [1600, 0, 128], "angle": 90},
+    {"kind": "beast_brute", "at": [1600, 0, -416], "angle": 90},
+    {"kind": "item_healthkit", "at": [1024, 0, 256]}
+  ]
+}

@@ -1,0 +1,53 @@
+size 1920 1080
+open rooms
+until Opened rooms
+do view.problems
+until , checked
+click 1245,460
+wait 100
+click @values.place.2
+key Ctrl+A
+type 64
+key Enter
+see Moved, 7 things come along
+until The floors of the two rooms
+see Shotgun
+see Player start
+picture raised.png
+click @checks.0
+wait 100
+see Opens by itself
+key Del
+wait 100
+see Delete Door to vault
+key Ctrl+Z
+key Ctrl+Z
+until Nothing is wrong
+click 1245,460
+wait 100
+drag 1245,460 1245,500
+see things come along
+picture dragged.png
+do edit.undo
+wait 100
+key Up
+see 7 things come along
+do edit.undo
+do edit.turn
+wait 200
+picture turned.png
+do edit.undo
+wait 100
+see landing
+key Del
+until Is in a wall or outside of the rooms.
+see The player starts outside of the rooms
+picture missing.png
+click @checks.0
+key Del
+wait 200
+see Delete Light
+wheel -9 @checks.0
+wait 100
+see Has no floor below it
+picture more.png

@@ -1,0 +1,37 @@
+size 1920 1080
+open rooms
+until Opened rooms
+do view.script
+click @script.text+200,20
+picture new.png
+type on("map_start", function()
+key Enter
+type ui.mess
+until message(words)
+key Tab
+type ("Welcome")
+key Enter
+type player.gi
+until give(kind
+key Tab
+type ("gun_sh
+until Shotgun
+key Tab
+type ")
+picture typed.png
+key Enter
+type ui.mesage("no")
+until ui has no mesage. Did you mean message?
+picture fault.png
+do view.problems
+see ui has no mesage
+do view.script
+click @script.repair
+miss ui has no mesage
+picture end.png
+click @script.text
+key Ctrl+End Enter
+type Größe = 1
+key Enter
+type print(ü, ÄÖ)
+picture letters.png

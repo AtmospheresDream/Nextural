@@ -1,0 +1,50 @@
+size 1920 1080
+wait 100
+picture rooms.png
+colours dark
+do tool.select
+do view.script
+wait 50
+picture dark.png
+colours light
+click @script.tree.0+8,8
+miss gate
+click @script.wide
+see Top
+miss Side
+click @script.wide
+key F7
+miss local map
+see checked 23:05
+picture problems.png
+drag @split.dock by:0,-80
+key F8
+see test run: done
+click @dock.close
+miss test run: done
+
+do tool.texture
+picture textures.png
+do tool.thing
+picture things.png
+
+drag @split.both by:-200,100
+picture split.png
+twice @split.both
+click @view.4
+key Shift+Z
+miss Front
+key Shift+Z
+see Front
+do view.reset
+
+drag @view.2 by:50,40 middle
+wheel 3 @view.2
+miss Zoom 0.16
+key Ctrl+M
+miss Front
+see Author
+picture campaign.png
+key Ctrl+M
+see Front
+report

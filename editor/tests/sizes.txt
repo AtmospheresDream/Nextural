@@ -1,0 +1,26 @@
+size 1280 720
+do tool.thing
+wait 30
+picture small.png
+do tool.room
+wheel -9 @values.name
+wait 20
+see Shells 4
+size 860 560
+do view.script
+wait 30
+picture least.png
+do view.script
+size 2560 1440
+scale 1.5
+wait 30
+picture middle.png
+size 3840 2160
+scale 2
+colours dark
+wait 30
+picture large.png
+key Ctrl+Plus Ctrl+Plus
+wait 30
+see 125 percent
+report

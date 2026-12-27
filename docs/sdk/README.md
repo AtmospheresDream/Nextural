@@ -49,7 +49,8 @@ With any mod active, achievements and Steam stat changes are blocked until exit.
 
 ## Next steps
 
-- [Make a map](make-a-map.md): from an empty folder to a map in the game, step by step.
+- [Quarry, the map editor](editor.md): draw maps, play them with one key, and make a whole campaign without writing files by hand.
+- [Make a map](make-a-map.md): the same with a text editor and a terminal, from an empty folder to a map in the game.
 - Choose a [manifest and folder layout](manifest.md), [replace a picture or a sound](assets.md), [build an episode](campaigns.md) or look up what a [level](levels.md) can hold.
 - Change a [gameplay value](gamedata.md), write an [event handler](scripting.md), or [share state between peers](multiplayer.md).
 - [Set up editor types and run the checker](../../sdk/README.md).

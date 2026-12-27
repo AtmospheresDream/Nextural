@@ -1,0 +1,20 @@
+size 1280 720
+answer there
+do file.zip
+see there.zip is there already
+picture replace.png
+click @question.cancel
+miss Would write
+answer there.zip
+do file.zip
+click @question.replace
+see Would write there.zip
+answer Größe ü/new
+do file.zip
+wait 30
+see Would write new.zip
+answer no such folder/new.zip
+do file.zip
+see There is no such folder
+key Esc
+miss There is no such folder

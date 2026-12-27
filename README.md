@@ -139,7 +139,11 @@ If something goes wrong, `mods/loader.log` and `mods/<name>/log.txt` say what ha
 
 ## Make your own mod
 
-Start with the [SDK guide](docs/sdk/README.md). To build your first map, follow [Make a map](docs/sdk/make-a-map.md). The download holds the documents, the examples and three programs in `bin`: `nextural-check` finds mistakes in a mod, `nxmap` builds and measures maps, and `nextural-mcp` lets an AI agent such as Claude Code make a mod from a request in plain words. The [agent guide](docs/sdk/agents.md) says how to set it up. `examples/ember_station` is a template for a campaign. It has no maps, so it cannot be played as it is. The finished campaign, three levels, is a download of its own, on [nextural.dev](https://nextural.dev/mods/ember_station) or in the game under **MODS → Get mods**.
+**Quarry** is the map editor, a program of its own for Linux and Windows. You draw rooms in four views, put enemies, doors and lifts into them, connect things and write scripts, and F9 starts the map in the game. Download it from the [releases page](https://github.com/AtmospheresDream/Nextural/releases). The [guide with pictures](docs/sdk/editor.md) shows how it works.
+
+[![Quarry with a level of Ember Station](docs/sdk/pictures/window.png)](docs/sdk/editor.md)
+
+Start with the [SDK guide](docs/sdk/README.md). To build your first map without the editor, follow [Make a map](docs/sdk/make-a-map.md). The download holds the documents, the examples and three programs in `bin`: `nextural-check` finds mistakes in a mod, `nxmap` builds and measures maps, and `nextural-mcp` lets an AI agent such as Claude Code make a mod from a request in plain words. The [agent guide](docs/sdk/agents.md) says how to set it up. `examples/ember_station` is a template for a campaign. It has no maps, so it cannot be played as it is. The finished campaign, three levels, is a download of its own, on [nextural.dev](https://nextural.dev/mods/ember_station) or in the game under **MODS → Get mods**.
 
 To build Nextural itself, see [building](https://github.com/AtmospheresDream/Nextural/blob/main/docs/building.md).
 

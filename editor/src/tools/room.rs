@@ -1,0 +1,374 @@
+use super::draw::{Draw, room_at};
+use super::light::{BELOW, Light};
+use super::{Hand, draft, grips};
+use crate::commands::Do;
+use crate::desk::{Desk, Kind};
+use crate::keys;
+use crate::look::{thin, view as colour};
+use crate::plan::near::{self, Link, Way};
+use crate::plan::size::{self, Limits};
+use crate::plan::{rows, size::list};
+use crate::ui::{Touch, Ui};
+use crate::view::Flat;
+use crate::window::{Button, Shape};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+
+const BOX: usize = 0;
+const CORNERS: usize = 1;
+const ROUND: usize = 2;
+const TUNNEL: usize = 3;
+const PIT: usize = 4;
+
+struct Offer {
+    name: String,
+    link: Link,
+    on: bool,
+}
+
+#[derive(Default)]
+pub struct Room {
+    draw: Draw,
+    offers: Vec<Offer>,
+    wanted: HashMap<String, bool>,
+    last: Option<String>,
+    path: Vec<[f64; 3]>,
+    seen: Option<Value>,
+    lit: bool,
+}
+
+fn lamp(desk: &Desk, row: &Value, (min, max): Limits) -> Option<Value> {
+    let middle = size::middle((min, max));
+    if let Some(corners) = size::corners(row) {
+        let mut inside = false;
+        for (i, a) in corners.iter().enumerate() {
+            let b = corners[(i + 1) % corners.len()];
+            let across = (a[1] > middle[2]) != (b[1] > middle[2]);
+            if across && middle[0] < a[0] + (b[0] - a[0]) * (middle[2] - a[1]) / (b[1] - a[1]) {
+                inside = !inside;
+            }
+        }
+        if !inside {
+            return None;
+        }
+    }
+    let wide = (max[0] - min[0]).max(max[2] - min[2]);
+    let reach = ((wide * 1.25 / 64.0).ceil() * 64.0).clamp(512.0, 4096.0);
+    let high = (max[1] - BELOW).max(f64::midpoint(min[1], max[1]));
+    Some(Light::row(
+        desk,
+        [middle[0].round(), high, middle[2].round()],
+        reach,
+    ))
+}
+
+fn name(desk: &Desk) -> String {
+    let rooms = near::rooms(desk.doc.kept());
+    let taken = |name: &str| rooms.iter().any(|r| r.name == name);
+    (rooms.len() + 1..)
+        .map(|n| format!("room {n}"))
+        .find(|n| !taken(n))
+        .unwrap_or_default()
+}
+
+impl Room {
+    fn row(desk: &Desk, limits: Limits) -> (&'static str, Value) {
+        let (min, max) = limits;
+        match desk.strip.room {
+            ROUND => {
+                let sides = desk.strip.corners.clamp(3.0, 32.0) as usize;
+                let ring = size::ring(limits, sides);
+                let ring: Value = ring.iter().map(|c| list(c)).collect();
+                let row = json!({
+                    "name": name(desk),
+                    "corners": ring,
+                    "bottom": rows::number(min[1]),
+                    "top": rows::number(max[1]),
+                });
+                ("rooms", row)
+            }
+            PIT => ("pits", json!({"min": list(&min), "max": list(&max)})),
+            _ => (
+                "rooms",
+                json!({"name": name(desk), "min": list(&min), "max": list(&max)}),
+            ),
+        }
+    }
+
+    fn offer(&mut self, desk: &mut Desk) {
+        let lit = desk.strip.lit;
+        if self.seen.as_ref() == draft::row(desk) && self.lit == lit && !desk.draft.more.is_empty()
+        {
+            return;
+        }
+        self.lit = lit;
+        self.seen = draft::row(desk).cloned();
+        self.offers.clear();
+        let own = draft::limits(desk).filter(|_| draft::list(desk) == Some("rooms"));
+        if let Some(own) = own {
+            let plan = desk.doc.kept().clone();
+            let rooms = near::rooms(&plan);
+            let title = draft::row(desk).map(|r| rows::word(r, "name").to_owned());
+            let new = near::Room {
+                place: rows::next(&plan, "rooms"),
+                name: title.unwrap_or_default(),
+                limits: own,
+            };
+            let mut near = near::neighbours(&rooms, own);
+            near.retain(|g| !desk.doc.is_hidden(&g.room.place));
+            let mine = |g: &near::Gap| Some(&g.room.name) == self.last.as_ref();
+            near.sort_by(|a, b| {
+                let nearer = a.walk(own).total_cmp(&b.walk(own));
+                nearer.then(mine(b).cmp(&mine(a)))
+            });
+            for gap in near {
+                let door = near::link(&plan, &gap.room, &new, None, Way::Door);
+                if let Some(link) = door.filter(|l| clear(&rooms, l)) {
+                    let name = gap.room.name;
+                    let on = *self.wanted.get(&name).unwrap_or(&self.offers.is_empty());
+                    self.offers.push(Offer { name, link, on });
+                }
+            }
+        }
+        let on = self.offers.iter().filter(|o| o.on);
+        desk.draft.more = on.map(|o| (o.link.list, o.link.row.clone())).collect();
+        let light = draft::row(desk).zip(own).filter(|_| lit);
+        if let Some(light) = light.and_then(|(row, own)| lamp(desk, row, own)) {
+            desk.draft.more.push(("lights", light));
+        }
+    }
+
+    fn toggles(&mut self, ui: &Ui, view: &Flat, touch: &Touch) -> bool {
+        if touch.press != Some(Button::Left) {
+            return false;
+        }
+        let hit = self
+            .offers
+            .iter_mut()
+            .find(|o| view.box_of(o.link.limits.0, o.link.limits.1).has(ui.mouse));
+        if let Some(offer) = hit {
+            self.wanted.insert(offer.name.clone(), !offer.on);
+            self.seen = None;
+            return true;
+        }
+        false
+    }
+
+    fn click(&mut self, ui: &mut Ui, view: &Flat, desk: &mut Desk) {
+        let tunnel = desk.strip.room == TUNNEL;
+        if !tunnel && view.kind != Kind::Top {
+            desk.say("Click the corners in the top view.");
+            return;
+        }
+        if draft::is_on(desk) {
+            self.path = draft::row(desk)
+                .map(|r| grips::spots("", r))
+                .unwrap_or_default();
+        }
+        let (a, b, _) = view.kind.axes();
+        let mut p = view.to_map(ui.mouse);
+        let last = self.path.last().copied();
+        let floor = || room_at(desk, p, &[a, b]).map(|r| r.limits.0);
+        let usual = last.or_else(floor).unwrap_or_default();
+        let deep = 3 - a - b;
+        p[deep] = usual[deep];
+        (p[a], p[b]) = (desk.snapped(p[a]), desk.snapped(p[b]));
+        if self.path.len() > 2 && self.path.first() == Some(&p) && !tunnel {
+            draft::keep(desk);
+            self.clears();
+            return;
+        }
+        if self.path.contains(&p) {
+            return;
+        }
+        self.path.push(p);
+        self.trace(desk);
+        ui.again();
+    }
+
+    fn trace(&mut self, desk: &mut Desk) {
+        let tunnel = desk.strip.room == TUNNEL;
+        if self.path.len() < if tunnel { 2 } else { 3 } {
+            desk.say(if tunnel {
+                "Click the next point of the way."
+            } else {
+                "Click the next corner."
+            });
+            return;
+        }
+        if tunnel {
+            let points: Value = self.path.iter().map(|p| list(p)).collect();
+            let old = draft::row(desk);
+            let of = |key: &str| old.map_or(256.0, |r| size::value(r, key, 256.0));
+            let row = json!({
+                "points": points,
+                "width": rows::number(of("width")),
+                "height": rows::number(of("height")),
+            });
+            draft::begin(desk, "tunnels", row);
+        } else {
+            let corners: Value = self.path.iter().map(|p| list(&[p[0], p[2]])).collect();
+            let floor = self.path[0][1];
+            let old = draft::row(desk).cloned();
+            let mut row = old.unwrap_or_else(|| {
+                json!({
+                    "name": name(desk),
+                    "bottom": rows::number(floor),
+                    "top": rows::number(floor + 384.0),
+                })
+            });
+            row["corners"] = corners;
+            draft::begin(desk, "rooms", row);
+        }
+        desk.say("Click the next one, or Enter keeps it, Esc drops it.");
+    }
+
+    fn clears(&mut self) {
+        self.path.clear();
+        self.wanted.clear();
+        self.offers.clear();
+        self.seen = None;
+        self.draw.stop();
+    }
+}
+
+fn clear(rooms: &[near::Room], link: &Link) -> bool {
+    let (min, max) = link.limits;
+    let names = ["from", "to"].map(|k| rows::word(&link.row, k));
+    let hits = |r: &&near::Room| {
+        !names.contains(&r.name.as_str())
+            && (0..3).all(|i| r.limits.0[i] < max[i] && r.limits.1[i] > min[i])
+    };
+    !rooms.iter().any(|r| hits(&r))
+}
+
+impl Hand for Room {
+    fn tick(&mut self, ui: &mut Ui, desk: &mut Desk) {
+        self.draw.remember(desk);
+        if !self.path.is_empty() && !draft::is_on(desk) && ui.key(keys::ESC).is_some() {
+            self.clears();
+            desk.say("");
+        }
+        if let [one] = desk.doc.chosen()
+            && one.list == "rooms"
+        {
+            self.last = desk.doc.row(one).map(|r| rows::word(r, "name").to_owned());
+        }
+        if draft::is_on(desk) {
+            self.offer(desk);
+        } else if self.seen.is_some() {
+            self.clears();
+        }
+    }
+
+    fn flat(&mut self, ui: &mut Ui, view: &Flat, touch: &Touch, desk: &mut Desk) {
+        if draft::is_on(desk) && !self.draw.is_on() && self.toggles(ui, view, touch) {
+            ui.again();
+            return;
+        }
+        if matches!(desk.strip.room, CORNERS | TUNNEL) {
+            ui.cursor = Shape::Cross;
+            if touch.click {
+                self.click(ui, view, desk);
+            }
+            return;
+        }
+        let list = if desk.strip.room == PIT {
+            "pits"
+        } else {
+            "rooms"
+        };
+        if let Some(drawn) = self.draw.flat(ui, view, touch, desk, list) {
+            let (list, mut row) = Room::row(desk, drawn.limits);
+            if let Some(old) = draft::row(desk).filter(|_| desk.strip.room == BOX) {
+                let name = rows::word(old, "name");
+                if !name.is_empty() {
+                    row["name"] = json!(name);
+                }
+            }
+            draft::begin(desk, list, row);
+            let rooms = near::rooms(desk.doc.kept());
+            let near = near::gaps(&rooms, drawn.limits);
+            let rock: Vec<&str> = near
+                .iter()
+                .filter(|g| g.far == near::ROCK)
+                .map(|g| g.room.name.as_str())
+                .collect();
+            let joined = near::joined(&rooms, drawn.limits);
+            desk.say(&match (list, joined.as_slice(), rock.as_slice()) {
+                ("pits", ..) => "Enter keeps it, Esc drops it.".into(),
+                (_, [], []) => "Enter keeps it, Esc drops it.".into(),
+                (_, [], rock) => {
+                    format!("Enter keeps it. 128 of rock to {}.", rock.join(" and to "))
+                }
+                (_, all, _) => format!("Touches {}, becomes one room.", all.join(" and ")),
+            });
+        }
+    }
+
+    fn flat_over(&mut self, ui: &mut Ui, view: &Flat, desk: &mut Desk) {
+        ui.paint.clip(view.area);
+        if draft::is_on(desk) {
+            for offer in &self.offers {
+                let limits = offer.link.limits;
+                let box_ = view.box_of(limits.0, limits.1).cross(&view.area);
+                if box_.w < 3.0 || box_.h < 3.0 {
+                    continue;
+                }
+                let part = if offer.on { 80 } else { 22 };
+                ui.paint.fill(box_, thin(colour::DOOR, part));
+                if !offer.on {
+                    grips::ghost(ui, view, limits, thin(colour::DOOR, 170));
+                }
+                let [x, y] = [box_.middle()[0], box_.y - 10.0];
+                let words = match (offer.on, offer.link.kind) {
+                    (true, Way::Opening) => "Steps",
+                    (true, Way::Balcony) => "Balcony",
+                    (true, _) => "Door",
+                    _ => "Door here?",
+                };
+                ui.tag([x, y], words, colour::DOOR);
+            }
+        }
+        if !self.path.is_empty() && matches!(desk.strip.room, CORNERS | TUNNEL) {
+            let path = match draft::row(desk) {
+                Some(row) => grips::spots("", row),
+                None => self.path.clone(),
+            };
+            let spots: Vec<[f32; 2]> = path.iter().map(|p| view.to_view(*p)).collect();
+            if !draft::is_on(desk) {
+                for pair in spots.windows(2) {
+                    ui.paint.line(pair[0], pair[1], 2.0, colour::CHOSEN);
+                }
+                for p in &spots {
+                    ui.grip(*p, false);
+                }
+            }
+            let free = ui.over(view.area) && !grips::flat_hot(ui, view, desk);
+            let top = view.kind == Kind::Top || desk.strip.room == TUNNEL;
+            if let (Some(last), true) = (spots.last(), free && top) {
+                let tint = thin(colour::CHOSEN, 130);
+                ui.paint.line(*last, ui.mouse, 1.0, tint);
+            }
+        }
+        ui.paint.unclip();
+    }
+
+    fn order(&mut self, id: Do, _: &mut Ui, desk: &mut Desk) -> bool {
+        if id == Do::Undo && !self.path.is_empty() {
+            self.path.pop();
+            draft::drop(desk);
+            self.seen = None;
+            if !self.path.is_empty() {
+                self.trace(desk);
+            }
+            return true;
+        }
+        false
+    }
+
+    fn drop(&mut self, desk: &mut Desk) {
+        draft::keep(desk);
+        self.clears();
+    }
+}

@@ -1,0 +1,38 @@
+#!/bin/bash
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+quarry=$(realpath "${1:-$here/../../build/editor/quarry}")
+out=${2:-$here/../../build/editor/pictures}
+rm -rf "$out"
+mkdir -p "$out"
+out=$(realpath "$out")
+one() {
+  local name=$1 size=1920x1080 sample=--sample
+  [ "$name" != sizes ] || size=3840x2160
+  [ "$name" = "${name#map-}" ] && [ "$name" != empty ] || sample=
+  mkdir -p "$out/$name/Größe ü" "$out/$name/rooms"
+  cp "$here/../../examples/two_rooms/mod.txt" "$out/$name/Größe ü/"
+  cp "$here/../../examples/two_rooms/"*.{txt,json} "$out/$name/rooms/"
+  touch "$out/$name/there.zip"
+  cd "$out/$name" || return 1
+  if [ -x "$here/$name.sh" ]; then
+    timeout 60 "$here/stage" "$size" "$here/$name.sh" "$quarry" >log.txt 2>&1
+  else
+    timeout 60 "$here/stage" "$size" "$quarry" $sample --drive "$here/$name.txt" >log.txt 2>&1
+  fi
+  local code=$?
+  if [ "$code" = 0 ]; then echo "ok    $name"; else echo "fails $name"; sed 's/^/      /' log.txt; fi
+  return "$code"
+}
+jobs=()
+for file in "$here"/*.txt "$here"/*.sh; do
+  name=$(basename "$file")
+  one "${name%.*}" &
+  jobs+=($!)
+done
+bad=0
+for job in "${jobs[@]}"; do
+  wait "$job" || bad=1
+done
+echo "pictures: $out"
+exit "$bad"

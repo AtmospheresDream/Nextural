@@ -1,0 +1,69 @@
+rust rusty: 09 08 90 94 104 107 108 109 112 137 167 177 303 302 304 305 306 308 309 310 311 312 313 315 318 320 322 323 324 325 326 327 329 332 350 355 362 366 500 514 bigdoor19 bigdoor28 bigdoor29 doorentrak_rust doortrak_rust ductrust ventrust rustdecomask rustfencemask rustmaskfloor rustmaskwall rustwallmask truck3 tracks minecart
+metal steel iron: 01 02 07 08 12 15 30 91 93 100 101 103 104 107 108 109 110 113 114 115 116 117 119 121 122 124 136 137 138 139 150 151 152 154 155 156 160 163 164 165 166 168 171 175 178 181 183 184 185 186 189 190 200 201 202 203 204 205 218 236 237 238 239 300 304 305 306 307 308 309 310 311 312 313 314 315 316 318 319 320 321 322 323 324 325 326 327 328 329 330 333 334 337 338 338alt 339 350 352 353 355 357 358 359 360 361 364 365 506 507 509 512 513 514 90 92 duct ductice ductrust vent ventice ventrust metalscrew1 metalscrew3 metalscrew5 metalscrew6 slide spheremap
+plain smooth flat: 02 03 09 10 11 13 115 117 122 123 1202 184 202 204 218 317 337 338 338alt 350 506 slide gray black
+floor ground: 01 02 03 05 06 09 10 107 115 118 120 123 125 126 127 13 135 137 153 157 16 167 17 174 176 18 187 188 19 191 192 193 194 195 196 197 198 199 230 231 232 233 234 251 267 278 279 31 317 326 331 332 336 350 351 354 355 356 357 359 361 362 363 364 365 366 502 507 509 511 512 515 86 94 checker checker6 crumbwall masked_floor rustmaskfloor scrgrnd snow ice
+stone concrete: 03 11 31 122 123 126 1202 153 157 158 159 169 170 172 173 174 176 184 187 191 192 193 194 195 196 197 198 199 232 233 234 279 317 338 351 354 356 363 512 crumbwall wall34 checker checker6 chess slide
+rock cave cliff: 05 16 18 118 125 126 277 366 502 515 wallhole crumbwall
+earth dirt soil ground: 10 13 17 18 19 31 94 127 331 332 scrgrnd
+sand desert: 267 17 31
+grass moss green: 06
+snow white cold: 278 snow ice ductice ventice
+ice cold: ice 277 ductice ventice glass
+brick bricks: 302 303 336 351 354 363
+tiles slabs: 01 135 153 157 187 188 191 192 194 196 197 198 232 233 234 351 354 363 512 86 checker checker6 chess oldchess meschess meschess3 bluetile
+hexagon honeycomb: 176 356 metalscrew5 metalscrew6 bigdoor9 bigdoor19
+tread plate grip chequer: 107 326 86 137 251 356
+rivets bolts studs: 01 07 08 101 103 108 113 116 124 136 138 163 183 186 188 189 192 193 203 205 236 237 238 239 300 311 315 322 330 355 90 91 93 513 514 entrydoor
+panel plate: 01 90 91 93 101 103 104 113 114 117 119 121 124 136 138 151 163 185 189 190 199 218 300 304 306 307 309 310 320 321 322 327 328 330 338 339 353 355 512 513 514 vent ventice ventrust
+beam girder trim edge: 104 109 111 158 165 166 186 300 308 311 318 319 320 321 309 237 238 enedge doortrak3 doorentrak doorentrak_rust doortrak_rust
+stripes lines ribs corrugated: 109 12 100 110 111 119 139 150 152 154 155 168 171 175 178 181 190 305 312 313 329 32 503 metroside
+slats shutter blinds: 100 102 114 119 139 15 150 152 156 164 168 170 171 181 190 201 305 306 307 313 314 334 360 enedge doortrak3
+grate grating grid mesh: 250 92 102 105 106 112 137 167 173 177 230 231 316 323 33 357 359 361 365 509 511 fencemask irongridmask masked_floor masked_wall railmask rustdecomask rustfencemask rustmaskfloor rustmaskwall rustwallmask wallmask wirefencemask bigdoor2 bigdoor3 bigdoor7 bigdoor8
+holes: 33 105 106 112 167 230 231 260 261 316 323 333 masked_floor masked_wall
+see-through fence bars window: fencemask irongridmask masked_floor masked_wall railmask rustdecomask rustfencemask rustmaskfloor rustmaskwall rustwallmask wallmask wirefencemask glass
+glass window: glass glassalien 333
+vent air louvre: 102 15 114 139 156 169 173 177 194 197 201 211 212 217 30 307 334 352 353 513 vent ventice ventrust duct ductice ductrust
+fan: 211 219 210 fananim fanon fanoff
+pipes tubes cables: 32 111 154 155 220 221 503 504 505 510 511 pipeskin bigdoor32 epipea epipeb mesh_sofa pumpanim
+machine technical: 250 110 210 213 214 215 216 220 221 223 252 352 353 339 coganim pumpanim spaceship1 convanim conv coganim targcomp deco1 meshdeco1
+gear cog: coganim wheel
+conveyor belt: conv convanim convanim_guide convtest
+computer control buttons switches: 210 213 214 215 216 223 targcomp
+screen monitor television: 222 224 225 226 227 228 229 monitor targcomp vid1 vid5
+cross x braces: 160 164 172 357 359 360 361 362 364 365 509 511 light16 lightile03 lightile17 bigdoor bigdoor6 bigdoor7 bigdoor8 bigdoor25 bigdoor29 bigdoor33 rustwallmask wallmask
+crate box container: 160 164 172 304 362 mesh_container
+door gate: 121 136 151 327 328 334 metrodoor entrydoor bigdoor bigdoor1 bigdoor2 bigdoor3 bigdoor4 bigdoor5 bigdoor6 bigdoor7 bigdoor8 bigdoor9 bigdoor10 bigdoor11 bigdoor12 bigdoor13 bigdoor14 bigdoor15 bigdoor16 bigdoor17 bigdoor18 bigdoor19 bigdoor20 bigdoor21 bigdoor22 bigdoor23 bigdoor24 bigdoor25 bigdoor26 bigdoor27 bigdoor28 bigdoor29 bigdoor30 bigdoor31 bigdoor32 bigdoor33 keydoor1 keydoor3 keydoor5
+danger warning hazard: danger danger3 danger5 danger6 120 174 195 235 358 501 504 509 minesign lightile05 bigdoor31
+yellow black stripes: danger 174 501 358
+nuclear radiation: 120 lightile05 bigdoor31 keydoor5
+cloth woven alien organic: 129 130 131 132 133 134 161 162 glassalien pust slime
+dark black night: 111 125 175 236 237 238 239 252 260 261 301 86 503 black wallhole
+blue: 113 114 319 321 325 339 bigdoor4 bigdoor6 bigdoor18 bigdoor22 bigdoor26 bigdoor30 bigdoor33 epipea epipeb bluetile bluelight1 bluelight3 keydoor1 light1 light3 light5 light8 lightile04 lightile09 lightile15 lightile21 lightsquare2 lightsquare3 lightstripe2 doorlight1 waterfall unlit7 wideanim
+green: 06 128 130 134 slime doorlight2 light7 light10 light18 lightile05 lightile12 lightstripe4 lightstripe6 lightstripe9 lightstripe11 keydoor5 bigdoor21 bigdoor31 mesh_container
+red: 302 303 500 bigdoor28 doorlight0 light2 light9 light12 light19 lightile16 lightile17 redlight redblack ovenlight keydoor3 lightstripe7 danger5
+yellow orange warm: light6 light14 light16 lightile01 lightile03 lightile07 lightile08 lightile10 lightile14 lightile18 orangelight animgrad lightsquare lightstripe3 lightstripe5
+purple violet pink: 113 135 light19 light20 lightile11 lightile13 lightile19 lightile22 lightstripe7 lightstripe8 bluelight1 teleport_light
+white: doorlight light11 light13 light15 light17 lightile02 lightile20 lightplate1 lightstripe1 lightstripe1b blacklight1 blacklight3 roundlight5 white_light 508 278 snow
+brown: 08 10 13 16 17 18 19 31 94 107 127 302 303 304 305 306 308 309 310 311 312 313 324 326 331 332 336 337 350 351 502 515
+grey gray: 01 02 03 11 122 123 184 157 158 159 338 317 189 gray
+light lamp glow: 128 339 508 animgrad animshock_light blacklight1 blacklight3 bluelight1 bluelight3 doorlight doorlight0 doorlight1 doorlight2 light1 light2 light3 light5 light6 light7 light8 light9 light10 light11 light12 light13 light14 light15 light16 light17 light18 light19 light20 lightile01 lightile02 lightile03 lightile04 lightile05 lightile06 lightile07 lightile08 lightile09 lightile10 lightile11 lightile12 lightile13 lightile14 lightile15 lightile16 lightile17 lightile18 lightile19 lightile20 lightile21 lightile22 lightplate1 lightsquare lightsquare2 lightsquare3 lightstripe1 lightstripe1b lightstripe2 lightstripe3 lightstripe4 lightstripe5 lightstripe6 lightstripe7 lightstripe8 lightstripe9 lightstripe11 orangelight ovenlight redlight roundlight5 teleport_light unlit7 white_light wideanim bigdoor32 bigdoor21
+round lamp: bluelight1 bluelight3 light18 light19 light20 lightile07 lightile10 lightile11 lightile12 lightile13 lightile20 lightplate1 lightstripe1b orangelight roundlight5 teleport_light
+ladder rungs: ladder ladderwall doortrak3 doortrak_rust
+rail track train: tracks railmask minecart metrodoor metroside
+sign poster picture advert: arrow beachad billboard1 billboard3 brainad cityad exitsign minesign poster prisonmap raptorsign toothpastead zposter zposteralt zortchgraffiti1 zortchgraffiti2 graffiti preyref ztarg nekroad fanon fanoff mandril
+exit: exitsign
+map plan: prisonmap
+paint graffiti numbers: graffiti zortchgraffiti1 zortchgraffiti2
+damage crack broken hole: crack wallcrack bandaid crumbwall wallhole
+water liquid: waterfall slime foam foam_scrollx endoor fluid_scrolly fakewater
+lava: lava
+sky: sky
+electric shock: animshock_light
+car vehicle truck: truck1 truck2 truck3 dozer shuttle shuttle5 minecart wheel
+seat sofa table furniture: mesh_seat meshseat meshseat3 meshseat5 mesh_sofa meshtable meshtrashcan
+planet space: planet mesh_planet spaceship1
+plant leaf: leaf 331
+help tutorial key: tut_aid tut_crouch tut_jump tut_kick tut_leftmouse tut_nightvision tut_rightmouse tut_run tut_slide tut_torch tut_wasd
+food: burger vid5
+marker hidden helper: sky lava pain nuke noexport hiddenwall fakewater clear rembull align fluid_scrolly convtest convanim_guide
+slippery:ice

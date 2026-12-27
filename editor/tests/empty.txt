@@ -1,0 +1,23 @@
+size 1280 720
+see New mod...
+picture empty.png
+answer none
+do file.open
+wait 50
+miss Opened
+answer nowhere/mod.txt
+do file.open
+see There is no such file
+key Ctrl+A
+type Größe ü/mod.txt
+key Enter
+see Opened Größe ü
+see Two Rooms - Quarry
+picture opened.png
+click @menu.file
+move @popup.recent
+see mod.txt
+key Esc
+key Esc
+open nowhere
+see cannot be read

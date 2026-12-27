@@ -1,0 +1,23 @@
+size 1920 1080
+open rooms
+until Opened
+click 1251,232
+do map.campaign
+click @campaign.maps.2
+do map.campaign
+wait 100
+miss Two Rooms*
+key Right
+until Two Rooms*
+do edit.undo
+until Two Rooms -
+
+do map.campaign
+twice @campaign.maps.2
+until Parts - Two Rooms
+do edit.find
+wait 100
+key Enter
+wait 200
+key Right
+until Parts* - Two Rooms

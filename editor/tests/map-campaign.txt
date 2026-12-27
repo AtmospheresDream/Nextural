@@ -1,0 +1,79 @@
+size 1920 1080
+open rooms
+until Opened rooms
+do map.campaign
+until Check,
+see 1  Two Rooms
+see 2  Parts
+see ending
+picture page.png
+
+click @campaign.maps.2
+click @maps.up
+until 1  Parts
+see 2  Two Rooms
+do edit.undo
+until 1  Two Rooms
+
+do map.new
+until A lamp
+type Cellar
+key Enter
+until Cellar is made
+do map.campaign
+until 3  Cellar
+do edit.undo
+miss 3  Cellar
+
+click @campaign.maps.1
+click @campaign.map.rooms.story
+type The lift stopped.
+key Ctrl+Enter
+until ui/story/rooms.txt
+see scripts/story.luau
+picture story.png
+do edit.undo
+wait 1500
+miss ui/story/rooms.txt
+
+click @papers.numbers
+until In the game
+click @numbers.beast_brute.health
+type 200%
+key Enter
+until Brute, health: 200%
+see x 2
+click @papers.files
+until gamedata/numbers.gd
+do file.save
+picture numbers.png
+
+do file.publish
+until Zortch was not found
+see Check again
+picture publish.png
+click @share.back
+miss Check again
+do file.publish
+until Check again
+key Esc
+miss Check again
+answer rooms/gamedata/numbers.gd
+click @files.add
+until Replace the file?
+see gamedata/numbers.gd is in the mod already
+click @question.cancel
+miss Two Rooms*
+answer rooms/gamedata/numbers.gd
+click @files.add
+until Replace the file?
+click @question.keep-both
+until Added as gamedata/numbers_2.gd
+see Two Rooms*
+do edit.undo
+miss Two Rooms*
+do file.close
+see New mod...
+click @welcome.recent.0
+until Opened rooms
+see Nothing is selected

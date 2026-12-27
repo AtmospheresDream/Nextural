@@ -1,0 +1,13 @@
+{
+  "floor": "tile157",
+  "wall": "tile514",
+  "ceiling": "tile124",
+  "start": {"at": [0, 0, 384], "angle": 0},
+  "exit": {"kind": "button", "at": [0, 0, -480], "angle": 180},
+  "rooms": [
+    {"name": "first", "min": [-512, 0, -512], "max": [512, 384, 512]}
+  ],
+  "lights": [
+    {"at": [0, 320, 0], "color": [1, 0.94, 0.82], "radius": 1400, "lamp": "lightsquare"}
+  ]
+}

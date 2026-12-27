@@ -1,0 +1,109 @@
+size 1920 1080
+open rooms
+until Opened rooms
+
+do tool.room
+press 1450,300
+move 1500,350
+move 1600,420
+see 1408
+see 1152
+see Door
+picture draw.png
+release
+see New room
+drag 1525,293 1525,200
+see North wall +896
+drag 1260,735 1260,800
+see Ceiling -384, now at 448
+see 448
+picture draft.png
+click 1420,278
+see Door here?
+click 1420,278
+key Enter
+see New room with a door and a light. Undo takes it away again.
+see room 3
+do edit.undo
+miss room 3
+do edit.redo
+see room 3
+key Esc
+
+do tool.room
+drag 1000,200 1060,260
+see New room
+key Esc
+miss New room
+drag 1000,200 1060,260
+do edit.undo
+miss New room
+miss room 4
+
+do tool.select
+click 1525,340
+see room 3
+hold Shift
+drag 1525,320 by:0,170
+let Shift
+see Copy:
+see room 2
+do edit.undo
+miss room 2
+key Esc
+
+do tool.block
+drag 1250,390 1300,430
+see 448
+key Enter
+see Block 6
+drag 1307,410 by:14,0
+see East side +128
+picture sized.png
+click @strip.tun
+drag 1240,480 1300,500
+see New stairs
+do edit.turn
+key Enter
+see Stair 2
+do tool.select
+do edit.flip-across
+see looks the same
+
+do tool.lift
+drag 1330,490 1355,510
+see New lift
+key Enter
+see Lift
+do tool.light
+click 1300,460
+see New light
+do tool.cut
+click 1250,410
+drag 1290,380 1290,440
+see Enter cuts
+picture cut.png
+key Enter
+see Cut in two
+see 2 things
+do tool.select
+do align.north
+see Line up north sides
+key Esc
+click 1333,435
+see Block 3
+click @strip.turn
+drag 1353,421 by:12,16
+see Turned by
+picture turned.png
+do edit.undo
+click @strip.move
+do file.save
+miss Two Rooms*
+
+do tool.block
+click @strip.tun
+drag 1340,270 1380,205
+picture climbs.png
+see 256
+key Esc

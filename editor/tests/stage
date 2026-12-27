@@ -1,0 +1,52 @@
+#!/bin/bash
+set -u
+[ $# -ge 2 ] || { echo "usage: tests/stage WIDTHxHEIGHT COMMAND [ARGUMENTS]" >&2; exit 2; }
+SIZE=$1
+shift
+HOLD=$(mktemp -d)
+S=
+W=
+P=
+end() {
+  for n in "$P" "$W" "$S"; do
+    [[ $n =~ ^[0-9]+$ ]] && [ "$n" -gt 1 ] && [ "$(ps -o ppid= -p "$n" | tr -d ' ')" = $$ ] && kill "$n"
+  done
+  wait 2>/dev/null
+  rm -rf "$HOLD"
+}
+trap end EXIT
+mine() {
+  local n
+  n=$(tr -d ' ' 2>/dev/null <"/tmp/.X$N-lock")
+  [[ $n =~ ^[0-9]+$ ]] && { [ "$n" = "$S" ] || [ "$(ps -o ppid= -p "$n" | tr -d ' ')" = "$S" ]; }
+}
+for _ in $(seq 20); do
+  N=$((RANDOM % 300 + 601))
+  [ ! -e "/tmp/.X11-unix/X$N" ] && [ ! -e "/tmp/.X$N-lock" ] || continue
+  env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID Xvfb ":$N" -screen 0 "${SIZE}x24" -nolisten tcp -noreset >/dev/null 2>&1 &
+  S=$!
+  for _ in $(seq 100); do
+    [ -S "/tmp/.X11-unix/X$N" ] && mine && break
+    kill -0 "$S" 2>/dev/null || break
+    sleep 0.05
+  done
+  mine && break
+  S=
+done
+[ -n "$S" ] || { echo "no display of its own" >&2; exit 1; }
+export DISPLAY=:$N SDL_VIDEO_DRIVER=x11 SDL_AUDIO_DRIVER=dummy ALSOFT_DRIVERS=null
+export __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=4
+export HOME=$HOLD XDG_RUNTIME_DIR=$HOLD XDG_CONFIG_HOME=$HOLD/config XDG_DATA_HOME=$HOLD/data XDG_CACHE_HOME=$HOLD/cache
+export DBUS_SESSION_BUS_ADDRESS=unix:path=$HOLD/none GSETTINGS_BACKEND=memory GTK_USE_PORTAL=0 GIO_USE_VFS=local NO_AT_BRIDGE=1
+unset WAYLAND_DISPLAY SESSION_MANAGER DESKTOP_AUTOSTART_ID GTK_MODULES XMODIFIERS
+if [ -n "${MANAGER:-}" ]; then
+  $MANAGER >/dev/null 2>&1 &
+  W=$!
+  sleep 1
+fi
+"$@" <&0 &
+P=$!
+wait "$P"
+CODE=$?
+P=
+exit "$CODE"

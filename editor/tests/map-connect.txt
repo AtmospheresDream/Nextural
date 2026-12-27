@@ -1,0 +1,68 @@
+size 1920 1080
+open rooms
+until Opened rooms
+click 1251,232
+see When it dies
+do tool.connect
+click 1292,357
+see Connected
+see Door
+key Esc
+key Esc
+click 1600,600
+click 1292,357
+see Waits for signal
+see Set off by
+see Hollow 2
+picture gate.png
+click @values.by.0
+see When it dies
+move @values.sets.0
+click @values.sets.0.cut
+see nothing
+do edit.undo
+do edit.undo
+miss Two Rooms*
+
+do view.reset
+open rooms/mod.txt
+until Opened rooms
+click 1251,232
+hold Ctrl
+click 1340,223
+let Ctrl
+see 2 things
+do tool.connect
+click 1292,357
+see Connected
+key Esc
+key Esc
+click 1600,600
+click 1292,357
+wait 100
+picture both.png
+see all are dead
+picture both.png
+do file.save
+see Saved
+
+do view.reset
+do file.close
+click @welcome.recent.0
+until Opened rooms
+do tool.thing
+see Everything
+click @shelf.find
+key Ctrl+A
+type sawbot
+click @shelf.list.0
+click 1240,440
+see Sawbot
+do tool.connect
+move 1600,600
+see Click a thing, then what it sets off
+click 1251,232
+click 1292,357
+see Connected: Hollow
+picture fresh.png
+report

@@ -1,0 +1,33 @@
+{
+  "floor": "tile17",
+  "wall": "tile18",
+  "ceiling": "tile124",
+  "scale": 512,
+  "scales": {"tile315": 256},
+  "sky": {"light": [0.5, 0.52, 0.6], "sun": [1, 0.82, 0.58], "angle": -60, "height": 48, "soft": 2},
+  "start": {"at": [-1088, 0, 1088], "angle": -45},
+  "exit": {"at": [0, 0, -2400], "angle": 180, "label": "leave"},
+  "rooms": [
+    {"name": "yard", "corners": [[-1280, 1280], [1280, 1280], [1280, -960], [960, -1280], [-960, -1280], [-1280, -960]], "bottom": 0, "top": 1024, "sky": 448},
+    {"name": "house", "min": [-640, 0, -2496], "max": [640, 384, -1408], "floor": "tile157", "wall": "tile514"}
+  ],
+  "doors": [
+    {"from": "yard", "to": "house", "width": 256, "height": 256, "panel": "bigdoor8", "texture": "tile315"}
+  ],
+  "blocks": [
+    {"min": [-320, 0, 256], "max": [320, 160, 384], "texture": "tile514"},
+    {"min": [-832, 0, -512], "max": [-576, 192, -256], "texture": "tile18"},
+    {"min": [512, 0, -640], "max": [832, 128, -384], "texture": "tile18"}
+  ],
+  "lights": [
+    {"at": [0, 336, -1920], "color": [1, 0.94, 0.82], "radius": 1500, "size": 128, "lamp": "lightsquare"}
+  ],
+  "actors": [
+    {"kind": "gun_shotgun", "at": [-704, 0, 704]},
+    {"kind": "ammo_shell", "at": [0, 0, 512]},
+    {"kind": "item_healthkit", "at": [960, 0, 832]},
+    {"kind": "beast_hollow", "at": [0, 0, -320], "angle": 180},
+    {"kind": "beast_brute", "at": [704, 0, -768], "angle": 180},
+    {"kind": "beast_brute", "at": [-256, 0, -2112], "angle": 180}
+  ]
+}

@@ -1,0 +1,33 @@
+size 1920 1080
+open rooms
+until Opened rooms
+key Ctrl+F
+see Find by name
+see landing
+type hol vau
+see Hollow 2
+see Choose all 2
+picture find.png
+key Down
+key Enter
+miss Find by name
+see Hollow 2
+see When it dies
+key Ctrl+F
+key Ctrl+A
+type nothing like this
+see Nothing in this map
+key Esc
+miss Find by name
+do map.numbers
+see Enemies on Visitor
+see of 4095
+picture numbers.png
+key Enter
+miss Enemies on Visitor
+do help.script
+type spawn
+key Esc
+miss Script functions
+miss Two Rooms*
+report

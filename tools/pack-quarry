@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C TZ=UTC
+umask 022
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+version=$(sed -n '/^version = /{s/.*"\(.*\)"/\1/p;q}' editor/Cargo.toml)
+out=build/quarry
+name=$(<VERSION)-quarry.$version
+own=build/loader-$name
+loader=$own/win32/loader/wsteam.dll
+make -j"${JOBS:-8}" editor editor-windows build/tools/nextural-check build/win32/tools/nextural-check.exe
+make -j"${JOBS:-8}" BUILD="$own" NX_NAME="$name" "$loader"
+make -j"${JOBS:-8}" -C foehn BUILD="../$own/foehn" NX_NAME="$name" "../$own/foehn/foehn"
+rm -rf -- "$out"
+linux=$out/quarry-$version-linux
+windows=$out/quarry-$version-windows
+for to in "$linux" "$windows"; do
+    mkdir -p "$to"
+    git ls-files -z -- LICENSE.md THIRD_PARTY_LICENSES.md SECURITY.md docs/{sdk,spec,design,editor} docs/building.md sdk examples |
+        xargs -0 cp --parents -t "$to"
+    cp docs/editor/first-level.md "$to/README.md"
+    cp "$loader" "$to/nextural.dll"
+done
+cp build/editor/quarry build/tools/nextural-check "$linux/"
+strip -o "$linux/foehn" "$own/foehn/foehn"
+cp build/editor/quarry.exe build/win32/tools/nextural-check.exe "$windows/"
+
+for program in "$linux"/{quarry,foehn,nextural-check,nextural.dll} "$windows"/*.exe; do
+    if strings -n 6 "$program" | grep -F -e "$HOME" -e "$PWD" -e /.cargo/; then
+        echo "$program holds a path of this computer" >&2
+        exit 1
+    fi
+done
+for program in "$linux"/{foehn,nextural.dll}; do
+    grep -Faq "nextural version $name" "$program" || { echo "$program is not version $name" >&2; exit 1; }
+done
+find "$out" -type d -exec chmod 755 {} + -o -type f -exec chmod 644 {} +
+chmod 755 "$linux"/{quarry,foehn,nextural-check}
+find "$out" -exec touch -hd "@$(git log -1 --format=%ct)" {} +
+tar -C "$out" --sort=name --owner=0 --group=0 --numeric-owner -c "${linux##*/}" | gzip -9n > "$linux.tar.gz"
+(cd "$out" && find "${windows##*/}" -type f | sort | zip -qX9 "${windows##*/}.zip" -@)
+rm -rf -- "$windows"
+(cd "$out" && sha256sum -- *.tar.gz *.zip | tee SHA256SUMS)

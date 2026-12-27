@@ -1,0 +1,62 @@
+size 1920 1080
+open rooms
+until Opened rooms
+do map.campaign
+until Check,
+click @campaign.maps.1
+click @campaign.map.rooms.story
+type First
+key Enter
+type second
+key Enter
+type third
+key Enter
+type fourth
+key Enter
+type fifth
+key Enter
+type sixth
+see Two Rooms*
+see sixth
+miss second
+see 6 of 15
+picture typed.png
+wheel 5 @campaign.map.rooms.story
+see second
+miss sixth
+key Ctrl+End
+see sixth
+wheel 5 @campaign.map.rooms.story
+key Tab
+see second
+type x
+key Esc
+miss The screen has room for 15 lines
+click @campaign.map.rooms.story
+key Ctrl+End
+key Enter
+type a
+key Enter
+type b
+key Enter
+type c
+key Enter
+type d
+key Enter
+type e
+key Enter
+type f
+key Enter
+type g
+key Enter
+type h
+key Enter
+type i
+key Enter
+type j
+see The screen has room for 15 lines of the story, this one has 16. All of it is kept.
+picture long.png
+do file.save
+until Saved
+key Ctrl+Z
+see Two Rooms*

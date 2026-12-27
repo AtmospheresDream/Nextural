@@ -1,0 +1,14 @@
+size 1920 1080
+open rooms
+until Opened rooms
+picture quick.png
+do map.light
+until The full light is ready
+picture full.png
+click 1241,438
+drag 1241,438 by:30,-30
+see across +256
+picture changed.png
+click @shown.lighting
+picture off.png
+report

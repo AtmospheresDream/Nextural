@@ -1,0 +1,23 @@
+size 1920 1080
+open rooms
+until Opened rooms
+do view.problems
+until , checked
+see Nothing is wrong
+key Ctrl+F
+type exit
+key Enter
+wait 100
+see Exit
+do edit.delete
+wait 100
+until There is no exit
+see Put one
+picture none.png
+click @checks.mend
+see Exit
+click 1240,440
+until Nothing is wrong
+do file.save
+see Saved
+report

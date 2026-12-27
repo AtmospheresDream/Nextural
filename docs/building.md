@@ -12,7 +12,7 @@ sudo apt install gcc-multilib g++-multilib libsdl2-dev libgl-dev zip
 The Rust parts are built offline, so fetch their few crates once:
 
 ```bash
-for part in rust/nxmap rust/nextural-mcp; do (cd $part && cargo fetch --locked --config net.offline=false); done
+for part in rust/nxmap rust/nxrun rust/nextural-mcp rust/nextural-publish editor; do (cd $part && cargo fetch --locked --config net.offline=false); done
 ```
 
 ## Only the loader
@@ -31,7 +31,18 @@ make tools nxmap
 make -C foehn
 ```
 
-`nextural-mcp`, `nextural-check` and `nxmap` are then in `build/tools`, and the installer copies the first two and Foehn into `~/.local/share/nextural`. `foehn/tools/play "/path/to/Zortch"` starts the game in Foehn and builds it first if needed.
+`nextural-mcp`, `nextural-check`, `nextural-publish` and `nxmap` are then in `build/tools`, and the installer copies the first three and Foehn into `~/.local/share/nextural`. `foehn/tools/play "/path/to/Zortch"` starts the game in Foehn and builds it first if needed.
+
+## The map editor
+
+```bash
+sudo apt install curl cmake ninja-build libx11-dev libxext-dev libxcursor-dev libxi-dev libxfixes-dev libxrandr-dev
+sudo apt install libwayland-dev libxkbcommon-dev libdecor-0-dev libdbus-1-dev libibus-1.0-dev libegl-dev
+editor/sdl3/build
+make editor
+```
+
+The third line fetches SDL 3 and builds it for Linux and Windows, once. The program is `build/editor/quarry`. `make editor-windows` builds `build/editor/quarry.exe`. `tools/pack-quarry` makes the downloads for both systems, with everything that playing from the editor needs, in `build/quarry`. [The page of the editor](editor/README.md) has more.
 
 ## The release archives
 

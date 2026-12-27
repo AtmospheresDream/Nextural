@@ -1,0 +1,36 @@
+size 1920 1080
+open rooms
+until Opened rooms
+
+do tool.block
+drag 1250,390 1300,430
+key Enter
+do tool.select
+drag 420,300 520,300
+see across +192
+picture arrow.png
+hold Shift
+press 700,250
+move 700,245
+move 700,150
+see West side +64
+picture push.png
+release
+let Shift
+click @strip.wall
+click 300,270
+see landing, north
+drag 456,244 456,330
+see North wall
+picture wall.png
+click @strip.whole
+
+drag 456,331 by:60,0 right
+wheel 2 @view.1
+key Z
+see The mouse looks around
+key Z
+miss The mouse looks around
+drag @view.1 by:40,20 middle
+drag 1292,493 by:60,-40
+picture moved.png

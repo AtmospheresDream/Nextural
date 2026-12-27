@@ -1,0 +1,29 @@
+size 1920 1080
+do file.new
+until One room
+type My Cellar
+picture dialog.png
+key Enter
+until Opened my_cellar
+see My Cellar
+do view.problems
+until , checked
+see Nothing is wrong
+miss First map*
+picture new.png
+
+click 1240,300
+key Right
+until First map*
+answer other_cellar
+do file.copy
+until Copied to other_cellar
+see First map*
+do edit.undo
+until Nothing is wrong
+miss First map*
+open other_cellar
+until Opened other_cellar
+miss First map*
+until , checked
+see Nothing is wrong

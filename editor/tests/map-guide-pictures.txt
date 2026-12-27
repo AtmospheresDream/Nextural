@@ -1,0 +1,12 @@
+size 1280 720
+open ../../../../examples/ember_station
+until Opened ember_station
+do edit.find
+type brute
+key Enter
+wait 500
+picture window.png
+do map.campaign
+until 69 enemies
+wait 4000
+picture campaign.png

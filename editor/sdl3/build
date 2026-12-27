@@ -1,0 +1,61 @@
+#!/bin/bash
+set -euo pipefail
+VERSION=3.4.22
+SUM=60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
+here=$(cd "$(dirname "$0")/../.." && pwd)
+out=${SDL3_DIR:-$here/build/sdl3}
+pack=$out/SDL3-$VERSION.tar.gz
+jobs=${JOBS:-8}
+[ $# -gt 0 ] || set -- linux windows32
+for word in "$@"; do
+  case $word in linux | windows32 | windows64) ;; *) echo "usage: editor/sdl3/build [linux] [windows32] [windows64]" >&2; exit 2 ;; esac
+done
+mkdir -p "$out"
+[ -f "$pack" ] || curl -fL --proto =https -o "$pack" \
+  "https://github.com/libsdl-org/SDL/releases/download/release-$VERSION/SDL3-$VERSION.tar.gz"
+echo "$SUM  $pack" | sha256sum -c --quiet
+rm -rf "$out/source"
+mkdir "$out/source"
+tar -xzf "$pack" -C "$out/source" --strip-components=1
+
+flags=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_STATIC=ON)
+for name in SHARED TEST_LIBRARY TESTS EXAMPLES AUDIO GPU RENDER CAMERA JOYSTICK HAPTIC HIDAPI POWER SENSOR TRAY VULKAN OPENGLES OFFSCREEN DUMMYVIDEO; do
+  flags+=("-DSDL_$name=OFF")
+done
+
+for word in "$@"; do
+  build=$out/build/$word
+  rm -rf "$build"
+  if [ "$word" = linux ]; then
+    more=()
+    for name in INSTALL KMSDRM PIPEWIRE LIBUDEV LIBURING FRIBIDI LIBTHAI X11_XDBE X11_XSCRNSAVER X11_XSHAPE X11_XTEST; do
+      more+=("-DSDL_$name=OFF")
+    done
+    for name in VIDEO DIALOG OPENGL DBUS IBUS DEPS_SHARED X11 X11_SHARED WAYLAND WAYLAND_SHARED WAYLAND_LIBDECOR WAYLAND_LIBDECOR_SHARED; do
+      more+=("-DSDL_$name=ON")
+    done
+    for name in STRLCPY STRLCAT WCSLCPY WCSLCAT; do
+      more+=("-DLIBC_HAS_$name=OFF")
+    done
+    cmake -S "$out/source" -B "$build" "${flags[@]}" "${more[@]}" -DCMAKE_C_COMPILER=gcc \
+      "-DCMAKE_C_FLAGS=-ffunction-sections -fdata-sections -ffile-prefix-map=$out/source=sdl3"
+    cmake --build "$build" -j "$jobs" --target SDL3-static
+    older=()
+    for name in strtol strtoul strtoll strtoull sscanf vsscanf fscanf wcstol; do
+      older+=(--redefine-sym "__isoc23_$name=$name")
+    done
+    mkdir -p "$out/linux"
+    objcopy "${older[@]}" --redefine-sym fmod=fmod@GLIBC_2.2.5 --redefine-sym fmodf=fmodf@GLIBC_2.2.5 \
+      "$build/libSDL3.a" "$out/linux/libSDL3.a"
+  else
+    kind=i686
+    [ "$word" = windows32 ] || kind=x86_64
+    cmake -S "$out/source" -B "$build" "${flags[@]}" -DSDL_XINPUT=OFF -DSDL_INSTALL_DOCS=OFF \
+      "-DCMAKE_C_FLAGS=-ffile-prefix-map=$out/source=sdl3" \
+      "-DCMAKE_TOOLCHAIN_FILE=$out/source/build-scripts/cmake-toolchain-mingw64-$kind.cmake" \
+      "-DCMAKE_INSTALL_PREFIX=$out/$word"
+    cmake --build "$build" -j "$jobs"
+    cmake --install "$build"
+  fi
+done
+rm -rf "$out/build" "$out/source"

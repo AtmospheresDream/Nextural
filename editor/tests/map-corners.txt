@@ -1,0 +1,67 @@
+size 1920 1080
+open rooms
+until Opened rooms
+
+click 1300,480
+click 1360,430 right
+click @popup.add-a-corner-here
+see Drag the new corner
+drag 1360,430 by:40,0
+see Corner 3
+picture bent.png
+click 1400,430 right
+click @popup.take-this-corner-out
+see The corner is gone
+do edit.undo
+do edit.undo
+do edit.undo
+key Esc
+
+do tool.room
+click @strip.corn
+click 1450,300
+see Click the next corner.
+click 1550,300
+click 1550,360
+click 1640,360
+click 1640,450
+click 1450,450
+picture corners.png
+drag 1640,360 by:0,-30
+see Corner
+click 1450,300
+see New room
+see room 3
+click @strip.tun
+click 1130,300
+click 1060,300
+do edit.undo
+click 1060,300
+click 1060,420
+see New tunnel
+picture tunnel.png
+key Enter
+see New tunnel.
+click @strip.round
+drag 980,150 1080,230
+picture round.png
+key Enter
+see room 4
+click @strip.pit
+drag 1470,400 1530,430
+key Enter
+see New pit.
+
+do tool.door
+click @strip.door
+key Down Enter
+move 1100,345
+do tool.select
+do map.go-to
+type 500
+key Enter
+miss Go to a place
+picture there.png
+do view.problems
+until checked
+see Nothing is wrong with this map

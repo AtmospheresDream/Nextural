@@ -1,0 +1,474 @@
+use crate::commands::Do;
+use crate::doc::Doc;
+use crate::live::Live;
+use crate::paint::Area;
+use crate::parts;
+use crate::plan::{Class, Place, kinds::other_title};
+use crate::tools::Tools;
+use crate::tools::draft::Draft;
+use crate::ui::{Side, Ui};
+use crate::view::light::Light;
+use crate::view::models::Models;
+use crate::view::pick::{self, Struck};
+use crate::view::skins::Skins;
+use crate::view::sky::Sky;
+use crate::view::wire::Wire;
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Tool {
+    #[default]
+    Select,
+    Room,
+    Door,
+    Block,
+    Lift,
+    Thing,
+    Light,
+    Connect,
+    Texture,
+    Cut,
+}
+
+pub const TOOLS: [&[(Tool, Do, &str)]; 4] = [
+    &[(Tool::Select, Do::Select, "tool.select")],
+    &[
+        (Tool::Room, Do::Room, "tool.room"),
+        (Tool::Door, Do::Door, "tool.door"),
+        (Tool::Block, Do::Block, "tool.block"),
+        (Tool::Lift, Do::Lift, "tool.lift"),
+    ],
+    &[
+        (Tool::Thing, Do::Thing, "tool.thing"),
+        (Tool::Light, Do::Light, "tool.light"),
+        (Tool::Connect, Do::Connect, "tool.conn"),
+    ],
+    &[
+        (Tool::Texture, Do::Texture, "tool.tex"),
+        (Tool::Cut, Do::Slice, "tool.cut"),
+    ],
+];
+
+impl Tool {
+    pub fn help(self) -> &'static str {
+        match self {
+            Tool::Select => {
+                "Drag moves, Shift and drag copies. Shift and drag on a wall in 3D pushes it."
+            }
+            Tool::Room => "Drag in a flat view. Enter keeps it, Esc drops it.",
+            Tool::Door => "Click a wall between two rooms. Esc ends.",
+            Tool::Block => "Drag in a flat view. Enter keeps it, Esc drops it.",
+            Tool::Lift => "Drag in a flat view. Enter keeps it, Esc drops it.",
+            Tool::Thing => "Click puts down a thing. Esc ends.",
+            Tool::Light => "Click puts down a light. Esc ends.",
+            Tool::Connect => "Click a thing, then what it sets off",
+            Tool::Texture => "Click takes a texture, right click puts it on. Esc ends.",
+            Tool::Cut => "Drag a line in a flat view. Enter cuts, Esc drops it.",
+        }
+    }
+
+    pub fn of(id: Do) -> Option<Tool> {
+        TOOLS
+            .iter()
+            .copied()
+            .flatten()
+            .find(|t| t.1 == id)
+            .map(|t| t.0)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Page {
+    #[default]
+    Map,
+    Campaign,
+    Publish,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Pane {
+    Script,
+    Problems,
+    Log,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Layout {
+    #[default]
+    Four,
+    Beside,
+    Over,
+}
+
+pub const LAYOUTS: [(Layout, &str); 3] = [
+    (Layout::Four, "Four views"),
+    (Layout::Beside, "Two side by side"),
+    (Layout::Over, "Two, one over the other"),
+];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Space,
+    Top,
+    Front,
+    Side,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 4] = [Kind::Space, Kind::Top, Kind::Front, Kind::Side];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Space => "3D",
+            Kind::Top => "Top",
+            Kind::Front => "Front",
+            Kind::Side => "Side",
+        }
+    }
+
+    pub fn axes(self) -> (usize, usize, f64) {
+        match self {
+            Kind::Space | Kind::Top => (0, 2, 1.0),
+            Kind::Front => (0, 1, -1.0),
+            Kind::Side => (2, 1, -1.0),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Grid {
+    pub on: bool,
+    pub snap: bool,
+    pub size: u32,
+}
+
+pub const GRIDS: [u32; 9] = [1, 2, 4, 8, 16, 32, 64, 128, 256];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shown {
+    pub rooms: bool,
+    pub blocks: bool,
+    pub doors: bool,
+    pub enemies: bool,
+    pub items: bool,
+    pub triggers: bool,
+    pub lights: bool,
+    pub names: bool,
+    pub sizes: bool,
+    pub links: bool,
+    pub lighting: bool,
+    pub textures: bool,
+}
+
+impl Shown {
+    pub fn has(&self, class: Class) -> bool {
+        match class {
+            Class::Room => self.rooms,
+            Class::Block => self.blocks,
+            Class::Door => self.doors,
+            Class::Enemy => self.enemies,
+            Class::Item => self.items,
+            Class::Trigger => self.triggers,
+            Class::Light => self.lights,
+        }
+    }
+
+    pub fn uncover(&mut self, class: Class) {
+        match class {
+            Class::Room => self.rooms = true,
+            Class::Block => self.blocks = true,
+            Class::Door => self.doors = true,
+            Class::Enemy => self.enemies = true,
+            Class::Item => self.items = true,
+            Class::Trigger => self.triggers = true,
+            Class::Light => self.lights = true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Facts {
+    pub opened: bool,
+    pub map: bool,
+    pub campaign_title: String,
+    pub map_title: String,
+    pub chosen: usize,
+    pub undo: Option<String>,
+    pub redo: Option<String>,
+    pub unsaved: bool,
+    pub copied: bool,
+    pub hidden: usize,
+    pub errors: usize,
+    pub warnings: usize,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Status {
+    pub said: String,
+    pub count: u64,
+    pub chosen: String,
+    pub place: String,
+    pub zoom: String,
+    pub more: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Want {
+    Thing,
+    Spot,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Aimed {
+    Thing(Place),
+    Spot([f64; 3]),
+}
+
+#[derive(Default)]
+pub struct Aim {
+    waits: Option<(&'static str, Want)>,
+    found: Option<(&'static str, Aimed)>,
+}
+
+pub struct Desk {
+    pub doc: Doc,
+    pub live: Live,
+    pub skins: Skins,
+    pub models: Models,
+    pub sky: Sky,
+    pub light: Light,
+    pub wire: Option<Wire>,
+    pub tools: Tools,
+    pub draft: Draft,
+    pub put: u64,
+    pub aim: Aim,
+    pub game: Option<PathBuf>,
+    pub tool: Tool,
+    pub page: Page,
+    pub pane: Option<Pane>,
+    pub wide_script: bool,
+    pub views: [Kind; 4],
+    pub active: usize,
+    pub large: Option<usize>,
+    pub layout: Layout,
+    pub dock: f32,
+    pub split: [f32; 2],
+    pub grid: Grid,
+    pub lock: bool,
+    pub grid3: bool,
+    pub arrows: bool,
+    pub dark: bool,
+    pub letters: f32,
+    pub shown: Shown,
+    pub facts: Facts,
+    pub status: Status,
+    pub recent: Vec<PathBuf>,
+    pub orders: Vec<Do>,
+    pub wanted: Vec<PathBuf>,
+    pub dropped: Vec<PathBuf>,
+    pub keys: HashMap<Do, String>,
+    pub strip: parts::strip::Shared,
+    pub work: parts::work::Shared,
+    pub flat: parts::flat::Shared,
+    pub space: parts::space::Shared,
+    pub column: parts::column::Shared,
+    pub browser: parts::browser::Shared,
+    pub script: parts::script::Shared,
+    pub checks: parts::checks::Shared,
+    pub log: parts::log::Shared,
+    pub campaign: parts::campaign::Shared,
+    pub play: parts::play::Shared,
+    pub sample: bool,
+    pub samples: parts::sample::Shared,
+}
+
+impl Default for Desk {
+    fn default() -> Self {
+        Desk {
+            doc: Doc::default(),
+            live: Live::default(),
+            skins: Skins::default(),
+            models: Models::default(),
+            sky: Sky::default(),
+            light: Light::default(),
+            wire: None,
+            tools: Tools::default(),
+            draft: Draft::default(),
+            put: 0,
+            aim: Aim::default(),
+            game: None,
+            tool: Tool::Select,
+            page: Page::Map,
+            pane: None,
+            wide_script: false,
+            views: Kind::ALL,
+            active: 1,
+            large: None,
+            layout: Layout::Four,
+            dock: 96.0,
+            split: [0.5; 2],
+            grid: Grid {
+                on: true,
+                snap: true,
+                size: 64,
+            },
+            lock: true,
+            grid3: false,
+            arrows: true,
+            dark: false,
+            letters: 1.0,
+            shown: Shown {
+                rooms: true,
+                blocks: true,
+                doors: true,
+                enemies: true,
+                items: true,
+                triggers: false,
+                lights: true,
+                names: true,
+                sizes: true,
+                links: false,
+                lighting: true,
+                textures: true,
+            },
+            facts: Facts::default(),
+            status: Status::default(),
+            recent: vec![],
+            orders: vec![],
+            wanted: vec![],
+            dropped: vec![],
+            keys: HashMap::new(),
+            strip: Default::default(),
+            work: Default::default(),
+            flat: Default::default(),
+            space: Default::default(),
+            column: Default::default(),
+            browser: Default::default(),
+            script: Default::default(),
+            checks: Default::default(),
+            log: Default::default(),
+            campaign: Default::default(),
+            play: Default::default(),
+            sample: false,
+            samples: Default::default(),
+        }
+    }
+}
+
+impl Desk {
+    pub fn order(&mut self, id: Do) {
+        self.orders.push(id);
+    }
+
+    pub fn strikes(&self, from: [f64; 3], ray: [f64; 3]) -> Option<Struck> {
+        let hit = pick::space(&self.live.shape, &self.shown, from, ray);
+        let shape = &self.live.shape;
+        let model = self.shown.textures.then_some(&self.models);
+        let model = model.and_then(|m| m.strikes(shape, &self.shown, from, ray));
+        let near = |(_, far): &(Place, f64)| hit.as_ref().is_none_or(|h| *far < h.far);
+        match model.filter(near) {
+            Some((place, far)) => Some(Struck {
+                place,
+                side: None,
+                at: [0, 1, 2].map(|i| from[i] + ray[i] * far),
+                normal: ray.map(|v| -v),
+                far,
+                texture: String::new(),
+                moves: false,
+            }),
+            None => hit,
+        }
+    }
+
+    pub fn say(&mut self, words: &str) {
+        self.status.said = words.into();
+        self.status.count += 1;
+    }
+
+    pub fn words(&self) -> &str {
+        let quiet = !self.facts.map || self.page != Page::Map;
+        if !self.status.said.is_empty() || quiet {
+            &self.status.said
+        } else if self.column.fresh.is_some() {
+            "Enter keeps it, Esc drops it."
+        } else {
+            self.tool.help()
+        }
+    }
+
+    pub fn title(&self, place: &Place) -> String {
+        let whole = Place {
+            part: None,
+            ..*place
+        };
+        if !self.live.is_fresh(&self.doc) {
+            return crate::plan::title(self.doc.plan(), place);
+        }
+        let title = self.live.shape.titles.get(&whole).cloned();
+        title.unwrap_or_else(|| other_title(self.doc.plan(), &whole))
+    }
+
+    pub fn now(&self, place: Place) -> Option<Place> {
+        self.doc.now(place, self.live.shape.version)
+    }
+
+    pub fn is_busy(&self) -> bool {
+        !self.sample
+            && (!self.live.is_fresh(&self.doc)
+                || self.skins.is_busy()
+                || self.models.is_busy()
+                || self.sky.is_busy()
+                || self.light.is_busy()
+                || self.script.code.is_busy())
+    }
+
+    pub fn aim_at(&mut self, name: &'static str, want: Want) {
+        self.aim = Aim {
+            waits: Some((name, want)),
+            found: None,
+        };
+        self.say(match want {
+            Want::Thing => "Click a thing in a view. Esc ends.",
+            Want::Spot => "Click a place in a view. Esc ends.",
+        });
+    }
+
+    pub fn aims(&self) -> Option<Want> {
+        self.aim.waits.map(|w| w.1)
+    }
+
+    pub fn aim_hit(&mut self, hit: Aimed) {
+        if let Some((name, _)) = self.aim.waits.take() {
+            self.aim.found = Some((name, hit));
+        }
+    }
+
+    pub fn aimed(&mut self, name: &str) -> Option<Aimed> {
+        self.aim.found.take_if(|f| f.0 == name).map(|f| f.1)
+    }
+
+    pub fn finer(&mut self, by: i32) {
+        let at = GRIDS.iter().position(|g| *g == self.grid.size).unwrap_or(6) as i32;
+        self.grid.size = GRIDS[(at + by).clamp(0, GRIDS.len() as i32 - 1) as usize];
+    }
+
+    pub fn snapped(&self, value: f64) -> f64 {
+        if !self.grid.snap {
+            return value.round();
+        }
+        let step = f64::from(self.grid.size);
+        (value / step).round() * step
+    }
+
+    pub fn key(&self, id: Do) -> &str {
+        self.keys
+            .get(&id)
+            .map_or(crate::commands::of(id).key, String::as_str)
+    }
+
+    pub fn hint(&self, ui: &mut Ui, name: &str, area: Area, id: Do, side: Side) {
+        let words = crate::commands::of(id).name.trim_end_matches('.');
+        ui.hint(name, area, words, &self.key(id).replace("Plus", "+"), side);
+    }
+}
