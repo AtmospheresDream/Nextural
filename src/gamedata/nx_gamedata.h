@@ -51,11 +51,21 @@ typedef struct {
     const char *storage, *class_name;
     int preset;
     size_t field;
+    size_t places;
 } nx_gd_binding;
 
 enum { NX_GD_APPLIED = 1, NX_GD_CLAMPED = 2, NX_GD_OVERFLOW = 4 };
 typedef struct nx_gd_program nx_gd_program;
 int nx_gd_v1_key(uint32_t, nx_gd_row *, nx_gd_binding *);
+static inline size_t nx_gd_v1_count(void)
+{
+    nx_gd_row row;
+    nx_gd_binding binding;
+    uint32_t n = 0;
+    while (nx_gd_v1_key(n, &row, &binding))
+        ++n;
+    return n;
+}
 nx_gd_program *nx_gd_compile(const nx_gd_row *, size_t, const nx_gd_mod *, size_t,
                              const char *, nx_gd_warn, void *);
 void nx_gd_program_free(nx_gd_program *);

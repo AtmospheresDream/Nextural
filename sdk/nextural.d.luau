@@ -2,20 +2,30 @@ export type Entity = {
     read kind: string,
     read pos: vector,
     read ori: vector,
+    read vel: vector?,
+    read awake: boolean?,
     read hp: number?,
     read alive: boolean,
     read id: number,
+    read peer: PeerId?,
     set_hp: (self: Entity, hp: number) -> boolean,
     set_pos: (self: Entity, pos: vector) -> boolean,
+    hurt: (self: Entity, amount: number, source: Entity?) -> boolean,
+    kill: (self: Entity, source: Entity?) -> boolean,
+    push: (self: Entity, speed: vector) -> boolean,
 }
 
-export type DamageInfo = { read amount: number, read source: Entity?, read kind: string }
+export type DamageKind = "shot" | "head" | "kick" | "blast" | "lightning" | "fire" | "laser"
+    | "melee" | "falling" | "crush" | "drowning" | "zone" | "script" | "other"
+export type DamageInfo = { read amount: number, read source: Entity?, read kind: DamageKind }
+export type InputAction = "forward" | "back" | "left" | "right" | "jump" | "run" | "crouch" | "use"
+    | "reload" | "kick" | "heal" | "fire" | "altfire" | "nightvision" | "flashlight"
 export type StoreScalar = boolean | number | string
 export type StoreValue = StoreScalar | { [string | number]: StoreScalar }
 export type PeerId = number
 export type PeerInfo = { id: PeerId, name: string, ping: number }
 export type FieldType = "bool" | "u8" | "u16" | "u32" | "i32" | "f32" | "str" | "vec3"
-export type MapInfo = { name: string, mod: string?, local_name: string, campaign: string?, episode: string? }
+export type MapInfo = { name: string, mod: string?, local_name: string?, campaign: string?, episode: string? }
 export type MapEndReason = "exit" | "death" | "load" | "quit" | "other"
 
 export type EventRegistration = ((event: "map_start", handler: (map: string) -> ()) -> ())
@@ -27,7 +37,7 @@ export type EventRegistration = ((event: "map_start", handler: (map: string) -> 
     & ((event: "pickup", handler: (player: Entity, item: Entity) -> ...(false | nil)) -> ())
     & ((event: "zone_enter", handler: (zone: Entity, ent: Entity) -> ()) -> ())
     & ((event: "secret_found", handler: (count: number) -> ()) -> ())
-    & ((event: "input", handler: (action: string, down: boolean) -> ()) -> ())
+    & ((event: "input", handler: (action: InputAction, down: boolean) -> ()) -> ())
     & ((event: "ui_draw", handler: () -> ()) -> ())
     & ((event: "save", handler: (slot: number) -> ()) -> ())
     & ((event: "load", handler: (slot: number) -> ()) -> ())
@@ -41,13 +51,15 @@ export type World = {
     map_name: () -> string,
     map_info: () -> MapInfo,
     find: (kind: string) -> { Entity },
-    raycast: (a: vector, b: vector) -> (boolean, vector?, Entity?),
+    raycast: (from: vector, to: vector, ignore: Entity?) -> (boolean, vector?, Entity?),
     trigger: (tag: string) -> boolean,
     spawn: (kind: string, pos: vector, ori: vector?) -> Entity?,
     set_next_map: (name: string) -> boolean,
 }
 export type Player = {
     get: () -> Entity?,
+    set_down: (on: boolean) -> boolean,
+    view: () -> (vector?, vector?),
     give: (kind: string) -> boolean,
 }
 export type Game = {
@@ -61,6 +73,7 @@ export type UI = {
     rect: (x: number, y: number, w: number, h: number, color: number) -> (),
     image: (path: string, x: number, y: number, w: number, h: number) -> (),
     message: (s: string) -> (),
+    project: (pos: vector) -> (number?, number?),
 }
 export type Store = {
     get: (key: string) -> StoreValue?,

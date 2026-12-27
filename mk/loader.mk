@@ -43,6 +43,7 @@ $(LOADER_NAT)/loader_test: tests/loader/test_loader.c tools/tbl2c.c $(LOADER_POR
 
 test-loader: $(LOADER_NAT)/loader_test $(LOADER_NAT)/addr_real.c
 	$(LOADER_NAT)/loader_test
+	bash tests/loader/play-logs.sh $(LOADER_NAT)
 
 $(LOADER_W32)/rel/%.o: $(LOADER_DIR)/%.c $$(LOADER_FEATURE_HEADERS) mk/loader.mk
 	@mkdir -p $(dir $@)
@@ -156,6 +157,15 @@ test-loader: test-loader-edges
 test-loader-edges: $(LOADER_NAT)/edges
 	$(LOADER_NAT)/edges
 
+$(LOADER_NAT)/screen: tests/loader/screen.c $(LOADER_DIR)/mod_screen.c $(LOADER_HDR) mk/loader.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_NATIVE) -no-pie -ffunction-sections -Wl,--gc-sections -I$(LOADER_DIR) -Isrc/common -o $@ $< -lm
+
+.PHONY: test-loader-screen
+test-loader: test-loader-screen
+test-loader-screen: $(LOADER_NAT)/screen
+	$(LOADER_NAT)/screen
+
 .PHONY: test-loader-features
 test-loader: test-loader-features
 test-loader-features: $(LOADER_NAT)/features
@@ -220,12 +230,14 @@ test-loader-wine: $(LOADER_WIN32_OUT)
 	echo previous > mods/loader.log && touch -d '2026-12-24 10:20:30Z' mods/loader.log && \
 	printf KEPT > kept && ln -s ../kept mods/loader-19990101-000000Z.log && \
 	for d in 01 02 03 04 05 06 07 08 09 10 11; do echo $$d > mods/loader-200001$$d-000000Z.log; done && \
+	chmod a-w mods/loader-20000101-000000Z.log && touch mods/loader-00000000-00000xZ.log mods/loader-00000000-000000z.log && \
 	env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID -u DISPLAY -u WAYLAND_DISPLAY \
 	    WINEPREFIX=$(abspath $(BUILD)/loader-wine/prefix) WINEDEBUG=-all \
 	    timeout 90 nice -n 10 $(WINE) loader_test.exe child wsteam_t.dll A && \
 	test "$$(cat mods/loader-20261224-102030Z.log)" = previous && grep -q '^Nextural ' mods/loader.log && \
 	test -L mods/loader-19990101-000000Z.log && test "$$(cat kept)" = KEPT && \
-	test "$$(find mods -name 'loader-*Z.log' -type f | wc -l)" = 9 && test ! -e mods/loader-20000103-000000Z.log && \
+	test -f mods/loader-00000000-00000xZ.log && test -f mods/loader-00000000-000000z.log && \
+	test "$$(find mods -name 'loader-20*Z.log' -type f | wc -l)" = 9 && test ! -e mods/loader-20000103-000000Z.log && \
 	test -e mods/loader-20000104-000000Z.log && echo "old logs: ten starts kept" && \
 	rm -rf mods && mkdir mods outside && touch mods/nxtest_enabled && ln -s ../outside mods/startup.lock && \
 	printf ORIGINAL > victim && ln -s ../victim mods/loader.log && ln -s ../made mods/loader-2.log && \

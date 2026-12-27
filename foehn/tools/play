@@ -74,10 +74,17 @@ if [ -L "$LOG" ]; then
 	rm -f "$LOG"
 elif [ -f "$LOG" ]; then
 	OLD=${LOG%/*}/last-$(date -u -r "$LOG" +%Y%m%d-%H%M%SZ).log
-	[ -L "$OLD" ] || tail -c 1048576 "$LOG" > "$OLD"
-	ls -r "${LOG%/*}"/last-*Z.log | tail -n +10 | while IFS= read -r f; do
-		[ -L "$f" ] || rm -f "$f"
-	done
+	[ -e "$OLD" ] || [ -L "$OLD" ] || (set -C; tail -c 1048576 "$LOG" > "$OLD")
+	(
+		LC_ALL=C
+		logs=()
+		for f in "${LOG%/*}"/last-*Z.log; do
+			[[ -f $f && ! -L $f && ${f##*/} =~ ^last-[0-9]{8}-[0-9]{6}Z\.log$ ]] && logs+=("$f")
+		done
+		for ((i=0; i<${#logs[@]}-9; ++i)); do
+			rm -f -- "${logs[i]}" || continue
+		done
+	)
 fi
 if [ -L "$LOG" ] || ! { : >> "$LOG"; } 2> /dev/null; then
 	echo "$LOG cannot be written, so this start leaves no log." >&2

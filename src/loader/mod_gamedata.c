@@ -6,9 +6,10 @@
 #include <string.h>
 
 #include "engine_gamedata.h"
+#include "mod_numbers.h"
 #include <math.h>
 
-enum { KEY_COUNT = 145, SKILL_FIELDS = 10 };
+enum { SKILL_FIELDS = 10 };
 typedef struct {
     uint32_t state, baseline, last;
 } nx_gd_owned;
@@ -26,18 +27,11 @@ typedef struct nx_gd_load {
     int rebuilding;
 } nx_gd_load;
 enum { FREE_FIELD, OWNED_FIELD, UNKNOWN_FIELD };
-typedef struct {
-    nx_gd_binding binding;
-    void *address;
-    char name[96];
-    int available, reported;
-} target;
 
-static nx_gd_row rows[KEY_COUNT];
-static target targets[KEY_COUNT];
+static nx_gd_row *rows;
+static nx_gd_target *targets;
 static size_t row_count;
 static nx_gd_program *program;
-static nx_gd_owned jump;
 static nx_gd_profile profile;
 static nx_gd_load *loading;
 static const int32_t *skill_id;
@@ -83,7 +77,24 @@ static int evaluate(size_t i, double baseline, double *result)
     return status & NX_GD_APPLIED;
 }
 
+static int evaluate_number(size_t i, double baseline, double *result)
+{
+    double value;
+    if (!evaluate(i, baseline, &value) || nx_title_scene(nx.map))
+        return 0;
+    *result = value;
+    return 1;
+}
+
 static size_t width(size_t i) { return rows[i].type == NX_GD_BOOL ? 1u : 4u; }
+
+static void limited(size_t i, double magazine)
+{
+    char message[160];
+    size_t file, line, slot = nx_gd_origin(program, i, &file, &line);
+    snprintf(message, sizeof message, "%s becomes %g to fit the magazine", targets[i].name, magazine);
+    tell(slot, file, line, message);
+}
 
 static double number(size_t i, uint32_t bits)
 {
@@ -114,9 +125,7 @@ static void global_field(size_t i, nx_gd_owned *owner, int slot)
     memcpy(&current, p, width(i));
     if (owner->state == UNKNOWN_FIELD && owner->last == current)
         return;
-    base = owner->state == OWNED_FIELD && (owner == &jump || owner->last == current)
-               ? owner->baseline
-               : current;
+    base = owner->state == OWNED_FIELD && owner->last == current ? owner->baseline : current;
     owner->state = FREE_FIELD;
     if (!slot && current != base)
         memcpy(p, &base, width(i));
@@ -129,7 +138,7 @@ static void global_field(size_t i, nx_gd_owned *owner, int slot)
         memcpy(p, &next, width(i));
 }
 
-static int same_class(const char *name, const target *t)
+static int same_class(const char *name, const nx_gd_target *t)
 {
     return t->binding.class_name && !strcmp(name, t->binding.class_name);
 }
@@ -304,13 +313,14 @@ static void load_enter(nx_gd_load *load, int slot)
 
 static void load_end(void)
 {
+    nx_numbers_load_end(loading && loading->rebuilding && loading->origin != SLOT_STOCK);
     if (!loading || !loading->rebuilding)
         return;
     int id = skill_id ? *skill_id : -1;
     profile = (nx_gd_profile){.preset = id};
     int recorded = loading->origin == SLOT_RECORDED && loading->saved.preset == id;
     for (size_t i = 0; i < row_count; ++i) {
-        target *t = &targets[i];
+        nx_gd_target *t = &targets[i];
         if (!t->available || id < 0 || t->binding.preset != id)
             continue;
         nx_gd_owned *o = &profile.fields[t->binding.field];
@@ -409,7 +419,12 @@ static void shutdown(nx_ctx *ctx)
     nx_engine_beast_overrides(NULL);
     beasts_configured = 0;
     loading = NULL;
-    memset(&jump, 0, sizeof jump);
+    nx_numbers_shutdown();
+    free(rows);
+    free(targets);
+    rows = NULL;
+    targets = NULL;
+    skill_id = NULL;
     memset(&profile, 0, sizeof profile);
     row_count = 0;
 }
@@ -420,23 +435,26 @@ static void bindings_ready(void)
         return;
     wrap_campaign(1);
     const nx_addr_table *t = nx.ctx->table;
-    nx_gd_row *available = calloc(KEY_COUNT, sizeof *available);
+    size_t n = nx_gd_v1_count();
+    nx_gd_row *available = calloc(n, sizeof *available);
+    rows = calloc(n, sizeof *rows);
+    targets = calloc(n, sizeof *targets);
     size_t count = 0;
     nx_mod_output *out;
     if (nx_engine_beast_ready(0) && (!nx_hook_ok("beast.place") || !nx_hook_ok("placement.type")))
         nx_log("gamedata: placement identity unavailable, using exact creator names or unique "
                "classes");
-    if (!available) {
+    if (!available || !rows || !targets) {
+        free(available);
         nx_notice("Gameplay schema unavailable");
         return;
     }
     skill_id = verified(t, "game.skill", NX_K_DATA, NX_T_I32, 0)
                    ? nx_engine_gd_global(nx_addr_of("game.skill"), 4, 0)
                    : NULL;
-    memset(targets, 0, sizeof targets);
-    for (size_t i = 0; i < KEY_COUNT; ++i) {
+    for (size_t i = 0; i < n; ++i) {
         nx_gd_row *r = &rows[i];
-        target *target_key = &targets[i];
+        nx_gd_target *target_key = &targets[i];
         nx_gd_binding *b = &target_key->binding;
         if (!nx_gd_v1_key((uint32_t)i, r, b))
             break;
@@ -446,20 +464,20 @@ static void bindings_ready(void)
         if (b->class_name) {
             target_key->available =
                 nx_engine_beast_ready(!strcmp(r->key, "damage")) && original_load && original_end;
-        } else {
-            const nx_addr_entry *e =
-                verified(t, b->storage, b->preset < 0 ? NX_K_GD : NX_K_DATA, type, 1);
-            if (e && (b->preset < 0 ? e->min == r->min && e->max == r->max
-                                    : skill_id && original_load && original_end))
+        } else if (b->preset >= 0) {
+            if (skill_id && original_load && original_end && verified(t, b->storage, NX_K_DATA, type, 1))
                 target_key->address =
                     nx_engine_gd_global(nx_addr_of(b->storage), (uint32_t)width(i), 1);
             target_key->available = target_key->address != NULL;
         }
-        if (target_key->available)
-            available[count++] = *r;
+    }
+    nx_numbers_bind(t, rows, targets, row_count);
+    for (size_t i = 0; i < row_count; ++i) {
+        if (targets[i].available)
+            available[count++] = rows[i];
         else
             nx_log("gamedata %s disabled: missing or unverified address-table dependency",
-                   target_key->name);
+                   targets[i].name);
     }
     out = nx_mod_output_open(nx.directory);
     if (!out || nx_mod_output_close(out, "schema.txt",
@@ -511,17 +529,16 @@ void nx_gamedata_map(void)
     }
     beasts_configured = 0;
     for (size_t i = 0; i < row_count; ++i) {
-        target *t = &targets[i];
+        nx_gd_target *t = &targets[i];
         t->reported = 0;
         if (!t->available)
             continue;
         if (t->binding.class_name)
             beasts_configured |= nx_gd_configured(program, i);
-        else if (t->binding.preset < 0)
-            global_field(i, &jump, 0);
-        else if (t->binding.preset == id && !(loading && loading->rebuilding))
+        else if (id >= 0 && t->binding.preset == id && !(loading && loading->rebuilding))
             global_field(i, &profile.fields[t->binding.field], 0);
     }
+    nx_numbers_map(evaluate_number, limited);
     enable_beasts();
 }
 
@@ -656,7 +673,8 @@ done:
 static void observe_preset(nx_ctx *ctx, int tick)
 {
     (void)ctx;
-    (void)tick;
+    if (tick)
+        nx_numbers_step();
     if (!loading && skill_id && *skill_id != profile.preset)
         profile = (nx_gd_profile){.preset = *skill_id};
 }

@@ -375,8 +375,13 @@ fn v1_catalog_and_deferred_operands() {
             })
             .collect::<Option<_>>()?;
         let catalog = schema(&rows)?;
-        assert_eq!(rows.len(), 145);
-        assert_eq!(rows.iter().filter(|r| r.key == "health").count(), 73);
+        assert_eq!(rows.len(), 145 + numbers::NUMBERS.len());
+        assert_eq!(
+            rows.iter()
+                .filter(|r| r.key == "health" && r.section.starts_with("beast_"))
+                .count(),
+            73
+        );
         assert_eq!(rows.iter().filter(|r| v1::boss(r.section)).count(), 5);
         assert_eq!(
             keys.iter()
@@ -406,16 +411,19 @@ fn v1_catalog_and_deferred_operands() {
             },
         )?;
         for line in [
-            "player.jump_speed f32 0 18 13.5",
+            "player.jump_speed f32 0 25 13.5",
             "skill.visitor.burnDamage f32 0.3 0.6 0.3",
             "skill.not_that_maxed.maxCreep i32 32 270 270",
             "skill.maxed.autoRespawn bool 0 1 1",
             "beast_brute.damage f32 0 90 31",
             "beast_hunter.health f32 1 100000 13000 * bossHealthRatio",
         ] {
-            assert!(output.lines().any(|s| s == line));
+            assert!(output.lines().any(|s| {
+                s.split_once(" # ")
+                    .is_some_and(|(k, about)| k == line && !about.is_empty())
+            }));
         }
-        let mods = [game_mod("aa",false,vec![b"[player]\njump_speed *= 2\nrun_speed=1\n[beast_hunter]\nhealth *= 2\n[beast_brute]\ndamage = 102\n[skill.visitor]\nmaxCreep *= 1.5\nmaxCreep *= 1.5\nautoRespawn *= 1\nautoRespawn = 2\nplayerDmg = NaN\n[gun_shotgun]\ndamage=1\n"]),
+        let mods = [game_mod("aa",false,vec![b"[player]\njump_speed *= 2\nrun_speed=1\n[beast_hunter]\nhealth *= 2\n[beast_brute]\ndamage = 102\n[skill.visitor]\nmaxCreep *= 1.5\nmaxCreep *= 1.5\nautoRespawn *= 1\nautoRespawn = 2\nplayerDmg = NaN\n[nonexistent]\ndamage=1\n"]),
                     game_mod("bb",true,vec![b"[player]\njump_speed *= 0.5\n[beast_hunter]\nhealth=230\n"])];
         let mut warnings = 0usize;
         let program = compile(&rows, &mods, None, &mut |_, _, _, _| {
@@ -426,7 +434,7 @@ fn v1_catalog_and_deferred_operands() {
         let eval = |section, key, operand| program.0.get(at(section, key)?)?.evaluate(operand);
         assert_eq!(
             eval("player", "jump_speed", 13.5),
-            Some((18.0, true, false))
+            Some((25.0, true, false))
         );
         assert_eq!(
             eval("beast_hunter", "health", 19500.0),
@@ -461,9 +469,126 @@ fn v1_catalog_and_deferred_operands() {
 #[test]
 fn keys_lists_the_whole_v1_schema() {
     let keys: Vec<_> = keys().collect();
-    assert_eq!(keys.len(), 145);
+    assert_eq!(keys.len(), 145 + numbers::NUMBERS.len());
+    assert!(keys.iter().all(|k| !k.section.is_empty()
+        && !k.about.is_empty()
+        && k.min <= k.vanilla
+        && k.vanilla <= k.max));
+}
+
+#[test]
+fn suggestions_stay_in_the_section() {
+    let rows = [
+        Row {
+            section: "gun_shotgun",
+            ..row("pellets", Kind::Int, 20., 8., 1)
+        },
+        row("armor", Kind::Int, 10., 0., 2),
+    ];
+    let mods = [game_mod("aa",false,vec![b"[gun_shotgn]\npellets=2\n[gun_shotgun]\npellet=2\n[player]\narmour=2\npellets=2\n[xyz]\n"])];
+    let mut messages = Vec::new();
     assert!(
-        keys.iter()
-            .all(|k| !k.section.is_empty() && k.min <= k.vanilla && k.vanilla <= k.max)
+        parse_files(
+            &rows,
+            &mods,
+            None,
+            &mut |_, _, _, msg| messages.push(msg.to_string_lossy().into_owned()),
+            &mut |_, _, _, _, _| Ok(())
+        )
+        .is_some()
     );
+    assert_eq!(
+        messages,
+        [
+            "unknown section, did you mean [gun_shotgun]?",
+            "unknown key, did you mean pellets?",
+            "unknown key, did you mean armor?",
+            "unknown key",
+            "unknown section",
+        ]
+    );
+    assert_eq!(
+        unknown("color", ["colour"].into_iter(), false).to_bytes(),
+        b"unknown key, did you mean colour?"
+    );
+}
+
+#[test]
+fn number_operands_and_timing() {
+    let check = || {
+        let mut places = BTreeMap::new();
+        for line in include_str!("../../../addr/17658549.tbl").lines() {
+            let Some(fields) = line.strip_prefix("num = ") else {
+                continue;
+            };
+            let mut fields = fields.split_whitespace();
+            let id = fields.next()?;
+            let factor = decimal(fields.nth(3)?)?;
+            let addend = decimal(fields.next()?)?;
+            assert!(places.insert(id.to_owned(), (factor, addend)).is_none());
+        }
+        for &(section, key, _, low, high, _, count, _) in numbers::NUMBERS {
+            let id = format!("{}.{}", section.to_str().ok()?, key.to_str().ok()?);
+            let mut parts = Vec::new();
+            for i in 1..=count {
+                let name = if i == 1 {
+                    id.clone()
+                } else {
+                    format!("{id}.{i}")
+                };
+                parts.push(places.remove(&name)?);
+            }
+            match key.to_bytes() {
+                b"reload" | b"fuse" => {
+                    for steps in low as i32..=high as i32 {
+                        let part = |i: usize| {
+                            let &(factor, addend) = parts.get(i)?;
+                            Some((f64::from(steps) * factor + addend).round() as i32)
+                        };
+                        if key.to_bytes() == b"reload" {
+                            assert!(part(0)? > 2 && part(0)? < part(1)?);
+                            assert_eq!(part(1)?.checked_sub(3)?.checked_add(part(2)?)?, steps);
+                        } else {
+                            assert_eq!(part(0)?.checked_sub(12)?.checked_add(part(1)?)?, steps);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(places.is_empty());
+        Some(())
+    };
+    assert!(check().is_some());
+}
+
+#[test]
+fn documented_numbers() {
+    let page = include_str!("../../../docs/spec/gamedata.md");
+    for k in keys().filter(|k| {
+        k.section == "player"
+            || !(k.section.starts_with("skill.") || k.section.starts_with("beast_"))
+    }) {
+        let prefix = format!("| `{}.{}` |", k.section, k.key);
+        let lines: Vec<_> = page
+            .lines()
+            .filter_map(|s| s.strip_prefix(&prefix))
+            .collect();
+        assert_eq!(lines.len(), 1, "{prefix}");
+        let cells: Vec<_> = lines
+            .iter()
+            .flat_map(|s| s.split_terminator('|'))
+            .map(|s| s.trim().trim_matches('`'))
+            .collect();
+        assert_eq!(
+            cells,
+            [
+                k.about,
+                k.kind,
+                &k.vanilla.to_string(),
+                &format!("{}–{}", k.min, k.max)
+            ],
+            "{prefix}"
+        );
+    }
 }

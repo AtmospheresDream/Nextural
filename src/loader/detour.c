@@ -52,7 +52,7 @@ int nx_mem_hash(uint32_t addr, uint32_t len, uint8_t out[32])
     return 0;
 }
 
-static int write_code(uint8_t *dst, const uint8_t *src, size_t n)
+int nx_write_code(uint8_t *dst, const uint8_t *src, size_t n)
 {
     DWORD old, tmp;
     if (!VirtualProtect(dst, n, PAGE_EXECUTE_READWRITE, &old))
@@ -83,7 +83,7 @@ static uint8_t *pool_next(void)
 static uint8_t *pool_put(const uint8_t code[SLOT])
 {
     uint8_t *s = pool_next();
-    if (!s || write_code(s, code, SLOT) != 0)
+    if (!s || nx_write_code(s, code, SLOT) != 0)
         return NULL;
     g_used += SLOT;
     return s;
@@ -179,7 +179,7 @@ int nx_detour_install(nx_detour *d, void *target, unsigned steal, nx_fn handler,
     put_rel(d->patch + 1, t, (uint32_t)(uintptr_t)dest);
     if (tramp)
         *tramp = (nx_fn)(uintptr_t)tr;
-    if (write_code(t, d->patch, steal) != 0) {
+    if (nx_write_code(t, d->patch, steal) != 0) {
         memset(d, 0, sizeof *d);
         if (tramp)
             *tramp = NULL;
@@ -197,7 +197,7 @@ int nx_detour_remove(nx_detour *d)
     size_t i;
     if (!d->target || memcmp(d->target, d->patch, d->len) != 0)
         return -1;
-    if (write_code(d->target, d->saved, d->len) != 0)
+    if (nx_write_code(d->target, d->saved, d->len) != 0)
         return -1;
     for (i = 0; i < g_nlive; i++)
         if (g_live[i].t == d->target) {

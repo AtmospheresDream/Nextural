@@ -3,6 +3,21 @@
 
 #include "nx_loader.h"
 
+typedef struct {
+    uint32_t edi, esi, ebp, esp, ebx, edx, ecx, eax, ret;
+    float amount;
+    uint32_t source, part;
+} engine_hit;
+
+void nx_engine_hurt_entry(engine_hit *hit);
+void nx_engine_apply_entry(engine_hit *hit);
+
+typedef struct {
+    float a[3], b[3], radius;
+    uint32_t ignore, owner, team, mask;
+    float *result;
+} engine_ray;
+
 #ifdef _WIN32
 #include <windows.h>
 #include <GL/gl.h>
@@ -57,15 +72,48 @@ static uint32_t engine_method(uint32_t fn, uint32_t ent, const uint32_t args[3])
 
 uint32_t ENGINE_THISCALL nx_engine_used(uint32_t ptr, uint32_t who);
 
-static int engine_patch_use(uint32_t slot)
+__attribute__((naked)) static void hurt_entry(void)
 {
-    uint32_t fn = (uint32_t)(uintptr_t)nx_engine_used;
+    __asm__("pushal\n\tpushl %esp\n\tcall _nx_engine_hurt_entry\n\taddl $4, %esp\n\tpopal\n\tret $12");
+}
+
+__attribute__((naked)) static void apply_entry(void)
+{
+    __asm__("pushal\n\tpushl %esp\n\tcall _nx_engine_apply_entry\n\taddl $4, %esp\n\tpopal\n\tret $4");
+}
+
+#define ENGINE_USE ((uint32_t)(uintptr_t)nx_engine_used)
+#define ENGINE_HURT ((uint32_t)(uintptr_t)hurt_entry)
+#define ENGINE_APPLY ((uint32_t)(uintptr_t)apply_entry)
+
+static uint8_t *engine_direct(uint32_t ptr) { return (uint8_t *)(uintptr_t)ptr; }
+
+static int engine_image(uint32_t ptr)
+{
+    MEMORY_BASIC_INFORMATION mi;
+    return VirtualQuery(engine_direct(ptr), &mi, sizeof mi) && mi.AllocationBase == (void *)GetModuleHandleW(NULL);
+}
+
+static int engine_patch(uint32_t slot, uint32_t fn)
+{
     DWORD old, ignored;
     if (!VirtualProtect((void *)(uintptr_t)slot, 4, PAGE_READWRITE, &old))
         return 0;
     memcpy((void *)(uintptr_t)slot, &fn, 4);
     VirtualProtect((void *)(uintptr_t)slot, 4, old, &ignored);
     return 1;
+}
+
+static float engine_level(uint32_t fn, uint32_t level, const float *a, const float *b)
+{
+    typedef float (ENGINE_THISCALL *trace)(uint32_t, const float *, const float *, float, int, int, int);
+    return ((trace)(uintptr_t)fn)(level, a, b, 1, 1, 0x10, 0);
+}
+
+static uint32_t engine_trace(uint32_t fn, engine_ray ray)
+{
+    typedef uint32_t (*trace)(engine_ray);
+    return ((trace)(uintptr_t)fn)(ray);
 }
 
 static void engine_skill_name(uint32_t addr, uint32_t id, void *out)
@@ -130,15 +178,20 @@ static void engine_rect_end(void)
 #define ENGINE_THISCALL
 static pthread_mutex_t message_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static void lock_messages(void) { pthread_mutex_lock(&message_lock); }
-static void unlock_messages(void) { pthread_mutex_unlock(&message_lock); }
+static inline void lock_messages(void) { pthread_mutex_lock(&message_lock); }
+static inline void unlock_messages(void) { pthread_mutex_unlock(&message_lock); }
 
 void *engine_memory(uint32_t addr, uint32_t len, int write);
 int engine_executable(uint32_t addr);
 void engine_type_name(uint32_t addr, uint32_t ent, void *out);
 uint32_t engine_method(uint32_t fn, uint32_t ent, const uint32_t args[3]);
 uint32_t nx_engine_used(uint32_t ptr, uint32_t who);
-int engine_patch_use(uint32_t slot);
+enum { ENGINE_USE = 0x1ff0, ENGINE_HURT = 0x1ff4, ENGINE_APPLY = 0x1ff8 };
+uint8_t *engine_direct(uint32_t ptr);
+int engine_image(uint32_t ptr);
+int engine_patch(uint32_t slot, uint32_t fn);
+float engine_level(uint32_t fn, uint32_t level, const float *a, const float *b);
+uint32_t engine_trace(uint32_t fn, engine_ray ray);
 void engine_skill_name(uint32_t addr, uint32_t id, void *out);
 int engine_rect_begin(const float rgba[4], const float shift[2]);
 void engine_rect_end(void);

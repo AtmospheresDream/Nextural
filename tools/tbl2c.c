@@ -14,13 +14,14 @@
 #define TBL_TOKENS 12
 #define TBL_PROV_MAX 8192
 
-enum { K_DETOUR = 1, K_CALL, K_FIELD, K_DATA, K_GD };
+enum { K_DETOUR = 1, K_CALL, K_FIELD, K_DATA, K_GD, K_NUM };
+enum { NUM_HERE = 1, NUM_CELL, NUM_LIVE };
 enum { C_NONE = 0, C_CDECL, C_STDCALL, C_THISCALL, C_FASTCALL, C_CUSTOM };
-enum { T_NONE = 0, T_I32, T_U32, T_F32, T_F64, T_PTR, T_VEC3F, T_CSTR, T_GSTR, T_U8 };
+enum { T_NONE = 0, T_I32, T_U32, T_F32, T_F64, T_PTR, T_VEC3F, T_CSTR, T_GSTR, T_U8, T_I8 };
 
 typedef struct tent {
     char id[TBL_ID_MAX + 1];
-    int kind, conv, type, writable;
+    int kind, conv, type, writable, mode;
     char custom[TBL_CUSTOM_MAX + 1];
     uint32_t addr, check_addr, check_len, type_len;
     unsigned arg_bytes, steal;
@@ -29,6 +30,12 @@ typedef struct tent {
     int line;
 } tent;
 
+typedef struct tsite {
+    uint32_t addr;
+    char id[TBL_ID_MAX + 1], reg[4];
+    int line;
+} tsite;
+
 typedef struct ttab {
     char name[64];
     uint32_t build;
@@ -36,6 +43,8 @@ typedef struct ttab {
     int have_format, have_build, have_hash;
     tent *e;
     size_t n, cap;
+    tsite *sites;
+    size_t nsites, site_cap;
 } ttab;
 
 typedef struct tprov {
@@ -60,7 +69,7 @@ static int is_id_char(int c)
     return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
 }
 
-static int valid_id(const char *s)
+static int valid_id(const char *s, int provenance)
 {
     size_t i, n = strlen(s);
     int dot = 0;
@@ -71,6 +80,8 @@ static int valid_id(const char *s)
             if (s[i - 1] == '.')
                 return 0;
             dot = 1;
+        } else if (provenance && i == n - 1 && s[i] == '*' && s[i - 1] == '.') {
+            return 1;
         } else if (!is_id_char((unsigned char)s[i])) {
             return 0;
         }
@@ -225,6 +236,18 @@ static int parse_check(char **tok, tent *e, int is_hook)
     return parse_sha(tok[2], e->check);
 }
 
+static unsigned operand_size(const tent *e)
+{
+    return e->kind == K_NUM ? (e->type == T_I8 ? 1u : 4u) : e->steal;
+}
+
+static int overlaps(const tent *a, const tent *b)
+{
+    unsigned na = operand_size(a), nb = operand_size(b);
+    return (a->kind == K_NUM || b->kind == K_NUM) && na && nb &&
+           a->addr < (uint64_t)b->addr + nb && b->addr < (uint64_t)a->addr + na;
+}
+
 static int parse_entry(const char *key, char **tok, int ntok, tent *e, const char **why)
 {
     uint64_t v;
@@ -265,6 +288,39 @@ static int parse_entry(const char *key, char **tok, int ntok, tent *e, const cha
             return -1;
         *why = "check length shorter than the steal length";
         if (e->check_len < e->steal)
+            return -1;
+        return 0;
+    }
+    if (strcmp(key, "num") == 0) {
+        if (ntok != 9)
+            return -1;
+        e->kind = K_NUM;
+        *why = "bad number location or type";
+        if (!strcmp(tok[2], "i8"))
+            e->type = T_I8;
+        else if (parse_type(tok[2], e))
+            return -1;
+        if (!strcmp(tok[1], "here") && (e->type == T_I8 || e->type == T_I32 || e->type == T_F32))
+            e->mode = NUM_HERE;
+        else if (!strcmp(tok[1], "cell") && (e->type == T_F32 || e->type == T_F64))
+            e->mode = NUM_CELL;
+        else if (!strcmp(tok[1], "live") && e->type == T_I32)
+            e->mode = NUM_LIVE;
+        else
+            return -1;
+        *why = "bad operand address";
+        if (parse_hex32(tok[3], &e->addr) || !e->addr ||
+            (uint64_t)e->addr + operand_size(e) > UINT64_C(0x100000000))
+            return -1;
+        *why = "bad factor or addend";
+        if (parse_double(tok[4], &e->min) || parse_double(tok[5], &e->max))
+            return -1;
+        *why = "bad check";
+        if (parse_check(tok + 6, e, 0))
+            return -1;
+        *why = "check does not cover the operand";
+        if (e->mode != NUM_LIVE && (e->addr < e->check_addr ||
+            (uint64_t)e->addr + operand_size(e) > (uint64_t)e->check_addr + e->check_len))
             return -1;
         return 0;
     }
@@ -323,6 +379,46 @@ static int tokenize(char *v, char **tok)
         while (*v && *v != ' ' && *v != '\t')
             v++;
     }
+}
+
+static const char *parse_sites(ttab *t, char **tok, int ntok, int line)
+{
+    tsite s = {.line = line, .id = "site."};
+    char *reg = strchr(tok[0], ':');
+    if (ntok < 2)
+        return "missing site address";
+    if (reg) {
+        *reg++ = 0;
+        if (strcmp(reg, "ebp") && strcmp(reg, "esi") && strcmp(reg, "edi") && strcmp(reg, "ebx"))
+            return "bad site register";
+        strcpy(s.reg, reg);
+    }
+    if (!*tok[0] || strlen(tok[0]) > TBL_ID_MAX - 5 ||
+        tok[0][strspn(tok[0], "abcdefghijklmnopqrstuvwxyz_")])
+        return "bad site kind";
+    strcpy(s.id + 5, tok[0]);
+    for (int i = 1; i < ntok; ++i) {
+        if (parse_hex32(tok[i], &s.addr) || !s.addr)
+            return "bad site address";
+        if (t->nsites == TBL_ENTRIES_MAX)
+            return "too many sites";
+        if (t->nsites == t->site_cap) {
+            size_t cap = t->site_cap ? t->site_cap * 2 : 16;
+            tsite *sites = realloc(t->sites, cap * sizeof *sites);
+            if (!sites)
+                return "out of memory";
+            t->sites = sites;
+            t->site_cap = cap;
+        }
+        t->sites[t->nsites++] = s;
+    }
+    return NULL;
+}
+
+static int site_order(const void *a, const void *b)
+{
+    const tsite *x = a, *y = b;
+    return (x->addr > y->addr) - (x->addr < y->addr);
 }
 
 int tbl_parse(const char *name, const char *buf, size_t len, ttab *t, char *err, size_t errlen)
@@ -398,20 +494,27 @@ int tbl_parse(const char *name, const char *buf, size_t len, ttab *t, char *err,
             }
             if (key[0] == 'e' && parse_sha(tok[0], t->hash) != 0)
                 return tbl_err(err, errlen, name, line, "exe_sha256 must be 64 hex digits");
+        } else if (!strcmp(key, "site")) {
+            const char *why = parse_sites(t, tok, ntok, line);
+            if (why)
+                return tbl_err(err, errlen, name, line, "%s", why);
         } else {
             tent e;
             const char *why;
             size_t i;
             memset(&e, 0, sizeof e);
             e.line = line;
-            if (!valid_id(tok[0]))
+            if (!valid_id(tok[0], 0))
                 return tbl_err(err, errlen, name, line, "bad id");
             memcpy(e.id, tok[0], strlen(tok[0]) + 1);
             if (parse_entry(key, tok, ntok, &e, &why) != 0)
                 return tbl_err(err, errlen, name, line, "%s: %s", e.id, why);
-            for (i = 0; i < t->n; i++)
+            for (i = 0; i < t->n; i++) {
                 if (strcmp(t->e[i].id, e.id) == 0)
                     return tbl_err(err, errlen, name, line, "duplicate id %s", e.id);
+                if (overlaps(&t->e[i], &e))
+                    return tbl_err(err, errlen, name, line, "%s overlaps %s", e.id, t->e[i].id);
+            }
             if (t->n == TBL_ENTRIES_MAX)
                 return tbl_err(err, errlen, name, line, "more than %d entries", TBL_ENTRIES_MAX);
             if (t->n == t->cap) {
@@ -427,14 +530,20 @@ int tbl_parse(const char *name, const char *buf, size_t len, ttab *t, char *err,
     }
     if (!t->have_format || !t->have_build || !t->have_hash)
         return tbl_err(err, errlen, name, line, "format, build and exe_sha256 are required");
+    if (t->nsites)
+        qsort(t->sites, t->nsites, sizeof *t->sites, site_order);
+    for (size_t i = 1; i < t->nsites; ++i)
+        if (t->sites[i - 1].addr == t->sites[i].addr)
+            return tbl_err(err, errlen, name, t->sites[i].line, "duplicate site address 0x%x",
+                           (unsigned)t->sites[i].addr);
     return 0;
 }
 
 void tbl_free(ttab *t)
 {
     free(t->e);
-    t->e = NULL;
-    t->n = 0;
+    free(t->sites);
+    memset(t, 0, sizeof *t);
 }
 
 int tbl_prov_load(const char *buf, size_t len, tprov *p, char *err, size_t errlen)
@@ -489,7 +598,9 @@ int tbl_prov_load(const char *buf, size_t len, tprov *p, char *err, size_t errle
             cells++;
             c++;
         }
-        if (is_sep || cells < 5 || filled < 5 || fl > TBL_ID_MAX || !valid_id(first))
+        if (is_sep || cells < 5 || filled < 5 || fl > TBL_ID_MAX)
+            continue;
+        if (!valid_id(first, 1))
             continue;
         if (p->n == TBL_PROV_MAX)
             return tbl_err(err, errlen, "PROVENANCE.md", line, "too many rows");
@@ -516,13 +627,18 @@ void tbl_prov_free(tprov *p)
 int tbl_prov_check(const ttab *t, const tprov *p, char *err, size_t errlen)
 {
     size_t i, j;
-    for (i = 0; i < t->n; i++) {
-        for (j = 0; j < p->n; j++)
-            if (strcmp(p->id[j], t->e[i].id) == 0)
+    for (i = 0; i < t->n + t->nsites; i++) {
+        const char *id = i < t->n ? t->e[i].id : t->sites[i - t->n].id;
+        int line = i < t->n ? t->e[i].line : t->sites[i - t->n].line;
+        int num = i < t->n && t->e[i].kind == K_NUM;
+        for (j = 0; j < p->n; j++) {
+            size_t len = strlen(p->id[j]);
+            if (strcmp(p->id[j], id) == 0 ||
+                (num && p->id[j][len - 1] == '*' && !strncmp(p->id[j], id, len - 1)))
                 break;
+        }
         if (j == p->n)
-            return tbl_err(err, errlen, t->name, t->e[i].line, "%s has no provenance row",
-                           t->e[i].id);
+            return tbl_err(err, errlen, t->name, line, "%s has no provenance row", id);
     }
     return 0;
 }
@@ -554,20 +670,32 @@ int tbl_emit(FILE *f, const ttab *tabs, size_t n)
                     (unsigned)e->check_addr, (unsigned)e->check_len, e->arg_bytes, e->steal,
                     (unsigned)e->type_len, e->min, e->max);
             emit_bytes(f, e->check);
-            fprintf(f, "},\n");
+            fprintf(f, ", %d},\n", e->mode);
         }
         if (!tabs[i].n)
-            fprintf(f, "    {\"\", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, {0}},\n");
+            fprintf(f, "    {\"\", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, {0}, 0},\n");
         fprintf(f, "};\n\n");
+        if (tabs[i].nsites) {
+            fprintf(f, "static const nx_addr_site nx_s%u[] = {\n", (unsigned)i);
+            for (j = 0; j < tabs[i].nsites; ++j) {
+                const tsite *s = &tabs[i].sites[j];
+                fprintf(f, "    {0x%08xu, \"%s\", \"%s\"},\n", (unsigned)s->addr, s->id + 5, s->reg);
+            }
+            fprintf(f, "};\n\n");
+        }
     }
     fprintf(f, "const nx_addr_table nx_addr_tables[%u] = {\n", (unsigned)(n ? n : 1));
     for (i = 0; i < n; i++) {
         fprintf(f, "    {\"%s\", %uu, ", tabs[i].name, (unsigned)tabs[i].build);
         emit_bytes(f, tabs[i].hash);
-        fprintf(f, ", nx_e%u, %u},\n", (unsigned)i, (unsigned)tabs[i].n);
+        fprintf(f, ", nx_e%u, %u, ", (unsigned)i, (unsigned)tabs[i].n);
+        if (tabs[i].nsites)
+            fprintf(f, "nx_s%u, %u},\n", (unsigned)i, (unsigned)tabs[i].nsites);
+        else
+            fprintf(f, "0, 0},\n");
     }
     if (!n)
-        fprintf(f, "    {\"none\", 0, {0}, 0, 0},\n");
+        fprintf(f, "    {\"none\", 0, {0}, 0, 0, 0, 0},\n");
     fprintf(f, "};\n\nconst size_t nx_addr_ntables = %u;\n", (unsigned)n);
     return ferror(f) ? -1 : 0;
 }

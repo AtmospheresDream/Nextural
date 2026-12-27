@@ -1,13 +1,498 @@
 typedef void (*spawn_fn)(uint32_t);
 typedef void (ENGINE_THISCALL *zone_fn)(uint32_t, uint32_t);
 
-static void emit(const nx_luau_event *ev, double *result, unsigned guard)
+static int emit(const nx_luau_event *ev, double *result, unsigned guard)
 {
+    int cancelled = 0;
     if (sink) {
         unsafe_dispatch += guard;
-        sink(sink_user, ev, result);
+        cancelled = sink(sink_user, ev, result);
         unsafe_dispatch -= guard;
     }
+    return cancelled;
+}
+
+typedef struct {
+    uint32_t locator, table, hurt, apply;
+} hit_slots;
+
+static hit_slots armed[BUCKETS];
+static unsigned type_offset;
+static unsigned nqueued;
+static int seeded, delivering, ending;
+static const nx_game_order *doing;
+static uint32_t requested;
+
+typedef struct {
+    death deaths[256];
+    nx_game_order orders[512];
+    unsigned ndeaths, norders;
+    int overflow;
+} event_batch;
+
+static event_batch batches[2], *pending = batches;
+
+static hit_slots *slots_for(uint32_t table)
+{
+    uint32_t locator;
+    if (table < 4 || !read_at(table - 4, 0, &locator, 4) || !locator)
+        return NULL;
+    size_t i = (locator >> 2) % BUCKETS;
+    for (size_t n = 0; n < BUCKETS; ++n, i = (i + 1) % BUCKETS)
+        if (!armed[i].locator || armed[i].locator == locator)
+            return &armed[i];
+    return NULL;
+}
+
+static uint32_t original_hurt(uint32_t table)
+{
+    uint32_t fn;
+    if (!read_field(table, VT_HURT, &fn, 4))
+        return 0;
+    if (fn != ENGINE_HURT)
+        return fn;
+    hit_slots *s = slots_for(table);
+    return s ? s->hurt : 0;
+}
+
+static void arm(live_ent *e)
+{
+    class_name *c = entity_class(e);
+    uint32_t hurt, apply;
+    hit_slots *s;
+    if (!c || !engine_image(c->vtable) || !(s = slots_for(c->vtable)) ||
+        !read_field(c->vtable, VT_HURT, &hurt, 4) || !read_field(c->vtable, VT_APPLY, &apply, 4))
+        return;
+    if (!s->locator) {
+        uint32_t locator;
+        if (hurt == ENGINE_HURT || apply == ENGINE_APPLY ||
+            !engine_executable(hurt) || !engine_executable(apply) || !runtime_class(e, c) ||
+            !read_at(c->vtable - 4, 0, &locator, 4))
+            return;
+        type_offset = entry[TYPE]->addr;
+        *s = (hit_slots){locator, c->vtable, hurt, apply};
+    }
+    if (hurt == s->hurt)
+        engine_patch(c->vtable + entry[VT_HURT]->addr, ENGINE_HURT);
+    if (apply == s->apply)
+        engine_patch(c->vtable + entry[VT_APPLY]->addr, ENGINE_APPLY);
+}
+
+static int adding(uint32_t ptr)
+{
+    for (observation *o = observing; o; o = o->prev)
+        if (o->adding && o->ptr == ptr)
+            return 1;
+    return 0;
+}
+
+static int monster(live_ent *e)
+{
+    class_name *c = beast_class(e);
+    return c && c->monster;
+}
+
+static void seed(live_ent *e)
+{
+    const uint8_t *b = engine_direct(e->ptr);
+    if (!e->life && !adding(e->ptr)) {
+        if (entry[PLAYER_DEAD] && is_me(e->handle.index)) {
+            e->player = 1;
+            e->life = b[entry[PLAYER_DEAD]->addr] ? 2 : 1;
+        } else if (row[STATE] && entry[HP] && entry[ENT_KIND] && monster(e)) {
+            int dead = real(b, entry[HP]->addr) <= 0 || whole(b, row[STATE]) == DYING ||
+                       whole(b, entry[ENT_KIND]->addr) == 0x891c;
+            e->life = dead ? 2 : 1;
+        }
+    }
+}
+
+static void arm_map(void)
+{
+    const uint8_t *slots;
+    size_t n;
+    if (seeded || !handles_ready() || !list_view(&slots, &n))
+        return;
+    for (size_t i = 0; i < n; ++i) {
+        live_ent probe = {.ptr = (uint32_t)whole(slots, (uint32_t)i * 4)};
+        if (!probe.ptr)
+            continue;
+        arm(&probe);
+        live_ent *e = from_slot(probe.ptr, i);
+        if (e)
+            seed(e);
+    }
+    seeded = 1;
+}
+
+static void capture(snapshot *s, live_ent *e, int victim)
+{
+    const char *kind = is_me(e->handle.index) ? "player" : map_name_of(e);
+    s->handle = e->handle;
+    if (kind)
+        strcpy(s->kind, kind);
+    s->has_pos = read_position(e, s->pos);
+    s->has_ori = read_orientation(e, s->ori);
+    s->has_hp = victim || read_health(e, &s->hp);
+    s->alive = !victim && (!s->has_hp || s->hp > 0);
+}
+
+static void died(live_ent *e, nx_game_ent killer)
+{
+    if (e->life != 1)
+        return;
+    e->life = 2;
+    if (!want_death)
+        return;
+    if (pending->ndeaths == sizeof pending->deaths / sizeof *pending->deaths) {
+        if (!pending->overflow)
+            nx_log("engine: more than 256 deaths in one step, dropping the rest");
+        pending->overflow = 1;
+        return;
+    }
+    death *d = &pending->deaths[pending->ndeaths++];
+    *d = (death){.by = doing ? doing->by : 0, .depth = doing ? doing->depth : 0};
+    capture(&d->victim, e, 1);
+    live_ent *from = killer.gen ? *record(killer.index) : NULL;
+    if (from && from->handle.gen == killer.gen)
+        capture(&d->killer, from, 0);
+}
+
+static int down(const live_ent *e)
+{
+    const uint8_t *b = engine_direct(e->ptr);
+    int32_t state = whole(b, row[STATE]);
+    return state < 0 && !(e->class->spider && state == LYING && real(b, entry[HP]->addr) > 0);
+}
+
+static void look(live_ent *e, nx_game_ent killer)
+{
+    if (!e->life || e->ptr == muted)
+        return;
+    const uint8_t *b = engine_direct(e->ptr);
+    if (e->player) {
+        if (b[entry[PLAYER_DEAD]->addr])
+            died(e, killer);
+        else
+            e->life = 1;
+        return;
+    }
+    if (e->life == 2) {
+        if (whole(b, row[STATE]) >= 0 && real(b, entry[HP]->addr) > 0 && !b[entry[DEAD]->addr])
+            e->life = 1;
+    } else if (!e->held && down(e))
+        died(e, killer);
+}
+
+static void look_all(void)
+{
+    if (!want_damage && !want_death)
+        return;
+    for (size_t i = 0; i < BUCKETS; ++i)
+        for (live_ent *e = entities[i]; e; e = e->next)
+            if (e->life)
+                look(e, (nx_game_ent){0});
+}
+
+static running_hit *hit_on(uint32_t ptr)
+{
+    for (running_hit *h = running; h; h = h->prev)
+        if (h->ptr == ptr)
+            return h;
+    return NULL;
+}
+
+static void killed(live_ent *e)
+{
+    running_hit *hit = hit_on(e->ptr);
+    if (!engine_direct(e->ptr)[entry[DEAD]->addr])
+        died(e, hit ? hit->attacker : (nx_game_ent){0});
+}
+
+static nx_game_ent attacker_id(uint32_t id)
+{
+    live_ent *e = id && id <= INT32_MAX ? from_id(id) : NULL;
+    return e ? e->handle : (nx_game_ent){0};
+}
+
+static const char *hit_kind(const nx_addr_site *site, const engine_hit *h, uint32_t source, nx_game_ent *who)
+{
+    const char *kind = site ? site->kind : "other";
+    int shot = !strcmp(kind, "shot_or_kick");
+    live_ent *e = NULL;
+    *who = !strcmp(kind, "head") ? head_attacker : attacker_id(source);
+    if (site && site->reg[0] && h)
+        e = from_ptr(!strcmp(site->reg, "ebp") ? h->ebp : !strcmp(site->reg, "esi") ? h->esi :
+                     !strcmp(site->reg, "edi") ? h->edi : h->ebx);
+    if (shot) {
+        const char *name = e ? runtime_class(e, entity_class(e)) : NULL;
+        int32_t code;
+        return name && !strcmp(name, "xKickBull") && read_field(e->ptr, ENT_KIND, &code, 4) &&
+               code == 15000 ? "kick" : "shot";
+    }
+    if (e)
+        *who = e->handle;
+    return kind;
+}
+
+static int damage_event(nx_game_ent target, nx_game_ent attacker, const char *kind, float *amount)
+{
+    if (want_damage && kind && isfinite(*amount)) {
+        double changed = *amount;
+        nx_luau_event ev = {.kind = NX_EV_DAMAGE, .ent = target, .ent2 = attacker, .str = kind,
+                            .num = changed, .by = doing ? doing->by : 0, .depth = doing ? doing->depth : 0};
+        if (emit(&ev, &changed, 1))
+            return 0;
+        if (changed != *amount && changed >= 0 && changed <= 1000000)
+            *amount = (float)changed;
+    }
+    return 1;
+}
+
+static int begin_hit(running_hit *hit, live_ent *e, nx_game_ent attacker, const char *kind, float *amount)
+{
+    observation call = {.ptr = e->ptr, .prev = observing};
+    *hit = (running_hit){e->ptr, e->handle, attacker, running, engine_direct(e->ptr)[entry[DEAD]->addr]};
+    observing = &call;
+    int allow = damage_event(hit->target, attacker, kind, amount);
+    observing = call.prev;
+    if (!allow || !call.ptr)
+        return 0;
+    running = hit;
+    return 1;
+}
+
+static void end_hit(running_hit *hit)
+{
+    if (running != hit)
+        return;
+    running = hit->prev;
+    if (!hit->ptr || hit_on(hit->ptr))
+        return;
+    live_ent *e = *record(hit->target.index);
+    if (!e || e->handle.gen != hit->target.gen || e->life != 1)
+        return;
+    look(e, hit->attacker);
+    const uint8_t *b = engine_direct(e->ptr);
+    if (!e->player && e->class->fish && !e->held && !hit->removed &&
+        b[entry[DEAD]->addr] && real(b, entry[HP]->addr) <= 0)
+        died(e, hit->attacker);
+}
+
+static const char *requested_kind(void)
+{
+    requested = 0;
+    return doing->what == NX_GAME_HURT ? "script" : NULL;
+}
+
+int nx_engine_damage(nx_game_ent ent, uint32_t who, uint32_t caller, float *amount)
+{
+    if (!handles_ready() || (!want_damage && !requested))
+        return 1;
+    live_ent *e = resolve(ent.index);
+    if (!e || e->handle.gen != ent.gen)
+        return 1;
+    nx_game_ent source;
+    if (requested == e->ptr)
+        return damage_event(ent, attacker_id(who), requested_kind(), amount) ? NX_HURT_ASKED : 0;
+    const char *kind = hit_kind(nx_addr_site_at(addresses, caller), NULL, who, &source);
+    return damage_event(ent, source, kind, amount);
+}
+
+static void forward_unknown(uint32_t ptr, uint32_t table, int apply, const uint32_t args[3])
+{
+    uint32_t fn;
+    for (size_t i = 0; i < BUCKETS; ++i)
+        if (armed[i].locator && armed[i].table == table) {
+            engine_method(apply ? armed[i].apply : armed[i].hurt, ptr, args);
+            return;
+        }
+    if (read_field(table, apply ? VT_APPLY : VT_HURT, &fn, 4) && fn != ENGINE_HURT &&
+        fn != ENGINE_APPLY && engine_executable(fn))
+        engine_method(fn, ptr, args);
+}
+
+static void handle_hit(engine_hit *h, int apply)
+{
+    uint32_t ptr = h->ecx, table = (uint32_t)whole(engine_direct(ptr), type_offset);
+    uint32_t args[3] = {0};
+    hit_slots *slots = slots_for(table);
+    memcpy(args, &h->amount, apply ? 4 : 12);
+    if (!slots || !slots->locator) {
+        forward_unknown(ptr, table, apply, args);
+        return;
+    }
+    uint32_t fn = apply ? slots->apply : slots->hurt;
+    if (!handles_ready() || !(want_damage || want_death) || ptr == muted || adding(ptr))
+        goto original;
+    const nx_addr_site *site = nx_addr_site_at(addresses, h->ret);
+    const char *kind = NULL;
+    if (apply) {
+        if (site && !strcmp(site->kind, "apply_crush"))
+            kind = "crush";
+        else if (site && !strcmp(site->kind, "apply_drowning"))
+            kind = "drowning";
+        else
+            goto original;
+    }
+    live_ent *e = known_at(ptr);
+    if (!e)
+        goto original;
+    nx_game_ent who = {0};
+    running_hit hit;
+    look(e, who);
+    if (!apply) {
+        if (requested == ptr) {
+            kind = requested_kind();
+            who = attacker_id(h->source);
+        } else
+            kind = hit_kind(site, h, h->source, &who);
+    }
+    float amount = h->amount;
+    if (!begin_hit(&hit, e, who, kind, &amount))
+        return;
+    if (isfinite(h->amount) && amount != h->amount)
+        memcpy(args, &amount, 4);
+    engine_method(fn, ptr, args);
+    end_hit(&hit);
+    return;
+original:
+    engine_method(fn, ptr, args);
+}
+
+void nx_engine_hurt_entry(engine_hit *hit) { handle_hit(hit, 0); }
+void nx_engine_apply_entry(engine_hit *hit) { handle_hit(hit, 1); }
+
+static live_ent *current(nx_game_ent handle)
+{
+    live_ent *e = handle.gen ? resolve(handle.index) : NULL;
+    return e && e->handle.gen == handle.gen ? e : NULL;
+}
+
+static int ent_order(void *ctx, const nx_game_order *o)
+{
+    float hp;
+    live_ent *e;
+    if (!active_map(ctx) || ending || !o || o->what < NX_GAME_HURT || o->what > NX_GAME_PUSH ||
+        nqueued == sizeof pending->orders / sizeof *pending->orders ||
+        !(e = current(o->ent)) || fallen(e) || !read_field(e->ptr, HP, &hp, 4) || !(hp > 0) || !isfinite(hp))
+        return 0;
+    if (o->what == NX_GAME_HURT && !(o->value[0] > 0 && o->value[0] <= 1000000))
+        return 0;
+    if (o->what == NX_GAME_PUSH)
+        for (int i = 0; i < 3; ++i)
+            if (!isfinite(o->value[i]))
+                return 0;
+    pending->orders[pending->norders++] = *o;
+    ++nqueued;
+    return 1;
+}
+
+static void order_hit(live_ent *e, float amount, uint32_t source)
+{
+    uint32_t args[3] = {0, source, UINT32_MAX};
+    if (!isfinite(amount))
+        return;
+    memcpy(args, &amount, 4);
+    requested = e->ptr;
+    method(e->ptr, VT_HURT, args);
+    requested = 0;
+}
+
+static void order_kill(live_ent *e, nx_game_ent target, float hp, nx_game_ent killer)
+{
+    float armour, gib;
+    uint32_t source = killer.gen ? killer.index : UINT32_MAX;
+    if (is_me(target.index)) {
+        method(e->ptr, VT_KILL, (const uint32_t[3]){0});
+        e = current(target);
+        if (e)
+            look(e, killer);
+        return;
+    }
+    if (!read_field(e->ptr, ARMOUR_FIELD, &armour, 4) || !isfinite(armour) || armour < 0)
+        armour = 0;
+    if (!monster(e)) {
+        order_hit(e, fmaxf(hp + armour, 101), source);
+        return;
+    }
+    look(e, (nx_game_ent){0});
+    if (e->life == 2 || !read_at(e->ptr, row[GIB_HP], &gib, 4))
+        return;
+    float burst = fmaxf(hp, hp - gib) + armour;
+    order_hit(e, e->class->burst ? burst : hp + armour, source);
+    for (int scale = 1; scale <= 256; scale *= 4) {
+        e = current(target);
+        if (!e || e->life == 2 || down(e))
+            break;
+        order_hit(e, burst * (float)scale, source);
+    }
+}
+
+static void perform(const nx_game_order *o)
+{
+    live_ent *e = current(o->ent);
+    nx_game_ent source = current(o->source) ? o->source : (nx_game_ent){0};
+    float hp;
+    if (!e || fallen(e))
+        return;
+    if (o->what == NX_GAME_HURT)
+        order_hit(e, o->value[0], source.gen ? source.index : UINT32_MAX);
+    else if (o->what == NX_GAME_KILL) {
+        if (read_field(e->ptr, HP, &hp, 4) && hp > 0 && isfinite(hp))
+            order_kill(e, o->ent, hp, source);
+    } else {
+        float speed[3];
+        uint32_t args[3];
+        for (int i = 0; i < 3; ++i)
+            speed[i] = o->value[i] / 60;
+        memcpy(args, speed, sizeof args);
+        method(e->ptr, VT_PUSH, args);
+    }
+}
+
+void nx_engine_tell(int last)
+{
+    if (!active_map(NULL) || delivering)
+        return;
+    delivering = 1;
+    ending = last;
+    if (last)
+        look_all();
+    event_batch *now = pending;
+    pending = now == batches ? batches + 1 : batches;
+    for (unsigned i = 0; i < now->ndeaths; ++i) {
+        telling = &now->deaths[i];
+        nx_luau_event ev = {.kind = NX_EV_DEATH, .ent = telling->victim.handle,
+                            .ent2 = telling->killer.handle, .by = telling->by, .depth = telling->depth};
+        emit(&ev, NULL, last != 0);
+        telling = NULL;
+    }
+    if (last)
+        pending->norders = nqueued = 0;
+    else
+        for (unsigned i = 0; i < now->norders; ++i) {
+            --nqueued;
+            doing = &now->orders[i];
+            perform(doing);
+            doing = NULL;
+        }
+    now->ndeaths = now->norders = now->overflow = 0;
+    delivering = 0;
+}
+
+static void reset_hits(void)
+{
+    for (int i = 0; i < 2; ++i)
+        batches[i].ndeaths = batches[i].norders = batches[i].overflow = 0;
+    for (running_hit *h = running; h; h = h->prev)
+        h->ptr = 0;
+    running = NULL;
+    telling = NULL;
+    doing = NULL;
+    requested = muted = nqueued = 0;
+    head_attacker = (nx_game_ent){0};
+    seeded = 0;
 }
 
 static void placement_name(uint32_t caller, uint32_t placement, char out[KIND_MAX + 1])
@@ -72,23 +557,33 @@ void nx_gamedata_spawned(uint32_t ptr, uint32_t caller, uint32_t placement)
         return;
     }
     int publish = handles_ready();
-    if ((!publish && !(beast_override && tracking_ready())) || !entry[SPAWNED] ||
-        !read_field(ptr, ID, &old_id, 4) || old_id != UINT32_MAX) {
+    int track = want_damage || want_death;
+    if (track)
+        arm(&(live_ent){.ptr = ptr});
+    int fresh = (publish || (beast_override && tracking_ready())) && entry[SPAWNED] &&
+                read_field(ptr, ID, &old_id, 4) && old_id == UINT32_MAX;
+    if (!fresh && !track) {
         ((spawn_fn)orig_spawn)(ptr);
         return;
     }
     request = observing && observing->ptr == ptr && observing->kind ? observing : NULL;
-    if (beast_override)
+    if (fresh && beast_override)
         placement_name(caller, placement, source);
     call.ptr = ptr;
+    call.adding = 1;
     call.prev = observing;
     observing = &call;
-    int no = publish && (refused(ptr) | beast_adding(ptr));
+    int no = fresh && publish && (refused(ptr) | beast_adding(ptr));
     ((spawn_fn)orig_spawn)(ptr);
     observing = call.prev;
     uint8_t *dead = no && call.ptr ? field(ptr, DEAD, 1, 1) : NULL;
     if (dead)
         *dead = 1;
+    if (!fresh) {
+        if (publish && call.ptr && (e = from_ptr(ptr)))
+            seed(e);
+        return;
+    }
     if (no || !call.ptr || !(e = from_ptr(ptr)))
         return;
     if (request) {
@@ -107,6 +602,8 @@ void nx_gamedata_spawned(uint32_t ptr, uint32_t caller, uint32_t placement)
     }
     if (!publish)
         return;
+    if (want_damage || want_death)
+        seed(e);
     if (!request || !own_call)
         beast_added(e);
     ev.kind = NX_EV_SPAWN;
@@ -135,6 +632,9 @@ static void freed(nx_regs *r)
     if (!nx_main_thread() || !entry[FREED] || !entry[ID] || r->eax <= entry[ID]->addr)
         return;
     ptr = r->eax - entry[ID]->addr;
+    for (running_hit *h = running; h; h = h->prev)
+        if (h->ptr == ptr)
+            h->ptr = 0;
     for (observation *o = observing; o; o = o->prev)
         if (o->ptr == ptr)
             o->ptr = 0;
@@ -163,8 +663,7 @@ static void pickup(nx_regs *r)
         return;
     ev.kind = NX_EV_PICKUP;
     ev.ent2 = item->handle;
-    emit(&ev, &allow, 1);
-    if (allow <= 0 || generation(NULL, ev.ent.index) != ev.ent.gen ||
+    if (emit(&ev, &allow, 1) || allow <= 0 || generation(NULL, ev.ent.index) != ev.ent.gen ||
         generation(NULL, ev.ent2.index) != ev.ent2.gen)
         r->eax = 0;
 }

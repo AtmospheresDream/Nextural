@@ -1,5 +1,6 @@
 #include "nx_engine.h"
 #include "engine_gamedata.h"
+#include "engine_platform.h"
 #include "nx_loader.h"
 #include "nx_sha256.h"
 
@@ -28,12 +29,18 @@ static pthread_t main_thread;
 static nx_ctx context;
 static unsigned heap_strings, override_calls;
 static const char *expected_source;
+static double start_health = 1;
 static int override_event, nested_add;
 enum { WALK_ITEM = 0x7200, BEAST = 0x7000, PLACEMENT = 0x7400, SECOND_BEAST = 0x7600, BIG_TYPE = 0x5100,
        SHOT_TYPE = 0x5200, SHOT = 0x7a00, SHOT_NODE = 0x7c00, BIG = 0x8000, STEP = 0x1f00 };
 
 void (*nx_ui_text_seen)(double left, double top, double wide, double tall);
-void nx_log(const char *fmt, ...) { assert(fmt && *fmt); }
+static int overflow_logs;
+void nx_log(const char *fmt, ...)
+{
+    assert(fmt && *fmt);
+    overflow_logs += strstr(fmt, "256 deaths") != NULL;
+}
 
 static const nx_addr_entry *entry_for(const char *name)
 {
@@ -58,6 +65,36 @@ void nx_read_lock(void) { ++locks; }
 void nx_read_unlock(void) { assert(locks); --locks; }
 
 static unsigned name_lookups;
+
+enum {
+    BRUTE = 0xa000, FISH = 0xa400, SPIDER = 0xa800, BLOOP = 0xac00, RANDOM = 0xb000,
+    CORPSE = 0xb400, KICK = 0xb800, BULLET = 0xbc00, OTHER = 0xc000, GUEST = 0xc400,
+    MINE = 0xc800, COPY = 0xd000, HURT = 0x1800, APPLY, PUSH, PLAYER_KILL, PLACE, LINK
+};
+static const char *const names_by_slot[] = {
+    "xBrute", "xFish", "xSpiderBomb", "xMiniBloop", "xRandEn", "xHollow", "xKickBull",
+    "xPipeBull", "xHunter", "xFemBrute", "xDeepMine"
+};
+static unsigned npatches, originals, traces, pushes;
+static float scale_hit = 1, level_fraction, entity_fraction;
+static int head_hit, remove_in_handler, free_in_hurt, nested, placing, kill_inside, check_spawn;
+static uint32_t ray_target, starts[9], nested_target;
+static nx_luau_event deaths[300], hits[300];
+static unsigned ndied, nhits;
+static nx_game_order next_order;
+static int enqueue_at, edit;
+static double edited;
+static uint32_t check_snapshot;
+static int heal_killer;
+static int ending;
+
+uint8_t *engine_direct(uint32_t ptr)
+{
+    assert(ptr >= BASE && ptr - BASE < sizeof image && (!inaccessible || ptr != inaccessible));
+    return image + (ptr - BASE);
+}
+
+int engine_image(uint32_t ptr) { return ptr >= VTABLE && ptr < 0x6000; }
 
 void *engine_memory(uint32_t addr, uint32_t len, int write)
 {
@@ -169,11 +206,16 @@ void engine_type_name(uint32_t addr, uint32_t ent, void *out)
                        : ent == PLAYER                     ? "class xFpsMove"
                                                            : "class HealthPickup";
     assert(addr == nx_addr_of("ent.type_name") && get(at(ent, "ent.type")) >= VTABLE);
+    if (ent >= BRUTE && ent <= MINE)
+        name = names_by_slot[(ent - BRUTE) / 0x400];
     nx_gstr_make(out, name, (uint32_t)strlen(name));
 }
 
 static uint32_t method_fn, method_ent, method_args[3];
+static float walking[3], linked[3];
+static uint32_t placed;
 static unsigned updates;
+static void simulate(uint32_t fn, uint32_t ptr, float amount, uint32_t source, uint32_t part);
 
 uint32_t engine_method(uint32_t fn, uint32_t ent, const uint32_t args[3])
 {
@@ -181,16 +223,64 @@ uint32_t engine_method(uint32_t fn, uint32_t ent, const uint32_t args[3])
     method_ent = ent;
     memcpy(method_args, args, sizeof method_args);
     updates += ent == SHOT && fn == STEP;
+    if (fn == PLACE) {
+        assert(!placed);
+        placed = ent;
+        memcpy(walking, args, sizeof walking);
+        put(at(ent, "ent.body"), walking, sizeof walking);
+        put(at(ent, "ent.pos"), walking, sizeof walking);
+    } else if (fn == LINK) {
+        assert(placed == ent);
+        placed = 0;
+        memcpy(linked, engine_direct(at(ent, "ent.pos")), sizeof linked);
+    } else if (fn == ENGINE_HURT || fn == ENGINE_APPLY) {
+        engine_hit h = {.ecx = ent, .amount = as_float(args[0]), .source = args[1], .part = args[2]};
+        if (fn == ENGINE_HURT)
+            nx_engine_hurt_entry(&h);
+        else
+            nx_engine_apply_entry(&h);
+    } else if (fn >= HURT && fn <= PLAYER_KILL)
+        simulate(fn, ent, as_float(args[0]), args[1], args[2]);
     return 77;
 }
 
 uint32_t nx_engine_used(uint32_t ptr, uint32_t who);
 static uint32_t patched;
 
-int engine_patch_use(uint32_t slot)
+int engine_patch(uint32_t slot, uint32_t fn)
 {
     patched = slot;
+    if (fn != ENGINE_USE) {
+        assert(engine_image(slot));
+        word(slot, fn);
+        ++npatches;
+    }
     return 1;
+}
+
+float engine_level(uint32_t fn, uint32_t level, const float *a, const float *b)
+{
+    assert(fn == nx_addr_of("world.trace_level") && level == nx_addr_of("world.level"));
+    assert(a[0] == 10 && b[0] == 110);
+    word(level + 0x74, level_fraction != 999);
+    return level_fraction;
+}
+
+uint32_t engine_trace(uint32_t fn, engine_ray ray)
+{
+    assert(fn == nx_addr_of("world.trace_entity") && ray.a[0] == 10 && ray.b[0] == 110);
+    assert(ray.radius == 1 && !ray.owner && !ray.team && ray.mask == 0x11);
+    for (int i = 0; i < 15; ++i)
+        assert(ray.result[i] == (i == 0 ? 999 : i == 3 || i == 6 ? 1 : 0));
+    ++traces;
+    memset(engine_direct(at(BRUTE, "mover.contact")), 11, 0x30);
+    for (int i = 0; i < 9 && starts[i]; ++i)
+        if (get(at(starts[i], "ent.flags")) & ray.mask) {
+            ray.result[0] = i ? -1 : 0;
+            return starts[i];
+        }
+    ray.result[0] = entity_fraction;
+    return ray_target && get(at(ray_target, "ent.id")) != ray.ignore ? ray_target : 0;
 }
 
 static nx_used used;
@@ -258,6 +348,10 @@ static void add_orig(uint32_t ptr)
     ids[next_id++] = ptr;
     word(ARRAY + 4 * nslots++, ptr);
     word(nx_addr_of("ent.list") + 4, ARRAY + 4 * nslots);
+    if (check_spawn)
+        assert(get(at(get(ptr), "vt.hurt")) == ENGINE_HURT);
+    if (placing)
+        nx_engine_hurt_entry(&(engine_hit){.ecx = ptr, .amount = 100, .source = 4});
     if (ptr == BEAST && nested_add) {
         nested_add = 0;
         const char *outer = expected_source;
@@ -313,6 +407,8 @@ static uint32_t orig_head(uint32_t ptr, int32_t bone, float damage)
 {
     assert(ptr && bone >= 0 && damage > 0);
     ++nbones;
+    if (head_hit)
+        nx_engine_hurt_entry(&(engine_hit){.ecx = ptr, .amount = damage, .ret = 0x9130, .source = UINT32_MAX});
     return 0;
 }
 static uint32_t orig_killed(uint32_t ptr)
@@ -415,7 +511,7 @@ int nx_game_call(const char *name, const uint32_t *args, unsigned n, uint64_t *r
     return 0;
 }
 
-static void on_event(void *user, const nx_luau_event *ev, double *allow)
+static int on_event(void *user, const nx_luau_event *ev, double *allow)
 {
     assert(user == &context && nx_main_thread());
     ++ev_count[ev->kind];
@@ -433,6 +529,48 @@ static void on_event(void *user, const nx_luau_event *ev, double *allow)
         assert(api.ent_gen(NULL, ev->ent.index) == ev->ent.gen);
     if (ev->ent2.gen)
         assert(api.ent_gen(NULL, ev->ent2.index) == ev->ent2.gen);
+    if (ev->kind == NX_EV_DAMAGE) {
+        assert(allow && *allow == ev->num && !api.trigger(NULL, "8"));
+        if (nhits < 300)
+            hits[nhits++] = *ev;
+        if (edit)
+            *allow = edited;
+        if (remove_in_handler) {
+            uint32_t ptr = ids[ev->ent.index];
+            retire(ptr);
+            inaccessible = ptr;
+        }
+    }
+    if (ev->kind == NX_EV_DEATH) {
+        double hp;
+        float v[3];
+        assert(!allow && !api.ent_alive(NULL, ev->ent.index));
+        assert(api.ent_hp(NULL, ev->ent.index, &hp) && hp == 0);
+        assert(api.ent_kind(NULL, ev->ent.index) && api.ent_pos(NULL, ev->ent.index, v));
+        if (ending)
+            assert(!api.trigger(NULL, "8"));
+        if (ev->ent.index == check_snapshot) {
+            assert(v[1] == 77 && !strcmp(api.ent_kind(NULL, ev->ent.index), "xFish"));
+            assert(api.ent_ori(NULL, ev->ent.index, v) && fabsf(v[0] - 90) < 0.01f);
+            assert(api.ent_hp(NULL, ev->ent2.index, &hp) && hp == 63);
+            assert(api.ent_alive(NULL, ev->ent2.index) && api.ent_pos(NULL, ev->ent2.index, v) && v[2] == 42);
+            assert(!api.ent_set_hp(NULL, ev->ent.index, 7));
+        }
+        if (heal_killer)
+            assert(api.ent_hp(NULL, ev->ent2.index, &hp) && api.ent_set_hp(NULL, ev->ent2.index, hp + 1));
+        assert(ndied < 300);
+        deaths[ndied++] = *ev;
+        if (nested_target) {
+            uint32_t ptr = nested_target;
+            nested_target = 0;
+            nx_engine_hurt_entry(&(engine_hit){.ecx = ptr, .amount = 100, .source = 4});
+        }
+    }
+    if (enqueue_at && (int)ev->kind == enqueue_at) {
+        enqueue_at = 0;
+        assert(api.ent_order(NULL, &next_order));
+    }
+    return cancel;
 }
 
 static void node(uint32_t addr, const char *kind, uint32_t left, uint32_t right, uint32_t ctor)
@@ -474,6 +612,38 @@ static void setup(void)
     nx_engine_frame(NULL, 1);
 }
 
+double nx_gamedata_ratio(const char *name)
+{
+    return !strcmp(name, "player.start_health") ? start_health : 1;
+}
+
+static void walking_position(uint32_t ptr, float offset)
+{
+    uint32_t id = get(at(ptr, "ent.id")), table = get(at(ptr, "ent.type"));
+    uint32_t place = at(table, "vt.place"), link = at(table, "vt.link");
+    uint32_t old_place = get(place), old_link = get(link);
+    float v[3], to[3] = {-90, 4, 100}, expected[3] = {-20, 4, 5};
+    word(place, PLACE);
+    word(link, LINK);
+    memset(linked, 0, sizeof linked);
+    memset(walking, 0, sizeof walking);
+    walking[1] = offset;
+    number(at(ptr, "ent.body") + 4, offset);
+    assert(api.ent_set_pos(NULL, id, to) && api.ent_pos(NULL, id, v));
+    assert(!memcmp(v, expected, sizeof v));
+    float next[3] = {walking[0], walking[1] - offset, walking[2]};
+    put(at(ptr, "ent.pos"), next, sizeof next);
+    assert(api.ent_pos(NULL, id, v) && !memcmp(v, expected, sizeof v));
+    assert(!memcmp(linked, expected, sizeof linked));
+    assert(api.ent_set_pos(NULL, id, v) && walking[1] == expected[1] + offset);
+    word(link, 0);
+    assert(!api.ent_set_pos(NULL, id, (float[3]){0}) && !placed);
+    assert(api.ent_pos(NULL, id, v) && !memcmp(v, expected, sizeof v));
+    word(place, old_place);
+    word(link, old_link);
+    method_fn = 0;
+}
+
 static void handles(void)
 {
     nx_game_ent old, now, found[8];
@@ -485,6 +655,11 @@ static void handles(void)
     assert(api.ent_hp(NULL, 4, &hp) && hp == 80);
     assert(api.ent_set_hp(NULL, 4, 101) && api.ent_hp(NULL, 4, &hp) && hp == 101);
     assert(api.ent_set_hp(NULL, 4, 900) && api.ent_hp(NULL, 4, &hp) && hp == 200);
+    start_health = 2.5;
+    assert(api.ent_set_hp(NULL, 4, 900) && api.ent_hp(NULL, 4, &hp) && hp == 500);
+    start_health = 0.5;
+    assert(api.ent_set_hp(NULL, 4, 900) && api.ent_hp(NULL, 4, &hp) && hp == 200);
+    start_health = 1;
     assert(!api.ent_set_hp(NULL, 4, 0) && !api.ent_set_hp(NULL, 4, NAN));
     number(at(PLAYER, "ent.hp_max"), 0);
     assert(!api.ent_hp(NULL, 4, &hp) && !api.ent_set_hp(NULL, 4, 10));
@@ -494,11 +669,7 @@ static void handles(void)
     assert(!api.ent_alive(NULL, 4) && api.ent_gen(NULL, 4));
     number(at(PLAYER, "ent.hp"), 100);
     assert(api.ent_alive(NULL, 4));
-    assert(!api.ent_set_pos(NULL, 4, p));
-    word(at(VTABLE, "vt.place"), 0x1600);
-    assert(api.ent_set_pos(NULL, 4, p) && method_fn == 0x1600 && method_ent == PLAYER);
-    assert(as_float(method_args[0]) == -20 && as_float(method_args[1]) == 4 && as_float(method_args[2]) == 5);
-    word(at(VTABLE, "vt.place"), 0);
+    walking_position(PLAYER, 64);
     readonly = PLAYER;
     assert(!api.ent_set_pos(NULL, 4, p) && !api.ent_set_hp(NULL, 4, 1));
     readonly = 0;
@@ -568,11 +739,7 @@ static void spawning(void)
     assert(api.find(NULL, "beast_brute", found, 3) == 1 && api.find(NULL, "xBrute", found, 3) == 1);
     name_lookups = 0;
     assert(api.find(NULL, "beast_brute", found, 3) == 1 && !name_lookups);
-    word(at(VTABLE + 8, "vt.place"), 0x1600);
-    assert(api.ent_set_pos(NULL, last.ent.index, p) && method_fn == 0x1600 && method_ent == BEAST);
     assert(api.ent_set_hp(NULL, last.ent.index, 900) && api.ent_hp(NULL, last.ent.index, &hp) && hp == 100);
-    word(at(VTABLE + 8, "vt.place"), 0);
-    method_fn = 0;
     unsigned calls = by_id_calls;
     assert(!api.find(NULL, "item_healthkit", found, 3) && !api.find(NULL, "xWasp", found, 3) && by_id_calls == calls);
     number(at(BEAST, "ent.hp"), 0);
@@ -664,6 +831,8 @@ static void actors(void)
     assert(as_float(get(at(ITEM, "ent.frame"))) == 12);
     assert(nx_engine_actor(item, &a) && a.hp == 33 && a.target == 4 && a.asleep && a.pos[0] != 7);
     assert(*(uint8_t *)engine_memory(at(ITEM, "ent.monster"), 1, 0) == 1);
+    assert(api.ent_set_pos(NULL, item.index, (float[3]){2, 3, 4}) && api.ent_pos(NULL, item.index, look));
+    assert(look[0] == 2 && look[1] == 3 && look[2] == 4 && !method_fn);
     assert(!nx_engine_actor_set(&a, NX_ACTOR_KILL) && !method_fn);
     word(VTABLE + 8, 0x1500);
     word(VTABLE + 12, 0x1600);
@@ -743,7 +912,7 @@ static void world_ui(void)
     char given[64];
     const char *name;
     nx_game_ent gift = {0, 0};
-    assert(!api.raycast && !api.set_next_map);
+    assert(api.raycast && !api.set_next_map);
     assert(!api.player_give(NULL, "gun_railgun", &gift));
     assert(!api.player_give(NULL, "item_nightvision", &gift));
     word(nx_addr_of("type.names") + 4, 3);
@@ -758,7 +927,7 @@ static void world_ui(void)
     number(at(PLAYER, "ent.hp"), 0);
     assert(!api.player_give(NULL, "gun_pistol", &gift) && ncreated == n + 1);
     number(at(PLAYER, "ent.hp"), 80);
-    assert(api.missing_events == (1u << NX_EV_DAMAGE | 1u << NX_EV_DEATH | 1u << NX_EV_INPUT));
+    assert(!(api.missing_events & (1u << NX_EV_DAMAGE | 1u << NX_EV_DEATH)));
     assert(!api.trigger(NULL, "door") && !api.trigger(NULL, "2147483648") && !api.trigger(NULL, "0"));
     assert(api.trigger(NULL, "-7") && ntriggers == 1 && (int32_t)trigger_args[0] == -7 && trigger_args[1] == 4);
     word(nx_addr_of("game.skill"), 2);
@@ -965,6 +1134,7 @@ static void beasts(void)
     assert(!nx_engine_is_beast("xWalkItem") && !nx_engine_is_beast("xConveyor"));
     assert(nx_engine_beasts(all, 4) == 1 && all[0].gen == born.gen);
     assert(nx_engine_look(born, &look, 0) && look.hp_max == 100 && look.scale == 1);
+    walking_position(BIG, 48);
 
     assert(nx_engine_pose(born, &p) && p.hp == 80 && !p.asleep && !p.head_gone);
     before = ncreated;
@@ -1109,6 +1279,594 @@ static void corrupt_and_missing(void)
     assert(!api.find(NULL, "*", &e, 1) && !api.player_get(NULL, &e));
 }
 
+static void shoot(uint32_t ptr, float amount, uint32_t source)
+{
+    assert(get(at(get(ptr), "vt.hurt")) == ENGINE_HURT);
+    engine_hit h = {.ecx = ptr, .ret = 0x9100, .amount = amount, .source = source, .part = 3};
+    nx_engine_hurt_entry(&h);
+}
+
+static void simulate(uint32_t fn, uint32_t ptr, float amount, uint32_t source, uint32_t part)
+{
+    if (fn == PUSH) {
+        ++pushes;
+        return;
+    }
+    if (fn == PLAYER_KILL) {
+        assert(ptr == PLAYER);
+        word(at(ptr, "player.dead"), 1);
+        return;
+    }
+    ++originals;
+    struck_by = amount;
+    struck_who = (int32_t)source;
+    struck_part = (int32_t)part;
+    if (free_in_hurt) {
+        retire(ptr);
+        inaccessible = ptr;
+        return;
+    }
+    if (nested) {
+        nested = 0;
+        nx_engine_hurt_entry(&(engine_hit){.ecx = OTHER, .amount = 90, .ret = 0x9120,
+                                           .source = get(at(GUEST, "ent.id"))});
+    }
+    if (kill_inside && ptr == OTHER) {
+        ((kill_fn_t)binding("beast.kill")->handler)(ptr);
+        return;
+    }
+    if (!isfinite(amount) || amount <= 0)
+        return;
+    float hp = as_float(get(at(ptr, "ent.hp"))) - amount * scale_hit;
+    number(at(ptr, "ent.hp"), hp);
+    if (hp <= 0) {
+        if (ptr == FISH)
+            word(at(ptr, "ent.dead"), 1);
+        else if (ptr == PLAYER)
+            word(at(ptr, "player.dead"), 1);
+        else
+            word(at(ptr, "ent.state"), UINT32_MAX);
+    }
+}
+
+static void new_table(uint32_t ptr)
+{
+    uint32_t table = ptr == PLAYER ? 0x5300 : 0x5400 + (ptr - BRUTE) / 16;
+    blank(ptr);
+    word(ptr, table);
+    word(table - 4, table + 0x1000);
+    word(at(table, "vt.hurt"), HURT);
+    word(at(table, "vt.apply"), APPLY);
+    word(at(table, "vt.kill"), ptr == PLAYER ? PLAYER_KILL : ptr == KICK || ptr == BULLET ? 0 : nx_addr_of("beast.kill"));
+    word(at(table, "vt.push"), PUSH);
+    word(at(table, "vt.shape"), ptr == BRUTE ? nx_addr_of("mover.shape") : 0);
+    word(at(table, "vt.update"), STEP);
+    number(at(ptr, "ent.gib_hp"), -20);
+}
+
+static nx_game_ent token(uint32_t ptr)
+{
+    uint32_t id = get(at(ptr, "ent.id"));
+    nx_game_ent e = {id, api.ent_gen(NULL, id)};
+    assert(e.gen);
+    return e;
+}
+
+static nx_game_ent join(uint32_t ptr)
+{
+    new_table(ptr);
+    add(ptr);
+    return token(ptr);
+}
+
+static void rise(uint32_t ptr)
+{
+    number(at(ptr, "ent.hp"), 80);
+    word(at(ptr, "ent.state"), 0);
+    word(at(ptr, "player.dead"), 0);
+    nx_engine_frame(NULL, 1);
+}
+
+static void hit_setup(void)
+{
+    memset(verified, 1, sizeof verified);
+    memset(ids, 0, sizeof ids);
+    nslots = 0;
+    next_id = 4;
+    assert(nx_engine_init(&context));
+    nx_engine_fill_api(&api);
+    assert(api.want && api.ent_vel && api.ent_awake && api.ent_order && api.player_view && api.raycast);
+    new_table(PLAYER);
+    new_table(BRUTE);
+    add(PLAYER);
+    add(BRUTE);
+    assert(!npatches);
+    api.want(NULL, NX_EV_DEATH);
+    assert(!npatches);
+    nx_engine_frame(NULL, 1);
+    assert(npatches == 4 && get(at(get(PLAYER), "vt.apply")) == ENGINE_APPLY);
+    shoot(BRUTE, 1, 4);
+    assert(!nhits && originals == 1);
+    nx_engine_shutdown(NULL);
+    shoot(BRUTE, 1, 4);
+    assert(!nhits && originals == 2);
+    assert(nx_engine_init(&context));
+    nx_engine_fill_api(&api);
+    nx_engine_set_sink(on_event, &context);
+    nx_engine_frame(NULL, 1);
+    join(KICK);
+    assert(npatches == 4 && get(at(get(KICK), "vt.hurt")) == HURT);
+    api.want(NULL, NX_EV_DAMAGE);
+    api.want(NULL, NX_EV_DEATH);
+    assert(npatches == 6);
+    check_spawn = 1;
+    join(BULLET);
+    assert(npatches == 8);
+    join(GUEST);
+    join(OTHER);
+    check_spawn = 0;
+    rise(BRUTE);
+    uint32_t table = get(BRUTE);
+    memcpy(engine_direct(COPY - 4), engine_direct(table - 4), 0x38);
+    word(BRUTE, COPY);
+    add(BRUTE);
+    shoot(BRUTE, -1, 4);
+    assert(originals == 3 && nhits == 1 && struck_by == -1);
+    word(at(COPY, "vt.hurt"), HURT);
+    add(BRUTE);
+    assert(get(at(COPY, "vt.hurt")) == HURT);
+    word(BRUTE, table);
+}
+
+static void *worker_hit(void *arg)
+{
+    nx_engine_hurt_entry(arg);
+    return NULL;
+}
+
+static void hit_events(void)
+{
+    pthread_t t;
+    engine_hit other_thread = {.ecx = BRUTE, .amount = -17, .source = 4, .part = 7};
+    unsigned sent = nhits;
+    unsigned before = originals;
+    assert(!pthread_create(&t, NULL, worker_hit, &other_thread) && !pthread_join(t, NULL));
+    assert(originals == ++before && nhits == sent && struck_by == -17 && struck_part == 7);
+    uint32_t locator = get(get(BRUTE) - 4);
+    word(get(BRUTE) - 4, 0);
+    shoot(BRUTE, -1, 4);
+    assert(originals == ++before && nhits == sent);
+    word(get(BRUTE) - 4, locator);
+    shoot(BRUTE, -2.125f, 4);
+    assert(originals == ++before && struck_by == -2.125f && struck_who == 4 && struck_part == 3);
+    assert(!strcmp(last.str, "shot") && last.num == -2.125 && last.ent2.index == 4);
+    edit = 1;
+    edited = 6.25;
+    shoot(BRUTE, 3, 4);
+    assert(originals == ++before && struck_by == 6.25f);
+    edited = 0;
+    shoot(BRUTE, 3, 4);
+    assert(originals == ++before && struck_by == 0);
+    edited = NAN;
+    shoot(BRUTE, 3, 4);
+    assert(originals == ++before && struck_by == 3);
+    edit = 0;
+    cancel = 1;
+    shoot(BRUTE, 7, 4);
+    assert(originals == before);
+    cancel = 0;
+    unsigned count = nhits;
+    shoot(BRUTE, NAN, 4);
+    assert(nhits == count && originals == ++before && isnan(struck_by));
+    engine_hit h = {.ecx = BRUTE, .edi = KICK, .ret = 0x9110, .source = 4};
+    word(at(KICK, "ent.kind"), 15000);
+    word(at(BULLET, "ent.kind"), 15000);
+    nx_engine_hurt_entry(&h);
+    assert(!strcmp(last.str, "kick") && last.ent2.index == 4);
+    h.edi = BULLET;
+    nx_engine_hurt_entry(&h);
+    assert(!strcmp(last.str, "shot") && last.ent2.index == 4);
+    extern uint32_t bone_shot;
+    bone_shot = BULLET;
+    word(at(BULLET, "ent.owner"), 4);
+    head_hit = 1;
+    ((uint32_t (*)(uint32_t, int32_t, float))binding("beast.hurt_bone")->handler)(BRUTE, 3, 1);
+    assert(!strcmp(last.str, "head") && last.ent2.index == 4);
+    bone_shot = head_hit = 0;
+    h.ebp = h.edi = h.esi = h.ebx = GUEST;
+    for (h.ret = 0x9140; h.ret <= 0x9143; ++h.ret) {
+        nx_engine_hurt_entry(&h);
+        assert(!strcmp(last.str, "melee") && last.ent2.gen == token(GUEST).gen);
+    }
+    h.ret = 0x9140;
+    h.ebp = h.source = UINT32_MAX;
+    nx_engine_hurt_entry(&h);
+    assert(!last.ent2.gen);
+    h.source = 4;
+    h.ret = 0x9999;
+    nx_engine_hurt_entry(&h);
+    assert(!strcmp(last.str, "other") && last.ent2.index == 4);
+    count = nhits;
+    before = originals;
+    nx_engine_apply_entry(&h);
+    assert(nhits == count && originals == before + 1);
+    h.ret = 0x9150;
+    nx_engine_apply_entry(&h);
+    assert(!strcmp(last.str, "crush") && !last.ent2.gen);
+    h.ret = 0x9160;
+    nx_engine_apply_entry(&h);
+    assert(!strcmp(last.str, "drowning") && !last.ent2.gen);
+    float amount = 9;
+    edit = 1;
+    edited = 0;
+    assert(nx_engine_damage(token(GUEST), 4, 0x9120, &amount) && amount == 0 && !strcmp(last.str, "blast"));
+    edit = 0;
+    cancel = 1;
+    assert(!nx_engine_damage(token(GUEST), 4, 0, &amount));
+    cancel = 0;
+    remove_in_handler = 1;
+    before = originals;
+    shoot(KICK, 1, 4);
+    assert(originals == before && !forbidden_reads);
+    inaccessible = remove_in_handler = 0;
+    free_in_hurt = 1;
+    shoot(BULLET, 1, 4);
+    assert(originals == before + 1 && !forbidden_reads);
+    inaccessible = free_in_hurt = 0;
+}
+
+static void lives(void)
+{
+    nx_game_ent from = token(GUEST), brute = token(BRUTE), other = token(OTHER);
+    kill_inside = nested = 1;
+    shoot(BRUTE, 90, 4);
+    kill_inside = 0;
+    assert(!ndied);
+    nx_engine_tell(0);
+    assert(ndied == 2 && deaths[0].ent.gen == other.gen && deaths[0].ent2.gen == from.gen);
+    assert(deaths[1].ent.gen == brute.gen && deaths[1].ent2.index == 4);
+    retire(OTHER);
+    shoot(BRUTE, 90, 4);
+    nx_engine_frame(NULL, 1);
+    nx_engine_tell(0);
+    assert(ndied == 2);
+    rise(BRUTE);
+    shoot(BRUTE, 90, 4);
+    nx_engine_tell(0);
+    assert(ndied == 3);
+    nx_game_ent fish = join(FISH);
+    number(at(FISH, "ent.pos") + 4, 77);
+    number(at(FISH, "ent.ori"), 1.5707963f);
+    number(at(GUEST, "ent.pos") + 8, 42);
+    number(at(GUEST, "ent.hp"), 63);
+    shoot(FISH, 100, from.index);
+    retire(FISH);
+    retire(GUEST);
+    next_id = fish.index;
+    nx_game_ent replacement = join(BULLET);
+    check_snapshot = fish.index;
+    nx_engine_tell(0);
+    check_snapshot = 0;
+    assert(ndied == 4 && last.ent.gen == fish.gen && last.ent2.gen == from.gen);
+    assert(replacement.gen != fish.gen && api.ent_gen(NULL, fish.index) == replacement.gen);
+    assert(as_float(get(at(BULLET, "ent.hp"))) == 80 && !api.ent_gen(NULL, from.index));
+    retire(BULLET);
+    nx_game_ent spider = join(SPIDER);
+    word(at(SPIDER, "ent.state"), (uint32_t)-3);
+    shoot(SPIDER, 1, 4);
+    nx_engine_frame(NULL, 1);
+    nx_engine_tell(0);
+    assert(ndied == 4);
+    ((kill_fn_t)binding("beast.kill")->handler)(SPIDER);
+    nx_engine_tell(0);
+    assert(ndied == 5 && last.ent.gen == spider.gen && !last.ent2.gen);
+    nx_game_ent bloop = join(BLOOP);
+    join(RANDOM);
+    word(at(RANDOM, "ent.state"), UINT32_MAX);
+    word(at(BLOOP, "ent.state"), UINT32_MAX);
+    nx_engine_frame(NULL, 1);
+    nx_engine_tell(0);
+    assert(ndied == 6 && last.ent.gen == bloop.gen && !last.ent2.gen);
+    rise(BLOOP);
+    word(at(BLOOP, "ent.state"), UINT32_MAX);
+    shoot(BLOOP, 4, 4);
+    nx_engine_tell(0);
+    assert(ndied == 7 && !last.ent2.gen);
+    assert(as_float(get(at(BLOOP, "ent.hp"))) > 0 && !api.ent_alive(NULL, bloop.index));
+    assert(!api.ent_order(NULL, &(nx_game_order){.what = NX_GAME_PUSH, .ent = bloop, .value = {60}}));
+    unsigned count = nhits;
+    placing = 1;
+    join(CORPSE);
+    placing = 0;
+    nx_engine_frame(NULL, 1);
+    nx_engine_tell(0);
+    assert(ndied == 7 && nhits == count);
+    shoot(PLAYER, 90, brute.index);
+    nx_engine_tell(0);
+    assert(ndied == 8 && last.ent.index == 4 && last.ent2.gen == brute.gen);
+    rise(PLAYER);
+    word(at(PLAYER, "player.dead"), 1);
+    nx_engine_frame(NULL, 1);
+    nx_engine_tell(0);
+    assert(ndied == 9 && last.ent.index == 4 && !last.ent2.gen);
+    rise(PLAYER);
+    rise(BRUTE);
+    nx_game_ent gone = join(OTHER);
+    shoot(BRUTE, 90, gone.index);
+    ids[gone.index] = 0;
+    nx_engine_tell(0);
+    assert(ndied == 10 && last.ent2.gen == gone.gen);
+    retire(OTHER);
+    rise(BRUTE);
+}
+
+static void guest_events(void)
+{
+    nx_game_ent guest = join(GUEST), brute = token(BRUTE);
+    word(at(BRUTE, "ent.head_bone"), 3);
+    head_hit = 1;
+    cancel = 1;
+    unsigned bones = nbones, count = nhits, before = ndied, struck = originals;
+    assert(nx_engine_beast_hurt(brute, 50, guest.index, 3));
+    assert(nbones == bones + 1 && nhits == count + 2 && last.ent2.gen == guest.gen && originals == struck);
+    cancel = 0;
+    edit = 1;
+    edited = 42;
+    assert(nx_engine_beast_hurt(brute, 5, guest.index, 3));
+    edit = head_hit = 0;
+    assert(nhits == count + 4 && nbones == bones + 2 && struck_by == 42);
+    assert(!strcmp(hits[count + 2].str, "head") && hits[count + 2].ent2.gen == guest.gen);
+    assert(!strcmp(last.str, "other") && last.ent2.gen == guest.gen && last.num == 5);
+    nx_engine_tell(0);
+    assert(ndied == before + 1 && last.ent2.gen == guest.gen);
+    rise(BRUTE);
+    count = nhits;
+    assert(nx_engine_hold(brute, 0));
+    assert(nx_engine_beast_bleed(brute, 200, 4, 0));
+    nx_engine_frame(NULL, 1);
+    assert(nx_engine_beast_end(brute, NX_BEAST_FALL, guest.index));
+    assert(nx_engine_beast_end(brute, NX_BEAST_FALL, guest.index));
+    nx_engine_tell(0);
+    assert(ndied == before + 2 && last.ent2.gen == guest.gen && nhits == count);
+    rise(BRUTE);
+    assert(nx_engine_beast_lay(brute));
+    nx_engine_frame(NULL, 1);
+    nx_engine_tell(0);
+    assert(ndied == before + 2 && nhits == count);
+    rise(BRUTE);
+    nx_game_ent mine = join(MINE);
+    assert(nx_engine_beast_end(mine, NX_BEAST_LOST, guest.index));
+    nx_engine_tell(0);
+    assert(ndied == before + 2 && nhits == count);
+    retire(MINE);
+}
+
+static void orders(void)
+{
+    nx_game_ent brute = token(BRUTE), player = token(PLAYER), guest = token(GUEST);
+    nx_game_order o = {.what = NX_GAME_HURT, .by = 13, .depth = 2, .ent = brute, .source = player};
+    unsigned before = originals, count = nhits, dead = ndied;
+    assert(!api.ent_order(NULL, &o));
+    o.value[0] = NAN;
+    assert(!api.ent_order(NULL, &o));
+    o.value[0] = 1000001;
+    assert(!api.ent_order(NULL, &o));
+    o.value[0] = 2;
+    assert(api.ent_order(NULL, &o));
+    next_order = (nx_game_order){.what = NX_GAME_PUSH, .ent = brute, .value = {120, -60, 30}};
+    enqueue_at = NX_EV_DAMAGE;
+    o.value[0] = 70;
+    nx_engine_tell(0);
+    assert(originals == before + 1 && struck_who == 4 && struck_part == -1 && struck_by == 2 && !pushes);
+    assert(nhits == count + 1 && last.by == 13 && last.depth == 2 && !strcmp(last.str, "script"));
+    nx_engine_tell(0);
+    assert(pushes == 1 && method_fn == PUSH && as_float(method_args[0]) == 2 &&
+           as_float(method_args[1]) == -1 && as_float(method_args[2]) == 0.5f);
+    o.source = join(OTHER);
+    assert(api.ent_order(NULL, &o));
+    retire(OTHER);
+    nx_engine_tell(0);
+    assert(struck_who == -1 && !last.ent2.gen);
+    rise(BRUTE);
+    o.source = player;
+    o.what = NX_GAME_KILL;
+    assert(api.ent_order(NULL, &o));
+    before = originals;
+    count = nhits;
+    scale_hit = 0.2f;
+    nx_engine_tell(0);
+    scale_hit = 1;
+    assert(originals == before + 3 && nhits == count && ndied == dead);
+    next_order.ent = player;
+    enqueue_at = NX_EV_DEATH;
+    nested_target = GUEST;
+    nx_engine_tell(0);
+    assert(ndied == dead + 1 && deaths[dead].by == 13 && deaths[dead].depth == 2 && pushes == 1);
+    assert(deaths[dead].ent.gen == brute.gen && deaths[dead].ent2.gen == player.gen);
+    nx_engine_tell(0);
+    assert(ndied == dead + 2 && last.ent.gen == guest.gen && last.ent2.gen == player.gen && pushes == 2);
+    rise(BRUTE);
+    rise(GUEST);
+    o.ent = join(OTHER);
+    o.what = NX_GAME_HURT;
+    o.value[0] = 100;
+    assert(api.ent_order(NULL, &o));
+    retire(OTHER);
+    next_id = o.ent.index;
+    nx_game_ent other = join(OTHER);
+    assert(other.gen != o.ent.gen && !api.ent_order(NULL, &o));
+    before = originals;
+    nx_engine_tell(0);
+    assert(originals == before);
+    o.ent = brute;
+    assert(api.ent_order(NULL, &o));
+    nested = 1;
+    count = nhits;
+    nx_engine_tell(0);
+    assert(nhits == count + 2 && !strcmp(hits[count].str, "script") && !strcmp(last.str, "blast"));
+    assert(last.by == 13 && last.depth == 2 && last.ent2.gen == guest.gen);
+    nx_engine_tell(0);
+    assert(ndied == dead + 4 && deaths[dead + 2].ent2.gen == guest.gen && last.ent2.gen == player.gen);
+    rise(BRUTE);
+    o.ent = join(MINE);
+    o.what = NX_GAME_KILL;
+    assert(api.ent_order(NULL, &o));
+    nx_engine_tell(0);
+    assert(struck_by == 100);
+    nx_engine_tell(0);
+    assert(last.ent.gen == o.ent.gen);
+    o.ent = player;
+    o.source = brute;
+    assert(api.ent_order(NULL, &o));
+    nx_engine_tell(0);
+    nx_engine_tell(0);
+    assert(last.ent.gen == player.gen && last.ent2.gen == brute.gen && last.by == 13 && last.depth == 2);
+    rise(PLAYER);
+    for (int i = 0; i < 512; ++i)
+        assert(api.ent_order(NULL, &next_order));
+    assert(!api.ent_order(NULL, &next_order));
+    word(at(BRUTE, "ent.state"), UINT32_MAX);
+    before = pushes;
+    ending = 1;
+    nx_engine_tell(1);
+    ending = 0;
+    assert(!api.ent_order(NULL, &next_order));
+    nx_engine_frame(NULL, 1);
+    assert(api.ent_order(NULL, &next_order));
+    nx_engine_tell(0);
+    assert(last.ent.gen == brute.gen && last.kind == NX_EV_DEATH && before + 1 == pushes);
+    rise(BRUTE);
+    rise(OTHER);
+    number(at(PLAYER, "ent.hp"), 20);
+    shoot(BRUTE, 90, player.index);
+    shoot(OTHER, 90, player.index);
+    heal_killer = 1;
+    nx_engine_tell(0);
+    heal_killer = 0;
+    assert(ndied >= 2 && as_float(get(at(PLAYER, "ent.hp"))) == 22);
+    rise(PLAYER);
+    rise(BRUTE);
+}
+
+static void reads_and_rays(void)
+{
+    nx_game_ent brute = token(BRUTE), player = token(PLAYER), ent;
+    float v[3], eye[3], a[] = {10, 0, -20}, b[] = {110, 4, 20};
+    int up;
+    number(at(BRUTE, "ent.speed") + 8, -0.25f);
+    assert(api.ent_vel(NULL, brute.index, v) && v[2] == -15);
+    number(at(BRUTE, "ent.speed"), INFINITY);
+    assert(!api.ent_vel(NULL, brute.index, v));
+    assert(!api.ent_awake(NULL, player.index, &up));
+    assert(api.ent_awake(NULL, brute.index, &up) && up);
+    number(at(BRUTE, "ent.speed"), 1);
+    assert(api.ent_vel(NULL, brute.index, v) && v[0] == 60);
+    assert(nx_engine_hold(brute, 0));
+    assert(!api.ent_vel(NULL, brute.index, v));
+    assert(api.ent_awake(NULL, brute.index, &up) && up);
+    word(at(BRUTE, "ent.state"), 3500);
+    assert(api.ent_awake(NULL, brute.index, &up) && !up);
+    assert(nx_engine_let_go(brute, 1));
+    word(at(BRUTE, "ent.state"), 0);
+    assert(api.ent_awake(NULL, brute.index, &up) && !up);
+    put(nx_addr_of("view.place"), a, 12);
+    number(nx_addr_of("view.rotation") + 12, 1);
+    word(nx_addr_of("view.follow"), UINT32_MAX);
+    assert(api.player_view(NULL, eye, v) && !memcmp(eye, a, 12) && v[2] == -1);
+    word(nx_addr_of("view.follow"), brute.index);
+    assert(!api.player_view(NULL, eye, v));
+    word(nx_addr_of("view.follow"), player.index);
+    number(nx_addr_of("view.rotation") + 4, 0.70710678f);
+    assert(!api.player_view(NULL, eye, v));
+    number(nx_addr_of("view.rotation") + 12, 0.70710678f);
+    assert(api.player_view(NULL, eye, v) && fabsf(v[0] + 1) < 0.001f);
+    uint8_t saved[0x30];
+    memset(saved, 0xaa, sizeof saved);
+    put(at(BRUTE, "mover.contact"), saved, sizeof saved);
+    ray_target = BRUTE;
+    entity_fraction = 0.5f;
+    level_fraction = 0.25f;
+    assert(api.raycast(NULL, a, b, 0, v, &ent) && !ent.gen && v[0] == 35 && v[1] == 1 && v[2] == -10);
+    level_fraction = 0.5f;
+    assert(api.raycast(NULL, a, b, 0, v, &ent) && !ent.gen && v[0] == 60);
+    level_fraction = 0.75f;
+    assert(api.raycast(NULL, a, b, 0, v, &ent) && ent.gen == brute.gen && v[0] == 60);
+    assert(api.raycast(NULL, a, b, brute.index, v, &ent) && !ent.gen && v[0] == 85);
+    level_fraction = 999;
+    starts[0] = PLAYER;
+    starts[1] = GUEST;
+    word(at(PLAYER, "ent.flags"), 0x1001);
+    word(at(GUEST, "ent.flags"), 0x211);
+    traces = 0;
+    assert(api.raycast(NULL, a, b, 0, v, &ent) && ent.gen == brute.gen && traces == 3);
+    assert(!api.raycast(NULL, a, b, brute.index, v, &ent) && traces == 6);
+    assert(get(at(PLAYER, "ent.flags")) == 0x1001 && get(at(GUEST, "ent.flags")) == 0x211);
+    assert(!memcmp(engine_direct(at(BRUTE, "mover.contact")), saved, sizeof saved));
+    assert(!api.raycast(NULL, a, a, 0, v, &ent));
+    b[2] = 40000;
+    assert(!api.raycast(NULL, a, b, 0, v, &ent));
+    b[2] = NAN;
+    assert(!api.raycast(NULL, a, b, 0, v, &ent) && traces == 6);
+    b[2] = 20;
+    memcpy(starts, (uint32_t[9]){PLAYER, BRUTE, BLOOP, SPIDER, OTHER, MINE, CORPSE, GUEST, RANDOM}, sizeof starts);
+    for (int i = 0; i < 9; ++i)
+        word(at(starts[i], "ent.flags"), 0x111);
+    assert(!api.raycast(NULL, a, b, 0, v, &ent) && traces == 15);
+    for (int i = 0; i < 9; ++i)
+        assert(get(at(starts[i], "ent.flags")) == 0x111);
+    assert(!memcmp(engine_direct(at(BRUTE, "mover.contact")), saved, sizeof saved));
+}
+
+static void event_limits(void)
+{
+    unsigned before = ndied, applied = pushes;
+    for (int i = 0; i < 259; ++i) {
+        word(at(PLAYER, "player.dead"), 1);
+        nx_engine_frame(NULL, 1);
+        rise(PLAYER);
+    }
+    nx_engine_tell(0);
+    assert(ndied == before + 256 && overflow_logs == 1);
+    assert(api.ent_order(NULL, &next_order));
+    shoot(BRUTE, 100, 4);
+    nx_engine_map_reset();
+    nx_engine_frame(NULL, 1);
+    nx_engine_tell(0);
+    assert(ndied == before + 256 && pushes == applied);
+    nx_engine_shutdown(NULL);
+    assert(nx_engine_init(&context));
+    nx_engine_fill_api(&api);
+    nx_engine_frame(NULL, 1);
+    nx_game_ent e;
+    assert(api.find(NULL, "xHunter", &e, 1) == 0);
+    rise(BRUTE);
+    assert(api.find(NULL, "xBrute", &e, 1) == 1);
+    unsigned count = originals;
+    scale_hit = 0.2f;
+    assert(api.ent_order(NULL, &(nx_game_order){.ent = e, .what = NX_GAME_KILL}));
+    nx_engine_tell(0);
+    scale_hit = 1;
+    assert(originals == count + 3 && as_float(get(at(BRUTE, "ent.hp"))) <= 0);
+}
+
+static void missing_events(void)
+{
+    verified[nx_addr_index(nx_addr_tables, "world.trace_level")] = 0;
+    verified[nx_addr_index(nx_addr_tables, "player.dead")] = 0;
+    verified[nx_addr_index(nx_addr_tables, "ent.speed")] = 0;
+    verified[nx_addr_index(nx_addr_tables, "ent.asleep")] = 0;
+    verified[nx_addr_index(nx_addr_tables, "view.rotation")] = 0;
+    verified[nx_addr_index(nx_addr_tables, "vt.push")] = 0;
+    assert(nx_engine_init(&context));
+    nx_engine_fill_api(&api);
+    assert(!api.raycast && !api.ent_vel && !api.ent_awake && !api.ent_order && !api.player_view);
+    assert((api.missing_events & (1u << NX_EV_DEATH)) && !(api.missing_events & (1u << NX_EV_DAMAGE)));
+    verified[nx_addr_index(nx_addr_tables, "vt.apply")] = 0;
+    assert(nx_engine_init(&context));
+    nx_engine_fill_api(&api);
+    assert(api.missing_events & (1u << NX_EV_DAMAGE));
+}
+
 int main(void)
 {
     main_thread = pthread_self();
@@ -1122,8 +1880,16 @@ int main(void)
     gameplay_spawns();
     beasts();
     corrupt_and_missing();
+    hit_setup();
+    hit_events();
+    lives();
+    guest_events();
+    orders();
+    reads_and_rays();
+    event_limits();
+    missing_events();
     nx_engine_shutdown(NULL);
     assert(!api.build(NULL) && !heap_strings && !forbidden_reads);
-    puts("test-engine: handles, lifetime, registry, events, world, UI, monsters and missing entries passed");
+    puts("test-engine: handles, hits, lives, orders, rays, world, UI, monsters and missing entries passed");
     return 0;
 }

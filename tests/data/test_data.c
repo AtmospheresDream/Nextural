@@ -45,18 +45,26 @@ static void gd_v1_program(void)
     nx_gd_mod mod = {"alpha", 0, f, 1};
     double value = 0;
     assert(nx_gd_v1_key(0, &row, &binding) && !strcmp(binding.storage, "player.jump_speed"));
-    assert(!nx_gd_v1_key(145, &row, &binding));
+    assert(!nx_gd_v1_key((uint32_t)nx_gd_v1_count(), &row, &binding));
     nx_gd_program *p = nx_gd_compile(&row, 1, &mod, 1, NULL, NULL, NULL);
     assert(p && nx_gd_configured(p, 0) && !nx_gd_configured(p, 1));
     assert(nx_gd_evaluate(p, 0, 8, &value) == 1 && value == 12);
-    assert(nx_gd_evaluate(p, 0, 13.5, &value) == 3 && value == 18);
+    assert(nx_gd_evaluate(p, 0, 18, &value) == 3 && value == 25);
     assert(!nx_gd_evaluate(p, 0, INFINITY, &value));
     nx_gd_program_free(p);
     row.max = 100;
     assert(!nx_gd_compile(&row, 1, &mod, 1, NULL, NULL, NULL));
-    row.max = 18;
+    row.max = 25;
     row.key = "run_speed";
     assert(!nx_gd_compile(&row, 1, &mod, 1, NULL, NULL, NULL));
+    assert(nx_gd_v1_key(145, &row, &binding) && binding.places && !binding.storage);
+    assert(!strcmp(row.section, "gun_tool") && !strcmp(row.key, "damage"));
+    assert(nx_gd_v1_key(146, &row, &binding) && row.type == NX_GD_I32);
+    f[0] = (nx_gd_file)GD("[gun_tool]\nwait *= 1.55\n");
+    p = nx_gd_compile(&row, 1, &mod, 1, NULL, NULL, NULL);
+    assert(p && nx_gd_evaluate(p, 0, 21, &value) == NX_GD_APPLIED && value == 32);
+    assert(nx_gd_evaluate(p, 0, 100, &value) == (NX_GD_APPLIED | NX_GD_CLAMPED) && value == 120);
+    nx_gd_program_free(p);
 }
 
 static void gd_lines(void)

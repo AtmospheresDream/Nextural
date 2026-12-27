@@ -211,6 +211,15 @@ static void finish(beast *b, int how)
     memset(b->sent, 0, sizeof b->sent);
 }
 
+static int fell(beast *b, const nx_pose *p)
+{
+    if (p->state >= 0 || p->state <= STATE_RISING || p->hp > 0)
+        return 0;
+    memcpy(&b->now, p, sizeof *p);
+    finish(b, NX_BEAST_FALL);
+    return 1;
+}
+
 static int differs(float a, float b, float by) { return fabsf(a - b) > by; }
 
 static float next_frame(const nx_pose *p)
@@ -229,7 +238,7 @@ static void hunt(beast *b)
     for (int id = 1; id <= NX_NET_PEERS_MAX; ++id) {
         float d;
         if (id == coop_me()) {
-            if (!coop_local_player(&player) || player.hp <= 0)
+            if (coop.down || !coop_local_player(&player) || player.hp <= 0)
                 continue;
             d = coop_apart(player.pos, b->now.pos);
         } else if (people[id].body.gen && (people[id].flags & ALIVE))
@@ -271,11 +280,8 @@ static void look_at(beast *b, int i)
         b->over = 0;
         b->tell = 0;
         all_changed(b);
-    } else if (p.state < 0 && p.state > STATE_RISING && p.hp <= 0) {
-        memcpy(&b->now, &p, sizeof p);
-        finish(b, NX_BEAST_FALL);
+    } else if (fell(b, &p))
         return;
-    }
     changed[BEAT_PLACE] = differs(p.pos[0], was->pos[0], 0.02f) || differs(p.pos[1], was->pos[1], 0.02f) ||
                           differs(p.pos[2], was->pos[2], 0.02f) || differs(p.turn, was->turn, 0.002f) ||
                           differs(p.frame, next_frame(was), 1);
@@ -597,10 +603,15 @@ void coop_strike(int from, const uint8_t *data, size_t len)
             continue;
         }
         ++tally.hits;
+        nx_pose p;
+        if (!b->over && nx_engine_pose(b->ent, &p))
+            fell(b, &p);
         hitter = from;
         if (h->damage > 1)
             do_act(&a, h->id, b->now.pos, 2, from);
         nx_engine_beast_hurt(b->ent, h->damage, coop_person_ent(from), h->part);
+        if (!b->over && nx_engine_pose(b->ent, &p))
+            fell(b, &p);
         hitter = 0;
     }
 }

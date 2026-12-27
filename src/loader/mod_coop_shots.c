@@ -60,6 +60,27 @@ static const struct {
     [NX_SHOT_BLAST] = {0.5f, 8},
 };
 
+static double slowest(int kind)
+{
+    static const char *const speed[NX_SHOTS + 1][3] = {
+        [NX_SHOT_PLASMA] = {"gun_pistol.speed", "gun_pistol.first_speed"},
+        [NX_SHOT_SHELL] = {"gun_shotgun.speed", "gun_subgun.speed", "gun_subgun.aim_speed"},
+        [NX_SHOT_GRENADE] = {"gun_launcher.speed"},
+        [NX_SHOT_ROCKET] = {"gun_launcher.rocket_speed"},
+        [NX_SHOT_FLAME] = {"gun_flame.speed"},
+        [NX_SHOT_FIREBOMB] = {"gun_flame.bomb_speed"},
+        [NX_SHOT_FLOW] = {"gun_bloop.speed"},
+        [NX_SHOT_BOLT] = {"gun_bloop.big_speed"},
+        [NX_SHOT_TOOL] = {"gun_tool.throw_speed"},
+        [NX_SHOT_SWING] = {"gun_tool.reach"},
+        [NX_SHOT_CHARGE] = {"gun_remote.speed"},
+    };
+    double ratio = 1;
+    for (size_t i = 0; i < NX_COUNT(speed[kind]) && speed[kind][i]; ++i)
+        ratio = fmin(ratio, nx_gamedata_ratio(speed[kind][i]));
+    return fair[kind].slowest * ratio;
+}
+
 static int most_of(int who) { return who == EVERYBODY ? MOST_OF_ALL : who ? MOST_OF_ONE : MOST_OF_BEASTS; }
 
 static int pay(int who, int weight)
@@ -280,7 +301,7 @@ void coop_hear_shots(int from, const uint8_t *in, size_t len, double sent)
             continue;
         from_whom[id].seq = s.f.seq;
         from_whom[id].heard = now;
-        int slow = s.f.speed < fair[s.f.kind].slowest;
+        int slow = s.f.speed < slowest(s.f.kind);
         tally.shed += slow;
         if (slow || !coop_shot_paid(id, fair[s.f.kind].weight * s.f.n))
             continue;

@@ -1,5 +1,6 @@
 #[cfg(not(target_family = "wasm"))]
 mod ffi;
+mod numbers;
 mod v1;
 
 use core::ffi::CStr;
@@ -198,6 +199,12 @@ fn write_schema(
         }
         if row.key == "health" && v1::boss(row.section) {
             line.push_str(" * bossHealthRatio");
+        }
+        if let Some(key) = v1::key(row.hook as usize)
+            && key.section.to_bytes() == row.section.as_bytes()
+            && key.name.to_bytes() == row.key.as_bytes()
+        {
+            write!(line, " # {}", key.about).ok()?;
         }
         line.push('\n');
         emit(&line)?;
@@ -455,6 +462,54 @@ impl Contributors {
 type Place = (usize, usize);
 type Accept<'a> = dyn FnMut(usize, usize, Place, bool, &str) -> Result<(), &'static CStr> + 'a;
 
+fn distance(a: &str, b: &str, limit: usize) -> Option<usize> {
+    if a.len().abs_diff(b.len()) > limit {
+        return None;
+    }
+    let mut costs: [usize; 49] = std::array::from_fn(|i| i);
+    for x in a.bytes() {
+        let (first, rest) = costs.split_first_mut()?;
+        let mut diagonal = *first;
+        *first = first.saturating_add(1);
+        let mut left = *first;
+        let mut least = left;
+        for (cost, y) in rest.iter_mut().zip(b.bytes()) {
+            left = left
+                .min(*cost)
+                .saturating_add(1)
+                .min(diagonal.saturating_add(usize::from(x != y)));
+            diagonal = *cost;
+            *cost = left;
+            least = least.min(left);
+        }
+        if least > limit {
+            return None;
+        }
+    }
+    costs.get(b.len()).copied().filter(|&d| d <= limit)
+}
+
+fn unknown<'a>(name: &str, choices: impl Iterator<Item = &'a str>, section: bool) -> CString {
+    let what = if section { "section" } else { "key" };
+    let mut message = format!("unknown {what}");
+    let mut limit = name.len() / 3;
+    let mut nearest = None;
+    for candidate in choices {
+        if let Some(d) = distance(name, candidate, limit) {
+            nearest = Some(candidate);
+            if d <= 1 {
+                break;
+            }
+            limit = d.saturating_sub(1);
+        }
+    }
+    if let Some(s) = nearest {
+        let (open, close) = if section { ("[", "]") } else { ("", "") };
+        let _ = write!(message, ", did you mean {open}{s}{close}?");
+    }
+    CString::new(message).unwrap_or_default()
+}
+
 fn parse_file(
     index: &Index<'_>,
     bytes: Option<&[u8]>,
@@ -509,7 +564,7 @@ fn parse_file(
             section = index.get(name);
             if section.is_none() {
                 skip = true;
-                issue(c"unknown section");
+                issue(&unknown(name, index.keys().copied(), true));
             }
             continue;
         }
@@ -531,7 +586,7 @@ fn parse_file(
             continue;
         };
         let Some(&idx) = keys.get(key) else {
-            issue(c"unknown key");
+            issue(&unknown(key, keys.keys().copied(), false));
             continue;
         };
         let at = (file, i.saturating_add(1));
@@ -654,6 +709,7 @@ fn resolve(
 pub struct KeyInfo {
     pub section: &'static str,
     pub key: &'static str,
+    pub about: &'static str,
     pub kind: &'static str,
     pub min: f64,
     pub max: f64,
@@ -668,6 +724,7 @@ pub fn keys() -> impl Iterator<Item = KeyInfo> {
         KeyInfo {
             section,
             key,
+            about: k.about,
             kind: k.kind.name(),
             min: k.min,
             max: k.max,

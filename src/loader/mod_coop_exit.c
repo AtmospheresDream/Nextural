@@ -1,4 +1,5 @@
 #include "mod_coop_state.h"
+#include "mod_coop_name.h"
 #include <stdlib.h>
 
 enum { BY_ITSELF = 1, GLASS = 3, FADE = 5 };
@@ -6,7 +7,7 @@ enum { NO_LIMIT = NX_WAIT_FOR_ALL, ONWARD = 10, JUST_NOW = 1000 };
 #define PATIENCE "mods/exit_wait.txt"
 
 static struct {
-    int how, first, mine, due, over, seconds;
+    int watched, how, first, mine, due, over, seconds;
     unsigned there;
     uint64_t until, pressed;
     float health;
@@ -49,7 +50,7 @@ int nx_coop_patience(int turn)
 static int on_my_feet(void)
 {
     nx_actor self;
-    return way.over || (coop_local_player(&self) && self.hp > 0);
+    return way.over || (!coop.down && coop_local_player(&self) && self.hp > 0);
 }
 
 static int awaited(int id)
@@ -175,7 +176,8 @@ static int ready(int id)
     if (!way.first) {
         start(id, ONWARD);
         tell(0, ONWARD, id);
-    }
+    } else
+        send_end(NX_NET_TO_ALL, 0, 0, id);
     return 0;
 }
 
@@ -199,7 +201,9 @@ void coop_hear_end(int from, const nx_net_value *v)
         (host && !(people[from].flags & PRESENT)) || (how && how != BY_ITSELF && how != GLASS && how != FADE))
         return;
     if (!how) {
-        if (way.over && !host)
+        if (!host && !seconds)
+            way.there |= 1u << who;
+        else if (way.over && !host)
             start(who, seconds);
         else if (way.over && ready(from))
             go_on();
@@ -269,10 +273,13 @@ static void stay_whole(void)
 
 int coop_at_exit(void) { return way.mine || way.over; }
 
+int coop_holds_exit(void) { return way.watched && !way.over; }
+
 void coop_exit_frame(int tick)
 {
     if (!coop.finish)
         return;
+    way.watched = 1;
     if (*coop.finish && !way.over) {
         int how = *coop.finish;
         int who = presser.id && coop.ticks - presser.at < 3 ? presser.id : how == BY_ITSELF ? 0 : coop_me();
@@ -300,20 +307,18 @@ void coop_exit_frame(int tick)
     deliver();
 }
 
-static const char *called(int id, char out[NX_NET_PEER_NAME_MAX + 1])
+static const char *called(int id, coop_line_name out)
 {
-    snprintf(out, NX_NET_PEER_NAME_MAX + 1, "%s", coop_name_of(id));
-    nx_text_cut(out, 14, 200);
-    return out;
+    return coop_sentence_name(out, coop_name_of(id), 14);
 }
 
-static const char *laggards(char out[NX_NET_PEER_NAME_MAX + 1])
+static const char *laggards(coop_line_name out)
 {
     int n = 0;
     for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
-        if (awaited(id) && !n++)
+        if (id != way.first && awaited(id) && !n++)
             called(id, out);
-    return n == 1 ? out : "the others";
+    return !n ? NULL : n == 1 ? out : "the others";
 }
 
 static const char *what_follows(void)
@@ -324,16 +329,23 @@ static const char *what_follows(void)
 
 int nx_coop_exit_line(char *out, size_t cap)
 {
-    char who[NX_NET_PEER_NAME_MAX + 1], left[24] = "";
+    coop_line_name who;
+    char left[24] = "";
     uint64_t now = nx_net_now_ms();
     out[0] = 0;
     if (!nx.ctx->in_level)
         return 0;
-    if (way.first && way.seconds != NO_LIMIT)
-        snprintf(left, sizeof left, "%d s", way.until > now ? (int)((way.until - now + 999) / 1000) : 0);
-    if (way.mine)
-        snprintf(out, cap, "%sWaiting for %s%s%s.", way.over ? "" : "You are at the exit. ", laggards(who), *left ? ": " : "", left);
-    else if (way.first && way.over)
+    if (way.first && way.seconds != NO_LIMIT) {
+        if (now >= way.until)
+            return 0;
+        snprintf(left, sizeof left, "%d s", (int)((way.until - now + 999) / 1000));
+    }
+    if (way.mine) {
+        const char *waiting = laggards(who);
+        if (!waiting)
+            return 0;
+        snprintf(out, cap, "%sWaiting for %s%s%s.", way.over ? "" : "You are at the exit. ", waiting, *left ? ": " : "", left);
+    } else if (way.first && way.over)
         snprintf(out, cap, "%s is ready. %s in %s.", called(way.first, who), what_follows(), left);
     else if (way.first && *left)
         snprintf(out, cap, "%s is at the exit. The level ends in %s.", called(way.first, who), left);

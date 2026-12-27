@@ -21,6 +21,21 @@ uint32_t coop_mood(int id)
     return !p->spoke || (quiet && (p->mood || (p->flags & PRESENT))) ? SILENT : p->mood;
 }
 
+static int making_body;
+
+int nx_coop_making_body(void) { return making_body; }
+
+int nx_coop_peer(void *ctx, nx_game_ent ent)
+{
+    int self = coop_me();
+    nx_game_ent player;
+    if (!self)
+        return 0;
+    if (nx.api.player_get && nx.api.player_get(ctx, &player) && coop_same_ent(player, ent))
+        return self;
+    return coop_is_body(ent);
+}
+
 int nx_coop_person(uint32_t ent, double *hp)
 {
     for (int id = 1; ent && id <= NX_NET_PEERS_MAX; ++id)
@@ -64,7 +79,7 @@ void nx_coop_clean_map(void)
     static nx_actor found[NX_NET_PEERS_MAX * 8];
     size_t n = nx_engine_actors(left_behind, 0, 1, found, NX_COUNT(found));
     for (size_t i = 0; i < n; ++i)
-        if (found[i].hp == BODY_HP)
+        if (found[i].hp == BODY_HP && found[i].hp > found[i].hp_max)
             nx_engine_actor_set(&found[i], NX_ACTOR_REMOVE);
 }
 
@@ -107,7 +122,7 @@ static void hear(const coop_told *t, double at)
     double since = last ? at - p->told_at[p->ntold - 1] : 0;
     if (last && since <= 0)
         return;
-    int jump = !last || (t->flags & ALIVE) > (last->flags & ALIVE) ||
+    int jump = !last || (!last->hp && t->hp) ||
                coop_apart(last->pos, t->pos) > FAST * FAST * (float)fmax(1, since * since / 256);
     coop_track_add(&p->track, at, place, jump);
     if (p->ntold == COOP_KNOWN) {
@@ -123,7 +138,7 @@ static void hear(const coop_told *t, double at)
     p->load = t->load;
     p->flags = t->flags & TOLD;
     p->lift = t->lift;
-    p->fell = !(t->flags & (ALIVE | FINISHED));
+    p->fell = !t->hp && !(t->flags & FINISHED);
     p->hp = t->hp;
     p->heard = nx_net_now_ms();
 }
@@ -154,8 +169,16 @@ void coop_hear_people(int from, const uint8_t *in, size_t len)
 
 static float drained(float hp, int steps)
 {
-    for (; steps > 0 && hp > 200 && hp <= 5000; --steps)
-        hp -= hp >= 800 ? 1 : 0.016f * exp2f(floorf((hp - 200) / 100));
+    float floor_hp = (float)(200 * nx_gamedata_ratio("player.drain_above"));
+    float scale = (float)nx_gamedata_ratio("player.drain");
+    for (; steps > 0 && hp > floor_hp && hp < 5000; --steps) {
+        float rate = hp > 800 ? 1 : hp > 700 ? 0.5f : hp > 600 ? 0.256f : hp > 500 ? 0.128f :
+                     hp > 400 ? 0.064f : hp > 300 ? 0.032f : 0.016f;
+        float next = fmaxf(floor_hp, hp - scale * rate);
+        if (next == hp)
+            break;
+        hp = next;
+    }
     return hp;
 }
 
@@ -189,7 +212,7 @@ static void tell_self(coop_told *t, int same_map)
     t->gun = b.gun > 0 && b.gun < 16 ? (unsigned)b.gun : 0;
     t->hits = hits & 15;
     t->hp = (unsigned)fmin(9999, fmax(0, ceil(a.hp)));
-    t->flags |= (a.hp > 0 ? ALIVE : 0) | (coop.idle > 20 ? PAUSED : 0) | (b.crouched ? CROUCHED : 0) |
+    t->flags |= (a.hp > 0 && !coop.down ? ALIVE : 0) | (coop.idle > 20 ? PAUSED : 0) | (b.crouched ? CROUCHED : 0) |
                 (b.air ? IN_AIR : 0) | (b.aiming ? AIMING : 0) | (b.kicking ? KICKING : 0) |
                 (coop.pressed_at && nx_net_now_ms() - coop.pressed_at < PRESS_MS ? PRESSING : 0);
     nx_actor under;
@@ -328,7 +351,7 @@ static void dress(int id, person *p, const coop_told *t, const float v[COOP_PART
     p->tall = b->lying > 0 ? fmaxf(LYING, STANDING * cosf(1.5359f * b->lying)) : b->crouched ? SITTING : STANDING;
     if (p->known && t->hits != p->hits) {
         p->hurt = FLASH;
-        nx_body_sound(t->flags & ALIVE ? pains[t->hits % NX_COUNT(pains)] : "fps_defeat", v, 1);
+        nx_body_sound(t->hp ? pains[t->hits % NX_COUNT(pains)] : "fps_defeat", v, 1);
     }
     if (p->known && b->air && b->rise > 4 && !p->air)
         nx_body_sound("fps_jump", v, 1);
@@ -367,8 +390,10 @@ void coop_show_people(int same_map)
         p->pitch = v[COOP_PITCH];
         if (!nx_engine_actor(p->body, &a)) {
             float ori[3] = {p->yaw * 57.2957795f, 0, 0};
-            if (!nx.api.spawn || !nx.api.spawn(nx.api.ctx, BODY, p->shown, ori, &p->body) ||
-                !nx_engine_actor(p->body, &a))
+            making_body = 1;
+            int made = nx.api.spawn && nx.api.spawn(nx.api.ctx, BODY, p->shown, ori, &p->body);
+            making_body = 0;
+            if (!made || !nx_engine_actor(p->body, &a))
                 continue;
             memcpy(before, v, sizeof before);
             p->known = 0;

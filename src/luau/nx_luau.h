@@ -34,6 +34,11 @@ extern "C" {
 #define NX_LUAU_API_CALLS 2000u
 #define NX_LUAU_SPAWNS 16u
 #define NX_LUAU_LIVE_SPAWNS 256u
+#define NX_LUAU_ORDERS 64u
+#define NX_LUAU_DEPTH 3
+#define NX_LUAU_RAYS 64u
+#define NX_LUAU_RAY_MAX 32768.0
+#define NX_LUAU_RAY_TOTAL 262144.0
 #define NX_LUAU_LIVE_SPAWNS_ALL 512u
 #define NX_LUAU_QUEUE_MAX 256u
 #define NX_LUAU_PATTERN_SUBJECT_MAX 4096u
@@ -99,6 +104,7 @@ typedef struct nx_luau_event {
     nx_game_ent ent2;
     double num;
     int flag;
+    int by, depth;
 } nx_luau_event;
 
 typedef struct nx_luau_mod_config {

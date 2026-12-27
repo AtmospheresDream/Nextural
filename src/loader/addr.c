@@ -17,6 +17,21 @@ const nx_addr_table *nx_addr_find(const nx_addr_table *tabs, size_t n, const uin
     return NULL;
 }
 
+const nx_addr_site *nx_addr_site_at(const nx_addr_table *t, uint32_t addr)
+{
+    size_t lo = 0, hi = t ? t->nsites : 0;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (addr == t->sites[mid].addr)
+            return &t->sites[mid];
+        if (addr < t->sites[mid].addr)
+            hi = mid;
+        else
+            lo = mid + 1;
+    }
+    return NULL;
+}
+
 long nx_addr_index(const nx_addr_table *t, const char *id)
 {
     size_t i;

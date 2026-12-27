@@ -10,7 +10,8 @@ typedef struct nx_ent_ud {
     uint32_t gen;
 } nx_ent_ud;
 
-#define GAME(m) ((m)->in_game = 1, &(m)->h->game)
+#define GAME(m) ((m)->in_game = NX_GAME_CALL, &(m)->h->game)
+#define DRAW(m) ((m)->in_game = NX_DRAWING, &(m)->h->game)
 #define CTX(m) ((m)->h->game.ctx)
 
 int nx_api_enter(lua_State *L, nx_mod *m)
@@ -101,11 +102,6 @@ static const char *check_name(lua_State *L, int arg, size_t max)
     return s;
 }
 
-static int has_authority(nx_mod *m)
-{
-    return !m->h->has_net || !m->h->net.state || m->h->net.state(m->h->net.ctx) != NX_NET_JOINED;
-}
-
 static void unsupported(nx_mod *m, unsigned bit, const char *kind, const char *name)
 {
     if (!(m->unsupported & bit))
@@ -187,9 +183,14 @@ static int key_is(const char *k, size_t n, const char *lit)
     return strlen(lit) == n && memcmp(k, lit, n) == 0;
 }
 
+static int finite_vec(const float v[3])
+{
+    return nx_finite(v[0]) && nx_finite(v[1]) && nx_finite(v[2]);
+}
+
 static int push_vec(lua_State *L, int ok, const float v[3])
 {
-    if (!ok || !nx_finite(v[0]) || !nx_finite(v[1]) || !nx_finite(v[2]))
+    if (!ok || !finite_vec(v))
         lua_pushnil(L);
     else
         lua_pushvector(L, v[0], v[1], v[2]);
@@ -216,6 +217,18 @@ static int ent_field(lua_State *L)
         lua_pushvalue(L, lua_upvalueindex(2));
         return 1;
     }
+    if (key_is(k, n, "hurt")) {
+        lua_pushvalue(L, lua_upvalueindex(3));
+        return 1;
+    }
+    if (key_is(k, n, "kill")) {
+        lua_pushvalue(L, lua_upvalueindex(4));
+        return 1;
+    }
+    if (key_is(k, n, "push")) {
+        lua_pushvalue(L, lua_upvalueindex(5));
+        return 1;
+    }
     if (key_is(k, n, "id")) {
         lua_pushnumber(L, (double)u->index);
         return 1;
@@ -229,14 +242,30 @@ static int ent_field(lua_State *L)
     }
     if (!live)
         return fail_nil(L);
-    if (key_is(k, n, "kind"))
+    if (key_is(k, n, "peer") && GAME(m)->ent_peer) {
+        int peer = GAME(m)->ent_peer(CTX(m), (nx_game_ent){u->index, u->gen});
+        if (!peer)
+            return fail_nil(L);
+        lua_pushinteger(L, peer);
+    } else if (key_is(k, n, "kind"))
         push_cstr(L, GAME(m)->ent_kind ? GAME(m)->ent_kind(CTX(m), u->index) : NULL);
     else if (key_is(k, n, "pos"))
         push_vec(L, GAME(m)->ent_pos && GAME(m)->ent_pos(CTX(m), u->index, v), v);
     else if (key_is(k, n, "ori"))
         push_vec(L, GAME(m)->ent_ori && GAME(m)->ent_ori(CTX(m), u->index, v), v);
-    else if (key_is(k, n, "hp") && GAME(m)->ent_hp && GAME(m)->ent_hp(CTX(m), u->index, &hp) &&
-             nx_finite(hp))
+    else if (key_is(k, n, "vel")) {
+        if (!GAME(m)->ent_vel)
+            unsupported(m, 1u << 28, "", "ent.vel");
+        push_vec(L, GAME(m)->ent_vel && GAME(m)->ent_vel(CTX(m), u->index, v), v);
+    } else if (key_is(k, n, "awake")) {
+        int awake;
+        if (!GAME(m)->ent_awake)
+            unsupported(m, 1u << 29, "", "ent.awake");
+        if (!GAME(m)->ent_awake || !GAME(m)->ent_awake(CTX(m), u->index, &awake))
+            return fail_nil(L);
+        lua_pushboolean(L, awake != 0);
+    } else if (key_is(k, n, "hp") && GAME(m)->ent_hp && GAME(m)->ent_hp(CTX(m), u->index, &hp) &&
+               nx_finite(hp))
         lua_pushnumber(L, hp);
     else
         lua_pushnil(L);
@@ -284,7 +313,7 @@ static int ent_set_hp(lua_State *L)
     nx_mod *m = nx_mod_of(L);
     nx_ent_ud *u = check_ent(L, 1);
     double hp = check_finite(L, 2);
-    if (!has_authority(m) || !nx_api_enter(L, m) || !ent_live(m, u) || !GAME(m)->ent_set_hp)
+    if (nx_joined(m->h) || !nx_api_enter(L, m) || !ent_live(m, u) || !GAME(m)->ent_set_hp)
         return fail_false(L);
     lua_pushboolean(L, GAME(m)->ent_set_hp(CTX(m), u->index, hp < 0.0 ? 0.0 : hp) != 0);
     return 1;
@@ -302,6 +331,61 @@ static int ent_set_pos(lua_State *L)
     lua_pushboolean(L, GAME(m)->ent_set_pos(CTX(m), u->index, p) != 0);
     return 1;
 }
+
+static int ent_order(lua_State *L, int what)
+{
+    nx_mod *m = nx_mod_of(L);
+    nx_ent_ud *u = check_ent(L, 1), *source = NULL;
+    nx_game_order order = {0};
+    if (what == NX_GAME_PUSH)
+        check_vec(L, 2, order.value);
+    else {
+        int arg = what == NX_GAME_HURT ? 3 : 2;
+        if (!lua_isnoneornil(L, arg))
+            source = check_ent(L, arg);
+        if (what == NX_GAME_HURT) {
+            luaL_checktype(L, 2, LUA_TNUMBER);
+            double amount = check_finite(L, 2);
+            if (amount <= 0 || amount > 1e6 || (float)amount == 0)
+                return fail_false(L);
+            order.value[0] = (float)amount;
+        }
+    }
+    if (!nx_api_enter(L, m) || !ent_live(m, u) || (source && !ent_live(m, source)))
+        return fail_false(L);
+    if (!GAME(m)->ent_order) {
+        const char *name = what == NX_GAME_HURT ? "hurt" : what == NX_GAME_KILL ? "kill" : "push";
+        unsupported(m, 1u << (22 + what), "ent:", name);
+        return fail_false(L);
+    }
+    if (nx_joined(m->h)) {
+        nx_game_ent player;
+        if (what != NX_GAME_PUSH || !GAME(m)->player_get || !GAME(m)->player_get(CTX(m), &player) ||
+            player.index != u->index || player.gen != u->gen)
+            return fail_false(L);
+    }
+    if (m->h->order_depth > NX_LUAU_DEPTH) {
+        nx_warn_once(m, NX_WARN_DEPTH, "damage chain too deep, order refused");
+        return fail_false(L);
+    }
+    if (m->orders >= NX_LUAU_ORDERS) {
+        nx_warn_once(m, NX_WARN_ORDERS, "hurt, kill and push limit for this tick reached");
+        return fail_false(L);
+    }
+    m->orders++;
+    order.what = what;
+    order.by = m->index + 1;
+    order.depth = m->h->order_depth;
+    order.ent = (nx_game_ent){u->index, u->gen};
+    if (source)
+        order.source = (nx_game_ent){source->index, source->gen};
+    lua_pushboolean(L, GAME(m)->ent_order(CTX(m), &order) != 0);
+    return 1;
+}
+
+static int ent_hurt(lua_State *L) { return ent_order(L, NX_GAME_HURT); }
+static int ent_kill(lua_State *L) { return ent_order(L, NX_GAME_KILL); }
+static int ent_push(lua_State *L) { return ent_order(L, NX_GAME_PUSH); }
 
 static int w_map_name(lua_State *L)
 {
@@ -380,19 +464,39 @@ static int w_raycast(lua_State *L)
     nx_mod *m = nx_mod_of(L);
     float a[3], b[3], hit[3] = {0, 0, 0};
     nx_game_ent e = {0, 0};
+    nx_ent_ud *ignore = NULL;
+    double length = 0;
     check_vec(L, 1, a);
     check_vec(L, 2, b);
+    if (!lua_isnoneornil(L, 3))
+        ignore = check_ent(L, 3);
     if (!nx_api_enter(L, m))
         return fail_false(L);
     need_map(L, m);
-    if (!GAME(m)->raycast)
+    if (!GAME(m)->raycast) {
         unsupported(m, 1u << 30, "", "world.raycast");
-    clamp_pos(m, a);
-    clamp_pos(m, b);
-    if (!GAME(m)->raycast || !GAME(m)->raycast(CTX(m), a, b, hit, &e))
+        return fail_false(L);
+    }
+    if (m->rays >= NX_LUAU_RAYS) {
+        nx_warn_once(m, NX_WARN_RAYS, "world.raycast call limit for this tick reached");
+        return fail_false(L);
+    }
+    m->rays++;
+    for (int i = 0; i < 3; i++) {
+        double d = (double)b[i] - a[i];
+        length += d * d;
+    }
+    length = sqrt(length);
+    if (length > NX_LUAU_RAY_MAX || length > NX_LUAU_RAY_TOTAL - m->ray_length) {
+        nx_warn_once(m, NX_WARN_RAYS, "world.raycast exceeds the length limit");
+        return fail_false(L);
+    }
+    m->ray_length += length;
+    uint32_t id = ignore && ent_live(m, ignore) ? ignore->index : 0;
+    if (!GAME(m)->raycast(CTX(m), a, b, id, hit, &e) || !finite_vec(hit))
         return fail_false(L);
     lua_pushboolean(L, 1);
-    push_vec(L, 1, hit);
+    lua_pushvector(L, hit[0], hit[1], hit[2]);
     nx_push_ent(L, m, e);
     return 3;
 }
@@ -468,7 +572,7 @@ static int w_spawn(lua_State *L)
     if (!nx_api_enter(L, m))
         return fail_nil(L);
     need_map(L, m);
-    if (!has_authority(m))
+    if (nx_joined(m->h))
         return fail_nil(L);
     if (!GAME(m)->kind_registered || !GAME(m)->spawn)
         return fail_nil(L);
@@ -519,6 +623,36 @@ static int p_get(lua_State *L)
         return fail_nil(L);
     nx_push_ent(L, m, e);
     return 1;
+}
+
+static int p_set_down(lua_State *L)
+{
+    nx_mod *m = nx_mod_of(L);
+    int on = luaL_checkboolean(L, 1);
+    nx_game_ent e;
+    if (!nx_api_enter(L, m) || !GAME(m)->in_map || !GAME(m)->in_map(CTX(m)) ||
+        !GAME(m)->player_get || !GAME(m)->player_get(CTX(m), &e) ||
+        !GAME(m)->ent_alive || !GAME(m)->ent_alive(CTX(m), e.index) || !GAME(m)->player_set_down)
+        return fail_false(L);
+    GAME(m)->player_set_down(CTX(m), m->index, on);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int p_view(lua_State *L)
+{
+    nx_mod *m = nx_mod_of(L);
+    float eye[3], dir[3];
+    if (!nx_api_enter(L, m))
+        return fail_nil(L);
+    if (!GAME(m)->player_view)
+        unsupported(m, 1u << 26, "", "player.view");
+    if (!GAME(m)->player_view || !GAME(m)->in_map || !GAME(m)->in_map(CTX(m)) ||
+        !GAME(m)->player_view(CTX(m), eye, dir) || !finite_vec(eye) || !finite_vec(dir))
+        return fail_nil(L);
+    lua_pushvector(L, eye[0], eye[1], eye[2]);
+    lua_pushvector(L, dir[0], dir[1], dir[2]);
+    return 2;
 }
 
 static int p_give(lua_State *L)
@@ -663,7 +797,7 @@ static int u_text(lua_State *L)
     if (!draw_enter(L, m))
         return 0;
     printable(buf, s, len);
-    GAME(m)->ui_text(CTX(m), x, y, buf, len, (float)size, color, align);
+    DRAW(m)->ui_text(CTX(m), x, y, buf, len, (float)size, color, align);
     return 0;
 }
 
@@ -677,7 +811,7 @@ static int u_rect(lua_State *L)
         luaL_errorL(L, "ui.rect unavailable");
     if (!draw_enter(L, m))
         return 0;
-    GAME(m)->ui_rect(CTX(m), x, y, w, hh, color);
+    DRAW(m)->ui_rect(CTX(m), x, y, w, hh, color);
     return 0;
 }
 
@@ -709,8 +843,27 @@ static int u_image(lua_State *L)
         luaL_errorL(L, "ui.image unavailable");
     if (!draw_enter(L, m))
         return 0;
-    GAME(m)->ui_image(CTX(m), m->index, path, x, y, w, hh);
+    DRAW(m)->ui_image(CTX(m), m->index, path, x, y, w, hh);
     return 0;
+}
+
+static int u_project(lua_State *L)
+{
+    nx_mod *m = nx_mod_of(L);
+    float at[3], xy[2];
+    check_vec(L, 1, at);
+    if (!m->h->in_ui_draw)
+        luaL_errorL(L, "not in ui_draw");
+    if (!nx_api_enter(L, m))
+        return fail_nil(L);
+    if (!GAME(m)->ui_project)
+        unsupported(m, 1u << 27, "", "ui.project");
+    if (!GAME(m)->ui_project || !DRAW(m)->ui_project(CTX(m), at, xy) ||
+        !nx_finite(xy[0]) || !nx_finite(xy[1]))
+        return fail_nil(L);
+    lua_pushnumber(L, xy[0]);
+    lua_pushnumber(L, xy[1]);
+    return 2;
 }
 
 static int u_message(lua_State *L)
@@ -837,6 +990,10 @@ static int f_on(lua_State *L)
         luaL_errorL(L, "too many handlers for one event");
     lua_pushvalue(L, 2);
     lua_rawseti(L, -2, n + 1);
+    if (m->h->game.want && !(m->h->wanted & 1u << idx)) {
+        m->h->wanted |= 1u << idx;
+        m->h->game.want(CTX(m), idx);
+    }
     return 0;
 }
 
@@ -880,7 +1037,7 @@ int nx_require(lua_State *L)
     lua_setfield(L, -2, norm);
     if (m->chunks++ > 0)
         lua_setsafeenv(L, LUA_GLOBALSINDEX, 0);
-    m->in_game = 1;
+    m->in_game = NX_GAME_CALL;
     r = nx_load_chunk(L, m, norm, &err);
     nx_game_done(m);
     if (r == 0)
@@ -934,18 +1091,21 @@ void nx_api_open(lua_State *L, nx_mod *m)
         {"map_name", w_map_name}, {"map_info", w_map_info}, {"find", w_find},
         {"raycast", w_raycast},   {"trigger", w_trigger},   {"spawn", w_spawn},
         {"set_next_map", w_set_next_map}, {NULL, NULL}};
-    static const luaL_Reg player[] = {{"get", p_get}, {"give", p_give}, {NULL, NULL}};
+    static const luaL_Reg player[] = {
+        {"get", p_get}, {"give", p_give}, {"view", p_view}, {"set_down", p_set_down}, {NULL, NULL}};
     static const luaL_Reg game[] = {
         {"skill", g_skill}, {"time", g_time}, {"build", g_build}, {NULL, NULL}};
     static const luaL_Reg ui[] = {{"text", u_text},
                                   {"rect", u_rect},
                                   {"image", u_image},
+                                  {"project", u_project},
                                   {"message", u_message},
                                   {NULL, NULL}};
     static const luaL_Reg assets[] = {{"read_text", a_read_text}, {NULL, NULL}};
     static const luaL_Reg log[] = {{"info", l_info}, {"warn", l_warn}, {NULL, NULL}};
     static const luaL_Reg ent[] = {
-        {"set_hp", ent_set_hp}, {"set_pos", ent_set_pos}, {"__tostring", ent_tostring}};
+        {"set_hp", ent_set_hp}, {"set_pos", ent_set_pos}, {"hurt", ent_hurt},
+        {"kill", ent_kill}, {"push", ent_push}, {"__tostring", ent_tostring}};
     int builtins;
 
     m->ref_handlers = ref_new_table(L);
@@ -954,15 +1114,15 @@ void nx_api_open(lua_State *L, nx_mod *m)
     m->ref_nethandlers = ref_new_table(L);
 
     lua_createtable(L, 0, 8);
-    nx_push_api(L, &ent[0]);
-    nx_push_api(L, &ent[1]);
-    lua_pushcclosure(L, ent_index, "__index", 2);
+    for (int i = 0; i < 5; i++)
+        nx_push_api(L, &ent[i]);
+    lua_pushcclosure(L, ent_index, "__index", 5);
     lua_setfield(L, -2, "__index");
     lua_pushcfunction(L, ent_newindex, "__newindex");
     lua_setfield(L, -2, "__newindex");
     lua_pushcfunction(L, ent_eq, "__eq");
     lua_setfield(L, -2, "__eq");
-    nx_push_api(L, &ent[2]);
+    nx_push_api(L, &ent[5]);
     lua_setfield(L, -2, "__tostring");
     lua_pushliteral(L, "Entity");
     lua_setfield(L, -2, "__type");

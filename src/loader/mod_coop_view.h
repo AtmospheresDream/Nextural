@@ -11,6 +11,7 @@ typedef struct {
     float x, y, w, h;
 } coop_box;
 
+int coop_read_view(coop_view *v);
 float coop_view_point(const coop_view *v, const float at[3], float out[2]);
 float coop_view_size(const coop_view *v, float height, float depth);
 int coop_view_side(const coop_view *v, const float at[3], int before, float *along);

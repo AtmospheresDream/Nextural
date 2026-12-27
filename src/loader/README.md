@@ -18,14 +18,15 @@ The loader builds for i686-w64-mingw32 with C99 and an x86 call thunk. The DLL s
 | `startup.c` | Start-up steps, `mods/loader.log`, `mods/startup.lock`, frame dispatch, the state lock, `nx_game_call`, game buffers and game strings |
 | `proxy.c` | The five exports, the load of `wsteam_orig.dll` and the text `nextural version <version>`, by which the publishing tool knows a loader |
 | `wsteam.def` | Export list, undecorated cdecl names |
-| `mod_mods.c`, `mod_vfs.c`, `mod_filter.c` | Mod discovery, ordered file lookup and content validation |
+| `mod_mods.c`, `mod_vfs.c`, `mod_filter.c` | [Mod discovery](../mods/README.md), ordered file lookup and content validation |
 | `mod_textures.c` | Replaces textures the game loaded before the loader started |
-| `mod_campaign.c`, `mod_files.c`, `mod_saves.c` | Episode registration, save redirection, metadata and store snapshots |
-| `mod_gamedata.c` | Verified schema, conflict reporting and per-map overrides |
+| `mod_campaign.c`, `mod_files.c`, `mod_saves.c` | [Episode registration](../campaign/README.md), save redirection, metadata and store snapshots |
+| `mod_gamedata.c` | [Verified schema](../gamedata/README.md), conflict reporting and per-map overrides |
+| `mod_numbers.c`, `mod_numbers.h` | Weapon, item and player values, including the ratios used by co-op |
 | `mod_menu.c`, `menu_model.c` | Game menu drawing, persistent selections and restart state |
-| `mod_luau.c`, `game_api.c` | Script lifecycle, engine event sink, game calls and images |
+| `mod_luau.c`, `game_api.c`, `engine_events.inc` | [Script lifecycle](../luau/README.md), [engine events](README-engine.md#events), game calls and images |
 | `mod_screen.c` | The picture without the drawing of mods for the pause menu, and the `screen:` lines in the log, see below |
-| `mod_net.c`, `mod_replica.c` | Host and join sessions, schema registration, messages and entity replication |
+| `mod_net.c`, `mod_replica.c` | [Host and join sessions](../net/README.md), schema registration, messages and entity replication |
 | `mod_match.c` | What differs between two players' mods, when the load order matters, and taking over a host's order |
 | `mod_coop.c` | Co-op layer (docs/spec/net.md): session, rounds, messages, the frame |
 | `mod_coop_beasts.c` | Co-op: the host's side of the monsters, what it sends to whom, and the lines in the log |
@@ -37,7 +38,7 @@ The loader builds for i686-w64-mingw32 with C99 and an x86 call thunk. The DLL s
 | `mod_coop_doors.c` | Co-op: switches, keys and doors |
 | `mod_coop_lifts.c` | Co-op: lifts |
 | `mod_coop_exit.c` | Co-op: the end of a level, who waits for whom, and the way to the next map |
-| `mod_coop_text.c` | Co-op: names and texts on the screen. They keep clear of the game's own displays, see below |
+| `mod_coop_text.c`, `mod_coop_name.h` | Co-op: names and texts on the screen. They keep clear of the game's own displays, see below |
 | `mod_coop_view.c`, `mod_coop_view.h` | Co-op: from a point in the world to a place on the screen, and places for boxes that must not cover each other |
 | `mod_coop_wire.c`, `mod_coop_wire.h` | Co-op: the list of messages |
 | `mod_coop_time.c`, `mod_coop_time.h` | Co-op: one clock for all games and the smoothing between two known states, see below |
@@ -50,7 +51,7 @@ The loader builds for i686-w64-mingw32 with C99 and an x86 call thunk. The DLL s
 
 ## Time in co-op
 
-Every game shows monsters and other players 100 ms in the past, between two states it knows. The times in the messages are milliseconds of the host's clock, 16 bits of them. `coop_clock_hear` learns from every message how far the clock of the sender is ahead: the fastest message of the last three to six seconds counts, so a late one changes nothing. `coop_clock_show` gives the moment to draw. It runs at most 5 percent faster or slower than time and never backwards. `coop.then` holds that moment on a guest, once for every step.
+Every game shows the other players 100 ms in the past, between two states it knows. Guests see monsters the same way. The times in the messages are milliseconds of the host's clock, 16 bits of them. `coop_clock_hear` learns from every message how far the clock of the sender is ahead: the fastest message of the last three to six seconds counts, so a late one changes nothing. `coop_clock_show` gives the moment to draw. It runs at most 5 percent faster or slower than time and never backwards. `coop.then` holds that moment on a guest, once for every step.
 
 `coop_track` keeps the last 16 states of one thing: place, direction, up and down, and one more number. `coop_track_look` gives the state at a moment. Between two states it goes in a straight line, directions the short way round. After the last one it goes on for 120 ms and then stands. When a message shows that a guess was wrong, the difference fades within about a tenth of a second instead of a jump, unless it is more than 200 units. A state with `jump` set is reached at once.
 
@@ -75,7 +76,7 @@ co-op: 132 monsters of the host, 90 made here, 0 not possible here, 11 only here
 co-op: 123 deaths, 0 shown late, 1 did not agree, 762 of 762 shots shown
 ```
 
-`did not agree` counts monsters that left this game without a word of the host, and ends of monsters that this game never had. `tests/coop` measures the same with two real games.
+`did not agree` counts monsters that left this game without a word of the host, and ends of monsters that this game never had. [`tests/coop`](../../tests/coop/README.md) measures the same with two real games.
 
 ## Texts on the screen
 
@@ -98,18 +99,18 @@ Nothing may be painted in `frame.menu_tick` or `frame.tick`. The order in one pa
 
 Up to 1.1.0-beta.2 the loader painted the copy back in `frame.menu_tick`. With Uncap that was after the drawing, so names, texts and clocks were missing in every picture with a step, up to 60 times a second, on every graphics card. Counted with every picture in a row: 447 of 1,800 at 228 a second, and none since.
 
-**What the log says.** `screen:` lines help with a report of flickering, because nobody has every graphics card. The first one names the graphics card and driver, the size and rate of the display, window or full screen, and the video options. It comes again when one of them has changed. -1 stands for an option that is not in `settings.conf`. The second one comes after every minute on a map, at its end and when the game closes:
+**What the log says.** `screen:` lines help with a report of flickering, because nobody has every graphics card. The first one names the graphics card and driver, the size and rate of the display, window or full screen, and the video options. It comes again when one of them has changed and OpenGL can still name the card and driver. -1 stands for an option that is not in `settings.conf`. The second one comes after every minute on a map, at its end and when the game closes:
 
 - how many pictures the game showed, and how many of them had something of Nextural or of mods in them;
 - how often that was away for at most 12 pictures and then came back. Our own code left it out then;
 - how many swaps came without a new picture. A driver may show any old picture then;
-- how often the loader looked at a small piece of the last text right before the swap, and how often the text was gone. It was drawn then, but something painted over it. The loader looks once in five seconds, because reading from the screen makes the graphics card wait.
+- how often the loader checked the last line of text just before the swap, and how often the pixels matched the picture from before drawing. It samples up to 96 by 24 pixels halfway down the letters. The loader looks once in five seconds, because reading from the screen makes the graphics card wait.
 
 If a player sees flickering and all of these are 0, the pictures leave the game whole, and the fault lies behind the swap: driver, overlay or display. The rate comes from `GetDeviceCaps`. With two displays of different rates it can be the rate of the other one.
 
 ## Other players
 
-**Body.** The game has the player's own body, `zortch3`, and shows it only on monitors. `nx_body_wear` gives a held `xFemBrute` a private copy of its class table with three slots replaced: draw, hurt and push. The draw slot fills an empty block with the pose and calls the game's own `player.draw` on it, hides the gun that is built into the model, and draws the model of the right weapon in the hand. A dead player tips over backwards within 0.4 seconds and lies there without a gun, since the model has no death. The colour of the player is multiplied into the light at his place, and he never gets darker than 40 percent, so that he can be told apart in a dark hall. Nothing hits the body: what touches it goes to `nx_body_touched`.
+**Body.** The game has the player's own body, `zortch3`, and shows it only on monitors. `nx_body_wear` gives a held `xFemBrute` a private copy of its class table with three slots replaced: draw, hurt and push. The draw slot fills an empty block with the pose and calls the game's own `player.draw` on it, hides the gun that is built into the model, and draws the model of the right weapon in the hand. A dead player or one marked down with `player.set_down(true)` tips over backwards within 0.4 seconds and lies there without a gun, since the model has no death. The colour of the player is multiplied into the light at his place, and he never gets darker than 40 percent, so that he can be told apart in a dark hall. Hits go to `nx_body_touched`. The host's scripts can change or cancel a hit there. The guest's scripts can do the same when it reaches the player.
 
 The height that is sent is that of the feet. The game keeps the place of a player at his eyes and gives the way down to the feet in `player.height_now`: 128 standing, less while he crouches. At his death that number jumps to 24 while the place is still up there and falls within about 25 steps. `fallen` therefore ignores the number for a dead player and takes the floor under him, so the body on the other screen stays on the ground.
 
@@ -140,7 +141,7 @@ The three floats at +0x78 of a shot are not in the behaviour notes. Measured in 
 | New shots of all players | 480 in a second, at most 480 at once (`MOST_OF_ALL`) |
 | New shots of monsters | 1,024 in a second. Rockets, grenades and bombs weigh 16, the others 1 |
 | Alive at the same time | 160 of weight of one player, 480 of all players, 256 shots of monsters. A quarter above it, the oldest go until the number fits again |
-| Slowest | half the slowest shot that the gun really fires (table `fair`). Slower ones are dropped |
+| Slowest | `slowest` multiplies the minimum in `fair` by the smallest of 1 and the applicable speed ratios. Slower shots are dropped |
 | Life | burning floor 400 steps, shots of monsters 600. The longest ones measured in the game are 350 and 600 |
 | Distance from the body of the shooter | 1,024, burning floor 8,192 |
 
@@ -161,6 +162,8 @@ The three of the model were found in the loaded `zortch3`: 33 bones and 201 pict
 
 **Names.** The place above the head goes through `view.matrix` and `view.projection`, the two matrices that the picture was drawn with, so it is right at every size, view angle, zoom and tilt. A standing player is 157 units high, a crouching one 118. Letters are 21 units high in the world, and on the screen between 9.5 and 15.5 of 480 lines, 12.5 with more than four players. Names are placed from the nearest player to the farthest, and one that would cover another moves up, else down, else aside. `world.sight` to head and chest is asked every third picture, three equal answers in a row change it, and behind a wall the name fades to 38 percent within a tenth of a second. A player outside the picture gets a pointer at the edge on the side of the shorter turn, or at the top or bottom, with the distance: 100 units are one metre. Directly behind the own back a pointer stays on its side until the other way is clearly shorter.
 
+In a sentence, the loader quotes a name if it contains a double quote, or a `.`, `!`, `?` or `:` at its end or before a space. It changes double quotes inside the name to apostrophes. `Big Bob` stays plain. Tags and the player list keep the original name.
+
 The list of players, names and pointers also keep off the text of mods. While the mods draw, `ui_text` reports the place of every line through `nx_ui_text_seen`, and `take_text_of_mods` adds the first 32 of them to the places that are taken. Rectangles and pictures of mods are not avoided.
 
 `make test-loader-edges` compares the arithmetic with a camera of its own at 36 views, and walks eight players around the whole sphere.
@@ -169,7 +172,7 @@ The list of players, names and pointers also keep off the text of mods. While th
 
 **Whose scene.** The game shows no scene for a lever, a use door or a key door. Only the exit button has one: the use routine writes 3 into `level.end`, and the game then takes the weapon away, turns the view to the button and draws the fist and the glass. `repeat_uses` therefore looks at `level.end` around `nx_engine_use`, takes a new value out again and gives it to `coop_exit` together with the number of the player who pressed. For everybody else the level ends with 5, the short fade of an exit zone.
 
-**The exit.** `coop_exit_frame` in `mod_coop_exit.c` looks at `level.end` before every step and takes a new value back, so the player stays in the level until the host says that it ends (docs/spec/net.md, "The end of a level"). Only then `level.end` is written in all games, and from then on it stays at that value whatever the world does. `nx_coop_exit_line` makes the line that all of them read, also in the pause menu. On the end screen `map.choose_next` asks `nx_coop_goes_on` first. It answers 0 until all are ready, and then the game asks again.
+**The exit.** `coop_exit_frame` in `mod_coop_exit.c` looks at `level.end` before every step and takes a new value back, so the player stays in the level until the host says that it ends (docs/spec/net.md, "The end of a level"). Until then `ui_draw` goes on, also in the pictures between a press on the button and the next step. Once the host ends the level, `level.end` is written in all games, and from then on it stays at that value whatever the world does. `nx_coop_exit_line` also supplies the pause menu. It leaves out the first player when naming anyone still needed. The line disappears when nobody is left to wait for or the countdown runs out. The next map clears the notice about who ended the level. Other news keeps its usual lifetime. On the end screen `map.choose_next` asks `nx_coop_goes_on` first. It answers 0 until all are ready, and then the game asks again.
 
 **The end of a campaign.** In state -50 the game shows "Custom episode complete!" and waits for Escape without a word about it. `say_ending` in `mod_coop_text.c` writes "Press Escape for the main menu" below it, alone and in co-op, only for a campaign of a mod. The game's own last episode shows pages with a button there, and a hint about Escape would make people skip them.
 
@@ -203,13 +206,15 @@ Taint is set during `steamStart` before the original is forwarded, and only when
 
 `tools/tbl2c` compiles `addr/*.tbl` into C at build time; there is no table parser in the DLL. The release DLL gets every `.tbl` except `test.tbl`, checked against `addr/PROVENANCE.md`; the test DLL gets the four synthetic tables in `tests/loader/`, checked against `tests/loader/test-provenance.md`. `tbl2c` fails the build on any syntax error, unknown key, duplicate id, duplicate executable hash, or an entry with no provenance row.
 
-File rules: ASCII only, at most 4 MiB, lines at most 1024 bytes, at most 4096 entries, `#` starts a comment line, a UTF-8 BOM and CRLF line ends are accepted. `format = 1`, `build = <n>` and `exe_sha256 = <64 hex>` must each appear once. Ids are `[a-z][a-z0-9_.]*`, contain a dot and are at most 63 bytes.
+File rules: ASCII only, at most 4 MiB, lines at most 1024 bytes, at most 4096 entries and 4096 hit sites, `#` starts a comment line, a UTF-8 BOM and CRLF line ends are accepted. `format = 1`, `build = <n>` and `exe_sha256 = <64 hex>` must each appear once. Ids are `[a-z][a-z0-9_.]*`, contain a dot and are at most 63 bytes.
 
 ```
 hook  = <id> detour|call <addr> <conv> <arg bytes> <steal> <check len> <sha256>
 field = <id> <offset> <type>
 data  = <id> <addr> <type> r|rw <check addr> <check len> <sha256>
+site  = KIND[:REGISTER] ADDRESS...
 gd    = <id> <addr> <type> <min> <max> <check addr> <check len> <sha256>
+num   = <id> here|cell|live <type> <operand addr> <factor> <addend> <check addr> <check len> <sha256>
 ```
 
 Choices made where the spec left room:
@@ -220,11 +225,24 @@ Choices made where the spec left room:
 - `check len` is 1 to 4096. The check hash is the SHA-256 of that many bytes at the check address, read from the running process.
 - `data` and `gd` entries carry their own check address, because the bytes at a data address change at run time. The check address normally points at code that reads the variable.
 - `field` entries are struct offsets up to `0xfffff` with no check; they are always marked verified.
-- Types: `i32`, `u32`, `f32`, `f64`, `ptr`, `vec3f`, `cstr<N>` and `gstr<N>` with N from 1 to 4096. `gstr<N>` is the game's own string object; the loader reads it only through `nx_gstr_read` (see "Game strings").
+- [`site`](../../docs/spec/hook-points.md#address-table-format) names a kind of hit by the return address of the call.
+- Types: `u8`, `i32`, `u32`, `f32`, `f64`, `ptr`, `vec3f`, `cstr<N>` and `gstr<N>` with N from 1 to 4096. `gstr<N>` is the game's own string object. The loader reads it only through `nx_gstr_read` (see "Game strings").
+
+### Numbers in the code
+
+Use `section.key` for the first place a number occurs. Append `.2`, `.3` and so on for the rest. A provenance row such as `gun_shotgun.*` covers every `num` id starting with `gun_shotgun.`. It covers no other kind of entry. The compiler rejects operands that overlap each other or the bytes a detour replaces.
+
+At start-up the loader checks each hash once. It also checks the stock value at every `here` and `cell` site. A mismatch disables the whole key. At map start, before campaign scripts run and except in the title scenes, the loader merges the mods, applies the limits and caps `loaded` at `magazine`. Each site gets the result times its factor plus its addend. Whole numbers round to the nearest integer at this point.
+
+* `here` replaces an `i8`, `i32` or `f32` in the instruction.
+* `cell` points the instruction at a private `f32` or `f64`. Other instructions can keep using the original constant.
+* `live` sets an `i32` in the inventory. The game can reset these words. The loader checks active limits at the end of loading and before each game step. The most an item can hold has a second place, the copy a restart after dying brings back. A slot saved with mods can hold limits of its own, so after such a load every limit that no current mod sets goes back to stock.
+
+Before changing code the loader compares the operand with its original bytes or its last write. If another writer changed it, the loader leaves it alone. A mismatch or failed write disables the key for the session and restores the other sites. The loader puts the original bytes back when the key leaves scope or the loader shuts down. This also restores the writable `gd` value for `player.jump_speed`.
 
 ## Build check
 
-At start-up the loader hashes the running executable (the file named by `GetModuleFileNameW(NULL)`) and picks the table with that exact hash. No match means an unknown build and vanilla mode. With a match, every entry is verified: the check range must lie in committed readable memory (`VirtualQuery`, 64-bit bounds arithmetic) and its hash must match. Each entry keeps its own verified or missing state, logged as `entry <id> verified` or `entry <id> MISSING (check failed)`. A module that binds a missing entry logs `hook <id> missing, not installed` and carries on without it.
+At start-up the loader hashes the running executable (the file named by `GetModuleFileNameW(NULL)`) and picks the table with that exact hash. No match means an unknown build and vanilla mode. With a match, every entry is verified: the check range must lie in committed readable memory (`VirtualQuery`, 64-bit bounds arithmetic) and its hash must match. For `num` entries the log gives the total verified and lists each failure. Other entries appear as `entry <id> verified` or `entry <id> MISSING (check failed)`. A module that binds a missing entry logs `hook <id> missing, not installed` and carries on without it.
 
 Modded mode needs verified and installed file, save and map hooks plus both game allocator calls. Build 17658549 uses `fs.open_read`. Menu support requires `menu.frame`, `menu.button`, `menu.open` and `menu.page`. Missing menu support selects vanilla. Missing core support selects menu-only and sets the unsupported-build notice. The font of the game's buttons, `outx`, has `{` and `}` the wrong way round, so `button` in `mod_menu.c` swaps them.
 
@@ -326,4 +344,4 @@ Feature modules that write typed thiscall or fastcall handlers in C need `#pragm
 - `make test-loader` checks native table verification and mode decisions, then runs the production module adapters against a temporary mod directory and a fake engine. Fixtures cover filtering, hostile inputs, episode generation, scope and save routing, metadata mismatch, store snapshots, gameplay overrides, the engine event sink, menu changes and restart persistence. The native host and join fixture exchanges real protocol messages over in-memory datagrams.
 - `make test-loader-wine` runs the i686 proxy against synthetic victim functions and the original-wrapper recorder, followed by the feature fixture with the Win32 filesystem backend. It also exercises forwarded and served 28-byte string calls.
 - `make win32` builds the release proxy, Wine fixtures and lane targets. `mk/loader.mk` consumes lane make variables and the Rust link flags. The engine lane's `nx_engine.h` is the boundary for installing binds, filling the game API and forwarding events.
-- Gameplay overrides require a verified `gd` row in the compiled table. Build 17658549 has no damage/death detour or input-action hook. Script calls requiring a missing engine function use the Luau failure path. Menu positioning, episode start, HUD drawing, save/load and multiplayer replication still need a real-game check.
+- On build 17658549 the [engine adapter](README-engine.md#events) watches hits and deaths. `mod_luau.c` compares the 15 bound actions after `tick`. See the [checks in the game](README-engine.md#verification).

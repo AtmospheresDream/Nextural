@@ -31,7 +31,7 @@ typedef struct {
 
 typedef struct {
     nx_net *net;
-    int wire, joined, level_end, idle, moves;
+    int wire, joined, level_end, idle, moves, down;
     unsigned ticks, loads, round, ready_at;
     uint64_t pressed_at;
     double now, then;
@@ -63,6 +63,7 @@ void coop_pushed(int id, float x, float y, float z);
 void coop_share_people(int same_map);
 void coop_share_loading(void);
 const char *coop_name_of(int id);
+void coop_news_round(void);
 void coop_say_ended(const char *name);
 void coop_pressed(int id);
 void coop_exit(int id, int how);
@@ -72,6 +73,7 @@ void coop_exit_left(int id);
 void coop_exit_reset(void);
 void coop_exit_alone(void);
 int coop_at_exit(void);
+int coop_holds_exit(void);
 void coop_hear_end(int from, const nx_net_value *v);
 void coop_show_people(int same_map);
 double coop_show_time(int id);

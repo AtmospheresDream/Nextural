@@ -45,6 +45,10 @@ static const char *const live_rows[] = {
 
 static nx_engine_sink engine_sink;
 static void *engine_user;
+static uint8_t jump_key, other_key;
+static int32_t console_open;
+static int final_death;
+static float view_matrix[16], projection[16];
 static unsigned logs;
 static unsigned traces;
 static char last_trace[512];
@@ -78,7 +82,7 @@ static const nx_addr_entry gd[] = {
      .type = NX_T_F32,
      .writable = 1,
      .min = 0,
-     .max = 18},
+     .max = 25},
     {.id = "game.skill", .kind = NX_K_DATA, .type = NX_T_I32},
     {.id = "skill.player_dmg", .kind = NX_K_DATA, .type = NX_T_F32, .writable = 1},
     {.id = "skill.max_creep", .kind = NX_K_DATA, .type = NX_T_I32, .writable = 1},
@@ -87,6 +91,42 @@ static const nx_addr_entry gd[] = {
     {.id = "skill.auto_respawn", .kind = NX_K_DATA, .type = NX_T_I32, .writable = 1},
 };
 static const nx_addr_table table = {.entries = gd, .n = NX_COUNT(gd)};
+#ifndef _WIN32
+static int8_t pellets = 12, magazine[] = {12, 12, 11}, wrong_wait = 19;
+static int32_t reserve = 150, boots = 4500, boots_kept = 4500, rounds = 12, fuse = 150, hp_start = 200;
+static double stock_reach = 32, stock_health = 200;
+static float stock_delay = 100, stock_hp = 200;
+static uintptr_t reach_cell, delay_cell, hp_cell, health_cell;
+static unsigned code_writes;
+static int fail_health;
+static const nx_addr_entry numbers[] = {
+    {.id = "gun_shotgun.pellets", .kind = NX_K_NUM, .mode = NX_NUM_HERE, .type = NX_T_I8, .addr = 101, .min = 1, .max = -1},
+    {.id = "gun_shotgun.magazine", .kind = NX_K_NUM, .mode = NX_NUM_HERE, .type = NX_T_I8, .addr = 102, .min = 1},
+    {.id = "gun_shotgun.magazine.2", .kind = NX_K_NUM, .mode = NX_NUM_HERE, .type = NX_T_I8, .addr = 103, .min = 1},
+    {.id = "gun_shotgun.magazine.3", .kind = NX_K_NUM, .mode = NX_NUM_HERE, .type = NX_T_I8, .addr = 104, .min = 1, .max = -1},
+    {.id = "gun_shotgun.loaded", .kind = NX_K_NUM, .mode = NX_NUM_HERE, .type = NX_T_I32, .addr = 105, .min = 1},
+    {.id = "gun_tool.wait", .kind = NX_K_NUM, .mode = NX_NUM_HERE, .type = NX_T_I8, .addr = 106, .min = 1},
+    {.id = "gun_tool.reach", .kind = NX_K_NUM, .mode = NX_NUM_CELL, .type = NX_T_F64, .addr = 107, .min = 0.2},
+    {.id = "gun_launcher.fuse", .kind = NX_K_NUM, .mode = NX_NUM_CELL, .type = NX_T_F32, .addr = 108, .min = 88.0 / 238, .max = 12},
+    {.id = "gun_launcher.fuse.2", .kind = NX_K_NUM, .mode = NX_NUM_HERE, .type = NX_T_I32, .addr = 109, .min = 150.0 / 238},
+    {.id = "gun_pistol.ammo_max", .kind = NX_K_NUM, .mode = NX_NUM_LIVE, .type = NX_T_I32, .addr = 110, .min = 1},
+    {.id = "player.start_health", .kind = NX_K_NUM, .mode = NX_NUM_CELL, .type = NX_T_F32, .addr = 111, .min = 1},
+    {.id = "player.start_health.2", .kind = NX_K_NUM, .mode = NX_NUM_HERE, .type = NX_T_I32, .addr = 112, .min = 1},
+    {.id = "player.start_health.3", .kind = NX_K_NUM, .mode = NX_NUM_CELL, .type = NX_T_F64, .addr = 113, .min = 1},
+    {.id = "item_boot.charge", .kind = NX_K_NUM, .mode = NX_NUM_LIVE, .type = NX_T_I32, .addr = 115, .min = 1},
+    {.id = "item_boot.charge.2", .kind = NX_K_NUM, .mode = NX_NUM_LIVE, .type = NX_T_I32, .addr = 116, .min = 1},
+    {.id = "gun_tool.throw_spread", .kind = NX_K_NUM, .mode = NX_NUM_CELL, .type = NX_T_F64, .addr = 114, .min = 1},
+};
+
+int nx_write_code(uint8_t *dst, const uint8_t *src, size_t n)
+{
+    if (fail_health && dst == (uint8_t *)&health_cell)
+        return -1;
+    ++code_writes;
+    memcpy(dst, src, n);
+    return 0;
+}
+#endif
 void nx_engine_after_bind(void (*fn)(void)) { ready = fn; }
 void nx_engine_beast_overrides(nx_beast_override fn) { beast_override = fn; }
 int nx_engine_beast_ready(int damage)
@@ -96,6 +136,14 @@ int nx_engine_beast_ready(int damage)
 }
 void *nx_engine_gd_global(uint32_t p, uint32_t n, int write)
 {
+#ifndef _WIN32
+    static double spread = 0.01;
+    static uintptr_t spread_cell = (uintptr_t)&spread;
+    void *words[] = {&pellets, magazine, magazine + 1, magazine + 2, &rounds, &wrong_wait, &reach_cell,
+                     &delay_cell, &fuse, &reserve, &hp_cell, &hp_start, &health_cell, &spread_cell, &boots, &boots_kept};
+    if (p >= 101 && p - 101 < NX_COUNT(words))
+        return words[p - 101];
+#endif
     (void)n;
     (void)write;
     return (void *)(uintptr_t)p;
@@ -107,8 +155,27 @@ void nx_engine_set_sink(nx_engine_sink sink, void *u)
 }
 static int yard_open;
 static void yard_api(nx_game_api *a);
+void nx_engine_tell(int last)
+{
+    if (last && final_death) {
+        final_death = 0;
+        nx_luau_event ev = {.kind = NX_EV_DEATH, .ent = {8, 38}};
+        engine_sink(engine_user, &ev, NULL);
+    }
+}
+int nx_engine_damage(nx_game_ent ent, uint32_t who, uint32_t caller, float *amount)
+{
+    nx_luau_event ev = {.kind = NX_EV_DAMAGE, .str = "other", .ent = ent, .ent2 = {who, 4}, .num = *amount};
+    double value = *amount;
+    (void)caller;
+    if (engine_sink(engine_user, &ev, &value))
+        return 0;
+    *amount = (float)value;
+    return 1;
+}
 void nx_engine_fill_api(nx_game_api *a)
 {
+    a->want = NULL;
     if (yard_open)
         yard_api(a);
     if (ready) {
@@ -268,7 +335,8 @@ void nx_test_run_menu(void) {}
 void nx_test_run_frame(void) {}
 #endif
 void nx_steps_background(void) {}
-void nx_screen_new(int in_play) { (void)in_play; }
+static int screen_in_play;
+void nx_screen_new(int in_play) { screen_in_play = in_play; }
 void nx_screen_ours(void) {}
 void nx_screen_report(void) {}
 void nx_screen_text(double left, double top, double wide, double tall) { (void)left, (void)top, (void)wide, (void)tall; }
@@ -278,6 +346,11 @@ static int off_main;
 int nx_main_thread(void) { return !off_main; }
 int nx_hook_ok(const char *id)
 {
+#ifndef _WIN32
+    for (size_t i = 0; i < NX_COUNT(numbers); ++i)
+        if (!strcmp(numbers[i].id, id))
+            return 1;
+#endif
     if (!strcmp(id, "episode.find_level") || !strcmp(id, "episode.start") || !strcmp(id, "save.loaded") ||
         !strcmp(id, "save.before_load"))
         return 1;
@@ -288,6 +361,14 @@ int nx_hook_ok(const char *id)
 }
 uint32_t nx_addr_of(const char *id)
 {
+    if (!strcmp(id, "console.open"))
+        return (uint32_t)(uintptr_t)&console_open;
+    if (!strncmp(id, "input.", 6))
+        return (uint32_t)(uintptr_t)(!strcmp(id, "input.jump") ? &jump_key : &other_key);
+    if (!strcmp(id, "view.matrix"))
+        return (uint32_t)(uintptr_t)view_matrix;
+    if (!strcmp(id, "view.projection"))
+        return (uint32_t)(uintptr_t)projection;
     if (!strcmp(id, "ent.by_id") || !strcmp(id, "world.sight"))
         return 1;
     if (!strcmp(id, "ent.dead"))
@@ -605,7 +686,10 @@ static void write_campaign_gd(int multiplier)
     snprintf(body, sizeof body,
              "[player]\njump_speed = 6\n[skill.dominator]\nplayerDmg *= %d\nmaxCreep *= 0.5\n"
              "[beast_brute]\nhealth *= 1.5\ndamage *= 2\n[beast_hunter]\nhealth *= 2\n"
-             "[beast_spiderfall]\nhealth = 99\n", multiplier);
+             "[beast_spiderfall]\nhealth = 99\n"
+             "[gun_shotgun]\npellets *= 2\nmagazine = 8\nloaded = 20\n"
+             "[gun_launcher]\nfuse = 119\n[gun_tool]\nreach = 240\nwait = 17\n"
+             "[gun_pistol]\nammo_max = 50\n[player]\nstart_health = 300\n", multiplier);
     put("mods/campaign/gamedata/health.gd", body);
 }
 
@@ -746,6 +830,10 @@ static void fake_read_slot(gd_path path)
     difficulty = restored_preset;
     outgoing = restored_dmg;
     creeps = restored_creeps;
+#ifndef _WIN32
+    boots = boots_kept = 123;
+    reserve = 150;
+#endif
     binding(&nx_mod_campaign, "map.load_end")->handler();
 }
 
@@ -883,12 +971,17 @@ static void gameplay_lifetime(nx_ctx *ctx)
     assert(text);
     memcpy(text, schema, n);
     text[n] = 0;
-    assert(strstr(text, "skill.dominator.maxCreep i32 32 270 200\n") &&
-           strstr(text, "beast_hunter.health f32 1 100000 13000 * bossHealthRatio\n") &&
+    assert(strstr(text, "skill.dominator.maxCreep i32 32 270 200 # ") &&
+           strstr(text, "beast_hunter.health f32 1 100000 13000 * bossHealthRatio # ") &&
            !strstr(text, ".autoRespawn ") && !strstr(text, ".stateRatio "));
     free(text);
     free(schema);
-    assert(initial_logs == 42);
+    unsigned missing = 42;
+    nx_gd_row row;
+    nx_gd_binding use;
+    for (uint32_t i = 0; nx_gd_v1_key(i, &row, &use); ++i)
+        missing += use.places != 0;
+    assert(initial_logs == missing);
     nx_campaign_map("campaign__first");
     difficulty = 3;
     outgoing = 2.5f;
@@ -1017,15 +1110,71 @@ static void gameplay_lifetime(nx_ctx *ctx)
     assert(outgoing == 14 && creeps == 40 && disabled_lines == initial_logs);
     nx_mod_gamedata.shutdown(ctx);
     write_campaign_gd(3);
-    jump_speed = 13.5f;
+    assert(jump_speed == 13.5f);
+#ifndef _WIN32
+    static nx_addr_entry entries[NX_COUNT(gd) + NX_COUNT(numbers)];
+    static const nx_addr_table extended = {.entries = entries, .n = NX_COUNT(entries)};
+    memcpy(entries, gd, sizeof gd);
+    memcpy(entries + NX_COUNT(gd), numbers, sizeof numbers);
+    ctx->table = &extended;
+    reach_cell = (uintptr_t)&stock_reach;
+    delay_cell = (uintptr_t)&stock_delay;
+    hp_cell = (uintptr_t)&stock_hp;
+    health_cell = (uintptr_t)&stock_health;
+    fail_health = 1;
+#endif
     assert(!nx_mod_gamedata.init(ctx));
     nx_engine_fill_api(&nx.api);
+#ifndef _WIN32
+    assert(!code_writes);
+    assert(nx_file_read("mods/schema.txt", 32768, &schema, &n));
+    text = calloc(n + 1, 1);
+    assert(text);
+    memcpy(text, schema, n);
+    assert(strstr(text, "gun_shotgun.pellets i32 1 60 13 # ") && strstr(text, "gun_launcher.fuse i32 18 770 238 # "));
+    assert(!strstr(text, "gun_tool.wait ") && !strstr(text, "gun_tool.throw_spread "));
+    free(text);
+    free(schema);
+#endif
     restored_dmg = 5;
     expected_dmg = 7.5f;
     restored_creeps = expected_creeps = 100;
     slot_call("save.loaded", "save/slot8.sav");
+#ifndef _WIN32
+    assert(boots == 4500 && boots_kept == 4500 && reserve == 50);
+    assert(hp_start == 200 && hp_cell == (uintptr_t)&stock_hp && health_cell == (uintptr_t)&stock_health);
+    fail_health = 0;
+#endif
     nx_gamedata_map();
     assert(outgoing == 7.5f && creeps == 100);
+#ifndef _WIN32
+    assert(hp_start == 200 && nx_gamedata_ratio("player.start_health") == 1);
+    assert(wrong_wait == 19 && nx_gamedata_ratio("gun_tool.wait") == 1);
+    assert(pellets == 19 && rounds == 8 && !memcmp(magazine, (int8_t[]){8, 8, 7}, 3));
+    assert(*(double *)reach_cell == 48 && stock_reach == 32 && nx_gamedata_ratio("gun_tool.reach") == 1.5);
+    assert(*(float *)delay_cell == 56 && stock_delay == 100 && fuse == 75);
+    assert(nx_gamedata_ratio("gun_launcher.fuse") == 0.5 && nx_gamedata_ratio("missing") == 1);
+    reserve = 150;
+    nx_mod_gamedata.frame(ctx, 0);
+    assert(reserve == 150);
+    nx_mod_gamedata.frame(ctx, 1);
+    assert(reserve == 50);
+    nx_campaign_map("base");
+    nx_gamedata_map();
+    assert(pellets == 9 && rounds == 6 && reserve == 150 && !memcmp(magazine, (int8_t[]){12, 12, 11}, 3));
+    assert(reach_cell == (uintptr_t)&stock_reach && delay_cell == (uintptr_t)&stock_delay && fuse == 150);
+    unsigned writes = code_writes;
+    nx_gamedata_map();
+    assert(writes == code_writes);
+    nx_campaign_map("campaign__first");
+    nx_gamedata_map();
+    magazine[1] = 33;
+    nx_gamedata_map();
+    assert(!memcmp(magazine, (int8_t[]){12, 33, 11}, 3));
+    magazine[1] = 12;
+    nx_gamedata_map();
+    assert(magazine[0] == 12 && rounds == 12 && pellets == 19);
+#endif
 }
 
 static int listed(int slot, const char *title, const char *note)
@@ -1958,12 +2107,12 @@ static void greetings(nx_ctx *ctx)
     int slot, coop;
     nx_net *host = peer_new(ctx, &slot, &coop), *third = peer_new(ctx, &slot, &coop);
     assert(host && third && nx_coop_define(host, coop) && nx_coop_define(third, coop));
-    assert(!nx_net_host(host, 0, 36241, "Old", "_lobby", nx_net_now_ms()) && !nx_net_session_key(host, key));
+    assert(!nx_net_host(host, 0, 36241, "Old. Ana", "_lobby", nx_net_now_ms()) && !nx_net_session_key(host, key));
     assert(!nx_net_join_code_format(0x7f000001, 36241, key, invite));
     assert(!nx_net_join(third, 0, 0x7f000001, 36241, key, "Third", nx_net_now_ms()));
     assert(!three_until(ctx, host, third, "Third", NULL) && nx_net_state_get(third) == NX_NET_JOINED);
     assert(nx_session_join(invite));
-    assert(three_until(ctx, host, third, "You joined the game of Old (not signed in).", "Third"));
+    assert(three_until(ctx, host, third, "You joined the game of \"Old. Ana\" (not signed in).", "Third"));
     nx_net_leave(third);
     assert(three_until(ctx, host, third, "Third left.", NULL));
     assert(!nx_net_join(third, 0, 0x7f000001, 36241, key, "Third", nx_net_now_ms()));
@@ -2534,6 +2683,91 @@ static void test_floors(nx_ctx *ctx)
     puts("loader floors ok");
 }
 
+static int local_player(void *ctx, nx_game_ent *out)
+{
+    (void)ctx;
+    *out = (nx_game_ent){4, 14};
+    return 1;
+}
+
+static double player_hp;
+
+static int hp_of_player(void *ctx, uint32_t id, double *hp)
+{
+    (void)ctx;
+    *hp = player_hp;
+    return id == 4;
+}
+
+static void script_events(nx_ctx *ctx)
+{
+    unsigned char *data;
+    size_t len;
+    int was = game_state;
+    nx_game_api previous = nx.api;
+    nx.api.player_get = local_player;
+    ctx->in_level = 1;
+    nx.api.want(nx.api.ctx, NX_EV_INPUT);
+    jump_key = 1;
+    for (int i = 0; i < 5; ++i) {
+        console_open = i == 2 || i == 3;
+        nx_mod_luau.frame(ctx, 1);
+        nx_mod_luau.frame(ctx, 0);
+    }
+    jump_key = 0;
+    nx_mod_luau.frame(ctx, 1);
+    nx_mod_luau.frame(ctx, 0);
+    double amount = 50;
+    nx_luau_event hit = {.kind = NX_EV_DAMAGE, .str = "hidden", .ent = {1, 14}, .ent2 = {3, 13}, .num = 50};
+    pretended = NX_LNET_JOINED;
+    assert(!engine_sink(engine_user, &hit, &amount) && amount == 50);
+    hit.str = "local";
+    hit.ent2 = (nx_game_ent){4, 14};
+    assert(!engine_sink(engine_user, &hit, &amount) && amount == 50);
+    hit.str = "stop";
+    hit.ent = hit.ent2;
+    hit.ent2 = (nx_game_ent){0};
+    assert(engine_sink(engine_user, &hit, &amount) && amount == 50);
+    pretended = 0;
+    assert(engine_sink(engine_user, &hit, &amount));
+    nx.api.ent_hp = hp_of_player;
+    assert(!engine_sink(engine_user, &hit, &amount) && amount == 50);
+    player_hp = 1;
+    assert(engine_sink(engine_user, &hit, &amount) && amount == 50);
+    nx.api.ent_hp = previous.ent_hp;
+    hit.str = "host";
+    assert(!engine_sink(engine_user, &hit, &amount) && amount == 7);
+    float point[2];
+    view_matrix[0] = view_matrix[5] = view_matrix[10] = 1;
+    projection[0] = projection[5] = 1;
+    projection[11] = -1;
+    assert(nx.api.ui_project && nx.api.ui_project(NULL, (float[3]){5, -5, -10}, point));
+    assert(point[0] == 0.75f && point[1] == 0.75f);
+    assert(!nx.api.ui_project(NULL, (float[3]){0, 0, 10}, point));
+    assert(!nx.api.ui_project(NULL, (float[3]){21, 0, -10}, point));
+    final_death = 1;
+    game_state = -5;
+    nx_mod_campaign.frame(ctx, 0);
+    nx_mod_luau.frame(ctx, 0);
+    assert(!final_death && !ctx->in_level);
+    assert(nx_file_read("mods/global/log.txt", NX_LUAU_LOG_FILE_MAX, &data, &len) && len);
+    data[len - 1] = 0;
+    char *log_text = (char *)data;
+    assert(strstr(log_text, "key jump down\n") && strstr(log_text, "key jump up\n"));
+    int n = 0;
+    for (char *s = log_text; (s = strstr(s, "key jump ")); s += 9)
+        ++n;
+    assert(n == 4 && !strstr(log_text, "saw hidden") && strstr(log_text, "saw local"));
+    char *stop = strstr(log_text, "saw stop");
+    assert(stop && strstr(stop + 1, "saw stop") && strstr(log_text, "saw host"));
+    char *death = strstr(log_text, "fixture death");
+    assert(death && strstr(death, "fixture end"));
+    free(data);
+    game_state = was;
+    nx.api = previous;
+    nx_store_live(1);
+}
+
 #include "match.inc"
 
 static void test_longest(nx_ctx *ctx)
@@ -2555,6 +2789,8 @@ static void test_longest(nx_ctx *ctx)
     nx_mod_campaign.shutdown(ctx);
     nx_mod_vfs.shutdown(ctx);
 }
+
+#include "mod_coop_state.h"
 
 int main(int argc, char **argv)
 {
@@ -2626,9 +2862,14 @@ int main(int argc, char **argv)
     assert(!make_dir("mods/global/assets/data/font"));
     put("mods/global/assets/data/test.script", "IMAGE x\nNO_SUCH_COMMAND 1\n");
     put("mods/global/gamedata/health.gd",
-        "[player]\njump_speed *= 1.25\n[skill.visitor]\nplayerDmg *= 3\nrunAndGun = 0\n[gun_shotgun]\n[gun_shotgun]\n");
+        "[player]\njump_speed *= 1.25\n[skill.visitor]\nplayerDmg *= 3\nrunAndGun = 0\n[nonexistent]\n[nonexistent]\n"
+        "[gun_shotgun]\npellets = 10\nloaded = 6\n");
     put("mods/global/scripts/main.luau",
         "on('secret_found',function(n) if n==2 then log.info('fixture event received') end end)\n"
+        "on('input',function(k,d) log.info('key '..k..(d and ' down' or ' up')) end)\n"
+        "on('damage',function(e,d) log.info('saw '..d.kind) if d.kind=='stop' then return false end return 7 end)\n"
+        "on('death',function() log.info('fixture death') end)\n"
+        "on('map_end',function() log.info('fixture end') end)\n"
         "local ok,msg=pcall(game.time); assert(not ok and string.find(msg,'unavailable'))\n"
         "store.set('counter',37)\n"
         "on('map_start',function() log.info('starts with',store.get('counter')) end)\n"
@@ -2863,6 +3104,12 @@ int main(int argc, char **argv)
     nx_campaign_map("base");
     nx_gamedata_map();
     assert(jump_speed == 16.875f);
+    nx_campaign_map("menu1");
+    nx_gamedata_map();
+    assert(jump_speed == 13.5f);
+    nx_campaign_map("base");
+    nx_gamedata_map();
+    assert(jump_speed == 16.875f);
     assert(nx_slot_path(3, redirected) && !strcmp(redirected, "modsaves/_tainted/slot3.sav"));
     assert(nx_asset_read("data/shared.txt", 15, &data, &len) && len == 6 &&
            !memcmp(data, "global", 6));
@@ -2877,6 +3124,7 @@ int main(int argc, char **argv)
     assert(nx_file_read("mods/global/log.txt", NX_LUAU_LOG_FILE_MAX, &data, &len));
     assert(len >= 23 && !memcmp(data + len - 23, "fixture event received\n", 23));
     free(data);
+    script_events(&ctx);
     *binding(&nx_mod_luau, "frame.hud_drawn")->orig = nothing;
     ctx.in_level = 1;
     for (int i = 0; i < 8; ++i) {
@@ -2929,6 +3177,30 @@ int main(int argc, char **argv)
         assert(nx_file_read("mods/global/log.txt", NX_LUAU_LOG_FILE_MAX, &data, &len));
         assert(len >= 18 && !memcmp(data + len - 18, "sync var received\n", 18));
         free(data);
+        ctx.in_level = 1;
+        menu_open = 0;
+        nx_coop_frame(nx_session_net(), 0, 1);
+        people[2].flags = PRESENT | ALIVE;
+        over = 3;
+        binding(&nx_mod_luau, "frame.hud_drawn")->handler();
+        assert(screen_in_play);
+        nx_coop_frame(nx_session_net(), 1, 1);
+        assert(!over);
+        over = 3;
+        binding(&nx_mod_luau, "frame.hud_drawn")->handler();
+        assert(screen_in_play);
+        nx_coop_left(2);
+        nx_coop_frame(nx_session_net(), 1, 1);
+        assert(over);
+        binding(&nx_mod_luau, "frame.hud_drawn")->handler();
+        assert(!screen_in_play);
+        nx_mod_luau.frame(&ctx, 0);
+        assert(nx_file_read("mods/global/log.txt", NX_LUAU_LOG_FILE_MAX, &data, &len));
+        assert(len >= 8 && !memcmp(data + len - 8, "drawn\t3\n", 8));
+        free(data);
+        over = ctx.in_level = 0;
+        nx_coop_round();
+        menu_open = 1;
         sync_test();
         network_peer(&ctx, invite);
         nx_session_leave();
@@ -2967,6 +3239,10 @@ int main(int argc, char **argv)
     nx_mod_net.shutdown(&ctx);
     nx_mod_luau.shutdown(&ctx);
     nx_mod_gamedata.shutdown(&ctx);
+#ifndef _WIN32
+    assert(jump_speed == 13.5f && pellets == 12 && rounds == 12 && reserve == 150 && fuse == 150);
+    assert(reach_cell == (uintptr_t)&stock_reach && delay_cell == (uintptr_t)&stock_delay);
+#endif
     nx_mod_campaign.shutdown(&ctx);
     nx_mod_filter.shutdown(&ctx);
     nx_mod_vfs.shutdown(&ctx);

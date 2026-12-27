@@ -44,7 +44,7 @@ static const char *second = "Player";
 
 nx_net_state nx_net_state_get(const nx_net *n) { return n ? (nx_net_state)state : NX_NET_NONE; }
 int nx_net_is_host(const nx_net *n) { return n && side == HOST; }
-int nx_net_self(const nx_net *n) { return n ? side : 0; }
+int nx_net_self(const nx_net *n) { return n && (state == NX_NET_HOSTING || state == NX_NET_JOINED) ? side : 0; }
 uint64_t nx_net_now_ms(void) { return now; }
 static int present = 3;
 int nx_net_peers(const nx_net *n, nx_net_peer *out, int max)
@@ -136,9 +136,21 @@ int nx_file_write(const char *path, const void *data, size_t len, int append)
 }
 
 static uint8_t no_drops;
+static int32_t map_time;
+static double shell_ratio = 1, drain_ratio = 1, floor_ratio = 1;
+double nx_gamedata_ratio(const char *name)
+{
+    if (!strcmp(name, "gun_subgun.aim_speed"))
+        return shell_ratio;
+    if (!strcmp(name, "player.drain"))
+        return drain_ratio;
+    return !strcmp(name, "player.drain_above") ? floor_ratio : 1;
+}
+
 uint32_t nx_addr_of(const char *id)
 {
     return !strcmp(id, "level.end")    ? (uint32_t)(uintptr_t)&end_flag
+           : !strcmp(id, "game.map_time") ? (uint32_t)(uintptr_t)&map_time
            : !strcmp(id, "game.state") ? (uint32_t)(uintptr_t)&game_state
            : !strcmp(id, "menu.open")  ? (uint32_t)(uintptr_t)&menu_open
            : !strcmp(id, "ui.screen")  ? (uint32_t)(uintptr_t)window
@@ -346,6 +358,10 @@ static uint32_t generation(void *user, uint32_t i)
 {
     (void)user;
     return i < WORLD && world[i].live ? world[i].a.ent.gen : 0;
+}
+static int alive(void *user, uint32_t i)
+{
+    return generation(user, i) && world[i].a.hp > 0;
 }
 static int look(void *user, uint32_t i, float out[3])
 {
@@ -983,6 +999,41 @@ static letter firing(const letter *hello, coop_fired f, int times)
     return l;
 }
 
+static void changed_numbers(const letter *hello)
+{
+    coop_fired shot = {.id = JOINER, .kind = NX_SHOT_SHELL, .n = 1, .speed = 80, .pos = {5, 13, 0}};
+    begin(HOST);
+    now += 100000;
+    keep_saying(hello, 30);
+    nflown = 0;
+    letter slow = firing(hello, shot, 1);
+    say(JOINER, &slow);
+    run(12);
+    assert(!nflown);
+    shell_ratio = 0.5;
+    slow = firing(hello, shot, 1);
+    say(JOINER, &slow);
+    run(12);
+    assert(nflown == 1 && flown[0].kind == NX_SHOT_SHELL);
+    shell_ratio = 1;
+
+    floor_ratio = 0.5;
+    drain_ratio = 2;
+    world[1].a.hp = 180;
+    run(6);
+    unsigned before = told_by(last(PEOPLE), HOST).hits;
+    map_time += 50;
+    world[1].a.hp = 178.4f;
+    run(6);
+    assert(told_by(last(PEOPLE), HOST).hits == before);
+    drain_ratio = 0;
+    map_time += 50;
+    world[1].a.hp = 177;
+    run(6);
+    assert(told_by(last(PEOPLE), HOST).hits == ((before + 1) & 15));
+    drain_ratio = floor_ratio = 1;
+}
+
 static void lights_up(const letter *hello)
 {
     for (int kind = 0; kind < NX_SHOTS; ++kind) {
@@ -1155,6 +1206,92 @@ static void exit_from_afar(const letter *hello, int ready, int use, int ended)
     end_flag = 0;
 }
 
+static void marked_players(const letter *host_says)
+{
+    nx_game_ent found[2];
+    double hp;
+    nmail = 0;
+    begin(JOINER);
+    assert(nx_coop_peer(NULL, world[1].a.ent) == JOINER);
+    nx_coop_set_down(NULL, 0, 1);
+    run(4);
+    letter down = *last(PEOPLE);
+    coop_told t = told_by(&down, JOINER);
+    assert((t.flags & PRESENT) && !(t.flags & ALIVE) && t.hp == 200);
+    nx_net_value ready[] = {{.num = t.load}, {.num = coop.round}};
+    nx_coop_message(HOST, READY, ready, 2);
+    keep_saying(host_says, 40);
+    assert(world[1].a.pos[0] == 0 && world[1].a.hp == 200);
+    nx_coop_set_down(NULL, 0, 0);
+    keep_saying(host_says, 10);
+    assert(world[1].a.pos[0] == 0);
+    letter up = *last(PEOPLE);
+    assert(told_by(&up, JOINER).flags & ALIVE);
+
+    begin(HOST);
+    uint32_t brute = beast("xBrute", 100, 60);
+    keep_saying(&up, 12);
+    assert(nx_coop_peer(NULL, world[1].a.ent) == HOST && !nx_coop_peer(NULL, world[brute].a.ent));
+    assert(nx_coop_people(found, 2) == 1 && nx_coop_peer(NULL, found[0]) == JOINER);
+    assert(world[brute].a.target == 1);
+    nx_coop_set_down(NULL, 0, 1);
+    nx_coop_set_down(NULL, 1, 1);
+    nx_coop_set_down(NULL, 1, 1);
+    nx_coop_set_down(NULL, 0, 0);
+    keep_saying(&up, 12);
+    assert(!(told_by(last(PEOPLE), HOST).flags & ALIVE) && world[brute].a.target == found[0].index);
+    keep_saying(&down, 40);
+    assert(worn[JOINER].lying == 1 && drew("down") && !nx_coop_people(found, 2));
+    assert(nx_coop_peer(NULL, found[0]) == JOINER && nx_coop_person(found[0].index, &hp) == JOINER && hp == 0);
+    assert(world[brute].a.target == found[0].index && !nx_coop_down(JOINER));
+    nx_coop_set_down(NULL, 1, 0);
+    keep_saying(&down, 12);
+    assert((told_by(last(PEOPLE), HOST).flags & ALIVE) && world[brute].a.target == 1);
+    say(JOINER, &up);
+    coop_track *track = &people[JOINER].track;
+    assert(!track->known[track->n - 1].jump);
+    run(12);
+    assert(!worn[JOINER].lying && nx_coop_people(found, 2) == 1);
+
+    nx_coop_set_down(NULL, 0, 1);
+    world[1].a.hp = 0;
+    run(1);
+    world[1].a.hp = 200;
+    run(4);
+    assert(told_by(last(PEOPLE), HOST).flags & ALIVE);
+    nx_coop_set_down(NULL, 0, 1);
+    nx_coop_round();
+    run(4);
+    assert(told_by(last(PEOPLE), HOST).flags & ALIVE);
+    nx_coop_set_down(NULL, 0, 1);
+    state = NX_NET_NONE;
+    run(1);
+    assert(!coop.down && !nx_coop_peer(NULL, world[1].a.ent));
+
+    meets(&down, HOST);
+    press_button();
+    assert(end_flag == 3);
+    meets(&up, HOST);
+    nx_coop_set_down(NULL, 0, 1);
+    letter exit = end_letter(5, 0, JOINER);
+    say(JOINER, &exit);
+    run(1);
+    assert(end_flag == 5);
+
+    begin(HOST);
+    ridden = 0;
+    lift = (nx_lift){0, 0, 1, 0};
+    put("xVator", LIFT_X, 10);
+    t.flags |= RIDING;
+    t.lift = coop_mark("xVator", (float[3]){LIFT_X, 0, 0}) & 0xffff;
+    letter riding = telling(&down, t);
+    carries(&riding, 40);
+    assert(lift.up && !lift.still);
+    guests_may_only_hit(&down);
+    a_guest_gets_his_kill(&down);
+    uses(&down, READY, USE);
+}
+
 int main(void)
 {
     static letter hello, host_says, box[MAIL], shot, begun;
@@ -1162,7 +1299,7 @@ int main(void)
     nx.ctx = &ctx;
     ctx.in_level = 1;
     nx.api = (nx_game_api){.player_get = player, .ent_gen = generation, .ent_ori = look, .spawn = spawn, .ui_text = text,
-                           .ui_rect = rect, .trigger = send_tag};
+                           .ui_rect = rect, .trigger = send_tag, .ent_alive = alive};
     assert(nx_coop_define(session, 3) && messages == HEARD + 1);
     state = NX_NET_JOINED;
     assert(!drew("Step aside"));
@@ -1190,10 +1327,12 @@ int main(void)
     assert(!nx_coop_person(1, NULL) && !nx_coop_person(brute, NULL));
     nx_coop_people_out();
     assert(!count("xFemBrute") && !nx_coop_people(friends, 4));
-    uint32_t enemy = beast("xFemBrute", 1200, 150), remains = beast("xFemBrute", 1300, 100000);
+    uint32_t enemy = beast("xFemBrute", 1200, 150), remains = beast("xFemBrute", 1300, 100000),
+             giant = beast("xFemBrute", 1400, 100000);
+    world[remains].a.hp_max = 150;
     nx_coop_clean_map();
-    assert(count("xFemBrute") == 1 && world[enemy].live && !world[remains].live);
-    world[enemy].live = 0;
+    assert(count("xFemBrute") == 2 && world[enemy].live && world[giant].live && !world[remains].live);
+    world[enemy].live = world[giant].live = 0;
     deliver(&hello, 1);
     run(5);
     assert(nx_coop_people(friends, 4) == 1 && count("xFemBrute") == 1);
@@ -1419,6 +1558,7 @@ int main(void)
     charges();
     sticks(&hello);
     lights_up(&hello);
+    changed_numbers(&hello);
     floods(&hello);
     bad_people(&hello);
     uses(&hello, READY, USE);
@@ -1437,6 +1577,7 @@ int main(void)
     exit_of_host(&hello);
     next_map_of_host(&hello);
     exit_of_guest(&host_says);
+    marked_players(&host_says);
     puts("co-op: people, monsters, hits and level ends passed");
     return 0;
 }

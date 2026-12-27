@@ -345,10 +345,10 @@ static void support(void)
                  {"save.loaded", "Store restore"},
                  {"frame.hud_drawn", "Script HUD"},
                  {"input.text", "Join code entry"},
-                 {"ent.damage", "Damage events"},
-                 {"ent.death", "Death events"},
-                 {"input.action", "Action events"},
-                 {"world.raycast", "Raycasts"}};
+                 {"beast.hurt_bone", "Damage events"},
+                 {"beast.kill", "Death events"},
+                 {"input.forward", "Action events"},
+                 {"world.trace_entity", "Raycasts"}};
     size_t n = 0;
     label(14, "Unavailable on this game build");
     for (size_t i = 0; i < NX_COUNT(items); ++i)

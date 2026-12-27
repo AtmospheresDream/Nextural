@@ -2,6 +2,7 @@
 #include "nx_state.h"
 #include "engine_gamedata.h"
 #include "mod_coop.h"
+#include "mod_coop_name.h"
 #include "mod_match.h"
 #include "mod_online.h"
 #include "mod_replica.h"
@@ -396,12 +397,14 @@ static void greet(int id)
         return;
     greet_by[id] = 0;
     snprintf(known[id], sizeof known[0], "%s", name);
+    coop_line_name shown;
+    coop_sentence_name(shown, known[id], 0);
     mark = signed_in || !nx_online_there() ? "" : " (not signed in)";
     if (id == NX_NET_HOST_ID) {
         nx_online_look(&v);
-        snprintf(line, sizeof line, "You joined the game of %.*s%s.%s", NX_NET_PEER_NAME_MAX, known[id], mark, v.unlinked ? NO_LINK : "");
+        snprintf(line, sizeof line, "You joined the game of %s%s.%s", shown, mark, v.unlinked ? NO_LINK : "");
     } else {
-        snprintf(line, sizeof line, "%.*s%s joined.", NX_NET_PEER_NAME_MAX, known[id], mark);
+        snprintf(line, sizeof line, "%s%s joined.", shown, mark);
         nx_log("Player %d joined%s.", id, *mark ? ", not signed in" : "");
     }
     show(line);
@@ -427,7 +430,8 @@ static void left(void *ctx, int id, const char *why)
     int on_floor = nx_registry_floor(nx.registry, nx.map, &seed, &number) != NULL;
     nx_coop_left(id);
     greet_by[id] = 0;
-    snprintf(line, sizeof line, "%s %s", known[id],
+    coop_line_name shown;
+    snprintf(line, sizeof line, "%s %s", coop_sentence_name(shown, known[id], 0),
              !strcmp(why, "timeout") ? "lost the connection."
              : !strcmp(why, "left")  ? "left."
              : !strcmp(why, "map")   ? on_floor ? "cannot follow you: you have different versions of Nextural, and each "
@@ -435,7 +439,7 @@ static void left(void *ctx, int id, const char *why)
                                                   NX_VERSION "."
                                                 : "does not have your map."
                                      : "was kicked.");
-    nx_log("Player %d%s", id, line + strlen(known[id]));
+    nx_log("Player %d%s", id, line + strlen(shown));
     show(line);
     behind = on_floor && !strcmp(why, "map");
     nx_event(NX_EV_NET_LEAVE, why, id, 0);
@@ -1066,8 +1070,9 @@ void nx_session_quit(void)
     if (nx_session_state() != NX_NET_JOINED)
         return;
     nx_net_leave(session);
+    coop_line_name shown;
     snprintf(note, sizeof note, "You left the game of %s. To join again, open MODS, Multiplayer.",
-             known[NX_NET_HOST_ID]);
+             coop_sentence_name(shown, known[NX_NET_HOST_ID], 0));
 }
 
 static void coop_frame(int tick)

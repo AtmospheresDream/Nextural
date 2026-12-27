@@ -1,6 +1,6 @@
 # Limits
 
-Every numeric limit in v1, in one place. `SECURITY.md` repeats the most important ones. When a value here and in another spec file disagree, this table wins and the other file is a bug.
+Limits for the loader and SDK. `SECURITY.md` repeats the most important ones. When a value here and in another spec file disagree, this table wins and the other file is a bug.
 
 | Area | Limit | Value | Enforced by |
 |-|-|-|-|
@@ -12,7 +12,7 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | Manifest | Title | 1-48 B printable ASCII, no `"` or `\` | manifest parser |
 | Manifest | Text value | 512 B | manifest parser |
 | Mods | Discovered mod records | 256, requested folders first, then by folder id | discovery |
-| Manifest | Campaign and episode sections | Each array bounded by the 2,000-line cap on the entire manifest | manifest parser |
+| Manifest | Campaigns / episodes per manifest | 64 / 256 | manifest parser |
 | Manifest | Maps per manifest | 1,024, including implicit maps | manifest parser |
 | Manifest | Maps per episode | 1–64 real maps followed by `ending` | manifest parser |
 | Campaigns | Campaigns / episodes / maps, all mods | 64 / 256 / 1,024 | campaign registry |
@@ -52,13 +52,14 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | Script filter | Mover skin slots per mesh | 32 | script filter |
 | Script filter | Text size / lines / line length | 1 MiB / 20,000 / 512 B | script filter |
 | Gameplay data | File size / lines / files per mod | 256 KiB / 10,000 / 16 | `.gd` parser |
-| Gameplay data | Drop entries | 8 | `.gd` parser |
+| Gameplay data | Section name / key name | 48 B each | `.gd` parser |
+| Gameplay data | Drop entries in the generic parser | 8, no drop keys in build 17658549 | `.gd` parser |
 | Luau | Memory per mod | 32 MiB default, 64 MiB max | allocator |
 | Luau | Memory all mods | 128 MiB in use | allocator |
 | Luau | Main chunk | 200 ms of its own running time | interrupt |
 | Luau | All calls per mod per event or frame outside the tick | 20 ms of their own running time | interrupt |
 | Luau | All calls per mod per tick | 2 ms of their own running time | interrupt |
-| Luau | All calls per mod per frame for network messages | 2 ms of their own running time, then the messages wait. While all scripts and messages together take more than half of the time, the messages of all mods together have 2 ms a frame. They also wait once they have taken 50 ms more than everything else since | net layer |
+| Luau | All calls per mod per frame for network messages | 2 ms of their own running time, then the messages wait. While all scripts and messages together take more than half of the time, the messages of all mods together have 2 ms a frame. They also wait when charged network time exceeds other time by 50 ms | net layer |
 | Luau | Any single call, waiting included | 2 s | interrupt |
 | Luau | Running time between two checks before the script is stopped at once | 500 ms | interrupt |
 | Luau | Time inside all scripts together, less the time outside them. The script with the largest share is stopped. Time that other players cause has an account of its own with the same limit, and counts as time outside here | 5 s | sandbox |
@@ -68,8 +69,15 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | Luau | Handler errors before the script is stopped, without those that other players or other mods can cause | 50 in 10 s | event dispatch |
 | Luau | API calls per mod per tick | 2,000 | API layer |
 | Luau | Spawns per mod per tick, `player.give` included | 16 | API layer |
+| Luau | `hurt`, `kill` and `push` together per mod per tick | 64 | API layer |
+| Luau | `hurt` amount | Above 0 and at most 1,000,000 | API layer |
+| Luau | Successive orders from `damage` handlers in one chain | 3 | API layer |
+| Luau | `world.raycast` length | 32,768 units per line | API layer |
+| Luau | Things skipped because they contain the start of a ray | 8 besides the supplied entity | engine adapter |
+| Luau | `world.raycast` per mod per tick | 64 calls and 262,144 units in total | API layer |
 | Luau | Spawned entities still in the level, corpses and given pickups included | 256 per mod, 512 for all mods together | API layer |
-| Luau | Queued events per frame | 256 | event dispatch |
+| Luau | Queued events per tick or frame | 256 | event dispatch |
+| Luau | Deaths per batch / orders waiting across all mods | 256 / 512 | engine adapter |
 | Luau | Pattern subject / pattern | 4 KiB / 256 B | string wrappers |
 | Luau | `string.rep` result | 1 MiB | string wrappers |
 | Luau | `string.split` separator / string read as a number | 256 B / 1,023 B | string wrappers |
@@ -78,7 +86,7 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | UI | Draw calls per mod per frame | 512 | API layer |
 | UI | Text length | 256 B | API layer |
 | UI | Messages | 128 B, 4/s per mod | API layer |
-| UI | Images per mod | 64, 64 MiB decoded | API layer |
+| UI | Images per mod | 64, 64 MiB in total, counting the larger of file size and decoded size for each | API layer |
 | Store | Key | 1-64 B of UTF-8 without a zero byte | store |
 | Store | Value | 16 KiB serialised | store |
 | Store | Table entries | 256 | store |
@@ -87,20 +95,22 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | Assets | `assets.read_text` | 1 MiB | API layer |
 | Log | Line / file | 1 KiB / 256 KiB | log writer |
 | Test run | Film of a run | 10 minutes, 4 seconds waiting on the disk (93 MB), 10 seconds of waiting for a reader | film |
-| Loader log | File | 1 MiB | log writer |
-| Net | Peers | 4 default, 8 max | session |
+| Loader log | File / older copies of `loader.log` | 1 MiB / 9 | log writer |
+| Net | Peers | 8 including the host in the game, 4 if a transport caller sets no limit | session |
 | Net | Datagram | 1,200 B | receive path |
 | Net | Payload | 1,100 B | receive path |
 | Net | Message | 1,024 B, 32 fields | schema |
 | Net | Entities from `sync.entity` | 1,024; one mod at most as many as are still free | host |
-| Net | Entities that a joiner creates for `sync.entity` | kinds of ordinary monsters only, one in a tick, 256 in a map | joiner |
-| Net | Message names per mod | 16 | schema |
+| Net | Entities that a joiner creates for `sync.entity` | ordinary monsters only, one in a tick, 256 in a map. [None on this build](net.md#sync-helpers-ztsync) | joiner |
+| Net | Message names per mod | 16 including RPCs, each name up to 32 B | schema |
+| Net | Mod slots | 256 including `_coop` when present | session |
 | Net | Short string | 128 B | schema |
-| Net | Peer name | 24 printable ASCII, no two alike in a session | session |
+| Net | Peer name | 24 printable ASCII characters | session |
 | Net | Sync variables per mod | 64 | sync |
 | Net | Sync entity rate | 1-30 /s | sync |
 | Net | HELLO minimum size | 512 B | handshake |
 | Net | HELLO rate per source | 5/s | handshake |
+| Net | Steam ticket in JOIN | 730 B | handshake |
 | Net | JOIN rate per source | 8, then one every 2.5 s | handshake |
 | Net | Used client nonces remembered | 64 | handshake |
 | Net | Pending joins | 16 | handshake |
@@ -111,7 +121,9 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | Net | Replay window | 32 | receive path |
 | Net | Reliable in flight / out of order | 64 / 64 | reliable channel |
 | Net | Outbound per mod per peer | 60 msg/s, 8 KiB/s | token bucket |
-| Net | Inbound per peer | 256 msg/s, 32 KiB/s | token bucket |
+| Net | Outbound per peer for all mods | 160 msg/s, 24 KiB/s, plus the co-op allowance on the host | token bucket |
+| Net | Co-op slot, host to each guest / guest to host | 240 msg/s, 72 KiB/s / 120 msg/s, 16 KiB/s | token bucket |
+| Net | Inbound per peer | 256 msg/s, 32 KiB/s, plus the host co-op allowance on a guest | token bucket |
 | Net | Sustained excess before kick | 3 s | token bucket |
 | Net | Bad packets and messages before kick | more than 100 in 10 s | receive path |
 | Net | System receive buffer | 256 KiB requested | socket |
@@ -135,7 +147,7 @@ Every numeric limit in v1, in one place. `SECURITY.md` repeats the most importan
 | Get mods | Life of a list / clock may be behind by | 400 days / 2 days | list reader |
 | Get mods | Room that stays free on the disk | 16 MiB | installer |
 | Updates | Archive of the loader or of Foehn / the program in it | 16,777,216 / 33,554,432 bytes | archive reader |
-| Updates | Time between two looks at the list | 1 hour, except when the player asks | loader |
+| Updates | Time between two looks at the list | 1 hour, 5 minutes after an offline check, at once on request | loader |
 | Updates | Starts without the main menu before the old version runs again | 2 | starter, `nextural-update` |
 
 ## Reading the socket
@@ -156,6 +168,6 @@ The nine boxes are one block of fixed size. A flood cannot make it grow.
 
 ### What remains
 
-On the slow cores of the test machine the thread read 13,000 to 21,000 datagrams a second under Proton, depending on what else the machine did. Above that rate the system's receive buffer fills, and the system drops datagrams without looking at the sender. Honest messages are then lost and sent again, so they arrive late. At the highest rate one machine could send to itself (80,000 to 200,000 datagrams a second), the second player stayed connected, but messages took 0.3 to 1.9 s in the median and up to 3.7 s. A new player needed 1 to 8 s to join, and the join times out after 10 s. The game cannot prevent this from inside. The host's main thread used 2.1 to 4.3 ms of processor time per frame at every rate, against 2.1 to 2.3 ms without a flood, and its memory grew by at most 0.3 MiB.
+On the slow cores of the test machine the thread read 13,000 to 21,000 datagrams a second under Proton, depending on what else the machine did. Above that rate the system's receive buffer fills, and the system drops datagrams without looking at the sender. Honest messages are then lost and sent again, so they arrive late. At the highest rate one machine could send to itself (80,000 to 200,000 datagrams a second), the second player stayed connected, but messages took 0.3 to 1.9 s in the median and up to 3.7 s. A new player needed 1 to 8 s to join, and the normal wait for CHALLENGE is 10 s. The game cannot prevent this from inside. The host's main thread used 2.1 to 4.3 ms of processor time per frame at every rate, against 2.1 to 2.3 ms without a flood, and its memory grew by at most 0.3 MiB.
 
-`tests/accept/README.md`, "Flood during a two-player game", describes the measurement.
+[Flood during a two-player game](https://github.com/AtmospheresDream/Nextural/blob/main/tests/accept/README.md#flood-during-a-two-player-game) describes the measurement.

@@ -1716,7 +1716,7 @@ static void test_hello(world *w)
     nxn_receive(w->host->n, LOOPBACK + 80, 50002, buf, len);
     CHECK(w->ev[0].refusals == 1);
     w->h.qn = 0;
-    len = hello_named(key, 8, "Kim", buf);
+    len = hello_named(key, NXN_HANDSHAKE_VERSION + 1, "Kim", buf);
     nxn_receive(w->host->n, LOOPBACK + 83, 50005, buf, len);
     CHECK(w->ev[0].refusals == 2 && !strcmp(w->ev[0].refused_name, "Kim") && w->ev[0].refused_version[3] == 5);
     CHECK(w->h.qn == 1 && w->h.q[0].len == NXN_MIN + 25 && !memcmp(w->h.q[0].buf + NXN_HDR + 17, "\1\0\1\0\0\0\4", 8));
@@ -1970,7 +1970,7 @@ static void test_told(world *w)
     uint8_t buf[NX_NET_DGRAM_MAX];
     for (int i = 0; i < 20; i++) {
         snprintf(name, sizeof name, "n%d", i);
-        nxn_receive(n, LOOPBACK + 200 + (uint32_t)i, 50000, buf, hello_named(n->key, 8, name, buf));
+        nxn_receive(n, LOOPBACK + 200 + (uint32_t)i, 50000, buf, hello_named(n->key, NXN_HANDSHAKE_VERSION + 1, name, buf));
     }
     CHECK(w->ev[0].refusals == NXN_TOLD_BURST && !strcmp(w->ev[0].refused_name, "n3"));
     CHECK(!h_join(&w->h, w->host, w_client(w, 1, "mods-b", "build-1", 0), "Kim"));
@@ -1978,10 +1978,10 @@ static void test_told(world *w)
     CHECK(!h_join(&w->h, w->host, w->c[0], "Kim") && w->ev[0].refusals == NXN_TOLD_BURST + 1);
     CHECK(!h_join(&w->h, w->host, w->c[0], "Tom") && w->ev[0].refusals == NXN_TOLD_BURST + 2);
     steps(w, 1, NXN_TOLD_EARLY_MS);
-    nxn_receive(n, LOOPBACK + 199, 50000, buf, hello_named(n->key, 8, "n0", buf));
+    nxn_receive(n, LOOPBACK + 199, 50000, buf, hello_named(n->key, NXN_HANDSHAKE_VERSION + 1, "n0", buf));
     CHECK(w->ev[0].refusals == NXN_TOLD_BURST + 3);
     steps(w, 1, NXN_TOLD_EARLY_MS);
-    nxn_receive(n, LOOPBACK + 200, 50000, buf, hello_named(n->key, 8, "n0", buf));
+    nxn_receive(n, LOOPBACK + 200, 50000, buf, hello_named(n->key, NXN_HANDSHAKE_VERSION + 1, "n0", buf));
     CHECK(w->ev[0].refusals == NXN_TOLD_BURST + 4);
     w_free(w);
 }
@@ -2009,7 +2009,7 @@ static void test_told_one_address(world *w)
         uint8_t buf[NX_NET_DGRAM_MAX];
         snprintf(name, sizeof name, "b%d", i);
         CHECK(!h_join(&w->h, w->host, &w->h.ep[3], name) && !strcmp(w->ev[3].end_reason, "banned"));
-        nxn_receive(w->host->n, LOOPBACK + 3, 50000, buf, hello_named(w->host->n->key, 8, name, buf));
+        nxn_receive(w->host->n, LOOPBACK + 3, 50000, buf, hello_named(w->host->n->key, NXN_HANDSHAKE_VERSION + 1, name, buf));
         steps(w, 1, NXN_TOLD_EACH_MS);
     }
     CHECK(w->ev[0].refusals == before + 1 && !strcmp(w->ev[0].refused_name, "b0") && !strcmp(w->ev[0].refused_reason, "banned"));
@@ -4153,6 +4153,14 @@ static uint64_t seen_by(nx_net *h)
     return seen;
 }
 
+static int saw_stranger(nx_net *h)
+{
+    nxn_worker_lock(h->reader->worker);
+    int saw = h->reader->drop_source != 0;
+    nxn_worker_unlock(h->reader->worker);
+    return saw;
+}
+
 static nx_net_stats poll_one(nx_net *h, nxn_sock *from, const uint8_t *buf, size_t len, int count, nx_net *honest,
                              uint32_t seq)
 {
@@ -4163,7 +4171,8 @@ static nx_net_stats poll_one(nx_net *h, nxn_sock *from, const uint8_t *buf, size
     CHECK(send_seq(honest, NX_NET_HOST_ID, 2, seq));
     nx_net_flush(honest);
     UNTIL(seen_by(h) >= seen, 5000);
-    nx_net_poll(h, nx_net_now_ms());
+    CHECK(seen_by(h) >= seen);
+    nx_net_poll(h, h->now);
     nx_net_stats_get(h, &s);
     return s;
 }
@@ -4191,7 +4200,7 @@ static void test_fair_reader(void)
     CHECK(nxn_sock_open(&stranger, LOOPBACK + 2, 0) == 0 && nxn_sock_open(&other, LOOPBACK + 3, 0) == 0);
     CHECK(nx_net_session_key(h, key) == NX_NET_OK);
     port = nx_net_local_port(h);
-    h->read_us = 1000000;
+    h->read_us = UINT32_MAX;
     CHECK(real_join(c1, (uint16_t)port, key, "honest") == NX_NET_OK);
     CHECK(real_join(c2, (uint16_t)port, key, "loud") == NX_NET_OK);
     g_nets[0] = h;
@@ -4201,8 +4210,14 @@ static void test_fair_reader(void)
     UNTIL(eh.joins == 2 && nx_net_state_get(c1) == NX_NET_JOINED && nx_net_state_get(c2) == NX_NET_JOINED, 3000);
     g_nn = 0;
     CHECK(eh.joins == 2);
-    sleep_ms(20);
-    nx_net_poll(h, nx_net_now_ms());
+    CHECK(nx_net_state_get(c1) == NX_NET_JOINED);
+    if (nx_net_state_get(c1) != NX_NET_JOINED)
+        goto done;
+    int slot = nx_net_self(c1) - 1;
+    blast(&stranger, port, (const uint8_t *)"sync", 4, 1);
+    UNTIL(saw_stranger(h), 5000);
+    CHECK(saw_stranger(h));
+    nx_net_poll(h, h->now);
 
     len = craft(key, NXN_T_DATA, 0, h->epoch, h->sid, 1, g_pl, ticks_payload(1), buf);
     s = poll_one(h, &stranger, buf, len, 400, c1, 1);
@@ -4218,6 +4233,7 @@ static void test_fair_reader(void)
     seen = seen_by(h);
     blast(&other, port, buf, len, 1);
     UNTIL(seen_by(h) > seen, 5000);
+    CHECK(seen_by(h) > seen);
     s = poll_one(h, &stranger, buf, len, 100, c1, 3);
     CHECK(eh.nunrel == 3 && s.drop_tag == NXN_STRANGER_READS + 1);
     CHECK(s.drop_hello_rate == 100 - NXN_STRANGER_READS);
@@ -4226,12 +4242,12 @@ static void test_fair_reader(void)
     s = poll_one(h, &stranger, buf, len, NXN_STRANGER_READS, c1, 4);
     CHECK(s.rx == 1);
     for (int i = 0; i < NXN_STRANGER_READS; i++)
-        nx_net_poll(h, nx_net_now_ms());
+        nx_net_poll(h, h->now);
     CHECK(eh.nunrel == 4 && h->stats.rx == NXN_STRANGER_READS + 1);
-    h->read_us = 1000000;
+    h->read_us = UINT32_MAX;
 
     CHECK(nx_net_kick(h, nx_net_self(c2)));
-    nx_net_poll(h, nx_net_now_ms());
+    nx_net_poll(h, h->now);
     CHECK(eh.leaves == 1);
     len = craft(c2->peers[0].tx_key, NXN_T_DATA, 0, h->epoch, h->sid, 60000, g_pl, ticks_payload(1), buf);
     s = poll_one(h, &c2->sock, buf, len, 400, c1, 5);
@@ -4242,10 +4258,13 @@ static void test_fair_reader(void)
     s = poll_one(h, &stranger, buf, len, 1, c1, 6);
     s = poll_one(h, &stranger, buf, len, 1, c1, 7);
     s = poll_one(h, &stranger, buf, len, 1, c1, 8);
-    CHECK(eh.nunrel == 5 && !s.drop_rate && h->peers[1].rest_len && h->reader->box[1].count >= 2);
+    nxn_worker_lock(h->reader->worker);
+    CHECK(eh.nunrel == 5 && !s.drop_rate && h->peers[slot].rest_len && h->reader->box[slot].count >= 2);
+    nxn_worker_unlock(h->reader->worker);
     g_turns = 1;
-    nx_net_poll(h, nx_net_now_ms());
-    CHECK(eh.nunrel == 8 && eh.unrel[7] == 8 && !h->peers[1].rest_len);
+    nx_net_poll(h, h->now);
+    CHECK(eh.nunrel == 8 && eh.unrel[7] == 8 && !h->peers[slot].rest_len);
+done:
     nxn_sock_close(&stranger);
     nxn_sock_close(&other);
     nx_net_destroy(h);

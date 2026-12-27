@@ -37,7 +37,10 @@ enum {
     NX_WARN_NO_MAP = 64u,
     NX_WARN_COLOR = 128u,
     NX_WARN_BUDGET = 256u,
-    NX_WARN_REMOTE = 512u
+    NX_WARN_REMOTE = 512u,
+    NX_WARN_ORDERS = 1024u,
+    NX_WARN_DEPTH = 2048u,
+    NX_WARN_RAYS = 4096u
 };
 
 typedef struct nx_store_entry {
@@ -95,7 +98,7 @@ typedef struct nx_mod {
     uint64_t live;
     int mem_failed;
     int in_call;
-    int in_game;
+    enum { NX_SCRIPT, NX_GAME_CALL, NX_DRAWING } in_game;
     int abort;
     int over;
     int stop;
@@ -106,7 +109,7 @@ typedef struct nx_mod {
     uint64_t budget;
     uint64_t last;
     uint64_t work;
-    uint64_t wall;
+    uint64_t wall, paused;
     uint64_t net_used;
     uint64_t used;
     nx_account shares[NX_ACCOUNTS];
@@ -128,6 +131,9 @@ typedef struct nx_mod {
 
     unsigned api_calls;
     unsigned spawns;
+    unsigned orders;
+    unsigned rays;
+    double ray_length;
     unsigned draws;
     unsigned warned;
     unsigned unsupported;
@@ -156,11 +162,14 @@ struct nx_luau {
     void *clock_ctx;
     uint64_t sampled;
     uint64_t sampled_ran;
+    int fine_thread;
     uint64_t seed;
     nx_mod *mods;
     size_t nmods;
     uint64_t live;
     int depth;
+    int order_depth;
+    uint32_t wanted;
     int in_tick;
     int in_ui_draw;
     nx_mod *cur;
@@ -176,6 +185,11 @@ struct nx_luau {
     size_t qlen;
     size_t qcount;
 };
+
+static inline int nx_joined(nx_luau *h)
+{
+    return h->has_net && h->net.state && h->net.state(h->net.ctx) == NX_NET_JOINED;
+}
 
 uint64_t nx_now(nx_luau *h);
 int nx_event_index(const char *name, size_t len);

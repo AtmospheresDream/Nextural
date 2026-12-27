@@ -80,7 +80,7 @@ static int lead(lift *l, nx_lift *now, int rides, int stuck)
     uint32_t aboard = 0;
     int set = 0, late = 0, rest = now->still && !now->up, news = l->own == coop.ticks;
     for (int id = 2; id <= NX_NET_PEERS_MAX; ++id)
-        if (coop_here(id) && (people[id].flags & (ALIVE | RIDING)) == (ALIVE | RIDING) && people[id].lift == l->mark) {
+        if (coop_here(id) && people[id].hp && (people[id].flags & RIDING) && people[id].lift == l->mark) {
             aboard |= 1u << id;
             if (aboard & ~l->aboard)
                 late = steps_to(id);

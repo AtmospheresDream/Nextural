@@ -19,6 +19,7 @@
 #include <x86intrin.h>
 #endif
 
+#define NX_THREAD_STEP_US 16000u
 #define NX_CLOCK_CLOSE 100000u
 #define NX_CLOCK_SETTLE_US 100000u
 
@@ -44,6 +45,7 @@ typedef struct nx_dcall {
     nx_mod *m;
     const nx_luau_event *ev;
     double amount;
+    int change_damage;
     int cancel;
     int stranger;
 } nx_dcall;
@@ -129,13 +131,14 @@ static uint64_t own_thread_us(void *ctx)
     FILETIME born, gone, kernel, user;
     (void)ctx;
     if (!GetThreadTimes(GetCurrentThread(), &born, &gone, &kernel, &user))
-        return 0;
+        return UINT64_MAX;
     return (((uint64_t)kernel.dwHighDateTime << 32 | kernel.dwLowDateTime) +
             ((uint64_t)user.dwHighDateTime << 32 | user.dwLowDateTime)) / 10u;
 #else
     struct timespec ts;
     (void)ctx;
-    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts))
+        return UINT64_MAX;
     return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
 #endif
 }
@@ -325,19 +328,15 @@ void nx_disable(nx_mod *m, const char *reason)
         h->game.ui_message(h->game.ctx, m->message, strlen(m->message));
 }
 
-static uint64_t ran_since(nx_luau *h, uint64_t from)
-{
-    uint64_t ran = h->thread_us ? h->thread_us(h->clock_ctx) : 0, before = from - h->sampled;
-    ran = ran > h->sampled_ran ? ran - h->sampled_ran : 0;
-    return from >= h->sampled && ran > before ? ran - before : 0;
-}
-
 static void sample(nx_luau *h, uint64_t now)
 {
     if (!h->thread_us || (h->sampled && now >= h->sampled && now - h->sampled < NX_LUAU_SAMPLE_US))
         return;
+    uint64_t cpu = h->thread_us(h->clock_ctx);
+    if (cpu > h->sampled_ran && cpu - h->sampled_ran < NX_LUAU_SAMPLE_US)
+        h->fine_thread = 1;
     h->sampled = now;
-    h->sampled_ran = h->thread_us(h->clock_ctx);
+    h->sampled_ran = cpu;
 }
 
 static int nx_meter(nx_mod *m)
@@ -346,27 +345,50 @@ static int nx_meter(nx_mod *m)
     int own = h->net_mod ? NX_HEARD : NX_HELD, other = NX_HELD + NX_HEARD - own;
     uint64_t now = nx_now(m->h), gap = now > m->last ? now - m->last : 0, ran = 0;
     uint64_t most = (m->in_game ? NX_LUAU_GAME_US : NX_LUAU_SLICE_US) + m->bulk_ns / 1000u, spared;
-    if (gap >= NX_LUAU_LONG_GAP_US && !m->in_game) {
-        ran = ran_since(m->h, m->last);
-        if (ran > gap)
-            ran = gap;
-        if (ran >= NX_LUAU_FREEZE_US)
-            m->stop = 1;
-        if (ran > most)
-            most = ran;
+    uint64_t held = m->in_game == NX_DRAWING ? 0 : gap;
+    if (m->in_game && gap >= NX_LUAU_SAMPLE_US)
+        sample(h, now);
+    else if (gap >= NX_LUAU_SAMPLE_US && h->thread_us) {
+        uint64_t cpu = h->thread_us(h->clock_ctx);
+        int measured = cpu != UINT64_MAX && cpu >= h->sampled_ran;
+        uint64_t elapsed = measured ? cpu - h->sampled_ran : 0;
+        uint64_t used = less(elapsed, m->last - h->sampled);
+        if (elapsed && elapsed < NX_LUAU_SAMPLE_US)
+            h->fine_thread = 1;
+        if (used > gap)
+            used = gap;
+        if (!h->net_mod && measured) {
+            if (!h->fine_thread && elapsed <= NX_THREAD_STEP_US && elapsed < gap)
+                used = 0;
+            held = used;
+        }
+        if (gap >= NX_LUAU_LONG_GAP_US) {
+            ran = used;
+            if (ran >= NX_LUAU_FREEZE_US ||
+                (!h->fine_thread && gap >= NX_LUAU_FREEZE_US && gap - ran <= NX_THREAD_STEP_US))
+                m->stop = 1;
+            if (ran > most)
+                most = ran;
+        }
+        h->sampled = now;
+        h->sampled_ran = cpu;
     }
     m->last = now;
     m->in_game = 0;
     m->bulk_ns = m->bulk_ns / 1000u > gap ? m->bulk_ns - gap * 1000u : 0;
     m->work += gap < most ? gap : most;
-    m->wall += gap < NX_LUAU_STALL_US ? gap : ran > NX_LUAU_STALL_US ? ran : NX_LUAU_STALL_US;
+    uint64_t wall = gap < NX_LUAU_STALL_US ? gap : ran > NX_LUAU_STALL_US ? ran : NX_LUAU_STALL_US;
+    m->wall += wall;
+    m->paused += less(wall, held);
     gap = gap < NX_LUAU_HELD_GAP_US ? gap : ran > NX_LUAU_HELD_GAP_US ? ran : NX_LUAU_HELD_GAP_US;
-    spared = gap < m->spare ? gap : m->spare;
-    m->spare -= spared;
     h->busy = h->busy + gap < NX_LUAU_HELD_US ? h->busy + gap : NX_LUAU_HELD_US;
     if (h->net_mod)
         h->heard += gap;
     h->accounts[other].us = less(h->accounts[other].us, gap);
+    if (held < gap)
+        gap = held;
+    spared = gap < m->spare ? gap : m->spare;
+    m->spare -= spared;
     charge(m, own, gap - spared);
     if (m->payer)
         charge(m->payer, own, spared);
@@ -746,7 +768,7 @@ static int nx_protected(nx_mod *m, lua_State *L, int nargs, int nres, int msgh, 
     m->last = h->left;
     sample(h, m->last);
     m->work = 0;
-    m->wall = 0;
+    m->wall = m->paused = 0;
     m->bulk_ns = 0;
     m->over = 0;
     m->abort = m->mem_failed;
@@ -769,7 +791,7 @@ static int nx_protected(nx_mod *m, lua_State *L, int nargs, int nres, int msgh, 
             m->net_used += took;
         else
             m->used += took;
-        stood_still(m, less(m->wall, spared));
+        stood_still(m, less(m->wall, spared + m->paused));
         if (m->payer)
             stood_still(m->payer, spared);
     }
@@ -820,7 +842,7 @@ static void record_failure(nx_mod *m, int r, const char *what, int stranger, lua
         char over[96];
         snprintf(over, sizeof over, "%s stopped: CPU budget exceeded", what);
         nx_luau_log(m, "error", over, strlen(over));
-        if (lua_type(L, -1) == LUA_TSTRING)
+        if (strstr(msg, "CPU budget exceeded"))
             tell_error(m, msg, len);
         else
             tell_error(m, over, strlen(over));
@@ -946,13 +968,13 @@ static int deliver_mod(lua_State *L)
         r = nx_protected(m, L, nargs, 1, msgh, budget);
         if (r != NX_OK) {
             record_failure(m, r, what, c->stranger, L);
-        } else if (c->ev->kind == NX_EV_DAMAGE) {
+        } else if (c->change_damage) {
             if (lua_type(L, -1) == LUA_TNUMBER) {
                 double v = lua_tonumber(L, -1);
                 if (nx_finite(v))
                     c->amount = v < 0.0 ? 0.0 : v > 1e6 ? 1e6 : v;
                 else
-                    nx_luau_log(m, "warn", "damage handler returned a non-finite number", 44);
+                    nx_logf(m, "warn", "damage handler returned a non-finite number");
             } else if (lua_type(L, -1) == LUA_TBOOLEAN && !lua_toboolean(L, -1)) {
                 c->cancel = 1;
             }
@@ -1010,6 +1032,12 @@ static int others_play(nx_luau *h)
     return now < h->shared_until;
 }
 
+static int own_player(nx_luau *h, nx_game_ent ent)
+{
+    nx_game_ent me;
+    return h->game.player_get && h->game.player_get(h->game.ctx, &me) && me.index == ent.index && me.gen == ent.gen;
+}
+
 static int deliver(nx_luau *h, const nx_luau_event *ev, double *amount, nx_mod *by)
 {
     nx_dcall c;
@@ -1018,7 +1046,13 @@ static int deliver(nx_luau *h, const nx_luau_event *ev, double *amount, nx_mod *
     int remote = h->remote || ev->kind == NX_EV_NET_JOIN || ev->kind == NX_EV_NET_LEAVE;
     memset(&c, 0, sizeof c);
     c.ev = ev;
-    c.amount = amount ? *amount : 0.0;
+    if (ev->kind == NX_EV_DAMAGE) {
+        c.amount = amount ? *amount : ev->num;
+        if (!nx_finite(c.amount))
+            c.amount = 0;
+        c.change_damage = amount && (!nx_joined(h) || own_player(h, ev->ent));
+        h->order_depth = ev->depth >= NX_LUAU_DEPTH ? NX_LUAU_DEPTH + 1 : ev->depth + 1;
+    }
     for (i = 0; i < h->nmods && !c.cancel; i++) {
         nx_mod *m = &h->mods[i];
         int st;
@@ -1039,7 +1073,8 @@ static int deliver(nx_luau *h, const nx_luau_event *ev, double *amount, nx_mod *
         h->cur = NULL;
         finish_call(m, st);
     }
-    if (amount)
+    h->order_depth = 0;
+    if (c.change_damage)
         *amount = c.amount;
     return c.cancel;
 }
@@ -1054,7 +1089,7 @@ static void copy_str(char *dst, const char *src)
     dst[n] = 0;
 }
 
-static void enqueue(nx_luau *h, const nx_luau_event *ev)
+static void enqueue(nx_luau *h, const nx_luau_event *ev, const double *amount, nx_mod *by)
 {
     nx_qevent *q;
     if (h->qcount >= NX_LUAU_QUEUE_MAX || h->qlen >= NX_LUAU_QUEUE_MAX) {
@@ -1065,7 +1100,9 @@ static void enqueue(nx_luau *h, const nx_luau_event *ev)
     q = &h->queue[h->qlen++];
     h->qcount++;
     q->ev = *ev;
-    q->by = h->cur;
+    if (ev->kind == NX_EV_DAMAGE && amount)
+        q->ev.num = *amount;
+    q->by = by ? by : h->cur;
     copy_str(q->s1, ev->str);
     copy_str(q->s2, ev->str2);
     q->ev.str = ev->str ? q->s1 : NULL;
@@ -1075,26 +1112,46 @@ static void enqueue(nx_luau *h, const nx_luau_event *ev)
 static void drain(nx_luau *h)
 {
     size_t i;
-    for (i = 0; i < h->qlen; i++) {
-        double a = h->queue[i].ev.num;
-        deliver(h, &h->queue[i].ev, &a, h->queue[i].by);
-    }
+    for (i = 0; i < h->qlen; i++)
+        deliver(h, &h->queue[i].ev, NULL, h->queue[i].by);
     h->qlen = 0;
+}
+
+static void new_counts(nx_luau *h)
+{
+    for (size_t i = 0; i < h->nmods; i++) {
+        nx_mod *m = &h->mods[i];
+        m->used = 0;
+        m->api_calls = 0;
+        m->spawns = 0;
+        m->orders = 0;
+        m->rays = 0;
+        m->ray_length = 0;
+        m->warned &= NX_WARN_COLOR | NX_WARN_REMOTE;
+    }
 }
 
 int nx_luau_dispatch(nx_luau *h, const nx_luau_event *ev, double *amount)
 {
     int cancel;
     size_t i;
+    double raw;
     if (!h || !ev || (unsigned)ev->kind >= NX_EV_COUNT || ev->kind == NX_EV_TICK)
         return 0;
+    nx_mod *by = ev->by > 0 && (size_t)ev->by <= h->nmods ? &h->mods[ev->by - 1] : NULL;
     if (h->depth) {
-        enqueue(h, ev);
+        enqueue(h, ev, amount, by);
         return 0;
+    }
+    if (ev->kind == NX_EV_DAMAGE && !amount) {
+        raw = ev->num;
+        amount = &raw;
     }
     if (!h->in_tick && NX_OWN_BUDGET >> ev->kind & 1)
         for (i = 0; i < h->nmods; i++)
             h->mods[i].used = 0;
+    if (ev->kind == NX_EV_MAP_START)
+        new_counts(h);
     if (ev->kind == NX_EV_UI_DRAW) {
         for (i = 0; i < h->nmods; i++) {
             h->mods[i].draws = 0;
@@ -1104,7 +1161,7 @@ int nx_luau_dispatch(nx_luau *h, const nx_luau_event *ev, double *amount)
         h->qcount = 0;
         h->in_ui_draw = 1;
     }
-    cancel = deliver(h, ev, amount, NULL);
+    cancel = deliver(h, ev, amount, by);
     h->in_ui_draw = 0;
     drain(h);
     close_pending(h);
@@ -1114,19 +1171,12 @@ int nx_luau_dispatch(nx_luau *h, const nx_luau_event *ev, double *amount)
 void nx_luau_tick_begin(nx_luau *h, double dt)
 {
     nx_luau_event ev;
-    size_t i;
     if (!h || h->depth)
         return;
     close_pending(h);
     h->in_tick = 1;
     h->qcount = 0;
-    for (i = 0; i < h->nmods; i++) {
-        nx_mod *m = &h->mods[i];
-        m->used = 0;
-        m->api_calls = 0;
-        m->spawns = 0;
-        m->warned &= NX_WARN_COLOR | NX_WARN_REMOTE;
-    }
+    new_counts(h);
     memset(&ev, 0, sizeof ev);
     ev.kind = NX_EV_TICK;
     ev.num = nx_finite(dt) ? dt : 0.0;

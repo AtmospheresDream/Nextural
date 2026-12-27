@@ -228,6 +228,7 @@ pub struct Binding {
     class: *const c_char,
     preset: c_int,
     field: usize,
+    places: usize,
 }
 
 #[unsafe(no_mangle)]
@@ -251,7 +252,8 @@ pub extern "C" fn nx_gd_v1_key(i: u32, raw: *mut RawRow, binding: *mut Binding) 
         hook: i,
     };
     *binding = Binding {
-        storage: key.storage.as_ptr(),
+        storage: key.storage.map_or(ptr::null(), CStr::as_ptr),
+        places: key.places,
         class: key.class.map_or(ptr::null(), CStr::as_ptr),
         preset: key.preset,
         field: key.field,

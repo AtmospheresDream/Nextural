@@ -1,4 +1,4 @@
-#include "nx_luau.h"
+#include "luau_int.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -41,11 +41,18 @@ static struct {
     int draws;
     int spawns;
     int dispatch_spawn;
+    int extended, joined, camera, awake;
+    int down_calls, down[MAXMODS];
+    int wants[NX_EV_COUNT];
+    int orders, rays, damage_by;
+    nx_game_order last_order;
+    uint32_t ignore;
     int use_fake_clock;
     int busy;
     uint64_t fake_ran;
     uint64_t fake_now;
-    uint64_t fake_step, fake_stall, game_cost;
+    uint64_t fake_step, fake_stall, game_cost, draw_cost;
+    unsigned file_reads, quantum, pause_at;
     unsigned stall_every, reads;
     nx_net_schema defined[4];
     int ndefined;
@@ -243,6 +250,11 @@ static int g_spawn(void *c, const char *kind, const float pos[3], const float or
         ev.ent = *out;
         nx_luau_dispatch(G.h, &ev, NULL);
     }
+    if (G.damage_by) {
+        nx_luau_event ev = {.kind = NX_EV_DAMAGE, .ent = *out, .by = G.damage_by, .depth = 1};
+        double amount = 17;
+        CHECK(!nx_luau_dispatch(G.h, &ev, &amount) && amount == 17, "queued hit returns unchanged");
+    }
     return 1;
 }
 
@@ -253,6 +265,20 @@ static int g_player_get(void *c, nx_game_ent *out)
     out->index = 1;
     out->gen = G.ents[1].gen;
     return G.ents[1].gen != 0;
+}
+
+static int g_peer(void *c, nx_game_ent e)
+{
+    if (G.alone || strcmp(g_ent_kind(c, e.index), "player"))
+        return 0;
+    return e.index == 1 ? (G.joined ? 2 : 1) : (G.joined ? 1 : 2);
+}
+
+static void g_set_down(void *c, int mod, int on)
+{
+    (void)c;
+    ++G.down_calls;
+    G.down[mod] = on;
 }
 
 static int g_give(void *c, const char *kind, nx_game_ent *out)
@@ -284,6 +310,7 @@ static void g_ui_text(void *c, float x, float y, const char *s, size_t len, floa
     (void)size;
     (void)color;
     (void)align;
+    G.fake_now += G.draw_cost;
     G.draws++;
 }
 
@@ -299,6 +326,11 @@ static int g_read_file(void *c, int mod, const char *path, size_t max, unsigned 
 {
     int i;
     (void)c;
+    if (!strcmp(path, "ui/story.txt")) {
+        G.file_reads++;
+        G.fake_now += G.game_cost;
+        G.fake_ran += G.busy ? G.game_cost : 0;
+    }
     for (i = 0; i < G.nfiles; i++) {
         if (G.files[i].mod == mod && strcmp(G.files[i].path, path) == 0) {
             if (G.files[i].len > max)
@@ -338,25 +370,89 @@ static void g_error(void *c, int mod, const char *text, size_t len)
     G.ntold++;
 }
 
+static void g_want(void *c, int event)
+{
+    (void)c;
+    G.wants[event]++;
+}
+
+static int g_vel(void *c, uint32_t i, float out[3])
+{
+    (void)c;
+    out[0] = (float)i;
+    out[1] = -3;
+    out[2] = 4;
+    return 1;
+}
+
+static int g_awake(void *c, uint32_t i, int *out)
+{
+    (void)c;
+    *out = G.awake;
+    return i == 2;
+}
+
+static int g_order(void *c, const nx_game_order *order)
+{
+    uint32_t i = order->ent.index;
+    if (!g_ent_alive(c, i) || (i == 3 && order->what != NX_GAME_PUSH))
+        return 0;
+    G.last_order = *order;
+    G.orders++;
+    return 1;
+}
+
+static int g_raycast(void *c, const float a[3], const float b[3], uint32_t ignore,
+                     float hit[3], nx_game_ent *ent)
+{
+    (void)c;
+    G.rays++;
+    G.ignore = ignore;
+    if (b[0] < a[0])
+        return 0;
+    for (int i = 0; i < 3; i++)
+        hit[i] = (a[i] + b[i]) / 2;
+    if (ignore != 2)
+        *ent = (nx_game_ent){2, G.ents[2].gen};
+    return 1;
+}
+
+static int g_view(void *c, float eye[3], float direction[3])
+{
+    (void)c;
+    memcpy(eye, (float[]){1, 2, 3}, sizeof(float[3]));
+    memcpy(direction, (float[]){0, 0, -1}, sizeof(float[3]));
+    return !G.camera;
+}
+
+static int g_project(void *c, const float at[3], float out[2])
+{
+    (void)c;
+    G.fake_now += G.draw_cost;
+    out[0] = at[0] / 4096;
+    out[1] = at[1] / 4096;
+    return at[2] < 0;
+}
+
 static const nx_game_api fake_game = {
-    NULL,          g_in_map,     g_map_info,     g_bounds,     g_ent_gen,
-    g_ent_kind,    g_ent_alive,  g_ent_pos,      g_ent_pos,    g_ent_hp,
-    g_ent_set_hp,  g_ent_set_pos, g_find,        NULL,         NULL,
-    g_kind_registered, g_spawn,  NULL,           g_player_get, NULL,
-    NULL,          g_time,       g_build,        g_ui_text,    NULL,
-    NULL,          g_ui_message, g_read_file,    g_log_write,
-    g_error,       1u << NX_EV_INPUT};
+    .in_map = g_in_map, .map_info = g_map_info, .map_bounds = g_bounds,
+    .ent_gen = g_ent_gen, .ent_kind = g_ent_kind, .ent_alive = g_ent_alive,
+    .ent_pos = g_ent_pos, .ent_ori = g_ent_pos, .ent_hp = g_ent_hp,
+    .ent_set_hp = g_ent_set_hp, .ent_set_pos = g_ent_set_pos, .find = g_find,
+    .kind_registered = g_kind_registered, .spawn = g_spawn, .player_get = g_player_get,
+    .time = g_time, .build = g_build, .ui_text = g_ui_text, .ui_message = g_ui_message,
+    .read_file = g_read_file, .log_write = g_log_write, .script_error = g_error, .missing_events = 1u << NX_EV_INPUT};
 
 static int n_state(void *c)
 {
     (void)c;
-    return G.alone ? NX_NET_NONE : NX_NET_HOSTING;
+    return G.alone ? NX_NET_NONE : G.joined ? NX_NET_JOINED : NX_NET_HOSTING;
 }
 
 static int n_is_host(void *c)
 {
     (void)c;
-    return 1;
+    return !G.joined;
 }
 
 static int n_define(void *c, int mod, int slot, const nx_net_schema *s)
@@ -433,6 +529,18 @@ static nx_luau *start(int nmods, const unsigned *mem_mb, int net)
         game.player_give = g_give;
     if (!telling)
         game.script_error = NULL;
+    if (G.extended) {
+        game.want = g_want;
+        game.ent_vel = g_vel;
+        game.ent_awake = g_awake;
+        game.ent_peer = g_peer;
+        game.player_set_down = g_set_down;
+        game.ent_order = g_order;
+        game.raycast = g_raycast;
+        game.player_view = g_view;
+        game.ui_project = g_project;
+        game.missing_events = 0;
+    }
     cfg.game = &game;
     cfg.net = &fake_net;
     cfg.session_seed = 42;
@@ -815,6 +923,20 @@ static void test_unsupported(void)
     first = strstr(G.logs[0], "event input is not supported on this game build");
     second = first ? strstr(first + 1, "event input") : NULL;
     CHECK(first && !second, "unsupported event is named once");
+    finish();
+
+    run1("on('ui_draw', function()\n"
+         "  local e = player.get()\n"
+         "  assert(e.vel == nil and e.awake == nil and player.view() == nil)\n"
+         "  assert(not e:hurt(1) and not e:kill() and not e:push(e.pos))\n"
+         "  assert(ui.project(e.pos) == nil and world.raycast(e.pos,e.pos,e) == false)\n"
+         "end)\n");
+    G.in_map = 1;
+    new_ent("player");
+    ev_simple(NX_EV_UI_DRAW);
+    ev_simple(NX_EV_UI_DRAW);
+    CHECK(running(0) && !log_has(0, "error") && log_count(0, "is not supported") == 8,
+          "missing game functions fail and warn once apiece");
     finish();
 }
 
@@ -1394,6 +1516,138 @@ static void test_library_calls(void)
     finish();
 }
 
+static void draw_wait(void *ctx, float x, float y, float w, float h, uint32_t colour)
+{
+    g_ui_text(ctx, x, y, "", 0, w + h, colour, 0);
+}
+
+static int image_wait(void *ctx, int mod, const char *path, float x, float y, float w, float h)
+{
+    (void)path;
+    draw_wait(ctx, x, y, w, h, (uint32_t)mod);
+    return 1;
+}
+
+static void test_game_waits(void)
+{
+    clock_mod("on('ui_draw',function() ui.text(0,0,'x') ui.rect(0,0,1,1,255) "
+              "ui.image('a.png',0,0,1,1) ui.project(vector.create(0,0,-1)) end)", 1, 0, 0);
+    G.h->game.ui_rect = draw_wait;
+    G.h->game.ui_image = image_wait;
+    G.h->game.ui_project = g_project;
+    G.draw_cost = 110000;
+    for (int i = 0; i < 60; i++) {
+        G.fake_now += 16000;
+        ev_simple(NX_EV_UI_DRAW);
+    }
+    CHECK(running(0) && G.draws == 180 && G.h->accounts[NX_HELD].us < 1000 &&
+          !G.h->accounts[NX_FROZEN].us, "drawing waits do not count against the HUD");
+    CHECK(G.h->busy >= NX_LUAU_HELD_US / 2, "drawing still counts for shared messages");
+    finish();
+
+    for (int busy = 0; busy <= 1; busy++) {
+        clock_mod("on('ui_draw',function() for i=1,8 do assets.read_text('ui/story.txt') end end)", 1, 0, 0);
+        add_file(0, "ui/story.txt", "hello");
+        G.busy = busy;
+        G.game_cost = 900000;
+        ev_simple(NX_EV_UI_DRAW);
+        CHECK(!running(0) && G.file_reads == 6, "six slow reads stop the mod whether waiting or computing");
+        finish();
+    }
+
+    reset();
+    G.use_fake_clock = 1;
+    G.fake_step = 10;
+    add_file(0, "scripts/main.luau", "on('ui_draw',function() assets.read_text('ui/story.txt') end)");
+    add_file(0, "ui/story.txt", "hello");
+    for (int i = 1; i < 3; i++)
+        add_file(i, "scripts/main.luau", "net.define('x',{n='u8'}) net.on('x',function() for i=1,230 do end end)");
+    start(3, NULL, 6);
+    nx_luau_run_main(G.h);
+    G.game_cost = 40000;
+    for (int i = 0; i < 120; i++) {
+        G.fake_now += 16000;
+        ev_simple(NX_EV_UI_DRAW);
+        nx_luau_net_frame(G.h);
+    }
+    nx_net_value v = {.type = NX_NET_U8};
+    CHECK(nx_luau_net_ready(G.h, 1) && nx_luau_net_deliver(G.h, 1, 0, 2, &v, 1) && !nx_luau_net_ready(G.h, 2),
+          "other players still share the message budget while the game waits");
+    finish();
+}
+
+static uint64_t stepped(void *ctx)
+{
+    (void)ctx;
+    return G.fake_ran / G.quantum * G.quantum;
+}
+
+static uint64_t interrupted(void *ctx)
+{
+    (void)ctx;
+    G.fake_now += 10;
+    G.fake_ran += 10;
+    if (G.h->cur && G.h->cur->in_call) {
+        G.reads++;
+        if (G.quantum && G.reads == 3)
+            G.fake_now += 16000;
+        if (G.reads == G.pause_at) {
+            G.fake_now += G.fake_stall;
+            G.fake_ran += G.busy ? G.fake_stall : 0;
+        }
+    }
+    return G.fake_now;
+}
+
+static void test_interruptions(void)
+{
+    for (int mods = 1; mods <= 2; mods++) {
+        reset();
+        G.use_fake_clock = 1;
+        for (int i = 0; i < mods; i++)
+            add_file(i, "scripts/main.luau", "on('ui_draw',function() for i=1,505 do end end)");
+        start(mods, NULL, 0);
+        nx_luau_run_main(G.h);
+        G.h->clock_us = interrupted;
+        G.pause_at = 500 * mods;
+        for (int i = 0; i < 100; i++) {
+            G.reads = 0;
+            G.fake_now += 16000;
+            G.fake_stall = i % 2 ? 11000 : 100000;
+            uint64_t before = G.fake_ran;
+            ev_simple(NX_EV_UI_DRAW);
+            CHECK(G.h->accounts[NX_HELD].us <= G.fake_ran - before, "work before a pause counts only once");
+        }
+        CHECK(running(0) && running(mods - 1), "pauses do not stop either HUD");
+        finish();
+    }
+    const unsigned steps[] = {10000, 15625, 16000};
+    for (size_t k = 0; k < sizeof steps / sizeof steps[0]; k++) {
+        clock_mod("on('tick',function() for i=1,15 do end log.info('finished') end)", 0, 0, 0);
+        G.quantum = steps[k];
+        G.h->clock_us = interrupted;
+        G.h->thread_us = stepped;
+        G.pause_at = 6;
+        G.fake_stall = 30000;
+        for (unsigned i = 0; i < 3; i++) {
+            G.fake_now += 50000;
+            G.fake_ran = (101 + i) * G.quantum - 60;
+            G.reads = 0;
+            nx_luau_tick_begin(G.h, 0.016);
+            nx_luau_tick_end(G.h);
+        }
+        CHECK(running(0) && log_count(0, "finished") == 3, "one step of a coarse clock is not a slow script");
+        G.busy = 1;
+        G.fake_stall = NX_LUAU_FREEZE_US;
+        G.fake_now += 50000;
+        G.reads = 0;
+        nx_luau_tick_begin(G.h, 0.016);
+        nx_luau_tick_end(G.h);
+        CHECK(!running(0), "a real half second freeze stops immediately on a coarse clock");
+        finish();
+    }
+}
+
 static void test_slow_work(void)
 {
     int i;
@@ -1405,9 +1659,9 @@ static void test_slow_work(void)
     CHECK(G.loglen[0] == 0, "a full log takes nothing");
     finish();
 
-    clock_mod("on('tick', function() end)\n", 0, 0, 0);
-    G.stall_every = 4;
-    G.fake_stall = 900000;
+    clock_mod("on('tick', function() player.get() end)", 0, 0, 0);
+    G.in_map = 1;
+    G.game_cost = 900000;
     for (i = 0; i < 60 && running(0); i++) {
         G.fake_now += 1000000;
         nx_luau_tick_begin(G.h, 0.016);
@@ -1651,6 +1905,369 @@ static void test_entities(void)
     }
     CHECK(running(0), "entity handle rules");
     finish();
+}
+
+static void start_map(const char *first, const char *second)
+{
+    reset();
+    G.extended = G.use_fake_clock = G.alone = 1;
+    add_file(0, "scripts/main.luau", first);
+    if (second)
+        add_file(1, "scripts/main.luau", second);
+    start(second ? 2 : 1, NULL, 0);
+    nx_luau_run_main(G.h);
+    CHECK(running(0) && (!second || running(1)), "scripts started");
+    G.in_map = 1;
+    new_ent("player");
+    new_ent("beast_brute");
+    new_ent("door");
+}
+
+static void test_coop_players(void)
+{
+    start_map(
+        "local me, friend\n"
+        "on('map_start', function()\n"
+        "  me, friend = player.get(), world.find('player')[2]\n"
+        "  assert(me.peer == nil and friend.peer == nil)\n"
+        "  assert(player.set_down(true))\n"
+        "  assert(not pcall(function() me.peer = 1 end))\n"
+        "end)\n"
+        "on('damage', function(e, info)\n"
+        "  assert(e.peer == nil and info.source.peer == 2 and me.peer == 1)\n"
+        "  print('guest hit')\n"
+        "end)\n"
+        "on('death', function(e, killer)\n"
+        "  assert(killer.peer == 2 and me.peer == 1)\n"
+        "  print('guest kill')\n"
+        "end)\n"
+        "on('tick', function()\n"
+        "  assert(friend.peer == nil and me.peer == 2)\n"
+        "  print('stale friend')\n"
+        "end)\n",
+        "assert(player.set_down(true) == false)\n"
+        "on('tick', function()\n"
+        "  local p = player.get()\n"
+        "  assert(not pcall(player.set_down, 1))\n"
+        "  assert(player.set_down(true) == p.alive)\n"
+        "  assert(p == player.get() and p.hp == 50)\n"
+        "  print('checked')\n"
+        "end)\n"
+        "on('input', function()\n"
+        "  assert(player.set_down(false) == player.get().alive)\n"
+        "end)\n");
+    uint32_t other = new_ent("player");
+    ev_simple(NX_EV_MAP_START);
+    CHECK(G.down_calls == 1 && G.down[0], "a living player can mark himself down alone");
+    G.alone = 0;
+    nx_luau_event ev = {.kind = NX_EV_DAMAGE, .ent = {2, G.ents[2].gen}, .ent2 = {other, G.ents[other].gen},
+                        .str = "other"};
+    double amount = 10;
+    nx_luau_dispatch(G.h, &ev, &amount);
+    ev.kind = NX_EV_DEATH;
+    nx_luau_dispatch(G.h, &ev, NULL);
+    ++G.ents[other].gen;
+    G.joined = 1;
+    for (int i = 0; i < 2; ++i) {
+        nx_luau_tick_begin(G.h, 0.016);
+        CHECK(G.down[1] == G.ents[1].alive, "guest down flag belongs to the calling mod");
+        ev_simple(NX_EV_INPUT);
+        nx_luau_tick_end(G.h);
+        G.ents[1].alive = 0;
+    }
+    CHECK(log_has(0, "guest hit") && log_has(0, "guest kill") && log_count(0, "stale friend") == 2 &&
+              !log_has(0, "error"), "peer numbers on hits, kills and stale handles");
+    CHECK(log_count(1, "checked") == 2 && G.down_calls == 3 && !G.down[1] && !log_has(1, "error"),
+          "only a living guest in a map can mark himself down");
+    finish();
+}
+
+static void test_orders(void)
+{
+    start_map(
+        "local v = vector.create\n"
+        "local p, e\n"
+        "on('map_start', function()\n"
+        "  p, e = player.get(), world.find('beast_brute')[1]\n"
+        "  assert(e.vel == v(2,-3,4) and e.awake == false and p.awake == nil)\n"
+        "  assert(not pcall(e.hurt, nil, 1) and not pcall(e.hurt, e, nil))\n"
+        "  assert(not pcall(e.hurt, e, '3') and not pcall(e.hurt, e, 0/0))\n"
+        "  assert(not pcall(e.hurt, e, math.huge) and not pcall(e.hurt, e, 2, {}))\n"
+        "  assert(not pcall(e.kill, e, 1) and not pcall(e.push, e, nil))\n"
+        "  assert(not pcall(e.push, e, v(1,math.huge,2)))\n"
+        "  assert(not e:hurt(0) and not e:hurt(-1) and not e:hurt(1000001))\n"
+        "  local d = world.find('door')[1]\n"
+        "  assert(not d:hurt(1) and not d:kill())\n"
+        "  assert(e:hurt(1e6, p))\n"
+        "end)\n"
+        "on('input', function(action, down)\n"
+        "  assert(action == 'altfire' and e.awake)\n"
+        "  if down == true then assert(e:kill(nil))\n"
+        "  else assert(down == false and p:push(v(-3,5,2000))) end\n"
+        "end)\n"
+        "on('tick', function()\n"
+        "  assert(e.vel == nil and e.awake == nil and not e:kill(p))\n"
+        "  assert(not e:hurt(5) and not p:hurt(5, e) and not e:push(v(1,2,3)))\n"
+        "  print('stale')\n"
+        "end)\n",
+        "on('input', function() end)\n"
+        "on('input', function() end)\n"
+        "assert(not pcall(on, 'death', nil))\n");
+    for (int i = 0; i < NX_EV_COUNT; i++)
+        CHECK(G.wants[i] == (i == NX_EV_INPUT || i == NX_EV_TICK || i == NX_EV_MAP_START),
+              "want once per registered event across mods");
+    ev_simple(NX_EV_MAP_START);
+    nx_game_order *o = &G.last_order;
+    CHECK(G.orders == 1 && o->what == NX_GAME_HURT && o->ent.index == 2 && o->ent.gen == 2 &&
+              o->source.index == 1 && o->source.gen == 1 && o->value[0] == 1e6 &&
+              o->by == 1 && !o->depth, "hurt amount, target and source");
+    G.awake = 1;
+    nx_luau_event ev = {.kind = NX_EV_INPUT, .str = "altfire", .flag = 1};
+    nx_luau_dispatch(G.h, &ev, NULL);
+    CHECK(G.orders == 2 && o->what == NX_GAME_KILL && !o->source.gen, "press to kill");
+    ev.flag = 0;
+    nx_luau_dispatch(G.h, &ev, NULL);
+    CHECK(G.orders == 3 && o->what == NX_GAME_PUSH && o->ent.index == 1 &&
+              o->value[0] == -3 && o->value[1] == 5 && o->value[2] == 2000, "release to push");
+    G.ents[2].gen++;
+    nx_luau_tick_begin(G.h, 0.016);
+    nx_luau_tick_end(G.h);
+    CHECK(G.orders == 3 && log_has(0, "stale") && !log_has(0, "error"), "old handles rejected");
+    finish();
+
+    start_map("on('tick', function()\n"
+              "  local p, e, v = player.get(), world.find('beast_brute')[1], vector.create(1,2,3)\n"
+              "  assert(not e:hurt(10, p) and not p:kill() and not e:push(v))\n"
+              "  assert(p:push(v) == p.alive)\n"
+              "  print('guest')\n"
+              "end)\n"
+              "on('damage', function() return false end)\n"
+              "on('damage', function() print('heard') return 0 end)\n", NULL);
+    G.alone = 0;
+    G.joined = 1;
+    for (int i = 0; i < 2; i++) {
+        nx_luau_tick_begin(G.h, 0.016);
+        nx_luau_tick_end(G.h);
+        G.ents[1].alive = 0;
+    }
+    CHECK(G.orders == 1 && G.last_order.what == NX_GAME_PUSH && G.last_order.ent.index == 1 &&
+              log_count(0, "guest") == 2, "a guest can only push the living local player");
+    double amount = 42;
+    ev = (nx_luau_event){.kind = NX_EV_DAMAGE};
+    CHECK(!nx_luau_dispatch(G.h, &ev, &amount) && amount == 42 && log_has(0, "heard"),
+          "guest observes damage without changing or cancelling it");
+    G.ents[1].alive = 1;
+    nx_game_ent own;
+    CHECK(g_player_get(NULL, &own), "the guest has a player");
+    ev = (nx_luau_event){.kind = NX_EV_DAMAGE, .ent = own};
+    CHECK(nx_luau_dispatch(G.h, &ev, &amount), "a guest decides on the hits on his own player");
+    finish();
+}
+
+static void test_view(void)
+{
+    start_map(
+        "local v = vector.create\n"
+        "local a, b = v(-2000,3000,0), v(6000,5000,2)\n"
+        "assert(player.view() == nil and not pcall(ui.project, a))\n"
+        "local e\n"
+        "on('map_start', function()\n"
+        "  local eye, dir = player.view()\n"
+        "  assert(eye == v(1,2,3) and dir == v(0,0,-1))\n"
+        "  assert(not pcall(world.raycast, nil, b) and not pcall(world.raycast, a, b, 2))\n"
+        "  assert(not pcall(world.raycast, a, v(0/0,1,2)))\n"
+        "  local hit, point, ent = world.raycast(a,b)\n"
+        "  assert(hit and point == v(2000,4000,1) and ent.kind == 'beast_brute')\n"
+        "  e = ent\n"
+        "  assert(world.raycast(b,a,nil) == false)\n"
+        "  hit, point, ent = world.raycast(a,b,e)\n"
+        "  assert(hit and point == v(2000,4000,1) and ent == nil)\n"
+        "end)\n"
+        "on('ui_draw', function()\n"
+        "  assert(not pcall(ui.project, nil) and not pcall(ui.project, v(1,2,math.huge)))\n"
+        "  assert(ui.project(v(1,2,3)) == nil)\n"
+        "  local x,y = ui.project(v(1024,3072,-1))\n"
+        "  assert(x == 0.25 and y == 0.75 and player.view() == nil)\n"
+        "  local hit, _, ent = world.raycast(a,b,e)\n"
+        "  assert(hit and ent and ent ~= e)\n"
+        "  print('projected')\n"
+        "end)\n", NULL);
+    ev_simple(NX_EV_MAP_START);
+    CHECK(G.rays == 3 && G.ignore == 2 && !log_has(0, "error"), "unclamped rays and ignore");
+    G.ents[2].gen++;
+    G.camera = 1;
+    ev_simple(NX_EV_UI_DRAW);
+    CHECK(!G.ignore && log_has(0, "projected") && !G.draws, "stale ignore, map camera and projection");
+    finish();
+}
+
+static void test_order_ray_limits(void)
+{
+    const char *src =
+        "local v, a = vector.create, vector.create(0,0,0)\n"
+        "on('tick', function()\n"
+        "  local e = player.get()\n"
+        "  for i = 1, 62 do assert(e:hurt(0.5,nil)) end\n"
+        "  assert(e:kill() and e:push(a))\n"
+        "  assert(not e:kill() and not e:hurt(1) and not e:push(a))\n"
+        "  for i = 1, 64 do assert(world.raycast(a,v(1,0,0))) end\n"
+        "  assert(not world.raycast(a,a) and not world.raycast(a,a))\n"
+        "  print('limited')\n"
+        "end)\n"
+        "on('ui_draw', function() assert(not player.get():kill() and not world.raycast(a,a)) end)\n";
+    start_map(src, src);
+    for (int i = 0; i < 2; i++) {
+        nx_luau_tick_begin(G.h, 0.016);
+        nx_luau_tick_end(G.h);
+        ev_simple(NX_EV_UI_DRAW);
+    }
+    CHECK(G.orders == 4 * NX_LUAU_ORDERS && G.rays == 4 * NX_LUAU_RAYS, "limits per mod and tick");
+    for (int i = 0; i < 2; i++)
+        CHECK(log_count(i, "limited") == 2 && log_count(i, "push limit") == 2 &&
+                  log_count(i, "world.raycast call limit") == 2 && !log_has(i, "error"),
+              "one warning per tick for orders and rays");
+    finish();
+
+    start_map("local a = vector.create(0,0,0)\n"
+              "on('map_start', function() assert(player.get():push(a) and world.raycast(a,a)) print('fresh') end)\n"
+              "on('tick', function()\n"
+              "  for i = 1, 64 do assert(player.get():push(a) and world.raycast(a,a)) end\n"
+              "end)\n", NULL);
+    for (int i = 0; i < 2; i++) {
+        ev_simple(NX_EV_MAP_START);
+        nx_luau_tick_begin(G.h, 0.016);
+        nx_luau_tick_end(G.h);
+    }
+    CHECK(log_count(0, "fresh") == 2 && !log_has(0, "error"), "a new map starts with fresh limits");
+    finish();
+
+    start_map("local v, a = vector.create, vector.create(0,0,0)\n"
+              "on('tick', function()\n"
+              "  assert(not world.raycast(a,v(32768,1,0)))\n"
+              "  assert(not world.raycast(v(-3e38,0,0),v(3e38,0,0)))\n"
+              "  for i = 1,8 do assert(world.raycast(a,v(0,0,32768))) end\n"
+              "  assert(not world.raycast(a,v(0,0.5,0)))\n"
+              "  for i = 12,64 do assert(not world.raycast(a,v(32769,0,0))) end\n"
+              "  assert(not world.raycast(a,a))\n"
+              "  print('length')\n"
+              "end)\n", NULL);
+    for (int i = 0; i < 2; i++) {
+        nx_luau_tick_begin(G.h, 0.016);
+        nx_luau_tick_end(G.h);
+    }
+    CHECK(G.rays == 16 && log_count(0, "info: length") == 2 &&
+              log_count(0, "world.raycast exceeds") == 2, "individual and total ray length");
+    finish();
+}
+
+static void test_damage_orders(void)
+{
+    start_map(
+        "on('damage', function(e, info)\n"
+        "  assert(e.kind == 'beast_brute' and info.source == player.get())\n"
+        "  if info.kind == 'head' then return -1 end\n"
+        "  if info.kind == 'shot' then return info.amount * 2 end\n"
+        "  if info.kind == 'blast' then return 1e9 end\n"
+        "  if info.kind == 'kick' then return 0/0 end\n"
+        "  if info.kind == 'fire' then error('bad hit') end\n"
+        "  if info.kind == 'zone' then while true do end end\n"
+        "end)\n",
+        "on('map_start', function() assert(world.find('beast_brute')[1]:hurt(4,player.get())) end)\n"
+        "on('damage', function(e, info)\n"
+        "  if info.kind == 'script' then\n"
+        "    if not e:hurt(info.amount, info.source) then\n"
+        "      assert(not e:kill() and not e:push(e.vel)) print('refused')\n"
+        "    end\n"
+        "  elseif info.kind == 'shot' then assert(info.amount == 8) return false\n"
+        "  elseif info.kind == 'blast' then assert(info.amount == 1e6) return 7\n"
+        "  elseif info.kind == 'head' then assert(info.amount == 0)\n"
+        "  else assert(info.amount == 4) print('unchanged') end\n"
+        "end)\n"
+        "on('death', function(e,killer)\n"
+        "  assert(e.kind == 'beast_brute' and e.hp == 0 and not e.alive and e.pos and e.ori and e.id == 2)\n"
+        "  assert(not e:hurt(1) and not e:kill() and not e:push(e.pos))\n"
+        "  if killer then assert(killer:push(killer.vel)) else print('unknown') end\n"
+        "end)\n");
+    ev_simple(NX_EV_MAP_START);
+    nx_game_order *o = &G.last_order;
+    nx_luau_event ev = {.kind = NX_EV_DAMAGE, .str = "script"};
+    for (int i = 0; i <= NX_LUAU_DEPTH; i++) {
+        CHECK(G.orders == i + 1 && o->depth == i && o->by == 2 && o->what == NX_GAME_HURT,
+              "order depth and mod follow the hit");
+        ev.ent = o->ent;
+        ev.ent2 = o->source;
+        ev.by = o->by;
+        ev.depth = o->depth;
+        double amount = o->value[0];
+        nx_luau_tick_begin(G.h, 0.016);
+        nx_luau_dispatch(G.h, &ev, &amount);
+        nx_luau_tick_end(G.h);
+    }
+    CHECK(G.orders == 4 && log_count(1, "damage chain too deep") == 1 && log_has(1, "refused"),
+          "all orders refused past depth three");
+    ev.by = ev.depth = 0;
+    static const char *kinds[] = {"shot", "head", "blast", "kick", "fire", "zone"};
+    static const double expected[] = {8, 0, 7, 4, 4, 4};
+    for (int i = 0; i < 6; i++) {
+        double amount = 4;
+        ev.str = kinds[i];
+        G.fake_step = i == 5 ? 50 : 0;
+        nx_luau_tick_begin(G.h, 0.016);
+        CHECK(nx_luau_dispatch(G.h, &ev, &amount) == (i == 0) && amount == expected[i],
+              "two mods change, clamp, cancel or leave damage alone");
+        nx_luau_tick_end(G.h);
+    }
+    CHECK(log_has(0, "non-finite") && log_has(0, "bad hit") && log_has(0, "CPU budget exceeded") &&
+              log_count(1, "unchanged") == 3, "invalid replies, errors and overruns leave damage alone");
+    ev.str = "shot";
+    ev.num = 4;
+    CHECK(nx_luau_dispatch(G.h, &ev, NULL), "direct hit can use the amount in the event");
+    G.ents[2].alive = 0;
+    G.ents[2].hp = 0;
+    ev.kind = NX_EV_DEATH;
+    ev.depth = 3;
+    nx_luau_dispatch(G.h, &ev, NULL);
+    ev.ent2 = (nx_game_ent){0};
+    nx_luau_dispatch(G.h, &ev, NULL);
+    CHECK(G.orders == 5 && !o->depth && log_has(1, "unknown") && !log_has(1, "error"),
+          "death arguments and depth after damage");
+    finish();
+}
+
+static void test_queued_damage(void)
+{
+    start_map("on('map_start', function() world.spawn('beast_brute',vector.create(0,0,0)) end)\n"
+              "on('damage', function() return 3 end)\n"
+              "on('damage', function(_,info) assert(info.amount == 17) return false end)\n",
+              "on('damage', function(e,info)\n"
+              "  assert(info.amount == 17 and info.source == nil and info.kind == 'other')\n"
+              "  assert(e:hurt(1))\n"
+              "end)\n");
+    G.damage_by = 2;
+    ev_simple(NX_EV_MAP_START);
+    CHECK(G.orders == 1 && G.last_order.depth == 2 && !log_has(0, "error") && !log_has(1, "error"),
+          "queued damage keeps its amount and depth, ignores every reply");
+    finish();
+
+    for (int queued = 0; queued < 2; queued++) {
+        start_map("on('map_start', function() world.spawn('beast_brute',vector.create(0,0,0)) end)\n"
+                  "on('damage', function() player.get() end)\n", "");
+        G.game_cost = 1900;
+        G.damage_by = 2;
+        nx_luau_event ev = {.kind = NX_EV_DAMAGE, .num = 17, .by = 2};
+        for (int i = 0; i < 3000 && running(1) && running(0); i++) {
+            nx_luau_tick_begin(G.h, 0.016);
+            if (queued) {
+                ev_simple(NX_EV_MAP_START);
+                forget_ents();
+            } else
+                nx_luau_dispatch(G.h, &ev, NULL);
+            nx_luau_tick_end(G.h);
+        }
+        CHECK(running(0) && !running(1) && !strcmp(reason(1), "CPU budget"),
+              "the named mod pays for direct and queued damage handlers");
+        finish();
+    }
 }
 
 static void test_dispatch(void)
@@ -2238,6 +2855,8 @@ int main(void)
     test_alike_keys();
     test_library_calls();
     test_slow_work();
+    test_game_waits();
+    test_interruptions();
     test_slow_together();
     test_many_handlers();
     test_split_freeze();
@@ -2245,6 +2864,12 @@ int main(void)
     test_events_of_mods();
     test_give();
     test_entities();
+    test_coop_players();
+    test_orders();
+    test_view();
+    test_order_ray_limits();
+    test_damage_orders();
+    test_queued_damage();
     test_dispatch();
     test_limits();
     test_store();

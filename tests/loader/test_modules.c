@@ -2,6 +2,7 @@
 
 #include "nx_modules.h"
 #include "../../src/get/nx_update_start.h"
+#include "engine_gamedata.h"
 
 #include <windows.h>
 
@@ -14,6 +15,8 @@ void nx_update_start(const char *game, int self, nx_update_how how)
 
 void nx_update_reached(int quiet) { nx_log(quiet ? "testupdate quiet" : "testupdate reached"); }
 void nx_again_wait(void) {}
+
+double nx_gamedata_ratio(const char *name) { return name[0] != 0; }
 
 void nx_update_end(void) { nx_log("testupdate end"); }
 

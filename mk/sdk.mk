@@ -12,10 +12,10 @@ $(SDK_CHECKER): tests/sdk/check_mod.c mk/sdk.mk $$(SDK_LANE_SRC) $$(SDK_HEADERS)
 
 .PHONY: test-sdk
 test-sdk: $(SDK_CHECKER)
-	$(SDK_CHECKER) examples/ember_station examples/horde_coop examples/hello_world examples/bottomless
+	$(SDK_CHECKER) examples/ember_station examples/horde_coop examples/hello_world examples/bottomless examples/heavy_shotgun
 	@mkdir -p $(BUILD)/sdk/no_such_key/gamedata
 	@printf 'format = 1\nid = no_such_key\ntitle = T\nversion = 1.0.0\ngamedata = gamedata/a.gd\n' > $(BUILD)/sdk/no_such_key/mod.txt
-	@printf '[gun_shotgun]\ndamage = 3\n' > $(BUILD)/sdk/no_such_key/gamedata/a.gd
+	@printf '[nonexistent]\ndamage = 3\n' > $(BUILD)/sdk/no_such_key/gamedata/a.gd
 	$(SDK_CHECKER) $(BUILD)/sdk/no_such_key 2>&1 | grep -q 'gamedata/a.gd:1: unknown section, the game has only those'
 	@rm -rf $(BUILD)/sdk/control; mkdir -p $(BUILD)/sdk/control/scripts
 	@printf 'format = 1\nid = control\ntitle = T\nversion = 1.0.0\n' > $(BUILD)/sdk/control/mod.txt

@@ -45,6 +45,28 @@ static void exit_of_host(const letter *hello)
     press_button();
     assert(!end_flag && told_end(3, 10, HOST) && !strcmp(logged, "Player 1 is at the exit."));
     assert(drew("You are at the exit. Waiting for Player: 10 s."));
+    second = "Big Bob";
+    assert(drew("Waiting for Big Bob: 10 s."));
+    second = "A.B";
+    assert(drew("Waiting for A.B: 10 s."));
+    second = "Al: Ana";
+    assert(drew("Waiting for \"Al: Ana\": 10 s."));
+    second = "WWWWWWWWWWWWWWWWWWWWW. A";
+    assert(drew("...\": 10 s."));
+    second = "Player";
+    coop_say_ended("Host ended the level. Al");
+    assert(drew("\"Host ended the level. Al\" ended the level."));
+    coop_say_ended("Al. Bob");
+    assert(drew("\"Al. Bob\" ended the level."));
+    coop_say_ended("Al! Bob");
+    assert(drew("\"Al! Bob\" ended the level."));
+    coop_say_ended("Al? Bob");
+    assert(drew("\"Al? Bob\" ended the level."));
+    coop_say_ended("Bob left.");
+    assert(drew("\"Bob left.\" ended the level."));
+    coop_say_ended("Al\"Bob");
+    assert(drew("\"Al'Bob\" ended the level."));
+    nx_coop_say("");
     world[1].a.hp = 90;
     keep_saying(hello, 70);
     assert(world[1].a.hp == 200 && told_by(last(PEOPLE), HOST).flags & FINISHED);
@@ -64,6 +86,7 @@ static void exit_of_host(const letter *hello)
     press_button();
     pressed_it = end_letter(3, 0, JOINER);
     deliver(&pressed_it, 1);
+    assert(!drew("Waiting for"));
     run(1);
     assert(end_flag == 3 && told_end(3, 0, HOST));
 
@@ -207,7 +230,8 @@ static void exit_of_guest(const letter *of_host)
     assert(!nx_coop_goes_on() && told_end(0, 0, JOINER));
     l = end_letter(0, 10, HOST);
     deliver(&l, 1);
-    assert(drew("Waiting for Host: 10 s.") && !nx_coop_goes_on());
+    assert(!drew("Waiting for"));
+    assert(!nx_coop_goes_on());
     run(130);
     assert(nx_coop_follows());
 
@@ -223,6 +247,9 @@ static void exit_of_guest(const letter *of_host)
     press_button();
     run(2);
     assert(!end_flag && told_end(3, 0, JOINER) && drew("Waiting for the others."));
+    l = end_letter(0, 0, HOST);
+    deliver(&l, 1);
+    assert(!drew("Waiting for the others.") && drew("You are at the exit. Waiting for Third."));
     present = 2;
 
     meets(of_host, JOINER);
@@ -240,6 +267,32 @@ static void exit_of_guest(const letter *of_host)
     assert(!end_flag && !menu_open);
     run(1);
     assert(end_flag == 5 && drew("Host ended the level."));
+    nx_coop_round();
+    assert(!drew("ended the level."));
+    nx_coop_say("Ana joined.");
+    nx_coop_round();
+    assert(drew("Ana joined."));
+
+    meets(of_host, JOINER);
+    l = end_letter(3, 10, HOST);
+    deliver(&l, 1);
+    press_button();
+    assert(!drew("Waiting for"));
+    assert(!end_flag);
+
+    meets(of_host, JOINER);
+    press_button();
+    l = end_letter(3, 10, JOINER);
+    deliver(&l, 1);
+    now += 10000;
+    assert(!drew("0 s."));
+    l = end_letter(3, 0, JOINER);
+    deliver(&l, 1);
+    run(1);
+    l = end_letter(0, 10, HOST);
+    deliver(&l, 1);
+    now += 10000;
+    assert(!drew("0 s."));
 
     meets(of_host, JOINER);
     left = 0;

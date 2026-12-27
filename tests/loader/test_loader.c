@@ -49,11 +49,14 @@ static void test_parse(void)
         "\tfield = a.d 0x24 cstr<4096>\n"
         "data = a.e 0x30 vec3f rw 0x10 4 " H64 "\n"
         "gd = s.k_1 0x40 f32 -1.5 2e3 0x10 4 " H64 "\n"
+        "site = melee:ebp 0x81 0x51\nsite = melee 0x71\nsite = shot_or_kick:edi 0x61\n"
         "hook = a.f detour 0xFFFFFFF0 custom:eax=a1,ecx=a2 0 5 16 " H64;
     char err[256], big[1100];
     ttab t;
     CHECK(parse(good, sizeof good - 1, &t, err) == 0);
     CHECK(t.build == 7 && t.n == 6 && t.hash[0] == 0xe7 && t.hash[31] == 0x10);
+    CHECK(t.nsites == 4 && t.sites[0].addr == 0x51 && t.sites[3].addr == 0x81);
+    CHECK(!strcmp(t.sites[1].reg, "edi") && !strcmp(t.sites[2].id, "site.melee") && !t.sites[2].reg[0]);
     CHECK(t.e[0].kind == K_DETOUR && t.e[0].conv == C_CDECL && t.e[0].addr == 0x10 &&
           t.e[0].steal == 5 && t.e[0].check_len == 16 && t.e[0].arg_bytes == 8 &&
           t.e[0].check_addr == 0x10);
@@ -92,6 +95,7 @@ static void test_parse(void)
             CHECK(strstr(out, "nx_addr_ntables = 1;") != NULL);
             CHECK(strstr(out, "\"eax=a1,ecx=a2\"") != NULL);
             CHECK(strstr(out, "0xfffffff0u") != NULL);
+            CHECK(strstr(out, "{0x00000061u, \"shot_or_kick\", \"edi\"}") && strstr(out, "nx_s0, 4}"));
         }
     }
     tbl_free(&t);
@@ -103,6 +107,18 @@ static void test_parse(void)
     }
 
     expect_bad("", 0);
+    expect_bad("site = hit\n", 1);
+    expect_bad("site = hit 12\n", 1);
+    expect_bad("site = hit 0x0\n", 1);
+    expect_bad("site = hit 0x100000000\n", 1);
+    expect_bad("site = hit 0x1 0x2 0x3 0x4 0x5 0x6 0x7 0x8 0x9 0xa 0xb 0xc\n", 1);
+    expect_bad("site = hit 0x1 0x01\n", 1);
+    expect_bad("site = hit 0x2\nsite = shot:ebx 0x2\n", 1);
+    expect_bad("site = hit:eax 0x1\n", 1);
+    expect_bad("site = hit: 0x1\n", 1);
+    expect_bad("site = :esi 0x1\n", 1);
+    expect_bad("site = hit2 0x1\n", 1);
+    expect_bad("site = Hit 0x1\n", 1);
     expect_bad("format = 1\nbuild = 7\n", 0);
     expect_bad("format = 2\nbuild = 7\nexe_sha256 = " H64 "\n", 0);
     expect_bad("build = 8\n", 1);
@@ -202,8 +218,49 @@ static void test_parse(void)
     }
 }
 
+static void test_numbers(void)
+{
+    static const char prov[] = "| `gun.*` | numbers | me | you | 2026-12-27 |\n";
+    static const char good[] =
+        HEAD "num = gun.a here i8 0x10 1 -1 0x10 16 " H64 "\n"
+             "num = gun.a.2 here i32 0x11 0.5 2 0x10 16 " H64 "\n"
+             "num = gun.b cell f64 0x15 -1 0 0x10 16 " H64 "\n"
+             "num = gun.c live i32 0x80 1 0 0x10 16 " H64 "\n"
+             "num = gun.d here f32 0x19 1 0 0x10 16 " H64 "\n"
+             "num = gun.e cell f32 0x20 1 0 0x20 4 " H64 "\n";
+    static const char other[] = HEAD "field = gun.a 0x18 i32\n";
+    static const char outside[] = HEAD "num = guns.a live i32 0x80 1 0 0x10 16 " H64 "\n";
+    tprov p;
+    ttab t;
+    char err[256];
+    CHECK(!tbl_prov_load(prov, sizeof prov - 1, &p, err, sizeof err));
+    CHECK(!parse(good, sizeof good - 1, &t, err) && !tbl_prov_check(&t, &p, err, sizeof err));
+    CHECK(t.n == 6 && t.e[0].kind == NX_K_NUM && t.e[0].type == NX_T_I8 && t.e[0].mode == NX_NUM_HERE &&
+          t.e[1].min == 0.5 && t.e[1].max == 2 && t.e[2].mode == NX_NUM_CELL && t.e[3].mode == NX_NUM_LIVE);
+    tbl_free(&t);
+    CHECK(!parse(other, sizeof other - 1, &t, err) && tbl_prov_check(&t, &p, err, sizeof err));
+    tbl_free(&t);
+    CHECK(!parse(outside, sizeof outside - 1, &t, err) && tbl_prov_check(&t, &p, err, sizeof err));
+    tbl_free(&t);
+    tbl_prov_free(&p);
+    expect_bad("num = a.b here f64 0x10 1 0 0x10 16 " H64, 1);
+    expect_bad("num = a.b cell i32 0x10 1 0 0x10 16 " H64, 1);
+    expect_bad("num = a.b live f32 0x10 1 0 0x10 16 " H64, 1);
+    expect_bad("num = a.b here i8 0x10 nan 0 0x10 16 " H64, 1);
+    expect_bad("num = a.b here i32 0x1d 1 0 0x10 16 " H64, 1);
+    expect_bad("num = a.b live i32 0xfffffffe 1 0 0x10 16 " H64, 1);
+    expect_bad("num = a.b cell f64 0x12 1 0 0x10 16 " H64 "\n"
+               "num = a.c here i8 0x15 1 0 0x10 16 " H64, 1);
+    expect_bad("hook = a.a detour 0x10 cdecl 0 5 16 " H64 "\n"
+               "num = a.b here i32 0x14 1 0 0x10 16 " H64, 1);
+    expect_bad("num = a.b here i32 0x14 1 0 0x10 16 " H64 "\n"
+               "hook = a.a detour 0x17 cdecl 0 5 16 " H64, 1);
+}
+
 static void test_prov(void)
 {
+    static const char sites[] = HEAD "site = hit:ebx 0x2\nsite = hit:esi 0x1\n";
+    static const char row[] = "| site.hit | n | a | r | d |\n";
     static const char prov[] =
         "# Provenance\n\n| Id | Note | Author | Reviewer | Date |\n|-|-|-|-|-|\n"
         "| `a.b` | n1 | me | you | 2026-12-08 |\n"
@@ -221,6 +278,19 @@ static void test_prov(void)
     ttab t;
     CHECK(tbl_prov_load(prov, sizeof prov - 1, &p, err, sizeof err) == 0);
     CHECK(p.n == 2);
+    CHECK(parse(sites, sizeof sites - 1, &t, err) == 0 && tbl_prov_check(&t, &p, err, sizeof err) != 0 &&
+          strstr(err, "site.hit has no provenance row"));
+    tprov rows;
+    CHECK(tbl_prov_load(row, sizeof row - 1, &rows, err, sizeof err) == 0);
+    CHECK(tbl_prov_check(&t, &rows, err, sizeof err) == 0);
+    tbl_free(&t);
+    tbl_prov_free(&rows);
+    const nx_addr_site list[] = {{3, "head", ""}, {7, "shot", ""}, {11, "melee", "esi"}};
+    nx_addr_table table = {.sites = list, .nsites = 3};
+    CHECK(nx_addr_site_at(&table, 3) == list && nx_addr_site_at(&table, 7) == list + 1 &&
+          nx_addr_site_at(&table, 11) == list + 2);
+    CHECK(!nx_addr_site_at(NULL, 7) && !nx_addr_site_at(&table, 2) && !nx_addr_site_at(&table, 9) &&
+          !nx_addr_site_at(&table, 12));
     CHECK(parse(tab, sizeof tab - 1, &t, err) == 0 && tbl_prov_check(&t, &p, err, sizeof err) == 0);
     tbl_free(&t);
     CHECK(parse(tab2, sizeof tab2 - 1, &t, err) == 0 && tbl_prov_check(&t, &p, err, sizeof err) != 0 &&
@@ -546,6 +616,7 @@ static void test_gstr(void)
 int main(void)
 {
     test_parse();
+    test_numbers();
     test_prov();
     test_tables();
     test_core_fallback();

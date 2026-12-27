@@ -172,16 +172,45 @@ static int delete_file(const wchar_t *path)
     return 0;
 }
 
-static int in_the_way(const wchar_t *path)
+static int archive_name(const wchar_t *name)
 {
-    DWORD attrs = GetFileAttributesW(path);
-    return (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY)) ||
-           !nx_vfs_unlinked(g_game_dir, path);
+    const wchar_t *form = L"loader-########-######Z.log";
+    for (; *form; ++form, ++name)
+        if (*form == L'#' ? *name < L'0' || *name > L'9' : *name != *form)
+            return 0;
+    return !*name;
+}
+
+static void discard_log(const wchar_t *name)
+{
+    wchar_t p[PATH_W];
+    if (mods_path(p, name) || !nx_vfs_unlinked(g_game_dir, p))
+        return;
+    DWORD a = GetFileAttributesW(p);
+    if (a == INVALID_FILE_ATTRIBUTES || (a & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+        return;
+    if (DeleteFileW(p) || !(a & FILE_ATTRIBUTE_READONLY) || GetLastError() != ERROR_ACCESS_DENIED)
+        return;
+    typedef BOOL(WINAPI *set_fn)(LPCWSTR, DWORD);
+    set_fn set = (set_fn)(nx_fn)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetFileAttributesW");
+    if (!set)
+        return;
+    HANDLE file = CreateFileW(p, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (file == INVALID_HANDLE_VALUE)
+        return;
+    BY_HANDLE_FILE_INFORMATION info;
+    int single = GetFileInformationByHandle(file, &info) && info.nNumberOfLinks == 1 &&
+                 !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
+    CloseHandle(file);
+    DWORD writable = a & ~FILE_ATTRIBUTE_READONLY;
+    if (single && set(p, writable ? writable : FILE_ATTRIBUTE_NORMAL) && !DeleteFileW(p))
+        set(p, a);
 }
 
 static void log_keep(void)
 {
-    wchar_t p[PATH_W], old[PATH_W], spec[PATH_W], last[MAX_PATH], wide[40];
+    wchar_t p[PATH_W], old[PATH_W], spec[PATH_W], wide[40];
     char name[40];
     WIN32_FILE_ATTRIBUTE_DATA a;
     if (mods_path(p, L"loader.log") || !nx_vfs_unlinked(g_game_dir, p) ||
@@ -201,23 +230,28 @@ static void log_keep(void)
         wide[i] = (wchar_t)name[i];
     if (mods_path(old, wide) || !MoveFileExW(p, old, 0) || mods_path(spec, L"loader-*Z.log"))
         return;
-    for (;;) {
-        WIN32_FIND_DATAW f;
-        HANDLE h = FindFirstFileW(spec, &f);
-        int kept = 0;
-        if (h == INVALID_HANDLE_VALUE)
-            return;
-        do {
-            if ((f.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
-                mods_path(p, f.cFileName) || !nx_vfs_unlinked(g_game_dir, p))
-                continue;
-            if (!kept++ || wcscmp(f.cFileName, last) < 0)
-                wcscpy(last, f.cFileName);
-        } while (FindNextFileW(h, &f));
-        FindClose(h);
-        if (kept <= NX_LOGS_OLD || mods_path(p, last) || !delete_file(p))
-            return;
-    }
+    WIN32_FIND_DATAW f;
+    HANDLE h = FindFirstFileW(spec, &f);
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    wchar_t kept[NX_LOGS_OLD + 1][sizeof wide / sizeof *wide];
+    int count = 0;
+    do {
+        if ((f.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+            !archive_name(f.cFileName) || mods_path(p, f.cFileName) || !nx_vfs_unlinked(g_game_dir, p))
+            continue;
+        int i = count;
+        while (i && wcscmp(f.cFileName, kept[i - 1]) > 0) {
+            wcscpy(kept[i], kept[i - 1]);
+            --i;
+        }
+        wcscpy(kept[i], f.cFileName);
+        if (count < NX_LOGS_OLD)
+            ++count;
+        else
+            discard_log(kept[count]);
+    } while (FindNextFileW(h, &f));
+    FindClose(h);
 }
 
 static int log_open(void)
@@ -229,16 +263,17 @@ static int log_open(void)
     for (size_t i = 0; i < sizeof names / sizeof names[0]; ++i) {
         if (mods_path(p, names[i]) != 0)
             return MODS_CLOSED;
-        if (delete_file(p) || GetLastError() == ERROR_FILE_NOT_FOUND) {
-            g_log = CreateFileW(p, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_NEW,
-                                FILE_ATTRIBUTE_NORMAL, NULL);
-            if (g_log != INVALID_HANDLE_VALUE)
-                return 0;
-            if (GetLastError() != ERROR_FILE_EXISTS && GetLastError() != ERROR_ALREADY_EXISTS)
-                return MODS_CLOSED;
-        } else if (!in_the_way(p)) {
+        int removed = delete_file(p);
+        if (!removed && GetLastError() != ERROR_FILE_NOT_FOUND)
+            continue;
+        g_log = CreateFileW(p, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_NEW,
+                            FILE_ATTRIBUTE_NORMAL, NULL);
+        if (g_log != INVALID_HANDLE_VALUE)
+            return 0;
+        DWORD error = GetLastError();
+        if (!removed && error != ERROR_FILE_EXISTS && error != ERROR_ALREADY_EXISTS &&
+            error != ERROR_DELETE_PENDING && error != ERROR_SHARING_VIOLATION)
             return MODS_CLOSED;
-        }
     }
     return MODS_NO_LOG;
 }
@@ -493,8 +528,19 @@ static int verify_table(void)
     g_ok = ok;
     g_hooked = hooked;
     nx_write_unlock();
-    for (i = 0; i < g_tab->n; i++)
+    unsigned numbers = 0, verified = 0;
+    for (i = 0; i < g_tab->n; i++) {
+        if (g_tab->entries[i].kind == NX_K_NUM) {
+            ++numbers;
+            if (g_ok[i]) {
+                ++verified;
+                continue;
+            }
+        }
         nx_log("entry %s %s", g_tab->entries[i].id, g_ok[i] ? "verified" : "MISSING (check failed)");
+    }
+    if (numbers)
+        nx_log("num: %u of %u verified", verified, numbers);
     return 0;
 }
 

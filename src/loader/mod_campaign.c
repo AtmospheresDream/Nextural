@@ -273,6 +273,7 @@ static void end_level(const char *reason)
     if (!nx.ctx->in_level)
         return;
     carried = !strcmp(reason, "exit") || !strcmp(reason, "death");
+    nx_engine_tell(1);
     nx.ctx->in_level = 0;
     nx_event(NX_EV_MAP_END, reason, 0, 0);
     nx_store_live(0);
@@ -350,7 +351,7 @@ static void set_title(size_t longest)
     replace_string(object, text);
 }
 
-static int title_scene(const char *map)
+int nx_title_scene(const char *map)
 {
     return !strncmp(map, "menu", 4) && map[4] >= '0' && map[4] <= '9' && !map[5];
 }
@@ -359,7 +360,7 @@ int nx_level_runs(void)
 {
     char map[sizeof nx.map];
     const void *name = (const void *)(uintptr_t)nx_addr_of("map.name");
-    return nx.ctx->in_level || (name && nx_gstr_read(name, map, sizeof map) > 0 && !title_scene(map));
+    return nx.ctx->in_level || (name && nx_gstr_read(name, map, sizeof map) > 0 && !nx_title_scene(map));
 }
 
 static void loaded_map(void)
@@ -368,7 +369,7 @@ static void loaded_map(void)
     if (nx_main_thread()) {
         ++nx.map_generation;
         nx_log("map.load_end map=%s", nx.map);
-        if (title_scene(nx.map)) {
+        if (nx_title_scene(nx.map)) {
             carried = 0;
             return;
         }

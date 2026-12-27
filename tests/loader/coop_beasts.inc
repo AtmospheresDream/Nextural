@@ -12,6 +12,7 @@ static creature creatures[WORLD];
 static nx_beast_watch eyes;
 static struct {
     int end[NX_BEAST_LOST + 1], fired, played, bled, struck, hurt_me, made, laid, logged;
+    int asked, cancel, deaths;
     float damage, my_damage, push;
     uint32_t who;
     char sound[33], shot[33];
@@ -110,7 +111,7 @@ int nx_engine_let_go(nx_game_ent e, int asleep)
     c->held = 0;
     return 1;
 }
-int nx_engine_beast_end(nx_game_ent e, int how, uint32_t who)
+static int end_beast(nx_game_ent e, int how, uint32_t who, int quiet)
 {
     creature *c = creature_at(e);
     (void)who;
@@ -118,6 +119,8 @@ int nx_engine_beast_end(nx_game_ent e, int how, uint32_t who)
     if (!c)
         return 0;
     assert(!c->ended || how != NX_BEAST_FALL);
+    if (!quiet && how <= NX_BEAST_BLOWN)
+        ++did.deaths;
     ++did.end[how];
     c->ended = how;
     c->held = 0;
@@ -126,16 +129,23 @@ int nx_engine_beast_end(nx_game_ent e, int how, uint32_t who)
     world[e.index].live = how == NX_BEAST_FALL;
     return 1;
 }
+int nx_engine_beast_end(nx_game_ent e, int how, uint32_t who)
+{
+    return end_beast(e, how, who, 0);
+}
 int nx_engine_beast_lay(nx_game_ent e)
 {
     ++did.laid;
-    return nx_engine_beast_end(e, NX_BEAST_FALL, 0);
+    return end_beast(e, NX_BEAST_FALL, 0, 1);
 }
 int nx_engine_beast_hurt(nx_game_ent e, float damage, uint32_t who, int part)
 {
     if (!creature_at(e))
         return 0;
     assert(damage > 0 && damage <= 10000 && part >= -1 && part <= 1000);
+    ++did.asked;
+    if (did.cancel)
+        return 0;
     ++did.struck;
     did.damage = damage;
     did.who = who;
@@ -476,6 +486,7 @@ static void see_it(int swap)
     assert(worst < (lose || way.gap ? 14 : 4) && unsure <= (lose ? 40 : 0));
     assert(!count("xSkullBot") && (!unborn || world[unborn].live));
     assert(did.end[NX_BEAST_FALL] == 1 && did.end[NX_BEAST_BLOWN] == 1 && !did.end[NX_BEAST_BURST]);
+    assert(did.deaths == 2);
     for (int i = 0; i < 5; ++i)
         assert(world[cast[i]].live == truth[STEPS - 1][i].live);
     assert(world[cast[2]].a.hp == 60 && world[cast[2]].a.pos[2] == truth[STEPS - 1][2].pos[2]);
@@ -514,6 +525,7 @@ static void comes_late(void)
     }
     run(120);
     assert(did.laid == 1 && did.end[NX_BEAST_FALL] == 1 && !did.fired);
+    assert(!did.deaths);
     assert(did.end[NX_BEAST_LOST] == 1 && did.end[NX_BEAST_GONE] == 1);
     assert(world[cast[2]].live && creatures[cast[2]].held && fabsf(world[cast[2]].a.pos[2] - 59) < 1);
     assert(!world[cast[3]].live && !world[cast[4]].live && world[cast[0]].live);
@@ -592,6 +604,10 @@ static void guests_may_only_hit(const letter *hello)
     unsigned refused = tally.refused;
     nx_coop_message(5, HIT, l.v, 1);
     assert(did.struck == 1 && refused == 3 && tally.refused == refused + 4);
+    did.cancel = 1;
+    nx_coop_message(JOINER, HIT, l.v, 1);
+    assert(did.asked == 2 && did.struck == 1 && world[brute].a.hp == 35);
+    did.cancel = 0;
     now += 5000;
     run(1);
     nx_coop_message(JOINER, HIT, l.v, 1);
@@ -605,6 +621,29 @@ static void guests_may_only_hit(const letter *hello)
     nmail = 0;
     run(20);
     assert(did.struck == 2 && !did.hurt_me && world[brute].live);
+}
+
+static void a_guest_gets_his_kill(const letter *hello)
+{
+    uint8_t room[NX_NET_BLOB_MAX];
+    begin(HOST);
+    beast("xBrute", 500, 20);
+    nmail = 0;
+    deliver(hello, 1);
+    run(30);
+    coop_head head;
+    coop_meeting met;
+    coop_end end = {0};
+    assert(nxc_take_meets((const uint8_t *)last(MEET)->blob, last(MEET)->v[0].len, &head, &met, 1) == 1);
+    size_t used = nxc_put_hit(room, sizeof room, nxc_put_head(room, sizeof room, &head),
+                              &(coop_hit){met.id, met.turnover, 3, 25});
+    letter l = blob(HIT, room, used);
+    l.v[0].str = l.blob;
+    nmail = 0;
+    nx_coop_message(JOINER, HIT, l.v, 1);
+    run(4);
+    assert(nxc_take_ends((const uint8_t *)last(GONE)->blob, last(GONE)->v[0].len, &head, &end, 1) == 1);
+    assert(end.id == met.id && end.how == NX_BEAST_FALL && end.by == JOINER);
 }
 
 static void meets_first(void)
@@ -805,6 +844,7 @@ static void beasts_agree(const letter *hello)
     noise(JOINER);
     noise(HOST);
     guests_may_only_hit(hello);
+    a_guest_gets_his_kill(hello);
     the_dead_make_room();
     crowd_of(hello, 60, 32);
     crowd_of(hello, 140, 32);

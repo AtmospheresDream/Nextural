@@ -4,7 +4,9 @@ use core::ffi::CStr;
 pub(super) struct Key {
     pub section: &'static CStr,
     pub name: &'static CStr,
-    pub storage: &'static CStr,
+    pub storage: Option<&'static CStr>,
+    pub places: usize,
+    pub about: &'static str,
     pub class: Option<&'static CStr>,
     pub preset: i32,
     pub field: usize,
@@ -24,7 +26,15 @@ const PRESETS: [(&CStr, i32); 7] = [
     (c"skill.not_that_maxed", 7),
 ];
 
-type Skill = (&'static CStr, &'static CStr, Kind, f64, f64, [f64; 7]);
+type Skill = (
+    &'static CStr,
+    &'static CStr,
+    Kind,
+    f64,
+    f64,
+    [f64; 7],
+    &'static str,
+);
 const SKILLS: [Skill; 10] = [
     (
         c"stateRatio",
@@ -33,6 +43,7 @@ const SKILLS: [Skill; 10] = [
         1.0,
         5.0,
         [1.0, 2.0, 2.0, 2.0, 3.0, 5.0, 5.0],
+        "Multiplier for monster AI timing",
     ),
     (
         c"autoRespawn",
@@ -41,6 +52,7 @@ const SKILLS: [Skill; 10] = [
         0.0,
         1.0,
         [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        "Let dead monsters respawn",
     ),
     (
         c"maxCreep",
@@ -49,6 +61,7 @@ const SKILLS: [Skill; 10] = [
         32.0,
         270.0,
         [32.0, 64.0, 180.0, 200.0, 230.0, 270.0, 270.0],
+        "Maximum number of creeps a creep boss can spawn",
     ),
     (
         c"burnDamage",
@@ -57,6 +70,7 @@ const SKILLS: [Skill; 10] = [
         0.3,
         0.6,
         [0.3, 0.3, 0.3, 0.3, 0.3, 0.6, 0.6],
+        "Multiplier for burn damage to the player",
     ),
     (
         c"noItemDrop",
@@ -65,6 +79,7 @@ const SKILLS: [Skill; 10] = [
         0.0,
         1.0,
         [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        "Stop monsters dropping items",
     ),
     (
         c"playerHurt",
@@ -73,6 +88,7 @@ const SKILLS: [Skill; 10] = [
         0.5,
         1.3,
         [0.5, 0.8, 1.0, 1.0, 1.0, 1.3, 1.3],
+        "Multiplier for damage the player takes",
     ),
     (
         c"playerDmg",
@@ -81,6 +97,7 @@ const SKILLS: [Skill; 10] = [
         0.0,
         100.0,
         [1.25, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+        "Multiplier for damage the player deals",
     ),
     (
         c"bossHealthRatio",
@@ -89,6 +106,7 @@ const SKILLS: [Skill; 10] = [
         0.6,
         1.5,
         [0.6, 0.8, 1.0, 1.0, 1.2, 1.5, 1.5],
+        "Multiplier for the starting health of bosses",
     ),
     (
         c"bossSkill",
@@ -97,6 +115,7 @@ const SKILLS: [Skill; 10] = [
         0.0,
         10.0,
         [0.0, 0.0, 0.0, 0.0, 1.0, 10.0, 10.0],
+        "AI level of the bosses",
     ),
     (
         c"runAndGun",
@@ -105,6 +124,7 @@ const SKILLS: [Skill; 10] = [
         0.0,
         1.0,
         [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        "Let the player fire while sprinting",
     ),
 ];
 
@@ -194,13 +214,15 @@ pub(super) fn key(index: usize) -> Option<Key> {
     let mut key = Key {
         section: c"player",
         name: c"jump_speed",
-        storage: c"player.jump_speed",
+        storage: Some(c"player.jump_speed"),
+        places: 0,
+        about: "Upward speed of both jumps",
         class: None,
         preset: -1,
         field: 0,
         kind: Kind::Float,
         min: 0.0,
-        max: 18.0,
+        max: 25.0,
         default: 13.5,
     };
     if index == 0 {
@@ -210,12 +232,14 @@ pub(super) fn key(index: usize) -> Option<Key> {
     let profile = index.checked_div(SKILLS.len())?;
     if let Some(&(section, preset)) = PRESETS.get(profile) {
         let field = index.checked_rem(SKILLS.len())?;
-        let &(name, storage, kind, min, max, defaults) = SKILLS.get(field)?;
+        let &(name, storage, kind, min, max, defaults, about) = SKILLS.get(field)?;
         let default = *defaults.get(profile)?;
         return Some(Key {
             section,
             name,
-            storage,
+            storage: Some(storage),
+            about,
+            places: 0,
             class: None,
             preset,
             field,
@@ -230,7 +254,8 @@ pub(super) fn key(index: usize) -> Option<Key> {
         key.section = section;
         key.class = Some(class);
         key.name = c"health";
-        key.storage = c"ent.hp_max";
+        key.storage = Some(c"ent.hp_max");
+        key.about = "Starting health of this monster";
         key.default = hp;
         key.min = 1.0;
         key.max = 100000.0;
@@ -238,11 +263,26 @@ pub(super) fn key(index: usize) -> Option<Key> {
         key.section = c"beast_brute";
         key.class = Some(c"xBrute");
         key.name = c"damage";
-        key.storage = c"ent.base_damage";
+        key.storage = Some(c"ent.base_damage");
+        key.about = "Damage of each brute shot before difficulty";
         key.default = 31.0;
         key.max = 90.0;
     } else {
-        return None;
+        let offset = index.checked_sub(BEASTS.len())?.checked_sub(1)?;
+        let &(section, name, kind, min, max, default, places, about) =
+            super::numbers::NUMBERS.get(offset)?;
+        return Some(Key {
+            section,
+            name,
+            kind,
+            min,
+            max,
+            default,
+            places,
+            about,
+            storage: None,
+            ..key
+        });
     }
     Some(key)
 }

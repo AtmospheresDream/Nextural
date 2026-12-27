@@ -1,10 +1,12 @@
 #include "nx_state.h"
 #include "nx_steps.h"
-#include <GL/gl.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
 #include <windows.h>
+#include <GL/gl.h>
+#endif
 
 enum { REPORT_MS = 60000, LOOK_MS = 5000, BLINK = 12, WIDE = 96, TALL = 24, SAMPLES = 0x80A9 };
 
@@ -60,7 +62,7 @@ static void describe(HDC device)
         return;
     for (int i = 0; i < 3; ++i)
         if (!(part[i] = (const char *)glGetString(parts[i])))
-            part[i] = "unknown";
+            return;
     glGetIntegerv(SAMPLES, &samples);
     nx_settings_text(file, sizeof file);
     snprintf(now, sizeof now,
@@ -190,8 +192,11 @@ void nx_screen_text(double left, double top, double wide, double tall)
     if (!size)
         return;
     double across = size[0] / nx_screen_width(size), down = size[1] / 480.0;
-    int x = (int)((left - 320) * across + size[0] / 2.0), y = (int)(size[1] - (top + tall) * down);
-    area a = {x, y, (int)fmin(WIDE, wide * across), (int)fmin(TALL, tall * down)};
+    double height = tall * down / 1.42;
+    int h = (int)fmin(TALL, height);
+    int x = (int)((left - 320) * across + size[0] / 2.0);
+    int y = (int)(size[1] - top * down - (height + h) / 2);
+    area a = {x, y, (int)fmin(WIDE, wide * across), h};
     if (a.x >= 0 && a.y >= 0 && a.w > 0 && a.h > 0 && a.x + a.w <= size[0] && a.y + a.h <= size[1])
         look.last = a;
 }

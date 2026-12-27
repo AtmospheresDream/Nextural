@@ -21,6 +21,14 @@ typedef struct nx_game_map_info {
     const char *episode;
 } nx_game_map_info;
 
+enum { NX_GAME_HURT = 1, NX_GAME_KILL, NX_GAME_PUSH };
+
+typedef struct nx_game_order {
+    int what, by, depth;
+    nx_game_ent ent, source;
+    float value[3];
+} nx_game_order;
+
 enum { NX_GAME_ALIGN_LEFT = 0, NX_GAME_ALIGN_CENTER = 1, NX_GAME_ALIGN_RIGHT = 2 };
 
 typedef struct nx_game_api {
@@ -33,14 +41,19 @@ typedef struct nx_game_api {
     uint32_t (*ent_gen)(void *ctx, uint32_t index);
     const char *(*ent_kind)(void *ctx, uint32_t index);
     int (*ent_alive)(void *ctx, uint32_t index);
+    int (*ent_peer)(void *ctx, nx_game_ent ent);
     int (*ent_pos)(void *ctx, uint32_t index, float out[3]);
     int (*ent_ori)(void *ctx, uint32_t index, float out[3]);
     int (*ent_hp)(void *ctx, uint32_t index, double *out);
     int (*ent_set_hp)(void *ctx, uint32_t index, double hp);
     int (*ent_set_pos)(void *ctx, uint32_t index, const float pos[3]);
+    int (*ent_vel)(void *ctx, uint32_t index, float out[3]);
+    int (*ent_awake)(void *ctx, uint32_t index, int *out);
+    int (*ent_order)(void *ctx, const nx_game_order *order);
 
     size_t (*find)(void *ctx, const char *kind, nx_game_ent *out, size_t cap);
-    int (*raycast)(void *ctx, const float a[3], const float b[3], float hit[3], nx_game_ent *ent);
+    int (*raycast)(void *ctx, const float a[3], const float b[3], uint32_t ignore, float hit[3],
+                   nx_game_ent *ent);
     int (*trigger)(void *ctx, const char *tag);
     int (*kind_registered)(void *ctx, const char *kind);
     int (*spawn)(void *ctx, const char *kind, const float pos[3], const float ori[3],
@@ -48,7 +61,9 @@ typedef struct nx_game_api {
     int (*set_next_map)(void *ctx, const char *name);
 
     int (*player_get)(void *ctx, nx_game_ent *out);
+    void (*player_set_down)(void *ctx, int mod, int on);
     int (*player_give)(void *ctx, const char *kind, nx_game_ent *out);
+    int (*player_view)(void *ctx, float eye[3], float direction[3]);
 
     int (*skill)(void *ctx, const char **name, int *id);
     double (*time)(void *ctx);
@@ -59,11 +74,13 @@ typedef struct nx_game_api {
     void (*ui_rect)(void *ctx, float x, float y, float w, float h, uint32_t color);
     int (*ui_image)(void *ctx, int mod, const char *path, float x, float y, float w, float h);
     void (*ui_message)(void *ctx, const char *s, size_t len);
+    int (*ui_project)(void *ctx, const float at[3], float out[2]);
 
     int (*read_file)(void *ctx, int mod, const char *path, size_t max, unsigned char **buf,
                      size_t *len);
     void (*log_write)(void *ctx, int mod, const char *line, size_t len);
     void (*script_error)(void *ctx, int mod, const char *text, size_t len);
+    void (*want)(void *ctx, int event);
     uint32_t missing_events;
 } nx_game_api;
 

@@ -209,3 +209,81 @@ One row per entry of each `addr/<build>.tbl`. The notes describe what a function
 | `body.draw_model` | docs/behaviour/coop.md#bodies | claude-opus behaviour | pending | 2026-12-25 |
 | `body.light` | docs/behaviour/coop.md#bodies | claude-opus behaviour | pending | 2026-12-25 |
 | `view.follow` | docs/behaviour/coop.md#camera | claude-opus behaviour | pending | 2026-12-25 |
+| `input.forward` | docs/behaviour/actions.md#bindings-and-state. The check covers bytes that hold the address | claude-opus events | pending | 2026-12-27 |
+| `input.back` | docs/behaviour/actions.md#bindings-and-state. The check covers bytes that hold the address | claude-opus events | pending | 2026-12-27 |
+| `input.left` | docs/behaviour/actions.md#bindings-and-state. The check covers bytes that hold the address | claude-opus events | pending | 2026-12-27 |
+| `input.right` | docs/behaviour/actions.md#bindings-and-state. The check covers bytes that hold the address | claude-opus events | pending | 2026-12-27 |
+| `input.jump` | docs/behaviour/actions.md#bindings-and-state. The check covers bytes that hold the address | claude-opus events | pending | 2026-12-27 |
+| `input.altfire` | docs/behaviour/actions.md#bindings-and-state. The check covers bytes that hold the address | claude-opus events | pending | 2026-12-27 |
+| `input.reload` | docs/behaviour/actions.md#bindings-and-state. The check covers bytes that hold the address | claude-opus events | pending | 2026-12-27 |
+| `input.crouch` | docs/behaviour/actions.md#bindings-and-state. The check covers bytes that hold the address | claude-opus events | pending | 2026-12-27 |
+| `input.use` | docs/behaviour/actions.md#bindings-and-state. The check covers bytes that hold the address | claude-opus events | pending | 2026-12-27 |
+| `input.run` | docs/behaviour/actions.md#bindings-and-state. The check covers bytes that hold the address | claude-opus events | pending | 2026-12-27 |
+| `input.kick` | docs/behaviour/actions.md#bindings-and-state. The check covers bytes that hold the address | claude-opus events | pending | 2026-12-27 |
+| `input.heal` | docs/behaviour/actions.md#bindings-and-state. The check covers bytes that hold the address | claude-opus events | pending | 2026-12-27 |
+| `input.nightvision` | docs/behaviour/actions.md#bindings-and-state. The check covers bytes that hold the address | claude-opus events | pending | 2026-12-27 |
+| `input.flashlight` | docs/behaviour/actions.md#bindings-and-state. The check covers bytes that hold the address | claude-opus events | pending | 2026-12-27 |
+| `console.open` | docs/behaviour/actions.md#order-and-exceptions. The check covers bytes that hold the address | claude-opus events | pending | 2026-12-27 |
+| `world.level` | docs/behaviour/rays.md#worldtrace_level. The check covers bytes that hold the address | claude-opus events | pending | 2026-12-27 |
+| `world.trace_level` | docs/behaviour/rays.md#worldtrace_level | claude-opus events | pending | 2026-12-27 |
+| `world.trace_entity` | docs/behaviour/rays.md#worldtrace_entity | claude-opus events | pending | 2026-12-27 |
+| `mover.shape` | docs/behaviour/rays.md#is-it-safe-inside-a-step | claude-opus events | pending | 2026-12-27 |
+| `vt.shape` | docs/behaviour/rays.md#how-exact-an-entity-hit-is | claude-opus events | pending | 2026-12-27 |
+| `vt.apply` | docs/behaviour/hits.md#enthurt | claude-opus events | pending | 2026-12-27 |
+| `mover.contact` | docs/behaviour/rays.md#is-it-safe-inside-a-step | claude-opus events | pending | 2026-12-27 |
+| `player.dead` | docs/behaviour/deaths.md#the-player | claude-opus events | pending | 2026-12-27 |
+| `site.shot` | docs/behaviour/hits.md#causes, return addresses of the calls that hurt | claude-opus events | pending | 2026-12-27 |
+| `site.shot_or_kick` | docs/behaviour/hits.md#causes, return addresses of the calls that hurt | claude-opus events | pending | 2026-12-27 |
+| `site.kick` | docs/behaviour/hits.md#causes, return addresses of the calls that hurt | claude-opus events | pending | 2026-12-27 |
+| `site.head` | docs/behaviour/hits.md#causes, return addresses of the calls that hurt | claude-opus events | pending | 2026-12-27 |
+| `site.blast` | docs/behaviour/hits.md#causes, return addresses of the calls that hurt | claude-opus events | pending | 2026-12-27 |
+| `site.lightning` | docs/behaviour/hits.md#causes, return addresses of the calls that hurt | claude-opus events | pending | 2026-12-27 |
+| `site.fire` | docs/behaviour/hits.md#causes, return addresses of the calls that hurt | claude-opus events | pending | 2026-12-27 |
+| `site.laser` | docs/behaviour/hits.md#causes, return addresses of the calls that hurt | claude-opus events | pending | 2026-12-27 |
+| `site.melee` | docs/behaviour/hits.md#causes, return addresses of the calls that hurt | claude-opus events | pending | 2026-12-27 |
+| `site.falling` | docs/behaviour/hits.md#causes, return addresses of the calls that hurt | claude-opus events | pending | 2026-12-27 |
+| `site.crush` | docs/behaviour/hits.md#causes, return addresses of the calls that hurt | claude-opus events | pending | 2026-12-27 |
+| `site.zone` | docs/behaviour/hits.md#causes, return addresses of the calls that hurt | claude-opus events | pending | 2026-12-27 |
+| `site.apply_crush` | docs/behaviour/hits.md#causes, return addresses of the calls that hurt | claude-opus events | pending | 2026-12-27 |
+| `site.apply_drowning` | docs/behaviour/hits.md#causes, return addresses of the calls that hurt | claude-opus events | pending | 2026-12-27 |
+| `gun_tool.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `gun_pistol.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `gun_shotgun.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `gun_subgun.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `gun_remote.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `gun_launcher.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `gun_flame.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `gun_bloop.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `ammo_tripmine.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `kick.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `blast.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `gun_shotgun_low.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `gun_launcher_low.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `ammo_pistol.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `ammo_mach.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `ammo_remote.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `ammo_grenade3.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `ammo_grenadebox.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `ammo_flame.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `ammo_bloop.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `ammo_box.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `armor_low.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `armor_med.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `armor_high.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `armorbonus.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `food.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `food_soda.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `food_burger.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `food_sixpack.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `candy.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `item_hp.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `item_heart.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `item_chocbar.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `item_healthkit.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `powerup_sphere.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `powerup_damage.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `powerup_bucket.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `item_boot.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `item_scuba.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `item_nightvision.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `player.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |

@@ -1,6 +1,6 @@
 # Hook points
 
-This file lists every place where the loader touches the game. Each entry is named by behaviour only. Addresses, calling conventions and verification bytes for each game build live in that build's address table, filled in from behaviour notes. Loader code refers to entries by id and never contains a game address.
+This file describes the main entries in the [address table for build 17658549](https://github.com/AtmospheresDream/Nextural/blob/main/addr/17658549.tbl). Each entry is named by behaviour only. Addresses, calling conventions and verification bytes for each game build live in that build's address table, filled in from behaviour notes. Loader code refers to entries by id and never contains a game address.
 
 ## Kinds
 
@@ -10,7 +10,9 @@ This file lists every place where the loader touches the game. Each entry is nam
 | `call` | The loader calls the game function. |
 | `data` | The address of a game global the loader reads (or writes, where stated). |
 | `field` | An offset inside a game structure. |
-| `gd` | One gameplay value (gamedata.md). |
+| `site` | The return address of a call that deals a hit. |
+| `gd` | One gameplay value in [gamedata](gamedata.md). |
+| `num` | One place the game uses a weapon, item or player value. |
 
 ## Address table format
 
@@ -26,25 +28,29 @@ hook = <id> <kind> <address> <convention> <arg bytes> <steal> <check len> <check
 field = <id> <offset> <type>
 data = <id> <address> <type> <access> <check address> <check len> <check sha256>
 gd = <section.key> <address> <type> <min> <max> <check address> <check len> <check sha256>
+site = KIND[:REGISTER] ADDRESS...
+num = <id> <here|cell|live> <type> <operand address> <factor> <addend> <check address> <check len> <check sha256>
 ```
 
 - `<convention>`: `cdecl`, `stdcall`, `thiscall`, `fastcall`, or `custom:<register map>` for functions that pass values in other registers. Custom conventions need a hand-written thunk in the loader, reviewed with the entry.
 - `<steal>` (detours only): how many whole instructions' bytes, at least 5, the detour overwrites at the entry. The table author confirms these bytes hold no relative branch or call; if they do, the entry must move or the hook is not used.
-- `<check len>` and `<check sha256>`: the loader hashes this many bytes at the address and compares before patching or calling. For `data` and `gd`, the check covers nearby code that references the address, named in the entry. For `data` and `gd` the code address comes first (`<check address>`), then its length and hash.
+- `<check len>` and `<check sha256>`: the loader hashes this many bytes at the address and compares before patching or calling. For `data`, `gd` and `num`, `<check address>` names the start of the code to check.
 - `<type>`: `i32`, `u32`, `f32`, `f64`, `ptr`, `vec3f`, `u8`, `cstr<N>` (a fixed char buffer of N bytes), `gstr<N>` (the game's own 28-byte string object whose inline buffer holds N bytes; its layout is in the behaviour note and the loader reads it only through one reviewed accessor).
+- `num` with `here` also accepts `i8`.
 - `<access>`: `r` or `rw`.
+- `site` names a hit by the return address of the call. Use one to eleven non-zero hexadecimal addresses per line. Each address may appear only once among the sites. `KIND` uses lower-case letters and underscores and may repeat. Give each kind a `site.KIND` provenance row. The optional register (`ebp`, `esi`, `edi` or `ebx`) holds an entity pointer.
 
-Each entry has a provenance row in `addr/PROVENANCE.md`: id, behaviour note reference, author, reviewer, date. An entry without a provenance row fails the build.
+Each entry has a provenance row in `addr/PROVENANCE.md`: id, behaviour note reference, author, reviewer, date. A row such as `gun_shotgun.*` covers all `num` entries in that section. An entry without a provenance row fails the build.
 
 ## Verification
 
 Before taint, the loader verifies every entry of the table for the running build (overview.md "Start-up sequence"):
 
 - The executable's SHA-256 must equal `exe_sha256`.
-- Every `hook` and `data` check hash must match.
+- Every `hook`, `data`, `gd` and `num` check hash must match.
 - A failed entry is marked missing for the session and logged.
 
-Detours are written with the page made writable for the patch only, then restored, and the instruction cache flushed. All detours are installed before any mod code runs, on the main thread.
+Detours are written with the page made writable for the patch only, then restored, and the instruction cache flushed. The loader installs detours on the main thread. It changes the class slots for hits only when a script listens for `damage` or `death`.
 
 ## Missing hooks
 
@@ -69,7 +75,7 @@ Any other missing entry turns off the features that need it (column "Used by"), 
 | Id | Kind | Behaviour | Used by |
 |-|-|-|-|
 | `fs.open_read` | detour | The single place the game opens an asset by path and reads it into memory, for packed and loose files alike. The loader needs the requested path, and a way to return a whole-file buffer and its size instead of the game's own read. Buffers returned to the game are allocated with `crt.malloc` at size + 1 bytes with a trailing 0 byte, because some game readers scan for a terminator. | VFS, script filter (core) |
-| `fs.load_image`, `fs.load_model`, `fs.load_skeleton`, `fs.load_anim`, `fs.load_sound`, `fs.load_music`, `fs.load_script`, `fs.load_map_file` | detour | Per-type loaders, used only if `fs.open_read` does not exist. Each takes a path and produces the loaded object; the loader needs to hand each one a validated buffer instead. | VFS fallback |
+| `fs.load_image`, `fs.load_model`, `fs.load_skeleton`, `fs.load_anim`, `fs.load_sound`, `fs.load_music`, `fs.load_script`, `fs.load_map_file` | detour | Fallback for builds without `fs.open_read`. These entries are absent on 17658549. Each takes a path and produces the loaded object. The loader needs to hand each one a validated buffer instead. | VFS fallback |
 | `sound.slot` | call | Returns the library slot of a sound name, 0 for none. | Loading a sound again |
 | `sound.load_wav` | call | Reads a WAV file into a library slot and frees the slot's old buffer. | Loading a sound again |
 | `sound.stop_main`, `sound.stop_low`, `sound.stop_high` | call | Stop the three groups of sound sources, so no source holds a buffer that is about to be freed. | Loading a sound again |
@@ -93,11 +99,10 @@ Any other missing entry turns off the features that need it (column "Used by"), 
 |-|-|-|-|
 | `map.load_begin` | detour | A map load has started; the map name is known and entities have not spawned yet. | Active campaign, gameplay data, VFS layer order, handle reset (core) |
 | `map.load_end` | detour | The map has loaded and its initial entities exist. It also runs for the recorded scenes behind the main menu, whose maps are named `menu` and one digit. The loader ignores those. | `map_start` event |
-| `map.leave` | detour | The game is about to leave the current map. The loader needs the reason (exit reached, death, load, quit). | `map_end` event, store writes |
 | `map.choose_next` | detour | The game decides which map follows the current one at map end. The loader needs to read and replace the chosen name. | `world.set_next_map` |
-| `map.load_named` | call | Loads a map by name, as the game's own map commands do. | Net clients following the host |
+| `episode.find_level` | call | Looks up a level in the episode list. | Campaign maps |
 | `episode.start` | call | Starts a custom episode at its first map with a given skill. | MODS menu "New" |
-| `map.bounds` | data | The current map's bounding box. | Position clamping |
+| `map.bounds`, `map.bounds_max` | data | The current map's bounding box. | Position clamping |
 | `map.name` | data | The current map's name. | `world.map_name` |
 | `map.title` | data | The title the end screen and new save lines show. The game copies the map's internal name into it at every load, so the loader writes the title from `mod.txt` after `map.load_end` and after a save is loaded. | Campaign maps |
 | `save.titles`, `save.notes` | data | The first and second line of the nine slots on the Save and Load pages, as strings. The game fills them at start-up and after a save, so the loader fills them again whenever a map load may have changed the save folder. | Per-campaign saves |
@@ -110,18 +115,21 @@ Any other missing entry turns off the features that need it (column "Used by"), 
 |-|-|-|-|
 | `ent.list` | data | The game's live-entity storage (array and count, or list head). | `world.find`, handle validation |
 | `ent.by_id` | call | Returns the live entity with a given id, or none. Ids can restart at every map load and are restored from saves, so loader handles carry a generation bumped at each map load. | Handles, `player.get` |
-| `ent.spawned` | detour | An entity has been created during a map. | `spawn` event |
+| `ent.spawned`, `ent.add` | detour, call | The same routine adds an entity to the map. | `spawn` event |
 | `ent.freed` | detour | An entity is being destroyed or its slot reused. | Handle generations |
 | `ent.create` | call | Creates an entity of a given type string at a position and orientation. | `world.spawn`, sync replicas |
-| `ent.damage` | detour | Damage is about to be applied: target, source, amount, kind. The loader needs to change the amount or cancel. | `damage` event |
-| `ent.death` | detour | An entity has died, with the killer if known. | `death` event |
-| `ent.type` | field | The entity's type string or type id (with `type.names` to map ids). | `ent.kind` |
+| `vt.hurt`, `vt.apply` | field | The two entries of a class's own function table through which hits come. The loader writes its functions there for the classes on the map, and only once a script listens for `damage` or `death`. The caller's return address, a `site` line, tells the kind of hit. | `damage` event, `ent:hurt`, `ent:kill` |
+| `beast.hurt_bone`, `beast.kill` | detour | The extra damage of a head shot, and the end of a monster. | `damage` and `death` events, co-op |
+| `ent.state`, `player.dead` | field | Read once in every step for monsters and the player. A step from alive to dead gives the event. | `death` event |
+| `vt.push`, `ent.speed`, `ent.asleep` | field | The push function of a class, the speed for one step, and whether a monster sleeps. | `ent:push`, `ent.vel`, `ent.awake` |
+| `ent.type`, `ent.type_name` | field, call | The class table and the function that reads the class name. | `ent.kind` |
 | `item.type` | field | The map name of a pick-up, a game string at +0x164. Read only when the class name ends in `Item`. | `ent.kind`, `world.find` |
 | `ent.pos`, `ent.ori` | field | Position and orientation. | `ent.pos`, `ent.ori`, `ent:set_pos`, sync |
 | `ent.hp`, `ent.hp_max` | field | Health and its maximum, for types that have health. | `ent.hp`, `ent:set_hp`, sync |
-| `ent.dead` | field | Whether the entity is dead. | `ent.alive` |
+| `ent.id`, `ent.dead` | field | The entity slot and the flag for removal. A corpse can still have a valid handle. | Handle checks |
+| `ent.body`, `vt.place`, `vt.link` | field | Move the body and update its place in the map. | `ent:set_pos` |
+| `vt.kill` | field | Kill the local player. | `ent:kill` |
 | `type.names` | data | The table of entity type strings the game knows. | Kind checks for `world.spawn`, `player.give`, gamedata sections |
-| `ent.set_passive` | call | Stops an entity's own behaviour (thinking, attacking) while keeping it drawn. Optional. | Sync replicas |
 
 ## Player, world and game state
 
@@ -130,15 +138,19 @@ Any other missing entry turns off the features that need it (column "Used by"), 
 | `player.entity` | data | The local player's entity. May be an entity id rather than a pointer; then `ent.by_id` resolves it on every use, never cached across frames. | `player.get` |
 | `player.give` | call | Gives the player an item, ammo, weapon, armour, food or power-up by type string. Not found on build 17658549, where the loader places an `xItem` at the player instead. | `player.give` |
 | `item.pickup` | detour | The player is about to pick something up. The loader needs to cancel it. | `pickup` event |
-| `zone.enter` | detour | An entity has entered a trigger zone. | `zone_enter` event |
-| `secret.found` | detour | The player has found a secret. | `secret_found` event |
-| `world.raycast` | call | Traces a line through the map and reports the hit point and entity. | `world.raycast` |
+| `zone.enter`, `zone.enter_multi` | detour | An entity has entered a trigger zone. | `zone_enter` event |
+| `secret.found`, `secret.count` | detour, data | The player has found a secret and the count has gone up. | `secret_found` event |
+| `world.trace_level`, `world.trace_entity`, `world.level` | call, data | Trace a line through `world.level` once against walls and once against entities. The nearer hit counts. | `world.raycast` |
+| `mover.shape`, `mover.contact`, `vt.shape` | call, field | How a mover answers a trace, and what it notes about the last one. The loader puts the note back after its own trace. | `world.raycast` |
+| `view.place`, `view.rotation`, `view.follow` | data | The eye, its rotation and whom the camera follows. | `player.view` |
+| `view.matrix`, `view.projection` | data | Convert a point in the world to a place on the screen. | `ui.project`, player names |
 | `world.trigger` | call | Fires the map triggers with a given tag. | `world.trigger` |
-| `game.skill` | data | The current skill level id, and the skill table for names. | `game.skill` |
+| `game.skill`, `game.skill_name` | data, call | The current skill level id and the function that gives its name. | `game.skill` |
 | `game.map_time` | data | Time since the current map started. | `game.time`, log prefixes |
 | `video.step_mode` | data | How the steps of the game and the drawn pictures go together. A test run sets 1: one step, one picture. | `route` in a test run |
 | `video.leaves_out` | data | Whether pictures are left out on a slow computer. A test run sets 0. | `route` in a test run |
-| `input.action` | detour | A game action (fire, jump, use, movement, and so on) changes state. | `input` event |
+| `input.forward` and the other 14 action bytes | data | Whether the player holds the control, whichever key or button he has chosen. Compared once in every step. | `input` event |
+| `console.open` | data | While the console is open all controls count as released. | `input` event |
 | `input.text` | detour | Text characters typed while a menu is shown. | Join code entry |
 
 ## UI and menu
@@ -152,11 +164,10 @@ Any other missing entry turns off the features that need it (column "Used by"), 
 | `ui.draw_image` | call | Draws a texture as a screen rectangle. | `ui.image`, MODS screens |
 | `ui.message` | call | Shows a one-line in-game message in the game's message style. | `ui.message`, loader notices |
 | `ui.screen` | data | The screen or virtual resolution used by 2D drawing. | Coordinate mapping |
-| `menu.main_build` | detour | The main menu's entries are being set up. The loader needs to add one entry and learn when it is chosen. | MODS menu |
 | `menu.frame` | detour | A menu screen is drawn and its input handled. The loader needs to draw its own screen instead and take the input while a MODS screen is open. | MODS menu |
 | `menu.button` | call | Draws one menu button with the game's style and reports whether it was chosen this frame. | MODS entry |
 | `menu.open`, `menu.page` | data | Whether a menu is shown, and which menu page. | MODS entry placement, `ui_draw` event |
-| `game.state` | data | The game's top-level state. | Mode checks for menu and map frames |
+| `game.state` | data | The game's top-level state. | Mode checks for menu and map frames, `map_end` |
 
 ## Saves
 
@@ -176,4 +187,4 @@ Any other missing entry turns off the features that need it (column "Used by"), 
 
 ## Gameplay-data tables
 
-`gd` entries, one per schema key (gamedata.md). Each gives the address and type of one value, for example a type's health or a weapon's damage. Values that live in per-type structures use the address of that type's field. The loader writes only these addresses, and only in `map.load_begin`.
+`gd` gives the jump speed. A key can have several `num` entries. Each takes the key’s value times its factor plus its addend. The loader changes an operand (`here`), points it at a private value (`cell`) or maintains a limit the game can reset (`live`). See [gameplay data](gamedata.md) for timing and verification.

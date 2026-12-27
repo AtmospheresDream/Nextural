@@ -6,6 +6,23 @@ enum { STRAY = 1000 };
 coop_session coop = {.wire = -1};
 person people[NX_NET_PEERS_MAX + 1];
 static int arrived;
+static unsigned char down_by[NX_MODS_DISCOVERY_MAX];
+
+void nx_coop_reset_down(void)
+{
+    memset(down_by, 0, sizeof down_by);
+    coop.down = 0;
+}
+
+void nx_coop_set_down(void *ctx, int mod, int on)
+{
+    (void)ctx;
+    if (mod < 0 || mod >= NX_MODS_DISCOVERY_MAX)
+        return;
+    coop.down -= down_by[mod];
+    down_by[mod] = on != 0;
+    coop.down += down_by[mod];
+}
 
 int nx_coop_define(nx_net *session, int slot)
 {
@@ -58,6 +75,7 @@ float coop_yaw_of(uint32_t word) { return (float)((int8_t)(word & 255) * 3.14159
 
 void nx_coop_round(void)
 {
+    nx_coop_reset_down();
     for (int i = 1; i <= NX_NET_PEERS_MAX; ++i)
         people[i].body.gen = people[i].ready = 0;
     coop_beasts_reset();
@@ -65,6 +83,7 @@ void nx_coop_round(void)
     coop_lifts_reset();
     coop_shots_reset();
     coop_exit_reset();
+    coop_news_round();
     ++coop.loads;
     coop.round = (coop.round + 1) & 255;
     coop.ready_at = 0;
@@ -105,6 +124,8 @@ static void catch_up(void)
 {
     nx_actor self;
     const person *host = &people[NX_NET_HOST_ID];
+    if (coop.down)
+        arrived = 1;
     if (arrived || !coop.ready_at || coop.ticks - coop.ready_at < 30 || !coop_here(NX_NET_HOST_ID) ||
         !(host->flags & ALIVE) || !coop_local_player(&self) || self.hp <= 0)
         return;
@@ -165,6 +186,8 @@ void nx_coop_frame(nx_net *session, int tick, int same_map)
     coop.finish = nx_engine_gd_global(nx_addr_of("level.end"), sizeof *coop.finish, 1);
     coop.idle = tick ? 0 : coop.idle < 1000 ? coop.idle + 1 : coop.idle;
     if (coop.wire < 0 || (state != NX_NET_HOSTING && state != NX_NET_JOINED)) {
+        if (coop.down)
+            nx_coop_reset_down();
         if (coop.joined) {
             coop_exit_alone();
             for (int i = 1; i <= NX_NET_PEERS_MAX; ++i)
@@ -177,6 +200,12 @@ void nx_coop_frame(nx_net *session, int tick, int same_map)
         return;
     }
     coop.joined = 1;
+    if (coop.down) {
+        nx_game_ent self;
+        if (!nx.api.player_get || !nx.api.player_get(nx.api.ctx, &self) ||
+            !nx.api.ent_alive || !nx.api.ent_alive(nx.api.ctx, self.index))
+            nx_coop_reset_down();
+    }
     if (same_map)
         coop_exit_frame(tick);
     coop_share_people(same_map);

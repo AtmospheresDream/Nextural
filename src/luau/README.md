@@ -45,9 +45,9 @@ nx_luau_destroy(h);
 
 1. `nx_luau_create` takes the game table, the optional net table, the session seed and one `nx_luau_mod_config` per mod with a script, in load order. Mods with a bad id or a script path that is not `scripts/...luau` get status `NX_LUAU_NOT_STARTED` and a reason. The tables are copied, so they need not outlive the call.
 2. `nx_luau_run_main` runs every main chunk once, after the hooks are installed.
-3. Each game tick: `nx_luau_tick_begin(h, dt)` delivers `tick`. Events that happen during the tick go through `nx_luau_dispatch`. `nx_luau_tick_end` closes the tick window.
+3. Each game tick: `nx_luau_tick_begin(h, dt)` delivers `tick`. The loader then reports changes to the bound controls, delivers pending deaths and carries out accepted orders. Flush pending deaths before `map_end` too. Events that happen during the tick go through `nx_luau_dispatch`. `nx_luau_tick_end` closes the tick window.
 4. Each rendered frame, after the game's HUD, dispatch `NX_EV_UI_DRAW`.
-5. `nx_luau_dispatch` returns 1 when a `damage` or `pickup` handler cancelled. For `damage`, pass the amount in `*amount`; it comes back changed and clamped to 0 to 1,000,000.
+5. `nx_luau_dispatch` returns 1 when a `damage` or `pickup` handler cancelled. For `damage`, pass the raw amount in `*amount`. A handler can cancel or return a replacement, clamped to 0 through 1,000,000. If the pointer is null, the host reads `ev.num` and can still return a cancellation. Guests can change or cancel hits on their own player. They can only observe hits they deal to monsters.
 6. `nx_luau_spawned` lists what a mod's scripts spawned and what is still alive, so that the loader can take it away before it destroys the host.
 7. `nx_luau_set_active` turns a mod's event delivery on or off (campaign-scope mods outside their campaign).
 8. Saves: `nx_luau_store_export` and `nx_luau_store_import` move one mod's store as a byte string. The store survives a disabled mod.
@@ -64,16 +64,25 @@ Event fields per kind (`nx_luau_event`):
 | `tick`, `secret_found`, `save`, `load` | `num` |
 | `spawn` | `ent` |
 | `damage` | `ent`, `ent2` (source, may be `{0, 0}`), `str` (kind), and `*amount` |
-| `death`, `pickup`, `zone_enter` | `ent`, `ent2` |
+| `death` | `ent`, `ent2` (killer or `{0, 0}`). Keep the dead entity readable until dispatch returns. |
+| `pickup`, `zone_enter` | `ent`, `ent2` |
 | `input` | `str` (action), `flag` (down) |
 | `net_session_start` | `flag` |
-| `net_join`, `net_leave` | `num` (peer id), `str` (name) |
+| `net_join`, `net_leave` | `num` (peer id), `str` (name for a join, reason for a departure) |
 
-Event strings are cut at 255 bytes, and a `NULL` string arrives as an empty string.
+Event strings are cut at 255 bytes. A null damage kind gives `other`. Other null strings give an empty string.
+
+Set `by` to the index of the mod that caused the event plus one, or 0 for none. A queued event without a cause uses the current mod. The first 2 ms of work that another mod's handler does on a shared world event count against the causing mod's share of time spent in scripts.
 
 ## The game function table
 
 Every operation may be `NULL`; the matching script call then returns its failure value. `ctx` is passed back unchanged. Entities are `{index, gen}` pairs: a handle is live while `ent_gen(index)` equals its `gen`, and a generation of 0 means no entity. `read_file` reads only inside the given mod's folder and must refuse files over `max`; the host frees the buffer with `free`. `log_write` appends one finished line to that mod's log file. `script_error` gets the whole text of every error, also of a main script that cannot be read or compiled: the message, then the trace, one line for each step.
+
+The host calls `want(ctx, event)` once when the first handler for that event is registered. Rays need no registration. `raycast` gets the original endpoints and the ID to ignore, or 0 for none. The host limits each mod to 64 rays and 262,144 units per tick, at most 32,768 units per ray. `player_view` returns the previous step's eye and unit direction. `ui_project` uses the same screen units as `ui_text`.
+
+`ent_order` returns whether the game accepted an order. The game checks that the target is alive and has health for a hit or kill. Copy the order before returning. `value[0]` holds the hit amount for `NX_GAME_HURT`. For `NX_GAME_PUSH`, `value` holds the speed in units per second, as in `ent_vel`. `ent_awake` returns success only for monsters and writes the awake flag separately.
+
+Carry the order's `by` and `depth` into the resulting hit. Orders start at depth 0. Inside a damage handler they take the hit's depth plus one. The host refuses orders past depth 3 or over 64 per mod per tick. Guests can only push their own player.
 
 ## Design notes
 
@@ -86,8 +95,8 @@ Every operation may be `NULL`; the matching script call then returns its failure
 - **CPU.** The interrupt reads a monotonic clock and `nx_meter` adds up the intervals between two readings, each counted for at most `NX_LUAU_SLICE_US`. That sum is the script's own running time without the time other programs took. The thread times of the system are not used: they move in steps of 10 to 16 ms, more than a whole tick budget, and Foehn does not offer them. `nx_luau_clock_us` starts with the system clock (`QueryPerformanceCounter` on Windows, `CLOCK_MONOTONIC` elsewhere). One reading of it takes 200 to 300 ns under Wine, more than most steps of a script, so 2,000 allowed calls could use up a tick on the clock alone. After 100 ms the function changes over to the processor's time stamp counter, scaled by the system clock, which takes about 20 ns. It does so only if the processor reports a counter of constant speed, and it scales only with two readings that no other program interrupted. A second sum with a much larger cap per interval is the hard stop. After an overrun the interrupt raises at every check until control returns to the host. Luau's pattern matcher also checks the interrupt, so a slow pattern is stopped by the budget as well as by the size guards.
 - **Work inside library functions.** The interrupt runs at loop turns and calls of the script, never inside a function written in C. It does not run either between the built-ins that the compiler inlines, such as `string.sub`, or between two joins of strings, so a script can put thousands of those in a row. Four things cover that. `nx_vm.h` replaces `memcmp` in `lvmutils.cpp` and `strtod` in `lobject.cpp` through `mk/luau.mk`, without a change to the vendored files. `nx_compare` meters long comparisons and answers 0 once the budget is gone, which is harmless because the call is aborted at its next check. `nx_number` refuses strings of 1,024 bytes or more. In `lstring.cpp`, where every new string is hashed and looked up, it replaces `memcmp` and `memcpy` by `nx_same` and `nx_copy`, which meter by length and by number of strings. `nx_alloc` meters every block of 4 KiB or more. It refuses such a block to a script whose call is already being aborted, which ends a row of built-ins, and to one that is 100 ms over its budget. The wrappers in `env.c` call `nx_bulk` before functions that go through a whole table or string. They pass the least time the work can take, which stops hopeless calls before they start, and the most time that may be charged for it. A single call over a table or string of many megabytes can still run past its budget by some tens of milliseconds. It then counts as a strike.
 - **Strikes and errors.** A budget overrun is one strike: 3 within 10 seconds disable the mod. Handler errors are logged with a traceback: 50 within 10 seconds disable the mod. Errors in handlers that another player sets off (`net.on`, `sync.on_var`, `net_join`, `net_leave` and whatever a message leads to) are not counted, because that player could end the game for everybody with 50 messages. After 50 of them within 10 seconds they are no longer logged. The same holds for `NX_SHARED_WORLD`, the events that other players can cause in any number (`spawn`, `damage`, `death`, `pickup`, `zone_enter` and `secret_found`), while a session runs and for 10 seconds after it. In that time a call of theirs is also no strike when it was cut because the mod's share of the frame or the tick was used up. It is one when that single call took 20 ms of its own, or 2 seconds of the clock. All other overruns count wherever they happen. Any failure of the main chunk, including a budget overrun or a refused allocation, disables the mod at once.
-- **Dispatch.** Handlers run in mod order, then registration order. Events raised while a handler runs (by the game reacting to an API call) are queued, at most 256 per tick or frame, and delivered when the outer dispatch ends. Their cancel results are ignored.
-- **Entities.** A handle is userdata tagged with `{index, gen}` whose metatable is read-only and has `__metatable` set. A stale handle reads `nil` for every field, `alive` reads `false`, setters return `false`, and `tostring` shows `Entity(stale#id)`. Two handles to the same entity compare equal.
+- **Dispatch.** Handlers run in mod order, then registration order. Events raised while a handler runs (by the game reacting to an API call) are queued, at most 256 per tick or frame, and delivered when the outer dispatch ends. A queued hit keeps the amount at dispatch. Replies cannot change or cancel it.
+- **Entities.** A handle is userdata tagged with `{index, gen}` whose metatable is read-only and has `__metatable` set. On a stale handle `id` keeps its value, `alive` reads `false`, other fields read `nil`, methods return `false`, and `tostring` shows `Entity(stale#id)`. Two handles to the same entity compare equal.
 - **require.** `zt/...` names return the built-in tables. Other names are normalised by the VFS path rules (with the `scripts/` prefix and `.luau` suffix added by the host), read through `read_file`, compiled and run once per state under the same budget as the caller. Cycles raise an error, and a module that fails is not cached.
 - **RNG.** xoshiro128** seeded with SHA-256 of the mod id, a zero byte and the session seed (8 bytes, little-endian). `nx_luau_set_session_seed` reseeds every mod for a new map epoch.
 - **store.** Values are nil, booleans, finite numbers, strings and flat tables of those. The snapshot format starts with `NXS1`, then a 32-bit entry count and sorted entries. Import checks the whole input, and on any error it returns 0 and leaves the store empty.
@@ -117,7 +126,4 @@ Done and tested natively under ASan and UBSan, and as a Windows program under Wi
 - the `net` table and incoming delivery against a fake transport;
 - `zt/sync` vars and `on_var` through the host's sync callbacks, which the loader wires to `src/net/sync.c`.
 
-Not done here:
-
-- The SDK file `nextural.d.luau` belongs to the SDK.
-- Binding `nx_game_api.h` to the game belongs to the hook-binding lane.
+See the [editor types](../../sdk/nextural.d.luau) and the [engine adapter](../loader/README-engine.md) for the two sides of the API.

@@ -2,6 +2,7 @@
 #include "nx_engine.h"
 #include "nx_state.h"
 #include "mod_online.h"
+#include "mod_coop_name.h"
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -145,7 +146,10 @@ static void meet(const nx_net_peer *p)
         memcpy(now.who.id, p->account, sizeof now.who.id);
     snprintf(now.who.name, sizeof now.who.name, "%s", p->name + (p->numbered ? NX_NET_NUMBER_LEN : 0));
     if (another(&now)) {
-        snprintf(line, sizeof line, "%s is not the %s you met before.", p->numbered ? p->name : "This", now.who.name);
+        coop_line_name shown, original;
+        snprintf(line, sizeof line, "%s is not the %s you met before.",
+                 p->numbered ? coop_sentence_name(shown, p->name, 0) : "This",
+                 coop_sentence_name(original, now.who.name, 0));
         nx_session_say(line);
     }
     for (size_t i = 0; i < met_count; ++i)

@@ -1,14 +1,14 @@
 # Luau API
 
-Mods are written in [Luau](https://luau.org). Each mod with a `script` key gets its own Luau state. The loader compiles the mod's source; bytecode is never accepted. Limits are in sandbox.md.
+Mods are written in [Luau](https://luau.org). Each mod with a `script` key gets its own Luau state. The loader compiles the mod's source and rejects bytecode. See [sandbox limits](sandbox.md).
 
 ## Loading
 
 - At start-up, after hooks are installed, the loader runs each mod's main chunk (the `script` file) in load order.
-- The main chunk registers handlers with `on`, defines net messages with `net.define`, and sets up its own state. Most world, player and UI calls are not available yet and raise an error ("not in a map" or "not in ui_draw").
+- The main chunk registers handlers with `on`, defines net messages with `net.define`, and sets up its own state. World calls and `player.give` need a map. Drawing needs `ui_draw`. Calling too early raises "not in a map" or "not in ui_draw".
 - `require(name)`:
   - `require("zt/<module>")` returns a built-in module: `zt/world`, `zt/player`, `zt/game`, `zt/ui`, `zt/store`, `zt/assets`, `zt/log`, `zt/net`, `zt/sync`. Each built-in except `zt/sync` is also a global with the same name.
-  - Any other name is a path under the mod's own `scripts/` folder, without the `.luau` extension: `require("util/maths")` loads `scripts/util/maths.luau`. The path must pass the VFS path rules. Modules run once per state and are cached; a cycle raises an error.
+  - Other modules take a path of 1 to 200 bytes under the mod's own `scripts/` folder, without the `.luau` extension. `require("util/maths")` loads `scripts/util/maths.luau`. The path must pass the [VFS path rules](vfs.md#path-rules). The loader caches each module after one run per state. A cycle raises an error.
 - `print(...)` writes to the mod's log at info level.
 
 ## Events
@@ -22,32 +22,39 @@ on(event: string, handler: (...any) -> ...any) -> ()
 | `map_start` | `map: string` | no | After a map has loaded and its entities have spawned. Also when a slot is loaded: the stores are already restored then, and `load` follows. |
 | `map_end` | `map: string, reason: string` | no | Before the game leaves a map. `reason` is `exit`, `death`, `load`, `quit` or `other`. |
 | `tick` | `dt: number` | no | Once per game simulation step while a map runs. `dt` is in seconds. |
-| `spawn` | `ent: Entity` | no | After an entity is created during a map (including by `world.spawn`). Not fired for the initial map population; use `map_start` and `world.find`. |
-| `damage` | `ent: Entity, info: DamageInfo` | yes | Before damage is applied. Return a number to change the amount, `false` to cancel, nothing to leave it. |
-| `death` | `ent: Entity, killer: Entity?` | no | After an entity dies. |
+| `spawn` | `ent: Entity` | no | After an entity is created during a map (including by `world.spawn`). Not fired for the initial map population. Use `map_start` and `world.find`. |
+| `damage` | `ent: Entity, info: DamageInfo` | yes | Before a hit on a monster, the player or a breakable object such as a barrel, crate or pane of glass. A closed door (`xDoorClose`) that is shot gives it too, so check `ent.kind` if you count hits. Return a number to change the amount, `false` to cancel, nothing to leave it. |
+| `death` | `ent: Entity, killer: Entity?` | no | Once per life for each monster and the player, just after `tick` at the start of the next step or before `map_end`. No event for breakable objects. |
 | `pickup` | `player: Entity, item: Entity` | yes | Before a pickup applies. Return `false` to cancel. |
 | `zone_enter` | `zone: Entity, ent: Entity` | no | When an entity enters a trigger zone. |
 | `secret_found` | `n: number` | no | When the player finds a secret. `n` is the count found in this map. |
-| `input` | `action: string, down: boolean` | no | When a game action changes state. Observe only. |
-| `ui_draw` | none | no | Once per rendered frame of a map, after the game's HUD, except while a menu is open or once the map has ended. The picture that the game keeps behind the pause menu is taken without what mods drew. The only place `ui.text`, `ui.rect` and `ui.image` work. |
+| `input` | `action: InputAction, down: boolean` | no | When the player presses (`true`) or releases (`false`) a control. Observe only. |
+| `ui_draw` | none | no | After the HUD on each map frame, except in menus or after map end. The pause background excludes mod drawings. Only this event allows `ui.text`, `ui.rect`, `ui.image` and `ui.project`. |
 | `save` | `slot: number` | no | After a slot save and its sidecars are written. |
 | `load` | `slot: number` | no | After a slot load has succeeded, after `map_start` of that map. |
-| `net_session_start`, `net_session_end`, `net_join`, `net_leave` | see net.md | no | Session changes. |
+| `net_session_start`, `net_session_end`, `net_join`, `net_leave` | see [network events](net.md) | no | Session changes. |
 
-On game build 17658549 `damage`, `death` and `input` never happen and `world.raycast` returns `false`. The first use of each writes a warning to the mod's `log.txt`.
+`DamageInfo` is read-only. `info.amount` starts as the raw hit before armour, difficulty and the target's own rules. `info.source` is the attacker or `nil` if unknown. `info.kind` is `shot`, `head`, `kick`, `blast`, `lightning`, `fire`, `laser`, `melee`, `falling`, `crush`, `drowning`, `zone`, `script` or `other`. The extra damage from a head shot arrives as a separate `head` hit just before `shot`. A thing falling or rolling onto someone gives `falling`. The game can name the player as its source although he never touched it, as it does right at the start of `e1m1`. Deadly zones and floors give `zone`. A hit from `ent:hurt` gives `script`.
 
-`DamageInfo` is a read-only table: `{ amount: number, source: Entity?, kind: string }`. **(confirm)** the damage kinds the game distinguishes.
+Changing or cancelling a hit leaves its push in place. A fallen monster can still take hits, so check `ent.alive` if only the living matter. The player can lose health without a hit on a hard landing, in lava or harmful liquid, when health above `player.drain_above` (normally 200) runs down and from part of a laser barrier. These losses give no `damage` event.
+
+During `death` you can still read `ent.kind`, `ent.pos`, `ent.ori` and `ent.id`, even if the body has gone. Health is 0 and `alive` is false. A body that burst leaves a stale handle after the handler. A monster that gets back up can give another `death`. A thing that the map takes away has not died and gives none. The killer can be unknown (`nil`), as with a blast from a barrel, drowning or a fall.
+
+`input` follows the player's keyboard, mouse and pad bindings. It reports the control even if the game ignores it. With the game's toggle settings `run` and `crouch` stay down until the next press. Actions are `forward`, `back`, `left`, `right`, `jump`, `run`, `crouch`, `use`, `reload`, `kick`, `heal`, `fire`, `altfire`, `nightvision` and `flashlight`. There is no event for individual weapon keys or the mouse wheel. The menu suspends events. The console counts every action as released.
+
+In a session the host decides what happens to monsters. Host handlers can change or cancel hits by guests and hits on their bodies. A guest's hits arrive as `other` with the guest's body as `source` and several pellets counted together. Guests see only hits by or on their own player. Their replies count for hits on that player and nowhere else. They receive `death` for their own player. For monsters they get it when the host reports the death, with a killer only for their own kills. A player who is already dead gives no `damage`: the game hits him once more itself before it lets him start again. No game gets `death` for another player, and shots between players give no `damage`, because they do nothing. Some animals, including fish, can simply vanish on a guest.
 
 The game plays recorded scenes on its own maps (`menu1`, `menu2`) behind the main menu. They give no `map_start`, `tick`, `ui_draw` or other map event.
 
 Dispatch rules:
 
 - Handlers run in mod load order, then in registration order within a mod. Campaign-scope mods receive events only while their campaign is active.
-- For `damage`, a number returned by one handler becomes `info.amount` for the next. The amount is clamped to 0-1,000,000 and must be finite. `false` stops the chain and cancels.
+- For `damage`, a number returned by one handler becomes `info.amount` for the next. A finite reply is clamped to 0 through 1,000,000. `false` stops the chain and cancels the hit. An error, a budget overrun or a non-finite reply leaves the amount unchanged.
 - For `pickup`, `false` stops the chain and cancels.
-- Events caused by API calls inside a handler (for example `spawn` from `world.spawn`) are queued and delivered after the current dispatch finishes, never re-entrantly. The queue holds 256 events per frame; more are dropped with a warning.
+- Events caused by API calls inside a handler (for example `spawn` from `world.spawn`) are queued and delivered after the current dispatch finishes, never re-entrantly. Queued hits keep their original amount. Replies to queued hits have no effect. The queue holds 256 events per tick or frame. Further events are dropped with a warning. Orders such as `ent:hurt` run separately after `tick`, so the usual damage rules apply to their hits.
 - Handlers cannot yield. A handler that yields raises an error.
-- An error in a handler is logged with a traceback and the chain continues with the next handler. 50 errors from one mod within 10 seconds stop that mod's script for the session. Errors that another player can cause (handlers for messages, shared variables, `net_join` and `net_leave`) are not counted.
+- Log a handler error with its traceback and continue to the next handler. 50 errors from one mod within 10 seconds stop that mod's script for the session. Errors in message, shared variable, `net_join` and `net_leave` handlers do not count.
+- The same exemption covers `spawn`, `damage`, `death`, `pickup`, `zone_enter` and `secret_found` triggered by another mod or during network play. It lasts 10 seconds from the last such event observed in a session.
 
 ## Entities
 
@@ -55,18 +62,28 @@ Entities are opaque handles. A handle holds an index and a generation number, ne
 
 | Member | Type | Notes |
 |-|-|-|
-| `ent.kind` | `string` | The type string. Monsters have the name of the gameplay table (gamedata.md), for example `beast_brute`. Pick-ups have the name from the map, for example `item_healthkit`. Everything else has its class name, for example `xTrig`. |
+| `ent.kind` | `string` | The type string. Monsters have the name of the gameplay table (see [monster health](gamedata.md#monster-health)), for example `beast_brute`. Pick-ups have the name from the map, for example `item_healthkit`. Everything else has its class name, for example `xTrig`. |
 | `ent.pos` | `vector` | Position in game units. |
-| `ent.ori` | `vector` | Yaw in degrees, then 0 and 0. |
+| `ent.ori` | `vector` | Yaw in degrees, then pitch for the local player (0 otherwise), then 0. |
+| `ent.vel` | `vector?` | Speed in units per second. Doors, lifts and other things that follow a path can read zero while moving. `nil` for monsters on a guest and for the bodies of other players. |
+| `ent.awake` | `boolean?` | False until a monster wakes up. `nil` for everything else. |
 | `ent.hp` | `number?` | Health, or `nil` for entities without health. |
 | `ent.alive` | `boolean` | `false` once dead or stale. |
-| `ent.id` | `number` | The handle's index; stable while the handle is valid. Not a network id. |
-| `ent:set_hp(hp: number) -> boolean` | | Clamped to the type's maximum, and to 200 for the player. 0 or less returns `false` and changes nothing on this game build. |
-| `ent:set_pos(pos: vector) -> boolean` | | Clamped to the map bounds. For the player and for monsters `pos` is the middle of the body, as `ent.pos` gives it: 80 above the floor for the player. Too close to a wall they are pushed out of it. |
+| `ent.id` | `number` | Slot index. Stable while valid. Separate from the network ID. |
+| `ent.peer` | `number?` | Read-only player number from `net.peers()`. The host is 1 and guests are 2 to 8. The local player has `net.self()`. Returns `nil` for other entities, stale handles and outside a session. |
+| `ent:set_hp(hp: number) -> boolean` | | Joined clients and writes to remote players return `false`. The ceiling is starting HP for other entities and the higher of 200 and `player.start_health` for the local player. 0 or less returns `false` and changes nothing on this game build. |
+| `ent:set_pos(pos: vector) -> boolean` | | Clamped to the map bounds. For players and monsters, Y is the centre of the collision box, so `ent:set_pos(ent.pos)` keeps the same height. It is 80 above the floor for a standing player. Too close to a wall they are pushed out of it. Returns `false` for other players. The host still controls monster positions on guests. |
+| `ent:hurt(amount: number, source: Entity?) -> boolean` | | A hit above 0 and at most 1,000,000. Raises `damage` with kind `script`. Armour, difficulty and the target's rules apply. |
+| `ent:kill(source: Entity?) -> boolean` | | Kills a monster or the player. Anything else with health gets one hit as large as its health and armour, at least 101. A few things, such as the shield some monsters carry, can survive that for a moment. Raises `death` for monsters and the player. The target gets no `damage` event, so a handler cannot prevent the kill. |
+| `ent:push(speed: vector) -> boolean` | | A push in units per second. Heavy things move less. Things that cannot move ignore it. |
 
-- On a stale handle every field reads `nil` (except `alive`, which reads `false`) and setters return `false`.
+`hurt`, `kill` and `push` return `true` when the game accepts the order. During `map_end` and the deaths told right before it they return `false`. The game carries out orders just after the `tick` handlers. If those handlers have already finished, the order waits until the next step. Dead targets and stale handles give `false`. So do `hurt` and `kill` on things without health. The source can be omitted or `nil`. In a session only the host can give orders, except that a guest can push their own player. On another player the host can use only `hurt`.
+
+Each mod can give 64 orders per tick across all three methods. A `damage` handler can order another hit, which raises `damage` again. After three such links in a row, further orders in that handler return `false`.
+
+- On a stale handle `id` keeps its index, `alive` reads `false`, other fields read `nil` and methods return `false`.
 - Handles compare equal with `==` when they name the same live entity.
-- `tostring(ent)` gives `Entity(<kind>#<id>)`.
+- `tostring(ent)` gives `Entity(<kind>#<id>)` or `Entity(stale#<id>)`.
 - Fields not listed here do not exist. Handles cannot be given new fields.
 
 ## World
@@ -74,19 +91,23 @@ Entities are opaque handles. A handle holds an index and a generation number, ne
 | Function | Returns | Notes |
 |-|-|-|
 | `world.map_name()` | `string` | The game-facing map name (namespaced for mod maps). |
-| `world.map_info()` | `{name, mod, local_name, campaign, episode}` | `mod`, `campaign` and `episode` are `nil` on base maps. |
-| `world.find(kind: string)` | `{Entity}` | Live entities of that type, at most 256. A thing whose health has reached 0 is left out. `"*"` matches every type. `"player"` matches the local player and, in a session, the bodies of the other players. A monster's table name and its class name both work. Names that share a class find each other. |
-| `world.raycast(a: vector, b: vector)` | `(boolean, vector?, Entity?)` | Hit flag, hit position, hit entity. |
-| `world.trigger(tag: string)` | `boolean` | Sends "open" to everything with that tag. The tag is a whole number other than 0, as text. |
-| `world.spawn(kind: string, pos: vector, ori: vector?)` | `Entity?` | `kind` must be a monster's table name or a registered class name. Pick-ups cannot be spawned. Counts toward the spawn limits. |
-| `world.set_next_map(name: string)` | `boolean` | See campaigns.md "Level order and branching". |
+| `world.map_info()` | `{name, mod, local_name, campaign, episode}` | `mod`, `local_name`, `campaign` and `episode` are `nil` on base maps. |
+| `world.find(kind: string)` | `{Entity}` | Live entities of that type, at most 256. A thing whose health has reached 0 is left out. `"*"` matches every type. `"player"` matches the local player and, in a session, other players who are alive and [up](../sdk/multiplayer.md#mark-a-player-down). A monster's table name and its class name both work. Names that share a class find each other. |
+| `world.raycast(from: vector, to: vector, ignore: Entity?)` | `(boolean, vector?, Entity?)` | First wall or thing on the line. Returns `true`, the point and the entity (`nil` for a wall), or `false` on a miss or over a limit. A stale `ignore` counts as none. |
+| `world.trigger(tag: string)` | `boolean` | Sends "open" to everything with that tag. The tag is a non-zero signed 32-bit integer in decimal text. |
+| `world.spawn(kind: string, pos: vector, ori: vector?)` | `Entity?` | `kind` must be a monster's table name or a registered class name. Joined clients get `nil`. Pick-ups cannot be spawned. Counts toward the spawn limits. |
+| `world.set_next_map(name: string)` | `boolean` | See [level order and branching](campaigns.md#level-order-and-branching). |
+
+A ray skips up to eight things it starts inside. It can hit hidden things. It tests items, triggers without a body and creatures against their boxes, and doors and movers against their shapes. Endpoints may lie outside the map. One line can be at most 32,768 units long. Each mod gets 64 calls and 262,144 units in total per tick.
 
 ## Player
 
 | Function | Returns | Notes |
 |-|-|-|
 | `player.get()` | `Entity?` | The local player, or `nil` outside a map. |
-| `player.give(kind: string)` | `boolean` | Puts a pickup at the local player's feet, and the game hands it over by its own rules: a full player leaves it on the floor. `kind` is one of the names in [scripting](../sdk/scripting.md#give-names). False outside a map, for a dead player, for any other name and over the [limits](sandbox.md#per-tick-call-limits) that it shares with `world.spawn`. Works on clients too. |
+| `player.set_down(on: boolean)` | `boolean` | Pass `true` to [mark the local player down in co-op](../sdk/multiplayer.md#mark-a-player-down), or `false` to clear this mod's mark. Returns `true` for a living player in a map, even in solo play. Otherwise returns `false`. |
+| `player.view()` | `(vector?, vector?)` | Eye position and unit direction from the previous step. Returns `nil` outside a map or while a map camera has the view. |
+| `player.give(kind: string)` | `boolean` | Places a [named pickup](../sdk/scripting.md#give-names) at the local player's feet, even on clients. Normal rules apply. A full player leaves it on the floor. Raises "not in a map" outside a map. Returns `false` for a dead player, an unknown name or a [spawn limit](sandbox.md#per-tick-call-limits) shared with `world.spawn`. |
 
 ## Game
 
@@ -98,16 +119,21 @@ Entities are opaque handles. A handle holds an index and a generation number, ne
 
 ## UI
 
-Coordinates are normalised: `(0, 0)` is the top left of the screen and `(1, 1)` the bottom right. Colours are `0xRRGGBBAA` numbers. A colour without red and without full opacity is logged once per mod, because a six-digit colour looks like that.
+Coordinates are normalised: `(0, 0)` is the top left of the screen and `(1, 1)` the bottom right. Colours are `0xRRGGBBAA` numbers. The loader warns once per mod about possible six-digit colours (zero red and less than full opacity, except values 1 to 254).
 
 | Function | Notes |
 |-|-|
-| `ui.text(x, y, s: string, opts: {size: number?, color: number?, align: ("left" \| "center" \| "right")?}?)` | Printable ASCII only; other bytes draw as `?`. At most 256 bytes. `size` is a fraction of screen height, 0.01-0.2, default 0.03. A text whose place lies on the screen stays on it: near an edge it moves inwards, and a text that is wider than the screen or than 600 of the 480 units that the screen is high goes on in the next line. If all its lines are higher than the screen, it gets smaller. A place outside 0-1 is taken as it is, so that a text can slide in and out. |
+| `ui.text(x, y, s: string, opts: {size: number?, color: number?, align: ("left" \| "center" \| "right")?}?)` | Up to 256 bytes. Non-printable or non-ASCII bytes draw as `?`. Size is 0.01 to 0.2 of screen height, default 0.03. |
+| `ui.project(pos: vector) -> (number?, number?)` | In `ui_draw`, gives the screen coordinates of a map position in the units of `ui.text`. Returns `nil` behind the camera or far outside the picture. |
 | `ui.rect(x, y, w, h, color: number)` | Filled rectangle. |
-| `ui.image(path: string, x, y, w, h)` | `path` is a PNG of the mod, relative to the mod folder, for example `ui/badge.png`. It must be in a folder the loader reads (layout-and-load-order.md) and have at most 8 bits per channel. Drawn at the size asked for, whatever the size of the picture. Loaded on first use and freed at every map load; at most 64 images and 64 MiB of decoded pixels per mod. A picture whose file is larger than its pixels counts with the size of the file. |
-| `ui.message(s: string)` | A one-line in-game message in the game's own message style. At most 128 bytes and 4 per second per mod. More than 80 letters take two lines. Works outside `ui_draw`. Shown for 2 seconds. During the first 100 steps of a map, while it fades in, the message is held back. |
+| `ui.image(path: string, x, y, w, h)` | A PNG in a [readable folder](layout-and-load-order.md), relative to the mod root, e.g. `ui/badge.png`. At most 8 bits per channel. Draws at the requested size. |
+| `ui.message(s: string)` | Uses the game's message style. Works outside `ui_draw` during a map. Up to 128 bytes and 4 messages per second per mod. Splits at spaces or 80 bytes. Messages last 2 seconds. The loader queues them during the first 100 steps while the map fades in. |
 
 `ui.text`, `ui.rect` and `ui.image` work only inside a `ui_draw` handler, and each mod gets at most 512 of them per frame.
+
+Text wraps at the smaller of screen width and 600 units, less margins, on a screen 480 units high. For anchors on screen, the loader moves text inwards and shrinks it if necessary. Coordinates outside 0 to 1 let text slide in and out.
+
+The loader caches images on first use and frees them at each map load. Each mod gets 64 images and 64 MiB. Charge the larger of file size and decoded pixel size per image.
 
 ## Storage
 
@@ -118,9 +144,9 @@ store.del(key: string) -> ()
 ```
 
 - `StoreValue` is `boolean`, a finite `number`, `string`, or a flat table whose keys are strings or numbers and whose values are booleans, numbers or strings, with at most 256 entries.
-- Keys are 1-64 bytes of UTF-8 without a zero byte. One value is at most 16 KiB once serialised. A mod's store is at most 256 KiB per context. `set` returns `false` and a reason when a limit would be broken; nothing changes.
+- Keys are 1-64 bytes of UTF-8 without a zero byte. One value is at most 16 KiB once serialised. A mod's store is at most 4,096 entries and 256 KiB per context. `set` returns `false` and a reason when a limit would be broken. The store stays unchanged.
 - `store.get` returns a copy of tables, never a live reference.
-- The store is per mod and per context (saves-and-menu.md "Store files"). It is written at map end, after a save and at exit, and is snapshotted into save sidecars.
+- The store is per mod and per context (see [store files](saves-and-menu.md#store-files)). It is written at map end, after a save and at exit, and is snapshotted into save sidecars.
 
 ## Assets
 
@@ -137,25 +163,35 @@ log.info(...: any) -> ()
 log.warn(...: any) -> ()
 ```
 
-Writes one line to `mods/<id>/log.txt`, at most 1 KiB per line. The file is capped at 256 KiB; after that, lines are dropped and one final line says so. Lines are prefixed with the game time and level. The first 8 lines of a mod in a frame reach the file at once, so they are there after a crash or a hang.
+Writes to `mods/<id>/log.txt`, at most 1 KiB per line. The file is capped at 256 KiB. A final line warns that further lines will be dropped. Lines are prefixed with the game time and level. The first 8 lines of a mod in a frame reach the file at once, so they are there after a crash or a hang.
 
 ## Type declarations
 
-The SDK ships these as `nextural.d.luau`.
+These signatures summarise [the SDK declarations](../../sdk/nextural.d.luau). The SDK types each event separately.
 
 ```lua
 export type Entity = {
   read kind: string,
   read pos: vector,
   read ori: vector,
+  read vel: vector?,
+  read awake: boolean?,
   read hp: number?,
   read alive: boolean,
   read id: number,
+  read peer: number?,
   set_hp: (self: Entity, hp: number) -> boolean,
   set_pos: (self: Entity, pos: vector) -> boolean,
+  hurt: (self: Entity, amount: number, source: Entity?) -> boolean,
+  kill: (self: Entity, source: Entity?) -> boolean,
+  push: (self: Entity, speed: vector) -> boolean,
 }
 
-export type DamageInfo = { read amount: number, read source: Entity?, read kind: string }
+export type DamageKind = "shot" | "head" | "kick" | "blast" | "lightning" | "fire" | "laser"
+  | "melee" | "falling" | "crush" | "drowning" | "zone" | "script" | "other"
+export type DamageInfo = { read amount: number, read source: Entity?, read kind: DamageKind }
+export type InputAction = "forward" | "back" | "left" | "right" | "jump" | "run" | "crouch" | "use"
+  | "reload" | "kick" | "heal" | "fire" | "altfire" | "nightvision" | "flashlight"
 
 export type StoreScalar = boolean | number | string
 export type StoreValue = StoreScalar | { [string | number]: StoreScalar }
@@ -164,9 +200,9 @@ declare function on(event: string, handler: (...any) -> ...any): ()
 
 declare world: {
   map_name: () -> string,
-  map_info: () -> { name: string, mod: string?, local_name: string, campaign: string?, episode: string? },
+  map_info: () -> { name: string, mod: string?, local_name: string?, campaign: string?, episode: string? },
   find: (kind: string) -> { Entity },
-  raycast: (a: vector, b: vector) -> (boolean, vector?, Entity?),
+  raycast: (from: vector, to: vector, ignore: Entity?) -> (boolean, vector?, Entity?),
   trigger: (tag: string) -> boolean,
   spawn: (kind: string, pos: vector, ori: vector?) -> Entity?,
   set_next_map: (name: string) -> boolean,
@@ -174,6 +210,8 @@ declare world: {
 
 declare player: {
   get: () -> Entity?,
+  set_down: (on: boolean) -> boolean,
+  view: () -> (vector?, vector?),
   give: (kind: string) -> boolean,
 }
 
@@ -184,10 +222,11 @@ declare game: {
 }
 
 declare ui: {
-  text: (x: number, y: number, s: string, opts: { size: number?, color: number?, align: string? }?) -> (),
+  text: (x: number, y: number, s: string, opts: { size: number?, color: number?, align: ("left" | "center" | "right")? }?) -> (),
   rect: (x: number, y: number, w: number, h: number, color: number) -> (),
   image: (path: string, x: number, y: number, w: number, h: number) -> (),
   message: (s: string) -> (),
+  project: (pos: vector) -> (number?, number?),
 }
 
 declare store: {
@@ -201,8 +240,8 @@ declare assets: { read_text: (path: string) -> (string?, string?) }
 declare log: { info: (...any) -> (), warn: (...any) -> () }
 ```
 
-The `net` and `zt/sync` declarations are in net.md.
+The `net` and `zt/sync` declarations are in [net.md](net.md).
 
 ## Argument checks
 
-Every API function checks its argument types and counts. Numbers must be finite; NaN and infinities raise an error. Positions are clamped to the map bounds. Strings are checked for length before use. An API error raises a Luau error in the calling handler.
+Every API function checks its argument types and counts. Numbers must be finite; NaN and infinities raise an error. Only `world.spawn` and `ent:set_pos` clamp positions to the map bounds. Strings are checked for length before use. An API error raises a Luau error in the calling handler.

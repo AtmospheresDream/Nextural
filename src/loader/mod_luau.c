@@ -1,5 +1,7 @@
 #define NX_LUAU_NET_NAMESPACED
 #include "nx_state.h"
+#include "mod_coop_view.h"
+#include "mod_coop_state.h"
 #include "../net/nx_net.h"
 #include <limits.h>
 #include <math.h>
@@ -235,6 +237,7 @@ void nx_scripts_status(void)
         }
         if (reported[i] || !m->enabled || !nx_script_stopped((int)i))
             continue;
+        nx_coop_set_down(NULL, (int)i, 0);
         reported[i] = 1;
         snprintf(line, sizeof line, "Script stopped: %.40s.%s Details: mods/%s/log.txt", reason,
                  !strcmp(reason, NX_LUAU_DAMAGED) ? " Install the mod again."
@@ -274,18 +277,47 @@ void nx_scripts_report(void)
         nx.api.ui_message(nx.api.ctx, line, strlen(line));
 }
 
-static void sink(void *user, const nx_luau_event *ev, double *amount)
+static int is_me(nx_game_ent ent)
+{
+    nx_game_ent me;
+    return nx.api.player_get && nx.api.player_get(nx.api.ctx, &me) && me.index == ent.index && me.gen == ent.gen;
+}
+
+static int is_over(nx_game_ent ent)
+{
+    double hp;
+    return is_me(ent) && nx.api.ent_hp && nx.api.ent_hp(nx.api.ctx, ent.index, &hp) && hp <= 0;
+}
+
+static int told_of(const nx_luau_event *ev, int host)
+{
+    if (is_over(ev->ent))
+        return 0;
+    int by_me = is_me(ev->ent2);
+    int by_friend = nx_coop_person(ev->ent2.index, NULL);
+    if (strcmp(ev->str, "script") &&
+        ((by_friend && ev->num == 0) || ((by_me || by_friend) && nx_coop_person(ev->ent.index, NULL))))
+        return 0;
+    return host || by_me || is_me(ev->ent);
+}
+
+static int sink(void *user, const nx_luau_event *ev, double *amount)
 {
     (void)user;
     if (nx_main_thread() && nx.host) {
-        double local = amount ? *amount : 0;
         int authoritative = nx_session_state() != NX_LNET_JOINED;
-        int cancelled = nx_luau_dispatch(nx.host, ev, authoritative ? amount : &local);
-        if (authoritative && cancelled && amount)
-            *amount = 0;
+        if ((ev->kind == NX_EV_DAMAGE && !told_of(ev, authoritative)) ||
+            (ev->kind == NX_EV_SPAWN && nx_coop_making_body()))
+            return 0;
+        int decides = authoritative || (ev->kind == NX_EV_DAMAGE && is_me(ev->ent));
+        int cancelled = nx_luau_dispatch(nx.host, ev, decides ? amount : NULL);
         nx_scripts_status();
+        return decides && cancelled;
     }
+    return 0;
 }
+
+static unsigned held;
 
 void nx_event(nx_luau_event_kind kind, const char *str, double num, int flag)
 {
@@ -294,6 +326,10 @@ void nx_event(nx_luau_event_kind kind, const char *str, double num, int flag)
     ev.str = str;
     ev.num = num;
     ev.flag = flag;
+    if (kind == NX_EV_MAP_START)
+        held = 0;
+    if (kind == NX_EV_NET_SESSION_START || kind == NX_EV_NET_SESSION_END)
+        nx_coop_reset_down();
     if (kind == NX_EV_MAP_END) {
         ev.str = nx.map;
         ev.str2 = str;
@@ -314,6 +350,46 @@ void nx_scripts_scope(void)
 
 static nx_game_api engine;
 static int drawing;
+
+static const char *const actions[] = {"input.forward", "input.back", "input.left", "input.right",
+                                      "input.jump", "input.run", "input.crouch", "input.use", "input.reload",
+                                      "input.kick", "input.heal", "input.fire", "input.altfire",
+                                      "input.nightvision", "input.flashlight"};
+static const uint8_t *keys[NX_COUNT(actions)];
+static const int32_t *console;
+static int want_input;
+
+static void want(void *ctx, int event)
+{
+    if (event == NX_EV_INPUT)
+        want_input = !(nx.api.missing_events & (1u << NX_EV_INPUT));
+    else if (engine.want)
+        engine.want(ctx, event);
+}
+
+static void poll_input(void)
+{
+    unsigned down = 0;
+    if (!want_input)
+        return;
+    if (!*console)
+        for (unsigned i = 0; i < NX_COUNT(keys); ++i)
+            if (*keys[i])
+                down |= 1u << i;
+    unsigned changed = down ^ held;
+    held = down;
+    for (unsigned i = 0; i < NX_COUNT(keys); ++i)
+        if (changed & (1u << i))
+            nx_event(NX_EV_INPUT, actions[i] + 6, 0, (down >> i) & 1);
+}
+
+static int project(void *ctx, const float at[3], float out[2])
+{
+    coop_view v;
+    (void)ctx;
+    return at && out && nx_main_thread() && coop_read_view(&v) && coop_view_point(&v, at, out) > 0 &&
+           out[0] >= -0.5f && out[0] <= 1.5f && out[1] >= -0.5f && out[1] <= 1.5f;
+}
 
 static void view_keep(void)
 {
@@ -344,12 +420,12 @@ static void draw(void)
 {
     const int *menu = (const int *)(uintptr_t)nx_addr_of("menu.open");
     const int *over = (const int *)(uintptr_t)nx_addr_of("level.end");
-    nx_screen_new((!menu || !*menu) && nx.ctx->in_level && (!over || !*over));
+    nx_screen_new((!menu || !*menu) && nx.ctx->in_level && (!over || !*over || coop_holds_exit()));
     orig_draw();
     if (!menu || !*menu) {
         drawing = 1;
         nx_ui_text_seen = text_of_mods;
-        if (nx.ctx->in_level && (!over || !*over))
+        if (nx.ctx->in_level && (!over || !*over || coop_holds_exit()))
             nx_event(NX_EV_UI_DRAW, NULL, 0, 0);
         nx_ui_text_seen = nx_screen_text;
         nx_coop_draw();
@@ -383,6 +459,11 @@ static int set_health(void *ctx, uint32_t id, double hp)
     return !nx_coop_person(id, NULL) && engine.ent_set_hp(ctx, id, hp);
 }
 
+static int set_position(void *ctx, uint32_t id, const float pos[3])
+{
+    return !nx_coop_person(id, NULL) && engine.ent_set_pos(ctx, id, pos);
+}
+
 static size_t find(void *ctx, const char *kind, nx_game_ent *out, size_t cap)
 {
     size_t n = engine.find(ctx, kind, out, cap), kept = 0;
@@ -392,9 +473,32 @@ static size_t find(void *ctx, const char *kind, nx_game_ent *out, size_t cap)
     return strcmp(kind, "player") ? kept : kept + nx_coop_people(out + kept, cap - kept);
 }
 
+static int velocity(void *ctx, uint32_t id, float out[3])
+{
+    return !nx_coop_person(id, NULL) && engine.ent_vel(ctx, id, out);
+}
+
+static int awake(void *ctx, uint32_t id, int *out)
+{
+    return !nx_coop_person(id, NULL) && engine.ent_awake(ctx, id, out);
+}
+
+static int order(void *ctx, const nx_game_order *o)
+{
+    return o && (o->what == NX_GAME_HURT || !nx_coop_person(o->ent.index, NULL)) && engine.ent_order(ctx, o);
+}
+
 static void friends_are_players(nx_game_api *api)
 {
     engine = *api;
+    if (api->ent_set_pos)
+        api->ent_set_pos = set_position;
+    if (api->ent_vel)
+        api->ent_vel = velocity;
+    if (api->ent_awake)
+        api->ent_awake = awake;
+    if (api->ent_order)
+        api->ent_order = order;
     if (api->ui_text && api->ui_rect) {
         api->ui_text = text;
         api->ui_rect = rect;
@@ -468,9 +572,10 @@ const char *nx_scripts_again(void)
     if (!fresh)
         return "out of memory";
     nx_author_errors(1);
-    if (nx.ctx->in_level)
+    if (nx.ctx->in_level) {
+        nx_engine_tell(1);
         nx_event(NX_EV_MAP_END, "other", 0, 0);
-    else
+    } else
         nx_scripts_keep();
     for (size_t i = 0; i < nx_luau_mod_count(old); ++i) {
         nx_game_ent made[NX_LUAU_LIVE_SPAWNS];
@@ -506,6 +611,19 @@ static int init(nx_ctx *ctx)
     friends_are_players(&nx.api);
     nx.api.ctx = &nx;
     nx.api.map_info = map_info;
+    nx.api.ent_peer = nx_coop_peer;
+    nx.api.player_set_down = nx_coop_set_down;
+    nx.api.ui_project = nx_hook_ok("view.matrix") && nx_hook_ok("view.projection") ? project : NULL;
+    nx.api.want = want;
+    want_input = held = 0;
+    console = nx_engine_gd_global(nx_addr_of("console.open"), 4, 0);
+    if (!console)
+        nx.api.missing_events |= 1u << NX_EV_INPUT;
+    for (size_t i = 0; i < NX_COUNT(keys); ++i) {
+        keys[i] = nx_engine_gd_global(nx_addr_of(actions[i]), 1, 0);
+        if (!keys[i])
+            nx.api.missing_events |= 1u << NX_EV_INPUT;
+    }
     nx.api.ui_image = image;
     nx.api.read_file = nx_mod_read;
     nx.api.log_write = write_log;
@@ -536,6 +654,8 @@ static void frame(nx_ctx *ctx, int in_map)
     log_direct = 0;
     if (in_map && nx.ctx->in_level) {
         nx_luau_tick_begin(nx.host, 1.0 / 60.0);
+        poll_input();
+        nx_engine_tell(0);
         nx_scripts_status();
     } else {
         nx_luau_tick_end(nx.host);

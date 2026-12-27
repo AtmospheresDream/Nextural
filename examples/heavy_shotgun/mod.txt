@@ -1,0 +1,5 @@
+format = 1
+id = heavy_shotgun
+title = Heavy Shotgun
+version = 1.0.0
+gamedata = gamedata/shotgun.gd

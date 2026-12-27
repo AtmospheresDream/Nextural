@@ -69,6 +69,26 @@ static int beasts_on, own_call, quiet;
 static nx_beast_watch watch;
 static nx_fn orig_hurt, orig_fish, orig_bone, orig_beast_kill, orig_sound;
 static nx_game_ent struck;
+static nx_game_ent head_attacker;
+static uint32_t muted;
+static int want_damage, want_death;
+
+typedef struct running_hit {
+    uint32_t ptr;
+    nx_game_ent target, attacker;
+    struct running_hit *prev;
+    uint8_t removed;
+} running_hit;
+
+static running_hit *running;
+static uint32_t original_hurt(uint32_t table);
+static nx_game_ent attacker_id(uint32_t id);
+static void look(live_ent *e, nx_game_ent killer);
+static void died(live_ent *e, nx_game_ent killer);
+static void killed(live_ent *e);
+static int begin_hit(running_hit *hit, live_ent *e, nx_game_ent attacker, const char *kind, float *amount);
+static void end_hit(running_hit *hit);
+static int adding(uint32_t ptr);
 static const nx_shot *dressing;
 static uint32_t shooter, dressed;
 static struct {
@@ -108,13 +128,17 @@ static class_name *beast_class(live_ent *e)
     class_name *c = e->class;
     if (c)
         return c->beast > 0 ? c : NULL;
-    if (!beasts_ready() || !(c = entity_class(e)))
+    if (!row[FN_KILL] || !row[KILL_HOOK] || !(c = entity_class(e)))
         return NULL;
     if (!c->beast) {
         const char *kind = runtime_class(e, c);
         if (!kind)
             return NULL;
         c->beast = read_at(c->vtable, row[FN_KILL], &kill, 4) && kill == row[KILL_HOOK] ? 1 : -1;
+        c->monster = c->beast > 0 && strcmp(kind, "xRandEn") && strcmp(kind, "xSpLaser");
+        c->fish = !strcmp(kind, "xFish");
+        c->spider = !strcmp(kind, "xSpiderBomb");
+        c->burst = !strcmp(kind, "xDeepMine") || !strcmp(kind, "xZombieCow");
         for (size_t i = 0; i < sizeof parts / sizeof *parts; ++i)
             if (!strcmp(kind, parts[i].kind))
                 memcpy(c->parts, parts[i].at, sizeof c->parts);
@@ -180,15 +204,19 @@ static live_ent *beast_block(nx_game_ent ent, uint8_t **b, int write)
     return e;
 }
 
-static live_ent *beast_at(uint32_t ptr)
+static live_ent *known_at(uint32_t ptr)
 {
     uint32_t id;
     live_ent *e;
     if (!handles_ready() || !read_field(ptr, ID, &id, 4) || !id || id > INT32_MAX)
         return NULL;
     e = *record(id);
-    if (!e || e->ptr != ptr)
-        e = from_ptr(ptr);
+    return e && e->ptr == ptr ? e : from_ptr(ptr);
+}
+
+static live_ent *beast_at(uint32_t ptr)
+{
+    live_ent *e = known_at(ptr);
     return e && beast_class(e) ? e : NULL;
 }
 
@@ -423,23 +451,32 @@ int nx_engine_retarget(nx_game_ent ent, uint32_t target)
 
 static void strike(live_ent *e, float damage, uint32_t who, int part)
 {
-    uint32_t hurt = 0;
-    nx_fn fn = read_at(e->class->vtable, row[FN_HURT], &hurt, 4) && hurt == row[FISH_HOOK] ? orig_fish : orig_hurt;
+    nx_fn fn = original_hurt(e->class->vtable) == row[FISH_HOOK] ? orig_fish : orig_hurt;
     ((hurt_fn)fn)(e->ptr, damage, who ? (int32_t)who : -1, part);
 }
 
 int nx_engine_beast_hurt(nx_game_ent ent, float damage, uint32_t who, int part)
 {
     uint8_t *b;
-    nx_game_ent outer = struck;
+    nx_game_ent outer = struck, previous = head_attacker;
+    running_hit hit;
     live_ent *e = beast_block(ent, &b, 1);
     if (!e)
         return 0;
+    nx_game_ent guest = want_damage || want_death ? attacker_id(who) : (nx_game_ent){0};
     struck = ent;
-    if (part >= 0 && part == whole(b, row[HEAD_BONE]))
+    if (part >= 0 && part == whole(b, row[HEAD_BONE])) {
+        head_attacker = guest;
         ((bone_fn)orig_bone)(e->ptr, part, damage);
-    if (beast_block(ent, &b, 1) == e)
-        strike(e, damage, who, part);
+        head_attacker = previous;
+    }
+    if (beast_block(ent, &b, 1) == e) {
+        look(e, (nx_game_ent){0});
+        if (begin_hit(&hit, e, guest, "other", &damage)) {
+            strike(e, damage, who, part);
+            end_hit(&hit);
+        }
+    }
     struck = outer;
     return 1;
 }
@@ -466,7 +503,10 @@ int nx_engine_beast_bleed(nx_game_ent ent, float damage, uint32_t who, int silen
         set_whole(b, row[STATE], 0);
     ++own_call;
     quiet += silent;
+    uint32_t previous = muted;
+    muted = e->ptr;
     strike(e, damage, who, -1);
+    muted = previous;
     quiet -= silent;
     --own_call;
     if (beast_block(ent, &b, 1) != e)
@@ -499,9 +539,21 @@ int nx_engine_beast_end(nx_game_ent ent, int how, uint32_t who)
         how = NX_BEAST_GONE;
     }
     if (how == NX_BEAST_GONE) {
+        if (e->life)
+            e->life = 2;
         b[entry[DEAD]->addr] = 1;
         return 1;
     }
+    if (e->life) {
+        if (quiet)
+            e->life = 2;
+        else if (how == NX_BEAST_FALL || how == NX_BEAST_BURST || how == NX_BEAST_BLOWN) {
+            look(e, (nx_game_ent){0});
+            died(e, attacker_id(who));
+        }
+    }
+    uint32_t previous = muted;
+    muted = e->ptr;
     state = whole(b, row[STATE]);
     gib = real(b, row[GIB_HP]);
     armour = real(b, ARMOUR);
@@ -525,6 +577,7 @@ int nx_engine_beast_end(nx_game_ent ent, int how, uint32_t who)
             set_whole(b, row[STATE], BLOWN_UP);
         ((kill_fn)orig_beast_kill)(e->ptr);
     }
+    muted = previous;
     --own_call;
     return 1;
 }
@@ -792,26 +845,57 @@ static uint32_t ENGINE_THISCALL fish_hurt(uint32_t ptr, float damage, int32_t wh
     return hurt_by(orig_fish, ptr, damage, who, part);
 }
 
-static uint32_t ENGINE_THISCALL bone_hurt(uint32_t ptr, int32_t bone, float damage)
+#ifdef _WIN32
+static volatile uint32_t bone_shot __attribute__((used));
+#else
+uint32_t bone_shot;
+#endif
+
+uint32_t ENGINE_THISCALL nx_engine_bone_hurt(uint32_t ptr, int32_t bone, float damage)
 {
-    live_ent *e = nx_main_thread() && beasts_ready() && watch.hurt ? beast_at(ptr) : NULL;
-    nx_game_ent outer = struck;
+    uint32_t shot = bone_shot;
+    if (!nx_main_thread())
+        return ((bone_fn)orig_bone)(ptr, bone, damage);
+    live_ent *e = beasts_ready() && watch.hurt ? beast_at(ptr) : NULL;
+    nx_game_ent outer = struck, previous = head_attacker;
     uint32_t ret;
     if (e && e->held)
         return (uint32_t)bone;
     if (e)
         struck = e->handle;
+    if ((want_damage || want_death) && handles_ready()) {
+        live_ent *bullet = from_ptr(shot);
+        uint32_t id = 0;
+        if (bullet && row[OWNER])
+            read_at(bullet->ptr, row[OWNER], &id, 4);
+        head_attacker = attacker_id(id);
+    }
     ret = ((bone_fn)orig_bone)(ptr, bone, damage);
+    head_attacker = previous;
     struck = outer;
     return ret;
 }
 
+#ifdef _WIN32
+__attribute__((naked)) static void bone_hurt(void)
+{
+    __asm__("movl %edi, _bone_shot\n\tjmp _nx_engine_bone_hurt");
+}
+#else
+#define bone_hurt nx_engine_bone_hurt
+#endif
+
 static uint32_t ENGINE_THISCALL beast_kill(uint32_t ptr)
 {
-    live_ent *e = nx_main_thread() && beasts_ready() && watch.kill ? beast_at(ptr) : NULL;
+    if (!nx_main_thread())
+        return ((kill_fn)orig_beast_kill)(ptr);
+    int watching = beasts_ready() && watch.kill;
+    live_ent *e = watching || want_damage || want_death ? beast_at(ptr) : NULL;
     int32_t state = 0;
-    if (e && read_at(ptr, row[STATE], &state, 4) && watch.kill(e->handle, state == BLOWN_UP))
+    if (e && watching && read_at(ptr, row[STATE], &state, 4) && watch.kill(e->handle, state == BLOWN_UP))
         return 0;
+    if (e && e->life && muted != ptr && !adding(ptr))
+        killed(e);
     return ((kill_fn)orig_beast_kill)(ptr);
 }
 

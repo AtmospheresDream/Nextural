@@ -1,7 +1,8 @@
 #include "mod_coop_state.h"
+#include "mod_coop_name.h"
 #include "mod_coop_view.h"
 
-enum { SAY_MS = 12000, LIST = 11, NAME = 140, NEWS = 11, NEWS_WIDTH = 376, WORD = 260 };
+enum { SAY_MS = 12000, LIST = 11, NAME = 140, NEWS = COOP_NEWS_SIZE, NEWS_WIDTH = 376, WORD = COOP_WORD_WIDTH };
 static const float LIST_TOP = 0.26f, LIST_STEP = 0.034f, NEWS_END = 0.86f, NEWS_OVER = 0.79f, NEWS_STEP = 0.0345f;
 enum { LOW = 50, FULL = 200, CHECKS = 3, EPISODE_OVER = -50 };
 static const uint32_t NEWS_COLOUR = 0xffd070ff, PLATE = 0x0000008c, TROUGH = 0x000000a0;
@@ -20,6 +21,13 @@ static float width, pixels[2];
 
 static uint64_t said_at;
 static char said[320];
+static int said_end;
+
+void coop_news_round(void)
+{
+    if (said_end)
+        said[0] = 0;
+}
 
 void nx_coop_say(const char *text)
 {
@@ -33,33 +41,35 @@ void nx_coop_say(const char *text)
         text += len;
     }
     said_at = nx_net_now_ms();
+    said_end = 0;
 }
 
 static const char *name_and_proof(int id, int *proven)
 {
     static nx_net_peer list[NX_NET_PEERS_MAX];
     int n = nx_net_peers(coop.net, list, NX_NET_PEERS_MAX);
-    *proven = 0;
+    if (proven)
+        *proven = 0;
     for (int i = 0; i < n; ++i)
         if (list[i].id == id) {
-            nx_text_cut(list[i].name, LIST, NAME);
-            *proven = list[i].known;
+            if (proven) {
+                nx_text_cut(list[i].name, LIST, NAME);
+                *proven = list[i].known;
+            }
             return list[i].name;
         }
     return "Player";
 }
 
-const char *coop_name_of(int id)
-{
-    int proven;
-    return name_and_proof(id, &proven);
-}
+const char *coop_name_of(int id) { return name_and_proof(id, NULL); }
 
 void coop_say_ended(const char *name)
 {
     char line[NX_NET_PEER_NAME_MAX + 32];
-    snprintf(line, sizeof line, "%s ended the level.", name);
+    coop_line_name who;
+    snprintf(line, sizeof line, "%s ended the level.", coop_sentence_name(who, name, 0));
     nx_coop_say(line);
+    said_end = 1;
 }
 
 void coop_say(float x, float y, float size, uint32_t color, int align, const char *text)
@@ -166,9 +176,8 @@ static void say_ending(int joined)
     coop_say(0.5f, 0.86f, 0.033f, 0xffffffff, NX_GAME_ALIGN_CENTER, "Press Escape for the main menu");
     if (!joined)
         return;
-    char who[NX_NET_PEER_NAME_MAX + 1];
-    snprintf(who, sizeof who, "%s", coop_name_of(NX_NET_HOST_ID));
-    nx_text_cut(who, 12, 200);
+    coop_line_name who;
+    coop_sentence_name(who, coop_name_of(NX_NET_HOST_ID), 12);
     snprintf(line, sizeof line, "When %s starts another map, you come along.", who);
     coop_say(0.5f, 0.92f, 0.025f, NEWS_COLOUR, NX_GAME_ALIGN_CENTER, line);
 }
@@ -251,7 +260,7 @@ static void read_screen(void)
         pixels[i] = (float)screen[i];
 }
 
-static int read_view(coop_view *v)
+int coop_read_view(coop_view *v)
 {
     const float *view = nx_engine_gd_global(nx_addr_of("view.matrix"), sizeof v->view, 0);
     const float *lens = nx_engine_gd_global(nx_addr_of("view.projection"), sizeof v->lens, 0);
@@ -366,7 +375,7 @@ static void mark_everybody(const nx_actor *me)
     int in_view[NX_NET_PEERS_MAX + 1] = {0};
     drawn_at = coop.now;
     list_everybody();
-    if (!read_view(&v))
+    if (!coop_read_view(&v))
         return;
     take((coop_box){0, 340, 135, 140});
     take((coop_box){width - 104, 404, 104, 76});

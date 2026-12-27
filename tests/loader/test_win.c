@@ -289,6 +289,12 @@ static const scen g_scen[] = {
      BLK " lock=10 " MOD " " FAKE_MOD, "start-up complete at first menu frame"},
     {"full folder for a log", "wsteam_t.dll", "A", "nxtest_enabled,loader.log/,loader.log/x", 0, 0, NULL,
      BLK " lock=10 " MOD " " FAKE_MOD, ""},
+    {"read-only log", "wsteam_t.dll", "A", "nxtest_enabled,loader.log/,loader.log/x,loader-2.log", 0, 0, NULL,
+     BLK " lock=10 " MOD " " FAKE_MOD, ""},
+    {"shared log", "wsteam_t.dll", "A", "nxtest_enabled,loader.log", 0, 0, NULL,
+     BLK " lock=10 " MOD " " FAKE_MOD, ""},
+    {"pending log", "wsteam_t.dll", "A", "nxtest_enabled,loader.log/,loader.log/x,loader-2.log", 0, 0, NULL,
+     BLK " lock=10 " MOD " " FAKE_MOD, ""},
     {"lock cannot be written", "wsteam_t.dll", "A", "nxtest_enabled,nxtest_lock_fail", 0, 0, "menu-only",
      FWD " lock=11 " MENU_SAVES " " FAKE_ALL, "notice: " NX_MSG_LOCK_STAYS "|could not write mods/startup.lock"},
     {"empty folder for a lock", "wsteam_t.dll", "A", "nxtest_enabled,startup.lock/", 0, 0, "modded",
@@ -480,6 +486,15 @@ static void run_scen(const scen *s)
         else
             put(rel, "x", 1);
     }
+    HANDLE held = INVALID_HANDLE_VALUE;
+    int pending = !strcmp(s->name, "pending log"), protected_log = !strcmp(s->name, "read-only log");
+    if (protected_log)
+        CHECK(SetFileAttributesA("mods\\loader-2.log", FILE_ATTRIBUTE_READONLY));
+    if (pending || !strcmp(s->name, "shared log")) {
+        held = CreateFileA(pending ? "mods\\loader-2.log" : "mods\\loader.log", GENERIC_READ,
+                           FILE_SHARE_READ | (pending ? FILE_SHARE_DELETE : 0), NULL, OPEN_EXISTING, 0, NULL);
+        CHECK(held != INVALID_HANDLE_VALUE);
+    }
     path(orig, "wsteam_orig.dll");
     path(off, "wsteam_orig.off");
     if (s->no_orig)
@@ -496,6 +511,15 @@ static void run_scen(const scen *s)
     }
     if (s->no_orig)
         MoveFileA(off, orig);
+    if (held != INVALID_HANDLE_VALUE)
+        CloseHandle(held);
+    if (protected_log)
+        CHECK(SetFileAttributesA("mods\\loader-2.log", FILE_ATTRIBUTE_NORMAL));
+    if (protected_log || pending)
+        CHECK(exists("mods\\loader-3.log"));
+    if (!strcmp(s->name, "shared log"))
+        CHECK(exists("mods\\loader-2.log"));
+    del("mods\\loader-3.log");
     slurp("child.out", got, sizeof got);
     slurp("mods\\loader.log", log, sizeof log);
     if (code != 0) {

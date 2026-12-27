@@ -48,6 +48,7 @@ enum entry {
     FRAME,
     VT_KILL,
     VT_PLACE,
+    VT_LINK,
     VT_USE,
     VT_UPDATE,
     VT_HURT,
@@ -63,6 +64,20 @@ enum entry {
     ENT_NAME,
     LOOK_YAW,
     LOOK_PITCH,
+    VT_APPLY,
+    ENT_KIND,
+    PLAYER_DEAD,
+    ARMOUR_FIELD,
+    VIEW_PLACE,
+    VIEW_ROTATION,
+    VIEW_FOLLOW,
+    LEVEL,
+    TRACE_LEVEL,
+    TRACE_ENTITY,
+    MOVER_SHAPE,
+    VT_SHAPE,
+    CONTACT,
+    FLAGS,
     NENTRIES
 };
 
@@ -111,6 +126,7 @@ static const struct {
                       {"ent.frame", NX_K_FIELD, NX_T_F32, 0, NULL},
                       {"vt.kill", NX_K_FIELD, NX_T_PTR, 0, NULL},
                       {"vt.place", NX_K_FIELD, NX_T_PTR, 0, NULL},
+                      {"vt.link", NX_K_FIELD, NX_T_PTR, 0, NULL},
                       {"vt.use", NX_K_FIELD, NX_T_PTR, 0, NULL},
                       {"vt.update", NX_K_FIELD, NX_T_PTR, 0, NULL},
                       {"vt.hurt", NX_K_FIELD, NX_T_PTR, 0, NULL},
@@ -125,9 +141,24 @@ static const struct {
                       {"field.off", NX_K_FIELD, NX_T_U8, 0, NULL},
                       {"ent.name", NX_K_FIELD, NX_T_GSTR, 0, NULL},
                       {"player.yaw", NX_K_FIELD, NX_T_F32, 0, NULL},
-                      {"player.pitch", NX_K_FIELD, NX_T_F32, 0, NULL}};
+                      {"player.pitch", NX_K_FIELD, NX_T_F32, 0, NULL},
+                      {"vt.apply", NX_K_FIELD, NX_T_PTR, 0, NULL},
+                      {"ent.kind", NX_K_FIELD, NX_T_I32, 0, NULL},
+                      {"player.dead", NX_K_FIELD, NX_T_U8, 0, NULL},
+                      {"player.armour", NX_K_FIELD, NX_T_F32, 0, NULL},
+                      {"view.place", NX_K_DATA, NX_T_VEC3F, 0, NULL},
+                      {"view.rotation", NX_K_DATA, NX_T_F32, 0, NULL},
+                      {"view.follow", NX_K_DATA, NX_T_I32, 0, NULL},
+                      {"world.level", NX_K_DATA, NX_T_U8, 0, NULL},
+                      {"world.trace_level", NX_K_CALL, NX_CONV_THISCALL, 24, NULL},
+                      {"world.trace_entity", NX_K_CALL, NX_CONV_CDECL, 48, NULL},
+                      {"mover.shape", NX_K_CALL, NX_CONV_THISCALL, 32, NULL},
+                      {"vt.shape", NX_K_FIELD, NX_T_PTR, 0, NULL},
+                      {"mover.contact", NX_K_FIELD, NX_T_F32, 0, NULL},
+                      {"ent.flags", NX_K_FIELD, NX_T_U32, 0, NULL}};
 
 static const nx_addr_entry *entry[NENTRIES];
+static const nx_addr_table *addresses;
 static nx_fn orig_spawn, orig_free, orig_zone, orig_multi, orig_secret;
 static int build_id, in_map;
 static unsigned unsafe_dispatch;
@@ -146,6 +177,7 @@ typedef struct live_ent {
     struct class_name *class;
     int32_t think;
     int held, slept;
+    uint8_t life, player;
     struct live_ent *next;
 } live_ent;
 
@@ -156,6 +188,7 @@ typedef struct class_name {
     uint32_t vtable;
     char rtti[KIND_MAX + 1], normalized[KIND_MAX + 1], factory[KIND_MAX + 1];
     int ambiguous, beast, fires;
+    uint8_t monster, fish, spider, burst;
     uint32_t fn[9];
     uint16_t parts[3];
     struct class_name *next;
@@ -167,6 +200,7 @@ typedef struct observation {
     uint32_t ptr;
     const char *kind;
     nx_game_ent handle;
+    int adding;
     struct observation *prev;
 } observation;
 
@@ -280,10 +314,12 @@ static void forget(live_ent **slot)
     }
 }
 
-static int tracking_ready(void)
+static int trackable(void)
 {
-    return orig_free && entry[FREED] && entry[ID] && entry[DEAD] && entry[BY_ID] && entry[LIST];
+    return entry[FREED] && entry[ID] && entry[DEAD] && entry[BY_ID] && entry[LIST];
 }
+
+static int tracking_ready(void) { return orig_free && trackable(); }
 
 static int handles_ready(void) { return active_map(NULL) && tracking_ready(); }
 
@@ -323,6 +359,7 @@ static live_ent *remember(uint32_t id, uint32_t ptr, size_t hint)
     (*slot)->class = NULL;
     (*slot)->think = 0;
     (*slot)->held = (*slot)->slept = 0;
+    (*slot)->life = (*slot)->player = 0;
     if (!read_field(ptr, POS, (*slot)->start, 12))
         memset((*slot)->start, 0, sizeof (*slot)->start);
     return *slot;
@@ -352,6 +389,33 @@ static live_ent *from_id(uint32_t id)
     return remember(id, ptr, hint);
 }
 
+typedef struct {
+    nx_game_ent handle;
+    char kind[KIND_MAX + 1];
+    float pos[3], ori[3];
+    double hp;
+    int alive, has_hp, has_pos, has_ori;
+} snapshot;
+
+typedef struct {
+    snapshot victim, killer;
+    int by, depth;
+} death;
+
+static const death *telling;
+
+static const snapshot *snapshot_of(uint32_t id)
+{
+    if (!telling || !id || !nx_main_thread())
+        return NULL;
+    if (id == telling->victim.handle.index)
+        return &telling->victim;
+    if (id != telling->killer.handle.index)
+        return NULL;
+    live_ent *e = *record(id);
+    return e && e->handle.gen == telling->killer.handle.gen ? NULL : &telling->killer;
+}
+
 static live_ent *resolve(uint32_t id)
 {
     uint32_t ptr, actual;
@@ -360,6 +424,9 @@ static live_ent *resolve(uint32_t id)
         return NULL;
     slot = record(id);
     if (!*slot)
+        return NULL;
+    const snapshot *s = snapshot_of(id);
+    if (s && s->handle.gen != (*slot)->handle.gen)
         return NULL;
     ptr = (*slot)->ptr;
     if (!locate(ptr, &(*slot)->slot_hint) || by_id(id) != ptr || !identity(ptr, &actual) ||
@@ -372,9 +439,12 @@ static live_ent *resolve(uint32_t id)
 
 static uint32_t generation(void *ctx, uint32_t id)
 {
-    live_ent *e = resolve(id);
+    const snapshot *s = snapshot_of(id);
+    live_ent *e = s ? NULL : resolve(id);
     (void)ctx;
-    return e ? e->handle.gen : 0;
+    if (!s && !e)
+        s = snapshot_of(id);
+    return s ? s->handle.gen : e ? e->handle.gen : 0;
 }
 
 static int map_bounds(void *ctx, float lo[3], float hi[3])
@@ -400,23 +470,31 @@ static int clamp_pos(const float src[3], float dest[3])
     return 1;
 }
 
-static int position(void *ctx, uint32_t id, float out[3])
+static int read_position(live_ent *e, float out[3])
 {
-    live_ent *e = resolve(id);
-    (void)ctx;
     return e && out && read_field(e->ptr, POS, out, 12) &&
            isfinite(out[0]) && isfinite(out[1]) && isfinite(out[2]);
 }
 
-static int orientation(void *ctx, uint32_t id, float out[3])
+static int position(void *ctx, uint32_t id, float out[3])
 {
-    live_ent *e = resolve(id);
+    const snapshot *s = snapshot_of(id);
+    (void)ctx;
+    if (!s)
+        return read_position(resolve(id), out);
+    if (!out || !s->has_pos)
+        return 0;
+    memcpy(out, s->pos, 12);
+    return 1;
+}
+
+static int read_orientation(live_ent *e, float out[3])
+{
     uint32_t me = 0;
     float yaw, pitch = 0;
-    (void)ctx;
     if (!e || !out)
         return 0;
-    if (entry[LOOK_YAW] && entry[LOOK_PITCH] && data(PLAYER, &me, 4) && me == id) {
+    if (entry[LOOK_YAW] && entry[LOOK_PITCH] && data(PLAYER, &me, 4) && me == e->handle.index) {
         if (!read_field(e->ptr, LOOK_YAW, &yaw, 4) || !read_field(e->ptr, LOOK_PITCH, &pitch, 4))
             return 0;
     } else if (!read_field(e->ptr, ORI, &yaw, 4))
@@ -429,11 +507,21 @@ static int orientation(void *ctx, uint32_t id, float out[3])
     return 1;
 }
 
-static int health(void *ctx, uint32_t id, double *out)
+static int orientation(void *ctx, uint32_t id, float out[3])
 {
-    live_ent *e = resolve(id);
-    float hp, max;
+    const snapshot *s = snapshot_of(id);
     (void)ctx;
+    if (!s)
+        return read_orientation(resolve(id), out);
+    if (!out || !s->has_ori)
+        return 0;
+    memcpy(out, s->ori, 12);
+    return 1;
+}
+
+static int read_health(live_ent *e, double *out)
+{
+    float hp, max;
     if (!e || !out || !read_field(e->ptr, HP_MAX, &max, 4) || !isfinite(max) || max <= 0 ||
         !read_field(e->ptr, HP, &hp, 4) || !isfinite(hp))
         return 0;
@@ -441,10 +529,27 @@ static int health(void *ctx, uint32_t id, double *out)
     return 1;
 }
 
+static int health(void *ctx, uint32_t id, double *out)
+{
+    const snapshot *s = snapshot_of(id);
+    (void)ctx;
+    if (!s)
+        return read_health(resolve(id), out);
+    if (!out || !s->has_hp)
+        return 0;
+    *out = s->hp;
+    return 1;
+}
+
 static int alive(void *ctx, uint32_t id)
 {
     double hp;
-    return generation(ctx, id) != 0 && !(health(ctx, id, &hp) && hp <= 0);
+    const snapshot *s = snapshot_of(id);
+    if (s)
+        return s->alive;
+    live_ent *e = resolve(id);
+    (void)ctx;
+    return e && e->life != 2 && !(read_health(e, &hp) && hp <= 0);
 }
 
 void nx_engine_kinds(const char *const (*names)[2], size_t n)
@@ -606,6 +711,9 @@ static int is_me(uint32_t id)
 
 static const char *ent_kind(void *ctx, uint32_t id)
 {
+    const snapshot *s = snapshot_of(id);
+    if (s)
+        return s->kind[0] ? s->kind : NULL;
     live_ent *e = resolve(id);
     (void)ctx;
     return !e ? NULL : is_me(id) ? "player" : map_name_of(e);
@@ -629,7 +737,8 @@ static int other_kind(uint32_t ptr, const char *kind, const char *class)
 static int fallen(const live_ent *e)
 {
     float hp, max;
-    return read_field(e->ptr, HP_MAX, &max, 4) && max > 0 && read_field(e->ptr, HP, &hp, 4) && hp <= 0;
+    return e->life == 2 ||
+           (read_field(e->ptr, HP_MAX, &max, 4) && max > 0 && read_field(e->ptr, HP, &hp, 4) && hp <= 0);
 }
 
 static size_t find(void *ctx, const char *kind, nx_game_ent *out, size_t cap)
@@ -738,10 +847,18 @@ void nx_engine_spare(uint32_t flags, uint32_t bits)
     }
 }
 
-static int method(uint32_t ptr, enum entry e, const uint32_t args[3])
+static uint32_t method_address(uint32_t ptr, enum entry e)
 {
     uint32_t vtable, fn;
     if (!read_field(ptr, TYPE, &vtable, 4) || !read_field(vtable, e, &fn, 4) || !engine_executable(fn))
+        return 0;
+    return fn;
+}
+
+static int method(uint32_t ptr, enum entry e, const uint32_t args[3])
+{
+    uint32_t fn = method_address(ptr, e);
+    if (!fn)
         return 0;
     engine_method(fn, ptr, args);
     return 1;
@@ -756,33 +873,10 @@ static int set_health(void *ctx, uint32_t id, double value)
     if (!e || !(value > 0 && value <= DBL_MAX) || !read_field(e->ptr, HP_MAX, &max, 4) ||
         !isfinite(max) || max <= 0 || !(dst = field(e->ptr, HP, 4, 1)))
         return 0;
-    hp = (float)fmin(value, is_me(id) ? PLAYER_HP : max);
+    hp = (float)fmin(value, is_me(id) ? PLAYER_HP * fmax(1, nx_gamedata_ratio("player.start_health")) : max);
     if (hp <= 0)
         return 0;
     memcpy(dst, &hp, 4);
-    return 1;
-}
-
-static int walks(live_ent *e)
-{
-    const char *name = map_name_of(e);
-    return is_me(e->handle.index) || (name && !strncmp(name, "beast_", 6));
-}
-
-static int set_position(void *ctx, uint32_t id, const float pos[3])
-{
-    live_ent *e = resolve(id);
-    float clamped[3];
-    uint32_t args[3];
-    void *dst;
-    (void)ctx;
-    if (!e || !clamp_pos(pos, clamped) || !(dst = field(e->ptr, POS, 12, 1)))
-        return 0;
-    if (walks(e)) {
-        memcpy(args, clamped, sizeof args);
-        return method(e->ptr, VT_PLACE, args);
-    }
-    memcpy(dst, clamped, 12);
     return 1;
 }
 
@@ -903,7 +997,7 @@ void nx_engine_watch_use(int (*want)(const char *kind), nx_use_sink sink_fn)
             continue;
         watched[nwatched].vtable = c->vtable;
         watched[nwatched++].fn = fn;
-        if (!engine_patch_use(c->vtable + entry[VT_USE]->addr))
+        if (!engine_patch(c->vtable + entry[VT_USE]->addr, ENGINE_USE))
             --nwatched;
     }
 }
@@ -1137,11 +1231,225 @@ static int game_build(void *ctx)
 #include "engine_events.inc"
 #include "engine_ui.inc"
 
+static int set_position(void *ctx, uint32_t id, const float pos[3])
+{
+    live_ent *e = resolve(id);
+    float clamped[3];
+    void *dst;
+    uint32_t link = 0;
+    (void)ctx;
+    if (!e || !clamp_pos(pos, clamped) || !(dst = field(e->ptr, POS, 12, 1)))
+        return 0;
+    if (!fallen(e) && (is_me(id) || monster(e))) {
+        float body[3], was[3];
+        uint32_t args[3];
+        if (!read_field(e->ptr, BODY, body, sizeof body) || !read_position(e, was) ||
+            !(link = method_address(e->ptr, VT_LINK)))
+            return 0;
+        body[0] = clamped[0];
+        body[1] += clamped[1] - was[1];
+        body[2] = clamped[2];
+        memcpy(args, body, sizeof args);
+        if (!isfinite(body[1]) || !method(e->ptr, VT_PLACE, args))
+            return 0;
+    }
+    memcpy(dst, clamped, sizeof clamped);
+    if (link)
+        engine_method(link, e->ptr, (const uint32_t[3]){0});
+    return 1;
+}
+
+static int velocity(void *ctx, uint32_t id, float out[3])
+{
+    live_ent *e = resolve(id);
+    (void)ctx;
+    if (!e || e->held || !out || !read_at(e->ptr, row[SPEED], out, 12))
+        return 0;
+    for (int i = 0; i < 3; ++i) {
+        out[i] *= 60;
+        if (!isfinite(out[i]))
+            return 0;
+    }
+    return 1;
+}
+
+static int awake(void *ctx, uint32_t id, int *out)
+{
+    live_ent *e = resolve(id);
+    uint8_t asleep;
+    int32_t state;
+    (void)ctx;
+    if (!e || !out || !monster(e) || !read_field(e->ptr, ASLEEP, &asleep, 1) ||
+        !read_at(e->ptr, row[STATE], &state, 4))
+        return 0;
+    *out = !(e->held ? e->slept : asleep) && state < DORMANT;
+    return 1;
+}
+
+static int player_view(void *ctx, float eye[3], float direction[3])
+{
+    float q[4];
+    int32_t follow;
+    if (!active_map(ctx) || !eye || !direction || !data(VIEW_FOLLOW, &follow, 4) ||
+        (follow >= 0 && (!follow || !is_me((uint32_t)follow))) || !data(VIEW_PLACE, eye, 12) ||
+        !data(VIEW_ROTATION, q, 16))
+        return 0;
+    float x = q[0], y = q[1], z = q[2], w = q[3];
+    direction[0] = -2 * (w * y + z * x);
+    direction[1] = -2 * (z * y - x * w);
+    direction[2] = 2 * (x * x + y * y) - 1;
+    float length2 = 0;
+    for (int i = 0; i < 3; ++i) {
+        if (!isfinite(eye[i]) || !isfinite(q[i]))
+            return 0;
+        length2 += direction[i] * direction[i];
+    }
+    return isfinite(w) && fabsf(length2 - 1) < 0.01f;
+}
+
+typedef struct {
+    uint8_t *at, bytes[0x30];
+} mover_contact;
+
+static size_t save_movers(const uint8_t *slots, size_t n, mover_contact *saved)
+{
+    size_t count = 0;
+    for (size_t i = 0; i < n; ++i) {
+        uint32_t ptr = (uint32_t)whole(slots, (uint32_t)i * 4);
+        if (!ptr)
+            continue;
+        uint8_t *b = engine_direct(ptr);
+        uint32_t table = (uint32_t)whole(b, entry[TYPE]->addr);
+        if (!table || (uint32_t)whole(engine_direct(table), entry[VT_SHAPE]->addr) != entry[MOVER_SHAPE]->addr)
+            continue;
+        mover_contact *m = &saved[count++];
+        m->at = b + entry[CONTACT]->addr;
+        memcpy(m->bytes, m->at, sizeof m->bytes);
+    }
+    return count;
+}
+
+static uint32_t trace_entities(engine_ray ray, float *fraction)
+{
+    struct {
+        uint8_t *at;
+        uint32_t flags;
+    } inside[8];
+    size_t n = 0;
+    uint32_t ptr;
+    for (;;) {
+        float result[15] = {999, 0, 0, 1, 0, 0, 1};
+        ray.result = result;
+        ptr = engine_trace(entry[TRACE_ENTITY]->addr, ray);
+        if (!ptr || !isfinite(result[0]) || result[0] > 1) {
+            ptr = 0;
+            break;
+        }
+        if (result[0] > 0) {
+            *fraction = result[0];
+            break;
+        }
+        if (n == sizeof inside / sizeof *inside) {
+            ptr = 0;
+            break;
+        }
+        uint8_t *flags = engine_direct(ptr) + entry[FLAGS]->addr;
+        inside[n].at = flags;
+        memcpy(&inside[n].flags, flags, 4);
+        uint32_t cleared = inside[n++].flags & ~ray.mask;
+        memcpy(flags, &cleared, 4);
+    }
+    while (n) {
+        --n;
+        memcpy(inside[n].at, &inside[n].flags, 4);
+    }
+    return ptr;
+}
+
+static int raycast(void *ctx, const float a[3], const float b[3], uint32_t ignore, float hit[3], nx_game_ent *ent)
+{
+    const uint8_t *slots;
+    size_t n;
+    double length2 = 0;
+    engine_ray ray = {.radius = 1, .ignore = ignore, .mask = 0x11};
+    (void)ctx;
+    if (!handles_ready() || !a || !b || !hit || !ent)
+        return 0;
+    *ent = (nx_game_ent){0};
+    for (int i = 0; i < 3; ++i) {
+        double step = (double)b[i] - a[i];
+        length2 += step * step;
+        ray.a[i] = a[i];
+        ray.b[i] = b[i];
+    }
+    if (!(length2 > 0 && length2 <= NX_LUAU_RAY_MAX * NX_LUAU_RAY_MAX) || !list_view(&slots, &n))
+        return 0;
+    mover_contact *saved = malloc(n * sizeof *saved);
+    if (!saved)
+        return 0;
+    float fraction = engine_level(entry[TRACE_LEVEL]->addr, entry[LEVEL]->addr, a, b), thing = 2;
+    if (!(fraction >= 0 && fraction <= 1) || !engine_direct(entry[LEVEL]->addr)[0x74])
+        fraction = 2;
+    size_t count = save_movers(slots, n, saved);
+    uint32_t ptr = trace_entities(ray, &thing);
+    for (size_t i = 0; i < count; ++i)
+        memcpy(saved[i].at, saved[i].bytes, sizeof saved[i].bytes);
+    free(saved);
+    if (ptr && thing < fraction) {
+        size_t i = 0;
+        while (i < n && (uint32_t)whole(slots, (uint32_t)i * 4) != ptr)
+            ++i;
+        live_ent *e = i < n ? from_slot(ptr, i) : NULL;
+        if (!e)
+            return 0;
+        *ent = e->handle;
+        fraction = thing;
+    }
+    if (fraction > 1)
+        return 0;
+    for (int i = 0; i < 3; ++i)
+        hit[i] = a[i] + fraction * (b[i] - a[i]);
+    return 1;
+}
+
+static int hit_ready(void)
+{
+    return trackable() && entry[SPAWNED] && entry[TYPE] && entry[TYPE_NAME] && entry[VT_HURT] &&
+           entry[VT_APPLY] && entry[ENT_KIND] && row[OWNER] && addresses && addresses->nsites &&
+           nx_hook_ok("beast.hurt_bone");
+}
+
+static int monster_ready(void)
+{
+    return trackable() && entry[TYPE] && entry[TYPE_NAME] && entry[VT_KILL] && row[KILL_HOOK];
+}
+
+static int death_ready(void)
+{
+    return hit_ready() && monster_ready() && row[STATE] && entry[PLAYER] && entry[PLAYER_DEAD] &&
+           entry[HP] && entry[HP_MAX] && entry[POS] && entry[ORI];
+}
+
+static void want(void *ctx, int event)
+{
+    (void)ctx;
+    if (!nx_main_thread())
+        return;
+    if (event == NX_EV_DAMAGE && hit_ready())
+        want_damage = 1;
+    else if (event == NX_EV_DEATH && death_ready())
+        want_death = 1;
+    else
+        return;
+    arm_map();
+}
+
 void nx_engine_map_reset(void)
 {
     if (!nx_main_thread())
         return;
     in_map = map_steps = 0;
+    reset_hits();
     nheard = 0;
     for (size_t i = 0; i < BUCKETS; ++i) {
         while (entities[i])
@@ -1167,6 +1475,8 @@ int nx_engine_init(nx_ctx *ctx)
         if (nx_addr_tables[i].build == ctx->build)
             t = &nx_addr_tables[i];
     build_id = t && t->build <= INT_MAX ? (int)t->build : 0;
+    addresses = t;
+    want_damage = want_death = 0;
     memset(entry, 0, sizeof entry);
     for (size_t i = 0; i < NENTRIES; ++i) {
         long k = nx_addr_index(t, schema[i].id);
@@ -1190,7 +1500,14 @@ void nx_engine_frame(nx_ctx *ctx, int map)
     if (!nx_main_thread() || !build_id)
         return;
     in_map = map != 0;
+    ending = 0;
     if (in_map) {
+        if (want_damage || want_death) {
+            if (!seeded)
+                arm_map();
+            else
+                look_all();
+        }
         advance_contacts();
         ++map_steps;
     }
@@ -1211,6 +1528,8 @@ void nx_engine_shutdown(nx_ctx *ctx)
     sink = NULL;
     sink_user = NULL;
     beasts_on = 0;
+    want_damage = want_death = 0;
+    addresses = NULL;
     nx_engine_beast_watch(NULL);
     build_id = 0;
     memset(entry, 0, sizeof entry);
@@ -1233,7 +1552,12 @@ void nx_engine_fill_api(nx_game_api *api)
         after_bind = NULL;
         ready();
     }
-    api->missing_events = 1u << NX_EV_DAMAGE | 1u << NX_EV_DEATH | 1u << NX_EV_INPUT;
+    api->missing_events = 0;
+    if (!hit_ready())
+        api->missing_events |= 1u << NX_EV_DAMAGE;
+    if (!death_ready())
+        api->missing_events |= 1u << NX_EV_DEATH;
+    api->want = want;
     api->in_map = active_map;
     api->map_bounds = map_bounds;
     api->ent_gen = generation;
@@ -1244,11 +1568,19 @@ void nx_engine_fill_api(nx_game_api *api)
     api->ent_hp = health;
     api->ent_set_hp = set_health;
     api->ent_set_pos = set_position;
+    api->ent_vel = trackable() && row[SPEED] ? velocity : NULL;
+    api->ent_awake = monster_ready() && entry[ASLEEP] && row[STATE] ? awake : NULL;
+    api->ent_order = monster_ready() && entry[VT_HURT] && entry[VT_PUSH] && entry[PLAYER] &&
+                     entry[HP] && entry[ARMOUR_FIELD] && row[GIB_HP] ? ent_order : NULL;
+    api->raycast = trackable() && entry[TYPE] && entry[FLAGS] && entry[LEVEL] && entry[TRACE_LEVEL] &&
+                   entry[TRACE_ENTITY] && entry[MOVER_SHAPE] && entry[VT_SHAPE] && entry[CONTACT] ? raycast : NULL;
     api->find = find;
     api->trigger = trigger;
     api->kind_registered = registered;
     api->spawn = spawn;
     api->player_get = player_get;
+    api->player_view = entry[PLAYER] && entry[VIEW_PLACE] && entry[VIEW_ROTATION] && entry[VIEW_FOLLOW] ?
+                       player_view : NULL;
     api->player_give = player_give;
     api->skill = skill;
     api->time = map_time;

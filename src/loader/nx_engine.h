@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-typedef void (*nx_engine_sink)(void *user, const nx_luau_event *ev, double *amount);
+typedef int (*nx_engine_sink)(void *user, const nx_luau_event *ev, double *amount);
 
 extern const nx_hook_bind nx_engine_binds[];
 extern const size_t nx_engine_nbinds;
@@ -23,6 +23,10 @@ void nx_engine_map_reset(void);
 void nx_engine_shutdown(nx_ctx *ctx);
 void nx_engine_fill_api(nx_game_api *api);
 void nx_engine_set_sink(nx_engine_sink sink, void *user);
+enum { NX_HURT_ASKED = 2 };
+
+int nx_engine_damage(nx_game_ent ent, uint32_t who, uint32_t caller, float *amount);
+void nx_engine_tell(int last);
 void nx_engine_kinds(const char *const (*names)[2], size_t n);
 
 static inline unsigned nx_glyph_advance(int c)

@@ -41,9 +41,20 @@ enum { SHOT_BYTES = 0x154, SHOT_GRAVITY = 0x70, SHOT_FROM_GUN = 0x78, BOLT_ARCS 
 #define BOLT_PICTURE "xAccFx"
 #define BURNING "xFlameFx"
 
+static float shot_life(int kind)
+{
+    static const char *const life[NX_SHOTS] = {
+        [NX_SHOT_PLASMA] = "gun_pistol.life", [NX_SHOT_SHELL] = "gun_subgun.life",
+        [NX_SHOT_GRENADE] = "gun_launcher.fuse", [NX_SHOT_ROCKET] = "gun_launcher.rocket_life",
+        [NX_SHOT_FLOW] = "gun_bloop.life",
+    };
+    const float fixed = kind == NX_SHOT_GRENADE ? 12 : 0;
+    return fixed + (shots[kind].life - fixed) * (life[kind] ? (float)nx_gamedata_ratio(life[kind]) : 1);
+}
+
 static struct {
     uint8_t *ent;
-    uint32_t id;
+    uint32_t id, gen;
     float walked, light[3], muzzle[3];
     nx_body b;
 } worn[NX_BODIES];
@@ -344,8 +355,12 @@ static void __thiscall hurt(uint8_t *ent, float damage, uint32_t by, int part)
 {
     int who = worn_by(ent);
     (void)part;
-    if (who >= 0 && told_hurt)
-        told_hurt(who, damage, by);
+    if (who >= 0 && told_hurt) {
+        nx_game_ent target = {worn[who].id, worn[who].gen};
+        uint32_t caller = (uint32_t)(uintptr_t)__builtin_return_address(0);
+        int allow = nx_engine_damage(target, by, caller, &damage);
+        told_hurt(who, allow ? damage : 0, allow == NX_HURT_ASKED ? 0 : by);
+    }
 }
 
 static void __thiscall pushed(uint8_t *ent, float x, float y, float z)
@@ -478,8 +493,9 @@ static void __thiscall draw_flow(uint8_t *ent)
     memcpy(gun, ent + SHOT_FROM_GUN, 12);
     memcpy(speed, ent + at[SPEED], 12);
     memcpy(&life, ent + at[HP], 4);
+    float first = shot_life(NX_SHOT_FLOW) - 3;
     for (int i = 0; i < 3; ++i) {
-        from[i] = life > shots[NX_SHOT_FLOW].life - 3 ? worn[who].muzzle[i] : place[i] - 1.3f * speed[i] + gun[i] / 0.8f;
+        from[i] = life > first ? worn[who].muzzle[i] : place[i] - 1.3f * speed[i] + gun[i] / 0.8f;
         place[i] += gun[i];
     }
     shine_through();
@@ -664,6 +680,7 @@ int nx_body_wear(int who, nx_game_ent ent, const nx_body *b)
         worn[who].walked = 0;
     worn[who].ent = e;
     memcpy(&worn[who].id, e + at[ID], 4);
+    worn[who].gen = ent.gen;
     worn[who].b = *b;
     worn[who].walked = fmodf(worn[who].walked + fminf(b->speed, b->speed > 20 ? 22 : 11), 500);
     memcpy(&flags, e + at[FLAGS], 4);
@@ -701,10 +718,13 @@ static void dress(uint8_t *e, const nx_body_shot *s, int who, uint32_t owner, ui
     put_int(e, TEAM, PLAYER_TEAM);
     memcpy(e + owner, &worn[who].id, 4);
     memcpy(e + damage, &none, 4);
-    const float lasts = s->kind == NX_SHOT_FIRE ? fminf(speed, shots[s->kind].life) : shots[s->kind].life;
+    const float lasts = s->kind == NX_SHOT_FIRE ? fminf(speed, shots[s->kind].life) : shot_life(s->kind);
     memcpy(e + life, &lasts, 4);
-    if (shots[s->kind].gravity < 0)
-        memcpy(e + SHOT_GRAVITY, &shots[s->kind].gravity, 4);
+    if (shots[s->kind].gravity < 0) {
+        const char *key = s->kind == NX_SHOT_CHARGE ? "gun_remote.gravity" : "gun_launcher.gravity";
+        float gravity = shots[s->kind].gravity * (float)nx_gamedata_ratio(key);
+        memcpy(e + SHOT_GRAVITY, &gravity, 4);
+    }
     if (s->kind == NX_SHOT_BOLT)
         memcpy(e + BOLT_ARCS, &(int32_t){ARCS}, 4);
     if (!strcmp(shots[s->kind].kind + n - 4, "Bull"))

@@ -42,7 +42,7 @@ typedef enum nx_export {
 #define NX_MSG_LINKED \
     "Mods are off: the mods folder is a link to another place. Put a real folder there, then start again."
 #define NX_MSG_NO_LOG \
-    "Mods are off: folders or links are in the way of mods/loader.log. Delete every loader*.log there."
+    "Mods are off: all four log names are taken. Free mods/loader.log or one of loader-2.log to loader-4.log."
 #define NX_MSG_LOCK_STAYS \
     "Mods are off: mods/startup.lock is in the way or cannot be written. Delete it, then start again."
 #define NX_MSG_UNSUPPORTED "This game build is not fully supported"
@@ -65,6 +65,7 @@ int nx_call_check(const nx_addr_entry *e, unsigned n, const char **why);
 unsigned nx_call_regs(nx_conv conv, unsigned n);
 int nx_custom_known(const char *custom);
 int nx_gstr_view(const uint8_t obj[NX_GSTR_SIZE], uint32_t *len, uint32_t *heap);
+int nx_write_code(uint8_t *dst, const uint8_t *src, size_t n);
 
 #ifdef _WIN32
 typedef struct nx_detour {
