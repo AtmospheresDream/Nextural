@@ -1,6 +1,8 @@
 # Campaigns and episodes
 
-A campaign groups episodes and has its own save slots. An episode lists the maps the game plays in order. Put both records in `mod.txt`, after the mod keys. Give each campaign a title and at least one `episode`. The optional campaign `description` appears in the menu.
+An episode lists the maps the game plays in order. A campaign groups episodes and has its own save slots.
+
+Add both sections after the mod keys in [`mod.txt`](manifest.md). This example uses the [Ember Station template](../../examples/ember_station).
 
 ```ini
 [campaign ember]
@@ -8,53 +10,108 @@ title = Ember Station
 episode = ember1
 
 [episode ember1]
-title = Ember Station 1
+title = Ember Station
 maps = ember_a ember_b ember_boss ending
 ```
 
-List episode IDs in menu order. Each episode belongs to one campaign. Separate map IDs with spaces and finish with `ending`. Each map can be listed only once in the whole mod: the game finds the next map by the name of the last one, so a map that comes back would send the player round in a circle. To let the player return to a place, copy its folder under a second name, for example `maps/map_yard_night`, and list both. Give 1–64 real maps, followed by the final marker. A manifest may name up to 1,024 distinct maps, including maps with no settings section.
+- Give each campaign and episode a `title`. The optional campaign `description` appears in the menu.
+- List one or more episode IDs in menu order, separated by commas. Each episode belongs to one campaign.
+- List 1–64 real maps under `maps`, separated by spaces. Finish with `ending`. The limit of 1,024 distinct maps per manifest includes maps without settings.
 
-Put each complete map in `maps/map_<id>/`. [Make a map](make-a-map.md) leads from an empty folder to a finished one, and lists [the files](make-a-map.md#the-files-of-a-map) it needs. [Make a level](levels.md) describes everything a plan can hold. If a map that the episode lists has no folder, the mod is not loaded, and its page and the log say for example `mod.txt:13: error: map yard has no folder maps/map_yard`. If the folder is there but holds no `map.mdx4`, the mod loads, the list of mods marks it with a warning, and the campaign page, the mod page and `mods/loader.log` name the map. The campaign does not start while its first map is missing. The [Ember Station template](../../examples/ember_station) provides named directories and placement instructions. Add all three maps before starting its episode.
+Use each map ID only once in the mod. The game finds the first match by name, so a repeat could send the player round in circles. To revisit `yard`, copy its folder to `maps/map_yard_night`. List both `yard` and `yard_night`.
 
-A `[map <id>]` section is optional. Set `dir` to another safe mod-relative directory, `title` to a level title, `bgm` to a track name, or `sky` to a sky name with optional `plane`. Set `sun` to four finite numbers: where the picture of the sun stands in the sky (`x y z`) and how bright it is. It is only a picture and lights nothing, so it is seen only where the map shows the sky. For a night version of a map, build it again from its plan with less `ambient`, another `sky` and other `lights`. The default title is the map ID. The end screen shows `END OF` and the title in capitals, and cuts it with `...` when it does not fit: about 13 characters on a 4:3 screen, more on a wider one. New save slots show at most 13 characters of it. Music, sky and sun default to the game settings. For your own music or sky, use `@music/<name>` or `@sky/<name>`. Music and sky names match `[a-z0-9_]{1,32}`.
+## Add the maps
+
+Put [each map's files](make-a-map.md#the-files-of-a-map) in `maps/map_<id>/`. For Ember Station, follow the instructions in each folder and build all three maps before playing. [Make a map](make-a-map.md) starts from an empty folder. [Make a level](levels.md) describes what a plan can hold.
+
+| What's missing | What happens |
+|---|---|
+| A map folder | The mod stays off. Its page gives the line and reason. In `mods/loader.log` look for a message like `mod.txt:13: error: map yard has no folder maps/map_yard`. |
+| `map.mdx4` | The mod loads with a warning in the mod list. Look for the map name on the campaign page, the mod page or in `mods/loader.log`. **New** refuses to start if the episode's first map lacks this file. |
+
+Map settings are optional. Add a section such as `[map ember_a]` to change them. Music, sky and sun default to the game's settings.
+
+| Key | What to put in `mod.txt` |
+|---|---|
+| `dir` | Another [safe path](assets.md#choose-paths-and-formats) relative to your mod, such as `maps/deck`. |
+| `title` | The level title. The default is the map ID. |
+| `bgm` | A game track such as `zortch63`, or `@music/<name>` for your own `music/<name>.ogg`. |
+| `sky` | A game sky or `@sky/<name>` for your own `sky/<name>/`. Add `plane` for moving clouds, as in `sky = canyon plane`. |
+| `sun` | Four numbers. Give `x y z` then brightness, as in `sun = 350 400 -33 1`. A brightness of zero or less becomes 1. |
+
+Music and sky names use 1–32 lower-case ASCII letters, digits or underscores. The loader rejects `__` and device names such as `con`. Your own names must start with a letter or digit.
+
+The sun casts no light. You can only see it where the map shows the sky. For a night map, rebuild the plan with less `ambient`, a different `sky` and new `lights`.
+
+The end screen shows `END OF` and the title in capitals. About 13 characters fit on a 4:3 screen, more on a wider one. The loader shortens long titles with `...`. New saves show at most 13 characters.
 
 ## Keep the exit shut until a goal is reached
 
-Give the exit button a `tag`. It then does nothing until something sends that tag. In a plan write `"exit": {…, "tag": 7}`, in a map from the game's own map editor put `tag="7"` on the `exitbutton`. Without a `tag` the button always ends the map. Three things can send the tag:
+An exit button with no tag ends the map as soon as it is pressed. To lock it until something sends tag 7, add `"tag": 7` to `exit` in your plan. In the game's own map editor, put `tag="7"` on the `exitbutton` and give it no `dtag`, or it works as a switch instead of an exit.
 
-- **All enemies are dead.** Give every enemy `"sends": 6` and add `{"kind": "toastcounter", "at": […], "tag": 6, "sends": 7}`. [Make a map](make-a-map.md) does this step by step.
-- **A switch or a place.** Give a `switch_1` or a `trig` box `"sends": 7`.
-- **Anything a script can count.** Call `world.trigger("7")`.
+- **Kill every enemy.** Give each enemy `"sends": 6`. Add `{"kind": "toastcounter", "at": [0, 0, -960], "tag": 6, "sends": 7}` to `actors`. The counter sends 7 when the last enemy dies. [Make a map](make-a-map.md#5-enemies-and-an-exit-that-opens-when-they-are-dead) shows how.
+- **Press a switch or enter a place.** Give a `switch_1` or a `trig` box `"sends": 7`.
+- **Meet a goal in a script.** Call `world.trigger("7")` when the player reaches it.
 
 ## Start and finish an episode
 
-Choose **MODS → Campaigns → New**, then an episode and skill. Mod episodes also appear in the game's custom episode list. The game sees names like `ember_station__ember_a`. The literal `ending` keeps the preceding campaign for the end screen.
+Choose your campaign under **MODS → Campaigns**. Set **Episode** and **Skill**, then press **New**. Mod episodes also appear in the game's custom episode list.
 
-The game plays the maps in the order of the list. To branch, call `world.set_next_map("ember_boss")` or `world.set_next_map("ending")` from the campaign's own script before the player leaves the map. It returns `true` when the choice is accepted, and `false` for a map that is not in the campaign. Across enabled mods, the limits are 64 campaigns, 256 episodes and 1,024 maps. Excess campaigns from later mods stay unregistered.
+The game sees names like `ember_station__ember_a`. It plays the maps in order. The marker `ending` keeps the last campaign active for the end screen.
+
+To skip to the boss, call `world.set_next_map("ember_boss")` from your mod's script before the player leaves. To end the episode, call `world.set_next_map("ending")`.
+
+Only the mod that owns the active campaign can choose. You can use a local map ID from any campaign in that mod. The call returns `true` on success and `false` for an unknown map or another mod's request. Loading a map clears the choice.
+
+Across enabled mods, the loader accepts up to 64 campaigns, 256 episodes and 1,024 maps. If a later mod would exceed a limit, the loader disables that mod.
 
 ## A campaign without an end
 
-Put `endless = 1` into a `[campaign]` section, and the loader makes the maps itself while the game runs. Give the campaign one episode with one map, for example `maps = floor ending`. This map needs no folder: it is the entrance. **New** picks a random seed and starts at floor 1, each exit leads one floor down, and the last floor, 999,999, leads back to the first.
+Add `endless = 1` to your campaign section. Give it one episode with `maps = floor ending`. The map `floor` is the entrance and needs no folder. See [Bottomless](../../examples/bottomless) for a complete mod.
 
-A floor's map ID is the seed as eight hex digits, `_` and the number, for example `89abcdef_12`, and the game knows it as `bottomless__89abcdef_12`. The same ID always gives the same floor in one version of Nextural, and `map_start` hands it to your script. A newer version may build that floor differently: then a save from it starts the floor from its beginning, with the weapons that the player had, and says so. The title in the save list is the entrance's title and the number. Two players who go down together need the same version of Nextural. If they have different ones, the session ends when the host enters a floor, and the screen says why. A script cannot choose the seed. If a floor cannot be made, the player gets the next one and a message, and `mods/loader.log` says why. After eight failures in a row the game shows its MAP NOT FOUND screen with a line that sends the player to the menu. [Bottomless](../../examples/bottomless) is the whole of such a mod.
+**New** picks a random seed and the loader builds floor 1. Each exit takes you down one floor. Floor 999,999 leads back to floor 1. Scripts cannot choose the seed.
+
+In `89abcdef_12`, the first eight lower-case hex digits are the seed. After `_` comes the floor number without leading zeroes. The game and `map_start` see `bottomless__89abcdef_12`. Saves show the entrance title and floor number.
+
+- The same ID gives the same floor in one version of Nextural. If an update changes the layout, loading a save restarts that floor with your weapons. A message explains why.
+- Both players need the same version of Nextural. Otherwise the session ends when the host enters a floor. The screen says why.
+- If the loader cannot build a floor, it tries the next one. The player gets a message and `mods/loader.log` gives the reason. After eight failures in a row the game shows **MAP NOT FOUND**. Press Escape to open the menu and load a save or start again.
 
 ## Update a mod without losing saves
 
-A save belongs to the exact files of the mods it was made with, so after an update the loader refuses it. Name the older versions in `mod.txt` when their saves still fit:
+Raise `version` with every release. If older saves still work, list up to 16 versions in `mod.txt`, separated by commas.
 
 ```ini
 version = 1.0.1
 saves_from = 1.0.0
 ```
 
-A save holds the monsters, things, doors and lifts with their places, and the stores of the scripts. Rooms, light, textures, sounds, scripts and gameplay data come from the new version. So name a version only if a player can go on from any point of it: the maps have the same IDs, floors and walls are where they were, the doors and lifts are the same ones, and your script can read what the old one stored. New colours, light, sounds and repaired scripts are fine. After moving a wall or a door, leave the version out, or a player may stand inside the wall.
+List a version only if play can resume anywhere.
 
-- Raise `version` with every release. A save made with other files of the same version is always refused.
-- The key speaks only for your mod. If another mod was added, removed or updated too, the save is refused as before, unless that mod names its older version as well.
-- Nextural 1.0.0 loads a mod with this key, warns about an unknown key and refuses the older saves.
+- Saves keep the positions of monsters, items, doors and lifts. Keep the same map IDs, floors, walls, doors and lifts. If you move a wall or door, leave the old version out. A player could load inside a wall.
+- The updated mod supplies rooms, lighting, textures, sounds, scripts and gameplay data. New colours, lighting, sounds and script fixes are fine. Check that each script can read its saved store.
+
+The loader checks `mod.txt` and each enabled mod's indexed files by default.
+
+- If the files change but all versions stay the same, the loader refuses the save.
+- Adding or removing a mod also breaks compatibility. Each updated mod must accept its saved version. The mod that owns an endless campaign does this automatically for that campaign.
+- Nextural 1.0.0 loads the mod but warns about the unknown key and refuses older saves.
 
 ## Find saves
 
-For campaign `ember_station:ember`, look in `modsaves/ember_station/ember/`. For a base map played with mods, look in `modsaves/_tainted/`. The redirect covers reads and writes for slots, thumbnails, temporary saves, progress and demos. A campaign that was never played has an empty slot list. **New** starts with an empty campaign store and leaves the saves alone, and so does a start from the game's own Custom Map list. **Slots** shows the level, date and skill of each save, and the quick save has a row of its own. **Continue** opens the newest slot for that campaign.
+For `ember_station:ember`, look in `modsaves/ember_station/ember/`. For a base map played with mods, look in `modsaves/_tainted/`. The loader redirects reads and writes for slots, thumbnails, temporary saves, progress and demos.
 
-If you copy a save, take the files with the same name and the endings `.mod`, `.mst` and `.gdb` too. `.mod` says which mods, which campaign and which version of the game the save was made with. `.mst` holds what the scripts had in their [store](scripting.md#keep-state-between-maps) at that moment, and `.gdb` the game's own values of the difficulty. A script has its store back before `map_start`, and gets `load` after it. If the save holds nothing for a mod, its store is empty. If the saved values of a script are damaged, the script keeps the ones it has now, and `mods/loader.log` says so. If a save does not load at all, look at [the messages](troubleshooting.md).
+- **New** clears the campaign store and leaves saves alone. Starting from **Custom Map** on the main menu does the same. Global stores carry over.
+- **Slots** starts empty. It shows each save's level, date and skill, with a separate row for the quick save.
+- **Continue** loads the most recent save in that campaign.
+
+When copying `slot1.sav`, keep its modification time and copy the matching files.
+
+| File | What it holds |
+|---|---|
+| `slot1.mod` | The mods, campaign and game build used for the save |
+| `slot1.mst` | Each script's [store](scripting.md#keep-state-between-maps) at the time of the save |
+| `slot1.gdb` | The game's original difficulty values. The loader checks the game build and the time on `slot1.sav` before using them. |
+| `slot1.png` | The thumbnail, if present |
+
+The loader restores each store before `map_start` and sends `load` afterwards. A mod with no saved entry gets an empty store. If the saved values are damaged, the script keeps its current values and `mods/loader.log` says why. If the save will not load, [look up the message](troubleshooting.md).

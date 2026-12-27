@@ -107,7 +107,7 @@ An exit with a `tag` is locked until something sends that number. Then put thing
   ]
 ```
 
-This is the chain: every brute sends 6 when it dies. The `toastcounter` listens to 6 and counts. When no enemy that sends 6 is left, it shows `Sector secure!` and sends 7, and 7 unlocks the exit. Any other whole numbers do as well, as long as they match.
+This is the chain: every brute sends 6 when it dies. The `toastcounter` listens to 6 and counts. When no enemy that sends 6 is left, it shows `Sector secure!` and sends 7, and 7 unlocks the exit. Any other whole numbers from 1 to 1,000,000 do as well, as long as they match.
 
 Close the game, build and check again with the three commands of step 3, start the game and choose **New** once more. The button does nothing until the third brute is dead.
 

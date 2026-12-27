@@ -31,6 +31,7 @@ Then ask for a mod in your own words, or start with the `make_a_mod` prompt, whi
 | `list_entities` | Lists what a map or a script can place: enemies, weapons, items, triggers, doors, lifts, lights and scenery, with stock health, settings and example maps, and what a weapon or a box of ammunition gives. Counted in your own copy of the game. |
 | `show_textures` | Shows the textures of the game and of a mod as pictures, with the place where stock maps use them: floor, wall, ceiling or sky. |
 | `list_sounds` | Lists the sounds, music and skies of the game, and says how a map uses one. |
+| `find_asset` | Finds a sound, music track, model, sky or thing by what it is, in the [catalogue](catalogue.md). |
 | `list_stock_maps`, `describe_map` | Measures the game's own maps, names their music and sky, and shows one place in one: floor, ceiling, walls, light, textures and what stands nearby. With `search` it lists every thing of a kind in the whole map with its settings. `describe_map` also reads the maps of your mod. |
 | `create_mod` | Starts a mod or a campaign from a template. |
 | `read_mod`, `write_file`, `delete_file` | Reads, writes and deletes files inside that mod. |

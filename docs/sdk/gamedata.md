@@ -1,33 +1,59 @@
-# Change health, damage and jumping
+# Change health, weapons and movement
 
-Gameplay data can change the health of every monster, the damage of the ordinary brute, the values of each difficulty and the jump speed. It cannot change weapons, ammunition, items or how monsters move. The [key tables](../spec/gamedata.md) list everything, and [`check_mod`](../../sdk/README.md) finds a key that does not exist.
+A gameplay data file can change weapons and pick-ups, how you move and take damage, monster health, the ordinary brute’s shot damage and the difficulty settings.
 
-Start the game with a mod switched on and open `mods/schema.txt`. It lists every section and key the way your file has to spell them, with the type, the range and the game's own value. The [key tables](../spec/gamedata.md) also have the units, all seven difficulties and the health that each monster starts with.
+## Make a slower, stronger shotgun
 
-Name the file in `mod.txt`. If you name several, a later one wins over an earlier one.
-
-```ini
-gamedata = gamedata/ember.gd
-```
-
-This example gives the ordinary brute 255 health instead of 170 and his shots 35 damage instead of 31. The player does a fifth less damage on the difficulty Dominator and jumps higher.
+Add this line to your mod’s [`mod.txt`](manifest.md) before any sections.
 
 ```ini
-[beast_brute]
-health *= 1.5
-damage = 35
-
-[skill.dominator]
-playerDmg *= 0.8
-
-[player]
-jump_speed = 15
+gamedata = gamedata/shotgun.gd
 ```
 
-`=` replaces a number and `*=` multiplies it. Write whole numbers for the type `i32`, and `= 0` or `= 1` for the type `bool`. When a whole number is multiplied, the part after the point is dropped. Mods apply in the order of the list under MODS, and the mod of the campaign you play comes last, so its values win. A result outside the range is moved to the nearest limit, and a warning says so. If two mods change the same number, [`mods/conflicts.log`](assets.md#read-conflictslog) names both.
+Save this as `gamedata/shotgun.gd` inside the mod folder.
 
-Jump speed and difficulty change when a map starts. A monster gets its new health and damage when it appears, whether the map or a script puts it there. A monster from a save keeps what it had, and one that does not start with full health keeps its health.
+```ini
+[gun_shotgun]
+damage = 13
+wait = 24
+double_wait = 55
+pump = 78
+magazine = 8
+loaded = 8
+spread *= 0.9
+```
 
-Five bosses get their health from the difficulty: `beast_hunter`, `beast_frogboss`, `beast_brainprime`, `beast_brainsuckerboss` and `beast_largebloop`. There `*=` multiplies the number that the difficulty gives, and `=` replaces it.
+Enable the mod in **MODS**, restart and pick up a shotgun on a fresh map. It holds eight shells. Each pellet does 13 damage before difficulty applies. After two singles or one double, the last wait ends and the pump starts. A step is 1/60 of a second. The [Heavy Shotgun example](../../examples/heavy_shotgun) also cuts the shells you find.
 
-Use UTF-8 with an optional BOM, LF or CRLF, and `#` comments. Section names fit 48 bytes. Each mod may list 16 files of up to 256 KiB and 10,000 lines each. Unknown sections, unknown keys and malformed lines are skipped, and the rest of the file counts. `mods/loader.log` and the mod's page name the file and the line, for example `gamedata/ember.gd line 4: unknown section`.
+`=` sets a value. `*=` multiplies the current value, so the last line narrows a single shot sideways by 10%. For `i32`, set a whole number. Multiplication drops any fractional part. For `bool`, use `= 0` or `= 1`.
+
+## I want …
+
+Start the game with a mod enabled. `mods/schema.txt` lists each available key with its description, type, limits and stock value. Write `gun_pistol.damage` as `damage` under `[gun_pistol]`.
+
+| I want … | What to change |
+|---|---|
+| A stronger pistol | Raise `gun_pistol.damage` |
+| A faster reload | Lower `gun_pistol.reload` or raise `gun_shotgun.reload_rate` |
+| More ammunition from pick-ups | Raise `ammo_pistol.amount` for rounds or `gun_shotgun.ammo` for shells |
+| A bigger magazine | Raise `gun_subgun.magazine` and set `gun_subgun.loaded` for the first pick-up |
+| To run faster | Raise `player.walk_speed` or `player.sprint_factor`. The game stops at 30 units per step |
+| A higher jump | Raise `player.jump_speed` |
+| Less gravity | Lower `player.gravity` |
+| No fall damage | Set `player.fall_damage` to 0 |
+| More health at the start | Set `player.start_health` and `player.drain_above` to 250 so the extra health stays |
+| A kick that throws enemies further | Raise `kick.push` |
+| Longer power-ups | Raise `powerup_damage.time` or `powerup_bucket.time` |
+| A grenade that goes off sooner | Lower `gun_launcher.fuse` |
+
+## When changes take effect
+
+The loader follows the **MODS** list, then applies the active campaign’s mod last. Files in one mod run in the order listed. A later `=` replaces earlier changes. [`mods/conflicts.log`](assets.md#read-conflictslog) names mods that change the same key. In co-op everyone needs the same mods. If the order changes the result, the game asks the guest to [use the host's order](multiplayer.md#host-and-join).
+
+The numbers apply at map start and when you load a save. New shots use them. Saved ammunition and monsters keep their state. Fresh monsters get the new health if they start at full health. For the five bosses marked **B** in the [tables](../spec/gamedata.md#monster-health), `*=` scales the health the difficulty gives them.
+
+## If a line does nothing
+
+Check the mod’s page or `mods/loader.log` for the file and line. `unknown section` or `unknown key` means the loader skipped that entry. Check the spelling in `mods/schema.txt`. If a value “becomes” another number, the loader used the nearest limit after combining the mods.
+
+Use UTF-8 and `#` for comments. See the [file limits and key tables](../spec/gamedata.md) or run [`nextural-check`](../../sdk/README.md) to check your mod.

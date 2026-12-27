@@ -4,7 +4,7 @@ Nextural is an unofficial mod loader for **Zortch**. It puts a **MODS** button i
 
 - play new campaigns and levels made by others, each with its own saves,
 - play the normal game, a campaign or a co-op mod together with friends,
-- change textures, sounds, music and the health of monsters, or write scripts of your own.
+- change textures, sounds, music, weapons, pick-ups, how you move and the health of monsters, or write scripts of your own.
 
 You need your own copy of Zortch. Nextural holds no files of the game, and your normal saves stay as they are.
 
@@ -46,15 +46,15 @@ Do not unpack it in `/tmp`. The game may write there, so a bad mod could replace
 
 ### After an update or a repair of the game
 
-Steam's **Verify integrity of game files** puts the original `wsteam.dll` back. Run the installer again afterwards. Nextural 1.0 knows one version of the game, Steam build 17658549. With any other version it changes nothing, the game runs as normal, and there is no **MODS** button.
+Steam's **Verify integrity of game files** puts the original `wsteam.dll` back. Run the installer again afterwards. Nextural knows one version of the game, Steam build 17658549. With any other version it changes nothing, the game runs as normal, and there is no **MODS** button.
 
 ### Updates
 
-When a new version is out, the main menu asks: **Update** or **Later**. After **Update** the game loads and checks it, and **Start again** brings you back with the new version. Your mods from **Get mods** are updated with it. No new version is loaded before you say yes.
+When a new version is out, the main menu asks: **Update** or **Later**. After **Update** the game loads and checks it, and **Start again** brings you back with the new version. Your mods from **Get mods** are updated with it.
 
-A beta asks too, and says that it is one. Betas are less tested, and to play together both players need the same version. **Never ask about betas** switches these questions off. A beta is never loaded without your yes. If you have one and want the finished version back, choose **MODS → Updates → Back to** and its number.
+A beta asks too, and says that it is one. Betas are less tested, and to play together both players need the same version. **Later** asks again at another start, **Not this one** skips that beta, and **Never ask about betas** switches these questions off. A beta is never loaded without your yes. If you have one and want the finished version back, choose **MODS → Updates → Back to** and its number. If that button is missing, run the installer of the finished version.
 
-The same page has three choices. **Ask me** is the one at the start. **By itself** loads finished versions and mods while you play and uses them from the next start on. **Never** does not look for anything. The game loads a signed list from nextural.dev for it, at most once an hour, and sends nothing about you. nextural.dev sees your IP address, like every web server.
+The same page has three choices. **Ask me** is the one at the start. **By itself** loads finished versions and mods while you play and uses them from the next start on. **Never** does not look for anything. The game loads a signed list from nextural.dev for it, at most once an hour, and sends nothing about you. If it could not reach the server, it can ask again at a start five minutes later. nextural.dev sees your IP address, like every web server.
 
 If a new version does not reach the main menu twice in a row, the one before runs again. In Foehn, only a game that was started with `tools/play` uses a new version of Foehn. The small `wsteam.dll`, the installer and `tools/play` themselves only change when you run the installer of a new download.
 
@@ -62,13 +62,13 @@ If a new version does not reach the main menu twice in a row, the one before run
 
 ## Your first campaign
 
-Outposts has nine levels in three episodes. It is a download of its own, on [nextural.dev](https://nextural.dev/mods/outposts) or in the game under **MODS → Get mods**. Get mods needs no unpacking.
+[Outposts](https://github.com/AtmospheresDream/Nextural/tree/main/examples/outposts) has nine levels in three episodes. It is a download of its own, on [nextural.dev](https://nextural.dev/mods/outposts) or in the game under **MODS → Get mods**. Get mods needs no unpacking.
 
 1. Unpack it into the `mods` folder in the game's folder, so that `mods/outposts/mod.txt` exists.
 2. Start the game and choose **MODS → Outposts → Enable**. Close the game and start it again.
 3. Choose **MODS → Campaigns → Outposts**. Pick an episode and a skill, then **New**.
 
-**Bottomless** is already there: the installer puts this campaign without an end into `mods`, and if you install by hand, copy it there from `examples/bottomless`. An update replaces it, unless you changed something in its folder. Switch it on under **MODS → Bottomless → Enable**, start the game again and choose **MODS → Campaigns → Bottomless → New** for floors that nobody has seen before, each harder than the last. **Continue** and **Slots** bring you back to your own floors. Bottomless is the newest part of Nextural and has been played much less than the rest, so expect rough floors.
+**Bottomless** is already there: the installer puts this campaign without an end into `mods`, and if you install by hand, copy it there from `examples/bottomless`. An update replaces it, unless you changed something in its folder. Switch it on under **MODS → Bottomless → Enable**, start the game again and choose **MODS → Campaigns → Bottomless → New** for floors that nobody has seen before, each harder than the last. **Continue** and **Slots** bring you back to your own floors. Bottomless has been played much less than the rest, so expect rough floors.
 
 ## Play with mods
 
@@ -76,14 +76,16 @@ Outposts has nine levels in three episodes. It is a download of its own, on [nex
 - **Turn it on or off:** choose it under **MODS**, then **Enable** or **Disable**. A change always needs a restart of the game.
 - **Campaigns** are under **MODS → Campaigns**. **Continue** loads the newest save, **Slots** lists all of them. While you play, save and load with the game's own pause menu and quick save keys.
 - **Saves need the same mods.** After you add, remove or update a mod, older modded saves are refused, and the message names what is missing. The exception is an update whose maker says that it still takes the saves of the version before, as Outposts 1.0.1 does. Update Nextural first and the mod after it: with only the mod updated, Nextural 1.0.0 refuses those saves until you update Nextural too, and nothing is lost. Otherwise put the mods back as they were, or finish the campaign before you change them. If you want to load such a save anyway, add the line `allow_hash_mismatch = 1` to `mods/active.txt`. The game may then behave oddly.
-- **Two mods that change the same thing:** the one lower in the list wins. **Move up** and **Move down** on a mod's page change the order, **Conflicts** shows what it shares with others.
+- **Two mods that replace the same file:** the one lower in the list wins. [Gameplay changes](docs/sdk/gamedata.md) can also add up. **Move up** and **Move down** on a mod's page change the order, **Conflicts** shows what it shares with others.
 - **Your normal saves** are not in the **Load Game** list while a mod is on. They are safe, and they are back once every mod is off and the game has been restarted.
 - **Achievements** and Steam statistics are off while a mod is on.
 - **Without mods for once:** start the game with the launch option `-nomods`.
 
 ## Play with a friend
 
-The **Multiplayer** button is there while a mod is on, and everybody needs the same mods with the same versions. Bottomless also needs the same version of Nextural on every computer. For a first try, everybody copies `examples/horde_coop`, waves of brutes for two or more players, into `mods`, enables it and restarts. `examples/hello_world` is enough for playing the normal game together.
+The **Multiplayer** button is there while a mod is on. Everybody needs the same versions of Zortch and Nextural and the same mods in the same versions. The order can differ unless two mods change the same thing. If that keeps you out, choose **Use the host's order**. **My order back** brings yours back afterwards.
+
+`examples/hello_world` is enough for playing the normal game together. [Horde Co-op](examples/horde_coop) is a separate download for 1.1.0-beta.5 or newer. Everyone installs it, enables it and restarts. The host holds **USE** to start the fight.
 
 1. One of you hosts: **MODS → Multiplayer → Host → Host online → Copy code**, then sends the code to the others, for example in a chat. It has twelve letters and digits, so it can also be read out and typed. The others can join while your game is in the background, but it stands still for all until its window is in front again.
 2. The others copy the code and choose **MODS → Multiplayer → Join → Paste → Join session**.
@@ -95,7 +97,7 @@ An account is not needed to play. With one, the others see your Steam name with 
 
 Some pairs of networks do not let the games meet, mostly when one of them is a mobile network. The game says so after a quarter of a minute. The old way then still works, and it needs no service: the host's router forwards UDP port 27960 to the host's computer, the host chooses **Host → Host with a forwarded port**, replaces the shown address with the public IPv4 address, and sends the longer code from **Start hosting → Copy join code**. The others join with it as with the short one. The code contains that address, so give it only to people you want to play with.
 
-When a player reaches the exit, the others read his name and have 10 seconds to come too, then the map ends for all. The host can change that time with **Exit waits** on the Multiplayer page, from at once to waiting for everybody. The next map starts when all have pressed fire, or 10 seconds after the first one did. If the host dies, the map starts again for everybody. If another player dies, only that player starts again, next to the host. **End Game** takes a joined player out of the session, and **Join the last session again** on the Multiplayer page leads back in. Hosting again makes a new code. The host can remove a player with **Kick**. The [multiplayer guide](docs/sdk/multiplayer.md#what-the-loader-already-shares) lists what is shared.
+When a player reaches the exit, the others read his name and have 10 seconds to come too. The level ends sooner if everyone still on their feet has arrived. The host can change that time with **Exit waits** on the Multiplayer page, from at once to waiting for everybody. The next map starts when all have pressed fire, or 10 seconds after the first one did. With **Exit ends at once** the first press is enough. If the host dies, the map starts again for everybody. If another player dies, only that player starts again, next to the host. **End Game** takes a joined player out of the session, and **Join the last session again** on the Multiplayer page leads back in. Hosting again makes a new code. The host can remove a player with **Kick**. The [multiplayer guide](docs/sdk/multiplayer.md#what-the-loader-already-shares) lists what is shared.
 
 ## Play on Linux without Wine
 
@@ -135,7 +137,7 @@ The game is then as before. These folders stay: `mods`, with your mods, `modsave
 - At a screen shape of 4:3 the **MODS** button covers a part of the ammunition number in the pause menu.
 - Mods cannot replace the weapons in your hands, most monster models, or sprites.
 
-If something goes wrong, `mods/loader.log` and `mods/<name>/log.txt` say what happened, and [troubleshooting](docs/sdk/troubleshooting.md) explains the messages. If it looks like a fault in Nextural, [open an issue](https://github.com/AtmospheresDream/Nextural/issues) and add `loader.log`. If you have started the game again since, take the older file: the last ten starts are kept in `mods/`, as `loader-<date>-<time>Z.log` (UTC).
+If something goes wrong, `mods/loader.log` and `mods/<name>/log.txt` say what happened, and [troubleshooting](docs/sdk/troubleshooting.md) explains the messages. If it looks like a fault in Nextural, [open an issue](https://github.com/AtmospheresDream/Nextural/issues) and add `loader.log`. If you have started the game again since, take the older file: the logs of the nine starts before are kept in `mods/`, as `loader-<date>-<time>Z.log` (UTC). If something blocks `loader.log`, look for `loader-2.log` to `loader-4.log` in the same folder.
 
 ## Make your own mod
 
@@ -144,6 +146,8 @@ If something goes wrong, `mods/loader.log` and `mods/<name>/log.txt` say what ha
 [![Quarry with a level of Ember Station](docs/sdk/pictures/window.png)](docs/sdk/editor.md)
 
 Start with the [SDK guide](docs/sdk/README.md). To build your first map without the editor, follow [Make a map](docs/sdk/make-a-map.md). The download holds the documents, the examples and three programs in `bin`: `nextural-check` finds mistakes in a mod, `nxmap` builds and measures maps, and `nextural-mcp` lets an AI agent such as Claude Code make a mod from a request in plain words. The [agent guide](docs/sdk/agents.md) says how to set it up. `examples/ember_station` is a template for a campaign. It has no maps, so it cannot be played as it is. The finished campaign, three levels, is a download of its own, on [nextural.dev](https://nextural.dev/mods/ember_station) or in the game under **MODS → Get mods**.
+
+For a timed course, see the plans for [Outskirts](https://github.com/AtmospheresDream/Nextural/tree/main/examples/outskirts).
 
 To build Nextural itself, see [building](https://github.com/AtmospheresDream/Nextural/blob/main/docs/building.md).
 

@@ -12,6 +12,7 @@ How to make a level that plays like the ones in Zortch. The rules come from meas
 | [How the player moves](movement.md) | Speeds, jumps, the kick in the air, ledges, leaning walls, falls: what he can reach and what stops him |
 | [Layout and flow](layout.md) | Start, route, loops, keys, secrets, exit |
 | [Combat](combat.md) | How many enemies, how strong, where |
+| [Monsters](../sdk/monsters.md) | See how soon each monster hit a stationary player and how much damage it did. |
 | [Pick-ups](pickups.md) | Ammunition, health, guns, armour |
 | [Light and textures](light.md) | Brightness, lamps, colour, texture size |
 | [Movers and scripts](movers.md) | Doors, lifts, glass, triggers, scripts |

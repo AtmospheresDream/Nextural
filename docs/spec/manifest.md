@@ -6,15 +6,11 @@ Every mod has a manifest at `mods/<mod_id>/mod.txt`. A folder without one is ign
 
 - UTF-8 text, optional BOM, LF or CRLF.
 - At most 64 KiB and 2,000 lines. Lines are at most 1,024 bytes.
-- A line is one of:
-  - empty or whitespace only;
-  - a comment: first non-space character is `#`;
-  - a section header: `[<kind> <id>]`;
-  - a pair: `<key> = <value>`.
+- Each line is blank, a comment, a section header (`[<kind> <id>]`) or a pair (`<key> = <value>`). A comment starts with `#` after any spaces or tabs.
 - Keys match `[a-z][a-z0-9_]{0,31}`. Space around `=` is ignored. The value runs to the end of the line, with leading and trailing space trimmed. There is no quoting and no escaping. A `#` inside a value is part of the value.
 - Control characters other than tab are an error anywhere in the file. A NUL byte is an error.
 - Pairs before the first section belong to the mod. Pairs after a header belong to that section.
-- A key repeated in one place makes a list, but only for keys marked "list" below. Repeating any other key is an error.
+- A key repeated in one place makes a list, but only for keys marked "list" below. Repeating any other known key is an error.
 - Unknown keys and unknown section kinds give a warning and are ignored.
 
 ## Mod keys
@@ -36,12 +32,14 @@ Every mod has a manifest at `mods/<mod_id>/mod.txt`. A folder without one is ign
 | `memory_mb` | no | integer 1-64 | 32 | Luau memory cap for this mod. |
 | `script` | no | mod path | none | Main Luau file, under `scripts/`, ending `.luau`. |
 | `script_required` | no | `0` or `1` | `0` | `1` disables the whole mod when its script is stopped. `0` keeps the campaign, files and gameplay data (sandbox.md "Stopping a script"). |
-| `gamedata` | no | list of mod path | none | `.gd` files under `gamedata/`, applied in the order listed. |
-| `saves_from` | no | list of version | none | Other versions of this mod whose saves this version still takes, at most 16, each `MAJOR.MINOR.PATCH`. See saves-and-menu.md "Loading a slot". Nextural 1.0.0 warns about the key and ignores it. |
+| `gamedata` | no | list of mod path | none | Up to 16 `.gd` files under `gamedata/`, applied in the order listed. |
+| `saves_from` | no | list of version | none | Accept saves from up to 16 other versions of this mod, each `MAJOR.MINOR.PATCH`. See [sidecar files](saves-and-menu.md#sidecar-files). Nextural 1.0.0 warns about the key and ignores it. |
 
-Lists can also be written on one line, separated by commas, as in `requires = aa, bb >= 1.2`. Both forms combine.
+Separate list items with commas, as in `requires = aa, bb >= 1.2`. Repeat the key to extend the list.
 
 ## Value types
+
+Mod IDs and local names must also pass [VFS path checks](vfs.md#path-rules), including the ban on device names.
 
 - **id**: `[a-z][a-z0-9_]{1,31}` with no `__` anywhere. A mod id cannot start with `_`, so loader names such as `_tainted` never clash.
 - **local name** (campaign, episode and map ids): `[a-z0-9][a-z0-9_]{0,23}` with no `__`. `ending` is reserved and cannot be a map id.
@@ -54,7 +52,7 @@ Lists can also be written on one line, separated by commas, as in `requires = aa
 
 ## Sections
 
-The 2,000-line manifest limit bounds campaign and episode sections at parse time. Each section, its required keys, and all other manifest lines count toward that limit. The parser refuses more than 64 campaigns, 256 episodes, or 1,024 explicit and implicit maps together in one manifest. The campaign registry applies the same numbers across all enabled mods during registration.
+Headers and required keys count towards the 2,000-line manifest limit. The parser refuses more than 64 campaigns, 256 episodes, or 1,024 explicit and implicit maps together in one manifest. The campaign registry applies the same numbers across all enabled mods during registration.
 
 ### `[campaign <id>]`
 
@@ -62,6 +60,7 @@ The 2,000-line manifest limit bounds campaign and episode sections at parse time
 |-|-|-|-|
 | `title` | yes | title | Shown in the campaign list. |
 | `description` | no | text | Shown under the title. |
+| `endless` | no | `0` or `1` | Default `0`. With `1`, the first map is the entrance to an [endless campaign](campaigns.md#endless-campaigns). |
 | `episode` | yes | list of local name | Episodes in this campaign, in menu order. Each must have an `[episode]` section. |
 
 ### `[episode <id>]`
@@ -71,7 +70,7 @@ The 2,000-line manifest limit bounds campaign and episode sections at parse time
 | `title` | yes | title | The episode name the game shows. |
 | `maps` | yes | space-separated local names | Level order. Give 1–64 real map names followed by the final `ending` marker. |
 
-An episode belongs to exactly one campaign. A map may appear in only one episode.
+An episode belongs to exactly one campaign. List each map at most once across all episodes.
 
 ### `[map <id>]`
 
@@ -83,15 +82,23 @@ A map needs a section only to set values other than the defaults.
 | `bgm` | no | music name | game default | `<name>` is a game music track. `@music/<name>` is the mod's own `music/<name>.ogg`. |
 | `sky` | no | `<sky> [plane]` | game default | `<sky>` is a game sky. `@sky/<name>` is the mod's own `sky/<name>/`. The optional word `plane` is passed through. |
 | `sun` | no | four numbers | game default | Sun vector and strength, passed through. |
-| `title` | no | title | the id | Shown in the menu's level list. |
+| `title` | no | title | the id | Sets the map title on load and the title saved with a slot. |
 
-Music and sky names match `[a-z0-9_]{1,32}`.
+Music and sky names match `[a-z0-9_]{1,32}`. They cannot contain `__` or be device names. Custom names cannot start with `_`.
+
+Map folders cannot coincide or contain each other, even with different case. A `dir` has at most 16 components. Its first component cannot be `assets`, `music`, `sky`, `mapskin`, `scripts`, `gamedata`, `ui`, `save`, `store.dat`, `log.txt` or `mod.txt`. Script and gameplay file paths allow up to 16 folders.
 
 ## Errors
 
-- A syntax error, a missing required key, a bad value, a repeated non-list key, an unknown episode or map reference, a duplicate section id, or an `id` that does not match the folder: the mod is disabled. The menu shows the file, the line number and a short reason. Other mods are not affected.
-- The loader never shows manifest text in the log or menu without first replacing control and non-ASCII bytes.
-- A manifest over 64 KiB or 2,000 lines is rejected before parsing.
+The loader disables the mod for any of these errors. The menu gives the file, line where available and a short reason. Other mods can still load.
+
+- Invalid syntax, a missing required key, a bad value or a repeated non-list key.
+- Missing, repeated or unlisted episodes, or a repeated map. A map without a section gets the defaults.
+- A duplicate section ID of the same known kind or a mod ID that differs from the folder name.
+
+The loader never shows manifest text in the log or menu without first replacing control and non-ASCII bytes.
+
+A manifest over 64 KiB or 2,000 lines is rejected before parsing.
 
 ## Example
 
@@ -131,4 +138,4 @@ sun = 350.0 400.0 -33.0 1.0
 bgm = @music/ember_boss
 ```
 
-Here `ember_b` has no section, so it uses `maps/map_ember_b` and the game's default music and sky. `ember_boss` uses the default folder `maps/map_ember_boss`.
+The example build `2008` gives a warning on build `17658549`. Here `ember_b` has no section, so it uses `maps/map_ember_b` and the game's default music and sky. `ember_boss` uses the default folder `maps/map_ember_boss`.

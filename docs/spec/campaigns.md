@@ -28,7 +28,7 @@ ADDMAP ember_station__ember_boss
 ADDMAP ending
 SETMAPBGM ember_station__ember_a "zortch63"
 SETMAPSKY ember_station__ember_a "canyon" plane
-SETMAPSUN ember_station__ember_a 350.0 400.0 -33.0 1.0
+SETMAPSUN ember_station__ember_a 350.0000 400.0000 -33.0000 1.0000
 SETMAPBGM ember_station__ember_boss "ember_station__ember_boss"
 ```
 
@@ -58,7 +58,7 @@ The active campaign drives:
 - Level order is the episode's `maps` list. The game advances through it on its own.
 - A script can change the next map with `world.set_next_map(name)`. `name` is a local map name of the calling mod (the loader adds the namespace) or `ending`. The choice is stored and applied when the current map ends, through the game's next-map decision (hook-points.md `map.choose_next`). It is cleared at every map load.
 - Only the mod that owns the active campaign can set the next map. A call from any other mod returns `false`.
-- **(confirm)** how the game picks the next map and how `skiprow` behaves, before branching ships. Until then `world.set_next_map` returns `false`.
+- The call also returns `false` for an unknown map or if `map.choose_next`, `map.name` or `game.state` is unavailable.
 
 ## Endless campaigns
 
@@ -91,4 +91,4 @@ Base-game episodes are untouched. A mod can still change a base map by overridin
 
 ## Limits
 
-One episode has at most 64 levels, not counting `ending`. One mod has at most 64 campaigns, 256 episodes and 1,024 maps; `nextural-check` and the loader refuse a manifest with more. The last three numbers also count across all enabled mods. Over the limit, the later mods' campaigns are not registered and the menu says why. During parsing, each manifest has a 2,000-line budget for all sections and a cap of 1,024 explicit and implicit maps combined.
+One episode has at most 64 levels, not counting `ending`. One mod has at most 64 campaigns, 256 episodes and 1,024 maps. `nextural-check` and the loader refuse a manifest with more. The last three numbers also count across all enabled mods. The loader disables a mod that would put the total over a limit. The map count includes implicit maps.

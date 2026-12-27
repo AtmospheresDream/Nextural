@@ -8,7 +8,7 @@ v1 has four features:
 
 1. **Campaigns and levels.** Mods add campaigns, episodes and maps, with their own music and level order, picked from an in-game MODS menu. Each campaign has its own saves.
 2. **Asset overrides.** Loose files in a mod replace packed game assets: textures, sounds, models, music and scripts.
-3. **Gameplay data.** Plain-text files change monster health, brute damage, skill profiles and the jump speed. Weapon and item values are not supported (gamedata.md "Not supported in v1").
+3. **Gameplay data.** [Plain-text files](gamedata.md) change weapons, ammunition, pick-ups, player movement and health, monster health, ordinary brute damage and difficulty settings.
 4. **Code mods.** Sandboxed Luau scripts react to game events and can use a `net` API for multiplayer. Mods never ship native code.
 
 ## Installed layout
@@ -44,13 +44,13 @@ If `wsteam_orig.dll` is missing, the loader still runs, and every Steam export r
 | Net | UDP transport, sessions, message schemas, sync helpers | net.md |
 | Hooks | Detours and game calls, all taken from the address table | hook-points.md |
 
-The loader starts one thread of its own: during a multiplayer session a reader empties the UDP socket (limits.md, “Reading the socket”). It never decodes a packet, enters Luau or calls the game. All other features run on the game's main thread, except the few detours the game also calls from its own worker threads (hook-points.md "Threads"), which follow the thread rules there. Received datagrams are handled once per game frame, and sending is non-blocking.
+During a multiplayer session a [reader thread](limits.md#reading-the-socket) empties the UDP socket. It never decodes a packet, enters Luau or calls the game. [Online play and sign-in](online.md) and [downloads](update.md) also use worker threads. Game hooks follow the [thread rules](hook-points.md#missing-hooks). Received datagrams are handled once per game frame, and sending is non-blocking.
 
 ## Start-up sequence
 
 The game calls `steamStart` of the starter on its main thread, early in start-up and outside the loader lock. The starter loads the loader and calls its `steamStart`. The loader then runs these steps in order.
 
-1. Open `mods/loader.log` (create `mods/` if needed). A plain `loader.log` that is already there is renamed to `loader-YYYYMMDD-HHMMSSZ.log` after its last write time (UTC), and only the nine newest of these stay. Links and folders are neither renamed, counted nor deleted. Log the Nextural version. Where a folder with files in it or a link has that name, take `loader-2.log`, up to `loader-4.log`. If the folder cannot be written or all four names are taken, go on in **menu-only mode** with a message (saves-and-menu.md "Safe mode").
+1. Create `mods/` if needed. Try to rename the previous `loader.log` to `loader-YYYYMMDD-HHMMSSZ.log` using its last write time in UTC. Keep the nine newest regular files with that exact name pattern. Skip links and folders. Remove older logs even if they are read-only. If one cannot be removed, continue with the rest. Open `loader.log` and log the Nextural version. If a file, folder or link blocks it, try `loader-2.log` through `loader-4.log`. If all four names are blocked or the folder cannot be written, start in **menu-only mode** (saves-and-menu.md “Safe mode”).
 2. Read the command line. If it contains `-nomods`: **vanilla mode**.
 3. Hash the game executable with SHA-256 and look it up in the built-in address tables. No match: vanilla mode, with a log line naming the hash.
 4. Verify every entry of the build's address table (hook-points.md "Verification"). If the menu hooks fail: vanilla mode.
@@ -72,7 +72,7 @@ The game calls `steamStart` of the starter on its main thread, early in start-up
 | Mode | When | Hooks | Mod files read | Taint |
 |-|-|-|-|-|
 | Vanilla | `-nomods`, unknown game build, or a loader error before any hook is installed | none | none | no |
-| Menu-only | Known build and no mod active: none enabled, all failed, or safe mode | menu hooks only (`menu.*`, the draw and input calls they use) | manifests only | no |
+| Menu-only | Known build with no active mod, safe mode or a failed core hook check | menu and input hooks, `save.path` and `save.written` | manifests only | no |
 | Modded | Known build and at least one mod active | all available | yes | yes |
 
 ## Failure policy
@@ -80,7 +80,7 @@ The game calls `steamStart` of the starter on its main thread, early in start-up
 - Vanilla and menu-only modes must play exactly like the game without Nextural: no save redirect, no file overrides, no gameplay changes, every Steam export forwarded. Menu-only mode adds only the MODS menu entry, so the player can enable mods, and refuses a save that cannot be written, where the game alone would crash (saves-and-menu.md).
 - A loader error in menu-only mode removes the menu hooks and falls back to vanilla mode.
 - **After taint**, a loader error never clears taint. A failing feature turns itself off and logs; a failing mod is disabled and shown in the menu; the game keeps running where it safely can.
-- The loader never writes outside `mods/`, apart from the files the game itself writes (which may be redirected into `mods/`, never out of it).
+- The loader keeps mods and logs in `mods/`, modded saves in `modsaves/`, account files in `online/`, downloads and backups in `modsget/` and loader updates in `nextural/`.
 - The loader never modifies game files.
 
 ## Threat assumptions

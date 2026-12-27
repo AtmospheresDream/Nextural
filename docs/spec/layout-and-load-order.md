@@ -8,8 +8,8 @@ mods/
   loadorder.txt         order, lowest priority first (written by the menu, may be hand-edited)
   loadorder.mine.txt    the player's own order while the mods run in the order of a host (see below)
   join.txt              the join code from before a restart, read and deleted at the next start (net.md)
-  loader.log            loader log, capped. loader-2.log to loader-4.log where a full folder or a link has this name
-  loader-*Z.log         the logs of the nine starts before, named after their last write time (UTC)
+  loader.log            loader log, capped. loader-2.log to loader-4.log if a file, folder or link blocks it
+  loader-YYYYMMDD-HHMMSSZ.log   nine newest archives, named by last write time (UTC)
   conflicts.log         generated: overridden paths and gameplay-data keys
   schema.txt            generated: supported gameplay-data keys
   startup.lock          present only during mod start-up
@@ -90,7 +90,7 @@ One mod id per line, lowest priority first. `#` comments and blank lines are all
 
 ### The order of a host
 
-Two players may have different load orders. A join is refused for it only where the order changes the result ([net.md](net.md), Load order). The Multiplayer page then has the button **Use the host's order**. It does this and nothing else:
+Two players may have different load orders. The loader refuses a different order only when it finds a [conflict](net.md#load-order). The Multiplayer page then has the button **Use the host's order**. It does this and nothing else:
 
 1. It copies `loadorder.txt` byte for byte to `loadorder.mine.txt`. If there was no file, the copy is empty. If the current file already came from a host and nobody has changed it, the copy that exists stays, so it always holds the player's own order.
 2. It writes the host's order to `loadorder.txt`, with a first line that says so and has a check number of the lines below it. Mods that are off stay in the list.
@@ -295,7 +295,7 @@ Before the run the server renames the player's own `active.txt` and `startup.loc
 
 ## Mod-set hash
 
-The mod-set hash identifies exactly which mods and files are active. Saves and multiplayer use it.
+The mod-set hash identifies exactly which mods and files are active. Saves use it as it stands. [JOIN](net.md#handshake) also records which scripts stopped.
 
 1. Take the enabled mods after load order is resolved, sorted by id (byte order).
 2. For each mod, list every file the loader would read from it (allowlisted extension, inside a read folder, not `save/`, `store.dat` or `log.txt`), as normalised paths relative to the mod folder, sorted by byte order.

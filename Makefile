@@ -14,7 +14,7 @@ CFLAGS_WIN32 := -std=c99 $(NX_VERSION) -D_WIN32_WINNT=0x0601 -DWIN32_LEAN_AND_ME
 	-fno-strict-aliasing
 
 .DEFAULT_GOAL := all
-TEST_TARGETS :=
+TEST_TARGETS := test-docs
 WIN32_TARGETS :=
 include $(sort $(wildcard mk/*.mk))
 ifneq ($(GET_TEST),)
@@ -26,6 +26,9 @@ endif
 all: test win32
 
 test: $(TEST_TARGETS)
+
+test-docs:
+	bash tools/check-docs.sh
 
 win32: $(WIN32_TARGETS)
 

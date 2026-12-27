@@ -1,8 +1,6 @@
 # Nextural loader specification
 
-Version 1 draft, 2026-12-07. This is the design that the loader, the Luau SDK and the example mods are built against. Format docs and the SDK guide for mod authors are written from it later.
-
-Status: version 1.0. The security review is not finished, see [SECURITY.md](../../SECURITY.md). It may still tighten the limits in this spec.
+These pages describe the loader and the SDK. To make a mod, start with the [author guide](../sdk/README.md). To edit these pages, see the [style guide](https://github.com/AtmospheresDream/Nextural/blob/main/docs/style.md). The [security review](../../SECURITY.md) is still open and may tighten these limits.
 
 ## Documents
 
@@ -24,9 +22,9 @@ Status: version 1.0. The security review is not finished, see [SECURITY.md](../.
 | [film.md](film.md) | The film of a test run: the pieces that the loader writes and the packed file |
 | [online.md](online.md) | Playing without a forwarded port: the code, opening the way, linked games and signed statements, the web client, pages |
 | [achievements.md](achievements.md) | Taint, the `wsteam.dll` proxy, achievement and stat blocking |
-| [hook-points.md](hook-points.md) | Every game hook and call the loader needs, named by behaviour, and the address table format |
+| [hook-points.md](hook-points.md) | Game hooks and calls by behaviour, and the address table format |
 | [level-sides.md](level-sides.md) | The sides of the things in a level plan: names, placed pictures, running on round a corner, cutting a solid in two |
-| [limits.md](limits.md) | Every numeric limit in one table |
+| [limits.md](limits.md) | Limits and where they are checked |
 
 ## Conventions
 

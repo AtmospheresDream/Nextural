@@ -38,7 +38,7 @@ Two are open, and a part of another:
 
 ### What is new in 1.1
 
-Online play with a short code, **Get mods**, **Sign in** and updating are newer than the rounds in the table, and so is most of the new co-op. Each was attacked on its own while it was built, and what was found there and mattered is repaired, but the rounds above do not cover them. None of it was tried on a real Windows computer. Updating was never tried through nextural.dev, only with a server and a key of our own.
+Online play with a short code, **Get mods**, **Sign in** and updating are newer than the rounds in the table, and so is most of the new co-op. Each was attacked on its own while it was built, and what was found there and mattered is repaired, but the rounds above do not cover them. None of it was tried on a real Windows computer. Before 1.1.0-beta.4 we tried updating only with a server and a key of our own.
 
 ### The eighth look, 26 December 2026
 
@@ -72,10 +72,10 @@ These are the aims. The review that shows how well they are met is not finished.
 
 - **A replaced loader.** `wsteam.dll` and `nextural/<version>/nextural.dll` are programs that run with your rights. Take them only from the [releases page](https://github.com/AtmospheresDream/Nextural/releases), or from the page **Updates** in the game, and compare the download with `SHA256SUMS`. A "mod" that asks you to copy a DLL or start a program is not a Nextural mod.
 - **Faults in the game itself.** The game was never made for files and packets from strangers. The checks block what is known to crash it. They cannot promise that nothing else does.
-- **A stolen key.** Nextural can load new versions of itself from 1.1.0-beta.3 on. It takes only what is in the list that the maintainer has signed on his own computer, and never a file with another check sum. It goes to a lower version only if you press the button that leads from a beta back to the finished version of that list. So a break-in at nextural.dev is not enough. But whoever steals the key can run a program on the computer of everybody who chose **By itself** or presses **Update**. The key file can have a password. If you do not want to depend on that, choose **Never** and take new versions from the releases page.
+- **A stolen key.** Nextural can load new versions of itself from 1.1.0-beta.3 on. It takes only what is in the list that the maintainer has signed on his own computer, and never a file with another check sum. It goes to a lower version only if you press the button that leads from a beta back to the finished version of that list. So a break-in at nextural.dev is not enough. But whoever steals the key can run a program on the computer of everybody who chose **By itself** or accepts an update. The key file can have a password. If you do not want to depend on that, choose **Never** and take new versions from the releases page.
 - **Listening in.** Packets between players are not encrypted. Somebody on the way can read them, and somebody who has the join code can join. The long join code contains the host's address. The short code of online play does not, but whoever uses it gets the host's address from nextural.dev, and the host gets his.
 - **A flood of packets.** The host drops them, but a flood larger than the connection still stops the game for everybody. The public address of the host is known to all who join.
-- **A cheating player.** The host decides about monsters and picks the maps, but believes what the other players say about their own position and hits. The first player who says that he reached the end of a map ends it for all, so a cheater can end every map at once. The host sees on the screen and in `mods/loader.log` who it was, except when the end comes some time after a switch was used or because a boss died, and can remove that player with **Kick** on the Multiplayer page. No two players of a session have the same name: the second one gets a number behind it. A name that only looks much like another, such as one with a full stop behind it, is not noticed.
+- **A cheating player.** The host decides about monsters and picks the maps, but believes what the other players say about their own position and hits. A player who says he reached the exit starts the wait set by the host. A player who says the map itself ended the level can still end it for everyone at once. In that case the host sees no name. The host can remove a player with **Kick** on the Multiplayer page. The game adds a number to a repeated name or a prefix to matching verified names. A name that only looks much like another, such as one with a full stop behind it, is not noticed.
 - **Annoying content.** A mod can still show rude pictures, make noise, or change the game so that it cannot be won.
 - **Programs on your computer.** Anything that already runs with your rights can change the game and the loader.
 
@@ -101,6 +101,7 @@ The most important ones. [docs/spec/limits.md](docs/spec/limits.md) has all of t
 | Script calls into the game | 2,000 in one step |
 | Mod store | 256 KiB |
 | Packet | 1,200 bytes |
-| Messages from one player | 256 in a second, 32 KiB in a second |
+| Messages from one guest | 256 a second, 32 KiB a second |
+| Messages from the host with co-op | 496 a second, 104 KiB a second |
 | Broken packets and messages before a player is removed | more than 100 in 10 seconds |
-| Players | 4, at most 8 |
+| Players | 8 including the host |

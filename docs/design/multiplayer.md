@@ -48,4 +48,4 @@ These rules are for enemies that are the same for everybody. Where each player f
 
 ## Test it
 
-Play it with two machines, or with two copies of the game on one. The test runs of the [agent server](../sdk/agents.md) are for one player only. They show that one player alone can finish, and nothing about a session. Then pull the plug on a client in the middle of a wave, and join again. [Horde Co-op](../../examples/horde_coop) is a small mod to start from.
+Play it with two machines, or with two copies of the game on one. The test runs of the [agent server](../sdk/agents.md) are for one player only. They show that one player alone can finish, and nothing about a session. In [Horde Co-op](../../examples/horde_coop), have the host hold **USE** to start a run. Let one player fall and stand beside them until they get up. Disconnect a guest during a wave and join again. Check that both screens agree on the wave and team score.
