@@ -19,6 +19,24 @@ template <int I, class R, class... A> struct Shim<I, R(A...)> {
 	static R API call(A... a) { return ((R(*)(A...))real[I])(a...); }
 };
 
+template <> struct Shim<I_glFinish, void()> {
+	static void API call()
+	{
+		static PFNGLFENCESYNCPROC fence;
+		static PFNGLCLIENTWAITSYNCPROC wait;
+		static PFNGLDELETESYNCPROC done;
+		if (!fence) {
+			fence = (PFNGLFENCESYNCPROC)sdl.GL_GetProcAddress("glFenceSync");
+			wait = (PFNGLCLIENTWAITSYNCPROC)sdl.GL_GetProcAddress("glClientWaitSync");
+			done = (PFNGLDELETESYNCPROC)sdl.GL_GetProcAddress("glDeleteSync");
+		}
+		GLsync s = fence && wait && done ? fence(GL_SYNC_GPU_COMMANDS_COMPLETE, 0) : nullptr;
+		if (!s) return ((void (*)())real[I_glFinish])();
+		while (wait(s, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000) == GL_TIMEOUT_EXPIRED) {}
+		done(s);
+	}
+};
+
 const Export gl_exports[] = {
 #define G(n) {#n, (void *)Shim<I_##n, decltype(n)>::call, false},
 #include "gl_names.inc"

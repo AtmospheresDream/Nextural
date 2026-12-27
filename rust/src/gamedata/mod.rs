@@ -283,9 +283,33 @@ const HOMELESS: &CStr = c"a key has to stand below a [section]";
 enum ScalarOp {
     Set(f64),
     Multiply(f64),
+    DecimalProduct(i64, u32),
 }
 
 impl ScalarOp {
+    fn integer(text: &str, n: f64, mult: bool) -> Result<Self, &'static CStr> {
+        let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((text, "0"));
+        let fraction = mantissa.split_once('.').map_or(0, |(_, f)| f.len());
+        let digits = mantissa.replace('.', "");
+        let significant = digits.trim_end_matches('0');
+        let zeros = digits.len().saturating_sub(significant.len());
+        let places = (fraction as i32)
+            .saturating_sub(zeros as i32)
+            .saturating_sub(exponent.parse().unwrap_or(i32::MIN));
+        if !mult {
+            if places > 0 && !matches!(significant, "" | "+" | "-") {
+                return Err(WHOLE);
+            }
+            return Ok(Self::Set(n));
+        }
+        if (1..=18).contains(&places)
+            && let Ok(digits) = significant.parse()
+        {
+            return Ok(Self::DecimalProduct(digits, places as u32));
+        }
+        Ok(Self::Multiply(n))
+    }
+
     fn parse(kind: Kind, mult: bool, text: &str) -> Result<Self, &'static CStr> {
         if kind == Kind::Bool {
             return match (mult, text) {
@@ -296,16 +320,26 @@ impl ScalarOp {
         }
         let n = decimal(text).ok_or(NUMBER)?;
         match (kind, mult) {
-            (Kind::Int | Kind::Float, true) => Ok(Self::Multiply(n)),
+            (Kind::Int, _) => Self::integer(text, n, mult),
+            (Kind::Float, true) => Ok(Self::Multiply(n)),
             (Kind::Float, false) => Ok(Self::Set(n)),
-            (Kind::Int, false) if n == n.trunc() => Ok(Self::Set(n)),
-            (Kind::Int, false) => Err(WHOLE),
             _ => Err(LINE),
         }
     }
     fn apply(self, kind: Kind, baseline: f64) -> Result<f64, &'static CStr> {
         match self {
             Self::Set(n) => Ok(n),
+            Self::DecimalProduct(digits, places) => {
+                let divisor = 10_i64.checked_pow(places).ok_or(NUMBER)?;
+                if baseline.fract() == 0.0 && baseline.abs() < i64::MAX as f64 {
+                    return i128::from(baseline as i64)
+                        .checked_mul(i128::from(digits))
+                        .and_then(|p| p.checked_div(i128::from(divisor)))
+                        .map(|v| v as f64)
+                        .ok_or(c"numeric overflow");
+                }
+                Self::Multiply(digits as f64 / divisor as f64).apply(kind, baseline)
+            }
             Self::Multiply(n) => {
                 let product = baseline * n;
                 if !product.is_finite() {
@@ -539,11 +573,14 @@ fn parse_file(
             .strip_suffix("\r\n")
             .or_else(|| line.strip_suffix('\n'))
             .unwrap_or(line);
+        if line
+            .trim_start_matches(|c: char| c.is_whitespace() || c.is_control() || c == '\u{feff}')
+            .starts_with('[')
+        {
+            section = None;
+            skip = false;
+        }
         if line.bytes().any(|c| c.is_ascii_control() && c != b'\t') {
-            if line.trim_start_matches([' ', '\t']).starts_with('[') {
-                section = None;
-                skip = false;
-            }
             issue(LINE);
             continue;
         }
@@ -555,8 +592,6 @@ fn parse_file(
             continue;
         }
         if let Some(s) = line.strip_prefix('[') {
-            section = None;
-            skip = false;
             let Some(name) = s.strip_suffix(']').filter(|s| ident(s, true)) else {
                 issue(LINE);
                 continue;

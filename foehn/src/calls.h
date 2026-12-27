@@ -38,13 +38,13 @@ struct Calls {
 		on(value, what, test);
 		load_call();
 	}
-	void on_flag(unsigned call, int i, unsigned value, int j, unsigned flag, unsigned what)
+	void on_arguments(unsigned call, int i, unsigned value, int j, unsigned test, unsigned other, unsigned what)
 	{
 		skip_unless(BPF_JEQ, call, 6);
 		load(offsetof(seccomp_data, args) + 8 * i);
 		skip_unless(BPF_JEQ, value, 3);
 		load(offsetof(seccomp_data, args) + 8 * j);
-		on(flag, what, BPF_JSET);
+		on(other, what, test);
 		load_call();
 	}
 	void on_kind_of_order(unsigned ioctl, const uint8_t *kinds, uint8_t count, unsigned what)
@@ -82,7 +82,7 @@ struct Calls {
 		enum { SET_DELEGATION = F_SETLEASE + 16 };
 		static const unsigned orders[] = {F_SETOWN, F_SETOWN_EX, F_SETSIG, F_NOTIFY, F_SETLEASE, SET_DELEGATION};
 		for (unsigned order : orders) on_argument(fcntl, 1, BPF_JEQ, order, NO);
-		on_flag(fcntl, 1, F_SETFL, 2, O_ASYNC, NO);
+		on_arguments(fcntl, 1, F_SETFL, 2, BPF_JSET, O_ASYNC, NO);
 	}
 	long raise(unsigned otherwise = YES);
 };

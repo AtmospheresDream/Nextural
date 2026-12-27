@@ -588,7 +588,7 @@ int tbl_prov_load(const char *buf, size_t len, tprov *p, char *err, size_t errle
                     first[fl] = 0;
                 }
             }
-            if (e2 > s)
+            if (cells < 5 && e2 > s)
                 filled++;
             while (s < e2) {
                 if (*s != '-' && *s != ':')

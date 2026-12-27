@@ -916,12 +916,25 @@ static void hold(const char *path, int on)
 #endif
 }
 
+static void incomplete_save_test(void)
+{
+    assert(!make_dir("modsaves/campaign/camp/slot4.mod"));
+    put("modsaves/campaign/camp/slot4.mod/keep", "keep");
+    nx.notice[0] = 0;
+    nx_slot_written(4);
+    assert(strstr(nx.notice, "Save incomplete") && strstr(nx.notice, "another slot"));
+    assert(!remove("modsaves/campaign/camp/slot4.mod/keep") && !rmdir("modsaves/campaign/camp/slot4.mod"));
+    nx_slot_written(4);
+    assert(!nx.notice[0] && nx_slot_allowed(4));
+}
+
 static void unreadable_store_test(void)
 {
     static const char path[] = "modsaves/campaign/camp/store.dat";
     static const unsigned char kept[] = {'N', 'X', 'S', '1', 1, 0, 0, 0, 1, 'k', 2};
     int slot = nx.active_slot;
-    for (int held = 1; held >= 0; --held) {
+    for (int pass = 0; pass < 3; ++pass) {
+        int held = pass < 2;
         unsigned char *data;
         size_t len;
         remove(path);
@@ -931,6 +944,8 @@ static void unreadable_store_test(void)
         nx.active_slot = -1;
         nx_store_live(1);
         nx.active_slot = slot;
+        if (!pass)
+            nx_store_new_run(slot);
         nx_store_live(1);
         if (held)
             hold(path, 0);
@@ -1260,11 +1275,18 @@ static void pages_test(nx_ctx *ctx)
     nx.skipped_count = 1;
     press(-1);
     assert(drew("Mods (") && drew("Not loaded (1)") && drew("the lower one wins"));
+    strcpy(nx.set.mods[station].manifest.title, "A campaign with a very long title for the menu");
+    press(-1);
+    assert(drew("...  1.2.3  warning"));
+    strcpy(nx.set.mods[station].manifest.title, "campaign");
     press_and_stay(NOT_LOADED, "Not loaded (1)", "Switch off missing");
     assert(drew("Nested Mod: put it right") && drew("Switch off missing"));
+    assert(!make_dir("mods/nested") && nx_menu_switch("nested", 1));
     size_t on = nx.set.active.enabled_count;
     press(SWITCH_OFF);
+    assert(nx_menu_listed("nested") && !nx_menu_listed("gone"));
     assert(!drew("Switch off missing") && nx.set.active.enabled_count == on - 1 && drew("missing mods are switched off"));
+    assert(nx_menu_switch("nested", 0) && !rmdir("mods/nested"));
     press(BACK);
     nx.skipped_count = 0;
     press(FIRST_MOD + (int)station);
@@ -1287,6 +1309,13 @@ static void pages_test(nx_ctx *ctx)
     assert(drew("data/shared.txt: campaign wins over global") && drew("player.jump_speed: campaign wins") &&
            drew("its mod wins over all others"));
     nx.active_slot = -1;
+    press(BACK);
+    assert(!rename("mods/conflicts.log", "mods/conflicts.tmp"));
+    press(CONFLICTS);
+    assert(drew("Could not read mods/conflicts.log") && drew("Conflicts (3)"));
+    assert(!rename("mods/conflicts.tmp", "mods/conflicts.log"));
+    press(CONFLICTS);
+    assert(drew("data/shared.txt: global wins over campaign"));
     press(BACK);
     press(BACK);
     press(NEXT);
@@ -1380,6 +1409,8 @@ static void pages_test(nx_ctx *ctx)
     type("\b\b");
     press(34);
     assert(drew("The port must be a number"));
+    press(33);
+    type("34744");
     press(BACK);
     assert(!drew("The port") && drew("Host online"));
     press(BACK);
@@ -1397,6 +1428,18 @@ static void pages_test(nx_ctx *ctx)
     press(36);
     press(OTHER_FIELDS);
     assert(!nx.notice[0] && drew("Session key"));
+    assert(drew("27960") && !drew("10.0.0.7"));
+    type("10.0.0.9");
+    press(45);
+    type("12345");
+    press(BACK);
+    press(HOST);
+    press(FORWARDED);
+    assert(drew("10.0.0.7") && drew("34744"));
+    press(BACK);
+    press(BACK);
+    press(JOIN);
+    assert(drew("10.0.0.9") && drew("12345"));
     press(36);
     assert(drew("Check the address"));
     press(OTHER_FIELDS);
@@ -3026,6 +3069,7 @@ int main(int argc, char **argv)
     nx_slot_written(3);
     assert(nx_slot_allowed(3));
     older_saves();
+    incomplete_save_test();
     unreadable_store_test();
     unsigned char sides[24] = "\x89PNG\r\n\x1a\n";
     sides[18] = sides[22] = 32;

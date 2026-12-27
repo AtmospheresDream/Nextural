@@ -106,7 +106,9 @@ check_backup() {
 }
 
 is_our_bottomless() {
-    local ours
+    local ours logs
+    logs=$(find "$mods/bottomless" -name log.txt -printf '%y %P\n') || return 1
+    [[ -z $logs || $logs == 'f log.txt' ]] || return 1
     for ours in "$root/examples/bottomless" "$root"/tools/old/bottomless-*; do
         ! diff -r -x log.txt -- "$ours" "$mods/bottomless" > /dev/null 2>&1 || return 0
     done
@@ -162,23 +164,31 @@ case $action in
     install)
         [[ $root/ != "$game"/* ]] || die "This download was unpacked into the game's folder, where a mod could replace its programs. Unpack the archive again somewhere else and run it there."
         [[ $root/ != "$(realpath /tmp)"/* ]] || die "This download was unpacked into /tmp, where the game may change files, so a mod could replace its programs. Unpack the archive again somewhere else, for example in your home folder, and run it there."
+        supported=1
         if ! known_build; then
             (( force )) || die 'Unsupported Zortch.exe SHA-256; the game will run vanilla. Use --force to install anyway.'
+            supported=0
             printf 'Warning: unsupported Zortch.exe SHA-256; the game will run vanilla.\n' >&2
         fi
         [[ -f $dll ]] || die "Loader DLL not found: $dll. Build it first, see docs/building.md, or name it with --dll."
         [[ -f $starter ]] || die "Starter DLL not found: $starter. Build it first, see docs/building.md."
         is_nextural "$dll" || die "Not a Nextural DLL: $dll"
         is_nextural "$starter" || die "Not a Nextural DLL: $starter"
+        hash=$(sha256sum < "$dll") || die "Cannot hash $dll"
+        current="$name ${hash%% *}"
+        if [[ $name != source ]] && ! printf '%s\n' "$current" | cmp -s - "$root/nextural/current.txt"; then
+            die 'nextural.dll does not match nextural/current.txt. Unpack the download again in a new folder.'
+        fi
         check_backup
         [[ -f $active || -f $backup ]] || die 'Original Steam wrapper is missing'
         need_writable
         [[ -d $mods || ( ! -e $mods && ! -L $mods ) ]] || die "Not a directory: $mods"
 
         [[ ! -L $own && ( -d $own || ! -e $own ) ]] || die "Not a directory: $own"
+        [[ ! -d $own || -w $own ]] || die "The folder $own is read-only for you. Allow writing there, then run this again."
         mkdir -p -- "$own/$name"
         put "$own/$name/nextural.dll" < "$dll"
-        printf '%s %s\n' "$name" "$(sha256sum < "$dll" | cut -d ' ' -f 1)" | put "$own/current.txt"
+        printf '%s\n' "$current" | put "$own/current.txt"
         [[ -f $backup ]] || put "$backup" < "$active"
         put "$active" < "$starter"
         mkdir -p -- "$mods"
@@ -209,7 +219,11 @@ case $action in
         rm -rf -- "$own/for-foehn"
         remove_versions
         printf 'Nextural installed in %s\n' "$game"
-        printf 'Mods go into %s. Start the game as usual and look for MODS in the main menu.\n' "$mods"
+        if (( supported )); then
+            printf 'Mods go into %s. Start the game as usual and look for MODS in the main menu.\n' "$mods"
+        else
+            printf 'This version of Zortch runs without mods. There is no MODS button.\n'
+        fi
         ;;
     uninstall)
         check_backup

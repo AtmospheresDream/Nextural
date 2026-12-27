@@ -6,7 +6,9 @@ usage: stuntman GAME_FOLDER MAP_OR_MOD OUTPUT_FOLDER LIST...
   MAP_OR_MOD  a built map (the folder with map.zone), the name of a map of the game, or a mod (the folder with mod.txt)
   LIST        lists of keys, played one after the other; see README.md, "The test player"
               - reads the names of lists from the standard input, so that the game stays open
-  MAP=name    the map of the mod to start in; the first one without it
+  MAP=name    the map to start in: of the mod, of the game (e1m1) or of another mod
+              (practice__yard); the first one of the mod without it
+  WITH="folder folder"  more mods to switch on, for example one that this mod requires
   SPEED=4     how many times faster the clock of the game runs; 1 for a mod
   SIZE=1280x960    size of the pictures
   LOADER, WRAPPER  the loader and the original wsteam.dll, for a mod
@@ -33,6 +35,7 @@ COPY=$(dirname "$GAME")/stunt${DISPLAY#:}
 finish() {
 	close_stage
 	[ -z "${ID:-}" ] || cp "$COPY/mods/$ID/log.txt" "$COPY/mods/loader.log" "$OUT/" 2>/dev/null
+	for mod in ${WITH:-}; do cp "$COPY/mods/$(basename "$mod")/log.txt" "$OUT/log-$(basename "$mod").txt" 2>/dev/null; done
 	[ -f "$COPY/.playthrough" ] && rm -rf "$COPY"
 }
 trap finish EXIT
@@ -46,7 +49,11 @@ if [ -f "$WHAT/mod.txt" ]; then
 	touch "$COPY/online/told"
 	cp -rL "$WHAT" "$COPY/mods/$ID" || exit 2
 	printf 'format = 1\nenabled = %s\n' "$ID" > "$COPY/mods/active.txt"
-	GO=${ID}__$MAP
+	for mod in ${WITH:-}; do
+		cp -rL "$mod" "$COPY/mods/" && echo "enabled = $(basename "$mod")" >> "$COPY/mods/active.txt" || exit 2
+	done
+	GO=$MAP
+	sed -n 's/^maps *= *//p' "$WHAT/mod.txt" | tr -s ' \r' '\n' | grep -qxF -- "$MAP" && GO=${ID}__$MAP
 elif [ -f "$WHAT/map.zone" ]; then
 	cp -rL "$WHAT" "$COPY/custom/map_stunt" || exit 2
 	GO=stunt

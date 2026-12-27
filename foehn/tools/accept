@@ -15,7 +15,7 @@ for side in host join; do
 	mkdir -p "$RIG/run/rigs/$side"/{locks,pfx/dosdevices}
 	cp "$HERE/build/foehn" "$RIG/run/rigs/$side/pfx/Zortch.exe"
 done
-export Z=$RIG PFX=$RIG/run/rigs/host/pfx NXG=$RIG/run/rigs/host/nxgame LOCKS=$RIG/run/rigs/host/locks DISP=${FOEHN_DISPLAY:-:78}
-export PFX2=$RIG/run/rigs/join/pfx NXG2=$RIG/run/rigs/join/nxgame DISP2=${JOIN_DISPLAY:-:79}
+export Z=$RIG PFX=$RIG/run/rigs/host/pfx NXG=$RIG/run/rigs/host/nxgame LOCKS=$RIG/run/rigs/host/locks DISP=${FOEHN_DISPLAY:-}
+export PFX2=$RIG/run/rigs/join/pfx NXG2=$RIG/run/rigs/join/nxgame DISP2=${JOIN_DISPLAY:-}
 export ACCEPT_HOLD=1 SMOKE_CPUS=${SMOKE_CPUS:-0-$(($(nproc) - 1))}
 exec "$HERE/../tools/accept" "$@"

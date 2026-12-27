@@ -286,6 +286,12 @@ static void metadata(void)
     assert(nx_save_metadata_difference(text,n,&mod,1,diff,sizeof diff) && !diff[0]);
     assert(nx_save_metadata_difference(text,n,now,2,diff,8) && !strcmp(diff,"needs a"));
     assert(!nx_save_metadata_difference("bad",3,now,2,diff,sizeof diff) && !diff[0]);
+    const char *first_mod=strstr(text,"mod = alpha");
+    assert(first_mod);
+    size_t header=(size_t)(first_mod-text);
+    assert(nx_save_metadata_check(text,header,hash,0)==NX_SIDECAR_MATCH);
+    assert(nx_save_metadata_check(text,header,other,0)==NX_SIDECAR_REFUSE);
+    assert(!nx_save_metadata_difference(text,header,now,2,diff,sizeof diff) && !diff[0]);
     text[n-2]=0;
     assert(nx_save_metadata_check(text,n,hash,0)==NX_SIDECAR_REFUSE);
     m.context=(nx_save_context){0};

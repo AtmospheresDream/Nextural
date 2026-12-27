@@ -46,12 +46,12 @@ void nx_store_live(int load)
             snprintf(loaded_context[i], sizeof loaded_context[i], "%s", c);
             nx_luau_store_clear(nx.host, i);
             store_blocked[i] = 0;
-            if (!fresh && !nx_file_read(path, NX_SNAPSHOT_BLOCK_MAX, &data, &len)) {
+            if (!nx_file_read(path, NX_SNAPSHOT_BLOCK_MAX, &data, &len)) {
                 store_blocked[i] = !nx_file_missing(path);
                 if (store_blocked[i])
                     nx_log("%s: store.dat is there but cannot be read, saving disabled to keep it", m->folder);
-            } else if (!fresh &&
-                       (!nx_store_validate(data, len) || !nx_luau_store_import(nx.host, i, data, len))) {
+            } else if (!nx_store_validate(data, len) ||
+                       (!fresh && !nx_luau_store_import(nx.host, i, data, len))) {
                 nx_luau_store_clear(nx.host, i);
                 store_blocked[i] = !nx_store_quarantine(&nx_file_io, m->folder, c);
                 nx_log(store_blocked[i] ? "%s: invalid store kept in place, saving disabled"
@@ -172,6 +172,8 @@ int nx_slot_allowed(int slot)
 
 void nx_slot_written(int slot)
 {
+    static const char incomplete[] = "Save incomplete. Could not save mod data. Try another slot.";
+    int saved = 0;
     nx_store_block blocks[NX_MODS_DISCOVERY_MAX];
     nx_save_mod mods[NX_MODS_DISCOVERY_MAX];
     char versions[NX_MODS_DISCOVERY_MAX][24], path[241];
@@ -194,12 +196,18 @@ void nx_slot_written(int slot)
     }
     meta.mod_count = running(mods, versions);
     snapshot = malloc(cap);
-    if (!snapshot || !nx_snapshot_encode(blocks, count, snapshot, cap, &used) ||
-        !nx_save_publish(&nx_file_io, &meta, slot, snapshot, used))
-        nx_notice("Could not publish slot metadata");
-    else
-        nx_event(NX_EV_SAVE, NULL, slot, 0);
+    saved = snapshot && nx_snapshot_encode(blocks, count, snapshot, cap, &used) &&
+            nx_save_publish(&nx_file_io, &meta, slot, snapshot, used);
 done:
+    if (saved) {
+        if (!strcmp(nx.notice, incomplete))
+            nx.notice[0] = 0;
+        nx_event(NX_EV_SAVE, NULL, slot, 0);
+    } else {
+        nx_notice(incomplete);
+        if (nx.api.ui_message)
+            nx.api.ui_message(nx.api.ctx, incomplete, sizeof incomplete - 1);
+    }
     for (size_t i = 0; i < count; ++i)
         free((void *)blocks[i].body.data);
     free(snapshot);

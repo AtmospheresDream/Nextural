@@ -11,6 +11,7 @@ $(SDK_CHECKER): tests/sdk/check_mod.c mk/sdk.mk $$(SDK_LANE_SRC) $$(SDK_HEADERS)
 		-o $@ $< $(SDK_LANE_SRC) $(NXLUAU_NATIVE_OBJ) $(SDK_LUAU_LIB) $(RUST_NATIVE_LDLIBS) -lstdc++
 
 .PHONY: test-sdk
+test-sdk: DEEP_DIR := scripts/2/3/4/5/6/7/8/9/10/11/12/13/14/15/16
 test-sdk: $(SDK_CHECKER)
 	$(SDK_CHECKER) examples/ember_station examples/horde_coop examples/hello_world examples/bottomless examples/heavy_shotgun
 	@mkdir -p $(BUILD)/sdk/no_such_key/gamedata
@@ -24,6 +25,15 @@ test-sdk: $(SDK_CHECKER)
 	grep -q "a.luau: Luau source or compile error:1: .*'?'" $(BUILD)/sdk/control.log
 	grep -q 'scripts/?.31m??m?b.luau: ' $(BUILD)/sdk/control.log
 	test `LC_ALL=C tr -d '\n -~' < $(BUILD)/sdk/control.log | wc -c` = 0
+	@rm -rf $(BUILD)/sdk/deep_script; mkdir -p $(BUILD)/sdk/deep_script/$(DEEP_DIR)
+	@printf 'format = 1\nid = deep_script\ntitle = T\nversion = 1.0.0\nscript = $(DEEP_DIR)/main.luau\n' > $(BUILD)/sdk/deep_script/mod.txt
+	@printf 'return 1\n' > $(BUILD)/sdk/deep_script/$(DEEP_DIR)/main.luau
+	$(SDK_CHECKER) $(BUILD)/sdk/deep_script
+	@printf 'local =\n' > $(BUILD)/sdk/deep_script/$(DEEP_DIR)/main.luau
+	@mkdir $(BUILD)/sdk/deep_script/$(DEEP_DIR)/17
+	! $(SDK_CHECKER) $(BUILD)/sdk/deep_script > $(BUILD)/sdk/deep_script.log 2>&1
+	grep -q '16/main.luau: Luau source or compile error' $(BUILD)/sdk/deep_script.log
+	grep -q '16/17: cannot inspect file tree' $(BUILD)/sdk/deep_script.log
 	@mkdir -p $(BUILD)/sdk/wrong_bones/assets/data
 	@printf 'format = 1\nid = wrong_bones\ntitle = T\nversion = 1.0.0\n' > $(BUILD)/sdk/wrong_bones/mod.txt
 	@sh tests/sdk/wrong_bones.sh $(BUILD)/sdk/wrong_bones/assets/data/thing
@@ -53,6 +63,10 @@ test-sdk: $(SDK_CHECKER)
 	grep -q 'map a shows another sky, sky/dusk/sky_up.png is missing' $(BUILD)/sdk/half_a_map.log
 	grep -q 'map b cannot be played yet, maps/map_b holds no map' $(BUILD)/sdk/half_a_map.log
 	grep -q 'the game has to have these pictures, music and skies: brick$$' $(BUILD)/sdk/half_a_map.log
+	@{ echo '<surf>'; seq -f '<mesh skin="wall_%04g"/>' 420; echo '</surf>'; } > $(BUILD)/sdk/half_a_map/maps/map_a/map.surf
+	! $(SDK_CHECKER) $(BUILD)/sdk/half_a_map > $(BUILD)/sdk/many_skins.log 2>&1
+	@seq -f 'wall_%04g' 420 > $(BUILD)/sdk/skins.txt
+	grep -o 'wall_[0-9]*' $(BUILD)/sdk/many_skins.log | diff -u $(BUILD)/sdk/skins.txt -
 
 TEST_TARGETS += test-sdk
 

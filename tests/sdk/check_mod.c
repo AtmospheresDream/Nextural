@@ -220,6 +220,14 @@ static int has_file(void *ctx, const char *path)
     return nx_vfs_resolve(files->index, path, strlen(path), -1) ? 1 : strncmp(path, "data", 4) ? 0 : -1;
 }
 
+static void print_names(map_files *files)
+{
+    if (*files->names)
+        say(stdout, "%s: not in the mod, so the game has to have these pictures, music and skies:%s",
+            files->diag->path, files->names);
+    files->names[0] = 0;
+}
+
 static void map_fault(void *ctx, nx_mod_map_state state, const char *text)
 {
     map_files *files = ctx;
@@ -232,6 +240,10 @@ static void map_fault(void *ctx, nx_mod_map_state state, const char *text)
         for (const char *at = files->names; (at = strstr(at, text)) != NULL; at += len)
             if (at[-1] == ' ' && (!at[len] || at[len] == ' '))
                 return;
+        if (used + len + 2 > sizeof files->names) {
+            print_names(files);
+            used = 0;
+        }
         snprintf(files->names + used, sizeof files->names - used, " %s", text);
     }
 }
@@ -286,9 +298,7 @@ static void check_files(nx_vfs_root *root, const nx_mod_manifest *mod, diagnosti
             for (size_t i = 0; i < mod->map_count; ++i)
                 if (!entrance(mod, mod->maps[i].id))
                     check_map(root, &mod->maps[i], mod->id, &files);
-            if (*files.names)
-                say(stdout, "%s: not in the mod, so the game has to have these pictures, music and skies:%s",
-                       diag->path, files.names);
+            print_names(&files);
         }
     }
     if (err)
@@ -356,7 +366,7 @@ static void compile_folder(sources *at)
     size_t size = strlen(at->path) + strlen(at->rel) + 2;
     char *folder = malloc(size);
     int listed = 0;
-    if (folder && at->depth < NX_VFS_DEPTH_MAX) {
+    if (folder && at->depth <= NX_VFS_DEPTH_MAX) {
         snprintf(folder, size, "%s%s%s", at->path, at->rel[0] ? "/" : "", at->rel);
         ++at->depth;
         listed = !nx_mod_list_folders(folder, compile_entry, at);

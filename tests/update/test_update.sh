@@ -9,7 +9,8 @@ foehn=$(realpath "$2") key=$all/key.pem
 openssl genpkey -algorithm ed25519 -out "$key"
 public=$(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | od -An -v -tx1 | sed 's/ \(..\)/0x\1,/g' | tr -d '\n')
 printf '#define NX_GET_%s\n' 'HOST "127.0.0.1"' 'PORT 1' 'SECURE 0' 'SERIAL_MIN 0' 'KEY_COUNT 1' "KEYS {{$public}}" > "$all/nx_get_test.h"
-make -s -C "$root" GET_TEST="$all/nx_get_test.h" build/get-test/nextural-update > "$all/make.log" 2>&1 || { cat -- "$all/make.log"; exit 1; }
+given=1.1.0
+make -s -C "$root" NX_VERSION="-DNX_VERSION='\"$given\"'" GET_TEST="$all/nx_get_test.h" build/get-test/nextural-update > "$all/make.log" 2>&1 || { cat -- "$all/make.log"; exit 1; }
 export HOME=$all/home XDG_DATA_HOME= XDG_CONFIG_HOME= XDG_CACHE_HOME= XDG_STATE_HOME= PULSE_SERVER=none LC_ALL=C
 unset FOEHN_FENCE FOEHN_UPDATES
 versions=$HOME/.local/share/nextural/versions
@@ -94,7 +95,7 @@ mkdir -p "$HOME" "$game" "$all/aside" "$all/download/bin" "$all/download/tools"
 openssl genpkey -algorithm ed25519 -out "$other"
 cp -- "$root/foehn/tools/play" "$all/download/tools/"
 cp -- "$root/build/get-test/nextural-update" "$all/download/bin/nextural-update"
-named 1.1.0 > "$all/download/bin/foehn"
+named "$given" > "$all/download/bin/foehn"
 chmod 755 "$all"/download/*/*
 for_foehn=(-O1 -Wall -Wextra -msse -fno-builtin -fno-omit-frame-pointer -nostdlib)
 i686-w64-mingw32-gcc "${for_foehn[@]}" -Wl,--image-base,0x400000,--disable-dynamicbase,-e,_start -o "$game/Zortch.exe" "$root/tests/update/takeover.c" -lkernel32

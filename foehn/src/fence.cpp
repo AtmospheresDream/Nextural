@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <linux/netlink.h>
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,7 +30,9 @@ static int ruleset;
 static uint64_t guarded = EVERYTHING;
 static char closed[][PATH_MAX] = {
 	"/home", "/home", "/root", "/mnt", "/media", "/srv", "/run/user", "/run/media", "/sysroot",
-	"/proc/interrupts", "/proc/softirqs", "/proc/stat", "/sys/kernel/irq",
+	"/proc/interrupts", "/proc/softirqs", "/proc/stat", "/proc/schedstat", "/proc/sched_debug", "/proc/timer_list",
+	"/proc/loadavg", "/proc/pressure", "/proc/vmstat", "/proc/diskstats", "/proc/uptime", "/proc/locks",
+	"/sys/kernel/irq", "/sys/kernel/debug", "/sys/fs/cgroup",
 };
 static char *const home = closed[0];
 
@@ -62,7 +65,7 @@ static void refuse_what_nobody_needs(Calls &c)
 		SYS_utime, SYS_utimes, SYS_futimesat, SYS_utimensat, SYS_utimensat_time64,
 		SYS_setxattr, SYS_lsetxattr, SYS_fsetxattr, SYS_removexattr, SYS_lremovexattr, SYS_fremovexattr,
 		SYS_getxattr, SYS_lgetxattr, SYS_fgetxattr, SYS_listxattr, SYS_llistxattr, SYS_flistxattr,
-		SYS_ptrace, SYS_process_vm_readv, SYS_process_vm_writev, SYS_process_madvise, SYS_pidfd_getfd, SYS_kcmp,
+		SYS_ptrace, SYS_process_vm_readv, SYS_process_vm_writev, SYS_process_madvise, SYS_pidfd_getfd, SYS_kcmp, SYS_perf_event_open,
 		SYS_add_key, SYS_request_key, SYS_keyctl, SYS_mq_open, SYS_mq_unlink,
 		SYS_inotify_add_watch, SYS_fanotify_mark, SYS_io_uring_setup, SYS_open_by_handle_at,
 		SYS_unshare, SYS_setns, SYS_chroot, SYS_pivot_root, SYS_mount, SYS_umount, SYS_umount2,
@@ -71,7 +74,7 @@ static void refuse_what_nobody_needs(Calls &c)
 	static const unsigned shared_memory[] = {
 		SYS_ipc, SYS_semget, SYS_semctl, SYS_shmget, SYS_shmctl, SYS_shmat, SYS_msgget, SYS_msgsnd, SYS_msgrcv, SYS_msgctl, SYS_semtimedop_time64,
 	};
-	static const unsigned clocks[] = {SYS_clock_gettime, SYS_clock_gettime64};
+	static const unsigned clocks[] = {SYS_clock_gettime, SYS_clock_gettime64, SYS_clock_nanosleep, SYS_clock_nanosleep_time64, SYS_timer_create};
 	static const unsigned CLOCK_OF_PROGRAM = 1u << 31;
 	c.on(Calls::FIRST_UNKNOWN, c.MISSING, BPF_JGE);
 	c.on(CLONE3, c.MISSING);
@@ -94,11 +97,13 @@ static void refuse_calls()
 {
 	enum { OLD_SOCKET = 1, OLD_LISTEN = 4, OLD_PAIR = 8 };
 	static const unsigned signals[] = {SYS_kill, SYS_tgkill, SYS_rt_sigqueueinfo, SYS_rt_tgsigqueueinfo};
-	static const uint8_t families[] = {AF_UNIX, AF_INET, AF_INET6, AF_NETLINK};
+	static const uint8_t families[] = {AF_UNIX, AF_INET, AF_INET6};
 	Calls c(AUDIT_ARCH_I386, Calls::MISSING);
 	c.on_argument(SYS_ioctl, 1, BPF_JEQ, ASK_MEMORY_MAP, c.YES);
 	refuse_what_nobody_needs(c);
 	c.on(SYS_execve, c.NO);
+	c.on_arguments(SYS_socket, 0, AF_NETLINK, 2, BPF_JEQ, NETLINK_ROUTE, c.YES);
+	c.on_arguments(SYS_socket, 0, AF_NETLINK, 2, BPF_JEQ, NETLINK_KOBJECT_UEVENT, c.YES);
 	c.on_socket(SYS_socket, families, sizeof families);
 	c.on_socket(SYS_socketpair, families, 1);
 	c.on_argument(SYS_socketcall, 0, BPF_JEQ, OLD_SOCKET, c.NO);
@@ -119,11 +124,9 @@ static void refuse_calls()
 
 static bool add_rule(int kind, const void *rule) { return !syscall(ADD_RULE, ruleset, kind, rule, 0); }
 
-static void allow(const char *path, uint64_t rights, int how = 0)
+static void allow_fd(int fd, const char *path, uint64_t rights)
 {
 	struct stat st;
-	int fd = open(path, O_PATH | O_CLOEXEC | how);
-	if (fd < 0) return;
 	const bool folder = !fstat(fd, &st) && S_ISDIR(st.st_mode);
 	if (folder && !(rights & READ_FOLDER)) rights = 0;
 	rights &= folder ? guarded : guarded & FOR_FILES;
@@ -132,6 +135,13 @@ static void allow(const char *path, uint64_t rights, int how = 0)
 		int fd;
 	} rule = {rights, fd};
 	if (rights && !add_rule(1, &rule)) note("fence", "no rule for %s", path);
+}
+
+static void allow(const char *path, uint64_t rights, int how = 0)
+{
+	int fd = open(path, O_PATH | O_CLOEXEC | how);
+	if (fd < 0) return;
+	allow_fd(fd, path, rights);
 	close(fd);
 }
 
@@ -140,24 +150,41 @@ static void allow_around_closed(const char *folder, uint64_t rights)
 	size_t n = strlen(folder);
 	bool split = false;
 	if (n == 1) return;
+	if (!strncmp(folder, "/proc/", 6) && (isdigit(folder[6]) || !strcmp(folder + 6, "self"))) return;
 	for (const char *c : closed) {
 		size_t m = strlen(c);
 		if (!strncmp(folder, c, m) && (!folder[m] || folder[m] == '/')) return;
 		split |= !strncmp(c, folder, n) && c[n] == '/';
 	}
 	if (!split) return allow(folder, rights, O_NOFOLLOW);
+	const bool proc = !strcmp(folder, "/proc");
 	DIR *d = opendir(n ? folder : "/");
 	while (struct dirent *e = d ? readdir(d) : nullptr) {
 		char path[PATH_MAX];
-		if (e->d_type == DT_LNK || !strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || (!strcmp(folder, "/proc") && isdigit(*e->d_name))) continue;
+		if (e->d_type == DT_LNK || !strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || (proc && isdigit(*e->d_name))) continue;
 		if ((size_t)snprintf(path, sizeof path, "%s/%s", folder, e->d_name) < sizeof path) allow_around_closed(path, rights);
 	}
 	if (d) closedir(d);
 }
 
+static void keep_process_entry(DIR *d, const char *name, uint64_t rights)
+{
+	int fd = openat(dirfd(d), name, O_PATH | O_CLOEXEC | O_NOFOLLOW);
+	if (fd >= 0) allow_fd(fd, name, rights);
+}
+
 static void allow_own_process()
 {
-	if (open("/proc/self", O_PATH | O_CLOEXEC) >= 0) allow("/proc/self", READ);
+	DIR *d = opendir("/proc/self");
+	if (!d) return;
+	while (struct dirent *e = readdir(d)) {
+		if (e->d_type == DT_LNK || *e->d_name == '.' || !strcmp(e->d_name, "net")) continue;
+		keep_process_entry(d, e->d_name, !strcmp(e->d_name, "task") ? READ_FOLDER : READ);
+	}
+	char children[40];
+	snprintf(children, sizeof children, "task/%d/children", getpid());
+	keep_process_entry(d, children, READ_FILE);
+	closedir(d);
 }
 
 static void allow_in(const char *folder, const char *name, uint64_t rights)

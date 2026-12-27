@@ -14,7 +14,7 @@ static nx_update_notes disk;
 static nx_get_build own, beta, foehn, put, handed, from;
 static int loader_first, stale;
 static nx_get_local mods[4];
-static int opens, open_there, open_used;
+static int opens, open_there, open_used, open_answer;
 static time_t shift;
 static nx_update_how how = NX_UPDATE_MENU;
 
@@ -39,6 +39,8 @@ int nx_fetch_start(uint32_t kind, const uint8_t sha256[32], uint32_t limit)
         ++opens;
     else
         ++archives[sha256[0]];
+    if (kind == NX_FETCH_OPEN && open_answer)
+        return open_answer;
     if (answer || (broken && sha256 && sha256[0] == broken))
         return answer ? answer : gone;
     size = kind == NX_FETCH_ARCHIVE ? limit : LIST_BYTES;
@@ -79,7 +81,7 @@ nx_get_error nx_get_list_read(nx_get_list *out, const char *game, const void *da
         out->beta = (nx_get_nextural){beta, {OWN_BYTES, {BETA_LOADER}}, {OWN_BYTES, {BETA_FOEHN}}, "Beta."};
     out->sites = open_there;
     out->own = open_there ? 3 : 4;
-    out->count = 4;
+    out->count = out->own;
     out->stale = stale;
     for (size_t i = 0; i < 4; ++i) {
         nx_get_mod *m = &out->mods[i];
@@ -102,6 +104,7 @@ nx_get_error nx_get_open_read(nx_get_list *out, const char *game, const void *ow
 {
     assert(game && owner && owner_len == LIST_BYTES && data && len == LIST_BYTES && keys && key_count == 1 && now);
     assert(nextural.major == 1 && out->own == 3);
+    out->count = 4;
     out->mods[3].open = 1;
     return NX_GET_OK;
 }
@@ -300,6 +303,13 @@ static void with_betas(void)
     nx_update_pass(q.version);
     v = next_start(60, NX_UPDATE_ASK);
     assert(v.state == NX_UPDATE_OUT && v.passed && !nx_update_asks(&q));
+    answer = NX_FETCH_OFFLINE;
+    nx_update_yes(beta);
+    rested();
+    answer = 0;
+    v = next_start(60, NX_UPDATE_ASK);
+    assert(!v.passed && nx_update_asks(&q) && same(q.version, beta));
+    nx_update_pass(q.version);
     mods[1].state = NX_GET_UPDATE;
     v = next_start(60, NX_UPDATE_ASK);
     assert(nx_update_asks(&q) && !nx_job_any(q.version) && q.mods == 1);
@@ -322,6 +332,7 @@ static void with_betas(void)
     v = rested();
     assert(v.state == NX_UPDATE_READY && same(put, beta) && same(handed, beta) && !loader_first);
     assert(archives[BETA_LOADER] == 2 && archives[BETA_FOEHN] == 3 && !archives[LOADER] && !nx_job_any(from));
+    assert(nx_job_look().done == 2 * OWN_BYTES && nx_job_look().total == 2 * OWN_BYTES);
     puts("get: betas pass");
 }
 
@@ -398,11 +409,24 @@ int main(int argc, char **argv)
     assert(lists == 2);
     v = next_start(-90000, NX_UPDATE_ASK);
     assert(lists == 3);
+    disk.asked = INT64_MIN;
+    next_start(0, NX_UPDATE_ASK);
+    assert(lists == 4 && disk.asked > 0);
     stale = 1;
     v = next_start(7200, NX_UPDATE_ASK);
-    assert(lists == 4 && v.state == NX_UPDATE_FAILED && v.error == NX_GET_STALE && !nx_update_asks(&q));
+    assert(lists == 5 && v.state == NX_UPDATE_FAILED && v.error == NX_GET_STALE && !nx_update_asks(&q));
     stale = 0;
-    v = next_start(7200, NX_UPDATE_ASK);
+    answer = NX_FETCH_STATUS;
+    next_start(7200, NX_UPDATE_ASK);
+    next_start(1200, NX_UPDATE_ASK);
+    assert(lists == 6);
+    answer = NX_FETCH_OFFLINE;
+    next_start(7200, NX_UPDATE_ASK);
+    next_start(200, NX_UPDATE_ASK);
+    assert(lists == 7);
+    answer = 0;
+    v = next_start(200, NX_UPDATE_ASK);
+    assert(lists == 8 && nx_update_asks(&q));
     assert(nx_update_choose(NX_UPDATE_NO, 1) && !nx_update_asks(&q));
     assert(nx_update_choose(NX_UPDATE_ASK, 1) && nx_update_asks(&q));
 
@@ -468,6 +492,24 @@ int main(int argc, char **argv)
     nx_update_yes(own);
     rested();
     assert(!archives_loaded() && !installs);
+    open_answer = NX_FETCH_UNSAFE;
+    nx_update_now();
+    v = rested();
+    assert(nx_job_look().others == NX_JOB_OTHERS_FAILED);
+    assert(v.state == NX_UPDATE_RESTING && v.others_fetch == NX_FETCH_UNSAFE && !v.asks && !v.fetch && !v.error);
+    mods[1].state = NX_GET_UPDATE;
+    nx_update_now();
+    v = rested();
+    assert(v.state == NX_UPDATE_OUT && v.others_fetch && v.mods == 1 && !strcmp(v.names, "Mod 1"));
+    nx_update_yes(v.version);
+    v = rested();
+    assert(v.state == NX_UPDATE_READY && v.others_fetch && installs == 1 && !archives[MOD + 3]);
+    mods[1].state = NX_GET_SAME;
+    open_answer = 0;
+    nx_update_now();
+    v = rested();
+    assert(!v.others_fetch && v.asks == 1);
+    forget();
     open_there = 0;
     v = next_start(7200, NX_UPDATE_ITSELF);
     assert(installs == 1 && archives_loaded() == 1);

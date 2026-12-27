@@ -249,6 +249,9 @@ pub(super) fn version_of<'a>(input: &'a [u8], id: &str) -> Option<&'a str> {
 
 pub(super) fn difference(input: &[u8], now: &BTreeMap<&str, &str>) -> Option<String> {
     let saved = recorded(input)?.mods;
+    if saved.is_empty() {
+        return None;
+    }
     let on = saved.iter().filter(|(id, v)| now.get(*id) != Some(*v));
     let off = now.keys().filter(|id| !saved.contains_key(*id));
     let mut text = String::new();

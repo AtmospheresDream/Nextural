@@ -93,7 +93,7 @@ A machine without a free processor can make this case fail, because the answers 
 
 The smoke tools must take their lock folder from `LOCKS`. If `tools/smoke/lib.sh` replaces it, one launch would wait for the other, so the cases report BLOCKED. On a loaded machine `tools/smoke/run` must also wait for the game process instead of sleeping three seconds, because two cold Wine starts often take longer.
 
-The game pins itself to CPUs 0 and 1, whatever nx-deploy asked for. The suites move each game back into SMOKE_CPUS, with one CPU for each main thread and the rest for the other threads. Every case that hosts uses UDP port 28000 plus the number of `DISP`, because loopback ports are shared by all rigs. Clicks are held for 0.4 seconds, here and in the single host case, because a game on a busy machine draws few frames and misses a short one, and key repeat is off so that a late key release cannot type a character twice.
+The game pins itself to CPUs 0 and 1, whatever nx-deploy asked for. The suites move each game back into SMOKE_CPUS, with one CPU for each main thread and the rest for the other threads. Every case that hosts uses the UDP port `ACCEPT_PORT`. Without it, `foehn/tools/slot.sh` takes a free port and free displays, because all rigs share them. Clicks are held for 0.4 seconds, here and in the single host case, because a game on a busy machine draws few frames and misses a short one, and key repeat is off so that a late key release cannot type a character twice.
 
 The host's key travels from **Copy join code** through the host display's clipboard, which `clip.c` reads, into the signals folder. It is not logged. With a text as argument, `clip.c` offers that text on the clipboard for a minute, which `foehn/tools/duo` uses to test **Paste**.
 

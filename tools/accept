@@ -35,8 +35,9 @@ stopped=
 seeded=0
 infra=
 export ACCEPT_SENDER=$run/udpfuzz
-port_of=${DISP:-:77}
-export ACCEPT_PORT=$((28000+${port_of#:}))
+source "$root/foehn/tools/slot.sh"
+take_slot "${ACCEPT_PORT:-}" "${DISP:-}" "${DISP2:-}" 0
+export DISP=:$BASE DISP2=:$SECOND ACCEPT_PORT=$PORT
 export ACCEPT_UDP=${selected[8]:-0}
 export ACCEPT_CAPTURE=${selected[gamedata]:-0}
 export ACCEPT_SLOTXML=$run/slotxml

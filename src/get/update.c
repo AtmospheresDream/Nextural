@@ -8,7 +8,7 @@
 #include <windows.h>
 #endif
 
-enum { HOUR = 3600, RESTS = 400 };
+enum { HOUR = 3600, SOON = 300, RESTS = 400 };
 
 void nx_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
@@ -37,6 +37,10 @@ static void finish(void)
 {
     up.running = 0;
     up.news = *nx_job_told();
+    if (up.news.at == NX_JOB_THE_LIST && up.news.fetch == NX_FETCH_OFFLINE) {
+        up.notes.asked = (int64_t)time(NULL) - HOUR + SOON;
+        save();
+    }
     if (!up.news.whole)
         return;
     up.finished = nx_job_list()->nextural;
@@ -89,7 +93,7 @@ static void due(void)
     nx_job_order order = look_only();
     if (up.notes.choice == NX_UPDATE_NO)
         return;
-    order.kept = now >= before && now - before < HOUR;
+    order.kept = before > now - HOUR && before <= now;
     if (!order.kept) {
         up.notes.asked = now;
         if (!save())
@@ -190,6 +194,8 @@ void nx_update_yes(nx_get_build version)
 {
     up.later = 1;
     up.notes.asked = (int64_t)time(NULL);
+    if (passed(version))
+        up.notes.passed = (nx_get_build){0};
     save();
     run((nx_job_order){.load = 1, .want = version});
 }
@@ -233,7 +239,7 @@ int nx_update_asks(nx_update_view *q)
     const nx_get_nextural *o;
     *q = nx_update_look();
     if (!up.there || up.later || up.running || up.waits || !up.told || nx_job_any(up.ready) ||
-        up.notes.choice == NX_UPDATE_NO)
+        up.notes.choice == NX_UPDATE_NO || up.news.error == NX_GET_STALE)
         return 0;
     o = out();
     if (o && (is_failed(o->version) || passed(o->version))) {
@@ -274,6 +280,7 @@ nx_update_view nx_update_look(void)
         return v;
     }
     v.fetch = up.news.fetch;
+    v.others_fetch = up.news.others_fetch;
     v.error = up.news.error;
     v.at = up.news.at;
     v.mods = nx_job_any(up.ready) || !(o || up.news.out) ? up.news.waiting : up.news.out;
@@ -288,6 +295,7 @@ nx_update_view nx_update_look(void)
               : v.fetch || v.error       ? NX_UPDATE_FAILED
               : o || up.news.out         ? NX_UPDATE_OUT
               : up.news.waiting          ? NX_UPDATE_READY
+              : v.others_fetch           ? NX_UPDATE_RESTING
               : up.told && !up.news.asks ? NX_UPDATE_NEWEST
                                          : NX_UPDATE_RESTING;
     return v;

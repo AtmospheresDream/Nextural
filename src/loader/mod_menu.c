@@ -40,7 +40,7 @@ enum screen {
     ASK,
     UPDATES
 };
-enum field { NO_FIELD, IP, ADVERTISE, PORT, CODE, KEY, NAME, LINK };
+enum field { NO_FIELD, IP, ADVERTISE, PORT, CODE, KEY, NAME, LINK, JOIN_IP, JOIN_PORT };
 static enum screen page;
 static enum field focus;
 static nx_fn orig_frame, orig_text;
@@ -49,6 +49,7 @@ static int skill = 1, reveal, wanted;
 static enum screen came_from;
 static nx_menu_slot slots[256];
 static char ip[16] = "0.0.0.0", public_ip[16], port[6] = "27960", code[65], key[27];
+static char remote_ip[16], remote_port[6] = "27960";
 static int join_parts, suggested = 1 << IP, asking, aside, coming;
 static const char COME_BACK[] = "mods/join.txt";
 static unsigned char *conflicts;
@@ -259,12 +260,16 @@ static void mod_list(void)
     for (size_t i = offset; i < n && i < offset + 8; ++i) {
         nx_mod_record *m = &nx.set.mods[order[i]];
         nx_mod_version v = m->manifest.version;
-        int number = snprintf(s, sizeof s, "%s  %s", nx_menu_enabled(order[i]) ? "[on]" : "[off]",
-                              mod_name(m));
+        const char *state = nx_menu_enabled(order[i]) ? "[on]" : "[off]", *name = mod_name(m);
+        int warning = m->build_warning || (m->slot >= 0 && nx.warnings[m->slot][0]);
+        const char *mark = m->issue.code ? "  error" : warning ? "  warning" : "";
+        char version[20] = "";
         if (m->manifest.title[0])
-            snprintf(s + number, sizeof s - (size_t)number, "  %u.%u.%u", v.major, v.minor, v.patch);
-        if (m->issue.code || m->build_warning || (m->slot >= 0 && nx.warnings[m->slot][0]))
-            snprintf(s + strlen(s), sizeof s - strlen(s), "  %s", m->issue.code ? "error" : "warning");
+            snprintf(version, sizeof version, "  %u.%u.%u", v.major, v.minor, v.patch);
+        size_t room = button_letters(600) - strlen(state) - 2 - strlen(version) - strlen(mark);
+        int cut = strlen(name) > room;
+        snprintf(s, sizeof s, "%s  %.*s%s%s%s", state, (int)room - (cut ? 3 : 0), name,
+                 cut ? "..." : "", version, mark);
         if (button(100 + (unsigned)order[i], 20, 44 + 32 * (int)(i - offset), 600, s)) {
             selected = order[i];
             set_page(DETAIL);
@@ -397,8 +402,10 @@ static void detail(void)
         snprintf(s, sizeof s, "Conflicts (%u)", (unsigned)count);
         if (button(13, 390, 112, 230, s)) {
             free(conflicts);
-            nx_file_read("mods/conflicts.log", 1u << 20, &conflicts, &conflicts_len);
-            set_page(CONFLICTS);
+            if (nx_file_read("mods/conflicts.log", 1u << 20, &conflicts, &conflicts_len) && conflicts_len)
+                set_page(CONFLICTS);
+            else
+                nx_notice("Could not read mods/conflicts.log. Check the file and try again.");
             return;
         }
     }
@@ -688,8 +695,8 @@ static void field(enum field which, unsigned id, int x, int y, int w, char *s, c
     if (focus != which) {
         if (button(id, x, y, w, n ? s : empty)) {
             focus = which;
-            if (which == PORT)
-                suggested |= 1 << PORT;
+            if (which == PORT || which == JOIN_PORT)
+                suggested |= 1 << which;
         }
         return;
     }
@@ -744,7 +751,7 @@ static void suggest_address(void)
 static const char *last_code(void)
 {
     static char parts[65];
-    snprintf(parts, sizeof parts, "ZT-%s:%s-%s", public_ip, port, key);
+    snprintf(parts, sizeof parts, "ZT-%s:%s-%s", remote_ip, remote_port, key);
     return join_parts ? parts : code;
 }
 
@@ -1003,13 +1010,13 @@ static void network(void)
     } else if (page == JOIN) {
         if (button(43, 20, 60, 320, join_parts ? "Use join code" : "Enter address and key")) {
             join_parts = !join_parts;
-            focus = join_parts ? ADVERTISE : CODE;
+            focus = join_parts ? JOIN_IP : CODE;
             nx.notice[0] = 0;
         }
         if (join_parts) {
             label(92, "The host's address, the UDP port and the key");
-            field(ADVERTISE, 44, 20, 110, 252, public_ip, "Host IPv4 address");
-            field(PORT, 45, 286, 110, 110, port, "Port");
+            field(JOIN_IP, 44, 20, 110, 252, remote_ip, "Host IPv4 address");
+            field(JOIN_PORT, 45, 286, 110, 110, remote_port, "Port");
             field(KEY, 46, 20, 154, 480, key, "Session key");
         } else {
             field(CODE, 35, 20, 110, 600, code, "Enter join code");
@@ -1091,12 +1098,16 @@ static void text_input(int ch)
     char *s = focus == IP          ? ip
               : focus == ADVERTISE ? public_ip
               : focus == PORT      ? port
+              : focus == JOIN_IP   ? remote_ip
+              : focus == JOIN_PORT ? remote_port
               : focus == KEY       ? key
               : focus == NAME      ? nx_session_name()
               : focus == LINK      ? link_code
                                    : code;
-    size_t cap = focus == IP || focus == ADVERTISE ? sizeof ip
-                 : focus == PORT                   ? sizeof port
+    int address = focus == IP || focus == ADVERTISE || focus == JOIN_IP;
+    int port_number = focus == PORT || focus == JOIN_PORT;
+    size_t cap = address                           ? sizeof ip
+                 : port_number                     ? sizeof port
                  : focus == KEY                    ? sizeof key
                  : focus == NAME                   ? NX_NET_PEER_NAME_MAX + 1
                  : focus == LINK                   ? sizeof link_code
@@ -1107,7 +1118,7 @@ static void text_input(int ch)
     }
     if (ch >= 32 && ch <= 126 &&
         (focus == CODE || focus == KEY || focus == NAME || focus == LINK || (ch >= '0' && ch <= '9') ||
-         ((focus == IP || focus == ADVERTISE) && ch == '.'))) {
+         (address && ch == '.'))) {
         if (suggested >> focus & 1)
             s[0] = 0;
         size_t n = strlen(s);

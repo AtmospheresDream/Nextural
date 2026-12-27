@@ -32,6 +32,7 @@ void nx_job_install(size_t mod, unsigned flags)
 
 static nx_update_view update_view, asked_view, beta_view;
 static nx_get_build said_yes, said_no;
+static int yes_loads;
 static int update_there, update_nows, update_refused, update_asks, update_backs, again_can, agains;
 int nx_update_there(void) { return update_there; }
 nx_update_view nx_update_look(void) { return update_view; }
@@ -54,7 +55,12 @@ int nx_update_beta(nx_update_view *v)
     return 1;
 }
 void nx_update_now(void) { ++update_nows; }
-void nx_update_yes(nx_get_build version) { said_yes = version; }
+void nx_update_yes(nx_get_build version)
+{
+    said_yes = version;
+    if (yes_loads)
+        update_view.state = NX_UPDATE_LOADING;
+}
 void nx_update_pass(nx_get_build version) { said_no = version; }
 void nx_update_later(void) { update_asks = 0; }
 void nx_update_back(void)
@@ -479,7 +485,7 @@ static void get_test(void)
 }
 
 enum { UPDATES_BUTTON = 56, BY_ITSELF = 67, NOTHING, LOOK_NOW, FIRST_ANSWER = 970, SECOND_ANSWER, THIRD_ANSWER, BETAS_BUTTON,
-       GO_BACK_BUTTON, AGAIN_BUTTON, CLOSE_BUTTON };
+       GO_BACK_BUTTON, AGAIN_BUTTON, CLOSE_BUTTON, OTHER_BETA_BUTTON, NOT_THIS_BUTTON };
 static const nx_get_build next_one = {{1, 1, 11}, 0}, a_beta = {{1, 2, 0}, 10};
 
 static void pop(nx_update_view v)
@@ -531,6 +537,13 @@ static void question_test(void)
     update_view.state = NX_UPDATE_ASKING;
     press_and_stay(FIRST_ANSWER, "Update", "Go on");
     assert(!memcmp(&said_yes, &next_one, sizeof next_one) && drew("Looking for new versions"));
+    skipped_ms += 600;
+    update_view.state = NX_UPDATE_READY;
+    again_can = 1;
+    press(AGAIN_BUTTON);
+    assert(!agains && drew("Start again"));
+    update_view.state = NX_UPDATE_ASKING;
+    again_can = 0;
     update_asks = 0;
     press(CLOSE_BUTTON);
     shows("The update is loading.");
@@ -568,6 +581,9 @@ static void question_test(void)
     update_view.state = NX_UPDATE_NEWEST;
     update_view.fetch = 0;
     shows("There is nothing to load for you now.");
+    update_view = (nx_update_view){.state = NX_UPDATE_RESTING, .others_fetch = NX_FETCH_UNSAFE};
+    shows("Could not check mods by other makers, so look again later.");
+    assert(!drew("nothing to load") && !drew("newest versions"));
     press(CLOSE_BUTTON);
     assert(!drew("nothing to load"));
 
@@ -581,15 +597,19 @@ static void question_test(void)
     pop(v);
     assert(drew("Nextural 1.2.0-beta.10 is out. It is a beta.") && drew("less tested") && drew("the same") &&
            drew("brings back the finished version") && drew("Do you want to update to the beta?") && drew("Get the beta") && drew("Never ask about betas"));
+    memset(&said_no, 0, sizeof said_no);
     press(SECOND_ANSWER);
-    assert(!memcmp(&said_no, &a_beta, sizeof a_beta) && !drew("It is a beta."));
+    assert(!nx_job_any(said_no) && !drew("Do you want to update to the beta?"));
+    pop(v);
+    press(NOT_THIS_BUTTON);
+    assert(!memcmp(&said_no, &a_beta, sizeof a_beta) && !drew("Do you want to update to the beta?"));
     v.finished = 0;
     pop(v);
     assert(!drew("brings back") && drew("run its installer") && drew("Do you want to update to the beta?"));
     update_view.choice = NX_UPDATE_ITSELF;
     update_view.betas = 1;
     press(THIRD_ANSWER);
-    assert(!update_view.betas && update_view.choice == NX_UPDATE_ITSELF && !drew("It is a beta."));
+    assert(!update_view.betas && update_view.choice == NX_UPDATE_ITSELF && !drew("Do you want to update to the beta?"));
     update_refused = 1;
     pop(v);
     press(FIRST_ANSWER);
@@ -611,7 +631,7 @@ static void question_test(void)
 
 static void friend_test(void)
 {
-    enum { UPDATE_BOTH = 59, OTHER_BETA_BUTTON = CLOSE_BUTTON + 1 };
+    enum { UPDATE_BOTH = 59 };
     static const nx_get_build widest = {{65535, 65535, 65535}, 65535};
     const nx_update_view beta = {.state = NX_UPDATE_OUT, .version = a_beta, .finished = 1, .self = 1, .told = 1, .news = "A first try."};
     int nows = update_nows;
@@ -635,6 +655,12 @@ static void friend_test(void)
     skipped_ms += 600;
     press(FIRST_ANSWER);
     assert(!memcmp(&said_yes, &a_beta, sizeof a_beta));
+    update_view = beta;
+    update_view.state = NX_UPDATE_READY;
+    again_can = pretended = 1;
+    shows("Leave the session first.");
+    assert(drew("is ready.") && !drew("Start again"));
+    again_can = pretended = 0;
     press(CLOSE_BUTTON);
 
     press(0);
@@ -688,6 +714,9 @@ static void update_test(void)
         int button;
     } states[] = {
         {{.state = NX_UPDATE_RESTING}, "You have Nextural", "", 1},
+        {{.state = NX_UPDATE_RESTING, .others_fetch = NX_FETCH_UNSAFE}, "Could not check mods by other makers, so look again later.", "", 1},
+        {{.state = NX_UPDATE_OUT, .mods = 1, .others_fetch = NX_FETCH_UNSAFE}, "Could not check mods by other makers", "New versions of mods", 1},
+        {{.state = NX_UPDATE_READY, .mods = 1, .others_fetch = NX_FETCH_UNSAFE}, "look again later.", "use the updated mods.", 0},
         {{.state = NX_UPDATE_ASKING}, "Looking for new versions ...", "", 0},
         {{.state = NX_UPDATE_OUT, .version = {{1, 1, 11}, 0}}, "Nextural 1.1.11 is out.", "is out, see MODS, Updates.", 1},
         {{.state = NX_UPDATE_OUT, .version = {{1, 2, 0}, 10}, .news = "New."}, "1.2.0-beta.10 is out. It is a beta.", "is out, see MODS, Updates.", 1},
@@ -750,6 +779,7 @@ static void update_test(void)
     update_view.state = NX_UPDATE_FAILED;
     update_view.fetch = NX_FETCH_OFFLINE;
     shows("Try again");
+    skipped_ms += 600;
     press(FIRST_ANSWER);
     assert(!memcmp(&said_yes, &next_one, sizeof next_one));
     skipped_ms += 600;
@@ -767,10 +797,24 @@ static void update_test(void)
     press(0);
     press(UPDATES_BUTTON);
     update_view.version = next_one;
+    yes_loads = 1;
     press(LOOK_NOW);
+    yes_loads = 0;
     assert(!memcmp(&said_yes, &next_one, sizeof next_one));
     update_view.state = NX_UPDATE_READY;
     again_can = 1;
+    playing("e1m1");
+    shows("End the level first.");
+    assert(!drew("Start again"));
+    press(BACK);
+    press(BACK);
+    assert(!drew("Start again"));
+    playing("menu1");
+    shows("Start again");
+    press(CLOSE_BUTTON);
+    assert(!drew("Start again"));
+    press(0);
+    press(UPDATES_BUTTON);
     shows("Start again");
     again_can = 0;
     press(BACK);

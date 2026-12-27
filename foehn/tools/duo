@@ -8,9 +8,8 @@ SIDE=$(dirname "$GAME")
 LOADER=${LOADER:-$HERE/../build/win32/loader/wsteam.dll}
 WRAPPER=${WRAPPER:-$GAME/wsteam.dll}
 ACCEPT=${ACCEPT:-$HERE/../tests/accept}
-PORT=27961
 export ALSOFT_DRIVERS=null FOEHN_TRACE=fixes WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml,winepulse.drv,winealsa.drv,wineoss.drv=;winemenubuilder.exe=d"
-HOST_DISPLAY=$DISPLAY JOIN_DISPLAY=${JOIN_DISPLAY:-:79}
+HOST_DISPLAY=$DISPLAY JOIN_DISPLAY=:$SECOND
 WHERE=${2:-$HERE/build/duo}
 JOIN_X= JOIN_W= JOIN_PID=
 

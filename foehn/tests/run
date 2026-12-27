@@ -52,7 +52,7 @@ printf secret > build/box/home/secret.txt
 printf cookie > build/box/home/.config/pulse/cookie
 cp build/fence.exe build/box/game/
 PULSE_SERVER=none HOME=$PWD/build/box/home expect 42 build/foehn build/box/game/fence.exe 9>> build/box/ninth.txt > build/box/told.txt 2>&1 || { cat -v build/box/told.txt; exit 1; }
-tail -n 1 build/box/told.txt
+grep '^fence:' build/box/told.txt
 if command -v script > /dev/null; then
 	PULSE_SERVER=none HOME=$PWD/build/box/home script -qec 'build/foehn build/box/game/fence.exe' /dev/null < /dev/null >> build/box/told.txt || true
 fi
@@ -69,12 +69,41 @@ if grep -q landlock /sys/kernel/security/lsm; then
 	done
 	for d in plain linked; do
 		mkdir -p build/links.d/$d/usr build/links.d/$d/game build/links.d/$d/tmp build/links.d/$d/etc build/links.d/$d/opt build/links.d/$d/run/udev build/links.d/$d/run/host/usr build/links.d/$d/run/host$homes/me build/links.d/$d/run/user build/links.d/$d/run/timeshift/1/backup build/links.d/$d/persist$homes/me build/links.d/$d/btrfs/@home build/links.d/$d/var/tmp build/links.d/$d/data/lib build/links.d/$d/dev/pts build/links.d/$d/dev/input build/links.d/$d/dev/nvidia0 build/links.d/$d/proc/self build/links.d/$d/proc/17 build/links.d/$d/proc/driver build/links.d/$d/sys/class build/links.d/$d/sys/kernel/irq
-		touch build/links.d/$d/proc/interrupts build/links.d/$d/proc/stat build/links.d/$d/proc/meminfo
+		root=$PWD/build/links.d/$d
+		for file in interrupts softirqs stat meminfo schedstat sched_debug timer_list loadavg vmstat diskstats uptime locks; do
+			touch "$root/proc/$file"
+		done
+		mkdir -p "$root/proc/pressure" "$root/proc/self/net" "$root/proc/self/task/42/net" "$root/proc/self/fdinfo"
+		ln -s self/net "$root/proc/net"
+		ln -s self/task/42 "$root/proc/thread-self"
+		mkdir -p "$root/sys/fs/cgroup/group" "$root/sys/fs/selinux" "$root/sys/kernel/debug" "$root/sys/devices/pci/usb"
+		mkdir -p "$root/sys/devices/system/memory"
 		find build/links.d/$d -type d -exec touch {}/file \;
+		if [ "$d" = linked ]; then
+			mv "$root/proc/self" "$root/proc/42"
+			ln -s 42 "$root/proc/self"
+		fi
 	done
 	for d in home mnt srv; do ln -s usr/$d build/links.d/linked/$d; done
 	ln -s usr/roothome build/links.d/linked/root
 	for d in plain linked; do
+		root=$PWD/build/links.d/$d
+		seen=$(build/links "$root" "$homes/me" /proc/self/task /proc/self/fdinfo/file /proc/net/file /proc/self/net/file /proc/self/task/42/net/file /proc/thread-self/net/file)
+		[ "$seen" = ++---- ] || { echo "FAIL: $d process files: $seen"; exit 1; }
+		seen=$(build/links "$root" "$homes/me" /proc/softirqs /proc/schedstat /proc/sched_debug /proc/timer_list /proc/loadavg /proc/pressure/file /proc/vmstat /proc/diskstats /proc/uptime /proc/locks)
+		[ "$seen" = ---------- ] || { echo "FAIL: $d system counters: $seen"; exit 1; }
+		seen=$(build/links "$root" "$homes/me" /sys/fs/selinux/file /sys/devices/system/memory/file /sys/fs/cgroup/group/file /sys/kernel/debug/file)
+		[ "$seen" = ++-- ] || { echo "FAIL: $d control groups and debugging: $seen"; exit 1; }
+		mkfifo "$root/game/plug"
+		(
+			mkdir "$root/sys/devices/pci/usb/pad" "$root/sys/devices/new"
+			touch "$root/sys/devices/pci/usb/pad/file" "$root/sys/devices/new/file"
+			printf x
+		) > "$root/game/plug" &
+		plug=$!
+		seen=$(PLUG=1 build/links "$root" "$homes/me" /sys/devices/pci/usb/pad/file /sys/devices/new/file)
+		wait "$plug"
+		[ "$seen" = ++ ] || { echo "FAIL: $d devices added after the fence went up: $seen"; exit 1; }
 		seen=$(build/links "$PWD/build/links.d/$d" "$homes/me" /usr/file /game/file "$homes/me/file" "$homes/other/file" /mnt/file /srv/file /root/file /dev/input/file /dev/nvidia0/file /dev/file /dev/pts/file)
 		[ "$seen" = ++-----++-- ] || { echo "FAIL: the fence of a system with $d folders lets through $seen"; exit 1; }
 		seen=$(LD_LIBRARY_PATH=/data/lib:$homes/other build/links "$PWD/build/links.d/$d" "$homes/me" /etc/file /opt/file /run/udev/file /run/host/usr/file /data/lib/file /data/file "$homes/other/file" "/run/host$homes/me/file" /run/user/file /run/timeshift/1/backup/file "/persist$homes/me/file" /btrfs/@home/file /var/tmp/file)

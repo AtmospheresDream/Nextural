@@ -2,10 +2,11 @@
 
 enum {
 	FORK = 2, OPEN = 5, UNLINK = 10, EXEC = 11, RIGHTS = 15, OWN = 20, TRACE = 26, SHARED = 117, OLD_TIME = 30, KILL = 37, PIPE = 42, IOCTL = 54, FCNTL = 55, PARENT = 64, SYMLINK = 83, CLONE = 120, VFORK = 190, FCNTL64 = 221, THREAD_KILL = 238, PUT = 4, LIMIT = 340, ATTRIBUTE = 226, READ_ATTRIBUTE = 229, ADD_KEY = 286, ASK_KEY = 287, KEYS = 288, MAKE_QUEUE = 277, WATCH = 292, RIGHTS_AT = 306, TIME = 320, READ_OTHER = 347, WRITE_OTHER = 348, COMPARE = 349, FIND_MEMORY = 395, MAP_MEMORY = 397, FIND_QUEUE = 399, IN_MEMORY = 356, EXEC_AT = 358,
-	OPEN_AT = 295, ONE_SOCKET = 359, PAIR = 360, OLD_CALLS = 102, LISTEN = 363, ABOUT = 197, OPEN_2 = 437, LONG_TIME = 412, QUEUE = 425, CLONE3 = 435, TAKE_FILE = 438, ADVISE = 440, LANDLOCK = 444
+	OPEN_AT = 295, ONE_SOCKET = 359, PAIR = 360, OLD_CALLS = 102, LISTEN = 363, ABOUT = 197, OPEN_2 = 437, LONG_TIME = 412, QUEUE = 425, CLONE3 = 435, TAKE_FILE = 438, ADVISE = 440, LANDLOCK = 444,
+	CLOSE = 6, THREAD = 224, MAKE_TIMER = 259, DROP_TIMER = 263, SLEEP_CLOCK = 267, LONG_SLEEP_CLOCK = 407, PERF = 336
 };
 enum { SETFL = 4, SETOWN = 8, SETSIG = 10, NOTIFY = 1026, SET_LEASE = 1024, SET_DELEGATION = 1040, FLAGS = 0x40046602, FLAGS_NOW = 0x80046601, MORE_FLAGS = 0x401C5820, MEMORY_MAP = 0xC0686611, ENTROPY = 0x80045200, SETOWN_EX = 15, WAIT_NOT = 04000, ASYNC = 020000, SIGNALS_ON = 0x5452, OWNER = 0x8901, OWNERS = 0x8902 };
-enum { WRITE = 1, NEITHER = 3, CREATE = 0100, TYPE = 0x5412, REFUSED = -13, NOT_ALLOWED = -1, NOT_KNOWN = -38 };
+enum { WRITE = 1, NEITHER = 3, CREATE = 0100, TYPE = 0x5412, REFUSED = -13, MISSING = -2, NOT_ALLOWED = -1, NOT_KNOWN = -38 };
 
 static int call(int n, const void *a, int b, int c)
 {
@@ -57,35 +58,100 @@ static void check_spaces(void)
 	for (int i = 0; i < 9; i++) CHECK(call(310, (void *)spaces[i], 0, 0) == NOT_ALLOWED);
 }
 
-static char *entry_of(int id, const char *name)
+static char *entry_of(const char *folder, int id, const char *name)
 {
-	static char path[40];
-	char *c = path + 20;
-	for (int i = 0; i < 20 && (c[i] = name[i]); i++) {}
+	static char path[64];
+	char *c = path + 32;
+	memcpy(c, name, length(name) + 1);
 	for (; id; id /= 10) *--c = '0' + id % 10;
-	for (int i = 5; i >= 0; i--) *--c = "/proc/"[i];
+	for (int i = length(folder) - 1; i >= 0; i--) *--c = folder[i];
 	return c;
+}
+
+static void check_file(const char *path, int readable, int optional)
+{
+	int fd = call(OPEN, path, 0, 0);
+	if (optional && fd == MISSING) {
+		say("fence: skipped missing "), say(path), say("\n");
+		return;
+	}
+	if (fd >= 0) call(CLOSE, (void *)fd, 0, 0);
+	if (readable ? fd >= 0 : fd == REFUSED) return;
+	say(path), say(readable ? " should open\n" : " should give EACCES\n");
+	CHECK(0);
+}
+
+static DWORD WINAPI check_thread(void *unused)
+{
+	(void)unused;
+	int tid = call(THREAD, 0, 0, 0), pid = call(OWN, 0, 0, 0);
+	CHECK(tid != pid);
+	check_file(entry_of("/proc/", pid, "/status"), 1, 0);
+	check_file(entry_of("/proc/", tid, "/status"), 0, 0);
+	check_file("/proc/thread-self/status", 0, 0);
+	check_file("/proc/thread-self/net/tcp", 0, 1);
+	check_file(entry_of("/proc/self/task/", tid, "/net/tcp"), 0, 1);
+	check_file(entry_of("/proc/", tid, "/net/tcp"), 0, 1);
+	return 0;
+}
+
+static void check_counters(void)
+{
+	static const char *const closed[] = {
+		"/proc/interrupts", "/proc/softirqs", "/proc/stat", "/proc/schedstat", "/proc/sched_debug", "/proc/timer_list",
+		"/proc/loadavg", "/proc/pressure/cpu", "/proc/vmstat", "/proc/diskstats", "/proc/uptime", "/proc/locks",
+		"/proc/net/tcp", "/proc/self/net/tcp", "/proc/self/net/udp", "/proc/self/net/unix", "/proc/thread-self/net/tcp",
+		"/sys/kernel/irq", "/sys/kernel/debug", "/sys/fs/cgroup/cpu.stat"
+	};
+	static const char *const needed[] = {
+		"/proc/cpuinfo", "/proc/meminfo", "/proc/mounts", "/proc/sys/kernel/osrelease", "/proc/self/maps", "/proc/self/task",
+		"/proc/self/fd", "/proc/self/fdinfo", "/proc/self/auxv", "/proc/self/comm", "/proc/self/mountinfo", "/proc/self/uid_map", "/sys/devices"
+	};
+	static const char *const hardware[] = {
+		"/sys/devices/system/cpu/online", "/sys/devices/system/cpu/possible", "/sys/devices/system/cpu/cpu0/topology/core_id",
+		"/sys/devices/system/cpu/cpu0/cache/index0/size", "/sys/devices/system/cpu/cpu0/cpu_capacity", "/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq"
+	};
+	check_file("/proc", 0, 0);
+	for (unsigned i = 0; i < sizeof closed / sizeof *closed; i++) check_file(closed[i], 0, 1);
+	for (unsigned i = 0; i < sizeof needed / sizeof *needed; i++) check_file(needed[i], 1, 0);
+	for (unsigned i = 0; i < sizeof hardware / sizeof *hardware; i++) check_file(hardware[i], 1, 1);
+	CHECK(call(PERF, 0, 0, -1) == NOT_ALLOWED);
 }
 
 static void check_other_programs(void)
 {
-	static const char *const names[] = {"/status", "/stat", "/schedstat", "/cmdline"}, *const closed[] = {"/proc", "/proc/interrupts", "/proc/stat", "/sys/kernel/irq"}, *const needed[] = {"/proc/cpuinfo", "/proc/meminfo", "/proc/self/maps", "/proc/sys/kernel/osrelease", "/sys/devices"};
-	static const int clocks[] = {265, 403};
-	static int time[4];
+	static const char *const names[] = {"/status", "/stat", "/schedstat", "/cmdline"};
+	static const int clocks[] = {265, 403}, sleeps[] = {SLEEP_CLOCK, LONG_SLEEP_CLOCK};
+	static int time[4], zero[4], timer;
 	const int parent = call(PARENT, 0, 0, 0), self = call(OWN, 0, 0, 0);
+	const void *clock = (void *)(~(unsigned)parent << 3 | 2);
 	for (int i = 0; i < 4; i++) {
-		CHECK(call(OPEN, entry_of(parent, names[i]), 0, 0) == REFUSED && call(OPEN, entry_of(self, names[i]), 0, 0) >= 0);
-		CHECK(call(OPEN, closed[i], 0, 0) < 0);
+		check_file(entry_of("/proc/", parent, names[i]), 0, 0);
+		check_file(entry_of("/proc/", self, names[i]), 1, 0);
 	}
-	for (int i = 0; i < 5; i++) CHECK(call(OPEN, needed[i], 0, 0) >= 0);
-	for (int i = 0; i < 2; i++) CHECK(call(clocks[i], (void *)(~parent << 3 | 2), (int)time, 0) == NOT_ALLOWED && !call(clocks[i], (void *)2, (int)time, 0));
+	check_file(entry_of("/proc/", self, "/net/tcp"), 0, 1);
+	check_file(entry_of("/proc/self/task/", self, "/children"), 1, 1);
+	HANDLE thread = CreateThread(0, 0, check_thread, 0, 0, 0);
+	CHECK(thread && WaitForSingleObject(thread, 5000) == WAIT_OBJECT_0 && CloseHandle(thread));
+	for (int i = 0; i < 2; i++) {
+		CHECK(call(clocks[i], clock, (int)time, 0) == NOT_ALLOWED && !call(clocks[i], (void *)2, (int)time, 0));
+		CHECK(call(sleeps[i], clock, 0, (int)zero) == NOT_ALLOWED && !call(sleeps[i], (void *)1, 0, (int)zero));
+	}
+	CHECK(call(MAKE_TIMER, clock, 0, (int)&timer) == NOT_ALLOWED);
+	CHECK(!call(MAKE_TIMER, (void *)1, 0, (int)&timer) && !call(DROP_TIMER, (void *)timer, 0, 0));
 }
 
 static void check_sockets(void)
 {
-	static const int allowed[] = {1, 2, 10, 16}, refused[] = {3, 4, 5, 17, 20, 24, 29, 31, 38, 39, 40, 41, 42, 43, 44};
-	static int old[] = {38, 5, 0, 0}, ends[2];
-	for (int i = 0; i < 4; i++) CHECK(call(ONE_SOCKET, (void *)allowed[i], 2, 0) != NOT_ALLOWED);
+	static const int allowed[] = {1, 2, 10}, refused[] = {3, 4, 5, 17, 20, 24, 29, 31, 38, 39, 40, 41, 42, 43, 44};
+	static int old[] = {16, 2, 0, 0}, ends[2];
+	for (int i = 0; i < 3; i++) CHECK(call(ONE_SOCKET, (void *)allowed[i], 2, 0) != NOT_ALLOWED);
+	for (int protocol = 0; protocol < 32; protocol++) {
+		int fd = call(ONE_SOCKET, (void *)16, 2, protocol);
+		CHECK(protocol == 0 || protocol == 15 ? fd >= 0 : fd == NOT_ALLOWED);
+		if (fd >= 0) call(CLOSE, (void *)fd, 0, 0);
+		CHECK(call(PAIR, (void *)16, 2, protocol) == NOT_ALLOWED);
+	}
 	for (int i = 0; i < 15; i++) CHECK(call(ONE_SOCKET, (void *)refused[i], 5, 0) == NOT_ALLOWED && call(PAIR, (void *)refused[i], 5, 0) == NOT_ALLOWED);
 	CHECK(call(OLD_CALLS, (void *)1, (int)old, 0) == NOT_ALLOWED && call(OLD_CALLS, (void *)8, (int)old, 0) == NOT_ALLOWED);
 	const int door = call(ONE_SOCKET, (void *)2, 1, 0);
@@ -151,6 +217,7 @@ void start(void)
 	}
 	CHECK(call(OPEN, "/tmp", 0, 0) == REFUSED && call(OPEN, "/tmp/foehn-made.txt", WRITE | CREATE, 0644) == REFUSED);
 	check_spaces();
+	check_counters();
 	check_other_programs();
 	check_sockets();
 	CHECK(!call(IOCTL, (void *)call(OPEN, "/dev/urandom", 0, 0), ENTROPY, (int)&amount) && amount > 0);

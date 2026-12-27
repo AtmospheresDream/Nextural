@@ -58,6 +58,11 @@ static void *try_paths(void *own_filter)
 	pthread_mutex_lock(&raised);
 	for (char **path = paths; *path; path++) {
 		int fd = open(below_root(*path), O_RDONLY);
+		if (fd < 0 && errno != EACCES) {
+			perror(*path);
+			exit(2);
+		}
+		if (fd >= 0) close(fd);
 		printf("%s%s", fd < 0 ? "-" : "+", path[1] ? "" : "\n");
 	}
 	pthread_mutex_unlock(&raised);
@@ -74,6 +79,12 @@ int main(int argc, char **argv)
 	pthread_mutex_lock(&raised);
 	if (threaded && (pthread_create(&early, nullptr, try_paths, strcmp(threaded, "filter") ? nullptr : &raised) || sem_wait(&started))) return 2;
 	raise_fence();
+	if (getenv("PLUG")) {
+		char ready;
+		int fd = open("plug", O_RDONLY);
+		if (fd < 0 || read(fd, &ready, 1) != 1) return 2;
+		close(fd);
+	}
 	pthread_mutex_unlock(&raised);
 	if (threaded) pthread_join(early, nullptr);
 	else try_paths(nullptr);

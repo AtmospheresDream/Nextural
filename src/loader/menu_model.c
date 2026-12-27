@@ -45,7 +45,7 @@ int nx_menu_missing(size_t listed)
     for (size_t i = 0; i < nx.set.count; ++i)
         if (!strcmp(nx.set.mods[i].folder, folder))
             return 0;
-    snprintf(fetched, sizeof fetched, "mods/%s/mod.txt", folder);
+    snprintf(fetched, sizeof fetched, "mods/%s", folder);
     return nx_file_missing(fetched) && !nx_menu_ready(folder);
 }
 

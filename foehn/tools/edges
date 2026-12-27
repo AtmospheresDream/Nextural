@@ -11,7 +11,6 @@ WRAPPER=${WRAPPER:-$GAME/wsteam.dll}
 ACCEPT=${ACCEPT:-$HERE/../tests/accept}
 CROWD=${CROWD:-$HERE/../build/accept/crowd}
 PLACE=$(dirname "$GAME")/edges_$2
-PORT=${PORT:-27971}
 WIDEST=$(printf 'W%.0s' $(seq 24))
 CROWD_PID=
 export ALSOFT_DRIVERS=null
@@ -96,7 +95,7 @@ at 304 344; shot network
 replace 240 230 0 "$WIDEST"; shot network-name
 at 357 110; shot join
 at 120 226; shot join-wrong-code
-replace 150 120 0 "ZT-127.0.0.1:$((PORT + 100))-$(printf 'A%.0s' $(seq 25))0"
+replace 150 120 0 "ZT-127.0.0.1:$((PORT + 1))-$(printf 'A%.0s' $(seq 25))0"
 at 120 226; sleep 13; shot join-no-answer
 at 357 126
 at 180 74; shot join-parts

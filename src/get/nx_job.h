@@ -36,7 +36,7 @@ typedef struct nx_job_order {
 } nx_job_order;
 
 typedef struct nx_job_news {
-    int fetch, at, whole;
+    int fetch, others_fetch, at, whole;
     nx_get_error error;
     nx_get_build ready;
     size_t out, waiting, asks;

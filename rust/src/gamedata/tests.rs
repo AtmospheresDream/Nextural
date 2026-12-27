@@ -117,6 +117,56 @@ fn the_active_campaign_comes_last() {
 }
 
 #[test]
+fn integer_assignments_reject_fractions_before_rounding() {
+    for text in ["199.99999999999999", "1e-400", "20000000000000001e-14"] {
+        assert_eq!(
+            ScalarOp::parse(Kind::Int, false, text).err(),
+            Some(WHOLE),
+            "{text}"
+        );
+    }
+    for text in ["0.000", "-0e-400", "2e2", "200.00", "20.00e1", "20000e-2"] {
+        assert!(ScalarOp::parse(Kind::Int, false, text).is_ok(), "{text}");
+    }
+}
+
+#[test]
+fn integer_products_drop_only_the_decimal_remainder() {
+    let rows = [Row {
+        section: "skill.dominator",
+        min: 32.,
+        ..row("maxCreep", Kind::Int, 270., 200., 33)
+    }];
+    for (factor, expected) in [
+        ("1.15", 230.),
+        ("115e-2", 230.),
+        ("1.1499999999999999", 229.),
+        ("1.154", 230.),
+    ] {
+        let data = format!("[skill.dominator]\nmaxCreep *= {factor}\n");
+        let mods = [game_mod("aa", false, vec![data.as_bytes()])];
+        let program = compile(&rows, &mods, None, &mut |_, _, _, _| {});
+        assert_eq!(
+            program.and_then(|p| p.0.first()?.evaluate(200.)),
+            Some((expected, false, false)),
+            "{factor}"
+        );
+        let plan = resolve(
+            &rows,
+            &mods,
+            None,
+            &mut |_| false,
+            &mut |_, _, _, _| {},
+            None,
+        );
+        assert_eq!(
+            plan.and_then(|p| Some(p.first()?.value.number)),
+            Some(expected)
+        );
+    }
+}
+
+#[test]
 fn schema_capture_and_apply() {
     let exercise = || {
         let mut rows = [row("count", Kind::Int, 20., 3., 1)];
@@ -311,6 +361,39 @@ fn full_schema_and_file_order() {
             .map(|e| e.value.number),
         Some(3.)
     );
+}
+
+#[test]
+fn a_pasted_header_cannot_change_the_previous_monster() {
+    let rows = [
+        Row {
+            section: "beast_brute",
+            ..row("health", Kind::Float, 100000., 170., 71)
+        },
+        Row {
+            section: "beast_wasp",
+            ..row("health", Kind::Float, 100000., 13., 99)
+        },
+    ];
+    for prefix in ["\u{feff}", "\u{a0}", "\x0c"] {
+        let data = format!(
+            "[beast_brute]\nhealth=220\n{prefix}[beast_wasp]\nhealth=7\n[beast_wasp]\nhealth=18"
+        );
+        let mut warned = Vec::new();
+        let plan = resolve(
+            &rows,
+            &[game_mod("aa", false, vec![data.as_bytes()])],
+            None,
+            &mut |_| false,
+            &mut |_, _, line, _| warned.push(line),
+            None,
+        );
+        assert_eq!(
+            plan.map(|p| p.iter().map(|e| e.value.number).collect::<Vec<_>>()),
+            Some(vec![220., 18.])
+        );
+        assert_eq!(warned, [3, 4]);
+    }
 }
 
 #[test]

@@ -1,9 +1,10 @@
-enum { CHOICE = 66, RENEW = 69, FRIENDS = 59, UPDATE = 970, LATER, NEVER_BETAS, BETAS, GO_BACK, START_AGAIN, CLOSE, OTHER_BETA };
+enum { CHOICE = 66, RENEW = 69, FRIENDS = 59, UPDATE = 970, LATER, NEVER_BETAS, BETAS, GO_BACK, START_AGAIN, CLOSE, OTHER_BETA, NOT_THIS };
 enum { STEADY_MS = 500 };
 enum { OTHER_VERSION = 1 };
 static int for_friend, going;
 static uint64_t popped;
 static nx_update_view offered;
+static const char unchecked[] = "Could not check mods by other makers, so look again later.";
 
 static int choices(int y, nx_update_choice now)
 {
@@ -111,6 +112,16 @@ static void friend_state(int y, const nx_update_view *v, nx_get_build beta)
         say(y, "You have a beta. Your friend needs it too.");
 }
 
+static int steady(void) { return nx_net_now_ms() - popped > STEADY_MS; }
+
+static const char *not_yet(const nx_update_view *v)
+{
+    return v->state != NX_UPDATE_READY ? NULL
+           : nx_session_state()        ? "Leave the session first."
+           : nx_level_runs()           ? "End the level first."
+                                       : NULL;
+}
+
 static int may_restart(void) { return !nx_level_runs() && !nx_session_state() && nx_again_can(); }
 
 static void restart_now(void)
@@ -123,21 +134,30 @@ static int start_again(int y)
 {
     if (!may_restart())
         return 0;
-    if (button(START_AGAIN, 20, y, 180, "Start again") && nx_net_now_ms() - popped > STEADY_MS)
+    if (button(START_AGAIN, 20, y, 180, "Start again") && steady())
         restart_now();
     return 1;
 }
 
 static void updating(void)
 {
+    static int was_busy;
     nx_update_view v = nx_update_look();
-    int busy = is_busy(&v), left = v.state == NX_UPDATE_READY ? start_again(200) : 0;
+    int busy = is_busy(&v), left;
+    if (busy != was_busy)
+        popped = nx_net_now_ms();
+    was_busy = busy;
+    left = v.state == NX_UPDATE_READY ? start_again(200) : 0;
     update_state(40, &v);
     if (busy)
         say(110, "You can go on.\nThe game says when it is ready.");
-    else if (v.state != NX_UPDATE_READY && v.state != NX_UPDATE_FAILED)
+    else if (!v.others_fetch && v.state != NX_UPDATE_READY && v.state != NX_UPDATE_FAILED)
         say(110, "There is nothing to load for you now.");
-    if (v.state == NX_UPDATE_FAILED && (left = 1) && button(UPDATE, 20, 200, 180, "Try again"))
+    else if (not_yet(&v))
+        say(110, "%s", not_yet(&v));
+    if (v.others_fetch)
+        label(160, "%s", unchecked);
+    if (v.state == NX_UPDATE_FAILED && (left = 1) && button(UPDATE, 20, 200, 180, "Try again") && steady())
         go(offered.version);
     if (button(CLOSE, left ? 214 : 20, 200, 180, busy ? "Go on" : v.state == NX_UPDATE_READY ? "Later" : "Close")) {
         going = busy;
@@ -182,16 +202,17 @@ static void ask_updates(void)
         label(218, "Do you want to update to the beta?");
     }
     int yes = button(UPDATE, 20, y, 160, beta ? "Get the beta" : "Update"),
-        no = button(LATER, 188, y, 160, beta ? "Not this one" : "Later"),
-        never = beta && button(NEVER_BETAS, 356, y, 272, "Never ask about betas");
+        later = button(LATER, 188, y, 160, "Later"),
+        no = beta && button(NOT_THIS, 20, y + 42, 160, "Not this one"),
+        never = beta && button(NEVER_BETAS, 188, y + 42, 272, "Never ask about betas");
     if (!beta)
         label(200, "MODS, Updates can switch this question off.");
-    if (nx_net_now_ms() - popped <= STEADY_MS)
+    if (!steady())
         return;
     if (yes)
         go(q->version);
-    else if (no || never) {
-        if (beta)
+    else if (later || no || never) {
+        if (no || never)
             nx_update_pass(q->version);
         if (never)
             choose_updates((int)nx_update_look().choice, 0);
@@ -217,7 +238,7 @@ static void updates(void)
         v = beta;
     int busy = is_busy(&v), choice, out = v.state == NX_UPDATE_OUT, y = 330;
     char s[64];
-    going &= busy;
+    going &= busy || not_yet(&v) != NULL;
     label(12, "Updates");
     label(36, "You have Nextural %s.%s", NX_VERSION, nx_job_test() ? "    TEST" : "");
     choice = choices(66, v.choice);
@@ -235,7 +256,9 @@ static void updates(void)
         update_state(244, &v);
     if (v.asks && !busy)
         say(302, v.asks == 1 ? "Get mods has 1 update that asks first." : "Get mods has %u updates that ask first.", (unsigned)v.asks);
-    if (v.state == NX_UPDATE_READY)
+    if (not_yet(&v))
+        say(y, "%s", not_yet(&v));
+    else if (v.state == NX_UPDATE_READY)
         start_again(y);
     else if (!busy && button(RENEW, 20, y, 180, !out ? "Look now" : v.version.beta ? "Get the beta" : "Update")) {
         offered = v;
@@ -264,7 +287,9 @@ static void updates(void)
         say_at(214, y - 4, "To go back to a finished version,\nrun its installer.");
     if (!v.self)
         say(196, "This Nextural was not installed in the\nnew way. Only mods are updated.");
-    label(376, "%s", nx.notice);
+    if (v.others_fetch)
+        label(368, "%s", unchecked);
+    label(v.others_fetch ? 390 : 376, "%s", nx.notice);
 }
 
 static void open_updates(int friend)
@@ -294,6 +319,8 @@ static const char *update_line(void)
         snprintf(s, sizeof s, "Nextural %s is new. See Changes on nextural.dev.", NX_VERSION);
     else if (nx_job_any(v.version) && !v.passed)
         snprintf(s, sizeof s, "%s is out, see MODS, Updates.", own);
+    else if (v.others_fetch && v.state == NX_UPDATE_READY)
+        strcpy(s, "Start the game again to use the updated mods.");
     else if (v.mods)
         snprintf(s, sizeof s, v.state == NX_UPDATE_READY ? "Mods are updated. Start the game again to use them."
                                                          : "New versions of mods are out, see MODS, Updates.");

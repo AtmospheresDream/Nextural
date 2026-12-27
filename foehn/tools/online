@@ -8,7 +8,9 @@ OUT=$(mkdir -p "${4:-$HERE/build/online-$PART}" && cd "${4:-$HERE/build/online-$
 LOADER=${LOADER:-$HERE/../build/get-test/wsteam.dll}
 FOEHN=${FOEHN:-$HERE/build/get-test/foehn-test}
 WRAPPER=${WRAPPER:-$GAME/wsteam.dll}
-BASE=${BASE:-150} WAY=${WAY:-28000}
+. "$HERE/tools/slot.sh"
+take_slot "${WAY:-}" "${BASE:-}" "" 50 8
+WAY=$PORT
 MOD=$HERE/../tests/accept/mods/duo_probe
 NAMES=(Kim Ada Bo Cy Dee Eli Fay Gus)
 unset SESSION_MANAGER DESKTOP_AUTOSTART_ID DBUS_SESSION_BUS_ADDRESS SteamAppId SteamGameId SteamOverlayGameId SteamEnv LD_PRELOAD WAYLAND_DISPLAY
