@@ -1,11 +1,12 @@
 format = 1
 id = outskirts
 title = Outskirts
-version = 1.0.0
+version = 1.1.0
 author = Atmosphere Studios
 description = A timed run along the outside of a power station. Find your own way round.
 script = scripts/main.luau
 scope = global
+net = host_authority
 
 [campaign main]
 title = Outskirts

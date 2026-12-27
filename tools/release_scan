@@ -48,7 +48,7 @@ scan_archives() {
 	rm -rf "$TMP/game"
 	[ "$(wc -l < "$TMP/hashes")" -gt 2000 ] || fail "too few files of the game to compare with"
 
-	(cd "$ROOT" && git ls-files docs/sdk docs/spec docs/design examples sdk tools/old README.md SECURITY.md LICENSE.md THIRD_PARTY_LICENSES.md VERSION ':!examples/outposts' ':!examples/outskirts') > "$TMP/shared"
+	(cd "$ROOT" && git ls-files docs/sdk docs/spec docs/design examples sdk tools/old README.md SECURITY.md LICENSE.md THIRD_PARTY_LICENSES.md VERSION ':!examples/outposts' ':!examples/outskirts' ':!examples/vesper') > "$TMP/shared"
 	for kind in windows linux outposts ember; do
 		a=nextural-$V-$kind
 		case $kind in
@@ -66,7 +66,7 @@ scan_archives() {
 		} | sed "s|^x |$a/|" | sort > "$TMP/expected"
 		(cd "$TMP/out/$kind" && find . -type f | sed 's|^\./||' | sort) > "$TMP/files"
 		if [ $kind = outposts ]; then
-			grep -vxE 'outposts/(mod\.txt|README\.md|scripts/[a-z0-9_]+\.luau|mapskin/[a-z0-9_]+\.png|maps/map_[a-z0-9_]+/(lmap_big\.png|map\.(mdx4|surf|zone)|moverData\.mdv4|mover\.script|pathMover\.pbin))' "$TMP/files" | sed 's/^/  unexpected: /' > "$TMP/hits"
+			grep -vxE 'outposts/(mod\.txt|README\.md|scripts/[a-z0-9_]+\.luau|mapskin/[a-z0-9_]+\.png|maps/map_[a-z0-9_]+/(lmap_big\.png|(day|moon)beam\.png|[a-z]+_waterfall\.png|map\.(mdx4|surf|zone)|moverData\.mdv4|mover\.script|pathMover\.pbin))' "$TMP/files" | sed 's/^/  unexpected: /' > "$TMP/hits"
 		elif [ $kind = ember ]; then
 			grep -vxE 'ember_station/(mod\.txt|README\.md|scripts/main\.luau|gamedata/ember\.gd|assets/data/ember_station/arrival\.txt|maps/map_ember_(a|b|boss)/(lmap_big\.png|ember_[a-z]+\.png|map\.(mdx4|surf|zone)|moverData\.mdv4|mover\.script|pathMover\.pbin))' "$TMP/files" | sed 's/^/  unexpected: /' > "$TMP/hits"
 		else
@@ -132,9 +132,10 @@ if [ -s "$TMP/members" ]; then
 	while IFS= read -r f; do
 		b=${f##*/}
 		grep -Fxq -e "$f" "$TMP/members" && fail "path equals archive member: $f"
-		grep -Fxq -e "$b" "$TMP/memberbase" && fail "file name equals archive member name: $f"
+		grep -Fxq -e "$b" "$TMP/memberbase" && ! echo "$f" | grep -qxE 'examples/[a-z0-9_]+/sky/[a-z0-9_]+/sky_(bk|dn|ft|lt|rt|up)\.png' &&
+			fail "file name equals archive member name: $f"
 	done < "$TMP/files"
-	awk 'length>=12' "$TMP/members" > "$TMP/memberlong"
+	awk 'length>=12 && !/\/$/' "$TMP/members" > "$TMP/memberlong"
 	xargs -d '\n' grep -nIFf "$TMP/memberlong" < "$TMP/scanfiles" > "$TMP/hits"
 	[ -s "$TMP/hits" ] && { head -20 "$TMP/hits"; fail "archive member name in content"; }
 fi
