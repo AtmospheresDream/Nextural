@@ -73,6 +73,149 @@ fn a_built_level_reads_back_as_planned() {
 }
 
 #[test]
+fn an_enemy_without_a_skill_mask_appears_on_every_difficulty() {
+    let mut plan = example();
+    plan["actors"] = json!([{"kind": "beast_brute", "at": [0, 0, 900]}]);
+    let dir = build("map_default_skill", &plan);
+    let file = dir.join("map.zone");
+    let rows = fs::read_to_string(&file).unwrap();
+    fs::write(&file, rows.replace("skill=\"255\"", "")).unwrap();
+    let map = read_map(&dir).unwrap();
+    let brute = map.zones.iter().find(|z| z.kind == "beast_brute").unwrap();
+    assert_eq!(brute.text("skill"), "");
+    let stats = measure(&map);
+    let shares = &stats["enemies"]["share_on"];
+    assert_eq!(shares["visitor"], 1.0);
+    assert_eq!(shares["maxed"], 1.0);
+}
+
+#[test]
+fn a_fight_only_on_not_that_maxed_counts_for_ammunition() {
+    let mut plan = example();
+    plan["actors"] = json!([
+        {"kind": "beast_brute", "at": [-200, 0, 900], "skill": 128},
+        {"kind": "beast_brute", "at": [0, 0, 900], "skill": 128},
+        {"kind": "beast_brute", "at": [200, 0, 900], "skill": 128}
+    ]);
+    let map = read_map(&build("map_last_skill", &plan)).unwrap();
+    let stats = measure(&map);
+    assert_eq!(stats["enemies"]["share_on"]["maxed"], 0.0);
+    assert_eq!(stats["enemies"]["share_on"]["not_that_maxed"], 1.0);
+    assert!(codes(&map).contains("ammo-short"));
+}
+
+#[test]
+fn an_interrupted_build_does_not_block_the_next_one() {
+    let game = Path::new(env!("CARGO_TARGET_TMPDIR")).join("interrupted");
+    let dir = build("interrupted/custom/map_yard", &example());
+    let pending = dir.join(".nxmap-build");
+    fs::create_dir(&pending).unwrap();
+    fs::write(pending.join("0"), "unfinished mesh").unwrap();
+    fs::write(pending.join("3"), "unfinished light").unwrap();
+    let plan = Plan::from_json(&read("parts.json")).unwrap();
+    write_map(&plan, &dir).unwrap();
+    assert!(!pending.exists());
+    assert_eq!(nxmap::stock_maps(&game).unwrap().len(), 1);
+    assert_eq!(check(&read_map(&dir).unwrap()), []);
+    for (name, bytes) in nxmap::map_files(&plan).unwrap() {
+        assert!(fs::read(dir.join(name)).unwrap() == bytes, "{name}");
+    }
+}
+
+#[test]
+fn a_rebuild_leaves_unrelated_work_alone() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("map_notes");
+    let pending = dir.join(".nxmap-build");
+    fs::create_dir_all(&pending).unwrap();
+    let notes = pending.join("notes.txt");
+    fs::write(&notes, "keep this").unwrap();
+    write_map(&Plan::from_json(&example()).unwrap(), &dir).unwrap();
+    assert_eq!(fs::read_to_string(notes).unwrap(), "keep this");
+}
+
+#[test]
+fn two_builds_leave_one_complete_level() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("map_together");
+    let _ = fs::remove_dir_all(&dir);
+    let plans = [("plan.json", [1, 0, 0]), ("parts.json", [0, 1, 0])].map(|(name, colour)| {
+        let mut value = read(name);
+        value["draft"] = json!(true);
+        for i in 0..4 {
+            add(
+                &mut value,
+                "pictures",
+                json!({"name": format!("foam{i}"), "kind": "fall", "bright": colour}),
+            );
+        }
+        Plan::from_json(&value).unwrap()
+    });
+    let start = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        for plan in &plans {
+            scope.spawn(|| {
+                start.wait();
+                write_map(plan, &dir).unwrap();
+            });
+        }
+    });
+    let matches = |plan: &Plan| {
+        let files = nxmap::map_files(plan).unwrap();
+        files
+            .into_iter()
+            .map(|(name, data)| (name.to_owned(), data))
+            .chain(nxmap::pictures(plan))
+            .all(|(name, bytes)| fs::read(dir.join(name)).unwrap() == bytes)
+    };
+    assert!(plans.iter().any(matches));
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 11);
+}
+
+#[test]
+fn a_blocked_picture_leaves_the_previous_level_alone() {
+    let dir = build("map_blocked", &example());
+    let mesh = dir.join("map.mdx4");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&mesh, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let permissions = fs::metadata(&mesh).unwrap().permissions();
+    let before = fs::read(&mesh).unwrap();
+    fs::create_dir(dir.join("foam.png")).unwrap();
+    let mut plan = read("parts.json");
+    add(
+        &mut plan,
+        "pictures",
+        json!({"name": "foam", "kind": "fall"}),
+    );
+    let error = write_map(&Plan::from_json(&plan).unwrap(), &dir).unwrap_err();
+    assert!(fs::read(&mesh).unwrap() == before, "the old mesh changed");
+    assert!(error.contains("foam.png"), "{error}");
+    fs::remove_dir(dir.join("foam.png")).unwrap();
+    write_map(&Plan::from_json(&plan).unwrap(), &dir).unwrap();
+    assert_eq!(fs::metadata(&mesh).unwrap().permissions(), permissions);
+    assert!(dir.join("foam.png").is_file());
+    assert_eq!(check(&read_map(&dir).unwrap()), []);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_rebuild_does_not_write_through_a_link() {
+    let dir = build("map_link", &example());
+    let notes = dir.join("notes.txt");
+    fs::write(&notes, "keep this").unwrap();
+    let zones = dir.join("map.zone");
+    fs::remove_file(&zones).unwrap();
+    std::os::unix::fs::symlink(&notes, zones).unwrap();
+    let result = write_map(&Plan::from_json(&example()).unwrap(), &dir);
+    assert!(
+        fs::read_to_string(notes).unwrap() == "keep this",
+        "notes changed"
+    );
+    assert!(result.unwrap_err().contains("map.zone"));
+}
+
+#[test]
 fn every_part_of_a_plan_builds() {
     let map = read_map(&build("map_parts", &read("parts.json"))).unwrap();
     assert_eq!(check(&map), []);
@@ -96,9 +239,36 @@ fn every_part_of_a_plan_builds() {
 #[test]
 fn a_level_in_an_archive_reads_like_the_folder() {
     let dir = build("map_packed", &example());
+    let archive = pack(&dir);
+    let packed = read_map(&archive.join("levels/map_packed")).unwrap();
+    assert_eq!(measure(&packed), measure(&read_map(&dir).unwrap()));
+}
+
+#[test]
+fn two_readers_can_share_a_level_archive() {
+    let dir = build("shared_archive", &example());
+    let archive = nxmap::Archive::open(&pack(&dir)).unwrap();
+    let start = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        for file in ["map.mdx4", "lmap_big.png"] {
+            let (archive, start) = (&archive, &start);
+            let body = fs::read(dir.join(file)).unwrap();
+            scope.spawn(move || {
+                let name = format!("levels/map_packed/{file}");
+                start.wait();
+                for _ in 0..64 {
+                    let read = archive.read(&name).unwrap();
+                    assert!(read == body, "wrong bytes for {name}");
+                }
+            });
+        }
+    });
+}
+
+fn pack(dir: &Path) -> PathBuf {
     let archive = dir.with_extension("dat");
     let (mut data, mut table, mut count) = (Vec::new(), Vec::new(), 0u16);
-    for entry in fs::read_dir(&dir).unwrap() {
+    for entry in fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let body = fs::read(&path).unwrap();
         let name = format!(
@@ -144,8 +314,7 @@ fn a_level_in_an_archive_reads_like_the_folder() {
         .concat(),
     );
     fs::write(&archive, data).unwrap();
-    let packed = read_map(&archive.join("levels/map_packed")).unwrap();
-    assert_eq!(measure(&packed), measure(&read_map(&dir).unwrap()));
+    archive
 }
 
 #[test]
@@ -228,6 +397,21 @@ fn check_names_each_problem() {
 }
 
 #[test]
+fn a_tag_exit_cannot_be_set_off_by_zero() {
+    let mut map = read_map(&build("map_zero_tag", &example())).unwrap();
+    let exit = map
+        .zones
+        .iter_mut()
+        .find(|z| z.kind == "exitbutton")
+        .unwrap();
+    exit.kind = "exitmap".into();
+    assert_eq!(exit.tag, 0);
+    let problems = check(&map);
+    let locked = problems.iter().find(|p| p.code == "exit-locked");
+    assert_eq!(locked.map(|p| p.weight), Some(Weight::Error));
+}
+
+#[test]
 fn a_thing_behind_a_wall_is_out_of_reach() {
     let plan = json!({
         "start": {"at": [0, 0, 700]},
@@ -246,6 +430,124 @@ fn a_thing_behind_a_wall_is_out_of_reach() {
     assert!(codes(&map).contains("exit-unreachable"));
 }
 
+#[test]
+fn the_order_of_keys_and_generators_cannot_unlock_a_door() {
+    let mut plan = example();
+    plan["lightmap"] = json!(128);
+    add(
+        &mut plan,
+        "rooms",
+        json!({"name":"attic","min":[-3200,0,0],"max":[-2200,700,1280]}),
+    );
+    for (door, item) in [("keydoor_red", "item_redkey"), ("energydoor", "xgen")] {
+        plan["doors"][0] = json!({"kind":door,"from":"landing","to":"vault"});
+        plan["actors"] = json!([
+            {"kind":item,"skill":1,"at":[-2700,0,800]},
+            {"kind":item,"skill":190,"at":[-320,0,-1360]},
+            {"kind":"beast_hollow","wait":"hidden","tag":42,"at":[-256,0,400]}
+        ]);
+        if door == "keydoor_red" {
+            plan["doors"][0]["sends"] = json!(42);
+        } else {
+            plan["actors"].as_array_mut().unwrap().pop();
+        }
+        for _ in 0..2 {
+            let found = check(&read_map(&build("map_key_order", &plan)).unwrap());
+            assert!(
+                found
+                    .iter()
+                    .any(|p| p.code == "exit-behind-lock" && p.weight == Weight::Error),
+                "{found:?}"
+            );
+            assert!(!found.iter().any(|p| p.code == "key-unreached"));
+            if door == "keydoor_red" {
+                assert!(found.iter().any(|p| p.code == "key-locked"));
+                assert!(found.iter().any(|p| p.code == "enemy-unreached"
+                    && p.message.contains("visitor, pushover")
+                    && p.message.contains("not that maxed")));
+            }
+            plan["actors"].as_array_mut().unwrap().swap(0, 1);
+        }
+        plan["actors"][0]["at"] = json!([-300, 0, 800]);
+        plan["actors"][1]["at"] = json!([-150, 0, 800]);
+        assert!(codes(&read_map(&build("map_key_order", &plan)).unwrap()).is_empty());
+    }
+}
+
+#[test]
+fn a_door_with_no_reachable_key_cannot_call_an_enemy() {
+    let mut plan = example();
+    plan["doors"][0] = json!({"kind":"keydoor_red","from":"landing","to":"vault","sends":42});
+    plan["actors"] = json!([
+        {"kind":"item_redkey","at":[-2700,0,800]},
+        {"kind":"beast_hollow","wait":"hidden","tag":42,"at":[-256,0,400]}
+    ]);
+    let found = codes(&read_map(&build("map_key_call", &plan)).unwrap());
+    assert!(found.contains("key-unreached"));
+    assert!(found.contains("enemy-unreached"));
+}
+
+#[test]
+fn a_key_above_a_solid_ceiling_is_out_of_reach() {
+    let mut plan = example();
+    plan["doors"][0]["kind"] = json!("keydoor_red");
+    add(
+        &mut plan,
+        "rooms",
+        json!({"name": "attic", "min": [-256, 640, 256], "max": [256, 960, 768]}),
+    );
+    add(
+        &mut plan,
+        "actors",
+        json!({"kind": "item_redkey", "at": [0, 640, 512]}),
+    );
+    let map = read_map(&build("map_key_above", &plan)).unwrap();
+    let found = codes(&map);
+    assert!(found.contains("thing-unreachable"), "{found:?}");
+    assert!(found.contains("key-unreached"), "{found:?}");
+    assert!(nxmap::check_finish(&map).is_err());
+    plan["actors"][0]["sends"] = json!(27);
+    plan["actors"][3]["wait"] = json!("hidden");
+    plan["actors"][3]["tag"] = json!(27);
+    let map = read_map(&build("map_key_above_call", &plan)).unwrap();
+    let found = codes(&map);
+    assert!(found.contains("key-unreached"), "{found:?}");
+    assert!(!found.contains("exit-behind-lock"), "{found:?}");
+    assert!(nxmap::check_finish(&map).is_err());
+    add(
+        &mut plan,
+        "rooms",
+        json!({"name":"store","min":[-512,0,-3136],"max":[512,512,-2112]}),
+    );
+    add(
+        &mut plan,
+        "doors",
+        json!({"from":"vault","to":"store","kind":"destpathvator_trig","tag":9}),
+    );
+    plan["stairs"] = json!([]);
+    plan["blocks"] = json!([]);
+    plan["exit"] = json!({"at":[0,0,-3072],"angle":180});
+    add(
+        &mut plan,
+        "actors",
+        json!({"kind":"switch_7","at":[500,0,700],"angle":90,"sends":8}),
+    );
+    add(
+        &mut plan,
+        "actors",
+        json!({"kind":"trigcounter","at":[0,0,0],"tag":8,"sends":9}),
+    );
+    let map = read_map(&build("map_key_above_counter", &plan)).unwrap();
+    let found = check(&map);
+    assert!(
+        found
+            .iter()
+            .any(|p| p.code == "exit-behind-lock" && p.weight == Weight::Warning),
+        "{found:?}"
+    );
+    assert!(nxmap::check_finish(&map).is_err());
+}
+
 fn chasm(gap: i32) -> Value {
     json!({
         "start": {"at": [0, 0, 1800], "angle": 0},
@@ -254,6 +556,31 @@ fn chasm(gap: i32) -> Value {
         "pits": [{"min": [-256, -800, -gap / 2], "max": [256, 0, gap - gap / 2]}],
         "lights": [{"at": [0, 500, 0], "radius": 3000}]
     })
+}
+
+#[test]
+fn a_sprint_reaches_only_the_exit_across_the_gap() {
+    let mut plan = chasm(1000);
+    add(
+        &mut plan,
+        "rooms",
+        json!({"name": "sealed", "min": [512, 0, -512], "max": [1024, 512, 512]}),
+    );
+    add(
+        &mut plan,
+        "triggers",
+        json!({"kind": "exitzone", "min": [600, 0, 0], "max": [900, 128, 256]}),
+    );
+    let map = read_map(&build("map_two_exits", &plan)).unwrap();
+    let problems = check(&map);
+    let weight = |kind: &str| {
+        problems
+            .iter()
+            .find(|p| p.code == "exit-unreachable" && p.message.contains(kind))
+            .map(|p| p.weight)
+    };
+    assert_eq!(weight("exitbutton"), Some(Weight::Warning));
+    assert_eq!(weight("exitzone"), Some(Weight::Error));
 }
 
 #[test]
@@ -385,6 +712,53 @@ fn check_follows_keys_lifts_jumps_and_ammunition() {
 }
 
 #[test]
+fn a_linked_switch_opens_a_tagged_field() {
+    let mut plan = json!({
+        "lightmap": 128,
+        "start": {"at": [0, 0, 700]},
+        "exit": {"at": [0, 0, -900], "angle": 180},
+        "rooms": [{"name": "hall", "min": [-512, 0, -1024], "max": [512, 512, 1024]}],
+        "movers": [{"kind": "energydoor", "name": "field", "tag": 7,
+                    "min": [-512, 0, -8], "max": [512, 512, 8], "texture": "energy"}],
+        "actors": [{"kind": "switch_1", "at": [500, 0, 700], "angle": 90, "link": "field"}]
+    });
+    let map = read_map(&build("map_linked_field", &plan)).unwrap();
+    let routes = Routes::new(&map);
+    let barrier = &routes.barriers[0];
+    let name = &map.zones[barrier.zone].name;
+    assert_eq!(barrier.need, Need::Power(name.clone()));
+    assert!(feeders(&map, name).any(|i| map.zones[i].kind == "switch_1"));
+    assert!(
+        !codes(&map).contains("exit-behind-lock"),
+        "{:?}",
+        check(&map)
+    );
+    assert_eq!(nxmap::check_finish(&map), Ok(()));
+    plan["actors"][0]["at"] = json!([500, 0, -700]);
+    add(
+        &mut plan,
+        "actors",
+        json!({"kind": "xgen", "at": [300, 0, 500]}),
+    );
+    let map = read_map(&build("map_switch_behind", &plan)).unwrap();
+    assert!(!feeders(&map, name).any(|i| map.zones[i].kind == "xgen"));
+    let problems = check(&map);
+    let lock = problems
+        .iter()
+        .find(|p| p.code == "exit-behind-lock")
+        .unwrap();
+    assert!(lock.message.contains("switch"), "{lock:?}");
+    add(
+        &mut plan,
+        "triggers",
+        json!({"kind": "trig", "min": [-64, 0, 200], "max": [64, 160, 400], "sends": 7}),
+    );
+    let map = read_map(&build("map_field_trigger", &plan)).unwrap();
+    assert!(feeders(&map, name).any(|i| map.zones[i].kind == "trig"));
+    assert_eq!(nxmap::check_finish(&map), Ok(()));
+}
+
+#[test]
 fn every_shape_and_mechanism_builds() {
     for name in ["plan", "works"] {
         let plan = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -396,6 +770,21 @@ fn every_shape_and_mechanism_builds() {
         let sectors = measure(&map)["counts"]["vis_boxes"].as_u64().unwrap();
         assert!((4..100).contains(&sectors), "{name}: {sectors}");
     }
+}
+
+#[test]
+fn dropped_rows_are_reported_in_upper_case_zone_files() {
+    let dir = build("map_upper_zone", &example());
+    fs::remove_file(dir.join("map.zone")).unwrap();
+    let rows = "<vecsurf>\n<zone type=\"zonedebris\" value=\"1001\" />\n</vecsurf>\n";
+    fs::write(dir.join("MAP.ZONE"), rows).unwrap();
+    let map = read_map(&dir).unwrap();
+    let lines: Vec<_> = map
+        .faults
+        .iter()
+        .map(|f| (f.file.as_str(), f.line))
+        .collect();
+    assert_eq!(lines, [("MAP.ZONE", Some(2))]);
 }
 
 #[test]
@@ -462,6 +851,37 @@ fn check_names_what_an_edited_level_breaks() {
 }
 
 #[test]
+fn warnings_about_paths_cannot_hide_a_missing_path() {
+    let mut map = read_map(&build("map_many_paths", &example())).unwrap();
+    let door = map.zones_of("mover").next().unwrap().clone();
+    let mesh = map.mover(&door.name).unwrap().clone();
+    let mut path = map.mover_path(&door.name).unwrap().clone();
+    map.paths.clear();
+    path.frames[0].at[1] += 8.0;
+    for i in 0..12 {
+        let name = format!("offset{i}");
+        map.zones.push(nxmap::Zone {
+            name: name.clone(),
+            ..door.clone()
+        });
+        map.movers.push(nxmap::Mover {
+            name: name.clone(),
+            ..mesh.clone()
+        });
+        map.paths.push(nxmap::MoverPath {
+            name,
+            ..path.clone()
+        });
+    }
+    map.zones.reverse();
+    let problems = check(&map);
+    let paths: Vec<_> = problems.iter().filter(|p| p.code == "mover-path").collect();
+    assert_eq!(paths.len(), 12);
+    assert_eq!(paths[0].weight, Weight::Error);
+    assert!(paths[0].message.contains("no path"));
+}
+
+#[test]
 fn a_box_without_a_number_opens_nothing_and_a_linked_path_starts_in_place() {
     let mut plan = example();
     let trip = json!({"kind": "trig", "min": [100, 0, 100], "max": [200, 100, 200]});
@@ -498,6 +918,23 @@ fn a_box_without_a_number_opens_nothing_and_a_linked_path_starts_in_place() {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("map_sunk");
     let told = write_map(&Plan::from_json(&plan).unwrap(), &dir).unwrap_err();
     assert!(told.to_string().contains("inside a solid part"), "{told}");
+}
+
+#[test]
+fn a_long_lift_path_stops_at_the_frame_limit() {
+    let mut plan = example();
+    let stop = json!({"by": [0, 64, 0], "seconds": 600});
+    let lift = json!({"kind": "vator", "min": [0, 0, 0], "max": [128, 32, 128],
+                      "path": vec![stop; 128]});
+    add(&mut plan, "movers", lift);
+    let made = nxmap::geometry(&plan);
+    assert!(
+        made.problems
+            .iter()
+            .any(|p| p.key == "path" && p.message.contains("4096")),
+        "{:?}",
+        made.problems
+    );
 }
 
 #[test]
@@ -597,6 +1034,30 @@ fn a_floor_that_glows_says_nothing_about_the_light() {
 }
 
 #[test]
+fn custom_episode_numbers_do_not_change_the_stock_summary() {
+    let game = Path::new(env!("CARGO_TARGET_TMPDIR")).join("episode_numbers");
+    let _ = fs::remove_dir_all(&game);
+    let plan = Plan::from_json(&example()).unwrap();
+    for name in ["map_e1m1", "map_e5m3", "map_e6m1", "map_e1m4"] {
+        write_map(&plan, &game.join("custom").join(name)).unwrap();
+    }
+    let stats = measure_stock(&game).unwrap();
+    assert_eq!(stats["maps"].as_array().unwrap().len(), 4);
+    assert_eq!(stats["summary_of"], json!(["map_e1m1", "map_e5m3"]));
+}
+
+#[test]
+fn a_custom_level_with_an_upper_case_mesh_is_listed() {
+    let game = Path::new(env!("CARGO_TARGET_TMPDIR")).join("upper_mesh");
+    let dir = build("upper_mesh/custom/map_yard", &example());
+    fs::rename(dir.join("map.mdx4"), dir.join("MAP.MDX4")).unwrap();
+    assert!(read_map(&dir).is_ok());
+    let maps = nxmap::stock_maps(&game).unwrap();
+    assert_eq!(maps.len(), 1);
+    assert_eq!(maps[0].path, dir);
+}
+
+#[test]
 fn stock_levels_measure_and_have_no_errors() {
     let Some(game) = std::env::var_os("NX_GAME") else {
         eprintln!("skipped: NX_GAME is not set to a game folder");
@@ -615,6 +1076,26 @@ fn stock_levels_measure_and_have_no_errors() {
     }
     let stats = measure_stock(game).unwrap();
     assert_eq!(stats["maps"].as_array().map(Vec::len), Some(maps.len()));
+}
+
+#[test]
+fn an_empty_door_mesh_uses_the_position_of_the_door() {
+    let mut plan = example();
+    plan["doors"][0]["kind"] = json!("usedoor");
+    let dir = build("map_empty_door", &plan);
+    let file = dir.join("moverData.mdv4");
+    let mut data = fs::read(&file).unwrap();
+    let header = 32 + 4 + 32;
+    data.truncate(header + 80);
+    data[header..].fill(0);
+    fs::write(file, data).unwrap();
+    let map = read_map(&dir).unwrap();
+    let door = map.zones.iter().position(|z| z.kind == "usedoor").unwrap();
+    let at = map.zones[door].at;
+    assert!(map.movers[0].mesh.vertices.is_empty());
+    let routes = Routes::new(&map);
+    assert_eq!(routes.middle(door), at);
+    assert_eq!(routes.nearest_part(door, at), (at, 0.0));
 }
 
 #[test]
@@ -818,6 +1299,38 @@ fn a_jump_reaches_less_the_higher_it_goes() {
 }
 
 #[test]
+fn a_teleport_skips_the_trigger_and_door_between_its_ends() {
+    let plan = json!({
+        "lightmap": 128,
+        "start": {"at": [0, 0, 900]},
+        "exit": {"at": [0, 0, -900], "angle": 180},
+        "rooms": [{"name": "hall", "min": [-512, 0, -1024], "max": [512, 512, 1024]}],
+        "movers": [{"kind": "energydoor", "tag": 5, "min": [-512, 0, -8], "max": [512, 512, 8]}],
+        "triggers": [
+            {"kind": "telezone", "min": [-512, 0, 400], "max": [512, 512, 600], "sends": 7},
+            {"kind": "zone", "min": [-64, 0, -700], "max": [64, 160, -500], "tag": 7},
+            {"kind": "trig", "min": [-512, 0, 100], "max": [512, 512, 200], "sends": 5}
+        ]
+    });
+    let map = read_map(&build("map_teleport_over_field", &plan)).unwrap();
+    let mut routes = Routes::new(&map);
+    let start = routes.standing([0.0, 0.0, 900.0]).unwrap();
+    let goal = routes.touching([0.0, 0.0, -900.0]);
+    let shut = BTreeSet::new();
+    let way = routes.path(start, &goal, &shut, &[]).unwrap();
+    assert!(way.iter().any(|h| h.by == By::Teleport));
+    let crossed = routes.crossed(&way);
+    let kinds: Vec<_> = crossed
+        .iter()
+        .map(|&i| map.zones[i].kind.as_str())
+        .collect();
+    assert_eq!(
+        (kinds, routes.barriers_on(&way, &shut)),
+        (vec!["telezone", "zone"], vec![])
+    );
+}
+
+#[test]
 fn a_teleport_zone_is_no_floor_and_deep_water_is_swum() {
     let plan = json!({
         "lightmap": 128,
@@ -874,6 +1387,57 @@ fn a_pane_is_as_clear_as_its_plan_says() {
 }
 
 #[test]
+fn floor_brightness_counts_a_picture_with_an_upper_case_extension() {
+    let mut plan = example();
+    plan["floor"] = json!("foam");
+    add(
+        &mut plan,
+        "pictures",
+        json!({"name": "foam", "kind": "fall"}),
+    );
+    let dir = build("map_upper_png", &plan);
+    let seen = || {
+        let map = read_map(&dir).unwrap().shaded(&Default::default());
+        measure(&map)["light"]["seen"]["median"].clone()
+    };
+    let before = seen();
+    assert!(before.is_number());
+    fs::rename(dir.join("foam.png"), dir.join("Foam.PNG")).unwrap();
+    assert_eq!(seen(), before);
+}
+
+#[test]
+fn pictures_keep_their_transparent_colour() {
+    let grey = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x02\0\0\0\x01\x08\0\0\0\0\xd1I V\
+        \0\0\0\x02tRNS\0\x17\xf5@H\xff\
+        \0\0\0\x0bIDATx\x9cc\x10\x97\0\0\0I\0\x30\x99\xf7\xa7\x88\
+        \0\0\0\0IEND\xaeB\x60\x82";
+    let rgb = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x02\0\0\0\x01\x08\x02\0\0\0{@\xe8\xdd\
+        \0\0\0\x06tRNS\0\x17\0\x28\0\x50\xe1S\x0a\xaf\
+        \0\0\0\x0fIDATx\x9cc\x10\xd7\x08\x10\xd7\x08\x04\0\x03\x7f\x01\x20\xd5\x96\x27\x8f\
+        \0\0\0\0IEND\xaeB\x60\x82";
+    let grey = nxmap::Image::decode(grey).unwrap();
+    let rgb = nxmap::Image::decode(rgb).unwrap();
+    assert_eq!(grey.pixels, [[23, 23, 23, 0], [24, 24, 24, 255]]);
+    assert_eq!(rgb.pixels, [[23, 40, 80, 0], [23, 40, 81, 255]]);
+}
+
+#[test]
+fn a_picture_without_its_end_cannot_be_imported() {
+    let image = nxmap::Image {
+        width: 1,
+        height: 1,
+        pixels: vec![[30, 60, 90, 255]],
+    };
+    let mut png = image.encode();
+    assert_eq!(nxmap::Image::decode(&png), Some(image));
+    assert!(nxmap::Image::decode(&png[..png.len() - 12]).is_none());
+    png.extend_from_within(png.len() - 12..);
+    assert!(nxparse::content::accept("a.png", &png, &[]).is_err());
+    assert!(nxmap::Image::decode(&png).is_none());
+}
+
+#[test]
 fn the_pictures_of_a_plan_lie_beside_its_level() {
     let mut plan = example();
     add(
@@ -883,6 +1447,29 @@ fn the_pictures_of_a_plan_lie_beside_its_level() {
     );
     let png = fs::read(build("pictures", &plan).join("my_water.png")).unwrap();
     assert!(png.starts_with(b"\x89PNG"));
+}
+
+#[test]
+fn a_shorter_way_still_goes_round_a_blocked_spot() {
+    let plan = json!({
+        "lightmap": 128,
+        "start": {"at": [0, 0, 800]},
+        "exit": {"at": [0, 0, -900], "angle": 180},
+        "rooms": [{"name": "hall", "min": [-512, 0, -1024], "max": [512, 512, 1024]}],
+        "triggers": [{"kind": "zone", "min": [-8, 0, -8], "max": [40, 160, 40]}]
+    });
+    let map = read_map(&build("map_blocked_spot", &plan)).unwrap();
+    let mut routes = Routes::new(&map);
+    let start = routes.standing([0.0, 0.0, 800.0]).unwrap();
+    let end = routes.standing([0.0, 0.0, -800.0]).unwrap();
+    let shut = BTreeSet::new();
+    let straight = routes.path(start, &[end], &shut, &[]).unwrap();
+    assert_eq!(straight.len(), 2);
+    let spot = map.zones.iter().position(|z| z.kind == "zone").unwrap();
+    assert!(routes.crossed(&straight).contains(&spot));
+    let blocked = routes.at(routes.standing([0.0; 3]).unwrap());
+    let round = routes.path(start, &[end], &shut, &[blocked]).unwrap();
+    assert!(!routes.crossed(&round).contains(&spot), "{round:?}");
 }
 
 #[test]
@@ -926,6 +1513,22 @@ fn a_jump_that_failed_is_left_out_until_it_is_forgiven() {
 }
 
 #[test]
+fn a_short_jump_respects_a_slow_pace() {
+    let map = read_map(&build("map_slow_jump", &chasm(128))).unwrap();
+    let mut routes = Routes::new(&map);
+    let start = routes.standing([0.0, 0.0, 1800.0]).unwrap();
+    let goal = routes.touching([0.0, 0.0, -1800.0]);
+    let way = routes.path(start, &goal, &BTreeSet::new(), &[]).unwrap();
+    let pace = Pace {
+        top: 8.0,
+        ..Pace::EASY
+    };
+    let dots = routes.track(&[&way], &pace, 0.0);
+    assert!(dots.iter().any(|d| d.act == Act::Leap));
+    assert!(dots.iter().all(|d| d.speed <= pace.top));
+}
+
+#[test]
 fn a_quick_run_jumps_from_the_edge_and_brakes_for_a_corner() {
     let map = read_map(&build("map_quick_jump", &chasm(700))).unwrap();
     let mut routes = Routes::new(&map);
@@ -961,7 +1564,7 @@ fn a_quick_run_jumps_from_the_edge_and_brakes_for_a_corner() {
 
 #[test]
 fn a_fence_that_hangs_on_a_frame_opens_with_it() {
-    let plan = json!({
+    let mut plan = json!({
         "lightmap": 128,
         "start": {"at": [0, 0, 700]},
         "exit": {"at": [0, 0, -900], "angle": 180},
@@ -974,6 +1577,19 @@ fn a_fence_that_hangs_on_a_frame_opens_with_it() {
         "actors": [{"kind": "switch_1", "at": [500, 0, 700], "angle": 90, "sends": 5}]
     });
     let map = read_map(&build("map_fence", &plan)).unwrap();
+    assert_eq!(nxmap::check_finish(&map), Ok(()));
+    plan["actors"][0]["at"] = json!([500, 0, -700]);
+    let shut = read_map(&build("map_fence_shut", &plan)).unwrap();
+    let problems = check(&shut);
+    let lock = problems
+        .iter()
+        .find(|p| p.code == "exit-behind-lock")
+        .unwrap();
+    assert!(
+        lock.at.is_some() && lock.message.contains("tag 5"),
+        "{lock:?}"
+    );
+    assert!(nxmap::check_finish(&shut).is_err());
     let mut routes = Routes::new(&map);
     let start = routes.standing([0.0, 0.0, 700.0]).unwrap();
     let goal = routes.touching([0.0, 0.0, -900.0]);

@@ -64,7 +64,7 @@ const STILL: Duration = Duration::from_millis(1000);
 pub struct Ui {
     pub paint: Painter,
     pub stage: Stage,
-    pub gl: Rc<glow::Context>,
+    pub gl: Rc<crate::paint::Gl>,
     pub size: [f32; 2],
     pub mouse: [f32; 2],
     pub mods: Mods,
@@ -106,7 +106,7 @@ pub struct Ui {
 }
 
 impl Ui {
-    pub fn new(gl: &Rc<glow::Context>) -> Result<Ui, String> {
+    pub fn new(gl: &Rc<crate::paint::Gl>) -> Result<Ui, String> {
         Ok(Ui {
             paint: Painter::new(gl)?,
             stage: Stage::new(gl)?,

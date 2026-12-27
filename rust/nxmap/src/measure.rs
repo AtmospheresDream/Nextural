@@ -20,13 +20,14 @@ const ROOM_CELLS: usize = 64;
 const LONGEST: f32 = 4096.0;
 const NEAR_SECRET: f32 = 256.0;
 const AROUND: f32 = 1024.0;
-pub const DIFFICULTIES: [(&str, i64); 6] = [
+pub const DIFFICULTIES: [(&str, i64); 7] = [
     ("visitor", 1),
     ("pushover", 2),
     ("warrior", 4),
     ("dominator", 8),
     ("subjugator", 16),
     ("maxed", 32),
+    ("not_that_maxed", 128),
 ];
 
 const HEALTH: [(&str, f32); 5] = [
@@ -145,13 +146,14 @@ impl FromIterator<f32> for Spread {
 }
 
 pub fn measure(map: &Map) -> Stats {
-    measured(map, &Walk::explored(map))
+    measured(map, &mut Walk::explored(map))
 }
 
 pub fn measure_rooms(map: &Map, rooms: &[Room]) -> Stats {
-    let walk = Walk::explored(map);
-    let mut out = measured(map, &walk);
-    out["named_rooms"] = named(map, &walk, rooms);
+    let mut walk = Walk::explored(map);
+    let rooms = named(map, &walk, rooms);
+    let mut out = measured(map, &mut walk);
+    out["named_rooms"] = rooms;
     out
 }
 
@@ -177,7 +179,8 @@ fn named(map: &Map, walk: &Walk, rooms: &[Room]) -> Value {
             "floor_seen": num(lights.iter().filter_map(|l| Some(l.0 * l.1?)).collect::<Spread>().middle()),
             "walked_area": num(cells.len() as f32 * CELL * CELL),
             "seconds_from_start": num(cells.iter().map(|&i| walk.nodes[i].cost).fold(f32::INFINITY, f32::min) / WALK_SPEED),
-            "enemies": count(&|z| z.kind.starts_with("beast_")),
+            "enemies": count(&Zone::opponent),
+            "waiting": count(&|z| z.opponent() && z.waiting_enemy()),
             "pickups": count(&|z| pickup(&z.kind)),
         })
     };
@@ -207,7 +210,7 @@ fn shade(shades: &[Option<f32>], walk: &Walk, node: usize) -> Option<f32> {
     *shades.get(walk.nodes[node].triangle as usize)?
 }
 
-fn measured(map: &Map, walk: &Walk) -> Stats {
+fn measured(map: &Map, walk: &mut Walk) -> Stats {
     let space = Space::new(walk);
     let route = map
         .exits()
@@ -215,7 +218,7 @@ fn measured(map: &Map, walk: &Walk) -> Stats {
         .filter(|c| c.is_finite())
         .fold(f32::NAN, f32::max);
     let kinds = |test: &dyn Fn(&Zone) -> bool| map.zones.iter().filter(|z| test(z)).count();
-    json!({
+    let mut stats = json!({
         "name": map.name,
         "counts": {
             "triangles": map.mesh.triangles.len(),
@@ -250,7 +253,14 @@ fn measured(map: &Map, walk: &Walk) -> Stats {
         "supplies": supplies(map, walk, &space),
         "light": light(map, walk, &space),
         "textures": textures(map),
-    })
+    });
+    if foes(map).any(Zone::waiting_enemy)
+        && let Some(start) = walk.start
+    {
+        stats["enemies"]["first_seconds"] =
+            num(crate::progress::first_fight(map, walk, start) / WALK_SPEED);
+    }
+    stats
 }
 
 pub(crate) fn at_place(map: &Map, at: Vec3) -> Value {
@@ -279,6 +289,7 @@ pub(crate) fn at_place(map: &Map, at: Vec3) -> Value {
     out["light"] = num(around.middle());
     out["ways"] = json!(space.ways(&walk, id));
     out["enemies"] = json!(there.len());
+    out["waiting"] = json!(there.iter().filter(|z| z.waiting_enemy()).count());
     out["enemy_health"] = num(there.iter().filter_map(|z| enemy_health(&z.kind)).sum());
     out["pickups"] = json!(
         map.zones
@@ -763,9 +774,7 @@ fn jumps(walk: &Walk) -> Value {
 }
 
 fn foes(map: &Map) -> impl Iterator<Item = &Zone> {
-    map.zones
-        .iter()
-        .filter(|z| z.thing() && z.kind.starts_with("beast_"))
+    map.zones.iter().filter(|z| z.opponent())
 }
 
 fn kinds_of(map: &Map, spec: &str) -> BTreeMap<String, usize> {
@@ -834,7 +843,7 @@ fn enemies(map: &Map, walk: &Walk, space: &Space, route: f32) -> Value {
     let share_on: serde_json::Map<String, Value> = DIFFICULTIES
         .iter()
         .map(|&(name, bit)| {
-            let there = foes(map).filter(|z| z.number("skill") as i64 & bit != 0);
+            let there = foes(map).filter(|z| z.skill & bit != 0);
             (
                 name.to_owned(),
                 num(there.count() as f32 / count.max(1) as f32),
@@ -873,6 +882,7 @@ fn enemies(map: &Map, walk: &Walk, space: &Space, route: f32) -> Value {
         "outside_rooms": elsewhere,
         "per_minute": num(count as f32 / (route / WALK_SPEED / 60.0)),
         "area_each": num(walk.reached().count() as f32 * CELL * CELL / count as f32),
+        "waiting": foes(map).filter(|z| z.waiting_enemy()).count(),
         "first_seconds": first_seconds(walk, foes(map)),
         "share_on": share_on,
         "fights": {
@@ -921,8 +931,8 @@ fn supplies(map: &Map, walk: &Walk, space: &Space) -> Value {
     let mut foes = 0.0;
     for zone in map.zones.iter().filter(|z| z.thing()) {
         let kind = zone.kind.as_str();
-        foes += kind
-            .starts_with("beast_")
+        foes += zone
+            .opponent()
             .then(|| enemy_health(kind))
             .flatten()
             .unwrap_or(0.0);
@@ -1315,8 +1325,10 @@ pub fn measure_stock(game_dir: &Path) -> Result<Value, String> {
 }
 
 fn campaign(name: &str) -> bool {
-    let digit = |b: &u8| b.is_ascii_digit();
-    matches!(name.as_bytes(), [b'm', b'a', b'p', b'_', b'e', e, b'm', m] if digit(e) && digit(m))
+    matches!(
+        name.as_bytes(),
+        [b'm', b'a', b'p', b'_', b'e', b'1'..=b'5', b'm', b'1'..=b'3']
+    )
 }
 
 fn gather(value: &Value, path: &str, out: &mut BTreeMap<String, Spread>) {

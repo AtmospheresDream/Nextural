@@ -51,7 +51,7 @@ type Files = BTreeMap<String, (Option<SystemTime>, u64)>;
 #[derive(Default)]
 pub struct Skins {
     whole: HashMap<String, Option<Image>>,
-    small: HashMap<String, Option<Image>>,
+    small: HashMap<String, Option<Rc<Image>>>,
     sizes: HashMap<String, [u32; 2]>,
     asked: HashSet<(String, bool)>,
     wanted: Vec<(String, bool)>,
@@ -125,12 +125,35 @@ impl Shelf {
     }
 
     fn image(&self, name: &str, place: &Place) -> Option<nxmap::Image> {
+        if let Some(sky) = name.strip_prefix("sky:") {
+            let data = match sky.strip_prefix("@sky/") {
+                Some(own) if !own.contains(['/', '\\', ':']) && !matches!(own, "" | "." | "..") => {
+                    let root = place.folders.last()?.parent()?;
+                    std::fs::read(root.join("sky").join(own).join("sky_ft.png")).ok()?
+                }
+                Some(_) => return None,
+                None => self
+                    .stock
+                    .as_ref()?
+                    .read(&format!("data/sky/{sky}/sky_ft.png"))
+                    .ok()?,
+            };
+            return nxmap::Image::decode(&data).filter(|i| i.width.max(i.height) <= LARGEST);
+        }
         if let Some(image) = self.painted.get(name) {
             return Some(image.clone());
         }
         let own = |folder: &PathBuf| disk::picture(folder, name);
         let data = place.folders.iter().find_map(own);
         let data = data.or_else(|| self.stock.as_ref()?.read(self.paths.get(name)?).ok());
+        if data.is_none() && matches!(name, "fullblack" | "fullwhite") {
+            let v = if name == "fullblack" { 0 } else { 255 };
+            return Some(nxmap::Image {
+                width: 1,
+                height: 1,
+                pixels: vec![[v, v, v, 255]],
+            });
+        }
         nxmap::Image::decode(&data?).filter(|i| i.width.max(i.height) <= LARGEST)
     }
 }
@@ -207,7 +230,7 @@ impl Skins {
         self.whole.get(name)?.as_ref()
     }
 
-    pub fn tile(&mut self, name: &str) -> Option<&Image> {
+    pub fn tile(&mut self, name: &str) -> Option<&Rc<Image>> {
         if !self.small.contains_key(name) {
             self.want(name, true);
         }
@@ -219,9 +242,7 @@ impl Skins {
     }
 
     pub fn is_missing(&self, name: &str) -> bool {
-        [&self.whole, &self.small]
-            .iter()
-            .any(|all| matches!(all.get(name), Some(None)))
+        matches!(self.whole.get(name), Some(None)) || matches!(self.small.get(name), Some(None))
     }
 
     pub fn is_busy(&self) -> bool {
@@ -292,7 +313,7 @@ impl Skins {
 
     pub fn tick(
         &mut self,
-        gl: &Rc<glow::Context>,
+        gl: &Rc<crate::paint::Gl>,
         folders: Vec<PathBuf>,
         game: Option<&PathBuf>,
         painted: Option<&Value>,
@@ -337,7 +358,7 @@ impl Skins {
                         self.sizes.insert(name.clone(), size);
                     }
                     if is_small {
-                        self.small.insert(name, made);
+                        self.small.insert(name, made.map(Rc::new));
                         small += 1;
                     } else {
                         self.whole.insert(name, made);
@@ -372,6 +393,12 @@ impl Skins {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_black_needs_no_file() {
+        let image = Shelf::default().image("fullblack", &Place::default());
+        assert_eq!(image.map(|i| i.pixels), Some(vec![[0, 0, 0, 255]]));
+    }
 
     #[test]
     fn a_large_picture_becomes_a_small_one_of_the_same_form() {

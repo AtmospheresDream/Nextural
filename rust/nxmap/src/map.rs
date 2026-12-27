@@ -73,7 +73,91 @@ pub struct Zone {
     pub place: Option<Place>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Command {
+    Open,
+    Toggle,
+    Close,
+    Death,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Signal {
+    pub tag: i64,
+    command: Command,
+}
+
 impl Zone {
+    pub fn present(&self, mask: i64) -> bool {
+        !self.thing() || self.skill & mask != 0
+    }
+
+    pub fn signal(&self) -> Signal {
+        let command = if self.kind.starts_with("switch_") {
+            match self.number("exarg") as i64 {
+                2 => Command::Open,
+                3 => Command::Close,
+                _ => Command::Toggle,
+            }
+        } else if self.opponent() {
+            Command::Death
+        } else {
+            Command::Open
+        };
+        Signal {
+            tag: self.sends,
+            command,
+        }
+    }
+
+    pub fn accepts(&self, signal: Signal) -> bool {
+        if self.tag == 0 || signal.tag != self.tag {
+            return false;
+        }
+        match self.kind.as_str() {
+            "toastcounter" => signal.command == Command::Death,
+            "trigcounter" => matches!(signal.command, Command::Open | Command::Death),
+            "vator" => signal.command == Command::Toggle,
+            _ => signal.command != Command::Close || self.waiting_enemy() && !self.hidden_enemy(),
+        }
+    }
+
+    pub fn inputs(&self) -> impl Iterator<Item = Signal> {
+        [
+            Command::Open,
+            Command::Toggle,
+            Command::Close,
+            Command::Death,
+        ]
+        .into_iter()
+        .map(|command| Signal {
+            tag: self.tag,
+            command,
+        })
+        .filter(|&s| self.accepts(s))
+    }
+
+    pub fn needed(&self, senders: usize) -> usize {
+        let count = self.number("value") as usize;
+        if self.kind == "trigcounter" && count > 0 {
+            count
+        } else {
+            senders.max(1)
+        }
+    }
+
+    pub fn needs_call(&self) -> bool {
+        self.waiting_enemy() && self.tag != 1900
+            || self.tag != 0
+                && (self.spec == "zone" && self.kind.contains("trig")
+                    || self.kind.starts_with("switch_")
+                    || self.kind == "numpad")
+    }
+
+    pub fn repeats(&self) -> bool {
+        self.spec == "zone" && matches!(self.kind.as_str(), "trig_multi" | "atrig_multi")
+    }
+
     pub fn text(&self, key: &str) -> &str {
         self.attributes.get(key).map_or("", String::as_str)
     }
@@ -84,6 +168,42 @@ impl Zone {
 
     pub fn is(&self, spec: &str, kind: &str) -> bool {
         self.spec == spec && self.kind == kind
+    }
+
+    pub fn hidden_enemy(&self) -> bool {
+        let value = self.number("value") as i64;
+        self.kind.starts_with("beast_")
+            && (self.tag == 1900
+                || self.tag > 0 && self.skill & 4096 != 0
+                || self.tag != 0 && value > 0
+                || matches!(value, 5 | 7))
+    }
+
+    pub fn waiting_enemy(&self) -> bool {
+        self.hidden_enemy()
+            || self.kind.starts_with("beast_") && self.tag > 0 && self.skill & 128 == 0
+    }
+
+    pub fn opponent(&self) -> bool {
+        self.thing()
+            && self.kind.starts_with("beast_")
+            && self.number("value") != -9.0
+            && !matches!(self.number("exarg") as i64, 10 | 50)
+    }
+
+    pub fn calls_on_open(&self) -> bool {
+        self.spec == "mover"
+            && matches!(
+                self.kind.as_str(),
+                "closedoor"
+                    | "fastdoor"
+                    | "keepdoor"
+                    | "usedoor"
+                    | "usedoorstay"
+                    | "keydoor_red"
+                    | "keydoor_green"
+                    | "keydoor_blue"
+            )
     }
 
     pub fn thing(&self) -> bool {
@@ -155,12 +275,12 @@ impl Map {
         let skins = self.surfaces.iter().map(|s| s.skin.to_ascii_lowercase());
         let skins: BTreeSet<String> = skins.collect();
         for file in place.files().unwrap_or_default().into_keys() {
-            let name = file.strip_suffix(".png").unwrap_or_default();
-            let name = name.to_ascii_lowercase();
-            if skins.contains(&name)
+            let lower = file.to_ascii_lowercase();
+            if let Some(name) = lower.strip_suffix(".png")
+                && skins.contains(name)
                 && let Some(image) = place.read(&file).ok().and_then(|d| Image::decode(&d))
             {
-                self.shades.insert(name, image.shade());
+                self.shades.insert(name.to_owned(), image.shade());
             }
         }
         self
@@ -432,17 +552,33 @@ fn old_source(file: &str, data: &[u8]) -> Option<Source> {
     for (i, value) in out.ambient.iter_mut().enumerate() {
         *value = f32::from_bits(number(300 + 4 * i)? as u32);
     }
-    let mut at = 4416 + out.entities.checked_mul(OLD_ENTITY)?;
+    let mut at = out.entities.checked_mul(OLD_ENTITY)?.checked_add(4416)?;
     out.meshes = number(at)?;
     at += 4;
     for _ in 0..out.meshes {
         let (vertices, quads) = (number(at)?, number(at + 4)?);
+        at = (at + 8)
+            .checked_add(vertices.checked_mul(64)?)?
+            .checked_add(quads.checked_mul(128)?)?;
         out.vertices += vertices;
         out.quads += quads;
-        at += 8 + 64 * vertices + 128 * quads;
     }
     out.paths = number(at)?;
     Some(out)
+}
+
+#[test]
+fn broken_counts_in_an_old_editor_file_are_rejected() {
+    let mut data = vec![0; 4432];
+    data[..4].copy_from_slice(b"\x80\x65\x77\x88");
+    data[8..12].copy_from_slice(&401u32.to_le_bytes());
+    data[4416..4420].copy_from_slice(&1u32.to_le_bytes());
+    assert!(old_source("room.xmap", &data).is_some());
+    for (at, count) in [(4420, u32::MAX), (4424, u32::MAX), (4412, u32::MAX / 401)] {
+        data[at..at + 4].copy_from_slice(&count.to_le_bytes());
+        assert!(old_source("room.xmap", &data).is_none());
+        data[at..at + 4].fill(0);
+    }
 }
 
 fn mover_skins(data: &[u8]) -> BTreeMap<String, Vec<String>> {
@@ -524,7 +660,7 @@ fn load(place: &Store<'_>, dir: &Path) -> Result<Map, String> {
                 continue;
             }
         };
-        match content::accept(&format!("data/map/map_level/{file}"), &data, &meshes) {
+        match content::accept(&format!("data/map/map_level/{lower}"), &data, &meshes) {
             Err(reason) => {
                 note(None, reason.to_owned());
                 continue;
@@ -650,12 +786,17 @@ pub fn stock_maps(game_dir: &Path) -> Result<Vec<StockMap>, String> {
         }
     }
     if let Ok(entries) = fs::read_dir(game_dir.join("custom")) {
-        out.extend(
-            entries
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| p.join(MESH).is_file()),
-        );
+        for entry in entries.flatten() {
+            let dir = entry.path();
+            if fs::read_dir(&dir).is_ok_and(|files| {
+                files.flatten().any(|file| {
+                    file.file_name().eq_ignore_ascii_case(MESH)
+                        && file.file_type().is_ok_and(|kind| kind.is_file())
+                })
+            }) {
+                out.push(dir);
+            }
+        }
     }
     let mut out: Vec<StockMap> = out
         .into_iter()

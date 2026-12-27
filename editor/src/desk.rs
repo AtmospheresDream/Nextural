@@ -241,6 +241,8 @@ pub struct Desk {
     pub wire: Option<Wire>,
     pub tools: Tools,
     pub draft: Draft,
+    pub height: crate::tools::height::Height,
+    pub preview: Option<crate::tools::preview::Preview>,
     pub put: u64,
     pub aim: Aim,
     pub game: Option<PathBuf>,
@@ -295,6 +297,8 @@ impl Default for Desk {
             wire: None,
             tools: Tools::default(),
             draft: Draft::default(),
+            height: Default::default(),
+            preview: None,
             put: 0,
             aim: Aim::default(),
             game: None,
@@ -361,11 +365,23 @@ impl Desk {
         self.orders.push(id);
     }
 
+    pub fn can_pick(&self, place: Place) -> bool {
+        !self.doc.locked() || self.now(place).is_some_and(|p| self.doc.pickable(p))
+    }
+
     pub fn strikes(&self, from: [f64; 3], ray: [f64; 3]) -> Option<Struck> {
-        let hit = pick::space(&self.live.shape, &self.shown, from, ray);
+        let shown = crate::view::shown(self);
         let shape = &self.live.shape;
         let model = self.shown.textures.then_some(&self.models);
-        let model = model.and_then(|m| m.strikes(shape, &self.shown, from, ray));
+        let hit = pick::space_with(
+            shape,
+            &shown,
+            from,
+            ray,
+            |p| self.can_pick(p),
+            |kind| model.is_none_or(|m| m.get(kind).is_none()),
+        );
+        let model = model.and_then(|m| m.strikes(shape, &shown, from, ray, |p| self.can_pick(p)));
         let near = |(_, far): &(Place, f64)| hit.as_ref().is_none_or(|h| *far < h.far);
         match model.filter(near) {
             Some((place, far)) => Some(Struck {
@@ -390,8 +406,12 @@ impl Desk {
         let quiet = !self.facts.map || self.page != Page::Map;
         if !self.status.said.is_empty() || quiet {
             &self.status.said
+        } else if self.preview.is_some() {
+            "Green marks the preview. Enter applies it, Esc cancels."
         } else if self.column.fresh.is_some() {
             "Enter keeps it, Esc drops it."
+        } else if self.tool == Tool::Select && self.strip.turning {
+            "Drag a round handle in Top to turn. Click Move to drag again."
         } else {
             self.tool.help()
         }

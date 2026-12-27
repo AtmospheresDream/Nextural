@@ -18,7 +18,7 @@ struct Line {
 pub struct Links {
     made: Option<(u64, u64, u64)>,
     all: Vec<Line>,
-    spots: HashMap<Place, [f64; 3]>,
+    spots: HashMap<Place, ([f64; 3], crate::plan::Class)>,
 }
 
 const NAMES: usize = 40;
@@ -46,26 +46,35 @@ pub fn tick(desk: &mut Desk) {
         desk.column.links.all = all.collect();
     }
     let bodies = desk.live.shape.bodies.iter();
-    let spots = bodies.filter_map(|b| Some((desk.now(b.place)?, b.middle())));
+    let spots = bodies.filter_map(|b| Some((desk.now(b.place)?, (b.middle(), b.class))));
     desk.column.links.spots = spots.collect();
     desk.column.links.made = Some(made);
 }
 
-fn drawn(desk: &Desk, to_view: impl Fn([f64; 3]) -> Option<[f32; 2]>) -> Vec<Shown> {
-    let known = &desk.column.links;
-    let every = desk.shown.links || desk.tool == Tool::Connect;
+fn positions(
+    desk: &Desk,
+    to_view: impl Fn([f64; 3]) -> Option<[f32; 2]>,
+) -> impl Fn(&Place) -> Option<[f32; 2]> {
     let lag = desk.live.lag(&desk.doc);
-    let spot = |place: &Place| {
-        let at = *known.spots.get(place)?;
+    let shown = super::shown(desk);
+    move |place: &Place| {
+        let &(at, class) = desk.column.links.spots.get(place)?;
+        if desk.doc.is_hidden(place) || !shown.has(class) {
+            return None;
+        }
         let by = if desk.doc.is_chosen(place) {
             lag
         } else {
             [0.0; 3]
         };
         to_view([0, 1, 2].map(|i| at[i] + by[i]))
-    };
+    }
+}
+
+fn drawn(desk: &Desk, spot: &impl Fn(&Place) -> Option<[f32; 2]>) -> Vec<Shown> {
+    let every = desk.shown.links || desk.tool == Tool::Connect;
     let mut out = vec![];
-    for line in &known.all {
+    for line in &desk.column.links.all {
         let near = desk.doc.is_chosen(&line.from) || desk.doc.is_chosen(&line.to);
         if !(near || every) {
             continue;
@@ -128,8 +137,13 @@ pub fn words(ui: &mut Ui, area: Area, all: &[Shown]) {
         }
         let spot = |part: f32| [0, 1].map(|i| line.from[i] + (line.to[i] - line.from[i]) * part);
         let free = |at: &[f32; 2]| {
-            let tag = crate::paint::area(at[0] - wide / 2.0, at[1] - 9.0, wide, 18.0);
-            area.has(*at) && is_free(&tag, &ui.tags)
+            let tag = crate::paint::area(
+                (at[0] - wide / 2.0).round(),
+                (at[1] - 8.0).round(),
+                wide,
+                15.0,
+            );
+            area.has(*at) && wide <= area.w && is_free(&tag.kept_in(&area), &ui.tags)
         };
         let all = [0.5, 0.4, 0.6, 0.3, 0.7].map(spot);
         if let Some(at) = all.into_iter().find(free) {
@@ -140,14 +154,60 @@ pub fn words(ui: &mut Ui, area: Area, all: &[Shown]) {
     ui.paint.unclip();
 }
 
+fn marks(ui: &mut Ui, area: Area, desk: &Desk, spot: &impl Fn(&Place) -> Option<[f32; 2]>) {
+    ui.paint.clip(area);
+    for place in desk.column.links.spots.keys() {
+        if place.list != "actors" {
+            continue;
+        }
+        let Some(row) = desk.doc.row(place) else {
+            continue;
+        };
+        let node = rows::word(row, "kind").starts_with("jumpnode");
+        if !node && !links::waiting(row) {
+            continue;
+        }
+        let Some([x, y]) = spot(place).filter(|p| area.has(*p)) else {
+            continue;
+        };
+        let colour = if node { view::TRIGGER } else { view::LINK };
+        ui.tags
+            .push(crate::paint::area(x - 11.0, y - 11.0, 22.0, 22.0));
+        let mut line = |a: [f32; 2], b: [f32; 2]| {
+            let point = |[dx, dy]: [f32; 2]| [x + dx, y + dy];
+            ui.paint.line(point(a), point(b), 4.0, thin(rgb(0), 200));
+            ui.paint.line(point(a), point(b), 2.0, colour);
+        };
+        if node {
+            line([-7.0, 4.0], [0.0, -4.0]);
+            line([0.0, -4.0], [7.0, 4.0]);
+        } else if row["wait"] == "asleep" {
+            for x in [-3.0, 3.0] {
+                line([x, -6.0], [x, 6.0]);
+            }
+        } else {
+            for dx in [-1.0, 1.0] {
+                for dy in [-1.0, 1.0] {
+                    line([dx * 9.0, 0.0], [0.0, dy * 9.0]);
+                }
+            }
+        }
+    }
+    ui.paint.unclip();
+}
+
 pub fn flat(ui: &mut Ui, view: &Flat, desk: &Desk) -> Vec<Shown> {
-    let all = drawn(desk, |p| Some(view.to_view(p)));
+    let spot = positions(desk, |p| Some(view.to_view(p)));
+    let all = drawn(desk, &spot);
     lines(ui, view.area, &all);
+    marks(ui, view.area, desk, &spot);
     all
 }
 
 pub fn space(ui: &mut Ui, view: &Space, desk: &Desk) {
-    let all = drawn(desk, |p| view.to_view(p));
+    let spot = positions(desk, |p| view.to_view(p));
+    let all = drawn(desk, &spot);
     lines(ui, view.area, &all);
+    marks(ui, view.area, desk, &spot);
     words(ui, view.area, &all);
 }

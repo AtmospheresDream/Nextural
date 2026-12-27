@@ -130,7 +130,14 @@ fn whole(row: &Value) -> bool {
     row.get("min").is_some()
 }
 
-pub fn link(plan: &Value, a: &Room, b: &Room, at: Option<[f64; 3]>, kind: Way) -> Option<Link> {
+pub fn link(
+    plan: &Value,
+    a: &Room,
+    b: &Room,
+    at: Option<[f64; 3]>,
+    kind: Way,
+    told: &std::collections::BTreeSet<i64>,
+) -> Option<Link> {
     let gap = gaps(std::slice::from_ref(b), a.limits)
         .into_iter()
         .find(|g| g.axis != 1 && g.far > 0.0)?;
@@ -180,7 +187,7 @@ pub fn link(plan: &Value, a: &Room, b: &Room, at: Option<[f64; 3]>, kind: Way) -
     }
     if kind == Way::Gate {
         row["kind"] = json!("destpathvator_trig");
-        row["tag"] = json!(rows::free_tag(plan));
+        row["tag"] = json!(rows::free_tag(plan, told));
     }
     let (mut min, mut max) = (a.limits.0, a.limits.1);
     (min[gap.axis], max[gap.axis]) = if gap.up {
@@ -345,6 +352,28 @@ mod tests {
     }
 
     #[test]
+    fn a_framed_gate_skips_a_custom_signal() {
+        let mut plan = plan();
+        plan["actors"] = json!([
+            {"kind":"switch_8","at":[100,0,384],"set":{"dtag":"1"}},
+            {"kind":"beast_brute","at":[448,0,320],"wait":"hidden","set":{"tag":"1"}}
+        ]);
+        let all = rooms(&plan);
+        let mut gate = link(
+            &plan,
+            &all[0],
+            &all[1],
+            None,
+            Way::Gate,
+            &Default::default(),
+        )
+        .unwrap();
+        gate.row["frame"] = json!({"width":32,"depth":16});
+        rows::add(&mut plan, gate.list, gate.row);
+        assert_eq!(nxmap::geometry(&plan).movers[0].zone.tag, 2);
+    }
+
+    #[test]
     fn a_ledge_is_the_top_of_a_block_beside_the_box() {
         let plan = json!({"blocks": [{"min": [0, 0, 0], "max": [512, 192, 256]}]});
         let own = ([64.0, 0.0, 256.0], [256.0, 128.0, 640.0]);
@@ -433,28 +462,29 @@ mod tests {
             between(&all, [1100.0, 100.0, 0.0], [0, 1], 8.0),
             Some((0, 1))
         );
+        let told = std::collections::BTreeSet::from([8]);
         for kind in WAYS {
-            let door = link(&plan, &all[0], &all[1], Some(at), kind).unwrap();
+            let door = link(&plan, &all[0], &all[1], Some(at), kind, &told).unwrap();
             assert_eq!((door.limits.0[0], door.limits.1[0]), (1024.0, 1152.0));
             assert_eq!(door.row["across"], json!(600));
             rows::add(&mut plan, door.list, door.row);
         }
-        assert_eq!(plan["doors"][1]["tag"], json!(8));
-        let up = link(&plan, &all[0], &all[2], None, Way::Door).unwrap();
+        assert_eq!(plan["doors"][1]["tag"], json!(1));
+        let up = link(&plan, &all[0], &all[2], None, Way::Door, &told).unwrap();
         assert_eq!((up.kind, up.list), (Way::Opening, "corridors"));
         rows::add(&mut plan, up.list, up.row);
         let high = json!({"name": "gallery", "min": [512, 320, 1152], "max": [1024, 640, 1664]});
         rows::add(&mut plan, "rooms", high);
         let all = rooms(&plan);
         for kind in [Way::Door, Way::Gate, Way::Opening, Way::Balcony] {
-            let edge = link(&plan, &all[0], &all[3], None, kind);
+            let edge = link(&plan, &all[0], &all[3], None, kind, &told);
             assert_eq!(edge, None, "the hall ends 64 above the gallery's floor");
         }
         plan["rooms"][0]["max"][1] = json!(768);
         let all = rooms(&plan);
         for (kind, across) in [(Way::Door, 640.0), (Way::Balcony, 896.0)] {
             let at = Some([across, 0.0, 0.0]);
-            let mut edge = link(&plan, &all[0], &all[3], at, kind).unwrap();
+            let mut edge = link(&plan, &all[0], &all[3], at, kind, &told).unwrap();
             assert_eq!((edge.kind, edge.list), (Way::Balcony, "windows"));
             assert_eq!((edge.limits.0[1], edge.limits.1[1]), (320.0, 576.0));
             edge.row["width"] = json!(192);

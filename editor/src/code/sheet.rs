@@ -35,12 +35,14 @@ pub struct Sheet {
     pub locals: HashMap<String, String>,
     pub whens: Vec<When>,
     pub calls: Vec<Call>,
+    pub spots: Vec<(usize, [f64; 3])>,
     pub parts: Vec<Range<usize>>,
 }
 
-pub fn inner(word: &str) -> Option<&str> {
+pub fn inner(word: &str) -> Option<String> {
     let quote = word.chars().next().filter(|c| matches!(c, '"' | '\''))?;
-    word.strip_prefix(quote)?.strip_suffix(quote)
+    let body = word.strip_prefix(quote)?.strip_suffix(quote)?;
+    super::host::decode(body)
 }
 
 impl Sheet {
@@ -97,6 +99,9 @@ impl Sheet {
                 return None;
             }
             let (text, end) = if word(k + 3) == "(" {
+                if word(k + 5) != ")" {
+                    return None;
+                }
                 (k + 4, k + 6)
             } else {
                 (k + 3, k + 4)
@@ -104,7 +109,7 @@ impl Sheet {
             let name = inner(word(text)).filter(|_| kind(text) == Some(Kind::Text))?;
             let place = at(text);
             let named = Named {
-                name: name.into(),
+                name,
                 at: place.start + 1..place.end - 1,
             };
             Some((named, end))
@@ -112,6 +117,28 @@ impl Sheet {
         let (mut things, mut locals) = (vec![], HashMap::new());
         let (mut whens, mut calls) = (vec![], vec![]);
         for k in 0..own.len() {
+            if word(k) == "vector"
+                && word(k + 1) == "."
+                && word(k + 2) == "create"
+                && word(k + 3) == "("
+                && (k == 0 || !matches!(word(k - 1), "." | ":"))
+            {
+                let mut n = k + 4;
+                let mut point = [0.0_f64; 3];
+                let literal = point.iter_mut().zip([",", ",", ")"]).all(|(axis, end)| {
+                    let minus = word(n) == "-";
+                    n += usize::from(minus);
+                    let Ok(value) = word(n).parse::<f64>() else {
+                        return false;
+                    };
+                    *axis = if minus { -value } else { value };
+                    n += 2;
+                    value.is_finite() && word(n - 1) == end
+                });
+                if literal {
+                    self.spots.push((self.line(at(k).start) + 1, point));
+                }
+            }
             let found = thing(k);
             if let Some((named, _)) = &found {
                 if k >= 3
@@ -146,21 +173,24 @@ impl Sheet {
             calls.push(Call {
                 on: on.clone(),
                 name: name.into(),
-                first: first.map(Into::into),
+                first: first.clone(),
                 at: at(k).start..at(open - 1).end,
                 first_at: at(open + 1),
             });
             let runs = word(open + 2) == "," && word(open + 3) == "function";
             let event = name.is_empty() && on == "on" || name == "on" && on == "map";
             if let (true, Some(what)) = (runs && (name == "when" || event), first) {
-                let head = own[open + 4..].iter().find_map(|i| self.pairs[*i]);
+                let head = own
+                    .get(open + 4)
+                    .filter(|_| word(open + 4) == "(")
+                    .and_then(|i| self.pairs[*i]);
                 let from = head.map_or(at(open + 3).end, |i| self.tokens[i].to);
                 let end = self.pairs[own[open + 3]].map(|i| self.tokens[i].from);
                 let place = at(open + 1);
                 let whole = self.pairs[own[open]].map(|i| self.tokens[i].to);
                 whens.push(When {
                     thing: if event { String::new() } else { on },
-                    what: what.into(),
+                    what,
                     what_at: place.start + 1..place.end - 1,
                     body: from..end.unwrap_or(text.len()).max(from),
                     whole: at(k).start..whole.unwrap_or(text.len()),
@@ -205,17 +235,23 @@ impl Sheet {
         let named = |range: &Range<usize>| {
             let bytes = self.starts[range.start]..self.range(range.end - 1, text).end;
             let inside = |at: usize| bytes.start <= at && at < bytes.end;
-            self.things
+            let start = self.things.partition_point(|t| t.at.start < bytes.start);
+            let first = self.tokens.partition_point(|t| t.from < bytes.start);
+            self.things[start..]
                 .iter()
+                .take_while(|t| t.at.start < bytes.end)
                 .any(|t| t.name == thing && inside(t.at.start))
-                || self.tokens.iter().any(|t| {
-                    t.kind == Kind::Name
-                        && inside(t.from)
-                        && self
-                            .locals
-                            .get(&text[t.range()])
-                            .is_some_and(|n| n == thing)
-                })
+                || self.tokens[first..]
+                    .iter()
+                    .take_while(|t| t.from < bytes.end)
+                    .any(|t| {
+                        t.kind == Kind::Name
+                            && inside(t.from)
+                            && self
+                                .locals
+                                .get(&text[t.range()])
+                                .is_some_and(|n| n == thing)
+                    })
         };
         self.parts.iter().filter(|p| named(p)).cloned().collect()
     }
@@ -230,7 +266,7 @@ impl Sheet {
             return None;
         };
         let (words, at) = word(i + 2)?;
-        Some((inner(words)?.to_owned(), at))
+        Some((inner(words)?, at))
     }
 
     pub fn thing_before(&self, colon: usize, text: &str) -> Option<&str> {
@@ -252,10 +288,11 @@ impl Sheet {
     }
 
     pub fn thing_at(&self, at: usize, text: &str) -> Option<&str> {
+        let first = self.things.partition_point(|t| t.at.end < at);
         if let Some(named) = self
             .things
-            .iter()
-            .find(|t| t.at.start <= at && at <= t.at.end)
+            .get(first)
+            .filter(|t| t.at.start <= at && at <= t.at.end)
         {
             return Some(&named.name);
         }
@@ -280,7 +317,7 @@ impl Sheet {
         let i = self.tokens.partition_point(|t| t.to < at);
         let token = self.tokens.get(i).filter(|t| t.kind == Kind::Text)?;
         let words = &text[token.range()];
-        let shut = words.len() > 1 && words.ends_with(&words[..1]) || words.ends_with("]]");
+        let shut = lex::closed(words) || words.starts_with('[') && words.ends_with("]]");
         (token.from < at && (at < token.to || !shut)).then(|| token.range())
     }
 
@@ -358,6 +395,27 @@ wheel:when("used", function()
     world.spawn("beast_sawbot", vector.create(300, 384, -5000))
 end)
 "#;
+
+    #[test]
+    fn names_use_luau_escapes_and_only_complete_arguments() {
+        let text = r#"map.thing("Hollow" .. " 2")
+map.thing("A\x22B")
+map.thing("A\034B")
+map.thing('A\u{22}B')
+map.thing("A\z
+  \"B")
+map.thing("A\xzzB")
+map.thing("Hollow""#;
+        let sheet = Sheet::new(text);
+        assert_eq!(sheet.things.len(), 4);
+        assert!(sheet.things.iter().all(|t| t.name == "A\"B"));
+    }
+
+    #[test]
+    fn only_literal_places_in_code_get_a_line_number() {
+        let text = "-- vector.create(1,2,3)\r\n\tvector.create(300, 384, -5000)\n' vector.create(7,8,9)'\nvector.create(x, y, z)\nvector.create(1, 2, 3 + 4)\nvector.create(1e1000,0,0)";
+        assert_eq!(Sheet::new(text).spots, [(2, [300.0, 384.0, -5000.0])]);
+    }
 
     #[test]
     fn the_lines_of_a_thing_are_found() {

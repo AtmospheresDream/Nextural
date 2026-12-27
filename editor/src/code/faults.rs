@@ -22,9 +22,20 @@ impl Fault {
             .rsplit_once("Did you mean ")?
             .1
             .strip_suffix('?')?;
-        let word = word.trim_matches('"');
+        let word = word
+            .strip_prefix('"')
+            .and_then(|w| w.strip_suffix('"'))
+            .unwrap_or(word);
         let word = if word == "not" { "not " } else { word };
         let old = text.get(self.at.clone())?;
+        if let Some(quote) = text[..self.at.start]
+            .chars()
+            .next_back()
+            .filter(|q| matches!(q, '"' | '\''))
+            && text[self.at.end..].starts_with(quote)
+        {
+            return Some(super::names::escaped(word, quote));
+        }
         Some(if old.starts_with(['"', '\'']) {
             super::names::quoted(word)
         } else {
@@ -269,6 +280,8 @@ struct Reader<'a> {
     text: &'a str,
     sheet: &'a Sheet,
     out: Vec<Fault>,
+    locals: Vec<&'a str>,
+    made: std::collections::HashSet<&'a str>,
 }
 
 impl Reader<'_> {
@@ -316,13 +329,11 @@ impl Reader<'_> {
         match raw.kind.as_str() {
             "name" => {
                 let name = raw.word(0);
-                if self.is_made(name) {
+                if self.made.contains(name) {
                     return;
                 }
-                let locals = self.sheet.tokens.iter().filter(|t| t.kind == Kind::Name);
-                let locals = locals.map(|t| &self.text[t.range()]);
-                let own: Vec<&str> = locals.filter(|w| *w != name && self.is_local(w)).collect();
-                let all = own.into_iter().chain(GLOBALS.split_whitespace());
+                let own = self.locals.iter().copied().filter(|w| *w != name);
+                let all = own.chain(GLOBALS.split_whitespace());
                 let more = did_you_mean(name, all);
                 self.put(at, format!("{name} is not known here.{more}"), true);
             }
@@ -481,22 +492,6 @@ impl Reader<'_> {
         found
     }
 
-    fn is_made(&self, name: &str) -> bool {
-        let tokens = &self.sheet.tokens;
-        (0..tokens.len()).any(|i| {
-            let word = |k: usize| tokens.get(k).map_or("", |t| &self.text[t.range()]);
-            word(i) == name && (word(i + 1) == "=" || i > 0 && word(i - 1) == "function")
-        })
-    }
-
-    fn is_local(&self, name: &str) -> bool {
-        let tokens = &self.sheet.tokens;
-        (1..tokens.len()).any(|i| {
-            let word = |k: usize| &self.text[tokens[k].range()];
-            word(i) == name && matches!(word(i - 1), "local" | "function" | "(" | "," | "for")
-        })
-    }
-
     fn own(&mut self, around: &Around) {
         let sheet = self.sheet;
         let map = sheet.map(self.text);
@@ -621,13 +616,20 @@ impl Reader<'_> {
         if !DEAF.contains(&when.what.as_str()) {
             return;
         }
-        for call in &self.sheet.calls {
+        let first = self
+            .sheet
+            .calls
+            .partition_point(|c| c.at.start < when.body.start);
+        for call in self.sheet.calls[first..]
+            .iter()
+            .take_while(|c| c.at.start < when.body.end)
+        {
             let name = format!("{}.{}", call.on, call.name);
             let deaf = matches!(
                 name.as_str(),
                 "world.spawn" | "world.trigger" | "player.give"
             );
-            if deaf && when.body.contains(&call.at.start) {
+            if deaf {
                 let words = format!(
                     "{name} does nothing inside \"{}\". Note that it happened and do it in the next \"tick\".",
                     when.what
@@ -643,9 +645,34 @@ pub fn read(text: &str, sheet: &Sheet, rows: &[Raw], around: &Around) -> Vec<Fau
         text,
         sheet,
         out: vec![],
+        locals: vec![],
+        made: Default::default(),
     };
     let broken: Vec<&Raw> = rows.iter().filter(|r| r.kind == "syntax").collect();
     if broken.is_empty() {
+        if rows.iter().any(|r| r.kind == "name") {
+            let word = |i| {
+                sheet
+                    .tokens
+                    .get(i)
+                    .map_or("", |t: &super::lex::Token| &text[t.range()])
+            };
+            for (i, token) in sheet
+                .tokens
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| t.kind == Kind::Name)
+            {
+                let before = if i > 0 { word(i - 1) } else { "" };
+                let name = &text[token.range()];
+                if before == "function" || word(i + 1) == "=" {
+                    reader.made.insert(name);
+                }
+                if matches!(before, "local" | "function" | "(" | "," | "for") {
+                    reader.locals.push(name);
+                }
+            }
+        }
         for row in rows {
             reader.raw(row, around);
         }
@@ -702,6 +729,91 @@ mod tests {
         let all = look(text);
         assert_eq!(all.len(), 1, "{text}: {all:?}");
         all[0].1.clone()
+    }
+
+    #[test]
+    fn broken_scripts_keep_every_mark_on_a_letter() {
+        use crate::code::complete::{self, Place};
+        let checker = Checker::new().unwrap();
+        let near = complete::Around {
+            known: None,
+            modules: &[],
+            maps: &[],
+        };
+        let around = Around {
+            files: &[],
+            maps: &[],
+            known: &|_| None,
+        };
+        let check = |text: &str| {
+            let sheet = Sheet::new(text);
+            checker.put("main", Some(text));
+            for token in &sheet.tokens {
+                assert!(!text[token.range()].is_empty());
+            }
+            for fault in read(text, &sheet, &checker.check("main"), &around) {
+                assert!(
+                    text.get(fault.at.clone()).is_some(),
+                    "{fault:?} in {text:?}"
+                );
+                fault.better(text);
+            }
+            for caret in [text.floor_char_boundary(text.len() / 2), text.len()] {
+                match complete::place(text, &sheet, caret, &near) {
+                    Place::Code { from, on } => {
+                        let line = sheet.line(caret);
+                        let all = checker.complete("main", (line, caret - sheet.starts[line]));
+                        complete::fitting(&complete::taken(all, &on), &text[from..caret]);
+                    }
+                    Place::Words { from, to, all } => {
+                        complete::fitting(&all, &text[from..caret]);
+                        assert!(text.get(caret..to).is_some());
+                    }
+                    Place::Nowhere => {}
+                }
+            }
+        };
+        let bits = [
+            "\r\n",
+            "\t",
+            "ö",
+            "閂",
+            "𐐀",
+            "\0",
+            "\\",
+            "\"",
+            "=",
+            "(",
+            ")",
+            "[",
+            "'",
+            "--",
+            "}",
+            "end ",
+            "function(",
+            "map.thing(",
+            "ui.",
+            "1e-",
+            "local ",
+            " ",
+            "on(",
+            ",",
+            "if ",
+            ":",
+            "return ",
+            "world.spawn(\"",
+        ];
+        let mut seed = 39_u32;
+        for n in 1..=256 {
+            let mut text = String::new();
+            for _ in 0..n % 51 {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                text.push_str(bits[seed as usize % bits.len()]);
+            }
+            check(&text);
+        }
+        check(&format!("-- {}\r\n\tui.mesage(\"ß\")", "閂".repeat(50_000)));
+        check(&"print(1)\r\n".repeat(20_000));
     }
 
     #[test]

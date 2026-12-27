@@ -107,6 +107,7 @@ pub struct Space {
     marks: Option<Mesh>,
     scene: Scene,
     about: [i32; 2],
+    height: f32,
     last: Option<Instant>,
     far: f32,
     looks: bool,
@@ -170,9 +171,10 @@ impl Space {
         ui.cursor = Pointer::Move;
     }
 
-    fn ground(&mut self, ui: &mut Ui, port: &Port, grid: &Grid, at: [f64; 3]) {
+    fn ground(&mut self, ui: &mut Ui, port: &Port, grid: &Grid, at: [f64; 3], y: f32) {
         let about = [0, 2].map(|i| (at[i] / 1024.0).round() as i32 * 8);
-        if self.lines.is_none() || self.about != about {
+        if self.lines.is_none() || self.about != about || self.height != y {
+            self.height = y;
             let line = |from: [f32; 3], to: [f32; 3], at: i32| Line {
                 from,
                 to,
@@ -183,8 +185,8 @@ impl Space {
                     let at = |k: usize, i: i32| (about[k] + i) as f32 * 128.0;
                     let (x, z) = (at(0, i), at(1, i));
                     [
-                        line([x, 0.0, at(1, -64)], [x, 0.0, at(1, 64)], about[0] + i),
-                        line([at(0, -64), 0.0, z], [at(0, 64), 0.0, z], about[1] + i),
+                        line([x, y, at(1, -64)], [x, y, at(1, 64)], about[0] + i),
+                        line([at(0, -64), y, z], [at(0, 64), y, z], about[1] + i),
                     ]
                 })
                 .collect();
@@ -213,9 +215,10 @@ impl Space {
         self.scene.show(ui, grid, draw, skins, sky, light);
         desk.live.draft(&desk.doc, &desk.models);
         let lag = desk.live.lag(&desk.doc);
+        let shown = crate::view::shown(desk);
         if desk.shown.textures {
             let away = moved(grid, lag);
-            let (doc, shown) = (&desk.doc, &desk.shown);
+            let doc = &desk.doc;
             let along = &doc.drift().places;
             let grid = |place: &Place| {
                 let class = rows::row(&shape.plan, place).map(|row| class(place, row));
@@ -236,7 +239,7 @@ impl Space {
         let Some(wire) = &mut desk.wire else {
             return;
         };
-        wire.update(&desk.live, &desk.doc, &desk.shown, &desk.models, eye);
+        wire.update(&desk.live, &desk.doc, &shown, &desk.models, eye);
         let mut near = *grid;
         for i in 0..4 {
             near[i * 4 + 2] -= BIAS * grid[i * 4 + 3];
@@ -350,13 +353,20 @@ impl Part for Space {
         }
         if desk.grid3 || !desk.facts.map {
             ui.stage.depth(true);
-            self.ground(ui, &port, &grid, desk.space.at);
+            self.ground(
+                ui,
+                &port,
+                &grid,
+                desk.space.at,
+                desk.doc.plane.map_or(0.0, |p| p[1] as f32),
+            );
             ui.stage.depth(false);
         }
         if map {
             ui.tags.clear();
             crate::view::links::space(ui, &space, desk);
             tools::space_over(ui, &space, desk);
+            super::script::marks(ui, desk, area, |p| space.eye.to_view(area, p));
         }
         if self.looks {
             let [x, y] = area.middle();

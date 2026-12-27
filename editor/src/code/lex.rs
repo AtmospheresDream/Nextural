@@ -45,6 +45,16 @@ fn quoted(bytes: &[u8], at: usize) -> usize {
     let mut i = at + 1;
     while let Some(b) = bytes.get(i) {
         match b {
+            b'\\' if bytes.get(i + 1) == Some(&b'z') => {
+                i += 1;
+                while bytes
+                    .get(i + 1)
+                    .is_some_and(|b| b.is_ascii_whitespace() || *b == 11)
+                {
+                    i += 1;
+                }
+            }
+            b'\\' if bytes.get(i + 1..i + 3) == Some(b"\r\n") => i += 2,
             b'\\' => i += 1,
             b'\n' if bytes[at] != b'`' => return i,
             b if *b == bytes[at] => return i + 1,
@@ -57,9 +67,10 @@ fn quoted(bytes: &[u8], at: usize) -> usize {
 
 fn number(bytes: &[u8], at: usize) -> usize {
     let mut i = at;
+    let mut hex = false;
     while let Some(b) = bytes.get(i) {
         let sign = matches!(b, b'+' | b'-') && matches!(bytes[i - 1], b'e' | b'E');
-        let hex = bytes[at..i].iter().any(|b| matches!(b, b'x' | b'X'));
+        hex |= matches!(b, b'x' | b'X');
         let dots = *b == b'.' && bytes.get(i + 1) == Some(&b'.');
         if dots || !(b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_') || sign && !hex) {
             break;
@@ -67,6 +78,14 @@ fn number(bytes: &[u8], at: usize) -> usize {
         i += 1;
     }
     i
+}
+
+pub fn escaped(left: &str) -> bool {
+    left.bytes().rev().take_while(|b| *b == b'\\').count() % 2 == 1
+}
+
+pub fn closed(word: &str) -> bool {
+    word.len() > 1 && word.ends_with(&word[..1]) && !escaped(&word[..word.len() - 1])
 }
 
 pub fn read(text: &str) -> Vec<Token> {

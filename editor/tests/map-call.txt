@@ -1,0 +1,39 @@
+size 1920 1080
+open rooms
+until Opened rooms
+do tool.thing
+click @shelf.find
+key Ctrl+A
+type red key
+click @shelf.list.0
+click 1292,440
+wait 200
+do tool.connect
+click 1292,440
+hold Shift
+click 1251,232
+see One hollow appears here when the player takes the red key.
+let Shift
+click 1333,265
+see Two hollows appear here when the player takes the red key.
+wait 200
+picture call.png
+key Esc
+key Esc
+click 1251,232
+see not there until called
+see Set off by
+click @values.starts
+see asleep until called
+picture choices.png
+key Up Enter
+wait 200
+see asleep until called
+picture sleeping.png
+do edit.undo
+see not there until called
+do map.numbers
+see 2 wait
+key Enter
+do file.save
+report

@@ -7,12 +7,14 @@ use crate::keys;
 use crate::look::Tint;
 use crate::paint::{Area, area};
 use crate::plan::kinds::{self, LEVELS};
-use crate::plan::{Class, Place, class, rows};
+use crate::plan::{Class, Place, class, links, rows};
 use crate::ui::{Field, List, Ui};
 use crate::view;
 use crate::view::wire::tint;
+use std::collections::BTreeSet;
 
-const GROUPS: [(&str, Option<Class>); 8] = [
+const TAG: usize = 8;
+const GROUPS: [(&str, Option<Class>); 9] = [
     ("Everything", None),
     ("Rooms", Some(Class::Room)),
     ("Blocks", Some(Class::Block)),
@@ -21,6 +23,7 @@ const GROUPS: [(&str, Option<Class>); 8] = [
     ("Pick-ups", Some(Class::Item)),
     ("Boxes, sounds", Some(Class::Trigger)),
     ("Lights", Some(Class::Light)),
+    ("Tag number", None),
 ];
 const ROWS: usize = 4095;
 
@@ -40,6 +43,10 @@ pub struct Find {
     row: usize,
     made: Option<(u64, u64)>,
     all: Vec<Entry>,
+    tag: Option<i64>,
+    senders: BTreeSet<Place>,
+    receivers: BTreeSet<Place>,
+    visited: bool,
 }
 
 impl Find {
@@ -49,6 +56,7 @@ impl Find {
             return;
         }
         self.made = made;
+        self.tag = None;
         let plan = desk.doc.plan();
         let entry = |place: Place| {
             let row = rows::row(plan, &place)?;
@@ -81,7 +89,25 @@ impl Find {
         self.all = rows::places(plan).into_iter().filter_map(entry).collect();
     }
 
+    fn trace(&mut self, desk: &Desk) {
+        let n = self.words.trim().parse::<i64>().ok().filter(|n| *n != 0);
+        if self.tag != n || n.is_none() {
+            self.tag = n;
+            (self.senders, self.receivers) = n
+                .map(|n| links::tagged(desk.doc.plan(), n))
+                .unwrap_or_default();
+        }
+    }
+
     fn found(&self) -> Vec<&Entry> {
+        if self.group == TAG {
+            let senders = self.all.iter().filter(|e| self.senders.contains(&e.place));
+            let others = self
+                .all
+                .iter()
+                .filter(|e| self.receivers.contains(&e.place) && !self.senders.contains(&e.place));
+            return senders.chain(others).collect();
+        }
         let all = self.words.trim().to_lowercase();
         let words: Vec<&str> = all.split_whitespace().collect();
         let group = GROUPS.get(self.group).and_then(|g| g.1);
@@ -113,8 +139,10 @@ impl Find {
         let names: Vec<&str> = GROUPS.iter().map(|g| g.0).collect();
         let style = Field::default();
         if let Some(pick) = ui.drop_list("find.group", box_, &names, Some(self.group), &style) {
-            (self.group, self.row) = (pick, 0);
+            (self.group, self.row, self.visited) = (pick, 0, false);
+            ui.focus("find.words");
         }
+        let by_tag = self.group == TAG;
         let count = self.found().len();
         for (code, by) in [(keys::DOWN, 1), (keys::UP, -1)] {
             if ui.pressed_in("find.words", &[code]) {
@@ -125,13 +153,39 @@ impl Find {
         }
         let mut done = ui.pressed_in("find.words", &[keys::ENTER, keys::PAD_ENTER]);
         let style = Field {
-            hint: "part of a name, a kind or a room",
+            hint: if by_tag {
+                "tag number"
+            } else {
+                "part of a name, a kind or a room"
+            },
             icon: "look",
             live: true,
             ..Field::default()
         };
         if let Some(words) = ui.field("find.words", top, &self.words.clone(), &style) {
-            (self.words, self.row) = (words, 0);
+            (self.words, self.row, self.visited) = (words, 0, false);
+            ui.reveal("find.list", 0.0, 19.0, room.h - 40.0);
+        }
+        if by_tag {
+            self.trace(desk);
+            let summary = room.top(22.0);
+            let script = if self
+                .tag
+                .is_some_and(|n| desk.script.code.sent().contains(&n))
+            {
+                "   A script also sends this number."
+            } else {
+                ""
+            };
+            ui.say(
+                [summary.x, summary.y + 5.0],
+                &format!(
+                    "Senders {}     Receivers {}{script}",
+                    self.senders.len(),
+                    self.receivers.len()
+                ),
+                look.dim,
+            );
         }
         room.top(8.0);
         let mut foot = room.bottom(24.0);
@@ -139,6 +193,7 @@ impl Find {
         ui.paint.fill(room, look.field);
         ui.paint.frame(room, look.line2);
         let found = self.found();
+        let count = found.len();
         let list = List {
             high: 19.0,
             count: found.len(),
@@ -158,7 +213,17 @@ impl Find {
                 look.ink,
             );
             let kind = area(line.x + 22.0 + half, y, half * 0.8 - 6.0, 16.0);
-            ui.say_in(kind, &entry.kind, look.dim);
+            let role = match (
+                by_tag,
+                self.senders.contains(&entry.place),
+                self.receivers.contains(&entry.place),
+            ) {
+                (true, true, true) => "Sends and receives",
+                (true, true, false) => "Sends",
+                (true, false, true) => "Receives",
+                _ => &entry.kind,
+            };
+            ui.say_in(kind, role, look.dim);
             let x = kind.x + half * 0.8;
             let rest = area(x, y, line.x + line.w - x - 4.0, 16.0);
             ui.say_in(rest, &entry.room, look.dim);
@@ -166,7 +231,11 @@ impl Find {
         let mut goes = pick.map(|p| p.row).or(done.then_some(self.row));
         let every: Vec<Place> = found.iter().map(|e| e.place).collect();
         if found.is_empty() {
-            let words = "Nothing in this map has that name.";
+            let words = match (by_tag, self.tag) {
+                (true, None) => "Type a non-zero tag number.",
+                (true, Some(_)) => "No map objects use this tag.",
+                _ => "Nothing in this map has that name.",
+            };
             ui.say([room.x + 8.0, room.y + 6.0], words, look.dim);
         }
         done |= pick.is_some_and(|p| p.twice);
@@ -175,11 +244,16 @@ impl Find {
         if ui.button("find.close", box_, "Close", true) {
             return true;
         }
-        let words = format!("Choose all {count}");
+        let available: Vec<_> = every
+            .iter()
+            .copied()
+            .filter(|p| desk.doc.pickable(*p))
+            .collect();
+        let words = format!("Choose all {}", available.len());
         let wide = (ui.wide(&words) + 28.0).round();
-        if ui.button("find.all", foot.right(wide), &words, count > 0) {
-            desk.doc.choose(&every);
-            view::go(desk, &every);
+        if ui.button("find.all", foot.right(wide), &words, !available.is_empty()) {
+            desk.doc.choose(&available);
+            view::go(desk, &available);
             return true;
         }
         foot.right(8.0);
@@ -187,7 +261,14 @@ impl Find {
             goes = Some(self.row);
             done = true;
         }
+        foot.right(8.0);
+        if ui.button("find.next", foot.right(70.0), "Next", count > 0) && count > 0 {
+            let next = (self.row + usize::from(self.visited)) % count;
+            ui.reveal("find.list", next as f32 * 19.0, 19.0, room.h - 2.0);
+            goes = Some(next);
+        }
         if let Some(at) = goes {
+            self.visited = true;
             self.row = at;
             if let Some(place) = every.get(at) {
                 desk.doc.choose(&[*place]);
@@ -227,10 +308,21 @@ fn count(desk: &Desk) -> Vec<(String, String)> {
     ];
     for (name, bit) in LEVELS {
         let foes = all.iter().filter(|(p, r)| {
-            let skill = r.get("skill").and_then(serde_json::Value::as_i64);
-            class(p, r) == Class::Enemy && skill.unwrap_or(255) & bit != 0
+            class(p, r) == Class::Enemy && kinds::skill(r) & bit != 0 && kinds::hostile(r)
         });
-        out.push((format!("Enemies on {name}"), foes.count().to_string()));
+        let later = foes
+            .clone()
+            .filter(|(_, row)| crate::plan::links::waiting(row))
+            .count();
+        let total = foes.count();
+        let words = if later == 0 {
+            total.to_string()
+        } else if later == 1 {
+            format!("{total} (1 waits)")
+        } else {
+            format!("{total} ({later} wait)")
+        };
+        out.push((format!("Enemies on {name}"), words));
     }
     let things = geometry.things.len() + geometry.movers.len();
     out.push(("Things for the game".into(), format!("{things} of {ROWS}")));
@@ -246,7 +338,12 @@ impl Part for Find {
         if ui.is_open("find") {
             self.read(desk);
             let mut done = false;
-            ui.dialog("find", "Find by name", [560.0, 420.0], |ui, room| {
+            let title = if self.group == TAG {
+                "Find a tag"
+            } else {
+                "Find by name"
+            };
+            ui.dialog("find", title, [560.0, 420.0], |ui, room| {
                 done = self.page(ui, room, desk);
             });
             if done {
@@ -282,15 +379,36 @@ impl Part for Find {
         }
     }
 
-    fn order(&mut self, id: Do, ui: &mut Ui, _: &mut Desk, _: &mut Files) -> bool {
+    fn order(&mut self, id: Do, ui: &mut Ui, desk: &mut Desk, _: &mut Files) -> bool {
         match id {
-            Do::Find => {
-                (self.row, self.group) = (0, 0);
+            Do::Find | Do::FindTag => {
+                self.visited = false;
+                (self.row, self.group) = (0, if id == Do::FindTag { TAG } else { 0 });
                 self.words.clear();
                 ui.open_dialog("find");
                 ui.focus("find.words");
             }
             Do::Numbers => ui.open_dialog("numbers"),
+            Do::JumpNodes => match nxmap::jump_nodes(desk.doc.kept()) {
+                Err(why) => desk.say(&why),
+                Ok(nodes) if nodes.is_empty() => {
+                    desk.say("No new jumps found. Check the height above the ledges.")
+                }
+                Ok(nodes) => {
+                    let added: Vec<_> = desk.doc.change("Add jump nodes", |plan| {
+                        nodes
+                            .into_iter()
+                            .filter_map(|row| rows::add(plan, "actors", row))
+                            .collect()
+                    });
+                    desk.shown.triggers = true;
+                    desk.doc.choose(&added);
+                    desk.say(&format!(
+                        "Added {} jump nodes. Drag one to move the landing.",
+                        added.len()
+                    ));
+                }
+            },
             _ => return false,
         }
         true

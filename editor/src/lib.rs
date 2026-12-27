@@ -32,7 +32,6 @@ use parts::Parts;
 use settings::Settings;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 use ui::Ui;
 use window::{Event, Window};
@@ -43,13 +42,13 @@ const LEAST: [f32; 2] = [860.0, 540.0];
 const HELP: &str = "quarry [mod.txt or its folder]
   --drive FILE   do what the file says, - reads from standard input
   --sample       show made-up content
+  --gl21         use OpenGL 2.1 even if the driver offers 3.3
   --game FOLDER  where Zortch is installed, if it is not found by itself
   --site ADDRESS  publish to a site on this computer, http://127.0.0.1:PORT;
                   with --drive nothing else is ever asked
   --version";
 
 struct App {
-    gl: Rc<glow::Context>,
     ui: Ui,
     desk: Desk,
     parts: Parts,
@@ -63,11 +62,11 @@ struct App {
 }
 
 impl App {
-    fn paint(&mut self, window: &mut Window) {
+    fn paint(&mut self, window: &mut Window) -> Result<(), String> {
         let start = Instant::now();
         let (points, dots) = window.size();
         if dots[0] < 1 || dots[1] < 1 {
-            return;
+            return Ok(());
         }
         let most = [0, 1].map(|i| dots[i] as f32 / LEAST[i]);
         let scale = match self.drive.as_ref().map(|d| d.scale) {
@@ -113,11 +112,11 @@ impl App {
         let drawn = start.elapsed();
         if let Some(drive) = &mut self.drive
             && let Some(path) = drive.picture.take()
-            && let Err(why) = shoot(&self.gl, dots, &path)
+            && let Err(why) = shoot(&self.ui.gl, dots, &path)
         {
             eprintln!("{}: {why}", path.display());
         }
-        window.swap();
+        window.swap()?;
         if let Some(drive) = &mut self.drive {
             drive
                 .times
@@ -129,6 +128,7 @@ impl App {
         let points = |v: f32| (v / self.per) as i32;
         window.typing(self.ui.typing.map(|a| [a.x, a.y, a.w, a.h].map(points)));
         self.files.run(window);
+        Ok(())
     }
 
     fn wait(&self) -> Duration {
@@ -193,6 +193,7 @@ fn shoot(gl: &glow::Context, dots: [i32; 2], path: &Path) -> Result<(), String> 
 }
 
 fn run() -> Result<u8, String> {
+    let mut gl21 = false;
     let (mut drive, mut sample, mut path) = (None, false, None);
     let (mut game, mut site) = (None, None);
     let mut words = std::env::args_os().skip(1);
@@ -203,6 +204,7 @@ fn run() -> Result<u8, String> {
                 drive = Some(Drive::new(&from.to_string_lossy())?);
             }
             Some("--sample") => sample = true,
+            Some("--gl21") => gl21 = true,
             Some("--game") => {
                 let folder = PathBuf::from(words.next().ok_or("--game needs a folder")?);
                 game = Some(nxrun::games::folder(&folder)?);
@@ -238,9 +240,19 @@ fn run() -> Result<u8, String> {
         None if drive.is_some() => Site::local("http://127.0.0.1:9").map_err(|f| f.text)?,
         None => Site::default(),
     };
-    let mut window = Window::new("Quarry", set.size, set.full)?;
-    let gl = Rc::new(window.gl());
-    let mut ui = Ui::new(&gl)?;
+    let open = |old| -> Result<_, String> {
+        let window = Window::new("Quarry", set.size, set.full, old)?;
+        let gl = paint::Gl::new(window.gl(), old)?;
+        let ui = Ui::new(&gl)?;
+        unsafe { gl.clear(glow::COLOR_BUFFER_BIT) };
+        window.swap()?;
+        Ok((window, ui))
+    };
+    let (mut window, mut ui) = if gl21 {
+        open(true)
+    } else {
+        open(false).or_else(|_| open(true))
+    }?;
     if drive.is_some() {
         ui.places = Some(Default::default());
         ui.paint.seen = Some(vec![]);
@@ -252,7 +264,6 @@ fn run() -> Result<u8, String> {
     }
     desk.wanted.extend(path);
     let mut app = App {
-        gl,
         ui,
         desk,
         parts: Parts::default(),
@@ -264,12 +275,18 @@ fn run() -> Result<u8, String> {
         kept,
         per: 1.0,
     };
-    app.paint(&mut window);
+    app.paint(&mut window)?;
     let mut busy = true;
     while !app.frame.done {
         window.wait(if busy { Duration::ZERO } else { app.wait() });
         let due = app.ui.wants_more() || app.ui.wake().is_some_and(|t| t <= Instant::now());
-        let events = window.poll(&mut |w| app.paint(w));
+        let mut painted = Ok(());
+        let events = window.poll(&mut |w| {
+            if painted.is_ok() {
+                painted = app.paint(w);
+            }
+        });
+        painted?;
         let driven = app.drive.is_some();
         let fresh = !events.is_empty();
         app.queue.extend(
@@ -297,7 +314,7 @@ fn run() -> Result<u8, String> {
             busy = false;
         }
         if go {
-            app.paint(&mut window);
+            app.paint(&mut window)?;
         }
         if app.queue.is_empty() {
             app.keep(&window);
@@ -332,7 +349,7 @@ pub fn main() -> std::process::ExitCode {
     match run() {
         Ok(code) => std::process::ExitCode::from(code),
         Err(why) => {
-            window::tell("Quarry cannot start", &why);
+            window::tell("Quarry", &why);
             std::process::ExitCode::from(1)
         }
     }

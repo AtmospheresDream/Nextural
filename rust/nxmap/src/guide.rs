@@ -84,12 +84,17 @@ fn with_cells(
 
 fn position(text: &str) -> Result<Vec3, String> {
     let mut out = [0.0; 3];
-    let mut parts = text.trim_matches('`').split(' ');
+    let mut parts = text.trim_matches('`').split_whitespace();
+    let wrong = || format!("{text} needs three finite coordinates, x y z");
     for v in &mut out {
         *v = parts
             .next()
-            .and_then(|p| p.parse().ok())
-            .ok_or_else(|| format!("{text} is not a position"))?;
+            .and_then(|p| p.parse::<f32>().ok())
+            .filter(|p| p.is_finite())
+            .ok_or_else(wrong)?;
+    }
+    if parts.next().is_some() {
+        return Err(wrong());
     }
     Ok(out)
 }
@@ -249,8 +254,10 @@ fn gathered(game: &Path, places: &Page) -> Result<Value, String> {
 }
 
 fn place_cells(data: &Value, row: &Row<'_>) -> Result<Vec<String>, String> {
-    let kept = row.cells.len().saturating_sub(PLACE_KEYS.len());
-    let mut cells: Vec<String> = row.cells[..kept].iter().map(|c| (*c).to_owned()).collect();
+    if !(5..=5 + PLACE_KEYS.len()).contains(&row.cells.len()) {
+        return Err("a place needs five written columns and up to four measurements".to_owned());
+    }
+    let mut cells: Vec<String> = row.cells[..5].iter().map(|c| (*c).to_owned()).collect();
     let get = |key: &str| value(data, &format!("places.{}.{key}", row.id));
     for key in PLACE_KEYS {
         cells.push(match key {
@@ -469,6 +476,26 @@ mod tests {
         assert_eq!(get("player.x as percent"), Ok("25%".to_owned()));
         assert_eq!(get("player.x / player.y"), Ok("0.5".to_owned()));
         assert!(get("player.z").is_err());
+    }
+
+    #[test]
+    fn a_short_place_row_keeps_its_description() {
+        let data = json!({"places": {"hall": {
+            "short_side": 256, "long_side": 512, "enemies": 2
+        }}});
+        let text = "| <a id=\"hall\"></a>Hall | e1m1 | `0 0 0` | `90` | Look here |";
+        let filled = with_cells(text, |r| place_cells(&data, r));
+        assert_eq!(
+            filled,
+            Ok(format!("{text} 256 x 512 | open | none baked | 2 |\n"))
+        );
+    }
+
+    #[test]
+    fn a_place_needs_three_finite_coordinates() {
+        assert!(position("`1 2 3 4`").is_err());
+        assert!(position("`1 NaN 3`").is_err());
+        assert!(position("`1 2 1e90`").is_err());
     }
 
     #[test]

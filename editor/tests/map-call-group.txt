@@ -1,0 +1,34 @@
+size 1920 1080
+open rooms
+until Opened rooms
+do tool.connect
+click 1292,357
+click 1251,232
+see One hollow appears here when the door opens.
+key Esc
+key Esc
+click 1251,232
+see not there until called
+do edit.delete
+wait 500
+do view.problems
+until , checked
+picture lost.png
+see Sets something off, but nothing listens to it.
+click @checks.mend
+until Nothing is wrong
+do edit.undo
+do edit.undo
+do edit.undo
+do view.problems
+wait 200
+do view.reset
+click 1251,232
+hold Ctrl
+click 1340,223
+let Ctrl
+do tool.connect
+click 1333,265
+picture group.png
+see One hollow appears here when the last enemy in the group dies.
+report

@@ -163,8 +163,8 @@ impl Bar<'_> {
     fn icon(&mut self, id: Do) {
         let command = commands::of(id);
         let box_ = area(self.x, self.y, 24.0, 22.0);
-        let live = command.can(self.desk);
-        let on = command.on(self.desk);
+        let live = (self.desk.facts.opened || self.desk.sample) && command.can(self.desk);
+        let on = live && command.on(self.desk);
         if self
             .ui
             .icon_button(command.word, box_, command.icon, on, live)
@@ -466,19 +466,43 @@ impl Frame {
         if row.desk.page == Page::Map {
             row.icon(Do::Grid);
             row.icon(Do::Snap);
-            row.size();
+            if row.desk.facts.opened || row.desk.sample {
+                row.size();
+            }
             row.icon(Do::Lock);
             row.line();
         }
         row.icon(Do::Undo);
         row.icon(Do::Redo);
         if row.desk.page == Page::Map {
-            for group in [&[Do::Turn, Do::Hide, Do::ShowAll][..], &[Do::Go, Do::One]] {
+            for group in [
+                &[Do::Turn, Do::Hide, Do::ShowAll][..],
+                &[Do::Go, Do::One, Do::Height],
+            ] {
                 row.line();
                 for id in group {
                     row.icon(*id);
                 }
             }
+        }
+        if row.desk.page == Page::Map && !row.desk.sample {
+            let locked = row.desk.doc.locked();
+            let id = if locked { Do::Unlock } else { Do::Freeze };
+            let words = if row.desk.doc.only_things() {
+                "Things only"
+            } else if locked {
+                "Locked"
+            } else {
+                "Lock"
+            };
+            let box_ = area(row.x + 4.0, row.y, row.ui.whole(words) + 16.0, 22.0);
+            if row
+                .ui
+                .button("bar.lock", box_, words, commands::of(id).can(row.desk))
+            {
+                row.desk.order(id);
+            }
+            row.desk.hint(row.ui, "bar.lock", box_, id, Side::Below);
         }
         let y = bar.y;
         let play = bar.w - 80.0;
@@ -514,6 +538,13 @@ impl Frame {
         ui.paint.down(more.x + 1.0, y + 6.0, 16.0, look.line);
         ui.arrow_down(more.x + 5.0, y + 12.0, look.edge);
         desk.hint(ui, "map.play", go, id, Side::Below);
+        ui.hint(
+            "play.more",
+            more,
+            "Play options and difficulty",
+            "",
+            Side::Below,
+        );
         if touch.click {
             desk.order(id);
         }
@@ -529,11 +560,13 @@ impl Frame {
         }
         let facts = &desk.facts;
         let (icon, count) = match (facts.errors, facts.warnings) {
-            (0, 0) => ("num", String::new()),
+            (0, 0) if desk.live.is_checked(&desk.doc) => ("tick", String::new()),
+            (0, 0) => ("look", String::new()),
             (0, n) => ("warn", n.to_string()),
             (e, n) => ("err", (e + n).to_string()),
         };
-        let box_ = area(play - 50.0, y + 2.0, 38.0, 24.0);
+        let inset = if count.is_empty() { 7.0 } else { 0.0 };
+        let box_ = area(play - 50.0 + inset, y + 2.0, 38.0 - inset * 2.0, 24.0);
         let touch = ui.touch("view.problems", box_);
         if desk.pane == Some(Pane::Problems) {
             ui.paint.fill(box_, look.on);
@@ -541,8 +574,7 @@ impl Frame {
         } else if touch.over {
             ui.paint.frame(box_, look.on_line);
         }
-        let part = if count.is_empty() { 84 } else { 255 };
-        ui.paint.icon(icon, play - 46.0, y + 6.0, part);
+        ui.paint.icon(icon, box_.x + 4.0, y + 6.0, 255);
         ui.say([play - 26.0, y + 6.0], &count, look.ink);
         desk.hint(ui, "view.problems", box_, Do::Problems, Side::Below);
         if touch.click {
@@ -702,7 +734,7 @@ impl Frame {
         let head = rest.top(25.0);
         ui.paint.fill(head, look.ground);
         ui.paint.clip(head);
-        let short = head.w < 520.0;
+        let short = head.w < 420.0;
         let tabs = ["This thing", "This map", "Whole mod"];
         if let Some(tab) = ui.tabs("script", head, &tabs, desk.script.tab, true) {
             desk.script.tab = tab;
@@ -745,7 +777,7 @@ impl Frame {
             ("script.wide", "wide", Some(Do::ScriptWide)),
             ("script.out", "out", Some(Do::ScriptOut)),
         ] {
-            if short && id == Some(Do::ScriptOut) {
+            if right.x + right.w - 24.0 < x && id == Some(Do::ScriptOut) {
                 continue;
             }
             let box_ = area(right.right(24.0).x, head.y + 1.0, 24.0, 22.0);
@@ -856,7 +888,7 @@ impl Frame {
             let box_ = area(x, y + 1.0, w, 18.0);
             let key = format!("status.{}", name.to_lowercase());
             let touch = ui.touch(&key, box_);
-            if desk.pane == Some(pane) {
+            if desk.pane == Some(pane) && (pane != Pane::Script || desk.page == Page::Map) {
                 ui.paint.fill(box_, look.on);
                 ui.paint.frame(box_, look.on_line);
             } else if touch.over {
@@ -877,23 +909,63 @@ impl Frame {
             _ => desk.status.more.clone(),
         };
         let status = &desk.status;
-        let said = desk.words();
-        let cells = [said, &status.chosen, &status.place, &status.zoom, &more];
+        let position = desk.script.position.as_deref();
+        let said = if status.said.is_empty() {
+            position.unwrap_or_else(|| desk.words())
+        } else {
+            desk.words()
+        };
+        let place = position
+            .filter(|_| !status.said.is_empty())
+            .unwrap_or(&status.place);
         let short = (164.0 + 430.0 + 190.0 + 170.0 + 96.0 + 90.0 - bar.w).max(0.0);
         let mut x = 164.0;
-        let said = x + ui.whole(said) + 20.0;
+        let mut message = said;
+        let short_name;
+        let mut end = x + ui.whole(message) + 20.0;
+        let mut choose_game = false;
+        if desk.game.is_none()
+            && !desk.sample
+            && desk.light.part().is_none()
+            && status.chosen.is_empty()
+            && position.is_none()
+        {
+            let words = "Zortch was not found. Choose Tools, Folder of Zortch.";
+            let wide = ui.whole(words) + 16.0;
+            if end + wide > bar.w && message.starts_with("Opened ") {
+                short_name = ui.fit(message, bar.w - x - wide - 20.0);
+                message = &short_name;
+                end = x + ui.whole(message) + 20.0;
+            }
+            let at = if message.is_empty() { x } else { end };
+            if at + wide <= bar.w {
+                let link = area(at, y + 1.0, wide, 18.0);
+                let touch = ui.touch("status.game", link);
+                if touch.over {
+                    ui.paint.fill(link, look.changed);
+                }
+                ui.paint.down(at, y + 4.0, 13.0, look.line);
+                ui.say([at + 8.0, y + 2.0], words, look.word);
+                choose_game = touch.click;
+                end = at + wide;
+            }
+        }
+        let cells = [message, &status.chosen, place, &status.zoom, &more];
         for (words, wide) in
             cells
                 .into_iter()
                 .zip([(430.0 - short).max(60.0), 190.0, 170.0, 96.0, 400.0])
         {
             let first = x == 164.0;
-            if !words.is_empty() && (first || x >= said) {
-                let room = if first { (said - x).max(wide) } else { wide };
+            if !words.is_empty() && (first || x >= end) {
+                let room = if first { (end - x).max(wide) } else { wide };
                 ui.paint.down(x, y + 4.0, 13.0, look.line);
                 ui.say_in(area(x + 8.0, y + 2.0, room - 12.0, 16.0), words, look.ink);
             }
             x += wide;
+        }
+        if choose_game {
+            desk.order(Do::Game);
         }
         if let Some(part) = desk.light.part() {
             let mut rest = bar;
@@ -1085,8 +1157,11 @@ impl Frame {
                 desk.play.level = tag - LEVEL;
             } else if let Some(i) = tag.checked_sub(RECENT) {
                 desk.dropped.extend(desk.recent.get(i).cloned());
-            } else {
-                desk.orders.extend(commands::at(tag));
+            } else if let Some(id) = commands::at(tag) {
+                if matches!(id, Do::Height | Do::SnapHeight) {
+                    desk.height = Default::default();
+                }
+                desk.order(id);
             }
             ui.again();
         }

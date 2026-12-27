@@ -20,7 +20,7 @@ const TILE: [f32; 2] = [168.0, 140.0];
 const FOLDER: &str = "nextural-mods";
 
 struct Copy {
-    title: String,
+    row: manifest::MapRow,
     file: String,
     seen: Option<Arc<Seen>>,
 }
@@ -86,13 +86,17 @@ fn folder(desk: &Desk) -> PathBuf {
 }
 
 impl Fresh {
-    fn begin(&mut self, ui: &mut Ui, form: Form) {
+    fn plans(&mut self) {
         if self.seen.is_empty() {
             let plans = ALL.iter().map(|s| serde_json::from_str(s.plan));
             self.seen = plans
                 .map(|p| p.map_or(Seen::default(), |p| look(&p)))
                 .collect();
         }
+    }
+
+    fn begin(&mut self, ui: &mut Ui, form: Form) {
+        self.plans();
         self.form = Some(form);
         ui.open_dialog("fresh");
         ui.focus("fresh.name");
@@ -114,8 +118,10 @@ impl Fresh {
     }
 
     pub fn new_map(&mut self, ui: &mut Ui, desk: &Desk, seen: Option<Arc<Seen>>) {
-        let chosen = desk.campaign.chosen.as_deref();
-        let copy = desk.doc.maps().find(|m| chosen == Some(m.1));
+        let copy = desk
+            .campaign
+            .selected(desk)
+            .and_then(|i| desk.doc.maps().nth(i));
         self.begin(
             ui,
             Form {
@@ -125,7 +131,7 @@ impl Fresh {
                 start: 1,
                 fault: String::new(),
                 copy: copy.map(|(row, file)| Copy {
-                    title: row.title.clone(),
+                    row: row.clone(),
                     file: file.into(),
                     seen,
                 }),
@@ -171,13 +177,13 @@ impl Fresh {
         let look = ui.look();
         ui.paint.fill(room, look.field);
         let mut rest = room.shrink(28.0);
-        rest.w = rest.w.min(760.0);
+        rest.w = rest.w.min(1360.0);
         for (id, name, words, says) in [
             (
                 Do::New,
                 "welcome.new",
                 "New mod...",
-                "Eight maps to begin with, from an empty one to an arena",
+                "Click a plan below to start with it.",
             ),
             (
                 Do::Open,
@@ -210,6 +216,35 @@ impl Fresh {
             let says =
                 "Zortch was not found. Without it there are no textures, and F9 does not work.";
             ui.say_in(area(line.x, line.y + 4.0, line.w, 16.0), says, look.ink);
+        }
+        self.plans();
+        rest.top(10.0);
+        let width = ((rest.w - 12.0) / 4.0).floor().max(144.0);
+        let height = ((rest.h - 100.0) / 2.0).floor().clamp(112.0, 224.0);
+        let plans = rest.top(2.0 * height + 4.0);
+        let pick = ui.tiles(
+            "welcome.starts",
+            plans,
+            [width, height],
+            ALL.len(),
+            None,
+            |ui, i, tile, _| {
+                if ui.over(tile) {
+                    ui.paint.fill(tile, look.changed);
+                }
+                let mut rest = tile.shrink(4.0);
+                let title = rest.bottom(23.0);
+                picture(ui, rest, &self.seen[i]);
+                ui.bold([title.x, title.y + 4.0], ALL[i].title, look.ink);
+                let key = format!("welcome.starts.{i}");
+                ui.hint(&key, tile, ALL[i].about, "", crate::ui::Side::Below);
+            },
+        );
+        if let Some(pick) = pick {
+            self.new_mod(ui, desk);
+            if let Some(form) = &mut self.form {
+                form.start = pick.row;
+            }
         }
         if self.known.is_empty() {
             return;
@@ -306,7 +341,7 @@ impl Fresh {
                     let (words, seen) = match ALL.get(i) {
                         Some(start) => (start.title.to_owned(), seen.get(i)),
                         None => (
-                            copy.map_or(String::new(), |c| format!("Copy of {}", c.title)),
+                            copy.map_or(String::new(), |c| format!("Copy of {}", c.row.title)),
                             copy.and_then(|c| c.seen.as_deref()),
                         ),
                     };
@@ -394,21 +429,21 @@ fn make_map(desk: &mut Desk, form: &Form) -> Result<(), String> {
     let title = starts::title_ok(&form.name);
     let root = desk.doc.folder().map(PathBuf::from);
     let id = free_id(desk, &title);
-    let after = desk.campaign.chosen.clone();
-    let after = desk.doc.maps().find(|m| after.as_deref() == Some(m.1));
-    let after = after.map(|m| m.0.id.clone());
+    let after = desk
+        .campaign
+        .selected(desk)
+        .map(|i| desk.doc.manifest().maps[i].id.clone());
     let text = desk.doc.text(disk::MANIFEST)?;
     let text = text.ok_or("There is no mod.txt here yet.")?;
     let mut bring = vec![];
     let (plan, text) = match ALL.get(form.start) {
         Some(start) => (
-            start.plan.to_owned(),
+            starts::fresh(start.plan, true)?,
             starts::section(&text, &id, &title, start.sky),
         ),
         None => {
             let copy = form.copy.as_ref().ok_or("There is no map to copy.")?;
-            let row = desk.doc.maps().find(|m| m.1 == copy.file);
-            let row = row.map(|m| m.0.clone()).unwrap_or_default();
+            let row = &copy.row;
             let plan = desk.doc.text(&copy.file)?;
             let plan = plan.ok_or_else(|| format!("There is no {} yet.", copy.file))?;
             let mut text = starts::section(&text, &id, &title, &row.sky);
@@ -421,7 +456,7 @@ fn make_map(desk: &mut Desk, form: &Form) -> Result<(), String> {
                 let own = own.map(|name| (format!("maps/map_{id}/{name}"), beside.join(name)));
                 bring = own.collect();
             }
-            (plan.to_string(), text)
+            (starts::fresh(&plan, false)?, text)
         }
     };
     let words = format!("New map {title}");
@@ -464,6 +499,7 @@ fn put_map(
     ];
     desk.doc.bring(words, &files, bring, &[])?;
     desk.campaign.chosen = Some(file.clone());
+    desk.campaign.chosen_id = Some(id.to_owned());
     Ok(file)
 }
 

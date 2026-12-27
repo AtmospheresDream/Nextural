@@ -43,6 +43,7 @@ pub struct Shared {
     pub edit: Option<(String, Range<usize>)>,
     pub caret: usize,
     pub other: String,
+    pub position: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -96,33 +97,101 @@ struct Lay {
     room: Area,
     from: [f32; 2],
     step: f32,
+    gutter: f32,
+}
+
+pub fn marks(ui: &mut Ui, desk: &Desk, room: Area, project: impl Fn([f64; 3]) -> Option<[f32; 2]>) {
+    if desk.pane != Some(Pane::Script) {
+        return;
+    }
+    let Some(paper) = desk.script.code.paper(&desk.script.file) else {
+        return;
+    };
+    let current = paper.sheet.line(desk.script.caret) + 1;
+    let mut count = 0;
+    for &(line, point) in &paper.sheet.spots {
+        let Some([x, y]) = project(point).filter(|p| room.has(*p)) else {
+            continue;
+        };
+        if count >= 60 && line != current {
+            continue;
+        }
+        let tint = if line == current {
+            crate::look::view::CHOSEN
+        } else {
+            crate::look::view::LINK
+        };
+        ui.paint.fill(area(x - 5.0, y - 1.0, 11.0, 3.0), tint);
+        ui.paint.fill(area(x - 1.0, y - 5.0, 3.0, 11.0), tint);
+        let words = format!("line {line}");
+        let w = ui.whole(&words) + 6.0;
+        let tag = [y - 8.0, y + 7.0, y - 23.0]
+            .into_iter()
+            .flat_map(|top| {
+                [x + 8.0, x - w - 8.0].map(|left| area(left, top, w, 15.0).kept_in(&room))
+            })
+            .find(|a| !a.has([x, y]) && view::names::is_free(a, &ui.tags));
+        if let Some(tag) = tag {
+            ui.tag(tag.middle(), &words, tint);
+        }
+        count += 1;
+    }
+}
+
+fn matches_in(text: &str, words: &str) -> Vec<Range<usize>> {
+    if words.is_empty() {
+        return vec![];
+    }
+    let needle = words.to_lowercase();
+    if text.is_ascii() {
+        return text
+            .to_ascii_lowercase()
+            .match_indices(&needle)
+            .map(|(i, w)| i..i + w.len())
+            .collect();
+    }
+    let mut lower = String::with_capacity(text.len());
+    let mut offsets = vec![0];
+    for (i, c) in text.char_indices() {
+        lower.extend(c.to_lowercase());
+        offsets.resize(lower.len(), usize::MAX);
+        offsets.push(i + c.len_utf8());
+    }
+    lower
+        .match_indices(&needle)
+        .filter_map(|(i, w)| {
+            let (a, b) = (offsets[i], offsets[i + w.len()]);
+            (a < b && b <= text.len()).then_some(a..b)
+        })
+        .collect()
+}
+
+fn advance(ui: &mut Ui, x: f32, c: char, step: f32) -> f32 {
+    match c {
+        '\t' => ((x / step / 4.0 + 0.01).floor() + 1.0) * 4.0 * step,
+        '\r' => x,
+        c if c.is_ascii() => x + step,
+        c => x + ui.paint.wide(Face::Code, 12.0, c.encode_utf8(&mut [0; 4])),
+    }
 }
 
 fn wide(ui: &mut Ui, words: &str, step: f32) -> f32 {
-    if words.is_ascii() && !words.contains('\t') {
+    if words.is_ascii() && !words.contains(['\t', '\r']) {
         return words.len() as f32 * step;
     }
-    let mut x = 0.0;
-    for c in words.chars() {
-        x = match c {
-            '\t' => ((x / step / 4.0 + 0.01).floor() + 1.0) * 4.0 * step,
-            c if c.is_ascii() => x + step,
-            c => x + ui.paint.wide(Face::Code, 12.0, c.encode_utf8(&mut [0; 4])),
-        };
-    }
-    x
+    words.chars().fold(0.0, |x, c| advance(ui, x, c, step))
 }
 
 fn nearest(ui: &mut Ui, words: &str, x: f32, step: f32) -> usize {
     let mut last = 0.0;
     for (i, c) in words.char_indices() {
-        let next = wide(ui, &words[..i + c.len_utf8()], step);
+        let next = advance(ui, last, c, step);
         if x < f32::midpoint(last, next) {
             return i;
         }
         last = next;
     }
-    words.len()
+    words.trim_end_matches('\r').len()
 }
 
 fn tint(look: &Look, kind: Kind) -> Tint {
@@ -235,9 +304,12 @@ impl Script {
         page.column = None;
         page.aims |= undone;
         self.offers = None;
+        self.waits = None;
+        self.due = None;
     }
 
     fn go(&mut self, ui: &mut Ui, desk: &mut Desk, file: &str, range: Range<usize>) {
+        desk.page = crate::desk::Page::Map;
         desk.pane = Some(Pane::Script);
         self.turn_to(desk, file);
         if let Ok(Some(text)) = desk.doc.text(file) {
@@ -307,11 +379,13 @@ impl Script {
                 match sheet.text_at(pen.caret, &pen.text) {
                     Some(range) => {
                         let call = sheet.call_at(range.start, &pen.text);
+                        let quote = pen.text.as_bytes()[range.start] as char;
                         if call.is_some_and(|c| c.0 == "map.thing") {
-                            pen.choose(range.start + 1..range.end - 1);
+                            pen.choose(range);
+                            pen.put(&crate::code::names::quoted(&title));
+                        } else {
+                            pen.put(&crate::code::names::escaped(&title, quote));
                         }
-                        let words = crate::code::names::quoted(&title);
-                        pen.put(&words[1..words.len() - 1]);
                     }
                     None if names => pen.put(&pieces::thing(sheet, &title)),
                     None => pen.put(&crate::code::names::quoted(&title)),
@@ -408,8 +482,11 @@ pub fn floor(desk: &Desk, at: [f64; 3]) -> [f64; 3] {
 impl Script {
     fn ask(&mut self, desk: &mut Desk, file: &str, forced: bool) {
         let page = self.page(file).clone();
-        let sheet = Sheet::new(&page.text);
-        let known = map_of(desk, file).and_then(|m| m.1.cloned());
+        let Some(paper) = desk.script.code.paper(file) else {
+            return;
+        };
+        let sheet = &paper.sheet;
+        let known = map_of(desk, file).and_then(|m| m.1);
         let own: Vec<String> = desk
             .script
             .code
@@ -424,11 +501,11 @@ impl Script {
         let maps: Vec<String> = desk.doc.maps().map(|m| m.0.id.clone()).collect();
         let maps: Vec<&str> = maps.iter().map(String::as_str).collect();
         let around = complete::Around {
-            known: known.as_ref(),
+            known,
             modules: &modules,
             maps: &maps,
         };
-        match complete::place(&page.text, &sheet, page.caret, &around) {
+        match complete::place(&page.text, sheet, page.caret, &around) {
             Spot::Nowhere => self.offers = None,
             Spot::Words { from, to, all } => {
                 self.offers = Some(Offers {
@@ -466,7 +543,7 @@ impl Script {
         let Some(offers) = &mut self.offers else {
             return;
         };
-        if caret < offers.from || caret > text.len() {
+        if !text.is_char_boundary(offers.from) || caret < offers.from || caret > text.len() {
             self.offers = None;
             return;
         }
@@ -493,16 +570,17 @@ impl Script {
         let mut pen = self.pen(file);
         let mut gave = None;
         if let Some(to) = offers.to {
-            let words = crate::code::names::quoted(&item.label);
-            let shut = pen.text[to..].starts_with(['"', '\'']);
+            let quote = pen.text.as_bytes()[offers.from - 1] as char;
+            let shut = pen.text[to..].starts_with(quote);
             pen.choose(offers.from..to);
-            pen.put(&words[1..words.len() - 1]);
+            pen.put(&crate::code::names::escaped(&item.label, quote));
+            let end = if quote == '\'' { "'" } else { "\"" };
             if shut {
                 pen.go(pen.caret + 1, false);
             } else {
-                pen.put("\"");
+                pen.put(end);
             }
-            gave = Some("\"");
+            gave = Some(end);
         } else {
             let to = pen.word_at(pen.caret).end.max(pen.caret);
             pen.choose(offers.from..to);
@@ -524,7 +602,10 @@ impl Script {
     fn offered(&mut self, desk: &mut Desk, file: &str) {
         if let Some((from, on, forced)) = self.due.take() {
             let page = self.page(file).clone();
-            let sheet = Sheet::new(&page.text);
+            let Some(paper) = desk.script.code.paper(file) else {
+                return;
+            };
+            let sheet = &paper.sheet;
             let line = sheet.line(page.caret);
             self.stamp += 1;
             self.waits = Some((self.stamp, from, on, forced));
@@ -558,6 +639,8 @@ impl Script {
     fn keys(&mut self, ui: &mut Ui, desk: &mut Desk, file: &str, room: Area, rows: usize) {
         for press in ui.write(NAME, room, true) {
             let mut pen = self.pen(file);
+            self.waits = None;
+            self.due = None;
             let open = self.offers.is_some();
             let mut goes_on = false;
             let mut asks = false;
@@ -683,7 +766,7 @@ impl Script {
         ui.ring(NAME);
         let text = self.page(file).text.clone();
         let line = ((ui.mouse[1] - lay.from[1]) / HIGH).max(0.0) as usize;
-        let side = ui.mouse[0] < lay.room.x + GUTTER;
+        let side = ui.mouse[0] < lay.room.x + lay.gutter;
         if touch.over && !side {
             ui.cursor = Shape::Text;
         }
@@ -695,6 +778,7 @@ impl Script {
         let empty = Sheet::new("");
         let sheet = paper.map_or(&empty, |p| &*p.sheet);
         if touch.press.is_some() {
+            self.waits = None;
             self.offers = None;
             self.hints = false;
         }
@@ -807,19 +891,10 @@ impl Script {
         ui.focus("script.find");
     }
 
-    fn find(&mut self, ui: &mut Ui, desk: &mut Desk, file: &str, bar: Area) -> Vec<usize> {
+    fn find(&mut self, ui: &mut Ui, desk: &mut Desk, file: &str, bar: Area) -> Vec<Range<usize>> {
         let look = ui.look();
         let Some(words) = self.find.clone() else {
             return vec![];
-        };
-        let text = self.page(file).text.to_lowercase();
-        let same = text.len() == self.page(file).text.len();
-        let all: Vec<usize> = if words.is_empty() || !same {
-            vec![]
-        } else {
-            text.match_indices(&words.to_lowercase())
-                .map(|m| m.0)
-                .collect()
         };
         ui.paint.fill(bar, look.ground);
         ui.paint
@@ -841,6 +916,8 @@ impl Script {
         if let Some(new) = new {
             self.find = Some(new);
         }
+        let text = self.page(file).text.clone();
+        let all = matches_in(&text, self.find.as_deref().unwrap_or_default());
         let mut x = box_.x + box_.w + 6.0;
         for (name, words, way) in [("script.before", "Before", -1), ("script.next", "Next", 1)] {
             let wide = ui.whole(words) + 16.0;
@@ -855,7 +932,7 @@ impl Script {
             x += wide + 4.0;
         }
         let here = self.page(file).anchor.min(self.page(file).caret);
-        let at = all.iter().position(|a| *a == here);
+        let at = all.iter().position(|a| a.start == here);
         let count = match (at, all.len()) {
             (_, 0) if words.is_empty() => String::new(),
             (_, 0) => "not there".into(),
@@ -873,13 +950,13 @@ impl Script {
             let n = all.len();
             let next = if by > 0 {
                 all.iter()
-                    .position(|a| *a > here || at.is_none() && *a >= here)
+                    .position(|a| a.start > here || at.is_none() && a.start >= here)
                     .unwrap_or(0)
             } else {
-                all.iter().rposition(|a| *a < here).unwrap_or(n - 1)
+                all.iter().rposition(|a| a.start < here).unwrap_or(n - 1)
             };
             let mut pen = self.pen(file);
-            pen.choose(all[next]..all[next] + words.len());
+            pen.choose(all[next].clone());
             self.keep(desk, file, pen, false);
             ui.focus("script.find");
         } else if typed {
@@ -912,7 +989,7 @@ impl Script {
         file: &str,
         paper: &Paper,
         lay: &Lay,
-        found: &[usize],
+        found: &[Range<usize>],
     ) {
         let look = ui.look();
         let (text, sheet) = (&paper.text, &paper.sheet);
@@ -933,16 +1010,17 @@ impl Script {
             sheet.line(w.whole.start)..sheet.line(w.whole.end) + 1
         });
         let picked = page.caret.min(page.anchor)..page.caret.max(page.anchor);
-        let side = area(room.x, room.y, GUTTER, room.h);
-        let paper_area = area(room.x + GUTTER, room.y, room.w - GUTTER, room.h);
+        let gutter = lay.gutter;
+        let side = area(room.x, room.y, gutter, room.h);
+        let paper_area = area(room.x + gutter, room.y, room.w - gutter, room.h);
         ui.paint.fill(side, look.ground);
         for line in first..last {
             let y = lay.from[1] + line as f32 * HIGH;
             let number = (line + 1).to_string();
-            let x = room.x + GUTTER - 8.0 - number.len() as f32 * lay.step;
+            let x = room.x + gutter - 8.0 - number.len() as f32 * lay.step;
             let mut errors = desk.play.errors.iter();
             if let Some(error) = errors.find(|e| e.0 == file && e.1 == line + 1) {
-                let place = area(room.x, y, GUTTER, HIGH);
+                let place = area(room.x, y, gutter, HIGH);
                 ui.paint.fill(place, look.fault);
                 let words = format!("In the last run: {}", error.2);
                 let name = format!("script.ran.{line}");
@@ -958,27 +1036,33 @@ impl Script {
             let y = lay.from[1] + line as f32 * HIGH;
             let own = about.iter().any(|r| r.contains(&line));
             if own {
-                ui.paint.fill(area(room.x + GUTTER, y, 3.0, HIGH), YELLOW);
+                ui.paint.fill(area(room.x + gutter, y, 3.0, HIGH), YELLOW);
             }
             let range = sheet.range(line, text);
             let row = &text[range.clone()];
             let at = |ui: &mut Ui, i: usize| {
-                let i = i.clamp(range.start, range.end) - range.start;
+                let i = row.floor_char_boundary(i.clamp(range.start, range.end) - range.start);
                 lay.from[0] + wide(ui, &row[..i], lay.step)
             };
             if here && line == caret && picked.is_empty() {
-                let bar = area(room.x + GUTTER + 3.0, y, paper_area.w, HIGH);
+                let bar = area(room.x + gutter + 3.0, y, paper_area.w, HIGH);
                 ui.paint.fill(bar, thin(look.ground, 130));
             }
-            if let Some(find) = self.find.as_ref().filter(|f| !f.is_empty()) {
-                let long = find.len();
-                for hit in found
-                    .iter()
-                    .filter(|h| range.start <= **h && **h < range.end.max(1))
-                {
-                    let (a, b) = (at(ui, *hit), at(ui, hit + long));
-                    ui.paint.fill(area(a, y, b - a, HIGH), look.mark);
-                }
+            let left = nearest(ui, row, paper_area.x - lay.from[0] - lay.step, lay.step);
+            let right = nearest(
+                ui,
+                row,
+                paper_area.x + paper_area.w - lay.from[0] + lay.step,
+                lay.step,
+            );
+            let visible = range.start + left..range.start + right;
+            let first = found.partition_point(|hit| hit.end <= visible.start);
+            for hit in found[first..]
+                .iter()
+                .take_while(|hit| hit.start < visible.end)
+            {
+                let (a, b) = (at(ui, hit.start), at(ui, hit.end));
+                ui.paint.fill(area(a, y, b - a, HIGH), look.mark);
             }
             if picked.start < range.end + 1 && picked.end > range.start && !picked.is_empty() {
                 let (a, b) = (at(ui, picked.start), at(ui, picked.end));
@@ -989,12 +1073,12 @@ impl Script {
                 };
                 ui.paint.fill(area(a, y, b - a + more, HIGH), look.on);
             }
-            let from = sheet.tokens.partition_point(|t| t.to <= range.start);
+            let from = sheet.tokens.partition_point(|t| t.to <= visible.start);
             for (i, token) in sheet.tokens.iter().enumerate().skip(from) {
-                if token.from >= range.end {
+                if token.from >= visible.end {
                     break;
                 }
-                let (a, b) = (token.from.max(range.start), token.to.min(range.end));
+                let (a, b) = (token.from.max(visible.start), token.to.min(visible.end));
                 let mut ink = tint(&look, token.kind);
                 if token.kind == Kind::Name && known(sheet, text, i) {
                     ink = look.word;
@@ -1509,6 +1593,7 @@ impl Part for Script {
         if desk.sample {
             return;
         }
+        desk.script.position = None;
         let first = self.file(desk).unwrap_or_default();
         state::tick(desk, &first);
         let travels = desk.doc.travels();
@@ -1582,6 +1667,9 @@ impl Part for Script {
             ui.say([area_.x + 10.0, area_.y + 8.0], words, look.dim);
             return;
         };
+        if let Some(paper) = desk.script.code.paper(&file) {
+            self.take_text(&file, &paper.text);
+        }
         let mut room = area_;
         if room.w >= 560.0 {
             let side = room.right(170.0);
@@ -1618,6 +1706,7 @@ impl Part for Script {
         let step = ui.paint.wide(Face::Code, 12.0, "m");
         let rows = (room.h / HIGH) as usize;
         let lines = paper.as_ref().map_or(1, |p| p.sheet.lines());
+        let gutter = GUTTER.max(12.0 + (lines.ilog10() + 1) as f32 * step);
         if room.h < std::mem::replace(&mut self.high, room.h) && ui.has_focus(NAME) {
             self.page(&file).aims = true;
         }
@@ -1638,7 +1727,7 @@ impl Part for Script {
             } else {
                 wide(ui, &left, step)
             };
-            let space = room.w - GUTTER - 40.0;
+            let space = room.w - gutter - 40.0;
             let across = page.across.max(x - space).min((x - 20.0).max(0.0));
             let page = self.page(&file);
             page.across = if x < space { 0.0 } else { across };
@@ -1649,13 +1738,14 @@ impl Part for Script {
         let mut lay = None;
         ui.scroll("script.page", room, whole, |ui, inner, off| {
             let from = [
-                inner.x + GUTTER + 6.0 - self.page(&file).across,
+                inner.x + gutter + 6.0 - self.page(&file).across,
                 inner.y + PAD - off,
             ];
             let here = Lay {
                 room: inner,
                 from,
                 step,
+                gutter,
             };
             self.mouse(ui, desk, &file, paper.as_ref(), &here);
             self.keys(ui, desk, &file, room, rows);
@@ -1665,6 +1755,8 @@ impl Part for Script {
             if *page.text == *paper.text && ui.has_focus(NAME) {
                 let line = paper.sheet.line(page.caret);
                 let start = paper.sheet.starts[line];
+                let column = Pen::columns(&page.text[start..page.caret]) + 1;
+                desk.script.position = Some(format!("Line {}, column {column}", line + 1));
                 let x = from[0] + wide(ui, &page.text[start..page.caret], step);
                 let y = from[1] + line as f32 * HIGH;
                 lay = Some(([x, y], page, paper));
@@ -1688,6 +1780,20 @@ impl Part for Script {
 
     fn order(&mut self, id: Do, ui: &mut Ui, desk: &mut Desk, _: &mut Files) -> bool {
         match id {
+            Do::Script if desk.page != crate::desk::Page::Map => {
+                if let Some(file) = desk.campaign.chosen.clone() {
+                    if desk.doc.map() != Some(&file) && !super::work::open_map(&file, desk) {
+                        return true;
+                    }
+                    desk.doc.select_row(desk.campaign.chosen_id.clone());
+                    desk.page = crate::desk::Page::Map;
+                    desk.script.tab = 1;
+                    desk.pane = Some(Pane::Script);
+                    ui.focus(NAME);
+                } else {
+                    desk.say("Choose a map first.");
+                }
+            }
             Do::HelpScript => {
                 ui.open_dialog("script.help");
                 ui.focus("script.help.find");
@@ -1732,5 +1838,18 @@ impl Script {
         if !window::open_file(&path) {
             desk.say(&format!("No program opens {}.", path.display()));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_returns_the_original_bytes_when_case_changes_the_length() {
+        let text = "Kit\r\nİ\tKIt";
+        let found = matches_in(text, "kit");
+        assert_eq!(&text[found[0].clone()], "Kit");
+        assert_eq!(&text[found[1].clone()], "KIt");
     }
 }

@@ -1,0 +1,84 @@
+#!/bin/bash
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+lib=$(realpath "${1:?give the Cargo debug folder after cargo build}")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+ulimit -c 0
+cd "$work"
+cc -x c -c -o driver.o - <<'C'
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+extern void *__real_SDL_GL_GetProcAddress(const char *);
+extern bool __real_SDL_GL_SwapWindow(void *);
+extern bool SDL_GL_MakeCurrent(void *, void *);
+static void zero(int n, unsigned *a) { memset(a, 0, n * sizeof *a); }
+void *__wrap_SDL_GL_GetProcAddress(const char *name)
+{
+    const char *missing = getenv("MISSING");
+    if (missing && !strcmp(name, missing))
+        return (void *)strtol(getenv("VALUE"), NULL, 10);
+    if (getenv("ZERO") && !strcmp(name, "glGenVertexArrays"))
+        return zero;
+    return __real_SDL_GL_GetProcAddress(name);
+}
+bool __wrap_SDL_GL_SwapWindow(void *window)
+{
+    static int count;
+    unsigned (*error)(void) = __real_SDL_GL_GetProcAddress("glGetError");
+    if (error())
+        abort();
+    if (getenv("LOSE") && ++count == atoi(getenv("LOSE")))
+        SDL_GL_MakeCurrent(window, NULL);
+    return __real_SDL_GL_SwapWindow(window);
+}
+bool __wrap_SDL_ShowSimpleMessageBox(unsigned flags, const char *title, const char *words, void *window)
+{
+    return true;
+}
+C
+luau=$(find "$lib/build" -name libquarry_luau.a -print -quit)
+rustc --edition=2024 "$here/../src/main.rs" --extern quarry="$lib/libquarry.rlib" -L dependency="$lib/deps" -L native="$(dirname "$luau")" \
+    -L native="$(dirname "$(g++ -print-file-name=libstdc++.a)")" -C link-arg="$work/driver.o" \
+    -C link-arg=-Wl,--wrap=SDL_GL_GetProcAddress,--wrap=SDL_GL_SwapWindow,--wrap=SDL_ShowSimpleMessageBox -o quarry
+cp -r "$here/../../examples/two_rooms" rooms
+mkdir -p rooms/mapskin
+convert -size 257x131 xc:'#ff0033' -depth 8 PNG32:rooms/mapskin/tile514.png
+printf '%s\n' 'size 1280 720' 'open rooms' 'until Opened rooms' 'wait 800' 'picture shot.png' >go
+export GALLIUM_DRIVER=llvmpipe MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330 VALUE=0
+bad=0
+check() {
+    local name=$1 want=$2 code=0
+    shift 2
+    timeout 60 "$here/stage" 1600x900 "$work/quarry" "$@" --drive go >log 2>&1 || code=$?
+    if [ "$want" = picture ] && [ "$code" = 0 ] && [ -s shot.png ]; then
+        if [ "$name" = normal ]; then mv shot.png ref.png; return; fi
+        mv shot.png "$name.png"
+        if cmp -s ref.png "$name.png"; then echo "ok $name"; return; fi
+    elif [ "$code" = 1 ] && grep -Fq "$want" log; then
+        echo "ok $name"
+        return
+    fi
+    echo "fails $name (exit $code)"
+    head -5 log
+    bad=1
+}
+check normal picture
+for v in 1 2 3 -1; do MISSING=glGetString VALUE=$v check "lookup$v" glGetString --gl21; done
+MISSING=glGetStringi check strings glGetStringi
+MISSING=glVertexAttribDivisor check divisor picture
+MISSING=glUniform3f check sky glUniform3f
+MISSING=glGenerateMipmap check mipmaps picture --gl21
+ZERO=1 check array picture
+LOSE=1 check first picture
+LOSE=3 check later 'stopped updating'
+MESA_EXTENSION_OVERRIDE=-GL_ARB_instanced_arrays check instances picture
+MESA_EXTENSION_OVERRIDE=-GL_ARB_blend_func_extended check blend picture
+MESA_GL_VERSION_OVERRIDE=3.0FC MESA_GLSL_VERSION_OVERRIDE=130 check gl30 picture
+MESA_GL_VERSION_OVERRIDE=3.1FC MESA_GLSL_VERSION_OVERRIDE=140 check gl31 picture
+export MESA_GL_VERSION_OVERRIDE=2.1 MESA_GLSL_VERSION_OVERRIDE=120
+check gl21 picture
+MISSING=glBindAttribLocation check attributes glBindAttribLocation
+MESA_EXTENSION_OVERRIDE=-GL_ARB_texture_non_power_of_two check texture picture
+exit "$bad"

@@ -1,5 +1,6 @@
 use super::{Hand, Space, grips, select, space_box};
-use crate::desk::Desk;
+use crate::commands::Do;
+use crate::desk::{Desk, Tool};
 use crate::look::{thin, view as colour};
 use crate::parts::strip::DOORS;
 use crate::plan::near::{self, Gap, Link, WAYS, Way};
@@ -7,11 +8,56 @@ use crate::plan::{Place, rows};
 use crate::ui::{Touch, Ui};
 use crate::view::{Flat, pick};
 use crate::window::Shape;
+use serde_json::{Value, json};
 
 #[derive(Default)]
 pub struct Door {
     link: Option<Link>,
     taken: bool,
+    square: bool,
+    checked: Option<(u64, &'static str, Value)>,
+}
+
+pub fn order(id: Do, desk: &mut Desk) -> bool {
+    if id != Do::FrameDoor {
+        return false;
+    }
+    desk.strip.frame = desk.tool != Tool::Door || !desk.strip.frame;
+    desk.tool = Tool::Door;
+    desk.say("Set the frame above the views, then click between two rooms.");
+    true
+}
+
+pub fn square(plan: &Value, list: &'static str, row: &Value) -> bool {
+    let room = |key| rows::room(plan, rows::word(row, key));
+    let (Some(a), Some(b)) = (room("from"), room("to")) else {
+        return false;
+    };
+    if a.get("corners").is_none() && b.get("corners").is_none() {
+        return true;
+    }
+    let outline = |room: &Value| {
+        let mut out = json!({});
+        for key in ["name", "corners", "bottom", "top", "min", "max"] {
+            if let Some(v) = room.get(key) {
+                out[key] = v.clone();
+            }
+        }
+        out
+    };
+    let mut opening = json!({"frame":{}});
+    for key in ["from", "to", "width", "across", "slope", "step"] {
+        if let Some(v) = row.get(key) {
+            opening[key] = v.clone();
+        }
+    }
+    let small = json!({"rooms":[outline(a),outline(b)],(list):[opening]});
+    let built = nxmap::geometry(&small);
+    built
+        .solids
+        .iter()
+        .any(|s| s.place == Place::row(list, 0) && s.stuff == nxmap::Stuff::Solid)
+        && !built.problems.iter().any(|p| p.key == "frame")
 }
 
 fn title(kind: Way) -> &'static str {
@@ -31,7 +77,14 @@ impl Door {
         let more = 10.0 / view.place.zoom;
         let (i, j) = near::between(&rooms, at, [a, b], more)?;
         let (plan, kind) = (desk.doc.kept(), Door::kind(desk));
-        let whole = near::link(plan, &rooms[i], &rooms[j], None, kind)?;
+        let whole = near::link(
+            plan,
+            &rooms[i],
+            &rooms[j],
+            None,
+            kind,
+            desk.script.code.sent(),
+        )?;
         let side = if gap_of(&rooms[i], &rooms[j], 0) > 0.0 {
             2
         } else {
@@ -41,7 +94,14 @@ impl Door {
             return Some(whole);
         }
         let at = at.map(|v| desk.snapped(v));
-        near::link(plan, &rooms[i], &rooms[j], Some(at), kind)
+        near::link(
+            plan,
+            &rooms[i],
+            &rooms[j],
+            Some(at),
+            kind,
+            desk.script.code.sent(),
+        )
     }
 
     fn space_link(view: &Space, mouse: [f32; 2], desk: &Desk) -> Option<Link> {
@@ -70,7 +130,14 @@ impl Door {
         let gap = gaps.into_iter().min_by(|a, b| off(a).total_cmp(&off(b)))?;
         let at = hit.at.map(|v| desk.snapped(v));
         let kind = Door::kind(desk);
-        near::link(desk.doc.kept(), own, &gap.room, Some(at), kind)
+        near::link(
+            desk.doc.kept(),
+            own,
+            &gap.room,
+            Some(at),
+            kind,
+            desk.script.code.sent(),
+        )
     }
 
     fn is_taken(desk: &Desk, link: &Link) -> bool {
@@ -88,12 +155,33 @@ impl Door {
         })
     }
 
+    fn check(&mut self, desk: &Desk) {
+        let Some(link) = &self.link else { return };
+        if !desk.strip.frame {
+            return;
+        }
+        let key = (desk.doc.version(), link.list, link.row.clone());
+        if self.checked.as_ref() != Some(&key) {
+            self.square = square(desk.doc.kept(), link.list, &link.row);
+            self.checked = Some(key);
+        }
+    }
+
     fn puts(&mut self, desk: &mut Desk) {
-        let Some(link) = self.link.take() else {
+        let Some(mut link) = self.link.take() else {
             return;
         };
         let kind = Door::kind(desk);
         let title = title(link.kind).to_lowercase();
+        let set = &desk.strip;
+        let slanted = set.frame && !self.square;
+        if set.frame && self.square {
+            let mut frame = json!({"width": rows::number(set.frame_width), "depth": rows::number(set.frame_depth)});
+            if !set.frame_texture.is_empty() {
+                frame["texture"] = json!(set.frame_texture);
+            }
+            link.row["frame"] = frame;
+        }
         let made = format!("New {title}. The white squares change its size.");
         let place = desk.doc.change(&format!("New {title}"), |plan| {
             rows::add(plan, link.list, link.row)
@@ -103,6 +191,7 @@ impl Door {
             desk.put = desk.doc.picks();
         }
         desk.say(match link.kind {
+            _ if slanted => "No frame here. The wall slopes across the opening.",
             Way::Opening if kind != Way::Opening => {
                 "The floors differ, so this is an opening with steps."
             }
@@ -135,6 +224,7 @@ impl Hand for Door {
             if on_way(desk, &there) || grips::flat_hot(ui, view, desk) {
                 self.link = None;
             }
+            self.check(desk);
         }
         if touch.click {
             if self.link.is_some() {
@@ -163,6 +253,7 @@ impl Hand for Door {
             grips::ghost(ui, view, limits, colour::DOOR);
             if ui.over(view.area) {
                 let words = match link.kind {
+                    _ if desk.strip.frame && !self.square => "Slanted wall, no frame",
                     Way::Opening if Door::kind(desk) != Way::Opening => "Opening with steps",
                     kind => title(kind),
                 };
@@ -177,6 +268,7 @@ impl Hand for Door {
         if touch.over {
             self.link = Door::space_link(view, ui.mouse, desk);
             self.taken = self.link.take_if(|l| Door::is_taken(desk, l)).is_some();
+            self.check(desk);
             if self.link.is_some() {
                 ui.cursor = Shape::Cross;
             }
@@ -196,13 +288,50 @@ impl Hand for Door {
         }
     }
 
-    fn space_over(&mut self, ui: &mut Ui, view: &Space, _: &mut Desk) {
+    fn space_over(&mut self, ui: &mut Ui, view: &Space, desk: &mut Desk) {
         if let Some(link) = &self.link {
             space_box(ui, view, link.limits, colour::DOOR);
+            if desk.strip.frame && !self.square && ui.over(view.area) {
+                ui.tag(
+                    [ui.mouse[0], ui.mouse[1] - 18.0],
+                    "Slanted wall, no frame",
+                    colour::DOOR,
+                );
+            }
         }
     }
 
     fn drop(&mut self, _: &mut Desk) {
         self.link = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_short_climb_with_square_walls_accepts_a_frame() {
+        let plan = json!({"rooms":[
+            {"name":"first","min":[-512,0,-512],"max":[512,384,512]},
+            {"name":"east","corners":[[552,-512],[1576,-512],[1576,512],[552,512]],"bottom":40,"top":424}
+        ]});
+        for (key, value) in [("step", json!(20)), ("slope", json!(true))] {
+            let row = json!({"from":"first","to":"east","width":256,(key):value});
+            assert!(square(&plan, "corridors", &row));
+        }
+    }
+
+    #[test]
+    fn the_wall_at_the_opening_decides_whether_the_frame_fits() {
+        let plan = json!({"rooms":[
+            {"name":"hall","min":[0,0,0],"max":[512,512,1024]},
+            {"name":"bay","corners":[[640,0],[1536,0],[1536,1024],[768,1024],[640,512]],"bottom":0,"top":512}
+        ]});
+        let opening = |y| json!({"from":"hall","to":"bay","across":y,"width":192});
+        assert!(square(&plan, "doors", &opening(256)));
+        assert!(!square(&plan, "doors", &opening(768)));
+        assert!(!square(&plan, "doors", &opening(512)));
+        assert!(!square(&plan, "windows", &opening(768)));
     }
 }

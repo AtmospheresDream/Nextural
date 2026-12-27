@@ -73,7 +73,7 @@ pub fn of(plan: &Value, problem: &Problem) -> Option<Mend> {
         "no-start" => Some(Mend::Put("start", "start")),
         "no-exit" => Some(Mend::Put("exit", "exit")),
         "key-missing" => key(&problem.message).map(|k| Mend::Put("actors", k)),
-        "exit-locked" | WAITS => Some(Mend::Connect),
+        "exit-locked" | "enemy-uncalled" | "enemy-unreached" | WAITS => Some(Mend::Connect),
         "tag-unheard" if row.is_some() => Some(Mend::Repair(QUIET)),
         "trigger-loose" if row.is_some() => Some(Mend::Repair(LOOSE)),
         "does-nothing" if kind == "keepdoor" => Some(Mend::Repair(GATE)),
@@ -90,10 +90,10 @@ pub fn of(plan: &Value, problem: &Problem) -> Option<Mend> {
         }
         "thing-hangs" if row.is_some() => Some(Mend::Repair(DOWN)),
         "key-plain" if row.is_some() => Some(Mend::Repair(PANEL)),
-        "plan" if place == Place::PLAN && plan.get("start").is_none() => {
+        "plan" if problem.key == "start" && place == Place::PLAN && plan.get("start").is_none() => {
             Some(Mend::Put("start", "start"))
         }
-        "plan" if place == Place::PLAN && plan.get("exit").is_none() => {
+        "plan" if problem.key == "exit" && place == Place::PLAN && plan.get("exit").is_none() => {
             Some(Mend::Put("exit", "exit"))
         }
         _ => None,
@@ -106,7 +106,7 @@ pub fn repair(plan: &mut Value, problem: &Problem, told: &BTreeSet<i64>) {
     };
     let place = problem.place.unwrap_or(Place::PLAN);
     if what == TWICE {
-        rows::remove(plan, &[place]);
+        rows::remove_with(plan, &[place], told);
         return;
     }
     let fresh = links::free(plan, told);
@@ -188,6 +188,7 @@ pub fn alone(plan: &Value, told: &BTreeSet<i64>, found: &[Problem]) -> Vec<Probl
     let one = |place: Place| {
         let row = rows::row(plan, &place);
         let words = match row.map_or("", |r| word(r, "kind")) {
+            _ if row.is_some_and(links::waiting) => "This enemy waits but nobody calls it.",
             "zone" => "No teleport leads here.",
             _ if place.list == "doors" => "Nothing opens it, so it stays shut.",
             _ if place.list == "movers" => "Nothing starts it.",
@@ -209,20 +210,28 @@ pub fn alone(plan: &Value, told: &BTreeSet<i64>, found: &[Problem]) -> Vec<Probl
 pub fn silent(plan: &Value, told: &BTreeSet<i64>) -> Vec<(Place, String)> {
     let mut all: BTreeMap<Place, i64> = BTreeMap::new();
     for (from, link) in links::every(plan) {
-        let skill = rows::row(plan, &from).and_then(|r| r.get("skill")?.as_i64());
+        let skill = rows::row(plan, &from).map(super::kinds::skill);
         *all.entry(link.at).or_default() |= skill.unwrap_or(EVERY_LEVEL);
     }
     let words = |(place, on): (Place, i64)| {
         let row = rows::row(plan, &place)?;
-        let waits = place.list == "exit" || word(row, "kind") == "destpathvator_trig";
+        let waits = links::waiting(row)
+            || place.list == "exit"
+            || word(row, "kind") == "destpathvator_trig";
         let by_script = row.get("tag").and_then(Value::as_i64);
-        let gone = EVERY_LEVEL & !on;
+        let selected = EVERY_LEVEL & super::kinds::skill(row);
+        if links::waiting(row) && selected == 0 {
+            return Some((place,"Choose a difficulty for this enemy. A sleeping enemy cannot appear on Not That Maxed.".into()));
+        }
+        let gone = selected & !on;
         if !waits || gone == 0 || by_script.is_some_and(|t| told.contains(&t)) {
             return None;
         }
         let names = LEVELS.iter().filter(|l| gone & l.1 != 0).map(|l| l.0);
         let names: Vec<&str> = names.collect();
-        let does = if place.list == "exit" {
+        let does = if links::waiting(row) {
+            "calls"
+        } else if place.list == "exit" {
             "unlocks"
         } else {
             "opens"
@@ -240,6 +249,44 @@ pub fn words(problem: &Problem) -> String {
     let all = problem.message.as_str();
     let plain = match problem.code {
         WAITS => all,
+        "enemy-uncalled" => "This enemy waits but nobody calls it.",
+        "enemy-skill" => {
+            "Choose a difficulty for this enemy. A sleeping enemy cannot appear on Not That Maxed."
+        }
+        "enemy-unreached" => {
+            let on = between(all, " on ", ". Check");
+            let missing = on
+                .split(", ")
+                .map(|name| {
+                    LEVELS
+                        .iter()
+                        .find(|(title, _)| title.eq_ignore_ascii_case(name))
+                        .map_or(name, |l| l.0)
+                })
+                .collect::<Vec<_>>();
+            let skills = if missing.len() == LEVELS.len() {
+                String::new()
+            } else {
+                format!(" on {}", missing.join(", "))
+            };
+            return format!(
+                "No caller within reach{skills}. Check the locks or connect another caller."
+            );
+        }
+        "enemy-overlap" => "This enemy may appear inside the player. Move it away from its caller.",
+        "enemy-wall" => {
+            "There is no room to appear here. Move the enemy clear of the wall or ceiling."
+        }
+        "enemy-close" => {
+            "This enemy may appear in full view within 200 units. Put it behind cover."
+        }
+        "jump-space" => {
+            "Leave 64 units clear on either side and put the centre 96 above the floor."
+        }
+        "jump-overlap" => "Two jump nodes overlap. Leave at least 128 units between their centres.",
+        "jump-nowhere" => {
+            "No clear jump to here. Check the ceiling and look for a take-off 400 to 2000 units away."
+        }
         "tag-unheard" => "Sets something off, but nothing listens to it.",
         "trigger-loose" => "Opens every door near it, because it is not connected to anything.",
         "exit-locked" => "Is locked, and nothing unlocks it.",
@@ -342,7 +389,9 @@ fn cleaned(problem: &Problem) -> String {
     let head = place.map(|p| format!("{p}: ")).unwrap_or_default();
     let words = words.strip_prefix(&head).unwrap_or(words);
     let has = |part: &str| words.contains(part);
-    let plain = if has("is inside a solid part") {
+    let plain = if has("a level needs at least one room") {
+        "Draw a room first."
+    } else if has("is inside a solid part") {
         "Stands inside something solid. Put it beside it or on top."
     } else if has("is in a wall, or outside every room") {
         "Is in a wall or outside of the rooms. Put it in the air of a room."
@@ -378,9 +427,33 @@ fn cleaned(problem: &Problem) -> String {
     if !plain.is_empty() {
         return plain.into();
     }
-    let mut letters = words.chars().filter(|c| *c != '`');
+    let words = rounded(words);
+    let mut letters = words.chars();
     let first = letters.next().map(|c| c.to_uppercase().to_string());
     first.unwrap_or_default() + &letters.collect::<String>()
+}
+
+fn rounded(words: &str) -> String {
+    let mut out = String::new();
+    for (i, part) in words.split('`').enumerate() {
+        if i % 2 == 1 {
+            out.push_str(part);
+            continue;
+        }
+        for token in part.split_inclusive([' ', ',', ']', ')']) {
+            let number = token.trim_matches([' ', ',', '[', ']', '(', ')']);
+            if number.contains('.')
+                && let Ok(value) = number.parse::<f64>()
+            {
+                let short = format!("{value:.2}");
+                let short = short.trim_end_matches('0').trim_end_matches('.');
+                out.push_str(&token.replace(number, if short == "-0" { "0" } else { short }));
+            } else {
+                out.push_str(token);
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -398,6 +471,14 @@ mod tests {
             "actors": [{"kind": "switch_8", "at": [0, 0, 400], "sends": 9},
                 {"kind": "food_soda", "at": [100, 0, 0], "link": "gone", "name": "Drink"}]
         })
+    }
+
+    #[test]
+    fn checker_numbers_are_short_and_names_stay_as_written() {
+        assert_eq!(
+            rounded("at [1024.0, 384.126, -128.0] in `Bay 2.001`"),
+            "at [1024, 384.13, -128] in Bay 2.001"
+        );
     }
 
     #[test]

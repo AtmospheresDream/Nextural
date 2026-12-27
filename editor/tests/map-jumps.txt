@@ -1,0 +1,34 @@
+size 1920 1080
+open rooms
+until Opened rooms
+do map.jump-nodes
+wait 500
+see jump nodes
+see Jump node
+see Above floor
+picture landings.png
+do map.jump-nodes
+see No new jumps
+do edit.delete
+wait 200
+do edit.undo
+do edit.undo
+miss Two Rooms*
+do tool.thing
+click @shelf.find
+key Ctrl+A
+type jump node
+click @shelf.list.0
+click 1292,440
+wait 200
+see Jump node
+see Above floor
+key Esc
+drag 1292,440 1322,441
+wait 250
+picture moved.png
+do edit.delete
+wait 200
+do edit.undo
+do file.save
+report

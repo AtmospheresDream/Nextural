@@ -90,7 +90,12 @@ impl<'a> Reader<'a> {
 
 fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {
-        (Value::Number(a), Value::Number(b)) => a == b || a.as_f64() == b.as_f64(),
+        (Value::Number(a), Value::Number(b)) if a.is_f64() != b.is_f64() => {
+            let (float, whole) = if a.is_f64() { (a, b) } else { (b, a) };
+            float
+                .as_f64()
+                .is_some_and(|v| v.fract() == 0.0 && Some(v as i128) == whole.as_i128())
+        }
         (Value::Array(a), Value::Array(b)) => {
             a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
         }
@@ -308,6 +313,18 @@ mod tests {
         plan["lights"].as_array_mut().unwrap().remove(1);
         let two = rewrite(&one, &plan).unwrap();
         assert_eq!(two, one.replace("\n        {\"at\": [1, 2, 3]},", ""));
+    }
+
+    #[test]
+    fn a_change_to_a_large_number_in_editor_notes_is_saved() {
+        let text = r#"{"editor": {"id": 9007199254740992, "scale": 512.0}}"#;
+        let plan = json!({"editor": {"id": 9007199254740993u64, "scale": 512}});
+        let saved = rewrite(text, &plan).unwrap();
+        assert_eq!(saved, text.replace("0992", "0993"));
+        let rounded = json!({"editor": {"id": 9007199254740992.0, "scale": 512}});
+        let saved = rewrite(&saved, &rounded).unwrap();
+        let read: Value = serde_json::from_str(&saved).unwrap();
+        assert_eq!(read["editor"]["id"], rounded["editor"]["id"]);
     }
 
     #[test]

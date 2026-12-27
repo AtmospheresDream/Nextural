@@ -137,6 +137,8 @@ kinds! {
         beast_deepmine "Sea mine" "For water";
         beast_waterbeast "Water beast" "For water";
         tripmine "Trip mine" "A mine on the wall that somebody has set";
+        jumpnode "Jump node" "Where a jumping enemy can land";
+        jumpnode_autolink "Jump node on a lift" "Follows the mover underneath it";
     }
     Weapons actors {
         gun_pistol "Pistol" "Pistol";
@@ -328,6 +330,27 @@ pub const LEVELS: [(&str, i64); 7] = [
 ];
 pub const EVERY_LEVEL: i64 = 191;
 
+pub fn hostile(row: &Value) -> bool {
+    use super::fields::number;
+    number(row.pointer("/set/value")) != Some(-9.0)
+        && !matches!(
+            number(row.pointer("/set/exarg")).map(|v| v as i64),
+            Some(10 | 50)
+        )
+}
+
+pub fn skill(row: &Value) -> i64 {
+    let mask = super::fields::number(row.pointer("/set/skill"))
+        .map(|n| n as i64)
+        .or_else(|| row["skill"].as_i64())
+        .unwrap_or(255);
+    if row["wait"] == "asleep" {
+        mask & !(128 | 4096)
+    } else {
+        mask
+    }
+}
+
 pub fn level_words(skill: i64) -> String {
     let on = LEVELS.map(|(_, bit)| skill & bit != 0);
     let count = on.iter().filter(|on| **on).count();
@@ -395,7 +418,9 @@ pub fn class(place: &Place, row: &Value) -> Class {
                 Class::Item
             } else if is(&["switch_", "numpad", "xgen", "wgen"]) {
                 Class::Door
-            } else if is(&["trig", "timed", "toast", "ambient", "setbgm", "spec_"]) {
+            } else if is(&[
+                "trig", "timed", "toast", "ambient", "setbgm", "spec_", "jumpnode",
+            ]) {
                 Class::Trigger
             } else {
                 Class::Block

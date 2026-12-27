@@ -3,10 +3,9 @@ use crate::desk::{Desk, Tool};
 use crate::keys;
 use crate::look::view as colour;
 use crate::plan::links::{self, Link};
-use crate::plan::{Place, rows};
+use crate::plan::{Place, kinds, rows};
 use crate::ui::{Touch, Ui};
 use crate::view::links::arrow;
-use crate::view::pick;
 use crate::view::{Flat, limits};
 use crate::window::Button;
 use serde_json::Value;
@@ -18,6 +17,7 @@ pub struct Connect {
     on: bool,
     from: Vec<Place>,
     to: Option<Place>,
+    alternative: bool,
     over: Option<Place>,
     told: Option<Told>,
 }
@@ -88,7 +88,68 @@ fn does(verb: &str, count: usize) -> String {
     format!("{first}{rest}")
 }
 
+fn arrival(plan: &Value, from: &[Place], to: Place) -> Option<String> {
+    let target = rows::row(plan, &to)?;
+    if !links::waiting(target) {
+        return None;
+    }
+    let first = from.first()?;
+    let sender = rows::row(plan, first)?;
+    let name =
+        |p: &Place, r: &Value| kinds::kind_words(p.list, rows::word(r, "kind")).to_lowercase();
+    let same = |l: &Link| {
+        rows::row(plan, &l.at)
+            .is_some_and(|r| r["kind"] == target["kind"] && r["wait"] == target["wait"])
+    };
+    let count = links::out(plan, first).iter().filter(|l| same(l)).count();
+    let enemy = name(&to, target);
+    let number = match count {
+        0 | 1 => "One".into(),
+        2 => "Two".into(),
+        3 => "Three".into(),
+        4 => "Four".into(),
+        n => n.to_string(),
+    };
+    let plural = if count > 1 { "s" } else { "" };
+    let verb = if target["wait"] == "asleep" {
+        "wake"
+    } else {
+        "appear"
+    };
+    let end = if count > 1 { "" } else { "s" };
+    let what = name(first, sender);
+    let cause = match links::when(first, sender)? {
+        links::When::Used => format!("the player uses the {what}"),
+        links::When::Taken => format!("the player takes the {what}"),
+        links::When::Enters | links::When::EachTime => "the player enters the box".into(),
+        links::When::Dies
+            if from.len() > 1
+                || links::into(plan, &to)
+                    .iter()
+                    .any(|l| l.at == *first && l.all.is_some()) =>
+        {
+            "the last enemy in the group dies".into()
+        }
+        links::When::Dies => format!("the {what} dies"),
+        links::When::Opens => "the door opens".into(),
+        links::When::Breaks if first.list == "windows" || sender["kind"] == "glass" => {
+            "the glass breaks".into()
+        }
+        links::When::Breaks => format!("the {what} breaks"),
+        links::When::AllDone => "the count reaches zero".into(),
+        links::When::TimeUp => "the timer runs out".into(),
+        links::When::Goes => return None,
+    };
+    Some(format!(
+        "{number} {enemy}{plural} {verb}{end} here when {cause}."
+    ))
+}
+
 pub fn join(desk: &mut Desk, from: &[Place], to: Place) -> bool {
+    join_as(desk, from, to, false)
+}
+
+fn join_as(desk: &mut Desk, from: &[Place], to: Place, alternative: bool) -> bool {
     let kind = |desk: &Desk| {
         let row = desk.doc.row(&to);
         row.map(|r| rows::word(r, "kind").to_owned())
@@ -96,9 +157,17 @@ pub fn join(desk: &mut Desk, from: &[Place], to: Place) -> bool {
     let was = kind(desk);
     let words = format!("Connect {} to {}", names(desk, from), desk.title(&to));
     if !act(desk, &words, |plan, told| {
-        links::connect(plan, from, to, told)
+        if alternative {
+            links::connect_as(plan, from, to, told, true)
+        } else {
+            links::connect(plan, from, to, told)
+        }
     }) {
         return false;
+    }
+    if let Some(words) = arrival(desk.doc.kept(), from, to) {
+        desk.say(&words);
+        return true;
     }
     let verb = desk.doc.row(&to).map_or("", |r| links::verb(&to, r));
     let verb = does(&verb.to_lowercase(), from.len());
@@ -171,6 +240,12 @@ impl Connect {
                     _ => format!("{title} cannot be connected"),
                 }
             }
+            ([], Some(to), _) if self.alternative => {
+                format!(
+                    "Click another caller for {}. Either caller can start the fight.",
+                    desk.title(&to)
+                )
+            }
             ([], Some(to), None) => {
                 format!("Now click what sets off {}. Esc drops it.", desk.title(&to))
             }
@@ -224,7 +299,7 @@ impl Connect {
             return;
         };
         if let Some(to) = self.to {
-            if join(desk, &[place], to) {
+            if join_as(desk, &[place], to, self.alternative) {
                 self.to = None;
                 desk.doc.choose(&[place]);
             }
@@ -240,6 +315,7 @@ impl Connect {
         if sends(desk, &place) {
             self.from = vec![place];
         } else if hears(desk, &place) {
+            self.alternative = false;
             self.to = Some(place);
         } else {
             return;
@@ -268,14 +344,17 @@ impl Connect {
 
 impl Hand for Connect {
     fn tick(&mut self, ui: &mut Ui, desk: &mut Desk) {
-        if !std::mem::replace(&mut self.on, true) {
-            if desk.put != desk.doc.picks() {
-                let chosen = desk.doc.chosen().iter().copied();
-                self.from = chosen.filter(|p| sends(desk, p)).collect();
-            }
-            desk.shown.triggers = true;
+        if !std::mem::replace(&mut self.on, true) && desk.put != desk.doc.picks() {
+            let chosen = desk.doc.chosen().iter().copied();
+            self.from = chosen.filter(|p| sends(desk, p)).collect();
         }
-        let gone = |p: &Place| desk.doc.row(p).is_none();
+        if let Some((to, alternative)) = desk.checks.cause.take() {
+            self.alternative = alternative;
+            self.from.clear();
+            self.to = Some(to);
+            self.told = None;
+        }
+        let gone = |p: &Place| desk.doc.row(p).is_none() || !desk.doc.pickable(*p);
         if self.from.iter().any(gone) || self.to.as_ref().is_some_and(gone) {
             (self.from, self.to) = (vec![], None);
         }
@@ -290,10 +369,10 @@ impl Hand for Connect {
 
     fn flat(&mut self, ui: &mut Ui, view: &Flat, touch: &Touch, desk: &mut Desk) {
         if touch.over {
-            let reach = select::REACH / view.place.zoom;
-            let at = view.to_map(ui.mouse);
-            let hits = pick::flat(&desk.live.shape, &desk.shown, view.kind, at, reach);
-            let hits: Vec<Place> = hits.iter().filter_map(|h| desk.now(h.place)).collect();
+            let hits: Vec<Place> = select::hits(ui, view, desk)
+                .into_iter()
+                .map(|h| h.place)
+                .collect();
             let best = hits.iter().find(|p| self.fits(desk, p));
             let first = hits.iter().find(|p| p.list != "rooms");
             self.over = best.or(first).copied();
@@ -351,8 +430,10 @@ impl Hand for Connect {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
-    use super::does;
+    use super::*;
+    use serde_json::json;
 
     #[test]
     fn two_things_open_and_one_thing_opens() {
@@ -361,5 +442,34 @@ mod tests {
         assert_eq!(does("counts for", 2), "count for");
         assert_eq!(does("goes to", 3), "go to");
         assert_eq!(does("switches", 2), "switch");
+    }
+
+    #[test]
+    fn a_caller_names_the_arrivals() {
+        let sources = [
+            ("actors", "switch_8", "the player uses the push button"),
+            ("actors", "gun_shotgun", "the player takes the shotgun"),
+            ("actors", "item_redkey", "the player takes the red key"),
+            ("actors", "trigcounter", "the count reaches zero"),
+            ("triggers", "trig", "the player enters the box"),
+            ("windows", "", "the glass breaks"),
+            ("movers", "glass", "the glass breaks"),
+            ("doors", "keydoor_red", "the door opens"),
+        ];
+        for (list, kind, words) in sources {
+            let mut plan = json!({"actors":[{"kind":"beast_brute"},{"kind":"beast_brute"}]});
+            let from = rows::add(&mut plan, list, json!({"kind":kind})).unwrap();
+            for i in 0..2 {
+                links::connect(
+                    &mut plan,
+                    &[from],
+                    Place::row("actors", i),
+                    &BTreeSet::new(),
+                )
+                .unwrap();
+            }
+            let text = arrival(&plan, &[from], Place::row("actors", 1)).unwrap();
+            assert_eq!(text, format!("Two brutes appear here when {words}."));
+        }
     }
 }

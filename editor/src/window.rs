@@ -205,6 +205,7 @@ unsafe extern "C" {
     fn SDL_GL_SetAttribute(what: c_int, value: c_int) -> bool;
     fn SDL_GL_ResetAttributes();
     fn SDL_GL_CreateContext(w: *mut c_void) -> *mut c_void;
+    fn SDL_GL_DestroyContext(context: *mut c_void) -> bool;
     fn SDL_GL_SetSwapInterval(n: c_int) -> bool;
     fn SDL_GL_GetProcAddress(name: *const c_char) -> *const c_void;
     fn SDL_GL_SwapWindow(w: *mut c_void) -> bool;
@@ -290,6 +291,7 @@ struct Hold {
 
 pub struct Window {
     raw: *mut c_void,
+    context: *mut c_void,
     wine: bool,
     before: Cell<Option<[c_int; 4]>>,
     cursors: [*mut c_void; 12],
@@ -324,49 +326,43 @@ fn error() -> String {
     }
 }
 
-fn version() -> String {
+fn address(name: &CStr) -> *const c_void {
+    let p = unsafe { SDL_GL_GetProcAddress(name.as_ptr()) };
+    if (p as usize).wrapping_add(1) <= 4 {
+        std::ptr::null()
+    } else {
+        p
+    }
+}
+
+pub(crate) fn require(names: &str) -> Result<(), String> {
+    for name in names.split_ascii_whitespace() {
+        if address(&c(name)).is_null() {
+            return Err(format!("The OpenGL driver is missing {name}."));
+        }
+    }
+    Ok(())
+}
+
+fn version() -> Result<String, String> {
     type GetString = unsafe extern "system" fn(u32) -> *const c_char;
     unsafe {
-        let call = SDL_GL_GetProcAddress(c"glGetString".as_ptr());
+        let call = address(c"glGetString");
         if call.is_null() {
-            return String::new();
+            return Err("The OpenGL driver is missing glGetString.".into());
         }
         let told = std::mem::transmute::<*const c_void, GetString>(call)(0x1F02);
         if told.is_null() {
-            return String::new();
+            return Err("glGetString did not return an OpenGL version.".into());
         }
         let told = CStr::from_ptr(told).to_string_lossy();
-        told.split_whitespace().next().unwrap_or_default().into()
+        Ok(told.split_whitespace().next().unwrap_or_default().into())
     }
 }
 
-fn is_enough(version: &str) -> bool {
+fn is_enough(version: &str, old: bool) -> bool {
     let mut parts = version.split('.').map(|part| part.parse().unwrap_or(0));
-    [0, 1].map(|_| parts.next().unwrap_or(0)) >= [3, 3]
-}
-
-fn context(raw: *mut c_void) -> Result<(), String> {
-    unsafe {
-        let made = !SDL_GL_CreateContext(raw).is_null();
-        if made && is_enough(&version()) {
-            return Ok(());
-        }
-        if !made {
-            let why = error();
-            SDL_GL_ResetAttributes();
-            SDL_GL_CreateContext(raw);
-            if is_enough(&version()) {
-                return Err(format!("OpenGL 3.3 cannot be started: {why}"));
-            }
-        }
-    }
-    let has = match version() {
-        none if none.is_empty() => "none".into(),
-        version => format!("only {version}"),
-    };
-    Err(format!(
-        "Quarry needs OpenGL 3.3, and the graphics driver of this computer has {has}. A newer driver from the maker of the graphics card can help."
-    ))
+    [0, 1].map(|_| parts.next().unwrap_or(0)) >= if old { [2, 1] } else { [3, 3] }
 }
 
 fn drivers() -> &'static CStr {
@@ -540,7 +536,7 @@ pub fn take_zenity() {
 }
 
 impl Window {
-    pub fn new(title: &str, size: [f32; 2], full: bool) -> Result<Window, String> {
+    pub fn new(title: &str, size: [f32; 2], full: bool, old: bool) -> Result<Window, String> {
         let must = |ok: bool| if ok { Ok(()) } else { Err(error()) };
         unsafe {
             if cfg!(target_os = "linux") {
@@ -553,7 +549,9 @@ impl Window {
                 c"nextural.quarry".as_ptr(),
             );
             must(SDL_Init(0x20))?;
-            for (name, value) in [(17, 3), (18, 3), (20, 1), (6, 24), (5, 1)] {
+            SDL_GL_ResetAttributes();
+            let (major, minor, profile) = if old { (2, 1, 0) } else { (3, 3, 1) };
+            for (name, value) in [(17, major), (18, minor), (20, profile), (6, 24), (5, 1)] {
                 must(SDL_GL_SetAttribute(name, value))?;
             }
             let display = SDL_GetPrimaryDisplay();
@@ -571,13 +569,9 @@ impl Window {
             must(!raw.is_null())?;
             let least = [0, 1].map(|i| ((LEAST[i] * big) as c_int).min(room[i + 2]));
             SDL_SetWindowMinimumSize(raw, least[0], least[1]);
-            context(raw)?;
-            if !SDL_GL_SetSwapInterval(-1) {
-                SDL_GL_SetSwapInterval(1);
-            }
-            SDL_SetWindowHitTest(raw, tested, null_mut());
             let window = Window {
                 raw,
+                context: SDL_GL_CreateContext(raw),
                 wine,
                 before: Cell::new(None),
                 cursors: [null_mut(); 12],
@@ -588,6 +582,44 @@ impl Window {
                 kept: vec![],
                 filters: vec![],
             };
+            let has = if window.context.is_null() {
+                String::new()
+            } else {
+                version()?
+            };
+            if !is_enough(&has, old) {
+                let why = if has.is_empty() {
+                    error()
+                } else {
+                    format!("This driver has OpenGL {has}.")
+                };
+                return Err(format!(
+                    "Quarry needs OpenGL 2.1. {why} A newer driver from the maker of the graphics card can help."
+                ));
+            }
+            require("glActiveTexture glAttachShader glBindBuffer glBindTexture glBlendFunc glBufferData
+                glClear glClearColor glCompileShader glCreateProgram glCreateShader glDeleteBuffers
+                glDeleteShader glDeleteTextures glDepthFunc glDepthMask glDisable glDrawArrays glEnable
+                glEnableVertexAttribArray glFinish glGenBuffers glGenTextures glGetError glGetIntegerv
+                glGetProgramInfoLog glGetProgramiv glGetShaderInfoLog glGetShaderiv glGetUniformLocation
+                glLinkProgram glPixelStorei glReadPixels glScissor glShaderSource glTexImage2D
+                glTexParameteri glUniform1f glUniform1i glUniform2f glUniform3f glUniform4f glUniformMatrix4fv
+                glUseProgram glVertexAttribPointer glViewport")?;
+            if !has.starts_with("2.") {
+                require("glGetStringi")?;
+            }
+            if old {
+                require("glBindAttribLocation glColorMask glDisableVertexAttribArray")?;
+            } else {
+                require(
+                    "glGenVertexArrays glBindVertexArray glDeleteVertexArrays glVertexAttribDivisor
+                    glDrawArraysInstanced glGenerateMipmap",
+                )?;
+            }
+            if !SDL_GL_SetSwapInterval(-1) {
+                SDL_GL_SetSwapInterval(1);
+            }
+            SDL_SetWindowHitTest(raw, tested, null_mut());
             if full && wine {
                 window.spread();
             }
@@ -607,7 +639,7 @@ impl Window {
     }
 
     pub fn gl(&self) -> glow::Context {
-        unsafe { glow::Context::from_loader_function(|n| SDL_GL_GetProcAddress(c(n).as_ptr())) }
+        unsafe { glow::Context::from_loader_function_cstr(address) }
     }
 
     pub fn wait(&self, time: Duration) {
@@ -644,8 +676,12 @@ impl Window {
         all
     }
 
-    pub fn swap(&self) {
-        unsafe { SDL_GL_SwapWindow(self.raw) };
+    pub fn swap(&self) -> Result<(), String> {
+        if unsafe { SDL_GL_SwapWindow(self.raw) } {
+            Ok(())
+        } else {
+            Err(format!("The display has stopped updating. {}", error()))
+        }
     }
 
     pub fn size(&self) -> ([i32; 2], [i32; 2]) {
@@ -844,7 +880,12 @@ impl Window {
 
 impl Drop for Window {
     fn drop(&mut self) {
-        unsafe { SDL_Quit() };
+        unsafe {
+            if !self.context.is_null() {
+                SDL_GL_DestroyContext(self.context);
+            }
+            SDL_Quit();
+        }
     }
 }
 
@@ -926,17 +967,20 @@ pub fn copy(words: &str) {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn quarry_starts_from_opengl_3_3_on() {
-        for (version, enough) in [
-            ("4.6.0", true),
-            ("3.3.11672", true),
-            ("3.3", true),
-            ("3.1.0", false),
-            ("2.1.8787", false),
-            ("1.1.0", false),
-            ("", false),
+    fn quarry_tries_opengl_3_3_then_2_1() {
+        for (version, modern, old) in [
+            ("4.6.0", true, true),
+            ("3.3.11672", true, true),
+            ("3.3", true, true),
+            ("3.1.0", false, true),
+            ("3.0", false, true),
+            ("2.1.8787", false, true),
+            ("2.0", false, false),
+            ("1.1.0", false, false),
+            ("", false, false),
         ] {
-            assert_eq!(super::is_enough(version), enough, "{version}");
+            assert_eq!(super::is_enough(version, false), modern, "{version}");
+            assert_eq!(super::is_enough(version, true), old, "{version}");
         }
     }
 }

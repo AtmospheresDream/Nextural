@@ -40,8 +40,9 @@ on("ui_draw", function()
     if game.time() > ends then
         return
     end
-    local top = 0.38 - #lines * 0.025
+    local step = math.min(0.05, 0.59 / math.max(1, #lines))
+    local top = math.min(0.38 - #lines * step / 2, 0.61 - #lines * step)
     for i, line in lines do
-        ui.text(0.5, top + i * 0.05, line, { size = 0.034, align = "center" })
+        ui.text(0.5, top + i * step, line, { size = 0.034, align = "center" })
     end
 end)

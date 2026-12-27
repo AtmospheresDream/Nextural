@@ -142,6 +142,24 @@ const fn skin(label: &'static str, key: &'static str, usual: Usual) -> Field {
     field(label, key, What::Skin, usual, "")
 }
 
+pub const FRAME: &[Field] = &[
+    field(
+        "Rim width",
+        "frame.width",
+        long(4.0, 512.0),
+        Usual::Number(32.0),
+        "Width around the opening",
+    ),
+    field(
+        "Rim depth",
+        "frame.depth",
+        long(1.0, 512.0),
+        Usual::Number(16.0),
+        "How far it stands out",
+    ),
+    skin("Rim skin", "frame.texture", Usual::Game),
+];
+
 const ROOM: &[Field] = &[
     skin("Walls", "wall", Usual::Plan("wall")),
     skin("Floor", "floor", Usual::Plan("floor")),
@@ -441,7 +459,7 @@ const LIGHT: &[Field] = &[
         "size",
         long(0.0, 4096.0),
         Usual::Number(48.0),
-        "A larger one makes softer shadows",
+        "A larger lamp casts softer shadows with Quarry lighting",
     ),
     field(
         "Glow",
@@ -555,10 +573,15 @@ fn own(kind: &str) -> &'static [Field] {
     ];
     const ENEMY: &[Field] = &[field(
         "Starts",
-        "set.value",
-        What::Pick(&[("0", "alive"), ("-9", "dead")]),
-        Usual::Word("0"),
-        "",
+        "wait",
+        What::Pick(&[
+            ("", "stands there"),
+            ("asleep", "asleep until called"),
+            ("hidden", "not there until called"),
+            ("dead", "dead"),
+        ]),
+        Usual::Word(""),
+        "A sleeping enemy can also wake on sight or damage. Hide it to make it wait.",
     )];
     match kind {
         "timed_trig" => TIMER,
@@ -692,7 +715,7 @@ pub fn put(row: &mut Value, key: &str, value: Option<Value>) {
             Some(value) => within.insert(inner.into(), value),
             None => within.remove(inner),
         };
-        if within.is_empty() {
+        if within.is_empty() && outer != "frame" {
             fields.remove(outer);
         }
     }
@@ -706,7 +729,30 @@ pub fn number(value: Option<&Value>) -> Option<f64> {
         .or_else(|| value.as_bool().map(f64::from))
 }
 
+pub fn can_wait(row: &Value) -> Result<(), &'static str> {
+    if number(get(row, "set.exarg")).map(|n| n as i64) == Some(50) {
+        return Err("A prisoner disappears when called.");
+    }
+    if get(row, "set.value").is_some() || get(row, "set.skill").is_some() {
+        return Err("Remove value and skill from set before making this enemy wait.");
+    }
+    Ok(())
+}
+
 impl Field {
+    pub fn allows(&self, row: &Value, value: Option<&Value>) -> Result<(), &'static str> {
+        if self.key != "wait" || !matches!(value.and_then(Value::as_str), Some("hidden" | "asleep"))
+        {
+            return Ok(());
+        }
+        if number(get(row, "set.value")) == Some(-9.0) {
+            let mut alive = row.clone();
+            put(&mut alive, "set.value", None);
+            return can_wait(&alive);
+        }
+        can_wait(row)
+    }
+
     pub fn is_own(&self, row: &Value) -> bool {
         let Some(value) = get(row, self.key) else {
             return false;
@@ -726,6 +772,22 @@ impl Field {
 
     pub fn write(&self, row: &mut Value, value: Option<Value>) {
         let old = word(row, "kind").to_owned();
+        if self.key == "wait" {
+            if self.allows(row, value.as_ref()).is_err() {
+                return;
+            }
+            let next = value.as_ref().and_then(Value::as_str).unwrap_or("");
+            if matches!(next, "" | "dead") {
+                put(row, "tag", None);
+            }
+            put(row, "set.value", (next == "dead").then(|| json!(-9)));
+            put(
+                row,
+                "wait",
+                matches!(next, "asleep" | "hidden").then(|| json!(next)),
+            );
+            return;
+        }
         put(row, self.key, value);
         if !matches!(self.usual, Usual::Must) && !self.is_own(row) {
             put(row, self.key, None);
@@ -733,6 +795,14 @@ impl Field {
         if self.key == "kind" {
             let new = word(row, "kind").to_owned();
             for gone in own(&old).iter().filter(|f| !own(&new).contains(f)) {
+                if gone.key == "wait" {
+                    if row.get("wait").is_some() {
+                        put(row, "tag", None);
+                    }
+                    if number(get(row, "set.value")) == Some(-9.0) {
+                        put(row, "set.value", None);
+                    }
+                }
                 put(row, gone.key, None);
             }
         }
@@ -776,6 +846,9 @@ fn settle(row: &mut Value, key: &str) {
     if key == "kind" && is_usual(word(row, "panel")) {
         put(row, "panel", key_panel(&kind).map(|panel| json!(panel)));
     }
+    if key == "glass" && word(row, "glass") == "none" {
+        put(row, "sends", None);
+    }
     if kind == "keepdoor" {
         put(row, "tag", None);
     }
@@ -794,6 +867,15 @@ fn settle(row: &mut Value, key: &str) {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn returning_the_last_frame_field_to_its_default_keeps_the_frame() {
+        let mut door = json!({"from":"hall","to":"dock","frame":{"width":42}});
+        FRAME[0].write(&mut door, Some(json!(32)));
+        assert_eq!(door["frame"], json!({}));
+        FRAME[2].write(&mut door, Some(json!("tile200")));
+        assert_eq!(door["frame"], json!({"texture":"tile200"}));
+    }
 
     #[test]
     fn a_usual_value_is_not_written_down() {
@@ -843,6 +925,27 @@ mod tests {
     }
 
     #[test]
+    fn starts_preserves_the_death_signal_and_the_old_corpse_setting() {
+        let mut row =
+            json!({"kind": "beast_brute", "at": [0,0,0], "sends": 12, "set":{"value":-9}});
+        let old = row.clone();
+        let starts = of(&Place::row("actors", 0), &row)
+            .into_iter()
+            .find(|f| f.key == "wait")
+            .unwrap();
+        starts.write(&mut row, Some(json!("hidden")));
+        assert!(row.get("set").is_none());
+        assert_eq!(row["wait"], "hidden");
+        row["tag"] = json!(9);
+        starts.write(&mut row, Some(json!("asleep")));
+        assert_eq!(row["tag"], 9);
+        starts.write(&mut row, Some(json!("dead")));
+        assert_eq!(row, old);
+        starts.write(&mut row, None);
+        assert_eq!(row, json!({"kind":"beast_brute","at":[0,0,0],"sends":12}));
+    }
+
+    #[test]
     fn several_things_show_what_they_share() {
         let plan = json!({"actors": [
             {"kind": "beast_brute", "at": [0, 0, 0]},
@@ -853,7 +956,7 @@ mod tests {
         let actor = |i| Place::row("actors", i);
         assert_eq!(
             keys(&[actor(0), actor(1)]),
-            ["kind", "at", "angle", "skill", "set.value"]
+            ["kind", "at", "angle", "skill", "wait"]
         );
         assert_eq!(
             keys(&[actor(0), actor(2)]),

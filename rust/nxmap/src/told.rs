@@ -1,4 +1,4 @@
-use crate::check::{Problem, ZONES_MAX, check};
+use crate::check::{Problem, ZONES_MAX, check_all, check_with_senders, first_few};
 use crate::map::{Map, Zone};
 use std::collections::{BTreeSet, HashSet};
 
@@ -6,8 +6,65 @@ const CALL: &str = "trigger(";
 const HELPER: &str = "local QUARRY = ";
 
 fn numbers(text: &str) -> impl Iterator<Item = i64> {
-    let words = text.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '.'));
-    words.filter_map(|w| w.parse().ok()).filter(|n| *n > 0)
+    let words = text.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '.' | '-'));
+    words
+        .filter_map(|w| w.parse::<i32>().ok())
+        .filter(|n| *n != 0)
+        .map(i64::from)
+}
+
+fn long_string(text: &str) -> Option<(&str, &str)> {
+    let start = text.strip_prefix('[')?;
+    let rest = start.trim_start_matches('=');
+    let body = rest.strip_prefix('[')?;
+    let close = format!("]{}]", &start[..start.len() - rest.len()]);
+    Some(body.split_once(&close).unwrap_or((body, "")))
+}
+
+fn code<'a>(mut script: &'a str, names: &mut HashSet<&'a str>) -> String {
+    let mut out = String::with_capacity(script.len());
+    let mut quoted = Vec::new();
+    while let Some(c) = script.chars().next() {
+        if let Some(note) = script.strip_prefix("--") {
+            script = long_string(note).map_or_else(
+                || note.split_once(['\r', '\n']).map_or("", |p| p.1),
+                |p| p.1,
+            );
+            out.push(' ');
+            continue;
+        }
+        let rest = &script[c.len_utf8()..];
+        let (word, after) = if matches!(c, '"' | '\'' | '`') {
+            let mut escape = false;
+            let end = rest.find(|ch| {
+                let closes = !escape && ch == c;
+                escape = !escape && ch == '\\';
+                closes
+            });
+            let Some(end) = end else { break };
+            (&rest[..end], &rest[end + 1..])
+        } else if let Some(long) = long_string(script) {
+            long
+        } else {
+            if c == '(' {
+                out.truncate(out.trim_end().len());
+            }
+            out.push(c);
+            script = rest;
+            continue;
+        };
+        quoted.push(word);
+        out.push('"');
+        if !word.starts_with('+') && word.parse::<i32>().is_ok() {
+            out.push_str(word);
+        }
+        out.push('"');
+        script = after;
+    }
+    if out.contains(":open(") || out.contains(":start(") {
+        names.extend(quoted);
+    }
+    out
 }
 
 fn argument(rest: &str) -> &str {
@@ -20,19 +77,35 @@ fn argument(rest: &str) -> &str {
 }
 
 pub fn told(script: &str) -> BTreeSet<i64> {
+    sent(script, &mut HashSet::new())
+}
+
+fn sent<'a>(script: &'a str, names: &mut HashSet<&'a str>) -> BTreeSet<i64> {
     let mut out = BTreeSet::new();
     if script.starts_with(HELPER) {
         return out;
     }
+    let script = code(script, names);
     let mut unclear = false;
-    for rest in script.split(CALL).skip(1) {
-        let argument = Some(argument(rest)).filter(|a| !a.contains('['));
+    let parts = script.split(CALL);
+    for (before, rest) in parts.clone().zip(parts.skip(1)) {
+        if before.ends_with(|c: char| c == '_' || c.is_ascii_alphanumeric()) {
+            continue;
+        }
+        let arg = argument(rest).trim();
+        if let Some(literal) = arg.strip_prefix('"').and_then(|a| a.strip_suffix('"'))
+            && !literal.contains('"')
+        {
+            out.extend(numbers(literal));
+            continue;
+        }
+        let argument = Some(arg).filter(|a| !a.contains('['));
         let own: Vec<i64> = argument.into_iter().flat_map(numbers).collect();
         unclear |= own.is_empty();
         out.extend(own);
     }
     if unclear {
-        out.extend(numbers(script));
+        out.extend(numbers(&script));
     }
     out
 }
@@ -42,20 +115,15 @@ pub fn told_in(scripts: &[(&str, &str)], map: &str) -> BTreeSet<i64> {
     let own = scripts
         .iter()
         .filter(|s| !s.0.starts_with("scripts/names/") && !s.1.starts_with(HELPER));
-    let mut out: BTreeSet<i64> = own.clone().flat_map(|s| told(s.1)).collect();
-    let opens = |text: &str| [":open(", ":start("].iter().any(|call| text.contains(call));
-    let opening: Vec<&str> = own.map(|s| s.1).filter(|s| opens(s)).collect();
-    let words: HashSet<&str> = opening.iter().flat_map(|s| s.split('"')).collect();
-    let sets = |name: &str| match name.trim_matches('"') {
-        plain if plain.contains('"') => opening.iter().any(|s| s.contains(name)),
-        plain => words.contains(plain),
-    };
+    let mut words = HashSet::new();
+    let mut out: BTreeSet<i64> = own.flat_map(|s| sent(s.1, &mut words)).collect();
     let rows = scripts.iter().filter(|s| s.0 == names);
     for line in rows.flat_map(|s| s.1.lines()).take(2 * ZONES_MAX) {
         let Some((name, row)) = line.trim().split_once("] = {") else {
             continue;
         };
-        if sets(name.trim_start_matches('['))
+        if let Some(name) = name.strip_prefix("[\"").and_then(|s| s.strip_suffix('"'))
+            && words.contains(name)
             && let Some((_, tag)) = row.split_once("tag = ")
         {
             out.extend(numbers(tag).next());
@@ -65,24 +133,29 @@ pub fn told_in(scripts: &[(&str, &str)], map: &str) -> BTreeSet<i64> {
 }
 
 pub fn check_told(map: &Map, told: &BTreeSet<i64>) -> Vec<Problem> {
+    first_few(check_told_all(map, told))
+}
+
+pub(crate) fn check_told_all(map: &Map, told: &BTreeSet<i64>) -> Vec<Problem> {
+    if told.is_empty() || map.zones.len() > ZONES_MAX {
+        return check_all(map);
+    }
     let start = map.zones.iter().find(|z| z.is("actor", "start"));
     let heard: BTreeSet<i64> = map.zones.iter().map(|z| z.tag).collect();
     let told: Vec<i64> = told.intersection(&heard).copied().collect();
     let Some(at) = start.map(|z| z.at).filter(|_| !told.is_empty()) else {
-        return check(map);
+        return check_all(map);
     };
-    let mut map = map.clone();
-    let room = ZONES_MAX.saturating_sub(map.zones.len());
-    map.zones
-        .extend(told.into_iter().take(room).map(|sends| Zone {
-            spec: "actor".into(),
-            kind: "toastcounter".into(),
-            at,
-            sends,
-            skill: 255,
-            ..Zone::default()
-        }));
-    check(&map)
+    let mut playing = map.clone();
+    playing.zones.extend(told.into_iter().map(|sends| Zone {
+        spec: "actor".into(),
+        kind: "toastcounter".into(),
+        at,
+        sends,
+        skill: 255,
+        ..Zone::default()
+    }));
+    check_with_senders(map, &playing)
 }
 
 #[cfg(test)]
@@ -102,6 +175,47 @@ mod tests {
         assert_eq!(told(pick), set(&[41, 43]));
         assert_eq!(told("world.trigger(tostring(7))"), set(&[7]));
         assert_eq!(told("local n = 7 -- no call"), set(&[]));
+    }
+
+    #[test]
+    fn a_call_in_a_comment_or_string_cannot_unlock_a_gate() {
+        let script = r#"-- world.trigger("41")
+            --[=[ world.trigger("42") ]=]
+            print('world.trigger("43")')
+            world.trigger("44")"#;
+        assert_eq!(told(script), set(&[44]));
+        let named = r#"["Gate"] = { kind = "xPathDest", tag = 12 },"#;
+        let all = [
+            ("scripts/names/a.luau", named),
+            ("scripts/a.luau", "-- map.thing(\"Gate\"):open()"),
+        ];
+        assert!(told_in(&all, "a").is_empty());
+    }
+
+    #[test]
+    fn a_trigger_keeps_the_sign_of_its_tag() {
+        assert_eq!(told("world.trigger(\"-7\")"), set(&[-7]));
+        assert_eq!(told("world.trigger(\"-2147483648\")"), set(&[-2147483648]));
+        assert!(told("world.trigger(\"2147483648\")").is_empty());
+    }
+
+    #[test]
+    fn an_invalid_tag_does_not_send_the_wait_time() {
+        for tag in ["0", "-0", "2147483648", "+7", "7.5", "no tag"] {
+            let script = format!("wait(30) world.trigger(\"{tag}\")");
+            assert_eq!(told(&script), set(&[]), "{tag}");
+        }
+    }
+
+    #[test]
+    fn a_different_function_ending_in_trigger_does_not_send_a_tag() {
+        let script = "local function reset_trigger(n) end reset_trigger(7)";
+        assert_eq!(told(script), set(&[]));
+    }
+
+    #[test]
+    fn a_space_before_the_bracket_still_calls_the_trigger() {
+        assert_eq!(told("world.trigger ( '7' )"), set(&[7]));
     }
 
     #[test]
@@ -126,6 +240,24 @@ mod tests {
         assert_eq!(told_in(&all, "hall"), set(&[12]));
         assert_eq!(told_in(&all, "yard"), set(&[]));
         assert_eq!(told_in(&all[..2], "hall"), set(&[]));
+    }
+
+    #[test]
+    fn a_script_needs_no_spare_zone_to_unlock_an_exit() {
+        let text = include_str!("../../../examples/two_rooms/plan.json");
+        let mut plan: serde_json::Value = serde_json::from_str(text).unwrap();
+        plan["exit"]["tag"] = 7.into();
+        let files = crate::map_files(&crate::Plan::from_json(&plan).unwrap()).unwrap();
+        let mut map = crate::read_files(&files).unwrap();
+        map.zones.resize(ZONES_MAX, Zone::default());
+        let found = check_told(&map, &set(&[7]));
+        assert!(found.is_empty(), "{found:?}");
+        map.zones.push(Zone::default());
+        assert!(
+            check_told(&map, &set(&[7]))
+                .iter()
+                .any(|p| p.code == "limit")
+        );
     }
 
     #[test]

@@ -42,6 +42,9 @@ pub fn write(desk: &mut Desk, map: &str, title: &str, words: &str) -> Result<(),
     let words = words.trim_end();
     let own = file(map);
     let step = format!("Story of {title}");
+    if desk.doc.back_to_text(&step, &own, words) {
+        return Ok(());
+    }
     if words.is_empty() {
         return desk.doc.write_all(&step, true, &[(&own, None)]);
     }

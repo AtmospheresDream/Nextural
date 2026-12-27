@@ -1,6 +1,6 @@
 use crate::brush::{P, less, long, plus, times};
 use crate::build::{Level, bare, body_mesh, files, level_mesh, path_bytes, rows, triangles};
-use crate::check::{Problem, Weight, check_all, kinds, no_texture, unknown_textures};
+use crate::check::{Problem, Weight, kinds, no_texture, unknown_textures};
 use crate::face::{Model, Object, side_of};
 use crate::map::{Map, Mesh, Vec3, Zone, read_files};
 use crate::place::{NAMES, Place, joined};
@@ -160,6 +160,24 @@ pub fn geometry(value: &Value) -> Geometry {
         }
     }
     out.things = things;
+    for z in &out.things {
+        if z.tag == 0
+            && let Some(place) = z.place
+            && place.list == "actors"
+            && value
+                .pointer(&place.pointer())
+                .is_some_and(|row| row["wait"] == "asleep")
+        {
+            out.problems.push(Problem {
+                code: "enemy-uncalled",
+                weight: Weight::Warning,
+                message: "This enemy sleeps but nobody calls it.".into(),
+                place: Some(place),
+                at: Some(z.at),
+                key: "wait".into(),
+            });
+        }
+    }
     let all = out.things.iter().chain(out.movers.iter().map(|m| &m.zone));
     out.problems.extend(kinds(all));
     out.problems.splice(0..0, faults.0);
@@ -294,7 +312,7 @@ fn worn(plan: &Value, skin: &str) -> Option<(Place, String)> {
     })
 }
 
-fn unlit(plan: &Plan, shape: Shape) -> Result<Map, String> {
+pub(crate) fn unlit(plan: &Plan, shape: Shape) -> Result<Map, String> {
     let level = Level::draft(plan, shape);
     let mut map = with_places(read_files(&files(plan, &level, None)?)?, &level);
     for picture in &plan.pictures {
@@ -327,6 +345,10 @@ fn stands_alone(plan: &Plan, problem: &Problem) -> bool {
 }
 
 pub fn inspect(value: &Value, textures: &[String]) -> Vec<Problem> {
+    inspect_told(value, textures, &BTreeSet::new())
+}
+
+pub fn inspect_told(value: &Value, textures: &[String], told: &BTreeSet<i64>) -> Vec<Problem> {
     let Geometry {
         solids,
         mut problems,
@@ -344,7 +366,7 @@ pub fn inspect(value: &Value, textures: &[String]) -> Vec<Problem> {
         Err(_) if broken => return problems,
         Err(message) => return vec![Place::PLAN.fault("", message)],
     };
-    let mut found = check_all(&map);
+    let mut found = crate::told::check_told_all(&map, told);
     found.retain(|p| !matches!(p.code, "no-lightmap" | "unknown-kind"));
     if broken {
         let known = |p: &Problem| p.place.is_some() && problems.iter().any(|q| q.place == p.place);

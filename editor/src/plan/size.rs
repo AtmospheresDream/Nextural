@@ -18,6 +18,18 @@ pub fn middle((min, max): Limits) -> [f64; 3] {
     [0, 1, 2].map(|i| f64::midpoint(min[i], max[i]))
 }
 
+pub const ROOM_POWER: f64 = 1.7;
+
+pub fn room_light((min, max): Limits) -> (f64, f64) {
+    let [x, height, z] = [0, 1, 2].map(|i| max[i] - min[i]);
+    let high = (x.max(z) * 0.25)
+        .max(96.0)
+        .min((height - 64.0).max(height * 0.5));
+    let corner = high.hypot((x / 2.0).hypot(z / 2.0));
+    let radius = (corner * 0.95).round().clamp(32.0, 32000.0);
+    (min[1] + high.round(), radius)
+}
+
 pub fn value(row: &Value, key: &str, usual: f64) -> f64 {
     row.get(key).and_then(Value::as_f64).unwrap_or(usual)
 }

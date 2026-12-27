@@ -52,14 +52,22 @@ fn lamp(desk: &Desk, row: &Value, (min, max): Limits) -> Option<Value> {
             return None;
         }
     }
-    let wide = (max[0] - min[0]).max(max[2] - min[2]);
-    let reach = ((wide * 1.25 / 64.0).ceil() * 64.0).clamp(512.0, 4096.0);
-    let high = (max[1] - BELOW).max(f64::midpoint(min[1], max[1]));
-    Some(Light::row(
-        desk,
-        [middle[0].round(), high, middle[2].round()],
-        reach,
-    ))
+    let game = desk.doc.kept()["lighting"] == "game";
+    let (high, reach) = if game {
+        size::room_light((min, max))
+    } else {
+        let wide = (max[0] - min[0]).max(max[2] - min[2]);
+        let reach = (((wide * 1.25).max(2.5 * (max[1] - min[1])) / 64.0).ceil() * 64.0)
+            .clamp(512.0, 4096.0);
+        let high = (max[1] - BELOW).max(f64::midpoint(min[1], max[1]));
+        (high, reach)
+    };
+    let at = [middle[0].round(), high, middle[2].round()];
+    let mut lamp = Light::row(desk, at, reach);
+    if game {
+        lamp["power"] = rows::number(size::value(&lamp, "power", 1.0) * size::ROOM_POWER);
+    }
+    Some(lamp)
 }
 
 fn name(desk: &Desk) -> String {
@@ -122,7 +130,14 @@ impl Room {
                 nearer.then(mine(b).cmp(&mine(a)))
             });
             for gap in near {
-                let door = near::link(&plan, &gap.room, &new, None, Way::Door);
+                let door = near::link(
+                    &plan,
+                    &gap.room,
+                    &new,
+                    None,
+                    Way::Door,
+                    desk.script.code.sent(),
+                );
                 if let Some(link) = door.filter(|l| clear(&rooms, l)) {
                     let name = gap.room.name;
                     let on = *self.wanted.get(&name).unwrap_or(&self.offers.is_empty());
@@ -172,6 +187,12 @@ impl Room {
         let usual = last.or_else(floor).unwrap_or_default();
         let deep = 3 - a - b;
         p[deep] = usual[deep];
+        if deep == 1
+            && last.is_none()
+            && let Some(at) = desk.doc.plane
+        {
+            p[1] = at[1];
+        }
         (p[a], p[b]) = (desk.snapped(p[a]), desk.snapped(p[b]));
         if self.path.len() > 2 && self.path.first() == Some(&p) && !tunnel {
             draft::keep(desk);
@@ -370,5 +391,21 @@ impl Hand for Room {
     fn drop(&mut self, desk: &mut Desk) {
         draft::keep(desk);
         self.clears();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_high_ceiling_gets_a_longer_reach() {
+        let desk = Desk::default();
+        let radius = |height| {
+            let limits = ([0.; 3], [1024., height, 896.]);
+            lamp(&desk, &json!({}), limits).map(|row| row["radius"].clone())
+        };
+        assert_eq!(radius(384.), Some(json!(1280)));
+        assert_eq!(radius(704.), Some(json!(1792)));
     }
 }

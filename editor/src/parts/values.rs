@@ -44,6 +44,7 @@ struct Inside {
 pub struct Values {
     made: (u64, u64, u64),
     inside: Inside,
+    square: Option<(u64, u64, bool)>,
     used: (u64, Vec<String>),
     ties: Ties,
     guide: Guide,
@@ -57,7 +58,14 @@ enum Seen {
 }
 
 fn seen(all: &[&Value], key: &str) -> Seen {
-    let mut each = all.iter().map(|r| fields::get(r, key));
+    let dead = json!("dead");
+    let mut each = all.iter().map(|r| {
+        if key == "wait" && fields::number(fields::get(r, "set.value")) == Some(-9.0) {
+            Some(&dead)
+        } else {
+            fields::get(r, key)
+        }
+    });
     let first = each.next().flatten();
     if each.all(|v| v == first) {
         Seen::One(first.cloned())
@@ -73,11 +81,19 @@ fn apply(desk: &mut Desk, words: &str, goes_on: bool, f: impl Fn(&mut Value)) {
     }
     let all = desk.doc.chosen().to_vec();
     let act = |plan: &mut Value| {
+        let mut dropped = std::collections::BTreeSet::new();
         for place in &all {
             if let Some(row) = rows::row_mut(plan, place) {
+                let old = row["tag"].as_i64().filter(|_| links::waiting(row));
                 f(row);
+                if let Some(tag) = old
+                    && !links::waiting(row)
+                {
+                    dropped.insert(tag);
+                }
             }
         }
+        links::dropped_calls(plan, dropped, desk.script.code.sent());
     };
     if goes_on {
         desk.doc.change_on(words, act);
@@ -231,6 +247,9 @@ impl Page<'_> {
         if sheet.ui.picked(&name).is_some() {
             let field = *field;
             let words = format!("Change {}", field.label.to_lowercase());
+            if field.key == "sides" && desk.column.fresh.is_some() {
+                desk.strip.sides = 8.0;
+            }
             apply(desk, &words, false, |row| field.write(row, None));
         }
     }
@@ -275,6 +294,13 @@ impl Page<'_> {
         let words = format!("Change {}", field.label.to_lowercase());
         let seen = seen(&all, field.key);
         let set = |desk: &mut Desk, goes_on: bool, value: Option<Value>| {
+            if let Some(why) = all
+                .iter()
+                .find_map(|row| field.allows(row, value.as_ref()).err())
+            {
+                desk.say(why);
+                return;
+            }
             apply(desk, &words, goes_on, |row| field.write(row, value.clone()));
         };
         match field.what {
@@ -500,6 +526,9 @@ impl Page<'_> {
             }
         };
         if let Some(value) = next {
+            if field.key == "sides" && desk.column.fresh.is_some() {
+                desk.strip.sides = value.round();
+            }
             let value = value / range.times;
             let field = *field;
             let words = format!("Change {}", field.label.to_lowercase());
@@ -511,10 +540,7 @@ impl Page<'_> {
 
     fn levels(&self, sheet: &mut Sheet, all: &[&Value], own: bool, desk: &mut Desk) {
         let look = sheet.ui.look();
-        let skills: Vec<i64> = all
-            .iter()
-            .map(|r| r.get("skill").and_then(Value::as_i64).unwrap_or(255))
-            .collect();
+        let skills: Vec<i64> = all.iter().map(|r| kinds::skill(r)).collect();
         let same = skills.iter().all(|s| *s == skills[0]);
         let line = sheet.row("Difficulty", 1, own);
         let words = if same {
@@ -541,6 +567,10 @@ impl Page<'_> {
         sheet.ui.panel("values.levels", size, |ui, mut room| {
             for (i, (name, bit)) in LEVELS.iter().enumerate() {
                 let row = room.top(20.0);
+                if *bit == 128 && all.iter().any(|r| r["wait"] == "asleep") {
+                    ui.say_in(row, "Asleep skips this level", look.dim);
+                    continue;
+                }
                 let on = skills.iter().all(|s| s & bit != 0);
                 let key = format!("values.levels.{}", slug(name));
                 if ui.check(&key, [row.x, row.y + 2.0], name, on, None) {
@@ -635,7 +665,7 @@ impl Page<'_> {
             }
             let all = desk.doc.chosen().to_vec();
             let lock = desk.lock;
-            let along = |p: &Place| rows::with_inside(desk.doc.kept(), &[*p], &all);
+            let along = |p: &Place| desk.doc.with_inside(&[*p], &all);
             let along: Vec<Vec<Place>> = all.iter().map(along).collect();
             desk.doc.change("Change place", |plan| {
                 for (place, places) in all.iter().zip(&along) {
@@ -900,7 +930,26 @@ pub fn skin(
                 .enumerate()
                 .map(|(i, name)| Row::new(name, i + 3)),
         );
+        for row in &mut rows {
+            row.pictured = !row.bar
+                && match row.tag {
+                    0 => !usual.is_empty(),
+                    2 => false,
+                    _ => true,
+                };
+        }
         sheet.ui.open_popup(&name, line, rows, 0);
+    }
+    for tag in sheet.ui.popup_wants(&name) {
+        let skin = match tag {
+            0 => usual,
+            1 => hand.as_str(),
+            i => offers.get(i.saturating_sub(3)).map_or("", |s| s.as_str()),
+        };
+        if let Some(tile) = desk.skins.tile(skin) {
+            sheet.ui.popup_picture(tag, tile.clone());
+            sheet.ui.again();
+        }
     }
     match sheet.ui.picked(&name)? {
         0 => Some(None),
@@ -940,11 +989,16 @@ impl Values {
             }
             let other = if ends[0] == name { ends[1] } else { ends[0] };
             let title = desk.title(&way);
-            let short = title.strip_suffix(&format!(" to {}", ends[1]));
+            let (words, more) = if kinds::given_name(&way, row).is_some() {
+                (title, other.into())
+            } else {
+                let kind = title.split_once(" to ").map_or(title.as_str(), |s| s.0);
+                (format!("{kind} to {other}"), String::new())
+            };
             self.inside.ways.push(Line {
                 tint: wire::tint(crate::plan::class(&way, row)),
-                words: short.unwrap_or(&title).into(),
-                more: other.into(),
+                words,
+                more,
                 place: way,
             });
         }
@@ -1016,6 +1070,37 @@ impl Values {
         page.frame(&mut sheet, desk);
         for field in &fields {
             page.field(&mut sheet, *field, desk);
+        }
+        if !all.is_empty() && all.iter().all(rows::is_way) {
+            let picks = desk.doc.picks();
+            if self.square.is_none_or(|(v, p, _)| (v, p) != (kept, picks)) {
+                let fits = all.iter().all(|p| {
+                    rows::row(&page.plan, p)
+                        .is_some_and(|r| crate::tools::door::square(&page.plan, p.list, r))
+                });
+                self.square = Some((kept, picks, fits));
+            }
+            let fits = self.square.is_some_and(|s| s.2);
+            let rows = page.rows(desk);
+            let on = rows.iter().all(|r| r["frame"].is_object());
+            let any = rows.iter().any(|r| r["frame"].is_object());
+            if !fits {
+                sheet.says("Frame", &[("Slanted wall", look.dim)], "", "", false);
+            }
+            if (fits || any) && sheet.check("Frame", if fits { on } else { any }, any) {
+                apply(desk, "Door frame", false, |r| {
+                    if !fits || on {
+                        fields::put(r, "frame", None);
+                    } else if !r["frame"].is_object() {
+                        fields::put(r, "frame", Some(json!({})));
+                    }
+                });
+            }
+            if fits && on {
+                for field in fields::FRAME {
+                    page.field(&mut sheet, *field, desk);
+                }
+            }
         }
         page.path(&mut sheet, desk);
         page.others(&mut sheet, &fields, desk);

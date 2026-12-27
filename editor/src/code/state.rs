@@ -63,12 +63,155 @@ pub struct Code {
     luau: Luau,
     pub names: Names,
     known: Known,
+    shown: String,
     from: Option<(String, u64)>,
-    travels: u64,
     fresh: bool,
     turns: u64,
     sent: BTreeSet<i64>,
     right: HashMap<String, (Arc<Value>, Arc<str>)>,
+}
+
+pub(crate) struct Cut {
+    turn: u64,
+    pasted: Option<u64>,
+    names: Vec<(Place, String)>,
+}
+
+fn scripts(doc: &Doc) -> Vec<String> {
+    let main = main_file(doc);
+    let mut links = None;
+    doc.maps()
+        .filter(|(row, _)| vfs::map_id_ok(&row.id))
+        .filter_map(|(row, plan)| {
+            let file = helper::map_file(&row.id, &main);
+            if !doc.has(&file) {
+                return None;
+            }
+            let shared = || doc.plan_links(doc.map().into_iter());
+            (Some(plan) == doc.map() || links.get_or_insert_with(shared).contains_key(plan))
+                .then_some(file)
+        })
+        .collect()
+}
+
+pub fn cutting(doc: &mut Doc, cut: bool) {
+    doc.cut = None;
+    if !cut {
+        return;
+    }
+    let plan = doc.kept();
+    let titles = kinds::titles(plan, &rows::places(plan));
+    let mut taken: BTreeSet<String> = titles.values().cloned().collect();
+    for file in scripts(doc) {
+        if let Ok(Some(text)) = doc.text(&file) {
+            taken.extend(Sheet::new(&text).things.into_iter().map(|t| t.name));
+        }
+    }
+    let mut names = vec![];
+    for &place in doc.chosen() {
+        if place.index.is_some()
+            && let Some(name) = titles.get(&place)
+        {
+            let mark = rows::free_name(&format!("{name} (deleted)"), |s| taken.contains(s));
+            taken.insert(mark.clone());
+            names.push((place, mark));
+        }
+    }
+    doc.cut = Some(Cut {
+        turn: doc.turns() + 1,
+        pasted: None,
+        names,
+    });
+}
+
+pub fn pasting(doc: &Doc) -> bool {
+    doc.cut.as_ref().is_some_and(|cut| {
+        doc.applied_here(cut.turn) && !cut.pasted.is_some_and(|turn| doc.applied_here(turn))
+    })
+}
+
+pub fn pasted(doc: &mut Doc, places: &[Place]) {
+    let titles = kinds::titles(doc.kept(), &rows::places(doc.kept()));
+    let turn = doc.turns();
+    let Some(cut) = &mut doc.cut else { return };
+    cut.pasted = Some(turn);
+    let mut new = HashMap::new();
+    for ((_, mark), place) in cut.names.iter().zip(places) {
+        if let Some(name) = titles.get(place) {
+            new.insert(mark.clone(), name.clone());
+        }
+    }
+    rewrite(doc, scripts(doc), &new, false);
+}
+
+fn script_titles(plan: &Value) -> HashMap<Place, String> {
+    let mut titles = kinds::titles(plan, &rows::places(plan));
+    titles.retain(|p, _| match p.list {
+        "actors" | "triggers" | "doors" | "movers" | "exit" => true,
+        "windows" => rows::row(plan, p).is_some_and(|r| r["glass"] != "none" && r["glass"] != ""),
+        _ => false,
+    });
+    titles
+}
+
+pub(crate) fn follow(doc: &mut Doc, old: &Value, version: u64) {
+    let files = scripts(doc);
+    if files.is_empty() {
+        return;
+    }
+    let outside = doc.from_outside(version);
+    let before = script_titles(old);
+    let after = script_titles(doc.kept());
+    let taken: BTreeSet<_> = after.values().collect();
+    let cut = doc.cut.as_ref().filter(|c| c.turn == doc.turns());
+    let mut new = HashMap::new();
+    for (place, name) in before {
+        if let Some(now) = doc.now(place, version) {
+            if let Some(title) = after.get(&now).filter(|title| **title != name) {
+                new.insert(name, title.clone());
+            }
+        } else if let Some((_, mark)) = cut.and_then(|c| c.names.iter().find(|p| p.0 == place)) {
+            new.insert(name, mark.clone());
+        } else if !outside && taken.contains(&name) {
+            new.insert(name.clone(), format!("{name} (deleted)"));
+        }
+    }
+    rewrite(doc, files, &new, outside);
+}
+
+fn rewrite(doc: &mut Doc, files: Vec<String>, new: &HashMap<String, String>, outside: bool) {
+    if new.is_empty() {
+        return;
+    }
+    for file in files {
+        if outside && doc.just_taken(&file) {
+            continue;
+        }
+        let Ok(Some(old)) = doc.text(&file) else {
+            continue;
+        };
+        let sheet = Sheet::new(&old);
+        if let Some(text) = renamed(&old, &sheet, new) {
+            let _ = doc.rename_in(&file, &text);
+            if outside {
+                let map = doc.map().unwrap_or_default();
+                let used: BTreeSet<_> = sheet
+                    .things
+                    .iter()
+                    .map(|t| &t.name)
+                    .filter(|n| new.contains_key(*n))
+                    .collect();
+                let names = if used.len() == 1 {
+                    "One name in"
+                } else {
+                    "The names in"
+                };
+                doc.followed = Some(format!(
+                    "{map} was changed outside. {names} {file} went along."
+                ));
+            }
+        }
+    }
 }
 
 pub fn changed(old: &str, new: &str) -> (Range<usize>, Range<usize>) {
@@ -117,13 +260,6 @@ pub fn main_file(doc: &Doc) -> String {
 pub fn map_file(doc: &Doc) -> Option<String> {
     let row = doc.map_row().filter(|r| vfs::map_id_ok(&r.id))?;
     Some(helper::map_file(&row.id, &main_file(doc)))
-}
-
-fn whole(place: &Place) -> Place {
-    Place {
-        part: None,
-        ..*place
-    }
 }
 
 impl Code {
@@ -247,8 +383,10 @@ impl Code {
         }
         papers.sort_by(|a, b| a.file.cmp(&b.file));
         self.papers = papers;
-        if changed && !self.papers.is_empty() {
+        if changed {
             self.fresh = true;
+        }
+        if changed && !self.papers.is_empty() {
             let one = |p: &Paper| {
                 let ours = p.file == helper::FILE && helper::is_ours(&p.text);
                 let text = if ours {
@@ -270,64 +408,17 @@ impl Code {
             self.from = None;
             return;
         };
-        let here = (map.clone(), live.shape.version);
+        let here = (map, live.shape.version);
         if desk.doc.is_sketch() || !live.is_fresh(&desk.doc) || self.from.as_ref() == Some(&here) {
             return;
         }
         let shape = &live.shape;
-        let names = Names::new(&shape.plan, &shape.geometry, &shape.titles);
-        let old = std::mem::replace(&mut self.names, names);
-        let from = self.from.replace(here);
-        let travels = std::mem::replace(&mut self.travels, desk.doc.travels());
+        self.names = Names::new(&shape.plan, &shape.geometry, &shape.titles);
+        self.from = Some(here);
         let known = Known::of(&self.names);
         if known != self.known {
             self.known = known;
             self.fresh = true;
-        }
-        let known = |f: &(String, u64)| f.0 == map && f.1 >= desk.doc.since();
-        let same = from.filter(|f| known(f) && travels == desk.doc.travels());
-        if let (Some((_, version)), Some(file)) = (same, map_file(&desk.doc)) {
-            self.follow(desk, &old, version, &file);
-        }
-    }
-
-    fn follow(&mut self, desk: &mut Desk, old: &Names, version: u64, file: &str) {
-        let Some(paper) = self.paper(file).filter(|p| !p.sheet.things.is_empty()) else {
-            return;
-        };
-        let outside = desk.doc.from_outside(version);
-        if outside && desk.doc.just_taken(file) {
-            return;
-        }
-        let mut new = HashMap::new();
-        for thing in &old.all {
-            let now = desk.doc.now(thing.place, version);
-            let named = now.and_then(|p| self.names.at(&whole(&p)));
-            if let Some(named) = named.filter(|n| n.name != thing.name) {
-                new.insert(thing.name.clone(), named.name.clone());
-            } else if !outside
-                && named.is_none()
-                && now.is_none()
-                && self.names.get(&thing.name).is_some()
-            {
-                new.insert(thing.name.clone(), format!("{} (deleted)", thing.name));
-            }
-        }
-        let used = paper.sheet.things.iter().map(|t| &t.name);
-        let used: BTreeSet<&String> = used.filter(|n| new.contains_key(*n)).collect();
-        let used = used.len();
-        if let Some(text) = renamed(&paper.text, &paper.sheet, &new) {
-            let _ = desk.doc.rename_in(file, &text);
-            if outside {
-                let map = desk.doc.map().unwrap_or_default();
-                let names = match used {
-                    1 => "One name in",
-                    _ => "The names in",
-                };
-                desk.say(&format!(
-                    "{map} was changed outside. {names} {file} went along."
-                ));
-            }
         }
     }
 
@@ -336,13 +427,13 @@ impl Code {
             return;
         };
         let file = helper::names_file(&row.id);
-        let here = self.paper(&file).is_some();
+        let here = self.paper(&file).is_some() && doc.has(&file);
         if here
             && doc.is_unsaved()
             && self
                 .from
                 .as_ref()
-                .is_some_and(|f| Some(f.0.as_str()) == doc.map())
+                .is_some_and(|f| Some(f.0.as_str()) == doc.map() && f.1 == doc.version())
         {
             let _ = doc.derive(&file, &self.names.file());
         }
@@ -361,13 +452,14 @@ impl Code {
                 }
             }
         }
-        if !std::mem::take(&mut self.fresh) {
+        let shown = doc.map_row().map_or("", |r| r.id.as_str());
+        if !std::mem::take(&mut self.fresh) && self.shown == shown {
             return;
         }
         self.turns += 1;
         let maps: Vec<String> = doc.maps().map(|m| m.0.id.clone()).collect();
-        let shown = doc.map_row().map(|r| r.id.clone()).unwrap_or_default();
-        self.sent = self.sends(&shown);
+        shown.clone_into(&mut self.shown);
+        self.sent = self.sends(shown);
         let files: Vec<String> = self.papers.iter().map(|p| p.file.clone()).collect();
         let files: Vec<&str> = files.iter().map(String::as_str).collect();
         let maps: Vec<&str> = maps.iter().map(String::as_str).collect();
@@ -407,6 +499,9 @@ impl Code {
 
 pub fn tick(desk: &mut Desk, first: &str) {
     let mut code = std::mem::take(&mut desk.script.code);
+    if let Some(words) = desk.doc.followed.take() {
+        desk.say(&words);
+    }
     code.learn(desk);
     code.derive(&mut desk.doc);
     code.read(&mut desk.doc, first);
@@ -415,6 +510,7 @@ pub fn tick(desk: &mut Desk, first: &str) {
 }
 
 pub fn fresh(desk: &mut Desk) {
+    desk.script.code.read(&mut desk.doc, &desk.script.file);
     let own = desk.script.code.own_scripts();
     let asked: Vec<String> = own.filter_map(|p| Some(p.sheet.map(&p.text)?.0)).collect();
     if !asked.is_empty() && matches!(desk.doc.text(helper::FILE), Ok(None)) {
@@ -426,6 +522,7 @@ pub fn fresh(desk: &mut Desk) {
         .filter(|m| !m.0.id.is_empty())
         .map(|m| (m.0.id.clone(), m.1.to_owned()))
         .collect();
+    let links = desk.doc.plan_links(desk.doc.unsaved());
     for (id, file) in maps {
         let names = helper::names_file(&id);
         let Ok(now) = desk.doc.text(&names) else {
@@ -434,7 +531,7 @@ pub fn fresh(desk: &mut Desk) {
         if now.is_none() && !asked.contains(&id) {
             continue;
         }
-        let Ok(plan) = desk.doc.plan_in(&file) else {
+        let Ok(plan) = desk.doc.plan_in(links.get(&file).unwrap_or(&file)) else {
             continue;
         };
         let known = desk.script.code.right.get(&names);
@@ -458,13 +555,19 @@ fn with_rest(desk: &mut Desk, file: &str, text: &str) -> Result<Files, String> {
     }
     let new = desk.doc.text(file)?.is_none();
     let main = main_file(&desk.doc);
-    let sheet = Sheet::new(text);
     let own = map_file(&desk.doc).filter(|own| own == file);
     if let (Some(file), Some(row)) = (own, desk.doc.map_row()) {
         let id = row.id.clone();
         let map = desk.doc.text(helper::FILE)?;
         let ours = map.as_ref().is_none_or(|m| helper::is_ours(m));
-        let uses = sheet.map(text).is_some();
+        if !new
+            && (!ours
+                || map.as_ref().is_some_and(|m| !helper::is_old(m))
+                    && desk.doc.has(&helper::names_file(&id)))
+        {
+            return Ok(all);
+        }
+        let uses = Sheet::new(text).map(text).is_some();
         if new && ours && !uses {
             all[0].1 = format!("{}\n{text}", helper::head(&id));
         }
@@ -562,6 +665,105 @@ mod tests {
             ..Shape::default()
         });
         tick(desk, "");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_renamed_thing_keeps_both_scripts_through_a_plan_link() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("quarry-alias-{}", std::process::id()));
+        let folder = root.join("mod");
+        fs::create_dir_all(folder.join("scripts")).unwrap();
+        fs::write(
+            folder.join("mod.txt"),
+            "[episode one]\nmaps = a b ending\n[map a]\n[map b]\n",
+        )
+        .unwrap();
+        fs::write(
+            folder.join("a.json"),
+            r#"{"actors":[{"kind":"beast_hollow","at":[64,0,0]}]}"#,
+        )
+        .unwrap();
+        std::os::unix::fs::symlink("a.json", folder.join("b.json")).unwrap();
+        for map in ["a", "b"] {
+            let script = format!(
+                r#"local map = require("map")("{map}")
+local guard = map.thing("Hollow")"#
+            );
+            fs::write(folder.join(format!("scripts/{map}.luau")), script).unwrap();
+        }
+        let mut desk = Desk {
+            doc: Doc::at(root.join("home")),
+            ..Desk::default()
+        };
+        desk.doc.open(&folder).unwrap();
+        desk.doc.plan_in("b.json").unwrap();
+        desk.doc.change("Rename", |p| {
+            p["actors"][0]["editor"] = serde_json::json!({"name":"Guard"})
+        });
+        for name in ["Guard", "Hollow", "Guard"] {
+            fresh(&mut desk);
+            let snap = desk.doc.snapshot().unwrap();
+            assert_eq!(snap.plan("a.json").unwrap(), snap.plan("b.json").unwrap());
+            for map in ["a", "b"] {
+                let file = format!("scripts/{map}.luau");
+                assert!(
+                    snap.text(&file)
+                        .unwrap()
+                        .unwrap()
+                        .contains(&format!(r#"thing("{name}")"#))
+                );
+                let names = snap.text(&helper::names_file(map)).unwrap().unwrap();
+                assert!(names.contains(&format!(r#"["{name}"]"#)));
+            }
+            desk.doc.save().unwrap();
+            assert!(folder.join("b.json").is_symlink());
+            assert_eq!(
+                desk.doc.plan_in("a.json").unwrap(),
+                desk.doc.plan_in("b.json").unwrap()
+            );
+            if name == "Hollow" {
+                desk.doc.redo().unwrap();
+            } else {
+                desk.doc.undo().unwrap();
+            }
+        }
+        drop(desk);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn maps_sharing_a_plan_have_their_own_door_scripts() {
+        let root = std::env::temp_dir().join(format!("quarry-doors-{}", std::process::id()));
+        let folder = disk::create(&root, "doors", &starts::ALL[2], "").unwrap();
+        let about = "[episode one]\nmaps = a b ending\n[map a]\ndir = maps/map_first\n[map b]\ndir = maps/map_first\n";
+        std::fs::write(folder.join("mod.txt"), about).unwrap();
+        let mut desk = Desk {
+            doc: Doc::at(root.join("home")),
+            ..Desk::default()
+        };
+        desk.doc.open(&folder).unwrap();
+        desk.doc.change("Gate", |plan| {
+            let gate = &mut plan["doors"][0];
+            gate["kind"] = "destpathvator_trig".into();
+            gate["tag"] = 7.into();
+            gate["editor"] = serde_json::json!({"name":"Gate"});
+        });
+        let script = r#"local map = require("map")("b")
+map.thing("Gate"):open()"#;
+        desk.doc
+            .write("Script", false, "scripts/b.luau", script)
+            .unwrap();
+        turn(&mut desk);
+        assert!(desk.script.code.sent().is_empty());
+        desk.doc.select_row(Some("b".into()));
+        tick(&mut desk, "");
+        assert_eq!(desk.script.code.sent(), &BTreeSet::from([7]));
+        desk.doc.select_row(Some("a".into()));
+        tick(&mut desk, "");
+        assert!(desk.script.code.sent().is_empty());
+        drop(desk);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -769,6 +971,37 @@ mod tests {
         assert_eq!(&*of("scripts/story.luau"), "print(1)\n");
         assert!(of("scripts/shows_story.luau").contains("ui/story/"));
         assert_eq!(of(MAIN).matches("require(\"shows_story\")").count(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn undoing_a_first_script_keeps_its_names_off_the_disk() {
+        let root = std::env::temp_dir().join(format!("quarry-undo-script-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = disk::create(&root, "mod", &starts::ALL[1], "").unwrap();
+        let mut desk = Desk {
+            doc: Doc::at(root.join("home")),
+            ..Desk::default()
+        };
+        desk.doc.open(&folder).unwrap();
+        turn(&mut desk);
+        let file = map_file(&desk.doc).unwrap();
+        for immediate in [false, true] {
+            desk.doc
+                .change("Light", |p| p["ambient"] = serde_json::json!([0, 0, 0]));
+            write(&mut desk, "Script", false, &file, "print(1)").unwrap();
+            turn(&mut desk);
+            desk.doc.undo();
+            if !immediate {
+                turn(&mut desk);
+            }
+            desk.doc.undo();
+            fresh(&mut desk);
+            desk.doc.save().unwrap();
+            assert!(!folder.join(helper::names_file("first")).exists());
+            assert!(!folder.join(helper::FILE).exists());
+        }
+        drop(desk);
         std::fs::remove_dir_all(root).unwrap();
     }
 

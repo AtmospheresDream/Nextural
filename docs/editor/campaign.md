@@ -2,7 +2,7 @@
 
 ## Begin
 
-Without an open mod the window shows New mod, Open and the mods of last time. New mod (Ctrl+N) asks for a name, a folder and one of eight maps to begin with: Empty, One room, Two rooms, Key and door, Under the sky, Corridor fight, Arena, Locked in. All but the first can be played as they are. Empty has a short guide for the first room. The folder is the one of your last mod, or `nextural-mods` in the home folder for the first one. Choose picks another.
+Click a plan in the first window to start a mod with it. Open again lists your recent mods, the last one first. New mod (Ctrl+N) asks for a name, a folder and one of eight maps to begin with: Empty, One room, Two rooms, Key and door, Under the sky, Corridor fight, Arena, Locked in. All but the first can be played as they are. Empty has a short guide for the first room. The folder is the one of your last mod, or `nextural-mods` in the home folder for the first one. Choose picks another.
 
 If Zortch is not found, Tools, Folder of Zortch says where it is.
 
@@ -10,17 +10,17 @@ If Zortch is not found, Tools, Folder of Zortch says where it is.
 
 Ctrl+M shows the whole mod, and leads back to the map. Above are all maps from the top, in the order in which they are played, with a line from each exit to the next start. One row stands for each episode. Pull the drawing with the mouse, the wheel makes it larger. Two clicks open a map.
 
-Below on the left is the list of maps.
+Below on the left is the list of maps. When the list is wide enough, the Script column shows the file as soon as you add a script. Choose a map and press F4 to open its script. Del removes the selected map.
 
 - New map offers the same eight maps, and a copy of the chosen one. It comes after the chosen map.
-- The folder button adds a map from a file. The arrows move a map, also into the next episode. The cross takes it out.
+- The folder button adds a map from a file. The arrows move a map, also into the next episode. The cross takes it out. When two maps share a folder or one folder contains the other, Quarry leaves the files in place. It also keeps plans that another map links to. If taking out a map would make another one open a different plan next time, Quarry tells you which map and leaves both alone.
 - The last column says whether the map can be played. If not, it says what is wrong, and the small button at the end of the row goes there.
 
 The right column has the title, author, version and text of the mod, and for the chosen map its title, music, sky, story, start and exit. The author is remembered for the next mod.
 
-- Next map moves another map behind this one. With `ending` the episode ends here, and the maps after it become an episode of their own.
+- Next map moves another map behind this one. With `ending` the episode ends here, and the maps after it become an episode of their own. In the list, `ending` marks the game’s end screen. The loader has no field for a closing text.
 - Begin a new episode here cuts the row before the chosen map. Join with the one before puts two together.
-- Story is shown on the screen when the map begins. Quarry keeps it in `ui/story/MAP.txt` and adds `scripts/story.luau`, which shows it, and one line in the main script. You may change both. If the mod has a `scripts/story.luau` of its own, Quarry leaves it alone and calls its script `shows_story.luau`. Below the name of the field stands how many lines the text has on the screen, and that there is room for 15. A longer one is kept whole, but its end does not fit.
+- Story is shown on the screen when the map begins. Quarry keeps it in `ui/story/MAP.txt` and adds `scripts/story.luau`, which shows it, and one line in the main script. You may change both. If the mod has a `scripts/story.luau` of its own, Quarry leaves it alone and calls its script `shows_story.luau`. Below the name of the field stands how many lines the text has on the screen, and that there is room for 15. When Quarry adds the story script, it leaves room below those 15 lines for `map.say`. Quarry keeps longer text in full, but it may not fit. Existing story scripts stay as you wrote them.
 
 Undo works for all of this, also for new and removed maps. The files on the disk change when you save, and a removed map is kept in `copies`.
 

@@ -605,6 +605,9 @@ static int foe(vec *where, float *health)
             gap -= 300;
         if (skip || gap >= best)
             continue;
+        nx_pose pose;
+        if (nx_engine_pose(all[i], &pose) && !pose.shown)
+            continue;
         best = gap;
         found = all[i].index;
         *where = at;

@@ -656,6 +656,9 @@ fn leaves(made: &Made, p: &Passage, panel: &Panel, place: Place) -> Result<Vec<B
         if panel.tag != 0 {
             row.insert("tag".to_owned(), panel.tag.to_string());
         }
+        if p.sends != 0 && out.is_empty() {
+            row.insert("dtag".to_owned(), p.sends.to_string());
+        }
         row.extend(panel.set.clone());
         out.push(Body {
             place,
@@ -1712,6 +1715,13 @@ fn pane(made: &Made, p: &Passage, place: Place) -> Result<Body> {
     );
     let near = middle - way.sign * thick / 2.0;
     let part = sound(way.tube(&ring, near, near + way.sign * thick, 0.0), place)?;
+    let mut row = BTreeMap::from([
+        ("type".to_owned(), "glass".to_owned()),
+        ("alpha".to_owned(), "0.50".to_owned()),
+    ]);
+    if p.sends != 0 {
+        row.insert("dtag".to_owned(), p.sends.to_string());
+    }
     Ok(Body {
         place,
         name: String::new(),
@@ -1723,10 +1733,7 @@ fn pane(made: &Made, p: &Passage, place: Place) -> Result<Body> {
         skin: p.glass.clone(),
         fit: false,
         path: Vec::new(),
-        row: BTreeMap::from([
-            ("type".to_owned(), "glass".to_owned()),
-            ("alpha".to_owned(), "0.50".to_owned()),
-        ]),
+        row,
         label: String::new(),
         link: String::new(),
     })

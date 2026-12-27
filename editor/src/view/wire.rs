@@ -45,7 +45,7 @@ fn deep(kind: Kind) -> usize {
 }
 
 impl Layer {
-    fn new(gl: &Rc<glow::Context>) -> Result<Layer, String> {
+    fn new(gl: &Rc<crate::paint::Gl>) -> Result<Layer, String> {
         Ok(Layer {
             far: Mesh::lines(gl)?,
             near: Mesh::lines(gl)?,
@@ -85,7 +85,7 @@ fn put(out: &mut Vec<Line>, body: &Body, tint: Tint) {
 }
 
 impl Wire {
-    pub fn new(gl: &Rc<glow::Context>) -> Result<Wire, String> {
+    pub fn new(gl: &Rc<crate::paint::Gl>) -> Result<Wire, String> {
         Ok(Wire {
             layers: [Layer::new(gl)?, Layer::new(gl)?, Layer::new(gl)?],
             bare: Mesh::lines(gl)?,
@@ -130,7 +130,7 @@ impl Wire {
         let sketch = &live.sketch;
         let new: Vec<Place> = if doc.is_sketch() {
             let own = doc.touched().iter().enumerate();
-            let own = own.filter(|(i, p)| *i == 0 || !rows::is_way(p));
+            let own = own.filter(|(i, p)| *i == 0 || !rows::is_way(p) && p.list != "trims");
             own.map(|(_, p)| *p).collect()
         } else {
             vec![]
@@ -154,6 +154,14 @@ impl Wire {
         for (order, body) in bodies.into_iter().enumerate() {
             let tint = match key_of(&shape.plan, &body.place) {
                 Some(key) => view::KEYS[key],
+                None if body.class == Class::Light => doc
+                    .row(&body.place)
+                    .and_then(|row| rows::numbers::<3>(row.get("color")))
+                    .map(|rgb| {
+                        let [r, g, b] = rgb.map(|v| (v * 255.0).round() as u8);
+                        [r, g, b, 255]
+                    })
+                    .unwrap_or(view::LIGHT),
                 None => tint(body.class),
             };
             let room = body.class == Class::Room;

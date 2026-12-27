@@ -17,7 +17,7 @@ const REST: Duration = Duration::from_millis(400);
 
 #[derive(Clone, Debug)]
 pub struct Stand {
-    kind: String,
+    pub kind: String,
     at: [f32; 3],
     turn: [f32; 4],
     foot: [f64; 3],
@@ -231,6 +231,12 @@ pub fn bodies(plan: &Value, geometry: &Geometry) -> Vec<Body> {
         }
         let class = class(&place, row);
         let at = zone.at.map(f64::from);
+        if zone.kind.starts_with("jumpnode") {
+            let mut body = Body::new(place, class, at.map(|v| v - 64.0), at.map(|v| v + 64.0));
+            body.lines = diamond(zone.at, 64.0);
+            all.insert(place, body);
+            continue;
+        }
         if place.list == "lights" {
             let (min, max) = (at.map(|v| v - 16.0), at.map(|v| v + 16.0));
             let mut body = Body::new(place, class, min, max);
@@ -266,6 +272,16 @@ pub fn bodies(plan: &Value, geometry: &Geometry) -> Vec<Body> {
         });
         body.stands(box_of(min, max));
         all.insert(place, body);
+    }
+    for (i, _) in plan["doors"].as_array().into_iter().flatten().enumerate() {
+        let place = Place::row("doors", i);
+        if !all.contains_key(&place)
+            && let Some((min, max)) = crate::parts::checks::door_limits(plan, place)
+        {
+            let mut body = Body::new(place, Class::Door, min, max);
+            body.stands(box_of(min, max));
+            all.insert(place, body);
+        }
     }
     all.into_values().collect()
 }
@@ -383,39 +399,14 @@ struct Answers {
     faults: Option<(u64, Vec<Problem>)>,
 }
 
-fn by_scripts(plan: &Value, sent: &BTreeSet<i64>) -> Value {
-    let mut plan = plan.clone();
-    let at = plan["start"]["at"].clone();
-    let at = [0, 1, 2].map(|i| at[i].as_f64().unwrap_or(0.0));
-    for number in sent {
-        let row = json!({
-            "kind": "trig", "sends": number,
-            "min": [at[0] - 16.0, at[1], at[2] - 16.0],
-            "max": [at[0] + 16.0, at[1] + 64.0, at[2] + 16.0]
-        });
-        rows::add(&mut plan, "triggers", row);
-    }
-    plan
-}
-
 pub fn faults(plan: &Value, sent: &BTreeSet<i64>, known: &[String]) -> Vec<Problem> {
-    let mut found = kit_faults(plan, sent, known);
+    let mut found = nxmap::inspect_told(plan, known, sent);
+    crate::parts::checks::missing_doors(plan, &mut found);
     let geometry = nxmap::geometry(plan);
     found.extend(mend::plain_keys(plan, &geometry));
     found.extend(stands::hanging(plan, &geometry));
     let more = mend::alone(plan, sent, &found);
     found.extend(more);
-    found
-}
-
-fn kit_faults(plan: &Value, sent: &BTreeSet<i64>, known: &[String]) -> Vec<Problem> {
-    if sent.is_empty() {
-        return nxmap::inspect(plan, known);
-    }
-    let own = plan["triggers"].as_array().map_or(0, Vec::len);
-    let added = |p: &Place| p.list == "triggers" && p.index.is_some_and(|i| i >= own);
-    let mut found = nxmap::inspect(&by_scripts(plan, sent), known);
-    found.retain(|p| !p.place.as_ref().is_some_and(added));
     found
 }
 
@@ -679,6 +670,27 @@ mod tests {
             assert_eq!((body.min, body.max), (same.min, same.max), "{}", body.place);
             assert_eq!(body.lines.len(), same.lines.len());
         }
+    }
+
+    #[test]
+    fn a_script_call_does_not_put_a_trigger_on_the_start() {
+        let plan = json!({
+            "rooms":[{"name":"yard","min":[-512,0,-512],"max":[512,384,512]}],
+            "start":{"at":[0,0,0]},
+            "exit":{"at":[0,0,-450],"angle":180},
+            "actors":[{"kind":"beast_hollow","at":[128,0,0],"wait":"hidden","tag":7}]
+        });
+        let sent = BTreeSet::from([7]);
+        let found = faults(&plan, &sent, &[]);
+        assert!(
+            !found.iter().any(|p| p.code.starts_with("enemy-")),
+            "{found:?}"
+        );
+        assert!(
+            faults(&plan, &BTreeSet::new(), &[])
+                .iter()
+                .any(|p| p.code == "enemy-uncalled")
+        );
     }
 
     #[test]

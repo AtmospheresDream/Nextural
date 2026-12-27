@@ -3,7 +3,7 @@ use crate::face::{Object, repeat, skin};
 use crate::place::Place;
 use crate::plan::{Lay, Plan};
 use crate::shape::{Mass, Shape, Texture};
-use crate::side::{Coat, Coats, Piece, Print, middle};
+use crate::side::{Coat, Piece, Print, middle};
 use serde_json::{Map, Value, json};
 
 const EVEN: f64 = 1e-6;
@@ -208,7 +208,7 @@ pub fn wrap(plan: &Value, from: (Place, &str), to: (Place, &str)) -> Made<Value>
     let (read, _) = Plan::open(plan);
     let (shape, _) = Shape::draft(&read);
     let (object, texture, ones) = sides(&shape, from)?;
-    let (_, other, twos) = sides(&shape, to)?;
+    let (destination, other, twos) = sides(&shape, to)?;
     let apart = |a: &Piece, b: &Piece| {
         let near = |p: &P| {
             let all = a.ring.iter().map(|&q| long(less(*p, q)));
@@ -219,7 +219,7 @@ pub fn wrap(plan: &Value, from: (Place, &str), to: (Place, &str)) -> Made<Value>
         all.iter().take(2).sum::<f64>()
     };
     let pairs = ones.iter().flat_map(|a| twos.iter().map(move |b| (a, b)));
-    let ((one, coat), (two, _)) = pairs
+    let ((one, coat), (two, old)) = pairs
         .min_by(|x, y| apart(x.0.0, x.1.0).total_cmp(&apart(y.0.0, y.1.0)))
         .ok_or_else(|| format!("{}: this side has no area", from.0))?;
     let inside = match object {
@@ -227,19 +227,22 @@ pub fn wrap(plan: &Value, from: (Place, &str), to: (Place, &str)) -> Made<Value>
         Object::Mass(_) => air(&shape, one),
     };
     let skin = skin(&read, &shape, object, inside, one.normal, *coat);
-    let repeat = f64::from(repeat(&read, &shape, object, &skin));
-    let print = mapped(&texture, one, *coat);
+    let source = f64::from(repeat(&read, &shape, object, &skin));
+    let repeat = f64::from(repeat(&read, &shape, destination, &skin));
+    let mut print = mapped(&texture, one, *coat);
+    if source != repeat && print.scale.is_none() {
+        print.scale = Some([source; 2]);
+    }
     let Some((print, near, along)) = rolled(one, &print, two) else {
         return Err(format!(
             "{} `{}` and {} `{}` look away from each other, so no picture runs from one to the other",
             from.0, from.1, to.0, to.1
         ));
     };
-    let old = plan.pointer(&format!("{}/faces/{}", to.0.pointer(), to.1));
     let mut entry = Map::new();
     entry.insert("texture".to_owned(), json!(skin));
-    if let Some(glows) = old.and_then(|o| o.get("glows")) {
-        entry.insert("glows".to_owned(), glows.clone());
+    if let Some(glows) = old.and_then(|c| c.glows) {
+        entry.insert("glows".to_owned(), json!(glows));
     }
     let usual = Print::usual(&other, two.normal, two.ring[0]);
     if !alike(&print, &usual, &two.ring, repeat) {
@@ -497,27 +500,37 @@ fn outlined(brush: &Brush, row: &Map<String, Value>) -> Made<(&'static str, Map<
     Ok(("hulls", out))
 }
 
-fn under<'a>(coats: &'a Coats, piece: &Piece, place: Place) -> Made<Option<Worn<'a>>> {
-    let least = area(&piece.ring) * 0.01;
+fn under<'a>(
+    whole: &'a Mass,
+    piece: &Piece,
+    place: Place,
+    texture: &dyn Fn(Worn<'_>) -> (String, f64),
+) -> Made<Option<Worn<'a>>> {
+    let glows = |coat: Option<&Coat>| coat.and_then(|c| c.glows).unwrap_or(whole.spec == "unlit");
+    let print = |(side, coat): Worn<'_>| mapped(&whole.texture, side, coat);
+    let coats = &whole.coats;
     let mut found: Option<Worn<'a>> = None;
     for (old, coat) in &coats.pieces {
         let off = |p: &P| dot(old.normal, less(*p, old.ring[0])).abs();
         let flat = dot(old.normal, piece.normal) > 1.0 - 2.0 * EVEN
             && piece.ring.iter().all(|p| off(p) < 2.0 * TOUCH);
-        if !flat || area(&old.over(piece.ring.clone()).0) < least {
+        if !flat || old.over(piece.ring.clone()).0.is_empty() {
             continue;
         }
-        let coat = coat.map(|i| &coats.list[i]);
-        let look = |c: Option<&'a Coat>| c.map(|c| (&c.skin, c.glows, c.print));
-        match found {
-            Some((first, other)) if look(other) != look(coat) => {
+        let side = (old, coat.map(|i| &coats.list[i]));
+        if let Some(first) = found {
+            let (skin, repeat) = texture(first);
+            if skin != texture(side).0
+                || glows(first.1) != glows(side.1)
+                || !alike(&print(first), &print(side), &piece.ring, repeat)
+            {
                 return Err(format!(
                     "{place}: the sides `{}` and `{}` lie in one plane and look different, and a part would need both on one side; give them the same look first",
-                    first.name, old.name
+                    first.0.name, old.name
                 ));
             }
-            Some(_) => {}
-            None => found = Some((old, coat)),
+        } else {
+            found = Some(side);
         }
     }
     Ok(found)
@@ -528,13 +541,13 @@ fn sewn(
     row: &Map<String, Value>,
     place: Place,
     (list, part): (&'static str, &mut Map<String, Value>),
-    repeat: &dyn Fn(Worn<'_>) -> f64,
+    texture: &dyn Fn(Worn<'_>) -> (String, f64),
 ) -> Made<()> {
     let bare = alone(list, &json!(part), place)?;
     let links: Vec<Option<Worn<'_>>> = bare
         .coats
         .named()
-        .map(|piece| under(&whole.coats, piece, place))
+        .map(|piece| under(whole, piece, place, texture))
         .collect::<Made<_>>()?;
     let mut faces = Map::new();
     for (piece, link) in bare.coats.named().zip(&links) {
@@ -548,7 +561,7 @@ fn sewn(
             continue;
         };
         let target = mapped(&whole.texture, old, worn);
-        let repeat = repeat((old, worn));
+        let (_, repeat) = texture((old, worn));
         let own = mapped(&now.texture, piece, coat.map(|i| &now.coats.list[i]));
         if alike(&target, &own, &piece.ring, repeat) {
             continue;
@@ -622,21 +635,15 @@ pub fn cut(
     let read = Plan::open(plan).0;
     let shape = Shape::draft(&read).0;
     let index = shape.masses.iter().position(|m| m.place == place);
-    let repeat = |(piece, coat): Worn<'_>| {
-        let object = Object::Mass(index.unwrap_or_default());
-        let skin = index.map(|_| {
-            skin(
-                &read,
-                &shape,
-                object,
-                air(&shape, piece),
-                piece.normal,
-                coat,
-            )
-        });
-        skin.map_or(512.0, |skin| {
-            f64::from(repeat(&read, &shape, object, &skin))
-        })
+    let texture = |(piece, coat): Worn<'_>| {
+        let Some(index) = index else {
+            return (coat.map(|c| c.skin.clone()).unwrap_or_default(), 512.0);
+        };
+        let object = Object::Mass(index);
+        let inside = air(&shape, piece);
+        let skin = skin(&read, &shape, object, inside, piece.normal, coat);
+        let scale = f64::from(repeat(&read, &shape, object, &skin));
+        (skin, scale)
     };
     let mut volume = 0.0;
     let mut made = Vec::new();
@@ -651,7 +658,7 @@ pub fn cut(
             fields.insert("flat".to_owned(), json!(true));
         }
         if place.part.is_none() {
-            sewn(&whole, row, place, (list, &mut fields), &repeat)?;
+            sewn(&whole, row, place, (list, &mut fields), &texture)?;
         }
         let row = json!(fields);
         volume += alone(list, &row, place)?

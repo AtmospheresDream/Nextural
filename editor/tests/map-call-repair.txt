@@ -1,0 +1,19 @@
+size 1920 1080
+open rooms
+until Opened rooms
+click 1251,232
+click @values.starts
+key Down Down Enter
+wait 300
+do view.problems
+until , checked
+picture orphan.png
+see This enemy waits but nobody calls it.
+click @checks.mend
+wait 300
+picture repair.png
+click 1676,454
+wait 300
+picture linked.png
+see One hollow appears here when the hollow dies.
+report

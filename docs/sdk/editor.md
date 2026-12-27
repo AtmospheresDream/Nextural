@@ -4,13 +4,13 @@ Quarry is a program for drawing maps, for Linux and Windows. It has four views, 
 
 ![The window of Quarry with a level of Ember Station](pictures/window.png)
 
-These pictures were made without the game, so the walls are plain and monsters are boxes. With Zortch on the computer Quarry shows the game's own textures, models, skies and light. It finds the game in the Steam libraries and only reads it.
+These pictures were made without the game, so the walls are plain and monsters are boxes. Quarry looks in Steam and, on Windows, in places such as `C:\Games\Zortch`. If it cannot find the game, click the message at the bottom or choose **Tools, Folder of Zortch**.
 
 ## Get it
 
-Quarry is a download of its own on the [releases page](https://github.com/AtmospheresDream/Nextural/releases): `quarry-0.1.0-linux.tar.gz` for Linux, `quarry-0.1.0-windows.zip` for Windows. Unpack it into a folder of its own and start `quarry` or `quarry.exe`. The Nextural that belongs to it lies beside it, so you do not have to install anything into the game. If you would rather build it yourself, see [Build Nextural from source](../building.md#the-map-editor).
+Quarry is a download of its own on the [releases page](https://github.com/AtmospheresDream/Nextural/releases): `quarry-0.1.1-linux.tar.gz` for Linux, `quarry-0.1.1-windows.zip` for Windows. Unpack it into a folder of its own and start `quarry` or `quarry.exe`. The Nextural that belongs to it lies beside it, so you do not have to install anything into the game. If you would rather build it yourself, see [Build Nextural from source](../building.md#the-map-editor).
 
-On Windows it needs Vista with Service Pack 2 or newer. On every system it needs a graphics driver with OpenGL 3.3, and it says so if the driver is too old. The Windows program was only tried in Wine so far.
+On Windows it needs Vista with Service Pack 2 or newer. On every system it needs OpenGL 2.1 or later. If the driver has trouble with OpenGL 3.3, start Quarry with `--gl21`. The Windows program was only tried in Wine so far.
 
 ## What is where
 

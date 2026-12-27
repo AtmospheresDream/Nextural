@@ -14,6 +14,7 @@ struct Host {
 }
 
 unsafe extern "C" {
+    fn quarry_luau_decode(bytes: *mut c_char, size: usize) -> usize;
     fn quarry_luau_new(words: *const c_char, size: usize) -> *mut Host;
     fn quarry_luau_free(host: *mut Host);
     fn quarry_luau_put(host: *mut Host, name: *const c_char, words: *const c_char, size: usize);
@@ -25,6 +26,18 @@ unsafe extern "C" {
         column: c_uint,
     ) -> *mut c_char;
     fn quarry_luau_drop(words: *mut c_char);
+}
+
+pub fn decode(body: &str) -> Option<String> {
+    let mut bytes = body.as_bytes().to_vec();
+    if bytes.contains(&b'\\') {
+        let len = unsafe { quarry_luau_decode(bytes.as_mut_ptr().cast(), bytes.len()) };
+        if len > bytes.len() {
+            return None;
+        }
+        bytes.truncate(len);
+    }
+    String::from_utf8(bytes).ok()
 }
 
 pub type Spot = (usize, usize);

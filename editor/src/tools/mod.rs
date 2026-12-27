@@ -6,8 +6,10 @@ pub mod draft;
 pub mod draw;
 pub mod go;
 pub mod grips;
+pub mod height;
 pub mod lift;
 pub mod light;
+pub mod preview;
 pub mod room;
 pub mod select;
 pub mod stands;
@@ -45,6 +47,10 @@ impl Space {
 }
 
 pub fn space_line(ui: &mut Ui, view: &Space, p: [f64; 3], q: [f64; 3], tint: Tint) {
+    space_stroke(ui, view, p, q, 1.5, tint);
+}
+
+fn space_stroke(ui: &mut Ui, view: &Space, p: [f64; 3], q: [f64; 3], width: f32, tint: Tint) {
     let ahead = view.eye.ahead();
     let deep = |p: [f64; 3]| {
         (0..3)
@@ -65,7 +71,7 @@ pub fn space_line(ui: &mut Ui, view: &Space, p: [f64; 3], q: [f64; 3], tint: Tin
         q = near;
     }
     if let (Some(p), Some(q)) = (view.to_view(p), view.to_view(q)) {
-        ui.paint.line(p, q, 1.5, tint);
+        ui.paint.line(p, q, width, tint);
     }
 }
 
@@ -146,6 +152,10 @@ fn with<R>(desk: &mut Desk, act: impl FnOnce(&mut Tools, &mut Desk) -> R) -> R {
 }
 
 pub fn tick(ui: &mut Ui, desk: &mut Desk) {
+    height::tick(ui, desk);
+    if preview::tick(ui, desk) {
+        return;
+    }
     if desk.aims().is_some() && ui.key(keys::ESC).is_some() {
         desk.aim = Default::default();
         desk.say("");
@@ -168,6 +178,9 @@ pub fn tick(ui: &mut Ui, desk: &mut Desk) {
 }
 
 pub fn flat(ui: &mut Ui, view: &Flat, touch: &Touch, desk: &mut Desk) {
+    if height::flat(ui, desk, view, touch) || preview::flat(ui, desk, view, touch) {
+        return;
+    }
     if let Some(want) = desk.aims() {
         if touch.press == Some(Button::Left) {
             let at = view.to_map(ui.mouse);
@@ -198,6 +211,10 @@ pub fn flat(ui: &mut Ui, view: &Flat, touch: &Touch, desk: &mut Desk) {
 }
 
 pub fn flat_over(ui: &mut Ui, view: &Flat, desk: &mut Desk) {
+    height::flat_over(ui, desk, view);
+    if preview::flat_over(ui, desk, view) {
+        return;
+    }
     with(desk, |tools, desk| {
         tools.of(desk.tool).flat_over(ui, view, desk);
         if grips::works(desk.tool) {
@@ -207,6 +224,9 @@ pub fn flat_over(ui: &mut Ui, view: &Flat, desk: &mut Desk) {
 }
 
 pub fn space(ui: &mut Ui, view: &Space, touch: &Touch, desk: &mut Desk) {
+    if height::space(ui, desk, view, touch) || preview::space(ui, desk, view, touch) {
+        return;
+    }
     if let Some(want) = desk.aims() {
         if touch.press == Some(Button::Left) {
             let ray = view.ray(ui.mouse);
@@ -230,6 +250,10 @@ pub fn space(ui: &mut Ui, view: &Space, touch: &Touch, desk: &mut Desk) {
 }
 
 pub fn space_over(ui: &mut Ui, view: &Space, desk: &mut Desk) {
+    height::space_over(ui, desk, view);
+    if preview::space_over(ui, desk, view) {
+        return;
+    }
     with(desk, |tools, desk| {
         tools.of(desk.tool).space_over(ui, view, desk);
         if grips::works(desk.tool) {
@@ -239,6 +263,9 @@ pub fn space_over(ui: &mut Ui, view: &Space, desk: &mut Desk) {
 }
 
 pub fn order(id: Do, ui: &mut Ui, desk: &mut Desk) -> bool {
+    if height::order(id, desk) || preview::order(id, desk) || door::order(id, desk) {
+        return true;
+    }
     with(desk, |tools, desk| {
         if tools.grips.is_on() && id == Do::Undo {
             tools.grips.drop(desk);

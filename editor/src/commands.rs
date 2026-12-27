@@ -88,15 +88,24 @@ commands! {
     SameKind      "edit.same"        "Choose all of the same kind"      ""             [Edit 3]  ""       Chosen;
     Find          "edit.find"        "Find by name..."                  "Ctrl+F"       [Edit 3]  "look"   Map;
 
+    FindTag       "edit.find-tag"    "Find a tag..."                    "Ctrl+Shift+F" [Edit 3]  "look"   Map;
+    DropThings    "edit.drop"        "Drop selected things..."          "Ctrl+D"       [Edit 4]  ""       Chosen;
+    Repeat        "edit.repeat"      "Repeat selection..."              "Ctrl+Shift+D" [Edit 4]  ""       Chosen;
+
     Grid          "view.grid"        "Grid"                             "Shift+G"      [View 0]  "grid"   Always;
     Snap          "view.snap"        "Snap to the grid"                 "Shift+W"      [View 0]  "snap"   Always;
     Finer         "view.finer"       "Smaller grid"                     "["            [View 0]  ""       Always;
     Coarser       "view.coarser"     "Larger grid"                      "]"            [View 0]  ""       Always;
     Lock          "view.lock"        "Texture lock"                     "Shift+K"      [View 0]  "lock"   Always;
     Go            "view.go"          "Go to the selected"               "Ctrl+E"       [View 1]  "mid"    Chosen;
+    FitMap        "view.fit-map"     "Show the whole map"               "Ctrl+Shift+E" [View 1]  ""       Map;
     Hide          "view.hide"        "Hide the selected"                "H"            [View 1]  "hide"   Chosen;
     HideRest      "view.hide-rest"   "Hide the rest"                    "Ctrl+H"       [View 1]  "rest"   Chosen;
     ShowAll       "view.show-all"    "Show all"                         "U"            [View 1]  "all"    Hidden;
+    Freeze        "view.freeze"      "Lock selected"                    "K"            [View 1]  "lock"   Chosen;
+    FreezeKind    "view.freeze-kind" "Lock this kind"                   "Ctrl+K"       [View 1]  ""       Chosen;
+    OnlyThings    "view.things"      "Pick things only"                 "Shift+T"      [View 1]  ""       Map;
+    Unlock        "view.unlock"      "Unlock all"                       "Alt+K"        [View 1]  "lock"   Map;
     One           "view.one"         "One view large, and back"         "Shift+Z"      [View 2]  "one"    Always;
     Grid3         "view.grid-3d"     "Grid in 3D"                       ""             [View 2]  "grid3"  Always;
     Arrows        "view.arrows"      "Coloured arrows"                  ""             [View 2]  "giz"    Always;
@@ -112,8 +121,12 @@ commands! {
     NewMap        "map.new"          "New map..."                       ""             [Map 0]   ""       Mod;
     CheckAll      "map.check-all"    "Check all maps"                   ""             [Map 1]   ""       Mod;
     FullLight     "map.light"        "Full light"                       ""             [Map 1]   "bulb"   Map;
+    JumpNodes     "map.jump-nodes"   "Add jump nodes"                   ""             [Map 1]   ""       Map;
     Numbers       "map.numbers"      "Numbers of the map..."            ""             [Map 1]   "num"    Map;
     GoTo          "map.go-to"        "Go to a place..."                 ""             [Map 1]   ""       Map;
+    Height        "map.height"       "Take height"                      "Y"            [Map 1]   "aim"    Map;
+    SnapHeight    "map.snap-height"  "Take height on grid"              "Shift+Y"      [Map 1]   ""       Map;
+    ClearHeight   "map.clear-height" "Clear work height"                "Alt+Y"        [Map 1]   ""       Map;
     Play          "map.play"         "Play from the camera"             "F9"           [Map 2]   "play"   Map;
     PlayStart     "map.play-start"   "Play from the start of the map"   ""             [Map 2]   ""       Map;
     PlayCampaign  "map.play-all"     "Play the campaign"                ""             [Map 2]   ""       Mod;
@@ -129,6 +142,8 @@ commands! {
     Connect       "tool.connect"     "Connect"                          "Shift+C"      [Tools 2] ""       Always;
     Texture       "tool.texture"     "Texture"                          "Shift+A"      [Tools 3] ""       Always;
     Slice         "tool.cut"         "Cut"                              "Shift+X"      [Tools 3] ""       Always;
+    FrameDoor     "tools.frame"      "Door with frame"                  "Ctrl+Shift+B" [Tools 4] ""       Map;
+    PaintFacing   "tools.facing"     "Paint matching faces..."          "Ctrl+Shift+A" [Tools 4] ""       Chosen;
     AddPictures   "tools.pictures"   "Add own pictures..."              ""             [Tools 4] "add"    Mod;
     Replace       "tools.replace"    "Replace a texture everywhere..."  ""             [Tools 4] "tex"    Map;
     Game          "tools.game"       "Folder of Zortch..."              ""             [Tools 4] ""       Always;
@@ -175,6 +190,9 @@ impl Command {
 
     pub fn can(&self, desk: &Desk) -> bool {
         let facts = &desk.facts;
+        if self.id == Do::Group && facts.chosen < 2 {
+            return false;
+        }
         match self.when {
             When::Always => true,
             When::Mod => facts.opened,
@@ -194,6 +212,10 @@ impl Command {
             Do::Grid => desk.grid.on,
             Do::Snap => desk.grid.snap,
             Do::Lock => desk.lock,
+            Do::OnlyThings => desk.doc.only_things(),
+            Do::Unlock => desk.doc.locked(),
+            Do::FrameDoor => desk.tool == Tool::Door && desk.strip.frame,
+            Do::Height => desk.doc.plane.is_some(),
             Do::Grid3 => desk.grid3,
             Do::Arrows => desk.arrows,
             Do::Dark => desk.dark,

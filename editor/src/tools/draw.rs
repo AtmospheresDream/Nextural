@@ -98,6 +98,7 @@ impl Draw {
         let axes = [0, 1, 2].into_iter().filter(|i| *i != axis);
         let axes: Vec<usize> = axes.collect();
         let last = self.last(desk, list);
+        let plane = desk.doc.plane.filter(|_| axis == 1).map(|p| p[1]);
         if list == "rooms" {
             let from = last.or_else(|| nearest(desk, own, [axes[0], axes[1]]));
             let usual = if axis == 1 {
@@ -105,13 +106,15 @@ impl Draw {
             } else {
                 (-256.0, 256.0)
             };
-            return from.map_or(usual, |l| (l.0[axis], l.1[axis]));
+            let (low, high) = from.map_or(usual, |l| (l.0[axis], l.1[axis]));
+            return plane.map_or((low, high), |y| (y, y + (high - low)));
         }
         let mid = [0, 1, 2].map(|i| f64::midpoint(own.0[i], own.1[i]));
         let room = room_at(desk, mid, &axes).map(|r| r.limits);
         let high = last.map(|l| l.1[1] - l.0[1]);
         if axis == 1 {
-            let floor = room.map_or(0.0, |r| r.0[1]);
+            let floor = plane.unwrap_or_else(|| room.map_or(0.0, |r| r.0[1]));
+            let room = room.filter(|r| r.1[1] > floor);
             let roof = room.map_or(f64::MAX, |r| r.1[1]);
             return match list {
                 "pits" => (floor - high.unwrap_or(128.0), floor),
@@ -197,5 +200,29 @@ impl Draw {
         }
         ui.again();
         Some(Drawn { limits, along })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn taking_a_height_overrides_the_last_base_but_keeps_the_size() {
+        let mut desk = Desk::default();
+        desk.doc.plane = Some([0.0, 273.5, 0.0]);
+        let limits = ([0.0; 3], [64.0, 80.0, 64.0]);
+        for list in ["rooms", "blocks", "movers", "stairs", "pits"] {
+            let draw = Draw {
+                last: Some((None, list, limits)),
+                ..Draw::default()
+            };
+            let expected = if list == "pits" {
+                (193.5, 273.5)
+            } else {
+                (273.5, 353.5)
+            };
+            assert_eq!(draw.deep(&desk, list, 1, limits), expected);
+        }
     }
 }

@@ -78,6 +78,9 @@ pub struct Takes {
 
 impl Takes {
     pub fn begin(folder: &Folder, start: &Start, order: &Order) -> Result<Self, String> {
+        if order.skill > 7 {
+            return Err("Choose a skill from 0 to 7.".into());
+        }
         let (send, told) = channel();
         let stop = Arc::new(AtomicBool::new(false));
         let work = Work {
@@ -163,6 +166,10 @@ impl Clock {
         if let Some(at) = line.strip_prefix("film from step ") {
             *self = Self {
                 from: step(at),
+                stopped: self
+                    .stopped
+                    .take()
+                    .filter(|why| why != "ten minutes are over"),
                 awake: true,
                 ..Self::default()
             };
@@ -285,12 +292,13 @@ impl Work {
             over = self.heard(&mut run, &mut clock);
             sleep(PEEK);
         }
-        let played = self.found(map, &clock, self.played());
-        match over {
+        let end = over.transpose().map_err(|why| lost("crashed", why, None))?;
+        let played = self.found(map, &clock, self.played())?;
+        match end.as_deref() {
             _ if played.finished => Ok(played),
             _ if left => Err(lost("stopped", "The recording was stopped.", Some(played))),
-            Some(Err(why)) => Err(lost("crashed", why, Some(played))),
             _ if !clock.awake => Err(lost("old", WITHOUT, None)),
+            Some("crashed") => Err(lost("crashed", "The game crashed.", Some(played))),
             _ => Err(lost(
                 "stopped",
                 "The game was closed before the end of the level.",
@@ -299,7 +307,7 @@ impl Work {
         }
     }
 
-    fn heard(&self, run: &mut Run, clock: &mut Clock) -> Option<Result<(), String>> {
+    fn heard(&self, run: &mut Run, clock: &mut Clock) -> Option<Result<String, String>> {
         let mut over = None;
         for event in run.events() {
             match event {
@@ -312,7 +320,7 @@ impl Work {
                     let text = end.as_ref().map_or_else(|e| e.as_str(), |a| &a.output);
                     text.lines()
                         .for_each(|line| self.say(Take::Log(line.to_owned())));
-                    over = Some(end.map(drop));
+                    over = Some(end.map(|answer| answer.ended));
                 }
                 _ => {}
             }
@@ -334,7 +342,10 @@ impl Work {
         }
     }
 
-    fn found(&self, map: &Map, clock: &Clock, played: Played) -> Played {
+    fn found(&self, map: &Map, clock: &Clock, played: Played) -> Result<Played, Lost> {
+        if let Some(why) = &clock.stopped {
+            return Err(lost("disk", format!("The film stopped: {why}."), None));
+        }
         let mut needed = Vec::new();
         if !clock.secrets.is_empty() {
             let on_the_way = secrets_on_the_way(map);
@@ -342,13 +353,13 @@ impl Work {
             let told = told.filter(|(_, at)| on_the_way.iter().any(|z| near(z, *at)));
             needed.extend(told.map(|s| s.0));
         }
-        Played {
+        Ok(Played {
             steps: clock.steps(),
             finished: clock.to.is_some(),
             secrets: clock.secrets.iter().map(|s| s.0).collect(),
             needed,
             ..played
-        }
+        })
     }
 
     fn pilot(&self, map: &Map) -> Result<Played, Lost> {
@@ -466,10 +477,7 @@ impl Work {
                 self.say(Take::Log(format!("pilot: again {seen:?}")));
                 clock
             };
-            if let Some(why) = &clock.stopped {
-                return Err(lost("disk", format!("The film stopped: {why}."), None));
-            }
-            played = self.found(head.map, &clock, played);
+            played = self.found(head.map, &clock, played)?;
             if self.stopped() {
                 return Err(lost("stopped", STOPPED, Some(played)));
             }
@@ -512,7 +520,7 @@ impl Work {
         let over = AtomicBool::new(false);
         let begun = Instant::now();
         let mut clock = Clock::default();
-        let mut crash = None;
+        let mut watcher = Ok(false);
         let result = std::thread::scope(|scope| {
             scope.spawn(|| {
                 let mut told = None;
@@ -529,7 +537,7 @@ impl Work {
                     }
                     if let Some(end) = self.heard(&mut run, &mut clock) {
                         let early = told.is_none() && !clock.over();
-                        crash = early.then(|| end.err().unwrap_or(CLOSED.into()));
+                        watcher = end.map(|_| early);
                         break;
                     }
                     sleep(PEEK);
@@ -540,11 +548,12 @@ impl Work {
             over.store(true, Ordering::Relaxed);
             result
         });
-        match crash {
+        match watcher {
+            Err(why) => Err(lost("crashed", why, None)),
             _ if !clock.awake && begun.elapsed() > SILENCE && !self.stopped() => {
                 Err(lost("old", WITHOUT, None))
             }
-            Some(why) if !self.stopped() => Err(lost("crashed", why, None)),
+            Ok(true) if !self.stopped() => Err(lost("crashed", CLOSED, None)),
             _ => Ok((result, clock)),
         }
     }
@@ -572,6 +581,15 @@ mod tests {
         clock.hear("test run: level ended at step 400");
         assert_eq!((clock.steps(), clock.over()), (300, true));
         clock.hear("test run: film stopped: the disk is full");
+        assert_eq!(clock.stopped.as_deref(), Some("the disk is full"));
+    }
+
+    #[test]
+    fn restarting_the_level_cannot_restart_a_failed_writer() {
+        let mut clock = Clock::default();
+        clock.hear("test run: film from step 10");
+        clock.hear("test run: film stopped: the disk is full");
+        clock.hear("test run: film from step 20");
         assert_eq!(clock.stopped.as_deref(), Some("the disk is full"));
     }
 

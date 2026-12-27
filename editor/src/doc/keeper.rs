@@ -25,11 +25,13 @@ pub struct Work {
     pub folder: PathBuf,
     pub map: String,
     pub files: Vec<Unsaved>,
+    pub manifest: Option<Arc<str>>,
 }
 
 enum Note {
     Watch(Vec<(String, PathBuf)>),
     Keep(Work),
+    Retire(Left, PathBuf),
     Done,
 }
 
@@ -82,6 +84,10 @@ impl Keeper {
 
     pub fn keep(&self, work: Work) {
         self.send(Note::Keep(work));
+    }
+
+    pub fn retire(&self, left: Left, copies: PathBuf) {
+        self.send(Note::Retire(left, copies));
     }
 
     pub fn done(&self) {
@@ -177,19 +183,29 @@ impl Room {
     }
 
     fn write_all(&mut self, work: &Work) -> std::io::Result<Vec<String>> {
-        let mut about = format!("folder {}\nmap {}\n", work.folder.display(), work.map);
+        let folder = serde_json::to_string(&work.folder)?;
+        let map = serde_json::to_string(&work.map)?;
+        let mut about = format!("version 2\npath {folder}\nmap {map}\n");
         let mut used = vec![];
         let mut add = |kind: &str, name: String, file: &str| {
+            let file = serde_json::Value::String(file.to_owned());
             about += &format!("{kind} {name} {file}\n");
             used.push(name);
         };
+        if let Some(text) = &work.manifest {
+            add(
+                "manifest",
+                self.put_base(super::disk::MANIFEST, text)?,
+                super::disk::MANIFEST,
+            );
+        }
         for unsaved in &work.files {
             let file = unsaved.file.as_str();
             if let Some(base) = &unsaved.base {
                 add("was", self.put_base(file, base)?, file);
             }
             if let Some(from) = &unsaved.comes {
-                add("comes", self.put(&from.to_string_lossy())?, file);
+                add("comes", self.put(&serde_json::to_string(from)?)?, file);
             } else if let Some(body) = &unsaved.body {
                 let text = body.text(unsaved.base.as_deref());
                 let text = text.map_err(std::io::Error::other)?;
@@ -222,6 +238,8 @@ fn run(
     let mut files: BTreeMap<String, (PathBuf, Option<Stamp>)> = BTreeMap::new();
     let mut mine: Option<Room> = None;
     let mut work: Option<(Work, Instant)> = None;
+    let mut old: Option<(Left, PathBuf)> = None;
+    let mut safe = true;
     let mut look = Instant::now() + LOOK;
     loop {
         let next = work.as_ref().map_or(look, |w| w.1.min(look));
@@ -234,15 +252,19 @@ fn run(
                     files.insert(file, (path, known));
                 }
             }
+            Ok(Note::Retire(left, copies)) => old = Some((left, copies)),
             Ok(Note::Keep(new)) if new.files.is_empty() => {
+                safe = true;
                 work = None;
                 clear(&mut mine);
             }
             Ok(Note::Keep(new)) => {
+                safe = false;
                 let due = work.map_or_else(|| Instant::now() + SOON, |w| w.1);
                 work = Some((new, due));
             }
             Ok(Note::Done) => {
+                safe = true;
                 work = None;
                 clear(&mut mine);
             }
@@ -258,13 +280,17 @@ fn run(
                     Room::new(rescue, &job.folder).and_then(|room| mine.insert(room).write(job))
                 }
             };
-            if let Err(why) = done
+            if let Err(why) = &done
                 && let Ok(mut fault) = fault.lock()
             {
                 *fault = Some(format!("No safety file could be written: {why}"));
                 Waker.wake();
             }
+            safe = done.is_ok();
             work = None;
+        }
+        if safe && let Some((left, copies)) = old.take() {
+            left.put_away(&copies);
         }
         if end {
             return;
@@ -302,6 +328,7 @@ pub struct Left {
     pub folder: PathBuf,
     pub map: String,
     pub files: Vec<Rescued>,
+    pub manifest: Option<String>,
 }
 
 fn left_in(dir: PathBuf) -> Option<Left> {
@@ -309,20 +336,31 @@ fn left_in(dir: PathBuf) -> Option<Left> {
     lock.try_lock().ok()?;
     let about = fs::read_to_string(dir.join(ABOUT)).ok()?;
     let (mut folder, mut map, mut files) = (PathBuf::new(), String::new(), vec![]);
+    let quoted = about.starts_with("version 2\n");
+    let path = |s: &str| {
+        if quoted {
+            serde_json::from_str::<String>(s).ok()
+        } else {
+            Some(s.to_owned())
+        }
+    };
     let read = |rest: &str| {
         let (name, file) = rest.split_once(' ')?;
-        Some((file.to_owned(), fs::read_to_string(dir.join(name)).ok()?))
+        Some((path(file)?, fs::read_to_string(dir.join(name)).ok()?))
     };
+    let mut manifest = None;
     let mut bases = BTreeMap::new();
     for line in about.lines() {
         match line.split_once(' ')? {
             ("folder", path) => folder = path.into(),
-            ("map", file) => map = file.into(),
+            ("path", path) => folder = serde_json::from_str(path).ok()?,
+            ("manifest", rest) => manifest = Some(read(rest)?.1),
+            ("map", file) => map = path(file)?,
             ("was", rest) => bases.extend(read(rest)),
-            ("gone", rest) => files.push((rest.strip_prefix("- ")?.to_owned(), None, None)),
+            ("gone", rest) => files.push((path(rest.strip_prefix("- ")?)?, None, None)),
             ("comes", rest) => {
                 let (file, from) = read(rest)?;
-                let from = PathBuf::from(from);
+                let from = PathBuf::from(path(&from)?);
                 if from.is_file() {
                     files.push((file, None, Some(from)));
                 }
@@ -341,9 +379,10 @@ fn left_in(dir: PathBuf) -> Option<Left> {
         comes,
     });
     let files: Vec<Rescued> = files.collect();
-    (!files.is_empty()).then_some(Left {
+    (!files.is_empty() && folder.is_absolute()).then_some(Left {
         dir,
         lock,
+        manifest,
         folder,
         map,
         files,
@@ -353,6 +392,13 @@ fn left_in(dir: PathBuf) -> Option<Left> {
 pub fn left(rescue: &Path) -> Vec<Left> {
     let dirs = fs::read_dir(rescue).into_iter().flatten();
     let mut dirs: Vec<PathBuf> = dirs.filter_map(|d| Some(d.ok()?.path())).collect();
+    dirs.retain(|entry| {
+        if entry.is_dir() {
+            return true;
+        }
+        settings::clean_part(entry);
+        false
+    });
     let time = |dir: &PathBuf| {
         fs::metadata(dir.join(ABOUT))
             .and_then(|m| m.modified())
@@ -395,6 +441,7 @@ mod tests {
         let work = |files| Work {
             folder: root.clone(),
             map: "plan.txt".into(),
+            manifest: None,
             files,
         };
         let mut room = Room::new(&root, &root).unwrap();
@@ -447,6 +494,37 @@ mod tests {
         assert_eq!(read(), [row("plan.txt", "{}"), row("s.luau", "typed")]);
         assert_eq!(there().len(), 6, "nothing else is left: {:?}", there());
         drop(room);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_matching_name_and_prefix_do_not_prove_ownership() {
+        let root = std::env::temp_dir().join(format!("quarry-part-{}", std::process::id()));
+        let rescue = root.join("rescue");
+        let mut room = Room::new(&rescue, &root).unwrap();
+        let part = root.join(format!(".plan.json.{}.part", std::process::id()));
+        let other = root.join(".plan.json.99999999.part");
+        let work = Work {
+            folder: root.clone(),
+            map: "plan.json".into(),
+            manifest: None,
+            files: vec![Unsaved {
+                file: "plan.json".into(),
+                base: None,
+                body: Some(Body::Text("{\"size\":1}".into())),
+                comes: None,
+            }],
+        };
+        room.write(&work).unwrap();
+        fs::write(&part, "{").unwrap();
+        fs::write(&other, "{").unwrap();
+        assert!(left(&rescue).is_empty() && part.exists());
+        drop(room);
+        drop(left(&rescue));
+        assert!(part.exists() && other.exists());
+        fs::write(&part, "mine").unwrap();
+        drop(left(&rescue));
+        assert!(part.exists());
         fs::remove_dir_all(root).unwrap();
     }
 

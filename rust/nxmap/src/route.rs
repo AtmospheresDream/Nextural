@@ -108,15 +108,28 @@ pub fn senders(map: &Map, tag: i64) -> impl Iterator<Item = usize> {
 }
 
 pub fn feeders<'a>(map: &'a Map, field: &'a str) -> impl Iterator<Item = usize> + 'a {
-    let linked = move |z: &Zone| z.kind.starts_with("switch_") && z.link == field;
+    let tag = map
+        .zones_of("mover")
+        .find(|z| z.kind == "energydoor" && z.name == field)
+        .map_or(0, |z| z.tag);
     let zones = map.zones.iter().enumerate();
-    let feeds = move |z: &Zone| z.kind == "xgen" || !field.is_empty() && linked(z);
+    let feeds = move |z: &Zone| {
+        let power = if tag == 0 {
+            z.kind == "xgen"
+        } else {
+            z.sends == tag
+        };
+        power || progress::linked_switch(z, field)
+    };
     zones.filter(move |(_, z)| feeds(z)).map(|(i, _)| i)
 }
 
-fn need(zone: &Zone) -> Option<Need> {
+fn need(map: &Map, zone: &Zone) -> Option<Need> {
     match progress::need(zone) {
         Some(progress::Need::Key(color)) => Some(Need::Key(KEYS[color].2.to_owned())),
+        Some(progress::Need::Tag(_)) if progress::has_switch(map, zone) => {
+            Some(Need::Power(zone.name.clone()))
+        }
         Some(progress::Need::Tag(tag)) => Some(Need::Tag(tag)),
         Some(progress::Need::Power) => Some(Need::Power(zone.name.clone())),
         Some(progress::Need::Never) => Some(Need::Never),
@@ -143,7 +156,7 @@ impl<'a> Routes<'a> {
             }
             let bars = zone.kind == "maskmover" && !zone.link.is_empty();
             let frame = map.zones_of("mover").find(|z| bars && z.name == zone.link);
-            if let Some(need) = need(frame.unwrap_or(zone)) {
+            if let Some(need) = need(map, frame.unwrap_or(zone)) {
                 let (min, max) = placed_box(&mover.mesh, zone.at, zone.turn);
                 let mut nodes = walk.near(
                     [min[0] - 16.0, min[1] - STAND, min[2] - 16.0],
@@ -414,13 +427,19 @@ impl<'a> Routes<'a> {
             .or_else(|| self.standing(feet))
     }
 
-    pub fn nearest_part(&self, zone: usize, from: Vec3) -> (Vec3, f32) {
+    fn bounds(&self, zone: usize) -> (Vec3, Vec3) {
         let zone = &self.map.zones[zone];
-        let mover = self.map.mover(&zone.name);
-        let (min, max) = match mover.filter(|_| zone.spec == "mover") {
-            Some(mover) => placed_box(&mover.mesh, zone.at, zone.turn),
-            None => (zone.at, zone.at),
-        };
+        if zone.spec == "mover"
+            && let Some(mover) = self.map.mover(&zone.name)
+            && !mover.mesh.vertices.is_empty()
+        {
+            return placed_box(&mover.mesh, zone.at, zone.turn);
+        }
+        (zone.at, zone.at)
+    }
+
+    pub fn nearest_part(&self, zone: usize, from: Vec3) -> (Vec3, f32) {
+        let (min, max) = self.bounds(zone);
         let nearest = [0, 1, 2].map(|i| from[i].clamp(min[i], max[i]));
         (nearest, length(sub(nearest, from)))
     }
@@ -616,7 +635,7 @@ impl<'a> Routes<'a> {
     pub fn barriers_on(&self, hops: &[Hop], opened: &BTreeSet<usize>) -> Vec<usize> {
         let mut out: Vec<usize> = Vec::new();
         for (from, to) in hops.iter().zip(hops.iter().skip(1)) {
-            for at in between(from.at, to.at) {
+            for at in travelled(from, to) {
                 let node = self.standing(at);
                 for &b in node.and_then(|n| self.shut.get(&n)).into_iter().flatten() {
                     if !opened.contains(&b) && !out.contains(&b) {
@@ -688,7 +707,7 @@ impl<'a> Routes<'a> {
             node = before as usize;
         }
         raw.reverse();
-        Some(self.straightened(&raw))
+        Some(self.straightened(&raw, blocked))
     }
 
     pub fn aside(&self, at: Vec3, near: f32, far: f32) -> Option<Vec3> {
@@ -728,12 +747,8 @@ impl<'a> Routes<'a> {
     }
 
     pub fn middle(&self, zone: usize) -> Vec3 {
-        let zone = &self.map.zones[zone];
-        let mover = (zone.spec == "mover").then(|| self.map.mover(&zone.name));
-        mover.flatten().map_or(zone.at, |m| {
-            let (min, max) = placed_box(&m.mesh, zone.at, zone.turn);
-            [0, 1, 2].map(|a| (min[a] + max[a]) / 2.0)
-        })
+        let (min, max) = self.bounds(zone);
+        [0, 1, 2].map(|a| (min[a] + max[a]) / 2.0)
     }
 
     fn spread(
@@ -797,7 +812,7 @@ impl<'a> Routes<'a> {
                     continue;
                 };
                 let at = self.walk.at(b);
-                if blocked.iter().any(|p| length(sub(*p, at)) < 48.0) {
+                if blocked.iter().any(|p| length(sub(*p, at)) < ELBOW) {
                     continue;
                 }
                 if total + more < cost[b] {
@@ -821,7 +836,7 @@ impl<'a> Routes<'a> {
         })
     }
 
-    fn straightened(&mut self, raw: &[Hop]) -> Vec<Hop> {
+    fn straightened(&mut self, raw: &[Hop], blocked: &[Vec3]) -> Vec<Hop> {
         let own: HashSet<usize> = raw.iter().map(|h| h.node).collect();
         let mut out: Vec<Hop> = raw.first().copied().into_iter().collect();
         let mut from = 0;
@@ -832,7 +847,7 @@ impl<'a> Routes<'a> {
                     && raw[to + 1].by == By::Foot
                     && raw[to].at[1] - raw[to + 1].at[1] <= STEP
                 {
-                    if !self.straight(raw[from], raw[to + 1], &own) {
+                    if !self.straight(raw[from], raw[to + 1], &own, blocked) {
                         break;
                     }
                     to += 1;
@@ -928,13 +943,16 @@ impl<'a> Routes<'a> {
         back(far)
     }
 
-    fn straight(&mut self, a: Hop, b: Hop, own: &HashSet<usize>) -> bool {
+    fn straight(&mut self, a: Hop, b: Hop, own: &HashSet<usize>, blocked: &[Vec3]) -> bool {
         let mut level = a.at[1];
         let mut last = NONE as usize;
         let mut from = a.at;
         let way = sub(b.at, a.at);
         let aside = way.map(|v| v * SHOULDER / way[0].hypot(way[2]).max(1.0));
         for at in between(a.at, b.at) {
+            if blocked.iter().any(|p| length(sub(*p, at)) < ELBOW) {
+                return false;
+            }
             let slot =
                 |v: f32, axis: usize| ((v - self.walk.field.min[axis]) / CELL).floor() as i32;
             let level_with = |&i: &usize| (self.walk.nodes[i].y - level).abs() <= STEP;
@@ -983,11 +1001,59 @@ impl<'a> Routes<'a> {
             .filter(|&i| self.map.zones[i].spec == "zone" && self.map.zones[i].kind != "vis")
             .collect();
         for (from, to) in hops.iter().zip(hops.iter().skip(1)) {
-            for at in between(from.at, to.at) {
+            for at in travelled(from, to) {
                 out.extend(areas.iter().filter(|&&i| holds(&self.map.zones[i], at)));
             }
         }
         out
+    }
+
+    pub fn trigger_entries(&self, hops: &[Hop], mut visit: impl FnMut(usize)) {
+        let boxes: Vec<_> = self
+            .map
+            .zones
+            .iter()
+            .enumerate()
+            .filter(|(_, z)| z.spec == "zone" && z.kind.contains("trig"))
+            .collect();
+        for pair in hops.windows(2) {
+            let mut from = pair[0].at;
+            for to in between(from, pair[1].at) {
+                for &(i, z) in &boxes {
+                    if !holds(z, from) && holds(z, to) {
+                        visit(i);
+                    }
+                }
+                from = to;
+            }
+        }
+    }
+
+    pub fn outside(&self, zone: usize) -> Vec<usize> {
+        self.walk.outside(&self.map.zones[zone])
+    }
+
+    pub fn at_door(&self, i: usize) -> Vec<usize> {
+        let z = &self.map.zones[i];
+        let Some(mover) = self.map.mover(&z.name) else {
+            return Vec::new();
+        };
+        let (min, max) = placed_box(&mover.mesh, z.at, z.turn);
+        let manual = matches!(z.kind.as_str(), "usedoor" | "usedoorstay");
+        let range = if manual { USE - 24.0 } else { 48.0 };
+        let lo = [min[0] - range, min[1] - STEP, min[2] - range];
+        let hi = [max[0] + range, max[1] - EYE, max[2] + range];
+        self.walk
+            .near(lo, hi)
+            .into_iter()
+            .filter(|&n| {
+                let [x, y, z] = self.at(n);
+                let eye = [x, y + EYE, z];
+                let (face, distance) = self.nearest_part(i, eye);
+                distance <= range
+                    && (!manual || distance >= RADIUS && self.walk.field.ray(eye, face).is_none())
+            })
+            .collect()
     }
 
     pub fn inside(&self, zone: usize) -> Vec<usize> {
@@ -1044,6 +1110,15 @@ impl<'a> Routes<'a> {
             })
             .collect()
     }
+}
+
+fn travelled(from: &Hop, to: &Hop) -> impl Iterator<Item = Vec3> {
+    let start = if to.by == By::Teleport {
+        to.at
+    } else {
+        from.at
+    };
+    std::iter::once(from.at).chain(between(start, to.at).skip(1))
 }
 
 fn between(from: Vec3, to: Vec3) -> impl Iterator<Item = Vec3> {

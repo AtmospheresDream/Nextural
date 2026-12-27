@@ -1,6 +1,6 @@
 use crate::code::state;
 use crate::commands::Do;
-use crate::desk::{Aimed, Desk, Want};
+use crate::desk::{Aimed, Desk, Pane, Want};
 use crate::paint::{Area, area};
 use crate::plan::links::{self, Link, When};
 use crate::plan::{Place, rows};
@@ -44,6 +44,7 @@ fn cause(when: Option<When>, verb: &str) -> &'static str {
         Some(When::Taken) => "Taking",
         Some(When::Enters | When::EachTime) => "Entering",
         Some(When::Breaks) => "Breaking",
+        Some(When::Opens) => "Opening",
         Some(When::TimeUp) => "End of",
         Some(When::AllDone) if verb == "Opens" => "Opened by",
         Some(When::AllDone) if verb == "Unlocks" => "Unlocked by",
@@ -113,7 +114,6 @@ fn tie(
 impl Ties {
     fn aims(&mut self, desk: &mut Desk, wait: Wait) {
         self.wait = Some(wait);
-        desk.shown.triggers = true;
         desk.aim_at(AIM, Want::Thing);
     }
 
@@ -187,6 +187,10 @@ impl Ties {
             return;
         };
         let mut sheet = Sheet::new(ui, "values", area(room.x, *y, room.w, room.h));
+        let script = desk.pane == Some(Pane::Script);
+        if script {
+            Self::script(&mut sheet, room, place, desk);
+        }
         if let Some(when) = links::when(&place, row) {
             let all = links::out(&plan, &place);
             let more = !(when == When::Goes && !all.is_empty());
@@ -238,6 +242,19 @@ impl Ties {
                     self.aims(desk, Wait::Cause(place, None));
                 }
             }
+            if place.list == "doors"
+                && all.iter().any(|link| {
+                    let source = link.all.unwrap_or(link.at);
+                    rows::row(&plan, &source)
+                        .is_some_and(|r| rows::word(r, "kind") == "toastcounter")
+                })
+            {
+                let tint = sheet.ui.look().dim;
+                let line = sheet.row("Message", 1, false);
+                sheet
+                    .ui
+                    .say([line.x + 4.0, line.y + 1.0], "Sector secure!", tint);
+            }
             let mut told: Vec<Option<Place>> = vec![];
             for (i, link) in all.iter().enumerate() {
                 let label = cause(way(&plan, &link.at), verb);
@@ -282,14 +299,21 @@ impl Ties {
                 }
             }
         }
+        if !script {
+            Self::script(&mut sheet, room, place, desk);
+        }
+        *y = sheet.y;
+    }
+
+    fn script(sheet: &mut Sheet, room: Area, place: Place, desk: &mut Desk) {
         let said = state::about(desk, &place);
         if !said.is_empty() {
             sheet.section("In the script", false);
         }
-        *y = sheet.y;
+        let ui = &mut sheet.ui;
         for (i, words) in said.iter().enumerate() {
             let rows = ui.wrap(words, room.w - 18.0);
-            let line = area(room.x, *y, room.w, rows.len() as f32 * 16.0 + 4.0);
+            let line = area(room.x, sheet.y, room.w, rows.len() as f32 * 16.0 + 4.0);
             let look = ui.look();
             let touch = ui.touch(&format!("values.script.{i}"), line);
             if touch.over {
@@ -302,7 +326,7 @@ impl Ties {
             if touch.click {
                 desk.order(Do::OpenScript);
             }
-            *y += line.h;
+            sheet.y += line.h;
         }
     }
 }

@@ -75,6 +75,9 @@ impl Pen {
         let Some(last) = left.chars().next_back() else {
             return 0;
         };
+        if left.ends_with("\r\n") {
+            return left.len() - 2;
+        }
         if !word {
             return left.len() - last.len_utf8();
         }
@@ -92,6 +95,9 @@ impl Pen {
         let Some(first) = right.chars().next() else {
             return self.text.len();
         };
+        if right.starts_with("\r\n") {
+            return self.caret + 2;
+        }
         if !word {
             return self.caret + first.len_utf8();
         }
@@ -112,7 +118,10 @@ impl Pen {
 
     pub fn at_column(&self, line: Range<usize>, column: usize) -> usize {
         let mut n = 0;
-        for (i, c) in self.text[line.clone()].char_indices() {
+        for (i, c) in self.text[line.clone()]
+            .trim_end_matches('\r')
+            .char_indices()
+        {
             if n >= column {
                 return line.start + i;
             }
@@ -122,7 +131,7 @@ impl Pen {
                 n + 1
             };
         }
-        line.end
+        line.end - usize::from(self.text[line].ends_with('\r'))
     }
 
     fn up_down(&mut self, by: isize, keep: bool) {
@@ -160,7 +169,7 @@ impl Pen {
         if bare && matches!(c, ')' | ']' | '}' | '"') && next == Some(c) {
             let quote = c == '"';
             let inside = self.kind_at() == Some(Kind::Text);
-            if !quote || inside && !self.text[..self.caret].ends_with('\\') {
+            if !quote || inside && !lex::escaped(&self.text[..self.caret]) {
                 self.go(self.caret + 1, false);
                 return;
             }
@@ -204,7 +213,7 @@ impl Pen {
                     Kind::Note => !self.text[token.range()].ends_with(']') || token.to == line.end,
                     Kind::Text => {
                         let words = &self.text[token.range()];
-                        words.len() < 2 || !words.ends_with(['"', '\'', '`', ']'])
+                        !lex::closed(words) && !(words.starts_with('[') && words.ends_with(']'))
                     }
                     _ => true,
                 };
@@ -494,7 +503,8 @@ impl Pen {
                 let to = if word {
                     self.text.len()
                 } else {
-                    self.line().end
+                    let end = self.line().end;
+                    end - usize::from(self.text[..end].ends_with('\r'))
                 };
                 self.go(to, keep);
             }
@@ -625,6 +635,15 @@ mod tests {
         assert_eq!(show(&b), "  -- a|b");
         b.note();
         assert_eq!(show(&b), "  a|b");
+    }
+
+    #[test]
+    fn windows_line_ends_are_one_step() {
+        let mut pen = pen("a|\r\n\tö");
+        pen.key(keys::RIGHT, 0, 1);
+        assert_eq!(show(&pen), "a\r\n|\tö");
+        pen.key(keys::BACK, 0, 1);
+        assert_eq!(show(&pen), "a|\tö");
     }
 
     #[test]

@@ -14,7 +14,7 @@ pub struct Triangle {
 }
 
 impl Triangle {
-    fn new(corners: [Vec3; 3], index: usize) -> Option<Self> {
+    pub(crate) fn new(corners: [Vec3; 3], index: usize) -> Option<Self> {
         let normal = cross(sub(corners[1], corners[0]), sub(corners[2], corners[0]));
         let size = length(normal);
         (size > 0.01).then(|| Self {

@@ -1,7 +1,7 @@
-use super::kinds;
 use super::near;
 use super::rows::{self, note, set_note, word};
 use super::size::Limits;
+use super::{fields, kinds};
 use nxmap::Place;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const TAKEN: [i64; 4] = [1_900, 1_901, 17_000, nxmap::UNHEARD];
 const RELAY: &str = "relay";
 const COUNT: &str = "all";
+const CUSTOM: &str = "This would change a tag or dtag in set. Remove it from set first.";
 pub const SIGN: &str = "sign";
 const BREAKS: [&str; 5] = ["glass", "deco", "decorock", "explowall", "maskdeco"];
 const CRATES: [&str; 9] = [
@@ -53,6 +54,7 @@ pub enum When {
     Enters,
     EachTime,
     Breaks,
+    Opens,
     TimeUp,
     AllDone,
     Goes,
@@ -67,6 +69,7 @@ impl When {
             When::Enters => "When the player enters",
             When::EachTime => "Each time one enters",
             When::Breaks => "When it breaks",
+            When::Opens => "When it opens",
             When::TimeUp => "When the time is up",
             When::AllDone => "When all are done",
             When::Goes => "Where it goes",
@@ -94,6 +97,11 @@ pub fn when(place: &Place, row: &Value) -> Option<When> {
             "telezone" => Some(When::Goes),
             _ => None,
         },
+        "windows" if word(row, "glass") != "none" => Some(When::Breaks),
+        "doors" if kind.is_empty() => Some(When::Opens),
+        "doors" | "movers" if OPENERS.contains(&kind) || kind.starts_with("keydoor_") => {
+            Some(When::Opens)
+        }
         "movers" => match kind {
             "teleport" => Some(When::Goes),
             _ if BREAKS.contains(&kind) => Some(When::Breaks),
@@ -119,10 +127,8 @@ pub fn hears(place: &Place, row: &Value) -> Result<(), &'static str> {
             _ => Err("This piece does nothing when it is set off."),
         },
         "actors" => {
-            if HEARS.contains(&kind) || kind.starts_with("switch_") {
+            if HEARS.contains(&kind) || kind.starts_with("switch_") || kind.starts_with("beast_") {
                 Ok(())
-            } else if kind.starts_with("beast_") {
-                Err("An enemy is awake from the start. Put it behind a gate and open that.")
             } else {
                 Err("This does nothing when it is set off.")
             }
@@ -158,6 +164,8 @@ pub fn verb(place: &Place, row: &Value) -> &'static str {
             _ => "Wakes",
         },
         _ => match kind {
+            _ if kind.starts_with("beast_") && word(row, "wait") == "asleep" => "Wakes",
+            _ if kind.starts_with("beast_") => "Reveals",
             "trigsound" | "setbgm" => "Plays",
             "timed_trig" => "Starts",
             "toastcounter" | "trigcounter" => "Counts for",
@@ -171,8 +179,30 @@ fn number(row: &Value, key: &str) -> Option<i64> {
     row.get(key).and_then(Value::as_i64).filter(|n| *n != 0)
 }
 
-fn sent(row: &Value) -> Option<i64> {
-    number(row, "sends").filter(|n| !TAKEN.contains(n))
+fn custom(place: Place, row: &Value, out: bool) -> Option<&Value> {
+    match place.list {
+        "actors" | "movers" | "triggers" | "doors" => {
+            row.get("set")?.get(if out { "dtag" } else { "tag" })
+        }
+        _ => None,
+    }
+}
+
+fn endpoint(place: Place, row: &Value, out: bool) -> Option<i64> {
+    let n = match place.list {
+        "actors" | "movers" | "triggers" | "doors" => {
+            if let Some(v) = custom(place, row, out) {
+                let value = v.as_f64().or_else(|| v.as_str()?.trim().parse().ok())?;
+                value.is_finite().then_some(value as i64)?
+            } else {
+                number(row, if out { "sends" } else { "tag" })?
+            }
+        }
+        "windows" if out && word(row, "glass") != "none" => number(row, "sends")?,
+        "exit" if !out && word(row, "kind") != "zone" => number(row, "tag")?,
+        _ => return None,
+    };
+    (n != 0 && !(out && TAKEN.contains(&n))).then_some(n)
 }
 
 fn mark(row: &Value) -> &str {
@@ -200,10 +230,10 @@ impl Ends {
             let Some(row) = rows::row(plan, &place) else {
                 continue;
             };
-            if let Some(n) = sent(row) {
+            if let Some(n) = endpoint(place, row, true) {
                 out.senders.entry(n).or_default().push(place);
             }
-            if let Some(n) = number(row, "tag") {
+            if let Some(n) = endpoint(place, row, false) {
                 out.hearers.entry(n).or_default().push(place);
             }
         }
@@ -211,11 +241,7 @@ impl Ends {
     }
 
     fn follow(&self, plan: &Value, place: &Place, out: bool, counts: bool) -> Vec<Link> {
-        let (key, all) = if out {
-            ("sends", &self.hearers)
-        } else {
-            ("tag", &self.senders)
-        };
+        let all = if out { &self.hearers } else { &self.senders };
         let mut found = vec![];
         let mut seen = BTreeSet::new();
         let mut rest = vec![(*place, None)];
@@ -223,7 +249,7 @@ impl Ends {
             let Some(row) = rows::row(plan, &from) else {
                 continue;
             };
-            let n = if out { sent(row) } else { number(row, key) };
+            let n = endpoint(from, row, out);
             let next = n.and_then(|n| all.get(&n)).map_or(&[][..], Vec::as_slice);
             for at in next.iter().filter(|p| **p != from) {
                 let mark = rows::row(plan, at).map_or("", |r| mark(r));
@@ -268,23 +294,45 @@ pub fn every(plan: &Value) -> Vec<(Place, Link)> {
     out
 }
 
+pub fn tagged(plan: &Value, n: i64) -> (BTreeSet<Place>, BTreeSet<Place>) {
+    let ends = Ends::read(plan);
+    let visible = |all: &BTreeMap<i64, Vec<Place>>, out| {
+        let mut places = BTreeSet::new();
+        for &p in all.get(&n).into_iter().flatten() {
+            if rows::row(plan, &p).is_some_and(kinds::is_helper) {
+                let through = ends.follow(plan, &p, out, false);
+                places.extend(shown(plan, through).into_iter().map(|link| link.at));
+            } else {
+                places.insert(p);
+            }
+        }
+        places
+    };
+    (visible(&ends.senders, false), visible(&ends.hearers, true))
+}
+
+pub fn waiting(row: &Value) -> bool {
+    word(row, "kind").starts_with("beast_") && matches!(word(row, "wait"), "hidden" | "asleep")
+}
+
 pub fn waits(row: &Value) -> bool {
-    matches!(
-        word(row, "kind"),
-        "destpathvator_trig"
-            | "trigsound"
-            | "setbgm"
-            | "trigexplo"
-            | "trigquake"
-            | "timed_trig"
-            | "toastcounter"
-            | "trigcounter"
-            | "antilight"
-            | "makething"
-            | "alertmonst"
-            | "zone"
-            | "tag"
-    )
+    waiting(row)
+        || matches!(
+            word(row, "kind"),
+            "destpathvator_trig"
+                | "trigsound"
+                | "setbgm"
+                | "trigexplo"
+                | "trigquake"
+                | "timed_trig"
+                | "toastcounter"
+                | "trigcounter"
+                | "antilight"
+                | "makething"
+                | "alertmonst"
+                | "zone"
+                | "tag"
+        )
 }
 
 pub fn is_told(row: &Value, told: &BTreeSet<i64>) -> bool {
@@ -340,6 +388,10 @@ pub fn alone(plan: &Value, told: &BTreeSet<i64>) -> Vec<Place> {
 }
 
 pub fn free(plan: &Value, told: &BTreeSet<i64>) -> i64 {
+    free_after(plan, told, 0)
+}
+
+pub(super) fn free_after(plan: &Value, told: &BTreeSet<i64>, highest: i64) -> i64 {
     let ends = Ends::read(plan);
     let used = |n: &i64| {
         TAKEN.contains(n)
@@ -347,7 +399,10 @@ pub fn free(plan: &Value, told: &BTreeSet<i64>) -> i64 {
             || ends.senders.contains_key(n)
             || ends.hearers.contains_key(n)
     };
-    (1..).find(|n| !used(n)).unwrap_or(1)
+    highest
+        .checked_add(1)
+        .filter(|tag| (1..=i64::from(i32::MAX)).contains(tag) && !used(tag))
+        .unwrap_or_else(|| (1..).find(|n| !used(n)).unwrap_or(1))
 }
 
 type Edges = BTreeSet<(Place, Place)>;
@@ -421,7 +476,7 @@ impl<'a> Net<'a> {
                         continue;
                     };
                     if mark(row) == RELAY {
-                        rest.extend(sent(row));
+                        rest.extend(endpoint(*at, row, true));
                     } else {
                         edges.insert((from, *at));
                     }
@@ -502,21 +557,25 @@ impl<'a> Net<'a> {
             }
         }
         self.numbers(plan, &part, &mut senders, &mut hearers, &joined);
-        for class in &senders {
-            for place in &class.members {
-                if let Some(row) = rows::row_mut(plan, place) {
-                    row["sends"] = json!(class.number);
+        for (classes, out, key) in [(&senders, true, "sends"), (&hearers, false, "tag")] {
+            for class in classes {
+                for &place in &class.members {
+                    if place.list == OUTSIDE && place.index != Some(class.number as usize) {
+                        return Err("This would change a signal sent by a script.".into());
+                    }
+                    if let Some(row) = rows::row_mut(plan, &place) {
+                        if endpoint(place, row, out) == Some(class.number) {
+                            continue;
+                        }
+                        if custom(place, row, out).is_some() {
+                            return Err(CUSTOM.into());
+                        }
+                        row[key] = json!(class.number);
+                    }
                 }
             }
         }
-        for class in &hearers {
-            for place in &class.members {
-                if let Some(row) = rows::row_mut(plan, place) {
-                    row["tag"] = json!(class.number);
-                }
-            }
-        }
-        self.quiet(plan, &part, &edges);
+        self.quiet(plan, &part, &edges, old)?;
         let wanted: Vec<(i64, i64)> = pairs
             .iter()
             .filter(|p| !joined.contains(p))
@@ -542,6 +601,16 @@ impl<'a> Net<'a> {
             own.next().is_some()
         };
         let mut used: BTreeSet<i64> = TAKEN.into();
+        for (classes, out) in [(&*senders, true), (&*hearers, false)] {
+            let assigned: BTreeSet<_> = classes.iter().flat_map(|c| &c.members).collect();
+            for &place in part.iter().filter(|p| !assigned.contains(*p)) {
+                if let Some(row) = rows::row(plan, &place)
+                    && (custom(place, row, out).is_some() || !out && waiting(row))
+                {
+                    used.extend(endpoint(place, row, out));
+                }
+            }
+        }
         for list in [&ends.senders, &ends.hearers] {
             used.extend(list.iter().filter(|(_, p)| alone(p)).map(|(n, _)| *n));
         }
@@ -558,17 +627,21 @@ impl<'a> Net<'a> {
         let mut wishes: Vec<(bool, usize, i64, usize)> = vec![];
         for (at, (i, j)) in groups.iter().enumerate() {
             let mut count: BTreeMap<i64, (bool, usize)> = BTreeMap::new();
-            for place in i.iter().flat_map(|i| &senders[*i].members) {
-                if place.list == OUTSIDE {
-                    let n = place.index.unwrap_or(0) as i64;
-                    count.entry(n).or_default().0 = true;
-                } else if let Some(n) = rows::row(plan, place).and_then(sent) {
-                    count.entry(n).or_default().1 += 1;
-                }
-            }
-            for place in j.iter().flat_map(|j| &hearers[*j].members) {
-                if let Some(n) = rows::row(plan, place).and_then(|r| number(r, "tag")) {
-                    count.entry(n).or_default().1 += 1;
+            for (group, out) in [
+                (i.map(|i| &senders[i]), true),
+                (j.map(|j| &hearers[j]), false),
+            ] {
+                for &place in group.into_iter().flat_map(|c| &c.members) {
+                    if place.list == OUTSIDE {
+                        let n = place.index.unwrap_or(0) as i64;
+                        count.entry(n).or_default().0 = true;
+                    } else if let Some(row) = rows::row(plan, &place)
+                        && let Some(n) = endpoint(place, row, out)
+                    {
+                        let wish = count.entry(n).or_default();
+                        wish.0 |= custom(place, row, out).is_some();
+                        wish.1 += 1;
+                    }
                 }
             }
             wishes.extend(count.into_iter().map(|(n, (fixed, k))| (fixed, k, n, at)));
@@ -580,6 +653,7 @@ impl<'a> Net<'a> {
                 given.insert(at, n);
             }
         }
+        used.extend(self.told);
         for (at, (i, j)) in groups.iter().enumerate() {
             let n = given.get(&at).copied().unwrap_or_else(|| {
                 let n = (1..).find(|n| !used.contains(n)).unwrap_or(1);
@@ -595,7 +669,13 @@ impl<'a> Net<'a> {
         }
     }
 
-    fn quiet(&self, plan: &mut Value, part: &BTreeSet<Place>, edges: &Edges) {
+    fn quiet(
+        &self,
+        plan: &mut Value,
+        part: &BTreeSet<Place>,
+        edges: &Edges,
+        old: &Edges,
+    ) -> Result<(), String> {
         for place in part {
             let sends = edges.iter().any(|e| e.0 == *place);
             let heard = edges.iter().any(|e| e.1 == *place);
@@ -605,35 +685,48 @@ impl<'a> Net<'a> {
             };
             let kind = word(row, "kind").to_owned();
             let keeps = matches!(kind.as_str(), "destpathvator_trig" | "energydoor" | "tag");
+            let custom_send = custom(*place, row, true).is_some();
+            let custom_tag = custom(*place, row, false).is_some();
+            if !sends && custom_send && old.iter().any(|e| e.0 == *place)
+                || !heard && custom_tag && old.iter().any(|e| e.1 == *place)
+            {
+                return Err(CUSTOM.into());
+            }
+            let orphan = waiting(row) && !old.iter().any(|e| e.1 == *place);
             let Some(fields) = row.as_object_mut() else {
                 continue;
             };
-            if !sends {
+            if !sends && !custom_send {
                 fields.remove("sends");
             }
-            if !heard && fields.contains_key("tag") {
+            if !heard && !custom_tag && !orphan && fields.contains_key("tag") {
                 if keeps {
                     fields.insert("tag".into(), json!(fresh));
                 } else {
                     fields.remove("tag");
+                    if kind.starts_with("beast_") {
+                        fields.remove("wait");
+                    }
                 }
             }
         }
+        Ok(())
     }
 
     fn relays_of(plan: &Value, part: &BTreeSet<Place>) -> Vec<Place> {
-        let own = |key: &str| -> BTreeSet<i64> {
-            let rows = part.iter().filter_map(|p| rows::row(plan, p));
-            rows.filter_map(|r| number(r, key)).collect()
+        let own = |out| -> BTreeSet<i64> {
+            part.iter()
+                .filter_map(|p| endpoint(*p, rows::row(plan, p)?, out))
+                .collect()
         };
-        let (sent_by, heard_by) = (own("sends"), own("tag"));
+        let (sent_by, heard_by) = (own(true), own(false));
         rows::places(plan)
             .into_iter()
             .filter(|p| {
                 rows::row(plan, p).is_some_and(|r| {
                     mark(r) == RELAY
-                        && (number(r, "tag").is_some_and(|n| sent_by.contains(&n))
-                            || sent(r).is_some_and(|n| heard_by.contains(&n)))
+                        && (endpoint(*p, r, false).is_some_and(|n| sent_by.contains(&n))
+                            || endpoint(*p, r, true).is_some_and(|n| heard_by.contains(&n)))
                 })
             })
             .collect()
@@ -643,7 +736,8 @@ impl<'a> Net<'a> {
         let mut spare: Vec<Place> = mine
             .into_iter()
             .filter(|place| {
-                let pair = rows::row(plan, place).map(|r| (number(r, "tag"), sent(r)));
+                let pair = rows::row(plan, place)
+                    .map(|r| (endpoint(*place, r, false), endpoint(*place, r, true)));
                 let known = wanted
                     .iter()
                     .position(|w| Some((Some(w.0), Some(w.1))) == pair);
@@ -688,6 +782,9 @@ pub fn fit(plan: &Value, from: &Place, to: &Place) -> Result<(), &'static str> {
     let Some(way) = when(from, a) else {
         return Err("");
     };
+    if a.pointer("/set/dtag").is_some() {
+        return Err("Remove dtag from set before connecting this.");
+    }
     let kind = word(b, "kind");
     match (way, kind) {
         (When::Goes, "zone") => return Ok(()),
@@ -699,6 +796,21 @@ pub fn fit(plan: &Value, from: &Place, to: &Place) -> Result<(), &'static str> {
             );
         }
         _ => {}
+    }
+    if to.list == "doors"
+        && endpoint(*to, b, true).is_some()
+        && (kind.is_empty() || OPENERS.contains(&kind))
+    {
+        return Err("This door calls something when it opens. Disconnect that first.");
+    }
+    if kind.starts_with("beast_") {
+        fields::can_wait(b)?;
+        if way == When::Used
+            && fields::number(a.pointer("/set/exarg")) == Some(3.0)
+            && b["wait"] != "asleep"
+        {
+            return Err("This switch only sends close.");
+        }
     }
     if kind == "toastcounter" && way != When::Dies {
         return Err("All dead counts enemies only.");
@@ -713,6 +825,9 @@ pub fn gate(plan: &mut Value, to: &Place) {
         let kind = word(row, "kind").to_owned();
         if kind.is_empty() || OPENERS.contains(&kind.as_str()) {
             row["kind"] = json!("destpathvator_trig");
+            if let Some(tag) = endpoint(*to, row, false) {
+                row["tag"] = json!(tag);
+            }
         }
     }
 }
@@ -738,11 +853,27 @@ pub fn connect(
     to: Place,
     told: &BTreeSet<i64>,
 ) -> Result<(), String> {
+    connect_as(plan, from, to, told, false)
+}
+
+pub fn connect_as(
+    plan: &mut Value,
+    from: &[Place],
+    to: Place,
+    told: &BTreeSet<i64>,
+    alternative: bool,
+) -> Result<(), String> {
     for one in from {
         can(plan, one, &to)?;
     }
     let mut next = plan.clone();
     gate(&mut next, &to);
+    if let Some(row) = rows::row_mut(&mut next, &to)
+        && word(row, "kind").starts_with("beast_")
+        && !waiting(row)
+    {
+        row["wait"] = json!("hidden");
+    }
     let mut net = Net::read(&next, told);
     let old = net.edges.clone();
     let mut touched = from.to_vec();
@@ -774,7 +905,7 @@ pub fn connect(
         .map(|l| l.at)
         .collect();
     let alone = foes.len() + single.len() == 1 && known.is_none();
-    if to_count || alone || foes.is_empty() {
+    if alternative || to_count || alone || foes.is_empty() {
         net.edges.extend(foes.iter().map(|f| (*f, to)));
     } else {
         let count = known.or_else(|| count_for(&mut next, true));
@@ -871,7 +1002,38 @@ pub fn count_all(
     Ok(())
 }
 
-pub fn tidy(plan: &mut Value) {
+pub fn dropped_calls(plan: &mut Value, mut tags: BTreeSet<i64>, told: &BTreeSet<i64>) {
+    if tags.is_empty() {
+        return;
+    }
+    let ends = Ends::read(plan);
+    let mut gone = BTreeSet::new();
+    while let Some(tag) = tags.pop_first() {
+        if TAKEN.contains(&tag)
+            || ends
+                .hearers
+                .get(&tag)
+                .is_some_and(|all| all.iter().any(|p| !gone.contains(p)))
+        {
+            continue;
+        }
+        for place in ends.senders.get(&tag).into_iter().flatten() {
+            if let Some(row) = rows::row_mut(plan, place) {
+                if kinds::is_helper(row)
+                    && let Some(next) = endpoint(*place, row, false)
+                    && gone.insert(*place)
+                {
+                    tags.insert(next);
+                }
+                super::fields::put(row, "sends", None);
+            }
+        }
+    }
+    tidy(plan, told);
+}
+
+pub(super) fn tidy(plan: &mut Value, told: &BTreeSet<i64>) -> rows::Rows {
+    let mut removed = vec![];
     loop {
         let ends = Ends::read(plan);
         let gone: Vec<Place> = rows::places(plan)
@@ -879,15 +1041,21 @@ pub fn tidy(plan: &mut Value) {
             .filter(|p| {
                 rows::row(plan, p).is_some_and(|r| {
                     kinds::is_helper(r)
-                        && !(number(r, "tag").is_some_and(|n| ends.senders.contains_key(&n))
+                        && !(endpoint(*p, r, false)
+                            .is_some_and(|n| told.contains(&n) || ends.senders.contains_key(&n))
                             && (mark(r) == SIGN
-                                || sent(r).is_some_and(|n| ends.hearers.contains_key(&n))))
+                                || endpoint(*p, r, true)
+                                    .is_some_and(|n| ends.hearers.contains_key(&n))))
                 })
             })
             .collect();
         if gone.is_empty() {
-            return;
+            return removed;
         }
+        removed.extend(
+            gone.iter()
+                .filter_map(|p| Some((p.list, rows::row(plan, p)?.clone()))),
+        );
         rows::take_out(plan, &gone);
     }
 }
@@ -908,8 +1076,8 @@ pub fn between(plan: &Value, all: &[Place]) -> Vec<Place> {
             .iter()
             .filter(|p| {
                 rows::row(plan, p).is_some_and(|r| {
-                    within(&ends.senders, number(r, "tag"), &out)
-                        && within(&ends.hearers, sent(r), &out)
+                    within(&ends.senders, endpoint(**p, r, false), &out)
+                        && within(&ends.hearers, endpoint(**p, r, true), &out)
                 })
             })
             .copied()
@@ -924,9 +1092,11 @@ pub fn between(plan: &Value, all: &[Place]) -> Vec<Place> {
 pub fn own_numbers(plan: &mut Value, new: &[Place], told: &BTreeSet<i64>) {
     let mut sent_by: BTreeSet<i64> = BTreeSet::new();
     let mut heard_by: BTreeSet<i64> = BTreeSet::new();
-    for row in new.iter().filter_map(|p| rows::row(plan, p)) {
-        sent_by.extend(sent(row));
-        heard_by.extend(number(row, "tag"));
+    for &place in new {
+        if let Some(row) = rows::row(plan, &place) {
+            sent_by.extend(endpoint(place, row, true));
+            heard_by.extend(endpoint(place, row, false));
+        }
     }
     for n in sent_by.intersection(&heard_by) {
         let fresh = free(plan, told);
@@ -934,9 +1104,13 @@ pub fn own_numbers(plan: &mut Value, new: &[Place], told: &BTreeSet<i64>) {
             let Some(row) = rows::row_mut(plan, place) else {
                 continue;
             };
-            for key in ["sends", "tag"] {
-                if number(row, key) == Some(*n) {
-                    row[key] = json!(fresh);
+            for (out, key, custom) in [(true, "sends", "dtag"), (false, "tag", "tag")] {
+                if endpoint(*place, row, out) == Some(*n) {
+                    if row["set"].get(custom).is_some() && place.list != "windows" {
+                        row["set"][custom] = json!(fresh);
+                    } else {
+                        row[key] = json!(fresh);
+                    }
                 }
             }
         }
@@ -985,6 +1159,136 @@ mod tests {
 
     fn at(links: Vec<Link>) -> Vec<Place> {
         links.into_iter().map(|l| l.at).collect()
+    }
+
+    #[test]
+    fn a_custom_destination_must_be_cleared_first() {
+        let mut plan = plan();
+        plan["doors"][0]["set"] = json!({"dtag":12});
+        assert!(connect(&mut plan, &[door(0)], actor(0), &none()).is_err());
+    }
+
+    #[test]
+    fn connecting_a_neighbour_preserves_the_custom_door_in_the_built_map() {
+        let mut plan: Value =
+            serde_json::from_str(include_str!("../../../examples/two_rooms/plan.json")).unwrap();
+        plan["lightmap"] = json!(128);
+        plan["doors"][0]["set"] = json!({"dtag":27});
+        plan["actors"][4]["tag"] = json!(27);
+        plan["actors"][4]["wait"] = json!("hidden");
+        let original = plan["doors"][0].clone();
+        connect(&mut plan, &[actor(4)], actor(3), &none()).unwrap();
+        let files = nxmap::map_files(&nxmap::Plan::from_json(&plan).unwrap()).unwrap();
+        let map = nxmap::read_files(&files).unwrap();
+        assert_eq!(plan["doors"][0], original);
+        assert_eq!(
+            map.zones
+                .iter()
+                .find(|z| z.kind == "closedoor")
+                .unwrap()
+                .sends,
+            27
+        );
+        assert!(nxmap::check(&map).is_empty());
+        let link = out(&plan, &door(0))[0];
+        let before = plan.clone();
+        assert!(cut(&mut plan, door(0), link, &none()).is_err());
+        assert_eq!(plan, before);
+    }
+
+    #[test]
+    fn a_custom_listener_gets_the_signal_the_caller_sends() {
+        let mut plan = plan();
+        plan["actors"][0]["set"] = json!({"tag":"27"});
+        connect(&mut plan, &[actor(1)], actor(0), &none()).unwrap();
+        assert_eq!(plan["actors"][1]["sends"], 27);
+        assert!(plan["actors"][0].get("tag").is_none());
+        assert_eq!(at(into(&plan, &actor(0))), [actor(1)]);
+        let link = out(&plan, &actor(1))[0];
+        let before = plan.clone();
+        assert!(cut(&mut plan, actor(1), link, &none()).is_err());
+        assert_eq!(plan, before);
+    }
+
+    #[test]
+    fn a_door_with_a_custom_tag_still_builds_when_it_becomes_a_gate() {
+        let mut plan: Value =
+            serde_json::from_str(include_str!("../../../examples/two_rooms/plan.json")).unwrap();
+        plan["doors"][0]["set"] = json!({"tag":27});
+        connect(&mut plan, &[actor(4)], door(0), &none()).unwrap();
+        assert_eq!(nxmap::geometry(&plan).movers[0].zone.tag, 27);
+        assert_eq!(plan["actors"][4]["sends"], 27);
+    }
+
+    #[test]
+    fn numeric_text_has_the_same_meaning_as_a_number() {
+        let mut plan = plan();
+        plan["actors"][0]["set"] = json!({"exarg":"50"});
+        assert!(!kinds::hostile(&plan["actors"][0]));
+        assert!(!kinds::hostile(&json!({"set":{"value":"-9"}})));
+        assert!(!kinds::hostile(&json!({"set":{"exarg":"10"}})));
+        assert!(can(&plan, &actor(3), &actor(0)).is_err());
+        plan["actors"][3]["set"] = json!({"exarg":"3"});
+        assert!(can(&plan, &actor(3), &actor(1)).is_err());
+    }
+
+    #[test]
+    fn starts_keeps_custom_fields_intact() {
+        let mut plan = plan();
+        let row = &mut plan["actors"][0];
+        let starts = super::super::fields::of(&actor(0), row)
+            .into_iter()
+            .find(|f| f.key == "wait")
+            .unwrap();
+        for set in [
+            json!({"skill":255}),
+            json!({"value":"42"}),
+            json!({"exarg":"50"}),
+        ] {
+            row["set"] = set;
+            let old = row.clone();
+            starts.write(row, Some(json!("asleep")));
+            assert_eq!(*row, old);
+        }
+    }
+
+    #[test]
+    fn a_sleeping_enemy_needs_a_playable_difficulty() {
+        let mut plan = plan();
+        plan["actors"][0]["wait"] = json!("asleep");
+        plan["actors"][0]["skill"] = json!(192);
+        connect(&mut plan, &[actor(3)], actor(0), &none()).unwrap();
+        assert!(
+            super::super::mend::silent(&plan, &none())
+                .iter()
+                .any(|(p, _)| *p == actor(0))
+        );
+    }
+
+    #[test]
+    fn a_repair_gives_a_circular_wait_another_way_to_start() {
+        let mut plan = json!({
+            "rooms":[{"name":"yard","min":[-1024,0,-1024],"max":[1024,1024,1024]}],
+            "start":{"at":[0,0,800]},
+            "exit":{"at":[0,0,-960],"angle":180},
+            "actors":[{"kind":"beast_brute","at":[512,0,0]},
+                      {"kind":"beast_hollow","at":[0,0,0]},
+                      {"kind":"beast_sawbot","at":[-512,0,0]}]
+        });
+        let stuck = |plan: &Value| {
+            nxmap::inspect(plan, &[])
+                .iter()
+                .filter(|p| p.code == "enemy-unreached")
+                .count()
+        };
+        connect(&mut plan, &[actor(0)], actor(1), &none()).unwrap();
+        connect(&mut plan, &[actor(1)], actor(0), &none()).unwrap();
+        assert_eq!(stuck(&plan), 2);
+        connect_as(&mut plan, &[actor(2)], actor(0), &none(), true).unwrap();
+        assert_eq!(stuck(&plan), 0);
+        let calls = into(&plan, &actor(0));
+        assert_eq!(calls.len(), 2);
+        assert!(calls.iter().all(|link| link.all.is_none()));
     }
 
     #[test]
@@ -1042,14 +1346,109 @@ mod tests {
     }
 
     #[test]
+    fn finding_a_call_shows_the_door_the_pane_and_both_enemies() {
+        let plan = json!({
+            "doors": [{"sends": 27}],
+            "windows": [{"sends": 27}],
+            "actors": [
+                {"kind": "beast_brute", "wait": "hidden", "tag": 27},
+                {"kind": "beast_hollow", "wait": "asleep", "tag": 27}
+            ]
+        });
+        let (senders, listeners) = tagged(&plan, 27);
+        assert_eq!(senders, [door(0), Place::row("windows", 0)].into());
+        assert_eq!(listeners, [actor(0), actor(1)].into());
+    }
+
+    #[test]
+    fn copying_a_custom_caller_keeps_the_new_pair_together() {
+        let mut plan = json!({"actors":[
+            {"kind":"switch_8","sends":5,"set":{"dtag":"27"}},
+            {"kind":"beast_brute","wait":"hidden","tag":27}
+        ]});
+        let copy = rows::copies(&plan, &[actor(0), actor(1)]);
+        rows::put(
+            &mut plan,
+            copy,
+            [0.0; 3],
+            false,
+            rows::Paste::Copy(&BTreeSet::from([1])),
+        );
+        assert_eq!(tagged(&plan, 27), ([actor(0)].into(), [actor(1)].into()));
+        assert_eq!(tagged(&plan, 2), ([actor(2)].into(), [actor(3)].into()));
+    }
+
+    #[test]
+    fn a_death_link_leaves_a_missing_caller_and_script_numbers_alone() {
+        let mut plan = plan();
+        let scripts = nxmap::told(r#"world.trigger("1")"#);
+        connect(&mut plan, &[actor(3)], actor(0), &scripts).unwrap();
+        let tag = plan["actors"][0]["tag"].clone();
+        assert_ne!(tag, 1);
+        rows::remove(&mut plan, &[actor(3)]);
+        connect(&mut plan, &[actor(0)], door(0), &scripts).unwrap();
+        let foe = &plan["actors"][0];
+        assert_eq!(foe["wait"], "hidden");
+        assert_eq!(foe["tag"], tag);
+        assert_ne!(foe["sends"], tag);
+        assert_ne!(foe["sends"], 1);
+        assert!(alone(&plan, &scripts).contains(&actor(0)));
+    }
+
+    #[test]
+    fn a_call_goes_with_a_copy_and_can_be_cut_on_its_own() {
+        let mut plan = plan();
+        plan["actors"][1]["wait"] = json!("asleep");
+        connect(&mut plan, &[door(0)], actor(0), &none()).unwrap();
+        connect(&mut plan, &[door(0)], actor(1), &none()).unwrap();
+        assert_eq!(plan["actors"][0]["wait"], "hidden");
+        assert_eq!(plan["actors"][1]["wait"], "asleep");
+        let copy = rows::copies(&plan, &[door(0), actor(0)]);
+        rows::put(&mut plan, copy, [0.0; 3], false, rows::Paste::Copy(&none()));
+        assert_eq!(at(out(&plan, &door(3))), vec![actor(7)]);
+        assert_eq!(at(out(&plan, &door(0))), vec![actor(0), actor(1)]);
+        let first = out(&plan, &door(0))[0];
+        cut(&mut plan, door(0), first, &none()).unwrap();
+        assert!(plan["actors"][0].get("wait").is_none());
+        assert_eq!(plan["actors"][1]["wait"], "asleep");
+        rows::remove(&mut plan, &[door(0)]);
+        assert!(alone(&plan, &none()).contains(&actor(1)));
+    }
+
+    #[test]
+    fn changing_starts_removes_only_the_unused_call() {
+        let mut plan = plan();
+        connect(&mut plan, &[actor(0), actor(1)], actor(2), &none()).unwrap();
+        connect(&mut plan, &[actor(2)], door(1), &none()).unwrap();
+        let tag = plan["actors"][2]["tag"].as_i64().unwrap();
+        let row = &mut plan["actors"][2];
+        let starts = super::super::fields::of(&actor(2), row)
+            .into_iter()
+            .find(|f| f.key == "wait")
+            .unwrap();
+        starts.write(row, None);
+        dropped_calls(&mut plan, BTreeSet::from([tag]), &none());
+        assert!(out(&plan, &actor(0)).is_empty());
+        assert!(plan["actors"][0].get("sends").is_none());
+        assert_eq!(at(out(&plan, &actor(2))), vec![door(1)]);
+        assert!(
+            !plan["actors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(kinds::is_helper)
+        );
+    }
+
+    #[test]
     fn what_cannot_work_is_refused_with_a_reason() {
         let plan = plan();
         let lift = Place::row("movers", 0);
         let no = |from, to| can(&plan, &from, &to).unwrap_err();
         assert!(can(&plan, &actor(3), &lift).is_ok());
         assert!(no(actor(0), lift).contains("only a switch"));
-        assert!(no(actor(0), actor(1)).contains("awake from the start"));
-        assert!(no(door(0), actor(1)).contains("cannot set anything off"));
+        assert!(can(&plan, &actor(0), &actor(1)).is_ok());
+        assert!(can(&plan, &door(0), &actor(1)).is_ok());
         assert!(no(actor(3), box_(2)).contains("Only a teleport"));
         assert!(no(box_(1), door(0)).contains("arrival box"));
         assert!(no(actor(3), door(2)).contains("swings"));
@@ -1086,12 +1485,35 @@ mod tests {
         connect(&mut plan, &[actor(0), actor(1)], door(1), &none()).unwrap();
         let all = [actor(0), actor(1), door(1)];
         let copy = rows::copies(&plan, &all);
-        let new = rows::put(&mut plan, copy, [0.0; 3], false);
+        let reserved = free(&plan, &none());
+        let new = rows::put(
+            &mut plan,
+            copy,
+            [0.0; 3],
+            false,
+            rows::Paste::Copy(&BTreeSet::from([reserved])),
+        );
+        assert_ne!(plan["doors"][3]["tag"], json!(reserved));
         assert_eq!(new.len(), 3);
         let of = |place: &Place| at(into(&plan, place));
         assert_eq!(of(&door(1)), all[..2]);
         assert_eq!(of(&door(3)).len(), 2);
         assert!(of(&door(3)).iter().all(|p| new.contains(p)));
+    }
+
+    #[test]
+    fn a_room_copy_leaves_another_rooms_counter_alone() {
+        let mut plan: Value =
+            serde_json::from_str(include_str!("../../../examples/two_rooms/plan.json")).unwrap();
+        connect(&mut plan, &[actor(3), actor(4)], actor(5), &none()).unwrap();
+        let copied = |i| {
+            rows::copies(&plan, &[Place::row("rooms", i)])
+                .iter()
+                .filter(|(_, r)| r["kind"] == "toastcounter")
+                .count()
+        };
+        assert_eq!(copied(0), 0);
+        assert_eq!(copied(1), 1);
     }
 
     #[test]
@@ -1131,5 +1553,39 @@ mod tests {
             let count = plan["actors"].as_array().unwrap().len();
             assert!(count <= 7 + 16, "{count} actors");
         }
+    }
+
+    #[test]
+    fn a_tag_follows_the_attributes_written_over_a_relay() {
+        let plan = json!({
+            "triggers":[{"sends":10,"set":{"dtag":"27"}}],
+            "actors":[{"tag":11,"sends":12,"editor":{"link":"relay"},"set":{"tag":27,"dtag":30}}],
+            "movers":[{"tag":13,"set":{"tag":"30"}}],
+            "doors":[{"tag":14,"set":{"tag":30}}]
+        });
+        let from = [Place::row("triggers", 0)].into();
+        let to = [Place::row("movers", 0), Place::row("doors", 0)].into();
+        assert_eq!(tagged(&plan, 27), (from, to));
+        assert_eq!(tagged(&plan, 30), tagged(&plan, 27));
+        for n in 10..=14 {
+            assert_eq!(tagged(&plan, n), Default::default());
+        }
+    }
+
+    #[test]
+    fn a_tag_can_have_several_senders_a_relay_and_an_unpaired_receiver() {
+        let plan = json!({
+            "actors":[{"sends":17},{"sends":17},{"tag":17,"sends":18,"editor":{"link":"relay"}}],
+            "doors":[{"tag":18},{"tag":170}]
+        });
+        let actors = [Place::row("actors", 0), Place::row("actors", 1)].into();
+        let door = [Place::row("doors", 0)].into();
+        assert_eq!(tagged(&plan, 17), (actors, door));
+        assert_eq!(tagged(&plan, 18), tagged(&plan, 17));
+        assert_eq!(
+            tagged(&plan, 170),
+            (BTreeSet::new(), [Place::row("doors", 1)].into())
+        );
+        assert_eq!(tagged(&plan, 0), Default::default());
     }
 }

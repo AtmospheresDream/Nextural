@@ -3,7 +3,7 @@ pub mod quick;
 use crate::files::{read_plain, write_atomic};
 use crate::watch::{AGAIN, ANSWERS, KEYS, ORDERS};
 use nxmap::plan::Room;
-use nxmap::{By, Hop, Map, Need, Plan, Routes, Vec3, Zone, feeders, senders};
+use nxmap::{By, Hop, Map, Need, Plan, Routes, Signal, Vec3, Zone, feeders, senders};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -324,13 +324,151 @@ struct Order {
     hops: Vec<usize>,
 }
 
+fn recognise(map: &Map, skill: u32, born: &mut BTreeMap<usize, u32>, foes: &[(u32, Vec3)]) {
+    let mut known: BTreeSet<_> = born.values().copied().collect();
+    for &(id, at) in foes {
+        if !known.insert(id) {
+            continue;
+        }
+        let near = map
+            .zones
+            .iter()
+            .enumerate()
+            .filter(|(i, z)| z.opponent() && !born.contains_key(i))
+            .filter(|(_, z)| z.skill & (1 << skill) != 0 && gap(z.at, at) < BORN_NEAR)
+            .min_by(|a, b| gap(a.1.at, at).total_cmp(&gap(b.1.at, at)));
+        if let Some((i, _)) = near {
+            born.insert(i, id);
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+struct Mind {
+    here: usize,
+    opened: BTreeSet<usize>,
+    sent: BTreeMap<Signal, usize>,
+    used: BTreeSet<usize>,
+    keys: BTreeSet<String>,
+}
+
+#[derive(Clone, Default)]
+struct Gain {
+    opened: Vec<usize>,
+    sent: Vec<Signal>,
+    used: Vec<usize>,
+    key: Option<String>,
+    here: Option<usize>,
+}
+
+impl Mind {
+    fn take(&mut self, gain: &Gain) {
+        self.opened.extend(&gain.opened);
+        for &s in &gain.sent {
+            *self.sent.entry(s).or_default() += 1;
+        }
+        self.used.extend(&gain.used);
+        self.keys.extend(gain.key.clone());
+        if let Some(here) = gain.here {
+            self.here = here;
+        }
+    }
+}
+
+impl Gain {
+    fn add(&mut self, more: Self) {
+        self.opened.extend(more.opened);
+        self.sent.extend(more.sent);
+        self.used.extend(more.used);
+        self.key = more.key.or(self.key.take());
+        self.here = more.here.or(self.here);
+    }
+}
+
+fn callers(map: &Map, zone: &Zone, skill: u32) -> Vec<usize> {
+    senders(map, zone.tag)
+        .filter(|&i| {
+            map.zones.get(i).is_some_and(|z| {
+                !std::ptr::eq(zone, z)
+                    && z.present(1 << skill)
+                    && zone.accepts(z.signal())
+                    && (!z.kind.starts_with("beast_") || z.opponent())
+            })
+        })
+        .collect()
+}
+
+impl Mind {
+    fn received(&self, zone: &Zone) -> usize {
+        zone.inputs().filter_map(|s| self.sent.get(&s)).sum()
+    }
+
+    fn counter(&self, map: &Map, zone: &Zone, skill: u32) -> Result<Option<Vec<usize>>, String> {
+        let count = senders(map, zone.tag)
+            .filter(|&i| map.zones.get(i).is_some_and(|z| z.present(1 << skill)))
+            .count();
+        let need = zone.needed(count);
+        let seen = self.received(zone);
+        if seen >= need {
+            return Ok(None);
+        }
+        let mut all = callers(map, zone, skill);
+        all.retain(|&i| !self.used.contains(&i) || map.zones.get(i).is_some_and(Zone::repeats));
+        if all.is_empty() || need.saturating_sub(seen) > all.len().saturating_add(64) {
+            return Err(format!(
+                "{} needs {} more open messages",
+                named(zone),
+                need - seen
+            ));
+        }
+        Ok(Some(all))
+    }
+
+    fn cross(&mut self, map: &Map, routes: &Routes, hops: &[Hop]) -> Gain {
+        let mut gain = Gain::default();
+        routes.trigger_entries(hops, |i| {
+            if let Some(z) = map.zones.get(i)
+                && !self.used.contains(&i)
+                && (z.tag == 0 || self.received(z) > 0)
+            {
+                let more = effect(map, routes, i);
+                self.take(&more);
+                gain.add(more);
+            }
+        });
+        gain
+    }
+}
+
+fn effect(map: &Map, routes: &Routes, i: usize) -> Gain {
+    let Some(zone) = map.zones.get(i) else {
+        return Gain::default();
+    };
+    let signal = zone.signal();
+    let open = routes.barriers.iter().enumerate();
+    let open = open.filter(|(_, b)| match &b.need {
+        Need::Tag(_) => map.zones.get(b.zone).is_some_and(|z| z.accepts(signal)),
+        Need::Power(field) => feeders(map, field).any(|f| f == i),
+        _ => false,
+    });
+    Gain {
+        opened: open.map(|(b, _)| b).collect(),
+        sent: if signal.tag == 0 {
+            Vec::new()
+        } else {
+            vec![signal]
+        },
+        used: vec![i],
+        ..Gain::default()
+    }
+}
+
 struct Pilot<'a> {
     map: &'a Map,
     routes: Routes<'a>,
     skill: u32,
     game: Game,
-    opened: BTreeSet<usize>,
-    sent: BTreeSet<i64>,
+    mind: Mind,
     failed: BTreeSet<usize>,
     busy: Vec<usize>,
     doubted: BTreeSet<usize>,
@@ -374,6 +512,48 @@ fn named(zone: &Zone) -> String {
     format!("{} at {:?}", zone.kind, round(zone.at))
 }
 
+fn relay(zone: &Zone) -> bool {
+    matches!(
+        zone.kind.as_str(),
+        "timed_trig" | "trigcounter" | "toastcounter"
+    )
+}
+
+fn chain<'a>(
+    map: &'a Map,
+    mut i: usize,
+    mut zone: &'a Zone,
+    skill: u32,
+    mind: &Mind,
+) -> Result<Vec<(usize, &'a Zone)>, String> {
+    let mut links = Vec::new();
+    let mut seen = BTreeSet::new();
+    loop {
+        if !seen.insert(i) {
+            return Err(format!("the tags form a loop at {}", named(zone)));
+        }
+        links.push((i, zone));
+        if !relay(zone) || mind.received(zone) > 0 {
+            break;
+        }
+        let sources = callers(map, zone, skill);
+        if sources.is_empty() && zone.accepts(zone.signal()) {
+            return Err(format!("the tags form a loop at {}", named(zone)));
+        }
+        let [next] = sources[..] else {
+            break;
+        };
+        let Some(source) = map.zones.get(next) else {
+            break;
+        };
+        if !relay(source) || zone.needed(1) > 1 {
+            break;
+        }
+        (i, zone) = (next, source);
+    }
+    Ok(links)
+}
+
 impl<'a> Pilot<'a> {
     fn new(map: &'a Map, game: Game, skill: u32) -> Self {
         Self {
@@ -381,8 +561,7 @@ impl<'a> Pilot<'a> {
             routes: Routes::new(map),
             skill,
             game,
-            opened: BTreeSet::new(),
-            sent: BTreeSet::new(),
+            mind: Mind::default(),
             failed: BTreeSet::new(),
             busy: Vec::new(),
             doubted: BTreeSet::new(),
@@ -406,16 +585,8 @@ impl<'a> Pilot<'a> {
 
     fn begin(&mut self) -> Done<()> {
         self.game.ready()?;
-        for (id, at) in self.game.foes()? {
-            let near = self.map.zones.iter().enumerate();
-            let near = near
-                .filter(|(i, z)| z.kind.starts_with("beast_") && !self.born.contains_key(i))
-                .filter(|(_, z)| self.there(z) && gap(z.at, at) < BORN_NEAR)
-                .min_by(|a, b| gap(a.1.at, at).total_cmp(&gap(b.1.at, at)));
-            if let Some((i, _)) = near {
-                self.born.insert(i, id);
-            }
-        }
+        let foes = self.game.foes()?;
+        recognise(self.map, self.skill, &mut self.born, &foes);
         self.game.one(FADED_IN.to_owned())?;
         self.first = self.routes.stands(self.game.now.at);
         self.trail.push(self.game.now.at);
@@ -441,8 +612,19 @@ impl<'a> Pilot<'a> {
             return stuck(format!("the player cannot be put anywhere. {OLD}"));
         }
         self.floor(at)?;
-        self.game.one(format!("put {}", spot(at)))?;
+        if !self.game.one(format!("put {}", spot(at)))? {
+            if self.game.now.how == "died" {
+                return stuck("the player died".into());
+            }
+            return stuck(format!(
+                "the game could not put the player at {:?}",
+                round(at)
+            ));
+        }
         self.game.one("wait 180 still".into())?;
+        if self.game.now.how == "died" {
+            return stuck("the player died".into());
+        }
         self.first = self.routes.stands(self.game.now.at);
         self.trail.push(self.game.now.at);
         Ok(())
@@ -452,7 +634,7 @@ impl<'a> Pilot<'a> {
         let Some(first) = self.first else {
             return false;
         };
-        let known = self.routes.path(first, &[here], &self.opened, &[]);
+        let known = self.routes.path(first, &[here], &self.mind.opened, &[]);
         let all: BTreeSet<usize> = (0..self.routes.barriers.len()).collect();
         let way = match known {
             None => self.routes.path(first, &[here], &all, &[]),
@@ -460,11 +642,11 @@ impl<'a> Pilot<'a> {
         };
         let open = self
             .routes
-            .barriers_on(&way.unwrap_or_default(), &self.opened);
+            .barriers_on(&way.unwrap_or_default(), &self.mind.opened);
         for &barrier in &open {
             self.event(format!("came through {}", self.door(barrier)));
         }
-        self.opened.extend(&open);
+        self.mind.opened.extend(&open);
         !open.is_empty()
     }
 
@@ -474,27 +656,7 @@ impl<'a> Pilot<'a> {
     }
 
     fn went_off(&mut self, i: usize) {
-        let Some(zone) = self.zone(i) else {
-            return;
-        };
-        let map = self.map;
-        let mut sent = vec![zone.sends];
-        let mut next = 0;
-        while let Some(&tag) = sent.get(next) {
-            next += 1;
-            for timer in map.zones.iter().filter(|z| z.kind == "timed_trig") {
-                if tag != 0 && timer.tag == tag && !sent.contains(&timer.sends) {
-                    sent.push(timer.sends);
-                }
-            }
-        }
-        let open = self.routes.barriers.iter().enumerate();
-        let open = open.filter(|(_, b)| match &b.need {
-            Need::Tag(tag) => *tag != 0 && sent.contains(tag),
-            Need::Power(field) => feeders(map, field).any(|f| f == i),
-            _ => false,
-        });
-        self.opened.extend(open.map(|(b, _)| b));
+        self.mind.take(&effect(self.map, &self.routes, i));
     }
 
     fn ahead(&self, to: Vec3) -> Option<&'a Zone> {
@@ -508,7 +670,7 @@ impl<'a> Pilot<'a> {
             z + (tz - z) / long * 40.0,
         ];
         let open = |i: usize| {
-            let mut opened = self.opened.iter();
+            let mut opened = self.mind.opened.iter();
             opened.any(|b| self.routes.barriers.get(*b).is_some_and(|b| b.zone == i))
         };
         let things = self.map.zones.iter().enumerate().filter(|(i, z)| {
@@ -530,7 +692,7 @@ impl<'a> Pilot<'a> {
     }
 
     fn there(&self, zone: &Zone) -> bool {
-        zone.skill & (1 << self.skill) != 0
+        zone.present(1 << self.skill)
     }
 
     fn event(&mut self, did: String) {
@@ -742,14 +904,8 @@ impl<'a> Pilot<'a> {
         let point = self.game.now.point;
         let stopped = result.err().and_then(|at| orders.get(at));
         self.went(&whole, stopped, point);
-        for i in self.routes.crossed(hops) {
-            if let Some(zone) = self.zone(i)
-                && zone.kind.contains("trig")
-                && result.is_ok()
-            {
-                self.sent.insert(zone.sends);
-                self.went_off(i);
-            }
+        if result.is_ok() {
+            self.mind.cross(self.map, &self.routes, hops);
         }
         let Err(at) = result else {
             return Ok(Ok(()));
@@ -858,7 +1014,7 @@ impl<'a> Pilot<'a> {
         let mut last = String::new();
         for _ in 0..TRIES {
             let from = self.standing()?;
-            if let Some(hops) = self.routes.path(from, goals, &self.opened, &blocked) {
+            if let Some(hops) = self.routes.path(from, goals, &self.mind.opened, &blocked) {
                 match self.follow(&hops)? {
                     Ok(()) => return Ok(()),
                     Err(why) => last = why,
@@ -911,7 +1067,7 @@ impl<'a> Pilot<'a> {
             };
             let Some(barrier) = self
                 .routes
-                .barriers_on(&hops, &self.opened)
+                .barriers_on(&hops, &self.mind.opened)
                 .into_iter()
                 .find(|&b| {
                     self.routes
@@ -949,16 +1105,16 @@ impl<'a> Pilot<'a> {
             .into_iter()
             .find(|b| {
                 let barrier = self.routes.barriers.get(*b);
-                self.opened.contains(b)
+                self.mind.opened.contains(b)
                     && barrier.is_some_and(|b| {
                         matches!(b.need, Need::Tag(_) | Need::Power(_))
                             && gap(b.at, raised(here, 100.0)) < 300.0
                     })
             })?;
         if let Some(Need::Tag(tag)) = self.routes.barriers.get(shut).map(|b| &b.need) {
-            self.sent.remove(tag);
+            self.mind.sent.retain(|s, _| s.tag != *tag);
         }
-        self.opened.remove(&shut);
+        self.mind.opened.remove(&shut);
         Some(shut)
     }
 
@@ -982,7 +1138,7 @@ impl<'a> Pilot<'a> {
             let from = self.standing()?;
             let open = near.into_iter().find_map(|(i, zone)| {
                 let goals = self.routes.touching(zone.at);
-                let way = self.routes.path(from, &goals, &self.opened, &[]);
+                let way = self.routes.path(from, &goals, &self.mind.opened, &[]);
                 way.map(|_| (i, zone))
             });
             let Some((i, zone)) = open else {
@@ -1039,7 +1195,16 @@ impl<'a> Pilot<'a> {
                     self.fetch(&color, &door, deep)?;
                 }
             }
-            Need::Tag(tag) => self.set_off(tag, &door, deep)?,
+            Need::Tag(_) => {
+                if let Some(z) = self
+                    .routes
+                    .barriers
+                    .get(barrier)
+                    .and_then(|b| self.zone(b.zone))
+                {
+                    self.set_off(z, &door, deep)?;
+                }
+            }
             Need::Power(field) => {
                 let feeders = feeders(self.map, &field).collect();
                 let none = format!(
@@ -1049,7 +1214,7 @@ impl<'a> Pilot<'a> {
             }
             Need::Never => return stuck(format!("{door} never opens, because it has a tag")),
         }
-        self.opened.insert(barrier);
+        self.mind.opened.insert(barrier);
         Ok(())
     }
 
@@ -1079,14 +1244,12 @@ impl<'a> Pilot<'a> {
         stuck(why)
     }
 
-    fn set_off(&mut self, tag: i64, wanted: &str, deep: usize) -> Done<()> {
-        if self.sent.contains(&tag) {
+    fn set_off(&mut self, zone: &Zone, wanted: &str, deep: usize) -> Done<()> {
+        if self.mind.received(zone) > 0 {
             return Ok(());
         }
-        let none = format!("nothing sends tag {tag}, which {wanted} waits for");
-        self.any_of(senders(self.map, tag).collect(), none, wanted, deep)?;
-        self.sent.insert(tag);
-        Ok(())
+        let none = format!("nothing sends tag {}, which {wanted} waits for", zone.tag);
+        self.any_of(callers(self.map, zone, self.skill), none, wanted, deep)
     }
 
     fn any_of(&mut self, all: Vec<usize>, none: String, wanted: &str, deep: usize) -> Done<()> {
@@ -1121,7 +1284,9 @@ impl<'a> Pilot<'a> {
             match self.trip(i, zone, deep - 1) {
                 Ok(did) => {
                     self.failed.remove(&i);
-                    self.went_off(i);
+                    if zone.spec != "zone" {
+                        self.went_off(i);
+                    }
                     self.aim.clear();
                     self.event(format!("{did} for {wanted}"));
                     return Ok(());
@@ -1136,33 +1301,91 @@ impl<'a> Pilot<'a> {
     fn trip(&mut self, i: usize, zone: &Zone, deep: usize) -> Done<String> {
         let name = named(zone);
         let kind = zone.kind.as_str();
+        if zone.needs_call() {
+            self.set_off(zone, &name, deep)?;
+        }
+        if zone.calls_on_open() {
+            if let Some(color) = kind.strip_prefix("keydoor_")
+                && !self.game.now.keys.contains(&color)
+            {
+                self.fetch(color, &name, deep)?;
+            }
+            let goals = self.routes.at_door(i);
+            self.reach(&goals, &name, deep)?;
+            if matches!(kind, "usedoor" | "usedoorstay") {
+                let (face, _) = self.routes.nearest_part(i, raised(self.game.now.at, 120.0));
+                self.game
+                    .act(&[format!("look {}", spot(face)), "use".to_owned()])?
+                    .ok();
+            }
+            self.game.one("wait 30".into())?;
+            return Ok(format!("opened {name}"));
+        }
         if zone.spec == "zone" {
             let goals = self.routes.inside(i);
+            if goals.contains(&self.standing()?) {
+                let outside = self.routes.outside(i);
+                self.reach(&outside, &name, deep)?;
+            }
+            if zone.repeats() && self.mind.used.remove(&i) {
+                self.game.one("wait 31".into())?;
+            }
             self.reach(&goals, &name, deep)?;
+            if zone.kind.contains("trig") && !self.mind.used.contains(&i) {
+                return stuck(format!("did not enter {name}"));
+            }
             return Ok(format!("walked into {name}"));
         }
-        if matches!(kind, "timed_trig" | "trigcounter" | "toastcounter") {
-            let all: Vec<usize> = senders(self.map, zone.tag).collect();
-            if kind != "timed_trig" {
-                let seen = !self.game.old;
-                for &one in &all {
-                    let part = self.zone(one).filter(|z| self.there(z));
-                    if let Some(part) = part.filter(|z| !(seen && z.kind.starts_with("beast_"))) {
-                        self.trip(one, part, deep.saturating_sub(1))?;
+        if relay(zone) {
+            let links = chain(self.map, i, zone, self.skill, &self.mind).map_err(Trouble::Stuck)?;
+            let mut links = links.into_iter().rev().peekable();
+            while let Some((child, zone)) = links.next() {
+                let name = named(zone);
+                let kind = zone.kind.as_str();
+                if kind == "trigcounter" {
+                    while let Some(all) = self
+                        .mind
+                        .counter(self.map, zone, self.skill)
+                        .map_err(Trouble::Stuck)?
+                    {
+                        let before = self.mind.received(zone);
+                        self.any_of(all, String::new(), &name, deep)?;
+                        if self.mind.received(zone) <= before {
+                            return stuck(format!("no new message for {name}"));
+                        }
                     }
+                } else if kind == "toastcounter" {
+                    let all = callers(self.map, zone, self.skill);
+                    if all.is_empty() {
+                        return stuck(format!("{name} has no enemies on this difficulty"));
+                    }
+                    for &one in &all {
+                        if let Some(foe) = self.zone(one) {
+                            if self.game.old {
+                                if deep == 0 {
+                                    return stuck(format!("circular calls at {name}"));
+                                }
+                                self.trip(one, foe, deep - 1)?;
+                            } else if foe.tag != 1900 && foe.waiting_enemy() {
+                                self.set_off(foe, &name, deep)?;
+                            }
+                        }
+                    }
+                    self.hunt(&all, &name, deep)?;
+                } else {
+                    self.set_off(zone, &name, deep)?;
                 }
-                self.hunt(&all, &name, deep)?;
-            } else {
-                self.set_off(zone.tag, &name, deep)?;
+                self.wait_for(zone)?;
+                if let Some((_, parent)) = links.peek() {
+                    self.went_off(child);
+                    self.event(format!("set off {name} for {}", named(parent)));
+                }
             }
-            let delay = if kind == "timed_trig" {
-                zone.number("value")
-            } else {
-                0.0
-            };
-            let steps = delay.clamp(0.0, DELAY_MAX) + 60.0;
-            self.game.one(format!("wait {steps:.0}"))?;
             return Ok(format!("set off {name}"));
+        }
+        if zone.waiting_enemy() && !self.game.old {
+            self.hunt(&[i], &name, deep)?;
+            return Ok(format!("killed {name}"));
         }
         if kind.starts_with("beast_") || zone.spec == "mover" {
             if zone.spec != "mover" {
@@ -1193,6 +1416,17 @@ impl<'a> Pilot<'a> {
         }
         self.touch(zone, deep)?;
         Ok(format!("went to {name}"))
+    }
+
+    fn wait_for(&mut self, zone: &Zone) -> Done<()> {
+        let delay = if zone.kind == "timed_trig" {
+            zone.number("value")
+        } else {
+            0.0
+        };
+        let steps = delay.clamp(0.0, DELAY_MAX) + 60.0;
+        self.game.one(format!("wait {steps:.0}"))?;
+        Ok(())
     }
 
     fn sight(&mut self, at: Vec3, near: f32) -> Done<Vec<usize>> {
@@ -1254,15 +1488,13 @@ impl<'a> Pilot<'a> {
     }
 
     fn left(&mut self, wanted: &[usize]) -> Done<Vec<Vec3>> {
+        let foes = self.game.foes()?;
+        recognise(self.map, self.skill, &mut self.born, &foes);
         let ids: Vec<u32> = wanted
             .iter()
             .filter_map(|i| self.born.get(i))
             .copied()
             .collect();
-        if ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let foes = self.game.foes()?;
         let left = foes.into_iter().filter(|f| ids.contains(&f.0));
         Ok(left.map(|f| f.1).collect())
     }
@@ -1321,13 +1553,13 @@ impl<'a> Pilot<'a> {
     fn leave_by(&mut self, i: usize, exit: &Zone) -> Done<()> {
         let name = named(exit);
         if exit.kind == "exitmap" {
-            self.set_off(exit.tag, &name, DEEP)?;
+            self.set_off(exit, &name, DEEP)?;
         } else if exit.spec == "zone" {
             let goals = self.routes.inside(i);
             self.reach(&goals, &name, DEEP)?;
         } else {
             if senders(self.map, exit.tag).next().is_some() {
-                self.set_off(exit.tag, &name, DEEP)?;
+                self.set_off(exit, &name, DEEP)?;
             }
             self.press(i, exit, DEEP)?;
             if !self.game.now.ended {
@@ -1561,7 +1793,8 @@ impl<'a> Pilot<'a> {
             ("use", at) => self.use_near(at)?,
             ("jump" | "kick" | "heal", _) => {
                 let before = self.game.now.health;
-                if !self.game.one(what.to_owned())? && self.game.old {
+                if !self.game.one(what.to_owned())? && self.game.old && self.game.now.how != "died"
+                {
                     return stuck(OLD.into());
                 }
                 if what == "heal" && self.game.now.health <= before {
@@ -1572,7 +1805,7 @@ impl<'a> Pilot<'a> {
                 }
             }
             ("weaken", _) => {
-                if !self.game.one(what.to_owned())? {
+                if !self.game.one(what.to_owned())? && self.game.now.how != "died" {
                     return stuck(OLD.into());
                 }
             }
@@ -1605,7 +1838,7 @@ impl<'a> Pilot<'a> {
             ("wait", _) => {
                 let until = step.get("for").and_then(Value::as_str).unwrap_or_default();
                 let long = seconds(if until.is_empty() { 1.0 } else { 20.0 });
-                if !self.game.one(format!("wait {long} {until}"))? {
+                if !self.game.one(format!("wait {long} {until}"))? && self.game.now.how != "died" {
                     return stuck(format!("waited, and it was never {until}"));
                 }
             }
@@ -1696,17 +1929,17 @@ impl<'a> Pilot<'a> {
         };
         let from = self.standing()?;
         let mut locks = Vec::new();
-        let mut hops = self.routes.path(from, &goals, &self.opened, &[]);
+        let mut hops = self.routes.path(from, &goals, &self.mind.opened, &[]);
         if hops.is_none() {
             let beside = self.routes.touching(at);
-            hops = self.routes.path(from, &beside, &self.opened, &[]);
+            hops = self.routes.path(from, &beside, &self.mind.opened, &[]);
         }
         if hops.is_none() {
             let all: BTreeSet<usize> = (0..self.routes.barriers.len()).collect();
             hops = self.routes.path(from, &goals, &all, &[]);
             locks = self
                 .routes
-                .barriers_on(hops.as_deref().unwrap_or_default(), &self.opened);
+                .barriers_on(hops.as_deref().unwrap_or_default(), &self.mind.opened);
         }
         let Some(mut hops) = hops else {
             let all: BTreeSet<usize> = (0..self.routes.barriers.len()).collect();
@@ -1726,7 +1959,7 @@ impl<'a> Pilot<'a> {
         }
         match self.follow(&hops)? {
             Ok(()) => {
-                self.opened.extend(locks);
+                self.mind.opened.extend(locks);
                 if !sunk.is_empty() && !self.game.one(format!("swim {}", spot(at)))? {
                     return stuck(format!("could not dive to {:?}", round(at)));
                 }
@@ -1829,6 +2062,194 @@ pub fn job(job: &Value, map: &Map) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    pub(super) fn loop_map(kind: &str) -> Result<Map, String> {
+        let plan = Plan::from_json(&json!({
+            "lightmap": 128,
+            "start": {"at": [0, 0, 0]},
+            "exit": {"kind": "tag", "tag": 1},
+            "actors": [{"kind": kind, "at": [100, 0, 0], "tag": 1, "sends": 1}],
+            "rooms": [{"name": "yard", "min": [-256, 0, -256], "max": [256, 256, 256]}]
+        }))?;
+        nxmap::read_files(&nxmap::map_files(&plan)?)
+    }
+
+    pub(super) fn chain_map(kind: &str, count: usize) -> Result<Map, String> {
+        let actors: Vec<_> = (1..=count)
+            .map(|i| {
+                json!({
+                    "kind": kind, "at": [32 * (i as i32 % 13) - 208, 0, 0],
+                    "tag": i, "sends": i + 1, "set": {"value": if kind == "timed_trig" { 30 } else { 1 }}
+                })
+            })
+            .collect();
+        let plan = Plan::from_json(&json!({
+            "draft": true, "lightmap": 128, "start": {"at": [0, 0, 160]},
+            "exit": {"kind": "tag", "tag": count + 1},
+            "actors": actors,
+            "triggers": [{"kind": "trig", "min": [-200, 0, -216], "max": [200, 192, -100], "sends": 1}],
+            "rooms": [{"name": "yard", "min": [-256, 0, -256], "max": [256, 256, 256]}]
+        }))?;
+        nxmap::read_files(&nxmap::map_files(&plan)?)
+    }
+
+    fn stand_in(map: &Map, mut order: Value) -> Result<(Value, Vec<String>), String> {
+        let folder = crate::files::bench(&crate::files::unused());
+        let orders = folder.0.join(ORDERS);
+        let answers = folder.0.join(ANSWERS);
+        let mut log = String::from("ready 73 5\n");
+        assert!(write_atomic(&answers, log.as_bytes()).is_ok());
+        let fields = order.as_object_mut().ok_or("missing order")?;
+        fields.insert("mods".into(), json!(folder.0));
+        fields.insert("route".into(), json!(73));
+        fields.insert("seconds".into(), json!(5));
+        std::thread::scope(|scope| {
+            let run = scope.spawn(|| job(&order, map));
+            let mut calls = Vec::new();
+            let mut dead = false;
+            while !run.is_finished() {
+                let Some(data) = read_plain(&orders, 65536) else {
+                    sleep(Duration::from_millis(2));
+                    continue;
+                };
+                assert!(std::fs::remove_file(&orders).is_ok());
+                for line in String::from_utf8_lossy(&data).lines() {
+                    calls.push(line.to_owned());
+                    if line.starts_with("keep") || line == "end" {
+                        continue;
+                    }
+                    dead |= line == "wait 180 still";
+                    let how = if dead { "died" } else { "done" };
+                    let hp = if dead { 0 } else { 100 };
+                    let ended = u8::from(line == "wait 90" && calls.len() > 2);
+                    log.push_str(&format!(
+                        "1 {how} 0 0 0 160 0 {hp} 0 0 0 {ended} 0 -1{}\n",
+                        " 0".repeat(27)
+                    ));
+                }
+                assert!(write_atomic(&answers, log.as_bytes()).is_ok());
+            }
+            Ok((run.join().map_err(|_| "pilot panicked")??, calls))
+        })
+    }
+
+    #[test]
+    fn the_walk_names_each_timer_in_order() -> Result<(), String> {
+        let map = chain_map("timed_trig", 2)?;
+        let (report, _) = stand_in(&map, json!({}))?;
+        let timers: Vec<_> = report
+            .get("did")
+            .and_then(Value::as_array)
+            .ok_or("missing events")?
+            .iter()
+            .filter_map(|event| event.get("did")?.as_str())
+            .filter(|did| did.starts_with("set off timed_trig"))
+            .collect();
+        assert_eq!(timers.len(), 2, "{timers:?}");
+        let first = timers.first().ok_or("missing first timer")?;
+        assert!(first.starts_with("set off timed_trig at [-176,"));
+        Ok(())
+    }
+
+    #[test]
+    fn the_walk_follows_twelve_counters_to_the_trigger() -> Result<(), String> {
+        let map = chain_map("trigcounter", 12)?;
+        let (report, _) = stand_in(&map, json!({}))?;
+        assert!(
+            report
+                .get("result")
+                .and_then(Value::as_str)
+                .is_some_and(|s| s.starts_with("reached the exit")),
+            "{report}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_counter_that_waits_for_itself_stops_the_walk() -> Result<(), String> {
+        let map = loop_map("trigcounter")?;
+        let folder = crate::files::bench("counter");
+        let game = Game::new(&folder.0, 1, Duration::ZERO, Arc::default());
+        let mut pilot = Pilot::new(&map, game, 2);
+        assert!(matches!(pilot.leave(), Err(Trouble::Stuck(why)) if why.contains("counter")));
+        Ok(())
+    }
+
+    #[test]
+    fn death_while_settling_stops_put_and_from() -> Result<(), String> {
+        let map = loop_map("trigcounter")?;
+        let (report, calls) = stand_in(
+            &map,
+            json!({"steps": [{"do":"put","at":[80,0,0]}, {"do":"jump"}]}),
+        )?;
+        let failed = report.pointer("/steps/0/failed").and_then(Value::as_str);
+        assert_eq!(failed, Some("the player died"), "{calls:?}");
+        assert!(!calls.iter().any(|c| c == "jump"));
+        let (report, calls) = stand_in(&map, json!({"from":[80,0,0], "steps":[{"do":"jump"}]}))?;
+        let why = report.get("problem").and_then(Value::as_str);
+        assert_eq!(why, Some("No step was done: the player died"));
+        assert!(!calls.iter().any(|c| c == "jump"));
+        Ok(())
+    }
+
+    #[test]
+    fn death_is_the_reason_a_step_failed() {
+        let folder = crate::files::bench("died");
+        let reply = format!("1 died{}\n", " 0".repeat(39));
+        assert!(std::fs::write(folder.0.join(ANSWERS), reply).is_ok());
+        let map = Map::default();
+        let reasons = ["wait", "weaken", "jump", "kick"].map(|what| {
+            let mut game = Game::new(&folder.0, 1, Duration::ZERO, Arc::default());
+            game.old = matches!(what, "jump" | "kick");
+            let mut pilot = Pilot::new(&map, game, 2);
+            match pilot.step(what, &json!({})) {
+                Err(Trouble::Stuck(why)) => why,
+                _ => String::new(),
+            }
+        });
+        assert_eq!(reasons, ["the player died"; 4]);
+    }
+
+    #[test]
+    fn a_refused_put_does_not_wait_at_the_old_place() -> Result<(), String> {
+        let folder = crate::files::bench("put");
+        let reply = format!("1 bad{}\n", " 0".repeat(39));
+        assert!(std::fs::write(folder.0.join(ANSWERS), reply).is_ok());
+        let map = loop_map("trigcounter")?;
+        let mut game = Game::new(&folder.0, 1, Duration::ZERO, Arc::default());
+        game.version = 5;
+        let mut pilot = Pilot::new(&map, game, 2);
+        let result = pilot.step("put", &json!({"at": [80, 0, 0]}));
+        let orders = std::fs::read_to_string(folder.0.join(ORDERS)).unwrap_or_default();
+        assert_eq!(orders, "put 80 0 0\n");
+        assert!(matches!(result, Err(Trouble::Stuck(why)) if why.contains("[80, 0, 0]")));
+        Ok(())
+    }
+
+    #[test]
+    fn a_late_arrival_keeps_its_own_number() {
+        let mut map = Map::default();
+        let brute = |x| Zone {
+            spec: "actor".into(),
+            kind: "beast_brute".into(),
+            at: [x, 4.0, 0.0],
+            skill: 255,
+            ..Zone::default()
+        };
+        let mut later = brute(480.0);
+        later.tag = 81;
+        later.skill |= 4096;
+        map.zones = vec![brute(0.0), later];
+        let mut born = BTreeMap::new();
+        recognise(&map, 2, &mut born, &[(7, [0.0; 3])]);
+        recognise(
+            &map,
+            2,
+            &mut born,
+            &[(7, [480.0, 0.0, 0.0]), (11, [512.0, 0.0, 0.0])],
+        );
+        assert_eq!(born, BTreeMap::from([(0, 7), (1, 11)]));
+    }
 
     #[test]
     fn the_player_fetches_no_rounds_for_a_gun_he_lacks() {

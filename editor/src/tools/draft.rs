@@ -31,7 +31,15 @@ pub fn takes(id: Do, desk: &mut Desk) -> bool {
     match id {
         Do::Undo | Do::Delete => drop(desk),
         Do::Redo | Do::Paste | Do::SameKind | Do::Group | Do::Ungroup => return true,
-        Do::Copy | Do::Cut | Do::Hide | Do::HideRest | Do::Save | Do::SaveCopy | Do::MakeZip => {
+        Do::Copy
+        | Do::Cut
+        | Do::Hide
+        | Do::HideRest
+        | Do::Freeze
+        | Do::FreezeKind
+        | Do::Save
+        | Do::SaveCopy
+        | Do::MakeZip => {
             keep(desk);
             return false;
         }

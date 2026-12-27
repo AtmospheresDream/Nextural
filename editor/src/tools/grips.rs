@@ -551,6 +551,19 @@ impl Grips {
             };
             for (i, (grip, at, _)) in spots.iter().enumerate() {
                 match grip {
+                    Grip::Turn if desk.strip.turning => {
+                        let [x, y] = *at;
+                        let spot = area(x - 6.0, y - 6.0, 12.0, 12.0);
+                        ui.tags.push(spot);
+                        let ink = if hot == Some(i) { rgb(0xffffff) } else { tint };
+                        for (r, colour) in [(6.0, rgb(0)), (5.0, ink), (2.5, rgb(0))] {
+                            let points = std::array::from_fn::<_, 16, _>(|i| {
+                                let (s, c) = (i as f32 * std::f32::consts::TAU / 16.0).sin_cos();
+                                [x + c * r, y + s * r]
+                            });
+                            ui.paint.shape(&points, colour);
+                        }
+                    }
                     Grip::Point(_) => dot(ui, *at, hot == Some(i)),
                     _ => ui.grip(*at, hot == Some(i)),
                 }
@@ -599,7 +612,10 @@ impl Grips {
     }
 
     fn arrows(view: &Space, desk: &Desk) -> Option<([f64; 3], f64)> {
-        let shown = desk.arrows && works(desk.tool) && desk.doc.chosen_sides().is_empty();
+        let shown = !(desk.tool == Tool::Select && desk.strip.turning)
+            && desk.arrows
+            && works(desk.tool)
+            && desk.doc.chosen_sides().is_empty();
         let target = target(desk).filter(|_| shown)?;
         let mid = size::middle(target.limits);
         let ahead = view.eye.ahead();
@@ -665,7 +681,9 @@ impl Grips {
                 return true;
             }
             if keys::shift(ui.mods) {
-                let hit = pick::space(&desk.live.shape, &desk.shown, view.eye.at, ray);
+                let hit = pick::space_if(&desk.live.shape, &desk.shown, view.eye.at, ray, |p| {
+                    desk.can_pick(p)
+                });
                 let hit = hit.and_then(|h| Some((desk.now(h.place)?, h.side?, h.at)));
                 let grip = hit.and_then(|(place, side, at)| {
                     let (mut grip, _) = wall_grip(desk, &place, &side)?;
@@ -1059,7 +1077,7 @@ impl Pull {
         let Some(now) = now else {
             return String::new();
         };
-        joins_with(&self.rooms(desk), now.limits)
+        joins_with(&self.rooms(desk), self.old, now.limits)
     }
 
     fn go(&mut self, by: [f64; 3], mouse: [f64; 3], desk: &mut Desk) {
@@ -1188,7 +1206,10 @@ impl Pull {
         } else {
             select::anchor(desk)
         };
-        let base = self.old.0;
+        let base = match &self.start {
+            Some(("pillars", row)) => size::point(row, "at").unwrap_or(self.old.0),
+            _ => self.old.0,
+        };
         let by = [0, 1, 2].map(|i| {
             if by[i].abs() < 1e-9 {
                 0.0
@@ -1236,8 +1257,9 @@ impl Pull {
             settle(self.old, desk)
         };
         let lock = desk.lock;
+        let places = desk.doc.with_inside(&self.places, &[]);
         self.change(desk, |plan, all| {
-            let all = &rows::with_inside(plan, all, &[]);
+            let all = if self.start.is_some() { all } else { &places };
             turn::turn(plan, all, [about[0], about[2]], How::Turn(by));
             if slip != [0.0; 3] {
                 rows::shift_all(plan, all, slip, lock);
@@ -1403,18 +1425,21 @@ fn other_rooms(desk: &Desk, own: &[Place]) -> Vec<near::Room> {
     rooms
 }
 
-fn joins_with(rooms: &[near::Room], own: Limits) -> String {
-    match near::joined(rooms, own).as_slice() {
+fn joins_with(rooms: &[near::Room], old: Limits, own: Limits) -> String {
+    let before = near::joined(rooms, old);
+    let mut now = near::joined(rooms, own);
+    now.retain(|name| !before.contains(name));
+    match now.as_slice() {
         [] => String::new(),
         [one] => format!(", touches {one}, becomes one room"),
         all => format!(", touches {}, becomes one room", all.join(" and ")),
     }
 }
 
-pub fn joins(desk: &Desk) -> String {
+pub fn joins(desk: &Desk, old: Limits) -> String {
     match desk.doc.chosen() {
         [one] if one.list == "rooms" => target(desk).map_or(String::new(), |t| {
-            joins_with(&other_rooms(desk, &[*one]), t.limits)
+            joins_with(&other_rooms(desk, &[*one]), old, t.limits)
         }),
         _ => String::new(),
     }
@@ -1520,6 +1545,20 @@ fn fit_way(plan: &mut Value, place: &Place, (min, max): Limits) {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_new_join_is_announced() {
+        let room = near::Room {
+            place: Place::row("rooms", 1),
+            name: "cage".into(),
+            limits: ([0.; 3], [256.; 3]),
+        };
+        let old = ([-256., 0., 0.], [0., 256., 256.]);
+        let now = ([-512., 0., 0.], old.1);
+        assert!(joins_with(std::slice::from_ref(&room), old, now).is_empty());
+        let apart = (old.0, [-128., 256., 256.]);
+        assert!(joins_with(&[room], apart, now).contains("touches cage"));
+    }
 
     #[test]
     fn a_ray_beside_a_line_tells_how_far_along_it_is() {

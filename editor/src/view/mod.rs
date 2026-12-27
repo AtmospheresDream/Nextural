@@ -96,6 +96,9 @@ pub fn fit(desk: &mut Desk, (min, max): Limits, close: bool) {
         }
         .clamp(0.002, 32.0);
     }
+    if let Some(kind) = desk.flat.zoom_kind {
+        desk.status.zoom = format!("Zoom {:.2}", desk.flat.places[kind as usize].zoom);
+    }
 }
 
 fn way_out(from: [f64; 3], way: [f64; 3], (min, max): Limits) -> f64 {
@@ -171,13 +174,29 @@ fn look_from(
     desk.space.at = [0, 1, 2].map(|i| from[i] + back[i] * far);
 }
 
+pub fn shown(desk: &Desk) -> crate::desk::Shown {
+    let mut shown = desk.shown;
+    shown.triggers |= desk.tool == crate::desk::Tool::Connect
+        || matches!(desk.aims(), Some(crate::desk::Want::Thing))
+        || desk.tool == crate::desk::Tool::Thing
+            && crate::tools::thing::kind(desk).list == "triggers"
+        || desk.doc.chosen().iter().any(|p| {
+            desk.doc
+                .row(p)
+                .is_some_and(|row| crate::plan::class(p, row) == Class::Trigger)
+        });
+    shown
+}
+
 pub fn go(desk: &mut Desk, places: &[Place]) -> bool {
     let shape = desk.live.shape.clone();
     let Some(limits) = limits(&shape, places) else {
         return false;
     };
     for body in places.iter().filter_map(|p| shape.body(p)) {
-        desk.shown.uncover(body.class);
+        if body.class != Class::Trigger {
+            desk.shown.uncover(body.class);
+        }
     }
     fit(desk, limits, true);
     let inside = places.iter().all(|p| p.list == "rooms");
@@ -225,6 +244,16 @@ mod tests {
             ..Shape::default()
         });
         desk
+    }
+
+    #[test]
+    fn the_camera_stops_before_an_enemy() {
+        let desk = desk();
+        let shape = &desk.live.shape;
+        let body = shape.body(&Place::row("actors", 1)).unwrap();
+        let from = [0.0, body.middle()[1], body.middle()[2]];
+        assert!(pick::free(shape, &[], from, [1.0, 0.0, 0.0]) <= body.min[0]);
+        assert_eq!(pick::free(shape, &[], body.middle(), [1., 0., 0.]), 0.);
     }
 
     #[test]

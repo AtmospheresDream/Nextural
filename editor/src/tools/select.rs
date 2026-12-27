@@ -67,6 +67,13 @@ pub fn choose(desk: &mut Desk, place: Place, more: bool) {
 pub fn words(desk: &Desk, what: &str) -> String {
     match desk.doc.chosen() {
         [one] => format!("{what} {}", desk.title(one)),
+        [room, rest @ ..] if room.list == "rooms" && rest.len() > 1 => {
+            format!(
+                "{what} {} and {} other things",
+                desk.title(room),
+                rest.len()
+            )
+        }
         all => format!("{what} {} things", all.len()),
     }
 }
@@ -74,7 +81,14 @@ pub fn words(desk: &Desk, what: &str) -> String {
 pub fn anchor(desk: &Desk) -> [f64; 3] {
     let shape = &desk.live.shape;
     let chosen = desk.doc.chosen();
-    let corner = |p: &Place| Some(size::limits(p.list, desk.doc.row(p)?)?.0);
+    let corner = |p: &Place| {
+        let row = desk.doc.row(p)?;
+        if p.list == "pillars" {
+            size::point(row, "at")
+        } else {
+            Some(size::limits(p.list, row)?.0)
+        }
+    };
     let rooms = chosen.iter().rev().filter(|p| p.list == "rooms");
     if let Some(at) = rooms.chain(chosen.iter().rev()).find_map(corner) {
         return at;
@@ -129,12 +143,12 @@ pub fn hits(ui: &Ui, view: &Flat, desk: &Desk) -> Vec<Hit> {
     let at = view.to_map(ui.mouse);
     let reach = REACH / view.place.zoom;
     let shape = &desk.live.shape;
-    let mut hits = pick::flat(shape, &desk.shown, view.kind, at, reach);
+    let mut hits = pick::flat(shape, &crate::view::shown(desk), view.kind, at, reach);
     let around = desk.wire.as_ref().and_then(|w| w.around);
     let near = |b: &crate::live::Body| crate::view::is_near(around, view.kind, b);
     hits.sort_by_key(|h| !shape.body(&h.place).is_none_or(near));
     let now = |h: Hit| {
-        let place = desk.now(h.place)?;
+        let place = desk.now(h.place).filter(|p| desk.doc.pickable(*p))?;
         Some(Hit { place, ..h })
     };
     hits.into_iter().filter_map(now).collect()
@@ -152,7 +166,7 @@ pub fn click_space(ui: &Ui, view: &Space, desk: &mut Desk) {
     let hit = desk.strikes(view.eye.at, ray);
     let hit = hit.and_then(|h| Some((desk.now(h.place)?, h.side)));
     match hit {
-        Some((place, Some(side))) if desk.strip.one_wall && desk.tool == Tool::Select => {
+        Some((place, Some(side))) if desk.strip.select_wall && desk.tool == Tool::Select => {
             let mut sides = if more {
                 desk.doc.chosen_sides().to_vec()
             } else {
@@ -209,7 +223,7 @@ impl Select {
     }
 
     fn begins(from: [f64; 3], kind: Kind, copy: bool, desk: &mut Desk) -> Option<Drag> {
-        let copies = copy.then(|| rows::copies(desk.doc.kept(), desk.doc.chosen()));
+        let copies = copy.then(|| desk.doc.copy_selection());
         if copies.as_ref().is_some_and(Vec::is_empty) {
             desk.say("There can be only one of it.");
             return None;
@@ -268,8 +282,9 @@ impl Moves {
                 lift.0 = at.and_then(|i| places.get(i)).copied().unwrap_or(lift.0);
             }
             let lock = desk.lock;
+            let sent = desk.script.code.sent();
             desk.doc.sketch(&places, |plan| {
-                rows::put(plan, rows.clone(), by, lock);
+                rows::put(plan, rows.clone(), by, lock, rows::Paste::Copy(sent));
                 stands::put(plan, &lifts);
             });
             desk.say(&format!("Copy: {}{more}", says(by)));
@@ -280,7 +295,7 @@ impl Moves {
                 desk.say(&why);
                 return;
             }
-            let joins = grips::joins(desk);
+            let joins = grips::joins(desk, self.old);
             desk.say(&format!("{}{more}{joins}{}", says(by), along(desk)));
         }
     }
@@ -294,7 +309,7 @@ impl Moves {
             let words = words(desk, "Copy");
             let places = copy_places(desk.doc.kept(), &rows);
             desk.doc.keep(&words);
-            desk.doc.choose(&places);
+            desk.doc.choose_pasted(&places);
         } else {
             let words = words(desk, "Move");
             desk.doc.keep(&words);
@@ -397,7 +412,7 @@ impl Hand for Select {
         if touch.held != Some(Button::Left) {
             if touch.over && self.drag.is_none() {
                 let hits = hits(ui, view, desk);
-                if hits.iter().any(|h| desk.doc.is_chosen(&h.place)) {
+                if !desk.strip.turning && hits.iter().any(|h| desk.doc.is_chosen(&h.place)) {
                     ui.cursor = Shape::Move;
                 }
             }
@@ -406,6 +421,11 @@ impl Hand for Select {
         let far = (0..2).any(|i| (ui.mouse[i] - touch.from[i]).abs() > STARTS);
         if far && let Some(Drag::Waits { moves, .. }) = &self.drag {
             let from = view.to_map(touch.from);
+            if *moves && desk.strip.turning {
+                self.drag = None;
+                desk.say("Drag a round handle in Top to turn.");
+                return;
+            }
             self.drag = if *moves && !desk.doc.chosen().is_empty() {
                 Select::begins(from, view.kind, keys::shift(ui.mods), desk)
             } else {
@@ -429,7 +449,8 @@ impl Hand for Select {
             Some(Drag::Move(moves)) => moves.end(desk),
             Some(Drag::Frame { from, kind }) => {
                 let to = view.to_map(ui.mouse);
-                let found = pick::frame(&desk.live.shape, &desk.shown, kind, from, to);
+                let found =
+                    pick::frame(&desk.live.shape, &crate::view::shown(desk), kind, from, to);
                 let found: Vec<Place> = found.into_iter().filter_map(|p| desk.now(p)).collect();
                 if !keys::ctrl(ui.mods) {
                     desk.doc.choose(&found);
@@ -468,7 +489,7 @@ impl Hand for Select {
             let hit = hit.and_then(|h| Some((desk.now(h.place)?, h.at)));
             let room = |p: &Place| p.list == "rooms" || rows::is_way(p);
             self.drag = hit
-                .filter(|h| !room(&h.0) && !keys::ctrl(ui.mods))
+                .filter(|h| !desk.strip.turning && !room(&h.0) && !keys::ctrl(ui.mods))
                 .map(|(place, at)| Drag::Struck { place, at });
         }
         let far = (0..2).any(|i| (ui.mouse[i] - touch.from[i]).abs() > STARTS);

@@ -4,6 +4,7 @@
 #include "Luau/Error.h"
 #include "Luau/FileResolver.h"
 #include "Luau/Frontend.h"
+#include "Luau/Lexer.h"
 #include "Luau/ToString.h"
 
 #include <cstdlib>
@@ -177,6 +178,23 @@ const char* kind_of(const AutocompleteEntry& entry)
     }
 }
 
+}
+
+extern "C" size_t quarry_luau_decode(char* bytes, size_t size)
+{
+    try
+    {
+        std::string word(bytes, size);
+        if (Lexer::fixupQuotedString(word) && word.size() <= size)
+        {
+            std::memcpy(bytes, word.data(), word.size());
+            return word.size();
+        }
+    }
+    catch (...)
+    {
+    }
+    return size + 1;
 }
 
 extern "C" Host* quarry_luau_new(const char* words, size_t size)

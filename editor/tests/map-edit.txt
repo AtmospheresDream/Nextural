@@ -3,11 +3,16 @@ open rooms
 until Opened rooms
 see Two Rooms - Two Rooms - Quarry
 see vault
+see Shotgun
 see Hollow 2
 picture map.png
 
 click 1251,232
 see When it dies
+click 1251,232 right
+see Hide the selected
+see Go to the selected
+key Esc
 drag 1251,232 by:49,28
 see across +448, deep +240
 see Two Rooms* - Two Rooms
@@ -24,7 +29,9 @@ miss Two Rooms*
 click 1240,500
 see landing
 do edit.copy
+see 7 copied
 do edit.paste
+see 7 things
 see landing 2
 picture pasted.png
 do edit.delete
@@ -79,7 +86,7 @@ see Nothing is wrong with this map.
 click 1240,480
 see landing
 do edit.delete
-see Delete landing, and 1 that need it
+see Delete landing, and 1 that needs it
 until , checked
 see Go there
 click @checks.go

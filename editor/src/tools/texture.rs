@@ -176,6 +176,58 @@ fn sheets(desk: &Desk, few: &Few) -> Vec<(Place, String, Sheet)> {
     sides_of(desk, few).into_iter().filter_map(whole).collect()
 }
 
+pub struct Facing {
+    sides: Vec<(Place, String, Vec<Sheet>)>,
+    pub direction: Option<P>,
+}
+
+impl Facing {
+    pub fn new(desk: &Desk) -> Option<Self> {
+        let few = Few::new(desk.doc.kept(), &chosen(desk));
+        let sides: Vec<_> = sides_of(desk, &few)
+            .into_iter()
+            .filter_map(|(p, name)| {
+                let sheets = few.sheets(&p, &name);
+                (!sheets.is_empty()).then_some((p, name, sheets))
+            })
+            .collect();
+        let direction = desk
+            .doc
+            .chosen_sides()
+            .last()
+            .and_then(|(p, name)| few.sheets(p, name).first().map(|s| s.normal));
+        (!sides.is_empty()).then_some(Self { sides, direction })
+    }
+
+    fn matching(&self) -> impl Iterator<Item = &(Place, String, Vec<Sheet>)> {
+        self.sides.iter().filter(|(_, _, sheets)| {
+            self.direction
+                .is_some_and(|n| sheets.iter().all(|s| dot(n, s.normal) >= 0.95))
+        })
+    }
+
+    pub fn count(&self) -> usize {
+        self.matching().count()
+    }
+
+    pub fn outlines(&self, mut line: impl FnMut(P, P)) {
+        for (_, _, sheets) in self.matching() {
+            for sheet in sheets {
+                let ring = &sheet.ring;
+                for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+                    line(*a, *b);
+                }
+            }
+        }
+    }
+
+    pub fn put(&self, plan: &mut Value, texture: &str) {
+        for (place, side, sheets) in self.matching() {
+            faces::put(plan, place, (side, faces::part(sheets[0].normal)), texture);
+        }
+    }
+}
+
 fn laid(
     few: &Few,
     all: &[(Place, String, Sheet)],
@@ -279,7 +331,7 @@ pub fn choose_with(desk: &mut Desk, texture: &str) {
     });
 }
 
-fn hit(desk: &Desk, from: P, ray: P) -> Option<Struck> {
+pub(super) fn hit(desk: &Desk, from: P, ray: P) -> Option<Struck> {
     let bare = Shown {
         doors: false,
         enemies: false,
@@ -288,7 +340,7 @@ fn hit(desk: &Desk, from: P, ray: P) -> Option<Struck> {
         lights: false,
         ..desk.shown
     };
-    let mut hit = pick::space(&desk.live.shape, &bare, from, ray)?;
+    let mut hit = pick::space_if(&desk.live.shape, &bare, from, ray, |p| desk.can_pick(p))?;
     hit.place = desk.now(hit.place)?;
     Some(hit)
 }
@@ -431,7 +483,7 @@ impl Texture {
     fn edits(&mut self, desk: &mut Desk) {
         let now = (desk.strip.shift, desk.strip.size, desk.strip.turn);
         let old = self.values;
-        if now != old {
+        if now != old || desk.strip.size_set != [false; 2] {
             self.values = now;
             if now.0 != old.0 {
                 let few = Few::new(desk.doc.kept(), &chosen(desk));
@@ -456,10 +508,11 @@ impl Texture {
                     }
                 });
             }
-            if now.1 != old.1 {
+            if now.1 != old.1 || desk.strip.size_set != [false; 2] {
+                let set = std::mem::take(&mut desk.strip.size_set);
                 lays(desk, "Size of the texture", |sheet| {
                     let size = [0, 1].map(|i| {
-                        if now.1[i] == old.1[i] {
+                        if !set[i] && now.1[i] == old.1[i] {
                             sheet.lie.size[i]
                         } else {
                             now.1[i].max(1.0)
@@ -512,12 +565,22 @@ impl Texture {
             let entry = faces::entry(&plan, place, side);
             let of = |key: &str| entry.and_then(|e| e.get(key));
             let two = |v: f64| (v * 100.0).round() / 100.0;
+            desk.strip.mixed_size = [false; 2];
+            for (place, side) in &sides {
+                if let Some(other) = few.sheets(place, side).first() {
+                    for i in 0..2 {
+                        desk.strip.mixed_size[i] |=
+                            two(other.lie.size[i]) != two(sheet.lie.size[i]);
+                    }
+                }
+            }
             self.values = (
                 rows::numbers::<2>(of("shift")).unwrap_or_default(),
                 sheet.lie.size.map(two),
                 of("turn").and_then(Value::as_f64).unwrap_or(0.0),
             );
         } else {
+            desk.strip.mixed_size = [false; 2];
             self.values = ([0.0; 2], [512.0; 2], 0.0);
         }
         (desk.strip.shift, desk.strip.size, desk.strip.turn) = self.values;
@@ -600,12 +663,13 @@ impl Texture {
         }
     }
 
-    fn flat_hit(&self, ui: &Ui, view: &Flat, desk: &Desk) -> Option<(Place, Option<String>)> {
+    pub(super) fn flat_hit(ui: &Ui, view: &Flat, desk: &Desk) -> Option<(Place, Option<String>)> {
         let at = view.to_map(ui.mouse);
         let reach = select::REACH / view.place.zoom;
         let shape = &desk.live.shape;
         let hits = pick::flat(shape, &desk.shown, view.kind, at, reach);
-        let sided = |p: &Place| shape.geometry.flanks.iter().any(|f| f.place == *p);
+        let sided =
+            |p: &Place| desk.can_pick(*p) && shape.geometry.flanks.iter().any(|f| f.place == *p);
         let place = hits.iter().map(|h| h.place).find(sided)?;
         let (a, b, _) = view.kind.axes();
         let deep = 3 - a - b;
@@ -719,7 +783,7 @@ impl Hand for Texture {
         if touch.press != Some(Button::Left) {
             return;
         }
-        match self.flat_hit(ui, view, desk) {
+        match Self::flat_hit(ui, view, desk) {
             Some((place, side)) => {
                 let side = side.as_deref();
                 choose(desk, place, side, keys::ctrl(ui.mods));
@@ -765,5 +829,51 @@ impl Hand for Texture {
             desk.doc.drop_sketch();
         }
         self.fresh = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_matching_editable_faces_get_the_new_texture() {
+        let mut plan = json!({
+            "rooms":[
+                {"name":"hall","min":[0,0,0],"max":[512,512,512]},
+                {"name":"annex","min":[640,0,0],"max":[1152,512,512]}
+            ],
+            "blocks":[{"min":[32,0,32],"max":[96,96,96]}]
+        });
+        let all = rows::places(&plan);
+        let few = Few::new(&plan, &all);
+        let mut sides = vec![];
+        for p in &all {
+            for name in few.names(p) {
+                let sheets = few.sheets(p, &name);
+                assert!(!sheets.is_empty());
+                sides.push((*p, name, sheets));
+            }
+        }
+        let mut paint = Facing {
+            sides,
+            direction: Some([0.96, 0.28, 0.0]),
+        };
+        assert_eq!(paint.count(), 3);
+        paint.direction = Some([0.94, 0.341174, 0.0]);
+        assert_eq!(paint.count(), 0);
+        paint.direction = Some([1.0, 0.0, 0.0]);
+        paint.put(&mut plan, "tile124");
+        for (p, name, sheets) in paint.sides {
+            let entry = faces::entry(&plan, &p, &name);
+            if sheets[0].normal[0] > 0.95 {
+                assert_eq!(
+                    entry.and_then(|e| e.get("texture")),
+                    Some(&json!("tile124"))
+                );
+            } else {
+                assert!(entry.is_none());
+            }
+        }
     }
 }

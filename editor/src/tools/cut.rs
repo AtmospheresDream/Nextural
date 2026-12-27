@@ -128,7 +128,7 @@ impl Cut {
             .collect();
         let old: Vec<Place> = done.iter().map(|d| d.0).collect();
         let made = desk.doc.change(words, |plan| {
-            rows::remove(plan, &old);
+            rows::remove_with(plan, &old, desk.script.code.sent());
             let put = |(list, row): Piece| rows::add(plan, list, row);
             new.into_iter().filter_map(put).collect::<Vec<Place>>()
         });

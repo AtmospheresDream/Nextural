@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::Mutex;
 
 const DIRECTORY_MAX: u64 = 64 << 20;
 const MEMBER_MAX: u64 = 256 << 20;
@@ -17,7 +18,7 @@ struct Member {
 }
 
 pub struct Archive {
-    file: File,
+    file: Mutex<File>,
     members: BTreeMap<String, Member>,
 }
 
@@ -42,7 +43,10 @@ impl Archive {
     pub fn open(path: &Path) -> Result<Self, String> {
         let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
         Self::directory(&file)
-            .map(|members| Self { file, members })
+            .map(|members| Self {
+                file: Mutex::new(file),
+                members,
+            })
             .ok_or_else(|| format!("{}: not a readable archive", path.display()))
     }
 
@@ -107,12 +111,14 @@ impl Archive {
         if member.size > MEMBER_MAX || member.packed > MEMBER_MAX {
             return None;
         }
-        let head = at(&self.file, member.header, 30)?;
+        let file = self.file.lock().ok()?;
+        let head = at(&file, member.header, 30)?;
         if !head.starts_with(b"PK\x03\x04") {
             return None;
         }
         let skip = 30 + number(&head, 26, 2)? + number(&head, 28, 2)?;
-        let packed = at(&self.file, member.header.checked_add(skip)?, member.packed)?;
+        let packed = at(&file, member.header.checked_add(skip)?, member.packed)?;
+        drop(file);
         let data = match member.method {
             0 => packed,
             8 => crate::deflate::inflate(&packed, member.size as usize)?,

@@ -1,3 +1,4 @@
+use crate::calls::Calls;
 use crate::check::{Report, Spot, Weight, label, pickup};
 use crate::field::placed_box;
 use crate::map::{Map, Vec3, Zone};
@@ -46,21 +47,46 @@ pub fn need(zone: &Zone) -> Option<Need> {
 #[derive(Default)]
 struct State {
     keys: [bool; 3],
-    sent: BTreeSet<i64>,
-    fired: BTreeSet<usize>,
+    calls: Calls,
+    mask: i64,
     shut: BTreeSet<usize>,
     power_cut: bool,
     pressed: BTreeSet<String>,
     done: bool,
 }
 
-fn toggles(zone: &Zone) -> bool {
-    zone.kind.starts_with("switch_") && !matches!(zone.number("exarg") as i64, 2 | 3)
+fn difficulties(map: &Map) -> Vec<i64> {
+    let mut masks = vec![191];
+    for z in map.zones.iter().filter(|z| z.thing()) {
+        for i in 0..masks.len() {
+            let here = masks[i] & z.skill;
+            if here != 0 && here != masks[i] {
+                masks[i] &= !here;
+                masks.push(here);
+            }
+        }
+    }
+    masks
 }
 
-fn in_range(walk: &Walk, at: Vec3) -> bool {
+pub fn linked_switch(zone: &Zone, field: &str) -> bool {
+    !field.is_empty() && zone.kind.starts_with("switch_") && zone.link == field
+}
+
+pub fn has_switch(map: &Map, zone: &Zone) -> bool {
+    zone.kind == "energydoor" && map.zones.iter().any(|z| linked_switch(z, &zone.name))
+}
+
+fn beside_mover(map: &Map, walk: &Walk, zone: &Zone) -> bool {
+    walk.near_mover(map, zone)
+        .is_some_and(|near| near.into_iter().any(|i| walk.nodes[i].cost.is_finite()))
+}
+
+pub(crate) fn generator_cost(walk: &Walk, at: Vec3) -> f32 {
     let near = walk.near(at.map(|v| v - RANGE), at.map(|v| v + RANGE));
-    near.into_iter().any(|i| walk.nodes[i].cost.is_finite())
+    near.into_iter()
+        .map(|i| walk.nodes[i].cost)
+        .fold(f32::INFINITY, f32::min)
 }
 
 impl State {
@@ -71,14 +97,57 @@ impl State {
         leap: f32,
         given: &BTreeSet<usize>,
     ) -> Self {
-        let mut state = Self::default();
+        Self::each(map, walk, start, leap, given, |_, _| {})
+    }
+
+    fn each(
+        map: &Map,
+        walk: &mut Walk,
+        start: usize,
+        leap: f32,
+        given: &BTreeSet<usize>,
+        mut visit: impl FnMut(&Walk, &State),
+    ) -> Self {
+        let mut best: Option<Self> = None;
+        let mut restore = false;
+        for mask in difficulties(map) {
+            let state = Self::on(map, walk, start, leap, given, mask);
+            visit(walk, &state);
+            let score = |s: &State| (s.done, std::cmp::Reverse(s.shut.len()), s.calls.fired.len());
+            restore = best.as_ref().is_some_and(|b| score(b) > score(&state));
+            if !restore {
+                best = Some(state);
+            }
+        }
+        let best = best.unwrap_or_default();
+        if restore {
+            walk.explore(map, start, &best.rule(map, leap));
+        }
+        best
+    }
+
+    fn on(
+        map: &Map,
+        walk: &mut Walk,
+        start: usize,
+        leap: f32,
+        given: &BTreeSet<usize>,
+        mask: i64,
+    ) -> Self {
+        let mut state = Self {
+            mask,
+            ..Self::default()
+        };
         let mut before = None;
         loop {
             state.shut = {
                 let closed = |zone: &Zone| match need(zone) {
                     None => false,
                     Some(Need::Key(color)) => !state.keys[color],
-                    Some(Need::Tag(tag)) => !state.sent.contains(&tag),
+                    Some(Need::Tag(_)) => {
+                        !(state.calls.received(zone).is_finite()
+                            || zone.kind == "energydoor" && state.pressed.contains(&zone.name))
+                    }
                     Some(Need::Never) => true,
                     Some(Need::Power) => !state.power_cut && !state.pressed.contains(&zone.name),
                 };
@@ -101,90 +170,79 @@ impl State {
     }
 
     fn rule(&self, map: &Map, leap: f32) -> Rule {
-        let calls = |tag: i64| {
-            let mut by = self.fired.iter().map(|&i| &map.zones[i]);
-            tag != 0 && by.any(|z| z.sends == tag && toggles(z))
-        };
         let zones = map.zones.iter().enumerate();
-        let called = zones.filter(|(_, z)| z.kind == "vator" && calls(z.tag));
+        let called = zones.filter(|(_, z)| z.kind == "vator" && self.calls.received(z).is_finite());
+        let frames: BTreeSet<_> = self.shut.iter().map(|&i| &map.zones[i].name).collect();
+        let mut shut = self.shut.clone();
+        for (i, zone) in map.zones.iter().enumerate() {
+            if zone.is("mover", "maskmover") && !zone.link.is_empty() && frames.contains(&zone.link)
+            {
+                shut.insert(i);
+            }
+        }
         Rule {
             leap,
-            shut: self.shut.clone(),
+            shut,
             called: Some(called.map(|(i, _)| i).collect()),
         }
     }
 
     fn gather(&mut self, map: &Map, walk: &Walk) {
-        for zone in map.zones.iter().filter(|z| z.thing()) {
+        for zone in map
+            .zones
+            .iter()
+            .filter(|z| z.thing() && z.present(self.mask))
+        {
             if let Some(color) = KEYS.iter().position(|k| k.1 == zone.kind) {
                 self.keys[color] |= walk.reaches(zone.at);
             }
-            self.power_cut |= zone.kind == "xgen" && in_range(walk, zone.at);
+            self.power_cut |= zone.kind == "xgen" && generator_cost(walk, zone.at).is_finite();
         }
-        loop {
-            let known = self.fired.len();
-            for (i, zone) in map.zones.iter().enumerate() {
-                if zone.sends != 0 && !self.fired.contains(&i) && self.fires(map, walk, zone) {
-                    self.fired.insert(i);
-                    self.sent.insert(zone.sends);
-                }
-            }
-            if self.fired.len() == known {
-                break;
-            }
+        let mut calls = Calls::trace(map, walk, self.mask, &self.shut);
+        for (s, cost) in std::mem::take(&mut self.calls.sent) {
+            calls.sent.entry(s).or_insert(cost);
         }
-        for zone in map.zones.iter().filter(|z| !z.link.is_empty()) {
-            if zone.kind.starts_with("switch_") && self.fires(map, walk, zone) {
+        self.calls = calls;
+        for zone in map
+            .zones
+            .iter()
+            .filter(|z| !z.link.is_empty() && z.present(self.mask))
+        {
+            if zone.kind.starts_with("switch_")
+                && (zone.tag == 0 || self.calls.received(zone).is_finite())
+                && walk.cost_to(zone).is_finite()
+            {
                 self.pressed.insert(zone.link.clone());
             }
-        }
-    }
-
-    fn fires(&self, map: &Map, walk: &Walk, zone: &Zone) -> bool {
-        let woken = zone.tag == 0 || self.sent.contains(&zone.tag);
-        let kind = zone.kind.as_str();
-        match zone.spec.as_str() {
-            "zone" => woken && walk.cost_to(zone).is_finite(),
-            "mover" => {
-                let Some(mover) = map.mover(&zone.name) else {
-                    return false;
-                };
-                let (min, max) = placed_box(&mover.mesh, zone.at, zone.turn);
-                let near = walk.near(min.map(|v| v - USE), max.map(|v| v + USE));
-                near.into_iter().any(|i| walk.nodes[i].cost.is_finite())
-            }
-            _ if pickup(kind) => walk.reaches(zone.at),
-            _ if kind.starts_with("switch_") || kind == "numpad" => {
-                woken && walk.cost_to(zone).is_finite()
-            }
-            _ if matches!(kind, "xgen" | "wgen") => in_range(walk, zone.at),
-            _ if kind == "trigcounter" => {
-                let zones = map.zones.iter().enumerate();
-                let all: Vec<usize> = zones
-                    .filter(|(_, z)| z.sends == zone.tag && zone.tag != 0)
-                    .map(|(i, _)| i)
-                    .collect();
-                let gone = all.iter().filter(|&i| self.fired.contains(i)).count();
-                let wanted = match zone.number("value") as usize {
-                    0 => all.len(),
-                    n => n.min(all.len()),
-                };
-                gone > 0 && gone >= wanted
-            }
-            _ => woken || kind.starts_with("beast_") || kind == "toastcounter",
         }
     }
 }
 
 fn finished(map: &Map, walk: &Walk, state: &State) -> bool {
-    map.exits().any(|exit| {
-        let told = exit.tag == 0 || state.sent.contains(&exit.tag);
+    map.exits().filter(|z| z.present(state.mask)).any(|exit| {
+        let told = exit.tag == 0 || state.calls.received(exit).is_finite();
         match exit.kind.as_str() {
             "exitmap" => exit.tag != 0 && told,
             "exitzone" => walk.cost_to(exit).is_finite(),
             _ => told && walk.cost_to(exit).is_finite(),
         }
     })
+}
+
+pub fn first_fight(map: &Map, walk: &mut Walk, start: usize) -> f32 {
+    let mut first = f32::INFINITY;
+    State::each(map, walk, start, LEAP, &BTreeSet::new(), |walk, state| {
+        for z in map
+            .zones
+            .iter()
+            .filter(|z| z.opponent() && z.present(state.mask))
+        {
+            if let Some(i) = walk.under(z.at, 64.0) {
+                first = first.min(walk.nodes[i].cost.max(state.calls.cost(z)));
+            }
+        }
+    });
+    first
 }
 
 pub fn finishes(map: &Map) -> bool {
@@ -201,15 +259,31 @@ pub fn progress(map: &Map, walk: &mut Walk, start: usize, report: &mut Report) {
             .map(|(i, _)| i)
             .collect()
     };
-    let open = State::explore(map, walk, start, LEAP, &gates);
+    let mut reachable = [0; 3];
+    let mut power = false;
+    let open = State::each(map, walk, start, LEAP, &gates, |_, state| {
+        for (mask, found) in reachable.iter_mut().zip(state.keys) {
+            if found {
+                *mask |= state.mask;
+            }
+        }
+        power |= state.power_cut;
+    });
     let ridden = walk.ridden.clone();
     jumps(map, walk, start, &gates, &open, report);
     let unsure: BTreeSet<usize> = {
         let doors = gates.iter().copied();
-        let placed = |item: &str| map.zones.iter().any(|z| z.thing() && z.kind == item);
+        let placed = |item: &str| {
+            let skills = map
+                .zones
+                .iter()
+                .filter(|z| z.thing() && z.kind == item)
+                .fold(0, |mask, z| mask | z.skill);
+            DIFFICULTIES.iter().all(|(_, bit)| skills & bit != 0)
+        };
         let lost = |i: usize| match need(&map.zones[i]) {
-            Some(Need::Key(color)) => !open.keys[color] && placed(KEYS[color].1),
-            Some(Need::Power) => !open.power_cut && placed("xgen"),
+            Some(Need::Key(color)) => reachable[color] == 0 && placed(KEYS[color].1),
+            Some(Need::Power) => !power && placed("xgen"),
             _ => false,
         };
         doors.filter(|&i| lost(i)).collect()
@@ -225,8 +299,43 @@ pub fn progress(map: &Map, walk: &mut Walk, start: usize, report: &mut Report) {
             &map.zones[field],
         );
     }
-    let state = State::explore(map, walk, start, LEAP, &unsure);
-    shortage(map, walk, report);
+    let mut fired = vec![0; map.zones.len()];
+    let mut record = |_: &Walk, state: &State| {
+        for &i in &state.calls.fired {
+            fired[i] |= state.mask;
+        }
+    };
+    if !unsure.is_empty() && map.zones.iter().any(Zone::waiting_enemy) {
+        State::each(map, walk, start, LEAP, &BTreeSet::new(), &mut record);
+    }
+    let mut worst: Option<Shortage<'_>> = None;
+    let mut locked = reachable;
+    let state = State::each(map, walk, start, LEAP, &unsure, |walk, state| {
+        if unsure.is_empty() {
+            record(walk, state);
+        }
+        for (mask, found) in locked.iter_mut().zip(state.keys) {
+            if found {
+                *mask &= !state.mask;
+            }
+        }
+        if let Some(short) = shortage(map, walk, state)
+            && worst.is_none_or(|w| short.0 < w.0)
+        {
+            worst = Some(short);
+        }
+    });
+    crate::calls::check(map, walk, &fired, report);
+    if let Some((_, damage, health, name, zone)) = worst {
+        report.warning(
+            "ammo-short",
+            format!(
+                "up to {} the enemies have {health:.0} health on {name}, and what the player finds by then does {damage:.0} damage if every shot hits; the game's own levels give about 1.5 times the health",
+                label(zone)
+            ),
+            zone,
+        );
+    }
     lifts(map, walk, &state, &ridden, report);
     let stuck = open.done && !state.done;
     let weight = if stuck {
@@ -235,7 +344,7 @@ pub fn progress(map: &Map, walk: &mut Walk, start: usize, report: &mut Report) {
         Weight::Warning
     };
     if stuck {
-        exits(map, walk, start, &state, report);
+        exits(map, walk, start, &state, &unsure, report);
         walk.explore(map, start, &state.rule(map, LEAP));
     }
     trips(map, walk, start, &state, report);
@@ -259,17 +368,24 @@ pub fn progress(map: &Map, walk: &mut Walk, start: usize, report: &mut Report) {
             );
             continue;
         };
-        if !open.keys[color] {
+        if reachable[color] == 0 {
             report.warning(
                 "key-unreached",
                 format!("the check finds no way to the {name} key for {door}"),
                 key,
             );
         }
-        if state.keys[color] || !open.keys[color] {
+        if locked[color] == 0 {
             continue;
         }
-        let own = State::explore(map, walk, start, LEAP, &doors).keys[color];
+        let key = std::iter::once(key)
+            .chain(keys)
+            .find(|z| z.present(locked[color]))
+            .unwrap_or(key);
+        let mut own = false;
+        State::each(map, walk, start, LEAP, &doors, |_, state| {
+            own |= state.mask & locked[color] != 0 && state.keys[color];
+        });
         report.add(
             weight,
             "key-locked",
@@ -283,19 +399,27 @@ pub fn progress(map: &Map, walk: &mut Walk, start: usize, report: &mut Report) {
     }
 }
 
-fn exits(map: &Map, walk: &mut Walk, start: usize, state: &State, report: &mut Report) {
+fn exits(
+    map: &Map,
+    walk: &mut Walk,
+    start: usize,
+    state: &State,
+    unsure: &BTreeSet<usize>,
+    report: &mut Report,
+) {
     let mut found = Vec::new();
     for (i, zone) in state.shut.iter().map(|&i| (i, &map.zones[i])) {
-        let Some(mover) = map.mover(&zone.name) else {
-            continue;
-        };
-        let (min, max) = placed_box(&mover.mesh, zone.at, zone.turn);
-        let near = walk.near(min.map(|v| v - USE), max.map(|v| v + USE));
-        if near.into_iter().any(|i| walk.nodes[i].cost.is_finite()) {
+        let mut bars = map
+            .zones_of("mover")
+            .filter(|z| z.kind == "maskmover" && !z.link.is_empty() && z.link == zone.name);
+        if beside_mover(map, walk, zone) || bars.any(|z| beside_mover(map, walk, z)) {
             let why = match need(zone) {
                 Some(Need::Key(color)) => format!("needs the {} key", KEYS[color].2),
                 Some(Need::Never) => "never opens, because it has a tag".to_owned(),
                 Some(Need::Power) => "has no tag, and the player reaches neither a generator (xgen) nor a switch linked to it".to_owned(),
+                Some(Need::Tag(tag)) if has_switch(map, zone) => {
+                    format!("needs tag {tag} or a linked switch the player can reach")
+                }
                 _ => format!("waits for tag {}", zone.tag),
             };
             found.push((zone, format!("{} {why}", label(zone)), i));
@@ -308,12 +432,19 @@ fn exits(map: &Map, walk: &mut Walk, start: usize, state: &State, report: &mut R
         found = vec![found.swap_remove(one)];
     }
     let names: Vec<&str> = found.iter().take(3).map(|f| f.1.as_str()).collect();
-    report.error(
+    let (weight, why) =
+        if !unsure.is_empty() && !State::explore(map, walk, start, LEAP, &state.shut).done {
+            (Weight::Warning, "the check finds no route to the exit")
+        } else {
+            (Weight::Error, "the player cannot finish")
+        };
+    report.add(
+        weight,
         "exit-behind-lock",
         if names.is_empty() {
-            "the player cannot finish: nothing he can reach unlocks the exit".to_owned()
+            format!("{why}: nothing the player can reach unlocks the exit")
         } else {
-            format!("the player cannot finish: {}", names.join("; "))
+            format!("{why}: {}", names.join("; "))
         },
         found.first().map_or(Spot::from(None), |f| f.0.into()),
     );
@@ -346,7 +477,10 @@ fn lifts(map: &Map, walk: &Walk, state: &State, ridden: &BTreeSet<usize>, report
             .iter()
             .filter(|z| zone.tag != 0 && z.sends == zone.tag)
             .collect();
-        if zone.kind == "vator" && !callers.is_empty() && !callers.iter().any(|z| toggles(z)) {
+        if zone.kind == "vator"
+            && !callers.is_empty()
+            && !callers.iter().any(|z| zone.accepts(z.signal()))
+        {
             report.warning(
                 "lift-deaf",
                 format!(
@@ -363,7 +497,7 @@ fn lifts(map: &Map, walk: &Walk, state: &State, ridden: &BTreeSet<usize>, report
         }
         let why = match need(zone) {
             Some(Need::Tag(0)) => "it has no tag, and only a tag starts it".to_owned(),
-            Some(Need::Tag(tag)) if !state.sent.contains(&tag) => {
+            Some(Need::Tag(tag)) if !state.calls.received(zone).is_finite() => {
                 if callers.is_empty() {
                     format!("nothing sends its tag {tag}")
                 } else {
@@ -399,9 +533,9 @@ fn trips(map: &Map, walk: &mut Walk, start: usize, state: &State, report: &mut R
         let Some(Lift { low, rise }) = lift(map, zone).filter(|l| l.rise > JUMP) else {
             continue;
         };
-        let mut senders = state.fired.iter().map(|&i| &map.zones[i]);
+        let mut senders = state.calls.fired.iter().map(|&i| &map.zones[i]);
         let aboard = senders.any(|z| {
-            if z.sends != zone.tag {
+            if !zone.accepts(z.signal()) {
                 return false;
             }
             let near = |side: f32| {
@@ -521,49 +655,45 @@ fn jumps(
     }
 }
 
-fn shortage(map: &Map, walk: &Walk, report: &mut Report) {
+type Shortage<'a> = (f32, f32, f32, &'static str, &'a Zone);
+
+fn shortage<'a>(map: &'a Map, walk: &Walk, state: &State) -> Option<Shortage<'a>> {
     let placed: Vec<(f32, &Zone)> = map
         .zones
         .iter()
-        .filter(|z| z.thing() && (z.kind.starts_with("beast_") || pickup(&z.kind)))
+        .filter(|z| z.thing() && (z.opponent() || pickup(&z.kind)))
         .filter_map(|z| {
             let node = walk.under(z.at, 64.0)?;
             Some((walk.nodes[node].cost, z)).filter(|p| p.0.is_finite())
         })
         .collect();
-    let mut worst: Option<(f32, f32, f32, &str, &Zone)> = None;
-    for (name, bit) in DIFFICULTIES {
-        let here = |z: &Zone| z.skill & bit != 0;
-        let mut foes: Vec<(f32, f32, &Zone)> = placed
-            .iter()
-            .filter(|(_, z)| here(z))
-            .filter_map(|&(cost, z)| Some((cost, enemy_health(&z.kind)?, z)))
-            .collect();
-        foes.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut health = 0.0;
-        for &(cost, much, zone) in &foes {
-            health += much;
-            if health < FIGHT {
-                continue;
-            }
-            let near = placed.iter().filter(|(c, z)| here(z) && *c <= cost + ARENA);
-            let damage = firepower(near.map(|(_, z)| z.kind.as_str()));
-            let short = damage / health;
-            if short < SCARCE && worst.is_none_or(|w| short < w.0) {
-                worst = Some((short, damage, health, name, zone));
-            }
+    let mut worst: Option<Shortage<'_>> = None;
+    let (name, bit) = DIFFICULTIES
+        .into_iter()
+        .find(|&(_, bit)| bit & state.mask != 0)?;
+    let calls = &state.calls;
+    let here = |z: &Zone| z.skill & bit != 0;
+    let mut foes: Vec<(f32, f32, &Zone)> = placed
+        .iter()
+        .filter(|(_, z)| here(z))
+        .filter_map(|&(cost, z)| Some((cost.max(calls.cost(z)), enemy_health(&z.kind)?, z)))
+        .filter(|(cost, _, _)| cost.is_finite())
+        .collect();
+    foes.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut health = 0.0;
+    for &(cost, much, zone) in &foes {
+        health += much;
+        if health < FIGHT {
+            continue;
+        }
+        let near = placed.iter().filter(|(c, z)| here(z) && *c <= cost + ARENA);
+        let damage = firepower(near.map(|(_, z)| z.kind.as_str()));
+        let short = damage / health;
+        if short < SCARCE && worst.is_none_or(|w| short < w.0) {
+            worst = Some((short, damage, health, name, zone));
         }
     }
-    if let Some((_, damage, health, name, zone)) = worst {
-        report.warning(
-            "ammo-short",
-            format!(
-                "up to {} the enemies have {health:.0} health on {name}, and what the player finds by then does {damage:.0} damage if every shot hits; the game's own levels give about 1.5 times the health",
-                label(zone)
-            ),
-            zone,
-        );
-    }
+    worst
 }
 
 fn firepower<'a>(kinds: impl Iterator<Item = &'a str>) -> f32 {

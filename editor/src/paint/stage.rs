@@ -1,14 +1,42 @@
-use super::bytes;
+use super::{Gl, bytes};
 use crate::look::Tint;
 use glow::HasContext;
 use std::rc::Rc;
 
-pub fn program(gl: &glow::Context, points: &str, dots: &str) -> Result<glow::Program, String> {
+const MODERN: &str = "#version 330 core
+#define ATTR(i) layout(location=i) in
+#define SEND out
+#define TAKE in
+#define FLAT flat
+#define LINEAR noperspective
+#define OUTPUT out vec4 shown;
+#define SAMPLE texture
+#define CUBE texture
+";
+const OLD: &str = "#version 120
+#define ATTR(i) attribute
+#define SEND varying
+#define TAKE varying
+#define FLAT
+#define LINEAR
+#define OUTPUT
+#define shown gl_FragColor
+#define SAMPLE texture2D
+#define CUBE textureCube
+";
+
+pub fn program(gl: &Gl, points: &str, dots: &str, names: &[&str]) -> Result<glow::Program, String> {
     unsafe {
         let program = gl.create_program()?;
+        let head = if gl.old { OLD } else { MODERN };
+        if gl.old {
+            for (i, name) in names.iter().enumerate() {
+                gl.bind_attrib_location(program, i as u32, name);
+            }
+        }
         for (kind, text) in [(glow::VERTEX_SHADER, points), (glow::FRAGMENT_SHADER, dots)] {
             let shader = gl.create_shader(kind)?;
-            gl.shader_source(shader, text);
+            gl.shader_source(shader, &format!("{head}{text}"));
             gl.compile_shader(shader);
             if !gl.get_shader_compile_status(shader) {
                 return Err(gl.get_shader_info_log(shader));
@@ -42,6 +70,10 @@ pub struct Line {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+struct LineVertex(Line, f32);
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Corner {
     pub at: [f32; 3],
     pub from: [f32; 2],
@@ -72,23 +104,29 @@ pub fn moved(grid: &Grid, by: [f64; 3]) -> Grid {
 }
 
 pub struct Mesh {
-    gl: Rc<glow::Context>,
-    array: glow::VertexArray,
+    gl: Rc<Gl>,
+    array: Option<glow::VertexArray>,
     buffer: glow::Buffer,
     lit: Option<glow::Buffer>,
     pub count: usize,
 }
 
 impl Mesh {
-    fn new(gl: &Rc<glow::Context>) -> Result<Mesh, String> {
+    fn new(gl: &Rc<Gl>, attributes: fn(&Mesh)) -> Result<Mesh, String> {
         unsafe {
-            Ok(Mesh {
+            let mesh = Mesh {
                 gl: gl.clone(),
-                array: gl.create_vertex_array()?,
+                array: gl.array()?,
                 buffer: gl.create_buffer()?,
                 lit: None,
                 count: 0,
-            })
+            };
+            if mesh.array.is_some() {
+                gl.bind_vertex_array(mesh.array);
+                attributes(&mesh);
+                gl.bind_vertex_array(None);
+            }
+            Ok(mesh)
         }
     }
 
@@ -101,29 +139,43 @@ impl Mesh {
         }
     }
 
-    pub fn lines(gl: &Rc<glow::Context>) -> Result<Mesh, String> {
-        let mesh = Mesh::new(gl)?;
+    pub fn lines(gl: &Rc<Gl>) -> Result<Mesh, String> {
+        Mesh::new(gl, Mesh::line_attributes)
+    }
+
+    fn line_attributes(&self) {
+        let gl = &self.gl;
         unsafe {
-            gl.bind_vertex_array(Some(mesh.array));
-            gl.bind_buffer(glow::ARRAY_BUFFER, Some(mesh.buffer));
-            let wide = size_of::<Line>() as i32;
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.buffer));
+            let wide = if gl.old {
+                size_of::<LineVertex>()
+            } else {
+                size_of::<Line>()
+            } as i32;
             gl.vertex_attrib_pointer_f32(0, 3, glow::FLOAT, false, wide, 0);
             gl.vertex_attrib_pointer_f32(1, 3, glow::FLOAT, false, wide, 12);
             gl.vertex_attrib_pointer_f32(2, 4, glow::UNSIGNED_BYTE, true, wide, 24);
             for i in 0..3 {
                 gl.enable_vertex_attrib_array(i);
-                gl.vertex_attrib_divisor(i, 1);
+                if !gl.old {
+                    gl.vertex_attrib_divisor(i, 1);
+                }
             }
-            gl.bind_vertex_array(None);
+            if gl.old {
+                gl.vertex_attrib_pointer_f32(3, 1, glow::FLOAT, false, wide, 28);
+                gl.enable_vertex_attrib_array(3);
+            }
         }
-        Ok(mesh)
     }
 
-    pub fn faces(gl: &Rc<glow::Context>) -> Result<Mesh, String> {
-        let mesh = Mesh::new(gl)?;
+    pub fn faces(gl: &Rc<Gl>) -> Result<Mesh, String> {
+        Mesh::new(gl, Mesh::face_attributes)
+    }
+
+    fn face_attributes(&self) {
+        let gl = &self.gl;
         unsafe {
-            gl.bind_vertex_array(Some(mesh.array));
-            gl.bind_buffer(glow::ARRAY_BUFFER, Some(mesh.buffer));
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.buffer));
             let wide = size_of::<Corner>() as i32;
             gl.vertex_attrib_pointer_f32(0, 3, glow::FLOAT, false, wide, 0);
             gl.vertex_attrib_pointer_f32(1, 2, glow::FLOAT, false, wide, 12);
@@ -131,13 +183,34 @@ impl Mesh {
             for i in 0..3 {
                 gl.enable_vertex_attrib_array(i);
             }
-            gl.bind_vertex_array(None);
+            if let Some(buffer) = self.lit {
+                gl.bind_buffer(glow::ARRAY_BUFFER, Some(buffer));
+                gl.vertex_attrib_pointer_f32(3, 3, glow::FLOAT, false, 12, 0);
+                gl.enable_vertex_attrib_array(3);
+            } else if gl.old {
+                gl.disable_vertex_attrib_array(3);
+            }
         }
-        Ok(mesh)
+    }
+
+    fn bind_faces(&self) {
+        if self.array.is_some() {
+            unsafe { self.gl.bind_vertex_array(self.array) };
+        } else {
+            self.face_attributes();
+        }
     }
 
     pub fn set_lines(&mut self, all: &[Line]) {
-        self.put(all);
+        if self.gl.old {
+            let vertices: Vec<_> = all
+                .iter()
+                .flat_map(|&line| (0..6).map(move |i| LineVertex(line, i as f32)))
+                .collect();
+            self.put(&vertices);
+        } else {
+            self.put(all);
+        }
     }
 
     pub fn set_faces(&mut self, all: &[Corner]) {
@@ -151,12 +224,12 @@ impl Mesh {
                 let Ok(buffer) = gl.create_buffer() else {
                     return;
                 };
-                gl.bind_vertex_array(Some(self.array));
-                gl.bind_buffer(glow::ARRAY_BUFFER, Some(buffer));
-                gl.vertex_attrib_pointer_f32(3, 3, glow::FLOAT, false, 12, 0);
-                gl.enable_vertex_attrib_array(3);
-                gl.bind_vertex_array(None);
                 self.lit = Some(buffer);
+                if self.array.is_some() {
+                    gl.bind_vertex_array(self.array);
+                    self.face_attributes();
+                    gl.bind_vertex_array(None);
+                }
             }
             gl.bind_buffer(glow::ARRAY_BUFFER, self.lit);
             gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, bytes(all), glow::DYNAMIC_DRAW);
@@ -167,7 +240,9 @@ impl Mesh {
 impl Drop for Mesh {
     fn drop(&mut self) {
         unsafe {
-            self.gl.delete_vertex_array(self.array);
+            if let Some(array) = self.array {
+                self.gl.delete_vertex_array(array);
+            }
             self.gl.delete_buffer(self.buffer);
             if let Some(lit) = self.lit {
                 self.gl.delete_buffer(lit);
@@ -176,10 +251,15 @@ impl Drop for Mesh {
     }
 }
 
-const LINE_POINTS: &str = "#version 330 core
-layout(location=0) in vec3 a; layout(location=1) in vec3 b; layout(location=2) in vec4 tint;
+const LINE_POINTS: &str = "ATTR(0) vec3 a; ATTR(1) vec3 b; ATTR(2) vec4 tint;
+#if __VERSION__ == 120
+attribute float corner;
+#define INDEX int(corner)
+#else
+#define INDEX gl_VertexID
+#endif
 uniform mat4 grid; uniform vec2 size; uniform float wide; uniform float snap; uniform vec4 all;
-out vec4 t; noperspective out float along;
+SEND vec4 t; LINEAR SEND float along;
 void main(){
 vec4 p=grid*vec4(a,1.0), q=grid*vec4(b,1.0);
 float dp=p.z+p.w, dq=q.z+q.w;
@@ -188,38 +268,34 @@ if(dp<0.0) p=mix(p,q,dp/(dp-dq)); else if(dq<0.0) q=mix(q,p,dq/(dq-dp));
 vec2 u=(p.xy/p.w*0.5+0.5)*size, v=(q.xy/q.w*0.5+0.5)*size;
 if(snap>0.5){ float half_=mod(wide,2.0)*0.5; u=floor(u+0.499)+half_; v=floor(v+0.499)+half_; }
 vec2 d=v-u; float long_=length(d); d=long_>0.0?d/long_:vec2(1.0,0.0); vec2 n=vec2(-d.y,d.x);
-int i=gl_VertexID; float end=(i==1||i==2||i==4)?1.0:0.0, side=(i==2||i==4||i==5)?1.0:-1.0;
+int i=INDEX; float end=(i==1||i==2||i==4)?1.0:0.0, side=(i==2||i==4||i==5)?1.0:-1.0;
 vec2 at=mix(u,v,end)+n*side*wide*0.5+d*(end*2.0-1.0)*0.5;
 vec4 c=end>0.5?q:p; along=end*long_; t=tint*all;
 gl_Position=vec4(at/size*2.0-1.0,c.z/c.w,1.0); }";
-const LINE_DOTS: &str = "#version 330 core
-in vec4 t; noperspective in float along; uniform float dash; out vec4 shown;
+const LINE_DOTS: &str = "TAKE vec4 t; LINEAR TAKE float along; uniform float dash; OUTPUT
 void main(){ if(dash>0.0 && mod(along,dash*2.0)>=dash) discard; shown=t; }";
-const FACE_POINTS: &str = "#version 330 core
-layout(location=0) in vec3 at; layout(location=1) in vec2 from; layout(location=2) in vec4 tint;
-layout(location=3) in vec3 lit;
-uniform mat4 grid; uniform vec4 all; uniform float shine; out vec2 f; out vec4 t; out vec3 l;
+const FACE_POINTS: &str = "ATTR(0) vec3 at; ATTR(1) vec2 from; ATTR(2) vec4 tint;
+ATTR(3) vec3 lit;
+uniform mat4 grid; uniform vec4 all; uniform float shine; SEND vec2 f; SEND vec4 t; SEND vec3 l;
 void main(){ f=from; l=lit; t=shine>0.5?all:tint*all; gl_Position=grid*vec4(at,1.0); }";
-const FACE_DOTS: &str = "#version 330 core
-in vec2 f; in vec4 t; in vec3 l; uniform sampler2D sheet; uniform sampler2D light;
-uniform float bare; uniform float shine; out vec4 shown;
-void main(){ vec4 s=bare>0.5?vec4(1.0):texture(sheet,f);
-vec3 glow=shine<0.5?vec3(1.0):l.z<0.0?texture(light,l.xy).rgb:l;
+const FACE_DOTS: &str =
+    "TAKE vec2 f; TAKE vec4 t; TAKE vec3 l; uniform sampler2D sheet; uniform sampler2D light;
+uniform float bare; uniform float shine; OUTPUT
+void main(){ vec4 s=bare>0.5?vec4(1.0):SAMPLE(sheet,f);
+vec3 glow=shine<0.5?vec3(1.0):l.z<0.0?SAMPLE(light,l.xy).rgb:l;
 shown=vec4(s.rgb*glow*t.rgb*t.a,s.a*t.a); if(shown.a<0.02) discard; }";
-const SKY_POINTS: &str = "#version 330 core
-layout(location=0) in vec3 at; uniform mat4 grid; uniform vec3 eye; out vec3 way;
+const SKY_POINTS: &str = "ATTR(0) vec3 at; uniform mat4 grid; uniform vec3 eye; SEND vec3 way;
 void main(){ way=at-eye; gl_Position=grid*vec4(at,1.0); }";
-const SKY_DOTS: &str = "#version 330 core
-in vec3 way; uniform samplerCube sheet; out vec4 shown;
-void main(){ shown=vec4(texture(sheet,way).rgb,1.0); }";
+const SKY_DOTS: &str = "TAKE vec3 way; uniform samplerCube sheet; OUTPUT
+void main(){ shown=vec4(CUBE(sheet,way).rgb,1.0); }";
 
 pub struct Cube {
-    gl: Rc<glow::Context>,
+    gl: Rc<Gl>,
     raw: glow::Texture,
 }
 
 impl Cube {
-    pub fn new(gl: &Rc<glow::Context>, size: usize, dots: &[[u8; 4]]) -> Result<Cube, String> {
+    pub fn new(gl: &Rc<Gl>, size: usize, dots: &[[u8; 4]]) -> Result<Cube, String> {
         let kind = glow::TEXTURE_CUBE_MAP;
         unsafe {
             let raw = gl.create_texture()?;
@@ -234,17 +310,15 @@ impl Cube {
                 gl.tex_parameter_i32(kind, name, value as i32);
             }
             for (i, side) in dots.chunks_exact(size * size).take(6).enumerate() {
-                gl.tex_image_2d(
+                if !super::upload(
+                    gl,
                     glow::TEXTURE_CUBE_MAP_POSITIVE_X + i as u32,
-                    0,
-                    glow::RGBA8 as i32,
-                    size as i32,
-                    size as i32,
-                    0,
-                    glow::RGBA,
-                    glow::UNSIGNED_BYTE,
-                    glow::PixelUnpackData::Slice(Some(bytes(side))),
-                );
+                    [size; 2],
+                    side,
+                ) {
+                    gl.delete_texture(raw);
+                    return Err("The driver could not load the sky.".into());
+                }
             }
             gl.bind_texture(kind, None);
             Ok(Cube {
@@ -262,20 +336,39 @@ impl Drop for Cube {
 }
 
 pub struct Stage {
-    gl: Rc<glow::Context>,
+    gl: Rc<Gl>,
     line: glow::Program,
     face: glow::Program,
     sky: glow::Program,
 }
 
 impl Stage {
-    pub fn new(gl: &Rc<glow::Context>) -> Result<Stage, String> {
-        Ok(Stage {
+    pub fn new(gl: &Rc<Gl>) -> Result<Stage, String> {
+        let stage = Stage {
             gl: gl.clone(),
-            line: program(gl, LINE_POINTS, LINE_DOTS)?,
-            face: program(gl, FACE_POINTS, FACE_DOTS)?,
-            sky: program(gl, SKY_POINTS, SKY_DOTS)?,
-        })
+            line: program(gl, LINE_POINTS, LINE_DOTS, &["a", "b", "tint", "corner"])?,
+            face: program(gl, FACE_POINTS, FACE_DOTS, &["at", "from", "tint", "lit"])?,
+            sky: program(gl, SKY_POINTS, SKY_DOTS, &["at"])?,
+        };
+        if !gl.old {
+            unsafe {
+                while gl.get_error() != glow::NO_ERROR {}
+                let array = gl.create_vertex_array()?;
+                gl.bind_vertex_array(Some(array));
+                gl.vertex_attrib_divisor(0, 1);
+                gl.use_program(Some(stage.line));
+                gl.draw_arrays_instanced(glow::TRIANGLES, 0, 6, 1);
+                gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC1_COLOR);
+                gl.blend_func(glow::ONE, glow::ZERO);
+                gl.use_program(None);
+                gl.bind_vertex_array(None);
+                gl.delete_vertex_array(array);
+                if gl.get_error() != glow::NO_ERROR {
+                    return Err("The driver cannot draw instanced lines or blend letters.".into());
+                }
+            }
+        }
+        Ok(stage)
     }
 
     pub fn solid(&self, on: bool) {
@@ -324,9 +417,14 @@ impl Stage {
             gl.uniform_4_f32(at("all").as_ref(), r, g, b, a);
             gl.enable(glow::BLEND);
             gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
-            gl.bind_vertex_array(Some(mesh.array));
-            gl.draw_arrays_instanced(glow::TRIANGLES, 0, 6, mesh.count as i32);
-            gl.bind_vertex_array(None);
+            if gl.old {
+                mesh.line_attributes();
+                gl.draw_arrays(glow::TRIANGLES, 0, mesh.count as i32);
+            } else {
+                gl.bind_vertex_array(mesh.array);
+                gl.draw_arrays_instanced(glow::TRIANGLES, 0, 6, mesh.count as i32);
+                gl.bind_vertex_array(None);
+            }
             gl.disable(glow::BLEND);
         }
     }
@@ -369,11 +467,13 @@ impl Stage {
             gl.bind_texture(glow::TEXTURE_2D, image);
             gl.enable(glow::BLEND);
             gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
-            gl.bind_vertex_array(Some(mesh.array));
+            mesh.bind_faces();
             let end = range.end.min(mesh.count);
             let count = end.saturating_sub(range.start);
             gl.draw_arrays(glow::TRIANGLES, range.start as i32, count as i32);
-            gl.bind_vertex_array(None);
+            if !gl.old {
+                gl.bind_vertex_array(None);
+            }
             gl.disable(glow::BLEND);
         }
     }
@@ -395,10 +495,12 @@ impl Stage {
             gl.uniform_3_f32(at("eye").as_ref(), x, y, z);
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_CUBE_MAP, Some(cube.raw));
-            gl.bind_vertex_array(Some(mesh.array));
+            mesh.bind_faces();
             let count = range.end.min(mesh.count).saturating_sub(range.start);
             gl.draw_arrays(glow::TRIANGLES, range.start as i32, count as i32);
-            gl.bind_vertex_array(None);
+            if !gl.old {
+                gl.bind_vertex_array(None);
+            }
             gl.bind_texture(glow::TEXTURE_CUBE_MAP, None);
         }
     }

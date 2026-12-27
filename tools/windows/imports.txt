@@ -1,4 +1,5 @@
 advapi32.dll RegCloseKey 2000 api/winreg/nf-winreg-regclosekey
+advapi32.dll RegGetValueW Vista api/winreg/nf-winreg-reggetvaluew
 advapi32.dll RegOpenKeyExW 2000 api/winreg/nf-winreg-regopenkeyexw
 advapi32.dll RegQueryValueExW 2000 api/winreg/nf-winreg-regqueryvalueexw
 advapi32.dll SystemFunction036 XP api/ntsecapi/nf-ntsecapi-rtlgenrandom
@@ -96,6 +97,7 @@ kernel32.dll GetCurrentProcess XP api/processthreadsapi/nf-processthreadsapi-get
 kernel32.dll GetCurrentThreadId XP api/processthreadsapi/nf-processthreadsapi-getcurrentthreadid
 kernel32.dll GetCurrentThread XP api/processthreadsapi/nf-processthreadsapi-getcurrentthread
 kernel32.dll GetDiskFreeSpaceExW XP api/fileapi/nf-fileapi-getdiskfreespaceexw
+kernel32.dll GetDriveTypeW XP api/fileapi/nf-fileapi-getdrivetypew
 kernel32.dll GetEnvironmentStringsW XP api/processenv/nf-processenv-getenvironmentstrings
 kernel32.dll GetEnvironmentVariableA XP api/processenv/nf-processenv-getenvironmentvariablea
 kernel32.dll GetEnvironmentVariableW XP api/processenv/nf-processenv-getenvironmentvariablew
@@ -409,11 +411,13 @@ opengl32.dll glBindTexture 2000 win32/opengl/glbindtexture
 opengl32.dll glClear 2000 win32/opengl/glclear
 opengl32.dll glCopyTexImage2D 2000 win32/opengl/glcopyteximage2d
 opengl32.dll glGenTextures 2000 win32/opengl/glgentextures
+opengl32.dll glGetError 2000 win32/opengl/glgeterror
 opengl32.dll glGetIntegerv 2000 win32/opengl/glgetintegerv
 opengl32.dll glGetString 2000 win32/opengl/glgetstring
 opengl32.dll glGetTexImage 2000 win32/opengl/glgetteximage
 opengl32.dll glReadPixels 2000 win32/opengl/glreadpixels
 opengl32.dll glTexParameteri 2000 win32/opengl/gltexparameteri
+opengl32.dll wglGetCurrentContext 2000 api/wingdi/nf-wingdi-wglgetcurrentcontext
 opengl32.dll wglGetCurrentDC 2000 api/wingdi/nf-wingdi-wglgetcurrentdc
 setupapi.dll SetupDiDestroyDeviceInfoList 2000 api/setupapi/nf-setupapi-setupdidestroydeviceinfolist
 setupapi.dll SetupDiEnumDeviceInfo 2000 api/setupapi/nf-setupapi-setupdienumdeviceinfo

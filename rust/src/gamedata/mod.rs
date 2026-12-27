@@ -11,7 +11,7 @@ use std::fmt::Write;
 const ROWS_MAX: usize = 4096;
 const MODS_MAX: usize = 1024;
 const FILES_MAX: usize = 16;
-const FILE_MAX: usize = 256 * 1024;
+pub const FILE_MAX: usize = 256 * 1024;
 const LINES_MAX: usize = 10000;
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -750,6 +750,42 @@ pub struct KeyInfo {
     pub max: f64,
     pub vanilla: f64,
     pub scales_with_difficulty: bool,
+}
+
+pub fn health(files: Vec<Option<&[u8]>>) -> BTreeMap<&'static str, f64> {
+    let rows: Vec<_> = (0..)
+        .map_while(v1::key)
+        .enumerate()
+        .filter_map(|(i, k)| {
+            (k.name == c"health").then_some(Row {
+                section: k.section.to_str().ok()?,
+                key: "health",
+                kind: k.kind,
+                min: k.min,
+                max: k.max,
+                vanilla: Value {
+                    number: k.default,
+                    ..Value::default()
+                },
+                hook: i as u32,
+            })
+        })
+        .collect();
+    let source = Mod {
+        id: "preview",
+        campaign: false,
+        files: Some(files),
+    };
+    let Some(program) = compile(&rows, &[source], None, &mut |_, _, _, _| {}) else {
+        return BTreeMap::new();
+    };
+    rows.iter()
+        .zip(program.0)
+        .filter_map(|(row, plan)| {
+            let (health, ..) = plan.evaluate(row.vanilla.number)?;
+            Some((row.section, health))
+        })
+        .collect()
 }
 
 pub fn keys() -> impl Iterator<Item = KeyInfo> {

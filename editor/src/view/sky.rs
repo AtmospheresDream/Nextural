@@ -141,7 +141,7 @@ fn find(wish: &Wish) -> Option<Sides> {
 impl Sky {
     pub fn tick(
         &mut self,
-        gl: &Rc<glow::Context>,
+        gl: &Rc<crate::paint::Gl>,
         game: Option<&PathBuf>,
         own: Option<&Path>,
         sky: &str,

@@ -121,6 +121,77 @@ pub fn says(lifts: &[(Place, f64)]) -> String {
     }
 }
 
+pub struct Landing {
+    place: Place,
+    by: [f64; 3],
+    pub from: [f64; 3],
+    pub hit: pick::Support,
+}
+
+fn landing(geometry: &Geometry, place: Place, row: &Value) -> Option<Landing> {
+    let foot = foot(place, row)?;
+    let kind = rows::word(row, "kind");
+    let wall = foot.hangs || kind == "numpad";
+    let mut from = foot.at;
+    let (hit, to) = if wall {
+        if row.get("lift").is_some() || row.get("at").is_none() {
+            return None;
+        }
+        let (sin, cos) = crate::plan::size::value(row, "angle", 0.0)
+            .to_radians()
+            .sin_cos();
+        from[1] += 128.0;
+        let back = [sin, 0.0, cos];
+        let inside = [0, 1, 2].map(|i| from[i] - back[i] * 0.001);
+        let hit = pick::support(geometry, inside, back, pick::Target::Wall)?;
+        if hit.normal[1].abs() > 0.5 || (hit.at[0] - from[0]).hypot(hit.at[2] - from[2]) < 0.0005 {
+            return None;
+        }
+        let to = [hit.at[0] - sin, from[1], hit.at[2] - cos];
+        (hit, to)
+    } else {
+        let scenery = kinds::of(place.list, kind).is_some_and(|k| k.group == Group::Scenery);
+        if !falls(&place, row)
+            && !scenery
+            && !matches!(kind, "xgen" | "wgen" | "jumpnode" | "jumpnode_autolink")
+        {
+            return None;
+        }
+        let above = [from[0], from[1] + 0.001, from[2]];
+        let hit = pick::support(geometry, above, [0.0, -1.0, 0.0], pick::Target::Floor)?;
+        if hit.normal[1] <= 0.5 || hit.at[1] >= from[1] - 0.0005 {
+            return None;
+        }
+        let to = hit.at;
+        (hit, to)
+    };
+    let by = [0, 1, 2].map(|i| to[i] - from[i]);
+    by.iter().any(|v| v.abs() > 0.0005).then_some(Landing {
+        place,
+        by,
+        from,
+        hit,
+    })
+}
+
+pub fn landings(desk: &Desk) -> Vec<Landing> {
+    let plan = desk.doc.kept();
+    let all = rows::with_inside(plan, desk.doc.chosen(), &[]);
+    let available = |p: &Place| desk.doc.pickable(*p) && !desk.doc.is_hidden(p);
+    all.into_iter()
+        .filter(available)
+        .filter_map(|place| landing(&desk.live.shape.geometry, place, rows::row(plan, &place)?))
+        .collect()
+}
+
+pub fn drop_all(plan: &mut Value, all: &[Landing]) {
+    for item in all {
+        if let Some(row) = rows::row_mut(plan, &item.place) {
+            rows::shift(row, item.by);
+        }
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::float_cmp)]
 mod tests {
@@ -158,6 +229,40 @@ mod tests {
         assert_eq!(moved(soda, [9000.0, 256.0]), 256.0, "no floor there");
         assert_eq!(moved([256.0, 400.0, 256.0], [700.0, 256.0]), 400.0, "hung");
         assert_eq!(moved([700.0, 100.0, 256.0], [256.0, 256.0]), 356.0, "solid");
+    }
+
+    #[test]
+    fn a_short_drop_stops_on_the_first_floor_and_a_switch_keeps_its_height() {
+        let mut plan = plan();
+        let geometry = nxmap::geometry(&plan);
+        let place = Place::row("actors", 0);
+        plan["actors"] = json!([
+            {"kind":"crate","at":[1100,185,256]},
+            {"kind":"switch_8","at":[768,30,256],"angle":90}
+        ]);
+        let find = |i| landing(&geometry, Place::row("actors", i), &plan["actors"][i]).unwrap();
+        let all = [find(0), find(1)];
+        drop_all(&mut plan, &all);
+        assert_eq!(plan["actors"][0]["at"], json!([1100, 160, 256]));
+        assert_eq!(plan["actors"][1]["at"], json!([1023, 30, 256]));
+        for kind in ["switch_8", "numpad", "button"] {
+            let fitting = if kind == "button" {
+                Place::whole("exit")
+            } else {
+                place
+            };
+            let row = json!({"kind":kind,"at":[1024,30,256],"angle":90});
+            assert!(landing(&geometry, fitting, &row).is_none());
+        }
+        for row in [
+            json!({"kind":"food_soda","at":[700,20,256],"link":"lift"}),
+            json!({"kind":"beast_floater","at":[700,20,256]}),
+            json!({"kind":"switch_1","at":[700,20,256],"lift":10}),
+            json!({"kind":"food_soda","at":[1700,20,256]}),
+            json!({"kind":"food_soda","at":[1100,0,256]}),
+        ] {
+            assert!(landing(&geometry, place, &row).is_none());
+        }
     }
 
     #[test]

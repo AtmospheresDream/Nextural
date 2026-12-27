@@ -42,6 +42,7 @@ pub struct Trip {
 
 pub struct Shared {
     pub chosen: Option<String>,
+    pub chosen_id: Option<String>,
     pub trip: Option<Trip>,
     pub high: f32,
     pub part: f32,
@@ -50,10 +51,18 @@ pub struct Shared {
     pub author: String,
 }
 
+impl Shared {
+    pub(super) fn selected(&self, desk: &Desk) -> Option<usize> {
+        desk.doc
+            .row_index(self.chosen.as_deref()?, self.chosen_id.as_deref())
+    }
+}
+
 impl Default for Shared {
     fn default() -> Self {
         Shared {
             chosen: None,
+            chosen_id: None,
             trip: None,
             high: 170.0,
             part: 0.667,
@@ -106,7 +115,7 @@ pub struct Campaign {
     fitted: (usize, [f32; 2]),
     order: Vec<String>,
     moved: bool,
-    pick: Option<(String, bool)>,
+    pick: Option<(String, String, bool)>,
     checked: String,
     says: bool,
     asked: bool,
@@ -477,15 +486,19 @@ impl Campaign {
             place.to_view(kind, room, p)
         };
         let mut hit = None;
+        let selected = desk.campaign.selected(desk);
         for spot in &spots {
             let Some(seen) = self.survey.seen.get(&spot.file).cloned() else {
                 continue;
             };
-            let on = desk.campaign.chosen.as_ref() == Some(&spot.file);
+            let on = selected == Some(spot.map);
             let (a, b) = (at(spot, seen.min), at(spot, seen.max));
             let box_ = area(a[0], a[1], b[0] - a[0], b[1] - a[1]).shrink(-12.0);
             if box_.has(ui.mouse) || area(a[0], a[1] - FAR - 6.0, 200.0, 20.0).has(ui.mouse) {
-                hit = Some(spot.file.clone());
+                hit = Some((
+                    spot.file.clone(),
+                    desk.doc.manifest().maps[spot.map].id.clone(),
+                ));
             }
             self.inside(ui, spot, &seen, &at, room);
             if on {
@@ -497,9 +510,9 @@ impl Campaign {
         self.ways(ui, &spots, desk, &at);
         ui.paint.unclip();
         if touch.press == Some(Button::Left)
-            && let Some(file) = hit
+            && let Some((file, id)) = hit
         {
-            self.pick = Some((file, touch.twice));
+            self.pick = Some((file, id, touch.twice));
             ui.again();
         }
         if spots.is_empty() {
@@ -602,8 +615,7 @@ impl Campaign {
         ui.bold([head.x + 8.0, head.y + 5.0], "Maps", look.ink);
         let manifest = desk.doc.manifest().clone();
         let files: Vec<String> = desk.doc.maps().map(|m| m.1.to_owned()).collect();
-        let chosen = desk.campaign.chosen.clone();
-        let mine = files.iter().position(|f| chosen.as_ref() == Some(f));
+        let mine = desk.campaign.selected(desk);
         let id = mine
             .and_then(|m| manifest.maps.get(m))
             .map(|m| m.id.clone());
@@ -667,7 +679,7 @@ impl Campaign {
             lined: true,
         };
         let seen = &self.survey.seen;
-        let scripts = desk.doc.folder().map(|f| f.join("scripts"));
+        let main = crate::code::state::main_file(&desk.doc);
         let pick = ui.list("campaign.maps", rest, &list, |ui, i, line, _| {
             let y = line.y + 4.0;
             let cell = |cell: Cell| {
@@ -700,14 +712,16 @@ impl Campaign {
                 ui.say([line.x + 17.0 - wide / 2.0, y], &words, look.ink);
             }
             let sky = map.sky.split_whitespace().next().unwrap_or("none");
-            let script = format!("{}.luau", map.id);
-            let script = scripts.as_ref().filter(|s| s.join(&script).is_file());
-            let script = script.map(|_| format!("{}.luau", map.id));
+            let path = crate::code::helper::map_file(&map.id, &main);
+            let script = desk
+                .doc
+                .has(&path)
+                .then(|| path.trim_start_matches("scripts/"));
             ui.say_in(cell(Cell::Title), &map.title, look.ink);
             ui.say_in(cell(Cell::File), &map.id, look.ink);
             ui.say_in(cell(Cell::Music), &map.music, look.ink);
             ui.say_in(cell(Cell::Sky), sky, look.ink);
-            ui.say_in(cell(Cell::Script), &script.unwrap_or_default(), look.ink);
+            ui.say_in(cell(Cell::Script), script.unwrap_or_default(), look.ink);
             let Some(seen) = seen.get(&files[m]) else {
                 ui.say_in(cell(Cell::Check), "Checking", look.dim);
                 return;
@@ -755,9 +769,9 @@ impl Campaign {
                     place: problem.place,
                     at: problem.at.map(|p| p.map(f64::from)),
                 });
-                self.pick = Some((file, true));
+                self.pick = Some((file, manifest.maps[m].id.clone(), true));
             } else {
-                self.pick = Some((file, pick.twice));
+                self.pick = Some((file, manifest.maps[m].id.clone(), pick.twice));
             }
             ui.again();
         }
@@ -827,8 +841,10 @@ impl Campaign {
         }
         let y = sheet.y + 8.0;
         self.used = y - room.y;
-        let chosen = desk.campaign.chosen.clone();
-        let row = desk.doc.maps().find(|m| chosen.as_deref() == Some(m.1));
+        let row = desk
+            .campaign
+            .selected(desk)
+            .and_then(|i| desk.doc.maps().nth(i));
         let Some((map, file)) = row.map(|(m, f)| (m.clone(), f.to_owned())) else {
             return;
         };
@@ -883,7 +899,7 @@ impl Campaign {
                     place: Some(place),
                     at: Some(at),
                 });
-                self.pick = Some((file.into(), true));
+                self.pick = Some((file.into(), map.id.clone(), true));
             }
         }
         sheet.y
@@ -941,16 +957,43 @@ fn remove(desk: &mut Desk, id: &str) {
     }
     order.retain(|e| !e.maps.is_empty());
     let mut take = vec![];
-    if let Some(folder) = desk.doc.folder() {
-        let dir = rows_dir(desk, id);
+    let dir = rows_dir(desk, id);
+    let mut shared = desk.doc.maps().any(|(row, plan)| {
+        row.id != id
+            && (plan == file
+                || Path::new(&row.dir).starts_with(&dir)
+                || Path::new(&dir).starts_with(&row.dir)
+                || Path::new(plan).starts_with(&dir))
+    });
+    if !shared && let Some(folder) = desk.doc.folder() {
         let _ = make::walk(&folder.join(&dir), &format!("{dir}/"), 0, &mut take);
     }
     take.retain(|f| *f != file);
+    if let Some(folder) = desk.doc.folder() {
+        let used: Vec<_> = rows
+            .iter()
+            .filter(|r| r.0 != id)
+            .filter_map(|r| folder.join(&r.1).canonicalize().ok())
+            .collect();
+        let needed = |f: &str| {
+            folder
+                .join(f)
+                .canonicalize()
+                .is_ok_and(|p| used.contains(&p))
+        };
+        shared |= needed(&file);
+        take.retain(|f| !needed(f));
+    }
     let done = desk.doc.text(disk::MANIFEST).and_then(|text| {
         let text = manifest::arrange(&text.unwrap_or_default(), &order);
         let text = manifest::drop_section(&text, &format!("map {id}"));
+        let removed = |name: &str| (!shared && file == name) || take.iter().any(|f| f == name);
+        desk.doc.check_plans(&text, removed)?;
         let words = format!("Remove {title}");
-        let files = [(disk::MANIFEST, Some(text.as_str())), (&file, None)];
+        let mut files = vec![(disk::MANIFEST, Some(text.as_str()))];
+        if !shared {
+            files.push((&file, None));
+        }
         desk.doc.bring(&words, &files, &[], &take)
     });
     match done {
@@ -961,6 +1004,7 @@ fn remove(desk: &mut Desk, id: &str) {
                 let _ = desk.doc.open_map(next);
             }
             desk.campaign.chosen = next;
+            desk.campaign.chosen_id = None;
             desk.say(&format!("{title} is removed. Undo brings it back."));
         }
         Err(why) => desk.say(&why),
@@ -1042,13 +1086,15 @@ impl Part for Campaign {
             if self.last.is_some() {
                 *self = Campaign::default();
                 desk.campaign.chosen = None;
+                desk.campaign.chosen_id = None;
             }
             return;
         }
-        if let Some((file, open)) = self.pick.take() {
+        if let Some((file, id, open)) = self.pick.take() {
             desk.campaign.chosen = Some(file.clone());
-            if open {
-                work::open_map(&file, desk);
+            desk.campaign.chosen_id = Some(id);
+            if open && work::open_map(&file, desk) {
+                desk.doc.select_row(desk.campaign.chosen_id.clone());
             }
             ui.again();
         }
@@ -1058,6 +1104,7 @@ impl Part for Campaign {
         let known = |f: &String| desk.doc.maps().any(|m| m.1 == f);
         if desk.page == Page::Map || !desk.campaign.chosen.as_ref().is_some_and(known) {
             desk.campaign.chosen = desk.doc.map().map(str::to_owned);
+            desk.campaign.chosen_id = desk.doc.map_row().map(|m| m.id.clone());
         }
     }
 
@@ -1137,9 +1184,8 @@ impl Part for Campaign {
         };
         desk.status.chosen = desk
             .campaign
-            .chosen
-            .as_ref()
-            .and_then(|f| desk.doc.maps().find(|m| m.1 == f))
+            .selected(desk)
+            .and_then(|i| desk.doc.maps().nth(i))
             .map(|m| m.0.title.clone())
             .unwrap_or_default();
         desk.status.place = format!(
@@ -1183,6 +1229,105 @@ impl Part for Campaign {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn removing_a_map_leaves_shared_files_alone() {
+        use std::fs;
+        for dir in ["maps/map_b", "maps"] {
+            let root = std::env::temp_dir().join(format!("quarry-shared-{}", std::process::id()));
+            let folder = root.join("shared");
+            let other = folder.join("maps/map_b/plan.txt");
+            fs::create_dir_all(other.parent().unwrap()).unwrap();
+            fs::write(&other, "{}").unwrap();
+            let text = format!("[episode one]\nmaps = a b ending\n[map a]\ndir = {dir}\n[map b]\n");
+            fs::write(folder.join("mod.txt"), text).unwrap();
+            let mut desk = Desk {
+                doc: crate::doc::Doc::at(root.join("home")),
+                ..Desk::default()
+            };
+            desk.doc.open(&folder).unwrap();
+            remove(&mut desk, "a");
+            desk.doc.save().unwrap();
+            assert_eq!(fs::read_to_string(other).unwrap(), "{}");
+            assert_eq!(desk.doc.manifest().maps[0].id, "b");
+            desk.doc.end();
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn removing_a_map_keeps_the_other_maps_link_target() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("quarry-target-{}", std::process::id()));
+        for target in ["plan.txt", "other.json"] {
+            let folder = root.join(target);
+            let b = folder.join("maps/map_b/plan.txt");
+            fs::create_dir_all(folder.join("maps/map_a")).unwrap();
+            fs::create_dir_all(folder.join("maps/map_b")).unwrap();
+            fs::write(folder.join("maps/map_a/plan.txt"), "{}").unwrap();
+            fs::write(
+                folder.join("maps/map_a").join(target),
+                r#"{"wall":"tile514"}"#,
+            )
+            .unwrap();
+            std::os::unix::fs::symlink(format!("../map_a/{target}"), &b).unwrap();
+            fs::write(
+                folder.join("mod.txt"),
+                "[episode one]\nmaps = a b ending\n[map a]\n[map b]\n",
+            )
+            .unwrap();
+            let mut desk = Desk {
+                doc: crate::doc::Doc::at(root.join("home")),
+                ..Desk::default()
+            };
+            desk.doc.open(&folder).unwrap();
+            remove(&mut desk, "a");
+            desk.doc.save().unwrap();
+            desk.doc.open(&folder).unwrap();
+            assert!(b.is_symlink() && b.is_file());
+            assert_eq!(desk.doc.map_row().unwrap().id, "b");
+            assert_eq!(desk.doc.kept()["wall"], "tile514");
+            desk.doc.end();
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn removal_cannot_change_the_plan_on_reopening() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("quarry-bound-{}", std::process::id()));
+        let folder = root.join("mod");
+        fs::create_dir_all(folder.join("maps/map_b")).unwrap();
+        fs::write(folder.join("maps/map_b/plan.txt"), r#"{"wall":"tile514"}"#).unwrap();
+        fs::write(folder.join("b.json"), r#"{"wall":"tile315"}"#).unwrap();
+        let text = "[episode one]\nmaps = a b ending\n[map a]\ndir = maps/map_b\n[map b]\n";
+        fs::write(folder.join("mod.txt"), text).unwrap();
+        let mut desk = Desk {
+            doc: crate::doc::Doc::at(root.join("home")),
+            ..Desk::default()
+        };
+        desk.doc.open(&folder).unwrap();
+        desk.doc.open_map("b.json").unwrap();
+        desk.doc.change("Wall", |p| p["wall"] = "tile202".into());
+        remove(&mut desk, "a");
+        desk.doc.save().unwrap();
+        desk.doc.open(&folder).unwrap();
+        let b = desk
+            .doc
+            .maps()
+            .find(|m| m.0.id == "b")
+            .unwrap()
+            .1
+            .to_owned();
+        assert_eq!(desk.doc.plan_in(&b).unwrap()["wall"], "tile202");
+        assert_eq!(fs::read_to_string(folder.join("mod.txt")).unwrap(), text);
+        desk.doc.end();
+        fs::remove_dir_all(root).unwrap();
+    }
 
     fn order(words: &str) -> Vec<Episode> {
         let episode = |(i, maps): (usize, &str)| Episode {

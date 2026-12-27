@@ -149,7 +149,9 @@ impl Part for Column {
             rest.bottom(high)
         });
         let shelf = page == 0 && matches!(desk.tool, Tool::Thing | Tool::Texture) || picks;
-        let room = if shelf {
+        let room = if shelf && desk.tool == Tool::Thing && !desk.sample {
+            rest.top((rest.h * 0.5).round().min(190.0))
+        } else if shelf {
             rest.top(used.min((rest.h * 0.6).round()))
         } else {
             rest

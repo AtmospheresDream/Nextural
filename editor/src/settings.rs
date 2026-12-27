@@ -127,7 +127,94 @@ pub fn remember(desk: &mut Desk, path: &Path) {
     desk.recent.truncate(RECENT);
 }
 
+#[cfg(unix)]
+pub fn identity(file: &fs::File) -> io::Result<[u64; 2]> {
+    use std::os::unix::fs::MetadataExt;
+    let info = file.metadata()?;
+    Ok([info.dev(), info.ino()])
+}
+
+#[cfg(windows)]
+pub fn identity(file: &fs::File) -> io::Result<[u64; 2]> {
+    use std::os::windows::io::{AsRawHandle, RawHandle};
+    #[repr(C)]
+    #[derive(Default)]
+    struct Info {
+        attributes: u32,
+        times: [u32; 6],
+        volume: u32,
+        size: [u32; 2],
+        links: u32,
+        high: u32,
+        low: u32,
+    }
+    unsafe extern "system" {
+        fn GetFileInformationByHandle(file: RawHandle, info: *mut Info) -> i32;
+    }
+    let mut info = Info::default();
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &raw mut info) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok([
+        u64::from(info.volume),
+        u64::from(info.high) << 32 | u64::from(info.low),
+    ])
+}
+
+fn record(rescue: &Path, part: &Path, file: &fs::File) -> io::Result<PathBuf> {
+    let value = (part, identity(file)?, file.metadata()?.created()?);
+    let path = rescue.join(format!("saving-{}", std::process::id()));
+    fs::create_dir_all(rescue)?;
+    let mut note = fs::File::create_new(&path)?;
+    serde_json::to_writer(&mut note, &value)?;
+    Ok(path)
+}
+
+pub fn clean_part(note: &Path) {
+    let Some(pid) = note
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.strip_prefix("saving-"))
+        .and_then(|s| s.parse::<u32>().ok())
+    else {
+        return;
+    };
+    let Ok(data) = fs::read(note) else { return };
+    let Ok((part, saved, created)) =
+        serde_json::from_slice::<(PathBuf, [u64; 2], SystemTime)>(&data)
+    else {
+        return;
+    };
+    let suffix = format!(".{pid}.part");
+    if !part.is_absolute()
+        || !part
+            .file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s.starts_with('.') && s.ends_with(&suffix))
+    {
+        return;
+    }
+    if part.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        let Ok(file) = fs::File::options().read(true).write(true).open(&part) else {
+            return;
+        };
+        if file.try_lock().is_err() {
+            return;
+        }
+        if identity(&file).ok() == Some(saved)
+            && file.metadata().and_then(|m| m.created()).ok() == Some(created)
+        {
+            let _ = fs::remove_file(part);
+        }
+    }
+    let _ = fs::remove_file(note);
+}
+
 pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_part(path, bytes, None)
+}
+
+fn write_part(path: &Path, bytes: &[u8], rescue: Option<&Path>) -> io::Result<()> {
     use io::Write;
     let folder = path
         .parent()
@@ -139,8 +226,11 @@ pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     part.push(name);
     part.push(format!(".{}.part", std::process::id()));
     let part = folder.join(part);
+    let mut file = fs::File::create_new(&part)?;
+    let mut note = None;
     let done = (|| {
-        let mut file = fs::File::create(&part)?;
+        file.try_lock()?;
+        note = rescue.and_then(|dir| record(dir, &part, &file).ok());
         file.write_all(bytes)?;
         file.sync_all()?;
         if let Ok(old) = fs::metadata(path) {
@@ -148,6 +238,9 @@ pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
         }
         fs::rename(&part, path)
     })();
+    if let Some(note) = note {
+        let _ = fs::remove_file(note);
+    }
     if done.is_err() {
         let _ = fs::remove_file(&part);
     }
@@ -155,22 +248,44 @@ pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 pub fn save(path: &Path, bytes: &[u8], copies: &Path) -> io::Result<()> {
-    match fs::read(path) {
-        Ok(old) if old == bytes => return Ok(()),
-        Ok(old) => keep(path, &old, copies)?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
-    }
-    replace(path, bytes)
+    store(path, Some(bytes), copies, None, |_| Ok(None))
 }
 
 pub fn remove(path: &Path, copies: &Path) -> io::Result<()> {
+    store(path, None, copies, None, |_| Ok(None))
+}
+
+pub fn store(
+    path: &Path,
+    bytes: Option<&[u8]>,
+    copies: &Path,
+    rescue: Option<&Path>,
+    fallback: impl FnOnce(&io::Error) -> io::Result<Option<PathBuf>>,
+) -> io::Result<()> {
     match fs::read(path) {
-        Ok(old) => keep(path, &old, copies)?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Ok(old) if Some(old.as_slice()) == bytes => return Ok(()),
+        Ok(old) => {
+            if let Err(why) = keep(path, &old, copies) {
+                let Some(other) = fallback(&why)? else {
+                    return Err(io::Error::new(
+                        why.kind(),
+                        format!("cannot keep a copy in {}: {why}", copies.display()),
+                    ));
+                };
+                keep(path, &old, &other)?;
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            if bytes.is_none() {
+                return Ok(());
+            }
+        }
         Err(e) => return Err(e),
     }
-    fs::remove_file(path)
+    match bytes {
+        Some(data) => write_part(path, data, rescue),
+        None => fs::remove_file(path),
+    }
 }
 
 pub fn shift(from: &Path, to: &Path) -> io::Result<()> {
@@ -211,6 +326,44 @@ fn keep(path: &Path, old: &[u8], copies: &Path) -> io::Result<()> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_follows_the_recorded_part_even_after_the_link_changes() {
+        use std::os::unix::fs::symlink;
+        let pid = std::process::id();
+        let root = std::env::temp_dir().join(format!("quarry-saving-{pid}"));
+        let rescue = root.join("rescue");
+        let link = root.join("plan.json");
+        let real = root.join("real");
+        fs::create_dir_all(&real).unwrap();
+        let target = real.join("p.json");
+        fs::write(&target, "{}").unwrap();
+        symlink(&target, &link).unwrap();
+        let part = link
+            .canonicalize()
+            .unwrap()
+            .with_file_name(format!(".p.json.{pid}.part"));
+        let other = root.join(format!(".plan.json.{pid}.part"));
+        fs::write(&other, "{").unwrap();
+        let writer = fs::File::create_new(&part).unwrap();
+        writer.try_lock().unwrap();
+        let note = record(&rescue, &part, &writer).unwrap();
+        fs::remove_file(&link).unwrap();
+        symlink("another.json", &link).unwrap();
+        clean_part(&note);
+        assert!(part.exists() && other.exists() && note.exists());
+        drop(writer);
+        clean_part(&note);
+        assert!(!part.exists() && other.exists());
+        let file = fs::File::create_new(&part).unwrap();
+        let note = record(&rescue, &part, &file).unwrap();
+        fs::rename(&part, real.join("moved")).unwrap();
+        fs::write(&part, "").unwrap();
+        clean_part(&note);
+        assert!(part.exists() && other.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     fn folder(name: &str) -> PathBuf {
         let folder = std::env::temp_dir().join(format!("quarry-{name}-{}", std::process::id()));

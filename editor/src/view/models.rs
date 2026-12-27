@@ -567,7 +567,7 @@ impl Models {
         let _ = ask.send((game.clone(), kind.into()));
     }
 
-    pub fn tick(&mut self, gl: &Rc<glow::Context>, game: Option<&PathBuf>) -> bool {
+    pub fn tick(&mut self, gl: &Rc<crate::paint::Gl>, game: Option<&PathBuf>) -> bool {
         if self.game.as_ref() != game {
             *self = Models {
                 game: game.cloned(),
@@ -628,6 +628,7 @@ impl Models {
         shown: &Shown,
         from: [f64; 3],
         ray: [f64; 3],
+        allowed: impl Fn(Place) -> bool,
     ) -> Option<(Place, f64)> {
         let mut best: Option<(Place, f64)> = None;
         for zone in shape.geometry.things.iter().filter(|z| shows(z)) {
@@ -635,7 +636,7 @@ impl Models {
                 continue;
             };
             let row = rows::row(&shape.plan, &place);
-            if !row.is_some_and(|row| shown.has(class(&place, row))) {
+            if !allowed(place) || !row.is_some_and(|row| shown.has(class(&place, row))) {
                 continue;
             }
             let [x, y, z, w] = zone.turn;

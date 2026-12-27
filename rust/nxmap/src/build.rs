@@ -4,7 +4,7 @@ use crate::face::{Model, Object, seen, uv};
 use crate::light::{self, Baked, SKY, Watch};
 use crate::map::{LIGHTMAPS, MESH, Mesh, SURFACES, Vec3, Vertex, ZONES};
 use crate::place::{Faults, Place, Result};
-use crate::plan::{Exit, Plan};
+use crate::plan::{Exit, Lighting, Plan};
 use crate::png::Image;
 use crate::sector::{Cell, sectors};
 use crate::shape::{Air, Body, Mass, Shape, Texture, UP, limits, turned, wide};
@@ -15,7 +15,10 @@ use nxparse::content;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::path::Path;
+use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::{ErrorKind, Write as _};
+use std::path::{Path, PathBuf};
 
 const LIFTS: [(&str, f32); 40] = [
     ("start", 96.0),
@@ -268,6 +271,17 @@ pub fn path_bytes(body: &Body, parent: Option<&Body>) -> Result<Vec<u8>> {
     for (n, stop) in body.path.iter().enumerate() {
         let (next, to) = (add(home, stop.by), add(start, stop.turn));
         let count = ((stop.seconds * 60.0).round() as usize).max(1);
+        let rest = if once && n + 1 < body.path.len() {
+            (stop.wait * 60.0) as usize
+        } else {
+            0
+        };
+        if count.saturating_add(rest) > FRAMES_MAX - frames.len() {
+            return body.place.wrong(
+                "path",
+                format!("a path can have at most {FRAMES_MAX} frames at 60 per second. Shorten the path or use fewer stops"),
+            );
+        }
         for i in 1..=count {
             let part = i as f32 / count as f32;
             let mix = |a: Vec3, b: Vec3| [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * part);
@@ -278,17 +292,8 @@ pub fn path_bytes(body: &Body, parent: Option<&Body>) -> Result<Vec<u8>> {
             };
             frames.push((mix(last, next), mix(from, to), i == count, wait));
         }
-        if once && n + 1 < body.path.len() {
-            let rest = (stop.wait * 60.0) as usize;
-            frames.extend(vec![(next, to, false, 0); rest.min(FRAMES_MAX)]);
-        }
+        frames.extend(std::iter::repeat_n((next, to, false, 0), rest));
         (last, from) = (next, to);
-    }
-    if frames.len() > FRAMES_MAX {
-        return body.place.wrong(
-            "path",
-            format!("a path can take at most {} seconds in all", FRAMES_MAX / 60),
-        );
     }
     let origin = parent.map_or([0.0; 3], |p| p.home.map(|v| v as f32));
     let [x, y, z, w] = parent.map_or([0.0, 0.0, 0.0, 1.0], stance);
@@ -684,19 +689,119 @@ pub fn level_mesh(shape: &Shape, model: &Model, light: Option<&Baked>) -> (Mesh,
     (mesh, ends)
 }
 
+fn clear_parts(dir: &Path) {
+    if !fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut parts = Vec::new();
+    for entry in entries {
+        let Ok(entry) = entry else { return };
+        let name = entry.file_name();
+        let Some(n) = name.to_str().and_then(|s| s.parse::<u8>().ok()) else {
+            return;
+        };
+        if n > 70 || name != n.to_string().as_str() {
+            return;
+        }
+        if !entry.file_type().is_ok_and(|t| t.is_file()) {
+            return;
+        }
+        parts.push(entry.path());
+    }
+    for part in parts {
+        let _ = fs::remove_file(part);
+    }
+    let _ = fs::remove_dir(dir);
+}
+
+fn prepare(out: &Path) -> std::io::Result<(fs::File, PathBuf)> {
+    let dir = out.canonicalize()?;
+    let root = dir.ancestors().find(|p| p.join("mod.txt").is_file());
+    let parent = root.and_then(Path::parent).unwrap_or(&dir);
+    let base = if parent
+        .file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case("mods"))
+    {
+        parent.parent().unwrap_or(parent)
+    } else {
+        parent
+    };
+    let mut key = DefaultHasher::new();
+    dir.hash(&mut key);
+    let name = format!(".nxmap-build-{:016x}", key.finish());
+    #[cfg(not(windows))]
+    let lock = fs::File::open(&dir)?;
+    #[cfg(windows)]
+    let lock = {
+        use std::os::windows::fs::OpenOptionsExt;
+        const DELETE_ON_CLOSE: u32 = 0x04000000;
+        const OPEN_REPARSE_POINT: u32 = 0x00200000;
+        fs::File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .custom_flags(DELETE_ON_CLOSE | OPEN_REPARSE_POINT)
+            .open(base.join(format!("{name}.lock")))?
+    };
+    lock.lock()?;
+    clear_parts(&dir.join(".nxmap-build"));
+    let mut i = 0;
+    loop {
+        let pending = base.join(format!("{name}-{i}"));
+        clear_parts(&pending);
+        match fs::create_dir(&pending) {
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => i += 1,
+            result => return result.map(|()| (lock, pending)),
+        }
+    }
+}
+
 pub fn write_map(plan: &Plan, out_dir: &Path) -> std::result::Result<Vec<String>, String> {
     let files = map_files(plan)?;
     let failed = |e: std::io::Error| format!("{}: {e}", out_dir.display());
-    std::fs::create_dir_all(out_dir).map_err(failed)?;
-    for (name, data) in &files {
-        std::fs::write(out_dir.join(name), data).map_err(failed)?;
-    }
-    let mut names: Vec<String> = files.into_iter().map(|(name, _)| name.to_owned()).collect();
-    for (name, data) in pictures(plan) {
-        std::fs::write(out_dir.join(&name), data).map_err(failed)?;
-        names.push(name);
-    }
-    Ok(names)
+    fs::create_dir_all(out_dir).map_err(failed)?;
+    let (_lock, pending) = prepare(out_dir).map_err(failed)?;
+    let write = || {
+        let mut names = Vec::new();
+        let files = files
+            .into_iter()
+            .map(|(name, data)| (name.to_owned(), data));
+        for (name, data) in files.chain(pictures(plan)) {
+            let path = out_dir.join(&name);
+            let failed = |e: std::io::Error| format!("{}: {e}", path.display());
+            let part = pending.join(names.len().to_string());
+            let mut file = fs::File::create_new(part).map_err(failed)?;
+            match fs::symlink_metadata(&path) {
+                Ok(meta) if !meta.is_file() => {
+                    return Err(format!("{}: expected a regular file", path.display()));
+                }
+                Ok(meta) => {
+                    fs::File::options()
+                        .write(true)
+                        .open(&path)
+                        .map_err(failed)?;
+                    file.set_permissions(meta.permissions()).map_err(failed)?;
+                }
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                Err(e) => return Err(failed(e)),
+            }
+            file.write_all(&data).map_err(failed)?;
+            names.push(name);
+        }
+        for (i, name) in names.iter().enumerate() {
+            let path = out_dir.join(name);
+            fs::rename(pending.join(i.to_string()), &path)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        Ok(names)
+    };
+    let result = write();
+    fs::remove_dir_all(&pending).map_err(|e| format!("{}: {e}", pending.display()))?;
+    result
 }
 
 pub fn pictures(plan: &Plan) -> Vec<(String, Vec<u8>)> {
@@ -746,7 +851,16 @@ pub fn lit(value: &Value, draft: bool, watch: &Watch<'_>) -> std::result::Result
 fn scene(plan: &Plan, Level { shape, model, .. }: &Level) -> Scene {
     let corner = |p: P| p.map(|v| v as f32);
     let points = &model.points;
-    let level = model.flats.iter().flat_map(|f| {
+    let game = plan.lighting == Lighting::Game;
+    let casts = |f: &&crate::face::Flat| {
+        let look = &model.looks[f.look];
+        !game
+            || (look.skin != "sky"
+                && !["noshad", "novis", "blend"]
+                    .iter()
+                    .any(|s| look.spec.contains(s)))
+    };
+    let level = model.flats.iter().filter(casts).flat_map(|f| {
         let sky = model.looks[f.look].skin == "sky";
         let of = move |t: &[usize; 3]| (t.map(|i| corner(points[i])), sky);
         f.triangles.iter().map(of)
@@ -754,9 +868,24 @@ fn scene(plan: &Plan, Level { shape, model, .. }: &Level) -> Scene {
     let doors = shape.bodies[..shape.doors]
         .iter()
         .filter(|b| b.row.get("extra").is_some_and(|e| e.contains("blockview")))
-        .flat_map(|b| b.parts.iter().flat_map(|p| &p.faces))
-        .flat_map(|face| {
-            (2..face.len()).map(|i| ([face[0], face[i - 1], face[i]].map(corner), false))
+        .flat_map(|b| &b.parts)
+        .flat_map(|part| {
+            let (faces, shift) = if game {
+                let end = part.planes[0];
+                let centre = times(plus(part.min, part.max), 0.5);
+                (
+                    &part.faces[..1],
+                    times(end.normal, end.height(centre) + 0.01),
+                )
+            } else {
+                (&part.faces[..], [0.0; 3])
+            };
+            faces.iter().flat_map(move |face| {
+                (2..face.len()).map(move |i| {
+                    let tri = [face[0], face[i - 1], face[i]];
+                    (tri.map(|p| corner(plus(p, shift))), false)
+                })
+            })
         });
     Scene::new(level.chain(doors), plan.draft)
 }
@@ -859,6 +988,28 @@ fn bounds(vertices: &[Vertex]) -> (Vec3, Vec3) {
 #[cfg(test)]
 mod tests {
     use super::glow;
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn unfinished_files_stay_out_of_the_mod_list_and_the_zip() {
+        let game = std::env::temp_dir().join(format!("nxmap-game-{}", std::process::id()));
+        let mods = game.join("mods");
+        let folder = mods.join("two_rooms");
+        let level = folder.join("maps/map_rooms");
+        std::fs::create_dir(&game).unwrap();
+        std::fs::create_dir_all(&level).unwrap();
+        std::fs::write(folder.join("mod.txt"), "id = two_rooms").unwrap();
+        let (lock, pending) = super::prepare(&level).unwrap();
+        let part = pending.join("0");
+        std::fs::write(&part, "unfinished").unwrap();
+        drop(lock);
+        let outside = !pending.starts_with(mods.canonicalize().unwrap());
+        let (lock, _) = super::prepare(&level).unwrap();
+        assert!(!part.exists());
+        drop(lock);
+        std::fs::remove_dir_all(game).unwrap();
+        assert!(outside, "staged files are under mods");
+    }
 
     #[test]
     fn a_flare_has_the_colour_of_its_light() {

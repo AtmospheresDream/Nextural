@@ -326,7 +326,7 @@ impl Known {
         let tokens = lex::read(text);
         let word = |i: usize| tokens.get(i).map_or("", |t: &lex::Token| &text[t.range()]);
         for i in 0..tokens.len() {
-            let value = |i: usize| inner(word(i)).map(|w| w.replace("\\\"", "\""));
+            let value = |i: usize| inner(word(i));
             if word(i) == "[" && word(i + 2) == "]" {
                 rows.extend(value(i + 1).map(|name| Row {
                     name,
@@ -375,15 +375,19 @@ pub fn short(value: f64) -> String {
 }
 
 pub fn quoted(words: &str) -> String {
-    let mut out = String::from("\"");
+    format!("\"{}\"", escaped(words, '"'))
+}
+
+pub fn escaped(words: &str, quote: char) -> String {
+    let mut out = String::new();
     for c in words.chars() {
         match c {
-            '"' | '\\' => out.extend(['\\', c]),
+            c if c == quote || c == '\\' => out.extend(['\\', c]),
             c if c.is_control() => out.push(' '),
             c => out.push(c),
         }
     }
-    out + "\""
+    out
 }
 
 pub fn renamed(text: &str, sheet: &Sheet, new: &HashMap<String, String>) -> Option<String> {
@@ -394,8 +398,8 @@ pub fn renamed(text: &str, sheet: &Sheet, new: &HashMap<String, String>) -> Opti
             continue;
         };
         out.push_str(&text[from..named.at.start]);
-        let bare = quoted(new);
-        out.push_str(&bare[1..bare.len() - 1]);
+        let quote = text.as_bytes()[named.at.start - 1] as char;
+        out.push_str(&escaped(new, quote));
         from = named.at.end;
     }
     if from == 0 {
@@ -407,9 +411,12 @@ pub fn renamed(text: &str, sheet: &Sheet, new: &HashMap<String, String>) -> Opti
 
 pub fn near<'a>(word: &str, all: impl Iterator<Item = &'a str>) -> Option<&'a str> {
     let most = (word.chars().count() / 3).clamp(1, 3);
+    let word = word.to_lowercase();
+    let length = word.chars().count();
     let mut seen = HashSet::new();
     all.filter(|w| seen.insert(*w))
-        .map(|w| (steps(&word.to_lowercase(), &w.to_lowercase()), w))
+        .filter(|w| length.abs_diff(w.chars().count()) <= most)
+        .map(|w| (steps(&word, &w.to_lowercase()), w))
         .filter(|w| w.0 <= most)
         .min_by_key(|w| w.0)
         .map(|w| w.1)
@@ -417,25 +424,24 @@ pub fn near<'a>(word: &str, all: impl Iterator<Item = &'a str>) -> Option<&'a st
 
 fn steps(a: &str, b: &str) -> usize {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    let mut rows = vec![vec![0; b.len() + 1]; a.len() + 1];
-    for (i, row) in rows.iter_mut().enumerate() {
-        row[0] = i;
-    }
+    let mut rows = vec![vec![0; b.len() + 1]; 3];
     for (k, cell) in rows[0].iter_mut().enumerate() {
         *cell = k;
     }
     for i in 1..=a.len() {
+        let (here, last, before) = (i % 3, (i + 2) % 3, (i + 1) % 3);
+        rows[here][0] = i;
         for k in 1..=b.len() {
             let same = a[i - 1] == b[k - 1];
-            let mut best = rows[i - 1][k - 1] + usize::from(!same);
-            best = best.min(rows[i - 1][k] + 1).min(rows[i][k - 1] + 1);
+            let mut best = rows[last][k - 1] + usize::from(!same);
+            best = best.min(rows[last][k] + 1).min(rows[here][k - 1] + 1);
             if i > 1 && k > 1 && a[i - 1] == b[k - 2] && a[i - 2] == b[k - 1] {
-                best = best.min(rows[i - 2][k - 2] + 1);
+                best = best.min(rows[before][k - 2] + 1);
             }
-            rows[i][k] = best;
+            rows[here][k] = best;
         }
     }
-    rows[a.len()][b.len()]
+    rows[a.len() % 3][b.len()]
 }
 
 #[cfg(test)]
@@ -527,6 +533,28 @@ mod tests {
         );
         rows::remove(&mut plan, &[button]);
         assert_eq!(plan["movers"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn quoted_names_follow_their_thing() {
+        let name = r#"A "B" \ C"#;
+        let text = format!("map.thing({}):when(\"dies\", function() end)", quoted(name));
+        let sheet = Sheet::new(&text);
+        assert_eq!(sheet.whens[0].thing, name);
+        let more = format!(
+            "return {{ [{}] = {{ kind = \"beast_brute\" }} }}",
+            quoted(name)
+        );
+        assert_eq!(Known::read(&more).kind(name), Some("beast_brute"));
+        let new = HashMap::from([(name.into(), "plain".into())]);
+        assert_eq!(
+            renamed(&text, &sheet, &new).unwrap(),
+            "map.thing(\"plain\"):when(\"dies\", function() end)"
+        );
+        let text = "map.thing('plain')";
+        let new = HashMap::from([("plain".into(), "Lee's".into())]);
+        let text = renamed(text, &Sheet::new(text), &new).unwrap();
+        assert_eq!(Sheet::new(&text).things[0].name, "Lee's");
     }
 
     #[test]

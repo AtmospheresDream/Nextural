@@ -1,10 +1,32 @@
 use super::manifest;
+use crate::plan::{rows, size};
+use serde_json::{Value, json};
 
 pub struct Start {
     pub title: &'static str,
     pub about: &'static str,
     pub sky: &'static str,
     pub plan: &'static str,
+}
+
+pub fn fresh(text: &str, template: bool) -> Result<String, String> {
+    let text = text.trim_start_matches('\u{feff}');
+    let mut plan: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    if !plan.is_object() {
+        return Err("A map needs a plan.".into());
+    }
+    plan["lighting"] = json!("game");
+    if template
+        && let Some([room]) = plan["rooms"].as_array().map(Vec::as_slice)
+        && let Some(bounds) = size::limits("rooms", room)
+        && let Some([lamp]) = plan["lights"].as_array_mut().map(Vec::as_mut_slice)
+    {
+        let (high, radius) = size::room_light(bounds);
+        lamp["at"][1] = rows::number(high);
+        lamp["radius"] = rows::number(radius);
+        lamp["power"] = rows::number(size::ROOM_POWER);
+    }
+    nxmap::rewrite(text, &plan)
 }
 
 const fn start(title: &'static str, about: &'static str, plan: &'static str) -> Start {
@@ -80,11 +102,25 @@ mod tests {
 
     #[test]
     fn every_start_can_be_built_and_finished() {
-        for start in &ALL[1..] {
-            let plan = serde_json::from_str(start.plan).unwrap();
+        for start in &ALL {
+            let text = fresh(start.plan, true).unwrap();
+            let plan: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(plan["lighting"], "game");
+            if plan["rooms"] == json!([]) {
+                continue;
+            }
             let found = crate::live::faults(&plan, &[].into(), &[]);
             let words: Vec<&str> = found.iter().map(|p| p.message.as_str()).collect();
             assert!(words.is_empty(), "{}: {words:?}", start.title);
         }
+    }
+
+    #[test]
+    fn copying_a_map_keeps_its_lamps() {
+        let text = ALL[1].plan;
+        let mut old: Value = serde_json::from_str(text).unwrap();
+        let copy: Value = serde_json::from_str(&fresh(text, false).unwrap()).unwrap();
+        old["lighting"] = json!("game");
+        assert_eq!(copy, old);
     }
 }

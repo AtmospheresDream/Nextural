@@ -53,13 +53,23 @@ impl Body {
     pub fn text(&self, base: Option<&str>) -> Result<String, String> {
         match self {
             Body::Text(text) => Ok(text.to_string()),
-            Body::Plan(plan) => nxmap::rewrite(base.unwrap_or("{}\n"), plan)
-                .or_else(|_| nxmap::rewrite("{}\n", plan)),
+            Body::Plan(plan) => {
+                let base = base.unwrap_or("{}\n");
+                let clean = base.trim_start_matches('\u{feff}');
+                let mark = &base[..base.len() - clean.len()];
+                let mut text =
+                    nxmap::rewrite(clean, plan).or_else(|_| nxmap::rewrite("{}\n", plan))?;
+                if clean.contains("\r\n") && !clean.replace("\r\n", "").contains('\n') {
+                    text = text.replace("\r\n", "\n").replace('\n', "\r\n");
+                }
+                text.insert_str(0, mark);
+                Ok(text)
+            }
         }
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Paper {
     body: Option<Body>,
     base: Option<Arc<str>>,
@@ -99,6 +109,7 @@ impl Paper {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Chosen {
+    pasted: bool,
     pub places: Vec<Place>,
     pub sides: Vec<(Place, String)>,
 }
@@ -119,8 +130,10 @@ struct Move {
 }
 
 struct Step {
+    turn: u64,
     words: String,
     map: Option<String>,
+    map_id: Option<String>,
     changes: Vec<Change>,
     before: Chosen,
     after: Chosen,
@@ -158,13 +171,49 @@ pub struct Shift {
     pub both: bool,
 }
 
+fn folder_id(path: &Path) -> Result<[u64; 2], String> {
+    let mut options = std::fs::File::options();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x02000000;
+        options
+            .access_mode(0)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+    }
+    options
+        .open(path)
+        .and_then(|f| settings::identity(&f))
+        .map_err(|e| format!("Cannot identify {}: {e}", path.display()))
+}
+
+#[derive(Default)]
+struct Locks {
+    places: BTreeSet<Place>,
+    kinds: BTreeMap<&'static str, BTreeSet<String>>,
+    things: bool,
+}
+
+fn lock_kind(place: Place, row: &Value) -> &str {
+    match (place.list, rows::word(row, "kind")) {
+        ("doors", "") => "closedoor",
+        ("exit", "") => "button",
+        (_, kind) => kind,
+    }
+}
+
 pub struct Doc {
+    opened: Option<[u64; 2]>,
     home: PathBuf,
     folder: Option<PathBuf>,
     manifest: Manifest,
     plans: Vec<String>,
     papers: BTreeMap<String, Paper>,
     map: Option<String>,
+    map_id: Option<String>,
+    pub(crate) cut: Option<crate::code::state::Cut>,
+    pub(crate) followed: Option<String>,
     steps: Vec<Step>,
     at: usize,
     sketch: Option<Arc<Value>>,
@@ -173,6 +222,8 @@ pub struct Doc {
     base: [f64; 3],
     chosen: Chosen,
     hidden: HashMap<String, BTreeSet<Place>>,
+    locks: HashMap<String, Locks>,
+    pub plane: Option<[f64; 3]>,
     version: u64,
     picks: u64,
     trail: VecDeque<(u64, Arc<Patch>, bool)>,
@@ -206,11 +257,15 @@ impl Doc {
     pub fn at(home: PathBuf) -> Doc {
         Doc {
             home,
+            opened: None,
             folder: None,
             manifest: Manifest::default(),
             plans: vec![],
             papers: BTreeMap::new(),
             map: None,
+            map_id: None,
+            cut: None,
+            followed: None,
             steps: vec![],
             at: 0,
             sketch: None,
@@ -219,6 +274,8 @@ impl Doc {
             base: [0.0; 3],
             chosen: Chosen::default(),
             hidden: HashMap::new(),
+            locks: HashMap::new(),
+            plane: None,
             version: 1,
             picks: 1,
             trail: VecDeque::new(),
@@ -252,9 +309,11 @@ impl Doc {
     }
 
     pub fn left(&self) -> Vec<Left> {
-        let mut out = keeper::left(&self.rescue());
-        out.retain(|l| l.folder.is_dir());
-        out
+        keeper::left(&self.rescue())
+    }
+
+    pub fn resumed(&self, left: Left) {
+        self.keeper.retire(left, self.copies());
     }
 
     pub fn put_away(&self, left: Left) {
@@ -262,7 +321,11 @@ impl Doc {
     }
 
     pub fn open(&mut self, path: &Path) -> Result<(), String> {
-        let found = disk::find(path)?;
+        self.open_found(disk::find(path)?)
+    }
+
+    pub fn open_found(&mut self, found: disk::Found) -> Result<(), String> {
+        let opened = folder_id(&found.folder)?;
         let text = disk::read(&found.folder.join(disk::MANIFEST))?;
         self.close();
         if !self.keeper.runs() {
@@ -272,6 +335,7 @@ impl Doc {
             let paper = Paper::new(disk::MANIFEST, text);
             self.papers.insert(disk::MANIFEST.into(), paper);
         }
+        self.opened = Some(opened);
         self.folder = Some(found.folder);
         self.read_manifest();
         if let Some(plan) = found.plan {
@@ -283,7 +347,9 @@ impl Doc {
                 });
                 self.plans.push(plan.clone());
             }
-            self.open_map(&plan)?;
+            if self.folder().is_some_and(|f| f.join(&plan).exists()) {
+                self.open_map(&plan)?;
+            }
         } else if let Some(folder) = &self.folder {
             let there = |file: &&String| folder.join(file.as_str()).is_file();
             if let Some(first) = self.plans.iter().find(there).cloned() {
@@ -353,7 +419,13 @@ impl Doc {
         let Some(text) = self.text(disk::MANIFEST)? else {
             return Err("There is no mod.txt here yet.".into());
         };
-        self.put_manifest(words, false, &manifest::set(&text, section, key, value))
+        let new = manifest::set(&text, section, key, value);
+        if key == "title"
+            && let Some(id) = section.strip_prefix("map ")
+        {
+            return self.put_manifest(&format!("{words} of {id}"), true, &new);
+        }
+        self.put_manifest(words, false, &new)
     }
 
     pub fn put_manifest(&mut self, words: &str, goes_on: bool, new: &str) -> Result<(), String> {
@@ -375,13 +447,49 @@ impl Doc {
         self.manifest.maps.iter().zip(files)
     }
 
+    pub(crate) fn plan_links<'a>(
+        &self,
+        sources: impl Iterator<Item = &'a str>,
+    ) -> BTreeMap<String, String> {
+        let mut links = BTreeMap::new();
+        if self.plans.len() < 2 {
+            return links;
+        }
+        let path = |file: &str| disk::inside(self.folder()?, file).ok()?.canonicalize().ok();
+        let plans = sources.filter(|f| self.plan_of(f).is_some());
+        let targets: BTreeMap<_, _> = plans.filter_map(|f| Some((path(f)?, f))).collect();
+        if !targets.is_empty() {
+            for file in &self.plans {
+                if !self.is_touched(file)
+                    && let Some(target) = path(file).and_then(|p| targets.get(&p))
+                    && file != *target
+                {
+                    links.insert(file.clone(), (*target).into());
+                }
+            }
+        }
+        links
+    }
+
     pub fn map(&self) -> Option<&str> {
         self.map.as_deref()
     }
 
     pub fn map_row(&self) -> Option<&MapRow> {
         let map = self.map()?;
-        self.maps().find(|m| m.1 == map).map(|m| m.0)
+        self.row_index(map, self.map_id.as_deref())
+            .and_then(|i| self.manifest.maps.get(i))
+    }
+
+    pub fn row_index(&self, file: &str, id: Option<&str>) -> Option<usize> {
+        let matches = |(row, path): (&MapRow, &str)| path == file && Some(row.id.as_str()) == id;
+        self.maps()
+            .position(matches)
+            .or_else(|| self.plans.iter().position(|p| p == file))
+    }
+
+    pub fn select_row(&mut self, id: Option<String>) {
+        self.map_id = id;
     }
 
     pub fn open_map(&mut self, file: &str) -> Result<(), String> {
@@ -395,7 +503,9 @@ impl Doc {
         self.touched.clear();
         self.drift = Drift::default();
         self.base = [0.0; 3];
+        self.map_id = None;
         self.map = map;
+        self.plane = None;
         self.chosen = Chosen::default();
         self.picks += 1;
         self.version += 1;
@@ -424,6 +534,32 @@ impl Doc {
         }
     }
 
+    pub fn check_plans(&self, text: &str, removed: impl Fn(&str) -> bool) -> Result<(), String> {
+        let Some(folder) = self.folder() else {
+            return Ok(());
+        };
+        let there = |name: &str| {
+            !removed(name)
+                && !self.gone.contains(name)
+                && self
+                    .papers
+                    .get(name)
+                    .map_or_else(|| folder.join(name).is_file(), |p| p.body.is_some())
+        };
+        let (manifest, files) = disk::maps(text, &|_| None, &there);
+        for (row, file) in manifest.maps.iter().zip(files) {
+            if let Some((_, old)) = self.maps().find(|m| m.0.id == row.id)
+                && file != old
+            {
+                return Err(format!(
+                    "Cannot remove the map. {} would open {file} instead of {old}.",
+                    row.title
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn read_manifest(&mut self) {
         let (Some(folder), Some(paper)) = (&self.folder, self.papers.get(disk::MANIFEST)) else {
             return;
@@ -436,7 +572,11 @@ impl Doc {
             None => folder.join(file).is_file(),
         };
         let known = |map: &MapRow| {
-            let before = self.manifest.maps.iter().position(|m| m.dir == map.dir);
+            let mut rows = self.manifest.maps.iter();
+            let before = rows
+                .clone()
+                .position(|m| m.dir == map.dir && m.id == map.id)
+                .or_else(|| rows.position(|m| m.dir == map.dir));
             before.and_then(|i| self.plans.get(i).cloned())
         };
         let (mut manifest, mut plans) = disk::maps(text, &known, &there);
@@ -552,6 +692,38 @@ impl Doc {
             Some((Body::Text(text), _)) => Ok(Some(text.clone())),
             Some((plan, base)) => Ok(Some(plan.text(base)?.into())),
         }
+    }
+
+    pub fn health(&mut self) -> BTreeMap<&'static str, f64> {
+        let manifest = self.text(disk::MANIFEST).ok().flatten();
+        let id = self
+            .manifest
+            .id
+            .split('#')
+            .next()
+            .unwrap_or_default()
+            .trim();
+        let Some(summary) = manifest.and_then(|m| nxparse::mods::summary(id, m.as_bytes()).ok())
+        else {
+            return BTreeMap::new();
+        };
+        let read = |file: &String| {
+            if !self.papers.contains_key(file) {
+                let path = disk::inside(self.folder()?, file).ok()?;
+                let meta = path.metadata().ok()?;
+                if !meta.is_file() || meta.len() > nxparse::gamedata::FILE_MAX as u64 {
+                    return None;
+                }
+            }
+            self.text(file).ok().flatten()
+        };
+        let files: Vec<_> = summary.gamedata.iter().map(read).collect();
+        nxparse::gamedata::health(
+            files
+                .iter()
+                .map(|f| f.as_ref().map(|s| s.as_bytes()))
+                .collect(),
+        )
     }
 
     pub fn plan_in(&mut self, file: &str) -> Result<Arc<Value>, String> {
@@ -739,6 +911,13 @@ impl Doc {
         Ok(())
     }
 
+    pub(crate) fn applied_here(&self, turn: u64) -> bool {
+        self.steps[..self.at]
+            .iter()
+            .rev()
+            .any(|s| s.turn == turn && s.map == self.map)
+    }
+
     pub fn travels(&self) -> u64 {
         self.travels
     }
@@ -782,10 +961,19 @@ impl Doc {
         }
         self.turns += 1;
         let before = self.chosen.clone();
+        let plan = changes
+            .iter()
+            .any(|c| matches!(c, Change::Plan(file, _) if self.map() == Some(file)));
+        let old = plan.then(|| (self.kept().clone(), self.version));
         self.go(&changes, true);
         let last = self.at.checked_sub(1).and_then(|i| self.steps.get_mut(i));
         if let Some(last) = last.filter(|s| {
-            goes_on && s.open && s.words == words && s.map == self.map && s.at.elapsed() < GOES_ON
+            goes_on
+                && s.open
+                && s.words == words
+                && s.map == self.map
+                && s.map_id == self.map_id
+                && s.at.elapsed() < GOES_ON
         }) {
             for change in changes {
                 match (last.changes.last_mut(), change) {
@@ -800,8 +988,10 @@ impl Doc {
         } else {
             self.steps.truncate(self.at);
             self.steps.push(Step {
+                turn: self.turns,
                 words: words.into(),
                 map: self.map.clone(),
+                map_id: self.map_id.clone(),
                 changes,
                 before,
                 after: self.chosen.clone(),
@@ -813,6 +1003,9 @@ impl Doc {
             }
         }
         self.at = self.steps.len();
+        if let Some((plan, version)) = old {
+            crate::code::state::follow(self, &plan, version);
+        }
         self.follow_maps();
         self.keep_safe();
     }
@@ -831,6 +1024,12 @@ impl Doc {
                     let mut plan = Value::clone(plan);
                     patch.apply(&mut plan, forward);
                     self.lay(file, Some(Body::Plan(Arc::new(plan))));
+                    if let Some(locks) = self.locks.get_mut(file) {
+                        let old = std::mem::take(&mut locks.places);
+                        locks
+                            .places
+                            .extend(old.into_iter().filter_map(|p| patch.follow(p, forward)));
+                    }
                     if let Some(hidden) = self.hidden.get_mut(file) {
                         let old = std::mem::take(hidden);
                         hidden.extend(old.into_iter().filter_map(|p| patch.follow(p, forward)));
@@ -955,10 +1154,18 @@ impl Doc {
                     .and_then(|_| patch.follow(Place { part: None, ..*p }, forward))
             })
         };
-        let Chosen { places, sides } = std::mem::take(&mut self.chosen);
+        let Chosen {
+            places,
+            sides,
+            pasted,
+        } = std::mem::take(&mut self.chosen);
+        self.chosen.pasted = pasted;
         self.chosen.places = places.iter().filter_map(to).collect();
         let side = |(p, name): (Place, String)| Some((to(&p)?, name));
         self.chosen.sides = sides.into_iter().filter_map(side).collect();
+        if self.locked() {
+            self.set_chosen(self.chosen.clone());
+        }
         self.picks += 1;
     }
 
@@ -968,6 +1175,32 @@ impl Doc {
         }
         let later = self.trail.iter().filter(|t| t.0 > since);
         later.into_iter().try_fold(place, |p, t| t.1.follow(p, t.2))
+    }
+
+    pub fn back_to_text(&mut self, step: &str, file: &str, text: &str) -> bool {
+        for (count, prior) in self.steps[..self.at].iter().rev().enumerate() {
+            if !prior.open || prior.words != step || prior.map != self.map {
+                return false;
+            }
+            let Some(Change::Whole(name, before, _)) = prior.changes.first() else {
+                return false;
+            };
+            if name != file {
+                return false;
+            }
+            let old = match before {
+                Some(Body::Text(words)) => words.trim_end(),
+                None => "",
+                _ => return false,
+            };
+            if old == text {
+                for _ in 0..=count {
+                    self.undo();
+                }
+                return true;
+            }
+        }
+        false
     }
 
     pub fn undo(&mut self) -> Option<String> {
@@ -994,7 +1227,10 @@ impl Doc {
         for step in steps.iter_mut().rev().take_while(|s| s.open) {
             step.open = false;
         }
-        if let Some(step) = steps.get_mut(at).filter(|s| !forward && s.map == self.map) {
+        if let Some(step) = steps
+            .get_mut(at)
+            .filter(|s| !forward && s.map == self.map && s.map_id == self.map_id)
+        {
             step.after = self.chosen.clone();
         }
         let step = steps.get(at);
@@ -1005,6 +1241,7 @@ impl Doc {
             }
             self.go(&step.changes, forward);
             if step.map == self.map {
+                self.map_id.clone_from(&step.map_id);
                 let chosen = if forward { &step.after } else { &step.before };
                 self.set_chosen(chosen.clone());
             }
@@ -1046,7 +1283,7 @@ impl Doc {
     pub fn slide_and(&mut self, by: [f64; 3], then: impl FnOnce(&mut Value)) {
         let same = self.drift.from == self.chosen.places;
         if self.sketch.is_none() || !same {
-            let places = rows::with_inside(self.kept(), &self.chosen.places, &[]);
+            let places = self.with_inside(self.chosen(), &[]);
             if !same || *self.drift.places != places {
                 self.drift = Drift {
                     from: self.chosen.places.clone(),
@@ -1064,8 +1301,9 @@ impl Doc {
         let places = self.drift.places.clone();
         let lock = self.lock && !self.slow;
         let since = Instant::now();
+        let attached = !self.chosen.pasted;
         self.sketch(&[], |plan| {
-            rows::shift_all(plan, &places, by, lock);
+            rows::shift_rows(plan, &places, by, lock, attached);
             then(plan);
         });
         self.slow |= lock && since.elapsed() > FRAME;
@@ -1130,12 +1368,37 @@ impl Doc {
 
     fn set_chosen(&mut self, mut chosen: Chosen) {
         let plan = self.kept();
-        chosen.places.retain(|p| rows::row(plan, p).is_some());
-        chosen.sides.retain(|s| rows::row(plan, &s.0).is_some());
+        chosen
+            .places
+            .retain(|p| self.pickable(*p) && rows::row(plan, p).is_some());
+        chosen
+            .sides
+            .retain(|s| self.pickable(s.0) && rows::row(plan, &s.0).is_some());
         if chosen != self.chosen {
             self.chosen = chosen;
             self.picks += 1;
         }
+    }
+
+    pub fn with_inside(&self, all: &[Place], but: &[Place]) -> Vec<Place> {
+        if self.chosen.pasted {
+            all.to_vec()
+        } else {
+            rows::with_inside(self.kept(), all, but)
+        }
+    }
+
+    pub fn copy_selection(&self) -> rows::Rows {
+        if self.chosen.pasted {
+            rows::selected(self.kept(), self.chosen())
+        } else {
+            rows::copies(self.kept(), self.chosen())
+        }
+    }
+
+    pub fn choose_pasted(&mut self, all: &[Place]) {
+        self.choose(all);
+        self.chosen.pasted = all.iter().any(|p| p.list == "rooms");
     }
 
     pub fn choose(&mut self, all: &[Place]) {
@@ -1146,6 +1409,7 @@ impl Doc {
             }
         }
         self.set_chosen(Chosen {
+            pasted: false,
             places,
             sides: vec![],
         });
@@ -1153,9 +1417,73 @@ impl Doc {
 
     pub fn choose_sides(&mut self, all: &[(Place, String)]) {
         self.set_chosen(Chosen {
+            pasted: false,
             places: vec![],
             sides: all.to_vec(),
         });
+    }
+
+    fn locks(&self) -> Option<&Locks> {
+        self.locks.get(self.map()?)
+    }
+
+    pub fn locked(&self) -> bool {
+        self.locks()
+            .is_some_and(|l| l.things || !l.places.is_empty() || !l.kinds.is_empty())
+    }
+
+    pub fn only_things(&self) -> bool {
+        self.locks().is_some_and(|l| l.things)
+    }
+
+    pub fn pickable(&self, mut place: Place) -> bool {
+        let Some(locks) = self.locks() else {
+            return true;
+        };
+        place.part = None;
+        if locks.things && !matches!(place.list, "actors" | "start" | "exit" | "triggers") {
+            return false;
+        }
+        !locks.places.contains(&place)
+            && locks.kinds.get(place.list).is_none_or(|kinds| {
+                rows::row(self.kept(), &place)
+                    .is_some_and(|row| !kinds.contains(lock_kind(place, row)))
+            })
+    }
+
+    pub fn freeze(&mut self, by_kind: bool) {
+        let Some(map) = self.map.clone() else { return };
+        let places = self
+            .chosen()
+            .iter()
+            .chain(self.chosen_sides().iter().map(|s| &s.0));
+        let places: BTreeSet<_> = places.map(|p| Place { part: None, ..*p }).collect();
+        if by_kind {
+            let kinds: Vec<_> = places
+                .iter()
+                .filter_map(|p| Some((p.list, lock_kind(*p, self.row(p)?).to_owned())))
+                .collect();
+            let locks = self.locks.entry(map).or_default();
+            for (list, kind) in kinds {
+                locks.kinds.entry(list).or_default().insert(kind);
+            }
+        } else {
+            self.locks.entry(map).or_default().places.extend(places);
+        }
+        self.set_chosen(self.chosen.clone());
+    }
+
+    pub fn toggle_things(&mut self) {
+        let Some(map) = self.map.clone() else { return };
+        let locks = self.locks.entry(map).or_default();
+        locks.things = !locks.things;
+        self.set_chosen(self.chosen.clone());
+    }
+
+    pub fn unlock(&mut self) {
+        if let Some(map) = &self.map {
+            self.locks.remove(map);
+        }
     }
 
     fn hidden_now(&mut self) -> Option<&mut BTreeSet<Place>> {
@@ -1243,6 +1571,11 @@ impl Doc {
         self.keeper.keep(Work {
             folder: folder.clone(),
             map: self.map.clone().unwrap_or_default(),
+            manifest: self
+                .papers
+                .get(disk::MANIFEST)
+                .filter(|p| !p.unsaved)
+                .and_then(|p| p.base.clone()),
             files: files.collect(),
         });
     }
@@ -1290,13 +1623,13 @@ impl Doc {
                 paper.seen(file, base.clone());
             }
         }
-        self.keep_safe();
-        if self.plan_of(map).is_some() {
+        if !map.is_empty() && self.plan_in(map).is_ok() {
             self.turn_to(Some(map.into()));
             if let Some(step) = self.steps.last_mut() {
                 step.map = self.map.clone();
             }
         }
+        self.keep_safe();
         Ok(())
     }
 
@@ -1377,6 +1710,9 @@ impl Doc {
         if let Some(paper) = self.papers.remove(from) {
             self.papers.insert(to.into(), paper);
         }
+        if let Some(locks) = self.locks.remove(from) {
+            self.locks.insert(to.into(), locks);
+        }
         if let Some(hidden) = self.hidden.remove(from) {
             self.hidden.insert(to.into(), hidden);
         }
@@ -1406,13 +1742,29 @@ impl Doc {
 
     pub fn news(&mut self) -> Vec<String> {
         let mut out = self.keeper.changed();
+        if !out.is_empty() && self.moved() {
+            self.trouble = Some("The mod folder has moved. Use Save to find it.".into());
+            return vec![];
+        }
         if out.iter().any(|f| disk::is_plan(f)) {
             out.extend(self.follow_plans());
             self.follow_maps();
             out.sort();
             out.dedup();
         }
-        out.retain(|file| self.is_changed(file) && !self.agrees(file));
+        out.retain(|file| {
+            if !self.is_changed(file) {
+                return false;
+            }
+            let broken = self.papers.get(file).is_some_and(|p| p.fault.is_some());
+            if !self.agrees(file) {
+                return true;
+            }
+            if broken {
+                self.trouble = Some(format!("{file} can be read again and is up to date here"));
+            }
+            false
+        });
         out
     }
 
@@ -1467,6 +1819,7 @@ impl Doc {
         }
         let name = file.rsplit('/').next().unwrap_or(file);
         let words = format!("{name} changed outside");
+        let redo = self.redo_words().is_some();
         if let (Some(Body::Plan(mine)), Some(Body::Plan(theirs))) = (&paper.body, &paper.saved) {
             let patch = Patch::from_outside(mine, theirs);
             if !patch.is_empty() {
@@ -1476,6 +1829,11 @@ impl Doc {
         } else {
             let theirs = paper.saved.clone();
             self.commit(&words, false, vec![(file.into(), theirs)]);
+        }
+        if redo && self.redo_words().is_none() {
+            self.trouble = Some(format!(
+                "{name} changed outside. You can no longer redo the steps you undid."
+            ));
         }
         if let Some(paper) = self.papers.get_mut(file) {
             paper.taken = Some(Instant::now());
@@ -1487,7 +1845,9 @@ impl Doc {
     }
 
     pub fn keep_mine(&mut self, file: &str) -> Result<(), String> {
-        self.see(file)?;
+        if !self.moved() {
+            self.see(file)?;
+        }
         self.keep_safe();
         Ok(())
     }
@@ -1504,15 +1864,53 @@ impl Doc {
         Ok(())
     }
 
+    pub fn moved(&self) -> bool {
+        self.folder()
+            .is_some_and(|folder| folder_id(folder).ok() != self.opened)
+    }
+
+    pub fn locate(&mut self, folder: &Path) -> Result<(), String> {
+        if Some(folder_id(folder)?) != self.opened {
+            return Err("That is a different folder. Choose the original mod folder.".into());
+        }
+        self.folder = Some(folder.into());
+        self.watch();
+        self.keep_safe();
+        Ok(())
+    }
+
     pub fn save(&mut self) -> Result<usize, Fault> {
         self.drop_sketch();
         let Some(folder) = self.folder.clone() else {
             return Ok(0);
         };
-        let mut files: Vec<String> = self.unsaved().map(str::to_owned).collect();
-        let mut taken = vec![];
+        if self.moved() {
+            return Err(Fault::Failed(format!(
+                "The mod folder is missing or has been replaced at {}.",
+                folder.display()
+            )));
+        }
+        let files: Vec<String> = self.unsaved().map(str::to_owned).collect();
+        let mut targets = BTreeMap::new();
+        let mut pending = vec![];
         for file in &files {
-            let there = disk::read(&folder.join(file)).map_err(Fault::Failed)?;
+            let path = disk::inside(&folder, file).map_err(Fault::Failed)?;
+            let path = if self.papers[file].body.is_some() && (path.exists() || path.is_symlink()) {
+                path.canonicalize()
+                    .map_err(|why| Fault::Failed(format!("{file} cannot be followed: {why}")))?
+            } else {
+                path
+            };
+            if let Some(first) = targets.insert(path.clone(), file) {
+                return Err(Fault::Failed(format!(
+                    "{first} and {file} lead to the same file. Undo one edit or separate the plans before saving."
+                )));
+            }
+            pending.push((file, path));
+        }
+        let mut taken = vec![];
+        for &(file, ref path) in &pending {
+            let there = disk::read(path).map_err(Fault::Failed)?;
             let base = self.papers.get(file).and_then(|p| p.base.as_deref());
             if there.as_deref() != base && !self.agrees(file) {
                 if self.is_touched(file) {
@@ -1522,13 +1920,16 @@ impl Doc {
                 taken.push(file.clone());
             }
         }
-        files.retain(|file| !taken.contains(file));
+        pending.retain(|(file, _)| !taken.contains(file));
+        let links = self.plan_links(self.unsaved());
+        let rescue = self.rescue();
         let copies = self.copies().join(copies_of(&folder));
-        for file in &files {
+        let mut beside = None;
+        let count = pending.len();
+        for (file, path) in pending {
             let Some(paper) = self.papers.get_mut(file) else {
                 continue;
             };
-            let path = folder.join(file);
             let copies = Path::new(file)
                 .parent()
                 .map_or(copies.clone(), |p| copies.join(p));
@@ -1536,15 +1937,59 @@ impl Doc {
                 Some(body) => Some(body.text(paper.base.as_deref()).map_err(Fault::Failed)?),
                 None => None,
             };
-            let done = match &text {
-                Some(text) => settings::save(&path, text.as_bytes(), &copies),
-                None => settings::remove(&path, &copies),
-            };
+            let done = settings::store(
+                &path,
+                text.as_deref().map(str::as_bytes),
+                &copies,
+                Some(&rescue),
+                |why| {
+                    use std::io::ErrorKind;
+                    if !matches!(
+                        why.kind(),
+                        ErrorKind::StorageFull | ErrorKind::QuotaExceeded
+                    ) {
+                        return Ok(None);
+                    }
+                    let Some(parent) = folder.parent() else {
+                        return Ok(None);
+                    };
+                    if beside.is_none() {
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default();
+                        let dir = parent.join(format!(".quarry-copies-{}", now.as_nanos()));
+                        std::fs::create_dir(&dir).map_err(|e| {
+                            std::io::Error::new(
+                                e.kind(),
+                                format!(
+                                    "{} is full and no copy can be kept beside the mod: {e}",
+                                    copies.display()
+                                ),
+                            )
+                        })?;
+                        beside = Some(dir);
+                    }
+                    let inner = Path::new(file).parent().unwrap_or(Path::new(""));
+                    Ok(beside.as_ref().map(|d| d.join(inner)))
+                },
+            );
             done.map_err(|why| Fault::Failed(format!("{file} cannot be saved: {why}")))?;
             paper.base = text.map(Into::into);
             paper.saved = paper.body.clone();
             paper.fault = None;
             paper.unsaved = false;
+            for (alias, source) in &links {
+                if source != file || !self.papers.contains_key(alias) {
+                    continue;
+                }
+                if self.map() == Some(alias)
+                    && let (Some(old), Some(new)) = (self.plan_of(alias), self.plan_of(file))
+                {
+                    let patch = Patch::between(old, new);
+                    self.follow(&Arc::new(patch), true);
+                }
+                self.papers.insert(alias.clone(), self.papers[file].clone());
+            }
         }
         let comes = self.comes.clone();
         for (file, new) in &comes {
@@ -1561,8 +2006,14 @@ impl Doc {
             }
             self.gone.remove(file);
         }
+        if let Some(dir) = beside {
+            self.trouble = Some(format!(
+                "Saved. The home disk is full. Previous files are in {}",
+                dir.display()
+            ));
+        }
         self.keep_safe();
-        Ok(files.len() + comes.len() + gone.len())
+        Ok(count + comes.len() + gone.len())
     }
 
     pub fn snapshot(&self) -> Option<Snapshot> {
@@ -1570,6 +2021,10 @@ impl Doc {
             let base = paper.base.clone();
             (file.clone(), (paper.body.clone(), base, paper.unsaved))
         });
+        let mut papers: BTreeMap<_, _> = papers.collect();
+        for (alias, source) in self.plan_links(self.unsaved()) {
+            papers.insert(alias, papers[&source].clone());
+        }
         Some(Snapshot {
             folder: self.folder.clone()?,
             id: self.id(),
@@ -1578,7 +2033,7 @@ impl Doc {
             plans: self.plans.clone(),
             gone: self.gone.clone(),
             comes: self.comes.clone(),
-            papers: papers.collect(),
+            papers,
         })
     }
 
@@ -1725,6 +2180,204 @@ mod tests {
         (bench, doc)
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn two_edits_to_one_destination_stay_in_the_editor() {
+        let bench = Bench::new("aliases");
+        let a = "maps/map_a/plan.txt";
+        let b = "maps/map_b/plan.txt";
+        let folder = bench.0.join("mod");
+        for name in [a, b] {
+            fs::create_dir_all(folder.join(name).parent().unwrap()).unwrap();
+        }
+        let about = "[episode one]\nmaps = a b ending\n[map a]\n[map b]\n";
+        fs::write(folder.join("mod.txt"), about).unwrap();
+        let old = r#"{"wall":"tile514"}"#;
+        fs::write(folder.join(a), old).unwrap();
+        std::os::unix::fs::symlink("../map_a/plan.txt", folder.join(b)).unwrap();
+        let mut doc = bench.doc();
+        doc.open(&folder).unwrap();
+        doc.change("Wall", |p| p["wall"] = json!("tile202"));
+        doc.open_map(b).unwrap();
+        doc.change("Floor", |p| p["floor"] = json!("tile315"));
+        assert!(matches!(doc.save(), Err(Fault::Failed(_))));
+        assert!(doc.is_touched(a) && doc.is_touched(b));
+        assert_eq!(doc.plan_in(a).unwrap()["wall"], "tile202");
+        assert_eq!(doc.plan_in(b).unwrap()["floor"], "tile315");
+        for file in [a, b] {
+            assert_eq!(fs::read_to_string(folder.join(file)).unwrap(), old);
+        }
+        assert!(folder.join(b).is_symlink());
+        doc.undo();
+        doc.save().unwrap();
+        for file in [a, b] {
+            assert!(
+                fs::read_to_string(folder.join(file))
+                    .unwrap()
+                    .contains("tile202")
+            );
+        }
+    }
+
+    #[test]
+    fn another_folder_with_the_same_name_is_not_the_open_mod() {
+        let (bench, mut doc) = bench("replacement");
+        put(&mut doc, 0);
+        let folder = bench.0.join("my_mod");
+        let moved = bench.0.join("away");
+        fs::rename(&folder, &moved).unwrap();
+        fs::create_dir(&folder).unwrap();
+        doc.keep_mine(MAP).unwrap();
+        assert!(matches!(doc.save(), Err(Fault::Failed(_))));
+        assert!(doc.is_unsaved() && !folder.join(MAP).exists());
+        fs::remove_dir(&folder).unwrap();
+        fs::rename(moved, folder).unwrap();
+        doc.keep_mine(MAP).unwrap();
+        doc.save().unwrap();
+        assert!(bench.read(FILE).contains("blocks"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn go_on_keeps_line_breaks_in_loose_plan_names() {
+        let bench = Bench::new("loose");
+        let name = "two\nrooms.json";
+        let path = bench.0.join(name);
+        fs::write(&path, "{}").unwrap();
+        let mut doc = bench.doc();
+        doc.open(&path).unwrap();
+        doc.change("Wall", |p| p["wall"] = json!("tile202"));
+        drop(doc);
+        let mut doc = bench.doc();
+        let left = doc.left().pop().unwrap();
+        assert_eq!(left.map, name);
+        doc.open(&left.folder.join(&left.map)).unwrap();
+        doc.go_on(&left.map, &left.files).unwrap();
+        assert_eq!(doc.map(), Some(name));
+        assert_eq!(doc.kept()["wall"], "tile202");
+        doc.save().unwrap();
+        assert!(bench.read(name).contains("tile202"));
+    }
+
+    #[test]
+    fn changing_two_map_titles_takes_two_undos() {
+        let bench = Bench::new("titles");
+        let mut doc = bench.doc();
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/two_rooms");
+        doc.open(&folder).unwrap();
+        for (id, title) in [("rooms", "Hall"), ("parts", "Y"), ("parts", "Yard")] {
+            doc.set("Change the title", &format!("map {id}"), "title", title)
+                .unwrap();
+        }
+        doc.undo();
+        assert_eq!(doc.manifest.maps[0].title, "Hall");
+        assert_eq!(doc.manifest.maps[1].title, "Parts");
+    }
+
+    #[test]
+    fn editing_one_number_keeps_the_mark_and_line_ends() {
+        for mark in ["\u{feff}", ""] {
+            for end in ["\r\n", "\n"] {
+                let old = format!("{mark}{{{end}\t\"size\" : 3{end}}}{end}");
+                let body = Body::Plan(Arc::new(json!({"size": 4})));
+                assert_eq!(body.text(Some(&old)).unwrap(), old.replace('3', "4"));
+            }
+        }
+    }
+
+    #[test]
+    fn save_waits_for_the_mod_folder_to_come_back() {
+        let (bench, mut doc) = bench("away");
+        put(&mut doc, 0);
+        let folder = bench.0.join("my_mod");
+        let away = bench.0.join("away");
+        fs::rename(&folder, &away).unwrap();
+        doc.keep_mine(MAP).unwrap();
+        assert!(matches!(doc.save(), Err(Fault::Failed(_))));
+        assert!(doc.is_unsaved() && !folder.exists());
+        fs::rename(&away, folder).unwrap();
+        doc.keep_mine(MAP).unwrap();
+        assert_eq!(doc.save(), Ok(1));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_follows_a_plan_link_only_inside_the_mod() {
+        use std::os::unix::fs::symlink;
+        let (bench, mut doc) = bench("link");
+        let plan = bench.0.join(FILE);
+        let real = bench.0.join("my_mod/real.json");
+        let outside = bench.0.join("other.json");
+        fs::rename(&plan, &real).unwrap();
+        symlink(&real, &plan).unwrap();
+        put(&mut doc, 0);
+        assert_eq!(doc.save(), Ok(1));
+        assert!(plan.is_symlink());
+        assert!(bench.read("my_mod/real.json").contains("blocks"));
+        fs::rename(&real, &outside).unwrap();
+        fs::remove_file(&plan).unwrap();
+        symlink(&outside, &plan).unwrap();
+        put(&mut doc, 128);
+        assert!(matches!(doc.save(), Err(Fault::Failed(_))));
+        assert!(plan.is_symlink() && doc.is_unsaved());
+    }
+
+    #[test]
+    fn a_line_break_in_the_folder_survives_a_crash() {
+        let (bench, mut doc) = bench("break");
+        let path = bench.0.join("a\nb");
+        fs::rename(bench.0.join("my_mod"), &path).unwrap();
+        doc.open(&path).unwrap();
+        put(&mut doc, 0);
+        drop(doc);
+        assert_eq!(bench.doc().left().pop().unwrap().folder, path);
+    }
+
+    #[test]
+    fn a_pasted_room_moves_only_its_own_rows_through_history() {
+        let (_bench, mut doc) = bench("paste_edge");
+        doc.change("Hall", |plan| {
+            *plan = json!({
+                "rooms": [{"name":"hall","min":[-640,0,0],"max":[640,576,1536]}],
+                "pillars":[{"at":[640,0,1024],"radius":64,"height":256}]
+            })
+        });
+        let original = doc.kept().clone();
+        let clip = rows::copies(&original, &[Place::row("rooms", 0)]);
+        let added = doc.change("Paste", |plan| {
+            rows::put(
+                plan,
+                clip,
+                [64., 0., 64.],
+                false,
+                rows::Paste::Copy(&BTreeSet::new()),
+            )
+        });
+        doc.choose_pasted(&added);
+        doc.undo();
+        doc.redo();
+        let check = |doc: &Doc, x: i64| {
+            for list in ["rooms", "pillars"] {
+                assert_eq!(doc.kept()[list][0], original[list][0]);
+            }
+            assert_eq!(doc.kept()["pillars"][1]["at"], json!([x, 0, 1088]));
+        };
+        doc.slide([64., 0., 0.]);
+        doc.keep("Nudge");
+        check(&doc, 768);
+        doc.undo();
+        check(&doc, 704);
+        doc.redo();
+        check(&doc, 768);
+        doc.slide([2048., 0., 0.]);
+        doc.keep("Move clear");
+        check(&doc, 2816);
+        doc.undo();
+        check(&doc, 768);
+        doc.redo();
+        check(&doc, 2816);
+    }
+
     fn block(at: i64) -> Value {
         json!({"min": [at, 0, 0], "max": [at + 64, 64, 64]})
     }
@@ -1740,6 +2393,26 @@ mod tests {
             assert!(Instant::now() < end, "it never came");
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    #[test]
+    fn a_single_undo_restores_the_missing_lighting_key() {
+        let (_bench, mut doc) = bench("lighting");
+        assert_eq!(doc.kept()["lighting"], "game");
+        doc.change("Old plan", |plan| {
+            plan.as_object_mut().unwrap().remove("lighting")
+        });
+        let before = doc.kept().clone();
+        let mut desk = crate::desk::Desk {
+            doc,
+            ..Default::default()
+        };
+        crate::parts::map_sheet::change(&mut desk, MAP, "Change lighting", false, |plan| {
+            plan["lighting"] = json!("game");
+        });
+        assert_eq!(desk.doc.kept()["lighting"], "game");
+        assert_eq!(desk.doc.undo().as_deref(), Some("Change lighting"));
+        assert_eq!(desk.doc.kept(), &before);
     }
 
     #[test]
@@ -1968,6 +2641,29 @@ mod tests {
     }
 
     #[test]
+    fn locks_follow_rows_and_filter_groups_sides_and_undo() {
+        let (_bench, mut doc) = bench("locks");
+        let all: Vec<_> = (0..3).map(|i| put(&mut doc, i * 100)).collect();
+        doc.choose_sides(&[(all[2], "south".into())]);
+        doc.freeze(false);
+        assert!(doc.chosen_sides().is_empty());
+        doc.change("Delete", |plan| rows::remove(plan, &all[..1]));
+        doc.choose(&all);
+        assert_eq!(doc.chosen(), &all[..1]);
+        doc.undo();
+        assert!(!doc.pickable(all[2]));
+        doc.choose(&all);
+        doc.freeze(true);
+        let another = put(&mut doc, 400);
+        assert!(!doc.pickable(another));
+        doc.toggle_things();
+        assert!(doc.pickable(Place::whole("start")));
+        doc.unlock();
+        assert!(doc.pickable(all[2]));
+        assert!(!doc.locked());
+    }
+
+    #[test]
     fn hidden_things_stay_hidden_when_others_go() {
         let (_bench, mut doc) = bench("hide");
         let all: Vec<Place> = (0..3).map(|i| put(&mut doc, i * 100)).collect();
@@ -2010,14 +2706,14 @@ mod tests {
         let (bench, mut doc) = bench("outside");
         let other = bench
             .read(FILE)
-            .replace("\"radius\": 1400", "\"radius\": 900");
+            .replace("\"radius\": 730", "\"radius\": 900");
         fs::write(bench.0.join(FILE), &other).unwrap();
         wait(|| !doc.news().is_empty());
         doc.take_theirs(MAP).unwrap();
         assert_eq!(doc.kept()["lights"][0]["radius"], json!(900));
         assert!(!doc.is_unsaved());
         assert_eq!(doc.undo().as_deref(), Some("plan.txt changed outside"));
-        assert_eq!(doc.kept()["lights"][0]["radius"], json!(1400));
+        assert_eq!(doc.kept()["lights"][0]["radius"], json!(730));
         doc.redo();
 
         put(&mut doc, 0);
@@ -2085,7 +2781,7 @@ mod tests {
         drop(doc);
         let theirs = bench
             .read(FILE)
-            .replace("\"radius\": 1400", "\"radius\": 900");
+            .replace("\"radius\": 730", "\"radius\": 900");
         fs::write(bench.0.join(FILE), &theirs).unwrap();
 
         let mut doc = bench.doc();
@@ -2195,12 +2891,12 @@ mod tests {
         for (at, edited) in [(0, false), (1, false), (2, false), (0, true)] {
             fs::write(&path, &text).unwrap();
             if edited {
-                let theirs = bench.read(FILE).replace(" 1400", " 900");
+                let theirs = bench.read(FILE).replace(" 730", " 900");
                 fs::write(bench.0.join(FILE), theirs).unwrap();
             }
             doc.open(&folder).unwrap();
             if edited {
-                let mine = bench.read(FILE).replace(" 900", " 1400");
+                let mine = bench.read(FILE).replace(" 900", " 730");
                 fs::write(bench.0.join(FILE), mine).unwrap();
             }
             put(&mut doc, 0);
@@ -2286,7 +2982,7 @@ mod tests {
         let mut doc = bench.doc();
         doc.open(&folder).unwrap();
         assert!(doc.doubles().is_none());
-        let second = first.replace("\"radius\": 1400", "\"radius\": 900");
+        let second = first.replace("\"radius\": 730", "\"radius\": 900");
         fs::write(bench.0.join(FILE), &second).unwrap();
         let mut news = vec![];
         wait(|| {

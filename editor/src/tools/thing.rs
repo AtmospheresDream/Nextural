@@ -143,7 +143,9 @@ pub fn put(desk: &mut Desk, kind: &'static Kind, at: [f64; 3], angle: f64) -> Op
         return Some(Place::whole(kind.list));
     }
     let mut row = json!({"kind": kind.kind, "at": spot});
-    if angle != json!(0) {
+    if kind.kind.starts_with("jumpnode") {
+        row["lift"] = json!(96);
+    } else if angle != json!(0) {
         row["angle"] = angle;
     }
     let skill = kinds::from_level(desk.strip.level);
@@ -205,7 +207,13 @@ impl Thing {
                 at[1] = floor(desk, from).unwrap_or(min[1]);
             }
         }
-        Some(self.turned(desk, at.map(f64::round)))
+        let mut at = at.map(f64::round);
+        if other == 1
+            && let Some(plane) = desk.doc.plane
+        {
+            at[1] = plane[1];
+        }
+        Some(self.turned(desk, at))
     }
 
     fn turned(&self, desk: &Desk, at: [f64; 3]) -> Spot {
@@ -254,8 +262,9 @@ impl Thing {
         let (min, max) =
             room_at(desk, from, [a, b], self.near(desk)[other]).unwrap_or((from, from));
         if other == 1 {
-            out[0][1] = min[1];
-            out[1][1] = (min[1] + deep).min(max[1].max(min[1] + LEAST));
+            let y = desk.doc.plane.map_or(min[1], |p| p[1]);
+            out[0][1] = y;
+            out[1][1] = (y + deep).min(max[1].max(y + LEAST));
         } else {
             out[0][other] = held.spot.at[other] - deep;
             out[1][other] = held.spot.at[other] + deep;
@@ -294,9 +303,6 @@ impl Hand for Thing {
             }
         }
         self.had = desk.column.kind;
-        if is_box(kind(desk)) {
-            desk.shown.triggers = true;
-        }
         if desk.aims().is_none() && ui.key(keys::ESC).is_some() {
             if self.held.take().is_none() {
                 desk.tool = Tool::Select;

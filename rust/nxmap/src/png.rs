@@ -29,10 +29,13 @@ impl Image {
         let [mut width, mut height, mut kind] = [0usize; 3];
         let mut packed = Vec::new();
         let mut palette: Vec<[u8; 4]> = Vec::new();
-        while let Some((length, tail)) = rest.split_first_chunk::<4>() {
+        let mut transparent = None;
+        loop {
+            let (length, tail) = rest.split_first_chunk::<4>()?;
             let length = u32::from_be_bytes(*length) as usize;
             let (tag, tail) = tail.split_first_chunk::<4>()?;
             let (body, tail) = tail.split_at_checked(length)?;
+            rest = tail.get(4..)?;
             match tag {
                 b"IHDR" => {
                     let (&w, more) = body.split_first_chunk::<4>()?;
@@ -55,12 +58,19 @@ impl Image {
                         .map(|&[r, g, b]| [r, g, b, 255])
                         .collect()
                 }
-                b"tRNS" => palette.iter_mut().zip(body).for_each(|(c, &a)| c[3] = a),
+                b"tRNS" => match (kind, body) {
+                    (0, &[0, v]) => transparent = Some([v; 3]),
+                    (2, &[0, r, 0, g, 0, b]) => transparent = Some([r, g, b]),
+                    (3, _) => palette.iter_mut().zip(body).for_each(|(c, &a)| c[3] = a),
+                    _ => return None,
+                },
                 b"IDAT" => packed.extend_from_slice(body),
+                b"IEND" if body.is_empty() && rest.is_empty() => break,
+                b"IEND" => return None,
                 _ => {}
             }
-            rest = tail.get(4..)?;
         }
+        let alpha = |rgb| if transparent == Some(rgb) { 0 } else { 255 };
         let channels = match kind {
             0 | 3 => 1,
             2 => 3,
@@ -92,9 +102,9 @@ impl Image {
             for pixel in row.chunks_exact(channels) {
                 pixels.push(match *pixel {
                     [i] if kind == 3 => palette.get(usize::from(i)).copied()?,
-                    [v] => [v, v, v, 255],
+                    [v] => [v, v, v, alpha([v; 3])],
                     [v, a] => [v, v, v, a],
-                    [r, g, b] => [r, g, b, 255],
+                    [r, g, b] => [r, g, b, alpha([r, g, b])],
                     [r, g, b, a] => [r, g, b, a],
                     _ => return None,
                 });

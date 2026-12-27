@@ -20,6 +20,7 @@ pub struct Place {
 pub struct Shared {
     pub places: [Place; 4],
     pub sizes: [[f32; 2]; 4],
+    pub zoom_kind: Option<Kind>,
     pub mouse: Option<[f64; 3]>,
     pub goal: [f64; 3],
     pub spot: Option<([f64; 2], f64)>,
@@ -33,6 +34,7 @@ impl Default for Shared {
                 zoom: 0.16,
             }; 4],
             sizes: [[800.0, 480.0]; 4],
+            zoom_kind: None,
             mouse: None,
             goal: [0.0; 3],
             spot: None,
@@ -131,16 +133,25 @@ fn grid_lines(place: &Place, kind: Kind, area: Area, size: u32) -> Vec<Line> {
 pub fn popup(ui: &mut Ui, desk: &Desk) {
     let mut rows = commands::some(
         &[
+            Do::Copy,
+            Do::Delete,
+            Do::Go,
+            Do::Hide,
             Do::HideRest,
             Do::SameKind,
             Do::FlipAcross,
             Do::FlipDeep,
             Do::MoreConnect,
             Do::OpenScript,
+            Do::Freeze,
+            Do::FreezeKind,
+            Do::DropThings,
+            Do::Repeat,
+            Do::PaintFacing,
         ],
         desk,
     );
-    rows.insert(4, commands::aligns(desk));
+    rows.insert(8, commands::aligns(desk));
     if let Some((_, spot)) = tools::turning::corner_near(desk) {
         let id = match spot {
             Spot::Corner(_) => Do::CornerTake,
@@ -153,10 +164,10 @@ pub fn popup(ui: &mut Ui, desk: &Desk) {
 }
 
 fn takes(ui: &Ui, view: &view::Flat, desk: &mut Desk) {
-    let reach = tools::select::REACH / view.place.zoom;
-    let at = view.to_map(ui.mouse);
-    let hits = pick::flat(&desk.live.shape, &desk.shown, view.kind, at, reach);
-    let hits: Vec<_> = hits.into_iter().filter_map(|h| desk.now(h.place)).collect();
+    let hits: Vec<_> = tools::select::hits(ui, view, desk)
+        .into_iter()
+        .map(|h| h.place)
+        .collect();
     if let Some(first) = hits
         .first()
         .filter(|_| !hits.iter().any(|p| desk.doc.is_chosen(p)))
@@ -202,6 +213,7 @@ impl Part for Flat {
             let (a, b, _) = kind.axes();
             desk.flat.mouse = Some(at);
             desk.status.place = format!("{:.0}  {:.0}", at[a], at[b]);
+            desk.flat.zoom_kind = Some(kind);
             desk.status.zoom = format!("Zoom {:.2}", flat.place.zoom);
         }
         let carried = self.carry(ui, &flat, &touch, desk);
@@ -220,13 +232,15 @@ impl Part for Flat {
                 ui.stage.lines(&port, &grid, mesh, &PEN);
             }
         }
+        ui.tags.clear();
         if map {
             let shape = desk.live.shape.clone();
             desk.live.draft(&desk.doc, &desk.models);
             let lag = desk.live.lag(&desk.doc);
+            let shown = view::shown(desk);
             if let Some(wire) = &mut desk.wire {
                 let eye = desk.space.at;
-                wire.update(&desk.live, &desk.doc, &desk.shown, &desk.models, eye);
+                wire.update(&desk.live, &desk.doc, &shown, &desk.models, eye);
                 let layer = wire.layer(kind);
                 let pale = Pen {
                     tint: thin([255; 4], PALE),
@@ -246,13 +260,15 @@ impl Part for Flat {
                 ui.stage
                     .lines(&port, &moved(&grid, lag), &wire.chosen, &thick);
             }
-            ui.tags.clear();
             let links = view::links::flat(ui, &flat, desk);
             tools::flat_over(ui, &flat, desk);
+            super::script::marks(ui, desk, area, |p| Some(flat.to_view(p)));
+            self.camera(ui, area, &flat.place, kind, desk);
             view::names::flat(ui, &flat, &shape, lag, desk);
             view::links::words(ui, area, &links);
+        } else {
+            self.camera(ui, area, &flat.place, kind, desk);
         }
-        self.camera(ui, area, &flat.place, kind, desk);
         if touch.press == Some(Button::Right) {
             if map {
                 takes(ui, &flat, desk);
@@ -265,6 +281,12 @@ impl Part for Flat {
     }
 
     fn order(&mut self, id: Do, _: &mut Ui, desk: &mut Desk, _: &mut Files) -> bool {
+        if id == Do::FitMap {
+            if let Some(bounds) = view::around(desk.live.shape.bodies.iter()) {
+                view::fit(desk, bounds, false);
+            }
+            return true;
+        }
         if id == Do::Reset {
             desk.flat = Shared::default();
         }
@@ -349,6 +371,8 @@ impl Flat {
         let long = dx.hypot(dy).max(1e-6);
         let (c, s) = (dx / long, dy / long);
         let turn = |x: f32, y: f32| [at[0] + x * c - y * s, at[1] + x * s + y * c];
+        ui.tags
+            .push(crate::paint::area(at[0] - 13.0, at[1] - 13.0, 26.0, 26.0));
         ui.paint.clip(area);
         let white = rgb(0xff_ff_ff);
         for (grow, tint) in [(1.0, rgb(0)), (0.0, white)] {
@@ -374,6 +398,8 @@ impl Flat {
         }
         for i in 0..5 {
             let x = 13.0 + i as f32 * 5.0;
+            let [u, v] = turn(x + 1.0, 0.0);
+            ui.tags.push(crate::paint::area(u - 2.0, v - 2.0, 4.0, 4.0));
             ui.paint.line(turn(x, 0.0), turn(x + 2.0, 0.0), 1.0, white);
         }
         ui.paint.unclip();

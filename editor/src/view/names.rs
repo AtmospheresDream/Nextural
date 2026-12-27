@@ -14,6 +14,7 @@ const FAULT: u8 = 0;
 const CHOSEN: u8 = 1;
 const THING: u8 = 2;
 const ROOM: u8 = 3;
+const PICKUP: u8 = 4;
 
 fn covers(tag: &Area, other: &Area) -> f32 {
     let both = tag.cross(other);
@@ -60,7 +61,10 @@ fn spots(rank: u8, room: bool, box_: Area, seen: Area, wide: f32) -> Vec<Area> {
 }
 
 fn settle(all: &[Area], room: Area, taken: &[Area], things: &[Area]) -> Option<(Area, f32)> {
-    let all = all.iter().map(|tag| tag.kept_in(&room));
+    let all = all
+        .iter()
+        .filter(|tag| tag.w <= room.w && tag.h <= room.h)
+        .map(|tag| tag.kept_in(&room));
     let free = all.filter(|tag| is_free(tag, taken));
     let cost = |tag: Area| (tag, things.iter().map(|t| covers(&tag, t)).sum::<f32>());
     let mut best: Option<(Area, f32)> = None;
@@ -81,6 +85,8 @@ fn rank(body: &Body, desk: &Desk, shape: &Shape, chosen: &HashSet<&Place>) -> Op
         None
     } else if body.class == Class::Enemy || key_of(&shape.plan, &body.place).is_some() {
         Some(THING)
+    } else if body.class == Class::Item && body.place.list != "start" {
+        Some(PICKUP)
     } else {
         (body.place.list == "rooms").then_some(ROOM)
     }
@@ -89,7 +95,8 @@ fn rank(body: &Body, desk: &Desk, shape: &Shape, chosen: &HashSet<&Place>) -> Op
 pub fn flat(ui: &mut Ui, view: &Flat, shape: &Shape, lag: [f64; 3], desk: &Desk) {
     ui.paint.clip(view.area);
     let around = desk.wire.as_ref().and_then(|w| w.around);
-    let near = |b: &Body| desk.shown.has(b.class) && is_near(around, view.kind, b);
+    let shown = super::shown(desk);
+    let near = |b: &Body| shown.has(b.class) && is_near(around, view.kind, b);
     let chosen: HashSet<&Place> = desk.doc.chosen().iter().collect();
     let (a, b, down) = view.kind.axes();
     let mut things = vec![];
@@ -113,10 +120,6 @@ pub fn flat(ui: &mut Ui, view: &Flat, shape: &Shape, lag: [f64; 3], desk: &Desk)
         }
     }
     named.sort_by_key(|n| n.0);
-    if desk.views.contains(&Kind::Space) {
-        let [x, y] = view.to_view(desk.space.at);
-        ui.tags.push(area(x - 11.0, y - 11.0, 22.0, 22.0));
-    }
     let head = ui.whole(view.kind.name()) + 24.0;
     ui.tags.push(area(view.area.x, view.area.y, head, 18.0));
     let (mut count, mut tries) = (0, 0);
@@ -127,7 +130,15 @@ pub fn flat(ui: &mut Ui, view: &Flat, shape: &Shape, lag: [f64; 3], desk: &Desk)
         let Some(title) = shape.titles.get(&place) else {
             continue;
         };
-        if rank >= THING && (count >= MOST || tries >= TRIES || box_.w.max(box_.h) <= 10.0) {
+        if rank >= THING
+            && (count >= MOST
+                || tries >= TRIES
+                || if rank == PICKUP {
+                    view.kind != Kind::Top
+                } else {
+                    box_.w.max(box_.h) <= 10.0
+                })
+        {
             continue;
         }
         tries += 1;
@@ -138,7 +149,6 @@ pub fn flat(ui: &mut Ui, view: &Flat, shape: &Shape, lag: [f64; 3], desk: &Desk)
         let all = spots(rank, place.list == "rooms", box_, seen, wide);
         let tag = match settle(&all, view.area, &ui.tags, &things) {
             Some((tag, over)) if rank < THING || over < wide * HIGH / 6.0 => tag,
-            None if rank < THING => all[0].kept_in(&view.area),
             _ => continue,
         };
         count += 1;
@@ -146,6 +156,7 @@ pub fn flat(ui: &mut Ui, view: &Flat, shape: &Shape, lag: [f64; 3], desk: &Desk)
             (FAULT, _) => colour::FAULT,
             (CHOSEN, _) => colour::CHOSEN,
             (THING, Some(key)) => colour::KEYS[key],
+            (PICKUP, _) => colour::ITEM,
             (THING, None) => colour::ENEMY_NAME,
             _ => colour::NAME,
         };
@@ -174,6 +185,8 @@ mod tests {
         let (third, _) = find(THING, small, &[], &[area(60.0, 122.0, 100.0, 20.0)]).unwrap();
         assert!(third.y < 122.0 - HIGH, "not on another thing: {third:?}");
         assert!(find(THING, small, &[room], &[]).is_none());
+        assert!(find(CHOSEN, small, &[room], &[]).is_none());
+        assert!(settle(&[room], small, &[], &[]).is_none());
         let edge = area(-10.0, 285.0, 20.0, 20.0);
         let (kept, _) = find(THING, edge, &[], &[]).unwrap();
         assert_eq!((kept.x, kept.y + kept.h), (0.0, 300.0));

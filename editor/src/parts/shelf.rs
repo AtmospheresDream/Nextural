@@ -2,17 +2,18 @@ use super::{Part, sample};
 use crate::desk::Desk;
 use crate::keys::{ENTER, PAD_ENTER};
 use crate::look::rgb;
-use crate::paint::{Area, area};
+use crate::paint::{Area, Face, area};
 use crate::plan::kinds::{GROUPS, Group, KINDS, Kind};
 use crate::plan::rows;
 use crate::tools::thing;
 use crate::ui::{Field, Side, Ui};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub struct Shelf {
     made: (u64, usize, String),
     all: Vec<usize>,
+    health: Option<(u64, BTreeMap<&'static str, f64>)>,
 }
 
 const EVERYTHING: usize = 0;
@@ -49,6 +50,67 @@ fn here(desk: &Desk) -> BTreeSet<(&'static str, String)> {
         Some((p.list, rows::word(row, "kind").to_owned()))
     });
     all.collect()
+}
+
+fn describe(kind: &Kind, health: Option<f64>) -> String {
+    let what = match kind.kind {
+        "beast_minibrute" | "beast_gunbot" => "Fires small bullets",
+        "beast_brute" | "beast_fembrute" => "Fires at the player",
+        "beast_greenbrute" | "beast_launchbot" => "Fires rockets",
+        "beast_jumpbrute" => "Jumps towards the player",
+        "beast_floater" | "beast_invader" | "beast_orbbot" => "Flies and fires homing shots",
+        "beast_smalleye" | "beast_bigeye" | "beast_rocketslug_small" | "beast_hunter" => {
+            "Fires homing shots"
+        }
+        "beast_brainsucker" | "beast_brainsuckinv" => "Can raise dead enemies",
+        "beast_undead" => "Hits for 57 up close",
+        "beast_insect" | "beast_biginsect" => "Throws bombs",
+        "beast_lizardred" => "Fires grenades",
+        "beast_bloop" | "beast_minibloop" => "Fires bloop shots",
+        _ if kind.name == kind.says => "",
+        _ => kind.says,
+    };
+    let mut text = kind.name.to_string();
+    if kind.group == Group::Enemies
+        && let Some(info) =
+            nxparse::gamedata::keys().find(|k| k.section == kind.kind && k.key == "health")
+    {
+        let health = health.unwrap_or(info.vanilla);
+        let unit = if info.scales_with_difficulty {
+            "base health"
+        } else {
+            "health"
+        };
+        text.push_str(&format!(
+            ", {} {unit}",
+            crate::doc::numbers::shown(&info, health)
+        ));
+    }
+    if !what.is_empty() {
+        text.push_str(". ");
+        text.push_str(what);
+    }
+    text
+}
+
+fn caption(ui: &mut Ui, name: &str, at: [f32; 2], tint: crate::look::Tint) {
+    let mut size = 11.0;
+    let (first, second) = if ui.paint.wide(Face::Plain, size, name) > 56.0 {
+        name.split_once(' ').unwrap_or((name, ""))
+    } else {
+        (name, "")
+    };
+    for (i, words) in [first, second].into_iter().enumerate() {
+        if words.is_empty() {
+            continue;
+        }
+        while size > 9.0 && ui.paint.wide(Face::Plain, size, words) > 56.0 {
+            size -= 1.0;
+        }
+        let w = ui.paint.wide(Face::Plain, size, words);
+        let p = [(at[0] + (62.0 - w) / 2.0).round(), at[1] + i as f32 * 14.0];
+        ui.paint.words(Face::Plain, size, p, words, tint);
+    }
 }
 
 impl Shelf {
@@ -168,11 +230,12 @@ impl Part for Shelf {
                 if let Some(image) = model.flatten() {
                     ui.paint.image(image, picture, [0.0, 0.0, 1.0, 1.0]);
                 } else if sign.is_empty() {
-                    let words = ui.wrap(kind.name, 56.0);
-                    for (n, words) in words.iter().take(3).enumerate() {
-                        let at = [picture.x + 4.0, picture.y + 4.0 + n as f32 * 15.0];
-                        ui.say(at, words, rgb(0xae_b4_b7));
-                    }
+                    caption(
+                        ui,
+                        kind.name,
+                        [picture.x, picture.y + 16.0],
+                        rgb(0xae_b4_b7),
+                    );
                 } else {
                     let at = area(box_.x + 7.0, box_.y + 7.0, 48.0, 48.0);
                     ui.paint.icon_in(sign, at, 255);
@@ -181,18 +244,22 @@ impl Part for Shelf {
                     ui.paint.frame(picture.shrink(-1.0), look.on_line);
                 }
                 let tint = if on { look.ink } else { look.dim };
-                let words = ui.wrap(kind.name, 62.0);
-                let (first, more) = words.split_at(words.len().min(1));
-                for (n, words) in [first, more].iter().enumerate() {
-                    let y = box_.y + 61.0 + n as f32 * 15.0;
-                    ui.say_in(area(box_.x, y, 62.0, 16.0), &words.join(" "), tint);
+                caption(ui, kind.name, [box_.x, box_.y + 62.0], tint);
+                if ui.over(box_) {
+                    let turns = desk.doc.turns();
+                    if kind.group == Group::Enemies
+                        && self.health.as_ref().is_none_or(|h| h.0 != turns)
+                    {
+                        self.health = Some((turns, desk.doc.health()));
+                    }
+                    let health = self
+                        .health
+                        .as_ref()
+                        .and_then(|h| h.1.get(kind.kind))
+                        .copied();
+                    let hint = describe(kind, health);
+                    ui.hint(&format!("shelf.{i}"), box_, &hint, "", Side::Below);
                 }
-                let hint = if kind.says == kind.name {
-                    kind.name.to_owned()
-                } else {
-                    format!("{}. {}", kind.name, kind.says)
-                };
-                ui.hint(&format!("shelf.{i}"), box_, &hint, "", Side::Below);
             },
         );
         if let Some(row) = pick.map(|p| p.row).or(entered.then_some(0)) {

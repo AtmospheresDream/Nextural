@@ -46,6 +46,7 @@ A level is air cut out of solid. Rooms, corridors, tunnels and pits are air, and
 | `scale` | Units one repeat of a texture covers. Default 512. [Where a picture lies](#where-a-picture-lies) says where a repeat starts. |
 | `scales` | The same for single textures: `{"tile17": 1024}`. |
 | `pictures` | Textures of your own that `build` paints into the folder of the level, so no picture file has to travel with the plan. A plan has at most 64. `name` is the texture name to use in the plan: small letters, digits and `_`. `kind` `fall` is falling water, streaks from `dark` to `bright`, and needs `waterfall` in its name to move. `kind` `spot` is a soft pool of light in the color `bright`, and its middle lies where a repeat starts. Both are for `addmover` pieces. |
+| `lighting` | `quarry` if omitted. New maps in Quarry use `game`. In this setting lamp strength falls in a straight line to zero at the radius. Only the sun gives daylight. |
 | `ambient` | Light everywhere, `[red, green, blue]` from 0 to 1. Default 0.12 each. |
 | `lightmap` | Side of the baked image: 128 to 4096, a power of two. Default 1024. A small level gets a smaller one than you ask for, once every 16 units have a point of light of their own. |
 | `sky` | Light from outdoors: `light` (the colour of the sky), `sun` (its colour), `angle` (the side the sun stands on: at 0 over −Z, so shadows fall towards +Z, and at 90 over −X), `height` 50 (degrees above the ground), `soft` 2 (degrees; larger blurs the edge of the shadows). |
@@ -61,8 +62,8 @@ A level is air cut out of solid. Rooms, corridors, tunnels and pits are air, and
 | --- | --- |
 | `rooms` | `name`, a shape, and `sky`: from this height above the floor on, walls and ceiling show the sky. 0 makes everything but the floor sky. |
 | `corridors` | `from`, `to`, `width` 320, `height` 320, `across`, `step` 32. Joins two rooms whose walls face each other along X or Z. When their floors differ it climbs in steps, or as a ramp with `slope`. `across` is the middle of the opening along the shared wall, as a coordinate of the map and not as a distance from the corner. The least height is 176. `arch` rounds the top by that much. `frame` puts a raised frame around both ends: `width` 32, `depth` 16, `texture`. |
-| `doors` | As corridors, with `width` 256 and `height` 256, plus `kind`, `panel` (the texture), `opens` `up`, `down` or `side`, `leaves` 1 or 2, `hinge` `left` or `right`, `thickness` 32, `seconds` 0.4, `light`, `tag` and `set`. Both floors must be level. The game shows everything that moves at full brightness, however dark the room is. `light` from 0 to 1 makes a door darker, for example a secret one in a dark wall. |
-| `windows` | As corridors, with `width` 256, `height` 160, `sill` 72 and `glass`. The pane breaks when shot. `"glass": "none"` leaves the opening empty. |
+| `doors` | As corridors, with `width` 256 and `height` 256, plus `kind`, `panel` (the texture), `opens` `up`, `down` or `side`, `leaves` 1 or 2, `hinge` `left` or `right`, `thickness` 32, `seconds` 0.4, `light`, `tag`, `sends` and `set`. Both floors must be level. The game shows everything that moves at full brightness, however dark the room is. `light` from 0 to 1 makes a door darker, for example a secret one in a dark wall. |
+| `windows` | As corridors, with `width` 256, `height` 160, `sill` 72, `glass` and `sends`. The pane sends when shot through. `"glass": "none"` leaves the opening empty. |
 | `tunnels` | `points`, 2 to 64 of them along the floor, `width` 256, `height` 256. Bends in any direction, climbs and falls. |
 | `pits` | A shape cut into the floor. Overlap a room with its `top`. |
 
@@ -117,7 +118,7 @@ A side keeps its name when the thing moves or changes its size. A name that the 
 | --- | --- |
 | `surfaces` | Changes the look inside a box: `min`, `max`, `side` (`any`, `floor`, `wall`, `ceiling`), `texture`, `scale`, `spec`. `"spec": "unlit"` makes it glow like a lamp, `"spec": "nocol"` lets everybody walk through. |
 | `lights` | `at`, `color`, `radius` 1200, `size` 48 (softer shadows when larger), `power` 1, `flare` (size of a star at the light, in the game's colour nearest to its own; try 64), `lamp` (a texture: puts a glowing panel of `size` on the ceiling above the light, with one whole picture on it). |
-| `actors` | `kind`, `at`, `angle`, `lift` (height above the floor, if the usual one is wrong), `tag`, `sends`, `skill`, `link` (the `name` of a mover it rides on), `set`. |
+| `actors` | `kind`, `at`, `angle`, `lift` (height above the floor, if the usual one is wrong), `tag`, `sends`, `wait` (enemies only), `skill`, `link` (the `name` of a mover it rides on), `set`. |
 | `movers` | `kind`, a box or `parts` (any of the solid parts), `texture`, `path`, `pivot` (the point it turns about), `angle` (the way it faces), `axis` (for `rotate`), `name`, `link`, `tag`, `sends`, `set`. |
 | `triggers` | `kind`, `min`, `max`, `tag`, `sends`, `set`. They stay where they are: a trigger takes no `link`. |
 
@@ -163,7 +164,7 @@ On Maxed every monster gets up again about eight seconds after it lies still, an
 
 Several things may listen to one tag, and a sender has one `sends`. To set off two things with different tags, let a `timed_trig` listen to the first tag and send the second. In co-op it also goes off when a partner sent the first tag, unless it has [`"set": {"wname": "own"}`](multiplayer.md#what-the-loader-already-shares).
 
-A `trig` box with a `tag` of its own sleeps until something sends that tag, and goes off when the player walks in after that. In [Heat Exchange](../../examples/ember_station/ember_b.json) one covers the hub, so a second wave comes out when he returns with the valve turned. A `trig` box always `sends`. One without opens every tagged door and mover near it in the game, so `build` gives it the unused tag 18000, and `check` reports `trigger-loose` in a level made elsewhere.
+A `trig_multi` can count twice. Leave the box and allow 30 steps for it to reset before entering again. A `trig` box with a `tag` of its own sleeps until something sends that tag, and goes off when the player walks in after that. In [Heat Exchange](../../examples/ember_station/ember_b.json) one covers the hub, so a second wave comes out when he returns with the valve turned. A `trig` box always `sends`. One without opens every tagged door and mover near it in the game, so `build` gives it the unused tag 18000, and `check` reports `trigger-loose` in a level made elsewhere.
 
 **Switches.** Place one by the floor in front of a wall, no farther than 512 units, with `angle` looking away from the wall.
 
@@ -177,7 +178,34 @@ A `trig` box with a `tag` of its own sleeps until something sends that tag, and 
 
 A script gets no event from a switch. For a plate to stand on, use a `trig_multi` box: it sends its tag, and a script gets [`zone_enter`](scripting.md#pick-an-event) with the middle of the box as `zone.pos`.
 
-**An enemy's own settings.** `sends` goes off when it dies the first time. A `tag` does not hold it back: it is there and attacks from the start. To keep enemies for later, put them in a cell behind a door that opens by a tag, as in [the arena](../design/examples.md#an-arena). `"set": {"value": -9}` starts it as a corpse, and `"set": {"exarg": 20}` (1 to 49) makes it look for other enemies to fight.
+**Enemies that wait.** Put the same number in the caller's `sends` and the enemy's `tag`. This red key brings out two brutes. When the second dies the counter sends 44.
+
+```json
+"actors": [
+  {"kind": "item_redkey", "at": [0, 0, 640], "sends": 42},
+  {"kind": "beast_brute", "at": [-480, 0, 0], "wait": "hidden", "tag": 42, "sends": 43},
+  {"kind": "beast_brute", "at": [480, 0, 0], "wait": "hidden", "tag": 42, "sends": 43},
+  {"kind": "toastcounter", "at": [0, 0, 320], "tag": 43, "sends": 44}
+]
+```
+
+- Omit `wait` for an ordinary enemy. A tag alone lets the player meet it straight away. Its own `sends` goes off on the first death.
+- `"wait": "hidden"` writes `value` 7. An open or toggle makes it appear. It still has to notice the player. Avoid the game's own tag 1900.
+- `"wait": "asleep"` leaves it in the room. A call wakes it. Sight, damage or an alert nearby can wake it early. The builder clears bits 128 and 4096 of `skill`, so it misses Not That Maxed. Use hidden if it must wait or must appear on that difficulty.
+
+Give a waiting enemy a caller on each difficulty where it appears. The check follows keys and counters separately on each difficulty. A switch with `"set": {"exarg": 3}` sends close and cannot reveal a hidden enemy.
+
+Leave `value` and `skill` out of `set` with either choice. On an ordinary enemy `"set": {"value": -9}` starts a corpse. Argument `exarg` 10 makes an ally and 50 a prisoner. A call removes a prisoner.
+
+For switches feeding a `trigcounter`, use `"set": {"exarg": 2}` on each switch to send open. A pane of `glass` sends when it breaks. The sliding doors `closedoor`, `fastdoor`, `keepdoor`, `usedoor`, `usedoorstay` and the three key doors can have `sends` too. They call when they open. On a double door only the first leaf sends. Remove `set.dtag` from an old door before adding `sends`. A gate of kind `destpathvator_trig` needs a caller of its own. To bring out an enemy with the gate, give them the same tag.
+
+**Jump nodes.** Add `{"kind": "jumpnode", "at": [0, 128, -640], "lift": 96}` to `actors` for a landing on a ledge 128 high. The node is a cube 128 across. Quarry puts its centre 96 above the floor. A monster jumps from where it stands. For jumps both ways put a node at each end. Leave out `tag` and `sends`.
+
+Jumpbrutes use them, as do lizards, dinosaurs and the saw, gun, rocket, grenade, plasma and flame bots. The monster looks for a free node 400 to 2000 units away across the floor. `set.value` adds to that distance and to the score near the target. Leave it at zero to start with. Keep the landing within 768 units of the player's height. A search keeps up to 64 candidates. There can be more nodes in a level. Crowded landings can be busy for 90 steps, and a jumper reserves its choice for 100 steps or 160 on some bots.
+
+Keep the line between centres clear 128 higher up. The game tests four straight sections of a curve, with 16 units to spare. Its middle control point lies 55% of the way along, raised 700 units. For a climb over 700 it lies 250 above the destination instead. `nxmap check` samples approaches and checks clearance against the level. Test moving platforms and the monster's choice in play.
+
+A node with `link` rides a named mover. `jumpnode_autolink` looks for one at the start, from 16 above the node to 256 below it.
 
 **Movers.** `path` is a list of stops: `by` is the distance from where the mover began, `turn` the angles in degrees it has turned by then, `seconds` the time to get there and `wait` the seconds it rests there.
 
@@ -228,7 +256,7 @@ A sliding panel that ends inside a wall needs a wall thicker than itself. In one
 | `zone` | A place to arrive at. |
 | `antilight` | Makes the light change, once. The surfaces in the box start black, and light up for good when something sends its `tag`. The edges are soft, and a lamp inside turns grey while it is dark. |
 | `rain` | Rain. |
-| `makething` | When its `tag` is sent, a thing appears there: `{"wname": "food_burger", "value": 10}`. Seen with food only. With an enemy as `wname` nothing came, so put enemies behind a door that opens by a tag. |
+| `makething` | When its `tag` is sent, a thing appears there: `{"wname": "food_burger", "value": 10}`. Seen with food only. For an enemy use `"wait": "hidden"` on the enemy itself. |
 | `nosoundzone` | Silences the level's ambient sound inside. |
 | `smokebox`, `mirrorzone` | Showed nothing in a plain room. |
 
@@ -339,6 +367,9 @@ A block with `nocol` that stands on the floor takes away the floor below it. Let
 | `surface-range`, `uncovered`, `covered-twice` | Triangles without a surface are neither drawn nor solid. |
 | `texture` | Neither the game nor the level has this texture. |
 | `mover-mesh`, `mover-path`, `link` | A mover without its mesh or path, or with a path that starts somewhere else than the mover stands, so it jumps there when it is used. A link to a row that does not come earlier. |
+| `enemy-uncalled`, `enemy-unreached` | No caller, or no way to reach one. Check whether killing the waiting enemy is the only way to get to its caller. |
+| `enemy-wall`, `enemy-overlap`, `enemy-close` | No room to appear, a risk of appearing inside the player or a clear view from the call within 200 units. |
+| `jump-space`, `jump-overlap`, `jump-nowhere` | A blocked landing, two overlapping nodes or no clear approach found. |
 | `tag-unheard`, `exit-locked` | A tag nobody listens to. An exit that nothing unlocks. |
 | `trigger-loose` | A `trig` box that sends no tag. In the game it opens every tagged door and mover near it. |
 | `door-low`, `door-narrow` | The player does not fit through the opening. |
@@ -360,6 +391,8 @@ The check plays the level through: it opens a door only once the player has the 
 ## Measure
 
 `nxmap measure <level folder>` prints the numbers for one level. `nxmap measure "/path/to/Zortch" numbers.json` reads every level in your copy of the game, writes them all to the file and prints a short table. The file defines each number under `definitions` and gives the spread over the fifteen episode levels under `summary`. With the game folder as a second argument, a single level gets `light.seen` as well: how bright its floor looks on the screen.
+
+`enemies.waiting` counts the waiting enemies within `enemies.count`. The estimate for the first fight and the warning about ammunition allow for the walk to the caller. They cannot predict a player waking a sleeper early.
 
 `route_seconds` is the time for the shortest walk from the start to the exit when every door is open. A detour for a key or a switch is not in it, a force field counts as open, and so does everything that breaks. In a level with switches, compare the time of a walk-through instead. `build_map` also gives `seconds_from_start` for each room of the plan, so the rooms in that order show the way that the number stands for.
 

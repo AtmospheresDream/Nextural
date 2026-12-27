@@ -264,7 +264,9 @@ impl Routes<'_> {
             };
             let air = airtime(if leaps { JUMP_UP } else { 0.0 }, land[1] - from[1]);
             let gap = flat(from, land);
-            let need = (gap / air * if leaps { 0.92 } else { 1.0 }).clamp(9.0, pace.top);
+            let need = (gap / air * if leaps { 0.92 } else { 1.0 })
+                .max(9.0)
+                .min(pace.top);
             if leaps && gap > 150.0 {
                 self.approach(out, &mut line, land, need, pace);
             }

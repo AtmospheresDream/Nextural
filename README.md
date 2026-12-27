@@ -44,7 +44,7 @@ So far Nextural has only been tried in Wine set to these two, not on a real comp
 - Windows 7 has TLS 1.2. If the game says that the connection is not safe, install the updates of Windows and set the clock.
 - If the download page does not open in the browser of the old computer, load the ZIP file on another one and copy it over.
 - Notepad shows some text files as one long line there, for example `mod.txt` and `loader.log`. WordPad shows them right.
-- Quarry, the map editor, needs a graphics driver with OpenGL 3.3. If it is too old, Quarry says so and does not start.
+- Quarry, the map editor, needs OpenGL 2.1 or later. It tries OpenGL 3.3 first. If the window looks wrong, try `quarry.exe --gl21`.
 
 ### Linux, with Steam and Proton
 
@@ -155,7 +155,7 @@ If something goes wrong, `mods/loader.log` and `mods/<name>/log.txt` say what ha
 
 ## Make your own mod
 
-**Quarry** is the map editor, a program of its own for Linux and Windows. You draw rooms in four views, put enemies, doors and lifts into them, connect things and write scripts, and F9 starts the map in the game. Download it from the [releases page](https://github.com/AtmospheresDream/Nextural/releases). The [guide with pictures](docs/sdk/editor.md) shows how it works.
+**Quarry** is the map editor, a program of its own for Linux and for Windows from Vista on. You draw rooms in four views, put enemies, doors and lifts into them, connect things and write scripts, and F9 starts the map in the game. Download it from the [releases page](https://github.com/AtmospheresDream/Nextural/releases). The [guide with pictures](docs/sdk/editor.md) shows how it works.
 
 [![Quarry with a level of Ember Station](docs/sdk/pictures/window.png)](docs/sdk/editor.md)
 

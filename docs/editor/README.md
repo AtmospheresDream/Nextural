@@ -20,13 +20,16 @@ The guide for authors, with pictures, is [docs/sdk/editor.md](../sdk/editor.md).
 
 `quarry FOLDER` opens a mod, as do File, Open and dropping a file on the window. `mod.txt` and a single plan work too. The plan of a map is `plan.txt` in the folder of the map. If there is none, `plans/MAP.json` or `MAP.json` beside `mod.txt` is taken, and last `plan.json`. If the plan is moved to one of these places while it is open, Quarry goes on there. If a map gets a second plan, Quarry goes on with the one it would open at the next start, asks whose changes stay, and leaves the other file alone. The campaign page (Ctrl+M) lists the maps.
 
-- Saving writes only the files that have changed, and in a plan only the lines that have changed. The old file goes to `copies` first, the last 20 of each.
-- If another program changes a file that has no unsaved changes, Quarry shows the new state at once. Undo takes it back. If both have changed it, Quarry asks whose changes stay, but never while you type. The question waits until your hands rest, and Enter and Space answer it only after Tab. It asks for each file on its own, and keeps a copy of the other ones when it saves. If another program gives a map a new id or folder, your unsaved work goes along with the map.
-- Work that is not saved is written to `rescue` a quarter of a second after each change. After a crash Quarry offers it at the next start, one mod after the other. Esc on that question changes nothing: Quarry asks again at the next start. If somebody else has changed the same file in the meantime, saving asks whose changes stay. This also works when the plan on the disk is broken.
+- Saving writes only the files that have changed, and in a plan only the lines that have changed. Quarry keeps the last 20 copies of each file in `copies`. If that disk is full, it tries to keep the old files in a new `.quarry-copies-…` folder beside the mod. The status bar gives its path. If the mod folder has moved, click Find folder and choose it where it is now. Quarry checks that it is the same folder. You can also put it back and save again.
+- Save follows a plan link inside the mod. If two plans you changed lead to the same file, Quarry stops before writing either. Undo one edit or give the plans separate files and save again.
+- If another program changes a file that has no unsaved changes, Quarry shows the new state at once. Undo takes it back. Like any new change, it clears Redo. If both have changed it, Quarry asks whose changes stay, but never while you type. The question waits until your hands rest, and Enter and Space answer it only after Tab. It asks for each file on its own, and keeps a copy of the other ones when it saves. If another program gives a map a new id or folder, your unsaved work goes along with the map.
+- Work that is not saved is written to `rescue` a quarter of a second after each change. After a crash Quarry offers it at the next start, one mod after the other. Esc on that question changes nothing: Quarry asks again at the next start. If somebody else has changed the same file in the meantime, saving asks whose changes stay. This also works when the plan on the disk is broken. If the folder has moved, click Go on and choose its new location. If `mod.txt` has gone, Save restores it from the rescue file. For a loose plan that has moved, Go on brings back the edits and Save writes the plan under its old name.
 - A file that you remove, from a map or from the list of files, stays on the disk until you save. Then it goes to `copies`.
 - Groups are kept in the plan, as `"editor": {"group": 1}` in each row. What is hidden is not kept.
 
 Quarry looks for Zortch in the Steam libraries and only reads from it. Tools, Folder of Zortch names another place, and so does `--game FOLDER`. Without the game it works too, with plain walls.
+
+Quarry tries OpenGL 3.3 first. If the driver fails a start-up check or cannot show the first picture, Quarry tries 2.1. Use `--gl21` to go straight to OpenGL 2.1.
 
 ## Build
 
@@ -40,6 +43,8 @@ The first line fetches SDL 3.4.22, checks its sum and builds it for linking into
 
 `make editor` also builds the parts of Luau that read scripts, look for mistakes and know the names. They are in `third_party/luau` and need `g++`, or `i686-w64-mingw32-g++` for Windows.
 
+To test the graphics fallback on Linux, run `cd editor && cargo build && tests/graphics target/debug`. The test uses Mesa on Xvfb and ImageMagick's `convert`. It hides OpenGL functions and interrupts the display while Quarry opens Two Rooms.
+
 `make test-editor` runs the checks without a window. `make test-editor-window` opens Quarry on a display of its own (Xvfb) and uses it with the scripts in `editor/tests`. Its pictures are then in `build/editor/pictures`. Each release build for Linux goes through `editor/tests/links`, which stops when the program needs a library that a player may not have, or a newer Linux than glibc 2.34. The one for Windows goes through `tools/windows/check`, which stops when it needs a newer Windows than Vista. [Windows Vista and 7](../old-windows.md) has more. Three functions would ask for a newer one: `build.rs` leaves out `pidfd_spawnp` and `pidfd_getpid`, which Rust can do without, and `src/older.rs` takes the older version of `hypot`.
 
 ## The download
@@ -48,7 +53,7 @@ The first line fetches SDL 3.4.22, checks its sum and builds it for linking into
 tools/pack-quarry
 ```
 
-This builds all of it, SDL too if it is missing, and writes to `build/quarry`: a folder and a `.tar.gz` for Linux, a `.zip` for Windows, and `SHA256SUMS`. Beside the program lie `nextural.dll`, the loader that F9 uses, `nextural-check` for the ZIP and the page Publish, and Foehn for Linux, together with the documents and the examples. This loader is newer than the published one with the number in `VERSION`, so it and Foehn get a name of their own, such as `1.1.0-beta.5-quarry.0.1.0`. A loader with such a name does not look for updates of itself. It can play together with the version at the front of its name, except on floors that the game builds by itself.
+This builds all of it, SDL too if it is missing, and writes to `build/quarry`: a folder and a `.tar.gz` for Linux, a `.zip` for Windows, and `SHA256SUMS`. Beside the program lie `nextural.dll`, the loader that F9 uses, `nextural-check` for the ZIP and the page Publish, and Foehn for Linux, together with the documents and the examples. This loader is newer than the published one with the number in `VERSION`, so it and Foehn get a name of their own, such as `1.1.0-beta.5-quarry.0.1.1`. A loader with such a name does not look for updates of itself. It can play together with the version at the front of its name, except on floors that the game builds by itself.
 
 The pictures in `docs/sdk/pictures` come from the tests `map-first-level` and `map-guide-pictures`. After a change of the look copy them from `build/editor/pictures`, reduce them to 256 colours, and write their sums into `tools/scan-binaries.txt`. They are made without the game, because nothing of the game may stand in this repository.
 

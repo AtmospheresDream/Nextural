@@ -1,9 +1,10 @@
 use super::{Part, flat, space};
+use crate::code::state;
 use crate::commands::Do;
 use crate::desk::{Desk, Kind, Pane, Tool};
 use crate::doc::{Fault, Shift, disk, keeper, manifest};
 use crate::files::{Ask, Files};
-use crate::plan::{Place, class, rows};
+use crate::plan::{Place, class, kinds, rows};
 use crate::settings;
 use crate::tools;
 use crate::ui::Ui;
@@ -17,7 +18,8 @@ use std::path::{Path, PathBuf};
 
 #[derive(Default)]
 pub struct Shared {
-    pub clip: Vec<(&'static str, serde_json::Value)>,
+    pub clip: rows::Rows,
+    removed: rows::Rows,
     asked: Option<String>,
 }
 
@@ -34,8 +36,24 @@ pub struct Work {
     news: Vec<String>,
 }
 
-fn open(path: &Path, desk: &mut Desk) -> bool {
-    let done = desk.doc.open(path);
+fn open(path: &Path, desk: &mut Desk, rescue: bool) -> bool {
+    let done = if rescue
+        && !path.exists()
+        && let (Some(folder), Some(name)) =
+            (path.parent(), path.file_name().and_then(|n| n.to_str()))
+    {
+        desk.doc.open_found(disk::Found {
+            folder: folder.into(),
+            plan: Some(name.into()),
+        })
+    } else if rescue && path.is_dir() {
+        desk.doc.open_found(disk::Found {
+            folder: path.into(),
+            plan: None,
+        })
+    } else {
+        desk.doc.open(path)
+    };
     let opened = done.is_ok();
     match done {
         Ok(()) => {
@@ -63,7 +81,10 @@ fn open(path: &Path, desk: &mut Desk) -> bool {
 }
 
 fn way_to(left: &keeper::Left) -> PathBuf {
-    if left.folder.join(disk::MANIFEST).is_file() {
+    if left.folder.join(disk::MANIFEST).is_file()
+        || left.manifest.is_some()
+        || left.files.iter().any(|f| f.file == disk::MANIFEST)
+    {
         left.folder.clone()
     } else {
         left.folder.join(&left.map)
@@ -112,6 +133,14 @@ pub fn save(ui: &mut Ui, desk: &mut Desk) -> bool {
             false
         }
         Err(Fault::Failed(why)) => {
+            if desk.doc.moved() {
+                ui.ask_calmly(
+                    "locate",
+                    "Where is the mod now?",
+                    &why,
+                    &["Find folder", "Cancel"],
+                );
+            }
             desk.say(&why);
             false
         }
@@ -124,7 +153,9 @@ fn folder_of(desk: &Desk) -> PathBuf {
 }
 
 fn light(ui: &Ui, desk: &mut Desk) {
-    let wanted = desk.shown.lighting && desk.shown.textures && desk.doc.map().is_some();
+    let preview = desk.shown.lighting && desk.shown.textures;
+    let problems = desk.pane == Some(Pane::Problems) && view::light::check_floor(desk.doc.kept());
+    let wanted = (preview || problems) && desk.doc.map().is_some();
     let plan = (desk.doc.version(), desk.doc.plan());
     let moving = desk.doc.is_sketch();
     match desk.light.tick(&ui.gl, plan, wanted, moving) {
@@ -142,18 +173,41 @@ fn light(ui: &Ui, desk: &mut Desk) {
 }
 
 impl Work {
-    fn recovers(&mut self, ui: &mut Ui, desk: &mut Desk) {
+    fn recovers(&mut self, ui: &mut Ui, desk: &mut Desk, files: &mut Files) {
         if !self.looked {
             self.looked = true;
             if !desk.sample {
                 self.left = desk.doc.left();
             }
         }
+        if let Some(answer) = files.take("rescue.folder")
+            && let Some(mut left) = self.comes.take()
+        {
+            if let Some(folder) = answer {
+                left.folder = folder;
+                desk.dropped.push(way_to(&left));
+                self.comes = Some(left);
+            } else {
+                desk.say("Quarry asks for it again at the next start.");
+            }
+        }
         if let Some(answer) = ui.answer("rescue") {
             let left = self.left.remove(0);
             match answer {
                 0 => {
-                    desk.dropped.push(way_to(&left));
+                    if left.folder.is_dir() {
+                        desk.dropped.push(way_to(&left));
+                    } else {
+                        files.ask(Ask {
+                            name: "rescue.folder",
+                            title: "Where is the mod now?",
+                            want: Want::Folder,
+                            kinds: &[],
+                            ending: "",
+                            folder: left.folder.parent().unwrap_or(&left.folder).into(),
+                            file: String::new(),
+                        });
+                    }
                     self.comes = Some(left);
                 }
                 1 => {
@@ -176,8 +230,19 @@ impl Work {
             let name = Some(title)
                 .filter(|t| !t.is_empty())
                 .unwrap_or_else(|| name.to_string_lossy().into_owned());
-            let words =
-                format!("Quarry ended without saving. The changes to {name} are still there.");
+            let path = way_to(left);
+            let words = if left.folder.is_dir() && !path.exists() {
+                format!(
+                    "{} is missing. Go on to restore it at its old name when you save.",
+                    left.map
+                )
+            } else if left.folder.is_dir() {
+                format!("Quarry ended without saving. The changes to {name} are still there.")
+            } else {
+                format!(
+                    "The folder {name} is missing. Choose its new location to recover your changes."
+                )
+            };
             ui.ask(
                 "rescue",
                 "Go on with the work from last time?",
@@ -188,12 +253,28 @@ impl Work {
     }
 
     fn goes_on(&mut self, path: &Path, opened: bool, desk: &mut Desk) {
-        let Some(left) = self.comes.take_if(|l| way_to(l) == path) else {
+        let Some(mut left) = self.comes.take_if(|l| way_to(l) == path) else {
             return;
         };
         let why = std::mem::take(&mut desk.status.said);
         let there = desk.doc.folder() == Some(&left.folder);
         let done = if there {
+            if !path.exists()
+                && path == left.folder.join(&left.map)
+                && let Some(saved) = left.files.iter_mut().find(|f| f.file == left.map)
+            {
+                saved.base = None;
+            }
+            if !left.folder.join(disk::MANIFEST).exists()
+                && let Some(text) = left.manifest.take()
+            {
+                left.files.push(keeper::Rescued {
+                    file: disk::MANIFEST.into(),
+                    text: Some(text),
+                    base: None,
+                    comes: None,
+                });
+            }
             desk.doc.go_on(&left.map, &left.files)
         } else {
             Err(why.clone())
@@ -210,7 +291,7 @@ impl Work {
             let why = why.trim_end_matches('.');
             format!("The work from last time is back. On the disk {why}. Save asks first.")
         });
-        desk.doc.put_away(left);
+        desk.doc.resumed(left);
     }
 
     fn outside(&mut self, ui: &mut Ui, desk: &mut Desk) {
@@ -455,7 +536,18 @@ fn same_kind(desk: &mut Desk) {
     let mut all = rows::places(&plan);
     all.retain(|p| mark(p).is_some_and(|m| marks.contains(&m)));
     desk.doc.choose(&all);
-    desk.say(&format!("{} chosen", all.len()));
+    desk.say(&format!("{} chosen", desk.doc.chosen().len()));
+}
+
+fn remove(desk: &mut Desk, words: &str, cut: bool) -> usize {
+    let all = desk.doc.chosen().to_vec();
+    desk.doc.change(words, |plan| {
+        let (count, removed) = rows::remove_with(plan, &all, desk.script.code.sent());
+        if cut {
+            desk.work.removed = removed;
+        }
+        count
+    })
 }
 
 fn paste(desk: &mut Desk) {
@@ -465,12 +557,41 @@ fn paste(desk: &mut Desk) {
         Kind::Front => [step, step, 0.0],
         Kind::Side => [0.0, step, step],
     };
-    let clip = desk.work.clip.clone();
+    let mut clip = desk.work.clip.clone();
     let lock = desk.lock;
-    let new = desk
-        .doc
-        .change("Paste", |plan| rows::put(plan, clip, by, lock));
-    desk.doc.choose(&new);
+    let cut = state::pasting(&desk.doc);
+    let how = if cut {
+        clip.retain(|(_, row)| !kinds::is_helper(row));
+        clip.extend(desk.work.removed.iter().cloned());
+        rows::Paste::Cut
+    } else {
+        rows::Paste::Copy(desk.script.code.sent())
+    };
+    let new = desk.doc.change("Paste", |plan| {
+        let new = rows::put(plan, clip, by, lock, how);
+        if cut {
+            let titles = crate::plan::kinds::titles(plan, &rows::places(plan));
+            let mut taken: std::collections::HashSet<_> = titles
+                .into_iter()
+                .filter(|(p, _)| !new.contains(p))
+                .map(|(_, name)| name)
+                .collect();
+            for (place, (_, old)) in new.iter().zip(&desk.work.clip) {
+                if let Some(name) = rows::note(old, "name").and_then(|n| n.as_str())
+                    && let Some(row) = rows::row_mut(plan, place)
+                {
+                    let name = rows::free_name(name, |s| taken.contains(s));
+                    taken.insert(name.clone());
+                    rows::set_note(row, "name", Some(name.into()));
+                }
+            }
+        }
+        new
+    });
+    if cut {
+        state::pasted(&mut desk.doc, &new);
+    }
+    desk.doc.choose_pasted(&new);
 }
 
 impl Part for Work {
@@ -494,6 +615,29 @@ impl Part for Work {
                 desk.dropped.push(path);
             }
         }
+        if ui.answer("locate") == Some(0) {
+            files.ask(Ask {
+                name: "locate.folder",
+                title: "Choose the original mod folder",
+                want: Want::Folder,
+                kinds: &[],
+                ending: "",
+                folder: folder_of(desk),
+                file: String::new(),
+            });
+        }
+        if let Some(Some(folder)) = files.take("locate.folder") {
+            match desk.doc.locate(&folder) {
+                Ok(()) => {
+                    let manifest = folder.join(disk::MANIFEST);
+                    if manifest.is_file() {
+                        settings::remember(desk, &manifest);
+                    }
+                    save(ui, desk);
+                }
+                Err(why) => desk.say(&why),
+            }
+        }
         if let Some(Some(path)) = files.take("copy") {
             crate::code::fresh(desk);
             let words = match desk.doc.copy_to(&path) {
@@ -506,7 +650,8 @@ impl Part for Work {
             desk.say(&words);
         }
         for path in std::mem::take(&mut desk.wanted) {
-            let opened = open(&path, desk);
+            let rescue = self.comes.as_ref().is_some_and(|l| way_to(l) == path);
+            let opened = open(&path, desk, rescue);
             self.goes_on(&path, opened, desk);
         }
         desk.doc.lock = desk.lock;
@@ -514,7 +659,7 @@ impl Part for Work {
             let wall = rows::word(desk.doc.kept(), "wall");
             desk.column.texture = if wall.is_empty() { "tile514" } else { wall }.into();
         }
-        self.recovers(ui, desk);
+        self.recovers(ui, desk, files);
         self.outside(ui, desk);
         if let Some(why) = desk.doc.fault() {
             desk.say(&why);
@@ -573,7 +718,7 @@ impl Part for Work {
                 if desk.light.part().is_none() {
                     let plan = desk.doc.kept().clone();
                     desk.light.starts(&plan);
-                    desk.say("The full light is worked out. You can go on meanwhile.");
+                    desk.say("Working out the full light. You can keep editing.");
                 }
             }
             Do::Open => {
@@ -621,12 +766,16 @@ impl Part for Work {
                 }
             }
             Do::Copy | Do::Cut => {
-                desk.work.clip = rows::copies(desk.doc.kept(), desk.doc.chosen());
+                state::cutting(&mut desk.doc, id == Do::Cut);
+                desk.work.clip = if id == Do::Cut {
+                    rows::selected(desk.doc.kept(), desk.doc.chosen())
+                } else {
+                    desk.doc.copy_selection()
+                };
                 let count = desk.work.clip.len();
                 if id == Do::Cut && count > 0 {
                     let words = chosen_words(desk, "Cut");
-                    let all = desk.doc.chosen().to_vec();
-                    desk.doc.change(&words, |plan| rows::remove(plan, &all));
+                    remove(desk, &words, true);
                 } else {
                     desk.say(&format!("{count} copied"));
                 }
@@ -634,10 +783,11 @@ impl Part for Work {
             Do::Paste => paste(desk),
             Do::Delete => {
                 let words = chosen_words(desk, "Delete");
-                let all = desk.doc.chosen().to_vec();
-                let gone = desk.doc.change(&words, |plan| rows::remove(plan, &all));
-                desk.say(&match gone.saturating_sub(all.len()) {
+                let count = desk.doc.chosen().len();
+                let gone = remove(desk, &words, false);
+                desk.say(&match gone.saturating_sub(count) {
                     0 => words,
+                    1 => format!("{words}, and 1 that needs it"),
                     more => format!("{words}, and {more} that need it"),
                 });
             }
@@ -647,9 +797,25 @@ impl Part for Work {
                 let words = if on { "Group" } else { "Ungroup" };
                 desk.doc
                     .change(words, |plan| rows::set_group(plan, &all, on));
-                desk.say(&format!("{words}: {} things", all.len()));
+                desk.say(&chosen_words(desk, words));
             }
             Do::SameKind => same_kind(desk),
+            Do::Freeze | Do::FreezeKind => {
+                desk.doc.freeze(id == Do::FreezeKind);
+                desk.say(&format!("Locked. {} unlocks all.", desk.key(Do::Unlock)));
+            }
+            Do::OnlyThings => {
+                desk.doc.toggle_things();
+                desk.say(if desk.doc.only_things() {
+                    "Pick things through walls."
+                } else {
+                    "Pick walls again."
+                });
+            }
+            Do::Unlock => {
+                desk.doc.unlock();
+                desk.say("Everything is unlocked.");
+            }
             Do::Hide | Do::HideRest => hides(desk, id == Do::HideRest),
             Do::ShowAll => {
                 desk.doc.show_all();
@@ -676,5 +842,231 @@ impl Part for Work {
             _ => return false,
         }
         true
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::code::sheet::Sheet;
+    use crate::doc::Doc;
+    use crate::parts::values;
+    use std::fs;
+
+    const SCRIPT: &str = "scripts/rooms.luau";
+
+    fn rooms(test: &str, run: impl FnOnce(&mut Desk)) {
+        let root = std::env::temp_dir().join(format!("quarry-{test}-{}", std::process::id()));
+        let folder = root.join("mod");
+        fs::create_dir_all(folder.join("scripts")).unwrap();
+        fs::write(
+            folder.join("mod.txt"),
+            include_str!("../../../examples/two_rooms/mod.txt"),
+        )
+        .unwrap();
+        fs::write(
+            folder.join("plan.json"),
+            include_str!("../../../examples/two_rooms/plan.json"),
+        )
+        .unwrap();
+        fs::write(folder.join(SCRIPT), "local map = require(\"map\")(\"rooms\")\nlocal first = map.thing(\"Hollow\")\nlocal second = map.thing(\"Hollow 2\")\n").unwrap();
+        let mut desk = Desk {
+            doc: Doc::at(root.join("home")),
+            ..Desk::default()
+        };
+        desk.doc.open(&folder).unwrap();
+        run(&mut desk);
+        desk.doc.end();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn hollow(desk: &Desk, x: i64) -> Place {
+        let actors = desk.doc.kept()["actors"].as_array().unwrap();
+        Place::row(
+            "actors",
+            actors
+                .iter()
+                .position(|r| r["kind"] == "beast_hollow" && r["at"][0] == x)
+                .unwrap(),
+        )
+    }
+
+    fn cut(desk: &mut Desk) {
+        let place = hollow(desk, 384);
+        desk.doc.choose(&[place]);
+        state::cutting(&mut desk.doc, true);
+        desk.work.clip = rows::selected(desk.doc.kept(), &[place]);
+        remove(desk, "Cut", true);
+    }
+
+    fn check(desk: &mut Desk, first: i64) {
+        state::fresh(desk);
+        desk.doc.save().unwrap();
+        let folder = desk.doc.folder().unwrap().to_owned();
+        desk.doc.open(&folder).unwrap();
+        let names = desk.doc.text("scripts/names/rooms.luau").unwrap().unwrap();
+        let script = desk.doc.text(SCRIPT).unwrap().unwrap();
+        let sheet = Sheet::new(&script);
+        assert_eq!(sheet.things.len(), 2);
+        for (thing, x) in sheet.things.iter().zip([first, -384]) {
+            assert_eq!(
+                thing.name,
+                crate::plan::kinds::title(desk.doc.kept(), &hollow(desk, x))
+            );
+            let line = names
+                .lines()
+                .find(|s| s.contains(&format!("[\"{}\"]", thing.name)))
+                .unwrap();
+            assert!(line.contains(&format!("vector.create({x},")), "{line}");
+        }
+    }
+
+    #[test]
+    fn pasted_names_are_ready_before_the_next_frame() {
+        rooms("instant", |desk| {
+            cut(desk);
+            paste(desk);
+            check(desk, 448);
+        });
+    }
+
+    #[test]
+    fn a_cut_follows_the_plan_to_its_new_file() {
+        rooms("cut-moved", |desk| {
+            state::tick(desk, SCRIPT);
+            cut(desk);
+            let folder = desk.doc.folder().unwrap();
+            fs::create_dir_all(folder.join("maps/map_rooms")).unwrap();
+            let file = "maps/map_rooms/plan.txt";
+            fs::rename(folder.join("plan.json"), folder.join(file)).unwrap();
+            for _ in 0..200 {
+                desk.doc.news();
+                if desk.doc.map() == Some(file) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            assert_eq!(desk.doc.map(), Some(file));
+            paste(desk);
+            desk.doc.undo();
+            paste(desk);
+            check(desk, 448);
+        });
+    }
+
+    #[test]
+    fn a_cut_keeps_the_signal_a_script_sends_but_a_copy_gets_its_own() {
+        rooms("cut-signal", |desk| {
+            let a = hollow(desk, 384);
+            let b = hollow(desk, -384);
+            desk.doc.change("Connect", |plan| {
+                rows::row_mut(plan, &a).unwrap()["sends"] = 77.into();
+                rows::row_mut(plan, &b).unwrap()["tag"] = 77.into();
+            });
+            desk.doc
+                .write(
+                    "Script",
+                    false,
+                    SCRIPT,
+                    r#"world.trigger("1") world.trigger("77")"#,
+                )
+                .unwrap();
+            state::tick(desk, SCRIPT);
+            desk.doc.choose(&[a, b]);
+            state::cutting(&mut desk.doc, true);
+            desk.work.clip = rows::selected(desk.doc.kept(), &[a, b]);
+            remove(desk, "Cut", true);
+            for signal in [77, 2] {
+                paste(desk);
+                let added = desk.doc.chosen();
+                assert_eq!(desk.doc.row(&added[0]).unwrap()["sends"], signal);
+                assert_eq!(desk.doc.row(&added[1]).unwrap()["tag"], signal);
+            }
+        });
+    }
+
+    #[test]
+    fn undoing_paste_keeps_the_cut_on_the_clipboard() {
+        rooms("paste-again", |desk| {
+            cut(desk);
+            paste(desk);
+            desk.doc.undo();
+            let script = desk.doc.text(SCRIPT).unwrap().unwrap();
+            let sheet = Sheet::new(&script);
+            assert_eq!(sheet.things[0].name, "Hollow (deleted)");
+            assert_eq!(sheet.things[1].name, "Hollow");
+            paste(desk);
+            check(desk, 448);
+        });
+    }
+
+    #[test]
+    fn undoing_cut_makes_the_next_paste_a_copy() {
+        rooms("paste-copy", |desk| {
+            cut(desk);
+            desk.doc.undo();
+            assert!(!state::pasting(&desk.doc));
+            paste(desk);
+            check(desk, 384);
+        });
+    }
+
+    #[test]
+    fn taking_a_cut_name_does_not_take_its_script() {
+        rooms("taken-name", |desk| {
+            let first = hollow(desk, 384);
+            desk.doc
+                .change("Name", |p| values::rename(p, &first, "ABC"));
+            cut(desk);
+            let other = hollow(desk, -384);
+            desk.doc
+                .change("Name", |p| values::rename(p, &other, "ABC"));
+            paste(desk);
+            check(desk, 448);
+        });
+    }
+
+    #[test]
+    fn a_room_cannot_rename_an_actor_in_a_script() {
+        rooms("room-name", |desk| {
+            let first = hollow(desk, 384);
+            desk.doc
+                .change("Name", |p| values::rename(p, &first, "landing"));
+            let script = desk.doc.text(SCRIPT).unwrap();
+            desk.doc.change("Room", |p| {
+                values::rename(p, &Place::row("rooms", 0), "arrival")
+            });
+            assert_eq!(desk.doc.text(SCRIPT).unwrap(), script);
+        });
+    }
+
+    #[test]
+    fn saved_renames_leave_expressions_and_decode_quoted_names() {
+        rooms("literals", |desk| {
+            let first = hollow(desk, 384);
+            let other = hollow(desk, -384);
+            desk.doc.change("Names", |p| {
+                values::rename(p, &other, "Hollow 2");
+                values::rename(p, &first, "A\"B");
+            });
+            for (name, script, expected) in [
+                ("Hollow", r#"map.thing("A\x22B")"#, r#"map.thing("Hollow")"#),
+                (
+                    "Guard",
+                    r#"map.thing("Hollow") map.thing("Hollow" .. " 2")"#,
+                    r#"map.thing("Guard") map.thing("Hollow" .. " 2")"#,
+                ),
+            ] {
+                desk.doc.write("Script", false, SCRIPT, script).unwrap();
+                desk.doc.change("Name", |p| values::rename(p, &first, name));
+                state::fresh(desk);
+                desk.doc.save().unwrap();
+                assert_eq!(
+                    fs::read_to_string(desk.doc.folder().unwrap().join(SCRIPT)).unwrap(),
+                    expected
+                );
+            }
+        });
     }
 }

@@ -134,9 +134,7 @@ impl Studio {
                             Some(played) if by == By::Person && filmed => {
                                 develop(packer, played, &self.own, &self.tree)
                             }
-                            _ if stop.load(Ordering::Relaxed) || lost.code == "stopped" => {
-                                Err(Fault::stopped())
-                            }
+                            _ if lost.code == "stopped" => Err(Fault::stopped()),
                             _ => Err(Fault::new(lost.code, lost.text)),
                         };
                     }

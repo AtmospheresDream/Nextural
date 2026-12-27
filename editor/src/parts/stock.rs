@@ -183,7 +183,9 @@ fn list(ui: &mut Ui, name: &str, mut room: Area, ask: &Ask, desk: &mut Desk) -> 
     let all: Vec<String> = stock.own[at]
         .iter()
         .chain(&stock.game[at])
-        .filter(|n| n.to_lowercase().contains(&find))
+        .filter(|n| {
+            (names != Names::Skies || n.as_str() != usual) && n.to_lowercase().contains(&find)
+        })
         .cloned()
         .collect();
     let extra = usize::from(!usual.is_empty() && find.is_empty());
@@ -199,8 +201,9 @@ fn list(ui: &mut Ui, name: &str, mut room: Area, ask: &Ask, desk: &mut Desk) -> 
             Some(i) => all.get(i).map_or(find.as_str(), String::as_str),
         }
     };
+    let skies = names == Names::Skies;
     let rows = List {
-        high: 18.0,
+        high: if skies { 40.0 } else { 18.0 },
         count,
         chosen: (0..count).find(|i| shown(*i) == now),
         lined: false,
@@ -208,7 +211,19 @@ fn list(ui: &mut Ui, name: &str, mut room: Area, ask: &Ask, desk: &mut Desk) -> 
     ui.paint.fill(room, look.field);
     let pick = ui.list(&format!("{name}.list"), room, &rows, |ui, i, line, _| {
         let words = shown(i);
-        let line = area(line.x + 5.0, line.y + 1.0, line.w - 8.0, 16.0);
+        let mut line = line;
+        if skies {
+            let box_ = line.left(40.0).shrink(2.0);
+            if let Some(tile) = desk.skins.tile(&format!("sky:{words}")) {
+                ui.paint.image(tile, box_, [0.0, 0.0, 1.0, 1.0]);
+            }
+        }
+        let line = area(
+            line.x + 5.0,
+            line.y + (line.h - 16.0) / 2.0,
+            line.w - 8.0,
+            16.0,
+        );
         if odd && i + 1 == count {
             ui.say_in(line, &format!("Use {words}"), look.dim);
         } else {

@@ -530,6 +530,27 @@ fn the_light_tells_how_far_it_is_and_stops() {
 }
 
 #[test]
+fn a_room_that_glows_on_every_side_can_still_stop_the_light() {
+    let value = json!({
+        "rooms": [{"name": "hall", "min": [-512, 0, -512], "max": [512, 512, 512], "texture": "fullwhite"}],
+        "start": {"at": [0, 0, 300]},
+        "exit": {"kind": "zone", "min": [-100, 0, -500], "max": [100, 200, -300]}
+    });
+    let plan = Plan::from_json(&value).unwrap();
+    let stopped = map_files_watched(&plan, &|_| false);
+    assert_eq!(stopped.err().as_deref(), Some(STOPPED));
+    let parts = Mutex::new(Vec::new());
+    let files = map_files_watched(&plan, &|part| {
+        parts.lock().unwrap().push(part);
+        true
+    });
+    assert_eq!(files.unwrap(), map_files(&plan).unwrap());
+    let parts = parts.into_inner().unwrap();
+    assert_eq!(parts.first(), Some(&0.0));
+    assert_eq!(parts.last(), Some(&1.0));
+}
+
+#[test]
 fn a_plan_that_was_not_changed_stays_as_it_was_written() {
     for name in PLANS {
         let (text, mut plan) = (text(name), plan(name));

@@ -11,11 +11,13 @@ Take the tool Texture (Shift+A). The browser is below the page Selected.
 - One click takes a texture into the hand. Two clicks put it on what is chosen.
 - The right mouse button on a picture makes it a favourite, chooses everything that has it, or replaces it.
 
+In Replace a texture everywhere, type a name or a word such as `rust` and click a picture in each list.
+
 For a picture of your own, drop a PNG on the window or take Tools, Add own pictures. It goes into the folder `mapskin` of the mod. The game reads PNG files with 8 bits a colour.
 
 ## Put it on
 
-All of this happens in the 3D view with the tool Texture.
+All of this happens in the 3D view with the tool Texture. One wall has a separate setting in Select. When the sides have different sizes, the strip says mixed. Type a size to set it on all the chosen sides.
 
 | Mouse | What it does |
 | --- | --- |
@@ -27,6 +29,8 @@ All of this happens in the 3D view with the tool Texture.
 The two buttons at the left of the strip say whether a click means the whole thing or one side. For a room, the whole thing is all walls, or the floor, or the ceiling.
 
 The strip has numbers for shift, size and turn, and buttons that fit the picture to the side or line it up with an edge. In the flat views, dashed lines show where the picture repeats.
+
+To paint a row of recesses, select the blocks or rooms, then choose Tools, Paint matching faces (Ctrl+Shift+A). Click a face to give the direction. If you selected individual sides, the last one gives the direction and only those sides count. Choose a texture on the right. Check the green outlines and the count. Apply paints all matches in one undo step. Esc cancels.
 
 Tools, Replace a texture changes one texture into another in the map, in what is chosen, or in all maps. Undo takes it back in one step.
 

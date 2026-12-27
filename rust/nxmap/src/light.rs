@@ -2,7 +2,7 @@ use crate::brush::{P, dot as dot64, less};
 use crate::crew::each;
 use crate::face::{Chart, Model};
 use crate::map::Vec3;
-use crate::plan::{Light, Plan};
+use crate::plan::{Light, Lighting, Plan};
 use crate::png::Image;
 use crate::shape::{Shape, wide};
 use crate::trace::Scene;
@@ -141,7 +141,34 @@ fn fade(distance: f32, radius: f32) -> f32 {
     (1.0 - part * part).max(0.0).powi(2)
 }
 
+fn linear(distance: f32, radius: f32) -> f32 {
+    (1.0 - distance / radius).max(0.0)
+}
+
+fn game_byte(value: f32, ambient: f32) -> u8 {
+    (255.0 * value.max(ambient)).clamp(1.0, 255.0) as u8
+}
+
 impl Room<'_> {
+    fn game(&self, at: Vec3, normal: Vec3, last: &mut [usize]) -> Vec3 {
+        let from = add(at, normal);
+        let mut out = [0.0; 3];
+        for (light, last) in self.plan.lights.iter().zip(last) {
+            let distance = length(sub(light.at, at));
+            let power = light.power * linear(distance, light.radius);
+            if power > 0.0 && !self.scene.blocked(from, light.at, last) {
+                out = add(out, scaled(light.color, power));
+            }
+        }
+        if let Some(sun) = &self.sun {
+            let to = add(from, scaled(sun.ways[0], AWAY));
+            if self.scene.hit(from, to).is_none() {
+                out = add(out, sun.color);
+            }
+        }
+        out
+    }
+
     fn seen(&self, from: Vec3, points: &[Vec3], last: &mut usize) -> f32 {
         if points.len() < SOFT {
             return f32::from(!self.scene.blocked(from, points[0], last));
@@ -390,29 +417,43 @@ fn shaded(
             let at = [0, 1, 2].map(|a| {
                 chart.origin[a] + chart.u[a] * f64::from(p[0]) + chart.v[a] * f64::from(p[1])
             });
-            add(at.map(|v| v as f32), normal)
+            at.map(|v| v as f32)
         })
     };
     let texel = (size[0] / (w - 1) as f32).max(size[1] / (h - 1) as f32);
     let (cw, ch) = (w.div_ceil(COARSE).max(2), h.div_ceil(COARSE).max(2));
+    let game = room.plan.lighting == Lighting::Game;
     let single = room.plan.draft && size[0].max(size[1]) < SINGLE;
     let wide = (size[0] / (cw - 1) as f32).max(size[1] / (ch - 1) as f32);
     let mut last = vec![usize::MAX; room.glows.len()];
-    let mut coarse: Vec<Option<Vec3>> = Vec::with_capacity(cw * ch);
-    for i in 0..if single { 1 } else { cw * ch } {
+    let samples = if game {
+        0
+    } else if single {
+        1
+    } else {
+        cw * ch
+    };
+    let mut coarse = Vec::with_capacity(samples);
+    for i in 0..samples {
         if i % cw == 0 && !go_on(0) {
             return None;
         }
         coarse.push(
             place(part(i % cw, cw), part(i / cw, ch), wide * 1.5)
-                .map(|at| room.indirect(at, normal, &mut last)),
+                .map(|at| room.indirect(add(at, normal), normal, &mut last)),
         );
     }
-    coarse.resize(cw * ch, coarse.first().copied().flatten());
-    let mut last = vec![usize::MAX; room.lamps.len()];
+    if single && !game {
+        coarse.resize(cw * ch, coarse.first().copied().flatten());
+    }
+    let mut last = vec![usize::MAX; room.plan.lights.len()];
     let mut texel_at = |i: usize| -> Option<Vec3> {
         let (s, t) = (part(i % w, w), part(i / w, h));
         let at = place(s, t, texel * 1.5)?;
+        if game {
+            return Some(room.game(at, normal, &mut last));
+        }
+        let at = add(at, normal);
         let mut light = add(room.direct(at, normal, &mut last), room.plan.ambient);
         let (x, y) = (s * (cw - 1) as f32, t * (ch - 1) as f32);
         let (cx, cy) = ((x as usize).min(cw - 2), (y as usize).min(ch - 2));
@@ -460,9 +501,12 @@ fn shaded(
         }
     }
     let texels = out.into_iter().map(|light| {
-        let [r, g, b] = light
-            .unwrap_or([0.0; 3])
-            .map(|v| ((EXPOSURE * v).tanh() * 255.0).round() as u8);
+        let light = light.unwrap_or([0.0; 3]);
+        let [r, g, b] = if game {
+            [0, 1, 2].map(|i| game_byte(light[i], room.plan.ambient[i]))
+        } else {
+            light.map(|v| ((EXPOSURE * v).tanh() * 255.0).round() as u8)
+        };
         [r, g, b, 255]
     });
     Some(texels.collect())
@@ -476,6 +520,12 @@ fn sun(plan: &Plan) -> Option<Sun> {
         high.sin(),
         -turn.cos() * high.cos(),
     ];
+    if plan.lighting == Lighting::Game {
+        return Some(Sun {
+            ways: vec![toward],
+            color: sky.sun,
+        });
+    }
     let (u, v) = frame(toward);
     let spread = sky.soft.to_radians().tan();
     let ways = (0..SOFT)
@@ -505,8 +555,15 @@ pub fn bake(
     watch: &Watch<'_>,
 ) -> Result<Baked, String> {
     let charts = &model.charts;
-    let ways = if plan.draft { sky_when_quick } else { DOME };
-    let mut texel = if plan.draft {
+    let game = plan.lighting == Lighting::Game;
+    let ways = if game {
+        0
+    } else if plan.draft {
+        sky_when_quick
+    } else {
+        DOME
+    };
+    let mut texel = if plan.draft && !game {
         2.0 * TEXEL_MIN
     } else {
         TEXEL_MIN
@@ -527,9 +584,9 @@ pub fn bake(
             None => texel *= 1.1,
         }
     };
+    let soft = if game { &[][..] } else { &plan.lights[..] };
     let even: Vec<Vec3> = sphere(SOFT).collect();
-    let lamps = plan
-        .lights
+    let lamps = soft
         .iter()
         .map(|light| {
             let count = if light.size == 0.0 || plan.draft {
@@ -554,7 +611,7 @@ pub fn bake(
     let sun = sun(plan);
     let faint = if plan.draft { 0.004 } else { 0.0005 };
     let (mut spots, mut glows) = (Vec::new(), Vec::new());
-    for light in &plan.lights {
+    for light in soft {
         if !watch(0.0) {
             return Err(STOPPED.to_owned());
         }
@@ -600,6 +657,9 @@ pub fn bake(
     };
     let lit = charts.iter().zip(&sizes).filter(|(c, _)| c.lit);
     let whole: usize = lit.map(|(_, [w, h])| w * h).sum();
+    if whole == 0 && !watch(0.0) {
+        return Err(STOPPED.to_owned());
+    }
     let (done, stopped) = (AtomicUsize::new(0), AtomicBool::new(false));
     let go_on = |texels: usize| {
         let part = (done.fetch_add(texels, Ordering::Relaxed) + texels) as f32 / whole as f32;
@@ -612,7 +672,7 @@ pub fn bake(
         shaded(&room, &charts[i], sizes[i], &go_on)
     })
     .map_err(|_| "the light calculation stopped".to_owned())?;
-    if stopped.load(Ordering::Relaxed) {
+    if stopped.load(Ordering::Relaxed) || (whole == 0 && !watch(1.0)) {
         return Err(STOPPED.to_owned());
     }
 
@@ -635,4 +695,148 @@ pub fn bake(
         places,
         sizes,
     })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::field::Field;
+    use crate::{lit, map_files, read_files};
+    use serde_json::{Value, json};
+
+    #[test]
+    fn linear_light_stops_at_the_radius_and_uses_ambient_as_a_floor() {
+        for (distance, radius, expected) in [
+            (0.0, 1024.0, 255),
+            (384.0, 1024.0, 159),
+            (96.0, 192.0, 127),
+            (120.0, 160.0, 63),
+            (900.0, 1000.0, 25),
+            (1024.0, 1024.0, 1),
+            (2048.0, 1024.0, 1),
+        ] {
+            assert_eq!(game_byte(linear(distance, radius), 0.0), expected);
+        }
+        assert_eq!(game_byte(0.0, 0.12), 30);
+        assert_eq!(game_byte(0.5, 0.12), 127);
+        assert_eq!(game_byte(1.5, 0.12), 255);
+    }
+
+    fn readings(plan: &Value) -> [u8; 3] {
+        let files = map_files(&Plan::from_json(plan).unwrap()).unwrap();
+        let map = read_files(&files).unwrap();
+        let field = Field::new(&map);
+        let image = map.lightmap.as_ref().unwrap();
+        if plan["lighting"] == "game" {
+            let quick = lit(plan, true, &|_| true).unwrap();
+            assert_eq!(quick.mesh, map.mesh);
+            assert_eq!(quick.image, *image);
+        }
+        [-192.0, 0.0, 192.0].map(|z| {
+            let (y, i) = field
+                .heights(0.0, z)
+                .into_iter()
+                .find(|(y, _)| y.abs() < 0.1)
+                .unwrap();
+            let triangle = field.triangles[i].index;
+            let value = crate::walk::floor_light(&map.mesh, image, triangle, [0.0, y, z]);
+            (255.0 * value).round() as u8
+        })
+    }
+
+    #[test]
+    fn the_angle_size_and_sky_do_not_lift_or_dim_a_point_lamp() {
+        let mut plan = json!({
+            "lighting":"game", "ambient":[0.12,0.12,0.12],
+            "start":{"at":[0,0,128]}, "exit":{"at":[0,0,-224],"angle":180},
+            "rooms":[{"name":"room","min":[-256,0,-256],"max":[256,512,256],"sky":512}],
+            "sky":{"light":[1,1,1]},
+            "lights":[{"at":[96,72,0],"radius":160,"size":200,"color":[1,1,1]}]
+        });
+        assert_eq!(readings(&plan), [30, 63, 30]);
+        plan["lights"][0]["at"] = json!([0, 96, 0]);
+        plan["lights"][0]["radius"] = json!(192);
+        assert_eq!(readings(&plan), [30, 127, 30]);
+        plan["lights"][0]["power"] = json!(3);
+        assert_eq!(readings(&plan), [30, 255, 30]);
+        plan["lighting"] = json!("unknown");
+        assert!(Plan::from_json(&plan).is_err());
+    }
+
+    #[test]
+    fn moving_a_map_keeps_the_same_share_of_dark_floor() {
+        let [here, moved] = [0, 64].map(|z| {
+            let mut rooms = Vec::new();
+            let mut corridors = Vec::new();
+            let mut lights = Vec::new();
+            for i in 0..6 {
+                let x = z + 640 * i;
+                rooms.push(json!({"name":i.to_string(),"min":[x,0,z],"max":[x+512,384,z+512]}));
+                lights.push(json!({"at":[x+256,128,z+256],"radius":351,"color":[1,0.94,0.82]}));
+                if i > 0 {
+                    corridors
+                        .push(json!({"from":(i-1).to_string(),"to":i.to_string(),"width":192}));
+                    lights.push(json!({"at":[x-64,128,z+256],"radius":256,"color":[1,1,1]}));
+                }
+            }
+            let plan = json!({
+                "lighting":"game", "rooms":rooms, "corridors":corridors, "lights":lights,
+                "start":{"at":[z+256,0,z+256]}, "exit":{"at":[z+3680,0,z+256],"angle":90}
+            });
+            let full = lit(&plan, false, &|_| true).unwrap();
+            full.dark_floor(&crate::geometry(&plan)).unwrap()
+        });
+        assert_eq!(here, moved);
+        assert!((0.12..0.19).contains(&here), "{here}");
+    }
+
+    #[test]
+    fn a_door_separates_the_lamps_without_shading_the_sill() {
+        let mut plan = json!({
+            "start":{"at":[0,0,768]}, "exit":{"at":[0,0,-1056],"angle":180},
+            "rooms":[
+                {"name":"near","min":[-512,0,64],"max":[512,384,1088]},
+                {"name":"far","min":[-512,0,-1088],"max":[512,384,-64]}
+            ],
+            "doors":[{"from":"near","to":"far","kind":"usedoorstay"}],
+            "lights":[
+                {"at":[0,192,384],"radius":1536,"color":[1,1,1]},
+                {"at":[0,192,-384],"radius":1536,"color":[1,1,1]}
+            ]
+        });
+        let old = readings(&plan);
+        assert!(old[1] + 100 < old[0].min(old[2]), "{old:?}");
+        plan["lighting"] = json!("quarry");
+        assert_eq!(readings(&plan), old);
+        plan["lighting"] = json!("game");
+        for (opens, leaves) in [("up", 1), ("side", 2)] {
+            plan["doors"][0]["opens"] = json!(opens);
+            plan["doors"][0]["leaves"] = json!(leaves);
+            assert_eq!(readings(&plan), [209, 183, 209]);
+        }
+        plan["lights"][1]["power"] = json!(0);
+        let [far, _, near] = readings(&plan);
+        assert_eq!((far, near), (30, 209));
+        plan["doors"][0]["set"] = json!({"extra":"none"});
+        assert!(readings(&plan)[0] > 140);
+    }
+
+    #[test]
+    fn movers_do_not_leave_a_shadow() {
+        let mut plan = json!({
+            "lighting":"game", "start":{"at":[0,0,128]}, "exit":{"at":[0,0,-480],"angle":180},
+            "rooms":[{"name":"hall","min":[-512,0,-512],"max":[512,512,512]}],
+            "lights":[{"at":[0,384,0],"radius":1024,"color":[1,1,1]}]
+        });
+        let bare = readings(&plan);
+        assert_eq!(bare[1], 159);
+        plan["movers"] = json!([
+            {"kind":"vator","min":[-128,32,-128],"max":[128,48,128],"path":[{"by":[0,192,0]}]},
+            {"kind":"pathvator","min":[-128,72,-128],"max":[128,96,128],"path":[{"by":[240,0,0]}]},
+            {"kind":"glass","min":[-128,120,-128],"max":[128,124,128],"texture":"glass"},
+            {"kind":"explowall","min":[-128,132,-128],"max":[128,148,128]}
+        ]);
+        assert_eq!(readings(&plan), bare);
+    }
 }

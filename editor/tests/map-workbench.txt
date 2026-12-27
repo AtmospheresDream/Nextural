@@ -1,0 +1,120 @@
+size 1920 1080
+open rooms
+until Opened rooms
+key Ctrl+D
+key Ctrl+Shift+D
+key Ctrl+Shift+A
+miss Apply
+move 440,410
+key Y
+see Work height 0.
+key Alt+Y
+click @menu.map
+click @popup.take-height
+click 1296,177
+see Work height 256
+see Y 256
+click @tool.block
+drag 1310,412 1327,427
+see 256
+picture height.png
+key Enter
+see New block
+do edit.undo
+miss Two Rooms*
+key Alt+Y
+miss Y 256
+move 1296,177
+key Shift+Y
+see Work height 256
+key Alt+Y
+do tool.select
+
+click 1251,232
+click @bar.lock
+see Locked
+picture locked.png
+click 1251,232
+miss When it dies
+key Alt+K
+click 1251,232
+see When it dies
+click @menu.view
+click @popup.lock-this-kind
+click 1338,264
+miss When it dies
+click @strip.things
+see Things only
+click 1240,480
+see Nothing is selected.
+key Alt+K
+click 521,303
+miss When it dies
+key Shift+T
+click 521,303
+see When it dies
+picture locks.png
+key Alt+K
+click 1251,232
+see When it dies
+key Esc
+miss Two Rooms*
+
+click 120,250
+hold Ctrl
+click 780,250
+let Ctrl
+see 2 things
+click @menu.tools
+click @popup.paint-matching-faces
+click 120,250
+see 2 matching faces
+click @browser.find
+type tile157
+twice @browser.tiles.0
+miss Two Rooms*
+picture matching.png
+click @preview.apply
+see Put tile157 on 2 faces
+do edit.undo
+miss Two Rooms*
+key Ctrl+Shift+A
+click 120,250
+click @preview.cancel
+miss Two Rooms*
+do tool.select
+key Esc
+
+click 120,250
+see Block 2
+click @edit.repeat
+twice @strip.count
+type 4
+key Enter
+twice @strip.step.0
+type 192
+key Enter
+see Last +768.0
+see Length 896.0
+miss Two Rooms*
+picture repeat.png
+click @preview.apply
+see Added 4 pieces
+do edit.undo
+miss Two Rooms*
+key Ctrl+Shift+D
+key Esc
+miss Two Rooms*
+key Esc
+key Ctrl+F
+click @find.group
+click @popup.rooms
+click @find.all
+see 2 things
+key Ctrl+Shift+D
+see Leave rooms out
+key Ctrl+Shift+A
+click 450,180
+see 2 matching faces
+click @preview.cancel
+miss Two Rooms*

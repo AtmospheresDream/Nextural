@@ -103,6 +103,7 @@ pub struct Passage {
     pub frame: Option<Frame>,
     pub window: bool,
     pub glass: String,
+    pub sends: i64,
     pub skins: Skins,
     pub panel: Option<Panel>,
 }
@@ -329,12 +330,19 @@ pub enum Exit {
     Tag(i64),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lighting {
+    Quarry,
+    Game,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
     pub skins: Skins,
     pub scale: f32,
     pub scales: BTreeMap<String, f32>,
     pub ambient: Vec3,
+    pub lighting: Lighting,
     pub lightmap: usize,
     pub sky: Option<Sky>,
     pub sectors: bool,
@@ -938,7 +946,16 @@ fn passage(k: &mut Keys<'_>, way: Way) -> Result<Passage> {
     if arch >= height {
         return k.wrong("arch", "less than the `height` of the opening");
     }
+    let sends = if way == Way::Open {
+        0
+    } else {
+        k.whole("sends", 0)?
+    };
+    if sends != 0 && panel.as_ref().is_some_and(|p| p.set.contains_key("dtag")) {
+        return k.fault("sends", "remove dtag from set before using sends");
+    }
     Ok(Passage {
+        sends,
         from: k.need_text("from")?,
         to: k.need_text("to")?,
         width,
@@ -960,6 +977,9 @@ fn passage(k: &mut Keys<'_>, way: Way) -> Result<Passage> {
         window: way == Way::Window,
         glass: match way {
             Way::Window => match k.text("glass", "glass")? {
+                name if name == "none" && sends != 0 => {
+                    return k.wrong("sends", "a window with a pane");
+                }
                 name if name == "none" => String::new(),
                 name => name,
             },
@@ -1146,6 +1166,11 @@ impl Plan {
         let scale = k.within("scale", 512.0, 16.0, 8192.0);
         let scales = k.scales();
         let ambient = k.color("ambient", [0.12; 3]);
+        let lighting = k.text("lighting", "quarry").and_then(|s| match s.as_str() {
+            "quarry" => Ok(Lighting::Quarry),
+            "game" => Ok(Lighting::Game),
+            _ => k.wrong("lighting", "quarry or game"),
+        });
         let lightmap = k.whole("lightmap", 1024).and_then(|n| match n {
             128 | 256 | 512 | 1024 | 2048 | 4096 => Ok(n as usize),
             _ => k.wrong("lightmap", "128, 256, 512, 1024, 2048 or 4096"),
@@ -1158,6 +1183,7 @@ impl Plan {
             scale: k.or(scale, 512.0),
             scales: k.or(scales, BTreeMap::new()),
             ambient: k.or(ambient, [0.12; 3]),
+            lighting: k.or(lighting, Lighting::Quarry),
             lightmap: k.or(lightmap, 1024),
             sky,
             sectors: k.or(sectors, true),
@@ -1259,8 +1285,27 @@ impl Plan {
                 })
             }),
             actors: k.list("actors", |k| {
+                let kind = k.need_text("kind")?;
+                let mut skill = k.whole("skill", 255)?;
+                let mut set = k.set()?;
+                let wait = k.text("wait", "")?;
+                match wait.as_str() {
+                    "" => {}
+                    _ if !kind.starts_with("beast_") => return k.wrong("wait", "only for enemies"),
+                    "hidden" | "asleep" => {
+                        if set.contains_key("value") || set.contains_key("skill") {
+                            return k.fault("wait", "remove value and skill from set before using wait");
+                        }
+                        if wait == "hidden" {
+                            set.insert("value".into(), "7".into());
+                        } else {
+                            skill &= !(128 | 4096);
+                        }
+                    }
+                    _ => return k.wrong("wait", "hidden or asleep"),
+                }
                 Ok(Actor {
-                    kind: k.need_text("kind")?,
+                    kind,
                     link: k.text("link", "")?,
                     at: k.point("at")?,
                     angle: k.within("angle", 0.0, -360.0, 360.0)?,
@@ -1270,8 +1315,8 @@ impl Plan {
                     },
                     tag: k.whole("tag", 0)?,
                     sends: k.whole("sends", 0)?,
-                    skill: k.whole("skill", 255)?,
-                    set: k.set()?,
+                    skill,
+                    set,
                 })
             }),
             movers: k.list("movers", |k| {

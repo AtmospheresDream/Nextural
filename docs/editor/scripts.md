@@ -1,6 +1,6 @@
 # Scripts in Quarry
 
-F4 opens the script window below the views. What it writes are ordinary scripts of the mod, the ones that [docs/sdk/scripting.md](../sdk/scripting.md) describes. They work without Quarry too.
+F4 opens the script window. On the campaign page it opens the script of the selected map. What it writes are ordinary scripts of the mod, the ones that [docs/sdk/scripting.md](../sdk/scripting.md) describes. They work without Quarry too.
 
 ## Without writing code
 
@@ -8,7 +8,7 @@ With the script window open, the right column shows ready pieces. F4 takes the t
 
 | Piece | What it does |
 | --- | --- |
-| show a message | a line at the top left. Its words are selected, so just type |
+| show a message | large words in the lower middle of the screen. Type to replace them |
 | open something | a door, gate or force field. Pick it from the list, or click it in a view |
 | let an enemy appear | choose the enemy, then click the place |
 | give something | a weapon, ammunition, food, armour |
@@ -39,8 +39,11 @@ The list on the right has every script of the mod with its events. A file comes 
 - Names while typing: every function of Nextural, the events, the kinds of enemies and things, the maps, and the things of this map by the names they have in Quarry. Enter or Tab takes one, Ctrl+Space asks for them.
 - What a function wants, while its values are typed.
 - Mistakes are underlined about half a second after the last letter, in words. They also stand in Problems. Quarry checks more than the game does: names that are not on the map, functions that do nothing in some events, a door that no script can open. Repair, beside the words, puts in the right name, or changes the thing on the map so that the script works.
-- A click on the name of a thing shows the thing in the views. When a thing gets another name, the scripts follow. If another program puts the things of a map in another order, the names stay with their things.
-- Name and Place above the text: the next click in a view puts a name or a place there.
+- Click a name to see the thing in the views. When you rename it, Quarry changes calls such as `map.thing("Hollow")` in the same undo step. It leaves names made by code, such as `"Hollow" .. " 2"`, alone. If another program puts the things of a map in another order, the names stay with their things.
+- If two maps use the same plan, renaming a thing changes its name in both map scripts. This also works when one plan is a link to the other.
+- Cut a thing and paste it back into the same map to take its script with it. If its name is taken, Quarry gives it a free name. Undo Paste and you can paste it again. Undo Cut and the script stays with the original.
+- Name and Place above the text: the next click in a view puts a name or a place there. A cross in the views marks a place written as `vector.create(x, y, z)` with three numbers. Each view shows up to 60 places and any on the current line. The label gives the line number.
+- While you type, the bottom bar shows the line and column. A tab goes to the next multiple of four spaces.
 - Help, Script functions has all functions with a sentence each. A click puts one into the script.
 
 | Key | |

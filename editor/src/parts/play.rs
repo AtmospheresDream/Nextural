@@ -106,6 +106,7 @@ enum Told {
 struct Job {
     from: Snapshot,
     which: Which,
+    chosen: Option<String>,
     game: PathBuf,
     skill: usize,
     place: Option<Place>,
@@ -229,7 +230,11 @@ impl Job {
         testbed::bring(&self.game, &folder, &made.folder, &id).map_err(all)?;
         let map = match &self.which {
             Which::All => made.maps.first(),
-            Which::One(file) => made.maps.iter().find(|m| m.file == *file),
+            Which::One(file) => made
+                .maps
+                .iter()
+                .filter(|m| m.file == *file)
+                .min_by_key(|m| self.chosen.as_ref() != Some(&m.id)),
         };
         let map = map.map_or("", |m| m.id.as_str());
         let map = format!("{id}__{map}");
@@ -306,6 +311,7 @@ struct Now {
     placed: bool,
     endless: bool,
     off: Option<String>,
+    playing: Option<String>,
     title: String,
 }
 
@@ -406,6 +412,19 @@ fn give(from: &mut Snapshot, on: [bool; GIFTS.len()]) -> Result<(), String> {
     Ok(())
 }
 
+impl Now {
+    fn playing_title(&self, desk: &mut Desk, map: &str) {
+        if self.off.is_some() {
+            return;
+        }
+        let id = map.split_once("__").map_or("", |m| m.1);
+        let row = desk.doc.manifest().maps.iter().find(|m| m.id == id);
+        let name = row.map_or(&self.title, |m| &m.title);
+        let mortal = if self.endless { MORTAL } else { "" };
+        desk.say(&format!("Playing {name}, {}{mortal}", desk.log.level));
+    }
+}
+
 impl Play {
     fn stop(&mut self) -> Option<JoinHandle<()>> {
         let now = self.now.as_mut()?;
@@ -431,11 +450,12 @@ impl Play {
             desk.say(&why);
             return;
         }
-        if let Which::One(file) = &which {
-            let own = desk.doc.maps().find(|m| camera && m.1 == file);
-            if let Some((map, _)) = own {
-                from.leave_out(&story::file(&map.id));
-            }
+        let chosen = match &which {
+            Which::One(file) => chosen_map(desk, file),
+            Which::All => None,
+        };
+        if camera && let Some(map) = chosen {
+            from.leave_out(&story::file(&map.id));
         }
         let title = match &which {
             Which::All => from.title.clone(),
@@ -446,6 +466,7 @@ impl Play {
         let stop = Arc::new(AtomicBool::new(false));
         let job = Job {
             from,
+            chosen: chosen.map(|m| m.id.clone()),
             which,
             game,
             skill: nxrun::skill(&LEVELS[desk.play.level].to_lowercase().replace(' ', "_"))
@@ -464,6 +485,7 @@ impl Play {
             camera,
             placed: false,
             endless: desk.play.gifts[ENDLESS],
+            playing: None,
             off: None,
             title: title.clone(),
         });
@@ -526,6 +548,13 @@ impl Play {
         };
         match event {
             Event::Log(line) => {
+                if let Some(map) = line.strip_prefix("map.load_end map=")
+                    && let Some((owner, id)) = map.split_once("__")
+                    && now.playing.as_deref() == Some(owner)
+                    && desk.doc.maps().any(|(row, _)| row.id == id)
+                {
+                    now.playing_title(desk, map);
+                }
                 if let Some(why) = switched_off(&line) {
                     desk.say(&why);
                     now.off = Some(why);
@@ -539,15 +568,8 @@ impl Play {
             }
             Event::Playing(map) => {
                 desk.play.played = true;
-                let id = map.rsplit_once("__").map_or("", |m| m.1);
-                let maps = &desk.doc.manifest().maps;
-                let row = maps.iter().find(|m| m.id == id);
-                let name = row.map_or(title, |m| m.title.clone());
-                let level = &desk.log.level;
-                let mortal = if now.endless { MORTAL } else { "" };
-                if now.off.is_none() {
-                    desk.say(&format!("Playing {name}, {level}{mortal}"));
-                }
+                now.playing = map.split_once("__").map(|m| m.0.to_owned());
+                now.playing_title(desk, &map);
             }
             Event::Standing(_) => now.placed = true,
             Event::StartPoint(why) => {
@@ -614,9 +636,18 @@ impl Play {
     }
 }
 
+fn chosen_map<'a>(desk: &'a Desk, file: &str) -> Option<&'a crate::doc::manifest::MapRow> {
+    if desk.page == Page::Map && desk.doc.map() == Some(file) {
+        return desk.doc.map_row();
+    }
+    let row = desk
+        .doc
+        .row_index(file, desk.campaign.chosen_id.as_deref())?;
+    desk.doc.manifest().maps.get(row)
+}
+
 fn title_of(desk: &Desk, file: &str) -> String {
-    let row = desk.doc.maps().find(|m| m.1 == file);
-    row.map_or(file.to_owned(), |m| m.0.title.clone())
+    chosen_map(desk, file).map_or(file.to_owned(), |m| m.title.clone())
 }
 
 impl Part for Play {
@@ -688,6 +719,37 @@ mod tests {
     use super::*;
     use crate::code::host::Checker;
     use crate::doc::Doc;
+
+    #[test]
+    fn the_status_follows_the_player_into_the_next_map() {
+        let mut desk = Desk::default();
+        let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/two_rooms");
+        desk.doc.open(&from).unwrap();
+        desk.log.level = "Visitor".into();
+        let mut play = Play {
+            now: Some(Now {
+                stop: Arc::default(),
+                told: channel().1,
+                thread: None,
+                camera: false,
+                placed: false,
+                endless: false,
+                playing: None,
+                off: None,
+                title: "Two Rooms".into(),
+            }),
+        };
+        for line in ["map.load_end map=try__rooms", "map.load_end map=menu1"] {
+            play.hears(Told::Run(Event::Log(line.into())), &mut desk);
+        }
+        assert!(!desk.play.played);
+        let first = Event::Playing("try__rooms".into());
+        play.hears(Told::Run(first), &mut desk);
+        assert_eq!(desk.status.said, "Playing Two Rooms, Visitor");
+        let second = Event::Log("map.load_end map=try__parts".into());
+        play.hears(Told::Run(second), &mut desk);
+        assert_eq!(desk.status.said, "Playing Parts, Visitor");
+    }
 
     #[test]
     fn gifts_come_with_the_test_copy_and_leave_the_mod_alone() {

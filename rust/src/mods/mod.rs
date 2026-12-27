@@ -214,6 +214,7 @@ pub struct Summary {
     pub campaign: bool,
     pub net: bool,
     pub script: bool,
+    pub gamedata: Vec<String>,
     pub saves_from: Vec<Version>,
     pub requires: Vec<String>,
     pub needs: Vec<String>,
@@ -265,6 +266,12 @@ pub fn summary(folder: &str, data: &[u8]) -> std::result::Result<Summary, String
         campaign: head.scope == 1,
         net: head.net == 1,
         script: !head.script.bytes().is_empty(),
+        gamedata: head
+            .gamedata
+            .iter()
+            .take(head.gamedata_count)
+            .map(|file| file.text().to_owned())
+            .collect(),
         saves_from: saves_from.unwrap_or_default().to_vec(),
         requires: model
             .requires

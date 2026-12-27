@@ -1,6 +1,6 @@
 use super::{
-    BORN_NEAR, DEEP, DELAY_MAX, Done, FED, FOE_NEAR, Game, LIGHT, Seen, Trouble, gap, raised,
-    round, spot, stuck, useful,
+    DEEP, DELAY_MAX, Done, FED, FOE_NEAR, Gain, Game, LIGHT, Mind, Seen, Trouble, callers, effect,
+    gap, raised, recognise, round, spot, stuck, useful,
 };
 use crate::takes::Take;
 use nxmap::{Act, By, Dot, Hop, Map, Need, Pace, Routes, Vec3, Zone, feeders, senders};
@@ -29,24 +29,6 @@ const BIG: [&str; 5] = [
 ];
 const LONGEST: u32 = 36_000;
 const NEXT_GUN: f32 = 1200.0;
-
-#[derive(Clone, Default)]
-struct Mind {
-    here: usize,
-    opened: BTreeSet<usize>,
-    sent: BTreeSet<i64>,
-    used: BTreeSet<usize>,
-    keys: BTreeSet<String>,
-}
-
-#[derive(Clone, Default)]
-struct Gain {
-    opened: Vec<usize>,
-    sent: Vec<i64>,
-    used: Vec<usize>,
-    key: Option<String>,
-    here: Option<usize>,
-}
 
 #[derive(Clone)]
 enum Deed {
@@ -180,6 +162,7 @@ pub struct Quick<'a, 'b> {
     did: Vec<(u32, String)>,
     doubts: BTreeMap<usize, usize>,
     fired: BTreeMap<i64, u32>,
+    delays: BTreeMap<i64, u32>,
     hasty: bool,
     into: bool,
     eased: bool,
@@ -250,7 +233,7 @@ impl<'a, 'b> Quick<'a, 'b> {
         Self {
             map,
             routes,
-            skill,
+            skill: skill.min(7),
             game,
             mind: Mind::default(),
             lessons,
@@ -260,6 +243,7 @@ impl<'a, 'b> Quick<'a, 'b> {
             did: Vec::new(),
             doubts: BTreeMap::new(),
             fired: BTreeMap::new(),
+            delays: Self::delays(map),
             hasty: true,
             into: false,
             eased: false,
@@ -292,7 +276,7 @@ impl<'a, 'b> Quick<'a, 'b> {
     }
 
     fn there(&self, zone: &Zone) -> bool {
-        zone.skill & (1 << self.skill) != 0
+        zone.present(1 << self.skill)
     }
 
     fn boss(&self) -> bool {
@@ -328,16 +312,7 @@ impl<'a, 'b> Quick<'a, 'b> {
         self.game.act(&first)?.ok();
         let foes = self.game.foes()?;
         self.begun = steps(&self.game.now);
-        for (id, at) in foes {
-            let near = self.map.zones.iter().enumerate();
-            let near = near
-                .filter(|(i, z)| z.kind.starts_with("beast_") && !self.born.contains_key(i))
-                .filter(|(_, z)| self.there(z) && gap(z.at, at) < BORN_NEAR)
-                .min_by(|a, b| gap(a.1.at, at).total_cmp(&gap(b.1.at, at)));
-            if let Some((i, _)) = near {
-                self.born.insert(i, id);
-            }
-        }
+        recognise(self.map, self.skill, &mut self.born, &foes);
         self.routes.forgive();
         self.routes.reopen();
         self.routes.shun();
@@ -424,54 +399,14 @@ impl<'a, 'b> Quick<'a, 'b> {
             return false;
         };
         mind.here = hops.last().map_or(mind.here, |h| h.node);
-        let mut gain = Gain {
-            here: Some(mind.here),
-            ..Gain::default()
-        };
-        for i in self.routes.crossed(&hops) {
-            if self.zone(i).is_some_and(|z| z.kind.contains("trig")) && !mind.used.contains(&i) {
-                let more = self.went_off(i);
-                gain.opened.extend(more.opened);
-                gain.sent.extend(more.sent);
-                gain.used.push(i);
-            }
-        }
-        mind.take(&gain);
+        let mut gain = mind.cross(self.map, self.routes, &hops);
+        gain.here = Some(mind.here);
         tasks.push(Task {
             deed: Deed::Walk(hops),
             gain,
             why: why.to_owned(),
         });
         true
-    }
-
-    fn went_off(&self, i: usize) -> Gain {
-        let Some(zone) = self.zone(i) else {
-            return Gain::default();
-        };
-        let mut sent = vec![zone.sends];
-        let mut next = 0;
-        while let Some(&tag) = sent.get(next) {
-            next += 1;
-            for timer in self.map.zones.iter().filter(|z| z.kind == "timed_trig") {
-                if tag != 0 && timer.tag == tag && !sent.contains(&timer.sends) {
-                    sent.push(timer.sends);
-                }
-            }
-        }
-        sent.retain(|t| *t != 0);
-        let open = self.routes.barriers.iter().enumerate();
-        let open = open.filter(|(_, b)| match &b.need {
-            Need::Tag(tag) => sent.contains(tag),
-            Need::Power(field) => feeders(self.map, field).any(|f| f == i),
-            _ => false,
-        });
-        Gain {
-            opened: open.map(|(b, _)| b).collect(),
-            sent,
-            used: vec![i],
-            ..Gain::default()
-        }
     }
 
     fn reach(
@@ -560,10 +495,14 @@ impl<'a, 'b> Quick<'a, 'b> {
                 }
             }
             Some(Need::Key(_)) => {}
-            Some(Need::Tag(tag)) => {
-                if !mind.sent.contains(&tag) {
-                    let all: Vec<usize> = senders(self.map, tag).collect();
-                    self.any_of(mind, all, &door, busy, tasks)?;
+            Some(Need::Tag(_)) => {
+                if let Some(z) = self
+                    .routes
+                    .barriers
+                    .get(barrier)
+                    .and_then(|b| self.zone(b.zone))
+                {
+                    self.call(mind, z, busy, tasks)?;
                 }
             }
             Some(Need::Power(field)) => {
@@ -599,7 +538,6 @@ impl<'a, 'b> Quick<'a, 'b> {
         };
         let mut found: Vec<(usize, &Zone)> = all
             .into_iter()
-            .filter(|i| !self.useless.contains(i))
             .filter_map(|i| Some((i, self.zone(i)?)))
             .filter(|(_, z)| self.there(z))
             .collect();
@@ -633,40 +571,98 @@ impl<'a, 'b> Quick<'a, 'b> {
         busy: &mut Vec<usize>,
         tasks: &mut Vec<Task>,
     ) -> Result<(), String> {
+        if self.useless.contains(&i) {
+            return Err(format!("the tags form a loop at {}", named(zone)));
+        }
+        if self.useless.len() >= DEEP {
+            return Err(format!("too many branches leading to {}", named(zone)));
+        }
+        let chain = super::chain(self.map, i, zone, self.skill, mind)?;
+        self.useless.insert(i);
+        let result = chain
+            .into_iter()
+            .rev()
+            .try_for_each(|(one, part)| self.plan_trip(mind, one, part, busy, tasks));
+        self.useless.remove(&i);
+        result
+    }
+
+    fn call(
+        &mut self,
+        mind: &mut Mind,
+        zone: &Zone,
+        busy: &mut Vec<usize>,
+        tasks: &mut Vec<Task>,
+    ) -> Result<(), String> {
+        if mind.received(zone) == 0 {
+            self.any_of(
+                mind,
+                callers(self.map, zone, self.skill),
+                &named(zone),
+                busy,
+                tasks,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn plan_trip(
+        &mut self,
+        mind: &mut Mind,
+        i: usize,
+        zone: &'a Zone,
+        busy: &mut Vec<usize>,
+        tasks: &mut Vec<Task>,
+    ) -> Result<(), String> {
         let name = named(zone);
         let kind = zone.kind.as_str();
-        let mut gain = self.went_off(i);
+        if zone.needs_call() {
+            self.call(mind, zone, busy, tasks)?;
+        }
+        let mut gain = effect(self.map, self.routes, i);
         let deed = if zone.spec == "zone" {
             let goals = self.routes.inside(i);
+            if goals.contains(&mind.here) {
+                let outside = self.routes.outside(i);
+                self.reach(mind, &outside, &name, busy, tasks)?;
+            }
+            if zone.repeats() && mind.used.remove(&i) {
+                tasks.push(Task {
+                    deed: Deed::Wait(31, 0),
+                    gain: Gain::default(),
+                    why: name.clone(),
+                });
+            }
             self.reach(mind, &goals, &name, busy, tasks)?;
-            mind.take(&gain);
-            if let Some(task) = tasks.last_mut() {
-                task.gain.add(gain);
+            if !mind.used.contains(&i) {
+                return Err(format!("did not enter {name}"));
             }
             return Ok(());
         } else if kind == "timed_trig" {
-            if !mind.sent.contains(&zone.tag) {
-                let all: Vec<usize> = senders(self.map, zone.tag).collect();
-                self.any_of(mind, all, &name, busy, tasks)?;
-            }
+            self.call(mind, zone, busy, tasks)?;
             Deed::Wait(
                 (zone.number("value").clamp(0.0, DELAY_MAX) + 10.0) as u32,
                 zone.tag,
             )
-        } else if matches!(kind, "trigcounter" | "toastcounter") {
-            let all: Vec<usize> = senders(self.map, zone.tag).collect();
-            let (foes, rest): (Vec<usize>, Vec<usize>) = all
-                .into_iter()
-                .partition(|&one| self.zone(one).is_some_and(|z| z.kind.starts_with("beast_")));
-            for one in rest {
-                if let Some(part) = self.zone(one).filter(|z| self.there(z)) {
-                    self.trip(mind, one, part, busy, tasks)?;
+        } else if kind == "trigcounter" {
+            while let Some(all) = mind.counter(self.map, zone, self.skill)? {
+                let before = mind.received(zone);
+                self.any_of(mind, all, &name, busy, tasks)?;
+                if mind.received(zone) <= before {
+                    return Err(format!("no new message for {name}"));
                 }
             }
-            let foes: Vec<usize> = foes
-                .into_iter()
-                .filter(|&f| self.zone(f).is_some_and(|z| self.there(z)))
-                .collect();
+            Deed::Wait(3, 0)
+        } else if kind == "toastcounter" {
+            let foes = callers(self.map, zone, self.skill);
+            if foes.is_empty() {
+                return Err(format!("{name} has no enemies on this difficulty"));
+            }
+            for &f in &foes {
+                if let Some(foe) = self.zone(f).filter(|z| z.needs_call()) {
+                    self.call(mind, foe, busy, tasks)?;
+                }
+            }
             if let Some(last) = foes.last().copied() {
                 let goals = self.routes.seeing(self.routes.middle(last), FOE_NEAR);
                 let mut aside = Vec::new();
@@ -685,6 +681,17 @@ impl<'a, 'b> Quick<'a, 'b> {
             let goals = self.routes.using(i);
             self.reach(mind, &goals, &name, busy, tasks)?;
             Deed::Press(i)
+        } else if zone.calls_on_open() {
+            if let Some(barrier) = self.routes.barriers.iter().position(|b| b.zone == i) {
+                self.unlock(mind, barrier, busy, tasks)?;
+            }
+            let goals = self.routes.at_door(i);
+            self.reach(mind, &goals, &name, busy, tasks)?;
+            if matches!(kind, "usedoor" | "usedoorstay") {
+                Deed::Press(i)
+            } else {
+                Deed::Wait(30, 0)
+            }
         } else if matches!(kind, "xgen" | "wgen") || zone.spec == "mover" {
             self.armed(mind, tasks, LOW);
             let at = self.routes.middle(i);
@@ -812,9 +819,8 @@ impl<'a, 'b> Quick<'a, 'b> {
         let name = named(exit);
         let busy = &mut Vec::new();
         let waits = exit.kind == "exitmap" || senders(self.map, exit.tag).next().is_some();
-        if waits && !mind.sent.contains(&exit.tag) {
-            let all: Vec<usize> = senders(self.map, exit.tag).collect();
-            self.any_of(mind, all, &name, busy, tasks)?;
+        if waits {
+            self.call(mind, exit, busy, tasks)?;
         }
         if exit.kind == "exitmap" {
             tasks.push(Task {
@@ -892,7 +898,7 @@ impl<'a, 'b> Quick<'a, 'b> {
             let missed = gain.missed_key(&self.game.now);
             self.mind.take(&gain);
             for tag in &task.gain.sent {
-                self.fired.entry(*tag).or_insert(now);
+                self.fired.entry(tag.tag).or_insert(now);
             }
             if missed {
                 self.note(format!("{} was missed", task.why));
@@ -1018,34 +1024,39 @@ impl<'a, 'b> Quick<'a, 'b> {
             })
         })?;
         if let Some(Need::Tag(tag)) = self.routes.barriers.get(shut).map(|b| b.need.clone()) {
-            self.forget(tag, 0);
+            self.forget(tag);
         }
         self.hasty = false;
         self.mind.opened.remove(&shut);
         Some(shut)
     }
 
-    fn forget(&mut self, tag: i64, deep: usize) {
-        if tag == 0 || deep > DEEP {
-            return;
-        }
-        self.mind.sent.remove(&tag);
-        self.fired.remove(&tag);
-        for i in senders(self.map, tag).collect::<Vec<_>>() {
-            self.mind.used.remove(&i);
-            if let Some(zone) = self.zone(i).filter(|z| z.kind == "timed_trig") {
-                self.forget(zone.tag, deep + 1);
+    fn forget(&mut self, tag: i64) {
+        let mut pending = vec![tag];
+        let mut seen = BTreeSet::new();
+        while let Some(tag) = pending.pop() {
+            if tag == 0 || !seen.insert(tag) {
+                continue;
+            }
+            self.mind.sent.retain(|s, _| s.tag != tag);
+            self.fired.remove(&tag);
+            for i in senders(self.map, tag) {
+                self.mind.used.remove(&i);
+                if let Some(zone) = self.zone(i).filter(|z| z.kind == "timed_trig") {
+                    pending.push(zone.tag);
+                }
             }
         }
     }
 
     fn left(&mut self, wanted: &[usize]) -> Done<Vec<Vec3>> {
+        let foes = self.game.foes()?;
+        recognise(self.map, self.skill, &mut self.born, &foes);
         let ids: Vec<u32> = wanted
             .iter()
             .filter_map(|i| self.born.get(i))
             .copied()
             .collect();
-        let foes = self.game.foes()?;
         Ok(foes
             .into_iter()
             .filter(|f| ids.contains(&f.0))
@@ -1221,7 +1232,21 @@ impl<'a, 'b> Quick<'a, 'b> {
                     }
                 }
                 Deed::Press(i) => {
-                    let at = self.zone(*i).map(|z| z.at).unwrap_or_default();
+                    let at = self
+                        .zone(*i)
+                        .map(|z| {
+                            if z.calls_on_open() {
+                                let feet = task
+                                    .gain
+                                    .here
+                                    .map(|n| self.routes.at(n))
+                                    .unwrap_or_default();
+                                self.routes.nearest_part(*i, raised(feet, 120.0)).0
+                            } else {
+                                z.at
+                            }
+                        })
+                        .unwrap_or_default();
                     self.dash(
                         &mut out,
                         &mut going,
@@ -1236,7 +1261,7 @@ impl<'a, 'b> Quick<'a, 'b> {
                     out.push(Line::plain(format!("fire 240 {}", spot(at)), n));
                     out.push(Line::plain("wait 120".into(), n));
                 }
-                Deed::Wait(..) if self.hasty && walks_on(tasks, n) => {}
+                Deed::Wait(_, tag) if *tag != 0 && self.hasty && walks_on(tasks, n) => {}
                 Deed::Wait(long, tag) => {
                     let since = self
                         .fired
@@ -1418,19 +1443,47 @@ impl<'a, 'b> Quick<'a, 'b> {
         });
     }
 
-    fn delay(&self, tag: i64, deep: usize) -> u32 {
-        let all = senders(self.map, tag).filter_map(|i| self.zone(i));
-        let late = all.filter(|z| z.kind == "timed_trig" && deep < DEEP);
-        late.map(|z| z.number("value").clamp(0.0, DELAY_MAX) as u32 + self.delay(z.tag, deep + 1))
-            .max()
-            .unwrap_or(0)
+    fn delays(map: &Map) -> BTreeMap<i64, u32> {
+        let mut timers = BTreeMap::<_, Vec<_>>::new();
+        for zone in map
+            .zones
+            .iter()
+            .filter(|z| z.kind == "timed_trig" && z.sends != 0)
+        {
+            let steps = zone.number("value").clamp(0.0, DELAY_MAX) as u32;
+            timers
+                .entry(zone.sends)
+                .or_default()
+                .push((zone.tag, steps));
+        }
+        let mut delays = BTreeMap::new();
+        let mut active = BTreeSet::new();
+        for &start in timers.keys() {
+            let mut pending = vec![start];
+            while let Some(&tag) = pending.last() {
+                if delays.contains_key(&tag) {
+                    pending.pop();
+                    continue;
+                }
+                let sources = timers.get(&tag).into_iter().flatten();
+                if active.insert(tag) {
+                    pending.extend(sources.map(|s| s.0).filter(|t| !active.contains(t)));
+                } else {
+                    let times = sources.filter_map(|(t, steps)| delays.get(t).map(|n| n + steps));
+                    delays.insert(tag, times.max().unwrap_or(0));
+                    active.remove(&tag);
+                    pending.pop();
+                }
+            }
+        }
+        delays
     }
 
     fn doors(&self, dots: &mut [Dot]) {
         for barrier in &self.routes.barriers {
             let waits = match &barrier.need {
                 Need::Force => continue,
-                Need::Tag(tag) => 240 + self.delay(*tag, 0),
+                Need::Tag(tag) => 240 + self.delays.get(tag).copied().unwrap_or(0),
                 _ => 240,
             };
             for dot in dots.iter_mut() {
@@ -1454,33 +1507,338 @@ impl Line {
     }
 }
 
-impl Mind {
-    fn take(&mut self, gain: &Gain) {
-        self.opened.extend(&gain.opened);
-        self.sent.extend(&gain.sent);
-        self.used.extend(&gain.used);
-        self.keys.extend(gain.key.clone());
-        if let Some(here) = gain.here {
-            self.here = here;
-        }
-    }
-}
-
-impl Gain {
-    fn add(&mut self, more: Self) {
-        self.opened.extend(more.opened);
-        self.sent.extend(more.sent);
-        self.used.extend(more.used);
-        self.key = more.key.or(self.key.take());
-        self.here = more.here.or(self.here);
-    }
-}
-
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
     use super::*;
 
     const KEY: Key = [1, 2, 3, 4, 5, 6, 7];
+    #[test]
+    fn a_single_timer_does_not_count_twice() {
+        let mut plan = yard();
+        plan["actors"].as_array_mut().unwrap().extend([
+            json!({"kind":"item_redkey","at":[0,0,0],"sends":5}),
+            json!({"kind":"timed_trig","at":[0,0,0],"tag":5,"sends":6}),
+            json!({"kind":"trigcounter","at":[0,0,0],"tag":6,"sends":7,"set":{"value":2}}),
+        ]);
+        assert!(planned(&plan).is_err());
+        plan["actors"][3]["set"]["value"] = json!(1);
+        assert!(planned(&plan).is_ok());
+    }
+
+    use serde_json::{Value, json};
+
+    fn yard() -> Value {
+        json!({
+            "lightmap":128,
+            "rooms":[{"name":"yard","min":[-1024,0,-1024],"max":[1024,1024,1024]}],
+            "start":{"at":[0,0,800]},
+            "exit":{"at":[0,0,-960],"angle":180,"tag":8},
+            "actors":[{"kind":"beast_brute","at":[512,0,0],"tag":7,"sends":8,"wait":"hidden"}]
+        })
+    }
+
+    fn gate() -> Value {
+        let mut plan = yard();
+        plan["rooms"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name":"store","min":[-512,0,-2112],"max":[512,1024,-1088]}));
+        plan["doors"] = json!([{"from":"yard","to":"store","kind":"destpathvator_trig","tag":8}]);
+        plan["exit"] = json!({"at":[0,0,-2016],"angle":180});
+        plan["actors"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"kind":"item_greenkey","at":[0,0,-1600],"sends":7}));
+        plan
+    }
+
+    fn planned(plan: &Value) -> Result<Vec<Task>, String> {
+        let files = nxmap::map_files(&nxmap::Plan::from_json(plan)?)?;
+        let map = nxmap::read_files(&files)?;
+        let mut routes = Routes::new(&map);
+        let mut game = Game::new(
+            std::path::Path::new("."),
+            0,
+            Default::default(),
+            Default::default(),
+        );
+        let mut mind = Mind {
+            here: routes.standing(map.start().unwrap().at).unwrap(),
+            ..Mind::default()
+        };
+        let mut tasks = vec![];
+        Quick::new(
+            &map,
+            &mut routes,
+            &mut game,
+            2,
+            &mut Lessons::default(),
+            &mut |_| {},
+        )
+        .leave(&mut mind, &mut tasks)?;
+        Ok(tasks)
+    }
+
+    #[test]
+    fn close_cannot_start_a_fight() {
+        let mut plan = gate();
+        plan["actors"].as_array_mut().unwrap().push(
+            json!({"kind":"switch_1","angle":270,"at":[-960,0,0],"sends":7,"set":{"exarg":3}}),
+        );
+        assert!(planned(&plan).is_err());
+    }
+
+    #[test]
+    fn a_sleeping_box_needs_a_new_crossing() {
+        let mut plan = yard();
+        plan["triggers"] =
+            json!([{"kind":"trig","min":[-1024,0,400],"max":[1024,240,480],"tag":9,"sends":7}]);
+        plan["actors"][0]["sends"] = json!(10);
+        plan["actors"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"kind":"item_redkey","at":[0,0,0],"sends":10}));
+        plan["actors"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"kind":"switch_1","angle":270,"at":[-960,0,0],"sends":9}));
+        plan["actors"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"kind":"trigcounter","at":[0,0,0],"tag":10,"sends":8}));
+        let tasks = planned(&plan).unwrap();
+        let presses = tasks
+            .iter()
+            .position(|t| matches!(t.deed, Deed::Press(_)))
+            .unwrap();
+        let crosses = tasks
+            .iter()
+            .position(|t| t.gain.sent.iter().any(|s| s.tag == 7))
+            .unwrap();
+        let fights = tasks
+            .iter()
+            .position(|t| matches!(t.deed, Deed::Kill(_)))
+            .unwrap();
+        assert!(presses < crosses && crosses < fights);
+    }
+
+    #[test]
+    fn the_first_key_is_enough_for_one_message() {
+        let mut plan = gate();
+        plan["actors"][1]["sends"] = json!(6);
+        plan["actors"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"kind":"item_redkey","at":[0,0,128],"sends":6}));
+        plan["actors"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"kind":"trigcounter","at":[0,0,0],"tag":6,"sends":7,"set":{"value":1}}));
+        let tasks = planned(&plan).unwrap();
+        assert!(tasks.iter().any(|t| t.why.contains("redkey")));
+        assert!(!tasks.iter().any(|t| t.why.contains("greenkey")));
+    }
+
+    #[test]
+    fn counting_a_box_twice_needs_two_entries() {
+        let mut plan = yard();
+        plan["triggers"] =
+            json!([{"kind":"trig_multi","min":[-1024,0,320],"max":[1024,224,384],"sends":6}]);
+        plan["actors"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"kind":"trigcounter","at":[0,0,0],"tag":6,"sends":7,"set":{"value":2}}));
+        let tasks = planned(&plan).unwrap();
+        let first = tasks
+            .iter()
+            .position(|t| t.gain.sent.iter().any(|s| s.tag == 6))
+            .unwrap();
+        let again = tasks
+            .iter()
+            .rposition(|t| t.gain.sent.iter().any(|s| s.tag == 6))
+            .unwrap();
+        assert!(
+            again > first
+                && tasks[first + 1..again]
+                    .iter()
+                    .any(|t| matches!(t.deed,Deed::Wait(n,_) if n>=30))
+        );
+        plan["triggers"][0]["kind"] = json!("trig");
+        assert!(planned(&plan).is_err());
+    }
+
+    #[test]
+    fn tall_doors_can_call_from_the_floor() {
+        let mut plan = gate();
+        plan["exit"] = yard()["exit"].clone();
+        plan["exit"]["at"] = json!([512, 0, -960]);
+        plan["actors"][1] = json!({"kind":"item_redkey","at":[-512,0,0]});
+        for kind in ["closedoor", "keydoor_red", "usedoor"] {
+            for height in [384, 512] {
+                plan["doors"][0] =
+                    json!({"from":"yard","to":"store","kind":kind,"height":height,"sends":7});
+                let tasks = planned(&plan).unwrap();
+                assert!(tasks.iter().any(|t| t.gain.sent.iter().any(|s| s.tag == 7)));
+            }
+        }
+    }
+
+    #[test]
+    fn the_pilot_uses_the_loaders_highest_skill_for_large_numbers() {
+        let map = Map::default();
+        let mut routes = Routes::new(&map);
+        let folder = crate::files::bench("skill");
+        let mut game = Game::new(&folder.0, 1, Default::default(), Default::default());
+        let mut lessons = Lessons::default();
+        let mut say = |_| {};
+        let quick = Quick::new(&map, &mut routes, &mut game, 64, &mut lessons, &mut say);
+        assert!(quick.there(&Zone {
+            skill: 1 << 7,
+            ..Zone::default()
+        }));
+    }
+
+    #[test]
+    fn a_straight_chain_keeps_its_last_trigger() -> Result<(), String> {
+        let folder = crate::files::bench("chain");
+        for count in [12, 1000] {
+            for kind in ["timed_trig", "trigcounter"] {
+                let map = super::super::tests::chain_map(kind, count)?;
+                let mut routes = Routes::new(&map);
+                let mut mind = Mind {
+                    here: routes.stands([0.0, 0.0, 160.0]).ok_or("no start")?,
+                    ..Mind::default()
+                };
+                let mut game = Game::new(&folder.0, 1, Default::default(), Default::default());
+                let mut lessons = Lessons::default();
+                let mut say = |_| {};
+                let mut quick = Quick::new(&map, &mut routes, &mut game, 2, &mut lessons, &mut say);
+                let mut tasks = Vec::new();
+                quick.leave(&mut mind, &mut tasks)?;
+                assert_eq!(tasks.len(), count + 2);
+                assert!(mind.sent.keys().any(|s| s.tag == count as i64 + 1));
+                if kind == "timed_trig" {
+                    quick.mind = mind;
+                    assert_eq!(
+                        quick.delays.get(&(count as i64 + 1)),
+                        Some(&(count as u32 * 30))
+                    );
+                    quick.forget(count as i64 + 1);
+                    assert!(!quick.mind.sent.keys().any(|s| s.tag == 1));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_last_timer_calls_the_enemy_before_the_hunt() -> Result<(), String> {
+        let mut map = super::super::tests::chain_map("timed_trig", 12)?;
+        let exit = map
+            .zones
+            .iter_mut()
+            .find(|z| z.kind == "exitmap")
+            .ok_or("no exit")?;
+        exit.tag = 14;
+        let enemy = map.zones.len();
+        map.zones.push(Zone {
+            spec: "actor".into(),
+            kind: "beast_brute".into(),
+            tag: 13,
+            sends: 14,
+            skill: 127,
+            ..Zone::default()
+        });
+        let mut routes = Routes::new(&map);
+        let mut mind = Mind {
+            here: routes.stands([0.0, 0.0, 160.0]).ok_or("no start")?,
+            ..Mind::default()
+        };
+        let folder = crate::files::bench("arrival");
+        let mut game = Game::new(&folder.0, 1, Default::default(), Default::default());
+        let mut lessons = Lessons::default();
+        let mut say = |_| {};
+        let mut quick = Quick::new(&map, &mut routes, &mut game, 2, &mut lessons, &mut say);
+        let mut tasks = Vec::new();
+        quick.leave(&mut mind, &mut tasks)?;
+        let before = tasks
+            .iter()
+            .take_while(|t| !matches!(&t.deed, Deed::Kill(foes) if foes == &[enemy]));
+        assert_eq!(
+            before.filter(|t| matches!(t.deed, Deed::Wait(..))).count(),
+            12
+        );
+        assert!(mind.sent.keys().any(|s| s.tag == 14));
+        Ok(())
+    }
+
+    #[test]
+    fn a_timer_loop_does_not_block_orders_for_a_working_switch() -> Result<(), String> {
+        let mut plan: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../examples/two_rooms/parts.json"))
+                .map_err(|e| e.to_string())?;
+        let fields = plan.as_object_mut().ok_or("missing plan")?;
+        fields.insert("draft".into(), true.into());
+        let actors = fields
+            .get_mut("actors")
+            .and_then(serde_json::Value::as_array_mut)
+            .ok_or("missing actors")?;
+        for i in 1..=5 {
+            actors.push(serde_json::json!({
+                "kind": "timed_trig", "tag": 5, "sends": 5, "at": [32*i-208,192,-900], "set": {"value":30*i}
+            }));
+        }
+        let plan = nxmap::Plan::from_json(&plan)?;
+        let map = nxmap::read_files(&nxmap::map_files(&plan)?)?;
+        let mut routes = Routes::new(&map);
+        let mut mind = Mind {
+            here: routes
+                .stands(map.start().ok_or("no start")?.at)
+                .ok_or("no floor")?,
+            ..Mind::default()
+        };
+        let folder = crate::files::bench("switch");
+        let mut game = Game::new(&folder.0, 1, Default::default(), Default::default());
+        let mut lessons = Lessons::default();
+        let mut say = |_| {};
+        let mut quick = Quick::new(&map, &mut routes, &mut game, 2, &mut lessons, &mut say);
+        let mut tasks = Vec::new();
+        quick.leave(&mut mind, &mut tasks)?;
+        let lines = quick.lines(&tasks, true);
+        assert!(lines.iter().any(|l| l.text.starts_with("press ")));
+        assert!(lines.iter().flat_map(|l| &l.dots).all(|d| d.waits <= 240));
+        quick.mind = mind;
+        quick.forget(5);
+        assert!(!quick.mind.sent.keys().any(|s| s.tag == 5));
+        Ok(())
+    }
+
+    #[test]
+    fn a_loop_of_tags_stops_the_route_to_the_exit() -> Result<(), String> {
+        let folder = crate::files::bench("loop");
+        for kind in ["timed_trig", "trigcounter"] {
+            let mut map = super::super::tests::loop_map(kind)?;
+            let mut routes = Routes::new(&map);
+            let mut game = Game::new(&folder.0, 1, Default::default(), Default::default());
+            let mut lessons = Lessons::default();
+            let mut say = |_| {};
+            let mut quick = Quick::new(&map, &mut routes, &mut game, 2, &mut lessons, &mut say);
+            let result = quick.leave(&mut Mind::default(), &mut Vec::new());
+            assert!(result.is_err_and(|why| why.contains("loop")));
+            map.zones.push(Zone {
+                spec: "actor".into(),
+                kind: "beast_brute".into(),
+                skill: 255,
+                sends: 1,
+                ..Zone::default()
+            });
+            let mut routes = Routes::new(&map);
+            let mut quick = Quick::new(&map, &mut routes, &mut game, 2, &mut lessons, &mut say);
+            quick.leave(&mut Mind::default(), &mut Vec::new())?;
+        }
+        Ok(())
+    }
 
     #[test]
     fn a_stretch_is_run_as_it_was_quickest() {

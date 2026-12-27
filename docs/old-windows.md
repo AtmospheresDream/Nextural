@@ -2,6 +2,12 @@
 
 Many players have an old computer. Everything that Nextural and Quarry have for Windows is therefore a 32-bit program for Windows Vista with Service Pack 2 and every Windows after it, 32-bit or 64-bit. This page says how that is done and what to do when a new function of Windows is needed.
 
+## Graphics
+
+Quarry needs OpenGL 2.1 with GLSL 1.20. It tries OpenGL 3.3 first. If the driver says it has 3.3 but draws the window badly, run `quarry.exe --gl21`. If Quarry reports OpenGL 1.1, try the driver from the maker of the graphics card.
+
+When a texture or light map is too large for the card, Quarry draws a smaller copy. If the driver rejects a size such as 257 by 131, Quarry tries 256 by 128. The map you build stays the same.
+
 ## What stands in for newer functions
 
 A program does not start when Windows lacks a single function from its import table. The standard library of Rust 1.98 is compiled for Windows 10, so its table names functions that Vista and 7 do not have. `rust/src/vista.rs` defines these functions itself, under the names the linker looks for, so they never get into the table. Each looks for the real function when the program runs. If Windows has it, it is used, and nothing changes on a new Windows. If not, something older does the work:
@@ -16,7 +22,7 @@ A program does not start when Windows lacks a single function from its import ta
 | `GetConsoleOutputCP` | older | says 0 instead of UTF-8 before Windows 8, because there `WriteFile` counts characters instead of bytes on such a console |
 | `GetHostNameW` | Windows 8 | an error. No program of ours asks for the name of the computer |
 
-Rust 1.98 makes the pipes to a child program without a name. Older versions of Rust gave them a unique name, and Microsoft says the same of its own `CreatePipe`, so that way should work on every Windows. Quarry needs such pipes for F9 and to ask where Steam is, and `nextural-mcp` for each map.
+Rust 1.98 makes the pipes to a child program without a name. Older versions of Rust gave them a unique name, and Microsoft says the same of its own `CreatePipe`, so that way should work on every Windows. Quarry needs such pipes for F9, and `nextural-mcp` for each map.
 
 The file belongs to `nxparse`, which is in the loader and in every program. It needs nothing else: the usual Rust from `rust-toolchain.toml`, no source of the standard library, no longer build.
 

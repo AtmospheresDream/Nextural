@@ -129,16 +129,22 @@ pub fn mates(plan: &Value, place: Place) -> Vec<Place> {
     all
 }
 
-fn free_group(plan: &Value) -> u64 {
-    let used = places(plan)
+fn free_groups(plan: &Value) -> impl Iterator<Item = u64> + use<> {
+    let used: BTreeSet<_> = places(plan)
         .into_iter()
         .filter_map(|p| group(plan, &p))
-        .max();
-    used.map_or(1, |g| g.saturating_add(1))
+        .collect();
+    let first = used.last().and_then(|n| n.checked_add(1)).unwrap_or(1);
+    (first..=u64::MAX)
+        .chain(1..first)
+        .filter(move |n| !used.contains(n))
 }
 
 pub fn set_group(plan: &mut Value, all: &[Place], on: bool) {
-    let mark = on.then(|| Value::from(free_group(plan)));
+    let mark = on
+        .then(|| free_groups(plan).next())
+        .flatten()
+        .map(Value::from);
     for place in all {
         if let Some(row) = row_mut(plan, place) {
             set_note(row, "group", mark.clone());
@@ -260,6 +266,28 @@ pub fn shift(row: &mut Value, by: [f64; 3]) {
 }
 
 pub fn shift_all(plan: &mut Value, all: &[Place], by: [f64; 3], lock: bool) {
+    shift_rows(plan, all, by, lock, true);
+}
+
+pub fn shift_rows(plan: &mut Value, all: &[Place], by: [f64; 3], lock: bool, attached: bool) {
+    if attached && all.iter().any(|p| p.list == "rooms") {
+        let rooms = floors(plan);
+        let tunnels = plan.get_mut("tunnels").and_then(Value::as_array_mut);
+        for (i, tunnel) in tunnels.into_iter().flatten().enumerate() {
+            if all.contains(&Place::row("tunnels", i)) {
+                continue;
+            }
+            let ends = tunnel_ends(tunnel, &rooms, all);
+            if let Some(points) = tunnel.get_mut("points").and_then(Value::as_array_mut) {
+                let last = points.len().saturating_sub(1);
+                for (j, point) in points.iter_mut().enumerate() {
+                    if j == 0 && ends[0] || j == last && ends[1] || ends == [true; 2] {
+                        point_by(point, &by);
+                    }
+                }
+            }
+        }
+    }
     let before = lock.then(|| super::faces::Few::new(plan, all));
     let moved: Vec<String> = all
         .iter()
@@ -314,14 +342,81 @@ fn shared(a: &Limits, b: &Limits) -> f64 {
     (0..3).map(along).product()
 }
 
+#[derive(Clone)]
+struct Floor {
+    place: Place,
+    limits: Limits,
+    corners: Option<Vec<size::Flat>>,
+}
+
+fn floors(plan: &Value) -> Vec<Floor> {
+    let rooms = plan.get("rooms").and_then(Value::as_array);
+    rooms
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(i, room)| {
+            Some(Floor {
+                place: Place::row("rooms", i),
+                limits: size::limits("rooms", room)?,
+                corners: size::corners(room),
+            })
+        })
+        .collect()
+}
+
+impl Floor {
+    fn contains(&self, at: [f64; 3]) -> bool {
+        let (min, max) = self.limits;
+        if !(0..3).all(|i| at[i] >= min[i] && at[i] <= max[i]) {
+            return false;
+        }
+        let Some(points) = &self.corners else {
+            return true;
+        };
+        let [x, _, z] = at;
+        let mut inside = false;
+        for (&[a, b], &[c, d]) in points.iter().zip(points.iter().cycle().skip(1)) {
+            let side = (x - a) * (d - b) - (z - b) * (c - a);
+            if side == 0. && (x - a) * (x - c) <= 0. && (z - b) * (z - d) <= 0. {
+                return true;
+            }
+            if (b > z) != (d > z) && (side < 0.) == (d > b) {
+                inside = !inside;
+            }
+        }
+        inside
+    }
+}
+
+fn tunnel_ends(row: &Value, rooms: &[Floor], all: &[Place]) -> [bool; 2] {
+    let Some(points) = row.get("points").and_then(Value::as_array) else {
+        return [false; 2];
+    };
+    [points.first(), points.last()].map(|end| {
+        let Some(at) = numbers::<3>(end) else {
+            return false;
+        };
+        rooms
+            .iter()
+            .find(|room| room.contains(at))
+            .is_some_and(|room| all.contains(&room.place))
+    })
+}
+
 pub fn with_inside(plan: &Value, all: &[Place], but: &[Place]) -> Vec<Place> {
     let mut out = all.to_vec();
     if !all.iter().any(|p| p.list == "rooms") {
         return out;
     }
     let own = |p: &Place| takes_up(p.list, row(plan, p)?);
-    let holder = |holders: &[(Place, Limits)], own: &Limits| {
-        let held = holders.iter().map(|h| (h.0, shared(&h.1, own), h.1));
+    let holder = |holders: &[Floor], own: &Limits| {
+        let held = holders.iter().filter_map(|h| {
+            let (min, max) = h.limits;
+            let at = [0, 1, 2].map(|i| f64::midpoint(min[i].max(own.0[i]), max[i].min(own.1[i])));
+            h.contains(at)
+                .then(|| (h.place, shared(&h.limits, own), h.limits))
+        });
         let best = held.filter(|h| h.1 > 0.0).max_by(|a, b| {
             let whole = |h: &Limits| shared(h, h);
             a.1.total_cmp(&b.1)
@@ -330,14 +425,17 @@ pub fn with_inside(plan: &Value, all: &[Place], but: &[Place]) -> Vec<Place> {
         best.map(|h| h.0)
     };
     let places = places(plan);
-    let rooms = places.iter().filter(|p| p.list == "rooms");
-    let rooms: Vec<_> = rooms.filter_map(|p| Some((*p, own(p)?))).collect();
+    let rooms = floors(plan);
     let mut holders = rooms.clone();
     for pit in places.iter().filter(|p| p.list == "pits") {
         if let Some(own) = own(pit)
             && let Some(room) = holder(&rooms, &own)
         {
-            holders.push((room, own));
+            holders.push(Floor {
+                place: room,
+                limits: own,
+                corners: row(plan, pit).and_then(size::corners),
+            });
         }
     }
     for place in places {
@@ -380,9 +478,12 @@ pub fn with_needing(plan: &Value, all: &[Place]) -> Vec<Place> {
 }
 
 pub fn remove(plan: &mut Value, all: &[Place]) -> usize {
+    remove_with(plan, all, &BTreeSet::new()).0
+}
+
+pub fn remove_with(plan: &mut Value, all: &[Place], told: &BTreeSet<i64>) -> (usize, Rows) {
     let count = take_out(plan, all);
-    links::tidy(plan);
-    count
+    (count, links::tidy(plan, told))
 }
 
 pub fn take_out(plan: &mut Value, all: &[Place]) -> usize {
@@ -414,6 +515,37 @@ pub fn take_out(plan: &mut Value, all: &[Place]) -> usize {
 pub type Rows = Vec<(&'static str, Value)>;
 
 pub fn copies(plan: &Value, all: &[Place]) -> Rows {
+    let mut inside = with_inside(plan, all, &[]);
+    if all.iter().any(|p| p.list == "rooms") {
+        inside.retain(|p| !row(plan, p).is_some_and(kinds::is_helper));
+        let rooms = floors(plan);
+        let chosen = |name: &str| {
+            rooms.iter().any(|r| {
+                all.contains(&r.place)
+                    && row(plan, &r.place).is_some_and(|v| word(v, "name") == name)
+            })
+        };
+        for place in places(plan) {
+            let Some(row) = row(plan, &place) else {
+                continue;
+            };
+            let belongs = match place.list {
+                "trims" => chosen(word(row, "room")),
+                "tunnels" => tunnel_ends(row, &rooms, all) == [true; 2],
+                list if WAYS.contains(&list) => {
+                    chosen(word(row, "from")) && chosen(word(row, "to"))
+                }
+                _ => false,
+            };
+            if belongs && !all.contains(&place) {
+                inside.push(place);
+            }
+        }
+    }
+    selected(plan, &inside)
+}
+
+pub fn selected(plan: &Value, all: &[Place]) -> Rows {
     let between = links::between(plan, all);
     let all = all
         .iter()
@@ -440,7 +572,12 @@ pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
         .unwrap_or_default()
 }
 
-pub fn put(plan: &mut Value, rows: Rows, by: [f64; 3], lock: bool) -> Vec<Place> {
+pub enum Paste<'a> {
+    Cut,
+    Copy(&'a BTreeSet<i64>),
+}
+
+pub fn put(plan: &mut Value, rows: Rows, by: [f64; 3], lock: bool, how: Paste<'_>) -> Vec<Place> {
     let mut names: BTreeMap<(&str, String), String> = BTreeMap::new();
     for (list, row) in &rows {
         let old = word(row, "name");
@@ -454,8 +591,8 @@ pub fn put(plan: &mut Value, rows: Rows, by: [f64; 3], lock: bool) -> Vec<Place>
             names.insert((*list, old.to_owned()), new);
         }
     }
-    let mut groups: HashMap<u64, u64> = HashMap::new();
-    let mut next = free_group(plan);
+    let mut groups: HashMap<u64, Option<u64>> = HashMap::new();
+    let mut free = free_groups(plan);
     let mut out = vec![];
     for (list, mut row) in rows {
         let keys: &[(&str, &str)] = match list {
@@ -472,20 +609,19 @@ pub fn put(plan: &mut Value, rows: Rows, by: [f64; 3], lock: bool) -> Vec<Place>
             }
         }
         if let Some(old) = note(&row, "group").and_then(Value::as_u64) {
-            let new = *groups.entry(old).or_insert_with(|| {
-                next += 1;
-                next - 1
-            });
-            set_note(&mut row, "group", Some(json!(new)));
+            let new = *groups.entry(old).or_insert_with(|| free.next());
+            set_note(&mut row, "group", new.map(Value::from));
         }
         if note(&row, "name").is_some() {
             set_note(&mut row, "name", None);
         }
         out.extend(add(plan, list, row));
     }
-    links::own_numbers(plan, &out, &BTreeSet::new());
+    if let Paste::Copy(told) = how {
+        links::own_numbers(plan, &out, told);
+    }
     out.retain(|p| !row(plan, p).is_some_and(kinds::is_helper));
-    shift_all(plan, &out, by, lock);
+    shift_rows(plan, &out, by, lock, false);
     out
 }
 
@@ -513,19 +649,39 @@ pub fn rename_room(plan: &mut Value, place: &Place, new: &str) {
     }
 }
 
-pub fn free_tag(plan: &Value) -> i64 {
+pub fn free_tag(plan: &Value, told: &BTreeSet<i64>) -> i64 {
     let of = |place: Place| {
         let row = row(plan, &place)?;
         let own = ["tag", "sends"].map(|k| row.get(k).and_then(Value::as_i64).unwrap_or(0));
         Some(own[0].max(own[1]))
     };
-    places(plan).into_iter().filter_map(of).max().unwrap_or(0) + 1
+    let highest = places(plan).into_iter().filter_map(of).max().unwrap_or(0);
+    links::free_after(plan, told, highest)
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_largest_tag_leaves_room_below_it() {
+        let plan = json!({"actors": [{"sends": i64::MAX}, {"tag": 1}]});
+        assert_eq!(free_tag(&plan, &BTreeSet::new()), 2);
+        assert_eq!(free_tag(&plan, &BTreeSet::from([2])), 3);
+        assert_eq!(free_tag(&json!({}), &BTreeSet::from([1])), 2);
+        for tag in [
+            1899,
+            1900,
+            16999,
+            nxmap::UNHEARD - 1,
+            i64::from(i32::MAX),
+            -1,
+        ] {
+            let plan = json!({"actors": [{"tag": tag, "sends": tag}]});
+            assert_eq!(free_tag(&plan, &BTreeSet::from([1])), 2);
+        }
+    }
 
     fn plan() -> Value {
         json!({
@@ -541,6 +697,103 @@ mod tests {
             "movers": [{"name": "lift", "kind": "vator", "pivot": [1, 2, 3], "parts": {"blocks": [{"min": [0, 0, 0], "max": [1, 1, 1]}]}, "path": [{"by": [0, 100, 0]}]}],
             "actors": [{"kind": "food_soda", "at": [0, 0, 0], "link": "lift", "editor": {"group": 4, "name": "my soda"}}]
         })
+    }
+
+    #[test]
+    fn paste_reserves_each_group_even_when_the_last_number_is_taken() {
+        let mut plan = json!({"actors": [
+            {"editor":{"group":u64::MAX}},
+            {"editor":{"group":u64::MAX - 1}},
+            {"editor":{"group":u64::MAX}},
+            {"editor":{"group":1}}
+        ]});
+        let all = [0, 1, 2].map(|i| Place::row("actors", i));
+        let rows = copies(&plan, &all);
+        let new = put(
+            &mut plan,
+            rows,
+            [0.; 3],
+            false,
+            Paste::Copy(&BTreeSet::new()),
+        );
+        let ids = || new.iter().map(|p| group(&plan, p)).collect::<Vec<_>>();
+        assert_eq!(ids(), [Some(2), Some(3), Some(2)]);
+        set_group(&mut plan, &new, true);
+        assert!(new.iter().all(|p| group(&plan, p) == Some(4)));
+    }
+
+    #[test]
+    fn a_missing_corner_owns_neither_tunnel_nor_contents() {
+        let mut plan = json!({
+            "rooms":[
+                {"name":"corner","corners":[[0,0],[1024,0],[0,1024]],"bottom":0,"top":512},
+                {"name":"shed","min":[640,0,640],"max":[1024,512,1024]},
+                {"name":"yard","min":[1664,0,640],"max":[2240,512,1024]}
+            ],
+            "actors":[{"at":[576,0,576]},{"at":[512,0,512]},{"at":[100,600,100]}],
+            "tunnels":[{"points":[[960,0,832],[1728,0,832]]}]
+        });
+        let [corner, shed, yard] = [0, 1, 2].map(|i| Place::row("rooms", i));
+        let has = |all: &[Place]| copies(&plan, all).iter().any(|p| p.0 == "tunnels");
+        assert!(has(&[shed, yard]));
+        assert!(!has(&[corner, yard]));
+        assert_eq!(
+            with_inside(&plan, &[corner], &[]),
+            [corner, Place::row("actors", 1)]
+        );
+        let end = |plan: &Value| plan["tunnels"][0]["points"][0].clone();
+        shift_all(&mut plan, &[corner], [0., 0., 64.], false);
+        assert_eq!(end(&plan), json!([960, 0, 832]));
+        shift_all(&mut plan, &[shed], [0., 0., 64.], false);
+        assert_eq!(end(&plan), json!([960, 0, 896]));
+    }
+
+    #[test]
+    fn a_room_copy_has_its_own_contents() {
+        let mut plan = plan();
+        let hall = Place::row("rooms", 0);
+        let copy = copies(&plan, &[hall]);
+        put(
+            &mut plan,
+            copy,
+            [4096.0, 0.0, 0.0],
+            true,
+            Paste::Copy(&BTreeSet::new()),
+        );
+        assert_eq!(plan["actors"][1]["at"], json!([4096, 0, 0]));
+        assert_eq!(plan["actors"][1]["link"], "lift 2");
+        assert_eq!(plan["pillars"][1]["at"], json!([4096, 0, 0]));
+        assert_eq!(plan["start"]["at"], json!([0, 0, 0]));
+        assert_eq!(plan["doors"].as_array().unwrap().len(), 1);
+        let copy = copies(&plan, &[hall, Place::row("rooms", 1)]);
+        put(
+            &mut plan,
+            copy,
+            [0.0, 0.0, 4096.0],
+            false,
+            Paste::Copy(&BTreeSet::new()),
+        );
+        assert_eq!(plan["doors"][1]["from"], "hall 3");
+        assert_eq!(plan["trims"][1]["room"], "yard 2");
+    }
+
+    #[test]
+    fn a_tunnel_stays_attached_at_each_end() {
+        let mut plan = plan();
+        plan["tunnels"] = json!([{"points": [[0,0,0],[0,0,-64],[0,0,-128]]}]);
+        let hall = Place::row("rooms", 0);
+        let all = with_inside(&plan, &[hall], &[]);
+        shift_all(&mut plan, &all, [16.0, 0.0, 0.0], false);
+        assert_eq!(
+            plan["tunnels"][0]["points"],
+            json!([[16, 0, 0], [0, 0, -64], [0, 0, -128]])
+        );
+        let all = with_inside(&plan, &[hall, Place::row("rooms", 1)], &[]);
+        shift_all(&mut plan, &all, [0.0, 32.0, 0.0], false);
+        assert_eq!(
+            plan["tunnels"][0]["points"],
+            json!([[16, 32, 0], [0, 32, -64], [0, 32, -128]])
+        );
     }
 
     #[test]
@@ -652,8 +905,14 @@ mod tests {
             .filter(|p| p.list != "pillars")
             .collect();
         let rows = copies(&plan, &all);
-        let new = put(&mut plan, rows, [0.0, 0.0, 4096.0], true);
-        assert_eq!(new.len(), 7, "the start is there only once");
+        let new = put(
+            &mut plan,
+            rows,
+            [0.0, 0.0, 4096.0],
+            true,
+            Paste::Copy(&BTreeSet::new()),
+        );
+        assert_eq!(new.len(), 8, "the start is there only once");
         assert_eq!(plan["rooms"][3]["name"], "hall 2");
         assert_eq!(
             (&plan["doors"][1]["from"], &plan["doors"][1]["to"]),

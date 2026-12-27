@@ -8,6 +8,7 @@ use crate::window::{Button, Shape};
 pub enum Side {
     #[default]
     Below,
+    Above,
     Right,
 }
 
@@ -329,6 +330,16 @@ impl Ui {
             let mut row = room.top(24.0);
             let left = row.left(58.0);
             self.say([left.x, left.y + 4.0], words, look.dim);
+            let width = row.w / 16.0;
+            for n in 0..16 {
+                let mut sample = if i == 0 { [0.0, 1.0, 1.0] } else { mix };
+                sample[i] = n as f32 / 15.0;
+                let [r, g, b] = to_rgb(sample);
+                self.paint.fill(
+                    area(row.x + width * n as f32, row.y, width, 4.0),
+                    [r, g, b, 255],
+                );
+            }
             if let Some(value) = self.slider(&format!("{name}.{}", slug(words)), row, mix[i]) {
                 mix[i] = value;
                 out = Some(to_rgb(mix));

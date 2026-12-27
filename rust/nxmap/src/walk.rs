@@ -1,5 +1,5 @@
 use crate::field::{FLOOR, Field, Triangle, length, passable, placed_box, placed_triangles};
-use crate::map::{Map, Vec3, Zone};
+use crate::map::{Map, Mesh, Vec3, Zone};
 use crate::png::Image;
 use crate::vector::{add, cross, sub};
 use std::cmp::Reverse;
@@ -347,6 +347,19 @@ impl Walk {
         })
     }
 
+    pub fn shooting_distance(&self, goal: Vec3) -> f32 {
+        self.near(goal.map(|v| v - 1024.0), goal.map(|v| v + 1024.0))
+            .into_iter()
+            .filter(|&i| self.nodes[i].cost.is_finite())
+            .find_map(|i| {
+                let eye = add(self.at(i), [0.0, EYE, 0.0]);
+                let clear = |f: &Field| f.ray(eye, goal).is_none() && f.ray(goal, eye).is_none();
+                (clear(&self.field) && self.barrier.as_ref().is_none_or(clear))
+                    .then_some(self.nodes[i].cost)
+            })
+            .unwrap_or(f32::INFINITY)
+    }
+
     fn barred(&self, a: usize, b: usize) -> bool {
         self.barrier.as_ref().is_some_and(|shut| {
             let (from, to) = self.knees(a, b);
@@ -483,7 +496,7 @@ impl Walk {
             [at[0] + 64.0, at[1] + 64.0, at[2] + 64.0],
         )
         .into_iter()
-        .filter(|&i| self.nodes[i].cost.is_finite())
+        .filter(|&i| self.nodes[i].cost.is_finite() && at[1] < self.nodes[i].roof)
         .any(|i| {
             let [x, y, z] = self.at(i);
             let high = at[1].max(y + KNEE);
@@ -541,6 +554,24 @@ impl Walk {
             if seen.is_empty() { found } else { seen }
         };
         found.into_iter().collect()
+    }
+
+    pub fn near_mover(&self, map: &Map, zone: &Zone) -> Option<Vec<usize>> {
+        let mover = map.mover(&zone.name)?;
+        let (lo, hi) = placed_box(&mover.mesh, zone.at, zone.turn);
+        Some(self.near(lo.map(|v| v - USE), hi.map(|v| v + USE)))
+    }
+
+    pub fn outside(&self, z: &Zone) -> Vec<usize> {
+        self.near(z.min.map(|v| v - STAND), z.max.map(|v| v + STAND))
+            .into_iter()
+            .filter(|&i| {
+                let at = self.at(i);
+                [0, 2]
+                    .iter()
+                    .any(|&k| at[k] < z.min[k] - RADIUS || at[k] > z.max[k] + RADIUS)
+            })
+            .collect()
     }
 
     pub fn cost_to(&self, zone: &Zone) -> f32 {
@@ -881,17 +912,73 @@ impl Walk {
         if triangle >= map.mesh.triangles.len() {
             return None;
         }
-        let at = self.at(node);
-        let c = map.mesh.corners(triangle);
-        let area = |a: Vec3, b: Vec3, c: Vec3| cross(sub(b, a), sub(c, a))[1];
-        let whole = area(c[0].at, c[1].at, c[2].at);
-        let parts = [
-            area(at, c[1].at, c[2].at) / whole,
-            area(c[0].at, at, c[2].at) / whole,
-            area(c[0].at, c[1].at, at) / whole,
-        ];
-        let uv = [0, 1].map(|i| (0..3).map(|n| c[n].light_uv[i] * parts[n]).sum::<f32>());
-        Some(brightness(image.near(uv)))
+        Some(floor_light(&map.mesh, image, triangle, self.at(node)))
+    }
+}
+
+pub(crate) fn floor_light(mesh: &Mesh, image: &Image, triangle: usize, at: Vec3) -> f32 {
+    let c = mesh.corners(triangle);
+    let area = |a: Vec3, b: Vec3, c: Vec3| cross(sub(b, a), sub(c, a))[1];
+    let whole = area(c[0].at, c[1].at, c[2].at);
+    let parts = [
+        area(at, c[1].at, c[2].at) / whole,
+        area(c[0].at, at, c[2].at) / whole,
+        area(c[0].at, c[1].at, at) / whole,
+    ];
+    let uv = [0, 1].map(|i| (0..3).map(|n| c[n].light_uv[i] * parts[n]).sum::<f32>());
+    brightness(image.near(uv))
+}
+
+impl crate::Lit {
+    pub fn dark_floor(&self, geometry: &crate::Geometry) -> Option<f32> {
+        let mesh = &self.mesh;
+        let solid = geometry
+            .faces
+            .iter()
+            .filter(|f| f.texture != "sky" && !passable(&f.texture, &f.spec));
+        let mut triangles = Vec::new();
+        for face in solid {
+            let end = face.first.saturating_add(face.count) as usize;
+            for i in face.first as usize..end.min(mesh.triangles.len()) {
+                triangles.extend(Triangle::new(mesh.corners(i).map(|v| v.at), i));
+            }
+        }
+        if triangles.is_empty() {
+            return None;
+        }
+        let field = Field::sorted(triangles, mesh.min, mesh.max);
+        let span = sub(mesh.max, mesh.min);
+        let along = |i: usize| {
+            let count = (span[i] / CELL).ceil().clamp(1.0, 128.0);
+            let step = span[i] / count;
+            (0..count as usize).map(move |n| mesh.min[i] + (n as f32 + 0.5) * step)
+        };
+        let (mut dark, mut total) = (0usize, 0usize);
+        for x in along(0) {
+            for z in along(2) {
+                let mut previous = None;
+                for (y, index) in field.heights(x, z) {
+                    let floor = &field.triangles[index];
+                    if floor.normal[1] < FLOOR || previous == Some(y.round()) {
+                        continue;
+                    }
+                    previous = Some(y.round());
+                    let eye = [x, y + EYE, z];
+                    if field.ray([x, y + 1.0, z], [x, y + STAND, z]).is_some()
+                        || WAYS[..4].iter().any(|&(dx, dz)| {
+                            let end = [x + dx as f32 * RADIUS, eye[1], z + dz as f32 * RADIUS];
+                            field.ray(eye, end).is_some()
+                        })
+                    {
+                        continue;
+                    }
+                    let light = floor_light(mesh, &self.image, floor.index, [x, y, z]);
+                    dark += usize::from(light < 0.25);
+                    total += 1;
+                }
+            }
+        }
+        (total > 0).then(|| dark as f32 / total as f32)
     }
 }
 

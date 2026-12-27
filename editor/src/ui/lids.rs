@@ -74,6 +74,7 @@ impl Ui {
         let wide = one + two + gap + 14.0;
         let at = match side {
             Side::Right => [area_.x + area_.w + 4.0, area_.y + 12.0],
+            Side::Above => [area_.x, area_.y - 26.0],
             Side::Below => [area_.x, area_.y + area_.h + 6.0],
         };
         let x = at[0].min(self.size[0] - wide - 4.0).max(2.0);
@@ -155,7 +156,7 @@ impl Ui {
         }
         let box_ = frame(self, anchor);
         let inner = box_.shrink(10.0);
-        let writes = anchor.is_none() && self.live() && self.writer.is_some();
+        let writes = self.live() && self.writer.is_some();
         let ends = writes && self.has_key(keys::ESC);
         show(self, inner);
         let mut stays = true;

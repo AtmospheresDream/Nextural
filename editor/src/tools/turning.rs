@@ -41,7 +41,7 @@ fn turns(how: How, what: &str, desk: &mut Desk) {
         return;
     }
     let about = round(desk.doc.kept(), &all, target.limits);
-    let all = rows::with_inside(desk.doc.kept(), &all, &[]);
+    let all = desk.doc.with_inside(&all, &[]);
     let words = super::select::words(desk, what);
     let lock = desk.lock;
     let was = desk.doc.kept().clone();
@@ -82,7 +82,7 @@ fn lines_up(axis: usize, to: To, words: &str, desk: &mut Desk) {
     };
     let lock = desk.lock;
     let but: Vec<Place> = all.iter().map(|a| a.0).collect();
-    let along = |p: &Place| rows::with_inside(desk.doc.kept(), &[*p], &but);
+    let along = |p: &Place| desk.doc.with_inside(&[*p], &but);
     let along: Vec<Vec<Place>> = but.iter().map(along).collect();
     let moved = desk.doc.change(words, |plan| {
         let mut count = 0;

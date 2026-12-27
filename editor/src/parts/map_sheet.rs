@@ -47,6 +47,29 @@ fn percent() -> Number<'static> {
     }
 }
 
+fn lighting(sheet: &mut Sheet, plan: &Value, file: &str, desk: &mut Desk, room: Area) {
+    let game = plan["lighting"] == "game";
+    let names = ["Quarry", "Game"];
+    let chosen = usize::from(game);
+    if let Some(i) = sheet.choice("Lighting", &names, Some(chosen), false, game)
+        && i != chosen
+    {
+        change(desk, file, "Change lighting", false, |plan| {
+            plan["lighting"] = json!(if i == 1 { "game" } else { "quarry" });
+        });
+    }
+    let words = if game {
+        "Game lamps fade evenly to their limit and light does not bounce off walls."
+    } else {
+        "Quarry keeps the lighting of older maps. Light can bounce off walls."
+    };
+    let dim = sheet.ui.look().dim;
+    for line in sheet.ui.wrap(words, room.w - 16.0) {
+        sheet.ui.say([room.x + 8.0, sheet.y + 1.0], &line, dim);
+        sheet.y += 18.0;
+    }
+}
+
 fn ambient(sheet: &mut Sheet, plan: &Value, file: &str, desk: &mut Desk) {
     let now = size::point(plan, "ambient").unwrap_or(DIM);
     let own = plan.get("ambient").is_some();
@@ -85,8 +108,14 @@ fn daylight(sheet: &mut Sheet, plan: &Value, file: &str, desk: &mut Desk) {
         return;
     };
     let mut new: Option<(bool, &str, Value)> = None;
-    for (label, key) in [("Sky light", "light"), ("Sun", "sun")] {
-        let now = size::point(day, key).unwrap_or([1.0; 3]);
+    for (label, key, default) in [
+        ("Sky light", "light", [0.35, 0.4, 0.5]),
+        ("Sun", "sun", [0.0; 3]),
+    ] {
+        if key == "light" && plan["lighting"] == "game" {
+            continue;
+        }
+        let now = size::point(day, key).unwrap_or(default);
         if let Some(tint) = colour(sheet, label, now, true) {
             new = Some((true, key, json!(tint.map(rows::number))));
         }
@@ -99,6 +128,9 @@ fn daylight(sheet: &mut Sheet, plan: &Value, file: &str, desk: &mut Desk) {
         ("Sun height", "height", 50.0, 1.0, 90.0),
         ("Soft edges", "soft", 2.0, 0.0, 45.0),
     ] {
+        if key == "soft" && plan["lighting"] == "game" {
+            continue;
+        }
         let now = size::value(day, key, usual);
         let kind = Number {
             least,
@@ -119,7 +151,17 @@ fn daylight(sheet: &mut Sheet, plan: &Value, file: &str, desk: &mut Desk) {
 pub fn names(sheet: &mut Sheet, name: &str, row: &MapRow, desk: &mut Desk) {
     let section = format!("map {}", row.id);
     let mut new: Option<(&str, &str, String)> = None;
-    if let Some(words) = sheet.words("Title", &row.title, &row.id, false) {
+    let line = sheet.row("Title", 1, false);
+    let style = crate::ui::Field {
+        hint: &row.id,
+        bare: true,
+        live: true,
+        ..Default::default()
+    };
+    if let Some(words) = sheet
+        .ui
+        .field(&format!("{name}.title"), line, &row.title, &style)
+    {
         new = Some(("Change the title", "title", words));
     }
     let ask = Ask {
@@ -141,7 +183,7 @@ pub fn names(sheet: &mut Sheet, name: &str, row: &MapRow, desk: &mut Desk) {
         label: "Sky",
         names: Names::Skies,
         now: sky,
-        usual: "none",
+        usual: "default",
         changed: !sky.is_empty(),
         ..ask
     };
@@ -161,7 +203,7 @@ pub fn names(sheet: &mut Sheet, name: &str, row: &MapRow, desk: &mut Desk) {
 }
 
 pub fn show(ui: &mut Ui, name: &str, room: Area, desk: &mut Desk, file: &str) -> f32 {
-    let row = desk.doc.maps().find(|m| m.1 == file).map(|m| m.0.clone());
+    let row = desk.doc.map_row().cloned();
     let plan = match desk.doc.map() {
         Some(map) if map == file => desk.doc.plan().clone(),
         _ => match desk.doc.plan_in(file) {
@@ -177,6 +219,7 @@ pub fn show(ui: &mut Ui, name: &str, room: Area, desk: &mut Desk, file: &str) ->
     if let Some(row) = &row {
         names(&mut sheet, name, row, desk);
     }
+    lighting(&mut sheet, &plan, file, desk, room);
     ambient(&mut sheet, &plan, file, desk);
     daylight(&mut sheet, &plan, file, desk);
     sheet.section("Usual textures", false);

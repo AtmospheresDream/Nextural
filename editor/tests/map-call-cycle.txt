@@ -1,0 +1,28 @@
+size 1920 1080
+open rooms
+until Opened rooms
+do tool.connect
+click 1251,232
+click 1333,265
+click 1333,265
+click 1251,232
+key Esc
+wait 300
+do view.problems
+until , checked
+picture circular.png
+see Check the locks or connect another caller.
+click @checks.mend
+do view.reset
+wait 300
+picture alternative.png
+click 1340,223
+wait 500
+picture repaired.png
+see each one dies
+do view.problems
+wait 400
+picture results.png
+until Nothing is wrong
+do file.save
+report

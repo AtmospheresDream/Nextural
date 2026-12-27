@@ -1,0 +1,21 @@
+size 1920 1080
+open rooms
+until Opened rooms
+do tool.texture
+click @strip.wall
+click 120,250
+hold Ctrl
+click 780,250
+let Ctrl
+see 2 sides
+click @tools.facing
+see 2 matching faces
+key Esc
+miss matching faces
+miss Two Rooms*
+key Ctrl+F
+click @find.group
+click @popup.tag-number
+type 77
+see No map objects
+key Esc

@@ -65,7 +65,7 @@ pub struct Around<'a> {
 pub fn place(text: &str, sheet: &Sheet, caret: usize, around: &Around) -> Place {
     if let Some(range) = sheet.text_at(caret, text) {
         let words = &text[range.clone()];
-        let shut = words.len() > 1 && words.ends_with(&words[..1]);
+        let shut = super::lex::closed(words);
         let to = range.end - usize::from(shut);
         if !words.starts_with(['"', '\'']) || caret > to {
             return Place::Nowhere;

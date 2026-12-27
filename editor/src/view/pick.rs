@@ -146,12 +146,22 @@ pub fn through(min: [f64; 3], max: [f64; 3], from: [f64; 3], ray: [f64; 3]) -> O
 }
 
 pub fn wall(shape: &Shape, from: [f64; 3], ray: [f64; 3]) -> Option<Struck> {
+    wall_if(shape, from, ray, &|_| true)
+}
+
+fn wall_if(
+    shape: &Shape,
+    from: [f64; 3],
+    ray: [f64; 3],
+    allowed: &impl Fn(Place) -> bool,
+) -> Option<Struck> {
     let geometry = &shape.geometry;
     let mut best: Option<(f64, usize, [f64; 3])> = None;
     for i in 0..geometry.mesh.triangles.len() {
         let spots = geometry.mesh.corners(i).map(|c| c.at);
         if let Some((far, n)) = strike(from, ray, spots)
             && best.is_none_or(|b| far < b.0)
+            && geometry.face(i as u32).is_some_and(|f| allowed(f.place))
         {
             best = Some((far, i, n));
         }
@@ -200,9 +210,80 @@ fn leaves(
     });
 }
 
+pub struct Support {
+    pub at: [f64; 3],
+    pub normal: [f64; 3],
+}
+
+impl Support {
+    pub fn mark(&self) -> [[f64; 3]; 4] {
+        let axis = if self.normal[1].abs() > 0.5 {
+            [1.0, 0.0, 0.0]
+        } else {
+            [0.0, 1.0, 0.0]
+        };
+        let u = cross(axis, self.normal);
+        let scale = 64.0 / dot(u, u).sqrt();
+        let v = cross(u, self.normal);
+        [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+            .map(|(a, b)| [0, 1, 2].map(|i| self.at[i] + scale * (a * u[i] + b * v[i])))
+    }
+}
+
+#[derive(PartialEq)]
+pub enum Target {
+    Visible,
+    Floor,
+    Wall,
+}
+
+fn surfaces(geometry: &Geometry, target: Target, mut take: impl FnMut([[f32; 3]; 3])) {
+    let visible = target == Target::Visible;
+    let solid = |skin: &str, spec: &str| !skin.contains("nocol") && !spec.contains("nocol");
+    for face in &geometry.faces {
+        if visible || solid(&face.texture, &face.spec) {
+            for i in face.first..face.first + face.count {
+                take(geometry.mesh.corners(i as usize).map(|c| c.at));
+            }
+        }
+    }
+    if target != Target::Wall {
+        moving(geometry, |_, zone, face| {
+            if visible
+                || (!matches!(zone.kind.as_str(), "fakemover" | "addmover")
+                    && solid(&zone.skin, zone.text("extra")))
+            {
+                take(face);
+            }
+        });
+    }
+}
+
+pub fn support(
+    geometry: &Geometry,
+    from: [f64; 3],
+    ray: [f64; 3],
+    target: Target,
+) -> Option<Support> {
+    let mut best = None;
+    let mut limit = FAR * 2.0;
+    surfaces(geometry, target, |face| {
+        if let Some((far, normal)) = strike(from, ray, face)
+            && far < limit
+        {
+            limit = far;
+            best = Some(Support {
+                at: [0, 1, 2].map(|i| from[i] + ray[i] * far),
+                normal,
+            });
+        }
+    });
+    best
+}
+
 pub fn floors(geometry: &Geometry, spots: &[[f64; 2]]) -> Vec<Vec<[f64; 2]>> {
     let mut found = vec![(vec![], vec![]); spots.len()];
-    let mut take = |corners: [[f32; 3]; 3]| {
+    surfaces(geometry, Target::Floor, |corners| {
         let holds = |axis: usize, v: f64| {
             let all = corners.map(|c| f64::from(c[axis]));
             all.iter().any(|c| *c <= v) && all.iter().any(|c| *c >= v)
@@ -219,11 +300,7 @@ pub fn floors(geometry: &Geometry, spots: &[[f64; 2]]) -> Vec<Vec<[f64; 2]>> {
             floors.extend(hits(-1.0));
             roofs.extend(hits(1.0));
         }
-    };
-    for i in 0..geometry.mesh.triangles.len() {
-        take(geometry.mesh.corners(i).map(|c| c.at));
-    }
-    moving(geometry, |_, _, corners| take(corners));
+    });
     let free = |(mut floors, roofs): (Vec<f64>, Vec<f64>)| {
         floors.sort_by(f64::total_cmp);
         floors.dedup_by(|a, b| (*a - *b).abs() < 0.01);
@@ -244,13 +321,45 @@ pub fn free(shape: &Shape, own: &[Place], from: [f64; 3], ray: [f64; 3]) -> f64 
             out = out.min(far);
         }
     });
+    for body in &shape.bodies {
+        if body.class != Class::Enemy || own.contains(&body.place) {
+            continue;
+        }
+        if (0..3).all(|i| body.min[i] <= from[i] && from[i] <= body.max[i]) {
+            return 0.0;
+        }
+        if let Some(far) = through(body.min, body.max, from, ray) {
+            out = out.min(far);
+        }
+    }
     out
 }
 
 pub fn space(shape: &Shape, shown: &Shown, from: [f64; 3], ray: [f64; 3]) -> Option<Struck> {
-    let mut best = wall(shape, from, ray);
+    space_if(shape, shown, from, ray, |_| true)
+}
+
+pub fn space_if(
+    shape: &Shape,
+    shown: &Shown,
+    from: [f64; 3],
+    ray: [f64; 3],
+    allowed: impl Fn(Place) -> bool,
+) -> Option<Struck> {
+    space_with(shape, shown, from, ray, allowed, |_| false)
+}
+
+pub fn space_with(
+    shape: &Shape,
+    shown: &Shown,
+    from: [f64; 3],
+    ray: [f64; 3],
+    allowed: impl Fn(Place) -> bool,
+    fallback: impl Fn(&str) -> bool,
+) -> Option<Struck> {
+    let mut best = wall_if(shape, from, ray, &allowed);
     let mut take = |place: Place, far: f64, normal: [f64; 3], skin: Option<&str>| {
-        if best.as_ref().is_none_or(|b| far < b.far) {
+        if best.as_ref().is_none_or(|b| far < b.far) && allowed(place) {
             best = Some(Struck {
                 place,
                 side: None,
@@ -266,7 +375,10 @@ pub fn space(shape: &Shape, shown: &Shown, from: [f64; 3], ray: [f64; 3]) -> Opt
         take(place, far, n, Some(skin));
     });
     for body in shape.bodies.iter().filter(|b| shown.has(b.class)) {
-        if (is_thing(body) || body.class == Class::Trigger)
+        if (is_thing(body)
+            || body.class == Class::Trigger
+            || body.place.list == "actors"
+                && body.stand.as_ref().is_some_and(|s| fallback(&s.kind)))
             && let Some(far) = through(body.min, body.max, from, ray)
         {
             take(body.place, far, ray.map(|v| -v), None);
@@ -310,6 +422,45 @@ mod tests {
         hits.into_iter()
             .map(|h| (h.place.to_string(), h.firm))
             .collect()
+    }
+
+    #[test]
+    fn filtering_a_ray_finds_a_thing_behind_a_wall() {
+        let shape = shape_of(&json!({
+            "start": {"at": [300, 0, 200]},
+            "rooms": [{"name":"hall","min":[-512,0,-512],"max":[512,384,512]}],
+            "blocks": [{"min":[-128,0,-64],"max":[128,384,64]}],
+            "actors": [{"kind":"beast_gunbot","at":[0,0,-300]}]
+        }));
+        let shown = Desk::default().shown;
+        let eye = [0.0, 48.0, 300.0];
+        let ray = [0.0, 0.0, -1.0];
+        assert_eq!(
+            space(&shape, &shown, eye, ray).unwrap().place.list,
+            "blocks"
+        );
+        assert_eq!(
+            space_if(&shape, &shown, eye, ray, |p| p.list == "actors")
+                .unwrap()
+                .place,
+            Place::row("actors", 0)
+        );
+        assert!(space_if(&shape, &shown, eye, ray, |_| false).is_none());
+    }
+
+    #[test]
+    fn walk_through_faces_are_visible_but_do_not_hold_things_up() {
+        let g = nxmap::geometry(&json!({
+            "rooms":[{"name":"hall","min":[-512,0,-512],"max":[512,384,512]}],
+            "blocks":[{"min":[-270,128,-64],"max":[-100,144,64]}],
+            "surfaces":[{"min":[-300,120,-72],"max":[-90,155,72],"spec":"nocol"}],
+            "movers":[{"kind":"addmover","min":[120,128,-64],"max":[268,144,64]}]
+        }));
+        for x in [-192.0, 192.0] {
+            let hit = support(&g, [x, 215.0, 0.0], [0.0, -1.0, 0.0], Target::Visible).unwrap();
+            assert_eq!(hit.at[1], 144.0);
+            assert_eq!(floors(&g, &[[x, 0.0]])[0], [[0.0, 384.0]]);
+        }
     }
 
     #[test]

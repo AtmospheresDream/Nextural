@@ -223,6 +223,39 @@ fn look_at(made: &Geometry, of: impl Fn(Place) -> bool, at: P, normal: P) -> [f6
 }
 
 #[test]
+fn a_picture_keeps_its_size_between_a_block_and_a_prop() {
+    let plan = hall(&json!({
+        "blocks": [{"min": [-96, 32, -48], "max": [0, 128, 48]}],
+        "props": [{"kind": "crate", "at": [48, 32, 0], "angle": 180}],
+    }));
+    let block = ("blocks[0]", "south");
+    let prop = ("props[0]", "front");
+    let (next, _) = run_on(&plan, block, prop);
+    unbroken(&next, block, prop);
+}
+
+#[test]
+fn running_a_picture_onto_a_hull_keeps_the_glow_of_the_old_side() {
+    let plan = hall(&json!({"hulls": [{
+        "points": [[0, 32, 0], [200, 32, 0], [200, 32, 200], [0, 32, 200], [100, 160, 100]],
+        "faces": {"0-1-2": {"glows": true}}
+    }]}));
+    let underside = |plan: &Value| {
+        look(
+            &built(plan),
+            |p| p == place("hulls[0]"),
+            [50.0, 32.0, 100.0],
+            [0.0, -1.0, 0.0],
+        )
+        .unwrap()
+        .spec
+    };
+    assert_eq!(underside(&plan), "unlit");
+    let (next, _) = run_on(&plan, ("hulls[0]", "0-1-4"), ("hulls[0]", "0-1-2-3"));
+    assert_eq!(underside(&next), "unlit");
+}
+
+#[test]
 fn a_side_without_values_hands_on_what_is_seen_on_it() {
     let mut plan = hall(&json!({"blocks": [{"min": [0, 0, 0], "max": [128, 128, 128]}]}));
     plan["rooms"][0]["wall"] = json!("brick");
@@ -510,6 +543,54 @@ fn a_part_of_a_mover_can_be_cut() {
         2
     );
     built(&next);
+}
+
+fn striped_wall() -> Value {
+    hall(&json!({"blocks": [{
+        "corners": [[0, 0], [8, 0], [960, 0], [960, 128], [0, 128]],
+        "bottom": 0, "top": 256, "texture": "tile514"
+    }]}))
+}
+
+#[test]
+fn a_cut_keeps_a_picture_run_onto_a_narrow_strip_of_wall() {
+    let (mut plan, entry) = run_on(
+        &striped_wall(),
+        ("blocks[0]", "wall1"),
+        ("blocks[0]", "wall0"),
+    );
+    assert_eq!(entry, json!({"texture": "tile514"}));
+    let check = |plan: &Value| {
+        let next = parted(plan, "blocks[0]", [0.0, 128.0, 0.0], [0.0, 1.0, 0.0], 8.0);
+        same_look(plan, &next, "same picture");
+    };
+    check(&plan);
+    plan["scales"] = json!({"tile514": 192});
+    plan["blocks"][0]["faces"]["wall0"] = json!({"shift": [192, 0], "glows": false});
+    check(&plan);
+}
+
+#[test]
+fn a_cut_cannot_paint_over_a_narrow_strip_of_wall() {
+    let mut plan = striped_wall();
+    for faces in [
+        json!({"wall0": {"texture": "stripe"}, "wall1": {"texture": "brick"}}),
+        json!({"wall0": {"texture": "stripe"}}),
+        json!({"wall0": {"glows": true}}),
+        json!({"wall0": {"shift": [128, 0]}}),
+    ] {
+        plan["blocks"][0]["faces"] = faces;
+        built(&plan);
+        let result = cut(
+            &plan,
+            place("blocks[0]"),
+            [0.0, 128.0, 0.0],
+            [0.0, 1.0, 0.0],
+            8.0,
+        );
+        let why = result.unwrap_err();
+        assert!(why.contains("wall0") && why.contains("wall1"), "{why}");
+    }
 }
 
 #[test]

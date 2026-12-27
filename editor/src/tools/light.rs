@@ -54,6 +54,11 @@ impl Light {
             None if deep == 1 => 320.0,
             None => desk.snapped(at[deep]),
         };
+        if deep == 1
+            && let Some(plane) = desk.doc.plane
+        {
+            at[1] = plane[1];
+        }
         (at[a], at[b]) = (desk.snapped(at[a]), desk.snapped(at[b]));
         at
     }

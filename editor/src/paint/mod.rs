@@ -15,6 +15,64 @@ const SHEET: usize = 2048;
 pub const LAYERS: usize = 5;
 const PARTS: f32 = 4.0;
 
+pub struct Gl {
+    raw: glow::Context,
+    old: bool,
+    mipmaps: bool,
+    powers: std::cell::Cell<bool>,
+    limit: usize,
+}
+
+impl std::ops::Deref for Gl {
+    type Target = glow::Context;
+    fn deref(&self) -> &Self::Target {
+        &self.raw
+    }
+}
+
+impl Gl {
+    pub fn new(raw: glow::Context, old: bool) -> Result<Rc<Gl>, String> {
+        unsafe {
+            let version = (raw.version().major, raw.version().minor);
+            if old && version >= (3, 0) {
+                let core = if version >= (3, 2) {
+                    raw.get_parameter_i32(glow::CONTEXT_PROFILE_MASK) as u32
+                        & glow::CONTEXT_CORE_PROFILE_BIT
+                        != 0
+                } else {
+                    raw.get_parameter_i32(glow::CONTEXT_FLAGS) as u32
+                        & glow::CONTEXT_FLAG_FORWARD_COMPATIBLE_BIT
+                        != 0
+                        || version == (3, 1)
+                            && !raw.supported_extensions().contains("GL_ARB_compatibility")
+                };
+                if core {
+                    crate::window::require("glGenVertexArrays glBindVertexArray")?;
+                    raw.bind_vertex_array(Some(raw.create_vertex_array()?));
+                }
+            }
+            let mipmaps =
+                !old || version < (3, 0) || crate::window::require("glGenerateMipmap").is_ok();
+            let limit = raw.get_parameter_i32(glow::MAX_TEXTURE_SIZE).max(1) as usize;
+            Ok(Rc::new(Gl {
+                raw,
+                old,
+                mipmaps,
+                powers: std::cell::Cell::new(false),
+                limit,
+            }))
+        }
+    }
+
+    fn array(&self) -> Result<Option<glow::VertexArray>, String> {
+        if self.old {
+            Ok(None)
+        } else {
+            unsafe { self.create_vertex_array().map(Some) }
+        }
+    }
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Area {
     pub x: f32,
@@ -90,6 +148,7 @@ struct Dot {
 struct Kind {
     image: Option<glow::Texture>,
     clip: [i32; 4],
+    separate: bool,
 }
 
 #[derive(Default)]
@@ -109,32 +168,46 @@ struct Shot {
 pub struct Image {
     raw: glow::Texture,
     pub size: [u32; 2],
-    gl: Rc<glow::Context>,
+    gl: Rc<Gl>,
 }
 
 impl Image {
-    pub fn new(gl: &Rc<glow::Context>, size: [u32; 2], dots: &[[u8; 4]]) -> Option<Image> {
+    pub fn new(gl: &Rc<Gl>, size: [u32; 2], dots: &[[u8; 4]]) -> Option<Image> {
         if dots.len() != size[0] as usize * size[1] as usize || dots.is_empty() {
             return None;
         }
         let part = |v: u8, a: u8| (u16::from(v) * u16::from(a) / 255) as u8;
-        let ready: Vec<u8> = dots
+        let ready: Vec<_> = dots
             .iter()
-            .flat_map(|[r, g, b, a]| [part(*r, *a), part(*g, *a), part(*b, *a), *a])
+            .map(|[r, g, b, a]| [part(*r, *a), part(*g, *a), part(*b, *a), *a])
             .collect();
         let raw = unsafe {
             let raw = gl.create_texture().ok()?;
             gl.bind_texture(glow::TEXTURE_2D, Some(raw));
+            let min = if gl.mipmaps {
+                glow::LINEAR_MIPMAP_LINEAR
+            } else {
+                glow::LINEAR
+            };
             for (name, value) in [
-                (glow::TEXTURE_MIN_FILTER, glow::LINEAR_MIPMAP_LINEAR),
+                (glow::TEXTURE_MIN_FILTER, min),
                 (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
                 (glow::TEXTURE_WRAP_S, glow::REPEAT),
                 (glow::TEXTURE_WRAP_T, glow::REPEAT),
             ] {
                 gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
             }
-            upload(gl, size.map(|v| v as i32), &ready);
-            gl.generate_mipmap(glow::TEXTURE_2D);
+            if gl.version().major < 3 {
+                const GENERATE_MIPMAP: u32 = 0x8191;
+                gl.tex_parameter_i32(glow::TEXTURE_2D, GENERATE_MIPMAP, 1);
+            }
+            if !upload(gl, glow::TEXTURE_2D, size.map(|v| v as usize), &ready) {
+                gl.delete_texture(raw);
+                return None;
+            }
+            if gl.mipmaps && gl.version().major >= 3 {
+                gl.generate_mipmap(glow::TEXTURE_2D);
+            }
             raw
         };
         Some(Image {
@@ -144,7 +217,7 @@ impl Image {
         })
     }
 
-    pub fn light(gl: &Rc<glow::Context>, size: [u32; 2], dots: &[[u8; 4]]) -> Option<Image> {
+    pub fn light(gl: &Rc<Gl>, size: [u32; 2], dots: &[[u8; 4]]) -> Option<Image> {
         if dots.len() != size[0] as usize * size[1] as usize || dots.is_empty() {
             return None;
         }
@@ -159,7 +232,10 @@ impl Image {
             ] {
                 gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
             }
-            upload(gl, size.map(|v| v as i32), dots.as_flattened());
+            if !upload(gl, glow::TEXTURE_2D, size.map(|v| v as usize), dots) {
+                gl.delete_texture(raw);
+                return None;
+            }
             raw
         };
         Some(Image {
@@ -180,40 +256,77 @@ impl Drop for Image {
     }
 }
 
-fn upload(gl: &glow::Context, size: [i32; 2], dots: &[u8]) {
+fn upload(gl: &Gl, target: u32, [w, h]: [usize; 2], dots: &[[u8; 4]]) -> bool {
+    let limit = if target == glow::TEXTURE_2D {
+        gl.limit
+    } else {
+        unsafe { gl.get_parameter_i32(glow::MAX_CUBE_MAP_TEXTURE_SIZE).max(1) as usize }
+    };
+    let size = [w, h].map(|v| v.min(limit));
+    let powers = size.map(|v| 1 << v.ilog2());
+    let send = |[width, height]: [usize; 2]| {
+        let reduced;
+        let pixels = if [width, height] == [w, h] {
+            dots
+        } else {
+            reduced = (0..height)
+                .flat_map(|y| (0..width).map(move |x| dots[y * h / height * w + x * w / width]))
+                .collect::<Vec<_>>();
+            &reduced
+        };
+        unsafe {
+            gl.tex_image_2d(
+                target,
+                0,
+                glow::RGBA8 as i32,
+                width as i32,
+                height as i32,
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(pixels.as_flattened())),
+            );
+            gl.get_error() == glow::NO_ERROR
+        }
+    };
     unsafe {
+        while gl.get_error() != glow::NO_ERROR {}
         gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-        gl.tex_image_2d(
-            glow::TEXTURE_2D,
-            0,
-            glow::RGBA8 as i32,
-            size[0],
-            size[1],
-            0,
-            glow::RGBA,
-            glow::UNSIGNED_BYTE,
-            glow::PixelUnpackData::Slice(Some(dots)),
-        );
     }
+    if size == powers || gl.powers.get() {
+        return send(powers);
+    }
+    if send(size) {
+        return true;
+    }
+    let ok = send(powers);
+    gl.powers.set(ok);
+    ok
 }
 
 pub fn bytes<T: Copy>(all: &[T]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(all.as_ptr().cast(), size_of_val(all)) }
 }
 
-const POINTS: &str = "#version 330 core
-layout(location=0) in vec2 at; layout(location=1) in vec2 from; layout(location=2) in vec4 tint; layout(location=3) in float kind;
-uniform vec2 per; out vec2 f; out vec4 t; flat out float k;
+const POINTS: &str = "ATTR(0) vec2 at; ATTR(1) vec2 from; ATTR(2) vec4 tint; ATTR(3) float kind;
+uniform vec2 per; SEND vec2 f; SEND vec4 t; FLAT SEND float k;
 void main(){ f=from; t=tint; k=kind; gl_Position=vec4(at.x*per.x-1.0,1.0-at.y*per.y,0.0,1.0); }";
-const DOTS: &str = "#version 330 core
-in vec2 f; in vec4 t; flat in float k; uniform sampler2D sheet;
+const DOTS: &str = "TAKE vec2 f; TAKE vec4 t; FLAT TAKE float k; uniform sampler2D sheet;
+#if __VERSION__ == 120
+uniform vec3 channel; vec4 cover;
+#else
 layout(location=0,index=0) out vec4 shown; layout(location=0,index=1) out vec4 cover;
-void main(){ vec4 s=texture(sheet,f);
+#endif
+void main(){ vec4 s=SAMPLE(sheet,f);
 if(k<0.5){ cover=vec4(s.rgb*t.a,1.0); shown=vec4(t.rgb*cover.rgb,1.0); }
-else { cover=vec4(vec3(s.a*t.a),1.0); shown=vec4(s.rgb*t.rgb*t.a,1.0); } }";
+else { cover=vec4(vec3(s.a*t.a),1.0); shown=vec4(s.rgb*t.rgb*t.a,1.0); }
+#if __VERSION__ == 120
+shown.a=dot(cover.rgb,channel);
+#endif
+}";
 
 pub struct Painter {
-    pub gl: Rc<glow::Context>,
+    pub gl: Rc<Gl>,
     pub look: Look,
     pub fringe: bool,
     pub seen: Option<Vec<(Area, String)>>,
@@ -225,6 +338,7 @@ pub struct Painter {
     shots: HashMap<(Face, u16, char, u8), Shot>,
     drawn: HashMap<(&'static str, u16), Shot>,
     sheet: Vec<[u8; 4]>,
+    side: usize,
     pen: [usize; 3],
     fresh: bool,
     full: bool,
@@ -232,34 +346,30 @@ pub struct Painter {
     layer: usize,
     layers: [Layer; LAYERS],
     program: glow::Program,
-    array: glow::VertexArray,
+    array: Option<glow::VertexArray>,
     buffer: glow::Buffer,
     texture: glow::Texture,
 }
 
 impl Painter {
-    pub fn new(gl: &Rc<glow::Context>) -> Result<Painter, String> {
+    pub fn new(gl: &Rc<Gl>) -> Result<Painter, String> {
         let letters = Letters::new().ok_or("the letters cannot be read")?;
-        let program = stage::program(gl, POINTS, DOTS)?;
+        let program = stage::program(gl, POINTS, DOTS, &["at", "from", "tint", "kind"])?;
         unsafe {
-            let array = gl.create_vertex_array()?;
+            let array = gl.array()?;
             let buffer = gl.create_buffer()?;
             let texture = gl.create_texture()?;
-            gl.bind_vertex_array(Some(array));
-            gl.bind_buffer(glow::ARRAY_BUFFER, Some(buffer));
-            let wide = size_of::<Dot>() as i32;
-            gl.vertex_attrib_pointer_f32(0, 2, glow::FLOAT, false, wide, 0);
-            gl.vertex_attrib_pointer_f32(1, 2, glow::FLOAT, false, wide, 8);
-            gl.vertex_attrib_pointer_f32(2, 4, glow::UNSIGNED_BYTE, true, wide, 16);
-            gl.vertex_attrib_pointer_f32(3, 1, glow::FLOAT, false, wide, 20);
-            for i in 0..4 {
-                gl.enable_vertex_attrib_array(i);
+            if array.is_some() {
+                gl.bind_vertex_array(array);
+                gl.bind_buffer(glow::ARRAY_BUFFER, Some(buffer));
+                Self::attributes(gl);
+                gl.bind_vertex_array(None);
             }
-            gl.bind_vertex_array(None);
             gl.bind_texture(glow::TEXTURE_2D, Some(texture));
             for name in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
                 gl.tex_parameter_i32(glow::TEXTURE_2D, name, glow::NEAREST as i32);
             }
+            let side = gl.limit.min(SHEET);
             Ok(Painter {
                 gl: gl.clone(),
                 look: LIGHT,
@@ -272,7 +382,8 @@ impl Painter {
                 icons: icons::all(),
                 shots: HashMap::new(),
                 drawn: HashMap::new(),
-                sheet: vec![[0; 4]; SHEET * SHEET],
+                sheet: vec![[0; 4]; side * side],
+                side,
                 pen: [0; 3],
                 fresh: true,
                 full: true,
@@ -284,6 +395,19 @@ impl Painter {
                 buffer,
                 texture,
             })
+        }
+    }
+
+    fn attributes(gl: &Gl) {
+        unsafe {
+            let wide = size_of::<Dot>() as i32;
+            gl.vertex_attrib_pointer_f32(0, 2, glow::FLOAT, false, wide, 0);
+            gl.vertex_attrib_pointer_f32(1, 2, glow::FLOAT, false, wide, 8);
+            gl.vertex_attrib_pointer_f32(2, 4, glow::UNSIGNED_BYTE, true, wide, 16);
+            gl.vertex_attrib_pointer_f32(3, 1, glow::FLOAT, false, wide, 20);
+            for i in 0..4 {
+                gl.enable_vertex_attrib_array(i);
+            }
         }
     }
 
@@ -362,12 +486,17 @@ impl Painter {
         self.clips.last().copied()
     }
 
-    fn put(&mut self, image: Option<glow::Texture>, dots: &[Dot]) {
+    fn put(&mut self, image: Option<glow::Texture>, dots: &[Dot], letters: bool) {
         let clip = match self.clips.last() {
             Some(area) => self.dots(*area),
             None => [0, 0, self.size[0] as i32, self.size[1] as i32],
         };
-        let kind = Kind { image, clip };
+        let separate = letters && self.fringe && self.gl.old;
+        let kind = Kind {
+            image,
+            clip,
+            separate,
+        };
         let layer = &mut self.layers[self.layer];
         if layer.runs.last().is_none_or(|run| run.0 != kind) {
             layer.runs.push((kind, layer.dots.len()));
@@ -396,7 +525,12 @@ impl Painter {
             dot(c, d, u, v),
             dot(a, d, s, v),
         ];
-        self.put(image, &[all[0], all[1], all[2], all[0], all[2], all[3]]);
+        let letters = kind == 0.0 && s != u;
+        self.put(
+            image,
+            &[all[0], all[1], all[2], all[0], all[2], all[3]],
+            letters,
+        );
     }
 
     pub fn fill(&mut self, area: Area, tint: Tint) {
@@ -405,7 +539,7 @@ impl Painter {
     }
 
     fn flat(&mut self, at: [f32; 4], tint: Tint) {
-        self.quad(None, at, [0.5 / SHEET as f32; 4], tint, 0.0);
+        self.quad(None, at, [0.5 / self.side as f32; 4], tint, 0.0);
     }
 
     pub fn across(&mut self, x: f32, y: f32, w: f32, tint: Tint) {
@@ -452,7 +586,7 @@ impl Painter {
     pub fn shape(&mut self, ring: &[[f32; 2]], tint: Tint) {
         let dot = |p: &[f32; 2]| Dot {
             at: p.map(|v| v * self.scale),
-            from: [0.5 / SHEET as f32; 2],
+            from: [0.5 / self.side as f32; 2],
             tint,
             kind: 0.0,
         };
@@ -460,7 +594,7 @@ impl Painter {
         for i in 2..ring.len() {
             all.extend([dot(&ring[0]), dot(&ring[i - 1]), dot(&ring[i])]);
         }
-        self.put(None, &all);
+        self.put(None, &all, false);
     }
 
     pub fn image(&mut self, image: &Image, area: Area, from: [f32; 4]) {
@@ -470,16 +604,16 @@ impl Painter {
     }
 
     fn keep(&mut self, size: [usize; 2], dots: &[[u8; 4]]) -> Option<[f32; 2]> {
-        if self.pen[0] + size[0] + 1 > SHEET {
+        if self.pen[0] + size[0] + 1 > self.side {
             self.pen = [0, self.pen[1] + self.pen[2] + 1, 0];
         }
         let [x, y, high] = self.pen;
-        if y + size[1] >= SHEET || size[0] >= SHEET {
+        if y + size[1] >= self.side || size[0] >= self.side {
             self.full = true;
             return None;
         }
         for (i, row) in dots.chunks(size[0].max(1)).enumerate() {
-            self.sheet[(y + i) * SHEET + x..][..row.len()].copy_from_slice(row);
+            self.sheet[(y + i) * self.side + x..][..row.len()].copy_from_slice(row);
         }
         self.pen = [x + size[0] + 1, y, high.max(size[1])];
         self.fresh = true;
@@ -519,7 +653,7 @@ impl Painter {
     }
 
     fn shot(&mut self, shot: &Shot, x: f32, y: f32, tint: Tint, kind: f32) {
-        let per = 1.0 / SHEET as f32;
+        let per = 1.0 / self.side as f32;
         let (x, y) = (x + shot.at[0], y + shot.at[1]);
         let ([w, h], [u, v]) = (shot.size, shot.from);
         self.quad(
@@ -595,17 +729,27 @@ impl Painter {
             gl.disable(glow::CULL_FACE);
             gl.enable(glow::SCISSOR_TEST);
             gl.enable(glow::BLEND);
-            gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC1_COLOR);
             gl.use_program(Some(self.program));
             let per = gl.get_uniform_location(self.program, "per");
             gl.uniform_2_f32(per.as_ref(), 2.0 / self.size[0], 2.0 / self.size[1]);
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
-            if std::mem::take(&mut self.fresh) {
-                upload(&gl, [SHEET as i32; 2], bytes(&self.sheet));
+            if self.fresh {
+                self.fresh = !upload(&gl, glow::TEXTURE_2D, [self.side; 2], &self.sheet);
             }
-            gl.bind_vertex_array(Some(self.array));
-            gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.buffer));
+            let channel = if gl.old {
+                gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+                gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.buffer));
+                Self::attributes(&gl);
+                let channel = gl.get_uniform_location(self.program, "channel");
+                gl.uniform_3_f32(channel.as_ref(), 1.0, 0.0, 0.0);
+                channel
+            } else {
+                gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC1_COLOR);
+                gl.bind_vertex_array(self.array);
+                gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.buffer));
+                None
+            };
             for layer in &self.layers {
                 if layer.dots.is_empty() {
                     continue;
@@ -617,10 +761,22 @@ impl Painter {
                     gl.scissor(x, self.size[1] as i32 - y - h, w.max(0), h.max(0));
                     let image = kind.image.unwrap_or(self.texture);
                     gl.bind_texture(glow::TEXTURE_2D, Some(image));
-                    gl.draw_arrays(glow::TRIANGLES, *from as i32, (to - from) as i32);
+                    let draw = || gl.draw_arrays(glow::TRIANGLES, *from as i32, (to - from) as i32);
+                    if kind.separate {
+                        for [r, g, b] in [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]] {
+                            gl.color_mask(r > 0., g > 0., b > 0., false);
+                            gl.uniform_3_f32(channel.as_ref(), r, g, b);
+                            draw();
+                        }
+                        gl.color_mask(true, true, true, true);
+                    } else {
+                        draw();
+                    }
                 }
             }
-            gl.bind_vertex_array(None);
+            if !gl.old {
+                gl.bind_vertex_array(None);
+            }
             gl.disable(glow::SCISSOR_TEST);
             gl.disable(glow::BLEND);
         }

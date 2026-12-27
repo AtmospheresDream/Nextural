@@ -237,6 +237,8 @@ impl Browser {
         if let Some((what, tool)) = desk.browser.waits.take() {
             desk.browser.found = Some((what, name.into()));
             desk.tool = tool;
+        } else if desk.preview.is_some() {
+            desk.say("Check the green faces. Apply paints them, Esc cancels.");
         } else if twice {
             crate::tools::texture::put_on_chosen(desk);
         } else {
@@ -280,9 +282,10 @@ impl Browser {
             ui.open_dialog("replace");
             ui.focus("replace.to");
         }
+        let used = self.used(desk, swap.all);
         let known = |desk: &Desk, name: &str| {
             let mut all = desk.skins.own.iter().chain(&desk.skins.stock);
-            all.any(|n| n == name)
+            matches!(name, "fullblack" | "fullwhite") || all.any(|n| n == name)
         };
         let counts = [false, true].map(|all| {
             let mut files: Vec<String> = desk.doc.map().map(str::to_owned).into_iter().collect();
@@ -299,23 +302,70 @@ impl Browser {
         let stays = ui.dialog(
             "replace",
             "Replace a texture everywhere",
-            [372.0, 292.0],
+            [372.0, 410.0],
             |ui, mut room| {
                 let ink = ui.look().ink;
-                let top = room.top(150.0);
+                let top = room.top(268.0);
                 let names = [("from", &mut swap.from, 0.0), ("to", &mut swap.to, 200.0)];
                 for (i, (key, name, x)) in names.into_iter().enumerate() {
                     let x = top.x + x;
                     ui.say([x, top.y], ["Replace", "with"][i], ink);
-                    picture(ui, desk, name, area(x, top.y + 20.0, 100.0, 100.0));
+                    let find = name.to_lowercase();
+                    let exact = known(desk, name) || used.contains_key(name);
+                    let filter = |n: &&String| exact || about::fits(n, &find);
+                    let choices = if i == 0 {
+                        sorted(used.keys().filter(filter).cloned().collect())
+                    } else {
+                        let all = desk.skins.own.iter().chain(&desk.skins.stock);
+                        let mut matches: Vec<_> = all.filter(filter).cloned().collect();
+                        matches.extend(
+                            ["fullblack", "fullwhite"]
+                                .into_iter()
+                                .map(str::to_owned)
+                                .filter(|n| exact || about::fits(n, &find)),
+                        );
+                        sorted(matches)
+                    };
+                    if exact {
+                        picture(ui, desk, name, area(x, top.y + 20.0, 100.0, 100.0));
+                    } else if !choices.is_empty() {
+                        ui.say([x, top.y + 60.0], "Choose a picture below", ui.look().dim);
+                    } else {
+                        ui.say([x, top.y + 60.0], "No matches", ui.look().dim);
+                    }
                     let style = Field {
                         live: true,
-                        hint: "Name of a texture",
+                        hint: "Name or description",
                         ..Field::default()
                     };
                     let box_ = area(x, top.y + 126.0, 150.0, 20.0);
                     if let Some(new) = ui.field(&format!("replace.{key}"), box_, name, &style) {
                         *name = new.trim().to_owned();
+                        ui.again();
+                    }
+                    let list = crate::ui::List {
+                        high: 36.0,
+                        count: choices.len(),
+                        chosen: choices.iter().position(|n| n == name),
+                        lined: false,
+                    };
+                    let place = area(x, top.y + 151.0, 150.0, 108.0);
+                    let pick = ui.list(
+                        &format!("replace.{key}.list"),
+                        place,
+                        &list,
+                        |ui, j, mut line, _| {
+                            let skin = &choices[j];
+                            picture(ui, desk, skin, line.left(36.0).shrink(2.0));
+                            ui.say_in(
+                                area(line.x + 3.0, line.y + 10.0, line.w - 4.0, 16.0),
+                                skin,
+                                ink,
+                            );
+                        },
+                    );
+                    if let Some(pick) = pick {
+                        name.clone_from(&choices[pick.row]);
                         ui.again();
                     }
                 }
@@ -344,6 +394,7 @@ impl Browser {
                 faces::replace(plan, &swap.from, &swap.to)
             });
             match made {
+                Ok(1) => desk.say(&format!("{words} once")),
                 Ok(count) => desk.say(&format!("{words}: {count} times")),
                 Err(why) => desk.say(&why),
             }
@@ -447,7 +498,7 @@ impl Part for Browser {
         }
         let words = "A name, or what it shows: rust, lamp, grate";
         if desk.browser.find.is_empty() {
-            ui.hint("browser.find", box_, words, "", Side::Below);
+            ui.hint("browser.find", box_, words, "", Side::Above);
         }
         let foot = room.bottom(24.0);
         let (names, used) = self.names(desk);

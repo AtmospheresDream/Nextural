@@ -154,7 +154,8 @@ pub fn create(folder: &Path, name: &str, start: &Start, author: &str) -> Result<
     let text = manifest::set(&text, "", "author", &letters::plain(author));
     let text = starts::section(&text, "first", "First map", start.sky);
     let plan = format!("maps/map_first/{PLAN}");
-    for (file, text) in [(plan.as_str(), start.plan), (MANIFEST, text.as_str())] {
+    let fresh = starts::fresh(start.plan, true)?;
+    for (file, text) in [(plan.as_str(), fresh.as_str()), (MANIFEST, text.as_str())] {
         settings::replace(&folder.join(file), text.as_bytes())
             .map_err(|why| format!("{file} cannot be written: {why}"))?;
     }

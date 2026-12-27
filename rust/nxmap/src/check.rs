@@ -3,7 +3,7 @@ use crate::map::{Fault, LIGHTMAPS, MOVER_DATA, MOVER_PATHS, Map, Vec3, Zone};
 use crate::place::Place;
 use crate::progress::{finishes, progress};
 use crate::vector::{add, sub};
-use crate::walk::{BODY, CROUCH, RADIUS, STAND, Walk};
+use crate::walk::{BODY, CROUCH, RADIUS, Rule, SPRINT, STAND, Walk};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -102,14 +102,14 @@ impl Report {
     }
 }
 
-fn first_few(mut problems: Vec<Problem>) -> Vec<Problem> {
+pub(crate) fn first_few(mut problems: Vec<Problem>) -> Vec<Problem> {
+    problems.sort_by_key(|p| p.weight);
     let mut told: BTreeMap<&str, usize> = BTreeMap::new();
     problems.retain(|p| {
         let count = told.entry(p.code).or_default();
         *count += 1;
         *count <= REPEATS
     });
-    problems.sort_by_key(|p| p.weight);
     problems
 }
 
@@ -118,16 +118,20 @@ pub fn check(map: &Map) -> Vec<Problem> {
 }
 
 pub fn check_all(map: &Map) -> Vec<Problem> {
+    check_with_senders(map, map)
+}
+
+pub(crate) fn check_with_senders(map: &Map, playing: &Map) -> Vec<Problem> {
     let mut report = Report::default();
     files(map, &mut report);
     limits(map, &mut report);
     surfaces(map, &mut report);
-    tags(map, &mut report);
+    tags(playing, &mut report);
     idle(map, &mut report);
     report.problems.extend(kinds(&map.zones));
     movers(map, &Field::new(map), &mut report);
     if !map.surfaces.is_empty() && !map.mesh.triangles.is_empty() {
-        play(map, &mut report);
+        play(playing, &mut report);
     }
     report.problems
 }
@@ -301,18 +305,25 @@ fn tags(map: &Map, report: &mut Report) {
     }
     let locked = |zone: &Zone| {
         let waits = zone.kind == "exitmap" || (zone.kind == "exitbutton" && zone.tag != 0);
-        waits && !sent.contains(&zone.tag)
+        waits && (zone.tag == 0 || !sent.contains(&zone.tag))
     };
     let shut = map.exits().all(locked);
     for zone in map.exits().filter(|z| locked(z)) {
         report.add(
             if shut { Weight::Error } else { Weight::Warning },
             "exit-locked",
-            format!(
-                "{} waits for tag {}, and nothing sends it",
-                label(zone),
-                zone.tag
-            ),
+            if zone.tag == 0 {
+                format!(
+                    "{} has no tag. Give it a non-zero tag that something sends",
+                    label(zone)
+                )
+            } else {
+                format!(
+                    "{} waits for tag {}, and nothing sends it",
+                    label(zone),
+                    zone.tag
+                )
+            },
             zone,
         );
     }
@@ -565,6 +576,7 @@ fn doorway(field: &Field, zone: &Zone, (min, max): (Vec3, Vec3), report: &mut Re
 
 fn play(map: &Map, report: &mut Report) {
     let mut walk = Walk::explored(map);
+    crate::jump::check(map, &walk, report);
     let mut starts = map.zones.iter().filter(|z| z.is("actor", "start"));
     let Some(start) = starts.next() else {
         report.error("no-start", "no actor of type start".to_owned(), None);
@@ -622,8 +634,24 @@ fn play(map: &Map, report: &mut Report) {
     things(map, &walk, true, report);
     let ends: Vec<String> = lost.iter().map(|e| way_ends(&walk, e)).collect();
     progress(map, &mut walk, node, report);
+    let several = map.exits().nth(1).is_some();
+    if several && !lost.is_empty() {
+        walk.explore(
+            map,
+            node,
+            &Rule {
+                leap: SPRINT,
+                ..Rule::default()
+            },
+        );
+    }
     for (exit, end) in lost.into_iter().zip(ends) {
-        if report.sprint {
+        let sprint = if several {
+            walk.cost_to(exit).is_finite()
+        } else {
+            report.sprint
+        };
+        if sprint {
             report.warning(
                 "exit-unreachable",
                 format!("the player gets to {} only with a sprint", label(exit)),

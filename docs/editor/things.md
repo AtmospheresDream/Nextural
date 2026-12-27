@@ -27,11 +27,17 @@ The page Selected shows what the chosen thing has. With several things chosen it
 
 The page Map has title, music and sky, the light that is everywhere, daylight and sun, and the usual textures.
 
+## Put things back on the floor
+
+Choose things or the rooms they stand in. Edit, Drop selected things (Ctrl+D) marks the floor below each one in green, even for a short drop. A switch, keypad or exit button goes against the wall behind it at its present height. Waiting enemies keep their calls. A jump node keeps its height above the new floor. Riders and flying enemies stay where they are.
+
+Apply moves them all in one undo step. Esc cancels. If nothing can move, the status bar says so.
+
 ## Connect
 
 Take the tool Connect (Shift+C). Click what sets something off, then what should happen. What you had selected before counts as the first click. A thing that you only just put down does not. Quarry finds the number for it, and a violet line with a word shows the connection. In the wrong order it turns the two round. Hold Shift to connect the same thing to several. If two things do not go together, the status bar says why.
 
-- What can set something off: switches, enemies when they die, trigger boxes, pick-ups, things that break, timers.
+- A switch or a trigger box can set something off. So can a pick-up, a death, a broken pane, a timer, a counter or a sliding door opening.
 - What can be set off: doors, the exit, lifts and other moving pieces, enemies that wait, sounds, lights and more.
 - A door that opens by itself becomes a gate that waits for its signal.
 - With several enemies chosen, all of them have to die first. The page of the door says "all are dead" or "each one dies", and a click changes it.
@@ -40,19 +46,48 @@ The sections "When it dies", "When it is used", "Set off by" and "Unlocked by" o
 
 One number serves for each connection. Where the game has only one number to give, Quarry adds a timer or a counter of its own, marks it with `"editor": {"link": ...}` in the plan, and does not show it. It goes away together with the connection.
 
+## Call an enemy
+
+Put down a red key and two brutes. Take Connect and click the key. Hold Shift while clicking the first brute, let go and click the second. The line below the views says “Two brutes appear here when the player takes the red key.” To call another enemy when both are dead, select both brutes first, take Connect and click the next enemy.
+
+Choose the enemy and look under Starts.
+
+- **Stands there** leaves it in the room from the start. Choosing this again removes the call.
+- **Asleep until called** shows two violet bars. It can see the player and wake early. Damage or a nearby alert can wake it too. This choice leaves it out on Not That Maxed.
+- **Not there until called** shows a violet diamond. Connect picks this unless the enemy already waits. The call makes it appear. Turn it towards the player if it should see him straight away.
+
+Select either end to see the line in all four views. Tick Connections to see them all. Under Set off by, click a caller to go there. Copy both ends together to give the copy its own number. Numbers of the map includes later enemies and says how many wait.
+
+If two hidden enemies wait for each other to die, open Problems. Click **Connect** on either enemy and click a caller the player can reach. This adds another way to start the fight. The old call stays. Connecting several enemies in the usual way still waits for the last death.
+
+Deleting the caller leaves its enemy waiting. Reconnect it or choose **Stands there**. To remove the wait as well as the link, disconnect the last caller.
+
+## Jump nodes
+
+Choose Map, Add jump nodes. Quarry looks along ledges and across gaps the test player can reach. It tries a landing on either side and checks the jump both ways. It leaves hand placements alone. It skips a jump if adding it would put more than 64 nodes within 2000 units of a new landing. Undo takes the whole addition back.
+
+A green point shaped like a roof marks each landing. Tick Triggers to see them. Move one like any other thing or select it and press Del. To add one by hand take Thing and search for `jump node`. Above floor starts at 96. For a lift pick Jump node on a lift.
+
+The jumper needs only a landing. Put one on the low floor too if it must come back. Leave 400 to 2000 units across and plenty of room overhead. Try a Jumpbrute with the player up on the ledge. It can choose another landing or stay where it is.
+
 ## Find
 
 Ctrl+F lists everything in the map. Type parts of a name, a kind or a room. The names that fit come first, then the kinds, then the rooms. Up and Down choose, Enter goes there. "Choose all" selects every hit, for example to change all of them at once. Map, Numbers of the map counts everything, and the enemies on each difficulty.
 
+For a number from a script, use Edit, Find a tag (Ctrl+Shift+F), or choose **Tag number** in Find. Type the whole number. Senders come first, then receivers. Next visits each in turn. Choose all takes the unlocked matches across the map. Find works without a selection and changes no connections.
+
 ## Problems
 
-F7 shows what is wrong. The map is checked after each change. Red ones keep the map from working, yellow ones are worth a look. All of them are listed at once. Only when a room itself cannot be built do the ones that depend on it come later.
+F7 shows what is wrong. The map is checked after each change. Red ones keep the map from working, yellow ones are worth a look. All of them are listed at once. If a room cannot be built, Quarry lists the doors that need it. Some checks, such as whether the player can reach the exit, have to wait until the room is fixed.
 
-- A click on a row chooses the thing it names, so Del deletes that one. Go there, or two clicks, shows the place too.
+- A click on a row chooses the thing it names, so Del deletes that one. If the problem has a place, Go there or a double click shows it in the views.
 - Repair stands only where there is one right answer: a signal nobody hears, a door that never opens because of its kind, a link to a piece that is gone. Undo takes it back.
 - A thing that hangs more than 145 units above the floor, higher than a jump, is told: the start, weapons, pick-ups, and enemies that walk. Repair puts it on the floor.
 - A door that needs a key but looks like any other door is told too. Repair gives it the look of its key.
 - Put one takes a missing start, exit or key into the hand.
-- Connect waits for a click on what should unlock the exit.
+- For an enemy that nobody calls, click Connect, then click the caller. If the only caller is behind a locked door, check what opens that door.
+- If a caller has lost its last listener, Repair clears the unused number. Undo restores it.
+- Move a hidden enemy clear of walls and the place where the player stands. A warning within 200 units means the player may see it appear. Try putting it round a corner.
+- Connect on a locked exit waits for a click on what should unlock it.
 - "Nothing opens it" and "Nothing sets it off" stand at a door, a sound, a counter or anything else that waits for a signal nobody sends, not even a script. A door that leads into a small empty room and nowhere else is left out: it is there for the look.
 - Mistakes in the scripts come last. Go there opens the line.
