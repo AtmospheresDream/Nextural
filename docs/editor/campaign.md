@@ -30,7 +30,7 @@ Below on the right are the scripts, texts, music, sounds and pictures of the mod
 
 If a file with that name is there already, Quarry asks: Replace, Keep both, which gives the new one a number, or Cancel. A replaced file changes on the disk when you save. The old one then goes to `copies`, and Undo brings it back.
 
-Numbers changes enemies, weapons and difficulties for the whole mod, the ones used in its maps first. A field shows the value of the game in grey. Type `45`, or `200%` for twice as much. An empty field goes back to the value of the game. The file is `gamedata/numbers.gd`, or the one that `mod.txt` names.
+Numbers changes the enemies, the player and the difficulties for the whole mod, the enemies used in its maps first. One column shows the value of the game, the next one yours. Click there and type `45`, or `200%` for twice as much. An empty field goes back to the value of the game. The file is `gamedata/numbers.gd`, or the one that `mod.txt` names. Weapons and pick-ups are not in the list. [Write them into the same file by hand](../sdk/gamedata.md).
 
 ## Play
 

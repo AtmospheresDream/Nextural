@@ -53,7 +53,7 @@ It completes names while you type, underlines mistakes, knows the things of the 
 
 ## A whole campaign
 
-Ctrl+M shows all maps of the mod in the order of play, with a line from each exit to the next start. Here you make new maps, change their order, and set music, sky, story texts, files and the numbers of enemies and weapons.
+Ctrl+M shows all maps of the mod in the order of play, with a line from each exit to the next start. Here you make new maps, change their order, and set music, sky, story texts, files and the numbers of the enemies, the player and the difficulties.
 
 ![The campaign page with the three levels of Ember Station](pictures/campaign.png)
 
