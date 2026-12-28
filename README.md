@@ -12,7 +12,7 @@ You need your own copy of Zortch. Nextural holds no files of the game, and your 
 
 ## Install
 
-**1.1 is a beta for now.** This page describes the beta, [1.1.0-beta.5](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.1.0-beta.5), with online play and Get mods. The last finished version is [1.0.2](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.0.2).
+**1.1 is a beta for now.** This page describes the beta, [1.1.0-beta.6](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.1.0-beta.6), with online play and Get mods. The last finished version is [1.0.2](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.0.2).
 
 Get the archive for your computer from the [releases page](https://github.com/AtmospheresDream/Nextural/releases) and unpack it into a folder of its own, not into the game's folder. Close the game first.
 
@@ -20,7 +20,7 @@ Get the archive for your computer from the [releases page](https://github.com/At
 
 You need Windows Vista with Service Pack 2, Windows 7 with Service Pack 1, or a newer Windows, 32-bit or 64-bit, on a processor with SSE2 (Pentium 4, Athlon 64 or newer). On the two old ones [a few things are different](#windows-vista-and-windows-7).
 
-1. Unpack all of `nextural-1.1.0-beta.5-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
+1. Unpack all of `nextural-1.1.0-beta.6-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
 2. Double-click `install.cmd`. It looks for the game in your Steam libraries, next to its own folder, on the desktop and in `C:\Games`. If it does not find it, drag `Zortch.exe` from the game's folder onto the file `install.cmd`. In Steam, a right-click on Zortch and **Manage → Browse local files** opens that folder.
 3. Start the game in Steam as usual. **MODS** is at the bottom right of the main menu.
 
@@ -48,7 +48,7 @@ So far Nextural has only been tried in Wine set to these two, not on a real comp
 
 ### Linux, with Steam and Proton
 
-Unpack `nextural-1.1.0-beta.5-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
+Unpack `nextural-1.1.0-beta.6-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
 
 ```bash
 tools/nx-install install
@@ -157,7 +157,7 @@ The game is then as before. These folders stay: `mods`, with your mods, `modsave
 ## What is known not to work
 
 - Nextural was tested mostly in Wine and in Foehn. It was tried on one real Windows computer so far, and not yet on a real Vista or Windows 7.
-- Playing together was mostly tested with two players and both games on one computer. Two people have played over the internet three times: a whole campaign with 1.0.1, about an hour with 1.1.0-beta.1, and one morning with 1.1.0-beta.3. This version has not been played over the internet yet. [What was repaired since](https://github.com/AtmospheresDream/Nextural/blob/main/docs/releases/1.1.0-beta.5.md) stands in the notes of the release.
+- Playing together was mostly tested with two players and both games on one computer. Two people have played over the internet three times: a whole campaign with 1.0.1, about an hour with 1.1.0-beta.1, and one morning with 1.1.0-beta.3. This version has not been played over the internet yet. [What was repaired since](https://github.com/AtmospheresDream/Nextural/blob/main/docs/releases/1.1.0-beta.6.md) stands in the notes of the release.
 - In co-op, trains and lifts that run by themselves still run separately. You cannot see another player's pistol shield or wall mine. Some objects still break separately, including jumping barrels and cracked walls. See [what the loader shares](docs/sdk/multiplayer.md#what-the-loader-already-shares).
 - A level can have at most 512 monsters when you play together.
 - At a screen shape of 4:3 the **MODS** button covers a part of the ammunition number in the pause menu.

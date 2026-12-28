@@ -150,7 +150,7 @@ A malformed packet is dropped. Each drop after step 5 counts against the peer as
 
 ### Handshake
 
-Beta.5 uses handshake 8. This build uses handshake 9. A host with either version refuses a guest with the other at HELLO, with reason `version`. If the two copies have the same version label, install the same build on both computers.
+1.1.0-beta.5 uses handshake 8. 1.1.0-beta.6 uses handshake 9. A host with either version refuses a guest with the other at HELLO, with reason `version`. If the two copies have the same version label, install the same build on both computers.
 
 Handshake 9 matches things by their row in the map file. It tells everybody what the host's gates, fields, counters and timers do, and hands the whole state to a player who comes later. Lifts still work as in beta.5.
 
