@@ -39,6 +39,8 @@ static struct {
     char last_message[256];
     int messages;
     int draws;
+    int steps, practice, rects, laps;
+    char hud[256];
     int spawns;
     int dispatch_spawn;
     int extended, joined, camera, awake, crowd;
@@ -336,13 +338,69 @@ static void g_ui_text(void *c, float x, float y, const char *s, size_t len, floa
     (void)c;
     (void)x;
     (void)y;
-    (void)s;
-    (void)len;
     (void)size;
     (void)color;
     (void)align;
     G.fake_now += G.draw_cost;
+    if (len < sizeof G.hud) {
+        memcpy(G.hud, s, len);
+        G.hud[len] = 0;
+    }
     G.draws++;
+}
+
+static void g_rect(void *c, float x, float y, float w, float h, uint32_t colour)
+{
+    (void)c;
+    CHECK(x > 0 && y > 0 && w > 0 && h > 0 && colour, "projected body");
+    ++G.rects;
+}
+
+static int g_steps(void *c)
+{
+    (void)c;
+    return G.steps;
+}
+
+static void g_mark(void *c, int reason)
+{
+    (void)c;
+    G.practice |= reason;
+}
+
+static int g_race(void *c, int mod, int limit, int best)
+{
+    (void)c;
+    CHECK(!mod && limit == NX_GHOST_STEPS, "race arguments");
+    return best ? 120 : 0;
+}
+
+static int g_pose(void *c, int mod, int step, float pos[3], float ori[3])
+{
+    (void)c;
+    CHECK(!mod, "own route");
+    if (!step)
+        step = G.steps;
+    if (step < 1 || step > 120)
+        return 0;
+    pos[0] = 1000.0f + (float)step;
+    pos[1] = 2048;
+    pos[2] = -800;
+    if (G.laps) {
+        float a = (float)(step % 60) * 6.2831853f / 60;
+        pos[0] = 1000 + 75 * cosf(a);
+        pos[2] += 75 * sinf(a);
+    }
+    ori[0] = 90;
+    ori[1] = ori[2] = 0;
+    return 1;
+}
+
+static const char *g_status(void *c, int mod)
+{
+    (void)c;
+    (void)mod;
+    return G.joined ? "off" : "recording";
 }
 
 static void g_ui_message(void *c, const char *s, size_t len)
@@ -573,6 +631,12 @@ static nx_luau *start(int nmods, const unsigned *mem_mb, int net)
         game.raycast = g_raycast;
         game.player_view = g_view;
         game.ui_project = g_project;
+        game.ui_rect = g_rect;
+        game.steps = g_steps;
+        game.mark_run = g_mark;
+        game.race = g_race;
+        game.ghost_pose = g_pose;
+        game.ghost_status = g_status;
         game.missing_events = 0;
     }
     cfg.game = &game;
@@ -2381,6 +2445,128 @@ static void test_queued_damage(void)
     }
 }
 
+static void test_run_events(void)
+{
+    reset();
+    G.in_map = G.joined = G.extended = 1;
+    add_file(0, "scripts/main.luau",
+             "on('shot', function(e, s)\n"
+             "  assert(e.id == 1 and s.weapon == 'gun_shotgun' and s.mode == 'alt' and s.count == 26)\n"
+             "  assert(not pcall(function() s.count = 1 end)) print('double') return false end)\n"
+             "on('reload', function(e, r)\n"
+             "  assert(e.id == 1 and r.weapon == 'gun_shotgun' and r.count == 2 and r.loaded == 7 and r.reserve == 4)\n"
+             "  assert(not pcall(function() r.loaded = 1 end)) print('transfer') end)\n"
+             "on('weapon_change', function(e, now, old)\n"
+             "  assert(e.id == 1 and now == 'gun_pistol' and old == 'gun_shotgun') print('switched') end)\n"
+             "on('run_finish', function(steps, r)\n"
+             "  assert(steps == 120 and game.steps() == steps and r.flag == 3 and r.map == 'yard')\n"
+             "  assert(r.practice and r.session and not r.gap and not r.clean and not r.loaded)\n"
+             "  assert(not pcall(function() r.clean = true end)) print('finish step') end)\n");
+    start(1, NULL, 0);
+    nx_luau_run_main(G.h);
+    new_ent("player");
+    nx_luau_event e = {.kind = NX_EV_SHOT, .ent = {1, G.ents[1].gen},
+                       .str = "gun_shotgun", .str2 = "alt", .num = 26};
+    CHECK(!nx_luau_dispatch(G.h, &e, NULL), "a shot cannot be cancelled");
+    e.kind = NX_EV_RELOAD;
+    e.num = 2;
+    e.loaded = 7;
+    e.reserve = 4;
+    nx_luau_dispatch(G.h, &e, NULL);
+    e.kind = NX_EV_WEAPON_CHANGE;
+    e.str2 = e.str;
+    e.str = "gun_pistol";
+    nx_luau_dispatch(G.h, &e, NULL);
+    CHECK(log_has(0, "double") && log_has(0, "transfer") && log_has(0, "switched"), "local weapon events");
+    G.steps = 120;
+    e = (nx_luau_event){.kind = NX_EV_RUN_FINISH, .str = "yard", .num = 120,
+                        .flag = NX_RUN_SESSION | NX_RUN_PRACTICE | 3};
+    nx_luau_dispatch(G.h, &e, NULL);
+    CHECK(log_has(0, "finish step"), "read-only result");
+    finish();
+}
+
+static void test_ghost(void)
+{
+    reset();
+    G.extended = G.alone = G.in_map = 1;
+    new_ent("player");
+    new_ent("beast_brute");
+    add_file(0, "scripts/main.luau",
+             "local g = require('zt/ghost')\n"
+             "assert(g.race(108000) == 0 and not g.pose())\n"
+             "for _,v in {0, -1, 2.5, 108001, math.huge} do\n"
+             "  assert(not pcall(g.race, v) and not pcall(g.pose, v)) end\n"
+             "assert(not pcall(g.race, 1, 'bad'))\n"
+             "local p,o = g.pose(120) assert(p.X == 1120 and o.X == 90 and not g.pose(121))\n"
+             "game.practice() print('ghost calls')\n"
+             "on('map_start', function() assert(world.find('beast_brute')[1]:set_pos(vector.zero)) end)\n"
+             "on('tick', function() assert(player.get():set_pos(vector.create(0,0,-640))) end)\n");
+    start(1, NULL, 0);
+    nx_luau_run_main(G.h);
+    CHECK(log_has(0, "ghost calls") && G.practice == NX_RUN_PRACTICE, "route API and bounds");
+    ev_simple(NX_EV_MAP_START);
+    CHECK(G.practice == (NX_RUN_PRACTICE | NX_RUN_RULES), "moving a monster keeps the route");
+    nx_luau_tick_begin(G.h, 1.0 / 60);
+    nx_luau_tick_end(G.h);
+    CHECK(G.practice & NX_RUN_MOVED, "moving the player interrupts the route");
+    finish();
+
+    FILE *f = fopen("examples/ghost_race/scripts/main.luau", "rb");
+#ifdef _WIN32
+    if (!f)
+        return;
+#endif
+    CHECK(f, "open Ghost Race");
+    if (!f)
+        return;
+    char script[8192];
+    size_t n = fread(script, 1, sizeof script - 1, f);
+    fclose(f);
+    script[n] = 0;
+    reset();
+    G.extended = G.in_map = G.alone = G.use_fake_clock = 1;
+    new_ent("player");
+    add_file(0, "scripts/main.luau", script);
+    start(1, NULL, 0);
+    nx_luau_run_main(G.h);
+    for (int route = 0; route < 3; ++route) {
+        int miss = route == 1;
+        G.laps = route == 2;
+        ev_simple(NX_EV_MAP_START);
+        for (int i = 1; i <= 90; ++i) {
+            float ori[3];
+            G.steps = i + (G.laps ? 0 : 6);
+            g_pose(NULL, 0, i, G.ents[1].pos, ori);
+            if (miss && i == 30)
+                G.ents[1].pos[2] += 150;
+            nx_luau_tick_begin(G.h, 1.0 / 60);
+            nx_luau_tick_end(G.h);
+            if (i % 30)
+                continue;
+            ev_simple(NX_EV_UI_DRAW);
+            CHECK(strstr(G.hud, "Best 2.00"), "best time");
+            if (miss && i == 30)
+                CHECK(!strstr(G.hud, "25%"), "missed split");
+            else {
+                char split[32];
+                snprintf(split, sizeof split, "%d%%  %s", i / 30 * 25, G.laps ? "+0.00" : "+0.10");
+                CHECK(strstr(G.hud, split), "split time");
+            }
+        }
+    }
+    CHECK(G.draws == 9 && G.rects == 81, "projected ghosts");
+    nx_luau_event toggle = {.kind = NX_EV_INPUT, .str = "nightvision", .flag = 1};
+    nx_luau_dispatch(G.h, &toggle, NULL);
+    ev_simple(NX_EV_UI_DRAW);
+    CHECK(G.draws == 9 && G.rects == 81, "key hides the ghost");
+    nx_luau_dispatch(G.h, &toggle, NULL);
+    G.joined = 1;
+    ev_simple(NX_EV_UI_DRAW);
+    CHECK(G.draws == 9 && G.rects == 81 && running(0), "no ghost in a session");
+    finish();
+}
+
 static void test_dispatch(void)
 {
     nx_luau_event ev;
@@ -3049,6 +3235,8 @@ int main(void)
     test_order_ray_limits();
     test_damage_orders();
     test_queued_damage();
+    test_run_events();
+    test_ghost();
     test_dispatch();
     test_limits();
     test_store();

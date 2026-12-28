@@ -7,7 +7,7 @@ Mods are written in [Luau](https://luau.org). Each mod with a `script` key gets 
 - At start-up, after hooks are installed, the loader runs each mod's main chunk (the `script` file) in load order.
 - The main chunk registers handlers with `on`, defines net messages with `net.define`, and sets up its own state. World calls and `player.give` need a map. Drawing needs `ui_draw`. Calling too early raises "not in a map" or "not in ui_draw".
 - `require(name)`:
-  - `require("zt/<module>")` returns a built-in module: `zt/world`, `zt/player`, `zt/game`, `zt/ui`, `zt/store`, `zt/assets`, `zt/log`, `zt/net`, `zt/sync`. Each built-in except `zt/sync` is also a global with the same name.
+  - `require("zt/<module>")` returns a built-in module: `zt/world`, `zt/player`, `zt/game`, `zt/ghost`, `zt/ui`, `zt/store`, `zt/assets`, `zt/log`, `zt/net`, `zt/sync`. Each built-in except `zt/sync` is also a global with the same name.
   - Other modules take a path of 1 to 200 bytes under the mod's own `scripts/` folder, without the `.luau` extension. `require("util/maths")` loads `scripts/util/maths.luau`. The path must pass the [VFS path rules](vfs.md#path-rules). The loader caches each module after one run per state. A cycle raises an error.
 - `print(...)` writes to the mod's log at info level.
 
@@ -21,10 +21,14 @@ on(event: string, handler: (...any) -> ...any) -> ()
 |-|-|-|-|
 | `map_start` | `map: string, from_save: boolean` | no | The map and its initial entities are ready. On a slot load `from_save` is true, the stores are restored and `load(slot)` follows. A new map or a restart gives false. |
 | `map_end` | `map: string, reason: string` | no | Before the game leaves a map. `reason` is `exit`, `death`, `load`, `quit` or `other`. |
+| `run_finish` | `steps: number, info: RunInfo` | no | Once at the first accepted result for flag 1, 3 or 5. |
 | `tick` | `dt: number` | no | Once per game simulation step while a map runs. `dt` is in seconds. |
 | `spawn` | `ent: Entity` | no | After an entity is created during a map (including by `world.spawn`). Not fired for the initial map population. Use `map_start` and `world.find`. |
 | `damage` | `ent: Entity, info: DamageInfo` | yes | Before a hit on a monster, the player or a breakable object such as a barrel, crate or pane of glass. A closed door (`xDoorClose`) that is shot gives it too, so check `ent.kind` if you count hits. Return a number to change the amount, `false` to cancel, nothing to leave it. |
-| `death` | `ent: Entity, killer: Entity?` | no | Once per life for each monster and the player, just after `tick` at the start of the next step or before `map_end`. No event for breakable objects. |
+| `death` | `ent: Entity, killer: Entity?` | no | Once per life for each monster and the player. Just after the next `tick`, or before `run_finish` or `map_end` if either comes first. No event for breakable objects. |
+| `shot` | `player: Entity, info: ShotInfo` | no | Once for a local weapon action that launched at least one thing. |
+| `reload` | `player: Entity, info: ReloadInfo` | no | Once per transfer from the reserve. |
+| `weapon_change` | `player: Entity, weapon: string, previous: string` | no | On changing what the local player holds. |
 | `pickup` | `player: Entity, item: Entity` | yes | Before a pickup applies. Return `false` to cancel in solo play or as host. |
 | `pickup_taken` | `player: Entity, kind: string, pos: vector` | no | Once when the game gives the local player an item and marks it used. The name and position are copied before the game takes it away. |
 | `zone_enter` | `zone: Entity, ent: Entity` | no | When an entity enters a trigger zone. |
@@ -34,6 +38,8 @@ on(event: string, handler: (...any) -> ...any) -> ()
 | `save` | `slot: number` | no | After a slot save and its sidecars are written. |
 | `load` | `slot: number` | no | After a slot load has succeeded, after `map_start` of that map. |
 | `net_session_start`, `net_session_end`, `net_join`, `net_leave` | see [network events](net.md) | no | Session changes. |
+
+`ShotInfo`, `ReloadInfo` and `RunInfo` are read-only. See [shots and race times](../sdk/runs.md) for the fields, guest rules and reasons a run can lose its clean time.
 
 `DamageInfo` is read-only. `info.amount` starts as the raw hit before armour, difficulty and the target's own rules. `info.source` is the attacker or `nil` if unknown. `info.kind` is `shot`, `head`, `kick`, `blast`, `lightning`, `fire`, `laser`, `melee`, `falling`, `crush`, `drowning`, `zone`, `script` or `other`. The extra damage from a head shot arrives as a separate `head` hit just before `shot`. A thing falling or rolling onto someone gives `falling`. The game can name the player as its source although he never touched it, as it does right at the start of `e1m1`. Deadly zones and floors give `zone`. A hit from `ent:hurt` gives `script`.
 
@@ -120,7 +126,19 @@ A ray skips up to eight things it starts inside. It can hit hidden things. It te
 |-|-|-|
 | `game.skill()` | `(string, number)` | Skill name in lower case and its id. |
 | `game.time()` | `number` | Seconds since the current map started. |
+| `game.steps()` | `number?` | Whole steps since the map started or the save loaded. Stops at the accepted exit. |
+| `game.practice()` | | Marks this run and following maps as practice. A new game clears the mark. Loading a slot restores its mark. |
 | `game.build()` | `number` | The running game build. |
+
+## Ghost
+
+[Ghost Race](../sdk/runs.md) shows how to keep a private track and project it on the HUD. A ghost has no entity. Each call acts on the calling mod's own route.
+
+| Function | Returns | Notes |
+|-|-|-|
+| `ghost.race(limit: number, mode: string?)` | `number?` | Once in `map_start`, alone. Marks practice. Give 1 to 108000 whole steps and either `"last"` (default) or `"best"`. Returns the previous length, 0 if new or `nil` on failure. |
+| `ghost.pose(step: number?)` | `(vector?, vector?)` | Position and orientation at the given step of the old track, or at `game.steps()` if omitted. Starts at 1. No sample gives `nil`. |
+| `ghost.status()` | `string?` | `off`, `recording`, `full`, `invalid`, `saved`, `kept` or `error`. Returns `nil` when unavailable. |
 
 ## UI
 
@@ -197,6 +215,13 @@ export type Entity = {
 export type DamageKind = "shot" | "head" | "kick" | "blast" | "lightning" | "fire" | "laser"
   | "melee" | "falling" | "crush" | "drowning" | "zone" | "script" | "other"
 export type DamageInfo = { read amount: number, read source: Entity?, read kind: DamageKind }
+export type ShotInfo = { read weapon: string, read mode: "primary" | "alt", read count: number }
+export type ReloadInfo = { read weapon: string, read count: number, read loaded: number, read reserve: number }
+export type RunInfo = {
+  read map: string, read flag: number, read clean: boolean, read loaded: boolean,
+  read console: boolean, read practice: boolean, read rules: boolean, read jumped: boolean,
+  read session: boolean, read gap: boolean,
+}
 export type InputAction = "forward" | "back" | "left" | "right" | "jump" | "run" | "crouch" | "use"
   | "reload" | "kick" | "heal" | "fire" | "altfire" | "nightvision" | "flashlight"
 
@@ -226,7 +251,15 @@ declare player: {
 declare game: {
   skill: () -> (string, number),
   time: () -> number,
+  steps: () -> number?,
+  practice: () -> (),
   build: () -> number,
+}
+
+declare ghost: {
+  race: (limit: number, mode: ("last" | "best")?) -> number?,
+  pose: (step: number?) -> (vector?, vector?),
+  status: () -> string?,
 }
 
 declare ui: {

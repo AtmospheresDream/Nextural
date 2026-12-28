@@ -30,6 +30,8 @@ For a script, another player is an entity like this player: its `kind` is `playe
 
 `ent.peer` gives the player's number in `net.peers()`. The local player has `net.self()`. For other entities, stale handles or a game without a session it is nil. On the host, use `info.source and info.source.peer` in `damage` to see who landed a hit and `killer and killer.peer` in `death` to count kills.
 
+[Weapon events](runs.md) report only the local player. A guest can count a shot even when it misses. The host gets no shot event for it, even if it hits. No ghost runs in a session.
+
 The host decides what happens to monsters. The host's `damage` handlers also run for hits by guests and hits on their bodies, and can change or cancel them. A guest's hit has kind `other`, with the guest's body as `info.source`. Several pellets can arrive as one amount.
 
 A guest's `damage` handlers see only hits by or on the local player. Their replies count for hits on the local player and have no effect on anything else. A guest gets `death` for their own player and for monsters whose deaths the host reports. For a monster the guest sees a killer only for their own kills. On a bad line even that one can be missing. A few animals, such as fish, just vanish on a guest. Nobody gets `death` for another player: check `alive` in `tick`. Shots between players do nothing and give no `damage`. The body of a player who joins gives no `spawn`.

@@ -144,6 +144,8 @@ tests/coop/run -n share-check-reset -j 1 -l 8 -d 12 -e 30 -b 20:400 share-bad
 
 With `-l` the host fires at the glass before the guest joins. The guest skips that shot so a missed restore stays visible. The comparison checks for a clear exit within a second of joining and again after the guest dies. The glass must stay gone until the host restarts. Both games must then have a whole pane and a locked exit. The last run also cuts the line for 400 ms.
 
+The mod's script listens for `damage` and `death`, because the loader then also watches every hit, and both have to work on the same objects.
+
 Read `run/rigs/c-NAME/out/share-CONDITION/share.txt`. A negative difference means the guest saw the break first. The first run checks that the glass and generator breaks agree within 500 ms on `near` and a second on `bad`. A missed target or a repeated switch send fails the run. Each pair of loads must finish with matching fields and doors. `make test-coop-tools` checks the comparison on short, made-up records.
 
 In `host-share.txt` and `join-share.txt`, an `S` line gives milliseconds on the same clock, local load number, counts of intact panes, crates, barrels and generators, then the dropped item or `-`. Each object after that gives its kind, XYZ, health, tag, field off, direction and path frame. The comparison pairs XYZ samples in the same 50 ms interval by class and X position. Use `host-movers.txt` and `join-movers.txt` for player health and the exit.

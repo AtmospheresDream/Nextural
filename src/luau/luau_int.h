@@ -21,11 +21,13 @@ enum { NX_UNKNOWN_NAMES = 16, NX_MEM_SHARED = 2, NX_BULK_ALLOC = 4096, NX_COMPAR
 
 #define NX_OWN_BUDGET                                                                          \
     (1u << NX_EV_MAP_START | 1u << NX_EV_MAP_END | 1u << NX_EV_UI_DRAW | 1u << NX_EV_SAVE |    \
-     1u << NX_EV_LOAD | 1u << NX_EV_NET_SESSION_START | 1u << NX_EV_NET_SESSION_END)
+     1u << NX_EV_LOAD | 1u << NX_EV_NET_SESSION_START | 1u << NX_EV_NET_SESSION_END |           \
+     1u << NX_EV_RUN_FINISH)
 
 #define NX_SHARED_WORLD                                                                        \
     (1u << NX_EV_SPAWN | 1u << NX_EV_DAMAGE | 1u << NX_EV_DEATH | 1u << NX_EV_PICKUP |         \
-     1u << NX_EV_PICKUP_TAKEN | 1u << NX_EV_ZONE_ENTER | 1u << NX_EV_SECRET_FOUND)
+     1u << NX_EV_PICKUP_TAKEN | 1u << NX_EV_ZONE_ENTER | 1u << NX_EV_SECRET_FOUND |             \
+     1u << NX_EV_SHOT | 1u << NX_EV_RELOAD | 1u << NX_EV_WEAPON_CHANGE | 1u << NX_EV_RUN_FINISH)
 
 enum {
     NX_WARN_API = 1u,

@@ -8,6 +8,7 @@ enum { NUMBERS = 1024, LAGS = 61, LAG_STEP = 10000 };
 #define PI 3.14159265358979
 #define SAME_MOVE_US 50000
 #define TOGETHER_US 1000000
+#define BEFORE_US 2000000
 #define BUSY_US 1000000
 #define YOUNG_US 1500000
 #define JUMP 32.0
@@ -373,22 +374,30 @@ static void count_deaths(const game *truth, const game *shown, deaths *d)
     for (int number = 0; number < NUMBERS; ++number) {
         history t, s;
         int used[64] = {0};
+        uint64_t open = from_us;
+        from_us = open > BEFORE_US ? open - BEFORE_US : 0;
         follow(truth, number, &t);
+        from_us = open;
         follow(shown, number, &s);
         for (int i = 0; i < t.n; ++i) {
             if (t.up[i])
                 continue;
-            ++d->died;
+            int counts = t.us[i] >= open;
+            d->died += (size_t)counts;
             uint64_t until = i + 1 < t.n ? t.us[i + 1] : UINT64_MAX;
+            if (!counts && until > open + BEFORE_US)
+                until = open + BEFORE_US;
             int found = -1;
             for (int k = 0; k < s.n && found < 0; ++k)
                 if (!s.up[k] && !used[k] && s.us[k] + 4 * TOGETHER_US > t.us[i] && s.us[k] < until)
                     found = k;
             if (found >= 0) {
                 used[found] = 1;
+                if (!counts)
+                    continue;
                 ++d->both;
                 add(&d->delay, ((double)s.us[found] - (double)t.us[i]) / 1000);
-            } else if (t.us[i] + 2 * TOGETHER_US < to_us)
+            } else if (counts && t.us[i] + 2 * TOGETHER_US < to_us)
                 ++d->only_truth;
         }
         for (int k = 0; k < s.n; ++k) {

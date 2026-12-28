@@ -247,8 +247,11 @@ pub fn first_fight(map: &Map, walk: &mut Walk, start: usize) -> f32 {
 
 pub fn finishes(map: &Map) -> bool {
     let mut walk = Walk::placed(map);
-    walk.start
-        .is_some_and(|start| State::explore(map, &mut walk, start, LEAP, &BTreeSet::new()).done)
+    walk.start.is_some_and(|start| {
+        difficulties(map)
+            .into_iter()
+            .any(|mask| State::on(map, &mut walk, start, LEAP, &BTreeSet::new(), mask).done)
+    })
 }
 
 pub fn progress(map: &Map, walk: &mut Walk, start: usize, report: &mut Report) {

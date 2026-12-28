@@ -31,13 +31,158 @@ static const nx_game_order *doing;
 static uint32_t requested;
 
 typedef struct {
+    nx_luau_event event;
+    unsigned after;
+} weapon_record;
+
+typedef struct {
     death deaths[256];
+    weapon_record weapons[32];
     nx_game_order orders[512];
-    unsigned ndeaths, norders;
-    int overflow;
+    unsigned ndeaths, norders, nweapons;
+    int overflow, weapon_overflow;
 } event_batch;
 
 static event_batch batches[2], *pending = batches;
+
+static nx_fn orig_dispatch, orig_transfer;
+static unsigned weapon_wanted;
+
+static const char *weapon_name(int hand)
+{
+    static const char *const names[] = {
+        "none", "gun_tool", "gun_pistol", "gun_shotgun", "gun_subgun", "gun_remote", "gun_launcher",
+        "gun_flame", "ammo_tripmine", "gun_bloop", "item_healthkit", NULL, "rocket", NULL, NULL, NULL,
+        "gun_railgun"};
+    return hand > 0 && (size_t)hand < sizeof names / sizeof *names && names[hand] ? names[hand] : "none";
+}
+
+static unsigned missing_weapons(void)
+{
+    unsigned missing = 0;
+    if (!entry[PLAYER] || !entry[HAND] || !entry[DEMO] || !trackable())
+        return (1u << NX_EV_SHOT) | (1u << NX_EV_RELOAD) | (1u << NX_EV_WEAPON_CHANGE);
+    if (!nx_hook_ok("weapon.dispatch"))
+        missing |= (1u << NX_EV_SHOT) | (1u << NX_EV_WEAPON_CHANGE);
+    if (!entry[SPAWNED] || !row[OWNER] || !entry[BARREL] || !entry[ALT_FIRE] || !addresses->nsites)
+        missing |= 1u << NX_EV_SHOT;
+    if (!nx_hook_ok("weapon.transfer") || !entry[AMMO] || !entry[SHELLS] || !entry[PISTOL_CLIP] ||
+        !entry[SMG_CLIP] || !entry[LAUNCHER_CLIP] || !entry[FLAME_CLIP])
+        missing |= 1u << NX_EV_RELOAD;
+    return missing;
+}
+
+static int local_hand(nx_game_ent *me, int32_t *hand)
+{
+    uint8_t demo;
+    return handles_ready() && data(DEMO, &demo, 1) && !demo && data(HAND, hand, 4) && player_get(NULL, me);
+}
+
+static nx_luau_event *weapon_event(nx_luau_event_kind kind, nx_game_ent me, int hand)
+{
+    if (pending->nweapons == sizeof pending->weapons / sizeof *pending->weapons) {
+        if (!pending->weapon_overflow)
+            nx_log("engine: weapon event queue full, dropping the rest");
+        pending->weapon_overflow = 1;
+        return NULL;
+    }
+    weapon_record *r = &pending->weapons[pending->nweapons++];
+    r->after = pending->ndeaths;
+    r->event = (nx_luau_event){.kind = kind, .ent = me, .str = weapon_name(hand)};
+    return &r->event;
+}
+
+typedef struct {
+    nx_game_ent me;
+    int32_t hand;
+    nx_luau_event *shot;
+} firing;
+
+static firing *dispatching;
+static nx_game_ent holder;
+static int32_t held;
+
+static void observe_hand(nx_game_ent me, int32_t hand)
+{
+    if (!(weapon_wanted & (1u << NX_EV_WEAPON_CHANGE)))
+        return;
+    if (holder.index == me.index && holder.gen == me.gen && strcmp(weapon_name(held), weapon_name(hand))) {
+        nx_luau_event *e = weapon_event(NX_EV_WEAPON_CHANGE, me, hand);
+        if (e)
+            e->str2 = weapon_name(held);
+    }
+    holder = me;
+    held = hand;
+}
+
+static int launched_here(uint32_t ptr, uint32_t caller)
+{
+    uint32_t owner, displacement;
+    uint8_t op;
+    const nx_addr_site *site = nx_addr_site_at(addresses, caller);
+    if (!site || strncmp(site->kind, "launch", 6) || caller < 5 ||
+        !read_at(caller - 5, 0, &op, 1) || op != 0xe8 ||
+        !read_at(caller - 4, 0, &displacement, 4) || caller + displacement != entry[SPAWNED]->addr ||
+        !read_at(ptr, row[OWNER], &owner, 4) || owner != dispatching->me.index)
+        return 0;
+    if (!strcmp(site->kind, "launch_shell")) {
+        int32_t barrel;
+        return data(BARREL, &barrel, 4) ? 1 + (barrel == 4) : 0;
+    }
+    if (!strcmp(site->kind, "launch_trigger")) {
+        uint8_t alt;
+        return data(ALT_FIRE, &alt, 1) ? 1 + (alt != 0) : 0;
+    }
+    return 1 + !strcmp(site->kind, "launch_alt");
+}
+
+static void dispatch_weapon(void)
+{
+    firing call = {0};
+    if (!(weapon_wanted & ((1u << NX_EV_SHOT) | (1u << NX_EV_WEAPON_CHANGE))) ||
+        !local_hand(&call.me, &call.hand)) {
+        orig_dispatch();
+        return;
+    }
+    observe_hand(call.me, call.hand);
+    firing *outer = dispatching;
+    dispatching = weapon_wanted & (1u << NX_EV_SHOT) ? &call : NULL;
+    orig_dispatch();
+    dispatching = outer;
+    int32_t hand;
+    if ((weapon_wanted & (1u << NX_EV_WEAPON_CHANGE)) && data(HAND, &hand, 4) && hand != call.hand)
+        observe_hand(call.me, hand);
+}
+
+#ifdef _WIN32
+#define WEAPON_CALL __stdcall
+#else
+#define WEAPON_CALL
+#endif
+typedef void (WEAPON_CALL *transfer_fn)(uint32_t);
+
+static void WEAPON_CALL transfer(uint32_t ptr)
+{
+    static const enum entry clips[] = {0, 0, PISTOL_CLIP, SHELLS, SMG_CLIP, 0, LAUNCHER_CLIP, FLAME_CLIP};
+    nx_game_ent me;
+    int32_t hand, before, reserve, loaded, left;
+    if (!(weapon_wanted & (1u << NX_EV_RELOAD)) || !local_hand(&me, &hand) ||
+        hand < 2 || hand > 7 || !clips[hand] || by_id(me.index) != ptr ||
+        !data(clips[hand], &before, 4) || !read_at(entry[AMMO]->addr, 4u * (unsigned)hand, &reserve, 4)) {
+        ((transfer_fn)orig_transfer)(ptr);
+        return;
+    }
+    ((transfer_fn)orig_transfer)(ptr);
+    if (data(clips[hand], &loaded, 4) && read_at(entry[AMMO]->addr, 4u * (unsigned)hand, &left, 4) &&
+        loaded > before && left >= 0 && (int64_t)loaded - before == (int64_t)reserve - left) {
+        nx_luau_event *e = weapon_event(NX_EV_RELOAD, me, hand);
+        if (e) {
+            e->num = reserve - left;
+            e->loaded = loaded;
+            e->reserve = left;
+        }
+    }
+}
 
 static hit_slots *slots_for(uint32_t table)
 {
@@ -50,6 +195,17 @@ static hit_slots *slots_for(uint32_t table)
             return &armed[i];
     return NULL;
 }
+
+#ifdef NX_MAP_PLACEMENTS
+static int hurt_behind(uint32_t table, uint32_t expected, uint32_t fn)
+{
+    hit_slots *s = slots_for(table);
+    if (!s || !s->locator || (s->hurt != fn && s->hurt != expected))
+        return 0;
+    s->hurt = fn;
+    return 1;
+}
+#endif
 
 static uint32_t original_hurt(uint32_t table)
 {
@@ -459,21 +615,30 @@ static void perform(const nx_game_order *o)
     }
 }
 
-void nx_engine_tell(int last)
+static void deliver_batch(int last, int finish)
 {
     if (!active_map(NULL) || delivering)
         return;
     delivering = 1;
     ending = last;
-    if (last)
+    if (last || finish)
         look_all();
     event_batch *now = pending;
     pending = now == batches ? batches + 1 : batches;
-    for (unsigned i = 0; i < now->ndeaths; ++i) {
+    if (finish && now->norders) {
+        memcpy(pending->orders, now->orders, now->norders * sizeof *now->orders);
+        pending->norders = now->norders;
+        now->norders = 0;
+    }
+    for (unsigned i = 0, w = 0; i <= now->ndeaths; ++i) {
+        while (w < now->nweapons && now->weapons[w].after == i)
+            emit(&now->weapons[w++].event, NULL, last || finish);
+        if (i == now->ndeaths)
+            break;
         telling = &now->deaths[i];
         nx_luau_event ev = {.kind = NX_EV_DEATH, .ent = telling->victim.handle,
                             .ent2 = telling->killer.handle, .by = telling->by, .depth = telling->depth};
-        emit(&ev, NULL, last != 0);
+        emit(&ev, NULL, last);
         telling = NULL;
     }
     if (last)
@@ -486,13 +651,26 @@ void nx_engine_tell(int last)
             doing = NULL;
         }
     now->ndeaths = now->norders = now->overflow = 0;
+    now->nweapons = now->weapon_overflow = 0;
     delivering = 0;
+}
+
+void nx_engine_tell(int last) { deliver_batch(last, 0); }
+
+static void flush_events(void *ctx)
+{
+    (void)ctx;
+    deliver_batch(0, 1);
 }
 
 static void reset_hits(void)
 {
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < 2; ++i) {
         batches[i].ndeaths = batches[i].norders = batches[i].overflow = 0;
+        batches[i].nweapons = batches[i].weapon_overflow = 0;
+    }
+    dispatching = NULL;
+    holder = (nx_game_ent){0};
     for (running_hit *h = running; h; h = h->prev)
         h->ptr = 0;
     running = NULL;
@@ -607,6 +785,7 @@ void nx_gamedata_spawned(uint32_t ptr, uint32_t caller, uint32_t placement)
     uint16_t shot = coop_prop_launch();
     uint16_t former = shot ? coop_prop_source(shot) : 0;
 #endif
+    int mode = dispatching && fresh && !no && publish ? launched_here(ptr, caller) : 0;
     ((spawn_fn)orig_spawn)(ptr);
 #ifdef NX_MAP_PLACEMENTS
     if (shot)
@@ -633,6 +812,14 @@ void nx_gamedata_spawned(uint32_t ptr, uint32_t caller, uint32_t placement)
         memcpy(direct->start, e->start, sizeof e->start);
     }
 #endif
+    if (mode && dispatching) {
+        if (!dispatching->shot)
+            dispatching->shot = weapon_event(NX_EV_SHOT, dispatching->me, dispatching->hand);
+        if (dispatching->shot) {
+            dispatching->shot->str2 = mode == 2 ? "alt" : "primary";
+            ++dispatching->shot->num;
+        }
+    }
     if (request) {
         remember_kind(e, request->kind);
         request->handle = e->handle;
@@ -850,6 +1037,8 @@ const nx_hook_bind nx_engine_binds[] = {
     {"map.place", NX_CONV_CDECL, NULL, (nx_fn)prop_place, &original_place},
     {"map.drop", NX_CONV_CDECL, NULL, (nx_fn)prop_loot, &original_drop},
 #endif
+    {"weapon.dispatch", NX_CONV_STDCALL, NULL, dispatch_weapon, &orig_dispatch},
+    {"weapon.transfer", NX_CONV_STDCALL, NULL, (nx_fn)transfer, &orig_transfer},
     {"ent.spawned", NX_CONV_CDECL, NULL, (nx_fn)spawned, &orig_spawn},
     {"ent.freed", NX_CONV_NOTIFY, NULL, (nx_fn)freed, &orig_free},
     {"item.pickup", NX_CONV_CUSTOM, "eax=item", (nx_fn)pickup, &orig_pickup},

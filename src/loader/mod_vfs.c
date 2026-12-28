@@ -340,6 +340,7 @@ static uint32_t open_read(uint32_t *size, void *str)
             nx_gstr_free(str);
             *size = (uint32_t)len;
             nx_rows_asset(r.path, game, len);
+            nx_run_bytes(r.path, game, len);
             if (slot == ASSET_EPISODES)
                 nx_campaign_script_opened();
             finish_request(&r, "fs.open_read", r.result[0] ? NULL : "game archive");
@@ -347,8 +348,10 @@ static uint32_t open_read(uint32_t *size, void *str)
         }
     }
     uint32_t game = nx_str28_call(original_open, size, str);
-    if (game && size)
+    if (game && size) {
         nx_rows_asset(r.path, (void *)(uintptr_t)game, *size);
+        nx_run_bytes(r.path, (const void *)(uintptr_t)game, *size);
+    }
     finish_request(&r, "fs.open_read", game ? "game archive" : "missing");
     return game;
 }
@@ -357,8 +360,6 @@ static __thread int *loose_probe;
 
 static unsigned char game_exists(game_string path, int *loose)
 {
-    if (!nx.trace_vfs)
-        return ((unsigned char (*)(game_string))original_exists)(path);
     int *previous = loose_probe;
     loose_probe = loose;
     unsigned char present = ((unsigned char (*)(game_string))original_exists)(path);
@@ -368,13 +369,15 @@ static unsigned char game_exists(game_string path, int *loose)
 
 void nx_trace_loose_open(const char *path, const char *mode, int present)
 {
-    if (!nx.trace_vfs || !path || !mode || mode[0] != 'r')
+    if (!path || !mode || mode[0] != 'r')
         return;
     if (loose_probe) {
         *loose_probe |= present;
         return;
     }
-    if (nx_vfs_trace_first(path, strlen(path), 4))
+    if (present)
+        nx_run_bytes(path, NULL, 0);
+    if (nx.trace_vfs && nx_vfs_trace_first(path, strlen(path), 4))
         nx_log("trace_vfs save.path %s path=%s", present ? "loose file" : "missing", path);
 }
 

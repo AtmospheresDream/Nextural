@@ -79,6 +79,27 @@ static HANDLE regular(guarded_path *p, DWORD access, DWORD creation, DWORD shari
     return h;
 }
 
+void *nx_file_lock(const char *path)
+{
+    guarded_path p;
+    if (!parents(&p, path, 1))
+        return NULL;
+    HANDLE h;
+    for (int tries = 0; ; ++tries) {
+        h = regular(&p, GENERIC_WRITE, OPEN_ALWAYS, 0);
+        if (h != INVALID_HANDLE_VALUE || tries == 50)
+            break;
+        DWORD error = GetLastError();
+        if (error != ERROR_SHARING_VIOLATION && error != ERROR_FILE_EXISTS)
+            break;
+        Sleep(5);
+    }
+    release(&p);
+    return h == INVALID_HANDLE_VALUE ? NULL : h;
+}
+
+void nx_file_unlock(void *lock) { CloseHandle(lock); }
+
 static void own_copy(guarded_path *p)
 {
     BY_HANDLE_FILE_INFORMATION i;

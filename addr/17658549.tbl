@@ -258,6 +258,23 @@ site = crush 0x512039 0x51205b 0x5132d4 0x5132f6 0x51a98c 0x51a9ae
 site = zone 0x525952 0x52658b 0x59f476
 site = apply_crush 0x50d998 0x50da47 0x50e0cb
 site = apply_drowning 0x59e2d5
+hook = weapon.dispatch detour 0x5af060 stdcall 0 8 16 81cc5196505ad4d80e6ad4361968328dd914f931fdccc47e1ea74a5f0f774f0a
+hook = weapon.transfer detour 0x59a590 stdcall 4 5 16 9c36864463e50132914d007bbfd386161f8af9c862df37071f20f6974caa816f
+data = player.hand 0x85d728 i32 r 0x5af318 20 f08123c6e043e6158024d67cbd409b01adee823ea1ff01bf4fdf11a38375d6fe
+data = player.barrel 0x662dec i32 r 0x5aa24b 16 654c27808420d0876b59aab9e4c156ebb24d6a9d2dad452894c691f9aea92b36
+data = player.pistol_clip 0x662e04 i32 r 0x59aea4 16 5e5d333c99408d925cfd8b88758a784821f948da3e9593d2529f1608a92033fc
+data = player.smg_clip 0x662e00 i32 r 0x59afec 16 83f39492517bb442c0f69eeb67b7bd15e74772e6d6f8e5ad20fca4bc33a4257e
+data = player.launcher_clip 0x662e08 i32 r 0x59ad5a 16 3ffb307cf7023c1f914875e6f6113bb10e6449097555a652b55ea7631f213987
+data = player.flame_clip 0x662e0c i32 r 0x59ac1d 16 c58f37c22e660cc2a4cd00f1b21d0a888d7b6ae732045a14d55facd5008046a6
+data = game.demo 0x7f13db u8 r 0x415992 20 ddf1aa40cde1192e7316ec82750570bee0d35c6c20e95b45241682524b8c2258
+site = launch 0x5ab304 0x5ad1b5 0x5adf46 0x5ac484 0x5ad60f
+site = launch_alt 0x5aaf87 0x5adb4d 0x5ac071
+site = launch_trigger 0x5abbfc 0x5ac835 0x5aaaeb 0x5aec28
+site = launch_shell 0x5aa7a8
+hook = run.menu detour 0x5333c2 custom:observe 0 10 20 957135ed44cee855fa9d7aa6ae8252542fce74fffc3ef61b4dea3f3dab771b41
+hook = run.step detour 0x4182d4 custom:observe 0 6 16 174766c71be4714c4c475d8aeac2aa3432d6a088a64baa842521c3714a8651fa
+hook = run.finish detour 0x586dd9 custom:observe 0 7 19 f2c54368e758412f053612675f3c17a4fe7bb091bb740b28bfc476fef67a7fc9
+data = game.debug 0x65abd7 u8 r 0x417e26 16 3627f495eace8ee127bbc1fe783896297afadda556da2959540e6090e5283725
 
 # Numbers from docs/behaviour/weapon-numbers.tsv
 num = gun_tool.damage cell f64 0x5ab120 1 0 0x5ab11e 16 5700373a8003cd466b10ba995bf156db6affa858212465f52d63c2da09794bc1

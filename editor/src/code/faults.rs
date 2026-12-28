@@ -44,7 +44,7 @@ impl Fault {
     }
 }
 
-const GLOBALS: &str = "world player game ui store assets log net on print require assert error \
+const GLOBALS: &str = "world player game ghost ui store assets log net on print require assert error \
     ipairs pairs next select type typeof tonumber tostring rawequal rawget rawset rawlen \
     setmetatable getmetatable pcall xpcall unpack collectgarbage math string table utf8 bit32 \
     vector buffer coroutine";
@@ -63,6 +63,7 @@ fn of_type(name: &str) -> Option<(&str, &'static str)> {
         ("World", "world"),
         ("Player", "player"),
         ("Game", "game"),
+        ("Ghost", "ghost"),
         ("Store", "store"),
         ("Assets", "assets"),
         ("Log", "log"),
@@ -73,6 +74,9 @@ fn of_type(name: &str) -> Option<(&str, &'static str)> {
         ("Entity", "A monster or thing"),
         ("MapInfo", "world.map_info()"),
         ("PeerInfo", "A player"),
+        ("ShotInfo", "The report of a shot"),
+        ("ReloadInfo", "The report of a reload"),
+        ("RunInfo", "The report of a run"),
         ("TextOptions", "The options of ui.text"),
     ];
     if let Some(known) = known.iter().find(|k| k.0 == bare) {
@@ -106,7 +110,8 @@ fn keys_of(name: &str) -> &'static [&'static str] {
             "map_info",
         ],
         "player" => &["get", "give", "view", "set_down"],
-        "game" => &["time", "skill", "build"],
+        "game" => &["time", "skill", "build", "steps", "practice"],
+        "ghost" => &["race", "pose", "status"],
         "store" => &["get", "set", "del"],
         "assets" => &["read_text"],
         "log" => &["info", "warn"],

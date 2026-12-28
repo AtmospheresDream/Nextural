@@ -311,6 +311,13 @@ static int ent_tostring(lua_State *L)
     return 1;
 }
 
+static int changed_world(nx_mod *m, int changed)
+{
+    if (changed && m->h->game.mark_run)
+        m->h->game.mark_run(CTX(m), NX_RUN_RULES);
+    return changed;
+}
+
 static int ent_set_hp(lua_State *L)
 {
     nx_mod *m = nx_mod_of(L);
@@ -318,7 +325,7 @@ static int ent_set_hp(lua_State *L)
     double hp = check_finite(L, 2);
     if (nx_joined(m->h) || !nx_api_enter(L, m) || !ent_live(m, u) || !GAME(m)->ent_set_hp)
         return fail_false(L);
-    lua_pushboolean(L, GAME(m)->ent_set_hp(CTX(m), u->index, hp < 0.0 ? 0.0 : hp) != 0);
+    lua_pushboolean(L, changed_world(m, GAME(m)->ent_set_hp(CTX(m), u->index, hp < 0.0 ? 0.0 : hp)));
     return 1;
 }
 
@@ -331,7 +338,14 @@ static int ent_set_pos(lua_State *L)
     if (!nx_api_enter(L, m) || !ent_live(m, u) || !GAME(m)->ent_set_pos)
         return fail_false(L);
     clamp_pos(m, p);
-    lua_pushboolean(L, GAME(m)->ent_set_pos(CTX(m), u->index, p) != 0);
+    int moved = GAME(m)->ent_set_pos(CTX(m), u->index, p);
+    if (moved && GAME(m)->mark_run) {
+        nx_game_ent me;
+        int player = GAME(m)->player_get && GAME(m)->player_get(CTX(m), &me) &&
+                     me.index == u->index && me.gen == u->gen;
+        GAME(m)->mark_run(CTX(m), player ? NX_RUN_MOVED : NX_RUN_RULES);
+    }
+    lua_pushboolean(L, moved);
     return 1;
 }
 
@@ -382,7 +396,7 @@ static int ent_order(lua_State *L, int what)
     order.ent = (nx_game_ent){u->index, u->gen};
     if (source)
         order.source = (nx_game_ent){source->index, source->gen};
-    lua_pushboolean(L, GAME(m)->ent_order(CTX(m), &order) != 0);
+    lua_pushboolean(L, changed_world(m, GAME(m)->ent_order(CTX(m), &order)));
     return 1;
 }
 
@@ -532,7 +546,7 @@ static int w_trigger(lua_State *L)
     if (!nx_api_enter(L, m))
         return fail_false(L);
     need_map(L, m);
-    int done = GAME(m)->trigger && GAME(m)->trigger(CTX(m), tag);
+    int done = changed_world(m, GAME(m)->trigger && GAME(m)->trigger(CTX(m), tag));
     if (!done) {
         int negative = *tag == '-';
         const char *digits = tag + negative;
@@ -614,6 +628,7 @@ static int w_spawn(lua_State *L)
     clamp_pos(m, pos);
     if (!GAME(m)->spawn(CTX(m), kind, pos, ori, &e) || !e.gen)
         return fail_nil(L);
+    changed_world(m, 1);
     m->spawned[m->nspawned++] = e;
     nx_push_ent(L, m, e);
     return 1;
@@ -698,7 +713,7 @@ static int p_give(lua_State *L)
     if (known && !may_place(m))
         return fail_false(L);
     int done = known && GAME(m)->player_give(CTX(m), kind, &item) && item.gen;
-    if (done)
+    if (changed_world(m, done))
         m->spawned[m->nspawned++] = item;
     if (!done && GAME(m)->player_give && GAME(m)->player_get && GAME(m)->player_get(CTX(m), &player) &&
         (!GAME(m)->ent_alive || GAME(m)->ent_alive(CTX(m), player.index)))
@@ -731,6 +746,72 @@ static int g_time(lua_State *L)
         luaL_errorL(L, "game time unavailable");
     t = GAME(m)->time(CTX(m));
     lua_pushnumber(L, nx_finite(t) ? t : 0.0);
+    return 1;
+}
+
+static int g_steps(lua_State *L)
+{
+    nx_mod *m = nx_mod_of(L);
+    if (!nx_api_enter(L, m) || !GAME(m)->steps)
+        return fail_nil(L);
+    int n = GAME(m)->steps(CTX(m));
+    if (n < 0)
+        return fail_nil(L);
+    lua_pushinteger(L, n);
+    return 1;
+}
+
+static int g_practice(lua_State *L)
+{
+    nx_mod *m = nx_mod_of(L);
+    if (nx_api_enter(L, m) && GAME(m)->mark_run)
+        GAME(m)->mark_run(CTX(m), NX_RUN_PRACTICE);
+    return 0;
+}
+
+static int track_step(lua_State *L)
+{
+    double n = check_finite(L, 1);
+    if (n < 1 || n > NX_GHOST_STEPS || n != (int)n)
+        luaL_argerrorL(L, 1, "expected a whole step from 1 to 108000");
+    return (int)n;
+}
+
+static int ghost_race(lua_State *L)
+{
+    nx_mod *m = nx_mod_of(L);
+    int limit = track_step(L);
+    const char *mode = lua_isnoneornil(L, 2) ? "last" : check_name(L, 2, 4);
+    if (strcmp(mode, "best") && strcmp(mode, "last"))
+        luaL_argerrorL(L, 2, "expected 'best' or 'last'");
+    if (!nx_api_enter(L, m) || !GAME(m)->race)
+        return fail_nil(L);
+    int n = GAME(m)->race(CTX(m), m->index, limit, !strcmp(mode, "best"));
+    if (n < 0)
+        return fail_nil(L);
+    lua_pushinteger(L, n);
+    return 1;
+}
+
+static int ghost_pose(lua_State *L)
+{
+    nx_mod *m = nx_mod_of(L);
+    int step = lua_isnoneornil(L, 1) ? 0 : track_step(L);
+    float pos[3], ori[3];
+    if (!nx_api_enter(L, m) || !GAME(m)->ghost_pose ||
+        !GAME(m)->ghost_pose(CTX(m), m->index, step, pos, ori) || !finite_vec(pos) || !finite_vec(ori))
+        return fail_nil(L);
+    lua_pushvector(L, pos[0], pos[1], pos[2]);
+    lua_pushvector(L, ori[0], ori[1], ori[2]);
+    return 2;
+}
+
+static int ghost_status(lua_State *L)
+{
+    nx_mod *m = nx_mod_of(L);
+    if (!nx_api_enter(L, m) || !GAME(m)->ghost_status)
+        return fail_nil(L);
+    push_cstr(L, GAME(m)->ghost_status(CTX(m), m->index));
     return 1;
 }
 
@@ -1138,7 +1219,10 @@ void nx_api_open(lua_State *L, nx_mod *m)
     static const luaL_Reg player[] = {
         {"get", p_get}, {"give", p_give}, {"view", p_view}, {"set_down", p_set_down}, {NULL, NULL}};
     static const luaL_Reg game[] = {
-        {"skill", g_skill}, {"time", g_time}, {"build", g_build}, {NULL, NULL}};
+        {"skill", g_skill}, {"time", g_time}, {"build", g_build}, {"steps", g_steps},
+        {"practice", g_practice}, {NULL, NULL}};
+    static const luaL_Reg ghost[] = {
+        {"race", ghost_race}, {"pose", ghost_pose}, {"status", ghost_status}, {NULL, NULL}};
     static const luaL_Reg ui[] = {{"text", u_text},
                                   {"rect", u_rect},
                                   {"aspect", u_aspect},
@@ -1181,6 +1265,7 @@ void nx_api_open(lua_State *L, nx_mod *m)
     new_lib(L, builtins, "world", world);
     new_lib(L, builtins, "player", player);
     new_lib(L, builtins, "game", game);
+    new_lib(L, builtins, "ghost", ghost);
     new_lib(L, builtins, "ui", ui);
     new_lib(L, builtins, "assets", assets);
     new_lib(L, builtins, "log", log);

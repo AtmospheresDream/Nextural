@@ -114,6 +114,26 @@ pub const GROUPS: [(&str, &[Help]); 10] = [
                 "The local player took the item. kind is its name and pos is where it lay.",
             ),
             help(
+                "\"shot\"",
+                "(player, info)",
+                "The local player fired. info.weapon is the weapon, info.mode is \"primary\" or \"alt\", and info.count is how many bullets or things left it.",
+            ),
+            help(
+                "\"reload\"",
+                "(player, info)",
+                "Ammunition went into the local player's weapon. info.count is how much, info.loaded what is in it now and info.reserve what is left.",
+            ),
+            help(
+                "\"weapon_change\"",
+                "(player, weapon, previous)",
+                "The local player holds another weapon. Both are names, \"none\" for an empty hand.",
+            ),
+            help(
+                "\"run_finish\"",
+                "(steps, info)",
+                "The game accepted the exit. Divide steps by 60 for seconds. info.clean is true for a whole run without help.",
+            ),
+            help(
                 "\"zone_enter\"",
                 "(zone, ent)",
                 "Somebody walked into a trigger box.",
@@ -315,6 +335,31 @@ pub const GROUPS: [(&str, &[Help]); 10] = [
                 "The difficulty: its name in small letters, then its number.",
             ),
             help("game.build", "()", "The number of the game version."),
+            help(
+                "game.steps",
+                "()",
+                "The steps of this run so far, 60 for each second. nil outside a run.",
+            ),
+            help(
+                "game.practice",
+                "()",
+                "Marks this run as practice, so it does not count for a record.",
+            ),
+            help(
+                "ghost.race",
+                "(limit, mode)",
+                "Records this run and gives the length of the old one in steps, 0 for the first. Call it in map_start. limit is the most steps to keep, mode is \"last\" or \"best\".",
+            ),
+            help(
+                "ghost.pose",
+                "(step)",
+                "Where the old run was at this step, and which way it looked. Without a step it is the current one.",
+            ),
+            help(
+                "ghost.status",
+                "()",
+                "How the recording is going, for example \"recording\", \"saved\" or \"off\".",
+            ),
         ],
     ),
     (
@@ -398,7 +443,7 @@ pub fn of(name: &str) -> Option<&'static Help> {
     };
     let known = |on: &str| {
         let own = [
-            "world", "player", "game", "ui", "store", "assets", "log", "net",
+            "world", "player", "game", "ghost", "ui", "store", "assets", "log", "net",
         ];
         own.contains(&on) || on == "map"
     };
@@ -429,7 +474,7 @@ mod tests {
     fn every_function_of_nextural_has_its_words() {
         let checker = Checker::new().unwrap();
         for on in [
-            "world", "player", "game", "ui", "store", "assets", "log", "net",
+            "world", "player", "game", "ghost", "ui", "store", "assets", "log", "net",
         ] {
             checker.put("main", Some(&format!("{on}.\n")));
             for offer in checker.complete("main", (0, on.len() + 1)) {

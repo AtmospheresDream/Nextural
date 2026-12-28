@@ -94,7 +94,7 @@ impl Checker {
         }
         let out = Checker(host);
         for name in [
-            "world", "player", "game", "ui", "store", "assets", "log", "net",
+            "world", "player", "game", "ghost", "ui", "store", "assets", "log", "net",
         ] {
             out.put(&format!("zt/{name}"), Some(&format!("return {name}\n")));
         }

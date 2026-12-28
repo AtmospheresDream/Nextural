@@ -28,7 +28,7 @@ enum { NX_OK = 0, NX_ERR, NX_OVER, NX_MEM };
 static const char *const event_names[NX_EV_COUNT] = {
     "map_start", "map_end", "tick", "spawn", "damage", "death", "pickup", "pickup_taken", "zone_enter",
     "secret_found", "input", "ui_draw", "save", "load", "net_session_start", "net_session_end",
-    "net_join", "net_leave"};
+    "net_join", "net_leave", "shot", "reload", "weapon_change", "run_finish"};
 
 static const char *const disabled_builtins[] = {
     "tostring", "print", "require", "collectgarbage", "math.random", "math.randomseed",
@@ -887,6 +887,26 @@ static int push_args(lua_State *L, nx_mod *m, const nx_luau_event *ev, double am
         push_str(L, ev->str);
         push_str(L, ev->str2);
         return 2;
+    case NX_EV_RUN_FINISH: {
+        static const struct { const char *name; int mask; } reasons[] = {
+            {"loaded", NX_RUN_LOAD}, {"console", NX_RUN_CONSOLE}, {"practice", NX_RUN_PRACTICE},
+            {"rules", NX_RUN_RULES}, {"jumped", NX_RUN_JUMP}, {"session", NX_RUN_SESSION},
+            {"gap", NX_RUN_GAP}};
+        lua_pushnumber(L, ev->num);
+        lua_createtable(L, 0, 10);
+        push_str(L, ev->str);
+        lua_setfield(L, -2, "map");
+        lua_pushinteger(L, ev->flag & 7);
+        lua_setfield(L, -2, "flag");
+        lua_pushboolean(L, !(ev->flag & ~7));
+        lua_setfield(L, -2, "clean");
+        for (size_t i = 0; i < sizeof reasons / sizeof *reasons; ++i) {
+            lua_pushboolean(L, (ev->flag & reasons[i].mask) != 0);
+            lua_setfield(L, -2, reasons[i].name);
+        }
+        lua_setreadonly(L, -1, 1);
+        return 2;
+    }
     case NX_EV_TICK:
     case NX_EV_SECRET_FOUND:
     case NX_EV_SAVE:
@@ -896,6 +916,30 @@ static int push_args(lua_State *L, nx_mod *m, const nx_luau_event *ev, double am
     case NX_EV_SPAWN:
         nx_push_ent(L, m, ev->ent);
         return 1;
+    case NX_EV_SHOT:
+    case NX_EV_RELOAD:
+        nx_push_ent(L, m, ev->ent);
+        lua_createtable(L, 0, 4);
+        push_str(L, ev->str);
+        lua_setfield(L, -2, "weapon");
+        lua_pushnumber(L, ev->num);
+        lua_setfield(L, -2, "count");
+        if (ev->kind == NX_EV_SHOT) {
+            push_str(L, ev->str2);
+            lua_setfield(L, -2, "mode");
+        } else {
+            lua_pushinteger(L, ev->loaded);
+            lua_setfield(L, -2, "loaded");
+            lua_pushinteger(L, ev->reserve);
+            lua_setfield(L, -2, "reserve");
+        }
+        lua_setreadonly(L, -1, 1);
+        return 2;
+    case NX_EV_WEAPON_CHANGE:
+        nx_push_ent(L, m, ev->ent);
+        push_str(L, ev->str);
+        push_str(L, ev->str2);
+        return 3;
     case NX_EV_DAMAGE:
         nx_push_ent(L, m, ev->ent);
         lua_createtable(L, 0, 3);

@@ -246,6 +246,23 @@ One row per entry of each `addr/<build>.tbl`. The notes describe what a function
 | `site.zone` | docs/behaviour/hits.md#causes, return addresses of the calls that hurt | claude-opus events | pending | 2026-12-27 |
 | `site.apply_crush` | docs/behaviour/hits.md#causes, return addresses of the calls that hurt | claude-opus events | pending | 2026-12-27 |
 | `site.apply_drowning` | docs/behaviour/hits.md#causes, return addresses of the calls that hurt | claude-opus events | pending | 2026-12-27 |
+| `weapon.dispatch` | docs/behaviour/actions.md#what-the-player-did. Call at 0x41829c, no arguments. The first two instructions take eight bytes. | codex | pending | 2026-12-27 |
+| `weapon.transfer` | docs/behaviour/actions.md#what-the-player-did. Player on stack at 0x59f721, return pops four at 0x59b305. First two instructions take five bytes. | codex | pending | 2026-12-27 |
+| `player.hand` | 0x5af318 reads the request. 0x5af322 writes the hand. | codex | pending | 2026-12-27 |
+| `player.barrel` | 0x5aa24b sets both barrels to 3, then 0x5aa463 increments the state before launch. | codex | pending | 2026-12-27 |
+| `player.pistol_clip` | docs/behaviour/gamedata-stats.md#weapons. Pistol top-up at 0x59aea4. | codex | pending | 2026-12-27 |
+| `player.smg_clip` | docs/behaviour/gamedata-stats.md#weapons. SMG top-up at 0x59afec. | codex | pending | 2026-12-27 |
+| `player.launcher_clip` | docs/behaviour/gamedata-stats.md#weapons. Launcher top-up at 0x59ad5a. | codex | pending | 2026-12-27 |
+| `player.flame_clip` | docs/behaviour/gamedata-stats.md#weapons. Fuel transfer at 0x59ac1d. | codex | pending | 2026-12-27 |
+| `game.demo` | docs/behaviour/frame.md#frame.tick. Input checks playback at 0x415992. | codex | pending | 2026-12-27 |
+| `site.launch` | docs/behaviour/actions.md#what-the-player-did. Direct adds from swing, pistol, flame, stream and rail in that order. | codex | pending | 2026-12-27 |
+| `site.launch_alt` | Direct adds from throw, tank and burst. The five bytes before each return call 0x5524d0. | codex | pending | 2026-12-27 |
+| `site.launch_trigger` | SMG, TNT, launcher and rocket share an add per weapon. They test the alternate trigger at 0x5ab8eb, 0x5ac500, 0x5aa91e and 0x5aea88. | codex | pending | 2026-12-27 |
+| `site.launch_shell` | 0x5aa7a3 calls 0x5524d0 per pellet after writing the owner at 0x5aa763. | codex | pending | 2026-12-27 |
+| `run.menu` | 0x5333c2 sets the state after menu selection. One ten-byte store precedes the difficulty call and the jump to a fresh start. | codex | pending | 2026-12-27 |
+| `run.step` | docs/behaviour/frame.md. At 0x4182d4 the map clock has just advanced. Copy only the six-byte total clock add, leaving the loop branch in place. | codex | pending | 2026-12-27 |
+| `run.finish` | 0x417fa7 checks results before the step loop. After the end flag test at 0x586daf and counter test at 0x586dd1, only count one reaches the seven-byte comparison at 0x586dd9. | codex | pending | 2026-12-27 |
+| `game.debug` | docs/behaviour/actions.md#order-and-exceptions. The world update reads the debug byte at 0x417e26. | codex | pending | 2026-12-27 |
 | `gun_tool.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
 | `gun_pistol.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
 | `gun_shotgun.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |

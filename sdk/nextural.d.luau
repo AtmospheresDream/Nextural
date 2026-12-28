@@ -19,6 +19,13 @@ export type Entity = {
 export type DamageKind = "shot" | "head" | "kick" | "blast" | "lightning" | "fire" | "laser"
     | "melee" | "falling" | "crush" | "drowning" | "zone" | "script" | "other"
 export type DamageInfo = { read amount: number, read source: Entity?, read kind: DamageKind }
+export type ShotInfo = { read weapon: string, read mode: "primary" | "alt", read count: number }
+export type ReloadInfo = { read weapon: string, read count: number, read loaded: number, read reserve: number }
+export type RunInfo = {
+    read map: string, read flag: number, read clean: boolean, read loaded: boolean,
+    read console: boolean, read practice: boolean, read rules: boolean, read jumped: boolean,
+    read session: boolean, read gap: boolean,
+}
 export type InputAction = "forward" | "back" | "left" | "right" | "jump" | "run" | "crouch" | "use"
     | "reload" | "kick" | "heal" | "fire" | "altfire" | "nightvision" | "flashlight"
 export type StoreScalar = boolean | number | string
@@ -31,10 +38,14 @@ export type MapEndReason = "exit" | "death" | "load" | "quit" | "other"
 
 export type EventRegistration = ((event: "map_start", handler: (map: string, from_save: boolean) -> ()) -> ())
     & ((event: "map_end", handler: (map: string, reason: MapEndReason) -> ()) -> ())
+    & ((event: "run_finish", handler: (steps: number, info: RunInfo) -> ()) -> ())
     & ((event: "tick", handler: (dt: number) -> ()) -> ())
     & ((event: "spawn", handler: (ent: Entity) -> ()) -> ())
     & ((event: "damage", handler: (ent: Entity, info: DamageInfo) -> ...(number | false | nil)) -> ())
     & ((event: "death", handler: (ent: Entity, killer: Entity?) -> ()) -> ())
+    & ((event: "shot", handler: (player: Entity, info: ShotInfo) -> ()) -> ())
+    & ((event: "reload", handler: (player: Entity, info: ReloadInfo) -> ()) -> ())
+    & ((event: "weapon_change", handler: (player: Entity, weapon: string, previous: string) -> ()) -> ())
     & ((event: "pickup", handler: (player: Entity, item: Entity) -> ...(false | nil)) -> ())
     & ((event: "pickup_taken", handler: (player: Entity, kind: string, pos: vector) -> ()) -> ())
     & ((event: "zone_enter", handler: (zone: Entity, ent: Entity) -> ()) -> ())
@@ -68,7 +79,15 @@ export type Player = {
 export type Game = {
     skill: () -> (string, number),
     time: () -> number,
+    steps: () -> number?,
+    practice: () -> (),
     build: () -> number,
+}
+export type GhostStatus = "off" | "recording" | "saved" | "kept" | "full" | "invalid" | "error"
+export type Ghost = {
+    race: (limit: number, mode: ("last" | "best")?) -> number?,
+    pose: (step: number?) -> (vector?, vector?),
+    status: () -> GhostStatus?,
 }
 export type TextOptions = { size: number?, color: number?, align: ("left" | "center" | "right")? }
 export type UI = {
@@ -112,6 +131,7 @@ export type Sync = {
 declare world: World
 declare player: Player
 declare game: Game
+declare ghost: Ghost
 declare ui: UI
 declare store: Store
 declare assets: Assets
@@ -122,6 +142,7 @@ export type ModModules = {
     ["zt/world"]: World,
     ["zt/player"]: Player,
     ["zt/game"]: Game,
+    ["zt/ghost"]: Ghost,
     ["zt/ui"]: UI,
     ["zt/store"]: Store,
     ["zt/assets"]: Assets,

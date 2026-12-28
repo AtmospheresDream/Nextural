@@ -22,6 +22,7 @@
 #include <windows.h>
 #define make_dir(p) _mkdir(p)
 #else
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #define make_dir(p) mkdir(p, 0700)
@@ -229,6 +230,7 @@ int nx_engine_lift(nx_game_ent ent, nx_lift *l, int write)
     (void)write;
     return 0;
 }
+int nx_engine_frames(nx_game_ent ent) { return (void)ent, 0; }
 int nx_engine_wire(nx_game_ent ent, nx_wire *w, int write)
 {
     (void)ent;
@@ -589,6 +591,17 @@ uint32_t nx_str28_call(nx_fn orig, uint32_t *size, const void *str)
 }
 
 #ifndef _WIN32
+void *nx_file_lock(const char *path)
+{
+    FILE *f = fopen(path, "ab");
+    if (f && flock(fileno(f), LOCK_EX | LOCK_NB)) {
+        fclose(f);
+        return NULL;
+    }
+    return f;
+}
+void nx_file_unlock(void *lock) { assert(!fclose(lock)); }
+
 int nx_file_unlinked(const char *path)
 {
     struct stat s;

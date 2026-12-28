@@ -25,10 +25,14 @@ Load your own `scripts/util/maths.luau` with `require("util/maths")`. A module r
 | --- | --- |
 | `map_start(map, from_save)` | Find the initial entities here. `from_save` is true on a [loaded save](#a-loaded-save-starts-the-map-again), false on a new map or restart. |
 | `map_end(map, reason)` | Leaving a map. The reason is `exit`, `death`, `load`, `quit` or `other`. |
+| `run_finish(steps, info)` | The game accepted the exit. Read [the finish time and flags](runs.md) here. |
 | `tick(dt)` | One simulation step. Time is in seconds. |
 | `spawn(ent)` | A new entity appears during play. Initial map population is excluded. |
 | `damage(ent, info)` | Before a hit on a player, monster or breakable thing. Return a number to change the amount, `false` to cancel or nothing to leave it alone. |
-| `death(ent, killer)` | Once per life for a monster or the local player, just after the next `tick` or before `map_end`. The killer can be nil. |
+| `death(ent, killer)` | Once per life for a monster or the local player. Just after the next `tick`, or before `run_finish` or `map_end` if either comes first. The killer can be nil. |
+| `shot(player, info)` | A [local shot](runs.md) left the weapon. Read `info.weapon`, `info.mode` and `info.count`. |
+| `reload(player, info)` | Rounds moved. Read the weapon, count, amount loaded and reserve in the [reload report](runs.md). |
+| `weapon_change(player, weapon, previous)` | The [weapon in hand](runs.md) changed. |
 | `input(action, down)` | A bound control was pressed (`true`) or released (`false`). A handler can only observe it. |
 | `pickup(player, item)` | Before pickup. Return `false` to cancel in solo play or as host. |
 | `pickup_taken(player, kind, pos)` | Once after the game gives the player an item. A full player who leaves it on the floor gets no event. |

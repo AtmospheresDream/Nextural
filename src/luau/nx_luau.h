@@ -94,6 +94,10 @@ typedef enum nx_luau_event_kind {
     NX_EV_NET_SESSION_END,
     NX_EV_NET_JOIN,
     NX_EV_NET_LEAVE,
+    NX_EV_SHOT,
+    NX_EV_RELOAD,
+    NX_EV_WEAPON_CHANGE,
+    NX_EV_RUN_FINISH,
     NX_EV_COUNT
 } nx_luau_event_kind;
 
@@ -107,6 +111,7 @@ typedef struct nx_luau_event {
     double num;
     int flag;
     int by, depth;
+    int loaded, reserve;
 } nx_luau_event;
 
 typedef struct nx_luau_mod_config {

@@ -274,6 +274,8 @@ static uint32_t ENGINE_THISCALL prop_hurt(uint32_t ptr, float amount, int32_t by
     return result;
 }
 
+static int hurt_behind(uint32_t table, uint32_t expected, uint32_t fn);
+
 static int prop_patch(uint32_t table, uint32_t offset, uint32_t expected, nx_fn handler)
 {
     uint32_t addr = table + offset, was, fn = (uint32_t)(uintptr_t)handler;
@@ -282,6 +284,8 @@ static int prop_patch(uint32_t table, uint32_t offset, uint32_t expected, nx_fn 
         return 0;
     if (was == fn)
         return 1;
+    if (was == ENGINE_HURT)
+        return hurt_behind(table, expected, fn);
     if (was != expected || !engine_executable(was) || !VirtualProtect((void *)(uintptr_t)addr, 4, PAGE_READWRITE, &old))
         return 0;
     memcpy((void *)(uintptr_t)addr, &fn, 4);

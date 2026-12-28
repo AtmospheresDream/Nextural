@@ -202,10 +202,10 @@ static void frame(nx_ctx *ctx, int in_map)
     if (level != nx.map_generation) {
         level = nx.map_generation;
         mod = nx_registry_floor(nx.registry, nx.map, &seed, &floor);
-        if (mod && !strcmp(mod, "bottomless"))
+        if (!nx.practice && mod && !strcmp(mod, "bottomless"))
             nx_record_floor(floor);
     }
-    if (over && !was_over && (mod = nx_registry_active_mod(nx.registry)))
+    if (!nx.practice && over && !was_over && (mod = nx_registry_active_mod(nx.registry)))
         nx_record_campaign(mod);
     was_over = over;
     if (now - looked >= EVERY) {

@@ -31,6 +31,12 @@ typedef struct nx_game_order {
 
 enum { NX_GAME_ALIGN_LEFT = 0, NX_GAME_ALIGN_CENTER = 1, NX_GAME_ALIGN_RIGHT = 2 };
 
+enum {
+    NX_RUN_LOAD = 8, NX_RUN_CONSOLE = 16, NX_RUN_PRACTICE = 32, NX_RUN_RULES = 64,
+    NX_RUN_JUMP = 128, NX_RUN_SESSION = 256, NX_RUN_GAP = 512, NX_RUN_MOVED = 1024
+};
+enum { NX_GHOST_STEPS = 108000 };
+
 typedef struct nx_game_api {
     void *ctx;
 
@@ -85,6 +91,12 @@ typedef struct nx_game_api {
     void (*script_error)(void *ctx, int mod, const char *text, size_t len);
     void (*want)(void *ctx, int event);
     uint32_t missing_events;
+    void (*flush_events)(void *ctx);
+    int (*steps)(void *ctx);
+    void (*mark_run)(void *ctx, int reason);
+    int (*race)(void *ctx, int mod, int limit, int best);
+    int (*ghost_pose)(void *ctx, int mod, int step, float pos[3], float ori[3]);
+    const char *(*ghost_status)(void *ctx, int mod);
 } nx_game_api;
 
 #ifdef __cplusplus

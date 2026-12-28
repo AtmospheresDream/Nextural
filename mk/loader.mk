@@ -171,6 +171,16 @@ test-loader: test-loader-screen
 test-loader-screen: $(LOADER_NAT)/screen
 	$(LOADER_NAT)/screen
 
+$(LOADER_NAT)/runs: tests/loader/runs.c $(LOADER_DIR)/mod_runs.c src/vfs/index.c src/common/sha256.c src/vfs/fs_posix.c $(LOADER_HDR) mk/loader.mk $$(RUST_NATIVE_LIB)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_NATIVE) -no-pie -I$(LOADER_DIR) -Isrc/common -o $@ $(filter %.c,$^) $(RUST_NATIVE_LDLIBS) -lm
+
+.PHONY: test-loader-runs
+test-loader: test-loader-runs
+test-loader-runs: $(LOADER_NAT)/runs
+	@set -e; d=$$(mktemp -d "$(abspath $(LOADER_NAT))/runs.XXXXXX"); \
+	    trap 'rm -r "$$d"' EXIT; cd "$$d"; "$(abspath $(LOADER_NAT))/runs"
+
 .PHONY: test-loader-features
 test-loader: test-loader-features
 test-loader-features: $(LOADER_NAT)/features
@@ -201,7 +211,7 @@ $(LOADER_W32)/links.exe: tests/loader/links.c $(LOADER_W32)/rel/mod_files.o $(LO
 		$$(LOADER_FEATURE_HEADERS) $$(RUST_WIN32_LIB)
 	$(WIN32_CC) $(CFLAGS_LOADER_W32) $(LDFLAGS_LOADER_W32) -o $@ $< $(LOADER_W32)/rel/mod_files.o $(LOADER_W32)/rel/mod_testrun.o \
 	    -Wl,--start-group $(MODS_WIN32) $(DATA_WIN32) $(DATA_WIN32_OBJ) $(BUILD)/win32/libnxvfs.a $(WIN32_OBJS_COMMON) \
-	    $(RUST_WIN32_LDLIBS) -Wl,--end-group
+	    $(RUST_WIN32_LDLIBS) -Wl,--end-group -lopengl32
 
 .PHONY: test-loader-links
 test-loader-wine: test-loader-links

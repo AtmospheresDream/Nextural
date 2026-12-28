@@ -310,7 +310,10 @@ static int sink(void *user, const nx_luau_event *ev, double *amount)
             (ev->kind == NX_EV_SPAWN && nx_coop_making_body()))
             return 0;
         int decides = authoritative || (ev->kind == NX_EV_DAMAGE && is_me(ev->ent));
+        double before = amount ? *amount : 0;
         int cancelled = nx_luau_dispatch(nx.host, ev, decides ? amount : NULL);
+        if (decides && nx.api.mark_run && (cancelled || (amount && before != *amount)))
+            nx.api.mark_run(NULL, NX_RUN_RULES);
         nx_scripts_status();
         return decides && cancelled;
     }
@@ -330,6 +333,8 @@ void nx_event(nx_luau_event_kind kind, const char *str, double num, int flag)
         held = 0;
     if (kind == NX_EV_NET_SESSION_START || kind == NX_EV_NET_SESSION_END)
         nx_coop_reset_down();
+    if (kind == NX_EV_NET_SESSION_START)
+        nx_run_session(flag);
     if (kind == NX_EV_MAP_END) {
         ev.str = nx.map;
         ev.str2 = str;
@@ -643,6 +648,7 @@ static int init(nx_ctx *ctx)
     nx.api.read_file = nx_mod_read;
     nx.api.log_write = write_log;
     nx.api.script_error = nx_author() ? nx_author_error : NULL;
+    nx_runs_init();
     (void)ctx;
     nx.host = create();
     if (nx.host) {
@@ -667,6 +673,7 @@ static void frame(nx_ctx *ctx, int in_map)
 {
     (void)ctx;
     log_direct = 0;
+    nx_run_poll();
     if (in_map && nx.ctx->in_level) {
         nx_luau_tick_begin(nx.host, 1.0 / 60.0);
         poll_input();
@@ -682,6 +689,7 @@ static void shutdown(nx_ctx *ctx)
 {
     (void)ctx;
     nx_screen_report();
+    nx_run_leave("quit");
     nx_engine_set_sink(NULL, NULL);
     nx_store_live(0);
     nx_luau_destroy(nx.host);
@@ -694,5 +702,9 @@ static void shutdown(nx_ctx *ctx)
     }
 }
 
-static const nx_hook_bind binds[] = {{"frame.hud_drawn", NX_CONV_STDCALL, NULL, draw, &orig_draw}};
+static const nx_hook_bind binds[] = {
+    {"frame.hud_drawn", NX_CONV_STDCALL, NULL, draw, &orig_draw},
+    {"run.menu", NX_CONV_NOTIFY, NULL, (nx_fn)nx_run_menu, NULL},
+    {"run.step", NX_CONV_NOTIFY, NULL, (nx_fn)nx_run_step, NULL},
+    {"run.finish", NX_CONV_NOTIFY, NULL, (nx_fn)nx_run_finish, NULL}};
 const nx_module nx_mod_luau = {"luau", binds, NX_COUNT(binds), init, frame, shutdown};

@@ -30,7 +30,7 @@ Most recipes keep nothing in a save. When you load one, `map_start` runs again, 
 | --- | --- |
 | First scripts | [Clock](#clock), [Show where you stand](#show-where-you-stand), [List things](#list-things), [Name what you look at](#name-what-you-look-at), [Low health](#low-health), [Regeneration](#regeneration), [Map title](#map-title), [Monster radar](#monster-radar), [Story page](#story-page), [Choice page](#choice-page) |
 | Monsters | [Kill counter](#kill-counter), [Health for a kill](#health-for-a-kill), [Brutes burst](#brutes-burst), [Last monsters](#last-monsters), [Boss bar](#boss-bar), [Waves](#waves), [Ambush](#ambush) |
-| Hits and keys | [Show pressed keys](#show-pressed-keys), [Damage numbers](#damage-numbers), [Only head shots count](#only-head-shots-count), [One second chance](#one-second-chance), [Dash](#dash) |
+| Hits and keys | [Show pressed keys](#show-pressed-keys), [Shot counter](#shot-counter), [Damage numbers](#damage-numbers), [Only head shots count](#only-head-shots-count), [One second chance](#one-second-chance), [Dash](#dash) |
 | Places and doors | [Message at the door](#message-at-the-door), [Jump pad](#jump-pad), [Empty room door](#empty-room-door), [Three switches](#three-switches), [Collect to open](#collect-to-open), [Key door](#key-door), [Lift](#lift), [Teleport pads](#teleport-pads), [Secret room](#secret-room), [Back from the pit](#back-from-the-pit), [Breakable wall](#breakable-wall) |
 | Time and memory | [Gift once](#gift-once), [Checkpoint](#checkpoint), [Race](#race), [Countdown](#countdown), [Secret counter](#secret-counter), [Death counter](#death-counter) |
 | Sound and pictures | [Sound at the arch](#sound-at-the-arch), [Music change](#music-change), [Own sky](#own-sky), [New texture](#new-texture), [New sound](#new-sound), [Wall sign](#wall-sign) |
@@ -713,6 +713,33 @@ end)
 If you use a toggle for Run or Crouch, its name stays until you press again.
 
 **Change** `local size = 0.025` to `local size = 0.05` to double the height of the letters.
+
+### Shot counter
+
+Count shots and the things they fire, including misses. See [how shots work](runs.md).
+
+`mods/shot_counter/scripts/main.luau`
+
+```luau
+local shots, rounds = 0, 0
+
+on("map_start", function()
+    shots, rounds = 0, 0
+end)
+
+on("shot", function(_, info)
+    shots += 1
+    rounds += info.count
+end)
+
+on("ui_draw", function()
+    ui.text(0.02, 0.12, string.format("Shots %d   Projectiles %d", shots, rounds))
+end)
+```
+
+**You see** one more shot and 26 more projectiles when you fire both barrels of a stock shotgun into a wall.
+
+**Change** the handler to return early for `info.weapon ~= "gun_shotgun"` to count only shotgun blasts.
 
 ### Damage numbers
 

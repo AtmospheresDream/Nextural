@@ -278,11 +278,13 @@ static void end_level(const char *reason)
     nx_engine_tell(1);
     nx.ctx->in_level = 0;
     nx_event(NX_EV_MAP_END, reason, 0, 0);
+    nx_run_leave(reason);
     nx_store_live(0);
     nx_engine_frame(nx.ctx, 0);
 }
 
 static int restoring = -1;
+static int in_restore;
 
 static void begin(nx_regs *r)
 {
@@ -306,6 +308,7 @@ static void begin(nx_regs *r)
         nx_store_new_run(nx.active_slot);
     nx_gamedata_map();
     nx_scripts_scope();
+    nx_run_prepare();
 }
 
 void nx_title_fit(const char *title, const int32_t screen[2], char out[49])
@@ -381,6 +384,7 @@ static void loaded_map(void)
         nx_log("map.load_end map=%s", nx.map);
         if (nx_title_scene(nx.map)) {
             carried = 0;
+            nx_run_leave("title");
             return;
         }
         set_title(SIZE_MAX);
@@ -395,7 +399,9 @@ static void loaded_map(void)
         restoring = -1;
         nx_floor_say();
         nx_scripts_keep();
+        nx_run_start(in_restore);
         nx_event(NX_EV_MAP_START, nx.map, 0, from_save);
+        nx_run_started();
         nx_scripts_report();
     }
 }
@@ -645,7 +651,9 @@ static void loaded(game_string str)
     unsigned gen = nx.map_generation;
     int *state = (int *)(uintptr_t)nx_addr_of("game.state");
     restoring = slot;
+    ++in_restore;
     ((void (*)(game_string))orig_loaded)(str);
+    --in_restore;
     if (gen != nx.map_generation) {
         nx_coop_clean_map();
         set_title(SIZE_MAX);
@@ -685,8 +693,7 @@ static void *save_open(const char *path, const char *mode, int share)
 {
     const char *target = nx_refused_file(path, mode && (*mode == 'w' || *mode == 'a'));
     void *file = target ? nx_save_open(orig_save_open, target, mode, share) : NULL;
-    if (nx.trace_vfs)
-        nx_trace_loose_open(path, mode, file != NULL);
+    nx_trace_loose_open(path, mode, file != NULL);
     return file;
 }
 #endif

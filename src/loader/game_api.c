@@ -79,6 +79,16 @@ enum entry {
     VT_SHAPE,
     CONTACT,
     FLAGS,
+    HAND,
+    BARREL,
+    AMMO,
+    SHELLS,
+    PISTOL_CLIP,
+    SMG_CLIP,
+    LAUNCHER_CLIP,
+    FLAME_CLIP,
+    ALT_FIRE,
+    DEMO,
     NENTRIES
 };
 
@@ -157,7 +167,17 @@ static const struct {
                       {"mover.shape", NX_K_CALL, NX_CONV_THISCALL, 32, NULL},
                       {"vt.shape", NX_K_FIELD, NX_T_PTR, 0, NULL},
                       {"mover.contact", NX_K_FIELD, NX_T_F32, 0, NULL},
-                      {"ent.flags", NX_K_FIELD, NX_T_U32, 0, NULL}};
+                      {"ent.flags", NX_K_FIELD, NX_T_U32, 0, NULL},
+                      {"player.hand", NX_K_DATA, NX_T_I32, 0, NULL},
+                      {"player.barrel", NX_K_DATA, NX_T_I32, 0, NULL},
+                      {"player.ammo", NX_K_DATA, NX_T_I32, 0, NULL},
+                      {"player.loaded", NX_K_DATA, NX_T_I32, 0, NULL},
+                      {"player.pistol_clip", NX_K_DATA, NX_T_I32, 0, NULL},
+                      {"player.smg_clip", NX_K_DATA, NX_T_I32, 0, NULL},
+                      {"player.launcher_clip", NX_K_DATA, NX_T_I32, 0, NULL},
+                      {"player.flame_clip", NX_K_DATA, NX_T_I32, 0, NULL},
+                      {"input.altfire", NX_K_DATA, NX_T_U8, 0, NULL},
+                      {"game.demo", NX_K_DATA, NX_T_U8, 0, NULL}};
 
 static const nx_addr_entry *entry[NENTRIES];
 static const nx_addr_table *addresses;
@@ -1521,7 +1541,11 @@ static void want(void *ctx, int event)
         want_damage = 1;
     else if (event == NX_EV_DEATH && death_ready())
         want_death = 1;
-    else
+    else if (event == NX_EV_SHOT || event == NX_EV_RELOAD || event == NX_EV_WEAPON_CHANGE) {
+        if (!(missing_weapons() & (1u << event)))
+            weapon_wanted |= 1u << event;
+        return;
+    } else
         return;
     arm_map();
 }
@@ -1561,6 +1585,7 @@ int nx_engine_init(nx_ctx *ctx)
             t = &nx_addr_tables[i];
     build_id = t && t->build <= INT_MAX ? (int)t->build : 0;
     addresses = t;
+    weapon_wanted = 0;
     want_damage = want_death = 0;
     memset(entry, 0, sizeof entry);
     for (size_t i = 0; i < NENTRIES; ++i) {
@@ -1646,6 +1671,8 @@ void nx_engine_fill_api(nx_game_api *api)
         api->missing_events |= (1u << NX_EV_PICKUP) | (1u << NX_EV_PICKUP_TAKEN);
     if (!entry[POS] || !entry[TYPE] || !entry[TYPE_NAME])
         api->missing_events |= 1u << NX_EV_PICKUP_TAKEN;
+    api->missing_events |= missing_weapons();
+    api->flush_events = flush_events;
     api->want = want;
     api->in_map = active_map;
     api->map_bounds = map_bounds;

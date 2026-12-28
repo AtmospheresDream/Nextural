@@ -13,7 +13,7 @@ $(SDK_CHECKER): tests/sdk/check_mod.c mk/sdk.mk $$(SDK_LANE_SRC) $$(SDK_HEADERS)
 .PHONY: test-sdk
 test-sdk: DEEP_DIR := scripts/2/3/4/5/6/7/8/9/10/11/12/13/14/15/16
 test-sdk: $(SDK_CHECKER)
-	$(SDK_CHECKER) examples/ember_station examples/horde_coop examples/hello_world examples/bottomless examples/heavy_shotgun
+	$(SDK_CHECKER) examples/ember_station examples/horde_coop examples/hello_world examples/bottomless examples/heavy_shotgun examples/ghost_race examples/recipes/shot_counter
 	@mkdir -p $(BUILD)/sdk/no_such_key/gamedata
 	@printf 'format = 1\nid = no_such_key\ntitle = T\nversion = 1.0.0\ngamedata = gamedata/a.gd\n' > $(BUILD)/sdk/no_such_key/mod.txt
 	@printf '[nonexistent]\ndamage = 3\n' > $(BUILD)/sdk/no_such_key/gamedata/a.gd

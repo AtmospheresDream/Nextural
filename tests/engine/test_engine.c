@@ -14,7 +14,7 @@
 enum { BASE = 0x1000, ARRAY = 0x3000, HEAD = 0x3100, ROOT = 0x3200, CHILD = 0x3300, GIFT = 0x3380,
        PLAYER = 0x4000, ITEM = 0x4200, ZONE = 0x4400, SECRET = 0x4600, CREATED = 0x4800,
        VTABLE = 0x5000, HEAP = 0x9000 };
-static uint8_t image[0x40000], verified[128];
+static uint8_t image[0x40000], verified[160];
 static uint32_t ids[2048], next_id, heap_at = HEAP, inaccessible, readonly;
 static unsigned nslots, ncreated, nzone, nmulti, nsecret, nmessages, ntext, nrect, ngl;
 static unsigned ev_count[NX_EV_COUNT], ntriggers, forbidden_reads, locks, by_id_calls;
@@ -86,6 +86,7 @@ static int enqueue_at, edit;
 static double edited;
 static uint32_t check_snapshot;
 static int heal_killer;
+static int trigger_on_death;
 static int ending;
 
 uint8_t *engine_direct(uint32_t ptr)
@@ -446,14 +447,135 @@ static uint32_t orig_played(name28 name, float x, float y, float z, float volume
     return 0;
 }
 
+static int pellets, move_rounds, to_hand;
+static uint32_t source_id, fire_site;
+
+static void test_dispatch(void)
+{
+    for (int i = 0; i < pellets; ++i) {
+        blank(SHOT);
+        word(at(SHOT, "ent.owner"), source_id);
+        nx_gamedata_spawned(SHOT, fire_site, 0);
+        if (!free_on_spawn)
+            retire(SHOT);
+        inaccessible = 0;
+    }
+    if (to_hand)
+        word(nx_addr_of("player.hand"), (unsigned)to_hand);
+}
+
+static void test_transfer(uint32_t ptr)
+{
+    assert(ptr == PLAYER || ptr == ITEM);
+    if (move_rounds) {
+        word(nx_addr_of("player.loaded"), 11);
+        if (move_rounds == 2)
+            word(nx_addr_of("player.ammo") + 12, 3);
+    }
+}
+
+static void weapon_events(void)
+{
+    put(0x170b, "\xe8", 1);
+    word(0x170c, nx_addr_of("ent.spawned") - 0x1710);
+    nx_fn fire = binding("weapon.dispatch")->handler;
+    add_fn transfer = (add_fn)binding("weapon.transfer")->handler;
+    api.want(NULL, NX_EV_SHOT);
+    api.want(NULL, NX_EV_RELOAD);
+    api.want(NULL, NX_EV_WEAPON_CHANGE);
+    word(nx_addr_of("player.hand"), 3);
+    word(nx_addr_of("player.barrel"), 4);
+    word(nx_addr_of("player.loaded"), 9);
+    word(nx_addr_of("player.ammo") + 12, 5);
+    transfer(PLAYER);
+    move_rounds = 1;
+    transfer(PLAYER);
+    word(nx_addr_of("player.loaded"), 9);
+    move_rounds = 2;
+    transfer(ITEM);
+    word(nx_addr_of("player.loaded"), 9);
+    word(nx_addr_of("player.ammo") + 12, 5);
+    transfer(PLAYER);
+    assert(!ev_count[NX_EV_RELOAD]);
+    nx_engine_tell(0);
+    assert(ev_count[NX_EV_RELOAD] == 1 && last.num == 2 && last.loaded == 11 && last.reserve == 3);
+    fire();
+    source_id = 5;
+    pellets = 1;
+    fire_site = 0x1710;
+    fire();
+    source_id = 4;
+    fire_site = 0;
+    fire();
+    fire_site = 0x1710;
+    free_on_spawn = 1;
+    fire();
+    free_on_spawn = 0;
+    source_id = 5;
+    pellets = 3;
+    test_dispatch();
+    source_id = 4;
+    test_dispatch();
+    nx_engine_tell(0);
+    assert(!ev_count[NX_EV_SHOT]);
+    pellets = 26;
+    fire();
+    assert(!ev_count[NX_EV_SHOT]);
+    nx_engine_tell(0);
+    assert(ev_count[NX_EV_SHOT] == 1 && last.num == 26 && last.ent.index == 4);
+    assert(!strcmp(last.str, "gun_shotgun") && !strcmp(last.str2, "alt"));
+    word(nx_addr_of("player.barrel"), 2);
+    pellets = 7;
+    fire();
+    api.flush_events(NULL);
+    assert(ev_count[NX_EV_SHOT] == 2 && last.num == 7 && !strcmp(last.str2, "primary"));
+    nx_engine_tell(0);
+    assert(ev_count[NX_EV_SHOT] == 2);
+    pellets = 0;
+    to_hand = 2;
+    fire();
+    fire();
+    nx_engine_tell(0);
+    assert(ev_count[NX_EV_WEAPON_CHANGE] == 1 && !strcmp(last.str, "gun_pistol"));
+    assert(!strcmp(last.str2, "gun_shotgun") && ev_count[NX_EV_SHOT] == 2);
+    to_hand = 0;
+    word(nx_addr_of("player.hand"), 0);
+    fire();
+    nx_engine_tell(0);
+    assert(ev_count[NX_EV_WEAPON_CHANGE] == 2 && !strcmp(last.str, "none"));
+    word(nx_addr_of("player.hand"), 11);
+    fire();
+    nx_engine_tell(0);
+    assert(ev_count[NX_EV_WEAPON_CHANGE] == 2);
+    word(nx_addr_of("player.hand"), 1);
+    fire();
+    fire();
+    nx_engine_tell(0);
+    assert(ev_count[NX_EV_WEAPON_CHANGE] == 3 && !strcmp(last.str2, "none") && !strcmp(last.str, "gun_tool"));
+    word(nx_addr_of("player.hand"), 2);
+    fire();
+    nx_engine_tell(0);
+    assert(ev_count[NX_EV_WEAPON_CHANGE] == 4 && !strcmp(last.str2, "gun_tool") && !strcmp(last.str, "gun_pistol"));
+    nx_engine_map_reset();
+    nx_engine_frame(NULL, 1);
+    word(nx_addr_of("player.hand"), 1);
+    fire();
+    nx_engine_tell(0);
+    assert(ev_count[NX_EV_WEAPON_CHANGE] == 4);
+    nslots = 1;
+    next_id = 5;
+    word(nx_addr_of("ent.list") + 4, ARRAY + 4);
+    ev_count[NX_EV_SPAWN] = 0;
+}
+
 static void install(void)
 {
     const nx_fn orig[] = {(nx_fn)add_orig, dummy, (nx_fn)orig_pickup, (nx_fn)orig_z, (nx_fn)orig_m, (nx_fn)orig_s,
                           (nx_fn)orig_struck, (nx_fn)orig_struck, (nx_fn)orig_head, (nx_fn)orig_killed,
-                          (nx_fn)orig_played};
+                          (nx_fn)orig_played, test_dispatch, (nx_fn)test_transfer};
     const char *names[] = {"ent.spawned", "ent.freed", "item.pickup", "zone.enter",
                            "zone.enter_multi", "secret.found", "beast.hurt", "beast.hurt_fish", "beast.hurt_bone",
-                           "beast.kill", "sound.play_at"};
+                           "beast.kill", "sound.play_at", "weapon.dispatch", "weapon.transfer"};
     assert(nx_engine_nbinds == sizeof names / sizeof *names);
     for (size_t i = 0; i < nx_engine_nbinds; ++i) {
         const nx_hook_bind *b = binding(names[i]);
@@ -568,6 +690,8 @@ static int on_event(void *user, const nx_luau_event *ev, double *allow)
         assert(api.ent_kind(NULL, ev->ent.index) && api.ent_pos(NULL, ev->ent.index, v));
         if (ending)
             assert(!api.trigger(NULL, "8"));
+        if (trigger_on_death)
+            assert(api.trigger(NULL, "8"));
         if (ev->ent.index == check_snapshot) {
             assert(api.ent_hp_max(NULL, ev->ent.index, &hp) && hp == 100);
             assert(v[1] == 77 && !strcmp(api.ent_kind(NULL, ev->ent.index), "xFish"));
@@ -1798,6 +1922,36 @@ static void orders(void)
     rise(BRUTE);
 }
 
+static void finish_events(void)
+{
+    unsigned before = pushes, shots = ev_count[NX_EV_SHOT], dead = ndied;
+    nx_game_order push = {.what = NX_GAME_PUSH, .ent = token(PLAYER), .value = {120, -60, 30}};
+    api.want(NULL, NX_EV_SHOT);
+    assert(api.ent_order(NULL, &push));
+    shoot(BRUTE, 100, 4);
+    word(nx_addr_of("player.hand"), 3);
+    pellets = 1;
+    binding("weapon.dispatch")->handler();
+    trigger_on_death = 1;
+    api.flush_events(NULL);
+    trigger_on_death = 0;
+    assert(ndied == dead + 1 && deaths[dead].ent.index == token(BRUTE).index);
+    assert(last.kind == NX_EV_SHOT && ev_count[NX_EV_SHOT] == shots + 1 && pushes == before);
+    nx_engine_tell(0);
+    assert(ndied == dead + 1 && ev_count[NX_EV_SHOT] == shots + 1 && pushes == before + 1);
+    rise(BRUTE);
+    api.flush_events(NULL);
+    assert(ndied == dead + 1);
+    number(at(PLAYER, "ent.hp"), -1);
+    word(at(PLAYER, "player.dead"), 1);
+    api.flush_events(NULL);
+    assert(ndied == dead + 2 && last.ent.index == token(PLAYER).index && !last.ent2.gen);
+    nx_engine_frame(NULL, 1);
+    nx_engine_tell(0);
+    assert(ndied == dead + 2);
+    rise(PLAYER);
+}
+
 static void reads_and_rays(void)
 {
     nx_game_ent brute = token(BRUTE), player = token(PLAYER), ent;
@@ -1927,6 +2081,7 @@ int main(void)
 {
     main_thread = pthread_self();
     setup();
+    weapon_events();
     handles();
     spawning();
     events();
@@ -1941,6 +2096,7 @@ int main(void)
     lives();
     guest_events();
     orders();
+    finish_events();
     reads_and_rays();
     event_limits();
     missing_events();
