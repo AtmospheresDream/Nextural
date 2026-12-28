@@ -1,6 +1,6 @@
 # Scripts in Quarry
 
-F4 opens the script window. On the campaign page it opens the script of the selected map. What it writes are ordinary scripts of the mod, the ones that [docs/sdk/scripting.md](../sdk/scripting.md) describes. They work without Quarry too.
+F4 opens the script window. On the campaign page it opens the script of the selected map. What it writes are ordinary scripts of the mod, the ones that [Script a mod in Luau](../sdk/scripting.md) describes. They work without Quarry too.
 
 ## Without writing code
 

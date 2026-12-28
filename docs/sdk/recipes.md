@@ -16,7 +16,9 @@ version = 1.0.0
 script = scripts/main.luau
 ```
 
-The download includes the built maps. In a checkout, or after changing a plan, build the map beside its plan. From the download folder, replace `/path/to/Zortch` with the game folder and run this for Practice Yard.
+The download includes the built maps. To change one, open the `mod.txt` of its mod in [Quarry](editor.md) and press F9, which builds the map and plays it.
+
+Without Quarry, and in a checkout, build the map beside its plan. From the download folder, replace `/path/to/Zortch` with the game folder and run this for Practice Yard.
 
 ```sh
 bin/nxmap build "/path/to/Zortch/mods/practice/maps/map_yard/plan.txt" "/path/to/Zortch/mods/practice/maps/map_yard"
