@@ -81,7 +81,7 @@ map.thing("Guard"):when("near", function()
 end, 400)
 ```
 
-| | |
+| Line | What it does |
 | --- | --- |
 | `map.on(event, run)` | like `on`, but only while this map runs |
 | `map.say(words)` | shows the words large in the lower middle of the screen, for three seconds and longer the more there is to read. "Show a message" writes this. `ui.message` is a small line at the top left that is gone after two seconds |
