@@ -24,6 +24,8 @@ A map belongs to a mod, the folder that the game loads.
 
 The view **Top** shows your map from above. It is black, because everything is solid rock until you cut a room out of it. **Front** and **Side** show the map from the front and from the side, and **3D** shows what the player will see. A small square of the grid is 64 units wide, as wide as the player.
 
+The tools are the small pictures on the left. Hold the mouse over one, and its name and key show up. On the right stands a list, **A first room**. It puts the next tool into your hand by itself, in another order than this page. Close it with its cross and go on here.
+
 The seven other plans beside **Empty** are small maps that are ready to play. They are good to take apart later.
 
 ## 3. Draw two rooms
@@ -32,28 +34,29 @@ The seven other plans beside **Empty** are small maps that are ready to play. Th
 2. In **Top**, near the lower edge, drag a box about 10 squares wide and 8 high. Press Enter to keep it. A lamp comes with it.
 3. Take **Thing** (Shift+E), and click **Player start** in the list on the right. Then click in the room, near its lower wall. The player looks up from there, to the other end of the room.
 4. Take **Room** again. Drag a larger box above the first one, about 20 squares wide and 16 high. Leave two squares between them. Quarry puts a door into that gap. Press Enter.
+5. Make it brighter, because the lamps are weak at first. Take **Select** (Shift+S) and click the lamp in the middle of the small room. On the right, click the number beside **Reaches**, press Ctrl+A, type `2000` and press Enter. Do the same with the lamp in the large room.
 
 ![The second room before Enter, with the door to the first one](pictures/map-rooms.png)
 
-If something goes wrong, Ctrl+Z takes it back, as many steps as you like. To change a room later, take **Select** (Shift+S), click it and drag its white squares.
+If something goes wrong, Ctrl+Z takes it back, as many steps as you like. To change a room later, take **Select**, click the room and drag its white squares.
 
 ## 4. Put in the exit and play
 
-1. Take **Thing**, type `exit` into the field with the magnifying glass and press Enter.
+1. Take **Thing**. Click into the field with the magnifying glass, type `exit` and press Enter.
 2. In **Top**, click close to the upper wall of the large room. The button hangs on that wall.
 3. Open the list beside **Play** and choose **Play from the start of the map**.
 
 The first time takes a little longer, because Quarry makes a copy of the game for tests, about 300 MB. Your saved games and the game in Steam stay as they are.
 
-The game's own keys work. Walk to the door, which opens by itself, and cross the large room to the red button. Stand right in front of it until a word appears, and press the use key, normally E. The map ends. Press Esc, which frees the mouse, and close the window of the game to go on drawing.
+The game's own keys work. Walk to the door, which opens by itself, and cross the large room to the red button. Stand right in front of it until the word `EXIT` appears, and press the use key, normally E. The map ends. Press Alt+F4 to close the game and go on drawing. That works at any time while you play.
 
 **F9** plays too, but starts where the 3D view stands. That saves you the way when you try something at the end of a map. To move the 3D view, hold the right mouse button in it, look with the mouse and fly with W A S D.
 
 ## 5. Enemies, and an exit that opens when they are dead
 
-1. Take **Thing**, type `shotgun`, press Enter and click in front of the player. Do the same with `shells` and `soda`, beside it.
-2. Type `brute` and press Enter. Click three times in the upper half of the large room. Hold the button each time and pull down a little, so that they look towards the door.
-3. Take **Select** (Shift+S) and drag a frame around the three brutes. Now all three are chosen.
+1. Take **Thing**. Click into the field with the magnifying glass, type `shotgun`, press Enter and click in front of the player. Do the same with `shells` and `soda`, beside it. A click into the field marks the old word, so you can type the next one over it.
+2. Do it once more with `brute`. Click three times in the upper half of the large room. Hold the button each time and pull down a little, so that they look towards the door.
+3. Take **Select** (Shift+S) and drag a frame around the three brutes. Now all three are chosen. If the lamp is in the frame too, that does no harm.
 4. Take **Connect** (Shift+C) and click the exit.
 
 ![Three brutes unlock the exit when all of them are dead](pictures/map-exit.png)
@@ -62,11 +65,9 @@ Violet lines now lead from the brutes to the exit and say "unlocks". From now on
 
 Press F7 to see what is wrong with the map. If it says "Nothing is wrong with this map", save with Ctrl+S and play it once more from the start.
 
-If the rooms are too dark, click a lamp in **Top** and type a larger number at **Reaches**, for example 2000.
-
 ## 6. Give it to a friend
 
-**File, Make ZIP** builds the map, checks the mod and writes one file, `my_map.zip`. Your friend needs Zortch and [Nextural](../../README.md#install) and does this:
+**File, Make ZIP** builds the map and checks the mod. It asks where to put the file and suggests the name `my_map-1.0.0.zip`. **Back** leads back to your map. Your friend needs Zortch and [Nextural](../../README.md#install) and does this:
 
 1. Unpack the file into the folder `mods` in the game's folder. There is then a file `mods/my_map/mod.txt`.
 2. Start the game, choose **MODS → My Map → Enable**, and start the game again.
