@@ -415,6 +415,43 @@ fn a_site_without_uploads_gets_nothing_and_opens_no_browser() {
 }
 
 #[test]
+fn what_the_site_would_refuse_is_said_before() {
+    let (bench, service) = (Bench::new("before"), Service::new());
+    let about = fs::read_to_string(bench.at("mods/tiny/mod.txt")).unwrap();
+    let look = |manifest: &str| {
+        bench.file("mods/tiny/mod.txt", manifest.as_bytes());
+        let (good, told) = bench.run(service.port, &["check", &bench.folder()]);
+        (
+            good,
+            told[0]["text"].as_str().unwrap_or_default().to_owned(),
+        )
+    };
+    assert!(look(&about).0);
+    let with = |line: &str| format!("{about}description = {line}\n");
+    assert!(look(&with("Two rooms. Online play works too.")).0);
+    let family = "A family \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+    for (manifest, part) in [
+        (with(family), "U+200D"),
+        (with("Two rooms.Online play works too."), "rooms.Online"),
+        (
+            about.replace("title = Tiny", "title = Nextural Hut"),
+            "kept for Nextural",
+        ),
+        (
+            about.replace("scripts/main", "scripts/yard"),
+            "it names scripts/yard.luau",
+        ),
+        (
+            format!("{about}[map one]\ntitle = One\n"),
+            "The level one cannot be played",
+        ),
+    ] {
+        let (good, why) = look(&manifest);
+        assert!(!good && why.contains(part), "{part}: {why}");
+    }
+}
+
+#[test]
 fn a_long_check_is_asked_again_and_a_mod_that_comes_back_keeps_its_film() {
     let (bench, service) = (Bench::new("back"), Service::new());
     film(&bench, &bench.at("mods/tiny"));

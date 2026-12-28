@@ -666,8 +666,12 @@ static void settle(void)
     v->fetch = job.fetch;
     v->error = job.error;
     v->waiting = job.waiting;
-    if (v->installing)
+    if (v->installing) {
         local[v->mod] = job.after;
+        for (size_t i = 0; !job.after.new_maker && i < list.count; ++i)
+            if (list.mods[i].open && !memcmp(list.mods[i].key, list.mods[v->mod].key, sizeof list.mods[i].key))
+                local[i].new_maker = 0;
+    }
     for (size_t i = 0; v->updating && i < list.count; ++i)
         if (later[i].tried)
             local[i] = later[i].local;

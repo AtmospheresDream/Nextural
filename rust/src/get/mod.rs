@@ -1,6 +1,7 @@
 mod archive;
 #[cfg(not(target_family = "wasm"))]
 mod ffi;
+mod inside;
 mod list;
 #[cfg(not(target_family = "wasm"))]
 mod makers;
@@ -18,6 +19,7 @@ pub use crate::mods::Version;
 pub use archive::{
     Archive, Entry, check_archive, check_open_archive, check_program, check_release, crc32, paper,
 };
+pub use inside::{OPEN_WORK_MAX, check_inside, check_names, check_words, words};
 pub use list::{body, key_id, read_list};
 pub use open::{
     OPEN_ARCHIVE_MAX, OPEN_DOMAIN, OPEN_FILE_MAX, OPEN_LIST_MAX, OPEN_MODS_MAX, OPEN_UNPACKED_MAX,

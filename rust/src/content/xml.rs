@@ -1,7 +1,8 @@
-use super::{Error, Result, in_time, text};
+use super::{Error, Result, spend, text};
 
 const ATTRIBUTES_MAX: usize = 128;
 const PARTS_PER_LOOK: u32 = 1024;
+const BYTE_WORK: u64 = 40;
 
 fn space(c: u8) -> bool {
     matches!(c, b' ' | b'\t' | b'\r' | b'\n')
@@ -185,6 +186,7 @@ pub(super) fn walk<'a>(
     font: bool,
     mut visit: impl FnMut(&'a [u8], &[Attribute<'a>]),
 ) -> Result {
+    spend((data.len() as u64).saturating_mul(BYTE_WORK))?;
     text(data)?;
     for (i, &c) in data.iter().enumerate() {
         match c {
@@ -215,7 +217,7 @@ pub(super) fn walk<'a>(
     let mut parts = 0u32;
     while !src.0.is_empty() {
         if parts.is_multiple_of(PARTS_PER_LOOK) {
-            in_time()?;
+            spend(0)?;
         }
         parts = parts.wrapping_add(1);
         if !src.eat(b"<") {

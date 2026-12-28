@@ -2,6 +2,7 @@ mod binary;
 #[cfg(not(target_family = "wasm"))]
 mod ffi;
 mod inflate;
+mod luau;
 mod map;
 mod script;
 #[cfg(test)]
@@ -12,6 +13,7 @@ mod xml;
 use crate::vfs;
 use core::ffi::CStr;
 use std::sync::Mutex;
+use std::thread::{self, ThreadId};
 use std::time::Instant;
 
 const FILE_SIZE_MAX: usize = 128 << 20;
@@ -57,9 +59,44 @@ pub(crate) enum Error {
 
 type Result<T = ()> = core::result::Result<T, Error>;
 
-static UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+const SPENT_AT_ONCE: u64 = 1 << 17;
+const BYTE_WORK: u64 = 5;
+const SCRIPT_WORK: u64 = 30;
 
-fn in_time() -> Result {
+#[derive(Default)]
+struct Effort(u64);
+
+impl Effort {
+    fn add(&mut self, work: u64) -> Result {
+        self.0 = self.0.saturating_add(work);
+        if self.0 < SPENT_AT_ONCE {
+            return Ok(());
+        }
+        spend(core::mem::take(&mut self.0))
+    }
+}
+
+static UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+static WORK: Mutex<Option<(ThreadId, Option<u64>)>> = Mutex::new(None);
+
+pub fn within<T>(work: u64, act: impl FnOnce() -> T) -> Option<T> {
+    let hold = |next| Some(core::mem::replace(&mut *WORK.lock().ok()?, next));
+    hold(Some((thread::current().id(), Some(work))));
+    let done = act();
+    match hold(None)? {
+        Some((_, None)) => None,
+        _ => Some(done),
+    }
+}
+
+fn spend(work: u64) -> Result {
+    if let Ok(mut held) = WORK.lock()
+        && let Some((thread, left)) = held.as_mut()
+        && *thread == thread::current().id()
+    {
+        *left = left.and_then(|left| left.checked_sub(work));
+        left.ok_or(Error::Late)?;
+    }
     match UNTIL.lock() {
         Ok(until) if until.is_some_and(|until| Instant::now() >= until) => Err(Error::Late),
         _ => Ok(()),
@@ -141,6 +178,8 @@ pub fn accept(
     data: &[u8],
     movers: &[u8],
 ) -> core::result::Result<Vec<(u64, Reason)>, Reason> {
+    let work = (data.len() as u64).saturating_mul(BYTE_WORK);
+    spend(work).map_err(Error::reason)?;
     let mut dropped = Vec::new();
     check(path.as_bytes(), data, |text, mover| {
         let mut table = match movers {
@@ -166,6 +205,30 @@ pub fn accept(
         }
     }
     Ok(dropped)
+}
+
+pub fn bones(skeleton: &[u8], animation: &[u8]) -> core::result::Result<(), Reason> {
+    binary::bones_fit(skeleton, animation).map_err(Error::reason)
+}
+
+pub fn script(data: &[u8]) -> core::result::Result<(), String> {
+    let work = (data.len() as u64).saturating_mul(SCRIPT_WORK);
+    spend(work).map_err(Error::reason)?;
+    luau::check(data)
+}
+
+pub fn picture(data: &[u8]) -> u64 {
+    let sides = data.strip_prefix(b"\x89PNG\r\n\x1a\n").and_then(|rest| {
+        let (sides, _) = rest.get(8..)?.as_chunks::<4>();
+        let [width, height, ..] = sides else {
+            return None;
+        };
+        Some([*width, *height].map(|side| u64::from(u32::from_be_bytes(side))))
+    });
+    sides.map_or(0, |[width, height]| {
+        let bytes = width.saturating_mul(height).saturating_mul(4);
+        bytes.max(data.len() as u64)
+    })
 }
 
 fn text(data: &[u8]) -> Result {

@@ -30,17 +30,33 @@ struct CrtFile {
 	uint8_t raw[32];
 };
 
+struct OpenFile {
+	CrtFile seen;
+	pthread_mutex_t lock;
+	FILE *file;
+};
+
 static CrtFile iob[3];
 static int mb_cur_max = 1;
+
+static bool is_standard(void *f) { return (uintptr_t)f - (uintptr_t)iob < sizeof iob; }
 
 static FILE *stream(void *f)
 {
 	FILE *const standard[] = {stdin, stdout, stderr};
-	uintptr_t i = ((uintptr_t)f - (uintptr_t)iob) / sizeof(CrtFile);
-	return (uintptr_t)f >= (uintptr_t)iob && i < 3 ? standard[i] : (FILE *)f;
+	return is_standard(f) ? standard[(CrtFile *)f - iob] : ((OpenFile *)f)->file;
 }
 
-static int crt_fclose(void *f) { return fclose(stream(f)); }
+static int crt_fclose(void *f)
+{
+	int bad = fclose(stream(f));
+	if (!is_standard(f)) {
+		pthread_mutex_destroy(&((OpenFile *)f)->lock);
+		free(f);
+	}
+	return bad;
+}
+
 static int crt_ferror(void *f) { return ferror(stream(f)); }
 static int crt_fflush(void *f) { return fflush(f ? stream(f) : nullptr); }
 static int crt_fgetc(void *f) { return fgetc(stream(f)); }
@@ -52,6 +68,14 @@ static int crt__fileno(void *f)
 {
 	FILE *s = stream(f);
 	return s == stdout ? STDOUT_FILENO : s == stderr ? STDERR_FILENO : fileno(s);
+}
+
+static void init_recursive(pthread_mutex_t *m)
+{
+	pthread_mutexattr_t a;
+	pthread_mutexattr_init(&a);
+	pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
+	pthread_mutex_init(m, &a);
 }
 
 static const char *plain_mode(const char *in, char *out)
@@ -66,7 +90,10 @@ static const char *plain_mode(const char *in, char *out)
 static void *crt__fdopen(int fd, const char *mode)
 {
 	char m[8];
-	return fdopen(fd, plain_mode(mode, m));
+	OpenFile *f = (OpenFile *)calloc(1, sizeof *f);
+	if (!f || !(f->file = fdopen(fd, plain_mode(mode, m)))) return free(f), nullptr;
+	init_recursive(&f->lock);
+	return f;
 }
 
 static int refused()
@@ -222,10 +249,7 @@ static void crt__lock(int i)
 {
 	static pthread_once_t once = PTHREAD_ONCE_INIT;
 	pthread_once(&once, [] {
-		pthread_mutexattr_t a;
-		pthread_mutexattr_init(&a);
-		pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
-		for (pthread_mutex_t &m : locks) pthread_mutex_init(&m, &a);
+		for (pthread_mutex_t &m : locks) init_recursive(&m);
 	});
 	pthread_mutex_lock(&locks[i % 48]);
 }

@@ -281,6 +281,7 @@ The game holds the mouse for looking around by hiding the cursor, clipping it an
 - Handlers given to `AddVectoredExceptionHandler` are accepted and never called.
 - `longjmp` in a DLL does not run the exception frames it leaves.
 - `%p` and `%ls` in the DLL C runtime print as Linux does.
+- A file from `_fdopen` is a record of Foehn's own that names the file of glibc. MinGW's `fprintf` locks a file through a critical section that it expects 32 bytes after the start. In a file of glibc the end of the buffer lies there, so long output ran past the buffer and the game ended with `free(): invalid next size`.
 - The mod loader also imports process, pipe, console, name lookup and file mapping calls that nothing in it uses. They are listed by `FOEHN_TRACE=imports` and stop the program if they are ever called. `make test-loader-foehn` at the top of the repository compares what the loader's own code calls with Foehn's tables.
 - The "Windows" mouse method gets the same raw motion as "Raw", without the desktop's pointer acceleration.
 - `GetSystemMetrics` reports one monitor, so the option to stretch over several monitors does not appear.

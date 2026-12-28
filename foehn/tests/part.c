@@ -6,6 +6,7 @@
 #include <setjmp.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 
@@ -97,6 +98,32 @@ static int folder_case(void)
 	if (RemoveDirectoryW(L"disk\\old") || GetLastError() != ERROR_DIR_NOT_EMPTY) return 97;
 	if (!DeleteFileW(L"disk\\old\\moved\\deep\\a.txt") || !RemoveDirectoryW(L"disk\\old\\moved\\deep") || !RemoveDirectoryW(L"disk\\old\\moved")) return 98;
 	return RemoveDirectoryW(L"disk\\old") && RemoveDirectoryW(L"disk\\other") && RemoveDirectoryW(L"disk") ? 0 : 99;
+}
+
+static int long_file_case(void)
+{
+	enum { LINES = 3000, EACH = 9, BESIDE = 1 << 16 };
+	char line[16], *beside = NULL;
+	HANDLE h = CreateFileW(L"long.txt", GENERIC_READ | GENERIC_WRITE, 0, 0, CREATE_NEW, 0, 0);
+	int fd = h == INVALID_HANDLE_VALUE ? -1 : _open_osfhandle((intptr_t)h, _O_BINARY);
+	FILE *f = fd < 0 ? NULL : _fdopen(fd, "wb");
+	if (!f) return 45;
+	for (int i = 0; i < LINES; i++) {
+		if (__mingw_fprintf(f, "%05d\t%s", i, "ab") != 8 || fputc('\n', f) != '\n') return 46;
+		if (!i && !(beside = calloc(1, BESIDE))) return 46;
+	}
+	for (int i = 0; i < BESIDE; i++)
+		if (beside[i]) return 46;
+	free(beside);
+	if (fflush(f) || ferror(f) || _fileno(f) != fd || fclose(f)) return 47;
+	fd = _open("long.txt", _O_RDONLY | _O_BINARY);
+	for (int i = 0; i < LINES; i++) {
+		char want[16];
+		_snprintf(want, sizeof want, "%05d\tab\n", i);
+		line[EACH] = 0;
+		if (_read(fd, line, EACH) != EACH || strcmp(line, want)) return 48;
+	}
+	return _read(fd, line, 1) || _close(fd) || remove("long.txt") ? 49 : 0;
 }
 
 static ULONGLONG ran(void)
@@ -251,6 +278,7 @@ int inside(void)
 	int bad = memory_case();
 	if (!bad) bad = lock_case();
 	if (!bad) bad = folder_case();
+	if (!bad) bad = long_file_case();
 	if (!bad) bad = running_time_case();
 	return bad ? bad : socket_case();
 }

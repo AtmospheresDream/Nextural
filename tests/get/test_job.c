@@ -135,8 +135,14 @@ nx_get_error nx_get_open_read(nx_get_list *out, const char *game, const void *ow
     SET(reading, 0);
     if (open_error)
         return open_error;
-    strcpy(out->mods[out->count].id, "theirs");
-    out->mods[out->count++].open = 1;
+    static const char *const theirs[] = {"theirs", "theirs_too", "of_another"};
+    for (size_t i = 0; i < 3; ++i) {
+        nx_get_mod *m = &out->mods[out->count++];
+        *m = out->mods[0];
+        strcpy(m->id, theirs[i]);
+        m->open = 1;
+        m->key[0] = (uint8_t)(1 + i / 2);
+    }
     return NX_GET_OK;
 }
 int nx_get_open_used(const char *game) { return !game; }
@@ -178,6 +184,7 @@ nx_get_error nx_get_look(nx_get_local *out, const char *game, const nx_get_mod *
     while (GET(hold_look))
         nap();
     out->state = installs && !install_error && !removed && !strcmp(mod->id, "mod_1") ? (install_waits ? NX_GET_WAITING : NX_GET_SAME) : found;
+    out->new_maker = mod->open && !(installs && mod->key[0] == 1);
     return look_error;
 }
 
@@ -185,7 +192,7 @@ nx_get_error nx_get_install(const char *game, const nx_get_mod *mod, const nx_ge
                             const void *archive, size_t len, unsigned flags, nx_get_step step, void *ctx,
                             int *waiting)
 {
-    assert(game && archive && len == SIZE && seen->state == found && !strcmp(mod->id, "mod_1"));
+    assert(game && archive && len == SIZE && seen->state == found && !strcmp(mod->id, mod->open ? "theirs" : "mod_1"));
     install_flags = flags;
     for (uint32_t i = 1; i <= 10; ++i) {
         if (step(ctx, i, 10))
@@ -480,13 +487,21 @@ int main(void)
         v = until(0);
         assert(v.state == NX_JOB_LIST && !v.fetch && !v.error && v.listed && v.looked == nx_job_list()->count);
         assert(v.others == (transfers[i] || checks[i] ? NX_JOB_OTHERS_FAILED : NX_JOB_OTHERS));
-        assert(nx_job_list()->count == (i < 4 ? 3 : 4) && fetches == n + (i < 5 ? 2 : 0));
+        assert(nx_job_list()->count == (i < 4 ? 3 : 6) && fetches == n + (i < 5 ? 2 : 0));
     }
     SET(shift, 80061);
     n = fetches;
     nx_job_open();
     v = until(0);
     assert(v.others == NX_JOB_OTHERS && !nx_job_list()->stale && fetches == n + 2);
+    installs = 0;
+    nx_job_open();
+    until(0);
+    assert(nx_job_local(3)->new_maker && nx_job_local(4)->new_maker && nx_job_local(5)->new_maker);
+    nx_job_install(3, NX_GET_TAKE_MAKER);
+    assert(until(0).state == NX_JOB_DONE);
+    assert(!nx_job_local(3)->new_maker && !nx_job_local(4)->new_maker && nx_job_local(5)->new_maker);
+    nx_job_seen();
     SET(shift, 100000);
     SET(hold, 1);
     nx_job_open();

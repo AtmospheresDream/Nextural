@@ -1,7 +1,12 @@
-use super::{Error, Result};
+use super::{Error, Result, spend};
 
 const BOOK_MAX: u32 = 1 << 20;
 const BOOKS_MAX: u32 = 1 << 22;
+const TREES_MAX: usize = 1 << 16;
+const ENTRY_WORK: u64 = 10;
+const LEAF_WORK: u64 = 150;
+const PACKET_WORK: u64 = 150;
+const SOUND_WORK: u64 = 30;
 const POINTS_MAX: usize = 65;
 const DECODED_MAX: u64 = 256 << 20;
 
@@ -93,6 +98,7 @@ impl Book {
         if !(1..=BOOK_MAX).contains(&size) || *total > BOOKS_MAX {
             return Err(Error::Count);
         }
+        spend(u64::from(entries).saturating_mul(ENTRY_WORK))?;
         let lengths = Self::lengths(bits, entries as usize)?;
         let vectors = match bits.need(4)? {
             0 => false,
@@ -146,6 +152,7 @@ impl Book {
     }
 
     fn tree(&self) -> Result<Tree> {
+        spend((self.lengths.len() as u64).saturating_mul(LEAF_WORK))?;
         let mut tree = Tree(vec![[Node::Free; 2]]);
         let mut free = [None; 32];
         *free.first_mut().ok_or(Error::Header)? = Some(0u32);
@@ -177,6 +184,9 @@ impl Book {
 }
 
 fn root(entries: u32, dimensions: u32) -> u32 {
+    if dimensions == 1 {
+        return entries;
+    }
     let fits = |n: &u32| {
         n.checked_pow(dimensions)
             .is_some_and(|power| power <= entries)
@@ -533,12 +543,18 @@ impl Setup {
             modes.push((block, mapping));
         }
         known(bits.flag()?)?;
+        let mut leaves = 0usize;
         let mut trees: Vec<Option<Tree>> = books.iter().map(|_| None).collect();
         for class in floors.iter().flat_map(|floor| &floor.classes) {
             for &book in class.books.iter().chain([&class.master]).flatten() {
                 let slot = trees.get_mut(book).ok_or(Error::Header)?;
                 if slot.is_none() {
-                    *slot = Some(books.get(book).ok_or(Error::Header)?.tree()?);
+                    let book = books.get(book).ok_or(Error::Header)?;
+                    leaves = leaves.saturating_add(book.lengths.len());
+                    if leaves > TREES_MAX {
+                        return Err(Error::Count);
+                    }
+                    *slot = Some(book.tree()?);
                 }
             }
         }
@@ -551,6 +567,8 @@ impl Setup {
     }
 
     fn audio(&self, packet: &[u8], long: u32) -> Result<u32> {
+        let size = packet.len() as u64;
+        spend(size.saturating_mul(SOUND_WORK).saturating_add(PACKET_WORK))?;
         let bits = &mut Bits::new(packet);
         let kind = bits.need(1)?;
         let mode = bits.need(width((self.modes.len() as u32).saturating_sub(1)))?;

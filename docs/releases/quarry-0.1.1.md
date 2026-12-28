@@ -14,6 +14,7 @@ Maps from 0.1.0 open as before and look the same until you change them.
 - **Find a tag** (Ctrl+Shift+F) shows who calls and who answers.
 - **A door with its frame** in one step (Ctrl+Shift+B), and paint for all faces that point the same way (Ctrl+Shift+A).
 - Y takes a height from a surface, K locks what is selected, Ctrl+K locks its kind, Shift+T picks things through a wall.
+- **Quarry for Windows.** This is the first version with a download for Windows, 32-bit or 64-bit.
 - Quarry also runs where the graphics driver offers only OpenGL 2.1, and looks nearly the same there. If the window looks wrong, start it with `--gl21`.
 - On Windows, Quarry looks for Zortch in Steam and in the usual folders, such as `C:\Games\Zortch`. If it finds no game, on any system, the walls are grey and the line at the bottom says so. Click it to choose the folder.
 
@@ -26,7 +27,7 @@ Maps from 0.1.0 open as before and look the same until you change them.
 ## How to start it
 
 - **Linux:** unpack `quarry-0.1.1-linux.tar.gz` into a folder of its own and start `quarry`. It needs a distribution from 2022 or later (glibc 2.34). To play a map it also needs a few 32-bit libraries. The [table in the README](https://github.com/AtmospheresDream/Nextural#play-on-linux-without-wine) names the packages.
-- **Windows:** unpack the whole `quarry-0.1.1-windows.zip` into a folder of its own and start `quarry.exe`. Windows may warn about it, because the program is not signed. Choose **More info**, then **Run anyway**.
+- **Windows Vista with Service Pack 2, Windows 7 with Service Pack 1, or newer:** unpack the whole `quarry-0.1.1-windows.zip` into a folder of its own and start `quarry.exe`. Windows may warn about it, because the program is not signed. Choose **More info**, then **Run anyway**.
 
 Do not put the folder into the folder of the game.
 

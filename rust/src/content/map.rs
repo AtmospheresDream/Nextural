@@ -9,6 +9,7 @@ pub const VIS_MAX: usize = 512;
 const SAND_MAX: f64 = 16_384.0 * 16_384.0;
 const SAND_SIDE_MIN: f64 = 512.0;
 const DEBRIS_MAX: u32 = 1000;
+const ROWS_MAX: usize = 1 << 16;
 
 fn value<'a>(row: &[Attribute<'a>], key: &[u8]) -> &'a [u8] {
     row.iter()
@@ -96,6 +97,9 @@ pub(super) fn unsafe_rows(data: &[u8], meshes: &[Mesh<'_>]) -> Result<Vec<Row>> 
     let mut known: Vec<&[u8]> = meshes.iter().map(|mesh| mesh.name).collect();
     known.sort_unstable();
     walk(data, false, |_, row| {
+        if found.len().max(vis.len()) > ROWS_MAX {
+            return;
+        }
         let (kind, name) = (value(row, b"type"), value(row, b"name"));
         let words = [kind, value(row, b"spec")].map(|word| match word {
             [] => 0..0,
@@ -126,6 +130,9 @@ pub(super) fn unsafe_rows(data: &[u8], meshes: &[Mesh<'_>]) -> Result<Vec<Row>> 
             }
         }
     })?;
+    if found.len().max(vis.len()) > ROWS_MAX {
+        return Err(Error::Count);
+    }
     if vis.len() > VIS_MAX {
         found.append(&mut vis);
         found.sort_unstable_by_key(|(at, _, _)| *at);

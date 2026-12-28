@@ -13,6 +13,7 @@ const MODS_MAX: usize = 1024;
 const FILES_MAX: usize = 16;
 pub const FILE_MAX: usize = 256 * 1024;
 const LINES_MAX: usize = 10000;
+const GUESSES_MAX: usize = 100;
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -621,6 +622,12 @@ fn parse_file(
     };
     let mut section = None;
     let mut skip = false;
+    let mut guesses = GUESSES_MAX;
+    let mut unknown = |name: &str, choices: &mut dyn Iterator<Item = &str>, section: bool| {
+        guesses = guesses.saturating_sub(1);
+        let some = if guesses > 0 { usize::MAX } else { 0 };
+        unknown(name, choices.take(some), section)
+    };
     for (i, line) in text
         .strip_prefix('\u{feff}')
         .unwrap_or(text)
@@ -662,7 +669,7 @@ fn parse_file(
             section = index.get(name);
             if section.is_none() {
                 skip = true;
-                issue(&unknown(name, index.keys().copied(), true));
+                issue(&unknown(name, &mut index.keys().copied(), true));
             }
             continue;
         }
@@ -684,7 +691,7 @@ fn parse_file(
             continue;
         };
         let Some(&idx) = keys.get(key) else {
-            issue(&unknown(key, keys.keys().copied(), false));
+            issue(&unknown(key, &mut keys.keys().copied(), false));
             continue;
         };
         let at = (file, i.saturating_add(1));
@@ -822,14 +829,14 @@ pub struct KeyInfo {
     pub scales_with_difficulty: bool,
 }
 
-pub fn health(files: Vec<Option<&[u8]>>) -> BTreeMap<&'static str, f64> {
-    let rows: Vec<_> = (0..)
+fn vanilla<'a>() -> Vec<Row<'a>> {
+    (0..)
         .map_while(v1::key)
         .enumerate()
         .filter_map(|(i, k)| {
-            (k.name == c"health").then_some(Row {
+            Some(Row {
                 section: k.section.to_str().ok()?,
-                key: "health",
+                key: k.name.to_str().ok()?,
                 kind: k.kind,
                 min: k.min,
                 max: k.max,
@@ -840,7 +847,44 @@ pub fn health(files: Vec<Option<&[u8]>>) -> BTreeMap<&'static str, f64> {
                 hook: i as u32,
             })
         })
-        .collect();
+        .collect()
+}
+
+pub fn usable(data: &[u8]) -> Result<(), String> {
+    let rows = vanilla();
+    let index = schema(&rows).ok_or("the keys of the game cannot be read")?;
+    let mut fault = None;
+    let mut good = false;
+    parse_file(
+        &index,
+        Some(data),
+        0,
+        1,
+        &mut |_, _, line, why| {
+            fault.get_or_insert_with(|| (line, why.to_string_lossy().into_owned()));
+        },
+        &mut |at, _, _, mult, text| {
+            let kind = rows.get(at).ok_or(LINE)?.kind;
+            ScalarOp::parse(kind, mult, text)?;
+            good = true;
+            Ok(())
+        },
+    );
+    match fault {
+        Some((0, why)) => Err(format!(
+            "{why}: it can have {LINES_MAX} lines and {} KiB of text",
+            FILE_MAX / 1024
+        )),
+        Some((line, why)) if !good => Err(format!(
+            "no line in it changes the game, the first fault is in line {line}: {why}"
+        )),
+        _ => Ok(()),
+    }
+}
+
+pub fn health(files: Vec<Option<&[u8]>>) -> BTreeMap<&'static str, f64> {
+    let mut rows = vanilla();
+    rows.retain(|row| row.key == "health");
     let source = Mod {
         id: "preview",
         campaign: false,

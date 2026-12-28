@@ -1,7 +1,9 @@
-use super::{Error, Result, binary::Mesh};
+use super::{Error, Result, binary::Mesh, spend};
 use crate::vfs;
+use std::collections::BTreeMap;
 
 pub(super) const SIZE_MAX: usize = 1 << 20;
+const BYTE_WORK: u64 = 100;
 
 const COMMANDS: &[&[u8]] = &[
     b"SETMSKIN",
@@ -105,6 +107,7 @@ impl<'a> Checked<'a> {
         if data.len() > SIZE_MAX {
             return Err(Error::Size);
         }
+        spend((data.len() as u64).saturating_mul(BYTE_WORK))?;
         let mut block = false;
         let mut functions = 0u32;
         for (i, line) in lines(data).enumerate() {
@@ -151,11 +154,12 @@ impl<'a> Checked<'a> {
 
     pub(super) fn emit(
         &self,
-        mut meshes: Option<&mut [Mesh<'_>]>,
+        meshes: Option<&mut [Mesh<'_>]>,
         mut write: impl FnMut(&[u8]) -> Result,
         mut log: impl FnMut(u64, Error),
     ) -> Result {
         let mut block = false;
+        let mut meshes = meshes.map(named);
         for (line, statement) in statements(self.data) {
             if comment(statement) {
                 write(b"\n")?;
@@ -168,7 +172,7 @@ impl<'a> Checked<'a> {
             let mut storage = [Token::default(); 8];
             let checked = tokenize(statement, &mut storage).and_then(|tokens| {
                 if self.mover {
-                    mover(tokens, &mut block, meshes.as_deref_mut())
+                    mover(tokens, &mut block, meshes.as_mut())
                 } else {
                     allowed(tokens, self.owner)
                 }
@@ -192,6 +196,16 @@ impl<'a> Checked<'a> {
     }
 }
 
+type Named<'a, 'm> = BTreeMap<&'a [u8], &'m mut Mesh<'a>>;
+
+fn named<'a, 'm>(meshes: &'m mut [Mesh<'a>]) -> Named<'a, 'm> {
+    let mut all = BTreeMap::new();
+    for mesh in meshes {
+        all.entry(mesh.name).or_insert(mesh);
+    }
+    all
+}
+
 fn mover_marker(tokens: &[Token<'_>], opening: bool) -> bool {
     match tokens {
         [_, name] => opening && name.quoted && name.bytes.eq_ignore_ascii_case(b"setMover"),
@@ -202,7 +216,7 @@ fn mover_marker(tokens: &[Token<'_>], opening: bool) -> bool {
 fn mover<'a, 't>(
     tokens: &'t [Token<'a>],
     block: &mut bool,
-    meshes: Option<&mut [Mesh<'_>]>,
+    meshes: Option<&mut Named<'_, '_>>,
 ) -> Result<(&'static [u8], &'t [Token<'a>])> {
     let Some((cmd, args)) = tokens.split_first() else {
         return Ok((b"", &[]));
@@ -222,7 +236,7 @@ fn mover<'a, 't>(
     Ok((b"SETMSKIN", args))
 }
 
-fn set_skin(args: &[Token<'_>], meshes: Option<&mut [Mesh<'_>]>) -> Result {
+fn set_skin(args: &[Token<'_>], meshes: Option<&mut Named<'_, '_>>) -> Result {
     let [mesh, skin, slot, first, count] = args else {
         return Err(Error::Arguments);
     };
@@ -233,10 +247,7 @@ fn set_skin(args: &[Token<'_>], meshes: Option<&mut [Mesh<'_>]>) -> Result {
     let Some(meshes) = meshes else {
         return Ok(());
     };
-    let mesh = meshes
-        .iter_mut()
-        .find(|m| m.name == mesh.bytes)
-        .ok_or(Error::Mesh)?;
+    let mesh = meshes.get_mut(mesh.bytes).ok_or(Error::Mesh)?;
     if slot > mesh.slots
         || mesh
             .triangles

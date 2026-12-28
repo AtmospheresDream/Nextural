@@ -680,3 +680,23 @@ fn documented_numbers() {
         );
     }
 }
+
+#[test]
+fn only_the_first_unknown_names_get_a_guess() {
+    let rows = [row("speed", Kind::Float, 100.0, 10.0, 1)];
+    let text = format!("[player]\n{}", "sped = 1\n".repeat(300));
+    let mods = [game_mod("aa", false, vec![text.as_bytes()])];
+    let mut told = Vec::new();
+    resolve(
+        &rows,
+        &mods,
+        None,
+        &mut |_| false,
+        &mut |_, _, _, why| told.push(why.to_string_lossy().contains("did you mean speed?")),
+        None,
+    );
+    assert_eq!(
+        (told.len(), told.iter().filter(|guess| **guess).count()),
+        (300, 99)
+    );
+}

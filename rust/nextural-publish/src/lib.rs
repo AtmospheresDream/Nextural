@@ -14,7 +14,11 @@ pub use sending::{CLOSED, Sending};
 pub use site::{Open, Site, open, public};
 
 use folder::Packed;
-use nxparse::get::{OPEN_ARCHIVE_MAX, OPEN_FILE_MAX, OPEN_UNPACKED_MAX, check_open_archive};
+use nxparse::content::within;
+use nxparse::get::{
+    OPEN_ARCHIVE_MAX, OPEN_FILE_MAX, OPEN_UNPACKED_MAX, OPEN_WORK_MAX, check_inside, check_names,
+    check_open_archive, check_words, words,
+};
 use nxparse::mods::Summary;
 use nxrun::files::{read_plain, write_atomic};
 use recording::Studio;
@@ -253,12 +257,7 @@ impl Publication {
         if !wrong.is_empty() {
             return Err(wrong);
         }
-        check_open_archive(&summary.id, &packed.archive).map_err(|why| {
-            one(
-                "mod",
-                format!("nextural.dev would refuse this mod: {why:?}"),
-            )
-        })?;
+        accepted(summary, &packed.archive).map_err(|why| one("mod", why))?;
         let own = work.join(".publish").join(&summary.id);
         Ok(Self {
             site: Site::default(),
@@ -455,6 +454,20 @@ fn checked(folder: &Path) -> Result<(), Vec<Fault>> {
             .map(|l| Fault::new("mod", folder::shown(l)))
             .collect()),
     }
+}
+
+fn accepted(summary: &Summary, archive: &[u8]) -> Result<(), String> {
+    let look = || {
+        let found = check_open_archive(&summary.id, archive)
+            .map_err(|why| format!("nextural.dev would refuse this mod: {why:?}"))?;
+        check_inside(&found, |_, _| false)?;
+        check_names(summary)?;
+        words(summary)
+            .into_iter()
+            .try_for_each(|(what, text)| check_words(what, text))
+    };
+    within(OPEN_WORK_MAX, look)
+        .unwrap_or_else(|| Err("Its files take too long to unpack and to check, so nextural.dev would refuse it. Save the pictures, sounds and scripts again with a usual program.".into()))
 }
 
 fn levels(folder: &Path, game: &Path, found: &folder::Mod) -> Result<Vec<Level>, Vec<Fault>> {

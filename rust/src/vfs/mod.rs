@@ -268,8 +268,13 @@ fn map_name_ok(name: &[u8]) -> bool {
     valid_local_name(name) && name != b"ending"
 }
 
+const SHARED: &str = "not in a folder that a mod can be shared with, those are maps, mapskin, music, sky, scripts, gamedata, ui and assets. A level goes into maps/map_NAME, without a dir in mod.txt";
+
 pub fn mod_file(id: &str, path: &str) -> Result<String, &'static str> {
-    let text = |e: Error| error_text(e as i32).to_str().unwrap_or("bad path");
+    let text = |e: Error| match e {
+        Error::Folder => SHARED,
+        _ => error_text(e as i32).to_str().unwrap_or("bad path"),
+    };
     let path = normalize(path.as_bytes(), FILE).map_err(text)?;
     if path.as_bytes().iter().filter(|&&c| c == b'/').count() > DEPTH_MAX {
         return Err(text(Error::Depth));
@@ -278,6 +283,19 @@ pub fn mod_file(id: &str, path: &str) -> Result<String, &'static str> {
         map_path(id.as_bytes(), [], path.as_bytes()).map_err(text)?;
     }
     Ok(String::from_utf8_lossy(path.as_bytes()).into_owned())
+}
+
+pub fn place(id: &str, levels: &[(String, String)], path: &str) -> Result<String, &'static str> {
+    let text = |e: Error| error_text(e as i32).to_str().unwrap_or("bad path");
+    let path = normalize(path.as_bytes(), FILE).map_err(text)?;
+    if path.as_bytes() == b"mod.txt" {
+        return Ok("mod.txt".into());
+    }
+    let dirs = levels
+        .iter()
+        .map(|(level, dir)| Some((dir.as_bytes(), level.as_bytes())));
+    let (place, _) = map_path(id.as_bytes(), dirs, path.as_bytes()).map_err(text)?;
+    Ok(String::from_utf8_lossy(place.as_bytes()).into_owned())
 }
 
 pub fn mod_id_ok(id: &str) -> bool {

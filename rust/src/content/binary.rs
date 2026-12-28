@@ -1,4 +1,6 @@
-use super::{Error, Result, in_time, inflate, vorbis};
+use super::{Error, Result, inflate, spend, vorbis};
+
+const PAGE_WORK: u64 = 100;
 
 fn take<'a>(input: &mut &'a [u8], len: usize) -> Result<&'a [u8]> {
     let (part, rest) = input.split_at_checked(len).ok_or(Error::Frame)?;
@@ -21,6 +23,7 @@ pub(super) fn png(data: &[u8]) -> Result {
     let mut palette = false;
     let mut seen_idat = false;
     let mut pixels = Vec::new();
+    let mut room = 0;
     let mut ended_idat = false;
     while !chunks.is_empty() {
         let size = u32::from_be_bytes(field(chunks, 0)?);
@@ -56,12 +59,17 @@ pub(super) fn png(data: &[u8]) -> Result {
             }
             let decoded = scanlines(body, u32::from(depth).saturating_mul(samples), laced == 1)?;
             format = Some((color, depth, decoded));
+            room = inflate::useful(decoded);
             continue;
         };
         match kind {
             b"IDAT" if !ended_idat && (color != 3 || palette) => {
                 seen_idat = true;
-                pixels.extend_from_slice(body);
+                let body = body.get(..room).unwrap_or(body);
+                if !body.is_empty() {
+                    pixels.push(body);
+                }
+                room = room.saturating_sub(body.len());
             }
             b"IEND" if body.is_empty() && !pixels.is_empty() && chunks.is_empty() => {
                 return inflate::zlib(&pixels, decoded);
@@ -140,7 +148,7 @@ pub(super) fn ogg(mut pages: &[u8]) -> Result<u64> {
     let mut continued = false;
     let mut eos = false;
     while !pages.is_empty() {
-        in_time()?;
+        spend(PAGE_WORK)?;
         let page = take(&mut pages, 27)?;
         if !page.starts_with(b"OggS") {
             return Err(Error::Frame);
@@ -488,6 +496,7 @@ pub(super) fn level(data: &[u8]) -> Result<Mesh<'_>> {
 }
 
 pub(super) fn meshes(mut data: &[u8]) -> Result<Vec<Mesh<'_>>> {
+    spend(data.len() as u64)?;
     let (_, names) = table(&mut data, &[b"mdx4vec\0"], TABLE_MAX)?;
     let mut totals = Totals::default();
     let mut out = Vec::with_capacity(names.len());

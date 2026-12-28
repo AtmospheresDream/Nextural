@@ -8,6 +8,7 @@
 
 mod archive;
 mod fixtures;
+mod inside;
 mod list;
 mod open;
 mod place;

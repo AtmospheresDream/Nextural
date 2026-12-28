@@ -57,16 +57,19 @@ pub fn alike(text: &str) -> String {
         .replace("vv", "w")
 }
 
+pub(super) fn owned(text: &str) -> bool {
+    let text = alike(text);
+    OWN_NAMES.contains(&text.as_str()) || text.contains(OWN_NAMES[0])
+}
+
 pub fn copies(owner: &List, of: &Mod) -> bool {
     let same = |ours: &str, theirs: &str| {
         let ours = alike(ours);
         !ours.is_empty() && ours == alike(theirs)
     };
-    let ours = |text: &String| {
-        let text = alike(text);
-        OWN_NAMES.contains(&text.as_str()) || text.contains(OWN_NAMES[0])
-    };
-    [&of.id, &of.title, &of.author].into_iter().any(ours)
+    [&of.id, &of.title, &of.author]
+        .into_iter()
+        .any(|text| owned(text))
         || owner.mods.iter().any(|own| {
             same(&own.id, &of.id) || same(&own.title, &of.title) || same(&own.author, &of.author)
         })

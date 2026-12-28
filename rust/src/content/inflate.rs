@@ -1,11 +1,14 @@
-use super::{Error, Result, in_time};
+use super::{Effort, Error, Result, spend};
 
 const FAST: u32 = 10;
 const SYMBOL_BITS: u32 = 15 + 5 + 15 + 13;
-const SPARE_INPUT: u64 = 64 << 10;
+const SPARE_INPUT: u64 = (64 << 10) + 2;
 const SPARE_TABLES: u64 = 64;
 const BYTES_PER_TABLE: u64 = 120;
-const BLOCKS_PER_LOOK: u32 = 256;
+const BLOCK_WORK: u64 = 40;
+const TABLE_WORK: u64 = 6_000;
+const SYMBOL_WORK: u64 = 12;
+const BYTE_WORK: u64 = 8;
 const LENGTHS: [(u16, u8); 29] = [
     (3, 0),
     (4, 0),
@@ -43,12 +46,23 @@ const ORDER: [usize; 19] = [
 
 struct Bits<'a> {
     data: &'a [u8],
+    later: &'a [&'a [u8]],
     hold: u64,
     count: u32,
     beyond: u32,
 }
 
-impl Bits<'_> {
+impl<'a> Bits<'a> {
+    fn more(&mut self) -> bool {
+        while self.data.is_empty() {
+            let Some((&next, later)) = self.later.split_first() else {
+                return false;
+            };
+            (self.data, self.later) = (next, later);
+        }
+        true
+    }
+
     fn fill(&mut self) {
         while self.count <= 56 {
             let byte = match self.data.split_first() {
@@ -56,6 +70,7 @@ impl Bits<'_> {
                     self.data = rest;
                     byte
                 }
+                None if self.more() => continue,
                 None => {
                     self.beyond = self.beyond.saturating_add(8);
                     0
@@ -82,6 +97,19 @@ impl Bits<'_> {
         let value = self.held(n);
         self.real()?;
         Ok(value)
+    }
+
+    fn raw(&mut self, mut size: usize, out: &mut impl Out) -> Result {
+        while size > 0 {
+            if !self.more() {
+                return Err(Error::Frame);
+            }
+            let (now, later) = self.data.split_at(size.min(self.data.len()));
+            out.raw(now);
+            self.data = later;
+            size = size.saturating_sub(now.len());
+        }
+        Ok(())
     }
 
     fn real(&self) -> Result {
@@ -264,9 +292,16 @@ impl Out for Vec<u8> {
     }
 }
 
-fn block(bits: &mut Bits<'_>, codes: &(Codes, Codes), out: &mut impl Out, size: u64) -> Result {
+fn block(
+    bits: &mut Bits<'_>,
+    codes: &(Codes, Codes),
+    out: &mut impl Out,
+    size: u64,
+    effort: &mut Effort,
+) -> Result {
     let (literals, distances) = codes;
     loop {
+        effort.add(SYMBOL_WORK)?;
         if bits.count < SYMBOL_BITS {
             if let Some((bytes, rest)) = bits.data.split_first_chunk::<2>() {
                 bits.hold |= u64::from(u16::from_le_bytes(*bytes)) << bits.count;
@@ -312,17 +347,13 @@ fn block(bits: &mut Bits<'_>, codes: &(Codes, Codes), out: &mut impl Out, size: 
     }
 }
 
-fn stream(
-    bits: &mut Bits<'_>,
-    out: &mut impl Out,
-    size: u64,
-    mut limits: impl FnMut(bool) -> Result,
-) -> Result {
+fn stream(bits: &mut Bits<'_>, out: &mut impl Out, size: u64, mut tables: u64) -> Result {
     let fixed = fixed().ok_or(Error::Frame)?;
+    let mut effort = Effort::default();
     loop {
         let last = bits.take(1)? == 1;
         let kind = bits.take(2)?;
-        limits(kind == 2)?;
+        effort.add(BLOCK_WORK)?;
         match kind {
             0 => {
                 bits.held(bits.count & 7);
@@ -337,17 +368,14 @@ fn stream(
                 for _ in 0..inside {
                     out.byte(bits.held(8) as u8);
                 }
-                if inside < length {
-                    let rest = length.saturating_sub(inside) as usize;
-                    let (now, later) = bits.data.split_at_checked(rest).ok_or(Error::Frame)?;
-                    out.raw(now);
-                    bits.data = later;
-                }
+                bits.raw(length.saturating_sub(inside) as usize, out)?;
             }
-            1 => block(bits, &fixed, out, size)?,
+            1 => block(bits, &fixed, out, size, &mut effort)?,
             2 => {
+                tables = tables.checked_sub(1).ok_or(Error::Count)?;
+                effort.add(TABLE_WORK)?;
                 let codes = dynamic(bits)?;
-                block(bits, &codes, out, size)?;
+                block(bits, &codes, out, size, &mut effort)?;
             }
             _ => return Err(Error::Frame),
         }
@@ -362,17 +390,25 @@ fn stream(
     }
 }
 
-fn bits(data: &[u8]) -> Bits<'_> {
+fn bits<'a>(data: &'a [&'a [u8]]) -> Bits<'a> {
     Bits {
-        data,
+        data: &[],
+        later: data,
         hold: 0,
         count: 0,
         beyond: 0,
     }
 }
 
-pub(super) fn zlib(data: &[u8], size: u64) -> Result {
-    let (&[method, flags], data) = data.split_first_chunk().ok_or(Error::Frame)?;
+pub(super) fn useful(size: u64) -> usize {
+    let most = size.saturating_mul(2).saturating_add(SPARE_INPUT);
+    most.try_into().unwrap_or(usize::MAX)
+}
+
+pub(super) fn zlib(data: &[&[u8]], size: u64) -> Result {
+    spend(0)?;
+    let bits = &mut bits(data);
+    let [method, flags] = [bits.take(8)? as u8, bits.take(8)? as u8];
     if method & 15 != 8
         || method >> 4 > 7
         || flags & 32 != 0
@@ -380,28 +416,17 @@ pub(super) fn zlib(data: &[u8], size: u64) -> Result {
     {
         return Err(Error::Frame);
     }
-    let useful = size.saturating_mul(2).saturating_add(SPARE_INPUT);
-    let data = data.get(..useful as usize).unwrap_or(data);
-    let mut tables = (size / BYTES_PER_TABLE).saturating_add(SPARE_TABLES);
-    let mut blocks = 0u32;
-    let limits = |own_table: bool| {
-        if own_table {
-            tables = tables.checked_sub(1).ok_or(Error::Count)?;
-        }
-        blocks = blocks.wrapping_add(1);
-        if blocks % BLOCKS_PER_LOOK == 1 {
-            in_time()?;
-        }
-        Ok(())
-    };
-    stream(&mut bits(data), &mut 0u64, size, limits)
+    let tables = (size / BYTES_PER_TABLE).saturating_add(SPARE_TABLES);
+    stream(bits, &mut 0u64, size, tables)
 }
 
 pub(crate) fn whole(data: &[u8], size: usize) -> Result<Vec<u8>> {
+    spend((size as u64).saturating_mul(BYTE_WORK))?;
     let mut out = Vec::new();
     out.try_reserve_exact(size).map_err(|_| Error::Nomem)?;
-    let bits = &mut bits(data);
-    stream(bits, &mut out, size as u64, |_| Ok(()))?;
+    let data = [data];
+    let bits = &mut bits(&data);
+    stream(bits, &mut out, size as u64, u64::MAX)?;
     let unread = bits.count.saturating_sub(bits.beyond);
     if bits.data.is_empty() && unread < 8 && bits.hold == 0 {
         Ok(out)

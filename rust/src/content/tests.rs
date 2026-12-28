@@ -466,16 +466,18 @@ fn tune(setup: &[(u32, u32)], sound: &[(u32, u32)], length: u64) -> Vec<u8> {
 const SOUND: [(u32, u32); 6] = [(0, 1), (1, 1), (200, 8), (100, 8), (1, 1), (0, 5)];
 
 fn picture(size: [u8; 2], format: [u8; 3], data: &[u8]) -> Vec<u8> {
+    let (first, rest) = data.split_at_checked(1).unwrap_or_default();
+    pieces(size, format, &[first, rest])
+}
+
+fn pieces(size: [u8; 2], format: [u8; 3], parts: &[&[u8]]) -> Vec<u8> {
     let [width, height] = size;
     let [depth, color, laced] = format;
     let head = [0, 0, 0, width, 0, 0, 0, height, depth, color, 0, 0, laced];
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
-    for (kind, body) in [
-        (b"IHDR", head.as_slice()),
-        (b"IDAT", data.get(..1).unwrap_or_default()),
-        (b"IDAT", data.get(1..).unwrap_or_default()),
-        (b"IEND", &[]),
-    ] {
+    let parts = parts.iter().map(|part| (b"IDAT", *part));
+    let start = [(b"IHDR", head.as_slice())];
+    for (kind, body) in start.into_iter().chain(parts).chain([(b"IEND", &[][..])]) {
         out.extend((body.len() as u32).to_be_bytes());
         out.extend(kind);
         out.extend(body);
@@ -525,6 +527,22 @@ fn png_streams() {
                     expected,
                     "{size:?} {format:?} {length}"
                 );
+            }
+        }
+    }
+    let long = stored(140);
+    for data in [PACKED, long.as_slice()] {
+        let (size, format) = if data == PACKED {
+            ([12, 12], [8, 6, 0])
+        } else {
+            ([9, 5], [8, 2, 0])
+        };
+        for length in [1, 2, 3, 7, 64] {
+            for (left, expected) in [(data.len(), Ok(())), (data.len() - 5, Err(Error::Frame))] {
+                let data = data.get(..left).unwrap_or_default();
+                let parts: Vec<&[u8]> = data.chunks(length).flat_map(|p| [p, &[]]).collect();
+                let file = pieces(size, format, &parts);
+                assert_eq!(trial(b"a.png", &file), expected, "{length} {left}");
             }
         }
     }
@@ -650,6 +668,16 @@ fn ogg_streams() {
     };
     assert_eq!(trial(b"a.ogg", &height(255)), Ok(()));
     assert_eq!(trial(b"a.ogg", &height(256)), Err(Frame));
+    let deep = |log: u32| {
+        let entries = 1 << log;
+        let mut setup = SETUP.to_vec();
+        setup.splice(
+            3..8,
+            [(entries, 24), (1, 1), (log - 1, 5), (entries, log + 1)],
+        );
+        trial(b"a.ogg", &tune(&setup, &[(0, 8)], 64))
+    };
+    assert_eq!([16, 17, 20].map(deep), [Ok(()), Err(Count), Err(Count)]);
 }
 
 #[test]
@@ -1056,6 +1084,20 @@ fn much_of_one_kind_costs_no_more_than_its_size() {
     }
     let many = time(&one);
     assert!(many < few * 3, "{many:?} for {few:?}");
+    let lines = "SETMSKIN belt1022 skin 0 0 1\n".repeat(5000);
+    let lines = format!("func \"setMover\"\n{lines}endfunc\n");
+    let time = |meshes: &mut [Mesh<'_>]| {
+        fastest(|| {
+            let checked = script::Checked::new(lines.as_bytes(), b"demo", true);
+            let done = checked.and_then(|script| emit(script, Some(meshes)));
+            assert!(done.is_ok_and(|(_, drops)| drops.is_empty()));
+        })
+    };
+    let (many, few) = (
+        time(&mut one),
+        time(one.get_mut(1023..).unwrap_or_default()),
+    );
+    assert!(many < few * 3, "{many:?} for {few:?}");
 }
 
 #[test]
@@ -1143,6 +1185,10 @@ fn vis_boxes() {
         out.get(299..302),
         Some(&[(301, Error::Zone), (302, Error::Mesh), (303, Error::Zone)][..])
     );
+    let belts = |count| format!("<vecsurf>{}</vecsurf>", belt.repeat(count));
+    let count = |count| super::map::unsafe_rows(belts(count).as_bytes(), &[]).map(|r| r.len());
+    assert_eq!(count(1 << 16), Ok(1 << 16));
+    assert_eq!(count((1 << 16) + 1), Err(Error::Count));
 }
 
 type Change = (usize, [u8; 4], Error);
@@ -1434,4 +1480,58 @@ fn full_length_custom_resource() {
 fn sun_accepts_generated_float_maximum() {
     let line = format!("SETMAPSUN demo__room {:.4} 0 0 0\n", f64::from(f32::MAX));
     script_case(b"demo", line.as_bytes(), line.as_bytes(), 0);
+}
+
+#[test]
+fn blocks_of_scripts_are_closed() {
+    let good = include_bytes!("blocks.luau");
+    assert_eq!(super::script(good), Ok(()));
+    for good in [
+        "",
+        "\u{feff}return 1",
+        "x = a > if b then 1 else 2 end",
+        "# ? !",
+    ] {
+        assert_eq!(super::script(good.as_bytes()), Ok(()), "{good}");
+    }
+    for (bad, told) in [
+        (
+            "function f()\nif a then\nend\n",
+            "line 1: this function is never closed",
+        ),
+        (
+            "local x = 1\nend",
+            "line 2: here is end, but nothing is open",
+        ),
+        (
+            "do\nf(1\nend",
+            "line 3: here is end, but the ( of line 2 is still open",
+        ),
+        (
+            "repeat\nend",
+            "line 2: here is end, but the repeat of line 1 is still open",
+        ),
+        (
+            "if a\nend",
+            "line 2: here is end, but the if of line 1 is still open",
+        ),
+        (
+            "x = if a then 1\nprint(x) end",
+            "line 2: here is end, but the if of line 1 is still open",
+        ),
+        ("if a then else else end", "here is else"),
+        ("else", "line 1: here is else, but nothing is open"),
+        ("until x", "here is until"),
+        ("then", "here is then"),
+        ("x = {1, 2)", "here is )"),
+        ("x = 'a\nb'", "line 1: a text has no end"),
+        ("\nx = [[a", "line 2: a text has no end"),
+        ("--[[ a\n]", "line 1: a comment has no end"),
+        ("x = `a{b", "line 1: this { in the text is never closed"),
+        ("x = `a{{b}}`", "line 1: a text has no end"),
+        ("x = `a{b)}`", "here is )"),
+    ] {
+        let why = super::script(bad.as_bytes()).err().unwrap_or_default();
+        assert!(why.contains(told), "{bad}: {why}");
+    }
 }
