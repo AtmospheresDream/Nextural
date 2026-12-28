@@ -6,6 +6,11 @@ static uint64_t popped;
 static nx_update_view offered;
 static const char unchecked[] = "Could not check mods by other makers, so look again later.";
 
+static int resume_join(void)
+{
+    return invitation[0] && !nx_session_state() && (nx_match_lines() || ((page == UPDATES || page == ASK) && for_friend));
+}
+
 static int choices(int y, nx_update_choice now)
 {
     static const char *const all[][2] = {
@@ -64,8 +69,8 @@ static void update_failure(int y, const nx_update_view *v)
         say(y, "Not enough room for the new version.");
     else {
         if (v->at >= 0)
-            y += 18 * block(20, y, 600, 1, nx_job_list()->mods[v->at].title);
-        get_failure(y, &j);
+            y += 18 * block(20, y, 600, 1, v->failed_mod);
+        get_failure(y, &j, v);
     }
 }
 
@@ -75,7 +80,7 @@ static void update_state(int y, const nx_update_view *v)
     int one = v->mods == 1;
     nextural_text(own, v->version);
     int failed = v->failed[0] && (v->state == NX_UPDATE_RESTING || v->state == NX_UPDATE_NEWEST ||
-                                  (v->state == NX_UPDATE_OUT && !strcmp(own + 9, v->failed)));
+                                  (v->state == NX_UPDATE_OUT && !v->foehn && !strcmp(own + 9, v->failed)));
     nx_job_view j = nx_job_look();
     if (failed)
         say(y, "Nextural %s did not start twice.\nYour old version runs.", v->failed);
@@ -86,9 +91,18 @@ static void update_state(int y, const nx_update_view *v)
     else if (v->state == NX_UPDATE_OUT && !nx_job_any(v->version))
         say(y, one ? "A new version of 1 mod is out." : "New versions of %u mods are out.", (unsigned)v->mods);
     else if (v->state == NX_UPDATE_OUT) {
-        say(y, v->version.beta ? "%s is out. It is a beta." : "%s is out.", own);
-        block(20, y + 18, 600, 2, v->news);
-    } else if (v->state == NX_UPDATE_READY && !nx_job_any(v->version))
+        say(y, v->foehn ? "Update Foehn to match Nextural." : v->version.beta ? "%s is out. It is a beta." : "%s is out.", own);
+        block(20, y + 18, 600, 2, v->foehn ? v->names : v->news);
+    } else if (v->state == NX_UPDATE_READY && v->failed_mod[0]) {
+        char mod[sizeof v->failed_mod];
+        memcpy(mod, v->failed_mod, sizeof mod);
+        nx_text_cut(mod, 14, 500);
+        say(y, "%s is ready.\n%s failed. Retry in Get mods.", own, mod);
+    } else if (v->state == NX_UPDATE_READY && check_mods())
+        say(y, "Update ready. Check Multiplayer before\nrestarting the game.");
+    else if (v->state == NX_UPDATE_READY && resume_join())
+        say(y, "Update ready. The game starts again once\nand tries the same code.");
+    else if (v->state == NX_UPDATE_READY && !nx_job_any(v->version))
         say(y, one ? "1 mod is ready.\nStart the game again to use it."
                    : "%u mods are ready.\nStart the game again to use them.", (unsigned)v->mods);
     else if (v->state == NX_UPDATE_READY)
@@ -124,18 +138,13 @@ static const char *not_yet(const nx_update_view *v)
 
 static int may_restart(void) { return !nx_level_runs() && !nx_session_state() && nx_again_can(); }
 
-static void restart_now(void)
-{
-    if (!nx_again())
-        nx_notice("That did not work. Close the game and start\nit again yourself.");
-}
-
 static int start_again(int y)
 {
-    if (!may_restart())
+    if (pending || (!may_restart() && !resume_join()))
         return 0;
-    if (button(START_AGAIN, 20, y, 180, "Start again") && steady())
-        restart_now();
+    const char *action = check_mods() ? "Check mods" : resume_join() ? (may_restart() ? "Start & join" : "Save code") : "Start again";
+    if (button(START_AGAIN, 20, y, 180, action) && steady())
+        restart_join(0);
     return 1;
 }
 
@@ -178,22 +187,28 @@ static void ask_updates(void)
     const nx_update_view *q = &offered;
     nx_update_view v = nx_update_look();
     char own[48];
+    if (!going && v.error == NX_GET_STALE) {
+        set_page(UPDATES);
+        return;
+    }
     if (going && is_another(&v)) {
         offered = v;
         going = 0;
         popped = nx_net_now_ms();
     }
-    int beta = q->version.beta != 0, any = nx_job_any(q->version), one = q->mods == 1, y = beta ? 252 : 150;
+    int beta = q->version.beta && !q->foehn, any = nx_job_any(q->version), one = q->mods == 1, y = beta ? 252 : 150;
     if (going) {
         updating();
         return;
     }
     nextural_text(own, q->version);
-    if (any)
+    if (q->foehn)
+        label(40, "Update Foehn to match Nextural?");
+    else if (any)
         label(40, beta ? "%s is out. It is a beta." : "%s is out. Update now?", own);
     else
         label(40, one ? "A new version of 1 mod is out. Update now?" : "New versions of %u mods are out. Update now?", (unsigned)q->mods);
-    block(20, 74, 600, 2, any ? q->news : q->names);
+    block(20, 74, 600, 2, any && !q->foehn ? q->news : q->names);
     if (any && q->mods)
         label(110, one ? "1 mod is updated with it." : "%u mods are updated with it.", (unsigned)q->mods);
     if (beta) {
@@ -261,11 +276,11 @@ static void updates(void)
         say(y, "%s", not_yet(&v));
     else if (v.state == NX_UPDATE_READY)
         start_again(y);
-    else if (!busy && button(RENEW, 20, y, 180, !out ? "Look now" : v.version.beta ? "Get the beta" : "Update")) {
+    else if (!busy && button(RENEW, 20, y, 180, !out ? "Look now" : v.version.beta && !v.foehn ? "Get the beta" : "Update")) {
         offered = v;
         if (!out)
-            nx_update_now();
-        else if (v.version.beta) {
+            nx_update_now(0);
+        else if (v.version.beta && !v.foehn) {
             ask_about(&v);
             return;
         } else
@@ -287,7 +302,7 @@ static void updates(void)
     } else if (v.beta && v.told && (v.stuck || !v.finished) && !busy && !both)
         say_at(214, y - 4, v.stuck ? "The last finished version needs\nWindows 8 or newer." : "To go back to a finished version,\nrun its installer.");
     if (!v.self)
-        say(196, "This Nextural was not installed in the\nnew way. Only mods are updated.");
+        say(196, "Run the installer to update Nextural.");
     if (v.others_fetch)
         label(368, "%s", unchecked);
     label(v.others_fetch ? 390 : 376, "%s", nx.notice);
@@ -298,7 +313,7 @@ static void open_updates(int friend)
     set_page(UPDATES);
     for_friend = friend;
     if (friend)
-        nx_update_now();
+        nx_update_now(1);
 }
 
 static const char *update_line(void)

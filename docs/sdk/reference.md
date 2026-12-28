@@ -9,6 +9,10 @@
 | Register maps and keep saves separate | [Campaigns](campaigns.md) | [Campaign model](../spec/campaigns.md), [saves and menu](../spec/saves-and-menu.md) |
 | Change a stat | [Gameplay data](gamedata.md) | [Schema and resolution](../spec/gamedata.md) |
 | Handle an event or save script state | [Scripting](scripting.md) | [API signatures](../spec/luau-api.md), [sandbox](../spec/sandbox.md) |
+| Count `beast_*` matches, read `hp_max` or count secrets | [Script a mod](scripting.md) | [Entities](../spec/luau-api.md#entities), [world](../spec/luau-api.md#world) |
+| Tell a save from a fresh start or hear a successful pickup | [Pick an event](scripting.md#pick-an-event) | [`map_start` and `pickup_taken`](../spec/luau-api.md#events) |
+| Keep a picture square after a resize | [Draw a page](scripting.md#draw-a-page) | [`ui.aspect()`](../spec/luau-api.md#ui) |
+| Change music when a switch is pressed | [`setbgm`](levels.md#change-the-music-with-a-tag) | [Manifest](manifest.md) |
 | Share a score or join a host | [Multiplayer](multiplayer.md) | [Network and sync API](../spec/net.md) |
 | Understand an error message or start without mods | [Troubleshooting](troubleshooting.md) | [Safe mode](../spec/saves-and-menu.md#safe-mode), [achievement blocking](../spec/achievements.md), [feature availability](../spec/hook-points.md#missing-hooks) |
 | Look up a limit | [Script budgets](scripting.md#stay-within-a-tick) | [Limits](../spec/limits.md). Use this table if two numbers disagree. |

@@ -264,9 +264,10 @@ static void test_prov(void)
     static const char prov[] =
         "# Provenance\n\n| Id | Note | Author | Reviewer | Date |\n|-|-|-|-|-|\n"
         "| `a.b` | n1 | me | you | 2026-12-08 |\n"
-        "  | a.c | n2 | me | you | 2026-12-08 |\r\n"
+        "  | a.c | [open \\| read](n2) | me | you | 2026-12-08 |\r\n"
         "| a.d | n3 | me | | 2026-12-08 |\n"
         "| a.d | n3 | me | | 2026-12-08 | extra |\n"
+        "| a.d | [open \\| read](n2) | me | you | |\n"
         "| a.e | n4 | me | you |\n"
         "| a.f | n4 | me | you | 2026 \n"
         "| `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` | n | m | y | d |\n";

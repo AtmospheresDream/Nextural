@@ -45,6 +45,7 @@ typedef struct nx_game_api {
     int (*ent_pos)(void *ctx, uint32_t index, float out[3]);
     int (*ent_ori)(void *ctx, uint32_t index, float out[3]);
     int (*ent_hp)(void *ctx, uint32_t index, double *out);
+    int (*ent_hp_max)(void *ctx, uint32_t index, double *out);
     int (*ent_set_hp)(void *ctx, uint32_t index, double hp);
     int (*ent_set_pos)(void *ctx, uint32_t index, const float pos[3]);
     int (*ent_vel)(void *ctx, uint32_t index, float out[3]);
@@ -52,6 +53,7 @@ typedef struct nx_game_api {
     int (*ent_order)(void *ctx, const nx_game_order *order);
 
     size_t (*find)(void *ctx, const char *kind, nx_game_ent *out, size_t cap);
+    int (*secrets)(void *ctx, int32_t *found, int32_t *total);
     int (*raycast)(void *ctx, const float a[3], const float b[3], uint32_t ignore, float hit[3],
                    nx_game_ent *ent);
     int (*trigger)(void *ctx, const char *tag);
@@ -69,6 +71,7 @@ typedef struct nx_game_api {
     double (*time)(void *ctx);
     int (*build)(void *ctx);
 
+    double (*ui_aspect)(void *ctx);
     void (*ui_text)(void *ctx, float x, float y, const char *s, size_t len, float size,
                     uint32_t color, int align);
     void (*ui_rect)(void *ctx, float x, float y, float w, float h, uint32_t color);

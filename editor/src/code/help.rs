@@ -70,8 +70,8 @@ pub const GROUPS: [(&str, &[Help]); 10] = [
             ),
             help(
                 "\"map_start\"",
-                "(map)",
-                "A map has started and its monsters are there. It also comes after a saved game was loaded.",
+                "(map, from_save)",
+                "The map and its monsters are ready. from_save is true when the player loaded a saved game.",
             ),
             help(
                 "\"map_end\"",
@@ -106,7 +106,12 @@ pub const GROUPS: [(&str, &[Help]); 10] = [
             help(
                 "\"pickup\"",
                 "(player, item)",
-                "The player touches something to take. Return false and he does not get it.",
+                "The player tries to take an item. Return false to stop it in solo play or as host.",
+            ),
+            help(
+                "\"pickup_taken\"",
+                "(player, kind, pos)",
+                "The local player took the item. kind is its name and pos is where it lay.",
             ),
             help(
                 "\"zone_enter\"",
@@ -153,8 +158,13 @@ pub const GROUPS: [(&str, &[Help]); 10] = [
             ),
             help(
                 "world.find",
-                "(kind)",
-                "A list of all things of a kind, at most 256. Slow on a big map, so not in every tick.",
+                "(kind_or_prefix)",
+                "Lists all live matches. Use \"beast_*\" for monsters or \"*\" for everything. Each search scans the map.",
+            ),
+            help(
+                "world.secrets",
+                "()",
+                "How many secrets the player has found and how many the map has in total. Both are nil if unavailable.",
             ),
             help(
                 "world.trigger",
@@ -211,6 +221,11 @@ pub const GROUPS: [(&str, &[Help]); 10] = [
             help("ent.pos", "", "Where it is."),
             help("ent.ori", "", "Where it looks, in degrees."),
             help("ent.hp", "", "Its health. nil for things without health."),
+            help(
+                "ent.hp_max",
+                "",
+                "Its starting health, or nil if unknown. Its health can rise above this number.",
+            ),
             help("ent.alive", "", "false once it is dead or gone."),
             help("ent.id", "", "Its number in the running game."),
             help(
@@ -258,6 +273,11 @@ pub const GROUPS: [(&str, &[Help]); 10] = [
     (
         "On the screen",
         &[
+            help(
+                "ui.aspect",
+                "()",
+                "The picture width divided by its height, or nil if either is missing or zero.",
+            ),
             help(
                 "ui.message",
                 "(words)",
@@ -432,6 +452,8 @@ mod tests {
         assert_eq!(of("ui.message").unwrap().name, "ui.message");
         assert_eq!(of("gate:open").unwrap().name, "thing:open");
         assert_eq!(of("me.hp").unwrap().name, "ent.hp");
+        assert_eq!(event("map_start").unwrap().shape, "(map, from_save)");
+        assert_eq!(event("pickup_taken").unwrap().shape, "(player, kind, pos)");
         assert_eq!(of("on").unwrap().name, "on");
         assert!(of("ui.hp").is_none() && of("open").is_none());
         assert!(event("tick").is_some() && event("damage").is_some() && event("hit").is_none());

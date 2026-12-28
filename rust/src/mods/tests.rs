@@ -233,6 +233,10 @@ fn config_roundtrip() -> Parsed<()> {
             3,
         ),
         (
+            "format=1\r\nenabled=alpha\r\nenabled=br\rvo\r\nenabled=bravo",
+            3,
+        ),
+        (
             "format=1\nenabled=alpha\nenabled=../bravo\nenabled=bravo",
             3,
         ),
@@ -266,6 +270,25 @@ fn config_roundtrip() -> Parsed<()> {
     assert_eq!(
         config::write_order(&order).ok().as_deref(),
         Some("bravo\nalpha\nunknown\nbravo\n")
+    );
+    Ok(())
+}
+#[test]
+fn active_line_limit_counts_original_bytes() -> Parsed<()> {
+    let mut data = b"format=1\nenabled=alpha\n#\xef\xbf\xbd".to_vec();
+    data.extend(std::iter::repeat_n(b'x', LINE_MAX - 4));
+    let text = config::readable(&data);
+    assert_eq!(
+        config::active(&Lines::new(text.as_bytes())?, |_, _| {})?
+            .ids
+            .len(),
+        1
+    );
+    data.push(b'x');
+    let text = config::readable(&data);
+    assert_eq!(
+        Lines::new(text.as_bytes()).err().map(|d| (d.code, d.line)),
+        Some((E::Limit, 3))
     );
     Ok(())
 }
@@ -330,6 +353,45 @@ fn dependencies_cycles_and_conflicts() -> Parsed<()> {
             E::Dependency,
             E::Version
         ]
+    );
+    Ok(())
+}
+#[test]
+fn broken_dependency_chain_cannot_block_another_mod() -> Parsed<()> {
+    let blocked = [Id::new("bravo")];
+    let independent = [Id::new("echo")];
+    let needs_bravo = [Dependency {
+        id: blocked[0],
+        ..Default::default()
+    }];
+    let needs_charlie = [Dependency {
+        id: Id::new("charlie"),
+        ..Default::default()
+    }];
+    let mut nodes = ["alpha", "bravo", "charlie", "delta", "echo"].map(|id| resolve::Node {
+        id: Id::new(id),
+        version: Version::default(),
+        requires: match id {
+            "charlie" => &needs_bravo,
+            "delta" => &needs_charlie,
+            _ => &[],
+        },
+        after: if id == "echo" { &blocked } else { &[] },
+        conflicts: match id {
+            "alpha" => &blocked,
+            "delta" => &independent,
+            _ => &[],
+        },
+        enabled: true,
+        rank: 0,
+    });
+    let mut issues = Vec::new();
+    let order = resolve::resolve(&mut nodes, |i, e, _| issues.push((i, e)))
+        .map_err(|e| Diagnostic::new(e, 0, "resolve"))?;
+    assert_eq!(order, [0, 4]);
+    assert_eq!(
+        issues,
+        [(1, E::Conflict), (2, E::Dependency), (3, E::Dependency)]
     );
     Ok(())
 }

@@ -39,28 +39,18 @@ fn array_mut<'a, T>(p: *mut T, n: usize, max: usize) -> Result<&'a mut [T]> {
     }
     unsafe { crate::ffi::array_mut(p, n) }.ok_or(E::Value)
 }
-fn entrance(m: &Manifest, map: &str) -> bool {
+fn entrance(m: &Manifest, map: &Name) -> bool {
     let names = |p, n| array::<Name>(p, n, LINES).unwrap_or_default();
-    let endless = |id: &str| {
-        array(m.campaigns, m.campaign_count, LINES)
-            .unwrap_or_default()
+    let episodes = array(m.episodes, m.episode_count, LINES).unwrap_or_default();
+    let campaigns = array(m.campaigns, m.campaign_count, LINES).unwrap_or_default();
+    super::entrance(
+        map,
+        episodes.iter().map(|e| (&e.id, names(e.maps, e.map_count))),
+        campaigns
             .iter()
             .filter(|c| c.endless != 0)
-            .any(|c| {
-                names(c.episodes, c.episode_count)
-                    .iter()
-                    .any(|e| e.text() == id)
-            })
-    };
-    array(m.episodes, m.episode_count, LINES)
-        .unwrap_or_default()
-        .iter()
-        .filter(|e| {
-            names(e.maps, e.map_count)
-                .first()
-                .is_some_and(|f| f.text() == map)
-        })
-        .any(|e| endless(e.id.text()))
+            .map(|c| names(c.episodes, c.episode_count)),
+    )
 }
 fn export<T>(values: Vec<T>, dst: &mut *mut T, count: &mut usize) -> Result<()> {
     if values.is_empty() {
@@ -663,10 +653,10 @@ pub extern "C" fn nx_mod_skins(surf: *const u8, len: usize, each: Log, ctx: Opaq
     let mut skins = BTreeSet::new();
     let mut rows = 0u32;
     let _ = crate::content::elements(data, |element, attributes| {
-        rows = rows.saturating_add((element == b"mesh").into());
-        if rows > KEPT_ROWS {
+        if element != b"mesh" || rows >= KEPT_ROWS {
             return;
         }
+        rows = rows.saturating_add(1);
         for (_, name) in attributes.iter().filter(|(key, _)| *key == b"skin") {
             skins.extend(CString::new(name.to_ascii_lowercase()));
         }
@@ -685,12 +675,6 @@ const PARTS: [&[u8]; 8] = [
     b"sky",
     b"ui",
 ];
-fn own_id(manifest: &[u8]) -> Option<Id> {
-    Lines::new(manifest).ok()?.iter().find_map(|(_, s)| {
-        let (key, value) = pair(s)?;
-        (key == "id").then(|| mod_id(value).ok()).flatten()
-    })
-}
 struct Scan<'a> {
     loose: bool,
     io: &'a Io,
@@ -819,7 +803,9 @@ impl Scan<'_> {
         };
         match result {
             Err(e) if e == vfs::Error::Notfound as i32 => {
-                self.skipped(name, r.root, &path);
+                if bytes != b"from_disk" {
+                    self.skipped(name, r.root, &path);
+                }
                 free_record(&mut r);
                 return Ok(());
             }
@@ -859,7 +845,7 @@ impl Scan<'_> {
                     }
                     let maps = array(r.manifest.maps, r.manifest.map_count, 1024)?;
                     for m in maps {
-                        if entrance(&r.manifest, m.id.text()) {
+                        if entrance(&r.manifest, &m.id) {
                             continue;
                         }
                         if unsafe { (io.directory)(path.as_ptr(), m.dir.0.as_ptr().cast()) } == 0 {
@@ -910,6 +896,57 @@ impl Scan<'_> {
         Ok(())
     }
 }
+#[unsafe(no_mangle)]
+pub extern "C" fn nx_mod_preview_ready(
+    set: *mut Set,
+    game: *const c_char,
+    id: *const c_char,
+    build: i32,
+    manifest: *const u8,
+) -> i32 {
+    let (Some(s), Some(io), Some(digest)) = (unsafe { set.as_mut() }, IO.get(), unsafe {
+        crate::ffi::bytes(manifest, 32)
+    }) else {
+        return E::Value as i32;
+    };
+    let Ok(folder) = mod_id(ctext(id)) else {
+        return E::Value as i32;
+    };
+    let Ok(ready) = CString::new(format!("{}modsget/ready", ctext(game))) else {
+        return E::Value as i32;
+    };
+    if game.is_null() || unsafe { (io.directory)(game, c"modsget/ready".as_ptr()) } == 0 {
+        return E::Io as i32;
+    }
+    let mut scan = Scan {
+        loose: false,
+        io,
+        s,
+        dir: &ready,
+        build,
+        log: None,
+        ctx: ptr::null_mut(),
+        error: None,
+    };
+    status((|| {
+        let mods = array_mut(scan.s.mods, scan.s.count, MOD_MAX)?;
+        if let Some(at) = mods.iter().position(|m| m.folder == folder) {
+            mods.swap(at, mods.len().saturating_sub(1));
+            free_record(mods.last_mut().ok_or(E::Value)?);
+            scan.s.count = scan.s.count.saturating_sub(1);
+        }
+        scan.folder(unsafe { CStr::from_ptr(id) }, 1)?;
+        let mods = array(scan.s.mods, scan.s.count, MOD_MAX)?;
+        if !mods
+            .iter()
+            .any(|m| m.folder == folder && m.manifest_hash == digest)
+        {
+            return Err(E::Io);
+        }
+        Ok(())
+    })())
+}
+
 #[derive(Default)]
 struct Inner {
     names: Vec<Id>,

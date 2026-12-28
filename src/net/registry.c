@@ -157,6 +157,19 @@ size_t nxn_write_rows(const nx_net_about *about, int count, uint8_t out[NX_NET_D
     return bare.n;
 }
 
+void nxn_prepare_rows(nx_net *n, const nx_net_about *about, int count)
+{
+    if (about && count >= 2 && count <= NX_NET_MODS_MAX) {
+        nxn_wr full = {n->rows, NX_NET_DETAIL_MAX - (size_t)count, 0, 0}, bare = full;
+        if (write_rows(about, count, 1, &full) || write_rows(about, count, 0, &bare)) {
+            n->nrows = full.bad ? bare.n : full.n;
+            n->row_order = count;
+            return;
+        }
+    }
+    n->nrows = nxn_write_rows(about, count, n->rows);
+}
+
 int nx_net_host_mods(const nx_net *n, nx_net_about *out, int max, int *total)
 {
     nxn_rd r;
@@ -190,6 +203,10 @@ int nx_net_host_mods(const nx_net *n, nx_net_about *out, int max, int *total)
 
 int nx_net_host_order(const nx_net *n, uint8_t out[NX_NET_MODS_MAX])
 {
+    if (n && n->host_code == NXN_REJ_MODS && n->host_order) {
+        memcpy(out, n->host_detail + n->nhost_detail, (size_t)n->host_order);
+        return n->host_order;
+    }
     if (!n || n->host_code != NXN_REJ_ORDER || n->nhost_detail != (size_t)n->norder)
         return 0;
     memcpy(out, n->host_detail, n->nhost_detail);

@@ -26,7 +26,7 @@
 enum { NX_OK = 0, NX_ERR, NX_OVER, NX_MEM };
 
 static const char *const event_names[NX_EV_COUNT] = {
-    "map_start", "map_end", "tick", "spawn", "damage", "death", "pickup", "zone_enter",
+    "map_start", "map_end", "tick", "spawn", "damage", "death", "pickup", "pickup_taken", "zone_enter",
     "secret_found", "input", "ui_draw", "save", "load", "net_session_start", "net_session_end",
     "net_join", "net_leave"};
 
@@ -877,6 +877,9 @@ static int push_args(lua_State *L, nx_mod *m, const nx_luau_event *ev, double am
 {
     switch (ev->kind) {
     case NX_EV_MAP_START:
+        push_str(L, ev->str);
+        lua_pushboolean(L, ev->flag != 0);
+        return 2;
     case NX_EV_NET_SESSION_END:
         push_str(L, ev->str);
         return 1;
@@ -904,6 +907,11 @@ static int push_args(lua_State *L, nx_mod *m, const nx_luau_event *ev, double am
         lua_setfield(L, -2, "kind");
         lua_setreadonly(L, -1, 1);
         return 2;
+    case NX_EV_PICKUP_TAKEN:
+        nx_push_ent(L, m, ev->ent);
+        push_str(L, ev->str);
+        lua_pushvector(L, ev->pos[0], ev->pos[1], ev->pos[2]);
+        return 3;
     case NX_EV_DEATH:
     case NX_EV_PICKUP:
     case NX_EV_ZONE_ENTER:

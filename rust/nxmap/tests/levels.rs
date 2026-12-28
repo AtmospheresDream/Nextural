@@ -37,6 +37,23 @@ fn add(plan: &mut Value, list: &str, item: Value) {
 }
 
 #[test]
+fn setbgm_uses_the_game_name() {
+    let mut plan = example();
+    for name in ["ember__theme", "zortch88", "@music/theme"] {
+        add(
+            &mut plan,
+            "actors",
+            json!({"kind":"setbgm","at":[0,0,0],"tag":8,"set":{"wname":name}}),
+        );
+    }
+    let map = read_map(&build("map_music", &plan)).unwrap();
+    let issues = check(&map);
+    let mut warnings = issues.iter().filter(|p| p.code == "setbgm-name");
+    assert!(warnings.next().unwrap().message.contains("mod_id__track"));
+    assert!(warnings.next().is_none());
+}
+
+#[test]
 fn a_built_level_reads_back_as_planned() {
     let dir = build("map_sound", &example());
     let map = read_map(&dir).unwrap();

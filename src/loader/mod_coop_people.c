@@ -212,7 +212,7 @@ static void tell_self(coop_told *t, int same_map)
     }
     t->gun = b.gun > 0 && b.gun < 16 ? (unsigned)b.gun : 0;
     t->hits = hits & 15;
-    t->hp = (unsigned)fmin(9999, fmax(0, ceil(a.hp)));
+    t->hp = a.hp > 0 ? (unsigned)fmin(9999, fmax(1, a.hp)) : 0;
     t->flags |= (a.hp > 0 && !coop.down ? ALIVE : 0) | (coop.idle > 20 ? PAUSED : 0) | (b.crouched ? CROUCHED : 0) |
                 (b.air ? IN_AIR : 0) | (b.aiming ? AIMING : 0) | (b.kicking ? KICKING : 0) |
                 (coop.pressed_at && nx_net_now_ms() - coop.pressed_at < PRESS_MS ? PRESSING : 0);

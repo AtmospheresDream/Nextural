@@ -37,6 +37,10 @@ A saved game does not keep the run. When you load it, you can start a new one.
 
 Hold **USE** to try again. If you see **This map is full of bodies**, restart the level. Bodies and uncollected supplies take up places the next run needs.
 
+## Changes
+
+**2.0.2** A run needs at least one kill to set a record. Messages put quotation marks around names that read like sentences.
+
 ## Change the mod
 
 | File in `scripts` | What it does |

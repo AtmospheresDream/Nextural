@@ -15,15 +15,22 @@ pub(super) struct Selection {
 }
 
 pub(super) fn readable(data: &[u8]) -> String {
-    String::from_utf8_lossy(data)
-        .chars()
-        .map(|c| match c {
-            '\t' | '\n' | '\r' => c,
-            '\u{fffd}' => '?',
-            c if c.is_control() => '?',
-            c => c,
-        })
-        .collect()
+    let mut text = String::with_capacity(data.len());
+    for chunk in data.utf8_chunks() {
+        let mut chars = chunk.valid().chars().peekable();
+        while let Some(c) = chars.next() {
+            if !c.is_control()
+                || matches!(c, '\t' | '\n')
+                || (c == '\r' && chars.peek() == Some(&'\n'))
+            {
+                text.push(c);
+            } else {
+                text.extend(std::iter::repeat_n('?', c.len_utf8()));
+            }
+        }
+        text.extend(std::iter::repeat_n('?', chunk.invalid().len()));
+    }
+    text
 }
 
 pub(super) fn active(lines: &Lines<'_>, mut warn: impl FnMut(u32, &str)) -> Parsed<Selection> {

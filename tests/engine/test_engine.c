@@ -14,7 +14,7 @@
 enum { BASE = 0x1000, ARRAY = 0x3000, HEAD = 0x3100, ROOT = 0x3200, CHILD = 0x3300, GIFT = 0x3380,
        PLAYER = 0x4000, ITEM = 0x4200, ZONE = 0x4400, SECRET = 0x4600, CREATED = 0x4800,
        VTABLE = 0x5000, HEAP = 0x9000 };
-static uint8_t image[0x18000], verified[128];
+static uint8_t image[0x40000], verified[128];
 static uint32_t ids[2048], next_id, heap_at = HEAP, inaccessible, readonly;
 static unsigned nslots, ncreated, nzone, nmulti, nsecret, nmessages, ntext, nrect, ngl;
 static unsigned ev_count[NX_EV_COUNT], ntriggers, forbidden_reads, locks, by_id_calls;
@@ -371,6 +371,21 @@ typedef void (*zone_fn)(uint32_t, uint32_t);
 static void add(uint32_t ptr) { ((add_fn)binding("ent.spawned")->handler)(ptr); }
 static void orig_z(uint32_t ptr, uint32_t id) { assert(ptr && id); ++nzone; }
 static void orig_m(uint32_t ptr, uint32_t id) { assert(ptr && id); ++nmulti; }
+static int taken, offers;
+static void orig_pickup(uint32_t ptr)
+{
+    assert(ptr == ITEM);
+    ++offers;
+    if (taken) {
+        word(at(ptr, "ent.dead"), 1);
+        number(at(ptr, "ent.pos"), 99);
+    }
+    if (taken == 2) {
+        retire(ptr);
+        inaccessible = ptr;
+    }
+}
+
 static void orig_s(uint32_t ptr, uint32_t id)
 {
     uint32_t count = nx_addr_of("secret.count");
@@ -433,7 +448,7 @@ static uint32_t orig_played(name28 name, float x, float y, float z, float volume
 
 static void install(void)
 {
-    const nx_fn orig[] = {(nx_fn)add_orig, dummy, NULL, (nx_fn)orig_z, (nx_fn)orig_m, (nx_fn)orig_s,
+    const nx_fn orig[] = {(nx_fn)add_orig, dummy, (nx_fn)orig_pickup, (nx_fn)orig_z, (nx_fn)orig_m, (nx_fn)orig_s,
                           (nx_fn)orig_struck, (nx_fn)orig_struck, (nx_fn)orig_head, (nx_fn)orig_killed,
                           (nx_fn)orig_played};
     const char *names[] = {"ent.spawned", "ent.freed", "item.pickup", "zone.enter",
@@ -520,6 +535,10 @@ static int on_event(void *user, const nx_luau_event *ev, double *allow)
         double hp;
         assert(api.ent_hp(NULL, ev->ent.index, &hp) && hp == 255);
     }
+    if (ev->kind == NX_EV_PICKUP_TAKEN) {
+        assert(!allow && ev->ent.index == 4 && !strcmp(ev->str, "item_healthkit"));
+        assert(ev->pos[0] == 17 && get(at(ITEM, "ent.dead")) && !api.trigger(NULL, "8"));
+    }
     if (ev->kind == NX_EV_PICKUP) {
         assert(allow && *allow == 1);
         if (cancel)
@@ -550,6 +569,7 @@ static int on_event(void *user, const nx_luau_event *ev, double *allow)
         if (ending)
             assert(!api.trigger(NULL, "8"));
         if (ev->ent.index == check_snapshot) {
+            assert(api.ent_hp_max(NULL, ev->ent.index, &hp) && hp == 100);
             assert(v[1] == 77 && !strcmp(api.ent_kind(NULL, ev->ent.index), "xFish"));
             assert(api.ent_ori(NULL, ev->ent.index, v) && fabsf(v[0] - 90) < 0.01f);
             assert(api.ent_hp(NULL, ev->ent2.index, &hp) && hp == 63);
@@ -653,6 +673,7 @@ static void handles(void)
     assert(api.player_get(NULL, &old) && old.index == 4 && old.gen);
     assert(api.ent_alive(NULL, old.index) && !strcmp(api.ent_kind(NULL, 4), "player"));
     assert(api.ent_hp(NULL, 4, &hp) && hp == 80);
+    assert(api.ent_hp_max(NULL, 4, &hp) && hp == 100);
     assert(api.ent_set_hp(NULL, 4, 101) && api.ent_hp(NULL, 4, &hp) && hp == 101);
     assert(api.ent_set_hp(NULL, 4, 900) && api.ent_hp(NULL, 4, &hp) && hp == 200);
     start_health = 2.5;
@@ -663,6 +684,9 @@ static void handles(void)
     assert(!api.ent_set_hp(NULL, 4, 0) && !api.ent_set_hp(NULL, 4, NAN));
     number(at(PLAYER, "ent.hp_max"), 0);
     assert(!api.ent_hp(NULL, 4, &hp) && !api.ent_set_hp(NULL, 4, 10));
+    assert(!api.ent_hp_max(NULL, 4, &hp));
+    number(at(PLAYER, "ent.hp_max"), NAN);
+    assert(!api.ent_hp_max(NULL, 4, &hp));
     number(at(PLAYER, "ent.hp"), 0);
     assert(api.ent_alive(NULL, 4));
     number(at(PLAYER, "ent.hp_max"), 100);
@@ -675,6 +699,7 @@ static void handles(void)
     readonly = 0;
     assert(api.find(NULL, "*", found, 8) == 1 && found[0].gen == old.gen);
     assert(api.find(NULL, "player", found, 8) == 1);
+    assert(api.find(NULL, "pla*", found, 8) == 1);
     assert(api.find(NULL, "unknown", found, 8) == 0);
     retire(PLAYER);
     inaccessible = PLAYER;
@@ -737,6 +762,8 @@ static void spawning(void)
     add(BEAST);
     assert(!strcmp(api.ent_kind(NULL, last.ent.index), "beast_brute"));
     assert(api.find(NULL, "beast_brute", found, 3) == 1 && api.find(NULL, "xBrute", found, 3) == 1);
+    assert(api.find(NULL, "beast_*", found, 3) == 1 && found[0].index == last.ent.index);
+    assert(!api.find(NULL, "xBr*", found, 3) && !api.find(NULL, "b*e", found, 3));
     name_lookups = 0;
     assert(api.find(NULL, "beast_brute", found, 3) == 1 && !name_lookups);
     assert(api.ent_set_hp(NULL, last.ent.index, 900) && api.ent_hp(NULL, last.ent.index, &hp) && hp == 100);
@@ -744,6 +771,7 @@ static void spawning(void)
     assert(!api.find(NULL, "item_healthkit", found, 3) && !api.find(NULL, "xWasp", found, 3) && by_id_calls == calls);
     number(at(BEAST, "ent.hp"), 0);
     assert(!api.find(NULL, "beast_brute", found, 3));
+    assert(!api.find(NULL, "beast_*", found, 3));
     number(at(BEAST, "ent.hp"), 1);
     assert(api.find(NULL, "beast_brute", found, 3) == 1);
     retire(BEAST);
@@ -753,6 +781,7 @@ static void spawning(void)
     assert(!strcmp(api.ent_kind(NULL, last.ent.index), "xWalkItem"));
     nx_gstr_make(engine_memory(at(WALK_ITEM, "item.type"), 28, 1), "food_soda", 9);
     assert(!strcmp(api.ent_kind(NULL, last.ent.index), "food_soda"));
+    assert(api.find(NULL, "food_*", found, 3) == 1);
     assert(api.find(NULL, "food_soda", found, 3) == 1 && api.find(NULL, "xWalkItem", found, 3) == 1);
     retire(WALK_ITEM);
     nx_engine_kinds(NULL, 0);
@@ -766,7 +795,7 @@ static void spawning(void)
 
 static void events(void)
 {
-    nx_regs r = {0};
+    add_fn offer = (add_fn)binding("item.pickup")->handler;
     uint32_t zid, iid;
     blank(ITEM);
     add(ITEM);
@@ -775,12 +804,13 @@ static void events(void)
     blank(ZONE);
     add(ZONE);
     zid = last.ent.index;
-    r.eax = ITEM;
-    notify("item.pickup", &r);
-    assert(last.kind == NX_EV_PICKUP && last.ent.index == 4 && last.ent2.index == iid && r.eax == ITEM);
+    offer(ITEM);
+    assert(last.kind == NX_EV_PICKUP && last.ent.index == 4 && last.ent2.index == iid && offers == 1);
+    assert(!ev_count[NX_EV_PICKUP_TAKEN]);
     cancel = 1;
-    notify("item.pickup", &r);
-    assert(r.eax == 0 && ev_count[NX_EV_PICKUP] == 2);
+    taken = 1;
+    offer(ITEM);
+    assert(offers == 1 && ev_count[NX_EV_PICKUP] == 2 && !ev_count[NX_EV_PICKUP_TAKEN]);
     cancel = 0;
     ((zone_fn)binding("zone.enter")->handler)(ZONE, 4);
     assert(last.kind == NX_EV_ZONE_ENTER && last.ent.index == zid && last.ent2.index == 4 && nzone == 1);
@@ -794,10 +824,27 @@ static void events(void)
     nx_engine_frame(NULL, 1);
     ((zone_fn)binding("zone.enter_multi")->handler)(ZONE, iid);
     assert(ev_count[NX_EV_ZONE_ENTER] == 3 && nmulti == 4);
+    retire(ZONE);
+    number(at(ITEM, "ent.pos"), 17);
+    offer(ITEM);
+    offer(ITEM);
+    assert(ev_count[NX_EV_PICKUP_TAKEN] == 1 && ev_count[NX_EV_PICKUP] == 3);
+    word(at(ITEM, "ent.dead"), 0);
+    taken = 2;
+    offer(ITEM);
+    assert(ev_count[NX_EV_PICKUP_TAKEN] == 1 && !forbidden_reads);
+    taken = 0;
+    inaccessible = 0;
+    blank(ITEM);
+    add(ITEM);
+    int32_t found, total;
+    word(nx_addr_of("secret.total"), 3);
+    assert(api.secrets(NULL, &found, &total) && found == 0 && total == 3);
     blank(SECRET);
     add(SECRET);
     ((zone_fn)binding("secret.found")->handler)(SECRET, 4);
     assert(last.kind == NX_EV_SECRET_FOUND && last.num == 1);
+    assert(api.secrets(NULL, &found, &total) && found == 1 && total == 3);
     ((zone_fn)binding("secret.found")->handler)(SECRET, 4);
     assert(ev_count[NX_EV_SECRET_FOUND] == 1 && nsecret == 2);
     word(at(SECRET, "ent.dead"), 0);
@@ -893,14 +940,13 @@ static void actors(void)
 static void *worker(void *p)
 {
     char line[] = "copied worker message";
-    nx_regs r = {0};
+    int before = offers;
     (void)p;
     api.ui_message(NULL, line, strlen(line));
     memset(line, 'x', sizeof line);
     assert(!api.in_map(NULL) && !api.ent_alive(NULL, 4));
-    r.eax = ITEM;
-    notify("item.pickup", &r);
-    assert(r.eax == ITEM);
+    ((add_fn)binding("item.pickup")->handler)(ITEM);
+    assert(offers == before + 1);
     return NULL;
 }
 
@@ -942,7 +988,11 @@ static void world_ui(void)
     api.ui_rect(NULL, 0, 0.5f, 1, 0.2f, 0xff0080ff);
     assert(nrect == 1 && ngl == 0 && as_float(drawn[0]) == -81 && fabs(moved[0] - 0.4) < 0.001);
     assert(as_float(drawn[1]) == 240 && moved[1] == 0 && rgba[0] == 1 && rgba[1] == 0);
+    assert(api.ui_aspect(NULL) == 1600.0 / 900);
+    word(nx_addr_of("ui.screen") + 4, 1200);
+    assert(api.ui_aspect(NULL) == 4.0 / 3);
     word(nx_addr_of("ui.screen") + 4, 0);
+    assert(api.ui_aspect(NULL) == 0);
     api.ui_rect(NULL, 0, 0, 1, 1, 0);
     assert(nrect == 1);
     int steps = 0;
@@ -961,12 +1011,12 @@ static void world_ui(void)
 
 static void find_limit_and_reuse(void)
 {
-    enum { SLOTS = 0xb000, OBJECTS = 0xc000, TOTAL = NX_LUAU_FIND_MAX + 8 };
-    nx_game_ent result[NX_LUAU_FIND_MAX + 1], old, collision;
+    enum { SLOTS = 0x18000, OBJECTS = 0x1a000, TOTAL = 2000 };
+    nx_game_ent result[TOTAL + 1], old, collision;
     uint32_t list = nx_addr_of("ent.list"), saved_end = get(list + 4);
     uint32_t replacement = OBJECTS + 64 * TOTAL;
     for (unsigned i = 0; i < TOTAL; ++i) {
-        uint32_t id = i == 0 ? 4 : i == 1 ? 1028 : 200 + i;
+        uint32_t id = i + 4;
         uint32_t ptr = OBJECTS + 64 * i;
         word(SLOTS + 4 * i, ptr);
         word(at(ptr, "ent.id"), id);
@@ -974,11 +1024,11 @@ static void find_limit_and_reuse(void)
     }
     word(list, SLOTS);
     word(list + 4, SLOTS + 4 * TOTAL);
-    result[NX_LUAU_FIND_MAX].gen = 99;
-    assert(api.find(NULL, "*", result, NX_LUAU_FIND_MAX + 1) == NX_LUAU_FIND_MAX);
-    assert(result[NX_LUAU_FIND_MAX].gen == 99);
+    result[TOTAL].gen = 99;
+    assert(api.find(NULL, "*", result, TOTAL + 1) == TOTAL);
+    assert(result[TOTAL].gen == 99 && result[TOTAL - 1].index == TOTAL + 3);
     old = result[0];
-    collision = result[1];
+    collision = result[1024];
     word(at(replacement, "ent.id"), 4);
     word(SLOTS, replacement);
     ids[4] = replacement;
@@ -1851,6 +1901,8 @@ static void event_limits(void)
 
 static void missing_events(void)
 {
+    verified[nx_addr_index(nx_addr_tables, "item.pickup")] = 0;
+    verified[nx_addr_index(nx_addr_tables, "secret.total")] = 0;
     verified[nx_addr_index(nx_addr_tables, "world.trace_level")] = 0;
     verified[nx_addr_index(nx_addr_tables, "player.dead")] = 0;
     verified[nx_addr_index(nx_addr_tables, "ent.speed")] = 0;
@@ -1859,6 +1911,10 @@ static void missing_events(void)
     verified[nx_addr_index(nx_addr_tables, "vt.push")] = 0;
     assert(nx_engine_init(&context));
     nx_engine_fill_api(&api);
+    nx_engine_frame(NULL, 1);
+    int32_t found, total;
+    assert(!api.secrets(NULL, &found, &total));
+    assert(api.missing_events & (1u << NX_EV_PICKUP_TAKEN));
     assert(!api.raycast && !api.ent_vel && !api.ent_awake && !api.ent_order && !api.player_view);
     assert((api.missing_events & (1u << NX_EV_DEATH)) && !(api.missing_events & (1u << NX_EV_DAMAGE)));
     verified[nx_addr_index(nx_addr_tables, "vt.apply")] = 0;

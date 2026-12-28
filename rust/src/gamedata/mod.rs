@@ -279,35 +279,87 @@ const WHOLE: &CStr = c"the value has to be a whole number";
 const SWITCH: &CStr = c"the value has to be 0 or 1, set with =";
 const HOMELESS: &CStr = c"a key has to stand below a [section]";
 
-#[derive(Clone, Copy)]
 enum ScalarOp {
     Set(f64),
     Multiply(f64),
-    DecimalProduct(i64, u32),
+    Integer {
+        digits: Box<str>,
+        places: usize,
+        mult: bool,
+    },
+}
+
+fn integer_product(left: &str, right: &str, places: usize) -> String {
+    let negative = left.starts_with('-') != right.starts_with('-');
+    let left = left.trim_start_matches('-');
+    let right = right.trim_start_matches('-');
+    let len = left.len().saturating_add(right.len());
+    if places >= len || left == "0" || right == "0" {
+        return String::from("0");
+    }
+    let mut product = vec![0u32; len];
+    for (i, a) in left.bytes().rev().enumerate() {
+        for (digit, b) in product.iter_mut().skip(i).zip(right.bytes().rev()) {
+            let pair =
+                u32::from(a.saturating_sub(b'0')).saturating_mul(u32::from(b.saturating_sub(b'0')));
+            *digit = digit.saturating_add(pair);
+        }
+    }
+    let mut carry = 0;
+    for digit in &mut product {
+        let sum = digit.saturating_add(carry);
+        carry = sum / 10;
+        *digit = sum % 10;
+    }
+    let mut result = String::new();
+    for digit in product
+        .into_iter()
+        .skip(places)
+        .rev()
+        .skip_while(|&d| d == 0)
+    {
+        if result.is_empty() && negative {
+            result.push('-');
+        }
+        result.push(char::from(b'0'.saturating_add(digit as u8)));
+    }
+    if result.is_empty() {
+        result.push('0');
+    }
+    result
 }
 
 impl ScalarOp {
-    fn integer(text: &str, n: f64, mult: bool) -> Result<Self, &'static CStr> {
+    fn integer(text: &str, mult: bool) -> Result<Self, &'static CStr> {
         let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((text, "0"));
         let fraction = mantissa.split_once('.').map_or(0, |(_, f)| f.len());
-        let digits = mantissa.replace('.', "");
+        let digits = mantissa.trim_start_matches(['+', '-']).replace('.', "");
         let significant = digits.trim_end_matches('0');
         let zeros = digits.len().saturating_sub(significant.len());
         let places = (fraction as i32)
             .saturating_sub(zeros as i32)
             .saturating_sub(exponent.parse().unwrap_or(i32::MIN));
-        if !mult {
-            if places > 0 && !matches!(significant, "" | "+" | "-") {
-                return Err(WHOLE);
-            }
-            return Ok(Self::Set(n));
+        if significant.is_empty() {
+            return Ok(Self::Integer {
+                digits: "0".into(),
+                places: 0,
+                mult,
+            });
         }
-        if (1..=18).contains(&places)
-            && let Ok(digits) = significant.parse()
-        {
-            return Ok(Self::DecimalProduct(digits, places as u32));
+        if !mult && places > 0 {
+            return Err(WHOLE);
         }
-        Ok(Self::Multiply(n))
+        let mut digits = String::from(if text.starts_with('-') { "-" } else { "" });
+        digits.push_str(significant.trim_start_matches('0'));
+        digits.extend(std::iter::repeat_n(
+            '0',
+            places.saturating_neg().clamp(0, 308) as usize,
+        ));
+        Ok(Self::Integer {
+            digits: digits.into(),
+            places: places.max(0) as usize,
+            mult,
+        })
     }
 
     fn parse(kind: Kind, mult: bool, text: &str) -> Result<Self, &'static CStr> {
@@ -320,36 +372,36 @@ impl ScalarOp {
         }
         let n = decimal(text).ok_or(NUMBER)?;
         match (kind, mult) {
-            (Kind::Int, _) => Self::integer(text, n, mult),
+            (Kind::Int, _) => Self::integer(text, mult),
             (Kind::Float, true) => Ok(Self::Multiply(n)),
             (Kind::Float, false) => Ok(Self::Set(n)),
             _ => Err(LINE),
         }
     }
-    fn apply(self, kind: Kind, baseline: f64) -> Result<f64, &'static CStr> {
+    fn apply(&self, baseline: f64, exact: &mut Option<String>) -> Result<f64, &'static CStr> {
         match self {
-            Self::Set(n) => Ok(n),
-            Self::DecimalProduct(digits, places) => {
-                let divisor = 10_i64.checked_pow(places).ok_or(NUMBER)?;
-                if baseline.fract() == 0.0 && baseline.abs() < i64::MAX as f64 {
-                    return i128::from(baseline as i64)
-                        .checked_mul(i128::from(digits))
-                        .and_then(|p| p.checked_div(i128::from(divisor)))
-                        .map(|v| v as f64)
-                        .ok_or(c"numeric overflow");
-                }
-                Self::Multiply(digits as f64 / divisor as f64).apply(kind, baseline)
+            Self::Set(n) => Ok(*n),
+            Self::Integer {
+                digits,
+                places,
+                mult,
+            } => {
+                let next = if *mult {
+                    let left = exact.get_or_insert_with(|| format!("{baseline:.0}"));
+                    integer_product(left, digits, *places)
+                } else {
+                    digits.to_string()
+                };
+                let value = decimal(&next).ok_or(c"numeric overflow")?;
+                *exact = Some(next);
+                Ok(value)
             }
             Self::Multiply(n) => {
                 let product = baseline * n;
                 if !product.is_finite() {
                     return Err(c"numeric overflow");
                 }
-                Ok(if kind == Kind::Int {
-                    product.trunc()
-                } else {
-                    product
-                })
+                Ok(product)
             }
         }
     }
@@ -383,10 +435,11 @@ impl ScalarPlan {
             return None;
         }
         let mut value = baseline;
+        let mut exact = None;
         let mut overflow = false;
         let mut applied = false;
         for op in &self.ops {
-            if let Ok(next) = op.apply(self.kind, value) {
+            if let Ok(next) = op.apply(value, &mut exact) {
                 value = next;
                 applied = true;
             } else {
@@ -404,12 +457,7 @@ impl ScalarPlan {
 
 pub struct Program(Vec<ScalarPlan>);
 
-fn compile(
-    rows: &[Row<'_>],
-    mods: &[Mod<'_>],
-    active: Option<&str>,
-    warn: &mut Warning<'_>,
-) -> Option<Program> {
+fn check_scalar_rows(rows: &[Row<'_>]) -> Option<()> {
     for row in rows {
         let key = v1::key(row.hook as usize)?;
         if key.section.to_bytes() != row.section.as_bytes()
@@ -422,6 +470,16 @@ fn compile(
             return None;
         }
     }
+    Some(())
+}
+
+fn compile(
+    rows: &[Row<'_>],
+    mods: &[Mod<'_>],
+    active: Option<&str>,
+    warn: &mut Warning<'_>,
+) -> Option<Program> {
+    check_scalar_rows(rows)?;
     let mut plans: Vec<_> = rows
         .iter()
         .map(|r| ScalarPlan {
@@ -448,6 +506,7 @@ fn compile(
 fn operation(
     row: &Row<'_>,
     current: &Value,
+    exact: &mut Option<String>,
     mult: bool,
     text: &str,
     item: &mut dyn FnMut(&str) -> bool,
@@ -472,7 +531,7 @@ fn operation(
             }
         }
         Kind::Bool | Kind::Int | Kind::Float => {
-            v.number = ScalarOp::parse(row.kind, mult, text)?.apply(row.kind, current.number)?;
+            v.number = ScalarOp::parse(row.kind, mult, text)?.apply(current.number, exact)?;
         }
         _ => return Err(LINE),
     }
@@ -574,7 +633,11 @@ fn parse_file(
             .or_else(|| line.strip_suffix('\n'))
             .unwrap_or(line);
         if line
-            .trim_start_matches(|c: char| c.is_whitespace() || c.is_control() || c == '\u{feff}')
+            .trim_start_matches(|c: char| {
+                c.is_whitespace()
+                    || c.is_control()
+                    || matches!(c, '\u{feff}' | '\u{200b}'..='\u{200f}' | '\u{2060}')
+            })
             .starts_with('[')
         {
             section = None;
@@ -692,18 +755,25 @@ fn resolve(
         })
         .collect();
     let mut seen: Vec<_> = (0..rows.len())
-        .map(|_| (Contributors::default(), (0, 0)))
+        .map(|_| (Contributors::default(), (0, 0), None))
         .collect();
     parse_files(rows, mods, active, warn, &mut |idx, mi, at, mult, text| {
         let entry = plan.get_mut(idx).ok_or(LINE)?;
-        entry.value = operation(rows.get(idx).ok_or(LINE)?, &entry.value, mult, text, item)?;
+        let (seen, last, exact) = seen.get_mut(idx).ok_or(LINE)?;
+        entry.value = operation(
+            rows.get(idx).ok_or(LINE)?,
+            &entry.value,
+            exact,
+            mult,
+            text,
+            item,
+        )?;
         entry.changed = 1;
-        let (seen, last) = seen.get_mut(idx).ok_or(LINE)?;
         *last = at;
         seen.mark(mi).ok_or(LINE)
     })?;
     let order = own_last(mods, active);
-    for ((r, e), (seen, last)) in rows.iter().zip(&mut plan).zip(&seen) {
+    for ((r, e), (seen, last, _)) in rows.iter().zip(&mut plan).zip(&seen) {
         let contributors = || {
             let used = order.iter().rev().filter(|i| seen.has(**i));
             used.filter_map(|&i| Some((i, mods.get(i)?)))

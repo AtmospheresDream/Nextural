@@ -103,6 +103,7 @@ nx_get_error nx_get_list_read(nx_get_list *out, const char *game, const void *da
     if (list_error)
         return list_error;
     memset(out, 0, sizeof *out);
+    out->until = now + 60;
     out->count = out->own = withdrawn == 2 ? 1 : 3;
     out->sites = sites;
     for (size_t i = 0; i < out->count; ++i) {
@@ -116,6 +117,11 @@ nx_get_error nx_get_list_read(nx_get_list *out, const char *game, const void *da
     return NX_GET_OK;
 }
 
+size_t nx_get_local_needs(const char *game, const nx_get_mod *mod, nx_mod_dependency needs[16])
+{
+    assert(game && mod && needs);
+    return 0;
+}
 nx_get_error nx_get_open_read(nx_get_list *out, const char *game, const void *owner, size_t owner_len,
                               const void *data, size_t len, const uint8_t (*keys)[32], size_t key_count,
                               nx_get_version nextural, int64_t now)
@@ -135,13 +141,43 @@ nx_get_error nx_get_open_read(nx_get_list *out, const char *game, const void *ow
 }
 int nx_get_open_used(const char *game) { return !game; }
 
+nx_get_error nx_get_disk_read(nx_get_list *out, nx_get_file *files, const char *game,
+                              const nx_get_source *source, nx_get_step step, void *ctx)
+{
+    assert(!strcmp(game, "/game/") && source->key_count == 1 && source->keys[0][0] == 7);
+    assert(source->nextural.major == 1 && source->now > 1700000000 && !source->serial_min);
+    memset(out, 0, sizeof *out);
+    out->until = source->now + 60;
+    out->count = 3;
+    strcpy(files[0].name, "test.zip");
+    strcpy(out->mods[0].id, "disk_mod");
+    out->mods[0].fits = 1;
+    files[1].error = NX_GET_ARCHIVE;
+    files[2].duplicate = 1;
+    while (GET(hold)) {
+        if (step(ctx, 0, 0))
+            return NX_GET_STOPPED;
+        nap();
+    }
+    return list_error;
+}
+
+nx_get_error nx_get_disk_install(const char *game, const nx_get_source *source, const nx_get_file *file,
+                                 const nx_get_mod *mod, const nx_get_local *seen, unsigned flags,
+                                 nx_get_step step, void *ctx, int *waiting)
+{
+    assert(game && source->now && !strcmp(file->name, "test.zip") && !strcmp(mod->id, "disk_mod"));
+    assert(seen->state == NX_GET_ABSENT && flags == NX_GET_UNSIGNED && waiting);
+    return step(ctx, 1, 2) ? NX_GET_STOPPED : install_error;
+}
+
 nx_get_error nx_get_look(nx_get_local *out, const char *game, const nx_get_mod *mod)
 {
     (void)game;
     ++looks;
     while (GET(hold_look))
         nap();
-    out->state = installs && !install_error && !removed && !strcmp(mod->id, "mod_1") ? NX_GET_SAME : found;
+    out->state = installs && !install_error && !removed && !strcmp(mod->id, "mod_1") ? (install_waits ? NX_GET_WAITING : NX_GET_SAME) : found;
     return look_error;
 }
 
@@ -215,13 +251,39 @@ int main(void)
     nx_job_install(0, 0);
     assert(begins == 1 && !fetches && !nx_job_local(0));
 
+    SET(hold, 1);
+    nx_job_disk();
+    assert(nx_job_look().disk && !nx_job_file(0));
+    nx_job_stop();
+    assert(until(0).state == NX_JOB_IDLE);
+    SET(hold, 0);
+    list_error = NX_GET_STALE;
+    nx_job_disk();
+    assert(until(0).error == NX_GET_STALE && !nx_job_file(0));
+    list_error = NX_GET_OK;
+    nx_job_disk();
+    v = until(0);
+    assert(v.listed && v.disk && v.looked == 3 && !strcmp(nx_job_file(0)->name, "test.zip"));
+    nx_job_install(0, 0);
+    nx_job_install(1, NX_GET_UNSIGNED);
+    nx_job_install(2, NX_GET_UNSIGNED);
+    assert(nx_job_look().state == NX_JOB_LIST);
+    install_error = NX_GET_DISK_FULL;
+    nx_job_install(0, NX_GET_UNSIGNED);
+    assert(until(0).error == NX_GET_DISK_FULL && !fetches && !nx_job_changes());
+    install_error = NX_GET_OK;
+    SET(shift, 100);
+    nx_job_install(0, NX_GET_UNSIGNED);
+    assert(until(0).error == NX_GET_STALE && !fetches && !nx_job_changes());
+    SET(shift, 0);
+
     static const int errors[] = {NX_FETCH_OFFLINE, NX_FETCH_UNSAFE,  NX_FETCH_STATUS, NX_FETCH_TOO_BIG,
                                  NX_FETCH_SLOW,    NX_FETCH_NO_CURL, NX_FETCH_BROKEN, NX_FETCH_TOO_OLD};
     for (size_t i = 0; i < sizeof errors / sizeof *errors; ++i) {
         answer = errors[i];
         nx_job_open();
         v = until(0);
-        assert(v.state == NX_JOB_FAILED && v.fetch == answer && !v.listed && !v.installing);
+        assert(v.state == NX_JOB_FAILED && v.fetch == answer && !v.listed && !v.installing && !v.disk);
     }
     answer = 0;
     for (int e = NX_GET_DAMAGED; e <= NX_GET_EARLY; ++e) {
@@ -285,6 +347,33 @@ int main(void)
     v = until(0);
     assert(v.state == NX_JOB_FAILED && v.error == NX_GET_STOPPED && v.listed && !installs);
 
+    SET(hold, 1);
+    n = fetches;
+    nx_job_install(1, 0);
+    for (int i = 0; i < 5000 && GET(fetches) == n; ++i)
+        nap();
+    assert(GET(fetches) == n + 1);
+    SET(shift, 7260);
+    SET(hold, 0);
+    v = until(0);
+    assert(v.state == NX_JOB_FAILED && v.error == NX_GET_STALE && !installs);
+    assert(nx_job_list()->stale);
+    nx_job_install(1, 0);
+    v = until(0);
+    assert(v.error == NX_GET_STALE && fetches == n + 1 && !installs);
+    nx_job_open();
+    assert(until(0).state == NX_JOB_LIST && !nx_job_list()->stale);
+
+    SET(step_stop, 1);
+    nx_job_install(1, NX_GET_LOADED);
+    reach(NX_JOB_CHECKING);
+    SET(shift, GET(shift) + 61);
+    SET(step_stop, 0);
+    v = until(0);
+    assert(v.error == NX_GET_STALE && !v.waiting && !installs && !nx_job_changes());
+    nx_job_open();
+    assert(until(0).state == NX_JOB_LIST && !nx_job_list()->stale);
+
     SET(step_stop, 1);
     nx_job_install(1, 0);
     v = reach(NX_JOB_CHECKING);
@@ -308,7 +397,7 @@ int main(void)
     v = until(0);
     assert(v.state == NX_JOB_FAILED && v.error == NX_GET_DISK_FULL);
     nx_job_seen();
-    assert(nx_job_look().state == NX_JOB_LIST && !nx_job_added());
+    assert(nx_job_look().state == NX_JOB_LIST && !nx_job_changes());
 
     install_error = NX_GET_OK;
     static const nx_get_state there[] = {NX_GET_UPDATE, NX_GET_MINE};
@@ -318,7 +407,7 @@ int main(void)
         nx_job_open();
         until(0);
         nx_job_install(1, 0);
-        assert(until(0).state == NX_JOB_DONE && !nx_job_added());
+        assert(until(0).state == NX_JOB_DONE && nx_job_changes() == i + 1);
         nx_job_seen();
     }
     found = NX_GET_ABSENT;
@@ -327,21 +416,28 @@ int main(void)
     until(0);
     install_waits = 1;
     nx_job_install(1, NX_GET_REPLACE | NX_GET_LOADED);
-    for (int i = 0; i < 5000 && !nx_job_added(); ++i)
+    for (int i = 0; i < 5000 && nx_job_changes() == 2; ++i)
         nap();
-    assert(nx_job_added());
+    assert(nx_job_changes() == 3);
     v = until(0);
     assert(v.state == NX_JOB_DONE && v.waiting && installs == 1 &&
            install_flags == (NX_GET_REPLACE | NX_GET_LOADED));
-    assert(nx_job_local(1)->state == NX_GET_SAME);
-
+    assert(nx_job_local(1)->state == NX_GET_WAITING);
+    const nx_get_mod *pending;
+    assert(nx_job_staged(&pending) == 1 && !strcmp(pending->id, "mod_1"));
+    SET(shift, GET(shift) + 600);
+    answer = NX_FETCH_STATUS;
     nx_job_open();
     v = until(0);
-    assert(v.state == NX_JOB_LIST && nx_job_local(1)->state == NX_GET_SAME);
+    assert(v.state == NX_JOB_FAILED && !v.looked && nx_job_staged(&pending) == 1);
+    answer = 0;
+    nx_job_open();
+    v = until(0);
+    assert(v.state == NX_JOB_LIST && nx_job_local(1)->state == NX_GET_WAITING);
     removed = 1;
     nx_job_open();
     until(0);
-    assert(nx_job_local(1)->state == NX_GET_ABSENT);
+    assert(nx_job_local(1)->state == NX_GET_ABSENT && nx_job_staged(&pending) < 0);
 
     archive_answer = NX_FETCH_STATUS;
     for (withdrawn = 0; withdrawn < 3; ++withdrawn) {
@@ -386,6 +482,11 @@ int main(void)
         assert(v.others == (transfers[i] || checks[i] ? NX_JOB_OTHERS_FAILED : NX_JOB_OTHERS));
         assert(nx_job_list()->count == (i < 4 ? 3 : 4) && fetches == n + (i < 5 ? 2 : 0));
     }
+    SET(shift, 80061);
+    n = fetches;
+    nx_job_open();
+    v = until(0);
+    assert(v.others == NX_JOB_OTHERS && !nx_job_list()->stale && fetches == n + 2);
     SET(shift, 100000);
     SET(hold, 1);
     nx_job_open();

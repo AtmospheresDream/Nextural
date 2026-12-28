@@ -5,8 +5,8 @@ static nx_get_local job_local[NX_GET_MODS_MAX];
 static const char *pretended_note;
 static int pretended, pretended_behind;
 static uint64_t skipped_ms;
-static int job_ready, job_opened, job_stopped, job_added, job_installed = -1;
-static unsigned job_flags;
+static int job_ready, job_opened, job_stopped, job_installed = -1;
+static unsigned job_flags, job_added;
 
 int nx_job_ready(void) { return job_ready; }
 const char *nx_job_test(void) { return NULL; }
@@ -16,9 +16,18 @@ void nx_job_end(void) { --job_begun; }
 nx_job_view nx_job_look(void) { return job_view; }
 const nx_get_list *nx_job_list(void) { return &job_list; }
 const nx_get_local *nx_job_local(size_t i) { return i < job_view.looked ? &job_local[i] : NULL; }
-void nx_job_open(void) { ++job_opened; }
+static nx_get_file job_files[NX_GET_MODS_MAX];
+void nx_job_open(void) { ++job_opened; job_view.disk = 0; }
+void nx_job_disk(void) { job_view.disk = 1; }
+const nx_get_file *nx_job_file(size_t i) { return job_view.disk ? &job_files[i] : NULL; }
 void nx_job_stop(void) { ++job_stopped; }
-int nx_job_added(void) { return job_added; }
+unsigned nx_job_changes(void) { return job_added; }
+static int staged_count;
+int nx_job_staged(const nx_get_mod **mods)
+{
+    *mods = job_list.mods;
+    return staged_count;
+}
 void nx_job_seen(void)
 {
     if (job_view.state == NX_JOB_DONE || job_view.state == NX_JOB_FAILED)
@@ -54,7 +63,11 @@ int nx_update_beta(nx_update_view *v)
     *v = beta_view;
     return 1;
 }
-void nx_update_now(void) { ++update_nows; }
+void nx_update_now(int for_friend)
+{
+    assert(for_friend == (nx_session_behind() != 0));
+    ++update_nows;
+}
 void nx_update_yes(nx_get_build version)
 {
     said_yes = version;
@@ -213,6 +226,148 @@ static void makers_test(nx_get_mod *m, nx_get_local *l)
     m->open = l->new_maker = l->saves_lost = 0;
 }
 
+static void disk_test(void)
+{
+    nx_get_mod *m = job_list.mods;
+    nx_get_file *f = job_files;
+    job_view = (nx_job_view){.state = NX_JOB_LIST, .listed = 1};
+    job_list.count = 0;
+    int before = job_opened;
+    shows("From disk");
+    press(57);
+    shows("mods/from_disk");
+    assert(drew("Check again") && drew("Copy a mod ZIP") && job_opened == before);
+    job_view.listed = 0;
+    job_view.state = NX_JOB_FAILED;
+    job_view.error = NX_GET_STALE;
+    shows("list has expired");
+    job_view.error = NX_GET_NOT_SIGNED;
+    shows("Cannot verify the list");
+    job_view.error = NX_GET_OK;
+    job_view.state = NX_JOB_LIST;
+    job_view.listed = 1;
+    job_list.count = job_view.looked = 7;
+    for (size_t i = 0; i < job_list.count; ++i) {
+        m[i] = (nx_get_mod){.fits = 1, .version = {1, 2, 3}};
+        job_local[i] = (nx_get_local){.state = NX_GET_ABSENT};
+        snprintf(m[i].id, sizeof m[i].id, "disk_%u", (unsigned)i);
+        strcpy(m[i].title, "From home");
+        snprintf(f[i].name, sizeof f[i].name, "copy-%u.zip", (unsigned)i);
+    }
+    f[0].script = 1;
+    memset(m[0].id, 'm', 32);
+    job_local[0].version = (nx_get_version){1, 0, 0};
+    m[2].version = (nx_get_version){65535, 65535, 65535};
+    m[3].version = (nx_get_version){65535, 65535, 65534};
+    f[1].error = NX_GET_INCOMPLETE;
+    memset(m[2].title, 'W', sizeof m[2].title - 1);
+    f[2].duplicate = 1;
+    m[3].releases = m[4].releases = m[4].open = 1;
+    strcpy(m[4].author, "Rosa");
+    memset(f[5].name, 'W', sizeof f[5].name - 1);
+    memset(m[5].title, 'W', sizeof m[5].title - 1);
+    memset(m[5].about, 'W', sizeof m[5].about - 1);
+    press(58);
+    shows("copy-0.zip");
+    assert(drew("From home") && drew("unsigned") && drew("more than one ZIP") && drew("The ZIP is not complete"));
+    assert(drew("65535.65535.65534") && drew("65535.65535.65535"));
+    assert(!strcmp(boxes[box("signed")].text, "signed"));
+    f[1].error = NX_GET_FORBIDDEN;
+    strcpy(f[1].detail, "scripts/helper.dll");
+    shows("File not allowed");
+    assert(drew("scripts/helper.dll"));
+    strcpy(f[1].detail, "desktop.ini");
+    shows("desktop.ini");
+    press(FIRST_GET + 1);
+    shows("beside the mod folder");
+    strcpy(f[1].detail, "yard\\mod.txt");
+    shows("pack the folder again");
+    f[1].error = NX_GET_NOT_ZIP;
+    shows("some other kind of file");
+    f[1].error = NX_GET_LOCKED;
+    shows("without a password");
+    press(BACK);
+    shows("The ZIP has a password");
+    f[1].error = NX_GET_MISSING;
+    strcpy(f[1].detail, "maps/map_yard");
+    shows("maps/map_yard");
+    assert(drew("Missing file or folder"));
+    f[1].detail[0] = 0;
+    f[1].error = NX_GET_NO_MANIFEST;
+    shows("No mod.txt");
+    f[1].error = NX_GET_NEW_FORMAT;
+    shows("Needs a newer Nextural");
+    f[1].error = NX_GET_BAD_NAME;
+    shows("Rename this ZIP");
+    press(NEXT);
+    shows("copy-6.zip");
+    press(FIRST_GET);
+    shows("No signature");
+    press(BACK);
+    press(90);
+    press(FIRST_GET + 1);
+    shows("mod1.zip or mod2.zip");
+    assert(drew("Check again"));
+    assert(!drew("Install"));
+    press(BACK);
+    press(FIRST_GET + 2);
+    shows("Leave just one");
+    assert(drew("No signature") && drew("65535.65535.65535"));
+    assert(!drew("Install"));
+    press(BACK);
+    press(FIRST_GET + 3);
+    f[3].duplicate = 1;
+    shows("Signed by Nextural");
+    assert(drew("Leave just one") && !drew("Install"));
+    f[3].duplicate = 0;
+    press(ACT);
+    assert(job_installed == 3 && !job_flags);
+    press(BACK);
+    press(FIRST_GET + 4);
+    shows("Signed by Rosa");
+    press(BACK);
+    press(FIRST_GET);
+    shows("Runs scripts");
+    assert(drew("all players") && drew("cannot send multiplayer messages"));
+    f[0].net = 1;
+    shows("can send multiplayer messages");
+    offers(ACT, "Install", -1);
+    offers(61, "Cancel", -1);
+    offers(ACT, "Install", -1);
+    offers(60, "Install unsigned", NX_GET_UNSIGNED);
+    job_local[0].state = NX_GET_MINE;
+    offers(ACT, "Replace mine", -1);
+    offers(60, "Install unsigned", -1);
+    assert(!drew("may not load"));
+    assert(!drew("mmm...") && drew("0 KB") && drew("You have 1.0.0"));
+    offers(60, "Replace it?", NX_GET_UNSIGNED | NX_GET_REPLACE);
+    job_local[0].saves_lost = 1;
+    offers(ACT, "Replace mine", -1);
+    offers(60, "Install unsigned", -1);
+    assert(drew("may not load") && drew("modsget/kept"));
+    offers(60, "Replace it?", NX_GET_UNSIGNED | NX_GET_REPLACE);
+    job_local[0].saves_lost = 0;
+    job_local[0].state = NX_GET_WAITING;
+    shows("Ready. Start the game again");
+    job_local[0].state = NX_GET_PENDING;
+    shows("1.0.0 is already waiting");
+    job_local[0].state = NX_GET_BLOCKED;
+    shows("modsget/old");
+    job_local[0].state = NX_GET_BLOCKED_READY;
+    shows("modsget/ready");
+    job_local[0].state = NX_GET_BACKUP;
+    shows("modsget/old");
+    assert(drew("Allow writes to modsget/kept"));
+    job_local[0].state = NX_GET_SAME;
+    press(BACK);
+    shows("installed");
+    press(BACK);
+    assert(job_opened == before);
+    memset(&job_view, 0, sizeof job_view);
+    memset(&job_list, 0, sizeof job_list);
+    memset(job_local, 0, sizeof job_local);
+}
+
 static void get_test(void)
 {
     static const struct {
@@ -253,6 +408,7 @@ static void get_test(void)
     nx.skipped_count = 1;
     shows("Get mods");
     nx.skipped_count = 0;
+    disk_test();
     assert(!job_opened);
     press_and_stay(GET_MODS, "Get mods", "Loading the list");
     assert(job_opened);
@@ -442,7 +598,13 @@ static void get_test(void)
     job_view.state = NX_JOB_DONE;
     m->needs_count = 0;
     size_t on = nx.set.active.enabled_count;
+    assert(!rename("mods/active.txt", "mods/active.test"));
+    assert(!make_dir("mods/active.txt"));
     press(TURN_ON);
+    assert(nx.set.active.enabled_count == on && drew("Could not write mods/active.txt."));
+    assert(!rmdir("mods/active.txt") && !rename("mods/active.test", "mods/active.txt"));
+    press(TURN_ON);
+    assert(!drew("Could not write"));
     assert(nx.set.active.enabled_count == on + 1 && nx_menu_listed("fetched_0") && nx.restart);
     assert(nx_menu_missing(on));
     make_dir("mods/fetched_0");
@@ -464,23 +626,31 @@ static void get_test(void)
     assert(drew("Updated. Start the game again"));
     press(BACK);
     assert(nx_menu_switch("fetched_0", 0) && !remove("mods/fetched_0/mod.txt") && !rmdir("mods/fetched_0"));
-    static const char restart[] = "Start the game again to see the new mods.", empty[] = "No mods here yet.";
-    size_t count = nx.set.count, enabled = nx.set.enabled_count;
-    shows("Mods (");
-    assert(!drew(restart) && !drew(empty));
+    mod("fetched_0", "scope=global\nrequires=unseen\n");
+    size_t count = nx.set.count;
     job_added = 1;
-    shows(restart);
-    nx.set.count = nx.set.enabled_count = 0;
-    shows(restart);
-    assert(!drew(empty) && !drew("Or choose Get mods"));
-    press(CAMPAIGNS);
-    shows(restart);
-    job_added = 0;
-    shows("No mod with a campaign is installed.");
+    press(-1);
+    size_t order[NX_MODS_DISCOVERY_MAX], n = nx_menu_order(order), at = 0;
+    assert(nx.set.count == count && n == count + 1);
+    while (at < n && strcmp(nx_menu_set()->mods[order[at]].folder, "fetched_0"))
+        ++at;
+    assert(at < n);
+    size_t i = order[at];
+    if (at >= 8)
+        press(NEXT);
+    shows("[off]  fetched_0  1.2.3");
+    press(100 + (int)i);
+    shows("Enable");
+    press(10);
+    shows("needs unseen, which is not installed");
+    assert(nx_menu_listed("fetched_0") && nx.set.count == count);
+    press(10);
     press(BACK);
-    shows(empty);
-    nx.set.count = count;
-    nx.set.enabled_count = enabled;
+    assert(!remove("mods/fetched_0/mod.txt") && !rmdir("mods/fetched_0"));
+    ++job_added;
+    shows("Mods (");
+    if (at >= 8)
+        press(90);
     job_ready = 0;
     press(BACK);
 }
@@ -633,6 +803,33 @@ static void question_test(void)
     memset(&update_view, 0, sizeof update_view);
     skipped_ms += 600;
     press(CLOSE_BUTTON);
+
+    asked_view = (nx_update_view){.state = NX_UPDATE_OUT, .version = nx_job_base(NX_VERSION), .foehn = 1, .mods = 1};
+    update_asks = 1;
+    shows("Update Foehn to match Nextural?");
+    assert(drew("1 mod is updated with it."));
+    skipped_ms += 600;
+    update_view = asked_view;
+    update_view.state = NX_UPDATE_READY;
+    update_view.mods = 0;
+    update_view.fetch = NX_FETCH_OFFLINE;
+    strcpy(update_view.failed_mod, "Mod 1");
+    again_can = 1;
+    press(FIRST_ANSWER);
+    update_asks = 0;
+    shows("Foehn " NX_VERSION " is ready.");
+    assert(drew("Mod 1 failed.") && drew("Retry in Get mods.") && drew("Start again"));
+    press(CLOSE_BUTTON);
+    press(0);
+    press(UPDATES_BUTTON);
+    shows("Foehn " NX_VERSION " is ready.");
+    assert(drew("Mod 1 failed.") && drew("Retry in Get mods.") && drew("Start again"));
+    memset(update_view.failed_mod, 'W', sizeof update_view.failed_mod - 1);
+    shows("Retry in Get mods.");
+    press(BACK);
+    press(BACK);
+    again_can = 0;
+    update_view = (nx_update_view){0};
 }
 
 static void friend_test(void)
@@ -665,7 +862,7 @@ static void friend_test(void)
     update_view.state = NX_UPDATE_READY;
     again_can = pretended = 1;
     shows("Leave the session first.");
-    assert(drew("is ready.") && !drew("Start again"));
+    assert(drew("is ready.") && !drew("Start again") && !drew("Save code") && !drew("Start & join"));
     again_can = pretended = 0;
     press(CLOSE_BUTTON);
 
@@ -766,6 +963,20 @@ static void update_test(void)
     update_view.self = 1;
     press_and_stay(UPDATES_BUTTON, "Updates", "Back");
     shows("[on]  Ask me");
+    update_view.foehn = 1;
+    update_view.version = nx_job_base(NX_VERSION);
+    update_view.state = NX_UPDATE_OUT;
+    shows("Update Foehn to match Nextural.");
+    assert(!drew("Get the beta"));
+    update_view.self = 0;
+    shows("Update Foehn to match Nextural.");
+    assert(drew("Run the installer to update Nextural.") && !drew("Only mods are updated."));
+    update_view.self = 1;
+    press(LOOK_NOW);
+    assert(!nx_job_rank(said_yes, update_view.version));
+    update_view.state = NX_UPDATE_READY;
+    shows("Foehn " NX_VERSION " is ready.");
+    update_view = (nx_update_view){.self = 1};
     press(BY_ITSELF);
     assert(update_view.choice == NX_UPDATE_ITSELF && drew("[on]  By itself") && drew("[off]  Betas"));
     press(BETAS_BUTTON);
@@ -837,7 +1048,7 @@ static void update_test(void)
         update_view.choice = NX_UPDATE_ITSELF;
         shows(states[i].text);
         assert((drew("Look now") || drew("Update ") || drew("Get the beta")) == states[i].button);
-        assert(drew("not installed in the") == !update_view.self);
+        assert(drew("Run the installer to update Nextural.") == !update_view.self);
         if (update_view.state != NX_UPDATE_OUT) {
             int n = update_nows;
             press(LOOK_NOW);

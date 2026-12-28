@@ -133,6 +133,7 @@ static void capture(snapshot *s, live_ent *e, int victim)
         strcpy(s->kind, kind);
     s->has_pos = read_position(e, s->pos);
     s->has_ori = read_orientation(e, s->ori);
+    starting_health(e, &s->hp_max);
     s->has_hp = victim || read_health(e, &s->hp);
     s->alive = !victim && (!s->has_hp || s->hp > 0);
 }
@@ -653,19 +654,49 @@ static void freed(nx_regs *r)
         }
 }
 
-static void pickup(nx_regs *r)
+#ifdef _WIN32
+#define ENGINE_ITEM __attribute__((regparm(1)))
+#else
+#define ENGINE_ITEM
+#endif
+
+typedef void (ENGINE_ITEM *pickup_fn)(uint32_t);
+
+static void ENGINE_ITEM pickup(uint32_t ptr)
 {
-    nx_luau_event ev = {0};
+    nx_luau_event ev = {.kind = NX_EV_PICKUP};
     live_ent *item;
     double allow = 1;
     if (!handles_ready() || !entry[PICKUP] || !sink || !player_get(NULL, &ev.ent) ||
-        !(item = from_ptr(r->eax)))
+        !(item = from_ptr(ptr))) {
+        ((pickup_fn)orig_pickup)(ptr);
         return;
-    ev.kind = NX_EV_PICKUP;
+    }
     ev.ent2 = item->handle;
     if (emit(&ev, &allow, 1) || allow <= 0 || generation(NULL, ev.ent.index) != ev.ent.gen ||
         generation(NULL, ev.ent2.index) != ev.ent2.gen)
-        r->eax = 0;
+        return;
+    item = *record(ev.ent2.index);
+    char kind[KIND_MAX + 1];
+    const char *name = item ? map_name_of(item) : NULL;
+    if (!name || !read_position(item, ev.pos)) {
+        ((pickup_fn)orig_pickup)(ptr);
+        return;
+    }
+    strcpy(kind, name);
+    size_t hint = item->slot_hint;
+    observation call = {.ptr = ptr, .prev = observing};
+    observing = &call;
+    ((pickup_fn)orig_pickup)(ptr);
+    observing = call.prev;
+    uint8_t dead;
+    if (call.ptr && locate(ptr, &hint) && read_field(ptr, DEAD, &dead, 1) && dead &&
+        generation(NULL, ev.ent.index) == ev.ent.gen) {
+        ev.kind = NX_EV_PICKUP_TAKEN;
+        ev.str = kind;
+        ev.ent2 = (nx_game_ent){0};
+        emit(&ev, NULL, 1);
+    }
 }
 
 enum { CONTACT_LIMIT = 4096 };
@@ -771,7 +802,7 @@ static void ENGINE_THISCALL secret(uint32_t ptr, uint32_t id)
 const nx_hook_bind nx_engine_binds[] = {
     {"ent.spawned", NX_CONV_CDECL, NULL, (nx_fn)spawned, &orig_spawn},
     {"ent.freed", NX_CONV_NOTIFY, NULL, (nx_fn)freed, &orig_free},
-    {"item.pickup", NX_CONV_NOTIFY, NULL, (nx_fn)pickup, NULL},
+    {"item.pickup", NX_CONV_CUSTOM, "eax=item", (nx_fn)pickup, &orig_pickup},
     {"zone.enter", NX_CONV_THISCALL, NULL, (nx_fn)zone, &orig_zone},
     {"zone.enter_multi", NX_CONV_THISCALL, NULL, (nx_fn)multi_zone, &orig_multi},
     {"secret.found", NX_CONV_THISCALL, NULL, (nx_fn)secret, &orig_secret},

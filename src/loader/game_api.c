@@ -30,6 +30,7 @@ enum entry {
     PLAYER,
     TRIGGER,
     COUNT,
+    TOTAL,
     SKILL,
     SKILL_NAME,
     MAP_TIME,
@@ -108,6 +109,7 @@ static const struct {
                       {"player.entity", NX_K_DATA, NX_T_I32, 0, NULL},
                       {"world.trigger", NX_K_CALL, NX_CONV_CDECL, 36, NULL},
                       {"secret.count", NX_K_DATA, NX_T_I32, 0, NULL},
+                      {"secret.total", NX_K_DATA, NX_T_I32, 0, NULL},
                       {"game.skill", NX_K_DATA, NX_T_I32, 0, NULL},
                       {"game.skill_name", NX_K_CALL, NX_CONV_CUSTOM, 0, "eax=skill,esi=out"},
                       {"game.map_time", NX_K_DATA, NX_T_I32, 0, NULL},
@@ -159,13 +161,13 @@ static const struct {
 
 static const nx_addr_entry *entry[NENTRIES];
 static const nx_addr_table *addresses;
-static nx_fn orig_spawn, orig_free, orig_zone, orig_multi, orig_secret;
+static nx_fn orig_spawn, orig_free, orig_pickup, orig_zone, orig_multi, orig_secret;
 static int build_id, in_map;
 static unsigned unsafe_dispatch;
 static nx_engine_sink sink;
 static void *sink_user;
 
-enum { BUCKETS = 1024, KIND_MAX = 64, LIST_LIMIT = 65536, PLAYER_HP = 200, USABLE = 0x800 };
+enum { BUCKETS = 1024, KIND_MAX = 64, PLAYER_HP = 200, USABLE = 0x800 };
 static const double rad_to_deg = 57.29577951308232;
 
 typedef struct live_ent {
@@ -268,7 +270,7 @@ static int list_view(const uint8_t **slots, size_t *count)
     if (!data(LIST, ends, sizeof ends) || ends[1] <= ends[0] || (ends[0] | ends[1]) % 4)
         return 0;
     size = ends[1] - ends[0];
-    if (size / 4 > LIST_LIMIT)
+    if (size / 4 > NX_LUAU_FIND_MAX)
         return 0;
     *slots = span(ends[0], 0, size, 0);
     *count = size / 4;
@@ -393,7 +395,7 @@ typedef struct {
     nx_game_ent handle;
     char kind[KIND_MAX + 1];
     float pos[3], ori[3];
-    double hp;
+    double hp, hp_max;
     int alive, has_hp, has_pos, has_ori;
 } snapshot;
 
@@ -519,11 +521,32 @@ static int orientation(void *ctx, uint32_t id, float out[3])
     return 1;
 }
 
+static int starting_health(live_ent *e, double *out)
+{
+    float max;
+    if (!e || !out || !read_field(e->ptr, HP_MAX, &max, 4) || !isfinite(max) || max <= 0)
+        return 0;
+    *out = max;
+    return 1;
+}
+
+static int health_max(void *ctx, uint32_t id, double *out)
+{
+    const snapshot *s = snapshot_of(id);
+    (void)ctx;
+    if (!s)
+        return starting_health(resolve(id), out);
+    if (!out || s->hp_max <= 0)
+        return 0;
+    *out = s->hp_max;
+    return 1;
+}
+
 static int read_health(live_ent *e, double *out)
 {
-    float hp, max;
-    if (!e || !out || !read_field(e->ptr, HP_MAX, &max, 4) || !isfinite(max) || max <= 0 ||
-        !read_field(e->ptr, HP, &hp, 4) || !isfinite(hp))
+    float hp;
+    double max;
+    if (!out || !starting_health(e, &max) || !read_field(e->ptr, HP, &hp, 4) || !isfinite(hp))
         return 0;
     *out = hp;
     return 1;
@@ -741,12 +764,34 @@ static int fallen(const live_ent *e)
            (read_field(e->ptr, HP_MAX, &max, 4) && max > 0 && read_field(e->ptr, HP, &hp, 4) && hp <= 0);
 }
 
+static live_ent *live_slot(uint32_t ptr, size_t slot)
+{
+    if (!entry[HP_MAX] || !entry[HP] || entry[HP_MAX]->addr < entry[HP]->addr ||
+        entry[HP_MAX]->addr < entry[ID]->addr || entry[HP_MAX]->addr < entry[DEAD]->addr ||
+        entry[HP_MAX]->addr > UINT32_MAX - 4) {
+        live_ent *e = from_slot(ptr, slot);
+        return e && !fallen(e) ? e : NULL;
+    }
+    const uint8_t *b = span(ptr, 0, entry[HP_MAX]->addr + 4, 0);
+    uint32_t id;
+    float hp, max;
+    if (!b || b[entry[DEAD]->addr])
+        return NULL;
+    memcpy(&id, b + entry[ID]->addr, 4);
+    memcpy(&hp, b + entry[HP]->addr, 4);
+    memcpy(&max, b + entry[HP_MAX]->addr, 4);
+    if ((max > 0 && hp <= 0) || by_id(id) != ptr)
+        return NULL;
+    live_ent *e = remember(id, ptr, slot);
+    return e && e->life != 2 ? e : NULL;
+}
+
 static size_t find(void *ctx, const char *kind, nx_game_ent *out, size_t cap)
 {
     const uint8_t *slots;
     const char *class;
     size_t n, found = 0;
-    int any;
+    uint32_t me = 0;
     (void)ctx;
     if (!handles_ready() || !kind || !out || !cap || !list_view(&slots, &n))
         return 0;
@@ -758,17 +803,34 @@ static size_t find(void *ctx, const char *kind, nx_game_ent *out, size_t cap)
         out[0] = e->handle;
         return 1;
     }
-    any = strcmp(kind, "*") == 0;
-    class = class_of(kind);
-    for (size_t i = 0; i < n && found < cap && found < NX_LUAU_FIND_MAX; ++i) {
+    const char *star = strchr(kind, '*');
+    size_t prefix = star ? (size_t)(star - kind) : 0;
+    if (star && star[1])
+        return 0;
+    if (prefix)
+        data(PLAYER, &me, 4);
+    class = star ? NULL : class_of(kind);
+    for (size_t i = 0; i < n && found < cap; ++i) {
         uint32_t ptr;
         live_ent *e;
         memcpy(&ptr, slots + i * 4, 4);
-        if (ptr && (any || !other_kind(ptr, kind, class)) && (e = from_slot(ptr, i)) &&
-            (any || is_kind(e, kind, class)) && !fallen(e))
-            out[found++] = e->handle;
+        if (!ptr || (!star && other_kind(ptr, kind, class)) || !(e = live_slot(ptr, i)))
+            continue;
+        if (prefix) {
+            const char *name = e->handle.index == me ? "player" : map_name_of(e);
+            if (!name || strncmp(name, kind, prefix))
+                continue;
+        } else if (!star && !is_kind(e, kind, class))
+            continue;
+        out[found++] = e->handle;
     }
     return found;
+}
+
+static int secrets(void *ctx, int32_t *found, int32_t *total)
+{
+    return active_map(ctx) && found && total && data(COUNT, found, 4) && data(TOTAL, total, 4) &&
+           *found >= 0 && *total >= 0;
 }
 
 static int actor_view(live_ent *e, nx_actor *out)
@@ -1559,6 +1621,10 @@ void nx_engine_fill_api(nx_game_api *api)
         api->missing_events |= 1u << NX_EV_DAMAGE;
     if (!death_ready())
         api->missing_events |= 1u << NX_EV_DEATH;
+    if (!trackable() || !entry[PICKUP] || !entry[PLAYER])
+        api->missing_events |= (1u << NX_EV_PICKUP) | (1u << NX_EV_PICKUP_TAKEN);
+    if (!entry[POS] || !entry[TYPE] || !entry[TYPE_NAME])
+        api->missing_events |= 1u << NX_EV_PICKUP_TAKEN;
     api->want = want;
     api->in_map = active_map;
     api->map_bounds = map_bounds;
@@ -1568,6 +1634,7 @@ void nx_engine_fill_api(nx_game_api *api)
     api->ent_pos = position;
     api->ent_ori = orientation;
     api->ent_hp = health;
+    api->ent_hp_max = health_max;
     api->ent_set_hp = set_health;
     api->ent_set_pos = set_position;
     api->ent_vel = trackable() && row[SPEED] ? velocity : NULL;
@@ -1577,6 +1644,7 @@ void nx_engine_fill_api(nx_game_api *api)
     api->raycast = trackable() && entry[TYPE] && entry[FLAGS] && entry[LEVEL] && entry[TRACE_LEVEL] &&
                    entry[TRACE_ENTITY] && entry[MOVER_SHAPE] && entry[VT_SHAPE] && entry[CONTACT] ? raycast : NULL;
     api->find = find;
+    api->secrets = secrets;
     api->trigger = trigger;
     api->kind_registered = registered;
     api->spawn = spawn;
@@ -1587,6 +1655,7 @@ void nx_engine_fill_api(nx_game_api *api)
     api->skill = skill;
     api->time = map_time;
     api->build = game_build;
+    api->ui_aspect = ui_aspect;
     api->ui_text = ui_text;
     api->ui_rect = ui_rect;
     api->ui_message = ui_message;

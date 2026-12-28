@@ -21,7 +21,7 @@
 #endif
 
 enum { ABSENT, PLAIN_FILE, FOLDER, ODD };
-enum { UNLOCKED, SHARED, ALONE };
+enum { UNLOCKED, SHARED, ALONE, WRITER };
 enum { USED, MOVER };
 #define LOCK_NAME "mods/use.lock"
 
@@ -581,15 +581,33 @@ static int lock(void *root, int how)
         file = lock_open(root);
     if (file == NO_FILE)
         return 0;
+    if (how == WRITER) {
+        if (before != SHARED)
+            return 0;
+        for (tries = 40; tries > 0; --tries) {
+            if (take(file, MOVER, 1)) {
+                held = WRITER;
+                return 1;
+            }
+            rest();
+        }
+        return 0;
+    }
+    if (before == WRITER && how != ALONE) {
+        give(file, MOVER);
+        held = before = SHARED;
+        if (how == SHARED)
+            return 1;
+    }
     held = UNLOCKED;
-    if (how == ALONE && !take(file, MOVER, 1)) {
+    if (how == ALONE && before != WRITER && !take(file, MOVER, 1)) {
         held = before;
     } else if (how == ALONE) {
-        if (before == SHARED)
+        if (before == SHARED || before == WRITER)
             give(file, USED);
         if (take(file, USED, 1))
             held = ALONE;
-        else if (before == SHARED && take(file, USED, 0))
+        else if ((before == SHARED || before == WRITER) && take(file, USED, 0))
             held = SHARED;
         if (held != ALONE)
             give(file, MOVER);

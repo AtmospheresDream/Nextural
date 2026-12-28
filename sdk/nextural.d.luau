@@ -5,6 +5,7 @@ export type Entity = {
     read vel: vector?,
     read awake: boolean?,
     read hp: number?,
+    read hp_max: number?,
     read alive: boolean,
     read id: number,
     read peer: PeerId?,
@@ -28,13 +29,14 @@ export type FieldType = "bool" | "u8" | "u16" | "u32" | "i32" | "f32" | "str" | 
 export type MapInfo = { name: string, mod: string?, local_name: string?, campaign: string?, episode: string? }
 export type MapEndReason = "exit" | "death" | "load" | "quit" | "other"
 
-export type EventRegistration = ((event: "map_start", handler: (map: string) -> ()) -> ())
+export type EventRegistration = ((event: "map_start", handler: (map: string, from_save: boolean) -> ()) -> ())
     & ((event: "map_end", handler: (map: string, reason: MapEndReason) -> ()) -> ())
     & ((event: "tick", handler: (dt: number) -> ()) -> ())
     & ((event: "spawn", handler: (ent: Entity) -> ()) -> ())
     & ((event: "damage", handler: (ent: Entity, info: DamageInfo) -> ...(number | false | nil)) -> ())
     & ((event: "death", handler: (ent: Entity, killer: Entity?) -> ()) -> ())
     & ((event: "pickup", handler: (player: Entity, item: Entity) -> ...(false | nil)) -> ())
+    & ((event: "pickup_taken", handler: (player: Entity, kind: string, pos: vector) -> ()) -> ())
     & ((event: "zone_enter", handler: (zone: Entity, ent: Entity) -> ()) -> ())
     & ((event: "secret_found", handler: (count: number) -> ()) -> ())
     & ((event: "input", handler: (action: InputAction, down: boolean) -> ()) -> ())
@@ -50,7 +52,8 @@ declare on: EventRegistration
 export type World = {
     map_name: () -> string,
     map_info: () -> MapInfo,
-    find: (kind: string) -> { Entity },
+    find: (kind_or_prefix: string) -> { Entity },
+    secrets: () -> (number?, number?),
     raycast: (from: vector, to: vector, ignore: Entity?) -> (boolean, vector?, Entity?),
     trigger: (tag: string) -> boolean,
     spawn: (kind: string, pos: vector, ori: vector?) -> Entity?,
@@ -69,6 +72,7 @@ export type Game = {
 }
 export type TextOptions = { size: number?, color: number?, align: ("left" | "center" | "right")? }
 export type UI = {
+    aspect: () -> number?,
     text: (x: number, y: number, s: string, opts: TextOptions?) -> (),
     rect: (x: number, y: number, w: number, h: number, color: number) -> (),
     image: (path: string, x: number, y: number, w: number, h: number) -> (),

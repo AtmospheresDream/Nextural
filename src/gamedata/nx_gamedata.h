@@ -70,6 +70,7 @@ nx_gd_program *nx_gd_compile(const nx_gd_row *, size_t, const nx_gd_mod *, size_
                              const char *, nx_gd_warn, void *);
 void nx_gd_program_free(nx_gd_program *);
 int nx_gd_configured(const nx_gd_program *, size_t);
+int nx_gd_configured_by_mod(const nx_gd_row *, size_t, const nx_gd_mod *, size_t, int *);
 size_t nx_gd_origin(const nx_gd_program *, size_t, size_t *file, size_t *line);
 int nx_gd_evaluate(const nx_gd_program *, size_t, double, double *);
 #endif

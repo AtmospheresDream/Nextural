@@ -592,6 +592,14 @@ fn full_length_music_and_sky() {
 }
 
 #[test]
+fn mod_file_counts_folders_after_normalising() {
+    let path = format!("scripts/{}main.luau", "lib//".repeat(15));
+    assert!(mod_file("ember", &path).is_ok());
+    let deeper = format!("scripts/{}main.luau", "lib\\".repeat(16));
+    assert_eq!(mod_file("ember", &deeper), Err("folder too deep"));
+}
+
+#[test]
 fn mod_files_stay_in_the_read_folders() {
     assert_eq!(mod_file("ember", "mod.txt").as_deref(), Ok("mod.txt"));
     assert_eq!(

@@ -308,6 +308,16 @@ These actors work all the time and need no tag:
 
 **Saving.** The game has no checkpoint to place. The player saves when he likes, the game keeps his progress at each change to the next level, and whoever falls out of a level returns to the last safe place.
 
+### Change the music with a tag
+
+Suppose your mod has `id = ember` and a file `music/theme.ogg`. To start the map with that track, put `bgm = @music/theme` in its `[map first]` section in `mod.txt`. To switch to it during play, start with a different track and add this entry to `actors` in the plan.
+
+```json
+{"kind": "setbgm", "at": [0, 0, -256], "tag": 8, "set": {"wname": "ember__theme"}}
+```
+
+Give a switch or trigger `"sends": 8`. The game looks up `mod_id__track` with two underscores and no extension. `nxmap check` warns if `wname` starts with `@music/`.
+
 ## Textures
 
 `list_entities`, `show_textures` and the [stock maps](../design/stock-maps.md) show what the game has. `show_textures` finds textures by name, and most are called `tile` and a number. Look for stone or wood on its sheets with `on`, not with `search`.
@@ -371,6 +381,7 @@ A block with `nocol` that stands on the floor takes away the floor below it. Let
 | `enemy-wall`, `enemy-overlap`, `enemy-close` | No room to appear, a risk of appearing inside the player or a clear view from the call within 200 units. |
 | `jump-space`, `jump-overlap`, `jump-nowhere` | A blocked landing, two overlapping nodes or no clear approach found. |
 | `tag-unheard`, `exit-locked` | A tag nobody listens to. An exit that nothing unlocks. |
+| `setbgm-name` | A `setbgm` actor uses `@music/`. Give it the [game name](#change-the-music-with-a-tag) of the track. |
 | `trigger-loose` | A `trig` box that sends no tag. In the game it opens every tagged door and mover near it. |
 | `door-low`, `door-narrow` | The player does not fit through the opening. |
 | `no-start`, `two-starts`, `start-blocked`, `start-low` | The start is missing, doubled, inside a wall or too low. |

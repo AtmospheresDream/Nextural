@@ -26,6 +26,7 @@ enum screen {
     CAMPAIGN,
     SLOTS,
     LEAVE,
+    RESTART_GAME,
     NETWORK,
     HOST,
     PORTS,
@@ -37,6 +38,8 @@ enum screen {
     SUPPORT,
     GET,
     GET_MOD,
+    FROM_DISK,
+    DISK_MOD,
     ASK,
     UPDATES
 };
@@ -46,11 +49,14 @@ static enum field focus;
 static nx_fn orig_frame, orig_text;
 static size_t selected, offset, offsets[UPDATES + 1], campaign, episode, slot_count;
 static int skill = 1, reveal, wanted;
-static enum screen came_from;
+static enum screen came_from, restart_from;
 static nx_menu_slot slots[256];
 static char ip[16] = "0.0.0.0", public_ip[16], port[6] = "27960", code[65], key[27];
 static char remote_ip[16], remote_port[6] = "27960";
-static int join_parts, suggested = 1 << IP, asking, aside, coming;
+static int join_parts, suggested = 1 << IP, asking, aside, coming, pending, returning;
+static unsigned char saved[80 + NX_NET_HASH_LEN + 65536];
+static size_t undo_at, undo_len;
+static char invitation[sizeof code];
 static const char COME_BACK[] = "mods/join.txt";
 static unsigned char *conflicts;
 static size_t conflicts_len;
@@ -221,8 +227,8 @@ static void set_page(enum screen next)
 {
     if (next != page && page != MAIN)
         nx.notice[0] = 0;
-    if (next == NETWORK && page != NETWORK)
-        nx_match_refresh();
+    if (((next == NETWORK && page != NETWORK) || (page == NETWORK && next == LIST)) && nx_match_lines())
+        nx_menu_changed();
     if (page == LIST)
         aside = 0;
     offsets[page] = offset;
@@ -240,6 +246,10 @@ static void pager(size_t total, size_t rows)
         offset += rows;
 }
 
+static void restart_join(int order);
+static int scan_failed;
+static int check_mods(void) { return nx_match_lines() && (scan_failed || nx_match_blocked() || nx_match_takes()); }
+
 #include "../get/page.inc"
 #include "../get/update.inc"
 
@@ -248,24 +258,38 @@ static const char *mod_name(const nx_mod_record *m)
     return m->manifest.title[0] ? m->manifest.title : m->folder;
 }
 
-static const char new_mods[] = "Start the game again to see the new mods.";
+static const char *version_text(char out[48], const nx_mod_record *m)
+{
+    nx_mod_version v = m->manifest.version, now;
+    size_t n = 0;
+    for (int i = 0; nx_slot(i); ++i)
+        if (!strcmp(nx_slot(i)->folder, m->folder)) {
+            now = nx_slot(i)->manifest.version;
+            if (now.major != v.major || now.minor != v.minor || now.patch != v.patch)
+                n = (size_t)snprintf(out, 48, "%u.%u.%u, then ", now.major, now.minor, now.patch);
+        }
+    snprintf(out + n, 48 - n, "%u.%u.%u", v.major, v.minor, v.patch);
+    return out;
+}
 
 static void mod_list(void)
 {
     size_t order[NX_MODS_DISCOVERY_MAX], n = nx_menu_order(order);
     char s[192];
+    if (offset >= n)
+        offset = 0;
     int crowded = nx.skipped_count && nx_job_ready(), updated = nx_update_there();
     snprintf(s, sizeof s, crowded && updated ? "Mods (%u)" : "Mods (%u)    Nextural %s", (unsigned)n, NX_VERSION);
     block(20, crowded && !updated ? 8 : 12, crowded ? 150 : 600, 2, s);
     for (size_t i = offset; i < n && i < offset + 8; ++i) {
-        nx_mod_record *m = &nx.set.mods[order[i]];
-        nx_mod_version v = m->manifest.version;
+        nx_mod_record *m = &nx_menu_set()->mods[order[i]];
         const char *state = nx_menu_enabled(order[i]) ? "[on]" : "[off]", *name = mod_name(m);
         int warning = m->build_warning || (m->slot >= 0 && nx.warnings[m->slot][0]);
         const char *mark = m->issue.code ? "  error" : warning ? "  warning" : "";
-        char version[20] = "";
-        if (m->manifest.title[0])
-            snprintf(version, sizeof version, "  %u.%u.%u", v.major, v.minor, v.patch);
+        char version[50] = "  ";
+        version_text(version + 2, m);
+        if (!m->manifest.title[0])
+            version[0] = 0;
         size_t room = button_letters(600) - strlen(state) - 2 - strlen(version) - strlen(mark);
         int cut = strlen(name) > room;
         snprintf(s, sizeof s, "%s  %.*s%s%s%s", state, (int)room - (cut ? 3 : 0), name,
@@ -276,9 +300,7 @@ static void mod_list(void)
             return;
         }
     }
-    if (nx_job_added())
-        label(n ? 306 : 60, new_mods);
-    else if (!n) {
+    if (!n) {
         if (nx_job_ready())
             label(150, "Or choose Get mods and take one from the list.");
         paragraph(60, 4,
@@ -309,12 +331,21 @@ static void mod_list(void)
                 nx_link_sign_in();
         }
     }
-    if (button(2, 20, 330, 180, "Campaigns"))
+    if (button(2, 20, 330, 128, "Campaigns"))
         set_page(CAMPAIGNS);
-    if (nx.ctx->mode == NX_MODE_MODDED && button(3, 214, 330, 180, "Multiplayer"))
-        set_page(NETWORK);
-    if (button(52, 408, 330, 212, "Build support"))
+    int plays = nx.ctx->mode == NX_MODE_MODDED;
+    if ((plays || (!nx.ctx->safe_mode && !nx.ctx->unsupported)) && button(3, 154, 330, 152, "Multiplayer")) {
+        if (plays)
+            set_page(NETWORK);
+        else
+            nx_notice("Multiplayer needs at least one mod. Switch one on and start the game again.");
+    }
+    if (button(52, 312, 330, 178, "Build support"))
         set_page(SUPPORT);
+    if (nx_job_ready() && button(57, 496, 330, 124, "From disk")) {
+        nx_job_disk();
+        set_page(FROM_DISK);
+    }
     const char *notice = nx.ctx->notice ? nx.ctx->notice
                          : nx.ctx->tainted && nx.ctx->ach_hooks_missing ? "The game may show achievement pop-ups while mods are active."
                                                                         : "";
@@ -383,13 +414,13 @@ static size_t conflict_count(const nx_mod_record *m)
 
 static void detail(void)
 {
-    nx_mod_record *m = &nx.set.mods[selected];
+    nx_mod_record *m = &nx_menu_set()->mods[selected];
     nx_mod_manifest *v = &m->manifest;
     size_t order[NX_MODS_DISCOVERY_MAX], n = nx_menu_order(order), place = 0, count = conflict_count(m);
     int on = nx_menu_enabled(selected);
     char s[48];
     if (v->title[0]) {
-        label(24, "%s  %u.%u.%u", v->title, v->version.major, v->version.minor, v->version.patch);
+        label(24, "%s  %s", v->title, version_text(s, m));
         label(86, "%s / %s", v->scope == NX_MOD_GLOBAL ? "Global" : "Campaign scope",
               v->net ? "Uses multiplayer" : "Offline");
     } else
@@ -440,10 +471,10 @@ static void detail(void)
 
 static void conflict_page(void)
 {
-    const char *self = nx.set.mods[selected].folder, *at = (const char *)conflicts;
+    const char *self = nx_menu_set()->mods[selected].folder, *at = (const char *)conflicts;
     const nx_mod_record *playing = nx_slot(nx.active_slot);
     size_t n = 0;
-    label(12, "Conflicts of %s", mod_name(&nx.set.mods[selected]));
+    label(12, "Conflicts of %s", mod_name(&nx_menu_set()->mods[selected]));
     for (const char *end = at ? at + conflicts_len : NULL, *next; at < end; at = next) {
         const char *stop = memchr(at, '\n', (size_t)(end - at));
         char row[1024], text[400], others[200] = "", *what, *winner;
@@ -548,12 +579,15 @@ static void campaigns(void)
             }
         }
     }
-    for (size_t i = 0; i < nx.set.count; ++i)
-        if ((nx.set.mods[i].manifest.campaign_count || nx.set.mods[i].trimmed == NX_MOD_TRIMMED_CAMPAIGN) &&
-            (nx.ctx->mode != NX_MODE_MODDED || !nx.set.mods[i].enabled)) {
-            words(off, sizeof off, mod_name(&nx.set.mods[i]));
-            waiting |= !nx.set.mods[i].issue.code && nx_menu_enabled(i);
+    const nx_mod_set *set = nx_menu_set();
+    for (size_t i = 0; i < set->count; ++i) {
+        const nx_mod_record *m = &set->mods[i], *live = nx_slot(m->slot);
+        if ((m->manifest.campaign_count || m->trimmed == NX_MOD_TRIMMED_CAMPAIGN) &&
+            (nx.ctx->mode != NX_MODE_MODDED || !live || !live->enabled)) {
+            words(off, sizeof off, mod_name(m));
+            waiting |= !m->issue.code && nx_menu_enabled(i);
         }
+    }
     if (off[0])
         label(n ? 340 : 60, n ? "Not running: %s" : "These mods have campaigns, but are not running: %s", off);
     if (!n)
@@ -563,8 +597,7 @@ static void campaigns(void)
                   : waiting ? "Start the game again to play what you have switched on."
                   : off[0] ? "Go back and choose the mod in the list. Its page has Enable, or says why the mod "
                              "does not run. Then start the game again."
-                  : nx_job_added() ? new_mods
-                                   : "No mod with a campaign is installed.");
+                  : "No mod with a campaign is installed.");
     pager(n, 8);
 }
 
@@ -599,12 +632,25 @@ static void begin_game(int slot, int agreed)
 
 static void leave_game(void)
 {
-    block(320, 80, 300, 1, "End current game?");
+    int restart = page == RESTART_GAME;
+    if (restart) {
+        label(80, nx_session_state() == NX_NET_HOSTING ? "End the session for everyone and restart?" : "Leave the session and restart?");
+        paragraph(158, 2, nx.notice);
+    } else
+        block(320, 80, 300, 1, "End current game?");
     int yes = button(60, 320, 108, 140, "Yes");
     if (yes || button(61, 480, 108, 140, "No")) {
-        set_page(came_from);
-        if (yes)
-            begin_game(wanted, 1);
+        if (!restart || !yes) {
+            set_page(restart ? restart_from : came_from);
+            if (yes)
+                begin_game(wanted, 1);
+        } else if (nx_job_look().busy)
+            nx_notice("Wait for the download to finish.");
+        else if (nx_again_can() && nx_again()) {
+            nx_session_leave();
+            set_page(restart_from);
+        } else
+            nx_notice("Could not restart. Close the game and start it again.");
     }
 }
 
@@ -755,10 +801,48 @@ static const char *last_code(void)
     return join_parts ? parts : code;
 }
 
+static int remove_join(void)
+{
+    if (!nx_file_missing(COME_BACK) && !nx_file_io.remove_file(NULL, COME_BACK)) {
+        nx_notice("Could not remove mods/join.txt. Remove it before starting the game again.");
+        return 0;
+    }
+    pending = 0;
+    return 1;
+}
+
+void nx_menu_joined(void)
+{
+    returning = 0;
+    undo_len = 0;
+}
+
+static void restore_order(void)
+{
+    returning = 0;
+    if (!undo_len)
+        return;
+    int result = nx_match_restore(saved + undo_at, undo_len);
+    undo_len = 0;
+    if (result > 0)
+        nx_notice("Your previous order will apply next time you start the game.");
+    else if (result < 0)
+        nx_notice("Could not restore the previous order. Check mods/loadorder.txt.");
+}
+
 static void join_now(void)
 {
+    if (!coming) {
+        if (!remove_join())
+            return;
+        restore_order();
+    }
+    nx_match_clear();
+    invitation[0] = 0;
     if (nx_session_join(last_code())) {
-        aside = coming = 0;
+        snprintf(invitation, sizeof invitation, "%s", last_code());
+        aside = 0;
+        returning = coming;
         suggested |= 1 << CODE | 1 << KEY;
         set_page(NETWORK);
     } else
@@ -795,53 +879,148 @@ static void friend_update(int x, int y, int width)
         open_updates(behind);
 }
 
-static void keep_code(void)
+static int valid_code(const char *s)
 {
-    const char *last = last_code();
-    if (nx_file_io.remove_file(NULL, COME_BACK) && (join_parts ? key : code)[0])
-        nx_file_write(COME_BACK, last, strlen(last), 0);
+    uint32_t address;
+    uint16_t number;
+    uint8_t secret[16];
+    char plain[NX_CODE_LEN + 1];
+    return nx_code_read(s, plain) || !nx_net_join_code_parse(s, strlen(s), &address, &number, secret);
 }
 
 static void come_back(int modded)
 {
     unsigned char *kept;
-    size_t len, n = 0;
-    if (!nx_file_read(COME_BACK, sizeof code - 1, &kept, &len))
+    size_t len;
+    coming = pending = returning = told = scan_failed = 0;
+    undo_len = 0;
+    invitation[0] = 0;
+    if (!nx_file_read(COME_BACK, sizeof saved, &kept, &len))
         return;
-    while (n < len && kept[n] > 32 && kept[n] < 127) {
-        code[n] = (char)kept[n];
-        ++n;
+    if (!remove_join()) {
+        nx_session_say(nx.notice);
+        free(kept);
+        return;
     }
-    code[n] = 0;
+    int resume = len >= 5 && !memcmp(kept, "join ", 5);
+    size_t start = resume ? 5 : 0, end = start;
+    while (end < len && kept[end] >= 32 && kept[end] < 127)
+        ++end;
+    if (end > start && end - start < sizeof code &&
+        (resume ? end < len && kept[end] == '\n' : end == len)) {
+        memcpy(code, kept + start, end - start);
+        code[end - start] = 0;
+        if (valid_code(code) && (!resume || len == end + 1 ||
+                                 (len >= end + 1 + NX_NET_HASH_LEN && len <= end + 1 + NX_NET_HASH_LEN + 65536))) {
+            suggested |= 1 << CODE;
+            join_parts = 0;
+            coming = resume ? 1 : 2;
+            if (resume) {
+                undo_at = end + 1;
+                undo_len = len - undo_at;
+                memcpy(saved, kept, len);
+            }
+        }
+    }
     free(kept);
-    nx_file_io.remove_file(NULL, COME_BACK);
-    suggested |= 1 << CODE;
-    coming = n && modded;
-    if (coming)
-        nx_session_say("Your mods have changed. Now join once more: MODS, Multiplayer, Join the last session again.");
+    if (!coming || !modded) {
+        coming = 0;
+        code[0] = 0;
+        restore_order();
+        nx_session_say(modded ? "The saved code is incomplete. Ask your friend for the code."
+                               : "Multiplayer could not start. Check your mods.");
+    }
 }
 
-static void take_order(void)
+static int save_join(const char *order)
 {
-    if (!nx_match_take())
+    undo_at = (size_t)snprintf((char *)saved, 80, "join %s\n", invitation);
+    undo_len = order ? nx_match_snapshot(saved + undo_at, order) : 0;
+    if ((order && !undo_len) || !nx_file_private(COME_BACK, saved, undo_at + undo_len)) {
+        undo_len = 0;
+        set_page(NETWORK);
+        nx_notice("Could not save the code in mods/join.txt. Check that the folder is writable.");
+        return 0;
+    }
+    pending = 1;
+    return 1;
+}
+
+static void restart_join(int order)
+{
+    if (nx_job_look().busy) {
+        nx_notice("Wait for the download to finish.");
         return;
-    keep_code();
-    nx_match_clear();
-    nx_session_say("Your game has the host's order now. Start the game again, then join once more.");
-    if (may_restart())
-        restart_now();
+    }
+    int resume = resume_join();
+    if (nx_match_lines()) {
+        aside = 0;
+        set_page(NETWORK);
+        scan_failed = !nx_menu_scan();
+        if (scan_failed)
+            return;
+        nx_match_refresh();
+    }
+    if (nx_match_lines() && (nx_match_takes() != order || nx_match_blocked())) {
+        aside = 0;
+        set_page(NETWORK);
+        return;
+    }
+    char *priority = order ? nx_match_prepare() : NULL;
+    if (order && !priority)
+        return;
+    if (resume && !save_join(priority)) {
+        free(priority);
+        return;
+    }
+    if (order && !nx_match_take(priority)) {
+        free(priority);
+        undo_len = 0;
+        if (resume)
+            remove_join();
+        return;
+    }
+    free(priority);
+    if (may_restart() && !nx_again()) {
+        if (resume) {
+            restore_order();
+            if (remove_join())
+                nx_notice("Could not restart. Try again.");
+        } else
+            nx_notice("That did not work. Close the game and start\nit again yourself.");
+        return;
+    }
+    if (resume || order) {
+        nx_match_clear();
+        set_page(NETWORK);
+        nx_session_say(resume ? "Code saved. The game will try it next time you start." :
+                                "Your game has the host's order now. Start the game again to use it.");
+    }
 }
 
 static void own_order(int y)
 {
     paragraph(y, 1, "Your mods run in a host's order. Your own order is kept.");
-    if (button(OWN_ORDER, 20, y + 22, 210, "My order back") && nx_match_back())
-        nx_session_say("Your own order is back. Start the game again to use it.");
+    if (button(OWN_ORDER, 20, y + 22, 210, "My order back") && remove_join()) {
+        undo_len = 0;
+        invitation[0] = 0;
+        if (nx_match_back())
+            nx_session_say("Your own order is back. Start the game again to use it.");
+    }
 }
 
 static const char *apart(void)
 {
     return nx_match_takes() ? "You cannot join yet, because of the order of your mods." : "You cannot join yet. The mods are not the same.";
+}
+
+static void cancel_join(const char *message)
+{
+    nx_match_clear();
+    invitation[0] = 0;
+    restore_order();
+    if (remove_join())
+        nx_session_say(message);
 }
 
 static void mods_apart(void)
@@ -850,32 +1029,49 @@ static void mods_apart(void)
     size_t n = (size_t)nx_match_lines();
     unsigned todo = nx_match_todo();
     int y = 44;
+    if (scan_failed) {
+        block(20, y, 600, 3, "Could not check the mods for the next start. Check the downloaded folders and try again.");
+        if (button(TO_MODS, 20, 140, 180, "Check again"))
+            nx_menu_changed();
+        if (button(61, 220, 140, 180, "Cancel join"))
+            cancel_join("Join cancelled.");
+        return;
+    }
+    if (nx_match_takes() && todo) {
+        n = 0;
+        y += 16 * block(20, y, 600, 2, "Your mods are ready. The host loads them in a different order. Use that order?") + 12;
+    }
     if (offset >= n)
         offset = 0;
     snprintf(s, sizeof s, n > MATCH_ROWS ? "%s There are %u differences. Here are %u to %u." : "%s", apart(), (unsigned)n, (unsigned)offset + 1,
              (unsigned)(n < offset + MATCH_ROWS ? n : offset + MATCH_ROWS));
-    y += 16 * block(20, y, 600, 2, s) + 12;
+    if (n)
+        y += 16 * block(20, y, 600, 2, s) + 12;
     for (size_t i = offset; i < n && i < offset + MATCH_ROWS; ++i)
         y += 16 * block(20, y, 600, 3, nx_match_line((int)i)) + 8;
     if (nx_match_takes()) {
-        y += 16 * block(20, y, 600, 4, may_restart() ? "The button takes over the host's order and starts the game again. Then join once more. Your own "
-                                                       "order is kept, and this page has a button that brings it back."
-                                                     : "The button takes over the host's order. Then start the game again and join once more. Your own "
-                                                       "order is kept, and this page has a button that brings it back.") + 12;
+        y += 16 * block(20, y, 600, 4, may_restart() ? "The game starts again once and tries the same code. Your own order is kept, and this page has a button that brings it back."
+                                                     : "Then start the game again. It tries the same code. Your own order is kept, and this page has a button that brings it back.") + 12;
         if (button(TAKE_ORDER, 20, y, 300, "Use the host's order"))
-            take_order();
+            restart_join(1);
+        else if (button(61, 340, y, 140, "No"))
+            cancel_join("Your order has not changed.");
     } else {
-        block(20, 312, 600, 2, todo & NX_MATCH_CHANGE    ? "Change this in your game, start it again, then join once more."
-                               : todo & NX_MATCH_RESTART ? "Start the game again, then join once more."
+        block(20, 312, 600, 2, todo & NX_MATCH_CHANGE    ? "Make these changes before you restart."
+                               : nx_match_partial() ? "Compare the rest with your friend before you try again."
+                               : !nx_match_blocked() && (todo & NX_MATCH_RESTART) ? (may_restart() ? "The game starts again once and tries the same code."
+                                                                                                   : "Save the code, then restart by hand to join.")
                                                          : "Ask the host to change this, then join again.");
         if (button(TO_MODS, 20, 346, 130, "MODS"))
             set_page(LIST);
-        if (todo & NX_MATCH_GET && nx_job_ready() && button(TO_GET, 170, 346, 130, "Get mods")) {
+        if (todo & (NX_MATCH_GET | NX_MATCH_UPDATE) && nx_job_ready() && button(TO_GET, 170, 346, 130, "Get mods")) {
             nx_job_open();
             set_page(GET);
         }
         if (todo & NX_MATCH_UPDATE)
             friend_update(320, 346, 130);
+        if (button(61, 470, 346, 150, "Cancel join"))
+            cancel_join("Join cancelled.");
         pager(n, MATCH_ROWS);
     }
 }
@@ -1153,6 +1349,31 @@ static const char *load_hint(void)
     return "Only modded saves. Normal saves come back when all mods are off.";
 }
 
+static void main_menu(void)
+{
+    char title[64], actual[sizeof nx.map];
+    uint32_t original[7], shown[7];
+    void *name = (void *)(uintptr_t)nx_addr_of("map.name");
+    if (!nx.ctx->in_level || !name || !nx_campaign_title(title) ||
+        nx_gstr_read(name, actual, sizeof actual) <= 0 || strcmp(actual, nx.map)) {
+        orig_frame();
+        return;
+    }
+    nx_text_cut(title, 16, 220);
+    if (nx_gstr_make(shown, title, (uint32_t)strlen(title))) {
+        orig_frame();
+        return;
+    }
+    memcpy(original, name, sizeof original);
+    memcpy(name, shown, sizeof shown);
+    orig_frame();
+    if (nx_gstr_read(name, actual, sizeof actual) >= 0 && !strcmp(actual, title)) {
+        nx_gstr_free(name);
+        memcpy(name, original, sizeof original);
+    } else
+        nx_gstr_free(original);
+}
+
 static void draw(void)
 {
     if (nx_main_thread() && nx.ctx->mode == NX_MODE_MENU_ONLY)
@@ -1172,13 +1393,49 @@ static void draw(void)
         return;
     }
     nx_campaign_menu_ready();
+    if (coming && page != TOLD) {
+        open_play(JOIN);
+        if (page != TOLD) {
+            if (coming == 1) {
+                set_page(NETWORK);
+                if (nx_session_net() && !nx_session_state() && !nx_level_runs())
+                    join_now();
+                else
+                    nx_notice("Could not join. Check your mods and try again.");
+                if (!returning)
+                    restore_order();
+            }
+            coming = 0;
+        }
+    }
+    if (returning) {
+        nx_online_view v = online_view();
+        if (!nx_session_state() && (!v.step || v.step == NX_ONLINE_FAILED))
+            restore_order();
+    }
+    if (nx_menu_pending() && page != MAIN && page != CONFLICTS) {
+        nx_mod_id id = "";
+        if (page == DETAIL)
+            strcpy(id, nx_menu_set()->mods[selected].folder);
+        scan_failed = !nx_menu_scan();
+        if (!scan_failed) {
+            if (page == DETAIL) {
+                const nx_mod_set *set = nx_menu_set();
+                for (selected = 0; selected < set->count && strcmp(set->mods[selected].folder, id); ++selected)
+                    ;
+                if (selected == set->count)
+                    set_page(LIST);
+            }
+            nx_match_refresh();
+        }
+    }
 #ifdef _WIN32
     nx_test_run_menu();
 #endif
     if (page == MAIN && !nx.host_prompt && !online_view().step && wants_update_page())
         set_page(ASK);
     if (page == MAIN && !nx.host_prompt) {
-        orig_frame();
+        main_menu();
         nx_menu_presented();
         if (on_main_page()) {
             char stopped[160] = "", failed[160] = "";
@@ -1250,10 +1507,13 @@ static void draw(void)
         conflict_page();
         break;
     case GET:
+    case FROM_DISK:
         get_list();
         break;
     case GET_MOD:
+    case DISK_MOD:
         get_mod();
+        block(20, 378, 600, 2, nx.notice);
         break;
     case ASK:
         ask_updates();
@@ -1264,6 +1524,11 @@ static void draw(void)
     case LEAVE:
         leave_game();
         break;
+    case RESTART_GAME:
+        leave_game();
+        if (page == previous && button(1, 20, 424, 130, "Back"))
+            set_page(restart_from);
+        return;
     case CAMPAIGNS:
         campaigns();
         break;
@@ -1281,14 +1546,28 @@ static void draw(void)
         network();
         break;
     }
-    if (nx.restart || nx_match_todo() & NX_MATCH_RESTART) {
-        if (page == UPDATES || page == ASK || !may_restart())
+    if (pending) {
+        if (button(RESTART, 170, 424, 170, "Cancel join"))
+            cancel_join("Join cancelled.");
+    } else if (nx.restart || nx_match_todo() & NX_MATCH_RESTART) {
+        if (nx_session_state() && page != UPDATES && page != ASK && page != LEAVE) {
+            int host = nx_session_state() == NX_NET_HOSTING;
+            int narrow = host && (page == NETWORK || page == HOST || page == PORTS || page == JOIN || page == TOLD);
+            if (!nx_again_can())
+                block(156, 424, narrow ? 120 : 200, 3, host ? "End the session and restart." : "Leave the session and restart.");
+            else if (button(RESTART, 156, 424, narrow ? 120 : 200, narrow ? "Restart" : host ? "End & restart" : "Leave & restart")) {
+                restart_from = page;
+                set_page(RESTART_GAME);
+            }
+        } else if (page == UPDATES || page == ASK || (!may_restart() && !resume_join()))
             block(170, 432, 190, 1, "Restart to apply");
-        else if (button(RESTART, 170, 424, 170, "Start again")) {
-            if (nx_match_lines() || coming)
-                keep_code();
-            restart_now();
-        }
+        else if (check_mods()) {
+            if ((page != NETWORK || aside) && button(RESTART, 170, 424, 170, "Check mods")) {
+                aside = 0;
+                set_page(NETWORK);
+            }
+        } else if (button(RESTART, 170, 424, 170, resume_join() ? (may_restart() ? "Start & join" : "Save code") : "Start again"))
+            restart_join(0);
     }
     if (page == previous && page != ASK && button(1, 20, 424, 130, "Back")) {
         switch (page) {
@@ -1305,14 +1584,18 @@ static void draw(void)
             set_page(DETAIL);
             break;
         case GET:
-            if (nx_job_look().state == NX_JOB_LISTING && !nx_job_look().updating)
+        case FROM_DISK: {
+            nx_job_view view = nx_job_look();
+            if (view.state == NX_JOB_LISTING && !view.updating && view.disk == (page == FROM_DISK))
                 nx_job_stop();
             nx_job_seen();
             set_page(LIST);
             break;
+        }
         case GET_MOD:
+        case DISK_MOD:
             nx_job_seen();
-            set_page(GET);
+            set_page(page == DISK_MOD ? FROM_DISK : GET);
             break;
         case UPDATES:
             set_page(for_friend ? NETWORK : LIST);
@@ -1337,6 +1620,13 @@ static void draw(void)
         case JOIN:
         case HOST:
         case TOLD:
+            if (coming) {
+                coming = 0;
+                code[0] = 0;
+                cancel_join("Join cancelled.");
+            }
+            set_page(NETWORK);
+            break;
         case BANS:
         case PLAYED:
             set_page(NETWORK);

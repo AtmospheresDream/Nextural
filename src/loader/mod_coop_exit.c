@@ -220,7 +220,9 @@ void coop_hear_end(int from, const nx_net_value *v)
         int id = host ? from : who;
         if (!id)
             return;
-        if (way.due) {
+        if (!host && !seconds)
+            way.there |= 1u << id;
+        else if (way.due) {
             early |= 1u << id;
             early_seconds = seconds;
         } else if (way.over && ready(id, seconds))

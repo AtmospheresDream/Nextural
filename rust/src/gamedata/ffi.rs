@@ -282,6 +282,40 @@ pub extern "C" fn nx_gd_compile(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn nx_gd_configured_by_mod(
+    raw: *const RawRow,
+    n: usize,
+    mods: *const RawMod,
+    nm: usize,
+    out: *mut c_int,
+) -> c_int {
+    (|| {
+        let rows = rows(raw, n)?;
+        check_scalar_rows(&rows)?;
+        let mods = read_mods(array(mods, nm, MODS_MAX)?, None, n == 0)?;
+        let flags = unsafe { crate::ffi::array_mut(out, n.checked_mul(nm)?) }?;
+        flags.fill(0);
+        parse_files(
+            &rows,
+            &mods,
+            None,
+            &mut |_, _, _, _| {},
+            &mut |row, slot, _, mult, text| {
+                ScalarOp::parse(rows.get(row).ok_or(LINE)?.kind, mult, text)?;
+                let at = row
+                    .checked_mul(nm)
+                    .and_then(|i| i.checked_add(slot))
+                    .ok_or(LINE)?;
+                *flags.get_mut(at).ok_or(LINE)? = 1;
+                Ok(())
+            },
+        )
+    })()
+    .is_some()
+    .into()
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn nx_gd_program_free(program: *mut Program) {
     if !program.is_null() {
         drop(unsafe { Box::from_raw(program) });

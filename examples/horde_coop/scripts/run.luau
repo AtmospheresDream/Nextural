@@ -244,6 +244,7 @@ function run.step(r, dt, helpers)
 end
 
 function run.better(old, wave, score)
+    if score<=0 then return false end
     return type(old) ~= "table" or type(old.wave) ~= "number" or type(old.score) ~= "number"
         or wave > old.wave or (wave == old.wave and score > old.score)
 end

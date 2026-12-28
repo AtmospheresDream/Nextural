@@ -321,26 +321,33 @@ void nx_title_fit(const char *title, const int32_t screen[2], char out[49])
     snprintf(out, 49, "%.*s%s", (int)keep, title, used > room ? "..." : "");
 }
 
+int nx_campaign_title(char out[64])
+{
+    const nx_mod_record *m = nx_slot(nx.active_slot);
+    const char *title = strstr(nx_registry_listed(nx.registry, nx.map), "__");
+    uint32_t seed, number;
+    if (!m || !title)
+        return 0;
+    title += 2;
+    for (size_t i = 0; i < m->manifest.map_count; ++i)
+        if (!strcmp(title, m->manifest.maps[i].id) && m->manifest.maps[i].title[0]) {
+            title = m->manifest.maps[i].title;
+            break;
+        }
+    if (nx_registry_floor(nx.registry, nx.map, &seed, &number) && number)
+        snprintf(out, 64, "%s %u", title, (unsigned)number);
+    else
+        snprintf(out, 64, "%s", title);
+    return 1;
+}
+
 static void set_title(size_t longest)
 {
     void *object = (void *)(uintptr_t)nx_addr_of("map.title");
     const int32_t *screen = (const int32_t *)(uintptr_t)nx_addr_of("ui.screen");
-    const nx_mod_record *m = nx_slot(nx.active_slot);
-    const char *title = strstr(nx_registry_listed(nx.registry, nx.map), "__");
-    uint32_t seed, number;
-    char text[49], floor[64];
-    if (!object || !screen || screen[0] <= 0 || screen[1] <= 0 || !m || !title)
+    char text[49], title[64];
+    if (!object || !screen || screen[0] <= 0 || screen[1] <= 0 || !nx_campaign_title(title))
         return;
-    title += 2;
-    for (size_t i = 0; i < m->manifest.map_count; ++i)
-        if (!strcmp(title, m->manifest.maps[i].id)) {
-            title = m->manifest.maps[i].title;
-            break;
-        }
-    if (nx_registry_floor(nx.registry, nx.map, &seed, &number) && number) {
-        snprintf(floor, sizeof floor, "%s %u", title, (unsigned)number);
-        title = floor;
-    }
     nx_title_fit(title, screen, text);
     if (strlen(text) > longest) {
         size_t keep = longest - 3;
@@ -378,12 +385,13 @@ static void loaded_map(void)
         nx.ctx->in_level = 1;
         nx_session_map(!carried && restoring < 0);
         carried = 0;
-        if (restoring >= 0)
+        int from_save = restoring >= 0;
+        if (from_save)
             nx_slot_stores(restoring);
         restoring = -1;
         nx_floor_say();
         nx_scripts_keep();
-        nx_event(NX_EV_MAP_START, nx.map, 0, 0);
+        nx_event(NX_EV_MAP_START, nx.map, 0, from_save);
         nx_scripts_report();
     }
 }

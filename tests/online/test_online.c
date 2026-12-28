@@ -17,10 +17,10 @@
 #include <unistd.h>
 
 enum { PLAYERS = 9, ROOMS = 4, KNOCKS = 64, HOUR = 3600 };
-typedef enum { NONE, HOST, JOIN, OLD, LEAVE, FORGET_SESSION, LINKED } command;
+typedef enum { NONE, HOST, JOIN, OLD, LEAVE, FORGET_SESSION, LINKED, UNLINKED } command;
 
 typedef struct player {
-    int command, signed_only, cut, slept, ahead, state, peers, host_known, alive, opened, account;
+    int command, signed_only, cut, slept, ahead, state, peers, host_known, guest_known, alive, opened, account;
     char text[80], ended[24], line[80], out[120], old[65];
     nx_online_view view;
 } player;
@@ -190,13 +190,13 @@ int nx_call_look(nx_call_lane lane, uint8_t answer[NX_CALL_ANSWER_MAX], size_t *
 
 void nx_call_stop(nx_call_lane lane) { lanes[lane].kind = NX_CALL_NONE; }
 
-int nx_link_linked(void) { return linked; }
+int nx_link_linked(void) { return __atomic_load_n(&linked, __ATOMIC_ACQUIRE); }
 int nx_link_token(uint8_t token[NX_TOKEN_LEN])
 {
     memset(token, me->account, NX_TOKEN_LEN);
-    return linked;
+    return nx_link_linked();
 }
-void nx_link_refused(void) { linked = 0; }
+void nx_link_refused(void) { __atomic_store_n(&linked, 0, __ATOMIC_RELEASE); }
 
 int __real_nxn_sock_send(nxn_sock *s, uint32_t ip, uint16_t port, const void *buf, size_t len);
 int __wrap_nxn_sock_send(nxn_sock *s, uint32_t ip, uint16_t port, const void *buf, size_t len);
@@ -275,7 +275,8 @@ static void obey(command c)
         nx_net_leave(net);
         break;
     case LINKED:
-        linked = 1;
+    case UNLINKED:
+        __atomic_store_n(&linked, c == LINKED, __ATOMIC_RELEASE);
         break;
     default:
         break;
@@ -293,7 +294,7 @@ static void live(int i)
         nx_net_peer peers[NX_NET_PEERS_MAX];
         uint8_t key[16];
         uint64_t now = nx_net_now_ms(), took;
-        command c = (command)__atomic_exchange_n(&me->command, NONE, __ATOMIC_ACQ_REL);
+        command c = (command)__atomic_load_n(&me->command, __ATOMIC_ACQUIRE);
         obey(c);
         nx_online_poll(now);
         nx_net_poll(net, now);
@@ -308,9 +309,12 @@ static void live(int i)
         me->state = (int)nx_net_state_get(net);
         me->peers = nx_net_peers(net, peers, NX_NET_PEERS_MAX);
         me->host_known = me->peers && peers[0].id == NX_NET_HOST_ID && peers[0].known;
+        me->guest_known = me->peers > 1 && peers[1].known;
         if (!nx_net_session_key(net, key))
             nx_net_join_code_format(reached, (uint16_t)nx_net_local_port(net), key, me->old);
         left = me->alive < 0;
+        if (c != NONE)
+            __atomic_store_n(&me->command, NONE, __ATOMIC_RELEASE);
         pthread_mutex_unlock(&w->lock);
         nap(8);
     }
@@ -349,7 +353,6 @@ static void order(int i, command c, const char *text)
     __atomic_store_n(&w->players[i].command, c, __ATOMIC_RELEASE);
     while (__atomic_load_n(&w->players[i].command, __ATOMIC_ACQUIRE))
         nap(2);
-    nap(30);
 }
 
 static player look(int i)
@@ -498,13 +501,18 @@ static void troubles(void)
     CHECK(until(1, NX_ONLINE_OFF, NX_WHY_NONE, 1000));
 
     set(&w->host_away, 1);
+    set(&w->players[1].account, 9);
+    order(1, LINKED, NULL);
     order(1, JOIN, code);
     CHECK(until(1, NX_ONLINE_OPENING, NX_WHY_HOST_AWAY, 15000) && !strcmp(look(1).line, "Waiting for the host's game..."));
+    CHECK(w->signs == 1);
+    order(1, UNLINKED, NULL);
     int asked = w->knocks;
     nap(3000);
     CHECK(look(1).view.why == NX_WHY_HOST_AWAY && w->knocks == asked);
     set(&w->host_away, 0);
     CHECK(until(1, NX_ONLINE_JOINED, NX_WHY_NONE, 15000) && w->knocks == asked + 1);
+    CHECK(together(0, 2, 3000) && !look(0).guest_known);
     order(1, LEAVE, NULL);
     CHECK(until(1, NX_ONLINE_OFF, NX_WHY_NONE, 1000));
 
@@ -554,6 +562,28 @@ static void troubles(void)
     for (int t = 0; t < 1500 && strcmp(look(1).ended, "signed"); ++t)
         nap(10);
     CHECK(!strcmp(look(1).ended, "signed") && look(1).view.step == NX_ONLINE_OFF);
+    int before = w->signs;
+    set(&w->players[2].account, 9);
+    order(2, LINKED, NULL);
+    set(&w->busy, 1);
+    order(2, JOIN, look(0).old);
+    CHECK(until(2, NX_ONLINE_ADDRESS, NX_WHY_BUSY, 3000));
+    order(2, LEAVE, NULL);
+    set(&w->players[3].account, 8);
+    order(3, LINKED, NULL);
+    set(&w->busy, 1);
+    uint64_t started = __real_nx_net_now_ms();
+    order(3, JOIN, look(0).old);
+    CHECK(until(3, NX_ONLINE_ADDRESS, NX_WHY_BUSY, 3000));
+    CHECK(strstr(look(3).out, "tries again"));
+    CHECK(until(3, NX_ONLINE_JOINED, NX_WHY_NONE, 15000) && w->signs == before + 1);
+    CHECK(__real_nx_net_now_ms() - started >= 12000 && look(2).view.step == NX_ONLINE_OFF);
+    CHECK(together(0, 2, 3000) && look(0).guest_known);
+    set(&w->busy, 2);
+    order(2, JOIN, look(0).old);
+    CHECK(until(2, NX_ONLINE_ADDRESS, NX_WHY_BUSY, 3000));
+    CHECK(until(2, NX_ONLINE_FAILED, NX_WHY_BUSY, 15000) && !w->busy);
+    CHECK(strstr(look(2).out, "Try again") && !strstr(look(2).out, "old join code"));
     w->players[0].signed_only = 0;
     leave_all();
 }
@@ -578,6 +608,10 @@ static void new_codes(void)
 
     order(2, LINKED, NULL);
     set(&w->sign, 403);
+    set(&w->busy, 1);
+    order(2, JOIN, look(0).old);
+    CHECK(until(2, NX_ONLINE_JOINED, NX_WHY_NONE, 5000) && !w->busy);
+    order(2, LEAVE, NULL);
     order(2, JOIN, code);
     CHECK(until(2, NX_ONLINE_JOINED, NX_WHY_NONE, 15000) && !look(2).view.unlinked);
     order(2, LEAVE, NULL);
@@ -700,6 +734,20 @@ static void days(void)
     set(&w->clock, 60 * HOUR);
     set(&w->players[0].slept, 47 * HOUR);
     CHECK(signs(3));
+    visit(code, 62, 1);
+    set(&w->sign, 410);
+    set(&w->players[0].account, 0);
+    set(&w->players[0].ahead, 26 * HOUR);
+    CHECK(signs(3) && look(0).view.unlinked);
+    visit(code, 62, 0);
+    set(&w->players[0].account, 5);
+    order(0, LINKED, NULL);
+    CHECK(signs(4));
+    visit(code, 62, 1);
+    order(0, UNLINKED, NULL);
+    visit(code, 62, 0);
+    order(0, LINKED, NULL);
+    CHECK(signs(5));
     visit(code, 62, 1);
     CHECK(!strcmp(look(0).view.code, code) && look(0).opened == 1);
     leave_all();

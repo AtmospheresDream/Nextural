@@ -275,6 +275,48 @@ static void online_test(nx_ctx *ctx)
     shows("no longer linked");
     press(BACK);
 
+#ifndef _WIN32
+    for (int ended_at_site = 0; ended_at_site < 2; ++ended_at_site) {
+        press(ACCOUNT);
+        press(LINK_CODE);
+        type("K7QM2XRA\r");
+        answer(ctx, NX_CALL_LINK, 200, "Olive", 1);
+        answer(ctx, NX_CALL_WHO, 200, "Olive", 1);
+        assert(!chmod("online", 0500));
+        press(UNLINK);
+        press(SURE);
+        press(BACK);
+        answer(ctx, NX_CALL_END, ended_at_site ? 204 : NX_CALL_NO_WAY, NULL, 0);
+        press(ACCOUNT);
+        shows("still saved");
+        shows(ended_at_site ? "site ended" : "nextural.dev/account");
+        press(BACK);
+        assert(!chmod("online", 0700));
+        press(ACCOUNT);
+        shows("Sign in");
+        assert(nx_file_missing("online/token") && !drew("still saved"));
+        press(BACK);
+    }
+    press(ACCOUNT);
+    assert(!chmod("online", 0500));
+    press(LINK_CODE);
+    type("K7QM2XRA\r");
+    answer(ctx, NX_CALL_LINK, 200, "Olive", 1);
+    answer(ctx, NX_CALL_WHO, 200, "Olive", 1);
+    shows("until you quit");
+    assert(!chmod("online", 0700));
+    nx_record_together();
+    answer(ctx, NX_CALL_RECORD, 409, NULL, 0);
+    shows("Records are off.");
+    assert(!drew("until you quit"));
+    assert(nx_file_read("online/token", NX_LINK_FILE, &data, &len) && len == NX_LINK_FILE && !data[len - NX_LINK_MARK - 1]);
+    free(data);
+    press(UNLINK);
+    press(SURE);
+    answer(ctx, NX_CALL_END, 204, NULL, 0);
+    press(BACK);
+#endif
+
     press(PLAYED);
     shows("Player 30");
     shows("not signed in");

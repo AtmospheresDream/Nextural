@@ -5,9 +5,9 @@ static void conflict_line(conflict_ctx *c, const char *kind, const char *path, c
     int asset, unsigned base)
 {
     size_t i;
-    int line = n + ((base & NX_MOD_BASE_FILE) != 0) >= 2;
+    int line = c->file && n + ((base & NX_MOD_BASE_FILE) != 0) >= 2;
     if (!c->ok || (!line && !(base & NX_MOD_BASE_MAP))) return;
-    if (line) c->ok = fprintf(c->file, "%s\t%s%s", kind, path, base & NX_MOD_BASE_KEPT ? "\t_game" : "") >= 0;
+    if (line && fprintf(c->file, "%s\t%s%s", kind, path, base & NX_MOD_BASE_KEPT ? "\t_game" : "") < 0) c->file = NULL;
     for (i = 0; c->ok && i < n; ++i) {
         nx_mod_record *m;
         size_t j;
@@ -17,12 +17,13 @@ static void conflict_line(conflict_ctx *c, const char *kind, const char *path, c
         m = &c->set->mods[c->set->order[slots[i]]];
         if (m->slot != slots[i] || !m->enabled) { c->ok = 0; break; }
         if (base & NX_MOD_BASE_MAP) m->replaces_base_map = 1;
-        if (!line) continue;
+        if (!line || !c->file) continue;
         if (asset) ++m->asset_conflicts;
-        c->ok = fprintf(c->file, "\t%s", m->folder) >= 0;
+        if (fprintf(c->file, "\t%s", m->folder) < 0) c->file = NULL;
     }
-    if (line && c->ok && (base & NX_MOD_BASE_FILE) && !(base & NX_MOD_BASE_KEPT)) c->ok = fputs("\t_game", c->file) >= 0;
-    if (line) c->ok = c->ok && fputc('\n', c->file) != EOF;
+    if (!line || !c->ok || !c->file) return;
+    if ((base & NX_MOD_BASE_FILE) && !(base & NX_MOD_BASE_KEPT) && fputs("\t_game", c->file) < 0) c->file = NULL;
+    if (c->file && fputc('\n', c->file) == EOF) c->file = NULL;
 }
 static void asset_conflict(void *opaque, const char *path, const int *slots, size_t n)
 {
@@ -56,14 +57,13 @@ nx_mod_error nx_mod_conflicts_write_full(nx_mod_set *s, const nx_vfs_index *idx,
         if (!game_key_valid(game[i].key) || !game[i].slots || game[i].count < 2 ||
             game[i].count > s->enabled_count) return NX_MOD_VALUE;
     out = nx_mod_output_open(dir);
-    if (!out) return NX_MOD_IO;
     for (i = 0; i < s->count; ++i) { s->mods[i].asset_conflicts = 0; s->mods[i].replaces_base_map = 0; }
-    c = (conflict_ctx){s, nx_mod_output_file(out), 1, base, base_ctx};
+    c = (conflict_ctx){s, out ? nx_mod_output_file(out) : NULL, 1, base, base_ctx};
     c.ok = nx_vfs_each_vpath(idx, active_slot, asset_conflict, &c) == NX_VFS_OK && c.ok;
     for (i = 0; c.ok && i < game_count; ++i)
         conflict_line(&c, "gamedata", game[i].key, game[i].slots, game[i].count, 0, 0u);
-    e = nx_mod_output_close(out, "conflicts.log", c.ok);
-    if (e) for (i = 0; i < s->count; ++i) { s->mods[i].asset_conflicts = 0; s->mods[i].replaces_base_map = 0; }
+    e = out ? nx_mod_output_close(out, "conflicts.log", c.ok && c.file) : NX_MOD_IO;
+    if (e) for (i = 0; i < s->count; ++i) s->mods[i].asset_conflicts = 0;
     return e;
 }
 nx_mod_error nx_mod_conflicts_write(nx_mod_set *s, const nx_vfs_index *idx, int active_slot, const char *dir,

@@ -1076,6 +1076,7 @@ static void changed_numbers(const letter *hello)
     map_time += 50;
     world[1].a.hp = 178.4f;
     run(6);
+    assert(told_by(last(PEOPLE), HOST).hp == 178);
     assert(told_by(last(PEOPLE), HOST).hits == before);
     drain_ratio = 0;
     map_time += 50;
@@ -1083,6 +1084,10 @@ static void changed_numbers(const letter *hello)
     run(6);
     assert(told_by(last(PEOPLE), HOST).hits == ((before + 1) & 15));
     drain_ratio = floor_ratio = 1;
+    world[1].a.hp = 0.4f;
+    run(6);
+    coop_told alive = told_by(last(PEOPLE), HOST);
+    assert(alive.hp == 1 && (alive.flags & ALIVE));
 }
 
 static void lights_up(const letter *hello)

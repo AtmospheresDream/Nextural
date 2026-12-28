@@ -1,5 +1,7 @@
 #![allow(unsafe_code)]
 
+mod disk;
+
 use super::makers::Makers;
 use super::place::{self, Disk, Found, Hold, Kind, Local, State, Wanted, Wish};
 use super::versions::in_time;
@@ -22,6 +24,7 @@ const NEEDS_MAX: usize = 16;
 const REPLACE: u32 = 1;
 const LOADED: u32 = 2;
 const MAKER: u32 = 4;
+const UNSIGNED: u32 = 8;
 const ALL_MODS_MAX: usize = MODS_MAX.saturating_add(OPEN_MODS_MAX);
 
 type Root = *mut c_void;
@@ -152,6 +155,10 @@ extern "C" fn collect(ctx: *mut c_void, name: *const c_char, kind: c_int, size: 
 }
 
 impl Disk for Game {
+    fn failures(&self) -> &place::Failures {
+        static FAILURES: OnceLock<place::Failures> = OnceLock::new();
+        FAILURES.get_or_init(Default::default)
+    }
     fn kind(&self, path: &str) -> Result<Kind, Error> {
         let (path, mut kind) = (cpath(path)?, 3);
         result(unsafe { (self.io.kind)(self.root, path.as_ptr(), &mut kind) })?;
@@ -282,11 +289,21 @@ impl RawMod {
     fn fill(&mut self, of: &Mod, nextural: Version, stale: bool) -> Option<()> {
         let fits = of.fitting(nextural);
         let release = fits.or(of.releases.first())?;
+        self.fill_release(of, release, nextural, stale)
+    }
+
+    fn fill_release(
+        &mut self,
+        of: &Mod,
+        release: &Release,
+        nextural: Version,
+        stale: bool,
+    ) -> Option<()> {
         write_cstr(&mut self.id, of.id.as_bytes());
         write_cstr(&mut self.title, of.title.as_bytes());
         write_cstr(&mut self.author, of.author.as_bytes());
         write_cstr(&mut self.about, of.about.as_bytes());
-        self.fits = fits.is_some().into();
+        self.fits = (release.nextural <= nextural).into();
         self.releases = of.releases.len() as c_int;
         self.version = release.version;
         self.nextural = release.nextural;
@@ -352,6 +369,7 @@ fn with_mod<T>(
         release: &release,
         known: of.known().ok_or(Error::Damaged)?,
         maker: (of.open != 0).then_some(of.key),
+        unsigned: of.releases == 0,
     };
     then(of, &want)
 }
@@ -442,6 +460,27 @@ pub extern "C" fn nx_get_list_read(
     }))
 }
 
+fn take_open(game: &Game, data: &[u8], owner: &List, now: i64) -> Result<super::Open, Error> {
+    place::own(game, "mods")?;
+    if !game.lock(Hold::Shared) {
+        return Err(Error::Disk);
+    }
+    let result = if game.lock(Hold::Writer) {
+        let makers = Makers::read(game);
+        check_open(data, owner, now, makers.serials()).inspect(|open| {
+            let _ = makers.saw(game, &open.keys, open.list.serial);
+        })
+    } else {
+        Err(Error::Changed)
+    };
+    game.lock(if SHARED.load(Ordering::SeqCst) {
+        Hold::Shared
+    } else {
+        Hold::Free
+    });
+    result
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn nx_get_open_read(
     out: *mut RawList,
@@ -473,15 +512,13 @@ pub extern "C" fn nx_get_open_read(
     };
     code(Game::open(game).and_then(|game| {
         let owner = read_list(owner, keys)?;
-        let makers = Makers::read(&game);
-        let open = check_open(data, &owner, now, makers.serials())?;
+        let open = take_open(&game, data, &owner, now)?;
         let own = owner.mods.len();
         let slots = out.mods.get_mut(own..).ok_or(Error::Damaged)?;
         for (slot, of) in slots.iter_mut().zip(&open.list.mods) {
             slot.fill(of, nextural, false).ok_or(Error::Damaged)?;
         }
         out.count = own.saturating_add(open.list.mods.len());
-        let _ = makers.saw(&game, &open.keys, open.list.serial);
         Ok(())
     }))
 }
@@ -507,6 +544,23 @@ pub extern "C" fn nx_get_look(out: *mut RawLocal, game: *const c_char, of: *cons
     code(found)
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn nx_get_local_needs(
+    game: *const c_char,
+    of: *const RawMod,
+    out: *mut Dependency,
+) -> usize {
+    with_mod(of, |_, want| {
+        let needs = place::needs(&Game::open(game)?, want.id)?;
+        let slots = unsafe { crate::ffi::array_mut(out, NEEDS_MAX) }.ok_or(Error::Memory)?;
+        for (slot, text) in slots.iter_mut().zip(&needs) {
+            *slot = manifest::dependency(text).map_err(|_| Error::Manifest)?;
+        }
+        Ok(needs.len().min(NEEDS_MAX))
+    })
+    .unwrap_or_default()
+}
+
 type Step = Option<extern "C" fn(ctx: *mut c_void, done: u32, total: u32) -> c_int>;
 
 #[unsafe(no_mangle)]
@@ -525,6 +579,9 @@ pub extern "C" fn nx_get_install(
         *waiting = 0;
     }
     let done = with_mod(of, |of, want| {
+        if want.unsigned && flags & UNSIGNED == 0 {
+            return Err(Error::NotSigned);
+        }
         if of.stale != 0 {
             return Err(Error::Stale);
         }

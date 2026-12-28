@@ -38,7 +38,7 @@ By hand it is three steps in the game's folder, the one with `Zortch.exe`:
 
 So far Nextural has only been tried in Wine set to these two, not on a real computer with them. If you have one, tell us how it goes and add `mods/loader.log`.
 
-- Windows Vista has no TLS 1.2, which a safe connection to nextural.dev needs. So on Vista the game cannot open **Get mods**, look for updates, host or join with a short code, or link an account, and Quarry and `nextural-publish` cannot publish. They all say so. Everything else is there: get mods from [nextural.dev](https://nextural.dev/mods) in a browser and put them into `mods`, run the installer of a new version by hand, and play together with **Host with a forwarded port** and the old join code.
+- Windows Vista has no TLS 1.2, which a safe connection to nextural.dev needs. So on Vista the game cannot open **Get mods**, look for updates, host or join with a short code, or link an account, and Quarry and `nextural-publish` cannot publish. You can [install mods from disk](#install-mods-from-disk), run the installer of a new version by hand and play together with **Host with a forwarded port** and the old join code.
 - Internet Explorer on Vista lacks TLS 1.2 too, so it cannot open nextural.dev. Firefox 52.9 ESR, the last one for Vista, brings its own.
 - There is no way back from this beta to 1.0.2 on Vista and 7, because 1.0.2 needs Windows 8.
 - Windows 7 has TLS 1.2. If the game says that the connection is not safe, install the updates of Windows and set the clock.
@@ -84,6 +84,14 @@ If a new version does not reach the main menu twice in a row, the one before run
 
 **Bottomless** is already there: the installer puts this campaign without an end into `mods`, and if you install by hand, copy it there from `examples/bottomless`. An update replaces it, unless you changed something in its folder. Switch it on under **MODS → Bottomless → Enable**, start the game again and choose **MODS → Campaigns → Bottomless → New** for floors that nobody has seen before, each harder than the last. **Continue** and **Slots** bring you back to your own floors. Bottomless has been played much less than the rest, so expect rough floors.
 
+## Install mods from disk
+
+1. Download the ZIP from the [mod's page](https://nextural.dev/mods) on any computer. For a signature check, save [index](https://nextural.dev/api/v1/index) too. For a mod by another maker, also save [open](https://nextural.dev/api/v1/open).
+2. Copy the files to `mods/from_disk` in the game's folder. Leave the ZIP packed. The lists may be called `index` and `open`, or `index.txt` and `open.txt`.
+3. Choose **MODS → From disk**, pick the ZIP and choose **Install** or **Update**. Enable a new mod and start the game again.
+
+The ZIP stays there. For an update, take the old ZIP out first and choose **Check again**. If you make your own ZIP, put `mod.txt` at the top or in a folder named after the mod id. If the game cannot find a signature for your ZIP, it tells you what the mod can do and asks before it installs anything. Only agree if you trust the file. You can still unpack a mod into `mods` by hand.
+
 ## Play with mods
 
 - **Install a mod:** put its folder into `mods`, so that `mods/<name>/mod.txt` exists. If something is wrong with it, **MODS → Not loaded** names it and says what to do. `examples/hello_world` in the download is the smallest mod to try: it greets you in every map.
@@ -104,6 +112,10 @@ The **Multiplayer** button is there while a mod is on. Everybody needs the same 
 1. One of you hosts: **MODS → Multiplayer → Host → Host online → Copy code**, then sends the code to the others, for example in a chat. It has twelve letters and digits, so it can also be read out and typed. The others can join while your game is in the background, but it stands still for all until its window is in front again.
 2. The others copy the code and choose **MODS → Multiplayer → Join → Paste → Join session**.
 3. The host goes back to the main menu and starts a map, or a campaign under **MODS → Campaigns**. The others come along.
+
+If the game lists different mods, open **Get mods**. Install or update the mods your friend uses, then choose **Enable** for each new mod. Check whether it needs another mod. You can also switch mods on or off under **MODS**.
+
+Go back to **Multiplayer** and choose **Start & join** or **Use the host's order**. The game starts again once and tries the same code. If you see **Save code**, choose it and restart the game yourself. **Cancel join** clears the saved code. If the session has ended, ask your friend for a new code. With an older host or a very long list of mods, the game may only find out about a different order when it tries to join again.
 
 Up to eight people can play, and nobody has to change a router. The games find each other through nextural.dev and then talk directly, so the other players see your IP address and you see theirs. While Steam runs, host and guests also see each other's SteamID, the number that leads to a public Steam profile. If the connection breaks off, a joined game tries to come back by itself. With **Only signed-in players: on** the host lets in only players whose game is linked with an account on nextural.dev.
 

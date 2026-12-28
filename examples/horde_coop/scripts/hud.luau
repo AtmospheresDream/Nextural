@@ -16,10 +16,17 @@ local function textWidth(s: string)
     return math.max(1,#s*0.91-thin*0.4+wide*0.21+broad*0.39)
 end
 
-local function shortName(s,limit)
-    if textWidth(s)<=limit then return s end
-    repeat s=s:sub(1,-2) until textWidth(s)+1.53<=limit
-    return s.."..."
+local function playerName(s,limit)
+    local quote = s:find('"') or s:find("[.!?:] ") or s:find("[.!?:]$") or s:find(" %S+ ")
+    if quote then
+        s=s:gsub('"',"'")
+        if limit then limit-=textWidth('""') end
+    end
+    if limit and textWidth(s)>limit then
+        repeat s=s:sub(1,-2) until textWidth(s)+1.53<=limit
+        s..="..."
+    end
+    return if quote then '"'..s..'"' else s
 end
 
 local function measure(limit,lines,left)
@@ -80,7 +87,7 @@ local function offers(r,p,s,name)
             }
             if selected then
                 table.insert(lines,{"Chosen",10,amber})
-                if waiting then table.insert(lines,{"Waiting for "..shortName(waiting,if i==1 then 11 else 18),9}) end
+                if waiting then table.insert(lines,{"Waiting for "..playerName(waiting,if i==1 then 11 else 18),9}) end
             end
             cards[i]=lines
         end
@@ -106,7 +113,7 @@ local function result(r,s,name)
         for _,id in s.order do
             local p = r.people[id]
             if not p then continue end
-            table.insert(lines,{(p.name or name(id)).."    "..count(p.kills,"kill").."    "..count(p.points,"point").."    "..count(p.downs,"down"),10})
+            table.insert(lines,{playerName(p.name or name(id)).."    "..count(p.kills,"kill").."    "..count(p.points,"point").."    "..count(p.downs,"down"),10})
         end
     end
     block(0.46,0.19,0.74,lines)
@@ -151,7 +158,7 @@ function hud.draw(r,s,own)
             for id,friend in r.people do
                 if id~=s.me and friend.down then
                     fallen[id]=name(id)
-                    table.insert(lines,{shortName(fallen[id],16).." is down",size,red})
+                    table.insert(lines,{playerName(fallen[id],16).." is down",size,red})
                 end
             end
             for i=1,#(gifts :: string) do table.insert(lines,{waves.gifts[gifts:sub(i,i)][1],size}) end
@@ -170,13 +177,13 @@ function hud.draw(r,s,own)
             ui.rect(0,0.994,1,0.006,red)
             ui.rect(0,0,0.006,1,red)
             ui.rect(0.994,0,0.006,1,red)
-            local help = if own.dead then "Press FIRE to return" elseif p.helper>0 then name(p.helper).." is helping you"
+            local help = if own.dead then "Press FIRE to return" elseif p.helper>0 then playerName(name(p.helper)).." is helping you"
                 elseif p.gifts:find("W") then "Second wind" else "Waiting for help"
             block(0.59,helpY,0.50,{{help,13}},false,p.progress)
         else
             for id,friend in r.people do
                 if friend.helper==s.me then
-                    block(0.59,helpY,0.50,{{"Helping "..name(id),13}},false,friend.progress)
+                    block(0.59,helpY,0.50,{{"Helping "..playerName(name(id)),13}},false,friend.progress)
                     break
                 end
             end

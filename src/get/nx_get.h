@@ -30,7 +30,16 @@ typedef enum nx_get_error {
     NX_GET_DISK_FULL,
     NX_GET_DISK,
     NX_GET_MEMORY,
-    NX_GET_STOPPED
+    NX_GET_STOPPED,
+    NX_GET_INCOMPLETE,
+    NX_GET_NO_MANIFEST,
+    NX_GET_FORBIDDEN,
+    NX_GET_MISSING,
+    NX_GET_BAD_NAME,
+    NX_GET_MANY_NEEDS,
+    NX_GET_NEW_FORMAT,
+    NX_GET_NOT_ZIP,
+    NX_GET_LOCKED
 } nx_get_error;
 
 enum { NX_WINDOWS_7 = 0x601, NX_WINDOWS_8 = 0x602 };
@@ -90,7 +99,11 @@ typedef enum nx_get_state {
     NX_GET_WAITING,
     NX_GET_UNREADABLE,
     NX_GET_IS_LINK,
-    NX_GET_MODS_LINK
+    NX_GET_MODS_LINK,
+    NX_GET_PENDING,
+    NX_GET_BLOCKED,
+    NX_GET_BACKUP,
+    NX_GET_BLOCKED_READY
 } nx_get_state;
 
 typedef struct nx_get_local {
@@ -100,7 +113,22 @@ typedef struct nx_get_local {
     uint8_t tree[32];
 } nx_get_local;
 
-enum { NX_GET_REPLACE = 1, NX_GET_LOADED = 2, NX_GET_TAKE_MAKER = 4 };
+enum { NX_GET_REPLACE = 1, NX_GET_LOADED = 2, NX_GET_TAKE_MAKER = 4, NX_GET_UNSIGNED = 8 };
+
+typedef struct nx_get_source {
+    const uint8_t (*keys)[32];
+    size_t key_count;
+    int64_t now;
+    uint32_t serial_min;
+    nx_get_version nextural;
+} nx_get_source;
+
+typedef struct nx_get_file {
+    char name[260], detail[261];
+    nx_get_error error;
+    int duplicate, script, net, campaign, gameplay;
+    uint8_t index[32], open[32];
+} nx_get_file;
 
 typedef int (*nx_get_step)(void *ctx, uint32_t done, uint32_t total);
 
@@ -118,6 +146,11 @@ nx_get_error nx_get_look(nx_get_local *out, const char *game, const nx_get_mod *
 nx_get_error nx_get_install(const char *game, const nx_get_mod *mod, const nx_get_local *seen,
                             const void *archive, size_t len, unsigned flags, nx_get_step step,
                             void *ctx, int *waiting);
+nx_get_error nx_get_disk_read(nx_get_list *out, nx_get_file *files, const char *game,
+                              const nx_get_source *source, nx_get_step step, void *ctx);
+nx_get_error nx_get_disk_install(const char *game, const nx_get_source *source, const nx_get_file *file,
+                                 const nx_get_mod *mod, const nx_get_local *seen, unsigned flags,
+                                 nx_get_step step, void *ctx, int *waiting);
 
 #define NX_UPDATE_NAME_MAX 32
 

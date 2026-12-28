@@ -58,6 +58,15 @@ pub enum Error {
     Disk,
     Memory,
     Stopped,
+    Incomplete,
+    NoManifest,
+    Forbidden,
+    Missing,
+    BadName,
+    ManyNeeds,
+    NewFormat,
+    NotZip,
+    Locked,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

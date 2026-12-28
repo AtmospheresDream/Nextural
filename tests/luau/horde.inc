@@ -784,6 +784,12 @@ static void horde_hud(void)
     horde_row(1, 4, "wave", 9, down);
     horde_draw();
     CHECK(horde_line("Theo is down") == 3 && horde_line_count == 4, "friend stays visible without gifts");
+    join.str = "I left.";
+    nx_luau_dispatch(G.h, &join, NULL);
+    horde_draw();
+    CHECK(horde_line("\"I left.\" is down") == 3, "quote a sentence in a player's name");
+    join.str = "Theo";
+    nx_luau_dispatch(G.h, &join, NULL);
     horde_row(1, 4, "wave", 9, up);
     horde_row(2, 4, "wave", 9, "0,0,1,0,0,0,0,0,0,0,0,0,CLFRBPWMSK,C");
     horde_tick();
@@ -1141,7 +1147,7 @@ static void horde_missed_hits(void)
     horde.cut = CUT_CLEANUP;
     for (int i = 0; i < 4; i++)
         horde_tick();
-    CHECK(horde.count >= 4 && horde.cleanups == horde.count && horde.result && horde.best && running(0)
+    CHECK(horde.count >= 4 && horde.cleanups == horde.count && horde.result && !horde.best && running(0)
           && log_count(0, "CPU budget exceeded") == 1, "real death and interrupted result clean up once");
     nx_luau_event end = {.kind = NX_EV_MAP_END, .str = "arena", .str2 = "death"};
     nx_luau_dispatch(G.h, &end, NULL);
@@ -1453,7 +1459,7 @@ static void horde_records(void)
     horde_snapshot(8, "wave", 6, "2", 7, 200, 300);
     horde_tick();
     horde_packet(1, "8,over6,1,1,200,0,0,0,0,0,0,0,0,0,0,,K,Theo");
-    horde_packet(2, "8,over6,2,0,0,1,0,0,0,0,0,0,0,0,0,,K,Jess");
+    horde_packet(2, "8,over6,2,0,0,1,0,0,0,0,0,0,0,0,0,,K,Everybody left the game");
     horde_snapshot(8, "over", 6, "12", 2, 250, 0);
     horde_tick();
     nx_luau_event join = {.kind = NX_EV_NET_JOIN, .num = 1, .str = "Max"};
@@ -1461,6 +1467,7 @@ static void horde_records(void)
     horde_packet(1, "8,over6,1,9,999,0,0,0,0,0,0,0,0,0,0,,K,Max");
     horde_draw();
     CHECK(horde_line("Theo    1 kill    200 points    0 downs") >= 0, "frozen result retains names and rows");
+    CHECK(horde_line("\"Everybody left the game\"    0 kills    0 points    1 down") >= 0, "quote sentence names in results");
     CHECK(nx_luau_store_export(G.h, 0, &after, &m) && m > 16 && !memcmp(after + 9, "horde_2", 7),
           "participant saves under the right team size");
     CHECK(nx_luau_store_import(G.h, 0, before, n), "load earlier records");

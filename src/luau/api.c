@@ -264,8 +264,11 @@ static int ent_field(lua_State *L)
         if (!GAME(m)->ent_awake || !GAME(m)->ent_awake(CTX(m), u->index, &awake))
             return fail_nil(L);
         lua_pushboolean(L, awake != 0);
-    } else if (key_is(k, n, "hp") && GAME(m)->ent_hp && GAME(m)->ent_hp(CTX(m), u->index, &hp) &&
-               nx_finite(hp))
+    } else if (key_is(k, n, "hp_max") && GAME(m)->ent_hp_max &&
+               GAME(m)->ent_hp_max(CTX(m), u->index, &hp) && nx_finite(hp) && hp > 0)
+        lua_pushnumber(L, hp);
+    else if (key_is(k, n, "hp") && GAME(m)->ent_hp && GAME(m)->ent_hp(CTX(m), u->index, &hp) &&
+             nx_finite(hp))
         lua_pushnumber(L, hp);
     else
         lua_pushnil(L);
@@ -436,23 +439,44 @@ static int give_prefix_ok(const char *k)
     return 0;
 }
 
+static int w_secrets(lua_State *L)
+{
+    nx_mod *m = nx_mod_of(L);
+    int32_t found, total;
+    if (!nx_api_enter(L, m))
+        return fail_nil(L);
+    need_map(L, m);
+    if (!GAME(m)->secrets || !GAME(m)->secrets(CTX(m), &found, &total))
+        return fail_nil(L);
+    lua_pushinteger(L, found);
+    lua_pushinteger(L, total);
+    return 2;
+}
+
 static int w_find(lua_State *L)
 {
     nx_mod *m = nx_mod_of(L);
     const char *kind = check_name(L, 1, 64);
-    nx_game_ent buf[NX_LUAU_FIND_MAX];
+    const char *star = strchr(kind, '*');
+    nx_game_ent *buf = m->h->found;
     size_t n = 0, i;
     if (!nx_api_enter(L, m))
         return fail_nil(L);
     need_map(L, m);
+    if (star && star[1])
+        luaL_argerrorL(L, 1, "only one * at the end of a kind is allowed");
     if (GAME(m)->find)
         n = GAME(m)->find(CTX(m), kind, buf, NX_LUAU_FIND_MAX);
     if (n > NX_LUAU_FIND_MAX)
-        n = NX_LUAU_FIND_MAX;
-    if (!n && strcmp(kind, "*") && strcmp(kind, "player") && !give_prefix_ok(kind) && !known_kind(m, kind))
+        luaL_errorL(L, "too many entities");
+    if (n > 256)
+        nx_bulk(L, n / 256u, 0);
+    if (!n && !star && strcmp(kind, "player") && !give_prefix_ok(kind) && !known_kind(m, kind))
         unknown(m, "world.find", kind, no_kind);
     lua_createtable(L, (int)n, 0);
     for (i = 0; i < n; i++) {
+        if (i && i % 512 == 0)
+            nx_bulk(L, 0, 0);
         nx_push_ent(L, m, buf[i]);
         lua_rawseti(L, -2, (int)i + 1);
     }
@@ -509,8 +533,13 @@ static int w_trigger(lua_State *L)
         return fail_false(L);
     need_map(L, m);
     int done = GAME(m)->trigger && GAME(m)->trigger(CTX(m), tag);
-    if (!done && (!tag[strspn(tag, "-0")] || tag[strspn(tag, "-0123456789")]))
-        unknown(m, "world.trigger", tag, "is not a tag: tags are whole numbers other than 0");
+    if (!done) {
+        int negative = *tag == '-';
+        const char *digits = tag + negative;
+        unsigned long value = strtoul(digits, NULL, 10);
+        if (digits[strspn(digits, "0123456789")] || !value || value > (unsigned long)INT32_MAX + negative)
+            unknown(m, "world.trigger", tag, "is not a tag. Use a whole number from -2147483648 to 2147483647 except 0");
+    }
     lua_pushboolean(L, done);
     return 1;
 }
@@ -847,6 +876,18 @@ static int u_image(lua_State *L)
     return 0;
 }
 
+static int u_aspect(lua_State *L)
+{
+    nx_mod *m = nx_mod_of(L);
+    if (!nx_api_enter(L, m) || !GAME(m)->ui_aspect)
+        return fail_nil(L);
+    double aspect = GAME(m)->ui_aspect(CTX(m));
+    if (!nx_finite(aspect) || aspect <= 0)
+        return fail_nil(L);
+    lua_pushnumber(L, aspect);
+    return 1;
+}
+
 static int u_project(lua_State *L)
 {
     nx_mod *m = nx_mod_of(L);
@@ -900,8 +941,11 @@ static int a_read_text(lua_State *L)
     char path[NX_VFS_PATH_MAX + 1];
     unsigned char *buf = NULL;
     size_t len = 0;
-    if (!nx_api_enter(L, m))
-        return fail_nil(L);
+    if (!nx_api_enter(L, m)) {
+        lua_pushnil(L);
+        lua_pushliteral(L, "API call limit reached");
+        return 2;
+    }
     if (!norm_path(L, 1, path)) {
         lua_pushnil(L);
         lua_pushliteral(L, "invalid path");
@@ -1088,7 +1132,7 @@ static int ref_new_table(lua_State *L)
 void nx_api_open(lua_State *L, nx_mod *m)
 {
     static const luaL_Reg world[] = {
-        {"map_name", w_map_name}, {"map_info", w_map_info}, {"find", w_find},
+        {"map_name", w_map_name}, {"map_info", w_map_info}, {"find", w_find}, {"secrets", w_secrets},
         {"raycast", w_raycast},   {"trigger", w_trigger},   {"spawn", w_spawn},
         {"set_next_map", w_set_next_map}, {NULL, NULL}};
     static const luaL_Reg player[] = {
@@ -1097,6 +1141,7 @@ void nx_api_open(lua_State *L, nx_mod *m)
         {"skill", g_skill}, {"time", g_time}, {"build", g_build}, {NULL, NULL}};
     static const luaL_Reg ui[] = {{"text", u_text},
                                   {"rect", u_rect},
+                                  {"aspect", u_aspect},
                                   {"image", u_image},
                                   {"project", u_project},
                                   {"message", u_message},

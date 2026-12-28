@@ -277,7 +277,9 @@ static void their_mods(void)
 {
     static nx_net_about host[NX_NET_MODS_MAX];
     int total, listed = nx_net_host_mods(session, host, NX_NET_MODS_MAX, &total);
+    uint8_t order[NX_NET_MODS_MAX];
     nx_match_mods(host, listed, total);
+    nx_match_sequence(order, nx_net_host_order(session, order));
 }
 
 static void their_order(void)
@@ -358,6 +360,8 @@ static void started(void *ctx, int host)
 {
     (void)ctx;
     was_joined = first_list = !host;
+    if (!host)
+        nx_menu_joined();
     nx_event(NX_EV_NET_SESSION_START, NULL, 0, host);
 }
 static int host_ended;

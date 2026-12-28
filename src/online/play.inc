@@ -25,7 +25,7 @@ static void open_play(enum screen next)
     if (!told)
         told = !nx_file_missing("online/told");
     came_from = next;
-    set_page(told || !nx_online_there() ? next : TOLD);
+    set_page(told || (!coming && !nx_online_there()) ? next : TOLD);
     if (page == JOIN)
         focus = join_parts ? KEY : CODE;
 }

@@ -217,6 +217,8 @@ nx_fn nx_thunk_custom(const char *custom, nx_fn handler)
     uint32_t f = (uint32_t)(uintptr_t)handler;
     if (!handler || !nx_custom_known(custom))
         return NULL;
+    if (!strcmp(custom, "eax=item"))
+        return handler;
     memset(code, 0xCC, sizeof code);
     memcpy(code, head, sizeof head);
     memcpy(code + sizeof head, &f, 4);

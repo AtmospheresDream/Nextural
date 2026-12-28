@@ -48,7 +48,13 @@ const GLOBALS: &str = "world player game ui store assets log net on print requir
     ipairs pairs next select type typeof tonumber tostring rawequal rawget rawset rawlen \
     setmetatable getmetatable pcall xpcall unpack collectgarbage math string table utf8 bit32 \
     vector buffer coroutine";
-const DEAF: [&str; 4] = ["damage", "pickup", "zone_enter", "secret_found"];
+const DEAF: [&str; 5] = [
+    "damage",
+    "pickup",
+    "pickup_taken",
+    "zone_enter",
+    "secret_found",
+];
 
 fn of_type(name: &str) -> Option<(&str, &'static str)> {
     let bare = name.strip_suffix('?').unwrap_or(name);
@@ -85,13 +91,14 @@ fn keys_of(name: &str) -> &'static [&'static str] {
             "when", "open", "start", "alive", "moved", "at", "name", "entity",
         ],
         "Entity" => &[
-            "kind", "pos", "ori", "vel", "hp", "alive", "awake", "id", "peer", "set_hp", "set_pos",
-            "hurt", "kill", "push",
+            "kind", "pos", "ori", "vel", "hp", "hp_max", "alive", "awake", "id", "peer", "set_hp",
+            "set_pos", "hurt", "kill", "push",
         ],
-        "ui" => &["message", "text", "rect", "image", "project"],
+        "ui" => &["message", "text", "rect", "image", "project", "aspect"],
         "world" => &[
             "spawn",
             "find",
+            "secrets",
             "trigger",
             "raycast",
             "set_next_map",
@@ -867,6 +874,10 @@ mod tests {
                 "on(\"damage\", function() world.trigger(\"5\") end)",
                 "world.trigger does nothing inside \"damage\". Note that it happened and do it in the next \"tick\".",
             ),
+            (
+                "on(\"pickup_taken\", function() world.trigger(\"5\") end)",
+                "world.trigger does nothing inside \"pickup_taken\". Note that it happened and do it in the next \"tick\".",
+            ),
             ("local a = 1.5x", "This number is not written right."),
             ("break", "break only works inside a loop."),
             (
@@ -944,6 +955,12 @@ mod tests {
         let better = |text: &str| found(text)[0].better(text);
         assert_eq!(better("pirnt(1)").as_deref(), Some("print"));
         assert_eq!(better("ui.mesage(\"a\")").as_deref(), Some("message"));
+        assert_eq!(better("ui.aspet()").as_deref(), Some("aspect"));
+        assert_eq!(better("world.secrts()").as_deref(), Some("secrets"));
+        assert_eq!(
+            better("local me = player.get()\nif me then print(me.hp_mx) end").as_deref(),
+            Some("hp_max")
+        );
         assert_eq!(
             better("world.spawn(\"beast_gunbt\", vector.create(1, 2, 3))").as_deref(),
             Some("beast_gunbot")

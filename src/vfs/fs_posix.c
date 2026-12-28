@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -63,7 +64,33 @@ static nx_vfs_err open_failed(int dfd, const char *name, int err)
     return NX_VFS_E_IO;
 }
 
-static nx_vfs_err open_rel(int rootfd, const char *rel, int want_dir, int *out)
+static int folder_spelling(int dfd, char *name)
+{
+    int fd = openat(dfd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    DIR *d;
+    struct dirent *de;
+    size_t count = 0, len = strlen(name);
+    int found = 0;
+
+    if (fd < 0)
+        return 0;
+    d = fdopendir(fd);
+    if (!d) {
+        close(fd);
+        return 0;
+    }
+    while (count++ < 2 * NX_VFS_FILES_MAX + 2 && (de = readdir(d)) != NULL) {
+        if (strlen(de->d_name) == len && !strcasecmp(name, de->d_name) &&
+            (!found || strcmp(de->d_name, name) < 0)) {
+            memcpy(name, de->d_name, len);
+            found = 1;
+        }
+    }
+    closedir(d);
+    return found;
+}
+
+static nx_vfs_err open_rel(int rootfd, char *rel, int want_dir, int *out)
 {
     char buf[NX_VFS_PATH_MAX + 1];
     char *p = buf;
@@ -97,6 +124,14 @@ static nx_vfs_err open_rel(int rootfd, const char *rel, int want_dir, int *out)
             fd = openat(dfd, p, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
         } else {
             fd = openat(dfd, p, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+            if (fd < 0 && want_dir && errno == ENOENT) {
+                if (!folder_spelling(dfd, p)) {
+                    e = NX_VFS_E_NOTFOUND;
+                    break;
+                }
+                memcpy(rel + (p - buf), p, strlen(p));
+                fd = openat(dfd, p, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+            }
         }
         if (fd < 0) {
             e = open_failed(dfd, p, errno);
@@ -114,6 +149,20 @@ static nx_vfs_err open_rel(int rootfd, const char *rel, int want_dir, int *out)
     if (dfd != rootfd)
         close(dfd);
     return e;
+}
+
+int nx_vfs__directory(int rootfd, const char *rel)
+{
+    char path[NX_VFS_PATH_MAX + 1];
+    int fd;
+
+    if (strlen(rel) > NX_VFS_PATH_MAX)
+        return 0;
+    strcpy(path, rel);
+    if (open_rel(rootfd, path, 1, &fd) != NX_VFS_OK)
+        return 0;
+    close(fd);
+    return 1;
 }
 
 nx_vfs_err nx_vfs_read(const nx_vfs_root *root, const char *mod_path, uint64_t expect_size,
@@ -195,21 +244,39 @@ done:
     return e;
 }
 
+typedef struct scanned_root {
+    struct scanned_root *next;
+    char path[];
+} scanned_root;
+
 typedef struct walk_ctx {
     nx_vfs_index *idx;
     int slot;
     size_t files, directories;
     int stray;
+    scanned_root *scanned;
     nx_vfs_log_fn log;
     void *ctx;
     char rel[NX_VFS_REL_MAX];
 } walk_ctx;
+
+static int covered(const walk_ctx *w)
+{
+    const scanned_root *a;
+    for (a = w->scanned; a; a = a->next) {
+        size_t n = strlen(a->path);
+        if (!strncmp(w->rel, a->path, n) && (!w->rel[n] || w->rel[n] == '/'))
+            return 1;
+    }
+    return 0;
+}
 
 static nx_vfs_err walk(walk_ctx *w, int dfd, size_t rl, size_t depth)
 {
     DIR *d = fdopendir(dfd);
     struct dirent *de;
     nx_vfs_err ret = NX_VFS_OK;
+    int warned = 0;
 
     if (!d) {
         close(dfd);
@@ -243,7 +310,7 @@ static nx_vfs_err walk(walk_ctx *w, int dfd, size_t rl, size_t depth)
         }
         if (w->stray) {
             int folder = stat_ok && S_ISDIR(st.st_mode);
-            if (!stat_ok || (!folder && !S_ISREG(st.st_mode)) ||
+            if (!stat_ok || (!folder && !S_ISREG(st.st_mode)) || (folder && covered(w)) ||
                 !nx_vfs__stray(w->idx, w->slot, w->rel, folder))
                 continue;
             if (folder) {
@@ -254,12 +321,8 @@ static nx_vfs_err walk(walk_ctx *w, int dfd, size_t rl, size_t depth)
                     walk(w, cfd, cl, depth + 1);
                 continue;
             }
-            nx_vfs__report(w->log, w->ctx, w->slot, w->rel, cl, NX_VFS_E_FOLDER);
-            if (rl)
-                break;
-            continue;
-        }
-        if (!stat_ok) {
+            e = NX_VFS_E_FOLDER;
+        } else if (!stat_ok) {
             e = NX_VFS_E_IO;
         } else if (strchr(nm, '\\')) {
             e = NX_VFS_E_CHAR;
@@ -296,6 +359,11 @@ static nx_vfs_err walk(walk_ctx *w, int dfd, size_t rl, size_t depth)
                 break;
             }
         }
+        if (e == NX_VFS_E_FOLDER) {
+            if (warned)
+                continue;
+            warned = 1;
+        }
         if (e != NX_VFS_OK)
             nx_vfs__report(w->log, w->ctx, w->slot, w->rel, cl, e);
     }
@@ -322,6 +390,7 @@ nx_vfs_err nx_vfs_index_scan(nx_vfs_index *idx, int slot, const nx_vfs_root *roo
     w->ctx = ctx;
     for (i = 0; ret == NX_VFS_OK; i++) {
         int skip, fd;
+        scanned_root *seen;
         size_t k, rl, depth = 1;
         const char *r = nx_vfs__scan_root(idx, slot, i, &skip);
         nx_vfs_err e;
@@ -337,14 +406,27 @@ nx_vfs_err nx_vfs_index_scan(nx_vfs_index *idx, int slot, const nx_vfs_root *roo
             nx_vfs__report(log, ctx, slot, r, rl, NX_VFS_E_DEPTH);
             continue;
         }
-        e = open_rel(root->fd, r, 1, &fd);
+        memcpy(w->rel, r, rl + 1);
+        e = open_rel(root->fd, w->rel, 1, &fd);
         if (e == NX_VFS_E_NOTFOUND)
             continue;
         if (e != NX_VFS_OK) {
-            nx_vfs__report(log, ctx, slot, r, rl, e);
+            nx_vfs__report(log, ctx, slot, w->rel, rl, e);
             continue;
         }
-        memcpy(w->rel, r, rl + 1);
+        if (covered(w)) {
+            close(fd);
+            continue;
+        }
+        seen = malloc(sizeof *seen + rl + 1);
+        if (!seen) {
+            close(fd);
+            ret = NX_VFS_E_NOMEM;
+            break;
+        }
+        memcpy(seen->path, w->rel, rl + 1);
+        seen->next = w->scanned;
+        w->scanned = seen;
         ret = walk(w, fd, rl, depth);
     }
     if (ret == NX_VFS_OK) {
@@ -354,6 +436,11 @@ nx_vfs_err nx_vfs_index_scan(nx_vfs_index *idx, int slot, const nx_vfs_root *roo
         w->rel[0] = '\0';
         if (fd >= 0)
             walk(w, fd, 0, 0);
+    }
+    while (w->scanned) {
+        scanned_root *seen = w->scanned;
+        w->scanned = seen->next;
+        free(seen);
     }
     free(w);
     return ret;

@@ -9,7 +9,7 @@
 
 static int failed;
 static uint8_t disk[NX_LINK_FILE];
-static int on_disk, disk_full, saves;
+static int on_disk, disk_full, read_only, saves;
 static uint64_t clock_ms;
 
 static struct {
@@ -35,12 +35,14 @@ int nx_link_load(uint8_t file[NX_LINK_FILE])
 int nx_link_save(const uint8_t *file)
 {
     ++saves;
-    on_disk = file && !disk_full;
+    if (read_only || (file && disk_full))
+        return 0;
+    on_disk = file != NULL;
     if (on_disk)
         memcpy(disk, file, sizeof disk);
     else
         memset(disk, 0, sizeof disk);
-    return on_disk || !file;
+    return 1;
 }
 
 int nx_call_start(nx_call_lane lane, nx_call_kind kind, const void *body, size_t len)
@@ -220,6 +222,11 @@ static void records(void)
         CHECK(!net.kind);
         clock_ms += 1000;
     }
+    nx_link_refresh();
+    CHECK(answered(NX_CALL_WHO, 200, 41) && says("does not answer"));
+    CHECK(nx_link_token(token));
+    clock_ms += 15000;
+    CHECK(answered(NX_CALL_WHO, 200, 42) && !*nx_link_line());
     calls = net.calls;
     nx_record_floor(3);
     nx_record_campaign("outposts");
@@ -261,11 +268,38 @@ static void records(void)
     nx_link_poll();
     CHECK(!net.kind);
 
+    nx_record_floor(500);
+    CHECK(answered(NX_CALL_RECORD, 409, 0) && !nx_link_records() && !disk[NX_LINK_FILE - NX_LINK_MARK - 1] && nx_link_linked());
+    nx_link_refresh();
+    CHECK(answered(NX_CALL_WHO, 200, 42) && nx_link_records());
+    nx_record_floor(301);
+    CHECK(answered(NX_CALL_RECORD, 204, 0) && net.body[36] == 45 && net.body[37] == 1);
+
+    person("Olive", 0);
+    nx_link_refresh();
+    nx_link_poll();
+    nx_record_floor(400);
+    nx_record_campaign("outposts");
+    CHECK(answered(NX_CALL_WHO, 200, 42) && !nx_link_records());
+    calls = net.calls;
+    nx_link_poll();
+    CHECK(net.calls == calls);
+    person("Olive", 1);
+    nx_link_refresh();
+    CHECK(answered(NX_CALL_WHO, 200, 42) && nx_link_records());
+    nx_record_floor(302);
+    CHECK(answered(NX_CALL_RECORD, 204, 0) && net.body[32] == 1 && net.body[36] == 46 && net.body[37] == 1);
+
     nx_record_together();
     nx_record_campaign("outposts");
-    CHECK(answered(NX_CALL_RECORD, 409, 0) && !nx_link_records() && !disk[NX_LINK_FILE - NX_LINK_MARK - 1] && nx_link_linked());
+    disk_full = 1;
+    CHECK(answered(NX_CALL_RECORD, 409, 0) && !nx_link_records() && nx_link_linked() && says("cannot save"));
     nx_link_poll();
     CHECK(!net.kind);
+    disk_full = 0;
+    person("Olive", 0);
+    nx_link_refresh();
+    CHECK(answered(NX_CALL_WHO, 200, 42) && !disk[NX_LINK_FILE - NX_LINK_MARK - 1] && !*nx_link_line());
 }
 
 static void endings(void)
@@ -300,11 +334,45 @@ static void endings(void)
     nx_link_end();
     CHECK(answered(NX_CALL_END, 410, 0) && says("no longer linked") && !says("End it there too"));
 
+    CHECK(nx_link_begin("00000000") && answered(NX_CALL_LINK, 200, 42) && on_disk);
+    read_only = 1;
+    nx_link_end();
+    CHECK(answered(NX_CALL_END, NX_CALL_NO_WAY, 0) && !nx_link_linked() && on_disk);
+    nx_link_refresh();
+    CHECK(says("still saved") && says("nextural.dev/account"));
+    read_only = 0;
+    nx_link_refresh();
+    CHECK(!on_disk && !says("still saved"));
+
+    CHECK(nx_link_begin("00000000") && answered(NX_CALL_LINK, 200, 42) && on_disk);
+    read_only = 1;
+    nx_link_end();
+    CHECK(answered(NX_CALL_END, 204, 0) && says("site ended") && says("still saved"));
+    nx_link_refresh();
+    CHECK(says("still saved") && on_disk && !nx_link_linked());
+    read_only = 0;
+    nx_link_refresh();
+    uint8_t restart[NX_LINK_FILE];
+    CHECK(!nx_link_load(restart) && !says("still saved"));
+
     disk_full = 1;
     CHECK(nx_link_begin("00000000") && answered(NX_CALL_LINK, 200, 42) && nx_link_linked() && says("until you quit"));
+    nx_link_refresh();
+    CHECK(answered(NX_CALL_WHO, 200, 42) && says("until you quit") && !on_disk);
+    disk_full = 0;
+    nx_link_refresh();
+    CHECK(answered(NX_CALL_WHO, 200, 42) && on_disk && !*nx_link_line());
+    CHECK(nx_link_token(token) && !memcmp(token, disk, sizeof token));
     nx_link_end();
     CHECK(answered(NX_CALL_END, 204, 0) && says("no longer linked"));
+    disk_full = 1;
+    CHECK(nx_link_begin("00000000") && answered(NX_CALL_LINK, 200, 42) && says("until you quit"));
     disk_full = 0;
+    nx_record_together();
+    CHECK(answered(NX_CALL_RECORD, 409, 0) && on_disk && !disk[NX_LINK_FILE - NX_LINK_MARK - 1]);
+    CHECK(!nx_link_records() && !says("until you quit"));
+    nx_link_end();
+    CHECK(answered(NX_CALL_END, 204, 0));
     net.tool = 0;
     CHECK(nx_link_begin("00000000"));
     nx_link_poll();
@@ -360,6 +428,29 @@ static void signing_in(void)
     CHECK(answered(NX_CALL_END, 204, 0) && !nx_link_linked());
 }
 
+static void sign_in_with_removal_pending(void)
+{
+    sign.broken = 2;
+    for (int ended = 0; ended <= 1; ++ended) {
+        person("Olive", 0);
+        CHECK(nx_link_begin("00000000") && answered(NX_CALL_LINK, 200, 42) && on_disk);
+        read_only = 1;
+        nx_link_end();
+        CHECK(answered(NX_CALL_END, ended ? 204 : NX_CALL_TOO_OLD, 0) && says("still saved"));
+        int calls = net.calls;
+        nx_link_sign_in();
+        nx_link_poll();
+        CHECK(!nx_link_address() && !nx_link_linked() && on_disk && net.calls == calls);
+        CHECK(!strcmp(nx_link_line(), "This Windows is too old for a safe\nconnection to nextural.dev, so the game\n"
+                                      "cannot be linked with an account."));
+        nx_link_refresh();
+        CHECK(says("still saved") && says(ended ? "retry removal" : "nextural.dev/account"));
+        read_only = 0;
+        nx_link_refresh();
+        CHECK(!on_disk && !*nx_link_line());
+    }
+}
+
 int main(void)
 {
     proofs();
@@ -369,6 +460,7 @@ int main(void)
     endings();
     net.tool = 1;
     signing_in();
+    sign_in_with_removal_pending();
     printf("%s\n", failed ? "FAILED" : "statements, linking and records are right");
     return failed != 0;
 }

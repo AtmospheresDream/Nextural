@@ -127,6 +127,15 @@ pub(crate) fn check_with_senders(map: &Map, playing: &Map) -> Vec<Problem> {
     limits(map, &mut report);
     surfaces(map, &mut report);
     tags(playing, &mut report);
+    for zone in map.zones_of("actor") {
+        if zone.kind == "setbgm" && zone.text("wname").starts_with("@music/") {
+            report.warning(
+                "setbgm-name",
+                "Use mod_id__track in setbgm.wname. Only mod.txt takes @music/track.".to_owned(),
+                Some(zone.at),
+            );
+        }
+    }
     idle(map, &mut report);
     report.problems.extend(kinds(&map.zones));
     movers(map, &Field::new(map), &mut report);

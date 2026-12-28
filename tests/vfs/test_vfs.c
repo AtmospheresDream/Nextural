@@ -5,6 +5,7 @@
 #include <string.h>
 
 #ifndef _WIN32
+#include "vfs_int.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
@@ -666,6 +667,48 @@ static void test_index(void)
     CHECK(nx_vfs_resolve(NULL, "x.png", 5, 0) == NULL);
 }
 
+static void test_misplaced_files(void)
+{
+    nx_vfs_index *idx = nx_vfs_index_new();
+    log_buf lb = {0};
+    int a, b;
+
+    CHECK_ERR(nx_vfs_index_add_mod(idx, "alpha", NULL, 0, &a), NX_VFS_OK);
+    CHECK_ERR(nx_vfs_index_add_mod(idx, "beta", NULL, 0, &b), NX_VFS_OK);
+    CHECK_ERR(nx_vfs_index_add_file(idx, a, "assets/data/a.wav", 17, 1), NX_VFS_OK);
+    CHECK_ERR(nx_vfs_index_add_file(idx, b, "assets/data/a.wav", 17, 1), NX_VFS_OK);
+    CHECK_ERR(nx_vfs_index_add_file(idx, a, "assets/data/sub/b.wav", 21, 1), NX_VFS_OK);
+    CHECK_ERR(nx_vfs_index_add_file(idx, a, "mapskin/sub/b.wav", 17, 1), NX_VFS_OK);
+    CHECK_ERR(nx_vfs_index_add_file(idx, a, "assets/data/z.wav", 17, 1), NX_VFS_OK);
+    nx_vfs_index_finish(idx, log_cb, &lb);
+    CHECK_LOGGED(&lb, a, "assets/data/a.wav", NX_VFS_E_PLACE);
+    CHECK_LOGGED(&lb, b, "assets/data/a.wav", NX_VFS_E_PLACE);
+    CHECK_LOGGED(&lb, a, "assets/data/sub/b.wav", NX_VFS_E_PLACE);
+    CHECK_LOGGED(&lb, a, "mapskin/sub/b.wav", NX_VFS_E_PLACE);
+    CHECK(!logged(&lb, a, "assets/data/z.wav", NX_VFS_E_PLACE));
+    CHECK(lb.n == 4);
+    CHECK(!strcmp(nx_vfs_index_at(idx, 2)->vpath, "data/custom/mapskin/sub/b.wav"));
+    CHECK(!strcmp(nx_vfs_index_at(idx, 4)->vpath, "data/z.wav"));
+    nx_vfs_index_free(idx);
+}
+
+static void test_custom_audio(void)
+{
+    nx_vfs_index *idx = nx_vfs_index_new();
+    log_buf lb = {0};
+    int slot;
+
+    CHECK_ERR(nx_vfs_index_add_mod(idx, "map_pack", NULL, 0, &slot), NX_VFS_OK);
+    CHECK_ERR(nx_vfs_index_add_file(idx, slot, "music/theme.ogg", 15, 1), NX_VFS_OK);
+    CHECK_ERR(nx_vfs_index_add_file(idx, slot, "sky/dusk/song.ogg", 17, 1), NX_VFS_OK);
+    CHECK_ERR(nx_vfs_index_add_file(idx, slot, "maps/map_a/hit.wav", 18, 1), NX_VFS_OK);
+    nx_vfs_index_finish(idx, log_cb, &lb);
+    CHECK(!logged(&lb, slot, "music/theme.ogg", NX_VFS_E_PLACE));
+    CHECK_LOGGED(&lb, slot, "sky/dusk/song.ogg", NX_VFS_E_PLACE);
+    CHECK_LOGGED(&lb, slot, "maps/map_a/hit.wav", NX_VFS_E_PLACE);
+    nx_vfs_index_free(idx);
+}
+
 static int contains(const unsigned char *b, size_t n, const char *s)
 {
     size_t k = strlen(s), i;
@@ -761,6 +804,15 @@ static void test_fs(const char *base, int exact)
     CHECK_ERR(nx_vfs_index_scan(idx, s2, r2, log_cb, &lb), NX_VFS_OK);
     nx_vfs_index_finish(idx, log_cb, &lb);
 
+    CHECK(logged(&lb, s1, "ui/a.wav", NX_VFS_E_FOLDER) !=
+          logged(&lb, s1, "ui/b.wav", NX_VFS_E_FOLDER));
+    CHECK(logged(&lb, s1, "sounds/a.wav", NX_VFS_E_FOLDER) !=
+          logged(&lb, s1, "sounds/b.wav", NX_VFS_E_FOLDER));
+    CHECK(logged(&lb, s1, "shot.wav", NX_VFS_E_FOLDER) !=
+          logged(&lb, s1, "click.wav", NX_VFS_E_FOLDER));
+    CHECK_LOGGED(&lb, s1, "sounds/pump/shot.wav", NX_VFS_E_FOLDER);
+    CHECK_LOGGED(&lb, s1, "sounds/rifle/shot.wav", NX_VFS_E_FOLDER);
+
     printf("  index:\n");
     for (i = 0; i < nx_vfs_index_count(idx); i++) {
         e = nx_vfs_index_at(idx, i);
@@ -841,8 +893,6 @@ static void test_fs(const char *base, int exact)
         CHECK_LOGGED(&lb, s1, "music/sub/x.ogg", NX_VFS_E_FOLDER);
         CHECK_LOGGED(&lb, s1, "scripts/evil.png", NX_VFS_E_FOLDER);
         CHECK_LOGGED(&lb, s2, "sky", NX_VFS_E_REPARSE);
-        CHECK_LOGGED(&lb, s1, "shot.wav", NX_VFS_E_FOLDER);
-        CHECK_LOGGED(&lb, s1, "sounds/pump/shot.wav", NX_VFS_E_FOLDER);
         CHECK_LOGGED(&lb, s1, "assets/sound/shot.wav", NX_VFS_E_FOLDER);
         CHECK_LOGGED(&lb, s1, "assets/data/pump.wav", NX_VFS_E_PLACE);
         CHECK_LOGGED(&lb, s1, "assets/data3/pump.png", NX_VFS_E_PLACE);
@@ -999,15 +1049,21 @@ static void make_fixture(const char *base)
         {"m1/scripts/evil.png", "x"},
         {"m1/gamedata/ember.gd", "x"},
         {"m1/ui/badge.png", "x"},
+        {"m1/ui/a.wav", "x"},
+        {"m1/ui/b.wav", "x"},
         {"m1/levels/boss/map.surf", "<surf/>"},
         {"m1/save/slot1.txt", "x"},
         {"m1/save/slot1.png", "x"},
         {"m1/preview.png", "x"},
         {"m1/readme.txt", "x"},
         {"m1/shot.wav", "x"},
+        {"m1/click.wav", "x"},
         {"m1/.git/x.png", "x"},
         {"m1/sounds/readme.txt", "x"},
+        {"m1/sounds/a.wav", "x"},
+        {"m1/sounds/b.wav", "x"},
         {"m1/sounds/pump/shot.wav", "x"},
+        {"m1/sounds/rifle/shot.wav", "x"},
         {"m1/assets/sound/shot.wav", "x"},
         {"m1/assets/data/pump.wav", "x"},
         {"m1/assets/data3/pump.png", "x"},
@@ -1112,6 +1168,93 @@ static void test_disk_names(const char *base)
     nx_vfs_root_close(root);
 }
 
+static size_t comparisons;
+int __real_strncmp(const char *a, const char *b, size_t n);
+int __wrap_strncmp(const char *a, const char *b, size_t n)
+{
+    comparisons++;
+    return __real_strncmp(a, b, n);
+}
+
+static void test_unused_folder_cost(void)
+{
+    enum { maps = 300 };
+    nx_vfs_mapdir dirs[maps];
+    char names[maps][16];
+    nx_vfs_index *idx = nx_vfs_index_new();
+    int slot;
+
+    for (int i = 0; i < maps; i++) {
+        snprintf(names[i], sizeof names[i], "d%d", i + 1);
+        dirs[i] = (nx_vfs_mapdir){names[i], names[i]};
+    }
+    CHECK_ERR(nx_vfs_index_add_mod(idx, "alpha", dirs, maps, &slot), NX_VFS_OK);
+    comparisons = 0;
+    CHECK(nx_vfs__stray(idx, slot, "unused/sub", 1));
+    printf("  unused folder with %d maps: %zu comparisons\n", maps, comparisons);
+    CHECK(comparisons <= 2 * maps);
+    CHECK(!nx_vfs__stray(idx, slot, "d300/sub", 1));
+    CHECK(!nx_vfs__stray(idx, slot, "assets/data", 1));
+    nx_vfs_index_free(idx);
+}
+
+static void test_mixed_case_roots(const char *base)
+{
+    nx_vfs_mapdir dir = {"Maps/Start", "first"};
+    nx_vfs_index *idx = nx_vfs_index_new();
+    nx_vfs_root *root;
+    const nx_vfs_entry *file;
+    log_buf lb = {0};
+    int slot;
+
+    put_dir(base, "mixed/Assets/Data");
+    put_dir(base, "mixed/Maps/Start");
+    put_dir(base, "mixed/Scripts");
+    put_file(base, "mixed/Assets/Data/Tile.PNG", "tile");
+    put_file(base, "mixed/Maps/Start/map.surf", "map");
+    put_file(base, "mixed/Scripts/Main.luau", "return 1");
+    root = open_root(base, "mixed");
+    CHECK_ERR(nx_vfs_index_add_mod(idx, "mixed", &dir, 1, &slot), NX_VFS_OK);
+    CHECK_ERR(nx_vfs_index_scan(idx, slot, root, log_cb, &lb), NX_VFS_OK);
+    nx_vfs_index_finish(idx, log_cb, &lb);
+    CHECK(lb.n == 0);
+    CHECK(nx_vfs_index_count(idx) == 3);
+    file = nx_vfs_resolve(idx, "data/tile.png", 13, -1);
+    CHECK(file && !strcmp(file->src, "Assets/Data/Tile.PNG"));
+    if (file)
+        READ(root, file->src, file->size, NX_VFS_OK, "tile");
+    file = nx_vfs_index_at(idx, 2);
+    CHECK(file && file->loader_only && !strcmp(file->src, "Scripts/Main.luau"));
+    nx_vfs_index_free(idx);
+
+    put_dir(base, "mixed/maps");
+    put_dir(base, "mixed/scripts");
+    put_file(base, "mixed/scripts/main.luau", "return 2");
+    idx = nx_vfs_index_new();
+    lb.n = 0;
+    CHECK_ERR(nx_vfs_index_add_mod(idx, "mixed", &dir, 1, &slot), NX_VFS_OK);
+    CHECK_ERR(nx_vfs_index_scan(idx, slot, root, log_cb, &lb), NX_VFS_OK);
+    nx_vfs_index_finish(idx, log_cb, &lb);
+    CHECK_LOGGED(&lb, slot, "Scripts/Main.luau", NX_VFS_E_FOLDER);
+    CHECK(nx_vfs_index_count(idx) == 3);
+    file = nx_vfs_index_at(idx, 2);
+    CHECK(file && file->loader_only && !strcmp(file->src, "scripts/main.luau"));
+    nx_vfs_index_free(idx);
+    nx_vfs_root_close(root);
+
+    put_dir(base, "lower/maps/start");
+    put_file(base, "lower/maps/start/map.surf", "map");
+    root = open_root(base, "lower");
+    idx = nx_vfs_index_new();
+    lb.n = 0;
+    CHECK_ERR(nx_vfs_index_add_mod(idx, "lower", &dir, 1, &slot), NX_VFS_OK);
+    CHECK_ERR(nx_vfs_index_scan(idx, slot, root, log_cb, &lb), NX_VFS_OK);
+    nx_vfs_index_finish(idx, log_cb, &lb);
+    CHECK(lb.n == 0 && nx_vfs_index_count(idx) == 1);
+    nx_vfs_index_free(idx);
+    nx_vfs_root_close(root);
+}
+
 static void test_total_scan_size(const char *base)
 {
     nx_vfs_index *idx = nx_vfs_index_new();
@@ -1192,6 +1335,8 @@ int main(int argc, char **argv)
     test_names();
     test_map();
     test_index();
+    test_misplaced_files();
+    test_custom_audio();
 
 #ifndef _WIN32
     if (dir) {
@@ -1205,6 +1350,8 @@ int main(int argc, char **argv)
             test_fs_posix_only(dir);
             if (!keep) {
                 test_disk_names(dir);
+                test_unused_folder_cost();
+                test_mixed_case_roots(dir);
                 test_scan_caps(dir);
                 test_total_scan_size(dir);
                 nftw(dir, rm_cb, 16, FTW_DEPTH | FTW_PHYS);

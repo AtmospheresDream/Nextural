@@ -49,9 +49,13 @@ test-sdk: $(SDK_CHECKER)
 	! $(SDK_CHECKER) $(BUILD)/sdk/many_pictures > $(BUILD)/sdk/many_pictures.log 2>&1
 	grep -q 'map_a/5.png: the pictures of this map unpack to more than 1 GiB together' $(BUILD)/sdk/many_pictures.log
 	@rm -r $(BUILD)/sdk/many_pictures
+	@mkdir -p $(BUILD)/sdk/alpha/maps/start $(BUILD)/sdk/beta/Maps/Map_A
+	@printf 'format=1\nid=alpha\ntitle=Alpha\nversion=1.0.0\n[map first]\ndir=Maps/Start\n' > $(BUILD)/sdk/alpha/mod.txt
+	@printf 'format=1\nid=beta\ntitle=Beta\nversion=1.0.0\n[map a]\n' > $(BUILD)/sdk/beta/mod.txt
+	$(SDK_CHECKER) $(BUILD)/sdk/alpha $(BUILD)/sdk/beta
 	@mkdir -p $(BUILD)/sdk/half_a_map/maps/map_a $(BUILD)/sdk/half_a_map/maps/map_b
 	@printf 'format = 1\nid = half_a_map\ntitle = T\nversion = 1.0.0\nscope = campaign\n[campaign c]\ntitle = T\nepisode = e\n[episode e]\ntitle = T\nmaps = a b ending\n[map a]\ntitle = T\nbgm = @music/song\nsky = @sky/dusk\n[map b]\ntitle = T\nbgm = theirs\n' > $(BUILD)/sdk/half_a_map/mod.txt
-	@printf '<surf><s skin="Brick"/><s skin="none"/></surf>\n' > $(BUILD)/sdk/half_a_map/maps/map_a/map.surf
+	@printf '<vecsurf skin="unused"><mesh skin="Brick"/><mesh skin="none"/></vecsurf>\n' > $(BUILD)/sdk/half_a_map/maps/map_a/map.surf
 	@mkdir -p $(BUILD)/sdk/long_episode
 	@printf 'format = 1\nid = long_episode\ntitle = T\nversion = 1.0.0\n[campaign c]\ntitle = T\nepisode = e\n[episode e]\ntitle = T\nmaps = %s ending\n' "$$(seq -f m%g -s ' ' 65)" > $(BUILD)/sdk/long_episode/mod.txt
 	! $(SDK_CHECKER) $(BUILD)/sdk/long_episode > $(BUILD)/sdk/long_episode.log 2>&1

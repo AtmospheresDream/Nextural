@@ -238,6 +238,60 @@ impl std::str::FromStr for Version {
     }
 }
 
+pub(crate) fn own_id(manifest: &[u8]) -> Option<Id> {
+    Lines::new(manifest).ok()?.iter().find_map(|(_, s)| {
+        let (key, value) = pair(s)?;
+        (key == "id").then(|| mod_id(value).ok()).flatten()
+    })
+}
+
+fn entrance<'a>(
+    map: &Name,
+    mut episodes: impl Iterator<Item = (&'a Name, &'a [Name])>,
+    mut endless: impl Iterator<Item = &'a [Name]>,
+) -> bool {
+    episodes
+        .find(|(_, maps)| maps.first() == Some(map))
+        .is_some_and(|(id, _)| endless.any(|ids| ids.contains(id)))
+}
+
+pub(crate) fn missing_path<'a>(
+    folder: &str,
+    data: &[u8],
+    paths: impl Iterator<Item = &'a str> + Clone,
+) -> Option<String> {
+    let lines = Lines::new(data).ok()?;
+    let model = manifest::parse(&lines, folder, |_, _| {}).ok()?;
+    for map in &model.maps {
+        if entrance(
+            &map.id,
+            model
+                .episodes
+                .iter()
+                .map(|(e, maps)| (&e.id, maps.as_slice())),
+            model
+                .campaigns
+                .iter()
+                .filter(|(c, _)| c.endless != 0)
+                .map(|(_, ids)| ids.as_slice()),
+        ) {
+            continue;
+        }
+        let dir = map.dir.text();
+        if !paths.clone().any(|path| {
+            path.strip_prefix(dir)
+                .is_some_and(|tail| tail.starts_with('/'))
+        }) {
+            return Some(dir.to_owned());
+        }
+    }
+    let mut header = model.header;
+    let found = paths.fold(0, |bits, path| {
+        bits | discovery::match_files(&mut header, path)
+    });
+    discovery::missing_file(&header, found).map(|p| p.text().to_owned())
+}
+
 pub fn summary(folder: &str, data: &[u8]) -> std::result::Result<Summary, String> {
     let error = |d: Diagnostic| format!("mod.txt line {}: {}", d.line, d.reason);
     let lines = Lines::new(data).map_err(error)?;

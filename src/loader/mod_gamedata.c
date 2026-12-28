@@ -587,6 +587,20 @@ int nx_refresh_hash(void)
     return !err;
 }
 
+static int all_assets_in_report(void)
+{
+    if (!nx.index || !nx.admitted)
+        return 0;
+    for (size_t i = 0; i < nx_vfs_index_count(nx.index); ++i) {
+        const nx_vfs_entry *e = nx_vfs_index_at(nx.index, i);
+        if (e->loader_only)
+            break;
+        if (!nx.admitted[i] || !nx_slot(e->slot)->enabled)
+            return 0;
+    }
+    return 1;
+}
+
 static nx_vfs_index *report_index(void)
 {
     nx_vfs_index *idx = nx_vfs_index_new();
@@ -632,7 +646,9 @@ void nx_conflicts_archives_ready(void)
 
 void nx_conflicts(void)
 {
-    size_t n = nx.set.enabled_count, used = 0;
+    size_t n = nx.set.enabled_count, used = 0, sources = 0;
+    nx_gd_mod input[NX_MODS_DISCOVERY_MAX];
+    int priority[NX_MODS_DISCOVERY_MAX];
     nx_mod_game_conflict *list = calloc(row_count + 1, sizeof *list);
     int *slots = calloc((row_count + 1) * (n + 1), sizeof *slots);
     if (!list || !slots)
@@ -645,26 +661,34 @@ void nx_conflicts(void)
         m.campaign_scope = 0;
         if (!m.file_count || !nx_slot(slot)->enabled)
             continue;
-        nx_gd_program *local = nx_gd_compile(rows, row_count, &m, 1, NULL, NULL, NULL);
-        for (size_t j = 0; j < row_count; ++j)
-            if (targets[j].available && nx_gd_configured(local, j))
-                slots[j * n + list[j].count++] = slot;
-        nx_gd_program_free(local);
+        input[sources] = m;
+        priority[sources++] = slot;
     }
-    for (size_t j = 0; j < row_count; ++j) {
-        size_t count = list[j].count;
-        if (count >= 2)
-            list[used++] = (nx_mod_game_conflict){targets[j].name, slots + j * n, count};
+    if (sources >= 2 && nx_gd_configured_by_mod(rows, row_count, input, sources, slots)) {
+        for (size_t j = 0; j < row_count; ++j) {
+            if (!targets[j].available)
+                continue;
+            int *owners = slots + j * sources;
+            size_t count = 0;
+            for (size_t i = 0; i < sources; ++i)
+                if (owners[i])
+                    owners[count++] = priority[i];
+            if (count >= 2)
+                list[used++] = (nx_mod_game_conflict){targets[j].name, owners, count};
+        }
     }
     memset(nx.gameplay_conflicts, 0, sizeof nx.gameplay_conflicts);
     for (size_t i = 0; i < used; ++i)
         for (size_t j = 0; j < list[i].count; ++j)
             ++nx.gameplay_conflicts[list[i].slots[j]];
-    nx_vfs_index *idx = report_index();
+    nx_vfs_index *filtered = NULL;
+    const nx_vfs_index *idx = nx.index;
+    if (!all_assets_in_report())
+        idx = filtered = report_index();
     if (!idx || nx_mod_conflicts_write_full(&nx.set, idx, nx.active_slot, nx.directory, list, used,
                                             archives_ready ? nx_base_file : NULL, NULL))
         nx_notice("Could not write conflicts.log");
-    nx_vfs_index_free(idx);
+    nx_vfs_index_free(filtered);
 done:
     free(list);
     free(slots);

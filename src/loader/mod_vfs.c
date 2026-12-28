@@ -416,18 +416,30 @@ int nx_early_kept(const char *path)
     return 0;
 }
 
-unsigned nx_base_file(void *ctx, const char *path)
+static int base_present(const char *path)
 {
     game_string s;
-    unsigned char present;
-    (void)ctx;
+    int loose = 0;
     if (!original_exists || nx_gstr_make(&s, path, (uint32_t)strlen(path)))
         return 0;
-    int loose = 0;
-    present = game_exists(s, &loose);
-    return present ? NX_MOD_BASE_FILE | (!strncmp(path, "data/map_", 9) ? NX_MOD_BASE_MAP : 0u) |
-                         (nx_early_kept(path) ? NX_MOD_BASE_KEPT : 0u)
-                   : 0;
+    return game_exists(s, &loose);
+}
+
+unsigned nx_base_file(void *ctx, const char *path)
+{
+    int map = !strncmp(path, "data/map_", 9);
+    (void)ctx;
+    if (base_present(path))
+        return NX_MOD_BASE_FILE | (map ? NX_MOD_BASE_MAP : 0u) |
+               (nx_early_kept(path) ? NX_MOD_BASE_KEPT : 0u);
+    const char *file = map ? strchr(path + 9, '/') : NULL;
+    if (file && strcmp(file, "/map.mdx4")) {
+        char mesh[NX_VFS_PATH_MAX + 1];
+        int n = snprintf(mesh, sizeof mesh, "%.*s/map.mdx4", (int)(file - path), path);
+        if (n > 0 && (size_t)n < sizeof mesh && base_present(mesh))
+            return NX_MOD_BASE_MAP;
+    }
+    return 0;
 }
 
 static unsigned char exists(game_string path)

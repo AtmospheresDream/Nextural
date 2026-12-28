@@ -4,6 +4,107 @@ fn verdict(files: &[Raw]) -> Result<Contents, Error> {
     check_archive("ember", &zip(files))
 }
 
+#[test]
+fn from_disk_needs_one_mod_at_the_top() {
+    let good = zip(&sample("1.0.0"));
+    let check = |data: &[u8]| {
+        crate::get::archive::unlisted(data, &mut String::new(), |_| Ok(())).map(|a| a.about.id)
+    };
+    assert_eq!(check(&good).as_deref(), Ok("ember"));
+    for cut in 0..good.len() {
+        assert!(check(&good[..cut]).is_err());
+    }
+    for name in ["../mod.txt", "outer/ember/mod.txt", "con/mod.txt"] {
+        assert!(check(&zip(&[Raw::stored(name, &manifest("1.0.0"))])).is_err());
+    }
+    let nested = zip(&[
+        Raw::stored("ember/inside.zip", &good),
+        Raw::stored("ember/mod.txt", &manifest("1.0.0")),
+    ]);
+    assert_eq!(check(&nested), Err(Error::Forbidden));
+    assert_eq!(
+        check(&zip(&[Raw::stored("inside.zip", &good)])),
+        Err(Error::NoManifest)
+    );
+    assert_eq!(
+        check(&zip(&[Raw::stored("mod.txt", b"format=2\n")])),
+        Err(Error::NewFormat)
+    );
+    for other in [&b"Rar!\x1a\x07\x01\x00 and more"[..], b"<!DOCTYPE html>"] {
+        assert_eq!(check(other), Err(Error::NotZip));
+    }
+    assert_eq!(check(&good[..good.len() / 2]), Err(Error::Incomplete));
+    let mut locked = good.clone();
+    let dir = locked.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    locked[6] |= 1;
+    locked[dir + 8] |= 1;
+    assert_eq!(check(&locked), Err(Error::Locked));
+}
+
+#[test]
+fn ordinary_archives_have_the_same_tree_with_or_without_the_folder() {
+    let sample = sample("1.0.0");
+    let tree = verdict(&sample).unwrap().tree;
+    for top in ["", "ember/"] {
+        let mut files = sample.clone();
+        if top.is_empty() {
+            for file in &mut files {
+                file.name.drain(..6);
+            }
+        } else {
+            files.push(Raw::stored("ember/", b""));
+        }
+        files.push(Raw::stored(&format!("{top}maps/"), b""));
+        files.push(Raw::stored("__MACOSX/ember/._mod.txt", b"ignore"));
+        files.push(Raw::stored(".DS_Store", b"ignore"));
+        files.push(Raw::stored(&format!("{top}Thumbs.db"), b"ignore"));
+        files.reverse();
+        let data = zip(&files);
+        let archive = crate::get::archive::unlisted(&data, &mut String::new(), |_| Ok(())).unwrap();
+        assert_eq!(archive.contents.tree, tree);
+        assert_eq!(archive.entries.len(), sample.len());
+        assert!(check_open_archive("ember", &data).is_err());
+    }
+}
+
+#[test]
+fn ordinary_headers_and_descriptors_must_agree() {
+    let check =
+        |data: &[u8]| crate::get::archive::unlisted(data, &mut String::new(), |_| Ok(())).is_ok();
+    for mut descriptor in [vec![], b"PK\x07\x08".to_vec()] {
+        let mut z = zip(&[Raw::stored("mod.txt", &manifest("1.0.0"))]);
+        let dir = z.len() - 22 - 46 - 7;
+        z[6] = 8;
+        z[dir + 8] = 8;
+        z[dir + 4..dir + 6].copy_from_slice(&[30, 3]);
+        z[dir + 36] = 1;
+        z[dir + 41] = 0x81;
+        descriptor.extend_from_slice(&z[14..26]);
+        z[14..26].fill(0);
+        let extra = b"UT\x05\0\x01\0\0\0\0";
+        z[28] = extra.len() as u8;
+        let start = dir + descriptor.len() + extra.len();
+        z.splice(dir..dir, descriptor);
+        z.splice(37..37, extra.iter().copied());
+        let offset = z.len() - 6;
+        z[offset..offset + 4].copy_from_slice(&(start as u32).to_le_bytes());
+        assert!(check(&z));
+        for (i, mask) in [
+            (start - 1, 1),
+            (37, 1),
+            (6, 1),
+            (30, 1),
+            (start + 46, 1),
+            (start + 41, 0x20),
+            (start + 39, 4),
+        ] {
+            z[i] ^= mask;
+            assert!(!check(&z), "{i}");
+            z[i] ^= mask;
+        }
+    }
+}
+
 fn with(name: &str) -> Vec<Raw> {
     let mut files = vec![
         Raw::stored("ember/mod.txt", &manifest("1.0.0")),
@@ -128,6 +229,11 @@ fn names_that_reach_outside_or_change_on_windows_are_refused() {
         "scripts/.luau",
     ] {
         assert_eq!(verdict(&with(name)), Err(Error::Archive), "{name:?}");
+        assert!(
+            crate::get::archive::unlisted(&zip(&with(name)), &mut String::new(), |_| Ok(()))
+                .is_err(),
+            "{name:?}"
+        );
     }
     let long = format!("maps/map_one/{}.png", "a".repeat(240));
     assert_eq!(verdict(&with(&long)), Err(Error::Archive));
@@ -483,4 +589,70 @@ fn an_archive_of_nextural_holds_one_program() {
         ),
         Err(Error::Archive)
     );
+}
+
+#[test]
+fn store_levels_are_advisory_only_for_ordinary_zips() {
+    let mut data = zip(&[Raw::stored("ember/mod.txt", &manifest("1.0.0"))]);
+    let dir = data.len() - 22 - 46 - "ember/mod.txt".len();
+    for flags in [2, 4, 6, 1, 16, 64] {
+        data[6] = flags;
+        data[dir + 8] = flags;
+        let ok = crate::get::archive::unlisted(&data, &mut String::new(), |_| Ok(())).is_ok();
+        assert_eq!(ok, flags & !6 == 0);
+        assert!(check_archive("ember", &data).is_err());
+        assert!(check_open_archive("ember", &data).is_err());
+    }
+}
+
+#[test]
+fn a_section_can_have_its_own_format() {
+    let mut text = manifest("1.0.0");
+    text.extend(b"[settings extra]\nformat=2\n");
+    let data = zip(&[Raw::stored("mod.txt", &text)]);
+    assert!(crate::get::archive::unlisted(&data, &mut String::new(), |_| Ok(())).is_ok());
+}
+
+#[test]
+fn a_cut_end_record_or_comment_is_incomplete() {
+    let mut data = zip(&sample("1.0.0"));
+    let end = data.len();
+    data[end - 2] = 3;
+    data.extend(b"zip");
+    for cut in end - 22..data.len() {
+        let result = crate::get::archive::unlisted(&data[..cut], &mut String::new(), |_| Ok(()));
+        assert_eq!(result.err(), Some(Error::Incomplete), "{cut}");
+    }
+}
+
+#[test]
+fn the_extra_file_beside_the_mod_is_named() {
+    let mut files = sample("1.0.0");
+    files.push(Raw::stored("desktop.ini", b"x"));
+    let mut detail = String::new();
+    let data = zip(&files);
+    let result = crate::get::archive::unlisted(&data, &mut detail, |_| Ok(()));
+    assert_eq!(result.err(), Some(Error::Forbidden));
+    assert_eq!(detail, "desktop.ini");
+}
+
+#[test]
+fn only_an_endless_entrance_can_lack_a_map_directory() {
+    let header = "format=1\nid=ember\ntitle=Ember\nversion=1.0.1\n";
+    let episode = "[episode first]\ntitle=First\nmaps=yard ending\n";
+    let missing = |section: &str, paths: &[&str]| {
+        let text = format!("{header}{section}");
+        crate::mods::summary("ember", text.as_bytes()).unwrap();
+        crate::mods::missing_path("ember", text.as_bytes(), paths.iter().copied())
+    };
+    let campaign = format!("[campaign main]\ntitle=Main\nepisode=first\n{episode}");
+    for section in ["[map yard]\ntitle=Yard\n", &campaign] {
+        assert_eq!(
+            missing(section, &["maps/map_yard2/a.png"]).as_deref(),
+            Some("maps/map_yard")
+        );
+        assert_eq!(missing(section, &["maps/map_yard/a.png"]), None);
+    }
+    let endless = format!("[campaign main]\ntitle=Main\nendless=1\nepisode=first\n{episode}");
+    assert_eq!(missing(&endless, &[]), None);
 }

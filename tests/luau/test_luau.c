@@ -41,7 +41,7 @@ static struct {
     int draws;
     int spawns;
     int dispatch_spawn;
-    int extended, joined, camera, awake;
+    int extended, joined, camera, awake, crowd;
     int down_calls, down[MAXMODS];
     int wants[NX_EV_COUNT];
     int orders, rays, damage_by;
@@ -176,6 +176,28 @@ static int g_ent_hp(void *c, uint32_t i, double *hp)
     return 1;
 }
 
+static int g_ent_hp_max(void *c, uint32_t i, double *hp)
+{
+    if (!g_ent_hp(c, i, hp))
+        return 0;
+    *hp = i == 3 ? 0 : 100;
+    return 1;
+}
+
+static int g_secrets(void *c, int32_t *found, int32_t *total)
+{
+    (void)c;
+    *found = 2;
+    *total = 5;
+    return 1;
+}
+
+static double g_aspect(void *c)
+{
+    (void)c;
+    return 16.0 / 9;
+}
+
 static int g_ent_set_hp(void *c, uint32_t i, double hp)
 {
     (void)c;
@@ -216,8 +238,17 @@ static size_t g_find(void *c, const char *kind, nx_game_ent *out, size_t cap)
     size_t n = 0;
     uint32_t i;
     (void)c;
+    if (G.crowd && !strcmp(kind, "beast_*")) {
+        while (n < cap && n < (size_t)G.crowd) {
+            out[n] = (nx_game_ent){(uint32_t)n + 1, 1};
+            ++n;
+        }
+        return n;
+    }
+    const char *star = strchr(kind, '*');
     for (i = 1; i < MAXENTS && n < cap; i++)
-        if (G.ents[i].gen && (strcmp(kind, "*") == 0 || strcmp(kind, G.ents[i].kind) == 0)) {
+        if (G.ents[i].gen && (star ? !strncmp(kind, G.ents[i].kind, (size_t)(star - kind)) :
+                                    !strcmp(kind, G.ents[i].kind))) {
             out[n].index = i;
             out[n].gen = G.ents[i].gen;
             n++;
@@ -533,6 +564,9 @@ static nx_luau *start(int nmods, const unsigned *mem_mb, int net)
         game.want = g_want;
         game.ent_vel = g_vel;
         game.ent_awake = g_awake;
+        game.ent_hp_max = g_ent_hp_max;
+        game.secrets = g_secrets;
+        game.ui_aspect = g_aspect;
         game.ent_peer = g_peer;
         game.player_set_down = g_set_down;
         game.ent_order = g_order;
@@ -626,6 +660,8 @@ static void test_environment(void)
          "assert(not pcall(setmetatable, string, {}))\n"
          "assert(not pcall(function() getmetatable('').__index = {} end))\n"
          "assert(not pcall(function() world.find = nil end))\n"
+         "local sync = require('zt/sync')\n"
+         "assert(not pcall(function() sync.var = nil end), 'zt/sync must be read-only')\n"
          "assert(not pcall(function() log.info = print end))\n"
          "assert(not pcall(function() getmetatable(vector.create(1,2,3)).x = 1 end))\n"
          "x = 1\n"
@@ -1014,8 +1050,13 @@ static void test_unknown_names(void)
          "    assert(not player.give('shotgun'))\n"
          "    assert(not world.spawn('food_soda', vector.create(0, 0, 0)))\n"
          "    assert(not world.trigger('door'))\n"
+         "    assert(not world.trigger('1-2'))\n"
+         "    assert(not world.trigger('--3'))\n"
+         "    assert(not world.trigger('-2147483649'))\n"
+         "    assert(not world.trigger('2147483648'))\n"
          "    assert(not world.set_next_map('yard_nite'))\n"
          "  end\n"
+         "  world.trigger('-2147483648') world.trigger('002147483647')\n"
          "  assert(#world.find('beast_brute') == 0)\n"
          "end)\n");
     G.in_map = 1;
@@ -1025,6 +1066,11 @@ static void test_unknown_names(void)
     CHECK(log_has(0, "world.spawn: \"food_soda\" is a pick-up"), "a pick-up is named as one");
     CHECK(!log_has(0, "beast_brute"), "a known kind that is not on the map is no mistake");
     CHECK(log_has(0, "world.trigger: \"door\" is not a tag"), "tag that is no number");
+    CHECK(log_count(0, "world.trigger: \"1-2\"") == 1 && log_count(0, "world.trigger: \"--3\"") == 1,
+          "misplaced minus signs in tags warned once");
+    CHECK(log_has(0, "world.trigger: \"-2147483649\"") && log_has(0, "world.trigger: \"2147483648\"") &&
+              !log_has(0, "world.trigger: \"-2147483648\"") && !log_has(0, "world.trigger: \"002147483647\""),
+          "tag warnings respect the signed 32-bit range");
     CHECK(log_has(0, "world.set_next_map: \"yard_nite\" is not a map"), "unknown map");
     CHECK(log_count(0, "yard_nite") == 1, "one line for each name");
     finish();
@@ -1923,6 +1969,71 @@ static void start_map(const char *first, const char *second)
     new_ent("door");
 }
 
+static void test_map_reads(void)
+{
+    start_map(
+        "assert(not pcall(world.secrets))\n"
+        "local starts, held = 0, nil\n"
+        "on('map_start', function(map, loaded)\n"
+        "  assert(map == 'custom/map_m1__start' and loaded == (starts > 0))\n"
+        "  starts += 1\n"
+        "  local found, total = world.secrets()\n"
+        "  assert(found == 2 and total == 5)\n"
+        "  local list = world.find('beast_*')\n"
+        "  assert(#list == 1 and list[1].hp == 50 and list[1].hp_max == 100)\n"
+        "  held = list[1]\n"
+        "  assert(not pcall(function() held.hp_max = 20 end))\n"
+        "  assert(world.find('door')[1].hp_max == nil and #world.find('missing*') == 0)\n"
+        "  assert(not pcall(world.find,'be*st') and not pcall(world.find,'**'))\n"
+        "  assert(not pcall(world.find,string.rep('a',64)..'*'))\n"
+        "  print('started')\n"
+        "end)\n"
+        "on('ui_draw', function() assert(ui.aspect() == 16/9 and held.hp_max == nil) print('wide') end)\n"
+        "on('tick', function()\n"
+        "  for i = 1, 2000 do assert(ui.aspect()) end\n"
+        "  assert(ui.aspect() == nil and world.secrets() == nil and world.find('*') == nil)\n"
+        "end)\n"
+        "on('pickup_taken', function(p, kind, pos)\n"
+        "  assert(p == player.get() and kind == 'ammo_shell' and pos == vector.create(4,5,6))\n"
+        "  print('got shells') return false\n"
+        "end)\n"
+        "on('pickup_taken', function() print('still heard') end)\n", NULL);
+    ev_simple(NX_EV_MAP_START);
+    nx_luau_event load = {.kind = NX_EV_MAP_START, .str = "custom/map_m1__start", .flag = 1};
+    nx_luau_dispatch(G.h, &load, NULL);
+    ++G.ents[2].gen;
+    ev_simple(NX_EV_UI_DRAW);
+    nx_luau_event take = {.kind = NX_EV_PICKUP_TAKEN, .str = "ammo_shell", .ent = {1, 1}, .pos = {4, 5, 6}};
+    G.alone = 0;
+    for (int i = 0; i < 2; ++i) {
+        G.joined = i;
+        CHECK(!nx_luau_dispatch(G.h, &take, NULL), "a taken pickup cannot be cancelled");
+    }
+    nx_luau_tick_begin(G.h, 0.016);
+    nx_luau_tick_end(G.h);
+    CHECK(log_has(0, "API call limit"), "new reads use the same per-tick call limit");
+    CHECK(log_count(0, "started") == 2 && log_has(0, "wide") && log_count(0, "got shells") == 2 &&
+          log_count(0, "still heard") == 2 && !log_has(0, "missing*") && !log_has(0, "error"),
+          "map starts, live reads and each player's own pickups");
+    finish();
+
+    run1("local n = 0\n"
+         "on('tick', function()\n"
+         "  local list = world.find('beast_*')\n"
+         "  assert(#list == 2000 and list[1].id == 1 and list[2000].id == 2000)\n"
+         "  n += 1 if n == 300 then print('crowd complete') end\n"
+         "end)\n");
+    G.in_map = G.alone = 1;
+    G.crowd = 2000;
+    for (int i = 0; i < 300; ++i) {
+        nx_luau_tick_begin(G.h, 0.016);
+        nx_luau_tick_end(G.h);
+    }
+    CHECK(running(0) && log_has(0, "crowd complete") && !log_has(0, "budget"),
+          "a list of 2000 every tick fits the script budget");
+    finish();
+}
+
 static void test_coop_players(void)
 {
     start_map(
@@ -2378,6 +2489,19 @@ static void test_limits(void)
     CHECK(log_has(0, "API call limit"), "API limit warned");
     finish();
 
+    reset();
+    G.use_fake_clock = 1;
+    add_file(0, "ui/story.txt", "start");
+    add_file(0, "scripts/main.luau",
+             "assert(assets.read_text('ui/story.txt') == 'start')\n"
+             "for i = 2, 2000 do assert(game.build()) end\n"
+             "local text, why = assets.read_text('ui/story.txt')\n"
+             "assert(text == nil and why == 'API call limit reached', tostring(why))\n");
+    start(1, NULL, 0);
+    nx_luau_run_main(G.h);
+    CHECK(running(0), "assets.read_text explains a refused read at the API limit");
+    finish();
+
     run1("for i = 1, 4000 do log.info(string.rep('y', 200)) end\n");
     CHECK(G.loglen[0] <= NX_LUAU_LOG_FILE_MAX && log_has(0, "log limit reached"), "log cap");
     finish();
@@ -2394,6 +2518,16 @@ static void test_store(void)
     unsigned char *buf, *copy;
     size_t len, i;
     unsigned seed = 1;
+    run1("local long = string.rep('x', 16385)\n"
+         "assert(store.set('progress', 42))\n"
+         "for _, value in {long, {text = long}, {[long] = true}} do\n"
+         "  local ok, why = store.set('progress', value)\n"
+         "  assert(not ok and store.get('progress') == 42)\n"
+         "  assert(why:find('16 KiB'), why)\n"
+         "end\n");
+    CHECK(running(0), "oversized strings report the store value limit");
+    finish();
+
     run1("assert(store.set('a', 1))\n"
          "assert(store.set('b', 'text'))\n"
          "assert(store.set('c', {x = 1, [2] = 'y', z = true}))\n"
@@ -2419,6 +2553,18 @@ static void test_store(void)
     CHECK(nx_luau_store_export(G.h, 0, &buf, &len), "store export");
     CHECK(len <= NX_LUAU_STORE_TOTAL_MAX, "store total cap");
     CHECK(nx_luau_store_import(G.h, 0, buf, len), "store import roundtrip");
+    {
+        size_t kept;
+        copy = NULL;
+        CHECK(!nx_luau_store_import(G.h, 0, buf, len - 1), "truncated store refused");
+        CHECK(nx_luau_store_export(G.h, 0, &copy, &kept) && kept == len && !memcmp(copy, buf, len),
+              "failed import keeps the current store");
+        free(copy);
+        copy = NULL;
+        CHECK(nx_luau_store_import(G.h, 0, (const unsigned char *)"NXS1\0\0\0\0", 8), "empty store accepted");
+        CHECK(nx_luau_store_export(G.h, 0, &copy, &kept) && kept == 8, "valid empty store replaces the old one");
+        free(copy);
+    }
     copy = (unsigned char *)malloc(len);
     for (i = 0; i < 20000; i++) {
         size_t j, flips = 1 + (size_t)(seed % 4);
@@ -2719,9 +2865,39 @@ static void test_messages_and_work(void)
     finish();
 }
 
+static int sync_score(int mod, const char *name, const nx_net_value *set, nx_net_value *out)
+{
+    static nx_net_value score;
+    if (mod != 0 || strcmp(name, "score"))
+        return 0;
+    if (set) {
+        if (set->type != NX_LNET_NUMBER)
+            return 0;
+        score = *set;
+    }
+    *out = score;
+    return 1;
+}
+
 static void test_net(void)
 {
     nx_net_value v[3];
+    const nx_luau_sync_api sync = {sync_score, NULL};
+    reset();
+    add_file(0, "scripts/main.luau",
+             "local sync = require('zt/sync')\n"
+             "assert(sync.var('score', 42.5) == 42.5)\n"
+             "for _, n in {0/0, math.huge, -math.huge} do\n"
+             "  local ok, why = pcall(sync.var, 'score', n)\n"
+             "  assert(not ok and why:find('finite'), 'expected an error for a non-finite score')\n"
+             "  assert(sync.var('score') == 42.5)\n"
+             "end\n");
+    start(1, NULL, 1);
+    nx_luau_set_sync(G.h, &sync);
+    nx_luau_run_main(G.h);
+    CHECK(running(0), "sync.var rejects non-finite numbers in the script");
+    finish();
+
     reset();
     add_file(0, "scripts/main.luau",
              "net.define('hit', {who = 'u8', name = 'str', at = 'vec3'}, {reliable = true})\n"
@@ -2865,6 +3041,7 @@ int main(void)
     test_events_of_mods();
     test_give();
     test_entities();
+    test_map_reads();
     test_coop_players();
     test_horde();
     test_orders();

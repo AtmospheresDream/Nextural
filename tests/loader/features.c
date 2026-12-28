@@ -67,7 +67,7 @@ static int laying_out;
 static struct {
     float x, y, w, h;
     uint32_t id;
-    char text[60];
+    char text[sizeof texts[0]];
 } boxes[80];
 static unsigned registrations;
 static char script_bytes[512];
@@ -484,7 +484,7 @@ static void lay_out(uint32_t id, float x, float y, float w, float h, const void 
 {
     if (!laying_out)
         return;
-    assert(box_count < NX_COUNT(boxes) && nx_gstr_read(text, boxes[box_count].text, sizeof boxes[0].text) != 0);
+    assert(box_count < NX_COUNT(boxes) && nx_gstr_read(text, boxes[box_count].text, sizeof boxes[0].text) > 0);
     if (x < 1 || x + w > 639 || y < 1 || y + h > 474) {
         fprintf(stderr, "\"%s\" leaves the screen: %.0f %.0f %.0f %.0f\n", boxes[box_count].text, x, y, x + w, y + h);
         abort();
@@ -731,7 +731,8 @@ static unsigned char packed_file(gd_path path)
         nx_trace_loose_open(key, "rb", 1);
         return 1;
     }
-    return !strcmp(key, "data/packed.txt") || !strcmp(key, "data/base.png");
+    return !strcmp(key, "data/packed.txt") || !strcmp(key, "data/base.png") ||
+           !strcmp(key, "data/map_e1m1/map.mdx4");
 }
 
 static void original_episodes(void) {}
@@ -953,6 +954,70 @@ static void unreadable_store_test(void)
         free(data);
         nx_store_live(0);
         assert(nx_file_read(path, 512, &data, &len) && len == sizeof kept && !memcmp(data, kept, len));
+        free(data);
+    }
+    put(path, "broken");
+    nx_store_new_run(slot);
+    nx_store_live(1);
+    assert(nx_file_missing(path));
+    unsigned char *bad;
+    size_t size;
+    assert(nx_file_read("modsaves/campaign/camp/store.dat.bad", 512, &bad, &size));
+    assert(size == 6 && !memcmp(bad, "broken", 6));
+    free(bad);
+}
+
+static int fail_store_value;
+void *__real_malloc(size_t);
+void *__wrap_malloc(size_t size)
+{
+    if (fail_store_value && size == NX_LUAU_STORE_VALUE_MAX) {
+        fail_store_value = 0;
+        return NULL;
+    }
+    return __real_malloc(size);
+}
+
+static void store_allocation_test(void)
+{
+    static const char path[] = "modsaves/campaign/camp/store.dat";
+    static const char bad[] = "modsaves/campaign/camp/store.dat.bad";
+    static const unsigned char progress[NX_LUAU_STORE_VALUE_MAX - 5] = "progress";
+    nx_store_entry entries[] = {
+        {.key = {(const unsigned char *)"a", 1}, .value = {.type = NX_STORE_NUMBER, .number = 25}},
+        {.key = {(const unsigned char *)"progress", 8},
+         .value = {.type = NX_STORE_STRING, .string = {progress, sizeof progress}}}
+    };
+    unsigned char saved[sizeof progress + 64], counter[32], *data;
+    size_t n, kept, len;
+    int slot = nx.active_slot;
+    assert(nx_store_encode(entries, 2, saved, sizeof saved, &n));
+    assert(nx_luau_store_import(nx.host, (size_t)slot, saved, n));
+    nx_slot_written(1);
+    entries[0].value.number = 37;
+    assert(nx_store_encode(entries, 1, counter, sizeof counter, &kept));
+    assert(nx_luau_store_import(nx.host, (size_t)slot, counter, kept));
+    fail_store_value = 1;
+    nx_slot_stores(1);
+    assert(!fail_store_value && nx_luau_store_export(nx.host, (size_t)slot, &data, &len));
+    assert(len == kept && !memcmp(data, counter, len));
+    free(data);
+
+    put(bad, "backup");
+    for (int fail = 1; fail >= 0; --fail) {
+        nx.active_slot = -1;
+        nx_store_live(1);
+        nx.active_slot = slot;
+        fail_store_value = fail;
+        nx_store_live(1);
+        assert(!fail_store_value);
+        nx_store_live(0);
+        assert(nx_file_read(path, sizeof saved, &data, &len) && len == n && !memcmp(data, saved, len));
+        free(data);
+        assert(nx_file_read(bad, sizeof saved, &data, &len) && len == 6 && !memcmp(data, "backup", len));
+        free(data);
+        assert(nx_luau_store_export(nx.host, (size_t)slot, &data, &len));
+        assert(fail ? len == 8 : len == n && !memcmp(data, saved, len));
         free(data);
     }
 }
@@ -1209,7 +1274,13 @@ static void save_list_test(void)
     nx_campaign_map("menu2");
     assert(listed(5, "empty", "") && listed(6, "empty", "") && !save_used[5] && save_picture == -1);
 }
-static void original_frame(void) { ++draw_calls; }
+static char pause_map[64];
+static void original_frame(void)
+{
+    ++draw_calls;
+    if (nx.ctx->in_level)
+        assert(nx_gstr_read(map_name, pause_map, sizeof pause_map) >= 0);
+}
 static int drew(const char *want)
 {
     char all[NX_COUNT(texts) * sizeof texts[0]] = "";
@@ -1507,10 +1578,44 @@ int __wrap_nx_session_bans(char names[][96], int indices[], int start, int cap)
     return 20;
 }
 
+#include "../online/pages.inc"
+
 #ifdef NX_TEST_DATAGRAMS
 static void session_pages_test(nx_ctx *ctx)
 {
-    enum { REVEAL = 31, COPY = 49, BANNED = 48 };
+    enum { RESTART = 985, REVEAL = 31, COPY = 49, BANNED = 48 };
+    int restart = nx.restart, left = online.left;
+    nx.restart = 1;
+    pretended = NX_NET_HOSTING;
+    press(0);
+    shows("End the session and restart.");
+    pretended = NX_NET_JOINED;
+    shows("Leave the session and restart.");
+    playing("menu1");
+    again_can = 1;
+    press(CAMPAIGNS);
+    shows("Leave & restart");
+    press(RESTART);
+    assert(drew("Leave the session and restart?") && !agains);
+    job_view.busy = 1;
+    press(YES);
+    assert(drew("Wait for the download to finish.") && drew("Yes") && !agains && online.left == left);
+    job_view.busy = 0;
+    press(YES);
+    assert(drew("Could not restart.") && drew("Yes") && agains == 1 && online.left == left);
+    press(NO);
+    assert(agains == 1 && online.left == left);
+    press(BACK);
+    pretended = NX_NET_HOSTING;
+    guests = 1;
+    press(RESTART);
+    assert(drew("End the session for everyone and restart?") && agains == 1);
+    press(YES);
+    assert(agains == 2 && online.left == left + 1);
+    agains = 0;
+    press(BACK);
+    again_can = pretended = 0;
+    nx.restart = restart;
     static const char *const notes[] = {
         "", "WWWWWWWWWWWWWWWWWWWWWWWW joined.",
         "\"WWWWWWWWWWWWWWWWWWWWWWWW\" could not join: you have the same mods in another order. The other game has a button for it.",
@@ -1570,7 +1675,31 @@ static void session_pages_test(nx_ctx *ctx)
 }
 #endif
 
-#include "../online/pages.inc"
+static void pause_test(nx_ctx *ctx)
+{
+    char actual[64];
+    ctx->in_level = 1;
+    nx_campaign_map("campaign__first");
+    playing(nx.map);
+    press(-1);
+    assert(!strcmp(pause_map, "Till I Fall In"));
+    assert(nx_gstr_read(map_name, actual, sizeof actual) > 0 && !strcmp(actual, "campaign__first"));
+    char *title = nx_slot(nx.active_slot)->manifest.maps[0].title;
+    title[0] = 0;
+    press(-1);
+    assert(!strcmp(pause_map, "first"));
+    strcpy(title, "WWWWWWWWWWWWWWWWWWWWWWWW");
+    press(-1);
+    assert(strstr(pause_map, "...") && nx_text_width(pause_map, strlen(pause_map), 16) <= 220);
+    strcpy(title, "Till I Fall In");
+    nx_campaign_map("e1m1");
+    playing(nx.map);
+    press(-1);
+    assert(!strcmp(pause_map, "e1m1"));
+    ctx->in_level = 0;
+    nx_campaign_map("menu2");
+    playing(nx.map);
+}
 
 static void menu_test(nx_ctx *ctx)
 {
@@ -2726,6 +2855,52 @@ static void test_floors(nx_ctx *ctx)
     puts("loader floors ok");
 }
 
+#include "match.inc"
+#include "mod_coop_state.h"
+
+static int body_alive(void *ctx, uint32_t id)
+{
+    (void)ctx;
+    return id != 0;
+}
+
+static int body_set_hp(void *ctx, uint32_t id, double hp)
+{
+    (void)ctx;
+    (void)id;
+    (void)hp;
+    return 0;
+}
+
+static size_t find_bodies(void *ctx, const char *kind, nx_game_ent *out, size_t cap)
+{
+    (void)ctx;
+    size_t n = !strcmp(kind, "*") ? 258 : 1;
+    assert(cap >= n);
+    for (uint32_t i = 0; i < n; ++i)
+        out[i] = (nx_game_ent){i + 1, i + 11};
+    return n;
+}
+
+static void find_players(void)
+{
+    nx_game_ent list[258];
+    people[2] = (person){.body = {257, 267}, .hp = 200, .flags = PRESENT};
+    for (unsigned up = 0; up <= 1; ++up) {
+        if (up)
+            people[2].flags |= ALIVE;
+        assert(!strcmp(nx.api.ent_kind(NULL, 257), "player"));
+        assert(!!nx.api.ent_alive(NULL, 257) == up);
+        assert(nx.api.find(NULL, "player", list, 258) == 1 + up);
+        assert(nx.api.find(NULL, "player*", list, 258) == 1 + up);
+        assert(nx.api.find(NULL, "*", list, 258) == 257 + up);
+        for (unsigned i = 0; i < 256 + up; ++i)
+            assert(list[i].index == i + 1 && list[i].gen == i + 11);
+        assert(list[256 + up].index == 258 && list[256 + up].gen == 268);
+    }
+    people[2] = (person){0};
+}
+
 static int local_player(void *ctx, nx_game_ent *out)
 {
     (void)ctx;
@@ -2811,8 +2986,6 @@ static void script_events(nx_ctx *ctx)
     nx_store_live(1);
 }
 
-#include "match.inc"
-
 static void test_longest(nx_ctx *ctx)
 {
     char body[768] = "[campaign c]\ntitle=Long\nepisode=e\n[episode e]\ntitle=Long\nmaps=", name[64];
@@ -2832,8 +3005,6 @@ static void test_longest(nx_ctx *ctx)
     nx_mod_campaign.shutdown(ctx);
     nx_mod_vfs.shutdown(ctx);
 }
-
-#include "mod_coop_state.h"
 
 int main(int argc, char **argv)
 {
@@ -2915,7 +3086,7 @@ int main(int argc, char **argv)
         "on('map_end',function() log.info('fixture end') end)\n"
         "local ok,msg=pcall(game.time); assert(not ok and string.find(msg,'unavailable'))\n"
         "store.set('counter',37)\n"
-        "on('map_start',function() log.info('starts with',store.get('counter')) end)\n"
+        "on('map_start',function(_,loaded) log.info('starts with',store.get('counter'),loaded) end)\n"
         "on('load',function(slot) log.info('slot',slot,'of',store.get('counter')) end)\n"
         "local sync=require('zt/sync'); sync.rpc('hello',{nonce='u32'},function(from,p) if from>1 "
         "and p.nonce==119 then log.info('RPC received') end end)\n"
@@ -2943,6 +3114,8 @@ int main(int argc, char **argv)
     put("mods/global/assets/data/honest_mod _game .txt", "global");
     put("mods/global/assets/data/shared.txt", "global");
     put("mods/global/assets/data/packed.txt", "replacement");
+    assert(!make_dir("mods/global/assets/data/map_e1m1"));
+    put("mods/global/assets/data/map_e1m1/new.txt", "extra");
     put("mods/global/assets/data/font/lost.txt", "a font");
     put("mods/global/assets/data/torn.png", "no picture");
     put_dot("mods/global/assets/data/dot.png");
@@ -3000,7 +3173,13 @@ int main(int argc, char **argv)
     *binding(&nx_mod_campaign, "save.written")->orig = (nx_fn)fake_write_slot;
     *binding(&nx_mod_campaign, "map.load_end")->orig = fake_loaded_map;
     assert(!nx_mod_gamedata.init(&ctx));
+    nx.api.ent_alive = body_alive;
+    nx.api.ent_kind = actor_kind;
+    nx.api.ent_hp = actor_hp;
+    nx.api.ent_set_hp = body_set_hp;
+    nx.api.find = find_bodies;
     assert(!nx_mod_luau.init(&ctx));
+    find_players();
     int station = nx.set.mods[record("campaign")].slot;
     assert(nx.set.mods[record("campaign")].enabled && nx_script_stopped(station));
     assert(!strcmp(nx.warnings[station], "Script stopped: CPU budget. Details: mods/campaign/log.txt"));
@@ -3032,7 +3211,13 @@ int main(int argc, char **argv)
     discovery->handler();
     nx_campaign_menu_ready();
     assert(registrations == 2);
+    assert(nx_base_file(NULL, "data/map_e1m1/map.mdx4") == (NX_MOD_BASE_MAP | NX_MOD_BASE_FILE));
+    assert(nx_base_file(NULL, "data/map_other/new.txt") == 0);
+    assert(nx_base_file(NULL, "data/map_e1m1/new.txt") == NX_MOD_BASE_MAP);
+    assert(nx_mod_conflicts_write(&nx.set, nx.index, -1, "mods/missing", nx_base_file, NULL) == NX_MOD_IO);
+    assert(nx.set.mods[record("global")].replaces_base_map);
     nx_conflicts();
+    assert(nx.set.mods[record("global")].replaces_base_map);
     assert(nx_file_read("mods/conflicts.log", 65536, &data, &len));
     const char conflict[] =
         "asset\tdata/honest_mod _game .txt\tglobal\tcampaign\nasset\tdata/packed.txt\tglobal\t_game\n"
@@ -3071,6 +3256,7 @@ int main(int argc, char **argv)
     older_saves();
     incomplete_save_test();
     unreadable_store_test();
+    store_allocation_test();
     unsigned char sides[24] = "\x89PNG\r\n\x1a\n";
     sides[18] = sides[22] = 32;
     assert(nx_content_picture(sides, 24) == NX_CONTENT_PICTURES_MAX / 4 && !nx_content_picture(sides, 23));
@@ -3112,7 +3298,7 @@ int main(int argc, char **argv)
     ctx.in_level = 0;
     assert(nx_file_read("mods/global/log.txt", NX_LUAU_LOG_FILE_MAX, &data, &len) && len);
     data[len - 1] = 0;
-    assert(strstr((char *)data, "starts with\t37") && strstr((char *)data, "slot\t3\tof\t37"));
+    assert(strstr((char *)data, "starts with\t37\ttrue") && strstr((char *)data, "slot\t3\tof\t37"));
     free(data);
     nx_store_new_run((int)global_slot);
     nx_scripts_scope();
@@ -3261,6 +3447,7 @@ int main(int argc, char **argv)
     play_test(&ctx);
     lost_test(&ctx);
 #endif
+    pause_test(&ctx);
     get_test();
     update_test();
     if (!network_test)

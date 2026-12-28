@@ -65,6 +65,7 @@ The Luau interrupt charges running time per mod. A `require` uses its caller's b
 The interrupt runs at loop turns and function calls, normally less than a microsecond apart. Library work and long stretches of straight-line code can delay it. The loader also checks at these points.
 
 - Before library or metatable callbacks.
+- Every 512 handles when filling the result of `world.find`.
 - Every 4,096 table search steps and every 64 KiB of long string comparisons.
 - Roughly every 1,000 digits of numeric conversion and on allocations of at least 4 KiB.
 
@@ -98,7 +99,7 @@ Allow up to 2 ms of externally triggered work without charging the receiving scr
 
 Exhausting a budget aborts the call and normally earns one **strike**. The interrupt raises an error at every later check until control returns to the loader. `pcall` cannot bypass it.
 
-Other players can trigger `spawn`, `damage`, `death`, `pickup`, `zone_enter` and `secret_found`. During a session and for 10 s after the last such event observed in it, abort these handlers at the tick or frame budget. Ordinary errors do not count. A budget overrun earns a strike only if that call itself took 20 ms or hit the hard stop. Apply the same rule when another mod triggers the event offline. Otherwise one mod could stop another.
+Other players can trigger `spawn`, `damage`, `death`, `pickup`, `pickup_taken`, `zone_enter` and `secret_found`. During a session and for 10 s after the last such event observed in it, abort these handlers at the tick or frame budget. Ordinary errors do not count. A budget overrun earns a strike only if that call itself took 20 ms or hit the hard stop. Apply the same rule when another mod triggers the event offline. Otherwise one mod could stop another.
 
 Three strikes within 10 seconds stop the script for the session. A main chunk overrun stops it immediately. So does a single interval with half a second of actual thread time. The player already saw a freeze and the next one might fall outside the 10-second window.
 

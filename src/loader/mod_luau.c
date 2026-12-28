@@ -454,6 +454,11 @@ static int health(void *ctx, uint32_t id, double *out)
     return nx_coop_person(id, out) || engine.ent_hp(ctx, id, out);
 }
 
+static int health_max(void *ctx, uint32_t id, double *out)
+{
+    return !nx_coop_person(id, NULL) && engine.ent_hp_max(ctx, id, out);
+}
+
 static int set_health(void *ctx, uint32_t id, double hp)
 {
     return !nx_coop_person(id, NULL) && engine.ent_set_hp(ctx, id, hp);
@@ -467,10 +472,18 @@ static int set_position(void *ctx, uint32_t id, const float pos[3])
 static size_t find(void *ctx, const char *kind, nx_game_ent *out, size_t cap)
 {
     size_t n = engine.find(ctx, kind, out, cap), kept = 0;
-    for (size_t i = 0; i < n; ++i)
-        if (!strcmp(kind, "*") || !nx_coop_person(out[i].index, NULL))
+    int all = !strcmp(kind, "*");
+    for (size_t i = 0; i < n; ++i) {
+        double hp;
+        if (!nx_coop_person(out[i].index, &hp) || (all && hp > 0))
             out[kept++] = out[i];
-    return strcmp(kind, "player") ? kept : kept + nx_coop_people(out + kept, cap - kept);
+    }
+    if (all)
+        return kept;
+    const char *star = strchr(kind, '*');
+    if (!strcmp(kind, "player") || (star && !strncmp(kind, "player", (size_t)(star - kind))))
+        kept += nx_coop_people(out + kept, cap - kept);
+    return kept;
 }
 
 static int velocity(void *ctx, uint32_t id, float out[3])
@@ -508,6 +521,8 @@ static void friends_are_players(nx_game_api *api)
     api->ent_kind = kind_of;
     api->ent_alive = alive;
     api->ent_hp = health;
+    if (engine.ent_hp_max)
+        api->ent_hp_max = health_max;
     api->ent_set_hp = set_health;
     api->find = find;
 }

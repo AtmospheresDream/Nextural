@@ -4,7 +4,7 @@ VFS_TEST := tests/vfs/test_vfs.c
 
 $(BUILD)/vfs_test: $(VFS_SRC) src/vfs/fs_posix.c $(VFS_HDR) $(VFS_TEST) $(RUST_NATIVE_LIB)
 	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS_NATIVE) -Isrc/vfs -o $@ $(VFS_SRC) src/vfs/fs_posix.c $(VFS_TEST) $(RUST_NATIVE_LDLIBS)
+	$(CC) $(CFLAGS_NATIVE) -Isrc/vfs -Wl,--wrap=strncmp -o $@ $(VFS_SRC) src/vfs/fs_posix.c $(VFS_TEST) $(RUST_NATIVE_LDLIBS)
 
 test-vfs: $(BUILD)/vfs_test
 	rm -rf $(BUILD)/vfs-fixture

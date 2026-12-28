@@ -15,6 +15,7 @@ void nx_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static struct {
     char game[4096];
     int self, there, fresh, running, waits, told, later;
+    int64_t until;
     nx_update_how how;
     nx_update_notes notes;
     nx_job_order next;
@@ -33,6 +34,18 @@ static int save(void)
     return !error;
 }
 
+static int expired(void)
+{
+    if (up.told && (int64_t)time(NULL) >= up.until) {
+        up.told = 0;
+        up.finished = up.beta = (nx_get_nextural){0};
+        up.news.out = up.news.asks = 0;
+        up.news.error = NX_GET_STALE;
+        up.news.at = NX_JOB_THE_LIST;
+    }
+    return up.news.error == NX_GET_STALE;
+}
+
 static void finish(void)
 {
     up.running = 0;
@@ -41,15 +54,18 @@ static void finish(void)
         up.notes.asked = (int64_t)time(NULL) - HOUR + SOON;
         save();
     }
-    if (!up.news.whole)
-        return;
-    up.finished = nx_job_list()->nextural;
-    up.beta = nx_job_list()->beta;
-    up.told = 1;
     if (nx_job_any(up.news.ready)) {
         up.ready = up.news.ready;
-        up.notes.failed[0] = 0;
-    }
+        if (nx_job_rank(up.ready, up.now))
+            up.notes.failed[0] = 0;
+    } else if (up.news.handed && !nx_job_rank(up.ready, up.now))
+        up.ready = (nx_get_build){0};
+    if (!up.news.whole)
+        return;
+    up.until = up.news.until;
+    up.told = up.news.error != NX_GET_STALE;
+    up.finished = up.told ? up.news.finished : (nx_get_nextural){0};
+    up.beta = up.told ? up.news.beta : (nx_get_nextural){0};
 }
 
 static void run(nx_job_order order)
@@ -174,27 +190,30 @@ int nx_update_choose(nx_update_choice choice, int betas)
     up.notes.no_betas = !betas;
     if (!save()) {
         up.notes.choice = NX_UPDATE_NO;
+        nx_job_manual();
         return 0;
     }
+    if (choice != NX_UPDATE_ITSELF)
+        nx_job_manual();
     if (more || !up.told)
         due();
     return 1;
 }
 
-void nx_update_now(void)
+void nx_update_now(int for_friend)
 {
     if (!up.there)
         return;
     up.notes.asked = (int64_t)time(NULL);
     save();
-    run(look_only());
+    run(for_friend ? (nx_job_order){0} : look_only());
 }
 
 void nx_update_yes(nx_get_build version)
 {
     up.later = 1;
     up.notes.asked = (int64_t)time(NULL);
-    if (passed(version))
+    if (passed(version) && nx_job_rank(version, up.now))
         up.notes.passed = (nx_get_build){0};
     save();
     run((nx_job_order){.load = 1, .want = version});
@@ -204,6 +223,8 @@ void nx_update_later(void) { up.later = 1; }
 
 void nx_update_pass(nx_get_build version)
 {
+    if (expired())
+        return;
     up.later = 1;
     up.notes.passed = version;
     save();
@@ -223,10 +244,11 @@ static nx_get_build behind(void)
 
 int nx_update_beta(nx_update_view *v)
 {
-    if (!up.self || !newer(up.beta.version))
+    if (expired() || !up.self || !newer(up.beta.version))
         return 0;
     v->state = NX_UPDATE_OUT;
     v->version = up.beta.version;
+    v->foehn = 0;
     v->passed = 0;
     memcpy(v->news, up.beta.news, sizeof v->news);
     return 1;
@@ -234,6 +256,8 @@ int nx_update_beta(nx_update_view *v)
 
 void nx_update_back(void)
 {
+    if (expired())
+        return;
     nx_get_build to = behind();
     if (!nx_job_any(to))
         return;
@@ -251,10 +275,11 @@ int nx_update_asks(nx_update_view *q)
     o = out();
     if (o && (is_failed(o->version) || passed(o->version))) {
         o = NULL;
-        q->version = (nx_get_build){0};
+        if (!q->foehn)
+            q->version = (nx_get_build){0};
         q->news[0] = 0;
     }
-    return o && o->version.beta ? 1 : up.notes.choice == NX_UPDATE_ASK && (o || up.news.out);
+    return o && o->version.beta ? 1 : up.notes.choice == NX_UPDATE_ASK && (o || up.news.out || q->foehn);
 }
 
 nx_update_view nx_update_look(void)
@@ -266,6 +291,9 @@ nx_update_view nx_update_look(void)
         return v;
     if (up.running && !j.updating)
         finish();
+    expired();
+    if (up.waits && up.next.itself && up.notes.choice != NX_UPDATE_ITSELF)
+        up.waits = 0;
     if (up.waits && !j.busy) {
         run(up.next);
         j = nx_job_look();
@@ -279,7 +307,7 @@ nx_update_view nx_update_look(void)
     v.finished = nx_job_any(up.finished.version);
     v.stuck = !runs_here(up.finished.version);
     v.passed = o && passed(o->version);
-    if (v.passed && (up.news.out || up.news.waiting))
+    if (v.passed && (up.news.out || up.news.waiting || up.news.foehn))
         o = NULL;
     memcpy(v.failed, up.notes.failed, sizeof v.failed);
     v.asks = up.news.asks;
@@ -291,17 +319,25 @@ nx_update_view nx_update_look(void)
     v.others_fetch = up.news.others_fetch;
     v.error = up.news.error;
     v.at = up.news.at;
-    v.mods = nx_job_any(up.ready) || !(o || up.news.out) ? up.news.waiting : up.news.out;
+    v.made = up.news.made;
+    v.unpacked = up.news.unpacked;
+    memcpy(v.failed_mod, up.news.failed_mod, sizeof v.failed_mod);
+    int ready = nx_job_any(up.ready);
+    v.foehn = ready ? !nx_job_rank(up.ready, up.now) : !o && up.told && up.news.foehn;
+    int available = o || up.news.out || v.foehn;
+    v.mods = ready || !available ? up.news.waiting : up.news.out;
     memcpy(v.names, up.news.names, sizeof v.names);
-    if (nx_job_any(up.ready))
+    if (ready)
         v.version = up.ready;
+    else if (v.foehn)
+        v.version = up.now;
     else if (o) {
         v.version = o->version;
         memcpy(v.news, o->news, sizeof v.news);
     }
-    v.state = nx_job_any(up.ready)       ? NX_UPDATE_READY
+    v.state = ready                      ? NX_UPDATE_READY
               : v.fetch || v.error       ? NX_UPDATE_FAILED
-              : o || up.news.out         ? NX_UPDATE_OUT
+              : available                ? NX_UPDATE_OUT
               : up.news.waiting          ? NX_UPDATE_READY
               : v.others_fetch           ? NX_UPDATE_RESTING
               : up.told && !up.news.asks ? NX_UPDATE_NEWEST

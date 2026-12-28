@@ -1,6 +1,7 @@
 use super::{Error, Result, in_time};
 
 const FAST: u32 = 10;
+const SYMBOL_BITS: u32 = 15 + 5 + 15 + 13;
 const SPARE_INPUT: u64 = 64 << 10;
 const SPARE_TABLES: u64 = 64;
 const BYTES_PER_TABLE: u64 = 120;
@@ -266,7 +267,16 @@ impl Out for Vec<u8> {
 fn block(bits: &mut Bits<'_>, codes: &(Codes, Codes), out: &mut impl Out, size: u64) -> Result {
     let (literals, distances) = codes;
     loop {
-        bits.fill();
+        if bits.count < SYMBOL_BITS {
+            if let Some((bytes, rest)) = bits.data.split_first_chunk::<2>() {
+                bits.hold |= u64::from(u16::from_le_bytes(*bytes)) << bits.count;
+                bits.data = rest;
+                bits.count = bits.count.saturating_add(16);
+            }
+            if bits.count < SYMBOL_BITS {
+                bits.fill();
+            }
+        }
         match literals.next(bits)? {
             symbol @ 0..256 => {
                 if out.len() >= size {

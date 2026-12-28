@@ -47,3 +47,39 @@ fn the_files_for_the_c_test_are_current() {
         ],
     );
 }
+
+#[test]
+fn incomplete_mods_for_the_disk_page() {
+    let needs = (0..17)
+        .map(|i| format!("library{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let archive = |field: &str| {
+        let text = format!("format=1\nid=ember\ntitle=Ember\nversion=1.0.1\n{field}\n");
+        zip(&[Raw::stored("ember/mod.txt", text.as_bytes())])
+    };
+    on_disk(
+        "",
+        &[
+            ("missing-map.zip".into(), archive("[map yard]\ntitle=Yard")),
+            (
+                "missing-episode.zip".into(),
+                archive(
+                    "[campaign main]\ntitle=Main\nepisode=first\n[episode first]\ntitle=First\nmaps=yard ending",
+                ),
+            ),
+            (
+                "missing-script.zip".into(),
+                archive("script=scripts/main.luau"),
+            ),
+            (
+                "missing-data.zip".into(),
+                archive("gamedata=gamedata/main.gd"),
+            ),
+            (
+                "many-needs.zip".into(),
+                archive(&format!("requires={needs}")),
+            ),
+        ],
+    );
+}

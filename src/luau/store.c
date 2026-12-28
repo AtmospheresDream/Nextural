@@ -58,7 +58,7 @@ static size_t scalar_size(lua_State *L, int idx, int key)
         return nx_finite(lua_tonumber(L, idx)) ? 9 : 0;
     case LUA_TSTRING:
         lua_tolstring(L, idx, &len);
-        return len <= NX_LUAU_STORE_VALUE_MAX ? 5 + len : 0;
+        return len <= NX_LUAU_STORE_VALUE_MAX ? 5 + len : NX_LUAU_STORE_VALUE_MAX + 1;
     default:
         return 0;
     }
@@ -428,7 +428,6 @@ int nx_luau_store_import(nx_luau *h, size_t mod, const unsigned char *buf, size_
     if (!h || mod >= h->nmods)
         return 0;
     memset(&fresh, 0, sizeof fresh);
-    nx_store_free(&h->mods[mod].store);
     if (!buf || len < 8 || len > NX_LUAU_STORE_TOTAL_MAX || memcmp(buf, "NXS1", 4) != 0)
         return 0;
     count = get_u32(buf + 4);
@@ -457,6 +456,7 @@ int nx_luau_store_import(nx_luau *h, size_t mod, const unsigned char *buf, size_
     }
     if (o != len)
         goto bad;
+    nx_store_free(&h->mods[mod].store);
     h->mods[mod].store = fresh;
     return 1;
 bad:

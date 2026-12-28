@@ -412,6 +412,7 @@ static void see_it(int swap)
         beast("xSkullBot", 1200, 20);
     for (int i = 0; i < 5; ++i)
         cast[i] = beast("xBrute", 500 + 300 * (float)i, 60);
+    creatures[cast[0]].look.hp_max = 13;
     if (!swap)
         beast("xSkullBot", 1200, 20);
     beast("xJelly", 2500, 60);
@@ -470,6 +471,7 @@ static void see_it(int swap)
             for (int k = 0; k < 14; ++k)
                 sure = sure && !broken(step - late / 16 - k);
             if (sure && way.gap) {
+                assert(creatures[cast[0]].look.hp_max == 60);
                 assert(world[cast[0]].a.hp == truth[whole][0].hp && creatures[cast[0]].pose.row[0] == truth[whole][0].row);
                 assert(whole < 260 || whole > 440 || creatures[cast[2]].ended == NX_BEAST_FALL);
             }

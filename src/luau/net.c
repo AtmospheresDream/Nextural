@@ -417,6 +417,8 @@ static int sync_var(lua_State *L)
         case LUA_TNUMBER:
             in.type = NX_LNET_NUMBER;
             in.as.number = lua_tonumber(L, 2);
+            if (!nx_finite(in.as.number))
+                luaL_argerrorL(L, 2, "number must be finite");
             break;
         case LUA_TSTRING:
             in.type = NX_NET_STR;
@@ -620,6 +622,7 @@ void nx_net_open(lua_State *L, nx_mod *m, int builtins)
         nx_push_api(L, r);
         lua_setfield(L, -2, r->name);
     }
+    lua_setreadonly(L, -1, 1);
     lua_setfield(L, builtins, "sync");
 }
 

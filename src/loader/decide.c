@@ -208,7 +208,7 @@ int nx_call_check(const nx_addr_entry *e, unsigned n, const char **why)
 
 int nx_custom_known(const char *custom)
 {
-    return custom && strcmp(custom, NX_CUSTOM_STR28) == 0;
+    return custom && (!strcmp(custom, NX_CUSTOM_STR28) || !strcmp(custom, "eax=item"));
 }
 
 int nx_gstr_view(const uint8_t obj[NX_GSTR_SIZE], uint32_t *len, uint32_t *heap)

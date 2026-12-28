@@ -50,12 +50,14 @@ void nx_store_live(int load)
                 store_blocked[i] = !nx_file_missing(path);
                 if (store_blocked[i])
                     nx_log("%s: store.dat is there but cannot be read, saving disabled to keep it", m->folder);
-            } else if (!nx_store_validate(data, len) ||
-                       (!fresh && !nx_luau_store_import(nx.host, i, data, len))) {
-                nx_luau_store_clear(nx.host, i);
+            } else if (!nx_store_validate(data, len)) {
                 store_blocked[i] = !nx_store_quarantine(&nx_file_io, m->folder, c);
                 nx_log(store_blocked[i] ? "%s: invalid store kept in place, saving disabled"
                                         : "%s: invalid store moved to store.dat.bad, starting empty",
+                       m->folder);
+            } else if (!fresh && !nx_luau_store_import(nx.host, i, data, len)) {
+                store_blocked[i] = 1;
+                nx_log("%s: could not load valid store.dat. Saving suspended to keep it. Restart the game to try again.",
                        m->folder);
             }
         } else if (store_blocked[i]) {

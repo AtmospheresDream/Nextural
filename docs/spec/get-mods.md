@@ -11,9 +11,26 @@ The page "Get mods" installs mods from the mod service. The service, its storage
 | Functions and types for the loader | `src/get/nx_get.h`, with the Rust side in `rust/src/get/ffi.rs` |
 | The page in the MODS menu | `src/get/page.inc`, included by `src/loader/mod_menu.c` |
 | The job beside the game | `src/get/job.c`, `src/get/nx_job.h` |
+| Reading the ZIPs in `mods/from_disk` | `rust/src/get/ffi/disk.rs` and `rust/src/get/archive/ordinary.rs` |
 | Updates of Nextural and of the mods, see [update.md](update.md) | `rust/src/get/versions.rs`, `rust/src/get/update.rs`, `src/get/update.c`, `src/get/update.inc` |
 | The connection | `src/get/fetch.c`, `src/get/nx_fetch.h`, and `foehn/src/fetch.cpp` on Linux without Wine |
 | Signature code | `third_party/ed25519-compact`, copied from crates.io, sources unchanged |
+
+## From disk
+
+1. Get the ZIP from the [mod's page](https://nextural.dev/mods). To check the signature, save [index](https://nextural.dev/api/v1/index). For mods on the open list, save [open](https://nextural.dev/api/v1/open) as well.
+2. Copy them into `mods/from_disk` in the game's folder. Keep the ZIP packed. The lists are named `index.txt` and `open.txt`, or `index` and `open` without an ending. If both are there, the game reads the one with `.txt`. Opening **MODS → From disk** makes the folder if it is missing.
+3. Choose **MODS → From disk**, pick the ZIP and choose **Install** or **Update**. Choose **Enable** for a new mod. Start the game again if asked.
+
+The page works without a connection. **Check again** reads the folder again. Leave just one ZIP per mod, up to 320 ZIPs at a time. The ZIP stays in the folder after installation. If the game is using the mod, the new copy waits for the next start. You can still unpack a mod by hand into `mods`.
+
+The game checks the same signed lists as **Get mods**. The owner's signature covers the releases in `index`. For a mod in `open`, the game checks the site key authorised by `index` and the maker's signature. Each list lasts until its own `until` time. A damaged, expired or older list stops the install. Get a fresh copy and choose **Check again**. A ZIP with the same id and version as a listed release must match its size and SHA-256.
+
+Without a list, or for an unlisted release, the game uses the size limits of the open list. It shows whether scripts run and whether they can send multiplayer messages. A script can change play for everyone even without sending messages. Choose **Install unsigned** only if you trust the file. The game records no maker for that copy. It keeps the old folder in `modsget/kept` and warns if old saves may no longer load. This page never updates Nextural itself.
+
+To make your own ZIP, pack one mod folder named after its id, or pack the contents with `mod.txt` at the top. The game takes the folder name from the id. Use ordinary ZIP compression or store the files without compression. The game leaves out `__MACOSX`, `.DS_Store` and `Thumbs.db`. Include the main script and game data named in `mod.txt`. Put files in each map folder, including maps listed only in an episode. The entrance to an endless campaign needs no folder. From disk can check up to 16 required mods. If the game cannot read a ZIP name, use short, different names such as `mod1.zip` and `mod2.zip`, then choose **Check again**.
+
+If a version is already waiting, restart to install that one first. If a move fails, the page names both folders. Allow writes to `mods` and the other folder it names, then restart. If the old copy is still in `modsget/old`, allow writes to `modsget/kept` and restart to finish the move.
 
 ## The list
 
@@ -56,7 +73,7 @@ The body follows the line rules of [manifest.md](manifest.md). Unknown keys and 
 
 ## The archive
 
-This is about the archives of mods. The two archives of Nextural itself follow the same rules for headers, sizes and sums, but hold exactly one file, `nextural/nextural.dll` or `nextural/foehn`, see [update.md](update.md). Neither kind is taken for the other: `check_archive` refuses every program, and `check_program` everything else.
+These rules describe signed mod ZIPs. The two archives of Nextural itself follow the same rules for headers, sizes and sums, but hold exactly one file, `nextural/nextural.dll` or `nextural/foehn`, see [update.md](update.md). Neither kind is taken for the other: `check_archive` refuses every program, and `check_program` everything else.
 
 A strict kind of ZIP, which a player can also unpack into `mods/` by hand. Whatever is not named here is refused:
 
@@ -67,6 +84,8 @@ A strict kind of ZIP, which a player can also unpack into `mods/` by hand. Whate
 - The first header is at byte 0, the entries follow each other without a gap, then the directory, then the 22 bytes of the end record, then nothing. The two headers of an entry agree in every byte.
 - A file unpacks to exactly the size that is stated, uses all its packed bytes and has the right CRC. The unpacker stops as soon as the stated size would be passed.
 
+For unsigned ZIPs, **From disk** also accepts entries for folders, times and file attributes, comments and data descriptors. It checks both headers against the contents and counts even the files it leaves out towards the limits. It orders the paths before working out the folder hash. The same checks on paths within the mod and file types apply.
+
 ## Installing
 
 1. The archive is in memory and stays there, so that nobody can change it between the check and the use.
@@ -74,7 +93,7 @@ A strict kind of ZIP, which a player can also unpack into `mods/` by hand. Whate
 3. There must be room for the files and 16 MiB more.
 4. Size, then SHA-256, then all rules above, then the sums, `tree` and `mod.txt` against the list. Until here nothing was written. A mod of the open list has lower limits: 32 MiB for the archive, 128 MiB unpacked, 32 MiB for one file.
 5. The files are written into the new folder `modsget/new-<n>`. A file that is already there is an error, never overwritten.
-6. The maker is written into `modsget/makers.txt`, see "Makers". A note with the hash of the new folder goes to `modsget/ready/<id>.txt`, and the folder to `modsget/ready/<id>`.
+6. A note with the hash of the new folder goes to `modsget/ready/<id>.txt`. For signed releases the game records the maker in `modsget/makers.txt`. Then it moves the folder to `modsget/ready/<id>`.
 7. If the mod is not loaded and no other game with mods runs, the folder moves in now, otherwise at the next start.
 
 **Moving in.** The waiting folder is hashed once more and must match its note. `mods/<id>` goes to `modsget/old/<id>`, the new folder to `mods/<id>`. If the second step fails, the first is undone. The old folder is deleted only if its hash is that of a release in the list, or the one that the game itself put there from the same maker, and it holds no `store.dat` and no `save` folder. Otherwise it goes to `modsget/kept/<id>-<n>`, and nothing ever deletes that.
@@ -89,7 +108,7 @@ A strict kind of ZIP, which a player can also unpack into `mods/` by hand. Whate
 
 **After a cut.** `nx_get_begin` runs before the mods are searched. It finishes or undoes every move that was cut off and removes what is left in `modsget/new-*`. At any moment, `mods/<id>` is the whole old folder, the whole new one, or missing for the time between two renames, and in the last case the next start puts it right.
 
-**Several games.** `mods/use.lock` has two bytes that are locked. Every game with mods shares byte 0 for as long as it runs. A game that wants to move a folder first takes byte 1 alone, then changes byte 0 from shared to alone. Because of byte 1, no other game can move anything in the moment of the change. The lock works between Windows programs, between Wine and Foehn, and is gone when a game ends in any way.
+**Several games.** `mods/use.lock` has two bytes that are locked. Every game with mods shares byte 0 for as long as it runs. After unpacking, the game takes byte 1 alone and checks the waiting folder and its note again. It holds that lock while it records the maker and queues the new folder. Refreshing the open list takes the same lock to check and remember its serial. It leaves a different waiting release in place. To move a folder into `mods` it also changes byte 0 from shared to alone. Because of byte 1, no other game can move anything in the moment of the change. The lock works between Windows programs, between Wine and Foehn, and is gone when a game ends in any way.
 
 **Links.** A mod folder that is a link, also a Unix link under Wine, is never replaced and never followed. Mod makers use such links to work on their mods. If `mods`, `modsget`, `modsget/ready` or `modsget/old` is a link, nothing is installed, and nothing is left waiting for the next start either. The start of the game keeps to the same rule: as long as one of these four is not a real folder, nothing is moved, finished, undone or deleted, so what lies behind a link stays as it is. A link in the place of a file in `modsget` is left alone too: only real files are deleted, because under Wine deleting a link to a file deletes the file behind it. The page says which one it is: `mods/<id>`, `mods`, or a folder in `modsget`.
 
@@ -113,7 +132,8 @@ A strict kind of ZIP, which a player can also unpack into `mods/` by hand. Whate
 - Before the first mod of an author who has none on this computer, the page asks once: "Your first mod by NAME.", what the site checks and what it does not, and **Install**. The **Back** button leaves the question. The questions about a folder that is replaced and about saves come after it, if they apply.
 - If the open list cannot be loaded or is refused, the owner's mods are there as always, and below them stands "Mods by other makers cannot be loaded now." The reason is in `mods/loader.log`. Coming to the page again loads both lists again.
 - If a mod has `requires` in the list and one of these mods is missing, off or in the wrong version, the page says so before and after the install, for example "Needs Horde Co-op 1.1.0 or newer." or "Needs Horde Co-op, which is not enabled yet." It names one mod at a time, the first that is not right, and the next one when that is settled. It installs nothing by itself, and **Install** works all the same.
-- An installed mod is off until the player chooses **Enable**, and it is loaded at the next start. The page says both. The list of the MODS page is made at the start of the game, so it shows a new mod after the next start. Until then the MODS page says "Start the game again to see the new mods.", and so does the page Campaigns when it has nothing to show. They do not say it after an update or after **Replace mine**, because that mod is in the list already.
+- Choose **Enable** under Get mods or on the mod's page under **MODS**. A new folder appears in both lists before a restart. After an install or update the menu reads the manifests again and checks the order and requirements with the normal loader. For a replacement waiting in `modsget/ready` it keeps the signed release details even if a later request for the list fails. It checks the folder against the installation record and the signed release, then checks the manifest. This does not move the folder or run its scripts. The normal checks on the folder still run when it moves in.
+- When joining a friend, finish the changes before you restart. **Multiplayer** shows what still needs doing. **Start & join** starts the game again once and tries the same code. If the host also sent a different order, **Use the host's order** does both jobs. See [what the joiner reads](net.md#what-the-joiner-reads).
 - The page loads nothing from the network before the player opens it. Updates have a page and a choice of their own ([update.md](update.md)), and the two share the job: while it loads an update, this page shows how far it is. Each time the player comes to the page from MODS, the mods in `mods/` are looked at again, and the list is loaded again if it is older than five minutes or could not be loaded before. While the page stays open, nothing is loaded by itself.
 - If the server does not hand out an archive, the job loads the list again. If the version is no longer in it, the page says so and shows the new list.
 - "You have 1.0.0" stands on the page of an older, newer or different mod. The line is missing when the version cannot be read from `mod.txt`.

@@ -140,7 +140,6 @@ void nx_steps_open(int route)
     }
     if (horde.enabled)
         leg_count = act_count = 0;
-    nx_log("coop robot: role %d port %d", plan.role, plan.port);
     if (plan.role == JOINS && (!plan.seat || plan.seat >= plan.players))
         plan.seat = 1;
     nx_log("coop robot: role %d port %d seat %d of %d", plan.role, plan.port, plan.seat + 1, plan.players);

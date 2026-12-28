@@ -19,13 +19,14 @@ on(event: string, handler: (...any) -> ...any) -> ()
 
 | Event | Arguments | Return value used | When |
 |-|-|-|-|
-| `map_start` | `map: string` | no | After a map has loaded and its entities have spawned. Also when a slot is loaded: the stores are already restored then, and `load` follows. |
+| `map_start` | `map: string, from_save: boolean` | no | The map and its initial entities are ready. On a slot load `from_save` is true, the stores are restored and `load(slot)` follows. A new map or a restart gives false. |
 | `map_end` | `map: string, reason: string` | no | Before the game leaves a map. `reason` is `exit`, `death`, `load`, `quit` or `other`. |
 | `tick` | `dt: number` | no | Once per game simulation step while a map runs. `dt` is in seconds. |
 | `spawn` | `ent: Entity` | no | After an entity is created during a map (including by `world.spawn`). Not fired for the initial map population. Use `map_start` and `world.find`. |
 | `damage` | `ent: Entity, info: DamageInfo` | yes | Before a hit on a monster, the player or a breakable object such as a barrel, crate or pane of glass. A closed door (`xDoorClose`) that is shot gives it too, so check `ent.kind` if you count hits. Return a number to change the amount, `false` to cancel, nothing to leave it. |
 | `death` | `ent: Entity, killer: Entity?` | no | Once per life for each monster and the player, just after `tick` at the start of the next step or before `map_end`. No event for breakable objects. |
-| `pickup` | `player: Entity, item: Entity` | yes | Before a pickup applies. Return `false` to cancel. |
+| `pickup` | `player: Entity, item: Entity` | yes | Before a pickup applies. Return `false` to cancel in solo play or as host. |
+| `pickup_taken` | `player: Entity, kind: string, pos: vector` | no | Once when the game gives the local player an item and marks it used. The name and position are copied before the game takes it away. |
 | `zone_enter` | `zone: Entity, ent: Entity` | no | When an entity enters a trigger zone. |
 | `secret_found` | `n: number` | no | When the player finds a secret. `n` is the count found in this map. |
 | `input` | `action: InputAction, down: boolean` | no | When the player presses (`true`) or releases (`false`) a control. Observe only. |
@@ -37,6 +38,8 @@ on(event: string, handler: (...any) -> ...any) -> ()
 `DamageInfo` is read-only. `info.amount` starts as the raw hit before armour, difficulty and the target's own rules. `info.source` is the attacker or `nil` if unknown. `info.kind` is `shot`, `head`, `kick`, `blast`, `lightning`, `fire`, `laser`, `melee`, `falling`, `crush`, `drowning`, `zone`, `script` or `other`. The extra damage from a head shot arrives as a separate `head` hit just before `shot`. A thing falling or rolling onto someone gives `falling`. The game can name the player as its source although he never touched it, as it does right at the start of `e1m1`. Deadly zones and floors give `zone`. A hit from `ent:hurt` gives `script`.
 
 Changing or cancelling a hit leaves its push in place. A fallen monster can still take hits, so check `ent.alive` if only the living matter. The player can lose health without a hit on a hard landing, in lava or harmful liquid, when health above `player.drain_above` (normally 200) runs down and from part of a laser barrier. These losses give no `damage` event.
+
+Each player takes a separate copy. A host script sees only the host’s pickups. Sharing the effect of a pickup on a door gives no second event. The two pickup events cover items offered through `item.pickup`. A weapon granted directly outside that call gives neither. Wait until `tick` to spawn an entity or fire a trigger in response.
 
 During `death` you can still read `ent.kind`, `ent.pos`, `ent.ori` and `ent.id`, even if the body has gone. Health is 0 and `alive` is false. A body that burst leaves a stale handle after the handler. A monster that gets back up can give another `death`. A thing that the map takes away has not died and gives none. The killer can be unknown (`nil`), as with a blast from a barrel, drowning or a fall.
 
@@ -50,11 +53,11 @@ Dispatch rules:
 
 - Handlers run in mod load order, then in registration order within a mod. Campaign-scope mods receive events only while their campaign is active.
 - For `damage`, a number returned by one handler becomes `info.amount` for the next. A finite reply is clamped to 0 through 1,000,000. `false` stops the chain and cancels the hit. An error, a budget overrun or a non-finite reply leaves the amount unchanged.
-- For `pickup`, `false` stops the chain and cancels.
+- For `pickup`, `false` stops the chain. It cancels the pickup in solo play and on the host. Guests cannot cancel it.
 - Events caused by API calls inside a handler (for example `spawn` from `world.spawn`) are queued and delivered after the current dispatch finishes, never re-entrantly. Queued hits keep their original amount. Replies to queued hits have no effect. The queue holds 256 events per tick or frame. Further events are dropped with a warning. Orders such as `ent:hurt` run separately after `tick`, so the usual damage rules apply to their hits.
 - Handlers cannot yield. A handler that yields raises an error.
 - Log a handler error with its traceback and continue to the next handler. 50 errors from one mod within 10 seconds stop that mod's script for the session. Errors in message, shared variable, `net_join` and `net_leave` handlers do not count.
-- The same exemption covers `spawn`, `damage`, `death`, `pickup`, `zone_enter` and `secret_found` triggered by another mod or during network play. It lasts 10 seconds from the last such event observed in a session.
+- The same exemption covers `spawn`, `damage`, `death`, `pickup`, `pickup_taken`, `zone_enter` and `secret_found` triggered by another mod or during network play. It lasts 10 seconds from the last such event observed in a session.
 
 ## Entities
 
@@ -68,6 +71,7 @@ Entities are opaque handles. A handle holds an index and a generation number, ne
 | `ent.vel` | `vector?` | Speed in units per second. Doors, lifts and other things that follow a path can read zero while moving. `nil` for monsters on a guest and for the bodies of other players. |
 | `ent.awake` | `boolean?` | False until a monster wakes up. `nil` for everything else. |
 | `ent.hp` | `number?` | Health, or `nil` for entities without health. |
+| `ent.hp_max` | `number?` | Positive starting health from the game, including on a loaded save. The host supplies it for monsters on guests. Reads `nil` if absent or for a remote player. Current health can exceed it. |
 | `ent.alive` | `boolean` | `false` once dead or stale. |
 | `ent.id` | `number` | Slot index. Stable while valid. Separate from the network ID. |
 | `ent.peer` | `number?` | Read-only player number from `net.peers()`. The host is 1 and guests are 2 to 8. The local player has `net.self()`. Returns `nil` for other entities, stale handles and outside a session. |
@@ -92,7 +96,8 @@ Each mod can give 64 orders per tick across all three methods. A `damage` handle
 |-|-|-|
 | `world.map_name()` | `string` | The game-facing map name (namespaced for mod maps). |
 | `world.map_info()` | `{name, mod, local_name, campaign, episode}` | `mod`, `local_name`, `campaign` and `episode` are `nil` on base maps. |
-| `world.find(kind: string)` | `{Entity}` | Live entities of that type, at most 256. A thing whose health has reached 0 is left out. `"*"` matches every type. `"player"` matches the local player and, in a session, other players who are alive and [up](../sdk/multiplayer.md#mark-a-player-down). A monster's table name and its class name both work. Names that share a class find each other. |
+| `world.find(kind: string)` | `{Entity}` | All live matches. Exact names accept a monster’s table name or class name, including aliases. `"player"` includes other players who are alive and [up](../sdk/multiplayer.md#mark-a-player-down). One final `*` matches any suffix of `ent.kind`, including an empty suffix. `"*"` matches all kinds. The name takes 1 to 64 bytes including the star. Other uses of `*` raise an error. |
+| `world.secrets()` | `(number?, number?)` | Secrets found, then total on the current map. Reads the local game’s counters, including after a load. Unavailable counters give `nil`. |
 | `world.raycast(from: vector, to: vector, ignore: Entity?)` | `(boolean, vector?, Entity?)` | First wall or thing on the line. Returns `true`, the point and the entity (`nil` for a wall), or `false` on a miss or over a limit. A stale `ignore` counts as none. |
 | `world.trigger(tag: string)` | `boolean` | Sends "open" to everything with that tag. The tag is a non-zero signed 32-bit integer in decimal text. |
 | `world.spawn(kind: string, pos: vector, ori: vector?)` | `Entity?` | `kind` must be a monster's table name or a registered class name. Joined clients get `nil`. Pick-ups cannot be spawned. Counts toward the spawn limits. |
@@ -124,6 +129,7 @@ Coordinates are normalised: `(0, 0)` is the top left of the screen and `(1, 1)` 
 | Function | Notes |
 |-|-|
 | `ui.text(x, y, s: string, opts: {size: number?, color: number?, align: ("left" \| "center" \| "right")?}?)` | Up to 256 bytes. Non-printable or non-ASCII bytes draw as `?`. Size is 0.01 to 0.2 of screen height, default 0.03. |
+| `ui.aspect() -> number?` | Current picture width in pixels divided by height. Returns `nil` if either dimension is missing or zero. Read it each draw after a resize. |
 | `ui.project(pos: vector) -> (number?, number?)` | In `ui_draw`, gives the screen coordinates of a map position in the units of `ui.text`. Returns `nil` behind the camera or far outside the picture. |
 | `ui.rect(x, y, w, h, color: number)` | Filled rectangle. |
 | `ui.image(path: string, x, y, w, h)` | A PNG in a [readable folder](layout-and-load-order.md), relative to the mod root, e.g. `ui/badge.png`. At most 8 bits per channel. Draws at the requested size. |
@@ -177,6 +183,7 @@ export type Entity = {
   read vel: vector?,
   read awake: boolean?,
   read hp: number?,
+  read hp_max: number?,
   read alive: boolean,
   read id: number,
   read peer: number?,
@@ -201,7 +208,8 @@ declare function on(event: string, handler: (...any) -> ...any): ()
 declare world: {
   map_name: () -> string,
   map_info: () -> { name: string, mod: string?, local_name: string?, campaign: string?, episode: string? },
-  find: (kind: string) -> { Entity },
+  find: (kind_or_prefix: string) -> { Entity },
+  secrets: () -> (number?, number?),
   raycast: (from: vector, to: vector, ignore: Entity?) -> (boolean, vector?, Entity?),
   trigger: (tag: string) -> boolean,
   spawn: (kind: string, pos: vector, ori: vector?) -> Entity?,
@@ -222,6 +230,7 @@ declare game: {
 }
 
 declare ui: {
+  aspect: () -> number?,
   text: (x: number, y: number, s: string, opts: { size: number?, color: number?, align: ("left" | "center" | "right")? }?) -> (),
   rect: (x: number, y: number, w: number, h: number, color: number) -> (),
   image: (path: string, x: number, y: number, w: number, h: number) -> (),

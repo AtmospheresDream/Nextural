@@ -36,16 +36,19 @@ typedef struct nx_job_order {
 } nx_job_order;
 
 typedef struct nx_job_news {
-    int fetch, others_fetch, at, whole;
+    int fetch, others_fetch, at, whole, foehn, handed;
     nx_get_error error;
     nx_get_build ready;
+    nx_get_nextural finished, beta;
+    int64_t made, until;
+    uint32_t unpacked;
     size_t out, waiting, asks;
-    char names[96];
+    char names[96], failed_mod[49];
 } nx_job_news;
 
 typedef struct nx_job_view {
     nx_job_state state;
-    int listed, installing, busy, updating, at;
+    int listed, installing, busy, updating, at, disk;
     nx_job_others others;
     size_t looked, mod;
     int fetch;
@@ -80,12 +83,17 @@ nx_job_view nx_job_look(void);
 const nx_get_list *nx_job_list(void);
 const nx_get_local *nx_job_local(size_t mod);
 void nx_job_open(void);
+void nx_job_disk(void);
+const nx_get_file *nx_job_file(size_t mod);
 void nx_job_install(size_t mod, unsigned flags);
 void nx_job_stop(void);
 void nx_job_seen(void);
-int nx_job_added(void);
+unsigned nx_job_changes(void);
+int nx_job_staged(const nx_get_mod **mods);
 void nx_job_place(const char *game);
 int nx_job_update(const nx_job_order *order);
+void nx_job_manual(void);
+size_t nx_get_local_needs(const char *game, const nx_get_mod *mod, nx_mod_dependency needs[16]);
 const nx_job_news *nx_job_told(void);
 
 #ifdef __cplusplus

@@ -512,6 +512,7 @@ int main(void)
     coop.net = (nx_net *)&coop;
     for (size_t i = 0; i < NX_COUNT(screens); ++i) {
         memcpy(window, screens[i], sizeof window);
+        assert(ui_aspect(NULL) == (double)window[0] / window[1]);
         double w = nx_screen_width(window);
         assert(fabs(320 - w / 2 - edges[i][0]) < 0.01 && fabs(320 + w / 2 - edges[i][1]) < 0.01);
         every_place();

@@ -192,14 +192,24 @@ pub(super) fn resolve(
             continue;
         }
         let mut changed = false;
+        let mut kept = Edges::default();
         for (pos, &i) in order.iter().enumerate() {
+            if changed
+                && nodes
+                    .get(i)
+                    .ok_or(E::Value)?
+                    .requires
+                    .iter()
+                    .any(|dep| lookup.get(&dep.id).is_some_and(|&j| !kept.has(j)))
+            {
+                continue;
+            }
             let row = conflicts.get(i).ok_or(E::Value)?;
             if let Some(other) = order
                 .iter()
                 .take(pos)
-                .filter(|&&j| row.has(j))
-                .filter_map(|&j| nodes.get(j))
-                .find(|m| m.enabled)
+                .filter(|&&j| row.has(j) && kept.has(j))
+                .find_map(|&j| nodes.get(j))
             {
                 issue(
                     i,
@@ -208,6 +218,8 @@ pub(super) fn resolve(
                 );
                 nodes.get_mut(i).ok_or(E::Value)?.enabled = false;
                 changed = true
+            } else {
+                kept.insert(i);
             }
         }
         if !changed {

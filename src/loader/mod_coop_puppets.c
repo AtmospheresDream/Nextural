@@ -207,6 +207,11 @@ static int take_twin(puppet *p, int young)
     if (p->ent.gen)
         nx_engine_beast_end(p->ent, NX_BEAST_GONE, 0);
     p->ent = strays[found].ent;
+    nx_look look;
+    if (nx_engine_look(p->ent, &look, 0) && look.hp_max != p->who.hp_max) {
+        look.hp_max = p->who.hp_max;
+        nx_engine_look(p->ent, &look, 1);
+    }
     p->made = 0;
     p->missing = 0;
     drop_stray((size_t)found);

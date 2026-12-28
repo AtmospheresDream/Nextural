@@ -142,6 +142,11 @@ fn integer_products_drop_only_the_decimal_remainder() {
         ("115e-2", 230.),
         ("1.1499999999999999", 229.),
         ("1.154", 230.),
+        ("1.1999999999999999999", 239.),
+        ("1.999999999999999999999999999999999999999e-1", 39.),
+        ("1\nmaxCreep = 9999999999999999\nmaxCreep *= 1e-14", 99.),
+        ("1e100\nmaxCreep *= 1e-100", 200.),
+        ("-1.159\nmaxCreep *= -1", 231.),
     ] {
         let data = format!("[skill.dominator]\nmaxCreep *= {factor}\n");
         let mods = [game_mod("aa", false, vec![data.as_bytes()])];
@@ -375,7 +380,7 @@ fn a_pasted_header_cannot_change_the_previous_monster() {
             ..row("health", Kind::Float, 100000., 13., 99)
         },
     ];
-    for prefix in ["\u{feff}", "\u{a0}", "\x0c"] {
+    for prefix in ["\u{feff}", "\u{200b}", "\u{a0}", "\x0c"] {
         let data = format!(
             "[beast_brute]\nhealth=220\n{prefix}[beast_wasp]\nhealth=7\n[beast_wasp]\nhealth=18"
         );

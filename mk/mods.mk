@@ -19,5 +19,15 @@ $(BUILD)/win32/mods/test_mods.exe: tests/mods/test_mods.c $(MODS_HDR) $(MODS_WIN
 	$(WIN32_CC) $(CFLAGS_WIN32) -Isrc/mods -static -o $@ $< $(MODS_WIN32) -Wl,--start-group $(BUILD)/win32/libnxvfs.a $(RUST_WIN32_LDLIBS) -Wl,--end-group
 
 win32-mods: $(BUILD)/win32/mods/test_mods.exe
+
+$(BUILD)/win32/mods/menu.dll: tests/mods/menu.c src/loader/menu_model.c $(LOADER_HDR) $(MODS_HDR) $(MODS_WIN32) $(BUILD)/win32/libnxvfs.a $$(RUST_WIN32_LIB) mk/mods.mk
+	$(WIN32_CC) $(CFLAGS_LOADER_W32) -shared -static -o $@ $(filter %.c %.o,$^) \
+	    -Wl,--start-group $(BUILD)/win32/libnxvfs.a $(RUST_WIN32_LDLIBS) -Wl,--end-group
+
+.PHONY: test-mods-foehn
+test-mods-foehn: $(BUILD)/win32/mods/menu.dll
+	$(MAKE) -C foehn build/foehn build/load.exe
+	sh tests/mods/foehn.sh $< $(BUILD)/win32/mods
+
 TEST_TARGETS += test-mods
 WIN32_TARGETS += $(BUILD)/win32/mods/test_mods.exe

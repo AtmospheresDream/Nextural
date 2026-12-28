@@ -208,7 +208,7 @@ static void choose(void)
     if (i < n) {
         why(e[i].name, "runs instead");
     } else {
-        why("wsteam_orig.dll", "runs, so the game is without Nextural");
+        why("wsteam_orig.dll", "trying to start the game without Nextural");
         if (!path_of(path, "wsteam_orig.dll") || !load(path, 0))
             why("wsteam_orig.dll", "does not load");
     }

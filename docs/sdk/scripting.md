@@ -1,15 +1,19 @@
 # Script a mod in Luau
 
-Set `script = scripts/main.luau` in `mod.txt`. Put this code in `scripts/main.luau` to count brutes.
+Set `script = scripts/main.luau` in `mod.txt`. Put this code in `scripts/main.luau` to count monsters and show the first one’s health in the log.
 
 Each mod has its own state. The loader compiles source and runs each main chunk in load order. Register handlers and define messages there. Wait for a map before using the world. Start drawing after the HUD, in `ui_draw`.
 
 ```luau
 local world = require("zt/world")
 
-on("map_start", function(map)
-    local count = #world.find("beast_brute")
-    log.info(map, "brutes at start", count)
+on("map_start", function(map, from_save)
+    local monsters = world.find("beast_*")
+    local found, total = world.secrets()
+    log.info(map, if from_save then "loaded" else "new", #monsters, "monsters")
+    if total then log.info("Secrets", found, "of", total) end
+    local first = monsters[1]
+    if first and first.hp_max then log.info(first.kind, first.hp, "of", first.hp_max) end
 end)
 ```
 
@@ -19,24 +23,35 @@ Load your own `scripts/util/maths.luau` with `require("util/maths")`. A module r
 
 | Event and arguments | When to use it |
 | --- | --- |
-| `map_start(map)` | Find the initial entities here. Loading a save also runs `map_start` with the saved monsters, then `load(slot)`. [Check the store](#a-loaded-save-starts-the-map-again) before counting visits or giving gifts. |
+| `map_start(map, from_save)` | Find the initial entities here. `from_save` is true on a [loaded save](#a-loaded-save-starts-the-map-again), false on a new map or restart. |
 | `map_end(map, reason)` | Leaving a map. The reason is `exit`, `death`, `load`, `quit` or `other`. |
 | `tick(dt)` | One simulation step. Time is in seconds. |
 | `spawn(ent)` | A new entity appears during play. Initial map population is excluded. |
 | `damage(ent, info)` | Before a hit on a player, monster or breakable thing. Return a number to change the amount, `false` to cancel or nothing to leave it alone. |
 | `death(ent, killer)` | Once per life for a monster or the local player, just after the next `tick` or before `map_end`. The killer can be nil. |
 | `input(action, down)` | A bound control was pressed (`true`) or released (`false`). A handler can only observe it. |
-| `pickup(player, item)` | Before pickup. Return `false` to cancel. |
+| `pickup(player, item)` | Before pickup. Return `false` to cancel in solo play or as host. |
+| `pickup_taken(player, kind, pos)` | Once after the game gives the player an item. A full player who leaves it on the floor gets no event. |
 | `zone_enter(zone, ent)`, `secret_found(n)` | An entity entered a trigger zone, or the player found the nth secret on this map. |
 | `ui_draw()` | The loader calls this handler once per rendered frame while the map is in view. It skips the call while the pause menu is open or after the map has ended. |
 | `save(slot)`, `load(slot)` | After the slot and sidecars are written, or after a save was loaded. |
 | `net_session_start(is_host)`, `net_session_end(reason)`, `net_join(peer, name)`, `net_leave(peer, reason)` | A session or its peer list changed. |
 
-Register with `on("event", handler)`. Handlers run in mod load order, then in registration order. A campaign-scope mod receives events only in its own active campaign. The scenes behind the main menu give no events. Returning `false` in `pickup` cancels the pickup and stops the chain.
+Register with `on("event", handler)`. Handlers run in mod load order, then in registration order. A campaign-scope mod receives events only in its own active campaign. The scenes behind the main menu give no events. Returning `false` in `pickup` stops later handlers. On a guest the game still tries to give the item.
 
 In `death`, you can read `ent.kind`, `ent.pos`, `ent.ori` and `ent.id` even if the body has gone. Health is 0 and `alive` is false. If the body burst, the handle goes stale after the handler. A monster that gets back up can die again. One that the map takes away has not died. Barrels, crates and glass take hits but give no `death`. A fallen monster can still take hits. A dead player gives no `damage`. Losing health without a hit, for example on a hard landing, gives none either. A guest can change hits only on their own player. See [multiplayer](multiplayer.md#what-the-loader-already-shares).
 
 `input` follows the player's bindings for keys, mouse and pad. You hear the press even if the game ignores it. If the player has set run or crouch to toggle, they stay down until the next press. The menu stops events and the console counts all actions as released. Individual weapon keys and the mouse wheel give no event. See the [action names and kinds of hit](../spec/luau-api.md#events).
+
+### Hear when a player takes something
+
+`kind` is the item’s name and `pos` is where it lay. In a session each player takes a separate copy. A host script hears only the host’s pickups. Both events cover items the game offers to the player. A weapon given directly can bypass them. Wait for `tick` to spawn a monster or open a door in response.
+
+```luau
+on("pickup_taken", function(who, kind, pos)
+    log.info(who.id, "took", kind, "at", pos)
+end)
+```
 
 ### Halve the damage a brute takes
 
@@ -104,7 +119,7 @@ end)
 A save records the store, not your script variables. Reset temporary variables in `map_start`. Loading runs these steps in order.
 
 1. The loader puts the stores back to what they held when the save was made.
-2. `map_start(map)` runs. `store.get` gives the saved values here, and what you `store.set` here stays.
+2. `map_start(map, true)` runs. `store.get` gives the saved values here, and what you `store.set` here stays.
 3. `load(slot)` runs.
 
 This key gives one gift per map in the current store. Reloading a save made after the gift or visiting again gives no second gift.
@@ -143,30 +158,35 @@ on("ui_draw", function()
         return
     end
     ui.rect(0.25, 0.2, 0.5, 0.5, 0x101820E0)
-    ui.image("ui/badge.png", 0.45, 0.23, 0.1, 0.133)
+    local aspect = ui.aspect()
+    if aspect then
+        local width = 0.13 / aspect
+        ui.image("ui/badge.png", 0.5 - width / 2, 0.23, width, 0.13)
+    end
     ui.text(0.5, 0.4, "Station rules", { size = 0.05, align = "center" })
     ui.text(0.5, 0.52, "Find the three switches", { align = "center", color = 0xFFD040FF })
 end)
 ```
 
-The picture is the file `mods/<your mod>/ui/badge.png`. The game cannot see this folder, so its names never clash with game files. Pictures you already ship in `assets/`, `maps/` or `mapskin/` can be drawn too, under their path in your mod. If a picture fails to appear, `mods/loader.log` says `ui.image cannot use <path>`. For a square picture on a 4:3 window, the height value is 4/3 of the width value.
+The picture is the file `mods/<your mod>/ui/badge.png`. The game cannot see this folder, so its names never clash with game files. Pictures you already ship in `assets/`, `maps/` or `mapskin/` can be drawn too, under their path in your mod. If a picture fails to appear, `mods/loader.log` says `ui.image cannot use <path>`. To keep a square after a resize, divide its height by `ui.aspect()` for the width on every draw.
 
 ## Choose a module
 
 | Module | Calls and results |
 | --- | --- |
-| `zt/world` | `map_name()` gives the game-facing name. `map_info()` includes `name`, `local_name`, `mod`, `campaign`, `episode`. All but `name` are nil on base maps. `find(kind)` returns up to 256 matches. Dead monsters are left out. Use `"*"` for any kind. Keep the handles. Search at map start and occasionally afterwards. Each search scans the whole map. One reported test with 600 things took 2 to 3 milliseconds per search. |
+| `zt/world` | `map_name()` gives the game-facing name. `map_info()` includes `name`, `local_name`, `mod`, `campaign`, `episode`. All but `name` are nil on base maps. `secrets()` gives the number found and the total for this map, or nil if unavailable. |
+| `zt/world` | `find(kind)` returns all live matches. Use `"beast_*"` for monster names, `"ammo_*"` for ammunition and `"*"` for all kinds. Keep the handles if you can. Each search for a prefix scans the map. |
 | `zt/world` | `spawn(kind, pos, ori?)` creates a monster and returns a handle, or nil. See [names of things](#names-of-things). `trigger(tag)` opens doors and unlocks an [exit button](campaigns.md#keep-the-exit-shut-until-a-goal-is-reached) with that tag. Write the whole number from the plan or the map editor as text, for example `world.trigger("12")`. Zero, fractions and numbers outside −2,147,483,648 to 2,147,483,647 fail. `true` means the game accepted the call, even if nothing listens. See [branching](campaigns.md#start-and-finish-an-episode) for `set_next_map(name)`. |
 | `zt/world` | `raycast(from, to, ignore?)` gives true, the point and the first entity hit (nil for a wall), or false on a miss. It skips the entity you name and up to eight things the line starts inside. A stale `ignore` counts as none. Hidden things can be hit. |
 | `zt/player` | `get()` returns the local player or nil outside a map. `view()` gives the eye and unit direction from the previous step, or nil outside a map or while a map camera has the view. `give(kind)` puts one of the [pickups below](#give-names) at his feet and returns success. `set_down(true)` [marks him down in co-op](multiplayer.md#mark-a-player-down). Use `set_down(false)` to clear the mark. Both return false outside a map or if he is dead. |
 | `zt/game` | `skill()` returns the lower-case skill name and numeric ID. `time()` gives seconds since map start. `build()` gives the game build. |
-| `zt/ui` | In `ui_draw`, use `text(x, y, s, opts?)`, `rect(x, y, w, h, color)` or `image(path, x, y, w, h)`. `project(pos)` gives the screen coordinates for `text` in `ui_draw`, or nil behind the camera or far outside the picture. Use `message(s)` for a one-line notice during play. |
+| `zt/ui` | `aspect()` gives picture width divided by height, or nil if the size is unknown. In `ui_draw`, use `text(x, y, s, opts?)`, `rect(x, y, w, h, color)` or `image(path, x, y, w, h)`. `project(pos)` gives the screen coordinates for `text` in `ui_draw`, or nil behind the camera or far outside the picture. Use `message(s)` for a one-line notice during play. |
 | `zt/store` | `get(key)`, `set(key, value)` and `del(key)` access this mod's persistent data. |
 | `zt/assets` | `read_text(path)` reads up to 1 MiB of `.txt`, `.gd`, `.script` or `.luau` in this mod. Put your own text files in `ui/`, for example `ui/story.txt`. Returns text, or nil and a reason. |
 | `zt/log` | `info(...)` and `warn(...)` write to this mod's `log.txt`. `print(...)` uses info level. |
 | `zt/net`, `zt/sync` | Define messages, send to peers and replicate host state. See [multiplayer](multiplayer.md). |
 
-An entity has `kind`, `pos`, `ori`, optional `hp`, `alive` and `id`. Positions are vectors in game units. `ent.vel` gives speed in units per second. It can read zero for a moving door or lift, and it is nil for other players and for monsters on a guest. `ent.awake` is false until a monster wakes up and nil for other things. Orientation is a vector with the yaw in degrees first. The second number is the pitch of the view for the local player and 0 for everything else. The third is always 0. Check `alive` before reusing a handle. On a stale handle it is false, `id` keeps its value, other fields read nil and methods fail. `ent:set_hp(hp)` clamps to the type maximum, or to 200 for the player (more if a mod sets a higher `player.start_health`), and returns false for 0 or less. `ent:set_pos(pos)` clamps to map bounds. For the player and monsters `pos` is the middle of the body, which is 80 above the floor when the player stands. Both return false for another player. A guest cannot use `set_hp` even on their own player. Move monsters on the host, as guests follow its positions. A local entity index is only stable for the life of the handle.
+An entity has `kind`, `pos`, `ori`, `alive` and `id`. Health is `hp`. For a boss bar divide it by `hp_max`, the starting health even after loading a save. Health can exceed that number. Either field can be nil. Other players have no `hp_max`. Positions are vectors in game units. `ent.vel` gives speed in units per second. It can read zero for a moving door or lift, and it is nil for other players and for monsters on a guest. `ent.awake` is false until a monster wakes up and nil for other things. Orientation is a vector with the yaw in degrees first. The second number is the pitch of the view for the local player and 0 for everything else. The third is always 0. Check `alive` before reusing a handle. On a stale handle it is false, `id` keeps its value, other fields read nil and methods fail. `ent:set_hp(hp)` clamps to the type maximum, or to 200 for the player (more if a mod sets a higher `player.start_health`), and returns false for 0 or less. `ent:set_pos(pos)` clamps to map bounds. For the player and monsters `pos` is the middle of the body, which is 80 above the floor when the player stands. Both return false for another player. A guest cannot use `set_hp` even on their own player. Move monsters on the host, as guests follow its positions. A local entity index is only stable for the life of the handle.
 
 In a session, `ent.peer` gives the player's number in `net.peers()`. For the local player it matches `net.self()`. It reads nil on other entities, on stale handles and outside a session.
 
@@ -189,7 +209,7 @@ True means the game accepted the order. It carries it out just after the `tick` 
 | Player | `player`, for this player and in a session for every other player who is alive and up | No |
 | Trigger, door, light and everything else | The game's own class name, such as `xTrig` for a trigger zone | Only things that need no further settings |
 
-A few monster names share one class, for example `beast_undead` and `beast_unclimb`. `find` returns both for either name. To see up to 256 names on a map, log `kind` for each entry of `world.find("*")`. A name that no thing in the game has gives one warning in `log.txt`, as do a wrong `player.give` name, a tag that is no number and an unknown map.
+A few monster names share one class, for example `beast_undead` and `beast_unclimb`. `find` returns both for either name. A single `*` at the end matches any remaining letters of `ent.kind`, even none. Use up to 64 bytes including the star. The search counts as one call. Reading `kind` on each result costs one more call per thing. A name that no thing in the game has gives one warning in `log.txt`, as do a wrong `player.give` name, a tag that is no number and an unknown map.
 
 ## Draw limits
 

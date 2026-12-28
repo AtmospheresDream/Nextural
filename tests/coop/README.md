@@ -186,7 +186,7 @@ Two runs are never the same fight. Between two full runs of the same code the me
 | `record.c`, `record.h` | The recorder and its format. `coop_record()` is called at the start of `nx_coop_draw()`, only with `NX_COOP_RECORD`. |
 | `robot.c` | Hosts or joins, then walks, turns, fights and spins in turns of ten seconds. The robots start at equal intervals around a turn. It includes `src/loader/mod_steps.c` and uses its eyes and hands. Who has seen no monster for a second and a half is put near the next one. Health is held at 200. |
 | `compare.c` | The comparison. `--check` runs it on two made-up records with known faults. |
-| `run`, `stage`, `slots`, `relay_check` | Start the games, reserve displays and ports, and test the relay. |
+| `run`, `stage`, `foehn/tools/slot.sh`, `relay_check` | Start the games, reserve displays and ports, and test the relay. |
 
 The rules of `mk/test_coop.mk` take every object of the normal loader and replace four of them, so the measured code is the shipped code.
 

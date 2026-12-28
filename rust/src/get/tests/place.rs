@@ -20,6 +20,7 @@ pub(super) struct Memory {
     busy: Cell<bool>,
     open: RefCell<String>,
     held: Cell<Option<Hold>>,
+    failures: Failures,
     pub(super) steps: Cell<u32>,
 }
 
@@ -96,6 +97,9 @@ impl Memory {
 }
 
 impl Disk for Memory {
+    fn failures(&self) -> &Failures {
+        &self.failures
+    }
     fn kind(&self, path: &str) -> Result<Kind, Error> {
         Ok(match self.get(&Self::inside(path)) {
             None => Kind::Absent,
@@ -252,6 +256,7 @@ impl Case {
     }
     fn want(&self) -> Wanted<'_> {
         Wanted {
+            unsigned: false,
             id: "ember",
             release: &self.release,
             known: &self.known,
@@ -517,7 +522,8 @@ fn a_mod_in_use_waits_for_the_next_start() {
     let disk = Memory::new();
     disk.unpack("mods/ember", &sample("1.0.0"));
     *disk.open.borrow_mut() = "mods/ember".to_owned();
-    assert_eq!(case.install(&disk, PLAIN), Ok(true));
+    assert_eq!(case.install(&disk, PLAIN), Err(Error::Disk));
+    assert_eq!(case.look(&disk).state, State::Blocked);
     assert_eq!(disk.below("mods/ember"), case.files("1.0.0"));
     disk.open.borrow_mut().clear();
     begin(&disk, false);
@@ -531,9 +537,9 @@ fn a_failed_second_move_puts_the_old_folder_back() {
     let disk = Memory::new();
     disk.unpack("mods/ember", &sample("1.0.0"));
     *disk.open.borrow_mut() = "modsget/ready/ember".to_owned();
-    assert_eq!(case.install(&disk, PLAIN), Ok(true));
+    assert_eq!(case.install(&disk, PLAIN), Err(Error::Disk));
     assert_eq!(disk.below("mods/ember"), case.files("1.0.0"));
-    assert_eq!(case.look(&disk).state, State::Waiting);
+    assert_eq!(case.look(&disk).state, State::BlockedReady);
 
     let disk = Memory::new();
     disk.unpack("modsget/old/ember", &sample("1.0.0"));
@@ -745,6 +751,101 @@ fn makers(disk: &Memory) -> String {
         Some(Node::File(data)) => String::from_utf8(data).unwrap(),
         _ => String::new(),
     }
+}
+
+#[test]
+fn an_unsigned_replacement_respects_saves_and_a_waiting_update() {
+    let disk = Memory::new();
+    let first = Case::by("1.0.0", 1);
+    let next = Case::by("1.1.0", 1);
+    first.install(&disk, YES).unwrap();
+    let mut other = Case::new("1.0.1", &[]);
+    let unsigned = |case: &Case| {
+        look(
+            &disk,
+            &Wanted {
+                unsigned: true,
+                ..case.want()
+            },
+        )
+        .unwrap()
+    };
+    let seen = unsigned(&other);
+    assert_eq!(seen.state, State::Mine);
+    assert!(seen.saves_lost);
+    other.release.saves_from.push(first.release.version);
+    assert!(!unsigned(&other).saves_lost);
+    assert!(
+        next.install(
+            &disk,
+            Wish {
+                loaded: true,
+                ..YES
+            }
+        )
+        .unwrap()
+    );
+    let recorded = makers(&disk);
+    let want = Wanted {
+        unsigned: true,
+        ..other.want()
+    };
+    assert_eq!(
+        install(
+            &disk,
+            &want,
+            &seen.tree,
+            &other.data,
+            Wish {
+                loaded: true,
+                replace: true,
+                ..PLAIN
+            },
+            &mut |_, _| false
+        ),
+        Err(Error::Changed)
+    );
+    assert_eq!(makers(&disk), recorded);
+    assert_eq!(unsigned(&other).state, State::Pending);
+    assert_eq!(unsigned(&other).version, next.release.version);
+    begin(&disk, true);
+    assert_eq!(next.look(&disk).state, State::Same);
+}
+
+#[test]
+fn an_unsigned_copy_never_inherits_the_maker() {
+    let disk = Memory::new();
+    let first = Case::by("1.0.0", 1);
+    assert_eq!(first.install(&disk, YES), Ok(false));
+    let before = disk.below("mods/ember");
+    let recorded = makers(&disk);
+    let next = Case::new("1.1.0", &[]);
+    let want = Wanted {
+        unsigned: true,
+        known: &[],
+        ..next.want()
+    };
+    let seen = look(&disk, &want).unwrap();
+    assert_eq!(seen.state, State::Mine);
+    let put = |replace| {
+        install(
+            &disk,
+            &want,
+            &seen.tree,
+            &next.data,
+            Wish { replace, ..PLAIN },
+            &mut |_, _| false,
+        )
+    };
+    assert_eq!(put(false), Err(Error::Changed));
+    disk.full.set(Some(2));
+    assert_eq!(put(true), Err(Error::DiskFull));
+    assert_eq!(disk.below("mods/ember"), before);
+    disk.full.set(None);
+    assert_eq!(put(true), Ok(false));
+    assert_eq!(disk.below("modsget/kept/ember-1"), before);
+    assert_eq!(makers(&disk), recorded);
+    assert_eq!(Case::by("1.2.0", 1).look(&disk).state, State::Mine);
 }
 
 #[test]

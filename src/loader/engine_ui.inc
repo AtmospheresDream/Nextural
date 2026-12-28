@@ -1,5 +1,14 @@
 enum { EDGE = 4, SHADOW = 2, ONE_LINE = 600, SMALLEST = 5 };
 
+static double ui_aspect(void *ctx)
+{
+    int32_t px[2];
+    (void)ctx;
+    if (!nx_main_thread() || !data(SCREEN, px, sizeof px) || px[0] <= 0 || px[1] <= 0)
+        return 0;
+    return (double)px[0] / px[1];
+}
+
 static int screen_width(double *w)
 {
     int32_t px[2];

@@ -218,7 +218,7 @@ typedef struct nxn_pending {
     uint32_t ip;
     uint16_t port, seq;
     char name[NX_NET_PEER_NAME_MAX + 1];
-    int mismatch;
+    int mismatch, wants_order;
     int validation;
     uint8_t known;
     uint8_t account[NX_NET_ACCOUNT_LEN];
@@ -348,6 +348,7 @@ struct nx_net {
     char self_name[NX_NET_PEER_NAME_MAX + 1];
     uint8_t rows[NX_NET_DETAIL_MAX], host_detail[NX_NET_DETAIL_MAX];
     size_t nrows, nhost_detail;
+    int row_order, host_order;
     uint8_t host_code;
     nxn_told told[2][NXN_TOLD];
     uint64_t told_due[2];
@@ -478,6 +479,7 @@ void nxn_kick(nx_net *n, nxn_peer *p, int code);
 
 void nxn_sync_reset(nx_net *n, int vars);
 void nxn_schema_compute(nx_net *n);
+void nxn_prepare_rows(nx_net *n, const nx_net_about *about, int count);
 size_t nxn_write_rows(const nx_net_about *about, int count, uint8_t out[NX_NET_DETAIL_MAX]);
 void nxn_sync_flush(nx_net *n);
 void nxn_sync_snapshot_begin(nx_net *n, nxn_peer *p);

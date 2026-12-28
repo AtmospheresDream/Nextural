@@ -7,6 +7,7 @@ mod tests;
 mod trace;
 
 const PATH_MAX: usize = 240;
+const DEPTH_MAX: usize = 16;
 const MOD_ID_MAX: usize = 32;
 const LOCAL_NAME_MAX: usize = 24;
 const FILE: u32 = 1;
@@ -270,6 +271,9 @@ fn map_name_ok(name: &[u8]) -> bool {
 pub fn mod_file(id: &str, path: &str) -> Result<String, &'static str> {
     let text = |e: Error| error_text(e as i32).to_str().unwrap_or("bad path");
     let path = normalize(path.as_bytes(), FILE).map_err(text)?;
+    if path.as_bytes().iter().filter(|&&c| c == b'/').count() > DEPTH_MAX {
+        return Err(text(Error::Depth));
+    }
     if path.as_bytes() != b"mod.txt" {
         map_path(id.as_bytes(), [], path.as_bytes()).map_err(text)?;
     }

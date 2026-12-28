@@ -456,6 +456,7 @@ static nx_vfs_err walk(walk_ctx *w, size_t rl, size_t depth)
     WIN32_FIND_DATAW fd;
     wchar_t *pat = join(w->root, w->rel, rl, 1);
     nx_vfs_err ret = NX_VFS_OK;
+    int warned = 0;
     HANDLE fh;
 
     if (!pat)
@@ -502,12 +503,8 @@ static nx_vfs_err walk(walk_ctx *w, size_t rl, size_t depth)
                     walk(w, cl, depth + 1);
                 continue;
             }
-            nx_vfs__report(w->log, w->ctx, w->slot, w->rel, cl, NX_VFS_E_FOLDER);
-            if (rl)
-                break;
-            continue;
-        }
-        if (!ok) {
+            e = NX_VFS_E_FOLDER;
+        } else if (!ok) {
             e = NX_VFS_E_BYTE;
         } else if (at & FILE_ATTRIBUTE_REPARSE_POINT) {
             e = NX_VFS_E_REPARSE;
@@ -543,6 +540,11 @@ static nx_vfs_err walk(walk_ctx *w, size_t rl, size_t depth)
                 ret = e;
                 break;
             }
+        }
+        if (e == NX_VFS_E_FOLDER) {
+            if (warned)
+                continue;
+            warned = 1;
         }
         if (e != NX_VFS_OK)
             nx_vfs__report(w->log, w->ctx, w->slot, w->rel, cl, e);

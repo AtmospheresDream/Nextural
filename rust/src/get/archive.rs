@@ -7,6 +7,9 @@ use crate::{content, mods, vfs};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
+mod ordinary;
+pub(super) use ordinary::unlisted;
+
 const LOCAL: &[u8; 4] = b"PK\x03\x04";
 const ENTRY: &[u8; 4] = b"PK\x01\x02";
 const END: &[u8; 4] = b"PK\x05\x06";
@@ -235,17 +238,37 @@ pub struct Archive<'a> {
     pub about: mods::Summary,
 }
 
+pub(super) fn folder(data: &[u8]) -> Option<&str> {
+    let mut first = Reader(data);
+    first.is(LOCAL)?;
+    first.take(22)?;
+    let len = usize::from(first.half()?);
+    first.is(&[0; 2])?;
+    let (id, _) = std::str::from_utf8(first.take(len)?)
+        .ok()?
+        .split_once('/')?;
+    vfs::mod_id_ok(id).then_some(id)
+}
+
 pub(super) fn open<'a>(
     id: &str,
     data: &'a [u8],
     limits: &Limits,
-    mut step: impl FnMut(u32) -> Result<(), Error>,
+    step: impl FnMut(u32) -> Result<(), Error>,
 ) -> Result<Archive<'a>, Error> {
     if data.len() > limits.archive || !vfs::mod_id_ok(id) {
         return Err(Error::Archive);
     }
     let allowed = |path: &str, lower: &str| name_ok(id, path, lower);
     let entries = read(id, data, limits, allowed).ok_or(Error::Archive)?;
+    finish(id, entries, step)
+}
+
+fn finish<'a>(
+    id: &str,
+    entries: Vec<Entry<'a>>,
+    mut step: impl FnMut(u32) -> Result<(), Error>,
+) -> Result<Archive<'a>, Error> {
     if !entries.iter().any(|entry| entry.path == MANIFEST) {
         return Err(Error::Archive);
     }
@@ -274,11 +297,16 @@ pub(super) fn open<'a>(
     })
 }
 
+pub(super) enum Source {
+    Signed(&'static Limits),
+    Disk,
+}
+
 pub(super) fn open_release<'a>(
     id: &str,
     release: &Release,
     data: &'a [u8],
-    limits: &Limits,
+    source: Source,
     mut step: impl FnMut(u32) -> Result<(), Error>,
 ) -> Result<Archive<'a>, Error> {
     if data.len() != release.size as usize {
@@ -288,7 +316,10 @@ pub(super) fn open_release<'a>(
         return Err(Error::Hash);
     }
     step(release.size)?;
-    let archive = open(id, data, limits, step)?;
+    let archive = match source {
+        Source::Signed(limits) => open(id, data, limits, step)?,
+        Source::Disk => unlisted(data, &mut String::new(), step)?,
+    };
     let found = &archive.contents;
     if found.unpacked != release.unpacked
         || found.files != release.files
@@ -296,7 +327,10 @@ pub(super) fn open_release<'a>(
     {
         return Err(Error::Archive);
     }
-    if sha256(&found.manifest) != release.manifest || archive.about.version != release.version {
+    if archive.about.id != id
+        || sha256(&found.manifest) != release.manifest
+        || archive.about.version != release.version
+    {
         return Err(Error::Manifest);
     }
     Ok(archive)
@@ -316,7 +350,8 @@ pub fn check_release(id: &str, release: &Release, data: &[u8]) -> Result<Content
     } else {
         &LIMITS
     };
-    open_release(id, release, data, limits, |_| Ok(())).map(|archive| archive.contents)
+    open_release(id, release, data, Source::Signed(limits), |_| Ok(()))
+        .map(|archive| archive.contents)
 }
 
 pub fn check_program(kind: Program, want: &Packed, data: &[u8]) -> Result<Vec<u8>, Error> {

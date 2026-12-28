@@ -46,7 +46,7 @@ extern "C" {
 #define NX_LUAU_SEPARATOR_MAX 256u
 #define NX_LUAU_REP_MAX (1u << 20)
 #define NX_LUAU_NUMBER_MAX 1024u
-#define NX_LUAU_FIND_MAX 256u
+#define NX_LUAU_FIND_MAX 65536u
 #define NX_LUAU_DRAWS 512u
 #define NX_LUAU_UI_TEXT_MAX 256u
 #define NX_LUAU_UI_MESSAGE_MAX 128u
@@ -83,6 +83,7 @@ typedef enum nx_luau_event_kind {
     NX_EV_DAMAGE,
     NX_EV_DEATH,
     NX_EV_PICKUP,
+    NX_EV_PICKUP_TAKEN,
     NX_EV_ZONE_ENTER,
     NX_EV_SECRET_FOUND,
     NX_EV_INPUT,
@@ -102,6 +103,7 @@ typedef struct nx_luau_event {
     const char *str2;
     nx_game_ent ent;
     nx_game_ent ent2;
+    float pos[3];
     double num;
     int flag;
     int by, depth;

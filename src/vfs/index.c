@@ -259,16 +259,17 @@ static int misplaced(const char *vpath)
         return !wav;
     if (strncmp(vpath, "data5/", 6) == 0)
         return !ogg;
-    return (wav || ogg) &&
-           (strncmp(vpath, "data/", 5) == 0 || strncmp(vpath, "custom/map_", 11) == 0);
+    if (ogg && strncmp(vpath, "custom/", 7) == 0 && !strchr(vpath + 7, '/'))
+        return 0;
+    return wav || ogg;
 }
 
 int nx_vfs__stray(const nx_vfs_index *idx, int slot, const char *rel, int folder)
 {
     char tmp[NX_VFS_PATH_MAX + 1];
-    const char *slash = strrchr(rel, '/'), *name = slash ? slash + 1 : rel, *root;
+    const char *slash = strrchr(rel, '/'), *name = slash ? slash + 1 : rel;
+    const mod_rec *m;
     size_t i;
-    int skip;
 
     if (!folder) {
         const char *ext = strrchr(name, '.');
@@ -277,16 +278,40 @@ int nx_vfs__stray(const nx_vfs_index *idx, int slot, const char *rel, int folder
     }
     if (name[0] == '.' || under(rel, "save"))
         return 0;
-    for (i = 0; (root = nx_vfs__scan_root(idx, slot, i, &skip)) != NULL; i++)
-        if (under(rel, root))
+    for (i = 0; i < N_READ_ROOTS; i++)
+        if (under(rel, read_roots[i]))
+            return 0;
+    m = &idx->mods[slot];
+    for (i = 0; i < m->ndirs; i++)
+        if (under(rel, m->dirs[i].dir))
             return 0;
     return 1;
 }
 
+static int cmp_folder(const nx_vfs_entry *a, const nx_vfs_entry *b)
+{
+    size_t an, bn;
+    if (a->slot != b->slot)
+        return a->slot < b->slot ? -1 : 1;
+    an = (size_t)(strrchr(a->src, '/') - a->src);
+    bn = (size_t)(strrchr(b->src, '/') - b->src);
+    if (an != bn)
+        return an < bn ? -1 : 1;
+    return memcmp(a->src, b->src, an);
+}
+
+static int cmp_warning(const void *pa, const void *pb)
+{
+    const nx_vfs_entry *a = *(const nx_vfs_entry *const *)pa;
+    const nx_vfs_entry *b = *(const nx_vfs_entry *const *)pb;
+    int c = cmp_folder(a, b);
+    return c ? c : strcmp(a->vpath, b->vpath);
+}
+
 void nx_vfs_index_finish(nx_vfs_index *idx, nx_vfs_log_fn log, void *ctx)
 {
-    size_t i, o = 0;
-    const char *told = NULL;
+    size_t i, o = 0, count = 0;
+    const nx_vfs_entry **warnings;
 
     if (!idx)
         return;
@@ -306,21 +331,34 @@ void nx_vfs_index_finish(nx_vfs_index *idx, nx_vfs_log_fn log, void *ctx)
                 continue;
             }
         }
+        if (log && !cur->loader_only && misplaced(cur->vpath))
+            count++;
         idx->e[o++] = *cur;
     }
     idx->n = o;
     idx->sorted = 1;
-    for (i = 0; i < o; i++) {
+    if (!count)
+        return;
+    warnings = malloc(count * sizeof *warnings);
+    count = 0;
+    for (i = 0; i < o && !idx->e[i].loader_only; i++) {
         const nx_vfs_entry *e = &idx->e[i];
-        size_t folder;
-        if (e->loader_only || !misplaced(e->vpath))
+        if (!misplaced(e->vpath))
             continue;
-        folder = (size_t)(strrchr(e->vpath, '/') - e->vpath) + 1;
-        if (told && strncmp(told, e->vpath, folder) == 0 && !strchr(told + folder, '/'))
+        if (warnings)
+            warnings[count++] = e;
+        else
+            nx_vfs__report(log, ctx, e->slot, e->src, strlen(e->src), NX_VFS_E_PLACE);
+    }
+    if (count > 1)
+        qsort(warnings, count, sizeof *warnings, cmp_warning);
+    for (i = 0; i < count; i++) {
+        const nx_vfs_entry *e = warnings[i];
+        if (i && !cmp_folder(e, warnings[i - 1]))
             continue;
-        told = e->vpath;
         nx_vfs__report(log, ctx, e->slot, e->src, strlen(e->src), NX_VFS_E_PLACE);
     }
+    free(warnings);
 }
 
 size_t nx_vfs_index_count(const nx_vfs_index *idx)

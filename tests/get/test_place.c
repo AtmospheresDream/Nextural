@@ -1,7 +1,7 @@
 #ifndef _WIN32
 #define _GNU_SOURCE
 #endif
-#include "../../src/get/nx_get.h"
+#include "../../src/get/nx_job.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -259,6 +259,10 @@ static void places(void)
     CHECK(seen.state == NX_GET_UPDATE && !seen.saves_lost && seen.version.minor == 0);
     save("mods/ember/notes.txt", "mine");
     CHECK(put(1, &seen, NX_GET_REPLACE, &waiting) == NX_GET_CHANGED);
+    save("mods/ember/mod.txt", "format = 1\nid = ember\ntitle = Ember\nversion = 1.0.0\nrequires = old_lib = 1.2.3\n");
+    nx_mod_dependency needs[16];
+    CHECK(nx_get_local_needs(game, &list.mods[0], needs) == 1);
+    CHECK(!strcmp(needs[0].id, "old_lib") && needs[0].compare == NX_MOD_EQUAL && needs[0].version.minor == 2);
     seen = look();
     CHECK(seen.state == NX_GET_MINE);
     CHECK(put(1, &seen, 0, &waiting) == NX_GET_CHANGED && there("mods/ember/notes.txt"));
@@ -273,6 +277,16 @@ static void places(void)
     CHECK(look().state == NX_GET_WAITING && there("modsget/ready/ember/mod.txt"));
     nx_get_begin(game, 1);
     CHECK(look().state == NX_GET_SAME && !there("modsget/ready/ember.txt"));
+    nx_get_end();
+    CHECK(read_as(now_version, today, 0) == NX_GET_OK);
+    seen = look();
+    CHECK(put(1, &seen, NX_GET_LOADED, &waiting) == NX_GET_OK && waiting);
+    CHECK(look().state == NX_GET_WAITING);
+    CHECK(nx_get_local_needs(game, &list.mods[0], needs) == 0);
+    save("modsget/ready/ember/scripts/main.luau", "changed");
+    CHECK(nx_get_look(&seen, game, &list.mods[0]) == NX_GET_CHANGED && seen.state == NX_GET_UNREADABLE);
+    nx_get_begin(game, 1);
+    CHECK(look().state == NX_GET_UPDATE && !there("modsget/ready/ember/mod.txt"));
     nx_get_end();
 }
 
@@ -363,22 +377,28 @@ static void linked_mods(void)
     CHECK(put(1, &seen, NX_GET_REPLACE, NULL) == NX_GET_LINKED);
 }
 
-static nx_get_error with_owner(const char *owner_name, const char *open_name)
+static void load_owner(uint8_t owner_key[1][32])
 {
-    static char owner[8192], open[8192], about[1024];
-    uint8_t owner_key[1][32];
-    size_t owner_len = load(data_dir, owner_name, owner, sizeof owner);
-    size_t open_len = load(data_dir, open_name, open, sizeof open);
+    char about[1024] = "";
     const char *hex;
     int i;
 
-    memset(about, 0, sizeof about);
-    CHECK(owner_len && open_len && load(data_dir, "open/about.txt", about, sizeof about - 1));
+    CHECK(load(data_dir, "open/about.txt", about, sizeof about - 1));
     hex = strstr(about, "owner = ") + 8;
     for (i = 0; i < 32; i++) {
         char two[3] = {hex[2 * i], hex[2 * i + 1], 0};
         owner_key[0][i] = (uint8_t)strtoul(two, NULL, 16);
     }
+}
+
+static nx_get_error with_owner(const char *owner_name, const char *open_name)
+{
+    static char owner[8192], open[8192];
+    uint8_t owner_key[1][32];
+    size_t owner_len = load(data_dir, owner_name, owner, sizeof owner);
+    size_t open_len = load(data_dir, open_name, open, sizeof open);
+    CHECK(owner_len && open_len);
+    load_owner(owner_key);
     CHECK(nx_get_list_read(&list, game, owner, owner_len, (const uint8_t (*)[32])owner_key, 1,
                            now_version, 1798300000, 0) == NX_GET_OK);
     CHECK(list.count == 1 && list.own == 1 && !list.mods[0].open);
@@ -451,6 +471,197 @@ static void open_mods(void)
     CHECK(look_at(1).state == NX_GET_NEWER);
 }
 
+#ifndef NX_PLACE_DLL
+static int during_unpack(void *ctx, uint32_t done, uint32_t total)
+{
+    const char **mode = ctx;
+    CHECK(done <= total);
+    if (*mode) {
+        CHECK(ended(start(*mode)) == 0);
+        *mode = NULL;
+    }
+    return 0;
+}
+#endif
+
+static void from_disk(const char *mode)
+{
+    static nx_get_file files[NX_GET_MODS_MAX];
+    nx_get_source source = {(const uint8_t (*)[32])key, 1, today, 0, now_version};
+    nx_get_mod *m = list.mods;
+    int waiting = 0, left = 1;
+    if (!strcmp(mode, "open") || !strcmp(mode, "refresh")) {
+        load_owner(key);
+        source.now = 1798300000;
+    }
+    if (!strcmp(mode, "list")) {
+        CHECK(nx_get_disk_read(&list, files, game, &source, NULL, NULL) == NX_GET_NOT_SIGNED);
+        CHECK(!list.count);
+        return;
+    }
+    CHECK(nx_get_disk_read(&list, files, game, &source, stop_at, &left) == NX_GET_STOPPED);
+    CHECK(nx_get_disk_read(&list, files, game, &source, NULL, NULL) == NX_GET_OK);
+    if (!strcmp(mode, "bad")) {
+        CHECK(list.count == 4 && files[0].error == NX_GET_FORBIDDEN && files[1].error == NX_GET_INCOMPLETE);
+        CHECK(!strcmp(files[0].detail, "scripts/helper.dll"));
+        CHECK(files[2].error == NX_GET_LINKED && !files[3].error);
+        return;
+    }
+    if (!strcmp(mode, "names")) {
+        CHECK(list.count == 3);
+        for (size_t i = 0; i < list.count; ++i)
+            CHECK(files[i].error == NX_GET_BAD_NAME);
+        return;
+    }
+    if (!strcmp(mode, "missing")) {
+        CHECK(list.count == 5 && files[0].error == NX_GET_MANY_NEEDS);
+        CHECK(files[1].error == NX_GET_MISSING && !strcmp(files[1].detail, "gamedata/main.gd"));
+        for (size_t i = 2; i <= 3; ++i)
+            CHECK(files[i].error == NX_GET_MISSING && !strcmp(files[i].detail, "maps/map_yard"));
+        CHECK(files[4].error == NX_GET_MISSING && !strcmp(files[4].detail, "scripts/main.luau"));
+        nx_get_local prior = {0};
+        for (size_t i = 0; i < list.count; ++i)
+            CHECK(nx_get_disk_install(game, &source, &files[i], &m[i], &prior, NX_GET_UNSIGNED | NX_GET_REPLACE |
+                                      NX_GET_LOADED, NULL, NULL, &waiting) != NX_GET_OK && !waiting);
+        nx_get_end();
+        nx_get_begin(game, 1);
+        CHECK(read_as(first_version, today, 0) == NX_GET_OK && look().state == NX_GET_SAME);
+        CHECK(!there("modsget/ready/ember/mod.txt") && there("mods/ember/scripts/main.luau"));
+        nx_get_end();
+        return;
+    }
+    if (!strcmp(mode, "unlisted")) {
+        CHECK(list.count == 3 && files[0].error == NX_GET_HASH);
+        CHECK(!files[1].error && m[1].releases && !files[1].duplicate);
+        CHECK(!files[2].error && !m[2].releases && !strcmp(m[2].id, "yard"));
+        return;
+    }
+    CHECK(list.count && !files[0].error && m->fits);
+    nx_get_local seen = look();
+#ifndef NX_PLACE_DLL
+    if (!strcmp(mode, "refresh")) {
+        const char *child_mode = "refresh";
+        nx_get_begin(game, 1);
+        CHECK(nx_get_disk_install(game, &source, files, m, &seen, NX_GET_TAKE_MAKER,
+                                  during_unpack, &child_mode, &waiting) == NX_GET_OK);
+        CHECK(!child_mode && look().state == NX_GET_SAME);
+        CHECK(nx_get_disk_read(&list, files, game, &source, NULL, NULL) == NX_GET_OLD_LIST);
+        nx_get_end();
+        return;
+    }
+    if (!strcmp(mode, "during")) {
+        const char *child_mode = "waits";
+        nx_get_begin(game, 1);
+        CHECK(nx_get_disk_install(game, &source, files, m, &seen, 0, during_unpack, &child_mode, &waiting) == NX_GET_CHANGED);
+        CHECK(!child_mode && !waiting && look().state == NX_GET_PENDING);
+        char note[128] = "", makers[256] = "";
+        CHECK(load(game, "modsget/ready/ember.txt", note, sizeof note - 1));
+        CHECK(load(game, "modsget/makers.txt", makers, sizeof makers - 1));
+        CHECK(!strncmp(note, "tree = ", 7) && strstr(makers, note + 7));
+        nx_get_end();
+        nx_get_begin(game, 0);
+        CHECK(read_as(now_version, today, 0) == NX_GET_OK && look().state == NX_GET_SAME);
+        nx_get_end();
+        return;
+    }
+    if (!strcmp(mode, "race-old") || !strcmp(mode, "race-new")) {
+        int older = !strcmp(mode, "race-old");
+        nx_get_begin(game, 1);
+        CHECK(seen.state == NX_GET_ABSENT);
+        CHECK(ended(start(older ? "waits" : "waits-old")) == 0);
+        CHECK(nx_get_disk_install(game, &source, files, m, &seen, 0, NULL, NULL, &waiting) == NX_GET_CHANGED);
+        CHECK(there("modsget/ready/ember/mod.txt") && !there("mods/ember/mod.txt"));
+        CHECK(look().state == NX_GET_PENDING && look().version.minor == older);
+        nx_get_end();
+        nx_get_begin(game, 0);
+        nx_get_end();
+        CHECK(read_as(older ? now_version : first_version, today, 0) == NX_GET_OK);
+        CHECK(look().state == NX_GET_SAME);
+        return;
+    }
+#endif
+#ifndef _WIN32
+    if (!strcmp(mode, "ready") || !strcmp(mode, "old")) {
+        const char *folder = !strcmp(mode, "ready") ? "modsget/ready" : "modsget/old";
+        CHECK(nx_get_disk_install(game, &source, files, m, &seen, NX_GET_LOADED, NULL, NULL, &waiting) == NX_GET_OK);
+        CHECK(waiting && !chmod(path_of(game, folder), 0555));
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            nx_get_begin(game, 1);
+            nx_get_local result = look();
+            nx_get_end();
+            CHECK(result.state == (!strcmp(mode, "ready") ? NX_GET_BLOCKED_READY : NX_GET_BLOCKED));
+            CHECK(there("mods/ember/mod.txt") && there("modsget/ready/ember/mod.txt"));
+        }
+        CHECK(!chmod(path_of(game, folder), 0755));
+        nx_get_begin(game, 1);
+        CHECK(look().state == NX_GET_SAME);
+        nx_get_end();
+        return;
+    }
+    if (!strncmp(mode, "blocked", 7) || !strcmp(mode, "backup")) {
+        int backup = !strcmp(mode, "backup"), loaded = !strcmp(mode, "blocked-live");
+        const char *folder = backup ? "modsget/kept" : "mods";
+        CHECK(seen.state == NX_GET_MINE && seen.saves_lost);
+        CHECK(!chmod(path_of(game, folder), 0555));
+        unsigned flags = NX_GET_UNSIGNED | NX_GET_REPLACE | (loaded ? NX_GET_LOADED : 0);
+        nx_get_error e = nx_get_disk_install(game, &source, files, m, &seen, flags, NULL, NULL, &waiting);
+        nx_get_end();
+        nx_get_begin(game, 0);
+        nx_get_local result = look();
+        CHECK(!chmod(path_of(game, folder), 0755));
+        CHECK(loaded ? waiting && !e : backup ? !waiting && !e : e == NX_GET_DISK);
+        CHECK(result.state == (backup ? NX_GET_BACKUP : NX_GET_BLOCKED));
+        CHECK(there(backup ? "modsget/old/ember/mod.txt" : "modsget/ready/ember/mod.txt"));
+        nx_get_end();
+        nx_get_begin(game, 0);
+        CHECK(look().state == NX_GET_SAME && there("modsget/kept/ember-1/mod.txt"));
+        nx_get_end();
+        return;
+    }
+#endif
+    if (!strcmp(mode, "double")) {
+        CHECK(list.count == 2 && files[0].duplicate && files[1].duplicate);
+        CHECK(m[0].version.minor == 0 && m[1].version.minor == 1);
+        CHECK(nx_get_disk_install(game, &source, files, m, &seen, 0, NULL, NULL, NULL) == NX_GET_CHANGED);
+        return;
+    }
+    CHECK(list.count == 1 && !files[0].duplicate);
+    if (!strcmp(mode, "unsigned")) {
+        CHECK(!m->releases && files->script && !files->net && !strcmp(files->name, "mod.ZIP"));
+        CHECK(nx_get_disk_install(game, &source, files, m, &seen, 0, NULL, NULL, NULL) == NX_GET_NOT_SIGNED);
+        CHECK(!there("mods/ember/mod.txt"));
+        CHECK(nx_get_disk_install(game, &source, files, m, &seen, NX_GET_UNSIGNED, NULL, NULL, &waiting) == NX_GET_OK);
+        CHECK(!waiting && look().state == NX_GET_SAME && !there("modsget/makers.txt"));
+    } else if (!strcmp(mode, "update")) {
+        CHECK(seen.state == NX_GET_UPDATE && m->releases == 2 && m->needs_count == 3 && !seen.saves_lost);
+        source.now = 1710000000;
+        CHECK(nx_get_disk_install(game, &source, files, m, &seen, 0, NULL, NULL, NULL) == NX_GET_STALE);
+        source.now = today;
+        CHECK(nx_get_disk_install(game, &source, files, m, &seen, NX_GET_LOADED, NULL, NULL, &waiting) == NX_GET_OK);
+        CHECK(waiting && look().state == NX_GET_WAITING && there("mods/ember/mod.txt"));
+        nx_get_begin(game, 0);
+        nx_get_end();
+        CHECK(look().state == NX_GET_SAME);
+    } else if (!strcmp(mode, "newer")) {
+        CHECK(seen.state == NX_GET_NEWER && m->version.minor == 0);
+        CHECK(nx_get_disk_install(game, &source, files, m, &seen, NX_GET_REPLACE, NULL, NULL, NULL) == NX_GET_CHANGED);
+        CHECK(look().state == NX_GET_NEWER);
+    } else if (!strcmp(mode, "open")) {
+        CHECK(m->open && m->releases && !strcmp(m->author, "Rosa") && seen.new_maker);
+        CHECK(!list.nextural.loader.size && list.until == 1799423200);
+        CHECK(nx_get_disk_install(game, &source, files, m, &seen, 0, NULL, NULL, NULL) == NX_GET_CHANGED);
+        CHECK(nx_get_disk_install(game, &source, files, m, &seen, NX_GET_TAKE_MAKER, NULL, NULL, NULL) == NX_GET_OK);
+        CHECK(look().state == NX_GET_SAME && nx_get_open_used(game));
+    } else {
+        CHECK(!strcmp(mode, "change"));
+        save("mods/from_disk/mod.zip", "short");
+        CHECK(nx_get_disk_install(game, &source, files, m, &seen, 0, NULL, NULL, NULL) == NX_GET_SIZE);
+        CHECK(!there("mods/ember/mod.txt"));
+        source.serial_min = 6;
+        CHECK(nx_get_disk_read(&list, files, game, &source, NULL, NULL) == NX_GET_OLD_LIST);
+    }
+}
+
 int main(int argc, char **argv)
 {
     const char *mode = argc > 3 ? argv[3] : "";
@@ -467,7 +678,11 @@ int main(int argc, char **argv)
     new_len = load(data_dir, "new.zip", new_zip, sizeof new_zip);
     CHECK(list_len && old_len && new_len);
 
-    if (!strcmp(mode, "links")) {
+    if (!strncmp(mode, "disk-", 5)) {
+        from_disk(mode + 5);
+    } else if (!strcmp(mode, "refresh")) {
+        CHECK(with_owner("open/owner.txt", "open/open-update.txt") == NX_GET_OK);
+    } else if (!strcmp(mode, "links")) {
         links();
     } else if (!strcmp(mode, "linked-mods")) {
         linked_mods();
@@ -484,11 +699,12 @@ int main(int argc, char **argv)
 #endif
         nx_get_begin(game, 1);
         nx_get_end();
-    } else if (!strcmp(mode, "waits")) {
+    } else if (!strncmp(mode, "waits", 5)) {
+        int newer = !strcmp(mode, "waits");
         nx_get_begin(game, 1);
-        CHECK(read_as(now_version, today, 0) == NX_GET_OK);
+        CHECK(read_as(newer ? now_version : first_version, today, 0) == NX_GET_OK);
         seen = look();
-        CHECK(put(1, &seen, 0, &waiting) == NX_GET_OK && waiting == 1);
+        CHECK(put(newer, &seen, 0, &waiting) == NX_GET_OK && waiting == 1);
         nx_get_end();
     } else if (!strcmp(mode, "holds")) {
         nx_get_begin(game, 1);

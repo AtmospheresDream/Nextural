@@ -25,7 +25,7 @@ enum { NX_UNKNOWN_NAMES = 16, NX_MEM_SHARED = 2, NX_BULK_ALLOC = 4096, NX_COMPAR
 
 #define NX_SHARED_WORLD                                                                        \
     (1u << NX_EV_SPAWN | 1u << NX_EV_DAMAGE | 1u << NX_EV_DEATH | 1u << NX_EV_PICKUP |         \
-     1u << NX_EV_ZONE_ENTER | 1u << NX_EV_SECRET_FOUND)
+     1u << NX_EV_PICKUP_TAKEN | 1u << NX_EV_ZONE_ENTER | 1u << NX_EV_SECRET_FOUND)
 
 enum {
     NX_WARN_API = 1u,
@@ -153,6 +153,7 @@ typedef struct nx_mod {
 
 struct nx_luau {
     nx_game_api game;
+    nx_game_ent found[NX_LUAU_FIND_MAX];
     nx_luau_net_api net;
     int has_net;
     nx_luau_sync_api sync;

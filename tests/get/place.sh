@@ -8,6 +8,79 @@ mkdir -p "$run/links/mods" "$run/outside"
 echo mine > "$run/outside/mine.txt"
 ln -s ../../outside "$run/links/mods/ember"
 "$@" "$data" "$run/game"
+for version in old new; do
+    at=$run/race-$version
+    mkdir -p "$at/mods/from_disk"
+    cp "$data/list.txt" "$at/mods/from_disk/index"
+    cp "$data/$version.zip" "$at/mods/from_disk/mod.zip"
+    "$@" "$data" "$at" disk-race-$version
+done
+at=$run/during
+mkdir -p "$at/mods/from_disk"
+cp "$data/list.txt" "$at/mods/from_disk/index"
+cp "$data/old.zip" "$at/mods/from_disk/mod.zip"
+"$@" "$data" "$at" disk-during
+if [ "$#" -eq 1 ] && [ "$(id -u)" != 0 ]; then
+    for mode in ready old blocked blocked-live backup; do
+        at=$run/$mode
+        mkdir -p "$at/mods/from_disk" "$at/modsget/kept" "$at/modsget/old"
+        case $mode in ready|old) cp "$data/list.txt" "$at/mods/from_disk/index";; esac
+        "$@" "$data" "$at" installs-old
+        cp "$data/new.zip" "$at/mods/from_disk/mod.zip"
+        "$@" "$data" "$at" disk-$mode
+    done
+fi
+at=$run/missing
+mkdir -p "$at/mods/from_disk"
+"$@" "$data" "$at" installs-old
+cp "$data"/missing-*.zip "$data/many-needs.zip" "$at/mods/from_disk/"
+"$@" "$data" "$at" disk-missing
+at=$run/names
+mkdir -p "$at/mods/from_disk"
+for name in 森 雨 Ember~1; do
+    cp "$data/old.zip" "$at/mods/from_disk/$name.zip"
+done
+"$@" "$data" "$at" disk-names
+at=$run/disk
+inbox=$at/mods/from_disk
+mkdir -p "$inbox"
+cp "$data/old.zip" "$inbox/mod.ZIP"
+"$@" "$data" "$at" disk-unsigned
+cmp "$data/old.zip" "$inbox/mod.ZIP"
+cp "$data/list.txt" "$inbox/index"
+LC_ALL=C sed 's@ember/maps/map_one/a.png@ember/maps/map_one/a.PNG@g' "$data/old.zip" > "$inbox/altered.zip"
+cp "$data/open/yard-1.0.1.zip" "$inbox/yard.zip"
+"$@" "$data" "$at" disk-unlisted
+rm "$inbox/altered.zip" "$inbox/yard.zip"
+cp "$data/new.zip" "$inbox/second.zip"
+"$@" "$data" "$at" disk-double
+mv "$inbox/second.zip" "$inbox/mod.ZIP"
+"$@" "$data" "$at" disk-update
+cmp "$data/new.zip" "$inbox/mod.ZIP"
+cp "$data/old.zip" "$inbox/mod.ZIP"
+"$@" "$data" "$at" disk-newer
+printf 'broken' > "$inbox/index"
+"$@" "$data" "$at" disk-list
+rm "$inbox/index"
+cp "$data/open/lift.zip" "$inbox/bad.zip"
+head -c 150 "$data/new.zip" > "$inbox/half.zip"
+ln -s mod.ZIP "$inbox/link.zip"
+"$@" "$data" "$at" disk-bad
+mkdir -p "$run/signed/mods/from_disk"
+inbox=$run/signed/mods/from_disk
+printf 'broken' > "$inbox/index"
+cp "$data/open/owner.txt" "$inbox/index.txt"
+cp "$data/open/open.txt" "$inbox/open.txt"
+cp "$data/open/yard-1.0.1.zip" "$inbox/mod.zip"
+mkdir -p "$run/refresh/mods"
+cp -r "$inbox" "$run/refresh/mods/"
+"$@" "$data" "$run/refresh" disk-refresh
+"$@" "$data" "$run/signed" disk-open
+cmp "$data/open/yard-1.0.1.zip" "$inbox/mod.zip"
+mkdir -p "$run/changed/mods/from_disk"
+cp "$data/list.txt" "$run/changed/mods/from_disk/index"
+cp "$data/new.zip" "$run/changed/mods/from_disk/mod.zip"
+"$@" "$data" "$run/changed" disk-change
 "$@" "$data" "$run/links" links
 mkdir -p "$run/all/outside/ember"
 echo mine > "$run/all/outside/ember/mine.txt"

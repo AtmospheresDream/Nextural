@@ -125,7 +125,7 @@ Any other missing entry turns off the features that need it (column "Used by"), 
 | `ent.type`, `ent.type_name` | field, call | The class table and the function that reads the class name. | `ent.kind` |
 | `item.type` | field | The map name of a pick-up, a game string at +0x164. Read only when the class name ends in `Item`. | `ent.kind`, `world.find` |
 | `ent.pos`, `ent.ori` | field | Position and orientation. | `ent.pos`, `ent.ori`, `ent:set_pos`, sync |
-| `ent.hp`, `ent.hp_max` | field | Health and its maximum, for types that have health. | `ent.hp`, `ent:set_hp`, sync |
+| `ent.hp`, `ent.hp_max` | field | Current and starting health, for types that have health. | `ent.hp`, `ent.hp_max`, `ent:set_hp`, sync |
 | `ent.id`, `ent.dead` | field | The entity slot and the flag for removal. A corpse can still have a valid handle. | Handle checks |
 | `ent.body`, `vt.place`, `vt.link` | field | Move the body and update its place in the map. | `ent:set_pos` |
 | `vt.kill` | field | Kill the local player. | `ent:kill` |
@@ -163,7 +163,7 @@ Any other missing entry turns off the features that need it (column "Used by"), 
 | `ui.bind_texture` | call | Binds a game texture for the following 2D draw. | `ui.image`, MODS screens |
 | `ui.draw_image` | call | Draws a texture as a screen rectangle. | `ui.image`, MODS screens |
 | `ui.message` | call | Shows a one-line in-game message in the game's message style. | `ui.message`, loader notices |
-| `ui.screen` | data | The screen or virtual resolution used by 2D drawing. | Coordinate mapping |
+| `ui.screen` | data | The width and height of the picture in pixels. | Coordinate mapping, `ui.aspect` |
 | `menu.frame` | detour | A menu screen is drawn and its input handled. The loader needs to draw its own screen instead and take the input while a MODS screen is open. | MODS menu |
 | `menu.button` | call | Draws one menu button with the game's style and reports whether it was chosen this frame. | MODS entry |
 | `menu.open`, `menu.page` | data | Whether a menu is shown, and which menu page. | MODS entry placement, `ui_draw` event |

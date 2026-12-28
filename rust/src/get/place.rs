@@ -4,7 +4,10 @@ use super::makers::{Key, Makers};
 use super::{DEPTH_MAX, Error, FILE_MAX, FILES_MAX, Release, UNPACKED_MAX, Version};
 use crate::crypto::hex;
 use crate::{mods, vfs};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Mutex;
+
+pub(super) type Failures = Mutex<BTreeMap<String, State>>;
 
 const BASE: &str = "modsget";
 const NEW: &str = "modsget/new-";
@@ -32,6 +35,7 @@ pub(super) enum Hold {
     Free,
     Shared,
     Alone,
+    Writer,
 }
 
 pub(super) trait Disk {
@@ -44,6 +48,7 @@ pub(super) trait Disk {
     fn remove(&self, path: &str, folder: bool) -> Result<(), Error>;
     fn room(&self) -> Result<u64, Error>;
     fn lock(&self, how: Hold) -> bool;
+    fn failures(&self) -> &Failures;
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -59,6 +64,10 @@ pub(super) enum State {
     Unreadable,
     Link,
     ModsLink,
+    Pending,
+    Blocked,
+    Backup,
+    BlockedReady,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -72,6 +81,7 @@ pub(super) struct Local {
 }
 
 pub(super) struct Wanted<'a> {
+    pub unsigned: bool,
     pub id: &'a str,
     pub release: &'a Release,
     pub known: &'a [[u8; 32]],
@@ -244,6 +254,19 @@ fn version(disk: &impl Disk, folder: &str, id: &str) -> Option<Version> {
     mods::summary(id, &text).ok().map(|about| about.version)
 }
 
+pub(super) fn needs(disk: &impl Disk, id: &str) -> Result<Vec<String>, Error> {
+    real(disk)?;
+    let waiting = ready(id);
+    let folder = if is(disk, &waiting, Kind::Folder) && intact(disk, &waiting, note(disk, id).tree)?
+    {
+        waiting
+    } else {
+        here(id)
+    };
+    let text = disk.read(&format!("{folder}/mod.txt"), SMALL)?;
+    Ok(mods::summary(id, &text).map_err(|_| Error::Manifest)?.needs)
+}
+
 pub(super) const ABSENT: Local = Local {
     state: State::Absent,
     version: Version {
@@ -279,6 +302,10 @@ fn installed(disk: &impl Disk, want: &Wanted<'_>, makers: &Makers) -> Result<Loc
     let listed = want.known.contains(&tree);
     let state = if tree == release.tree {
         State::Same
+    } else if want.unsigned && found.is_some_and(|v| v > release.version) {
+        State::Newer
+    } else if want.unsigned {
+        State::Mine
     } else if other {
         State::OtherMaker
     } else if found.is_some_and(|v| v > release.version) {
@@ -293,7 +320,7 @@ fn installed(disk: &impl Disk, want: &Wanted<'_>, makers: &Makers) -> Result<Loc
         version: found.unwrap_or_default(),
         saves_lost: found.is_some_and(|v| v != release.version && !release.saves_from.contains(&v)),
         new_maker,
-        ours: !other && (listed || exact),
+        ours: !want.unsigned && !other && (listed || exact),
         tree,
     })
 }
@@ -307,9 +334,31 @@ pub(super) fn look(disk: &impl Disk, want: &Wanted<'_>) -> Result<Local, Error> 
     };
     let waiting = ready(want.id);
     if is(disk, &waiting, Kind::Folder) {
-        local.state = State::Waiting;
+        real(disk)?;
+        let tree = note(disk, want.id).tree;
+        if !intact(disk, &waiting, tree)? {
+            return Err(Error::Changed);
+        }
+        let failure = disk
+            .failures()
+            .lock()
+            .map_err(|_| Error::Disk)?
+            .get(want.id)
+            .copied();
+        local.state = if let Some(state) = failure {
+            state
+        } else if is(disk, &blocked(want.id), Kind::File) {
+            State::Blocked
+        } else if tree != Some(want.release.tree) {
+            State::Pending
+        } else {
+            State::Waiting
+        };
         local.version = version(disk, &waiting, want.id).unwrap_or_default();
         local.saves_lost = false;
+    } else if is(disk, &old(want.id), Kind::Folder) {
+        real(disk)?;
+        local.state = State::Backup;
     }
     Ok(local)
 }
@@ -366,11 +415,35 @@ fn real(disk: &impl Disk) -> Result<(), Error> {
     Ok(())
 }
 
+fn intact(disk: &impl Disk, folder: &str, tree: Option<[u8; 32]>) -> Result<bool, Error> {
+    Ok(Some(scan(disk, folder)?.tree) == tree)
+}
+
+fn blocked(id: &str) -> String {
+    format!("modsget/ready/{id}.failed")
+}
+
 fn settle(disk: &impl Disk, id: &str) -> Result<(), Error> {
     real(disk)?;
+    let mut failure = State::Blocked;
+    let result = move_in(disk, id, &mut failure);
+    let marker = blocked(id);
+    if result.is_err() && is(disk, &ready(id), Kind::Folder) {
+        disk.failures()
+            .lock()
+            .map_err(|_| Error::Disk)?
+            .insert(id.to_owned(), failure);
+        let _ = disk.create(&marker, b"move failed\n");
+    } else if is(disk, &marker, Kind::File) {
+        let _ = disk.remove(&marker, false);
+    }
+    result
+}
+
+fn move_in(disk: &impl Disk, id: &str, failure: &mut State) -> Result<(), Error> {
     let (ready, old, here, note) = (ready(id), old(id), here(id), note(disk, id));
     let mut waits = is(disk, &ready, Kind::Folder);
-    if waits && Some(scan(disk, &ready)?.tree) != note.tree {
+    if waits && !intact(disk, &ready, note.tree)? {
         discard(disk, &ready)?;
         waits = false;
     }
@@ -386,6 +459,7 @@ fn settle(disk: &impl Disk, id: &str) -> Result<(), Error> {
             }
             _ => return Err(Error::Linked),
         }
+        *failure = State::BlockedReady;
         if let Err(e) = disk.rename(&ready, &here, false) {
             if is(disk, &old, Kind::Folder) {
                 disk.rename(&old, &here, false)?;
@@ -402,6 +476,9 @@ fn settle(disk: &impl Disk, id: &str) -> Result<(), Error> {
 }
 
 pub(super) fn begin(disk: &impl Disk, modded: bool) {
+    if let Ok(mut failures) = disk.failures().lock() {
+        failures.clear();
+    }
     let listed = |folder: &str| disk.list(folder).unwrap_or_default();
     if is(disk, BASE, Kind::Folder) {
         let left: Vec<_> = listed(BASE)
@@ -411,9 +488,15 @@ pub(super) fn begin(disk: &impl Disk, modded: bool) {
         let ids: BTreeSet<_> = listed("modsget/ready")
             .into_iter()
             .chain(listed("modsget/old"))
-            .map(|found| match found.name.strip_suffix(".txt") {
-                Some(id) => id.to_owned(),
-                None => found.name,
+            .map(|found| {
+                match found
+                    .name
+                    .strip_suffix(".txt")
+                    .or_else(|| found.name.strip_suffix(".failed"))
+                {
+                    Some(id) => id.to_owned(),
+                    None => found.name,
+                }
             })
             .filter(|id| vfs::mod_id_ok(id))
             .collect();
@@ -463,38 +546,43 @@ pub(super) fn fresh(disk: &impl Disk, start: &str) -> Result<String, Error> {
     Err(Error::Disk)
 }
 
-fn queue(
-    disk: &impl Disk,
-    want: &Wanted<'_>,
-    new: &str,
-    old: Option<[u8; 32]>,
-) -> Result<(), Error> {
+fn queue(disk: &impl Disk, want: &Wanted<'_>, new: &str, now: &Local) -> Result<(), Error> {
     let (ready, id) = (ready(want.id), want.id);
     let line = |key: &str, value: &[u8; 32]| {
         let text = hex(value);
         format!("{key} = {}\n", String::from_utf8_lossy(&text))
     };
     let mut text = line("tree", &want.release.tree);
-    if let Some(old) = old {
-        text.push_str(&line("old", &old));
+    if now.ours {
+        text.push_str(&line("old", &now.tree));
     }
     let draft = format!("{new}.txt");
+    if !disk.lock(Hold::Writer) {
+        return Err(Error::Changed);
+    }
+    real(disk)?;
     own(disk, "modsget/ready")?;
-    if is(disk, &ready, Kind::Folder) {
-        discard(disk, &ready)?;
+    if disk.kind(&ready)? != Kind::Absent || disk.kind(&old(id))? != Kind::Absent {
+        return Err(Error::Changed);
+    }
+    let path = note_path(id);
+    let leftover = disk.kind(&path)? != Kind::Absent;
+    if leftover && (!disk.lock(Hold::Alone) || disk.kind(&ready)? != Kind::Absent) {
+        return Err(Error::Changed);
     }
     disk.create(&draft, text.as_bytes())?;
-    if let Err(e) = disk.rename(&draft, &note_path(id), true) {
+    if let Err(e) = disk.rename(&draft, &path, leftover) {
         let _ = disk.remove(&draft, false);
         return Err(e);
     }
-    match disk.rename(new, &ready, false) {
-        Err(_) if is(disk, &ready, Kind::Folder) => {
-            let _ = remove_all(disk, new);
-            Ok(())
+    if !want.unsigned {
+        let makers = Makers::read(disk);
+        if disk.kind(&ready)? != Kind::Absent || note(disk, id).tree != Some(want.release.tree) {
+            return Err(Error::Changed);
         }
-        done => done,
+        makers.take(disk, id, want.maker, &want.release.tree, &now.tree)?;
     }
+    disk.rename(new, &ready, false)
 }
 
 fn put(
@@ -506,8 +594,22 @@ fn put(
     step: &mut dyn FnMut(u32, u32) -> bool,
 ) -> Result<bool, Error> {
     let (id, release) = (want.id, want.release);
-    let makers = Makers::read(disk);
-    let now = installed(disk, want, &makers)?;
+    match disk.kind(&ready(id))? {
+        Kind::Absent => (),
+        Kind::Folder => {
+            let tree = note(disk, id).tree;
+            return if tree == Some(release.tree) && intact(disk, &ready(id), tree)? {
+                Ok(true)
+            } else {
+                Err(Error::Changed)
+            };
+        }
+        _ => return Err(Error::Linked),
+    }
+    if disk.kind(&old(id))? != Kind::Absent {
+        return Err(Error::Changed);
+    }
+    let now = installed(disk, want, &Makers::read(disk))?;
     if now.state == State::Same {
         return Ok(false);
     }
@@ -517,10 +619,6 @@ fn put(
         || asks && !wish.maker
     {
         return Err(Error::Changed);
-    }
-    let take = || makers.take(disk, id, want.maker, &release.tree, &now.tree);
-    if is(disk, &ready(id), Kind::Folder) && note(disk, id).tree == Some(release.tree) {
-        return take().map(|()| true);
     }
     if disk.room()? < SPARE.saturating_add(release.unpacked.into()) {
         return Err(Error::DiskFull);
@@ -539,18 +637,19 @@ fn put(
         }
     };
     step(0)?;
-    let limits = match want.maker {
-        Some(_) => &archive::OPEN_LIMITS,
-        None => &archive::LIMITS,
+    let source = if want.unsigned {
+        archive::Source::Disk
+    } else if want.maker.is_some() {
+        archive::Source::Signed(&archive::OPEN_LIMITS)
+    } else {
+        archive::Source::Signed(&archive::LIMITS)
     };
-    let archive = archive::open_release(id, release, data, limits, &mut step)?;
+    let archive = archive::open_release(id, release, data, source, &mut step)?;
     own(disk, BASE)?;
     let new = fresh(disk, NEW)?;
-    let known = now.ours.then_some(now.tree);
     let queued = write(disk, &new, &archive, &mut step)
         .and_then(|()| step(0))
-        .and_then(|()| take())
-        .and_then(|()| queue(disk, want, &new, known));
+        .and_then(|()| queue(disk, want, &new, &now));
     if let Err(e) = queued {
         let _ = remove_all(disk, &new);
         return Err(e);
@@ -558,14 +657,11 @@ fn put(
     if wish.loaded || !disk.lock(Hold::Alone) {
         return Ok(true);
     }
-    let settled = settle(disk, id);
-    let waits = is(disk, &ready(id), Kind::Folder);
-    match settled {
-        Err(Error::Linked) => Err(Error::Linked),
-        Err(_) if waits => Ok(true),
-        Err(e) => Err(e),
-        Ok(()) if is(disk, &here(id), Kind::Folder) => Ok(false),
-        Ok(()) => Err(Error::Disk),
+    settle(disk, id)?;
+    if is(disk, &here(id), Kind::Folder) {
+        Ok(false)
+    } else {
+        Err(Error::Disk)
     }
 }
 

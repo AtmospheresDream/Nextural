@@ -29,7 +29,10 @@ JOIN_X=$SERVER JOIN_W=$MANAGER
 
 host() { DISPLAY=$HOST_DISPLAY; "$@"; }
 guest() { DISPLAY=$JOIN_DISPLAY; "$@"; }
-at() { click $(awk "BEGIN {printf \"%d %d\", 128 + 1.6 * $1, 96 + 1.6 * $2}"); }
+at() {
+	local x=$((128 + 8*$1/5)) y=$((96 + 8*$2/5))
+	xdotool mousemove_relative 1 1 sleep 0.15 mousemove "$x" "$y" sleep 0.65 mousedown 1 sleep 0.6 mouseup 1 sleep 0.8
+}
 enter() { xdotool type --delay 80 "$1"; xdotool key Return sleep 0.4; }
 replace() { at $1 $2; for ((i = 0; i < $3; i++)); do xdotool key BackSpace sleep 0.05; done; enter "$4"; }
 until_log() {
@@ -40,16 +43,18 @@ until_log() {
 	done
 	[ $i -lt $((${3:-40} * 2)) ]
 	result $? "${1#"$SIDE/order_${PART}_"}: $2"
+	[ "$FAILED" = 0 ] || exit 1
 }
 heading() { import -window root - | convert - -crop 300x44+140+104 +repage -colorspace Gray -threshold 70% -trim -format '%w' info: 2>/dev/null; }
 network() {
 	local i wide
 	for i in $(seq 40); do
-		click 1050 826
+		at 576 456
 		sleep 1
 		wide=$(heading)
 		[ "${wide:-0}" -ge 261 ] && [ "$wide" -le 299 ] && break
 	done
+	[ "${wide:-0}" -ge 261 ] && [ "$wide" -le 299 ] || { echo "FAIL  no MODS page"; exit 1; }
 	at 304 346
 }
 new_mod() {
@@ -80,21 +85,27 @@ close_guest() {
 	JOIN_PID=
 }
 again() {
-	wait $JOIN_PID
+	local i
+	for ((i = 0; i < 80; i++)); do
+		kill -0 "$JOIN_PID" 2>/dev/null || break
+		sleep 0.5
+	done
+	if kill -0 "$JOIN_PID" 2>/dev/null; then
+		guest shot restart-timeout
+		echo "FAIL  guest did not exit for restart"
+		exit 1
+	fi
+	wait "$JOIN_PID"
 	CODE=$?
-	[ $CODE = 75 ]
-	result $? "$1: $CODE"
+	JOIN_PID=
+	[ "$CODE" = 75 ] || { echo "FAIL  $1: $CODE"; exit 1; }
+	result 0 "$1: $CODE"
 	[ -s "$GUEST/mods/join.txt" ]
 	result $? "the join code is kept for the next start"
 	open_guest
-	sleep 8
+	until_log "$GUEST/mods/duo_probe/log.txt" 'session false joined' 60
 	[ ! -e "$GUEST/mods/join.txt" ]
 	result $? "and gone after it"
-}
-once_more() {
-	guest network
-	guest shot once-more
-	at 240 154
 }
 asks() {
 	guest network
@@ -119,7 +130,8 @@ mods)
 lacks)
 	rm -rf "$OUT/sent"
 	mv "$GUEST/mods/quick_feet" "$OUT/sent"
-	printf 'format = 1\nenabled = duo_probe, high_jump, low_jump\n' > "$GUEST/mods/active.txt" ;;
+	printf 'format = 1\nenabled = duo_probe, high_jump, low_jump\n' > "$GUEST/mods/active.txt"
+	cp "$HOST/mods/loadorder.txt" "$GUEST/mods/loadorder.txt" ;;
 esac
 cp "$GUEST/mods/loadorder.txt" "$OUT/own.txt" 2>/dev/null
 : > "$OUT/guest.log"
@@ -142,6 +154,7 @@ for i in 1 2 3; do
 done
 [[ $CODE_TEXT =~ ^ZT-127\.0\.0\.1:$PORT-[0-9A-Z]{26}$ ]]
 result $? "the join code was copied"
+[ "$FAILED" = 0 ] || exit 1
 
 asks
 case $PART in
@@ -164,11 +177,8 @@ clash)
 	guest shot see-why
 	at 170 194
 	again "Use the host's order ends the game with the wish to start again"
-	guest shot menu
 	cmp -s "$OUT/own.txt" "$GUEST/mods/loadorder.mine.txt"
 	result $? "the guest's own order is kept"
-	once_more
-	until_log "$GUEST/mods/duo_probe/log.txt" 'session false joined'
 	guest shot joined
 	at 140 296
 	sleep 1
@@ -188,32 +198,23 @@ lacks)
 	cp -r "$OUT/sent" "$GUEST/mods/quick_feet"
 	at 85 360
 	sleep 1
-	at 304 344
-	sleep 1
-	guest shot put-there
-	at 255 438
-	again "Start again ends the game with the wish to start again"
-	guest shot menu
-	once_more
-	sleep 5
-	guest shot switched-off
-	at 85 360
-	sleep 1
 	guest shot mods
-	at 300 184
+	at 300 124
 	sleep 1
-	at 105 259
-	sleep 1
+	for i in 1 2 3; do
+		at 105 259
+		sleep 1
+		grep -q quick_feet "$GUEST/mods/active.txt" && break
+	done
 	guest shot switched-on
+	grep -q quick_feet "$GUEST/mods/active.txt" || { echo "FAIL  Quick Feet is still off"; exit 1; }
 	at 85 438
 	sleep 1
 	at 304 344
 	sleep 1
 	guest shot restart
 	at 255 438
-	again "Start again after switching the mod on"
-	once_more
-	until_log "$GUEST/mods/duo_probe/log.txt" 'session false joined'
+	again "Start & join restarts the game after enabling the mod"
 	guest shot joined ;;
 version)
 	until_log "$HOST/mods/loader.log" "could not join: .*version|version .*could not join"

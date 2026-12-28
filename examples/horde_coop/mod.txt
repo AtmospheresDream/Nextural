@@ -1,8 +1,8 @@
 format = 1
 id = horde_coop
 title = Horde Co-op
-version = 2.0.1
-saves_from = 1.0.0, 1.1.0, 2.0.0
+version = 2.0.2
+saves_from = 1.0.0, 1.1.0, 2.0.0, 2.0.1
 author = Atmosphere Studios
 description = Fight ten waves alone or with friends. Hold USE to start. Stay near a fallen friend to help them up.
 scope = global

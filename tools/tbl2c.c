@@ -572,8 +572,11 @@ int tbl_prov_load(const char *buf, size_t len, tprov *p, char *err, size_t errle
         c = l + 1;
         while (c < end) {
             const char *s = c, *e2;
-            while (c < end && *c != '|')
+            while (c < end && *c != '|') {
+                if (*c == '\\' && c + 1 < end)
+                    c++;
                 c++;
+            }
             if (c == end)
                 break;
             e2 = c;

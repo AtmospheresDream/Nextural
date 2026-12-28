@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <wchar.h>
 #else
+#include "../vfs/vfs_int.h"
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -132,11 +133,24 @@ nx_mod_output *nx_mod_output_open(const char *dir)
     }
     free(o->tmp); free(o->dir); free(o); return NULL;
 }
+static int publish(const wchar_t *tmp, const wchar_t *dst)
+{
+    BY_HANDLE_FILE_INFORMATION info;
+    HANDLE h = CreateFileW(dst, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return GetLastError() == ERROR_FILE_NOT_FOUND && MoveFileExW(tmp, dst, MOVEFILE_WRITE_THROUGH);
+    int ok = GetFileType(h) == FILE_TYPE_DISK && GetFileInformationByHandle(h, &info) &&
+             !(info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) &&
+             info.nNumberOfLinks == 1;
+    CloseHandle(h);
+    return ok && MoveFileExW(tmp, dst, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+}
 nx_mod_error nx_mod_output_close(nx_mod_output *o, const char *name, int success)
 {
     wchar_t *dst = join(o->dir, name);
     if (fclose(o->file)) success = 0;
-    if (!dst || !success || !nx_vfs_unlinked(o->dir, dst) || !MoveFileExW(o->tmp, dst, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    if (!dst || !success || !nx_vfs_unlinked(o->dir, dst) || !publish(o->tmp, dst)) {
         DeleteFileW(o->tmp); success = 0;
     }
     free(dst); free(o->tmp); free(o->dir); free(o);
@@ -165,20 +179,10 @@ nx_mod_error nx_mod_list_folders(const char *dir, nx_mod_folder_fn fn, void *ctx
 int nx_mod_directory(const char *base, const char *rel)
 {
     int fd = open_dir(base);
-    char path[241], *s;
+    int ok;
     if (fd < 0) return 0;
-    if (strlen(rel) > 240) { close(fd); return 0; }
-    strcpy(path, rel); s = path;
-    while (*s) {
-        char *slash = strchr(s, '/'); int next;
-        if (slash) *slash = 0;
-        next = openat(fd, s, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-        close(fd); if (next < 0) return 0;
-        fd = next;
-        if (!slash) break;
-        s = slash + 1;
-    }
-    close(fd); return 1;
+    ok = !*rel || nx_vfs__directory(fd, rel);
+    close(fd); return ok;
 }
 nx_vfs_err nx_mod_small_read(const char *base, const nx_vfs_root *root,
     const char *rel, unsigned char **data, size_t *len)
@@ -214,7 +218,12 @@ nx_mod_output *nx_mod_output_open(const char *dir)
 }
 nx_mod_error nx_mod_output_close(nx_mod_output *o, const char *name, int success)
 {
+    struct stat st;
     if (fclose(o->file)) success = 0;
+    if (success) {
+        if (fstatat(o->dir, name, &st, AT_SYMLINK_NOFOLLOW)) success = errno == ENOENT;
+        else success = S_ISREG(st.st_mode) && st.st_nlink == 1;
+    }
     if (!success || renameat(o->dir, o->tmp, o->dir, name)) {
         unlinkat(o->dir, o->tmp, 0); success = 0;
     }

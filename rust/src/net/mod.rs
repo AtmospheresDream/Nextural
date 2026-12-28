@@ -555,11 +555,17 @@ fn welcome(h: &Header, b: &[u8]) -> Option<Welcome> {
     })
 }
 
-fn mod_rows(b: &[u8]) -> Option<()> {
+fn mod_rows(b: &[u8], order_len: u16) -> Option<()> {
     let mut r = Reader::new(b);
     let mut left = r.u16()?;
+    if order_len != 0 && order_len != left {
+        return None;
+    }
     let mut last = b"".as_slice();
     while !r.done() {
+        if left == 0 && order_len != 0 {
+            return (permutation(r.take(usize::from(order_len))?) && r.done()).then_some(());
+        }
         left = left.checked_sub(1)?;
         let id = r.sized()?;
         r.take(10)?;
@@ -575,7 +581,7 @@ fn mod_rows(b: &[u8]) -> Option<()> {
         }
         last = id;
     }
-    Some(())
+    (order_len == 0).then_some(())
 }
 
 fn permutation(b: &[u8]) -> bool {
@@ -594,7 +600,7 @@ fn reject(h: &Header, b: &[u8]) -> Option<Reject> {
     let (&code, detail) = rest.split_first()?;
     let known = match code {
         _ if detail.len() > DETAIL_MAX => false,
-        3 => detail.is_empty() || mod_rows(detail).is_some(),
+        3 => (detail.is_empty() && h.ack == 0) || mod_rows(detail, h.ack).is_some(),
         5 => matches!(detail.len(), 0 | 8),
         9 => permutation(detail),
         _ => (1..9).contains(&code) && detail.is_empty(),

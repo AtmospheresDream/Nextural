@@ -40,7 +40,7 @@ enum {
 typedef enum { NOTHING, PREPARE, PROVEN, ENTER } wish;
 
 typedef struct plan {
-    int role, signed_only, direct, renewed, moved;
+    int role, signed_only, direct, retried, renewed, moved;
     char code[NX_CODE_LEN + 1];
     uint8_t key[16];
     nx_place place;
@@ -55,6 +55,7 @@ static struct {
     wish wish;
     uint8_t key[16], nonce[16], pub[NX_PUBLIC_LEN], proof[NX_PROOF_LEN];
     int has_proof;
+    uint64_t sign_at;
     nx_place place;
     uint32_t reached;
     uint16_t port;
@@ -208,7 +209,7 @@ static int sign(int role, const uint8_t nonce[16])
     nx_proof_bind(p.key, role, nonce, s.pub, body + NX_TOKEN_LEN);
     drop();
     status = call(NX_CALL_SIGN, body, sizeof body, answer, &len, SIGN_LIMIT);
-    if (status == 429 && role == NX_ROLE_GUEST) {
+    if (status == 429 && role == NX_ROLE_GUEST && !p.direct) {
         show(NX_ONLINE_ADDRESS, NX_WHY_BUSY);
         status = rest(RATE_LIMIT) ? call(NX_CALL_SIGN, body, sizeof body, answer, &len, SIGN_LIMIT) : GONE;
     }
@@ -255,7 +256,7 @@ typedef struct room {
     uint32_t after;
     unsigned changes, fails, lost;
     int opened, stale, waiting;
-    uint64_t open_at, wait_at, sign_at;
+    uint64_t open_at, wait_at;
     nx_online_why why;
 } room;
 
@@ -405,6 +406,7 @@ static void host(void)
             start_anew(&r, now);
         }
         take();
+        int sign_due = slept || now >= s.sign_at;
         if (!s.quit) {
             s.reached = mine.ip;
             for (int i = 0; i < s.guests.count; ++i)
@@ -418,9 +420,11 @@ static void host(void)
             break;
         wait_room(&r, now);
         show(r.opened ? NX_ONLINE_WAITING : NX_ONLINE_SERVICE, r.why);
-        if (nx_link_linked() && (slept || now >= r.sign_at)) {
+        if (sign_due && nx_link_linked()) {
             int signed_now = sign(NX_ROLE_HOST, zeros) == 200;
-            r.sign_at = now + (signed_now ? SIGN_FRESH : SIGN_AGAIN);
+            take();
+            s.sign_at = now + (signed_now ? SIGN_FRESH : SIGN_AGAIN);
+            drop();
             if (signed_now && !ask_main(PROVEN))
                 break;
         }
@@ -505,7 +509,17 @@ static void guest(void)
         if (!ask_main(PREPARE))
             return;
         if (p.direct) {
-            if (sign(NX_ROLE_GUEST, nonce) != GONE)
+            status = sign(NX_ROLE_GUEST, nonce);
+            if (status == 429) {
+                if (p.retried) {
+                    fail(NX_WHY_BUSY);
+                    return;
+                }
+                take();
+                s.sign_at = nx_net_now_ms() + RATE_LIMIT;
+                drop();
+            }
+            if (status != GONE)
                 enter(p.place);
             return;
         }
@@ -696,6 +710,7 @@ static void begin_plan(void)
     m.now = p = m.next;
     take();
     s.quit = s.over = s.renew = s.has_proof = 0;
+    s.sign_at = 0;
     s.wish = NOTHING;
     memset(s.met, 0, sizeof s.met);
     memset(&s.guests, 0, sizeof s.guests);
@@ -739,6 +754,20 @@ int nx_online_ended(const char *reason)
 {
     int silent = !strcmp(reason, "timeout"), was_in = m.joined_at != 0;
     uint64_t now;
+    if (m.now.direct && !strcmp(reason, "signed") && nx_link_linked()) {
+        take();
+        if (s.sign_at) {
+            m.again_at = s.sign_at;
+            m.now.retried = 1;
+            m.entered = 0;
+            s.quit = 1;
+            s.view.step = NX_ONLINE_ADDRESS;
+            s.view.why = NX_WHY_BUSY;
+            drop();
+            return 1;
+        }
+        drop();
+    }
     if (m.now.role != NX_ROLE_GUEST || !silent || m.now.direct) {
         stop();
         return 0;
@@ -797,6 +826,13 @@ void nx_online_poll(uint64_t now)
     s.over = 0;
     if (s.reached)
         nx_session_reached(s.reached);
+    if (!s.quit && state != NX_NET_JOINED && !nx_link_linked()) {
+        s.sign_at = 0;
+        if (s.has_proof) {
+            s.has_proof = 0;
+            nx_net_proof_set(net, NULL);
+        }
+    }
     for (int i = 0; i < s.guests.count; ++i)
         s.met[i] |= (uint8_t)nx_net_met(net, s.guests.nonces[i]);
     drop();
@@ -888,6 +924,9 @@ const char *nx_online_way_out(void)
 {
     nx_online_view v;
     nx_online_look(&v);
+    if (v.why == NX_WHY_BUSY && !v.host && !*v.code)
+        return v.step == NX_ONLINE_FAILED ? "Wait a little and choose Try again."
+                                          : "Your game tries again by itself.";
     if (v.step == NX_ONLINE_FAILED || v.host)
         switch (v.why) {
         case NX_WHY_NO_ADDRESS:

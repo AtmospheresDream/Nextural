@@ -366,6 +366,13 @@ static void collect(void *opaque, const char *s)
     size_t n = strlen(all);
     snprintf(all + n, 4096 - n, "%s\n", s);
 }
+static void surface_pictures(void)
+{
+    const unsigned char surf[] = "<vecsurf skin='unused'><mesh skin='Wall'/><mesh skin='wall'/></vecsurf>";
+    char names[4096] = "";
+    nx_mod_skins(surf, sizeof surf - 1, collect, names);
+    assert(!strcmp(names, "wall\n"));
+}
 static void misplaced(void)
 {
     static const char *const lines[] = {
@@ -409,6 +416,26 @@ static void misplaced(void)
     assert(strstr(all, "mods/mod.txt: this mod needs a folder named moon_jump, move mod.txt and all that came with it there; skipped\n"));
     assert(!strstr(all, "mods/assets") && !strstr(all, "mods/scripts") && !strstr(all, "mods/music"));
     nx_mod_set_free(&set);
+    assert(!nftw(dir, remove_one, 16, FTW_DEPTH | FTW_PHYS));
+}
+
+static void linked_settings(void)
+{
+    char dir[] = "build/mods/links-XXXXXX", path[1024], other[1024];
+    struct stat st;
+    nx_mod_order order = {0};
+    nx_mod_active active = {0};
+    assert(mkdtemp(dir));
+    path_for(path, dir, "loadorder.txt");
+    assert(!symlink("my-order.txt", path));
+    assert(nx_mod_order_write(dir, &order) == NX_MOD_IO);
+    assert(!lstat(path, &st) && S_ISLNK(st.st_mode));
+    path_for(path, dir, "active.txt");
+    path_for(other, dir, "my-mods.txt");
+    write_file(dir, "my-mods.txt", "format=1\nenabled=alpha\n");
+    assert(!link(other, path));
+    assert(nx_mod_active_write(dir, &active) == NX_MOD_IO);
+    assert(!lstat(path, &st) && st.st_nlink == 2);
     assert(!nftw(dir, remove_one, 16, FTW_DEPTH | FTW_PHYS));
 }
 
@@ -556,6 +583,16 @@ static void base_override(void)
     assert(record(&set, "solo")->asset_conflicts == 1 && record(&set, "solo")->replaces_base_map);
     assert(nx_mod_conflicts_write(&set, idx, -1, dir, NULL, NULL) == NX_MOD_OK);
     assert(!record(&set, "solo")->asset_conflicts && !record(&set, "solo")->replaces_base_map);
+    char path[1024];
+    path_for(path, dir, "missing");
+    assert(nx_mod_conflicts_write(&set, idx, -1, path, base_game, NULL) == NX_MOD_IO);
+    assert(record(&set, "solo")->replaces_base_map);
+    assert(nx_mod_conflicts_write(&set, idx, -1, dir, NULL, NULL) == NX_MOD_OK);
+    path_for(path, dir, "conflicts.log");
+    assert(!unlink(path));
+    folder(dir, "conflicts.log");
+    assert(nx_mod_conflicts_write(&set, idx, -1, dir, base_game, NULL) == NX_MOD_IO);
+    assert(record(&set, "solo")->replaces_base_map);
     nx_vfs_index_free(idx); nx_mod_set_free(&set);
     assert(!nftw(dir, remove_one, 16, FTW_DEPTH | FTW_PHYS));
 }
@@ -582,6 +619,34 @@ static void vfs_log(void *opaque, int slot, const char *path, nx_vfs_err err)
     (void)slot; (void)path;
     l->count += err == NX_VFS_E_COUNT;
     l->missing += err == NX_VFS_E_NOTFOUND;
+}
+static void map_folder_case(void)
+{
+    char dir[] = "build/mods/case-XXXXXX", p[1024];
+    nx_mod_set set;
+    nx_vfs_index *idx;
+    assert(mkdtemp(dir));
+    make_mod(dir, "alpha", "[map first]\ndir=Maps/Start\n");
+    folder(dir, "alpha/maps"); folder(dir, "alpha/maps/start");
+    write_file(dir, "alpha/maps/start/map.surf", "<surf/>");
+    make_mod(dir, "beta", "[map a]\n");
+    folder(dir, "beta/Maps"); folder(dir, "beta/Maps/Map_A");
+    write_file(dir, "beta/Maps/Map_A/map.surf", "<surf/>");
+    make_mod(dir, "linked", "[map a]\n");
+    path_for(p, dir, "linked/Maps"); assert(!symlink("../beta/Maps", p));
+    make_mod(dir, "leaf", "[map a]\n");
+    folder(dir, "leaf/maps");
+    path_for(p, dir, "leaf/maps/Map_A"); assert(!symlink("../../beta/Maps/Map_A", p));
+    write_file(dir, "active.txt", "format=1\nenabled=alpha,beta,linked,leaf\n");
+    assert(nx_mod_discover(&set, dir, 7, NULL, NULL) == NX_MOD_OK);
+    assert(record(&set, "alpha")->enabled && record(&set, "beta")->enabled);
+    assert(!record(&set, "linked")->enabled && !record(&set, "leaf")->enabled);
+    assert(nx_mod_build_index(&set, &idx, NULL, NULL) == NX_MOD_OK);
+    assert(nx_vfs_index_count(idx) == 2);
+    assert(!strcmp(nx_vfs_index_at(idx, 0)->vpath, "custom/map_alpha__first/map.surf"));
+    assert(!strcmp(nx_vfs_index_at(idx, 1)->vpath, "custom/map_beta__a/map.surf"));
+    nx_vfs_index_free(idx); nx_mod_set_free(&set);
+    assert(!nftw(dir, remove_one, 16, FTW_DEPTH | FTW_PHYS));
 }
 static void index_failures(void)
 {
@@ -692,8 +757,8 @@ int main(void)
 {
     manifest_cases(); config_cases(); sun_rounding();
 #ifndef _WIN32
-    invalid_conflict_arguments(); misplaced();
-    fixture(); base_override(); folder_limit(); index_failures(); memory_bounds();
+    invalid_conflict_arguments(); misplaced(); linked_settings(); surface_pictures();
+    fixture(); base_override(); folder_limit(); map_folder_case(); index_failures(); memory_bounds();
 #endif
     puts("mods tests passed");
     return 0;

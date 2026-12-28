@@ -65,7 +65,7 @@ Limits for the loader and SDK. `SECURITY.md` repeats the most important ones. Wh
 | Luau | Time inside all scripts together, less the time outside them. The script with the largest share is stopped. Time that other players cause has an account of its own with the same limit, and counts as time outside here | 5 s | sandbox |
 | Luau | Time in which all scripts together make the picture stand still for 100 ms or longer, less a twentieth of the time outside them. The script with the largest share is stopped | 5 s | sandbox |
 | Luau | Comparisons of names and numbers while one file is compiled, and again while it is loaded | 8,388,608 | compiler |
-| Luau | Strikes before the script is stopped. A `spawn`, `damage`, `death`, `pickup`, `zone_enter` or `secret_found` handler that other players or other mods set off, and that was only cut short because the budget was shared, is no strike | 3 in 10 s | sandbox |
+| Luau | Strikes before the script is stopped. A `spawn`, `damage`, `death`, `pickup`, `pickup_taken`, `zone_enter` or `secret_found` handler that other players or other mods set off, and that was only cut short because the budget was shared, is no strike | 3 in 10 s | sandbox |
 | Luau | Handler errors before the script is stopped, without those that other players or other mods can cause | 50 in 10 s | event dispatch |
 | Luau | API calls per mod per tick | 2,000 | API layer |
 | Luau | Spawns per mod per tick, `player.give` included | 16 | API layer |
@@ -82,7 +82,7 @@ Limits for the loader and SDK. `SECURITY.md` repeats the most important ones. Wh
 | Luau | `string.rep` result | 1 MiB | string wrappers |
 | Luau | `string.split` separator / string read as a number | 256 B / 1,023 B | string wrappers |
 | Luau | Source file / source loaded per mod | 256 KiB / 2 MiB | `require` |
-| Luau | `world.find` results | 256 | API layer |
+| Luau | `world.find` name and entity list | 64 bytes including any final `*`, 65,536 slots | API layer and engine |
 | UI | Draw calls per mod per frame | 512 | API layer |
 | UI | Text length | 256 B | API layer |
 | UI | Messages | 128 B, 4/s per mod | API layer |

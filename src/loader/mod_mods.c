@@ -8,6 +8,63 @@
 #endif
 
 nx_runtime nx;
+static nx_mod_set preview;
+static unsigned seen;
+static int scanned, changed;
+static char game[sizeof nx.directory];
+nx_mod_error nx_mod_preview_ready(nx_mod_set *, const char *, const char *, int32_t, const uint8_t *);
+
+nx_mod_set *nx_menu_set(void) { return scanned ? &preview : &nx.set; }
+void nx_menu_changed(void) { changed = 1; }
+int nx_menu_pending(void) { return changed || seen != nx_job_changes(); }
+
+int nx_menu_scan(void)
+{
+    nx_mod_set next = {0};
+    int32_t build = (int32_t)nx.ctx->build;
+    const nx_get_mod *staged;
+    if (nx_job_look().busy)
+        return 0;
+    seen = nx_job_changes();
+    changed = 0;
+    int waiting = nx_job_staged(&staged);
+    if (waiting < 0 || nx_mod_discover(&next, nx.directory, build, NULL, NULL))
+        goto failed;
+    for (int i = 0; i < waiting; ++i)
+        if (nx_mod_preview_ready(&next, game, staged[i].id, build, staged[i].manifest))
+            goto failed;
+    if (waiting && nx_mod_resolve(&next, NULL, NULL))
+        goto failed;
+    for (size_t i = 0; i < next.count; ++i) {
+        nx_mod_record *m = &next.mods[i];
+        int at = 0, fresh = 1;
+        while (at < waiting && strcmp(staged[at].id, m->folder))
+            ++at;
+        for (size_t j = 0; at == waiting && j < nx.set.count; ++j) {
+            const nx_mod_record *live = &nx.set.mods[j];
+            if (strcmp(m->folder, live->folder) || memcmp(m->manifest_hash, live->manifest_hash, sizeof m->manifest_hash))
+                continue;
+            m->slot = live->slot;
+            m->asset_conflicts = live->asset_conflicts;
+            m->replaces_base_map = live->replaces_base_map;
+            if (live->issue.code == NX_MOD_RUNTIME && m->requested)
+                m->issue = live->issue;
+            fresh = 0;
+            break;
+        }
+        if (fresh && !m->issue.code && nx_menu_listed(m->folder))
+            nx.restart = 1;
+    }
+    nx_mod_set_free(&preview);
+    preview = next;
+    scanned = 1;
+    return 1;
+failed:
+    nx_mod_set_free(&next);
+    nx_notice("Could not check the mods for the next start. Check the folders and try again.");
+    return 0;
+}
+
 static char unread[64][200];
 static size_t unread_count;
 
@@ -118,7 +175,8 @@ void nx_stop_mod(nx_mod_record *m, const char *reason)
 
 static int discover(nx_ctx *ctx)
 {
-    char game[sizeof nx.directory];
+    changed = scanned = 0;
+    seen = nx_job_changes();
     size_t n;
     nx.ctx = ctx;
     nx.active_slot = -1;
@@ -137,6 +195,8 @@ static int discover(nx_ctx *ctx)
     while (n && nx.directory[n - 1] != '/' && nx.directory[n - 1] != '\\')
         --n;
     snprintf(game, sizeof game, "%.*s", (int)n, nx.directory);
+    if (!n)
+        strcpy(game, "./");
     nx_job_begin(game, !ctx->safe_mode && !ctx->unsupported);
     if (nx_mod_discover_trace(&nx.set, nx.directory, (int32_t)ctx->build, discovery_log, NULL,
                               &nx.trace_vfs))
@@ -160,6 +220,8 @@ static void shutdown(nx_ctx *ctx)
 {
     (void)ctx;
     nx_job_end();
+    nx_mod_set_free(&preview);
+    scanned = 0;
     nx_write_lock();
     nx_mod_set_free(&nx.set);
     nx_write_unlock();
