@@ -34,9 +34,10 @@ The seven other plans beside **Empty** are small maps that are ready to play. Th
 2. In **Top**, near the lower edge, drag a box about 10 squares wide and 8 high. Press Enter to keep it. A lamp comes with it.
 3. Take **Thing** (Shift+E), and click **Player start** in the list on the right. Then click in the room, near its lower wall. The player looks up from there, to the other end of the room.
 4. Take **Room** again. Drag a larger box above the first one, about 20 squares wide and 16 high. Leave two squares between them. Quarry puts a door into that gap. Press Enter.
-5. Make it brighter, because the lamps are weak at first. Take **Select** (Shift+S) and click the lamp in the middle of the small room. On the right, click the number beside **Reaches**, press Ctrl+A, type `2000` and press Enter. Do the same with the lamp in the large room.
 
 ![The second room before Enter, with the door to the first one](pictures/map-rooms.png)
+
+The lamps are weak at first, and the game would be very dark. Take **Select** (Shift+S) and click the lamp in the middle of the small room. On the right, click the number beside **Reaches**, press Ctrl+A, type `2000` and press Enter. Do the same with the lamp in the large room.
 
 If something goes wrong, Ctrl+Z takes it back, as many steps as you like. To change a room later, take **Select**, click the room and drag its white squares.
 
