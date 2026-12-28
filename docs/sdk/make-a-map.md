@@ -1,143 +1,98 @@
 # Make a map
 
-This page starts with nothing and ends with a map of your own in the game. It has two rooms, a door, a shotgun and three enemies, and the exit opens when all three are dead. You need no map editor and no programming, only a text editor and a terminal. If you would rather draw the map with the mouse, take [Quarry](editor.md).
+This page starts with nothing and ends with a map of your own in the game. It has two rooms, a door, a shotgun and three enemies, and the exit opens when all three are dead. You draw it in Quarry, the map editor. You write no code and no text files.
 
-[Install Nextural](../../README.md#install) first. Open a terminal in the unpacked download, the folder that holds `bin`, and tell it once where the game is:
+If you would rather write the map as a text file and build it in a terminal, take [Without the editor](without-the-editor.md).
 
-```sh
-GAME="/path/to/Zortch"
-```
+## 1. Get Quarry
 
-On Windows use PowerShell, write `$GAME = "C:\path\to\Zortch"`, and leave out `mkdir -p`: `mkdir` alone does the same. All other commands on this page are the same there. Windows Vista has no PowerShell of its own. There, use the command prompt: write `set GAME=C:\path\to\Zortch`, then `%GAME%` in place of `$GAME`, and start the programs with a backslash, `bin\nxmap` and `bin\nextural-check`. Save the texts with WordPad as plain text, or with Notepad.
+You need your own copy of Zortch. You do not have to install Nextural to make a map, because Quarry brings what it needs.
 
-## 1. A folder for the mod
+1. Download Quarry 0.1.2 for [Windows](https://github.com/AtmospheresDream/Nextural/releases/download/quarry-0.1.2/quarry-0.1.2-windows.zip) or for [Linux](https://github.com/AtmospheresDream/Nextural/releases/download/quarry-0.1.2/quarry-0.1.2-linux.tar.gz).
+2. Unpack all of it into a folder of its own. Do not take the folder of the game, and on Linux not `/tmp`.
+3. Start `quarry.exe` on Windows or `quarry` on Linux. Windows may warn about it, because the program is not signed. Choose **More info**, then **Run anyway**.
 
-A map belongs to a campaign, and a campaign belongs to a mod. Make the folder of the mod right where the game looks for it, with a folder for the map inside:
+Quarry looks for Zortch by itself. If it says that Zortch was not found, choose **Tools, Folder of Zortch** and take the folder with `Zortch.exe` in it. In Steam you find it with a right click on Zortch, **Manage, Browse local files**. On Linux the game also needs a few 32-bit libraries. The [README](../../README.md#play-on-linux-without-wine) names them.
 
-```sh
-mkdir -p "$GAME/mods/my_map/maps/map_yard"
-```
+## 2. A new mod
 
-Save this as `mod.txt` in the folder `my_map`. The folder and the `id` must have the same name.
+A map belongs to a mod, the folder that the game loads.
 
-```ini
-format = 1
-id = my_map
-title = My Map
-version = 1.0.0
+1. Choose **File, New mod** (Ctrl+N).
+2. Type a name, such as `My Map`.
+3. Click **Empty**, then **Create**.
 
-[campaign main]
-title = My Map
-episode = one
+The view **Top** shows your map from above. It is black, because everything is solid rock until you cut a room out of it. **Front** and **Side** show the map from the front and from the side, and **3D** shows what the player will see. A small square of the grid is 64 units wide, as wide as the player.
 
-[episode one]
-title = My Map
-maps = yard ending
+The seven other plans beside **Empty** are small maps that are ready to play. They are good to take apart later.
 
-[map yard]
-title = The Yard
-```
+## 3. Draw two rooms
 
-`maps` lists the maps in the order of play. This campaign has one, `yard`. Its folder is called `map_yard`. Every list closes with the word `ending`.
+1. Take **Room** (Shift+R). It is in your hand already when the map is empty.
+2. In **Top**, near the lower edge, drag a box about 10 squares wide and 8 high. Press Enter to keep it. A lamp comes with it.
+3. Take **Thing** (Shift+E), and click **Player start** in the list on the right. Then click in the room, near its lower wall. The player looks up from there, to the other end of the room.
+4. Take **Room** again. Drag a larger box above the first one, about 20 squares wide and 16 high. Leave two squares between them. Quarry puts a door into that gap. Press Enter.
 
-## 2. Draw the rooms
+![The second room before Enter, with the door to the first one](pictures/map-rooms.png)
 
-A map is written as a plan: a text file that says where the rooms are and what stands in them. Save this as `plan.txt` in the folder `map_yard`. It is written in JSON: watch the brackets, and put a comma between two things but none after the last one.
+If something goes wrong, Ctrl+Z takes it back, as many steps as you like. To change a room later, take **Select** (Shift+S), click it and drag its white squares.
 
-```json
-{
-  "start": {"at": [0, 0, 640], "angle": 0},
-  "exit": {"at": [0, 0, -1664], "angle": 180, "label": "leave"},
-  "rooms": [
-    {"name": "landing", "min": [-256, 0, 0], "max": [256, 448, 768]},
-    {"name": "yard", "min": [-832, 0, -1728], "max": [832, 768, -64]}
-  ],
-  "doors": [
-    {"from": "landing", "to": "yard"}
-  ],
-  "lights": [
-    {"at": [0, 384, 384], "lamp": "lightplate1"},
-    {"at": [-416, 704, -896], "radius": 2000, "lamp": "lightplate1"},
-    {"at": [416, 704, -896], "radius": 2000, "lamp": "lightplate1"}
-  ]
-}
-```
+## 4. Put in the exit and play
 
-A place is always three numbers, `[x, y, z]`. `y` is the height, and the floor of these rooms is at 0. A room is a box between two corners, `min` and `max`. The player is 64 wide and 160 high, so the first room is 8 players wide. `angle` 0 looks towards smaller `z`, 180 towards larger `z`. The two rooms are 64 apart: that is the wall between them, and `doors` cuts an opening with a door through it.
+1. Take **Thing**, type `exit` into the field with the magnifying glass and press Enter.
+2. In **Top**, click close to the upper wall of the large room. The button hangs on that wall.
+3. Open the list beside **Play** and choose **Play from the start of the map**.
 
-## 3. Build and check
+The first time takes a little longer, because Quarry makes a copy of the game for tests, about 300 MB. Your saved games and the game in Steam stay as they are.
 
-```sh
-bin/nxmap build "$GAME/mods/my_map/maps/map_yard/plan.txt" "$GAME/mods/my_map/maps/map_yard"
-bin/nxmap check "$GAME/mods/my_map/maps/map_yard" "$GAME"
-bin/nextural-check "$GAME/mods/my_map"
-```
+The game's own keys work. Walk to the door, which opens by itself, and cross the large room to the red button. Stand right in front of it until a word appears, and press the use key, normally E. The map ends. Press Esc, which frees the mouse, and close the window of the game to go on drawing.
 
-`build` writes the map beside its plan. `nxmap check` walks through it and says what is wrong with it, for example an exit that nobody can reach. It prints `[]` when it finds nothing. `nextural-check` looks at the mod as a whole and ends with `PASS`. Before that it prints the names of the wall pictures that have to come from the game, because it does not look into the game. `nxmap check` has done that. A mistake in the plan is named with its place, and then nothing is written.
-
-## 4. Play it
-
-1. Start the game and choose **MODS**. Click **My Map**, then **Enable**.
-2. Close the game and start it again. Mods are loaded only when the game starts.
-3. Choose **MODS → Campaigns → My Map**, then **New**. A click on **Skill** changes the difficulty.
-
-You stand in the small room. Walk up to the door, which opens by itself, and cross the yard to the button on the far wall. Stand right in front of it until the word `LEAVE` appears, and press the use key, normally E. The map ends. If **My Map** is not in the list, look at **Not loaded** on the same page.
-
-The mod stays enabled from now on. To change the map, close the game, build again and start it: the game looks at the files of a mod only when it starts.
+**F9** plays too, but starts where the 3D view stands. That saves you the way when you try something at the end of a map. To move the 3D view, hold the right mouse button in it, look with the mouse and fly with W A S D.
 
 ## 5. Enemies, and an exit that opens when they are dead
 
-Two changes in `plan.txt`. Give the exit a `tag`:
+1. Take **Thing**, type `shotgun`, press Enter and click in front of the player. Do the same with `shells` and `soda`, beside it.
+2. Type `brute` and press Enter. Click three times in the upper half of the large room. Hold the button each time and pull down a little, so that they look towards the door.
+3. Take **Select** (Shift+S) and drag a frame around the three brutes. Now all three are chosen.
+4. Take **Connect** (Shift+C) and click the exit.
 
-```json
-  "exit": {"at": [0, 0, -1664], "angle": 180, "label": "leave", "tag": 7},
-```
+![Three brutes unlock the exit when all of them are dead](pictures/map-exit.png)
 
-An exit with a `tag` is locked until something sends that number. Then put things into the rooms. Add this after the `]` that closes `lights`, with a comma between the two:
+Violet lines now lead from the brutes to the exit and say "unlocks". From now on the button does nothing until the last of the three is dead. While you play, the game says how many are left, and then `Sector secure!`.
 
-```json
-  "actors": [
-    {"kind": "gun_shotgun", "at": [0, 0, 384]},
-    {"kind": "ammo_shell", "at": [128, 0, 256]},
-    {"kind": "food_soda", "at": [-128, 0, 256]},
-    {"kind": "beast_brute", "at": [-512, 0, -1408], "angle": 180, "sends": 6},
-    {"kind": "beast_brute", "at": [512, 0, -1408], "angle": 180, "sends": 6},
-    {"kind": "beast_brute", "at": [0, 0, -1408], "angle": 180, "sends": 6},
-    {"kind": "toastcounter", "at": [0, 0, -960], "tag": 6, "sends": 7}
-  ]
-```
+Press F7 to see what is wrong with the map. If it says "Nothing is wrong with this map", save with Ctrl+S and play it once more from the start.
 
-This is the chain: every brute sends 6 when it dies. The `toastcounter` listens to 6 and counts. When no enemy that sends 6 is left, it shows `Sector secure!` and sends 7, and 7 unlocks the exit. Any other whole numbers from 1 to 1,000,000 do as well, as long as they match.
+If the rooms are too dark, click a lamp in **Top** and type a larger number at **Reaches**, for example 2000.
 
-Close the game, build and check again with the three commands of step 3, start the game and choose **New** once more. The button does nothing until the third brute is dead.
+## 6. Give it to a friend
+
+**File, Make ZIP** builds the map, checks the mod and writes one file, `my_map.zip`. Your friend needs Zortch and [Nextural](../../README.md#install) and does this:
+
+1. Unpack the file into the folder `mods` in the game's folder. There is then a file `mods/my_map/mod.txt`.
+2. Start the game, choose **MODS → My Map → Enable**, and start the game again.
+3. Choose **MODS → Campaigns → My Map**, then **New**.
+
+You do the same if you want the map in your own game and not only in the copy for tests. From Nextural 1.1.0-beta.6 on, the game can also install the ZIP by itself: put it into `mods/from_disk` as it is and choose **MODS → From disk**. The game says what the mod can do and asks first.
 
 ## Other goals
 
-| The exit opens when | What to write |
+| The exit opens when | What to do |
 | --- | --- |
-| A switch is pressed | `{"kind": "switch_1", "at": [-768, 0, -896], "angle": -90, "sends": 7}` in `actors`. It goes on the wall behind it. |
-| The player gets to a place | `"triggers": [{"kind": "trig", "min": [-832, 0, -1728], "max": [-512, 256, -1408], "sends": 7}]` |
-| Your script says so | `world.trigger("7")` in the script of the mod. See [scripting](scripting.md). `nxmap check` does not read scripts, so it says that nothing sends the tag. `check_mod`, the editor and the check before publishing do read them. |
-| All enemies are dead and the player is locked in with them | The plan [lockin.json](../design/examples.md#a-locked-arena) |
+| A switch is pressed | Take **Thing**, type `lever` or `push button`, press Enter and click close to a wall. Then take **Connect**, click the switch and then the exit |
+| The player gets to a place | Take **Thing**, type `trigger box`, press Enter and drag a box over the place. Then take **Connect**, click the box and then the exit |
+| All enemies are dead and the player is locked in with them | Begin a new map with the plan **Locked in** |
+| Something that only a script can count | The script sends the number of the exit. [Without the editor](without-the-editor.md#other-goals) shows the line |
 
 ## The files of a map
 
-`nxmap build` writes all of them. A map from elsewhere needs the same ones in its folder:
+Quarry keeps your mod in the folder `nextural-mods` in your home folder. The map itself is a text file there, `maps/map_first/plan.txt`. [Make a level](levels.md) explains what is in it, but you never have to open it.
 
-| File | What is in it | Without it |
-| --- | --- | --- |
-| `map.mdx4` | Walls, floors and ceilings | The map cannot be played |
-| `map.surf` | Which picture is on which wall | The walls have no pictures |
-| `map.zone` | Start, exit, enemies, things, doors, triggers | No start point, no weapon, no exit |
-| `lmap_big.png` or `lmap.png` | The baked light | Everything is evenly bright |
-| `moverData.mdv4`, `mover.script`, `*.pbin` | Doors, lifts and other moving parts, if the map has any | They are missing |
-
-A row of `map.surf` names its picture with `skin="tile157"`, without `.png`. The game looks for `tile157.png` in the folder of the map, then in `mapskin/` of the mod, then among its own pictures. A name that is nowhere gives walls without a picture. The page of the mod under **MODS** and `mods/loader.log` name it, and so does `nxmap check`.
-
-The game has a map editor of its own, `editor/xed.exe` with the manual `editor/xed.html` in the folder of the game. Copy the files that it exports into `maps/map_<name>/`. `nxmap check` reads the maps of both.
+The game reads other files, which are made from this one. Play and Make ZIP make them. [Without the editor](without-the-editor.md#the-files-of-a-map) has the list, in case one is missing or your map comes from another editor.
 
 ## Next steps
 
-- [Make a level](levels.md): stairs, windows, lifts, keys, sky, textures and everything else a plan can hold.
-- [One good room](../design/room.md): what makes a room fun, with a finished plan to change.
-- [Campaigns and episodes](campaigns.md): more maps, music and sky.
+- [Quarry, the map editor](editor.md): what is where, with pictures.
+- [Building a map](../editor/building.md): round rooms, tunnels, stairs, lifts, windows and lamps.
+- [Things, connections and problems](../editor/things.md): enemies that wait for a call, keys, and what F7 can repair.
+- [One good room](../design/room.md): what makes a room fun.
+- [Campaigns and episodes](campaigns.md): more maps, music, sky and a story.

@@ -4,7 +4,7 @@ Quarry is a program of its own in `editor/`, in Rust, for Linux and Windows. It 
 
 Quarry opens a mod, shows its maps in four views and checks them while you work. Rooms, doors, blocks, lifts and lights are drawn and changed in these views. The 3D view shows the textures, models and light of the game, scripts have a window of their own, and F9 starts the map in the game. The campaign page has the whole mod: the order of the maps, episodes, story and numbers. File, Make ZIP packs it for others.
 
-The guide for authors, with pictures, is [docs/sdk/editor.md](../sdk/editor.md).
+The guide for authors, with pictures, is [docs/sdk/editor.md](../sdk/editor.md). Their first map is [docs/sdk/make-a-map.md](../sdk/make-a-map.md).
 
 - [first-level.md](first-level.md): a first level in ten minutes. It is also the README of the download
 - [building.md](building.md): how to draw and change rooms, doors, blocks, lifts and lights
@@ -55,7 +55,7 @@ tools/pack-quarry
 
 This builds all of it, SDL too if it is missing, and writes to `build/quarry`: a folder and a `.tar.gz` for Linux, a `.zip` for Windows, and `SHA256SUMS`. Beside the program lie `nextural.dll`, the loader that F9 uses, `nextural-check` for the ZIP and the page Publish, and Foehn for Linux, together with the documents and the examples. This loader is newer than the published one with the number in `VERSION`, so it and Foehn get a name of their own, such as `1.1.0-beta.6-quarry.0.1.1`. A loader with such a name does not look for updates of itself. It can play together with the version at the front of its name, except on floors that the game builds by itself.
 
-The pictures in `docs/sdk/pictures` come from the tests `map-first-level` and `map-guide-pictures`. After a change of the look copy them from `build/editor/pictures`, reduce them to 256 colours, and write their sums into `tools/scan-binaries.txt`. They are made without the game, because nothing of the game may stand in this repository.
+The pictures in `docs/sdk/pictures` come from the tests `map-first-level`, `map-guide-pictures` and, for the first map, `map-make-a-map`. After a change of the look copy them from `build/editor/pictures`, reduce them to 256 colours, and write their sums into `tools/scan-binaries.txt`. They are made without the game, because nothing of the game may stand in this repository.
 
 ## Where it keeps things
 

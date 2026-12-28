@@ -1,5 +1,7 @@
 a86b290f98fd899566dcd9ba633a0bfac6cd6c60b25e4c6fe8abb05da914c354  docs/sdk/pictures/campaign.png
 1139b8149e1aff99c0b3878e10a2771b81d18f0c539b992f0318066b12c98d05  docs/sdk/pictures/connect.png
+2baed3c4f7343367531658dc73c258beb28d0819516bcfd7144cc0e4c8d9a251  docs/sdk/pictures/map-exit.png
+fddae5f1e9a9605ecfe29140894b2bb8878eb439025f74287cc088689a08cce3  docs/sdk/pictures/map-rooms.png
 d23680caf4d9ef7a325252af2ca6d2a626db5c88d5422dfc2fe4a942b2d13318  docs/sdk/pictures/room.png
 99a86e658ec02b1eda934c4cd095f88a72396502f9d7f38d6c6a4612c9a4708d  docs/sdk/pictures/script.png
 486d69e24598cd98db6033c08dde154dced38bb84cc6c1ed92a52f4344a2913e  docs/sdk/pictures/window.png
