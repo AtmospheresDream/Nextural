@@ -20,7 +20,7 @@ You make a room with an enemy, a second room behind a door, and the door opens w
 3. **The player.** Click near the lower wall. He looks up, to the other end of the room. Hold the button and pull if he should look elsewhere.
 4. **The exit.** Click close to the upper wall. The button hangs there.
 5. **An enemy.** The Gunbot is in the hand already, or pick another one in the list on the right. Click to the right in the room, not in front of the player.
-6. **Play.** Press F9. The first time takes a little longer, because Quarry makes a copy of the game for tests. You start where the 3D view looks. The game's own keys work: W A S D, the mouse, E for buttons. When you have seen enough, press Esc, which frees the mouse, and close the window of the game.
+6. **Play.** Press F9. The first time takes a little longer, because Quarry makes a copy of the game for tests. You start where the 3D view looks. The game's own keys work: W A S D, the mouse, E for buttons. When you have seen enough, press Alt+F4. You can also press Esc while you play, which frees the mouse, and close the window of the game.
 7. **A second room.** Shift+R, then drag a box above the first one. Leave two squares between them. Quarry offers a door. Enter keeps both.
 8. **Move the exit.** Shift+E, click into the field with the glass, type `exit`, Enter. Click close to the upper wall of the new room.
 9. **A gun.** Click into the same field, type `shotgun`, Enter, and click beside the player.
