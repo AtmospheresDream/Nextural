@@ -38,7 +38,8 @@ By hand it is three steps in the game's folder, the one with `Zortch.exe`:
 
 So far Nextural has only been tried in Wine set to these two, not on a real computer with them. If you have one, tell us how it goes and add `mods/loader.log`.
 
-- Windows Vista has no TLS 1.2, which a safe connection to nextural.dev needs. So on Vista the game cannot open **Get mods**, look for updates, host or join with a short code, or link an account, and Quarry and `nextural-publish` cannot publish. You can [install mods from disk](#install-mods-from-disk), run the installer of a new version by hand and play together with **Host with a forwarded port** and the old join code.
+- Windows Vista has no TLS 1.2 by itself, and a safe connection to nextural.dev needs it. So on Vista the game cannot open **Get mods**, look for updates, host or join with a short code, or link an account, and Quarry and `nextural-publish` cannot publish. You can [install mods from disk](#install-mods-from-disk), run the installer of a new version by hand and play together with **Host with a forwarded port** and the old join code.
+- Microsoft's update [KB4056564](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4056564) for Windows Server 2008 may add TLS 1.2 to Vista. We have not tried it, so please [tell us](https://github.com/AtmospheresDream/Nextural/issues) if it works for you.
 - Internet Explorer on Vista lacks TLS 1.2 too, so it cannot open nextural.dev. Firefox 52.9 ESR, the last one for Vista, brings its own.
 - There is no way back from this beta to 1.0.2 on Vista and 7, because 1.0.2 needs Windows 8.
 - Windows 7 has TLS 1.2. If the game says that the connection is not safe, install the updates of Windows and set the clock.
