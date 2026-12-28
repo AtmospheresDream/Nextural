@@ -961,6 +961,15 @@ static void events(void)
     inaccessible = 0;
     blank(ITEM);
     add(ITEM);
+    nx_game_ent item = last.ent;
+    unsigned seen = ev_count[NX_EV_PICKUP] + ev_count[NX_EV_PICKUP_TAKEN];
+    int offered = offers;
+    assert(!nx_engine_take((nx_game_ent){item.index, item.gen + 1}) && offers == offered);
+    assert(!nx_engine_take(item) && offers == offered + 1);
+    taken = 1;
+    assert(nx_engine_take(item) && ev_count[NX_EV_PICKUP] + ev_count[NX_EV_PICKUP_TAKEN] == seen);
+    taken = 0;
+    word(at(ITEM, "ent.dead"), 0);
     int32_t found, total;
     word(nx_addr_of("secret.total"), 3);
     assert(api.secrets(NULL, &found, &total) && found == 0 && total == 3);

@@ -1027,6 +1027,13 @@ int nx_engine_lift(nx_game_ent ent, nx_lift *l, int write)
     return isfinite(l->frame);
 }
 
+int nx_engine_frames(nx_game_ent ent)
+{
+    live_ent *e = resolve(ent.index);
+    int32_t frames;
+    return build_id == 17658549 && e && e->handle.gen == ent.gen && read_at(e->ptr, 0x33c, &frames, 4) ? frames : 0;
+}
+
 int nx_engine_wire(nx_game_ent ent, nx_wire *w, int write)
 {
     live_ent *e = resolve(ent.index);
@@ -1048,6 +1055,8 @@ int nx_engine_wire(nx_game_ent ent, nx_wire *w, int write)
 }
 
 static nx_use_sink use_sink;
+static const char *engine_used;
+static int engine_scripted;
 static struct {
     uint32_t vtable, fn;
 } watched[256];
@@ -1076,7 +1085,10 @@ uint32_t ENGINE_THISCALL nx_engine_used(uint32_t ptr, uint32_t who)
         text_of(ptr, PARAM, seen.param);
         read_field(ptr, SENDS, &seen.sends, 4);
     }
+    const char *outer = engine_used;
+    engine_used = e ? seen.kind : outer;
     ret = engine_method(fn, ptr, (const uint32_t[3]){who});
+    engine_used = outer;
     if (e && use_sink)
         use_sink(&seen);
     return ret;
@@ -1293,7 +1305,10 @@ static int trigger(void *ctx, const char *tag)
     data(PLAYER, &args[1], 4);
     if (args[1] > INT32_MAX)
         args[1] = 0;
-    return string_call(TRIGGER, args, 2, 9, "open", 4, NULL);
+    ++engine_scripted;
+    int called = string_call(TRIGGER, args, 2, 9, "open", 4, NULL);
+    --engine_scripted;
+    return called;
 }
 
 static int skill(void *ctx, const char **name, int *id)

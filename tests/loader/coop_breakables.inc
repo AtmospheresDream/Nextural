@@ -104,6 +104,31 @@ static int prop_apply(nx_game_ent ent, const coop_change *c, int live)
     return 1;
 }
 
+static int said;
+
+static int prop_say(nx_game_ent ent, int kind, const char *word)
+{
+    thing *t = at(ent);
+    assert(!strcmp(word, "open"));
+    for (int k = 0; t && k < COOP_ROWS; ++k)
+        if (props[k].state.kind == kind && coop_same_ent(ent, props[k].ent)) {
+            coop_change *c = &props[k].state;
+            ++said;
+            if (kind == PROP_COUNTER && !--c->wait)
+                t->live = 0;
+            if (kind == PROP_GATE) {
+                c->flags = 0;
+                c->value = 1;
+            }
+            if (kind == PROP_HARD)
+                t->live = 0;
+            if (kind == PROP_TRIG)
+                c->flags = PROP_UP;
+            return 1;
+        }
+    return 0;
+}
+
 static int prop_prize(const float pos[3], const char *name)
 {
     assert(isfinite(pos[0]) && coop_drop_number(name));
@@ -113,15 +138,21 @@ static int prop_prize(const float pos[3], const char *name)
     return 1;
 }
 
+static int spent;
+
 static void place_prop(unsigned k, uint8_t kind, int tag, int sends)
 {
     uint32_t id = put("xObject", (float)k / 32, 50);
     nx_game_ent ent = world[id].a.ent;
     world[id].wire = (nx_wire){.tag = tag, .sends = sends};
     props[k].ent = ent;
-    props[k].state = (coop_change){.row = (uint16_t)k, .kind = kind, .value = kind == PROP_FIELD || kind == PROP_TIMER ? 0 : 50};
+    props[k].state = (coop_change){.row = (uint16_t)k, .kind = kind, .value = kind == PROP_FIELD || kind == PROP_TIMER || (kind >= PROP_GATE && kind <= PROP_TRIG) ? 0 : 50};
     if (kind == PROP_EXIT)
         props[k].state.value = 0;
+    if (spent && kind == PROP_POWER) {
+        props[k].state.value = 0;
+        props[k].state.flags = PROP_GONE;
+    }
     if (kind == PROP_COUNTER) {
         props[k].state.value = 0;
         props[k].state.wait = 2;
@@ -129,6 +160,17 @@ static void place_prop(unsigned k, uint8_t kind, int tag, int sends)
     coop_placement p = {.ent = ent, .start = {(float)k / 32}, .hp = 50, .tag = tag, .sends = sends,
                         .kind = kind, .loot = kind == PROP_CRATE};
     coop_bind_prop(k, &p);
+}
+
+static uint32_t woken, cleared;
+
+static int prop_pass(nx_game_ent ent, int wake)
+{
+    assert(at(ent));
+    *(wake ? &woken : &cleared) = ent.index;
+    if (!wake)
+        at(ent)->live = 0;
+    return 1;
 }
 
 static void prop_room(int many)
@@ -165,7 +207,8 @@ static void prop_game(int id, int players, int many)
     coop.ready_at = 1;
     coop.ticks = 1;
     coop.now = (double)now;
-    coop_props = (coop_scenery){NULL, prop_read, prop_apply, prop_prize, prop_bounds};
+    coop_props = (coop_scenery){NULL, prop_read, prop_apply, prop_prize, prop_bounds, prop_say, prop_pass};
+    woken = cleared = 0;
     tags = prizes = awards = blasts = wrecks = nmail = 0;
     for (int i = 2; i <= players; ++i)
         people[i] = (person){.proof = 2, .flags = PRESENT | ALIVE, .heard = now, .spoke = now, .ready = 1, .load = 13};
@@ -174,9 +217,10 @@ static void prop_game(int id, int players, int many)
         side = HOST;
         assert(!coop_break_intro(id));
         side = id;
-        const letter *page = last(WORLD_PAGE);
-        assert(page);
-        coop_hear_map(HOST, WORLD_PAGE, (const uint8_t *)page->blob, page->v[0].len);
+        assert(last(WORLD_PAGE));
+        for (int i = 0; i < nmail; ++i)
+            if (mail[i].msg == WORLD_PAGE)
+                coop_hear_map(HOST, WORLD_PAGE, (const uint8_t *)mail[i].blob, mail[i].v[0].len);
         coop_break_ready(coop.round);
         coop_break_frame();
         nmail = 0;
@@ -521,14 +565,425 @@ static void switches_and_barrel(int players)
     prop_step(17);
     assert(tags == 0 && blasts == 0 && prizes == 1 && awards == 7 && !at(props[4].ent));
     assert(props[5].state.flags == PROP_UP && props[7].state.flags == PROP_UP && props[8].state.flags == PROP_UP);
-    coop_break_history(99, 1);
-    assert(at(props[5].ent)->wire.tag != 99);
-    coop_break_history(99, 0);
-    assert(at(props[5].ent)->wire.tag == 99);
-    coop_break_history(99, 1);
-    coop.ticks += 60;
+    assert(!coop_prop_listens(5, NULL, 0) && !coop_prop_listens(9, "xSwitch", 0));
+    assert(coop_prop_listens(9, "xTrig", 0) && coop_prop_listens(9, NULL, 0) && !coop_prop_listens(5, NULL, 0));
+    assert(coop_prop_listens(5, NULL, 1) && coop_prop_listens(5, NULL, 0));
+}
+
+static void large_generator(int players)
+{
+    prop_game(players, players, 0);
+    place_prop(30, PROP_POWER, 0, 99);
+    smash(30, 0);
+    prop_step(17);
+    letter hit = prop_packet(IMPACT, MAP_EVENT, HOST);
+    for (int loaded = 0; loaded < 2; ++loaded) {
+        prop_game(HOST, players, 0);
+        spent = loaded;
+        place_prop(30, PROP_POWER, 0, 99);
+        spent = 0;
+        if (!loaded) {
+            prop_send(players, hit);
+            prop_step(17);
+            assert(tags == 1 && props[30].hits == 1 && !at(props[30].ent));
+            coop_break_left(players);
+        }
+        nmail = 0;
+        assert(!coop_break_intro(players));
+        letter bits = prop_packet(WORLD_PAGE, MAP_BITS, players);
+        letter saved = prop_packet(WORLD_PAGE, MAP_SAVE, players);
+        prop_game(players, players, 0);
+        place_prop(30, PROP_POWER, 0, 99);
+        prop_send(HOST, bits);
+        prop_send(HOST, saved);
+        prop_ready(241);
+        prop_step(17);
+        assert(!tags && !at(props[30].ent));
+    }
+}
+
+static const coop_fired far_shot = {.n = 1, .kind = NX_SHOT_SHELL, .seq = 9, .pos = {0, 0, -4000}};
+
+static letter far_break(int players, int row, uint8_t kind, int fired)
+{
+    coop_fired shot = far_shot;
+    shot.id = players;
+    prop_game(players, players, 0);
+    place_prop((unsigned)row, kind, 0, 99);
+    if (fired)
+        coop_break_shot(&shot);
+    smash(row, 0);
+    prop_step(17);
+    return prop_packet(IMPACT, MAP_EVENT, HOST);
+}
+
+static void far_host(int players)
+{
+    prop_game(HOST, players, 0);
+    place_prop(30, PROP_POWER, 0, 99);
+    place_prop(31, PROP_WALL, 0, 99);
+    memcpy(people[players].pos, far_shot.pos, sizeof far_shot.pos);
+}
+
+static void stand_still(int players, unsigned ms)
+{
+    now += ms;
+    for (int i = 2; i <= players; ++i)
+        people[i].heard = people[i].spoke = now;
+    nx_coop_frame(session, 0, 1);
+}
+
+static int refused(int row, int players)
+{
+    for (int i = 0; i < nmail; ++i)
+        for (size_t at = COOP_HEADER; mail[i].msg == WORLD_PAGE && mail[i].to == players && mail[i].blob[0] == MAP_FIX &&
+                             at + 20 <= mail[i].v[0].len; at += 20)
+            if ((uint8_t)mail[i].blob[at] == row)
+                return 1;
+    return 0;
+}
+
+static void walls_behind_generator(int players)
+{
+    letter hit = far_break(players, 30, PROP_POWER, 1), wall = far_break(players, 31, PROP_WALL, 0);
+    coop_fired shot = far_shot;
+    shot.id = players;
+    for (int how = 0; how < 4; ++how) {
+        far_host(players);
+        coop_break_shot(&shot);
+        if (how == 1) {
+            stand_still(players, 100);
+            prop_send(players, hit);
+            stand_still(players, 2300);
+            prop_send(players, wall);
+            stand_still(players, 1200);
+        } else if (how == 2) {
+            smash(30, 0);
+            stand_still(players, 2300);
+            prop_send(players, wall);
+            stand_still(players, 1200);
+        } else {
+            if (how == 3)
+                prop_send(players, hit);
+            prop_step(17);
+            prop_step(500);
+            prop_send(players, wall);
+        }
+        prop_step(17);
+        prop_step(800);
+        assert(props[31].hits == (how != 0) && refused(31, players) == (how == 0));
+        if (how)
+            continue;
+        letter no = prop_packet(WORLD_PAGE, MAP_FIX, players);
+        prop_game(players, players, 0);
+        place_prop(31, PROP_WALL, 0, 99);
+        smash(31, 0);
+        prop_send(HOST, no);
+        prop_step(17);
+        assert(coop_break_reload());
+    }
+}
+
+static void long_pause(int players)
+{
+    enum { STEP = 50, PAUSE = 40000 / STEP, END = PAUSE + 60 };
+    static letter sent[MAIL];
+    static int when[MAIL];
+    int count = 0;
+    coop_fired shot = far_shot;
+    shot.id = players;
+    prop_game(players, players, 0);
+    for (unsigned i = 0; i < 12; ++i)
+        place_prop(50 + i, i % 2 ? PROP_CRATE : PROP_WALL, 0, i % 2 ? 0 : 99);
+    place_prop(30, PROP_POWER, 0, 99);
+    for (int t = 0; t < END; ++t) {
+        if (t < 12)
+            smash(50 + t, 0);
+        if (t == 13)
+            coop_prop_hit(0, 20, 0, 0);
+        if (t == PAUSE / 2) {
+            coop_break_shot(&shot);
+            smash(30, 0);
+        }
+        prop_step(STEP);
+        for (int i = 0; i < nmail; ++i) {
+            assert(count < MAIL);
+            sent[count] = mail[i];
+            when[count++] = t;
+        }
+        nmail = 0;
+    }
+    prop_game(HOST, players, 0);
+    for (unsigned i = 0; i < 12; ++i)
+        place_prop(50 + i, i % 2 ? PROP_CRATE : PROP_WALL, 0, i % 2 ? 0 : 99);
+    place_prop(30, PROP_POWER, 0, 99);
+    for (int t = 0, i = 0; t < END; ++t) {
+        people[players].pos[2] = t < 14 ? 0 : -4000;
+        if (t == PAUSE / 2)
+            coop_break_shot(&shot);
+        for (; i < count && when[i] == t; ++i)
+            prop_send(players, sent[i]);
+        if (t < PAUSE)
+            stand_still(players, STEP);
+        else
+            prop_step(STEP);
+        nmail = t < PAUSE ? 0 : nmail;
+        assert(!refused(30, players));
+    }
+    assert(props[30].hits == 1 && props[0].state.value == 30);
+    for (int i = 0; i < 12; ++i)
+        assert(props[50 + i].hits == 1);
+}
+
+static void put_puzzle(void)
+{
+    place_prop(20, PROP_GATE, 40, 0);
+    props[20].state.value = 0;
+    props[20].state.flags = PROP_STOP;
+    place_prop(21, PROP_HARD, 41, 0);
+    props[21].state.value = 0;
+    place_prop(22, PROP_TRIG, 42, 0);
+    props[22].state.value = 0;
+    place_prop(23, PROP_COUNTER, 43, 44);
+    place_prop(24, PROP_TIMER, 45, 46);
+    props[24].state.flags = PROP_STOP;
+    props[24].state.wait = 600;
+    place_prop(25, PROP_FIELD, 47, 0);
+    place_prop(26, PROP_GATE, 48, 0);
+    props[26].state.value = 0;
+    props[26].state.flags = PROP_STOP;
+}
+
+static void puzzle_done(void)
+{
+    props[20].state.value = 60;
+    props[21].state.flags = PROP_GONE;
+    at(props[21].ent)->live = 0;
+    props[22].state.flags = PROP_UP;
+    props[23].state.wait = 1;
+    props[24].state.flags = 0;
+    props[24].state.wait = 500;
+    props[25].state.flags = PROP_UP;
+}
+
+static int puzzle_agrees(void)
+{
+    return props[20].state.value >= 1 && !at(props[21].ent) && props[22].state.flags == PROP_UP &&
+           props[23].state.wait == 1 && !props[24].state.flags && props[24].state.wait <= 500 && props[24].state.wait > 440 &&
+           props[25].state.flags == PROP_UP && !props[26].state.value;
+}
+
+static void host_is_right(int players)
+{
+    prop_game(HOST, players, 0);
+    put_puzzle();
     prop_step(16);
-    assert(at(props[5].ent)->wire.tag == 99);
+    nmail = 0;
+    puzzle_done();
+    prop_step(16);
+    letter fix = prop_packet(WORLD_PAGE, MAP_FIX, players);
+    coop_break_left(players);
+    nmail = 0;
+    assert(!coop_break_intro(players));
+    letter bits = prop_packet(WORLD_PAGE, MAP_BITS, players);
+    letter saved = prop_packet(WORLD_PAGE, MAP_SAVE, players);
+    for (int late = 0; late < 2; ++late) {
+        prop_game(players, players, 0);
+        put_puzzle();
+        said = 0;
+        if (late) {
+            prop_send(HOST, bits);
+            prop_send(HOST, saved);
+            prop_ready(241);
+        } else
+            prop_send(HOST, fix);
+        prop_step(16);
+        assert(puzzle_agrees() && (late ? !said : said == 3) && !tags);
+        for (unsigned row = 20; row < 27; ++row)
+            assert(!coop_prop_listens(row, NULL, 0) && !coop_prop_listens(row, "xSwitch", 0));
+        props[22].state.flags = 0;
+        props[23].state.wait = 2;
+        props[25].state.flags = 0;
+        for (int i = 0; i < 100; ++i)
+            prop_step(1);
+        assert(puzzle_agrees());
+        coop_prop_listens(25, "xTrig", 0);
+        props[25].state.flags = 0;
+        for (int i = 0; i < 100; ++i)
+            prop_step(1);
+        assert(!props[25].state.flags && coop_prop_listens(25, NULL, 0));
+    }
+    for (int told = 0; told < 2; ++told) {
+        prop_game(HOST, players, 0);
+        put_puzzle();
+        if (told)
+            puzzle_done();
+        nmail = 0;
+        assert(!coop_break_intro(players));
+        bits = prop_packet(WORLD_PAGE, MAP_BITS, players);
+        saved = prop_packet(WORLD_PAGE, MAP_SAVE, players);
+        prop_game(players, players, 0);
+        placements.restored = 1;
+        placements.at[21] = (coop_row){.seen = 1, .roots = 1, .removed = 1, .kind = PROP_HARD, .tag = 41, .name = "xHardDeco"};
+        placements.at[27] = (coop_row){.seen = 1, .roots = 1, .removed = 1, .kind = PROP_TRIG, .name = "xTrig"};
+        coop_break_reset();
+        prop_room(0);
+        place_prop(20, PROP_GATE, 40, 0);
+        props[20].state.flags = PROP_STOP;
+        props[20].state.value = 0;
+        place_prop(22, PROP_TRIG, 42, 0);
+        place_prop(23, PROP_COUNTER, 43, 44);
+        place_prop(24, PROP_TIMER, 45, 46);
+        place_prop(25, PROP_FIELD, 47, 0);
+        place_prop(26, PROP_GATE, 48, 0);
+        props[26].state.flags = PROP_STOP;
+        props[26].state.value = 0;
+        prop_send(HOST, bits);
+        prop_send(HOST, saved);
+        prop_ready(241);
+        prop_step(16);
+        assert(coop_prop_shared() && coop_break_reload() == !told && props[25].state.flags == (told ? PROP_UP : 0));
+        memset(&placements.at[21], 0, 7 * sizeof placements.at[21]);
+        placements.restored = 0;
+    }
+    prop_game(HOST, players, 0);
+    put_puzzle();
+    props[25].state.flags = PROP_UP;
+    prop_step(16);
+    coop_break_trap(47);
+    props[25].state.flags = 0;
+    prop_step(16);
+    nmail = 0;
+    assert(!coop_break_intro(players));
+    saved = prop_packet(WORLD_PAGE, MAP_SAVE, players);
+    int told_open = 0;
+    for (size_t i = COOP_HEADER; i + 20 <= saved.v[0].len; i += 20)
+        if (saved.blob[i] == 25 && saved.blob[i + 2] == PROP_FIELD)
+            told_open = saved.blob[i + 5] == PROP_UP;
+    assert(told_open);
+}
+
+static void shut_behind_him(int players)
+{
+    for (int open = 0; open < 2; ++open) {
+        prop_game(HOST, players, 0);
+        put_puzzle();
+        place_prop(28, PROP_FIELD, 46, 0);
+        props[28].state.flags = open ? PROP_UP : 0;
+        nmail = 0;
+        assert(!coop_break_intro(players));
+        letter bits = prop_packet(WORLD_PAGE, MAP_BITS, players), saved = prop_packet(WORLD_PAGE, MAP_SAVE, players);
+        prop_game(players, players, -1);
+        put_puzzle();
+        place_prop(28, PROP_FIELD, 46, 0);
+        prop_send(HOST, bits);
+        prop_send(HOST, saved);
+        prop_ready(241);
+        prop_step(16);
+        assert(props[28].state.flags == (open ? PROP_UP : 0) && !coop_prop_listens(28, NULL, 0));
+        coop_break_trap(45);
+        assert(!!coop_prop_listens(28, NULL, 0) == open);
+        coop_break_trap(47);
+        assert(!coop_prop_listens(25, NULL, 0));
+        uint8_t gone[COOP_HEADER + 20] = {0};
+        coop_page_start(gone, HOST, MAP_FIX);
+        gone[COOP_HEADER] = 24;
+        gone[COOP_HEADER + 2] = PROP_TIMER;
+        gone[COOP_HEADER + 5] = PROP_GONE;
+        assert(props[24].state.flags == PROP_STOP);
+        sent_tag = 0;
+        coop_hear_map(HOST, WORLD_PAGE, gone, sizeof gone);
+        prop_step(16);
+        assert(sent_tag == 46);
+        memset(&placements.at[20], 0, 10 * sizeof placements.at[20]);
+    }
+}
+
+static int told_flags(const letter *l, unsigned row)
+{
+    for (size_t i = COOP_HEADER; i + 20 <= l->v[0].len; i += 20)
+        if ((uint8_t)l->blob[i] == row && !l->blob[i + 1])
+            return l->blob[i + 5];
+    return -1;
+}
+
+static void a_script_of_its_own(int players)
+{
+    for (int late = 0; late < 2; ++late) {
+        prop_game(HOST, players, 0);
+        put_puzzle();
+        place_prop(28, PROP_FIELD, 46, 0);
+        place_prop(29, PROP_GATE, 49, 0);
+        props[29].state.flags = PROP_STOP;
+        nmail = 0;
+        if (!late)
+            prop_step(16);
+        assert(coop_prop_listens(24, NULL, 1) && coop_prop_listens(29, NULL, 1));
+        props[28].state.flags = PROP_UP;
+        props[29].state = (coop_change){.row = 29, .kind = PROP_GATE, .value = 60};
+        nmail = 0;
+        letter told;
+        if (late) {
+            assert(!coop_break_intro(players));
+            told = prop_packet(WORLD_PAGE, MAP_SAVE, players);
+        } else {
+            prop_step(16);
+            told = prop_packet(WORLD_PAGE, MAP_FIX, players);
+        }
+        assert(told_flags(&told, 24) == 7 && told_flags(&told, 28) == 7 && told_flags(&told, 29) == 0);
+        assert(late ? told_flags(&told, 25) == 0 : told_flags(&told, 25) < 0);
+        letter bits = {0};
+        if (late)
+            bits = prop_packet(WORLD_PAGE, MAP_BITS, players);
+        prop_game(players, players, late ? -1 : 0);
+        put_puzzle();
+        place_prop(28, PROP_FIELD, 46, 0);
+        place_prop(29, PROP_GATE, 49, 0);
+        props[29].state.flags = PROP_STOP;
+        assert(late || !coop_prop_listens(28, NULL, 0));
+        if (late)
+            prop_send(HOST, bits);
+        prop_send(HOST, told);
+        if (late)
+            prop_ready(241);
+        prop_step(16);
+        assert(coop_prop_shared() && !props[28].state.flags && props[29].state.value > 0);
+        assert(coop_prop_listens(24, NULL, 0) && coop_prop_listens(28, NULL, 0) && !coop_prop_listens(25, NULL, 0));
+        assert(coop_prop_listens(25, NULL, 1) && coop_prop_listens(25, NULL, 0));
+        props[25].state.flags = PROP_UP;
+        prop_step(16 * 200);
+        assert(props[25].state.flags == PROP_UP);
+        memset(&placements.at[20], 0, 10 * sizeof placements.at[20]);
+    }
+}
+
+static void started_long_ago(int players)
+{
+    for (int fired = 0; fired < 2; ++fired) {
+        prop_game(HOST, players, 0);
+        put_puzzle();
+        if (fired) {
+            props[23].state.flags = PROP_GONE;
+            at(props[23].ent)->live = 0;
+        }
+        nmail = 0;
+        assert(!coop_break_intro(players));
+        letter bits = prop_packet(WORLD_PAGE, MAP_BITS, players), saved = prop_packet(WORLD_PAGE, MAP_SAVE, players);
+        bits.blob[COOP_HEADER + 30 / 8] |= 1 << 30 % 8;
+        prop_game(players, players, 0);
+        put_puzzle();
+        uint32_t arm = put("xMoveRotate", 0, 50), other = put("xMoveRotate", 0, 50);
+        world[arm].wire.tag = 44;
+        world[other].wire.tag = 45;
+        placements.at[30] = (coop_row){.ent = world[arm].a.ent, .seen = 1, .roots = 1, .name = "xMoveRotate"};
+        placements.at[31] = (coop_row){.ent = world[other].a.ent, .seen = 1, .roots = 1, .name = "xMoveRotate"};
+        prop_send(HOST, bits);
+        prop_send(HOST, saved);
+        prop_ready(241);
+        prop_step(16);
+        assert(coop_prop_shared() && woken == (fired ? arm : 0));
+        memset(&placements.at[30], 0, 2 * sizeof placements.at[30]);
+    }
 }
 
 static void blocked_turns(int players)
@@ -1247,6 +1702,13 @@ static void breakables(void)
     for (size_t i = 0; i < NX_COUNT(sizes); ++i) {
         int players = sizes[i];
         delayed_pair(players);
+        host_is_right(players);
+        large_generator(players);
+        walls_behind_generator(players);
+        long_pause(players);
+        started_long_ago(players);
+        a_script_of_its_own(players);
+        shut_behind_him(players);
         relock(players);
         local_blasts(players);
         off_centre(players, 0);
@@ -1392,7 +1854,7 @@ static void shared_exit(void)
     place_prop(12, PROP_EXIT, 10, 0);
     run(4);
     assert(!end_flag && coop.round == 242 && count_of(READY) == 2);
-    assert(count_of(WORLD_PAGE) == 2 && at(props[12].ent)->wire.tag == 10);
+    assert(count_of(WORLD_PAGE) == 4 && at(props[12].ent)->wire.tag == 10);
     letter clean = prop_packet(WORLD_PAGE, MAP_BITS, FOURTH);
     assert(clean.blob[5] == 14 && clean.v[0].len == bits.v[0].len);
     prop_game(FOURTH, FOURTH, -1);

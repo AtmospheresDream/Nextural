@@ -1051,7 +1051,7 @@ static void mods_apart(void)
         y += 16 * block(20, y, 600, 3, nx_match_line((int)i)) + 8;
     if (nx_match_takes()) {
         y += 16 * block(20, y, 600, 4, may_restart() ? "The game starts again once and tries the same code. Your own order is kept, and this page has a button that brings it back."
-                                                     : "Then start the game again. It tries the same code. Your own order is kept, and this page has a button that brings it back.") + 12;
+                                                     : "Choose the host's order, then start the game again. It tries the same code. Your own order is kept, and this page has a button that brings it back.") + 12;
         if (button(TAKE_ORDER, 20, y, 300, "Use the host's order"))
             restart_join(1);
         else if (button(61, 340, y, 140, "No"))

@@ -12,7 +12,7 @@ typedef struct {
     coop_beat_state last, seen[KNOWN];
     double at[KNOWN], over_at, met_at;
     coop_track track;
-    int used, n, over, coming, by, laid, made, tries, settled;
+    int used, n, over, coming, by, laid, made, tries, settled, calls, sends;
     unsigned missing;
 } puppet;
 
@@ -34,7 +34,7 @@ static waiting queue[WAITING];
 static coop_hit owed[OWED];
 static uint16_t source[OWED];
 static size_t nstrays, nowed;
-static int scanned, beats_number, littered, heard_more;
+static int scanned, beats_number, littered, heard_more, difficulty = -1;
 static struct {
     const char *name;
     int was;
@@ -64,6 +64,11 @@ static void keep_skill(int i, int value)
 void nx_coop_rules(int playing)
 {
     int suppress = playing && scanned && coop_prop_guest() && coop_exact(NX_NET_HOST_ID);
+    const int32_t *id = nx_engine_gd_global(nx_addr_of("game.skill"), sizeof *id, 0);
+    if (id && *id != difficulty) {
+        skills[0].was = skills[1].was = -1;
+        difficulty = *id;
+    }
     keep_skill(0, suppress ? 0 : -1);
     keep_skill(1, suppress && littered ? 1 : -1);
 }
@@ -394,7 +399,8 @@ void coop_hear_ends(const uint8_t *data, size_t len)
         if (p->used && p->who.turnover == list[k].turnover) {
             if (coop_row_log)
                 coop_row_log("end", p->who.reference, p->who.turnover, head.number, list[k].how);
-            will_end(p, list[k].how, coop_clock_hear(&coop.host, list[k].stamp, (double)nx_net_now_ms()), list[k].by);
+            p->calls |= list[k].how & END_CALLS;
+            will_end(p, list[k].how & END_HOW, coop_clock_hear(&coop.host, list[k].stamp, (double)nx_net_now_ms()), list[k].by);
             if (list[k].by)
                 p->by = list[k].by;
         }
@@ -549,8 +555,11 @@ static void end_puppet(puppet *p)
         return;
     }
     if (!was) {
+        nx_wire w;
         ++tally.deaths;
         tally.late += coop.then - p->over_at > 150;
+        if (nx_engine_wire(p->ent, &w, 0))
+            p->sends = w.sends;
     }
     if (how == NX_BEAST_FALL) {
         if (p->who.over && !p->laid)
@@ -608,6 +617,11 @@ static void follow(puppet *p, int *laid, int *made)
             return;
         }
         end_puppet(p);
+    }
+    if (p->calls && p->sends > 0) {
+        int sends = p->sends;
+        p->sends = 0;
+        coop_call(sends);
     }
     if (p->over > NX_BEAST_FALL || (p->who.over && !p->laid))
         return;

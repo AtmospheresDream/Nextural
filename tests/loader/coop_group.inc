@@ -239,6 +239,8 @@ static void same_switch(const letter *hello, int n)
     uint32_t button = put("xSwitch", 80, 10);
     uint32_t key = put("xWalkItem", 180, 10);
     world[key].param = "red key";
+    world[key].a.pos[0] = 9000;
+    granted = 0;
     letter use = {.msg = USE, .n = 4, .v = {{.vec = {80}}, {.str = "xSwitch", .len = 7}, {.num = coop.round}, {0}}};
     nmail = pressed = 0;
     for (int id = JOINER; id <= n; ++id)
@@ -254,11 +256,15 @@ static void same_switch(const letter *hello, int n)
     nmail = 0;
     say(n, &use);
     run(2);
-    assert(world[key].a.pos[0] == world[1].a.pos[0] && count_of(USE) == n - 1);
+    assert(granted == 1 && world[key].a.pos[0] == world[1].a.pos[0] && count_of(USE) == n - 1);
     put("xDoorKeyRed", 280, 10);
     lift = (nx_lift){0, 0, 1, 0};
     letter ride = {.msg = RIDE, .n = 4, .v = {{.vec = {280}}, {.num = 50}, {.num = coop.round}, {.num = UP | STILL}}};
     nmail = 0;
+    ride.v[1].num = 50000;
+    say(n, &ride);
+    assert(!lift.up && !lift.frame && !last(RIDE));
+    ride.v[1].num = 50;
     say(n, &ride);
     assert(lift.up && lift.still && lift.frame == 50 && count_of(RIDE) == n - 2);
     nmail = 0;

@@ -2724,6 +2724,41 @@ static void test_ban_file(world *w, const char *path)
     w_free(w);
 }
 
+static int not_from(void *port, hq *p)
+{
+    return p->sport != *(const uint16_t *)port;
+}
+
+static void test_names_again(world *w)
+{
+    static const struct {
+        uint64_t silent;
+        uint32_t away;
+        const char *wish, *name;
+        int n;
+    } cases[] = {{NXN_GONE_MS + 100, 0, "ann", "ann", 3}, {NXN_GONE_MS - 1000, 0, "Ann", "Ann (2)", 4},
+                 {NXN_GONE_MS + 100, 7, "Ann", "Ann (2)", 4}, {NXN_GONE_MS + 100, 0, "Bea", "Bea", 4}};
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        nx_net_peer seen[NX_NET_PEERS_MAX];
+        uint16_t crashed = 41002;
+        w_init(w, 1, NX_NET_PEERS_MAX);
+        CHECK(h_join(&w->h, w->host, w_client(w, 2, "mods-a", "build-1", 0), "Ann"));
+        w->h.filter = not_from;
+        w->h.fctx = &crashed;
+        steps(w, (int)(cases[i].silent / 100), 100);
+        hep *back = w_client(w, 3, "mods-a", "build-1", 0);
+        back->ip = w->c[1]->ip + cases[i].away;
+        CHECK(h_join(&w->h, w->host, back, cases[i].wish));
+        steps(w, 4, 10);
+        int n = nx_net_peers(w->c[0]->n, seen, NX_NET_PEERS_MAX), found = 0;
+        CHECK(n == cases[i].n && nx_net_peers(w->host->n, seen, NX_NET_PEERS_MAX) == n);
+        for (int j = 0; j < n; j++)
+            found += !strcmp(seen[j].name, cases[i].name);
+        CHECK(found == 1);
+        w_free(w);
+    }
+}
+
 static void test_namesakes(world *w, const char *path)
 {
     static const char dog[] = "Olive The Dog", other[] = "Olive The Dog (2)", longest[] = "ABCDEFGHIJKLMNOPQRSTUVWX";
@@ -4473,6 +4508,7 @@ int main(int argc, char **argv)
     test_registry();
     test_decoders();
     test_names(&W);
+    test_names_again(&W);
     test_session_basic(&W);
     test_shared_map(&W);
     test_frame_limits();

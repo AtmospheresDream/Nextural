@@ -41,6 +41,8 @@ static void do_act(const char *what, const char *map)
         *(int *)(uintptr_t)nx_addr_of("level.end") = atoi(map);
     else if (!strcmp(what, "leave"))
         nx_session_leave();
+    else if (!strcmp(what, "kick"))
+        nx_session_kick((uint32_t)atoi(map));
     else if (!strcmp(what, "start"))
         nx_menu_start(map, 2);
     else if (!strcmp(what, "die") && hp)
@@ -60,6 +62,13 @@ static void do_act(const char *what, const char *map)
         float tilt = 0;
         sscanf(map, "%f,%f", &yaw, &tilt);
         look(yaw, tilt);
+    } else if (!strcmp(what, "take")) {
+        nx_game_ent thing;
+        float p[3];
+        if (nx.api.find(nx.api.ctx, map, &thing, 1) && nx.api.ent_pos(nx.api.ctx, thing.index, p))
+            stand_at((vec){p[0], p[1] + 40, p[2]});
+        else
+            nx_log("ends: no %s here", map);
     } else if (!strcmp(what, "tap"))
         tap(USE);
     else if (!strcmp(what, "jump"))
@@ -70,6 +79,12 @@ static void do_act(const char *what, const char *map)
         press(FORWARD, atoi(map));
     else if (!strcmp(what, "kill"))
         coop_record_kill();
+    else if (!strcmp(what, "press") || !strcmp(what, "slay"))
+        coop_record_send(atoi(map), strchr(map, ',') ? atoi(strchr(map, ',') + 1) : 0, what[0] == 's');
+    else if (!strcmp(what, "save"))
+        save_slot(atoi(map) & 7);
+    else if (!strcmp(what, "load"))
+        load_slot(atoi(map) & 7);
     else if (!strcmp(what, "near"))
         say_kinds();
     else if (!strcmp(what, "gift"))
@@ -81,7 +96,7 @@ static void do_act(const char *what, const char *map)
 static int together(void)
 {
     static int met;
-    if (!met && coop_together(plan.players))
+    if (!met && (plan.late || coop_together(plan.players)))
         met = 1;
     return met;
 }
@@ -150,7 +165,7 @@ static void say_kinds(void)
 
 static void write_down(const leg_plan *l)
 {
-    static int was_end = -99, was_state = -99, was_open = -99, was_alive = -99;
+    static int was_end = -99, was_state = -99, was_open = -99, was_alive = -99, was_keys = -99;
     static char was_map[64];
     static uint64_t said;
     int end = number("level.end", 0), state = number("game.state", 0), open = number("menu.open", 0);
@@ -158,7 +173,8 @@ static void write_down(const leg_plan *l)
     float *hp = player_field("ent.hp", 4);
     int *busy = player_field("player.busy_until", 4);
     int alive = hp ? *hp > 0 : -1;
-    if (end == was_end && state == was_state && open == was_open && alive == was_alive && !strcmp(nx.map, was_map) &&
+    int keys = 100 * number("player.keys", 0) + 10 * number("player.keys", 1) + number("player.keys", 2);
+    if (end == was_end && state == was_state && open == was_open && alive == was_alive && keys == was_keys && !strcmp(nx.map, was_map) &&
         now - said < 10000)
         return;
     said = now;
@@ -166,11 +182,12 @@ static void write_down(const leg_plan *l)
     was_state = state;
     was_open = open;
     was_alive = alive;
+    was_keys = keys;
     snprintf(was_map, sizeof was_map, "%s", nx.map);
-    nx_log("ends: %7.2f map=%s end=%d state=%d menu=%d/%d step=%d busy=%d hp=%.0f guns=%d%d%d%d at=%.0f %.0f %.0f%s",
+    nx_log("ends: %7.2f map=%s end=%d state=%d menu=%d/%d step=%d busy=%d hp=%.0f keys=%03d guns=%d%d%d%d at=%.0f %.0f %.0f%s",
            (double)(now % 100000000) / 1000, nx.map, end, state, open, number("menu.page", 0), number("game.map_time", 0),
            busy ? *busy : 0,
-           hp ? (double)*hp : -1.0, number("player.guns", 1), number("player.guns", 2), number("player.guns", 3), number("player.guns", 4),
+           hp ? (double)*hp : -1.0, keys, number("player.guns", 1), number("player.guns", 2), number("player.guns", 3), number("player.guns", 4),
            (double)run.at.x, (double)run.at.y, (double)run.at.z, l ? "" : " (no plan)");
 }
 

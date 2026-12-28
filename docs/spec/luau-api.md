@@ -45,7 +45,7 @@ on(event: string, handler: (...any) -> ...any) -> ()
 
 Changing or cancelling a hit leaves its push in place. A fallen monster can still take hits, so check `ent.alive` if only the living matter. The player can lose health without a hit on a hard landing, in lava or harmful liquid, when health above `player.drain_above` (normally 200) runs down and from part of a laser barrier. These losses give no `damage` event.
 
-Each player takes a separate copy. A host script sees only the host’s pickups. Sharing the effect of a pickup on a door gives no second event. The two pickup events cover items offered through `item.pickup`. A weapon granted directly outside that call gives neither. Wait until `tick` to spawn an entity or fire a trigger in response.
+Each player takes a separate copy. A host script sees only the host’s pickups. A key that a friend picked up and the shared effect of a pickup on a door give no second event. The two pickup events cover items offered through `item.pickup`. A weapon granted directly outside that call gives neither. Wait until `tick` to spawn an entity or fire a trigger in response.
 
 During `death` you can still read `ent.kind`, `ent.pos`, `ent.ori` and `ent.id`, even if the body has gone. Health is 0 and `alive` is false. A body that burst leaves a stale handle after the handler. A monster that gets back up can give another `death`. A thing that the map takes away has not died and gives none. The killer can be unknown (`nil`), as with a blast from a barrel, drowning or a fall.
 

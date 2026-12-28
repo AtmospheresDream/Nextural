@@ -639,7 +639,7 @@ static void a_guest_gets_his_kill(const letter *hello)
 {
     uint8_t room[NX_NET_BLOB_MAX];
     begin(HOST);
-    beast("xBrute", 500, 20);
+    world[beast("xBrute", 500, 20)].wire.sends = 78;
     nmail = 0;
     deliver(hello, 1);
     run(30);
@@ -655,7 +655,7 @@ static void a_guest_gets_his_kill(const letter *hello)
     nx_coop_message(JOINER, HIT, l.v, 1);
     run(4);
     assert(nxc_take_ends((const uint8_t *)last(GONE)->blob, last(GONE)->v[0].len, &head, &end, 1) == 1);
-    assert(end.id == met.id && end.how == NX_BEAST_FALL && end.by == JOINER);
+    assert(end.id == met.id && end.how == (NX_BEAST_FALL | END_CALLS) && end.by == JOINER);
 }
 
 static void meets_first(void)

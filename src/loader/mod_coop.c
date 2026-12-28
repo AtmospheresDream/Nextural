@@ -68,13 +68,6 @@ int coop_here(int id)
 int nx_coop_down(int peer) { return coop.joined && people[peer].fell; }
 int nx_coop_follows(void) { return coop.joined && people[NX_NET_HOST_ID].flags & PRESENT; }
 
-uint32_t coop_yaw_bits(float yaw)
-{
-    return (uint32_t)lround(remainder((double)yaw, 2 * 3.14159265358979) * 128 / 3.14159265358979) & 255;
-}
-
-float coop_yaw_of(uint32_t word) { return (float)((int8_t)(word & 255) * 3.14159265358979 / 128); }
-
 void nx_coop_round(void)
 {
     nx_coop_reset_down();
@@ -304,6 +297,8 @@ void nx_coop_frame(nx_net *session, int tick, int same_map)
         }
         return;
     }
+    if (!coop.joined && host && nx.ctx->in_level)
+        coop_uses_recall();
     coop.joined = 1;
     if (coop.down) {
         nx_game_ent self;

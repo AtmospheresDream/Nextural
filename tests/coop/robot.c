@@ -12,6 +12,7 @@
 #define PLAN "mods/coop_test.txt"
 #define CODE "mods/coop_code.txt"
 #define JOIN "mods/coop_join.txt"
+#define ORDERS "mods/coop_orders.txt"
 #define SHOTS "mods/coop_shots.txt"
 
 enum { NOBODY, HOSTS, JOINS };
@@ -28,7 +29,7 @@ static struct {
     int role, port, shots, die, kill, late, waiting, has_place, stage, duel, show, only, duck, blow, leave, save, load, loaded, flood;
     float keep, yaw, angle, watch, pace;
     vec place;
-    int stops, pause, press, players, seat, share, rows;
+    int stops, pause, press, players, seat, share, rows, puzzle;
     stop stop[STOPS];
 } plan;
 
@@ -37,6 +38,26 @@ static struct {
     float yaw, pitch, base;
     uint64_t second;
 } robot;
+
+static void save_slot(int slot)
+{
+    typedef struct {
+        uint32_t words[7];
+    } string;
+    string at;
+    char path[] = "save/slot0.sav";
+    uint32_t save = nx_addr_of("save.written");
+    path[9] = (char)('0' + slot);
+    if (save && !nx_gstr_make(&at, path, sizeof path - 1))
+        ((void (*)(string))(uintptr_t)save)(at);
+}
+
+static void load_slot(int slot)
+{
+    int *pending = (int *)(uintptr_t)nx_addr_of("save.pending_slot");
+    if (pending)
+        *pending = slot;
+}
 
 #include "ends.inc"
 #include "arena.inc"
@@ -89,6 +110,8 @@ void nx_steps_open(int route)
             to->what = (int)strtoul(value, NULL, 10);
         } else if (!strcmp(line, "rows")) {
             plan.rows = whole;
+        } else if (!strcmp(line, "puzzle")) {
+            plan.puzzle = whole;
         } else if (!strcmp(line, "share")) {
             plan.share = whole;
         } else if (!strcmp(line, "pause"))
@@ -165,20 +188,39 @@ int coop_test_start(const char *map, int skill)
     return nx_menu_start(map, skill);
 }
 
-void nx_steps_awake(int playing)
+static int take_file(const char *path, char *out, size_t cap)
 {
     unsigned char *data;
     size_t len;
+    if (!nx_file_read(path, cap - 1, &data, &len))
+        return 0;
+    memcpy(out, data, len);
+    out[len] = 0;
+    free(data);
+    return nx_file_io.remove_file(NULL, path);
+}
+
+static void take_orders(void)
+{
+    char text[512], what[16], more[64];
+    if (!take_file(ORDERS, text, sizeof text))
+        return;
+    for (char *line = strtok(text, "\r\n"); line; line = strtok(NULL, "\r\n"))
+        if (sscanf(line, "%15s %63[^\r\n]", what, more) == 2)
+            do_act(what, more);
+}
+
+void nx_steps_awake(int playing)
+{
     char ticket[66] = "";
     steps_awake(leg_count || act_count ? 0 : playing);
     if (leg_count || act_count)
         ends_frame();
-    if (!plan.waiting || !nx_file_read(JOIN, sizeof ticket - 1, &data, &len))
+    if (plan.role)
+        take_orders();
+    if (!plan.waiting || !take_file(JOIN, ticket, sizeof ticket))
         return;
-    memcpy(ticket, data, len);
-    free(data);
     ticket[strcspn(ticket, "\r\n")] = 0;
-    plan.waiting = 0;
     nx_log("coop robot: join %s", nx_session_join(ticket) ? "sent" : "refused");
 }
 
@@ -351,28 +393,20 @@ static void strike(int key, int down)
 
 static void write_slot(int t)
 {
-    typedef struct {
-        uint32_t words[7];
-    } string;
-    string at;
-    char path[] = "save/slot0.sav";
-    uint32_t save = nx_addr_of("save.written");
-    path[9] = (char)('0' + plan.loaded);
-    if (plan.save <= 0 || t < plan.save * 60 || !save || nx_gstr_make(&at, path, sizeof path - 1))
+    if (plan.save <= 0 || t < plan.save * 60)
         return;
     plan.save = 0;
-    ((void (*)(string))(uintptr_t)save)(at);
+    save_slot(plan.loaded);
 }
 
 static void read_slot(int t)
 {
-    int *slot = (int *)(uintptr_t)nx_addr_of("save.pending_slot");
-    if (!plan.load || t < plan.load * 60 || !slot)
+    if (!plan.load || t < plan.load * 60)
         return;
     plan.load = 0;
     plan.loaded = 1;
     plan.save = -3;
-    *slot = 0;
+    load_slot(0);
 }
 
 static void stage(int t)
@@ -471,8 +505,6 @@ static void row_charges(int elapsed)
         supplied = next = down = returned = steps = 0;
         first.gen = 0;
     }
-    if (!steps && !coop_together(plan.players))
-        return;
     int t = ++steps;
     if (supplied < 5 && t > 5 * supplied) {
         nx.api.player_give(nx.api.ctx, supplied ? "ammo_remote" : "gun_remote", &(nx_game_ent){0});
@@ -496,6 +528,8 @@ static void row_charges(int elapsed)
         next = t + 48;
         tell(WM_RBUTTONDOWN, MK_RBUTTON, 0);
     }
+    if (n == 2 && !returned && !coop_together(plan.players))
+        next = t + 120;
     if (n == 2 && !returned && t >= next && first.gen) {
         nx_game_ent me;
         if (nx.api.player_get(nx.api.ctx, &me) && nx_engine_use(first, me.index)) {
@@ -524,6 +558,8 @@ int nx_steps_frame(void)
         run.told = 1;
         coop_record_start();
     }
+    if (plan.puzzle)
+        coop_record_puzzle();
     if (leg_count || act_count)
         return 1;
     watch();

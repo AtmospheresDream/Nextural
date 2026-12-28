@@ -1,0 +1,18 @@
+format = 1
+id = coop_late
+title = Late
+version = 1.0.0
+description = Everything that can be opened before a friend arrives.
+script = scripts/main.luau
+scope = campaign
+
+[campaign late]
+title = Late
+episode = late1
+
+[episode late1]
+title = Late
+maps = field ending
+
+[map field]
+title = Field

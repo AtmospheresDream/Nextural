@@ -61,8 +61,6 @@ double coop_clock_mine(const coop_clock *c, double sent) { return sent + fmin(c-
 
 void coop_track_clear(coop_track *t) { memset(t, 0, sizeof *t); }
 
-double coop_track_last(const coop_track *t) { return t->n ? t->known[t->n - 1].at : 0; }
-
 static float apart(int part, float from, float to)
 {
     return part == COOP_TURN || part == COOP_PITCH ? coop_turned(to - from) : to - from;

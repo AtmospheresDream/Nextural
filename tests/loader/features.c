@@ -244,6 +244,11 @@ void nx_engine_watch_use(int (*want)(const char *kind), nx_use_sink sink_fn)
     (void)want;
     (void)sink_fn;
 }
+int nx_engine_take(nx_game_ent item)
+{
+    (void)item;
+    return 0;
+}
 int nx_engine_use(nx_game_ent ent, uint32_t who)
 {
     (void)ent;
@@ -853,8 +858,10 @@ static void fake_read_slot(gd_path path)
 
 static void nothing(void) {}
 
+static unsigned chosen_maps;
 static void choose_nothing(void)
 {
+    ++chosen_maps;
     game_state = -3;
 }
 
@@ -2834,8 +2841,18 @@ static void test_floors(nx_ctx *ctx)
         uint64_t until = nx_net_now_ms() + 60000;
         while (i > 2 && !nx_floor_ready((uint32_t)strtoul(seed, NULL, 16), i))
             assert(nx_net_now_ms() < until);
+        game_state = 1;
+        chosen_maps = 0;
         binding(&nx_mod_campaign, "map.choose_next")->handler();
-        assert(nx_gstr_read(map_name, name, sizeof name) >= 0 && game_state == -3);
+        assert(nx_gstr_read(map_name, name, sizeof name) >= 0 && game_state == -3 && chosen_maps == 1);
+        for (int state = -3; state < -1; ++state) {
+            game_state = state;
+            binding(&nx_mod_campaign, "map.choose_next")->handler();
+            nx_campaign_next(NULL);
+            assert(chosen_maps == 1 && game_state == state);
+        }
+        nx_campaign_next(name);
+        assert(chosen_maps == 2 && game_state == -3);
         enter(name);
         snprintf(other, sizeof other, "Floor %u", i);
         floor_is(seed, i, other);

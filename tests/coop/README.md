@@ -27,9 +27,11 @@ Each session waits for a place in `tools/smoke/turn`. Start with `-j 1` on a sha
 | `zoo` | `mods/coop_zoo`: the same hall. A script of the host makes one monster of each kind, one a second, and leaves each 1 health after six seconds. Takes `-t 90`. Only when asked for by name. |
 | `boss` | The last level of Ember Station, right beside the boss. |
 | `hall` | The hall of `horde` with nobody in it, for looking at a player. Only when asked for by name. |
+| `keys` | `mods/coop_keys`: a hall with a red, a green and a blue key and their doors. The green key is linked to a block. Only when asked for by name. |
 | `press` | `mods/coop_press`: a hall with a lever, a switch and a valve that open things, a button that calls a lift, a use door, a key door with its key, and the exit button. For the plan lines `stop`, see below. Only when asked for by name. |
+| `late` | `mods/coop_late`: gates, fields, doors, timers, counters, boxes and lifts that hang on numbers, for a guest who comes after the others opened things. See "A friend who comes late". |
 | `share` | `mods/coop_share` has glass over an exit, a crate, a generator, shot switches and doors, a timed field and an explosive barrel beside a turret. Only when asked for by name. |
-| `way` | From the exit of one map to the first step in the next, and to the end of the campaign. `COOP_MOD` is the folder of a campaign, `COOP_MAP` the map to begin with, and the plan lines `leg` and `act` say what the robots do, see below. Only when asked for by name. |
+| `way` | From the exit of one map to the first step in the next, and to the end of the campaign. `COOP_SKILL=5` begins on another difficulty than the 2 that `act = 6 start MAP` uses. `COOP_MOD` is the folder of a campaign, `COOP_MAP` the map to begin with, and the plan lines `leg` and `act` say what the robots do, see below. Only when asked for by name. |
 | `start` | The first level of the game with `examples/horde_coop`: all players begin without a weapon. Only when asked for by name. |
 
 | Condition | Line between the games |
@@ -152,6 +154,23 @@ In `host-share.txt` and `join-share.txt`, an `S` line gives milliseconds on the 
 
 `P` gives the stop where the robot pressed fire, counting from zero. `L` records the launch time, load, shot number, weapon, XYZ and first direction in radians. `H` records the local hit time, load, shot number, placement, object kind, damage and whether the object reacted. `T` records a switch send with time in milliseconds, load, placement, turn, shot number, player, request number and tag. The repeating switch sends to 21. Its timer sends to 22. The once switch sends to 23.
 
+
+## A friend who comes late
+
+```sh
+tests/coop/run -n late -j 1 -t 50 -l 8 late-near late-bad
+tests/coop/run -n late4 -j 1 -P 4 -t 70 -l 40 late-bad
+COOP_JOIN_PLAN="$(cat tests/coop/late-join)"$'\nact = 10 save 0\nact = 13 load 0' \
+	tests/coop/run -n late-load -j 1 -t 45 -l 8 late-near
+awk -f tests/coop/puzzle.awk OUT/late-bad/host-puzzle.txt OUT/late-bad/join-puzzle.txt
+```
+
+`late-host` and `late-join` give the plans. The host presses switches, kills guards and opens doors before the guest is there. Later both of them press and kill once more. Two acts belong to it: `press TAG` uses the nearest thing in the list that sends TAG (`press 13,2` skips two of them), `slay TAG` kills a guard that sends it. A guest has to stand within 512 units of what he presses, so his plan goes there first. `save N` and `load N` write and read a slot, `die 1` kills the player, and `fire 1`, `fire 0` press the button that starts him again.
+
+`puzzle = 1` in the plan, or `COOP_PUZZLE=1` for any other part, writes `ROLE-puzzle.txt`: ten times a second every row of the map with a number, a door, a gate, a field, a timer or a lift that changed. An `S` line has the clock in milliseconds, the load, the step, ready or not, and the map. An `R` line has the row, class, there or not, asleep, still, up, 0, frame, wait, the second wait, tag, sends, count, extra, flags and the place now.
+
+`puzzle.awk` compares two of these files from three seconds after the guest is ready. Rows that moved in the last two seconds are left out. It lists each row that differs, with both lines, and says if it stayed so to the end.
+
 ## From one map to the next
 
 ```sh
@@ -165,7 +184,17 @@ COOP_JOIN_PLAN=$'leg = ember_station__ember_a 6 2 202 0 -5450 0' \
 | --- | --- |
 | `leg = MAP AFTER FIRE X Y Z YAW` | up to 8, one for each map. AFTER seconds after the start of the map the robot is put at the place and presses use once a second until the level ends. 0 leaves him where he is. FIRE seconds after the end he begins to press fire, 0 for never |
 | `map = MAP` | the `act` lines below it are only for this map |
-| `act = SECOND WHAT` | up to 160, counted from the first step in a map. The first map waits for everyone. `menu` opens the pause menu, `menu 0` closes it, `leave` leaves the session, `start MAP` begins a new game there, `die` takes all health, `keep 200` holds it at 200, `go X,Y,Z,YAW` puts the robot at a place, with a fifth number for the tilt of the view, `look YAW,TILT` turns him, `walk 1` and `walk 0` press and let go of forward, `jump` jumps, `fire 1` and `fire 0` press and let go of fire, `tap` presses the use key once, `use` presses use at the nearest lever, `gift NAME` gives a thing, `kill` kills all monsters as the host, `near` writes what stands around into the log, `wait N` changes the setting **Exit waits**, `end N` writes N into `level.end`, `keys` gives keyboard and mouse back to the game, which a test run otherwise takes away |
+| `act = SECOND WHAT` | up to 160, counted from the first step in a map. The first map waits for everyone. `menu` opens the pause menu, `menu 0` closes it, `leave` leaves the session, `start MAP` begins a new game there, `die` takes all health, `keep 200` holds it at 200, `go X,Y,Z,YAW` puts the robot at a place, with a fifth number for the tilt of the view, `look YAW,TILT` turns him, `walk 1` and `walk 0` press and let go of forward, `jump` jumps, `fire 1` and `fire 0` press and let go of fire, `tap` presses the use key once, `use` presses use at the nearest lever, `gift NAME` gives a thing, `kill` kills all monsters as the host, `near` writes what stands around into the log, `wait N` changes the setting **Exit waits**, `end N` writes N into `level.end`, `keys` gives keyboard and mouse back to the game, which a test run otherwise takes away, `take NAME` puts the robot on the first thing with this name, `kick N` kicks player N as the host |
+
+While a game runs, write such lines without the second into `mods/coop_orders.txt`, for example `take item_redkey`. The robot does them at once and removes the file. A guest who is not in a session joins with each new `mods/coop_join.txt`.
+
+```sh
+COOP_JOIN_PLAN=$'act = 4 take item_redkey\nact = 7 take item_greenkey\nact = 10 take item_bluekey' \
+COOP_HOST_PLAN=$'act = 14 go -1200,8,700,3.14\nact = 18 go -550,8,700,3.14\nact = 22 go 50,8,700,3.14' \
+	tests/coop/run -n keys -t 26 keys-near keys-bad
+```
+
+`keys=` in the lines `ends:` counts the red, blue and green keys of a player. On the stock level `e5m1` the blue key rides on a train that stands elsewhere in each game.
 
 The movements of doors and lifts are in `host-movers.txt` and `join-movers.txt`, as for a tour. Each game writes a line `ends:` into its `loader.log` whenever the map, `level.end`, `game.state`, the menu or life and death change, with the time in seconds. Both use the same clock, so the difference of two lines is what one player waits for the other.
 

@@ -13,7 +13,7 @@ typedef struct {
     nx_look look;
     nx_pose now;
     uint16_t turnover;
-    uint8_t used, over, by, met, tell, late;
+    uint8_t used, over, by, met, tell, late, calls;
     double over_at, sent[NX_NET_PEERS_MAX + 1];
     unsigned over_tick, changed[BEAT_PLACE + 1], known[NX_NET_PEERS_MAX + 1][BEAT_PLACE + 1];
 } beast;
@@ -243,6 +243,7 @@ static int fell(beast *b, const nx_pose *p)
         return 0;
     memcpy(&b->now, p, sizeof *p);
     coop_break_receivers(b->sends);
+    b->calls = b->sends > 0 ? END_CALLS : 0;
     finish(b, NX_BEAST_FALL);
     return 1;
 }
@@ -481,7 +482,7 @@ static void share_ends(int id)
     int n = 0;
     for (int i = 0; i < HERD; ++i) {
         beast *b = &herd[i];
-        coop_end e = {(uint16_t)i, b->turnover, b->over, b->by, coop_stamp(b->over_at)};
+        coop_end e = {(uint16_t)i, b->turnover, (uint8_t)(b->over | b->calls), b->by, coop_stamp(b->over_at)};
         if (!b->used || !(b->tell & bit))
             continue;
         if (!(more = nxc_put_end(room, sizeof room, used, &e)))
@@ -586,8 +587,10 @@ static int on_kill(nx_game_ent ent, int blown)
     int i = scanned ? number_of(ent) : -1;
     if (i >= 0 && !gone(&herd[i])) {
         nx_pose p;
-        if (!herd[i].over && herd[i].sends > 0 && nx_engine_pose(ent, &p) && p.hp <= 0)
+        if (!herd[i].over && herd[i].sends > 0 && nx_engine_pose(ent, &p) && p.hp <= 0) {
             coop_break_receivers(herd[i].sends);
+            herd[i].calls = END_CALLS;
+        }
         finish(&herd[i], blown ? NX_BEAST_BLOWN : NX_BEAST_BURST);
     }
     return 0;

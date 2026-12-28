@@ -39,6 +39,7 @@ typedef struct {
     uint8_t how, by;
     uint16_t stamp;
 } coop_end;
+enum { END_HOW = 31, END_CALLS = 32 };
 
 typedef struct {
     uint16_t id;

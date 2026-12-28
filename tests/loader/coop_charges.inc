@@ -147,6 +147,22 @@ static void check_charges(const letter *hello)
     coop_charges_frame();
     assert(!last(GEAR) && bangs == 2);
     placements.arm = arm_charge;
+    for (int i = 0; i < COOP_CHARGES + 8; ++i)
+        throw_stick((float)(100 + i));
+    see_charges(HOST, COOP_CHARGES, 0);
+    letter later = first;
+    ++later.blob[COOP_HEADER + 6];
+    ++later.blob[COOP_HEADER + 6];
+    receive_charge(JOINER, &later);
+    see_charges(JOINER, 1, 0);
+    nmail = 0;
+    coop_charges_reset();
+    begin(HOST);
+    for (int id = JOINER; id <= FOURTH; ++id)
+        say(id, hello);
+    run(20);
+    nmail = 0;
+    placements.arm = arm_charge;
     placements.charges[0] = put("xRemote", 40, 20);
     coop_charges_reset();
     coop_charges_frame();

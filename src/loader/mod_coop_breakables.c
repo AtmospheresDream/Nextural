@@ -3,6 +3,7 @@
 
 enum { PLAYERS = NX_NET_PEERS_MAX + 1, HEADER = COOP_HEADER, BATCH = 110, PER_SECOND = 96, TRAIL = 48, PERIOD = 250 };
 enum { NO_SHOT = NX_SHOT_BLAST + 1, TURNS = 8 };
+enum { SHARED = 1, LINKED = 2, LOOK = 30, ASTRAY = 3, CALLS = 16, LOOSE = PROP_UP | PROP_STOP | PROP_GONE };
 typedef struct {
     float paid;
     uint64_t at, sent_at;
@@ -16,7 +17,7 @@ typedef struct {
     uint64_t fired_at, repeat_at, received_at, fuse_until;
     unsigned muted_at;
     uint16_t confirmed, stamp, delivered, issued, sample;
-    uint8_t owner, awarded, tracked, changed, repairs, health, echo, counted, fuse, blocked;
+    uint8_t owner, awarded, tracked, changed, repairs, health, echo, counted, fuse, blocked, trap, mine, astray;
 } object;
 typedef struct {
     coop_change c;
@@ -62,7 +63,9 @@ static const char *const drops[] = {
 };
 
 static int lever(int k) { return k >= PROP_SWITCH && k <= PROP_DOOR; }
-static int receiver(int k) { return (k >= PROP_EXIT && k <= PROP_TIMER) || k == PROP_COUNTER; }
+static int receiver(int k) { return (k >= PROP_EXIT && k <= PROP_TIMER) || (k >= PROP_COUNTER && k <= PROP_TRIG); }
+static int opener(int k) { return k == PROP_GLASS || k == PROP_WALL || k == PROP_POWER; }
+static int removable(int k) { return k == PROP_TIMER || (k >= PROP_COUNTER && k <= PROP_TRIG && k != PROP_GATE); }
 static int explosive(int k) { return k >= PROP_BARREL && k <= PROP_EXTINGUISHER; }
 static uint8_t bit(int id) { return (uint8_t)(1u << (id - 1)); }
 static int broken(const object *o) { return (o->state.flags & PROP_GONE) != 0; }
@@ -151,6 +154,12 @@ int coop_ignore_prop(uint32_t by)
     return (who && who != coop_me()) || (mode != LOCAL && coop_prop_guest() && !blast && by && !who && by <= INT32_MAX);
 }
 
+static int personal(int kind)
+{
+    return kind == PROP_FIELD || kind == PROP_TIMER || kind == PROP_COUNTER ||
+           (kind == PROP_EXIT && coop.joined && !nx_net_is_host(coop.net));
+}
+
 void coop_bind_prop(unsigned index, const coop_placement *p)
 {
     if (index >= COOP_ROWS || !p->kind || p->kind >= PROP_COUNT || !p->ent.gen || !isfinite(p->hp))
@@ -170,7 +179,63 @@ void coop_bind_prop(unsigned index, const coop_placement *p)
         o->place.ent.gen = 0;
         return;
     }
+    if (broken(o) && !receiver(p->kind))
+        o->state.turn = o->changed = 1;
+    o->tracked = receiver(p->kind) && !(placements.at[index].own && personal(p->kind)) ? SHARED : 0;
     rows[nrows++] = (uint16_t)index;
+}
+
+void coop_break_private(int tag)
+{
+    for (unsigned i = 0; tag > 0 && i < COOP_ROWS; ++i)
+        if (receiver(objects[i].place.kind) && objects[i].place.tag == tag && objects[i].tracked & SHARED) {
+            objects[i].tracked &= LINKED;
+            if (objects[i].place.kind == PROP_TIMER || objects[i].place.kind == PROP_COUNTER)
+                coop_break_private(objects[i].place.sends);
+        }
+}
+
+static int loose(const object *o)
+{
+    return placements.at[o->state.row].own && !(o->tracked & LINKED) && personal(o->place.kind);
+}
+
+static void let_go(object *o, int follows)
+{
+    coop_row *r = &placements.at[o->state.row];
+    if (!personal(o->place.kind) || r->own)
+        return;
+    r->own = 1;
+    o->tracked &= LINKED;
+    o->mine = 0;
+    o->repairs = UINT8_MAX;
+    if (!follows || o->place.sends <= 0 || (o->place.kind != PROP_TIMER && o->place.kind != PROP_COUNTER))
+        return;
+    for (unsigned i = 0; i < nrows; ++i)
+        if (objects[rows[i]].place.tag == o->place.sends)
+            let_go(&objects[rows[i]], 1);
+}
+
+int coop_prop_listens(unsigned index, const char *used, int scripted)
+{
+    object *o = &objects[index];
+    if (index >= COOP_ROWS || !receiver(o->place.kind))
+        return 1;
+    if (scripted && !coop_relaying()) {
+        let_go(o, 1);
+        return 1;
+    }
+    if (!coop.joined || !coop_prop_shared() || !o->tracked)
+        return 1;
+    if (o->place.kind == PROP_FIELD && used && !coop_relaying() && !replay &&
+        (!strncmp(used, "xTrig", 5) || strstr(used, "Item") || !strcmp(used, "xKeyCard")))
+        o->mine = 1;
+    return o->mine;
+}
+
+int coop_prop_covered(unsigned index)
+{
+    return coop_prop_shared() && index < COOP_ROWS && receiver(objects[index].place.kind) && objects[index].tracked;
 }
 
 void coop_break_reset(void)
@@ -187,10 +252,14 @@ void coop_break_reset(void)
     for (unsigned i = 0; placements.valid && i < placements.count; ++i) {
         const coop_row *r = &placements.at[i];
         if (!r->removed || r->roots != 1 || !r->kind || r->kind >= PROP_COUNT ||
-            lever(r->kind) || receiver(r->kind) || objects[i].place.kind)
+            lever(r->kind) || objects[i].place.kind || (receiver(r->kind) && !removable(r->kind)) ||
+            (r->kind >= PROP_GATE && r->kind <= PROP_TRIG && r->tag <= 0))
             continue;
+        int called = receiver(r->kind);
         objects[i] = (object){.place.kind = r->kind, .awarded = r->granted, .changed = 1,
-                              .state = {.row = (uint16_t)i, .kind = r->kind, .turn = 1, .flags = PROP_GONE}};
+                              .tracked = called ? SHARED : 0,
+                              .state = {.row = (uint16_t)i, .kind = r->kind, .turn = !called,
+                                        .flags = r->kind == PROP_TRIG ? PROP_UP : PROP_GONE}};
         rows[nrows++] = (uint16_t)i;
     }
 }
@@ -211,7 +280,7 @@ void coop_break_history(int sends, int past)
         return;
     for (unsigned i = 0; i < nrows; ++i) {
         object *o = &objects[rows[i]];
-        if (!o->tracked || o->place.tag != sends || broken(o))
+        if (!o->tracked || o->place.tag != sends || broken(o) || receiver(o->place.kind))
             continue;
         if (o->muted_at && !past)
             listen(o);
@@ -380,6 +449,8 @@ static int plausible(int id, const object *o, const coop_change *c)
         if (explosive(b->place.kind) && b->owner == id && now - b->fired_at < 1500 &&
             coop_apart(b->place.start, target) < 1100 * 1100)
             return 1;
+        if (o->place.kind == PROP_WALL && b->place.kind == PROP_POWER && broken(b))
+            return 1;
     }
     return 0;
 }
@@ -390,10 +461,10 @@ static void link_receivers(int32_t tag, int depth, uint8_t repairs)
         return;
     for (unsigned i = 0; i < nrows; ++i) {
         object *o = &objects[rows[i]];
-        if (o->place.tag == tag && (repairs ? !o->tracked || (repairs & ~o->repairs) : !o->blocked) &&
+        if (o->place.tag == tag && (repairs ? !(o->tracked & LINKED) || (repairs & ~o->repairs) : !o->blocked) &&
             (receiver(o->place.kind) || lever(o->place.kind))) {
             if (repairs) {
-                o->tracked = 1;
+                o->tracked |= LINKED;
                 o->repairs |= repairs;
             } else
                 o->blocked = 1;
@@ -406,6 +477,25 @@ static void link_receivers(int32_t tag, int depth, uint8_t repairs)
 void coop_break_receivers(int sends)
 {
     link_receivers(sends, 0, UINT8_MAX);
+}
+
+static void trap(int tag, int depth)
+{
+    for (unsigned i = 0; tag > 0 && depth < 8 && i < nrows; ++i) {
+        object *o = &objects[rows[i]];
+        if (o->place.tag != tag || !o->tracked)
+            continue;
+        if (o->place.kind == PROP_FIELD && (o->state.flags & PROP_UP)) {
+            o->trap = 1;
+            o->mine |= depth && coop_prop_guest();
+        } else if (o->place.kind == PROP_TIMER)
+            trap(o->place.sends, depth + 1);
+    }
+}
+
+void coop_break_trap(int sends)
+{
+    trap(sends, 0);
 }
 
 static void changed(object *o, const coop_change *c)
@@ -421,7 +511,7 @@ static void changed(object *o, const coop_change *c)
         if (coop_switch_log && c->kind != PROP_DOOR && o->place.sends)
             coop_switch_log(c, o->place.sends);
         if (!coop_prop_guest()) {
-            o->tracked = 1;
+            o->tracked |= LINKED;
             o->repairs = UINT8_MAX;
         }
     } else {
@@ -479,14 +569,22 @@ void coop_prop_hit(unsigned index, float damage, int action, int drop)
 static int good(const coop_change *c, int op)
 {
     const object *o = &objects[c->row];
-    if (c->kind != o->place.kind || !o->place.ent.gen || (c->drop && !o->place.loot))
+    if (c->kind != o->place.kind || (c->drop && !o->place.loot))
+        return 0;
+    if (!o->place.ent.gen && !(op == MAP_SAVE && placements.restored && o->state.kind))
         return 0;
     if (op == MAP_SAVE || op == MAP_FIX) {
         if (lever(c->kind))
             return c->flags <= 3 && !c->drop && c->wait <= 60 && c->extra >= 0 && c->extra <= UINT16_MAX;
         if (receiver(c->kind)) {
-            if (c->drop || c->turn || c->delay || c->value)
+            if (c->flags == LOOSE)
+                return personal(c->kind) && !c->drop && !c->turn && !c->delay && !c->value && !c->wait && !c->extra;
+            if (c->drop || c->turn || c->delay || (c->value && c->kind != PROP_GATE))
                 return 0;
+            if (c->kind == PROP_GATE)
+                return !c->wait && !c->extra && (c->flags == 0 || c->flags == PROP_STOP);
+            if (c->kind == PROP_HARD || c->kind == PROP_TRIG)
+                return !c->wait && !c->extra && (!c->flags || c->flags == (c->kind == PROP_HARD ? PROP_GONE : PROP_UP));
             if (c->kind == PROP_TIMER)
                 return c->flags == 0 || c->flags == PROP_STOP || c->flags == PROP_GONE;
             if (c->kind == PROP_COUNTER)
@@ -550,6 +648,11 @@ static int write_change(uint8_t *b, int op, const coop_change *c)
 
 static void watch_state(object *o);
 
+static coop_change let_loose(const object *o)
+{
+    return (coop_change){.row = o->state.row, .kind = o->place.kind, .flags = LOOSE};
+}
+
 int coop_break_intro(int id)
 {
     partner *p = &peers[id];
@@ -564,7 +667,11 @@ int coop_break_intro(int id)
             watch_state(o);
             o->peer[id].sent = o->state.turn;
             o->repairs &= (uint8_t)~bit(id);
-            if (!o->changed)
+            if (loose(o)) {
+                p->saved[p->count++] = let_loose(o);
+                continue;
+            }
+            if (!o->changed && !(o->tracked && receiver(o->place.kind)))
                 continue;
             if (broken(o) && !o->state.drop && !receiver(o->place.kind))
                 p->bits[rows[i] / 8] |= (uint8_t)(1u << (rows[i] % 8));
@@ -590,6 +697,12 @@ int coop_break_intro(int id)
         p->next = next;
     }
     return p->next < p->count;
+}
+
+static int repeats(const incoming *in, const incoming *old)
+{
+    return in->from == old->from && in->c.row == old->c.row && in->c.ticket == old->c.ticket &&
+           (in->op == MAP_DAMAGE) == (old->op == MAP_DAMAGE) && in->c.value <= old->c.value;
 }
 
 void coop_hear_map(int from, int msg, const uint8_t *data, size_t len)
@@ -625,7 +738,7 @@ void coop_hear_map(int from, int msg, const uint8_t *data, size_t len)
         staging = 0;
         for (unsigned i = 0; i < COOP_ROWS; ++i) {
             int k = objects[i].place.kind;
-            if ((data[HEADER + i / 8] >> (i % 8) & 1) && (!k || lever(k) || receiver(k)))
+            if ((data[HEADER + i / 8] >> (i % 8) & 1) && (lever(k) || receiver(k)))
                 return;
         }
         memcpy(p->bits, data + HEADER, COOP_BITS);
@@ -656,17 +769,18 @@ void coop_hear_map(int from, int msg, const uint8_t *data, size_t len)
     p->used += (unsigned)n;
     for (int i = 0; i < n; ++i) {
         incoming in = {read[i], page.op, (uint8_t)from, 0, 0, page.stamp, now + 750};
-        if (host && lever(in.c.kind)) {
-            unsigned j = 0;
-            while (j < waiting && !(inbox[j].from == from && inbox[j].c.row == in.c.row &&
-                                     inbox[j].c.ticket == in.c.ticket))
-                ++j;
-            if (j < waiting)
-                continue;
-            in.held = (int16_t)(in.c.turn - objects[in.c.row].state.turn) > 1;
-        }
         if (host && !broken(&objects[in.c.row]))
             in.aimed = (uint8_t)plausible(from, &objects[in.c.row], &in.c);
+        if (host) {
+            unsigned j = 0;
+            while (j < waiting && !repeats(&in, &inbox[j]))
+                ++j;
+            if (j < waiting) {
+                inbox[j].aimed |= in.aimed;
+                continue;
+            }
+            in.held = lever(in.c.kind) && (int16_t)(in.c.turn - objects[in.c.row].state.turn) > 1;
+        }
         if (in.op == MAP_HEALTH) {
             object *o = &objects[in.c.row];
             if (o->received_at && now - o->received_at < 30000 && (int16_t)(page.stamp - o->stamp) <= 0)
@@ -688,18 +802,25 @@ void coop_break_ready(unsigned round)
     staging = 0;
 }
 
-static void restore(object *o, const coop_change *c)
+static int age_steps(uint16_t sample);
+
+static void restore(object *o, const coop_change *told)
 {
+    coop_change aged = *told, *c = &aged;
     if (broken(o) && !(c->flags & PROP_GONE)) {
         if (c->kind == PROP_COUNTER)
             reload = 1;
         return;
     }
+    if (c->kind == PROP_TIMER && !c->flags) {
+        int steps = age_steps(o->sample);
+        c->wait = c->wait > steps ? c->wait - steps : c->wait ? 1 : 0;
+    }
     if (!broken(o)) {
         ++replay;
         int done = live(o) && coop_props.apply(o->place.ent, c, 0);
         --replay;
-        if (!done && !(c->kind == PROP_COUNTER && (c->flags & PROP_GONE))) {
+        if (!done && !(receiver(c->kind) && (c->flags & PROP_GONE))) {
             if (c->kind == PROP_EXIT || c->kind == PROP_COUNTER)
                 reload = 1;
             return;
@@ -709,6 +830,122 @@ static void restore(object *o, const coop_change *c)
     o->confirmed = c->turn;
     o->changed = 1;
     award(o, c);
+}
+
+static int astray(const object *o, const coop_change *c)
+{
+    coop_change here = o->state;
+    int k = o->place.kind, alive = live(o) && coop_props.read(o->place.ent, &here) && !(here.flags & PROP_GONE);
+    if (!alive || (c->flags & PROP_GONE))
+        return alive;
+    switch (k) {
+    case PROP_EXIT:
+    case PROP_TRIG:
+        return (here.flags ^ c->flags) & PROP_UP;
+    case PROP_FIELD:
+        return !o->mine && (here.flags ^ c->flags) & PROP_UP;
+    case PROP_TIMER:
+        return here.flags != c->flags;
+    case PROP_COUNTER:
+        return here.wait != c->wait;
+    case PROP_GATE:
+        return here.value <= 0 && (here.flags & PROP_STOP) && (c->value > 0 || !(c->flags & PROP_STOP));
+    default:
+        return 0;
+    }
+}
+
+static int say(object *o)
+{
+    ++replay;
+    int done = coop_props.say && live(o) && coop_props.say(o->place.ent, o->place.kind, "open");
+    --replay;
+    return done;
+}
+
+static int apart(object *o, const coop_change *c)
+{
+    if (c->flags == LOOSE && receiver(c->kind))
+        let_go(o, 0);
+    return loose(o);
+}
+
+static void hear_receiver(object *o, const coop_change *c)
+{
+    coop_change here = o->state;
+    int k = c->kind, alive = !broken(o) && live(o) && coop_props.read(o->place.ent, &here) && !(here.flags & PROP_GONE);
+    if (k == PROP_FIELD && o->mine && !(c->flags & PROP_UP))
+        return;
+    if (k == PROP_COUNTER && alive && coop_props.say)
+        for (int i = 0; alive && here.wait > c->wait && i < CALLS && say(o); ++i) {
+            int before = here.wait;
+            alive = live(o) && coop_props.read(o->place.ent, &here) && !(here.flags & PROP_GONE);
+            if (alive && here.wait >= before)
+                break;
+        }
+    else if (alive && ((k == PROP_GATE && c->value < 30 && astray(o, c)) || (k == PROP_HARD && c->flags) ||
+                       (k == PROP_TRIG && astray(o, c))) && say(o)) {
+        o->state = *c;
+        o->changed = 1;
+        return;
+    } else if (k == PROP_TIMER && alive && (c->flags & PROP_GONE))
+        coop_call(o->place.sends);
+    if (k == PROP_GATE && !astray(o, c)) {
+        o->state = *c;
+        o->changed = 1;
+        return;
+    }
+    if (k == PROP_COUNTER && (c->flags & PROP_GONE) && alive)
+        coop_call(o->place.sends);
+    restore(o, c);
+}
+
+static void look_after(void)
+{
+    for (unsigned i = 0; i < nrows; ++i) {
+        object *o = &objects[rows[i]];
+        if ((coop.ticks + rows[i]) % LOOK || !o->tracked || !o->changed || !receiver(o->place.kind))
+            continue;
+        if (coop.down)
+            o->mine = 0;
+        if (!astray(o, &o->state))
+            o->astray = 0;
+        else if (++o->astray >= ASTRAY) {
+            coop_change c = o->state;
+            o->astray = 0;
+            o->state.flags &= (uint8_t)~PROP_GONE;
+            restore(o, &c);
+        }
+    }
+}
+
+static int ahead(const object *o, const coop_change *c)
+{
+    if (c->flags & PROP_GONE)
+        return 0;
+    switch (c->kind) {
+    case PROP_COUNTER:
+    case PROP_HARD:
+        return broken(o);
+    case PROP_TRIG:
+        return (o->state.flags & PROP_UP) && !(c->flags & PROP_UP);
+    case PROP_GATE:
+        return o->state.value > 0 && c->value <= 0;
+    default:
+        return 0;
+    }
+}
+
+static void wake(int sends)
+{
+    static const char *const starts[] = {"xBoxMover", "xConTurret", "xFireGen", "xMoveRotate", "xSetBgm"};
+    for (unsigned i = 0; sends > 0 && coop_props.pass && i < placements.count; ++i) {
+        const coop_row *r = &placements.at[i];
+        nx_wire w;
+        if (!r->kind && !r->removed && coop_listed(r->name, starts, NX_COUNT(starts)) &&
+            nx_engine_wire(r->ent, &w, 0) && w.tag == sends)
+            coop_props.pass(r->ent, 1);
+    }
 }
 
 static void install_page(void)
@@ -724,9 +961,19 @@ static void install_page(void)
     }
     for (int i = 0; i < p->count; ++i) {
         object *o = &objects[p->saved[i].row];
+        o->sample = p->stamp;
+        o->mine = 0;
+        if (apart(o, &p->saved[i]))
+            continue;
+        if (placements.restored && ahead(o, &p->saved[i]))
+            reload = 1;
+        if ((o->place.kind == PROP_COUNTER || o->place.kind == PROP_TIMER) && !broken(o) &&
+            (p->saved[i].flags & PROP_GONE))
+            wake(o->place.sends);
         restore(o, &p->saved[i]);
         o->delivered = o->confirmed;
-        o->tracked = (uint8_t)(lever(o->place.kind) || receiver(o->place.kind));
+        if (lever(o->place.kind))
+            o->tracked |= LINKED;
     }
     install = 0;
 }
@@ -829,7 +1076,7 @@ static void follow(const incoming *in)
                 o->state.drop = 0;
                 if (explosive(c->kind))
                     o->confirmed = 1;
-                if (o->place.sends > 0 && (c->kind == PROP_GLASS || c->kind == PROP_WALL))
+                if (o->place.sends > 0 && opener(c->kind))
                     reload = 1;
             }
             return;
@@ -954,6 +1201,10 @@ static void correct(object *o)
             if (c.delay > here.delay)
                 c.delay = here.delay;
         }
+    } else if (receiver(c.kind)) {
+        if (!apart(o, &c))
+            hear_receiver(o, &c);
+        return;
     }
     restore(o, &c);
 }
@@ -984,12 +1235,20 @@ static void watch_state(object *o)
         return;
     coop_change c = o->state;
     if (!coop_props.read(o->place.ent, &c)) {
-        if (c.kind != PROP_TIMER && c.kind != PROP_COUNTER)
+        if (!removable(c.kind))
             return;
         c.flags = PROP_GONE;
-        c.wait = 0;
+        c.wait = c.extra = 0;
     }
-    if (o->state.flags != c.flags || o->state.turn != c.turn || (c.kind == PROP_TIMER && !o->changed) ||
+    if (receiver(c.kind) && c.kind != PROP_GATE)
+        c.value = 0;
+    if (c.kind == PROP_TRIG && c.flags)
+        c.flags = PROP_UP;
+    if (o->trap)
+        c.flags |= PROP_UP;
+    if (o->state.flags != c.flags || o->state.turn != c.turn ||
+        (c.kind == PROP_TIMER && !o->changed && (o->tracked & LINKED)) ||
+        (c.kind == PROP_GATE && (o->state.value > 0) != (c.value > 0)) ||
         (c.kind == PROP_COUNTER && o->state.wait != c.wait)) {
         o->changed = 1;
         o->repairs = UINT8_MAX;
@@ -1047,7 +1306,7 @@ static void send_changes(int id, int op, uint64_t now)
             if (!(o->repairs & bit(id)) || a->sent != o->state.turn)
                 continue;
             msg = WORLD_PAGE;
-            c = o->state;
+            c = loose(o) ? let_loose(o) : o->state;
             if (lever(c.kind))
                 c.extra = a->refused;
         } else {
@@ -1118,8 +1377,10 @@ void coop_break_frame(void)
         --peers[from].waiting;
     }
     waiting = kept;
-    if (!host)
+    if (!host) {
         settle();
+        look_after();
+    }
     if (host)
         for (unsigned i = 0; i < nrows; ++i)
             watch_state(&objects[rows[i]]);
@@ -1139,8 +1400,7 @@ void coop_break_frame(void)
         if (o->muted_at && coop.ticks - o->muted_at >= 60)
             listen(o);
         if (o->echo && now >= o->repeat_at) {
-            int gate = broken(o) && o->place.sends > 0 &&
-                       (o->place.kind == PROP_GLASS || o->place.kind == PROP_WALL);
+            int gate = broken(o) && o->place.sends > 0 && opener(o->place.kind);
             if ((!gate && (host || !broken(o) || now - o->fired_at > 20000)) || o->confirmed)
                 --o->echo;
             o->repeat_at = now + (gate && now - o->fired_at > 500 ? 500 : PERIOD);

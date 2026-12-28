@@ -110,7 +110,8 @@ static void hear(const coop_told *t, double at)
     int down = (t->flags & AWAY) || ((p->flags & ALIVE) && !(t->flags & (ALIVE | SILENT)));
     if (down || (t->flags & PRESENT && p->load != t->load))
         coop_charges_changed(t->id, t->load, down);
-    if (down)
+    int uses_end = nx_net_is_host(coop.net) || t->id != NX_NET_HOST_ID;
+    if (down && uses_end)
         coop_doors_left(t->id);
     if (!(t->flags & PRESENT)) {
         if (!(t->flags & SILENT))
@@ -122,7 +123,8 @@ static void hear(const coop_told *t, double at)
         p->ready = 0;
         if (nx_net_is_host(coop.net))
             coop_rows_left(t->id);
-        coop_doors_left(t->id);
+        if (uses_end)
+            coop_doors_left(t->id);
         coop_uses_restart(t->id);
         if (nx_net_is_host(coop.net))
             coop_break_left(t->id);

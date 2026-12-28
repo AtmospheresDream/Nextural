@@ -1,0 +1,18 @@
+format = 1
+id = coop_keys
+title = Keys
+version = 1.0.0
+description = One hall with three keys and their doors, for two games side by side.
+script = scripts/main.luau
+scope = campaign
+
+[campaign keys]
+title = Keys
+episode = keys1
+
+[episode keys1]
+title = Keys
+maps = field ending
+
+[map field]
+title = Field

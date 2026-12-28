@@ -139,6 +139,27 @@ static letter lift_begins(const letter *hello, int ready)
     return *last(ready);
 }
 
+static void pressed_before(const letter *hello)
+{
+    begin(HOST);
+    uint32_t lever = put("xSwitch", 40, 10);
+    put("xSwitch", 140, 10);
+    placements.at[300] = (coop_row){.seen = 1, .roots = 1, .removed = 1, .name = "xTrig"};
+    lift = (nx_lift){0, 0, 1, 1};
+    nmail = 0;
+    greet(hello);
+    keep_saying(hello, 12);
+    int told = 0;
+    for (int i = 0; i < nmail; ++i)
+        if (mail[i].msg == USE && mail[i].to == JOINER) {
+            const uint8_t *b = (const uint8_t *)mail[i].blob;
+            unsigned row = b[8] | b[9] << 8;
+            assert(b[11] == 1 && b[10] == (row == 300 ? 130 : 129) && row >= lever);
+            ++told;
+        }
+    assert(told == 3);
+}
+
 static void pressed_by_two(const letter *hello, int ready, int use)
 {
     letter theirs = {.msg = use, .n = 4};

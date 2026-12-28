@@ -9,6 +9,25 @@ static void row_use(int id, uint16_t row, uint16_t seq, uint8_t action)
     nx_coop_message(id, USE, &(nx_net_value){.str = (const char *)b, .len = sizeof b}, 1);
 }
 
+static void loaded_after_presses(const letter *hello)
+{
+    for (int restored = 0; restored < 2; ++restored)
+        for (int up = 0; up < 2; ++up)
+            for (int turn = 1; turn < 3; ++turn) {
+                begin(JOINER);
+                uint32_t lever = put("xSwitch", 40, 10);
+                placements.restored = (uint8_t)restored;
+                keep_saying(hello, 30);
+                lift = (nx_lift){0, 0, 1, up};
+                pressed = 0;
+                people[HOST].load = coop.loads;
+                row_use(HOST, (uint16_t)lever, (uint16_t)turn, 129);
+                run(2);
+                assert(!!pressed == (!restored || up != (turn & 1)));
+            }
+    placements.restored = 0;
+}
+
 static void check_rows(const letter *hello)
 {
     nx_actor a;
@@ -73,17 +92,51 @@ static void check_rows(const letter *hello)
     coop_hear_map(JOINER, IMPACT, (const uint8_t *)offer.blob, offer.v[0].len);
     assert(coop_exact(JOINER));
     placements.gone[0] = 1;
+    strcpy(placements.at[9].name, "xDeco");
+    strcpy(placements.at[10].name, "xDeco");
+    strcpy(placements.at[11].name, "xTrig");
+    placements.at[9].removed = placements.at[10].removed = placements.at[11].removed = 1;
     assert(coop_prove(JOINER));
     letter gone = *last(WORLD_PAGE);
-    assert(gone.blob[0] == MAP_GONE);
+    assert(gone.blob[0] == MAP_GONE && gone.blob[COOP_HEADER + 1] == 6);
     begin(JOINER);
     x = beast("xBrute", 1000, 10);
     world[x].a.pos[0] = 2000;
     placements.at[x].ent.gen = 0;
     place_at(0, x);
+    coop_props.pass = prop_pass;
+    uint32_t rock = put("xDeco", 0, 9000), crate = put("xDeco", 0, 50);
+    placements.at[9] = (coop_row){.ent = world[rock].a.ent, .seen = 1, .roots = 1, .name = "xDeco"};
+    placements.at[10] = (coop_row){.ent = world[crate].a.ent, .seen = 1, .roots = 1, .name = "xDeco", .kind = PROP_DECO};
     coop_hear_map(HOST, WORLD_PAGE, (const uint8_t *)gone.blob, gone.v[0].len);
     coop_rows_frame();
-    assert(!world[x].live);
+    assert(!world[x].live && !world[rock].live && world[crate].live && !woken);
+    rock = put("xDeco", 0, 9000);
+    placements.at[9].ent = world[rock].a.ent;
+    coop.ready_at = 1;
+    coop_hear_map(HOST, WORLD_PAGE, (const uint8_t *)gone.blob, gone.v[0].len);
+    coop_rows_frame();
+    assert(woken == rock);
+}
+
+static void a_rock_falls(const letter *hello)
+{
+    present = JOINER;
+    begin(HOST);
+    greet(hello);
+    run(40);
+    assert(people[JOINER].ready);
+    nmail = 0;
+    strcpy(placements.at[9].name, "xDeco");
+    strcpy(placements.at[10].name, "xBrute");
+    placements.at[9].removed = placements.at[10].removed = 1;
+    run(60);
+    letter fell = prop_packet(WORLD_PAGE, MAP_GONE, JOINER);
+    assert(fell.blob[COOP_HEADER + 1] == 2);
+    nmail = 0;
+    run(60);
+    for (int i = 0; i < nmail; ++i)
+        assert(mail[i].msg != WORLD_PAGE || mail[i].blob[0] != MAP_GONE);
 }
 
 static void unmatched_wave(const letter *hello, int changed)
@@ -193,6 +246,39 @@ static void missing_guard(int dead)
         assert(!coop.ready_at && coop_break_reload());
 }
 
+static void a_death_calls(int calls, int shown)
+{
+    begin(JOINER);
+    uint32_t guard = beast("xBrute", 500, 60);
+    world[guard].wire.sends = 77;
+    run(2);
+    uint8_t buf[128];
+    coop_head head = {.round = coop.round, .load = coop.loads};
+    coop_meeting m = {.turnover = 1, .reference = 2000, .kind = "xBrute", .hp_max = 60, .scale = 1};
+    size_t n = nxc_put_head(buf, sizeof buf, &head);
+    hears(MEET, buf, nxc_put_meet(buf, sizeof buf, n, &m));
+    nx_net_value v[3] = {{.num = coop.loads}, {.num = coop.round}};
+    nx_coop_message(HOST, READY, v, 3);
+    run(2);
+    sent_tag = 0;
+    head.stamp = coop_stamp((double)now);
+    coop_end e = {.turnover = 1, .how = (uint8_t)(NX_BEAST_FALL | calls), .stamp = head.stamp};
+    if (shown) {
+        coop_beat_state lies = {.turnover = 1, .has = 1 << BEAT_VITAL, .pos = {500}, .over = NX_BEAST_FALL};
+        n = nxc_put_head(buf, sizeof buf, &head);
+        hears(BEASTS, buf, nxc_put_beat(buf, sizeof buf, n, &lies));
+        run(60);
+        assert(world[guard].a.hp <= 0 && !sent_tag);
+    }
+    n = nxc_put_head(buf, sizeof buf, &head);
+    hears(GONE, buf, nxc_put_end(buf, sizeof buf, n, &e));
+    run(60);
+    assert(world[guard].a.hp <= 0 && sent_tag == (calls ? 77 : 0));
+    sent_tag = 0;
+    run(60);
+    assert(!sent_tag);
+}
+
 static void saved_pane(int counter)
 {
     prop_game(HOST, THIRD, 0);
@@ -278,11 +364,21 @@ static void guest_rules(int save)
     }
     nx_coop_round();
     assert(respawn && !no_drops);
-    people[HOST].proof = 2;
-    run(2);
-    assert(!respawn);
-    nx_coop_round();
-    assert(respawn && !no_drops);
+    for (int maxed = 1; maxed >= 0; --maxed)
+        for (int later = 0; later < 2; ++later) {
+            respawn = (uint8_t)maxed;
+            difficulty = maxed ? 5 : 2;
+            people[HOST].proof = 2;
+            run(2);
+            assert(!respawn);
+            respawn = (uint8_t)!maxed;
+            difficulty = maxed ? 2 : 5;
+            run(later);
+            nx_coop_round();
+            assert(respawn == !maxed);
+        }
+    difficulty = 2;
+    respawn = 0;
 }
 
 static void retry_button(const letter *hello, int before)

@@ -35,6 +35,23 @@ static void press_button(void)
     run(1);
 }
 
+static void loads_at_the_exit(const letter *hello)
+{
+    present = 2;
+    meets(hello, JOINER);
+    press_button();
+    assert(drew("You are at the exit. Waiting for"));
+    nx_coop_round();
+    assert(!drew("Waiting for"));
+    letter again = end_letter(3, 9, JOINER);
+    say(HOST, &again);
+    assert(coop_at_exit() && drew("You are at the exit. Waiting for"));
+    nx_coop_round();
+    again = end_letter(3, 9, THIRD);
+    say(HOST, &again);
+    assert(!coop_at_exit());
+}
+
 static void exit_of_host(const letter *hello)
 {
     letter there = telling(hello, (coop_told){.id = JOINER, .flags = PRESENT | ALIVE | FINISHED, .hp = 200, .load = 1});

@@ -11,7 +11,7 @@ enum {
     PROP_FIRE, PROP_TRASH, PROP_ICE, PROP_CHAIR, PROP_PANE, PROP_BASKET, PROP_FOOTBALL, PROP_BEACH,
     PROP_PALM, PROP_TALL, PROP_STATUE, PROP_BRAIN, PROP_PLANT, PROP_CORPSE, PROP_ROAD, PROP_BOX,
     PROP_LAMP, PROP_TORCH, PROP_COMPUTER, PROP_BIN, PROP_WINDOW, PROP_DECO, PROP_MASK, PROP_ADD,
-    PROP_COUNTER, PROP_COUNT
+    PROP_COUNTER, PROP_GATE, PROP_HARD, PROP_TRIG, PROP_POWER, PROP_COUNT
 };
 
 enum { MAP_BITS = 1, MAP_SAVE, MAP_EVENT, MAP_FIX, MAP_DAMAGE, MAP_HEALTH, MAP_ECHO, MAP_PROOF, MAP_GONE, MAP_GEAR, MAP_FLIGHT };
@@ -46,6 +46,8 @@ typedef struct {
     int (*apply)(nx_game_ent ent, const coop_change *change, int live);
     int (*drop)(const float pos[3], const char *name);
     int (*bounds)(nx_game_ent ent, float centre[3], float half[3]);
+    int (*say)(nx_game_ent ent, int kind, const char *word);
+    int (*pass)(nx_game_ent ent, int wake);
 } coop_scenery;
 
 extern coop_scenery coop_props;
@@ -75,6 +77,12 @@ int coop_break_intro(int id);
 void coop_break_ready(unsigned round);
 void coop_break_history(int sends, int past);
 void coop_break_receivers(int sends);
+int coop_prop_listens(unsigned index, const char *used, int scripted);
+int coop_prop_covered(unsigned index);
+void coop_break_private(int tag);
+void coop_break_trap(int sends);
+int coop_relaying(void);
+void coop_call(int sends);
 void coop_hear_map(int from, int msg, const uint8_t *data, size_t len);
 
 #endif

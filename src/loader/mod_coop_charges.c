@@ -1,7 +1,7 @@
 #include "mod_coop_beasts.h"
 #include "mod_body.h"
 
-enum { RECORDS = 3 * COOP_CHARGES, FRAME = 6, FLASH = 12, SETTLE = 12 };
+enum { SHARE = 3 * COOP_CHARGES, RECORDS = SHARE * NX_NET_PEERS_MAX, FRAME = 6, FLASH = 12, SETTLE = 12 };
 
 typedef struct {
     nx_game_ent ent;
@@ -41,16 +41,16 @@ static void event(charge *c, int op)
 
 static charge *create(int owner, uint32_t incarnation, uint32_t number, const float *at, const float *speed, int active)
 {
-    charge *c = NULL, *old = NULL;
+    charge *own = &records[(owner - 1) * SHARE], *c = NULL, *old = NULL;
     int live = 0;
-    for (unsigned i = 0; i < RECORDS; ++i) {
-        if (records[i].hidden && !records[i].end) {
-            if (!old || (int32_t)(records[i].order - old->order) < 0)
-                old = &records[i];
+    for (unsigned i = 0; i < SHARE; ++i) {
+        if (own[i].hidden && !own[i].end) {
+            if (!old || (int32_t)(own[i].order - old->order) < 0)
+                old = &own[i];
         } else
-            live += records[i].owner && !records[i].end;
-        if (!records[i].owner && !c)
-            c = &records[i];
+            live += own[i].owner && !own[i].end;
+        if (!own[i].owner && !c)
+            c = &own[i];
     }
     if (!c)
         c = old;

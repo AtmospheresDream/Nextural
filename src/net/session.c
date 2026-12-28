@@ -680,6 +680,18 @@ static int look_alike(const char *a, const char *b)
     }
 }
 
+static void replace_silent(nx_net *n, const nxn_pending *join)
+{
+    for (int i = 1; i < n->max_peers && !join->known; i++) {
+        nxn_peer *old = &n->peers[i];
+        if (old->used && !old->known && !old->kick_pending && old->ip == join->ip &&
+            n->now - old->last_rx >= NXN_GONE_MS && look_alike(old->name, join->name)) {
+            drop_peer(n, old, NXN_BYE_ELSEWHERE);
+            return;
+        }
+    }
+}
+
 static void own_name(const nx_net *n, const char *wish, char name[NX_NET_PEER_NAME_MAX + 1])
 {
     char number = '1';
@@ -699,6 +711,7 @@ static void admit(nx_net *n, const nxn_pending *join, uint64_t verified_id)
     int reason = nxn_banned(n, verified_id, join->ip, join->known ? join->account : NULL) ? NXN_REJ_BANNED : join->mismatch;
     if (!reason) {
         replace_known(n, join);
+        replace_silent(n, join);
         if (n->leave_pending || n->state != NX_NET_HOSTING) {
             if (verified_id)
                 n->steam.end(n->steam.user, verified_id);

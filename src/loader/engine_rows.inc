@@ -88,7 +88,7 @@ static void reset_rows(void)
     placements.arm = remote_arm;
     placements.finish = finish_rows;
     placements.restore = restore_rows;
-    coop_props = (coop_scenery){prop_bind, prop_read, prop_apply, prop_drop, prop_bounds};
+    coop_props = (coop_scenery){prop_bind, prop_read, prop_apply, prop_drop, prop_bounds, prop_say, prop_pass};
 }
 
 static uint32_t prop_place(uint32_t ptr)

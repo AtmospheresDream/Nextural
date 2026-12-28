@@ -36,7 +36,6 @@ double coop_clock_mine(const coop_clock *c, double sent);
 void coop_track_clear(coop_track *t);
 void coop_track_add(coop_track *t, double at, const float v[COOP_PARTS], int jump);
 int coop_track_look(coop_track *t, double at, float v[COOP_PARTS]);
-double coop_track_last(const coop_track *t);
 float coop_turned(float angle);
 
 #endif

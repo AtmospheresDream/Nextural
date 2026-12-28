@@ -14,14 +14,18 @@ Co-op needs no script. Leave one of the 256 mod slots free for it. The loader dr
 | Switches, use-doors, trigger boxes | Used in one game, used in all. The others see the player reach for it and keep their own view and weapon. When two press at the same moment it counts once |
 | Glass, crates and other breakable scenery | You see and hear the break at once. The host passes it on. Two players can finish off the same pane. If a crate drops an item, each player gets a copy of the same kind |
 | Explosive barrels and crates | The blast can hurt you in your own game. Only the game that set it off reports damage to monsters |
-| Wall generators and movers that react to shots | A broken `wgen` opens the way for everyone. You can use `shootswitch`, `shootswitchonce` and `shootdoor` in your map. Two shots at the same turn of a switch count once |
+| Generators and movers that react to shots | A broken `wgen` or `xgen` opens the way for everyone. You can use `shootswitch`, `shootswitchonce` and `shootdoor` in your map. Two shots at the same turn of a switch count once |
+| Gates, fields, counters, timers and locked exits that wait for a number | The host's game decides. If the host hears the number, the thing happens for everybody, once |
 | Red, blue and green key | Found by one player, given to all |
 | Key doors and use-doors | Follow the game of the player at the door |
+| Doors that open by themselves (`closedoor`, `fastdoor`, `keepdoor`) | Open in every game when any player walks up to them |
 | Lifts (`vator`) | Follow the host's game. They start for every player who steps on, wait at the top while anybody is on them, and stop above a player who stands below. He reads that he has to step aside |
 | Force field that shuts behind a player (an `energydoor` that is off until a `trig` box or a pickup switches it on) | It shuts only in the game of the player who walked into the box or took the thing. For everybody else it stays open, so players behind can still come in, even after a restart. This also holds when a `timed_trig` in between switches it on |
+| A number that a script sends with `world.trigger` | Fields, timers and counters with that number, and what hangs on them, then belong to that game alone until the map loads again. So a script can shut a way for one player only. Gates that the host's script opens are open for everybody. For a field that everybody should see change, call `world.trigger` in every game, as [Two on a lever](recipes.md#two-on-a-lever) does with `sync.var` |
 | Other pickups | Each player takes his own copy. What the thing `sends` goes off in every game as soon as the first player has it, and only once: a gate that opens for a gun opens for all, and the gun still lies there for the others |
 | Level end | Unless the host chose **Exit ends at once**, all read who reached the exit and how long he waits, and the level ends when everybody still on their feet has come or the time is over. The host sets the time with **Exit waits** on the Multiplayer page: at once, 10, 20, 30 or 60 seconds, or for all. It is 10 seconds until he changes it. An `exitmap` that a boss or a script sets off ends the level for all at once |
 | Next map | Starts when all have pressed fire on the end screen, or 10 seconds after the first one did. With **Exit ends at once** the first press is enough. The host tells everyone which map to load. Everyone keeps their weapons |
+| Host in the main menu | The session goes on. The others stay in the map and read that the host is in the menu. The next map that the host starts is theirs too |
 | End of a campaign | All see the end screen, with a line that says that Escape leads to the main menu. The others stay in the session, and when the host starts another map they come along with a fresh start |
 | Death | A guest restarts alone and gets the keys and switch changes back. If the start is far from the host or right on top of them, the game looks for a free spot nearby. It waits for the host to stand on solid ground. If there is no room, the guest stays at the start. When the host dies and restarts, the map starts again for all, and everybody is told so |
 | Pause | Only the player who opens the menu stops. The others see `paused`, and while the host is paused the monsters stand still for all |
@@ -40,13 +44,15 @@ A `timed_trig` with `"set": {"wname": "own"}` hears a switch or box only when th
 
 The host keeps the first break and where the item fell, even if two players shot the same crate. A guest waits for the host's choice before picking it up. This also works if only the guest moved the crate, up to 1,024 units from its position on the host. If the host refuses the break, the crate stays gone on that guest. The pickup appears when the host accepts a break.
 
-Someone who joins later or starts again gets the broken scenery and the pickups. Old explosions do no damage. When the host starts the map again the glass is whole again.
+Someone who joins later, starts again after a death or loads a save finds the map as the host has it: pressed switches, open gates and doors, fields, what is left on counters and timers, dead monsters, fallen rocks, broken scenery with its pickups, and dynamite that still lies there. Old explosions do no damage. When the host loads a save, everybody gets the state of that save. When the host starts the map again the glass is whole again.
 
-The host settles each shot switch in turn. It can lock an exit again and correct a linked `trigcounter` without sending another tag. If the guest has already used up a counter the host still needs, the guest rejoins the map. The same happens if the host refuses a break on tagged glass or a wall generator.
+If a guest's own save is further than the host's game, for instance with a counter that is used up, the guest rejoins the map.
+
+The host settles each shot switch in turn. It can lock an exit again and correct a linked `trigcounter` without sending another tag. If the guest has already used up a counter the host still needs, the guest rejoins the map. The same happens if the host refuses a break on tagged glass or a generator.
 
 If the games disagree about which objects the map placed, each player keeps local breaks and drops. This can happen when the host loads a save.
 
-Use one map placement per object. The loader matches the row that made it in each game. It leaves unmatched objects alone, including objects made later by a script or read back from a save without a known row. Jumping barrels, cracked walls and the large `xgen` shutdown still run separately. Trains and lifts that run on their own do too. Only the player using a pistol shield or a wall mine sees it.
+Use one map placement per object. The loader matches the row that made it in each game. It leaves unmatched objects alone, including objects made later by a script or read back from a save without a known row. Jumping barrels and cracked walls still run separately. Trains and lifts that run on their own do too. Only the player using a pistol shield or a wall mine sees it.
 
 Other players and, on a client, the monsters are shown about a tenth of a second in the past, plus the time that a packet needs. That keeps them smooth when packets come late or get lost. What a player hits on his own screen counts, even when the host sees the monster somewhere else by then. The host subtracts the damage, and a monster that has died there is dead for everybody. For a script this means: `pos`, `ori` and `hp` of a monster on a client are what that player sees, a little behind the host.
 

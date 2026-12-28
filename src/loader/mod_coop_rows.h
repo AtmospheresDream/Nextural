@@ -13,13 +13,13 @@ typedef struct {
     uint32_t skill;
     int32_t tag;
     uint16_t roots;
-    uint8_t kind, seen, removed, granted;
+    uint8_t kind, seen, removed, granted, own;
 } coop_row;
 
 typedef struct {
     coop_row at[COOP_ROWS];
     uint16_t count;
-    uint8_t valid, failed, digest[32], gone[COOP_BITS];
+    uint8_t valid, failed, restored, digest[32], gone[COOP_BITS];
     uint16_t (*find)(nx_game_ent);
     uint32_t charges[COOP_CHARGES];
     uint32_t (*arm)(uint32_t, nx_game_ent *, float *);

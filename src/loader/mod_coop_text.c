@@ -194,6 +194,21 @@ static void say_ending(int joined)
     coop_say(0.5f, 0.92f, 0.025f, NEWS_COLOUR, NX_GAME_ALIGN_CENTER, line);
 }
 
+static void say_host_away(int joined)
+{
+    static int was_here;
+    char line[NX_NET_PEER_NAME_MAX + 80];
+    coop_line_name who;
+    if (!joined || coop_here(NX_NET_HOST_ID))
+        was_here = joined;
+    else if (was_here && nx.ctx->in_level && (coop_mood(NX_NET_HOST_ID) & AWAY)) {
+        was_here = 0;
+        snprintf(line, sizeof line, "%s is in the main menu. The next map starts for you too.",
+                 coop_sentence_name(who, coop_name_of(NX_NET_HOST_ID), 0));
+        nx_coop_say(line);
+    }
+}
+
 static void arrow(float x, float y, float size, int side, uint32_t rgba)
 {
     enum { SLICES_OF_ARROW = 12 };
@@ -452,6 +467,7 @@ void nx_coop_draw(void)
     ntaken = 0;
     read_screen();
     take_text_of_mods();
+    say_host_away(state == NX_NET_JOINED && coop.wire >= 0);
     if (nx.api.ui_text && nx.ctx->in_level)
         say_news();
     if (nx.api.ui_text)

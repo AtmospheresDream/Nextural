@@ -273,6 +273,7 @@ void nx_rows_loaded(int slot)
         ok = ok && placements.count && (!placements.finish || placements.finish()) &&
              describe(placements.at, placements.count, placements.digest);
     placements.valid = (uint8_t)ok;
+    placements.restored = slot >= 0;
     if (!ok && slot >= 0)
         nx_log("co-op: slot %d has no matching rows. Start a fresh map to share placements.", slot);
 }

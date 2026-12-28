@@ -420,6 +420,8 @@ static void go_on(const char *next)
     uint32_t args[7];
     void *map = (void *)(uintptr_t)nx_addr_of("map.name");
     int *state = (int *)(uintptr_t)nx_addr_of("game.state");
+    if (!next && state && (*state == -3 || *state == -2))
+        return;
     end_level("exit");
     orig_choose();
     if (!map || !state || (*state != -3 && *state != -25))

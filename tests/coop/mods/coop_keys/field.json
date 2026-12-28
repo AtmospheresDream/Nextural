@@ -1,0 +1,34 @@
+{
+  "floor": "tile157",
+  "wall": "tile514",
+  "ceiling": "tile124",
+  "scale": 512,
+  "ambient": [0.4, 0.41, 0.45],
+  "draft": true,
+  "start": {"at": [0, 0, 300], "angle": 0},
+  "exit": {"at": [1552, 0, 400], "angle": 90, "label": "leave"},
+  "rooms": [
+    {"name": "hall", "min": [-1600, 0, -800], "max": [1600, 400, 800]},
+    {"name": "red", "min": [-1500, 0, 864], "max": [-900, 400, 1300]},
+    {"name": "green", "min": [-800, 0, 864], "max": [-300, 400, 1300]},
+    {"name": "blue", "min": [-200, 0, 864], "max": [300, 400, 1300]}
+  ],
+  "doors": [
+    {"from": "hall", "to": "red", "across": -1200, "kind": "keydoor_red", "panel": "keydoor3"},
+    {"from": "hall", "to": "green", "across": -550, "kind": "keydoor_green", "panel": "danger6"},
+    {"from": "hall", "to": "blue", "across": 50, "kind": "keydoor_blue", "panel": "keydoor1"}
+  ],
+  "lights": [
+    {"at": [-900, 350, 0], "color": [1, 0.95, 0.9], "radius": 1800},
+    {"at": [0, 350, 0], "color": [1, 0.95, 0.9], "radius": 1800},
+    {"at": [900, 350, 0], "color": [1, 0.95, 0.9], "radius": 1800}
+  ],
+  "actors": [
+    {"kind": "item_redkey", "at": [-1400, 0, -300], "angle": 0},
+    {"kind": "item_greenkey", "at": [-700, 40, -300], "angle": 0, "set": {"link": "cart"}},
+    {"kind": "item_bluekey", "at": [0, 0, -300], "angle": 0}
+  ],
+  "movers": [
+    {"kind": "destpathvator_trig", "name": "cart", "tag": 31, "texture": "tile320", "min": [-764, 0, -364], "max": [-636, 32, -236], "path": [{"by": [0, 100, 0], "seconds": 1}]}
+  ]
+}

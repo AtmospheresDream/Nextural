@@ -26,12 +26,26 @@ local alone = { false, false }
 local lit = { -100, -100 }
 local presses = 0
 local atButton = false
-local partner = { heard = -100 }
+local heard = -100
+local others = {}
+local names = {}
+local crew = 1
+local ready = { false, false }
+local at = 0
+local by = 0
+local orange = 0
 
-net.define("here", { ready = "bool", presses = "u8", open = "bool" }, { reliable = false })
+net.define("here", {
+    ready = "bool",
+    presses = "u8",
+    open = "bool",
+    at = "u8",
+    by = "u8",
+    orange = "u8",
+}, { reliable = false })
 
 local function linked(): boolean
-    return clock - partner.heard < SILENT
+    return clock - heard < SILENT
 end
 
 local function mine(): number
@@ -111,7 +125,7 @@ end
 local function press(side: number)
     if not linked() then
         alone[side] = true
-    elseif side == mine() then
+    elseif side == mine() and (atButton or net.is_host()) then
         presses = (presses + 1) % 256
         lit[side] = clock
     end
@@ -125,24 +139,35 @@ net.on("here", function(from, data)
     if not net.is_host() and from ~= 1 then
         return
     end
-    if from ~= partner.id then
-        if linked() then
-            return
+    local peer = others[from]
+    if not peer or clock - peer.heard >= SILENT then
+        peer = { presses = data.presses, orange = data.orange }
+        others[from] = peer
+    end
+    if net.is_host() then
+        if peer.presses ~= data.presses and (by == from or not isLit(ORANGE)) then
+            by = from
+            orange = (orange + 1) % 256
+            lit[ORANGE] = clock
+            world.trigger("60")
         end
-        partner = { id = from, name = "partner", heard = clock }
-        for _, peer in net.peers() do
-            if peer.id == from then
-                partner.name = peer.name
-            end
+    else
+        at = data.at ~= net.self() and data.at or 0
+        ready = { data.ready, at ~= 0 }
+        if peer.presses ~= data.presses then
+            lit[BLUE] = clock
+            world.trigger("60")
+        end
+        if peer.orange ~= data.orange and data.by ~= net.self() then
+            lit[ORANGE] = clock
+            world.trigger("60")
         end
     end
-    if partner.presses and partner.presses ~= data.presses then
-        lit[3 - mine()] = clock
-        world.trigger("60")
-    end
-    partner.heard = clock
-    partner.ready = data.ready
-    partner.presses = data.presses
+    heard = clock
+    peer.heard = clock
+    peer.ready = data.ready
+    peer.presses = data.presses
+    peer.orange = data.orange
     if from == 1 and data.open then
         openGate()
     end
@@ -153,6 +178,24 @@ on("load", function()
     scan()
     raise = { clock + FIELD_LASTS + 1, clock + FIELD_LASTS + 1 }
 end)
+
+local function meet()
+    names, crew = {}, 0
+    for _, peer in net.peers() do
+        names[peer.id] = peer.name
+        crew += 1
+    end
+    if net.is_host() then
+        ready, at = { atButton, false }, 0
+        for id, peer in others do
+            if not names[id] or clock - peer.heard >= SILENT then
+                others[id] = nil
+            elseif peer.ready and (at == 0 or id < at) then
+                ready[ORANGE], at = true, id
+            end
+        end
+    end
+end
 
 on("tick", function(dt: number)
     clock += dt
@@ -167,6 +210,9 @@ on("tick", function(dt: number)
     if not pos then
         return
     end
+    local side = mine()
+    local other = 3 - side
+    atButton = vector.magnitude(pos - vector.create(OUTWARD[side] * 1024, 336, 768)) < 230
     for side = 1, 2 do
         local p = lamps[side] and lamps[side].pos
         local out = p ~= nil and math.abs(p.x) > 1020
@@ -176,14 +222,19 @@ on("tick", function(dt: number)
         lampOut[side] = out
     end
 
-    local side = mine()
-    local other = 3 - side
-    atButton = vector.magnitude(pos - vector.create(OUTWARD[side] * 1024, 336, 768)) < 230
+    meet()
     if linked() and net.is_host() and isLit(BLUE) and isLit(ORANGE) then
         openGate()
     end
     if net.state() ~= "none" then
-        net.send(net.is_host() and "all" or "host", "here", { ready = atButton, presses = presses, open = gateOpen() })
+        net.send(net.is_host() and "all" or "host", "here", {
+            ready = atButton,
+            presses = presses,
+            open = gateOpen(),
+            at = at,
+            by = by,
+            orange = orange,
+        })
     end
     if linked() and not gateOpen() and not inWing(other, pos) then
         holdFields(other)
@@ -198,23 +249,42 @@ local function say(x: number, y: number, text: string, colour: number)
     ui.text(x, y, text, { size = 0.022, color = colour })
 end
 
-local function line(row: number, side: number, who: string, what: string)
+local function line(row: number, side: number, whom: string, what: string)
     local y = TOP + 0.01 + row * 0.034
     ui.rect(0.02, y + 0.003, 0.013, 0.018, COLOUR[side])
     say(0.042, y, NAME[side], COLOUR[side])
-    say(0.18, y, string.sub(who, 1, 11), WHITE)
+    say(0.18, y, whom, WHITE)
     say(0.34, y, what, WHITE)
+end
+
+local function called(id: number): string
+    return string.sub(names[id] or "partner", 1, 11)
+end
+
+local function who(side: number): string
+    if side == mine() and (atButton or side == BLUE or (crew < 3 and at == 0)) then
+        return "you"
+    elseif side == BLUE then
+        return called(1)
+    elseif at ~= 0 then
+        return called(at)
+    elseif crew > 2 then
+        return (crew - 1) .. " players"
+    end
+    return called((next(others)) or 0)
 end
 
 local function hint(side: number): string
     if not linked() then
         return "Alone: press one, then the other."
+    elseif side == ORANGE and ready[ORANGE] and not atButton then
+        return called(at) .. " is at the ORANGE button."
     elseif isLit(3 - side) then
         return "PRESS NOW!"
     elseif isLit(side) then
-        return "Your partner must press now!"
+        return NAME[3 - side] .. " must press now!"
     elseif atButton then
-        return partner.ready and "Both in place. Press together!" or "Wait for your partner."
+        return ready[3 - side] and "Both in place. Press together!" or "Wait for " .. NAME[3 - side] .. "."
     end
     return "Go to the " .. NAME[side] .. " button."
 end
@@ -227,8 +297,8 @@ on("ui_draw", function()
     ui.rect(0.01, TOP, 0.5, 0.117, 0x000000A0)
     for s = 1, 2 do
         if linked() then
-            local ready = s == side and atButton or s ~= side and partner.ready
-            line(s - 1, s, s == side and "you" or partner.name, isLit(s) and "PRESSED" or ready and "at the button" or "on the way")
+            local there = ready[s] or s == side and atButton
+            line(s - 1, s, who(s), isLit(s) and "PRESSED" or there and "at the button" or "on the way")
         else
             line(s - 1, s, "button", alone[s] and "pressed" or "not pressed")
         end

@@ -455,7 +455,7 @@ impl Entry for End {
         Some(Self {
             id,
             turnover,
-            how: Some(how).filter(|v| (1..=4).contains(v))?,
+            how: Some(how).filter(|v| (1..=4).contains(&(v & 31)))?,
             by: t.at_most(PEOPLE)?,
             stamp: t.u16()?,
         })

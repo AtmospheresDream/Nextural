@@ -299,8 +299,9 @@ static int newer_than_mine(nx_get_build v) { return nx_job_any(v) && nx_job_rank
 static void explain(const char *reason)
 {
     static const char *const text[][2] = {
-        {"full", "The session is full."},
-        {"build", "Refused: the host runs a different game build."},
+        {"full", "The session is full. Try again when somebody has left."},
+        {"build", "Refused: you and the host have different versions of Zortch itself. Let Steam update the game on both "
+                  "computers, then try again."},
         {"mods", "Refused: you and the host do not have the same mods. MODS, Multiplayer shows what is different."},
         {"order", "Refused: the host has the same mods in another order, and with these mods that makes a difference. "
                   "MODS, Multiplayer has a button for it."},
@@ -460,7 +461,7 @@ static void refused(void *ctx, const char *name, const char *why, const uint16_t
     static const char LAST[] = "More players could not join. This session writes no more of them down.";
     static const char *const text[][2] = {
         {"full", "the session is full"},
-        {"build", "you do not both have the same version of the game"},
+        {"build", "you have different versions of Zortch itself. Let Steam update the game on both computers"},
         {"mods", "you do not both have the same mods. The other game says who has to change what"},
         {"order", "you have the same mods in another order. The other game has a button for it"},
         {"schema", "one of the mods started differently there. Both of you start the game again"},

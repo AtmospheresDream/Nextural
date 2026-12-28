@@ -237,6 +237,7 @@ void coop_hear_end(int from, const nx_net_value *v)
         end_here(how, who);
     else {
         way.how = how;
+        way.mine |= who == coop_me();
         start(who, seconds);
     }
 }

@@ -15,7 +15,7 @@ NAME=c-measure JOBS=3 LONG=50 SHOTS=0 KEEP=200 DIE=0 HOSTDIE=0 LATE=0 SIZE=640x4
 usage() {
 	cat >&2 <<-END
 	usage: run [-n name] [-P players, 2 to 4] [-j sessions at a time] [-t seconds of fight] [-s pictures] [-d second at which the guest dies] [-e second at which the host dies] [-l seconds the guest comes later] [-w window, 640x480] [-f: on pictures the guests face the host and fire] [-g seconds of film] [-b breaks of the line, second:ms,...] [-k: the host kills all monsters in the first break] [-o file for the tables] [part-condition ...]
-	parts: ember floor horde boss zoo hall press rows share start way; conditions: near (0 ms) far (60 ms) bad (250 ms, 5 percent lost)
+	parts: ember floor horde boss zoo hall press rows late share start way keys; conditions: near (0 ms) far (60 ms) bad (250 ms, 5 percent lost)
 	no selection means every part but zoo and hall under every condition
 	END
 	exit 2
@@ -46,7 +46,7 @@ roles=(host join join2 join3)
 roles=("${roles[@]:0:PLAYERS}")
 RIG=$Z/run/rigs/$NAME
 [ $# -gt 0 ] || set -- {ember,floor,horde,boss}-{near,far,bad}
-for test; do [[ $test =~ ^(ember|floor|horde|boss|zoo|hall|press|rows|share|start|way)-(near|far|bad)$ ]] || usage; done
+for test; do [[ $test =~ ^(ember|floor|horde|boss|zoo|hall|press|rows|late|share|start|way|keys)-(near|far|bad)$ ]] || usage; done
 unset SESSION_MANAGER DESKTOP_AUTOSTART_ID SteamAppId SteamGameId SteamOverlayGameId SteamEnv LD_PRELOAD WAYLAND_DISPLAY
 
 end() {
@@ -132,14 +132,19 @@ pair() {
 	case $part in
 	ember) mod=ember_station map=ember_station__ember_a ;;
 	floor) mod=bottomless map=bottomless__00000005_${COOP_FLOOR:-8} ;;
-	horde | zoo | hall | press | rows) mod=coop_$part map=coop_${part}__field ;;
+	horde | zoo | hall | press | rows | keys) mod=coop_$part map=coop_${part}__field ;;
+	late)
+		mod=coop_late map=coop_late__field COOP_PUZZLE=1
+		COOP_HOST_PLAN=${COOP_HOST_PLAN:-$(cat "$HERE/late-host")}
+		COOP_JOIN_PLAN=${COOP_JOIN_PLAN:-$(cat "$HERE/late-join")}
+		;;
 	share)
 		mod=coop_share map=coop_share__field
 		COOP_HOST_PLAN=${COOP_HOST_PLAN:-$(cat "$HERE/share-host")}
 		COOP_JOIN_PLAN=${COOP_JOIN_PLAN:-$(cat "$HERE/share-join")}
 		;;
 	start) mod=horde_coop map=e1m1 ;;
-	way) mod=$(basename "$COOP_MOD") map=$COOP_MAP PART=way ;;
+	way) mod=$(basename "$COOP_MOD") map=$COOP_MAP PART=way skill=${COOP_SKILL:-2} ;;
 	boss) mod=ember_station map=ember_station__ember_boss PLACE=$'place = 500 80 -2300\n' ;;
 	esac
 	case $line in
@@ -156,6 +161,7 @@ pair() {
 		dir=$RIG/$test-$role/mods
 		side "$test-$role" "$role" "$mod" "$i" || return 1
 		[ "$part" != rows ] || echo "rows = 1" >> "$dir/coop_test.txt"
+		[ -z "${COOP_PUZZLE:-}" ] || echo "puzzle = 1" >> "$dir/coop_test.txt"
 		if [ "$i" = 0 ]; then
 			printf 'map = %s\nskill = %d\nseconds = %d\nroute = 1\n' "$map" "$skill" $((LONG + LATE + 30)) > "$dir/test_run.txt"
 			[ "$HOSTDIE" = 0 ] || echo "die = $HOSTDIE" >> "$dir/coop_test.txt"
@@ -223,6 +229,7 @@ pair() {
 		if [ "$part" = rows ]; then cp "$dir/coop_rows.txt" "$out/$i-rows.txt" || failed=1; fi
 		if [ "$part" = share ]; then cp "$dir/coop_share.txt" "$out/$i-share.txt" || failed=1; fi
 		cp "$dir/coop_movers.txt" "$out/$i-movers.txt" 2>/dev/null
+		cp "$dir/coop_puzzle.txt" "$out/$i-puzzle.txt" 2>/dev/null
 		for ((n = 1; n <= SHOTS; n++)); do
 			[ ! -f "$dir/test_shot_$n.bmp" ] || convert "$dir/test_shot_$n.bmp" "$out/$i-$n.png"
 		done
@@ -254,7 +261,7 @@ pair() {
 }
 
 if [ -n "${COOP_PAIR:-}" ]; then
-	[[ $COOP_PAIR =~ ^(ember|floor|horde|boss|zoo|hall|press|rows|share|start|way)-(near|far|bad)$ ]] || usage
+	[[ $COOP_PAIR =~ ^(ember|floor|horde|boss|zoo|hall|press|rows|late|share|start|way|keys)-(near|far|bad)$ ]] || usage
 	pair "$COOP_PAIR"
 	exit
 fi

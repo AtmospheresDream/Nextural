@@ -11,6 +11,7 @@ static const struct {
     [PROP_SWITCH] = {0x631e8c, 0x515460}, [PROP_ONCE] = {0x632044, 0x515660},
     [PROP_DOOR] = {0x6315c4, 0x514d20}, [PROP_EXIT] = {0x610fbc, 0},
     [PROP_FIELD] = {0x62e794, 0}, [PROP_TIMER] = {0x60eac4, 0}, [PROP_COUNTER] = {0x60ff94, 0},
+    [PROP_GATE] = {0x62eaec, 0}, [PROP_HARD] = {0x6328bc, 0}, [PROP_TRIG] = {0x6362a4, 0},
     [PROP_FIRE] = {0x615244, 0x43f760}, [PROP_TRASH] = {0x616a44, 0x43f760},
     [PROP_ICE] = {0x615844, 0x43f760}, [PROP_CHAIR] = {0x615b44, 0x43f760},
     [PROP_PANE] = {0x615cc4, 0x43f760}, [PROP_BASKET] = {0x615fc4, 0x43f760},
@@ -22,8 +23,19 @@ static const struct {
     [PROP_LAMP] = {0x62a5e4, 0x5719c0}, [PROP_TORCH] = {0x62b13c, 0x5719c0},
     [PROP_COMPUTER] = {0x62b2e4, 0x4fedc0}, [PROP_BIN] = {0x62b48c, 0x5719c0},
     [PROP_WINDOW] = {0x62b634, 0x5719c0}, [PROP_DECO] = {0x632714, 0x5719c0},
-    [PROP_MASK] = {0x6332ac, 0x5719c0}, [PROP_ADD] = {0x634b8c, 0x5719c0}
+    [PROP_MASK] = {0x6332ac, 0x5719c0}, [PROP_ADD] = {0x634b8c, 0x5719c0},
+    [PROP_POWER] = {0x62bafc, 0x502630}
 };
+
+static const uint32_t prop_ear[PROP_COUNT] = {
+    [PROP_EXIT] = 0x4385b0, [PROP_FIELD] = 0x50cb00, [PROP_TIMER] = 0x432200, [PROP_COUNTER] = 0x436cb0,
+    [PROP_GATE] = 0x50db80, [PROP_HARD] = 0x5166d0, [PROP_TRIG] = 0x51fe90
+};
+
+typedef struct {
+    uint32_t part[7];
+} game_text;
+typedef uint32_t (ENGINE_THISCALL *ear_fn)(uint32_t, game_text);
 
 static nx_game_ent *rolling;
 
@@ -100,12 +112,17 @@ static int prop_of(uint32_t ptr)
     return i < placements.count && placements.at[i].kind == prop_type(ptr) ? (int)i : -1;
 }
 
+static int prop_spent(const uint8_t *b, int k)
+{
+    return (k == PROP_WALL || k == PROP_POWER) && whole(b, 0x5c) > 0;
+}
+
 static uint8_t *prop_data(nx_game_ent ent, int kind, int write)
 {
     live_ent *e = resolve(ent.index);
     if (!e || e->handle.gen != ent.gen || prop_type(e->ptr) != kind)
         return NULL;
-    unsigned len = kind >= PROP_SWITCH && kind <= PROP_DOOR ? 0x340 :
+    unsigned len = (kind >= PROP_SWITCH && kind <= PROP_DOOR) || kind == PROP_GATE ? 0x340 :
                    kind == PROP_EXIT || kind == PROP_FIELD ? 0x310 : 0x1d8;
     return span(e->ptr, 0, len, write);
 }
@@ -149,7 +166,14 @@ static int prop_read(nx_game_ent ent, coop_change *c)
         c->wait = whole(b, 0x1cc);
         c->extra = whole(b, 0x1d0);
         c->flags = b[0x52] ? PROP_STOP : 0;
-    } else {
+    } else if (k == PROP_GATE) {
+        c->value = real(b, 0xe4);
+        c->flags = b[0x52] ? PROP_STOP : 0;
+    } else if (k == PROP_HARD || k == PROP_TRIG) {
+        c->flags = b[0x50] ? PROP_GONE : k == PROP_TRIG && !whole(b, 0x19c) ? PROP_UP : 0;
+    } else if (prop_spent(b, k))
+        c->flags = PROP_GONE;
+    else {
         c->value = real(b, 0x30);
         if (k == PROP_BARREL) {
             c->wait = whole(b, 0x12c);
@@ -239,9 +263,14 @@ static uint32_t ENGINE_THISCALL prop_killed(uint32_t ptr)
     return break_prop(ptr, (unsigned)index, 0);
 }
 
+static int prop_stays(int k)
+{
+    return (k >= PROP_WALL && k <= PROP_DOOR) || k == PROP_POWER;
+}
+
 static int32_t prop_signal(const uint8_t *b, int k)
 {
-    if (k == PROP_WALL)
+    if (k == PROP_WALL || k == PROP_POWER)
         return whole(b, 0x5c);
     if (k == PROP_DOOR && b[0xf4] && real(b, 0xe4) < (float)whole(b, 0x33c) - 1)
         return 0;
@@ -262,7 +291,7 @@ static uint32_t ENGINE_THISCALL prop_hurt(uint32_t ptr, float amount, int32_t by
     if (!b)
         return fn(ptr, amount, by, part);
     float hp = real(b, 0x30);
-    int action = k >= PROP_WALL && k <= PROP_DOOR;
+    int action = prop_stays(k);
     int32_t before = prop_signal(b, k), sends = whole(b, 0x1a0);
     if (action)
         coop_relay_prop(sends, 0, 1);
@@ -293,8 +322,53 @@ static int prop_patch(uint32_t table, uint32_t offset, uint32_t expected, nx_fn 
     return 1;
 }
 
+static uint32_t ENGINE_THISCALL prop_told(uint32_t ptr, game_text text)
+{
+    int k = prop_type(ptr), index = prop_of(ptr);
+    if (!prop_ear[k])
+        return 0;
+    if (index >= 0 && !coop_prop_listens((unsigned)index, engine_used, engine_scripted)) {
+        nx_gstr_free(&text);
+        return 0;
+    }
+    return ((ear_fn)(uintptr_t)prop_ear[k])(ptr, text);
+}
+
+static int prop_say(nx_game_ent ent, int k, const char *word)
+{
+    game_text text = {{0}};
+    uint8_t *b = prop_ear[k] ? prop_data(ent, k, 1) : NULL;
+    if (!b || b[0x50] || nx_gstr_make(&text, word, (uint32_t)strlen(word)))
+        return 0;
+    ((ear_fn)(uintptr_t)prop_ear[k])((uint32_t)(uintptr_t)b, text);
+    return 1;
+}
+
+static int prop_pass(nx_game_ent ent, int wake)
+{
+    game_text text = {{0}};
+    uint32_t table, ear;
+    live_ent *e = nx_main_thread() && handles_ready() ? resolve(ent.index) : NULL;
+    uint8_t *b = e && e->handle.gen == ent.gen ? span(e->ptr, 0, 0x1a4, 1) : NULL;
+    if (!b || b[0x50] || (wake && !(whole(b, 0x40) & 0x40)))
+        return 0;
+    if (!wake) {
+        set_whole(b, 0x1a0, 0);
+        set_whole(b, 0x40, whole(b, 0x40) & ~0x10);
+        b[0x50] = 1;
+        return 1;
+    }
+    if (!read_field(e->ptr, TYPE, &table, 4) || !read_at(table + 0xb4, 0, &ear, 4) || !engine_executable(ear) ||
+        nx_gstr_make(&text, "open", 4))
+        return 0;
+    ((ear_fn)(uintptr_t)ear)(e->ptr, text);
+    return 1;
+}
+
 static void prop_bind(void)
 {
+    int32_t own[32];
+    unsigned nown = 0;
     for (unsigned i = 0; i < placements.count; ++i) {
         coop_row *ref = &placements.at[i];
         int k = ref->kind;
@@ -304,29 +378,38 @@ static void prop_bind(void)
         coop_placement p = {.ent = ref->ent, .kind = (uint8_t)k, .hp = real(b, 0x30),
                             .tag = whole(b, 0x19c), .sends = whole(b, 0x1a0)};
         memcpy(p.start, b + 0xc, 12);
-        if (k == PROP_EXIT && (whole(b, 0x44) != 95 || p.tag <= 0))
+        if (p.tag <= 0)
+            p.tag = ref->tag;
+        if ((k == PROP_EXIT && whole(b, 0x44) != 95) || ((k == PROP_EXIT || (k >= PROP_GATE && k <= PROP_TRIG)) && p.tag <= 0))
             continue;
         ref->tag = p.tag;
         if (k == PROP_TIMER) {
             char name[KIND_MAX + 1];
             text_of(resolve(ref->ent.index)->ptr, ENT_NAME, name);
-            if (!strcmp(name, "own"))
+            if (!strcmp(name, "own")) {
+                if (nown < sizeof own / sizeof *own)
+                    own[nown++] = p.sends;
                 continue;
+            }
         }
         if (prop_class[k].hurt) {
             uint32_t table = prop_class[k].table;
             p.loot = (uint8_t)((k == PROP_CRATE && whole(b, 0x1cc) > 0) || k == PROP_OIL || k == PROP_BAG);
-            if ((p.loot && !original_drop) || !(p.hp > 0) ||
+            if ((p.loot && !original_drop) || !(p.hp > 0 || prop_spent(b, k)) ||
                 ((k == PROP_GLASS || k >= PROP_ROAD) && (p.hp > 1000 || real(b, 0x34) > 1000)) ||
-                ((k < PROP_WALL || k > PROP_DOOR) &&
+                (!prop_stays(k) &&
                  !prop_patch(table, 0x24, 0x554480, (nx_fn)prop_killed)) ||
                 !prop_patch(table, 0x18, prop_class[k].hurt, (nx_fn)prop_hurt)) {
                 ref->kind = 0;
                 continue;
             }
         }
+        if (prop_ear[k] && !prop_patch(prop_class[k].table, 0xb4, prop_ear[k], (nx_fn)prop_told))
+            continue;
         coop_bind_prop(i, &p);
     }
+    while (nown)
+        coop_break_private(own[--nown]);
 }
 
 static int prop_apply(nx_game_ent ent, const coop_change *c, int live)
@@ -339,12 +422,12 @@ static int prop_apply(nx_game_ent ent, const coop_change *c, int live)
     uint32_t ptr = (uint32_t)(uintptr_t)b;
     int32_t flags = whole(b, 0x40);
     if (live) {
-        if (k >= PROP_WALL && k <= PROP_DOOR) {
+        if (prop_stays(k)) {
             uint32_t id;
             if (!data(PLAYER, &id, 4) || !id || !from_id(id))
                 return 0;
             int32_t before = prop_signal(b, k);
-            ((hurt_fn)(uintptr_t)prop_class[k].hurt)(ptr, k == PROP_WALL ? real(b, 0x30) : 0, (int32_t)id, -1);
+            ((hurt_fn)(uintptr_t)prop_class[k].hurt)(ptr, k == PROP_WALL || k == PROP_POWER ? real(b, 0x30) : 0, (int32_t)id, -1);
             int done = before != prop_signal(b, k);
             if (done && !coop_replaying())
                 coop_prop_hit(c->row, 0, 1, 0);
@@ -392,15 +475,30 @@ static int prop_apply(nx_game_ent ent, const coop_change *c, int live)
         set_whole(b, 0x1cc, c->wait);
         set_whole(b, 0x1d0, c->extra);
         b[0x52] = (c->flags & PROP_STOP) != 0;
+    } else if (k == PROP_GATE) {
+        if (whole(b, 0x33c) <= 0 || c->value > (float)whole(b, 0x33c))
+            return 0;
+        if (c->value <= 0 && (c->flags & PROP_STOP))
+            return 1;
+        if (b[0x52] && (real(b, 0xe4) > 0 || !prop_say(ent, k, "open") || !(b = prop_data(ent, k, 1))))
+            return b != NULL;
+        if (c->value > 1)
+            set_real(b, 0xe4, c->value - 1);
+    } else if (k == PROP_TRIG && !(c->flags & PROP_GONE)) {
+        if (c->flags & PROP_UP)
+            set_whole(b, 0x19c, 0);
     } else if (c->flags & PROP_GONE) {
-        if (k == PROP_WALL) {
+        if (k == PROP_WALL || k == PROP_POWER) {
             if (!whole(b, 0x5c)) {
                 int32_t sends = whole(b, 0x1a0);
                 set_whole(b, 0x1a0, 0);
                 ++quiet;
                 int done = prop_apply(ent, c, 1);
                 --quiet;
-                set_whole(b, 0x1a0, sends);
+                if (k == PROP_POWER)
+                    set_whole(b, 0x5c, 149);
+                else
+                    set_whole(b, 0x1a0, sends);
                 return done;
             }
         } else {

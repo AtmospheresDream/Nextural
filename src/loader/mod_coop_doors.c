@@ -7,7 +7,7 @@ enum { NOBODY = INT32_MAX, EVERY_ONE = INT32_MIN, HOPS = 8, DEAF = 60 };
 #define TIMER "xTimeTrig"
 #define FOR_ONE "own"
 #define PAD "xNumPad"
-enum { PADS = 16, PAD_STEPS = 8 };
+enum { PADS = 16, PAD_STEPS = 8, OWED_STEPS = 15 };
 enum { RIDES = 12, PASSED_MS = 1000, OWN = 50, MOST = 90 };
 
 typedef struct {
@@ -36,7 +36,7 @@ static struct {
 } pads[PADS];
 static int nwaiting, relaying;
 static uint16_t revision[COOP_ROWS], sent_turn[NX_NET_PEERS_MAX + 1][COOP_ROWS];
-static uint8_t predicted[COOP_ROWS];
+static uint8_t predicted[COOP_ROWS], owed[COOP_BITS];
 static unsigned last_trigger[COOP_ROWS];
 static unsigned deaf_at, uses[NX_NET_PEERS_MAX + 1];
 
@@ -48,7 +48,8 @@ static const char *const items[] = {"xItem", "xWalkItem", "xFixedItem", "xKeyCar
 static int lever(const char *kind) { return coop_listed(kind, levers, NX_COUNT(levers)); }
 static int item(const char *kind) { return coop_listed(kind, items, NX_COUNT(items)); }
 int coop_usable(const char *kind) { return lever(kind) || item(kind); }
-int coop_door(const char *kind) { return !strncmp(kind, "xDoorKey", 8) || !strncmp(kind, "xDoorUse", 8); }
+static int near_door(const char *kind) { return !strcmp(kind, "xDoorClose") || !strcmp(kind, "xDoorFast") || !strcmp(kind, "xDoorKeep"); }
+int coop_door(const char *kind) { return !strncmp(kind, "xDoorKey", 8) || !strncmp(kind, "xDoorUse", 8) || near_door(kind); }
 int coop_mover(const char *kind) { return !strcmp(kind, LIFT) || coop_door(kind); }
 
 static uint8_t action(const char *kind)
@@ -187,6 +188,24 @@ static void tell_use(use u)
     past[npast++] = u;
 }
 
+void coop_uses_recall(void)
+{
+    static const char *const stay[] = {"xSwitch", "xSwitchUse", "xDoorUseStay"};
+    for (unsigned i = 0; placements.valid && i < placements.count && npast < PAST; ++i) {
+        const coop_row *r = &placements.at[i];
+        nx_actor a;
+        nx_lift l;
+        int there = coop_actor_at(i, &a), pressed = there && coop_listed(r->name, stay, NX_COUNT(stay)) &&
+                    nx_engine_lift(a.ent, &l, 0) && l.up;
+        if (revision[i] || r->roots != 1 || !(pressed || (!there && !strcmp(r->name, "xTrig"))))
+            continue;
+        revision[i] = 1;
+        past[npast++] = (use){(uint16_t)i, 0, action(r->name), 0, NX_NET_HOST_ID};
+    }
+    for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
+        guests[id].fresh = npast;
+}
+
 static int timer(const char *kind) { return !strcmp(kind, TIMER); }
 
 static void own_timers(int sends, int mine)
@@ -207,6 +226,29 @@ static void own_timers(int sends, int mine)
 
 static int key(const char *param) { return strstr(param, "key") != NULL; }
 
+static int is_key(const nx_actor *a)
+{
+    char param[65];
+    return item(a->kind) && nx_engine_param(a->ent, param) && key(param);
+}
+
+static void hand_over(unsigned row)
+{
+    nx_actor self, thing;
+    int done = !coop_actor_at(row, &thing);
+    if (!done) {
+        if (!coop_local_player(&self) || self.hp <= 0)
+            return;
+        memcpy(thing.pos, self.pos, sizeof thing.pos);
+        nx_engine_actor_set(&thing, NX_ACTOR_POS);
+        ++relaying;
+        done = nx_engine_take(thing.ent);
+        --relaying;
+    }
+    if (done)
+        owed[row / 8] &= (uint8_t)~(1u << (row % 8));
+}
+
 static void on_use(const nx_used *u)
 {
     nx_actor self, left;
@@ -215,9 +257,11 @@ static void on_use(const nx_used *u)
         return;
     unsigned i = coop_row_of(u->ent);
     uint8_t what = action(u->kind);
-    if (!what || i >= COOP_ROWS || (what == 2 && last_trigger[i] && coop.ticks - last_trigger[i] < AGAIN))
+    if (!what || i >= COOP_ROWS || (owed[i / 8] >> (i % 8) & 1) || (what == 2 && last_trigger[i] && coop.ticks - last_trigger[i] < AGAIN))
         return;
     coop_break_history(u->sends, 0);
+    if (item(u->kind) || !strcmp(u->kind, "xTrig"))
+        coop_break_trap(u->sends);
     own_timers(u->sends, 1);
     coop_pressed(coop_me());
     last_trigger[i] = coop.ticks;
@@ -226,7 +270,7 @@ static void on_use(const nx_used *u)
     uint16_t turn = revision[i];
     if (nx_net_is_host(coop.net))
         ++revision[i];
-    tell_use((use){(uint16_t)i, turn, what, 0, coop_me()});
+    tell_use((use){.row = (uint16_t)i, .turn = turn, .action = what, .from = coop_me()});
     if (what == 1)
         coop.pressed_at = nx_net_now_ms();
 }
@@ -257,9 +301,8 @@ static void watch_pads(void)
 
 static int shared(const nx_actor *a)
 {
-    char param[65];
     nx_wire w;
-    return !item(a->kind) || (nx_engine_param(a->ent, param) && key(param)) || (nx_engine_wire(a->ent, &w, 0) && w.sends > 0);
+    return !item(a->kind) || is_key(a) || (nx_engine_wire(a->ent, &w, 0) && w.sends > 0);
 }
 
 int nxc_use(const uint8_t *data, size_t len, uint32_t round, uint32_t load, int host);
@@ -299,7 +342,7 @@ static void leave_fields_open(int sends)
             if (!strcmp(all[j].kind, TIMER)) {
                 if (hops < HOPS)
                     tags[hops++] = w.sends;
-            } else if (w.off) {
+            } else if (w.off && !coop_prop_covered(coop_row_of(all[j].ent))) {
                 w.tag = NOBODY;
                 nx_engine_wire(all[j].ent, &w, 1);
             }
@@ -308,20 +351,26 @@ static void leave_fields_open(int sends)
 
 static void send_for(const nx_actor *thing, nx_wire *w)
 {
-    char tag[16];
-    snprintf(tag, sizeof tag, "%d", w->sends);
-    nx.api.trigger(nx.api.ctx, tag);
+    coop_call(w->sends);
     w->sends = 0;
     nx_engine_wire(thing->ent, w, 1);
+}
+
+static int spent(const nx_actor *thing, const nx_wire *w, unsigned turn)
+{
+    nx_lift l;
+    return nx_engine_lift(thing->ent, &l, 0) ? (l.up != 0) == (turn & 1) : !w->ready;
 }
 
 static void repeat_uses(void)
 {
     nx_actor self, twin;
     nx_wire w = {0};
-    char param[65];
     if (coop.ticks % 60 == 0)
         memset(uses, 0, sizeof uses);
+    for (unsigned row = 0; coop.ticks % OWED_STEPS == 0 && row < placements.count; ++row)
+        if (owed[row / 8] >> (row % 8) & 1)
+            hand_over(row);
     if (!nwaiting || !coop_local_player(&self))
         return;
     int next = 0;
@@ -341,11 +390,11 @@ static void repeat_uses(void)
         (!replay && u.turn != revision[u.row]) || !nx_engine_wire(twin.ent, &w, 0) ||
         (pad(twin.kind) && (!w.ready || w.sends <= 0)))
         return;
-    const person *p = &people[u.from];
-    if (host && ((u.action == 1 && !w.ready) || !p->ready || !coop_here(u.from) || !(p->flags & ALIVE) || (p->flags & PAUSED) ||
-                 !(coop_apart(p->pos, twin.pos) <= 512 * 512)))
+    if (host && ((u.action == 1 && !w.ready) || !people[u.from].ready || (!is_key(&twin) && !(people[u.from].flags & ALIVE))))
         return;
     revision[u.row] = (uint16_t)(u.turn + !replay);
+    if (replay && placements.restored && u.action == (1 | REPLAY) && spent(&twin, &w, u.turn))
+        return;
     last_trigger[u.row] = coop.ticks;
     if (coop_row_log)
         coop_row_log("use", u.row, 0, u.turn, w.sends);
@@ -354,9 +403,9 @@ static void repeat_uses(void)
     coop_break_history(w.sends, replay);
     own_timers(w.sends, 0);
     relaying = 1;
-    if (item(twin.kind) && nx_engine_param(twin.ent, param) && key(param)) {
-        memcpy(twin.pos, self.pos, sizeof twin.pos);
-        nx_engine_actor_set(&twin, NX_ACTOR_POS);
+    if (is_key(&twin)) {
+        owed[u.row / 8] |= (uint8_t)(1u << (u.row % 8));
+        hand_over(u.row);
     } else {
         int32_t *end = nx_engine_gd_global(nx_addr_of("level.end"), sizeof *end, 1), ends = end ? *end : 0;
         coop_pressed(u.from);
@@ -390,7 +439,7 @@ static int echoed(nx_game_ent door, int up)
 void coop_tell_ride(const nx_actor *a)
 {
     nx_lift l;
-    if (!nx_engine_lift(a->ent, &l, 0) || (l.still && !l.up) || echoed(a->ent, l.up))
+    if (!nx_engine_lift(a->ent, &l, 0) || (near_door(a->kind) ? !l.up : (l.still && !l.up) || echoed(a->ent, l.up)))
         return;
     nx_net_value v[4] = {{0}, {.num = l.frame}, {.num = coop.round}, {.num = (l.still ? STILL : 0) | (l.up ? UP : 0)}};
     for (int i = 0; i < 3; ++i)
@@ -456,6 +505,9 @@ void coop_hear_ride(int from, const nx_net_value *v)
         start[i] = (float)v[0].vec[i];
     if (coop_hear_lift(from, start, (float)v[1].num, state) || !ride_door(start, &twin) || !nx_engine_lift(twin.ent, &l, 0))
         return;
+    int frames = nx_engine_frames(twin.ent);
+    if (nx_net_is_host(coop.net) && frames > 0 && v[1].num > frames)
+        return;
     if (nx_net_is_host(coop.net))
         pass_ride(from, v);
     if (coop.idle > 20 ||
@@ -463,6 +515,13 @@ void coop_hear_ride(int from, const nx_net_value *v)
         return;
     if (still && !up)
         return;
+    if (near_door(twin.kind)) {
+        if (up && (!l.up || l.still)) {
+            l = (nx_lift){l.up ? l.frame : fmaxf(1, l.frame), 0, l.up && l.still, 1};
+            nx_engine_lift(twin.ent, &l, 1);
+        }
+        return;
+    }
     follow(&twin, still != 0, up);
     off = (float)v[1].num - l.frame;
     if (l.up != up || (l.still && !still) || fabsf(off) > 8)
@@ -495,7 +554,10 @@ void coop_doors_reset(void)
     memset(revision, 0, sizeof revision);
     memset(sent_turn, 0, sizeof sent_turn);
     memset(predicted, 0, sizeof predicted);
+    memset(owed, 0, sizeof owed);
     memset(followed, 0, sizeof followed);
+    if (coop.joined && nx_net_is_host(coop.net) && placements.restored)
+        coop_uses_recall();
 }
 
 void coop_doors_release(void)
@@ -518,6 +580,19 @@ void coop_doors_frame(void)
         memmove(pending, pending + 1, (size_t)--npending * sizeof *pending);
     repeat_uses();
     let_go(0);
+}
+
+int coop_relaying(void) { return relaying; }
+
+void coop_call(int sends)
+{
+    char tag[16];
+    if (sends <= 0)
+        return;
+    snprintf(tag, sizeof tag, "%d", sends);
+    ++relaying;
+    nx.api.trigger(nx.api.ctx, tag);
+    --relaying;
 }
 
 void coop_relay_prop(int sends, int remote, int begin)

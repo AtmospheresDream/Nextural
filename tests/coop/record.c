@@ -51,6 +51,21 @@ void coop_record_kill(void)
     }
 }
 
+void coop_record_send(int tag, int skip, int slay)
+{
+    uint32_t me = coop_person_ent(coop_me());
+    for (unsigned i = 0; me && i < placements.count; ++i) {
+        nx_actor a;
+        nx_wire w;
+        if (!coop_actor_at(i, &a) || !nx_engine_wire(a.ent, &w, 0) || w.sends != tag || (slay ? !coop_monster(a.kind) || a.hp <= 0 : !coop_usable(a.kind)) || skip--)
+            continue;
+        nx_log("coop robot: %s row %u, sends %d: %d", a.kind, i, tag,
+               slay ? nx_engine_beast_hurt(a.ent, a.hp + 5, me, -1) : nx_engine_use(a.ent, me));
+        return;
+    }
+    nx_log("coop robot: nothing sends %d", tag);
+}
+
 void coop_record_flood(int kind, float pace, const float from[3], float yaw)
 {
     for (int i = 0; i < 6 * COOP_PELLETS; ++i) {
@@ -443,4 +458,65 @@ void coop_record_rows(int ready, int late)
             record_row("kill", i, 0, load, nx_engine_actor_set(&a, NX_ACTOR_KILL));
         }
     }
+}
+
+static int puzzling(const char *name, const uint8_t *b)
+{
+    static const char *const parts[] = {"Door", "Path", "Vator", "Switch", "Trig", "Elevator", "LiftCall", "NumPad", "Activator", "Toggle", "KeyCard"};
+    int32_t tag, sends;
+    if (coop_monster(name))
+        return 0;
+    for (size_t i = 0; i < NX_COUNT(parts); ++i)
+        if (strstr(name, parts[i]))
+            return 1;
+    memcpy(&tag, b + 0x19c, 4);
+    memcpy(&sends, b + 0x1a0, 4);
+    return tag || sends;
+}
+
+void coop_record_puzzle(void)
+{
+    static uint32_t was[COOP_ROWS][12];
+    static char text[65536];
+    static unsigned load, armed;
+    static int last;
+    int step = *(const int32_t *)(uintptr_t)nx_addr_of("game.map_time");
+    if (!nx.ctx->in_level || !placements.valid || (step == last && load == coop.loads) || step % 6)
+        return;
+    last = step;
+    unsigned me = coop.ready_at || nx_net_is_host(coop.net);
+    nx_actor self = {0};
+    coop_local_player(&self);
+    size_t at = (size_t)snprintf(text, sizeof text, "S %.0f %u %d %u %s %.0f %.1f %.1f %.1f\n", (double)coop_clock_us() / 1000,
+                                 coop.loads, step, me, nx.map, (double)self.hp, (double)self.pos[0], (double)self.pos[1], (double)self.pos[2]);
+    if (load != coop.loads || (me && !armed))
+        memset(was, 0xff, sizeof was);
+    load = coop.loads;
+    armed = me;
+    for (unsigned i = 0; i < placements.count && at < sizeof text - 400; ++i) {
+        const coop_row *r = &placements.at[i];
+        const uint8_t *b = r->ent.gen && r->name[0] ? body_of(r->ent.index) : NULL;
+        nx_actor a;
+        uint32_t now[12] = {0};
+        if (!r->ent.gen || !r->name[0] || coop_monster(r->name))
+            continue;
+        if (b && nx_engine_actor(r->ent, &a) && !b[0x50]) {
+            if (!puzzling(r->name, b))
+                continue;
+            now[0] = 1 | (uint32_t)b[0x52] << 1 | (uint32_t)b[0xf4] << 2;
+            static const uint16_t from[] = {0x1ac, 0xe4, 0x5c, 0x12c, 0x19c, 0x1a0, 0x1cc, 0x1d0, 0x40};
+            for (size_t j = 0; j < NX_COUNT(from); ++j)
+                memcpy(&now[j + 1], b + from[j], 4);
+            now[10] = (uint32_t)(int)a.pos[1];
+        }
+        if (!memcmp(now, was[i], sizeof now))
+            continue;
+        memcpy(was[i], now, sizeof now);
+        float frame;
+        memcpy(&frame, &now[2], 4);
+        at += (size_t)snprintf(text + at, sizeof text - at, "R %u %s %d %d %d %d %d %.1f %d %d %d %d %d %d %x %.0f %.0f %.0f\n", i, r->name,
+                               now[0] & 1, now[0] >> 1 & 1, now[0] >> 2 & 1, (int)now[1], 0, (double)frame, (int)now[3], (int)now[4], (int)now[5],
+                               (int)now[6], (int)now[7], (int)now[8], now[9], (double)r->start[0], (double)(int)now[10], (double)r->start[2]);
+    }
+    nx_file_write("mods/coop_puzzle.txt", text, at, 1);
 }

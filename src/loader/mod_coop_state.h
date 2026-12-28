@@ -49,8 +49,6 @@ int coop_here(int id);
 int coop_same_ent(nx_game_ent a, nx_game_ent b);
 float coop_apart(const float a[3], const float b[3]);
 int coop_local_player(nx_actor *out);
-uint32_t coop_yaw_bits(float yaw);
-float coop_yaw_of(uint32_t word);
 
 uint32_t coop_mood(int id);
 uint32_t coop_colour(int id);
@@ -122,6 +120,7 @@ void coop_doors_reset(void);
 void coop_doors_release(void);
 void coop_doors_left(int id);
 void coop_uses_restart(int id);
+void coop_uses_recall(void);
 void coop_uses_introduce(int id);
 void coop_doors_frame(void);
 void coop_tell_ride(const nx_actor *a);

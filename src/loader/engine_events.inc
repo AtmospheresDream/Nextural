@@ -895,6 +895,22 @@ static void freed(nx_regs *r)
 
 typedef void (ENGINE_ITEM *pickup_fn)(uint32_t);
 
+static int accepted(uint32_t ptr, size_t hint)
+{
+    observation call = {.ptr = ptr, .prev = observing};
+    uint8_t dead;
+    observing = &call;
+    ((pickup_fn)orig_pickup)(ptr);
+    observing = call.prev;
+    return call.ptr && locate(ptr, &hint) && read_field(ptr, DEAD, &dead, 1) && dead;
+}
+
+int nx_engine_take(nx_game_ent ent)
+{
+    live_ent *item = resolve(ent.index);
+    return item && item->handle.gen == ent.gen && orig_pickup && accepted(item->ptr, item->slot_hint);
+}
+
 static void ENGINE_ITEM pickup(uint32_t ptr)
 {
     nx_luau_event ev = {.kind = NX_EV_PICKUP};
@@ -917,14 +933,7 @@ static void ENGINE_ITEM pickup(uint32_t ptr)
         return;
     }
     strcpy(kind, name);
-    size_t hint = item->slot_hint;
-    observation call = {.ptr = ptr, .prev = observing};
-    observing = &call;
-    ((pickup_fn)orig_pickup)(ptr);
-    observing = call.prev;
-    uint8_t dead;
-    if (call.ptr && locate(ptr, &hint) && read_field(ptr, DEAD, &dead, 1) && dead &&
-        generation(NULL, ev.ent.index) == ev.ent.gen) {
+    if (accepted(ptr, item->slot_hint) && generation(NULL, ev.ent.index) == ev.ent.gen) {
         ev.kind = NX_EV_PICKUP_TAKEN;
         ev.str = kind;
         ev.ent2 = (nx_game_ent){0};

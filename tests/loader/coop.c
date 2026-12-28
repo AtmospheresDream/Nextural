@@ -139,6 +139,7 @@ int nx_file_write(const char *path, const void *data, size_t len, int append)
 }
 
 static uint8_t no_drops, respawn;
+static int32_t difficulty = 2;
 static int32_t map_time;
 static double shell_ratio = 1, drain_ratio = 1, floor_ratio = 1;
 double nx_gamedata_ratio(const char *name)
@@ -159,6 +160,7 @@ uint32_t nx_addr_of(const char *id)
            : !strcmp(id, "ui.screen")  ? (uint32_t)(uintptr_t)window
            : !strcmp(id, "skill.no_item_drop") ? (uint32_t)(uintptr_t)&no_drops
            : !strcmp(id, "skill.auto_respawn") ? (uint32_t)(uintptr_t)&respawn
+           : !strcmp(id, "game.skill") ? (uint32_t)(uintptr_t)&difficulty
                                        : 0;
 }
 void *nx_engine_gd_global(uint32_t p, uint32_t n, int write)
@@ -293,6 +295,18 @@ int nx_engine_use(nx_game_ent e, uint32_t who)
         use_sink(&u);
     return 1;
 }
+static int refuses_keys, granted;
+int nx_engine_take(nx_game_ent e)
+{
+    thing *t = at(e);
+    if (!t || refuses_keys)
+        return 0;
+    assert(!memcmp(t->a.pos, world[1].a.pos, sizeof t->a.pos));
+    ++granted;
+    nx_engine_use(e, 1);
+    t->live = 0;
+    return 1;
+}
 int nx_engine_param(nx_game_ent e, char out[65])
 {
     if (!at(e))
@@ -325,6 +339,9 @@ int nx_engine_lift(nx_game_ent e, nx_lift *l, int write)
         *l = lift;
     return 1;
 }
+
+static int frames = 100;
+int nx_engine_frames(nx_game_ent e) { return at(e) ? frames : 0; }
 
 static uint16_t fixture_row(nx_game_ent ent)
 {
@@ -424,6 +441,7 @@ static void begin(int who)
     side = who;
     state = who == HOST ? NX_NET_HOSTING : NX_NET_JOINED;
     memset(world, 0, sizeof world);
+    lift = (nx_lift){0, 0, 1, 0};
     end_flag = 0;
     memset(&placements, 0, sizeof placements);
     placements.find = fixture_row;
@@ -588,6 +606,35 @@ static int told(int id, const letter *hello, int msg, float x, int *all)
             }
     }
     return same;
+}
+
+static void walked_on(const letter *hello)
+{
+    static const char *const kinds[] = {"xSwitch", "xWalkItem"};
+    begin(HOST);
+    now += 100000;
+    uint32_t lever = put("xSwitch", 40, 10), key = put("xWalkItem", 50, 10);
+    world[key].param = "red key";
+    world[key].a.pos[0] = 9000;
+    say(JOINER, hello);
+    run(60);
+    pressed = 0;
+    granted = 0;
+    coop_told t = told_by(hello, JOINER);
+    for (int i = 0; i < 2; ++i)
+        fixture_message(JOINER, USE, (nx_net_value[4]){{.vec = {40 + 10.0 * i}}, {.str = kinds[i], .len = strlen(kinds[i])}, {.num = coop.round}, {.num = 0}}, 4);
+    t.pos[0] = 5000;
+    letter far = telling(hello, t);
+    say(JOINER, &far);
+    assert(!pressed && !granted);
+    run(1);
+    assert(pressed == lever);
+    run(1);
+    assert(granted == 1);
+    fixture_message(JOINER, USE, (nx_net_value[4]){{.vec = {40}}, {.str = "xSwitch", .len = 7}, {.num = coop.round}, {.num = 1}}, 4);
+    pressed = 0;
+    run(2);
+    assert(pressed == lever);
 }
 
 static void uses(const letter *hello, int ready, int use)
@@ -903,7 +950,7 @@ static void code_opens(const letter *hello, int use)
     begin(HOST);
     now += 100000;
     uint32_t mine = wire("xNumPad", 40, 0, 25, 0), other = wire("xNumPad", 400, 0, 26, 0), solved = wire("xNumPad", 800, 0, 27, 0);
-    world[mine].wire.ready = world[other].wire.ready = 1;
+    world[solved].wire.ready = 0;
     greet(hello);
     nmail = pressed = sent_tag = 0;
     run(20);
@@ -1255,6 +1302,16 @@ static void marked_players(const letter *host_says)
     assert(world[1].a.pos[0] == 0);
     letter up = *last(PEOPLE);
     assert(told_by(&up, JOINER).flags & ALIVE);
+    letter menu = telling(host_says, (coop_told){.id = HOST, .flags = AWAY});
+    for (int turn = 0; turn < 2; ++turn) {
+        keep_saying(host_says, 10);
+        assert(!drew("is in the main menu."));
+        keep_saying(&menu, 10);
+        assert(drew("Host is in the main menu."));
+        nx_coop_say("");
+        keep_saying(&menu, 10);
+        assert(!drew("is in the main menu.") && drew("Host in the menu"));
+    }
 
     begin(HOST);
     uint32_t brute = beast("xBrute", 100, 60);
@@ -1520,9 +1577,19 @@ int main(void)
     run(1);
     assert(world[item].a.pos[0] == 50 && !others);
     world[item].param = "red key";
+    refuses_keys = 1;
     deliver(&shot, 1);
     run(1);
-    assert(world[item].a.pos[0] == world[1].a.pos[0] && !pressed);
+    assert(world[item].a.pos[0] == world[1].a.pos[0] && !pressed && !granted);
+    world[item].a.pos[0] = 50;
+    nmail = 0;
+    run(15);
+    assert(world[item].a.pos[0] == world[1].a.pos[0] && !granted);
+    refuses_keys = 0;
+    run(15);
+    assert(granted == 1 && !world[item].live && !last(USE));
+    run(30);
+    assert(granted == 1);
     shot.v[1].str = "xBrute";
     shot.v[1].len = 6;
     pressed = 0;
@@ -1585,6 +1652,32 @@ int main(void)
     lift.up = 1;
     run(15);
     assert(last(RIDE));
+    world[first_of("xDoorUse")].live = 0;
+    put("xDoorClose", 90, 10);
+    lift = (nx_lift){0, 70, 1, 0};
+    shot.v[0].vec[0] = 90;
+    shot.v[1].num = 20;
+    shot.v[3].num = 0;
+    deliver(&shot, 1);
+    assert(!lift.up && lift.still);
+    shot.v[3].num = UP;
+    deliver(&shot, 1);
+    assert(lift.up && !lift.still && lift.frame == 1);
+    lift = (nx_lift){50, 70, 1, 1};
+    shot.v[3].num = STILL | UP;
+    deliver(&shot, 1);
+    assert(lift.up && lift.still && lift.frame == 50 && !lift.wait);
+    lift.wait = 70;
+    shot.v[3].num = 0;
+    deliver(&shot, 1);
+    assert(lift.up && lift.wait == 70);
+    nmail = 0;
+    run(15);
+    assert(last(RIDE) && last(RIDE)->v[0].vec[0] == 90);
+    lift = (nx_lift){20, 70, 0, 0};
+    nmail = 0;
+    run(15);
+    assert(!last(RIDE));
     nx_coop_left(JOINER);
     run(1);
     assert(!count("xFemBrute"));
@@ -1603,6 +1696,7 @@ int main(void)
     changed_numbers(&hello);
     floods(&hello);
     bad_people(&hello);
+    walked_on(&hello);
     uses(&hello, READY, USE);
     burst_from_host(many_uses(&hello, READY, USE), USE);
     shut_behind(&hello, READY, USE);
@@ -1613,10 +1707,12 @@ int main(void)
     begun = lift_begins(&hello, READY);
     lift_of_guest(&begun, RIDE, 0);
     lift_of_guest(&begun, RIDE, 1);
+    pressed_before(&hello);
     pressed_by_two(&hello, READY, USE);
     on_a_lift(&hello);
     leaves_room(&hello, READY, USE, RIDE);
     exit_from_afar(&hello, READY, USE, ENDED);
+    loads_at_the_exit(&hello);
     exit_of_host(&hello);
     next_map_of_host(&hello);
     exit_of_guest(&host_says);
@@ -1626,6 +1722,8 @@ int main(void)
     shared_breaks();
     shared_exit();
     check_rows(&hello);
+    a_rock_falls(&hello);
+    loaded_after_presses(&hello);
     unmatched_wave(&hello, 0);
     unmatched_wave(&hello, 1);
     waiting_for_proof();
@@ -1633,6 +1731,10 @@ int main(void)
     missing_guard(NX_BEAST_FALL);
     missing_guard(NX_BEAST_BURST);
     missing_guard(NX_BEAST_GONE);
+    for (int shown = 0; shown < 2; ++shown) {
+        a_death_calls(0, shown);
+        a_death_calls(END_CALLS, shown);
+    }
     saved_pane(0);
     saved_pane(1);
     guard_counters();

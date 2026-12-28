@@ -37,7 +37,7 @@ pub(crate) struct Change {
 fn entry(r: &mut Take<'_>, page: &Page) -> Option<Change> {
     let mut c = Change {
         row: r.u16().filter(|i| *i < 4095)?,
-        kind: r.at_most(39).filter(|k| *k != 0)?,
+        kind: r.at_most(43).filter(|k| *k != 0)?,
         ..Change::default()
     };
     match page.op {
@@ -83,7 +83,18 @@ fn entry(r: &mut Take<'_>, page: &Page) -> Option<Change> {
             || c.delay != 0
             || c.value != 0.
             || c.extra != 0
-            || !(c.flags == 0 || (c.flags == 4 && c.wait == 0)))
+            || !(c.flags == 0 || (matches!(c.flags, 4 | 7) && c.wait == 0)))
+    {
+        return None;
+    }
+    if (40..=42).contains(&c.kind)
+        && (!matches!(page.op, 2 | 4)
+            || c.turn != 0
+            || c.delay != 0
+            || c.wait != 0
+            || c.extra != 0
+            || (c.kind != 40 && c.value != 0.)
+            || !(c.flags == 0 || matches!((c.kind, c.flags), (40, 2) | (41, 4) | (42, 1))))
     {
         return None;
     }
@@ -289,6 +300,9 @@ mod tests {
         for (op, flags, count, valid) in [
             (2, 0, 2u32, true),
             (4, 4, 0, true),
+            (2, 7, 0, true),
+            (4, 7, 0, true),
+            (4, 7, 1, false),
             (4, 4, 1, false),
             (4, 2, 0, false),
             (4, 0, 1_000_001, false),
@@ -303,6 +317,38 @@ mod tests {
         p.channel = 12;
         let b = page(3, 0, 0, &[1, 0, 39, 1, 0, 2, 0, 4, 1]);
         assert!(decode(&b, &mut p, &mut out).is_none());
+    }
+
+    #[test]
+    fn gates_and_boxes() {
+        let mut out = [Change::default()];
+        let mut p = Page {
+            from: 1,
+            to: 2,
+            channel: 13,
+            ..Page::default()
+        };
+        for (op, kind, flags, value, wait, valid) in [
+            (2, 40, 2, 60f32, 0u32, true),
+            (4, 40, 0, 1., 0, true),
+            (4, 40, 4, 1., 0, false),
+            (4, 40, 0, 1., 1, false),
+            (4, 40, 0, f32::NAN, 0, false),
+            (4, 41, 4, 0., 0, true),
+            (2, 41, 0, 0., 0, true),
+            (4, 41, 1, 0., 0, false),
+            (4, 41, 4, 1., 0, false),
+            (4, 42, 1, 0., 0, true),
+            (4, 42, 2, 0., 0, false),
+            (4, 43, 4, 0., 0, true),
+            (4, 44, 0, 0., 0, false),
+        ] {
+            let mut b = page(op, 0, 0, &[1, 0, kind, 0, 0, flags, 0]);
+            b.extend(value.to_le_bytes());
+            b.extend(wait.to_le_bytes());
+            b.extend([0; 5]);
+            assert_eq!(decode(&b, &mut p, &mut out).is_some(), valid);
+        }
     }
 
     #[test]

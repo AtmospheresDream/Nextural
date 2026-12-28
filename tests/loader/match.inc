@@ -414,7 +414,7 @@ static void order_page(nx_ctx *ctx)
     line_is("\"zebra\" and \"apple\" change the same thing, and the host has them the other way round.");
     assert(nx_match_lines() == 1 && text_is("mods/loadorder.txt", own) && nx_file_missing("mods/loadorder.mine.txt"));
     shows("Your own order is kept, and this page has a button that brings it back.");
-    assert(drew("Then start the game again") && !agains);
+    assert(drew("then start the game again") && !agains);
     press(NO);
     assert(!agains && nx_file_missing("mods/join.txt") && text_is("mods/loadorder.txt", own));
     joins(ctx, reversed, 0, NX_NET_NONE);
