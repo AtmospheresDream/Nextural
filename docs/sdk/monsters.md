@@ -2,7 +2,9 @@
 
 We tried each monster once in Zortch on Warrior, one at a time on an open, flat field. The player stood still 1,200 units away. A hit of 0.1 woke the monster. Treat each result as a hint. Another try may turn out differently.
 
-Add `beast_` to each name to use it in a map. **First** is the time in seconds to the first hit. **Near** is the closest distance recorded in map units. **Speed** is in units per second on the way. Some melee hits came with a recorded distance of nearly 1,200. Do not use this column as attack range.
+In [Quarry](editor.md) take **Thing** and type the name into the field with the magnifying glass. The list there does not have `spiderbomb` and `spiderfall`. In a plan or a script, write `beast_` in front of the name, for example `beast_dino`.
+
+**First** is the time in seconds to the first hit. **Near** is the closest distance recorded in map units. **Speed** is in units per second on the way. Some melee hits came with a recorded distance of nearly 1,200. Do not use this column as attack range.
 
 **Hits** and **Total** count hits on the player and damage over 11 seconds. **Max** is the strongest single hit we saw. A blank first hit means none landed in that time. Times are rounded to tenths, other figures to whole numbers.
 

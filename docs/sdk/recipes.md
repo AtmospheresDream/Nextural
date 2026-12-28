@@ -2,7 +2,7 @@
 
 Each recipe is a small mod you can play and change. Copy its folder from [examples/recipes](../../examples/recipes) into the game's `mods` folder. Under **MODS**, select the mod and click **Enable**. Restart the game. You can try two together, such as Clock and Kill Counter.
 
-For a recipe that needs [Practice Yard](#practice-yard), copy and enable `practice` too. After restarting, choose **MODS → Campaigns → Practice Yard → New**. To find coordinates for your own map, use [Show where you stand](#show-where-you-stand).
+For a recipe that needs [Practice Yard](#practice-yard), copy and enable `practice` too. After restarting, choose **MODS → Campaigns → Practice Yard → New**. In your own map, [Quarry](editor.md) shows the coordinates of a chosen thing at **Place**, as across, deep and up. A script wants them as across, up and deep. In the running game, [Show where you stand](#show-where-you-stand) shows yours.
 
 Most scripts use the same five lines in `mod.txt`. Here they are for Clock. For another script, put its folder name after `id =` and its menu name after `title =`. Recipes that need the yard have one more line, `requires = practice`. Where the file holds anything else, the recipe shows it in full.
 
