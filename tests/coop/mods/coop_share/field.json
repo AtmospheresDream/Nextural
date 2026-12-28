@@ -1,0 +1,35 @@
+{
+  "floor": "tile157",
+  "wall": "tile514",
+  "ceiling": "tile124",
+  "scale": 512,
+  "ambient": [0.52, 0.52, 0.52],
+  "draft": true,
+  "start": {"at": [0, 0, 440], "angle": 0},
+  "exit": {"at": [-1900, 0, -754], "angle": 180, "tag": 99, "label": "leave"},
+  "rooms": [
+    {"name": "range", "min": [-2304, 0, -800], "max": [2304, 640, 960]}
+  ],
+  "lights": [
+    {"at": [-1400, 550, 0], "color": [1, 0.95, 0.9], "radius": 1800},
+    {"at": [0, 550, 0], "color": [1, 0.95, 0.9], "radius": 1800},
+    {"at": [1400, 550, 0], "color": [1, 0.95, 0.9], "radius": 1800}
+  ],
+  "actors": [
+    {"kind": "crate", "at": [-1320, 0, -520]},
+    {"kind": "wgen", "at": [-800, 0, -662], "angle": 180, "sends": 20},
+    {"kind": "timed_trig", "at": [64, 90, -700], "tag": 21, "sends": 22, "set": {"value": 60}},
+    {"kind": "explobarrel", "at": [1860, 0, -512]},
+    {"kind": "beast_turret", "at": [1640, 0, -560], "angle": 0},
+    {"kind": "emptycrate", "at": [2100, 0, -552]}
+  ],
+  "movers": [
+    {"kind": "glass", "texture": "glass", "min": [-2070, 4, -759], "max": [-1730, 252, -753], "sends": 99, "set": {"alpha": "0.5"}},
+    {"kind": "energydoor", "texture": "energy", "min": [-720, 0, -710], "max": [-500, 256, -702], "tag": 20},
+    {"kind": "keepdoor", "set": {"type": "shootswitch"}, "texture": "tile358", "min": [-360, 80, -680], "max": [-200, 208, -650], "sends": 21, "path": [{"by": [0, 0, -24], "seconds": 0.2}]},
+    {"kind": "energydoor", "texture": "energy", "min": [-128, 0, -710], "max": [112, 256, -702], "tag": 22},
+    {"kind": "keepdoor", "set": {"type": "shootswitchonce"}, "texture": "tile358", "min": [220, 80, -680], "max": [380, 208, -650], "sends": 23, "path": [{"by": [0, -64, 0], "seconds": 0.2}]},
+    {"kind": "keepdoor", "set": {"type": "shootdoor"}, "texture": "bigdoor8", "min": [416, 0, -710], "max": [632, 256, -680], "tag": 23, "path": [{"by": [0, 260, 0], "seconds": 1}]},
+    {"kind": "keepdoor", "set": {"type": "shootdoor"}, "texture": "bigdoor8", "min": [768, 0, -710], "max": [1000, 256, -680], "path": [{"by": [0, 260, 0], "seconds": 1}]}
+  ]
+}

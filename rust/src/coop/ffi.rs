@@ -88,3 +88,38 @@ extern "C" fn nxc_sizes(which: usize) -> usize {
     .copied()
     .unwrap_or(0)
 }
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nxc_map(
+    data: *const u8,
+    len: usize,
+    page: *mut super::world::Page,
+    out: *mut super::world::Change,
+    cap: usize,
+) -> i32 {
+    if page.is_null() || !page.is_aligned() {
+        return -1;
+    }
+    let (Some(data), Some(out)) = (unsafe { bytes(data, len) }, unsafe { array_mut(out, cap) })
+    else {
+        return -1;
+    };
+    super::world::decode(data, unsafe { &mut *page }, out).unwrap_or(-1)
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nxc_use(data: *const u8, len: usize, round: u32, load: u32, host: i32) -> i32 {
+    let Some(data) = (unsafe { bytes(data, len) }) else {
+        return 0;
+    };
+    let mut r = super::Take::new(data);
+    i32::from(
+        r.u32() == Some(round)
+            && r.u32() == Some(load)
+            && r.u16().is_some_and(|id| id < 4095)
+            && r.u8()
+                .is_some_and(|op| matches!(op, 1..=3) || (host == 0 && matches!(op, 129..=131)))
+            && r.u16().is_some()
+            && r.done(),
+    )
+}

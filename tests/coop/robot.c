@@ -16,7 +16,7 @@
 
 enum { NOBODY, HOSTS, JOINS };
 enum { ROUND = 600, ROAM = 180, FIGHT = 480 };
-enum { STOPS = 16, LOOKS = 0, PRESSES, WALKS, STAYS, FIRES, DIES };
+enum { STOPS = 16, LOOKS = 0, PRESSES, WALKS, STAYS, FIRES, DIES, SECONDARY };
 
 typedef struct {
     vec at;
@@ -28,7 +28,7 @@ static struct {
     int role, port, shots, die, kill, late, waiting, has_place, stage, duel, show, only, duck, blow, leave, save, load, loaded, flood;
     float keep, yaw, angle, watch, pace;
     vec place;
-    int stops, pause, press, players, seat;
+    int stops, pause, press, players, seat, share, rows;
     stop stop[STOPS];
 } plan;
 
@@ -87,6 +87,10 @@ void nx_steps_open(int route)
             for (size_t i = 0; i < NX_COUNT(parts); ++i)
                 *parts[i] = (float)strtod(value, &value);
             to->what = (int)strtoul(value, NULL, 10);
+        } else if (!strcmp(line, "rows")) {
+            plan.rows = whole;
+        } else if (!strcmp(line, "share")) {
+            plan.share = whole;
         } else if (!strcmp(line, "pause"))
             plan.pause = whole;
         else if (!strcmp(line, "press"))
@@ -456,6 +460,52 @@ static void act(int t)
 
 #include "show.inc"
 
+static void row_charges(int elapsed)
+{
+    static int supplied, next, down, returned, steps;
+    static size_t before;
+    static nx_game_ent first;
+    if (plan.role != HOSTS)
+        return;
+    if (elapsed < 3) {
+        supplied = next = down = returned = steps = 0;
+        first.gen = 0;
+    }
+    if (!steps && !coop_together(plan.players))
+        return;
+    int t = ++steps;
+    if (supplied < 5 && t > 5 * supplied) {
+        nx.api.player_give(nx.api.ctx, supplied ? "ammo_remote" : "gun_remote", &(nx_game_ent){0});
+        ++supplied;
+    }
+    if (t >= 60 && t < 80)
+        strike('5', t < 70);
+    if (t < 120)
+        return;
+    look(3.14159f, 0);
+    size_t n = nx.api.find(nx.api.ctx, "xRemote", all, NX_COUNT(all));
+    if (n && !first.gen)
+        first = all[0];
+    if (down && (n > before || t >= next - 40)) {
+        tell(WM_RBUTTONUP, 0, 0);
+        down = 0;
+    }
+    if (!returned && n < 2 && t >= next) {
+        before = n;
+        down = 1;
+        next = t + 48;
+        tell(WM_RBUTTONDOWN, MK_RBUTTON, 0);
+    }
+    if (n == 2 && !returned && t >= next && first.gen) {
+        nx_game_ent me;
+        if (nx.api.player_get(nx.api.ctx, &me) && nx_engine_use(first, me.index)) {
+            returned = 1;
+            next = t + 40;
+        }
+    }
+    press(FIRE, returned && n == 1 && t >= next && t < next + 5);
+}
+
 static void count_charges(void)
 {
     static int known;
@@ -499,6 +549,10 @@ int nx_steps_frame(void)
         return arena(run.last);
     }
     count_charges();
+    if (plan.rows)
+        coop_record_rows(coop_together(plan.players), plan.late);
+    if (plan.share)
+        coop_record_share();
     if (plan.stops)
         coop_record_movers();
     if (run.last < before || !robot.began) {
@@ -557,6 +611,11 @@ int nx_steps_frame(void)
             run.shots = nx_test_run_shot();
             nx_file_write(SHOTS, line, (size_t)snprintf(line, sizeof line, "%d %u\n", run.shots, (unsigned)(second / 4 % 8)), 1);
         }
+        return 1;
+    }
+    if (plan.rows) {
+        row_charges(t);
+        picture(t);
         return 1;
     }
     if (plan.stops) {

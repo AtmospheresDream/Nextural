@@ -5,6 +5,7 @@
 #include "nx_state.h"
 #include "engine_gamedata.h"
 #include "mod_coop_wire.h"
+#include "mod_coop_rows.h"
 #include "mod_coop_time.h"
 #include "mod_coop.h"
 #include <math.h>
@@ -22,7 +23,7 @@ typedef struct {
     uint64_t heard, spoke;
     uint32_t mood;
     nx_game_ent body, carrier;
-    int ready, fell, ntold, air;
+    int ready, fell, ntold, air, proof;
     coop_clock clock;
     coop_track track;
     coop_told told[COOP_KNOWN];
@@ -81,6 +82,7 @@ void coop_show_people(int same_map);
 double coop_show_time(int id);
 
 struct nx_body_shot;
+void coop_break_shot(const coop_fired *f);
 void coop_fired_shot(const struct nx_body_shot *b);
 void coop_send_people(uint8_t *out, size_t len, size_t room);
 void coop_hear_shots(int from, const uint8_t *in, size_t len, double sent);
@@ -88,7 +90,10 @@ void coop_show_shots(void);
 void coop_shots_reset(void);
 void coop_shots_left(int id);
 void coop_charges_left(int id);
-void coop_charges_out(void);
+void coop_charges_changed(int id, unsigned load, int down);
+void coop_charges_reset(void);
+void coop_charges_frame(void);
+void coop_charge_hear(const coop_page *p, const uint8_t *b);
 int coop_shot_paid(int who, int weight);
 void coop_shot_lives(int who, int weight, nx_game_ent ent);
 

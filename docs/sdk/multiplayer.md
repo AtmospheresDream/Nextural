@@ -12,6 +12,9 @@ Co-op needs no script. Leave one of the 256 mod slots free for it. The loader dr
 | Shots of other players | Bullets, beams, flames, grenades and fire on the floor are shown in every game. They are a picture only there and hurt nobody: the damage to monsters is counted once, in the game of the player who fired |
 | Monsters | The host runs them. The others see them in the same places with the same health. Shots from every player count. A monster that a host script spawns appears for everybody |
 | Switches, use-doors, trigger boxes | Used in one game, used in all. The others see the player reach for it and keep their own view and weapon. When two press at the same moment it counts once |
+| Glass, crates and other breakable scenery | You see and hear the break at once. The host passes it on. Two players can finish off the same pane. If a crate drops an item, each player gets a copy of the same kind |
+| Explosive barrels and crates | The blast can hurt you in your own game. Only the game that set it off reports damage to monsters |
+| Wall generators and movers that react to shots | A broken `wgen` opens the way for everyone. You can use `shootswitch`, `shootswitchonce` and `shootdoor` in your map. Two shots at the same turn of a switch count once |
 | Red, blue and green key | Found by one player, given to all |
 | Key doors and use-doors | Follow the game of the player at the door |
 | Lifts (`vator`) | Follow the host's game. They start for every player who steps on, wait at the top while anybody is on them, and stop above a player who stands below. He reads that he has to step aside |
@@ -33,7 +36,15 @@ A guest's `damage` handlers see only hits by or on the local player. Their repli
 
 A `timed_trig` with `"set": {"wname": "own"}` hears a switch or box only when the player of this game used it himself, not when a partner did. Take one for a way that only counts what one player did. In the two-button gate of [Outposts](https://github.com/AtmospheresDream/Nextural/blob/main/examples/outposts/plans/silo.json) such a timer stands between each button and the counter, so two late presses of two players do not open the gate, and a player alone still opens it by pressing one after the other. The switch must send the tag of the timer itself, with no other timer between them.
 
-These are not shared: breakable objects and glass, switches and doors that react to shots, and trains and lifts that run on their own. The shield of the pistol and a trip mine on a wall are seen only by the player who uses them.
+The host keeps the first break and where the item fell, even if two players shot the same crate. A guest waits for the host's choice before picking it up. This also works if only the guest moved the crate, up to 1,024 units from its position on the host. If the host refuses the break, the crate stays gone on that guest. The pickup appears when the host accepts a break.
+
+Someone who joins later or starts again gets the broken scenery and the pickups. Old explosions do no damage. When the host starts the map again the glass is whole again.
+
+The host settles each shot switch in turn. It can lock an exit again and correct a linked `trigcounter` without sending another tag. If the guest has already used up a counter the host still needs, the guest rejoins the map. The same happens if the host refuses a break on tagged glass or a wall generator.
+
+If the games disagree about which objects the map placed, each player keeps local breaks and drops. This can happen when the host loads a save.
+
+Use one map placement per object. The loader matches the row that made it in each game. It leaves unmatched objects alone, including objects made later by a script or read back from a save without a known row. Jumping barrels, cracked walls and the large `xgen` shutdown still run separately. Trains and lifts that run on their own do too. Only the player using a pistol shield or a wall mine sees it.
 
 Other players and, on a client, the monsters are shown about a tenth of a second in the past, plus the time that a packet needs. That keeps them smooth when packets come late or get lost. What a player hits on his own screen counts, even when the host sees the monster somewhere else by then. The host subtracts the damage, and a monster that has died there is dead for everybody. For a script this means: `pos`, `ori` and `hp` of a monster on a client are what that player sees, a little behind the host.
 

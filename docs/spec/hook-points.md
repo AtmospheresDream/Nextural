@@ -18,13 +18,13 @@ This file describes the main entries in the [address table for build 17658549](h
 
 One file per supported game build, `addr/<build>.tbl` in this repository. It is the only file in the repository that may contain game addresses. It is compiled into the loader at build time; the loader never reads tables from disk at run time.
 
-Syntax follows the manifest rules (key and value lines, `#` comments) with one entry per line:
+Syntax follows the manifest rules (key and value lines, `#` comments) with one address per line.
 
 ```
 format = 1
 build = 2008
 exe_sha256 = <64 hex>
-hook = <id> <kind> <address> <convention> <arg bytes> <steal> <check len> <check sha256>
+hook = <id> <kind> <address> <convention> <arg bytes> <steal> <check len> <check sha256> [call <second id>]
 field = <id> <offset> <type>
 data = <id> <address> <type> <access> <check address> <check len> <check sha256>
 gd = <section.key> <address> <type> <min> <max> <check address> <check len> <check sha256>
@@ -32,6 +32,7 @@ site = KIND[:REGISTER] ADDRESS...
 num = <id> <here|cell|live> <type> <operand address> <factor> <addend> <check address> <check len> <check sha256>
 ```
 
+- Add `call <second id>` to a hook when the loader also calls the same function by another name. Both names use the same convention and byte check. Each needs its own provenance row and counts towards the entry limit.
 - `<convention>`: `cdecl`, `stdcall`, `thiscall`, `fastcall`, or `custom:<register map>` for functions that pass values in other registers. Custom conventions need a hand-written thunk in the loader, reviewed with the entry.
 - `<steal>` (detours only): how many whole instructions' bytes, at least 5, the detour overwrites at the entry. The table author confirms these bytes hold no relative branch or call; if they do, the entry must move or the hook is not used.
 - `<check len>` and `<check sha256>`: the loader hashes this many bytes at the address and compares before patching or calling. For `data`, `gd` and `num`, `<check address>` names the start of the code to check.

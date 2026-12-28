@@ -8,10 +8,12 @@ enum { NEAR_MS = 28, MIDDLE_MS = 45, FAR_MS = 62, STILL_MS = 1500 };
 typedef struct {
     nx_game_ent ent;
     char kind[NX_NET_KIND_MAX + 1];
-    float start[3];
+    uint32_t reference;
+    int32_t sends;
     nx_look look;
     nx_pose now;
-    uint8_t used, turnover, over, by, met, tell, late;
+    uint16_t turnover;
+    uint8_t used, over, by, met, tell, late;
     double over_at, sent[NX_NET_PEERS_MAX + 1];
     unsigned over_tick, changed[BEAT_PLACE + 1], known[NX_NET_PEERS_MAX + 1][BEAT_PLACE + 1];
 } beast;
@@ -21,7 +23,7 @@ typedef struct {
     uint16_t number;
     int n;
     struct {
-        uint16_t id;
+        uint16_t id, generation;
         uint8_t has;
     } part[PARTS];
 } parcel;
@@ -41,6 +43,7 @@ static parcel parcels[NX_NET_PEERS_MAX + 1][PARCELS];
 static uint16_t numbers[NX_NET_PEERS_MAX + 1];
 static unsigned cursor[NX_NET_PEERS_MAX + 1], next_slot, next_act, turn = 1;
 static uint16_t act_number;
+static uint32_t birth;
 static int scanned, hitter, guests;
 static nx_game_ent births[BIRTHS];
 static size_t nbirths;
@@ -57,7 +60,7 @@ int coop_mail(int to, int msg, const uint8_t *data, size_t len)
     return sent;
 }
 
-static coop_head head_now(void) { return (coop_head){.round = (uint8_t)coop.round, .stamp = coop_stamp(coop.now)}; }
+static coop_head head_now(int id) { return (coop_head){.round = coop.round, .load = people[id].load, .stamp = coop_stamp(coop.now)}; }
 
 void coop_watch_line(void)
 {
@@ -102,6 +105,7 @@ void coop_beasts_reset(void)
     memset(acts, 0, sizeof acts);
     memset(ntouches, 0, sizeof ntouches);
     memset(parcels, 0, sizeof parcels);
+    birth = COOP_BIRTH;
     nbirths = 0;
     scanned = 0;
     puppets_reset();
@@ -157,6 +161,8 @@ static int free_slot(void)
     for (unsigned i = 0; i < HERD; ++i) {
         unsigned slot = (next_slot + i) % HERD;
         const beast *b = &herd[slot];
+        if (b->turnover == UINT16_MAX)
+            continue;
         if (!b->used) {
             next_slot = slot + 1;
             return (int)slot;
@@ -177,20 +183,31 @@ static void meet_beast(nx_game_ent ent, int late)
 {
     nx_actor a;
     int slot;
-    uint8_t turnover;
+    uint16_t turnover;
     beast *b;
     if (!nx_engine_actor(ent, &a) || !a.kind || strlen(a.kind) > NX_NET_KIND_MAX || coop_is_body(ent) ||
         number_of(ent) >= 0 || (slot = free_slot()) < 0)
         return;
     b = &herd[slot];
-    turnover = b->turnover ^ 1;
+    uint16_t index = coop_row_of(ent);
+    if (index == COOP_NONE && !birth)
+        return;
+    if (b->used && b->over && b->reference < COOP_ROWS)
+        placements.gone[b->reference / 8] |= (uint8_t)(1u << (b->reference % 8));
+    turnover = (uint16_t)(b->turnover + 1);
+    for (int i = 0; i < ACTS; ++i)
+        if (acts[i].a.id == slot)
+            memset(acts[i].left, 0, sizeof acts[i].left);
     memset(b, 0, sizeof *b);
     b->turnover = turnover;
     b->ent = ent;
     if (!nx_engine_pose(ent, &b->now) || !nx_engine_look(ent, &b->look, 0))
         return;
     strcpy(b->kind, a.kind);
-    memcpy(b->start, a.start, sizeof b->start);
+    b->reference = index == COOP_NONE ? birth++ : index;
+    nx_wire wire;
+    if (nx_engine_wire(ent, &wire, 0))
+        b->sends = wire.sends;
     b->used = 1;
     b->late = (uint8_t)late;
     all_changed(b);
@@ -199,12 +216,18 @@ static void meet_beast(nx_game_ent ent, int late)
         b->over_tick = coop.ticks;
         b->over_at = coop.now;
     }
+    if (coop_row_log)
+        coop_row_log("meet", b->reference, b->turnover, turn, b->over);
     ++tally.known;
 }
 
 static void finish(beast *b, int how)
 {
     tally.deaths += !b->over && how != NX_BEAST_GONE;
+    if (coop_row_log)
+        coop_row_log("end", b->reference, b->turnover, turn, how);
+    if (how > NX_BEAST_FALL && b->reference < COOP_ROWS)
+        placements.gone[b->reference / 8] |= (uint8_t)(1u << (b->reference % 8));
     b->over = (uint8_t)how;
     b->over_at = coop.now;
     b->over_tick = coop.ticks;
@@ -219,6 +242,7 @@ static int fell(beast *b, const nx_pose *p)
     if (p->state >= 0 || p->state <= STATE_RISING || p->hp > 0)
         return 0;
     memcpy(&b->now, p, sizeof *p);
+    coop_break_receivers(b->sends);
     finish(b, NX_BEAST_FALL);
     return 1;
 }
@@ -244,7 +268,7 @@ static void hunt(beast *b)
             if (coop.down || !coop_local_player(&player) || player.hp <= 0)
                 continue;
             d = coop_apart(player.pos, b->now.pos);
-        } else if (people[id].body.gen && (people[id].flags & ALIVE))
+        } else if (people[id].body.gen && (people[id].flags & ALIVE) && (coop_exact(id) || (b->met >> (id - 1) & 1)))
             d = coop_apart(people[id].pos, b->now.pos);
         else
             continue;
@@ -282,6 +306,8 @@ static void look_at(beast *b, int i)
             memcpy(&b->now, &p, sizeof p);
             return;
         }
+        if (b->reference < COOP_ROWS)
+            placements.gone[b->reference / 8] &= (uint8_t)~(1u << (b->reference % 8));
         b->over = 0;
         b->tell = 0;
         all_changed(b);
@@ -361,7 +387,7 @@ static double pause_for(const beast *b, int id, unsigned has)
 static void share_with(int id)
 {
     uint8_t room[FULL];
-    coop_head head = head_now();
+    coop_head head = head_now(id);
     size_t used, more;
     uint8_t bit = (uint8_t)(1u << (id - 1));
     unsigned from = cursor[id];
@@ -385,6 +411,7 @@ static void share_with(int id)
         }
         used = more;
         p->part[p->n].id = (uint16_t)i;
+        p->part[p->n].generation = b->turnover;
         p->part[p->n++].has = (uint8_t)(r.has | 1u << BEAT_PLACE);
     }
     if (p->n && coop_mail(id, BEASTS, room, used)) {
@@ -400,15 +427,17 @@ static void share_with(int id)
 void coop_heard(int from, const nx_net_value *v)
 {
     uint64_t bits = (uint64_t)v[0].num << 1 | 1;
-    uint16_t number = (uint16_t)v[1].num;
-    for (; (unsigned)v[2].num == coop.round && bits; bits >>= 1, --number) {
+    if ((unsigned)v[1].num != people[from].load)
+        return;
+    uint16_t number = (uint16_t)v[2].num;
+    for (; (unsigned)v[3].num == coop.round && bits; bits >>= 1, --number) {
         parcel *p = &parcels[from][number % PARCELS];
         if (!(bits & 1) || p->number != number)
             continue;
         for (int k = 0; k < p->n; ++k)
             for (int g = 0; g <= BEAT_PLACE; ++g) {
                 unsigned *known = &herd[p->part[k].id].known[from][g];
-                if (p->part[k].has >> g & 1 && *known < p->turn)
+                if (p->part[k].generation == herd[p->part[k].id].turnover && p->part[k].has >> g & 1 && *known < p->turn)
                     *known = p->turn;
             }
         p->n = 0;
@@ -418,7 +447,7 @@ void coop_heard(int from, const nx_net_value *v)
 static void share_acts(int id)
 {
     uint8_t room[FULL];
-    coop_head head = head_now();
+    coop_head head = head_now(id);
     size_t used = nxc_put_head(room, sizeof room, &head), more;
     int fresh = coop.ticks % 2 == 0, n = 0;
     doing *picked[ACTS];
@@ -445,7 +474,7 @@ static void share_acts(int id)
 static void share_ends(int id)
 {
     uint8_t room[FULL];
-    coop_head head = head_now();
+    coop_head head = head_now(id);
     size_t used = nxc_put_head(room, sizeof room, &head), more;
     uint8_t bit = (uint8_t)(1u << (id - 1));
     static int picked[HERD];
@@ -475,18 +504,18 @@ static void share_ends(int id)
 static int introduce(int id)
 {
     uint8_t room[FULL];
-    coop_head head = head_now();
+    coop_head head = head_now(id);
     size_t used = nxc_put_head(room, sizeof room, &head), more;
     uint8_t bit = (uint8_t)(1u << (id - 1));
     static int picked[HERD];
     int n = 0;
     for (int i = 0; i < HERD; ++i) {
         const beast *b = &herd[i];
-        coop_meeting m = {.id = (uint16_t)i, .turnover = b->turnover, .over = b->over, .ent = b->ent.index};
-        if (!b->used || (b->late && gone(b)) || (b->met & bit))
+        coop_meeting m = {.id = (uint16_t)i, .turnover = b->turnover, .over = b->over, .reference = b->reference};
+        if (!b->used || (b->late && gone(b)) || (b->met & bit) ||
+            (!coop_exact(id) && (b->reference < COOP_BIRTH || (!placements.valid && !b->late))))
             continue;
         strcpy(m.kind, b->kind);
-        memcpy(m.start, b->start, sizeof m.start);
         memcpy(m.pos, b->now.pos, sizeof m.pos);
         m.turn = b->now.turn;
         m.hp_max = b->look.hp_max;
@@ -543,6 +572,8 @@ static int on_hurt(nx_game_ent ent, float damage, uint32_t who, int part)
     int i = scanned ? number_of(ent) : -1;
     coop_act a = {.what = ACT_BLOOD, .damage = fminf(damage, 1000)};
     (void)part;
+    if (coop_replaying())
+        return 1;
     if (damage > 0 && who && who == nx_body_showing())
         return 1;
     if (i >= 0 && damage > 1)
@@ -553,8 +584,12 @@ static int on_hurt(nx_game_ent ent, float damage, uint32_t who, int part)
 static int on_kill(nx_game_ent ent, int blown)
 {
     int i = scanned ? number_of(ent) : -1;
-    if (i >= 0 && !gone(&herd[i]))
+    if (i >= 0 && !gone(&herd[i])) {
+        nx_pose p;
+        if (!herd[i].over && herd[i].sends > 0 && nx_engine_pose(ent, &p) && p.hp <= 0)
+            coop_break_receivers(herd[i].sends);
         finish(&herd[i], blown ? NX_BEAST_BLOWN : NX_BEAST_BURST);
+    }
     return 0;
 }
 
@@ -604,15 +639,18 @@ static void on_sound(nx_game_ent ent, const char *name, const float pos[3], floa
 
 void coop_strike(int from, const uint8_t *data, size_t len)
 {
-    static coop_hit hits[128];
+    static coop_hit hits[96];
     coop_head head;
     int n = nxc_take_hits(data, len, &head, hits, NX_COUNT(hits));
+    if (n <= 0 || head.load != people[from].load || head.round != coop.round || (head.number && (head.round != coop.round || !(people[from].flags & PRESENT) ||
+                                   !coop_blast_ok(from, head.number))))
+        return;
     for (int k = 0; k < n; ++k) {
         const coop_hit *h = &hits[k];
         beast *b = &herd[h->id];
         coop_act a = {.what = ACT_BLOOD, .damage = fminf(h->damage, 1000)};
         if (!(people[from].flags & PRESENT) || head.round != coop.round || !b->used || gone(b) ||
-            b->turnover != h->turnover) {
+            b->turnover != h->turnover || !(b->met & (1u << (from - 1)))) {
             ++tally.refused;
             continue;
         }
@@ -634,6 +672,8 @@ static int by_friend;
 
 static coop_touch *touch_for(int id)
 {
+    if (coop_prop_blast(-1) || coop_replaying())
+        return NULL;
     if (!nx_net_is_host(coop.net) || id < 1 || id > NX_NET_PEERS_MAX || id == coop_me() || !coop_here(id) ||
         ntouches[id] == TOUCHES)
         return NULL;
@@ -650,8 +690,14 @@ void coop_touched(int id, float damage, uint32_t by)
         return;
     t->damage = fminf(damage, 10000);
     for (int i = 0; i < HERD; ++i)
-        if (herd[i].used && herd[i].ent.index == by)
+        if (herd[i].used && herd[i].ent.index == by) {
+            if (!coop_exact(id) && !(herd[i].met >> (id - 1) & 1)) {
+                --ntouches[id];
+                by_friend = 1;
+                return;
+            }
             t->id = (uint16_t)i;
+        }
 }
 
 void coop_pushed(int id, float x, float y, float z)
@@ -687,7 +733,7 @@ void coop_share_beasts(void)
     for (int id = 1; id <= NX_NET_PEERS_MAX; ++id) {
         if (id == coop_me())
             continue;
-        if (!coop_here(id)) {
+        if (!coop_here(id) || people[id].proof < 2) {
             forget_acts(id);
             continue;
         }

@@ -530,6 +530,8 @@ int nx_engine_beast_end(nx_game_ent ent, int how, uint32_t who)
     int32_t state;
     if (!e)
         return 0;
+    if (entry[SENDS] && entry[SENDS]->addr <= BLOCK - 4)
+        set_whole(b, entry[SENDS]->addr, 0);
     if (how == NX_BEAST_LOST) {
         ++quiet;
         nx_engine_beast_end(ent, NX_BEAST_FALL, 0);

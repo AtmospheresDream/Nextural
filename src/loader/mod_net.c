@@ -3,6 +3,7 @@
 #include "engine_gamedata.h"
 #include "mod_coop.h"
 #include "mod_coop_name.h"
+#include "mod_coop_breakables.h"
 #include "mod_match.h"
 #include "mod_online.h"
 #include "mod_replica.h"
@@ -331,9 +332,13 @@ static void explain(const char *reason)
                  "latest. If that is the one you used, the host has to bring the game's window to the front, or "
                  "UDP port %u is blocked at the host.",
                  (unsigned)joining_port);
-    if (!strcmp(reason, "version") && nx_net_host_version(session, theirs))
-        snprintf(line, sizeof line, "Refused: the host has Nextural %s and you have " NX_VERSION ". You both need the same version. %s",
-                 nx_job_name(name, build_of(theirs)), newer_than_mine(build_of(theirs)) ? "Update yours." : "The host has to update.");
+    if (!strcmp(reason, "version") && nx_net_host_version(session, theirs)) {
+        if (!nx_job_rank(build_of(theirs), nx_job_base(NX_VERSION)))
+            snprintf(line, sizeof line, "Refused: your copies of Nextural " NX_VERSION " use different network versions. Install the same build on both computers.");
+        else
+            snprintf(line, sizeof line, "Refused: the host has Nextural %s and you have " NX_VERSION ". You both need the same version. %s",
+                     nx_job_name(name, build_of(theirs)), newer_than_mine(build_of(theirs)) ? "Update yours." : "The host has to update.");
+    }
     if (!strcmp(reason, "mods"))
         their_mods();
     if (!strcmp(reason, "order"))
@@ -471,6 +476,10 @@ static void refused(void *ctx, const char *name, const char *why, const uint16_t
         *c = *c == '"' ? '\'' : *c;
     snprintf(line, sizeof line, "%s could not join: you need the same version of Nextural. Yours is " NX_VERSION ", the other one is %s.",
              who, nx_job_any(v) ? nx_job_name(theirs, v) : "older");
+    if (!strcmp(why, "version") && nx_job_any(v))
+        snprintf(line + strlen(line), sizeof line - strlen(line), " %s",
+                 !nx_job_rank(v, nx_job_base(NX_VERSION)) ? "Different network versions. Install the same build on both computers." :
+                 newer_than_mine(v) ? "Update yours." : "Ask them to update.");
     for (size_t i = 0; i < NX_COUNT(text); ++i)
         if (!strcmp(why, text[i][0]))
             snprintf(line, sizeof line, "%s could not join: %s.", who, text[i][1]);
@@ -1083,6 +1092,12 @@ void nx_session_quit(void)
 static void coop_frame(int tick)
 {
     nx_coop_frame(session, tick, nx_net_is_host(session) || (!waiting_for_map && !strcmp(remote_map, nx.map)));
+    if (!waiting_for_map && !in_lobby() && nx_session_state() == NX_NET_JOINED && coop_break_reload()) {
+        snprintf(pending_map, sizeof pending_map, "%s", remote_map);
+        waiting_for_map = 1;
+        nx_coop_moves(1);
+        nx_coop_say("The map differs from the host's. Rejoining the map.");
+    }
 }
 
 static void follow_online(void)

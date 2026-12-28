@@ -29,7 +29,6 @@ void nx_body_touched(nx_body_hurt hurt, nx_body_push push);
 int nx_body_gun(int id);
 int nx_body_watch_shots(nx_body_fired fired);
 int nx_body_shoot(int who, const nx_body_shot *shot, nx_game_ent *made);
-size_t nx_body_charges(nx_actor *out, size_t cap);
 void nx_body_untouched(int on);
 uint32_t nx_body_showing(void);
 void nx_body_sound(const char *name, const float at[3], float volume);

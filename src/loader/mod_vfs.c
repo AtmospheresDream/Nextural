@@ -1,4 +1,5 @@
 #include "nx_state.h"
+#include "mod_coop_rows.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -338,6 +339,7 @@ static uint32_t open_read(uint32_t *size, void *str)
         if (game) {
             nx_gstr_free(str);
             *size = (uint32_t)len;
+            nx_rows_asset(r.path, game, len);
             if (slot == ASSET_EPISODES)
                 nx_campaign_script_opened();
             finish_request(&r, "fs.open_read", r.result[0] ? NULL : "game archive");
@@ -345,6 +347,8 @@ static uint32_t open_read(uint32_t *size, void *str)
         }
     }
     uint32_t game = nx_str28_call(original_open, size, str);
+    if (game && size)
+        nx_rows_asset(r.path, (void *)(uintptr_t)game, *size);
     finish_request(&r, "fs.open_read", game ? "game archive" : "missing");
     return game;
 }

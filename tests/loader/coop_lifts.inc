@@ -153,13 +153,13 @@ static void pressed_by_two(const letter *hello, int ready, int use)
     nx_engine_use(world[lever].a.ent, 1);
     pressed = 0;
     nmail = 0;
-    nx_coop_message(JOINER, theirs.msg, theirs.v, theirs.n);
+    fixture_message(JOINER, theirs.msg, theirs.v, theirs.n);
     greet(hello);
-    assert(!pressed && last(use) && last(use)->v[3].num == 0);
+    assert(!pressed && last(use) && last(use)->blob[11] == 0);
     theirs.v[3].num = 1;
-    nx_coop_message(JOINER, theirs.msg, theirs.v, theirs.n);
+    fixture_message(JOINER, theirs.msg, theirs.v, theirs.n);
     greet(hello);
-    assert(pressed == lever && last(use) && last(use)->to == THIRD && last(use)->v[3].num == 1);
+    assert(pressed == lever && last(use) && last(use)->to == THIRD && last(use)->blob[11] == 1);
     pressed = 0;
 }
 

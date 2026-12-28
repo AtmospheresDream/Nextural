@@ -68,6 +68,23 @@ static void test_parse(void)
     CHECK(t.e[4].kind == K_GD && t.e[4].min == -1.5 && t.e[4].max == 2000.0);
     CHECK(t.e[5].conv == C_CUSTOM && strcmp(t.e[5].custom, "eax=a1,ecx=a2") == 0);
     {
+        static const char hooks[] = HEAD "hook = a.b detour 0x10 cdecl 8 5 16 " H64 " call a.c\n"
+                                         "hook = a.d call 0x20 thiscall 4 - 8 " H64 " call a.e\n";
+        ttab u;
+        CHECK(parse(hooks, sizeof hooks - 1, &u, err) == 0 && u.n == 4);
+        if (u.n == 4) {
+            CHECK(u.e[0].kind == K_DETOUR && u.e[0].steal == 5 && !strcmp(u.e[1].id, "a.c"));
+            CHECK(u.e[2].kind == K_CALL && !strcmp(u.e[3].id, "a.e"));
+            for (size_t i = 0; i < 4; i += 2) {
+                const tent *a = &u.e[i], *b = &u.e[i + 1];
+                CHECK(b->kind == K_CALL && !b->steal && a->addr == b->addr && a->conv == b->conv &&
+                      a->arg_bytes == b->arg_bytes && a->check_addr == b->check_addr &&
+                      a->check_len == b->check_len && !memcmp(a->check, b->check, sizeof a->check));
+            }
+        }
+        tbl_free(&u);
+    }
+    {
         static const char g[] =
             HEAD "data = a.g 0x34 gstr<16> rw 0x10 4 " H64 "\n";
         ttab u;
@@ -107,6 +124,10 @@ static void test_parse(void)
     }
 
     expect_bad("", 0);
+    expect_bad("hook = a.b call 0x10 cdecl 4 - 8 " H64 " call a.b\n", 1);
+    expect_bad("hook = a.b call 0x10 cdecl 4 - 8 " H64 " call INVALID\n", 1);
+    expect_bad("hook = a.b call 0x10 cdecl 4 - 8 " H64 " detour a.c\n", 1);
+    expect_bad("field = a.b 0x24 i32 call a.c\n", 1);
     expect_bad("site = hit\n", 1);
     expect_bad("site = hit 12\n", 1);
     expect_bad("site = hit 0x0\n", 1);
@@ -275,6 +296,7 @@ static void test_prov(void)
                                    "hook = a.c call 0x10 cdecl 8 - 16 " H64 "\n";
     static const char tab2[] = HEAD "field = a.d 0x24 i32\n";
     static const char tab3[] = HEAD "field = a.f 0x24 i32\n";
+    static const char alias[] = HEAD "hook = a.b detour 0x10 cdecl 8 6 16 " H64 " call a.d\n";
     char err[256];
     tprov p;
     ttab t;
@@ -294,6 +316,9 @@ static void test_prov(void)
     CHECK(!nx_addr_site_at(NULL, 7) && !nx_addr_site_at(&table, 2) && !nx_addr_site_at(&table, 9) &&
           !nx_addr_site_at(&table, 12));
     CHECK(parse(tab, sizeof tab - 1, &t, err) == 0 && tbl_prov_check(&t, &p, err, sizeof err) == 0);
+    tbl_free(&t);
+    CHECK(parse(alias, sizeof alias - 1, &t, err) == 0 && tbl_prov_check(&t, &p, err, sizeof err) != 0 &&
+          strstr(err, "a.d has no provenance row") != NULL);
     tbl_free(&t);
     CHECK(parse(tab2, sizeof tab2 - 1, &t, err) == 0 && tbl_prov_check(&t, &p, err, sizeof err) != 0 &&
           strstr(err, "a.d has no provenance row") != NULL);

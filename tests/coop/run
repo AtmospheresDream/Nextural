@@ -15,7 +15,7 @@ NAME=c-measure JOBS=3 LONG=50 SHOTS=0 KEEP=200 DIE=0 HOSTDIE=0 LATE=0 SIZE=640x4
 usage() {
 	cat >&2 <<-END
 	usage: run [-n name] [-P players, 2 to 4] [-j sessions at a time] [-t seconds of fight] [-s pictures] [-d second at which the guest dies] [-e second at which the host dies] [-l seconds the guest comes later] [-w window, 640x480] [-f: on pictures the guests face the host and fire] [-g seconds of film] [-b breaks of the line, second:ms,...] [-k: the host kills all monsters in the first break] [-o file for the tables] [part-condition ...]
-	parts: ember floor horde boss zoo hall press start way; conditions: near (0 ms) far (60 ms) bad (250 ms, 5 percent lost)
+	parts: ember floor horde boss zoo hall press rows share start way; conditions: near (0 ms) far (60 ms) bad (250 ms, 5 percent lost)
 	no selection means every part but zoo and hall under every condition
 	END
 	exit 2
@@ -46,7 +46,7 @@ roles=(host join join2 join3)
 roles=("${roles[@]:0:PLAYERS}")
 RIG=$Z/run/rigs/$NAME
 [ $# -gt 0 ] || set -- {ember,floor,horde,boss}-{near,far,bad}
-for test; do [[ $test =~ ^(ember|floor|horde|boss|zoo|hall|press|start|way)-(near|far|bad)$ ]] || usage; done
+for test; do [[ $test =~ ^(ember|floor|horde|boss|zoo|hall|press|rows|share|start|way)-(near|far|bad)$ ]] || usage; done
 unset SESSION_MANAGER DESKTOP_AUTOSTART_ID SteamAppId SteamGameId SteamOverlayGameId SteamEnv LD_PRELOAD WAYLAND_DISPLAY
 
 end() {
@@ -132,7 +132,12 @@ pair() {
 	case $part in
 	ember) mod=ember_station map=ember_station__ember_a ;;
 	floor) mod=bottomless map=bottomless__00000005_${COOP_FLOOR:-8} ;;
-	horde | zoo | hall | press) mod=coop_$part map=coop_${part}__field ;;
+	horde | zoo | hall | press | rows) mod=coop_$part map=coop_${part}__field ;;
+	share)
+		mod=coop_share map=coop_share__field
+		COOP_HOST_PLAN=${COOP_HOST_PLAN:-$(cat "$HERE/share-host")}
+		COOP_JOIN_PLAN=${COOP_JOIN_PLAN:-$(cat "$HERE/share-join")}
+		;;
 	start) mod=horde_coop map=e1m1 ;;
 	way) mod=$(basename "$COOP_MOD") map=$COOP_MAP PART=way ;;
 	boss) mod=ember_station map=ember_station__ember_boss PLACE=$'place = 500 80 -2300\n' ;;
@@ -150,12 +155,14 @@ pair() {
 		role=${roles[i]}
 		dir=$RIG/$test-$role/mods
 		side "$test-$role" "$role" "$mod" "$i" || return 1
+		[ "$part" != rows ] || echo "rows = 1" >> "$dir/coop_test.txt"
 		if [ "$i" = 0 ]; then
 			printf 'map = %s\nskill = %d\nseconds = %d\nroute = 1\n' "$map" "$skill" $((LONG + LATE + 30)) > "$dir/test_run.txt"
 			[ "$HOSTDIE" = 0 ] || echo "die = $HOSTDIE" >> "$dir/coop_test.txt"
 			[ "$KILL" = 0 ] || echo "kill = 1" >> "$dir/coop_test.txt"
 			[ "$LATE" = 0 ] || echo "late = $LATE" >> "$dir/coop_test.txt"
 		else
+			if [[ $part == share && $LATE != 0 ]]; then echo "share = 2" >> "$dir/coop_test.txt"; fi
 			[ "$DIE" = 0 ] || echo "die = $DIE" >> "$dir/coop_test.txt"
 			printf 'skill = %d\nseconds = %d\nroute = 1\n' "$skill" $((LONG + 5)) > "$dir/test_run.txt"
 		fi
@@ -213,6 +220,8 @@ pair() {
 		dir=$RIG/$test-$i/mods
 		mv "$dir/coop_record.bin" "$out/$i.bin" 2>/dev/null || { echo "$test: no record of $i" >&2; failed=1; }
 		cp "$dir/loader.log" "$out/$i-loader.log" || failed=1
+		if [ "$part" = rows ]; then cp "$dir/coop_rows.txt" "$out/$i-rows.txt" || failed=1; fi
+		if [ "$part" = share ]; then cp "$dir/coop_share.txt" "$out/$i-share.txt" || failed=1; fi
 		cp "$dir/coop_movers.txt" "$out/$i-movers.txt" 2>/dev/null
 		for ((n = 1; n <= SHOTS; n++)); do
 			[ ! -f "$dir/test_shot_$n.bmp" ] || convert "$dir/test_shot_$n.bmp" "$out/$i-$n.png"
@@ -221,6 +230,18 @@ pair() {
 		! grep -E '^screen: .*(for a moment|drawing gone) [1-9]' "$out/$i-loader.log" || echo "$test: names and texts flicker at $i"
 		[ -n "${COOP_LEAVE:-}" ] || clear_copy "$test-$i"
 	done
+	if [ "$part" = rows ]; then
+		for role in "${roles[@]:1}"; do
+			awk -v late="$LATE" -f "$HERE/rows.awk" "$out/host-rows.txt" "$out/$role-rows.txt" || failed=1
+		done
+	fi
+	if [ "$part" = share ]; then
+		for role in "${roles[@]:1}"; do
+			awk -v late="$LATE" -v reload="$DIE" -v reset="$HOSTDIE" -v line="$line" -f "$HERE/share.awk" \
+				"$out/host-share.txt" "$out/$role-share.txt" > "$out/share${role#join}.txt" || failed=1
+			cat "$out/share${role#join}.txt"
+		done
+	fi
 	for ((n = 1; n <= SHOTS; n++)); do
 		pictures=()
 		for role in "${roles[@]}"; do
@@ -233,7 +254,7 @@ pair() {
 }
 
 if [ -n "${COOP_PAIR:-}" ]; then
-	[[ $COOP_PAIR =~ ^(ember|floor|horde|boss|zoo|hall|press|start|way)-(near|far|bad)$ ]] || usage
+	[[ $COOP_PAIR =~ ^(ember|floor|horde|boss|zoo|hall|press|rows|share|start|way)-(near|far|bad)$ ]] || usage
 	pair "$COOP_PAIR"
 	exit
 fi

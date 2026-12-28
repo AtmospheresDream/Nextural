@@ -20,7 +20,7 @@ hook = ach.unlock detour 0x30000180 cdecl 4 8 16 8d59b061112ae10a5d285d7e36b75ca
 hook = ach.reset_all detour 0x300001a0 stdcall 4 8 16 81d87108725c3f3c0365097876856a252924d3be830bd228aae2eff6de1b7fa2
 hook = frame.tick detour 0x300001c0 cdecl 0 8 16 964b16100c1f26444f4517081d0bf9bc5f858419f9f043497ebad2fd6766b707
 hook = t.custom call 0x300001e0 custom:a1=ecx 4 - 16 5694e7a26c10ce2184b4d217428fd4a900ce3568e1bb83172c2dc922200a6714
-hook = t.unverified detour 0x300001e0 cdecl 0 5 16 ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+hook = t.unverified detour 0x300000c0 cdecl 0 5 16 ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 hook = t.open_str28 detour 0x30000210 custom:ecx=size_out,stack=str28,pop=28 28 6 16 ab46859e12e6e8a145ec40dccc28d2001efe0b3593490ac0f56d59b030390fcd
 data = map.name 0x30000200 cstr<16> r 0x30000000 16 e73c2183f18284b54749d29a006073eb9f885ec8447122a88e177f36d22adc10
 field = ent.hp 0x24 i32

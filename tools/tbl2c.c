@@ -421,6 +421,28 @@ static int site_order(const void *a, const void *b)
     return (x->addr > y->addr) - (x->addr < y->addr);
 }
 
+static int add_entry(ttab *t, tent e, char *err, size_t errlen)
+{
+    for (size_t i = 0; i < t->n; i++) {
+        if (strcmp(t->e[i].id, e.id) == 0)
+            return tbl_err(err, errlen, t->name, e.line, "duplicate id %s", e.id);
+        if (overlaps(&t->e[i], &e))
+            return tbl_err(err, errlen, t->name, e.line, "%s overlaps %s", e.id, t->e[i].id);
+    }
+    if (t->n == TBL_ENTRIES_MAX)
+        return tbl_err(err, errlen, t->name, e.line, "more than %d entries", TBL_ENTRIES_MAX);
+    if (t->n == t->cap) {
+        size_t cap = t->cap ? t->cap * 2 : 16;
+        tent *ne = realloc(t->e, cap * sizeof *ne);
+        if (!ne)
+            return tbl_err(err, errlen, t->name, e.line, "out of memory");
+        t->e = ne;
+        t->cap = cap;
+    }
+    t->e[t->n++] = e;
+    return 0;
+}
+
 int tbl_parse(const char *name, const char *buf, size_t len, ttab *t, char *err, size_t errlen)
 {
     size_t pos = 0;
@@ -501,31 +523,23 @@ int tbl_parse(const char *name, const char *buf, size_t len, ttab *t, char *err,
         } else {
             tent e;
             const char *why;
-            size_t i;
+            int alias = !strcmp(key, "hook") && ntok == 10 && !strcmp(tok[8], "call");
             memset(&e, 0, sizeof e);
             e.line = line;
-            if (!valid_id(tok[0], 0))
+            if (!valid_id(tok[0], 0) || (alias && !valid_id(tok[9], 0)))
                 return tbl_err(err, errlen, name, line, "bad id");
             memcpy(e.id, tok[0], strlen(tok[0]) + 1);
-            if (parse_entry(key, tok, ntok, &e, &why) != 0)
+            if (parse_entry(key, tok, alias ? 8 : ntok, &e, &why) != 0)
                 return tbl_err(err, errlen, name, line, "%s: %s", e.id, why);
-            for (i = 0; i < t->n; i++) {
-                if (strcmp(t->e[i].id, e.id) == 0)
-                    return tbl_err(err, errlen, name, line, "duplicate id %s", e.id);
-                if (overlaps(&t->e[i], &e))
-                    return tbl_err(err, errlen, name, line, "%s overlaps %s", e.id, t->e[i].id);
+            if (add_entry(t, e, err, errlen))
+                return -1;
+            if (alias) {
+                e.kind = K_CALL;
+                e.steal = 0;
+                memcpy(e.id, tok[9], strlen(tok[9]) + 1);
+                if (add_entry(t, e, err, errlen))
+                    return -1;
             }
-            if (t->n == TBL_ENTRIES_MAX)
-                return tbl_err(err, errlen, name, line, "more than %d entries", TBL_ENTRIES_MAX);
-            if (t->n == t->cap) {
-                size_t cap = t->cap ? t->cap * 2 : 16;
-                tent *ne = realloc(t->e, cap * sizeof *ne);
-                if (!ne)
-                    return tbl_err(err, errlen, name, line, "out of memory");
-                t->e = ne;
-                t->cap = cap;
-            }
-            t->e[t->n++] = e;
         }
     }
     if (!t->have_format || !t->have_build || !t->have_hash)

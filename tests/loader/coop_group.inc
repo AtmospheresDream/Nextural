@@ -27,8 +27,10 @@ static void separated(const letter *hello, int n)
 
 static void confirm_round(unsigned round)
 {
-    nx_net_value v[] = {{.num = coop.loads & 31}, {.num = round}};
-    nx_coop_message(HOST, READY, v, 2);
+    coop_enter_round(round);
+    people[HOST].proof = 2;
+    nx_net_value v[3] = {{.num = coop.loads}, {.num = round}};
+    nx_coop_message(HOST, READY, v, 3);
 }
 
 static void join_place(const letter *host, unsigned flags, float x, int id)
@@ -242,7 +244,7 @@ static void same_switch(const letter *hello, int n)
     for (int id = JOINER; id <= n; ++id)
         say(id, &use);
     run(1);
-    assert(pressed == button && count_of(USE) == n - 2);
+    assert(pressed == button && count_of(USE) == n - 1);
     pressed = 0;
     run(8);
     assert(!pressed);
@@ -252,7 +254,7 @@ static void same_switch(const letter *hello, int n)
     nmail = 0;
     say(n, &use);
     run(2);
-    assert(world[key].a.pos[0] == world[1].a.pos[0] && count_of(USE) == n - 2);
+    assert(world[key].a.pos[0] == world[1].a.pos[0] && count_of(USE) == n - 1);
     put("xDoorKeyRed", 280, 10);
     lift = (nx_lift){0, 0, 1, 0};
     letter ride = {.msg = RIDE, .n = 4, .v = {{.vec = {280}}, {.num = 50}, {.num = coop.round}, {.num = UP | STILL}}};
@@ -330,7 +332,7 @@ static void change_target(const letter *hello)
             assert(nxc_take_beats((const uint8_t *)l->blob, l->v[0].len, &h, &beat, 1) == 1);
             if ((beat.has >> BEAT_VITAL & 1) && beat.target == FOURTH)
                 heard |= 1u << l->to;
-            coop_heard(l->to, (nx_net_value[]){{0}, {.num = h.number}, {.num = coop.round}});
+            coop_heard(l->to, (nx_net_value[]){{0}, {.num = h.load}, {.num = h.number}, {.num = coop.round}});
         }
     }
     assert(world[brute].a.target == people[FOURTH].body.index);
@@ -442,7 +444,7 @@ static void full_map(const letter *hello, int n)
                 int beats = nxc_take_beats((const uint8_t *)l->blob, l->v[0].len, &h, list, NX_COUNT(list));
                 assert(beats > 0 && beats <= 66);
                 if (step % 2)
-                    coop_heard(l->to, (nx_net_value[]){{.num = 1}, {.num = h.number}, {.num = coop.round}});
+                    coop_heard(l->to, (nx_net_value[]){{.num = 1}, {.num = h.load}, {.num = h.number}, {.num = coop.round}});
                 if (step >= 120) {
                     bytes[l->to] += cost;
                     packed[l->to] += cost;
@@ -470,7 +472,7 @@ static void full_map(const letter *hello, int n)
         udp += bytes[id] + 28 * packets[id];
     }
     if (n == 8)
-        assert(total == 4 * 461790 && udp == 4 * 479430);
+        assert(total == 4 * 468090 && udp == 4 * 485730);
     printf("co-op: 512 walking monsters, %d guest%s, %.2f kB/s including records, %.2f kB/s including packet headers\n",
            n - 1, n == 2 ? "" : "s", total / 4000.0, udp / 4000.0);
 }

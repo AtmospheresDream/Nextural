@@ -28,6 +28,7 @@ Each session waits for a place in `tools/smoke/turn`. Start with `-j 1` on a sha
 | `boss` | The last level of Ember Station, right beside the boss. |
 | `hall` | The hall of `horde` with nobody in it, for looking at a player. Only when asked for by name. |
 | `press` | `mods/coop_press`: a hall with a lever, a switch and a valve that open things, a button that calls a lift, a use door, a key door with its key, and the exit button. For the plan lines `stop`, see below. Only when asked for by name. |
+| `share` | `mods/coop_share` has glass over an exit, a crate, a generator, shot switches and doors, a timed field and an explosive barrel beside a turret. Only when asked for by name. |
 | `way` | From the exit of one map to the first step in the next, and to the end of the campaign. `COOP_MOD` is the folder of a campaign, `COOP_MAP` the map to begin with, and the plan lines `leg` and `act` say what the robots do, see below. Only when asked for by name. |
 | `start` | The first level of the game with `examples/horde_coop`: all players begin without a weapon. Only when asked for by name. |
 
@@ -124,11 +125,30 @@ COOP_JOIN_PLAN=$'stop = -900 8 -300 0.4 0 0\nstop = 1140 24 -300 0 0 0' \
 
 | Line | |
 | --- | --- |
-| `stop = X Y Z YAW PITCH WHAT` | up to 16 of them. The robot is put at the place and looks in the direction. WHAT: 0 only looks, 1 presses use, 2 walks forward, 3 stays where he is and presses use, 4 fires, 5 presses use and dies a tenth of a second later |
+| `stop = X Y Z YAW PITCH WHAT` | up to 16 of them. The robot is put at the place and looks in the direction. WHAT: 0 only looks, 1 presses use, 2 walks forward, 3 stays where he is and presses use, 4 fires, 5 presses use and dies a tenth of a second later, 6 fires the secondary shot |
 | `pause = 5000` | milliseconds for each stop |
 | `press = 1500` | milliseconds from the start of a stop to its action |
 
 With a tour each game also writes `host-movers.txt` or `join-movers.txt`: an `M` line for every door and lift, then a `T` line for every step with the time in milliseconds, the step, `level.end`, whether he kicks, health, his place, what he stands on, the place where the partner is shown, and for every mover the frame, still, up, height and wait (1000 more when it sleeps).
+
+## Breaking things
+
+```sh
+export Z=/path/to/the/test/harness
+nice -n 10 make -j3 coop-rig
+tests/coop/run -n share-check -j 1 share-near share-bad
+tests/coop/run -n share-check-reset -j 1 -l 8 -d 12 -e 30 -b 20:400 share-bad
+```
+
+`share-host` and `share-join` give the stops. The guest shoots the glass first. Both fire at the crate. Look for one pickup of the same kind on each side. The generator opens one field and the repeating switch sends to the other through a timer. The once switch has a door beside it. The next door takes a shot itself. At the barrel compare the turret's health and the players' own health. The last stop uses the exit.
+
+With `-l` the host fires at the glass before the guest joins. The guest skips that shot so a missed restore stays visible. The comparison checks for a clear exit within a second of joining and again after the guest dies. The glass must stay gone until the host restarts. Both games must then have a whole pane and a locked exit. The last run also cuts the line for 400 ms.
+
+Read `run/rigs/c-NAME/out/share-CONDITION/share.txt`. A negative difference means the guest saw the break first. The first run checks that the glass and generator breaks agree within 500 ms on `near` and a second on `bad`. A missed target or a repeated switch send fails the run. Each pair of loads must finish with matching fields and doors. `make test-coop-tools` checks the comparison on short, made-up records.
+
+In `host-share.txt` and `join-share.txt`, an `S` line gives milliseconds on the same clock, local load number, counts of intact panes, crates, barrels and generators, then the dropped item or `-`. Each object after that gives its kind, XYZ, health, tag, field off, direction and path frame. The comparison pairs XYZ samples in the same 50 ms interval by class and X position. Use `host-movers.txt` and `join-movers.txt` for player health and the exit.
+
+`P` gives the stop where the robot pressed fire, counting from zero. `L` records the launch time, load, shot number, weapon, XYZ and first direction in radians. `H` records the local hit time, load, shot number, placement, object kind, damage and whether the object reacted. `T` records a switch send with time in milliseconds, load, placement, turn, shot number, player, request number and tag. The repeating switch sends to 21. Its timer sends to 22. The once switch sends to 23.
 
 ## From one map to the next
 

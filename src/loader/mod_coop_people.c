@@ -66,10 +66,10 @@ void coop_drop_body(person *p)
 
 void nx_coop_people_out(void)
 {
+    nx_coop_rules(0);
     for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
         if (people[id].body.gen)
             coop_drop_body(&people[id]);
-    coop_charges_out();
 }
 
 static int left_behind(const char *kind) { return !strcmp(kind, BODY); }
@@ -97,11 +97,21 @@ static void hear(const coop_told *t, double at)
 {
     person *p = &people[t->id];
     float place[COOP_PARTS] = {t->pos[0], t->pos[1], t->pos[2], t->yaw, t->pitch, 0};
+    if (p->load && (int32_t)(t->load - p->load) < 0)
+        return;
+    if (p->ntold && t->load == p->load && coop_here(t->id)) {
+        double last_at = p->told_at[p->ntold - 1];
+        if (at < last_at || (at == last_at && (t->flags & PRESENT)))
+            return;
+    }
     if (!(t->flags & SILENT))
         p->spoke = nx_net_now_ms();
     p->mood = t->flags & MOODS;
-    if (t->flags & AWAY || (t->flags & PRESENT && p->load != t->load))
-        coop_charges_left(t->id);
+    int down = (t->flags & AWAY) || ((p->flags & ALIVE) && !(t->flags & (ALIVE | SILENT)));
+    if (down || (t->flags & PRESENT && p->load != t->load))
+        coop_charges_changed(t->id, t->load, down);
+    if (down)
+        coop_doors_left(t->id);
     if (!(t->flags & PRESENT)) {
         if (!(t->flags & SILENT))
             p->flags = 0;
@@ -110,7 +120,12 @@ static void hear(const coop_told *t, double at)
     int here = coop_here(t->id), again = !here || p->load != t->load;
     if (p->load != t->load || !(p->flags & PRESENT)) {
         p->ready = 0;
+        if (nx_net_is_host(coop.net))
+            coop_rows_left(t->id);
+        coop_doors_left(t->id);
         coop_uses_restart(t->id);
+        if (nx_net_is_host(coop.net))
+            coop_break_left(t->id);
         coop_beasts_unmet(t->id);
     }
     if (again) {
@@ -119,8 +134,6 @@ static void hear(const coop_told *t, double at)
     }
     const coop_told *last = p->ntold ? &p->told[p->ntold - 1] : NULL;
     double since = last ? at - p->told_at[p->ntold - 1] : 0;
-    if (last && since <= 0)
-        return;
     int jump = !last || (!last->hp && t->hp) ||
                coop_apart(last->pos, t->pos) > FAST * FAST * (float)fmax(1, since * since / 256);
     coop_track_add(&p->track, at, place, jump);
@@ -239,7 +252,7 @@ void coop_share_people(int same_map)
     size_t len = 3;
     for (int id = 1; id <= NX_NET_PEERS_MAX; ++id) {
         const person *p = &people[id];
-        coop_told t = {.id = id, .load = coop.loads & 31};
+        coop_told t = {.id = id, .load = id == self ? coop.loads : p->load};
         if (id == self)
             tell_self(&t, same_map);
         else if (!host || !p->spoke)

@@ -10,13 +10,14 @@ enum { ACT_SHOT, ACT_SOUND, ACT_BLOOD };
 enum { STATE_DYING = -1, STATE_LYING = -3, STATE_RISING = -100, STATE_DORMANT = 3500 };
 
 typedef struct {
-    uint8_t round;
+    uint32_t round, load;
     uint16_t number, stamp;
 } coop_head;
 
 typedef struct {
     uint16_t id;
-    uint8_t turnover, has;
+    uint16_t turnover;
+    uint8_t has;
     float pos[3], turn, frame, row[3];
     int32_t state;
     float pitch, rotation[4], roll, pulse, parts[3], hp, rise;
@@ -25,21 +26,23 @@ typedef struct {
 
 typedef struct {
     uint16_t id;
-    uint8_t turnover, over;
-    uint32_t ent;
+    uint16_t turnover;
+    uint8_t over;
+    uint32_t reference;
     char kind[33];
-    float start[3], pos[3], turn, hp_max, scale, tint[3];
+    float pos[3], turn, hp_max, scale, tint[3];
 } coop_meeting;
 
 typedef struct {
     uint16_t id;
-    uint8_t turnover, how, by;
+    uint16_t turnover;
+    uint8_t how, by;
     uint16_t stamp;
 } coop_end;
 
 typedef struct {
     uint16_t id;
-    uint8_t turnover;
+    uint16_t turnover;
     int16_t part;
     float damage;
 } coop_hit;
@@ -50,7 +53,8 @@ typedef struct {
 } coop_touch;
 
 typedef struct {
-    uint8_t what, turnover;
+    uint8_t what;
+    uint16_t turnover;
     uint16_t id, number, stamp;
     char name[33];
     uint8_t target, pellet;

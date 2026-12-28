@@ -1024,6 +1024,8 @@ static void watch(void)
     float p[3];
     int now = number("game.map_time", 0);
     int steps = run.last ? now - run.last : 1;
+    if (steps < 0)
+        release();
     if (!nx.api.player_get(nx.api.ctx, &me) || !nx.api.ent_pos(nx.api.ctx, me.index, p))
         return;
     vec at = {p[0], p[1] - 80, p[2]};

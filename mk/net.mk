@@ -7,10 +7,11 @@ NET_WIN32_LDLIBS = -lws2_32 -lbcrypt $(RUST_WIN32_LDLIBS)
 
 .SECONDEXPANSION:
 
-$(BUILD)/net/net_test: $(NET_SRC) src/net/sock_posix.c $(COMMON_SRC) $(NET_TEST_HDR) tests/net/test_net.c mk/net.mk $$(RUST_NATIVE_LIB)
+$(BUILD)/net/net_test: $(NET_SRC) src/net/sock_posix.c $(COMMON_SRC) $(NET_TEST_HDR) tests/net/test_net.c mk/net.mk \
+		src/loader/mod_coop_wire.c src/loader/mod_coop_wire.h src/loader/mod_coop.h src/loader/mod_coop_breakables.h $$(RUST_NATIVE_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_NATIVE) -Isrc/net -Isrc/common -Itests/net -o $@ \
-		$(NET_SRC) src/net/sock_posix.c $(COMMON_SRC) tests/net/test_net.c $(RUST_NATIVE_LDLIBS)
+		$(NET_SRC) src/net/sock_posix.c $(COMMON_SRC) src/loader/mod_coop_wire.c tests/net/test_net.c $(RUST_NATIVE_LDLIBS)
 
 $(BUILD)/net/net_fuzz: $(NET_SRC) src/net/sock_posix.c $(COMMON_SRC) $(NET_TEST_HDR) tests/net/fuzz_net.c mk/net.mk $$(RUST_NATIVE_LIB)
 	@mkdir -p $(dir $@)

@@ -65,7 +65,7 @@ Both directions use the same Rust tag function. It takes the first 8 bytes of HM
 
 `nx_net_schema_hash` returns all 32 bytes of the SHA-256. JOIN carries the first 16. `registry.c` hashes the version line first. For each enabled mod in ID order, followed by the co-op slot if present, it hashes its number, ID and network setting, even without definitions. A mod list that shifts numbers changes the hash. The load order is not in it. `nx_net_order_set` gives the order and what it decides, and `on_join` compares both ([load order](../../docs/spec/net.md#load-order)). `registry.c` hashes each definition in slot order with its kind, slot, name and reliable flag, then field names and types sorted by field name. Messages use that field order on the wire. RPCs always use the reliable channel.
 
-The packet header stays at version 1. HELLO carries handshake version 8. All integers use little endian.
+The packet header stays at version 1. HELLO carries handshake version 9. All integers use little endian.
 
 | Handshake | Change |
 | --- | --- |

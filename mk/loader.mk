@@ -118,8 +118,13 @@ $(LOADER_NAT)/coop: tests/loader/coop.c $(wildcard tests/loader/coop_*.inc) $(wi
 
 .PHONY: test-loader-coop
 test-loader: test-loader-coop
-test-loader-coop: $(LOADER_NAT)/coop
+test-loader-coop: $(LOADER_NAT)/coop $(LOADER_NAT)/rows
 	$(LOADER_NAT)/coop
+	$(LOADER_NAT)/rows
+
+$(LOADER_NAT)/rows: tests/loader/rows.c $(LOADER_DIR)/mod_rows.c src/common/sha256.c $(LOADER_HDR) mk/loader.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_NATIVE) -no-pie -I$(LOADER_DIR) -Isrc/common -o $@ $(filter %.c,$^)
 
 $(LOADER_NAT)/coop_time: tests/loader/coop_time.c $(LOADER_DIR)/mod_coop_time.c $(LOADER_DIR)/mod_coop_time.h mk/loader.mk
 	@mkdir -p $(dir $@)

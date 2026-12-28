@@ -6,11 +6,11 @@ hook = ent.spawned detour 0x1000 cdecl 4 5 16 374708fff7719dd5979ec875d56cd2286f
 hook = ent.add call 0x1000 cdecl 4 0 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
 hook = ent.freed detour 0x1040 custom:eax=id_ptr 0 5 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
 hook = item.pickup detour 0x1060 custom:eax=item 0 5 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
-hook = zone.enter detour 0x1080 thiscall 4 5 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
-hook = zone.enter_multi detour 0x10a0 thiscall 4 5 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
-hook = secret.found detour 0x10c0 thiscall 4 5 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
+hook = zone.enter detour 0x1080 thiscall 8 5 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
+hook = zone.enter_multi detour 0x10a0 thiscall 8 5 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
+hook = secret.found detour 0x10c0 thiscall 8 5 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
 hook = ent.by_id call 0x10e0 cdecl 4 0 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
-hook = ent.type_name call 0x1100 thiscall 4 0 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
+hook = ent.type_name call 0x1100 thiscall 8 0 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
 hook = ent.create call 0x1120 cdecl 28 0 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
 hook = world.trigger call 0x1140 cdecl 36 0 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
 hook = game.skill_name call 0x1160 custom:eax=skill,esi=out 0 0 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
@@ -61,10 +61,10 @@ field = placement.type 0x1c gstr<16>
 field = item.type 0x164 gstr<16>
 field = ent.base_damage 0x40 f32
 
-hook = beast.hurt detour 0x1220 thiscall 12 5 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
-hook = beast.hurt_fish detour 0x1240 thiscall 12 5 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
-hook = beast.hurt_bone detour 0x1260 thiscall 8 5 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
-hook = beast.kill detour 0x1280 thiscall 0 5 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
+hook = beast.hurt detour 0x1220 thiscall 16 5 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
+hook = beast.hurt_fish detour 0x1240 thiscall 16 5 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
+hook = beast.hurt_bone detour 0x1260 thiscall 12 5 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
+hook = beast.kill detour 0x1280 thiscall 4 5 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
 hook = sound.play_at detour 0x12a0 cdecl 44 5 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
 hook = sound.slot call 0x12c0 cdecl 28 0 16 374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb
 field = ent.think 0x78 i32

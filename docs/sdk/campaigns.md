@@ -112,6 +112,7 @@ When copying `slot1.sav`, keep its modification time and copy the matching files
 | `slot1.mod` | The mods, campaign and game build used for the save |
 | `slot1.mst` | Each script's [store](scripting.md#keep-state-between-maps) at the time of the save |
 | `slot1.gdb` | The game's original difficulty values. The loader checks the game build and the time on `slot1.sav` before using them. |
+| `slot1.rows` | Which row of the map each object came from, for playing together |
 | `slot1.png` | The thumbnail, if present |
 
 The loader restores each store before `map_start` and sends `load` afterwards. A mod with no saved entry gets an empty store. If the saved values are damaged, the script keeps its current values and `mods/loader.log` says why. If the save will not load, [look up the message](troubleshooting.md).

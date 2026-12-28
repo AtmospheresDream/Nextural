@@ -30,5 +30,6 @@ coop-rig: $(COOP_REC)/wsteam.dll $(BUILD)/coop/relay $(BUILD)/coop/compare $(BUI
 
 test-coop-tools: $(BUILD)/coop/relay $(BUILD)/coop/compare
 	$(BUILD)/coop/compare --check
+	bash tests/coop/share_check
 	bash tests/coop/relay_check $(BUILD)/coop/relay
 	bash tests/coop/run_check $(BUILD)/coop/compare

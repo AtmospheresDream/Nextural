@@ -777,7 +777,8 @@ int nx_call_special(const char *id, const char *convention, const uint32_t *args
     if (e->kind != NX_K_CALL || e->conv != NX_CONV_CUSTOM || !e->custom ||
         strcmp(e->custom, convention))
         return 0;
-    if (!strcmp(convention, "ecx=len,pop=0") && n == 4 && e->arg_bytes == 12)
+    if ((!strcmp(convention, "ecx=len,pop=0") && n == 4 && e->arg_bytes == 12) ||
+        (!strcmp(convention, "ecx=table,stack=str28,pop=0") && n == 8 && e->arg_bytes == 28))
         value = (uint32_t)nx_call_raw((nx_fn)(uintptr_t)e->addr, 1, args, n);
     else if ((!strcmp(convention, "eax=level") || !strcmp(convention, "eax=slot")) && n == 1 &&
              !e->arg_bytes) {

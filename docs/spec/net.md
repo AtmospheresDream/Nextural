@@ -150,7 +150,11 @@ A malformed packet is dropped. Each drop after step 5 counts against the peer as
 
 ### Handshake
 
-1. **HELLO** (client to host), session id 0. Send the handshake version (u8, currently 8), a 16-byte client nonce, the version of Nextural (4 u16: major, minor, patch, beta, where beta 0 is a release), the player name (u8 length and up to 24 bytes) and padding to at least 512 bytes per datagram. The packet header version is 1. A host rejects another handshake version with `version`. Version and name are there since handshake 7, so that the host can say who has which version. They are read only from a HELLO with 7 or more.
+Beta.5 uses handshake 8. This build uses handshake 9. A host with either version refuses a guest with the other at HELLO, with reason `version`. If the two copies have the same version label, install the same build on both computers.
+
+Handshake 9 is unfinished. We will add the remaining work on map rows, dynamite, lifts and joining a puzzle under the same number before release.
+
+1. **HELLO** (client to host), session id 0. Send the handshake version (u8, currently 9), a 16-byte client nonce, the version of Nextural (4 u16: major, minor, patch, beta, where beta 0 is a release), the player name (u8 length and up to 24 bytes) and padding to at least 512 bytes per datagram. The packet header version is 1. A host rejects another handshake version with `version`. Version and name are there since handshake 7, so that the host can say who has which version. They are read only from a HELLO with 7 or more.
 2. **CHALLENGE** (host to client). Send the client nonce, the session id (u32 LE), a 16-byte cookie, the host's SteamID64 (u64 LE, zero when Steam is unavailable) and the public key of the host for this session (32 bytes). The host truncates `HMAC-SHA256(cookie key, client address, client port, time slot)` to 16 bytes. The cookie key is random per session. The host accepts the current and previous 10-second slots. A CHALLENGE is 104 bytes including header and tag. The client ignores one with another nonce. Only the HELLO rate limiter keeps per-source state before JOIN.
 3. **JOIN** (client to host). Send the cookie, client nonce, the public key of the client for this session (32 bytes), player name (u8 length and up to 24 bytes), game build hash and mod-set hash (32 bytes each), net-schema hash (16 bytes), order tag and clash tag (8 bytes each, see below). Append the claimed SteamID64 (u64 LE), ticket length (u16 LE) and that many ticket bytes. A client with Steam requests a ticket bound to the SteamID64 in CHALLENGE and reuses it for retries. If either side lacks Steam or ticket acquisition fails, send zero for both identity and length. The ticket cap is **730 bytes**. Then u8 `has` and, if it is 1, a signed statement of 110 bytes about the player’s nextural.dev account ([online.md](online.md)) and a signature of 64 bytes, made with the client's key pair over `"nextural seat 1\n"`, the public key of the host, the client nonce and the cookie. The statement names the client's public key, so only the game that asked for it can sign, and what it signs is good for this host and this cookie alone. With the longest name, JOIN uses at most 1,100 payload bytes and 1,128 datagram bytes.
 4. **WELCOME** (host to client): the client nonce, the 16-byte host salt, the peer id, the peer list, the current map name, the map epoch, the session seed, then a snapshot. Or **REJECT** with a reason: `full`, `build`, `mods`, `schema`, `version`, `banned`, `busy`, `signed`, `order`. `signed` comes after the check of the cookie when the host lets in signed-in players only and the statement is missing or wrong. Three reasons carry more, at most 1,000 bytes, and any other length or an extra byte makes the packet malformed:
@@ -187,7 +191,7 @@ The log takes 50 of these lines per session, and another 50 for `version` and `b
 
 #### What the joiner reads
 
-On `version`, the game shows both versions if it knows them and says which player needs to update. On `schema`, it says “Refused: one of the mods started differently at the host. Both of you start the game again, then try once more.” On `signed`, it directs the guest to **Account**.
+On `version`, the game shows both versions if it knows them and says which player needs to update. If the labels match, this build tells the guest that the network versions differ and asks both players to install the same build. On `schema`, it says “Refused: one of the mods started differently at the host. Both of you start the game again, then try once more.” On `signed`, it directs the guest to **Account**.
 
 The page lists missing mods and tells the player with an older version to update. **Back** keeps the list and **See why** opens it again. **Get mods** uses the signed list as usual. The host cannot supply a download or switch on a mod. Install and enable the mods you need, including their requirements. If your version is newer than the host's, ask the host to update.
 
@@ -262,22 +266,60 @@ The game's level lookup returns 0 both for a name it does not know and for the f
 
 ### Co-op layer
 
-`nx_coop_define` registers twelve messages in the last slot, `_coop`. With 256 enabled mods there is no slot left for co-op. The messages pass the same schema checks as mod messages and have their own [rate limits](#rate-limits).
+`nx_coop_define` registers sixteen messages in the last slot, `_coop`. With 256 enabled mods there is no slot left for co-op. The messages pass the same schema checks as mod messages and have their own [rate limits](#rate-limits).
 
-| Message | From | Channel | Content |
-|-|-|-|-|
-| `people` | everyone, 30 times a second, 10 times while the game stands still | unreliable | One `blob`, see [below](#the-people-message). The host passes everybody's entry on |
-| `meet` | host | reliable | One `blob`: the monsters of this map, see [below](#the-monster-messages) |
-| `beasts` | host, at most one a step for each client | unreliable | One `blob`: what monsters do now |
-| `acts` | host, when something happens | unreliable, shots sent three times, the rest twice | One `blob`: shots, sounds and wounds of monsters |
-| `gone` | host | reliable | One `blob`: monsters that died or were removed, and how |
-| `ready` | host | reliable | All monsters of this round have been introduced |
-| `hit` | client | reliable | One `blob`: damage that the client did to monsters |
-| `touch` | host | reliable | One `blob`: damage and pushes that a monster in the host's game gave to the body of this client |
-| `heard` | client, at most every second step | unreliable | Which `beasts` arrived: `u16` number of the newest one, `u32` with one bit for each of the 32 before it, `u8` round |
-| `use` | everyone | reliable | Kind and start position of a switch, trigger box, key or other pickup that sends a tag, `u8` round, `u8` turn |
-| `ride` | everyone | unreliable | `f32` path frame, `u8` round and `u8` state of a lift, or of a key door or use door beside the sender. State: 1 stands still, 2 up or open, 4 held by somebody below it |
-| `ended` | everyone | reliable | `u8` how, `u8` round, `u8` seconds, `u8` who. The end of a level and the way to the next map, see [below](#the-end-of-a-level) |
+| Number | Message | From | Channel | Content |
+|-|-|-|-|-|
+| 0 | `people` | everyone, 30 times a second, 10 times while the game stands still | unreliable | One `blob`, see [below](#the-people-message). The host passes everybody's entry on |
+| 1 | `beasts` | host, at most one a step for each client | unreliable | One `blob`: what monsters do now |
+| 2 | `meet` | host | reliable | One `blob`: the monsters of this map, see [below](#the-monster-messages) |
+| 3 | `ready` | host | reliable | `u8` guest load, `u8` round. All monsters and map pages for this guest have been sent |
+| 4 | `gone` | host | reliable | One `blob`: monsters that died or were removed, and how |
+| 5 | `hit` | client | reliable | One `blob`: damage that the client did to monsters |
+| 6 | `ended` | everyone | reliable | `u8` how, `u8` round, `u8` seconds, `u8` who. The end of a level and the way to the next map, see [below](#the-end-of-a-level) |
+| 7 | `use` | everyone | reliable | Kind and start position of a switch, trigger box, key or other pickup that sends a tag, `u8` round, `u8` turn |
+| 8 | `ride` | everyone | unreliable | `f32` path frame, `u8` round and `u8` state of a lift, or of a key door or use door beside the sender. State: 1 stands still, 2 up or open, 4 held by somebody below it |
+| 9 | `acts` | host, when something happens | unreliable, shots sent three times, the rest twice | One `blob`: shots, sounds and wounds of monsters |
+| 10 | `touch` | host | reliable | One `blob`: damage and pushes that a monster in the host's game gave to the body of this client |
+| 11 | `heard` | client, at most every second step | unreliable | Which `beasts` arrived: `u16` number of the newest one, `u32` with one bit for each of the 32 before it, `u8` round |
+| 12 | `impact` | client | reliable | Break or shot operation in the client's game |
+| 13 | `world` | host | reliable | Pages for a new player, accepted operations and corrections |
+| 14 | `phase` | both ways | unreliable | Damage, health and repeated operations |
+| 15 | `gear` | reserved | reliable | No records yet |
+
+#### The map messages
+
+Handshake 9 keeps the twelve message numbers of beta.5 and adds four `blob` messages. The host is player 1. Guests are players 2 to 8. The host keeps a separate copy of the map changes and a page number for each guest while they join. If a guest leaves, the others keep their place. The host starts a new round with fresh objects when it reloads after dying.
+
+Little endian, up to 1,000 bytes. Each blob starts with `u8` round, `u8` guest load (0 to 31), `u8` operation and `u16` milliseconds on the sender's clock. The operations below then carry a `u32` check of the placements. In row order, start at 2166136261. For each number, XOR it in and multiply by 16777619 modulo 2³². The numbers are row × 256 + kind, input tag, destination tag and the initial XYZ rounded to sixteenths.
+
+Except for the bitmap each entry starts with the zero-based `u16` row in `map.zone` (0 to 4094, counting skipped rows) and `u8` kind from `mod_coop_breakables.h`. One operation per blob, whole entries only. Sizes include the row and kind.
+
+| Operation | Bytes | Remaining fields |
+| --- | --- | --- |
+| 1, `world` | 512 | One bit per removed or broken object without a drop, low bit first. The last bit must be clear |
+| 2, `world` | 20 or 32 | Saved state. `u16` turn, `u8` flags, `u8` cooldown, `f32` health or path frame, `i32` steps, `i32` repeats, `u8` drop. A drop adds three `f32` coordinates |
+| 3, `impact` or `world` | 9, 11 or 21 | `u16` new turn, `u8` player, `u8` drop, `u8` shot number, `u8` shot kind (13 if unknown). A shot switch or door adds a nonzero `u16` request number. A drop adds XYZ as in 2 |
+| 4, `world` | 20 | State as in 2. A shot switch or door uses the repeat field for a refused request number, zero otherwise |
+| 5, `phase` to host | 9 | `f32` damage so far from this player after armour, `u8` shot number and `u8` shot kind |
+| 6, `phase` from host | 11 | `f32` remaining health and `f32` damage already counted for this player |
+| 7, `phase` | As in 3 | A copy of 3. Guests can repeat breaks here. Only the host can repeat switches here |
+
+Flag 1 means open, off or unlocked, 2 stopped or asleep, 4 broken or gone. Cooldown is at most 15 steps. A drop is zero or an index from 1 to 15 in `drops` in `mod_coop_breakables.c`. No tag, class name or address comes from a guest. The host checks the sender, placement and generation. It checks nearby objects, recent shot directions, aim and nearby explosions. A player can still lie about aim. A guest has 96 records per second and up to 192 waiting while the host is paused.
+
+The shooter runs the action immediately. A final break has turn 1. The host allows 750 ms for a missing shot record. A ray can hit anywhere on the pane's current box. For a crate with a drop, the host checks that the drop lies within 1,024 units of its crate and checks aim at the drop. Only the winning roll gives a pickup. Tagged panes and wall generators repeat their result every half second after the first two copies. If the host refuses one, the guest reloads the map to restore collision.
+
+A shot switch or a door operated by a shot uses `impact` and `world`. The shot in `people` lets the host check the hit. Replaying it never turns the switch a second time. A hand switch or a correct keypad code uses `use`, even when it opens a gate for everybody. The map pages can restore the gate or exit lock without pressing the switch again. Lifts still use `ride` and only `ended` counts players at the exit.
+
+The host decides each switch request once per player, placement and load. A later turn waits for a missing request and the switch's 15-step delay. The guest keeps up to eight turns per switch and retries the oldest unanswered request first. It waits out the delay before replaying each turn it has yet to send to the map. A correction restores the switch and its receivers silently, even if a receiver ignored the tag. The guest discounts elapsed steps from the delay and keeps any further progress in the same direction.
+
+Only the host sends a counter (kind 39), in operations 2 and 4. The steps field holds the remaining count, at most 1,000,000. A spent counter has flag 4 and count zero. All other fields after kind are zero. A locked exit uses its original local tag. If the guest cannot restore the lock or a live counter safely it rejoins the map.
+
+Guests retry outstanding requests after half a second with the same number. Repeats and damage leave 24 of the 96 records per second free for new actions. Damage travels at most four times a second per object. The host counts only the increase. A newer clock stamp wins for health, including across wrap.
+
+After `meet` the host takes one copy for this guest. It sends the bitmap first, then up to 49 saved states or 30 drops per page. Five hundred plain breaks fit in one 521-byte blob. A full queue waits. The guest applies the pages together at the first step after the matching `ready`. Without a matching bitmap the guest keeps local drops and plays these objects locally. Changes since the copy follow it. A late join restores receivers without playing old blasts or sending the tags again. The high bit of a repeated `use` marks history, including triggers and pickups. A receiver covered by the pages ignores that delivery for up to 60 steps to allow for delayed switches.
+
+For damage to monsters, ordinary `hit` has number zero. A guest that set off an explosion waits for the host to confirm who broke the object, then sends one `hit` with its row plus one as the number. Only that player can claim that blast, once. Replay still lets the local game decide damage to its own player.
 
 #### The end of a level
 
@@ -346,7 +388,7 @@ Behind the players come the shots of their guns, a `u8` count followed by the en
 
 #### The monster messages
 
-Little endian. All six begin with the same five bytes: `u8` round, `u16` number of the message (counts `beasts` for one client, 0 in the others), `u16` time of the host in milliseconds. Then come entries until the end of the message, at most 1,000 bytes. When one entry is wrong or something is left over, the whole message is dropped.
+Little endian. All six begin with the same five bytes: `u8` round, `u16` number of the message (counts `beasts` for one client, blast source in `hit`, 0 in the others), `u16` time of the host in milliseconds. Then come entries until the end of the message, at most 1,000 bytes. When one entry is wrong or something is left over, the whole message is dropped.
 
 An entry begins with `u16`: 9 bits number of the monster, 1 bit that turns over when the host uses a number again, 6 bits for the message. A place is 3 × 24 bits in sixteenths of a unit, a heading 65,536 to the turn.
 

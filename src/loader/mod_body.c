@@ -1,5 +1,6 @@
 #include "nx_state.h"
 #include "mod_body.h"
+#include "mod_coop_rows.h"
 #include "engine_gamedata.h"
 
 #include <math.h>
@@ -285,6 +286,27 @@ static int gun_of_the_model(int away)
     return 1;
 }
 
+static void draw_charge(const float pos[3], unsigned flash)
+{
+    static const float upright[4] = {0, 0, 0, 1};
+    uint8_t *shape = model(flash ? "muzzle" : "gun_remote");
+    if (!shape)
+        return;
+    shine_through();
+    if (flash) {
+        float f = (float)flash / 12;
+        gl.colour(f, f * f, 0.3f * f, 1);
+        draw_at(shape, pos, upright, 5 - 3 * f);
+        draw_at(shape, pos, (const float[4]){0, 0.7071f, 0, 0.7071f}, 5 - 3 * f);
+    } else {
+        gl.off(GL_BLEND);
+        gl.depth(GL_TRUE);
+        gl.colour(1, 1, 1, 1);
+        draw_at(shape, pos, upright, 0.8f);
+    }
+    gl.back();
+}
+
 static void __thiscall draw(uint8_t *ent)
 {
     static uint8_t block[BLOCK];
@@ -346,6 +368,7 @@ static void __thiscall draw(uint8_t *ent)
         draw_gun(b->gun, plain, b->flash, b->stroke, worn[who].muzzle);
     if (b->lying > 0)
         gl.pop();
+    coop_charge_draw(who, draw_charge);
     put_int(ent, KIND, kind);
     for (int i = 0; i < 4; ++i)
         *global(globals[i]) = kept[i];
@@ -699,10 +722,6 @@ static const nx_body_shot *making;
 static int making_by;
 static nx_body_fired told_fired;
 
-static int charge(const char *kind) { return !strcmp(kind, shots[NX_SHOT_CHARGE].kind); }
-
-size_t nx_body_charges(nx_actor *out, size_t cap) { return nx_engine_actors(charge, 0, 1, out, cap); }
-
 static void dress(uint8_t *e, const nx_body_shot *s, int who, uint32_t owner, uint32_t damage, uint32_t life)
 {
     const float none = 0, yaw = worn[who].b.yaw, *v = s->speed, speed = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
@@ -721,7 +740,7 @@ static void dress(uint8_t *e, const nx_body_shot *s, int who, uint32_t owner, ui
     const float lasts = s->kind == NX_SHOT_FIRE ? fminf(speed, shots[s->kind].life) : shot_life(s->kind);
     memcpy(e + life, &lasts, 4);
     if (shots[s->kind].gravity < 0) {
-        const char *key = s->kind == NX_SHOT_CHARGE ? "gun_remote.gravity" : "gun_launcher.gravity";
+        const char *key = "gun_launcher.gravity";
         float gravity = shots[s->kind].gravity * (float)nx_gamedata_ratio(key);
         memcpy(e + SHOT_GRAVITY, &gravity, 4);
     }
@@ -769,7 +788,10 @@ static int added(uint32_t ptr, const char *kind)
     memcpy(s.speed, e + at[SPEED], 12);
     if (s.kind == NX_SHOT_FIRE)
         memcpy(&s.speed[1], e + life, 4);
-    told_fired(&s);
+    if (s.kind == NX_SHOT_CHARGE)
+        coop_charge_start(ptr, s.pos, s.speed);
+    else
+        told_fired(&s);
     return 0;
 }
 
@@ -781,7 +803,7 @@ int nx_body_watch_shots(nx_body_fired fired)
 
 int nx_body_shoot(int who, const nx_body_shot *shot, nx_game_ent *made)
 {
-    if (who < 0 || who >= NX_BODIES || !worn[who].ent || shot->kind < 0 || shot->kind >= NX_SHOTS || !nx.api.spawn)
+    if (who < 0 || who >= NX_BODIES || !worn[who].ent || shot->kind < 0 || shot->kind >= NX_SHOTS || shot->kind == NX_SHOT_CHARGE || !nx.api.spawn)
         return 0;
     making = shot;
     making_by = who;

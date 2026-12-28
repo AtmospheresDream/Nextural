@@ -6,6 +6,7 @@ pub mod ffi;
     clippy::unwrap_used
 )]
 mod tests;
+mod world;
 
 pub const HERD: u16 = 512;
 pub const NAME: usize = 32;
@@ -25,7 +26,8 @@ pub const JUMP: u8 = 32;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Head {
-    pub round: u8,
+    pub round: u32,
+    pub load: u32,
     pub number: u16,
     pub stamp: u16,
 }
@@ -34,7 +36,7 @@ pub struct Head {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Beat {
     pub id: u16,
-    pub turnover: u8,
+    pub turnover: u16,
     pub has: u8,
     pub pos: [f32; 3],
     pub turn: f32,
@@ -60,11 +62,10 @@ pub struct Beat {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Meet {
     pub id: u16,
-    pub turnover: u8,
+    pub turnover: u16,
     pub over: u8,
-    pub ent: u32,
+    pub reference: u32,
     pub kind: [u8; NAME + 1],
-    pub start: [f32; 3],
     pub pos: [f32; 3],
     pub turn: f32,
     pub hp_max: f32,
@@ -76,7 +77,7 @@ pub struct Meet {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct End {
     pub id: u16,
-    pub turnover: u8,
+    pub turnover: u16,
     pub how: u8,
     pub by: u8,
     pub stamp: u16,
@@ -86,7 +87,7 @@ pub struct End {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hit {
     pub id: u16,
-    pub turnover: u8,
+    pub turnover: u16,
     pub part: i16,
     pub damage: f32,
 }
@@ -107,7 +108,7 @@ pub const BLOOD: u8 = 2;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Act {
     pub what: u8,
-    pub turnover: u8,
+    pub turnover: u16,
     pub id: u16,
     pub number: u16,
     pub stamp: u16,
@@ -128,9 +129,8 @@ impl Default for Meet {
             id: 0,
             turnover: 0,
             over: 0,
-            ent: 0,
+            reference: 0,
             kind: [0; NAME + 1],
-            start: [0.0; 3],
             pos: [0.0; 3],
             turn: 0.0,
             hp_max: 0.0,
@@ -230,8 +230,9 @@ impl<'a> Put<'a> {
             self.i16(*x, 32767.0);
         }
     }
-    fn who(&mut self, id: u16, turnover: u8, more: u8) {
-        self.u16(id | u16::from(turnover & 1) << 9 | u16::from(more & 63) << 10);
+    fn who(&mut self, id: u16, turnover: u16, more: u8) {
+        self.u16(id | (turnover & 1) << 9 | u16::from(more & 63) << 10);
+        self.u16(turnover);
     }
 }
 
@@ -305,9 +306,14 @@ impl<'a> Take<'a> {
         }
         Some(v)
     }
-    fn who(&mut self) -> Option<(u16, u8, u8)> {
+    fn who(&mut self) -> Option<(u16, u16, u8)> {
         let v = self.u16()?;
-        Some((v & (HERD - 1), (v >> 9 & 1) as u8, (v >> 10) as u8))
+        let generation = self.u16()?;
+        (generation != 0 && generation & 1 == v >> 9 & 1).then_some((
+            v & (HERD - 1),
+            generation,
+            (v >> 10) as u8,
+        ))
     }
 }
 
@@ -318,13 +324,15 @@ pub trait Entry: Copy + Default {
 
 impl Entry for Head {
     fn put(&self, p: &mut Put) {
-        p.u8(self.round);
+        p.u32(self.round);
+        p.u32(self.load);
         p.u16(self.number);
         p.u16(self.stamp);
     }
     fn take(t: &mut Take) -> Option<Self> {
         Some(Self {
-            round: t.u8()?,
+            round: t.u32()?,
+            load: t.u32()?,
             number: t.u16()?,
             stamp: t.u16()?,
         })
@@ -411,9 +419,8 @@ impl Entry for Beat {
 impl Entry for Meet {
     fn put(&self, p: &mut Put) {
         p.who(self.id, self.turnover, self.over);
-        p.u32(self.ent);
+        p.u32(self.reference);
         p.name(&self.kind);
-        p.place(&self.start);
         p.place(&self.pos);
         p.angle(self.turn);
         p.f32(self.hp_max);
@@ -426,9 +433,8 @@ impl Entry for Meet {
             id,
             turnover,
             over: Some(over).filter(|v| *v <= 4)?,
-            ent: t.u32().filter(|v| *v <= i32::MAX as u32)?,
+            reference: t.u32().filter(|v| *v != 4095)?,
             kind: t.name()?,
-            start: t.place()?,
             pos: t.place()?,
             turn: t.angle()?,
             hp_max: t.f32(0.0, HEALTH)?,
@@ -463,7 +469,9 @@ impl Entry for Hit {
         p.f32(self.damage);
     }
     fn take(t: &mut Take) -> Option<Self> {
-        let (id, turnover, _) = t.who()?;
+        let (id, turnover, 0) = t.who()? else {
+            return None;
+        };
         Some(Self {
             id,
             turnover,
@@ -546,6 +554,9 @@ impl Entry for Act {
 }
 
 pub fn read<T: Entry>(data: &[u8], out: &mut [T]) -> Option<(Head, usize)> {
+    if data.len() > 1000 {
+        return None;
+    }
     let mut t = Take::new(data);
     let head = Head::take(&mut t)?;
     let mut n = 0;

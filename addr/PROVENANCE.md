@@ -287,3 +287,16 @@ One row per entry of each `addr/<build>.tbl`. The notes describe what a function
 | `item_scuba.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
 | `item_nightvision.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
 | `player.*` | docs/behaviour/weapon-numbers.tsv | claude-opus astra-numbers | pending | 2026-12-27 |
+| `map.place` | breakables.md#sending-the-change-once | Codex | pending | 2026-12-27 |
+| `map.drop` | breakables.md#sending-the-change-once | Codex | pending | 2026-12-27 |
+| `remote.table` | docs/behaviour/entity-fields-tables.md | Codex | pending | 2026-12-28 |
+| `remote.hurt` | docs/behaviour/deaths-tables.md | Codex | pending | 2026-12-28 |
+| `remote.kill` | docs/behaviour/deaths-tables.md | Codex | pending | 2026-12-28 |
+| `remote.blast` | docs/behaviour/deaths-tables.md | Codex | pending | 2026-12-28 |
+| `remote.use` | n12-rows-plan-result.md#10-a-returned-charge-disappears-quietly | Codex | pending | 2026-12-28 |
+| `placement.count` | docs/behaviour/gamedata-stats.md#map-definitions-and-instance-lifetime | Codex | pending | 2026-12-28 |
+| `placement.base` | docs/behaviour/gamedata-stats.md#map-definitions-and-instance-lifetime | Codex | pending | 2026-12-28 |
+| `placement.call` | docs/behaviour/gamedata-stats.md#map-definitions-and-instance-lifetime | Codex | pending | 2026-12-28 |
+
+The placement checks cover the complete relative call at 414096 to map.place. The loader also checks the return address, count, record stride and ordinal before using the array.
+The calling convention audit counts ECX in thiscall argument sizes. Type name, zone and secret handlers pop 4 bytes, monster hurt pops 12, bone hurt pops 8, kill and player draw pop none. The WAV and font loaders take ECX and a 28-byte string with caller cleanup.

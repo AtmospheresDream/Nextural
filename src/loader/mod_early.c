@@ -11,7 +11,8 @@ static int call_path(const char *id, uint32_t ecx, const char *path, uint32_t *r
     uint64_t value = 0;
     if (nx_gstr_make(args + 1, path, (uint32_t)strlen(path)))
         return 0;
-    if (nx_game_call(id, ret ? args + 1 : args, ret ? 7 : 8, &value)) {
+    if (ret ? nx_game_call(id, args + 1, 7, &value) != 0
+            : !nx_call_special(id, "ecx=table,stack=str28,pop=0", args, 8, NULL)) {
         nx_gstr_free(args + 1);
         return 0;
     }

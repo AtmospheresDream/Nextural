@@ -1,4 +1,7 @@
 #include "harness.h"
+#define NX_LUAU_NET_NAMESPACED
+#include "../../src/loader/mod_coop.h"
+#include "../../src/loader/mod_coop_breakables.h"
 
 #include <signal.h>
 #include <sys/resource.h>
@@ -937,6 +940,7 @@ static void test_decoders(void)
     CHECK(nxn_dec_hello(&h, 512, &hp) && hp.version == 1 && !hp.name_len && !hp.build[0]);
     memcpy(tmp + 17, "\1\0\2\0\3\0\4\1\3eve", 12);
     tmp[0] = 7;
+    CHECK(NXN_VERSION == 1 && NXN_HANDSHAKE_VERSION == 9 && NXN_HELLO_NAMED == 7);
     CHECK(nxn_dec_hello(&h, 512, &hp) && hp.build[0] == 1 && hp.build[1] == 2 && hp.build[2] == 3 && hp.build[3] == 260);
     CHECK(hp.name == tmp + 26 && hp.name_len == 3);
     tmp[25] = 25;
@@ -1318,6 +1322,80 @@ static void test_session_basic(world *w)
         CHECK(send_seq(w->host->n, 2, 1, np));
     CHECK(np > 0 && np <= 31 && nx_net_spare(w->host->n, 0, 3, 100) && send_seq(w->host->n, 2, 1, np));
     CHECK(!nx_net_spare(w->host->n, 0, 7, 0) && !nx_net_spare(w->host->n, 99, 2, 0) && !nx_net_spare(NULL, 0, 2, 0));
+    w_free(w);
+}
+
+static void test_shared_map(world *w)
+{
+    const char *ids[] = {"_coop"};
+    const unsigned char net[] = {NX_NET_WIDE};
+    nx_net_config cfg = {.nmods = 1, .mod_ids = ids, .mod_net = net, .max_peers = 4,
+                         .cb = {.message = ev_msg, .peer_leave = ev_leave, .map_allowed = ev_map_allowed}};
+    const char *names[] = {"host", "first", "second", "late"};
+    hep *game[4];
+    memset(w, 0, sizeof *w);
+    h_init(&w->h);
+    for (int i = 0; i < 4; ++i) {
+        cfg.cb.user = &w->ev[i];
+        nx_net *n = nx_net_create(&cfg);
+        CHECK(n && nx_coop_messages(n, 0));
+        static const char *const messages[] = {"people", "beasts", "meet", "ready", "gone", "hit", "ended", "use",
+                                               "ride", "acts", "touch", "heard", "impact", "world", "phase", "gear"};
+        for (int msg = 0; msg < 16; ++msg)
+            CHECK(nx_net_find(n, 0, messages[msg]) == msg);
+        game[i] = h_add(&w->h, n, (uint16_t)(41000 + i), (uint64_t)(1000 + i));
+        game[i]->ip += (uint32_t)i;
+        if (!i)
+            CHECK(h_host(&w->h, game[i]) == NX_NET_OK);
+        else if (i < 3)
+            CHECK(h_join(&w->h, game[0], game[i], names[i]));
+    }
+    uint8_t both[] = {MAP_EVENT, 7, 0, 0, 0, 1, [19] = 1, 0,
+                      0, 0, PROP_GLASS, 1, 0, 2, 0, 1, NX_SHOT_SHELL,
+                      2, 0, PROP_SWITCH, 1, 0, 2, 0, 2, NX_SHOT_SHELL, 1, 0};
+    nx_net_value v = {.str = (const char *)both, .len = sizeof both};
+    CHECK(nx_net_send(game[1]->n, 0, NX_NET_HOST_ID, IMPACT, &v, 1));
+    steps(w, 3, 10);
+    evlog *host = &w->ev[0];
+    CHECK(host->msgs == 1 && host->last_from == 2 && host->last_msg == IMPACT);
+    CHECK(nx_net_send(game[0]->n, 0, NX_NET_TO_ALL, WORLD_PAGE, host->vals, 1));
+    steps(w, 3, 10);
+    for (int i = 0; i < 3; ++i) {
+        evlog *ev = &w->ev[i];
+        coop_page page = {.round = 7, .load = 1, .from = (uint8_t)ev->last_from,
+                          .to = (uint8_t)(i + 1), .channel = (uint8_t)ev->last_msg};
+        coop_change got[2] = {0};
+        CHECK(ev->msgs == 1 && ev->last_n == 1 && ev->vals[0].len == sizeof both);
+        CHECK(nxc_map((const uint8_t *)ev->vals[0].str, ev->vals[0].len, &page, got, 2) == 2);
+        CHECK(got[0].kind == PROP_GLASS && got[0].who == 2 && got[1].kind == PROP_SWITCH &&
+              got[1].who == 2 && got[1].ticket == 1);
+        page.channel = GEAR;
+        CHECK(nxc_map(both, sizeof both, &page, got, 2) < 0);
+    }
+    CHECK(h_join(&w->h, game[0], game[3], names[3]));
+    CHECK(nx_net_self(game[3]->n) == 4 && !w->ev[3].msgs);
+    uint8_t bits[21 + COOP_BITS] = {MAP_BITS, 7, 0, 0, 0, 1, [19] = 1, 0, 1};
+    nx_net_value bitmap = {.str = (const char *)bits, .len = sizeof bits};
+    CHECK(nx_net_send(game[0]->n, 0, 4, WORLD_PAGE, &bitmap, 1));
+    nx_net_leave(game[1]->n);
+    steps(w, 4, 10);
+    CHECK(host->leaves == 1 && host->last_leave == 2 && w->ev[2].msgs == 1);
+    CHECK(w->ev[3].msgs == 1 && w->ev[3].last_msg == WORLD_PAGE && w->ev[3].vals[0].len == sizeof bits);
+    uint8_t saved[41] = {MAP_SAVE, 7, 0, 0, 0, 1, [19] = 1, 0, 2, 0, PROP_SWITCH, 1, 0, PROP_UP};
+    nx_net_value snapshot = {.str = (const char *)saved, .len = sizeof saved};
+    CHECK(nx_net_send(game[0]->n, 0, 4, WORLD_PAGE, &snapshot, 1));
+    steps(w, 3, 10);
+    CHECK(w->ev[3].msgs == 2 && w->ev[3].last_from == 1 && w->ev[3].vals[0].len == sizeof saved &&
+          !memcmp(w->ev[3].vals[0].str, saved, sizeof saved));
+    coop_page late = {.round = 7, .load = 1, .from = 1, .to = 4, .channel = WORLD_PAGE};
+    coop_change lever = {0};
+    CHECK(nxc_map((const uint8_t *)w->ev[3].vals[0].str, sizeof saved, &late, &lever, 1) == 1);
+    CHECK(lever.row == 2 && lever.kind == PROP_SWITCH && lever.turn == 1 && lever.flags == PROP_UP);
+    both[0] = MAP_ECHO;
+    CHECK(nx_net_send(game[0]->n, 0, NX_NET_TO_ALL, PHASE, &v, 1));
+    steps(w, 3, 10);
+    CHECK(w->ev[1].msgs == 1 && w->ev[2].msgs == 2 && w->ev[3].msgs == 3);
+    CHECK(w->ev[2].last_msg == PHASE && w->ev[3].last_msg == PHASE);
     w_free(w);
 }
 
@@ -1715,11 +1793,14 @@ static void test_hello(world *w)
     CHECK(!w->ev[0].refused_version[0]);
     nxn_receive(w->host->n, LOOPBACK + 80, 50002, buf, len);
     CHECK(w->ev[0].refusals == 1);
-    w->h.qn = 0;
-    len = hello_named(key, NXN_HANDSHAKE_VERSION + 1, "Kim", buf);
-    nxn_receive(w->host->n, LOOPBACK + 83, 50005, buf, len);
-    CHECK(w->ev[0].refusals == 2 && !strcmp(w->ev[0].refused_name, "Kim") && w->ev[0].refused_version[3] == 5);
-    CHECK(w->h.qn == 1 && w->h.q[0].len == NXN_MIN + 25 && !memcmp(w->h.q[0].buf + NXN_HDR + 17, "\1\0\1\0\0\0\4", 8));
+    for (i = 0; i < 3; ++i) {
+        w->h.qn = 0;
+        len = hello_named(key, (uint8_t)(i == 2 ? NXN_HANDSHAKE_VERSION + 1 : 7 + i), "Kim", buf);
+        nxn_receive(w->host->n, LOOPBACK + 83 + (uint32_t)i, 50005, buf, len);
+        CHECK(w->ev[0].refusals == 2 + i && !strcmp(w->ev[0].refused_name, "Kim") && w->ev[0].refused_version[3] == 5);
+        CHECK(w->h.qn == 1 && w->h.q[0].len == NXN_MIN + 25 && !memcmp(w->h.q[0].buf + NXN_HDR + 17, "\1\0\1\0\0\0\4", 8));
+        CHECK(count_out(w, 50005, NXN_T_REJECT, NULL, &code) == 1 && code == NXN_REJ_VERSION);
+    }
     key[3] ^= 1;
     w->h.qn = 0;
     len = hello_pkt(key, NXN_HANDSHAKE_VERSION, 0, 512, buf);
@@ -4393,6 +4474,7 @@ int main(int argc, char **argv)
     test_decoders();
     test_names(&W);
     test_session_basic(&W);
+    test_shared_map(&W);
     test_frame_limits();
     test_map_admission(&W);
     test_hello_bucket_capacity(&W);

@@ -12,8 +12,7 @@ hook = frame.menu_tick detour 0x41c7b0 stdcall 0 6 18 b6a83374ab1abcb705d1d4e436
 hook = frame.hud_drawn detour 0x416860 stdcall 0 6 19 1debcff9a707abf55c0c82d48d6989112faa0a89ed10f7ff86258e4327212555
 hook = menu.frame detour 0x5360c0 stdcall 0 6 19 f42359e5ca0626f59a4f19fb410f6b2a51569f8d6b5028d083cd34b25f2cc7f3
 hook = ui.draw_text call 0x588ec0 cdecl 56 0 16 4c10f114b9f491d82aef7c1ee3a66acf07599951d6d4910d85f2acd78608a676
-hook = ui.draw_rect call 0x5b10d0 cdecl 32 0 16 d89094e3881cbab197a517db2bad6d383548f06fd11a7aa272056a8df47b57b3
-hook = ui.draw_image call 0x5b10d0 cdecl 32 0 16 d89094e3881cbab197a517db2bad6d383548f06fd11a7aa272056a8df47b57b3
+hook = ui.draw_rect call 0x5b10d0 cdecl 32 0 16 d89094e3881cbab197a517db2bad6d383548f06fd11a7aa272056a8df47b57b3 call ui.draw_image
 hook = ui.texture_from_png call 0x5b5090 custom:ecx=len,pop=0 12 0 19 030585e47243691facb3feabfe6c88875ad84601f9088b35b2d07eb66ddf4c87
 hook = ui.message call 0x583e00 cdecl 28 0 20 1000735bd0af745f8e7d24b0e3d83479da008a3d700d7a952e4d3bfdb0887273
 hook = script.run_text call 0x40eff0 cdecl 28 0 17 96120b9158f9c0e6664ece5593e691ec74d95677e781bb7735b620ba106ca474
@@ -27,26 +26,25 @@ hook = ach.reset_all detour 0x537510 stdcall 0 6 23 5d2e276116b3c60453a411cfade4
 hook = fs.exists detour 0x40fa30 cdecl 28 7 16 f5d237889723345abc4256efc2ba046185389fe0b36a4f6e2f989a6cd2fbff19
 hook = ui.bind_texture call 0x5b4780 custom:eax=slot 0 0 23 95c46a6f2bd7cfa2fbb3def3e17f4f5b0252d1f38c72c6c0968aac859ea95a82
 hook = sound.slot call 0x422570 cdecl 28 0 20 2ebfd14af3546a81b7118e8cd8431353102d45ecf4bd00b5ea28aa7c4d6e487d
-hook = sound.load_wav call 0x420960 thiscall 32 0 20 bf9cbe9619d5085284002aa7c242124e6c2ab17e4266abd73965b82f639b09d2
+hook = sound.load_wav call 0x420960 custom:ecx=table,stack=str28,pop=0 28 0 20 bf9cbe9619d5085284002aa7c242124e6c2ab17e4266abd73965b82f639b09d2
 hook = sound.stop_main call 0x5b9d40 cdecl 0 0 20 cc8fc1002b5b08345d41b9abd4bd2175ded7de30687c2048b08ce113da85908e
 hook = sound.stop_low call 0x5b9ac0 cdecl 0 0 20 6cedd044598e103a7f55093892d201736fe8c26d73b0f3e92daf4bdc5c57bff9
 hook = sound.stop_high call 0x5b9a90 cdecl 0 0 20 b93b0f0c75b719248ff5b2d90f3f6e16cfb06654b4b247844e59ae5c7561415d
-hook = font.load call 0x403350 thiscall 32 0 20 557464316efc52d278db5d79b83028f0bc8e776faf48679011491ae54b5f3259
+hook = font.load call 0x403350 custom:ecx=table,stack=str28,pop=0 28 0 20 557464316efc52d278db5d79b83028f0bc8e776faf48679011491ae54b5f3259
 hook = menu.button call 0x528d30 cdecl 52 0 17 12085a90a1b87ddb7268026245eb76ef82c73f2c3692ae9ddf0a62d1038e20fa
 hook = save.before_load detour 0x41c520 stdcall 0 7 17 e37986f19dc25ba577d2e4961edae42b8a841e578be4de4cff81da8b93be2a41
 hook = episode.start call 0x533370 custom:eax=level 0 0 18 bc9904b8826e93210b91265ec0ea84f8ede662f747afef4f11d79b082b6b7a9d
 hook = episode.find_level call 0x532f30 cdecl 28 0 16 1e99195f4cb02aec8a9d87715c768173267de8dea7b3448906e7915eab93c1ea
 hook = game.skill_name call 0x538ce0 custom:eax=skill,esi=out 0 0 20 4e15ae339de063e2ae4bceef5de603c04fe033d21080b374895e0ad5e06bb824
-hook = ent.spawned detour 0x5524d0 cdecl 4 6 17 eb575a4b73b5c440e0ba5da390a8696fd8a0bc00d7beab860132b2b0eebc78df
-hook = ent.add call 0x5524d0 cdecl 4 0 17 eb575a4b73b5c440e0ba5da390a8696fd8a0bc00d7beab860132b2b0eebc78df
+hook = ent.spawned detour 0x5524d0 cdecl 4 6 17 eb575a4b73b5c440e0ba5da390a8696fd8a0bc00d7beab860132b2b0eebc78df call ent.add
 hook = ent.freed detour 0x555700 custom:eax=id_ptr 0 5 19 16b40ada5d9ff3beecadd217685d3aa87de31cc87e565586b57c4d94da5c287d
 hook = ent.create call 0x448b50 cdecl 28 0 16 df20b2ae8c9315b5991ec91a11cc625bc907bf3fde1b018308066ecd92540ceb
 hook = ent.by_id call 0x552570 cdecl 4 0 17 cea0818d65eefc61376e20fc7e144ab7e1047b191fd2bc4410d211bd3fb03ec8
-hook = ent.type_name call 0x5544f0 thiscall 4 0 17 a518723f9974526667154db857a7497df768d1588725bf075acc833a3134f92d
+hook = ent.type_name call 0x5544f0 thiscall 8 0 17 a518723f9974526667154db857a7497df768d1588725bf075acc833a3134f92d
 hook = item.pickup detour 0x5832c0 custom:eax=item 0 5 16 59727c58b3800c1fc77710138ae2e26d8dfeaf2d97e0a926a54854f4878adaef
-hook = zone.enter detour 0x51ff50 thiscall 4 6 19 14f7e3dc7346e5c0eac55b269cc7d414355430b53371f615cde59b793db70039
-hook = zone.enter_multi detour 0x520240 thiscall 4 5 17 3a40781bd7b8a96dcd7b827ddde3b5d7b6925a8bb56a5d428133247740dee3f8
-hook = secret.found detour 0x520ea0 thiscall 4 5 20 bce667886df08b325a7b78e892a58c68be9821d00332aca712dab0327b1fbaa5
+hook = zone.enter detour 0x51ff50 thiscall 8 6 19 14f7e3dc7346e5c0eac55b269cc7d414355430b53371f615cde59b793db70039
+hook = zone.enter_multi detour 0x520240 thiscall 8 5 17 3a40781bd7b8a96dcd7b827ddde3b5d7b6925a8bb56a5d428133247740dee3f8
+hook = secret.found detour 0x520ea0 thiscall 8 5 20 bce667886df08b325a7b78e892a58c68be9821d00332aca712dab0327b1fbaa5
 hook = world.trigger call 0x553800 cdecl 36 0 16 9202aa954ee683cba9c1ecb883d0b59c48d4d2eb7bf25cde190a7b733c85601a
 hook = input.text detour 0x404270 cdecl 4 7 17 5e686c047a996d6401737a1371fee32a6831508a4e8eb8e7e8b17b69b4e13acb
 
@@ -182,10 +180,10 @@ field = vt.set_anim 0x160 ptr
 field = vt.step_anim 0x164 ptr
 field = vt.brain 0x188 ptr
 field = vt.set_state 0x1ac ptr
-hook = beast.hurt detour 0x45b760 thiscall 12 5 17 cb59aca9ddafede8c6ae34d6b28dee84e237a9c0ccfde283156cb1700e7e4dee
-hook = beast.hurt_fish detour 0x4b2d60 thiscall 12 7 18 6c3c558fec98de8dd13576f8f67bfebd806062ad5e1450194350cec3cdcde7ce
-hook = beast.hurt_bone detour 0x461e40 thiscall 8 7 17 24dd3c705e7546e72dd490b251aee3f3a96ac2f55d8244907b5ef49ee0aee787
-hook = beast.kill detour 0x45beb0 thiscall 0 7 17 c90b15a8f5cf26818bf77fbaeb7b81b4122c8c6e2c1b22a6e9fce13f8860980c
+hook = beast.hurt detour 0x45b760 thiscall 16 5 17 cb59aca9ddafede8c6ae34d6b28dee84e237a9c0ccfde283156cb1700e7e4dee
+hook = beast.hurt_fish detour 0x4b2d60 thiscall 16 7 18 6c3c558fec98de8dd13576f8f67bfebd806062ad5e1450194350cec3cdcde7ce
+hook = beast.hurt_bone detour 0x461e40 thiscall 12 7 17 24dd3c705e7546e72dd490b251aee3f3a96ac2f55d8244907b5ef49ee0aee787
+hook = beast.kill detour 0x45beb0 thiscall 4 7 17 c90b15a8f5cf26818bf77fbaeb7b81b4122c8c6e2c1b22a6e9fce13f8860980c
 field = ent.lit_shot 0x60 i32
 field = ent.lit_hit 0x68 i32
 field = ent.shown 0x51 u8
@@ -203,7 +201,7 @@ field = vt.burst 0x28 ptr
 field = ent.speed 0x18 vec3f
 field = ent.aim_place 0x2e8 vec3f
 field = ent.aim_valid 0x2f4 u8
-hook = player.draw call 0x5a1990 thiscall 0 0 18 c99c35cd6934b4834af65d12bafadd99290dd59be7f2d063bece8b18cc7b36a8
+hook = player.draw call 0x5a1990 thiscall 4 0 18 c99c35cd6934b4834af65d12bafadd99290dd59be7f2d063bece8b18cc7b36a8
 data = view.pass 0x7ef218 i32 rw 0x5a19a6 17 406353b3328cb61bb9c029b079e111479e0015556a550f1fd03eada88120fc15
 data = player.kick_until 0x85d9c0 i32 rw 0x5a1819 18 95af2cea7afd22086d27c07c51fe0edc7ce0ac1ccc0e02dea5c7d1c101d8e31a
 data = player.shine 0x85d8d4 i32 rw 0x5a1ae9 20 622dc65d8f6418d662ee363754601f273a0acf737b1fed3579cae3326f36fe29
@@ -602,3 +600,13 @@ num = player.drown_interval here i8 0x59e2a6 1 0 0x59e2a4 16 6b923aabe1f13ee9c22
 num = player.lava_damage cell f64 0x59f3e7 1 0 0x59f3e5 16 0b74c9f240e01aa1c5e68441f57cdb649ae74426e8d19ec24e02d2d52be91154
 num = player.hot_floor_damage cell f64 0x59f6ed 1 0 0x59f6eb 16 c819e53b917bd39934fbcd58dc5b4938716ae9177e672e918078a1258f01b76c
 num = player.hot_floor_interval here i8 0x59f6a5 1 0 0x59f69f 16 8ff9d1f7cdace7bb1a36fe032e3678110db1697cb4818a030cb79bdc01abb3ea
+hook = map.place detour 0x449710 cdecl 4 7 20 46c2fce3ef3c94391b72ce914b08a568f3829e93fccc070920138fd6b6f2e5db
+data = remote.table 0x625cac ptr r 0x625cb8 4 3b9208a5ce5eb6a403635f6dc1330c16d5431e207e2bb9b13fd8023e23c2bfd6
+data = remote.hurt 0x4e2d90 ptr r 0x625cc4 4 2295b19586b31d6a9d3c377e2f609ee1f9b9f5925521c35cfb96a7c5d75c093d
+data = remote.kill 0x554480 ptr r 0x625cd0 4 641a35eefaa5554f30d97f1c3b5b35d05b6a393ae70dad93bc981fc197d26622
+data = remote.blast 0x4e2eb0 ptr r 0x625cd4 4 65f3453af93466b1f8d834cab726bd7df44a339a5dc6e747f7f79b9b989c0138
+data = remote.use 0x4e2e20 ptr r 0x625dec 4 8b9a2bf29f7db07a9da645c1bf5116fbc7c9b815eece0833c35447d615951e61
+data = placement.count 0x818644 i32 r 0x414096 5 d0209e3ebe6d4df705c79f476a9fe1064d79f5ebaa0f6188f98297f031c298ef
+data = placement.base 0xed6368 ptr r 0x414096 5 d0209e3ebe6d4df705c79f476a9fe1064d79f5ebaa0f6188f98297f031c298ef
+data = placement.call 0x414096 u8 r 0x414096 5 d0209e3ebe6d4df705c79f476a9fe1064d79f5ebaa0f6188f98297f031c298ef
+hook = map.drop detour 0x448da0 cdecl 12 7 20 96d0ff0f1180703f01aa5fb881b2046984e567ae122f236378c0087b0c328479

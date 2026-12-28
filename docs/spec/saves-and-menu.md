@@ -47,6 +47,8 @@ Every slot save written while tainted gets two loader files next to it:
 - `slotN.mst`, the Luau store snapshot of every mod with a store, in the store format below with one block per mod.
 - `slotN.gdb`, the gamedata skill baseline for the slot, written by the gamedata module. See [gamedata](gamedata.md).
 
+Each of these saves also gets `slotN.rows`. It says which row of the map each object came from, so that players still share glass, crates and switches after the host has loaded the save. It holds for that save and that map alone. If it is missing, damaged or does not fit, the save loads as usual and each player keeps his own breaks until the next map.
+
 All are written to a temporary name and renamed into place after the game's save write succeeds.
 
 Loading a slot:

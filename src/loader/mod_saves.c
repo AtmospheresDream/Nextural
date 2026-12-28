@@ -1,4 +1,5 @@
 #include "nx_state.h"
+#include "mod_coop_rows.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -202,6 +203,7 @@ void nx_slot_written(int slot)
             nx_save_publish(&nx_file_io, &meta, slot, snapshot, used);
 done:
     if (saved) {
+        nx_rows_written(slot);
         if (!strcmp(nx.notice, incomplete))
             nx.notice[0] = 0;
         nx_event(NX_EV_SAVE, NULL, slot, 0);

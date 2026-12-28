@@ -37,6 +37,7 @@ fn pack<T: Entry>(entries: &[T]) -> Vec<u8> {
     let mut p = Put::new(&mut room, 0);
     Head {
         round: 7,
+        load: 65539,
         number: 900,
         stamp: 65000,
     }
@@ -55,6 +56,7 @@ fn back<T: Entry>(data: &[u8]) -> Option<(Head, Vec<T>)> {
 fn everything_comes_back() {
     let all = beat();
     let small = Beat {
+        turnover: 1,
         id: 3,
         pos: [1.0, 2.0, 3.0],
         turn: -1.5,
@@ -64,7 +66,7 @@ fn everything_comes_back() {
     let (head, got) = back::<Beat>(&pack(&[all, small])).unwrap();
     assert_eq!((head.round, head.number, head.stamp), (7, 900, 65000));
     assert_eq!(got.len(), 2);
-    assert_eq!(pack(&[small]).len(), 5 + 15);
+    assert_eq!(pack(&[small]).len(), 12 + 17);
     for (a, b) in got.iter().zip([all, small]) {
         assert!((a.turn - b.turn).abs() < 1e-3 && (a.pitch - b.pitch).abs() < 1e-3);
         for (x, y) in a.rotation.iter().zip(b.rotation) {
@@ -84,9 +86,8 @@ fn everything_comes_back() {
         id: 1,
         turnover: 1,
         over: 1,
-        ent: 77,
+        reference: 77,
         kind: name("xJumpBruteLaunch"),
-        start: [1.0, 2.0, 3.0],
         pos: [4.0, 5.0, 6.0],
         turn: 0.0,
         hp_max: 250.0,
@@ -94,9 +95,19 @@ fn everything_comes_back() {
         tint: [1.0, 0.5, 0.25],
     };
     assert_eq!(back::<Meet>(&pack(&[meet])).unwrap().1, [meet]);
+    for reference in [0, 4094, 4095, 4096, u32::MAX] {
+        let mut b = pack(&[Meet {
+            reference,
+            turnover: 3,
+            ..meet
+        }]);
+        assert_eq!(back::<Meet>(&b).is_some(), reference != 4095);
+        b[14] ^= 1;
+        assert!(back::<Meet>(&b).is_none());
+    }
     let end = End {
         id: 9,
-        turnover: 0,
+        turnover: 2,
         how: 3,
         by: 2,
         stamp: 12,
@@ -109,6 +120,11 @@ fn everything_comes_back() {
         damage: 32.3,
     };
     assert_eq!(back::<Hit>(&pack(&[hit, hit])).unwrap().1, [hit, hit]);
+    let hits = pack(&[hit; 96]);
+    assert_eq!(hits.len(), 972);
+    let mut out = [Hit::default(); 96];
+    assert_eq!(read(&hits, &mut out).unwrap().1, 96);
+    assert!(read(&pack(&[hit; 97]), &mut out).is_none());
     let touch = Touch {
         id: 512,
         damage: 12.0,
@@ -116,6 +132,7 @@ fn everything_comes_back() {
     };
     assert_eq!(back::<Touch>(&pack(&[touch])).unwrap().1, [touch]);
     let shot = Act {
+        turnover: 1,
         what: SHOT,
         id: 4,
         number: 65535,
@@ -130,12 +147,14 @@ fn everything_comes_back() {
         ..Act::default()
     };
     let sound = Act {
+        turnover: 1,
         what: SOUND,
         name: name("brute_fire"),
         special: 0.75,
         ..Act::default()
     };
     let blood = Act {
+        turnover: 1,
         what: BLOOD,
         damage: 9.0,
         ..Act::default()
@@ -150,7 +169,7 @@ fn everything_comes_back() {
 fn refuses_wrong_numbers() {
     let good = pack(&[beat()]);
     for n in 0..good.len() {
-        assert!(back::<Beat>(&good[..n]).is_none() || n == 5);
+        assert!(back::<Beat>(&good[..n]).is_none() || n == 12);
     }
     let vital = good.len() - 10;
     for bits in [f32::NAN, f32::INFINITY, 1e30] {
@@ -165,6 +184,7 @@ fn refuses_wrong_numbers() {
     }
     for damage in [-1.0, 0.0, f32::NAN, 10_001.0] {
         let hit = Hit {
+            turnover: 1,
             damage,
             ..Hit::default()
         };
@@ -172,6 +192,7 @@ fn refuses_wrong_numbers() {
     }
     for text in ["", "a/b", "a b", "x\u{e9}"] {
         let m = Meet {
+            turnover: 1,
             scale: 1.0,
             kind: name(text),
             ..Meet::default()
@@ -179,6 +200,7 @@ fn refuses_wrong_numbers() {
         assert!(back::<Meet>(&pack(&[m])).is_none());
     }
     let what = Act {
+        turnover: 1,
         what: 3,
         ..Act::default()
     };

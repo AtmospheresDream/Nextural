@@ -86,7 +86,7 @@ Hosts try UDP port 27960, then any free port. Guests and test builds request a f
 - `nx_net_prepare(n, bind_ip, port, key, nonce, now)` opens the socket and starts the reader before the address of the host is known. `nx_net_host` and `nx_net_join` then use this socket, this key and this nonce. Without it both work as before.
 - After `nx_net_prepare`, the reader queues type 10 OPEN packets of exactly 45 bytes and STUN replies of 20 to 128 bytes from a queried address with the right type and cookie. These bypass the session queue. OPEN has its own limit of 16 attempts per IP bucket per second, separate from HELLO.
 - `nx_net_send_small(n, ip, port, data, len)` sends at most 64 bytes on the socket, from any thread.
-- `NXN_HANDSHAKE_VERSION` is 8. Since version 5, CHALLENGE and JOIN each carry a session public key. JOIN ends with a one-byte `has` flag. If set to 1, append a 110-byte statement and a 64-byte signature. See [packet layouts](net.md).
+- `NXN_HANDSHAKE_VERSION` is 9. Since version 5, CHALLENGE and JOIN each carry a session public key. JOIN ends with a one-byte `has` flag. If set to 1, append a 110-byte statement and a 64-byte signature. See [packet layouts](net.md).
 - Omit Steam tickets over `NXN_TICKET_MAX` (730 bytes, previously 937 in 1.0.1). A 1.0.1 guest understands rejection code `version`. A newer guest also displays its own version.
 - An online guest waits 45 s for CHALLENGE as long as OPENs keep coming, and 10 s without them.
 - Reject code 8, `signed`: the host wants signed-in players only and the statement is missing or wrong. It is sent after the check of the cookie, before Steam is asked.

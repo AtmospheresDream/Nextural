@@ -125,15 +125,45 @@ static void watch_show(int t)
 static void tour(int t)
 {
     static uint64_t start;
-    static int at;
+    static int at, secondary, previous = -1, primed;
     uint64_t now = coop_clock_us() / 1000, length = (uint64_t)(plan.pause ? plan.pause : 5000), wait = (uint64_t)(plan.press ? plan.press : 1500);
+    int was = t < previous ? -1 : previous;
+    previous = t;
+    if (plan.share && was < 120) {
+        for (int step = 20; step <= 60; step += 10)
+            if (was < step && step <= t)
+                give(step);
+        int early = plan.late && plan.role == HOSTS && !primed;
+        if (was < 60 && t >= 60)
+            stand_at(early ? (vec){-1900, 8, -300} : plan.stop[0].at);
+        if (was < 72 && t >= 72)
+            tap(GUNS + 1);
+        if (early && t >= 60) {
+            look(0, 0);
+            if (was < 95 && t >= 95) {
+                stand_at((vec){-1900, 8, -300});
+                press(FIRE, 1);
+            }
+            if (t >= 115) {
+                press(FIRE, 0);
+                primed = 1;
+            }
+        } else
+            look(plan.stop[0].yaw, plan.stop[0].pitch);
+    }
     if (t < 120) {
+        if (secondary) {
+            tell(WM_RBUTTONUP, 0, 0);
+            secondary = 0;
+        }
         start = 0;
         at = -1;
-        give(t);
-        look(plan.stop[0].yaw, plan.stop[0].pitch);
-        if (t == 60)
-            stand_at(plan.stop[0].at);
+        if (!plan.share) {
+            give(t);
+            look(plan.stop[0].yaw, plan.stop[0].pitch);
+            if (t == 60)
+                stand_at(plan.stop[0].at);
+        }
         return;
     }
     if (!start)
@@ -141,6 +171,12 @@ static void tour(int t)
     if (now < start)
         return;
     int next = (int)((now - start) / length), since = (int)((now - start) % length);
+    int other = next < plan.stops && plan.stop[next].what == SECONDARY &&
+                (uint64_t)since >= wait && (uint64_t)since < wait + 300;
+    if (other != secondary) {
+        secondary = other;
+        tell(other ? WM_RBUTTONDOWN : WM_RBUTTONUP, other ? MK_RBUTTON : 0, 0);
+    }
     if (next >= plan.stops)
         return;
     const stop *to = &plan.stop[next];
@@ -150,10 +186,21 @@ static void tour(int t)
         nx_log("coop robot: stop %d at step %d", at, run.last);
         if (to->what != STAYS)
             stand_at(to->at);
+        if (plan.share) {
+            nx.api.player_give(nx.api.ctx, "ammo_shell", &(nx_game_ent){0});
+            tap(GUNS + 1);
+        }
     }
     look(to->yaw, to->pitch);
+    int shoot = to->what == FIRES && !(plan.share == 2 && next == 0);
     if ((uint64_t)since >= wait && !robot.still) {
         robot.still = 1;
+        if (plan.share && shoot) {
+            stand_at(to->at);
+            char line[32];
+            int len = snprintf(line, sizeof line, "P %d\n", next);
+            nx_file_write("mods/coop_share.txt", line, (size_t)len, 1);
+        }
         if (to->what == PRESSES || to->what == STAYS || to->what == DIES)
             tap(USE);
     }
@@ -165,5 +212,6 @@ static void tour(int t)
             *left = 0;
     }
     press(FORWARD, to->what == WALKS && (uint64_t)since >= wait && (uint64_t)since < wait + 700);
-    press(FIRE, to->what == FIRES && (uint64_t)since >= wait && (uint64_t)since < wait + 300);
+    uint64_t duration = plan.share && next == 3 ? 120 : 300;
+    press(FIRE, shoot && (uint64_t)since >= wait && (uint64_t)since < wait + duration);
 }

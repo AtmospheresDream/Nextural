@@ -223,6 +223,14 @@ static moment truth[STEPS][CAST];
 static uint32_t beast(const char *kind, float x, float hp)
 {
     uint32_t i = put(kind, x, hp);
+    if (!strcmp(kind, "xBrute") && x >= 500 && x <= 1700 && fmodf(x - 500, 300) == 0) {
+        placements.at[i].seen = 0;
+        placements.at[i].ent.gen = 0;
+        place_at(2000 + (unsigned)(x - 500) / 300, i);
+    } else if (!strcmp(kind, "xJelly")) {
+        placements.at[i].ent.gen = 0;
+        place_at(2020, i);
+    }
     creatures[i] = (creature){.pose = {.row = {30, 50, 0.15f}, .frame = 30, .shown = 1}, .look = {hp, 1, {1, 1, 1}}};
     return i;
 }
@@ -231,7 +239,7 @@ static void aim_text(letter *l)
 {
     for (int i = 0; i < l->n; ++i)
         if (l->v[i].str)
-            l->v[i].str = l->msg == USE ? l->text[i] : l->blob;
+            l->v[i].str = l->blob;
 }
 
 static int broken(int step)
@@ -255,7 +263,7 @@ static int arrived(int step, uint16_t number)
     uint16_t is;
     for (int i = nroute; i--;) {
         const sent_letter *r = &route[i];
-        memcpy(&is, r->l.blob + 1, 2);
+        memcpy(&is, r->l.blob + 8, 2);
         if (r->l.msg == BEASTS && is == number)
             return !r->lost && r->after + way.late / 16 <= step;
     }
@@ -271,11 +279,11 @@ static void confirm(int step)
         ;
     if (i < 0 || step % 2 || broken(step) || drops())
         return;
-    memcpy(&newest, route[i].l.blob + 1, 2);
+    memcpy(&newest, route[i].l.blob + 8, 2);
     for (int k = 0; k < 32; ++k)
         bits |= (uint32_t)arrived(step, (uint16_t)(newest - 1 - k)) << k;
-    nx_net_value v[3] = {{.num = bits}, {.num = newest}, {.num = coop.round}};
-    nx_coop_message(JOINER, HEARD, v, 3);
+    nx_net_value v[4] = {{.num = bits}, {.num = people[JOINER].load}, {.num = newest}, {.num = coop.round}};
+    nx_coop_message(JOINER, HEARD, v, 4);
 }
 
 static int confirmed(int step)
@@ -285,8 +293,8 @@ static int confirmed(int step)
         if (mail[i].msg != HEARD)
             continue;
         uint32_t bits = (uint32_t)mail[i].v[0].num;
-        uint16_t newest = (uint16_t)mail[i].v[1].num;
-        assert(arrived(step, newest) && mail[i].v[2].num == coop.round);
+        uint16_t newest = (uint16_t)mail[i].v[2].num;
+        assert(arrived(step, newest) && mail[i].v[3].num == coop.round);
         for (int k = 0; k < 32; ++k)
             assert(!(bits >> k & 1) || arrived(step, (uint16_t)(newest - 1 - k)));
         ++n;
@@ -333,8 +341,10 @@ static void play_host(const letter *hello, line on)
         creatures[cast[0]].pose.turn = remainderf((float)step * 0.02f, 6.2831853f);
         if (step == 150) {
             cast[n] = beast("xWasp", 700, 20);
+            placements.at[cast[n]].ent.gen = 0;
             eyes.born(world[cast[n]].a.ent);
             cast[n + 1] = beast("xUnheardOf", 900, 20);
+            placements.at[cast[n + 1]].ent.gen = 0;
             eyes.born(world[cast[n + 1]].a.ent);
             n += 2;
         }
@@ -428,7 +438,7 @@ static void see_it(int swap)
             gone_by[i] = 1;
             if (r->after == step - late / 16 && r->l.msg == BEASTS && !shift) {
                 uint16_t stamp;
-                memcpy(&stamp, r->l.blob + 3, 2);
+                memcpy(&stamp, r->l.blob + 10, 2);
                 shift = stamp - (r->after + 1) * 16;
             }
             if (r->lost) {
@@ -486,7 +496,7 @@ static void see_it(int swap)
         }
     }
     assert(worst < (lose || way.gap ? 14 : 4) && unsure <= (lose ? 40 : 0));
-    assert(!count("xSkullBot") && (!unborn || world[unborn].live));
+    assert(!count("xSkullBot") && (!unborn || !world[unborn].live));
     assert(did.end[NX_BEAST_FALL] == 1 && did.end[NX_BEAST_BLOWN] == 1 && !did.end[NX_BEAST_BURST]);
     assert(did.deaths == 2);
     for (int i = 0; i < 5; ++i)
@@ -495,7 +505,7 @@ static void see_it(int swap)
     assert(told > 250);
     assert(did.fired == 10 && !strcmp(did.shot, "xBruteBull") && did.played >= (lose ? 8 : 10) && !strcmp(did.sound, "brute_fire"));
     assert(did.hurt_me == 2 && did.my_damage == 12 && did.push == 3);
-    assert(did.made == swap && (lose || way.gap ? lost > 20 : !lost));
+    assert(did.made == 1 && (lose || way.gap ? lost > 20 : !lost));
     for (int i = 1; i < WORLD; ++i)
         others += world[i].live && !strcmp(world[i].a.kind, "xWasp");
     assert(others == 1);
@@ -590,10 +600,10 @@ static void guests_may_only_hit(const letter *hello)
     coop_head head;
     coop_meeting met;
     assert(nxc_take_meets((const uint8_t *)last(MEET)->blob, last(MEET)->v[0].len, &head, &met, 1) == 1);
-    assert(head.round == last(READY)->v[1].num && met.ent == brute);
+    assert(head.round == last(READY)->v[1].num && met.reference == coop_row_of(world[brute].a.ent));
     size_t used = nxc_put_head(room, sizeof room, &head);
     uint16_t other = (uint16_t)((met.id + 1) % HERD);
-    coop_hit hits[] = {{met.id, !met.turnover, 3, 25}, {met.id, met.turnover, 3, 25}, {other, 1, 3, 25}, {other, 0, -1, 10000}};
+    coop_hit hits[] = {{met.id, (uint16_t)(met.turnover + 2), 3, 25}, {met.id, met.turnover, 3, 25}, {other, 1, 3, 25}, {other, 2, -1, 10000}};
     for (size_t i = 0; i < NX_COUNT(hits); ++i)
         used = nxc_put_hit(room, sizeof room, used, &hits[i]);
     letter l = blob(HIT, room, used);
@@ -605,7 +615,7 @@ static void guests_may_only_hit(const letter *hello)
     showing = 0;
     unsigned refused = tally.refused;
     nx_coop_message(5, HIT, l.v, 1);
-    assert(did.struck == 1 && refused == 3 && tally.refused == refused + 4);
+    assert(did.struck == 1 && refused == 3 && tally.refused == refused);
     did.cancel = 1;
     nx_coop_message(JOINER, HIT, l.v, 1);
     assert(did.asked == 2 && did.struck == 1 && world[brute].a.hp == 35);
@@ -657,11 +667,14 @@ static void meets_first(void)
             list[n++] = route[i].l;
     begin(JOINER);
     run(4);
+    for (int i = 0; i < 5; ++i)
+        beast("xBrute", 500 + 300 * (float)i, 60);
+    beast("xJelly", 2500, 60);
     list[0].v[0].num = told_by(last(PEOPLE), JOINER).load;
     for (int i = 0; i < 3; ++i)
         aim_text(&list[i]);
     nmail = 0;
-    nx_coop_message(HOST, READY, list[0].v, 2);
+    nx_coop_message(HOST, READY, list[0].v, 3);
     nx_coop_message(HOST, BEASTS, list[1].v, 1);
     run(4);
     assert(!last(HEARD));
@@ -670,7 +683,7 @@ static void meets_first(void)
             nx_coop_message(HOST, MEET, route[i].l.v, 1);
     nx_coop_message(HOST, BEASTS, list[2].v, 1);
     run(4);
-    assert(count_of(HEARD) == 1 && !last(HEARD)->v[0].num && last(HEARD)->v[1].num == (uint8_t)list[2].blob[1] + 256 * (uint8_t)list[2].blob[2]);
+    assert(count_of(HEARD) == 1 && !last(HEARD)->v[0].num && last(HEARD)->v[2].num == (uint8_t)list[2].blob[8] + 256 * (uint8_t)list[2].blob[9]);
 }
 
 static void noise(int who)
@@ -746,19 +759,19 @@ static void hears(int msg, const uint8_t *data, size_t len)
 
 static void flood_of_beasts(void)
 {
-    static coop_act a = {.what = ACT_SHOT, .name = "xBruteBull", .rotation = {0, 0, 0, 1}, .speed = {0.02f}, .life = 900000};
+    static coop_act a = {.turnover = 1, .what = ACT_SHOT, .name = "xBruteBull", .rotation = {0, 0, 0, 1}, .speed = {0.02f}, .life = 900000};
     uint8_t room[NX_NET_BLOB_MAX];
     coop_head head = {0};
-    coop_meeting m = {.kind = "xBrute", .pos = {500, 0, 0}, .start = {500, 0, 0}, .hp_max = 60, .scale = 1};
+    coop_meeting m = {.turnover = 1, .reference = COOP_BIRTH, .kind = "xBrute", .pos = {500, 0, 0}, .hp_max = 60, .scale = 1};
     begin(JOINER);
     memset(&did, 0, sizeof did);
     flies = 1;
     for (int step = 0; step < 900; ++step) {
-        head = (coop_head){.round = (uint8_t)coop.round, .number = (uint16_t)step, .stamp = coop_stamp((double)now)};
+        head = (coop_head){.round = coop.round, .load = coop.loads, .number = (uint16_t)step, .stamp = coop_stamp((double)now)};
         size_t len = nxc_put_head(room, sizeof room, &head);
         if (step == 4)
             hears(MEET, room, nxc_put_meet(room, sizeof room, len, &m));
-        coop_beat_state b = {.has = 1 << BEAT_VITAL, .pos = {500, 0, 0}, .rotation = {0, 0, 0, 1}, .hp = 60, .flags = FLAG_SHOWN};
+        coop_beat_state b = {.turnover = 1, .has = 1 << BEAT_VITAL, .pos = {500, 0, 0}, .rotation = {0, 0, 0, 1}, .hp = 60, .flags = FLAG_SHOWN};
         hears(BEASTS, room, nxc_put_beat(room, sizeof room, len, &b));
         len = nxc_put_head(room, sizeof room, &head);
         for (int i = 0; i < 6; ++i, ++a.number) {
@@ -786,12 +799,12 @@ static void the_dead_make_room(void)
     begin(JOINER);
     memset(&did, 0, sizeof did);
     for (int step = 0; step < 900; ++step) {
-        head = (coop_head){.round = (uint8_t)coop.round, .number = (uint16_t)step, .stamp = coop_stamp((double)now)};
+        head = (coop_head){.round = coop.round, .load = coop.loads, .number = (uint16_t)step, .stamp = coop_stamp((double)now)};
         size_t m = nxc_put_head(met, sizeof met, &head), t = nxc_put_head(told, sizeof told, &head), o = nxc_put_head(over, sizeof over, &head);
         for (int i = 0; i < 4; ++i) {
             int n = step * 4 + i;
-            uint8_t turnover = n / NUMBERS & 1;
-            coop_meeting who = {.id = (uint16_t)(n % NUMBERS), .turnover = turnover, .ent = 60000u + (unsigned)n, .kind = "xBrute", .pos = {500, 0, 0}, .start = {500, 0, 0}, .hp_max = 60, .scale = 1};
+            uint16_t turnover = (uint16_t)(1 + n / NUMBERS);
+            coop_meeting who = {.id = (uint16_t)(n % NUMBERS), .turnover = turnover, .reference = 60000u + (unsigned)n, .kind = "xBrute", .pos = {500, 0, 0}, .hp_max = 60, .scale = 1};
             coop_beat_state b = {.id = who.id, .turnover = turnover, .has = 1 << BEAT_VITAL, .pos = {500, 0, 0}, .rotation = {0, 0, 0, 1}, .hp = 60, .flags = FLAG_SHOWN};
             coop_end e = {who.id, turnover, NX_BEAST_FALL, 0, (uint16_t)(head.stamp + 60)};
             m = nxc_put_meet(met, sizeof met, m, &who);
@@ -808,7 +821,9 @@ static void the_dead_make_room(void)
     head.round = (uint8_t)(head.round + 1);
     hears(MEET, met, nxc_put_head(met, sizeof met, &head));
     run(1);
-    assert(coop.round == head.round && !count("xBrute"));
+    assert(coop.round != head.round && count("xBrute"));
+    coop_enter_round(head.round);
+    assert(!count("xBrute"));
     for (int i = 0; i < 511; ++i)
         put("xWalkItem", 500, 1);
     run(31);

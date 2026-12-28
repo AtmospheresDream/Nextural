@@ -93,7 +93,7 @@ static const struct {
                       {"ent.id", NX_K_FIELD, NX_T_I32, 0, NULL},
                       {"ent.dead", NX_K_FIELD, NX_T_U8, 0, NULL},
                       {"ent.type", NX_K_FIELD, NX_T_PTR, 0, NULL},
-                      {"ent.type_name", NX_K_CALL, NX_CONV_THISCALL, 4, NULL},
+                      {"ent.type_name", NX_K_CALL, NX_CONV_THISCALL, 8, NULL},
                       {"type.names", NX_K_DATA, NX_T_PTR, 0, NULL},
                       {"ent.pos", NX_K_FIELD, NX_T_VEC3F, 0, NULL},
                       {"ent.ori", NX_K_FIELD, NX_T_F32, 0, NULL},
@@ -180,6 +180,7 @@ typedef struct live_ent {
     int32_t think;
     int held, slept;
     uint8_t life, player;
+    uint16_t prop_shot, placement;
     struct live_ent *next;
 } live_ent;
 
@@ -307,10 +308,24 @@ static live_ent **record(uint32_t id)
     return p;
 }
 
+#if defined(NX_HAVE_NET) && defined(_WIN32) && !defined(NX_TEST_BUILD)
+#include "mod_coop_rows.h"
+static void unbind_row(live_ent *e)
+{
+    if (e && e->placement < placements.count) {
+        placements.at[e->placement].removed = 1;
+        e->placement = COOP_NONE;
+    }
+}
+#else
+static void unbind_row(live_ent *e) { (void)e; }
+#endif
+
 static void forget(live_ent **slot)
 {
     live_ent *old = *slot;
     if (old) {
+        unbind_row(old);
         *slot = old->next;
         free(old);
     }
@@ -351,6 +366,7 @@ static live_ent *remember(uint32_t id, uint32_t ptr, size_t hint)
         forget(slot);
         return NULL;
     }
+    unbind_row(*slot);
     if (!*slot && !(*slot = calloc(1, sizeof **slot)))
         return NULL;
     (*slot)->kind[0] = 0;
@@ -362,6 +378,8 @@ static live_ent *remember(uint32_t id, uint32_t ptr, size_t hint)
     (*slot)->think = 0;
     (*slot)->held = (*slot)->slept = 0;
     (*slot)->life = (*slot)->player = 0;
+    (*slot)->prop_shot = 0;
+    (*slot)->placement = UINT16_MAX;
     if (!read_field(ptr, POS, (*slot)->start, 12))
         memset((*slot)->start, 0, sizeof (*slot)->start);
     return *slot;
@@ -1514,6 +1532,9 @@ void nx_engine_map_reset(void)
         return;
     in_map = map_steps = 0;
     reset_hits();
+#ifdef NX_MAP_PLACEMENTS
+    reset_rows();
+#endif
     nheard = 0;
     for (size_t i = 0; i < BUCKETS; ++i) {
         while (entities[i])

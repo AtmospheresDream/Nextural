@@ -896,3 +896,15 @@ fn sys(sub: i32, b: &[u8]) -> Option<Sys> {
     }
     r.done().then_some(out)
 }
+
+pub(crate) fn map_direction(from: u8, to: u8, channel: u8, op: u8) -> bool {
+    matches!(
+        (from, to, channel, op),
+        (2..=8, 1, 12, 3 | 8)
+            | (2..=8, 1, 14, 5 | 7 | 11)
+            | (2..=8, 1, 15, 10)
+            | (1, 2..=8, 13, 1..=4 | 8 | 9)
+            | (1, 2..=8, 14, 6 | 7 | 11)
+            | (1, 2..=8, 15, 10)
+    )
+}

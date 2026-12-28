@@ -7,6 +7,8 @@ uint64_t coop_clock_us(void);
 void coop_record_start(void);
 void coop_record_flush(void);
 void coop_record_movers(void);
+void coop_record_share(void);
+void coop_record_rows(int ready, int late);
 void coop_record_mark(int number);
 double coop_record_silence(void);
 void coop_record_kill(void);

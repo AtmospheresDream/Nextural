@@ -1,0 +1,44 @@
+#!/bin/bash
+set -eu
+check() {
+	awk -v late=8 -v reload=12 -v reset=30 -f tests/coop/share.awk \
+		<(printf '%s\n' "$1") <(printf '%s\n' "$2") >/dev/null
+}
+pane() {
+	printf 'S %d %d %d 1 1 1 - | xSwitch -1900 128 -800 5000 %d 0 0 0\n' "$1" "$2" "$3" "$((99 * $3))"
+}
+host=$(pane 100 1 1; pane 300 1 0; pane 8000 2 1)
+guest=$(pane 2000 1 1; pane 2300 1 0; pane 4000 2 1; pane 4800 2 0; pane 8300 3 1)
+send='T 600 1 2 1 7 1 1 21'
+check "$host" "$guest"
+if check "$(pane 100 1 1; pane 8000 2 1)" "$guest"; then exit 1; fi
+if check "$host" "$(pane 2000 1 0; pane 4000 2 1; pane 8300 3 1)"; then exit 1; fi
+if check "$host" "$guest"$'\n'"$(pane 9000 3 0)"; then exit 1; fi
+if check "$host | xGlass -1900 128 -756 71 0 0 0 0" "$guest"; then exit 1; fi
+if check "$host"$'\n'"P 3" "$guest"; then exit 1; fi
+if check "$host" "$guest"$'\nP 5'; then exit 1; fi
+if check "$host" "$guest"$'\nP 6'; then exit 1; fi
+if check "$host"$'\n'"$send"$'\n'"$send" "$guest"; then exit 1; fi
+field() {
+	echo "$(pane "$1" "$2" "$3") | xEnergyDoor -610 128 -706 5000 20 $4 0 0"
+}
+before=$(pane 100 1 1; pane 300 1 0; field 2300 1 0 1; field 4800 1 0 1; field 8300 2 1 0)
+after() {
+	pane 2000 1 1; field 2300 1 0 "$1"; pane 4000 2 1; field 4800 2 0 1; field 8300 3 1 0
+}
+check "$before" "$(after 1)"
+if check "$before" "$(after 0)"; then exit 1; fi
+range() {
+	local fields="| xEnergyDoor -8 0 0 0 22 1 0 0 | xDoorShoot 524 0 0 0 23 0 1 60 | xDoorShoot 884 0 0 0 0 0 1 60"
+	pane 100 1 1
+	echo "$send"
+	echo 'T 650 1 4 1 8 1 1 23'
+	for t in 700 2000 3000 4000; do
+		off=1
+		if (( t >= 3000 )); then off=$1; fi
+		echo "S $t 1 0 0 0 0 ammo_shell | xSwitch -1900 128 -800 5000 0 0 0 0 | xEnergyDoor -610 0 0 0 20 $off 0 0 $fields"
+	done
+}
+awk -v line=near -f tests/coop/share.awk <(range 1) <(range 1) >/dev/null
+if awk -v line=near -f tests/coop/share.awk <(range 1) <(range 0) >/dev/null; then exit 1; fi
+echo 'co-op range checks passed'

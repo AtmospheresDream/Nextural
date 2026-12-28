@@ -1,0 +1,18 @@
+format = 1
+id = coop_share
+title = Share
+version = 1.0.0
+description = Shoot the pane and try the exit. The other player watches the doors.
+script = scripts/main.luau
+scope = campaign
+
+[campaign share]
+title = Share
+episode = share1
+
+[episode share1]
+title = Share
+maps = field ending
+
+[map field]
+title = Field

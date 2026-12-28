@@ -80,14 +80,16 @@ void nx_coop_round(void)
     nx_coop_reset_down();
     for (int i = 1; i <= NX_NET_PEERS_MAX; ++i)
         people[i].body.gen = people[i].ready = 0;
+    coop_rows_reset();
     coop_beasts_reset();
+    coop_break_reset();
     coop_doors_reset();
     coop_lifts_reset();
-    coop_shots_reset();
     coop_exit_reset();
     coop_news_round();
     ++coop.loads;
-    coop.round = (coop.round + 1) & 255;
+    ++coop.round;
+    coop_shots_reset();
     coop.ready_at = 0;
     coop.moves = arrived = started = stay = 0;
     retry_at = 0;
@@ -105,6 +107,8 @@ void nx_coop_left(int peer)
     coop_doors_left(peer);
     coop_lifts_left(peer);
     coop_shots_left(peer);
+    coop_rows_left(peer);
+    coop_break_left(peer);
     coop_beasts_left(peer);
     coop_exit_left(peer);
 }
@@ -112,15 +116,17 @@ void nx_coop_left(int peer)
 static void introduce(int id)
 {
     person *p = &people[id];
-    if (coop_introduce_beasts(id))
+    if (!coop_prove(id) || coop_introduce_beasts(id))
         return;
     if (!p->ready) {
-        nx_net_value r[2] = {{.num = p->load}, {.num = coop.round}};
-        p->ready = nx_net_send(coop.net, coop.wire, id, READY, r, 2);
+        if (coop_exact(id) && coop_break_intro(id))
+            return;
+        nx_net_value r[3] = {{.num = p->load}, {.num = coop.round}};
+        p->ready = nx_net_send(coop.net, coop.wire, id, READY, r, 3);
     }
     if (p->ready == 1)
         p->ready += coop_exit_introduce(id);
-    else if (p->ready)
+    else if (p->ready && coop_exact(id))
         coop_uses_introduce(id);
 }
 
@@ -226,14 +232,24 @@ void nx_coop_moves(int away) { coop.moves = away; }
 void nx_coop_message(int from, int msg, const nx_net_value *v, int n)
 {
     int host = nx_net_is_host(coop.net);
-    (void)n;
+    if (!v || n < 1)
+        return;
     if (!coop.net || from < 1 || from > NX_NET_PEERS_MAX || (coop.moves && msg != PEOPLE))
+        return;
+    if (msg >= IMPACT && msg <= GEAR) {
+        if (n == 1 && v && v[0].str && v[0].len <= NX_NET_BLOB_MAX)
+            coop_hear_map(from, msg, (const uint8_t *)v[0].str, v[0].len);
+        return;
+    }
+    if ((!host && from != NX_NET_HOST_ID) || (host && from == NX_NET_HOST_ID) ||
+        ((msg == MEET || msg == HIT || msg == ACTS_NOW || msg == TOUCH || msg == GONE || msg == BEASTS ||
+          msg == HEARD) && people[from].proof < 2) || (msg == USE && !coop_exact(from)))
         return;
     if (msg == PEOPLE) {
         coop_hear_people(from, (const uint8_t *)v[0].str, v[0].len);
     } else if (msg == HIT && host)
         coop_strike(from, (const uint8_t *)v[0].str, v[0].len);
-    else if (msg == HEARD && host)
+    else if (msg == HEARD && host && n == 4)
         coop_heard(from, v);
     else if (msg == MEET && !host)
         coop_meet((const uint8_t *)v[0].str, v[0].len);
@@ -243,16 +259,18 @@ void nx_coop_message(int from, int msg, const nx_net_value *v, int n)
         coop_hear_acts((const uint8_t *)v[0].str, v[0].len);
     else if (msg == TOUCH && !host)
         coop_hear_touches((const uint8_t *)v[0].str, v[0].len);
-    else if (msg == READY && !host && (unsigned)v[0].num == (coop.loads & 31)) {
-        coop_enter_round((unsigned)v[1].num);
+    else if (msg == READY && !host && n == 3 && !v[2].num && !coop_break_reload() && (unsigned)v[0].num == coop.loads &&
+             (unsigned)v[1].num == coop.round && people[from].proof >= 2) {
+        coop_rows_frame();
         if (!coop.ready_at)
             coop_exit_ready();
+        coop_break_ready(coop.round);
         coop.ready_at = coop.ticks ? coop.ticks : 1;
     } else if (msg == ENDED)
         coop_hear_end(from, v);
-    else if (msg == USE && (host || from == NX_NET_HOST_ID))
+    else if (msg == USE && n == 1 && (host || from == NX_NET_HOST_ID))
         coop_hear_use(from, v);
-    else if (msg == RIDE && (host || from == NX_NET_HOST_ID))
+    else if (msg == RIDE && n == 4 && (host || from == NX_NET_HOST_ID))
         coop_hear_ride(from, v);
     else if (msg == GONE && !host)
         coop_hear_ends((const uint8_t *)v[0].str, v[0].len);
@@ -296,6 +314,8 @@ void nx_coop_frame(nx_net *session, int tick, int same_map)
     if (same_map)
         coop_exit_frame(tick);
     coop_share_people(same_map);
+    if (same_map)
+        coop_rows_frame();
     if (host && !tick && same_map)
         for (int id = 2; id <= NX_NET_PEERS_MAX; ++id)
             if (people[id].ready < 2 && coop_here(id))
@@ -305,6 +325,7 @@ void nx_coop_frame(nx_net *session, int tick, int same_map)
     ++coop.ticks;
     coop_show_people(same_map);
     coop_show_shots();
+    coop_break_frame();
     coop_doors_frame();
     coop_lifts_frame();
     size_t n = nx_engine_actors(known, coop.ticks % SLICES, SLICES, seen, NX_COUNT(seen));

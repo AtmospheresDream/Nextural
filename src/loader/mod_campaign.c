@@ -1,4 +1,5 @@
 #include "nx_menu.h"
+#include "mod_coop_rows.h"
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
@@ -272,6 +273,7 @@ static void end_level(const char *reason)
 {
     if (!nx.ctx->in_level)
         return;
+    nx_coop_rules(0);
     carried = !strcmp(reason, "exit") || !strcmp(reason, "death");
     nx_engine_tell(1);
     nx.ctx->in_level = 0;
@@ -292,6 +294,7 @@ static void begin(nx_regs *r)
     follows = nx_session_followed() || nx_session_state() == NX_NET_JOINED;
     end_level("load");
     nx_engine_map_reset();
+    nx_rows_begin();
     nx_images_release();
     nx_room_reset();
     void *map = (void *)(uintptr_t)nx_addr_of("map.name");
@@ -383,6 +386,7 @@ static void loaded_map(void)
         set_title(SIZE_MAX);
         nx_engine_frame(nx.ctx, 1);
         nx.ctx->in_level = 1;
+        nx_rows_loaded(restoring);
         nx_session_map(!carried && restoring < 0);
         carried = 0;
         int from_save = restoring >= 0;
@@ -588,6 +592,7 @@ static void write_save(game_string str)
     nx_coop_people_out();
     ((void (*)(game_string))orig_written)(str);
     nx_engine_beasts_rest(0);
+    nx_coop_rules(1);
 }
 
 static void written(game_string str)

@@ -1,0 +1,18 @@
+format = 1
+id = coop_rows
+title = Rows
+version = 1.0.0
+description = Two guards with separate counters and two buttons in the same place.
+script = scripts/main.luau
+scope = campaign
+
+[campaign rows]
+title = Rows
+episode = rows1
+
+[episode rows1]
+title = Rows
+maps = field ending
+
+[map field]
+title = Field

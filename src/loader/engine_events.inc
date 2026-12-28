@@ -1,3 +1,10 @@
+#if defined(NX_HAVE_NET) && defined(_WIN32) && !defined(NX_TEST_BUILD)
+#define NX_MAP_PLACEMENTS
+#include "engine_breakables.inc"
+#include "engine_remote.inc"
+#include "engine_rows.inc"
+#endif
+
 typedef void (*spawn_fn)(uint32_t);
 typedef void (ENGINE_THISCALL *zone_fn)(uint32_t, uint32_t);
 
@@ -561,21 +568,50 @@ void nx_gamedata_spawned(uint32_t ptr, uint32_t caller, uint32_t placement)
     int track = want_damage || want_death;
     if (track)
         arm(&(live_ent){.ptr = ptr});
-    int fresh = (publish || (beast_override && tracking_ready())) && entry[SPAWNED] &&
+    int bind = beast_override != NULL;
+#ifdef NX_MAP_PLACEMENTS
+    bind |= dispatch != NULL;
+#endif
+    int fresh = (publish || (bind && tracking_ready())) && entry[SPAWNED] &&
                 read_field(ptr, ID, &old_id, 4) && old_id == UINT32_MAX;
     if (!fresh && !track) {
         ((spawn_fn)orig_spawn)(ptr);
         return;
     }
     request = observing && observing->ptr == ptr && observing->kind ? observing : NULL;
+#ifdef NX_MAP_PLACEMENTS
+    coop_row *direct = fresh && dispatch && observing == dispatch->parent ? dispatch->place : NULL;
+    if (direct) {
+        if (direct->roots == UINT16_MAX)
+            placements.failed = 1;
+        else
+            ++direct->roots;
+        text_of(dispatch->address, PLACEMENT_TYPE, source);
+        live_ent probe = {.ptr = ptr};
+        const char *name = runtime_class(&probe, entity_class(&probe));
+        if (name)
+            strcpy(direct->name, name);
+    } else
+#endif
     if (fresh && beast_override)
         placement_name(caller, placement, source);
     call.ptr = ptr;
     call.adding = 1;
     call.prev = observing;
     observing = &call;
+#ifdef NX_MAP_PLACEMENTS
+    coop_prop_launch();
+#endif
     int no = fresh && publish && (refused(ptr) | beast_adding(ptr));
+#ifdef NX_MAP_PLACEMENTS
+    uint16_t shot = coop_prop_launch();
+    uint16_t former = shot ? coop_prop_source(shot) : 0;
+#endif
     ((spawn_fn)orig_spawn)(ptr);
+#ifdef NX_MAP_PLACEMENTS
+    if (shot)
+        coop_prop_source(former);
+#endif
     observing = call.prev;
     uint8_t *dead = no && call.ptr ? field(ptr, DEAD, 1, 1) : NULL;
     if (dead)
@@ -587,6 +623,16 @@ void nx_gamedata_spawned(uint32_t ptr, uint32_t caller, uint32_t placement)
     }
     if (no || !call.ptr || !(e = from_ptr(ptr)))
         return;
+#ifdef NX_MAP_PLACEMENTS
+    if (shot)
+        prop_track_shot(e, shot);
+    if (remote_copy(e->ptr))
+        coop_charge_bound(e->ptr, e->handle);
+    if (direct) {
+        direct->ent = e->handle;
+        memcpy(direct->start, e->start, sizeof e->start);
+    }
+#endif
     if (request) {
         remember_kind(e, request->kind);
         request->handle = e->handle;
@@ -800,6 +846,10 @@ static void ENGINE_THISCALL secret(uint32_t ptr, uint32_t id)
 }
 
 const nx_hook_bind nx_engine_binds[] = {
+#ifdef NX_MAP_PLACEMENTS
+    {"map.place", NX_CONV_CDECL, NULL, (nx_fn)prop_place, &original_place},
+    {"map.drop", NX_CONV_CDECL, NULL, (nx_fn)prop_loot, &original_drop},
+#endif
     {"ent.spawned", NX_CONV_CDECL, NULL, (nx_fn)spawned, &orig_spawn},
     {"ent.freed", NX_CONV_NOTIFY, NULL, (nx_fn)freed, &orig_free},
     {"item.pickup", NX_CONV_CUSTOM, "eax=item", (nx_fn)pickup, &orig_pickup},

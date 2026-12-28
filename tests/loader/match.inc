@@ -536,6 +536,8 @@ static void refusals_told(nx_ctx *ctx)
     assert(strstr(last_log, "the other one is 1.1.0-beta.9.") && nx_session_behind() == 1);
     mine->cb.refused(NULL, "Kim", "version", older);
     assert(strstr(last_log, "the other one is 1.1.0-beta.3.") && !nx_session_behind());
+    mine->cb.refused(NULL, "Kim", "version", mine->version);
+    assert(strstr(last_log, "Different network versions. Install the same build on both computers.") && !nx_session_behind());
     for (size_t i = 1; i < NXN_REJ_COUNT; ++i) {
         static const char *const all[] = {"", "full", "build", "mods", "schema", "version", "banned", "busy", "signed", "order"};
         mine->cb.refused(NULL, "WWWWWWWWWWWWWWWWWWWWWWWW", all[i], beta);
@@ -545,11 +547,17 @@ static void refusals_told(nx_ctx *ctx)
     unsigned before = logs;
     for (int i = 0; i < 100; ++i)
         mine->cb.refused(NULL, "Kim", i % 2 ? "banned" : "version", beta);
-    assert(logs == before + 51 - 3 - 2 && !strcmp(last_log, last));
+    assert(logs == before + 51 - 4 - 2 && !strcmp(last_log, last));
     before = logs;
     for (int i = 0; i < 100; ++i)
         mine->cb.refused(NULL, "Kim", "full", beta);
     assert(logs == before + 51 - 1 - 7 && !strcmp(last_log, last));
+    mine->host_code = NXN_REJ_VERSION;
+    mine->nhost_detail = sizeof mine->version;
+    memcpy(mine->host_detail, mine->version, mine->nhost_detail);
+    mine->cb.session_end(NULL, "version");
+    assert(!strcmp(nx_session_note(), "Refused: your copies of Nextural " NX_VERSION " use different network versions. "
+                                      "Install the same build on both computers.") && !nx_session_behind());
     nx_session_leave();
     nx_net_destroy(peer);
 }

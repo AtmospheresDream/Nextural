@@ -158,7 +158,7 @@ The game is then as before. These folders stay: `mods`, with your mods, `modsave
 
 - Nextural was tested mostly in Wine and in Foehn. It was tried on one real Windows computer so far, and not yet on a real Vista or Windows 7.
 - Playing together was mostly tested with two players and both games on one computer. Two people have played over the internet three times: a whole campaign with 1.0.1, about an hour with 1.1.0-beta.1, and one morning with 1.1.0-beta.3. This version has not been played over the internet yet. [What was repaired since](https://github.com/AtmospheresDream/Nextural/blob/main/docs/releases/1.1.0-beta.5.md) stands in the notes of the release.
-- Together, these things are not shared: crates and glass that break, switches that react to shots, and trains and lifts that run by themselves. Two things of another player cannot be seen: the shield of his pistol and a trip mine that he put on a wall.
+- In co-op, trains and lifts that run by themselves still run separately. You cannot see another player's pistol shield or wall mine. Some objects still break separately, including jumping barrels and the large generators. See [what the loader shares](docs/sdk/multiplayer.md#what-the-loader-already-shares).
 - A level can have at most 512 monsters when you play together.
 - At a screen shape of 4:3 the **MODS** button covers a part of the ammunition number in the pause menu.
 - Mods cannot replace the weapons in your hands, most monster models, or sprites.

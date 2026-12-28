@@ -36,6 +36,8 @@ The loader builds for i686-w64-mingw32 with C99 and an x86 call thunk. The DLL s
 | `mod_coop_shots.c` | Co-op: the shots of the other players' guns |
 | `mod_body.c`, `mod_body.h` | The body of a player that is not the own one: reads the own player's pose, and draws another one with his gun |
 | `mod_coop_doors.c` | Co-op: switches, keys and doors |
+| `mod_coop_breakables.c`, `mod_coop_breakables.h` | Breaks, shot switches, drops and the copy of the map sent to a new player |
+| `engine_breakables.inc` | Matches a placement to an object, watches the game's damage and drop calls and applies a break or a saved state |
 | `mod_coop_lifts.c` | Co-op: lifts |
 | `mod_coop_exit.c` | Co-op: the end of a level, who waits for whom, and the way to the next map |
 | `mod_coop_text.c`, `mod_coop_name.h` | Co-op: names and texts on the screen. They keep clear of the game's own displays, see below |
@@ -185,6 +187,18 @@ The list of players, names and pointers also keep off the text of mods. While th
 
 **Fields that shut.** `leave_fields_open` in `mod_coop_doors.c` runs before the box of another player goes off in this game. `nx_engine_wire` reads the tag an object hears (`ent.tag`), the one it sends (`ent.sends`) and whether a field is off (`field.off`), and writes only the tag. A field that would shut gets the tag 2147483647, which nobody sends. `own_timers` turns the bits of the tag of every timer named `own` (`ent.name`) around when a partner's use would set it off, and back again after 60 steps, or at once when the own player uses the same object. That has to last a while, because a switch sends its tag only about 18 steps after it was pressed.
 
+**Breaking things.** On build 17658549, `map.place` scopes each call to `ent.add` to a row in `map.zone`. Keep only a single root of a known class. Check the table and local generation again on use. A new map clears these handles. A save with no matching placement gets no guessed handles.
+
+For ordinary scenery the kill slot marks the object before its effects run. A generator or shot mover stays in the map, so check its state before and after hurt instead. The local game runs those calls immediately. During a replay `coop_relay_prop` keeps the same tag out of `use` and protects timers named `own`. A barrel identifies its monster hits by row. The guest keeps the hits through a host pause and sends them only if the host accepted the break.
+
+The spawn observer records the local shot number on the entity handle. On a known projectile it checks the update slot at +0x0c and copies the table for that class. Only local shots use the copy. While the original method runs, any break carries that shot's number. For other impacts the loader checks recent paths and travel times. The loader reads the pickup's kind and position after the caller of `map.drop` finishes. The host shares both because the crate may have moved and the roll depends on the player's inventory.
+
+Each switch has separate counts for turns sent to the host, turns the host accepted and turns that sent a tag here. A missing shot or a full queue can delay a turn. The host holds later requests for that switch until the gap closes. On a shot door, starting from rest below the last frame counts even if the direction stays the same.
+
+Corrections follow tags through shared timers and counters, including when the host ignored the tag. To lock an exit again the guest restores the tag it read at map start, enables reception and clears the unlock timer and permission to use it. A spent counter has already left the map. If the host still has it, rejoin to get a fresh copy.
+
+`coop_break_intro` takes one copy per joining player. `coop_break_frame` installs it after `ready`, between steps. A historical break clears collision and marks the object for normal removal. The loader restores linked exits, fields, timers and shot movers separately. See [the map messages](../../docs/spec/net.md#the-map-messages) and [the two-game test](../../tests/coop/README.md#breaking-things).
+
 **Lifts.** `mod_coop_lifts.c` keeps up to 32 lifts of a map. `lead` runs in the host's game, `follow` in the others, and `hold` keeps a lift at one height although the game goes on moving it. Seen in the running game:
 
 - A lift that is written from rest to moving starts at once when its frame is at least 1. With frame 0 it waits for the next think pass, up to 30 steps. Its own start under the player of this game waits in the same way (`lift.still` and `lift.up` set, frame 0), and what is written then is overwritten in the next step, so `follow` leaves that state alone.
@@ -214,7 +228,7 @@ Taint is set during `steamStart` before the original is forwarded, and only when
 File rules: ASCII only, at most 4 MiB, lines at most 1024 bytes, at most 4096 entries and 4096 hit sites, `#` starts a comment line, a UTF-8 BOM and CRLF line ends are accepted. `format = 1`, `build = <n>` and `exe_sha256 = <64 hex>` must each appear once. Ids are `[a-z][a-z0-9_.]*`, contain a dot and are at most 63 bytes.
 
 ```
-hook  = <id> detour|call <addr> <conv> <arg bytes> <steal> <check len> <sha256>
+hook  = <id> detour|call <addr> <conv> <arg bytes> <steal> <check len> <sha256> [call <second id>]
 field = <id> <offset> <type>
 data  = <id> <addr> <type> r|rw <check addr> <check len> <sha256>
 site  = KIND[:REGISTER] ADDRESS...
@@ -224,6 +238,7 @@ num   = <id> here|cell|live <type> <operand addr> <factor> <addend> <check addr>
 
 Choices made where the spec left room:
 
+- An optional [second id](../../docs/spec/hook-points.md#address-table-format) names a call at the same address.
 - `conv` is `cdecl`, `stdcall`, `thiscall`, `fastcall` or `custom:<text>` (1 to 64 bytes of letters, digits and `_.,=+:-`).
 - `arg bytes` is the total size of the parameters including those passed in registers (the MSVC `@N` meaning), at most 256. So a thiscall with one stack argument has 8, a fastcall with two register arguments and one stack argument has 12.
 - `steal` is 5 to 32 for a detour and must be covered by the checked bytes (`check addr` is the hook address for hooks). For a call entry it is `-` or `0`.

@@ -1,3 +1,4 @@
+#include "../../src/loader/mod_coop_beasts.h"
 #include "../../src/loader/mod_coop_state.h"
 #include "../../src/loader/mod_body.h"
 #include "record.h"
@@ -6,8 +7,6 @@
 
 enum { KNOWN = 1024, SEEN = 512 + NX_NET_PEERS_MAX - 1 };
 #define FILE_NAME L"\\mods\\coop_record.bin"
-
-__declspec(dllimport) void WINAPI GetSystemTimePreciseAsFileTime(LPFILETIME);
 
 static struct {
     nx_game_ent ent;
@@ -22,7 +21,14 @@ static int on, mark;
 uint64_t coop_clock_us(void)
 {
     FILETIME t;
-    GetSystemTimePreciseAsFileTime(&t);
+    static void (WINAPI *clock_fn)(LPFILETIME);
+    if (!clock_fn) {
+        FARPROC fn = GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetSystemTimePreciseAsFileTime");
+        memcpy(&clock_fn, &fn, sizeof fn);
+        if (!clock_fn)
+            clock_fn = GetSystemTimeAsFileTime;
+    }
+    clock_fn(&t);
     return (((uint64_t)t.dwHighDateTime << 32 | t.dwLowDateTime) - 116444736000000000ull) / 10;
 }
 
@@ -280,4 +286,161 @@ void coop_record(void)
     used = (size_t)((unsigned char *)(p + f.players) - buffer);
     if (used > sizeof buffer / 4 || !(last % 60))
         coop_record_flush();
+}
+
+static int share_kind(const char *kind)
+{
+    const char *const kinds[] = {"xGlass", "xCrate", "xWallGen", "xWalkItem", "xEnergyDoor",
+                                  "xSwitch", "xSwitchShoot", "xSwitchShootOnce", "xDoorShoot", "xTurret"};
+    return coop_listed(kind, kinds, NX_COUNT(kinds));
+}
+
+static int any_kind(const char *kind) { return kind[0] == 'x'; }
+
+static int is_barrel(nx_game_ent ent)
+{
+    coop_change c = {.kind = PROP_BARREL};
+    return coop_props.read(ent, &c);
+}
+
+static void record_launch(const coop_fired *f)
+{
+    char line[192];
+    int len = snprintf(line, sizeof line, "L %.0f %u %u %d %.1f %.1f %.1f %.3f %.3f\n",
+                       (double)coop_clock_us() / 1000, coop.loads, f->seq, f->kind,
+                       (double)f->pos[0], (double)f->pos[1], (double)f->pos[2],
+                       (double)f->way[0][0], (double)f->way[0][1]);
+    if (len > 0 && (size_t)len < sizeof line)
+        nx_file_write("mods/coop_share.txt", line, (size_t)len, 1);
+}
+
+static void record_impact(const coop_change *c, float damage, int action)
+{
+    char line[128];
+    int len = snprintf(line, sizeof line, "H %.0f %u %u %u %u %.1f %d\n", (double)coop_clock_us() / 1000,
+                       coop.loads, c->shot, c->row, c->kind, (double)damage, action);
+    if (len > 0 && (size_t)len < sizeof line)
+        nx_file_write("mods/coop_share.txt", line, (size_t)len, 1);
+}
+
+static void record_signal(const coop_change *c, int tag)
+{
+    char line[160];
+    int len = snprintf(line, sizeof line, "T %.0f %u %u %u %u %u %u %d\n", (double)coop_clock_us() / 1000,
+                       coop.loads, c->row, c->turn, c->shot, c->who, c->ticket, tag);
+    if (len > 0 && (size_t)len < sizeof line)
+        nx_file_write("mods/coop_share.txt", line, (size_t)len, 1);
+}
+
+void coop_record_share(void)
+{
+    coop_switch_log = record_signal;
+    coop_launch_log = record_launch;
+    coop_impact_log = record_impact;
+    static nx_actor actors[512];
+    char prize[65] = "-", state[2048], line[2304];
+    int glass = 0, crate = 0, barrel = 0, generator = 0;
+    size_t pos = 0;
+    size_t n = nx_engine_actors(any_kind, 0, 1, actors, NX_COUNT(actors));
+    for (size_t i = 0; i < n; ++i) {
+        const nx_actor *a = &actors[i];
+        const char *k = a->kind;
+        nx_wire w = {0};
+        nx_lift l = {0};
+        const int blast = is_barrel(a->ent);
+        if (!blast && !share_kind(k))
+            continue;
+        if (!strcmp(k, "xGlass"))
+            ++glass;
+        else if (!strcmp(k, "xCrate") && a->start[0] < 0)
+            ++crate;
+        else if (blast)
+            ++barrel;
+        else if (!strcmp(k, "xWallGen"))
+            generator = a->hp > 0;
+        else if (!strcmp(k, "xWalkItem") && fabsf(a->start[0] + 1320) < 160)
+            nx_engine_param(a->ent, prize);
+        if (!strncmp(k, "xSwitch", 7) || !strcmp(k, "xDoorShoot") || !strcmp(k, "xEnergyDoor")) {
+            nx_engine_wire(a->ent, &w, 0);
+            nx_engine_lift(a->ent, &l, 0);
+        }
+        int len = snprintf(state + pos, sizeof state - pos, " | %s %.0f %.0f %.0f %.0f %d %d %d %.1f", k,
+                           (double)a->pos[0], (double)a->pos[1], (double)a->pos[2], (double)a->hp,
+                           w.tag, w.off, l.up, (double)l.frame);
+        if (len < 0 || (size_t)len >= sizeof state - pos)
+            break;
+        pos += (size_t)len;
+    }
+    state[pos] = 0;
+    size_t len = (size_t)snprintf(line, sizeof line, "S %.0f %u %d %d %d %d %s%s\n",
+                                  (double)coop_clock_us() / 1000, coop.loads, glass, crate, barrel, generator, prize, state);
+    if (len < sizeof line)
+        nx_file_write("mods/coop_share.txt", line, len, 1);
+}
+
+static unsigned pressed_load;
+
+static void record_row(const char *event, unsigned row, unsigned gen, unsigned seq, int result)
+{
+    char line[128];
+    if (!strcmp(event, "use") && result == 11)
+        pressed_load = coop.loads;
+    int len = snprintf(line, sizeof line, "%u %s %u %u %u %d\n", coop.ticks, event, row, gen, seq, result);
+    if (len > 0 && len < (int)sizeof line)
+        nx_file_write("mods/coop_rows.txt", line, (size_t)len, 1);
+}
+
+void coop_record_rows(int ready, int late)
+{
+    static unsigned load, shot, direct;
+    static int counts[2];
+    static uint8_t alive[COOP_ROWS];
+    int host = nx_net_is_host(coop.net);
+    coop_row_log = record_row;
+    if (load != coop.loads) {
+        load = coop.loads;
+        shot = direct = 0;
+        counts[0] = counts[1] = -1;
+        memset(alive, 0, sizeof alive);
+        record_row("map", placements.count, 0, load, placements.valid);
+    }
+    if (!placements.valid || (!host && !coop.ready_at))
+        return;
+    uint32_t me = coop_person_ent(coop_me());
+    if (!me)
+        return;
+    for (unsigned i = 0; i < placements.count; ++i) {
+        nx_actor a;
+        nx_wire w;
+        int found = coop_actor_at(i, &a);
+        if (placements.at[i].name[0] && coop_monster(placements.at[i].name)) {
+            int live = found && a.hp > 0;
+            if (alive[i] != live + 1) {
+                alive[i] = (uint8_t)(live + 1);
+                record_row("alive", i, placements.at[i].ent.gen, load, live);
+            }
+        }
+        if (!found || !nx_engine_wire(a.ent, &w, 0))
+            continue;
+        if (placements.at[i].kind == PROP_COUNTER && (w.tag == 31 || w.tag == 32)) {
+            coop_change c = {.kind = PROP_COUNTER};
+            if (coop_props.read(a.ent, &c) && counts[w.tag - 31] != c.wait) {
+                counts[w.tag - 31] = c.wait;
+                record_row("counter", i, 0, (unsigned)w.tag, c.wait);
+            }
+        }
+        if (ready && pressed_load != load && w.sends == 11 && coop_usable(a.kind)) {
+            pressed_load = load;
+            record_row("press", i, 0, load, nx_engine_use(a.ent, me));
+        }
+        if (!host || !coop_monster(a.kind) || coop_beast_number(a.ent) < 0 || a.hp <= 0)
+            continue;
+        if (w.sends == 31 && !shot && (late || ready)) {
+            shot = 1;
+            record_row("lethal", i, 0, load, nx_engine_beast_hurt(a.ent, a.hp + 5, me, -1));
+        } else if (w.sends == 32 && !direct && ready && counts[0] == 1) {
+            direct = 1;
+            record_row("kill", i, 0, load, nx_engine_actor_set(&a, NX_ACTOR_KILL));
+        }
+    }
 }
