@@ -27,7 +27,7 @@ F1 shows the mouse and all keys on one page. Tools, Keys changes them.
 
 ## A first level
 
-A new mod begins with one of eight maps. If you take the empty one, a short guide leads you through the first room. [A first level](../editor/first-level.md) goes on from there: two rooms, a door that opens when the enemy is dead, and a message. It takes about ten minutes.
+A new mod begins with one of eight maps. If you take the empty one, a short guide leads you through the first room. [A first level](../editor/first-level.md) goes on from there: two rooms, a door that opens when the enemy is dead, and a message. It takes about ten minutes. [Make a map](make-a-map.md) goes through another small map with every step, from the download to the ZIP for a friend.
 
 Rooms are cut out of solid rock, so a map has no leaks. Drag a box in any flat view, correct it with the white squares in every view, and keep it with Enter.
 
@@ -67,7 +67,7 @@ The game runs in a copy that belongs to Quarry, about 300 MB. Your saved games, 
 
 ## The same files as by hand
 
-Quarry works on the files of the mod itself: `mod.txt`, the [plans](levels.md) and the scripts. It keeps everything in them that it does not know. You can go on in a text editor or with [an agent](agents.md) at the same time. A change from outside shows up at once, and if both sides have changed the same file, Quarry asks. Before each save the old file is put aside, and after a crash your work is offered again.
+Quarry works on the files of the mod itself: `mod.txt`, the [plans](levels.md) and the scripts. [Without the editor](without-the-editor.md) shows how to write them yourself. It keeps everything in them that it does not know. You can go on in a text editor or with [an agent](agents.md) at the same time. A change from outside shows up at once, and if both sides have changed the same file, Quarry asks. Before each save the old file is put aside, and after a crash your work is offered again.
 
 A plan made by hand or by `nextural-mcp` opens in Quarry, and `nxmap` builds what Quarry has saved.
 

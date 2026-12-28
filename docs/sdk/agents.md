@@ -42,7 +42,7 @@ Then ask for a mod in your own words, or start with the `make_a_mod` prompt, whi
 | `run_game` | Plays the mod in the real game for up to 600 seconds, and returns the problems, the script log and pictures. It can take up to 100 steps: go to a place, look, use, jump, kick, fire, fight, heal, weaken the enemies, wait and take a picture. |
 | `stop_run` | Stops the run that is going. |
 
-Mods are made in `nextural-mods` in your home folder. The game takes no other files in a mod than the ones in the [manifest guide](manifest.md), so keep notes for the next author in the comments of a script or outside the mod. You find finished ones in the game's **MODS** menu, switched off until you enable them.
+Mods are made in `nextural-mods` in your home folder, where [Quarry](editor.md) puts its mods too. So you can open the mod of an agent there and go on drawing, also while the agent works. Quarry shows its changes at once, and asks if both of you have changed the same file. The game takes no other files in a mod than the ones in the [manifest guide](manifest.md), so keep notes for the next author in the comments of a script or outside the mod. You find finished ones in the game's **MODS** menu, switched off until you enable them.
 
 ## What it cannot do
 

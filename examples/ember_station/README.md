@@ -32,7 +32,7 @@ In Nextural's download, `examples/ember_station` holds the same campaign as an e
 
 Build all three before you choose **New** with this folder. To use your own levels, put the files of each directly into `maps/map_ember_a/`, `maps/map_ember_b/` and `maps/map_ember_boss/`. The last entry of the episode, `ending`, needs no folder. For your own boss music add `music/ember_boss.ogg` and set `bgm = @music/ember_boss` under `[map ember_boss]`.
 
-The guides for authors are in `docs/sdk` of the download: `campaigns.md`, `make-a-map.md` and `assets.md`. The page `docs/design/ember.md` tells why the levels are the way they are.
+The guides for authors are in `docs/sdk` of the download: `make-a-map.md`, `campaigns.md` and `assets.md`. [Quarry](../../docs/sdk/editor.md), the map editor, opens this folder: choose **File, Open** and take `mod.txt`. The page `docs/design/ember.md` tells why the levels are the way they are.
 
 ## Made by
 

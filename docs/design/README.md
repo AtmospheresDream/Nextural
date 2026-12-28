@@ -4,6 +4,8 @@ How to make a level that plays like the ones in Zortch. The rules come from meas
 
 **Making one room? Read [Make one room](room.md) and nothing else.** The other pages go deeper into one subject each.
 
+These pages speak of plans. A plan is the text file of a map, and [Quarry](../sdk/editor.md) writes it while you draw. The finished plans here, such as [one_room.json](one_room.json), open in Quarry with **File, Open**. Copy the file into a folder of your own first.
+
 | Page | What it covers |
 | --- | --- |
 | [Make one room](room.md) | Everything for one good room, on one page |

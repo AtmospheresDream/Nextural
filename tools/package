@@ -15,7 +15,7 @@ linux=nextural-$version-linux
 shared() {
     local to=$work/$1
     mkdir -p "$to"
-    git ls-files -z -- README.md SECURITY.md LICENSE.md THIRD_PARTY_LICENSES.md VERSION docs/sdk docs/spec docs/design examples sdk tools/old ':!examples/outposts' ':!examples/outskirts' |
+    git ls-files -z -- README.md SECURITY.md LICENSE.md THIRD_PARTY_LICENSES.md VERSION docs/sdk docs/editor docs/spec docs/design examples sdk tools/old ':!examples/outposts' ':!examples/outskirts' |
         xargs -0 cp --parents -t "$to"
     for plan in "$to"/examples/recipes/*/maps/map_*/plan.txt; do
         build/dist/linux/nxmap build "$plan" "${plan%/*}" > /dev/null

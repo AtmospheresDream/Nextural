@@ -1,6 +1,6 @@
-# Quarry, a map editor for Zortch
+# A first level in Quarry
 
-With Quarry you draw maps for Zortch and play them with one key. You need your own copy of the game. Quarry looks in Steam and, on Windows, in places such as `C:\Games\Zortch`. It only reads the game files.
+Quarry is a map editor for Zortch. You draw maps and play them with one key. You need your own copy of the game. Quarry looks in Steam and, on Windows, in places such as `C:\Games\Zortch`. It only reads the game files.
 
 ## Start it
 
@@ -44,6 +44,7 @@ If something goes wrong, Ctrl+Z takes back as many steps as you like. After a cr
 
 ## More
 
+- `docs/sdk/make-a-map.md` makes a small map with pictures, one step after the other, up to the ZIP for a friend.
 - `docs/sdk/editor.md` is the guide with pictures: what is where, and what each part can do.
 - `docs/editor` has a page for each part: rooms and doors, things and connections, textures and light, campaigns, scripts.
 - `examples` has mods to open: drop the folder on the window, or use Open and choose its `mod.txt`. `two_rooms` is the smallest. `shapes` has every shape and mechanism. `ember_station` is a whole campaign, `outskirts` one large map with a boss. `outposts` has nine levels, but 37 of its pictures are missing here. They are in the [finished mod](https://nextural.dev/mods/outposts), without them the page Problems complains. `bottomless`, `hello_world` and `horde_coop` have scripts and no maps.

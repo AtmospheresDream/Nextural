@@ -1,8 +1,8 @@
 # Make a level
 
-This page explains everything a plan can hold. If you have never built a map, start with [Make a map](make-a-map.md).
+[Quarry](editor.md), the map editor, writes this file for you while you draw. If you have never built a map, start with [Make a map](make-a-map.md). You need this page when you write or change a plan by hand, when a script or an agent of yours does, or when you want to know what a value in Quarry stands for. Quarry keeps every key that it has no field for, so you can add one by hand and go on drawing.
 
-`nxmap` writes a level straight from a plan, a JSON file with rooms, slopes, doors, lights and things. No map editor and no light baker are needed: the walls, collision, movers and baked light all come from the plan. The same command reads, checks and measures any level.
+This page explains everything a plan can hold. A plan is a JSON file with rooms, slopes, doors, lights and things. `nxmap` builds the level from it: the walls, collision, movers and baked light. The same command reads, checks and measures any level.
 
 ```sh
 bin/nxmap build plan.json mods/my_mod/maps/map_first
@@ -11,7 +11,7 @@ bin/nxmap check mods/my_mod/maps/map_first "/path/to/Zortch"
 
 `nxmap` is in the `bin` folder of the download. In a checkout, `make nxmap` builds it as `build/tools/nxmap`.
 
-Add the level to an episode as described in [campaigns](campaigns.md). [Two Rooms](../../examples/two_rooms) has two small plans, [Shapes](../../examples/shapes) one of every shape and one of every mechanism.
+[Without the editor](without-the-editor.md) goes through a first map this way. Add the level to an episode as described in [campaigns](campaigns.md). [Two Rooms](../../examples/two_rooms) has two small plans, [Shapes](../../examples/shapes) one of every shape and one of every mechanism.
 
 ## Units
 

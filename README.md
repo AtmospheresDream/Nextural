@@ -172,7 +172,9 @@ If something goes wrong, `mods/loader.log` and `mods/<name>/log.txt` say what ha
 
 [![Quarry with a level of Ember Station](docs/sdk/pictures/window.png)](docs/sdk/editor.md)
 
-Start with the [SDK guide](docs/sdk/README.md). To build your first map without the editor, follow [Make a map](docs/sdk/make-a-map.md). The download holds the documents, the examples and three programs in `bin`: `nextural-check` finds mistakes in a mod, `nxmap` builds and measures maps, and `nextural-mcp` lets an AI agent such as Claude Code make a mod from a request in plain words. The [agent guide](docs/sdk/agents.md) says how to set it up. `examples/ember_station` is a template for a campaign. It has no maps, so it cannot be played as it is. The finished campaign, three levels, is a download of its own, on [nextural.dev](https://nextural.dev/mods/ember_station) or in the game under **MODS → Get mods**.
+Start with [Make a map](docs/sdk/make-a-map.md). It leads you from the download to a small map that you can give to a friend. The [SDK guide](docs/sdk/README.md) has everything else: numbers, pictures, sounds and scripts. A map can also be written as a text file, see [Without the editor](docs/sdk/without-the-editor.md).
+
+The download of Nextural holds the documents, the examples and three programs in `bin`: `nextural-check` finds mistakes in a mod, `nxmap` builds and measures maps, and `nextural-mcp` lets an AI agent such as Claude Code make a mod from a request in plain words. The [agent guide](docs/sdk/agents.md) says how to set it up. `examples/ember_station` is a template for a campaign. It has no maps, so it cannot be played as it is. The finished campaign, three levels, is a download of its own, on [nextural.dev](https://nextural.dev/mods/ember_station) or in the game under **MODS → Get mods**.
 
 For a timed course, see the plans for [Outskirts](https://github.com/AtmospheresDream/Nextural/tree/main/examples/outskirts).
 

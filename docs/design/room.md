@@ -1,6 +1,6 @@
 # Make one room
 
-Build a fight room from [one_room.json](one_room.json) or start with an empty box. Visit [the middle room](places.md#middle-room) in e1m1 for a similar floor plan, light, two enemies and two ways out. Its ceiling is much higher than usual.
+Open a copy of [one_room.json](one_room.json) in [Quarry](../sdk/editor.md) and change it, or start with an empty box. Visit [the middle room](places.md#middle-room) in e1m1 for a similar floor plan, light, two enemies and two ways out. Its ceiling is much higher than usual.
 
 ## The box
 
@@ -68,4 +68,4 @@ bin/nxmap measure maps/map_room "/path/to/Zortch"
 
 If the room feels wrong, check [the usual mistakes](mistakes.md).
 
-[Make a level](../sdk/levels.md) lists every key of the plan and says how to put the level into a mod.
+[Building a map](../editor/building.md) shows how to draw all this in Quarry. [Make a level](../sdk/levels.md) lists every key of the plan.

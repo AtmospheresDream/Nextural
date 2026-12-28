@@ -1,6 +1,8 @@
 # Script a mod in Luau
 
-Set `script = scripts/main.luau` in `mod.txt`. Put this code in `scripts/main.luau` to count monsters and show the first one’s health in the log.
+In [Quarry](editor.md), F4 opens the script window. It writes the first lines for you when you click a thing and what should happen, completes names, underlines mistakes, and makes the files. [Scripts in Quarry](../editor/scripts.md) shows how. What follows holds there too.
+
+Without Quarry, set `script = scripts/main.luau` in `mod.txt`. Put this code in `scripts/main.luau` to count monsters and show the first one’s health in the log.
 
 Each mod has its own state. The loader compiles source and runs each main chunk in load order. Register handlers and define messages there. Wait for a map before using the world. Start drawing after the HUD, in `ui_draw`.
 

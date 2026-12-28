@@ -1,6 +1,6 @@
 # Four examples
 
-Build one of these plans and play it. Change one thing and play again.
+Play one of these plans, change one thing and play again. In [Quarry](../sdk/editor.md) open a copy of the file with **File, Open** and press F9. Without Quarry, build it in a terminal:
 
 ```sh
 bin/nxmap build docs/design/arena.json maps/map_myarena

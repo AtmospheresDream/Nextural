@@ -3,7 +3,8 @@
 | I want to | Guide | All the details |
 | --- | --- | --- |
 | Install Nextural and try a first mod | [First mod](README.md) | [Startup and modes](../spec/overview.md) |
-| Build a first map | [Make a map](make-a-map.md) | [Level plans](levels.md) |
+| Draw a first map | [Make a map](make-a-map.md) | [Quarry, the map editor](editor.md) |
+| Write a map as a text file | [Without the editor](without-the-editor.md) | [Level plans](levels.md) |
 | Package a mod and set priority | [Manifest and folders](manifest.md) | [Manifest keys](../spec/manifest.md), [load order and hash](../spec/layout-and-load-order.md) |
 | Replace a texture, sound or script | [Assets and conflicts](assets.md) | [VFS paths, formats and script commands](../spec/vfs.md) |
 | Register maps and keep saves separate | [Campaigns](campaigns.md) | [Campaign model](../spec/campaigns.md), [saves and menu](../spec/saves-and-menu.md) |

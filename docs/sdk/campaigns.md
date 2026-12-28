@@ -2,6 +2,22 @@
 
 An episode lists the maps the game plays in order. A campaign groups episodes and has its own save slots.
 
+## In Quarry
+
+In [Quarry](editor.md), Ctrl+M shows the whole campaign on one page. Above are all maps, with a line from each exit to the next start. Below is the list of maps, and on the right the title, music, sky and story of the map you choose.
+
+![The campaign page with three maps](pictures/campaign.png)
+
+1. **New map** adds a map after the chosen one. Two clicks open it.
+2. The arrows change the order. The cross takes a map out.
+3. **Begin a new episode here** cuts the row before the chosen map. **Join with the one before** puts two episodes together.
+4. Type a title and a story, and pick music and sky. The story is shown when the map begins.
+5. Ctrl+S saves. In the list beside Play, **Play the campaign** starts it from the first map.
+
+Quarry writes the lines in `mod.txt` that the rest of this page explains, and it keeps the ones that you add yourself. [A whole mod](../editor/campaign.md) has more about the page.
+
+## In mod.txt
+
 Add both sections after the mod keys in [`mod.txt`](manifest.md). This example uses the [Ember Station template](../../examples/ember_station).
 
 ```ini
@@ -22,7 +38,7 @@ Use each map ID only once in the mod. The game finds the first match by name, so
 
 ## Add the maps
 
-Put [each map's files](make-a-map.md#the-files-of-a-map) in `maps/map_<id>/`. For Ember Station, follow the instructions in each folder and build all three maps before playing. [Make a map](make-a-map.md) starts from an empty folder. [Make a level](levels.md) describes what a plan can hold.
+Quarry makes the folder of a map and builds the files in it. By hand, put [each map's files](without-the-editor.md#the-files-of-a-map) in `maps/map_<id>/`. For Ember Station, follow the instructions in each folder and build all three maps before playing. [Without the editor](without-the-editor.md) starts from an empty folder. [Make a level](levels.md) describes what a plan can hold.
 
 | What's missing | What happens |
 |---|---|
@@ -47,9 +63,13 @@ The end screen shows `END OF` and the title in capitals. About 13 characters fit
 
 ## Keep the exit shut until a goal is reached
 
-An exit button with no tag ends the map as soon as it is pressed. To lock it until something sends tag 7, add `"tag": 7` to `exit` in your plan. In the game's own map editor, put `tag="7"` on the `exitbutton` and give it no `dtag`, or it works as a switch instead of an exit.
+An exit button with no tag ends the map as soon as it is pressed.
 
-- **Kill every enemy.** Give each enemy `"sends": 6`. Add `{"kind": "toastcounter", "at": [0, 0, -960], "tag": 6, "sends": 7}` to `actors`. The counter sends 7 when the last enemy dies. [Make a map](make-a-map.md#5-enemies-and-an-exit-that-opens-when-they-are-dead) shows how.
+In Quarry, choose what has to happen first, for example all enemies, take **Connect** (Shift+C) and click the exit. [Make a map](make-a-map.md#5-enemies-and-an-exit-that-opens-when-they-are-dead) shows it with pictures.
+
+By hand, to lock it until something sends tag 7, add `"tag": 7` to `exit` in your plan. In the game's own map editor, put `tag="7"` on the `exitbutton` and give it no `dtag`, or it works as a switch instead of an exit.
+
+- **Kill every enemy.** Give each enemy `"sends": 6`. Add `{"kind": "toastcounter", "at": [0, 0, -960], "tag": 6, "sends": 7}` to `actors`. The counter sends 7 when the last enemy dies. [Without the editor](without-the-editor.md#5-enemies-and-an-exit-that-opens-when-they-are-dead) shows how.
 - **Press a switch or enter a place.** Give a `switch_1` or a `trig` box `"sends": 7`.
 - **Meet a goal in a script.** Call `world.trigger("7")` when the player reaches it.
 

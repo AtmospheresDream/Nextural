@@ -58,7 +58,7 @@ scan_archives() {
 		nextural)
 			V=$(cat "$ROOT/VERSION")
 			kinds='windows linux outposts ember horde'
-			(cd "$ROOT" && git ls-files docs/sdk docs/spec docs/design examples sdk tools/old README.md SECURITY.md LICENSE.md THIRD_PARTY_LICENSES.md VERSION ':!examples/outposts' ':!examples/outskirts') > "$TMP/shared" ;;
+			(cd "$ROOT" && git ls-files docs/sdk docs/editor docs/spec docs/design examples sdk tools/old README.md SECURITY.md LICENSE.md THIRD_PARTY_LICENSES.md VERSION ':!examples/outposts' ':!examples/outskirts') > "$TMP/shared" ;;
 		*) fail "no Nextural or Quarry archives"; exit 1 ;;
 	esac
 	printf '%s\n' COMMIT SHA256SUMS > "$TMP/allowed"
