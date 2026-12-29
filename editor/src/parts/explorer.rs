@@ -1,15 +1,14 @@
-use super::{Part, flat, papers, work};
+use super::{Part, campaign, flat, papers, work};
 use crate::commands::Do;
 use crate::desk::{Desk, Page};
 use crate::keys;
 use crate::live::Body;
 use crate::paint::{Area, area};
-use crate::plan::faces::Few;
 use crate::plan::{Class, Place, kinds, rows};
-use crate::ui::{Leaves, Pick, Side, Ui, slug};
+use crate::tools::sides;
+use crate::ui::{Leaves, Pick, Row, Side, Ui, slug};
 use crate::view;
 use crate::window::Button;
-use std::collections::HashMap;
 
 const HIGH: f32 = 18.0;
 const STEP: f32 = 16.0;
@@ -50,11 +49,14 @@ pub struct Explorer {
     made: Option<(u64, u64, String)>,
     rooms: Vec<(Place, String)>,
     things: Vec<Thing>,
-    sides: HashMap<Place, Vec<(String, String)>>,
     chosen: (u64, Option<Place>),
     goes: Option<Place>,
     grown: Option<String>,
+    asked: Option<(String, String)>,
 }
+
+const MAPS: &str = "explorer.of-maps";
+const MAP: &str = "explorer.of-map";
 
 fn icon(body: &Body) -> &'static str {
     match (body.place.list, body.class) {
@@ -85,26 +87,17 @@ fn rank(class: Class) -> u8 {
     }
 }
 
-fn side_words(name: &str) -> String {
-    let mut words = match name {
-        "north" | "south" | "east" | "west" => format!("{name} wall"),
-        name => match name.strip_prefix("wall") {
-            Some(n) if !n.is_empty() => format!("wall {n}"),
-            _ => name.replace('_', " "),
-        },
-    };
+fn first(desk: &Desk) -> Option<Place> {
+    let first = desk.doc.chosen().first().copied();
+    first.or_else(|| desk.doc.chosen_sides().first().map(|s| s.0))
+}
+
+fn first_large(words: &str) -> String {
+    let mut words = words.to_owned();
     if let Some(first) = words.get(..1).map(str::to_uppercase) {
         words.replace_range(..1, &first);
     }
     words
-}
-
-fn side_rank(name: &str) -> u8 {
-    match name {
-        "floor" => 1,
-        "ceiling" => 2,
-        _ => 0,
-    }
 }
 
 pub fn is_open(desk: &Desk, name: &str, usual: bool) -> bool {
@@ -148,7 +141,6 @@ impl Explorer {
             return;
         }
         self.made = made;
-        self.sides.clear();
         let rooms = shape.bodies.iter().filter(|b| b.class == Class::Room);
         self.rooms = rooms
             .filter_map(|b| desk.now(b.place))
@@ -190,18 +182,8 @@ impl Explorer {
         self.things.dedup_by_key(|t| t.place);
     }
 
-    fn sides_of(&mut self, desk: &Desk, place: Place) -> &[(String, String)] {
-        self.sides.entry(place).or_insert_with(|| {
-            let few = Few::new(desk.doc.plan(), &[place]);
-            let mut all = few.names(&place);
-            all.sort_by_key(|n| side_rank(n));
-            all.into_iter().map(|n| (side_words(&n), n)).collect()
-        })
-    }
-
     fn follows(&mut self, desk: &mut Desk) {
-        let first = desk.doc.chosen().first().copied();
-        let first = first.or_else(|| desk.doc.chosen_sides().first().map(|s| s.0));
+        let first = first(desk);
         let picks = desk.doc.picks();
         if self.chosen == (picks, first) {
             return;
@@ -295,14 +277,15 @@ impl Explorer {
                         if !add(name.clone(), words, "t.room", 4, true, what) {
                             continue;
                         }
-                        for (words, side) in self.sides_of(desk, *place) {
-                            let icon = match side.as_str() {
+                        for side in sides::all(desk, *place).iter() {
+                            let icon = match side.name.as_str() {
                                 "floor" => "t.floor",
                                 "ceiling" => "t.ceiling",
                                 _ => "wall",
                             };
-                            let what = What::Side(*place, side.clone());
-                            add(format!("{name}.{side}"), words, icon, 5, false, what);
+                            let what = What::Side(*place, side.name.clone());
+                            let name = format!("{name}.{}", side.name);
+                            add(name, &first_large(&side.words), icon, 5, false, what);
                         }
                         for thing in self.things.iter().filter(|t| t.room == Some(i)) {
                             let name = format!("explorer.thing.{}", slug(&thing.words));
@@ -363,18 +346,80 @@ impl Explorer {
         out
     }
 
+    fn asks(&mut self, ui: &mut Ui, leaf: &Leaf, desk: &mut Desk) {
+        let row = |words, icon, tag| Row {
+            icon,
+            ..Row::new(words, tag)
+        };
+        let live = |on: bool, row: Row| Row { off: !on, ..row };
+        let spot = area(ui.mouse[0], ui.mouse[1], 0.0, 0.0);
+        match &leaf.what {
+            What::Fold if leaf.name == "explorer.maps" => {
+                let rows = vec![
+                    row("New map...", "t.new-map", 0),
+                    row("Add a map from a file...", "add", 1),
+                    Row::bar(),
+                    row("All maps of this mod", "camp", 2),
+                ];
+                ui.open_popup(MAPS, spot, rows, 0);
+            }
+            What::Map(id, file) if !id.is_empty() => {
+                let [up, down] = campaign::Shared::can(desk, id);
+                let rows = vec![
+                    row("Open", "t.map", 0),
+                    Row::bar(),
+                    live(up, row("Earlier in the mod", "up", 1)),
+                    live(down, row("Later in the mod", "dn", 2)),
+                    row("Remove this map", "bin", 3),
+                    Row::bar(),
+                    row("All maps of this mod", "camp", 4),
+                ];
+                self.asked = Some((id.clone(), file.clone()));
+                ui.open_popup(MAP, spot, rows, 0);
+            }
+            What::Body(place) => {
+                if !desk.doc.is_chosen(place) {
+                    crate::tools::select::choose(desk, *place, false);
+                }
+                flat::popup(ui, desk);
+            }
+            What::Side(place, side) => {
+                if !is_on(leaf, desk) {
+                    sides::choose(desk, *place, side, false);
+                }
+                flat::popup(ui, desk);
+            }
+            _ => {}
+        }
+    }
+
+    fn answers(&mut self, ui: &mut Ui, desk: &mut Desk) {
+        let whole = |desk: &mut Desk| {
+            desk.windows.start = false;
+            desk.page = Page::Campaign;
+        };
+        match ui.picked(MAPS) {
+            Some(0) => desk.order(Do::NewMap),
+            Some(1) => desk.campaign.asks = Some(("add", String::new())),
+            Some(_) => whole(desk),
+            None => {}
+        }
+        let Some((tag, (id, file))) = ui.picked(MAP).zip(self.asked.clone()) else {
+            return;
+        };
+        match tag {
+            0 => opens_map(&id, &file, desk),
+            1..=3 => desk.campaign.asks = Some((["up", "down", "remove"][tag - 1], id)),
+            _ => whole(desk),
+        }
+        ui.again();
+    }
+
     fn picks(&self, ui: &mut Ui, leaf: &Leaf, pick: &Pick, desk: &mut Desk) {
         let more = keys::ctrl(ui.mods);
         match &leaf.what {
             What::Mod if pick.twice => desk.page = Page::Campaign,
-            What::Map(id, file) if pick.twice => {
-                desk.windows.start = false;
-                desk.page = Page::Map;
-                let on = desk.doc.map_row().map(|m| &m.id) == Some(id) || id.is_empty();
-                if !on && work::open_map(file, desk) {
-                    desk.doc.select_row(Some(id.clone()));
-                }
-            }
+            What::Map(id, file) if pick.twice => opens_map(id, file, desk),
             What::Body(place) => {
                 crate::tools::select::choose(desk, *place, more);
                 if pick.twice {
@@ -383,21 +428,10 @@ impl Explorer {
                 }
             }
             What::Side(place, side) => {
-                let one = (*place, side.clone());
-                let mut all = if more {
-                    desk.doc.chosen_sides().to_vec()
-                } else {
-                    vec![]
-                };
-                match all.iter().position(|s| *s == one) {
-                    Some(at) => {
-                        all.remove(at);
-                    }
-                    None => all.push(one),
-                }
-                desk.doc.choose_sides(&all);
+                sides::choose(desk, *place, side, more);
                 if pick.twice {
-                    view::go(desk, &[*place]);
+                    desk.page = Page::Map;
+                    sides::go(desk);
                 }
             }
             What::File(file) if pick.twice => papers::open(desk, file),
@@ -432,16 +466,22 @@ impl Explorer {
             let command = crate::commands::of(id);
             let name = format!("explorer.bar.{}", command.word.replace('.', "-"));
             let box_ = area(x, row.y + 1.0, 23.0, 22.0);
-            let icon = match id {
-                Do::NewMap => "new",
-                _ => command.icon,
-            };
+            let icon = crate::commands::picture(id);
             if ui.icon_button(&name, box_, icon, false, command.can(desk)) {
                 desk.order(id);
             }
             desk.hint(ui, &name, box_, id, Side::Below);
             x += 23.0;
         }
+    }
+}
+
+fn opens_map(id: &str, file: &str, desk: &mut Desk) {
+    desk.windows.start = false;
+    desk.page = Page::Map;
+    let on = desk.doc.map_row().is_some_and(|m| m.id == id) || id.is_empty();
+    if !on && work::open_map(file, desk) {
+        desk.doc.select_row(Some(id.to_owned()));
     }
 }
 
@@ -581,16 +621,13 @@ impl Part for Explorer {
                 turns(desk, &leaf.name, usual(&leaf.name));
             }
             self.picks(ui, leaf, &pick, desk);
-            self.chosen = (desk.doc.picks(), desk.doc.chosen().first().copied());
+            self.chosen = (desk.doc.picks(), first(desk));
         }
-        if let Some(i) = asks
-            && let What::Body(place) = leaves[i].what
-        {
-            if !desk.doc.is_chosen(&place) {
-                crate::tools::select::choose(desk, place, false);
-            }
-            flat::popup(ui, desk);
+        if let Some(i) = asks {
+            ui.row.clone_from(&leaves[i].name);
+            self.asks(ui, &leaves[i], desk);
         }
+        self.answers(ui, desk);
         let turned = ui.folds("explorer.tree", chosen.and_then(|i| leaves[i].open));
         if let Some(i) = chosen.filter(|_| turned) {
             let name = leaves[i].name.clone();
@@ -656,8 +693,12 @@ mod tests {
 
     #[test]
     fn a_side_reads_like_a_sentence() {
-        assert_eq!(side_words("north"), "North wall");
-        assert_eq!(side_words("wall3"), "Wall 3");
-        assert_eq!(side_words("floor"), "Floor");
+        let (mut one, mut desk) = shown();
+        let (_, words) = one.rooms[0].clone();
+        opens(&mut desk, &format!("explorer.room.{}", slug(&words)));
+        let all = one.leaves(&desk);
+        for words in ["North wall", "Floor", "Ceiling"] {
+            assert!(all.iter().any(|l| l.words == words), "{words}");
+        }
     }
 }

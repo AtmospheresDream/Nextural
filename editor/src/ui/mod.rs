@@ -7,7 +7,7 @@ mod sheet;
 mod skin;
 
 pub use basic::{Side, slug};
-pub use field::{Edit, Field, Number};
+pub use field::{Edit, Field, Number, WHOLE};
 pub use list::{BAR, Leaves, List, Pick, Twig};
 pub use popup::Row;
 pub use sheet::Sheet;
@@ -673,6 +673,13 @@ impl Ui {
         self.leave();
         self.focus = id(name);
         self.again = true;
+    }
+
+    pub fn focus_on(&mut self, name: &str, words: &str) {
+        self.focus(name);
+        let mut edit = field::Edit::new(self.focus, words);
+        edit.all();
+        self.edit = Some(edit);
     }
 
     pub fn has_focus(&self, name: &str) -> bool {

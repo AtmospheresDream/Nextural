@@ -327,10 +327,10 @@ impl Ui {
         touch.press == Some(Button::Left)
     }
 
-    pub fn heading(&mut self, name: &str, row: Area, words: &str) -> f32 {
+    pub fn heading(&mut self, name: &str, row: Area, words: &str) -> (f32, bool) {
         let Some(skin) = self.skin() else {
             self.tabs(name, area(row.x, row.y, row.w, 23.0), &[words], 0, false);
-            return 23.0;
+            return (23.0, true);
         };
         let line = area(row.x, row.y, row.w, 18.0);
         self.slab(line, &skin.section);
@@ -338,7 +338,44 @@ impl Ui {
             .across(line.x, line.y + 18.0, line.w, self.paint.look.line);
         let words_ = area(line.x + 17.0, line.y + 1.0, line.w - 20.0, 16.0);
         self.bold_in(words_, words, skin.section.ink);
-        19.0
+        let key = format!("{name}.head");
+        let open = !self.shut.contains(&key);
+        self.sign(
+            [line.x + 2.0, line.y + 4.0],
+            open,
+            skin.signs[0],
+            skin.section.ink,
+        );
+        if self.touch(&key, line).press == Some(Button::Left) {
+            if open {
+                self.shut.insert(key);
+            } else {
+                self.shut.remove(&key);
+            }
+            self.again();
+        }
+        (19.0, open)
+    }
+
+    pub fn progress(&mut self, box_: Area, part: f32) {
+        let look = self.look();
+        let part = part.clamp(0.0, 1.0);
+        self.paint.fill(box_, look.field);
+        let Some(skin) = self.skin() else {
+            self.paint.frame(box_, look.line2);
+            let mut done = box_.shrink(1.0);
+            done.w = (done.w * part).round();
+            self.paint.fill(done, look.on_line);
+            return;
+        };
+        self.paint.edge(box_, skin.field[0]);
+        let mut rest = box_.shrink(2.0);
+        let end = rest.x + rest.w * part;
+        while rest.x < end && rest.w > 0.0 {
+            let long = rest.w.min(8.0);
+            self.paint.fill(rest.left(long), look.on_line);
+            rest.left(2.0);
+        }
     }
 
     pub fn drop_mark(&mut self, box_: Area, hot: bool) {

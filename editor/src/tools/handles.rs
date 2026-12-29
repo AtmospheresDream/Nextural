@@ -269,7 +269,7 @@ pub struct Spot {
     pub shape: Shape,
 }
 
-fn beside(m: [f32; 2], p: [f32; 2], q: [f32; 2]) -> f32 {
+pub fn beside(m: [f32; 2], p: [f32; 2], q: [f32; 2]) -> f32 {
     let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
     let long = dx * dx + dy * dy;
     let t = if long > 0.0 {
@@ -324,6 +324,14 @@ impl Spot {
         }
     }
 
+    pub fn is_wall(&self, other: &Grip) -> bool {
+        let of = |grip: &Grip| match grip {
+            Grip::Wall { place, side, .. } => Some((*place, side.clone())),
+            _ => None,
+        };
+        of(&self.grip).is_some_and(|own| of(other) == Some(own))
+    }
+
     fn axis(&self) -> Option<usize> {
         match &self.grip {
             Grip::Arrow(axis) | Grip::Both(axis) | Grip::Ring(axis) => Some(*axis),
@@ -331,6 +339,7 @@ impl Spot {
                 let mut all = (0..3).filter(|i| ways[*i] != 0);
                 all.next().filter(|_| all.next().is_none())
             }
+            Grip::Wall { out, .. } => (0..3).find(|i| out[*i].abs() > 0.99),
             _ => None,
         }
     }

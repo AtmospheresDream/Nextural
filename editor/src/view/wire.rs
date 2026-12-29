@@ -165,7 +165,8 @@ impl Wire {
                 None => tint(body.class),
             };
             let room = body.class == Class::Room;
-            let on = chosen.contains(&body.place) || new.contains(&body.place);
+            let part = sides.iter().any(|s| s.0 == body.place);
+            let on = chosen.contains(&body.place) || new.contains(&body.place) && !part;
             if on {
                 put(&mut picked, body, view::CHOSEN);
             } else if !room

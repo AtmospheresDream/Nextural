@@ -541,34 +541,50 @@ pub fn stretch(kind: &str, row: &mut Value, old: Limits, new: Limits) {
     }
 }
 
-fn meet(a: Flat, along: Flat, b: Flat, way: Flat) -> Option<Flat> {
-    let cross = along[0] * way[1] - along[1] * way[0];
-    let long = along[0].hypot(along[1]) * way[0].hypot(way[1]);
-    if cross.abs() <= long * 1e-3 {
-        return None;
-    }
-    let t = ((b[0] - a[0]) * way[1] - (b[1] - a[1]) * way[0]) / cross;
-    Some([a[0] + along[0] * t, a[1] + along[1] * t])
-}
+const STRAIGHT: f64 = 0.6;
+const EDGE: f64 = 8.0;
 
 fn push_corner(row: &mut Value, i: usize, out: [f64; 3], by: f64) -> bool {
     let Some(mut all) = corners(row).filter(|c| i < c.len()) else {
         return false;
     };
+    let less = |a: Flat, b: Flat| [a[0] - b[0], a[1] - b[1]];
+    let dot = |a: Flat, b: Flat| a[0] * b[0] + a[1] * b[1];
     let n = all.len();
     let j = (i + 1) % n;
     let (a, b) = (all[i], all[j]);
-    let moved = [a, b].map(|p| [p[0] + out[0] * by, p[1] + out[2] * by]);
-    let edge = [b[0] - a[0], b[1] - a[1]];
-    let slide = |end: Flat, next: Flat, plain: Flat| {
-        let way = [end[0] - next[0], end[1] - next[1]];
-        meet(moved[0], edge, end, way).unwrap_or(plain)
+    let (edge, push) = (less(b, a), [out[0], out[2]]);
+    let walls = [less(a, all[(i + n - 1) % n]), less(b, all[(j + 1) % n])];
+    let slide = |wall: Flat| {
+        let cross = edge[0] * wall[1] - edge[1] * wall[0];
+        let long = edge[0].hypot(edge[1]) * wall[0].hypot(wall[1]);
+        if cross.abs() < long * STRAIGHT {
+            return push;
+        }
+        let part = dot(push, push) / dot(wall, push);
+        wall.map(|v| v * part)
     };
-    let next = [
-        slide(a, all[(i + n - 1) % n], moved[0]),
-        slide(b, all[(j + 1) % n], moved[1]),
+    let ways = walls.map(slide);
+    let (mut low, mut high) = (f64::NEG_INFINITY, f64::INFINITY);
+    let spans = [
+        (walls[0], ways[0]),
+        (walls[1], ways[1]),
+        (edge, less(ways[1], ways[0])),
     ];
-    (all[i], all[j]) = (next[0], next[1]);
+    for (side, way) in spans {
+        let long = side[0].hypot(side[1]);
+        let grows = dot(side, way) / long.max(1e-9);
+        let most = (EDGE.min(long / 2.0) - long) / grows;
+        if grows > 1e-9 {
+            low = low.max(most);
+        } else if grows < -1e-9 {
+            high = high.min(most);
+        }
+    }
+    let by = by.max(low).min(high);
+    for (at, way) in [(i, ways[0]), (j, ways[1])] {
+        all[at] = [0, 1].map(|k| all[at][k] + way[k] * by);
+    }
     row["corners"] = all.iter().map(|c| list(&c.map(f64::round))).collect();
     true
 }
@@ -1061,6 +1077,46 @@ mod tests {
         assert!(push("rooms", &mut room, "ceiling", [0.0, 1.0, 0.0], 64.0));
         assert!(push("rooms", &mut room, "floor", [0.0, -1.0, 0.0], 64.0));
         assert_eq!((&room["bottom"], &room["top"]), (&json!(-64), &json!(320)));
+    }
+
+    #[test]
+    fn a_wall_of_a_round_room_never_turns_the_room_inside_out() {
+        let ring: Vec<Value> = (0..16)
+            .map(|i| {
+                let turn = (f64::from(i) + 0.5) * std::f64::consts::TAU / 16.0;
+                json!([(turn.sin() * 500.0).round(), (turn.cos() * 500.0).round()])
+            })
+            .collect();
+        let room = json!({"name": "a", "corners": ring, "bottom": 0, "top": 256});
+        let area = |row: &Value| {
+            let all = corners(row).unwrap();
+            let next = all.iter().cycle().skip(1);
+            let twice: f64 = all
+                .iter()
+                .zip(next)
+                .map(|(p, q)| p[0] * q[1] - q[0] * p[1])
+                .sum();
+            (twice / 2.0).abs()
+        };
+        let whole = area(&room);
+        for side in sides("rooms", &room)
+            .iter()
+            .filter(|s| s.name.starts_with("wall"))
+        {
+            for by in [-4000.0, -64.0, 64.0, 4000.0] {
+                let mut next = room.clone();
+                let out = side.normal.map(|v| -v);
+                assert!(push("rooms", &mut next, &side.name, out, by));
+                let all = corners(&next).unwrap();
+                assert_eq!(all.len(), 16, "{} {by}", side.name);
+                for (p, q) in all.iter().zip(all.iter().cycle().skip(1)) {
+                    let long = (p[0] - q[0]).hypot(p[1] - q[1]);
+                    assert!(long >= 4.0, "{} {by}: {next}", side.name);
+                }
+                let grown = area(&next) > whole;
+                assert_eq!(grown, by > 0.0, "{} {by}: {next}", side.name);
+            }
+        }
     }
 
     #[test]

@@ -59,6 +59,17 @@ impl Theme {
         }
     }
 
+    pub fn told(self) -> &'static str {
+        match self {
+            Theme::Classic => "Classic, as in 0.1",
+            Theme::Sandstone => "Sandstone, light",
+            Theme::Olivine => "Olivine, green",
+            Theme::Granite => "Granite, grey",
+            Theme::Slate => "Slate, silver",
+            Theme::Bluestone => "Bluestone, blue",
+        }
+    }
+
     pub fn says(self) -> &'static str {
         match self {
             Theme::Classic => {

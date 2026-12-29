@@ -35,6 +35,7 @@ mod walk;
 mod zip;
 mod zlight;
 
+pub use brush::convex_parts;
 pub use build::{Lit, UNSEEN, lit, map_files, map_files_watched, pictures, write_map};
 pub use catalogue::find;
 pub use check::{Problem, UNHEARD, Weight, check, check_finish, check_textures};

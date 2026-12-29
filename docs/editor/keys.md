@@ -1,6 +1,6 @@
 # Keys and mouse in Quarry
 
-Every key and every use of the mouse, for all three looks. F1 shows most of it on one page in Quarry. A letter on the plan or in 3D does what this page says only while no field is being typed into.
+Every key and every use of the mouse, for all looks. F1 shows most of it on one page in Quarry. A letter on the plan or in 3D does what this page says only while no field is being typed into.
 
 On this page a plan view is Top, Front or Side.
 
@@ -16,9 +16,12 @@ On this page a plan view is Top, Front or Side.
 | Go towards the pointer | Wheel |
 | Slide sideways | Middle button |
 | Keep looking round | Z |
+| Take one wall | Click it twice |
 | Push a wall | Shift+drag |
 
 While you walk, the arrow keys do the same as W A S D, and Space the same as E. In the new window the walls stop the camera, in Classic they do not. Z or Esc ends looking round with Z.
+
+The first click takes the whole room or block, the second one the wall under the pointer. [One wall alone](building.md#one-wall-alone) says what you can do with it.
 
 ### In the flat views
 
@@ -28,13 +31,14 @@ While you walk, the arrow keys do the same as W A S D, and Space the same as E. 
 | Zoom | Wheel |
 | Let go of the magnet | Ctrl while dragging |
 | Choose one | Click |
+| Take one wall | Click its line |
 | Choose what lies behind | Alt+click, Right click |
 | Choose several | Ctrl+click, drag a frame |
 | Copy | Shift+drag |
 | Move by one grid step | Arrow keys |
 | More commands | Right click |
 
-In Classic a second click on the same place chooses what lies behind. In the new window the chosen thing stays chosen, and Alt+click goes on to the next. If nothing is chosen, the arrow keys move the picture.
+In Classic another click on the same place goes on to what lies behind. In the new window the chosen thing stays chosen, and Alt+click goes on to the next. A click inside a room takes the room, a click on its line takes that wall. Of a block the first click takes all, the next one the side. If nothing is chosen, the arrow keys move the picture. If a wall is chosen, they push it.
 
 ### While you drag a handle
 
@@ -53,7 +57,7 @@ Press Ctrl after the drag has begun, because Ctrl and a click chooses one more. 
 | What | How |
 | --- | --- |
 | Keep it | Enter |
-| Drop it, back to Select | Esc |
+| Drop it, back to the Pointer | Esc |
 | Connect to several | Shift+click |
 
 A new room, block or lift stays when you let go of the button. Until you do something else its white squares still change it, and Esc or Ctrl+Z takes it back.
@@ -82,9 +86,11 @@ A new room, block or lift stays when you let go of the button. Until you do some
 
 ### Tools
 
+In the Classic look the Pointer is called Select, Connection is called Connect, and The last thing again is called Thing.
+
 | What | Key |
 | --- | --- |
-| Select | Shift+S |
+| Pointer | Shift+S |
 | Move | W |
 | Turn | E |
 | Scale | R |
@@ -92,9 +98,9 @@ A new room, block or lift stays when you let go of the button. Until you do some
 | Door | Shift+D |
 | Block | Shift+B |
 | Lift | Shift+F |
-| Thing | Shift+E |
+| The last thing again | Shift+E |
 | Light | Shift+L |
-| Connect | Shift+C |
+| Connection | Shift+C |
 | Texture | Shift+A |
 | Cut | Shift+X |
 | Door with frame | Ctrl+Shift+B |
@@ -148,6 +154,9 @@ Snapping is the magnet. Shift+W turns it off and on, Ctrl lets go of it for one 
 | Find by signal number | Ctrl+Shift+F |
 | Put on the floor below | Ctrl+D |
 | Repeat the selected | Ctrl+Shift+D |
+| Choose all walls | Ctrl+Shift+W |
+
+While a wall or a side is chosen, Copy and Paste carry its look to other sides, and Delete takes nothing away.
 
 ### Files
 

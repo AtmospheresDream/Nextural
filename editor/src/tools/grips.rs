@@ -1,7 +1,7 @@
 use super::draft;
 use super::handles::{self, Form, Mode, Sight, Spot, mode};
 use super::pull::{Pull, breaks, own_angle};
-use super::{Space, magnet, select};
+use super::{Space, magnet, select, sides};
 use crate::desk::{Desk, Kind, Tool};
 use crate::keys;
 use crate::live::Body;
@@ -402,6 +402,9 @@ impl Grips {
     }
 
     fn flat_all(&self, view: &Flat, desk: &Desk) -> Vec<Spot> {
+        if !desk.doc.chosen_sides().is_empty() {
+            return sides::spots(Sight::Flat(view), desk);
+        }
         let Some(target) = target(desk) else {
             return vec![];
         };
@@ -496,19 +499,7 @@ impl Grips {
     }
 
     fn space_spots(&self, view: &Space, desk: &Desk) -> Vec<Spot> {
-        let mut out = vec![];
-        for (place, side) in desk.doc.chosen_sides() {
-            if let Some((grip, at)) = wall_grip(desk, place, side)
-                && let Some(at) = view.to_view(at)
-            {
-                out.push(Spot {
-                    grip,
-                    at,
-                    form: Form::Square,
-                    shape: Shape::Hand,
-                });
-            }
-        }
+        let mut out = sides::spots(Sight::Space(view), desk);
         let Some(target) = target(desk).filter(|_| Grips::arrows(desk)) else {
             return out;
         };
@@ -607,6 +598,10 @@ impl Grips {
                 let box_ = view.box_of(limits.0, limits.1);
                 box_.shrink(-4.0).has(ui.mouse)
             };
+            if let Some((grip, shape)) = sides::under(view, ui.mouse, desk) {
+                ui.cursor = shape;
+                return touch.press == Some(Button::Left) && self.takes(grip, sight, ui, desk);
+            }
             let own = draft::limits(desk).or_else(|| own_kind(desk));
             if own.is_some_and(inside) {
                 ui.cursor = Shape::Move;
@@ -626,6 +621,7 @@ impl Grips {
             }
             let hits = select::hits(ui, view, desk);
             let own = hits.iter().any(|h| desk.doc.is_chosen(&h.place));
+            let own = own || !desk.doc.chosen_sides().is_empty();
             if own || keys::ctrl(ui.mods) || hits.first().is_some_and(|h| h.firm) {
                 select::click(ui, view, desk);
             }
@@ -649,9 +645,10 @@ impl Grips {
     }
 
     pub fn flat_over(&mut self, ui: &mut Ui, view: &Flat, desk: &mut Desk) {
-        ui.paint.clip(view.area);
-        walls(ui, view, desk);
-        ui.paint.unclip();
+        if !desk.doc.chosen_sides().is_empty() {
+            self.sides_over(ui, view, desk);
+            return;
+        }
         let Some(target) = target(desk) else {
             return;
         };
@@ -673,11 +670,7 @@ impl Grips {
             }
         }
         if let Some(pull) = &self.pull {
-            let own = match &pull.grip {
-                Grip::Wall { place, .. } => limits_of(desk, place).map(|l| l.0),
-                _ => Some(target.limits),
-            };
-            pull.show(ui, view, own.unwrap_or(target.limits));
+            pull.show(ui, view, target.limits);
         }
         let spots = self.flat_all(view, desk);
         let moves = |axis: usize| {
@@ -708,6 +701,27 @@ impl Grips {
         if (drafted || self.pull.is_some()) && matches!(one(desk, &target), Some(("rooms", _))) {
             rulers(ui, view, target.limits, &target.places, desk);
         }
+        ui.paint.unclip();
+    }
+
+    fn sides_over(&self, ui: &mut Ui, view: &Flat, desk: &Desk) {
+        ui.paint.clip(view.area);
+        if let Some(pull) = &self.pull {
+            pull.show_walls(ui, view);
+        }
+        sides::flat_over(ui, view, desk);
+        let spots = self.flat_all(view, desk);
+        let held = self.pull.as_ref();
+        let over = held.is_none() && ui.over(view.area);
+        let hot = over.then(|| handles::hot(ui.mouse, &spots)).flatten();
+        handles::draw(ui, Sight::Flat(view), &spots, hot, held.map(|p| &p.grip));
+        let own = |p: &&Pull| p.kind == view.kind && !p.tag.is_empty();
+        if let Some(pull) = held.filter(own) {
+            let at = spots.iter().find(|s| s.is_wall(&pull.grip));
+            let [x, y] = at.map_or(ui.mouse, |s| s.at);
+            ui.tag([x + 34.0, y - 14.0], &pull.tag, colour::CHOSEN);
+        }
+        sides::flat_names(ui, view, desk);
         ui.paint.unclip();
     }
 
@@ -797,7 +811,15 @@ impl Grips {
                     Some(grip)
                 });
                 match grip {
-                    Some(grip) => self.pull = Pull::new(grip, sight, ui.mouse, desk),
+                    Some(grip) => {
+                        let fresh = desk.column.fresh.as_ref().map(|f| f.0);
+                        let own =
+                            |p: Place| matches!(&grip, Grip::Wall { place, .. } if *place == p);
+                        if !fresh.is_none_or(own) {
+                            draft::keep(desk);
+                        }
+                        self.pull = Pull::new(grip, sight, ui.mouse, desk);
+                    }
                     None => desk.say("This side cannot be pushed"),
                 }
                 return true;
@@ -814,7 +836,8 @@ impl Grips {
             let hit = desk.strikes(view.eye.at, view.ray(ui.mouse));
             let place = hit.and_then(|h| desk.now(h.place));
             let other = |p: Place| p.list != "rooms" && !desk.doc.is_chosen(&p);
-            if keys::ctrl(ui.mods) || place.is_some_and(other) {
+            let sided = !desk.doc.chosen_sides().is_empty();
+            if sided || keys::ctrl(ui.mods) || place.is_some_and(other) {
                 select::click_space(ui, view, desk);
             }
         }
@@ -857,6 +880,9 @@ impl Grips {
             let hot = handles::hot(ui.mouse, &spots).filter(|_| ui.over(view.area));
             let held = self.pull.as_ref();
             handles::draw(ui, Sight::Space(view), &spots, hot, held.map(|p| &p.grip));
+            if desk.tool == Tool::Select {
+                sides::space_names(ui, view, desk);
+            }
         }
         if let Some(pull) = &self.pull
             && let Grip::Wall {
@@ -865,7 +891,12 @@ impl Grips {
             && pull.kind == Kind::Space
         {
             let at = wall_grip(desk, place, side).map_or(*at, |g| g.1);
-            if let Some(p) = view.to_view(at) {
+            let own = spots.iter().find(|s| s.is_wall(&pull.grip));
+            if let Some(spot) = own.filter(|s| matches!(s.form, Form::Arrow(_))) {
+                if !pull.tag.is_empty() {
+                    ui.tag([spot.at[0] + 34.0, spot.at[1]], &pull.tag, colour::CHOSEN);
+                }
+            } else if let Some(p) = view.to_view(at) {
                 ui.grip(p, true);
                 if !pull.tag.is_empty() {
                     ui.tag([p[0] + 30.0, p[1]], &pull.tag, colour::CHOSEN);
@@ -880,25 +911,7 @@ fn view_has(sight: Sight, mouse: [f32; 2]) -> bool {
     mouse != [-1.0; 2] && sight.area().has(mouse)
 }
 
-fn walls(ui: &mut Ui, view: &Flat, desk: &Desk) {
-    let sides = desk.doc.chosen_sides();
-    if sides.is_empty() {
-        return;
-    }
-    let shape = &desk.live.shape;
-    for flank in &shape.geometry.flanks {
-        let on = |s: &&(Place, String)| s.1 == flank.name && desk.now(flank.place) == Some(s.0);
-        if sides.iter().any(|s| on(&s)) {
-            for (i, p) in flank.ring.iter().enumerate() {
-                let q = flank.ring[(i + 1) % flank.ring.len()];
-                let ends = [view.to_view(*p), view.to_view(q)];
-                ui.paint.line(ends[0], ends[1], 2.0, colour::CHOSEN);
-            }
-        }
-    }
-}
-
-fn wall_grip(desk: &Desk, place: &Place, side: &str) -> Option<(Grip, [f64; 3])> {
+pub fn wall_grip(desk: &Desk, place: &Place, side: &str) -> Option<(Grip, [f64; 3])> {
     let row = desk.doc.row(place)?;
     let flanks = &desk.live.shape.geometry.flanks;
     let is = |f: &&nxmap::Flank| f.name == side && desk.now(f.place) == Some(*place);

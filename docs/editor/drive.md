@@ -15,7 +15,7 @@ A step starts when the window has nothing left to do and the views show the map 
 | `colours dark` | `dark` or `light` |
 | `look sandstone` | `sandstone`, `olivine`, `granite`, `slate`, `bluestone` or `classic`. A script always starts in Classic |
 | `hands` | from here on the real mouse and keyboard work too, for tests that press them through the system |
-| `first` | opens the page of the first start. `first old` opens it as somebody sees it who has used Quarry before |
+| `first` | opens the page of the first start, with the mark on the look in use. `first old` opens it as somebody sees it who has used Quarry before |
 | `move PLACE` | moves the mouse there |
 | `click PLACE` | also `click PLACE right`, `twice PLACE`, `press PLACE middle`, `release` |
 | `drag PLACE PLACE` | 12 steps, one in each frame. `drag PLACE by:40,0 middle` goes by a distance |

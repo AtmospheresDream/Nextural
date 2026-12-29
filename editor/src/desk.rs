@@ -328,6 +328,7 @@ pub struct Desk {
     pub light: Light,
     pub wire: Option<Wire>,
     pub tools: Tools,
+    pub sides: crate::tools::sides::Shared,
     pub draft: Draft,
     pub height: crate::tools::height::Height,
     pub preview: Option<crate::tools::preview::Preview>,
@@ -392,6 +393,7 @@ impl Default for Desk {
             light: Light::default(),
             wire: None,
             tools: Tools::default(),
+            sides: Default::default(),
             draft: Draft::default(),
             height: Default::default(),
             preview: None,
@@ -533,9 +535,18 @@ impl Desk {
             "Enter keeps it, Esc drops it."
         } else if self.tool == Tool::Select && !self.doc.chosen().is_empty() {
             crate::tools::handles::words(self)
+        } else if self.tool == Tool::Select && !self.doc.chosen_sides().is_empty() {
+            crate::tools::sides::help(self)
         } else {
-            self.tool.help()
+            self.helps(self.tool)
         }
+    }
+
+    pub fn helps(&self, tool: Tool) -> &'static str {
+        if tool == Tool::Texture && self.theme != Theme::Classic {
+            return "Click a wall to pick up its texture. Right click a wall to put the chosen texture on it.";
+        }
+        tool.help()
     }
 
     pub fn title(&self, place: &Place) -> String {
@@ -625,7 +636,8 @@ impl Desk {
     }
 
     pub fn hint(&self, ui: &mut Ui, name: &str, area: Area, id: Do, side: Side) {
-        let words = crate::commands::of(id).name.trim_end_matches('.');
+        let words = crate::commands::of(id).called(self.theme);
+        let words = words.trim_end_matches('.');
         ui.hint(name, area, words, &self.key(id).replace("Plus", "+"), side);
     }
 }

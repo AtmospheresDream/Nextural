@@ -1,4 +1,4 @@
-use super::{Hand, Space, select};
+use super::{Hand, Space, select, sides};
 use crate::desk::{Desk, Shown, Tool};
 use crate::keys;
 use crate::look::{thin, view as colour};
@@ -164,7 +164,7 @@ fn chosen(desk: &Desk) -> Vec<Place> {
     out
 }
 
-fn sheets(desk: &Desk, few: &Few) -> Vec<(Place, String, Sheet)> {
+pub(super) fn sheets(desk: &Desk, few: &Few) -> Vec<(Place, String, Sheet)> {
     let whole = |(place, side): (Place, String)| {
         let mut all = few.sheets(&place, &side).into_iter();
         let mut first = all.next()?;
@@ -240,7 +240,7 @@ fn laid(
     all.iter().filter_map(one).collect()
 }
 
-fn put_all(plan: &mut Value, all: Vec<(Place, String, Value)>) {
+pub(super) fn put_all(plan: &mut Value, all: Vec<(Place, String, Value)>) {
     for (place, side, laid) in all {
         faces::lay(plan, &place, &side, laid);
     }
@@ -257,7 +257,7 @@ fn lays(desk: &mut Desk, words: &str, lie: impl Fn(&Sheet) -> Lie) -> usize {
 fn on(desk: &Desk, place: &Place, side: Option<&str>, part: &str) -> String {
     let title = desk.title(place);
     match (side, part) {
-        (Some(side), _) => format!("{title}, {side}"),
+        (Some(side), _) => format!("{title}, {}", sides::words(place, side)),
         (None, "wall") if place.list == "rooms" => format!("the walls of {title}"),
         (None, "floor" | "ceiling") if place.list == "rooms" => format!("the {part} of {title}"),
         _ => title,
@@ -289,16 +289,9 @@ fn put_whole(desk: &mut Desk, place: &Place, key: &'static str, texture: &str) {
 pub fn put_on_chosen(desk: &mut Desk) {
     let texture = desk.column.texture.clone();
     let words = format!("Put {texture} on");
-    let sides = desk.doc.chosen_sides().to_vec();
-    let few = Few::new(desk.doc.kept(), &chosen(desk));
-    if !sides.is_empty() {
-        desk.doc.change(&words, |plan| {
-            for (place, side) in &sides {
-                if let Some(sheet) = few.sheets(place, side).first() {
-                    faces::put(plan, place, (side, faces::part(sheet.normal)), &texture);
-                }
-            }
-        });
+    if !desk.doc.chosen_sides().is_empty() {
+        sides::put_texture(desk, Some(&texture));
+        return;
     } else if let [one] = desk.doc.chosen() {
         let (place, key) = (*one, key_of(one, [1.0, 0.0, 0.0], true));
         if ["actors", "triggers", "start", "exit", "surfaces"].contains(&place.list) {
@@ -347,18 +340,7 @@ pub(super) fn hit(desk: &Desk, from: P, ray: P) -> Option<Struck> {
 
 fn choose(desk: &mut Desk, place: Place, side: Option<&str>, more: bool) {
     if let Some(side) = side.filter(|_| desk.strip.one_wall) {
-        let mut all = if more {
-            desk.doc.chosen_sides().to_vec()
-        } else {
-            vec![]
-        };
-        let one = (place, side.to_owned());
-        if all.contains(&one) {
-            all.retain(|s| *s != one);
-        } else {
-            all.push(one);
-        }
-        desk.doc.choose_sides(&all);
+        sides::choose(desk, place, side, more);
     } else {
         select::choose(desk, place, more);
     }
@@ -488,25 +470,8 @@ impl Texture {
             if now.0 != old.0 {
                 let few = Few::new(desk.doc.kept(), &chosen(desk));
                 let all = sides_of(desk, &few);
-                desk.doc.change_on("Shift the texture", |plan| {
-                    for (place, side) in &all {
-                        let entry = faces::entry(plan, place, side);
-                        let mut entry = entry.cloned().unwrap_or_else(|| json!({}));
-                        let had = rows::numbers::<2>(entry.get("shift")).unwrap_or_default();
-                        let new = [0, 1].map(|i| {
-                            if now.0[i] == old.0[i] {
-                                had[i]
-                            } else {
-                                now.0[i]
-                            }
-                        });
-                        entry["shift"] = json!(new.map(rows::number));
-                        if let Some(fields) = entry.as_object_mut().filter(|_| new == [0.0; 2]) {
-                            fields.remove("shift");
-                        }
-                        faces::put_entry(plan, place, side, entry);
-                    }
-                });
+                let to = [0, 1].map(|i| (now.0[i] != old.0[i]).then_some(now.0[i]));
+                sides::shift_all(desk, &all, to);
             }
             if now.1 != old.1 || desk.strip.size_set != [false; 2] {
                 let set = std::mem::take(&mut desk.strip.size_set);
@@ -671,29 +636,7 @@ impl Texture {
         let sided =
             |p: &Place| desk.can_pick(*p) && shape.geometry.flanks.iter().any(|f| f.place == *p);
         let place = hits.iter().map(|h| h.place).find(sided)?;
-        let (a, b, _) = view.kind.axes();
-        let deep = 3 - a - b;
-        let spot = [at[a], at[b]];
-        let far = |f: &nxmap::Flank| {
-            let edges = f.ring.iter().zip(f.ring.iter().cycle().skip(1));
-            let of = |(p, q): (&P, &P)| {
-                let (u, v) = ([p[a], p[b]], [q[a], q[b]]);
-                let way = [v[0] - u[0], v[1] - u[1]];
-                let long = way[0] * way[0] + way[1] * way[1];
-                let part = (spot[0] - u[0]) * way[0] + (spot[1] - u[1]) * way[1];
-                let part = if long > 0.0 {
-                    (part / long).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                (spot[0] - u[0] - way[0] * part).hypot(spot[1] - u[1] - way[1] * part)
-            };
-            edges.map(of).fold(f64::INFINITY, f64::min)
-        };
-        let own = shape.geometry.flanks.iter();
-        let own = own.filter(|f| f.place == place && f.normal[deep].abs() < 0.5);
-        let side = own.min_by(|f, g| far(f).total_cmp(&far(g)));
-        let side = side.map(|f| f.name.clone());
+        let side = pick::side(shape, place, view.kind, at).map(|s| s.0);
         Some((desk.now(place)?, side))
     }
 }

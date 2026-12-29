@@ -89,6 +89,8 @@ fn ambient(sheet: &mut Sheet, plan: &Value, file: &str, desk: &mut Desk) {
     };
     let mut new = None;
     let shown = [strong * 100.0];
+    let label = sheet.next_label();
+    sheet.ui.name("values.base-light.label", label);
     if let Some((_, value)) = sheet.numbers("Base light", &shown, &percent(), own) {
         new = Some((false, tint.map(|v| v * value / 100.0)));
     }

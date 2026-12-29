@@ -175,6 +175,36 @@ fn look_from(
     desk.space.at = [0, 1, 2].map(|i| from[i] + back[i] * far);
 }
 
+pub fn look_at_side(desk: &mut Desk, (min, max): Limits, front: [f64; 3]) {
+    let size = [0, 1, 2].map(|i| max[i] - min[i]);
+    let want = (size.iter().map(|v| v * v).sum::<f64>().sqrt() * 0.8).max(192.0);
+    let from = [0, 1, 2].map(|i| f64::midpoint(min[i], max[i]) + front[i] * 4.0);
+    let eyes = if front[1].abs() > 0.5 {
+        let to = |by: f64| Eye {
+            yaw: (desk.space.yaw + by).rem_euclid(360.0),
+            pitch: -50.0 * front[1].signum(),
+            ..desk.space
+        };
+        [0.0, 90.0, 180.0, 270.0].map(to).into()
+    } else {
+        ways(desk.space, Some(front))
+    };
+    let shape = desk.live.shape.clone();
+    let mut best: Option<(f64, Eye)> = None;
+    for eye in eyes {
+        let back = eye.ahead().map(|v| -v);
+        let far = want.min(pick::free(&shape, &[], from, back) - 24.0);
+        if best.is_none_or(|b| far > b.0 + 32.0) {
+            best = Some((far, eye));
+        }
+    }
+    if let Some((far, eye)) = best {
+        let ahead = eye.ahead();
+        desk.space = eye;
+        desk.space.at = [0, 1, 2].map(|i| from[i] - ahead[i] * far.max(48.0));
+    }
+}
+
 pub fn shown(desk: &Desk) -> crate::desk::Shown {
     let mut shown = desk.shown;
     shown.triggers |= desk.tool == crate::desk::Tool::Connect

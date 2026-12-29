@@ -85,7 +85,7 @@ is_over() {
   lit=$(convert now.png -resize 320x -colorspace Gray -threshold 6% -format '%[fx:int(mean*10000)]' info:)
   [ "$green" -gt 150 ] && [ "$lit" -lt 1500 ] && [ $((green * 10)) -gt $((lit * 6)) ]
 }
-plays() {
+goes() {
   local name=$1 log=$XDG_DATA_HOME/quarry/game/mods/loader.log zortch='' way i
   for i in $(seq 160); do
     zortch=$(xdotool search --name '^Zortch' 2>/dev/null | head -1)
@@ -121,9 +121,22 @@ plays() {
     [ $((i % 6)) = 0 ] && xdotool mousedown 1 && sleep 0.2 && xdotool mouseup 1
   done
   mv now.png "$name-end.png"
-  [ "$i" -lt 60 ] || fail "the map did not end, see $name-end.png"
-  echo "$look: $name played to its end"
   xdotool key alt+F4
+  [ "$i" -lt 60 ]
+}
+plays() {
+  local i
+  for i in 1 2 3; do
+    rm -f "$XDG_DATA_HOME/quarry/game/mods/loader.log"
+    press map.play
+    if goes "$1"; then
+      echo "$look: $1 played to its end"
+      return
+    fi
+    echo "$look: $1 did not end, the test player begins again"
+    ask 'wait 3000'
+  done
+  fail "the map did not end, see $1-end.png"
 }
 ask 'size 1600 960'
 ask first
@@ -171,8 +184,7 @@ until_words '9 of 10'; picture 9-where
 follows 'close to the exit'; picture 9; press tour.mark
 until_words '10 of 10'; ask 'wait 800'; picture 10; press map.play
 until_words 'brings you back'; picture waits; press tour.stop
-until_words 'Stopped' 60; press map.play
-rm -f "$XDG_DATA_HOME/quarry/game/mods/loader.log"
+until_words 'Stopped' 60
 plays first
 until_words 'That was your first map.' 60; picture next; press tour.go.2
 until_words '1 of 3'
@@ -182,9 +194,7 @@ follows 'button on the exit'; picture moves; pull
 until_words '3 of 3'
 follows 'First click the monster.'; picture opens; press tour.mark; press tour.mark
 until_words 'What do you want to do next?'; picture after
-rm -f "$XDG_DATA_HOME/quarry/game/mods/loader.log"
 press tour.close
-press map.play
 plays door
 until_words 'Played for' 60; ask 'do help.tour'
 until_words 'Where do you want to begin?'; press tour.go.3

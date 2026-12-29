@@ -165,38 +165,99 @@ struct Row {
     y: f32,
 }
 
-fn fits(line: &Line, words: &[&str]) -> bool {
+type Others = &'static [(&'static str, &'static str)];
+
+const LINES: Others = &[
+    ("room", "wall walls floor ceiling hall corridor space"),
+    ("block", "box pillar column stairs stair steps ramp slope"),
+    ("lift", "elevator platform"),
+    ("light", "lamp lamps bulb bright dark"),
+    ("texture", "wall walls picture pictures skin paint"),
+    ("connect", "link wire signal"),
+    ("player-start", "spawn begin"),
+    ("exit", "end finish goal"),
+];
+const GROUPS: Others = &[
+    ("enemies", "monster monsters enemy foe foes beast"),
+    ("weapons", "gun guns weapon"),
+    ("health", "ammo medkit heal food armor"),
+    ("triggers", "trigger zone area"),
+    ("switches", "switch"),
+    ("sounds", "sound effect"),
+];
+const FAINT: u8 = 4;
+
+fn others(all: Others, name: &str) -> &'static str {
+    all.iter().find(|o| o.0 == name).map_or("", |o| o.1)
+}
+
+fn far(shelf: &Shelves, line: &Line, find: &[&str]) -> Option<u8> {
+    let own = line.words.to_lowercase();
+    let title = shelf.title.to_lowercase();
     let says = match line.holds {
-        Holds::Kind(i) => KINDS[i].says,
-        Holds::Tool(..) => "",
+        Holds::Kind(i) => KINDS[i].says.to_lowercase(),
+        Holds::Tool(..) => String::new(),
     };
-    let text = format!("{} {says}", line.words).to_lowercase();
-    words.iter().all(|w| text.contains(w))
+    let known = [
+        &own,
+        &title,
+        others(GROUPS, shelf.word),
+        others(LINES, &line.name),
+    ];
+    let known: Vec<&str> = known.into_iter().flat_map(str::split_whitespace).collect();
+    let one = |word: &&str| match word {
+        word if known.contains(word) => Some(0),
+        word if own.starts_with(*word) => Some(1),
+        word if own.contains(*word) => Some(2),
+        word if known.iter().any(|k| k.starts_with(*word)) => Some(3),
+        word if says.contains(*word) => Some(FAINT),
+        _ => None,
+    };
+    let all: Option<Vec<u8>> = find.iter().map(one).collect();
+    Some(all?.into_iter().max().unwrap_or(0))
+}
+
+type Found = (usize, u8, Vec<(usize, u8)>);
+
+fn found(desk: &Desk) -> Vec<Found> {
+    let find = desk.windows.find.to_lowercase();
+    let words: Vec<&str> = find.split_whitespace().collect();
+    let mut all: Vec<Found> = vec![];
+    for (i, shelf) in ALL.iter().enumerate() {
+        let lines = shelf.lines.iter().enumerate();
+        let lines: Vec<(usize, u8)> = lines
+            .filter_map(|(at, line)| Some((at, far(shelf, line, &words)?)))
+            .collect();
+        if let Some(best) = lines.iter().map(|l| l.1).min() {
+            all.push((i, best, lines));
+        }
+    }
+    all.sort_by_key(|shelf| shelf.1);
+    if all.first().is_some_and(|shelf| shelf.1 < FAINT) {
+        for shelf in &mut all {
+            shelf.2.retain(|line| line.1 < FAINT);
+        }
+        all.retain(|shelf| !shelf.2.is_empty());
+    }
+    all
 }
 
 fn rows(desk: &Desk) -> (Vec<Row>, f32) {
-    let find = desk.windows.find.to_lowercase();
-    let words: Vec<&str> = find.split_whitespace().collect();
+    let shut = |word| desk.windows.find.trim().is_empty() && desk.windows.folded.contains(word);
     let (mut out, mut y) = (vec![], 0.0);
-    for (i, shelf) in ALL.iter().enumerate() {
-        let lines: Vec<usize> = (0..shelf.lines.len())
-            .filter(|l| fits(&shelf.lines[*l], &words))
-            .collect();
-        if lines.is_empty() {
-            continue;
-        }
+    for (shelf, _, lines) in found(desk) {
         out.push(Row {
-            shelf: i,
+            shelf,
             line: None,
             y,
         });
         y += HEAD;
-        if words.is_empty() && desk.windows.folded.contains(shelf.word) {
+        if shut(ALL[shelf].word) {
             continue;
         }
-        for line in lines {
+        for (line, _) in lines {
             out.push(Row {
-                shelf: i,
+                shelf,
                 line: Some(line),
                 y,
             });
@@ -209,29 +270,36 @@ fn rows(desk: &Desk) -> (Vec<Row>, f32) {
 
 fn nearest(desk: &Desk) -> Option<&'static Line> {
     let find = desk.windows.find.trim().to_lowercase();
-    let all = rows(desk).0;
-    let lines = all
-        .iter()
-        .filter_map(|r| Some(&ALL[r.shelf].lines[r.line?]));
-    let far = |l: &&Line| {
-        let words = l.words.to_lowercase();
-        (
-            words != find,
-            !words.starts_with(&find),
-            !words.contains(&find),
-        )
+    if find.is_empty() {
+        return None;
+    }
+    let all = found(desk).into_iter();
+    let lines = all.flat_map(|(shelf, _, lines)| {
+        let own = move |(line, far)| (far, &ALL[shelf].lines[line]);
+        lines.into_iter().map(own)
+    });
+    let first = |(far, line): &(u8, &Line)| {
+        let words = line.words.to_lowercase();
+        (*far, words != find, !words.starts_with(&find))
     };
-    lines.min_by_key(far).filter(|_| !find.is_empty())
+    lines.min_by_key(first).map(|l| l.1)
 }
 
 fn says(line: &Line, desk: &mut Desk) -> String {
     match line.holds {
-        Holds::Tool(tool, _) => tool.help().into(),
+        Holds::Tool(tool, _) => desk.helps(tool).into(),
         Holds::Kind(i) => shelf::describe(&KINDS[i], desk.doc.health().get(KINDS[i].kind).copied()),
     }
 }
 
 fn takes(holds: Holds, desk: &mut Desk) {
+    if holds == Holds::Tool(Tool::Block, Do::Block) {
+        let find = desk.windows.find.trim().to_lowercase();
+        let named = |s: &(&str, &str, &str)| find.len() > 2 && s.0.starts_with(&find);
+        if let Some(shape) = tools::block::SHAPES.iter().position(named) {
+            desk.strip.block = shape;
+        }
+    }
     match holds {
         Holds::Tool(_, id) => desk.order(id),
         Holds::Kind(i) => {
@@ -525,5 +593,31 @@ mod tests {
             "{names:?}"
         );
         assert_eq!(nearest(&desk).unwrap().words, "Shotgun");
+    }
+
+    #[test]
+    fn the_search_knows_what_people_call_things() {
+        let mut desk = Desk::default();
+        for (find, shelf, first, count) in [
+            ("monster", "enemies", "Gunbot", 0),
+            ("enemy", "enemies", "Gunbot", 0),
+            ("lamp", "light", "Light", 2),
+            ("wall", "build", "Room", 2),
+            ("stairs", "build", "Block", 1),
+            ("spawn", "start", "Player start", 1),
+            ("gun", "weapons", "Pistol", 0),
+            ("health", "health", "Shells", 0),
+            ("first aid", "health", "First-aid kit", 1),
+        ] {
+            desk.windows.find = find.into();
+            let rows = rows(&desk).0;
+            assert_eq!(ALL[rows[0].shelf].word, shelf, "{find}");
+            let lines = rows.iter().filter_map(|r| Some((r.shelf, r.line?)));
+            let lines: Vec<&str> = lines.map(|(s, l)| ALL[s].lines[l].words).collect();
+            assert!(lines.contains(&first), "{find} {lines:?}");
+            assert!(count == 0 || lines.len() == count, "{find} {lines:?}");
+        }
+        desk.windows.find = "monster".into();
+        assert_eq!(rows(&desk).0.len(), ALL[4].lines.len() + 1);
     }
 }

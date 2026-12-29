@@ -70,6 +70,25 @@ pub fn flat(shape: &Shape, shown: &Shown, kind: Kind, at: [f64; 3], reach: f64) 
     found.into_iter().map(|f| f.3).collect()
 }
 
+pub fn side(shape: &Shape, place: Place, kind: Kind, at: [f64; 3]) -> Option<(String, f64)> {
+    let (a, b, _) = kind.axes();
+    let deep = 3 - a - b;
+    let far = |flank: &nxmap::Flank| {
+        let ring = &flank.ring;
+        let edges = ring.iter().zip(ring.iter().cycle().skip(1));
+        let edges = edges.map(|(p, q)| [p, q].map(|p| p.map(|v| v as f32)));
+        edges
+            .map(|line| near(&line, a, b, [at[a], at[b]]))
+            .fold(f64::INFINITY, f64::min)
+    };
+    let own = shape.geometry.flanks.iter();
+    let own = own.filter(|f| f.place == place && f.normal[deep].abs() < 0.5);
+    let near = own
+        .map(|f| (f, far(f)))
+        .min_by(|f, g| f.1.total_cmp(&g.1))?;
+    Some((near.0.name.clone(), near.1))
+}
+
 pub fn frame(shape: &Shape, shown: &Shown, kind: Kind, from: [f64; 3], to: [f64; 3]) -> Vec<Place> {
     let (a, b, _) = kind.axes();
     let holds = |body: &&Body| {
@@ -197,7 +216,7 @@ fn moving(geometry: &Geometry, mut take: impl FnMut(Place, &Zone, [[f32; 3]; 3])
     }
 }
 
-fn leaves(
+pub fn leaves(
     shape: &Shape,
     from: [f64; 3],
     ray: [f64; 3],

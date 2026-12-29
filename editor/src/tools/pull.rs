@@ -1,10 +1,11 @@
 use super::draft;
 use super::grips::{
-    self, Grip, fit_way, joins_with, number, other_rooms, set_spot, side_title, side_words, signed,
-    spots, stops,
+    self, Grip, fit_way, joins_with, number, other_rooms, set_spot, side_words, signed, spots,
+    stops,
 };
 use super::handles::{self, NAMES, Sight, Sweep};
 use super::magnet::{self, Snap};
+use super::sides::{self, Wall};
 use super::{select, stands};
 use crate::desk::{Desk, Kind};
 use crate::keys;
@@ -216,6 +217,8 @@ pub struct Pull {
     pub at: [f64; 3],
     pub hub: [f64; 3],
     pub copy: Option<select::Moves>,
+    walls: Vec<Wall>,
+    went: f64,
     anchor: [f64; 3],
     frame: Frame,
     all: Vec<Place>,
@@ -264,8 +267,9 @@ fn lost(plan: &Value, place: &Place) -> Option<Problem> {
 
 pub fn breaks(desk: &Desk) -> String {
     let (kept, now) = (desk.doc.kept(), desk.doc.plan());
-    let mut rooms = desk.doc.chosen().iter().filter(|p| p.list == "rooms");
-    if Arc::ptr_eq(kept, now) || rooms.next().is_none() {
+    let own = desk.doc.chosen().iter().copied();
+    let mut own = own.chain(sides::places(desk));
+    if Arc::ptr_eq(kept, now) || !own.any(|p| p.list == "rooms") {
         return String::new();
     }
     let room = |plan, way, key| rows::room(plan, rows::word(way, key));
@@ -296,16 +300,27 @@ pub fn breaks(desk: &Desk) -> String {
 
 impl Pull {
     pub fn new(grip: Grip, sight: Sight, mouse: [f32; 2], desk: &Desk) -> Option<Pull> {
-        let known = match &grip {
-            Grip::Wall { place, .. } => Some(*place),
-            _ => None,
+        let walls = match &grip {
+            Grip::Wall {
+                place, side, out, ..
+            } => sides::pushed(desk, *place, side, *out),
+            _ => vec![],
         };
-        let target = match known {
-            Some(place) => {
-                let row = desk.doc.row(&place);
-                let limits = row.and_then(|r| size::limits(place.list, r));
+        let target = match walls.first() {
+            Some(lead) => {
+                let row = desk.doc.row(&lead.place);
+                let limits = row.and_then(|r| size::limits(lead.place.list, r));
+                let mut places = vec![lead.place];
+                places.extend(walls.iter().map(|w| w.place));
+                let mut seen = vec![];
+                places.retain(|p| {
+                    !seen.contains(p) && {
+                        seen.push(*p);
+                        true
+                    }
+                });
                 grips::Target {
-                    places: vec![place],
+                    places,
                     limits: limits.unwrap_or_default(),
                     sized: true,
                 }
@@ -388,6 +403,8 @@ impl Pull {
             at,
             hub,
             copy: None,
+            walls,
+            went: 0.0,
             anchor,
             frame,
             all,
@@ -572,12 +589,7 @@ impl Pull {
             }
             Grip::Reach(ways) => self.reach(ways, by, &what, desk),
             Grip::Ring(axis) => self.turn(axis, turn, &what, desk),
-            Grip::Wall {
-                place,
-                side,
-                out,
-                at,
-            } => self.wall(place, &side, out, at, by, &what, desk),
+            Grip::Wall { out, at, .. } => self.wall(out, at, by, desk),
         }
     }
 
@@ -964,72 +976,93 @@ impl Pull {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn wall(
-        &mut self,
-        place: Place,
-        side: &str,
-        out: [f64; 3],
-        at: [f64; 3],
-        by: [f64; 3],
-        what: &str,
-        desk: &mut Desk,
-    ) {
-        let axis = (0..3).find(|i| out[*i].abs() > 0.99);
+    fn wall(&mut self, out: [f64; 3], at: [f64; 3], by: [f64; 3], desk: &mut Desk) {
+        let Some(lead) = self.walls.first() else {
+            return;
+        };
         let far: f64 = (0..3).map(|i| out[i] * by[i]).sum();
-        let mut way = [0; 3];
-        if let Some(i) = axis {
-            way[i] = if out[i] > 0.0 { 1 } else { -1 };
-        }
-        let far = match axis {
-            Some(i) if self.old != Limits::default() => {
-                let by = out.map(|v| v * far);
-                let new = magnet::sized(desk, self.old, way, by, &self.places);
+        let way = lead.way();
+        let far = match (lead.axis, lead.box_) {
+            (Some(i), Some(old)) => {
+                let new = magnet::sized(desk, old, way, out.map(|v| v * far), &self.places);
                 if way[i] > 0 {
-                    new.1[i] - self.old.1[i]
+                    new.1[i] - old.1[i]
                 } else {
-                    self.old.0[i] - new.0[i]
+                    old.0[i] - new.0[i]
                 }
             }
-            Some(i) => (desk.snapped(at[i] + out[i] * far) - at[i]) * out[i].signum(),
-            None => desk.snapped(far),
+            (Some(i), None) => (desk.snapped(at[i] + out[i] * far) - at[i]) * out[i].signum(),
+            _ => desk.snapped(far),
         };
-        let rock = magnet::rock(desk);
         let rooms = self.rooms(desk);
-        let room = self.is_room();
-        let went = std::cell::Cell::new(far);
-        self.put(desk, |row| {
-            let before = row.clone();
-            size::push(place.list, row, side, out, far);
-            let new = size::limits(place.list, row).filter(|_| room);
-            if let (Some(new), Some(i), Some(rock)) = (new, axis, rock) {
-                let off = near::keeps(&rooms, new, way, rock);
-                let back = if way[i] > 0 {
-                    new.1[i] - off.1[i]
+        let rock = magnet::rock(desk);
+        let stops = |wall: &Wall| {
+            let (new, i) = wall.pushed(far).zip(wall.axis)?;
+            let rock = rock.filter(|_| wall.place.list == "rooms")?;
+            let way = wall.way();
+            let off = near::keeps(&rooms, new, way, rock);
+            Some(if way[i] > 0 {
+                far - (new.1[i] - off.1[i])
+            } else {
+                far - (off.0[i] - new.0[i])
+            })
+        };
+        let went = self.walls.iter().filter_map(stops).fold(far, f64::min);
+        let _ = self.change(desk, &self.places, |plan, all| {
+            for wall in &self.walls {
+                let place = if self.start.is_some() {
+                    all[0]
                 } else {
-                    off.0[i] - new.0[i]
+                    wall.place
                 };
-                if back != 0.0 {
-                    went.set(far - back);
-                    *row = before;
-                    size::push(place.list, row, side, out, far - back);
-                }
+                wall.push(plan, place, went);
             }
         });
-        let went = went.get();
-        let name = side_title(side, room);
-        self.words = format!("Push {what}");
-        let now = desk.doc.row(&place);
-        if let Some(now) = now.and_then(|r| size::limits(place.list, r)) {
+        let went = lead
+            .gone(desk)
+            .filter(|_| self.start.is_none())
+            .unwrap_or(went);
+        let room = Some(lead.place).filter(|p| p.list == "rooms");
+        let now = room.and_then(|p| size::limits(p.list, desk.doc.row(&p)?));
+        let joins = now.map_or(String::new(), |now| joins_with(&rooms, self.old, now));
+        let (title, name) = if self.walls.len() > 1 {
+            (sides::title(desk), sides::title(desk))
+        } else {
+            let words = sides::said(desk, &lead.place, &lead.side);
+            (format!("{}, {words}", self.what(desk)), first_up(&words))
+        };
+        self.words = format!("Push {title}");
+        if let Some(now) = lead.pushed(went) {
             magnet::checks(desk, now);
         }
         let holds = magnet::says(desk);
-        self.says = format!("{name} {}{}{holds}", signed(went), self.joins(desk));
+        self.went = went;
+        self.says = format!("{name} {}{joins}{}{holds}", signed(went), breaks(desk));
         self.tag = signed(went);
     }
 }
 
 impl Pull {
+    pub fn show_walls(&self, ui: &mut Ui, view: &Flat) {
+        let tint = colour::CHOSEN;
+        for wall in &self.walls {
+            let to =
+                |p: [f64; 3], far: f64| view.to_view([0, 1, 2].map(|i| p[i] + wall.out[i] * far));
+            let mut edges = wall.edges().collect::<Vec<_>>();
+            let long = |(p, q): &([f64; 3], [f64; 3])| {
+                let (p, q) = (view.to_view(*p), view.to_view(*q));
+                (p[0] - q[0]).hypot(p[1] - q[1])
+            };
+            edges.sort_by(|a, b| long(b).total_cmp(&long(a)));
+            let Some((p, q)) = edges.first().copied() else {
+                continue;
+            };
+            let ring = [to(p, 0.0), to(q, 0.0), to(q, self.went), to(p, self.went)];
+            ui.paint.shape(&ring, thin(tint, 64));
+            ui.paint.line(ring[0], ring[1], 1.0, thin(tint, 150));
+        }
+    }
+
     pub fn shows_tag(&self) -> bool {
         let shown = matches!(self.grip, Grip::Wall { .. });
         !shown && !self.tag.is_empty() && !self.shows_sides() && !self.shows_way()
@@ -1054,7 +1087,7 @@ impl Pull {
             grips::went(ui, view, now, by);
             return;
         }
-        let sized = matches!(self.grip, Grip::Side(_) | Grip::Wall { .. } | Grip::All);
+        let sized = matches!(self.grip, Grip::Side(_) | Grip::All);
         if !sized || self.old == Limits::default() || self.frame.turn != 0.0 {
             return;
         }
@@ -1093,6 +1126,13 @@ impl Pull {
             }
         }
     }
+}
+
+fn first_up(words: &str) -> String {
+    let mut letters = words.chars();
+    letters
+        .next()
+        .map_or(String::new(), |c| c.to_uppercase().chain(letters).collect())
 }
 
 fn whole((min, max): Limits) -> Limits {

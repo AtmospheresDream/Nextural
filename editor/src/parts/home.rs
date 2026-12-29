@@ -18,11 +18,12 @@ pub const LOST: &str = "Zortch was not found on this computer.";
 pub const STEPS: &str = "Ten small steps, and at the end you play it.";
 pub const WITHOUT: &str =
     "You can build maps without it, but the walls have no pictures and Play cannot start.";
-const NEWS: [&str; 4] = [
+const NEWS: [&str; 5] = [
+    "Click a wall twice and you have that wall alone: give it its own texture, or push it with its arrow.",
     "A new window: the Toolbox at the left, the Map Explorer and Properties at the right.",
-    "Drag a line of the Toolbox onto the plan or into the 3D view, and the thing stands there.",
+    "Help has a new tour. It shows you where everything is, and Where do I find ...? shows any place again.",
+    "Five new looks are in View, Look. The window you know is there too, it is called Classic.",
     "The box under Properties says what the chosen line is for.",
-    "The window you know is still here: View, Look, Classic.",
 ];
 
 fn link(ui: &mut Ui, name: &str, [x, y]: [f32; 2], words: &str, most: f32) -> bool {

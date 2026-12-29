@@ -17,7 +17,7 @@ For a picture of your own, drop a PNG on the window or take Tools, Add your own 
 
 ## Put it on
 
-All of this happens in the 3D view with the tool Texture. One wall has a separate setting in Select. When the sides have different sizes, the strip says mixed. Type a size to set it on all the chosen sides.
+All of this happens in the 3D view with the tool Texture. In Select you can choose one wall as well and set its texture on the right, see [One wall alone](building.md#one-wall-alone). When the sides have different sizes, the strip says mixed. Type a size to set it on all the chosen sides.
 
 | Mouse | What it does |
 | --- | --- |

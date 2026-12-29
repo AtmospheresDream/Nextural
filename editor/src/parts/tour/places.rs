@@ -21,22 +21,26 @@ pub const OLD: [(&str, &str); 3] = [
     ("walk.maps", "All your maps"),
 ];
 
-pub const FINDS: [(&str, &str); 16] = [
+pub const FINDS: [(&str, &str); 20] = [
     ("A room", "find.room"),
+    ("One wall of a room", "find.wall"),
     ("A door or a window between two rooms", "find.door"),
     ("Blocks, pillars, stairs and lifts", "find.blocks"),
-    ("Monsters", "find.enemies"),
+    ("Enemies, the monsters", "find.enemies"),
     ("Weapons and ammunition", "find.weapons"),
     ("Food, armour and keys", "find.food"),
     ("Player start and exit", "find.start"),
-    ("Lamps", "find.light"),
-    ("Pictures for walls and floors", "find.texture"),
+    ("Lights and lamps", "find.light"),
+    ("The light of the whole map", "find.base"),
+    ("Textures for walls and floors", "find.texture"),
     ("A door that waits for something", "find.connect"),
     ("The size, the colour or the name of a thing", "find.values"),
     ("Take something back", "find.undo"),
     ("My other maps", "find.maps"),
+    ("A new map", "find.new-map"),
     ("What is wrong with my map", "find.faults"),
     ("Hide the names, the lamps or the walls", "find.shown"),
+    ("Play my map", "find.play"),
     ("A file for a friend", "zip"),
 ];
 
@@ -73,7 +77,7 @@ const PLAN: Hop = (
 );
 const POINTER: Hop = (
     "toolbox.build",
-    "Pointer is in the Toolbox, under Build. Click the plus sign in front of Build.",
+    "Pointer is in the Toolbox, under Build. Click the line Build, and it opens.",
 );
 const THING: Hop = (
     "tool.thing",
@@ -182,10 +186,16 @@ pub const WAYS: &[Way] = &[
     },
     Way {
         key: "walk.faults",
-        window: &[(
-            "dock.problems",
-            "Quarry checks your map all the time. If something is missing or wrong, it stands in a list that opens here. Click a line twice, and you are at the place.",
-        )],
+        window: &[
+            (
+                "dock.problems",
+                "Quarry checks your map all the time. If something is missing or wrong, it stands in a list that opens here. Click a line twice, and you are at the place.",
+            ),
+            (
+                "dock.faults+dock.problems",
+                "Quarry checks your map all the time. If something is missing or wrong, it stands in this list. Click a line twice, and you are at the place.",
+            ),
+        ],
         classic: &[(
             "status.problems",
             "Quarry checks your map all the time. If something is missing or wrong, it stands in a list that opens here. Click a line twice, and you are at the place.",
@@ -222,7 +232,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.build",
-                "Rooms are in the Toolbox, under Build. Click the plus sign in front of Build.",
+                "Rooms are in the Toolbox, under Build. Click the line Build, and it opens.",
             ),
             (
                 "tool.room",
@@ -244,7 +254,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.light",
-                "It is dark in the room. Lamps are in the Toolbox, under Light and texture. Click the plus sign in front of it.",
+                "It is dark in the room. Lamps are in the Toolbox, under Light and texture. Click that line, and it opens.",
             ),
             (
                 "tool.light",
@@ -354,7 +364,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.start",
-                "The player needs a place to begin. It is in the Toolbox, under Start and exit. Click the plus sign in front of it.",
+                "The player needs a place to begin. It is in the Toolbox, under Start and exit. Click that line, and it opens.",
             ),
             (
                 "toolbox.start.player-start",
@@ -384,7 +394,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.start",
-                "The exit is in the Toolbox, under Start and exit. Click the plus sign in front of it.",
+                "The exit is in the Toolbox, under Start and exit. Click that line, and it opens.",
             ),
             (
                 "toolbox.start.exit",
@@ -411,7 +421,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.weapons",
-                "Weapons are in the Toolbox, under Weapons. Click the plus sign in front of it.",
+                "Weapons are in the Toolbox, under Weapons. Click the line Weapons, and it opens.",
             ),
             (
                 "toolbox.weapons.shotgun",
@@ -438,7 +448,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.enemies",
-                "Monsters are in the Toolbox, under Enemies. Click the plus sign in front of it.",
+                "Monsters are in the Toolbox, under Enemies. Click the line Enemies, and it opens.",
             ),
             (
                 "toolbox.enemies.brute",
@@ -476,7 +486,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.build",
-                "Now a second room. Click the plus sign in front of Build, in the Toolbox.",
+                "Now a second room. Click the line Build in the Toolbox, and it opens.",
             ),
             (
                 "tool.room",
@@ -497,7 +507,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.connect",
-                "The door should stay shut until the monster is dead. For that there is the group Connect in the Toolbox. Click the plus sign in front of it.",
+                "The door should stay shut until the monster is dead. That is in the Toolbox, under Connect. Click the line Connect, and it opens.",
             ),
             (
                 "tool.connect",
@@ -520,7 +530,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.light",
-                "The pictures on walls and floors are called textures. They are in the Toolbox, under Light and texture. Click the plus sign in front of it.",
+                "The pictures on walls and floors are called textures. They are in the Toolbox, under Light and texture. Click that line, and it opens.",
             ),
             (
                 "tool.texture",
@@ -544,7 +554,7 @@ pub const WAYS: &[Way] = &[
             ),
             (
                 "browser.tiles",
-                "These are the pictures that are in your map already. The box above them has all the others. Click a picture that you like.",
+                "These are the pictures for walls and floors. The box above them says which: those of this map, or all of Zortch. Click a picture that you like.",
             ),
         ],
         classic: &[(
@@ -636,7 +646,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.build",
-                "Rooms are in the Toolbox, under Build. Click the plus sign in front of Build.",
+                "Rooms are in the Toolbox, under Build. Click the line Build, and it opens.",
             ),
             (
                 "tool.room",
@@ -657,7 +667,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.start",
-                "They are in the Toolbox, under Start and exit. Click the plus sign in front of it.",
+                "They are in the Toolbox, under Start and exit. Click that line, and it opens.",
             ),
             (
                 "toolbox.start.player-start+toolbox.start.exit",
@@ -683,7 +693,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.light",
-                "The pictures on walls and floors are called textures. They are in the Toolbox, under Light and texture. Click the plus sign in front of it.",
+                "The pictures on walls and floors are called textures. They are in the Toolbox, under Light and texture. Click that line, and it opens.",
             ),
             (
                 "tool.texture",
@@ -704,7 +714,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.build",
-                "Doors are in the Toolbox, under Build. Click the plus sign in front of Build.",
+                "Doors are in the Toolbox, under Build. Click the line Build, and it opens.",
             ),
             (
                 "tool.door",
@@ -725,7 +735,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.build",
-                "They are in the Toolbox, under Build. Click the plus sign in front of Build.",
+                "They are in the Toolbox, under Build. Click the line Build, and it opens.",
             ),
             (
                 "tool.block+tool.lift",
@@ -746,7 +756,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.enemies",
-                "Monsters are in the Toolbox, under Enemies. Click the plus sign in front of it.",
+                "Monsters are in the Toolbox, under Enemies. Click the line Enemies, and it opens.",
             ),
             (
                 "toolbox.enemies.brute",
@@ -772,7 +782,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.weapons",
-                "Weapons are in the Toolbox, under Weapons. Click the plus sign in front of it.",
+                "Weapons are in the Toolbox, under Weapons. Click the line Weapons, and it opens.",
             ),
             (
                 "toolbox.weapons.shotgun",
@@ -798,7 +808,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.health",
-                "Food and armour are in the group Ammunition and health. Click the plus sign in front of it.",
+                "Food and armour are in the Toolbox, under Ammunition and health. Click that line, and it opens.",
             ),
             (
                 "toolbox.health.burger",
@@ -827,7 +837,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.light",
-                "Lamps are in the Toolbox, under Light and texture. Click the plus sign in front of it.",
+                "Lamps are in the Toolbox, under Light and texture. Click that line, and it opens.",
             ),
             (
                 "tool.light",
@@ -848,7 +858,7 @@ pub const WAYS: &[Way] = &[
             LOOK,
             (
                 "toolbox.connect",
-                "It is in the Toolbox, under Connect. Click the plus sign in front of Connect.",
+                "It is in the Toolbox, under Connect. Click the line Connect, and it opens.",
             ),
             (
                 "tool.connect",
@@ -910,11 +920,83 @@ pub const WAYS: &[Way] = &[
         )],
     },
     Way {
-        key: "find.faults",
-        window: &[(
-            "dock.problems",
-            "Click here, and a list opens with everything that is missing or wrong.",
+        key: "find.wall",
+        window: &[
+            (
+                "tab.split",
+                "You need the 3D view for this. Click Split, and you see it beside the map from above.",
+            ),
+            (
+                "3d",
+                "Click a wall in here, and you have the room. Click the same wall again, and you have this wall alone. Ctrl and a click add another one.",
+            ),
+        ],
+        classic: &[(
+            "3d",
+            "Click a wall in here, and you have the room. Click the same wall again, and you have this wall alone. Ctrl and a click add another one.",
         )],
+    },
+    Way {
+        key: "find.base",
+        window: &[
+            NO_VALUES,
+            OPENS_VALUES,
+            BEHIND_VALUES,
+            (
+                "properties.list",
+                "The light is a value of the whole map. Click this list, and choose The whole map at the top.",
+            ),
+            ("popup.the-whole-map", "Click The whole map."),
+            (
+                "values.base-light.label+values.base-light",
+                "Base light is the light that is everywhere, also where no lamp hangs. With a larger number the whole map gets brighter.",
+            ),
+        ],
+        classic: &[
+            (
+                "column.map",
+                "The light is a value of the whole map. Click Map here.",
+            ),
+            (
+                "values.base-light.label+values.base-light",
+                "Base light is the light that is everywhere, also where no lamp hangs. With a larger number the whole map gets brighter.",
+            ),
+        ],
+    },
+    Way {
+        key: "find.new-map",
+        window: &[
+            ("menu.file", "A new map is in the menu File. Click it."),
+            ("popup.map.new", "Click New map."),
+        ],
+        classic: &[
+            ("menu.map", "A new map is in the menu Map. Click it."),
+            ("popup.map.new", "Click New map."),
+        ],
+    },
+    Way {
+        key: "find.play",
+        window: &[(
+            "play",
+            "Click the green triangle, and the game starts with your map. In the list beside it you choose where the game begins, and how hard it is.",
+        )],
+        classic: &[(
+            "map.play+play.more",
+            "Click the green triangle, and the game starts with your map. The small arrow beside it has more to choose, for example how hard the game is.",
+        )],
+    },
+    Way {
+        key: "find.faults",
+        window: &[
+            (
+                "dock.problems",
+                "Click here, and a list opens with everything that is missing or wrong.",
+            ),
+            (
+                "dock.faults+dock.problems",
+                "This list has everything that is missing or wrong. Click a line twice, and you are at the place.",
+            ),
+        ],
         classic: &[(
             "status.problems",
             "Click here, and a list opens with everything that is missing or wrong.",

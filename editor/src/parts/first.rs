@@ -38,6 +38,7 @@ pub struct Shared {
     pub no_game: String,
     pub fault: String,
     pub high: f32,
+    pub steady: bool,
 }
 
 const BEGIN: [(&str, &str, &str); 2] = [
@@ -74,8 +75,8 @@ impl Glance {
         }
     }
 
-    fn show(&mut self, ui: &mut Ui, room: Area) {
-        if self.slow > 1 {
+    fn show(&mut self, ui: &mut Ui, room: Area, steady: bool) {
+        if self.slow > 1 && !steady {
             self.plain(ui, room);
             return;
         }
@@ -229,7 +230,7 @@ impl First {
         let (head, words) = if desk.first.old {
             (
                 "Quarry has a new window",
-                "The window you know is marked. Click the other name to see the new one at the right.",
+                "The window you know is marked. Click another name to see the new one at the right.",
             )
         } else {
             (
@@ -255,7 +256,7 @@ impl First {
             } else if on {
                 ui.paint.fill(row, look.on);
             }
-            ui.say([row.x + 6.0, row.y + 2.0], theme.name(), ink);
+            ui.say([row.x + 6.0, row.y + 2.0], theme.told(), ink);
             if touch.press.is_some() && !on {
                 desk.theme = theme;
                 ui.again();
@@ -382,7 +383,7 @@ impl Part for First {
         }
         glance.desk.theme = desk.theme;
         glance.desk.dark = desk.dark;
-        glance.show(ui, rest);
+        glance.show(ui, rest, desk.first.steady);
         if taken {
             match desk.first.page {
                 Page::Look => self.take(ui, desk),

@@ -1,6 +1,7 @@
 use super::{Part, sample};
 use crate::desk::{Desk, Pane, Tool};
 use crate::files::Files;
+use crate::look::Theme;
 use crate::paint::{Area, area};
 use crate::plan::kinds::KINDS;
 use crate::plan::mend::{self, Mend};
@@ -301,6 +302,11 @@ fn heads(ui: &mut Ui, row: Area) {
     }
 }
 
+pub fn waits(desk: &Desk) -> bool {
+    let draws = desk.doc.is_sketch() && desk.theme != Theme::Classic;
+    !desk.live.is_checked(&desk.doc) && !draws
+}
+
 impl Part for Checks {
     fn tick(&mut self, _: &mut Ui, desk: &mut Desk, _: &mut Files) {
         if desk.sample {
@@ -364,7 +370,7 @@ impl Part for Checks {
         if self.rows.is_empty() {
             let words = if !desk.facts.map {
                 "No map is open."
-            } else if !desk.live.is_checked(&desk.doc) {
+            } else if waits(desk) {
                 "Checking"
             } else {
                 "Nothing is wrong with this map."

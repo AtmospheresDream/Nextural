@@ -1,4 +1,5 @@
 use super::handles::{Mode, mode};
+use super::sides::{self, Pick};
 use super::{Hand, Space, grips, magnet, stands};
 use crate::commands::Do;
 use crate::desk::{Desk, Kind, Tool};
@@ -28,9 +29,10 @@ pub struct Moves {
 
 enum Drag {
     Waits {
-        hits: Vec<Hit>,
+        picks: Vec<Pick>,
         moves: bool,
-        was: bool,
+        chosen: bool,
+        takes: Option<Place>,
     },
     Move(Moves),
     Frame {
@@ -164,9 +166,13 @@ pub fn hits(ui: &Ui, view: &Flat, desk: &Desk) -> Vec<Hit> {
 }
 
 pub fn click(ui: &Ui, view: &Flat, desk: &mut Desk) {
-    let hits = hits(ui, view, desk);
-    let was = hits.iter().any(|h| desk.doc.is_chosen(&h.place));
-    Select::clicks(ui, &hits, was, desk);
+    let picks = sides::picks(&hits(ui, view, desk), view, ui.mouse, desk);
+    clicks(ui, &picks, desk);
+}
+
+fn clicks(ui: &Ui, picks: &[Pick], desk: &mut Desk) {
+    let through = desk.theme == Theme::Classic || keys::alt(ui.mods);
+    sides::clicks(picks, keys::ctrl(ui.mods), through, desk);
 }
 
 pub fn click_space(ui: &Ui, view: &Space, desk: &mut Desk) {
@@ -176,31 +182,17 @@ pub fn click_space(ui: &Ui, view: &Space, desk: &mut Desk) {
     let struck = hit.as_ref().map(|h| h.at);
     let hit = hit.and_then(|h| Some((desk.now(h.place)?, h.side)));
     match hit {
-        Some((place, Some(side))) if desk.strip.select_wall && desk.tool == Tool::Select => {
-            let mut sides = if more {
-                desk.doc.chosen_sides().to_vec()
-            } else {
-                vec![]
-            };
-            let one = (place, side);
-            let on = sides.contains(&one);
-            sides.retain(|s| *s != one);
-            if !on {
-                sides.push(one);
-            }
-            desk.doc.choose_sides(&sides);
-        }
-        Some((place, _)) => {
+        Some((place, side)) => {
             let whole = Place {
                 part: None,
                 ..place
             };
-            choose(desk, whole, more);
+            sides::lands(desk, whole, side.as_deref(), more);
         }
         None if !more => desk.doc.choose(&[]),
         None => {}
     }
-    let mid = grips::middle_of(desk);
+    let mid = grips::middle_of(desk).or_else(|| sides::middle(desk));
     desk.grasp = struck
         .zip(mid)
         .map(|(p, mid)| (desk.doc.picks(), [0, 1, 2].map(|i| p[i] - mid[i])));
@@ -209,32 +201,25 @@ pub fn click_space(ui: &Ui, view: &Space, desk: &mut Desk) {
 impl Select {
     fn starts(&mut self, ui: &Ui, view: &Flat, desk: &mut Desk) {
         let hits = hits(ui, view, desk);
+        let picks = sides::picks(&hits, view, ui.mouse, desk);
         let was = hits.iter().any(|h| desk.doc.is_chosen(&h.place));
         let more = keys::ctrl(ui.mods);
-        let first = hits.first().filter(|h| h.firm && !was && !more).copied();
-        if let Some(first) = first {
-            choose(desk, first.place, false);
-        }
-        self.drag = Some(Drag::Waits {
-            moves: !more && (was || first.is_some()),
-            was,
-            hits,
-        });
-    }
-
-    fn clicks(ui: &Ui, hits: &[Hit], was: bool, desk: &mut Desk) {
-        let more = keys::ctrl(ui.mods);
-        let through = desk.theme == Theme::Classic || keys::alt(ui.mods);
-        let on = hits.iter().position(|h| desk.doc.is_chosen(&h.place));
-        let next = match on {
-            Some(i) if was && !more && through => hits.get((i + 1) % hits.len()),
-            _ => hits.first(),
-        };
-        match next {
-            Some(hit) => choose(desk, hit.place, more),
-            None if !more => desk.doc.choose(&[]),
+        let firm = hits.first().is_some_and(|h| h.firm) && !was && !more;
+        let mut takes = None;
+        match picks.first().filter(|_| firm) {
+            Some(Pick::Side(..)) => takes = hits.first().map(|h| h.place),
+            Some(Pick::Whole(place)) => {
+                choose(desk, *place, false);
+                desk.sides.takes(&picks);
+            }
             None => {}
         }
+        self.drag = Some(Drag::Waits {
+            moves: !more && (was || firm),
+            chosen: firm && takes.is_none(),
+            takes,
+            picks,
+        });
     }
 }
 
@@ -350,6 +335,13 @@ pub fn nudge(ui: &mut Ui, desk: &Desk) -> [f64; 3] {
 }
 
 pub fn arrows(ui: &mut Ui, desk: &mut Desk) {
+    if !desk.doc.chosen_sides().is_empty() && desk.tool == Tool::Select {
+        let by = nudge(ui, desk);
+        if by != [0.0; 3] {
+            sides::nudge(desk, by);
+        }
+        return;
+    }
     if desk.column.fresh.is_none() && desk.doc.chosen().is_empty() {
         pans(ui, desk);
         return;
@@ -430,8 +422,11 @@ impl Hand for Select {
             return;
         }
         let far = (0..2).any(|i| (ui.mouse[i] - touch.from[i]).abs() > STARTS);
-        if far && let Some(Drag::Waits { moves, .. }) = &self.drag {
+        if far && let Some(Drag::Waits { moves, takes, .. }) = &self.drag {
             let from = view.to_map(touch.from);
+            if let Some(place) = takes {
+                choose(desk, *place, false);
+            }
             if *moves && turns(desk) {
                 self.drag = None;
                 desk.say("Drag the ring to turn it.");
@@ -454,9 +449,7 @@ impl Hand for Select {
             return;
         }
         match self.drag.take() {
-            Some(Drag::Waits { hits, was, moves }) if was || !moves => {
-                Select::clicks(ui, &hits, was, desk);
-            }
+            Some(Drag::Waits { picks, chosen, .. }) if !chosen => clicks(ui, &picks, desk),
             Some(Drag::Move(moves)) => moves.end(desk),
             Some(Drag::Frame { from, kind }) => {
                 let to = view.to_map(ui.mouse);

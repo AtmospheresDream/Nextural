@@ -15,6 +15,7 @@ pub mod preview;
 pub mod pull;
 pub mod room;
 pub mod select;
+pub mod sides;
 pub mod stands;
 pub mod texture;
 pub mod thing;
@@ -168,6 +169,7 @@ pub fn tick(ui: &mut Ui, desk: &mut Desk) {
         desk.aim = Default::default();
         desk.say("");
     }
+    sides::tick(ui, desk);
     with(desk, |tools, desk| {
         tools.grips.tick(ui, desk);
         tools.of(desk.tool).tick(ui, desk);
@@ -292,7 +294,7 @@ pub fn order(id: Do, ui: &mut Ui, desk: &mut Desk) -> bool {
         if tools.of(desk.tool).order(id, ui, desk) {
             return true;
         }
-        if handles::order(id, desk) || turning::order(id, desk) {
+        if sides::order_of(id, desk) || handles::order(id, desk) || turning::order(id, desk) {
             return true;
         }
         draft::is_on(desk) && draft::takes(id, desk)

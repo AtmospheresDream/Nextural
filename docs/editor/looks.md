@@ -48,11 +48,11 @@ Every window at the side or the bottom has a title bar with its name and a cross
 
 `parts/toolbox.rs`. Its table `ALL` has the groups and their lines: the tools, and every thing that the game has, from `plan/kinds.rs`. A test says that each stands there once. A click on a line takes the tool or the thing. Dragging a line onto the plan or into the 3D view puts it there at once, and the Pointer comes back. A room or a block that is dropped gets a usual size, and Room, Block and Lift stay yellow like a drawn one.
 
-The search leaves the lines that fit and opens their groups. Enter takes the nearest one.
+The search leaves the lines that fit and opens their groups. Enter takes the nearest one. It also knows other words for a line and for a group, such as monster, lamp and stairs. They are in the tables `LINES` and `GROUPS`.
 
 ### Map Explorer
 
-`parts/explorer.rs`. The tree of the mod: its maps, of the open map the rooms, in each room its walls, floor and ceiling and what stands in it, then what stands in no room, the scripts and the numbers. A click chooses, Ctrl and a click adds, a double click goes there. What is chosen in a view is shown in the tree, and its room opens. The right button has the menu of the views.
+`parts/explorer.rs`. The tree of the mod: its maps, of the open map the rooms, in each room its walls, floor and ceiling and what stands in it, then what stands in no room, the scripts and the numbers. A click chooses, Ctrl and a click adds, a double click goes there. This works for one wall as for a thing. What is chosen in a view is shown in the tree, and its room opens. The right button has the menu of the views.
 
 ### Properties
 
@@ -60,7 +60,7 @@ The search leaves the lines that fit and opens their groups. Enter takes the nea
 
 The sentence comes from the field in `plan/fields.rs`, or from the table in `plan/about.rs`. A test goes through all rows and fails if one has no sentence.
 
-With the tool Texture, Properties has a second tab with the textures.
+For a chosen wall, floor or ceiling the rows are its texture, shift, size, turn and glow. With the tool Texture there is a second tab with the textures, and the title says Textures. If a side is chosen, a click on a texture puts it there at once.
 
 ### Start Page
 
@@ -111,7 +111,7 @@ An `Edge` is a line, a line with soft corners, one line that is raised or sunk, 
 | `status`, `cell` | the status bar and the edge of its cells |
 | `tip`, `note` | a hint, and the box that explains |
 
-The small pictures are the same in all themes. They are in `paint/icons.txt`, and the theme gives them their colours: `Look::outline` goes around a filled shape and is used for lines inside of one, `Look::edge` is for lines on the ground of the window. If a picture cannot be read on a theme, it gets one of its own there with the word of the theme in front, such as `olivine.tick`.
+The small pictures are the same in all themes. They are in `paint/icons.txt`, and the theme gives them their colours: `Look::outline` goes around a filled shape and is used for lines inside of one, `Look::edge` is for lines on the ground of the window. If a picture cannot be read on a theme, it gets one of its own there with the word of the theme in front, such as `olivine.tick`. In a dark field on a light window it is the one that ends with `.light`, such as `mid.light`.
 
 A new theme needs a name in `Theme` with its word, its name and its sentence, and a file in `look/` with a `Look` and a `Skin`. Nothing in `frame/` or `parts/` has to change. The test `words_can_be_read_on_every_ground_of_the_new_themes` measures the contrast: 4.5 to 1 for words, 3 to 1 for what cannot be used now.
 
@@ -154,7 +154,7 @@ Up, Down, Tab and the numbers move the mark, a click marks a name. Enter, Space,
 
 "How do you want to begin?" is a second page for somebody new who asked for no map. It has "Show me how to make a map" (`first.show`, it orders `Do::FirstMap`) and "Let me look around myself" (`first.alone`). If Zortch was not found, the page says so and has the button `first.game`.
 
-The map in the right part is "Key and door" from `doc/starts.rs`. It is read from memory, never written to the disk and never put among the recent ones. It needs no installed Zortch. If a driver is too slow for it (the first picture takes more than 300 ms), the right part shows only the plan of the map.
+The map in the right part is "Key and door" from `doc/starts.rs`. It is read from memory, never written to the disk and never put among the recent ones. It needs no installed Zortch. If a driver is too slow for it (the first picture takes more than 300 ms), the right part shows only the plan of the map. A script always gets the whole window, so that its pictures are the same on every computer.
 
 ## The tour
 
@@ -182,7 +182,10 @@ Both windows have these names while the thing is on the screen: `menu.*`, `tool.
 | `doc.start`, `doc.map`, `doc.script`, `doc.campaign`, `doc.close` | the documents |
 | `tab.plan`, `tab.split`, `tab.3d`, `tab.front`, `tab.side`, `tab.four`, `view.shown` | the tabs under the views, and Show |
 | `dock.problems`, `dock.log`, `dock.output` | the tabs at the bottom |
+| `dock.faults` | the window at the bottom while it shows Problems |
 | `script.alone`, `script.split` | the script alone or beside the map |
+| `papers.files`, `papers.numbers` | the tabs under the lists at the lower right of the campaign page |
+| `campaign.head`, `campaign.map.head`, `campaign.episode.head` | the groups in Properties on the campaign page. A click folds them. |
 | `play`, `play.how`, `map.stop` | Play, the list beside it, and Stop |
 
 | Name | What |

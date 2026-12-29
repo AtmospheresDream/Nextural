@@ -26,7 +26,7 @@ click @tour.walked
 until 1 of 10
 say a folded group
 click @toolbox.build
-until sign in front of Build.
+until Build, and it opens.
 picture folded.png
 click @tour.mark
 until under Build. Click Room
@@ -39,4 +39,24 @@ until Click Toolbox.
 picture menu.png
 click @tour.mark
 until under Build. Click Room
+say from a wall to the light of the whole map
+click @tour.mark
+until At first everything
+drag @tour.from @tour.to
+until 2 of 10
+click @tour.end
+click @explorer.room.room-1.open
+click @explorer.room.room-1.north
+until room 1, north wall
+do help.where
+until Click a line
+click @tour.lines.9
+until Click this list
+picture light-1.png
+click @tour.mark
+until Click The whole map.
+picture light-2.png
+click @tour.mark
+until Base light is the light
+picture light-3.png
 END

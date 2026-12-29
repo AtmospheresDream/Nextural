@@ -660,7 +660,7 @@ impl Painter {
             }
             Edge::Line(tint) => (tint, tint, 0.0),
             Edge::Soft(tint) => (tint, tint, n),
-            Edge::Raised(light, dark) | Edge::Sunk(dark, light) => (light, dark, 0.0),
+            Edge::Raised(top, low) | Edge::Sunk(top, low) => (top, low, 0.0),
         };
         self.flat([x + skip, y, right - skip, y + n], a);
         self.flat([x, y + n, x + n, end - n], a);

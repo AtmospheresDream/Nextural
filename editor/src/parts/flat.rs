@@ -8,7 +8,7 @@ use crate::paint::Area;
 use crate::paint::stage::{Grid, Line, Mesh, PEN, Pen, moved};
 use crate::plan::corners::Spot;
 use crate::tools;
-use crate::ui::{Touch, Ui};
+use crate::ui::{Row, Touch, Ui};
 use crate::view::{self, pick};
 use crate::window::{Button, Shape as Pointer};
 
@@ -135,8 +135,10 @@ fn grid_lines(place: &Place, kind: Kind, area: Area, size: u32) -> Vec<Line> {
     out
 }
 
-pub fn popup(ui: &mut Ui, desk: &mut Desk) {
-    Work::facts(desk);
+fn rows(desk: &Desk) -> Vec<Row> {
+    if !desk.doc.chosen_sides().is_empty() {
+        return tools::sides::popup(desk);
+    }
     let mut rows = commands::some(
         &[
             Do::Copy,
@@ -158,9 +160,19 @@ pub fn popup(ui: &mut Ui, desk: &mut Desk) {
         desk,
     );
     rows.insert(8, commands::aligns(desk));
+    let sided = |p: &crate::plan::Place| !tools::sides::all(desk, *p).is_empty();
+    if desk.doc.chosen().iter().any(sided) {
+        rows.insert(6, commands::of(Do::Walls).row(desk));
+    }
     if desk.theme != Theme::Classic {
         rows.splice(0..0, commands::some(&[Do::Behind], desk));
     }
+    rows
+}
+
+pub fn popup(ui: &mut Ui, desk: &mut Desk) {
+    Work::facts(desk);
+    let mut rows = rows(desk);
     if let Some((_, spot)) = tools::turning::corner_near(desk) {
         let id = match spot {
             Spot::Corner(_) => Do::CornerTake,
@@ -173,10 +185,13 @@ pub fn popup(ui: &mut Ui, desk: &mut Desk) {
 }
 
 fn takes(ui: &Ui, view: &view::Flat, desk: &mut Desk) {
-    let hits: Vec<_> = tools::select::hits(ui, view, desk)
-        .into_iter()
-        .map(|h| h.place)
-        .collect();
+    let hits = tools::select::hits(ui, view, desk);
+    let picks = tools::sides::picks(&hits, view, ui.mouse, desk);
+    let hits: Vec<_> = hits.into_iter().map(|h| h.place).collect();
+    if picks.iter().any(|p| p.is_on(desk)) {
+        desk.flat.behind = hits;
+        return;
+    }
     if let Some(first) = hits
         .first()
         .filter(|_| !hits.iter().any(|p| desk.doc.is_chosen(p)))

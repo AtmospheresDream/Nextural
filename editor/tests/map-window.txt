@@ -61,7 +61,7 @@ wait 100
 see North wall
 see Ceiling
 click @explorer.room.landing.north
-see One side
+see landing, north
 click @explorer.room.landing
 see A room, cut out of the
 twice @explorer.room.landing

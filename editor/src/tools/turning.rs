@@ -101,9 +101,11 @@ fn lines_up(axis: usize, to: To, words: &str, desk: &mut Desk) {
 
 pub fn corner_near(desk: &Desk) -> Option<(Place, Spot)> {
     let (at, reach) = desk.flat.spot?;
-    let [place] = desk.doc.chosen() else {
+    let sides = super::sides::places(desk);
+    let [place] = [desk.doc.chosen(), &sides].concat()[..] else {
         return None;
     };
+    let place = &place;
     let row = desk.doc.row(place)?;
     let spot = corners::near(place.list, row, at, reach)?;
     let can = match spot {
@@ -136,6 +138,7 @@ fn corner(desk: &mut Desk) {
         }
         near::pin(plan, &pins);
     });
+    desk.doc.choose(&[place]);
     desk.say(match spot {
         Spot::Corner(_) => "The corner is gone. Undo brings it back.",
         Spot::Wall(..) => "Drag the new corner where you want it.",

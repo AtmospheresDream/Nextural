@@ -2,7 +2,7 @@ use crate::desk::{Desk, LAYOUTS, Page, Pane, See, Tool};
 use crate::keys::{self, Mods};
 use crate::look::Theme;
 use crate::parts::play::{GIFTS, LEVELS, State};
-use crate::tools::{handles, magnet::Snap};
+use crate::tools::{handles, magnet::Snap, sides};
 use crate::ui::Row;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -88,6 +88,7 @@ commands! {
     Group         "edit.group"       "Group"                            "Ctrl+G"       [Edit 3]  ""       Chosen;
     Ungroup       "edit.ungroup"     "Ungroup"                          "Ctrl+U"       [Edit 3]  ""       Chosen;
     SameKind      "edit.same"        "Choose all of the same kind"      ""             [Edit 3]  ""       Chosen;
+    Walls         "edit.walls"       "Choose all walls"                 "Ctrl+Shift+W" [Edit 3]  "wall"   Chosen;
     Find          "edit.find"        "Find by name..."                  "Ctrl+F"       [Edit 3]  "look"   Map;
 
     FindTag       "edit.find-tag"    "Find by signal number..."         "Ctrl+Shift+F" [Edit 3]  "look"   Map;
@@ -171,6 +172,7 @@ commands! {
     MoreConnect   "pop.connect"      "Connect"                          ""             -         "links"  Chosen;
     OpenScript    "pop.script"       "Open its script"                  ""             -         "scr"    Chosen;
     Behind        "pop.behind"       "Choose what lies behind"          ""             -         ""       Chosen;
+    Whole         "pop.whole"        "Choose the whole room"            ""             -         "whole"  Chosen;
     AlignWest     "align.west"       "West sides"                       ""             -         "al"     Chosen;
     AlignMiddle   "align.middle"     "Middles, west to east"            ""             -         "ac"     Chosen;
     AlignEast     "align.east"       "East sides"                       ""             -         "ar"     Chosen;
@@ -218,7 +220,7 @@ impl Command {
         if self.id == Do::Group && facts.chosen < 2 {
             return false;
         }
-        if self.id == Do::Dark && desk.theme != Theme::Classic {
+        if self.id == Do::Whole && desk.doc.chosen_sides().is_empty() {
             return false;
         }
         if desk.theme == Theme::Classic && DOCKED.contains(&self.id) {
@@ -287,6 +289,16 @@ impl Command {
         handles::of(self.id).is_some() && !desk.ready
     }
 
+    pub fn called(&self, theme: Theme) -> &'static str {
+        match self.id {
+            _ if theme == Theme::Classic => self.name,
+            Do::Select => "Pointer",
+            Do::Connect => "Connection",
+            Do::Thing => "The last thing again",
+            _ => self.name,
+        }
+    }
+
     pub fn title(&self, desk: &Desk) -> String {
         if self.id == Do::FirstMap && desk.tour.is_open(desk) {
             return "Go on with the tour".into();
@@ -299,11 +311,14 @@ impl Command {
         if self.id == Do::FirstMap && desk.tour.done {
             return "Start the tour again...".into();
         }
+        if let Some(words) = sides::title_of(self.id, desk) {
+            return words.into();
+        }
         match (self.id, &desk.facts.undo, &desk.facts.redo) {
             (Do::Undo, Some(words), _) | (Do::Redo, _, Some(words)) if !words.is_empty() => {
                 format!("{}: {words}", self.name)
             }
-            _ => self.name.into(),
+            _ => self.called(desk.theme).into(),
         }
     }
 
@@ -362,10 +377,41 @@ const DOCKED: [Do; 5] = [
     Do::StartPage,
 ];
 
+const WINDOWS: [Do; 8] = [
+    Do::Toolbox,
+    Do::Explorer,
+    Do::Properties,
+    Do::Problems,
+    Do::Log,
+    Do::Output,
+    Do::StartPage,
+    Do::Script,
+];
+
 pub fn shown(desk: &Desk) -> impl Iterator<Item = &'static Command> {
     let classic = desk.theme == Theme::Classic;
-    ALL.iter()
-        .filter(move |c| !classic || !DOCKED.contains(&c.id))
+    ALL.iter().filter(move |c| match c.id {
+        Do::Dark => classic,
+        id => !classic || !DOCKED.contains(&id),
+    })
+}
+
+fn listed(menu: Menu, desk: &Desk) -> Vec<(u8, &'static Command)> {
+    let own = |c: &'static Command| Some((c.menu.filter(|m| m.0 == menu)?.1, c));
+    let mut all: Vec<_> = shown(desk).filter_map(own).collect();
+    if desk.theme == Theme::Classic {
+        return all;
+    }
+    match menu {
+        Menu::File => all.insert(1, (0, of(Do::NewMap))),
+        Menu::Tools => all.retain(|c| c.1.id != Do::Thing),
+        Menu::View => all.sort_by_key(|(group, c)| {
+            let window = WINDOWS.iter().position(|id| *id == c.id);
+            (window.is_none(), *group != 4, *group, window)
+        }),
+        _ => {}
+    }
+    all
 }
 
 pub fn picture(id: Do) -> &'static str {
@@ -374,7 +420,9 @@ pub fn picture(id: Do) -> &'static str {
         Do::Copy => "copy",
         Do::Paste => "paste",
         Do::Delete => "bin",
-        Do::NewMap => "t.map",
+        Do::NewMap => "t.new-map",
+        Do::Freeze | Do::Unlock => "t.padlock",
+        Do::Lock => "t.bricks",
         Do::Open => "t.folder",
         Do::Select => "ptr",
         Do::Room => "t.room",
@@ -393,19 +441,20 @@ pub fn picture(id: Do) -> &'static str {
 pub fn rows(menu: Menu, desk: &Desk) -> Vec<Row> {
     let mut out: Vec<Row> = vec![];
     let mut group = 0;
-    for command in shown(desk) {
-        let Some((_, next)) = command.menu.filter(|m| m.0 == menu) else {
-            continue;
-        };
+    let classic = desk.theme == Theme::Classic;
+    for (next, command) in listed(menu, desk) {
         if next != group && !out.is_empty() {
             out.push(Row::bar());
         }
         group = next;
+        if command.id == Do::Larger && !classic {
+            out.push(themes(desk));
+        }
         out.push(command.row(desk));
         match command.id {
             Do::Open => out.push(recent(desk)),
             Do::PlayStart => out.extend([difficulty(desk), gifts(desk)]),
-            Do::One if desk.theme == Theme::Classic => out.push(layouts(desk)),
+            Do::One if classic => out.push(layouts(desk)),
             Do::Dark => out.push(themes(desk)),
             _ => {}
         }
@@ -472,11 +521,13 @@ fn layouts(desk: &Desk) -> Row {
 }
 
 fn themes(desk: &Desk) -> Row {
-    let on = Theme::ALL.iter().position(|t| *t == desk.theme);
-    under(
-        "Look",
-        choices(Theme::ALL.iter().map(|t| t.name()), on.unwrap_or(0), LOOK),
-    )
+    let row = |(i, theme): (usize, Theme)| Row {
+        mark: theme == desk.theme,
+        name: theme.word(),
+        ..Row::new(theme.told(), LOOK + i)
+    };
+    let all = Theme::ALL.into_iter().enumerate();
+    under("Look", all.map(row).collect())
 }
 
 pub fn aligns(desk: &Desk) -> Row {
@@ -556,7 +607,13 @@ mod tests {
         let mut seen = HashSet::new();
         for menu in menus {
             for row in rows(menu, &desk) {
-                if !row.bar && ALL.len() > row.tag && row.more.is_empty() && row.words != "Recent" {
+                let twice = menu == Menu::File && row.tag == Do::NewMap as usize;
+                if !row.bar
+                    && !twice
+                    && ALL.len() > row.tag
+                    && row.more.is_empty()
+                    && row.words != "Recent"
+                {
                     assert!(seen.insert(row.tag), "{}", row.words);
                 }
             }
@@ -566,7 +623,13 @@ mod tests {
                 .collect();
             assert!(groups.is_sorted(), "{menu:?}");
         }
-        assert_eq!(seen.len(), ALL.iter().filter(|c| c.menu.is_some()).count());
+        let listed = ALL.iter().filter(|c| c.menu.is_some()).count();
+        assert_eq!(seen.len(), listed - 2);
+        let view = rows(Menu::View, &desk);
+        let first: Vec<_> = view.iter().take(10).map(|r| r.words.as_str()).collect();
+        assert_eq!(first[..3], ["Toolbox", "Map Explorer", "Properties"]);
+        assert!(view[8].bar && first[9] == "Look", "{first:?}");
+        assert_eq!(rows(Menu::File, &desk)[1].words, "New map...");
         desk.theme = Theme::Classic;
         let classic = rows(Menu::View, &desk);
         assert!(!classic.iter().any(|r| r.words == "Toolbox"));

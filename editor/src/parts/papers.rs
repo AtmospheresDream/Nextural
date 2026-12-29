@@ -7,7 +7,7 @@ use crate::keys;
 use crate::make;
 use crate::paint::{Area, area};
 use crate::plan::kinds::kind_words;
-use crate::ui::{Field, List, Side, Ui};
+use crate::ui::{Field, List, Side, Tab, Ui};
 use crate::window::Want;
 use nxparse::gamedata::KeyInfo;
 use nxparse::vfs;
@@ -19,6 +19,8 @@ use std::time::{Duration, Instant, SystemTime};
 const LOOK: Duration = Duration::from_millis(1000);
 const HEAD: f32 = 26.0;
 const LINE: f32 = 22.0;
+const LOW: f32 = 22.0;
+const TABS: [&str; 2] = ["Files", "Numbers"];
 const FIRST: usize = 4096;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -382,7 +384,22 @@ impl Papers {
         let mut rest = room;
         let head = rest.top(HEAD);
         ui.paint.fill(head, look.ground);
-        for (i, words) in ["Files", "Numbers"].into_iter().enumerate() {
+        if let Some(skin) = look.skin {
+            let row = rest.bottom(LOW);
+            ui.slab(row, &skin.low_row);
+            let tabs = [
+                Tab::new("papers.files", TABS[0], "t.folder"),
+                Tab::new("papers.numbers", TABS[1], "num"),
+            ];
+            let on = usize::from(self.numbers);
+            ui.bold([head.x + 8.0, head.y + 5.0], TABS[on], look.ink);
+            if let (Some(to), _) = ui.low_tabs(row, &tabs, Some(on)) {
+                self.numbers = to == 1;
+                ui.again();
+            }
+        }
+        let bare = TABS.into_iter().enumerate();
+        for (i, words) in bare.filter(|_| look.is_classic()) {
             let on = self.numbers == (i == 1);
             let box_ = area(
                 head.x + 6.0 + i as f32 * 52.0,
@@ -423,9 +440,10 @@ impl Papers {
             ),
             ("remove", "x", 150.0, "Remove this file", at.is_some()),
         ];
+        let back = if look.is_classic() { 0.0 } else { 80.0 };
         for (word, icon, x, hint, live) in buttons {
             let key = format!("files.{word}");
-            let box_ = area(head.x + x, head.y + 2.0, 22.0, 22.0);
+            let box_ = area(head.x + x - back, head.y + 2.0, 22.0, 22.0);
             if ui.icon_button(&key, box_, icon, false, live) {
                 ask = word;
             }

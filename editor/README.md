@@ -56,7 +56,7 @@ A plan is a `serde_json::Value`, just as in the file, so that keys which Quarry 
 desk.doc.plan()               // the plan as it is shown now, an Arc<Value>
 desk.doc.row(&place)          // one row of it
 desk.doc.chosen()             // the chosen things, the main one last
-desk.doc.chosen_sides()       // or chosen sides: (Place, "north")
+desk.doc.chosen_sides()       // or chosen sides: (Place, "north"), never both at once
 desk.title(&place)            // "Gunbot 3", "Door to last lock"
 desk.live.shape               // what was built of it: bodies, geometry, titles
 desk.live.faults              // what is wrong with it
@@ -198,6 +198,7 @@ Everybody who checks a plan calls `live::faults(plan, &sent, &textures)`, never 
 | Area | Files |
 | --- | --- |
 | Tools and views | `tools/select.rs`, `stands.rs`, `room.rs`, `door.rs`, `block.rs`, `lift.rs`, `light.rs`, `cut.rs`, `draw.rs`, `draft.rs`, `grips.rs`, `handles.rs`, `pull.rs`, `magnet.rs`, `turning.rs`, `go.rs`, `plan/size.rs`, `plan/turn.rs`, `plan/corners.rs`, `plan/near.rs`, `parts/flat.rs`, `parts/space.rs`, `parts/strip.rs`, `view/wire.rs`, `view/pick.rs`, `view/mod.rs` |
+| One side of a room or a block | `tools/sides.rs`: `all` lists the sides with their words, `choose` and `go` take one, `read` and the `set_` functions are its texture. `tools/pull.rs` pushes, `parts/sides.rs` is the page on the right |
 | Toolbox, Map Explorer, Properties and faults | `parts/toolbox.rs`, `parts/explorer.rs`, `parts/column.rs`, `parts/values.rs`, `parts/shelf.rs`, `parts/checks.rs`, `parts/find.rs`, `parts/map_sheet.rs`, `parts/sides.rs`, `parts/stock.rs`, `parts/ties.rs`, `tools/thing.rs`, `tools/connect.rs`, `view/links.rs`, `plan/kinds.rs`, `plan/fields.rs`, `plan/about.rs` (the sentence for each row), `plan/links.rs`, `plan/mend.rs` |
 | Textures, models and light | `view/scene.rs`, `view/skins.rs`, `view/about.rs`, `view/models.rs`, `view/sky.rs`, `view/light.rs`, `plan/faces.rs`, `parts/hand.rs`, `parts/browser.rs`, `tools/texture.rs`, and the part for `Tool::Texture` in `parts/strip.rs` |
 | Scripts | `code/`, `luau.rs`, `parts/script.rs`, `parts/pieces.rs`, `parts/log.rs` |

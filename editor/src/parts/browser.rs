@@ -21,6 +21,8 @@ const WHERE: [&str; 5] = [
     "My own",
     "Favourites",
 ];
+const ALL_OF_IT: &str = "All of Zortch";
+const FEW: usize = 12;
 const MAP: usize = 0;
 const CAMPAIGN: usize = 1;
 pub const GAME: usize = 2;
@@ -35,6 +37,8 @@ pub struct Shared {
     pub find: String,
     pub favourites: Vec<String>,
     pub replaces: Option<String>,
+    pub begins: bool,
+    chose: bool,
     waits: Option<(String, Tool)>,
     found: Option<(String, String)>,
 }
@@ -286,13 +290,14 @@ impl Browser {
     }
 
     fn takes(&mut self, ui: &mut Ui, desk: &mut Desk, name: &str, twice: bool) {
+        let classic = ui.look().is_classic();
         desk.column.texture = name.into();
         if let Some((what, tool)) = desk.browser.waits.take() {
             desk.browser.found = Some((what, name.into()));
             desk.tool = tool;
         } else if desk.preview.is_some() {
             desk.say("The green sides get the texture. Apply paints them, Esc drops it.");
-        } else if twice {
+        } else if twice || !classic && !desk.doc.chosen_sides().is_empty() {
             crate::tools::texture::put_on_chosen(desk);
         } else {
             desk.say(&format!("Right click in the 3D view puts {name} on"));
@@ -533,10 +538,19 @@ impl Part for Browser {
         let mut room = area_;
         let top = room.top(32.0);
         let box_ = area(top.x + 8.0, top.y + 7.0, 102.0, 18.0);
+        if std::mem::take(&mut desk.browser.begins) && !desk.browser.chose {
+            let few = self.used(desk, false).len() < FEW && desk.game.is_some();
+            desk.browser.from = if few { GAME } else { MAP };
+        }
         let from = desk.browser.from.min(WHERE.len() - 1);
-        if let Some(new) = ui.drop_list("browser.from", box_, &WHERE, Some(from), &Field::default())
+        let mut names = WHERE;
+        if !look.is_classic() {
+            names[GAME] = ALL_OF_IT;
+        }
+        if let Some(new) = ui.drop_list("browser.from", box_, &names, Some(from), &Field::default())
         {
             desk.browser.from = new;
+            desk.browser.chose = true;
         }
         let style = Field {
             hint: "find",

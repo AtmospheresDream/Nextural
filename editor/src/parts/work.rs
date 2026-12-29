@@ -502,7 +502,7 @@ impl Work {
         facts.undo = doc.undo_words().map(str::to_owned);
         facts.redo = doc.redo_words().map(str::to_owned);
         facts.unsaved = doc.is_unsaved();
-        facts.copied = facts.map && !desk.work.clip.is_empty();
+        facts.copied = facts.map && (!desk.work.clip.is_empty() || desk.sides.has_look());
         facts.hidden = doc.hidden().len();
         let scripts = &desk.script.faults;
         let in_scripts = |bad| scripts.iter().filter(|f| f.3 == bad).count();
@@ -519,9 +519,8 @@ impl Work {
         }
         desk.status.chosen = match (doc.chosen(), doc.chosen_sides()) {
             ([one], _) => desk.title(one),
-            ([], [(place, side)]) => format!("{}, {side}", desk.title(place)),
             ([], []) => String::new(),
-            ([], sides) => format!("{} sides", sides.len()),
+            ([], _) => tools::sides::title(desk),
             (all, _) => format!("{} things", all.len()),
         };
     }
@@ -548,7 +547,8 @@ fn chosen_words(desk: &Desk, what: &str) -> String {
 
 fn hides(desk: &mut Desk, rest: bool) {
     let all = if rest {
-        let own = desk.doc.chosen().to_vec();
+        let mut own = desk.doc.chosen().to_vec();
+        own.extend(tools::sides::places(desk));
         let mut keep = own.clone();
         let shape = desk.live.shape.clone();
         if let Some((min, max)) = view::limits(&shape, &own) {
@@ -801,6 +801,7 @@ impl Part for Work {
             }
             Do::Copy | Do::Cut => {
                 state::cutting(&mut desk.doc, id == Do::Cut);
+                desk.sides.forgets();
                 desk.work.clip = if id == Do::Cut {
                     rows::selected(desk.doc.kept(), desk.doc.chosen())
                 } else {

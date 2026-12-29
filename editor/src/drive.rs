@@ -255,6 +255,7 @@ impl Drive {
             }
             "first" => {
                 desk.first.asks = true;
+                desk.first.steady = true;
                 desk.first.old = rest == "old";
             }
             "move" => {

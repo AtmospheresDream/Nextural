@@ -99,6 +99,7 @@ pub fn finds(ui: &mut Ui, chosen: &mut usize) -> Option<&'static str> {
         let look = ui.look();
         let says = "Click a line, and Quarry shows you the place.";
         ui.say([room.x, room.y], says, look.ink);
+        let high = high.min(room.h - 26.0 - FOOT);
         let list = area(room.x, room.y + 26.0, room.w, high);
         goes = rows(ui, "tour.lines", list, chosen, &all);
         let last = area(room.x + room.w - 80.0, room.y + room.h - 24.0, 80.0, 24.0);

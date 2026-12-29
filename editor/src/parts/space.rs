@@ -3,17 +3,15 @@ use crate::commands::Do;
 use crate::desk::{Desk, Tool};
 use crate::files::Files;
 use crate::keys;
-use crate::live::Shape;
 use crate::look::{Theme, thin, view};
 use crate::paint::Area;
-use crate::paint::stage::{Grid, Line, Mesh, PEN, Pen, Port, moved};
+use crate::paint::stage::{Corner, Grid, Line, Mesh, PEN, Pen, Port, moved};
 use crate::plan::{Place, class, rows};
 use crate::tools;
 use crate::ui::{Style, Touch, Ui};
 use crate::view::scene::Scene;
 use crate::view::{look_at, walk};
 use crate::window::{Button, Shape as Pointer};
-use nxmap::Flank;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug)]
@@ -114,7 +112,7 @@ fn steps(desk: &mut Desk, by: [f64; 3]) {
 #[derive(Default)]
 pub struct Space {
     lines: Option<Mesh>,
-    marks: Option<Mesh>,
+    marks: Option<(Mesh, Mesh)>,
     scene: Scene,
     about: [i32; 2],
     height: f32,
@@ -124,6 +122,7 @@ pub struct Space {
     faster: i32,
     deep: f64,
     blind: Option<((u64, [f64; 6]), bool)>,
+    filmed: (Vec<(Place, String)>, u64),
 }
 
 pub fn back_in(desk: &mut Desk) {
@@ -314,37 +313,70 @@ impl Space {
         let thick = Pen { wide: 3.0, ..FREE };
         ui.stage.lines(port, &near, &wire.chosen, &thick);
         ui.stage.depth(false);
-        self.sides(ui, port, &near, &shape, desk);
+        self.sides(ui, port, &near, desk);
     }
 
-    fn sides(&mut self, ui: &mut Ui, port: &Port, grid: &Grid, shape: &Shape, desk: &Desk) {
-        let sides = desk.doc.chosen_sides();
-        if sides.is_empty() {
+    fn sides(&mut self, ui: &mut Ui, port: &Port, grid: &Grid, desk: &Desk) {
+        let marks = tools::sides::marks(desk);
+        if marks.is_empty() {
+            self.filmed.0.clear();
             return;
         }
-        let on = |f: &&Flank| sides.iter().any(|s| s.0 == f.place && s.1 == f.name);
-        let mut all = vec![];
-        for flank in shape.geometry.flanks.iter().filter(on) {
-            let ring = &flank.ring;
-            for (i, from) in ring.iter().enumerate() {
-                all.push(Line {
+        let (mut lines, mut faces) = (vec![], vec![]);
+        for sheet in marks.iter().flat_map(|m| &m.sheets) {
+            let ring = &sheet.ring;
+            for (from, to) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+                lines.push(Line {
                     from: from.map(|v| v as f32),
-                    to: ring[(i + 1) % ring.len()].map(|v| v as f32),
+                    to: to.map(|v| v as f32),
                     tint: view::CHOSEN,
                 });
             }
+            for part in tools::sides::parts(sheet) {
+                let corner = |p: &[f64; 3]| Corner {
+                    at: p.map(|v| v as f32),
+                    from: [0.0; 2],
+                    tint: thin(view::CHOSEN, FILM),
+                };
+                for i in 2..part.len() {
+                    faces.extend([&part[0], &part[i - 1], &part[i]].map(corner));
+                }
+            }
         }
         if self.marks.is_none() {
-            self.marks = Mesh::lines(&ui.gl).ok();
+            self.marks = Mesh::lines(&ui.gl).ok().zip(Mesh::faces(&ui.gl).ok());
         }
-        if let Some(mesh) = &mut self.marks {
-            mesh.set_lines(&all);
+        let (chosen, version) = (desk.doc.chosen_sides(), desk.doc.version());
+        let bare = changed(&mut self.filmed, chosen, version) || ui.is_open("values.texture");
+        if let Some((edges, films)) = &mut self.marks {
+            if desk.tool == Tool::Select && !bare {
+                films.set_faces(&faces);
+                ui.stage.depth(true);
+                ui.stage.faces(grid, films, 0..faces.len(), None, [255; 4]);
+                ui.stage.depth(false);
+            }
+            edges.set_lines(&lines);
+            let pale = Pen {
+                tint: [255, 255, 255, 90],
+                ..FREE
+            };
+            ui.stage.lines(port, grid, edges, &pale);
+            ui.stage.depth(true);
             let thick = Pen { wide: 3.0, ..FREE };
-            ui.stage.lines(port, grid, mesh, &thick);
+            ui.stage.lines(port, grid, edges, &thick);
+            ui.stage.depth(false);
         }
     }
 }
 
+const FILM: u8 = 18;
+
+fn changed(seen: &mut (Vec<(Place, String)>, u64), chosen: &[(Place, String)], now: u64) -> bool {
+    if seen.0 != chosen {
+        *seen = (chosen.to_vec(), now);
+    }
+    seen.1 != now
+}
 const FREE: Pen = Pen { snap: false, ..PEN };
 
 impl Part for Space {
@@ -442,9 +474,9 @@ impl Part for Space {
         if space.right && !(map && desk.tool == Tool::Texture) {
             if map
                 && let Some(hit) = desk.strikes(space.eye.at, space.ray(ui.mouse))
-                && let Some(place) = desk.now(hit.place).filter(|p| !desk.doc.is_chosen(p))
+                && let Some(place) = desk.now(hit.place)
             {
-                tools::select::choose(desk, place, false);
+                tools::sides::right_click(desk, place, hit.side.as_deref());
             }
             desk.flat.spot = None;
             desk.flat.behind.clear();
@@ -484,5 +516,15 @@ mod tests {
             let back = eye.to_view(room, p.map(f64::from));
             assert!(back.is_some_and(|b| (b[0] - x).abs() < 0.2 && (b[1] - y).abs() < 0.2));
         }
+    }
+
+    #[test]
+    fn a_wall_loses_its_tint_when_it_has_another_texture() {
+        let wall = |name: &str| vec![(Place::row("rooms", 0), name.to_owned())];
+        let mut seen = (vec![], 0);
+        assert!(!changed(&mut seen, &wall("north"), 4));
+        assert!(changed(&mut seen, &wall("north"), 5));
+        assert!(changed(&mut seen, &wall("north"), 6));
+        assert!(!changed(&mut seen, &wall("east"), 6));
     }
 }

@@ -1,0 +1,92 @@
+size 1600 1000
+open rooms
+until Opened rooms
+click 300,180
+see This is all of landing. Click again for the north wall alone.
+picture room.png
+click 300,180
+see landing, north wall
+see The arrow pushes it.
+picture wall-3d.png
+click 300,180
+see This is all of landing.
+click @view.1
+click 1110,137
+see vault, north wall
+picture wall-plan.png
+click 1110,137
+miss vault, north wall
+click 990,430
+see landing, west wall
+hold Ctrl
+click 1115,430
+see 2 walls
+click 965,250
+let Ctrl
+see 3 walls
+see east wall
+picture three-walls.png
+drag @hand.top.west by:-40,0
+see 3 walls +
+see Two Rooms*
+picture three-pushed.png
+do edit.undo
+miss Two Rooms*
+click 1052,489
+see landing, south wall
+press @hand.top.south
+move 1052,520
+move 1052,540
+see South wall +
+picture pushing.png
+release
+see Two Rooms*
+do edit.undo
+see Undone: Push landing, south wall
+miss Two Rooms*
+key Down
+see Two Rooms*
+do edit.undo
+click @values.texture
+click @popup.tile315
+see Put tile315 on
+picture texture.png
+key Ctrl+C
+see Copied the look of landing, south wall
+click 1110,137
+key Ctrl+V
+see 1 side has the look now
+picture look.png
+do edit.undo
+do edit.undo
+miss Two Rooms*
+key Del
+see The south wall of landing cannot be deleted alone.
+miss Two Rooms*
+key H
+see All of landing is hidden.
+key U
+click 1052,489
+click 1010,489 right
+see Copy the look
+see Hide the whole room
+picture menu.png
+click @popup.edit.walls
+see 4 walls
+click 1110,137
+do pop.whole
+miss vault, north wall
+click 1010,450
+see landing
+key Ctrl+Shift+W
+see 4 walls
+click 990,430
+key K
+see Locked
+click 990,430
+miss landing, west wall
+key Alt+K
+click 990,430
+see landing, west wall
+key Esc
+miss landing, west wall

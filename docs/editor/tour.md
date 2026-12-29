@@ -18,7 +18,7 @@ The code is `parts/tour.rs` and the folder `parts/tour`:
 
 ## How a place is found
 
-An entry of the table names its places from the outside to the inside, for example the group Enemies in the Toolbox and then the line Brute. The tour frames the last one that is on the screen. If the group is folded, the frame is round the group with its plus sign, and when it is open, round Brute. If the group is open and Brute is not in sight, the frame is round the list.
+An entry of the table names its places from the outside to the inside, for example the group Enemies in the Toolbox and then the line Brute. The tour frames the last one that is on the screen. If the group is folded, the frame is round the line of the group, and when it is open, round Brute. If the group is open and Brute is not in sight, the frame is round the list.
 
 The names are those of `--drive`, see [drive.md](drive.md). `a+b` is one frame round both. `list|a` is a place in a list, and counts only while that list is shown. `here` is the place in the map that `steps.rs` gives. `top` and `3d` are the views.
 
@@ -80,6 +80,7 @@ Classic:
 New window:
 
 - `dock.problems`: Quarry checks your map all the time. If something is missing or wrong, it stands in a list that opens here. Click a line twice, and you are at the place.
+- `dock.faults+dock.problems`: Quarry checks your map all the time. If something is missing or wrong, it stands in this list. Click a line twice, and you are at the place.
 
 Classic:
 
@@ -108,7 +109,7 @@ After somebody has moved the map at stop 2, the note says: That is all there is 
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.build`: Rooms are in the Toolbox, under Build. Click the plus sign in front of Build.
+- `toolbox.build`: Rooms are in the Toolbox, under Build. Click the line Build, and it opens.
 - `tool.room`: Rooms are in the Toolbox, under Build. Click Room.
 - in the map: At first everything is solid rock, and you cut the rooms out of it. Press the left mouse button in this corner, hold it down, pull to the other corner and let go.
 
@@ -122,7 +123,7 @@ Classic:
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.light`: It is dark in the room. Lamps are in the Toolbox, under Light and texture. Click the plus sign in front of it.
+- `toolbox.light`: It is dark in the room. Lamps are in the Toolbox, under Light and texture. Click that line, and it opens.
 - `tool.light`: It is dark in the room. Lamps are in the Toolbox, under Light and texture. Click Light.
 - in the map: Click here, in the middle of the room. The lamp hangs itself up below the ceiling.
 
@@ -136,7 +137,7 @@ Classic:
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.build`: Pointer is in the Toolbox, under Build. Click the plus sign in front of Build.
+- `toolbox.build`: Pointer is in the Toolbox, under Build. Click the line Build, and it opens.
 - `tool.select`: The lamp is still in your hand. To put it away, click Pointer, the first line in the Toolbox.
 - `tab.split`: You need the 3D view for this. Click Split, and you see it beside the map from above.
 - the 3D view: This is your room from the inside, as in the game. Hold the right mouse button down in here and move the mouse, and you look round. Hold W down as well, and you walk.
@@ -151,7 +152,7 @@ Classic:
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.build`: Pointer is in the Toolbox, under Build. Click the plus sign in front of Build.
+- `toolbox.build`: Pointer is in the Toolbox, under Build. Click the line Build, and it opens.
 - `tool.select`: First put away what is in your hand. Click Pointer, the first line in the Toolbox.
 - in the map: The room is still rather dark. Click the lamp here. What you click is chosen, and it turns yellow.
 - `properties.front`: Properties shares this place with other lists now. Click its name here.
@@ -174,7 +175,7 @@ Classic:
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.start`: The player needs a place to begin. It is in the Toolbox, under Start and exit. Click the plus sign in front of it.
+- `toolbox.start`: The player needs a place to begin. It is in the Toolbox, under Start and exit. Click that line, and it opens.
 - `toolbox.start.player-start`: The player needs a place to begin. It is in the Toolbox, under Start and exit. Click Player start.
 - in the map: The player begins here. Press the left mouse button here, pull along the arrow and let go. The way you pull is the way he looks.
 
@@ -191,7 +192,7 @@ Classic:
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.start`: The exit is in the Toolbox, under Start and exit. Click the plus sign in front of it.
+- `toolbox.start`: The exit is in the Toolbox, under Start and exit. Click that line, and it opens.
 - `toolbox.start.exit`: The exit is in the same group. Click Exit.
 - in the map: Click here, at the wall across from the player. The exit is a button, and when he presses it, he has finished the map.
 
@@ -208,7 +209,7 @@ Classic:
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.weapons`: Weapons are in the Toolbox, under Weapons. Click the plus sign in front of it.
+- `toolbox.weapons`: Weapons are in the Toolbox, under Weapons. Click the line Weapons, and it opens.
 - `toolbox.weapons.shotgun`: Here are the weapons. Click Shotgun.
 - in the map: Click here, in front of the player. When he walks over it, he has it.
 
@@ -225,7 +226,7 @@ Classic:
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.enemies`: Monsters are in the Toolbox, under Enemies. Click the plus sign in front of it.
+- `toolbox.enemies`: Monsters are in the Toolbox, under Enemies. Click the line Enemies, and it opens.
 - `toolbox.enemies.brute`: Here are all the monsters. Click Brute.
 - in the map: Click here, close to the exit. The player has to get past him.
 
@@ -258,7 +259,7 @@ If Quarry has not found Zortch, the last step says: Quarry did not find Zortch o
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.build`: Now a second room. Click the plus sign in front of Build, in the Toolbox.
+- `toolbox.build`: Now a second room. Click the line Build in the Toolbox, and it opens.
 - `tool.room`: Now a second room. Click Room again, in the Toolbox under Build.
 - in the map: Pull out a room here, beside the first one. Leave the small gap between them, and Quarry makes a door there by itself.
 
@@ -272,7 +273,7 @@ Classic:
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.build`: Pointer is in the Toolbox, under Build. Click the plus sign in front of Build.
+- `toolbox.build`: Pointer is in the Toolbox, under Build. Click the line Build, and it opens.
 - `tool.select`: First put away what is in your hand. Click Pointer, the first line in the Toolbox.
 - in the map: Press the left mouse button on the exit, hold it down, and pull the exit into the new room.
 
@@ -286,7 +287,7 @@ Classic:
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.enemies`: Monsters are in the Toolbox, under Enemies. Click the plus sign in front of it.
+- `toolbox.enemies`: Monsters are in the Toolbox, under Enemies. Click the line Enemies, and it opens.
 - `toolbox.enemies.brute`: Here are all the monsters. Click Brute.
 - in the map: Click here, in the first room.
 
@@ -303,7 +304,7 @@ Classic:
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.connect`: The door should stay shut until the monster is dead. For that there is the group Connect in the Toolbox. Click the plus sign in front of it.
+- `toolbox.connect`: The door should stay shut until the monster is dead. That is in the Toolbox, under Connect. Click the line Connect, and it opens.
 - `tool.connect`: The door should stay shut until the monster is dead. Connection does that, in the Toolbox under Connect: it ties two things together. Click it.
 - in the map: First click the monster.
 - in the map: Now click the door. From now on it opens when he is dead.
@@ -321,11 +322,11 @@ Classic:
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.light`: The pictures on walls and floors are called textures. They are in the Toolbox, under Light and texture. Click the plus sign in front of it.
+- `toolbox.light`: The pictures on walls and floors are called textures. They are in the Toolbox, under Light and texture. Click that line, and it opens.
 - `tool.texture`: The pictures on walls and floors are called textures. They are in the Toolbox, under Light and texture. Click Texture.
 - `properties.front`: Properties shares this place with other lists now. Click its name here.
 - `textures`: The pictures are on the page Textures. Click its name here.
-- `browser.tiles`: These are the pictures that are in your map already. The box above them has all the others. Click a picture that you like.
+- `browser.tiles`: These are the pictures for walls and floors. The box above them says which: those of this map, or all of Zortch. Click a picture that you like.
 - `tab.split`: You need the 3D view for this. Click Split, and you see it beside the map from above.
 - the 3D view: Now click a wall in here with the right mouse button, and it gets your picture.
 
@@ -340,7 +341,7 @@ Classic:
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.build`: Pointer is in the Toolbox, under Build. Click the plus sign in front of Build.
+- `toolbox.build`: Pointer is in the Toolbox, under Build. Click the line Build, and it opens.
 - `tool.select`: First put away what is in your hand. Click Pointer, the first line in the Toolbox.
 - in the map: Click the lamp here.
 - `properties.front`: Properties shares this place with other lists now. Click its name here.
@@ -401,19 +402,30 @@ It is under Help and in the window The tour. A click on a line closes the list a
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.build`: Rooms are in the Toolbox, under Build. Click the plus sign in front of Build.
+- `toolbox.build`: Rooms are in the Toolbox, under Build. Click the line Build, and it opens.
 - `tool.room`: Rooms are in the Toolbox, under Build. Click Room, then pull out a room in the map.
 
 Classic:
 
 - `tool.room`: This button makes rooms, and it is called Room. Click it, then pull out a room in the map.
 
+### One wall of a room
+
+New window:
+
+- `tab.split`: You need the 3D view for this. Click Split, and you see it beside the map from above.
+- the 3D view: Click a wall in here, and you have the room. Click the same wall again, and you have this wall alone. Ctrl and a click add another one.
+
+Classic:
+
+- the 3D view: Click a wall in here, and you have the room. Click the same wall again, and you have this wall alone. Ctrl and a click add another one.
+
 ### A door or a window between two rooms
 
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.build`: Doors are in the Toolbox, under Build. Click the plus sign in front of Build.
+- `toolbox.build`: Doors are in the Toolbox, under Build. Click the line Build, and it opens.
 - `tool.door`: Doors are in the Toolbox, under Build. Click Door, then click the wall between two rooms. Windows and openings are in the list above the map.
 
 Classic:
@@ -425,19 +437,19 @@ Classic:
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.build`: They are in the Toolbox, under Build. Click the plus sign in front of Build.
+- `toolbox.build`: They are in the Toolbox, under Build. Click the line Build, and it opens.
 - `tool.block` and `tool.lift`: They are in the Toolbox, under Build. Block makes blocks, pillars, stairs and ramps, and Lift makes everything that moves.
 
 Classic:
 
 - `tool.block` and `tool.lift`: The upper button is Block. It makes blocks, pillars, stairs and ramps. The lower one is Lift, for everything that moves.
 
-### Monsters
+### Enemies, the monsters
 
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.enemies`: Monsters are in the Toolbox, under Enemies. Click the plus sign in front of it.
+- `toolbox.enemies`: Monsters are in the Toolbox, under Enemies. Click the line Enemies, and it opens.
 - `toolbox.enemies.brute`: Here are all the monsters. Click one, then click where he should stand.
 
 Classic:
@@ -452,7 +464,7 @@ Classic:
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.weapons`: Weapons are in the Toolbox, under Weapons. Click the plus sign in front of it.
+- `toolbox.weapons`: Weapons are in the Toolbox, under Weapons. Click the line Weapons, and it opens.
 - `toolbox.weapons.shotgun`: Here are the weapons. Ammunition is in the group below, Ammunition and health.
 
 Classic:
@@ -467,7 +479,7 @@ Classic:
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.health`: Food and armour are in the group Ammunition and health. Click the plus sign in front of it.
+- `toolbox.health`: Food and armour are in the Toolbox, under Ammunition and health. Click that line, and it opens.
 - `toolbox.health.burger`: Food and armour are here. Keys have a group of their own below it.
 
 Classic:
@@ -482,7 +494,7 @@ Classic:
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.start`: They are in the Toolbox, under Start and exit. Click the plus sign in front of it.
+- `toolbox.start`: They are in the Toolbox, under Start and exit. Click that line, and it opens.
 - `toolbox.start.player-start` and `toolbox.start.exit`: Here are both. Click one, then click where it should be. A map has one of each.
 
 Classic:
@@ -492,24 +504,38 @@ Classic:
 - `popup.everything`: Click Everything.
 - `shelf.player-start` and `shelf.exit`: Here are both. Click one, then click where it should be. A map has one of each.
 
-### Lamps
+### Lights and lamps
 
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.light`: Lamps are in the Toolbox, under Light and texture. Click the plus sign in front of it.
+- `toolbox.light`: Lamps are in the Toolbox, under Light and texture. Click that line, and it opens.
 - `tool.light`: Lamps are in the Toolbox, under Light and texture. Click Light, then click into a room.
 
 Classic:
 
 - `tool.light`: This button makes lamps, and it is called Light. Click it, then click into a room.
 
-### Pictures for walls and floors
+### The light of the whole map
+
+New window:
+
+- `properties.front`: Properties shares this place with other lists now. Click its name here.
+- `properties.list`: The light is a value of the whole map. Click this list, and choose The whole map at the top.
+- `popup.the-whole-map`: Click The whole map.
+- `values.base-light`: Base light is the light that is everywhere, also where no lamp hangs. With a larger number the whole map gets brighter.
+
+Classic:
+
+- `column.map`: The light is a value of the whole map. Click Map here.
+- `values.base-light`: Base light is the light that is everywhere, also where no lamp hangs. With a larger number the whole map gets brighter.
+
+### Textures for walls and floors
 
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.light`: The pictures on walls and floors are called textures. They are in the Toolbox, under Light and texture. Click the plus sign in front of it.
+- `toolbox.light`: The pictures on walls and floors are called textures. They are in the Toolbox, under Light and texture. Click that line, and it opens.
 - `tool.texture`: Click Texture, then a picture in the list. The right mouse button puts it on a wall in the 3D view.
 
 Classic:
@@ -521,7 +547,7 @@ Classic:
 New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
-- `toolbox.connect`: It is in the Toolbox, under Connect. Click the plus sign in front of Connect.
+- `toolbox.connect`: It is in the Toolbox, under Connect. Click the line Connect, and it opens.
 - `tool.connect`: This is Connection. Click it, then click what has to happen first, for example a monster that has to die. Then click the door.
 
 Classic:
@@ -556,11 +582,24 @@ Classic:
 
 - `map.campaign`: This flag opens the page with all your maps. Click one twice to open it.
 
+### A new map
+
+New window:
+
+- `menu.file`: A new map is in the menu File. Click it.
+- `popup.map.new`: Click New map.
+
+Classic:
+
+- `menu.map`: A new map is in the menu Map. Click it.
+- `popup.map.new`: Click New map.
+
 ### What is wrong with my map
 
 New window:
 
 - `dock.problems`: Click here, and a list opens with everything that is missing or wrong.
+- `dock.faults+dock.problems`: This list has everything that is missing or wrong. Click a line twice, and you are at the place.
 
 Classic:
 
@@ -576,6 +615,16 @@ New window:
 Classic:
 
 - `shown`: A tick here says what you see in the map. The game always shows everything.
+
+### Play my map
+
+New window:
+
+- `play`: Click the green triangle, and the game starts with your map. In the list beside it you choose where the game begins, and how hard it is.
+
+Classic:
+
+- `map.play` and `play.more`: Click the green triangle, and the game starts with your map. The small arrow beside it has more to choose, for example how hard the game is.
 
 ### A file for a friend
 
@@ -631,10 +680,10 @@ The note looks for the place where it covers least: never the frame, never an op
 | `tour.list`, `tour.shut` | the buttons of a place from the list: Back to the list, Close |
 | `tour.go.0` to `tour.go.4` | the lines of the window The tour |
 | `tour.find`, `tour.close` | its buttons |
-| `tour.lines.0` to `tour.lines.15` | the lines of Where do I find ...? |
+| `tour.lines.0` to `tour.lines.19` | the lines of Where do I find ...? |
 
 `do help.first` starts the tour, `do help.tour` opens the chapters and `do help.where` the list. `desk.tour.on()` says whether the tour is shown.
 
 The tour needs the places of things without `--drive`, so it sets `ui.places` when it starts. The places of an open list are kept for one picture longer than the others, because the list is drawn last.
 
-`tests/tour` goes through all of it. It clicks what is in the frame until the note says what to do in the map, so it does not need to know the window. `map-tour-classic` and `map-tour-sizes` do this in three sizes of the window, `map-tour-where` has all lines of Where do I find ...?, `map-tour-wrong` the wrong clicks, `map-tour-trouble` what else can happen, and `map-tour-keys` the way without a mouse. `tests/play-tour` does all of it with a real mouse and the game.
+`tests/tour` goes through all of it. It clicks what is in the frame until the note says what to do in the map, so it does not need to know the window. `map-tour-classic` and `map-tour-sizes` do this in Classic in three sizes of the window, `map-tour-window` in the new one, `map-tour-where` has all lines of Where do I find ...?, `map-tour-wrong` the wrong clicks, `map-tour-trouble` what else can happen, and `map-tour-keys` the way without a mouse. `tests/play-tour` does all of it with a real mouse and the game, once for each look that it is given. A test player walks to the exit there, and has three tries for each map, because he cannot see the enemy.

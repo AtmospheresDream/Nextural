@@ -742,8 +742,11 @@ impl Share {
         }
         let zip = self.aim == Aim::Zip;
         let name = if zip { "Make ZIP" } else { "Publish" };
-        let high = ui.heading("share", rest, name);
+        let (high, open) = ui.heading("share", rest, name);
         rest.top(high);
+        if !open {
+            return;
+        }
         let mut sheet = Sheet::new(ui, "share", rest);
         let manifest = desk.doc.manifest().clone();
         let ink = sheet.ui.look().ink;
@@ -861,19 +864,7 @@ impl Share {
             column.top(6.0);
         }
         if let Some(part) = bar {
-            let mut box_ = column.top(12.0);
-            ui.paint.fill(box_, look.field);
-            ui.paint.frame(box_, look.line2);
-            box_ = box_.shrink(1.0);
-            ui.paint.fill(
-                area(
-                    box_.x,
-                    box_.y,
-                    (box_.w * part.clamp(0.0, 1.0)).round(),
-                    box_.h,
-                ),
-                look.on_line,
-            );
+            ui.progress(column.top(12.0), part);
             column.top(8.0);
         }
     }

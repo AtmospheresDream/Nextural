@@ -346,7 +346,9 @@ impl Ui {
             middle[0] - 6.0 * turn.sin() as f32,
             middle[1] - 6.0 * turn.cos() as f32,
         ];
-        self.paint.line(middle, tip, 2.0, rgb(0xd9_40_2f));
+        if angle.is_finite() {
+            self.paint.line(middle, tip, 2.0, rgb(0xd9_40_2f));
+        }
         if touch.over {
             self.paint.frame(
                 area(middle[0] - 9.0, middle[1] - 9.0, 18.0, 18.0),

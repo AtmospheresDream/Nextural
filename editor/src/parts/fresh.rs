@@ -10,7 +10,7 @@ use crate::doc::starts::{self, ALL};
 use crate::doc::{disk, manifest};
 use crate::files::{Ask, Files};
 use crate::keys;
-use crate::look::view;
+use crate::look::{Theme, view};
 use crate::make;
 use crate::paint::{Area, area};
 use crate::ui::{Field, List, Ui};
@@ -106,9 +106,9 @@ impl Fresh {
 
     fn begin(&mut self, ui: &mut Ui, form: Form) {
         self.plans();
-        self.form = Some(form);
         ui.open_dialog("fresh");
-        ui.focus("fresh.name");
+        ui.focus_on("fresh.name", &form.name);
+        self.form = Some(form);
         ui.again();
     }
 
@@ -126,24 +126,29 @@ impl Fresh {
         );
     }
 
-    pub fn new_map(&mut self, ui: &mut Ui, desk: &Desk, seen: Option<Arc<Seen>>) {
-        let copy = desk
-            .campaign
-            .selected(desk)
-            .and_then(|i| desk.doc.maps().nth(i));
+    pub fn new_map(&mut self, ui: &mut Ui, desk: &mut Desk, seen: Option<Arc<Seen>>) {
+        let at = desk.campaign.selected(desk);
+        let copy = at.and_then(|i| desk.doc.maps().nth(i));
+        let copy = copy.map(|(row, file)| (row.clone(), file.to_owned()));
+        let copy = copy.map(|(row, file)| {
+            let own = || desk.doc.plan_in(&file).ok().map(|p| Arc::new(look(&p)));
+            let seen = seen.or_else(own);
+            Copy { row, file, seen }
+        });
+        let name = if desk.theme == Theme::Classic {
+            String::new()
+        } else {
+            free_name(desk)
+        };
         self.begin(
             ui,
             Form {
                 map: true,
-                name: String::new(),
+                name,
                 folder: PathBuf::new(),
                 start: 1,
                 fault: String::new(),
-                copy: copy.map(|(row, file)| Copy {
-                    row: row.clone(),
-                    file: file.into(),
-                    seen,
-                }),
+                copy,
             },
         );
     }
@@ -286,7 +291,11 @@ impl Fresh {
         let seen = &self.seen;
         let (mut goes, mut asks, mut ends) = (false, false, false);
         let title = if form.map { "New map" } else { "New mod" };
-        let high = if form.map { 416.0 } else { 446.0 };
+        let high = match (form.map, form.copy.is_some() && !ui.look().is_classic()) {
+            (true, true) => 416.0 + TILE[1],
+            (true, false) => 416.0,
+            (false, _) => 446.0,
+        };
         let stays = ui.dialog("fresh", title, [708.0, high], |ui, mut room| {
             let tint = ui.look();
             let style = |hint| Field {
@@ -432,6 +441,13 @@ pub fn first_map(desk: &Desk) -> Result<PathBuf, String> {
         let to = root.join(disk::id_of(&name));
         format!("Quarry cannot make {}. {why}", to.display())
     })
+}
+
+fn free_name(desk: &Desk) -> String {
+    let maps = &desk.doc.manifest().maps;
+    let mut names = (maps.len() + 1..).map(|n| format!("Map {n}"));
+    let free = |name: &String| maps.iter().all(|m| m.title != *name);
+    names.find(free).unwrap_or_default()
 }
 
 fn free_id(desk: &Desk, title: &str) -> String {

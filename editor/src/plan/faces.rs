@@ -159,6 +159,12 @@ pub fn put(plan: &mut Value, place: &Place, (side, part): (&str, &str), texture:
     });
 }
 
+pub fn take_off(plan: &mut Value, place: &Place, side: &str) {
+    with(plan, place, side, |face| {
+        face.remove("texture");
+    });
+}
+
 pub fn put_whole(
     plan: &mut Value,
     place: &Place,

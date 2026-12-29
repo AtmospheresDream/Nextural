@@ -43,6 +43,7 @@ const MOUSE: [(&str, &[(&str, &str)]); 5] = [
             ("Change the speed", "Right button and wheel"),
             ("Slide sideways", "Middle button"),
             ("Keep looking round", "Z"),
+            ("Take one wall", "Click it twice"),
             ("Push a wall", "Shift+drag"),
         ],
     ),
@@ -52,6 +53,7 @@ const MOUSE: [(&str, &[(&str, &str)]); 5] = [
             ("Move the picture", "Middle button, Space+drag"),
             ("Zoom", "Wheel"),
             ("Let go of the magnet", "Ctrl while dragging"),
+            ("Take one wall", "Click its line"),
             ("Choose what lies behind", "Click again"),
             ("Choose several", "Ctrl+click, drag a frame"),
             ("Copy", "Shift+drag"),
@@ -91,6 +93,7 @@ const MOUSE: [(&str, &[(&str, &str)]); 5] = [
 fn how(classic: bool, row: (&'static str, &'static str)) -> (&'static str, &'static str) {
     match row {
         (words, "Click again") if !classic => (words, "Alt+click, Right click"),
+        ("Drop it, back to Select", key) if !classic => ("Drop it, back to the Pointer", key),
         row => row,
     }
 }
@@ -107,7 +110,8 @@ fn page(ui: &mut Ui, desk: &Desk) {
     }
     let mut groups: Vec<Rows> = vec![];
     for command in commands::ALL.iter().filter(|c| !desk.key(c.id).is_empty()) {
-        let row = (command.name.trim_end_matches('.'), desk.key(command.id));
+        let name = command.called(look.theme).trim_end_matches('.');
+        let row = (name, desk.key(command.id));
         match groups.iter_mut().find(|g| g[0].0 == command.group()) {
             Some(group) => group.push(row),
             None => groups.push(vec![(command.group(), ""), row]),
@@ -1165,7 +1169,7 @@ impl Frame {
                 ui.say([row.x + 8.0, row.y + 1.0], all[i].group(), look.dim);
                 ui.say(
                     [row.x + 84.0, row.y + 1.0],
-                    all[i].name.trim_end_matches('.'),
+                    all[i].called(look.theme).trim_end_matches('.'),
                     look.ink,
                 );
                 let key = if on && catches {
@@ -1184,7 +1188,8 @@ impl Frame {
                     let before = all.iter().find(|c| c.id != id && desk.key(c.id) == key);
                     if let Some(before) = before {
                         desk.keys.insert(before.id, String::new());
-                        desk.say(&format!("{key} was the key for: {}", before.name));
+                        let name = before.called(look.theme);
+                        desk.say(&format!("{key} was the key for: {name}"));
                     }
                     desk.keys.insert(id, key);
                 }
@@ -1445,7 +1450,7 @@ mod tests {
             assert!(page.lines().any(|l| l == one), "missing: {one}");
         }
         let keyed = commands::ALL.iter().filter(|c| !c.key.is_empty());
-        let keyed = keyed.map(|c| row((c.name.trim_end_matches('.'), c.key)));
+        let keyed = keyed.map(|c| row((c.called(Theme::Sandstone).trim_end_matches('.'), c.key)));
         let mut keyed: Vec<String> = keyed.collect();
         let own = page.split("## The keys").nth(1).unwrap();
         let own = own.split("### In the script window").next().unwrap();

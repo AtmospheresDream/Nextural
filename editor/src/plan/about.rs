@@ -213,7 +213,7 @@ pub fn thing(list: &str) -> &'static str {
         "trims" => "A strip along the walls.",
         "lights" => "A light. Pull its ring in a view to let it reach farther.",
         "start" => "Here the player stands when the map begins.",
-        "exit" => "Whoever goes in here has finished the map.",
+        "exit" => "A button on the wall. The player presses it with E and has finished the map.",
         "movers" => "A part that moves, or that breaks.",
         "triggers" => "Something happens when the player walks in here.",
         _ => "Click a row to read what it is for.",

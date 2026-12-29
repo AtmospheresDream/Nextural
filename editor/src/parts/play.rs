@@ -444,7 +444,11 @@ impl Now {
         let row = desk.doc.manifest().maps.iter().find(|m| m.id == id);
         let name = row.map_or(&self.title, |m| &m.title);
         let mortal = if self.endless { MORTAL } else { "" };
-        desk.say(&format!("Playing {name}, {}{mortal}", desk.log.level));
+        let mut words = format!("Playing {name}, {}{mortal}", desk.log.level);
+        if desk.theme != Theme::Classic && !desk.tour.on() {
+            words += ". Alt+F4 in the game brings you back here.";
+        }
+        desk.say(&words);
     }
 }
 

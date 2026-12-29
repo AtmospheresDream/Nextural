@@ -3,7 +3,7 @@ use crate::commands::{self, Do, MENUS};
 use crate::desk::{DOCK, Desk, GRIDS, Kind, Page, Pane, See, Tool};
 use crate::look::{Skin, Tint, view};
 use crate::paint::{Area, area};
-use crate::parts::{Part, Parts, campaign, column, log, shelf, toolbox};
+use crate::parts::{Part, Parts, campaign, checks, column, log, shelf, toolbox};
 use crate::plan::kinds::Group;
 use crate::tools::draft::noun;
 use crate::tools::magnet::Snap;
@@ -501,7 +501,7 @@ fn piece_of(ui: &mut Ui, piece: Piece, room: Area, desk: &mut Desk) {
             ui.hint(
                 "play.how",
                 box_,
-                "Where the game begins, and how",
+                "Where the game begins, and how hard it is",
                 "",
                 Side::Below,
             );
@@ -627,14 +627,20 @@ fn explorer(ui: &mut Ui, room: Area, desk: &mut Desk, parts: &mut Parts) {
 fn properties(ui: &mut Ui, room: Area, desk: &mut Desk, parts: &mut Parts) {
     ui.name("properties", room);
     let mut rest = room;
-    if ui.window_head("properties", rest.top(HEAD), "Properties", false) {
-        desk.windows.properties = false;
-    }
     let look = ui.look();
     let skins = desk.page == Page::Map && !is_start(desk) && desk.tool == Tool::Texture;
     if desk.windows.textures != skins {
         desk.windows.textures = skins;
+        desk.browser.begins = skins;
         desk.windows.front = if skins { 3 } else { desk.windows.front.min(2) };
+    }
+    let name = if skins && desk.windows.front == 3 {
+        "Textures"
+    } else {
+        "Properties"
+    };
+    if ui.window_head("properties", rest.top(HEAD), name, false) {
+        desk.windows.properties = false;
     }
     if skins {
         let row = rest.bottom(LOW);
@@ -725,6 +731,11 @@ fn about(desk: &mut Desk) -> (String, String) {
         let words = "Change it here, or pull a white square. Enter keeps it, Esc drops it.";
         return (format!("New {}", noun(place.list, row)), words.into());
     }
+    let some = desk.doc.chosen().len() + desk.doc.chosen_sides().len() > 0;
+    if desk.column.tab == 1 && some {
+        let words = "These values are for all rooms. Click a line to read what it is for.";
+        return ("The whole map".into(), words.into());
+    }
     match desk.doc.chosen() {
         [place] => {
             let place = *place;
@@ -752,7 +763,7 @@ fn about(desk: &mut Desk) -> (String, String) {
                 "Click something in the map to see its properties here.".into(),
             ),
             1 => (
-                "One side".into(),
+                crate::tools::sides::title(desk),
                 "Only this wall, floor or ceiling changes. Ctrl and a click take more.".into(),
             ),
             count => (
@@ -930,7 +941,7 @@ fn doc_tab(doc: Doc, desk: &Desk) -> Tab {
             )
         }
         Doc::Mod if desk.page == Page::Publish => Tab::new("doc.campaign", "Publish", "out"),
-        Doc::Mod => Tab::new("doc.campaign", &desk.facts.campaign_title, "camp"),
+        Doc::Mod => Tab::new("doc.campaign", "All maps", "camp"),
     }
 }
 
@@ -1104,6 +1115,9 @@ fn dock(ui: &mut Ui, room: Area, desk: &mut Desk, parts: &mut Parts) {
     ui.name("dock", room);
     let mut rest = room;
     let tab = desk.windows.tab.min(2);
+    if tab == 0 {
+        ui.name("dock.faults", room);
+    }
     let words = match desk.checks.about.as_str() {
         about if tab == 0 && !about.is_empty() => format!("Problems in {about}"),
         _ => DOCK[tab].into(),
@@ -1137,7 +1151,7 @@ fn dock_tabs(ui: &mut Ui, row: Area, open: bool, desk: &mut Desk) {
     let facts = &desk.facts;
     let count = facts.errors + facts.warnings;
     let (icon, words) = match (facts.errors, count) {
-        (0, 0) if desk.live.is_checked(&desk.doc) => ("tick", "Problems".to_owned()),
+        (0, 0) if !checks::waits(desk) => ("tick", "Problems".to_owned()),
         (0, 0) => ("look", "Problems".to_owned()),
         (0, n) => ("warn", format!("Problems ({n})")),
         (_, n) => ("err", format!("Problems ({n})")),

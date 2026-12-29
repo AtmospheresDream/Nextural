@@ -72,6 +72,9 @@ lm : M2 6.5h4.5M2 10.5h8.5M4.5 7v3M7.5 11v3
 = mid 16
 k crisp : M1.5 5v-3.5h3.5M11 1.5h3.5v3.5M14.5 11v3.5h-3.5M5 14.5h-3.5v-3.5
 y crisp : M5.5 5.5h5v5h-5z
+= mid.light 16
+raw line=#e8e4e3 crisp : M1.5 5v-3.5h3.5M11 1.5h3.5v3.5M14.5 11v3.5h-3.5M5 14.5h-3.5v-3.5
+y crisp : M5.5 5.5h5v5h-5z
 = one 16
 w crisp : M1.5 2.5h13v11h-13z
 bl crisp : M1.5 2.5h7v6h-7z
@@ -353,6 +356,9 @@ raw fill=#8f979e : M2 5h12v1h-12z
 = t.key 16
 y : M1.5 6a3.500 3.500 0 1 1 7 0a3.500 3.500 0 1 1-7 0zM4 6a1 1 0 1 0 2 0a1 1 0 1 0-2 0z
 y crisp : M8.5 5.5h6v4h-2v-2h-4z
+= olivine.t.trig 16
+raw crisp dash=2,1 line=#4fdc62 : M1.5 1.5h13v13h-13z
+raw fill=#4fdc62 : M9.500 2.500l-5 6.500h3l-1.500 5 5.500-7h-3z
 = t.trig 16
 lg crisp dash=2,1 : M1.5 1.5h13v13h-13z
 sg : M9.500 2.500l-5 6.500h3l-1.500 5 5.500-7h-3z
@@ -385,6 +391,18 @@ sg : M6 6.500h4.500v-3.500l5 5-5 5v-3.500h-4.500z
 w crisp : M1.5 1.5h13v13h-13z
 rk crisp : M3.5 3.5h5v4h-5z
 o crisp : M7.5 7.5h5v5h-5z
+= t.new-map 16
+w crisp : M1.5 1.5h13v13h-13z
+rk crisp : M3.5 3.5h5v4h-5z
+gn : M9.500 6.500h3v3h3v3h-3v3h-3v-3h-3v-3h3z
+= t.padlock 16
+gr : M4.500 7.500v-2.500a3.500 3.500 0 0 1 7 0v2.500h-2v-2.500a1.500 1.500 0 0 0-3 0v2.500z
+y crisp : M2.5 7.5h11v7h-11z
+is crisp : M7 10h2v3h-2z
+= t.bricks 16
+br crisp : M1.5 1.5h13v8h-13z
+lm crisp : M2 5.5h12M5.5 2v3M10.5 2v3M8.5 6v3
+sb : M0.500 13l3.500-3v2h8v-2l3.500 3-3.500 3v-2h-8v2z
 = t.folder 16
 y : M1.5 3.5h5l1 2h7v8h-13z
 raw fill=#ffe89a : M2 7h12v2h-12z

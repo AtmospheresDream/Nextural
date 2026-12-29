@@ -15,7 +15,7 @@ click @tour.end
 until The tour is here in Help
 picture bye.png
 END
-  for i in $(seq 0 15); do
+  for i in $(seq 0 19); do
     cat <<END
 do help.where
 until Click a line
@@ -34,7 +34,7 @@ say from place to place
 do help.where
 until Click a line
 picture list.png
-click @tour.lines.3
+click @tour.lines.4
 until it is called Thing
 click @tour.mark
 until Monsters are a group
@@ -48,11 +48,11 @@ miss Here are all the monsters.
 say back to the list, and by key
 do help.where
 until Click a line
-click @tour.lines.11
+click @tour.lines.13
 until The keys for it are Ctrl and Z.
 click @tour.list
 until Click a line
-key Tab Down Enter
+key Down Enter
 until This flag opens the page
 key Esc
 wait 100

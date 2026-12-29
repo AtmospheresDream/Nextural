@@ -114,8 +114,7 @@ impl Column {
             (Some((place, row)), _, _) => format!("New {}", noun(place.list, row)),
             (_, [one], _) => desk.title(one),
             (_, [], []) => MAP.into(),
-            (_, [], [(place, side)]) => format!("{}, {side}", desk.title(place)),
-            (_, [], sides) => format!("{} walls", sides.len()),
+            (_, [], _) => crate::tools::sides::title(desk),
             (_, all, _) => format!("{} things", all.len()),
         };
         let rows = || {

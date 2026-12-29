@@ -26,11 +26,11 @@ const BOXED: [&str; 8] = [
     "rooms", "pits", "tunnels", "blocks", "hulls", "movers", "triggers", "exit",
 ];
 
-struct Line {
-    tint: crate::look::Tint,
-    words: String,
-    more: String,
-    place: Place,
+pub struct Line {
+    pub tint: crate::look::Tint,
+    pub words: String,
+    pub more: String,
+    pub place: Place,
 }
 
 #[derive(Default)]
@@ -1300,6 +1300,17 @@ fn lines_of(
     title: &str,
     lines: &[Line],
 ) -> Option<(Place, bool)> {
+    let (i, twice) = line_of(ui, room, y, title, lines)?;
+    Some((lines[i].place, twice))
+}
+
+pub fn line_of(
+    ui: &mut Ui,
+    room: Area,
+    y: &mut f32,
+    title: &str,
+    lines: &[Line],
+) -> Option<(usize, bool)> {
     let look = ui.look();
     let mut out = None;
     if look.is_classic() {
@@ -1325,7 +1336,7 @@ fn lines_of(
         let at = area(box_.x + box_.w - 8.0 - more, box_.y, more + 1.0, 16.0);
         ui.say_in(at, &line.more, look.dim);
         if touch.click {
-            out = Some((line.place, touch.twice));
+            out = Some((i, touch.twice));
         }
     }
     out

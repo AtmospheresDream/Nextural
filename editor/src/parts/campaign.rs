@@ -50,9 +50,18 @@ pub struct Shared {
     pub films: bool,
     pub author: String,
     pub numbers: bool,
+    pub asks: Option<(&'static str, String)>,
 }
 
 impl Shared {
+    pub fn can(desk: &Desk, id: &str) -> [bool; 2] {
+        let order = &desk.doc.manifest().episodes;
+        let spot = place_of(order, id);
+        let last = |s: (usize, usize)| s == (order.len() - 1, order[s.0].maps.len() - 1);
+        let up = spot.is_none_or(|s| s != (0, 0));
+        [up, spot.is_some_and(|s| !last(s))]
+    }
+
     pub(super) fn selected(&self, desk: &Desk) -> Option<usize> {
         desk.doc
             .row_index(self.chosen.as_deref()?, self.chosen_id.as_deref())
@@ -71,6 +80,7 @@ impl Default for Shared {
             films: false,
             author: String::new(),
             numbers: false,
+            asks: None,
         }
     }
 }
@@ -625,11 +635,8 @@ impl Campaign {
             .and_then(|m| manifest.maps.get(m))
             .map(|m| m.id.clone());
         let id = id.filter(|i| !i.is_empty());
-        let spot = id.as_ref().and_then(|i| place_of(&manifest.episodes, i));
-        let ends = manifest.episodes.len();
-        let up = spot.is_some_and(|s| s != (0, 0)) || spot.is_none() && id.is_some();
-        let last = |s: (usize, usize)| s == (ends - 1, manifest.episodes[s.0].maps.len() - 1);
-        let down = spot.is_some_and(|s| !last(s));
+        let can = id.as_ref().map(|i| Shared::can(desk, i));
+        let [up, down] = can.unwrap_or_default();
         let buttons = [
             ("new", "new", 52.0, "New map", true),
             ("add", "add", 76.0, "Add a map from a file", true),
@@ -791,7 +798,7 @@ impl Campaign {
         }
     }
 
-    fn new_map(&mut self, ui: &mut Ui, desk: &Desk) {
+    fn new_map(&mut self, ui: &mut Ui, desk: &mut Desk) {
         let chosen = desk.campaign.chosen.as_ref();
         let seen = chosen.and_then(|f| self.survey.seen.get(f)).cloned();
         self.fresh.new_map(ui, desk, seen);
@@ -814,22 +821,10 @@ impl Campaign {
         }
     }
 
-    fn side(&mut self, ui: &mut Ui, room: Area, desk: &mut Desk) {
-        let mut rest = room;
-        if ui.look().is_classic() {
-            rest.top(2.0);
-        }
-        let high = ui.heading("campaign", rest, "Campaign");
-        rest.top(high);
-        if !desk.doc.is_open() {
-            let look = ui.look();
-            ui.say([rest.x + 8.0, rest.y + 6.0], "No mod is open.", look.dim);
-            return;
-        }
-        let manifest = desk.doc.manifest().clone();
+    fn whole(ui: &mut Ui, rest: Area, manifest: &Manifest, desk: &mut Desk) -> f32 {
         let mut sheet = Sheet::new(ui, "campaign", rest);
         if let Some(words) = sheet.words("Title", &manifest.title, "", false) {
-            retitle(desk, &manifest, words.trim());
+            retitle(desk, manifest, words.trim());
         }
         for (label, key, old, hint) in [
             ("Author", "author", &manifest.author, "your name"),
@@ -847,7 +842,27 @@ impl Campaign {
                 manifest::set(text, "", "description", &words)
             });
         }
-        let y = sheet.ends() + 8.0;
+        sheet.ends()
+    }
+
+    fn side(&mut self, ui: &mut Ui, room: Area, desk: &mut Desk) {
+        let mut rest = room;
+        if ui.look().is_classic() {
+            rest.top(2.0);
+        }
+        let (high, open) = ui.heading("campaign", rest, "Campaign");
+        rest.top(high);
+        if !desk.doc.is_open() {
+            let look = ui.look();
+            ui.say([rest.x + 8.0, rest.y + 6.0], "No mod is open.", look.dim);
+            return;
+        }
+        let manifest = desk.doc.manifest().clone();
+        let gap = if ui.look().is_classic() { 8.0 } else { 0.0 };
+        if open {
+            rest.y = Campaign::whole(ui, rest, &manifest, desk);
+        }
+        let y = rest.y + gap;
         self.used = y - room.y;
         let row = desk
             .campaign
@@ -856,19 +871,21 @@ impl Campaign {
         let Some((map, file)) = row.map(|(m, f)| (m.clone(), f.to_owned())) else {
             return;
         };
-        let y = if ui.look().is_classic() { y } else { y - 8.0 };
         let head = area(room.x, y, room.w, 23.0);
-        let high = ui.heading("campaign.map", head, "Map");
+        let (high, open) = ui.heading("campaign.map", head, "Map");
         let mut rest = area(room.x, y + high, room.w, room.h);
-        if let Some(seen) = self.survey.seen.get(&file).cloned() {
+        let seen = self.survey.seen.get(&file).filter(|_| open);
+        if let Some(seen) = seen.cloned() {
             rest.y = self.map(ui, rest, &map, &file, &seen, desk);
         }
         if let Some((e, i)) = place_of(&manifest.episodes, &map.id) {
-            let gap = if ui.look().is_classic() { 8.0 } else { 0.0 };
             let head = area(rest.x, rest.y + gap, rest.w, 23.0);
-            let high = ui.heading("campaign.episode", head, "Episode");
+            let (high, open) = ui.heading("campaign.episode", head, "Episode");
             let below = area(rest.x, head.y + high, rest.w, 200.0);
-            rest.y = episode(ui, below, &manifest, (e, i), &map.id, desk);
+            rest.y = below.y;
+            if open {
+                rest.y = episode(ui, below, &manifest, (e, i), &map.id, desk);
+            }
         }
         self.used = rest.y + 8.0 - room.y;
     }
@@ -1077,6 +1094,11 @@ impl Part for Campaign {
             return;
         }
         self.share.tick(ui, desk, files);
+        match desk.campaign.asks.take() {
+            Some(("add", _)) => self.adds = true,
+            Some((word, id)) => self.does(ui, word, &id, desk),
+            None => {}
+        }
         if std::mem::take(&mut self.adds) {
             files.ask(files::Ask {
                 name: "add.map",

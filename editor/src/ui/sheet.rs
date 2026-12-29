@@ -183,23 +183,8 @@ impl<'a> Sheet<'a> {
 
     pub fn axes(&mut self) {
         let look = self.ui.look();
-        if self.shut {
-            return;
-        }
         if look.skin.is_some() {
-            let mut line = area(self.area.x, self.y, self.area.w, 14.0);
-            self.y += 14.0;
-            self.ui.paint.fill(line, look.field);
-            self.ui.paint.fill(line.left(SIDE), look.ground);
-            line.left(self.label() - SIDE);
-            self.ui.paint.down(line.x, line.y, line.h, look.line);
-            for (i, words) in ["across", "deep", "up"].iter().enumerate() {
-                let x = line.x + 5.0 + (i as f32 * line.w / 3.0).round();
-                let face = crate::paint::Face::Plain;
-                self.ui
-                    .paint
-                    .words(face, 11.0, [x, line.y], words, look.dim);
-            }
+            self.heads(&["across", "deep", "up"]);
             return;
         }
         let mut line = area(self.area.x, self.y, self.area.w, 14.0);
@@ -213,6 +198,26 @@ impl<'a> Sheet<'a> {
             self.ui
                 .paint
                 .words(face, 11.0, [x, line.y], words, look.axes[i]);
+        }
+    }
+
+    pub fn heads(&mut self, names: &[&str]) {
+        if self.shut {
+            return;
+        }
+        let look = self.ui.look();
+        let mut line = area(self.area.x, self.y, self.area.w, 14.0);
+        self.y += 14.0;
+        self.ui.paint.fill(line, look.field);
+        self.ui.paint.fill(line.left(SIDE), look.ground);
+        line.left(self.label() - SIDE);
+        self.ui.paint.down(line.x, line.y, line.h, look.line);
+        for (i, words) in names.iter().enumerate() {
+            let x = line.x + 5.0 + (i as f32 * line.w / names.len() as f32).round();
+            let face = crate::paint::Face::Plain;
+            self.ui
+                .paint
+                .words(face, 11.0, [x, line.y], words, look.dim);
         }
     }
 
@@ -425,6 +430,10 @@ impl<'a> Sheet<'a> {
         }
         let key = format!("{}.{icon}", self.key(label));
         let box_ = area(line.x + line.w - 22.0, line.y, 20.0, 19.0);
+        let icon = match icon {
+            "mid" if self.ui.skin().is_some_and(|s| s.typing.is_some()) => "mid.light",
+            _ => icon,
+        };
         let hit = self.ui.icon_button(&key, box_, icon, false, true);
         if !hint.is_empty() {
             self.ui.hint(&key, box_, hint, "", Side::Below);

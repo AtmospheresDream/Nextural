@@ -59,6 +59,6 @@ say the chapters
 key Tab Tab Enter
 until That was your first map.
 picture chapters.png
-key Tab Enter
+key Enter
 until 1 of 3
 END

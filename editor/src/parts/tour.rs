@@ -478,10 +478,10 @@ fn in_hand(hand: Hand, desk: &Desk) -> bool {
     desk.tool == Tool::Thing && (right || other)
 }
 
-fn name_of(tool: Tool) -> &'static str {
+fn name_of(tool: Tool, desk: &Desk) -> &'static str {
     let mut all = TOOLS.iter().copied().flatten();
     let own = all.find(|t| t.0 == tool);
-    own.map_or("", |t| commands::of(t.1).name)
+    own.map_or("", |t| commands::of(t.1).called(desk.theme))
 }
 
 fn takes(hand: Hand, desk: &mut Desk) {
@@ -603,7 +603,7 @@ impl Tour {
             (Act::Take(hand), Button::Left, None) => {
                 let wants = tool_of(hand);
                 let own = if desk.tool != was.tool && desk.tool != wants {
-                    name_of(desk.tool)
+                    name_of(desk.tool, desk)
                 } else if wants == Tool::Thing && desk.column.kind != was.kind && !was.framed {
                     thing::kind(desk).name
                 } else {
@@ -614,8 +614,9 @@ impl Tour {
             (Act::Take(_) | Act::Pick, Button::Left, Some(_)) => LATER,
             (Act::Map(Mark::Rock | Mark::Beside), Button::Left, Some(Kind::Top)) => PULL,
             (Act::Choose(Mark::Lamp), Button::Left, Some(_)) => {
-                let new = desk.doc.chosen() != was.chosen;
-                return (new && !desk.doc.chosen().is_empty()).then(|| LAMP.into());
+                let now = desk.doc.chosen();
+                let thing = now != was.chosen && !now.is_empty();
+                return (thing || !desk.doc.chosen_sides().is_empty()).then(|| LAMP.into());
             }
             (Act::Choose(Mark::Foe), Button::Left, Some(_)) => {
                 if desk.doc.chosen().is_empty() {
@@ -1077,6 +1078,7 @@ impl Tour {
                 desk.tool = Tool::Select;
                 loose(desk);
                 ui.open_dialog(lists::CHAPTERS);
+                ui.focus("tour.go");
             } else if ui.is_free() {
                 desk.tour.left = desk.tour.at.take();
                 desk.tour.shown = false;
@@ -1276,8 +1278,12 @@ impl Part for Tour {
             Do::Tour => {
                 desk.tour.asks = None;
                 ui.open_dialog(lists::CHAPTERS);
+                ui.focus("tour.go");
             }
-            Do::TourWhere => ui.open_dialog(lists::FINDS),
+            Do::TourWhere => {
+                ui.open_dialog(lists::FINDS);
+                ui.focus("tour.lines");
+            }
             _ => return false,
         }
         true

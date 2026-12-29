@@ -272,7 +272,7 @@ impl Note {
         let most = (ui.size[0] - EDGE * 2.0 - PAD * 2.0).max(120.0);
         let room = WIDE.max(row).min(most);
         let lines = ui.wrap(&self.says, room);
-        let bar = if self.bar.is_some() { 14.0 } else { 0.0 };
+        let bar = if self.bar.is_some() { 18.0 } else { 0.0 };
         let text = lines.len() as f32 * high;
         let tall = PAD + high + 4.0 + text + bar + 10.0 + HIGH + PAD;
         (lines, wides, [room + PAD * 2.0, tall])
@@ -646,11 +646,7 @@ impl Tour {
             y += high;
         }
         if let Some(part) = note.bar {
-            let whole = area(x, y + 6.0, at.w - PAD * 2.0, 8.0);
-            ui.paint.fill(whole, WHITE);
-            let done = (whole.w * part.clamp(0.0, 1.0)).round();
-            ui.paint.fill(area(whole.x, whole.y, done, whole.h), DIM);
-            ui.paint.frame(whole, INK);
+            ui.progress(area(x, y + 5.0, at.w - PAD * 2.0, 13.0), part);
         }
         let y = at.y + at.h - PAD - HIGH;
         let mut left = x;
@@ -783,7 +779,11 @@ impl Tour {
         }
         if let Some((what, part)) = &part {
             let gap = if what.ends_with('.') { "" } else { "," };
-            says += &format!("\n{what}{gap} {:.0} %", part * 100.0);
+            says += &if *part < 1.0 {
+                format!("\n{what}{gap} {:.0} %", part * 100.0)
+            } else {
+                format!("\n{what}")
+            };
         }
         let all = all_steps(chapter);
         let more = |s: &&Step| !is_extra(s.word) || self.extra || s.word == step.word;

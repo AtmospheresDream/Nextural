@@ -72,11 +72,12 @@ The field Opens of a door has the three keys. A door with a key gets the red, gr
 
 | What | How |
 | --- | --- |
-| Select | Click. Alt and a click takes what lies behind it, and so does the right button with **Choose what lies behind**. In Classic a second click does it. Ctrl adds. Dragging a frame over empty space takes everything inside. |
+| Select | Click. Alt and a click takes what lies behind it, and so does the right button with **Choose what lies behind**. In Classic another click does it. Ctrl adds. Dragging a frame over empty space takes everything inside. |
 | Move | Drag it, drag one of its arrows (W), or use the arrow keys. Enemies, pick-ups, triggers, the start and the exit keep their height above the floor when they get to a higher or lower one in the Top view or in 3D. |
 | Copy | Shift and drag in a flat view, Shift and an arrow of Move in any view, or Ctrl+C and Ctrl+V. |
 | Size | The handles of Scale (R), or the white squares in the flat views. The numbers beside the box show the size while you drag. |
-| Push a wall in 3D | Shift and drag the wall. Or take One wall in the strip, click the wall and drag its handle. |
+| One wall | In 3D click the wall twice, on the plan click its line. Its arrow pushes it. See [One wall alone](#one-wall-alone). |
+| Push a wall in 3D | Shift and drag the wall. |
 | Corners | Drag the yellow points of a room with corners. The right button on a wall in the Top view has Add a corner here, on a corner Take this corner out. This works for plain boxes too. |
 | Turn, mirror | The rings of Turn (E). Ctrl+R turns by 90 degrees, Ctrl+L and Ctrl+I mirror. |
 | Line up | Select several things, right button, Line up. They follow the one selected last. |
@@ -84,6 +85,30 @@ The field Opens of a door has the three keys. A door with a key gets the red, gr
 | Hide | H hides, Ctrl+H hides everything else, U shows all again. |
 | Lock | K locks the selection. Ctrl+K locks every kind in it. Click Locked or press Alt+K to unlock all. |
 | Things only | With Shift+T a click in 3D takes only things, also through walls. Drag in a flat view to move them. Alt+K clears this too. |
+
+### One wall alone
+
+Each wall of a room, its floor and its ceiling can be chosen alone. So can each side of a block, a pit, a pillar, stairs and ramps.
+
+| Where | How |
+| --- | --- |
+| 3D view | The first click takes the whole room. The second click takes the wall under the pointer, the next one the room again. The line at the bottom says what the next click does. With **One wall** in the strip the first click takes the wall. |
+| Flat views | Click the line of the wall. A click inside the room takes the room. Of a block the first click takes all, the next one the side. |
+| All walls | Ctrl+Shift+W, or the right button and **Choose all walls**. |
+
+Dragging the line of a room still moves the whole room. If the walls of two rooms lie on one line, or a block stands against the wall, another click goes on to the other one.
+
+Ctrl and a click adds more sides, also those of other rooms, and takes one out again. Yellow marks only what is chosen, with its name beside it. Then:
+
+- **Push it.** Drag the arrow. The room grows or shrinks on that side, the magnet works and a door in the wall stays where it is. The arrow keys push by one step of the grid. All chosen sides go by the same distance, each in its own direction. With more than twelve sides only the last one has an arrow, and it pushes them all.
+- **Give it a look.** On the right are its texture, shift, size, turn and glow. With several sides, *mixed* stands where they differ, and what you type goes to all of them. Below is a line for each one, and a click there chooses that one alone.
+- **Copy the look.** Ctrl+C on one side, then choose others and press Ctrl+V.
+
+Each wall of a room with corners is a side of its own, wall 1, wall 2 and so on. The walls beside it get longer or shorter when you push one. A wall of a round room goes in and out until its neighbours are used up.
+
+A wall cannot be deleted, because a room needs all of them. Delete says so and leaves the room alone. H hides and K locks the whole room. A click passes through a locked room.
+
+Under an open sky the texture of the ceiling is kept, but the sky covers it.
 
 ### Move, Turn and Scale
 
