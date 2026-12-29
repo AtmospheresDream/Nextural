@@ -292,8 +292,7 @@ pub(crate) fn now() -> u64 {
 }
 
 fn refusal(word: &str, id: &str, version: &str) -> Option<Fault> {
-    let lost =
-        "Something went wrong between this program and nextural.dev. Look for a newer Nextural.";
+    let lost = "nextural.dev couldn't handle the request. Check for a newer version of Nextural.";
     let rows: [(&'static str, String); 22] = [
         ("bad", lost.into()),
         ("not_found", lost.into()),
@@ -303,9 +302,9 @@ fn refusal(word: &str, id: &str, version: &str) -> Option<Fault> {
         ("type", lost.into()),
         (
             "code",
-            "The permission is used up or too old. Press Publish again.".into(),
+            "The approval has expired or was already used. Press Publish again.".into(),
         ),
-        ("ended", "This sending is over. Press Publish again.".into()),
+        ("ended", "The upload has ended. Press Publish again.".into()),
         ("closed", CLOSED.into()),
         ("blocked", "This account cannot publish mods.".into()),
         (
@@ -314,31 +313,31 @@ fn refusal(word: &str, id: &str, version: &str) -> Option<Fault> {
         ),
         (
             "hidden",
-            "The owner of nextural.dev has hidden this mod. My mods says why.".into(),
+            "The owner of nextural.dev has hidden this mod. See My mods for the reason.".into(),
         ),
         (
             "version",
-            format!("Version {version} is on nextural.dev already. Give this one a higher number."),
+            format!("Version {version} is already on nextural.dev. Give this version a higher number."),
         ),
         (
             "waiting",
-            "This mod is being checked already. Wait a minute.".into(),
+            "This mod is already being checked. Give it a minute.".into(),
         ),
         (
             "many",
-            "You have ten mods here, and one account cannot have more.".into(),
+            "You've reached the limit of ten mods per account.".into(),
         ),
         (
             "week",
-            "In the week after your first mod you can have two mods here. After that you can have ten. New versions of these two do not count.".into(),
+            "You can have two mods in the week after your first upload, then ten. Updates to those two mods don't count towards the limit.".into(),
         ),
         (
             "bytes",
-            "With this one, your mods would have more than 256 MiB together. One account cannot have more.".into(),
+            "This mod would take you over the 256 MiB limit for your account.".into(),
         ),
         (
             "today",
-            "That is enough for today. Try again tomorrow.".into(),
+            "You've reached today's limit. Try again tomorrow.".into(),
         ),
         ("sum", "The file arrived damaged.".into()),
         ("slow", "Too many requests. Try again later.".into()),
@@ -365,7 +364,7 @@ mod tests {
     #[test]
     fn the_limit_of_the_first_week_is_not_told_as_the_last_word() {
         let text = |word| refusal(word, "yard", "1.0.0").map(|fault| fault.text);
-        assert!(text("week").is_some_and(|t| t.contains("two") && t.contains("After that")));
+        assert!(text("week").is_some_and(|t| t.contains("two") && t.contains("then ten")));
         assert!(text("bytes").is_some_and(|t| t.contains("256 MiB")));
         assert!(text("many").is_some_and(|t| t.contains("ten")));
         assert_eq!(text("nothing"), None);

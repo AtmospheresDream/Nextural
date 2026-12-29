@@ -80,7 +80,7 @@ impl Order {
         let Some(game) = self.game.clone().or_else(found) else {
             return Err(vec![Fault {
                 code: "game",
-                text: "The game was not found. Name its folder with --game FOLDER.".into(),
+                text: "Could not find Zortch. Set the game folder with --game FOLDER.".into(),
                 file: None,
             }]);
         };
@@ -146,9 +146,9 @@ impl Teller {
             }
             Event::Browser { address, number } => self.say(
                 json!({"event": "browser", "address": address, "number": number}),
-                &format!("Your browser asks for your permission. If it stays shut, open this address:\n{address}\nThe page has to show the number {number}."),
+                &format!("Approve the upload in your browser. If it doesn't open, go to\n{address}\nCheck that the page shows {number} before you approve."),
             ),
-            Event::Allowed => self.say(json!({"event": "allowed"}), "You allowed it. Sending."),
+            Event::Allowed => self.say(json!({"event": "allowed"}), "Upload approved. Sending files."),
             Event::Progress { done, all } => {
                 self.say(json!({"event": "progress", "done": done, "all": all}), "");
             }
@@ -227,7 +227,7 @@ fn check(order: &Order, tell: &Teller, folder: &str) -> Result<(), Vec<Fault>> {
     lines.push(format!("Nothing is wrong with it. {}", taken.1));
     if known {
         lines.push(format!(
-            "Version {} is on nextural.dev already. Give this one a higher number.",
+            "Version {} is already on nextural.dev. Give this version a higher number.",
             facts.version
         ));
     }
@@ -276,7 +276,7 @@ fn pictures(order: &Order, tell: &Teller, folder: &str, out: &str) -> Result<(),
     let (Some(run), Some(mut film)) = (publication.run(), publication.film()) else {
         return Err(vec![Fault {
             code: "film",
-            text: "There is no film of this version yet. Make the film first.".into(),
+            text: "Record a film of this version first.".into(),
             file: None,
         }]);
     };
@@ -329,7 +329,7 @@ fn state(order: &Order, tell: &Teller, folder: &str) -> Result<(), Vec<Fault>> {
     let Some(sent) = publication.sent() else {
         tell.say(
             json!({"event": "state", "state": "new"}),
-            "It was not sent from here yet.",
+            "You haven't sent it from here yet.",
         );
         return Ok(());
     };
@@ -343,7 +343,7 @@ fn state(order: &Order, tell: &Teller, folder: &str) -> Result<(), Vec<Fault>> {
     } else {
         let address = site.page("/account/mods");
         let words = format!(
-            "Version {} was sent and is not public. {address} says how it stands.",
+            "Version {} has been sent. It isn't public yet. Check its status at {address}.",
             sent.version
         );
         ("sent", address, words)

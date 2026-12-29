@@ -45,5 +45,5 @@ if (mcp build_map "@$tmp/ask.json") > "$tmp/held"; then say 'a map was built wit
 grep -q 'keeps it in a job' "$tmp/held" || say 'the wrong reason for a program in a job'
 
 timeout 100 "$wine" "$programs/nextural-publish.exe" check "$tmp/work/old" > "$tmp/out" 2>&1 || true
-told 'The game was not found'
+told 'Could not find Zortch'
 echo 'programs on an old Windows: the map tool, the check, the AI tools and the publisher run'

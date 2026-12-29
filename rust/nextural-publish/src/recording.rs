@@ -153,10 +153,7 @@ impl Studio {
 }
 
 fn old() -> Fault {
-    Fault::new(
-        "old",
-        "Install the newest Nextural first. This one cannot film.",
-    )
+    Fault::new("old", "Update Nextural before recording a film.")
 }
 
 fn older(line: &str) -> bool {

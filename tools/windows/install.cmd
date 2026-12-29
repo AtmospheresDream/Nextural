@@ -17,15 +17,15 @@ goto end
 
 :ours
 for %%F in ("%HERE%wsteam.dll") do if %%~zF GTR 1000000 goto version
-echo The wsteam.dll next to install.cmd is the game's own, not the one of Nextural,
-echo so nothing was changed. The ZIP file was unpacked into the game's folder.
+echo The wsteam.dll next to install.cmd belongs to Zortch.
+echo You unpacked the ZIP in the game folder. Nothing was changed.
 goto elsewhere
 
 :version
 set "NEW="
 for /f "usebackq" %%V in ("%HERE%nextural\current.txt") do if not defined NEW set "NEW=%%V"
 if defined NEW if exist "%HERE%nextural\%NEW%\nextural.dll" goto look
-echo The folder nextural next to install.cmd is not complete.
+echo The nextural folder beside install.cmd is not complete.
 echo Unpack the whole ZIP file into a new folder first, then start install.cmd there.
 goto end
 
@@ -41,10 +41,10 @@ call :steam "%ProgramFiles%\Steam"
 call :steam "%ProgramFiles(x86)%\Steam"
 for %%D in ("%HERE%..\Zortch" "%USERPROFILE%\Desktop\Zortch" "%SystemDrive%\Zortch" "%SystemDrive%\Games\Zortch" "%ProgramFiles%\Zortch" "%ProgramFiles(x86)%\Zortch") do call :try %%D
 if defined GAME goto check
-echo The Zortch folder was not found by itself.
-echo Close this window and drag Zortch.exe onto the file %DO%.cmd, and it starts again.
-echo Or type the folder that Zortch.exe is in, for example C:\Games\Zortch, and press Enter.
-echo In Steam that folder opens with a right-click on Zortch, Manage, Browse local files.
+echo Could not find the Zortch folder.
+echo Close this window and drag Zortch.exe onto %DO%.cmd to try again.
+echo Or enter the path to the folder containing Zortch.exe, such as C:\Games\Zortch, and press Enter.
+echo To find it in Steam, right-click Zortch and choose Manage, Browse local files.
 echo.
 set /p "GAME=Folder: "
 if not defined GAME goto end
@@ -103,22 +103,22 @@ for /d %%D in (bottomless-*) do if not defined OURS call :compare "%%D"
 popd
 if defined OURS goto bottomless
 :kept
-echo mods\bottomless is not the one that Nextural put there, so it stays as it is.
-echo The new one is in the folder examples of this download.
+echo Nextural left your copy of Bottomless in mods\bottomless alone.
+echo Look in the examples folder of this download for the new copy.
 echo.
 goto tools
 :bottomless
 if exist bottomless.new rd /s /q bottomless.new
 "%SystemRoot%\System32\xcopy.exe" "%HERE%examples\bottomless" bottomless.new\ /e /q >nul 2>&1
-if errorlevel 1 echo The campaign Bottomless could not be copied. The rest works without it.
+if errorlevel 1 echo Could not copy the Bottomless campaign. Nextural works without it.
 if errorlevel 1 goto tools
 if exist mods\bottomless rd /s /q mods\bottomless >nul 2>&1
 if not exist mods\bottomless move /y bottomless.new mods\bottomless >nul 2>&1
-if exist bottomless.new echo mods\bottomless could not be replaced. The new one is in the folder bottomless.new.
+if exist bottomless.new echo mods\bottomless could not be replaced. The new copy is in bottomless.new.
 :tools
 if not exist "%HERE%bin\nextural-mcp.exe" goto installed
 copy /b /y "%HERE%bin\*.exe" nextural >nul 2>&1
-if errorlevel 1 echo The tools for mod authors could not be copied. Playing works without them.
+if errorlevel 1 echo Could not copy the tools for mod authors. You can still play.
 :installed
 set "FAIL=0"
 if exist "%HERE%folder.txt" del "%HERE%folder.txt" >nul 2>&1
@@ -146,10 +146,10 @@ for %%F in (current.txt tries.txt update.txt list.txt starter.log) do if exist "
 if exist nextural\ rd nextural >nul 2>&1
 set "FAIL=0"
 if exist "%HERE%folder.txt" del "%HERE%folder.txt" >nul 2>&1
-echo Nextural is removed and the game has its own wsteam.dll again.
-echo Your mods are still in the mods folder and their saves in modsaves. Delete both if you do not want them.
-if exist modsget\ echo The folder modsget can hold old copies of mods that Get mods has kept. Delete it too if you do not want them.
-if exist online\token echo The folder online links this game with your nextural.dev account. Delete it to forget the account.
+echo Removed Nextural and restored the original wsteam.dll.
+echo Your mods are still in mods and their saves are in modsaves. Delete both folders if you no longer want them.
+if exist modsget\ echo The folder modsget may contain backups from Get mods. Delete it if you no longer need them.
+if exist online\token echo The online folder links this game to your nextural.dev account. Delete that folder to forget the account on this computer.
 goto leave
 
 :lost

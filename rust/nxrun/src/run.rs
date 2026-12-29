@@ -153,7 +153,7 @@ impl Folder {
         let game = games::folder(game)?;
         let mods = game.join("mods");
         if !real_dir(&mods) {
-            return Err("The game has no mods folder. Install Nextural first, its installer makes the folder.".into());
+            return Err("No mods folder found. Run the Nextural installer to create it.".into());
         }
         let note = watch::note(work, &mods)?;
         Ok(Self {

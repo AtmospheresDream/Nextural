@@ -70,12 +70,12 @@ for old in "$root"/tools/old/bottomless-*; do
     cp -R -- "$old" "$game/mods/bottomless"
     printf -- '-- mine\n' >> "$game/mods/bottomless/scripts/main.luau"
     good "install over a changed $old" install.cmd "$folder"
-    told 'stays as it is'
+    told 'left your copy of Bottomless'
     grep -qx -- '-- mine' "$game/mods/bottomless/scripts/main.luau" || say 'a changed script was replaced'
     cp -- "$old/scripts/main.luau" "$game/mods/bottomless/scripts/"
     printf 'mine\n' > "$game/mods/bottomless/scripts/mine.luau"
     good "install over $old with one more file" install.cmd "$folder"
-    told 'stays as it is'
+    told 'left your copy of Bottomless'
     [[ -f $game/mods/bottomless/scripts/mine.luau ]] || say 'a file of the player is gone'
 done
 printf 'changed by the player\n' > "$game/mods/bottomless/mod.txt"
@@ -106,7 +106,7 @@ good 'uninstall twice' uninstall.cmd "$folder"
 told 'The folder modsget'
 grep -qx 'keep me' "$game/modsget/kept/mine" || say 'the modsget folder changed'
 is "$tmp/newer" wsteam.dll
-told 'The folder online links this game'
+told 'The online folder links this game'
 ! grep -q 'secret' "$tmp/out" || say 'the token was shown'
 
 fresh
@@ -166,7 +166,7 @@ fresh
 bad 'a folder without the game' install.cmd 'C:\windows'
 told 'no Zortch.exe'
 bad 'no folder and no Steam' install.cmd
-told 'not found by itself'
+told 'Could not find the Zortch folder'
 printf '"%s"\r\n\r\n' "$folder" | iconv -t CP850 > "$tmp/typed"
 answer="$tmp/typed" good 'a folder typed into the window' install.cmd
 installed

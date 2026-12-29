@@ -200,7 +200,7 @@ case $action in
                 rm -rf -- "$mods/bottomless"
                 mv -T -- "$fresh/bottomless" "$mods/bottomless"
             else
-                printf 'Bottomless in %s is not the one that Nextural put there, so it stays as it is. The new one is in %s.\n' "$mods" "$root/examples"
+                printf 'Nextural left your copy of Bottomless in %s alone. The new copy is in %s.\n' "$mods" "$root/examples"
             fi
         fi
         if [[ -x ${programs[0]} && -x ${programs[1]} ]]; then
@@ -210,10 +210,10 @@ case $action in
                 cp -- "$tool" "$helpers/.${tool##*/}.new"
                 mv -fT -- "$helpers/.${tool##*/}.new" "$helpers/${tool##*/}"
             done
-            printf 'Mod making tools for agents, for example in Claude Code:\n  claude mcp add --scope user nextural -- %q --game %q\n' "$helpers/nextural-mcp" "$game"
-            [[ ! -e $game/nextural/nextural-mcp ]] || printf 'They are no longer in the folder of the game, where a mod could replace them. Remove the old entry first: claude mcp remove --scope user nextural\n'
+            printf 'To use the mod tools in Claude Code, run\n  claude mcp add --scope user nextural -- %q --game %q\n' "$helpers/nextural-mcp" "$game"
+            [[ ! -e $game/nextural/nextural-mcp ]] || printf 'The tools have moved out of the game folder so mods cannot replace them. Remove the old entry first with claude mcp remove --scope user nextural\n'
         else
-            printf 'Mod making tools for agents not built, so not installed. Build them with: make tools\n'
+            printf 'Skipped the mod tools for agents. Run make tools to build them.\n'
         fi
         remove_helpers "$own"
         rm -rf -- "$own/for-foehn"
@@ -240,7 +240,7 @@ case $action in
         remove_loaders
         remove_versions
         remove_helpers "$helpers"
-        [[ ! -e $game/online/token ]] || printf 'The folder online links this game with your nextural.dev account. Delete it to forget the account.\n'
+        [[ ! -e $game/online/token ]] || printf 'The online folder links this game to your nextural.dev account. Delete that folder to forget the account on this computer.\n'
         ;;
     status)
         if known_build; then

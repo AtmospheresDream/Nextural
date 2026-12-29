@@ -260,12 +260,12 @@ pub fn game(folder: &Path, files: &[File]) -> Result<usize, Vec<Wrong>> {
         Ok(())
     })
     .map_err(|wrong| {
-        let why = "The files of the game cannot be read, so nothing can be compared with them";
+        let why = "Could not read the game files to compare them with your mod";
         vec![Wrong::all(format!("{why}: {wrong}"))]
     })?;
     if archives == 0 {
         return Err(vec![Wrong::all(format!(
-            "{}: this is not the folder of the game, it has no data*.dat",
+            "{}: no data*.dat files found. Check the game folder",
             folder.display()
         ))]);
     }
@@ -275,7 +275,7 @@ pub fn game(folder: &Path, files: &[File]) -> Result<usize, Vec<Wrong>> {
         .map(|f| {
             Wrong::of(
                 &f.name,
-                "this is a file of the game, it must not be in a mod",
+                "this file belongs to the game. Remove it from the mod",
             )
         })
         .collect();
@@ -372,7 +372,7 @@ pub fn pack(
     if same {
         Ok(packed)
     } else {
-        Err("The game reads something else from this archive than what went in".into())
+        Err("The files the game reads from the archive differ from the ones you packed".into())
     }
 }
 

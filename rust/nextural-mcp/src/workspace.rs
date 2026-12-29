@@ -28,7 +28,7 @@ pub struct NewMod<'a> {
 impl Workspace {
     pub fn game(&self) -> Result<&Path, String> {
         self.game.as_deref().ok_or_else(|| {
-            "The game folder is not known. Start the server with --game and the folder that holds Zortch.exe.".to_owned()
+            "Start the server with --game followed by the folder containing Zortch.exe.".to_owned()
         })
     }
 
@@ -37,7 +37,7 @@ impl Workspace {
         if real_dir(&mods) {
             Ok(mods)
         } else {
-            Err("The game has no mods folder. Install Nextural first, its installer makes the folder.".into())
+            Err("No mods folder found. Run the Nextural installer to create it.".into())
         }
     }
 

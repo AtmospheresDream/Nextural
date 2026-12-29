@@ -422,7 +422,7 @@ fn too_large(file: &folder::File) -> Fault {
 fn no_film() -> Fault {
     Fault::new(
         "film",
-        "There is no film of this version yet, or the mod has changed since. Make the film first.",
+        "The film is missing or the mod has changed since you recorded it. Record a new film first.",
     )
 }
 
