@@ -12,7 +12,7 @@ You'll need your own copy of Zortch. Nextural includes no game files and leaves 
 
 ## Install
 
-**1.1 is still in beta.** This guide covers [1.1.0-beta.8](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.1.0-beta.8), with online play and Get mods. The latest stable release is [1.0.2](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.0.2).
+**1.1 is still in beta.** This guide covers [1.1.0-beta.9](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.1.0-beta.9), with online play and Get mods. The latest stable release is [1.0.2](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.0.2).
 
 Close the game. Download the archive for your computer from the [releases page](https://github.com/AtmospheresDream/Nextural/releases) and unpack it into a new folder outside the game's folder.
 
@@ -20,7 +20,7 @@ Close the game. Download the archive for your computer from the [releases page](
 
 You need Windows Vista with Service Pack 2, Windows 7 with Service Pack 1, or a later version of Windows. Both 32-bit and 64-bit work. Your processor needs SSE2 (Pentium 4, Athlon 64 or newer). On Vista and Windows 7 [a few things are different](#windows-vista-and-windows-7).
 
-1. Unpack all of `nextural-1.1.0-beta.8-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
+1. Unpack all of `nextural-1.1.0-beta.9-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
 2. Double-click `install.cmd`. It looks for the game in your Steam libraries, next to its own folder, on the desktop and in `C:\Games`. If it does not find it, drag `Zortch.exe` from the game's folder onto `install.cmd`. To find that folder in Steam, right-click Zortch and choose **Manage → Browse local files**.
 3. Start the game in Steam as usual. **MODS** is at the bottom right of the main menu.
 
@@ -49,7 +49,7 @@ We've only tested these versions of Windows by setting Wine to Vista or Windows 
 
 ### Linux, with Steam and Proton
 
-Unpack `nextural-1.1.0-beta.8-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
+Unpack `nextural-1.1.0-beta.9-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
 
 ```bash
 tools/nx-install install

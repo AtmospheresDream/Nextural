@@ -9,4 +9,4 @@ make tools nxmap
 tools/pack-outposts "/path/to/Zortch"
 ```
 
-The packer writes `build/nextural-1.1.0-beta.8-outposts.zip`. It stops if a level has an error or a file matches a game file, inside or outside the game's archives. It skips the comparison for files up to 36 bytes because every level without moving parts has the same empty path file (a header with no entries).
+The packer writes `build/nextural-1.1.0-beta.9-outposts.zip`. It stops if a level has an error or a file matches a game file, inside or outside the game's archives. It skips the comparison for files up to 36 bytes because every level without moving parts has the same empty path file (a header with no entries).
