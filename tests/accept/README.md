@@ -65,7 +65,7 @@ The frame rate of a phase is its best full second, so a short stall caused by ot
 
 ### Crowd
 
-`crowd.c` uses the same parts as the flood client, but it is polite: `crowd JOIN-CODE EXE-SHA256 MODS-FOLDER NAME` lets seven players without a game join a host and stand around him, one in every state that the list at the right edge can show, two of them out of sight. It prints how many are in, and why one is not: a host with room for four refuses the last four. `foehn/tools/edges` uses it together with the mod `text_probe` to take pictures of every text at several screen sizes. It sends the message `people` of `mod_coop_wire.c`, so a change there needs a change here.
+`crowd.c` uses the same parts as the flood client, but it is polite: `crowd JOIN-CODE EXE-SHA256 MODS-FOLDER NAME` lets seven players without a game join a host and stand around him, one in every state that the list at the right edge can show, two of them out of sight. It prints how many are in, and why one is not. `foehn/tools/edges` uses it together with the mod `text_probe` to take pictures of every text at several screen sizes. It sends the message `people` of `mod_coop_wire.c`, so a change there needs a change here.
 
 ### Flood during a two-player game
 

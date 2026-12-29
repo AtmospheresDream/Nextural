@@ -9,6 +9,7 @@ enum { NX_MET_MAX = 30 };
 typedef struct nx_met {
     int64_t when;
     nx_player who;
+    uint64_t person;
     int known;
 } nx_met;
 

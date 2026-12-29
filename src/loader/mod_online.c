@@ -61,11 +61,14 @@ static int entry(char *line, nx_met *m)
     if (number(at, m->who.id)) {
         m->known = 1;
         at += 2 * NX_PLAYER_LEN + 1;
-    } else if (!strncmp(at, "- ", 2)) {
-        memset(m->who.id, 0, sizeof m->who.id);
-        at += 2;
     } else {
-        return 0;
+        memset(m->who.id, 0, sizeof m->who.id);
+        if (*at == '-')
+            ++at;
+        else if (*at < '1' || *at > '9' || (m->person = strtoull(at, &at, 10)) >> 32 != 0x01100001)
+            return 0;
+        if (*at++ != ' ')
+            return 0;
     }
     n = strlen(at);
     if (!n || n >= sizeof m->who.name)
@@ -104,7 +107,9 @@ static void write_players(void)
         n += snprintf(text + n, sizeof text - (size_t)n, "%lld ", (long long)met[i].when);
         for (int j = 0; met[i].known && j < NX_PLAYER_LEN; ++j)
             n += snprintf(text + n, sizeof text - (size_t)n, "%02x", met[i].who.id[j]);
-        n += snprintf(text + n, sizeof text - (size_t)n, "%s %s\n", met[i].known ? "" : "-", met[i].who.name);
+        if (!met[i].known && met[i].person)
+            n += snprintf(text + n, sizeof text - (size_t)n, "%llu", (unsigned long long)met[i].person);
+        n += snprintf(text + n, sizeof text - (size_t)n, "%s %s\n", met[i].known || met[i].person ? "" : "-", met[i].who.name);
     }
     if (!nx_file_private(PLAYERS, text, (size_t)n))
         nx_log("online/players.txt: could not write");
@@ -136,9 +141,18 @@ static int another(const nx_met *now)
     return other;
 }
 
+static int same_player(const nx_met *a, const nx_met *b)
+{
+    if (a->known != b->known || (!a->known && !a->person != !b->person))
+        return 0;
+    return a->known    ? !memcmp(a->who.id, b->who.id, sizeof a->who.id)
+           : a->person ? a->person == b->person
+                       : !strcmp(a->who.name, b->who.name);
+}
+
 static void meet(const nx_net_peer *p)
 {
-    nx_met now = {.when = (int64_t)time(NULL), .known = p->known};
+    nx_met now = {.when = (int64_t)time(NULL), .person = p->known ? 0 : p->person, .known = p->known};
     char line[2 * NX_NET_PEER_NAME_MAX + 48];
     size_t kept = 0;
     read_players();
@@ -153,12 +167,11 @@ static void meet(const nx_net_peer *p)
         nx_session_say(line);
     }
     for (size_t i = 0; i < met_count; ++i)
-        if (met[i].known != now.known ||
-            (now.known ? memcmp(met[i].who.id, now.who.id, sizeof now.who.id) : strcmp(met[i].who.name, now.who.name)))
+        if (!same_player(&met[i], &now))
             met[kept++] = met[i];
     if (kept == NX_MET_MAX) {
         size_t out = 0;
-        while (out < kept && met[out].known)
+        while (out < kept && (met[out].known || met[out].person))
             ++out;
         out %= kept;
         --kept;

@@ -192,6 +192,8 @@ static nx_net *create(nx_net_callbacks cb)
     cfg.mod_net = net;
     cfg.cb = cb;
     out = nx_net_create(&cfg);
+    if (out)
+        nx_net_direct(out, 1);
     if (!out || nx_net_define(out, 0, "hit", n, 1, 0, 0) != HIT ||
         nx_net_define(out, 0, "bulk", text, 7, 0, 0) != BULK || nx_net_define(out, 0, "seq", n, 1, 1, 0) != SEQ ||
         nx_net_define(out, 0, "beat", beat, BEAT_FIELDS, 0, 0) != BEAT || !nx_coop_messages(out, 1)) {

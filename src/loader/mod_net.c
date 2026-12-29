@@ -9,6 +9,7 @@
 #include "mod_replica.h"
 #include "nx_menu.h"
 #include "../get/nx_job.h"
+#include "../net/nx_steam.h"
 #include "../online/nx_online.h"
 #include <stdlib.h>
 #include <string.h>
@@ -27,7 +28,7 @@ static char pending_map[NX_NET_MAP_MAX + 1], next_map[NX_NET_MAP_MAX + 1];
 static int followed;
 static uint64_t pending_seed, next_seed;
 
-enum { SKILL_BITS = 7, NO_SKILL = 6, NEW_GAME = 8, PROOF_MS = 1000, REFUSALS = 50 };
+enum { SKILL_BITS = 7, NO_SKILL = 6, NEW_GAME = 8, PROOF_MS = 1000, REFUSALS = 50, SAY_AGAIN_MS = 10000 };
 
 static int skill_now(void)
 {
@@ -225,6 +226,7 @@ static int kick(void *ctx, uint32_t peer)
 }
 
 static const char COMES_BACK[] = "Connection lost. Your game tries to come back by itself.";
+static uint64_t comes_at;
 static char note[320], my_name[NX_NET_PEER_NAME_MAX + 1];
 static char known[NX_NET_PEERS_MAX + 1][NX_NET_PEER_NAME_MAX + 1];
 static int was_joined, name_read, first_list;
@@ -340,6 +342,9 @@ static void explain(const char *reason)
             snprintf(line, sizeof line, "Refused: the host has Nextural %s and you have " NX_VERSION ". You both need the same version. %s",
                      nx_job_name(name, build_of(theirs)), newer_than_mine(build_of(theirs)) ? "Update yours." : "The host has to update.");
     }
+    if (!strcmp(reason, "banned") && nx_net_unproven(session))
+        snprintf(line, sizeof line, "Refused: the host has banned you or somebody else in your home. The host can let you in. "
+                                    "If it was not you, start Steam and then the game again, or sign in under Account.");
     if (!strcmp(reason, "mods"))
         their_mods();
     if (!strcmp(reason, "order"))
@@ -388,12 +393,16 @@ static void ended(void *ctx, const char *reason)
     memset(tracked, 0, sizeof tracked);
     if (!nx_online_ended(reason))
         explain(reason);
-    else if (was_joined)
+    else if (was_joined) {
         tell(COMES_BACK);
+        comes_at = nx_net_now_ms();
+    }
     was_joined = 0;
     nx_event(NX_EV_NET_SESSION_END, reason, 0, 0);
 }
 static const char NO_LINK[] = " The site has ended the link of this game. You play without your account now.";
+
+static const char *const ways[] = {"", " directly", " through Steam", " through the relay"};
 
 static void greet(int id)
 {
@@ -415,7 +424,7 @@ static void greet(int id)
         snprintf(line, sizeof line, "You joined the game of %s%s.%s", shown, mark, v.unlinked ? NO_LINK : "");
     } else {
         snprintf(line, sizeof line, "%s%s joined.", shown, mark);
-        nx_log("Player %d joined%s.", id, *mark ? ", not signed in" : "");
+        nx_log("Player %d joined%s%s.", id, is_host(NULL) ? ways[nx_net_way(session, id) + 1] : "", *mark ? ", not signed in" : "");
     }
     show(line);
 }
@@ -425,7 +434,7 @@ static void joined(void *ctx, int id, const char *name)
     (void)ctx;
     snprintf(known[id], sizeof known[0], "%s", nx_name_of(id, &signed_in));
     if (id == NX_NET_HOST_ID)
-        nx_log("Joined a game.");
+        nx_log("Joined a game%s.", ways[nx_net_way(session, id) + 1]);
     if (id == NX_NET_HOST_ID || !first_list) {
         greet_by[id] = nx_net_now_ms() + (is_host(NULL) || !nx_online_there() ? 0 : PROOF_MS);
         greet(id);
@@ -465,7 +474,7 @@ static void refused(void *ctx, const char *name, const char *why, const uint16_t
         {"mods", "you do not both have the same mods. The other game says who has to change what"},
         {"order", "you have the same mods in another order. The other game has a button for it"},
         {"schema", "one of the mods started differently there. Both of you start the game again"},
-        {"banned", "you banned this player. To let the player in again, open Banned players"},
+        {"banned", "you banned this player or somebody in that home. Look under Banned players"},
         {"busy", "too many players asked at the same moment"},
         {"signed", "only signed-in players may join"}};
     char line[sizeof note], who[NX_NET_PEER_NAME_MAX + 3] = "Somebody", theirs[NX_UPDATE_NAME_MAX + 1];
@@ -475,8 +484,8 @@ static void refused(void *ctx, const char *name, const char *why, const uint16_t
         snprintf(who, sizeof who, "\"%s\"", name);
     for (char *c = who + 1; *name && c[1]; ++c)
         *c = *c == '"' ? '\'' : *c;
-    snprintf(line, sizeof line, "%s could not join: you need the same version of Nextural. Yours is " NX_VERSION ", the other one is %s.",
-             who, nx_job_any(v) ? nx_job_name(theirs, v) : "older");
+    snprintf(line, sizeof line, "%s could not join: you have Nextural " NX_VERSION ", the other one has %s.",
+             who, nx_job_any(v) ? nx_job_name(theirs, v) : "an older one");
     if (!strcmp(why, "version") && nx_job_any(v))
         snprintf(line + strlen(line), sizeof line - strlen(line), " %s",
                  !nx_job_rank(v, nx_job_base(NX_VERSION)) ? "Different network versions. Install the same build on both computers." :
@@ -851,7 +860,7 @@ int nx_session_bans(char names[][96], int indices[], int start, int cap)
         snprintf(names[i - start], 96, "%s (%s)", list[i].name,
                  list[i].kind == NX_NET_BAN_STEAM     ? "Steam"
                  : list[i].kind == NX_NET_BAN_ACCOUNT ? "nextural.dev"
-                                                      : "IPv4");
+                                                      : "one day");
         indices[i - start] = list[i].index;
     }
     return n;
@@ -1025,6 +1034,7 @@ const char *nx_session_host(const char *bind_ip, const char *public_ip, unsigned
         nx_net_join_code_parse(code, strlen(code), &local, &parsed_port, key))
         return "The address to listen on is not an IPv4 address. 0.0.0.0 always works.";
     nx_online_leave();
+    nx_net_direct(session, 1);
     int error = open_session(local, parsed_port);
     if (error)
         return error == NX_NET_E_SOCKET ? local ? "Cannot listen there: the port is in use, or the address to listen "
@@ -1037,9 +1047,21 @@ const char *nx_session_host(const char *bind_ip, const char *public_ip, unsigned
 nx_net *nx_session_net(void) { return session; }
 void nx_session_reached(uint32_t ip) { advertised = ip; }
 
-int nx_session_open(const uint8_t secret[16], uint16_t port, int signed_only)
+void nx_session_mark(uint8_t mark[16])
 {
-    advertised = nx_net_own_ip();
+    static const char MARK[] = "online/mark";
+    unsigned char *kept = NULL;
+    size_t len = 0;
+    if (nx_net_marked(session) && nx_file_read(MARK, 16, &kept, &len) && len == 16)
+        memcpy(mark, kept, len);
+    else if (nx_net_random(mark, 16) || !nx_file_private(MARK, mark, 16))
+        nx_log("online/mark: could not write, so a ban of one day lasts for this session only");
+    free(kept);
+}
+
+int nx_session_open(const uint8_t secret[16], uint16_t port, int signed_only, int direct)
+{
+    advertised = direct ? nx_net_own_ip() : 0;
     if (nx_net_prepare(session, 0, port, secret, NULL, nx_net_now_ms()))
         return 0;
     nx_net_signed_only(session, signed_only);
@@ -1058,11 +1080,11 @@ int nx_session_enter(nx_place at, const uint8_t secret[16])
 int nx_session_code(char out[65])
 {
     uint8_t key[16];
-    return nx_net_is_host(session) && !nx_net_session_key(session, key) &&
+    return nx_net_is_host(session) && advertised && !nx_net_session_key(session, key) &&
            !nx_net_join_code_format(advertised, (uint16_t)nx_net_local_port(session), key, out);
 }
 
-int nx_session_join(const char *code)
+int nx_session_join(const char *code, int direct)
 {
     uint32_t ip;
     uint16_t port;
@@ -1070,11 +1092,12 @@ int nx_session_join(const char *code)
     if (nx_author())
         return 0;
     host_ended = 0;
-    if (nx_online_join(code))
+    if (nx_online_join(code, direct))
         return 1;
     if (nx_net_join_code_parse(code, strlen(code), &ip, &port, key))
         return 0;
     nx_online_leave();
+    nx_net_direct(session, 1);
     return nx_session_enter((nx_place){ip, port}, key);
 }
 
@@ -1101,14 +1124,29 @@ static void coop_frame(int tick)
     }
 }
 
+static void failed(const nx_online_view *v)
+{
+    char line[200];
+    snprintf(line, sizeof line, "%s%s%s", nx_online_line(), v->why == NX_WHY_USED_UP ? " " : "", v->why == NX_WHY_USED_UP ? nx_online_way_out() : "");
+    for (char *c = line; (c = strchr(c, '\n'));)
+        *c = ' ';
+    tell(line);
+}
+
 static void follow_online(void)
 {
     static nx_online_view before;
     nx_online_view v;
     nx_online_look(&v);
+    if (v.returns && comes_at && nx_net_now_ms() - comes_at >= SAY_AGAIN_MS) {
+        comes_at = nx_net_now_ms();
+        nx_coop_say(COMES_BACK);
+    }
     if (v.host && v.unlinked && !before.unlinked)
         tell(NO_LINK + 1);
-    if (v.step == before.step && v.why == before.why && v.host == before.host) {
+    if (v.older > before.older)
+        tell("A player with an older Nextural tried to join. Ask them to update.");
+    if (v.step == before.step && v.why == before.why && v.host == before.host && v.returns == before.returns) {
         before = v;
         return;
     }
@@ -1117,16 +1155,28 @@ static void follow_online(void)
         note[0] = 0;
     if (*nx_online_line())
         nx_log("online: %s", nx_online_line());
-    if (v.step == NX_ONLINE_FAILED && before.step != v.step && !v.host && (nx.ctx->in_level || comes_back))
-        tell(nx_online_line());
+    if (v.step == NX_ONLINE_FAILED && !v.returns && (before.step != v.step || before.returns) && !v.host && (nx.ctx->in_level || comes_back))
+        failed(&v);
     else if (!v.step && comes_back)
         tell("You left the session. To join again, open MODS, Multiplayer.");
     before = v;
 }
 
+static void follow_steam(void)
+{
+    static const char *before;
+    const char *now = nx_steam_why();
+    if (before && now != before)
+        nx_log("%s", now);
+    before = now;
+    for (char line[100]; nx_steam_news(line, sizeof line);)
+        nx_log("%s", line);
+}
+
 static void serve(void)
 {
     nx_online_poll(nx_net_now_ms());
+    follow_steam();
     follow_online();
     unsigned kicked = kicks;
     kicks = 0;
@@ -1201,7 +1251,7 @@ void nx_session_idle(void)
     uint64_t now = nx_net_now_ms();
     nx_online_view online;
     nx_online_look(&online);
-    if (!nx_main_thread() || (!nx_session_state() && !online.step) || !inactive || !*inactive || !game || *game ||
+    if (!nx_main_thread() || (!nx_session_state() && !online.step && !online.warm) || !inactive || !*inactive || !game || *game ||
         now - framed_at < 250 || now - idled_at < 16)
         return;
     idled_at = now;

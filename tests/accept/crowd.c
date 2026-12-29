@@ -214,6 +214,7 @@ int main(int argc, char **argv)
     for (int i = 0; i < count; ++i) {
         cfg.cb = (nx_net_callbacks){.user = (void *)(intptr_t)i, .message = heard, .map_allowed = any_map, .session_end = ended};
         guests[i] = nx_net_create(&cfg);
+        nx_net_direct(guests[i], 1);
         nx_net_order_set(guests[i], order, coop, (const uint8_t[NX_NET_TAG_LEN]){0});
         if (!guests[i] || !nx_coop_messages(guests[i], coop) ||
             nx_net_join(guests[i], 0x7F00000Au + (unsigned)i, ip, port, key, moving ? names[i] : argv[4], nx_net_now_ms())) {

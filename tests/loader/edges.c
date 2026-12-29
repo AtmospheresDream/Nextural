@@ -409,9 +409,8 @@ static void news(void)
         "WWWWWWWWWWWWWWWWWWWWWWWW joined.",
         "\"WWWWWWWWWWWWWWWWWWWWWWWW\" could not join: you have the same mods in another order. The other game has a button for it.",
         "\"WWWWWWWWWWWWWWWWWWWWWWWW\" could not join: you do not both have the same mods. The other game says who has to change what.",
-        "\"WWWWWWWWWWWWWWWWWWWWWWWW\" could not join: you need the same version of Nextural. Yours is 1.10.10-beta.10, the other "
-        "one is 1.10.10-beta.10.",
-        "\"WWWWWWWWWWWWWWWWWWWWWWWW\" could not join: you banned this player. To let the player in again, open Banned players.",
+        "\"WWWWWWWWWWWWWWWWWWWWWWWW\" could not join: you have Nextural 1.10.10-beta.10, the other one has 1.10.10-beta.10.",
+        "\"WWWWWWWWWWWWWWWWWWWWWWWW\" could not join: you banned this player or somebody in that home. Look under Banned players.",
         "WWWWWWWWWWWWWWWWWWWWWWWW cannot follow you: you have different versions of Nextural, and each builds its own "
         "floors here. You both need the same version. Yours is 10.10.10.",
         "The host kicked you. To let you in again, the host opens Banned players on the Multiplayer page. You play alone "

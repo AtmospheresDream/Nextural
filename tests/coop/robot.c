@@ -221,7 +221,7 @@ void nx_steps_awake(int playing)
     if (!plan.waiting || !take_file(JOIN, ticket, sizeof ticket))
         return;
     ticket[strcspn(ticket, "\r\n")] = 0;
-    nx_log("coop robot: join %s", nx_session_join(ticket) ? "sent" : "refused");
+    nx_log("coop robot: join %s", nx_session_join(ticket, 0) ? "sent" : "refused");
 }
 
 static int free_line(vec a, vec b)

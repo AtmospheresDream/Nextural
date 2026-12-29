@@ -125,7 +125,7 @@ const char *nx_session_note(void);
 int nx_session_behind(void);
 size_t nx_session_players(nx_luau_net_peer *out, size_t cap);
 void nx_session_kick(uint32_t id);
-int nx_session_join(const char *code);
+int nx_session_join(const char *code, int direct);
 void nx_session_leave(void);
 void nx_session_quit(void);
 int nx_session_code(char out[65]);

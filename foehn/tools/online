@@ -1,6 +1,6 @@
 #!/bin/bash
 set -u
-[ $# -ge 2 ] || { echo "usage: online GAME_FOLDER SITE_FOLDER [kinds|open|eight|troubles|whole|names|sign_in] [output folder] (WRAPPER names the original wsteam.dll; INWINE=\"0 1\" lets these players run in Wine and needs WINE and WINEPREFIX; HOSTS, GUESTS, LOSS, DELAY and JITTER change the lines of kinds; URL is the address of the site for whole, names and sign_in)" >&2; exit 2; }
+[ $# -ge 2 ] || { echo "usage: online GAME_FOLDER SITE_FOLDER [kinds|open|eight|troubles|whole|names|sign_in|ways|bans|mixed|words|slow|older|members|house] [output folder] (WRAPPER names the original wsteam.dll; INWINE=\"0 1\" lets these players run in Wine and needs WINE and WINEPREFIX; HOMES, set by ../../tests/online/homes, gives each player a network of his own; HOSTS, GUESTS, LOSS, DELAY and JITTER change the lines of kinds; URL is the address of the site for whole, names, sign_in, ways, bans, mixed, words, slow, older, members and house; OLD=FOLDER is a checkout of the older version for older and house, with both test builds; SCREEN=WIDTHxHEIGHT lets the games fill screens of that size; ways, bans, mixed, words, slow, older, members and house need a site started with --stun WAY --turn WAY+80)" >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 export GAME=$(realpath "$1") SITE=$(realpath "$2")
 PART=${3:-kinds}
@@ -18,8 +18,10 @@ export SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null __GLX_VENDO
 export FOEHN_FENCE=${FOEHN_FENCE:-on} SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x1209/0xfeed
 . "$HERE/tools/variants.sh"
 declare -A XP WP FP PF WINES
+read -ra HOMES <<< "${HOMES:-}"
+WINESERVER=${WINESERVER:-/usr/lib/x86_64-linux-gnu/wine/wineserver}
 URL=${URL:-http://127.0.0.1:8787}
-WUSED= FAILED=0 ROUTER= FROM=1
+CODE= SINCE=0 FAILED=0 ROUTER= FROM=1 DIRECTLY=1 PEOPLE= OLDER= SCREEN=${SCREEN:-} HELPERS=()
 cc -O2 -o "$OUT/clip" "$HERE/../tests/accept/clip.c" -lX11 || exit 2
 
 result() { if [ "$1" = 0 ]; then echo "ok    $2"; else echo "FAIL  $2"; FAILED=$((FAILED + 1)); [ -z "${I:-}" ] || shot "failed-$FAILED"; fi; }
@@ -28,37 +30,59 @@ screen() {
 	local i
 	as $1
 	[ ! -e /tmp/.X11-unix/X$((BASE + I)) ] || { echo "display $DISPLAY is in use"; exit 1; }
-	nice -n 19 Xvfb $DISPLAY -screen 0 800x600x24 -nolisten tcp > "$OUT/x$I.log" 2>&1 & XP[$I]=$!
+	nice -n 19 Xvfb $DISPLAY -screen 0 ${SCREEN:-800x600}x24 -nolisten tcp > "$OUT/x$I.log" 2>&1 & XP[$I]=$!
 	for ((i = 0; i < 100; i++)); do [ -S /tmp/.X11-unix/X$((BASE + I)) ] && break; sleep 0.2; done
 	sleep 1
 	nice -n 19 openbox > "$OUT/openbox$I.log" 2>&1 & WP[$I]=$!
 	sleep 0.5
 }
 player() {
-	local place="80 60" fd
+	local place="80 60" fd loader=$LOADER
+	[[ " $OLDER " != *" $1 "* ]] || loader=$OLD/build/get-test/wsteam.dll
 	screen $1
 	[[ " ${INWINE:-} " != *" $I "* ]] || place=76\ 37
 	make_variant "$G"
 	cp "$WRAPPER" "$G/wsteam.dll"
-	XDG_DATA_HOME=$OUT/data "$HERE/../tools/nx-install" install "$G" --dll "$LOADER" > "$OUT/install$I.log" || exit 1
+	XDG_DATA_HOME=$OUT/data "$HERE/../tools/nx-install" install "$G" --dll "$loader" > "$OUT/install$I.log" || exit 1
 	if [ -n "$MOD" ]; then
 		cp -a "$MOD" "$G/mods/"
 		printf 'format = 1\nenabled = %s\n' "${MOD##*/}" > "$G/mods/active.txt"
 	fi
 	printf '%s' "${NAMES[$I]}" > "$G/mods/player.txt"
 	printf 'SETWINPOS %s\nSETSCREEN 640 480 0\nSETMUTE 1\nVSYNC 0\n' "$place" > "$G/settings.conf"
+	[ -z "$SCREEN" ] || printf 'SETWINPOS 0 0\nSETSCREEN %d %d 1\nSETMUTE 1\nVSYNC 0\n' ${SCREEN/x/ } > "$G/settings.conf"
+	local home=$OUT/home$I way=() steam=() foehn=$FOEHN in=()
+	[ ${#HOMES[@]} = 0 ] || in=(nsenter --net=/proc/${HOMES[$I]}/ns/net setpriv --ambient-caps=-all --inh-caps=-all)
+	mkdir -p "$home/.steam/sdk32"
+	rm -f "$home/.steam/steam.pid"
+	[ -z "$2" ] || way=(NX_ROUTE=$2)
+	if [[ " $PEOPLE " = *" $I "* ]]; then
+		steam=(PRETEND_STEAM=$((WAY + 90)):$((76561198000000001 + I)))
+		cp "$HERE/build/steamclient.so" "$home/.steam/sdk32/" && echo $$ > "$home/.steam/steam.pid" || exit 2
+	fi
+	if [[ " $OLDER " = *" $I "* ]]; then
+		foehn=$OLD/foehn/build/get-test/foehn-test
+		mkdir -p "$G/online" && : > "$G/online/told"
+	fi
 	: > "$LOG"
 	if [[ " ${INWINE:-} " = *" $I "* ]]; then
-		WINES[$I]=1 WUSED=1
-		ln -sfn "$G" "$WINEPREFIX/dosdevices/$(printf "\\x$(printf %x $((112 + I)))"):"
-		(cd "$G" && exec env -u ALSOFT_DRIVERS PATH="$OUT/bin:$PATH" WINEDEBUG=${WINEDEBUG:--all} NX_ROUTE=$2 WINEDLLOVERRIDES="mscoree,mshtml,winepulse.drv,winealsa.drv,wineoss.drv=;winemenubuilder.exe=d" \
-			nice -n 19 "$WINE" "$(printf "\\x$(printf %x $((112 + I)))"):\\Zortch.exe") > "$LOG" 2>&1 &
+		WINES[$I]=${WINEPREFIX:-}
+		if [ ${#in[@]} != 0 ]; then
+			WINES[$I]=$OUT/prefix$I
+			HOME=$home WINEPREFIX=${WINES[$I]} WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=" "${in[@]}" wineboot --init > "$OUT/prefix$I.log" 2>&1
+		fi
+		[ ${#steam[@]} = 0 ] || steam+=("PRETEND_PID=Z:$home/.steam/steam.pid")
+		[ ${#steam[@]} = 0 ] || cp --remove-destination "$HERE/../build/win32/steam/"{steam_api.dll,wsteam_orig.dll} "$G/" || exit 2
+		ln -sfn "$G" "${WINES[$I]}/dosdevices/$(printf "\\x$(printf %x $((112 + I)))"):"
+		(cd "$G" && exec env -u ALSOFT_DRIVERS HOME="$home" WINEPREFIX="${WINES[$I]}" ${steam[@]+"${steam[@]}"} PATH="$OUT/bin:$PATH" WINEDEBUG=${WINEDEBUG:--all} ${way[@]+"${way[@]}"} WINEDLLOVERRIDES="mscoree,mshtml,winepulse.drv,winealsa.drv,wineoss.drv=;winemenubuilder.exe=d" \
+			${in[@]+"${in[@]}"} nice -n 19 "$WINE" "$(printf "\\x$(printf %x $((112 + I)))"):\\Zortch.exe") > "$LOG" 2>&1 &
+		FP[$I]=$!
 	else
 		rm -f "$PIPE"
 		mkfifo "$PIPE"
 		exec {fd}<>"$PIPE"
 		PF[$I]=$fd
-		FOEHN_TEST=$PIPE NX_ROUTE=$2 nice -n 19 "$FOEHN" "$G/Zortch.exe" > "$LOG" 2>&1 &
+		env HOME="$home" FOEHN_TEST="$PIPE" ${way[@]+"${way[@]}"} ${steam[@]+"${steam[@]}"} ${in[@]+"${in[@]}"} nice -n 19 "$foehn" "$G/Zortch.exe" > "$LOG" 2>&1 &
 		FP[$I]=$!
 	fi
 }
@@ -88,39 +112,66 @@ until_world() {
 	done
 	return 1
 }
-click() { xdotool mousemove_relative 1 1 sleep 0.1 mousemove $1 $2 sleep 0.1 mousedown 1 sleep 0.4 mouseup 1 sleep 0.5; }
+click() {
+	local t=${SCREEN:+0.6} p=${SCREEN:+1.2}
+	xdotool mousemove_relative 1 1 sleep ${t:-0.1} mousemove $1 $2 sleep ${t:-0.1} mousedown 1 sleep ${p:-0.4} mouseup 1 sleep ${p:-0.5}
+}
 press() {
 	local i
 	for i in 1 2 3 4 5; do at $1 $2; until_world 3 "$3" && return 0; done
 	return 1
 }
-at() { click $((80 + $1)) $((60 + $2)); }
-shot() { import -window root -crop 640x480+80+60 +repage "$OUT/$1.png"; }
+at() {
+	if [ -z "$SCREEN" ]; then click $((80 + $1)) $((60 + $2)); return; fi
+	click $(awk "BEGIN {h = ${SCREEN#*x}; printf \"%d %d\", ${SCREEN%x*} / 2 + ($1 - 320) * h / 480, $2 * h / 480}")
+}
+shot() { if [ -n "$SCREEN" ]; then import -window root "$OUT/$1.png"; else import -window root -crop 640x480+80+60 +repage "$OUT/$1.png"; fi; }
 loaded() { tail -n +${1:-1} "$G/mods/loader.log" 2>/dev/null | tr -d '\r'; }
-from() { FROM=$(($(loaded | wc -l) + 1)); }
+from() { FROM=$(($(loaded | wc -l) + 1)) SINCE=$(date +%s%N); }
 wait_for() {
 	local i
 	for ((i = 0; i < ${2:-30} * 5; i++)); do loaded $FROM | grep -qE "$1" && return 0; sleep 0.2; done
 	return 1
 }
-says() { wait_for "$2" ${3:-30}; result $? "$1: $2"; sleep 0.4; shot "$1"; }
+says() { wait_for "$2" ${3:-30}; result $? "$1, $((($(date +%s%N) - SINCE) / 1000000)) ms: $2"; sleep 0.4; shot "$1"; }
+yes() { at 90 146; }
+directly() {
+	if [ $1 = host ]; then at 125 110; at 200 168; else at 357 110; at 200 340; fi
+	yes
+	at 100 437
+}
 network() {
-	local k
+	local k FROM=1
 	as $1
+	at 70 25
 	for k in 1 2 3 4 5 6; do
 		sleep 1
 		at 572 454
 		at 304 344
-		if [ $2 = host ]; then at 125 110; else at 357 110; fi
-		at 100 134
-		[ ! -e "$G/online/told" ] || { at 100 437; return 0; }
-		at 100 437
-		at 100 437
-		at 70 25
+		wait_for '^Steam ' 10 && { [ -z "$DIRECTLY" ] || directly $2; return 0; }
+		if until_world 1 'page == 0'; then
+			at 100 437
+			at 70 25
+		else
+			at 97 48
+			until_world 1 'page == 0' || at 97 474
+		fi
 	done
 	result 1 "player $I finds the page Multiplayer"
 	shot lost$I
 	exit 1
+}
+old_network() {
+	local k
+	as $1
+	for k in 1 2 3 4 5; do
+		sleep 1
+		at 572 454
+		at 304 344
+		until_world 1 'page == 0' && return 0
+		at 97 48
+	done
+	result 1 "player $I finds the page Multiplayer"
 }
 routers() {
 	local i
@@ -137,20 +188,23 @@ setTimeout(() => process.exit(1), 2000);' $((WAY + 1)) "$1" || result 1 "router 
 finish() {
 	local i
 	[ -z "${VISIT_PID:-}" ] || echo quit >&${VISIT[1]}
-	[ -z "$WUSED" ] || "${WINE%/*}/wineserver" -k
-	for i in "${!WINES[@]}"; do rm -f "$WINEPREFIX/dosdevices/$(printf "\\x$(printf %x $((112 + i)))"):"; done
+	for i in "${!WINES[@]}"; do
+		WINEPREFIX=${WINES[$i]} timeout 20 "$WINESERVER" -k
+		rm -f "${WINES[$i]}/dosdevices/$(printf "\\x$(printf %x $((112 + i)))"):"
+	done
 	for i in "${!FP[@]}"; do "$HERE/tools/stop" "$(basename "$FOEHN")" "${FP[$i]}"; done
 	for i in "${!WP[@]}"; do "$HERE/tools/stop" openbox "${WP[$i]}"; done
 	for i in "${!XP[@]}"; do "$HERE/tools/stop" Xvfb "${XP[$i]}"; done
 	"$HERE/tools/stop" routers.mjs "$ROUTER"
+	for i in ${HELPERS[@]+"${HELPERS[@]}"}; do "$HERE/tools/stop" "${i%:*}" "${i#*:}"; done
 }
 trap finish EXIT
 world() { routers "{\"stun\":$WAY,\"control\":$((WAY + 1)),\"routers\":{$1},\"computers\":{$2}}"; }
 host_now() {
 	as $1
 	from
-	at 125 110; [ -z "${2:-}" ] || at 200 154; at 140 114
-	wait_for 'online: ' 5 || at 140 114
+	at 125 110; [ -z "${2:-}" ] || at 200 202; at 140 94
+	wait_for 'online: ' 5 || at 140 94
 	wait_for 'online: Your game waits' 30 || return 1
 	sleep 0.5; at 95 164; sleep 0.5
 	CODE=$("$OUT/clip")
@@ -230,7 +284,7 @@ eight() {
 	as 3; at 140 294; sleep 1; from; t=$(date +%s%N); at 240 154; judge $t yes "player 3 left and came back with one press"
 	as 0; at 100 437; at 100 437; sleep 1; click 400 268; until_world 5 'page == 6'; click 400 205
 	until_world 60 'menu == 0 && game == 0 && map == "e1m1" && tick > 200'; result $? "the host starts a map: $WORLD"
-	for i in 1 2 3 4 5 6 7; do as $i; until_world 90 'map == "e1m1" && tick > 60'; result $? "player $i comes along: $WORLD"; done
+	for i in 1 2 3 4 5 6 7; do as $i; until_world 90 'map == "e1m1" && tick > 60' && { [ -z "${WINES[$i]:-}" ] || FROM=1 wait_for 'map.load_end map=e1m1' 60; }; result $? "player $i comes along: $WORLD"; done
 	sleep 3
 	for i in 1 2 3 4 5 6 7; do as $i; from; seen[$i]=$FROM; done
 	route "newip r0 5.5.0.9"
@@ -243,14 +297,14 @@ troubles() {
 	ready 0; ready 1
 	network 0 host
 	network 1 guest
-	as 0; at 125 110; route "stun off"; from; at 140 114; says host-without-udp 'gives no answer over UDP'
-	route "stun on"; says host-waits 'Your game waits'
+	as 0; at 125 110; route "stun off"; from; at 140 94; says host-without-udp 'the relay does not answer' 60
+	route "stun on"; says host-waits 'Your game waits' 60
 	at 95 164; sleep 0.5; CODE=$("$OUT/clip")
 	as 1; from; type_code 0000-0000-0000; at 120 226; says wrong-code 'No open game has this code'
 	at 100 184; at 370 226; xdotool type --delay 40 "$CODE"; from; at 120 226; says routers 'Your two routers'
 	from; at 100 144; says opening 'Opening the way' 10
 	at 100 154; sleep 0.5; shot cancelled
-	route "stun off"; from; at 240 154; says guest-without-udp 'gives no answer over UDP'; at 100 437
+	route "stun off"; from; at 240 154; says guest-without-udp 'the relay does not answer' 60; at 100 437
 	route "stun on"; route "kind b P"; from; at 240 154; says joined 'Joined a game'
 	from; route "cut guest 40"; says lost 'Your game tries again' 40; says back 'Joined a game' 60
 	from; route "cut guest 60"; says lost-again 'Your game tries again' 40; at 100 154; says gave-up 'You left the session'
@@ -330,10 +384,13 @@ fight() {
 	return 1
 }
 pages() { as $1; at 572 454; at 304 344; }
-two_with_a_browser() {
-	MOD=$HERE/../tests/accept/mods/title_art
+browser() {
 	coproc VISIT { SCRATCH=$OUT exec node "$SITE/tests/visit.mjs" "$URL" "$OUT"; }
 	read -r -t 60 -u ${VISIT[0]} SAID && [ "$SAID" = ready ] || { result 1 "Chrome is up"; exit 1; }
+}
+two_with_a_browser() {
+	MOD=$HERE/../tests/accept/mods/title_art
+	browser
 	world '"a":{"kind":"P","ip":"5.5.1.1"},"b":{"kind":"P","ip":"5.5.2.1"}' "\"host\":{\"port\":$((WAY + 10)),\"router\":\"a\",\"home\":\"192.168.1.10\",\"delay\":25,\"jitter\":5},\"guest\":{\"port\":$((WAY + 20)),\"router\":\"b\",\"home\":\"10.0.0.5\",\"delay\":25,\"jitter\":5}"
 	player 0 $((WAY + 10)),192.168.1.10
 	player 1 $((WAY + 20)),10.0.0.5
@@ -415,8 +472,7 @@ sign_in() {
 	export OPENER_TOLD=$OUT/opened.txt
 	rm -f "$OPENER_TOLD"
 	mkdir -p "$OUT/bin" && cp "${FOEHN%/*}/opener" "$OUT/bin/xdg-open" || exit 2
-	coproc VISIT { SCRATCH=$OUT exec node "$SITE/tests/visit.mjs" "$URL" "$OUT"; }
-	read -r -t 60 -u ${VISIT[0]} SAID && [ "$SAID" = ready ] || { result 1 "Chrome is up"; exit 1; }
+	browser
 	player 0 $((WAY + 10)),192.168.1.10
 	ready 0
 	sleep 4; at 572 454; shot 1-first-page
@@ -446,6 +502,294 @@ sign_in() {
 	at 125 202; xdotool type --delay 60 "$SAID"; sleep 0.5; shot 13-typed
 	at 480 202; sleep 2; shot 14-linked-by-typing
 	[ -s "$G/online/token" ]; result $? "the game is linked with the typed code $SAID, without a mod"
+}
+helper() {
+	local name=$1 fd
+	shift
+	rm -f "$OUT/$name.pipe" && mkfifo "$OUT/$name.pipe"
+	exec {fd}<>"$OUT/$name.pipe"
+	"$@" <&$fd > "$OUT/$name.log" 2>&1 &
+	HELPERS+=("$(basename "$1"):$!")
+	printf -v "$name" %s $fd
+	sleep 0.5
+}
+hidden() { ! grep -av 'get mods:' "$G/mods/loader.log" | grep -qE '127\.0\.0\.|240\.'; result $? "player $I: no address in loader.log"; }
+hiding() {
+	DIRECTLY= PEOPLE="0 1"
+	helper relay "$HERE/../build/online/turnd" $((WAY + 80))
+	helper stun "$HERE/../build/online/turnd" $WAY
+	helper steam "$HERE/build/router" $((WAY + 90))
+}
+cloudflare() { curl -fs "http://127.0.0.1:$((${URL##*:} + 2000))/$1" > /dev/null || result 1 "the pretended Cloudflare takes $1"; }
+words() {
+	local relay stun steam
+	hiding
+	cloudflare 'mode?give=500'
+	player 0 ""; player 2 ""; player 3 ""
+	ready 0; ready 2; ready 3
+	network 0 host; network 2 guest; network 3 late
+	as 2; from; at 125 110; at 140 94; says host-no-way 'Steam is not running, and the relay does not answer' 40; at 100 154
+	host_now 0; result $? "the host waits: $CODE"
+	as 2; from; type_code "$CODE"; at 120 226; says guest-no-way 'Steam is not running, and the relay does not answer' 60; at 100 437
+	as 0; at 140 238; sleep 1; directly host
+	host_now 0; result $? "the host waits and allows direct connections: $CODE"; sleep 6; shot host-direct
+	as 2; from; at 357 110; at 440 226; at 370 226; xdotool type --delay 40 "$CODE"; at 120 226; says guest-asks 'Neither Steam nor the relay led to the host' 60
+	at 250 152; sleep 0.5; shot guest-says-no; at 120 226
+	wait_for 'Neither Steam nor the relay led to the host' 60; from; at 90 152; says guest-says-yes 'Joined a game directly' 40
+	as 0; sleep 1; shot host-direct-list
+	at 450 164; sleep 0.5; OLD=$("$OUT/clip"); [[ $OLD =~ ^ZT-(127\.0\.0\.1|93\.184\.216\.11): ]]; result $? "the host has the long code too"
+	as 2; at 140 294; sleep 0.5; at 357 110; at 440 226; at 370 226; xdotool type --delay 40 "$OLD"; from; at 120 226; sleep 0.5; shot old-code-asks
+	yes; says old-code 'Joined a game directly' 40; at 140 294
+	as 0; at 140 238; sleep 1; at 125 110; at 200 276; yes; sleep 0.5; shot port
+	cloudflare 'mode?give=201'; at 100 437; at 200 168; at 100 437
+	host_now 0; as 2; from; type_code "$CODE"; at 120 226; says relay-again 'Joined a game through the relay' 60; at 140 294
+	cloudflare 'use?bytes=900000000000'
+	sleep 130
+	as 3; at 125 110; from; at 140 94; says host-used-up 'The relay is used up' 40; at 100 154
+	from; type_code "$CODE"; at 120 226; says guest-used-up 'The relay is used up' 40; at 100 437
+	cloudflare reset
+}
+nameless() { ! grep -av 'get mods:' "$G/mods/loader.log" | grep -qE '7656119|203\.0\.113'; result $? "player $I: no SteamID and no address in the lines about Steam"; }
+slow() {
+	local i window relay stun steam
+	hiding
+	PEOPLE="0 1 2"
+	export PRETEND_FAULT=late=6000,slow=5000
+	for i in 0 1 2; do player $i ""; done
+	for i in 0 1 2; do ready $i; done
+	network 0 host; host_now 0; result $? "the host waits: $CODE"
+	loaded | grep -q 'Joined\|relay does not' && result 1 "the host needed nothing but Steam"
+	as 1; from; network 1 guest
+	window=$(xdotool getactivewindow); xdotool windowminimize "$window"
+	says ready-in-the-background '^Steam is ready' 15
+	xdotool windowmap "$window" windowactivate "$window"; sleep 1
+	from; type_code "$CODE"; at 120 226; says slow-session 'Joined a game through Steam' 30
+	wait_for 'Steam: session 3, end 0, flags 16' 5; result $? "the log has Steam's own numbers"
+	network 2 guest
+	from; type_code "$CODE"; at 120 226; sleep 1.5; shot getting-ready; says at-once 'Joined a game through Steam' 40
+	start_map 1 2
+	for i in 0 1 2; do as $i; nameless; done
+	as 1; from; rm "$OUT/home1/.steam/steam.pid"
+	says steam-closes 'tries to come back by itself' 7; says back-through-the-relay 'Joined a game through the relay' 25
+	as 2; from; rm "$OUT/home0/.steam/steam.pid"; as 0; sleep 3
+	xdotool keydown Escape sleep 0.2 keyup Escape; until_world 5 'menu == 1 && page == 0'; pages 0; shot host-without-steam
+	as 2; says host-steam-closes 'tries to come back by itself' 40; says guest-comes-back 'Joined a game through the relay' 60
+	as 1; from
+	cloudflare 'use?bytes=900000000000'; sleep 125; echo 'revoke all' >&$relay
+	says used-up 'tries to come back by itself' 60
+	says used-up-is-said 'The relay is used up for now. It still works if both of you have Steam' 25
+	sleep 3; from; sleep 40; ! wait_for 'online: ' 1; result $? "nothing is tried after that"
+	cloudflare reset
+}
+older() {
+	local i relay stun steam
+	hiding
+	OLDER="1 3"
+	for i in 0 1 2 3; do player $i ""; done
+	for i in 0 1 2 3; do ready $i; done
+	network 0 host; network 2 guest
+	host_now 0; result $? "the new host waits: $CODE"
+	old_network 1; from; type_code "$CODE"; at 120 226
+	says old-guest 'Refused: ' 90
+	as 0; says new-host 'could not join: you have Nextural ' 5
+	old_network 3; from; at 125 110; at 140 114; wait_for 'online: Your game waits' 60; result $? "the old host waits"
+	sleep 0.5; at 95 164; sleep 0.5; CODE=$("$OUT/clip"); shot old-host
+	as 2; from; type_code "$CODE"; at 120 226; says new-guest 'The host has an older Nextural' 40
+	as 1; from; type_code "$CODE"; at 120 226; says old-with-old 'Joined a game' 60
+}
+inside() {
+	local one
+	for one in /proc/[0-9]*; do
+		[ "${one#/proc/}" = "${HOMES[$1]}" ] || [ "$(readlink "$one/ns/net" 2>/dev/null)" != "$(readlink "/proc/${HOMES[$1]}/ns/net")" ] || echo "${one#/proc/}"
+	done
+}
+unseen() {
+	local i j others files=() pids
+	[ ${#HOMES[@]} != 0 ] || return 0
+	for i in "${!FP[@]}"; do
+		others=()
+		for j in "${!FP[@]}"; do [ $i = $j ] || [[ " ${*:2} " =~ \ ($i-$j|$j-$i)\  ]] || others+=(93.184.216.$((11 + j))); done
+		[ ${#others[@]} != 0 ] || continue
+		pids=($(inside $i))
+		mapfile -t files < <(find "$OUT/p$i/mods" "$OUT/p$i/nextural" "$OUT/p$i/online" "$OUT/p$i/save" "$OUT/home$i" -type f 2>/dev/null)
+		"$HERE/../build/online/seek" "${others[@]}" "${pids[@]}" "$OUT/home$i.pcap" "$LOG" "${files[@]}" > "$OUT/seen-$1-$i.txt" 2>&1
+		result $? "$1: player $i has no address of ${others[*]}: $(awk '/^seek: .* MB of process/ {n++; mb += $2} END {printf "%d processes with %d MB", n, mb}' "$OUT/seen-$1-$i.txt"), $(($(stat -c %s "$OUT/home$i.pcap") >> 20)) MB of packets, ${#files[@]} files"
+	done
+}
+retype() { at 357 110; at 440 226; at 370 226; xdotool type --delay 40 "$1"; sleep 0.3; from; at 120 226; }
+kick() { as 0; at 570 $((202 + 32 * $1)); as $2; says "$3" 'The host kicked you' 10; }
+unban() { as 0; at 139 202; sleep 0.5; shot "$1"; at 320 100; sleep 0.5; at 100 437; }
+bans() {
+	local i relay stun steam last since=()
+	hiding
+	PEOPLE="0 1 3"
+	for i in 0 1 2 3; do player $i ""; done
+	for i in 0 1 2 3; do ready $i; done
+	network 0 host
+	for i in 1 2 3; do network $i guest; done
+	host_now 0; result $? "the host waits: $CODE"
+	last=${CODE: -1}
+	as 1; retype "${CODE%?}$([ $last = 7 ] && echo 8 || echo 7)"; says wrong-letter 'No open game has this code'; at 100 437
+	retype "$CODE"; says steam 'Joined a game through Steam'
+	as 2; retype "$(tr -d - <<< "${CODE,,}")"; says relay 'Joined a game through the relay'
+	as 3; retype "$CODE"; says steam-too 'Joined a game through Steam'
+	unseen joined
+	as 3; from; since[3]=$FROM; as 1; from
+	kick 0 1 kicked-steam; retype "$CODE"; says steam-stays-out 'Refused: the host has banned you' 40
+	rm "$OUT/home1/.steam/steam.pid"; wait_for 'Steam is not running' 10; result $? "player 1 ends Steam"
+	retype "$CODE"; says relay-stays-out 'Refused: the host has banned you' 60
+	as 2; from; kick 0 2 kicked-relay; retype "$CODE"; says relay-banned 'Refused: the host has banned you' 60
+	as 3; FROM=${since[3]}; wait_for 'Player 3 was kicked' 10 && ! loaded $FROM | grep -qE 'Connection lost|host kicked you'; result $? "player 3 sees both go and plays on"
+	as 0; at 140 238; sleep 1; host_now 0; result $? "the host opens another game: $CODE"
+	as 2; retype "$CODE"; says still-banned 'Refused: the host has banned you' 60
+	as 3; retype "$CODE"; says second-game 'Joined a game through Steam'
+	unban list-of-bans; unban one-left; as 0; shot nobody-banned
+	as 2; retype "$CODE"; says relay-forgiven 'Joined a game through the relay' 60
+	as 1; from; echo $$ > "$OUT/home1/.steam/steam.pid"; wait_for 'Steam is ready' 30; result $? "player 1 starts Steam again, the game runs on"
+	retype "$CODE"; says steam-forgiven 'Joined a game through Steam' 60
+	unseen after-bans
+	start_map
+	as 1; from; rm "$OUT/home1/.steam/steam.pid"; says guest-ends-steam 'Your game tries again' 40; says guest-back 'Joined a game through the relay' 90
+	for i in 0 1 2 3; do as $i; from; since[$i]=$FROM; done
+	rm "$OUT/home0/.steam/steam.pid"
+	as 0; FROM=${since[0]}; wait_for 'Steam is not running' 10; result $? "the host ends Steam in the level"
+	as 3; FROM=${since[3]}; says host-ended-steam 'Your game tries again' 40; says player-3-back 'Joined a game through the relay' 90
+	for i in 1 2; do as $i; FROM=${since[$i]}; wait_for 'Player [0-9]+ joined' 10 && ! loaded $FROM | grep -q 'Connection lost'; result $? "player $i sees the other one return and plays on over the relay"; shot plays-on-$i; done
+	unseen in-the-level
+	as 0; from; echo $$ > "$OUT/home0/.steam/steam.pid"; wait_for 'Steam is ready' 30; result $? "the host starts Steam again"
+	xdotool keydown Escape sleep 0.2 keyup Escape; until_world 5 'menu == 1 && page == 0'; pages 0; shot list-in-the-level
+	as 1; from; kick 2 1 kicked-after-his-steam
+	from; echo $$ > "$OUT/home1/.steam/steam.pid"; wait_for 'Steam is ready' 30; result $? "player 1, kicked on the relay, starts Steam again"
+	xdotool keydown Escape sleep 0.2 keyup Escape; sleep 1; pages 1
+	retype "$CODE"; says his-steam-stays-out 'Refused: the host has banned you' 60
+	loaded $FROM | grep -q 'Connecting through Steam'; result $? "player 1 tried Steam this time"
+}
+start_map() {
+	local i guests=${*:-1 2 3}
+	as ${HOST:-0}; at 100 437; at 100 437; sleep 1; at 320 208; until_world 5 'page == 6'; at 320 145
+	until_world 60 'menu == 0 && game == 0 && map == "e1m1" && tick > 200'; result $? "the host starts a map: $WORLD"
+	for i in $guests; do as $i; until_world 90 'map == "e1m1" && tick > 60' && { [ -z "${WINES[$i]:-}" ] || FROM=1 wait_for 'map.load_end map=e1m1' 60; }; result $? "player $i comes along: $WORLD"; done
+	sleep 3
+}
+mixed() {
+	local i relay stun steam
+	hiding
+	for i in 0 1 2 3; do player $i ""; done
+	for i in 0 1 2 3; do ready $i; done
+	network 0 host; directly host
+	for i in 1 2 3; do network $i guest; done
+	as 3; directly guest
+	host_now 0; result $? "the host waits and allows direct connections: $CODE"
+	as 1; retype "$CODE"; says steam 'Joined a game through Steam'
+	as 2; retype "$CODE"; says relay 'Joined a game through the relay'
+	as 3; retype "$CODE"; says direct 'Joined a game directly'
+	as 0; sleep 1; shot three-ways
+	unseen joined 0-3 0-1 0-2
+	[ ${#HOMES[@]} = 0 ] || { "$HERE/../build/online/seek" 93.184.216.11 $(inside 3) > "$OUT/seen-control.txt" 2>&1; [ $? = 1 ]; }; result $? "the search finds the address of the host in the game of the direct guest"
+	start_map
+	for i in 0 1 2 3; do as $i; shot level-$i; done
+	unseen in-the-level 0-3 0-1 0-2
+	as 0; xdotool keydown Escape sleep 0.2 keyup Escape; until_world 5 'menu == 1 && page == 0'; pages 0; shot pause-list
+	as 3; from; as 0; at 570 266; as 3; says kicked-direct 'The host kicked you' 10
+	xdotool keydown Escape sleep 0.2 keyup Escape; sleep 1; pages 3; shot after-kick
+	retype "$CODE"; says direct-stays-out 'Refused: the host has banned you' 60
+	at 357 110; at 200 340; sleep 0.5; shot direct-off; at 100 437
+	retype "$CODE"; says relay-stays-out-too 'Refused: the host has banned you' 60
+	loaded $FROM | grep -q 'Connecting through the relay'; result $? "player 3 tried the relay this time"
+	unban one-ban; as 0; shot no-ban
+	as 3; retype "$CODE"; says forgiven 'Joined a game through the relay' 60
+}
+ways() {
+	local i relay stun steam
+	hiding
+	for i in 0 1 2 3; do player $i ""; done
+	for i in 0 1 2 3; do ready $i; done
+	network 0 host; at 125 110; shot host-page
+	at 200 168; shot host-asks-direct; at 250 146
+	at 200 276; shot host-asks-port; at 100 437; at 100 437
+	for i in 1 2 3; do network $i guest; done
+
+	host_now 0; result $? "the host waits: $CODE"; shot host-waits
+	as 1; from; type_code "$CODE"; shot join-page; at 120 226; says through-steam 'Joined a game through Steam'
+	as 2; from; type_code "$CODE"; at 120 226; says through-relay 'Joined a game through the relay'
+	as 3; at 357 110; at 200 340; shot join-asks-direct; yes; shot join-direct-on; at 100 437
+	from; type_code "$CODE"; at 120 226; says through-relay-too 'Joined a game through the relay'
+	sleep 1; shot host-allows-no-direct
+	as 0; sleep 1; shot host-list
+	for i in 0 1 2 3; do as $i; hidden; done
+
+	start_map
+	as 0; shot in-the-map
+	unseen in-the-map
+	as 2; from; as 0
+	echo forget >&$relay
+	as 2; says relay-lost 'Your game tries again' 60; says relay-back 'Joined a game through the relay' 90
+}
+met() { grep -qE "^[0-9]+ $2" "$OUT/p$1/online/players.txt"; result $? "player $1 has met $3"; }
+members() {
+	local i relay stun steam
+	hiding
+	browser
+	PEOPLE="0 1 3"
+	for i in 0 1 2 3; do player $i ""; done
+	for i in 0 1 2 3; do ready $i; done
+	network 0 host
+	for i in 1 2 3; do network $i guest; done
+	link 0 olive p1 a; link 1 twin p8 b; link 2 juniper p7 c
+	for i in 0 1 2; do as $i; at 80 437; done
+	host_now 0 signed; result $? "the host waits for signed-in players: $CODE"
+	as 1; retype "$CODE"; says steam 'Joined a game through Steam'
+	as 2; retype "$CODE"; says relay 'Joined a game through the relay'
+	as 3; retype "$CODE"; says steam-without-account 'signed-in players only' 40
+	rm "$OUT/home3/.steam/steam.pid"; wait_for 'Steam is not running' 15; result $? "player 3 ends Steam"
+	retype "$CODE"; says relay-without-account 'signed-in players only' 60
+	sleep 4; as 0; shot two-names
+	met 0 '[0-9a-f]{32} Olive The Dog' "the guest on Steam by his account"; met 0 '[0-9a-f]{32} Juniper' "the guest on the relay by his account"
+	met 1 '[0-9a-f]{32} Olive The Dog' "the host by his account"; met 2 '[0-9a-f]{32} Olive The Dog' "the host by his account"
+	as 1; from; kick 0 1 kicked-steam; retype "$CODE"; says account-stays-out 'Refused: the host has banned you' 40
+	rm "$OUT/home1/.steam/steam.pid"; wait_for 'Steam is not running' 15; result $? "player 1 ends Steam"
+	retype "$CODE"; says account-stays-out-on-the-relay 'Refused: the host has banned you' 60
+	as 2; from; kick 0 2 kicked-relay; retype "$CODE"; says relay-account-stays-out 'Refused: the host has banned you' 60
+	as 0; sleep 1; shot nobody-left
+	unban two-bans; unban one-ban
+	as 2; retype "$CODE"; says account-forgiven 'Joined a game through the relay' 60
+	as 0; at 140 238; sleep 1; host_now 0 signed; result $? "the host waits for everybody: $CODE"
+	for i in 1 2 3; do as $i; retype "$CODE"; says everybody-$i 'Joined a game through the relay' 60; done
+	sleep 4; as 0; shot three-names
+	met 0 '- Cy' "the player without an account by his name"
+	start_map
+	for i in 0 1 2 3; do as $i; shot level-$i; done
+	for i in 0 1 2 3; do as $i; xdotool keydown Escape sleep 0.2 keyup Escape; sleep 1; pages $i; shot in-session-$i; done
+	for i in 1 2 3; do as $i; at 140 294; done
+	as 0; at 140 238; sleep 2
+	for i in 0 1 2 3; do as $i; at 357 344; sleep 0.5; shot played-with-$i; done
+}
+house() {
+	local i relay stun steam code
+	hiding
+	[ ${#HOMES[@]} = 0 ] || HOMES=("${HOMES[0]}" "${HOMES[0]}" "${HOMES[0]}" "${HOMES[0]}")
+	OLDER="1 3" PEOPLE="0 2"
+	for i in 0 1 2 3; do player $i ""; done
+	for i in 0 1 2 3; do ready $i; done
+	network 0 host; network 2 guest
+	old_network 1; old_network 3
+	host_now 0; result $? "the new host waits: $CODE"; code=$CODE
+	as 1; from; at 125 110; at 140 114; wait_for 'online: Your game waits' 60; result $? "the old host waits"
+	sleep 0.5; at 95 164; sleep 0.5; CODE=$("$OUT/clip")
+	as 3; from; type_code "$CODE"; at 120 226; says old-with-old 'Joined a game' 60
+	as 2; retype "$code"; says new-with-new 'Joined a game through Steam' 60
+	start_map 2
+	HOST=1 start_map 3
+	for i in 0 1 2 3; do as $i; from; done
+	sleep 60
+	for i in 0 1 2 3; do as $i; FROM=$(($(loaded | wc -l) - 40)); ! loaded | grep -q 'Connection lost'; result $? "player $i has played on for a minute"; shot side-by-side-$i; done
+	as 2; from; rm "$OUT/home2/.steam/steam.pid"; says steam-ends 'tries to come back by itself' 10; says back-through-the-relay 'Joined a game through the relay' 60
+	sleep 20
+	for i in 1 3; do as $i; ! loaded | grep -q 'Connection lost'; result $? "player $i of the older pair noticed nothing"; done
+	as 3; xdotool keydown Escape sleep 0.2 keyup Escape; sleep 1; pages 3; at 140 294; sleep 1
+	from; type_code "$code"; at 120 226; says old-at-new 'Refused: ' 90
+	as 2; xdotool keydown Escape sleep 0.2 keyup Escape; sleep 1; pages 2; at 140 294; sleep 1
+	retype "$CODE"; says new-at-old 'The host has an older Nextural' 40
 }
 "$PART"
 exit $((FAILED > 0))

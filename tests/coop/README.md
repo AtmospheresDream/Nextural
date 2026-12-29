@@ -63,9 +63,9 @@ Each session waits for a place in `tools/smoke/turn`. Start with `-j 1` on a sha
 Look in `run/rigs/c-NAME/out/PART-CONDITION`. The games are called `host`, `join`, `join2` and `join3`. Each has a recording and logs. Each guest has a traffic log (`wire.txt`, `wire2.txt` or `wire3.txt`). With more than two players the tables name the guest in each row. Set `COOP_LEAVE=1` to keep the game folders as well, for example to read the `log.txt` of a mod. For one guest in full sentences:
 
 ```sh
-cd "$Z/run/rigs/c-NAME/out/horde-far"
-~/nextural/build/coop/compare host.bin join.bin wire.txt
-~/nextural/build/coop/compare --players 4 host.bin join.bin wire.txt join2.bin wire2.txt join3.bin wire3.txt
+at=$Z/run/rigs/c-NAME/out
+build/coop/compare "$at"/horde-far/{host.bin,join.bin,wire.txt}
+build/coop/compare --players 4 "$at"/horde-far/{host.bin,join.bin,wire.txt,join2.bin,wire2.txt,join3.bin,wire3.txt}
 ```
 
 `compare` reads two to eight recordings, host first. Give a traffic log after every guest or leave them all out. It also takes `--lag 130`, to judge against a delay you intend instead of the one it finds.

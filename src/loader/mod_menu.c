@@ -31,7 +31,7 @@ enum screen {
     HOST,
     PORTS,
     JOIN,
-    TOLD,
+    QUESTION,
     BANS,
     ACCOUNT,
     PLAYED,
@@ -46,6 +46,7 @@ enum screen {
 enum field { NO_FIELD, IP, ADVERTISE, PORT, CODE, KEY, NAME, LINK, JOIN_IP, JOIN_PORT };
 static enum screen page;
 static enum field focus;
+static enum question { ASK_HOST, ASK_GUEST, ASK_PORT, ASK_CODE } asked;
 static nx_fn orig_frame, orig_text;
 static size_t selected, offset, offsets[UPDATES + 1], campaign, episode, slot_count;
 static int skill = 1, reveal, wanted;
@@ -53,7 +54,7 @@ static enum screen came_from, restart_from;
 static nx_menu_slot slots[256];
 static char ip[16] = "0.0.0.0", public_ip[16], port[6] = "27960", code[65], key[27];
 static char remote_ip[16], remote_port[6] = "27960";
-static int join_parts, suggested = 1 << IP, asking, aside, coming, pending, returning;
+static int join_parts, suggested = 1 << IP, asking, aside, coming, pending, returning, consent, join_direct;
 static unsigned char saved[80 + NX_NET_HASH_LEN + 65536];
 static size_t undo_at, undo_len;
 static char invitation[sizeof code];
@@ -830,8 +831,29 @@ static void restore_order(void)
         nx_notice("Could not restore the previous order. Check mods/loadorder.txt.");
 }
 
+static int valid_code(const char *s)
+{
+    uint32_t address;
+    uint16_t number;
+    uint8_t secret[16];
+    char plain[NX_CODE_LEN + 1];
+    return nx_code_read(s, plain) || !nx_net_join_code_parse(s, strlen(s), &address, &number, secret);
+}
+
+static void ask(enum question asks)
+{
+    asked = asks;
+    came_from = page;
+    set_page(QUESTION);
+}
+
 static void join_now(void)
 {
+    char plain[NX_CODE_LEN + 1];
+    if (!consent && valid_code(last_code()) && !nx_code_read(last_code(), plain)) {
+        ask(ASK_CODE);
+        return;
+    }
     if (!coming) {
         if (!remove_join())
             return;
@@ -839,7 +861,7 @@ static void join_now(void)
     }
     nx_match_clear();
     invitation[0] = 0;
-    if (nx_session_join(last_code())) {
+    if (nx_session_join(last_code(), join_direct)) {
         snprintf(invitation, sizeof invitation, "%s", last_code());
         aside = 0;
         returning = coming;
@@ -864,6 +886,7 @@ static void copied_say(const char *says)
     nx_notice(says);
 }
 
+static void cancel_join(const char *message);
 #include "../online/play.inc"
 
 static int note(int y, int lines)
@@ -879,20 +902,11 @@ static void friend_update(int x, int y, int width)
         open_updates(behind);
 }
 
-static int valid_code(const char *s)
-{
-    uint32_t address;
-    uint16_t number;
-    uint8_t secret[16];
-    char plain[NX_CODE_LEN + 1];
-    return nx_code_read(s, plain) || !nx_net_join_code_parse(s, strlen(s), &address, &number, secret);
-}
-
 static void come_back(int modded)
 {
     unsigned char *kept;
     size_t len;
-    coming = pending = returning = told = scan_failed = 0;
+    coming = pending = returning = scan_failed = 0;
     undo_len = 0;
     invitation[0] = 0;
     if (!nx_file_read(COME_BACK, sizeof saved, &kept, &len))
@@ -1103,18 +1117,20 @@ static void hosting(int down, const nx_online_view *v)
     }
     if (nx_session_bans(NULL, NULL, 0, 0) >= 0 && button(48, 20, 188 + down, 240, "Banned players"))
         set_page(BANS);
-    int trouble = v->why || v->missed, y = 266 + down;
+    const char *hides = !v->step ? "" : v->direct ? " Players who connect directly see your IP address." : " No player sees your IP address.";
+    int trouble = v->why || v->missed, y = 266 + down, came_through = 0;
     if (!trouble) {
         exit_button(260 + down, 240);
         y += 30;
     }
     for (size_t i = 0; i < n; ++i) {
         int row = 188 + down + 32 * (int)i, signed_in = 1;
+        came_through |= nx_net_way(nx_session_net(), (int)peers[i].id) == NX_NET_STEAM;
         if (v->step || nx_link_linked())
             nx_name_of((int)peers[i].id, &signed_in);
         fitted(280, row, 232, peers[i].name);
-        snprintf(s, sizeof s, "%.0f ms%s", peers[i].ping, signed_in ? "" : ", not signed in");
-        block(280, row + 15, 232, 1, s);
+        snprintf(s, sizeof s, "%.0f ms%s%s", peers[i].ping, way_name(nx_net_way(nx_session_net(), (int)peers[i].id)), signed_in ? "" : ", not signed in");
+        fitted(280, row + 15, 232, s);
         if (button(800 + peers[i].id, 520, row, 100, "Kick"))
             nx_session_kick(peers[i].id);
     }
@@ -1122,15 +1138,19 @@ static void hosting(int down, const nx_online_view *v)
         block(280, 196 + down, 340, 2, v->step ? "No other player is here. Send your friends the code."
                                                : "No other player is here. Send your friends the join code.");
     if (v->why)
-        for (size_t i = 0, end = (size_t)snprintf(s, sizeof s, "%s%s", v->why == NX_WHY_OLD_CODE || v->why == NX_WHY_TOO_OLD ? "" : TRIES_AGAIN " ", nx_online_way_out()); i < end; ++i)
+        for (size_t i = 0, end = (size_t)snprintf(s, sizeof s, "%s%s", tries_again(v) ? TRIES_AGAIN " " : "", nx_online_way_out()); i < end; ++i)
             s[i] = s[i] == '\n' ? ' ' : s[i];
     else if (v->missed)
-        snprintf(s, sizeof s, "Perhaps your routers do not let the games meet. The old way then helps: "
-                              "forward UDP port 27960 and send the old join code.");
+        snprintf(s, sizeof s, "%s", v->direct ? "Perhaps your routers do not let the games meet. The old way then helps: "
+                                                "forward UDP port 27960 and send the old join code."
+                                              : "Let the player try again. If it stays like this, both of you can allow "
+                                                "direct connections.");
+    else if (came_through && v->steam == NX_STEAM_OFF)
+        snprintf(s, sizeof s, "Steam does not run any more. Players who came through Steam come back through the relay.");
     else if (n && !nx.ctx->in_level)
-        snprintf(s, sizeof s, "Start a map. The others come along.");
+        snprintf(s, sizeof s, "Start a map. The others come along.%s", hides);
     else if (v->step || n)
-        snprintf(s, sizeof s, "%s", n ? "" : "They choose Join and type the code.");
+        snprintf(s, sizeof s, "%s%s", n ? "" : "They choose Join and type the code.", hides + (n && *hides));
     else
         snprintf(s, sizeof s, "Over the internet, your router must forward UDP port %s to this computer.", port);
     y += 16 * block(20, y, 240, 6, s);
@@ -1143,6 +1163,8 @@ static void network(void)
     char s[100];
     int status = nx_session_state();
     nx_online_view v = online_view();
+    nx_online_warm();
+    nx_steps_background();
     aside = aside && !status && nx_match_lines();
     label(20, "Multiplayer");
     if (page == BANS && status == 1) {
@@ -1172,23 +1194,25 @@ static void network(void)
         label(44, "%s", v.host       ? hosting_line(&v)
                         : status == 1 ? "Hosting"
                         : status == 2 ? "Joining"
-                                      : "Connected");
-        int down = note(64, 4);
+                                      : way_line(nx_net_way(nx_session_net(), NX_NET_HOST_ID)));
+        int down = note(60, 4);
         if (status == 1)
             hosting(down, &v);
         else if (status == 3 && (!nx.ctx->in_level || nx_session_lobby()))
             label(130 + down, "Your game starts together with the host's next map.");
+        if (status == 3 && v.hidden_only)
+            label(156 + down, "The host allows no direct connection. Your game goes through Steam or the relay.");
         if (button(30, 20, (status == 1 ? 224 : 280) + down, 240, "Leave session")) {
             nx_session_leave();
             set_page(NETWORK);
         }
     } else if (page == NETWORK && nx_match_lines() && !aside) {
         mods_apart();
-    } else if (page == TOLD) {
-        told_page();
-    } else if (page == HOST && nx_online_there()) {
+    } else if (page == QUESTION) {
+        question_page();
+    } else if (page == HOST) {
         host_page();
-    } else if (page == HOST || page == PORTS) {
+    } else if (page == PORTS) {
         label(66, "Listen on (0.0.0.0 is every network) and UDP port");
         field(IP, 32, 20, 96, 260, ip, "Enter IPv4 address");
         field(PORT, 33, 302, 96, 132, port, "Port");
@@ -1232,6 +1256,12 @@ static void network(void)
         }
         if (nx.ctx->in_level)
             label(260, "Joining ends the game you are playing now.");
+        if (!join_parts && nx_online_there()) {
+            say(284, join_direct ? "With a short code: if the host allows it, you\nsee each other's IP address."
+                     : v.steam   ? "With a short code, no player sees your IP\naddress. The host can see your SteamID."
+                                 : "With a short code, no player sees your IP\naddress.");
+            direct_switch(326, &join_direct, ASK_GUEST);
+        }
     } else {
         int down = 0, why = nx_match_lines();
         if (why)
@@ -1239,11 +1269,13 @@ static void network(void)
         else
             down = note(40, 6);
         if (button(37, 20, 96 + down, 210, "Host")) {
-            open_play(HOST);
-            suggest_address();
+            if (nx_online_there())
+                set_page(HOST);
+            else
+                ask(ASK_PORT);
         }
         if (button(38, 252, 96 + down, 210, "Join"))
-            open_play(JOIN);
+            open_join();
         friend_update(482, 96 + down, 138);
         if ((join_parts ? key : code)[0] && !nx_session_over() && button(39, 20, 140 + down, 442, "Join the last session again"))
             join_now();
@@ -1374,8 +1406,26 @@ static void main_menu(void)
         nx_gstr_free(original);
 }
 
+static void catch_click(void)
+{
+    static int caught;
+    const int *tick = (const int *)(uintptr_t)nx_addr_of("mouse.tick"), *pressed = (const int *)(uintptr_t)nx_addr_of("mouse.pressed");
+    uint8_t *down = (uint8_t *)(uintptr_t)nx_addr_of("mouse.down");
+    if (!tick || !pressed || !down || !nx_main_thread())
+        return;
+    if (caught) {
+        if (*pressed == caught)
+            *down = 0;
+        caught = 0;
+    } else if (!*down && *pressed && *pressed == *tick) {
+        *down = 1;
+        caught = *pressed;
+    }
+}
+
 static void draw(void)
 {
+    catch_click();
     if (nx_main_thread() && nx.ctx->mode == NX_MODE_MENU_ONLY)
         nx_link_poll();
     if (!nx_main_thread() || !on_main_page()) {
@@ -1393,20 +1443,11 @@ static void draw(void)
         return;
     }
     nx_campaign_menu_ready();
-    if (coming && page != TOLD) {
-        open_play(JOIN);
-        if (page != TOLD) {
-            if (coming == 1) {
-                set_page(NETWORK);
-                if (nx_session_net() && !nx_session_state() && !nx_level_runs())
-                    join_now();
-                else
-                    nx_notice("Could not join. Check your mods and try again.");
-                if (!returning)
-                    restore_order();
-            }
-            coming = 0;
-        }
+    if (coming == 1 && page != QUESTION) {
+        join_again();
+    } else if (coming == 2) {
+        open_join();
+        coming = 0;
     }
     if (returning) {
         nx_online_view v = online_view();
@@ -1552,7 +1593,7 @@ static void draw(void)
     } else if (nx.restart || nx_match_todo() & NX_MATCH_RESTART) {
         if (nx_session_state() && page != UPDATES && page != ASK && page != LEAVE) {
             int host = nx_session_state() == NX_NET_HOSTING;
-            int narrow = host && (page == NETWORK || page == HOST || page == PORTS || page == JOIN || page == TOLD);
+            int narrow = host && (page == NETWORK || page == HOST || page == PORTS || page == JOIN || page == QUESTION);
             if (!nx_again_can())
                 block(156, 424, narrow ? 120 : 200, 3, host ? "End the session and restart." : "Leave the session and restart.");
             else if (button(RESTART, 156, 424, narrow ? 120 : 200, narrow ? "Restart" : host ? "End & restart" : "Leave & restart")) {
@@ -1617,16 +1658,11 @@ static void draw(void)
             else
                 set_page(LIST);
             break;
+        case QUESTION:
+            say_no();
+            break;
         case JOIN:
         case HOST:
-        case TOLD:
-            if (coming) {
-                coming = 0;
-                code[0] = 0;
-                cancel_join("Join cancelled.");
-            }
-            set_page(NETWORK);
-            break;
         case BANS:
         case PLAYED:
             set_page(NETWORK);

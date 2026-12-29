@@ -76,7 +76,7 @@ static void joins(nx_ctx *ctx, const char *const *order, int variant, int state)
 {
     char invite[65];
     nx_net *host = hosts(ctx, order, invite, variant);
-    assert(nx_session_join(invite) && both_until(ctx, host, settled, NULL));
+    assert(nx_session_join(invite, 0) && both_until(ctx, host, settled, NULL));
     assert(nx_session_state() == state);
     if (state == NX_NET_JOINED) {
         const nx_net_value value = {.num = 77};
@@ -100,21 +100,22 @@ static void comes_back(nx_ctx *ctx)
 {
     nx_match_clear();
     make_dir("online");
-    remove("online/told");
-    put("mods/join.txt", "join K7QM-2XRA-7ZN4\n");
-    assert(!nx_mod_menu.init(ctx) && nx_file_missing("mods/join.txt"));
-    shows("IP address");
-    assert(!online.joined[0]);
-    press(BACK);
-    assert(!online.joined[0] && nx_file_missing("online/told"));
-    put("mods/join.txt", "join K7QM-2XRA-7ZN4\n");
-    assert(!nx_mod_menu.init(ctx));
-    shows("Continue");
-    press(CONTINUE_PLAY);
-    assert(!strcmp(online.joined, "K7QM-2XRA-7ZN4") && !nx_file_missing("online/told"));
-    press(BACK);
-    nx_online_leave();
-    online.joined[0] = 0;
+    for (int answer = 0; answer < 3; ++answer) {
+        char invite[65], saved[80];
+        assert(!nx_net_join_code_format(0x7f000001, 36241, (const uint8_t *)"sixteen letters!", invite));
+        snprintf(saved, sizeof saved, "join %s\n", invite);
+        put("mods/join.txt", saved);
+        assert(!nx_mod_menu.init(ctx) && nx_file_missing("mods/join.txt"));
+        shows("This code leads directly to the host. The");
+        assert(drew("host sees your IP address, and you see the") && !nx_session_state());
+        press(-1);
+        assert(drew("This code leads directly to the host. The") && !nx_session_state());
+        press(answer == 0 ? BACK : answer == 1 ? SAY_NO : SAY_YES);
+        assert(nx_session_state() == (answer < 2 ? NX_NET_NONE : NX_NET_JOINING) && !online.joined[0]);
+        press(-1);
+        assert(!drew("This code leads directly to the host. The"));
+    }
+    nx_session_leave();
     put("mods/join.txt", "K7QM-2XRA-7ZN4");
     assert(!nx_mod_menu.init(ctx));
     shows("Join session");
@@ -180,10 +181,11 @@ static void one_restart(nx_ctx *ctx)
     press(0);
     press(MULTIPLAYER);
     press(JOIN);
-    press(CONTINUE_PLAY);
     press(CLEAR_FIELD);
     type(invite);
     press(36);
+    assert(drew("This code leads directly to the host. The") && !nx_session_state());
+    press(SAY_YES);
     assert(both_until(ctx, host, settled, NULL) && !nx_session_state());
     assert(nx_match_todo() == (NX_MATCH_CHANGE | NX_MATCH_GET | NX_MATCH_UPDATE));
     uint8_t wires[NX_NET_MODS_MAX];
@@ -287,6 +289,7 @@ static void one_restart(nx_ctx *ctx)
     press(CLEAR_FIELD);
     type(invite);
     press(36);
+    press(SAY_YES);
     assert(both_until(ctx, host, settled, NULL) && nx_match_takes());
     ctx->in_level = 1;
     press(TAKE);
@@ -294,12 +297,14 @@ static void one_restart(nx_ctx *ctx)
     press(OWN);
     assert(nx_file_missing("mods/join.txt") && text_is("mods/loadorder.txt", own));
     press(LAST_SESSION);
+    press(SAY_YES);
     assert(both_until(ctx, host, settled, NULL) && nx_match_takes());
     put("mods/join.txt", "join K7QM-2XRA-7ZN4\n");
     press(NO);
     assert(nx_file_missing("mods/join.txt") && !agains);
     ctx->in_level = 0;
     press(LAST_SESSION);
+    press(SAY_YES);
     assert(both_until(ctx, host, settled, NULL) && nx_match_takes());
     nx_match_mods(rows, 4, 5);
     assert(!nx_match_blocked() && !nx_match_takes());
@@ -310,12 +315,14 @@ static void one_restart(nx_ctx *ctx)
     press(START_AGAIN_HERE);
     assert(nx_file_missing("mods/join.txt"));
     press(LAST_SESSION);
+    press(SAY_YES);
     assert(both_until(ctx, host, settled, NULL));
     nx_match_mods(rows, 5, 5);
     shows("Save code");
     press(START_AGAIN_HERE);
     assert(!agains && !nx_file_missing("mods/join.txt"));
     press(LAST_SESSION);
+    press(SAY_YES);
     assert(nx_file_missing("mods/join.txt") && both_until(ctx, host, settled, NULL));
     again_can = 1;
     assert(!make_dir("mods/join.txt"));
@@ -341,6 +348,8 @@ static void one_restart(nx_ctx *ctx)
     for (int i = 0; reversed[i]; ++i)
         assert(!strcmp(nx_slot(i)->folder, reversed[i]));
     press(-1);
+    assert(drew("This code leads directly to the host. The") && !nx_session_state());
+    press(SAY_YES);
     assert(both_until(ctx, host, settled, NULL) && nx_session_state() == NX_NET_JOINED);
     nx_session_leave();
     nx_net_destroy(host);
@@ -530,18 +539,17 @@ static void refusals_told(nx_ctx *ctx)
     assert(!nx_session_behind());
     nx_net *mine = nx_session_net();
     mine->cb.refused(NULL, "", "version", old);
-    assert(!strcmp(last_log, "Somebody could not join: you need the same version of Nextural. Yours is " NX_VERSION ", the "
-                             "other one is older.") && !nx_session_behind());
+    assert(!strcmp(last_log, "Somebody could not join: you have Nextural " NX_VERSION ", the other one has an older one.") && !nx_session_behind());
     mine->cb.refused(NULL, "Kim", "version", beta);
-    assert(strstr(last_log, "the other one is 1.1.0-beta.9.") && nx_session_behind() == 1);
+    assert(strstr(last_log, "the other one has 1.1.0-beta.9.") && nx_session_behind() == 1);
     mine->cb.refused(NULL, "Kim", "version", older);
-    assert(strstr(last_log, "the other one is 1.1.0-beta.3.") && !nx_session_behind());
+    assert(strstr(last_log, "the other one has 1.1.0-beta.3.") && !nx_session_behind());
     mine->cb.refused(NULL, "Kim", "version", mine->version);
     assert(strstr(last_log, "Different network versions. Install the same build on both computers.") && !nx_session_behind());
     for (size_t i = 1; i < NXN_REJ_COUNT; ++i) {
         static const char *const all[] = {"", "full", "build", "mods", "schema", "version", "banned", "busy", "signed", "order"};
         mine->cb.refused(NULL, "WWWWWWWWWWWWWWWWWWWWWWWW", all[i], beta);
-        assert((i == NXN_REJ_VERSION) == !!strstr(last_log, "version of Nextural") && last_log[strlen(last_log) - 1] == '.');
+        assert((i == NXN_REJ_VERSION) == !!strstr(last_log, "you have Nextural") && last_log[strlen(last_log) - 1] == '.');
     }
     static const char last[] = "More players could not join. This session writes no more of them down.";
     unsigned before = logs;
@@ -558,6 +566,11 @@ static void refusals_told(nx_ctx *ctx)
     mine->cb.session_end(NULL, "version");
     assert(!strcmp(nx_session_note(), "Refused: your copies of Nextural " NX_VERSION " use different network versions. "
                                       "Install the same build on both computers.") && !nx_session_behind());
+    for (mine->unproven = 0; mine->unproven < 2; ++mine->unproven) {
+        mine->cb.session_end(NULL, "banned");
+        assert(!!strstr(nx_session_note(), "somebody else in your home") == mine->unproven);
+        assert(!!strstr(nx_session_note(), "start Steam") == mine->unproven && strstr(nx_session_note(), mine->unproven ? "The host can let you in." : "Banned players"));
+    }
     nx_session_leave();
     nx_net_destroy(peer);
 }

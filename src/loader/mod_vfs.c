@@ -2,6 +2,7 @@
 #include "mod_coop_rows.h"
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 static void index_error(void *ctx, int slot, const char *path, nx_vfs_err e)
 {
@@ -317,6 +318,16 @@ static int check_pair(const char *path, int slot, unsigned char **buf, size_t *l
     return slot;
 }
 
+static uint32_t end_text(const char *path, uint32_t text, uint32_t size)
+{
+    size_t len = strlen(path);
+    void *copy = len > 7 && !strcasecmp(path + len - 7, ".script") ? nx_game_buffer((const void *)(uintptr_t)text, size) : NULL;
+    if (!copy)
+        return text;
+    nx_game_call("crt.free", &text, 1, NULL);
+    return (uint32_t)(uintptr_t)copy;
+}
+
 static uint32_t open_read(uint32_t *size, void *str)
 {
     unsigned char *buf;
@@ -349,6 +360,7 @@ static uint32_t open_read(uint32_t *size, void *str)
     }
     uint32_t game = nx_str28_call(original_open, size, str);
     if (game && size) {
+        game = end_text(r.path, game, *size);
         nx_rows_asset(r.path, (void *)(uintptr_t)game, *size);
         nx_run_bytes(r.path, (const void *)(uintptr_t)game, *size);
     }

@@ -59,7 +59,8 @@ static uint32_t end_title[7] = {0, 0, 0, 0, 0, 0, 15};
 static int32_t screen_size[2] = {1024, 768};
 static int draw_calls, selection;
 static uint32_t save_titles[9][7], save_notes[9][7];
-static int save_picture, pending_slot;
+static int save_picture, pending_slot, mouse_tick, mouse_pressed;
+static uint8_t mouse_down;
 static unsigned char save_used[9];
 static char slot_title[49];
 static char texts[64][80];
@@ -408,6 +409,12 @@ uint32_t nx_addr_of(const char *id)
         return (uint32_t)(uintptr_t)screen_size;
     if (!strcmp(id, "menu.page"))
         return (uint32_t)(uintptr_t)&menu_page;
+    if (!strcmp(id, "mouse.tick"))
+        return (uint32_t)(uintptr_t)&mouse_tick;
+    if (!strcmp(id, "mouse.pressed"))
+        return (uint32_t)(uintptr_t)&mouse_pressed;
+    if (!strcmp(id, "mouse.down"))
+        return (uint32_t)(uintptr_t)&mouse_down;
     if (!strcmp(id, "map.name"))
         return (uint32_t)(uintptr_t)map_name;
     if (!strcmp(id, "game.state"))
@@ -528,8 +535,15 @@ static int open_way(const float line[6])
     return 1;
 }
 
+static const char *archive_text;
+static uint32_t freed;
+
 int nx_game_call(const char *id, const uint32_t *a, unsigned n, uint64_t *ret)
 {
+    if (!strcmp(id, "crt.free")) {
+        freed = a[0];
+        return 0;
+    }
     if (!strcmp(id, "world.sight")) {
         float line[6];
         assert(n == 6);
@@ -590,9 +604,11 @@ int nx_game_call(const char *id, const uint32_t *a, unsigned n, uint64_t *ret)
 uint32_t nx_str28_call(nx_fn orig, uint32_t *size, const void *str)
 {
     (void)orig;
-    (void)size;
     nx_gstr_free((void *)str);
-    return 0;
+    if (!archive_text)
+        return 0;
+    *size = 8;
+    return (uint32_t)(uintptr_t)archive_text;
 }
 
 #ifndef _WIN32
@@ -817,6 +833,17 @@ static void trace_test(void)
     assert(!nx_gstr_make(&path, "data/miss.png", 13));
     nx_str28_fn open = (nx_str28_fn)binding(&nx_mod_vfs, "fs.open_read")->handler;
     assert(!open(&size, &path) && !strcmp(last_trace, "trace_vfs fs.open_read missing path=data/miss.png"));
+
+    static const char full[] = "ADDMAP a the next block";
+    archive_text = full;
+    assert(!nx_gstr_make(&path, "data/map/e3m1/mover.SCRIPT", 26));
+    assert(open(&size, &path) == (uint32_t)(uintptr_t)opened && size == 8 && !memcmp(opened, "ADDMAP a", 9));
+    assert(freed == (uint32_t)(uintptr_t)full);
+    free(opened);
+    freed = 0;
+    assert(!nx_gstr_make(&path, "data/here.png", 13));
+    assert(open(&size, &path) == (uint32_t)(uintptr_t)full && size == 8 && !freed);
+    archive_text = NULL;
 }
 
 static char restored_map[32];
@@ -1324,6 +1351,39 @@ static void press(int id)
     laying_out = 0;
 }
 
+#ifdef NX_TEST_DATAGRAMS
+static void clicks(void)
+{
+    nx_fn frame = binding(&nx_mod_menu, "menu.frame")->handler;
+    mouse_tick = 500;
+    mouse_pressed = 480;
+    mouse_down = 0;
+    frame();
+    assert(!mouse_down);
+    mouse_pressed = mouse_tick;
+    frame();
+    assert(mouse_down);
+    ++mouse_tick;
+    frame();
+    assert(!mouse_down);
+    ++mouse_tick;
+    frame();
+    assert(!mouse_down);
+    mouse_pressed = mouse_tick;
+    frame();
+    mouse_pressed = ++mouse_tick;
+    frame();
+    assert(mouse_down);
+    ++mouse_tick;
+    mouse_down = 0;
+    frame();
+    assert(!mouse_down);
+    mouse_tick = mouse_pressed = 0;
+    frame();
+    assert(!mouse_down);
+}
+#endif
+
 static unsigned box(const char *text)
 {
     for (unsigned i = 0; i < box_count; ++i)
@@ -1353,7 +1413,7 @@ static void type(const char *s)
 }
 
 enum { BACK = 1, CAMPAIGNS = 2, MULTIPLAYER = 3, ENABLE = 10, CONFLICTS = 13, SKILL = 17, NEW = 18, CONTINUE = 19,
-       SLOTS = 20, CONTINUE_PLAY = 82, FORWARDED = 81, HOST = 37, JOIN = 38, OTHER_FIELDS = 43, CLEAR_FIELD = 51, NOT_LOADED = 53, SWITCH_OFF = 54, YES = 60, NO = 61, FIRST_MOD = 100, FIRST_CAMPAIGN = 400,
+       SLOTS = 20, FORWARDED = 81, DIRECT = 82, SAY_YES = 92, SAY_NO = 93, HOST = 37, JOIN = 38, OTHER_FIELDS = 43, CLEAR_FIELD = 51, NOT_LOADED = 53, SWITCH_OFF = 54, YES = 60, NO = 61, FIRST_MOD = 100, FIRST_CAMPAIGN = 400,
        FIRST_SLOT = 500, NEXT = 91 };
 
 static void pages_test(nx_ctx *ctx)
@@ -1467,20 +1527,23 @@ static void pages_test(nx_ctx *ctx)
     press(BACK);
     press(BACK);
     press(MULTIPLAYER);
-    press(HOST);
-    assert(drew("The other players will see your IP address,") && drew("and you will see theirs. While Steam runs,") &&
-           drew("host and guests see each other's SteamID too."));
-    press(BACK);
-    assert(drew("The name other players see") && nx_file_missing("online/told"));
-    press(JOIN);
-    press(CONTINUE_PLAY);
-    assert(drew("Type the short code") && !nx_file_missing("online/told"));
-    press(BACK);
-    press(HOST);
-    press(FORWARDED);
     uint32_t own = nx_net_own_ip();
     char address[16];
     snprintf(address, sizeof address, "%u.%u.%u.%u", own >> 24, own >> 16 & 255, own >> 8 & 255, own & 255);
+    press(JOIN);
+    assert(drew("Type the short code") && drew("With a short code, no player sees your IP"));
+    press(BACK);
+    press(HOST);
+    assert(drew("Host online") && drew("No player sees your IP address. While Steam"));
+    press(FORWARDED);
+    assert(drew("The join code contains your IP address, and") && !drew("Start hosting") && (!own || !drew(address)));
+    press(SAY_NO);
+    assert(drew("Host online"));
+    press(FORWARDED);
+    press(BACK);
+    assert(drew("Host online"));
+    press(FORWARDED);
+    press(SAY_YES);
     assert(!own || drew(address));
     press(42);
     type("10.0.0.7");
@@ -1526,6 +1589,7 @@ static void pages_test(nx_ctx *ctx)
     press(BACK);
     press(HOST);
     press(FORWARDED);
+    press(SAY_YES);
     assert(drew("10.0.0.7") && drew("34744"));
     press(BACK);
     press(BACK);
@@ -1560,6 +1624,9 @@ static void pages_test(nx_ctx *ctx)
 uint64_t __real_nx_net_now_ms(void);
 uint64_t __wrap_nx_net_now_ms(void) { return __real_nx_net_now_ms() + skipped_ms; }
 static size_t guests;
+static int pretended_way = -1;
+int __real_nx_net_way(const nx_net *n, int peer);
+int __wrap_nx_net_way(const nx_net *n, int peer) { return pretended ? pretended_way : __real_nx_net_way(n, peer); }
 int __real_nx_session_state(void);
 int __wrap_nx_session_state(void) { return pretended ? pretended : __real_nx_session_state(); }
 const char *__real_nx_session_note(void);
@@ -1592,7 +1659,7 @@ int __wrap_nx_session_bans(char names[][96], int indices[], int start, int cap)
     if (!pretended)
         return __real_nx_session_bans(names, indices, start, cap);
     for (int i = start; i < 20 && i - start < cap; ++i) {
-        strcpy(names[i - start], i ? "WWWWWWWWWWWWWWWWWWWWWWWW (nextural.dev)" : "{Kim} (IPv4)");
+        strcpy(names[i - start], i ? "WWWWWWWWWWWWWWWWWWWWWWWW (nextural.dev)" : "{Kim} (one day)");
         indices[i - start] = i;
     }
     return 20;
@@ -1684,7 +1751,7 @@ static void session_pages_test(nx_ctx *ctx)
     press(REVEAL);
     assert(drew("Hide join code") && drew("WWW... 1999 ms") && drew("under Banned players."));
     press(BANNED);
-    assert(drew("Unban WWWWWWWWWWWWWWWWWWWWWWWW (nextural.dev)") && drew("Unban }Kim{ (IPv4)") && drew("the ban ends after 24 hours."));
+    assert(drew("Unban WWWWWWWWWWWWWWWWWWWWWWWW (nextural.dev)") && drew("Unban }Kim{ (one day)") && drew("the ban ends after 24 hours."));
     press(NEXT);
     assert(drew("Previous") && drew("Next"));
     press(BACK);
@@ -2005,6 +2072,7 @@ static nx_net *peer_new(nx_ctx *ctx, int *net_slot, int *coop_slot)
     *net_slot = slot;
     *coop_slot = coop;
     nx_net *net = nx_net_create(&cfg);
+    nx_net_direct(net, 1);
     for (int i = 1; i < coop; ++i)
         for (int j = i; j && slots[order[j - 1]] > slots[order[j]]; --j) {
             uint8_t later = order[j];
@@ -2196,7 +2264,7 @@ static void floors_joined(nx_ctx *ctx)
         assert(peer && nx_coop_define(peer, coop));
         assert(!nx_net_host(peer, 0, 36241, "Old", later ? "_lobby" : map, nx_net_now_ms()));
         assert(!nx_net_session_key(peer, key));
-        assert(!nx_net_join_code_format(0x7f000001, 36241, key, invite) && nx_session_join(invite));
+        assert(!nx_net_join_code_format(0x7f000001, 36241, key, invite) && nx_session_join(invite, 0));
         assert(both_until(ctx, peer, settled, NULL));
         if (later) {
             assert(nx_session_state() == NX_NET_JOINED);
@@ -2243,7 +2311,7 @@ static void lost_test(nx_ctx *ctx)
         char invite[65];
         nx_net *host = peer_talks(ctx, &slot);
         assert(!nx_net_host(host, 0, 36241, "Host", "_lobby", nx_net_now_ms()) && !nx_net_session_key(host, key));
-        assert(!nx_net_join_code_format(0x7f000001, 36241, key, invite) && nx_session_join(invite));
+        assert(!nx_net_join_code_format(0x7f000001, 36241, key, invite) && nx_session_join(invite, 0));
         assert(both_until(ctx, host, settled, NULL) && nx_session_state() == NX_NET_JOINED);
         memset(&online, 0, sizeof online);
         online.keeps = cases[i / 2].keeps;
@@ -2256,9 +2324,18 @@ static void lost_test(nx_ctx *ctx)
             nx_mod_net.frame(ctx, 0);
         assert(noted(host, cases[i / 2].note));
         if (online.keeps && gives_up) {
-            online.view = (nx_online_view){.step = NX_ONLINE_FAILED, .why = NX_WHY_HOST_AWAY};
+            online.view = (nx_online_view){.step = NX_ONLINE_FAILED, .why = NX_WHY_HOST_AWAY, .returns = 1};
+            nx_mod_net.frame(ctx, 0);
+            assert(noted(host, cases[i / 2].note));
+            online.view.returns = 0;
             nx_mod_net.frame(ctx, 0);
             assert(!strcmp(nx_session_note(), nx_online_line()));
+            online.view = (nx_online_view){.step = NX_ONLINE_LOST, .returns = 1};
+            nx_mod_net.frame(ctx, 0);
+            online.view = (nx_online_view){.step = NX_ONLINE_FAILED, .why = NX_WHY_USED_UP};
+            ctx->in_level = 1;
+            nx_mod_net.frame(ctx, 0);
+            assert(!strcmp(nx_session_note(), "The state of online play. The old way still works."));
         }
         if (online.keeps && !gives_up) {
             shows("Cancel");
@@ -2303,7 +2380,7 @@ static void greetings(nx_ctx *ctx)
     assert(!nx_net_join_code_format(0x7f000001, 36241, key, invite));
     assert(!nx_net_join(third, 0, 0x7f000001, 36241, key, "Third", nx_net_now_ms()));
     assert(!three_until(ctx, host, third, "Third", NULL) && nx_net_state_get(third) == NX_NET_JOINED);
-    assert(nx_session_join(invite));
+    assert(nx_session_join(invite, 0));
     assert(three_until(ctx, host, third, "You joined the game of \"Old. Ana\" (not signed in).", "Third"));
     nx_net_leave(third);
     assert(three_until(ctx, host, third, "Third left.", NULL));
@@ -2343,7 +2420,7 @@ static void joined_from_the_map(nx_ctx *ctx)
     ctx->in_level = 1;
     assert(peer && nx_coop_define(peer, coop) && !nx_net_host(peer, 0, 36241, "Again", "_lobby", nx_net_now_ms()));
     assert(!nx_net_session_key(peer, key));
-    assert(!nx_net_join_code_format(0x7f000001, 36241, key, invite) && nx_session_join(invite));
+    assert(!nx_net_join_code_format(0x7f000001, 36241, key, invite) && nx_session_join(invite, 0));
     assert(both_until(ctx, peer, settled, NULL) && nx_session_lobby());
     nx_mod_net.frame(ctx, 0);
     game_state = 1;
@@ -2377,7 +2454,7 @@ static void host_sends_and_goes(nx_ctx *ctx)
     write_bytes("modsaves/hall/up/store.dat", kept, sizeof kept - 1);
     assert(peer && nx_coop_define(peer, coop) && !nx_net_host(peer, 0, 36241, "Brief", "_lobby", nx_net_now_ms()));
     assert(!nx_net_session_key(peer, key));
-    assert(!nx_net_join_code_format(0x7f000001, 36241, key, invite) && nx_session_join(invite));
+    assert(!nx_net_join_code_format(0x7f000001, 36241, key, invite) && nx_session_join(invite, 0));
     assert(both_until(ctx, peer, settled, NULL) && nx_session_state() == NX_NET_JOINED);
     for (int i = 0; i < 4; ++i)
         nx_mod_net.frame(ctx, 0);
@@ -2391,10 +2468,10 @@ static void host_sends_and_goes(nx_ctx *ctx)
     assert(nx_session_over() && noted(peer, "The next one has a new code."));
     *binding(&nx_mod_menu, "menu.frame")->orig = original_frame;
     menu_open = 1;
+    clicks();
     press(0);
     press(MULTIPLAYER);
     press(JOIN);
-    press(CONTINUE_PLAY);
     press(35);
     type("K7QM");
     press(BACK);
@@ -2776,7 +2853,7 @@ static void test_author(nx_ctx *ctx)
     assert(!nx.warnings[0][0]);
 
     assert(strstr(nx_session_host("0.0.0.0", "127.0.0.1", 27960), "test your map") &&
-           !nx_session_join("ZT-127.0.0.1:27960-AAAAAAAAAAAAAAAAAAAAAAAAAA"));
+           !nx_session_join("ZT-127.0.0.1:27960-AAAAAAAAAAAAAAAAAAAAAAAAAA", 0));
     assert(!make_dir("modsaves") && !make_dir("modsaves/yard") && !make_dir("modsaves/yard/up") && !make_dir("modsaves/yard/up/save"));
     says = 0;
     slot_call("save.written", "save/slot1.sav");
@@ -3414,7 +3491,7 @@ int main(int argc, char **argv)
     assert(!nx_mod_net.init(&ctx));
     nx_mod_net.frame(&ctx, 1);
     nx_mod_net.frame(&ctx, 0);
-    assert(strstr(nx_session_host("abc", "127.0.0.1", 27960), "listen on") && !nx_session_join("bad-code"));
+    assert(strstr(nx_session_host("abc", "127.0.0.1", 27960), "listen on") && !nx_session_join("bad-code", 0));
     assert(strstr(nx_session_host("0.0.0.0", "", 27960), "address to share first") &&
            strstr(nx_session_host("0.0.0.0", "a friend", 27960), "address to share is not") &&
            strstr(nx_session_host("0.0.0.0", "127.0.0.1", 0), "port"));
