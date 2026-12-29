@@ -4,50 +4,50 @@ Quarry reads the textures, models and skies from the installed game. It never co
 
 ## Find a texture
 
-Click **Texture** in the Toolbox (Shift+A). The window **Textures** opens where Properties was, and the two tabs below it change between them. In Classic the pictures are below the page Selected.
+Click **Texture** in the Toolbox (Shift+A). **Textures** replaces Properties. Use the tabs underneath to switch between them. In Classic the pictures are below the page Selected.
 
 - The left field picks the list: this map, this campaign, the game, your own pictures, or the favourites.
 - The right field finds textures by name or by what they show: `rust`, `lamp yellow`, `grate`, `brown rock`. The ones that the map uses come first.
-- A click takes a texture into the hand. If a side is chosen, a wall for example, the texture is on it at once. In Classic that needs two clicks.
-- The right mouse button on a picture makes it a favourite, chooses everything that has it, or replaces it.
+- Click a texture to pick it up. If you've selected a surface, such as a wall, the texture goes straight onto it. Double-click in Classic.
+- Right-click a picture to mark it as a favourite, select everything that uses it or replace it.
 
 In Replace a texture everywhere, type a name or a word such as `rust` and click a picture in each list.
 
-For a picture of your own, drop a PNG on the window or take Tools, Add your own pictures. It goes into the folder `mapskin` of the mod. The game reads PNG files with 8 bits a colour.
+Drop a PNG on the window or choose Tools, Add your own pictures. Quarry puts it in the mod's `mapskin` folder. Use PNG files with 8 bits per colour channel.
 
 ## Put it on
 
-For **one wall** you do not need the tool. Choose the wall with the Pointer, click the row **Texture** in Properties, then **Browse...** and a picture. The wall has it, and Properties comes back. [One wall alone](building.md#one-wall-alone) says how to choose a wall, and **Ctrl+Shift+W** chooses all walls of the room. **Walls**, **Floor** and **Ceiling** in the properties of a room change the texture for all walls that have none of their own.
+For **one wall**, select it with the Pointer. Click **Texture** in Properties, then **Browse...** and pick a picture. Quarry applies it and returns to Properties. See [One wall alone](building.md#one-wall-alone) for how to select the wall. **Ctrl+Shift+W** selects all the walls in that room. Use the room's **Walls**, **Floor** and **Ceiling** settings for surfaces without a texture of their own.
 
-The rest of this happens in the 3D view with the tool Texture. When the sides have different sizes, the strip says mixed. Type a size to set it on all the chosen sides.
+For the other controls, switch to the 3D view and choose Texture. When the sides have different sizes, the strip says mixed. Type a size to set it on all the chosen sides.
 
 | Mouse | What it does |
 | --- | --- |
-| Click | takes the texture from there and chooses the thing or the side |
-| Right click | puts the texture in hand there, and chooses that side if One wall is on. The numbers in the strip then change this one |
-| Alt and right click | runs the picture on from the chosen side round the corner |
-| Drag on a chosen side | shifts the picture. With Alt by single units |
+| Click | Pick up the texture and select the object or side |
+| Right click | Apply the current texture. With One wall on, this also selects the side so you can adjust it in the strip |
+| Alt and right click | Continue the selected texture round the corner |
+| Drag on a chosen side | Shift the picture. Hold Alt to move one unit at a time |
 
-The two buttons at the left of the strip say whether a click means the whole thing or one side. For a room, the whole thing is all walls, or the floor, or the ceiling.
+Use the two buttons on the left of the strip to switch between a single side and the whole object. For a room, you can paint all the walls together. The floor and ceiling are separate.
 
 The strip has numbers for shift, size and turn, and buttons that fit the picture to the side or line it up with an edge. In the flat views, dashed lines show where the picture repeats.
 
 To paint a row of recesses, select the blocks or rooms, then choose Tools, Paint walls that match (Ctrl+Shift+A). Click a face to give the direction. If you selected individual sides, the last one gives the direction and only those sides count. Choose a texture on the right. Check the green outlines and the count. Apply paints all matches in one undo step. Esc cancels.
 
-Tools, Replace a texture changes one texture into another in the map, in what is chosen, or in all maps. Undo takes it back in one step.
+Use Tools, Replace a texture to swap one texture for another. Apply it to your selection, the current map or all maps. Undo reverses the whole change in one step.
 
-View, Textures move along (Shift+K) keeps the pictures on the walls while things are moved. It is also the button with the bricks in the tool bar. Without it they stay where they are and the wall slides over them.
+Turn on View, Textures move along (Shift+K) to keep textures in place on a wall as you move it. You can also click the bricks on the toolbar. With this off, the wall slides across the texture.
 
 ## Models and sky
 
-Enemies, pick-ups, switches and scenery are drawn as in the game, standing still. A click on the model chooses the thing. Things that are invisible in the game have a grey body or a box.
+Enemies, pick-ups, switches and scenery look as they do in the game, only frozen in place. Click a model to select it. A grey shape or box marks something invisible in the game.
 
-An open room shows the sky of the map as it stands in the game. With `plane` behind the name in `mod.txt` the clouds are there too, but they do not move. A sky of your own is a folder `sky/NAME` with six pictures, and `sky = @sky/NAME` for the map.
+Open rooms show the same sky as in the game. If you put `plane` after the name in `mod.txt`, you'll see the clouds too. They don't move in the editor. To use your own sky, put six pictures in `sky/NAME` and set `sky = @sky/NAME` for the map.
 
 ## Light
 
-**Lighting** in the list **Show** under the map, in Classic a box to tick at the upper right, shows the 3D view with the light of the lamps. After each change Quarry works out a quick light in the background. With the lighting **Zortch** or **Game** it is the real one. With **Quarry** it has fewer rays, so shadows are rougher and corners a little darker or brighter.
+Tick **Lighting** under **Show** below the map to see the lamps at work in 3D. In Classic, tick the box at the top right. Quarry recalculates the preview in the background after each change. With **Zortch** or **Game** lighting you see the final result. With **Quarry** lighting the preview uses fewer rays, so shadows are rougher and corners may look a little darker or brighter.
 
-A room without a lamp is black in the game. With the lighting **Quarry** the quick light shows it plainly, so that you can work in it. Without the box Lighting everything is shown that way.
+A room without a lamp is black in the game. The Quarry preview lights it so you can still work. Untick Lighting to see the whole map that way.
 
-Map, Light as in the game works out the light that the finished mod gets, black corners included. It takes seconds to about half a minute. The bar at the bottom shows how far it is, and Stop ends it. You can go on working. The light stays until the next change, and playing or packing the map uses it without doing the work again.
+Choose Map, Light as in the game to see the final lighting, black corners included. It takes a few seconds to about half a minute. Watch the progress bar at the bottom or click Stop to cancel. You can keep working. Until the next edit, Quarry reuses this lighting when you play or pack the map.

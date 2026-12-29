@@ -81,7 +81,7 @@ click @explorer.close
 do view.explorer
 click @dock.log
 wait 100
-see There was no run yet.
+see Play the map to see script output here.
 click @dock.problems
 until , checked
 click @dock.close

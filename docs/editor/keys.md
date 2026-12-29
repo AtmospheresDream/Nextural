@@ -1,8 +1,8 @@
 # Keys and mouse in Quarry
 
-Every key and every use of the mouse, for all looks. F1 shows most of it on one page in Quarry. A letter on the plan or in 3D does what this page says only while no field is being typed into.
+Press F1 in Quarry for a quick reminder. The full list below covers every look. Letter shortcuts in the plan and 3D views only work when you're not typing in a field.
 
-On this page a plan view is Top, Front or Side.
+Top, Front and Side are all plan views.
 
 ## The mouse
 
@@ -60,7 +60,7 @@ Press Ctrl after the drag has begun, because Ctrl and a click chooses one more. 
 | Drop it, back to the Pointer | Esc |
 | Connect to several | Shift+click |
 
-A new room, block or lift stays when you let go of the button. Until you do something else its white squares still change it, and Esc or Ctrl+Z takes it back.
+Release the mouse to place a room, block or lift. Until you do something else, you can still drag the white squares to resize it or press Esc or Ctrl+Z to undo it.
 
 | With the tool | What | How |
 | --- | --- | --- |
@@ -232,7 +232,7 @@ Quarry keeps your keys in its settings, in every look. The mouse, and the keys i
 
 ## Names that changed in 0.2.0
 
-The keys stayed. Scripts for `--drive` can still use the old names of the lines in menus.
+The shortcuts haven't changed. Scripts for `--drive` still accept the old menu names.
 
 | Before | Now |
 | --- | --- |

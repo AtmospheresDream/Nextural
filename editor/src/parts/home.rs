@@ -15,9 +15,8 @@ const GAP: f32 = 12.0;
 const EDGE: f32 = 9.0;
 const TOP: f32 = 50.0;
 pub const LOST: &str = "Zortch was not found on this computer.";
-pub const STEPS: &str = "Ten small steps, and at the end you play it.";
-pub const WITHOUT: &str =
-    "You can build maps without it, but the walls have no pictures and Play cannot start.";
+pub const STEPS: &str = "Build and play a map in ten steps.";
+pub const WITHOUT: &str = "You can still build maps. Textures and Play need the game files.";
 const NEWS: [&str; 5] = [
     "Click a wall twice and you have that wall alone: give it its own texture, or push it with its arrow.",
     "A new window: the Toolbox at the left, the Map Explorer and Properties at the right.",
@@ -131,14 +130,14 @@ fn begin(ui: &mut Ui, pile: &mut Pile, desk: &mut Desk) {
             "welcome.new",
             "new",
             "New mod...",
-            "Name, folder and the first plan.",
+            "Pick a name, folder and plan.",
         ),
         (
             Do::Open,
             "welcome.open",
             "t.folder",
             "Open...",
-            "The mod.txt of a mod, or a single map.",
+            "Choose mod.txt or a single map.",
         ),
     ];
     let again = if more.is_some() { 20.0 } else { 0.0 };
@@ -309,7 +308,7 @@ pub fn show(fresh: &mut Fresh, ui: &mut Ui, room: Area, desk: &mut Desk) {
     let words = concat!(
         "Version ",
         env!("CARGO_PKG_VERSION"),
-        ". The map editor of Nextural, for the game Zortch."
+        ". Nextural's map editor for Zortch."
     );
     ui.say([x, head.y + 26.0], words, look.dim);
     let used = desk.first.high;

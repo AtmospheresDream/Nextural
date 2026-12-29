@@ -1,19 +1,19 @@
 # The looks of Quarry
 
-This page is for people who work on the window, its themes, the page of the first start or the tour. It says what each part does and what it is called in the code. [frame.md](frame.md) explains the program itself.
+If you're working on the window, themes, welcome screen or tour, use this guide to match what you see to the names in the code. For the rest of Quarry, see [frame.md](frame.md).
 
-Quarry has one arrangement with themes, and Classic beside it.
+Five themes share the new layout. Classic has its own.
 
 | Name | What it is |
 | --- | --- |
-| **Sandstone** | The first theme of the new window. It follows the programs of 2005: light stone, blue title bars, small coloured pictures, every window with its name. |
-| **Olivine** | The same window after the tools for shooters of 2004: one olive green, light words, and yellow for what is in use. |
-| **Granite** | After the 3D programs of 2005: middle grey, steel blue heads, and dark fields with light words. |
-| **Slate** | After the web and drawing programs of 2003 to 2005: silver, dark bars that fold, and tabs that lean to the right. |
-| **Bluestone** | After the office programs of 2003: bright blue with shining bars, and orange for what is on or chosen. |
+| **Sandstone** | The first theme in the new window borrows its light stone background, blue title bars and small coloured icons from 2005 desktop software. Each window has a title. |
+| **Olivine** | Olive green with light text and yellow highlights, like the tools for making shooters in 2004. |
+| **Granite** | Mid-grey with steel blue headers and light text on dark fields, as in 3D software from 2005. |
+| **Slate** | Silver with dark folding bars and tabs that lean to the right. Based on web and drawing tools from 2003 to 2005. |
+| **Bluestone** | The bright blue and glossy bars of 2003 office software. Orange marks active controls and selections. |
 | **Classic** | The window of Quarry 0.1: four views, small rows, light or dark. It is an arrangement of its own and does not change. |
 
-Above and Inside, the two looks of 0.2.0, are gone. `look above` and `look inside` in old settings lead to Sandstone without a question.
+Above and Inside, the two looks of 0.2.0, are gone. `look above` and `look inside` in old settings automatically select Sandstone.
 
 ## What no look changes
 
@@ -42,25 +42,27 @@ Above and Inside, the two looks of 0.2.0, are gone. `look above` and `look insid
 
 Below a width of 1000 or a height of 640 the three windows at the sides share one place at the right, with a tab for each.
 
-Every window at the side or the bottom has a title bar with its name and a cross. View brings it back. What is open, and how wide, is kept in the settings. The windows cannot be moved to another side.
+Use the cross in a title bar to close a side or bottom panel. Reopen it from View. Quarry remembers which panels you left open and their widths. Each panel stays on its own side.
 
 ### Toolbox
 
-`parts/toolbox.rs`. Its table `ALL` has the groups and their lines: the tools, and every thing that the game has, from `plan/kinds.rs`. A test says that each stands there once. A click on a line takes the tool or the thing. Dragging a line onto the plan or into the 3D view puts it there at once, and the Pointer comes back. A room or a block that is dropped gets a usual size, and Room, Block and Lift stay yellow like a drawn one.
+`parts/toolbox.rs` groups the tools and every thing from `plan/kinds.rs` in the `ALL` table. A test checks that each appears once. Click a row to pick up the tool or thing. Drag a row onto the plan or into the 3D view to place it and switch back to the Pointer. Dropped rooms and blocks get a default size. Room, Block and Lift stay yellow as if you'd drawn them.
 
-The search leaves the lines that fit and opens their groups. Enter takes the nearest one. It also knows other words for a line and for a group, such as monster, lamp and stairs. They are in the tables `LINES` and `GROUPS`. Esc and the cross beside the field empty it.
+Searching hides rows that don't match and expands the groups that do. Enter selects the closest match. `LINES` and `GROUPS` hold alternative search terms such as monster, lamp and stairs. Clear the search with Esc or the cross beside the field.
 
 ### Map Explorer
 
-`parts/explorer.rs`. The tree of the mod: its maps, of the open map the rooms, in each room its walls, floor and ceiling and what stands in it, then what stands in no room, the scripts and the numbers. A click chooses, Ctrl and a click adds, a double click goes there. This works for one wall as for a thing. What is chosen in a view is shown in the tree, and its room opens. The right button has the menu of the views.
+`parts/explorer.rs` lists the maps in a mod. Expand the current map to see its rooms. Each room contains its walls, floor, ceiling and the things inside. Things outside rooms appear separately, followed by scripts and numbers.
+
+Click to select an item, Ctrl-click to add to the selection or double-click to go there. This works for a single wall too. Selecting something in a view opens its room in the tree and highlights the item. Right-click for the same menu you get in a view.
 
 ### Properties
 
-`parts/column.rs`, `parts/values.rs`, `ui/sheet.rs`. On top is the list with the chosen thing, then the rows in groups that fold, and at the bottom a box that explains the row in hand in one sentence.
+`parts/column.rs`, `parts/values.rs`, `ui/sheet.rs`. The list at the top shows your selection. The rows below it sit in groups you can collapse. The box at the bottom explains the current row in one sentence.
 
-The sentence comes from the field in `plan/fields.rs`, or from the table in `plan/about.rs`. A test goes through all rows and fails if one has no sentence.
+The text comes from the field in `plan/fields.rs` or the table in `plan/about.rs`. A test checks that every row has an explanation.
 
-For a chosen wall, floor or ceiling the rows are its texture, shift, size, turn and glow. With the tool Texture there is a second tab with the textures, and the title says Textures. If a side is chosen, a click on a texture puts it there at once.
+Select a wall, floor or ceiling to see its texture, shift, size, turn and glow. The Texture tool opens a second tab and changes the title to Textures. If you've selected a side, clicking a texture applies it straight away.
 
 ### Start Page
 
@@ -113,13 +115,13 @@ An `Edge` is a line, a line with soft corners, one line that is raised or sunk, 
 
 The small pictures are the same in all themes. They are in `paint/icons.txt`, and the theme gives them their colours: `Look::outline` goes around a filled shape and is used for lines inside of one, `Look::edge` is for lines on the ground of the window. If a picture cannot be read on a theme, it gets one of its own there with the word of the theme in front, such as `olivine.tick`. In a dark field on a light window it is the one that ends with `.light`, such as `mid.light`.
 
-A new theme needs a name in `Theme` with its word, its name and its sentence, and a file in `look/` with a `Look` and a `Skin`. Nothing in `frame/` or `parts/` has to change. The test `words_can_be_read_on_every_ground_of_the_new_themes` measures the contrast: 4.5 to 1 for words, 3 to 1 for what cannot be used now.
+To add a theme, give it an entry in `Theme` with a keyword, a name and a description. Add a file in `look/` with a `Look` and a `Skin`. Leave `frame/` and `parts/` alone. The test `words_can_be_read_on_every_ground_of_the_new_themes` checks for contrast ratios of 4.5 to 1 for text and 3 to 1 for disabled controls.
 
 What a theme must not do: no large words, no wide empty space, no round cards, no shadows, no glow, no thin grey outline for pictures. It should look like a program that has been there for years.
 
 ## Changing the look
 
-View, Look has the names. The change comes with the next picture. The map, what is chosen, undo, the camera, the zoom of each view, the tool, a thing that is being drawn, open lists and the height of the panes stay, because all of them are in `Desk` and no look keeps its own copy. A click into the menu ends the field in which somebody types, as every other click does, so a half typed value is taken over and not lost.
+Choose a theme in View, Look. The change takes effect on the next frame. All themes share one `Desk`, so you keep the map, selection, undo history, camera and zoom in each view. Open lists, pane heights, the current tool and anything you're drawing stay put too. Clicking the menu finishes the current field like any other click, so you keep the value you've typed so far.
 
 Classic keeps `views`, `large`, `layout` and `split`. The new window keeps `desk.windows`. Neither writes into the state of the other. The slot of a view is its place in `desk.views` in every look.
 
@@ -148,9 +150,9 @@ Classic keeps `views`, `large`, `layout` and `split`. The new window keeps `desk
 
 `parts/first.rs`, `desk.first`. The page asks one thing: "What should Quarry look like?"
 
-At the left is a list with the names and a box with a sentence about the marked one. At the right is Quarry itself in that look, with a small map and a room that is being drawn. It is not a picture: `ui.within(area, ..)` draws the window into the right part, and nothing in it can be clicked or reached with Tab. "Use this one" takes the marked name.
+The list on the left gives a short description of the selected look. The preview on the right shows Quarry with a small map and a room in progress. `ui.within(area, ..)` draws the window live. The preview ignores clicks and Tab. Choose “Use this one” to keep the selected look.
 
-Up, Down, Tab and the numbers move the mark, a click marks a name. Enter, Space, the button and a double click take it. Esc takes the one that is marked at the start. Then the Start Page comes, or the map that was asked for.
+Use Up, Down, Tab or the number keys to change the selection, or click a name. Confirm with Enter, Space, the button or a double-click. Esc keeps the original selection. Quarry then opens the Start Page or the requested map.
 
 "How do you want to begin?" is a second page for somebody new who asked for no map. It has "Show me how to make a map" (`first.show`, it orders `Do::FirstMap`) and "Let me look around myself" (`first.alone`). If Zortch was not found, the page says so and has the button `first.game`.
 

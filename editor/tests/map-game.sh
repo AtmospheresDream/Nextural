@@ -14,7 +14,7 @@ see Zortch was not found. Choose Tools, Folder of Zortch.
 picture normal.png
 answer game
 click @status.game
-until Zortch is there
+until Found Zortch.
 miss Zortch was not found
 STEPS
 

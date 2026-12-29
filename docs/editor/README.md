@@ -1,40 +1,46 @@
 # Quarry, the map editor
 
-Quarry is a program of its own in `editor/`, in Rust, for Linux and Windows. It draws its window itself with OpenGL. SDL 3 opens the window and, on Linux, the file dialogs, and the reader and builder of maps is the crate `rust/nxmap`.
+Open a mod in Quarry to see its maps from above, from the sides and in 3D. Quarry checks your work as you go. Press F9 to play the map in Zortch.
 
-Quarry opens a mod, shows its maps from above, from the sides and in 3D, and checks them while you work. Its window has a Toolbox at the left, the map in the middle as a plan and in 3D, and the Map Explorer and Properties at the right. The older window with four views is still there and is called Classic. Rooms, doors, blocks, lifts and lights are drawn and changed in these views. The 3D view shows the textures, models and light of the game, scripts have a window of their own, and F9 starts the map in the game. The campaign page has the whole mod: the order of the maps, episodes, story and numbers. File, Make ZIP packs it for others.
+The Toolbox sits on the left. In the middle you can draw a room on the plan and see its textures, models and lighting in 3D. Map Explorer and Properties sit on the right. If you prefer the old four views, choose Classic.
 
-The guide for authors, with pictures, is [docs/sdk/editor.md](../sdk/editor.md). Their first map is [docs/sdk/make-a-map.md](../sdk/make-a-map.md).
+Scripts have their own window. On the campaign page you can put maps in order, arrange episodes and edit the story and numbers. Choose File, Make ZIP to share your mod.
 
-- [first-level.md](first-level.md): the first start, the tour, and a first level by hand. It is also the README of the download
-- [keys.md](keys.md): every key and every use of the mouse. A test compares it with the program
+For a look round the editor with pictures, see [docs/sdk/editor.md](../sdk/editor.md). To build your first map, follow [docs/sdk/make-a-map.md](../sdk/make-a-map.md).
+
+- [first-level.md](first-level.md): getting started with or without the tour. This is also the README in the download
+- [keys.md](keys.md): keyboard and mouse controls, checked against Quarry by a test
 - [building.md](building.md): how to draw and change rooms, doors, blocks, lifts and lights
-- [things.md](things.md): put things into a map, change them, connect them, find them, and repair what is wrong
+- [things.md](things.md): how to place and connect things, then track down problems
 - [textures.md](textures.md): textures, your own pictures, models, sky and light
 - [campaign.md](campaign.md): begin a mod, put its maps in order, story and numbers, play, make a ZIP, publish
 - [scripts.md](scripts.md): the script window, with and without writing code
 - [frame.md](frame.md): how the program is put together and where a new part goes
-- [looks.md](looks.md): the window, its themes and the page of the first start, for people who work on them
-- [tour.md](tour.md): every word of the tour and how it works, for people who work on it
+- [looks.md](looks.md): how the window, themes and welcome screen work
+- [tour.md](tour.md): the tour script and how it works
 - [drive.md](drive.md): how to use the program from a script, without a mouse
 - [Working on Quarry](https://github.com/AtmospheresDream/Nextural/blob/main/editor/README.md): the modules, and how to add a command, a tool, a panel or a change
 
 ## Open and save
 
-`quarry FOLDER` opens a mod, as do File, Open and dropping a file on the window. `mod.txt` and a single plan work too. The plan of a map is `plan.txt` in the folder of the map. If there is none, `plans/MAP.json` or `MAP.json` beside `mod.txt` is taken, and last `plan.json`. If the plan is moved to one of these places while it is open, Quarry goes on there. If a map gets a second plan, Quarry goes on with the one it would open at the next start, asks whose changes stay, and leaves the other file alone. The campaign page (Ctrl+M) lists the maps.
+Run `quarry FOLDER`, choose File, Open or drop a file on the window. You can open `mod.txt` or a single plan. Ctrl+M lists the maps on the campaign page.
 
-- Saving writes only the files that have changed, and in a plan only the lines that have changed. Quarry keeps the last 20 copies of each file in `copies`. If that disk is full, it tries to keep the old files in a new `.quarry-copies-…` folder beside the mod. The status bar gives its path. If the mod folder has moved, click Find folder and choose it where it is now. Quarry checks that it is the same folder. You can also put it back and save again.
+Quarry looks first for `plan.txt` in the map folder, then for `plans/MAP.json` or `MAP.json` beside `mod.txt` and finally for `plan.json`. If you move an open plan to one of these locations, Quarry follows it. If a map ends up with two plans, Quarry uses the one it would open next time, asks which changes to keep and leaves the other file alone.
+
+- Quarry saves only changed files. In a plan it writes only the lines you changed. Quarry keeps the last 20 copies of each file in `copies`. If that disk is full, it tries to keep the old files in a new `.quarry-copies-…` folder beside the mod. The status bar gives its path. If the mod folder has moved, click Find folder and choose its new location. Quarry checks that it is the same folder. You can also put it back and save again.
 - Save follows a plan link inside the mod. If two plans you changed lead to the same file, Quarry stops before writing either. Undo one edit or give the plans separate files and save again.
-- If another program changes a file that has no unsaved changes, Quarry shows the new state at once. Undo takes it back. Like any new change, it clears Redo. If both have changed it, Quarry asks whose changes stay, but never while you type. The question waits until your hands rest, and Enter and Space answer it only after Tab. It asks for each file on its own, and keeps a copy of the other ones when it saves. If another program gives a map a new id or folder, your unsaved work goes along with the map.
-- Work that is not saved is written to `rescue` a quarter of a second after each change. After a crash Quarry offers it at the next start, one mod after the other. Esc on that question changes nothing: Quarry asks again at the next start. If somebody else has changed the same file in the meantime, saving asks whose changes stay. This also works when the plan on the disk is broken. If the folder has moved, click Go on and choose its new location. If `mod.txt` has gone, Save restores it from the rescue file. For a loose plan that has moved, Go on brings back the edits and Save writes the plan under its old name.
-- A file that you remove, from a map or from the list of files, stays on the disk until you save. Then it goes to `copies`.
-- Groups are kept in the plan, as `"editor": {"group": 1}` in each row. What is hidden is not kept.
+- If another program changes a file you haven't edited, Quarry shows the change straight away. You can undo it. Like any new edit, it clears Redo. If you've both edited the file, Quarry waits until you stop typing before asking which changes to keep. You have to press Tab before Enter or Space will answer. Quarry asks separately for each file and keeps a copy of the other version when you save. If another program changes a map's id or folder, your unsaved edits follow the map.
+- Quarry writes unsaved work to `rescue` a quarter of a second after each change. When you reopen Quarry after a crash, it offers to recover one mod at a time. Press Esc to leave the decision until next time. If somebody else has changed the same file in the meantime, Quarry asks which changes to keep when you save. This also works when the plan on the disk is broken. If the folder has moved, click Go on and choose its new location. If `mod.txt` has gone, Save restores it from the rescue file. For a loose plan that has moved, Go on brings back the edits and Save writes the plan under its old name.
+- If you remove a file from a map or the file list, it stays on disk until you save. Then it goes to `copies`.
+- Groups are kept in the plan, as `"editor": {"group": 1}` in each row. Quarry forgets which things you hid.
 
-Quarry looks for Zortch in the Steam libraries and only reads from it. If it finds none, the first window says so and has a button to choose the folder. Tools, Folder of Zortch does the same later, and so does `--game FOLDER`. The folder above or below the right one is good enough. Without the game Quarry works too, with plain walls.
+Quarry looks for Zortch in your Steam libraries. It only reads the game files. If it can't find Zortch, choose the game folder on the welcome screen or later with Tools, Folder of Zortch. You can also use `--game FOLDER`. One folder above or below is close enough. You can work without the game if you don't mind plain walls.
 
 Quarry tries OpenGL 3.3 first. If the driver fails a start-up check or cannot show the first picture, Quarry tries 2.1. Use `--gl21` to go straight to OpenGL 2.1.
 
 ## Build
+
+Quarry is a standalone Rust program for Linux and Windows in `editor/`. SDL 3 opens the window and, on Linux, the file dialogs. Quarry draws the interface with OpenGL and uses the `rust/nxmap` crate to read and build maps.
 
 ```bash
 editor/sdl3/build
@@ -42,9 +48,9 @@ make editor
 make editor-windows
 ```
 
-The first line fetches SDL 3.4.22, checks its sum and builds it for linking into the program, for Linux and for 32-bit Windows. It needs `curl`, `cmake`, `ninja` and the headers of X11, Wayland, xkbcommon, D-Bus and IBus. It is needed once. The results are in `build/sdl3`. `SDL3_DIR` names another place. The programs are then `build/editor/quarry` and `build/editor/quarry.exe`.
+The first line fetches SDL 3.4.22, verifies the checksum and builds it for Linux and 32-bit Windows. It needs `curl`, `cmake`, `ninja` and the headers for X11, Wayland, xkbcommon, D-Bus and IBus. You only need to do this once. The files go in `build/sdl3` unless you set `SDL3_DIR`. The two make commands produce `build/editor/quarry` and `build/editor/quarry.exe`.
 
-`make editor` also builds the parts of Luau that read scripts, look for mistakes and know the names. They are in `third_party/luau` and need `g++`, or `i686-w64-mingw32-g++` for Windows.
+`make editor` also builds the parts of Luau that parse scripts, check for errors and resolve names. They are in `third_party/luau` and need `g++`, or `i686-w64-mingw32-g++` for Windows.
 
 To test the graphics fallback on Linux, run `cd editor && cargo build && tests/graphics target/debug`. The test uses Mesa on Xvfb and ImageMagick's `convert`. It hides OpenGL functions and interrupts the display while Quarry opens Two Rooms.
 
@@ -56,7 +62,7 @@ To test the graphics fallback on Linux, run `cd editor && cargo build && tests/g
 tools/pack-quarry
 ```
 
-This builds all of it, SDL too if it is missing, and writes to `build/quarry`: a folder and a `.tar.gz` for Linux, a `.zip` for Windows, and `SHA256SUMS`. Beside the program lie `nextural.dll`, the loader that F9 uses, `nextural-check` for the ZIP and the page Publish, and Foehn for Linux, together with the documents and the examples. This loader is newer than the published one with the number in `VERSION`, so it and Foehn get a name of their own, such as `1.1.0-beta.8-quarry.0.2.3`. A loader with such a name does not look for updates of itself. It can play together with the version at the front of its name, except on floors that the game builds by itself.
+This builds all of it, SDL too if it is missing, and writes to `build/quarry`: a folder and a `.tar.gz` for Linux, a `.zip` for Windows, and `SHA256SUMS`. Alongside Quarry you'll find `nextural.dll`, the loader that F9 uses, `nextural-check` for the ZIP and the page Publish, and Foehn for Linux, together with the documents and the examples. This loader is newer than the published one with the number in `VERSION`, so it and Foehn get a name of their own, such as `1.1.0-beta.8-quarry.0.2.3`. Loaders with these version names don't check for updates. It can play together with the version at the front of its name, except on floors that the game builds by itself.
 
 The pictures in `docs/sdk/pictures` come from three tests:
 
@@ -66,7 +72,7 @@ The pictures in `docs/sdk/pictures` come from three tests:
 | `map-first-hand` | `connect`, `script`. It does what [first-level.md](first-level.md) says |
 | `map-make-a-map` | `map-rooms`, `map-exit`, `map-wall`. It does what [make-a-map.md](../sdk/make-a-map.md) says |
 
-`editor/tests/run build/editor/quarry build/editor/pictures map-guide-pictures map-first-hand map-make-a-map` runs only these three. If one of the two guides changes, its test has to change with it. After a change of the look copy them from `build/editor/pictures`, reduce them to 256 colours with `convert -quantize Lab +dither -colors 256`, which keeps the thin pink line of the magnet, and write their sums into `tools/scan-binaries.txt`. They are made without the game, because nothing of the game may stand in this repository.
+`editor/tests/run build/editor/quarry build/editor/pictures map-guide-pictures map-first-hand map-make-a-map` runs only these three. If one of the two guides changes, its test has to change with it. After a change of the look copy them from `build/editor/pictures`, reduce them to 256 colours with `convert -quantize Lab +dither -colors 256`, which keeps the thin pink line of the magnet, and write their sums into `tools/scan-binaries.txt`. Take these pictures without the game. This repository must stay free of game content.
 
 ## Where it keeps things
 

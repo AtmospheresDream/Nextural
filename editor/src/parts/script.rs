@@ -369,7 +369,7 @@ impl Script {
             if !known {
                 desk.aim_at("script.name", Want::Thing);
                 desk.say(&format!(
-                    "A script cannot see {title}. Click an enemy, a door or another thing. Esc ends."
+                    "Scripts can't see {title}. Click an enemy, door or other thing. Esc cancels."
                 ));
                 return;
             }
@@ -1126,8 +1126,8 @@ impl Script {
                     "Write here, or choose a piece on the right."
                 }
                 (true, Tool::Select) => "Write here, or choose one of the pieces.",
-                (true, _) => "Write here. The pieces are there with the tool Select.",
-                _ => "Write here what holds for every map.",
+                (true, _) => "Type here or use Select to see the pieces.",
+                _ => "Code here runs on every map.",
             };
             ui.say(at, words, look.dim);
         }
@@ -1462,7 +1462,7 @@ impl Script {
                     words = new;
                 }
                 if file.is_some() {
-                    let says = "A click on a function puts it into the script.";
+                    let says = "Click a function to insert it in the script.";
                     ui.say([top.x + 232.0, top.y + 1.0], says, look.dim);
                 }
                 let mut foot = room.bottom(24.0);
@@ -1661,7 +1661,7 @@ impl Part for Script {
         }
         let Some(file) = self.file(desk) else {
             let words = if desk.facts.map {
-                "This map is not in mod.txt, so it can have no script."
+                "Add this map to mod.txt before writing a script."
             } else {
                 "No map is open."
             };

@@ -47,51 +47,48 @@ pub const FINDS: [(&str, &str); 20] = [
 
 const SHUT: Hop = (
     "menu.view",
-    "The Toolbox is closed. Open the menu View, and click Toolbox there.",
+    "The Toolbox is closed. Open View and click Toolbox.",
 );
 const OPENS: Hop = ("popup.view.toolbox", "Click Toolbox.");
 const BEHIND: Hop = (
     "toolbox.tab",
-    "The Toolbox shares this place with other lists now. Click its name here.",
+    "Click the Toolbox tab to bring it to the front.",
 );
 const BEHIND_VALUES: Hop = (
     "properties.front",
-    "Properties shares this place with other lists now. Click its name here.",
+    "Click the Properties tab to bring it to the front.",
 );
 const BEHIND_MAPS: Hop = (
     "explorer.tab",
-    "The Map Explorer shares this place with other lists now. Click Explorer here.",
+    "Click the Explorer tab to bring Map Explorer to the front.",
 );
 const LOOK: Hop = ("toolbox", FURTHER);
 const FULL: Hop = (
     "toolbox.clear",
-    "The Toolbox shows only what you have searched for. Click this cross, and everything is back.",
+    "The Toolbox only shows your search results. Click this cross to clear the search.",
 );
 const NO_VALUES: Hop = (
     "menu.view",
-    "Properties is closed. Open the menu View, and click Properties there.",
+    "Properties is closed. Open View and click Properties.",
 );
 const OPENS_VALUES: Hop = ("popup.view.properties", "Click Properties.");
-const PAGE: Hop = (
-    "column.selected",
-    "That is on the page Selected. Click its name here.",
-);
+const PAGE: Hop = ("column.selected", "Click Selected to see the settings.");
 const PLAN: Hop = (
     "tab.split",
-    "You need the map from above for this. Click Split, and you see it beside the 3D view.",
+    "Click Split to see the plan beside the 3D view.",
 );
 const POINTER: Hop = (
     "toolbox.build",
-    "Pointer is in the Toolbox, under Build. Click the line Build, and it opens.",
+    "Click Build in the Toolbox to find Pointer.",
 );
 const THING: Hop = (
     "tool.thing",
-    "Everything that stands in a map is behind this button, and it is called Thing. Click it.",
+    "Click Thing to see what you can put on the map.",
 );
 const ALL: [Hop; 2] = [
     (
         "shelf.kind",
-        "This list shows only one group now. Click here to see the groups.",
+        "You're looking at one group. Click here to see the others.",
     ),
     ("popup.everything", "Click Everything."),
 ];
@@ -129,12 +126,12 @@ pub const WAYS: &[Way] = &[
             BEHIND,
             (
                 "toolbox",
-                "Welcome. First we walk once round the window, and then you build a map. This is the Toolbox. Everything you can put into a map is in here: rooms, lamps, monsters, weapons.",
+                "Welcome. Let's look round before you build your first map. This is the Toolbox. You'll find everything from rooms and lamps to monsters and weapons here.",
             ),
         ],
         classic: &[(
             "tool",
-            "Welcome. First we walk once round the window, and then you build a map. These buttons are the tools. With them you make rooms and doors, hang up lamps, and put in monsters and weapons.",
+            "Welcome. Let's look round before you build your first map. These are your tools. Use them to draw rooms and doors, hang lamps or put monsters and weapons on the map.",
         )],
     },
     Way {
@@ -143,12 +140,12 @@ pub const WAYS: &[Way] = &[
             PLAN,
             (
                 "top",
-                "This is your map as a bird sees it. It is still empty. Turn the mouse wheel to come closer, or press the wheel down and pull to move it. Try it.",
+                "Here's your empty map from above. Turn the mouse wheel to zoom. Hold the wheel down and drag to move the plan. Give it a go.",
             ),
         ],
         classic: &[(
             "top",
-            "This is your map as a bird sees it. It is still empty. Turn the mouse wheel to come closer, or press the wheel down and pull to move it. Try it.",
+            "Here's your empty map from above. Turn the mouse wheel to zoom. Hold the wheel down and drag to move the plan. Give it a go.",
         )],
     },
     Way {
@@ -159,14 +156,14 @@ pub const WAYS: &[Way] = &[
             BEHIND_VALUES,
             (
                 "properties",
-                "Click something in the map, and this window tells you all about it: how large it is, what colour it has, how strong it is. The box at the bottom explains the line you have clicked.",
+                "Click something on the map to see its settings here. A lamp has a colour and brightness, for example. Click a row for an explanation in the box below.",
             ),
         ],
         classic: &[
             PAGE,
             (
                 "column.selected+column.values",
-                "Click something in the map, and this page tells you all about it: how large it is, what colour it has, how strong it is. You can change all of it here.",
+                "Click something on the map to see its settings here. This is where you can change a lamp's colour or brightness, for example.",
             ),
         ],
     },
@@ -175,18 +172,18 @@ pub const WAYS: &[Way] = &[
         window: &[
             (
                 "menu.view",
-                "Map Explorer is closed. Open the menu View, and click Map Explorer there.",
+                "Map Explorer is closed. Open View and click Map Explorer.",
             ),
             ("popup.view.explorer", "Click Map Explorer."),
             BEHIND_MAPS,
             (
                 "explorer",
-                "This is a list of everything you have made: your maps, the rooms in them, and what stands in the rooms. One click chooses a thing, and two clicks take you to it.",
+                "Map Explorer lists your maps and the rooms and things in them. Click once to select something. Double-click to go there.",
             ),
         ],
         classic: &[(
             "map.campaign",
-            "This flag opens a page with all your maps. There you can make another one, and say which one comes first. Click the flag again, and you are back here.",
+            "This flag opens a page with all your maps. Add a map or change the order you play them in. Click the flag again to come back.",
         )],
     },
     Way {
@@ -194,38 +191,38 @@ pub const WAYS: &[Way] = &[
         window: &[
             (
                 "dock.problems",
-                "Quarry checks your map all the time. If something is missing or wrong, it stands in a list that opens here. Click a line twice, and you are at the place.",
+                "Quarry checks the map as you work. Open this list to see what's wrong or missing. Double-click a problem to go straight to it.",
             ),
             (
                 "dock.faults+dock.problems",
-                "Quarry checks your map all the time. If something is missing or wrong, it stands in this list. Click a line twice, and you are at the place.",
+                "Quarry checks the map as you work. This list shows what's wrong or missing. Double-click a problem to go straight to it.",
             ),
         ],
         classic: &[(
             "status.problems",
-            "Quarry checks your map all the time. If something is missing or wrong, it stands in a list that opens here. Click a line twice, and you are at the place.",
+            "Quarry checks the map as you work. Open this list to see what's wrong or missing. Double-click a problem to go straight to it.",
         )],
     },
     Way {
         key: "walk.play",
         window: &[(
             "play",
-            "The green triangle starts the game with your map in it. In the list beside it you choose where the game begins, and how hard it is.",
+            "Click the green triangle to play your map. Use the list beside it to choose where to start and how hard the game should be.",
         )],
         classic: &[(
             "map.play+play.more",
-            "The green triangle starts the game with your map in it. The small arrow beside it has more to choose, for example how hard the game is.",
+            "Click the green triangle to play your map. The small arrow beside it gives you more options, including the difficulty.",
         )],
     },
     Way {
         key: "walk.help",
         window: &[(
             "menu.help",
-            "This tour is in here, so you can see it again whenever you like. There is also a list called Where do I find ...?, and a page with all the keys.",
+            "Come back to Help to repeat the tour. You'll also find a list called Where do I find ...? and a page with all the keys.",
         )],
         classic: &[(
             "menu.help",
-            "This tour is in here, so you can see it again whenever you like. There is also a list called Where do I find ...?, and a page with all the keys.",
+            "Come back to Help to repeat the tour. You'll also find a list called Where do I find ...? and a page with all the keys.",
         )],
     },
     Way {
@@ -245,12 +242,9 @@ pub const WAYS: &[Way] = &[
                 "Rooms are in the Toolbox, under Build. Click Room.",
             ),
         ],
-        classic: &[(
-            "tool.room",
-            "This button makes rooms, and it is called Room. Click it.",
-        )],
+        classic: &[("tool.room", "Click Room to draw your first room.")],
     },
-    here!("room.here" "At first everything is solid rock, and you cut the rooms out of it. Press the left mouse button in this corner, hold it down, pull to the other corner and let go."),
+    here!("room.here" "At first everything is solid rock. To cut out a room, hold the left mouse button in this corner, drag to the opposite corner and let go."),
     Way {
         key: "light",
         window: &[
@@ -261,19 +255,16 @@ pub const WAYS: &[Way] = &[
             FULL,
             (
                 "toolbox.light",
-                "It is dark in the room. Lamps are in the Toolbox, under Light and texture. Click that line, and it opens.",
+                "Let's light the room. Click Light and texture in the Toolbox to open the group.",
             ),
             (
                 "tool.light",
-                "It is dark in the room. Lamps are in the Toolbox, under Light and texture. Click Light.",
+                "Let's light the room. Click Light under Light and texture in the Toolbox.",
             ),
         ],
-        classic: &[(
-            "tool.light",
-            "It is dark in the room. This button makes lamps, and it is called Light. Click it.",
-        )],
+        classic: &[("tool.light", "Click Light to add a lamp to the dark room.")],
     },
-    here!("light.here" "Click here, in the middle of the room. The lamp hangs itself up below the ceiling."),
+    here!("light.here" "Click here in the middle of the room. Quarry hangs the lamp just below the ceiling."),
     Way {
         key: "lamp",
         window: &[
@@ -285,12 +276,12 @@ pub const WAYS: &[Way] = &[
             POINTER,
             (
                 "tool.select",
-                "The lamp is still in your hand. To put it away, click Pointer, the first line in the Toolbox.",
+                "To stop placing lamps, click Pointer at the top of the Toolbox.",
             ),
         ],
         classic: &[(
             "tool.select",
-            "The lamp is still in your hand. To put it away, click this arrow. It is called Select.",
+            "To stop placing lamps, click this arrow. It's called Select.",
         )],
     },
     Way {
@@ -304,12 +295,12 @@ pub const WAYS: &[Way] = &[
             POINTER,
             (
                 "tool.select",
-                "First put away what is in your hand. Click Pointer, the first line in the Toolbox.",
+                "To select things on the map, click Pointer at the top of the Toolbox.",
             ),
         ],
         classic: &[(
             "tool.select",
-            "First put away what is in your hand. Click this arrow. It is called Select.",
+            "Click the Select arrow so you can pick things on the map.",
         )],
     },
     Way {
@@ -317,19 +308,19 @@ pub const WAYS: &[Way] = &[
         window: &[
             (
                 "tab.split",
-                "You need the 3D view for this. Click Split, and you see it beside the map from above.",
+                "Click Split to see the 3D view beside the plan.",
             ),
             (
                 "3d",
-                "This is your room from the inside, as in the game. Hold the right mouse button down in here and move the mouse, and you look round. Hold W down as well, and you walk.",
+                "Here's your room from inside, as in the game. Hold the right mouse button down and move the mouse to look round. Hold W as well to walk.",
             ),
         ],
         classic: &[(
             "3d",
-            "This is your room from the inside, as in the game. Hold the right mouse button down in here and move the mouse, and you look round. Hold W down as well, and you walk.",
+            "Here's your room from inside, as in the game. Hold the right mouse button down and move the mouse to look round. Hold W as well to walk.",
         )],
     },
-    here!("bright.here" "The room is still rather dark. Click the lamp here. What you click is chosen, and it turns yellow."),
+    here!("bright.here" "The room's still a bit dark. Click the lamp here to select it. It'll turn yellow."),
     Way {
         key: "bright",
         window: &[
@@ -339,7 +330,7 @@ pub const WAYS: &[Way] = &[
             ("properties", FURTHER),
             (
                 "values.brightness.label+values.brightness",
-                "Properties now tells you all about the lamp. Click the number beside Brightness, type 200 and press Enter. The box at the bottom says what the line is for.",
+                "In Properties, click the number beside Brightness. Now type 200 and press Enter. The box below explains the setting.",
             ),
         ],
         classic: &[
@@ -347,21 +338,21 @@ pub const WAYS: &[Way] = &[
             ("column.values", FURTHER),
             (
                 "values.brightness.label+values.brightness",
-                "All about the lamp now stands here on the right. Click the number beside Brightness, type 200 and press Enter.",
+                "Look on the right for the lamp settings. Click the number beside Brightness, type 200 and press Enter.",
             ),
         ],
     },
-    here!("undo.here" "Everybody makes mistakes, so let us make one. Click the lamp here."),
-    here!("undo.drop" "Everybody makes mistakes, so let us make one. The lamp is still chosen. Press the Delete key, and it is gone."),
+    here!("undo.here" "Try removing the lamp. Click it here."),
+    here!("undo.drop" "The lamp is still selected. Press the Delete key to remove it."),
     Way {
         key: "undo",
         window: &[(
             "edit.undo",
-            "The lamp is gone. This arrow takes back the last thing you did, and you can click it as often as you like. It is called Undo. Click it.",
+            "The lamp is gone. Click the Undo arrow to bring it back. Each click takes you back one step.",
         )],
         classic: &[(
             "edit.undo",
-            "The lamp is gone. This arrow takes back the last thing you did, and you can click it as often as you like. It is called Undo. Click it.",
+            "The lamp is gone. Click the Undo arrow to bring it back. Each click takes you back one step.",
         )],
     },
     Way {
@@ -374,27 +365,27 @@ pub const WAYS: &[Way] = &[
             FULL,
             (
                 "toolbox.start",
-                "The player needs a place to begin. It is in the Toolbox, under Start and exit. Click that line, and it opens.",
+                "Choose where the player starts. Click Start and exit in the Toolbox.",
             ),
             (
                 "toolbox.start.player-start",
-                "The player needs a place to begin. It is in the Toolbox, under Start and exit. Click Player start.",
+                "To choose where the player starts, click Player start under Start and exit in the Toolbox.",
             ),
         ],
         classic: &[
             (
                 "tool.thing",
-                "The player needs a place to begin. Everything that stands in a map is behind this button, and it is called Thing. Click it.",
+                "Choose where the player starts. Click Thing to see what you can put on the map.",
             ),
             ALL[0],
             ALL[1],
             (
                 "shelf.in.everything|shelf.player-start",
-                "This is the list of all things. The first one is Player start. Click it.",
+                "Click Player start at the top of the list.",
             ),
         ],
     },
-    here!("start.here" "The player begins here. Press the left mouse button here, pull along the arrow and let go. The way you pull is the way he looks."),
+    here!("start.here" "The player begins here. Hold the left mouse button, drag along the arrow and let go. You'll face that way when you start."),
     Way {
         key: "exit",
         window: &[
@@ -405,7 +396,7 @@ pub const WAYS: &[Way] = &[
             FULL,
             (
                 "toolbox.start",
-                "The exit is in the Toolbox, under Start and exit. Click that line, and it opens.",
+                "Click Start and exit in the Toolbox to find the exit.",
             ),
             (
                 "toolbox.start.exit",
@@ -422,7 +413,7 @@ pub const WAYS: &[Way] = &[
             ),
         ],
     },
-    here!("exit.here" "Click here, at the wall across from the player. The exit is a button, and when he presses it, he has finished the map."),
+    here!("exit.here" "Click here at the wall across from the player. In the game, press this button to finish the map."),
     Way {
         key: "gun",
         window: &[
@@ -433,7 +424,7 @@ pub const WAYS: &[Way] = &[
             FULL,
             (
                 "toolbox.weapons",
-                "Weapons are in the Toolbox, under Weapons. Click the line Weapons, and it opens.",
+                "Click Weapons in the Toolbox to see the list.",
             ),
             (
                 "toolbox.weapons.shotgun",
@@ -450,7 +441,7 @@ pub const WAYS: &[Way] = &[
             ),
         ],
     },
-    here!("gun.here" "Click here, in front of the player. When he walks over it, he has it."),
+    here!("gun.here" "Click here in front of the player. Walk over the gun to pick it up."),
     Way {
         key: "enemy",
         window: &[
@@ -461,7 +452,7 @@ pub const WAYS: &[Way] = &[
             FULL,
             (
                 "toolbox.enemies",
-                "Monsters are in the Toolbox, under Enemies. Click the line Enemies, and it opens.",
+                "Click Enemies in the Toolbox to see the monsters.",
             ),
             (
                 "toolbox.enemies.brute",
@@ -478,16 +469,16 @@ pub const WAYS: &[Way] = &[
             ),
         ],
     },
-    here!("enemy.here" "Click here, close to the exit. The player has to get past him."),
+    here!("enemy.here" "Click here, close to the exit. You'll have to get past the brute."),
     Way {
         key: "play",
         window: &[(
             "map.play",
-            "Your map is ready. Click this green triangle, and the game starts with it. There you walk with W, A, S and D, shoot with the left mouse button and press the exit with E.",
+            "Click the green triangle to play your map. Move with W, A, S and D. Shoot with the left mouse button and press E at the exit.",
         )],
         classic: &[(
             "map.play",
-            "Your map is ready. Click Play, and the game starts with it. There you walk with W, A, S and D, shoot with the left mouse button and press the exit with E.",
+            "Click Play to try your map. Move with W, A, S and D. Shoot with the left mouse button and press E at the exit.",
         )],
     },
     Way {
@@ -500,7 +491,7 @@ pub const WAYS: &[Way] = &[
             FULL,
             (
                 "toolbox.build",
-                "Now a second room. Click the line Build in the Toolbox, and it opens.",
+                "For the second room, click Build in the Toolbox.",
             ),
             (
                 "tool.room",
@@ -509,8 +500,8 @@ pub const WAYS: &[Way] = &[
         ],
         classic: &[("tool.room", "Now a second room. Click Room again.")],
     },
-    here!("second.here" "Pull out a room here, beside the first one. Leave the small gap between them, and Quarry makes a door there by itself."),
-    here!("moves.here" "Press the left mouse button on the exit, hold it down, and pull the exit into the new room."),
+    here!("second.here" "Pull out a room here beside the first one. Leave a small gap for Quarry to add a door."),
+    here!("moves.here" "Hold the left mouse button on the exit and drag it into the new room."),
     here!("foe.here" "Click here, in the first room."),
     Way {
         key: "connect",
@@ -522,20 +513,20 @@ pub const WAYS: &[Way] = &[
             FULL,
             (
                 "toolbox.connect",
-                "The door should stay shut until the monster is dead. That is in the Toolbox, under Connect. Click the line Connect, and it opens.",
+                "Let's keep the door shut until the monster dies. Click Connect in the Toolbox.",
             ),
             (
                 "tool.connect",
-                "The door should stay shut until the monster is dead. Connection does that, in the Toolbox under Connect: it ties two things together. Click it.",
+                "To keep the door shut until the monster dies, link the two. Click Connection under Connect in the Toolbox.",
             ),
         ],
         classic: &[(
             "tool.connect",
-            "The door should stay shut until the monster is dead. This button ties two things together, and it is called Connect. Click it.",
+            "To keep the door shut until the monster dies, link the two. Click Connect.",
         )],
     },
     here!("opens.foe" "First click the monster."),
-    here!("opens.door" "Now click the door. From now on it opens when he is dead."),
+    here!("opens.door" "Now click the door. Killing the monster will open it."),
     Way {
         key: "texture",
         window: &[
@@ -546,16 +537,16 @@ pub const WAYS: &[Way] = &[
             FULL,
             (
                 "toolbox.light",
-                "The pictures on walls and floors are called textures. They are in the Toolbox, under Light and texture. Click that line, and it opens.",
+                "The pictures on walls and floors are called textures. Click Light and texture in the Toolbox to find them.",
             ),
             (
                 "tool.texture",
-                "The pictures on walls and floors are called textures. They are in the Toolbox, under Light and texture. Click Texture.",
+                "The pictures on walls and floors are called textures. Click Texture under Light and texture in the Toolbox.",
             ),
         ],
         classic: &[(
             "tool.texture",
-            "The pictures on walls and floors are called textures. They are behind this button, Texture. Click it.",
+            "The pictures on walls and floors are called textures. Click Texture to see them.",
         )],
     },
     Way {
@@ -564,18 +555,15 @@ pub const WAYS: &[Way] = &[
             NO_VALUES,
             OPENS_VALUES,
             BEHIND_VALUES,
-            (
-                "textures",
-                "The pictures are on the page Textures. Click its name here.",
-            ),
+            ("textures", "Click the Textures tab to see the pictures."),
             (
                 "browser.tiles",
-                "These are the pictures for walls and floors. The box above them says which: those of this map, or all of Zortch. Click a picture that you like.",
+                "These are the pictures for walls and floors. The box above shows whether you're looking at this map or all of Zortch. Pick a picture you like.",
             ),
         ],
         classic: &[(
             "browser.tiles",
-            "These are the pictures that are in your map already. The box above them has all the others. Click a picture that you like.",
+            "These are the pictures already in your map. Use the box above to see the others. Pick one you like.",
         )],
     },
     Way {
@@ -583,16 +571,16 @@ pub const WAYS: &[Way] = &[
         window: &[
             (
                 "tab.split",
-                "You need the 3D view for this. Click Split, and you see it beside the map from above.",
+                "Click Split to see the 3D view beside the plan.",
             ),
             (
                 "3d",
-                "Now click a wall in here with the right mouse button, and it gets your picture.",
+                "Use the right mouse button on a wall here to apply your texture.",
             ),
         ],
         classic: &[(
             "3d",
-            "Now click a wall in here with the right mouse button, and it gets your picture.",
+            "Use the right mouse button on a wall here to apply your texture.",
         )],
     },
     here!("colour.here" "Click the lamp here."),
@@ -605,11 +593,11 @@ pub const WAYS: &[Way] = &[
             ("properties", FURTHER),
             (
                 "values.colour.label+values.colour",
-                "Properties tells you all about the lamp. Click the small field beside Colour.",
+                "In Properties, click the box beside Colour.",
             ),
             (
                 "values.colour.colours",
-                "Pull the first bar to a colour that you like, and the second one to the right.",
+                "Pull the first bar to pick a colour. Drag the second bar to the right.",
             ),
         ],
         classic: &[
@@ -617,11 +605,11 @@ pub const WAYS: &[Way] = &[
             ("column.values", FURTHER),
             (
                 "values.colour.label+values.colour",
-                "All about the lamp stands here on the right. Click the small field beside Colour.",
+                "Here are the lamp settings. Click the box beside Colour.",
             ),
             (
                 "values.colour.colours",
-                "Pull the first bar to a colour that you like, and the second one to the right.",
+                "Pull the first bar to pick a colour. Drag the second bar to the right.",
             ),
         ],
     },
@@ -629,11 +617,11 @@ pub const WAYS: &[Way] = &[
         key: "save",
         window: &[(
             "file.save",
-            "This button saves your map. As long as something is not saved, there is a star behind the name of the map at the top. Click the button.",
+            "This button saves your map. A star after the map name means you have unsaved changes. Click the button now.",
         )],
         classic: &[(
             "file.save",
-            "This button saves your map. As long as something is not saved, there is a star behind the name of the map at the top. Click the button.",
+            "This button saves your map. A star after the map name means you have unsaved changes. Click the button now.",
         )],
     },
     Way {
@@ -641,14 +629,14 @@ pub const WAYS: &[Way] = &[
         window: &[
             (
                 "menu.file",
-                "To give your map to a friend, you pack all of it into one file, a ZIP. That is in the menu File. Click it.",
+                "To give your map to a friend, pack it into a ZIP. Click File to open the menu.",
             ),
             ("popup.file.zip", "Click Make ZIP."),
         ],
         classic: &[
             (
                 "menu.file",
-                "To give your map to a friend, you pack all of it into one file, a ZIP. That is in the menu File. Click it.",
+                "To give your map to a friend, pack it into a ZIP. Click File to open the menu.",
             ),
             ("popup.file.zip", "Click Make ZIP."),
         ],
@@ -667,12 +655,12 @@ pub const WAYS: &[Way] = &[
             ),
             (
                 "tool.room",
-                "Rooms are in the Toolbox, under Build. Click Room, then pull out a room in the map.",
+                "Rooms are in the Toolbox, under Build. Click Room, then drag on the map to draw one.",
             ),
         ],
         classic: &[(
             "tool.room",
-            "This button makes rooms, and it is called Room. Click it, then pull out a room in the map.",
+            "Click Room, then drag on the map to draw a room.",
         )],
     },
     Way {
@@ -685,11 +673,11 @@ pub const WAYS: &[Way] = &[
             FULL,
             (
                 "toolbox.start",
-                "They are in the Toolbox, under Start and exit. Click that line, and it opens.",
+                "Click Start and exit in the Toolbox to see both.",
             ),
             (
                 "toolbox.start.player-start+toolbox.start.exit",
-                "Here are both. Click one, then click where it should be. A map has one of each.",
+                "Each map has one start and one exit. Pick one here, then click where you want it on the map.",
             ),
         ],
         classic: &[
@@ -698,7 +686,7 @@ pub const WAYS: &[Way] = &[
             ALL[1],
             (
                 "shelf.in.everything|shelf.player-start+shelf.exit",
-                "Here are both. Click one, then click where it should be. A map has one of each.",
+                "Each map has one start and one exit. Pick one here, then click where you want it on the map.",
             ),
         ],
     },
@@ -712,7 +700,7 @@ pub const WAYS: &[Way] = &[
             FULL,
             (
                 "toolbox.light",
-                "The pictures on walls and floors are called textures. They are in the Toolbox, under Light and texture. Click that line, and it opens.",
+                "The pictures on walls and floors are called textures. Click Light and texture in the Toolbox to find them.",
             ),
             (
                 "tool.texture",
@@ -732,10 +720,7 @@ pub const WAYS: &[Way] = &[
             BEHIND,
             LOOK,
             FULL,
-            (
-                "toolbox.build",
-                "Doors are in the Toolbox, under Build. Click the line Build, and it opens.",
-            ),
+            ("toolbox.build", "Click Build in the Toolbox to find Door."),
             (
                 "tool.door",
                 "Doors are in the Toolbox, under Build. Click Door, then click the wall between two rooms. Windows and openings are in the list above the map.",
@@ -743,7 +728,7 @@ pub const WAYS: &[Way] = &[
         ],
         classic: &[(
             "tool.door",
-            "This button is called Door. Click it, then click the wall between two rooms. Windows and openings are in the list above the map.",
+            "Click Door, then click the wall between two rooms. Windows and openings are in the list above the map.",
         )],
     },
     Way {
@@ -756,7 +741,7 @@ pub const WAYS: &[Way] = &[
             FULL,
             (
                 "toolbox.build",
-                "They are in the Toolbox, under Build. Click the line Build, and it opens.",
+                "Click Build in the Toolbox to find Block and Lift.",
             ),
             (
                 "tool.block+tool.lift",
@@ -778,11 +763,11 @@ pub const WAYS: &[Way] = &[
             FULL,
             (
                 "toolbox.enemies",
-                "Monsters are in the Toolbox, under Enemies. Click the line Enemies, and it opens.",
+                "Click Enemies in the Toolbox to see the monsters.",
             ),
             (
                 "toolbox.enemies.brute",
-                "Here are all the monsters. Click one, then click where he should stand.",
+                "Here are all the monsters. Pick one, then click where you want it to stand.",
             ),
         ],
         classic: &[
@@ -791,7 +776,7 @@ pub const WAYS: &[Way] = &[
             TO_ENEMIES[1],
             (
                 "shelf.in.enemies",
-                "Here are all the monsters. Click one, then click where he should stand.",
+                "Here are all the monsters. Pick one, then click where you want it to stand.",
             ),
         ],
     },
@@ -805,7 +790,7 @@ pub const WAYS: &[Way] = &[
             FULL,
             (
                 "toolbox.weapons",
-                "Weapons are in the Toolbox, under Weapons. Click the line Weapons, and it opens.",
+                "Click Weapons in the Toolbox to see the list.",
             ),
             (
                 "toolbox.weapons.shotgun",
@@ -832,7 +817,7 @@ pub const WAYS: &[Way] = &[
             FULL,
             (
                 "toolbox.health",
-                "Food and armour are in the Toolbox, under Ammunition and health. Click that line, and it opens.",
+                "Food and armour are in the Toolbox. Click Ammunition and health to see them.",
             ),
             (
                 "toolbox.health.burger",
@@ -843,7 +828,7 @@ pub const WAYS: &[Way] = &[
             THING,
             (
                 "shelf.kind",
-                "Food, armour and keys are a group in this list, and it is called Pick-ups. Click here to see the groups.",
+                "You'll find food, armour and keys under Pick-ups. Click here to see the groups.",
             ),
             ("popup.pick-ups", "Click Pick-ups."),
             (
@@ -862,16 +847,16 @@ pub const WAYS: &[Way] = &[
             FULL,
             (
                 "toolbox.light",
-                "Lamps are in the Toolbox, under Light and texture. Click that line, and it opens.",
+                "Click Light and texture in the Toolbox to find the lamps.",
             ),
             (
                 "tool.light",
-                "Lamps are in the Toolbox, under Light and texture. Click Light, then click into a room.",
+                "Under Light and texture in the Toolbox, click Light. Then click in a room to hang a lamp.",
             ),
         ],
         classic: &[(
             "tool.light",
-            "This button makes lamps, and it is called Light. Click it, then click into a room.",
+            "Click Light, then click in a room to hang a lamp.",
         )],
     },
     Way {
@@ -884,7 +869,7 @@ pub const WAYS: &[Way] = &[
             FULL,
             (
                 "toolbox.connect",
-                "It is in the Toolbox, under Connect. Click the line Connect, and it opens.",
+                "Click Connect in the Toolbox to find Connection.",
             ),
             (
                 "tool.connect",
@@ -904,14 +889,14 @@ pub const WAYS: &[Way] = &[
             BEHIND_VALUES,
             (
                 "properties",
-                "Click the thing in the map, and everything about it stands here in Properties.",
+                "Click something on the map to see its settings here in Properties.",
             ),
         ],
         classic: &[
             PAGE,
             (
                 "column.selected+column.values",
-                "Click the thing in the map, and everything about it stands here on the right.",
+                "Click something on the map to see its settings here on the right.",
             ),
         ],
     },
@@ -919,11 +904,11 @@ pub const WAYS: &[Way] = &[
         key: "find.undo",
         window: &[(
             "edit.undo",
-            "This arrow takes back the last thing you did. It is called Undo. The keys for it are Ctrl and Z.",
+            "Click the Undo arrow or press Ctrl and Z to undo your last change.",
         )],
         classic: &[(
             "edit.undo",
-            "This arrow takes back the last thing you did. It is called Undo. The keys for it are Ctrl and Z.",
+            "Click the Undo arrow or press Ctrl and Z to undo your last change.",
         )],
     },
     Way {
@@ -931,18 +916,18 @@ pub const WAYS: &[Way] = &[
         window: &[
             (
                 "menu.view",
-                "Map Explorer is closed. Open the menu View, and click Map Explorer there.",
+                "Map Explorer is closed. Open View and click Map Explorer.",
             ),
             ("popup.view.explorer", "Click Map Explorer."),
             BEHIND_MAPS,
             (
                 "explorer",
-                "All your maps are in this list, at the top. Click one twice to open it.",
+                "Your maps are at the top of this list. Double-click one to open it.",
             ),
         ],
         classic: &[(
             "map.campaign",
-            "This flag opens the page with all your maps. Click one twice to open it.",
+            "This flag opens the page with all your maps. Double-click one to open it.",
         )],
     },
     Way {
@@ -950,16 +935,16 @@ pub const WAYS: &[Way] = &[
         window: &[
             (
                 "tab.split",
-                "You need the 3D view for this. Click Split, and you see it beside the map from above.",
+                "Click Split to see the 3D view beside the plan.",
             ),
             (
                 "3d",
-                "Click a wall in here, and you have the room. Click the same wall again, and you have this wall alone. Ctrl and a click add another one.",
+                "Click a wall to select the room. Click again to select just that wall. Hold Ctrl and click another wall to add it to the selection.",
             ),
         ],
         classic: &[(
             "3d",
-            "Click a wall in here, and you have the room. Click the same wall again, and you have this wall alone. Ctrl and a click add another one.",
+            "Click a wall to select the room. Click again to select just that wall. Hold Ctrl and click another wall to add it to the selection.",
         )],
     },
     Way {
@@ -970,22 +955,22 @@ pub const WAYS: &[Way] = &[
             BEHIND_VALUES,
             (
                 "properties.list",
-                "The light is a value of the whole map. Click this list, and choose The whole map at the top.",
+                "Click this list and choose The whole map at the top to adjust the lighting.",
             ),
             ("popup.the-whole-map", "Click The whole map."),
             (
                 "values.base-light.label+values.base-light",
-                "Base light is the light that is everywhere, also where no lamp hangs. With a larger number the whole map gets brighter.",
+                "Base light is the light you get even without lamps. Raise it to brighten the whole map.",
             ),
         ],
         classic: &[
             (
                 "column.map",
-                "The light is a value of the whole map. Click Map here.",
+                "Click Map to adjust the lighting for the whole map.",
             ),
             (
                 "values.base-light.label+values.base-light",
-                "Base light is the light that is everywhere, also where no lamp hangs. With a larger number the whole map gets brighter.",
+                "Base light is the light you get even without lamps. Raise it to brighten the whole map.",
             ),
         ],
     },
@@ -1004,11 +989,11 @@ pub const WAYS: &[Way] = &[
         key: "find.play",
         window: &[(
             "play",
-            "Click the green triangle, and the game starts with your map. In the list beside it you choose where the game begins, and how hard it is.",
+            "Click the green triangle to play your map. Use the list beside it to choose where to start and how hard the game should be.",
         )],
         classic: &[(
             "map.play+play.more",
-            "Click the green triangle, and the game starts with your map. The small arrow beside it has more to choose, for example how hard the game is.",
+            "Click the green triangle to play your map. The small arrow beside it gives you more options, including the difficulty.",
         )],
     },
     Way {

@@ -73,23 +73,17 @@ impl Theme {
     pub fn says(self) -> &'static str {
         match self {
             Theme::Classic => {
-                "The window of Quarry 0.1: four views, tools at the left, values at the right."
+                "The window of Quarry 0.1 has four views, tools on the left and values on the right."
             }
             Theme::Sandstone => {
-                "Everything has a name. The Toolbox has what you build with, the Map Explorer lists your map, and Properties changes it."
+                "Everything has a name. Pick a tool in the Toolbox. Select a map item in Map Explorer to edit its Properties."
             }
             Theme::Olivine => {
-                "The same window in olive green with light words, as the tools for shooters looked in 2004."
+                "Light text on olive green, like the tools for making shooters in 2004."
             }
-            Theme::Granite => {
-                "The same window in middle grey with dark fields, as the 3D programs had it."
-            }
-            Theme::Slate => {
-                "The same window in silver, and every part of it hangs under a dark bar."
-            }
-            Theme::Bluestone => {
-                "The same window in bright blue, and what is on or chosen is orange."
-            }
+            Theme::Granite => "Dark fields on a middle grey background, like older 3D tools.",
+            Theme::Slate => "Panels in silver with dark title bars.",
+            Theme::Bluestone => "Orange marks your selection against a bright blue background.",
         }
     }
 

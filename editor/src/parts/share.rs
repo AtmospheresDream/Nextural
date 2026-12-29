@@ -31,7 +31,7 @@ use std::time::Duration;
 const BEAT: Duration = Duration::from_millis(60);
 const LINE: f32 = 26.0;
 const FOOT: f32 = 32.0;
-const FRIENDS: &str = "\nFor a friend with Nextural: unpack it into the folder mods of the game. In the game choose MODS, the mod, Enable, Start again. Then MODS, Campaigns, the campaign, New.";
+const FRIENDS: &str = "\nFriends need Nextural. Unpack the ZIP into the game's mods folder. Choose MODS, the mod, Enable, Start again. Then choose MODS, Campaigns, the campaign, New.";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Aim {
@@ -147,7 +147,7 @@ fn write_zip(folder: &Path, game: &Path, zip: &Zip) -> Result<(PathBuf, usize), 
     let checker = checker.ok_or_else(|| {
         one(
             "mod",
-            "The program nextural-check is missing beside Quarry, so the mod cannot be checked. Unpack the whole download again.",
+            "Quarry needs nextural-check beside it to check the mod. Unpack the whole download again.",
         )
     })?;
     let (good, lines) = nxrun::check::look(&checker, folder).map_err(|why| one("mod", why))?;
@@ -319,7 +319,7 @@ impl Share {
         let Some(game) = desk.game.clone() else {
             self.faults = one(
                 "game",
-                "The check needs Zortch. Choose it with Tools, Folder of Zortch.",
+                "To check the mod, choose Tools, Folder of Zortch first.",
             );
             return;
         };
@@ -406,7 +406,10 @@ impl Share {
         self.old |= fault.code == "old";
         let words = match fault.code {
             "stopped" => return,
-            "old" => "The Nextural in the game folder cannot film yet. Install the newest one, or publish without a film.".into(),
+            "old" => {
+                "This version of Nextural can't record films. Update it or publish without a film."
+                    .into()
+            }
             _ => fault.to_string(),
         };
         self.end = Some(End { words, page: None });
@@ -593,7 +596,7 @@ impl Share {
                 }
                 (Event::Published { id, address }, _) => {
                     let film = self.reel.is_some();
-                    let more = "\nThe film follows when it is turned into a video.";
+                    let more = "\nThe film will appear once it's converted.";
                     let more = if film { more } else { "" };
                     self.end = Some(End {
                         words: format!("Published. nextural.dev/mods/{id}{more}"),
@@ -667,9 +670,9 @@ impl Share {
         let wide = inner.w.min(640.0);
         let about = if manifest.about.is_empty() {
             if look.is_classic() {
-                "Nothing is said about it yet. The campaign page has the row About."
+                "To add a description, use About on the campaign page."
             } else {
-                "Nothing is said about it yet. The page All maps has the row About."
+                "To add a description, use About on the All maps page."
             }
         } else {
             &manifest.about
@@ -711,7 +714,7 @@ impl Share {
         if !self.left_out.is_empty() {
             let line = inner.top(19.0);
             let words = format!(
-                "The game does not read these, so they stay out: {}",
+                "Left out because the game can't read them: {}",
                 self.left_out.join(", ")
             );
             ui.say_in(line, &words, look.dim);
@@ -864,7 +867,7 @@ impl Share {
                 let words = if self.person {
                     "Play to the exit. The film ends with the level."
                 } else {
-                    "A test player looks for a good way to the exit, then his best run is filmed. Keyboard and mouse stay free."
+                    "Quarry records the test player's best run to the exit. You can still use your keyboard and mouse."
                 };
                 lines.push(words.into());
                 if *seconds > 0 {
@@ -931,18 +934,24 @@ impl Share {
         if let Some(why) = &self.never {
             return vec![
                 why.clone(),
-                "Make ZIP writes one file that you can give to others.".into(),
+                "Use Make ZIP to pack your mod for friends.".into(),
             ];
         }
         match self.open {
-            None if self.asked => vec!["nextural.dev does not answer at the moment. You can make the film now and publish later.".into()],
+            None if self.asked => vec![
+                "No reply from nextural.dev. You can record the film now and publish later.".into(),
+            ],
             None => vec![],
             Some(Open::None) => vec![
                 CLOSED.into(),
-                "Make ZIP writes one file that you can give to others.".into(),
+                "Use Make ZIP to pack your mod for friends.".into(),
             ],
-            Some(Open::Owner) => vec!["At the moment only the owner of nextural.dev can publish.".into()],
-            Some(Open::All) if self.known => vec![format!("Version {version} of {id} is public already.")],
+            Some(Open::Owner) => {
+                vec!["At the moment only the owner of nextural.dev can publish.".into()]
+            }
+            Some(Open::All) if self.known => {
+                vec![format!("Version {version} of {id} is already public.")]
+            }
             Some(Open::All) => vec![],
         }
     }
@@ -1110,7 +1119,7 @@ mod tests {
             open: None,
             ..share
         };
-        assert!(share.site_words()[0].contains("does not answer"));
+        assert!(share.site_words()[0].contains("No reply from nextural.dev."));
         let share = Share {
             never: Some("This Windows is too old.".into()),
             ..share

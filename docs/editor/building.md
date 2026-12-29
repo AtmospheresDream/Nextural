@@ -1,6 +1,6 @@
 # Building a map
 
-How to draw rooms, doors, blocks, lifts and lights in Quarry, and how to change them. A door is 256 units wide and 256 high if you do not say otherwise.
+Start by cutting a room out of the rock. Leave space for a door if you want a second room beside it. The default door is 256 units wide and 256 high.
 
 ## Look around
 
@@ -11,9 +11,11 @@ How to draw rooms, doors, blocks, lifts and lights in Quarry, and how to change 
 
 In the new window **Split** shows the plan beside the 3D view. The tabs under the map also have **Plan**, **3D**, **Front**, **Side** and **All four**. The small arrow beside the name of a view puts another view in its place. Classic starts with all four.
 
-Front and Side draw what lies in the depth of the selected thing and of its room. Without a selection it is the room in which the 3D view stands. Everything before and behind that is pale and has no name. A click takes it only if nothing nearer is under the pointer.
+Front and Side focus on the selected thing and its room. If nothing is selected, they use the room the 3D camera is in. Everything in front or behind fades and loses its label. You can still click it if nothing nearer is under the pointer.
 
-The white camera in the flat views shows where the 3D view stands. Drag it to stand somewhere else, drag its dotted tip to look somewhere else. If it covers the thing that is selected, the mouse takes the thing. Ctrl+E goes to what is selected, for a room into the room. In the flat views a room then fills at least about half of the picture. The camera stays in front of the walls, and it looks at a switch from its front. Map, Go to a place takes three numbers. Ctrl+Shift+E fits the whole map in the flat views.
+The white camera in each flat view marks your position in 3D. Drag the camera to move it or its dotted tip to look round. If it covers the selection, dragging moves the selection.
+
+Press Ctrl+E to go to the selection. For a room, the camera moves inside and the room fills at least about half of each flat view. The camera stays in front of walls and faces switches head on. To go to specific coordinates, enter three numbers in Map, Go to a place. Ctrl+Shift+E fits the whole map in the flat views.
 
 F1 shows the mouse and all keys on one page, and so does [Keys and mouse](keys.md). Tools, Keys changes them.
 
@@ -21,17 +23,17 @@ The walls stop the camera, as they stop the player. In Classic it flies through 
 
 ## The magnet
 
-What you move, scale or draw goes where the mouse goes, one unit at a time. When it comes close to a part of something else it clicks there: a side, a corner, the top, a wall, the floor or the ceiling, the end of stairs, the edge of a door, the middle of a room. A thin pink line shows the place and a word names it. The line at the bottom says whose part it is.
+When you move, scale or draw something, it follows the pointer one unit at a time. Near another surface or corner it snaps into place. Try the end of a staircase, the edge of a door or the middle of a room. A thin pink line and a label mark the spot. The status bar tells you what you've snapped to.
 
-- Close means a few dots on the screen. Zoom in to place something finely beside another thing.
-- The place where a thing was counts too. Bring it back close to it and it is exactly where it was.
-- Hold **Ctrl** while you drag and it lets go. Press it after the drag has begun, because Ctrl and a click adds to the selection.
-- The list beside the magnet has three states. **To parts** is the usual one. **To parts and grid** also keeps to the grid where no part is near. **Off** leaves only whole units. Quarry remembers the state.
+- Snapping works within a few pixels. Zoom in to leave a small gap.
+- Drag something back near its starting point to snap it exactly into place.
+- Hold **Ctrl** to ignore snapping. Start dragging first, as Ctrl-click adds to the selection.
+- The magnet defaults to **To parts**. Choose **To parts and grid** to snap to the grid when nothing else is close. **Off** lets you move in whole units. Quarry remembers your choice.
 - Shift+W turns the magnet off and on again.
 
 `[` and `]` change the size of the grid, from 1 to 256. It counts for the arrow keys and for **To parts and grid**.
 
-A room clicks 128 units away from its neighbour, where a door fits well. In **To parts** it may go closer, down to 32 units, which is the least that a door needs. Pull it on into the neighbour and the two become one room. With Ctrl or with the magnet off it stops nowhere.
+A room snaps into place 128 units away from its neighbour, where a door fits well. In **To parts** it may go closer, down to 32 units, which is the least that a door needs. Keep dragging into the next room to merge them. Hold Ctrl or turn off the magnet to drag without stopping.
 
 ## Start on a landing
 
@@ -41,24 +43,26 @@ The green lines mark the same height in all four views. Draw in Top to start the
 
 ## Draw something new
 
-Take a tool and drag a box in any flat view. The tools are in the Toolbox under **Build** and **Light and texture**, in Classic they are the small pictures at the left. What a tool can make stands in the strip above the map as soon as you have it in hand, for example the round room or the stairs. The third direction is taken from the room or from the box before. When you let go, the new thing stays. As long as it is yellow you can still change it:
+Choose a tool under **Build** or **Light and texture** in the Toolbox. In Classic, use the icons on the left. The strip above the map shows the options for that tool, such as round rooms or stairs.
 
-- The white squares change its size in every view, dragging inside it moves it, the arrow keys move it by one step of the grid.
-- The numbers on the right can be typed.
-- Drawing the next one, taking another tool, saving, Play or Enter ends this and leaves the thing in the map. Esc or Ctrl+Z takes it back.
+Drag a box in any flat view. Quarry takes the third dimension from the room or the previous box. When you let go, you can still adjust the new piece while it's yellow.
+
+- Drag the white squares to resize it in any view. Drag inside to move it or use the arrow keys to move one grid step at a time.
+- For an exact size, type the numbers on the right.
+- Press Enter to keep it. Drawing another piece, switching tools, saving or pressing Play also keeps it. Esc or Ctrl+Z cancels.
 
 | Tool | What it makes |
 | --- | --- |
-| Room | A box, a room with corners (click one after the other, click the first one to finish), a round room, a tunnel (click the points of its way), a pit in the floor. |
-| Door | Click a wall between two rooms, in a flat view or in 3D. A door that opens by itself, a gate that waits for something, an opening, a window, a balcony. If the floors differ, it becomes an opening with steps. If that would be too steep, it becomes a balcony: an open edge at the floor of the upper room, for a gallery above a hall or the landing of a lift. |
+| Room | A box, a room with corners (click one after the other, click the first one to finish), a round room, a tunnel (click along its path), a pit in the floor. |
+| Door | Click the wall between two rooms in a flat view or in 3D. Choose an automatic door, a gate that waits for a signal, an opening, a window or a balcony. Between floors at different heights, Quarry makes an opening with steps. If the steps would be too steep, you get a balcony instead. This open edge on the upper floor works well for a gallery or a lift landing. |
 | Block | A box, a round pillar, stairs, a ramp. Stairs and ramps drawn up to a block get its height. |
-| Lift | A lift, a platform that goes to and fro, one that goes once when something sets it off, one that turns round. The dashed box is the end of its way and can be dragged. A lift beside a block goes up to its top. Draw one against the wall below a balcony to reach the upper floor. |
-| Light | Click. The ring is its reach, the square on the ring changes it. A wall cannot get brighter than its texture, so beside a very bright lamp the others do not show. Turn the bright one down to see them. |
+| Lift | Choose a lift or a platform that travels back and forth, moves once when triggered or turns. Drag the dashed box to set the end of its path. A lift beside a block rises to the top of the block. To reach a balcony, draw the lift against the wall below it. |
+| Light | Click to place a light. Drag the square on the ring to change its reach. A wall cannot get brighter than its texture, so beside a very bright lamp the others do not show. Turn the bright one down to see them. |
 | Cut | Select a block or a ramp, drag a line, Enter. Either both parts stay, or the red one goes. |
 
-A room stops 128 units before its neighbour, so there is space for a door, see [The magnet](#the-magnet). If a neighbour is near, a door comes with the room. It leads to the nearest room, and a room on another floor counts as farther away by the height between them. Click the door to leave it out, or click a pale one to have it as well. Rooms that overlap or touch become one. With a light puts a lamp under the middle of the ceiling.
+A room stops 128 units short of its neighbour to leave space for a door. See [The magnet](#the-magnet). If another room is close enough, Quarry adds a door to the nearest room. A difference in floor height adds to the distance. Click the door to leave it out or click a pale door to add it too. Rooms that touch or overlap merge. Choose With a light to hang a lamp in the middle of the ceiling.
 
-**Lighting** is one of the values of the whole map. Click into the empty rock with the Pointer and it stands in Properties, in Classic on the page **Map**. It starts at **Zortch** for new maps, which lights a map like the maps of the game and follows zlightmap, the light program by Mutantleg, used with his permission. A lamp fades steadily to the edge of its reach, and the light of several lamps adds up. Each side of a doorway gets light from its own room. The light stays put when the door opens. **Game** and **Quarry** are the two older settings. A map keeps the one it was made with, also when you copy it, until you choose another here. Undo takes that back.
+To set **Lighting** for the whole map, click the empty rock with the Pointer and look in Properties. In Classic, open **Map**. It starts at **Zortch** for new maps, which lights a map like the maps of the game and follows zlightmap, the light program by Mutantleg, used with his permission. A lamp fades steadily to the edge of its reach, and the light of several lamps adds up. Each side of a doorway gets light from its own room. The light stays put when the door opens. **Game** and **Quarry** are the two older settings. Even a copy keeps the original map's lighting until you change it here. Undo restores the old setting.
 
 The door itself shows its texture at full brightness in all three. Turn down **Brightness** on the door to hide it in a dark wall.
 
@@ -68,7 +72,7 @@ For a frame, take the tool Door and tick **Frame** in the strip above the map, o
 
 To change existing frames, select one or more openings and use Frame on the right. You can add frames together if all the openings have straight walls.
 
-The field Opens of a door has the three keys. A door with a key gets the red, green or blue panel of the game, and in the views the colour of its key.
+Choose a key in the door's Opens field. The door gets the matching red, green or blue panel from the game. The editor shows it in the colour of the key.
 
 ## Change something
 
@@ -94,21 +98,21 @@ Each wall of a room, its floor and its ceiling can be chosen alone. So can each 
 
 | Where | How |
 | --- | --- |
-| 3D view | The first click takes the whole room. The second click takes the wall under the pointer, the next one the room again. The line at the bottom says what the next click does. If an arrow of the room lies over the wall, click beside it. With **One wall** in the strip the first click takes the wall. |
-| Flat views | Click the line of the wall. A click inside the room takes the room. Of a block the first click takes all, the next one the side. |
+| 3D view | Click once to select the room, again for the wall under the pointer and once more for the room. The line at the bottom tells you what the next click will select. If a room arrow covers the wall, click beside it. Turn on **One wall** in the strip to select the wall on the first click. |
+| Flat views | Click the line to select a wall or click inside to select the room. Click a block once to select it and again to select a side. |
 | All walls | Ctrl+Shift+W, or the right button and **Choose all walls**. |
 
-Dragging the line of a room still moves the whole room. If the walls of two rooms lie on one line, or a block stands against the wall, another click goes on to the other one.
+Dragging the outline still moves the whole room. If two walls share a line or a block sits against a wall, click again to select the other one.
 
-Ctrl and a click adds more sides, also those of other rooms, and takes one out again. Yellow marks only what is chosen, with its name beside it. In the Map Explorer each room has its walls, floor and ceiling as lines, and a click there chooses one too. That is the easiest way to a wall that stands behind something. Then:
+Ctrl-click to add or remove sides, even across rooms. Selected sides turn yellow and show their names. You can also select a wall, floor or ceiling under its room in the Map Explorer. That's often the easiest way to reach a wall hidden behind something.
 
-- **Push it.** Drag the arrow. The room grows or shrinks on that side, the magnet works and a door in the wall stays where it is. The arrow keys push by one step of the grid. All chosen sides go by the same distance, each in its own direction. With more than twelve sides only the last one has an arrow, and it pushes them all.
-- **Give it a look.** In Properties, in Classic on the page Selected, are its texture, shift, size, turn and glow. With several sides, *mixed* stands where they differ, and what you type goes to all of them. Below is a line for each one, and a click there chooses that one alone. The yellow colour in 3D goes away as soon as the side has a new texture, so that you see how it looks. The yellow lines round it stay.
+- **Push it.** Drag the arrow. The room grows or shrinks on that side. The magnet still works and any door in the wall stays put. The arrow keys push by one step of the grid. All chosen sides go by the same distance, each in its own direction. With more than twelve sides only the last one has an arrow, and it pushes them all.
+- **Give it a look.** Set the texture, shift, size, turn and glow in Properties (Selected in Classic). If you select several sides, *mixed* marks values that differ. Typing a value sets it for all of them. Below is a line for each one, and a click there chooses that one alone. The yellow colour in 3D goes away as soon as the side has a new texture, so that you see how it looks. The yellow lines round it stay.
 - **Copy the look.** Ctrl+C on one side, then choose others and press Ctrl+V.
 
 Each wall of a room with corners is a side of its own, wall 1, wall 2 and so on. The walls beside it get longer or shorter when you push one. A wall of a round room goes in and out until its neighbours are used up.
 
-A wall cannot be deleted, because a room needs all of them. Delete says so and leaves the room alone. H hides and K locks the whole room. A click passes through a locked room.
+A room needs all its walls. Press Delete on a wall and Quarry explains why it has to stay. H hides the whole room and K locks it. Clicks pass through locked rooms.
 
 Under an open sky the texture of the ceiling is kept, but the sky covers it.
 
@@ -119,7 +123,7 @@ One click on a thing shows its handles in all four views. Move, Turn and Scale c
 | Button | Key | Handles |
 | --- | --- | --- |
 | Move | W | An arrow for each direction: red is across, green is up, blue is deep. The small corner or square between them moves it in two directions at once. A lift also shows the stops of its way. |
-| Turn | E | A ring for each direction in which the thing can turn. It turns in steps of 15 degrees, **Turn by** changes that. The angle stands beside the ring. An enemy, the start and everything else that looks one way also has a yellow arrow. Drag it to where it should look. |
+| Turn | E | A ring for each direction in which the thing can turn. It turns in steps of 15 degrees, **Turn by** changes that. The angle appears beside the ring. An enemy, the start and everything else that looks one way also has a yellow arrow. Drag it to where it should look. |
 | Scale | R | A square for each side and one in the middle for all sides together. The middle one scales from the floor: up and to the right is larger. |
 
 | While you drag | |
@@ -127,7 +131,7 @@ One click on a thing shows its handles in all four views. Move, Turn and Scale c
 | Ctrl | No snapping. Turn goes by single degrees |
 | Shift | Scale keeps the proportions. An arrow of Move makes a copy |
 | Alt | Scale grows from the middle, to both sides |
-| Esc | Drops the drag |
+| Esc | Cancels the drag |
 
 A drag is one step for Undo. While you drag, the other keys and the tools wait. Several selected things and groups move, turn and scale together. The middle square of a room takes everything inside along, and lamps get a longer or shorter reach with it. The side squares of a room move only that wall. When both rooms of a door are selected, the door goes along. Windows and openings without a door get larger with the rooms, a door keeps its size and only gets smaller when the rooms do.
 
@@ -138,7 +142,7 @@ Some things have limits, and then the handle is missing or goes in steps:
 - Enemies, pick-ups, the start and the exit have a fixed size. Scale on a lamp changes its reach.
 - Doors and windows move along their wall and get wider or higher. They turn with their rooms.
 - When a room moves so far that a door or an opening no longer fits, the line at the bottom says which one.
-- If a piece cannot have a size, it keeps the last good one and the line at the bottom says why.
+- If you try an invalid size, Quarry keeps the last valid one and explains why in the status bar.
 
 A block that stands at an angle shows its own width, depth and height on the right, and **Middle** instead of Place.
 
@@ -154,7 +158,7 @@ Apply adds all copies in one undo step. Esc cancels. You can repeat static piece
 
 ## Move a room
 
-A door stays where it is when a room grows. When a room moves or turns, its doors follow and everything that stands in it comes along: lights, enemies, pick-ups, blocks, pits, the start and the exit. The line at the bottom says how many. This holds for a drag, the arrow keys and a number typed at Place. When you move a room, the end of a tunnel in it follows. Move both rooms together to move the whole tunnel.
+Enlarging a room leaves the door in place. Moving or turning the room takes the doors and everything inside with it, including lights, enemies, pick-ups, blocks, pits, the start and the exit. The bottom line gives the count. You can drag, use the arrow keys or type a number in Place. If a tunnel ends in the room, that end follows it. Move both rooms together to move the whole tunnel.
 
 A copy of a room includes its contents and trim. The player start and exit stay unique. To copy the door or tunnel between two rooms, copy both rooms together.
 

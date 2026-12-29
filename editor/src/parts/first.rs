@@ -46,7 +46,7 @@ const BEGIN: [(&str, &str, &str); 2] = [
     (
         "first.alone",
         "Let me look around myself",
-        "Ready plans, your last maps and everything else. The steps stay under Help.",
+        "Try a starter map or open a recent one. The tour is always in Help.",
     ),
 ];
 
@@ -230,12 +230,12 @@ impl First {
         let (head, words) = if desk.first.old {
             (
                 "Quarry has a new window",
-                "The window you know is marked. Click another name to see the new one at the right.",
+                "The window you know is marked. Click a name to preview another layout.",
             )
         } else {
             (
                 "What should Quarry look like?",
-                "Click a name to see it at the right.",
+                "Click a name for a preview.",
             )
         };
         heads(ui, &mut room, head, words);
@@ -274,7 +274,7 @@ impl First {
         }
         let mut foot = room.bottom(24.0);
         room.bottom(8.0);
-        let words = "You can change it at any time: View, Look. Your maps stay as they are.";
+        let words = "Switch any time with View, Look. Your maps stay the same.";
         let all = ui.wrap(words, room.w);
         let mut low = room.bottom(all.len() as f32 * 16.0);
         for words in &all {

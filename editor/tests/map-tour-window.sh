@@ -33,7 +33,7 @@ until under Build. Click Room
 say a search that hides the place
 click @toolbox.find
 type shotgun b
-until Click this cross
+until cross to clear the search.
 picture searched.png
 click @tour.mark
 until under Build. Click Room

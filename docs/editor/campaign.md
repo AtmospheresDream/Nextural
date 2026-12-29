@@ -2,13 +2,17 @@
 
 ## Begin
 
-The **Start Page** is the first tab of the window, and View, Start Page has it at any time. Click a plan under **Begin a new mod with one of these maps** to start a mod with it. **Recent mods** lists your last ones, the newest first. In Classic the first window has the same, and the list is called Open again. New mod (Ctrl+N) asks for a name, a folder and one of eight maps to begin with: Empty, One room, Two rooms, Key and door, Under the sky, Corridor fight, Arena, Locked in. All but the first can be played as they are. For an empty one with a tour through the first room there is Help, Make your first map. The folder is the one of your last mod, or `nextural-mods` in the home folder for the first one. Choose picks another.
+The **Start Page** is the first tab. You can return to it with View, Start Page. Click a plan under **Begin a new mod with one of these maps** or open an existing mod under **Recent mods**. The newest comes first. In Classic you'll find the same choices in the first window, with recent mods under Open again.
+
+Choose New mod (Ctrl+N) and give it a name. Pick one of eight starting maps. Empty gives you a blank plan. You can play the others straight away (One room, Two rooms, Key and door, Under the sky, Corridor fight, Arena, Locked in). For a guided start on an empty map, choose Help, Make your first map.
+
+Quarry suggests `nextural-mods` in your home folder for your first mod. After that it remembers the folder you last used. Click Choose to pick another.
 
 If Zortch is not found, the Start Page says so and has a button to choose its folder. Tools, Folder of Zortch does the same later. Quarry also looks in the folders below and above the one you choose.
 
 ## More than one map
 
-The Map Explorer at the right lists the maps of the mod in their order. The one that is open has bold letters.
+Map Explorer on the right lists maps in play order. The open map is in bold.
 
 | I want to | How |
 | --- | --- |
@@ -18,33 +22,35 @@ The Map Explorer at the right lists the maps of the mod in their order. The one 
 | take a map out | Right click on it, **Remove this map** |
 | see all maps at once | The flag above the list, or Ctrl+M |
 
-Classic has no Map Explorer. There the campaign page does all of this.
+In Classic, use the campaign page for all of these.
 
 ## The campaign page
 
-Ctrl+M, or Map, All maps of this mod, shows the whole mod, and leads back to the map. In the new window it is a tab called **All maps**. Above are all maps from the top, in the order in which they are played, with a line from each exit to the next start. One row stands for each episode. Pull the drawing with the mouse, the wheel makes it larger. Two clicks open a map.
+Press Ctrl+M or choose Map, All maps of this mod to switch between your map and the campaign page. In the new window, look for the **All maps** tab.
+
+At the top you'll see plans in play order, one row per episode. A line joins each exit to the next start. Drag to pan, use the wheel to zoom and double-click a map to open it.
 
 Below on the left is the list of maps. When the list is wide enough, the Script column shows the file as soon as you add a script. Choose a map and press F4 to open its script. Del removes the selected map.
 
 - New map offers the same eight maps, and a copy of the chosen one. It comes after the chosen map.
-- The small pictures beside **Maps** are New map, Add a map from a file, Earlier, Later and Remove this map. Hold the mouse over one and it says so. Earlier and Later move a map also into the next episode. When two maps share a folder or one folder contains the other, Quarry leaves the files in place. It also keeps plans that another map links to. If taking out a map would make another one open a different plan next time, Quarry tells you which map and leaves both alone.
+- The small pictures beside **Maps** are New map, Add a map from a file, Earlier, Later and Remove this map. Hover over an icon to see its name. Earlier and Later can move a map across episode boundaries. When two maps share a folder or one folder contains the other, Quarry leaves the files in place. It also keeps plans that another map links to. If taking out a map would make another one open a different plan next time, Quarry tells you which map and leaves both alone.
 - The last column says whether the map can be played. If not, it says what is wrong, and the small button at the end of the row goes there.
 
 Properties has the title, author, version and text of the mod, and for the chosen map its title, music, sky, story, start and exit. The author is remembered for the next mod.
 
 - Next map moves another map behind this one. With `ending` the episode ends here, and the maps after it become an episode of their own. In the list, `ending` marks the game’s end screen. The loader has no field for a closing text.
 - Begin a new episode here cuts the row before the chosen map. Join with the one before puts two together.
-- Story is shown on the screen when the map begins. Quarry keeps it in `ui/story/MAP.txt` and adds `scripts/story.luau`, which shows it, and one line in the main script. You may change both. If the mod has a `scripts/story.luau` of its own, Quarry leaves it alone and calls its script `shows_story.luau`. Below the name of the field stands how many lines the text has on the screen, and that there is room for 15. When Quarry adds the story script, it leaves room below those 15 lines for `map.say`. Quarry keeps longer text in full, but it may not fit. Existing story scripts stay as you wrote them.
+- Story is shown on the screen when the map begins. Quarry keeps it in `ui/story/MAP.txt` and adds `scripts/story.luau`, which shows it, and one line in the main script. You may change both. If the mod has a `scripts/story.luau` of its own, Quarry leaves it alone and calls its script `shows_story.luau`. The count under the field name tells you how many of the 15 lines you've used. When Quarry adds the story script, it leaves room below those 15 lines for `map.say`. Quarry keeps longer text in full, but it may not fit. Existing story scripts stay as you wrote them.
 
-Undo works for all of this, also for new and removed maps. The files on the disk change when you save, and a removed map is kept in `copies`.
+You can undo all of these changes, including adding or removing a map. The files on the disk change when you save, and a removed map is kept in `copies`.
 
 ## Files and numbers
 
 Below on the right are the scripts, texts, music, sounds and pictures of the mod, with the maps that use them. The small folder beside **Files** copies a file into the right place: pictures to `mapskin`, music to `music`, sounds to `assets/data3/sound_dyn`. Two clicks open a script or a text in the script window.
 
-If a file with that name is there already, Quarry asks: Replace, Keep both, which gives the new one a number, or Cancel. A replaced file changes on the disk when you save. The old one then goes to `copies`, and Undo brings it back.
+If the name is taken, choose Replace, Keep both or Cancel. Keep both adds a number to the new file's name. A replaced file changes on the disk when you save. The old one then goes to `copies`, and Undo brings it back.
 
-**Numbers** is the tab beside Files, and a line at the end of the Map Explorer. It changes the enemies, the player and the difficulties for the whole mod, the enemies used in its maps first. One column shows the value of the game, the next one yours. Click there and type `45`, or `200%` for twice as much. An empty field goes back to the value of the game. The file is `gamedata/numbers.gd`, or the one that `mod.txt` names. Weapons and pick-ups are not in the list. [Write them into the same file by hand](../sdk/gamedata.md).
+**Numbers** is the tab beside Files, and a line at the end of the Map Explorer. Use it to change enemies, player stats and difficulty settings across the mod. Enemies in your maps come first. Your values go in the column beside the game's defaults. Click there and type `45`, or `200%` for twice as much. An empty field goes back to the value of the game. The file is `gamedata/numbers.gd`, or the one that `mod.txt` names. Weapons and pick-ups are not in the list. [Write them into the same file by hand](../sdk/gamedata.md).
 
 ## Play
 
@@ -57,30 +63,34 @@ If a file with that name is there already, Quarry asks: Replace, Keep both, whic
 
 In Classic the button **Play** does what F9 does, and the arrow beside it has the rest.
 
-The list beside the triangle also has the difficulty and Play with: weapons, armour and keys that you get at the start of the map, at the camera too, and at the start of every map when you play the campaign. Endless health fills your health up to 200 all the time, so you can look around in a fight. Only a single blow that takes all of it at once still kills. A test writes no saves, so use this and the camera to get to a place again. They are only in the copy for the game, not in your mod. A map that begins at the camera leaves its story text out. Nothing has to be saved first, the game gets the mod as it is on the screen. If the camera is inside a wall, you begin at the start of the map, and the status line says so.
+Use the list beside the triangle to choose the difficulty. Under Play with, pick the weapons, armour and keys to start with. You get them even when starting at the camera or moving on to the next map in a campaign. Endless health keeps topping your health up to 200 so you can look round during a fight. A single hit can still kill you if it takes all 200 at once.
 
-The first start of a map takes a moment, because its light is computed. After that it is kept until the map changes. While the game runs, a changed script is read again after you save it. Faults of scripts stand in the log and are red in the script window.
+Test games don't write saves. Use the camera and Play with to get back to a fight. These settings only affect the test copy. You can play the mod as it stands without saving first. Starting at the camera skips the story. If the camera is inside a wall, the game uses the map start and Quarry tells you in the status bar.
 
-The game runs in a copy that Quarry makes the first time, about 300 MB. The folder of Zortch, your saved games and your settings stay as they are. After an update of the game the files that changed are copied again. If your settings lie in the folder of Zortch, the copy begins with them, otherwise with a window of 1280 by 720. What you change in the options of the game stays in the copy. If the mod needs another one (`requires`), Quarry takes that from the `mods` folder of your game.
+The first time you play a map, Quarry takes a moment to calculate the lighting. It keeps the result until you edit the map. Save a script while playing and the game reloads it. Errors appear in the log and in red in the script window.
 
-All this needs `nextural.dll` beside Quarry, as in the finished download. A Quarry without it plays in the folder of Zortch itself, which then needs Nextural, and puts back what it changed there.
+The first time you play, Quarry makes a test copy of Zortch, about 300 MB. It leaves the original folder, your saves and your settings alone. After a game update, Quarry copies the changed files again.
+
+If Zortch keeps its settings in the game folder, the test copy starts with those settings. Otherwise it opens in a 1280 by 720 window. Changes you make in the options stay in the copy. If your mod needs another mod (`requires`), Quarry takes it from the game's `mods` folder.
+
+For a separate test copy you need `nextural.dll` beside Quarry, as in the download. Without it, Quarry runs tests in your actual Zortch folder and restores its changes afterwards. In that case you'll need Nextural installed there.
 
 ## Make ZIP
 
-File, Make ZIP builds all maps with the light of the game, runs the same check as `nextural-check`, and writes one file that others can install. If something is wrong, a list says what, and a click goes there. The file does not get the plans.
+File, Make ZIP builds every map with the game's lighting and runs the same checks as `nextural-check`. Click a problem in the list to go to it. The ZIP contains everything your friends need to install the mod. It leaves out the plans.
 
 ## Publish
 
-**Uploading to nextural.dev is not open yet.** Until it is, the page Publish says so, sends nothing, and has the button Make ZIP. What follows is how it works once it is open.
+**Uploading to nextural.dev is not open yet.** For now, Publish sends nothing and offers Make ZIP instead. Once uploads open, you'll be able to follow the steps below.
 
 File, Publish shows the page as others will see it, and checks the mod in the background. Back or Esc leads to the page before, and the work goes on meanwhile.
 
-1. Make the film: a test player plays the level to the exit like a person and fights on the way. If he does not get there like that, his quickest run is filmed. He knows doors, keys, switches and lifts, but no scripts: if only a script opens the way, use Play it myself. That film ends with the level too. Or Publish without a film.
-2. Watch the film. Pull the ends of the bar to choose the part that goes out.
-3. Publish opens the page of nextural.dev in your browser. You sign in there, never in Quarry. The number on the page has to be the one in Quarry.
+1. Choose Make the film to record a test player fighting through the level. If the player can't finish that way, Quarry records the quickest run. The test player understands doors, keys, switches and lifts. If a script opens the only way through, choose Play it myself. Recording stops when you finish the level. You can also choose Publish without a film.
+2. Watch the film. Drag the ends of the bar to trim the film.
+3. Publish opens the page of nextural.dev in your browser. You sign in there, never in Quarry. Check that the number on the page matches the one in Quarry.
 4. Then the mod is sent, and Open the page shows it.
 
-A version can go out once. If it is public already, Quarry offers the next number. If the site does not answer, or takes no mods, the page says so. Everything else goes on working.
+You can publish each version once. If it's already public, Quarry suggests the next number. If the site doesn't respond or isn't accepting mods, Quarry tells you. You can keep working.
 
 ## Where it is kept
 

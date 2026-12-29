@@ -64,7 +64,7 @@ key Esc
 say a full folder is not the mod itself
 answer rooms
 do file.zip
-until The check needs Zortch.
+until To check the mod, choose Tools, Folder of Zortch first.
 END
 grep -q '"radius": 777' rooms/plan.json || { grep radius rooms/plan.json >&2; exit 1; }
 [ ! -e rooms/two_rooms*.zip ]

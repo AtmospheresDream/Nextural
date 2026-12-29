@@ -71,7 +71,7 @@ key Enter
 until Cellar is made
 picture cellar.png
 see Cellar* - Two Rooms
-miss is not in mod.txt
+miss Add this map to mod.txt
 do map.campaign
 until 2  Cellar
 see 1  Two Rooms

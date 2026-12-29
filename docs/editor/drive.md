@@ -4,18 +4,20 @@
 editor/tests/stage 1280x720 build/editor/quarry --drive steps.txt
 ```
 
-`stage` starts the command on a private display with a home folder of its own. `--drive FILE` does what the file says, one line after the other. `--drive -` reads the lines from standard input, so another program can wait for a picture and go on. The real mouse and keyboard do nothing in this mode, and no settings are read or written. The program ends at the end of the file with code 0, or at the first line that does not work with code 1, the number of the line and the reason.
+`stage` runs the command on a private display with its own home folder. `--drive FILE` runs one line at a time. Use `--drive -` to read from standard input so another program can wait for a picture before sending the next line.
 
-A step starts when the window has nothing left to do and the views show the map as it is. `--sample` fills the panes with made-up content.
+By default Quarry ignores the real mouse and keyboard in this mode. It neither reads nor writes settings. At the end of the file it exits with code 0. On the first failure it prints the line number and reason and exits with code 1.
+
+Each step waits for the window to finish updating and all views to show the current map. `--sample` fills the panes with sample content.
 
 | Line | What it does |
 | --- | --- |
 | `size 1280 720` | size of the window |
-| `scale 2` | size of the letters, for screens with fine dots |
+| `scale 2` | text size for high-resolution screens |
 | `colours dark` | `dark` or `light` |
 | `look sandstone` | `sandstone`, `olivine`, `granite`, `slate`, `bluestone` or `classic`. A script always starts in Classic |
 | `hands` | from here on the real mouse and keyboard work too, for tests that press them through the system |
-| `first` | opens the page of the first start, with the mark on the look in use. `first old` opens it as somebody sees it who has used Quarry before |
+| `first` | opens the welcome screen with the current look selected. `first old` shows the version for returning users |
 | `move PLACE` | moves the mouse there |
 | `click PLACE` | also `click PLACE right`, `twice PLACE`, `press PLACE middle`, `release` |
 | `drag PLACE PLACE` | 12 steps, one in each frame. `drag PLACE by:40,0 middle` goes by a distance |
@@ -25,20 +27,20 @@ A step starts when the window has nothing left to do and the views show the map 
 | `type TEXT` | types the rest of the line |
 | `do view.grid` | a command by its word, the second column of the table in `commands.rs` |
 | `open PATH` | like a file that is dropped on the window |
-| `answer PATH` | the answer to the next question for a file. `answer none` drops it. Without it the dialog of the system opens |
-| `see TEXT`, `miss TEXT` | fails if the text is not, or is, on the screen |
+| `answer PATH` | supplies a path for the next file prompt. `answer none` cancels. Without an answer the system dialog opens |
+| `see TEXT`, `miss TEXT` | `see` requires the text on screen. `miss` requires it to be absent |
 | `until TEXT` | waits up to 5 seconds for the text |
 | `wait 200` | waits, in milliseconds |
 | `picture FILE` | writes the window as a PNG |
 | `list view` | prints the names and places of all parts whose name starts like this |
-| `words` | prints every text on the screen |
+| `words` | prints all visible text |
 | `say TEXT` | prints the text |
-| `eye` | prints where the 3D view stands and where it looks |
+| `eye` | prints the 3D camera position and direction |
 | `report` | prints how long the frames since the last report took |
 | `quit` | ends at once |
 
 `PLACE` is `x,y` from the upper left corner, `@name` for the middle of a part, or `@name+x,y` from its corner. The name is the one the code gives to the button, field or view: `@tool.room`, `@view.2`, `@values.size.0`, `@menu.file`. A line in an open list is `@popup.` and its words in small letters with hyphens: `@popup.hide-the-rest`. A line that is a command also has the word of the command, `@popup.view.hide-rest`, which stays the same when the words change. The names that menu lines had in 0.1.2 still work, such as `@popup.full-light` for Light as in the game. A wrong name prints the ones that are close.
 
-The list "A first room" and its names `@guide.*` are gone since 0.2.0. The tour takes its place, see [the tour](tour.md#names-for---drive).
+In 0.2.0, [the tour](tour.md#names-for---drive) replaced the "A first room" list and its `@guide.*` names.
 
 Lines that start with `#` are left out.

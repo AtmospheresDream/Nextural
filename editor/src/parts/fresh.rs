@@ -194,13 +194,13 @@ impl Fresh {
                 Do::New,
                 "welcome.new",
                 "New mod...",
-                "Click a plan below to start with it.".into(),
+                "Choose a starting plan below.".into(),
             ),
             (
                 Do::Open,
                 "welcome.open",
                 "Open...",
-                "The mod.txt of a mod, or a single plan".into(),
+                "Choose mod.txt or a single plan".into(),
             ),
         ] {
             let mut line = rest.top(24.0);
@@ -539,7 +539,7 @@ fn put_map(
 pub fn add_map(desk: &mut Desk, path: &Path) -> Result<(), String> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     if !disk::is_plan(&name) {
-        return Err("That is no map. Choose a plan.txt or a plan in a .json file.".into());
+        return Err("Can't open this as a map. Choose plan.txt or a .json plan.".into());
     }
     let plan = disk::read(path)?.ok_or("There is no such file.")?;
     if serde_json::from_str::<serde_json::Value>(plan.trim_start_matches('\u{feff}'))

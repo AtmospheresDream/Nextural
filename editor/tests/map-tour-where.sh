@@ -35,7 +35,7 @@ do help.where
 until Click a line
 picture list.png
 click @tour.lines.4
-until it is called Thing
+until Click Thing to see
 click @tour.mark
 until Monsters are a group
 click @tour.mark
@@ -49,7 +49,7 @@ say back to the list, and by key
 do help.where
 until Click a line
 click @tour.lines.13
-until The keys for it are Ctrl and Z.
+until Click the Undo arrow
 click @tour.list
 until Click a line
 key Down Enter

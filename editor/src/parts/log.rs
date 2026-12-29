@@ -141,11 +141,11 @@ impl Part for Log {
         if count == 0 {
             let at = [area_.x + 10.0, area_.y + 5.0];
             let words = if desk.log.lines.is_empty() {
-                "There was no run yet. What the scripts say stands here."
+                "Play the map to see script output here."
             } else if look.is_classic() {
-                "The scripts said nothing. Log, below, shows the whole run."
+                "No script output. Open Log below for the full run."
             } else {
-                "The scripts said nothing. Log shows the whole run."
+                "No script output. Open Log for the full run."
             };
             ui.say(at, words, look.dim);
             return;

@@ -2,13 +2,19 @@
 
 ## A first room
 
-**Help, Make your first map** walks once round the window with you and then makes a first map: a room, a lamp, a look inside, the player start, the exit, a gun, an enemy, and the first game. A red frame shows where each thing is in the window. Click it, and the note says what to do with it in the map. The tour takes no tool for you, and nothing is locked meanwhile. Back, Skip and End the tour are on the note. End the tour and Esc leave the map as it is, and the same line under Help goes on at the same step. **Help, Chapters of the tour** begins at any part of it: there are three more, a second room behind a locked door, walls and light, and a ZIP for a friend. The tour has a map of its own and leaves yours alone. Only the last part, which saves a map and packs the ZIP, uses the one you have open. **Help, Where do I find ...?** is a list of twenty things. Click one, and the frame shows you its place. It needs an open map.
+Choose **Help, Make your first map** for a tour of the window. You'll draw a room, add a lamp and look inside. Put in the player start and exit, add a gun and an enemy, then play.
 
-In a map without a room the Room tool is in hand.
+Click the tool in the red frame. The note tells you what to do next on the map. You choose the tools yourself and can still use everything else. The note has Back, Skip and End the tour. End the tour or press Esc to leave the map as it is. Choose the same entry under Help to pick up where you left off.
+
+**Help, Chapters of the tour** lets you jump to any chapter. Try adding a second room behind a locked door, working on walls and lighting or making a ZIP for a friend. The tour uses a separate map except in that last chapter, which saves and packs your open map.
+
+With a map open, choose **Help, Where do I find ...?** and click any of the twenty entries to see it framed in the window.
+
+If the map has no rooms, Quarry selects the Room tool for you.
 
 ## Put a thing into the map
 
-The Toolbox at the left has everything the game has, in groups that open and close with a click on their line:
+Click a group name in the Toolbox on the left to open or close it.
 
 | Group | What is in it |
 | --- | --- |
@@ -23,25 +29,25 @@ The Toolbox at the left has everything the game has, in groups that open and clo
 | Scenery | crates, barrels, vending machines, plants |
 | Furniture | tables, benches, shelves, pipes and rails |
 
-Click a line and then the map, or drag the line onto the plan or into the 3D view. When it is in the map, the box at the bottom of Properties says what it does.
+Click a row and then the map, or drag the row onto the plan or into the 3D view. The box at the bottom of Properties explains what you've placed.
 
-The field on top searches names and descriptions, and Enter takes the nearest one. The list then shows only what fits. Esc or the small cross beside the field brings all groups back.
+Type in the search field at the top to filter by name or description. Press Enter to pick the closest match. Esc or the small cross clears the search.
 
-In Classic take the tool Thing (Shift+E). The list stands at the lower right, below the page Selected. Its left field picks a group, the right one searches.
+In Classic, choose Thing (Shift+E). Look below Selected at the bottom right. Use the left field to pick a group and the right one to search.
 
-- A click in a flat view or on a floor in the 3D view puts it there. In the view Top, hold the button and pull to turn it. With Shift it turns by single degrees.
+- Click in a flat view or on the floor in 3D to place a thing. In Top, drag to turn it as you place it. Hold Shift to turn one degree at a time.
 - Switches and the exit hang on the closest wall behind them. In 3D, click the wall.
-- Boxes (triggers, secrets, water, sound boxes) are drawn like a room. A click alone makes one of 256 by 256.
-- Player start and exit exist once. A click moves them.
-- The field Difficulty in the strip above the map says from which level on a new enemy is there.
+- Draw boxes for triggers, secrets, water and sound as you would a room. A single click makes a box 256 by 256.
+- Each map has one player start and one exit. Click again to move either one.
+- Set Difficulty above the map to choose the lowest difficulty where a new enemy appears.
 
 ## Change it
 
-Properties shows what the chosen thing has. In Classic this is the page Selected at the right. With several things chosen it shows what they share, and `mixed` where they differ. A number typed there changes all of them.
+Select a thing to see its settings in Properties (Selected in Classic). Select several to see the fields they share. Where the values differ you'll see `mixed`. Type a number to change them all.
 
-- Grey is the default and is not written into the file. A changed value has a coloured ground. The right mouse button on its name offers "Back to the default".
+- Grey is the default and is not written into the file. Changed values have a coloured background. Right-click a name and choose "Back to the default".
 - A texture opens a short list: the default, the one in hand, the ones of this map, and Browse for all of them.
-- Kind opens a list with a picture of each thing. What the map has already stands first. Type a part of a name or of what it does, such as `shotgun` or `flies`, and Enter takes the first one.
+- Kind opens a list with a picture of each thing. Things already in the map come first. Type a part of a name or of what it does, such as `shotgun` or `flies`, and Enter takes the first one.
 - Difficulty opens seven boxes, one for each level.
 - A room lists its doors and the things in it. One click chooses one, two clicks go there.
 - "For the game" are values that Quarry has no name for. They come from the plan and stay as they are.
@@ -56,16 +62,16 @@ Apply moves them all in one undo step. Esc cancels. If nothing can move, the lin
 
 ## Connect
 
-Click **Connection** in the Toolbox (Shift+C). In Classic the tool is called Connect. Click what sets something off, then what should happen. What you had selected before counts as the first click. A thing that you only just put down does not. Quarry finds the number for it, and a violet line with a word shows the connection. In the wrong order it turns the two round. Hold Shift to connect the same thing to several. If two things do not go together, the status bar says why.
+Click **Connection** in the Toolbox (Shift+C). In Classic the tool is called Connect. Click what sets something off, then what should happen. An existing selection counts as the first click, unless you've just placed it. Quarry assigns a number and draws a labelled violet line. If you click in reverse order, Quarry swaps the ends for you. Hold Shift to connect the same thing to several. If two things do not go together, the status bar says why.
 
 - A switch or a trigger box can set something off. So can a pick-up, a death, a broken pane, a timer, a counter or a sliding door opening.
 - What can be set off: doors, the exit, lifts and other moving pieces, enemies that wait, sounds, lights and more.
 - A door that opens by itself becomes a gate that waits for its signal.
-- With several enemies chosen, all of them have to die first. Among the properties of the door stands "all are dead" or "each one dies", and a click changes it.
+- With several enemies chosen, all of them have to die first. Click "all are dead" or "each one dies" in the door's properties to switch between them.
 
-The sections "When it dies", "When it is used", "Set off by" and "Unlocked by" in Properties list the same connections. A click on a row goes to the other end, the arrow picks another one, the cross takes the connection away. If a script does something with the thing, that stands below, and a click opens the script.
+The sections "When it dies", "When it is used", "Set off by" and "Unlocked by" in Properties list the same connections. Click a row to go to the other end. Use the arrow to choose a different target or the cross to remove the connection. If a script uses the thing, click the entry below to open the script.
 
-One number serves for each connection. Where the game has only one number to give, Quarry adds a timer or a counter of its own, marks it with `"editor": {"link": ...}` in the plan, and does not show it. It goes away together with the connection.
+Each connection uses a number. When the game only allows one, Quarry adds a hidden timer or counter and marks it with `"editor": {"link": ...}` in the plan. Removing the connection removes the timer or counter too.
 
 ## Call an enemy
 
@@ -85,7 +91,7 @@ Deleting the caller leaves its enemy waiting. Reconnect it or choose **Stands th
 
 ## Jump nodes
 
-Choose Map, Add jumps for enemies. Quarry looks along ledges and across gaps the test player can reach. It tries a landing on either side and checks the jump both ways. It leaves hand placements alone. It skips a jump if adding it would put more than 64 nodes within 2000 units of a new landing. Undo takes the whole addition back.
+Choose Map, Add jumps for enemies. Quarry looks along ledges and across gaps the test player can reach. It tries a landing on either side and checks the jump both ways. It leaves any nodes you placed by hand alone. It skips a jump if adding it would put more than 64 nodes within 2000 units of a new landing. Undo takes the whole addition back.
 
 A green point shaped like a roof marks each landing. Tick **Triggers** under **Show** to see them. Move one like any other thing or select it and press Del. To add one by hand search for `jump node` in the Toolbox, in Classic in the list of the tool Thing. Above floor starts at 96. For a lift pick Jump node on a lift.
 
@@ -93,22 +99,22 @@ The jumper needs only a landing. Put one on the low floor too if it must come ba
 
 ## Find
 
-Ctrl+F lists everything in the map. Type parts of a name, a kind or a room. The names that fit come first, then the kinds, then the rooms. Up and Down choose, Enter goes there. "Choose all" selects every hit, for example to change all of them at once. Map, What is in the map counts everything, and the enemies on each difficulty.
+Press Ctrl+F to list everything on the map. Type part of a name, kind or room. Matching names come first, then kinds, then rooms. Use Up and Down to select a result and Enter to go there. “Choose all” lets you edit all the matches at once. Map, What is in the map gives you totals and an enemy count for each difficulty.
 
 For a number from a script, use Edit, Find by signal number (Ctrl+Shift+F), or choose **Signal number** in Find. Type the whole number. First come the things that send it, then those that wait for it. Next visits each in turn. Choose all takes the unlocked matches across the map. Find works without a selection and changes no connections.
 
 ## Problems
 
-F7, or a click on **Problems** at the bottom of the window, shows what is wrong. The map is checked after each change. Red ones keep the map from working, yellow ones are worth a look. All of them are listed at once. If a room cannot be built, Quarry lists the doors that need it. Some checks, such as whether the player can reach the exit, have to wait until the room is fixed.
+F7, or a click on **Problems** at the bottom of the window, shows what is wrong. The map is checked after each change. The list shows all problems together. Red means the map won't work. Yellow is worth a look. If a room cannot be built, Quarry lists the doors that need it. Some checks, such as whether the player can reach the exit, have to wait until the room is fixed.
 
-- A click on a row chooses the thing it names, so Del deletes that one. If the problem has a place, Go there or a double click shows it in the views.
-- Repair stands only where there is one right answer: a signal nobody hears, a door that never opens because of its kind, a link to a piece that is gone. Undo takes it back.
-- A thing that hangs more than 145 units above the floor, higher than a jump, is told: the start, weapons, pick-ups, and enemies that walk. Repair puts it on the floor.
-- A door that needs a key but looks like any other door is told too. Repair gives it the look of its key.
-- Put one takes a missing start, exit or key into the hand.
+- Click a row to select the item it names. Del will delete that item. If the problem has a location, double-click the row or choose Go there to see it.
+- Quarry only offers Repair when there's one clear fix. You might see it for a signal nothing listens for, a door of a kind that can't open or a connection to a missing piece. Undo reverses the repair.
+- Quarry flags the player start, weapons, pick-ups and walking enemies more than 145 units above the floor. That's higher than you can jump. Repair puts them on the floor.
+- Quarry also flags locked doors that look like ordinary doors. Repair gives the door the panel for its key.
+- Click Put one to place a missing start, exit or key.
 - For an enemy that nobody calls, click Connect, then click the caller. If the only caller is behind a locked door, check what opens that door.
 - If a caller has lost its last listener, Repair clears the unused number. Undo restores it.
 - Move a hidden enemy clear of walls and the place where the player stands. A warning within 200 units means the player may see it appear. Try putting it round a corner.
 - Connect on a locked exit waits for a click on what should unlock it.
-- "Nothing opens it" and "Nothing sets it off" stand at a door, a sound, a counter or anything else that waits for a signal nobody sends, not even a script. A door that leads into a small empty room and nowhere else is left out: it is there for the look.
+- If nothing sends the signal a door, sound or counter needs, you'll see "Nothing opens it" or "Nothing sets it off". Quarry checks scripts too. It ignores decorative doors that lead only into a small empty room.
 - Mistakes in the scripts come last. Go there opens the line.

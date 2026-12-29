@@ -1,10 +1,12 @@
 # Scripts in Quarry
 
-F4, or View, Script, opens the script. In the new window it is a tab beside the map. The two tabs at its foot, **Script** and **Beside the map**, give it the whole width or half of it. On the campaign page F4 opens the script of the selected map. What it writes are ordinary scripts of the mod, the ones that [Script a mod in Luau](../sdk/scripting.md) describes. They work without Quarry too.
+Press F4 or choose View, Script. In the new window, the script opens in a tab beside the map. Use **Script** at the bottom for the full width or **Beside the map** for half. On the campaign page, F4 opens the selected map's script.
+
+Quarry writes ordinary mod scripts like the ones in [Script a mod in Luau](../sdk/scripting.md). They work without Quarry too.
 
 ## Without writing code
 
-With the script open, the Toolbox has the group **Script** at its top. These are ready pieces. In Classic they are in the right column. F4 takes the Pointer for that. Choose a thing in a view, click when it should happen ("is used", "dies", "someone comes near") and then what should happen:
+F4 selects the Pointer and shows ready-made pieces under **Script** at the top of the Toolbox (right column in Classic). Select a thing in a view. Click an event such as "is used", "dies" or "someone comes near", then choose what happens.
 
 | Piece | What it does |
 | --- | --- |
@@ -14,37 +16,37 @@ With the script open, the Toolbox has the group **Script** at its top. These are
 | give something | a weapon, ammunition, food, armour |
 | start a sound | a sound, an earthquake, an explosion |
 
-With nothing chosen the pieces are for the start of the map. Each piece is one step for undo. Several pieces after each other go into the same place, in the order of the clicks.
+If nothing is selected, the pieces run at the start of the map. Add several in a row and they run in the order you clicked them. You can undo each one separately.
 
-Properties says under "In the script" what the script does with it. A click there shows the lines.
+Look under "In the script" in Properties to see how the script uses the selected thing. Click to jump to the lines.
 
-Some pieces need a small change on the map, and make it in the same step:
+Some pieces also change the map when you add them.
 
 - "open something" gives the thing a number if it has none. A door that opens by itself becomes one that waits for a signal, as with a connection.
-- "is used" needs a sign that a script can see, because the game tells no script about a button. Quarry puts a tiny lift into the solid ground below it, which moves when the button is used. It is not drawn, and it goes when the button goes.
+- The game doesn't tell scripts when someone presses a button. For "is used", Quarry hides a tiny lift in the solid ground below the button. The script can detect the lift moving when you press the button. Delete the button and the lift goes too.
 
 ## Three places
 
 | Tab | File |
 | --- | --- |
-| This thing | the script of the map, `scripts/MAP.luau`, with the lines of the chosen thing in front and the rest pale. A map whose name is taken by another script (`map`, `main`, `story`) has it in `scripts/maps/MAP.luau` |
+| This thing | The map script, `scripts/MAP.luau`. Quarry highlights the lines for the selected thing and dims the rest. If another script already uses the map name (`map`, `main`, `story`), look in `scripts/maps/MAP.luau` |
 | This map | the same file |
 | Whole mod | the `script` of `mod.txt`, or `scripts/main.luau` |
 
-When the script has the whole width, a list at its right has every script of the mod with its events. The Map Explorer has them too, under **Scripts**. A file comes into being with the first letter that is typed. The line in `scripts/main.luau` that loads the script of a map is written with it.
+In the full-width view, the list on the right shows all the mod's scripts and their events. You'll also find them under **Scripts** in Map Explorer. When you start typing, Quarry creates the file and adds a line to `scripts/main.luau` to load the map script.
 
 ## Writing
 
 - Colours and line numbers. Brackets, quotes and `end` close themselves.
-- Names while typing: every function of Nextural, the events, the kinds of enemies and things, the maps, and the things of this map by the names they have in Quarry. Enter or Tab takes one, Ctrl+Space asks for them.
-- What a function wants, while its values are typed.
-- Mistakes are underlined about half a second after the last letter, in words. They also stand in Problems. Quarry checks more than the game does: names that are not on the map, functions that do nothing in some events, a door that no script can open. Repair, beside the words, puts in the right name, or changes the thing on the map so that the script works.
+- Quarry suggests Nextural functions, events, enemy and thing types, map names and the names you've given things on this map. Press Enter or Tab to accept a suggestion. Ctrl+Space brings up the list.
+- As you type a function call, Quarry shows the arguments it expects.
+- Pause for about half a second and Quarry underlines mistakes. You'll see an explanation there and in Problems. Quarry can spot errors the game misses, such as a name that isn't on the map, a function that does nothing in this event or a door no script can open. Click Repair beside the message to correct the name or change the thing on the map.
 - Click a name to see the thing in the views. When you rename it, Quarry changes calls such as `map.thing("Hollow")` in the same undo step. It leaves names made by code, such as `"Hollow" .. " 2"`, alone. If another program puts the things of a map in another order, the names stay with their things.
 - If two maps use the same plan, renaming a thing changes its name in both map scripts. This also works when one plan is a link to the other.
 - Cut a thing and paste it back into the same map to take its script with it. If its name is taken, Quarry gives it a free name. Undo Paste and you can paste it again. Undo Cut and the script stays with the original.
 - **Name** and **Place** above the text: the next click in a view puts a name or a place there. A cross in the views marks a place written as `vector.create(x, y, z)` with three numbers. Each view shows up to 60 places and any on the current line. The label gives the line number. In a narrow window only their pictures are there, an arrow and a cross.
 - While you type, the bottom bar shows the line and column. A tab goes to the next multiple of four spaces.
-- Help, Script functions has all functions with a sentence each. A click puts one into the script.
+- Choose Help, Script functions for a short description of each function. Click one to insert it in your script.
 
 | Key | |
 | --- | --- |
@@ -57,7 +59,7 @@ When the script has the whole width, a list at its right has every script of the
 
 [Keys and mouse](keys.md#in-the-script-window) has the rest.
 
-"Open in another program", the last picture above the text, gives the file to the editor of the system. Quarry takes in what is saved there.
+"Open in another program", the last icon above the text, opens the file in your system editor. Save there and Quarry picks up your changes.
 
 ## The helper
 
@@ -67,7 +69,9 @@ Scripts made here start with this line:
 local map = require("map")("hall")
 ```
 
-`scripts/map.luau` is a small script that Quarry puts into the mod. `scripts/names/hall.luau` holds the names, places and numbers of the things of that map, and is written anew with each save, each start of the game and each ZIP. That also covers changes that another program made to the plan: Ctrl+S brings the names up to date even when nothing is unsaved. Both belong into the mod and into its ZIP. If a mod has a `scripts/map.luau` of its own, Quarry leaves it alone and offers no names.
+Quarry adds `scripts/map.luau` to the mod. For this map, `scripts/names/hall.luau` lists the name, position and number of each thing. Quarry rebuilds that list when you save, start the game or make a ZIP. If you edited the plan in another program, press Ctrl+S to update the names even if Quarry shows no unsaved changes.
+
+Include both files in your mod and its ZIP. If the mod already has its own `scripts/map.luau`, Quarry leaves it alone and doesn't offer names.
 
 ```lua
 map.on("map_start", function()
@@ -96,4 +100,6 @@ end, 400)
 
 ## The last run
 
-**Script output** at the bottom of the window has what the scripts said in the last run: `print`, `log.info`, warnings and every error, while the game is still running. In Classic it stands below the text. The Log beside Problems has the whole run, with the lines of the game. Lines that repeat are counted. A click on an error goes to its line, and that line keeps a red number until the next run. A click on the name of a thing shows the thing. A script that is saved while the game runs is read again by the game at once.
+Watch **Script output** at the bottom of the window while you play. In Classic it's below the script. You'll see `print` and `log.info` output from the latest run, along with warnings and errors. For the full log including game messages, open Log beside Problems. Repeated lines have a count.
+
+Click an error to jump to its line. The line number stays red until the next run. Click a thing's name to see it on the map. Save the script while playing and the game reloads it straight away.

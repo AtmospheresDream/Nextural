@@ -64,7 +64,8 @@ const POLL: Duration = Duration::from_millis(30);
 const LOOK: Duration = Duration::from_millis(700);
 const LINES: usize = 4000;
 const TAIL: u64 = 1 << 20;
-const OLD: &str = "The Nextural in the game folder is older than this editor and cannot start a map at the camera. Install the newest one.";
+const OLD: &str =
+    "Nextural in the game folder is too old to start at the camera. Install the latest version.";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum State {
@@ -384,7 +385,7 @@ fn time(seconds: u64) -> String {
 }
 
 const MORTAL: &str = ". Endless health needs a newer Nextural in the game";
-const CUT: &str = "The script took too long and was cut short. A busy computer can do that too.";
+const CUT: &str = "The script ran out of time. This can happen on a busy computer.";
 
 fn is_cut(message: &str) -> bool {
     message == "(no message)" || message.ends_with("CPU budget exceeded")
@@ -470,7 +471,7 @@ impl Play {
             return;
         };
         if desk.campaign.films {
-            desk.say("The film is being made with the game. Stop that first.");
+            desk.say("Stop recording the film before you play.");
             return;
         }
         let shown = matches!(&which, Which::One(file) if desk.doc.map() == Some(file));
@@ -545,10 +546,10 @@ impl Play {
         let title = now.title.clone();
         let event = match told {
             Told::Copies(part) => {
-                let words = "Copying Zortch for tests. Only this once.";
+                let words = "Making a one-off test copy of Zortch.";
                 desk.play.part = Some((words.into(), part));
                 desk.say(&format!(
-                    "Copying Zortch for tests, only this once, {:.0} %",
+                    "Making a one-off test copy of Zortch, {:.0} %",
                     part * 100.0
                 ));
                 return;
@@ -721,7 +722,7 @@ impl Part for Play {
             desk.first.no_game = found.as_ref().err().cloned().unwrap_or_default();
             match found {
                 Ok(game) => {
-                    desk.say("Zortch is there. The walls get their pictures now, and Play works.");
+                    desk.say("Found Zortch. You can now see wall textures and use Play.");
                     desk.play.game = Some(game.clone());
                     desk.game = Some(game);
                     desk.skins = Skins::default();

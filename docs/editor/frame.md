@@ -1,19 +1,19 @@
 # How Quarry is put together
 
-The window is drawn anew from top to bottom whenever something happens. Every button, field and list is a call that draws it and says at once whether it was used. Nothing has to be kept in step with the screen.
+Quarry redraws the whole window from top to bottom on each event. A single call draws a button, field or list and tells you whether anyone used it. There's no separate screen state to keep in sync.
 
 | File | What is in it |
 | --- | --- |
 | `lib.rs` | start, loop, picture of the window |
 | `window.rs` | everything that comes from SDL: window, events, clipboard, dialogs |
-| `dialog.rs` | the file dialog of Windows |
+| `dialog.rs` | the Windows file dialog |
 | `paint/` | areas, lines, letters, icons, and `stage.rs` for lines and faces in the views |
 | `look.rs`, `look/` | the colours of Classic, light and dark, the fixed colours of the views, and one file for each theme of the new window |
 | `ui/` | the parts a window is made of |
 | `commands.rs` | the one table of commands |
 | `desk.rs` | the state that all parts share |
 | `frame.rs`, `frame/docked.rs` | the layout of Classic, the layout of the new window, and the commands that only change the layout |
-| `files.rs` | questions for a file |
+| `files.rs` | file prompts |
 | `settings.rs` | settings, safe saving, folders |
 | `drive.rs` | [steps from a script](drive.md) |
 | `doc/`, `plan/`, `live.rs`, `view/`, `tools/` | the mod, its maps and what one does with them: [Working on Quarry](https://github.com/AtmospheresDream/Nextural/blob/main/editor/README.md) |
@@ -32,7 +32,7 @@ pub trait Part {
 }
 ```
 
-`tick` runs before anything is drawn, also when the pane is closed. `show` draws into its area. `over` runs after all panes are drawn, for a window of its own on top of them. `order` gets each command: `true` means it is done, and nobody else is asked. A command that no part takes says "not built yet" in the status bar.
+`tick` runs before drawing, even for closed panes. `show` draws the pane. Use `over` to draw a window on top once all the panes are in place. Each command goes to `order`. Return `true` to stop other parts handling it. If no part handles the command, the status bar says "not built yet".
 
 | Part | Area it gets | `slot` |
 | --- | --- | --- |
