@@ -75,7 +75,7 @@ File, Make ZIP builds all maps with the light of the game, runs the same check a
 
 File, Publish shows the page as others will see it, and checks the mod in the background. Back or Esc leads to the page before, and the work goes on meanwhile.
 
-1. Make the film: a test player looks for a way to the exit, then his best run is filmed. He knows doors, keys, switches and lifts, but no scripts: if only a script opens the way, use Play it myself. That film ends with the level too. Or Publish without a film.
+1. Make the film: a test player plays the level to the exit like a person and fights on the way. If he does not get there like that, his quickest run is filmed. He knows doors, keys, switches and lifts, but no scripts: if only a script opens the way, use Play it myself. That film ends with the level too. Or Publish without a film.
 2. Watch the film. Pull the ends of the bar to choose the part that goes out.
 3. Publish opens the page of nextural.dev in your browser. You sign in there, never in Quarry. The number on the page has to be the one in Quarry.
 4. Then the mod is sent, and Open the page shows it.
