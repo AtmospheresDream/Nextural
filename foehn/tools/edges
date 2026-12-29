@@ -39,7 +39,6 @@ said() {
 }
 
 make_variant "$PLACE"
-mkdir "$PLACE/online" && touch "$PLACE/online/told"
 cp "$WRAPPER" "$PLACE/wsteam.dll" || exit 2
 XDG_DATA_HOME=$OUT/data "$HERE/../tools/nx-install" install "$PLACE" --dll "$LOADER" || exit 2
 cp -a "$ACCEPT/mods/text_probe" "$PLACE/mods/" || exit 2
@@ -82,7 +81,7 @@ crowd_joins() {
 			[ $((${in:-0} + out)) -ge 7 ] && break
 			sleep 0.2
 		done
-		[ "${in:-0}" -ge "${GUESTS:-3}" ] && return 0
+		[ "${in:-0}" -ge "${GUESTS:-7}" ] && return 0
 		"$HERE/tools/stop" crowd "$CROWD_PID"
 		sleep 2
 	done
@@ -96,11 +95,12 @@ replace 240 230 0 "$WIDEST"; shot network-name
 at 357 110; shot join
 at 120 226; shot join-wrong-code
 replace 150 120 0 "ZT-127.0.0.1:$((PORT + 1))-$(printf 'A%.0s' $(seq 25))0"
-at 120 226; sleep 13; shot join-no-answer
+at 120 226; shot join-asks; at 90 146; sleep 13; shot join-no-answer
 at 357 126
 at 180 74; shot join-parts
 at 85 438
 at 125 126; shot host
+at 200 276; shot host-asks; at 90 146; shot host-port
 replace 150 190 15 255.255.255.255
 at 130 246; shot host-wrong-address
 replace 150 190 15 127.0.0.1

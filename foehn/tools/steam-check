@@ -1,0 +1,5 @@
+#!/bin/sh
+HERE=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
+FOEHN=$HERE/bin/foehn
+[ -x "$FOEHN" ] || FOEHN=$HERE/build/foehn
+exec "$FOEHN" --steam-check

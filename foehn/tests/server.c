@@ -85,7 +85,8 @@ static uint32_t answer_size(const char *ask)
 	static const struct {
 		const char *path;
 		uint32_t size;
-	} sizes[] = {{"/api/meet/v1/wait ", 896}, {"/api/meet/v1/knock ", 53}, {"/api/play/v1/link ", 42}, {"/api/play/v1/who ", 42}, {"/api/play/v1/sign ", 110}};
+	} sizes[] = {{"/api/play/v1/link ", 42}, {"/api/play/v1/who ", 42}, {"/api/play/v1/sign ", 110},
+	           {"/api/meet/v2/wait ", 1216}, {"/api/meet/v2/knock ", 65}, {"/api/meet/v2/relay ", 512}};
 	for (size_t i = 0; i < sizeof sizes / sizeof *sizes; i++)
 		if (!strncmp(ask + 5, sizes[i].path, strlen(sizes[i].path))) return sizes[i].size;
 	return 0;

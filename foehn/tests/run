@@ -147,6 +147,23 @@ fi
 export GET_PORT=$(cat build/box/get/port)
 build/fetch "$GET_PORT" "$PWD/build/curl" "${TLS:-0}"
 GET_PORT=1 ONLINE_HOST=127.0.0.1 SIGN_OPENER=$PWD/build/opener OPENER_TOLD=$PWD/build/box/get/opened.txt expect 0 build/signin "$PWD/build/box/get/opened.txt"
+case $PWD in /tmp/*) ;; *) ! grep -q landlock /sys/kernel/security/lsm || export HAS_FENCE=yes ;; esac
+rm -rf build/steam.d
+TRIES=
+export FOEHN_TRACE=steam
+for kind in steam steam-strict; do
+	for part in without hangs talks flood ends packets; do
+		mkdir -p build/steam.d/$kind-$part
+		ASAN_OPTIONS=detect_leaks=0:exitcode=77:handle_segv=0:handle_abort=0:handle_sigbus=0 \
+			timeout 100 build/$kind build/router build/steamclient.so build/steam.d/$kind-$part $part > build/steam.d/$kind-$part.txt 2>&1 &
+		TRIES="$TRIES $!:$kind-$part"
+	done
+done
+for try in $TRIES; do
+	wait "${try%%:*}" && ! grep -q 'Sanitizer\|runtime error' "build/steam.d/${try#*:}.txt" || { echo "FAIL: the helper of Steam, ${try#*:}"; cat "build/steam.d/${try#*:}.txt"; exit 1; }
+done
+unset FOEHN_TRACE
+echo "steam helper: pass"
 GET_CASE=get expect 42 build/foehn-get build/box/get/load.exe get.dll 2> build/box/get/get.txt || { cat build/box/get/get.txt; exit 1; }
 start_waiting() {
 	GET_CASE=wait "$1" build/box/get/load.exe get.dll 2> build/box/get/wait.txt &
@@ -178,14 +195,14 @@ cmp build/box/get/alone build/box/get/helped && [ "$(cat build/box/get/helped.fi
 export ONLINE_HOST=127.0.0.1
 start_waiting build/foehn-get build/box/get/online
 HELPERS=$(helpers pid)
-[ "$(helpers comm)" = "foehn-call foehn-call foehn-call foehn-fetch foehn-signin" ] || { echo "FAIL: not one helper for Get mods, three for online play and one for the sign-in"; exit 1; }
+[ "$(helpers comm)" = "foehn-call foehn-call foehn-call foehn-fetch foehn-signin foehn-steam" ] || { echo "FAIL: not one helper for Get mods, three for online play, one for the sign-in and one for Steam"; exit 1; }
 end_waiting
 unset ONLINE_HOST
 sleep 0.3
 for HELPER in $HELPERS; do
 	[ -z "$(ps -o pid= -p "$HELPER")" ] || { echo "FAIL: a helper of online play goes on after the game was killed"; exit 1; }
 done
-cmp build/box/get/alone build/box/get/online && [ "$(cat build/box/get/online.files)" -eq $(($(cat build/box/get/alone.files) + 5)) ] || { echo "FAIL: the game has other rights when the helpers of online play run"; exit 1; }
+cmp build/box/get/alone build/box/get/online && [ "$(cat build/box/get/online.files)" -eq $(($(cat build/box/get/alone.files) + 6)) ] || { echo "FAIL: the game has other rights when the helpers of online play run"; exit 1; }
 mkdir build/box/bad
 build/damage build/part.dll build/box/bad
 cp build/load.exe build/box/bad/

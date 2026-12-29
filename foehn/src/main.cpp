@@ -56,7 +56,7 @@ void die(const char *fmt, ...)
 	leave(1);
 }
 
-static const Export *const dll_tables[] = {module_dll_exports, kernel_dll_exports, msvcrt_exports, winsock_exports, fetch_exports, signin_exports};
+static const Export *const dll_tables[] = {module_dll_exports, kernel_dll_exports, msvcrt_exports, winsock_exports, fetch_exports, signin_exports, steam_exports};
 
 static const Export *search(const Export *t, const char *name)
 {
@@ -347,9 +347,11 @@ static void use_safe_library_folders(char **argv)
 int main(int argc, char **argv)
 {
 	if (argc < 2) die("usage: foehn PATH/TO/GAME.exe [arguments]");
+	if (argc == 2 && !strcmp(argv[1], "--steam-check")) return check_steam();
 	close_inherited_files();
 	start_helper();
 	start_signin_helper();
+	start_steam_helper();
 	clean_output();
 	mallopt(M_MMAP_MAX, 0);
 	mallopt(M_ARENA_MAX, 1);

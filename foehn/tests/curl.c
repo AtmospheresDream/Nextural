@@ -72,7 +72,7 @@ static void check(int argc, char **argv, int port, int call)
 		"--write-out", "%{stderr}%{http_code} %{time_connect}", "--url",
 	}, *const post[] = {
 		"curl", "--disable", "--silent", "--fail", "--globoff", "--http1.1", "--proto", "=http", "--tlsv1.2", "--noproxy", "*", "--user-agent", "Nextural",
-		"--connect-timeout", "10", "--max-time", "10", "--header", "Content-Type: application/octet-stream", "--data-binary", "@-", "--max-filesize", "53",
+		"--connect-timeout", "10", "--max-time", "10", "--header", "Content-Type: application/octet-stream", "--data-binary", "@-", "--max-filesize", "65",
 		"--write-out", "%{stderr}%{http_code} %{time_connect}", "--url",
 	};
 	const char *const *want = call ? post : list;
@@ -85,7 +85,7 @@ static void check(int argc, char **argv, int port, int call)
 	const struct f_owner_ex owner = {F_OWNER_PID, getppid()};
 	MUST(argc == words + 1);
 	for (int i = 0; i < words && i < argc; i++) MUST(!strcmp(argv[i], want[i]));
-	MUST(!strncmp(argv[argc - 1], "http://127.0.0.1:", 17) && strstr(argv[argc - 1], call ? "/api/meet/v1/knock" : "/api/v1/index"));
+	MUST(!strncmp(argv[argc - 1], "http://127.0.0.1:", 17) && strstr(argv[argc - 1], call ? "/api/meet/v2/knock" : "/api/v1/index"));
 	MUST(!environ[0]);
 	for (int fd = 0; fd < 1024; fd++) open_files += fcntl(fd, F_GETFD) != -1;
 	MUST(open_files == 3);
@@ -118,7 +118,7 @@ static void check(int argc, char **argv, int port, int call)
 	MUST(!reach(AF_INET, port, 0) && (landlock < 4 || (reach(AF_INET, port + 1, 0) == EACCES && reach(AF_INET, 80, 0) == EACCES && reach(AF_INET, 0, 1) == EACCES)));
 	unsigned char body[101];
 	const int came = read(0, body, sizeof body);
-	MUST(came == (call ? 68 : 0));
+	MUST(came == (call ? 80 : 0));
 	for (int i = 0; i < came; i++) MUST(body[i] == (unsigned char)(i * 37 + 200));
 	if (!bad) replace_itself();
 }

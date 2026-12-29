@@ -56,6 +56,10 @@ static bool has_sound_server()
 	return getenv("PULSE_SERVER") || !access("/run/pulse/native", F_OK);
 }
 
+static const unsigned shared_memory[] = {
+	SYS_ipc, SYS_semget, SYS_semctl, SYS_shmget, SYS_shmctl, SYS_shmat, SYS_msgget, SYS_msgsnd, SYS_msgrcv, SYS_msgctl, SYS_semtimedop_time64,
+};
+
 static void refuse_what_nobody_needs(Calls &c)
 {
 	enum { CLONE3 = 435, OPENAT2 = 437 };
@@ -70,9 +74,6 @@ static void refuse_what_nobody_needs(Calls &c)
 		SYS_inotify_add_watch, SYS_fanotify_mark, SYS_io_uring_setup, SYS_open_by_handle_at,
 		SYS_unshare, SYS_setns, SYS_chroot, SYS_pivot_root, SYS_mount, SYS_umount, SYS_umount2,
 		SYS_fsopen, SYS_fsconfig, SYS_fsmount, SYS_fspick, SYS_open_tree, SYS_move_mount, SYS_mount_setattr,
-	};
-	static const unsigned shared_memory[] = {
-		SYS_ipc, SYS_semget, SYS_semctl, SYS_shmget, SYS_shmctl, SYS_shmat, SYS_msgget, SYS_msgsnd, SYS_msgrcv, SYS_msgctl, SYS_semtimedop_time64,
 	};
 	static const unsigned clocks[] = {SYS_clock_gettime, SYS_clock_gettime64, SYS_clock_nanosleep, SYS_clock_nanosleep_time64, SYS_timer_create};
 	static const unsigned CLOCK_OF_PROGRAM = 1u << 31;
@@ -314,6 +315,67 @@ bool fence_helper(unsigned port, const char *curl)
 	allow(curl, READ | EXECUTE);
 	const uint64_t ports[][2] = {{CONNECT, port}, {CONNECT, NAMES}};
 	for (auto &rule : ports) add_rule(PORT_RULE, rule);
+	return keep_rules();
+}
+
+bool fence_steam_helper()
+{
+	prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+	prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+	Calls c(AUDIT_ARCH_I386, Calls::MISSING);
+	c.on(SYS_execve, c.NO);
+	c.on(SYS_fchmod, c.YES);
+	for (unsigned call : shared_memory) c.on(call, c.YES);
+	refuse_what_nobody_needs(c);
+	return !c.raise();
+}
+
+static void allow_inside(const char *folder, const char *const *but, uint64_t rights)
+{
+	DIR *d = opendir(folder);
+	while (struct dirent *e = d ? readdir(d) : nullptr) {
+		bool kept = *e->d_name == '.';
+		for (const char *const *name = but; *name; name++) kept |= !strcmp(e->d_name, *name);
+		if (kept) continue;
+		const int fd = openat(dirfd(d), e->d_name, O_PATH | O_CLOEXEC | O_NOFOLLOW);
+		if (fd < 0) continue;
+		allow_fd(fd, e->d_name, rights);
+		close(fd);
+	}
+	if (d) closedir(d);
+}
+
+bool fence_steam(const char *library)
+{
+	static const char *const secrets[] = {"config", "userdata", "steamapps", "debian-installation", nullptr};
+	static const char *const devices[] = {"null", "zero", "random", "urandom"};
+	static const unsigned signals[] = {SYS_kill, SYS_tgkill, SYS_rt_sigqueueinfo, SYS_rt_tgsigqueueinfo};
+	prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+	prctl(PR_SET_DUMPABLE, 1, 0, 0, 0);
+	Calls c(AUDIT_ARCH_I386, Calls::MISSING);
+	c.on_argument(SYS_clone, 0, BPF_JSET, CLONE_THREAD, c.YES);
+	c.on(SYS_clone, c.NO);
+	c.on_argument(SYS_kill, 1, BPF_JEQ, 0, c.YES);
+	for (unsigned call : signals) {
+		c.on_argument(call, 0, BPF_JEQ, getpid(), c.YES);
+		c.on(call, c.NO);
+	}
+	if (c.raise()) return false;
+	if (!start_rules(0, 0)) return true;
+	char folder[PATH_MAX];
+	find_closed();
+	allow_around_closed("", READ);
+	allow("/proc", READ);
+	allow("/tmp", CHANGE);
+	allow("/dev/shm", CHANGE);
+	for (const char *device : devices) allow_in("/dev", device, READ | WRITE_FILE);
+	if ((size_t)snprintf(folder, sizeof folder, "%s/.steam", home) >= sizeof folder) return false;
+	allow_inside(folder, secrets, READ);
+	allow_in(folder, "steam.pipe", READ | WRITE_FILE);
+	snprintf(folder, sizeof folder, "%s", library);
+	for (int up = 0; up < 2; up++)
+		if (char *end = strrchr(folder, '/')) *end = 0;
+	allow_inside(folder, secrets, READ);
 	return keep_rules();
 }
 

@@ -43,7 +43,7 @@ struct Call {
 	uint32_t kind, ticket, size;
 	uint8_t body[NX_CALL_BODY_MAX];
 };
-static_assert(sizeof(Request) == 48 && sizeof(Call) == 112 && HEAD == 12 && sizeof(Answer) == 16396, "packets of the helper");
+static_assert(sizeof(Request) == 48 && sizeof(Call) == 176 && HEAD == 12 && sizeof(Answer) == 16396, "packets of the helper");
 
 static const struct {
 	const char *path;
@@ -53,6 +53,7 @@ static const struct {
 #define ROW(name, path, body, answer, seconds) {path, body, answer, seconds},
 	NX_CALLS(ROW)
 #undef ROW
+	{nullptr, 0, 4 * NX_CALL_NAMES, 10},
 	{nullptr, 0, 4 * NX_CALL_NAMES, 10},
 };
 
@@ -156,12 +157,12 @@ static void set_limit(int what, rlim_t most)
 	_exit(127);
 }
 
-[[noreturn]] static void find_names()
+[[noreturn]] static void find_names(const char *name)
 {
 	struct addrinfo want = {}, *all = nullptr;
 	want.ai_family = AF_INET;
 	want.ai_socktype = SOCK_DGRAM;
-	if (getaddrinfo(NX_ONLINE_STUN, nullptr, &want, &all)) _exit(6);
+	if (getaddrinfo(name, nullptr, &want, &all)) _exit(6);
 	for (int n = 0; all && n < NX_CALL_NAMES; all = all->ai_next, n++)
 		if (write(1, &((struct sockaddr_in *)all->ai_addr)->sin_addr, 4) != 4) _exit(6);
 	_exit(write(2, "200 ", 4) != 4);
@@ -184,7 +185,7 @@ static void start_job(const Job &job)
 	if (!helper.curl) {
 		prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
 		if (getppid() != self || (size && dup2(in[0], 0) < 0) || dup2(out[1], 1) < 0 || dup2(err[1], 2) < 0) _exit(127);
-		if (!*job.url) find_names();
+		if (!*job.url) find_names(job.call->kind == NX_CALL_TURN_NAME ? NX_ONLINE_TURN : NX_ONLINE_STUN);
 		become_curl(job, loader);
 	}
 	shut(&in[0]);

@@ -23,7 +23,11 @@ FETCH_HDR := ../src/get/nx_fetch.h ../src/get/nx_get_keys.h ../src/online/nx_cal
 SIGNIN_HDR := ../src/online/nx_callback.h ../src/online/nx_signin.h ../src/online/nx_proof.h ../src/online/nx_online_keys.h
 $(BUILD)/fetch.o: $(FETCH_HDR) ../VERSION
 $(BUILD)/signin.o: $(SIGNIN_HDR)
+STEAM_HDR := ../src/net/nx_steam.h ../src/net/steam_types.h ../src/online/nx_online_keys.h
+$(BUILD)/steam.o: $(STEAM_HDR)
 ifdef GET_TEST
+$(BUILD)/steam.o: CXXFLAGS += $(if $(ONLINE_TEST),-DNX_ONLINE_TEST='"$(ONLINE_TEST)"')
+$(BUILD)/steam.o: $(ONLINE_TEST) again
 $(BUILD)/signin.o: CXXFLAGS += $(if $(ONLINE_TEST),-DNX_ONLINE_TEST='"$(ONLINE_TEST)"') -DNX_SIGN_OPENER='"$(abspath $(BUILD))/opener"'
 $(BUILD)/signin.o: $(ONLINE_TEST) again
 $(BUILD)/fetch.o: CXXFLAGS += -DNX_GET_TEST='"$(abspath $(GET_TEST))"'
@@ -72,7 +76,28 @@ $(BUILD)/links: tests/links.cpp src/fence.cpp src/foehn.h $(BUILD)/calls64.o Mak
 	$(CXX) $(CXXFLAGS) -c $< -o $@.o
 	gcc -m32 -no-pie -o $@ $@.o $(BUILD)/calls64.o -lpthread
 
-GET_OBJS := $(BUILD)/fetch-test.o $(BUILD)/signin-test.o $(BUILD)/get.o
+GET_OBJS := $(BUILD)/fetch-test.o $(BUILD)/signin-test.o $(BUILD)/steam-test.o $(BUILD)/get.o
+$(BUILD)/steam-test.o: src/steam.cpp tests/get.h $(STEAM_HDR) $(wildcard src/*.h) Makefile
+	$(CXX) $(CXXFLAGS) -DNX_ONLINE_TEST='"$(abspath tests/get.h)"' -c $< -o $@
+
+PRETEND := ../tests/steam
+$(BUILD)/router: $(PRETEND)/router.c $(PRETEND)/wire.h Makefile
+	@mkdir -p $(BUILD)
+	gcc -O1 -Wall -Wextra -o $@ $<
+
+$(BUILD)/steamclient.so: $(PRETEND)/steamclient.cpp $(PRETEND)/steam.c $(PRETEND)/pretend.h $(PRETEND)/wire.h ../src/net/steam_types.h Makefile
+	@mkdir -p $(BUILD)
+	gcc -m32 -O1 -Wall -Wextra -fPIC -fvisibility=hidden -c $(PRETEND)/steam.c -o $@.o
+	g++ -m32 -std=c++17 -O1 -Wall -Wextra -nostdinc++ -fPIC -fvisibility=hidden -fno-exceptions -fno-rtti -fno-threadsafe-statics -shared -nostdlib++ -o $@ $< $@.o -lpthread
+
+STEAM_TEST := tests/steam.cpp src/steam.cpp src/fence.cpp tests/get.h $(STEAM_HDR) $(wildcard src/*.h) $(BUILD)/calls64.o $(BUILD)/fetch-test.o $(BUILD)/get.o Makefile
+STEAM_TEST_FLAGS := $(filter-out -mincoming-stack-boundary=2,$(CXXFLAGS)) -D_GNU_SOURCE -DNX_ONLINE_TEST='"$(abspath tests/get.h)"'
+$(BUILD)/steam: $(STEAM_TEST)
+	$(CXX) $(STEAM_TEST_FLAGS) -no-pie -nostdlib++ -o $@ tests/steam.cpp src/fence.cpp $(BUILD)/calls64.o $(BUILD)/fetch-test.o $(BUILD)/get.o -ldl -lpthread
+
+$(BUILD)/steam-strict: $(STEAM_TEST)
+	$(CXX) $(STEAM_TEST_FLAGS) -no-pie -nostdlib++ -fsanitize=address,undefined -fno-sanitize-recover=all -o $@ tests/steam.cpp src/fence.cpp $(BUILD)/calls64.o $(BUILD)/fetch-test.o $(BUILD)/get.o -ldl -lpthread
+
 $(BUILD)/signin-test.o: src/signin.cpp tests/get.h $(SIGNIN_HDR) $(wildcard src/*.h) Makefile
 	$(CXX) $(CXXFLAGS) -DNX_ONLINE_TEST='"$(abspath tests/get.h)"' -c $< -o $@
 
@@ -95,7 +120,7 @@ $(BUILD)/opener: tests/opener.c Makefile
 	gcc -O1 -Wall -Wextra -o $@ $<
 
 $(BUILD)/foehn-get: $(GET_OBJS) $(OBJS)
-	gcc -m32 -no-pie -Wl,-Ttext-segment=0x24000000 -o $@ $(GET_OBJS) $(filter-out $(BUILD)/fetch.o $(BUILD)/signin.o,$(OBJS)) -ldl -lpthread -lm
+	gcc -m32 -no-pie -Wl,-Ttext-segment=0x24000000 -o $@ $(GET_OBJS) $(filter-out $(BUILD)/fetch.o $(BUILD)/signin.o $(BUILD)/steam.o,$(OBJS)) -ldl -lpthread -lm
 
 $(BUILD)/server: tests/server.c tests/server.h
 	@mkdir -p $(BUILD)
@@ -150,5 +175,5 @@ controls: $(BUILD)/foehn-test
 playthrough: $(BUILD)/foehn-test $(BUILD)/wave
 	tools/playthrough "$(GAME)"
 
-test: $(BUILD)/foehn $(TESTS) $(BUILD)/dll.exe $(BUILD)/sound.exe $(BUILD)/damage $(BUILD)/links $(BUILD)/beneath $(BUILD)/fetch $(BUILD)/signin $(BUILD)/opener $(BUILD)/foehn-get $(BUILD)/server $(BUILD)/curl $(BUILD)/get.dll
+test: $(BUILD)/foehn $(TESTS) $(BUILD)/dll.exe $(BUILD)/sound.exe $(BUILD)/damage $(BUILD)/links $(BUILD)/beneath $(BUILD)/fetch $(BUILD)/signin $(BUILD)/steam $(BUILD)/steam-strict $(BUILD)/router $(BUILD)/steamclient.so $(BUILD)/opener $(BUILD)/foehn-get $(BUILD)/server $(BUILD)/curl $(BUILD)/get.dll
 	tests/run "$(GAME)"

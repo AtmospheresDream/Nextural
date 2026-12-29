@@ -21,7 +21,8 @@ start_display() {
 }
 
 open_stage() {
-	OUT=$(mkdir -p "$1" && cd "$1" && pwd)
+	OUT=$(mkdir -p "$1/home" && cd "$1" && pwd)
+	export HOME=$OUT/home
 	rm -f "$OUT"/*.png
 	export FOEHN_TEST=$OUT/pipe FOEHN_FENCE=${FOEHN_FENCE:-off}
 	rm -f "$FOEHN_TEST"

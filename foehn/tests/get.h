@@ -12,3 +12,4 @@ extern int get_keys;
 #define NX_ONLINE_PORT get_port
 #define NX_ONLINE_SECURE get_secure
 #define NX_ONLINE_STUN online_stun
+#define NX_ONLINE_TURN online_stun

@@ -463,7 +463,9 @@ static const struct {
 	NX_CALLS(ROW)
 #undef ROW
 	{nullptr, 0, 16},
+	{nullptr, 0, 16},
 };
+static const uint32_t OPENING = calls[NX_CALL_OPEN].body;
 static const uint8_t *call_body()
 {
 	static uint8_t body[NX_CALL_BODY_MAX];
@@ -499,11 +501,12 @@ static void good_calls()
 		for (uint32_t i = 0; i < c.body; i++) n += snprintf(want + n, sizeof want - n, "%02x", call_body()[i]);
 		CHECK(strstr(seen, want));
 	}
-	CHECK(call_start(NX_LANE_SHORT, NX_CALL_STUN_NAME, nullptr, 0) == 1);
-	int end;
-	while (!(end = call_look(NX_LANE_SHORT, bytes, &got))) nap(2);
-	CHECK(end == 200 && got == 4 && !memcmp(bytes, "\x7f\0\0\1", 4));
-
+	for (uint32_t kind = NX_CALL_STUN_NAME; kind < NX_CALL_KINDS; kind++) {
+		int end;
+		CHECK(call_start(NX_LANE_SHORT, kind, nullptr, 0) == 1);
+		while (!(end = call_look(NX_LANE_SHORT, bytes, &got))) nap(2);
+		CHECK(end == 200 && got == 4 && !memcmp(bytes, "\x7f\0\0\1", 4));
+	}
 }
 
 static void bad_calls()
@@ -519,7 +522,7 @@ static void bad_calls()
 		set_list(a.m);
 		const int end = call(NX_LANE_SHORT, NX_CALL_KNOCK);
 		if (end != a.want) fprintf(stderr, "server mode %d: %d, not %d\n", a.m, end, a.want);
-		CHECK(end == a.want && got == (end == 200 ? 53u : 0));
+		CHECK(end == a.want && got == (end == 200 ? calls[NX_CALL_KNOCK].answer : 0));
 	}
 	set_list(ONE_MORE);
 	CHECK(call(NX_LANE_SHORT, NX_CALL_OPEN) == NX_CALL_BAD);
@@ -530,7 +533,7 @@ static void bad_calls()
 static void three_lanes()
 {
 	set_list(SILENT);
-	CHECK(call_start(NX_LANE_WAIT, NX_CALL_WAIT, call_body(), 52) == 1);
+	CHECK(call_start(NX_LANE_WAIT, NX_CALL_WAIT, call_body(), calls[NX_CALL_WAIT].body) == 1);
 	nap(300);
 	set_list(WHOLE);
 	CHECK(call(NX_LANE_SHORT, NX_CALL_KNOCK) == 200 && call(NX_LANE_ACCOUNT, NX_CALL_WHO) == 200);
@@ -538,18 +541,18 @@ static void three_lanes()
 	const uint32_t start = now_ms();
 	call_stop(NX_LANE_WAIT);
 	call_stop(NX_LANE_WAIT);
-	CHECK(now_ms() - start < 50 && call(NX_LANE_WAIT, NX_CALL_WAIT) == 200 && got == 896);
+	CHECK(now_ms() - start < 50 && call(NX_LANE_WAIT, NX_CALL_WAIT) == 200 && got == calls[NX_CALL_WAIT].answer);
 }
 
 static void wrong_starts()
 {
-	CHECK(!call_start(NX_LANES, NX_CALL_OPEN, call_body(), 100) && !call_start(0, 0, call_body(), 0) && !call_start(0, NX_CALL_KINDS, call_body(), 0));
-	CHECK(!call_start(0, NX_CALL_OPEN, call_body(), 99) && !call_start(0, NX_CALL_OPEN, call_body(), 101) && call_look(0, nullptr, &got) == NX_CALL_BAD);
+	CHECK(!call_start(NX_LANES, NX_CALL_OPEN, call_body(), OPENING) && !call_start(0, 0, call_body(), 0) && !call_start(0, NX_CALL_KINDS, call_body(), 0));
+	CHECK(!call_start(0, NX_CALL_OPEN, call_body(), OPENING - 1) && !call_start(0, NX_CALL_OPEN, call_body(), OPENING + 1) && call_look(0, nullptr, &got) == NX_CALL_BAD);
 	call_stop(0), call_stop(NX_LANES), call_stop(~0u);
 	CHECK(call(0, NX_CALL_KNOCK) == 200 && call_look(0, nullptr, &got) == NX_CALL_BAD);
 }
 
-static void no_calls() { CHECK(!call_start(0, NX_CALL_OPEN, call_body(), 100) && call_look(0, nullptr, &got) == NX_CALL_BAD); }
+static void no_calls() { CHECK(!call_start(0, NX_CALL_OPEN, call_body(), OPENING) && call_look(0, nullptr, &got) == NX_CALL_BAD); }
 static void calls_offline() { CHECK(call(0, NX_CALL_KNOCK) == NX_CALL_NO_WAY); }
 static void calls_without_curl() { CHECK(call(0, NX_CALL_KNOCK) == NX_CALL_NO_TOOL && call(0, NX_CALL_KNOCK) == NX_CALL_NO_TOOL); }
 
@@ -557,7 +560,7 @@ static void curl_fence_of_calls()
 {
 	uint8_t text[NX_CALL_ANSWER_MAX + 1] = {};
 	int end;
-	CHECK(call_start(NX_LANE_SHORT, NX_CALL_KNOCK, call_body(), 68) == 1);
+	CHECK(call_start(NX_LANE_SHORT, NX_CALL_KNOCK, call_body(), calls[NX_CALL_KNOCK].body) == 1);
 	while (!(end = call_look(NX_LANE_SHORT, text, &got))) nap(2);
 	if (end != 200 || got != 7) fprintf(stderr, "%d\n%s", end, text);
 	CHECK(end == 200 && got == 7 && !strcmp((char *)text, "fenced\n"));
@@ -575,7 +578,7 @@ static void bad_call_packet()
 	for (int i = 0; i < 400 && !status_has(helper, "Name:\tfoehn-call\n"); i++) nap(2);
 	CHECK(running(helper) && status_has(helper, "Name:\tfoehn-call\n"));
 	CHECK(send(line(), &bad_call, bad_size, MSG_NOSIGNAL) == (ssize_t)bad_size && gone(helper, 2000));
-	CHECK(!call_start(0, NX_CALL_OPEN, call_body(), 100) && !call_start(0, NX_CALL_OPEN, call_body(), 100));
+	CHECK(!call_start(0, NX_CALL_OPEN, call_body(), OPENING) && !call_start(0, NX_CALL_OPEN, call_body(), OPENING));
 }
 
 static void start_quietly()
@@ -688,12 +691,13 @@ int main(int argc, char **argv)
 	run("three lanes and a list", three_lanes);
 	get_keys = 0;
 	run("wrong starts", wrong_starts);
+	static const size_t PACKET = 12 + NX_CALL_BODY_MAX;
 	static const struct {
 		Call c;
 		size_t size;
 	} calls_refused[] = {
-		{{1, 1, 100, {}}, 0}, {{1, 1, 100, {}}, 12}, {{1, 1, 100, {}}, 111}, {{1, 1, 100, {}}, 113}, {{1, 1, 100, {}}, 1012}, {{1, 1, 99, {}}, 112}, {{1, 1, 101, {}}, 112},
-		{{1, 0, 100, {}}, 112}, {{1, 2, 100, {}}, 112}, {{0, 1, 0, {}}, 112}, {{0, 0, 0, {}}, 112}, {{NX_CALL_KINDS, 1, 0, {}}, 112}, {{~0u, 1, 0, {}}, 112}, {{0, 0, 1, {}}, 112},
+		{{1, 1, OPENING, {}}, 0}, {{1, 1, OPENING, {}}, 12}, {{1, 1, OPENING, {}}, PACKET - 1}, {{1, 1, OPENING, {}}, PACKET + 1}, {{1, 1, OPENING, {}}, 1012}, {{1, 1, OPENING - 1, {}}, PACKET}, {{1, 1, OPENING + 1, {}}, PACKET},
+		{{1, 0, OPENING, {}}, PACKET}, {{1, 2, OPENING, {}}, PACKET}, {{0, 1, 0, {}}, PACKET}, {{0, 0, 0, {}}, PACKET}, {{NX_CALL_KINDS, 1, 0, {}}, PACKET}, {{~0u, 1, 0, {}}, PACKET}, {{0, 0, 1, {}}, PACKET},
 	};
 	for (auto &b : calls_refused) bad_call = b.c, bad_size = b.size, run("bad packet of a call", bad_call_packet);
 	get_curl = fake, run("the fence of curl in a call", curl_fence_of_calls);
