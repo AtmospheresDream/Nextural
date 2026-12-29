@@ -1,6 +1,6 @@
 # Script a mod in Luau
 
-In [Quarry](editor.md), F4 opens the script window. It writes the first lines for you when you click a thing and what should happen, completes names, underlines mistakes, and makes the files. [Scripts in Quarry](../editor/scripts.md) shows how. What follows holds there too.
+Press F4 in [Quarry](editor.md) to open the script window. Pick a thing and choose what should happen. Quarry creates the files and writes the first lines for you. It also completes names and underlines mistakes. See [Scripts in Quarry](../editor/scripts.md) for the controls.
 
 Without Quarry, set `script = scripts/main.luau` in `mod.txt`. Put this code in `scripts/main.luau` to count monsters and show the first one’s health in the log.
 
@@ -228,7 +228,7 @@ Coordinates run from (0, 0) at top left to (1, 1) at bottom right. Use `0xRRGGBB
 
 ## Give names
 
-`player.give` knows these names and no others. The game decides whether the player can take the pickup. If the player is full, it stays on the floor. A pickup on the floor counts as a spawned entity, so give things when the player needs them and not in every tick.
+`player.give` accepts only the names below. The game decides whether the player can take the pickup. If the player can't carry any more, the pickup stays on the floor. A pickup on the floor counts as a spawned entity, so give things when the player needs them and not in every tick.
 
 | Group | Names |
 | --- | --- |

@@ -1,16 +1,18 @@
 # Make a Zortch mod
 
-A mod can bring new maps and campaigns, change numbers of the game, replace pictures and sounds, and run scripts. You need your own copy of the game. The [security review](../../SECURITY.md) is not finished, so use only your own mods or ones from people you trust.
+A mod can be as small as a new sound for the shotgun or as big as a campaign with its own maps and scripts. You can replace pictures and change game settings too. You need your own copy of the game. The [security review](../../SECURITY.md) is not finished, so use only your own mods or ones from people you trust.
 
 ## Make a map
 
-Maps and campaigns are made in [Quarry](editor.md), the map editor. It is a download of its own for Windows and Linux. You draw rooms, put doors and enemies into them, and play the map with one key. For that you do not even have to install Nextural.
+Download [Quarry](editor.md) separately for Windows or Linux to make maps and campaigns. Draw a room, put an enemy behind a door and press F9 to play. You can try your map without installing Nextural.
 
-[Make a map](make-a-map.md) leads you from the download to a small map that you can give to a friend. If you would rather write a map as a text file, take [Without the editor](without-the-editor.md).
+Follow [Make a map](make-a-map.md) to build a small map you can send to a friend. To write the map as a text file, see [Without the editor](without-the-editor.md).
 
 ## Install
 
-To play mods, and for a mod without a map, install the loader as the [README](../../README.md#install) says. That makes a `mods` folder in the game's folder, beside `Zortch.exe`. The download also holds these documents, the [examples](../../examples), the [editor types](../../sdk/README.md) and three programs for authors in `bin`: `nextural-check` finds mistakes in a mod, `nxmap` builds and checks [levels](levels.md) without the editor, and `nextural-mcp` serves [agents](agents.md). On Windows their names end in `.exe`. Run them in a terminal in the unpacked folder:
+To play mods or make one without a map, install the loader as described in the [README](../../README.md#install). The installer creates `mods` beside `Zortch.exe`.
+
+The download includes these guides, the [examples](../../examples) and the [editor types](../../sdk/README.md). You'll also find three tools in `bin`. Use `nextural-check` to find mistakes in a mod and `nxmap` to build and check [levels](levels.md) outside Quarry. For [agents](agents.md), use `nextural-mcp`. On Windows the names end in `.exe`. Open a terminal in the unpacked folder and try the checker.
 
 ```sh
 bin/nextural-check examples/hello_world
@@ -49,13 +51,13 @@ The `-nomods` launch option starts the game without mods and without uninstallin
    end)
    ```
 
-4. In **MODS**, enable **Hello World** and restart the game. Look for `Hello World loaded` in `mods/hello_world/log.txt`. Start a map: the greeting stands in the upper half of the screen for eight seconds. Change the greeting and restart to try your edit. Saves made before an edit are refused after it, see [Mods changed since this save](troubleshooting.md).
+4. In **MODS**, enable **Hello World** and restart the game. Look for `Hello World loaded` in `mods/hello_world/log.txt`. Start a map. The greeting appears in the top half of the screen for eight seconds. Change the greeting and restart to try your edit. After an edit the game won't load earlier saves. See [Mods changed since this save](troubleshooting.md).
 
 With any mod active, achievements and Steam stat changes are blocked until exit. Modded slots and progress use separate folders, so the game's own Load page does not list vanilla saves while a mod is on. To return to them, disable the mods and restart, or start with `-nomods`.
 
 ## Next steps
 
-- [Quarry, the map editor](editor.md): what is where, and how to make a whole campaign without writing files by hand. The pages after it: [a first level](../editor/first-level.md), [rooms, doors and lifts](../editor/building.md), [things and connections](../editor/things.md), [textures and light](../editor/textures.md), [a whole mod](../editor/campaign.md) and [scripts](../editor/scripts.md).
+- [Quarry, the map editor](editor.md): find your way round and build a campaign without editing files by hand. Individual guides cover [a first level](../editor/first-level.md), [rooms, doors and lifts](../editor/building.md), [things and connections](../editor/things.md), [textures and light](../editor/textures.md), [a whole mod](../editor/campaign.md) and [scripts](../editor/scripts.md).
 - [Count shots, time a map or race a ghost](runs.md).
 - [Recipes](recipes.md): small mods to copy and change, from a clock on the screen to a lever for two players.
 - Choose a [manifest and folder layout](manifest.md), [replace a picture or a sound](assets.md), [build an episode](campaigns.md) or look up what a [level](levels.md) can hold.

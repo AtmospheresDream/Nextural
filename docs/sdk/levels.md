@@ -1,8 +1,8 @@
 # Make a level
 
-[Quarry](editor.md), the map editor, writes this file for you while you draw. If you have never built a map, start with [Make a map](make-a-map.md). You need this page when you write or change a plan by hand, when a script or an agent of yours does, or when you want to know what a value in Quarry stands for. Quarry keeps every key that it has no field for, so you can add one by hand and go on drawing.
+[Quarry](editor.md) writes a plan as you draw. If this is your first level, start with [Make a map](make-a-map.md). Use this reference to edit a plan by hand, generate one with a script or an agent, or check what a field in Quarry means. Quarry keeps keys it has no fields for, so you can add one by hand and carry on drawing.
 
-This page explains everything a plan can hold. A plan is a JSON file with rooms, slopes, doors, lights and things. `nxmap` builds the level from it: the walls, collision, movers and baked light. The same command reads, checks and measures any level.
+A plan is a JSON file with rooms, slopes, doors, lights and things. `nxmap` builds the level from it: the walls, collision, movers and baked light. The same command reads, checks and measures any level.
 
 ```sh
 bin/nxmap build plan.json mods/my_mod/maps/map_first
@@ -16,11 +16,11 @@ bin/nxmap check mods/my_mod/maps/map_first "/path/to/Zortch"
 ## Units
 
 - Y is up. An `angle` of 0 looks along −Z, 90 along −X, 180 along +Z.
-- The player is 64 wide and needs 160 of height, or 96 crouched. He walks up steps of 96, jumps 145 high and reaches 180.
-- He crouches by himself where he already stands under a low ceiling, and has to press the key to get into such a place.
-- Only a drop of 2,500 units or more hurts, by 10 health. Falling into water never does.
+- Allow 64 units of width and 160 of headroom, or 96 when crouched. You can walk up steps of 96, jump 145 high and reach 180.
+- Press the crouch key to get under a low ceiling. If you're already under one, the game keeps you crouched automatically.
+- A drop of 2,500 units or more costs 10 health. Landing in water never hurts.
 
-How wide a gap a running jump covers, measured from edge to edge. It may go in any direction, also from corner to corner. `nxmap check` and the test player use the same numbers.
+Measure a running jump from edge to edge in any direction, including diagonally between corners. `nxmap check` and the test player use these distances.
 
 | The other side is | From a walk | From a sprint |
 | --- | --- | --- |
@@ -31,7 +31,8 @@ How wide a gap a running jump covers, measured from edge to edge. It may go in a
 | 128 higher | 530 | 750 |
 | More than 132 higher | none | none |
 
-A jump from a standstill covers about 390. So leave about 200 units of floor for the run-up to a jump at the walk, and 400 for a sprint.
+A jump from a standstill covers about 390. For a run-up, leave about 200 units of floor at walking speed or 400 for a sprint.
+
 - Things, stairs and exits are placed by the floor below them. The writer adds each thing's own height.
 
 ## The plan
@@ -71,7 +72,7 @@ A level is air cut out of solid. Rooms, corridors, tunnels and pits are air, and
 
 | Key | What it holds |
 | --- | --- |
-| `blocks` | A shape, and `turn` in degrees. A face without a texture of its own takes the one of the room around it: the floor's on top, the wall's at the sides. |
+| `blocks` | A shape, and `turn` in degrees. Unless you set a texture, the top uses the room's floor texture and the sides use its wall texture. |
 | `stairs` | `from` the foot, `to` the top edge, `width` 256, `step` 32. Any direction. |
 | `ramps` | `from` the foot, `to` the top edge, `width` 256. Without `thickness` it is solid down to its foot, with one it is a sloping slab. |
 | `walls` | `from`, `to`, `height` 256, `thickness` 32, at any angle, with `openings`: `at` (distance from `from` to the middle), `width` 192, `height` 208, `sill`, `arch`. |
@@ -80,7 +81,7 @@ A level is air cut out of solid. Rooms, corridors, tunnels and pits are air, and
 | `props` | `kind`, `at`, `angle`, `size` `[wide, high, deep]`, `texture`, `edge` (the texture of legs and rims). See [Props](#props). |
 | `trims` | A raised strip along the walls of a `room`: `at` (height above the floor, or below the ceiling when negative), `height` 24, `depth` 12. It stops at openings. |
 
-**One side by itself.** Rooms, pits, blocks, stairs, ramps, pillars, walls, hulls and props take `faces`: the name of a side, and what is different there.
+**One side by itself.** Use `faces` to change individual sides of rooms, pits, blocks, stairs, ramps, pillars, walls, hulls and props. Give the side’s name and the settings you want to override.
 
 ```json
 {"min": [0, 0, 0], "max": [256, 192, 32], "faces": {
@@ -110,7 +111,7 @@ A level is air cut out of solid. Rooms, corridors, tunnels and pits are air, and
 | Prop | `front`, `back`, `left`, `right`, `top`, `bottom`. A barrel has `side0` to `side9`, `top` and `bottom`, a pipe `side0` to `side7`, `left` and `right`, a console also a `screen`. |
 | Hull | The numbers of the points on that side, counted from 0, smallest first: `0-1-4-5` |
 
-A side keeps its name when the thing moves or changes its size. A name that the thing does not have is a mistake, and the message lists the ones it has. A piece of a mover takes no `faces`: a mover has one texture for all of it. A box in `surfaces` with a texture or a scale of its own wins over `faces`. All rules and the way the numbers are worked out are in [the sides of a level](../spec/level-sides.md).
+A side keeps its name when the thing moves or changes its size. If you use an unknown name, the error lists the valid ones. Movers use one texture throughout, so their pieces don't accept `faces`. A box in `surfaces` with a texture or a scale of its own wins over `faces`. All rules and the way the numbers are worked out are in [the sides of a level](../spec/level-sides.md).
 
 **Looks, things and movement.**
 
@@ -167,12 +168,12 @@ The picture is the same on each computer. Compared with 39 maps of the game, usi
 
 | Kind | How it opens |
 | --- | --- |
-| `closedoor`, `fastdoor` | By itself when somebody comes near, and shuts again. |
+| `closedoor`, `fastdoor` | Opens when someone approaches, then shuts again. |
 | `keepdoor` | The same, and it stays open. Give it no `tag`: with one it never opens. |
 | `usedoor`, `usedoorstay` | With the use key, or when somebody walks right up to it. The second one stays open. |
 | `swingdoor`, `wooddoor`, `rotdoor` | Swings away from whoever uses or pushes it. `leaves` and `hinge` say how it hangs. |
 | `keydoor_red`, `keydoor_green`, `keydoor_blue` | When the player comes near with that key. |
-| `energydoor` | A force field, green whatever its texture. Its `tag` switches it: off when it is on, and on when it is off. With `"set": {"exarg": 1}` it starts off. A switch whose `link` is its `name` switches it too. A field without a tag gets its power from the generator `xgen`: destroy that, and every such field in the level goes off. |
+| `energydoor` | A force field, green whatever its texture. Sending its `tag` toggles it. With `"set": {"exarg": 1}` it starts off. A switch whose `link` is its `name` switches it too. A field without a tag gets its power from the generator `xgen`: destroy that, and every such field in the level goes off. |
 | `destpathvator_trig` | When something sends its `tag`: it runs its path once and stays there. |
 | `glass` | Breaks when shot, and a `sends` goes off with it. |
 | `explowall` | Breaks in an explosion, not from bullets. Stand an `explobarrel` next to it. |
@@ -245,7 +246,7 @@ A node with `link` rides a named mover. `jumpnode_autolink` looks for one at the
 | `conveyor` | Carries whoever stands on it the way `angle` points. |
 | `airplank` | A floating plank that dips under the player. |
 | `boxmover` | An unseen box. With `{"exarg": 1}` it is a shaft of air that throws the player up as long as he is inside, as high as the box. With a `link` to another mover it pushes him along with that one. |
-| `teleport` | Moves whoever touches it to a `zone` with the `tag` it sends. He keeps looking the way he looked. |
+| `teleport` | Moves whoever touches it to a `zone` with the `tag` it sends. The player still faces the same way. |
 
 These stand still, unless they have a `link` to a mover:
 
@@ -267,7 +268,7 @@ A thing with `link` rides on the mover of that `name`. The exception is a switch
 
 **Waterfalls, floods and gas.** A waterfall is an `addmover` with the texture `waterfall` and the actor `waterfall` at its foot. For water that rises or a flood that follows the player, link `addmover` pieces to a `destpathvator_trig` that a `trig` box starts. A box that hurts, such as `nuke` or `lava`, cannot ride along, so let a script compare the player's place with that of the mover. [A run or a flood](../design/movers.md#a-run-or-a-flood) has the rules.
 
-A sliding panel that ends inside a wall needs a wall thicker than itself. In one of the same thickness both faces lie in one place and flicker. `doors` see to that themselves.
+Make the wall thicker than the sliding panel that disappears into it. If they're the same thickness, the faces overlap and flicker. `doors` handle this automatically.
 
 **Boxes.** The `kind` of a trigger can also be one of these, or another one that `nxmap read` lists:
 
@@ -286,7 +287,7 @@ A sliding panel that ends inside a wall needs a wall thicker than itself. In one
 | `nosoundzone` | Silences the level's ambient sound inside. |
 | `smokebox`, `mirrorzone` | Showed nothing in a plain room. |
 
-**Water.** The player wades where the water is less than about 105 deep and swims where it is deeper. From the surface he climbs out onto a bank up to about 120 higher, however deep the pool is. A bank higher than that needs a `ladderwall`, stairs or a ramp under water. A `topwater` box that ends 76 above the floor makes a ford. Things on the bottom can be fetched by diving. `nxmap check` counts deep water as a way.
+**Water.** You wade in water less than about 105 units deep and swim in deeper water. Whatever the depth, you can climb onto a bank up to about 120 units above the surface. For a higher bank, add a `ladderwall`, stairs or an underwater ramp. To make a ford, end a `topwater` box 76 units above the floor. You can dive for items on the bottom. `nxmap check` treats deep water as a valid route.
 
 **A pit that sends back.** For a course of jumps, put a `telezone` into the pit and a `zone` where the player starts again. Nothing is lost by a fall, and no script is needed. `check` knows that nobody walks through such a box, and the test player reports `sent` when he falls in.
 
@@ -332,7 +333,7 @@ These actors work all the time and need no tag:
 
 **Difficulty.** `skill` adds up the difficulties a thing appears on: 1 Visitor, 2 Pushover, 4 Warrior, 8 Dominator, 16 Subjugator, 32 Maxed, 128 Not That Maxed. Default 255, always.
 
-**Saving.** The game has no checkpoint to place. The player saves when he likes, the game keeps his progress at each change to the next level, and whoever falls out of a level returns to the last safe place.
+**Saving.** There are no checkpoints to place. Players can save whenever they like. The game keeps their progress between levels and returns anyone who falls out of a level to the last safe spot.
 
 ### Change the music with a tag
 
@@ -370,7 +371,7 @@ For a sign, hang a thin block before the wall and give its front `{"texture": "e
 
 A picture of your own is a PNG with 8 bits a colour, with or without transparency. Make its sides powers of two, such as 256 by 256. The game has no pictures for some places, for example no hospital signs. Then draw a few of your own: one sign that says where the player is does more for a room than another texture.
 
-A block with `nocol` that stands on the floor takes away the floor below it. Let it hang a little above, or use a `fakemover`.
+A block with `nocol` sitting on the floor removes the floor beneath it. Raise the block a little or use a `fakemover`.
 
 ## Props
 
@@ -420,7 +421,7 @@ A block with `nocol` that stands on the floor takes away the floor below it. Let
 | `key-missing`, `key-locked`, `exit-behind-lock` | A door without its key, a key behind its own door, and the lock that keeps the player from the exit. |
 | `key-unreached` | The check finds no way to the key, or to the generator, even with every door open. |
 | `lift-deaf`, `lift-call`, `lift-gone` | A lift that never hears its tag, one that nothing calls, and one that leaves without the player for good. |
-| `jump-far` | Something lies beyond a gap wider than the player jumps from a walk, 850. He reaches 1200 from a sprint. |
+| `jump-far` | The gap is wider than 850 units, the limit for a jump at walking speed. Sprinting extends that to 1200. |
 | `ammo-short` | The guns and ammunition before a fight add up to less than 0.7 of the enemies' health. Finished stock levels have 0.75 and more, all but e3m2 and e4m3, and a median of 1.5. The check puts fights and pickups in the order of their walking distance from the start, so guns that lie farther away than the first enemies do not count for those enemies. |
 
 The check plays the level through: it opens a door only once the player has the key or has set off the tag. Some warnings also appear on the game's own levels, for example `hole` where an opening lies out of the player's sight. No finished stock level has an error.
@@ -431,7 +432,7 @@ The check plays the level through: it opens a door only once the player has the 
 
 `enemies.waiting` counts the waiting enemies within `enemies.count`. The estimate for the first fight and the warning about ammunition allow for the walk to the caller. They cannot predict a player waking a sleeper early.
 
-`route_seconds` is the time for the shortest walk from the start to the exit when every door is open. A detour for a key or a switch is not in it, a force field counts as open, and so does everything that breaks. In a level with switches, compare the time of a walk-through instead. `build_map` also gives `seconds_from_start` for each room of the plan, so the rooms in that order show the way that the number stands for.
+`route_seconds` estimates the shortest walk from the start to the exit with every door open. It treats force fields and breakable barriers as open too, and skips detours for keys or switches. For a level with switches, time a walk-through instead. To see the route behind the estimate, sort the rooms in the plan by the `seconds_from_start` values from `build_map`.
 
 ## Speed
 

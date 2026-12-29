@@ -1,8 +1,8 @@
 # Find a game asset
 
-In [Quarry](editor.md) you see most of it as pictures. Take **Thing** and type a word into the field with the magnifying glass. [Textures](../editor/textures.md) have a search of their own. Sounds and music are lists of names in the panel on the right. Type `door`, and all names with that word stay.
+In [Quarry](editor.md), choose **Thing** and type a word in the field with the magnifying glass. Most results have pictures. [Textures](../editor/textures.md) have their own search. For sounds and music, use the lists on the right. Type `door` to keep only names containing that word.
 
-This page finds a sound by how it sounds and a model by how it looks, also where the name does not say it. It needs a terminal and the source code of Nextural. An [agent](agents.md) can do the same search with the tools in the download.
+If you don't know the name, try describing the sound or the shape of the model. You'll need a terminal and the Nextural source code. An [agent](agents.md) can run the same search with the tools in the download.
 
 From the repository root, try a door sound with a low tone.
 

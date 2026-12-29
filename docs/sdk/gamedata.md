@@ -2,9 +2,9 @@
 
 A gameplay data file can change weapons and pick-ups, how you move and take damage, monster health, the ordinary brute’s shot damage and the difficulty settings.
 
-For enemies, the player and the difficulties you do not have to write it. In [Quarry](editor.md), Ctrl+M shows the campaign page, and **Numbers** there lists the values with the ones of the game beside them. Choose **Enemies**, **Player** or a difficulty in the list. Type `45`, or `200%` for twice as much. Quarry writes the file `gamedata/numbers.gd` and the line in `mod.txt`.
+For enemies, the player and difficulty settings, press Ctrl+M in [Quarry](editor.md) and open **Numbers**. Choose **Enemies**, **Player** or a difficulty. Enter your value beside the game's default. Try `45` for an exact value or `200%` to double it. Quarry writes `gamedata/numbers.gd` and adds the line to `mod.txt`.
 
-Weapons and pick-ups are not in that list. Write them by hand, as the rest of this page shows. If Quarry has made the file already, you can add your lines to it.
+For weapons and pick-ups, edit the file by hand. If Quarry has already created it, add your lines there.
 
 ## Make a slower, stronger shotgun
 

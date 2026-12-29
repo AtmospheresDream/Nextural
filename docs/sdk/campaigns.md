@@ -4,12 +4,12 @@ An episode lists the maps the game plays in order. A campaign groups episodes an
 
 ## In Quarry
 
-In [Quarry](editor.md), Ctrl+M shows the whole campaign on one page. Above are all maps, with a line from each exit to the next start. Below is the list of maps. **Properties** at the right has the title, music, sky and story of the map you choose.
+Press Ctrl+M in [Quarry](editor.md) to see the whole campaign. At the top, a line joins each exit to the next start. Choose a map from the list below to see its title, music, sky and story in **Properties** on the right.
 
 ![The campaign page with three maps](pictures/campaign.png)
 
-1. The small pictures beside **Maps** change the list. Hold the mouse over one to see its name. **New map** asks for a name and a plan, puts the map after the chosen one and opens it. Ctrl+M leads back to this page.
-2. Two clicks on a map in the list open it. **Earlier** and **Later** change the order, **Remove this map** takes it out. A right click on a map in the **Map Explorer** has the same.
+1. Hover over the icons beside **Maps** to see their names. Click **New map** and choose a name and plan. Quarry inserts the map after the selected one and opens it. Press Ctrl+M to return.
+2. Double-click a map to open it. Use **Earlier** or **Later** to move it, or **Remove this map** to take it out. You can also right-click a map in **Map Explorer**.
 3. **Begin a new episode here** cuts the row before the chosen map. **Join with the one before** puts two episodes together.
 4. Type a title and a story, and pick music and sky. The story is shown when the map begins.
 5. Ctrl+S saves. In the list beside Play, **Play the campaign** starts it from the first map.
@@ -38,7 +38,7 @@ Use each map ID only once in the mod. The game finds the first match by name, so
 
 ## Add the maps
 
-Quarry makes the folder of a map and builds the files in it. By hand, put [each map's files](without-the-editor.md#the-files-of-a-map) in `maps/map_<id>/`. For Ember Station, follow the instructions in each folder and build all three maps before playing. [Without the editor](without-the-editor.md) starts from an empty folder. [Make a level](levels.md) describes what a plan can hold.
+Quarry creates each map folder and builds the files inside it. If you're doing this by hand, put [each map's files](without-the-editor.md#the-files-of-a-map) in `maps/map_<id>/`. For Ember Station, follow the instructions in each folder and build all three maps before playing. [Without the editor](without-the-editor.md) starts from an empty folder. [Make a level](levels.md) describes what a plan can hold.
 
 | What's missing | What happens |
 |---|---|

@@ -1,8 +1,14 @@
 # Troubleshooting a mod
 
-If you make the map in [Quarry](editor.md), look there first. F7 lists what is wrong with the map and [repairs some of it](../editor/things.md#problems). F8 has the log of the last run. The messages below come from the game.
+If you built the map in [Quarry](editor.md), start there. Press F7 to see the problems Quarry found. You can [fix some of them](../editor/things.md#problems) there. Press F8 for the log from the last run. The messages below come from the game.
 
-Open the **MODS** page and click the mod: its page shows the first problem. A mod that is not in the list stands under **Not loaded**. Look in `mods/loader.log` for discovery and build messages. It is capped at 1 MiB. If something blocks it, look for `loader-2.log` through `loader-4.log` in the same folder. At each start the loader tries to keep the previous `loader.log` as `mods/loader-<date>-<time>Z.log`, named after its last write in UTC. It keeps the nine newest archives. If two logs have the same time, the second gets `.01` after `.log`, the next `.02` and so on. In Foehn the game's own messages are kept the same way in `~/.local/state/foehn`: `last.log`, and `last-<date>-<time>Z.log` with the last 1 MiB of each earlier start. Script output goes to `mods/<id>/log.txt` with time and level, up to 1 KiB per line and 256 KiB per file. After the cap, a final notice explains why later lines are dropped.
+Open **MODS** and click the mod to see the first problem. If your mod is missing, check **Not loaded**.
+
+For discovery and build messages, open `mods/loader.log` (up to 1 MiB). If something blocks it, look for `loader-2.log` through `loader-4.log` in the same folder. On each start the loader tries to archive the previous `loader.log` as `mods/loader-<date>-<time>Z.log`. The timestamp is the last write time in UTC. It keeps the nine newest archives. If two logs have the same time, the second gets `.01` after `.log`, the next `.02` and so on.
+
+Foehn keeps the game's own messages in `~/.local/state/foehn`. Look in `last.log` for the latest run. Each `last-<date>-<time>Z.log` holds the last 1 MiB of an earlier run.
+
+For script output, open `mods/<id>/log.txt`. Each entry includes the time and level. The limits are 1 KiB per line and 256 KiB per file. A final notice explains why the log stops.
 
 | Message or symptom | What to check |
 | --- | --- |
@@ -11,16 +17,16 @@ Open the **MODS** page and click the mod: its page shows the first problem. A mo
 | `mod.txt:2: error: id: the folder must have the same name, <id>` | 2 is the number of the line. Give the folder the name after `id =`, or change the `id`. An error in `mod.txt` keeps the mod off. |
 | `unknown key ignored` | Check spelling and whether the key belongs before or after a section header. |
 | No **MODS** button | The loader is not installed, or the game build is unknown to it. Run the installer again and read `mods/loader.log`. |
-| “This Windows is too old …” | Windows Vista has no TLS 1.2 by itself, and a safe connection to nextural.dev needs it. Microsoft's update [KB4056564](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4056564) for Windows Server 2008 may add it, but nobody has tried that yet. The [README](../../README.md#windows-vista-and-windows-7) says what works without it and how to do the rest by hand. |
+| “This Windows is too old …” | Vista doesn't include TLS 1.2, which nextural.dev needs for a secure connection. Microsoft's update [KB4056564](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4056564) for Windows Server 2008 may add it, but nobody has tried that yet. The [README](../../README.md#windows-vista-and-windows-7) says what works without it and how to do the rest by hand. |
 | “Online play needs the program curl.” | On Linux without Wine, Foehn uses the program `curl` for everything that goes to nextural.dev. Install it. If it is there, an older Nextural runs in a newer Foehn, and the next line helps. |
-| “Nextural and Foehn do not fit together.” | They come from two different versions. Start the game with `tools/play`. If that does not help, run `tools/nx-install install` from the download of the newer version and start the game with `tools/play` of the same download. |
+| “Nextural and Foehn do not fit together.” | The versions don't match. Start the game with `tools/play`. If that does not help, run `tools/nx-install install` from the newer download and start the game with `tools/play` from that same download. |
 | `the text is not saved as UTF-8` | The editor saved the file in another encoding. In Notepad before Windows 10 choose **Save As** and set **Encoding** to UTF-8. |
 | “Mods are off: the mods folder cannot be written” | The loader needs to write into `mods/`. Allow writing there, or close another copy of the game that is still running. |
 | “Mods are off: the mods folder is a link to another place” | The loader follows no links, so that no mod can lead it out of the game folder. Replace the link with a real folder named `mods` and move your mods into it. |
 | “Not saved: the save folder is read-only” | The game would crash if it tried, so the loader stops the save. Allow writing in the game folder, where modded saves go into `modsaves/`, and save again. A save file that is a link is refused too. |
 | A mod is not in the list | See **Not loaded** on the MODS page, or lines in `mods/loader.log` that end in `skipped`. |
 | `mod.txt:13: error: map <map> has no folder maps/map_<map>` | An episode lists a map whose folder is missing. Put the map there, or take it out of the line `maps =`. |
-| `map <map> cannot be played, maps/map_<map>/map.mdx4 is missing` | The folder is there, but the map in it is not complete. Quarry writes all of them with **File, Make ZIP**. By hand see [the files of a map](without-the-editor.md#the-files-of-a-map). The same goes for `map.zone` and `map.surf`. |
+| `map <map> cannot be played, maps/map_<map>/map.mdx4 is missing` | The map folder is incomplete. Choose **File, Make ZIP** in Quarry to build all the files. If you're building by hand, see [the files of a map](without-the-editor.md#the-files-of-a-map). The same goes for `map.zone` and `map.surf`. |
 | `map <map> is silent, music/<name>.ogg is missing` or `the game has no music <name>` | With `@music/` in front of the name the file comes from the mod, without it from the game. See [Campaigns](campaigns.md). For a sky the message ends the same way. |
 | `map <map>: no picture <name>.png for its walls` | Put the file into the folder of the map or into `mapskin/`, or name a picture that the game has. |
 | `never used: the loader does not read this folder` | The file lies where nothing looks for it, for example in `sounds/`. [Folders of a mod](manifest.md) lists the right ones. One file is named for each folder. |

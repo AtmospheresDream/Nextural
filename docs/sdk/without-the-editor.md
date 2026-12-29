@@ -1,8 +1,8 @@
 # Without the editor
 
-You can write a map as a text file and build it in a terminal. This page starts with nothing and ends with the same small map as [Make a map](make-a-map.md): two rooms, a door, a shotgun and three enemies, and an exit that opens when all three are dead. You need no programming, only a text editor and a terminal.
+With a text editor and a terminal you can build the same level as in [Make a map](make-a-map.md). You'll put a door between two rooms, give the player a shotgun and lock the exit until all three enemies are dead. You don't need to know how to program.
 
-This is the longer way. [Quarry](editor.md) draws the same map with the mouse and writes the same file. The text file is good to know if you want to write maps with a program of your own, or if Quarry does not run on your computer. You can change over at any time: in Quarry choose **File, Open** and take the `mod.txt` of your mod.
+Writing the plan by hand takes longer than drawing it in [Quarry](editor.md). It's useful if Quarry won't run on your computer or you're writing your own map generator. To switch to Quarry at any point, choose **File, Open** and select your mod's `mod.txt`.
 
 [Install Nextural](../../README.md#install) first. Open a terminal in the unpacked download, the folder that holds `bin`, and tell it once where the game is:
 
@@ -44,7 +44,7 @@ title = The Yard
 
 ## 2. Draw the rooms
 
-A map is written as a plan: a text file that says where the rooms are and what stands in them. Save this as `plan.txt` in the folder `map_yard`. It is written in JSON: watch the brackets, and put a comma between two things but none after the last one.
+The plan describes the rooms and their contents. Save this as `plan.txt` in the `map_yard` folder. It's JSON, so match the brackets and put commas between entries. Leave the comma off the last one.
 
 ```json
 {
@@ -109,7 +109,7 @@ An exit with a `tag` is locked until something sends that number. Then put thing
   ]
 ```
 
-This is the chain: every brute sends 6 when it dies. The `toastcounter` listens to 6 and counts. When no enemy that sends 6 is left, it shows `Sector secure!` and sends 7, and 7 unlocks the exit. Any other whole numbers from 1 to 1,000,000 do as well, as long as they match.
+Each brute sends 6 when it dies. The `toastcounter` listens for 6. When the last enemy that sends 6 dies, the counter shows `Sector secure!` and sends 7 to unlock the exit. Any whole numbers from 1 to 1,000,000 will work if the senders and receivers agree.
 
 Close the game, build and check again with the three commands of step 3, start the game and choose **New** once more. The button does nothing until the third brute is dead.
 

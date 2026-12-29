@@ -2,9 +2,9 @@
 
 Each recipe is a small mod you can play and change. Copy its folder from [examples/recipes](../../examples/recipes) into the game's `mods` folder. Under **MODS**, select the mod and click **Enable**. Restart the game. You can try two together, such as Clock and Kill Counter.
 
-For a recipe that needs [Practice Yard](#practice-yard), copy and enable `practice` too. After restarting, choose **MODS → Campaigns → Practice Yard → New**. In your own map, [Quarry](editor.md) shows the coordinates of a chosen thing at **Place**, as across, deep and up. A script wants them as across, up and deep. In the running game, [Show where you stand](#show-where-you-stand) shows yours.
+For a recipe that needs [Practice Yard](#practice-yard), copy and enable `practice` too. After restarting, choose **MODS → Campaigns → Practice Yard → New**. In your own map, [Quarry](editor.md) shows the coordinates of a chosen thing at **Place**, as across, deep and up. In a script, swap the last two values to get across, up and deep. In the running game, [Show where you stand](#show-where-you-stand) shows yours.
 
-Most scripts use the same five lines in `mod.txt`. Here they are for Clock. For another script, put its folder name after `id =` and its menu name after `title =`. Recipes that need the yard have one more line, `requires = practice`. Where the file holds anything else, the recipe shows it in full.
+Most scripts use the same five lines in `mod.txt`. Here they are for Clock. For another script, put its folder name after `id =` and its menu name after `title =`. Recipes that need the yard have one more line, `requires = practice`. If the file needs anything else, the recipe shows it in full.
 
 `mods/clock/mod.txt`
 
@@ -18,7 +18,7 @@ script = scripts/main.luau
 
 The download includes the built maps. To change one, open the `mod.txt` of its mod in [Quarry](editor.md) and press F9, which builds the map and plays it.
 
-Without Quarry, and in a checkout, build the map beside its plan. From the download folder, replace `/path/to/Zortch` with the game folder and run this for Practice Yard.
+If you're working without Quarry or using a checkout, build the map beside its plan. From the download folder, replace `/path/to/Zortch` with the game folder and run this for Practice Yard.
 
 ```sh
 bin/nxmap build "/path/to/Zortch/mods/practice/maps/map_yard/plan.txt" "/path/to/Zortch/mods/practice/maps/map_yard"
@@ -61,9 +61,9 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** a clock at the top centre of the screen. It goes from `0:59` to `1:00`.
+Watch the clock at the top centre of the screen roll over from `0:59` to `1:00`.
 
-**Change** `local size = 0.04` to `local size = 0.08` to double the height of the digits.
+To double the height of the digits, change `local size = 0.04` to `local size = 0.08`.
 
 ### Show where you stand
 
@@ -91,11 +91,11 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** four numbers on the left. Stand still at the start of [Practice Yard](#practice-yard) and look straight ahead for `x 0`, `y 0`, `z 640` and `0 degrees`.
+Check the four numbers on the left. Stand still at the start of [Practice Yard](#practice-yard) and look straight ahead for `x 0`, `y 0`, `z 640` and `0 degrees`.
 
 The game measures from the middle of your body, so the script takes 80 off `pos.y` to show the floor height when you stand.
 
-**Change** `local middle = 80` to `local middle = 0` to read the height to use with `set_pos`.
+Replace `local middle = 80` with `local middle = 0` to read the height to use with `set_pos`.
 
 ### List things
 
@@ -124,11 +124,11 @@ on("map_start", function(map)
 end)
 ```
 
-**You see** nothing new on screen. Open `mods/list_things/log.txt` after starting a map to find the names in alphabetical order, each with its count.
+This one writes to the log and leaves the screen alone. Open `mods/list_things/log.txt` after starting a map to find the names in alphabetical order, each with its count.
 
 The search stops at 256 things, including doors and pickups.
 
-**Change** `world.find("*")` to `world.find("ammo_shell")` to count just the boxes of shells.
+To count only boxes of shells, replace `world.find("*")` with `world.find("ammo_shell")`.
 
 ### Name what you look at
 
@@ -155,11 +155,11 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** the name on the right, with health beside it if the thing has any. In [Practice Yard](#practice-yard), aim down at a box of shells for `ammo_shell`, then at a bare wall to clear the line.
+The name appears on the right, with health beside it where applicable. In [Practice Yard](#practice-yard), aim down at a box of shells for `ammo_shell`, then at a bare wall to clear the line.
 
 An invisible trigger can get in the way.
 
-**Change** `local range = 8192` to `local range = 300` to name only things close to you.
+To name only things close to you, change `local range = 8192` to `local range = 300`.
 
 ### Low health
 
@@ -184,9 +184,9 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** a red border on all four sides of the screen. It goes away when your health reaches 50 again.
+A red border frames the screen until your health gets back to 50.
 
-**Change** `local warning = 50` to `local warning = 100` for an earlier warning.
+Replace `local warning = 50` with `local warning = 100` for an earlier warning.
 
 ### Regeneration
 
@@ -215,9 +215,9 @@ on("tick", function()
 end)
 ```
 
-**You see** your health climb at the bottom left after a fight. If you have 97 left, the next increase takes you to 100.
+After a fight, watch your health climb at the bottom left. If you have 97 left, the next increase takes you to 100.
 
-**Change** `local limit = 100` to `local limit = 200` to recover all your starting health.
+Change `local limit = 100` to `local limit = 200` to recover all your starting health.
 
 ### Map title
 
@@ -248,9 +248,9 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** the name fade in near the bottom of the screen and fade out again. In Practice Yard it reads `yard`, without the `practice__` at the front.
+The name fades in and out near the bottom of the screen. In Practice Yard it reads `yard`, without the `practice__` at the front.
 
-**Change** `local seconds = 5` to `local seconds = 8` to keep the name in view for three seconds longer.
+To keep the name in view for three seconds longer, change `local seconds = 5` to `local seconds = 8`.
 
 ### Monster radar
 
@@ -295,11 +295,11 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** a white dot for yourself in the middle of a square on the right. Face a monster and its red dot sits above yours, even through a wall.
+You're the white dot in the centre of the square on the right. Face a monster and its red dot sits above yours, even through a wall.
 
 The search runs once a second and can miss monsters on maps with more than 256 things.
 
-**Change** `local aspect = 16 / 9` to `local aspect = 4 / 3` to keep the radar square in a 4:3 window.
+Replace `local aspect = 16 / 9` with `local aspect = 4 / 3` to keep the radar square in a 4:3 window.
 
 ### Story page
 
@@ -355,9 +355,9 @@ His eye is still here.
 
 [![A gold eye on a shield](../../examples/recipes/story_page/ui/badge.png)](../../examples/recipes/story_page/ui/badge.png)
 
-**You see** a gold eye above two lines of text. The note stays gone when you walk back or load a save.
+Look for a gold eye above two lines of text. The note stays gone when you walk back or load a save.
 
-**Change** the second line of `story.txt` to `He took the keys.` to give the note a different ending.
+Change the second line of `story.txt` to `He took the keys.` to give the note a different ending.
 
 ### Choice page
 
@@ -403,11 +403,11 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** two choices near the bottom of the screen. Look left for a submachine gun or right for a launcher and hold the view for two seconds while the gold bar fills.
+Two choices appear near the bottom of the screen. Look left for a submachine gun or right for a launcher and hold the view for two seconds while the gold bar fills.
 
 Walk away to close the page without taking a weapon.
 
-**Change** `local seconds = 2` to `local seconds = 1` to fill the bar in half the time.
+To fill the bar in half the time, change `local seconds = 2` to `local seconds = 1`.
 
 ## Monsters
 
@@ -431,11 +431,11 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** `Kills: 0` near the top left. The count goes up even when somebody else kills a monster.
+Look for `Kills: 0` near the top left. The count goes up even when somebody else kills a monster.
 
 A monster that gets up and dies again counts twice. The game's first level starts at 1, because something falls on a brute right away.
 
-**Change** `"^beast_"` to `"^beast_brute$"` to count only ordinary brutes. In the yard the two on the sides count and the one in the middle does not.
+Change `"^beast_"` to `"^beast_brute$"` to count only ordinary brutes. In the yard the two on the sides count and the one in the middle does not.
 
 ### Health for a kill
 
@@ -458,11 +458,11 @@ on("death", function(thing, killer)
 end)
 ```
 
-**You see** your health go up at the bottom left when you finish off a monster. A kill at 195 takes you to 200.
+Finish off a monster and check your health at the bottom left. A kill at 195 takes you to 200.
 
 Only the host can set health in co-op.
 
-**Change** `local reward = 10` to `local reward = 25` to get more health from each kill.
+Replace `local reward = 10` with `local reward = 25` to get more health from each kill.
 
 ### Brutes burst
 
@@ -490,11 +490,11 @@ on("death", function(brute, killer)
 end)
 ```
 
-**You see** your health drop if you stand beside an ordinary brute as he dies. Bring two wounded brutes together and the death of one can set off the other.
+Stand too close to a dying brute and you lose health. Bring two wounded brutes together and the death of one can set off the other.
 
 The burst reaches through walls. On a crowded map the search stops at 256 things and the game takes at most 64 hits from this script per step.
 
-**Change** `local radius = 300` to `local radius = 700` to reach the minibrute from either brute's starting spot in [Practice Yard](#practice-yard).
+Change `local radius = 300` to `local radius = 700` to reach the minibrute from either brute's starting spot in [Practice Yard](#practice-yard).
 
 ### Last monsters
 
@@ -540,11 +540,11 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** the distance in map units on the left, with `ahead`, `right`, `behind` or `left` beside it. Turn on the spot to see the word change.
+Check the distance in map units on the left, with `ahead`, `right`, `behind` or `left` beside it. Turn on the spot to see the word change.
 
 If the search reaches its limit of 256 things, the script hides the line because it cannot tell how many monsters are left.
 
-**Change** `local limit = 3` to `local limit = 1` to get directions only to the last monster.
+To get directions only to the last monster, change `local limit = 3` to `local limit = 1`.
 
 ### Boss bar
 
@@ -582,11 +582,11 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** `The Warden` above a red bar when you come within 1,800 units. It shrinks with each hit and stays in sight until he dies, even if you back away.
+Get within 1,800 units and `The Warden` appears above a red bar. It shrinks with each hit and stays in sight until he dies, even if you back away.
 
 The script follows the first `beast_minibrute` on the map, so a difficulty that replaces him can leave you without a bar.
 
-**Change** `local name = "The Warden"` to `local name = "Big Jim"` to rename him.
+Replace `local name = "The Warden"` with `local name = "Big Jim"` to rename him.
 
 ### Waves
 
@@ -632,11 +632,11 @@ on("tick", function()
 end)
 ```
 
-**You see** `Wave 1` and one new brute beyond the pillars. Each wave starts when the last brute falls, and clearing the third earns you `Well done!` and a suit of armour.
+At `Wave 1` a new brute appears beyond the pillars. Each wave starts when the last brute falls, and clearing the third earns you `Well done!` and a suit of armour.
 
 The three monsters already in the yard have no part in the count.
 
-**Change** `local gift = "armor_high"` to `local gift = "gun_launcher"` to win a launcher instead.
+Change `local gift = "armor_high"` to `local gift = "gun_launcher"` to win a launcher instead.
 
 ### Ambush
 
@@ -672,11 +672,11 @@ on("tick", function()
 end)
 ```
 
-**You see** two extra brutes just beyond the first door, one on either side. If you cannot take the gun, the trap waits.
+Two extra brutes appear just beyond the first door, one on either side. If you cannot take the gun, the trap waits.
 
 The game cannot put a monster into the map during `pickup`, so the script waits for the next step and checks that the gun has gone.
 
-**Change** `local distance = 352` to `local distance = 192` to bring both brutes closer to the doorway.
+To bring both brutes closer to the doorway, change `local distance = 352` to `local distance = 192`.
 
 ## Hits and keys
 
@@ -710,11 +710,11 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** `fire  forward` near the bottom left while you shoot and walk forwards. Let go of Fire and only `forward` stays.
+Walk forwards while shooting and look for `fire  forward` near the bottom left. Let go of Fire and only `forward` stays.
 
 If you use a toggle for Run or Crouch, its name stays until you press again.
 
-**Change** `local size = 0.025` to `local size = 0.05` to double the height of the letters.
+Replace `local size = 0.025` with `local size = 0.05` to double the height of the letters.
 
 ### Shot counter
 
@@ -739,9 +739,9 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** one more shot and 26 more projectiles when you fire both barrels of a stock shotgun into a wall.
+Fire both barrels of a stock shotgun into a wall. The counters should go up by one shot and 26 projectiles.
 
-**Change** the handler to return early for `info.weapon ~= "gun_shotgun"` to count only shotgun blasts.
+To count only shotgun blasts, return early from the handler when `info.weapon ~= "gun_shotgun"`.
 
 ### Damage numbers
 
@@ -787,11 +787,11 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** a number rise from the monster for a second. Fire a shotgun across two monsters and each gets its own total for the pellets that hit it in the same step.
+A number floats up from the monster for a second. Fire a shotgun across two monsters and each gets its own total for the pellets that hit it in the same step.
 
 The number starts at the monster's centre and shows the hit before armour and difficulty.
 
-**Change** `local rise = 0.15` to `local rise = 0.3` to move the numbers up twice as fast.
+Change `local rise = 0.15` to `local rise = 0.3` to move the numbers up twice as fast.
 
 ### Only head shots count
 
@@ -823,11 +823,11 @@ on("damage", function(thing, info)
 end)
 ```
 
-**You see** a brute keep his health after a body shot, even if the shot pushes him back. Use [Name what you look at](#name-what-you-look-at) to watch his health drop with a head shot or a kick.
+Shoot a brute in the body. The impact can push him back, but his health stays the same. Use [Name what you look at](#name-what-you-look-at) to watch his health drop with a head shot or a kick.
 
 The game gives the extra hit for the head just before the ordinary shot. In co-op the host gets a guest's shots as `other`, so they still hurt the body.
 
-**Change** `return false` to `return info.amount / 2` to let half the damage through on body shots.
+To let half the damage through on body shots, change `return false` to `return info.amount / 2`.
 
 ### One second chance
 
@@ -864,11 +864,11 @@ on("damage", function(thing, info)
 end)
 ```
 
-**You see** `Second chance!` and 50 health. Even if several pellets hit you in that step, you keep the 50.
+Look for `Second chance!` and check that you have 50 health. Even if several pellets hit you in that step, you keep the 50.
 
 The script rounds up the hit at the hardest difficulty, so it can spend your chance even if armour would have saved you. It cannot save you from [health loss without a hit](../spec/luau-api.md#events) or set health on a guest.
 
-**Change** `local recovery = 50` to `local recovery = 100` to come back with half your starting health.
+Replace `local recovery = 50` with `local recovery = 100` to come back with half your starting health.
 
 ### Dash
 
@@ -906,9 +906,9 @@ on("input", function(action, down)
 end)
 ```
 
-**You see** the ground rush past even if you look down. Wait a second before the next pair of taps.
+Look down and the ground still rushes past. Wait a second before the next pair of taps.
 
-**Change** `local interval = 0.3` to `local interval = 0.5` to give yourself half a second between taps.
+Give yourself half a second between taps by changing `local interval = 0.3` to `local interval = 0.5`.
 
 ## Places and doors
 
@@ -935,9 +935,9 @@ on("tick", function()
 end)
 ```
 
-**You see** “Three brutes in the yard. The shed holds a first-aid kit.” as you walk towards the shotgun. It only appears on the first approach.
+Walk towards the shotgun. The message “Three brutes in the yard. The shed holds a first-aid kit.” appears only on your first approach.
 
-**Change** `< 480` to `< 200` to show the warning closer to the door.
+To show the warning closer to the door, change `< 480` to `< 200`.
 
 ### Jump pad
 
@@ -957,9 +957,9 @@ on("zone_enter", function(zone, visitor)
 end)
 ```
 
-**You see** the yard drop away as you step onto the metal square. Walk off and back on to jump again.
+Step onto the metal square and watch the yard drop away. Walk off and back on to jump again.
 
-**Change** `local speed = 1440` to `local speed = 960` for a lower jump.
+Replace `local speed = 1440` with `local speed = 960` for a lower jump.
 
 ### Empty room door
 
@@ -1018,9 +1018,9 @@ title = The Vault
 
 Choose **MODS → Campaigns → Empty Room Door → New**.
 
-**You see** two brutes guarding a shut door. When the second falls, the door rises and you can take the armour and launcher on the way to the exit button.
+Two brutes guard a shut door. When the second falls, the door rises and you can take the armour and launcher on the way to the exit button.
 
-**Change** `"seconds": 1` to `"seconds": 4` on the door line and rebuild the map to make the door rise more slowly.
+Change `"seconds": 1` to `"seconds": 4` on the door line and rebuild the map to make the door rise more slowly.
 
 ### Three switches
 
@@ -1077,9 +1077,9 @@ title = Switch Bank
 
 Choose **MODS → Campaigns → Three Switches → New**.
 
-**You see** three levers to the left of the door. The door rises when you pull the last one.
+Find the three levers to the left of the door. The door rises when you pull the last one.
 
-**Change** the end of the `trigcounter` line from `"sends": 7}` to `"sends": 7, "set": {"value": 2}}` and rebuild the map to open the door after two pulls.
+Change the end of the `trigcounter` line from `"sends": 7}` to `"sends": 7, "set": {"value": 2}}` and rebuild the map to open the door after two pulls.
 
 ### Collect to open
 
@@ -1164,11 +1164,11 @@ end)
 
 Choose **MODS → Campaigns → Collect to Open → New**.
 
-**You see** a shotgun ahead and a door on the right. Take all three boxes to reach the armour behind the door, or go straight to the exit button.
+The shotgun is straight ahead and the door is on your right. Take all three boxes to reach the armour behind the door, or go straight to the exit button.
 
 If you save with one box left, that one box still opens the door when you load the save.
 
-**Change** `"armor_high"` to `"gun_launcher"` and rebuild the map to put a launcher in the side room.
+To put a launcher in the side room, change `"armor_high"` to `"gun_launcher"` and rebuild the map.
 
 ### Key door
 
@@ -1222,9 +1222,9 @@ title = Red Lock
 
 Choose **MODS → Campaigns → Key Door → New**.
 
-**You see** a red door ahead and the key on the left. Walk up to the door with the key and it opens.
+The key to the red door ahead is on your left. Walk up to the door with the key and it opens.
 
-**Change** `[-448, 0, -192]` on the `item_redkey` line to `[288, 0, -192]` and rebuild the map to put the key on the right.
+Change `[-448, 0, -192]` on the `item_redkey` line to `[288, 0, -192]` and rebuild the map to put the key on the right.
 
 ### Lift
 
@@ -1273,9 +1273,9 @@ title = The Loft
 
 Choose **MODS → Campaigns → Lift → New**.
 
-**You see** a metal plate at the foot of the high ledge. Step onto it and walk straight ahead when it reaches the upper floor.
+Look for a metal plate at the foot of the high ledge. Step onto it and walk straight ahead when it reaches the upper floor.
 
-**Change** `"seconds": 2` to `"seconds": 4` and rebuild the map to slow the lift down.
+Change `"seconds": 2` to `"seconds": 4` and rebuild the map to slow the lift down.
 
 ### Teleport pads
 
@@ -1338,11 +1338,11 @@ title = The Island
 
 Choose **MODS → Campaigns → Teleport Pads → New**.
 
-**You see** a pad at the edge of the pier. Step on it, pull the lever on the island and take the pad beside it back to the exit button on the pier.
+Step on the pad at the edge of the pier, pull the lever on the island and take the pad beside it back to the exit button on the pier.
 
 You face the same way at both ends of the trip.
 
-**Change** `"switch_1"` to `"switch_6"` and rebuild the map to put a valve wheel on the island in place of the lever.
+To put a valve wheel on the island in place of the lever, change `"switch_1"` to `"switch_6"` and rebuild the map.
 
 ### Secret room
 
@@ -1402,9 +1402,9 @@ title = The Alcove
 
 Choose **MODS → Campaigns → Secret Room → New**.
 
-**You see** a patch of studded metal to the left of the exit. Walk through it to find the armour and earn a secret.
+Look left of the exit for a patch of studded metal. Walk through it to find the armour and earn a secret.
 
-**Change** `"armor_high"` to `"food_sixpack"` and rebuild the map to hide a six-pack there.
+Replace `"armor_high"` with `"food_sixpack"` and rebuild the map to hide a six-pack there.
 
 ### Back from the pit
 
@@ -1458,9 +1458,9 @@ title = The Gap
 
 Choose **MODS → Campaigns → Back from the Pit → New**.
 
-**You see** a pit lit from below between you and the exit. Walk off the edge to land back at the start with your health intact, then jump across from a walk.
+A pit lit from below blocks your path to the exit. Walk off the edge to land back at the start with your health intact, then jump across from a walk.
 
-**Change** the two corners on the `zone` line to `"min": [-64, 0, 256], "max": [64, 160, 384]` and rebuild the map to land closer to the edge.
+Change the two corners on the `zone` line to `"min": [-64, 0, 256], "max": [64, 160, 384]` and rebuild the map to land closer to the edge.
 
 ### Breakable wall
 
@@ -1522,11 +1522,11 @@ title = The Breach
 
 Choose **MODS → Campaigns → Breakable Wall → New**.
 
-**You see** a shotgun and a barrel against cracked brickwork. Shoot the barrel from the shotgun’s spot to clear the way to the exit.
+Find the shotgun and barrel against the cracked brickwork. Shoot the barrel from the shotgun’s spot to clear the way to the exit.
 
 Bullets alone leave the wall standing.
 
-**Change** `"gun_shotgun"` to `"gun_pistol"` and rebuild the map to try it with a pistol.
+To try it with a pistol, change `"gun_shotgun"` to `"gun_pistol"` and rebuild the map.
 
 ## Time and memory
 
@@ -1558,11 +1558,11 @@ on("tick", function()
 end)
 ```
 
-**You see** a shotgun in your weapons as you start. Fire a shot, save and load again to see the same shell count you saved.
+You start with a shotgun. Fire a shot, save and load again to see the same shell count you saved.
 
 If you cannot take the gift, the game leaves it at your feet.
 
-**Change** `local gift = "gun_shotgun"` to `local gift = "gun_subgun"` to start with a submachine gun.
+Replace `local gift = "gun_shotgun"` with `local gift = "gun_subgun"` to start with a submachine gun.
 
 ### Checkpoint
 
@@ -1603,11 +1603,11 @@ on("tick", function()
 end)
 ```
 
-**You see** `Checkpoint` when you step on the plate. Die and you start back on it, with the monsters alive again.
+Step on the plate to see `Checkpoint`. Die and you start back on it, with the monsters alive again.
 
 Leaving the map or loading a save clears the checkpoint.
 
-**Change** `local message = "Checkpoint"` to `local message = "Start here next time"` to leave a longer note.
+Change `local message = "Checkpoint"` to `local message = "Start here next time"` to leave a longer note.
 
 ### Race
 
@@ -1646,11 +1646,11 @@ on("map_end", function(map, reason)
 end)
 ```
 
-**You see** the seconds ticking beside `Best: none` on your first run. Reach the exit and start the same map again to see your time beside the clock.
+On your first run the seconds tick away beside `Best: none`. Reach the exit and start the same map again to see your time beside the clock.
 
 Loading a save restores the records you had when you saved and marks the run `Practice`, so it cannot set a record.
 
-**Change** `local left = 0.04` to `local left = 0.2` to move both times further right.
+To move both times further right, change `local left = 0.04` to `local left = 0.2`.
 
 ### Countdown
 
@@ -1688,9 +1688,9 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** the seconds count down on the right, in red for the last ten. When the number disappears, three brutes appear between the plate and the pillars.
+The countdown on the right turns red for the last ten seconds. When the number disappears, three brutes appear between the plate and the pillars.
 
-**Change** `local seconds = 60` to `local seconds = 15` to bring them out sooner.
+Replace `local seconds = 60` with `local seconds = 15` to bring them out sooner.
 
 ### Secret counter
 
@@ -1730,11 +1730,11 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** the total on the right for four seconds after each find. Enter the shed in Practice Yard on two separate runs and the total goes up only the first time.
+Each find brings up the total on the right for four seconds. Enter the shed in Practice Yard on two separate runs and the total goes up only the first time.
 
 One table holds up to 256 maps, and loading an older save brings back its counts.
 
-**Change** `local seconds = 4` to `local seconds = 8` to show the total for twice as long.
+Change `local seconds = 4` to `local seconds = 8` to show the total for twice as long.
 
 ### Death counter
 
@@ -1761,11 +1761,11 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** `Deaths: 0` on the left the first time you play. The number goes up each time you die and follows you to the next map.
+Your first game starts with `Deaths: 0` on the left. The number goes up each time you die and follows you to the next map.
 
 Loading a save brings back the number you had when you saved.
 
-**Change** `"Deaths: "` to `"Lives lost: "` to give the count a different label.
+To give the count a different label, change `"Deaths: "` to `"Lives lost: "`.
 
 ## Sound and pictures
 
@@ -1824,11 +1824,11 @@ title = Bell Arch
 
 Choose **MODS → Campaigns → Sound at the Arch → New**.
 
-**You see** a metal frame around the arch. Walk through to hear the bell, then walk back in silence.
+Look for the metal frame around the arch. Walk through to hear the bell, then walk back in silence.
 
 Leave `.wav` off the name in the plan.
 
-**Change** `"trig"` to `"trig_multi"` and rebuild the map to ring the bell each time you walk through.
+Replace `"trig"` with `"trig_multi"` and rebuild the map to ring the bell each time you walk through.
 
 ### Music change
 
@@ -1889,11 +1889,11 @@ bgm = @music/calm
 
 Choose **MODS → Campaigns → Music Change → New**.
 
-**You see** a blue lobby where a quiet tune plays. A faster pulse starts in the red hall and follows you back into the lobby.
+A quiet tune plays in the blue lobby. A faster pulse starts in the red hall and follows you back into the lobby.
 
 In a plan, put the mod ID and two underscores before the track name and leave off `.ogg`.
 
-**Change** `bgm = @music/calm` to `bgm = @music/tense` and `"music_change__tense"` to `"music_change__calm"`, then rebuild the map to play the tracks in the other order.
+Change `bgm = @music/calm` to `bgm = @music/tense` and `"music_change__tense"` to `"music_change__calm"`, then rebuild the map to play the tracks in the other order.
 
 ### Own sky
 
@@ -1968,9 +1968,9 @@ sky = @sky/night
 
 Choose **MODS → Campaigns → Own Sky → New**.
 
-**You see** stars through the gate. Walk out and turn round to follow the green band of light along the horizon.
+Look through the gate for stars. Walk out and turn round to follow the green band of light along the horizon.
 
-**Change** `"sky": 64` to `"sky": 384` on the yard line and rebuild the map to raise the rock walls.
+Change `"sky": 64` to `"sky": 384` on the yard line and rebuild the map to raise the rock walls.
 
 ### New texture
 
@@ -1989,9 +1989,9 @@ version = 1.0.0
 
 [![A gold diamond on a blue floor tile](../../examples/recipes/new_texture/assets/data/mapskin/tile157.png)](../../examples/recipes/new_texture/assets/data/mapskin/tile157.png)
 
-**You see** gold diamonds on blue tiles under the shotgun in [Practice Yard](#practice-yard).
+Look under the shotgun for gold diamonds on blue tiles in [Practice Yard](#practice-yard).
 
-**Change** the file name from `tile157.png` to `tile336.png` to put the diamonds on brickwork instead.
+Change the file name from `tile157.png` to `tile336.png` to put the diamonds on brickwork instead.
 
 ### New sound
 
@@ -2008,9 +2008,9 @@ version = 1.0.0
 
 `mods/new_sound/assets/data3/sound/shot_single.wav`
 
-**You see** the shotgun ahead of you in [Practice Yard](#practice-yard). Pick it up and fire a single shot to hear the laser.
+The shotgun is straight ahead in [Practice Yard](#practice-yard). Pick it up and fire a single shot to hear the laser.
 
-**Change** the sound by copying `archbell.wav` from [Sound at the arch](#sound-at-the-arch) over `shot_single.wav` to make the shotgun ring.
+To make the shotgun ring, copy `archbell.wav` from [Sound at the arch](#sound-at-the-arch) over `shot_single.wav`.
 
 ### Wall sign
 
@@ -2073,11 +2073,11 @@ title = The Bend
 
 Choose **MODS → Campaigns → Wall Sign → New**.
 
-**You see** a green EXIT sign straight ahead. Take the opening on the right, then follow the second arrow left to the exit button.
+A green EXIT sign points the way straight ahead. Take the opening on the right, then follow the second arrow left to the exit button.
 
 A whole picture fits between two multiples of its scale along the wall, here 0 and 256 for the first sign.
 
-**Change** the first sign by removing `, "spec": "unlit"` from its line and rebuild the map to let the room light fall on it.
+Remove `, "spec": "unlit"` from the first sign's line and rebuild the map. The room lighting now affects that sign.
 
 ## Numbers and difficulty
 
@@ -2102,9 +2102,9 @@ gamedata = gamedata/brutes.gd
 health = 1
 ```
 
-**You see** the brutes on either side of Practice Yard fall on the first damaging hit.
+Hit either brute at the sides of Practice Yard. Any damage now kills it.
 
-**Change** `health = 1` to `health = 340` to give ordinary brutes twice their usual health.
+To give ordinary brutes twice their usual health, change `health = 1` to `health = 340`.
 
 ### High jump
 
@@ -2127,11 +2127,11 @@ gamedata = gamedata/jump.gd
 jump_speed = 18
 ```
 
-**You see** the top of the doorway drop further down the screen when you jump facing it in [Practice Yard](#practice-yard).
+Watch the top of the doorway drop further down the screen when you jump facing it in [Practice Yard](#practice-yard).
 
 The highest speed the game accepts here is 25.
 
-**Change** `jump_speed = 18` to `jump_speed = 13.5` to get the usual jump back.
+Replace `jump_speed = 18` with `jump_speed = 13.5` to get the usual jump back.
 
 ### Moon
 
@@ -2157,9 +2157,9 @@ jump_speed = 16
 fall_damage = 0
 ```
 
-**You see** over the pillars when you jump in the open in [Practice Yard](#practice-yard). You float back down and even a long fall costs no health on landing.
+Jump in the open to see over the pillars in [Practice Yard](#practice-yard). You float back down and even a long fall costs no health on landing.
 
-**Change** `gravity = 0.3` to `gravity = 0.2` to stay in the air longer.
+Change `gravity = 0.3` to `gravity = 0.2` to stay in the air longer.
 
 ### Quick pistol
 
@@ -2185,11 +2185,11 @@ loaded = 40
 reload = 45
 ```
 
-**You see** 40 rounds in the pistol when you first pick it up. Hold Fire for a burst and press Reload to see the shorter wait.
+The pistol holds 40 rounds when you first pick it up. Hold Fire for a burst and press Reload to see the shorter wait.
 
 A saved pistol keeps the rounds it had when you saved.
 
-**Change** `wait = 4` to `wait = 9` to bring back the usual rate of fire.
+To bring back the usual rate of fire, change `wait = 4` to `wait = 9`.
 
 ### Difficulty
 
@@ -2264,11 +2264,11 @@ end)
 
 Choose **MODS → Campaigns → Difficulty → New**.
 
-**You see** the difficulty near the top right. Only Visitor and Pushover have a kit on the left, and a second guard joins the first from Dominator up.
+Check the difficulty near the top right. Only Visitor and Pushover have a kit on the left, and a second guard joins the first from Dominator up.
 
 For `skill`, add the [difficulty numbers](levels.md#the-plan), so Visitor and Pushover give 1 + 2 = 3.
 
-**Change** `"skill": 3` to `"skill": 7` on the kit line and rebuild the map to give Warrior the kit too.
+Change `"skill": 3` to `"skill": 7` on the kit line and rebuild the map to give Warrior the kit too.
 
 ## Campaigns
 
@@ -2337,9 +2337,9 @@ sky = canyon
 
 Choose **MODS → Campaigns → Two Maps → New**.
 
-**You see** a blue room. Use the exit button to reach an amber courtyard under the canyon sky, then press the second button to finish.
+You start in a blue room. Use the exit button to reach an amber courtyard under the canyon sky, then press the second button to finish.
 
-**Change** `maps = blue amber ending` to `maps = amber blue ending` to start in the courtyard.
+Replace `maps = blue amber ending` with `maps = amber blue ending` to start in the courtyard.
 
 ### Next map
 
@@ -2454,11 +2454,11 @@ end)
 
 Choose **MODS → Campaigns → Next Map → New**.
 
-**You see** a plate in the room on the right. Go straight to the button for the kiln or step on the plate first for the cave.
+There's a plate in the room on the right. Go straight to the button for the kiln or step on the plate first for the cave.
 
 Both routes end at the next button. If you load a save in The Fork, step on the plate again to choose the cave.
 
-**Change** `world.set_next_map("ending")` to `world.set_next_map("cave")` to visit the cave after the kiln too.
+Change `world.set_next_map("ending")` to `world.set_next_map("cave")` to visit the cave after the kiln too.
 
 ## Together
 
@@ -2519,11 +2519,11 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** `Total kills: 0` on the left. After you each kill one monster, both of you and anyone who joins see `Total kills: 2`.
+The shared count starts at `Total kills: 0` on the left. After you each kill one monster, both of you and anyone who joins see `Total kills: 2`.
 
 The host can miss monsters on a crowded map because `world.find("*")` returns at most 256 things.
 
-**Change** `"^beast_"` to `"^beast_minibrute$"` to count only minibrutes.
+To count only minibrutes, change `"^beast_"` to `"^beast_minibrute$"`.
 
 ### Kills of each player
 
@@ -2585,11 +2585,11 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** a list of names on the left, each with a count that goes up when that player lands the killing blow. Play alone and your line starts at `You: 0`.
+Each name on the left has a kill count. The player who lands the killing blow gets the point. Play alone and your line starts at `You: 0`.
 
 A player who joins late sees the others' scores and starts at zero.
 
-**Change** `"^beast_"` to `"^beast_brute$"` to give a point only for an ordinary brute.
+Replace `"^beast_"` with `"^beast_brute$"` to give a point only for an ordinary brute.
 
 ### Two on a lever
 
@@ -2694,9 +2694,9 @@ end)
 
 Choose **MODS → Campaigns → Two on a Lever → New**. If you play alone, the exit button is to the right of the door.
 
-**You see** `Plates: 1/2` when you stand on either metal square. When your friend stands on the other, the count reaches `2/2` and the door rises, so you can both step off and fetch a launcher.
+Stand on either metal square and check for `Plates: 1/2`. When your friend stands on the other, the count reaches `2/2` and the door rises, so you can both step off and fetch a launcher.
 
-**Change** `"seconds": 1` to `"seconds": 3` on the door line and rebuild the map to make the door rise more slowly.
+Change `"seconds": 1` to `"seconds": 3` on the door line and rebuild the map to make the door rise more slowly.
 
 ### A gift from the host
 
@@ -2753,9 +2753,9 @@ on("tick", function()
 end)
 ```
 
-**You see** the same notice on both screens, such as `Gift: Shotgun`. If you cannot take the gift, it stays at your feet.
+Both screens show the same notice, such as `Gift: Shotgun`. If you cannot take the gift, it stays at your feet.
 
-**Change** `local seconds = 30` to `local seconds = 10` for a gift every ten seconds.
+Change `local seconds = 30` to `local seconds = 10` for a gift every ten seconds.
 
 ### Call for help
 
@@ -2812,11 +2812,11 @@ on("ui_draw", function()
 end)
 ```
 
-**You see** `Anna needs help` for four seconds when Anna drops below 50 health. She has to get above 100 before another fall below 50 sends a new line.
+When Anna drops below 50 health, `Anna needs help` appears for four seconds. She has to get above 100 before another fall below 50 sends a new line.
 
 The [input event](scripting.md#pick-an-event) gives you game controls, so you cannot use it to type a message.
 
-**Change** `local warning = 50` to `local warning = 75` to call for help sooner.
+To call for help sooner, change `local warning = 50` to `local warning = 75`.
 
 ## The practice map
 
@@ -2888,6 +2888,6 @@ title = Practice Yard
 }
 ```
 
-**You see** a shotgun ahead of you and shells on either side. Beyond the door, the shed on the right holds a first-aid kit and the button on the far wall ends the map.
+You'll find a shotgun straight ahead with shells on either side. Beyond the door, the shed on the right holds a first-aid kit and the button on the far wall ends the map.
 
-**Change** `"gun_shotgun"` to `"gun_launcher"` and rebuild the map to start with a launcher on the floor.
+Replace `"gun_shotgun"` with `"gun_launcher"` and rebuild the map to start with a launcher on the floor.

@@ -1,6 +1,6 @@
 # Quarry, the map editor
 
-Quarry is a program for drawing maps, for Linux and Windows. You draw rooms on a plan, put things into them, and see the result in 3D beside it. A whole campaign can be made in it, scripts included, and F9 starts the map in the game.
+In Quarry, draw a room on the plan and watch it take shape in 3D beside you. Press F9 to play it in Zortch. You can build a whole campaign here, scripts included, on Linux or Windows.
 
 ![The window of Quarry with a level of Ember Station](pictures/window.png)
 
@@ -8,7 +8,7 @@ These pictures were made without the game, so the walls are plain and monsters a
 
 ## How do I do this?
 
-This list is for the new window. [In Classic](#the-same-places-in-classic) says where the same things are in the old one. The program has a list like this too: open a map and choose **Help, Where do I find ...?** Click a line there, and a red frame shows you the place.
+The table shows the new layout. For the old window, see [In Classic](#the-same-places-in-classic). To find a tool while editing, open a map and choose **Help, Where do I find ...?** Click an entry to see a red frame round the tool.
 
 | I want to | How | Key |
 | --- | --- | --- |
@@ -43,13 +43,13 @@ This list is for the new window. [In Classic](#the-same-places-in-classic) says 
 
 ## Get it
 
-Quarry is a download of its own on the [releases page](https://github.com/AtmospheresDream/Nextural/releases): `quarry-0.2.3-linux.tar.gz` for Linux, `quarry-0.2.3-windows.zip` for Windows. Unpack it into a folder of its own and start `quarry` or `quarry.exe`. The Nextural that belongs to it lies beside it, so you do not have to install anything into the game. If you would rather build it yourself, see [Build Nextural from source](../building.md#the-map-editor).
+Download Quarry separately from the [releases page](https://github.com/AtmospheresDream/Nextural/releases): `quarry-0.2.3-linux.tar.gz` for Linux, `quarry-0.2.3-windows.zip` for Windows. Unpack it into a folder of its own and start `quarry` or `quarry.exe`. It comes with its own copy of Nextural. You don't have to install anything in the game folder. If you would rather build it yourself, see [Build Nextural from source](../building.md#the-map-editor).
 
-On Windows it needs Vista with Service Pack 2 or newer. On every system it needs OpenGL 2.1 or later. If the driver has trouble with OpenGL 3.3, start Quarry with `--gl21`. The Windows program was only tried in Wine so far.
+On Windows it needs Vista with Service Pack 2 or newer. On every system it needs OpenGL 2.1 or later. If the driver has trouble with OpenGL 3.3, start Quarry with `--gl21`. So far we've only tested the Windows build in Wine.
 
 ## The first start
 
-Quarry asks what it should look like, and shows itself in each look. All of them can do the same, with the same keys and the same files. View, Look changes them at any time.
+Quarry previews each look when you first open it. The same keys and files work in all of them. Switch at any time with View, Look.
 
 ![The page of the first start, with Sandstone marked](pictures/looks.png)
 
@@ -62,17 +62,17 @@ Quarry asks what it should look like, and shows itself in each look. All of them
 | **Bluestone** | The same window in bright blue, with orange for what is chosen |
 | **Classic** | The window of Quarry 0.1: four views, and small pictures for the tools |
 
-Then choose **Show me how to make a map**. Quarry makes an empty map, walks once round the window with you and says what is where. Then you make the map in ten small steps: a room, a lamp, a look round in 3D, a brighter lamp, Undo, the player, the exit, a shotgun, a monster, and then you play it.
+Choose **Show me how to make a map**. Quarry opens an empty map and shows you round. The ten steps take you from drawing a room to playing it. You'll add a lamp, look round in 3D and try Undo after turning up the light. Then put in the player start and exit, a shotgun and a monster.
 
-Each step first shows you where the thing is. There is a red frame round it, and you click it.
+At the start of each step, click the tool in the red frame.
 
 ![The tour shows where Room is in the Toolbox](pictures/tour.png)
 
-Then the note says what to do with it, and the red frame is in the map.
+The frame moves to the map and the note tells you what to do there.
 
 ![The tour shows where to drag the first room](pictures/room.png)
 
-**Skip** leaves a step out, **Back** goes to the one before, Esc ends the tour. **Help, Make your first map** has it again, and **Help, Chapters of the tour** begins where you like. After the game there is more: a second room behind a locked door, walls and light, and the ZIP for a friend.
+Use **Skip** to miss a step or **Back** to repeat one. Esc ends the tour. Resume with **Help, Make your first map** or jump to any chapter with **Help, Chapters of the tour**. After the game you can add a second room behind a locked door, work on walls and lighting, or pack a ZIP for a friend.
 
 [A first level](../editor/first-level.md) has the same steps by hand and goes a little further: two rooms, a door that opens when the enemy is dead, and a message. [Make a map](make-a-map.md) makes another small map with every step, from the download to the ZIP for a friend.
 
@@ -88,9 +88,9 @@ Then the note says what to do with it, and the red frame is in the map.
 | Bottom | **Problems** (F7), the **Log** of the last run (F8) and what the scripts said. A double click goes to the place |
 | Lowest line | What the tool in your hand does, and where the mouse is |
 
-The field on top of the Toolbox finds a thing by its name: type `brute` and press Enter, and it is in your hand. The list then shows only what fits. To see all groups again, click into the field and press Del.
+Type `brute` at the top of the Toolbox and press Enter to start placing brutes. The list only shows matches. Click in the field and press Del to see all the groups again.
 
-A window that you do not need closes with its cross. The menu **View** brings it back, and **View, Reset the window** puts all windows back in their places.
+Click the cross to close a window. Reopen it from **View** or choose **View, Reset the window** to put everything back where it started.
 
 F1 shows the mouse and all keys on one page. [Keys and mouse](../editor/keys.md) has them all, with what Ctrl, Shift, Alt and Esc do while you drag. **Tools, Keys** changes them.
 
@@ -117,7 +117,9 @@ Click a thing and it gets handles, on the plan and in 3D. **Move** (W) has an ar
 
 ![Turn with an enemy: a ring, and a yellow arrow that he looks along](pictures/handles.png)
 
-What has a front, such as an enemy or the player start, also has a yellow arrow with Turn. Pull its tip to where he should look. While you drag, **Shift** and an arrow make a copy, **Shift** keeps the shape with Scale, **Alt** scales from the middle, **Ctrl** lets go of the magnet and turns by any angle, and **Esc** drops the drag. A box room and what is chosen together with it turn by 90 degrees only. [Building a map](../editor/building.md#move-turn-and-scale) has the rest.
+When you choose Turn, anything that faces a particular way has a yellow arrow. Drag the tip to turn an enemy or set the way the player faces at the start.
+
+Hold **Shift** while dragging a Move arrow to make a copy. With Scale, **Shift** keeps the proportions and **Alt** scales from the centre. **Ctrl** releases the magnet and lets you turn freely. Box rooms and anything selected with them still turn in 90 degree steps. Press **Esc** to cancel the drag. See [Building a map](../editor/building.md#move-turn-and-scale) for the other controls.
 
 ## One wall alone
 
@@ -134,11 +136,11 @@ Properties then has the texture of this wall, how it is shifted, how large it is
 
 ## The magnet
 
-What you drag follows the mouse and clicks when it comes close to a side, a corner, a wall, the floor or the middle of something else. A pink line shows the place and a word names it.
+Drag near a wall or corner and the selection snaps into place. The magnet also picks up sides, floors and centres. A pink line and a label show what you've snapped to.
 
 ![The shotgun clicks at the side of a block, exactly in its middle](pictures/magnet.png)
 
-Hold **Ctrl** while you drag to let go of it once. **Shift+W**, or the button with the magnet, turns it off and on. It does not keep to the grid at first. If you want that, choose **To parts and grid** in the list beside the magnet. `[` and `]` change the size of the grid. [Building a map](../editor/building.md#the-magnet) says more.
+Hold **Ctrl** during a drag to ignore the magnet for that drag. **Shift+W**, or the button with the magnet, turns it off and on. To snap to the grid too, choose **To parts and grid** in the list beside the magnet. `[` and `]` change the size of the grid. [Building a map](../editor/building.md#the-magnet) says more.
 
 ## Light
 
@@ -146,11 +148,11 @@ A new room comes with a lamp. **Light** in the Toolbox makes more: click where o
 
 ![A lamp, with its values on the right](pictures/light.png)
 
-How a map is lit is a choice of its own. Take the **Pointer** and click into the empty rock, or in Classic on **Map** at the right. Properties then has the row **Lighting**. New maps have **Zortch**, the light of the game's own maps. It follows zlightmap by Mutantleg, who made the game, and is used with his permission. **Game** and **Quarry** are the two older settings, and a map keeps the one it has until you change it. The lamps you see while you work are close to it. **Map, Light as in the game** works it out in full. [Building a map](../editor/building.md#draw-something-new) says how lamps add up.
+To change the lighting for the whole map, click the empty rock with the **Pointer** (in Classic, click **Map** on the right). Find **Lighting** in Properties. New maps have **Zortch**, the light of the game's own maps. It follows zlightmap by Mutantleg, who made the game, and is used with his permission. **Game** and **Quarry** are the two older settings, and a map keeps the one it has until you change it. The lamps you see while you work are close to it. **Map, Light as in the game** works it out in full. [Building a map](../editor/building.md#draw-something-new) says how lamps add up.
 
 ## Connect things
 
-Nobody has to know numbers and signals. Click **Connection** in the Toolbox (Shift+C), then what sets something off, then what should happen.
+Click **Connection** in the Toolbox (Shift+C), then the trigger and its target. Quarry handles the signal numbers for you.
 
 ![A Brute opens the door to the second room when it dies](pictures/connect.png)
 
@@ -158,11 +160,11 @@ Switches, dead enemies, trigger boxes, pick-ups and timers can open doors, start
 
 ## Scripts
 
-F4 opens the script beside the map. You do not have to write code. Choose a thing, and the Toolbox has the group **Script** at its top. Click when it should happen and then what: here a message when the Brute dies. In Classic these pieces are at the lower right. What comes out is an ordinary [script](scripting.md) that you can go on writing.
+Press F4 to open the script beside the map. Select a thing and look for **Script** at the top of the Toolbox (bottom right in Classic). Choose an event and an action. Here the Brute's death triggers a message. Quarry writes a [script](scripting.md) you can edit yourself.
 
 ![The script window with a message and the ready pieces](pictures/script.png)
 
-It completes names while you type, underlines mistakes, knows the things of the map by their names, and shows what the script said in the last run. A script that you save while the game runs is read again at once. [Scripts in Quarry](../editor/scripts.md) has the details.
+Quarry knows the names of things on your map. It suggests names as you type and underlines mistakes. You can see the output from the last run below the script. Save while playing and the game reloads the script straight away. See [Scripts in Quarry](../editor/scripts.md) for details.
 
 ## A whole campaign
 
@@ -174,13 +176,17 @@ Ctrl+M shows all maps of the mod in the order of play, with a line from each exi
 
 ## Play it
 
-The green triangle starts the map from its start, or from the camera if you choose that in the list beside it. **F9** always starts where the 3D view stands. In Classic the button Play does what F9 does. Nothing has to be saved first. The list beside Play has the difficulty, weapons and keys to begin with, endless health and the whole campaign. Alt+F4 brings you back from the game. After the last map it closes when you press Esc, and End Game in its menu closes it too.
+Click the green triangle to play. The list beside it lets you start at the player start or the camera. **F9** always starts at the camera, as does Play in Classic. You can test unsaved changes.
+
+Use the list beside Play to choose a difficulty, starting weapons and keys, endless health or a full campaign run. Press Alt+F4 to return to Quarry, choose End Game in the game menu or press Esc after the last map.
 
 The game runs in a copy that belongs to Quarry, about 300 MB. Your saved games, your settings and the folder in Steam stay as they are. If your mod needs another one, Quarry takes it from the `mods` folder of your game.
 
 ## The same files as by hand
 
-Quarry works on the files of the mod itself: `mod.txt`, the [plans](levels.md) and the scripts. [Without the editor](without-the-editor.md) shows how to write them yourself. It keeps everything in them that it does not know. You can go on in a text editor or with [an agent](agents.md) at the same time. A change from outside shows up at once, and if both sides have changed the same file, Quarry asks. Before each save the old file is put aside, and after a crash your work is offered again.
+Quarry edits `mod.txt`, the [plans](levels.md) and scripts directly. It preserves fields it doesn't recognise. See [Without the editor](without-the-editor.md) to write the files yourself.
+
+You can keep a text editor open or work with [an agent](agents.md) at the same time. Outside changes appear immediately. If both sides edited the same file, Quarry asks which version to keep. It backs up the old file before saving and offers to recover your work after a crash.
 
 A plan made by hand or by `nextural-mcp` opens in Quarry, and `nxmap` builds what Quarry has saved.
 

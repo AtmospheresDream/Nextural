@@ -2,7 +2,7 @@
 
 ## Count shots
 
-Use `on("shot", handler)` to count a miss. Use `damage` to find out what got hit. A double blast into a wall gives one shot with 26 pellets on the usual settings.
+Fire both barrels into a wall. With the default settings, that's one shot and 26 pellets. Use `on("shot", handler)` to count shots even when they miss, and `damage` to find out what they hit.
 
 ```luau
 on("shot", function(me, info)
@@ -24,7 +24,7 @@ All three handlers receive the local player first. After the next `tick`, the lo
 
 `info.weapon` names the weapon in hand. `info.mode` is `"primary"` or `"alt"`. `info.count` counts what left the weapon in that firing action. Firing a single barrel gives the primary mode even if you asked for both. A changed pellet count works too. A dry click, an interrupted switch and an action that produced nothing give no shot.
 
-The tool swing and throw count. Kicks, placing a mine, using a kit and setting off a charge you already threw give no shot. [Shot Counter](recipes.md#shot-counter) puts both counts on the screen.
+Swinging or throwing the tool counts. Kicks, placing a mine, using a kit and setting off a charge you already threw give no shot. [Shot Counter](recipes.md#shot-counter) puts both counts on the screen.
 
 ### reload
 
@@ -48,7 +48,7 @@ end)
 
 ### game.steps()
 
-Read the number of completed simulation steps since this map started. It starts at zero, advances 60 times per game second and stops when the game accepts the exit. A pause adds nothing. Several steps before one picture all count. After a load it counts only what you played since loading. It returns `nil` outside the run, during demo playback or if this build lacks the clock.
+Read the number of completed simulation steps since this map started. It starts at zero, advances 60 times per game second and stops when the game accepts the exit. A pause adds nothing. Every step counts, even if several run in one frame. After a load it counts only what you played since loading. It returns `nil` outside the run, during demo playback or if this build lacks the clock.
 
 ### run_finish
 
@@ -76,7 +76,7 @@ Call this as soon as you turn on a practice aid. The mark carries over to follow
 
 ## Race a ghost
 
-Copy [ghost_race](../../examples/ghost_race) to `mods/ghost_race`, enable **Ghost Race** in **MODS** and restart the game. Start a map alone and finish it. Start it again on the same difficulty with the same mods. A blue figure follows your fastest complete route. It is a drawing. It can show through a shut door and cannot open it. It has no body or sounds. Nobody else sees it.
+Copy [ghost_race](../../examples/ghost_race) to `mods/ghost_race`, enable **Ghost Race** in **MODS** and restart the game. Start a map alone and finish it. Start it again on the same difficulty with the same mods. A blue figure follows your fastest complete route. Only you can see it. The ghost makes no sound and has no physical presence. You might see it through a closed door, but it can't open one.
 
 Press the night vision key to hide or show the figure and clock. The key still works in the game. To use a different binding, change `toggle` at the top of [the script](../../examples/ghost_race/scripts/main.luau) to another [action](../spec/luau-api.md#events). Hiding the drawing leaves recording on. To leave practice, disable the mod, restart and start a new game.
 

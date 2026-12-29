@@ -1,6 +1,6 @@
 # Manifest and folder layout
 
-[Quarry](editor.md) makes this folder and its `mod.txt` for a new mod, and writes the title, author, version, description, campaigns and maps into it. For the other keys, such as `requires` or `net`, open `mod.txt` in a text editor. Quarry keeps them. If you do not use Quarry, all of this page is for you.
+When you create a mod, [Quarry](editor.md) sets up the folder and writes `mod.txt`. It fills in the title, author, version and description, along with the campaigns and maps. Add other keys such as `requires` or `net` in a text editor. Quarry preserves them.
 
 Put `mod.txt` in `mods/<id>/`. Ship the folder named `<id>` so players can extract it directly into `mods/`. New mods start disabled.
 
