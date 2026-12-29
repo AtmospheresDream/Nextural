@@ -17,6 +17,7 @@ const LOCK: &str = "lock";
 pub struct Unsaved {
     pub file: String,
     pub base: Option<Arc<str>>,
+    pub layout: Option<Arc<str>>,
     pub body: Option<Body>,
     pub comes: Option<PathBuf>,
 }
@@ -207,7 +208,7 @@ impl Room {
             if let Some(from) = &unsaved.comes {
                 add("comes", self.put(&serde_json::to_string(from)?)?, file);
             } else if let Some(body) = &unsaved.body {
-                let text = body.text(unsaved.base.as_deref());
+                let text = body.text(unsaved.base.as_deref().or(unsaved.layout.as_deref()));
                 let text = text.map_err(std::io::Error::other)?;
                 add("file", self.put(&text)?, file);
             } else {
@@ -435,6 +436,7 @@ mod tests {
         let one = |file: &str, text: &str| Unsaved {
             file: file.into(),
             base: Some("before".into()),
+            layout: None,
             body: Some(Body::Text(text.into())),
             comes: None,
         };
@@ -511,6 +513,7 @@ mod tests {
             files: vec![Unsaved {
                 file: "plan.json".into(),
                 base: None,
+                layout: None,
                 body: Some(Body::Text("{\"size\":1}".into())),
                 comes: None,
             }],

@@ -286,8 +286,16 @@ impl Shelf {
         let id = id.unwrap_or(&from.id);
         let (text, rows) = whole(from, which).map_err(all)?;
         let text = manifest::set(&text, "", "id", id);
-        nxparse::mods::summary(id, text.as_bytes())
+        let summary = nxparse::mods::summary(id, text.as_bytes())
             .map_err(|why| vec![Fault::new(Some(disk::MANIFEST), why)])?;
+        let generated = |map: &str| {
+            summary
+                .campaigns
+                .iter()
+                .filter(|c| c.endless)
+                .flat_map(|c| &c.episodes)
+                .any(|(_, maps)| maps.first().is_some_and(|first| first == map))
+        };
         let mut names = vec![];
         walk(&from.folder, "", 0, &mut names).map_err(all)?;
         let mut wanted = BTreeMap::new();
@@ -321,7 +329,10 @@ impl Shelf {
             let mine = *which == Which::All || *which == Which::One(row.file.clone());
             let plan = match from.plan(&row.file) {
                 Ok(Some(plan)) => plan,
-                Ok(None) if wanted.contains_key(&format!("{}/{}", row.dir, BUILT[0])) => {
+                Ok(None)
+                    if generated(&row.id)
+                        || wanted.contains_key(&format!("{}/{}", row.dir, BUILT[0])) =>
+                {
                     maps.push(row.clone());
                     continue;
                 }
@@ -402,6 +413,22 @@ mod tests {
     use super::*;
     use crate::code::state;
     use crate::doc::Doc;
+
+    #[test]
+    fn an_endless_campaign_starts_without_a_plan() {
+        let root = std::env::temp_dir().join(format!("quarry-endless-{}", std::process::id()));
+        let mut doc = Doc::at(root.join("home"));
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/bottomless");
+        doc.open(&folder).unwrap();
+        let from = doc.snapshot().unwrap();
+        let shelf = Shelf(root.join("made"));
+        let made = shelf
+            .whole_mod(&from, &Which::All, Light::Draft, None, &|_, _| true)
+            .unwrap();
+        assert_eq!(made.maps[0].id, "floor");
+        assert!(!made.folder.join("maps/map_floor/plan.txt").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn what_the_game_gets_is_made_beside_the_mod() {

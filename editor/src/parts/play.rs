@@ -460,6 +460,10 @@ impl Play {
     }
 
     fn start(&mut self, which: Which, camera: bool, desk: &mut Desk) {
+        if which == Which::All && desk.doc.maps().all(|(map, _)| map.id.is_empty()) {
+            desk.say("This mod has no maps to play.");
+            return;
+        }
         let Some(game) = desk.game.clone() else {
             desk.say("Zortch was not found. Choose the folder where it is installed.");
             desk.order(Do::Game);

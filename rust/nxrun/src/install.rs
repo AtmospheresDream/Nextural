@@ -147,10 +147,11 @@ fn without(text: &str, gone: &[String]) -> String {
     let empty = |episode: &str| out_of.contains(&format!("episode {episode}"));
     let mut campaigns: Vec<(String, bool)> = Vec::new();
     for (section, line) in lines(text) {
-        if let Some(episode) = value(&section, line, "campaign ", "episode") {
+        if let Some(episodes) = value(&section, line, "campaign ", "episode") {
+            let none = episodes.split(',').map(str::trim).all(empty);
             match campaigns.iter_mut().find(|c| c.0 == section) {
-                Some(campaign) => campaign.1 &= empty(episode),
-                None => campaigns.push((section, empty(episode))),
+                Some(campaign) => campaign.1 &= none,
+                None => campaigns.push((section, none)),
             }
         }
     }
@@ -162,7 +163,18 @@ fn without(text: &str, gone: &[String]) -> String {
         }
         if let Some(maps) = value(&section, line, "episode ", "maps") {
             out += &format!("maps = {}\n", kept(maps).join(" "));
-        } else if !value(&section, line, "campaign ", "episode").is_some_and(empty) {
+        } else if let Some(episodes) = value(&section, line, "campaign ", "episode")
+            && episodes.split(',').map(str::trim).any(empty)
+        {
+            let kept: Vec<_> = episodes
+                .split(',')
+                .map(str::trim)
+                .filter(|e| !empty(e))
+                .collect();
+            if !kept.is_empty() {
+                out += &format!("episode = {}\n", kept.join(", "));
+            }
+        } else {
             out += line;
         }
     }
@@ -248,6 +260,20 @@ mod tests {
         let endless = TEXT.replace("episode = one", "episode = one\nendless = 1");
         assert!(fs::write(from.join(MANIFEST), &endless).is_ok());
         assert!(only_built(&from, "demo").is_ok_and(|r| r.manifest == endless));
+    }
+
+    #[test]
+    fn a_campaign_can_list_built_and_unbuilt_episodes_on_one_line() {
+        let (_root, from, _) = folders("episode_list");
+        let text = TEXT.replace("episode = one", "episode = one, two").replace(
+            "first second ending",
+            "first ending\n\n[episode two]\ntitle = Two\nmaps = second ending",
+        );
+        assert!(fs::write(from.join(MANIFEST), text).is_ok());
+        built(&from, "second");
+        let ready = only_built(&from, "demo");
+        assert!(ready.is_ok(), "{:?}", ready.err());
+        assert!(ready.is_ok_and(|r| r.manifest.contains("episode = two\n")));
     }
 
     #[test]

@@ -73,6 +73,7 @@ impl Body {
 struct Paper {
     body: Option<Body>,
     base: Option<Arc<str>>,
+    layout: Option<Arc<str>>,
     saved: Option<Body>,
     fault: Option<String>,
     unsaved: bool,
@@ -81,6 +82,10 @@ struct Paper {
 }
 
 impl Paper {
+    fn template(&self) -> Option<&str> {
+        self.base.as_deref().or(self.layout.as_deref())
+    }
+
     fn new(file: &str, text: Option<String>) -> Paper {
         let mut out = Paper::default();
         out.seen(file, text);
@@ -96,6 +101,11 @@ impl Paper {
             }
             None => (None, None),
         };
+        if text.is_some() {
+            self.layout = None;
+        } else if self.base.is_some() {
+            self.layout = self.base.take();
+        }
         self.base = text.map(Into::into);
         self.unsaved = self.body != self.saved;
     }
@@ -701,7 +711,7 @@ impl Doc {
     pub fn text(&mut self, file: &str) -> Result<Option<Arc<str>>, String> {
         self.load(file)?;
         let paper = self.papers.get(file);
-        match paper.and_then(|p| Some((p.body.as_ref()?, p.base.as_deref()))) {
+        match paper.and_then(|p| Some((p.body.as_ref()?, p.template()))) {
             None => Ok(None),
             Some((Body::Text(text), _)) => Ok(Some(text.clone())),
             Some((plan, base)) => Ok(Some(plan.text(base)?.into())),
@@ -1569,6 +1579,7 @@ impl Doc {
         let files = all.map(|(file, paper)| Unsaved {
             file: file.clone(),
             base: paper.base.clone(),
+            layout: paper.layout.clone(),
             body: paper.body.clone(),
             comes: None,
         });
@@ -1578,6 +1589,7 @@ impl Doc {
         let moves = moves.map(|(file, comes)| Unsaved {
             file: file.clone(),
             base: None,
+            layout: None,
             body: None,
             comes,
         });
@@ -1632,9 +1644,12 @@ impl Doc {
             all.push((file.clone(), text.as_ref().map(|t| Body::read(file, t).0)));
         }
         self.commit_with("Work from last time", false, all, gone);
-        for (file, Rescued { base, .. }) in &files {
+        for (file, Rescued { base, text, .. }) in &files {
             if let Some(paper) = self.papers.get_mut(file) {
                 paper.seen(file, base.clone());
+                if base.is_none() {
+                    paper.layout = text.as_deref().map(Into::into);
+                }
             }
         }
         if !map.is_empty() && self.plan_in(map).is_ok() {
@@ -1948,7 +1963,7 @@ impl Doc {
                 .parent()
                 .map_or(copies.clone(), |p| copies.join(p));
             let text = match &paper.body {
-                Some(body) => Some(body.text(paper.base.as_deref()).map_err(Fault::Failed)?),
+                Some(body) => Some(body.text(paper.template()).map_err(Fault::Failed)?),
                 None => None,
             };
             let done = settings::store(
@@ -1989,6 +2004,7 @@ impl Doc {
             );
             done.map_err(|why| Fault::Failed(format!("{file} cannot be saved: {why}")))?;
             paper.base = text.map(Into::into);
+            paper.layout = None;
             paper.saved = paper.body.clone();
             paper.fault = None;
             paper.unsaved = false;
@@ -2032,7 +2048,7 @@ impl Doc {
 
     pub fn snapshot(&self) -> Option<Snapshot> {
         let papers = self.papers.iter().map(|(file, paper)| {
-            let base = paper.base.clone();
+            let base = paper.base.clone().or_else(|| paper.layout.clone());
             (file.clone(), (paper.body.clone(), base, paper.unsaved))
         });
         let mut papers: BTreeMap<_, _> = papers.collect();
@@ -2297,6 +2313,19 @@ mod tests {
                 assert_eq!(body.text(Some(&old)).unwrap(), old.replace('3', "4"));
             }
         }
+    }
+
+    #[test]
+    fn restoring_a_deleted_plan_keeps_the_original_text() {
+        let (bench, mut doc) = bench("deleted");
+        let original = "\u{feff}{\r\n\t\"scale\" : 512.0, \"rooms\": []\r\n}\r\n";
+        fs::write(bench.0.join(FILE), original).unwrap();
+        doc.open(&bench.0.join("my_mod")).unwrap();
+        fs::remove_file(bench.0.join(FILE)).unwrap();
+        assert!(doc.take_theirs(MAP).is_err());
+        assert!(doc.is_unsaved() && !doc.is_changed(MAP));
+        doc.save().unwrap();
+        assert_eq!(bench.read(FILE), original);
     }
 
     #[test]

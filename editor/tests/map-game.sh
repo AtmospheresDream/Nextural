@@ -25,3 +25,12 @@ open rooms
 until Opened rooms
 miss Zortch was not found
 STEPS
+
+mkdir script
+printf 'format = 1\nid = script\ntitle = Script\nversion = 1.0.0\n' >script/mod.txt
+"$1" --drive - <<'STEPS'
+open script
+until Opened script
+do map.play-all
+until This mod has no maps to play.
+STEPS

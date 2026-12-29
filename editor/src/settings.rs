@@ -284,6 +284,17 @@ pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     write_part(path, bytes, None)
 }
 
+pub fn create(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use io::Write;
+    let mut file = fs::File::create_new(path)?;
+    if let Err(why) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+        drop(file);
+        let _ = fs::remove_file(path);
+        return Err(why);
+    }
+    Ok(())
+}
+
 fn write_part(path: &Path, bytes: &[u8], rescue: Option<&Path>) -> io::Result<()> {
     use io::Write;
     let folder = path

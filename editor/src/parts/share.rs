@@ -89,7 +89,7 @@ pub struct Share {
     work: Option<Receiver<(Publication, Done)>>,
     stop: Arc<AtomicBool>,
     folder: Option<PathBuf>,
-    zip: Option<PathBuf>,
+    zip: Option<Zip>,
     edits: u64,
     facts: Option<Facts>,
     left_out: Vec<String>,
@@ -126,7 +126,23 @@ fn one(code: &'static str, text: impl Into<String>) -> Vec<Fault> {
     }]
 }
 
-fn write_zip(folder: &Path, game: &Path, to: &Path) -> Result<(PathBuf, usize), Vec<Fault>> {
+#[derive(Clone)]
+struct Zip {
+    path: PathBuf,
+    replace: bool,
+}
+
+impl Zip {
+    fn write(&self, bytes: &[u8]) -> std::io::Result<()> {
+        if self.replace {
+            settings::replace(&self.path, bytes)
+        } else {
+            settings::create(&self.path, bytes)
+        }
+    }
+}
+
+fn write_zip(folder: &Path, game: &Path, zip: &Zip) -> Result<(PathBuf, usize), Vec<Fault>> {
     let checker = helper("nextural-check", Some(game));
     let checker = checker.ok_or_else(|| {
         one(
@@ -143,9 +159,10 @@ fn write_zip(folder: &Path, game: &Path, to: &Path) -> Result<(PathBuf, usize), 
     folder::game(game, &found.files).map_err(wrong)?;
     let packed = folder::pack(&found.summary.id, &found.files, nxmap::deflate)
         .map_err(|why| one("mod", why))?;
-    settings::replace(to, &packed.archive)
+    let to = &zip.path;
+    zip.write(&packed.archive)
         .map_err(|why| one("disk", format!("{} cannot be written: {why}", to.display())))?;
-    Ok((to.into(), packed.archive.len()))
+    Ok((to.clone(), packed.archive.len()))
 }
 
 type Signals = Vec<(String, BTreeSet<i64>)>;
@@ -171,7 +188,7 @@ fn prepare(
     from: &Snapshot,
     sent: &Signals,
     game: &Path,
-    zip: Option<&Path>,
+    zip: Option<&Zip>,
     publish: bool,
     tell: &make::Tell,
 ) -> Result<Ready, Vec<Fault>> {
@@ -319,7 +336,7 @@ impl Share {
                 say(Told::Part(what.into(), part));
                 !stop.load(Ordering::Relaxed)
             };
-            let ready = prepare(&from, &sent, &game, zip.as_deref(), publish, &tell);
+            let ready = prepare(&from, &sent, &game, zip.as_ref(), publish, &tell);
             say(Told::Ready(Box::new(ready)));
         };
         let _ = std::thread::Builder::new().name("share".into()).spawn(run);
@@ -399,6 +416,9 @@ impl Share {
         self.left_out = ready.made.left_out;
         match ready.zip {
             Some(Ok((path, bytes))) => {
+                if let Some(zip) = &mut self.zip {
+                    zip.replace = true;
+                }
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 let lacks = |f: &&(String, usize, String, bool)| f.2.starts_with(letters::LACKS);
                 let mut words = format!("{name} is ready, {}.", size(bytes as u64));
@@ -448,9 +468,19 @@ impl Share {
                 desk.page = Page::Map;
             }
         }
-        if let Some(Some(path)) = files.take("zip") {
-            let path = beside(path, desk.doc.folder());
-            self.zip = Some(path);
+        if let Some(Some(chosen)) = files.take("zip") {
+            let path = beside(chosen.clone(), desk.doc.folder());
+            if path != chosen && path.symlink_metadata().is_ok() {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                desk.fails(&format!(
+                    "{name} already exists beside the mod. Choose another name or save outside the mod."
+                ));
+                return;
+            }
+            self.zip = Some(Zip {
+                replace: path == chosen && path.exists(),
+                path,
+            });
             self.aim = Aim::Zip;
             self.comes(desk);
             if self.is_busy() {
@@ -938,7 +968,7 @@ impl Share {
         if self.aim == Aim::Zip {
             if let Some(zip) = self.zip.clone() {
                 if self.end.is_some()
-                    && let Some(folder) = zip.parent()
+                    && let Some(folder) = zip.path.parent()
                     && press(ui, "folder", "Show the folder", true)
                 {
                     open_link(&folder.display().to_string());
@@ -1033,6 +1063,26 @@ impl Share {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_zip_made_while_the_maps_build_is_kept() -> std::io::Result<()> {
+        let path = std::env::temp_dir().join(format!("quarry-late-{}.zip", std::process::id()));
+        let mut zip = Zip {
+            path,
+            replace: false,
+        };
+        zip.write(b"first")?;
+        let second = zip.write(b"second");
+        let kept = std::fs::read(&zip.path)?;
+        zip.replace = true;
+        zip.write(b"third")?;
+        let replaced = std::fs::read(&zip.path)?;
+        std::fs::remove_file(zip.path)?;
+        assert!(second.is_err());
+        assert_eq!(kept, b"first");
+        assert_eq!(replaced, b"third");
+        Ok(())
+    }
 
     #[test]
     fn a_zip_never_lands_in_the_mod_itself() {

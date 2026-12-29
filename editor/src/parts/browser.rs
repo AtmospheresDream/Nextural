@@ -11,6 +11,7 @@ use crate::view::about;
 use crate::window::{Button, Want};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -125,6 +126,7 @@ pub fn add(folder: &Path, file: &Path) -> Result<String, String> {
     }
     let stem = file.file_stem().unwrap_or_default().to_string_lossy();
     let base = plain(&stem);
+    std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     for n in 1..1000 {
         let end = if n == 1 {
             String::new()
@@ -133,13 +135,14 @@ pub fn add(folder: &Path, file: &Path) -> Result<String, String> {
         };
         let name = format!("{}{end}", &base[..base.len().min(LONGEST - end.len())]);
         let to = folder.join(format!("{name}.png"));
-        match std::fs::read(&to) {
-            Ok(there) if there == data => return Ok(name),
-            Ok(_) => {}
-            Err(_) => {
-                settings::replace(&to, &data).map_err(|e| format!("{}: {e}", to.display()))?;
-                return Ok(name);
+        match settings::create(&to, &data) {
+            Ok(()) => return Ok(name),
+            Err(why) if why.kind() == ErrorKind::AlreadyExists => {
+                if std::fs::read(&to).is_ok_and(|there| there == data) {
+                    return Ok(name);
+                }
             }
+            Err(why) => return Err(format!("{}: {why}", to.display())),
         }
     }
     Err(format!("{shown}: too many pictures have this name"))
@@ -710,6 +713,13 @@ mod tests {
         std::fs::write(home.join("no.png"), b"text").unwrap();
         assert!(add(&to, &home.join("no.png")).is_err());
         assert_eq!(std::fs::read_dir(&to).unwrap().count(), 4);
+        #[cfg(unix)]
+        {
+            let wall = to.join("wall.png");
+            std::os::unix::fs::symlink("original.png", &wall).unwrap();
+            assert_eq!(put("wall.png", 3).unwrap(), "wall_2");
+            assert!(wall.is_symlink());
+        }
         std::fs::remove_dir_all(home).unwrap();
     }
 }

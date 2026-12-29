@@ -1,0 +1,5 @@
+open rooms
+until Opened rooms
+answer rooms/there.zip
+do file.zip
+until there.zip already exists beside the mod
