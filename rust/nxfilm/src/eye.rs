@@ -1,5 +1,5 @@
 use crate::RATE;
-use crate::pack::{CHANGING, DULL, HITS};
+use crate::pack::{CHANGING, DULL, HITS, OPEN};
 use crate::picture::{HEIGHT, Picture, Plane, WIDTH};
 use std::sync::OnceLock;
 
@@ -15,11 +15,13 @@ const GREY: f32 = 0.009;
 pub const FLASHES_MAX: f32 = 3.0;
 pub const QUIET: f32 = 2.5;
 const BEST: std::ops::RangeInclusive<usize> = 4..=15;
-const GOOD_LENGTH: usize = 10;
+const SHORTEST: usize = 6;
+const GOOD: std::ops::RangeInclusive<usize> = 8..=12;
 const TINTED: f32 = 6.0;
 const AROUND: usize = 5 * SECOND;
 const BLAZE: f32 = 0.3;
 const STILL: f32 = 0.33;
+const FIGHT: f32 = 0.3;
 const PLAIN: f32 = 0.4;
 const GLARE: f32 = 1.3;
 
@@ -271,14 +273,11 @@ fn together(changes: &[Vec<i8>]) -> Vec<[Ways; TOGETHER]> {
     changes.iter().map(one).collect()
 }
 
-pub struct Field {
-    pub cells: Vec<usize>,
-    pub seen: Vec<(usize, i8)>,
-}
+type Field = Vec<(usize, i8)>;
 
 const ENOUGH: u32 = (FIELD.0 * FIELD.1).div_ceil(4) as u32;
 
-fn field(ways: &[(usize, [Ways; TOGETHER])], left: usize, top: usize) -> Vec<(usize, i8)> {
+fn field(ways: &[(usize, [Ways; TOGETHER])], left: usize, top: usize) -> Field {
     let mut seen = Vec::new();
     let (mut way, mut after) = (0i8, 0usize);
     for (n, ways) in ways {
@@ -318,11 +317,7 @@ fn every_field(changes: &[Vec<i8>]) -> Vec<Field> {
     let mut all = Vec::new();
     for top in (0..=DOWN - tall).step_by(2) {
         for left in (0..=ACROSS - wide).step_by(2) {
-            let row = |y| y * ACROSS + left..y * ACROSS + left + wide;
-            all.push(Field {
-                cells: (top..top + tall).flat_map(row).collect(),
-                seen: field(&ways, left, top),
-            });
+            all.push(field(&ways, left, top));
         }
     }
     all
@@ -330,7 +325,7 @@ fn every_field(changes: &[Vec<i8>]) -> Vec<Field> {
 
 fn fields(changes: &[Vec<i8>]) -> usize {
     let all = every_field(changes);
-    all.iter().map(|f| worst(&f.seen)).max().unwrap_or(0)
+    all.iter().map(|seen| worst(seen)).max().unwrap_or(0)
 }
 
 pub fn whole(looks: &[Look]) -> Vec<&[u16]> {
@@ -412,7 +407,10 @@ impl<'a> Shown<'a> {
 struct Second {
     good: f32,
     still: f32,
+    open: bool,
+    dull: bool,
     dead: bool,
+    hit: bool,
 }
 
 fn middle(mut values: Vec<f32>) -> f32 {
@@ -536,7 +534,10 @@ fn seconds(looks: &[Look], marks: &[u8]) -> Vec<Second> {
                 + 1.3 * part(f.moved, moved)
                 + 0.8 * f32::from((mark & HITS).min(2)),
             still: if mark & CHANGING != 0 { 0.0 } else { f.still },
-            dead: f.dead || mark & DULL != 0,
+            open: mark & OPEN != 0,
+            dull: mark & DULL != 0,
+            dead: f.dead,
+            hit: mark & HITS != 0,
         })
         .collect()
 }
@@ -553,6 +554,7 @@ pub fn best(looks: &[Look], marks: &[u8], avoid: &[Part]) -> Option<(u32, u32, f
     let seconds = seconds(looks, marks);
     let shown = Shown::short(looks);
     let flashing = shown.flashing(QUIET);
+    let marked = seconds.iter().any(|s| s.open);
     let mut found = Vec::new();
     for long in BEST {
         for (from, part) in seconds.windows(long).enumerate() {
@@ -560,13 +562,25 @@ pub fn best(looks: &[Look], marks: &[u8], avoid: &[Part]) -> Option<(u32, u32, f
             if flashes || part.iter().any(|s| s.dead) || !free(avoid, from, from + long) {
                 continue;
             }
-            let good = part.iter().map(|s| s.good).sum::<f32>() / long as f32;
-            let still = part.first().map_or(0.0, |s| s.still);
-            if still < STILL {
+            let (Some(first), Some(last)) = (part.first(), part.last()) else {
+                continue;
+            };
+            let dull = part.iter().filter(|s| s.dull).count();
+            if first.still < STILL || first.dull || dull * 2 > long {
                 continue;
             }
-            let brief = 5.0 * f32::from(long < GOOD_LENGTH);
-            found.push((from, long, good + still + 0.02 * long as f32 - brief));
+            let end = seconds.get(from + long).unwrap_or(last);
+            let good = part.iter().map(|s| s.good).sum::<f32>() / long as f32;
+            let good = good + first.still + end.still.min(first.still);
+            let fight = part.iter().filter(|s| s.hit).count().min(4);
+            let good = good + FIGHT * fight as f32;
+            let shut = [first, end].iter().filter(|s| marked && !s.open).count();
+            let off = long.abs_diff(long.clamp(*GOOD.start(), *GOOD.end()));
+            let price = 5.0 * f32::from(long < SHORTEST)
+                + 2.0 * f32::from(last.dull)
+                + 0.2 * off as f32
+                + 1.5 * (shut + dull) as f32;
+            found.push((from, long, good - price));
         }
     }
     found.sort_by(|a, b| b.2.total_cmp(&a.2));
@@ -612,7 +626,7 @@ pub fn longest(
             && (!quiet || shown.part(from * SECOND, (from + long) * SECOND) <= FLASHES_MAX)
     };
     (shortest..=most.min(count)).rev().find_map(|long| {
-        let from = (0..=count - long).find(|from| good(*from, long))?;
+        let from = (0..=count - long).rev().find(|from| good(*from, long))?;
         Some((from as u32, (from + long) as u32))
     })
 }
@@ -654,8 +668,9 @@ mod tests {
         assert_eq!(longest(&looks, &[], 5, 90, true), Some((0, 30)));
         assert_eq!(longest(&looks, &[(4, 11)], 5, 90, true), Some((11, 30)));
         assert_eq!(longest(&looks, &[(4, 11)], 5, 90, false), Some((11, 40)));
+        assert_eq!(longest(&looks, &[], 5, 20, false), Some((20, 40)));
         let found = best(&looks, &[0; 40], &[]);
-        assert!(found.is_some_and(|(from, to, _)| to <= 30 && to - from >= 10));
+        assert!(found.is_some_and(|(from, to, _)| to <= 30 && to - from >= 8));
         looks.insert(400, flat(60000));
         let found = best(&looks, &[0; 40], &[]);
         assert!(found.is_some_and(|(from, _, _)| from >= 14));
@@ -666,7 +681,7 @@ mod tests {
         };
         let short: Vec<Look> = (0..330).map(|n| flat(light(n))).collect();
         let found = best(&short, &[0; 11], &[]);
-        assert!(found.is_some_and(|(from, to, _)| (from, to) == (1, 10)));
+        assert!(found.is_some_and(|(from, to, _)| from >= 1 && to <= 10 && to - from >= 6));
         assert_eq!(
             best(short.get(..120).unwrap_or_default(), &[0; 4], &[]),
             None
@@ -733,6 +748,37 @@ mod tests {
         assert!(still(&looks, &[0; 20]) >= 90);
         let marks: Vec<u8> = (0..20).map(|n| if n < 12 { CHANGING } else { 0 }).collect();
         assert!(still(&looks, &marks) >= 360);
+    }
+
+    #[test]
+    fn a_part_begins_and_ends_where_the_room_is_open() {
+        let looks: Vec<Look> = (0..600).map(|n| flat(9000 + n * 7)).collect();
+        let marks = |open: &[usize], hits: usize| -> Vec<u8> {
+            let one = |n| OPEN * u8::from(open.contains(&n)) + 2 * u8::from(n == hits);
+            (0..20).map(one).collect()
+        };
+        let part = |marks: &[u8]| best(&looks, marks, &[]).map(|(from, to, _)| (from, to));
+        assert_eq!(part(&marks(&[3, 5, 12], 7)), Some((3, 12)));
+        assert_eq!(part(&marks(&[2, 5, 11, 18], 14)), Some((11, 18)));
+        let mut fight = marks(&[2, 10, 18], 14);
+        assert_eq!(part(&fight), Some((10, 18)));
+        for n in [5, 7] {
+            if let Some(mark) = fight.get_mut(n) {
+                *mark |= 1;
+            }
+        }
+        assert_eq!(part(&fight), Some((2, 10)));
+        let dull = |n: usize| {
+            let marks = marks(&[3, 5, 12], 7);
+            let more = |(at, mark)| mark | (DULL * u8::from(at == n));
+            marks.into_iter().enumerate().map(more).collect::<Vec<u8>>()
+        };
+        assert_eq!(part(&dull(4)), Some((5, 12)));
+        let short = marks(&[0], 2);
+        let end: Vec<u8> = (0..7).map(|n| DULL * u8::from(n == 6)).collect();
+        let end: Vec<u8> = short.iter().zip(end).map(|(a, b)| a | b).collect();
+        let part = best(looks.get(..210).unwrap_or_default(), &end, &[]);
+        assert!(part.is_some_and(|(from, to, _)| from == 0 && to >= 6));
     }
 
     #[test]

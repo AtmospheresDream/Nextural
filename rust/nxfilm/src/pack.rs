@@ -19,7 +19,8 @@ pub const PART_MAX: u64 = 25 << 20;
 const SHORTEST: u32 = 2;
 const LONGEST: u32 = 90;
 
-pub const HITS: u8 = 63;
+pub const HITS: u8 = 31;
+pub const OPEN: u8 = 32;
 pub const DULL: u8 = 64;
 pub const CHANGING: u8 = 128;
 
@@ -108,8 +109,9 @@ impl Packer {
                 self.body.write_all(&group).map_err(no_room)?;
                 let changing = if flags & 4 != 0 { CHANGING } else { 0 };
                 let dull = if flags & 8 != 0 { DULL } else { 0 };
+                let open = if flags & 16 != 0 { OPEN } else { 0 };
                 self.groups
-                    .push((group.len() as u32, hits.min(HITS) | changing | dull));
+                    .push((group.len() as u32, hits.min(HITS) | open | changing | dull));
             }
         }
         self.hands.retain(|hand| !hand.is_finished());
@@ -208,23 +210,28 @@ pub fn part(film: &mut Film, from: u32, to: u32, out: &Path) -> Result<Film, Wro
         ));
     }
     film.places(from, to)?;
-    let mut tried = 0;
+    let looks = film
+        .looks()?
+        .get((from * RATE) as usize..(to * RATE) as usize);
+    let loud = || {
+        Wrong::new(
+            "flashes",
+            "The part flashes too often. That can cause a seizure. Choose another part.".into(),
+        )
+    };
+    let shown = Shown::whole(looks.unwrap_or_default());
+    let (mut changes, mut tried) = calm::changes(&shown, 0).ok_or_else(loud)?;
     loop {
-        let looks = film
-            .looks()?
-            .get((from * RATE) as usize..(to * RATE) as usize);
-        let shown = Shown::whole(looks.unwrap_or_default());
-        let Some((changes, done)) = calm::changes(&shown, tried) else {
-            return Err(Wrong::new(
-                "flashes",
-                "The part flashes too often. That can cause a seizure. Choose another part.".into(),
-            ));
-        };
         let mut small = calmed(film, from, to, &changes, out)?;
-        if Shown::whole(small.looks()?).close() <= FLASHES_MAX {
+        let shown = Shown::whole(small.looks()?);
+        if shown.close() <= FLASHES_MAX {
             return Ok(small);
         }
-        tried = done + 1;
+        let (more, done) = calm::changes(&shown, tried + 1).ok_or_else(loud)?;
+        tried = done;
+        for (change, more) in changes.iter_mut().zip(more) {
+            change.then(more);
+        }
     }
 }
 

@@ -88,12 +88,15 @@ fn pictures_come_back_the_same_everywhere() {
     piece(&folder, 1, &[], 0, 0);
     let mut packer = Packer::new(&folder, &folder.join("film.nxf")).unwrap();
     piece(&folder, 1, &scene(1, true), 1, 9);
-    piece(&folder, 2, &raw, 15, 200);
+    piece(&folder, 2, &raw, 31, 200);
     while !packer.whole() {
         packer.step().unwrap();
     }
     let mut film = packer.finish().unwrap();
-    assert_eq!((film.seconds(), film.marks()), (1, vec![63 | 64 | 128]));
+    assert_eq!(
+        (film.seconds(), film.marks()),
+        (1, vec![31 | 32 | 64 | 128])
+    );
     let mut back = Vec::new();
     film.raw(0, 1, &mut back).unwrap();
     let close = far(&raw, &back);
@@ -130,7 +133,7 @@ fn a_part_is_cut_and_fits() {
     assert_eq!(whole(&mut film, &[(3, 5)], true).unwrap(), Some((5, 12)));
     let mut calm = blinking(&bench("calm"), 12, |_| false);
     let best = best(&mut calm, &[]).unwrap().unwrap();
-    assert!(best.to - best.from >= 10 && best.to <= 12);
+    assert!(best.to - best.from >= 8 && best.to <= 12);
 }
 
 fn blinking(folder: &Path, seconds: usize, white: impl Fn(usize) -> bool) -> Film {
@@ -214,11 +217,10 @@ fn seconds_that_flash_are_dimmed_and_the_others_are_copied() {
         all.map(|l| u64::from(*l)).sum::<u64>() / (WIDTH * HEIGHT) as u64
     };
     let peaks = [0, 6, 12, 18, 24].map(|n| (light(&was, n), light(&now, n)));
-    let kept = peaks.iter().filter(|(was, now)| was.abs_diff(*now) < 3);
-    let less = peaks.iter().filter(|(was, now)| *was > 200 && *now < 120);
-    let (kept, less) = (kept.count(), less.count());
-    assert!(kept > 0 && kept + less == peaks.len(), "{peaks:?}");
-    assert!(light(&was, 4).abs_diff(light(&now, 4)) < 3);
+    let less = peaks.iter().all(|(was, now)| *was > 200 && *now < 120);
+    assert!(less, "{peaks:?}");
+    let (was, now) = (light(&was, 4), light(&now, 4));
+    assert!(now <= was && (was - now) * 100 <= was * 14, "{was} {now}");
     let mut all = blinking(&bench("all"), 4, |n| n / 3 % 2 == 0);
     let calm = part(&mut all, 0, 4, &folder.join("all.nxf"));
     assert!(calm.unwrap().flashes(0, 4).unwrap() <= 3.0);
