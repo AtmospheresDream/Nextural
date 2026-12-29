@@ -522,7 +522,7 @@ static void order_page(nx_ctx *ctx)
 
 static void refusals_told(nx_ctx *ctx)
 {
-    static const uint16_t old[4] = {0}, beta[4] = {1, 1, 0, 9}, older[4] = {1, 1, 0, 3};
+    static const uint16_t old[4] = {0}, beta[4] = {2, 0, 0, 1}, older[4] = {1, 1, 0, 3};
     uint8_t key[16];
     char invite[65];
     uint32_t ip;
@@ -541,7 +541,7 @@ static void refusals_told(nx_ctx *ctx)
     mine->cb.refused(NULL, "", "version", old);
     assert(!strcmp(last_log, "Somebody could not join: you have Nextural " NX_VERSION ", the other one has an older one.") && !nx_session_behind());
     mine->cb.refused(NULL, "Kim", "version", beta);
-    assert(strstr(last_log, "the other one has 1.1.0-beta.9.") && nx_session_behind() == 1);
+    assert(strstr(last_log, "the other one has 2.0.0-beta.1.") && nx_session_behind() == 1);
     mine->cb.refused(NULL, "Kim", "version", older);
     assert(strstr(last_log, "the other one has 1.1.0-beta.3.") && !nx_session_behind());
     mine->cb.refused(NULL, "Kim", "version", mine->version);
