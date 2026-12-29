@@ -1096,6 +1096,40 @@ fn stock_levels_measure_and_have_no_errors() {
 }
 
 #[test]
+fn no_example_map_has_an_error() {
+    let Some(game) = std::env::var_os("NX_GAME") else {
+        eprintln!("skipped: NX_GAME is not set to a game folder");
+        return;
+    };
+    let stock = nxmap::stock_textures(Path::new(&game)).unwrap();
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let names = |folder: &Path, end: &str| -> Vec<String> {
+        let files = fs::read_dir(folder).into_iter().flatten().flatten();
+        let files = files.filter_map(|f| f.file_name().into_string().ok());
+        files
+            .filter_map(|f| Some(f.strip_suffix(end)?.to_owned()))
+            .collect()
+    };
+    let mut maps = 0;
+    for example in names(&examples, "") {
+        let folder = examples.join(&example);
+        let mut textures = stock.clone();
+        textures.extend(names(&folder.join("mapskin"), ".png"));
+        for plans in [folder.clone(), folder.join("plans")] {
+            for name in names(&plans, ".json") {
+                let text = fs::read_to_string(plans.join(format!("{name}.json"))).unwrap();
+                let plan = serde_json::from_str(&text).unwrap();
+                let mut missing = nxmap::inspect(&plan, &textures);
+                missing.retain(|p| p.weight == Weight::Error);
+                assert!(missing.is_empty(), "{example}, {name}: {missing:?}");
+                maps += 1;
+            }
+        }
+    }
+    assert!(maps > 10);
+}
+
+#[test]
 fn an_empty_door_mesh_uses_the_position_of_the_door() {
     let mut plan = example();
     plan["doors"][0]["kind"] = json!("usedoor");
