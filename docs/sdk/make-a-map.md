@@ -8,9 +8,11 @@ If you would rather write the map as a text file and build it in a terminal, tak
 
 You need your own copy of Zortch. You do not have to install Nextural to make a map, because Quarry brings what it needs.
 
-1. Download Quarry 0.1.2 for [Windows](https://github.com/AtmospheresDream/Nextural/releases/download/quarry-0.1.2/quarry-0.1.2-windows.zip) or for [Linux](https://github.com/AtmospheresDream/Nextural/releases/download/quarry-0.1.2/quarry-0.1.2-linux.tar.gz).
+1. Download Quarry 0.2.0 for [Windows](https://github.com/AtmospheresDream/Nextural/releases/download/quarry-0.2.0/quarry-0.2.0-windows.zip) or for [Linux](https://github.com/AtmospheresDream/Nextural/releases/download/quarry-0.2.0/quarry-0.2.0-linux.tar.gz).
 2. Unpack all of it into a folder of its own. Do not take the folder of the game, and on Linux not `/tmp`.
 3. Start `quarry.exe` on Windows or `quarry` on Linux. Windows may warn about it, because the program is not signed. Choose **More info**, then **Run anyway**.
+
+At the first start Quarry asks what it should look like. This page shows **Above**. The other two looks have the same tools with the same names and keys. Then it offers **Show me how to make a map**: a tour that builds a small map with you in eight steps. It is a good start. To go on with this page instead, choose **Let me look around myself**. The tour stays under **Help**.
 
 Quarry looks for Zortch by itself. If it says that Zortch was not found, choose **Tools, Folder of Zortch** and take the folder with `Zortch.exe` in it. In Steam you find it with a right click on Zortch, **Manage, Browse local files**. On Linux the game also needs a few 32-bit libraries. The [README](../../README.md#play-on-linux-without-wine) names them.
 
@@ -22,41 +24,41 @@ A map belongs to a mod, the folder that the game loads.
 2. Type a name, such as `My Map`.
 3. Click **Empty**, then **Create**.
 
-The view **Top** shows your map from above. It is black, because everything is solid rock until you cut a room out of it. **Front** and **Side** show the map from the front and from the side, and **3D** shows what the player will see. A small square of the grid is 64 units wide, as wide as the player.
+The large plan shows your map from above. It is empty, because everything is solid rock until you cut a room out of it. Under the plan stand **Top**, **Front**, **Side** and **3D**, which change what the large view shows. The small view at the upper right is 3D, what the player will see. A small square of the grid is 64 units wide, as wide as the player. The wheel makes the plan larger and smaller.
 
-The tools are the small pictures on the left. Hold the mouse over one, and its name and key show up. On the right stands a list, **A first room**. It puts the next tool into your hand by itself, in another order than this page. Close it with its cross and go on here.
+The tools are on the left. The line over the plan says what the one in your hand does.
 
 The seven other plans beside **Empty** are small maps that are ready to play. They are good to take apart later.
 
 ## 3. Draw two rooms
 
 1. Take **Room** (Shift+R). It is in your hand already when the map is empty.
-2. In **Top**, near the lower edge, drag a box about 10 squares wide and 8 high. Press Enter to keep it. A lamp comes with it.
+2. On the plan, near the lower edge, drag a box about 10 squares wide and 8 high. It stays when you let go, and a lamp comes with it.
 3. Take **Thing** (Shift+E), and click **Player start** in the list on the right. Then click in the room, near its lower wall. The player looks up from there, to the other end of the room.
-4. Take **Room** again. Drag a larger box above the first one, about 20 squares wide and 16 high. Leave two squares between them. Quarry puts a door into that gap. Press Enter.
+4. Take **Room** again. Drag a larger box above the first one, about 20 squares wide and 16 high. Leave two squares between them. Quarry puts a door into that gap.
 
-![The second room before Enter, with the door to the first one](pictures/map-rooms.png)
+![The second room, with the door to the first one](pictures/map-rooms.png)
 
-The lamps are weak at first, and the game would be very dark. Take **Select** (Shift+S) and click the lamp in the middle of the small room. On the right, click the number beside **Reaches**, press Ctrl+A, type `2000` and press Enter. Do the same with the lamp in the large room.
+If something goes wrong, Ctrl+Z takes it back, as many steps as you like. To change a room later, take **Select** (Shift+S) and click it. Drag its white squares, or press **W** to move it, **E** to turn it and **R** to scale it.
 
-If something goes wrong, Ctrl+Z takes it back, as many steps as you like. To change a room later, take **Select**, click the room and drag its white squares.
+If a room is too dark for you, click its lamp. On the right, **Reaches** says how far the light goes and **Brightness** how strong it is.
 
 ## 4. Put in the exit and play
 
-1. Take **Thing**. Click into the field with the magnifying glass, type `exit` and press Enter.
-2. In **Top**, click close to the upper wall of the large room. The button hangs on that wall.
-3. Open the list beside **Play** and choose **Play from the start of the map**.
+1. Take **Thing**. Click into the field **Find** over the list, type `exit` and press Enter.
+2. On the plan, click close to the upper wall of the large room. The button hangs on that wall.
+3. Click **Play**. In Classic, open the list beside it and choose **Play from the start of the map**.
 
 The first time takes a little longer, because Quarry makes a copy of the game for tests, about 300 MB. Your saved games and the game in Steam stay as they are.
 
-The game's own keys work. Walk to the door, which opens by itself, and cross the large room to the red button. Stand right in front of it until the word `EXIT` appears, and press the use key, normally E. The map ends. Press Alt+F4 to close the game and go on drawing. That works at any time while you play.
+The game's own keys work. Walk to the door, which opens by itself, and cross the large room to the red button. Stand right in front of it until the word `EXIT` appears, and press the use key, normally E. The map ends. Press Esc and the game closes, because there is no other map. Alt+F4 closes it at any time and brings you back to Quarry.
 
 **F9** plays too, but starts where the 3D view stands. That saves you the way when you try something at the end of a map. To move the 3D view, hold the right mouse button in it, look with the mouse and fly with W A S D.
 
 ## 5. Enemies, and an exit that opens when they are dead
 
-1. Take **Thing**. Click into the field with the magnifying glass, type `shotgun`, press Enter and click in front of the player. Do the same with `shells` and `soda`, beside it. A click into the field marks the old word, so you can type the next one over it.
-2. Do it once more with `brute`. Click three times in the upper half of the large room. Hold the button each time and pull down a little, so that they look towards the door.
+1. Take **Thing**. Click into **Find**, type `shotgun`, press Enter and click in front of the player. Do the same with `shells` and `soda`, beside it. A click into the field marks the old word, so you can type the next one over it.
+2. Do it once more with `brute`. Click three times in the upper half of the large room. Hold the button each time and pull down a little, so that they look towards the door. To turn one later, click it with **Select**, press **E** and pull its yellow arrow.
 3. Take **Select** (Shift+S) and drag a frame around the three brutes. Now all three are chosen. If the lamp is in the frame too, that does no harm.
 4. Take **Connect** (Shift+C) and click the exit.
 

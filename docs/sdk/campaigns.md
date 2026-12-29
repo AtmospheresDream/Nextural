@@ -8,8 +8,8 @@ In [Quarry](editor.md), Ctrl+M shows the whole campaign on one page. Above are a
 
 ![The campaign page with three maps](pictures/campaign.png)
 
-1. The small buttons beside **Maps** change the list. Hold the mouse over one to see its name. **New map**, the first one, asks for a name and a plan, puts the map after the chosen one and opens it. Ctrl+M leads back to this page.
-2. Two clicks on a map in the list open it. The arrows change the order. The cross takes a map out.
+1. The words beside **Maps** change the list. **New map** asks for a name and a plan, puts the map after the chosen one and opens it. Ctrl+M leads back to this page.
+2. Two clicks on a map in the list open it. **Earlier** and **Later** change the order, **Remove** takes a map out. In the look Classic all these are small pictures. Hold the mouse over one to see its name.
 3. **Begin a new episode here** cuts the row before the chosen map. **Join with the one before** puts two episodes together.
 4. Type a title and a story, and pick music and sky. The story is shown when the map begins.
 5. Ctrl+S saves. In the list beside Play, **Play the campaign** starts it from the first map.

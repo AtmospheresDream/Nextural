@@ -196,7 +196,7 @@ view = 90 -10
 | `view` | Yaw and pitch in degrees. Yaw 0 looks towards -Z, 90 towards -X, 180 towards +Z. A positive pitch looks up. |
 | `keep` | From 1 to 200. Whenever the player's health falls below this, it is filled up to it, once per frame. A single blow that takes all of it still kills. Without this key nothing is filled up. |
 
-Keyboard, mouse, gamepad and sound stay on. There is no time limit, and the game stays open until the author or the tool ends it. The map is started at the first frame of the main menu. The campaign, the scripts and the gameplay numbers of the mod count as in any new game, and every run begins with an empty store.
+Keyboard, mouse, gamepad and sound stay on. There is no time limit, and the game stays open until the author or the tool ends it. The main menu ends it too: when the author picks **End Game**, or presses Escape on the picture after the last map, the loader closes the game, because nothing is left to try there. A death, or the way to the next map, does not close it. The map is started at the first frame of the main menu. The campaign, the scripts and the gameplay numbers of the mod count as in any new game, and every run begins with an empty store.
 
 **The place.** The loader looks down from `at` for the floor and puts the player's feet there. Closer than 32 units to a wall he is moved away from it. The rays are the game's own, the ones monsters see with, so glass counts as a wall and creatures do not. When no such floor is found, he stands at the start point of the map and the log says why. The same place is used each time this map starts again, also after a death. Other maps of the campaign start at their own start points.
 
@@ -220,6 +220,7 @@ Keyboard, mouse, gamepad and sound stay on. There is no time limit, and the game
 | `script error: <mod> <file>:<line>: <message>` | A script made a mistake. `file` is the path in the mod's folder. The line is 0 when it is not known, for example when the file cannot be read. |
 | `test run: scripts read again, errors <N>` | The new scripts run. N counts the errors while they were read and while they handled `map_start`. |
 | `test run: scripts not read again: <why>` | The old scripts go on. |
+| `test run: back in the main menu` | The author has left the last map, and the loader closes the game. |
 | `test run: done` | The loader closes the game, because it was told to or because the map did not start. |
 | `shutdown` | The game ended in good order. Without this line it crashed or was ended from outside. |
 

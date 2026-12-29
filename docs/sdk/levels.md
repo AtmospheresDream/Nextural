@@ -46,12 +46,12 @@ A level is air cut out of solid. Rooms, corridors, tunnels and pits are air, and
 | `scale` | Units one repeat of a texture covers. Default 512. [Where a picture lies](#where-a-picture-lies) says where a repeat starts. |
 | `scales` | The same for single textures: `{"tile17": 1024}`. |
 | `pictures` | Textures of your own that `build` paints into the folder of the level, so no picture file has to travel with the plan. A plan has at most 64. `name` is the texture name to use in the plan: small letters, digits and `_`. `kind` `fall` is falling water, streaks from `dark` to `bright`, and needs `waterfall` in its name to move. `kind` `spot` is a soft pool of light in the color `bright`, and its middle lies where a repeat starts. Both are for `addmover` pieces. |
-| `lighting` | `quarry` if omitted. New maps in Quarry use `game`. In this setting lamp strength falls in a straight line to zero at the radius. Only the sun gives daylight. |
+| `lighting` | How the light is worked out: `zlightmap`, `game` or `quarry`, see [Three kinds of light](#three-kinds-of-light). New maps in Quarry use `zlightmap`. A plan without this key gets `quarry`, as before. |
 | `ambient` | Light everywhere, `[red, green, blue]` from 0 to 1. Default 0.12 each. |
-| `lightmap` | Side of the baked image: 128 to 4096, a power of two. Default 1024. A small level gets a smaller one than you ask for, once every 16 units have a point of light of their own. |
-| `sky` | Light from outdoors: `light` (the colour of the sky), `sun` (its colour), `angle` (the side the sun stands on: at 0 over −Z, so shadows fall towards +Z, and at 90 over −X), `height` 50 (degrees above the ground), `soft` 2 (degrees; larger blurs the edge of the shadows). |
+| `lightmap` | Side of the baked image: 128 to 4096, a power of two. Default 1024, with `zlightmap` 2048. A small level gets a smaller one than you ask for, once every 16 units have a point of light of their own. With `zlightmap` a point covers 16 units on most faces, 4 or 8 on small ones and 32 or 64 on very large ones, as long as the picture is no larger than 1024. The points of larger maps cover up to twice as much, and only then the picture grows to 2048. |
+| `sky` | Light from outdoors: `light` (the colour of the sky), `sun` (its colour), `angle` (the side the sun stands on: at 0 over −Z, so shadows fall towards +Z, and at 90 over −X), `height` 50 (degrees above the ground), `soft` 2 (degrees; larger blurs the edge of the shadows; only with `quarry`), `facing` (only with `zlightmap`: `true` gives less sun to a face that is turned away from it). |
 | `sectors` | `false` keeps the level in one piece for drawing. Default `true`, see [Speed](#speed). |
-| `draft` | `true` bakes a coarse light in a fraction of the time: one ray for each lamp, fewer bounces, no light from the open sky besides the sun. The Bottomless campaign uses it. Default `false`. |
+| `draft` | `true` bakes a coarse light in a fraction of the time: one ray for each lamp, fewer bounces, no light from the open sky besides the sun. The Bottomless campaign uses it. It changes nothing with `game` and `zlightmap`, which are quick already. Default `false`. |
 | `start` | `at`, `angle`. |
 | `exit` | `kind` `button` (default): `at`, `angle`, `label`, and a `tag` if it is locked until something sends that tag. The button goes on the wall behind it, which must be within 512 units. `zone`: a box, `min` and `max`. `tag`: ends the level when something sends that `tag`. |
 | `editor` | An object with notes of a level editor: groups, hidden parts, cameras, a word to the next person. The build ignores it, whatever it holds, up to 256 KiB. Each row of a list can have an `editor` of its own, up to 4 KiB. |
@@ -117,7 +117,7 @@ A side keeps its name when the thing moves or changes its size. A name that the 
 | Key | What it holds |
 | --- | --- |
 | `surfaces` | Changes the look inside a box: `min`, `max`, `side` (`any`, `floor`, `wall`, `ceiling`), `texture`, `scale`, `spec`. `"spec": "unlit"` makes it glow like a lamp, `"spec": "nocol"` lets everybody walk through. |
-| `lights` | `at`, `color`, `radius` 1200, `size` 48 (softer shadows when larger), `power` 1, `flare` (size of a star at the light, in the game's colour nearest to its own; try 64), `lamp` (a texture: puts a glowing panel of `size` on the ceiling above the light, with one whole picture on it). |
+| `lights` | `at`, `color`, `radius` 1200, `size` 48 (softer shadows when larger), `power` 1, `flare` (size of a star at the light, in the game's colour nearest to its own; try 64), `lamp` (a texture: puts a glowing panel of `size` on the ceiling above the light, with one whole picture on it), `facing` (only with `zlightmap`: `true` gives less light to a face that is turned away from the lamp). |
 | `actors` | `kind`, `at`, `angle`, `lift` (height above the floor, if the usual one is wrong), `tag`, `sends`, `wait` (enemies only), `skill`, `link` (the `name` of a mover it rides on), `set`. |
 | `movers` | `kind`, a box or `parts` (any of the solid parts), `texture`, `path`, `pivot` (the point it turns about), `angle` (the way it faces), `axis` (for `rotate`), `name`, `link`, `tag`, `sends`, `set`. |
 | `triggers` | `kind`, `min`, `max`, `tag`, `sends`, `set`. They stay where they are: a trigger takes no `link`. |
@@ -134,6 +134,32 @@ A side keeps its name when the thing moves or changes its size. A name that the 
 | Blue | `bluelight1`, `bluelight3`, `lightile04`, `light5` |
 | Green | `light18`, `lightile12`, `light7` |
 | Violet, pink | `lightile11`, `lightile19`, `light19` |
+
+### Three kinds of light
+
+| `lighting` | What you get |
+| --- | --- |
+| `zlightmap` | Light as in the maps that come with Zortch. It follows zlightmap, the light program by Mutantleg, used with his permission. A lamp gives its colour at its centre and fades in a straight line to nothing at its `radius`. All lamps and the sun are added up. Shadows have a slightly soft edge. |
+| `game` | An older form of that light, kept for the maps that were made with it. Lamps fade in the same way, and shadows have harder edges. |
+| `quarry` | Light that bounces off walls, soft shadows by the `size` of a lamp, and light from the open sky. |
+
+With `zlightmap` these settings count:
+
+| In the plan | What the light makes of it |
+| --- | --- |
+| `at`, `radius` of a light | The place of the lamp and how far it reaches. Most lamps in Zortch reach 1024. |
+| `color` × `power` | The brightness at the lamp. `power` 2 is twice as bright everywhere, and white is the end of the scale, so a strong lamp gets a white middle. |
+| `facing` | Leave it out. Nearly all lamps in Zortch light a wall in the same way from the side as from the front. With `true` the light goes down with the angle between the face and the way to the lamp. |
+| `size`, `flare`, `lamp` | Nothing. `size` is still the size of the panel, and `flare` that of the star. |
+| `sun`, `angle`, `height` of `sky` | The sun shines wherever nothing stands in its way, at the same strength on every face. With `facing` a face gets three quarters of it at most, and less when it is turned away. |
+| `light`, `soft` of `sky` | Nothing. Give a yard more `ambient` or a large lamp instead. |
+| `ambient` | The least light there is, also in the shade. It adds nothing where the lamps give more. |
+
+A face throws a shadow unless its texture is `sky` or its `spec` contains `noshad`, `novis` or `blend`. A door throws one from the middle of its leaf, so that both sides of the sill belong to their rooms. Other parts that move throw none, and neither do the panel of a `lamp` and the glowing part of a prop. A face that glows is always white.
+
+Small things in front of a face, such as a trim, a step or a pipe less than 48 units away from it, throw no shadow on it. That is how the maps of the game look. A closed door keeps the light out, and so does a wall 32 units thick. Behind a thinner wall a faint edge of light can show along its foot, and in very large maps behind one of 32 units as well.
+
+The picture is the same on each computer. Compared with 39 maps of the game, using the lamps and shapes saved with them, 92 of 100 points away from the edges of a face come out within 16 of 255 of the picture in the game. With the rules of zlightmap itself it is 88.
 
 **Things.** Enemies are `beast_…`, guns `gun_…`, ammunition `ammo_…`. Food is `food_soda` or `food_burger`, armour `armor_low`, `armor_med` or `armor_high`, a first-aid kit `item_healthkit`, keys `item_redkey`, `item_greenkey` and `item_bluekey`. `item_scuba`, `item_nightvision` and `item_boot` refill the diving gear, the night vision and the boots that keep lava from hurting. `nxmap read` on a stock level lists what it uses. A first-aid kit is not used up at once: the player carries it. When he picks it up it comes into his hands in place of the gun, large and green, until he chooses a gun again. So lay no kit right before a place that has to look good.
 
