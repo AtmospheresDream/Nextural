@@ -1,13 +1,14 @@
 size 1920 1080
 open rooms
 until Opened rooms
+do view.snap-both
 
 do tool.block
 drag 1250,390 1300,430
 key Enter
 do tool.select
 drag 420,300 520,300
-see across +192
+see across +160, middle of landing
 picture arrow.png
 hold Shift
 press 700,250

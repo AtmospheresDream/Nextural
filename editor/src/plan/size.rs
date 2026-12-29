@@ -18,6 +18,60 @@ pub fn middle((min, max): Limits) -> [f64; 3] {
     [0, 1, 2].map(|i| f64::midpoint(min[i], max[i]))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub mid: [f64; 3],
+    pub half: [f64; 3],
+    pub turn: f64,
+}
+
+impl Frame {
+    pub fn of((min, max): Limits) -> Frame {
+        Frame {
+            mid: middle((min, max)),
+            half: [0, 1, 2].map(|i| (max[i] - min[i]) / 2.0),
+            turn: 0.0,
+        }
+    }
+
+    pub fn limits(&self) -> Limits {
+        let at = |way: f64| [0, 1, 2].map(|i| self.mid[i] + self.half[i] * way);
+        (at(-1.0), at(1.0))
+    }
+
+    pub fn size(&self) -> [f64; 3] {
+        self.half.map(|v| v * 2.0)
+    }
+
+    pub fn axis(&self, i: usize) -> [f64; 3] {
+        let mut way = [0.0; 3];
+        way[i] = 1.0;
+        spun(way, self.turn)
+    }
+
+    fn about(&self, p: [f64; 3], turn: f64) -> [f64; 3] {
+        let q = spun([0, 1, 2].map(|i| p[i] - self.mid[i]), turn);
+        [0, 1, 2].map(|i| self.mid[i] + q[i])
+    }
+
+    pub fn grown(&self, ways: [i8; 3], size: [f64; 3], both: bool) -> Frame {
+        let old = self.size();
+        let mut slip = [0.0; 3];
+        for i in 0..3 {
+            let way = if i == 1 && ways[i] == 0 { 1 } else { ways[i] };
+            if !both {
+                slip[i] = (size[i] - old[i]) / 2.0 * f64::from(way);
+            }
+        }
+        let slip = spun(slip, self.turn);
+        Frame {
+            mid: [0, 1, 2].map(|i| self.mid[i] + slip[i]),
+            half: size.map(|v| v / 2.0),
+            turn: self.turn,
+        }
+    }
+}
+
 pub const ROOM_POWER: f64 = 1.7;
 
 pub fn room_light((min, max): Limits) -> (f64, f64) {
@@ -125,18 +179,7 @@ pub fn limits(kind: &str, row: &Value) -> Option<Limits> {
         }
         "stairs" | "ramps" | "walls" => {
             let (axis, from, to) = along(row)?;
-            let side = 2 - axis;
-            let (mut min, mut max) = around([from, to])?;
-            let wide = if kind == "walls" {
-                max[1] = min[1] + value(row, "height", 256.0);
-                value(row, "thickness", 32.0)
-            } else {
-                min[1] -= value(row, "thickness", 0.0);
-                value(row, "width", 256.0)
-            };
-            min[side] -= wide / 2.0;
-            max[side] += wide / 2.0;
-            Some((min, max))
+            beam(kind, row, axis, from, to)
         }
         "pillars" => {
             let at = point(row, "at")?;
@@ -149,7 +192,7 @@ pub fn limits(kind: &str, row: &Value) -> Option<Limits> {
             ))
         }
         "props" => {
-            let (at, [wide, high, deep]) = (point(row, "at")?, point(row, "size")?);
+            let (at, [wide, high, deep]) = (point(row, "at")?, prop_size(row)?);
             let angle = value(row, "angle", 0.0);
             let own = (
                 [at[0] - wide / 2.0, at[1], at[2] - deep / 2.0],
@@ -161,6 +204,91 @@ pub fn limits(kind: &str, row: &Value) -> Option<Limits> {
     }
 }
 
+fn prop_size(row: &Value) -> Option<[f64; 3]> {
+    let usual = || nxmap::prop_size(row.get("kind")?.as_str()?);
+    point(row, "size").or_else(usual)
+}
+
+fn beam(kind: &str, row: &Value, axis: usize, from: [f64; 3], to: [f64; 3]) -> Option<Limits> {
+    let side = 2 - axis;
+    let (mut min, mut max) = around([from, to])?;
+    let wide = if kind == "walls" {
+        max[1] = min[1] + value(row, "height", 256.0);
+        value(row, "thickness", 32.0)
+    } else {
+        min[1] -= value(row, "thickness", 0.0);
+        value(row, "width", 256.0)
+    };
+    min[side] -= wide / 2.0;
+    max[side] += wide / 2.0;
+    Some((min, max))
+}
+
+pub fn frame(kind: &str, row: &Value) -> Option<Frame> {
+    if let Some(limits) = limits(kind, row) {
+        return Some(Frame::of(limits));
+    }
+    let (own, turn) = match kind {
+        "blocks" | "movers" if row.get("parts").is_none() => (shape(row)?, value(row, "turn", 0.0)),
+        "props" => {
+            let (at, [wide, high, deep]) = (point(row, "at")?, prop_size(row)?);
+            let own = (
+                [at[0] - wide / 2.0, at[1], at[2] - deep / 2.0],
+                [at[0] + wide / 2.0, at[1] + high, at[2] + deep / 2.0],
+            );
+            (own, value(row, "angle", 0.0))
+        }
+        "stairs" | "ramps" | "walls" => {
+            let (from, to) = (point(row, "from")?, point(row, "to")?);
+            let (x, z) = (to[0] - from[0], to[2] - from[2]);
+            let half = x.hypot(z) / 2.0;
+            if half < 0.5 {
+                return None;
+            }
+            let mid = [0, 1, 2].map(|i| f64::midpoint(from[i], to[i]));
+            let own = beam(
+                kind,
+                row,
+                0,
+                [mid[0] - half, from[1], mid[2]],
+                [mid[0] + half, to[1], mid[2]],
+            )?;
+            (own, (-z).atan2(x).to_degrees())
+        }
+        _ => return None,
+    };
+    Some(Frame {
+        turn,
+        ..Frame::of(own)
+    })
+}
+
+pub fn bounds(kind: &str, row: &Value) -> Limits {
+    let (mut least, mut most) = ([1.0; 3], [64_000.0; 3]);
+    match kind {
+        "stairs" | "ramps" | "walls" => {
+            let axis = along(row).map_or(0, |a| a.0);
+            let side = 2 - axis;
+            least[axis] = 2.0;
+            if kind == "walls" {
+                most[side] = 4096.0;
+                most[1] = 32_000.0;
+                let holes = row.get("openings").and_then(Value::as_array);
+                let tops = holes.into_iter().flatten();
+                let top = |hole| value(hole, "sill", 0.0) + value(hole, "height", 208.0);
+                least[1] = tops.map(top).fold(1.0, f64::max);
+            } else {
+                (least[side], most[side]) = (8.0, 8192.0);
+                least[1] = value(row, "thickness", 0.0).max(1.0);
+            }
+        }
+        "pillars" => (least, most) = ([2.0, 1.0, 2.0], [16_384.0, 32_000.0, 16_384.0]),
+        "props" => (least, most) = ([8.0; 3], [4096.0; 3]),
+        _ => {}
+    }
+    (least, most)
+}
+
 #[derive(Clone, Copy)]
 struct Stretch {
     old: Limits,
@@ -170,12 +298,17 @@ struct Stretch {
 impl Stretch {
     fn to(&self, axis: usize, v: f64) -> f64 {
         let ((min, max), (low, high)) = (self.old, self.new);
-        if min[axis] == low[axis] && max[axis] == high[axis] {
+        if (min[axis] - low[axis]).abs() < 1e-6 && (max[axis] - high[axis]).abs() < 1e-6 {
             return v;
         }
         let long = max[axis] - min[axis];
         if long <= 0.0 {
             return v + low[axis] - min[axis];
+        }
+        for (end, to) in [(min[axis], low[axis]), (max[axis], high[axis])] {
+            if (v - end).abs() < 1e-3 {
+                return to;
+            }
         }
         (low[axis] + (v - min[axis]) / long * (high[axis] - low[axis])).round()
     }
@@ -185,7 +318,16 @@ impl Stretch {
     }
 
     fn limits(&self, (min, max): Limits) -> Limits {
-        (self.point(min), self.point(max))
+        let (low, high) = (self.point(min), self.point(max));
+        (low, [0, 1, 2].map(|i| high[i].max(low[i] + 1.0)))
+    }
+
+    fn per(&self) -> [f64; 3] {
+        let long = |(min, max): Limits, i: usize| max[i] - min[i];
+        [0, 1, 2].map(|i| match long(self.old, i) {
+            old if old > 0.0 => long(self.new, i) / old,
+            _ => 1.0,
+        })
     }
 }
 
@@ -220,9 +362,10 @@ fn fit_pillar(row: &mut Value, old: Limits, new: Limits) {
     };
     let more = wide / was[0].max(1.0);
     if let Some(top) = row.get("top").and_then(Value::as_f64) {
-        set(row, "top", (top * more).round());
+        set(row, "top", (top * more).round().min(8192.0));
     }
-    set(row, "radius", value(row, "radius", 64.0) * more);
+    let foot = (value(row, "radius", 64.0) * more).clamp(1.0, 8192.0);
+    set(row, "radius", foot);
     set(row, "height", max[1] - min[1]);
     let at = [0, 2].map(|i| {
         let still = !moved[i / 2] && min[i] == old.0[i];
@@ -282,7 +425,7 @@ pub fn fit(kind: &str, row: &mut Value, old: Limits, new: Limits) {
             if kind == "walls" {
                 (from[1], end[1]) = (min[1], min[1]);
                 set(row, "height", size[1]);
-                set(row, "thickness", size[side]);
+                set(row, "thickness", size[side].min(4096.0));
             } else {
                 let foot = (min[1] + value(row, "thickness", 0.0)).min(max[1]);
                 (from[1], end[1]) = if from[1] <= end[1] {
@@ -290,7 +433,7 @@ pub fn fit(kind: &str, row: &mut Value, old: Limits, new: Limits) {
                 } else {
                     (max[1], foot)
                 };
-                set(row, "width", size[side]);
+                set(row, "width", size[side].clamp(8.0, 8192.0));
             }
             row["from"] = list(&from);
             row["to"] = list(&end);
@@ -302,10 +445,55 @@ pub fn fit(kind: &str, row: &mut Value, old: Limits, new: Limits) {
             } else {
                 [size[0], size[2]]
             };
-            row["size"] = list(&[wide, size[1], long].map(|v| v.clamp(8.0, 4096.0)));
-            row["at"] = list(&[mid[0], min[1], mid[2]]);
+            put_prop(row, mid, [wide, size[1], long]);
         }
         _ => fit_shape(row, &to),
+    }
+}
+
+pub fn grows(old: Limits, new: Limits) -> [f64; 3] {
+    Stretch { old, new }.per()
+}
+
+pub fn moved_to(old: Limits, new: Limits, p: [f64; 3]) -> [f64; 3] {
+    Stretch { old, new }.point(p)
+}
+
+fn put_prop(row: &mut Value, mid: [f64; 3], size: [f64; 3]) {
+    row["size"] = list(&size.map(|v| v.clamp(8.0, 4096.0)));
+    row["at"] = list(&[mid[0], mid[1] - size[1] / 2.0, mid[2]]);
+}
+
+pub fn reshape(kind: &str, row: &mut Value, old: Frame, new: Frame) {
+    let (was, now) = (old.limits(), new.limits());
+    if old.turn == 0.0 {
+        fit(kind, row, was, now);
+        return;
+    }
+    let to = Stretch { old: was, new: now };
+    match kind {
+        "stairs" | "ramps" | "walls" => {
+            for key in ["from", "to"] {
+                if let Some(p) = point(row, key) {
+                    let own = old.about(p, -old.turn);
+                    row[key] = list(&[own[0], own[1], old.mid[2]]);
+                }
+            }
+            fit(kind, row, was, now);
+            for key in ["from", "to"] {
+                if let Some(p) = point(row, key) {
+                    row[key] = list(&new.about(p, new.turn));
+                }
+            }
+        }
+        "props" => put_prop(row, new.mid, new.size()),
+        _ => {
+            fit_shape(row, &to);
+            if let Some(pivot) = point(row, "pivot") {
+                let own = to.point(old.about(pivot, -old.turn));
+                row["pivot"] = list(&new.about(own, new.turn));
+            }
+        }
     }
 }
 
@@ -313,6 +501,34 @@ pub fn stretch(kind: &str, row: &mut Value, old: Limits, new: Limits) {
     let to = Stretch { old, new };
     if let Some(own) = limits(kind, row) {
         fit(kind, row, own, to.limits(own));
+        return;
+    }
+    if let Some(own) = frame(kind, row) {
+        let (per, (least, most)) = (to.per(), bounds(kind, row));
+        let long = |i: usize| {
+            let way = own.axis(i);
+            let more = (0..3).map(|k| (way[k] * per[k]).powi(2)).sum::<f64>();
+            (own.half[i] * 2.0 * more.sqrt())
+                .round()
+                .clamp(least[i], most[i])
+        };
+        let next = Frame {
+            mid: to.point(own.mid),
+            half: [0, 1, 2].map(|i| long(i) / 2.0),
+            turn: own.turn,
+        };
+        reshape(kind, row, own, next);
+        return;
+    }
+    if let Some(parts) = row.get_mut("parts").and_then(Value::as_object_mut) {
+        for (kind, list) in parts {
+            for part in list.as_array_mut().into_iter().flatten() {
+                stretch(kind, part, old, new);
+            }
+        }
+        if let Some(pivot) = point(row, "pivot") {
+            row["pivot"] = list(&to.point(pivot));
+        }
         return;
     }
     if let Some(at) = point(row, "at").or_else(|| point(row, "from")) {
@@ -354,6 +570,10 @@ fn push_corner(row: &mut Value, i: usize, out: [f64; 3], by: f64) -> bool {
 }
 
 pub fn spun(p: [f64; 3], degrees: f64) -> [f64; 3] {
+    spun_about(p, 1, degrees)
+}
+
+pub fn spun_about(p: [f64; 3], axis: usize, degrees: f64) -> [f64; 3] {
     let quarters = degrees.rem_euclid(360.0) / 90.0;
     let (sin, cos) = match quarters {
         0.0 => (0.0, 1.0),
@@ -362,7 +582,11 @@ pub fn spun(p: [f64; 3], degrees: f64) -> [f64; 3] {
         3.0 => (-1.0, 0.0),
         _ => degrees.to_radians().sin_cos(),
     };
-    [p[0] * cos + p[2] * sin, p[1], p[2] * cos - p[0] * sin]
+    let (i, j) = ((axis + 1) % 3, (axis + 2) % 3);
+    let mut out = p;
+    out[i] = p[i] * cos - p[j] * sin;
+    out[j] = p[j] * cos + p[i] * sin;
+    out
 }
 
 fn push_box(row: &mut Value, side: &str, by: f64) -> bool {
@@ -489,7 +713,7 @@ pub fn push(kind: &str, row: &mut Value, side: &str, out: [f64; 3], by: f64) -> 
                 "front" | "back" => 2,
                 _ => return false,
             };
-            let Some(mut size) = point(row, "size") else {
+            let Some(mut size) = prop_size(row) else {
                 return false;
             };
             let next = (size[axis] + by).clamp(8.0, 4096.0);
@@ -572,6 +796,107 @@ mod tests {
 
     fn near(a: Limits, b: Limits) -> bool {
         (0..3).all(|i| (a.0[i] - b.0[i]).abs() < 0.6 && (a.1[i] - b.1[i]).abs() < 0.6)
+    }
+
+    fn turned() -> Vec<(&'static str, Value)> {
+        vec![
+            (
+                "blocks",
+                json!({"min": [0, 0, 0], "max": [128, 64, 256], "turn": 30}),
+            ),
+            (
+                "props",
+                json!({"kind": "crate", "at": [64, 0, 128], "size": [128, 64, 256], "angle": -50}),
+            ),
+            (
+                "props",
+                json!({"kind": "couch", "at": [64, 0, 128], "angle": 20}),
+            ),
+            (
+                "movers",
+                json!({"kind": "vator", "min": [0, 0, 0], "max": [128, 64, 256], "turn": 30, "path": [{"by": [0, 128, 0]}]}),
+            ),
+            (
+                "walls",
+                json!({"from": [0, 0, 0], "to": [200, 0, 300], "height": 256, "thickness": 32}),
+            ),
+            (
+                "stairs",
+                json!({"from": [0, 0, 0], "to": [400, 128, 300], "width": 256}),
+            ),
+            (
+                "ramps",
+                json!({"from": [0, 0, 0], "to": [400, 128, 300], "width": 256, "thickness": 16}),
+            ),
+        ]
+    }
+
+    #[test]
+    fn a_turned_thing_grows_along_its_own_sides_and_keeps_the_other_side() {
+        for (kind, row) in turned() {
+            let old = frame(kind, &row).unwrap();
+            assert!(old.turn != 0.0, "{kind}");
+            for (ways, both) in [
+                ([1, 0, 0], false),
+                ([-1, 0, 0], false),
+                ([0, 1, 0], false),
+                ([0, 0, 1], true),
+            ] {
+                let i = (0..3).find(|i| ways[*i] != 0).unwrap();
+                let mut size = old.size();
+                size[i] += 64.0;
+                let new = old.grown(ways, size, both);
+                let mut now = row.clone();
+                reshape(kind, &mut now, old, new);
+                let got = frame(kind, &now).unwrap();
+                for k in 0..3 {
+                    assert!(
+                        (got.mid[k] - new.mid[k]).abs() < 1.6,
+                        "{kind} {ways:?} {got:?} {new:?}"
+                    );
+                    assert!(
+                        (got.half[k] - new.half[k]).abs() < 1.6,
+                        "{kind} {ways:?} {got:?} {new:?}"
+                    );
+                }
+                let end = |f: &Frame, way: f64| {
+                    let axis = f.axis(i);
+                    [0, 1, 2].map(|k| f.mid[k] + axis[k] * f.half[i] * way)
+                };
+                if !both {
+                    let way = -f64::from(ways[i]);
+                    let (p, q) = (end(&old, way), end(&got, way));
+                    let far: f64 = (0..3).map(|k| (p[k] - q[k]).powi(2)).sum();
+                    assert!(far.sqrt() < 2.0, "{kind} {ways:?} {p:?} {q:?}");
+                }
+                made(kind, &now);
+            }
+        }
+    }
+
+    #[test]
+    fn turned_things_grow_with_a_group() {
+        for (kind, row) in turned() {
+            let own = frame(kind, &row).unwrap();
+            let old = ([-512.0, 0.0, -512.0], [512.0, 256.0, 512.0]);
+            let new = ([-512.0, 0.0, -512.0], [1536.0, 512.0, 1536.0]);
+            let mut now = row.clone();
+            stretch(kind, &mut now, old, new);
+            let got = frame(kind, &now).unwrap();
+            for k in 0..3 {
+                let part = got.half[k] / own.half[k];
+                assert!((part - 2.0).abs() < 0.05, "{kind} {own:?} {got:?}");
+            }
+            assert!((got.turn - own.turn).abs() < 0.5);
+        }
+    }
+
+    #[test]
+    fn a_group_never_makes_a_thing_flat() {
+        let mut row = json!({"min": [0, 0, 0], "max": [4, 4, 4]});
+        let old = ([0.0; 3], [512.0; 3]);
+        stretch("blocks", &mut row, old, ([0.0; 3], [32.0; 3]));
+        made("blocks", &row);
     }
 
     #[test]

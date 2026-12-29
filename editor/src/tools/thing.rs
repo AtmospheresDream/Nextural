@@ -1,8 +1,9 @@
-use super::{Hand, Space};
+use super::{Hand, Space, magnet};
 use crate::desk::{Desk, Tool};
 use crate::keys;
 use crate::look::{Tint, thin, view as colour};
 use crate::plan::kinds::{self, Group, KINDS, Kind};
+use crate::plan::size::Limits;
 use crate::plan::{Place, class, rows};
 use crate::ui::{Touch, Ui};
 use crate::view::wire::tint;
@@ -49,6 +50,18 @@ fn is_box(kind: &Kind) -> bool {
 
 fn hangs(kind: &Kind) -> bool {
     kind.group == Group::Switches && kind.kind.starts_with("switch_") || kind.list == "exit"
+}
+
+const NONE: Limits = ([0.0; 3], [0.0; 3]);
+
+fn size(kind: &Kind) -> Limits {
+    let (half, high) = match kind.group {
+        _ if is_box(kind) => return NONE,
+        _ if hangs(kind) => (1.0, 32.0),
+        Group::Enemies => (40.0, 160.0),
+        _ => (24.0, 64.0),
+    };
+    ([-half, 0.0, -half], [half, high, half])
 }
 
 fn room_at(desk: &Desk, at: [f64; 3], axes: [usize; 2], near: f64) -> Option<([f64; 3], [f64; 3])> {
@@ -189,9 +202,13 @@ impl Thing {
         let (a, b, _) = view.kind.axes();
         let other = 3 - a - b;
         let mut at = view.to_map(mouse);
-        (at[a], at[b]) = (desk.snapped(at[a]), desk.snapped(at[b]));
         let near = self.near(desk);
         let (min, max) = room_at(desk, at, [a, b], near[other])?;
+        at[other] = near[other].clamp(min[other], max[other]);
+        at = magnet::put(desk, kind.list, at, size(kind), &[a, b], &[], &[]);
+        for i in [a, b] {
+            at[i] = at[i].clamp(min[i], max[i]);
+        }
         if !is_box(kind) {
             for i in [a, b].into_iter().filter(|i| *i != 1) {
                 at[i] = off_the_wall(at[i], min[i], max[i], OFF);
@@ -253,10 +270,12 @@ impl Thing {
         let from = held.corner?;
         let (a, b, _) = view.kind.axes();
         let other = 3 - a - b;
-        let to = view.to_map(mouse);
+        let mut to = view.to_map(mouse);
+        to[other] = from[other];
+        let to = magnet::put(desk, "triggers", to, NONE, &[a, b], &[], &[]);
         let mut out = [from, from];
         for i in [a, b] {
-            out[1][i] = desk.snapped(to[i]);
+            out[1][i] = to[i];
         }
         let deep = if other == 1 { HIGH } else { HIGH / 2.0 };
         let (min, max) =
@@ -424,19 +443,16 @@ impl Hand for Thing {
         let kind = kind(desk);
         let hit = pick::wall(&desk.live.shape, view.eye.at, view.ray(ui.mouse));
         self.over = hit.and_then(|hit| {
-            let snap = |v: [f64; 3]| [desk.snapped(v[0]), v[1], desk.snapped(v[2])];
+            let snap =
+                |v, axes: &[usize]| magnet::put(desk, kind.list, v, size(kind), axes, &[], &[]);
             if hit.normal[1] > 0.5 {
-                return Some(self.turned(desk, snap(hit.at).map(f64::round)));
+                return Some(self.turned(desk, snap(hit.at, &[0, 2]).map(f64::round)));
             }
             let out = if hangs(kind) { OFF } else { 64.0 };
             let at = [0, 1, 2].map(|i| hit.at[i] + hit.normal[i] * out);
             let low = floor(desk, at)?;
-            let mut at = [at[0], low, at[2]];
-            for i in [0, 2] {
-                if hit.normal[i].abs() < 0.5 {
-                    at[i] = desk.snapped(at[i]);
-                }
-            }
+            let free = [0, 2].into_iter().filter(|i| hit.normal[*i].abs() < 0.5);
+            let at = snap([at[0], low, at[2]], &free.collect::<Vec<usize>>());
             let mut spot = self.turned(desk, at.map(f64::round));
             if hit.normal[1].abs() < 0.5 {
                 spot.angle = if hangs(kind) {

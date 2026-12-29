@@ -1,4 +1,4 @@
-use super::{Hand, Space, grips, select, space_line};
+use super::{Hand, Space, grips, magnet, select, space_line};
 use crate::desk::{Desk, Kind};
 use crate::keys;
 use crate::look::{Tint, rgb, thin, view as colour};
@@ -176,14 +176,12 @@ impl Hand for Cut {
         }
         let far = (0..2).any(|i| (ui.mouse[i] - touch.from[i]).abs() > 3.0);
         let (a, b, _) = view.kind.axes();
-        let snapped = |mut p: [f64; 3]| {
-            (p[a], p[b]) = (desk.snapped(p[a]), desk.snapped(p[b]));
-            p
-        };
+        let none = ([0.0; 3], [0.0; 3]);
+        let snapped = |p| magnet::put(desk, "blocks", p, none, &[a, b], &[], &[]);
         if far {
             self.drawing = true;
-            let mut to = snapped(view.to_map(ui.mouse));
             let from = snapped(view.to_map(touch.from));
+            let mut to = snapped(view.to_map(ui.mouse));
             if keys::shift(ui.mods) {
                 let flat = (to[a] - from[a]).abs() >= (to[b] - from[b]).abs();
                 let still = if flat { b } else { a };

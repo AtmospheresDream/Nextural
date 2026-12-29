@@ -635,28 +635,41 @@ impl Page<'_> {
         }
         let all = self.rows(desk);
         let boxes: Vec<_> = all.iter().map(|r| size::limits(list, r)).collect();
-        if !boxes.iter().all(Option::is_some) {
+        let own: Vec<_> = all.iter().map(|r| size::frame(list, r)).collect();
+        if !own.iter().all(Option::is_some) {
             return;
         }
+        let turned = boxes.iter().any(Option::is_none);
         let moves = desk.doc.is_sketch() && desk.column.fresh.is_none();
-        let wide =
-            |b: &Option<size::Limits>| b.map(|(min, max)| [0, 1, 2].map(|i| max[i] - min[i]));
-        let sizes: Vec<_> = boxes.iter().map(wide).collect();
+        let wide = |(b, own): (&Option<size::Limits>, &Option<size::Frame>)| match b {
+            Some((min, max)) => Some([0, 1, 2].map(|i| max[i] - min[i])),
+            None => own.map(|f| f.size()),
+        };
+        let sizes: Vec<_> = boxes.iter().zip(&own).map(wide).collect();
         if let Some((axis, value)) = self.point(sheet, "Size", &sizes, 1.0, moves) {
             apply(desk, "Change size", false, |row| {
                 if let Some((min, max)) = size::limits(list, row) {
                     let mut to = max;
                     to[axis] = min[axis] + value;
                     size::fit(list, row, (min, max), (min, to));
+                } else if let Some(own) = size::frame(list, row) {
+                    let (mut to, mut ways) = (own.size(), [0; 3]);
+                    (to[axis], ways[axis]) = (value, 1);
+                    size::reshape(list, row, own, own.grown(ways, to, false));
                 }
             });
         }
-        let places: Vec<_> = boxes.iter().map(|b| b.map(|b| b.0)).collect();
-        let next = self.point(sheet, "Place", &places, f64::NEG_INFINITY, moves);
+        let place = |row: &Value| match size::limits(list, row) {
+            Some((min, _)) if !turned => Some(min),
+            _ => size::frame(list, row).map(|f| f.mid),
+        };
+        let places: Vec<_> = all.iter().map(place).collect();
+        let label = if turned { "Middle" } else { "Place" };
+        let next = self.point(sheet, label, &places, f64::NEG_INFINITY, moves);
         if let Some((axis, value)) = next {
             let by = |row: &Value| {
                 let mut by = [0.0; 3];
-                by[axis] = value - size::limits(list, row).map_or(value, |b| b.0[axis]);
+                by[axis] = value - place(row).map_or(value, |p| p[axis]);
                 by
             };
             if desk.column.fresh.is_some() {

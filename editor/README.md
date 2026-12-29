@@ -124,7 +124,7 @@ pub trait Hand {
 }
 ```
 
-`flat` runs before the view is drawn, so what it does is on the screen in the same frame. `view.to_map(spot)` and `view.to_view(place)` turn places of the map into places on the screen and back. `view.kind.axes()` says which two axes the view shows. The third number of `to_map` is the middle of the view, so take the depth from somewhere else. `desk.snapped(value)` puts a number on the grid if the grid is on. `view.port` is there in the two `_over` functions, for drawing own lines with `ui.stage`. Moving the view, zoom, flying and the menu on the right button are done by the views themselves.
+`flat` runs before the view is drawn, so what it does is on the screen in the same frame. `view.to_map(spot)` and `view.to_view(place)` turn places of the map into places on the screen and back. `view.kind.axes()` says which two axes the view shows. The third number of `to_map` is the middle of the view, so take the depth from somewhere else. `desk.snapped(value)` makes a number whole, and puts it on the grid if the magnet keeps to the grid. A tool that moves or draws something asks the magnet instead, see below. `view.port` is there in the two `_over` functions, for drawing own lines with `ui.stage`. Moving the view, zoom, flying and the menu on the right button are done by the views themselves.
 
 `tools/select.rs` is a full example. It is also where `choose(desk, place, more)` lives, which takes the whole group of a thing.
 
@@ -134,11 +134,37 @@ A tool that puts something down chooses it and sets `desk.put = desk.doc.picks()
 
 A thing that is drawn but not kept is a draft. `draft::begin(desk, "blocks", row)` starts or replaces it. The row lies in `desk.column.fresh`, where the right column changes it as well, and `desk.draft.more` holds the rows that come with it, such as the door of a room. The plan shows the draft as a sketch, so all views draw it. Enter, Esc, undo and the change of the tool are handled in `tools/mod.rs`.
 
-`tools/grips.rs` draws and moves the handles for all building tools, for a draft and for what is selected. It gets the mouse before the tool does. A new kind of row needs an arm in `size::limits` and `size::fit`, then it has handles. `spots` lists rows that have points instead of a box, `stops` the way of a moving part.
+Three files make the handles for all building tools, for a draft and for what is selected. They get the mouse before the tool does.
+
+- `tools/grips.rs` says which handles there are (`flat_all`, `space_spots`) and what a thing can do: `goes` for moving, `turn::can_turn` for turning, `frame` and `free` for the size.
+- `tools/handles.rs` knows the modes and how a handle looks. `Sight` is one of the four views. It gives the length of one dot of the screen at a place, so handles have the same size at every distance. `hot` finds the handle under the pointer, `draw` paints all of them with `ui.paint`, which is the same in OpenGL 2.1.
+- `tools/pull.rs` is one drag. A `Track` turns the way of the mouse into units, degrees or a factor, `go` changes the plan from the kept one in each frame. For pieces it asks `nxmap` whether the new row is allowed, and keeps the last good one if not. A second turn of the same things starts from the plan before the first one (`Spin`), so a ring that comes back gives the old numbers. `breaks` names the doors that a move leaves without a place.
+
+A new kind of row needs an arm in `size::limits` and `size::fit`, and one in `size::frame` and `size::reshape` if it can stand at an angle. `size::bounds` has the smallest and largest size. `spots` lists rows that have points instead of a box, `stops` the way of a moving part. In a script the handles are called `@hand.3d.across`, `@hand.top.ring-up`, `@hand.top.look`, `@hand.front.top` and so on, `list hand` prints them.
 
 Two rules keep it quick. A tool calls `ui.again()` or changes a sketch only if something is different from the frame before, otherwise the program never rests. What has to be known about all things of a map is counted once for each state of the plan, see `Around`.
 
 `tick` can take Esc with `ui.key(keys::ESC)`. If it does not, Esc goes back to Select.
+
+### The magnet
+
+`tools/magnet.rs` finds the parts of other things that are near. It gives the whole answer: the click, the grid and the rounding to whole units. A tool calls one of these in each frame of a drag, always with what was there when the drag began:
+
+```rust
+magnet::moved(desk, old, anchor, by, &places)      // how far these things go. An axis with 0 stays
+magnet::carried(desk, old, anchor, by, &places, copy)   // the same for a drag with the mouse in the view
+magnet::sized(desk, old, ways, by, &places)        // the box when the sides in ways are pulled
+magnet::drawn(desk, list, limits, &[a, b])         // a new box
+magnet::put(desk, list, at, around, &[a, b], &marks, &places)   // one point, marks are points it may line up with
+magnet::says(desk)                                 // ", side of Block 3" for the status bar
+magnet::clear(desk)                                // Esc
+```
+
+The lines and words are drawn by `tools/mod.rs`. If a tool changes the box after that, `magnet::checks(desk, limits)` drops the lines that are no longer true. `magnet::rock(desk)` says how much rock a room has to keep, for `near::keeps`.
+
+Things that touch click from 8 dots away. Lining up with something farther off starts at 3 dots, so that a drag stays free. The parts are collected once for each state of the plan. On a map with 2,000 things one step of a drag takes less than a millisecond.
+
+`desk.snaps()` is the state, `desk.snap_to(Snap::Parts)` sets it. `desk.grid.loose` is true while Ctrl is held in a drag.
 
 ## A panel
 
@@ -171,7 +197,7 @@ Everybody who checks a plan calls `live::faults(plan, &sent, &textures)`, never 
 
 | Area | Files |
 | --- | --- |
-| Tools and views | `tools/select.rs`, `stands.rs`, `room.rs`, `door.rs`, `block.rs`, `lift.rs`, `light.rs`, `cut.rs`, `draw.rs`, `draft.rs`, `grips.rs`, `turning.rs`, `go.rs`, `plan/size.rs`, `plan/turn.rs`, `plan/corners.rs`, `plan/near.rs`, `parts/flat.rs`, `parts/space.rs`, `parts/strip.rs`, `view/wire.rs`, `view/pick.rs`, `view/mod.rs` |
+| Tools and views | `tools/select.rs`, `stands.rs`, `room.rs`, `door.rs`, `block.rs`, `lift.rs`, `light.rs`, `cut.rs`, `draw.rs`, `draft.rs`, `grips.rs`, `handles.rs`, `pull.rs`, `magnet.rs`, `turning.rs`, `go.rs`, `plan/size.rs`, `plan/turn.rs`, `plan/corners.rs`, `plan/near.rs`, `parts/flat.rs`, `parts/space.rs`, `parts/strip.rs`, `view/wire.rs`, `view/pick.rs`, `view/mod.rs` |
 | Right column and faults | `parts/column.rs`, `parts/values.rs`, `parts/shelf.rs`, `parts/checks.rs`, `parts/find.rs`, `parts/guide.rs`, `parts/map_sheet.rs`, `parts/sides.rs`, `parts/stock.rs`, `parts/ties.rs`, `tools/thing.rs`, `tools/connect.rs`, `view/links.rs`, `plan/kinds.rs`, `plan/fields.rs`, `plan/links.rs`, `plan/mend.rs` |
 | Textures, models and light | `view/scene.rs`, `view/skins.rs`, `view/about.rs`, `view/models.rs`, `view/sky.rs`, `view/light.rs`, `plan/faces.rs`, `parts/hand.rs`, `parts/browser.rs`, `tools/texture.rs`, and the part for `Tool::Texture` in `parts/strip.rs` |
 | Scripts | `code/`, `luau.rs`, `parts/script.rs`, `parts/pieces.rs`, `parts/log.rs` |

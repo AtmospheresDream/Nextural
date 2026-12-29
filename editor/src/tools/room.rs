@@ -1,6 +1,6 @@
 use super::draw::{Draw, room_at};
 use super::light::{BELOW, Light};
-use super::{Hand, draft, grips};
+use super::{Hand, draft, grips, magnet};
 use crate::commands::Do;
 use crate::desk::{Desk, Kind};
 use crate::keys;
@@ -19,6 +19,8 @@ const CORNERS: usize = 1;
 const ROUND: usize = 2;
 const TUNNEL: usize = 3;
 const PIT: usize = 4;
+const CLOSES: f32 = 8.0;
+const NONE: Limits = ([0.0; 3], [0.0; 3]);
 
 struct Offer {
     name: String,
@@ -33,6 +35,7 @@ pub struct Room {
     wanted: HashMap<String, bool>,
     last: Option<String>,
     path: Vec<[f64; 3]>,
+    aim: Option<(Kind, [f64; 3])>,
     seen: Option<Value>,
     lit: bool,
 }
@@ -169,17 +172,8 @@ impl Room {
         false
     }
 
-    fn click(&mut self, ui: &mut Ui, view: &Flat, desk: &mut Desk) {
+    fn aims(&self, ui: &Ui, view: &Flat, desk: &Desk) -> [f64; 3] {
         let tunnel = desk.strip.room == TUNNEL;
-        if !tunnel && view.kind != Kind::Top {
-            desk.say("Click the corners in the top view.");
-            return;
-        }
-        if draft::is_on(desk) {
-            self.path = draft::row(desk)
-                .map(|r| grips::spots("", r))
-                .unwrap_or_default();
-        }
         let (a, b, _) = view.kind.axes();
         let mut p = view.to_map(ui.mouse);
         let last = self.path.last().copied();
@@ -193,7 +187,23 @@ impl Room {
         {
             p[1] = at[1];
         }
-        (p[a], p[b]) = (desk.snapped(p[a]), desk.snapped(p[b]));
+        let list = if tunnel { "tunnels" } else { "rooms" };
+        p = magnet::put(desk, list, p, NONE, &[a, b], &self.path, &[]);
+        let first = self.path.first().map(|f| view.to_view(*f));
+        if first.is_some_and(|f| (0..2).all(|i| (f[i] - ui.mouse[i]).abs() <= CLOSES)) {
+            magnet::clear(desk);
+            p = self.path[0];
+        }
+        p
+    }
+
+    fn click(&mut self, ui: &mut Ui, view: &Flat, desk: &mut Desk) {
+        let tunnel = desk.strip.room == TUNNEL;
+        if !tunnel && view.kind != Kind::Top {
+            desk.say("Click the corners in the top view.");
+            return;
+        }
+        let p = self.aims(ui, view, desk);
         if self.path.len() > 2 && self.path.first() == Some(&p) && !tunnel {
             draft::keep(desk);
             self.clears();
@@ -289,6 +299,17 @@ impl Hand for Room {
         }
         if matches!(desk.strip.room, CORNERS | TUNNEL) {
             ui.cursor = Shape::Cross;
+            if draft::is_on(desk) {
+                self.path = draft::row(desk)
+                    .map(|r| grips::spots("", r))
+                    .unwrap_or_default();
+            }
+            let can = view.kind == Kind::Top || desk.strip.room == TUNNEL;
+            if touch.over && can && touch.held.is_none() {
+                self.aim = Some((view.kind, self.aims(ui, view, desk)));
+            } else if self.aim.is_some_and(|a| a.0 == view.kind) {
+                self.aim = None;
+            }
             if touch.click {
                 self.click(ui, view, desk);
             }
@@ -351,7 +372,11 @@ impl Hand for Room {
                 ui.tag([x, y], words, colour::DOOR);
             }
         }
-        if !self.path.is_empty() && matches!(desk.strip.room, CORNERS | TUNNEL) {
+        let clicks = matches!(desk.strip.room, CORNERS | TUNNEL);
+        let free = ui.over(view.area) && !grips::flat_hot(ui, view, desk);
+        let aim = self.aim.filter(|a| clicks && free && a.0 == view.kind);
+        let aim = aim.map(|a| view.to_view(a.1));
+        if !self.path.is_empty() && clicks {
             let path = match draft::row(desk) {
                 Some(row) => grips::spots("", row),
                 None => self.path.clone(),
@@ -365,12 +390,14 @@ impl Hand for Room {
                     ui.grip(*p, false);
                 }
             }
-            let free = ui.over(view.area) && !grips::flat_hot(ui, view, desk);
-            let top = view.kind == Kind::Top || desk.strip.room == TUNNEL;
-            if let (Some(last), true) = (spots.last(), free && top) {
+            if let Some((last, aim)) = spots.last().zip(aim) {
                 let tint = thin(colour::CHOSEN, 130);
-                ui.paint.line(*last, ui.mouse, 1.0, tint);
+                ui.paint.line(*last, aim, 1.0, tint);
             }
+        }
+        if let Some([x, y]) = aim {
+            let dot = crate::paint::area(x.round() - 2.0, y.round() - 2.0, 5.0, 5.0);
+            ui.paint.fill(dot, colour::CHOSEN);
         }
         ui.paint.unclip();
     }

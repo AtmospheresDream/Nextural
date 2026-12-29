@@ -1,5 +1,5 @@
 use super::draw::room_at;
-use super::{Hand, Space, grips, select};
+use super::{Hand, Space, grips, magnet, select};
 use crate::desk::Desk;
 use crate::look::thin;
 use crate::plan::{rows, size};
@@ -9,6 +9,7 @@ use crate::window::Shape;
 use serde_json::{Value, json};
 
 pub const BELOW: f64 = 64.0;
+const BULB: size::Limits = ([-16.0; 3], [16.0; 3]);
 
 #[derive(Default)]
 pub struct Light {
@@ -59,8 +60,7 @@ impl Light {
         {
             at[1] = plane[1];
         }
-        (at[a], at[b]) = (desk.snapped(at[a]), desk.snapped(at[b]));
-        at
+        magnet::put(desk, "lights", at, BULB, &[a, b], &[], &[])
     }
 }
 
@@ -111,14 +111,10 @@ impl Hand for Light {
         let hit = pick::space(&desk.live.shape, &desk.shown, view.eye.at, ray);
         self.at = hit.as_ref().map(|h| {
             let far = if h.normal[1] < -0.5 { BELOW } else { 32.0 };
-            [0, 1, 2].map(|i| {
-                let at = if h.normal[i].abs() > 0.99 {
-                    h.at[i]
-                } else {
-                    desk.snapped(h.at[i])
-                };
-                (at + h.normal[i] * far).round()
-            })
+            let at = [0, 1, 2].map(|i| h.at[i] + h.normal[i] * far);
+            let free = [0, 1, 2].into_iter().filter(|i| h.normal[*i].abs() <= 0.99);
+            let free: Vec<usize> = free.collect();
+            magnet::put(desk, "lights", at, BULB, &free, &[], &[]).map(f64::round)
         });
         if touch.click {
             if hit.is_some_and(|h| h.place.list == "lights") {

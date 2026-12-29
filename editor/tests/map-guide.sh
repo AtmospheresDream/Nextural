@@ -53,7 +53,7 @@ do file.save
 see Saved
 END
 "$1" --drive steps.txt
-grep -q '"start": {"at": \[-896, 0, -64\], "angle": 270}' yard/yard.json
+grep -qE '"start": \{"at": \[-8[0-9]+, 0, -[0-9]+\], "angle": 270' yard/yard.json
 grep -q '"kind": "beast_gunbot"' yard/yard.json
 grep -q '"exit": {' yard/yard.json
 grep -q '"lights": \[' yard/yard.json

@@ -2,6 +2,7 @@ use super::Part;
 use crate::commands::Do;
 use crate::desk::{Desk, Tool};
 use crate::paint::{Area, area};
+use crate::tools::handles::{self, Mode};
 use crate::tools::preview::{self, Action};
 use crate::tools::{block::SHAPES, lift::KINDS};
 use crate::ui::{Field, Number, Side, Ui};
@@ -22,7 +23,7 @@ pub struct Shared {
     pub mixed_size: [bool; 2],
     pub size_set: [bool; 2],
     pub one_wall: bool,
-    pub turning: bool,
+    pub mode: Mode,
     pub turn_by: f64,
     pub room: usize,
     pub door: usize,
@@ -67,7 +68,7 @@ impl Default for Shared {
             mixed_size: [false; 2],
             size_set: [false; 2],
             one_wall: false,
-            turning: false,
+            mode: Mode::Move,
             turn_by: 15.0,
             room: 0,
             door: 0,
@@ -130,6 +131,19 @@ impl Row<'_> {
         let box_ = area(self.x, self.y + 1.0, wide, 20.0);
         self.x += wide + 4.0;
         self.ui.button(name, box_, words, on)
+    }
+
+    fn mode(&mut self, desk: &mut Desk, id: Do, name: &str, on: bool) {
+        let crate::commands::Command {
+            name: words, icon, ..
+        } = crate::commands::of(id);
+        let wide = self.ui.whole(words) + 28.0;
+        let box_ = area(self.x, self.y, wide, 22.0);
+        self.x += wide;
+        if self.ui.word_button(name, box_, icon, words, on) {
+            desk.order(id);
+        }
+        desk.hint(self.ui, name, box_, id, Side::Below);
     }
 
     fn command(&mut self, desk: &mut Desk, id: Do, words: &str) {
@@ -311,20 +325,12 @@ impl Part for Strip {
             Tool::Select => {
                 row.whole_or_wall(&mut set.select_wall);
                 row.bar();
-                if row.icon("move", "move", "Move", !set.turning) {
-                    set.turning = false;
-                    desk.status.said.clear();
-                }
-                if row.icon(
-                    "turn",
-                    "rot",
-                    "Drag a round handle in Top to turn",
-                    set.turning,
-                ) {
-                    set.turning = true;
-                    desk.status.said.clear();
+                let now = set.mode;
+                for (mode, id, name) in handles::MODES {
+                    row.mode(desk, id, name, now == mode);
                 }
                 row.bar();
+                let set = &mut desk.strip;
                 row.words("Turn by");
                 row.number(
                     "turn-by",

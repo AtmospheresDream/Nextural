@@ -361,7 +361,7 @@ impl Ui {
         self.lids.is_empty() && self.popup.is_none()
     }
 
-    fn name(&mut self, name: &str, area: Area) {
+    pub fn name(&mut self, name: &str, area: Area) {
         if let Some(places) = &mut self.places {
             let shown = self.paint.clipped().map_or(area, |c| c.cross(&area));
             places.insert(name.into(), shown);
@@ -408,6 +408,10 @@ impl Ui {
             }
         }
         out
+    }
+
+    pub fn holds(&self) -> bool {
+        self.held.as_ref().is_some_and(|h| h.which == Button::Left)
     }
 
     pub fn moved(&self) -> [f32; 2] {

@@ -71,6 +71,28 @@ impl Ui {
         self.show_icon(touch, area_, icon, on, !live)
     }
 
+    pub fn word_button(
+        &mut self,
+        name: &str,
+        area_: Area,
+        icon: &str,
+        words: &str,
+        on: bool,
+    ) -> bool {
+        let look = self.look();
+        let touch = self.touch(name, area_);
+        if on || touch.held.is_some() && touch.over {
+            self.paint.fill(area_, look.on);
+        }
+        if on || touch.over {
+            self.paint.frame(area_, look.on_line);
+        }
+        let y = area_.y + ((area_.h - 16.0) / 2.0).floor();
+        self.paint.icon(icon, area_.x + 4.0, y, 255);
+        self.say([area_.x + 23.0, y], words, look.ink);
+        touch.click
+    }
+
     pub fn pale_button(&mut self, name: &str, area_: Area, icon: &str) -> bool {
         let touch = self.touch(name, area_);
         self.show_icon(touch, area_, icon, false, true)

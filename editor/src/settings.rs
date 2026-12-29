@@ -1,6 +1,7 @@
 use crate::commands;
 use crate::desk::Desk;
 use crate::keys;
+use crate::tools::magnet::Snap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{fs, io};
@@ -52,7 +53,12 @@ pub fn read(words: &str, desk: &mut Desk) -> Settings {
             ("full", _) => out.full = yes,
             ("grey_letters", _) => out.grey_letters = yes,
             ("grid", _) => desk.grid.on = yes,
-            ("snap", _) => desk.grid.snap = yes,
+            ("snap", _) if !yes => desk.snap_to(Snap::Off),
+            ("magnet", _) => {
+                if let Some(to) = Snap::ALL.into_iter().find(|s| s.word() == value) {
+                    desk.snap_to(to);
+                }
+            }
             ("lock", _) => desk.lock = yes,
             ("grid_3d", _) => desk.grid3 = yes,
             ("arrows", _) => desk.arrows = yes,
@@ -85,12 +91,12 @@ pub fn read(words: &str, desk: &mut Desk) -> Settings {
 pub fn write(desk: &Desk, set: &Settings) -> String {
     let yes = |on: bool| if on { "yes" } else { "no" };
     let mut out = format!(
-        "dark {}\nfull {}\ngrey_letters {}\ngrid {}\nsnap {}\nlock {}\ngrid_3d {}\narrows {}\n",
+        "dark {}\nfull {}\ngrey_letters {}\ngrid {}\nmagnet {}\nlock {}\ngrid_3d {}\narrows {}\n",
         yes(desk.dark),
         yes(set.full),
         yes(set.grey_letters),
         yes(desk.grid.on),
-        yes(desk.grid.snap),
+        desk.snaps().word(),
         yes(desk.lock),
         yes(desk.grid3),
         yes(desk.arrows),
@@ -406,6 +412,28 @@ mod tests {
             (back.key(commands::Do::Play), back.key(commands::Do::Hide)),
             ("F5", "")
         );
+    }
+
+    #[test]
+    fn the_magnet_comes_back_and_the_old_word_still_counts() {
+        let set = read("", &mut Desk::default());
+        for to in Snap::ALL {
+            let mut desk = Desk::default();
+            desk.snap_to(to);
+            let mut back = Desk::default();
+            read(&write(&desk, &set), &mut back);
+            assert_eq!(back.snaps(), to);
+        }
+        for (words, to) in [
+            ("", Snap::Parts),
+            ("snap yes\n", Snap::Parts),
+            ("snap no\n", Snap::Off),
+            ("magnet nonsense\n", Snap::Parts),
+        ] {
+            let mut desk = Desk::default();
+            read(words, &mut desk);
+            assert_eq!(desk.snaps(), to, "{words}");
+        }
     }
 
     #[test]

@@ -1,34 +1,33 @@
 use super::draft;
-use super::{Space, select};
+use super::handles::{self, Form, Mode, Sight, Spot, mode};
+use super::pull::{Pull, breaks, own_angle};
+use super::{Space, magnet, select};
 use crate::desk::{Desk, Kind, Tool};
 use crate::keys;
 use crate::live::Body;
-use crate::look::{Tint, rgb, thin, view as colour};
+use crate::look::{Tint, thin, view as colour};
 use crate::paint::{Area, area};
-use crate::plan::size::{self, Limits};
-use crate::plan::turn::{self, How};
-use crate::plan::{Place, near, rows};
+use crate::plan::size::{self, Frame, Limits};
+use crate::plan::{Place, near, rows, turn};
 use crate::ui::{Touch, Ui};
 use crate::view::{Flat, names::is_free, pick};
 use crate::window::{Button, Shape};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::HashSet;
 
-const REACH: f32 = 6.0;
 const OUT: f32 = 7.0;
-const LONG: f32 = 74.0;
-const AXES: [Tint; 3] = [rgb(0xe8_36_22), rgb(0x2f_c4_4c), rgb(0x3a_8c_ff)];
-const PALE: [Tint; 3] = [rgb(0xff_a8_9c), rgb(0xa6_ff_b4), rgb(0xa8_cf_ff)];
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Grip {
     Side([i8; 3]),
     Point(usize),
     Stop(usize),
-    Reach,
-    Turn,
+    Reach([i8; 3]),
     Whole,
     Arrow(usize),
+    Both(usize),
+    Ring(usize),
+    All,
     Wall {
         place: Place,
         side: String,
@@ -37,27 +36,9 @@ pub enum Grip {
     },
 }
 
-struct Pull {
-    grip: Grip,
-    kind: Kind,
-    from: [f64; 3],
-    old: Limits,
-    start: Option<(&'static str, Value)>,
-    places: Vec<Place>,
-    words: String,
-    says: String,
-    seen: Option<([f64; 3], [f64; 3], bool, u32)>,
-    rail: Option<Rail>,
-}
-
-#[derive(Clone, Copy)]
-struct Rail {
-    from: f32,
-    per: f64,
-}
-
 #[derive(Default)]
 pub struct Grips {
+    dropped: bool,
     pull: Option<Pull>,
 }
 
@@ -142,7 +123,10 @@ fn around(desk: &Desk) -> Option<(Limits, bool)> {
                 put(limits);
             }
             Some(None) => {
-                sized |= is_sized(place);
+                sized |= is_sized(place)
+                    || desk.doc.row(place).is_some_and(|r| {
+                        size::frame(place.list, r).is_some() || r.get("parts").is_some()
+                    });
                 rest.insert(*place);
             }
             None => {}
@@ -182,7 +166,7 @@ pub fn target(desk: &Desk) -> Option<Target> {
     })
 }
 
-fn one<'a>(desk: &'a Desk, target: &Target) -> Option<(&'static str, &'a Value)> {
+pub fn one<'a>(desk: &'a Desk, target: &Target) -> Option<(&'static str, &'a Value)> {
     match target.places.as_slice() {
         [] => Some((draft::list(desk)?, draft::row(desk)?)),
         [place] => Some((place.list, desk.doc.row(place)?)),
@@ -218,6 +202,57 @@ fn free(desk: &Desk, target: &Target) -> [[bool; 2]; 3] {
     [[true; 2]; 3]
 }
 
+pub fn across(desk: &Desk, place: &Place) -> Option<usize> {
+    rows::opening(desk.doc.plan(), place).map(|o| o.0)
+}
+
+pub fn frame(desk: &Desk, target: &Target) -> Option<Frame> {
+    let single = one(desk, target);
+    if let Some(("lights", row)) = single {
+        return Some(Frame {
+            mid: size::middle(target.limits),
+            half: [size::value(row, "radius", 1200.0); 3],
+            turn: 0.0,
+        });
+    }
+    if target.places.len() > 1 && target.places.iter().all(rows::is_way) {
+        return None;
+    }
+    let turned = single.filter(|(kind, _)| *kind != "props" || target.sized);
+    let turned = turned.and_then(|(kind, row)| size::frame(kind, row));
+    match turned {
+        Some(frame) if frame.turn != 0.0 => Some(frame),
+        _ => target.sized.then(|| Frame::of(target.limits)),
+    }
+}
+
+fn goes(desk: &Desk, target: &Target) -> [bool; 3] {
+    let mut out = [false; 3];
+    for place in &target.places {
+        if place.list == "trims" {
+            continue;
+        }
+        match rows::is_way(place).then(|| across(desk, place)) {
+            Some(Some(axis)) => out[axis] = true,
+            Some(None) => {}
+            None => return [true; 3],
+        }
+    }
+    if target.places.is_empty() {
+        [true; 3]
+    } else {
+        out
+    }
+}
+
+pub fn lacks(desk: &Desk, target: &Target) -> bool {
+    match mode(desk) {
+        Mode::Move => goes(desk, target) == [false; 3],
+        Mode::Turn => turn::can_turn(desk.doc.plan(), &target.places) == [false; 3],
+        Mode::Scale => frame(desk, target).is_none(),
+    }
+}
+
 fn slants(kind: &str, row: &Value) -> bool {
     matches!(kind, "stairs" | "ramps" | "walls") && size::limits(kind, row).is_none()
 }
@@ -237,16 +272,8 @@ pub fn spots(kind: &str, row: &Value) -> Vec<[f64; 3]> {
     vec![]
 }
 
-fn set_spot(row: &mut Value, i: usize, by: [f64; 3], snap: impl Fn(f64) -> f64) {
-    let to = |p: [f64; 3]| {
-        [0, 1, 2].map(|k| {
-            if by[k] == 0.0 {
-                p[k]
-            } else {
-                snap(p[k] + by[k])
-            }
-        })
-    };
+pub fn set_spot(row: &mut Value, i: usize, by: [f64; 3]) {
+    let to = |p: [f64; 3]| [0, 1, 2].map(|k| p[k] + by[k]);
     if let Some(corners) = size::corners(row) {
         if let Some(c) = corners.get(i) {
             let p = to([c[0], 0.0, c[1]]);
@@ -298,11 +325,9 @@ pub fn ghost(ui: &mut Ui, view: &Flat, limits: Limits, tint: Tint) {
     }
 }
 
-fn shown_in(view: &Flat, limits: Limits) -> Area {
+pub fn shown_in(view: &Flat, limits: Limits) -> Area {
     view.box_of(limits.0, limits.1)
 }
-
-type Spot = (Grip, [f32; 2], Shape);
 
 fn slope(x: i8, y: i8) -> Shape {
     match (x, y) {
@@ -313,23 +338,98 @@ fn slope(x: i8, y: i8) -> Shape {
     }
 }
 
+fn looks(kind: &str, row: &Value) -> Option<f64> {
+    own_angle(kind, row).filter(|_| kind != "blocks")
+}
+
+pub fn hub(desk: &Desk, target: &Target) -> [f64; 3] {
+    if let Some(spin) = desk.draft.spin.as_ref().filter(|s| s.fits(desk)) {
+        return spin.hub;
+    }
+    let mid = size::middle(target.limits);
+    match one(desk, target) {
+        Some((kind, row)) if kind != "hulls" => {
+            size::point(row, "at").map_or(mid, |at| [at[0], mid[1], at[2]])
+        }
+        _ => mid,
+    }
+}
+
+pub fn ring_at(sight: Sight, hub: [f64; 3], limits: Limits, desk: &Desk) -> Option<[f64; 3]> {
+    let own = sight.anchor((hub, hub), desk);
+    own.or_else(|| sight.anchor(limits, desk))
+}
+
 impl Grips {
     pub fn is_on(&self) -> bool {
         self.pull.is_some()
     }
 
-    fn flat_spots(view: &Flat, desk: &Desk) -> Vec<Spot> {
-        let mut out: Vec<Spot> = vec![];
-        let Some(target) = target(desk) else {
+    fn at(&self, sight: Sight, target: &Target, desk: &Desk) -> Option<[f64; 3]> {
+        let hub = match &self.pull {
+            Some(pull) if matches!(pull.grip, Grip::Ring(_)) => {
+                if pull.kind == sight.kind() {
+                    return Some(pull.at);
+                }
+                pull.hub
+            }
+            _ if mode(desk) == Mode::Turn => hub(desk, target),
+            _ => return sight.anchor(target.limits, desk),
+        };
+        ring_at(sight, hub, target.limits, desk)
+    }
+
+    fn turned_or_scaled(&self, sight: Sight, target: &Target, desk: &Desk) -> Vec<Spot> {
+        let Some(at) = self.at(sight, target, desk) else {
+            return vec![];
+        };
+        if mode(desk) == Mode::Turn {
+            let can = turn::can_turn(desk.doc.plan(), &target.places);
+            let mut out = handles::rings(sight, at, can);
+            let angle = one(desk, target).and_then(|(kind, row)| looks(kind, row));
+            out.extend(angle.and_then(|angle| handles::look(sight, at, angle)));
             return out;
+        }
+        let Some(frame) = frame(desk, target) else {
+            return vec![];
+        };
+        let lamp = matches!(one(desk, target), Some(("lights", _)));
+        handles::scales(sight, at, &frame, free(desk, target), lamp)
+    }
+
+    fn flat_spots(view: &Flat, desk: &Desk) -> Vec<Spot> {
+        Grips::default().flat_all(view, desk)
+    }
+
+    fn flat_all(&self, view: &Flat, desk: &Desk) -> Vec<Spot> {
+        let Some(target) = target(desk) else {
+            return vec![];
+        };
+        if desk.arrows && mode(desk) != Mode::Move {
+            return self.turned_or_scaled(Sight::Flat(view), &target, desk);
+        }
+        let mut out = vec![];
+        let mut put = |grip: Grip, at: [f32; 2], form: Form, shape: Shape| {
+            out.push(Spot {
+                grip,
+                at,
+                form,
+                shape,
+            });
         };
         let (a, b, down) = view.kind.axes();
-        let single = one(desk, &target);
-        if let Some((kind, row)) = single {
+        if let Some((kind, row)) = one(desk, &target) {
             if kind == "lights" {
                 let mut at = size::middle(target.limits);
                 at[a] += size::value(row, "radius", 1200.0);
-                out.push((Grip::Reach, view.to_view(at), Shape::Across));
+                let mut ways = [0; 3];
+                ways[a] = 1;
+                put(
+                    Grip::Reach(ways),
+                    view.to_view(at),
+                    Form::Square,
+                    Shape::Across,
+                );
             }
             if kind == "movers" {
                 let mid = size::middle(target.limits);
@@ -337,7 +437,7 @@ impl Grips {
                     let at = view.to_view([0, 1, 2].map(|k| mid[k] + by[k]));
                     let home = view.to_view(mid);
                     if (at[0] - home[0]).hypot(at[1] - home[1]) > 14.0 {
-                        out.push((Grip::Stop(i), at, Shape::Move));
+                        put(Grip::Stop(i), at, Form::Square, Shape::Move);
                     }
                 }
             }
@@ -349,86 +449,95 @@ impl Grips {
                     (p[0] - q[0]).hypot(p[1] - q[1]) < 12.0
                 });
                 if !near || shown.len() <= 2 {
-                    let spot = |(i, p)| (Grip::Point(i), p, Shape::Hand);
-                    out.extend(shown.into_iter().enumerate().map(spot));
+                    for (i, p) in shown.into_iter().enumerate() {
+                        put(Grip::Point(i), p, Form::Point, Shape::Hand);
+                    }
                 }
             }
         }
-        let turns = desk.tool == Tool::Select && desk.strip.turning;
-        let looks = single.is_some_and(|(kind, row)| {
-            matches!(kind, "actors" | "start" | "exit" | "props") && row.get("at").is_some()
-        });
         let box_ = shown_in(view, target.limits);
-        let small = box_.w < 26.0 || box_.h < 26.0;
-        let at = |x: i8, y: i8| {
-            let of = |from: f32, long: f32, way: i8| {
-                from + long * f32::from(way + 1) / 2.0 + f32::from(way) * OUT
+        let own = frame(desk, &target).filter(|_| target.sized);
+        if let Some(frame) = own.filter(|f| f.turn != 0.0) {
+            out.extend(handles::sides(view, &frame, free(desk, &target), OUT, true));
+        } else if own.is_some() {
+            let small = box_.w < 26.0 || box_.h < 26.0;
+            let at = |x: i8, y: i8| {
+                let of = |from: f32, long: f32, way: i8| {
+                    from + long * f32::from(way + 1) / 2.0 + f32::from(way) * OUT
+                };
+                [of(box_.x, box_.w, x), of(box_.y, box_.h, y)]
             };
-            [of(box_.x, box_.w, x), of(box_.y, box_.h, y)]
-        };
-        let corners = [(-1, -1), (1, -1), (1, 1), (-1, 1)];
-        if turns || !target.sized {
-            if view.kind == Kind::Top && (turns || looks) {
-                out.extend(corners.map(|(x, y)| (Grip::Turn, at(x, y), Shape::Hand)));
+            let free = free(desk, &target);
+            let corners = [(-1, -1), (1, -1), (1, 1), (-1, 1)];
+            let mid = [(0, -1), (1, 0), (0, 1), (-1, 0)];
+            for (x, y) in corners.into_iter().chain(mid) {
+                let deep = y * down as i8;
+                let can = |axis: usize, way: i8| way == 0 || free[axis][usize::from(way > 0)];
+                let edge = x == 0 || y == 0;
+                if !can(a, x) || !can(b, deep) || edge && small && box_.w.max(box_.h) < 60.0 {
+                    continue;
+                }
+                let mut ways = [0; 3];
+                (ways[a], ways[b]) = (x, deep);
+                put(Grip::Side(ways), at(x, y), Form::Square, slope(x, y));
             }
-            return out;
         }
-        let free = free(desk, &target);
-        let mid = [(0, -1), (1, 0), (0, 1), (-1, 0)];
-        for (x, y) in corners.into_iter().chain(mid) {
-            let deep = y * down as i8;
-            let can = |axis: usize, way: i8| way == 0 || free[axis][usize::from(way > 0)];
-            let edge = x == 0 || y == 0;
-            if !can(a, x) || !can(b, deep) || edge && small && box_.w.max(box_.h) < 60.0 {
-                continue;
-            }
-            let mut ways = [0; 3];
-            (ways[a], ways[b]) = (x, deep);
-            out.push((Grip::Side(ways), at(x, y), slope(x, y)));
+        if Grips::arrows(desk)
+            && desk.tool == Tool::Select
+            && let Some(at) = Sight::Flat(view).anchor(target.limits, desk)
+        {
+            out.extend(handles::flat_moves(view, at, box_, goes(desk, &target)));
         }
         out
     }
 
-    fn hot(ui: &Ui, spots: &[Spot]) -> Option<usize> {
-        let far = |p: [f32; 2]| (p[0] - ui.mouse[0]).abs().max((p[1] - ui.mouse[1]).abs());
-        let near = spots.iter().enumerate().filter(|s| far(s.1.1) <= REACH);
-        near.min_by(|a, b| far(a.1.1).total_cmp(&far(b.1.1)))
-            .map(|s| s.0)
+    fn arrows(desk: &Desk) -> bool {
+        desk.arrows && works(desk.tool) && desk.doc.chosen_sides().is_empty()
     }
 
-    fn begin(&mut self, grip: Grip, kind: Kind, from: [f64; 3], desk: &Desk) {
-        let place = match &grip {
-            Grip::Wall { place, .. } => Some(*place),
-            _ => None,
-        };
-        let known = place.map(|p| {
-            let row = desk.doc.row(&p);
-            let limits = row.and_then(|r| size::limits(p.list, r));
-            Target {
-                places: vec![p],
-                limits: limits.unwrap_or_default(),
-                sized: true,
+    fn space_spots(&self, view: &Space, desk: &Desk) -> Vec<Spot> {
+        let mut out = vec![];
+        for (place, side) in desk.doc.chosen_sides() {
+            if let Some((grip, at)) = wall_grip(desk, place, side)
+                && let Some(at) = view.to_view(at)
+            {
+                out.push(Spot {
+                    grip,
+                    at,
+                    form: Form::Square,
+                    shape: Shape::Hand,
+                });
             }
-        });
-        let Some(target) = known.or_else(|| target(desk)) else {
-            return;
+        }
+        let Some(target) = target(desk).filter(|_| Grips::arrows(desk)) else {
+            return out;
         };
-        let start = draft::list(desk).zip(draft::row(desk).cloned());
-        self.pull = Some(Pull {
-            grip,
-            kind,
-            from,
-            old: target.limits,
-            start,
-            places: target.places,
-            words: String::new(),
-            says: String::new(),
-            seen: None,
-            rail: None,
-        });
+        let sight = Sight::Space(view);
+        if mode(desk) != Mode::Move {
+            return self.turned_or_scaled(sight, &target, desk);
+        }
+        if let Some(("movers", row)) = one(desk, &target) {
+            let mid = size::middle(target.limits);
+            for (i, by) in stops(row).into_iter().enumerate() {
+                let at = [0, 1, 2].map(|k| mid[k] + by[k]);
+                if let Some(at) = view.to_view(at).filter(|p| view.area.has(*p)) {
+                    out.push(Spot {
+                        grip: Grip::Stop(i),
+                        at,
+                        form: Form::Square,
+                        shape: Shape::Hand,
+                    });
+                }
+            }
+        }
+        if let Some(at) = sight.anchor(target.limits, desk) {
+            out.extend(handles::space_moves(sight, at, goes(desk, &target)));
+        }
+        out
     }
 
     pub fn tick(&mut self, ui: &mut Ui, desk: &mut Desk) {
+        self.dropped &= ui.holds();
         if self.pull.is_some() && ui.key(keys::ESC).is_some() {
             self.drop(desk);
         }
@@ -436,10 +545,12 @@ impl Grips {
 
     pub fn drop(&mut self, desk: &mut Desk) {
         if let Some(pull) = self.pull.take() {
+            self.dropped = true;
             match (pull.start, &mut desk.column.fresh) {
                 (Some((_, row)), Some(fresh)) => fresh.1 = row,
                 _ => desk.doc.drop_sketch(),
             }
+            magnet::clear(desk);
             desk.say("");
         }
     }
@@ -448,13 +559,38 @@ impl Grips {
         let Some(pull) = self.pull.take() else {
             return false;
         };
-        if pull.start.is_none() && pull.seen.is_some() {
-            desk.doc.keep(&pull.words);
+        let moved = pull.has_moved();
+        if moved {
+            pull.end(desk);
         }
-        pull.seen.is_some()
+        moved
+    }
+
+    fn follow(&mut self, ui: &mut Ui, sight: Sight, touch: &Touch, desk: &mut Desk) -> bool {
+        if let Some(pull) = &mut self.pull
+            && touch.held == Some(Button::Left)
+        {
+            pull.go(sight, ui, desk);
+            if pull.has_moved() && pull.copy.is_none() {
+                desk.say(&pull.says);
+            }
+            ui.cursor = match pull.grip {
+                Grip::Ring(_) | Grip::Arrow(_) => Shape::Hand,
+                _ => Shape::Move,
+            };
+        }
+        if touch.drop == Some(Button::Left) {
+            ui.again();
+            return !self.end(desk);
+        }
+        false
     }
 
     pub fn flat(&mut self, ui: &mut Ui, view: &Flat, touch: &Touch, desk: &mut Desk) -> bool {
+        let sight = Sight::Flat(view);
+        if self.dropped {
+            return true;
+        }
         if self.pull.is_none() {
             if !(touch.over || touch.press.is_some())
                 || touch.held.is_some() && touch.press.is_none()
@@ -462,14 +598,10 @@ impl Grips {
                 return false;
             }
             let spots = Grips::flat_spots(view, desk);
-            if let Some(i) = Grips::hot(ui, &spots) {
-                let (grip, _, shape) = spots[i].clone();
+            if let Some(i) = handles::hot(ui.mouse, &spots) {
+                let Spot { grip, shape, .. } = spots[i].clone();
                 ui.cursor = shape;
-                if touch.press == Some(Button::Left) {
-                    self.begin(grip, view.kind, view.to_map(ui.mouse), desk);
-                    return true;
-                }
-                return false;
+                return touch.press == Some(Button::Left) && self.takes(grip, sight, ui, desk);
             }
             let inside = |limits: Limits| {
                 let box_ = view.box_of(limits.0, limits.1);
@@ -479,8 +611,8 @@ impl Grips {
             if own.is_some_and(inside) {
                 ui.cursor = Shape::Move;
                 if touch.press == Some(Button::Left) {
-                    self.begin(Grip::Whole, view.kind, view.to_map(ui.mouse), desk);
-                    return true;
+                    self.pull = Pull::new(Grip::Whole, sight, ui.mouse, desk);
+                    return self.pull.is_some();
                 }
             }
             return false;
@@ -488,20 +620,32 @@ impl Grips {
         if self.pull.as_ref().is_some_and(|p| p.kind != view.kind) {
             return false;
         }
-        if touch.held == Some(Button::Left) {
-            let to = view.to_map(ui.mouse);
-            if let Some(pull) = &mut self.pull {
-                let by = [0, 1, 2].map(|i| to[i] - pull.from[i]);
-                pull.go(by, to, desk);
-                desk.say(&pull.says);
-                ui.cursor = Shape::Move;
+        if self.follow(ui, sight, touch, desk) {
+            if desk.tool != Tool::Select {
+                return false;
+            }
+            let hits = select::hits(ui, view, desk);
+            let own = hits.iter().any(|h| desk.doc.is_chosen(&h.place));
+            if own || keys::ctrl(ui.mods) || hits.first().is_some_and(|h| h.firm) {
+                select::click(ui, view, desk);
             }
         }
-        if touch.drop == Some(Button::Left) {
-            ui.again();
-            return self.end(desk);
-        }
         true
+    }
+
+    fn takes(&mut self, grip: Grip, sight: Sight, ui: &Ui, desk: &mut Desk) -> bool {
+        let copies = desk.tool == Tool::Select
+            && matches!(grip, Grip::Arrow(_) | Grip::Both(_))
+            && keys::shift(ui.mods);
+        self.pull = Pull::new(grip, sight, ui.mouse, desk);
+        if let Some(pull) = self.pull.as_mut().filter(|_| copies) {
+            pull.copy = select::Moves::new([0.0; 3], sight.kind(), true, desk);
+            if pull.copy.is_none() {
+                self.pull = None;
+                self.dropped = true;
+            }
+        }
+        self.is_on() || self.dropped
     }
 
     pub fn flat_over(&mut self, ui: &mut Ui, view: &Flat, desk: &mut Desk) {
@@ -512,6 +656,7 @@ impl Grips {
             return;
         };
         ui.paint.clip(view.area);
+        let sight = Sight::Flat(view);
         let drafted = draft::is_on(desk);
         let tint = colour::CHOSEN;
         let (a, b, _) = view.kind.axes();
@@ -532,47 +677,80 @@ impl Grips {
                 Grip::Wall { place, .. } => limits_of(desk, place).map(|l| l.0),
                 _ => Some(target.limits),
             };
-            pull.show(ui, view, own.unwrap_or(target.limits), desk);
+            pull.show(ui, view, own.unwrap_or(target.limits));
         }
-        if desk.shown.sizes && target.sized {
-            sizes(
-                ui,
-                box_,
-                view.area,
-                [a, b].map(|i| target.limits.1[i] - target.limits.0[i]),
-            );
-        }
-        if self.pull.is_none() {
-            let spots = Grips::flat_spots(view, desk);
-            let hot = if ui.over(view.area) {
-                Grips::hot(ui, &spots)
-            } else {
-                None
-            };
-            for (i, (grip, at, _)) in spots.iter().enumerate() {
-                match grip {
-                    Grip::Turn if desk.strip.turning => {
-                        let [x, y] = *at;
-                        let spot = area(x - 6.0, y - 6.0, 12.0, 12.0);
-                        ui.tags.push(spot);
-                        let ink = if hot == Some(i) { rgb(0xffffff) } else { tint };
-                        for (r, colour) in [(6.0, rgb(0)), (5.0, ink), (2.5, rgb(0))] {
-                            let points = std::array::from_fn::<_, 16, _>(|i| {
-                                let (s, c) = (i as f32 * std::f32::consts::TAU / 16.0).sin_cos();
-                                [x + c * r, y + s * r]
-                            });
-                            ui.paint.shape(&points, colour);
-                        }
-                    }
-                    Grip::Point(_) => dot(ui, *at, hot == Some(i)),
-                    _ => ui.grip(*at, hot == Some(i)),
+        let spots = self.flat_all(view, desk);
+        let moves = |axis: usize| {
+            let arrow = spots.iter().find(|s| s.grip == Grip::Arrow(axis));
+            arrow.map(|s| s.at)
+        };
+        if desk.shown.sizes && target.sized && mode(desk) != Mode::Turn {
+            let mut around = box_;
+            for spot in spots.iter().filter(|s| matches!(s.form, Form::Knob(_))) {
+                let [x, y] = spot.at;
+                let (right, low) = (around.x + around.w, around.y + around.h);
+                (around.x, around.y) = (around.x.min(x - 6.0), around.y.min(y - 6.0));
+                (around.w, around.h) = (right.max(x + 6.0) - around.x, low.max(y + 6.0) - around.y);
+            }
+            let swap = [
+                moves(a).is_some_and(|p| p[0] > box_.x + box_.w),
+                moves(b).is_some_and(|p| p[1] < box_.y),
+            ];
+            match frame(desk, &target).filter(|f| f.turn != 0.0) {
+                Some(frame) => handles::own_sizes(ui, view, &frame),
+                None => {
+                    let size = [a, b].map(|i| target.limits.1[i] - target.limits.0[i]);
+                    sizes(ui, around, view.area, size, swap);
                 }
             }
         }
+        self.show(ui, sight, &target, &spots, desk);
         if (drafted || self.pull.is_some()) && matches!(one(desk, &target), Some(("rooms", _))) {
             rulers(ui, view, target.limits, &target.places, desk);
         }
         ui.paint.unclip();
+    }
+
+    fn show(&self, ui: &mut Ui, sight: Sight, target: &Target, spots: &[Spot], desk: &Desk) {
+        let held = self.pull.as_ref();
+        let hot = if held.is_none() && ui.over(sight.area()) {
+            handles::hot(ui.mouse, spots)
+        } else {
+            None
+        };
+        let here = held.filter(|p| p.kind == sight.kind());
+        let at = self.at(sight, target, desk);
+        handles::draw(ui, sight, spots, hot, held.map(|p| &p.grip));
+        if let Some(at) = at.and_then(|p| sight.spot(p))
+            && desk.arrows
+            && spots.is_empty()
+            && desk.doc.chosen_sides().is_empty()
+        {
+            let words = match mode(desk) {
+                Mode::Move => return,
+                Mode::Turn => "This does not turn",
+                Mode::Scale => "Fixed size in the game",
+            };
+            ui.tag([at[0], at[1] + 30.0], words, colour::CHOSEN);
+        }
+        let Some(pull) = here else {
+            return;
+        };
+        let above = |x: f32| [x, handles::above(spots).max(sight.area().y + 40.0) - 18.0];
+        if let Some(sweep) = &pull.sweep {
+            sweep.show(ui, sight, &pull.tag, above);
+        } else if pull.shows_tag() {
+            let own = spots.iter().find(|s| s.grip == pull.grip).map(|s| s.at);
+            let mouse = view_has(sight, ui.mouse).then_some(ui.mouse);
+            let home = at.and_then(|p| sight.spot(p));
+            let spot = match (sight, home) {
+                (Sight::Space(_), Some(p)) => Some(above(p[0])),
+                _ => own.or(mouse).map(|p| [p[0], p[1] - 26.0]),
+            };
+            if let Some(p) = spot {
+                ui.tag(p, &pull.tag, colour::CHOSEN);
+            }
+        }
     }
 
     fn stops(&self, ui: &mut Ui, view: &Flat, limits: Limits, row: &Value) {
@@ -589,98 +767,24 @@ impl Grips {
         }
     }
 
-    fn rails(&mut self, ui: &Ui, view: &Space) {
-        let Some(pull) = &mut self.pull else {
-            return;
-        };
-        let Some((at, way)) = pull.line() else {
-            return;
-        };
-        let ahead = view.eye.ahead();
-        let toward: f64 = (0..3).map(|i| way[i] * ahead[i]).sum();
-        if toward.abs() > 0.85 {
-            let deep: f64 = (0..3).map(|i| (at[i] - view.eye.at[i]) * ahead[i]).sum();
-            let half = f64::from(view.area.h) / 2.0 / crate::parts::space::HALF_VIEW;
-            pull.rail = Some(Rail {
-                from: ui.mouse[1],
-                per: deep.max(64.0) / half * toward.signum(),
-            });
-        } else {
-            let start = along(at, way, view.eye.at, view.ray(ui.mouse));
-            pull.from = [start.unwrap_or(0.0); 3];
-        }
-    }
-
-    fn arrows(view: &Space, desk: &Desk) -> Option<([f64; 3], f64)> {
-        let shown = !(desk.tool == Tool::Select && desk.strip.turning)
-            && desk.arrows
-            && works(desk.tool)
-            && desk.doc.chosen_sides().is_empty();
-        let target = target(desk).filter(|_| shown)?;
-        let mid = size::middle(target.limits);
-        let ahead = view.eye.ahead();
-        let deep: f64 = (0..3).map(|i| (mid[i] - view.eye.at[i]) * ahead[i]).sum();
-        let half = f64::from(view.area.h) / 2.0 / crate::parts::space::HALF_VIEW;
-        (deep > 16.0).then(|| (mid, deep / half * f64::from(LONG)))
-    }
-
-    fn space_spots(view: &Space, desk: &Desk) -> Vec<(Grip, [f32; 2], [f32; 2])> {
-        let mut out = vec![];
-        for (place, side) in desk.doc.chosen_sides() {
-            if let Some((grip, at)) = wall_grip(desk, place, side)
-                && let Some(spot) = view.to_view(at)
-            {
-                out.push((grip, spot, spot));
-            }
-        }
-        if let Some((mid, long)) = Grips::arrows(view, desk) {
-            for axis in 0..3 {
-                let mut tip = mid;
-                tip[axis] += long;
-                if let (Some(from), Some(to)) = (view.to_view(mid), view.to_view(tip)) {
-                    out.push((Grip::Arrow(axis), from, to));
-                }
-            }
-        }
-        out
-    }
-
-    fn space_hot(mouse: [f32; 2], spots: &[(Grip, [f32; 2], [f32; 2])]) -> Option<usize> {
-        let far = |i: usize| {
-            let (_, p, q) = &spots[i];
-            let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
-            let long = dx * dx + dy * dy;
-            let t = if long > 0.0 {
-                (((mouse[0] - p[0]) * dx + (mouse[1] - p[1]) * dy) / long).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            (mouse[0] - p[0] - dx * t).hypot(mouse[1] - p[1] - dy * t)
-        };
-        let all = (0..spots.len()).filter(|i| far(*i) <= 8.0);
-        all.min_by(|a, b| far(*a).total_cmp(&far(*b)))
-    }
-
     pub fn space(&mut self, ui: &mut Ui, view: &Space, touch: &Touch, desk: &mut Desk) -> bool {
-        let ray = view.ray(ui.mouse);
+        let sight = Sight::Space(view);
+        if self.dropped {
+            return true;
+        }
         if self.pull.is_none() {
-            if touch.press != Some(Button::Left) {
-                if touch.over && touch.held.is_none() {
-                    let spots = Grips::space_spots(view, desk);
-                    if Grips::space_hot(ui.mouse, &spots).is_some() {
-                        ui.cursor = Shape::Hand;
-                    }
-                }
+            let presses = touch.press == Some(Button::Left);
+            if !presses && !(touch.over && touch.held.is_none()) {
                 return false;
             }
-            let spots = Grips::space_spots(view, desk);
-            if let Some(i) = Grips::space_hot(ui.mouse, &spots) {
-                let grip = spots[i].0.clone();
-                self.begin(grip, Kind::Space, [0.0; 3], desk);
-                self.rails(ui, view);
-                return true;
+            let spots = self.space_spots(view, desk);
+            let hot = handles::hot(ui.mouse, &spots).map(|i| spots[i].clone());
+            if let Some(spot) = hot {
+                ui.cursor = spot.shape;
+                return presses && self.takes(spot.grip, sight, ui, desk);
             }
-            if keys::shift(ui.mods) {
+            if presses && keys::shift(ui.mods) {
+                let ray = view.ray(ui.mouse);
                 let hit = pick::space_if(&desk.live.shape, &desk.shown, view.eye.at, ray, |p| {
                     desk.can_pick(p)
                 });
@@ -693,10 +797,7 @@ impl Grips {
                     Some(grip)
                 });
                 match grip {
-                    Some(grip) => {
-                        self.begin(grip, Kind::Space, [0.0; 3], desk);
-                        self.rails(ui, view);
-                    }
+                    Some(grip) => self.pull = Pull::new(grip, sight, ui.mouse, desk),
                     None => desk.say("This side cannot be pushed"),
                 }
                 return true;
@@ -706,44 +807,32 @@ impl Grips {
         if self.pull.as_ref().is_some_and(|p| p.kind != Kind::Space) {
             return false;
         }
-        if touch.held == Some(Button::Left)
-            && let Some(pull) = &mut self.pull
-        {
-            let Some(line) = pull.line() else {
+        if self.follow(ui, sight, touch, desk) {
+            if desk.tool != Tool::Select {
                 return false;
-            };
-            let far = match pull.rail {
-                Some(rail) => Some(f64::from(rail.from - ui.mouse[1]) * rail.per),
-                None => along(line.0, line.1, view.eye.at, ray).map(|f| f - pull.from[0]),
-            };
-            if let Some(far) = far {
-                let by = line.1.map(|v| v * far.clamp(-16384.0, 16384.0));
-                pull.go(by, [0.0; 3], desk);
-                desk.say(&pull.says);
             }
-            ui.cursor = Shape::Hand;
-        }
-        if touch.drop == Some(Button::Left) {
-            ui.again();
-            return self.end(desk);
+            let hit = desk.strikes(view.eye.at, view.ray(ui.mouse));
+            let place = hit.and_then(|h| desk.now(h.place));
+            let other = |p: Place| p.list != "rooms" && !desk.doc.is_chosen(&p);
+            if keys::ctrl(ui.mods) || place.is_some_and(other) {
+                select::click_space(ui, view, desk);
+            }
         }
         true
     }
 
     pub fn space_over(&mut self, ui: &mut Ui, view: &Space, desk: &mut Desk) {
         ui.paint.clip(view.area);
-        if let Some(target) = target(desk) {
+        let spots = self.space_spots(view, desk);
+        let target = target(desk);
+        if let Some(target) = &target {
             let (min, max) = target.limits;
             let mid = size::middle(target.limits);
             let roof = [mid[0], max[1], mid[2]];
-            let tip = Grips::arrows(view, desk).and_then(|(mut mid, long)| {
-                mid[1] += long;
-                view.to_view(mid)
-            });
-            let above = tip.map_or(f32::MAX, |t| t[1]);
+            let above = handles::above(&spots);
             let near = view.to_view(roof).map(|p| [p[0], p[1].min(above)]);
             let near = near.filter(|p| view.area.has([p[0], p[1] - 14.0]));
-            if let Some(p) = near {
+            if let Some(p) = near.filter(|_| self.pull.is_none()) {
                 let words = if draft::is_on(desk) {
                     let size = [0, 1, 2].map(|i| number(max[i] - min[i]));
                     Some(format!("{} x {} x {}", size[0], size[2], size[1]))
@@ -757,48 +846,38 @@ impl Grips {
                     ui.tag([p[0], p[1] - 14.0], &words, colour::CHOSEN);
                 }
             }
-        }
-        let spots = Grips::space_spots(view, desk);
-        let hot = if self.pull.is_none() && ui.over(view.area) {
-            Grips::space_hot(ui.mouse, &spots)
-        } else {
-            None
-        };
-        for (i, (grip, from, to)) in spots.iter().enumerate() {
-            let held = self.pull.as_ref().is_some_and(|p| p.grip == *grip);
-            match grip {
-                Grip::Arrow(axis) => {
-                    let tint = if hot == Some(i) || held {
-                        PALE[*axis]
-                    } else {
-                        AXES[*axis]
-                    };
-                    arrow(ui, *from, *to, tint);
-                }
-                _ => ui.grip(*from, hot == Some(i) || held),
+            if mode(desk) == Mode::Scale
+                && let Some(("lights", row)) = one(desk, target)
+            {
+                let reach = size::value(row, "radius", 1200.0);
+                handles::globe(ui, view, mid, reach);
             }
+            self.show(ui, Sight::Space(view), target, &spots, desk);
+        } else {
+            let hot = handles::hot(ui.mouse, &spots).filter(|_| ui.over(view.area));
+            let held = self.pull.as_ref();
+            handles::draw(ui, Sight::Space(view), &spots, hot, held.map(|p| &p.grip));
         }
         if let Some(pull) = &self.pull
+            && let Grip::Wall {
+                place, side, at, ..
+            } = &pull.grip
             && pull.kind == Kind::Space
         {
-            let at = match &pull.grip {
-                Grip::Wall {
-                    place, side, at, ..
-                } => wall_grip(desk, place, side).map_or(*at, |g| g.1),
-                _ => target(desk).map_or([0.0; 3], |t| size::middle(t.limits)),
-            };
+            let at = wall_grip(desk, place, side).map_or(*at, |g| g.1);
             if let Some(p) = view.to_view(at) {
-                if matches!(pull.grip, Grip::Wall { .. }) {
-                    ui.grip(p, true);
-                }
-                let words = pull.says.rsplit(' ').next().unwrap_or("").to_owned();
-                if words.starts_with(['+', '-']) {
-                    ui.tag([p[0] + 30.0, p[1]], &words, colour::CHOSEN);
+                ui.grip(p, true);
+                if !pull.tag.is_empty() {
+                    ui.tag([p[0] + 30.0, p[1]], &pull.tag, colour::CHOSEN);
                 }
             }
         }
         ui.paint.unclip();
     }
+}
+
+fn view_has(sight: Sight, mouse: [f32; 2]) -> bool {
+    mouse != [-1.0; 2] && sight.area().has(mouse)
 }
 
 fn walls(ui: &mut Ui, view: &Flat, desk: &Desk) {
@@ -817,21 +896,6 @@ fn walls(ui: &mut Ui, view: &Flat, desk: &Desk) {
             }
         }
     }
-}
-
-fn unit(axis: usize) -> [f64; 3] {
-    let mut out = [0.0; 3];
-    out[axis] = 1.0;
-    out
-}
-
-fn along(p: [f64; 3], n: [f64; 3], eye: [f64; 3], ray: [f64; 3]) -> Option<f64> {
-    let dot = |a: [f64; 3], b: [f64; 3]| (0..3).map(|i| a[i] * b[i]).sum::<f64>();
-    let w = [0, 1, 2].map(|i| p[i] - eye[i]);
-    let (b, c) = (dot(n, ray), dot(ray, ray));
-    let (d, e) = (dot(n, w), dot(ray, w));
-    let under = c - b * b;
-    (under > c * 1e-4).then(|| (b * e - c * d) / under)
 }
 
 fn wall_grip(desk: &Desk, place: &Place, side: &str) -> Option<(Grip, [f64; 3])> {
@@ -865,44 +929,8 @@ fn wall_grip(desk: &Desk, place: &Place, side: &str) -> Option<(Grip, [f64; 3])>
     Some((grip, at))
 }
 
-fn arrow(ui: &mut Ui, from: [f32; 2], to: [f32; 2], tint: Tint) {
-    let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
-    let long = dx.hypot(dy);
-    if long < 4.0 {
-        return;
-    }
-    let (c, s) = (dx / long, dy / long);
-    let head = 13.0f32.min(long * 0.6);
-    let neck = [to[0] - c * head, to[1] - s * head];
-    let at = |side: f32| [neck[0] - s * side, neck[1] + c * side];
-    let black = rgb(0);
-    ui.paint.line(from, neck, 4.0, black);
-    let grown = [
-        [to[0] + c * 2.0, to[1] + s * 2.0],
-        [at(6.5)[0] - c, at(6.5)[1] - s],
-        [at(-6.5)[0] - c, at(-6.5)[1] - s],
-    ];
-    ui.paint.shape(&grown, black);
-    ui.paint.line(from, neck, 2.0, tint);
-    ui.paint.shape(&[to, at(5.0), at(-5.0)], tint);
-}
-
-fn dot(ui: &mut Ui, at: [f32; 2], hot: bool) {
-    let tip = |r: f32| {
-        [
-            [at[0], at[1] - r],
-            [at[0] + r, at[1]],
-            [at[0], at[1] + r],
-            [at[0] - r, at[1]],
-        ]
-    };
-    ui.paint.shape(&tip(6.5), rgb(0));
-    let tint = if hot { rgb(0xff_ff_ff) } else { colour::CHOSEN };
-    ui.paint.shape(&tip(5.0), tint);
-}
-
 pub fn flat_hot(ui: &Ui, view: &Flat, desk: &Desk) -> bool {
-    Grips::hot(ui, &Grips::flat_spots(view, desk)).is_some()
+    handles::hot(ui.mouse, &Grips::flat_spots(view, desk)).is_some()
 }
 
 pub fn ring(ui: &mut Ui, view: &Flat, mid: [f64; 3], reach: f64, tint: Tint) {
@@ -922,15 +950,21 @@ pub fn ring(ui: &mut Ui, view: &Flat, mid: [f64; 3], reach: f64, tint: Tint) {
     }
 }
 
-fn size_spots(box_: Area, room: Area, half: f32) -> [[f32; 2]; 2] {
+fn size_spots(box_: Area, room: Area, half: f32, swap: [bool; 2]) -> [[f32; 2]; 2] {
     let ([x, y], [right, low]) = (box_.middle(), [box_.x + box_.w, box_.y + box_.h]);
     let beside = 18.0 + half;
     let first = |all: [f32; 3], least: f32, most: f32| {
         let fits = all.into_iter().find(|v| (least..=most).contains(v));
         fits.unwrap_or(all[0])
     };
-    let across = [right + beside, box_.x - beside, right - beside];
-    let down = [box_.y - 20.0, low + 20.0, box_.y + 20.0];
+    let mut across = [right + beside, box_.x - beside, right - beside];
+    let mut down = [box_.y - 20.0, low + 20.0, box_.y + 20.0];
+    if swap[0] {
+        across.swap(0, 1);
+    }
+    if swap[1] {
+        down.swap(0, 1);
+    }
     let (end, floor) = (room.x + room.w, room.y + room.h);
     [
         [x, first(down, room.y + 8.0, floor - 7.0)],
@@ -938,10 +972,10 @@ fn size_spots(box_: Area, room: Area, half: f32) -> [[f32; 2]; 2] {
     ]
 }
 
-fn sizes(ui: &mut Ui, box_: Area, room: Area, size: [f64; 2]) {
+fn sizes(ui: &mut Ui, box_: Area, room: Area, size: [f64; 2], swap: [bool; 2]) {
     let [wide, high] = size.map(number);
     let half = ui.whole(&high) / 2.0;
-    let [above, beside] = size_spots(box_, room, half);
+    let [above, beside] = size_spots(box_, room, half, swap);
     ui.tag(above, &wide, colour::CHOSEN);
     ui.tag(beside, &high, colour::CHOSEN);
 }
@@ -996,7 +1030,7 @@ fn rulers(ui: &mut Ui, view: &Flat, own: Limits, skip: &[Place], desk: &Desk) {
     }
 }
 
-fn side_words(ways: [i8; 3], room: bool) -> String {
+pub fn side_words(ways: [i8; 3], room: bool) -> String {
     let what = if room { "wall" } else { "side" };
     let name = match ways {
         [-1, 0, 0] => "West",
@@ -1008,387 +1042,6 @@ fn side_words(ways: [i8; 3], room: bool) -> String {
         _ => return "Corner".into(),
     };
     format!("{name} {what}")
-}
-
-impl Pull {
-    fn line(&self) -> Option<([f64; 3], [f64; 3])> {
-        match &self.grip {
-            Grip::Wall { out, at, .. } => Some((*at, *out)),
-            Grip::Arrow(axis) => Some((size::middle(self.old), unit(*axis))),
-            _ => None,
-        }
-    }
-
-    fn change(&self, desk: &mut Desk, f: impl FnOnce(&mut Value, &[Place])) {
-        if let Some((list, row)) = &self.start {
-            let mut small = json!({ *list: [row] });
-            f(&mut small, &[Place::row(list, 0)]);
-            if let Some(fresh) = &mut desk.column.fresh {
-                fresh.1 = small[*list][0].take();
-            }
-        } else {
-            let places = self.places.clone();
-            let sized = matches!(
-                self.grip,
-                Grip::Side(_) | Grip::Point(_) | Grip::Wall { .. }
-            );
-            let pins = if sized {
-                near::pins(desk.doc.kept(), &places)
-            } else {
-                vec![]
-            };
-            desk.doc.sketch(&places, |plan| {
-                f(plan, &places);
-                near::pin(plan, &pins);
-            });
-        }
-    }
-
-    fn rooms(&self, desk: &Desk) -> Vec<near::Room> {
-        other_rooms(desk, &self.places)
-    }
-
-    fn rock(&self, desk: &Desk) -> Vec<near::Room> {
-        if desk.grid.snap {
-            self.rooms(desk)
-        } else {
-            vec![]
-        }
-    }
-
-    fn what(&self, desk: &Desk) -> String {
-        match (&self.start, self.places.as_slice()) {
-            (Some((list, row)), _) => draft::noun(list, row),
-            (None, [one]) => desk.title(one),
-            (None, all) => format!("{} things", all.len()),
-        }
-    }
-
-    fn is_room(&self) -> bool {
-        match (&self.start, self.places.as_slice()) {
-            (Some((list, _)), _) => *list == "rooms",
-            (None, [one]) => one.list == "rooms",
-            _ => false,
-        }
-    }
-
-    fn joins(&self, desk: &Desk) -> String {
-        let now = target(desk).filter(|_| self.is_room());
-        let Some(now) = now else {
-            return String::new();
-        };
-        joins_with(&self.rooms(desk), self.old, now.limits)
-    }
-
-    fn go(&mut self, by: [f64; 3], mouse: [f64; 3], desk: &mut Desk) {
-        let seen = Some((by, mouse, desk.grid.snap, desk.grid.size));
-        if self.seen == seen || self.seen.is_none() && by == [0.0; 3] {
-            return;
-        }
-        self.seen = seen;
-        let what = self.what(desk);
-        let grip = self.grip.clone();
-        match grip {
-            Grip::Side(ways) => self.side(ways, by, &what, desk),
-            Grip::Whole | Grip::Arrow(_) => self.whole(by, &what, desk),
-            Grip::Point(i) => {
-                let (snap, size) = (desk.grid.snap, f64::from(desk.grid.size));
-                let to = move |v: f64| {
-                    if snap {
-                        (v / size).round() * size
-                    } else {
-                        v.round()
-                    }
-                };
-                self.change(desk, |plan, all| {
-                    if let Some(row) = all.first().and_then(|p| rows::row_mut(plan, p)) {
-                        set_spot(row, i, by, to);
-                    }
-                });
-                self.words = format!("Corner of {what}");
-                self.says = format!("Corner {}", i + 1);
-            }
-            Grip::Stop(i) => {
-                let stop = |row: &Value| stops(row).get(i).copied().unwrap_or_default();
-                let row = match (&self.start, self.places.first()) {
-                    (Some((_, row)), _) => Some(row),
-                    (None, Some(place)) => rows::row(desk.doc.kept(), place),
-                    _ => None,
-                };
-                let was = row.map(stop).unwrap_or_default();
-                let base = [self.old.0[0], self.old.1[1], self.old.0[2]];
-                let to = [0, 1, 2].map(|k| {
-                    if by[k] == 0.0 {
-                        was[k]
-                    } else {
-                        desk.snapped(base[k] + was[k] + by[k]) - base[k]
-                    }
-                });
-                self.change(desk, |plan, all| {
-                    if let Some(row) = all.first().and_then(|p| rows::row_mut(plan, p)) {
-                        row["path"][i]["by"] = size::list(&to);
-                    }
-                });
-                self.words = format!("Way of {what}");
-                self.says = format!("Goes {}", select::says(to));
-            }
-            Grip::Reach => {
-                let mid = size::middle(self.old);
-                let (a, b) = match self.kind {
-                    Kind::Space => (0, 2),
-                    kind => (kind.axes().0, kind.axes().1),
-                };
-                let far = (mouse[a] - mid[a]).hypot(mouse[b] - mid[b]);
-                let far = desk.snapped(far).clamp(16.0, 65_536.0);
-                self.change(desk, |plan, all| {
-                    if let Some(row) = all.first().and_then(|p| rows::row_mut(plan, p)) {
-                        size::set(row, "radius", far);
-                    }
-                });
-                self.words = format!("Reach of {what}");
-                self.says = format!("Reach {}", number(far));
-            }
-            Grip::Turn => self.turn(mouse, &what, desk),
-            Grip::Wall {
-                place,
-                side,
-                out,
-                at,
-            } => self.wall(place, &side, out, at, by, &what, desk),
-        }
-    }
-
-    fn side(&mut self, ways: [i8; 3], by: [f64; 3], what: &str, desk: &mut Desk) {
-        let (mut min, mut max) = self.old;
-        for i in 0..3 {
-            if ways[i] < 0 {
-                min[i] = desk.snapped(min[i] + by[i]).min(max[i] - 1.0);
-            } else if ways[i] > 0 {
-                max[i] = desk.snapped(max[i] + by[i]).max(min[i] + 1.0);
-            }
-        }
-        let mut new = (min, max);
-        if self.is_room() {
-            new = near::keeps_rock(&self.rock(desk), new, ways);
-        }
-        let old = self.old;
-        self.change(desk, |plan, all| {
-            for place in all {
-                if rows::is_way(place) && all.len() == 1 {
-                    fit_way(plan, place, new);
-                } else if let Some(row) = rows::row_mut(plan, place) {
-                    if all.len() == 1 {
-                        size::fit(place.list, row, old, new);
-                    } else {
-                        size::stretch(place.list, row, old, new);
-                    }
-                }
-            }
-        });
-        let grown: Vec<f64> = (0..3)
-            .filter(|i| ways[*i] != 0)
-            .map(|i| (new.1[i] - new.0[i]) - (old.1[i] - old.0[i]))
-            .collect();
-        self.words = format!("Size of {what}");
-        let name = side_words(ways, self.is_room());
-        let far: Vec<String> = grown.iter().map(|v| signed(*v)).collect();
-        let now = match ways {
-            [0, -1, 0] => format!(", now at {}", number(new.0[1])),
-            [0, 1, 0] => format!(", now at {}", number(new.1[1])),
-            _ => String::new(),
-        };
-        self.says = format!("{name} {}{now}{}", far.join(", "), self.joins(desk));
-    }
-
-    fn whole(&mut self, by: [f64; 3], what: &str, desk: &mut Desk) {
-        let from = if self.start.is_some() {
-            self.old.0
-        } else {
-            select::anchor(desk)
-        };
-        let base = match &self.start {
-            Some(("pillars", row)) => size::point(row, "at").unwrap_or(self.old.0),
-            _ => self.old.0,
-        };
-        let by = [0, 1, 2].map(|i| {
-            if by[i].abs() < 1e-9 {
-                0.0
-            } else if self.start.is_some() {
-                desk.snapped(base[i] + by[i]) - base[i]
-            } else {
-                desk.snapped(from[i] + by[i]) - from[i]
-            }
-        });
-        if self.start.is_some() {
-            let mut by = by;
-            if self.is_room() {
-                let moved = |p: [f64; 3]| [0, 1, 2].map(|i| p[i] + by[i]);
-                by = off_rooms(&self.rock(desk), (moved(self.old.0), moved(self.old.1)), by);
-            }
-            let lock = desk.lock;
-            self.change(desk, |plan, all| rows::shift_all(plan, all, by, lock));
-        } else {
-            desk.doc.slide(by);
-        }
-        let more = if self.start.is_some() {
-            String::new()
-        } else {
-            select::along(desk)
-        };
-        self.words = format!("Move {what}");
-        self.says = format!("{}{}{more}", select::says(by), self.joins(desk));
-    }
-
-    fn turn(&mut self, mouse: [f64; 3], what: &str, desk: &mut Desk) {
-        let mid = size::middle(self.old);
-        let angle = |p: [f64; 3]| (mid[0] - p[0]).atan2(mid[2] - p[2]).to_degrees();
-        let turned = angle(mouse) - angle(self.from);
-        let free = self.start.is_none() && turn::turns_freely(desk.doc.kept(), &self.places);
-        let step = if free { desk.strip.turn_by } else { 90.0 };
-        let by = turn::even((turned / step.max(1.0)).round() * step.max(1.0));
-        let about = match (&self.start, self.places.as_slice()) {
-            (None, [one]) => rows::row(desk.doc.kept(), one).and_then(|r| size::point(r, "at")),
-            _ => None,
-        };
-        let about = about.unwrap_or(mid);
-        let slip = if free || by.rem_euclid(180.0) == 0.0 {
-            [0.0; 3]
-        } else {
-            settle(self.old, desk)
-        };
-        let lock = desk.lock;
-        let places = desk.doc.with_inside(&self.places, &[]);
-        self.change(desk, |plan, all| {
-            let all = if self.start.is_some() { all } else { &places };
-            turn::turn(plan, all, [about[0], about[2]], How::Turn(by));
-            if slip != [0.0; 3] {
-                rows::shift_all(plan, all, slip, lock);
-            }
-        });
-        self.words = format!("Turn {what}");
-        self.says = format!("Turned by {}\u{b0}", signed(by));
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn wall(
-        &mut self,
-        place: Place,
-        side: &str,
-        out: [f64; 3],
-        at: [f64; 3],
-        by: [f64; 3],
-        what: &str,
-        desk: &mut Desk,
-    ) {
-        let axis = (0..3).find(|i| out[*i].abs() > 0.99);
-        let far: f64 = (0..3).map(|i| out[i] * by[i]).sum();
-        let far = match axis {
-            Some(i) => {
-                let base = if self.old == Limits::default() {
-                    at[i]
-                } else if out[i] > 0.0 {
-                    self.old.1[i]
-                } else {
-                    self.old.0[i]
-                };
-                (desk.snapped(base + out[i] * far) - base) * out[i].signum()
-            }
-            None => desk.snapped(far),
-        };
-        let mut way = [0; 3];
-        if let Some(i) = axis {
-            way[i] = if out[i] > 0.0 { 1 } else { -1 };
-        }
-        let rooms = self.rock(desk);
-        let room = self.is_room();
-        let mut went = far;
-        self.change(desk, |plan, all| {
-            let Some(row) = all.first().and_then(|p| rows::row_mut(plan, p)) else {
-                return;
-            };
-            let before = row.clone();
-            size::push(place.list, row, side, out, far);
-            let new = size::limits(place.list, row).filter(|_| room);
-            if let (Some(new), Some(i)) = (new, axis) {
-                let off = near::keeps_rock(&rooms, new, way);
-                let back = if way[i] > 0 {
-                    new.1[i] - off.1[i]
-                } else {
-                    off.0[i] - new.0[i]
-                };
-                if back != 0.0 {
-                    went = far - back;
-                    *row = before;
-                    size::push(place.list, row, side, out, went);
-                }
-            }
-        });
-        let name = side_title(side, room);
-        self.words = format!("Push {what}");
-        let joins = self.joins(desk);
-        self.says = if joins.is_empty() {
-            format!("{name} {}", signed(went))
-        } else {
-            format!("{name}{joins} {}", signed(went))
-        };
-    }
-
-    fn show(&self, ui: &mut Ui, view: &Flat, now: Limits, desk: &Desk) {
-        let tint = colour::CHOSEN;
-        match &self.grip {
-            Grip::Side(_) | Grip::Wall { .. } if self.old != Limits::default() => {
-                let (old, new) = (shown_in(view, self.old), shown_in(view, now));
-                let ends = |a: Area| [a.x, a.x + a.w, a.y, a.y + a.h];
-                let ([x0, x1, y0, y1], [u0, u1, v0, v1]) = (ends(old), ends(new));
-                let fill = thin(tint, 64);
-                for (from, to) in [(x0, u0), (x1, u1)] {
-                    if (from - to).abs() > 0.5 {
-                        let part = area(from.min(to), v0, (from - to).abs(), v1 - v0);
-                        ui.paint.fill(part.cross(&view.area), fill);
-                    }
-                }
-                for (from, to) in [(y0, v0), (y1, v1)] {
-                    if (from - to).abs() > 0.5 {
-                        let part = area(u0, from.min(to), u1 - u0, (from - to).abs());
-                        ui.paint.fill(part.cross(&view.area), fill);
-                    }
-                }
-                ghost(ui, view, self.old, tint);
-                if let Grip::Side(ways) = self.grip {
-                    let (a, b, down) = view.kind.axes();
-                    let far =
-                        |i: usize| signed((now.1[i] - now.0[i]) - (self.old.1[i] - self.old.0[i]));
-                    let [mx, my] = [f32::midpoint(u0, u1), f32::midpoint(v0, v1)];
-                    if ways[a] != 0 && far(a) != "0" {
-                        let x = if ways[a] < 0 { u0 - 34.0 } else { u1 + 64.0 };
-                        ui.tag([x, my - 18.0], &far(a), tint);
-                    }
-                    if ways[b] != 0 && far(b) != "0" {
-                        let low = (f64::from(ways[b]) * down) > 0.0;
-                        let y = if low { v1 + 18.0 } else { v0 - 38.0 };
-                        ui.tag([mx, y], &far(b), tint);
-                    }
-                    let spots = Grips::flat_spots(view, desk);
-                    for (grip, at, _) in spots {
-                        if let Grip::Side(own) = grip {
-                            ui.grip(at, own == ways);
-                        }
-                    }
-                }
-            }
-            Grip::Whole | Grip::Arrow(_) => {
-                let by = [0, 1, 2].map(|i| now.0[i] - self.old.0[i]);
-                went(ui, view, now, by);
-            }
-            Grip::Point(_) | Grip::Reach | Grip::Turn | Grip::Stop(_) => {
-                let spot = [ui.mouse[0], ui.mouse[1] - 22.0];
-                if ui.mouse != [-1.0; 2] && view.area.has(ui.mouse) {
-                    ui.tag(spot, &self.says, tint);
-                }
-            }
-            _ => {}
-        }
-    }
 }
 
 pub fn went(ui: &mut Ui, view: &Flat, now: Limits, by: [f64; 3]) {
@@ -1419,13 +1072,13 @@ pub fn middle_of(desk: &Desk) -> Option<[f64; 3]> {
     target(desk).map(|t| size::middle(t.limits))
 }
 
-fn other_rooms(desk: &Desk, own: &[Place]) -> Vec<near::Room> {
+pub fn other_rooms(desk: &Desk, own: &[Place]) -> Vec<near::Room> {
     let mut rooms = near::rooms(desk.doc.kept());
     rooms.retain(|r| !own.contains(&r.place) && !desk.doc.is_hidden(&r.place));
     rooms
 }
 
-fn joins_with(rooms: &[near::Room], old: Limits, own: Limits) -> String {
+pub fn joins_with(rooms: &[near::Room], old: Limits, own: Limits) -> String {
     let before = near::joined(rooms, old);
     let mut now = near::joined(rooms, own);
     now.retain(|name| !before.contains(name));
@@ -1437,39 +1090,13 @@ fn joins_with(rooms: &[near::Room], old: Limits, own: Limits) -> String {
 }
 
 pub fn joins(desk: &Desk, old: Limits) -> String {
-    match desk.doc.chosen() {
+    let joined = match desk.doc.chosen() {
         [one] if one.list == "rooms" => target(desk).map_or(String::new(), |t| {
             joins_with(&other_rooms(desk, &[*one]), old, t.limits)
         }),
         _ => String::new(),
-    }
-}
-
-pub fn keeps_off(desk: &Desk, old: Limits, by: [f64; 3], copy: bool) -> [f64; 3] {
-    if !desk.grid.snap {
-        return by;
-    }
-    let own = if copy { &[] } else { desk.doc.chosen() };
-    let to = |p: [f64; 3]| [0, 1, 2].map(|i| p[i] + by[i]);
-    let moved = (to(old.0), to(old.1));
-    let rooms = other_rooms(desk, own);
-    let new = off_rooms(&rooms, moved, by);
-    let to = |p: [f64; 3]| [0, 1, 2].map(|i| p[i] + new[i]);
-    let still = off_rooms(&rooms, (to(old.0), to(old.1)), new) == new;
-    if still { new } else { by }
-}
-
-fn off_rooms(rooms: &[near::Room], moved: Limits, by: [f64; 3]) -> [f64; 3] {
-    let way = by.map(|v| if v > 0.0 { 1 } else { -i8::from(v < 0.0) });
-    let off = near::keeps_rock(rooms, moved, way);
-    [0, 1, 2].map(|i| {
-        let back = if way[i] > 0 {
-            off.1[i] - moved.1[i]
-        } else {
-            off.0[i] - moved.0[i]
-        };
-        by[i] + back
-    })
+    };
+    joined + &breaks(desk)
 }
 
 pub fn settle((min, max): Limits, desk: &Desk) -> [f64; 3] {
@@ -1487,7 +1114,7 @@ pub fn settle((min, max): Limits, desk: &Desk) -> [f64; 3] {
     [to(new[0], min[0]), 0.0, to(new[1], min[2])]
 }
 
-fn side_title(side: &str, room: bool) -> String {
+pub fn side_title(side: &str, room: bool) -> String {
     let mut words = match side
         .strip_prefix("wall")
         .and_then(|n| n.parse::<usize>().ok())
@@ -1506,45 +1133,50 @@ fn side_title(side: &str, room: bool) -> String {
         .map_or(String::new(), |c| c.to_uppercase().chain(letters).collect())
 }
 
-fn fit_way(plan: &mut Value, place: &Place, (min, max): Limits) {
-    let Some((axis, _)) = rows::opening(plan, place) else {
+pub fn fit_way(plan: &mut Value, place: &Place, was: Limits, now: Limits) {
+    let Some((axis, across)) = rows::opening(plan, place) else {
         return;
     };
-    let names = ["from", "to"].map(|k| {
-        rows::row(plan, place)
-            .map(|r| rows::word(r, k).to_owned())
-            .unwrap_or_default()
-    });
+    let Some(row) = rows::row(plan, place) else {
+        return;
+    };
+    let Some(([wide, tall], _)) = near::way_size(place.list, row) else {
+        return;
+    };
+    let names = ["from", "to"].map(|k| rows::word(row, k));
     let rooms = near::rooms(plan);
-    let own: Vec<&near::Room> = rooms.iter().filter(|r| names.contains(&r.name)).collect();
-    let floors = own.iter().map(|r| r.limits.0[1]);
-    let foot = floors.fold(f64::NEG_INFINITY, f64::max);
-    let (low, high) = own
-        .iter()
-        .fold((f64::NEG_INFINITY, f64::INFINITY), |(l, h), r| {
-            (l.max(r.limits.0[axis]), h.min(r.limits.1[axis]))
-        });
-    let (from, to) = (min[axis].max(low), max[axis].min(high));
+    let own = rooms.iter().filter(|r| names.contains(&r.name.as_str()));
+    let (low, high) = own.fold((f64::NEG_INFINITY, f64::INFINITY), |(l, h), r| {
+        (l.max(r.limits.0[axis]), h.min(r.limits.1[axis]))
+    });
+    let went = |i: usize| [now.0[i] - was.0[i], now.1[i] - was.1[i]];
+    let moves = |by: f64| by.abs() > 1e-6;
     let Some(row) = rows::row_mut(plan, place) else {
         return;
     };
-    if to - from >= 16.0 {
+    let by = went(axis);
+    let (from, to) = (across - wide / 2.0 + by[0], across + wide / 2.0 + by[1]);
+    let (from, to) = (from.max(low), to.min(high));
+    if by.into_iter().any(moves) && to - from >= 16.0 {
         size::set(row, "width", to - from);
         size::set(row, "across", f64::midpoint(from, to));
     }
-    let base = if place.list == "windows" {
-        size::set(row, "sill", (min[1] - foot).max(0.0));
-        min[1].max(foot)
-    } else {
-        foot.min(min[1])
-    };
-    size::set(row, "height", max[1] - base);
+    let mut by = went(1);
+    if place.list == "windows" && moves(by[0]) {
+        let sill = size::value(row, "sill", 72.0);
+        by[0] = by[0].max(-sill);
+        size::set(row, "sill", sill + by[0]);
+    }
+    if by.into_iter().any(moves) {
+        size::set(row, "height", tall + by[1] - by[0]);
+    }
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn only_a_new_join_is_announced() {
@@ -1561,21 +1193,6 @@ mod tests {
     }
 
     #[test]
-    fn a_ray_beside_a_line_tells_how_far_along_it_is() {
-        let far = along(
-            [0.0; 3],
-            [1.0, 0.0, 0.0],
-            [300.0, 200.0, 500.0],
-            [0.0, -0.4, -1.0],
-        );
-        assert!((far.unwrap() - 300.0).abs() < 1e-6);
-        assert_eq!(
-            along([0.0; 3], [1.0, 0.0, 0.0], [0.0; 3], [2.0, 0.0, 0.0]),
-            None
-        );
-    }
-
-    #[test]
     fn a_pulled_door_changes_its_width_and_place() {
         let mut plan = json!({
             "rooms": [
@@ -1589,6 +1206,7 @@ mod tests {
         fit_way(
             &mut plan,
             &door,
+            ([512.0, 0.0, 128.0], [640.0, 256.0, 384.0]),
             ([512.0, 0.0, 64.0], [640.0, 300.0, 384.0]),
         );
         assert_eq!(
@@ -1599,6 +1217,7 @@ mod tests {
         fit_way(
             &mut plan,
             &window,
+            ([512.0, 72.0, 128.0], [640.0, 232.0, 384.0]),
             ([512.0, 100.0, 64.0], [640.0, 300.0, 700.0]),
         );
         assert_eq!(
@@ -1608,11 +1227,42 @@ mod tests {
     }
 
     #[test]
+    fn an_opening_between_two_floors_keeps_its_height() {
+        let row = json!({"from": "bunks", "to": "stores", "across": 4096, "width": 384, "height": 352, "step": 32});
+        let mut plan = json!({
+            "rooms": [
+                {"name": "bunks", "min": [3136, 768, -2880], "max": [4416, 1280, -1600]},
+                {"name": "stores", "min": [3136, 384, -5248], "max": [4672, 896, -3648]}
+            ],
+            "corridors": [row]
+        });
+        let place = Place::row("corridors", 0);
+        let geometry = nxmap::geometry(&plan);
+        let bodies = crate::live::bodies(&plan, &geometry);
+        let body = bodies.iter().find(|b| b.place == place).unwrap();
+        let was = (body.min, body.max);
+        assert_eq!(was.1[1] - was.0[1], 736.0);
+        fit_way(&mut plan, &place, was, was);
+        assert_eq!(plan["corridors"][0], row);
+        let mut now = was;
+        now.0[0] -= 119.0;
+        fit_way(&mut plan, &place, was, now);
+        assert_eq!(plan["corridors"][0]["width"], json!(503));
+        assert_eq!(plan["corridors"][0]["height"], json!(352));
+        now = was;
+        now.1[1] -= 32.0;
+        fit_way(&mut plan, &place, was, now);
+        assert_eq!(plan["corridors"][0]["height"], json!(320));
+    }
+
+    #[test]
     fn a_size_stands_where_the_view_has_room_for_it() {
         let room = area(0.0, 0.0, 400.0, 300.0);
-        let spots = |box_| size_spots(box_, room, 15.0);
+        let spots = |box_| size_spots(box_, room, 15.0, [false; 2]);
         let free = area(100.0, 100.0, 100.0, 100.0);
         assert_eq!(spots(free), [[150.0, 80.0], [233.0, 150.0]]);
+        let swapped = size_spots(free, room, 15.0, [true; 2]);
+        assert_eq!(swapped, [[150.0, 220.0], [67.0, 150.0]]);
         let corner = area(290.0, 10.0, 90.0, 100.0);
         assert_eq!(spots(corner), [[335.0, 130.0], [257.0, 60.0]]);
         let whole = area(5.0, 5.0, 390.0, 290.0);

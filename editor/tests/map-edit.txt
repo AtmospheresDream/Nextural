@@ -14,7 +14,7 @@ see Hide the selected
 see Go to the selected
 key Esc
 drag 1251,232 by:49,28
-see across +448, deep +240
+see across +459, deep +262
 see Two Rooms* - Two Rooms
 do edit.undo
 see Undone: Move Hollow 2
@@ -51,7 +51,7 @@ let Ctrl
 see 2 things
 do edit.group
 do tool.select
-click 1300,300
+click 1300,340
 see vault
 click 1251,232
 see 2 things

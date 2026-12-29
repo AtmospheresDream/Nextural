@@ -3,7 +3,7 @@ open rooms
 until Opened rooms
 click 1251,232
 see Hollow 2
-see Drag moves, Shift and drag copies
+see Shift and an arrow copies
 do edit.delete
 see Delete Hollow 2
 move 455,330
@@ -13,18 +13,18 @@ do tool.cut
 miss Undone
 see Drag a line in a flat view
 key Esc
-see Drag moves, Shift and drag copies
+see an arrow copies
 do tool.thing
 click 1804,640
 key Esc
-see Drag moves, Shift and drag copies
+see an arrow copies
 do map.campaign
 until Check
 miss Drag moves
 see 2 maps
 do map.campaign
 miss 2 maps
-see Drag moves, Shift and drag copies
+see an arrow copies
 
 do tool.thing
 do view.script

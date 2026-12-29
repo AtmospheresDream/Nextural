@@ -1,0 +1,65 @@
+size 1920 1080
+open rooms
+until Opened rooms
+do tool.scale
+
+click 1251,232
+see Hollow 2
+see This has a fixed size in the game
+see Fixed size in the game
+move 400,450
+key E
+see Drag a ring
+drag @hand.top.ring-up by:40,15
+see Turned by -30°, now 150°
+do edit.undo
+move 400,450
+key W
+
+click @tool.door
+click @tool.select
+click 1292,357
+see Door
+miss Drag a ring
+drag @hand.top.across by:30,0
+see across +
+miss deep
+do edit.undo
+move 400,450
+key E
+see This does not turn
+key R
+drag @hand.top.all by:20,-10
+see %, 
+do edit.undo
+
+key Esc
+drag 1215,215 1380,310
+see 7 things
+key W
+move 400,450
+key E
+drag @hand.top.ring-up by:-40,10
+see Turned by +30°
+do edit.undo
+move 400,450
+key R
+drag @hand.top.all by:10,-10
+see %, 
+do edit.undo
+picture several.png
+
+key Esc
+click 1251,232
+see This has a fixed size in the game
+click @values.name
+key W
+see This has a fixed size in the game
+key Esc
+press 400,450 right
+key W
+move 420,455
+release right
+see This has a fixed size in the game
+key W
+see Drag it or an arrow

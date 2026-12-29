@@ -1,6 +1,7 @@
 use crate::desk::{Desk, LAYOUTS, Page, Pane, Tool};
 use crate::keys::{self, Mods};
 use crate::parts::play::{GIFTS, LEVELS, State};
+use crate::tools::{handles, magnet::Snap};
 use crate::ui::Row;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -93,7 +94,9 @@ commands! {
     Repeat        "edit.repeat"      "Repeat selection..."              "Ctrl+Shift+D" [Edit 4]  ""       Chosen;
 
     Grid          "view.grid"        "Grid"                             "Shift+G"      [View 0]  "grid"   Always;
-    Snap          "view.snap"        "Snap to the grid"                 "Shift+W"      [View 0]  "snap"   Always;
+    Snap          "view.snap"        "Snapping"                         "Shift+W"      [View 0]  "snap"   Always;
+    SnapParts     "view.snap-parts"  "Snap to parts"                    ""             [View 0]  ""       Always;
+    SnapBoth      "view.snap-both"   "Snap to parts and grid"           ""             [View 0]  ""       Always;
     Finer         "view.finer"       "Smaller grid"                     "["            [View 0]  ""       Always;
     Coarser       "view.coarser"     "Larger grid"                      "]"            [View 0]  ""       Always;
     Lock          "view.lock"        "Texture lock"                     "Shift+K"      [View 0]  "lock"   Always;
@@ -108,7 +111,7 @@ commands! {
     Unlock        "view.unlock"      "Unlock all"                       "Alt+K"        [View 1]  "lock"   Map;
     One           "view.one"         "One view large, and back"         "Shift+Z"      [View 2]  "one"    Always;
     Grid3         "view.grid-3d"     "Grid in 3D"                       ""             [View 2]  "grid3"  Always;
-    Arrows        "view.arrows"      "Coloured arrows"                  ""             [View 2]  "giz"    Always;
+    Arrows        "view.arrows"      "Handles"                          ""             [View 2]  "giz"    Always;
     Script        "view.script"      "Script"                           "F4"           [View 3]  "scr"    Always;
     Problems      "view.problems"    "Problems"                         "F7"           [View 3]  "err"    Always;
     Log           "view.log"         "Log of the last run"              "F8"           [View 3]  "note"   Always;
@@ -133,6 +136,9 @@ commands! {
     StopPlay      "map.stop"         "Stop the game"                    "Shift+F9"     [Map 2]   "stop"   Playing;
 
     Select        "tool.select"      "Select"                           "Shift+S"      [Tools 0] ""       Always;
+    Move          "tool.move"        "Move"                             "W"            [Tools 0] "move"   Map;
+    Spin          "tool.turn"        "Turn"                             "E"            [Tools 0] "rot"    Map;
+    Scale         "tool.scale"       "Scale"                            "R"            [Tools 0] "scale"  Map;
     Room          "tool.room"        "Room"                             "Shift+R"      [Tools 1] ""       Always;
     Door          "tool.door"        "Door"                             "Shift+D"      [Tools 1] ""       Always;
     Block         "tool.block"       "Block"                            "Shift+B"      [Tools 1] ""       Always;
@@ -210,7 +216,9 @@ impl Command {
     pub fn on(&self, desk: &Desk) -> bool {
         match self.id {
             Do::Grid => desk.grid.on,
-            Do::Snap => desk.grid.snap,
+            Do::Snap => desk.snaps() != Snap::Off,
+            Do::SnapParts => desk.snaps() == Snap::Parts,
+            Do::SnapBoth => desk.snaps() == Snap::Both,
             Do::Lock => desk.lock,
             Do::OnlyThings => desk.doc.only_things(),
             Do::Unlock => desk.doc.locked(),
@@ -225,6 +233,9 @@ impl Command {
             Do::Log => desk.pane == Some(Pane::Log),
             Do::Campaign => desk.page == Page::Campaign,
             Do::ScriptWide => desk.wide_script,
+            Do::Move | Do::Spin | Do::Scale => {
+                desk.tool == Tool::Select && handles::of(self.id) == Some(desk.strip.mode)
+            }
             id => Tool::of(id) == Some(desk.tool),
         }
     }
@@ -237,6 +248,10 @@ impl Command {
             (None, Some("script")) => "Script",
             _ => "Right click",
         }
+    }
+
+    pub fn waits(&self, desk: &Desk) -> bool {
+        handles::of(self.id).is_some() && !desk.ready
     }
 
     pub fn title(&self, desk: &Desk) -> String {

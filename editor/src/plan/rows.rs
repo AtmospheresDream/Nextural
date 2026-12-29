@@ -199,7 +199,7 @@ pub fn opening(plan: &Value, place: &Place) -> Option<(usize, f64)> {
         256.0
     };
     let wide = way.get("width").and_then(Value::as_f64).unwrap_or(usual);
-    let mut found = None;
+    let (mut found, mut sure) = (None, false);
     for axis in [0, 1] {
         let side = 1 - axis;
         let (low, high) = (a[0][side].max(b[0][side]), a[1][side].min(b[1][side]));
@@ -214,7 +214,11 @@ pub fn opening(plan: &Value, place: &Place) -> Option<(usize, f64)> {
         if b[0][axis] > a[1][axis] || a[0][axis] > b[1][axis] {
             return Some(here);
         }
-        found = found.or(Some(here));
+        let fits = across.is_some_and(|v| v - wide / 2.0 >= low && v + wide / 2.0 <= high);
+        if found.is_none() || (fits && !sure) {
+            found = Some(here);
+        }
+        sure |= fits;
     }
     found
 }

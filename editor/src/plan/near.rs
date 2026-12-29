@@ -4,6 +4,7 @@ use nxmap::Place;
 use serde_json::{Value, json};
 
 pub const ROCK: f64 = 128.0;
+pub const THIN: f64 = 32.0;
 const REACH: f64 = 640.0;
 const STEP: f64 = 32.0;
 const TREAD: f64 = 24.0;
@@ -82,7 +83,7 @@ pub fn joined(rooms: &[Room], own: Limits) -> Vec<String> {
     rooms.iter().filter(open).map(|r| r.name.clone()).collect()
 }
 
-pub fn keeps_rock(rooms: &[Room], own: Limits, ways: [i8; 3]) -> Limits {
+pub fn keeps(rooms: &[Room], own: Limits, ways: [i8; 3], rock: f64) -> Limits {
     let (mut min, mut max) = own;
     for (axis, way) in ways.into_iter().enumerate().filter(|w| w.1 != 0) {
         for room in rooms {
@@ -90,11 +91,11 @@ pub fn keeps_rock(rooms: &[Room], own: Limits, ways: [i8; 3]) -> Limits {
                 continue;
             }
             let (low, high) = (room.limits.0[axis], room.limits.1[axis]);
-            let near = |far: f64| far > -ROCK / 2.0 && far < ROCK;
-            if way > 0 && near(low - max[axis]) && low - ROCK > min[axis] {
-                max[axis] = low - ROCK;
-            } else if way < 0 && near(min[axis] - high) && high + ROCK < max[axis] {
-                min[axis] = high + ROCK;
+            let near = |far: f64| far > -rock / 2.0 && far < rock;
+            if way > 0 && near(low - max[axis]) && low - rock > min[axis] {
+                max[axis] = low - rock;
+            } else if way < 0 && near(min[axis] - high) && high + rock < max[axis] {
+                min[axis] = high + rock;
             }
         }
     }
@@ -293,6 +294,64 @@ pub fn pin(plan: &mut Value, pins: &[Pin]) {
     }
 }
 
+const SIZES: [(&str, [f64; 2], [f64; 2]); 3] = [
+    ("doors", [256.0, 256.0], [80.0, 100.0]),
+    ("corridors", [320.0, 320.0], [80.0, 176.0]),
+    ("windows", [256.0, 160.0], [16.0, 16.0]),
+];
+
+pub fn way_size(kind: &str, row: &Value) -> Option<([f64; 2], [f64; 2])> {
+    let (_, usual, least) = SIZES.iter().find(|s| s.0 == kind)?;
+    let size = [("width", 0), ("height", 1)].map(|(key, i)| size::value(row, key, usual[i]));
+    Some((size, *least))
+}
+
+pub fn follow(kept: &Value, plan: &mut Value, all: &[Place], old: Limits, new: Limits) {
+    let rooms = all.iter().filter(|p| p.list == "rooms");
+    let names: Vec<&str> = rooms
+        .filter_map(|p| Some(rows::word(rows::row(kept, p)?, "name")))
+        .collect();
+    let per = size::grows(old, new);
+    for (list, [wide, high], least) in SIZES {
+        let most = if list == "doors" { 1.0 } else { f64::MAX };
+        let per = per.map(|v| v.min(most));
+        let count = kept.get(list).and_then(Value::as_array).map_or(0, Vec::len);
+        for place in (0..count).map(|i| Place::row(list, i)) {
+            let Some(was) = rows::row(kept, &place) else {
+                continue;
+            };
+            let mut ends = ["from", "to"].iter().map(|k| rows::word(was, k));
+            let Some((axis, across)) = rows::opening(kept, &place) else {
+                continue;
+            };
+            if !ends.all(|n| names.contains(&n)) {
+                continue;
+            }
+            let Some(row) = rows::row_mut(plan, &place) else {
+                continue;
+            };
+            if was.get("across").is_some() {
+                let mut at = old.0;
+                at[axis] = across;
+                size::set(row, "across", size::moved_to(old, new, at)[axis]);
+            }
+            if (per[axis] - 1.0).abs() > 1e-9 {
+                let width = size::value(was, "width", wide) * per[axis];
+                size::set(row, "width", width.max(least[0]));
+            }
+            if (per[1] - 1.0).abs() > 1e-9 {
+                let height = size::value(was, "height", high) * per[1];
+                size::set(row, "height", height.max(least[1]));
+                for key in ["arch", "sill"] {
+                    if was.get(key).is_some() {
+                        size::set(row, key, (size::value(was, key, 0.0) * per[1]).floor());
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn both_plain(plan: &Value, a: &Room, b: &Room) -> bool {
     [a, b]
         .iter()
@@ -408,6 +467,85 @@ mod tests {
     }
 
     #[test]
+    fn a_door_between_two_scaled_rooms_goes_with_them() {
+        let was = json!({
+            "start": {"at": [256, 0, 64]},
+            "exit": {"at": [896, 0, 64], "angle": 180},
+            "rooms": [
+                {"name": "a", "min": [0, 0, 0], "max": [512, 384, 1024]},
+                {"name": "b", "min": [640, 0, 0], "max": [1152, 384, 1024]}
+            ],
+            "doors": [{"from": "a", "to": "b", "across": 768, "arch": 64}]
+        });
+        let all = [Place::row("rooms", 0), Place::row("rooms", 1)];
+        let old = ([0.0; 3], [1152.0, 384.0, 1024.0]);
+        for (part, want) in [
+            (
+                2.0,
+                json!({"from": "a", "to": "b", "across": 1536, "arch": 64}),
+            ),
+            (
+                0.5,
+                json!({"from": "a", "to": "b", "across": 384, "arch": 32, "width": 128, "height": 128}),
+            ),
+        ] {
+            let new = ([0.0; 3], old.1.map(|v| v * part));
+            let mut now = was.clone();
+            for place in &all {
+                size::stretch("rooms", rows::row_mut(&mut now, place).unwrap(), old, new);
+            }
+            follow(&was, &mut now, &all, old, new);
+            assert_eq!(now["doors"][0], want);
+            let bad = nxmap::geometry(&now).problems;
+            assert!(!bad.iter().any(|p| p.code == "plan"), "{bad:?}");
+            let mut one = was.clone();
+            follow(&was, &mut one, &all[..1], old, new);
+            assert_eq!(one, was);
+        }
+    }
+
+    #[test]
+    fn a_whole_map_can_be_turned_and_scaled() {
+        let was: Value =
+            serde_json::from_str(include_str!("../../../examples/ember_station/ember_a.json"))
+                .unwrap();
+        let ways = |plan: &Value| {
+            let bad = nxmap::geometry(plan).problems.into_iter();
+            bad.filter(|p| p.code == "plan" && p.message.contains("opening"))
+                .map(|p| p.message)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ways(&was), Vec::<String>::new());
+        let all = rows::places(&was);
+        let mut now = was.clone();
+        crate::plan::turn::turn(
+            &mut now,
+            &all,
+            [1000.0, -500.0],
+            crate::plan::turn::How::Turn(90.0),
+        );
+        assert_eq!(ways(&now), Vec::<String>::new());
+        let old = ([-9000.0, -4096.0, -7000.0], [8000.0, 8192.0, 4000.0]);
+        for part in [0.75, 1.5] {
+            let new = (
+                old.0,
+                [0, 1, 2].map(|i| old.0[i] + (old.1[i] - old.0[i]) * part),
+            );
+            let mut now = was.clone();
+            for place in all.iter().filter(|p| !rows::is_way(p)) {
+                size::stretch(
+                    place.list,
+                    rows::row_mut(&mut now, place).unwrap(),
+                    old,
+                    new,
+                );
+            }
+            follow(&was, &mut now, &all, old, new);
+            assert_eq!(ways(&now), Vec::<String>::new(), "{part}");
+        }
+    }
+
+    #[test]
     fn rock_stays_between_rooms_until_one_is_pulled_far_into_the_other() {
         let all = rooms(&plan());
         let own = |x: f64| ([1664.0 + x, 0.0, 256.0], [2432.0, 256.0, 512.0]);
@@ -418,10 +556,10 @@ mod tests {
             (-32.0, 128.0),
             (-64.0, -64.0),
         ] {
-            let got = keeps_rock(&all, own(x), [-1, 0, 0]);
+            let got = keeps(&all, own(x), [-1, 0, 0], ROCK);
             assert_eq!(got.0[0] - 1664.0, want, "{x}");
         }
-        assert_eq!(keeps_rock(&all, own(64.0), [1, 0, 0]), own(64.0));
+        assert_eq!(keeps(&all, own(64.0), [1, 0, 0], ROCK), own(64.0));
         assert_eq!(joined(&all, own(0.0)), ["shed"]);
         assert!(joined(&all, own(1.0)).is_empty());
         let near = neighbours(&all, own(128.0));

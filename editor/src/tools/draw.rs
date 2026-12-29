@@ -1,4 +1,4 @@
-use super::{draft, select};
+use super::{draft, magnet, select};
 use crate::desk::{Desk, Kind};
 use crate::plan::near;
 use crate::plan::size::Limits;
@@ -144,10 +144,6 @@ impl Draw {
     ) -> Option<Drawn> {
         ui.cursor = Shape::Cross;
         let (a, b, _) = view.kind.axes();
-        let snapped = |mut p: [f64; 3]| {
-            (p[a], p[b]) = (desk.snapped(p[a]), desk.snapped(p[b]));
-            p
-        };
         if touch.press == Some(Button::Left) {
             self.from = Some((view.to_map(touch.from), view.kind));
             self.drawn = None;
@@ -156,7 +152,7 @@ impl Draw {
         if kind != view.kind || touch.held != Some(Button::Left) {
             return None;
         }
-        let (from, to) = (snapped(start), snapped(view.to_map(ui.mouse)));
+        let (from, to) = (start, view.to_map(ui.mouse));
         let far = (0..2).any(|i| (ui.mouse[i] - touch.from[i]).abs() > STARTS);
         if touch.drop == Some(Button::Left) {
             self.from = None;
@@ -172,7 +168,7 @@ impl Draw {
                 return None;
             }
         }
-        if !far || from[a] == to[a] || from[b] == to[b] {
+        if !far {
             return None;
         }
         let axis = 3 - a - b;
@@ -181,19 +177,28 @@ impl Draw {
             [0, 1, 2].map(|i| from[i].max(to[i])),
         );
         (limits.0[axis], limits.1[axis]) = self.deep(desk, list, axis, limits);
-        if list == "rooms" && desk.grid.snap {
+        limits = magnet::drawn(desk, list, limits, &[a, b]);
+        if limits.0[a] >= limits.1[a] || limits.0[b] >= limits.1[b] {
+            return None;
+        }
+        (limits.0[axis], limits.1[axis]) = self.deep(desk, list, axis, limits);
+        if list == "rooms"
+            && let Some(rock) = magnet::rock(desk)
+        {
             let mut ways = [0; 3];
             for i in [a, b] {
                 ways[i] = if to[i] > from[i] { 1 } else { -1 };
             }
             let rooms = near::rooms(desk.doc.kept());
-            limits = near::keeps_rock(&rooms, limits, ways.map(|w: i8| -w));
-            limits = near::keeps_rock(&rooms, limits, ways);
+            limits = near::keeps(&rooms, limits, ways.map(|w: i8| -w), rock);
+            limits = near::keeps(&rooms, limits, ways, rock);
         }
-        let along = if view.kind == Kind::Side {
-            [0.0, to[2] - from[2]]
-        } else {
-            [to[0] - from[0], to[2] - from[2]]
+        magnet::checks(desk, limits);
+        let far = |i: usize| (limits.1[i] - limits.0[i]).copysign(to[i] - from[i]);
+        let along = match view.kind {
+            Kind::Side => [0.0, far(2)],
+            Kind::Front => [far(0), 0.0],
+            _ => [far(0), far(2)],
         };
         if self.drawn.replace(limits) == Some(limits) {
             return None;

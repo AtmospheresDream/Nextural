@@ -1,0 +1,82 @@
+size 1920 1080
+open rooms
+until Opened rooms
+do view.snap
+
+do tool.block
+drag 1250,390 1300,430
+key Enter
+do tool.select
+see Block 6
+see Drag it or an arrow
+picture move.png
+
+drag @hand.3d.across by:60,0
+see across +
+do edit.undo
+see Undone: Move Block 6
+drag @hand.3d.without-deep by:40,-30
+see , up +
+do edit.undo
+drag @hand.front.up by:0,-40
+see up +
+do edit.undo
+drag @hand.top.without-up by:30,20
+see , deep +
+do edit.undo
+see Undone: Move Block 6
+
+move 400,450
+key E
+see Drag a ring
+drag @hand.top.ring-up by:-40,10
+see Turned by +
+see °, now
+do edit.undo
+do view.snap
+drag @hand.top.ring-up by:-40,10
+see Turned by +30°, now 30°
+drag @hand.3d.ring-up by:-50,6
+see °, now
+do edit.undo
+hold Ctrl
+drag @hand.top.ring-up by:-40,10
+let Ctrl
+see , now 63°
+picture turn.png
+do edit.undo
+do edit.undo
+
+move 400,450
+key R
+see Drag a handle
+press @hand.top.east
+move @hand.top.east+25,5
+move @hand.top.east+55,5
+see East side +
+key Esc
+release
+see Block 6
+see Drag a handle
+drag @hand.top.east by:30,0
+see East side +
+do edit.undo
+see Undone: Size of Block 6
+hold Alt
+drag @hand.3d.top by:0,-30
+let Alt
+see Top +
+miss now at 128
+do edit.undo
+hold Shift
+drag @hand.3d.top by:0,-30
+let Shift
+see Top +
+see  x 
+do edit.undo
+drag @hand.3d.all by:50,-40
+see 200%, 
+picture scale.png
+do edit.undo
+see Undone: Scale Block 6
+do edit.undo

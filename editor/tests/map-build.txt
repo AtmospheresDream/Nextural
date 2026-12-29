@@ -1,6 +1,7 @@
 size 1920 1080
 open rooms
 until Opened rooms
+do view.snap-both
 
 do tool.room
 press 1450,300
@@ -93,7 +94,7 @@ key Esc
 click 1333,435
 see Block 3
 click @strip.turn
-drag 1353,421 by:12,16
+drag @hand.top.ring-up by:-40,10
 see Turned by
 picture turned.png
 do edit.undo

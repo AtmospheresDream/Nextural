@@ -6,6 +6,7 @@ use crate::parts;
 use crate::plan::{Class, Place, kinds::other_title};
 use crate::tools::Tools;
 use crate::tools::draft::Draft;
+use crate::tools::magnet::{Magnet, Snap};
 use crate::ui::{Side, Ui};
 use crate::view::light::Light;
 use crate::view::models::Models;
@@ -140,6 +141,7 @@ impl Kind {
 pub struct Grid {
     pub on: bool,
     pub snap: bool,
+    pub loose: bool,
     pub size: u32,
 }
 
@@ -257,9 +259,12 @@ pub struct Desk {
     pub dock: f32,
     pub split: [f32; 2],
     pub grid: Grid,
+    pub magnet: Magnet,
     pub lock: bool,
     pub grid3: bool,
     pub arrows: bool,
+    pub ready: bool,
+    pub grasp: Option<(u64, [f64; 3])>,
     pub dark: bool,
     pub letters: f32,
     pub shown: Shown,
@@ -314,12 +319,16 @@ impl Default for Desk {
             split: [0.5; 2],
             grid: Grid {
                 on: true,
-                snap: true,
+                snap: false,
+                loose: false,
                 size: 64,
             },
+            magnet: Magnet::default(),
             lock: true,
             grid3: false,
             arrows: true,
+            ready: false,
+            grasp: None,
             dark: false,
             letters: 1.0,
             shown: Shown {
@@ -410,8 +419,8 @@ impl Desk {
             "Green marks the preview. Enter applies it, Esc cancels."
         } else if self.column.fresh.is_some() {
             "Enter keeps it, Esc drops it."
-        } else if self.tool == Tool::Select && self.strip.turning {
-            "Drag a round handle in Top to turn. Click Move to drag again."
+        } else if self.tool == Tool::Select && !self.doc.chosen().is_empty() {
+            crate::tools::handles::words(self)
         } else {
             self.tool.help()
         }
@@ -473,8 +482,24 @@ impl Desk {
         self.grid.size = GRIDS[(at + by).clamp(0, GRIDS.len() as i32 - 1) as usize];
     }
 
+    pub fn snaps(&self) -> Snap {
+        match (self.magnet.parts, self.grid.snap) {
+            (false, false) => Snap::Off,
+            (true, false) => Snap::Parts,
+            (_, true) => Snap::Both,
+        }
+    }
+
+    pub fn snap_to(&mut self, to: Snap) {
+        if to != Snap::Off {
+            self.magnet.again = to;
+        }
+        self.magnet.parts = to != Snap::Off;
+        self.grid.snap = to == Snap::Both;
+    }
+
     pub fn snapped(&self, value: f64) -> f64 {
-        if !self.grid.snap {
+        if !self.grid.snap || self.grid.loose {
             return value.round();
         }
         let step = f64::from(self.grid.size);

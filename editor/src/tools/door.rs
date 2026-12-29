@@ -1,9 +1,10 @@
-use super::{Hand, Space, grips, select, space_box};
+use super::{Hand, Space, grips, magnet, select, space_box};
 use crate::commands::Do;
 use crate::desk::{Desk, Tool};
 use crate::look::{thin, view as colour};
 use crate::parts::strip::DOORS;
 use crate::plan::near::{self, Gap, Link, WAYS, Way};
+use crate::plan::size::{self, Limits};
 use crate::plan::{Place, rows};
 use crate::ui::{Touch, Ui};
 use crate::view::{Flat, pick};
@@ -93,15 +94,11 @@ impl Door {
         if side == 3 - a - b {
             return Some(whole);
         }
-        let at = at.map(|v| desk.snapped(v));
-        near::link(
-            plan,
-            &rooms[i],
-            &rooms[j],
-            Some(at),
-            kind,
-            desk.script.code.sent(),
-        )
+        let link = |at| {
+            let sent = desk.script.code.sent();
+            near::link(plan, &rooms[i], &rooms[j], Some(at), kind, sent)
+        };
+        link(clicks(desk, link(at)?.limits, side))
     }
 
     fn space_link(view: &Space, mouse: [f32; 2], desk: &Desk) -> Option<Link> {
@@ -128,16 +125,12 @@ impl Door {
             (min[1] - y).max(y - max[1]).max(0.0) + g.walk(own.limits)
         };
         let gap = gaps.into_iter().min_by(|a, b| off(a).total_cmp(&off(b)))?;
-        let at = hit.at.map(|v| desk.snapped(v));
         let kind = Door::kind(desk);
-        near::link(
-            desk.doc.kept(),
-            own,
-            &gap.room,
-            Some(at),
-            kind,
-            desk.script.code.sent(),
-        )
+        let link = |at| {
+            let sent = desk.script.code.sent();
+            near::link(desk.doc.kept(), own, &gap.room, Some(at), kind, sent)
+        };
+        link(clicks(desk, link(hit.at)?.limits, side))
     }
 
     fn is_taken(desk: &Desk, link: &Link) -> bool {
@@ -202,6 +195,20 @@ impl Door {
             _ => &made,
         });
     }
+}
+
+fn clicks(desk: &Desk, (min, max): Limits, side: usize) -> [f64; 3] {
+    let mid = size::middle((min, max));
+    let less = |p: [f64; 3]| [0, 1, 2].map(|i| p[i] - mid[i]);
+    magnet::put(
+        desk,
+        "doors",
+        mid,
+        (less(min), less(max)),
+        &[side],
+        &[],
+        &[],
+    )
 }
 
 fn gap_of(a: &near::Room, b: &near::Room, axis: usize) -> f64 {

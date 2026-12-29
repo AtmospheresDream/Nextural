@@ -6,10 +6,13 @@ pub mod draft;
 pub mod draw;
 pub mod go;
 pub mod grips;
+pub mod handles;
 pub mod height;
 pub mod lift;
 pub mod light;
+pub mod magnet;
 pub mod preview;
+pub mod pull;
 pub mod room;
 pub mod select;
 pub mod stands;
@@ -17,8 +20,8 @@ pub mod texture;
 pub mod thing;
 pub mod turning;
 
-use crate::commands::Do;
-use crate::desk::{Aimed, Desk, Tool, Want};
+use crate::commands::{self, Do, Menu};
+use crate::desk::{Aimed, Desk, Kind, Tool, Want};
 use crate::keys;
 use crate::look::Tint;
 use crate::paint::{Area, stage::Port};
@@ -103,6 +106,10 @@ pub trait Hand {
         false
     }
 
+    fn drags(&self) -> bool {
+        false
+    }
+
     fn drop(&mut self, _desk: &mut Desk) {}
 }
 
@@ -152,6 +159,7 @@ fn with<R>(desk: &mut Desk, act: impl FnOnce(&mut Tools, &mut Desk) -> R) -> R {
 }
 
 pub fn tick(ui: &mut Ui, desk: &mut Desk) {
+    desk.grid.loose = ui.holds() && keys::ctrl(ui.mods);
     height::tick(ui, desk);
     if preview::tick(ui, desk) {
         return;
@@ -178,6 +186,7 @@ pub fn tick(ui: &mut Ui, desk: &mut Desk) {
 }
 
 pub fn flat(ui: &mut Ui, view: &Flat, touch: &Touch, desk: &mut Desk) {
+    magnet::enter(desk, touch, view.kind, magnet::Look::Flat(*view));
     if height::flat(ui, desk, view, touch) || preview::flat(ui, desk, view, touch) {
         return;
     }
@@ -208,6 +217,7 @@ pub fn flat(ui: &mut Ui, view: &Flat, touch: &Touch, desk: &mut Desk) {
             tools.of(desk.tool).flat(ui, view, touch, desk);
         }
     });
+    magnet::leave(desk, touch);
 }
 
 pub fn flat_over(ui: &mut Ui, view: &Flat, desk: &mut Desk) {
@@ -221,9 +231,11 @@ pub fn flat_over(ui: &mut Ui, view: &Flat, desk: &mut Desk) {
             tools.grips.flat_over(ui, view, desk);
         }
     });
+    magnet::flat_over(ui, view, desk);
 }
 
 pub fn space(ui: &mut Ui, view: &Space, touch: &Touch, desk: &mut Desk) {
+    magnet::enter(desk, touch, Kind::Space, magnet::Look::Space(*view));
     if height::space(ui, desk, view, touch) || preview::space(ui, desk, view, touch) {
         return;
     }
@@ -247,6 +259,7 @@ pub fn space(ui: &mut Ui, view: &Space, touch: &Touch, desk: &mut Desk) {
             tools.of(desk.tool).space(ui, view, touch, desk);
         }
     });
+    magnet::leave(desk, touch);
 }
 
 pub fn space_over(ui: &mut Ui, view: &Space, desk: &mut Desk) {
@@ -260,6 +273,7 @@ pub fn space_over(ui: &mut Ui, view: &Space, desk: &mut Desk) {
             tools.grips.space_over(ui, view, desk);
         }
     });
+    magnet::space_over(ui, view, desk);
 }
 
 pub fn order(id: Do, ui: &mut Ui, desk: &mut Desk) -> bool {
@@ -271,10 +285,14 @@ pub fn order(id: Do, ui: &mut Ui, desk: &mut Desk) -> bool {
             tools.grips.drop(desk);
             return true;
         }
+        if (tools.grips.is_on() || tools.of(desk.tool).drags()) && id != Do::Undo {
+            let menu = commands::of(id).menu.map(|m| m.0);
+            return !matches!(menu, Some(Menu::File | Menu::View | Menu::Help));
+        }
         if tools.of(desk.tool).order(id, ui, desk) {
             return true;
         }
-        if turning::order(id, desk) {
+        if handles::order(id, desk) || turning::order(id, desk) {
             return true;
         }
         draft::is_on(desk) && draft::takes(id, desk)

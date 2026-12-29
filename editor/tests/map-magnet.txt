@@ -1,0 +1,73 @@
+size 1920 1080
+open rooms
+until Opened rooms
+see To parts
+miss To parts and grid
+
+press 1251,232
+move 1260,245
+move 1275,268
+see across +225, deep +337
+miss side of
+move 1240,285
+see side of Block 4
+see Side
+picture side.png
+hold Ctrl
+move 1241,285
+see across -94
+miss side of
+let Ctrl
+move 1240,285
+see side of Block 4
+key Esc
+miss Side Middle
+release
+miss Two Rooms*
+
+drag 1251,232 1240,285
+see side of Block 4
+see Two Rooms*
+do edit.undo
+miss Two Rooms*
+
+key Shift+W
+see Off
+miss To parts
+press 1251,232
+move 1260,245
+move 1240,285
+miss side of
+key Esc
+release
+key Shift+W
+see To parts
+
+click @snap.to
+see To parts and grid
+picture list.png
+key Down Enter
+see To parts and grid
+press 1251,232
+move 1260,245
+move 1275,268
+see across +256, deep +368
+key Esc
+release
+do view.snap-parts
+miss To parts and grid
+key Esc
+
+click 1230,500
+drag 1230,500 1190,510
+see gap to vault
+do edit.undo
+key Esc
+
+do tool.block
+press 1100,250
+move 1120,260
+move 1160,280
+picture drawn.png
+key Esc
+release

@@ -1,4 +1,6 @@
 use super::grips::Around;
+use super::magnet;
+use super::pull::Spin;
 use crate::commands::Do;
 use crate::desk::Desk;
 use crate::plan::size::{self, Limits};
@@ -14,6 +16,7 @@ type Row = (&'static str, Value);
 pub struct Draft {
     pub more: Vec<Row>,
     pub around: RefCell<Around>,
+    pub spin: Option<Spin>,
     map: Option<String>,
     shown: Option<(Arc<Value>, Vec<Row>)>,
 }
@@ -97,6 +100,7 @@ pub fn warns(desk: &mut Desk) {
 }
 
 pub fn drop(desk: &mut Desk) {
+    magnet::clear(desk);
     if desk.column.fresh.take().is_some() || desk.draft.shown.is_some() {
         desk.draft = Draft::default();
         desk.doc.drop_sketch();

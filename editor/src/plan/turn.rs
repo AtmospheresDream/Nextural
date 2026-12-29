@@ -1,5 +1,5 @@
 use super::rows::{self, number, word};
-use super::size::{corners, list, middle, point, points, spun, value};
+use super::size::{corners, list, middle, point, points, spun, spun_about, value};
 use nxmap::Place;
 use serde_json::{Value, json};
 
@@ -79,7 +79,11 @@ fn rename(row: &mut Value, to: impl Fn(&str) -> Option<&'static str>) {
 }
 
 fn set_angle(row: &mut Value, key: &str, angle: f64) {
-    let angle = even(angle);
+    let angle = if value(row, key, 0.0) > 180.0 {
+        angle.rem_euclid(360.0)
+    } else {
+        even(angle)
+    };
     if angle == 0.0 && row.get(key).is_none() {
         return;
     }
@@ -203,6 +207,42 @@ impl Move {
     }
 }
 
+fn has_no_side(place: &Place, row: &Value) -> bool {
+    match place.list {
+        "lights" | "trims" => true,
+        "exit" => row.get("at").is_none() && row.get("min").is_none(),
+        _ => rows::is_way(place),
+    }
+}
+
+pub fn can_turn(plan: &Value, all: &[Place]) -> [bool; 3] {
+    let found = all.iter().filter_map(|p| Some((p, rows::row(plan, p)?)));
+    let (plain, firm): (Vec<_>, Vec<_>) = found.partition(|(p, row)| has_no_side(p, row));
+    let lamps = plain.iter().filter(|p| p.0.list == "lights").count();
+    let any = !firm.is_empty() || lamps > 1;
+    let loose =
+        !firm.is_empty() && firm.iter().all(|(p, _)| p.list == "hulls") && lamps == plain.len();
+    [loose, any, loose]
+}
+
+pub fn tilt(plan: &mut Value, all: &[Place], about: [f64; 3], axis: usize, by: f64) {
+    let to = |p: [f64; 3]| {
+        let q = spun_about([0, 1, 2].map(|i| p[i] - about[i]), axis, by);
+        [0, 1, 2].map(|i| about[i] + q[i])
+    };
+    for place in all {
+        let Some(row) = rows::row_mut(plan, place) else {
+            continue;
+        };
+        if let Some(at) = point(row, "at") {
+            row["at"] = list(&to(at));
+        }
+        if let Some(all) = points(row) {
+            row["points"] = all.iter().map(|p| list(&to(*p))).collect();
+        }
+    }
+}
+
 pub fn turns_freely(plan: &Value, all: &[Place]) -> bool {
     all.iter().all(|place| {
         let row = rows::row(plan, place);
@@ -304,6 +344,40 @@ mod tests {
     }
 
     #[test]
+    fn only_things_that_fit_can_be_turned_or_tilted() {
+        let plan = plan();
+        let can = |all: &[Place]| can_turn(&plan, all);
+        let row = Place::row;
+        assert_eq!(can(&[row("hulls", 0)]), [true; 3]);
+        assert_eq!(can(&[row("hulls", 0), row("lights", 0)]), [true; 3]);
+        for list in ["rooms", "blocks", "stairs", "actors", "movers"] {
+            assert_eq!(can(&[row(list, 0)]), [false, true, false], "{list}");
+        }
+        for list in ["doors", "lights"] {
+            assert_eq!(can(&[row(list, 0)]), [false; 3], "{list}");
+        }
+        assert_eq!(
+            can(&[row("lights", 0), row("blocks", 0)]),
+            [false, true, false]
+        );
+    }
+
+    #[test]
+    fn a_tilted_solid_stays_whole() {
+        for axis in 0..3 {
+            let mut now = plan();
+            let all = [Place::row("hulls", 0)];
+            for _ in 0..4 {
+                tilt(&mut now, &all, [32.0; 3], axis, 90.0);
+            }
+            assert_eq!(now["hulls"], plan()["hulls"]);
+            tilt(&mut now, &all, [32.0; 3], axis, 15.0);
+            let old = nxmap::geometry(&plan()).problems.len();
+            assert_eq!(nxmap::geometry(&now).problems.len(), old);
+        }
+    }
+
+    #[test]
     fn a_turned_map_is_the_same_map_seen_from_the_side() {
         let was = plan();
         for how in [
@@ -352,6 +426,25 @@ mod tests {
         assert_eq!(now["actors"][0]["angle"], -90);
         assert_eq!(now["rooms"][0]["faces"]["east"]["texture"], "tile1");
         assert_eq!(now["stairs"][0]["faces"]["right"]["texture"], "tile3");
+    }
+
+    #[test]
+    fn an_angle_stays_in_the_form_it_had() {
+        for (was, by, now) in [
+            (270, 30, 300),
+            (270, 150, 60),
+            (-90, 30, -60),
+            (90, 180, -90),
+        ] {
+            let mut plan = json!({"start": {"at": [0, 0, 0], "angle": was}});
+            let all = [Place {
+                list: "start",
+                index: None,
+                part: None,
+            }];
+            turn(&mut plan, &all, [0.0; 2], How::Turn(f64::from(by)));
+            assert_eq!(plan["start"]["angle"], json!(now), "{was} {by}");
+        }
     }
 
     #[test]

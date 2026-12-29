@@ -5,6 +5,7 @@ use crate::keys;
 use crate::look::view;
 use crate::paint::{Area, area};
 use crate::parts::{Part, Parts, campaign, column, log};
+use crate::tools::magnet::Snap;
 use crate::ui::{Field, List, Row, Side, Ui};
 use crate::window::{Button, Shape, Window};
 use nxmap::letters;
@@ -21,7 +22,7 @@ const HEAD: f32 = 26.0;
 
 type Rows<'a> = Vec<(&'a str, &'a str)>;
 
-const MOUSE: [(&str, &[(&str, &str)]); 4] = [
+const MOUSE: [(&str, &[(&str, &str)]); 5] = [
     (
         "In the 3D view",
         &[
@@ -38,11 +39,22 @@ const MOUSE: [(&str, &[(&str, &str)]); 4] = [
         &[
             ("Move the picture", "Middle button, Space+drag"),
             ("Zoom", "Wheel"),
+            ("Let go of the magnet", "Ctrl while dragging"),
             ("Choose what lies behind", "Click again"),
             ("Choose several", "Ctrl+click, drag a frame"),
             ("Copy", "Shift+drag"),
             ("Move by one grid step", "Arrow keys"),
             ("More commands", "Right click"),
+        ],
+    ),
+    (
+        "While you drag a handle",
+        &[
+            ("Any angle, no magnet", "Ctrl"),
+            ("Copy with an arrow", "Shift"),
+            ("Scale keeps its shape", "Shift"),
+            ("Scale from the middle", "Alt"),
+            ("Drop it", "Esc"),
         ],
     ),
     (
@@ -146,6 +158,7 @@ pub struct Frame {
     drags: bool,
     last: Option<Pane>,
     row: usize,
+    under: Option<usize>,
     catches: bool,
     pub done: bool,
 }
@@ -179,6 +192,21 @@ impl Bar<'_> {
         let tint = self.ui.look().line;
         self.ui.paint.down(self.x + 4.0, self.y + 3.0, 16.0, tint);
         self.x += 9.0;
+    }
+
+    fn snap(&mut self) {
+        let words = Snap::ALL.map(Snap::name);
+        let on = Snap::ALL.iter().position(|s| *s == self.desk.snaps());
+        let box_ = area(self.x, self.y + 2.0, 116.0, 18.0);
+        if let Some(i) = self
+            .ui
+            .drop_list("snap.to", box_, &words, on, &Field::default())
+        {
+            self.desk.snap_to(Snap::ALL[i]);
+        }
+        let says = "What things click to when they come close. Hold Ctrl to let go";
+        self.ui.hint("snap.to", box_, says, "", Side::Below);
+        self.x += 119.0;
     }
 
     fn size(&mut self) {
@@ -363,6 +391,7 @@ impl Frame {
         parts: &mut Parts,
     ) {
         let look = ui.look();
+        desk.ready = false;
         let tools = if desk.page == Page::Map {
             rest.left(TOOL)
         } else {
@@ -466,6 +495,7 @@ impl Frame {
         if row.desk.page == Page::Map {
             row.icon(Do::Grid);
             row.icon(Do::Snap);
+            row.snap();
             if row.desk.facts.opened || row.desk.sample {
                 row.size();
             }
@@ -668,6 +698,7 @@ impl Frame {
         if !rooms.views.iter().any(|v| v.0 == desk.active) {
             desk.active = rooms.views[0].0;
         }
+        self.under = None;
         for (slot, room) in rooms.views {
             let kind = desk.views[slot];
             let layer = ui.paint.layer(1);
@@ -685,6 +716,9 @@ impl Frame {
                     None => desk.orders.extend(commands::at(i - 100)),
                 }
                 desk.active = slot;
+            }
+            if ui.over(room) {
+                self.under = Some(slot);
             }
             let kind = desk.views[slot];
             let part: &mut dyn Part = if kind == Kind::Space {
@@ -1169,7 +1203,7 @@ impl Frame {
 
     fn shortcuts(&mut self, ui: &mut Ui, desk: &mut Desk) {
         for command in commands::ALL {
-            let Some(key) = command.keys(desk) else {
+            let Some(key) = command.keys(desk).filter(|_| !command.waits(desk)) else {
                 continue;
             };
             if ui.shortcut(key) && command.can(desk) {
@@ -1216,7 +1250,12 @@ impl Frame {
             |pane: Pane, now: Option<Pane>| if now == Some(pane) { None } else { Some(pane) };
         match id {
             Do::Grid => desk.grid.on = !desk.grid.on,
-            Do::Snap => desk.grid.snap = !desk.grid.snap,
+            Do::Snap => desk.snap_to(match desk.snaps() {
+                Snap::Off => desk.magnet.again,
+                _ => Snap::Off,
+            }),
+            Do::SnapParts => desk.snap_to(Snap::Parts),
+            Do::SnapBoth => desk.snap_to(Snap::Both),
             Do::Lock => desk.lock = !desk.lock,
             Do::Finer => desk.finer(-1),
             Do::Coarser => desk.finer(1),
@@ -1227,6 +1266,7 @@ impl Frame {
                 desk.large = if desk.large.is_some() {
                     None
                 } else {
+                    desk.active = self.under.unwrap_or(desk.active);
                     Some(desk.active)
                 }
             }

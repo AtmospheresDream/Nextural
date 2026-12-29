@@ -3,7 +3,7 @@ mod letters;
 mod raster;
 pub mod stage;
 
-use crate::look::{LIGHT, Look, Tint};
+use crate::look::{LIGHT, Look, Tint, thin};
 use glow::HasContext;
 use icons::Icon;
 pub use letters::Face;
@@ -595,6 +595,71 @@ impl Painter {
             all.extend([dot(&ring[0]), dot(&ring[i - 1]), dot(&ring[i])]);
         }
         self.put(None, &all, false);
+    }
+
+    pub fn stroke(&mut self, path: &[([f32; 2], Tint)], shut: bool, wide: f32) {
+        let n = path.len();
+        let soft = 0.5 / self.scale;
+        let way = |i: usize, j: usize| {
+            let (p, q) = (path[i].0, path[j].0);
+            let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+            let long = dx.hypot(dy);
+            if long > 0.0 {
+                [-dy / long, dx / long]
+            } else {
+                [0.0; 2]
+            }
+        };
+        let last = n.saturating_sub(1);
+        let rails: Vec<[Dot; 4]> = (0..n)
+            .map(|i| {
+                let before = if i > 0 { i - 1 } else { last };
+                let after = if i < last { i + 1 } else { 0 };
+                let a = if shut || i > 0 {
+                    way(before, i)
+                } else {
+                    [0.0; 2]
+                };
+                let b = if shut || i < last {
+                    way(i, after)
+                } else {
+                    [0.0; 2]
+                };
+                let sum = [a[0] + b[0], a[1] + b[1]];
+                let long = sum[0].hypot(sum[1]).max(1e-6);
+                let (at, tint) = path[i];
+                let half = wide / 2.0;
+                [
+                    (-half - soft, 0),
+                    (soft - half, tint[3]),
+                    (half - soft, tint[3]),
+                    (half + soft, 0),
+                ]
+                .map(|(far, part)| Dot {
+                    at: [0, 1].map(|k| (at[k] + sum[k] / long * far) * self.scale),
+                    from: [0.5 / self.side as f32; 2],
+                    tint: thin(tint, part),
+                    kind: 0.0,
+                })
+            })
+            .collect();
+        let mut all = vec![];
+        for i in 0..if shut { n } else { last } {
+            let (p, q) = (&rails[i], &rails[(i + 1) % n]);
+            for k in 0..3 {
+                all.extend([p[k], q[k], q[k + 1], p[k], q[k + 1], p[k + 1]]);
+            }
+        }
+        self.put(None, &all, false);
+    }
+
+    pub fn soft(&mut self, ring: &[[f32; 2]], tint: Tint) {
+        self.shape(ring, tint);
+        let mut path: Vec<([f32; 2], Tint)> = ring.iter().map(|p| (*p, tint)).collect();
+        path.dedup_by_key(|p| p.0);
+        if tint[3] == 255 {
+            self.stroke(&path, true, 0.5);
+        }
     }
 
     pub fn image(&mut self, image: &Image, area: Area, from: [f32; 4]) {

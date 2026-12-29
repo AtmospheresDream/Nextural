@@ -205,6 +205,7 @@ impl Part for Flat {
             place: *place,
             port: None,
         };
+        desk.ready |= touch.over && touch.held != Some(Button::Right);
         if touch.over {
             if !pans {
                 ui.cursor = Pointer::Cross;

@@ -312,6 +312,7 @@ impl Part for Space {
             self.far = 0.0;
         }
         let flies = touch.held == Some(Button::Right);
+        desk.ready |= touch.over && !flies && !self.looks;
         let wheel = ui.wheel(area);
         if wheel != 0.0 && (flies || self.looks) {
             self.faster = (self.faster + wheel.signum() as i32).clamp(-10, 12);

@@ -1,0 +1,92 @@
+size 1920 1080
+open rooms
+until Opened rooms
+
+do tool.block
+drag 1250,390 1300,430
+key Enter
+do tool.select
+see Block 6
+do file.save
+miss Two Rooms*
+
+press @hand.top.across
+move @hand.top.across+45,5
+see across +
+key E
+see across +
+key Del
+key Shift+B
+see across +
+move @hand.top.across+5,5
+release
+see Block 6
+do edit.undo
+do edit.undo
+do edit.redo
+
+move 1270,410
+hold Shift
+drag @hand.top.across by:70,0
+let Shift
+see Copy: across +
+see Block 7
+do edit.undo
+see Undone: Copy Block 6
+
+key Esc
+click 1275,410
+see Block 6
+key E
+picture ring.png
+drag @hand.top.ring-up by:-50,20
+see Turned by +45°, now 45°
+drag @hand.top.ring-up by:-50,20
+see Turned by +45°, now 90°
+do edit.undo
+key W
+see Middle
+miss Place
+drag @hand.top.east by:20,-20
+see Side +
+picture turned.png
+do edit.undo
+do edit.undo
+see Place
+miss Middle
+
+key Esc
+drag 1215,215 1380,310
+key E
+drag @hand.top.ring-up by:-50,20
+see Turned by +45°
+drag @hand.top.ring-up by:63,16
+see Turned by -45°
+miss Two Rooms*
+
+key Esc
+click 1240,500
+see Drag a ring. A box room turns by 90 degrees.
+press @hand.top.ring-up
+move @hand.top.ring-up+-15,7
+move @hand.top.ring-up+-35,9
+see It turns by 90°, go on to +90°
+see next +90°
+picture next.png
+release
+miss Two Rooms*
+
+key Esc
+click 1251,232
+key E
+see Hollow 2
+drag @hand.top.look by:40,40
+see Turned by
+do edit.undo
+miss Two Rooms*
+
+click 1250,300
+move 400,450
+key Shift+Z
+picture large.png
+key Shift+Z
