@@ -131,7 +131,7 @@ Go back to **Multiplayer** and choose **Start & join** or **Use the host's order
 
 Up to eight people can play without changing any router settings. The games find each other through nextural.dev. A server then passes the traffic between you so nobody sees another player's IP address.
 
-If you're both running Steam, the server belongs to Steam. Anyone playing without Steam goes through a Cloudflare server (the relay). Everyone else stays on Steam. Steam or Cloudflare sees your IP address. So does nextural.dev when you host or join. While Steam is running, other players can see your SteamID, which links to your public Steam profile.
+If you're both running Steam, the server belongs to Steam. Anyone playing without Steam goes through a Cloudflare server (the relay). Everyone else stays on Steam. **The relay isn't switched on yet**, so for now you both need Steam running unless you connect directly. Steam or Cloudflare sees your IP address. So does nextural.dev when you host or join. While Steam is running, other players can see your SteamID, which links to your public Steam profile.
 
 If you lose the connection after joining, the game tries to reconnect. With **Only signed-in players: on**, the host only admits players who've linked their game to an account on nextural.dev.
 
