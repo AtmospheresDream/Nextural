@@ -262,6 +262,14 @@ pub fn map_file(doc: &Doc) -> Option<String> {
     Some(helper::map_file(&row.id, &main_file(doc)))
 }
 
+pub fn no_map_file(doc: &Doc) -> &'static str {
+    if doc.map_row().is_some() {
+        "The game cannot use this map's name in mod.txt. Change it before writing a script."
+    } else {
+        "Add this map to mod.txt before writing a script."
+    }
+}
+
 impl Code {
     pub fn paper(&self, file: &str) -> Option<&Paper> {
         self.papers.iter().find(|p| p.file == file)

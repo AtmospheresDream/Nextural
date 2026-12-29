@@ -18,7 +18,7 @@ bin/nxmap check mods/my_mod/maps/map_first "/path/to/Zortch"
 - Y is up. An `angle` of 0 looks along −Z, 90 along −X, 180 along +Z.
 - Allow 64 units of width and 160 of headroom, or 96 when crouched. You can walk up steps of 96, jump 145 high and reach 180.
 - Press the crouch key to get under a low ceiling. If you're already under one, the game keeps you crouched automatically.
-- A drop of 2,500 units or more costs 10 health. Landing in water never hurts.
+- A fall costs 10 health at most, and some deep falls cost nothing. In our tests, drops of up to 2,500 units never hurt. Landing in water never hurts either.
 
 Measure a running jump from edge to edge in any direction, including diagonally between corners. `nxmap check` and the test player use these distances.
 

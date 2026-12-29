@@ -23,7 +23,7 @@ You get a shotgun and shells. More players bring more monsters, and more can att
 
 If you see **They cannot reach you here**, the wave waits. Walk on until the monsters can reach you.
 
-Wait a second after each wave, then pick your reward. Each player gets one choice.
+Between two waves, wait a second, then pick your reward. Each player gets one choice.
 
 - Press **USE** for the supplies on the left. You get them once. If time runs out, this is what you get.
 - Press **KICK** for the bonus on the right. It lasts for the run, except **Second wind**, which gets you up once.

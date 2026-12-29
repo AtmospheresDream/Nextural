@@ -1127,7 +1127,7 @@ impl Script {
                 }
                 (true, Tool::Select) => "Write here, or choose one of the pieces.",
                 (true, _) => "Type here or use Select to see the pieces.",
-                _ => "Code here runs on every map.",
+                _ => "Write code for the whole mod here.",
             };
             ui.say(at, words, look.dim);
         }
@@ -1661,7 +1661,7 @@ impl Part for Script {
         }
         let Some(file) = self.file(desk) else {
             let words = if desk.facts.map {
-                "Add this map to mod.txt before writing a script."
+                state::no_map_file(&desk.doc)
             } else {
                 "No map is open."
             };

@@ -208,7 +208,7 @@ impl Pieces {
 
     fn put(&mut self, desk: &mut Desk, who: &Who, what: &str, deed: Option<&Deed>) {
         let Some(file) = state::map_file(&desk.doc) else {
-            desk.say("Add this map to mod.txt before writing a script.");
+            desk.say(state::no_map_file(&desk.doc));
             return;
         };
         let map = desk.doc.map_row().map(|r| r.id.clone()).unwrap_or_default();
