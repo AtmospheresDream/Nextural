@@ -118,26 +118,52 @@ pub fn install_scripts(from: &Path, id: &str, mods: &Path) -> Result<usize, Stri
     Ok(ready.len() + usize::from(gone))
 }
 
-fn without(text: &str, gone: &[String]) -> String {
+fn lines(text: &str) -> impl Iterator<Item = (String, &str)> {
     let mut section = String::new();
-    let mut out = String::new();
-    for line in text.split_inclusive('\n') {
+    text.split_inclusive('\n').map(move |line| {
         let plain = line.trim();
         if let Some(name) = plain.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
             section = name.split_whitespace().collect::<Vec<_>>().join(" ");
         }
-        if gone.iter().any(|m| section == format!("map {m}")) {
+        (section.clone(), line)
+    })
+}
+
+fn value<'a>(section: &str, line: &'a str, kind: &str, key: &str) -> Option<&'a str> {
+    let (name, value) = line.split_once('=')?;
+    (section.starts_with(kind) && name.trim() == key).then_some(value.trim())
+}
+
+fn without(text: &str, gone: &[String]) -> String {
+    let kept = |maps: &str| -> Vec<String> {
+        let all = maps.split_whitespace().map(str::to_owned);
+        all.filter(|m| !gone.contains(m)).collect()
+    };
+    let mut out_of: Vec<String> = gone.iter().map(|m| format!("map {m}")).collect();
+    out_of.extend(lines(text).filter_map(|(section, line)| {
+        let maps = value(&section, line, "episode ", "maps")?;
+        kept(maps).iter().all(|m| m == "ending").then_some(section)
+    }));
+    let empty = |episode: &str| out_of.contains(&format!("episode {episode}"));
+    let mut campaigns: Vec<(String, bool)> = Vec::new();
+    for (section, line) in lines(text) {
+        if let Some(episode) = value(&section, line, "campaign ", "episode") {
+            match campaigns.iter_mut().find(|c| c.0 == section) {
+                Some(campaign) => campaign.1 &= empty(episode),
+                None => campaigns.push((section, empty(episode))),
+            }
+        }
+    }
+    let campaigns: Vec<String> = campaigns.into_iter().filter(|c| c.1).map(|c| c.0).collect();
+    let mut out = String::new();
+    for (section, line) in lines(text) {
+        if out_of.contains(&section) || campaigns.contains(&section) {
             continue;
         }
-        match plain.split_once('=') {
-            Some((key, maps)) if key.trim() == "maps" && section.starts_with("episode ") => {
-                let kept: Vec<&str> = maps
-                    .split_whitespace()
-                    .filter(|m| !gone.iter().any(|g| g == m))
-                    .collect();
-                out += &format!("maps = {}\n", kept.join(" "));
-            }
-            _ => out += line,
+        if let Some(maps) = value(&section, line, "episode ", "maps") {
+            out += &format!("maps = {}\n", kept(maps).join(" "));
+        } else if !value(&section, line, "campaign ", "episode").is_some_and(empty) {
+            out += line;
         }
     }
     out
@@ -153,6 +179,7 @@ pub fn only_built(from: &Path, id: &str) -> Result<Ready, String> {
         .ok_or("The mod has no mod.txt that can be read.")?;
     let summary = mods::summary(id, &data)?;
     let text = String::from_utf8(data).map_err(|_| "mod.txt is not valid text.")?;
+    let all = summary.maps.len();
     let left_out: Vec<String> = summary
         .maps
         .into_iter()
@@ -169,9 +196,11 @@ pub fn only_built(from: &Path, id: &str) -> Result<Ready, String> {
             left_out: Vec::new(),
         });
     }
+    if left_out.len() == all {
+        return Err(format!("Build these maps first: {}.", left_out.join(", ")));
+    }
     let manifest = without(&text, &left_out);
-    mods::summary(id, manifest.as_bytes())
-        .map_err(|_| format!("Build these maps first: {}.", left_out.join(", ")))?;
+    mods::summary(id, manifest.as_bytes())?;
     Ok(Ready { manifest, left_out })
 }
 
@@ -219,6 +248,30 @@ mod tests {
         let endless = TEXT.replace("episode = one", "episode = one\nendless = 1");
         assert!(fs::write(from.join(MANIFEST), &endless).is_ok());
         assert!(only_built(&from, "demo").is_ok_and(|r| r.manifest == endless));
+    }
+
+    #[test]
+    fn an_episode_without_a_built_map_stays_out_too() {
+        let (_root, from, _) = folders("episodes");
+        let text = "format = 1\nid = demo\ntitle = Demo\nversion = 0.1.0\nscope = campaign\n\n[campaign main]\ntitle = Demo\nepisode = one\nepisode = two\n\n[episode one]\ntitle = One\nmaps = first second ending\n\n[episode two]\ntitle = Two\nmaps = third fourth ending\n\n[campaign side]\ntitle = Side\nepisode = three\n\n[episode three]\ntitle = Three\nmaps = fifth ending\n\n[map third]\ntitle = Third\n\n[map fifth]\ntitle = Fifth\n";
+        assert!(fs::write(from.join(MANIFEST), text).is_ok());
+        assert_eq!(
+            only_built(&from, "demo").err().as_deref(),
+            Some("Build these maps first: third, fifth, first, second, fourth.")
+        );
+        built(&from, "third");
+        let Ok(ready) = only_built(&from, "demo") else {
+            unreachable!("one map is built")
+        };
+        assert_eq!(ready.left_out, ["fifth", "first", "second", "fourth"]);
+        assert_eq!(
+            ready.manifest,
+            "format = 1\nid = demo\ntitle = Demo\nversion = 0.1.0\nscope = campaign\n\n[campaign main]\ntitle = Demo\nepisode = two\n\n[episode two]\ntitle = Two\nmaps = third ending\n\n[map third]\ntitle = Third\n\n"
+        );
+        built(&from, "fifth");
+        assert!(only_built(&from, "demo").is_ok_and(|r| {
+            r.manifest.contains("[campaign side]") && r.manifest.contains("episode = three")
+        }));
     }
 
     #[test]
