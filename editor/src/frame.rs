@@ -11,9 +11,8 @@ use crate::window::{Button, Shape, Window};
 use nxmap::letters;
 use std::path::PathBuf;
 
-mod above;
-mod both;
-mod inside;
+pub mod docked;
+pub mod way;
 
 const TITLE: f32 = 22.0;
 const MENU: f32 = 18.0;
@@ -184,6 +183,7 @@ pub struct Frame {
     row: usize,
     under: Option<usize>,
     catches: bool,
+    before: docked::Before,
     pub done: bool,
 }
 
@@ -315,6 +315,27 @@ pub fn rooms(whole: Area, desk: &Desk) -> Rooms {
     out
 }
 
+fn tagged(tag: usize, desk: &mut Desk) {
+    let gift = tag.checked_sub(GIFT);
+    if let Some(on) = gift.and_then(|i| desk.play.gifts.get_mut(i)) {
+        *on = !*on;
+    } else if let Some((layout, _)) = tag.checked_sub(LAYOUT).and_then(|i| LAYOUTS.get(i)) {
+        desk.layout = *layout;
+        desk.large = None;
+    } else if let Some(theme) = tag.checked_sub(LOOK).and_then(|i| Theme::ALL.get(i)) {
+        desk.theme = *theme;
+    } else if tag >= LEVEL {
+        desk.play.level = tag - LEVEL;
+    } else if let Some(i) = tag.checked_sub(RECENT) {
+        desk.dropped.extend(desk.recent.get(i).cloned());
+    } else if let Some(id) = commands::at(tag) {
+        if matches!(id, Do::Height | Do::SnapHeight) {
+            desk.height = Default::default();
+        }
+        desk.order(id);
+    }
+}
+
 const NEXT: [&str; 2] = ["Name of the next thing you click", "Next place you click"];
 
 impl Frame {
@@ -345,7 +366,7 @@ impl Frame {
             let (high, each) = if desk.theme == Theme::Classic {
                 (TITLE, 47.0)
             } else {
-                (both::HEAD, 46.0)
+                (docked::TITLE, docked::CAP)
             };
             self.grips(ui, window, "Quarry", high, each, vec![]);
             files.show(ui);
@@ -356,7 +377,7 @@ impl Frame {
         }
         let full = window.full();
         self.arrange(ui, Some(window), desk, parts);
-        if !full {
+        if !full && desk.theme == Theme::Classic {
             let tint = ui.look().line2;
             ui.paint.frame(area(0.0, 0.0, ui.size[0], ui.size[1]), tint);
         }
@@ -383,10 +404,10 @@ impl Frame {
         desk: &mut Desk,
         parts: &mut Parts,
     ) {
-        match desk.theme {
-            Theme::Classic => self.classic(ui, window, desk, parts),
-            Theme::Above => above::show(self, ui, window, desk, parts),
-            Theme::Inside => inside::show(self, ui, window, desk, parts),
+        if desk.theme == Theme::Classic {
+            self.classic(ui, window, desk, parts);
+        } else {
+            docked::show(self, ui, window, desk, parts);
         }
     }
 
@@ -521,7 +542,9 @@ impl Frame {
     ) {
         let look = ui.look();
         window.title(words);
-        let left = ui.size[0] - (each * 3.0).min(140.0);
+        let skin = look.skin;
+        let end = if skin.is_some() { 4.0 } else { 0.0 };
+        let left = ui.size[0] - (each * 3.0).min(140.0) - end;
         let free = area(0.0, 0.0, left, high);
         let touch = ui.touch("window.title", free);
         if touch.twice || !window.is_spread() && touch.press == Some(Button::Left) {
@@ -533,7 +556,9 @@ impl Frame {
             holes.push([box_.x, box_.y, box_.w, box_.h]);
             let touch = ui.touch(&format!("window.{name}"), box_);
             let bad = i == 2 && touch.over;
-            if touch.over {
+            if let Some(skin) = skin {
+                docked::cap(ui, skin, i, box_, touch.over);
+            } else if touch.over {
                 ui.paint
                     .fill(box_, if bad { view::FAULT } else { look.ground2 });
             }
@@ -543,6 +568,7 @@ impl Frame {
                 look.ink
             };
             match i {
+                _ if skin.is_some() => {}
                 0 => ui.paint.across(box_.x + 18.0, y, 10.0, ink),
                 1 => ui
                     .paint
@@ -851,44 +877,24 @@ impl Frame {
     fn script(&mut self, ui: &mut Ui, room: Area, desk: &mut Desk, parts: &mut Parts) {
         let look = ui.look();
         let mut rest = room;
-        let whole = rest.top(if look.is_classic() { 25.0 } else { 34.0 });
+        let classic = look.is_classic();
+        let whole = rest.top(25.0);
         ui.paint.fill(whole, look.ground);
         ui.paint.clip(whole);
-        let short = whole.w < if look.is_classic() { 420.0 } else { 540.0 };
+        let short = whole.w < 420.0;
         let tabs = ["This thing", "This map", "Whole mod"];
         if let Some(tab) = ui.tabs("script", whole, &tabs, desk.script.tab, true) {
             desk.script.tab = tab;
         }
         let down = ((whole.h - 24.0) / 2.0).floor();
         let head = area(whole.x, whole.y + down, whole.w, 25.0);
-        let mut x = head.x + if look.is_classic() { 6.0 } else { 16.0 };
+        let mut x = head.x + 6.0;
         for words in tabs {
-            x += if look.is_classic() {
-                ui.whole(words) + 18.0
-            } else {
-                ui.bold_wide(words) + 20.0
-            };
+            x += ui.whole(words) + 18.0;
         }
         x += if short { 4.0 } else { 24.0 };
         for id in [Do::ScriptName, Do::ScriptPlace] {
             let command = commands::of(id);
-            if !short && !look.is_classic() {
-                let at = [x, whole.y + ((whole.h - 20.0) / 2.0).round()];
-                if ui.link(command.word, at, command.name, true) {
-                    desk.order(id);
-                }
-                let wide = ui.whole(command.name);
-                let spot = area(at[0], at[1], wide, 20.0);
-                ui.hint(
-                    command.word,
-                    spot,
-                    NEXT[usize::from(id != Do::ScriptName)],
-                    "",
-                    Side::Below,
-                );
-                x += wide + 16.0;
-                continue;
-            }
             let wide = if short {
                 24.0
             } else {
@@ -916,7 +922,9 @@ impl Frame {
             ("script.wide", "wide", Some(Do::ScriptWide)),
             ("script.out", "out", Some(Do::ScriptOut)),
         ] {
-            if right.x + right.w - 24.0 < x && id == Some(Do::ScriptOut) {
+            if !classic && id != Some(Do::ScriptOut)
+                || right.x + right.w - 24.0 < x && id == Some(Do::ScriptOut)
+            {
                 continue;
             }
             let box_ = area(right.right(24.0).x, head.y + 1.0, 24.0, 22.0);
@@ -933,6 +941,12 @@ impl Frame {
             ui.say([at, head.y + 5.0], &desk.script.file, look.dim);
         }
         ui.paint.unclip();
+        if !classic {
+            ui.paint.clip(rest);
+            parts.script.show(ui, rest, 0, desk);
+            ui.paint.unclip();
+            return;
+        }
         let most = if desk.log.lines.is_empty() {
             47.0
         } else {
@@ -951,9 +965,8 @@ impl Frame {
         } else {
             &desk.log.run
         };
-        let edge = if look.is_classic() { 8.0 } else { 16.0 };
-        ui.say([line.x + edge, line.y + 2.0], words, look.ink);
-        let after = line.x + edge + 20.0 + ui.whole(words);
+        ui.say([line.x + 8.0, line.y + 2.0], words, look.ink);
+        let after = line.x + 28.0 + ui.whole(words);
         ui.say([after, line.y + 2.0], &desk.log.level, look.dim);
         ui.paint.clip(log);
         parts.log.show(ui, log, log::SCRIPTS, desk);
@@ -964,11 +977,9 @@ impl Frame {
         let look = ui.look();
         let pull = ui.touch("split.dock", area(room.x, room.y - 2.0, room.w, 4.0));
         let mut rest = room;
-        let classic = look.is_classic();
-        let whole = rest.top(if classic { HEAD } else { 34.0 });
+        let whole = rest.top(HEAD);
         ui.paint.fill(whole, look.ground);
-        let edge = if classic { look.line2 } else { look.ink };
-        ui.paint.across(whole.x, whole.y, whole.w, edge);
+        ui.paint.across(whole.x, whole.y, whole.w, look.line2);
         let page = usize::from(desk.pane == Some(Pane::Log));
         if let Some(tab) = ui.tabs("dock", whole, &["Problems", "Log"], page, true) {
             desk.pane = Some([Pane::Problems, Pane::Log][tab]);
@@ -979,14 +990,8 @@ impl Frame {
             &desk.log.run
         };
         let down = ((whole.h - HEAD) / 2.0).floor();
-        let from = if classic {
-            134.0
-        } else {
-            64.0 + ui.bold_wide("Problems") + ui.bold_wide("Log")
-        };
-        ui.say([whole.x + from, whole.y + 6.0 + down], about, look.dim);
-        let edge = if classic { 24.0 } else { 34.0 };
-        let box_ = area(whole.x + whole.w - edge, whole.y + 2.0 + down, 22.0, 22.0);
+        ui.say([whole.x + 134.0, whole.y + 6.0 + down], about, look.dim);
+        let box_ = area(whole.x + whole.w - 24.0, whole.y + 2.0 + down, 22.0, 22.0);
         if ui.icon_button("dock.close", box_, "x", false, true) {
             desk.pane = None;
         }
@@ -1143,7 +1148,7 @@ impl Frame {
         }
         let look = ui.look();
         let high = (ui.size[1] - 60.0).min(640.0);
-        let all = commands::ALL;
+        let all: Vec<_> = commands::shown(desk).collect();
         ui.dialog("keys", "Keys", [484.0, high], |ui, mut room| {
             let mut foot = room.bottom(24.0);
             room.bottom(8.0);
@@ -1296,24 +1301,7 @@ impl Frame {
     fn picks(&mut self, ui: &mut Ui, desk: &mut Desk) {
         let picked = [ui.picked("menu"), ui.picked("commands")];
         for tag in picked.into_iter().flatten() {
-            let gift = tag.checked_sub(GIFT);
-            if let Some(on) = gift.and_then(|i| desk.play.gifts.get_mut(i)) {
-                *on = !*on;
-            } else if let Some((layout, _)) = tag.checked_sub(LAYOUT).and_then(|i| LAYOUTS.get(i)) {
-                desk.layout = *layout;
-                desk.large = None;
-            } else if let Some(theme) = tag.checked_sub(LOOK).and_then(|i| Theme::ALL.get(i)) {
-                desk.theme = *theme;
-            } else if tag >= LEVEL {
-                desk.play.level = tag - LEVEL;
-            } else if let Some(i) = tag.checked_sub(RECENT) {
-                desk.dropped.extend(desk.recent.get(i).cloned());
-            } else if let Some(id) = commands::at(tag) {
-                if matches!(id, Do::Height | Do::SnapHeight) {
-                    desk.height = Default::default();
-                }
-                desk.order(id);
-            }
+            tagged(tag, desk);
             ui.again();
         }
     }
@@ -1389,7 +1377,7 @@ impl Frame {
             Do::Grid3 => desk.grid3 = !desk.grid3,
             Do::Arrows => desk.arrows = !desk.arrows,
             Do::Dark => desk.dark = !desk.dark,
-            Do::One if desk.theme != Theme::Classic => both::swap(desk),
+            Do::One if desk.theme != Theme::Classic => docked::swap(self.under, desk),
             Do::One => {
                 desk.large = if desk.large.is_some() {
                     None
@@ -1399,6 +1387,7 @@ impl Frame {
                 }
             }
             Do::Script => desk.pane = turn(Pane::Script, desk.pane),
+            id if desk.theme != Theme::Classic && docked::own(id, desk) => {}
             Do::Problems => desk.pane = turn(Pane::Problems, desk.pane),
             Do::Log => desk.pane = turn(Pane::Log, desk.pane),
             Do::ScriptWide => desk.wide_script = !desk.wide_script,
@@ -1421,7 +1410,7 @@ impl Frame {
                 (desk.active, desk.large, desk.layout) = (new.active, None, new.layout);
                 (desk.split, desk.dock) = (new.split, new.dock);
                 (desk.pane, desk.wide_script, desk.letters) = (None, false, 1.0);
-                desk.sight = new.sight;
+                desk.windows = new.windows;
             }
             Do::Keys => ui.open_dialog("keys"),
             Do::HelpKeys => ui.open_dialog("page"),

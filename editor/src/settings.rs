@@ -51,7 +51,7 @@ pub fn start(words: &str, desk: &mut Desk) -> Settings {
     desk.first.asks = true;
     desk.first.old = !words.is_empty();
     if words.is_empty() {
-        desk.theme = Theme::Above;
+        desk.theme = Theme::Sandstone;
     }
     read(words, desk)
 }
@@ -95,6 +95,15 @@ pub fn read(words: &str, desk: &mut Desk) -> Settings {
             ("high", Some(v)) => out.size[1] = v.clamp(300.0, 16000.0),
             ("split_across", Some(v)) => desk.split[0] = v.clamp(0.1, 0.9),
             ("split_down", Some(v)) => desk.split[1] = v.clamp(0.1, 0.9),
+            ("toolbox", _) => desk.windows.toolbox = yes,
+            ("explorer", _) => desk.windows.explorer = yes,
+            ("properties", _) => desk.windows.properties = yes,
+            ("dock", _) => desk.windows.dock = Some(yes),
+            ("toolbox_wide", Some(v)) => desk.windows.wide[0] = Some(v.clamp(150.0, 460.0)),
+            ("side_wide", Some(v)) => desk.windows.wide[1] = Some(v.clamp(150.0, 520.0)),
+            ("split_views", Some(v)) => desk.windows.split = v.clamp(0.15, 0.85),
+            ("split_side", Some(v)) => desk.windows.part = v.clamp(0.15, 0.8),
+            ("play_from_start", _) => desk.windows.from_start = yes,
             ("grid_size", Some(v)) if crate::desk::GRIDS.contains(&(v as u32)) => {
                 desk.grid.size = v as u32;
             }
@@ -133,6 +142,24 @@ pub fn write(desk: &Desk, set: &Settings) -> String {
         "letters {}\nwide {}\nhigh {}\nsplit_across {}\nsplit_down {}\ngrid_size {}\n",
         desk.letters, set.size[0], set.size[1], desk.split[0], desk.split[1], desk.grid.size
     );
+    let windows = &desk.windows;
+    out += &format!(
+        "toolbox {}\nexplorer {}\nproperties {}\nplay_from_start {}\nsplit_views {}\nsplit_side {}\n",
+        yes(windows.toolbox),
+        yes(windows.explorer),
+        yes(windows.properties),
+        yes(windows.from_start),
+        windows.split,
+        windows.part,
+    );
+    if let Some(open) = windows.dock {
+        out += &format!("dock {}\n", yes(open));
+    }
+    for (name, wide) in ["toolbox_wide", "side_wide"].iter().zip(windows.wide) {
+        if let Some(wide) = wide {
+            out += &format!("{name} {wide}\n");
+        }
+    }
     if !desk.first.asks || desk.first.taken {
         out += &format!("look {}\n", desk.theme.word());
     }
@@ -468,29 +495,45 @@ mod tests {
         let mut new = Desk::default();
         let set = start("", &mut new);
         assert!(new.first.asks && !new.first.old);
-        assert_eq!(new.theme, Theme::Above);
+        assert_eq!(new.theme, Theme::Sandstone);
         assert!(!write(&new, &set).contains("look "));
 
         let mut old = Desk::default();
         let set = start("dark yes\ngrid_size 16\nkey map.play F5\n", &mut old);
         assert!(old.first.asks && old.first.old && old.dark);
         assert_eq!((old.theme, old.grid.size), (Theme::Classic, 16));
-        old.theme = Theme::Inside;
+        old.theme = Theme::Sandstone;
         old.first.asks = false;
         old.tour.done = true;
         let words = write(&old, &set);
-        assert!(words.contains("look inside\n") && words.contains("dark yes\n"));
+        assert!(words.contains("look sandstone\n") && words.contains("dark yes\n"));
 
         let mut again = Desk::default();
         start(&words, &mut again);
         assert!(!again.first.asks && again.dark && again.tour.done);
-        assert_eq!(again.theme, Theme::Inside);
+        assert_eq!(again.theme, Theme::Sandstone);
         assert_eq!(again.key(commands::Do::Play), "F5");
 
         let mut odd = Desk::default();
         start("look purple\n", &mut odd);
         assert!(odd.first.asks && odd.theme == Theme::Classic);
         assert!(!Desk::default().first.asks);
+    }
+
+    #[test]
+    fn a_closed_window_stays_closed_and_its_widths_come_back() {
+        let set = read("", &mut Desk::default());
+        let mut desk = Desk::default();
+        assert!(!write(&desk, &set).contains("dock "));
+        desk.windows.explorer = false;
+        desk.windows.dock = Some(false);
+        desk.windows.wide = [Some(260.0), None];
+        desk.windows.from_start = false;
+        let mut back = Desk::default();
+        read(&write(&desk, &set), &mut back);
+        let new = &back.windows;
+        assert!(new.toolbox && !new.explorer && new.properties && !new.from_start);
+        assert_eq!((new.dock, new.wide), (Some(false), [Some(260.0), None]));
     }
 
     #[test]

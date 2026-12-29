@@ -4,21 +4,18 @@ use crate::commands::Do;
 use crate::desk::{Desk, Tool};
 use crate::doc::Doc;
 use crate::doc::starts::ALL;
-use crate::frame::Frame;
+use crate::frame::{Frame, docked};
 use crate::keys;
-use crate::look::{Theme, Tint, rgb};
-use crate::paint::{Area, Face, area};
+use crate::look::Theme;
+use crate::paint::{Area, area};
 use crate::tools::draft;
 use crate::ui::{Style, Ui};
-use crate::view::{self, plan};
-use crate::window::Shape;
+use crate::view;
 use glow::HasContext;
 use serde_json::json;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-const WIDE: f32 = 448.0;
-const SMALL: f32 = 372.0;
 const MAP: usize = 3;
 const WHOLE: ([f64; 3], [f64; 3]) = ([-1856.0, 0.0, -1728.0], [1920.0, 512.0, 768.0]);
 const SLOW: Duration = Duration::from_millis(300);
@@ -40,7 +37,6 @@ pub struct Shared {
     pub alone: bool,
     pub no_game: String,
     pub fault: String,
-    pub mark: usize,
     pub high: f32,
 }
 
@@ -127,14 +123,8 @@ impl Glance {
     }
 
     fn plain(&self, ui: &mut Ui, room: Area) {
-        let look = ui.look();
-        ui.paint.fill(room, look.plan.rock);
         let seen = super::survey::look(self.desk.doc.kept());
-        if look.plan.filled {
-            plan::picture(ui, room.shrink(64.0), &seen);
-        } else {
-            super::fresh::picture(ui, room, &seen);
-        }
+        super::fresh::picture(ui, room, &seen);
     }
 }
 
@@ -149,47 +139,6 @@ fn next(theme: Theme, by: usize) -> Theme {
     Theme::ALL[(at + by) % Theme::ALL.len()]
 }
 
-struct Places {
-    left: f32,
-    wide: f32,
-    sign: [f32; 2],
-    asks: [f32; 2],
-    rows: f32,
-    step: f32,
-    block: f32,
-}
-
-impl Places {
-    fn of(room: Area) -> Places {
-        let less = room.w < 1200.0;
-        let left = if less { 32.0 } else { 52.0 };
-        let wide = if less { SMALL } else { WIDE };
-        let low = room.h < 640.0;
-        let small = less || room.h < 900.0;
-        let block = room.h - if small { 102.0 } else { 160.0 };
-        let (sign, asks, rows, most) = if low {
-            ([left, 20.0], [left + 44.0, 21.0], 74.0, 168.0)
-        } else if small {
-            ([left, 36.0], [left, 84.0], 156.0, 168.0)
-        } else {
-            ([left, 56.0], [left, 112.0], 212.0, 190.0)
-        };
-        Places {
-            left,
-            wide,
-            sign,
-            asks,
-            rows,
-            step: f32::min(most, ((block - rows) / 3.0).floor()),
-            block,
-        }
-    }
-}
-
-fn sentence(theme: Theme) -> f32 {
-    if theme == Theme::Inside { 15.0 } else { 16.0 }
-}
-
 impl First {
     pub fn keys(&mut self, ui: &mut Ui, desk: &mut Desk) {
         if desk.first.page == Page::Begin {
@@ -197,9 +146,15 @@ impl First {
             return;
         }
         let usual = *self.usual.get_or_insert(desk.theme);
-        let back = |mods| if keys::shift(mods) { 2 } else { 1 };
+        let back = |mods| {
+            if keys::shift(mods) {
+                Theme::ALL.len() - 1
+            } else {
+                1
+            }
+        };
         let tab = ui.key(keys::TAB).map(back);
-        let moves = [(keys::DOWN, 1), (keys::UP, 2)];
+        let moves = [(keys::DOWN, 1), (keys::UP, Theme::ALL.len() - 1)];
         let moves = moves.into_iter().filter(|(k, _)| ui.key(*k).is_some());
         for by in moves.map(|m| m.1).chain(tab).collect::<Vec<_>>() {
             desk.theme = next(desk.theme, by);
@@ -269,115 +224,91 @@ impl First {
         ui.again();
     }
 
-    fn looks(&mut self, ui: &mut Ui, at: &Places, desk: &mut Desk) -> bool {
+    fn looks(&mut self, ui: &mut Ui, mut room: Area, desk: &mut Desk) -> bool {
         let look = ui.look();
-        let question = if desk.first.old {
-            "Quarry has two new looks. Yours is marked."
+        let (head, words) = if desk.first.old {
+            (
+                "Quarry has a new window",
+                "The window you know is marked. Click the other name to see the new one at the right.",
+            )
         } else {
-            "What should Quarry look like?"
+            (
+                "What should Quarry look like?",
+                "Click a name to see it at the right.",
+            )
         };
-        asks(ui, at, question);
+        heads(ui, &mut room, head, words);
         let mut taken = false;
-        for (i, theme) in Theme::ALL.into_iter().enumerate() {
-            let y = at.rows + i as f32 * at.step;
-            let row = area(0.0, y - 6.0, at.wide, at.step.min(122.0));
+        let high = 20.0;
+        let mut list = room.top(high * (Theme::ALL.len().max(4) + 1) as f32 + 2.0);
+        ui.paint.frame(list, look.line2);
+        list = list.shrink(1.0);
+        ui.paint.fill(list, look.field);
+        for theme in Theme::ALL {
+            let row = list.top(high);
             let touch = ui.touch(&format!("first.{}", theme.word()), row);
             let on = theme == desk.theme;
-            mark(ui, row, on, at);
-            let tint = if on || touch.over { look.ink } else { dim(ui) };
-            ui.write_in(Style::Name(theme), [at.left, y - 2.0], theme.name(), tint);
-            says(
-                ui,
-                at,
-                y + at.step.min(168.0).min(66.0 + 44.0) - 44.0,
-                theme.says(),
-                tint,
-            );
-            if touch.over {
-                ui.cursor = Shape::Hand;
+            let mut ink = look.ink;
+            if let Some(skin) = look.skin.filter(|_| on) {
+                ui.slab(row, &skin.leaf[0]);
+                ink = skin.leaf[0].ink;
+            } else if on {
+                ui.paint.fill(row, look.on);
             }
-            if touch.click && !on {
+            ui.say([row.x + 6.0, row.y + 2.0], theme.name(), ink);
+            if touch.press.is_some() && !on {
                 desk.theme = theme;
                 ui.again();
             }
             taken |= touch.twice;
         }
-        let words = match (desk.first.old, desk.theme) {
-            (true, Theme::Classic) => "Go on with Classic".to_owned(),
-            (_, theme) => format!("Take {}", theme.name()),
-        };
-        taken |= block(ui, at, &words);
-        let y = at.block + 60.0;
-        for (i, words) in ["Nothing in your maps changes.", "Later: View, Look."]
-            .into_iter()
-            .enumerate()
-        {
-            let y = y + i as f32 * 20.0;
-            let tint = dim(ui);
-            ui.write_in(Style::Text, [at.left, y], words, tint);
+        room.top(10.0);
+        let about = ui.wrap(desk.theme.says(), room.w - 16.0);
+        let box_ = room.top(30.0 + about.len().max(3) as f32 * 16.0);
+        ui.paint.frame(box_, look.line2);
+        let at = [box_.x + 8.0, box_.y + 6.0];
+        ui.bold(at, desk.theme.name(), look.ink);
+        for (i, words) in about.iter().enumerate() {
+            ui.say([at[0], at[1] + 18.0 + i as f32 * 16.0], words, look.ink);
         }
-        taken
+        let mut foot = room.bottom(24.0);
+        room.bottom(8.0);
+        let words = "You can change it at any time: View, Look. Your maps stay as they are.";
+        let all = ui.wrap(words, room.w);
+        let mut low = room.bottom(all.len() as f32 * 16.0);
+        for words in &all {
+            let line = low.top(16.0);
+            ui.say([line.x, line.y], words, look.dim);
+        }
+        taken | ui.button("first.take", foot.right(120.0), "Use this one", true)
     }
 
-    fn begins(&mut self, ui: &mut Ui, at: &Places, desk: &mut Desk) -> bool {
+    fn begins(&mut self, ui: &mut Ui, mut room: Area, desk: &mut Desk) -> bool {
         let look = ui.look();
-        asks(ui, at, "How do you want to begin?");
-        let wide = at.wide - at.left - 24.0;
-        let mut y = at.rows;
+        heads(ui, &mut room, "How do you want to begin?", "");
         let mut taken = false;
         for (i, (name, words, about)) in BEGIN.into_iter().enumerate() {
-            let on = desk.first.alone == (i == 1);
-            let (style, line) = if at.step < 130.0 {
-                (Style::Head, 26.0)
-            } else {
-                (Style::Big, (look.sizes.big * 1.2).round())
-            };
-            let lines = ui.wrap_in(style, words, wide);
-            let under = y + lines.len() as f32 * line + 6.0;
-            let about = wrapped(ui, about, wide);
-            let row = area(
-                0.0,
-                y - 8.0,
-                at.wide,
-                under - y + about.len() as f32 * 22.0 + 16.0,
-            );
-            let touch = ui.touch(name, row);
-            mark(ui, row, on, at);
-            let tint = if on || touch.over { look.ink } else { dim(ui) };
-            for (k, words) in lines.iter().enumerate() {
-                let y = y + k as f32 * line;
-                ui.write_in(style, [at.left, y], words, tint);
-            }
-            for (k, words) in about.iter().enumerate() {
-                let spot = [at.left, under + k as f32 * 22.0];
-                ui.paint
-                    .words(Face::Plain, sentence(look.theme), spot, words, tint);
-            }
-            if touch.over {
-                ui.cursor = Shape::Hand;
-            }
-            if touch.click {
+            let line = room.top(28.0);
+            if ui.button(name, area(line.x, line.y, line.w, 26.0), words, true) {
                 desk.first.alone = i == 1;
                 taken = true;
             }
-            y += row.h + if at.step < 150.0 { 14.0 } else { 34.0 };
+            if desk.first.alone == (i == 1) {
+                let ring = area(line.x + 2.0, line.y + 2.0, line.w - 4.0, 22.0);
+                ui.paint.frame(ring, look.on_line);
+            }
+            for words in ui.wrap(about, room.w - 4.0) {
+                let line = room.top(16.0);
+                ui.say([line.x + 2.0, line.y + 2.0], &words, look.dim);
+            }
+            room.top(16.0);
         }
-        let mut rest = area(at.left, y, wide, at.block - y - 12.0);
         if desk.game.is_none() {
-            home::lost(ui, &mut rest, "first.game", desk);
+            room.top(6.0);
+            home::lost(ui, &mut room, "first.game", desk);
         }
-        let words = if desk.first.alone {
-            "Look around"
-        } else {
-            "Show me"
-        };
-        taken |= block(ui, at, words);
-        if home::link(
-            ui,
-            "first.back",
-            [at.left, at.block + 64.0],
-            "Back to the looks",
-        ) {
+        let mut foot = room.bottom(24.0);
+        if ui.button("first.back", foot.left(80.0), "Back", true) {
             desk.first.page = Page::Look;
         }
         taken
@@ -390,95 +321,54 @@ fn takes(ui: &mut Ui) -> bool {
         .any(|k| ui.key(*k).is_some())
 }
 
-fn asks(ui: &mut Ui, at: &Places, words: &str) {
+fn heads(ui: &mut Ui, room: &mut Area, head: &str, words: &str) {
     let look = ui.look();
-    let [x, y] = at.sign;
-    ui.paint.fill(area(x, y, 30.0, 30.0), look.ink);
-    ui.paint
-        .fill(area(x + 9.0, y + 8.0, 21.0, 14.0), look.ground);
-    let size = 20.0;
-    let [x, mut y] = at.asks;
-    let room = at.wide - x - 12.0;
-    let mut row = String::new();
-    for word in words.split(' ') {
-        let more = format!("{row} {word}");
-        if !row.is_empty() && ui.paint.wide(Face::Plain, size, &more) > room {
-            ui.paint.words(Face::Plain, size, [x, y], &row, look.ink);
-            y += 26.0;
-            row = word.into();
-        } else {
-            row = more.trim_start().into();
-        }
+    let line = room.top(24.0);
+    ui.write_in(Style::Head, [line.x, line.y], head, look.ink);
+    for words in ui.wrap(words, room.w) {
+        let line = room.top(16.0);
+        ui.say([line.x, line.y], &words, look.ink);
     }
-    ui.paint.words(Face::Plain, size, [x, y], &row, look.ink);
-}
-
-fn wrapped(ui: &mut Ui, words: &str, room: f32) -> Vec<String> {
-    let look = ui.look();
-    let part = look.sizes.text / sentence(look.theme);
-    ui.wrap(words, room * part)
-}
-
-fn says(ui: &mut Ui, at: &Places, y: f32, words: &str, tint: crate::look::Tint) {
-    let size = sentence(ui.look().theme);
-    let room = at.wide - at.left - 100.0;
-    let two = wrapped(ui, &words.replace(". ", ".\n"), room);
-    let all = if two.len() == 2 {
-        two
-    } else {
-        wrapped(ui, words, room)
-    };
-    for (i, words) in all.iter().enumerate() {
-        let spot = [at.left, y + i as f32 * 22.0];
-        ui.paint.words(Face::Plain, size, spot, words, tint);
-    }
-}
-
-fn mark(ui: &mut Ui, row: Area, on: bool, at: &Places) {
-    if on {
-        let ink = ui.look().ink;
-        let wide = if at.left < 40.0 { 14.0 } else { 20.0 };
-        ui.paint.fill(area(0.0, row.y, wide, row.h), ink);
-    }
-}
-
-fn dim(ui: &Ui) -> Tint {
-    let look = ui.look();
-    if look.is_classic() && !look.dark {
-        rgb(0x6a_6a_6a)
-    } else {
-        look.dim
-    }
-}
-
-fn block(ui: &mut Ui, at: &Places, words: &str) -> bool {
-    let size = ui.look().sizes.head.max(16.0);
-    let wide = ui.paint.wide(Face::Bold, size, words).ceil() + 48.0;
-    let room = area(at.left, at.block, wide, 48.0);
-    let taken = home::block(ui, "first.take", room, size, words);
-    let dim = dim(ui);
-    ui.write_in(
-        Style::Text,
-        [at.left + wide + 16.0, at.block + 14.0],
-        "Enter",
-        dim,
-    );
-    taken
+    room.top(14.0);
 }
 
 impl Part for First {
     fn show(&mut self, ui: &mut Ui, room: Area, _: usize, desk: &mut Desk) {
         let look = ui.look();
-        let at = Places::of(room);
         if desk.first.page == Page::Begin && desk.doc.is_open() {
             self.closes(ui, desk);
         }
         let mut rest = room;
-        let left = rest.left(at.wide);
-        ui.paint.fill(left, look.ground);
+        let head = if let Some(skin) = look.skin {
+            let head = rest.top(docked::TITLE);
+            ui.slab(head, &skin.window);
+            for side in [rest.left(3.0), rest.right(3.0), rest.bottom(3.0)] {
+                ui.paint.fill(side, skin.window.tints[2]);
+            }
+            (head, skin.window.ink)
+        } else {
+            let head = rest.top(22.0);
+            ui.paint.fill(head, look.title);
+            (head, look.ink)
+        };
+        let (head, ink) = head;
+        let whole = rest;
+        let y = head.y + ((head.h - 16.0) / 2.0).floor();
+        ui.paint.icon("quarry", 7.0, y, 255);
+        ui.bold([29.0, y], "Quarry", ink);
+        let less = room.w < 1100.0;
+        let left = rest.left(if less { 284.0 } else { 330.0 });
+        let left = area(left.x + 16.0, left.y + 16.0, left.w - 30.0, left.h - 30.0);
+        rest.top(14.0);
+        rest.bottom(14.0);
+        rest.right(14.0);
+        docked::around(ui, whole, rest.shrink(1.0), look.ground);
+        let edge = crate::look::Edge::Sunk(look.line2, look.white);
+        ui.paint.edge(rest, edge);
+        let rest = rest.shrink(1.0);
         let taken = match desk.first.page {
-            Page::Look => self.looks(ui, &at, desk),
-            Page::Begin => self.begins(ui, &at, desk),
+            Page::Look => self.looks(ui, left, desk),
+            Page::Begin => self.begins(ui, left, desk),
         };
         let game = desk.game.clone();
         let glance = self
@@ -491,7 +381,6 @@ impl Part for First {
         glance.desk.theme = desk.theme;
         glance.desk.dark = desk.dark;
         glance.show(ui, rest);
-        ui.paint.down(rest.x, 0.0, rest.h, look.line);
         if taken {
             match desk.first.page {
                 Page::Look => self.take(ui, desk),
@@ -506,26 +395,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nothing_of_the_page_lies_on_something_else() {
-        for size in [
-            [860.0, 540.0],
-            [1024.0, 768.0],
-            [1280.0, 720.0],
-            [1600.0, 960.0],
-            [1920.0, 1080.0],
-        ] {
-            let at = Places::of(area(0.0, 0.0, size[0], size[1]));
-            assert!(at.step >= 110.0, "{size:?} {}", at.step);
-            assert!(at.rows + 3.0 * at.step <= at.block);
-            assert!(at.block + 98.0 <= size[1]);
-            assert!(at.asks[1] + 46.0 <= at.rows - 6.0 || at.step < 130.0);
-        }
-    }
-
-    #[test]
     fn the_mark_goes_round() {
-        assert_eq!(next(Theme::Above, 1), Theme::Inside);
-        assert_eq!(next(Theme::Classic, 1), Theme::Above);
-        assert_eq!(next(Theme::Above, 2), Theme::Classic);
+        assert_eq!(next(Theme::Sandstone, 1), Theme::Classic);
+        assert_eq!(next(Theme::Classic, 1), Theme::Sandstone);
     }
 }

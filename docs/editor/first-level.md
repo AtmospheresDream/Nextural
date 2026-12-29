@@ -15,7 +15,7 @@ Keep the files of this folder together. Do not put the folder into `/tmp` or int
 
 Quarry asks two things when you start it for the first time.
 
-1. **What should it look like?** The right half of the window shows Quarry in each look. **Above** looks down on your map: what is dark is where you walk, and the 3D view is small beside it. **Inside** puts you into the map, and the plan opens beside it while you draw. **Classic** has four views and all values at once, for people who know other map editors. All three can do the same, and View, Look changes them at any time.
+1. **What should it look like?** The right half of the window shows Quarry in each look. **Sandstone** is the new window: the Toolbox at the left, your map as a plan and in 3D, and the list of your map with its properties at the right. **Classic** has four views and small pictures for the tools, as Quarry 0.1 had. Both can do the same, and View, Look changes them at any time.
 2. **How do you want to begin?** Choose **Show me how to make a map**. Quarry makes an empty map and goes through it with you in eight steps: a room, a lamp, a look round in 3D, the player, the exit, a shotgun, an enemy, and then you play it. It marks each place, takes the right tool, and goes on when the step is done. Esc ends it, and Help has it again.
 
 If Quarry does not find Zortch, it says so on this page and has a button to choose the folder. You can build without the game, but the walls have no pictures and Play cannot start.
@@ -26,14 +26,14 @@ These are the steps of the tour and a few more. You make a room with an enemy, a
 
 1. **New mod.** Choose **New mod** (Ctrl+N), type a name, click **Empty**, then **Create**. You see an empty plan from above. Everything is rock until you cut something out.
 2. **Draw a room.** Drag a box on the plan, about 16 squares wide and 12 high. It stays when you let go. A lamp comes with it.
-3. **The player.** Take **Thing** (Shift+E) and click **Player start** in the list on the right. Click near the left wall. Hold the button and pull to the right, then he looks that way.
-4. **The exit.** Click **Exit** in the list, then close to the right wall. The button hangs there.
-5. **A gun and an enemy.** Type `shotgun` into the field above the list, press Enter and click in front of the player. Do the same with `brute`, near the exit.
+3. **The player.** Click **Player start** in the Toolbox at the left. Click near the left wall. Hold the button and pull to the right, then he looks that way.
+4. **The exit.** Click **Exit** in the Toolbox, then close to the right wall. The button hangs there.
+5. **A gun and an enemy.** Type `shotgun` into the field on top of the Toolbox, press Enter and click in front of the player. Do the same with `brute`, near the exit.
 6. **Play.** Click **Play**. The first time takes a little longer, because Quarry makes a copy of the game for tests. The game's own keys work: W A S D, the mouse, E for buttons. **Alt+F4 brings you back.** The game also closes after the last map, and with End Game in its menu. F9 plays too, but starts where the 3D view stands.
 7. **A second room.** Take **Room** (Shift+R) and drag a box to the right of the first one. It stops by itself two squares away, where the word Gap appears. Quarry puts a door there.
-8. **Move the exit.** Take **Select** (Shift+S) and drag the exit to the right wall of the new room.
-9. **The door waits.** Take **Connect** (Shift+C), click the enemy, then the door. A violet line says "opens". From now on the door is shut until the enemy is dead.
-10. **A message, if you like.** Press Esc twice, click the enemy, then F4. On the right click **dies**, then **show a message**, and type what it should say. F4 closes the script again.
+8. **Move the exit.** Take the **Pointer** (Shift+S) and drag the exit to the right wall of the new room.
+9. **The door waits.** Take **Connection** (Shift+C), click the enemy, then the door. A violet line says "opens". From now on the door is shut until the enemy is dead.
+10. **A message, if you like.** Press Esc twice, click the enemy, then F4. In the Toolbox click **dies**, then **show a message**, and type what it should say. F4 closes the script again.
 11. **Look and play.** F7 shows what is wrong with the map. If the list is empty, Ctrl+S saves.
 
 If something goes wrong, Ctrl+Z takes back as many steps as you like. After a crash Quarry offers your work again.
@@ -48,7 +48,7 @@ If something goes wrong, Ctrl+Z takes back as many steps as you like. After a cr
 | The plan | The wheel zooms, the middle button moves the picture |
 | `[` and `]` | a finer and a coarser grid |
 | Shift+W | the magnet off and on. Ctrl while you drag lets go of it once |
-| Shift+Z | changes between the plan and 3D, in Classic it makes the view under the pointer large, and back |
+| Shift+Z | makes the view under the pointer large, and back |
 | Ctrl+E | goes to what you have chosen |
 | H and U | hides what you have chosen, and shows it again |
 | W, E, R | with the pointer over a view: the arrows to move, the rings to turn and the squares to scale what you have chosen |

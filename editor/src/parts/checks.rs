@@ -6,7 +6,7 @@ use crate::plan::kinds::KINDS;
 use crate::plan::mend::{self, Mend};
 use crate::plan::{Place, rows, size};
 use crate::tools::{connect, thing};
-use crate::ui::{List, Side, Style, Ui};
+use crate::ui::{List, Side, Ui};
 use crate::view;
 use nxmap::{Problem, Weight};
 use serde_json::Value;
@@ -283,6 +283,24 @@ fn go_there(desk: &mut Desk, at: usize) {
     }
 }
 
+fn heads(ui: &mut Ui, row: Area) {
+    let Some(skin) = ui.skin() else {
+        return;
+    };
+    let mut rest = row;
+    for (words, wide) in [
+        ("", 30.0),
+        ("Where", 104.0),
+        ("What", 130.0),
+        ("Problem", row.w),
+    ] {
+        let cell = rest.left(wide.min(rest.w));
+        ui.slab(cell, &skin.heading);
+        let line = area(cell.x + 6.0, cell.y + 1.0, cell.w - 8.0, 16.0);
+        ui.say_in(line, words, skin.heading.ink);
+    }
+}
+
 impl Part for Checks {
     fn tick(&mut self, _: &mut Ui, desk: &mut Desk, _: &mut Files) {
         if desk.sample {
@@ -331,12 +349,12 @@ impl Part for Checks {
             (true, true) => format!("{}, checked {}", desk.facts.map_title, self.time),
             (true, false) => format!("{}, checking", desk.facts.map_title),
         };
-        let open = desk.pane == Some(Pane::Problems);
+        let open = desk.is_shown(Pane::Problems);
         let row = self.rows.get(self.row).filter(|_| open);
         desk.checks.at = row.and_then(|row| named(desk, &row.goal));
     }
 
-    fn show(&mut self, ui: &mut Ui, area_: Area, _: usize, desk: &mut Desk) {
+    fn show(&mut self, ui: &mut Ui, mut area_: Area, _: usize, desk: &mut Desk) {
         let look = ui.look();
         ui.paint.fill(area_, look.field);
         if desk.sample {
@@ -351,21 +369,21 @@ impl Part for Checks {
             } else {
                 "Nothing is wrong with this map."
             };
-            let edge = if look.is_classic() { 10.0 } else { 16.0 };
-            ui.say([area_.x + edge, area_.y + 5.0], words, look.dim);
+            ui.say([area_.x + 10.0, area_.y + 5.0], words, look.dim);
             return;
         }
         let goal = &self.rows[self.row].goal;
         let place = named(desk, goal);
         let has_button = can_go(desk, goal);
         let chosen = place.map_or(desk.doc.chosen().is_empty(), |p| desk.doc.is_chosen(&p));
-        let classic = look.is_classic();
+        let [mut high, mut down, mut button_high] =
+            [(area_.h / 3.0).floor().clamp(22.0, 25.0), 4.0, 20.0];
+        if look.skin.is_some() {
+            [high, down, button_high] = [20.0, 2.0, 17.0];
+            heads(ui, area_.top(19.0));
+        }
         let list = List {
-            high: if classic {
-                (area_.h / 3.0).floor().clamp(22.0, 25.0)
-            } else {
-                36.0
-            },
+            high,
             count: self.rows.len(),
             chosen: chosen.then_some(self.row),
             lined: true,
@@ -375,11 +393,7 @@ impl Part for Checks {
         let edges = Cell::new([f32::MAX; 2]);
         let pick = ui.list("checks", area_, &list, |ui, i, line, _| {
             let (row, on) = (&rows[i], i == here);
-            if !classic {
-                edges.set(plain(ui, desk, row, line, on, edges.get()));
-                return;
-            }
-            let y = line.y + 4.0;
+            let y = line.y + down;
             let hint = matches!(row.goal, Goal::Lighting);
             if hint {
                 ui.paint.icon("tool.light", line.x + 4.0, line.y, 255);
@@ -411,7 +425,7 @@ impl Part for Checks {
             if !on {
                 return;
             }
-            let button = area(line.x + line.w - 86.0, line.y + 1.0, 76.0, 20.0);
+            let button = area(line.x + line.w - 86.0, line.y + 1.0, 76.0, button_high);
             if has_button {
                 if hint {
                     ui.button("checks.dismiss", button, "Dismiss", true);
@@ -421,7 +435,7 @@ impl Part for Checks {
                 edges.set([button.x - area_.x; 2]);
             }
             if let Some(mend) = row.mend {
-                let button = area(button.x - jump, button.y, 76.0, 20.0);
+                let button = area(button.x - jump, button.y, 76.0, button_high);
                 edges.set([button.x - area_.x, edges.get()[1]]);
                 ui.button("checks.mend", button, mend.button(), true);
                 ui.hint("checks.mend", button, mend.hint(), "", Side::Below);
@@ -429,7 +443,7 @@ impl Part for Checks {
         });
         if let Some(pick) = pick {
             let same = pick.row == self.row;
-            let x = pick.x.filter(|_| same || !classic).unwrap_or(-1.0);
+            let x = pick.x.filter(|_| same).unwrap_or(-1.0);
             let [first, last] = edges.get();
             let button = x >= last;
             let mend = self.rows[pick.row].mend;
@@ -468,71 +482,6 @@ fn can_go(desk: &Desk, goal: &Goal) -> bool {
         Goal::Thing(_) => false,
     };
     known || named(desk, goal).is_some_and(|p| desk.live.shape.body(&p).is_some())
-}
-
-fn plain(
-    ui: &mut Ui,
-    desk: &Desk,
-    row: &Row,
-    line: Area,
-    on: bool,
-    [mut first, mut last]: [f32; 2],
-) -> [f32; 2] {
-    let look = ui.look();
-    let y = line.y + 8.0;
-    if on {
-        ui.paint
-            .fill(area(line.x, line.y, 5.0, line.h - 1.0), look.ink);
-    }
-    let icon = if row.bad { "err" } else { "warn" };
-    ui.paint.icon(icon, line.x + 16.0, y + 2.0, 255);
-    let mut end = line.x + line.w - 16.0;
-    if can_go(desk, &row.goal) {
-        let hint = matches!(row.goal, Goal::Lighting);
-        let words = if hint { "Dismiss" } else { "Go there" };
-        let name = if hint { "checks.dismiss" } else { "checks.go" };
-        end -= ui.whole(words);
-        last = last.min(end - line.x - 8.0);
-        let key = if on {
-            name.into()
-        } else {
-            format!("{name}.row")
-        };
-        ui.link(&key, [end, y], words, true);
-        end -= 16.0;
-    }
-    if let Some(mend) = row.mend.filter(|_| on) {
-        end -= ui.whole(mend.button());
-        first = first.min(end - line.x - 8.0);
-        ui.link("checks.mend", [end, y], mend.button(), true);
-        let spot = area(end, y, ui.whole(mend.button()), 20.0);
-        ui.hint("checks.mend", spot, mend.hint(), "", Side::Below);
-        end -= 16.0;
-    }
-    let narrow = line.w < 700.0;
-    let mut x = line.x + 42.0;
-    if !narrow {
-        let room = ui.fit(&row.room, 80.0);
-        ui.put(Style::Text, [x, y], &room, look.dim);
-        x = line.x + 130.0;
-    }
-    let style = if on { Style::Bold } else { Style::Text };
-    let wide = if narrow { 110.0 } else { 140.0 };
-    let title = ui.fit_in(style, &row.title, wide);
-    ui.put(style, [x, y], &title, look.ink);
-    x += wide + 10.0;
-    let text = area(x, y, (end - x).max(0.0), 20.0);
-    let words = ui.fit(&row.words, text.w);
-    ui.put(
-        Style::Text,
-        [x, y],
-        &words,
-        if on { look.ink } else { look.dim },
-    );
-    if words != row.words {
-        ui.hint(&format!("checks.{y}"), text, &row.words, "", Side::Below);
-    }
-    [first, last]
 }
 
 #[cfg(test)]

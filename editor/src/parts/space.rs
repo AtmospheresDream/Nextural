@@ -134,21 +134,20 @@ pub fn back_in(desk: &mut Desk) {
 }
 
 fn says_blind(ui: &mut Ui, area: Area) {
-    let look = ui.look();
     let lines = BLIND.map(|words| ui.wrap(words, area.w - 32.0));
     let count = lines.iter().map(Vec::len).sum::<usize>() as f32;
     let mut at = [
         area.x + 16.0,
-        (area.y + (area.h - count * look.sizes.line) / 2.0).round(),
+        (area.y + (area.h - count * 16.0) / 2.0).round(),
     ];
     for (style, lines) in [Style::Bold, Style::Text].into_iter().zip(lines) {
         for words in lines {
-            ui.put(style, at, &words, view::NAME);
+            ui.write_in(style, at, &words, view::NAME);
             if style == Style::Text {
                 let wide = ui.whole(&words);
                 ui.paint.across(at[0], at[1] + 16.0, wide, view::NAME);
             }
-            at[1] += look.sizes.line;
+            at[1] += 16.0;
         }
     }
 }

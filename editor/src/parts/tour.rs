@@ -4,10 +4,9 @@ mod steps;
 use super::play::{State, misses};
 use super::{Part, browser, fresh, space};
 use crate::commands::Do;
-use crate::desk::{Desk, Kind, Page, Tool};
+use crate::desk::{Desk, Kind, Page, See, Tool};
 use crate::files::Files;
 use crate::keys;
-use crate::look::Theme;
 use crate::paint::Area;
 use crate::plan::kinds::{Group, KINDS};
 use crate::plan::{Place, rows, size};
@@ -724,13 +723,9 @@ impl Tour {
         );
         desk.tour.wants = top.then_some(Kind::Top);
         if top {
-            match desk.theme {
-                Theme::Classic => {}
-                Theme::Above => desk.sight.main = Kind::Top,
-                Theme::Inside => {
-                    desk.sight.flat = Kind::Top;
-                    desk.sight.open = desk.sight.open.filter(|open| *open);
-                }
+            desk.windows.flat = Kind::Top;
+            if !matches!(desk.windows.see, See::Plan | See::Four) {
+                desk.windows.see = See::Split;
             }
         }
         desk.shown.rooms = true;

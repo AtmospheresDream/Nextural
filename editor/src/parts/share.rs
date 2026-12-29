@@ -711,9 +711,7 @@ impl Share {
                 None => String::new(),
             };
             ui.say_in(area(line.x + 30.0, y, 150.0, 16.0), &place, look.ink);
-            let alone = place.is_empty() && !look.is_classic();
-            let from = if alone { 30.0 } else { 190.0 };
-            let box_ = area(line.x + from, y, line.w - from - 40.0, 16.0);
+            let box_ = area(line.x + 190.0, y, line.w - 230.0, 16.0);
             let words = self.faults[i].text.replace('`', "");
             ui.say_in(box_, &words, look.ink);
             ui.hint(&format!("share.fault.{i}"), line, &words, "", Side::Below);
@@ -739,11 +737,13 @@ impl Share {
 
     pub fn side(&mut self, ui: &mut Ui, room: Area, desk: &mut Desk) {
         let mut rest = room;
-        let plain = !ui.look().is_classic();
-        rest.top(if plain { 12.0 } else { 2.0 });
+        if ui.look().is_classic() {
+            rest.top(2.0);
+        }
         let zip = self.aim == Aim::Zip;
         let name = if zip { "Make ZIP" } else { "Publish" };
-        ui.tabs("share", rest.top(23.0), &[name], 0, false);
+        let high = ui.heading("share", rest, name);
+        rest.top(high);
         let mut sheet = Sheet::new(ui, "share", rest);
         let manifest = desk.doc.manifest().clone();
         let ink = sheet.ui.look().ink;
@@ -770,24 +770,13 @@ impl Share {
                 self.level = to;
             }
         }
-        let y = sheet.y + 10.0;
-        let edge = if plain { 16.0 } else { 8.0 };
-        let w = room.w - 2.0 * edge;
-        let mut column = area(room.x + edge, y, w, room.y + room.h - y);
+        let y = sheet.ends() + 10.0;
+        let mut column = area(room.x + 8.0, y, room.w - 16.0, room.y + room.h - y);
         let foot = column.bottom(32.0);
         self.says(ui, &mut column, desk);
         self.buttons(ui, &mut column, desk);
-        let mut back = area(foot.x, foot.y, foot.w, 24.0);
-        if plain {
-            column.top(6.0);
-            back.y = column.y.min(foot.y);
-        }
-        let words = if plain && self.from == Page::Map {
-            "Back to your map"
-        } else {
-            "Back"
-        };
-        if ui.act("share.back", back, words, true) || ui.key(keys::ESC).is_some() {
+        let back = area(foot.x, foot.y, foot.w, 24.0);
+        if ui.button("share.back", back, "Back", true) || ui.key(keys::ESC).is_some() {
             desk.page = self.from;
             ui.again();
         }
@@ -919,7 +908,7 @@ impl Share {
         let mut press = |ui: &mut Ui, name: &str, words: &str, live: bool| {
             let box_ = column.top(24.0);
             column.top(5.0);
-            ui.act(&format!("share.{name}"), box_, words, live)
+            ui.button(&format!("share.{name}"), box_, words, live)
         };
         if self.is_busy() {
             let waits = matches!(self.step, Step::Waits(_));

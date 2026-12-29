@@ -4,16 +4,15 @@ use super::find::Find;
 use super::hand::Hand;
 use super::pieces::Pieces;
 use super::shelf::Shelf;
-use super::things::Things;
 use super::values::Values;
 use crate::commands::Do;
 use crate::desk::{Desk, Pane, Tool};
 use crate::files::Files;
-use crate::look::{Theme, Tint, view};
+use crate::look::{Tint, view};
 use crate::paint::{Area, area};
 use crate::plan::{Class, Place};
 use crate::tools::draft::noun;
-use crate::ui::Ui;
+use crate::ui::{Field, Row, Ui};
 use serde_json::Value;
 
 pub const WIDE: f32 = 212.0;
@@ -44,7 +43,6 @@ pub struct Column {
     pieces: Pieces,
     browser: Browser,
     find: Find,
-    things: Things,
     last: (Tool, Vec<Place>, Vec<(Place, String)>),
 }
 
@@ -74,81 +72,94 @@ impl Column {
         ]
     }
 
-    fn plain(&mut self, ui: &mut Ui, area_: Area, desk: &mut Desk) {
+    pub fn pieces_high(&self) -> f32 {
+        self.pieces.high() - super::pieces::TOP
+    }
+
+    fn properties(&mut self, ui: &mut Ui, area_: Area, desk: &mut Desk) {
         let mut rest = area_;
-        let above = ui.look().theme == Theme::Above;
-        let lists = has_list(desk) && !is_left(ui);
-        let picks = lists && matches!(desk.tool, Tool::Thing | Tool::Texture);
-        desk.column.shares = picks;
-        if !above && !lists {
-            let high = self.things.high(desk).min((rest.h * 0.5).round());
-            let part = rest.top(high);
-            self.things.show(ui, part, 0, desk);
-        }
-        let used = desk.column.used;
+        let row = rest.top(LIST);
+        self.list(ui, row, desk);
         let some = !desk.doc.chosen().is_empty()
             || !desk.doc.chosen_sides().is_empty()
             || desk.column.fresh.is_some()
             || desk.sample;
-        let room = if lists {
-            let part = match rest.h {
-                ..300.0 => 0.0,
-                _ if picks && !some => 0.0,
-                _ if picks => rest.h * 0.55,
-                _ => (rest.h - self.pieces.high() - 8.0).max(rest.h * 0.55),
-            };
-            rest.top(used.min(part.round()))
-        } else {
-            rest
-        };
         let page = usize::from(!some || desk.column.tab == 1);
-        if room.h > 0.0 {
-            let name = ["values", "values.map"][page];
-            ui.scroll(name, room, used, |ui, room, off| {
-                let whole = area(room.x, room.y - off, area_.w, used.max(room.h));
+        let used = desk.column.used;
+        ui.scroll(
+            ["values", "values.map"][page],
+            rest,
+            used,
+            |ui, room, off| {
+                let whole = area(room.x, room.y - off, room.w, used.max(room.h));
                 self.values.show(ui, whole, page, desk);
-            });
-        }
+            },
+        );
         if desk.column.used != used {
             ui.again();
-        }
-        if lists {
-            self.lists(ui, rest, desk);
         }
         self.find.show(ui, area_, 0, desk);
     }
 
-    fn lists(&mut self, ui: &mut Ui, area_: Area, desk: &mut Desk) {
-        ui.paint.clip(area_);
-        match desk.tool {
-            Tool::Thing => self.shelf.show(ui, area_, 0, desk),
-            Tool::Texture => self.browser.show(ui, area_, 0, desk),
-            _ => {
-                let line = ui.look().line;
-                let mut room = area_;
-                room.top(8.0);
-                ui.paint
-                    .across(area_.x + 16.0, area_.y + 2.0, area_.w - 32.0, line);
-                self.pieces.show(ui, room, 0, desk);
+    fn list(&mut self, ui: &mut Ui, row: Area, desk: &mut Desk) {
+        ui.paint.fill(row, ui.look().ground);
+        let box_ = area(row.x + 2.0, row.y + 2.0, row.w - 4.0, row.h - 4.0);
+        let map = desk.column.tab == 1;
+        let shown = match (
+            &desk.column.fresh,
+            desk.doc.chosen(),
+            desk.doc.chosen_sides(),
+        ) {
+            _ if map => MAP.into(),
+            (Some((place, row)), _, _) => format!("New {}", noun(place.list, row)),
+            (_, [one], _) => desk.title(one),
+            (_, [], []) => MAP.into(),
+            (_, [], [(place, side)]) => format!("{}, {side}", desk.title(place)),
+            (_, [], sides) => format!("{} walls", sides.len()),
+            (_, all, _) => format!("{} things", all.len()),
+        };
+        let rows = || {
+            let all = desk.live.shape.bodies.iter();
+            let all = all.enumerate().filter(|(_, b)| b.place.part.is_none());
+            let mut named: Vec<(usize, String)> = all
+                .filter_map(|(i, b)| Some((i + 1, desk.title(&desk.now(b.place)?))))
+                .collect();
+            named.sort_by(|a, b| a.1.cmp(&b.1));
+            named.dedup_by(|a, b| a.1 == b.1);
+            let all = named.iter().map(|(i, words)| Row::new(words, *i));
+            [Row::new(MAP, 0), Row::bar()]
+                .into_iter()
+                .chain(all)
+                .collect()
+        };
+        let pick = ui.drop_rows(
+            "properties.list",
+            box_,
+            Some(&shown),
+            rows,
+            &Field::default(),
+        );
+        match pick {
+            Some(0) => desk.column.tab = 1,
+            Some(i) => {
+                let place = desk.live.shape.bodies.get(i - 1).map(|b| b.place);
+                if let Some(place) = place.and_then(|p| desk.now(p)) {
+                    desk.column.tab = 0;
+                    crate::tools::select::choose(desk, place, false);
+                }
             }
+            None => return,
         }
-        ui.paint.unclip();
+        ui.again();
     }
 }
 
-pub const LISTS: usize = 1;
+const MAP: &str = "The whole map";
+const LIST: f32 = 24.0;
 
-pub fn is_left(ui: &Ui) -> bool {
-    ui.look().theme == Theme::Inside && ui.size[1] >= 900.0
-}
-
-pub fn has_list(desk: &Desk) -> bool {
-    match desk.tool {
-        Tool::Thing | Tool::Texture => true,
-        Tool::Select => desk.pane == Some(Pane::Script),
-        _ => false,
-    }
-}
+pub const PROPERTIES: usize = 1;
+pub const TEXTURES: usize = 2;
+pub const PIECES: usize = 3;
 
 pub const GROUPS: [(&str, Class, Tint); 7] = [
     ("Rooms", Class::Room, view::ROOM),
@@ -184,11 +195,7 @@ pub fn shown(ui: &mut Ui, area_: Area, desk: &mut Desk) {
         (4, "Lighting", None, &mut shown.lighting),
         (5, "Textures", None, &mut shown.textures),
     ];
-    let [near, far, high] = if classic {
-        [9.0, 122.0, 18.0]
-    } else {
-        [4.0, 168.0, 26.0]
-    };
+    let [near, far, high] = [9.0, 122.0, 18.0];
     let left = left.into_iter().enumerate().map(|(i, on)| {
         let (words, _, tint) = GROUPS[i];
         (near, i, words, Some(tint), on)
@@ -216,13 +223,11 @@ impl Part for Column {
     }
 
     fn show(&mut self, ui: &mut Ui, area_: Area, slot: usize, desk: &mut Desk) {
-        if slot == LISTS {
-            self.lists(ui, area_, desk);
-            return;
-        }
-        if !ui.look().is_classic() {
-            self.plain(ui, area_, desk);
-            return;
+        match slot {
+            PROPERTIES => return self.properties(ui, area_, desk),
+            TEXTURES => return self.browser.show(ui, area_, 0, desk),
+            PIECES => return self.pieces.show(ui, area_, 0, desk),
+            _ => {}
         }
         let mut rest = area_;
         if !matches!(desk.tool, Tool::Thing | Tool::Texture) {

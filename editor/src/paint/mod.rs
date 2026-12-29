@@ -3,7 +3,7 @@ mod letters;
 mod raster;
 pub mod stage;
 
-use crate::look::{LIGHT, Look, Theme, Tint, thin};
+use crate::look::{Edge, LIGHT, Look, Slab, Theme, Tint, thin};
 use glow::HasContext;
 use icons::Icon;
 pub use letters::Face;
@@ -596,6 +596,67 @@ impl Painter {
         self.quad(None, at, [0.5 / self.side as f32; 4], tint, 0.0);
     }
 
+    fn shade(&mut self, [a, b, c, d]: [f32; 4], top: Tint, low: Tint) {
+        if top == low {
+            self.flat([a, b, c, d], top);
+            return;
+        }
+        let dot = |x: f32, y: f32, tint: Tint| Dot {
+            at: [x, y],
+            from: [0.5 / self.side as f32; 2],
+            tint,
+            kind: 0.0,
+        };
+        let all = [
+            dot(a, b, top),
+            dot(c, b, top),
+            dot(c, d, low),
+            dot(a, b, top),
+            dot(c, d, low),
+            dot(a, d, low),
+        ];
+        self.put(None, &all, false);
+    }
+
+    pub fn slab(&mut self, area: Area, slab: &Slab) {
+        let [x, y, w, h] = self.dots(area).map(|v| v as f32);
+        if w <= 0.0 || h <= 0.0 {
+            return;
+        }
+        let n = self.hair;
+        let (right, end) = (x + w, y + h);
+        let [top, middle, low] = slab.tints;
+        let turn = y + (h * slab.part).round();
+        let side = if matches!(slab.edge, Edge::Soft(_)) {
+            n
+        } else {
+            0.0
+        };
+        if middle == low && top == middle {
+            self.flat([x + side, y, right - side, end], top);
+        } else {
+            self.shade([x + side, y, right - side, turn], top, middle);
+            self.shade([x + side, turn, right - side, end], middle, low);
+        }
+        self.edge(area, slab.edge);
+    }
+
+    pub fn edge(&mut self, area: Area, edge: Edge) {
+        let [x, y, w, h] = self.dots(area).map(|v| v as f32);
+        let n = self.hair;
+        let (right, end) = (x + w, y + h);
+        let (a, b, skip) = match edge {
+            Edge::None => return,
+            Edge::Line(tint) => (tint, tint, 0.0),
+            Edge::Soft(tint) => (tint, tint, n),
+            Edge::Raised(light, dark) | Edge::Sunk(dark, light) => (light, dark, 0.0),
+        };
+        self.flat([x + skip, y, right - skip, y + n], a);
+        self.flat([x, y + n, x + n, end - n], a);
+        self.flat([x + skip, end - n, right - skip, end], b);
+        self.flat([right - n, y + n, right, end - n], b);
+    }
+
     pub fn across(&mut self, x: f32, y: f32, w: f32, tint: Tint) {
         let [a, b, c, _] = self.dots(area(x, y, w, 0.0)).map(|v| v as f32);
         self.flat([a, b, a + c, b + self.hair], tint);
@@ -794,14 +855,9 @@ impl Painter {
         if let Some(shot) = self.shots.get(&(face, px, c, part)) {
             return *shot;
         }
-        let letter = self.letters.draw(
-            self.look.theme,
-            face,
-            f32::from(px),
-            c,
-            self.fringe,
-            f32::from(part) / PARTS,
-        );
+        let letter =
+            self.letters
+                .draw(face, f32::from(px), c, self.fringe, f32::from(part) / PARTS);
         let mut shot = Shot {
             at: letter.at.map(|v| v as f32),
             size: [0.0; 2],
@@ -822,7 +878,7 @@ impl Painter {
         let px = (size * self.scale).round() as u16;
         let sum: f32 = words
             .chars()
-            .map(|c| self.letters.step(self.look.theme, face, f32::from(px), c))
+            .map(|c| self.letters.step(face, f32::from(px), c))
             .sum();
         sum / self.scale
     }

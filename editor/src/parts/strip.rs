@@ -345,11 +345,13 @@ impl Part for Strip {
             Tool::Select => {
                 row.whole_or_wall(&mut set.select_wall);
                 row.bar();
-                let now = set.mode;
-                for (mode, id, name) in handles::MODES {
-                    row.mode(desk, id, name, now == mode);
+                if row.ui.look().is_classic() {
+                    let now = set.mode;
+                    for (mode, id, name) in handles::MODES {
+                        row.mode(desk, id, name, now == mode);
+                    }
+                    row.bar();
                 }
-                row.bar();
                 let set = &mut desk.strip;
                 row.words("Turn by");
                 row.number(

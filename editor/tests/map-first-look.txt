@@ -1,57 +1,49 @@
 size 1280 720
-look above
+look sandstone
 first
 see What should Quarry look like?
-see Take Above
-see Nothing in your maps changes.
-picture first-above.png
+see Everything has a name.
+until way out
+wait 500
+picture first.png
 key Down
-see Take Inside
-key Tab
-see Take Classic
+see The window of Quarry 0.1
 picture first-classic.png
 key Down
-see Take Above
+see Everything has a name.
 key 2
-see Take Inside
-click @first.classic
-see Take Classic
-key 2
-picture first-inside.png
+see The window of Quarry 0.1
+click @first.sandstone
 key Enter
 see How do you want to begin?
-see Show me
+see Show me how to make a map
 see Let me look around myself
 see Zortch was not found on this computer.
-see Choose its folder...
 picture first-begin.png
 click @first.back
 see What should Quarry look like?
 key Enter
-key Down
-see Look around
-key Enter
+click @first.alone
 miss How do you want to begin?
 see Make your first map
-see Begin a new one
+see Begin a new mod with one of these maps
 picture first-start.png
 
 first
-twice @first.above
+twice @first.sandstone
 see How do you want to begin?
 key Esc
-see Begin a new one from a plan
+see Begin a new mod with one of these maps
 
 look classic
 first old
-see Quarry has two new looks.
-see Go on with Classic
+see The window you know is marked.
 picture first-old.png
 click @first.take
 see Make your first map...
 see New mod...
 
-look above
+look sandstone
 first
 key Enter
 click @first.show

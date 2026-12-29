@@ -1,14 +1,12 @@
-use super::shelf::{LEAN, Sift, sifts, tile_name, tiles_in};
 use super::{Part, sample};
 use crate::commands::Do;
 use crate::desk::{Desk, Page, Tool};
 use crate::files::{Ask, Files};
 use crate::keys;
-use crate::look::Theme;
 use crate::paint::{Area, area};
 use crate::plan::faces;
 use crate::settings;
-use crate::ui::{BAR, Field, Row, Side, Style, Ui};
+use crate::ui::{Field, Row, Side, Ui};
 use crate::view::about;
 use crate::window::{Button, Want};
 use serde_json::Value;
@@ -77,7 +75,6 @@ pub struct Browser {
     counts: HashMap<String, Counts>,
     swap: Option<Swap>,
     menu: String,
-    shown: String,
 }
 
 fn number(words: &str) -> (&str, u64, &str) {
@@ -286,91 +283,6 @@ impl Browser {
         self.menu = name;
         let spot = area(ui.mouse[0], ui.mouse[1], 0.0, 0.0);
         ui.open_popup("browser.menu", spot, rows, 0);
-    }
-
-    fn plain(&mut self, ui: &mut Ui, area_: Area, desk: &mut Desk) {
-        let look = ui.look();
-        let above = look.theme == Theme::Above;
-        let what = Sift {
-            name: "browser",
-            names: &WHERE,
-            words: &[],
-            on: desk.browser.from.min(WHERE.len() - 1),
-        };
-        let (mut room, pick) = sifts(ui, area_, &what, &mut desk.browser.find);
-        if let Some(pick) = pick {
-            desk.browser.from = pick;
-        }
-        let hand = desk.column.texture.clone();
-        if !above && !hand.is_empty() {
-            let line = room.top(24.0);
-            let size = desk.skins.size(&hand);
-            let size = size.map_or(String::new(), |[w, h]| format!("{w} x {h}"));
-            let end = [line.x + line.w, line.y - 2.0];
-            let from = ui.put_end(Style::Text, end, &size, look.dim);
-            let words = ui.fit_in(Style::Bold, &hand, from - 8.0 - line.x);
-            ui.put(Style::Bold, [line.x, line.y - 2.0], &words, look.ink);
-        }
-        let (names, used) = self.names(desk);
-        let words = match used {
-            Some(used) => Browser::found(desk, names.len(), used),
-            None if names.is_empty() => Browser::lacks(desk).into(),
-            None => String::new(),
-        };
-        if !words.is_empty() {
-            for line in ui.wrap(&words, room.w) {
-                let line_ = room.top(20.0);
-                ui.put(Style::Text, [line_.x, line_.y], &line, look.dim);
-            }
-            room.top(4.0);
-        }
-        let (room, size, gap) = if above {
-            let (room, size) = tiles_in(room);
-            (room, size, 10.0)
-        } else {
-            let across = if area_.w >= 200.0 { 3.0 } else { 2.0 };
-            let room = area(room.x - 3.0, room.y - 3.0, room.w + 16.0, room.h + 3.0);
-            let step = ((room.w - BAR) / across).floor();
-            (room, [step; 2], 7.0)
-        };
-        let step = size[0];
-        let chosen = names.iter().position(|n| *n == hand);
-        if self.shown != hand {
-            let across = ((room.w - BAR) / step) as usize;
-            let row = chosen.map(|i| i / across);
-            ui.follow("browser.tiles", row, size[1], room.h);
-            self.shown.clone_from(&hand);
-        }
-        let (mut menu, mut over) = (None, None);
-        let tiles = "browser.tiles";
-        let pick = ui.tiles(tiles, room, size, names.len(), chosen, |ui, i, box_, on| {
-            let name = &names[i];
-            let touch = ui.touch(&format!("browser.tiles.{i}"), box_);
-            if touch.over {
-                over = Some((i, box_));
-            }
-            if touch.drop == Some(Button::Right) && touch.over {
-                menu = Some(name.clone());
-            }
-            let wide = step - gap;
-            let [x, y] = if above { [LEAN, 0.0] } else { [2.0, 3.0] };
-            let square = area(box_.x + x, box_.y + y, wide, wide);
-            picture(ui, desk, name, square);
-            if above {
-                tile_name(ui, square, name, on);
-            } else if on {
-                ui.paint.ring(square.shrink(-3.0), 2.0, look.ink);
-            }
-        });
-        if let Some((i, box_)) = over {
-            Browser::tells(ui, desk, &names[i], i, box_);
-        }
-        if let Some(pick) = pick {
-            self.takes(ui, desk, &names[pick.row], pick.twice);
-        }
-        if let Some(name) = menu {
-            self.asks(ui, desk, name);
-        }
     }
 
     fn takes(&mut self, ui: &mut Ui, desk: &mut Desk, name: &str, twice: bool) {
@@ -618,10 +530,6 @@ impl Part for Browser {
             return;
         }
         let look = ui.look();
-        if !look.is_classic() {
-            self.plain(ui, area_, desk);
-            return;
-        }
         let mut room = area_;
         let top = room.top(32.0);
         let box_ = area(top.x + 8.0, top.y + 7.0, 102.0, 18.0);

@@ -1,6 +1,6 @@
 use super::steps::{self, Target};
 use super::{CHAPTERS, GOES, Step, Tour, in_hand, is_extra, step_at, steps as all_steps, target};
-use crate::desk::{Desk, Kind};
+use crate::desk::{Desk, Kind, See};
 use crate::look::{Look, Theme, Tint, rgb, thin, view as hue};
 use crate::paint::{Area, area};
 use crate::parts::play::State;
@@ -66,14 +66,13 @@ struct Seen {
 }
 
 fn ink(look: &Look) -> Ink {
-    let plan = look.plan;
     match look.theme {
         Theme::Classic => Ink {
             ink: rgb(0xff_ff_ff),
             dim: hue::NAME,
             off: rgb(0x8a_90_93),
             line: hue::NAME,
-            ground: plan.rock,
+            ground: hue::GROUND,
             over: rgb(0x2a_2e_31),
             down: rgb(0x40_45_49),
         },
@@ -82,19 +81,15 @@ fn ink(look: &Look) -> Ink {
             dim: look.dim,
             off: look.off,
             line: look.line2,
-            ground: plan.rock,
+            ground: hue::GROUND,
             over: look.changed,
             down: look.on,
         },
     }
 }
 
-fn stroke(look: &Look, dark: bool) -> (Tint, Option<Tint>) {
-    if look.theme == Theme::Above && !dark {
-        (look.ink, None)
-    } else {
-        (hue::CHOSEN, Some(rgb(0x12_0a_0e)))
-    }
+fn stroke() -> (Tint, Option<Tint>) {
+    (hue::CHOSEN, Some(rgb(0x12_0a_0e)))
 }
 
 fn dashes(ui: &mut Ui, at: Area, (tint, edge): (Tint, Option<Tint>)) {
@@ -555,7 +550,7 @@ impl Tour {
                 .find(|t| t.0 == wanted(step))
             && let Some(place) = ui.place(crate::commands::of(tool.1).word)
         {
-            frame(ui, place.shrink(3.0), stroke(&look, false));
+            frame(ui, place.shrink(3.0), stroke());
         }
         if let Some(slip) = &self.slip {
             let at = match slip.at {
@@ -638,11 +633,11 @@ impl Tour {
             return slot_of(ui, desk, kind).is_none();
         }
         match desk.theme {
-            Theme::Above => desk.sight.main = kind,
-            Theme::Inside if kind == Kind::Space => return false,
-            Theme::Inside => {
-                desk.sight.flat = kind;
-                desk.sight.open = Some(true);
+            Theme::Sandstone => {
+                if kind != Kind::Space {
+                    desk.windows.flat = kind;
+                }
+                desk.windows.see = See::Split;
             }
             Theme::Classic => {
                 if desk.large.is_none()
@@ -824,8 +819,7 @@ impl Tour {
         } else {
             area(0.0, 0.0, ui.size[0], ui.size[1])
         });
-        let dark = !matches!(goal, Target::Pull(_));
-        let own = stroke(look, dark);
+        let own = stroke();
         let of_map = |at: [f64; 3]| flat(desk, seen.view, Kind::Top).to_view(at);
         match goal {
             Target::Pull(_) => {
@@ -879,7 +873,7 @@ impl Tour {
                 dashes(ui, mark.shrink(3.0), own);
             }
             Target::View(_) | Target::Part(_) => {
-                frame(ui, mark, stroke(look, matches!(goal, Target::View(_))));
+                frame(ui, mark, stroke());
             }
         }
         ui.paint.unclip();

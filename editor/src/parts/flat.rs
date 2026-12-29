@@ -3,7 +3,7 @@ use super::work::Work;
 use crate::commands::{self, Do};
 use crate::desk::{Desk, Kind, Tool};
 use crate::files::Files;
-use crate::look::{Theme, Tint, rgb, thin};
+use crate::look::{Theme, rgb, thin, view as colour};
 use crate::paint::Area;
 use crate::paint::stage::{Grid, Line, Mesh, PEN, Pen, moved};
 use crate::plan::corners::Spot;
@@ -50,7 +50,6 @@ impl Default for Shared {
 #[derive(Default)]
 pub struct Flat {
     lines: Option<Mesh>,
-    filled: Option<view::plan::Filled>,
     carries: Option<(Kind, Carry)>,
 }
 
@@ -102,20 +101,12 @@ impl Place {
     }
 }
 
-pub fn grid_lines(
-    place: &Place,
-    kind: Kind,
-    area: Area,
-    size: u32,
-    tints: [Tint; 2],
-    zero: Option<Tint>,
-) -> Vec<Line> {
+fn grid_lines(place: &Place, kind: Kind, area: Area, size: u32) -> Vec<Line> {
     let (a, b, _) = kind.axes();
     let corners = [[area.x, area.y], [area.x + area.w, area.y + area.h]];
     let [p, q] = corners.map(|c| place.to_map(kind, area, c));
     let mut step = i64::from(size);
-    let least = if zero.is_some() { 4.0 } else { 8.0 };
-    while step as f64 * place.zoom < least {
+    while step as f64 * place.zoom < 4.0 {
         step *= 2;
     }
     let big = (step * 8).max(512);
@@ -124,9 +115,12 @@ pub fn grid_lines(
         let (low, high) = (p[along].min(q[along]), p[along].max(q[along]));
         let mut at = (low / step as f64).ceil() as i64 * step;
         while (at as f64) < high {
-            let tint = match zero {
-                Some(zero) if at == 0 => zero,
-                _ => tints[usize::from(at % big == 0)],
+            let tint = if at == 0 {
+                rgb(0x17_59_5f)
+            } else if at % big == 0 {
+                thin([255; 4], 51)
+            } else {
+                thin([255; 4], 22)
             };
             let (mut from, mut to) = ([0.0; 3], [0.0; 3]);
             from[along] = at as f32;
@@ -242,18 +236,14 @@ impl Part for Flat {
             tools::flat(ui, &flat, &touch, desk);
         }
         let grid = flat.place.grid(kind, area);
-        let look = ui.look();
-        let port = ui.port(area, look.plan.rock);
+        let port = ui.port(area, colour::GROUND);
         flat.port = Some(port);
-        let filled = look.plan.filled && map;
-        if desk.grid.on && !filled {
+        if desk.grid.on {
             if self.lines.is_none() {
                 self.lines = Mesh::lines(&ui.gl).ok();
             }
             if let Some(mesh) = &mut self.lines {
-                let zero = (!look.plan.filled).then_some(rgb(0x17_59_5f));
-                let (size, tints) = (desk.grid.size, look.plan.grid);
-                mesh.set_lines(&grid_lines(&flat.place, kind, area, size, tints, zero));
+                mesh.set_lines(&grid_lines(&flat.place, kind, area, desk.grid.size));
                 ui.stage.lines(&port, &grid, mesh, &PEN);
             }
         }
@@ -266,9 +256,6 @@ impl Part for Flat {
             if let Some(wire) = &mut desk.wire {
                 let eye = desk.space.at;
                 wire.update(&desk.live, &desk.doc, &shown, &desk.models, eye);
-            }
-            let filled = filled && view::plan::show(ui, &flat, desk, &shown, &mut self.filled);
-            if let Some(wire) = desk.wire.as_ref().filter(|_| !filled) {
                 let layer = wire.layer(kind);
                 let pale = Pen {
                     tint: thin([255; 4], PALE),
@@ -292,8 +279,7 @@ impl Part for Flat {
             tools::flat_over(ui, &flat, desk);
             super::script::marks(ui, desk, area, |p| Some(flat.to_view(p)));
             self.camera(ui, area, &flat.place, kind, desk);
-            let ground = self.filled.as_ref().filter(|_| filled);
-            view::names::flat(ui, &flat, &shape, lag, desk, ground);
+            view::names::flat(ui, &flat, &shape, lag, desk);
             view::links::words(ui, area, &links);
         } else {
             self.camera(ui, area, &flat.place, kind, desk);
@@ -408,28 +394,6 @@ impl Flat {
         let long = dx.hypot(dy).max(1e-6);
         let (c, s) = (dx / long, dy / long);
         let turn = |x: f32, y: f32| [at[0] + x * c - y * s, at[1] + x * s + y * c];
-        if ui.look().plan.filled {
-            let around = crate::paint::area(at[0] - 8.0, at[1] - 8.0, 16.0, 16.0);
-            ui.tags.push(around);
-            ui.paint.clip(area);
-            let [x, y] = [LOOKS * 0.83, LOOKS * 0.56];
-            for (wide, tint) in [(4.0, rgb(0)), (1.5, [255; 4])] {
-                for y in [-y, y] {
-                    ui.paint.line(turn(3.0, 0.0), turn(x, y), wide, tint);
-                }
-            }
-            for part in 1..=4 {
-                let part = part as f32 / 4.0;
-                for y in [-y, y] {
-                    let [u, v] = turn(x * part, y * part);
-                    ui.tags.push(crate::paint::area(u - 4.0, v - 4.0, 8.0, 8.0));
-                }
-            }
-            view::plan::disc(ui, at, 6.0, rgb(0));
-            view::plan::disc(ui, at, 4.5, [255; 4]);
-            ui.paint.unclip();
-            return;
-        }
         ui.tags
             .push(crate::paint::area(at[0] - 13.0, at[1] - 13.0, 26.0, 26.0));
         ui.paint.clip(area);
@@ -500,8 +464,7 @@ mod tests {
     fn a_far_view_has_no_wall_of_lines() {
         let mut place = Shared::default().places[0];
         place.zoom = 0.002;
-        let room = area(0.0, 0.0, 3000.0, 2000.0);
-        let lines = grid_lines(&place, Kind::Top, room, 1, [[255; 4]; 2], None);
+        let lines = grid_lines(&place, Kind::Top, area(0.0, 0.0, 3000.0, 2000.0), 1);
         assert!(lines.len() < 1400, "{}", lines.len());
     }
 }

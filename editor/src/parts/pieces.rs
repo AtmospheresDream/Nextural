@@ -13,7 +13,7 @@ use crate::ui::{Row, Side, Ui};
 use serde_json::json;
 
 const WHOLE: f32 = 4096.0;
-const TOP: f32 = 35.0;
+pub const TOP: f32 = 35.0;
 const FOOT: f32 = 8.0;
 
 const DEEDS: [(&str, &str); 5] = [
@@ -393,9 +393,11 @@ impl Part for Pieces {
         }
         let look = ui.look();
         let mut room = area_;
-        let mut top = room.top(TOP);
-        top.top(6.0);
-        ui.tabs("pieces", top.top(23.0), &["Pieces"], 0, false);
+        if look.is_classic() {
+            let mut top = room.top(TOP);
+            top.top(6.0);
+            ui.tabs("pieces", top.top(23.0), &["Pieces"], 0, false);
+        }
         if !desk.facts.map {
             return;
         }
@@ -445,31 +447,34 @@ impl Pieces {
             sheet.is_some_and(|s| pieces::find(s, &who.name, what).is_some())
         };
         let now = self.what(desk, who);
-        let classic = look.is_classic();
-        let (edge, high) = if classic { (8.0, 18.0) } else { (16.0, 24.0) };
-        let sink = (high - 18.0) / 2.0;
+        let (edge, high) = (8.0, 18.0);
         let head = format!("When {}", who.name);
         ui.say_in(
             area(room.x + edge, room.y, room.w - 16.0, 16.0),
             head.trim(),
             look.dim,
         );
-        room.top(if classic { 17.0 } else { 22.0 });
+        room.top(17.0);
         let line = |ui: &mut Ui, room: &mut Area, name: &str, words: &str, on: bool| {
             let row = room.top(high);
             let touch = ui.touch(&format!("piece.{name}"), row);
-            if on {
+            let mut left = edge + 12.0;
+            if let Some(skin) = look.skin {
+                let mark = area(row.x + 1.0, row.y, row.w - 2.0, row.h);
+                if on {
+                    ui.slab(mark, &skin.row[0]);
+                } else if touch.over {
+                    ui.slab(mark, &skin.tool[0]);
+                }
+                ui.paint.icon("scr", row.x + 15.0, row.y + 1.0, 255);
+                left = 38.0;
+            } else if on {
                 ui.paint.fill(row, look.on);
             } else if touch.over {
                 ui.paint.fill(row, look.changed);
             }
             ui.say_in(
-                area(
-                    row.x + edge + 12.0,
-                    row.y + 1.0 + sink,
-                    row.w - edge - 32.0,
-                    16.0,
-                ),
+                area(row.x + left, row.y + 1.0, row.w - left - 20.0, 16.0),
                 words,
                 look.ink,
             );
@@ -481,7 +486,8 @@ impl Pieces {
             let (click, row) = line(ui, room, what, words, on);
             if there(what) {
                 let x = row.x + row.w - edge - 14.0;
-                ui.paint.icon("scr", x, row.y + 1.0 + sink, 255);
+                let icon = if look.is_classic() { "scr" } else { "tick" };
+                ui.paint.icon(icon, x, row.y + 1.0, 255);
                 ui.hint(
                     &format!("piece.{what}"),
                     row,
@@ -499,7 +505,7 @@ impl Pieces {
         }
         room.top(6.0);
         ui.say([room.x + edge, room.y], "Do", look.dim);
-        room.top(if classic { 17.0 } else { 22.0 });
+        room.top(17.0);
         for (name, words) in DEEDS {
             let (click, row) = line(ui, room, name, words, false);
             if click {

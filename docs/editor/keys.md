@@ -18,7 +18,7 @@ On this page a plan view is Top, Front or Side.
 | Keep looking round | Z |
 | Push a wall | Shift+drag |
 
-While you walk, the arrow keys do the same as W A S D, and Space the same as E. In Above and Inside the walls stop the camera. Z or Esc ends looking round with Z.
+While you walk, the arrow keys do the same as W A S D, and Space the same as E. In the new window the walls stop the camera, in Classic they do not. Z or Esc ends looking round with Z.
 
 ### In the flat views
 
@@ -34,7 +34,7 @@ While you walk, the arrow keys do the same as W A S D, and Space the same as E. 
 | Move by one grid step | Arrow keys |
 | More commands | Right click |
 
-In Classic a second click on the same place chooses what lies behind. In Above and Inside the chosen thing stays chosen, and Alt+click goes on to the next. If nothing is chosen, the arrow keys move the picture.
+In Classic a second click on the same place chooses what lies behind. In the new window the chosen thing stays chosen, and Alt+click goes on to the next. If nothing is chosen, the arrow keys move the picture.
 
 ### While you drag a handle
 
@@ -170,7 +170,7 @@ A mod folder, its `mod.txt`, a plan or a picture can also be dropped on the wind
 | Draw at this height, on the grid | Shift+Y |
 | Draw on the floor again | Alt+Y |
 
-The block Play in Above and Inside starts the map from its start. The button in Classic does what F9 does. **Alt+F4 brings you back from the game.** After the last map, and with End Game in its menu, the game closes by itself.
+The green button Play starts the map where the list beside it says: from the start, or from the camera. The button in Classic does what F9 does. **Alt+F4 brings you back from the game.** After the last map, and with End Game in its menu, the game closes by itself.
 
 ### Help
 

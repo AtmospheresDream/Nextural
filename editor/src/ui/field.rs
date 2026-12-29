@@ -1,4 +1,3 @@
-use super::list::BAR;
 use super::{Id, Press, Ui, id};
 use crate::keys::{self, Mods};
 use crate::paint::{Area, area};
@@ -311,7 +310,7 @@ impl Ui {
             self.scrolls.remove(&me);
             return 0.0;
         }
-        let mut bar = area_.shrink(1.0).right(BAR);
+        let mut bar = area_.shrink(1.0).right(self.bar_wide());
         bar.x += 1.0;
         room.w = bar.x - 4.0 - room.x;
         let whole = self.lay(&words, Some(room.w)).high();
@@ -362,23 +361,18 @@ impl Ui {
             }
             self.edit = Some(edit);
         }
-        if !classic {
-            let low = area_.y + area_.h;
-            let (left, long) = (room.x, area_.x + area_.w - room.x);
-            if here {
-                self.paint.fill(area(left, low - 1.0, long, 2.0), look.ink);
-            } else if touch.over || !style.bare {
-                let tint = if touch.over { look.ink } else { look.line2 };
-                self.paint.across(left, low, long, tint);
+        let hot = here || touch.over;
+        if let Some(skin) = self.skin() {
+            if !style.bare {
+                self.paint.edge(area_, skin.field[usize::from(hot)]);
             }
         } else if !style.bare {
-            let hot = here || touch.over;
             self.paint
                 .frame(area_, if hot { look.on_line } else { look.line2 });
         } else if here {
             self.paint.frame(area_, look.on_line);
         }
-        if !style.icon.is_empty() && classic {
+        if !style.icon.is_empty() {
             let side = room.left(16.0);
             self.paint
                 .icon(style.icon, side.x - 2.0, area_.y + 1.0, 255);
@@ -494,7 +488,12 @@ impl Ui {
             let tint = if style.dim { look.dim } else { look.ink };
             for (i, row) in lay.rows.iter().enumerate() {
                 let line = [origin[0], origin[1] + i as f32 * ROW];
-                self.say(line, words[row.0..row.1].trim_end(), tint);
+                let words = words[row.0..row.1].trim_end();
+                if style.changed && !classic {
+                    self.bold(line, words, tint);
+                } else {
+                    self.say(line, words, tint);
+                }
             }
             if !style.unit.is_empty() {
                 let wide = self.wide(words);

@@ -1,4 +1,4 @@
-use super::{Field, Id, Style, Ui, id, place};
+use super::{Field, Id, Ui, id, place};
 use crate::keys;
 use crate::look::view;
 use crate::paint::{Area, Image, area};
@@ -172,11 +172,7 @@ impl Ui {
         rows: impl Fn(usize) -> Vec<Row>,
     ) {
         let look = self.look();
-        let (pad, gap) = match (look.is_classic(), self.size[0] < 1200.0) {
-            (true, _) => (8.0, 15.0),
-            (_, true) => (6.0, 13.0),
-            _ => (10.0, 20.0),
-        };
+        let skin = self.skin();
         let down = ((area_.h - 18.0) / 2.0).round();
         let mut x = area_.x;
         let turned = std::mem::take(&mut self.turned);
@@ -185,34 +181,27 @@ impl Ui {
         let mut next = open.map(|at| (at as i32 + turned).rem_euclid(heads.len() as i32) as usize);
         let mut boxes = vec![];
         for (i, words) in heads.iter().enumerate() {
-            let wide = self.whole(words) + gap;
+            let wide = self.whole(words) + 15.0;
             let box_ = area(x, area_.y, wide, area_.h);
             self.name(&format!("{name}.{}", words.to_lowercase()), box_);
             boxes.push(box_);
-            if box_.has(self.mouse) && (free || open.is_some()) {
+            let over = box_.has(self.mouse) && (free || open.is_some());
+            if over {
                 if self.pressed.is_some_and(|p| p.0 == Button::Left) {
                     self.pressed = None;
                     next = if open == Some(i) { None } else { Some(i) };
                 } else if open.is_some() && self.moved != [0.0; 2] {
                     next = Some(i);
                 }
-                self.paint.fill(
-                    box_,
-                    if open == Some(i) {
-                        look.on
-                    } else {
-                        look.changed
-                    },
-                );
-            } else if open == Some(i) {
-                self.paint.fill(box_, look.on);
             }
-            if look.is_classic() {
-                self.say([x + pad, area_.y + down], words, look.ink);
-            } else {
-                let at = [x + pad, area_.y + down - 1.0];
-                self.put(Style::Text, at, words, look.ink);
+            match (skin, open == Some(i)) {
+                (Some(skin), true) => self.slab(box_, &skin.menu_open),
+                (Some(skin), _) if over => self.slab(box_, &skin.menu_hot),
+                (None, true) => self.paint.fill(box_, look.on),
+                (None, _) if over => self.paint.fill(box_, look.changed),
+                _ => {}
             }
+            self.say([x + 8.0, area_.y + down], words, look.ink);
             x += wide;
         }
         if free && self.writer.is_none() && self.take_key(keys::F1 + 9).is_some() {
@@ -232,6 +221,10 @@ impl Ui {
         }
     }
 
+    fn tall(&self) -> f32 {
+        if self.skin().is_some() { 2.0 } else { 0.0 }
+    }
+
     pub fn show_popup(&mut self) {
         let Some(mut popup) = self.popup.take() else {
             return;
@@ -245,7 +238,9 @@ impl Ui {
         popup.wants.clear();
         let mut inside = false;
         let mut deeper = None;
-        let hangs = popup.id == id("menu") && !look.is_classic();
+        let skin = self.skin();
+        let hangs = popup.id == id("menu") && skin.is_some();
+        let usual = self.tall();
         for depth in 0..popup.sheets.len() {
             let sheet = &mut popup.sheets[depth];
             let find = popup.find.as_ref().filter(|_| depth == 0);
@@ -259,8 +254,8 @@ impl Ui {
                 0.0
             };
             let tall = match find {
-                Some(_) => look.tall(),
-                None => tall_in(rows, look.tall(), self.size[1] - bar),
+                Some(_) => usual,
+                None => tall_in(rows, usual, self.size[1] - bar),
             };
             let sink = (tall / 2.0).floor();
             let whole: f32 = rows.iter().map(|r| r.high(tall)).sum();
@@ -289,9 +284,21 @@ impl Ui {
             let most = (whole + top + 6.0 - high).max(0.0);
             sheet.off = sheet.off.clamp(0.0, most);
             self.shadow(box_, 2.0);
-            self.paint.fill(box_, look.field);
-            self.paint.frame(box_, look.line2);
             let mut inner = box_.shrink(3.0);
+            if let Some(skin) = skin {
+                self.slab(box_, &skin.popup);
+                let side = area(box_.x + 1.0, box_.y + 1.0, 24.0, box_.h - 2.0);
+                if !rows.iter().any(|r| r.pictured) {
+                    self.slab(side, &skin.popup_side);
+                }
+                if hangs && depth == 0 && box_.y >= sheet.at.y + sheet.at.h - 1.0 {
+                    let joint = area(sheet.at.x + 1.0, box_.y, sheet.at.w - 2.0, 1.0);
+                    self.paint.fill(joint, skin.menu_open.tints[2]);
+                }
+            } else {
+                self.paint.fill(box_, look.field);
+                self.paint.frame(box_, look.line2);
+            }
             if let Some(find) = find {
                 let line = inner.top(top);
                 let at = [line.x + 26.0, line.y + 3.0];
@@ -319,8 +326,10 @@ impl Ui {
                 let line = area(inner.x, y, inner.w, row.high(tall));
                 y += row.high(tall);
                 if row.bar && !row.words.is_empty() {
-                    if !look.is_classic() {
-                        self.bold([line.x + 6.0, line.y + 3.0 + sink], &row.words, look.ink);
+                    if let Some(skin) = skin {
+                        self.slab(line, &skin.section);
+                        let at = [line.x + 6.0, line.y + 2.0 + sink];
+                        self.bold(at, &row.words, skin.section.ink);
                         continue;
                     }
                     let line = area(line.x, line.y + 1.0, line.w, line.h - 2.0);
@@ -329,8 +338,9 @@ impl Ui {
                     continue;
                 }
                 if row.bar {
+                    let left = if skin.is_some() { 28.0 } else { 4.0 };
                     self.paint
-                        .across(line.x + 4.0, line.y + 4.0, line.w - 8.0, look.line);
+                        .across(line.x + left, line.y + 4.0, line.w - left - 4.0, look.line);
                     continue;
                 }
                 if line.y > inner.y + inner.h || line.y + line.h < inner.y {
@@ -350,22 +360,27 @@ impl Ui {
                     }
                 }
                 let hot = sheet.hot == Some(i);
-                if hot {
-                    self.paint
-                        .fill(line, if row.off { look.ground } else { look.on });
+                match skin.filter(|_| hot) {
+                    Some(skin) if row.off => {
+                        self.paint.edge(line, skin.popup_row.edge);
+                    }
+                    Some(skin) => self.slab(line, &skin.popup_row),
+                    None if hot => {
+                        self.paint
+                            .fill(line, if row.off { look.ground } else { look.on });
+                    }
+                    None => {}
                 }
                 let tint = if row.off { look.off } else { look.ink };
-                let signs = look.is_classic() || row.icon.starts_with("shelf.");
                 if row.mark && row.pictured {
                     self.paint.fill(line, look.on);
-                } else if row.mark && (row.icon.is_empty() || !signs) {
+                } else if row.mark && row.icon.is_empty() {
                     self.tick([line.x + 4.0, line.y + 3.0 + sink], look.edge);
-                } else if !row.icon.is_empty() && signs {
+                } else if !row.icon.is_empty() {
                     if row.mark {
-                        self.paint
-                            .fill(area(line.x + 1.0, line.y, 20.0, 20.0), look.on);
-                        self.paint
-                            .frame(area(line.x + 1.0, line.y, 20.0, 20.0), look.on_line);
+                        let box_ = area(line.x + 1.0, line.y + sink, 20.0, 20.0);
+                        self.paint.fill(box_, look.on);
+                        self.paint.frame(box_, look.on_line);
                     }
                     self.paint.icon(
                         row.icon,
@@ -439,7 +454,7 @@ impl Ui {
     }
 
     fn popup_text(&mut self, popup: &mut Popup) {
-        let tall = self.look().tall();
+        let tall = self.tall();
         let Some(find) = &mut popup.find else {
             let depth = popup.sheets.len() - 1;
             let sheet = &mut popup.sheets[depth];
@@ -484,8 +499,8 @@ impl Ui {
         let count = sheet.rows.len();
         let finds = popup.find.is_some();
         let tall = match finds {
-            true => self.look().tall(),
-            false => tall_in(&sheet.rows, self.look().tall(), self.size[1]),
+            true => self.tall(),
+            false => tall_in(&sheet.rows, self.tall(), self.size[1]),
         };
         let room = if finds {
             (self.size[1] - 4.0).min(TALLEST) - FIND
@@ -571,16 +586,16 @@ impl Ui {
         let look = self.look();
         let touch = self.touch(name, area_);
         let here = self.ring(name);
-        let classic = look.is_classic();
-        let marked = if classic { style.changed } else { touch.over };
+        let skin = self.skin();
+        let marked = style.changed && skin.is_none();
         self.paint
             .fill(area_, if marked { look.changed } else { look.field });
         let hot = touch.over || here && self.by_key;
-        if !classic {
-            self.halo(name, area_);
+        if let Some(skin) = skin {
             if !style.bare {
-                self.paint
-                    .across(area_.x, area_.y + area_.h, area_.w, look.line2);
+                self.paint.edge(area_, skin.field[usize::from(hot)]);
+            } else if here && self.by_key {
+                self.paint.frame(area_, look.on_line);
             }
         } else if !style.bare || hot {
             self.paint
@@ -594,8 +609,18 @@ impl Ui {
         } else {
             look.ink
         };
-        self.say_in(area(left, y, area_.w - 22.0, 16.0), words, tint);
-        self.arrow_down(area_.x + area_.w - 13.0, y + 6.0, look.edge);
+        let line = area(left, y, area_.w - 22.0, 16.0);
+        if style.changed && skin.is_some() {
+            self.bold_in(line, words, tint);
+        } else {
+            self.say_in(line, words, tint);
+        }
+        if skin.is_some() && (hot || !style.bare) {
+            let mut box_ = area_.shrink(1.0);
+            self.drop_mark(box_.right(15.0), hot);
+        } else {
+            self.arrow_down(area_.x + area_.w - 13.0, y + 6.0, look.edge);
+        }
         let opens = here
             && self.live()
             && [keys::SPACE, keys::ENTER, keys::DOWN]
@@ -603,11 +628,12 @@ impl Ui {
                 .any(|k| self.take_key(*k).is_some());
         if touch.press == Some(Button::Left) || opens {
             let rows = rows();
+            let usual = self.tall();
             self.open_popup(name, area_, rows.clone(), 0);
             if let Some(popup) = self.popup.as_mut().filter(|_| rows.len() > LONG) {
                 popup.find = Some(String::new());
                 popup.all = rows;
-                popup.sheets[0].follow((self.size[1] - 4.0).min(TALLEST) - FIND, look.tall());
+                popup.sheets[0].follow((self.size[1] - 4.0).min(TALLEST) - FIND, usual);
             }
         }
         self.picked(name)
@@ -620,29 +646,6 @@ impl Ui {
         words: &str,
         rows: impl FnOnce() -> Vec<Row>,
     ) {
-        let look = self.look();
-        if !look.is_classic() {
-            let wide = self.bold_wide(words) + 36.0;
-            let box_ = area(at[0], at[1], wide, 28.0);
-            let touch = self.touch(name, box_);
-            let ground = if touch.over {
-                look.changed
-            } else {
-                look.ground
-            };
-            self.paint.fill(box_, ground);
-            self.put(
-                super::Style::Bold,
-                [at[0] + 12.0, at[1] + 4.0],
-                words,
-                look.ink,
-            );
-            self.arrow_down(box_.x + wide - 16.0, box_.y + 12.0, look.ink);
-            if touch.press == Some(Button::Left) {
-                self.open_popup(name, box_, rows(), 0);
-            }
-            return;
-        }
         let wide = self.whole(words) + 24.0;
         let box_ = area(at[0], at[1], wide, 17.0);
         let touch = self.touch(name, box_);

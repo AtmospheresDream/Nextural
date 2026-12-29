@@ -540,36 +540,6 @@ ARISING FROM, OUT OF THE USE OR INABILITY TO USE
 THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-### Overpass
-
-- File: `editor/fonts/Overpass.ttf`, unchanged, built into the program
-- Upstream: https://github.com/RedHatOfficial/Overpass
-- Licence: SIL Open Font License 1.1, with the same words as for Arimo
-
-```
-Copyright 2021 The Overpass Project Authors (https://github.com/RedHatOfficial/Overpass)
-```
-
-### Londrina Solid
-
-- File: `editor/fonts/LondrinaSolid-Black.ttf`, unchanged, built into the program
-- Upstream: https://github.com/marcelommp/Londrina-Typeface
-- Licence: SIL Open Font License 1.1, with the same words as for Arimo
-
-```
-Copyright 2011 The Londrina Solid Authors (https://github.com/marcelommp/Londrina-Typeface), with Reserved Font Name "Londrina Solid”
-```
-
-### B612
-
-- Files: `editor/fonts/B612-Regular.ttf` and `editor/fonts/B612-Bold.ttf`, unchanged, built into the program
-- Upstream: https://github.com/polarsys/b612
-- Licence: SIL Open Font License 1.1, with the same words as for Arimo
-
-```
-Copyright 2012 The B612 Project Authors (https://github.com/polarsys/b612)
-```
-
 ### DejaVu Sans Mono
 
 - File: `editor/fonts/DejaVuSansMono.ttf`, version 2.37, unchanged, built into the program

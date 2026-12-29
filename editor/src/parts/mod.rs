@@ -2,6 +2,7 @@ pub mod browser;
 pub mod campaign;
 pub mod checks;
 pub mod column;
+pub mod explorer;
 pub mod find;
 pub mod first;
 pub mod flat;
@@ -11,7 +12,6 @@ pub mod home;
 pub mod last;
 pub mod log;
 pub mod map_sheet;
-pub mod options;
 pub mod papers;
 pub mod pieces;
 pub mod play;
@@ -26,8 +26,8 @@ pub mod stock;
 pub mod story;
 pub mod strip;
 pub mod survey;
-pub mod things;
 pub mod ties;
+pub mod toolbox;
 pub mod tour;
 pub mod values;
 pub mod work;
@@ -64,10 +64,12 @@ pub struct Parts {
     pub play: play::Play,
     pub first: first::First,
     pub tour: tour::Tour,
+    pub toolbox: toolbox::Toolbox,
+    pub explorer: explorer::Explorer,
 }
 
 impl Parts {
-    pub fn all(&mut self) -> [&mut dyn Part; 12] {
+    pub fn all(&mut self) -> [&mut dyn Part; 14] {
         [
             &mut self.work,
             &mut self.strip,
@@ -81,6 +83,8 @@ impl Parts {
             &mut self.play,
             &mut self.first,
             &mut self.tour,
+            &mut self.toolbox,
+            &mut self.explorer,
         ]
     }
 }

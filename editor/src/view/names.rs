@@ -1,15 +1,13 @@
-use super::plan::{self, Filled, Ground};
 use super::{Flat, is_near};
 use crate::desk::{Desk, Kind};
 use crate::live::{Body, Shape};
-use crate::look::{Tint, view as colour};
+use crate::look::view as colour;
 use crate::paint::{Area, area};
 use crate::plan::{Class, Place, fields::key_of};
 use crate::ui::Ui;
 use std::collections::HashSet;
 
 const HIGH: f32 = 15.0;
-const NEAR: f32 = 14.0;
 const MOST: usize = 60;
 const TRIES: usize = 240;
 const FAULT: u8 = 0;
@@ -27,28 +25,25 @@ pub fn is_free(tag: &Area, taken: &[Area]) -> bool {
     taken.iter().all(|t| covers(tag, t) <= 0.0)
 }
 
-fn spots(rank: u8, room: bool, box_: Area, seen: Area, [wide, high]: [f32; 2]) -> Vec<Area> {
-    let at = |x: f32, y: f32| area(x.round(), y.round(), wide, high);
+fn spots(rank: u8, room: bool, box_: Area, seen: Area, wide: f32) -> Vec<Area> {
+    let at = |x: f32, y: f32| area(x.round(), y.round(), wide, HIGH);
     let [x, y] = [
         box_.x + (box_.w - wide) / 2.0,
-        box_.y + (box_.h - high) / 2.0,
+        box_.y + (box_.h - HIGH) / 2.0,
     ];
-    let ends = |a: Area| [a.x, a.x + a.w - wide, a.y, a.y + a.h - high];
+    let ends = |a: Area| [a.x, a.x + a.w - wide, a.y, a.y + a.h - HIGH];
     let mut out = vec![];
-    let large = rank == ROOM || seen.w > wide * 2.0 && seen.h > high * 4.0;
+    let large = rank == ROOM || seen.w > wide * 2.0 && seen.h > HIGH * 4.0;
     if room && large && seen.w > wide + 12.0 && seen.h > 24.0 {
         let [left, right, top, low] = ends(seen.shrink(5.0));
         out = vec![at(left, low), at(right, low), at(left, top), at(right, top)];
-        if high > HIGH {
-            out.push(at(f32::midpoint(left, right), low));
-        }
     }
     let (near, far) = if rank == CHOSEN {
         (16.0, 34.0)
     } else {
         (5.0, 5.0)
     };
-    let (low, over) = (box_.y + box_.h + near, box_.y - far - high);
+    let (low, over) = (box_.y + box_.h + near, box_.y - far - HIGH);
     let [left, right] = [box_.x - 8.0 - wide, box_.x + box_.w + 8.0];
     let under = [at(x, low), at(box_.x, low), at(box_.x + box_.w - wide, low)];
     let beside = [at(right, y), at(left, y)];
@@ -60,7 +55,7 @@ fn spots(rank: u8, room: bool, box_: Area, seen: Area, [wide, high]: [f32; 2]) -
     out.extend(beside);
     out.push(at(x, over));
     if rank != ROOM {
-        out.push(at(x, low + high + 2.0));
+        out.push(at(x, low + HIGH + 2.0));
     }
     out
 }
@@ -97,17 +92,7 @@ fn rank(body: &Body, desk: &Desk, shape: &Shape, chosen: &HashSet<&Place>) -> Op
     }
 }
 
-pub fn flat(
-    ui: &mut Ui,
-    view: &Flat,
-    shape: &Shape,
-    lag: [f64; 3],
-    desk: &Desk,
-    filled: Option<&Filled>,
-) {
-    let look = ui.look();
-    let high = look.sizes.text + 3.0 + f32::from(u8::from(filled.is_some()));
-    let shut = filled.map(|_| plan::shut(desk)).unwrap_or_default();
+pub fn flat(ui: &mut Ui, view: &Flat, shape: &Shape, lag: [f64; 3], desk: &Desk) {
     ui.paint.clip(view.area);
     let around = desk.wire.as_ref().and_then(|w| w.around);
     let shown = super::shown(desk);
@@ -136,8 +121,7 @@ pub fn flat(
     }
     named.sort_by_key(|n| n.0);
     let head = ui.whole(view.kind.name()) + 24.0;
-    let tall = if filled.is_some() { 28.0 } else { 18.0 };
-    ui.tags.push(area(view.area.x, view.area.y, head, tall));
+    ui.tags.push(area(view.area.x, view.area.y, head, 18.0));
     ui.tags.extend(&desk.tour.covers);
     let (mut count, mut tries) = (0, 0);
     for (rank, box_, seen, place) in named {
@@ -150,7 +134,6 @@ pub fn flat(
         if rank >= THING
             && (count >= MOST
                 || tries >= TRIES
-                || filled.is_some() && rank != ROOM && box_.w.max(box_.h) < NEAR
                 || if rank == PICKUP {
                     view.kind != Kind::Top
                 } else {
@@ -164,10 +147,7 @@ pub fn flat(
         let keyed = key.map(|key| format!("{title}, {} key", ["red", "green", "blue"][key]));
         let title = keyed.as_deref().unwrap_or(title);
         let wide = ui.whole(title) + 6.0;
-        let mut all = spots(rank, place.list == "rooms", box_, seen, [wide, high]);
-        if let Some(filled) = filled.filter(|_| rank == ROOM) {
-            all.retain(|tag| filled.ground(view, tag.kept_in(&view.area)) != Ground::Both);
-        }
+        let all = spots(rank, place.list == "rooms", box_, seen, wide);
         let tag = match settle(&all, view.area, &ui.tags, &things) {
             Some((tag, over)) if rank < THING || over < wide * HIGH / 6.0 => tag,
             _ => continue,
@@ -181,35 +161,9 @@ pub fn flat(
             (THING, None) => colour::ENEMY_NAME,
             _ => colour::NAME,
         };
-        let Some(filled) = filled else {
-            ui.tag([tag.x + wide / 2.0, tag.y + 8.0], title, tint);
-            continue;
-        };
-        ui.tags.push(tag);
-        let ground = filled.ground(view, tag);
-        let tint = match (rank, ground) {
-            (ROOM, Ground::Rock) => look.plan.out_name,
-            (ROOM, _) => look.plan.name,
-            _ => tint,
-        };
-        if rank != ROOM {
-            ui.paint.fill(tag, look.plan.room);
-        }
-        ui.say([tag.x + 3.0, tag.y + 1.0], title, tint);
-        if shut.contains(&place) {
-            no_way(ui, view, tag, tint);
-        }
+        ui.tag([tag.x + wide / 2.0, tag.y + 8.0], title, tint);
     }
     ui.paint.unclip();
-}
-
-fn no_way(ui: &mut Ui, view: &Flat, name: Area, tint: Tint) {
-    let words = "No way in yet";
-    let tag = area(name.x, name.y - name.h, ui.whole(words) + 6.0, name.h);
-    if is_free(&tag, &ui.tags) && tag.cross(&view.area) == tag {
-        ui.tags.push(tag);
-        ui.say([tag.x + 3.0, tag.y + 1.0], words, tint);
-    }
 }
 
 #[cfg(test)]
@@ -221,7 +175,7 @@ mod tests {
     fn a_name_goes_where_nothing_else_is_and_stays_in_the_view() {
         let room = area(0.0, 0.0, 400.0, 300.0);
         let find = |rank, box_: Area, taken: &[Area], things: &[Area]| {
-            let all = spots(rank, rank == ROOM, box_, box_.cross(&room), [60.0, HIGH]);
+            let all = spots(rank, rank == ROOM, box_, box_.cross(&room), 60.0);
             settle(&all, room, taken, things)
         };
         let small = area(100.0, 100.0, 20.0, 20.0);

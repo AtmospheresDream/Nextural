@@ -29,7 +29,6 @@ pub struct Tip {
 
 const OVER: [&str; 2] = ["question", "files"];
 const REST: Duration = Duration::from_millis(500);
-pub const LARGER: f32 = 1.2;
 
 impl Tip {
     pub fn begin(&mut self) {
@@ -72,15 +71,6 @@ impl Ui {
         }
     }
 
-    fn larger(&mut self, size: [f32; 2], show: impl FnOnce(&mut Ui) -> bool) -> bool {
-        if self.look().is_classic() || self.zoom != 1.0 {
-            return show(self);
-        }
-        let fits = |i: usize| (self.size[i] - 8.0) / size[i];
-        let by = LARGER.min(fits(0)).min(fits(1)).max(1.0);
-        self.zoomed(by, show)
-    }
-
     pub fn show_tip(&mut self) {
         let Some((area_, words, key, side)) = self.tip.words.take() else {
             return;
@@ -106,13 +96,12 @@ impl Ui {
         };
         let tip = area(x, y, wide, 20.0);
         self.shadow(tip, 2.0);
-        self.paint.fill(tip, look.tip);
-        let edge = if look.is_classic() {
-            crate::look::rgb(0x76_76_76)
+        if let Some(skin) = self.skin() {
+            self.slab(tip, &skin.tip);
         } else {
-            look.line2
-        };
-        self.paint.frame(tip, edge);
+            self.paint.fill(tip, look.tip);
+            self.paint.frame(tip, crate::look::rgb(0x76_76_76));
+        }
         self.say([x + 7.0, y + 2.0], &words, look.ink);
         self.say([x + 7.0 + one + gap, y + 2.0], &key, look.dim);
         self.paint.layer(layer);
@@ -207,15 +196,6 @@ impl Ui {
     }
 
     pub fn panel(&mut self, name: &str, size: [f32; 2], show: impl FnOnce(&mut Ui, Area)) -> bool {
-        self.larger(size, |ui| ui.bare_panel(name, size, show))
-    }
-
-    pub fn bare_panel(
-        &mut self,
-        name: &str,
-        size: [f32; 2],
-        show: impl FnOnce(&mut Ui, Area),
-    ) -> bool {
         self.lid(
             name,
             |ui, anchor| {
@@ -238,16 +218,6 @@ impl Ui {
         size: [f32; 2],
         show: impl FnOnce(&mut Ui, Area),
     ) -> bool {
-        self.larger(size, |ui| ui.dialog_in(name, title, size, show))
-    }
-
-    fn dialog_in(
-        &mut self,
-        name: &str,
-        title: &str,
-        size: [f32; 2],
-        show: impl FnOnce(&mut Ui, Area),
-    ) -> bool {
         self.lid(
             name,
             |ui, _| {
@@ -260,13 +230,16 @@ impl Ui {
                 ui.paint.fill(box_, look.ground);
                 let mut rest = box_;
                 let head = rest.top(26.0);
+                if let Some(skin) = ui.skin() {
+                    ui.slab(head, &skin.window);
+                    ui.bold([x + 10.0, y + 5.0], title, skin.window.ink);
+                    let tint = skin.window.tints[2];
+                    ui.paint.ring(box_, 3.0, tint);
+                    return rest;
+                }
                 ui.paint.fill(head, look.title);
                 ui.paint.across(x, head.y + head.h, w, look.line);
-                if look.is_classic() {
-                    ui.bold([x + 10.0, y + 5.0], title, look.ink);
-                } else {
-                    ui.write_in(super::Style::Head, [x + 10.0, y + 3.0], title, look.ink);
-                }
+                ui.bold([x + 10.0, y + 5.0], title, look.ink);
                 ui.paint.frame(box_, look.line2);
                 rest
             },

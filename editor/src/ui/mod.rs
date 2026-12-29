@@ -2,19 +2,19 @@ mod basic;
 mod field;
 mod lids;
 mod list;
-mod plain;
 mod popup;
 mod sheet;
+mod skin;
 
 pub use basic::{Side, slug};
 pub use field::{Edit, Field, Number};
-pub use lids::LARGER;
-pub use list::{BAR, List, Pick, Twig};
+pub use list::{BAR, Leaves, List, Pick, Twig};
 pub use popup::Row;
 pub use sheet::Sheet;
+pub use skin::{HEAD, Tab};
 
 use crate::keys::{self, Mods};
-use crate::look::{Look, Theme, Tint};
+use crate::look::{Look, Tint};
 use crate::paint::stage::{Port, Stage};
 use crate::paint::{Area, Face, Painter, area};
 use crate::window::{Button, Event, Shape};
@@ -61,6 +61,13 @@ struct Writer {
     seen: bool,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum Ghost {
+    Press([f32; 2]),
+    Move([f32; 2]),
+    Release([f32; 2]),
+}
+
 const STILL: Duration = Duration::from_millis(1000);
 const BEHIND: usize = usize::MAX;
 
@@ -71,7 +78,6 @@ pub enum Style {
     Code,
     Head,
     Big,
-    Name(Theme),
 }
 
 pub struct Ui {
@@ -92,7 +98,6 @@ pub struct Ui {
     wheel: f32,
     moved: [f32; 2],
     pressed: Option<(Button, u8)>,
-    heavy: bool,
     released: Option<Button>,
     held: Option<Held>,
     keys: Vec<Press>,
@@ -103,6 +108,12 @@ pub struct Ui {
     by_key: bool,
     ring: Vec<Id>,
     spots: Vec<(Id, [f32; 2])>,
+    ghosts: VecDeque<Ghost>,
+    carries: bool,
+    pub row: String,
+    pub explains: Option<(String, String)>,
+    pub shut: HashSet<String>,
+    pub mute: bool,
     writer: Option<Writer>,
     typed: Option<Instant>,
     edit: Option<Edit>,
@@ -142,7 +153,6 @@ impl Ui {
             wheel: 0.0,
             moved: [0.0; 2],
             pressed: None,
-            heavy: false,
             released: None,
             held: None,
             keys: vec![],
@@ -153,6 +163,12 @@ impl Ui {
             by_key: false,
             ring: vec![],
             spots: vec![],
+            ghosts: VecDeque::new(),
+            carries: false,
+            row: String::new(),
+            explains: None,
+            shut: HashSet::new(),
+            mute: false,
             writer: None,
             typed: None,
             edit: None,
@@ -179,6 +195,10 @@ impl Ui {
 
     pub fn take(&mut self, queue: &mut VecDeque<Event>, per: f32) -> Vec<Event> {
         let mut out = vec![];
+        if let Some(ghost) = self.ghosts.pop_front() {
+            self.haunt(ghost);
+            return out;
+        }
         while let Some(event) = queue.front() {
             if matches!(event, Event::Key(..) | Event::Text(_)) {
                 self.typed = Some(Instant::now());
@@ -253,6 +273,38 @@ impl Ui {
         out
     }
 
+    fn haunt(&mut self, ghost: Ghost) {
+        let (Ghost::Press(at) | Ghost::Move(at) | Ghost::Release(at)) = ghost;
+        self.moved = [0, 1].map(|i| at[i] - self.mouse[i]);
+        self.mouse = at;
+        match ghost {
+            Ghost::Press(_) => {
+                self.held = None;
+                self.pressed = Some((Button::Left, 1));
+            }
+            Ghost::Move(_) => {}
+            Ghost::Release(_) => self.released = Some(Button::Left),
+        }
+        self.again |= !self.ghosts.is_empty();
+    }
+
+    pub fn is_pressed(&self) -> bool {
+        self.pressed.is_some()
+    }
+
+    pub fn acts_out(&mut self, all: &[Ghost]) {
+        self.ghosts.extend(all);
+        self.again = true;
+    }
+
+    pub fn is_still(&self) -> bool {
+        self.ghosts.is_empty() && self.pressed.is_none() && self.released.is_none()
+    }
+
+    pub fn carries(&mut self) {
+        self.carries = true;
+    }
+
     pub fn begin(&mut self, dots: [i32; 2], scale: f32, look: Look) {
         self.dots = dots;
         self.size = dots.map(|v| v as f32 / scale);
@@ -264,6 +316,7 @@ impl Ui {
             self.gl.clear(glow::COLOR_BUFFER_BIT);
         }
         self.depth = 0;
+        self.explains = None;
         self.rolls = (self.rolls.1.take(), None);
         self.cursor = Shape::Arrow;
         self.grab = false;
@@ -323,7 +376,8 @@ impl Ui {
             self.by_key = true;
             self.again = true;
         }
-        if self.pressed.is_some() || self.released.is_some() || !self.keys.is_empty() {
+        let ghosts = !self.ghosts.is_empty();
+        if ghosts || self.pressed.is_some() || self.released.is_some() || !self.keys.is_empty() {
             self.again = true;
         }
         if self
@@ -335,6 +389,7 @@ impl Ui {
         }
         self.pressed = None;
         self.released = None;
+        self.carries = false;
         self.keys.clear();
         self.wheel = 0.0;
         self.moved = [0.0; 2];
@@ -383,6 +438,9 @@ impl Ui {
     }
 
     pub fn name(&mut self, name: &str, area: Area) {
+        if self.mute {
+            return;
+        }
         if let Some(places) = &mut self.places {
             let shown = self.paint.clipped().map_or(area, |c| c.cross(&area));
             if self.depth != BEHIND {
@@ -436,6 +494,9 @@ impl Ui {
     }
 
     pub fn touch(&mut self, name: &str, area: Area) -> Touch {
+        if self.mute {
+            return Touch::default();
+        }
         if self.live() {
             let spot = [area.x, area.y + area.h / 2.0];
             self.spots.push((id(name), spot.map(|v| v * self.zoom)));
@@ -443,7 +504,8 @@ impl Ui {
         self.name(name, area);
         let id = id(name);
         let mut out = Touch {
-            over: self.over(area) && self.held.as_ref().is_none_or(|h| h.id == id),
+            over: self.over(area)
+                && (self.carries || self.held.as_ref().is_none_or(|h| h.id == id)),
             ..Touch::default()
         };
         if out.over
@@ -597,6 +659,9 @@ impl Ui {
 
     pub fn ring(&mut self, name: &str) -> bool {
         let id = id(name);
+        if self.mute {
+            return false;
+        }
         if self.live() {
             self.ring.push(id);
         }
@@ -665,13 +730,11 @@ impl Ui {
     fn style(&self, style: Style) -> (Face, f32) {
         let sizes = self.paint.look.sizes;
         match style {
-            Style::Text if self.heavy => (Face::Bold, sizes.text),
             Style::Text => (Face::Plain, sizes.text),
             Style::Bold => (Face::Bold, sizes.text),
             Style::Code => (Face::Code, 12.0),
             Style::Head => (Face::Bold, sizes.head),
-            Style::Big => (Face::Name(self.paint.look.theme), sizes.big),
-            Style::Name(theme) => (Face::Name(theme), theme.look(false).sizes.huge),
+            Style::Big => (Face::Bold, sizes.big),
         }
     }
 

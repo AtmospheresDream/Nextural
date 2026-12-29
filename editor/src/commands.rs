@@ -1,4 +1,4 @@
-use crate::desk::{Desk, LAYOUTS, Page, Pane, Tool};
+use crate::desk::{Desk, LAYOUTS, Page, Pane, See, Tool};
 use crate::keys::{self, Mods};
 use crate::look::Theme;
 use crate::parts::play::{GIFTS, LEVELS, State};
@@ -116,6 +116,11 @@ commands! {
     Script        "view.script"      "Script"                           "F4"           [View 3]  "scr"    Always;
     Problems      "view.problems"    "Problems"                         "F7"           [View 3]  "err"    Always;
     Log           "view.log"         "Log of the last run"              "F8"           [View 3]  "note"   Always;
+    Toolbox       "view.toolbox"     "Toolbox"                          ""             [View 3]  "t.props" Always;
+    Explorer      "view.explorer"    "Map Explorer"                     ""             [View 3]  "t.folder" Always;
+    Properties    "view.properties"  "Properties"                       ""             [View 3]  "t.props" Always;
+    Output        "view.output"      "Script output"                    ""             [View 3]  "scr"    Always;
+    StartPage     "view.start"       "Start Page"                       ""             [View 3]  "t.start-page" Always;
     Dark          "view.dark"        "Dark colours"                     ""             [View 4]  ""       Always;
     Larger        "view.larger"      "Larger letters"                   "Ctrl+Plus"    [View 4]  ""       Always;
     Smaller       "view.smaller"     "Smaller letters"                  "Ctrl+-"       [View 4]  ""       Always;
@@ -214,6 +219,9 @@ impl Command {
         if self.id == Do::Dark && desk.theme != Theme::Classic {
             return false;
         }
+        if desk.theme == Theme::Classic && DOCKED.contains(&self.id) {
+            return false;
+        }
         if self.id == Do::Behind && desk.flat.behind.len() < 2 {
             return false;
         }
@@ -245,10 +253,15 @@ impl Command {
             Do::Grid3 => desk.grid3,
             Do::Arrows => desk.arrows,
             Do::Dark => desk.dark,
-            Do::One => desk.large.is_some(),
+            Do::One => desk.large.is_some() || !matches!(desk.windows.see, See::Split | See::Four),
             Do::Script => desk.pane == Some(Pane::Script),
-            Do::Problems => desk.pane == Some(Pane::Problems),
-            Do::Log => desk.pane == Some(Pane::Log),
+            Do::Problems => desk.is_shown(Pane::Problems),
+            Do::Log => desk.is_shown(Pane::Log),
+            Do::Toolbox => desk.windows.toolbox,
+            Do::Explorer => desk.windows.explorer,
+            Do::Properties => desk.windows.properties,
+            Do::Output => desk.is_shown(Pane::Log) && desk.windows.tab == 2,
+            Do::StartPage => desk.windows.start,
             Do::Campaign => desk.page == Page::Campaign,
             Do::ScriptWide => desk.wide_script,
             Do::Move | Do::Spin | Do::Scale => {
@@ -296,7 +309,11 @@ impl Command {
         Row {
             words: self.title(desk),
             key: desk.key(self.id).replace("Plus", "+"),
-            icon: self.icon,
+            icon: if desk.theme == Theme::Classic {
+                self.icon
+            } else {
+                picture(self.id)
+            },
             mark: self.on(desk) && Tool::of(self.id).is_none_or(|t| t == desk.tool),
             off: !self.can(desk),
             tag: self.id as usize,
@@ -335,21 +352,46 @@ pub fn renamed(name: &str) -> Option<String> {
     Some(format!("popup.{}", of(*id).word))
 }
 
-const HIDES: [Do; 7] = [
-    Do::Hide,
-    Do::HideRest,
-    Do::ShowAll,
-    Do::Freeze,
-    Do::FreezeKind,
-    Do::OnlyThings,
-    Do::Unlock,
+const DOCKED: [Do; 5] = [
+    Do::Toolbox,
+    Do::Explorer,
+    Do::Properties,
+    Do::Output,
+    Do::StartPage,
 ];
+
+pub fn shown(desk: &Desk) -> impl Iterator<Item = &'static Command> {
+    let classic = desk.theme == Theme::Classic;
+    ALL.iter()
+        .filter(move |c| !classic || !DOCKED.contains(&c.id))
+}
+
+pub fn picture(id: Do) -> &'static str {
+    match id {
+        Do::Cut => "scissors",
+        Do::Copy => "copy",
+        Do::Paste => "paste",
+        Do::Delete => "bin",
+        Do::NewMap => "t.map",
+        Do::Open => "t.folder",
+        Do::Select => "ptr",
+        Do::Room => "t.room",
+        Do::Door | Do::FrameDoor => "t.door",
+        Do::Block => "t.block",
+        Do::Lift => "t.lift",
+        Do::Slice => "t.cut",
+        Do::Texture => "tex",
+        Do::Light => "bulb",
+        Do::Connect => "links",
+        Do::Thing => "t.enemy",
+        id => of(id).icon,
+    }
+}
 
 pub fn rows(menu: Menu, desk: &Desk) -> Vec<Row> {
     let mut out: Vec<Row> = vec![];
-    let folds = desk.theme != Theme::Classic;
     let mut group = 0;
-    for command in ALL {
+    for command in shown(desk) {
         let Some((_, next)) = command.menu.filter(|m| m.0 == menu) else {
             continue;
         };
@@ -357,18 +399,12 @@ pub fn rows(menu: Menu, desk: &Desk) -> Vec<Row> {
             out.push(Row::bar());
         }
         group = next;
-        if folds && HIDES.contains(&command.id) {
-            if command.id == Do::Hide {
-                out.push(under("Hide and lock", some(&HIDES, desk)));
-            }
-            continue;
-        }
         out.push(command.row(desk));
         match command.id {
             Do::Open => out.push(recent(desk)),
             Do::PlayStart => out.extend([difficulty(desk), gifts(desk)]),
-            Do::One => out.push(layouts(desk)),
-            Do::Dark => out.push(looks(desk)),
+            Do::One if desk.theme == Theme::Classic => out.push(layouts(desk)),
+            Do::Dark => out.push(themes(desk)),
             _ => {}
         }
     }
@@ -427,15 +463,13 @@ pub fn gifts(desk: &Desk) -> Row {
 
 fn layouts(desk: &Desk) -> Row {
     let on = LAYOUTS.iter().position(|l| l.0 == desk.layout).unwrap_or(0);
-    let mut row = under(
+    under(
         "Layout of the views",
         choices(LAYOUTS.iter().map(|l| l.1), on, LAYOUT),
-    );
-    row.off = desk.theme != Theme::Classic;
-    row
+    )
 }
 
-fn looks(desk: &Desk) -> Row {
+fn themes(desk: &Desk) -> Row {
     let on = Theme::ALL.iter().position(|t| *t == desk.theme);
     under(
         "Look",
@@ -505,7 +539,10 @@ mod tests {
 
     #[test]
     fn the_menus_hold_every_command_once_in_whole_groups() {
-        let desk = Desk::default();
+        let mut desk = Desk {
+            theme: Theme::Sandstone,
+            ..Desk::default()
+        };
         let menus = [
             Menu::File,
             Menu::Edit,
@@ -528,6 +565,9 @@ mod tests {
             assert!(groups.is_sorted(), "{menu:?}");
         }
         assert_eq!(seen.len(), ALL.iter().filter(|c| c.menu.is_some()).count());
+        desk.theme = Theme::Classic;
+        let classic = rows(Menu::View, &desk);
+        assert!(!classic.iter().any(|r| r.words == "Toolbox"));
     }
 
     #[test]

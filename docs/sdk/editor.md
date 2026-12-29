@@ -23,8 +23,8 @@ These pictures were made without the game, so the walls are plain and monsters a
 | let go of the magnet | Hold **Ctrl** while you drag, see [The magnet](#the-magnet) |
 | use the grid | **View, Snap to parts and grid**. `[` and `]` change its size, see [The magnet](#the-magnet) |
 | choose the light | The row **Lighting** on the Map page, see [Light](#light) |
-| put in an enemy that looks somewhere | Take **Thing**, choose the enemy, press in the room and pull to where he should look, see [Put a thing into the map](../editor/things.md#put-a-thing-into-the-map) |
-| connect things | Take **Connect**, click what sets it off, then what should happen, see [Connect things](#connect-things) |
+| put in an enemy that looks somewhere | Choose the enemy in the **Toolbox**, press in the room and pull to where he should look, see [Put a thing into the map](../editor/things.md#put-a-thing-into-the-map) |
+| connect things | Take **Connection**, click what sets it off, then what should happen, see [Connect things](#connect-things) |
 | write a script | **F4**, see [Scripts](#scripts) |
 | play from here | **F9** starts where the 3D view stands, see [Play it](#play-it) |
 | make a campaign | **Ctrl+M**, see [A whole campaign](#a-whole-campaign) |
@@ -39,15 +39,14 @@ On Windows it needs Vista with Service Pack 2 or newer. On every system it needs
 
 ## The first start
 
-Quarry asks what it should look like, and shows itself in each look. They can all do the same, with the same keys and the same files. View, Look changes them at any time.
+Quarry asks what it should look like, and shows itself in each look. Both can do the same, with the same keys and the same files. View, Look changes them at any time.
 
-![The page of the first start, with Above marked](pictures/looks.png)
+![The page of the first start, with Sandstone marked](pictures/looks.png)
 
 | Look | What you see |
 | --- | --- |
-| **Above** | One large plan from above. What is dark is where you walk. The 3D view is small, Shift+Z makes it the large one |
-| **Inside** | You stand in the map. The plan opens beside the 3D view while you draw |
-| **Classic** | Four views and all values at once, as before |
+| **Sandstone** | The new window. Every tool and every part has its name, and the map is there as a plan and in 3D |
+| **Classic** | The window of Quarry 0.1: four views, and small pictures for the tools |
 
 Then choose **Show me how to make a map**. Quarry makes an empty map and goes through it with you in eight steps: a room, a lamp, a look round in 3D, the player, the exit, a shotgun, an enemy, and then you play it. It marks the place, takes the right tool and waits until you have done it. **Skip** leaves a step out, **Back** goes to the one before, Esc ends the tour. Help, Make your first map has it again. After the game it offers more: a second room behind a locked door, walls and light, and the ZIP for a friend.
 
@@ -57,25 +56,26 @@ Then choose **Show me how to make a map**. Quarry makes an empty map and goes th
 
 ## What is where
 
-This is Above. Inside has the same things in other places, and [Classic](#the-first-start) has four views and small pictures for the tools.
+This is the new window. [Classic](#the-first-start) has four views and small pictures for the tools.
 
 | Place | What it is for |
 | --- | --- |
-| Top | The menus, the name of the map, Undo, Save, and the number of problems |
-| Left | The tools: Select, Room, Door, Block, Lift, Thing, Light, Connect, Texture, Cut. Below them the campaign page (Ctrl+M), Script (F4), Problems (F7) and the log of the last run (F8) |
-| Over the plan | What the tool in hand does, and its options |
-| Under the plan | Top, Front, Side and 3D change what the large view shows. Beside them the grid, the magnet, and Show, which hides and shows parts of the map |
-| Right | Play, the 3D view, and the values of what you have chosen. If nothing is chosen, the title, music, sky and light of the map |
+| Top | The menus and the tool bars: new, open, save, undo, copy, the grid and the magnet, Move, Turn and Scale, and the green triangle that plays the map. Below them are the options of the tool in hand |
+| Left, **Toolbox** | The tools and everything that can stand in a map, in groups. Click a line and then the map, or drag the line onto the map. The field on top finds a thing by its name |
+| Middle | The documents as tabs: the Start Page, the map, its script (F4) and the campaign (Ctrl+M). Under the map are **Plan**, **Split** and **3D**, and **Show** hides and shows parts of it |
+| Right, **Map Explorer** | The maps of your mod, and in the open map every room with its walls and what stands in it. A click chooses, a double click goes there |
+| Right, **Properties** | The values of what you have chosen. The box at the bottom says what the row you clicked is for. If nothing is chosen, the title, music, sky and light of the map |
+| Bottom | **Problems** (F7), the **Log** of the last run (F8) and what the scripts said. A double click goes to the place |
+
+A window that you do not need closes with its cross. The menu **View** brings it back.
 
 F1 shows the mouse and all keys on one page. [Keys and mouse](../editor/keys.md) has them all, with what Ctrl, Shift, Alt and Esc do while you drag. Tools, Keys changes them.
 
-![The same level in the look Inside, with the tool Room](pictures/inside.png)
-
-Rooms are cut out of solid rock, so a map has no leaks. Drag a box on the plan and let go: the room stays, and its white squares change it. If another room is near, a door comes with the new one. A room that nobody can get into is paler and says "No way in yet". [Building a map](../editor/building.md) has rooms with corners, round rooms, tunnels, pits, blocks, stairs, lifts and lamps.
+Rooms are cut out of solid rock, so a map has no leaks. Drag a box on the plan and let go: the room stays, and its white squares change it. If another room is near, a door comes with the new one. [Building a map](../editor/building.md) has rooms with corners, round rooms, tunnels, pits, blocks, stairs, lifts and lamps.
 
 ## Move, turn, scale
 
-Click a thing and it gets handles, on the plan and in 3D. **Move** (W) has an arrow for each direction, **Turn** (E) has rings, **Scale** (R) has squares. The three words stand over the plan in Above, under the tools in Inside, and in the strip over the views in Classic.
+Click a thing and it gets handles, on the plan and in 3D. **Move** (W) has an arrow for each direction, **Turn** (E) has rings, **Scale** (R) has squares. They are three pictures in the tool bar, and in Classic in the strip over the views.
 
 ![Turn with an enemy: a ring, and a yellow arrow that he looks along](pictures/handles.png)
 
@@ -87,19 +87,19 @@ What you drag follows the mouse and clicks when it comes close to a side, a corn
 
 ![The shotgun clicks at the side of a block and in the middle of the room](pictures/magnet.png)
 
-Hold **Ctrl** while you drag to let go of it once. **Shift+W**, or the tick **Snap** under the views, turns it off and on. In Classic it is the button with the magnet. It does not keep to the grid at first. If you want that, choose **View, Snap to parts and grid**, or the same in the list beside the magnet in Classic. `[` and `]` change the size of the grid. [Building a map](../editor/building.md#the-magnet) says more.
+Hold **Ctrl** while you drag to let go of it once. **Shift+W**, or the button with the magnet, turns it off and on. It does not keep to the grid at first. If you want that, choose **To parts and grid** in the list beside the magnet. `[` and `]` change the size of the grid. [Building a map](../editor/building.md#the-magnet) says more.
 
 ## Light
 
-A new room comes with a lamp. More lamps are under the tool **Light**: click where one should hang. On the right are its colour, its brightness and how far it reaches.
+A new room comes with a lamp. More lamps are in the Toolbox under **Light**: click where one should hang. Properties has its colour, its brightness and how far it reaches.
 
-![A lamp in Classic, with its values on the right](pictures/light.png)
+![A lamp, with its values on the right](pictures/light.png)
 
-How a map is lit is a choice of its own. Click into the empty rock, or on **Map** at the right, and look at the row **Lighting**. New maps have **Zortch**, the light of the game's own maps. It follows zlightmap by Mutantleg, who made the game, and is used with his permission. **Game** and **Quarry** are the two older settings, and a map keeps the one it has until you change it. The lamps you see while you work are close to it. **Map, Light as in the game** works it out in full. [Building a map](../editor/building.md#draw-something-new) says how lamps add up.
+How a map is lit is a choice of its own. Click into the empty rock, or in Classic on **Map** at the right, and look at the row **Lighting**. New maps have **Zortch**, the light of the game's own maps. It follows zlightmap by Mutantleg, who made the game, and is used with his permission. **Game** and **Quarry** are the two older settings, and a map keeps the one it has until you change it. The lamps you see while you work are close to it. **Map, Light as in the game** works it out in full. [Building a map](../editor/building.md#draw-something-new) says how lamps add up.
 
 ## Connect things
 
-Nobody has to know numbers and signals. Take the tool Connect, click what sets something off, then what should happen.
+Nobody has to know numbers and signals. Take the tool Connection, click what sets something off, then what should happen.
 
 ![A Brute opens the door to the second room when it dies](pictures/connect.png)
 
@@ -107,7 +107,7 @@ Switches, dead enemies, trigger boxes, pick-ups and timers can open doors, start
 
 ## Scripts
 
-F4 opens the script window. Without writing code, choose a thing, click when it should happen and then what: here a message when the Brute dies. What comes out is an ordinary [script](scripting.md) that you can go on writing.
+F4 opens the script beside the map. Without writing code, choose a thing, click when it should happen and then what: here a message when the Brute dies. What comes out is an ordinary [script](scripting.md) that you can go on writing.
 
 ![The script window with a message and the ready pieces](pictures/script.png)
 
@@ -123,7 +123,7 @@ Ctrl+M shows all maps of the mod in the order of play, with a line from each exi
 
 ## Play it
 
-The block **Play** starts the map from its start, **F9** where the 3D view stands. In Classic the button Play does what F9 does. Nothing has to be saved first. The list beside Play has the difficulty, weapons and keys to begin with, endless health and the whole campaign. Alt+F4 brings you back from the game. After the last map it closes when you press Esc, and End Game in its menu closes it too.
+The green triangle starts the map from its start, or from the camera if you choose that in the list beside it. **F9** always starts where the 3D view stands. In Classic the button Play does what F9 does. Nothing has to be saved first. The list beside Play has the difficulty, weapons and keys to begin with, endless health and the whole campaign. Alt+F4 brings you back from the game. After the last map it closes when you press Esc, and End Game in its menu closes it too.
 
 The game runs in a copy that belongs to Quarry, about 300 MB. Your saved games, your settings and the folder in Steam stay as they are. If your mod needs another one, Quarry takes it from the `mods` folder of your game.
 

@@ -1,5 +1,3 @@
-mod plain;
-
 use super::sides::Sides;
 use super::stock::{self, Ask, Names};
 use super::ties::Ties;
@@ -250,6 +248,7 @@ impl<'a> Page<'a> {
     fn label(&self, sheet: &mut Sheet, field: &Field, own: bool, desk: &mut Desk) {
         let name = format!("values.{}.label", slug(field.label));
         let box_ = sheet.next_label();
+        sheet.about = field.says;
         if !field.says.is_empty() {
             sheet.ui.hint(&name, box_, field.says, "", Side::Below);
         }
@@ -569,8 +568,8 @@ impl<'a> Page<'a> {
             .ui
             .arrow_down(line.x + line.w - 13.0, line.y + 7.0, look.edge);
         let touch = sheet.ui.touch("values.difficulty", line);
-        if touch.over {
-            sheet.ui.marks(line);
+        if touch.over && look.is_classic() {
+            sheet.ui.paint.frame(line, look.on_line);
         }
         if touch.click {
             sheet.ui.open_panel("values.levels", line);
@@ -667,28 +666,6 @@ impl<'a> Page<'a> {
                 size::reshape(list, row, own, own.grown(ways, to, false));
             }
         });
-    }
-
-    fn height(&self, sheet: &mut Sheet, desk: &mut Desk) {
-        let Some((list, boxes, own, _)) = self.boxes(desk) else {
-            return;
-        };
-        let high: Vec<_> = boxes
-            .iter()
-            .zip(&own)
-            .map(|b| wide(b).map(|w| w[1]))
-            .collect();
-        let first = high[0];
-        let same = high.iter().all(|h| *h == first);
-        let value = first.filter(|_| same).unwrap_or(f64::NAN);
-        let kind = Number {
-            least: 1.0,
-            step: 8.0,
-            ..Number::default()
-        };
-        if let Some((_, value)) = sheet.numbers("Height", &[value], &kind, false) {
-            Page::sized(desk, list, 1, value);
-        }
     }
 
     fn frame(&mut self, sheet: &mut Sheet, desk: &mut Desk) {
@@ -812,6 +789,11 @@ impl<'a> Page<'a> {
         }
     }
 
+    fn goes(&self, desk: &Desk) -> bool {
+        let all = self.rows(desk);
+        matches!(all.as_slice(), [row] if row["path"].as_array().is_some_and(|p| !p.is_empty()))
+    }
+
     fn path(&mut self, sheet: &mut Sheet, desk: &mut Desk) {
         let all = self.rows(desk);
         let [row] = all.as_slice() else {
@@ -912,6 +894,35 @@ impl<'a> Page<'a> {
                 });
             }
         }
+    }
+}
+
+const SIZED: [&str; 16] = [
+    "across",
+    "width",
+    "height",
+    "sill",
+    "thickness",
+    "depth",
+    "radius",
+    "top",
+    "sides",
+    "step",
+    "slope",
+    "arch",
+    "sky",
+    "size",
+    "lift",
+    "leaves",
+];
+
+fn shelf_of(field: &Field) -> usize {
+    match field.what {
+        What::Point | What::Angle => 1,
+        What::Skin | What::Colour => 2,
+        _ if matches!(field.key, "light" | "power" | "lamp" | "flare") => 2,
+        _ if SIZED.contains(&field.key) => 1,
+        _ => 0,
     }
 }
 
@@ -1031,8 +1042,8 @@ pub fn skin(
     sheet
         .ui
         .arrow_down(line.x + line.w - 13.0, line.y + 7.0, look.edge);
-    if touch.over {
-        sheet.ui.marks(line);
+    if touch.over && look.is_classic() {
+        sheet.ui.paint.frame(line, look.on_line);
     }
     let hand = desk.column.texture.clone();
     let offers: Vec<&String> = used.iter().filter(|u| **u != shown).collect();
@@ -1172,9 +1183,13 @@ impl Values {
         let fresh = desk.column.fresh.is_some();
         let look = ui.look();
         let mut sheet = Sheet::new(ui, "values", room);
+        let classic = look.is_classic();
+        if !classic {
+            sheet.section("General", false);
+        }
         if all.len() == 1 {
             page.name(&mut sheet, desk);
-        } else {
+        } else if classic {
             let words = format!("{} things", all.len());
             sheet.says("Selected", &[(&words, look.ink)], "", "", false);
         }
@@ -1182,14 +1197,39 @@ impl Values {
             Some((place, row)) => fields::of(place, row),
             None => fields::shared(&page.plan, &all),
         };
-        page.frame(&mut sheet, desk);
-        for field in &fields {
-            page.field(&mut sheet, *field, desk);
+        let own = |shelf: usize| fields.iter().filter(move |f| shelf_of(f) == shelf);
+        if classic {
+            page.frame(&mut sheet, desk);
+            for field in &fields {
+                page.field(&mut sheet, *field, desk);
+            }
+            page.rim(&mut sheet, &mut self.square, desk);
+        } else {
+            for field in own(0) {
+                page.field(&mut sheet, *field, desk);
+            }
+            if page.boxes(desk).is_some() || own(1).count() > 0 {
+                sheet.section("Place and size", false);
+                page.frame(&mut sheet, desk);
+                for field in own(1) {
+                    page.field(&mut sheet, *field, desk);
+                }
+                page.rim(&mut sheet, &mut self.square, desk);
+            }
+            if own(2).count() > 0 {
+                sheet.section("Texture and light", false);
+                for field in own(2) {
+                    page.field(&mut sheet, *field, desk);
+                }
+            }
+            if page.goes(desk) {
+                sheet.section("The way it goes", false);
+                page.axes = false;
+            }
         }
-        page.rim(&mut sheet, &mut self.square, desk);
         page.path(&mut sheet, desk);
         page.others(&mut sheet, &fields, desk);
-        let mut y = sheet.y;
+        let mut y = sheet.ends();
         if all.len() > 1 {
             let few = page.few(desk);
             let mut sheet = Sheet::new(ui, "values", area(room.x, y, room.w, room.h));
@@ -1198,7 +1238,9 @@ impl Values {
                 more => format!("Things, and {more} more"),
             };
             sheet.section(&title, false);
-            y = sheet.y;
+            let shut = sheet.is_shut();
+            y = sheet.ends();
+            let few = if shut { vec![] } else { few };
             if let Some((place, _)) = lines_of(ui, room, &mut y, "Things", &few) {
                 desk.doc.choose(&[place]);
                 ui.again();
@@ -1230,8 +1272,11 @@ impl Values {
             }
             let mut sheet = Sheet::new(ui, "values", area(room.x, *y, room.w, room.h));
             sheet.section(title, false);
-            *y = sheet.y;
-            pick = lines_of(ui, room, y, title, lines).or(pick);
+            let shut = sheet.is_shut();
+            *y = sheet.ends();
+            if !shut {
+                pick = lines_of(ui, room, y, title, lines).or(pick);
+            }
         }
         if let Some((place, twice)) = pick {
             desk.doc.choose(&[place]);
@@ -1252,32 +1297,18 @@ fn lines_of(
 ) -> Option<(Place, bool)> {
     let look = ui.look();
     let mut out = None;
-    *y += 2.0;
+    if look.is_classic() {
+        *y += 2.0;
+    }
     for (i, line) in lines.iter().enumerate() {
-        let high = if look.is_classic() { 17.0 } else { 24.0 };
-        let box_ = area(room.x, *y, room.w, high);
-        *y += high;
+        let box_ = area(room.x, *y, room.w, 17.0);
+        *y += 17.0;
+        if !look.is_classic() {
+            ui.paint.fill(box_, look.field);
+        }
         let touch = ui.touch(&format!("values.{}.{i}", slug(title)), box_);
         if touch.over {
             ui.paint.fill(box_, look.changed);
-        }
-        if !look.is_classic() {
-            let left = box_.x + 16.0;
-            let end = box_.x + box_.w - 16.0;
-            super::things::square(ui, [left + 1.0, box_.y + 7.0], line.tint, true);
-            let more = ui.fit(&line.more, box_.w * 0.4);
-            let from = ui.put_end(crate::ui::Style::Text, [end, box_.y + 2.0], &more, look.dim);
-            let words = ui.fit(&line.words, from - left - 30.0);
-            ui.put(
-                crate::ui::Style::Text,
-                [left + 22.0, box_.y + 2.0],
-                &words,
-                look.ink,
-            );
-            if touch.click {
-                out = Some((line.place, touch.twice));
-            }
-            continue;
         }
         ui.paint
             .fill(area(box_.x + 9.0, box_.y + 5.0, 8.0, 8.0), line.tint);
@@ -1316,16 +1347,6 @@ impl Part for Values {
             return;
         }
         let filled = !desk.doc.chosen().is_empty() || desk.column.fresh.is_some();
-        if !ui.look().is_classic() {
-            desk.column.used = if page == 1 || !desk.facts.map {
-                self.plain_map(ui, area_, desk)
-            } else if filled {
-                self.plain(ui, area_, desk)
-            } else {
-                self.plain_sides(ui, area_, desk)
-            };
-            return;
-        }
         if page == 0 && !filled && !desk.doc.chosen_sides().is_empty() {
             self.counts(desk);
             desk.column.used = self.sides.show(ui, area_, &self.used.1, desk);

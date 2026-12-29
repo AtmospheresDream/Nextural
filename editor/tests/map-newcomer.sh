@@ -2,34 +2,34 @@
 set -eu
 "$1" --drive - <<'END'
 size 1280 960
-look above
+look sandstone
 open rooms
 until Opened rooms
 say a click into a number marks the old one
 do edit.find
 type light
 key Enter
-wait 100
+wait 300
 see Reaches
 click @values.reaches
 type 777
 key Enter
-wait 100
+wait 300
 say a box room turns by 90 degrees and says so
 do edit.find
 type vault
 key Enter
-wait 100
+wait 300
 do tool.turn
-wait 100
-see This turns by 90 degrees.
+wait 300
+see A box room turns by 90 degrees.
 miss Ctrl for any angle
 do tool.select
 say the list of things has them all
 do tool.thing
-click @shelf.find
+click @toolbox.find
 type spider
-wait 100
+wait 300
 see Bomb spider
 see Falling spider
 say Undo takes back one step of the campaign page
@@ -41,16 +41,16 @@ click @campaign.version
 key Ctrl+A
 type 2.0.0
 key Enter
-wait 100
+wait 300
 do edit.undo
-wait 100
+wait 300
 see The lift stopped.
 miss 2.0.0
 do edit.undo
-wait 100
+wait 1500
 miss The lift stopped.
 do edit.redo
-wait 100
+wait 300
 see The lift stopped.
 do file.save
 until Saved

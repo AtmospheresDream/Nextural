@@ -13,7 +13,7 @@ A step starts when the window has nothing left to do and the views show the map 
 | `size 1280 720` | size of the window |
 | `scale 2` | size of the letters, for screens with fine dots |
 | `colours dark` | `dark` or `light` |
-| `look above` | `above`, `inside` or `classic`. A script always starts in Classic |
+| `look sandstone` | `sandstone` or `classic`. A script always starts in Classic |
 | `hands` | from here on the real mouse and keyboard work too, for tests that press them through the system |
 | `first` | opens the page of the first start. `first old` opens it as somebody sees it who has used Quarry before |
 | `move PLACE` | moves the mouse there |
@@ -37,7 +37,7 @@ A step starts when the window has nothing left to do and the views show the map 
 | `report` | prints how long the frames since the last report took |
 | `quit` | ends at once |
 
-`PLACE` is `x,y` from the upper left corner, `@name` for the middle of a part, or `@name+x,y` from its corner. The name is the one the code gives to the button, field or view: `@tool.room`, `@view.2`, `@values.size.0`, `@menu.file`. A line in an open list is `@popup.` and its words in small letters with hyphens: `@popup.hide-the-rest`. A line that is a command also has the word of the command, `@popup.view.hide-rest`, which stays the same when the words change. The names that menu lines had in 0.1.2 still work, such as `@popup.full-light` for Light as in the game. In Above and Inside the lines for hiding and locking are one step deeper, under `@popup.hide-and-lock`. A wrong name prints the ones that are close.
+`PLACE` is `x,y` from the upper left corner, `@name` for the middle of a part, or `@name+x,y` from its corner. The name is the one the code gives to the button, field or view: `@tool.room`, `@view.2`, `@values.size.0`, `@menu.file`. A line in an open list is `@popup.` and its words in small letters with hyphens: `@popup.hide-the-rest`. A line that is a command also has the word of the command, `@popup.view.hide-rest`, which stays the same when the words change. The names that menu lines had in 0.1.2 still work, such as `@popup.full-light` for Light as in the game. A wrong name prints the ones that are close.
 
 The list "A first room" and its names `@guide.*` are gone since 0.2.0. The tour takes its place, see [the looks](looks.md#names-for---drive).
 

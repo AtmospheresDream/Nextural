@@ -13,6 +13,12 @@ pub struct List {
     pub lined: bool,
 }
 
+pub struct Leaves {
+    pub high: f32,
+    pub count: usize,
+    pub chosen: Option<usize>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pick {
     pub row: usize,
@@ -32,15 +38,15 @@ pub struct Twig {
 impl Ui {
     pub fn bar(&mut self, name: &str, bar: Area, whole: f32, mut off: f32) -> f32 {
         let look = self.look();
-        let classic = look.is_classic();
-        self.paint
-            .fill(bar, if classic { look.ground2 } else { look.ground });
+        if self.skin().is_some() {
+            return self.shaped_bar(name, bar, whole, off);
+        }
+        self.paint.fill(bar, look.ground2);
         let most = (whole - bar.h).max(1.0);
         let run = bar.h - 4.0;
         let long = (run * bar.h / whole).max(18.0).min(run);
         let at = bar.y + 2.0 + (run - long) * (off / most).clamp(0.0, 1.0);
-        let thin = if classic { 1.0 } else { 3.0 };
-        let thumb = area(bar.x + thin, at.round(), bar.w - 2.0 * thin, long.round());
+        let thumb = area(bar.x + 1.0, at.round(), bar.w - 2.0, long.round());
         let touch = self.touch(&format!("{name}.bar"), bar);
         if touch.press == Some(Button::Left) && !thumb.has(self.mouse) {
             off += bar.h * if self.mouse[1] < thumb.y { -0.9 } else { 0.9 };
@@ -48,16 +54,57 @@ impl Ui {
             off += touch.by[1] * most / (run - long).max(1.0);
         }
         let hot = touch.over || touch.held.is_some();
-        self.paint.fill(
-            thumb,
-            if !hot {
-                look.line2
-            } else if classic {
-                look.grey2
-            } else {
-                look.ink
-            },
-        );
+        self.paint
+            .fill(thumb, if hot { look.grey2 } else { look.line2 });
+        off
+    }
+
+    fn shaped_bar(&mut self, name: &str, bar: Area, whole: f32, mut off: f32) -> f32 {
+        let Some(skin) = self.skin() else {
+            return off;
+        };
+        self.slab(bar, &skin.bar);
+        let mut run = bar;
+        if skin.bar_ends && bar.h > 60.0 {
+            let ends = [
+                (run.top(bar.w), "up", -48.0),
+                (run.bottom(bar.w), "down", 48.0),
+            ];
+            for (box_, word, by) in ends {
+                let touch = self.touch(&format!("{name}.{word}"), box_);
+                let slab = &skin.thumb[usize::from(touch.over)];
+                self.slab(box_.shrink(1.0), slab);
+                let [x, y] = box_.middle().map(f32::round);
+                let tip = if by < 0.0 { -2.0 } else { 2.0 };
+                self.paint.shape(
+                    &[[x - 4.0, y - tip], [x + 4.0, y - tip], [x, y + tip]],
+                    slab.ink,
+                );
+                if touch.press == Some(Button::Left) {
+                    off += by;
+                }
+            }
+        }
+        let most = (whole - bar.h).max(1.0);
+        let long = (run.h * bar.h / whole).max(18.0).min(run.h);
+        let at = run.y + (run.h - long) * (off / most).clamp(0.0, 1.0);
+        let thumb = area(run.x + 1.0, at.round(), run.w - 2.0, long.round());
+        let touch = self.touch(&format!("{name}.bar"), run);
+        if touch.press == Some(Button::Left) && !thumb.has(self.mouse) {
+            off += bar.h * if self.mouse[1] < thumb.y { -0.9 } else { 0.9 };
+        } else if touch.held == Some(Button::Left) {
+            off += touch.by[1] * most / (run.h - long).max(1.0);
+        }
+        let hot = touch.over || touch.held.is_some();
+        let slab = &skin.thumb[usize::from(hot)];
+        self.slab(thumb, slab);
+        if thumb.h > 26.0 {
+            let [x, y] = thumb.middle().map(f32::round);
+            for i in 0..4 {
+                let y = y - 4.0 + 2.0 * i as f32;
+                self.paint.across(x - 3.0, y, 6.0, slab.ink);
+            }
+        }
         off
     }
 
@@ -76,7 +123,8 @@ impl Ui {
             off -= self.wheel(area_) * 48.0;
         }
         if most > 0.0 {
-            off = self.bar(name, room.right(BAR), whole, off);
+            let wide = self.bar_wide();
+            off = self.bar(name, room.right(wide), whole, off);
         }
         off = off.clamp(0.0, most);
         self.scrolls.insert(me, off);
@@ -87,6 +135,7 @@ impl Ui {
             room,
             (off * self.paint.scale()).round() / self.paint.scale(),
         );
+        self.mute = false;
         self.paint.unclip();
         if let Some(spot) = self.wanted.take().filter(|s| s.h < room.h) {
             let low = (spot.y + spot.h + 4.0 - room.y - room.h).max(0.0);
@@ -180,14 +229,12 @@ impl Ui {
                     });
                 }
                 let on = list.chosen == Some(i);
-                if on && look.is_classic() {
-                    ui.paint.fill(line, look.on);
+                if ui.skin().is_some() {
+                    ui.row_mark(line, on, touch.over);
                 } else if on {
-                    ui.paint.fill(area(line.x, line.y, 4.0, line.h), look.ink);
+                    ui.paint.fill(line, look.on);
                 }
-                ui.heavy = on && !look.is_classic();
                 row(ui, i, line, on);
-                ui.heavy = false;
                 if list.lined {
                     ui.paint
                         .across(line.x, line.y + line.h - 1.0, line.w, look.line);
@@ -195,6 +242,85 @@ impl Ui {
             }
         });
         out
+    }
+
+    pub fn leaves(
+        &mut self,
+        name: &str,
+        area_: Area,
+        list: &Leaves,
+        mut row: impl FnMut(&mut Ui, usize, Area),
+    ) -> Option<Pick> {
+        let page = (area_.h / list.high) as usize;
+        let by_key = self.moved_row(name, list.count, list.chosen, 1, page);
+        if let Some(to) = by_key {
+            self.reveal(name, to as f32 * list.high, list.high, area_.h);
+        }
+        let mut out = by_key.map(|row| Pick {
+            row,
+            twice: false,
+            x: None,
+        });
+        let whole = list.high * list.count as f32;
+        self.scroll(name, area_, whole, |ui, room, off| {
+            let first = (off / list.high) as usize;
+            for i in first..list.count.min(first + page + 2) {
+                let y = room.y + i as f32 * list.high - off;
+                let line = area(room.x, y, room.w, list.high);
+                row(ui, i, line);
+                let touch = ui.touch(&format!("{name}.{i}"), line);
+                if touch.press.is_some() {
+                    ui.focus = id(name);
+                }
+                if touch.press == Some(Button::Left) {
+                    out = Some(Pick {
+                        row: i,
+                        twice: touch.twice,
+                        x: Some(ui.mouse[0] - room.x),
+                    });
+                }
+            }
+        });
+        out
+    }
+
+    pub fn folds(&mut self, name: &str, open: Option<bool>) -> bool {
+        let code = match open {
+            Some(true) => keys::LEFT,
+            Some(false) => keys::RIGHT,
+            None => return false,
+        };
+        self.has_focus(name) && self.live() && self.take_key(code).is_some()
+    }
+
+    pub fn rails(&mut self, row: Area, left: f32, step: f32, deep: usize, rails: u32) {
+        let tint = self.look().line2;
+        let middle = row.y + (row.h / 2.0).floor();
+        let dots = |ui: &mut Ui, x: f32, from: f32, to: f32| {
+            let mut y = from + (from + x).rem_euclid(2.0);
+            while y < to {
+                ui.paint.fill(area(x, y, 1.0, 1.0), tint);
+                y += 2.0;
+            }
+        };
+        for up in 1..deep {
+            if rails >> up & 1 == 1 {
+                let x = (row.x + left + up as f32 * step + 3.0).round();
+                dots(self, x, row.y.round(), row.y + row.h);
+            }
+        }
+        if deep == 0 {
+            return;
+        }
+        let x = (row.x + left + deep as f32 * step + 3.0).round();
+        let more = rails >> deep & 1 == 1;
+        let low = if more { row.y + row.h } else { middle };
+        dots(self, x, row.y.round(), low);
+        let mut across = x + (x + middle).rem_euclid(2.0);
+        while across < x + 9.0 {
+            self.paint.fill(area(across, middle, 1.0, 1.0), tint);
+            across += 2.0;
+        }
     }
 
     pub fn follow(&mut self, name: &str, row: Option<usize>, high: f32, page: f32) {
@@ -214,7 +340,7 @@ impl Ui {
         mut tile: impl FnMut(&mut Ui, usize, Area, bool),
     ) -> Option<Pick> {
         let look = self.look();
-        let across = (((area_.w - BAR) / size[0]) as usize).max(1);
+        let across = (((area_.w - self.bar_wide()) / size[0]) as usize).max(1);
         let page = (area_.h / size[1]) as usize;
         let by_key = self.moved_row(name, count, chosen, across, page);
         if let Some(to) = by_key {
@@ -242,17 +368,12 @@ impl Ui {
                     });
                 }
                 let on = chosen == Some(i);
-                if on && look.is_classic() {
+                if ui.skin().is_some() {
+                    ui.row_mark(box_, on, touch.over);
+                } else if on {
                     ui.paint.fill(box_, look.on);
-                } else if touch.over && !on && !look.is_classic() {
-                    ui.paint.fill(box_, look.changed);
                 }
-                ui.heavy = on && !look.is_classic();
                 tile(ui, i, box_.shrink(1.0), on);
-                ui.heavy = false;
-                if on && !look.is_classic() {
-                    ui.halo(name, box_.shrink(2.0));
-                }
             }
         });
         out
@@ -325,6 +446,15 @@ impl Ui {
 
     pub fn heads(&mut self, area_: Area, heads: &[(&str, f32)]) {
         let look = self.look();
+        if let Some(skin) = self.skin() {
+            for (i, (words, at)) in heads.iter().enumerate() {
+                let end = heads.get(i + 1).map_or(area_.w, |h| h.1);
+                let box_ = area(area_.x + at, area_.y, end - at, area_.h);
+                self.slab(box_, &skin.heading);
+                self.say([box_.x + 7.0, area_.y + 2.0], words, skin.heading.ink);
+            }
+            return;
+        }
         self.paint.fill(area_, look.ground);
         for (i, (words, at)) in heads.iter().enumerate() {
             if i > 0 {

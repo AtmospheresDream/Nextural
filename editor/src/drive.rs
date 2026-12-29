@@ -250,7 +250,7 @@ impl Drive {
                 }
             }
             "look" => {
-                desk.theme = Theme::named(part()?).ok_or("above, inside or classic")?;
+                desk.theme = Theme::named(part()?).ok_or("sandstone or classic")?;
             }
             "first" => {
                 desk.first.asks = true;

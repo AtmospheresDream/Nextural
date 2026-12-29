@@ -7,7 +7,7 @@ quarry=$!
 exec 3> steps
 cat >&3 <<'END'
 size 1280 720
-look above
+look sandstone
 open rooms
 until Opened rooms
 do tool.light
@@ -21,7 +21,7 @@ chmod a-w rooms
 cat >&3 <<'END'
 do file.save
 until Not saved
-picture above.png
+picture sandstone.png
 look classic
 see Not saved
 picture classic.png

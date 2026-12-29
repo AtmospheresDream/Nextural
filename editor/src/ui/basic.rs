@@ -22,7 +22,7 @@ impl Ui {
     }
 
     pub(super) fn found(&mut self, name: &str, area: Area) {
-        if self.by_key && self.shown != id(name) && !self.look().is_classic() {
+        if self.by_key && self.shown != id(name) && self.skin().is_some() {
             self.shown = id(name);
             self.wanted = Some(area);
         }
@@ -45,6 +45,22 @@ impl Ui {
         };
         let pushed = live && self.pushed(name);
         let down = touch.held.is_some() && touch.over;
+        if let Some(skin) = self.skin() {
+            let at = match (down, touch.over || self.has_focus(name) && self.by_key) {
+                (true, _) => 2,
+                (_, true) => 1,
+                _ => 0,
+            };
+            self.slab(area_, &skin.push[at]);
+            let words = self.fit(words, area_.w - 6.0);
+            let wide = self.wide(&words);
+            let x = area_.x + ((area_.w - wide) / 2.0).round();
+            let y = area_.y + ((area_.h - 16.0) / 2.0).round();
+            let ink = if live { skin.push[at].ink } else { look.off };
+            self.say([x, y], &words, ink);
+            self.halo(name, area_);
+            return touch.click || pushed;
+        }
         let ground = if down {
             look.on
         } else if touch.over {
@@ -89,11 +105,15 @@ impl Ui {
     ) -> bool {
         let look = self.look();
         let touch = self.touch(name, area_);
-        if on || touch.held.is_some() && touch.over {
-            self.paint.fill(area_, look.on);
-        }
-        if on || touch.over {
-            self.paint.frame(area_, look.on_line);
+        if let Some(skin) = self.skin() {
+            self.hot(touch, area_, &skin.tool, on);
+        } else {
+            if on || touch.held.is_some() && touch.over {
+                self.paint.fill(area_, look.on);
+            }
+            if on || touch.over {
+                self.paint.frame(area_, look.on_line);
+            }
         }
         let y = area_.y + ((area_.h - 16.0) / 2.0).floor();
         self.paint.icon(icon, area_.x + 4.0, y, 255);
@@ -109,13 +129,15 @@ impl Ui {
     fn show_icon(&mut self, touch: Touch, area_: Area, icon: &str, on: bool, pale: bool) -> bool {
         let look = self.look();
         let down = touch.held.is_some() && touch.over;
-        if on || down {
-            self.paint.fill(area_, look.on);
-        } else if touch.over && !look.is_classic() {
-            self.paint.fill(area_, look.changed);
-        }
-        if (on || touch.over) && look.is_classic() {
-            self.paint.frame(area_, look.on_line);
+        if let Some(skin) = self.skin() {
+            self.hot(touch, area_, &skin.tool, on);
+        } else {
+            if on || down {
+                self.paint.fill(area_, look.on);
+            }
+            if on || touch.over {
+                self.paint.frame(area_, look.on_line);
+            }
         }
         let x = area_.x + ((area_.w - 16.0) / 2.0).round();
         let y = area_.y + ((area_.h - 16.0) / 2.0).floor();
@@ -132,9 +154,6 @@ impl Ui {
         tint: Option<Tint>,
     ) -> bool {
         let look = self.look();
-        if !look.is_classic() && tint.is_none() {
-            return self.plain_check(name, at, words, on);
-        }
         let wide = self.wide(words);
         let box_ = area(at[0], at[1], 13.0, 13.0);
         let all = area(at[0], at[1] - 2.0, 18.0 + wide, 18.0);
@@ -151,8 +170,12 @@ impl Ui {
             }
             (_, None) => {
                 self.paint.fill(box_, look.field);
-                self.paint
-                    .frame(box_, if touch.over { look.on_line } else { look.line2 });
+                match self.skin() {
+                    Some(skin) => self.paint.edge(box_, skin.field[usize::from(touch.over)]),
+                    None => self
+                        .paint
+                        .frame(box_, if touch.over { look.on_line } else { look.line2 }),
+                }
             }
         }
         if on {
@@ -162,7 +185,11 @@ impl Ui {
         self.say(
             [at[0] + 18.0, at[1] - 1.0],
             words,
-            if on { look.ink } else { look.dim },
+            if on || self.skin().is_some() {
+                look.ink
+            } else {
+                look.dim
+            },
         );
         self.halo(name, all);
         touch.click || pushed
@@ -176,9 +203,6 @@ impl Ui {
 
     pub fn radio(&mut self, name: &str, at: [f32; 2], words: &str, on: bool) -> bool {
         let look = self.look();
-        if !look.is_classic() {
-            return self.plain_radio(name, at, words, on);
-        }
         let wide = self.wide(words);
         let all = area(at[0], at[1] - 2.0, 18.0 + wide, 18.0);
         let touch = self.touch(name, all);
@@ -230,9 +254,6 @@ impl Ui {
         bright: bool,
     ) -> Option<usize> {
         let look = self.look();
-        if !look.is_classic() {
-            return self.plain_tabs(name, area_, words, on);
-        }
         let low = area_.y + area_.h - 1.0;
         self.paint.across(area_.x, low, area_.w, look.line2);
         let mut x = area_.x + 6.0;
@@ -274,11 +295,8 @@ impl Ui {
     }
 
     pub fn arrow_down(&mut self, x: f32, y: f32, tint: Tint) {
-        let long = if self.look().is_classic() { 7.0 } else { 8.0 };
-        self.paint.shape(
-            &[[x, y], [x + long, y], [x + long / 2.0, y + long - 3.0]],
-            tint,
-        );
+        self.paint
+            .shape(&[[x, y], [x + 7.0, y], [x + 3.5, y + 4.0]], tint);
     }
 
     pub fn tag(&mut self, middle: [f32; 2], words: &str, tint: Tint) -> Area {
@@ -295,11 +313,7 @@ impl Ui {
             _ => place,
         };
         self.tags.push(place);
-        let plate = match self.look().plan {
-            plan if plan.filled => plan.room,
-            _ => [0, 0, 0, 220],
-        };
-        self.paint.fill(place, plate);
+        self.paint.fill(place, [0, 0, 0, 220]);
         self.say([place.x + 3.0, place.y], words, tint);
         place
     }
@@ -323,13 +337,8 @@ impl Ui {
             middle[0] - 6.0 * turn.sin() as f32,
             middle[1] - 6.0 * turn.cos() as f32,
         ];
-        let red = if look.is_classic() {
-            rgb(0xd9_40_2f)
-        } else {
-            look.ink
-        };
-        self.paint.line(middle, tip, 2.0, red);
-        if touch.over && look.is_classic() {
+        self.paint.line(middle, tip, 2.0, rgb(0xd9_40_2f));
+        if touch.over {
             self.paint.frame(
                 area(middle[0] - 9.0, middle[1] - 9.0, 18.0, 18.0),
                 look.on_line,

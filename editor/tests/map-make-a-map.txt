@@ -1,5 +1,5 @@
 size 1280 720
-look above
+look sandstone
 do file.new
 until New mod
 type My Map
@@ -7,51 +7,49 @@ click @fresh.starts.0
 click @fresh.go
 until My Map
 wait 300
-wheel -2 576,389
+wheel 2 402,372
 do tool.room
-drag 490,511 662,648
-see 10 by 8 squares, 6 high
-do tool.thing
-click @shelf.find
+drag 316,494 488,631
+see It stays.
+click @toolbox.find
 type player start
 key Enter
-click 576,632
+click 402,615
 do tool.room
-drag 403,198 749,474
-until 128 of rock to room 1
+drag 229,181 575,465
+until with a door
 wait 300
 picture map-rooms.png
-do tool.thing
-click @shelf.find
+click @toolbox.find
 type exit
 key Enter
-click 576,204
+click 402,187
 see Exit
-click @shelf.find
+click @toolbox.find
 type shotgun
 key Enter
-click 576,600
-click @shelf.find
+click 402,583
+click @toolbox.find
 type shells
 key Enter
-click 540,600
+click 366,583
 see Shells
-click @shelf.find
+click @toolbox.find
 type soda
 key Enter
-click 612,600
+click 438,583
 see Soda
-click @shelf.find
+click @toolbox.find
 type brute
 key Enter
-drag 490,260 490,290
-drag 576,260 576,290
-drag 662,260 662,290
+drag 316,243 316,273
+drag 402,243 402,273
+drag 488,243 488,273
 do tool.select
-drag 440,232 712,300
-see 3 enemies
+drag 266,215 538,283
+see 3 things
 do tool.connect
-click 576,201
+click 402,184
 until Connected: 3 things unlock Exit
 wait 500
 picture map-exit.png
@@ -61,25 +59,23 @@ see Nothing is wrong with this map
 do file.save
 until Saved
 do view.problems
-do tool.thing
-click @shelf.find
+click @toolbox.find
 type lever
 key Enter
-click 408,330
+click 234,313
 see Lever
 do tool.connect
-click 406,330
-click 576,201
+click 232,313
+click 402,184
 until Connected: Lever
 do edit.undo
-do tool.thing
-click @shelf.find
+click @toolbox.find
 type push button
 key Enter
-click 408,400
+click 234,383
 see Push button
-click @shelf.find
+click @toolbox.find
 type trigger box
 key Enter
-drag 660,380 720,430
+drag 486,363 546,413
 see Trigger box

@@ -1,7 +1,5 @@
-use crate::look::Theme;
 use ab_glyph::{
-    Font, FontRef, GlyphId, Outline, OutlineCurve, OutlinedGlyph, PxScaleFactor, Rect,
-    VariableFont, point,
+    Font, FontRef, GlyphId, Outline, OutlineCurve, OutlinedGlyph, PxScaleFactor, Rect, point,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -10,7 +8,6 @@ pub enum Face {
     Plain,
     Bold,
     Code,
-    Name(Theme),
 }
 
 pub struct Letter {
@@ -27,30 +24,12 @@ struct Book {
 }
 
 pub struct Letters {
-    books: [Book; 8],
+    books: [Book; 3],
 }
-
-const PLAIN: usize = 0;
-const BOLD: usize = 1;
-const CODE: usize = 2;
-const ABOVE: usize = 3;
-const ABOVE_BOLD: usize = 4;
-const ABOVE_NAME: usize = 5;
-const INSIDE: usize = 6;
-const INSIDE_BOLD: usize = 7;
 
 impl Book {
     fn new(data: &'static [u8]) -> Option<Book> {
-        Book::from(FontRef::try_from_slice(data).ok()?)
-    }
-
-    fn weighing(data: &'static [u8], weight: f32) -> Option<Book> {
-        let mut font = FontRef::try_from_slice(data).ok()?;
-        font.set_variation(b"wght", weight)
-            .then(|| Book::from(font))?
-    }
-
-    fn from(font: FontRef<'static>) -> Option<Book> {
+        let font = FontRef::try_from_slice(data).ok()?;
         let unit = font.units_per_em()?;
         let edge = |c: char, top: bool| {
             let bounds = font.outline(font.glyph_id(c)).map(|o| o.bounds);
@@ -171,36 +150,16 @@ impl Letters {
                 Book::new(include_bytes!("../../fonts/Arimo-Regular.ttf"))?,
                 Book::new(include_bytes!("../../fonts/Arimo-Bold.ttf"))?,
                 Book::new(include_bytes!("../../fonts/DejaVuSansMono.ttf"))?,
-                Book::weighing(include_bytes!("../../fonts/Overpass.ttf"), 460.0)?,
-                Book::weighing(include_bytes!("../../fonts/Overpass.ttf"), 760.0)?,
-                Book::new(include_bytes!("../../fonts/LondrinaSolid-Black.ttf"))?,
-                Book::new(include_bytes!("../../fonts/B612-Regular.ttf"))?,
-                Book::new(include_bytes!("../../fonts/B612-Bold.ttf"))?,
             ],
         })
     }
 
-    fn book(&self, theme: Theme, face: Face, c: char) -> &Book {
-        let (own, plain) = match (face, theme) {
-            (Face::Code, _) => (CODE, CODE),
-            (Face::Plain, Theme::Classic) => (PLAIN, PLAIN),
-            (Face::Plain, Theme::Above) => (ABOVE, PLAIN),
-            (Face::Plain, Theme::Inside) => (INSIDE, PLAIN),
-            (Face::Bold, Theme::Above) => (ABOVE_BOLD, BOLD),
-            (Face::Bold, Theme::Inside) | (Face::Name(Theme::Inside), _) => (INSIDE_BOLD, BOLD),
-            (Face::Name(Theme::Above), _) => (ABOVE_NAME, BOLD),
-            (Face::Bold | Face::Name(Theme::Classic), _) => (BOLD, BOLD),
-        };
-        let own = &self.books[own];
-        if own.font.glyph_id(c).0 == 0 {
-            &self.books[plain]
-        } else {
-            own
-        }
+    fn book(&self, face: Face) -> &Book {
+        &self.books[face as usize]
     }
 
-    pub fn step(&self, theme: Theme, face: Face, px: f32, c: char) -> f32 {
-        let book = self.book(theme, face, c);
+    pub fn step(&self, face: Face, px: f32, c: char) -> f32 {
+        let book = self.book(face);
         let id = book.font.glyph_id(c);
         let step = book.font.h_advance_unscaled(id) * px / book.unit;
         if face == Face::Code {
@@ -210,18 +169,10 @@ impl Letters {
         }
     }
 
-    pub fn draw(
-        &self,
-        theme: Theme,
-        face: Face,
-        px: f32,
-        c: char,
-        fringe: bool,
-        shift: f32,
-    ) -> Letter {
-        let book = self.book(theme, face, c);
+    pub fn draw(&self, face: Face, px: f32, c: char, fringe: bool, shift: f32) -> Letter {
+        let book = self.book(face);
         let id = book.font.glyph_id(c);
-        let step = self.step(theme, face, px, c);
+        let step = self.step(face, px, c);
         let empty = Letter {
             at: [0; 2],
             size: [0; 2],
@@ -359,19 +310,19 @@ mod tests {
     fn small_letters_stand_on_whole_dots() {
         let letters = Letters::new().unwrap();
         for (c, high) in [('x', 7), ('H', 9), ('o', 7), ('z', 7)] {
-            let letter = letters.draw(Theme::Classic, Face::Plain, 12.0, c, false, 0.0);
+            let letter = letters.draw(Face::Plain, 12.0, c, false, 0.0);
             assert_eq!(
                 (letter.at[1], letter.size[1]),
                 (-high, high as usize),
                 "{c}"
             );
         }
-        let bar = letters.draw(Theme::Classic, Face::Plain, 12.0, 'z', false, 0.0);
+        let bar = letters.draw(Face::Plain, 12.0, 'z', false, 0.0);
         let row = |y: usize| bar.dots[y * bar.size[0] + 3][3];
         assert!(row(0) > 240 && row(6) > 240, "{} {}", row(0), row(6));
         assert!(
             letters
-                .draw(Theme::Classic, Face::Code, 12.0, ' ', true, 0.0)
+                .draw(Face::Code, 12.0, ' ', true, 0.0)
                 .dots
                 .is_empty()
         );
@@ -381,33 +332,12 @@ mod tests {
     fn code_letters_are_all_as_wide_as_each_other() {
         let letters = Letters::new().unwrap();
         for px in [12.0, 15.0, 18.0, 24.0] {
-            let wide = letters.step(Theme::Classic, Face::Code, px, 'i');
+            let wide = letters.step(Face::Code, px, 'i');
             assert!(
                 "mW0.Ж"
                     .chars()
-                    .all(|c| letters.step(Theme::Classic, Face::Code, px, c) == wide)
+                    .all(|c| letters.step(Face::Code, px, c) == wide)
             );
         }
-    }
-
-    #[test]
-    fn each_look_has_its_own_letters_and_borrows_what_it_lacks() {
-        let letters = Letters::new().unwrap();
-        let wide = |theme, face, c| letters.step(theme, face, 40.0, c);
-        let plain = Theme::ALL.map(|t| wide(t, Face::Plain, 'm'));
-        assert!(plain[0] != plain[1] && plain[1] != plain[2] && plain[0] != plain[2]);
-        for theme in [Theme::Above, Theme::Inside] {
-            let ink = |face| -> u32 {
-                let letter = letters.draw(theme, face, 40.0, 'm', false, 0.0);
-                letter.dots.iter().map(|d| u32::from(d[3])).sum()
-            };
-            assert!(ink(Face::Plain) < ink(Face::Bold), "{theme:?}");
-            for c in ['ß', 'Ж', 'é'] {
-                let letter = letters.draw(theme, Face::Plain, 14.0, c, false, 0.0);
-                assert!(!letter.dots.is_empty(), "{theme:?} {c}");
-            }
-        }
-        let borrowed = wide(Theme::Above, Face::Name(Theme::Above), 'Ж');
-        assert_eq!(borrowed, wide(Theme::Classic, Face::Bold, 'Ж'));
     }
 }

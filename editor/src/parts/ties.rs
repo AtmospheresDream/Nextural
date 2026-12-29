@@ -302,13 +302,16 @@ impl Ties {
         if !script {
             Self::script(&mut sheet, room, place, desk);
         }
-        *y = sheet.y;
+        *y = sheet.ends();
     }
 
     fn script(sheet: &mut Sheet, room: Area, place: Place, desk: &mut Desk) {
         let said = state::about(desk, &place);
         if !said.is_empty() {
             sheet.section("In the script", false);
+        }
+        if sheet.is_shut() {
+            return;
         }
         let ui = &mut sheet.ui;
         for (i, words) in said.iter().enumerate() {

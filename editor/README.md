@@ -34,7 +34,6 @@
 | `plan/mend.rs` | the words for each problem, and the repairs |
 | `live.rs` | the threads that build the shape of the map and look for faults, and what they found |
 | `view/wire.rs` | the lines of the map for all views |
-| `view/plan.rs`, `view/reach.rs` | the filled plan of the looks Above and Inside, and which rooms cannot be reached |
 | `view/scene.rs` | the faces of the map for the 3D view |
 | `view/skins.rs` | textures from the mod and from the installed game |
 | `view/about.rs`, `view/textures.txt` | the words by which a texture is found. One line for each word, a number means `tileNUMBER` |
@@ -199,11 +198,11 @@ Everybody who checks a plan calls `live::faults(plan, &sent, &textures)`, never 
 | Area | Files |
 | --- | --- |
 | Tools and views | `tools/select.rs`, `stands.rs`, `room.rs`, `door.rs`, `block.rs`, `lift.rs`, `light.rs`, `cut.rs`, `draw.rs`, `draft.rs`, `grips.rs`, `handles.rs`, `pull.rs`, `magnet.rs`, `turning.rs`, `go.rs`, `plan/size.rs`, `plan/turn.rs`, `plan/corners.rs`, `plan/near.rs`, `parts/flat.rs`, `parts/space.rs`, `parts/strip.rs`, `view/wire.rs`, `view/pick.rs`, `view/mod.rs` |
-| Right column and faults | `parts/column.rs`, `parts/values.rs`, `parts/shelf.rs`, `parts/checks.rs`, `parts/find.rs`, `parts/map_sheet.rs`, `parts/sides.rs`, `parts/stock.rs`, `parts/ties.rs`, `tools/thing.rs`, `tools/connect.rs`, `view/links.rs`, `plan/kinds.rs`, `plan/fields.rs`, `plan/links.rs`, `plan/mend.rs` |
+| Toolbox, Map Explorer, Properties and faults | `parts/toolbox.rs`, `parts/explorer.rs`, `parts/column.rs`, `parts/values.rs`, `parts/shelf.rs`, `parts/checks.rs`, `parts/find.rs`, `parts/map_sheet.rs`, `parts/sides.rs`, `parts/stock.rs`, `parts/ties.rs`, `tools/thing.rs`, `tools/connect.rs`, `view/links.rs`, `plan/kinds.rs`, `plan/fields.rs`, `plan/about.rs` (the sentence for each row), `plan/links.rs`, `plan/mend.rs` |
 | Textures, models and light | `view/scene.rs`, `view/skins.rs`, `view/about.rs`, `view/models.rs`, `view/sky.rs`, `view/light.rs`, `plan/faces.rs`, `parts/hand.rs`, `parts/browser.rs`, `tools/texture.rs`, and the part for `Tool::Texture` in `parts/strip.rs` |
 | Scripts | `code/`, `luau.rs`, `parts/script.rs`, `parts/pieces.rs`, `parts/log.rs` |
-| Campaign, start and sharing | `parts/campaign.rs`, `survey.rs`, `fresh.rs` (new mods and maps, the start page of Classic), `home.rs` (the start pages of Above and Inside), `last.rs` (what was open last, with its picture), `papers.rs`, `story.rs`, `share.rs`, `reel.rs`, `play.rs`, `doc/disk.rs`, `doc/manifest.rs`, `doc/starts.rs`, `doc/numbers.rs`, `make.rs`, `starts/` |
-| Looks, first start and tour | `look.rs`, `frame/`, `view/plan.rs`, `view/reach.rs`, `parts/first.rs`, `parts/things.rs`, `parts/tour.rs` with `parts/tour/steps.rs` (what is done, and where the places are) and `parts/tour/show.rs` (how it looks). The plan is in [docs/editor/looks.md](../docs/editor/looks.md) |
+| Campaign, start and sharing | `parts/campaign.rs`, `survey.rs`, `fresh.rs` (new mods and maps, the start page of Classic), `home.rs` (the Start Page of the new window), `last.rs` (what was open last, with its picture), `papers.rs`, `story.rs`, `share.rs`, `reel.rs`, `play.rs`, `doc/disk.rs`, `doc/manifest.rs`, `doc/starts.rs`, `doc/numbers.rs`, `make.rs`, `starts/` |
+| Looks, first start and tour | `look.rs`, `frame/`, `ui/skin.rs`, `parts/first.rs`, `parts/tour.rs` with `parts/tour/steps.rs` (what is done, and where the places are) and `parts/tour/show.rs` (how it looks). The plan is in [docs/editor/looks.md](../docs/editor/looks.md) |
 | Used by all of them | `doc/mod.rs`, `doc/keeper.rs`, `live.rs`, `plan/rows.rs`, `plan/patch.rs`, `parts/work.rs`, `desk.rs`, `commands.rs`, `frame.rs`, `lib.rs`, `ui/`, `paint/` |
 
 A few places where areas meet:

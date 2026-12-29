@@ -4,8 +4,6 @@ pub mod links;
 pub mod models;
 pub mod names;
 pub mod pick;
-pub mod plan;
-pub mod reach;
 pub mod scene;
 pub mod skins;
 pub mod sky;

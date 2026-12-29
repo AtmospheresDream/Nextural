@@ -1,12 +1,12 @@
 use super::{Part, sample};
 use crate::desk::Desk;
 use crate::keys::{ENTER, PAD_ENTER};
-use crate::look::{Theme, rgb};
+use crate::look::rgb;
 use crate::paint::{Area, Face, area};
 use crate::plan::kinds::{GROUPS, Group, KINDS, Kind};
 use crate::plan::rows;
 use crate::tools::thing;
-use crate::ui::{BAR, Field, List, Row, Side, Style, Ui};
+use crate::ui::{Field, Side, Ui};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
@@ -14,13 +14,11 @@ pub struct Shelf {
     made: (u64, usize, String),
     all: Vec<usize>,
     health: Option<(u64, BTreeMap<&'static str, f64>)>,
-    shown: Option<usize>,
 }
 
 const EVERYTHING: usize = 0;
 const HERE: usize = 1;
 const ENDS: usize = GROUPS.len() + 2;
-const WORDS: [(&str, usize); 3] = [("Start, exit", ENDS), ("Enemies", 2), ("Weapons", 3)];
 const BARE: [&str; 4] = [
     "timed_trig",
     "toastcounter",
@@ -55,7 +53,7 @@ fn here(desk: &Desk) -> BTreeSet<(&'static str, String)> {
     all.collect()
 }
 
-fn describe(kind: &Kind, health: Option<f64>) -> String {
+pub fn describe(kind: &Kind, health: Option<f64>) -> String {
     let what = match kind.kind {
         "beast_minibrute" | "beast_gunbot" => "Fires small bullets",
         "beast_brute" | "beast_fembrute" => "Fires at the player",
@@ -180,205 +178,6 @@ impl Shelf {
             thing::take(desk, *first);
         }
     }
-
-    fn says(&mut self, kind: &Kind, desk: &mut Desk) -> String {
-        let turns = desk.doc.turns();
-        if kind.group == Group::Enemies && self.health.as_ref().is_none_or(|h| h.0 != turns) {
-            self.health = Some((turns, desk.doc.health()));
-        }
-        let health = self.health.as_ref().and_then(|h| h.1.get(kind.kind));
-        describe(kind, health.copied())
-    }
-
-    fn plain(&mut self, ui: &mut Ui, area_: Area, desk: &mut Desk) {
-        let look = ui.look();
-        let above = look.theme == Theme::Above;
-        let mut names = vec!["Everything", "In this map"];
-        names.extend(GROUPS.iter().map(|g| g.1));
-        names.push("Start, exit");
-        let entered = ui.pressed_in("shelf.find", &[ENTER, PAD_ENTER]);
-        let words: &[(&str, usize)] = if above { &[] } else { &WORDS };
-        let what = Sift {
-            name: "shelf",
-            names: &names,
-            words,
-            on: desk.column.group.min(ENDS),
-        };
-        let (mut room, pick) = sifts(ui, area_, &what, &mut desk.column.find);
-        if let Some(pick) = pick {
-            self.turns(desk, pick);
-        }
-        self.sift(desk);
-        if self.all.is_empty() {
-            let at = [room.x, room.y + 4.0];
-            ui.put(Style::Text, at, "Nothing has that name.", look.dim);
-            return;
-        }
-        let all = self.all.clone();
-        let chosen = all.iter().position(|i| *i == desk.column.kind);
-        let comes = self.shown.replace(desk.column.kind) != Some(desk.column.kind);
-        let pick = if above {
-            let (tiles, size) = tiles_in(room);
-            room = tiles;
-            let step = size[0];
-            let across = ((room.w - BAR) / step) as usize;
-            if comes {
-                let row = chosen.map(|i| i / across);
-                ui.follow("shelf.list", row, size[1], room.h);
-            }
-            ui.tiles(
-                "shelf.list",
-                room,
-                size,
-                all.len(),
-                chosen,
-                |ui, i, box_, on| {
-                    let kind = &KINDS[all[i]];
-                    let square = area(box_.x + LEAN, box_.y, step - 10.0, step - 10.0);
-                    pictured(ui, desk, kind, square);
-                    tile_name(ui, square, kind.name, on);
-                    if ui.over(box_) {
-                        let words = self.says(kind, desk);
-                        ui.hint(&format!("shelf.{i}"), box_, &words, "", Side::Below);
-                    }
-                },
-            )
-        } else {
-            let list = List {
-                high: 44.0,
-                count: all.len(),
-                chosen,
-                lined: false,
-            };
-            let room = area(area_.x, room.y, area_.w, room.h);
-            if comes {
-                ui.follow("shelf.list", chosen, list.high, room.h);
-            }
-            ui.list("shelf.list", room, &list, |ui, i, row, on| {
-                let kind = &KINDS[all[i]];
-                pictured(ui, desk, kind, area(row.x + 16.0, row.y + 2.0, 40.0, 40.0));
-                let style = if on { Style::Bold } else { Style::Text };
-                let words = ui.fit_in(style, kind.name, row.w - 70.0);
-                ui.put(style, [row.x + 66.0, row.y + 12.0], &words, look.ink);
-                if ui.over(row) {
-                    let words = self.says(kind, desk);
-                    ui.hint(&format!("shelf.{i}"), row, &words, "", Side::Below);
-                }
-            })
-        };
-        if let Some(row) = pick.map(|p| p.row).or(entered.then_some(0)) {
-            thing::take(desk, all[row]);
-        }
-    }
-}
-
-pub struct Sift<'a> {
-    pub name: &'a str,
-    pub names: &'a [&'a str],
-    pub words: &'a [(&'a str, usize)],
-    pub on: usize,
-}
-
-pub fn sifts(ui: &mut Ui, area_: Area, what: &Sift, find: &mut String) -> (Area, Option<usize>) {
-    let look = ui.look();
-    let above = look.theme == Theme::Above;
-    let left = area_.x + 16.0;
-    let end = area_.x + area_.w - 16.0;
-    let mut y = area_.y + 6.0;
-    let mut pick = None;
-    let list = format!(
-        "{}.{}",
-        what.name,
-        if what.name == "shelf" { "kind" } else { "from" }
-    );
-    let mut open = None;
-    let mut rest = left;
-    if above {
-        ui.paint.across(left, y, end - left, look.line);
-        y += 10.0;
-        open = ui.word_list(&list, [left, y], what.names[what.on]);
-        rest = left + (ui.word_list_wide(what.names[what.on]) + 16.0).max(140.0);
-    } else {
-        let mut x = left;
-        for (words, group) in what.words {
-            let on = *group == what.on;
-            let wide = ui.bold_wide(words);
-            if x + wide > end + 6.0 {
-                (x, y) = (left, y + 26.0);
-            }
-            let name = format!("{}.{}", what.name, crate::ui::slug(words));
-            if ui.word(&name, [x, y], words, on, true) && !on {
-                pick = Some(*group);
-            }
-            if on {
-                ui.paint.fill(area(x, y + 21.0, wide, 3.0), look.ink);
-            }
-            x += wide + 16.0;
-        }
-        let other = !what.words.iter().any(|w| w.1 == what.on);
-        let words = if other { what.names[what.on] } else { "More" };
-        if x + ui.word_list_wide(words) > end + 6.0 {
-            (x, y) = (left, y + 26.0);
-        }
-        open = ui.word_list(&list, [x, y], words).or(open);
-        y += 32.0;
-    }
-    if let Some(spot) = open {
-        let row = |(i, words): (usize, &&str)| Row {
-            mark: i == what.on,
-            ..Row::new(words, i)
-        };
-        let rows = what.names.iter().enumerate().map(row).collect();
-        ui.open_popup(&list, spot, rows, 0);
-    }
-    pick = ui.picked(&list).or(pick);
-    let style = Field {
-        hint: "Find",
-        live: true,
-        whole: true,
-        ..Field::default()
-    };
-    let box_ = area(rest - 4.0, y - 1.0, end - rest + 4.0, 20.0);
-    if let Some(words) = ui.field(&format!("{}.find", what.name), box_, find, &style) {
-        *find = words;
-    }
-    y += 32.0;
-    let low = area_.y + area_.h;
-    (area(left, y, end - left, low - y), pick)
-}
-
-pub const LEAN: f32 = 7.0;
-
-pub fn tiles_in(room: Area) -> (Area, [f32; 2]) {
-    let mut out = area(room.x - LEAN - 1.0, room.y, room.w + 17.0 + LEAN, room.h);
-    let step = ((out.w - LEAN - BAR) / 3.0).floor();
-    let high = step + 14.0;
-    if out.h > high {
-        out.h = (out.h / high).floor() * high + 2.0;
-    }
-    (out, [step, high])
-}
-
-pub fn tile_name(ui: &mut Ui, square: Area, words: &str, on: bool) {
-    let look = ui.look();
-    if on {
-        let bar = area(square.x - LEAN, square.y, 4.0, square.h + 20.0);
-        ui.paint.fill(bar, look.ink);
-    }
-    let style = if on { Style::Bold } else { Style::Text };
-    let words = ui.fit_in(style, words, square.w + 6.0);
-    ui.put(style, [square.x, square.y + square.h], &words, look.ink);
-}
-
-fn pictured(ui: &mut Ui, desk: &mut Desk, kind: &Kind, square: Area) {
-    ui.paint.fill(square, rgb(0x12_0a_0e));
-    let sign = icon(kind);
-    let model = is_pictured(kind).then(|| desk.models.picture(kind.kind));
-    if let Some(image) = model.flatten() {
-        ui.paint.image(image, square, [0.0, 0.0, 1.0, 1.0]);
-    } else if !sign.is_empty() {
-        ui.paint.icon_in(sign, square.shrink(square.w * 0.12), 255);
-    }
 }
 
 impl Part for Shelf {
@@ -388,10 +187,6 @@ impl Part for Shelf {
             return;
         }
         let look = ui.look();
-        if !look.is_classic() {
-            self.plain(ui, room, desk);
-            return;
-        }
         ui.paint.across(room.x, room.y, room.w, look.line);
         let mut names = vec!["Everything", "In this map"];
         names.extend(GROUPS.iter().map(|g| g.1));

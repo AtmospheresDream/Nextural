@@ -4,33 +4,26 @@ wait 300
 do file.close
 see Two Rooms
 see Folder of Zortch...
-look above
-see Go on with
+look sandstone
+see Recent mods
 see today,
 see 2 maps
-see Quarry 0.
-picture start-above.png
+see New in Quarry
+picture start.png
 click @welcome.starts.3
 see New mod
 see The way out needs the red key from the store.
 key Esc
-look inside
-see Open again
-until Two Rooms, as you left it
-picture start-inside.png
 move @welcome.starts.6
-see Arena. Four pillars, a terrace, and gates that open.
-click @welcome.look
-see Classic
-key Esc
-key Tab Tab
+wait 700
+see Four pillars, a terrace, and gates that open.
 click @welcome.recent.0
-until Open the plan
-miss Open again
+until Two Rooms - Quarry
+miss Recent mods
 do file.close
+see Recent mods
 size 860 540
 see Make your first map
-wheel -20 @welcome.recent.0
 answer rooms/mod.txt
 click @welcome.open
-until In this map
+until landing

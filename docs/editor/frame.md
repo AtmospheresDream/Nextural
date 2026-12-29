@@ -12,7 +12,7 @@ The window is drawn anew from top to bottom whenever something happens. Every bu
 | `ui/` | the parts a window is made of |
 | `commands.rs` | the one table of commands |
 | `desk.rs` | the state that all parts share |
-| `frame.rs` | the layout, and the commands that only change the layout |
+| `frame.rs`, `frame/docked.rs` | the layout of Classic, the layout of the new window, and the commands that only change the layout |
 | `files.rs` | questions for a file |
 | `settings.rs` | settings, safe saving, folders |
 | `drive.rs` | [steps from a script](drive.md) |
@@ -40,7 +40,9 @@ pub trait Part {
 | `strip.rs` | the strip above the views | 0 |
 | `flat.rs` | a view from above, the front or the side | place on the screen, 0 to 3. `desk.views[slot]` says which view |
 | `space.rs` | the 3D view | the same |
-| `column.rs` | the right column | 0 |
+| `column.rs` | the right column of Classic, or the inside of Properties | 0, or `PROPERTIES`, `TEXTURES`, `PIECES` |
+| `toolbox.rs`, `explorer.rs` | the Toolbox and the Map Explorer | 0 |
+| `home.rs` | the Start Page of the new window | 0 |
 | `script.rs` | the script window. The text itself, what is known about it and the pieces are in [`code/`](https://github.com/AtmospheresDream/Nextural/blob/main/editor/README.md) | 0 |
 | `checks.rs` | the strip below the views, with the faults | 0 |
 | `log.rs` | the same strip, or below the script. `desk.log.begin(run, level)` starts it anew, `desk.log.add(line, most)` adds a line and counts the ones that repeat | 0 |
@@ -86,4 +88,4 @@ Files of a mod are not written this way but through `desk.doc`, see [Working on 
 
 ## Icons and letters
 
-The icons are our own. They are paths in `paint/icons.txt`, one part in each line, and are drawn anew for each scale. The letters are Arimo and DejaVu Sans Mono. The two new [looks](looks.md) have Overpass, Londrina Solid and B612. They are fitted to whole dots in height, so small text is sharp without the font system of the computer.
+The icons are our own. They are paths in `paint/icons.txt`, one part in each line, and are drawn anew for each scale. The letters are Arimo and DejaVu Sans Mono. They are fitted to whole dots in height, so small text is sharp without the font system of the computer.

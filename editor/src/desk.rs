@@ -15,7 +15,7 @@ use crate::view::pick::{self, Struck};
 use crate::view::skins::Skins;
 use crate::view::sky::Sky;
 use crate::view::wire::Wire;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -144,21 +144,80 @@ impl Kind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Sight {
-    pub main: Kind,
-    pub flat: Kind,
-    pub open: Option<bool>,
-    pub parts: [f32; 3],
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum See {
+    Plan,
+    #[default]
+    Split,
+    Space,
+    Front,
+    Side,
+    Four,
 }
 
-impl Default for Sight {
+pub const DOCK: [&str; 3] = ["Problems", "Log", "Script output"];
+
+pub const FOLDED: [&str; 9] = [
+    "enemies",
+    "weapons",
+    "health",
+    "keys",
+    "triggers",
+    "switches",
+    "sounds",
+    "scenery",
+    "furniture",
+];
+
+#[derive(Clone, Debug)]
+pub struct Windows {
+    pub toolbox: bool,
+    pub explorer: bool,
+    pub properties: bool,
+    pub dock: Option<bool>,
+    pub tab: usize,
+    pub see: See,
+    pub flat: Kind,
+    pub split: f32,
+    pub part: f32,
+    pub wide: [Option<f32>; 2],
+    pub front: usize,
+    pub textures: bool,
+    pub start: bool,
+    pub docs: [bool; 3],
+    pub from_start: bool,
+    pub folded: HashSet<&'static str>,
+    pub find: String,
+    pub open: HashSet<String>,
+    pub wants: Option<String>,
+    pub returns: bool,
+    pub rooms: [Area; 4],
+}
+
+impl Default for Windows {
     fn default() -> Self {
-        Sight {
-            main: Kind::Top,
+        Windows {
+            toolbox: true,
+            explorer: true,
+            properties: true,
+            dock: None,
+            tab: 0,
+            see: See::default(),
             flat: Kind::Top,
-            open: None,
-            parts: [0.55, 0.58, 0.5],
+            split: 0.5,
+            part: 0.4,
+            wide: [None; 2],
+            front: 0,
+            textures: false,
+            start: false,
+            docs: [true, false, false],
+            from_start: true,
+            folded: FOLDED.into_iter().collect(),
+            find: String::new(),
+            open: HashSet::new(),
+            wants: None,
+            returns: false,
+            rooms: [Area::default(); 4],
         }
     }
 }
@@ -295,7 +354,7 @@ pub struct Desk {
     pub dark: bool,
     pub letters: f32,
     pub theme: Theme,
-    pub sight: Sight,
+    pub windows: Windows,
     pub shown: Shown,
     pub facts: Facts,
     pub status: Status,
@@ -364,7 +423,7 @@ impl Default for Desk {
             dark: false,
             letters: 1.0,
             theme: Theme::Classic,
-            sight: Sight::default(),
+            windows: Windows::default(),
             shown: Shown {
                 rooms: true,
                 blocks: true,
@@ -441,6 +500,14 @@ impl Desk {
             }),
             None => hit,
         }
+    }
+
+    pub fn is_shown(&self, pane: Pane) -> bool {
+        if self.theme == Theme::Classic || pane == Pane::Script {
+            return self.pane == Some(pane);
+        }
+        let tab = usize::from(pane == Pane::Log);
+        self.windows.dock == Some(true) && self.windows.tab == tab
     }
 
     pub fn fails(&mut self, why: &str) {

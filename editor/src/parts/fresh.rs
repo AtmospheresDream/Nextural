@@ -45,9 +45,6 @@ pub struct Fresh {
 }
 
 pub fn picture(ui: &mut Ui, room: Area, seen: &Seen) {
-    if ui.look().plan.filled && crate::view::plan::picture(ui, room, seen) {
-        return;
-    }
     ui.paint.fill(room, view::GROUND);
     let long = |i: usize| (seen.max[i] - seen.min[i]).max(1.0);
     let across = f64::from(room.w - 12.0) / long(0);
@@ -172,7 +169,7 @@ impl Fresh {
     pub fn welcome(&mut self, ui: &mut Ui, room: Area, desk: &mut Desk) {
         self.plans();
         desk.last.tick(ui, &desk.recent, desk.doc.turns());
-        if ui.look().plan.filled {
+        if !ui.look().is_classic() {
             home::show(self, ui, room, desk);
             return;
         }
@@ -335,25 +332,14 @@ impl Fresh {
             let says = room.bottom(18.0);
             room.bottom(4.0);
             let count = ALL.len() + usize::from(form.copy.is_some());
-            let plain = !tint.is_classic();
-            if plain {
-                room = area(room.x - 9.0, room.y, room.w + 9.0, room.h);
-            }
             let pick = ui.tiles(
                 "fresh.starts",
                 room,
                 TILE,
                 count,
                 Some(form.start),
-                |ui, i, tile, on| {
+                |ui, i, tile, _| {
                     let mut rest = tile.shrink(3.0);
-                    if plain {
-                        rest.left(6.0);
-                    }
-                    if plain && on {
-                        let bar = area(rest.x - 8.0, rest.y, 4.0, rest.h);
-                        ui.paint.fill(bar, tint.ink);
-                    }
                     let below = rest.bottom(18.0);
                     let copy = form.copy.as_ref();
                     let (words, seen) = match ALL.get(i) {
@@ -364,7 +350,6 @@ impl Fresh {
                         ),
                     };
                     match seen {
-                        _ if plain => home::small(ui, rest, seen),
                         Some(seen) => picture(ui, rest, seen),
                         None => ui.paint.fill(rest, view::GROUND),
                     }
@@ -388,10 +373,10 @@ impl Fresh {
             ui.say_in(
                 says,
                 &words,
-                match (form.fault.is_empty(), plain) {
+                match (form.fault.is_empty(), tint.is_classic()) {
                     (true, _) => tint.dim,
-                    (false, true) => tint.fault,
-                    (false, false) => tint.ink,
+                    (false, false) => tint.fault,
+                    (false, true) => tint.ink,
                 },
             );
             ends = ui.button("fresh.cancel", foot.right(80.0), "Cancel", true);

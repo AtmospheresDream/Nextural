@@ -1,13 +1,13 @@
 size 1280 720
+look sandstone
 first
-look above
+until way out
 wait 800
 picture looks.png
 key Enter
 key Down
 key Enter
 wait 200
-look above
 open ../../../../examples/ember_station
 until Opened ember_station
 do edit.find
@@ -15,14 +15,10 @@ type brute
 key Enter
 wait 300
 do view.fit-map
+do view.problems
 wait 800
 picture window.png
-look inside
-do tool.room
-wait 800
-picture inside.png
-look above
-do tool.select
+do view.problems
 do map.campaign
 wait 6000
 picture campaign.png
@@ -36,10 +32,10 @@ key Enter
 do tool.move
 do view.go
 wait 300
-press 575,389
-move 500,370
-move 420,340
-move 398,324
+press 402,388
+move 330,370
+move 245,340
+move 225,324
 see middle of landing
 picture magnet.png
 release
@@ -48,11 +44,10 @@ do edit.find
 type hollow 2
 key Enter
 do view.fit-map
-wheel 3 524,266
+wheel 3 358,281
 do tool.turn
 wait 300
 picture handles.png
-look classic
 do edit.find
 type light
 key Enter

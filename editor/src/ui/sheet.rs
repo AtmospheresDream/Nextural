@@ -1,71 +1,101 @@
 use super::basic::slug;
-use super::{Field, Number, Side, Style, Ui};
-use crate::look::{Look, Theme, Tint};
+use super::{Field, Number, Side, Ui};
+use crate::look::Tint;
 use crate::paint::{Area, area};
+use crate::window::Button;
 
 const LABEL: f32 = 78.0;
-const EDGE: f32 = 16.0;
-const CELL: f32 = 8.0;
-const THIN: f32 = 72.0;
+const SIDE: f32 = 13.0;
+const AWAY: f32 = -20_000.0;
 
 pub struct Sheet<'a> {
     pub ui: &'a mut Ui,
     name: &'a str,
     area: Area,
     pub y: f32,
+    pub about: &'static str,
+    shut: bool,
 }
 
 impl<'a> Sheet<'a> {
     pub fn new(ui: &'a mut Ui, name: &'a str, area: Area) -> Sheet<'a> {
+        ui.mute = false;
         Sheet {
             ui,
             name,
             area,
             y: area.y,
+            about: "",
+            shut: false,
         }
     }
 
-    pub fn label(&self, look: &Look) -> f32 {
-        let wide = self.area.w >= 290.0;
-        match look.theme {
-            Theme::Classic => LABEL,
-            Theme::Above if wide => 104.0,
-            Theme::Above => 88.0,
-            Theme::Inside if self.area.w >= 247.0 => LABEL,
-            Theme::Inside => THIN,
+    pub fn is_shut(&self) -> bool {
+        self.shut
+    }
+
+    pub fn ends(self) -> f32 {
+        self.ui.mute = false;
+        self.y
+    }
+
+    pub fn label(&self) -> f32 {
+        if self.ui.skin().is_some() {
+            (self.area.w * 0.38).round().clamp(LABEL + SIDE, 124.0)
+        } else {
+            LABEL
         }
+    }
+
+    pub fn high(&self) -> f32 {
+        if self.ui.skin().is_some() { 18.0 } else { 19.0 }
     }
 
     pub fn next_label(&self) -> Area {
-        let look = self.ui.look();
-        if look.is_classic() {
-            return area(self.area.x, self.y, LABEL - 1.0, 19.0);
-        }
-        area(
-            self.area.x,
-            self.y,
-            EDGE + self.label(&look) - 4.0,
-            look.sizes.row,
-        )
+        let (wide, high) = (self.label(), self.high());
+        area(self.area.x, self.y, wide - 1.0, high)
     }
 
-    fn plain_row(&mut self, label: &str, rows: usize, under: bool) -> Area {
-        let look = self.ui.look();
-        let room = look.sizes.row - 18.0;
-        let high = rows as f32 * 19.0 + room - 1.0;
-        let y = self.y;
-        self.y += high;
-        let left = self.area.x + EDGE;
-        let at = left + self.label(&look);
-        let end = self.area.x + self.area.w - EDGE;
-        let line = y + (room / 2.0).min(4.0);
-        let words = area(left, line + 1.0, at - left - 4.0, 16.0);
-        self.ui.say_in(words, label, look.dim);
-        if under {
-            let low = line + rows as f32 * 19.0 + 1.0;
-            self.ui.paint.across(at, low, end - at, look.line2);
+    fn grid_row(&mut self, label: &str, rows: usize) -> Area {
+        let about = std::mem::take(&mut self.about);
+        if self.shut {
+            return area(AWAY, 0.0, self.area.w - self.label(), self.high());
         }
-        area(at - 4.0, line, end - at + 4.0, rows as f32 * 19.0)
+        let look = self.ui.look();
+        let key = self.key(label);
+        let high = rows as f32 * self.high();
+        let mut line = area(self.area.x, self.y, self.area.w, high);
+        self.y += high + 1.0;
+        if self.ui.over(line) && self.ui.is_pressed() {
+            self.ui.row.clone_from(&key);
+        }
+        self.ui.paint.fill(line, look.field);
+        self.ui
+            .paint
+            .across(line.x, line.y + high, line.w, look.line);
+        let side = line.left(SIDE);
+        self.ui
+            .paint
+            .fill(area(side.x, side.y, side.w, high + 1.0), look.ground);
+        let left = line.left(self.label() - SIDE);
+        let mut ink = look.ink;
+        if self.ui.row == key {
+            let says = if about.is_empty() {
+                crate::plan::about::of(label)
+            } else {
+                about
+            };
+            self.ui.explains = Some((label.into(), says.into()));
+            if let Some(skin) = self.ui.skin() {
+                self.ui.slab(left, &skin.leaf[0]);
+                ink = skin.leaf[0].ink;
+            }
+        }
+        let words = area(left.x + 4.0, left.y + 1.0, left.w - 7.0, 16.0);
+        self.ui.say_in(words, label, ink);
+        self.ui.paint.down(line.x, line.y, line.h + 1.0, look.line);
+        line.left(1.0);
+        line
     }
 
     fn key(&self, label: &str) -> String {
@@ -74,8 +104,8 @@ impl<'a> Sheet<'a> {
 
     pub fn row(&mut self, label: &str, rows: usize, changed: bool) -> Area {
         let look = self.ui.look();
-        if !look.is_classic() {
-            return self.plain_row(label, rows, true);
+        if look.skin.is_some() {
+            return self.grid_row(label, rows);
         }
         let high = rows as f32 * 19.0 + if rows > 1 { 1.0 } else { 0.0 };
         let mut line = area(self.area.x, self.y, self.area.w, high);
@@ -97,27 +127,38 @@ impl<'a> Sheet<'a> {
         line
     }
 
-    pub fn bare(&mut self, label: &str, rows: usize, changed: bool) -> Area {
-        if self.ui.look().is_classic() {
-            self.row(label, rows, changed)
-        } else {
-            self.plain_row(label, rows, false)
-        }
-    }
-
     pub fn section(&mut self, words: &str, add: bool) -> bool {
         let look = self.ui.look();
-        if !look.is_classic() {
-            let left = self.area.x + EDGE;
-            let wide = self.area.w - 2.0 * EDGE;
-            self.y += 10.0;
-            self.ui.paint.across(left, self.y, wide, look.line);
+        if let Some(skin) = look.skin {
+            self.ui.mute = false;
+            let line = area(self.area.x, self.y, self.area.w, 18.0);
+            self.y += 19.0;
+            self.ui.slab(line, &skin.section);
             self.ui
-                .put(Style::Bold, [left, self.y + 8.0], words, look.ink);
-            let key = self.key(words) + ".add";
-            let box_ = area(left + wide - 20.0, self.y + 8.0, 20.0, 20.0);
-            self.y += 32.0;
-            return add && self.ui.icon_button(&key, box_, "plus", false, true);
+                .paint
+                .across(line.x, line.y + 18.0, line.w, look.line);
+            let key = self.key(words);
+            let touch = self.ui.touch(&key, line);
+            let shut = self.ui.shut.contains(&key);
+            self.shut = shut;
+            if touch.press == Some(Button::Left) {
+                if shut {
+                    self.ui.shut.remove(&key);
+                } else {
+                    self.ui.shut.insert(key.clone());
+                }
+                self.ui.again();
+            }
+            self.ui.sign([line.x + 2.0, line.y + 4.0], !shut);
+            let words_ = area(line.x + 17.0, line.y + 1.0, line.w - 42.0, 16.0);
+            self.ui.bold_in(words_, words, skin.section.ink);
+            let box_ = area(line.x + line.w - 21.0, line.y, 18.0, 18.0);
+            let adds = add
+                && self
+                    .ui
+                    .icon_button(&(key + ".add"), box_, "plus", false, true);
+            self.ui.mute = shut;
+            return adds;
         }
         let line = area(self.area.x, self.y, self.area.w, 19.0);
         self.y += 20.0;
@@ -133,14 +174,23 @@ impl<'a> Sheet<'a> {
 
     pub fn axes(&mut self) {
         let look = self.ui.look();
-        if !look.is_classic() {
-            let from = self.area.x + EDGE + self.label(&look);
-            let step = (self.area.x + self.area.w - EDGE - from + CELL) / 3.0;
+        if self.shut {
+            return;
+        }
+        if look.skin.is_some() {
+            let mut line = area(self.area.x, self.y, self.area.w, 14.0);
+            self.y += 14.0;
+            self.ui.paint.fill(line, look.field);
+            self.ui.paint.fill(line.left(SIDE), look.ground);
+            line.left(self.label() - SIDE);
+            self.ui.paint.down(line.x, line.y, line.h, look.line);
             for (i, words) in ["across", "deep", "up"].iter().enumerate() {
-                let at = [from + i as f32 * step, self.y + 2.0];
-                self.ui.put(Style::Text, at, words, look.dim);
+                let x = line.x + 5.0 + (i as f32 * line.w / 3.0).round();
+                let face = crate::paint::Face::Plain;
+                self.ui
+                    .paint
+                    .words(face, 11.0, [x, line.y], words, look.dim);
             }
-            self.y += 18.0;
             return;
         }
         let mut line = area(self.area.x, self.y, self.area.w, 14.0);
@@ -171,9 +221,7 @@ impl<'a> Sheet<'a> {
 
     pub fn long_words(&mut self, label: &str, words: &str, rows: usize) -> Option<String> {
         let line = self.row(label, rows, false);
-        let plain = !self.ui.look().is_classic();
         let style = Field {
-            hint: if plain { "nothing yet" } else { "" },
             bare: true,
             live: true,
             tall: true,
@@ -185,11 +233,25 @@ impl<'a> Sheet<'a> {
 
     pub fn below(&mut self, rows: usize, words: &str, tint: Tint) {
         let look = self.ui.look();
-        if !look.is_classic() {
-            let left = self.area.x + EDGE;
-            for line in self.ui.wrap(words, self.area.w - 2.0 * EDGE) {
-                self.ui.put(Style::Text, [left, self.y], &line, tint);
-                self.y += look.sizes.line;
+        if self.shut {
+            return;
+        }
+        if look.skin.is_some() {
+            let wide = self.area.w - SIDE - 10.0;
+            let all = self.ui.wrap(words, wide);
+            let high = all.len() as f32 * 16.0 + 3.0;
+            let line = area(self.area.x, self.y, self.area.w, high);
+            self.y += high + 1.0;
+            self.ui.paint.fill(line, look.field);
+            self.ui
+                .paint
+                .fill(area(line.x, line.y, SIDE, high + 1.0), look.ground);
+            self.ui
+                .paint
+                .across(line.x, line.y + high, line.w, look.line);
+            for (i, words) in all.iter().enumerate() {
+                let at = [line.x + SIDE + 4.0, line.y + 1.0 + i as f32 * 16.0];
+                self.ui.say(at, words, tint);
             }
             return;
         }
@@ -209,27 +271,6 @@ impl<'a> Sheet<'a> {
         changed: bool,
     ) -> Option<(usize, f64)> {
         let look = self.ui.look();
-        if !look.is_classic() {
-            let line = self.plain_row(label, 1, false);
-            let step = (line.w + CELL - 4.0) / values.len().max(1) as f32;
-            let mut out = None;
-            for (i, value) in values.iter().enumerate() {
-                let from = line.x + (i as f32 * step).round();
-                let cell = area(from, line.y, step.round() - CELL + 4.0, line.h);
-                self.ui
-                    .paint
-                    .across(from + 4.0, line.y + 20.0, cell.w - 4.0, look.line2);
-                let style = Field {
-                    bare: true,
-                    ..Field::default()
-                };
-                let key = format!("{}.{i}", self.key(label));
-                if let Some(next) = self.ui.number(&key, cell, *value, kind, &style) {
-                    out = Some((i, next));
-                }
-            }
-            return out;
-        }
         let line = self.row(label, 1, changed);
         let mut out = None;
         let step = (line.w + 1.0) / values.len().max(1) as f32;
@@ -290,21 +331,15 @@ impl<'a> Sheet<'a> {
             most: 360.0,
             ..Number::default()
         };
-        let (dial, wide) = if self.ui.look().is_classic() {
-            (65.5, 54.0)
-        } else {
-            (line.w - 10.5, line.w - 24.0)
-        };
-        let turned = self
-            .ui
-            .dial(&format!("{key}.dial"), [line.x + dial, line.y + 9.5], value);
-        let cell = area(line.x, line.y, wide, line.h);
+        let at = [line.x + 65.5, line.y + (line.h / 2.0).floor() + 0.5];
+        let turned = self.ui.dial(&format!("{key}.dial"), at, value);
+        let cell = area(line.x, line.y, 54.0, line.h);
         let typed = self.ui.number(&key, cell, value, &kind, &style);
         turned.or(typed)
     }
 
     pub fn check(&mut self, label: &str, on: bool, changed: bool) -> bool {
-        let line = self.bare(label, 1, changed);
+        let line = self.row(label, 1, changed);
         self.ui
             .check(&self.key(label), [line.x + 4.0, line.y + 3.0], "", on, None)
     }
@@ -328,10 +363,11 @@ impl<'a> Sheet<'a> {
         chosen: usize,
         changed: bool,
     ) -> Option<usize> {
-        if !self.ui.look().is_classic() {
-            let line = self.plain_row(label, 1, true);
+        if self.ui.skin().is_some() {
+            let line = self.row(label, 1, changed);
             let style = Field {
                 bare: true,
+                changed,
                 ..Field::default()
             };
             return self.ui.drop_list(key, line, items, Some(chosen), &style);
@@ -348,7 +384,7 @@ impl<'a> Sheet<'a> {
     }
 
     pub fn colour(&mut self, label: &str, tint: [u8; 3], changed: bool) -> Option<[u8; 3]> {
-        let line = self.bare(label, 1, changed);
+        let line = self.row(label, 1, changed);
         self.ui.swatch(
             &self.key(label),
             area(line.x + 4.0, line.y + 2.0, 46.0, 15.0),
@@ -364,11 +400,12 @@ impl<'a> Sheet<'a> {
         hint: &str,
         changed: bool,
     ) -> bool {
-        let line = self.bare(label, rows.len().max(1), changed);
+        let line = self.row(label, rows.len().max(1), changed);
+        let high = self.high();
         for (i, (words, tint)) in rows.iter().enumerate() {
             let at = area(
                 line.x + 4.0,
-                line.y + 1.0 + i as f32 * 19.0,
+                line.y + 1.0 + i as f32 * high,
                 line.w - 26.0,
                 16.0,
             );

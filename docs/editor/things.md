@@ -8,7 +8,9 @@ In a map without a room the Room tool is in hand.
 
 ## Put a thing into the map
 
-Take the tool Thing (Shift+E). Below the page Selected is a list of everything the game has: enemies, weapons, pick-ups, switches, boxes, sounds, scenery. The left field picks a group, the right one searches names and descriptions. Enter takes the first hit.
+The Toolbox at the left has everything the game has, in groups that open with a click: enemies, weapons, ammunition and health, keys, triggers, switches, sounds, scenery, furniture. The field on top searches names and descriptions, and Enter takes the nearest one. Click a line and then the map, or drag the line onto the plan or into the 3D view.
+
+In Classic take the tool Thing (Shift+E). The list stands below the page Selected. Its left field picks a group, the right one searches.
 
 - A click in a flat view or on a floor in the 3D view puts it there. In the view Top, hold the button and pull to turn it. With Shift it turns by single degrees.
 - Switches and the exit hang on the closest wall behind them. In 3D, click the wall.

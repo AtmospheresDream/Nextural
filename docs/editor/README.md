@@ -2,7 +2,7 @@
 
 Quarry is a program of its own in `editor/`, in Rust, for Linux and Windows. It draws its window itself with OpenGL. SDL 3 opens the window and, on Linux, the file dialogs, and the reader and builder of maps is the crate `rust/nxmap`.
 
-Quarry opens a mod, shows its maps from above, from the sides and in 3D, and checks them while you work. It has three looks. Above and Inside have one large view, Classic has four. Rooms, doors, blocks, lifts and lights are drawn and changed in these views. The 3D view shows the textures, models and light of the game, scripts have a window of their own, and F9 starts the map in the game. The campaign page has the whole mod: the order of the maps, episodes, story and numbers. File, Make ZIP packs it for others.
+Quarry opens a mod, shows its maps from above, from the sides and in 3D, and checks them while you work. Its window has a Toolbox at the left, the map in the middle as a plan and in 3D, and the Map Explorer and Properties at the right. The older window with four views is still there and is called Classic. Rooms, doors, blocks, lifts and lights are drawn and changed in these views. The 3D view shows the textures, models and light of the game, scripts have a window of their own, and F9 starts the map in the game. The campaign page has the whole mod: the order of the maps, episodes, story and numbers. File, Make ZIP packs it for others.
 
 The guide for authors, with pictures, is [docs/sdk/editor.md](../sdk/editor.md). Their first map is [docs/sdk/make-a-map.md](../sdk/make-a-map.md).
 
@@ -14,7 +14,7 @@ The guide for authors, with pictures, is [docs/sdk/editor.md](../sdk/editor.md).
 - [campaign.md](campaign.md): begin a mod, put its maps in order, story and numbers, play, make a ZIP, publish
 - [scripts.md](scripts.md): the script window, with and without writing code
 - [frame.md](frame.md): how the program is put together and where a new part goes
-- [looks.md](looks.md): the three looks, the page of the first start and the tour, for people who work on them
+- [looks.md](looks.md): the window, its themes, the page of the first start and the tour, for people who work on them
 - [drive.md](drive.md): how to use the program from a script, without a mouse
 - [Working on Quarry](https://github.com/AtmospheresDream/Nextural/blob/main/editor/README.md): the modules, and how to add a command, a tool, a panel or a change
 

@@ -68,12 +68,10 @@ fn lighting(sheet: &mut Sheet, plan: &Value, file: &str, desk: &mut Desk, room: 
         }
         _ => "As in maps made with older versions of Quarry. Walls give some light back.",
     };
-    let look = sheet.ui.look();
-    let dim = look.dim;
-    if !look.is_classic() {
-        sheet.below(2, words, dim);
+    if !sheet.ui.look().is_classic() {
         return;
     }
+    let dim = sheet.ui.look().dim;
     for line in sheet.ui.wrap(words, room.w - 16.0) {
         sheet.ui.say([room.x + 8.0, sheet.y + 1.0], &line, dim);
         sheet.y += 18.0;
@@ -226,8 +224,15 @@ pub fn show(ui: &mut Ui, name: &str, room: Area, desk: &mut Desk, file: &str) ->
         },
     };
     let mut sheet = Sheet::new(ui, name, room);
+    let classic = sheet.ui.look().is_classic();
+    if !classic {
+        sheet.section("General", false);
+    }
     if let Some(row) = &row {
         names(&mut sheet, name, row, desk);
+    }
+    if !classic {
+        sheet.section("Light", false);
     }
     lighting(&mut sheet, &plan, file, desk, room);
     ambient(&mut sheet, &plan, file, desk);
@@ -249,5 +254,5 @@ pub fn show(ui: &mut Ui, name: &str, room: Area, desk: &mut Desk, file: &str) ->
             });
         }
     }
-    sheet.y - room.y
+    sheet.ends() - room.y
 }

@@ -1,0 +1,124 @@
+size 1280 720
+look sandstone
+open rooms
+until Opened rooms
+see Toolbox
+see Map Explorer
+see Properties
+see The whole map
+see Two Rooms
+click @toolbox.build.room
+see It cuts out a room
+drag @view.2+300,60 @view.2+380,150
+until New room
+see It stays.
+picture draft.png
+key Enter
+see New room with a door and a light
+see room 3
+click @toolbox.build.door
+see Click a wall between two rooms.
+key Esc
+
+say a thing by a click, by dragging onto the plan and into 3D
+click @toolbox.enemies
+wait 100
+click @toolbox.find
+type sawbot
+wait 100
+key Enter
+see Click puts down a thing.
+drag @view.2+160,420 @view.2+190,420
+wait 300
+see When it dies
+key Esc
+click @toolbox.find
+key Ctrl+A
+key Del
+wait 100
+drag @toolbox.enemies.brute @view.2+240,420
+wait 600
+see Brute
+see Drag it or an arrow.
+drag @toolbox.light.light @view.1+200,250
+wait 600
+see Light
+see Reaches
+picture dropped.png
+
+say the row in hand has its sentence
+click @values.name
+see The name you see in the lists.
+key Esc
+do edit.undo
+do edit.undo
+do edit.undo
+miss Light 7
+
+say a room opens into its sides
+wheel 20 @explorer.tree
+wait 100
+see North wall
+see Ceiling
+click @explorer.room.landing.north
+see One side
+click @explorer.room.landing
+see A room, cut out of the
+twice @explorer.room.landing
+wait 700
+
+say windows go away by their cross and come back through View
+click @toolbox.close
+wait 100
+miss Search the Toolbox
+do view.toolbox
+see Search the Toolbox
+click @properties.close
+wait 100
+miss The whole map
+do view.properties
+click @explorer.close
+do view.explorer
+click @dock.log
+wait 100
+see There was no run yet.
+click @dock.problems
+until , checked
+click @dock.close
+
+say the views of the map
+click @tab.plan
+wait 200
+miss 3D view
+click @tab.3d
+click @tab.front
+click @tab.side
+click @tab.split
+
+say papers beside each other
+do view.script
+see Whole mod
+click @script.alone
+wait 100
+click @script.split
+click @doc.map
+do map.campaign
+see 2 maps
+click @doc.start
+see Make your first map
+see Recent mods
+click @doc.map
+see Place and size
+picture window.png
+
+say small windows show one tool window at a time
+size 860 540
+wait 200
+click @toolbox.tab
+see Search the Toolbox
+click @explorer.tab
+miss Search the Toolbox
+see landing
+click @properties.front
+see Place and size
+picture small.png

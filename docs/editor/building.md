@@ -15,7 +15,7 @@ The white camera in the flat views shows where the 3D view stands. Drag it to st
 
 F1 shows the mouse and all keys on one page, and so does [Keys and mouse](keys.md). Tools, Keys changes them.
 
-In Above and Inside the walls stop the camera, as they stop the player. In Classic it flies through them.
+The walls stop the camera, as they stop the player. In Classic it flies through them.
 
 ## The magnet
 
@@ -24,7 +24,7 @@ What you move, scale or draw goes where the mouse goes, one unit at a time. When
 - Close means a few dots on the screen. Zoom in to place something finely beside another thing.
 - The place where a thing was counts too. Bring it back close to it and it is exactly where it was.
 - Hold **Ctrl** while you drag and it lets go. Press it after the drag has begun, because Ctrl and a click adds to the selection.
-- The list beside the magnet has three states. **To parts** is the usual one. **To parts and grid** also keeps to the grid where no part is near. **Off** leaves only whole units. Quarry remembers the state. Above and Inside have a tick for on and off, and the three states in the View menu. The first room of an empty map keeps to the grid in both.
+- The list beside the magnet has three states. **To parts** is the usual one. **To parts and grid** also keeps to the grid where no part is near. **Off** leaves only whole units. Quarry remembers the state.
 - Shift+W turns the magnet off and on again.
 
 `[` and `]` change the size of the grid, from 1 to 256. It counts for the arrow keys and for **To parts and grid**.
@@ -87,12 +87,12 @@ The field Opens of a door has the three keys. A door with a key gets the red, gr
 
 ### Move, Turn and Scale
 
-One click on a thing shows its handles in all four views. Move, Turn and Scale change what they do. They stand over the plan in Above, under the tools in Inside and in the strip in Classic. W, E and R are their keys while the pointer is over a view. With the right button held, W and E still walk and fly.
+One click on a thing shows its handles in all four views. Move, Turn and Scale change what they do. They are three pictures in the tool bar, in Classic in the strip over the views. W, E and R are their keys while the pointer is over a view. With the right button held, W and E still walk and fly.
 
 | Button | Key | Handles |
 | --- | --- | --- |
 | Move | W | An arrow for each direction: red is across, green is up, blue is deep. The small corner or square between them moves it in two directions at once. A lift also shows the stops of its way. |
-| Turn | E | A ring for each direction in which the thing can turn. It turns in steps of 15 degrees, **Turn by** changes that (under **More** in Above and Inside). The angle stands beside the ring. An enemy, the start and everything else that looks one way also has a yellow arrow. Drag it to where it should look. |
+| Turn | E | A ring for each direction in which the thing can turn. It turns in steps of 15 degrees, **Turn by** changes that. The angle stands beside the ring. An enemy, the start and everything else that looks one way also has a yellow arrow. Drag it to where it should look. |
 | Scale | R | A square for each side and one in the middle for all sides together. The middle one scales from the floor: up and to the right is larger. |
 
 | While you drag | |

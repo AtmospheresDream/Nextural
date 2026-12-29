@@ -112,6 +112,6 @@ impl Sides {
                 }
             });
         }
-        sheet.y - room.y
+        sheet.ends() - room.y
     }
 }
