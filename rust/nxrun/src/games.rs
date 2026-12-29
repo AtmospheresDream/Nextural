@@ -224,9 +224,42 @@ pub fn folder(path: &Path) -> Result<PathBuf, String> {
     real_path(path).map_err(|e| e.to_string())
 }
 
+pub fn near(path: &Path) -> Result<PathBuf, String> {
+    let below = ["", "Zortch", "common/Zortch", GAME];
+    let found = below.iter().find_map(|b| folder(&path.join(b)).ok());
+    let above = || {
+        path.ancestors()
+            .skip(1)
+            .take(3)
+            .find_map(|p| folder(p).ok())
+    };
+    found.or_else(above).ok_or_else(|| {
+        format!(
+            "Zortch is not in {}. Choose the folder that has {PROGRAM} in it.",
+            path.display()
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_beside_the_game_is_good_enough() {
+        let root = crate::files::bench("near-game");
+        let game = root.0.join("steamapps/common/Zortch");
+        assert!(fs::create_dir_all(game.join("maps")).is_ok());
+        assert!(near(&root.0).is_err_and(|why| why.contains(PROGRAM)));
+        assert!(fs::write(game.join(PROGRAM), "x").is_ok());
+        let real = real_path(&game).unwrap_or_default();
+        for place in ["", "steamapps", "steamapps/common"] {
+            assert_eq!(near(&root.0.join(place)).as_ref(), Ok(&real), "{place}");
+        }
+        for place in [game.clone(), game.join("maps")] {
+            assert_eq!(near(&place).as_ref(), Ok(&real));
+        }
+    }
 
     #[test]
     fn the_registry_gives_the_path_in_wide_letters() {

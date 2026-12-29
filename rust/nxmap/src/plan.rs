@@ -236,6 +236,7 @@ pub struct Sky {
     pub angle: f32,
     pub height: f32,
     pub soft: f32,
+    pub facing: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -265,6 +266,7 @@ pub struct Light {
     pub power: f32,
     pub flare: f32,
     pub lamp: String,
+    pub facing: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -334,6 +336,7 @@ pub enum Exit {
 pub enum Lighting {
     Quarry,
     Game,
+    Zlightmap,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1098,6 +1101,7 @@ fn sky(k: &mut Keys<'_>) -> Result<Sky> {
         angle: k.within("angle", 0.0, -360.0, 360.0)?,
         height: k.within("height", 50.0, 1.0, 90.0)?,
         soft: k.within("soft", 2.0, 0.0, 45.0)?,
+        facing: k.flag("facing", false)?,
     })
 }
 
@@ -1169,9 +1173,16 @@ impl Plan {
         let lighting = k.text("lighting", "quarry").and_then(|s| match s.as_str() {
             "quarry" => Ok(Lighting::Quarry),
             "game" => Ok(Lighting::Game),
-            _ => k.wrong("lighting", "quarry or game"),
+            "zlightmap" => Ok(Lighting::Zlightmap),
+            _ => k.wrong("lighting", "quarry, game or zlightmap"),
         });
-        let lightmap = k.whole("lightmap", 1024).and_then(|n| match n {
+        let lighting = k.or(lighting, Lighting::Quarry);
+        let side = if lighting == Lighting::Zlightmap {
+            2048
+        } else {
+            1024
+        };
+        let lightmap = k.whole("lightmap", side).and_then(|n| match n {
             128 | 256 | 512 | 1024 | 2048 | 4096 => Ok(n as usize),
             _ => k.wrong("lightmap", "128, 256, 512, 1024, 2048 or 4096"),
         });
@@ -1183,8 +1194,8 @@ impl Plan {
             scale: k.or(scale, 512.0),
             scales: k.or(scales, BTreeMap::new()),
             ambient: k.or(ambient, [0.12; 3]),
-            lighting: k.or(lighting, Lighting::Quarry),
-            lightmap: k.or(lightmap, 1024),
+            lighting,
+            lightmap: k.or(lightmap, side as usize),
             sky,
             sectors: k.or(sectors, true),
             draft: k.or(draft, false),
@@ -1282,6 +1293,7 @@ impl Plan {
                     power: k.within("power", 1.0, 0.0, 100.0)?,
                     flare: k.within("flare", 0.0, 0.0, 4096.0)?,
                     lamp: k.text("lamp", "")?,
+                    facing: k.flag("facing", false)?,
                 })
             }),
             actors: k.list("actors", |k| {

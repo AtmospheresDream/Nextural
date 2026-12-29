@@ -192,7 +192,7 @@ pub fn body_mesh(bare: &Plan, body: &Body) -> Result<Mesh> {
     Ok(out)
 }
 
-fn mesh_bytes(mesh: &Mesh) -> Vec<u8> {
+pub fn mesh_bytes(mesh: &Mesh) -> Vec<u8> {
     let mut out = Vec::with_capacity(80 + mesh.triangles.len() * 12 + mesh.vertices.len() * 32);
     out.extend((mesh.triangles.len() as u32).to_le_bytes());
     out.extend((mesh.vertices.len() as u32).to_le_bytes());
@@ -848,14 +848,17 @@ pub fn lit(value: &Value, draft: bool, watch: &Watch<'_>) -> std::result::Result
     })
 }
 
-fn scene(plan: &Plan, Level { shape, model, .. }: &Level) -> Scene {
+pub fn scene(plan: &Plan, Level { shape, model, .. }: &Level) -> Scene {
     let corner = |p: P| p.map(|v| v as f32);
     let points = &model.points;
-    let game = plan.lighting == Lighting::Game;
+    let game = plan.lighting != Lighting::Quarry;
+    let lamps = plan.lighting == Lighting::Zlightmap;
+    let glows = |of: Object| matches!(of, Object::Mass(i) if shape.masses[i].spec == "unlit");
     let casts = |f: &&crate::face::Flat| {
         let look = &model.looks[f.look];
         !game
             || (look.skin != "sky"
+                && !(lamps && glows(look.object))
                 && !["noshad", "novis", "blend"]
                     .iter()
                     .any(|s| look.spec.contains(s)))
@@ -865,29 +868,25 @@ fn scene(plan: &Plan, Level { shape, model, .. }: &Level) -> Scene {
         let of = move |t: &[usize; 3]| (t.map(|i| corner(points[i])), sky);
         f.triangles.iter().map(of)
     });
-    let doors = shape.bodies[..shape.doors]
-        .iter()
-        .filter(|b| b.row.get("extra").is_some_and(|e| e.contains("blockview")))
-        .flat_map(|b| &b.parts)
-        .flat_map(|part| {
-            let (faces, shift) = if game {
-                let end = part.planes[0];
-                let centre = times(plus(part.min, part.max), 0.5);
-                (
-                    &part.faces[..1],
-                    times(end.normal, end.height(centre) + 0.01),
-                )
-            } else {
-                (&part.faces[..], [0.0; 3])
-            };
-            faces.iter().flat_map(move |face| {
-                (2..face.len()).map(move |i| {
-                    let tri = [face[0], face[i - 1], face[i]];
-                    (tri.map(|p| corner(plus(p, shift))), false)
-                })
+    let doors = shape.shutters().flat_map(|b| &b.parts).flat_map(|part| {
+        let (faces, shift) = if game {
+            let end = part.planes[0];
+            let centre = times(plus(part.min, part.max), 0.5);
+            (
+                &part.faces[..1],
+                times(end.normal, end.height(centre) + 0.01),
+            )
+        } else {
+            (&part.faces[..], [0.0; 3])
+        };
+        faces.iter().flat_map(move |face| {
+            (2..face.len()).map(move |i| {
+                let tri = [face[0], face[i - 1], face[i]];
+                (tri.map(|p| corner(plus(p, shift))), false)
             })
-        });
-    Scene::new(level.chain(doors), plan.draft)
+        })
+    });
+    Scene::new(level.chain(doors), plan.draft || lamps)
 }
 
 pub fn files(

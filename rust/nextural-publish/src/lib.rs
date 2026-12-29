@@ -445,7 +445,7 @@ fn nextural() -> &'static str {
 fn checked(folder: &Path) -> Result<(), Vec<Fault>> {
     let one = |text: String| vec![Fault::new("mod", text)];
     let checker = nxrun::check::checker(None).ok_or_else(|| {
-        one("The program nextural-check is not beside this one. Run the installer of Nextural again, it puts both there.".into())
+        one("The program nextural-check is not beside this one. Unpack the whole download again, or run the installer of Nextural again.".into())
     })?;
     match nxrun::check::look(&checker, folder).map_err(one)? {
         (true, _) => Ok(()),

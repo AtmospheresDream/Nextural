@@ -540,6 +540,36 @@ ARISING FROM, OUT OF THE USE OR INABILITY TO USE
 THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
+### Overpass
+
+- File: `editor/fonts/Overpass.ttf`, unchanged, built into the program
+- Upstream: https://github.com/RedHatOfficial/Overpass
+- Licence: SIL Open Font License 1.1, with the same words as for Arimo
+
+```
+Copyright 2021 The Overpass Project Authors (https://github.com/RedHatOfficial/Overpass)
+```
+
+### Londrina Solid
+
+- File: `editor/fonts/LondrinaSolid-Black.ttf`, unchanged, built into the program
+- Upstream: https://github.com/marcelommp/Londrina-Typeface
+- Licence: SIL Open Font License 1.1, with the same words as for Arimo
+
+```
+Copyright 2011 The Londrina Solid Authors (https://github.com/marcelommp/Londrina-Typeface), with Reserved Font Name "Londrina Solid”
+```
+
+### B612
+
+- Files: `editor/fonts/B612-Regular.ttf` and `editor/fonts/B612-Bold.ttf`, unchanged, built into the program
+- Upstream: https://github.com/polarsys/b612
+- Licence: SIL Open Font License 1.1, with the same words as for Arimo
+
+```
+Copyright 2012 The B612 Project Authors (https://github.com/polarsys/b612)
+```
+
 ### DejaVu Sans Mono
 
 - File: `editor/fonts/DejaVuSansMono.ttf`, version 2.37, unchanged, built into the program
@@ -568,6 +598,13 @@ THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR 
 
 Except as contained in this notice, the names of Gnome, the Gnome Foundation, and Bitstream Inc., shall not be used in advertising or otherwise to promote the sale, use or other dealings in this Font Software without prior written authorization from the Gnome Foundation or Bitstream Inc., respectively. For further information, contact: fonts at gnome dot org.
 ```
+
+## zlightmap
+
+- Code: `rust/nxmap/src/zlight.rs`, written anew in Rust after the source of zlightmap and written notes about the light program Mutantleg used before it. No file of either is in Nextural.
+- Used by: `nxmap`, `nxrun`, `nextural-mcp`, `nextural-publish` and Quarry, for maps with `"lighting": "zlightmap"`
+
+The light follows zlightmap by Mutantleg, used with his permission.
 
 ## Runtime libraries
 

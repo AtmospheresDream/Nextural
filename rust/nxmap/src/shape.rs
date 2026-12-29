@@ -977,9 +977,12 @@ const PROPS: [(&str, P, &str, &str); 11] = [
     ("lamp", [48.0, 208.0, 48.0], "lightsquare", "tile124"),
 ];
 
+pub fn prop_size(kind: &str) -> Option<[f64; 3]> {
+    PROPS.iter().find(|k| k.0 == kind).map(|k| k.1)
+}
+
 pub fn size(p: &Prop) -> P {
-    let usual = PROPS.iter().find(|k| k.0 == p.kind).map(|k| k.1);
-    p.size.map_or(usual.unwrap_or_default(), wide)
+    p.size.map_or(prop_size(&p.kind).unwrap_or_default(), wide)
 }
 
 fn prop(p: &Prop, place: Place) -> Result<Vec<Mass>> {
@@ -1482,6 +1485,11 @@ impl Shape {
                 faults.keep::<()>(self.bodies[i].place.wrong("link", what));
             }
         }
+    }
+
+    pub fn shutters(&self) -> impl Iterator<Item = &Body> {
+        let shuts = |b: &&Body| b.row.get("extra").is_some_and(|e| e.contains("blockview"));
+        self.bodies[..self.doors].iter().filter(shuts)
     }
 
     pub fn few_movers(&self, plan: &Plan) -> bool {

@@ -2,11 +2,12 @@ use crate::brush::{P, dot as dot64, less};
 use crate::crew::each;
 use crate::face::{Chart, Model};
 use crate::map::Vec3;
-use crate::plan::{Light, Lighting, Plan};
+use crate::plan::{Light, Lighting, Plan, Sky};
 use crate::png::Image;
 use crate::shape::{Shape, wide};
 use crate::trace::Scene;
 use crate::vector::{add, cross, dot, scaled, sub};
+use crate::zlight::{self, CORNER, Face, Kind, Lamp as Bulb};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 pub type Watch<'a> = dyn Fn(f32) -> bool + Sync + 'a;
@@ -24,23 +25,126 @@ const SHAFTS: usize = 512;
 pub const SKY: usize = 12;
 const AWAY: f32 = 60_000.0;
 
+const FAR: f32 = 100_000.0;
+const FINEST: f32 = 0.5;
+const FINE_SIDE: usize = 1024;
+
+const TIGHT: Frame = Frame {
+    corner: 0,
+    gap: 1,
+    edge: 0,
+    inset: 0.5,
+};
+const ROOMY: Frame = Frame {
+    corner: CORNER,
+    gap: 4,
+    edge: 1,
+    inset: 0.125,
+};
+
+struct Frame {
+    corner: usize,
+    gap: usize,
+    edge: usize,
+    inset: f64,
+}
+
 pub struct Baked {
     pub image: Image,
+    sheet: Sheet,
+}
+
+struct Sheet {
+    side: usize,
     places: Vec<[usize; 2]>,
     sizes: Vec<[usize; 2]>,
+    inset: f64,
+}
+
+pub struct Toll<'a> {
+    watch: &'a Watch<'a>,
+    whole: usize,
+    done: AtomicUsize,
+    stopped: AtomicBool,
+}
+
+impl<'a> Toll<'a> {
+    pub fn new(whole: usize, watch: &'a Watch<'a>) -> Self {
+        Self {
+            watch,
+            whole,
+            done: AtomicUsize::new(0),
+            stopped: AtomicBool::new(whole == 0 && !watch(0.0)),
+        }
+    }
+
+    pub fn pay(&self, texels: usize) -> bool {
+        let done = self.done.fetch_add(texels, Ordering::Relaxed) + texels;
+        let part = done as f32 / self.whole.max(1) as f32;
+        if !self.stopped.load(Ordering::Relaxed) && !(self.watch)(part) {
+            self.stopped.store(true, Ordering::Relaxed);
+        }
+        !self.stopped.load(Ordering::Relaxed)
+    }
+
+    pub fn paid(&self) -> bool {
+        !self.stopped.load(Ordering::Relaxed) && (self.whole > 0 || (self.watch)(1.0))
+    }
 }
 
 impl Baked {
     pub fn uv(&self, model: &Model, chart: usize, at: P) -> [f32; 2] {
+        self.sheet.uv(model, chart, at)
+    }
+}
+
+impl Sheet {
+    fn uv(&self, model: &Model, chart: usize, at: P) -> [f32; 2] {
         let c = &model.charts[chart];
         let off = less(at, c.origin);
         let part = [dot64(off, c.u) / c.size[0], dot64(off, c.v) / c.size[1]];
         [0, 1].map(|a| {
-            let texel = self.places[chart][a] as f64
-                + 0.5
-                + part[a].clamp(0.0, 1.0) * (self.sizes[chart][a] - 1) as f64;
-            (texel / self.image.width as f64) as f32
+            let span = (self.sizes[chart][a] as f64 - 2.0 * self.inset).max(0.0);
+            let texel = self.places[chart][a] as f64 + self.inset + part[a].clamp(0.0, 1.0) * span;
+            (texel / self.side as f64) as f32
         })
+    }
+
+    fn new(
+        plan: &Plan,
+        mut texel: f32,
+        frame: &Frame,
+        sizes: impl Fn(f32) -> Vec<[usize; 2]>,
+    ) -> Result<Self, String> {
+        loop {
+            let sizes = sizes(texel);
+            let mut order: Vec<usize> = (0..sizes.len()).filter(|&i| sizes[i][0] > 0).collect();
+            order.sort_by_key(|&i| std::cmp::Reverse((sizes[i][1], sizes[i][0])));
+            let most = if texel < 1.0 {
+                plan.lightmap.min(FINE_SIDE)
+            } else {
+                plan.lightmap
+            };
+            let fit = [128, 256, 512, 1024, 2048, 4096]
+                .into_iter()
+                .filter(|&n| n <= most)
+                .find_map(|n| Some((n, pack(&sizes, &order, n, frame)?)));
+            match fit {
+                Some((side, places)) => {
+                    return Ok(Self {
+                        side,
+                        places,
+                        sizes,
+                        inset: frame.inset,
+                    });
+                }
+                None if texel > 4096.0 => {
+                    return Err("the level has too many faces for this `lightmap` size".to_owned());
+                }
+                None if texel < 1.0 => texel = (texel * 1.1).min(1.0),
+                None => texel *= 1.1,
+            }
+        }
     }
 }
 
@@ -98,20 +202,39 @@ fn sizes(charts: &[Chart], texel: f32) -> Vec<[usize; 2]> {
         .collect()
 }
 
-fn pack(sizes: &[[usize; 2]], order: &[usize], image: usize) -> Option<Vec<[usize; 2]>> {
-    let mut out = vec![[0; 2]; sizes.len()];
-    let [mut x, mut y, mut tall] = [0; 3];
+fn pitch(size: [f64; 2]) -> f32 {
+    let (small, large) = (size[0].min(size[1]), size[0].max(size[1]));
+    if large < 256.0 && small < 128.0 {
+        if small < 64.0 { 8.0 } else { 16.0 }
+    } else if small > 4096.0 {
+        128.0
+    } else if small > 2048.0 {
+        64.0
+    } else {
+        32.0
+    }
+}
+
+fn pack(
+    sizes: &[[usize; 2]],
+    order: &[usize],
+    image: usize,
+    frame: &Frame,
+) -> Option<Vec<[usize; 2]>> {
+    let (gap, room) = (frame.gap, image - frame.edge);
+    let mut out = vec![[frame.corner / 2; 2]; sizes.len()];
+    let [mut x, mut y, mut tall] = [frame.corner, 0, frame.corner];
     for &i in order {
         let [w, h] = sizes[i];
-        if x + w + 1 > image {
+        if x + w + gap > room {
             (x, y, tall) = (0, y + tall, 0);
         }
-        if x + w + 1 > image || y + h + 1 > image {
+        if x + w + gap > room || y + h + gap > room {
             return None;
         }
-        out[i] = [x, y];
-        x += w + 1;
-        tall = tall.max(h + 1);
+        out[i] = [x + gap / 2, y + gap / 2];
+        x += w + gap;
+        tall = tall.max(h + gap);
     }
     Some(out)
 }
@@ -546,6 +669,84 @@ fn sun(plan: &Plan) -> Option<Sun> {
     })
 }
 
+fn toward(sky: &Sky) -> Vec3 {
+    let [turn, high] = [sky.angle, sky.height].map(|v| f64::from(v).to_radians().sin_cos());
+    [-turn.0 * high.1, high.0, -turn.1 * high.1].map(|v| v as f32)
+}
+
+pub fn bulbs(plan: &Plan) -> Vec<Bulb> {
+    let bright = |color: Vec3, power: f32| scaled(color, power * 255.0);
+    let mut out = vec![Bulb {
+        kind: Kind::Everywhere,
+        at: [0.0; 3],
+        reach: 0.0,
+        color: bright(plan.ambient, 1.0),
+        facing: false,
+    }];
+    out.extend(plan.lights.iter().map(|light| Bulb {
+        kind: Kind::Point,
+        at: light.at,
+        reach: light.radius,
+        color: bright(light.color, light.power),
+        facing: light.facing,
+    }));
+    out.extend(plan.sky.iter().map(|sky| Bulb {
+        kind: Kind::Sun(scaled(toward(sky), -1.0)),
+        at: [0.0; 3],
+        reach: FAR,
+        color: bright(sky.sun, 1.0),
+        facing: sky.facing,
+    }));
+    out.retain(|b| b.color != [0.0; 3]);
+    out
+}
+
+fn zlightmap(
+    plan: &Plan,
+    model: &Model,
+    scene: &Scene,
+    watch: &Watch<'_>,
+) -> Result<Baked, String> {
+    let sheet = Sheet::new(plan, FINEST, &ROOMY, |grown| {
+        let size = |c: &Chart| {
+            let texel = grown * pitch(c.size);
+            c.size
+                .map(|side| (side as f32 / texel).round().max(1.0) as usize)
+        };
+        let of = |c: &Chart| if c.lit { size(c) } else { [0; 2] };
+        model.charts.iter().map(of).collect()
+    })?;
+    let lit = model.flats.iter().filter(|f| model.charts[f.chart].lit);
+    let faces: Vec<Face> = lit
+        .flat_map(|flat| {
+            let normal = flat.normal.map(|v| v as f32);
+            let points = flat.triangles.iter().map(|t| t.map(|i| model.points[i]));
+            points.map(move |t| (t, flat.chart, normal))
+        })
+        .map(|(t, chart, normal)| Face {
+            at: t.map(|p| p.map(|v| v as f32)),
+            uv: t.map(|p| sheet.uv(model, chart, p)),
+            normal,
+        })
+        .collect();
+    let pixels = zlight::paint(
+        &faces,
+        &bulbs(plan),
+        scene,
+        sheet.side,
+        &zlight::MAPS,
+        watch,
+    );
+    Ok(Baked {
+        image: Image {
+            width: sheet.side,
+            height: sheet.side,
+            pixels: pixels.ok_or(STOPPED)?,
+        },
+        sheet,
+    })
+}
+
 pub fn bake(
     plan: &Plan,
     shape: &Shape,
@@ -554,6 +755,9 @@ pub fn bake(
     sky_when_quick: usize,
     watch: &Watch<'_>,
 ) -> Result<Baked, String> {
+    if plan.lighting == Lighting::Zlightmap {
+        return zlightmap(plan, model, scene, watch);
+    }
     let charts = &model.charts;
     let game = plan.lighting == Lighting::Game;
     let ways = if game {
@@ -563,27 +767,13 @@ pub fn bake(
     } else {
         DOME
     };
-    let mut texel = if plan.draft && !game {
+    let texel = if plan.draft && !game {
         2.0 * TEXEL_MIN
     } else {
         TEXEL_MIN
     };
-    let (sizes, image, places) = loop {
-        let sizes = sizes(charts, texel);
-        let mut order: Vec<usize> = (0..charts.len()).collect();
-        order.sort_by_key(|&i| std::cmp::Reverse((sizes[i][1], sizes[i][0])));
-        let fit = [128, 256, 512, 1024, 2048, 4096]
-            .into_iter()
-            .filter(|&n| n <= plan.lightmap)
-            .find_map(|n| Some((n, pack(&sizes, &order, n)?)));
-        match fit {
-            Some((image, places)) => break (sizes, image, places),
-            None if texel > 4096.0 => {
-                return Err("the level has too many faces for this `lightmap` size".to_owned());
-            }
-            None => texel *= 1.1,
-        }
-    };
+    let sheet = Sheet::new(plan, texel, &TIGHT, |texel| sizes(charts, texel))?;
+    let (sizes, places, image) = (&sheet.sizes, &sheet.places, sheet.side);
     let soft = if game { &[][..] } else { &plan.lights[..] };
     let even: Vec<Vec3> = sphere(SOFT).collect();
     let lamps = soft
@@ -655,24 +845,14 @@ pub fn bake(
         dome,
         sky: light,
     };
-    let lit = charts.iter().zip(&sizes).filter(|(c, _)| c.lit);
+    let lit = charts.iter().zip(sizes).filter(|(c, _)| c.lit);
     let whole: usize = lit.map(|(_, [w, h])| w * h).sum();
-    if whole == 0 && !watch(0.0) {
-        return Err(STOPPED.to_owned());
-    }
-    let (done, stopped) = (AtomicUsize::new(0), AtomicBool::new(false));
-    let go_on = |texels: usize| {
-        let part = (done.fetch_add(texels, Ordering::Relaxed) + texels) as f32 / whole as f32;
-        if !stopped.load(Ordering::Relaxed) && !watch(part) {
-            stopped.store(true, Ordering::Relaxed);
-        }
-        !stopped.load(Ordering::Relaxed)
-    };
+    let toll = Toll::new(whole, watch);
     let results = each(charts.len(), |i| {
-        shaded(&room, &charts[i], sizes[i], &go_on)
+        shaded(&room, &charts[i], sizes[i], &|texels| toll.pay(texels))
     })
     .map_err(|_| "the light calculation stopped".to_owned())?;
-    if stopped.load(Ordering::Relaxed) || (whole == 0 && !watch(1.0)) {
+    if !toll.paid() {
         return Err(STOPPED.to_owned());
     }
 
@@ -692,8 +872,7 @@ pub fn bake(
             height: image,
             pixels,
         },
-        places,
-        sizes,
+        sheet,
     })
 }
 
@@ -728,7 +907,7 @@ mod tests {
         let map = read_files(&files).unwrap();
         let field = Field::new(&map);
         let image = map.lightmap.as_ref().unwrap();
-        if plan["lighting"] == "game" {
+        if plan["lighting"] != "quarry" && plan.get("lighting").is_some() {
             let quick = lit(plan, true, &|_| true).unwrap();
             assert_eq!(quick.mesh, map.mesh);
             assert_eq!(quick.image, *image);
@@ -838,5 +1017,239 @@ mod tests {
             {"kind":"explowall","min":[-128,132,-128],"max":[128,148,128]}
         ]);
         assert_eq!(readings(&plan), bare);
+    }
+
+    fn close(told: [u8; 3], wanted: [f32; 3]) {
+        for (a, b) in told.into_iter().zip(wanted) {
+            assert!((f32::from(a) - b).abs() <= 4.0, "{told:?} {wanted:?}");
+        }
+    }
+
+    #[test]
+    fn zlightmap_adds_the_lamps_and_keeps_the_base_light() {
+        let mut plan = json!({
+            "lighting":"zlightmap", "ambient":[0.12,0.12,0.12],
+            "start":{"at":[0,0,128]}, "exit":{"at":[0,0,-480],"angle":180},
+            "rooms":[{"name":"room","min":[-512,0,-512],"max":[512,512,512]}],
+            "lights":[{"at":[0,256,0],"radius":1024,"color":[0.5,0.5,0.5]}]
+        });
+        let light = |distance: f32| 255.0 * 0.5 * (1.0 - distance / 1024.0);
+        let (side, middle) = (light(320.0), light(256.0));
+        close(readings(&plan), [side, middle, side]);
+        plan["lights"][0]["facing"] = json!(true);
+        close(readings(&plan), [side * 0.8, middle, side * 0.8]);
+        plan["lights"][0]["facing"] = json!(false);
+        let lamp = plan["lights"][0].clone();
+        plan["lights"].as_array_mut().unwrap().push(lamp);
+        close(readings(&plan), [2.0 * side, 2.0 * middle, 2.0 * side]);
+        plan["lights"].as_array_mut().unwrap().pop();
+        plan["lights"][0]["power"] = json!(2);
+        close(readings(&plan), [2.0 * side, 2.0 * middle, 2.0 * side]);
+        plan["blocks"] = json!([{"min":[-512,0,96],"max":[512,512,112]}]);
+        close(readings(&plan), [2.0 * side, 2.0 * middle, 30.6]);
+    }
+
+    #[test]
+    fn the_sun_of_zlightmap_needs_a_clear_way_and_turns_with_the_face_if_asked() {
+        let mut plan = json!({
+            "lighting":"zlightmap", "ambient":[0,0,0],
+            "start":{"at":[0,0,128]}, "exit":{"at":[0,0,-480],"angle":180},
+            "rooms":[{"name":"yard","min":[-512,0,-512],"max":[512,512,512],"sky":512}],
+            "blocks":[{"min":[-512,300,96],"max":[512,320,512]}],
+            "sky":{"sun":[0.5,0.5,0.5],"height":90,"light":[1,1,1]}
+        });
+        close(readings(&plan), [127.5, 127.5, 0.0]);
+        plan["sky"]["facing"] = json!(true);
+        close(readings(&plan), [95.6, 95.6, 0.0]);
+    }
+
+    fn floor(plan: &Value, z: f32) -> u8 {
+        let files = map_files(&Plan::from_json(plan).unwrap()).unwrap();
+        let map = read_files(&files).unwrap();
+        let field = Field::new(&map);
+        let heights = field.heights(0.0, z).into_iter();
+        let i = heights
+            .min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
+            .unwrap()
+            .1;
+        let image = map.lightmap.as_ref().unwrap();
+        let triangle = field.triangles[i].index;
+        (255.0 * crate::walk::floor_light(&map.mesh, image, triangle, [0.0, 0.0, z])) as u8
+    }
+
+    #[test]
+    fn a_thin_wall_and_a_closed_door_keep_the_light_out_and_a_ledge_throws_no_shadow() {
+        let mut plan = json!({
+            "lighting":"zlightmap", "ambient":[0,0,0],
+            "start":{"at":[0,0,768]}, "exit":{"at":[0,0,1000]},
+            "rooms":[
+                {"name":"near","min":[-512,0,16],"max":[512,384,1024]},
+                {"name":"far","min":[-512,0,-1024],"max":[512,384,-16]}
+            ],
+            "lights":[{"at":[0,192,384],"radius":1536,"color":[1,1,1]}]
+        });
+        for z in [-20.0, -40.0, -60.0] {
+            assert_eq!(floor(&plan, z), 1, "{z}");
+        }
+        plan["doors"] = json!([{"from":"near","to":"far","kind":"usedoorstay"}]);
+        for z in [-20.0, -40.0, -60.0] {
+            assert_eq!(floor(&plan, z), 1, "{z}");
+        }
+        let clear = floor(&plan, 660.0);
+        plan["blocks"] = json!([{"min":[-256,0,600],"max":[256,24,640]}]);
+        assert!(floor(&plan, 660.0).abs_diff(clear) < 4);
+        plan["blocks"] = json!([{"min":[-256,0,600],"max":[256,160,640]}]);
+        assert!(floor(&plan, 660.0) < 20);
+    }
+
+    #[test]
+    fn a_closed_door_in_a_deep_doorway_parts_the_light_at_its_leaf() {
+        let mut plan = json!({
+            "lighting":"zlightmap", "ambient":[0,0,0],
+            "start":{"at":[0,0,768]}, "exit":{"at":[0,0,1000]},
+            "rooms":[
+                {"name":"near","min":[-512,0,64],"max":[512,384,1088]},
+                {"name":"far","min":[-512,0,-1088],"max":[512,384,-64]}
+            ],
+            "doors":[{"from":"near","to":"far","width":256,"height":256}],
+            "lights":[{"at":[0,256,576],"radius":1200,"color":[1,1,1]}]
+        });
+        let light = |z: f32| 255.0 * (1.0 - (576.0 - z).hypot(256.0) / 1200.0);
+        for (opens, leaves) in [("up", 1), ("side", 2)] {
+            plan["doors"][0]["opens"] = json!(opens);
+            plan["doors"][0]["leaves"] = json!(leaves);
+            for z in [-4.0, -20.0, -40.0, -60.0, -80.0] {
+                assert_eq!(floor(&plan, z), 1, "{z}");
+            }
+            for z in [12.0, 20.0, 40.0] {
+                let (told, wanted) = (f32::from(floor(&plan, z)), light(z));
+                assert!((told - wanted).abs() < 5.0, "{z}: {told} {wanted}");
+            }
+        }
+        plan["doors"][0]["set"] = json!({"extra":"none"});
+        assert!(floor(&plan, -20.0) > 100);
+        let faces = |plan: &Value| crate::geometry(plan).mesh.triangles.len();
+        let open = faces(&plan);
+        plan["doors"][0]["set"] = json!({});
+        assert!(faces(&plan) > open);
+        plan["lighting"] = json!("game");
+        assert_eq!(faces(&plan), open);
+    }
+
+    #[test]
+    fn a_small_map_gets_finer_light_than_a_large_one() {
+        let made = |wide: i32, most: usize| {
+            let plan = json!({
+                "lighting":"zlightmap", "ambient":[0,0,0], "lightmap":most,
+                "start":{"at":[0,0,128]}, "exit":{"kind":"zone","min":[0,0,400],"max":[64,64,464]},
+                "rooms":[{"name":"yard","min":[-wide,0,-wide],"max":[wide,512,wide],"sky":512}],
+                "blocks":[
+                    {"min":[-48,0,48],"max":[48,96,144]},
+                    {"min":[-512,0,-300],"max":[512,384,-292]}
+                ],
+                "sky":{"sun":[1,1,1],"angle":0,"height":45}
+            });
+            let plan = Plan::from_json(&plan).unwrap();
+            let map = read_files(&map_files(&plan).unwrap()).unwrap();
+            let image = map.lightmap.as_ref().unwrap();
+            let corners = (0..map.mesh.triangles.len()).map(|i| map.mesh.corners(i));
+            let floor = corners
+                .filter(|c| c.iter().all(|c| c.at[1] == 0.0))
+                .map(|c| {
+                    let long = |a: [f32; 2], b: [f32; 2]| (b[0] - a[0]).hypot(b[1] - a[1]);
+                    let [a, b] = [0, 1].map(|i| [c[i].at[0], c[i].at[2]]);
+                    long(a, b) / long(c[0].light_uv, c[1].light_uv) / image.width as f32
+                });
+            let units = floor.fold(0.0, f32::max);
+            (image.width, units)
+        };
+        let (side, units) = made(512, 2048);
+        assert!(
+            side <= 512 && (15.0..17.0).contains(&units),
+            "{side} {units}"
+        );
+        let (side, units) = made(6000, 2048);
+        assert!(
+            side == 1024 && (32.0..200.0).contains(&units),
+            "{side} {units}"
+        );
+        let (side, units) = made(512, 128);
+        assert!(side == 128 && units > 17.0, "{side} {units}");
+    }
+
+    #[test]
+    fn both_trees_give_the_same_zlightmap() {
+        let plan = Plan::from_json(&json!({
+            "lighting":"zlightmap",
+            "start":{"at":[0,0,128]}, "exit":{"at":[0,0,-480],"angle":180},
+            "rooms":[{"name":"yard","min":[-512,0,-512],"max":[512,512,512],"sky":256}],
+            "pillars":[
+                {"at":[100,0,100],"height":200,"radius":60,"sides":12},
+                {"at":[-200,0,-100],"height":300,"radius":90,"sides":9}
+            ],
+            "stairs":[{"from":[-400,0,300],"to":[-400,160,-100],"width":160}],
+            "sky":{"sun":[0.4,0.3,0.2],"angle":33,"height":41},
+            "lights":[{"at":[0,200,0],"radius":900,"color":[0.3,0.5,0.7]}]
+        }))
+        .unwrap();
+        let level = crate::build::Level::new(&plan).unwrap();
+        let used = crate::build::scene(&plan, &level);
+        let slow = Scene::new(used.corners().map(|c| (c, false)), false);
+        assert_ne!(used.size(), slow.size());
+        let picture = |scene: &Scene| zlightmap(&plan, &level.model, scene, &|_| true).unwrap();
+        assert!(picture(&used).image == picture(&slow).image);
+    }
+
+    #[test]
+    fn zlightmap_gives_the_same_picture_on_every_computer() {
+        let plan = json!({
+            "lighting":"zlightmap",
+            "start":{"at":[0,0,128]}, "exit":{"at":[0,0,-480],"angle":180},
+            "rooms":[{"name":"yard","min":[-512,0,-512],"max":[512,512,512],"sky":256}],
+            "pillars":[{"at":[100,0,100],"height":200,"radius":60,"sides":7}],
+            "ramps":[{"from":[-300,0,0],"to":[-300,120,-300],"width":200}],
+            "sky":{"sun":[0.4,0.3,0.2],"angle":33,"height":41},
+            "lights":[
+                {"at":[0,200,0],"radius":700,"color":[0.3,0.5,0.7]},
+                {"at":[300,90,-200],"radius":400,"color":[0.7,0.2,0.1],"facing":true}
+            ]
+        });
+        let made = lit(&plan, false, &|_| true).unwrap();
+        for _ in 0..3 {
+            assert!(lit(&plan, false, &|_| true).unwrap().image == made.image);
+        }
+        let texels = made.image.pixels.as_flattened().iter();
+        let sum = texels.fold(0xcbf2_9ce4_8422_2325u64, |sum, v| {
+            (sum ^ u64::from(*v)).wrapping_mul(0x0100_0000_01b3)
+        });
+        assert_eq!((made.image.width, sum), (256, 1_521_375_893_799_866_845));
+        let mut calls = AtomicUsize::new(0);
+        let stop = |_| calls.fetch_add(1, Ordering::Relaxed) < 5;
+        assert_eq!(lit(&plan, false, &stop).err().as_deref(), Some(STOPPED));
+        assert!(*calls.get_mut() < 200);
+    }
+
+    #[test]
+    fn a_face_that_glows_lies_in_the_white_corner() {
+        let plan = Plan::from_json(&json!({
+            "lighting":"zlightmap", "ambient":[0,0,0],
+            "start":{"at":[0,0,128]}, "exit":{"at":[0,0,-480],"angle":180},
+            "rooms":[{"name":"room","min":[-512,0,-512],"max":[512,512,512],
+                "faces":{"ceiling":{"texture":"lightsquare","glows":true}}}]
+        }))
+        .unwrap();
+        let map = read_files(&map_files(&plan).unwrap()).unwrap();
+        let image = map.lightmap.as_ref().unwrap();
+        let mut glowing = 0;
+        for i in 0..map.mesh.triangles.len() {
+            let corners = map.mesh.corners(i);
+            let top = corners.iter().all(|c| c.at[1] == 512.0);
+            for corner in corners {
+                let wanted = if top { [255; 4] } else { [1, 1, 1, 255] };
+                assert_eq!(image.near(corner.light_uv), wanted, "{:?}", corner.at);
+            }
+            glowing += usize::from(top);
+        }
+        assert!(glowing > 0);
     }
 }

@@ -3,8 +3,9 @@ use crate::brush::{
     triangles, unit,
 };
 use crate::crew::all;
-use crate::plan::{Plan, Side, Skins};
-use crate::shape::{Shape, Texture, turned, wide};
+use crate::place::Place;
+use crate::plan::{Lighting, Plan, Side, Skins};
+use crate::shape::{Body, Shape, Texture, turned, wide};
 use crate::side::Coat;
 use std::collections::BTreeMap;
 
@@ -364,30 +365,54 @@ fn key(normal: P, point: P) -> [i64; 4] {
 }
 
 type Rings = (P, Vec<Vec<usize>>);
+type Half = ([i64; 4], usize);
+
+fn sills(plan: &Plan, shape: &Shape) -> BTreeMap<Place, Plane> {
+    if plan.lighting != Lighting::Zlightmap {
+        return BTreeMap::new();
+    }
+    let sill = |body: &Body| {
+        let part = &body.parts[0];
+        let middle = times(plus(part.min, part.max), 0.5);
+        (body.place, Plane::through(part.planes[0].normal, middle))
+    };
+    shape.shutters().map(sill).collect()
+}
 
 impl Model {
     pub fn new(plan: &Plan, shape: &Shape) -> Self {
         let mut points = Points::default();
-        let mut groups: BTreeMap<(Look, [i64; 4]), Rings> = BTreeMap::new();
+        let mut groups: BTreeMap<(Look, Half), Rings> = BTreeMap::new();
+        let sills = sills(plan, shape);
         for (normal, poly, look) in boundary(plan, shape).into_iter().flatten() {
-            let ring: Vec<usize> = poly.iter().map(|&p| points.id(p)).collect();
-            groups
-                .entry((look, key(normal, poly[0])))
-                .or_insert_with(|| (normal, Vec::new()))
-                .1
-                .push(ring);
+            let place = match look.object {
+                Object::Air(i) => shape.airs[i].place,
+                Object::Mass(i) => shape.masses[i].place,
+            };
+            let halves = match sills.get(&place) {
+                Some(sill) => split(&poly, sill).into(),
+                None => [poly, Vec::new()],
+            };
+            for (half, poly) in halves.iter().enumerate().filter(|(_, p)| !p.is_empty()) {
+                let ring: Vec<usize> = poly.iter().map(|&p| points.id(p)).collect();
+                groups
+                    .entry((look.clone(), (key(normal, poly[0]), half)))
+                    .or_insert_with(|| (normal, Vec::new()))
+                    .1
+                    .push(ring);
+            }
         }
         let points = points.list;
         let mut looks: Vec<Look> = Vec::new();
         let mut flats: Vec<Flat> = Vec::new();
-        let mut charted: BTreeMap<(Object, usize, bool, [i64; 4]), Vec<usize>> = BTreeMap::new();
-        for ((look, plane), (normal, rings)) in groups {
+        let mut charted: BTreeMap<(Object, usize, bool, Half), Vec<usize>> = BTreeMap::new();
+        for ((look, half), (normal, rings)) in groups {
             if looks.last() != Some(&look) {
                 looks.push(look.clone());
             }
             for ring in merged(&points, normal, rings) {
                 charted
-                    .entry((look.object, look.owner, look.lit(), plane))
+                    .entry((look.object, look.owner, look.lit(), half))
                     .or_default()
                     .push(flats.len());
                 flats.push(Flat {

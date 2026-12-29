@@ -33,6 +33,7 @@ mod track;
 mod vector;
 mod walk;
 mod zip;
+mod zlight;
 
 pub use build::{Lit, UNSEEN, lit, map_files, map_files_watched, pictures, write_map};
 pub use catalogue::find;
@@ -54,7 +55,7 @@ pub use place::Place;
 pub use plan::Plan;
 pub use png::Image;
 pub use route::{Barrier, By, Hop, Need, Routes, feeders, senders};
-pub use shape::OWN_LIGHT;
+pub use shape::{OWN_LIGHT, prop_size};
 pub use tailor::{Lie, Sheet, Tailor, cut, wrap};
 pub use text::rewrite;
 pub use told::{check_told, told, told_in};

@@ -1,4 +1,6 @@
 use crate::map::Vec3;
+#[cfg(test)]
+use crate::vector::add;
 use crate::vector::{cross, dot, sub};
 
 const LEAF: usize = 4;
@@ -264,7 +266,11 @@ impl Scene {
     pub fn blocked(&self, from: Vec3, to: Vec3, last: &mut usize) -> bool {
         let way = sub(to, from);
         let long = dot(way, way).sqrt().max(1e-6);
-        let end = 1.0 - (NEAR / long).min(0.5);
+        self.shut(from, to, 1.0 - (NEAR / long).min(0.5), last)
+    }
+
+    pub fn shut(&self, from: Vec3, to: Vec3, end: f32, last: &mut usize) -> bool {
+        let way = sub(to, from);
         if *last < self.triangles.len() && self.cut(*last, from, way).is_some_and(|p| p < end) {
             return true;
         }
@@ -275,6 +281,18 @@ impl Scene {
             0.0
         });
         found
+    }
+}
+
+#[cfg(test)]
+impl Scene {
+    pub fn corners(&self) -> impl Iterator<Item = [Vec3; 3]> {
+        let of = |t: &Triangle| [[0.0; 3], t.first, t.second].map(|v| add(t.corner, v));
+        self.triangles.iter().map(of)
+    }
+
+    pub fn size(&self) -> usize {
+        self.nodes.len()
     }
 }
 

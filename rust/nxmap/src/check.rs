@@ -404,7 +404,8 @@ const KINDS: [(&str, &str); 6] = [
           beast_launchbot beast_launchbrute beast_lizard beast_lizardred beast_minibloop \
           beast_minibrute beast_monsthand beast_monsthandleft beast_orbbot beast_plasmbot \
           beast_rocketbot beast_rocketslug beast_rocketslug_small beast_sawbot beast_shotbrute \
-          beast_skull beast_smalleye beast_spiderclimb beast_splaser beast_turret beast_unclimb \
+          beast_skull beast_smalleye beast_spiderbomb beast_spiderclimb beast_spiderfall \
+          beast_splaser beast_turret beast_unclimb \
           beast_undead beast_wasp beast_waspbrute beast_waspnest beast_waterbeast beast_zombiecow \
           bouldx brainjar bubblegen candy coil conturret crate crategen craw decocam decodrill \
           dissmoke emptycrate endcam exitbutton exitmap explobarrel explocrate fakeflare \
