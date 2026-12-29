@@ -416,7 +416,9 @@ impl Share {
         self.left_out = ready.made.left_out;
         match ready.zip {
             Some(Ok((path, bytes))) => {
-                if let Some(zip) = &mut self.zip {
+                if let Some(zip) = &mut self.zip
+                    && zip.path == path
+                {
                     zip.replace = true;
                 }
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
