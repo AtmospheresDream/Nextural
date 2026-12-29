@@ -26,7 +26,7 @@ struct nx_way {
         uint8_t id[12];
         nx_place to;
     } asked[SERVERS];
-    unsigned questions, changes;
+    unsigned questions, changes, limit;
     uint64_t started, ask_at, hold_at;
     nx_way_state state;
     met mets[SLOTS];
@@ -40,13 +40,18 @@ struct nx_way {
 
 static const unsigned try_at[NX_WAY_TRIES] = {0, 250, 500, 1000, 1500, 2000, 3000, 4000, 5000, 6000};
 
+static uint64_t try_time(const nx_way *w, int n)
+{
+    return n < NX_WAY_TRIES ? try_at[n] : w->limit > NX_WAY_LIMIT_MS ? 1000u * (unsigned)(n - 3) : UINT64_MAX;
+}
+
 static int same(nx_place a, nx_place b)
 {
     return a.ip == b.ip && a.port == b.port;
 }
 
 nx_way *nx_way_start(int role, const nx_secrets *s, const uint8_t nonce[16], const nx_place *stun, size_t stuns,
-                     uint64_t now)
+                     unsigned limit, uint64_t now)
 {
     nx_way *w = calloc(1, sizeof *w);
     if (!w)
@@ -56,8 +61,11 @@ nx_way *nx_way_start(int role, const nx_secrets *s, const uint8_t nonce[16], con
     if (nonce)
         memcpy(w->nonce, nonce, sizeof w->nonce);
     w->stuns = stuns < SERVERS ? stuns : SERVERS;
-    memcpy(w->stun, stun, w->stuns * sizeof *stun);
+    if (w->stuns)
+        memcpy(w->stun, stun, w->stuns * sizeof *stun);
     w->started = w->ask_at = now;
+    w->limit = limit;
+    w->state = stuns ? NX_WAY_ASKING : NX_WAY_READY;
     return w;
 }
 
@@ -80,22 +88,28 @@ static void add_place(met *m, nx_place p)
     m->places[m->count++] = p;
 }
 
+int nx_way_knows(const nx_way *w, const uint8_t nonce[16])
+{
+    for (unsigned i = 0; i < w->known && i < NX_WAY_NONCES; ++i)
+        if (!memcmp(w->nonces[i], nonce, sizeof w->nonces[i]))
+            return 1;
+    return 0;
+}
+
 int nx_way_meet(nx_way *w, const nx_offer *other, uint64_t now)
 {
+    const int hidden = nxn_hidden(other->places[0].ip);
     met fresh = {.used = 1, .since = now, .from = other->places[0].ip};
     int slots = w->role == NX_ROLE_HOST ? SLOTS : 1, at = 0;
-    if (!w->mine.ip || (w->role == NX_ROLE_GUEST && w->state != NX_WAY_READY))
+    if ((!hidden && !w->mine.ip) || (w->role == NX_ROLE_GUEST && w->state != NX_WAY_READY) || nx_way_knows(w, other->nonce))
         return 0;
-    for (unsigned i = 0; i < w->known && i < NX_WAY_NONCES; ++i)
-        if (!memcmp(w->nonces[i], other->nonce, sizeof w->nonces[i]))
-            return 0;
     while (at < slots && w->mets[at].used && now - w->mets[at].since < NX_WAY_WINDOW_MS)
         ++at;
     if (at == slots)
         return 0;
     fresh.full = at >= NX_WAY_GUESTS;
     memcpy(fresh.nonce, w->role == NX_ROLE_HOST ? other->nonce : w->nonce, sizeof fresh.nonce);
-    if (nx_place_public(other->places[0]))
+    if (hidden || nx_place_public(other->places[0]))
         add_place(&fresh, other->places[0]);
     for (int i = 1; i < NX_PLACES; ++i)
         if (other->places[0].ip == w->mine.ip && nx_place_home(other->places[i]))
@@ -223,7 +237,7 @@ static int try_next(nx_way *w, met *m, uint64_t now, nx_way_out *out)
         m->at = 0;
         do
             m->try++;
-        while (m->try < NX_WAY_TRIES && now - m->since >= try_at[m->try]);
+        while (now - m->since >= try_time(w, m->try));
     }
     return pack(w, m->places[at], m->nonce, m->full ? 2 : (int)(m->heard >> at & 1), out);
 }
@@ -237,7 +251,7 @@ int nx_way_next(nx_way *w, uint64_t now, nx_way_out *out)
     }
     if (w->state == NX_WAY_ASKING && now - w->started >= ASK_MS)
         w->state = NX_WAY_NO_STUN;
-    if (w->state == NX_WAY_OPENING && now - w->mets[0].since >= NX_WAY_LIMIT_MS)
+    if (w->state == NX_WAY_OPENING && now - w->mets[0].since >= w->limit)
         w->state = NX_WAY_CLOSED;
     if ((host || w->state == NX_WAY_ASKING || w->state == NX_WAY_READY) && now >= w->ask_at && ask(w, now, out))
         return 1;
@@ -249,8 +263,8 @@ int nx_way_next(nx_way *w, uint64_t now, nx_way_out *out)
         return 0;
     for (int i = 0; i < SLOTS; ++i) {
         met *m = &w->mets[i];
-        if (m->used && !m->done && m->try < (m->full ? TURNED_TRIES : NX_WAY_TRIES) && now - m->since < NX_WAY_LIMIT_MS &&
-            now - m->since >= try_at[m->try])
+        if (m->used && !m->done && (!m->full || m->try < TURNED_TRIES) && now - m->since < w->limit &&
+            now - m->since >= try_time(w, m->try))
             return try_next(w, m, now, out);
     }
     return 0;

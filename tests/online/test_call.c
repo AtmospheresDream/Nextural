@@ -88,7 +88,7 @@ static void good(nx_call_kind kind, const char *path, size_t size, size_t answer
 static int too_old(void)
 {
     CHECK(nx_http_is_too_old());
-    CHECK(call(NX_LANE_SHORT, NX_CALL_KNOCK, 68) == NX_CALL_TOO_OLD && !got);
+    CHECK(call(NX_LANE_SHORT, NX_CALL_KNOCK, 80) == NX_CALL_TOO_OLD && !got);
     CHECK(call(NX_LANE_ACCOUNT, NX_CALL_WHO, 32) == NX_CALL_TOO_OLD && !got);
     CHECK(nx_call_start(NX_LANE_SHORT, NX_CALL_STUN_NAME, NULL, 0) == 1 && end(NX_LANE_SHORT, 15000) != 0 && got == 4);
     printf("a Windows without TLS 1.2: %d failed\n", failed);
@@ -121,30 +121,30 @@ int main(int argc, char **argv)
     CHECK(r == 200 && got == 4 && !memcmp(answer, "\x7f\0\0\1", 4));
     for (size_t i = 0; i < sizeof answers / sizeof *answers; ++i) {
         mode(answers[i].mode);
-        r = call(NX_LANE_SHORT, NX_CALL_KNOCK, 68);
-        if (r != answers[i].want || got != (r == 200 ? 53u : 0u)) {
+        r = call(NX_LANE_SHORT, NX_CALL_KNOCK, 80);
+        if (r != answers[i].want || got != (r == 200 ? 65u : 0u)) {
             printf("FAIL server mode %d: %d with %u bytes, not %d\n", answers[i].mode, r, (unsigned)got, answers[i].want);
             ++failed;
         }
     }
     mode(SILENT);
-    CHECK(nx_call_start(NX_LANE_WAIT, NX_CALL_WAIT, body, 52) == 1);
+    CHECK(nx_call_start(NX_LANE_WAIT, NX_CALL_WAIT, body, 68) == 1);
     Sleep(300);
     mode(WHOLE);
-    CHECK(call(NX_LANE_SHORT, NX_CALL_KNOCK, 68) == 200 && call(NX_LANE_ACCOUNT, NX_CALL_WHO, 32) == 200);
+    CHECK(call(NX_LANE_SHORT, NX_CALL_KNOCK, 80) == 200 && call(NX_LANE_ACCOUNT, NX_CALL_WHO, 32) == 200);
     CHECK(nx_call_look(NX_LANE_WAIT, answer, &got) == NX_CALL_RUNNING);
     start = GetTickCount();
     nx_call_stop(NX_LANE_WAIT);
     nx_call_stop(NX_LANE_WAIT);
-    CHECK(GetTickCount() - start < 50 && call(NX_LANE_WAIT, NX_CALL_WAIT, 52) == 200 && got == 896);
+    CHECK(GetTickCount() - start < 50 && call(NX_LANE_WAIT, NX_CALL_WAIT, 68) == 200 && got == 1216);
     CHECK(!nx_call_start(NX_LANE_SHORT, NX_CALL_OPEN, body, 99) && !nx_call_start(NX_LANE_SHORT, NX_CALL_NONE, body, 0) &&
           !nx_call_start(NX_LANE_SHORT, NX_CALL_KINDS, body, 0));
     mode(LATE);
     start = GetTickCount();
-    CHECK(nx_call_start(NX_LANE_WAIT, NX_CALL_WAIT, body, 52) == 1 && end(NX_LANE_WAIT, 60000) == 204);
+    CHECK(nx_call_start(NX_LANE_WAIT, NX_CALL_WAIT, body, 68) == 1 && end(NX_LANE_WAIT, 60000) == 204);
     CHECK(GetTickCount() - start >= 50000);
     call_port = 1;
-    CHECK(call(NX_LANE_SHORT, NX_CALL_KNOCK, 68) == NX_CALL_NO_WAY);
+    CHECK(call(NX_LANE_SHORT, NX_CALL_KNOCK, 80) == NX_CALL_NO_WAY);
     printf("the calls of online play: %d failed\n", failed);
     return failed ? 1 : 0;
 }

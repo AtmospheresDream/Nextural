@@ -270,7 +270,7 @@ static void start(int i, uint8_t nonce)
     uint8_t n[16];
     memset(n, nonce, sizeof n);
     nx_way_stop(W.machines[i].way);
-    W.machines[i].way = nx_way_start(W.machines[i].role, &W.secrets, n, stun, 2, W.now);
+    W.machines[i].way = nx_way_start(W.machines[i].role, &W.secrets, n, stun, 2, NX_WAY_LIMIT_MS, W.now);
     W.machines[i].sents = 0;
     CHECK(W.machines[i].way);
 }
@@ -563,6 +563,70 @@ static void party(void)
     printf("a guest who waits for his host goes on asking for his own address\n");
 }
 
+static void hidden_ways(void)
+{
+    enum { GUESTS = 7 };
+    static const uint32_t line = 0xf1234567;
+    nx_place where;
+    unsigned changes;
+    for (int late = 0; late < 2; ++late) {
+        nx_way *host = nx_way_start(NX_ROLE_HOST, &W.secrets, NULL, NULL, 0, NX_WAY_LIMIT_MS, 1000), *guest[GUESTS];
+        nx_way_out out;
+        int open = 0;
+        CHECK(host && nx_way_look(host, &where, &changes) == NX_WAY_READY && !where.ip && !nx_way_next(host, 1000, &out));
+        for (int i = 0; i < GUESTS; ++i) {
+            nx_offer here = {{0}, {{0xf0000001, (uint16_t)(1 + i)}, {0, 0}, {0, 0}}}, there = {{0}, {{line + (uint32_t)i, (uint16_t)(9 + i)}, {0, 0}, {0, 0}}};
+            memset(here.nonce, 100 + i, 16);
+            memset(there.nonce, i + 1, 16);
+            guest[i] = nx_way_start(NX_ROLE_GUEST, &W.secrets, there.nonce, NULL, 0, NX_WAY_STEAM_MS, 1000);
+            CHECK(guest[i] && !nx_way_knows(host, there.nonce) && nx_way_meet(host, &there, 1000) && nx_way_knows(host, there.nonce));
+            CHECK(!nx_way_meet(host, &there, 1000) && nx_way_meet(guest[i], &here, 1000));
+        }
+        for (uint64_t now = 1000; now < 1000 + NX_WAY_STEAM_MS; now += 20) {
+            int through = !late || now >= 11000;
+            while (nx_way_next(host, now, &out)) {
+                CHECK(out.len == NX_OPEN_LEN && nxn_hidden(out.to.ip));
+                if (through)
+                    nx_way_feed(guest[out.to.ip - line], (nx_place){0xf0000001, (uint16_t)(1 + out.to.ip - line)}, out.data, out.len, now);
+            }
+            for (int i = 0; i < GUESTS; ++i)
+                while (nx_way_next(guest[i], now, &out))
+                    if (through || now < 1100)
+                        nx_way_feed(host, (nx_place){line + (uint32_t)i, (uint16_t)(9 + i)}, out.data, out.len, now);
+            if (late && now == 11000)
+                for (int i = 0; i < GUESTS; ++i) {
+                    nxn_hdr h = {.type = NXN_T_OPEN, .len = 17};
+                    uint8_t body[17] = {0}, data[NX_NET_DGRAM_MAX];
+                    memset(body, i + 1, 16);
+                    h.payload = body;
+                    nx_way_feed(host, (nx_place){line + (uint32_t)i, (uint16_t)(9 + i)}, data, nxn_build(W.secrets.key, &h, data), now);
+                }
+        }
+        for (int i = 0; i < GUESTS; ++i) {
+            open += nx_way_look(guest[i], &where, &changes) == NX_WAY_OPEN && where.ip == 0xf0000001 && where.port == 1 + i;
+            nx_way_stop(guest[i]);
+        }
+        CHECK(open == GUESTS);
+        nx_way_stop(host);
+    }
+    printf("seven guests on lines without STUN: open, also when nothing gets through for ten seconds\n");
+}
+
+static void slow_steam(void)
+{
+    nx_offer here = {{9}, {{0xf0000001, 1}, {0, 0}, {0, 0}}};
+    uint8_t nonce[16] = {7};
+    int sent = 0, late = 0;
+    nx_way *guest = nx_way_start(NX_ROLE_GUEST, &W.secrets, nonce, NULL, 0, NX_WAY_STEAM_MS, 1000);
+    CHECK(guest && nx_way_meet(guest, &here, 1000));
+    for (uint64_t now = 1000; now < 1000 + NX_WAY_STEAM_MS; now += 20)
+        for (nx_way_out out; nx_way_next(guest, now, &out); ++sent)
+            late += now > 7100;
+    CHECK(sent == 15 && late == 5);
+    nx_way_stop(guest);
+    printf("Steam may take twelve seconds: the guest sends once a second until then\n");
+}
+
 static void addresses(void)
 {
     static const struct {
@@ -642,6 +706,9 @@ int main(int argc, char **argv)
 {
     uint32_t seeds = argc > 1 ? (uint32_t)strtoul(argv[1], NULL, 10) : 1000;
     addresses();
+    begin(1, 0);
+    hidden_ways();
+    slow_steam();
     fuzz(argc > 2 ? (unsigned)strtoul(argv[2], NULL, 10) : 300000);
     party();
     pairs(seeds);

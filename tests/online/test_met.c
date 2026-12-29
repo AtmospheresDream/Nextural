@@ -142,6 +142,20 @@ int main(void)
     after(3);
     nx_players_met(&n);
     assert(n == NX_MET_MAX && list[0].who.id[0] == 111 && list[n - 2].who.id[0] == 139 && !strcmp(list[n - 1].who.name, "Sis"));
+    leave();
+    for (int i = 0; i < 3; ++i) {
+        visit(2, i < 2 ? "Player" : "Renamed", 0, 0);
+        here[0].person = 76561198000000001u + (uint64_t)(i == 1);
+        assert(!*after(3));
+        here[0].person = 0;
+        leave();
+        met_read = 0;
+        met_count = 0;
+    }
+    list = nx_players_met(&n);
+    assert(!strcmp(list[n - 1].who.name, "Renamed") && !strcmp(list[n - 2].who.name, "Player"));
+    assert(list[n - 1].person + 1 == list[n - 2].person && !list[n - 1].known && !strcmp(list[n - 3].who.name, "Tom"));
+    puts("a Steam player without an account stays one line under a new name");
     puts("whoever has the name of somebody else from the list is told apart");
     return 0;
 }

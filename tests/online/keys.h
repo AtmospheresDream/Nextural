@@ -3,6 +3,9 @@
 #define NX_ONLINE_SECURE 0
 #define NX_ONLINE_STUN "127.0.0.1"
 #define NX_ONLINE_STUN_PORT 1
+#define NX_ONLINE_TURN "127.0.0.1"
+#define NX_ONLINE_TURN_PORT 1
+#define NX_ONLINE_TURN_PORT_2 2
 #define NX_ONLINE_KEY_COUNT 1
 #define NX_ONLINE_KEYS                                                                                              \
     {{0x25, 0x43, 0xb9, 0x2f, 0xf1, 0x09, 0x55, 0x11, 0x47, 0x6a, 0xdc, 0x83, 0x69, 0xdb, 0x6d, 0xdc,               \

@@ -1,0 +1,49 @@
+#!/bin/bash
+set -u
+[ $# -ge 4 ] || { echo "usage: homes OUTPUT_FOLDER PLAYERS SITE_FOLDER COMMAND [ARGUMENTS] (runs COMMAND beside the local site in a closed network where player N has the address 93.184.216.(11 + N), and records what goes in and out of each home. The ports are those of the test key that build/get-test was built with. COMMAND gets HOMES, URL and WAY)" >&2; exit 2; }
+[ -n "${HOMES_CLOSED:-}" ] || exec env HOMES_CLOSED=1 unshare -cn --keep-caps "$0" "$@"
+OUT=$(mkdir -p "$1" && cd "$1" && pwd) COUNT=$2 SITE=$3
+shift 3
+STOP=$(dirname "$0")/../../foehn/tools/stop
+KEY=$(dirname "$0")/../../build/get-test/nx_online_test.h
+key() { sed -n "s/^#define NX_ONLINE_$1 //p" "$KEY"; }
+[ -s "$KEY" ] || { echo "no test build with a key in build/get-test" >&2; exit 2; }
+PORT=$(key PORT) STUN=$(key STUN_PORT) TURN=$(key TURN_PORT)
+[ "$TURN" = $((STUN + 80)) ] || { echo "the test key must name a TURN port 80 above the STUN port, as npm start --stun $STUN --turn $((STUN + 80)) writes it" >&2; exit 2; }
+mkdir -p "$SITE/.local" && exec 8> "$SITE/.local/homes.lock" && flock -n 8 || { echo "another session runs the site in $SITE, take a second copy of it" >&2; exit 1; }
+STARTED=() HOMES=
+stop_all() { local one; for one in "${STARTED[@]}"; do "$STOP" "${one#* }" "${one%% *}"; done; }
+trap stop_all EXIT
+trap 'exit 1' INT TERM HUP
+unset "${!Steam@}" "${!STEAM@}"
+ip link set lo up
+sysctl -qw net.ipv4.ip_forward=1
+for ((i = 0; i < COUNT; i++)); do
+	unshare -n sleep 100000 &
+	home=$! ip=93.184.216.$((11 + i))
+	STARTED+=("$home sleep")
+	until [ "$(readlink /proc/$home/ns/net)" != "$(readlink /proc/self/ns/net)" ]; do sleep 0.1; done
+	ip link add home$i type veth peer name out netns $home
+	ip addr add 10.77.0.1/32 dev home$i
+	ip link set home$i up
+	ip route add $ip dev home$i
+	sysctl -qw net.ipv4.conf.home$i.route_localnet=1
+	nsenter --net=/proc/$home/ns/net bash -c "ip link set lo up && ip addr add $ip/32 dev out && ip link set out up && sysctl -qw net.ipv4.conf.out.route_localnet=1 &&
+		ip route add 10.77.0.1 dev out src $ip && ip route add default via 10.77.0.1 src $ip && ip route del table local 127.0.0.0/8 dev lo && ip route del table local 127.0.0.1 dev lo && ip route add 127.0.0.0/8 via 10.77.0.1 src $ip" || exit 1
+	tcpdump -i home$i -U -w "$OUT/home$i.pcap" -Z "$(id -un)" > "$OUT/tcpdump$i.log" 2>&1 &
+	HOMES+="$home "
+done
+for ((again = 0; again < 3; again++)); do
+	(cd "$SITE" && PORT=$PORT exec setsid setpriv --ambient-caps=-all --inh-caps=-all tools/dev --stun $STUN --turn $TURN) > "$OUT/site.log" 2>&1 &
+	site=$! up=0
+	STARTED+=("$site wrangler")
+	for ((i = 0; i < 1200 && !up; i++)); do
+		curl -fs -o /dev/null http://127.0.0.1:$PORT/play && up=1 || sleep 0.2
+		kill -0 $site 2> /dev/null && ! grep -q 'Address already in use' "$OUT/site.log" || break
+	done
+	[ $up = 0 ] || break
+	"$STOP" wrangler $site
+	sleep 3
+done
+[ $up = 1 ] || { tail -5 "$OUT/site.log"; exit 1; }
+HOMES=${HOMES% } URL=http://127.0.0.1:$PORT WAY=$STUN "$@"

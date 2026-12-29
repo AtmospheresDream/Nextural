@@ -16,10 +16,10 @@ static struct {
     nx_call_kind kind;
     uint8_t body[NX_CALL_BODY_MAX];
     size_t len;
-    int status, tool, calls;
+    int status, starts, calls;
     uint8_t answer[42];
     size_t answer_len;
-} net = {.tool = 1};
+} net = {.starts = 1};
 
 #define CHECK(x) (void)((x) || (printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #x), ++failed))
 
@@ -48,8 +48,8 @@ int nx_link_save(const uint8_t *file)
 int nx_call_start(nx_call_lane lane, nx_call_kind kind, const void *body, size_t len)
 {
     CHECK(lane == NX_LANE_ACCOUNT && !net.kind && len <= sizeof net.body);
-    if (!net.tool)
-        return 0;
+    if (net.starts <= 0)
+        return net.starts;
     net.kind = kind;
     net.len = len;
     net.status = 0;
@@ -373,11 +373,12 @@ static void endings(void)
     CHECK(!nx_link_records() && !says("until you quit"));
     nx_link_end();
     CHECK(answered(NX_CALL_END, 204, 0));
-    net.tool = 0;
+    net.starts = NX_CALL_NO_FIT;
     CHECK(nx_link_begin("00000000"));
     nx_link_poll();
-    CHECK(says("curl") && !nx_link_linked());
-    net.tool = 1;
+    CHECK(says("Nextural and Foehn do not fit together") && !nx_link_linked());
+    net.starts = 1;
+    CHECK(nx_link_begin("00000000") && answered(NX_CALL_LINK, NX_CALL_NO_TOOL, 0) && says("curl") && !nx_link_linked());
     CHECK(nx_link_begin("00000000") && answered(NX_CALL_LINK, NX_CALL_TOO_OLD, 0) && says("This Windows is too old") && !nx_link_linked());
 }
 
@@ -458,7 +459,7 @@ int main(void)
     linking();
     records();
     endings();
-    net.tool = 1;
+    net.starts = 1;
     signing_in();
     sign_in_with_removal_pending();
     printf("%s\n", failed ? "FAILED" : "statements, linking and records are right");

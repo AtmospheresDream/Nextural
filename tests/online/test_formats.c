@@ -63,6 +63,53 @@ static void offers(const nx_secrets *s)
     failed += !nx_offer_open(s, NX_ROLE_GUEST, V_GUEST_OFFER, &back) || nx_offer_open(s, NX_ROLE_HOST, V_GUEST_OFFER, &back);
 }
 
+static int opens(const nx_secrets *s, int role, const nx_ways *w)
+{
+    uint8_t out[NX_WAYS_LEN];
+    nx_ways back;
+    nx_ways_seal(s, role, w, out);
+    return nx_ways_open(s, role, out, &back) && back.ways == w->ways && back.steam == w->steam && !memcmp(back.nonce, w->nonce, 16) &&
+           !memcmp(&back.relay, &w->relay, sizeof back.relay) && !memcmp(&back.open, &w->open, sizeof back.open) && !memcmp(&back.home, &w->home, sizeof back.home);
+}
+
+static void ways(const nx_secrets *s)
+{
+    static const nx_place relay = {0x68100102, 50123}, open = {0x5db8d822, 40123}, home = {0xc0a80114, 27961}, none = {0, 0};
+    const uint64_t kim = 76561198000000001u;
+    nx_ways host = {.ways = 7, .steam = kim, .relay = relay, .open = open, .home = home}, guest = {.ways = NX_WAYS_STEAM, .steam = kim + 1}, back, w;
+    uint8_t out[NX_WAYS_LEN];
+    int ok = 1;
+    memcpy(host.nonce, V_NONCE, 16);
+    memcpy(guest.nonce, V_NONCE, 16);
+    nx_ways_seal(s, NX_ROLE_HOST, &host, out);
+    same("ways of the host", out, V_HOST_WAYS, sizeof out);
+    nx_ways_seal(s, NX_ROLE_GUEST, &guest, out);
+    same("way of a guest with Steam", out, V_GUEST_WAYS, sizeof out);
+    ok &= opens(s, NX_ROLE_HOST, &host) && opens(s, NX_ROLE_GUEST, &guest) && !nx_ways_open(s, NX_ROLE_HOST, V_GUEST_WAYS, &back);
+    guest = (nx_ways){.ways = NX_WAYS_RELAY, .relay = {0x68100103, 50124}};
+    memcpy(guest.nonce, V_NONCE, 16);
+    nx_ways_seal(s, NX_ROLE_GUEST, &guest, out);
+    same("way of a guest over the relay", out, V_GUEST_RELAY, sizeof out);
+    for (int i = 0; i < NX_WAYS_LEN * 8; ++i) {
+        memcpy(out, V_HOST_WAYS, sizeof out);
+        out[i / 8] ^= (uint8_t)(1 << i % 8);
+        ok &= !nx_ways_open(s, NX_ROLE_HOST, out, &back);
+    }
+    for (unsigned bits = 0; bits < 256; ++bits) {
+        int host_may = bits < 16 && (bits & 10) != 10, guest_may = bits == 1 || bits == 2 || bits == 4;
+        w = (nx_ways){.ways = (uint8_t)bits, .steam = bits & 1 ? kim : 0, .relay = bits & 2 ? relay : none, .open = bits & 4 ? open : none, .home = bits & 4 ? home : none};
+        ok &= opens(s, NX_ROLE_HOST, &w) == host_may && opens(s, NX_ROLE_GUEST, &w) == guest_may;
+    }
+    static const nx_ways bent[] = {{.ways = 1}, {.ways = 2}, {.ways = 4}, {.ways = 1, .steam = 1}, {.ways = 1, .steam = 0x0170000100000001u},
+                                   {.ways = 2, .relay = {0xf0000001, 5000}}, {.ways = 2, .relay = {0x0a000001, 5000}}, {.ways = 2, .relay = {0x68100102, 53}},
+                                   {.ways = 4, .open = {0xc0a80114, 27960}}, {.ways = 4, .home = {0xc0a80114, 27960}},
+                                   {.ways = 4, .open = {0x5db8d822, 40123}, .home = {0x5db8d822, 27960}}};
+    for (size_t i = 0; i < sizeof bent / sizeof *bent; ++i)
+        ok &= !opens(s, NX_ROLE_HOST, &bent[i]) && !opens(s, NX_ROLE_GUEST, &bent[i]);
+    printf("%s ways that are bent are refused\n", ok ? "ok  " : "FAIL");
+    failed += !ok;
+}
+
 static void open_packet(uint8_t heard, const uint8_t *want)
 {
     uint8_t body[17], out[NX_NET_DGRAM_MAX];
@@ -121,6 +168,7 @@ int main(void)
     same("session key", secrets.key, V_KEY, 16);
     same("seal key", secrets.seal, V_SEAL, 32);
     offers(&secrets);
+    ways(&secrets);
     open_packet(0, V_OPEN);
     open_packet(1, V_OPEN_HEARD);
     open_packet(2, V_OPEN_FULL);

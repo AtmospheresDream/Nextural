@@ -19,6 +19,7 @@ static const struct {
     NX_CALLS(ROW)
 #undef ROW
     {NULL, 0, 4 * NX_CALL_NAMES, 10},
+    {NULL, 0, 4 * NX_CALL_NAMES, 10},
 };
 
 static struct {
@@ -38,6 +39,7 @@ typedef struct call {
 } call;
 
 typedef struct names {
+    const char *name;
     LONG left, done;
     uint32_t len;
     uint8_t ip[4 * NX_CALL_NAMES];
@@ -80,7 +82,7 @@ static __attribute__((force_align_arg_pointer)) DWORD WINAPI find_names(LPVOID a
     __typeof__(&freeaddrinfo) give = (__typeof__(&freeaddrinfo))(void (*)(void))GetProcAddress(m, "freeaddrinfo");
     struct addrinfo want = {.ai_family = AF_INET, .ai_socktype = SOCK_DGRAM}, *all = NULL, *a;
     if (get && give && !WSAStartup(MAKEWORD(2, 2), &w)) {
-        if (!get(NX_ONLINE_STUN, NULL, &want, &all))
+        if (!get(n->name, NULL, &want, &all))
             for (a = all; a && n->len < sizeof n->ip; a = a->ai_next, n->len += 4)
                 memcpy(n->ip + n->len, &((struct sockaddr_in *)(void *)a->ai_addr)->sin_addr, 4);
         if (all)
@@ -92,10 +94,14 @@ static __attribute__((force_align_arg_pointer)) DWORD WINAPI find_names(LPVOID a
     return 0;
 }
 
-static int start_names(nx_call_lane lane)
+static int start_names(nx_call_lane lane, const char *name)
 {
     names *n = calloc(1, sizeof *n);
-    HANDLE thread = n ? CreateThread(NULL, 0, find_names, n, 0, NULL) : NULL;
+    HANDLE thread = NULL;
+    if (n) {
+        n->name = name;
+        thread = CreateThread(NULL, 0, find_names, n, 0, NULL);
+    }
     if (!thread) {
         free(n);
         return 0;
@@ -111,12 +117,12 @@ int nx_call_start(nx_call_lane lane, nx_call_kind kind, const void *body, size_t
     if (kind <= NX_CALL_NONE || kind >= NX_CALL_KINDS || len != table[kind].body || !load())
         return 0;
     if (foehn.start)
-        return foehn.start(lane, kind, body, (uint32_t)len);
+        return foehn.start(lane, kind, body, (uint32_t)len) ? 1 : NX_CALL_NO_FIT;
     if (lanes[lane].call || lanes[lane].names)
         return 0;
     lanes[lane].end = GetTickCount64() + table[kind].seconds * 1000 + SPARE_MS;
-    if (kind == NX_CALL_STUN_NAME)
-        return start_names(lane);
+    if (kind == NX_CALL_STUN_NAME || kind == NX_CALL_TURN_NAME)
+        return start_names(lane, kind == NX_CALL_TURN_NAME ? NX_ONLINE_TURN : NX_ONLINE_STUN);
     c = calloc(1, sizeof *c);
     if (!c)
         return 0;

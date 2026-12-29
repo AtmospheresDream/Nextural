@@ -7,7 +7,7 @@ static struct {
 
 static struct {
     nx_online_view view;
-    int hosted, left, alone, ended, keeps;
+    int hosted, direct, left, alone, ended, keeps, warm;
     char joined[65];
 } online;
 
@@ -18,19 +18,24 @@ void nx_online_alone(void) { ++online.alone; }
 void nx_online_look(nx_online_view *out) { *out = online.view; }
 static int update_there;
 const char *nx_online_line(void) { return update_there ? "" : "The state of online play."; }
-const char *nx_online_way_out(void) { return online.view.why ? "The old way\nstill works." : ""; }
+static const char *pretended_out = "The old way\nstill works.";
+const char *nx_online_way_out(void) { return online.view.why ? pretended_out : ""; }
 
-int nx_online_host(int signed_only)
+void nx_online_warm(void) { ++online.warm; }
+
+int nx_online_host(int signed_only, int direct)
 {
     online.hosted = 1 + signed_only;
-    online.view = (nx_online_view){.step = NX_ONLINE_ADDRESS, .host = 1};
+    online.direct = direct;
+    online.view = (nx_online_view){.step = NX_ONLINE_STARTING, .host = 1, .direct = direct};
     return 1;
 }
 
-int nx_online_join(const char *text)
+int nx_online_join(const char *text, int direct)
 {
     if (strlen(text) != 14)
         return 0;
+    online.direct = direct;
     snprintf(online.joined, sizeof online.joined, "%s", text);
     online.view = (nx_online_view){.step = NX_ONLINE_KNOCKING, .code = "K7QM-2XRA-7ZN4"};
     return 1;
@@ -360,7 +365,7 @@ static void play_test(nx_ctx *ctx)
     assert(!online.hosted);
     nx.notice[0] = 0;
     press(ONLINE_NOW);
-    assert(online.hosted == 2);
+    assert(online.hosted == 2 && !online.direct && online.warm);
     shows("The state of online play.");
     shows("Cancel");
     assert(!drew("Your game tries again by itself."));
@@ -379,7 +384,7 @@ static void play_test(nx_ctx *ctx)
     guests = 0;
     shows("WWWW-WWWW-WWWW");
     shows("The state of online play.");
-    shows("They choose Join and type the code.");
+    shows("They choose Join and type the code. No player sees your IP address.");
     press(COPY_CODE);
     shows("Could not copy the code.");
     press(COPY_LINK);
@@ -389,19 +394,24 @@ static void play_test(nx_ctx *ctx)
     assert(!drew("Could not copy the link."));
     online.view.missed = 1;
     shows("A player could not reach you.");
+    shows("both of you can allow direct connections.");
+    online.view.direct = 1;
     shows("Perhaps your routers do not let the games meet.");
     online.view.missed = 0;
+    shows("Players who connect directly see your IP address.");
     press(OLD_CODE);
     shows("ZT-255.255.255.255:");
     online.view.coming = 1;
     shows("One player is coming.");
     online.view.coming = 7;
+    pretended_way = NX_NET_DIRECT;
     for (guests = 0; guests < NX_NET_PEERS_MAX; ++guests)
         for (ctx->in_level = 0; ctx->in_level < 2; ++ctx->in_level) {
             shows(guests < NX_NET_PEERS_MAX - 1 ? "7 players are coming." : "Your game is full.");
             assert(drew("not signed in") == (guests > 0));
         }
     ctx->in_level = 0;
+    pretended_way = -1;
     --guests;
     online.view.coming = 0;
     shows("Your game is full.");
@@ -416,7 +426,19 @@ static void play_test(nx_ctx *ctx)
     shows("The state of online play.");
     shows("The old way still works.");
     shows("Your game tries again by itself.");
+    pretended_out = "Your game keeps trying the relay. Or start\nSteam.";
+    shows("Your game keeps trying the relay. Or start Steam.");
+    assert(!drew("Your game tries again by itself."));
+    pretended_out = "The old way\nstill works.";
     ctx->in_level = 0;
+    online.view.why = NX_WHY_NONE;
+    pretended_way = NX_NET_STEAM;
+    shows("Your game is full.");
+    shows("Steam does not run any more. Players who came through Steam come back through the relay.");
+    online.view.steam = 2;
+    shows("Start a map. The others come along.");
+    online.view.steam = 0;
+    pretended_way = -1;
     left = online.left;
     press(LEAVE_IT);
     pretended = 0;
@@ -425,17 +447,32 @@ static void play_test(nx_ctx *ctx)
 
     press(HOST);
     press(SIGNED);
+    press(DIRECT);
+    shows("Everybody who has the code can then see your IP address, and you see the address of each player who joins directly. Allow it?");
+    press(SAY_NO);
+    shows("Direct connections: off");
+    press(DIRECT);
+    press(BACK);
+    shows("Direct connections: off");
+    press(DIRECT);
+    press(SAY_YES);
+    shows("Direct connections: on");
+    shows("Players may connect directly. Then you see each other's IP address.");
     press(ONLINE_NOW);
-    assert(online.hosted == 1);
+    assert(online.hosted == 1 && online.direct);
     online.view = (nx_online_view){.step = NX_ONLINE_FAILED, .why = NX_WHY_NO_ADDRESS, .host = 1};
     shows("The old way still works.");
     press(AGAIN);
     shows("Cancel");
     online.view = (nx_online_view){.step = NX_ONLINE_FAILED, .why = NX_WHY_NO_ADDRESS, .host = 1};
     press(FORWARDED);
-    shows("Start hosting");
+    shows("The join code contains your IP address");
     assert(!online.view.step);
+    press(SAY_YES);
+    shows("Start hosting");
     press(BACK);
+    press(DIRECT);
+    shows("Direct connections: off");
     press(BACK);
 
     press(JOIN);
@@ -462,6 +499,34 @@ static void play_test(nx_ctx *ctx)
     press(LEAVE_IT);
     shows("Join the last session again");
     press(39);
+    assert(!online.direct);
+    online.view = (nx_online_view){.step = NX_ONLINE_FAILED, .why = NX_WHY_ASK_DIRECT, .code = "K7QM-2XRA-7ZN4"};
+    shows("Neither Steam nor the relay led to the host.");
+    shows("then sees your IP address, and you see the address of the host. Connect directly?");
+    press(SAY_NO);
+    assert(!online.view.step && !online.direct);
+    shows("Direct connections: off");
+    press(36);
+    online.view = (nx_online_view){.step = NX_ONLINE_FAILED, .why = NX_WHY_ASK_DIRECT, .code = "K7QM-2XRA-7ZN4"};
+    press(SAY_YES);
+    assert(online.view.step == NX_ONLINE_KNOCKING && online.direct);
+    press(LEAVE_IT);
+    press(39);
+    assert(!online.direct);
+    press(LEAVE_IT);
+    press(JOIN);
+    press(DIRECT);
+    shows("The host then sees your IP address, and you see the address of the host. Connect directly if the host allows it too?");
+    press(SAY_YES);
+    shows("Direct connections: on");
+    press(36);
+    assert(online.direct);
+    press(LEAVE_IT);
+    press(JOIN);
+    press(DIRECT);
+    press(BACK);
+    press(39);
+    assert(!online.direct);
     online.view = (nx_online_view){.step = NX_ONLINE_FAILED, .why = NX_WHY_ROUTERS, .code = "K7QM-2XRA-7ZN4"};
     shows("The state of online play.");
     press(BACK);
@@ -475,6 +540,13 @@ static void play_test(nx_ctx *ctx)
     online.view = (nx_online_view){.step = NX_ONLINE_JOINED, .code = "K7QM-2XRA-7ZN4"};
     pretended = 3;
     shows("Your game starts together with the host's next map.");
+    for (pretended_way = NX_NET_DIRECT; pretended_way <= NX_NET_RELAY; ++pretended_way)
+        shows(pretended_way == NX_NET_STEAM   ? "Through Steam. No player sees your IP address."
+              : pretended_way == NX_NET_RELAY ? "Through the relay. No player sees your IP address."
+                                              : "Direct. The host sees your IP address.");
+    pretended_way = -1;
+    online.view.hidden_only = 1;
+    shows("The host allows no direct connection. Your game goes through Steam or the relay.");
     pretended = 0;
     memset(&online.view, 0, sizeof online.view);
     pretended_note = NULL;

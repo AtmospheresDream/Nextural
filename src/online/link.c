@@ -103,6 +103,7 @@ static const char *trouble(int status)
     return status == 429               ? "Too many tries. Wait a minute."
            : status == NX_CALL_NO_TOOL ? "Online play needs the program curl."
            : status == NX_CALL_TOO_OLD ? too_old
+           : status == NX_CALL_NO_FIT  ? "Nextural and Foehn do not fit together.\nStart the game with tools/play."
                                        : silent;
 }
 
@@ -167,9 +168,10 @@ static void sign_in_answer(void)
 
 static void start(nx_call_kind kind, const void *body, size_t len)
 {
+    int status = nx_call_start(NX_LANE_ACCOUNT, kind, body, len);
     running = kind;
-    if (!nx_call_start(NX_LANE_ACCOUNT, kind, body, len))
-        finish(NX_CALL_NO_TOOL, NULL, 0);
+    if (status <= 0)
+        finish(status ? status : NX_CALL_NO_WAY, NULL, 0);
 }
 
 static void put_value(uint8_t *r, uint32_t value)

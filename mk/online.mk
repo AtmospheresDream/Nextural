@@ -1,5 +1,5 @@
 ONLINE_HDR := $(wildcard src/online/*.h)
-ONLINE_WAY := src/online/code.c src/online/offer.c src/online/way.c
+ONLINE_WAY := src/online/code.c src/online/offer.c src/online/way.c src/online/turn.c
 ONLINE_NATIVE := $(ONLINE_WAY) $(NET_SRC) src/net/sock_posix.c $(COMMON_SRC)
 ONLINE_SEEDS ?= 1000
 ONLINE_LIVE := src/online/call.c src/online/online.c src/online/signin.c
@@ -55,11 +55,11 @@ $(BUILD)/online/test_met: tests/online/test_met.c src/loader/mod_online.c $(LOAD
 $(BUILD)/online/test_online: tests/online/test_online.c tests/online/play_keys.h src/online/online.c src/online/proof.c $(ONLINE_HDR) $(ONLINE_NATIVE) $(NET_HDR) mk/online.mk $$(RUST_NATIVE_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(filter-out -fsanitize=%,$(CFLAGS_NATIVE)) -D_GNU_SOURCE -O2 -fsanitize=thread,undefined -DNX_ONLINE_TEST='"$(CURDIR)/tests/online/play_keys.h"' \
-		-Isrc/online -Isrc/net -Isrc/common -Itests/online -Wl,--wrap=nxn_sock_send,--wrap=time,--wrap=nx_net_now_ms,--wrap=nxo_signed -o $@ $< src/online/online.c src/online/proof.c $(ONLINE_NATIVE) $(RUST_NATIVE_LDLIBS) -lpthread
+		-Isrc/online -Isrc/net -Isrc/common -Itests/online -Wl,--wrap=nxn_sock_send,--wrap=time,--wrap=nx_net_now_ms,--wrap=nxo_signed,--wrap=nx_steam_get,--wrap=nx_steam_why -o $@ $< src/online/online.c src/online/proof.c $(ONLINE_NATIVE) $(RUST_NATIVE_LDLIBS) -lpthread
 
 .PHONY: test-online
-test-online: $(BUILD)/online/test_formats $(BUILD)/online/test_way $(BUILD)/online/test_link $(BUILD)/online/test_callback $(BUILD)/online/test_met $(BUILD)/online/test_online
-	for part in sessions troubles codes cancels twins days; do nice -n 10 setarch -R $(BUILD)/online/test_online $$part & all="$$all $$!"; done; \
+test-online: $(BUILD)/online/test_formats $(BUILD)/online/test_way $(BUILD)/online/test_link $(BUILD)/online/test_callback $(BUILD)/online/test_met $(BUILD)/online/test_online $(BUILD)/online/turnd
+	for part in sessions troubles codes cancels twins days mixed moves floods hidden falls steam kicked two seven; do nice -n 10 setarch -R $(BUILD)/online/test_online $$part & all="$$all $$!"; done; \
 	for one in $$all; do wait $$one || exit 1; done
 	nice -n 10 $(BUILD)/online/test_link
 	nice -n 10 $(BUILD)/online/test_callback
