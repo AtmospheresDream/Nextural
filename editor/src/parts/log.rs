@@ -139,7 +139,8 @@ impl Part for Log {
             ui.reveal("log", (count as f32 - 1.0) * HIGH, HIGH, area_.h);
         }
         if count == 0 {
-            let at = [area_.x + 10.0, area_.y + 5.0];
+            let edge = if look.is_classic() { 10.0 } else { 16.0 };
+            let at = [area_.x + edge, area_.y + 5.0];
             let words = if desk.log.lines.is_empty() {
                 "There was no run yet. What the scripts say stands here."
             } else {
@@ -168,7 +169,7 @@ impl Part for Log {
         let pick = ui.list("log", area_, &list, |ui, i, row, _| {
             let i = self.rows[i];
             let line = &desk.log.lines[i];
-            let at = [row.x + 8.0, row.y];
+            let at = [row.x + if look.is_classic() { 8.0 } else { 16.0 }, row.y];
             let ink = tint(line, &look).unwrap_or(look.dim);
             ui.code(at, line, ink);
             let spot = |range: &Range<usize>| {

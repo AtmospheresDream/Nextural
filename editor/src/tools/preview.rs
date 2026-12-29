@@ -94,12 +94,12 @@ impl Repeat {
     pub fn problem(&self) -> Option<&'static str> {
         let last = self.last();
         if last == [0.0; 3] {
-            return Some("Give a distance");
+            return Some("How far apart? Type a distance");
         }
         if (0..3)
             .any(|i| self.bounds.0[i] + last[i] < -32000.0 || self.bounds.1[i] + last[i] > 32000.0)
         {
-            return Some("Outside map limits");
+            return Some("That lies outside the map");
         }
         None
     }
@@ -203,8 +203,8 @@ pub fn apply(desk: &mut Desk) {
     match preview.action {
         Action::Drop(all) => {
             desk.doc
-                .change("Drop things", |plan| stands::drop_all(plan, &all));
-            desk.say(&format!("Moved {} onto their supports.", all.len()));
+                .change("Put on the floor", |plan| stands::drop_all(plan, &all));
+            desk.say(&format!("{} stand on the floor now.", all.len()));
         }
         Action::Repeat(r) => {
             let all = desk.doc.chosen().to_vec();
@@ -212,15 +212,15 @@ pub fn apply(desk: &mut Desk) {
             let told = connect::told(desk);
             let added = desk
                 .doc
-                .change("Repeat selection", |plan| r.put(plan, &all, lock, &told));
+                .change("Repeat", |plan| r.put(plan, &all, lock, &told));
             desk.doc.choose(&added);
-            desk.say(&format!("Added {} pieces.", added.len()));
+            desk.say(&format!("{} pieces added.", added.len()));
         }
         Action::Paint(f) => {
             let texture = &desk.column.texture;
             desk.doc
-                .change("Paint matching faces", |plan| f.put(plan, texture));
-            desk.say(&format!("Put {texture} on {} faces.", f.count()));
+                .change("Paint walls that match", |plan| f.put(plan, texture));
+            desk.say(&format!("{texture} is on {} sides now.", f.count()));
         }
     }
 }
@@ -239,13 +239,13 @@ pub fn order(id: Do, desk: &mut Desk) -> bool {
         return false;
     }
     if desk.doc.is_sketch() || !desk.live.is_fresh(&desk.doc) {
-        desk.say("Finish the current edit and wait for the views to catch up.");
+        desk.say("Finish what you are doing first.");
         return true;
     }
     let action = match id {
         Do::Repeat => {
             let Some(r) = Repeat::new(desk) else {
-                desk.say("Choose static pieces, waiting enemies or jump nodes. Leave rooms out.");
+                desk.say("This works for blocks, scenery, jump nodes and enemies that wait. Rooms cannot be repeated.");
                 return true;
             };
             Action::Repeat(r)
@@ -253,14 +253,14 @@ pub fn order(id: Do, desk: &mut Desk) -> bool {
         Do::DropThings => {
             let all = stands::landings(desk);
             if all.is_empty() {
-                desk.say("Nothing here needs a drop or has a wall behind it.");
+                desk.say("Everything you chose stands or hangs in its place already.");
                 return true;
             }
             Action::Drop(all)
         }
         _ => {
             let Some(f) = texture::Facing::new(desk) else {
-                desk.say("Choose rooms, solid pieces or individual sides to paint.");
+                desk.say("Choose a room, a block or one side of it first.");
                 return true;
             };
             desk.tool = Tool::Texture;
@@ -272,7 +272,7 @@ pub fn order(id: Do, desk: &mut Desk) -> bool {
         version: desk.doc.version(),
         picks: desk.doc.picks(),
     });
-    desk.say("Enter applies the preview. Esc cancels.");
+    desk.say("Green shows what you get. Enter does it, Esc drops it.");
     true
 }
 

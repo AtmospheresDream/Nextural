@@ -3,7 +3,7 @@ use crate::live::Shape;
 use crate::look::Tint;
 use crate::make::{self, Shelf};
 use crate::paint::Image;
-use crate::plan::{Place, rows};
+use crate::plan::{Place, rows, size};
 use crate::window::Waker;
 use nxmap::{Geometry, Lit, Mesh, OWN_LIGHT};
 use serde_json::Value;
@@ -229,7 +229,7 @@ fn quick(plan: &Value, stop: &AtomicBool) -> Option<Baked> {
     let work = || {
         let lit = nxmap::lit(plan, true, &go_on).ok()?;
         let geometry = go_on(0.0).then(|| nxmap::geometry(plan))?;
-        if plan["lighting"] == "game" {
+        if size::fades_evenly(plan) {
             return Some(baked(plan, lit, &geometry));
         }
         let dark = dark_rooms(plan, &lit, &geometry);
@@ -260,7 +260,9 @@ fn whole(plan: &Value, part: &AtomicU32, stop: &AtomicBool) -> Result<Baked, Str
         let mesh = map.mesh;
         Ok(baked(plan, Lit { image, mesh }, &nxmap::geometry(plan)))
     };
-    let failed = |_| Err("The light cannot be worked out. See the last change.".to_owned());
+    let failed = |_| {
+        Err("The light cannot be worked out since the last change. Undo takes it back.".to_owned())
+    };
     catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(failed)
 }
 
@@ -513,17 +515,19 @@ mod tests {
 
     #[test]
     fn the_game_preview_keeps_unlit_rooms_dark() {
-        let plan = json!({
-            "lighting": "game",
-            "rooms": [{"name":"a","min":[-256,0,-256],"max":[256,384,256]}],
-        });
-        let made = quick(&plan, &AtomicBool::new(false)).unwrap();
-        assert!(made.dark.is_empty());
-        assert!(fitted(&made, &shape(&plan)).iter().all(|uv| uv[2] < 0.0));
-        assert_eq!(
-            made.image,
-            nxmap::lit(&plan, false, &|_| true).unwrap().image
-        );
+        for lighting in ["game", "zlightmap"] {
+            let plan = json!({
+                "lighting": lighting,
+                "rooms": [{"name":"a","min":[-256,0,-256],"max":[256,384,256]}],
+            });
+            let made = quick(&plan, &AtomicBool::new(false)).unwrap();
+            assert!(made.dark.is_empty());
+            assert!(fitted(&made, &shape(&plan)).iter().all(|uv| uv[2] < 0.0));
+            assert_eq!(
+                made.image,
+                nxmap::lit(&plan, false, &|_| true).unwrap().image
+            );
+        }
     }
 
     #[test]
@@ -536,7 +540,7 @@ mod tests {
             .collect();
         let mut plan = json!({"lighting":"game", "rooms":rooms, "ambient":[0.26,0.26,0.26]});
         let hint = |plan: &Value| quick(plan, &AtomicBool::new(false)).unwrap().bright_floor;
-        for mode in ["quarry", "game"] {
+        for mode in ["quarry", "game", "zlightmap"] {
             plan["lighting"] = json!(mode);
             assert!(hint(&plan), "{mode}");
             rows::set_note(&mut plan, "hide_bright_floor", Some(true.into()));
@@ -551,7 +555,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_room_is_as_bright_as_the_levels_of_the_game() {
+    fn a_new_room_is_lit_into_its_corners() {
         for (wide, high, deep) in [
             (512, 384, 512),
             (1024, 384, 1024),
@@ -562,21 +566,23 @@ mod tests {
             let room = json!({"name":"a", "min":[-x,0,-z],"max":[x,high,z]});
             let bounds = crate::plan::size::limits("rooms", &room).unwrap();
             let (at, radius) = crate::plan::size::room_light(bounds);
-            let power = crate::plan::size::ROOM_POWER;
+            let power = size::ROOM_POWER;
             let lamp =
                 json!({"at":[0,at,0], "color":[1,0.94,0.82], "radius":radius, "power":power});
-            let plan = json!({"lighting":"game","rooms":[room],"lights":[lamp]});
-            let lit = nxmap::lit(&plan, true, &|_| true).unwrap();
-            let part = |n: i32, of: i32| (f64::from(2 * n + 1) / 20.0 - 1.0) as f32 * of as f32;
-            let mut floor: Vec<f32> = (0..400)
-                .map(|n| [part(n % 20, x), 0.0, part(n / 20, z)])
-                .map(|at| below(&lit.mesh, &lit.image, at).unwrap()[1])
-                .collect();
-            floor.sort_by(f32::total_cmp);
-            let told = [floor[40], floor[200], floor[360]];
-            assert!((0.1..0.35).contains(&told[0]), "{wide} {deep}: {told:?}");
-            assert!((0.5..0.75).contains(&told[1]), "{wide} {deep}: {told:?}");
-            assert!((0.8..=1.0).contains(&told[2]), "{wide} {deep}: {told:?}");
+            for lighting in ["game", "zlightmap"] {
+                let plan = json!({"lighting":lighting,"rooms":[room],"lights":[lamp]});
+                let lit = nxmap::lit(&plan, true, &|_| true).unwrap();
+                let part = |n: i32, of: i32| (f64::from(2 * n + 1) / 20.0 - 1.0) as f32 * of as f32;
+                let mut floor: Vec<f32> = (0..400)
+                    .map(|n| [part(n % 20, x), 0.0, part(n / 20, z)])
+                    .map(|at| below(&lit.mesh, &lit.image, at).unwrap()[1])
+                    .collect();
+                floor.sort_by(f32::total_cmp);
+                let told = [floor[40], floor[200], floor[360]];
+                assert!((0.4..0.6).contains(&told[0]), "{wide} {deep}: {told:?}");
+                assert!((0.7..0.85).contains(&told[1]), "{wide} {deep}: {told:?}");
+                assert!((0.95..=1.0).contains(&told[2]), "{wide} {deep}: {told:?}");
+            }
         }
     }
 

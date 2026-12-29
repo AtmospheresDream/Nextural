@@ -129,7 +129,7 @@ fn write_zip(folder: &Path, game: &Path, to: &Path) -> Result<(PathBuf, usize), 
     let checker = checker.ok_or_else(|| {
         one(
             "mod",
-            "nextural-check is not here, so the mod cannot be checked. Run the installer of Nextural again.",
+            "The program nextural-check is missing beside Quarry, so the mod cannot be checked. Unpack the whole download again.",
         )
     })?;
     let (good, lines) = nxrun::check::look(&checker, folder).map_err(|why| one("mod", why))?;
@@ -219,6 +219,12 @@ pub fn next_version(old: &str) -> String {
     }
 }
 
+fn beside(zip: PathBuf, folder: Option<&Path>) -> PathBuf {
+    let inside = folder.filter(|f| zip.starts_with(f));
+    let out = inside.and_then(|f| Some(f.parent()?.join(zip.file_name()?)));
+    out.unwrap_or(zip)
+}
+
 impl Share {
     fn is_busy(&self) -> bool {
         !matches!(self.step, Step::Rest)
@@ -293,7 +299,7 @@ impl Share {
         let Some(game) = desk.game.clone() else {
             self.faults = one(
                 "game",
-                "Zortch was not found, and the check needs its files. Tools, Folder of Zortch says where it is.",
+                "The check needs Zortch. Choose it with Tools, Folder of Zortch.",
             );
             return;
         };
@@ -440,6 +446,7 @@ impl Share {
             }
         }
         if let Some(Some(path)) = files.take("zip") {
+            let path = beside(path, desk.doc.folder());
             self.zip = Some(path);
             self.aim = Aim::Zip;
             self.comes(desk);
@@ -704,7 +711,9 @@ impl Share {
                 None => String::new(),
             };
             ui.say_in(area(line.x + 30.0, y, 150.0, 16.0), &place, look.ink);
-            let box_ = area(line.x + 190.0, y, line.w - 230.0, 16.0);
+            let alone = place.is_empty() && !look.is_classic();
+            let from = if alone { 30.0 } else { 190.0 };
+            let box_ = area(line.x + from, y, line.w - from - 40.0, 16.0);
             let words = self.faults[i].text.replace('`', "");
             ui.say_in(box_, &words, look.ink);
             ui.hint(&format!("share.fault.{i}"), line, &words, "", Side::Below);
@@ -730,7 +739,8 @@ impl Share {
 
     pub fn side(&mut self, ui: &mut Ui, room: Area, desk: &mut Desk) {
         let mut rest = room;
-        rest.top(2.0);
+        let plain = !ui.look().is_classic();
+        rest.top(if plain { 12.0 } else { 2.0 });
         let zip = self.aim == Aim::Zip;
         let name = if zip { "Make ZIP" } else { "Publish" };
         ui.tabs("share", rest.top(23.0), &[name], 0, false);
@@ -761,15 +771,26 @@ impl Share {
             }
         }
         let y = sheet.y + 10.0;
-        let mut column = area(room.x + 8.0, y, room.w - 16.0, room.y + room.h - y);
+        let edge = if plain { 16.0 } else { 8.0 };
+        let w = room.w - 2.0 * edge;
+        let mut column = area(room.x + edge, y, w, room.y + room.h - y);
         let foot = column.bottom(32.0);
-        let back = area(foot.x, foot.y, foot.w, 24.0);
-        if ui.button("share.back", back, "Back", true) || ui.key(keys::ESC).is_some() {
+        self.says(ui, &mut column, desk);
+        self.buttons(ui, &mut column, desk);
+        let mut back = area(foot.x, foot.y, foot.w, 24.0);
+        if plain {
+            column.top(6.0);
+            back.y = column.y.min(foot.y);
+        }
+        let words = if plain && self.from == Page::Map {
+            "Back to your map"
+        } else {
+            "Back"
+        };
+        if ui.act("share.back", back, words, true) || ui.key(keys::ESC).is_some() {
             desk.page = self.from;
             ui.again();
         }
-        self.says(ui, &mut column, desk);
-        self.buttons(ui, &mut column, desk);
     }
 
     fn says(&mut self, ui: &mut Ui, column: &mut Area, desk: &Desk) {
@@ -898,7 +919,7 @@ impl Share {
         let mut press = |ui: &mut Ui, name: &str, words: &str, live: bool| {
             let box_ = column.top(24.0);
             column.top(5.0);
-            ui.button(&format!("share.{name}"), box_, words, live)
+            ui.act(&format!("share.{name}"), box_, words, live)
         };
         if self.is_busy() {
             let waits = matches!(self.step, Step::Waits(_));
@@ -1012,6 +1033,17 @@ impl Share {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_zip_never_lands_in_the_mod_itself() {
+        let to = |zip: &str| beside(zip.into(), Some(Path::new("/a/my_map")));
+        assert_eq!(to("/a/my_map/b.zip"), PathBuf::from("/a/b.zip"));
+        assert_eq!(
+            to("/a/my_map-1.0.0.zip"),
+            PathBuf::from("/a/my_map-1.0.0.zip")
+        );
+        assert_eq!(to("/c/b.zip"), PathBuf::from("/c/b.zip"));
+    }
 
     #[test]
     fn a_site_without_uploads_is_named_and_the_zip_too() {

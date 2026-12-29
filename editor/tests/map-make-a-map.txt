@@ -1,0 +1,85 @@
+size 1280 720
+look above
+do file.new
+until New mod
+type My Map
+click @fresh.starts.0
+click @fresh.go
+until My Map
+wait 300
+wheel -2 576,389
+do tool.room
+drag 490,511 662,648
+see 10 by 8 squares, 6 high
+do tool.thing
+click @shelf.find
+type player start
+key Enter
+click 576,632
+do tool.room
+drag 403,198 749,474
+until 128 of rock to room 1
+wait 300
+picture map-rooms.png
+do tool.thing
+click @shelf.find
+type exit
+key Enter
+click 576,204
+see Exit
+click @shelf.find
+type shotgun
+key Enter
+click 576,600
+click @shelf.find
+type shells
+key Enter
+click 540,600
+see Shells
+click @shelf.find
+type soda
+key Enter
+click 612,600
+see Soda
+click @shelf.find
+type brute
+key Enter
+drag 490,260 490,290
+drag 576,260 576,290
+drag 662,260 662,290
+do tool.select
+drag 440,232 712,300
+see 3 enemies
+do tool.connect
+click 576,201
+until Connected: 3 things unlock Exit
+wait 500
+picture map-exit.png
+do view.problems
+until , checked
+see Nothing is wrong with this map
+do file.save
+until Saved
+do view.problems
+do tool.thing
+click @shelf.find
+type lever
+key Enter
+click 408,330
+see Lever
+do tool.connect
+click 406,330
+click 576,201
+until Connected: Lever
+do edit.undo
+do tool.thing
+click @shelf.find
+type push button
+key Enter
+click 408,400
+see Push button
+click @shelf.find
+type trigger box
+key Enter
+drag 660,380 720,430
+see Trigger box

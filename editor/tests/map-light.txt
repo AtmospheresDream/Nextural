@@ -3,7 +3,7 @@ open rooms
 until Opened rooms
 picture quick.png
 do map.light
-until The full light is ready
+until This is the light of the game now
 picture full.png
 click 1241,438
 drag 1241,438 by:30,-30

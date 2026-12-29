@@ -4,9 +4,12 @@ pub mod links;
 pub mod models;
 pub mod names;
 pub mod pick;
+pub mod plan;
+pub mod reach;
 pub mod scene;
 pub mod skins;
 pub mod sky;
+pub mod walk;
 pub mod wire;
 
 use crate::desk::{Desk, Kind};

@@ -4,13 +4,14 @@ use crate::desk::{Desk, Tool};
 use crate::files::Files;
 use crate::keys;
 use crate::live::Shape;
-use crate::look::{thin, view};
+use crate::look::{Theme, thin, view};
 use crate::paint::Area;
 use crate::paint::stage::{Grid, Line, Mesh, PEN, Pen, Port, moved};
 use crate::plan::{Place, class, rows};
 use crate::tools;
-use crate::ui::{Touch, Ui};
+use crate::ui::{Style, Touch, Ui};
 use crate::view::scene::Scene;
+use crate::view::{look_at, walk};
 use crate::window::{Button, Shape as Pointer};
 use nxmap::Flank;
 use std::time::{Duration, Instant};
@@ -100,6 +101,15 @@ impl Shared {
 }
 
 const BIAS: f32 = 2e-5;
+const BLIND: [&str; 2] = ["You are in the rock.", "Click here to go back in."];
+
+fn steps(desk: &mut Desk, by: [f64; 3]) {
+    desk.space.at = if desk.theme == Theme::Classic {
+        [0, 1, 2].map(|i| desk.space.at[i] + by[i])
+    } else {
+        walk::goes(&desk.live.shape, desk.space.at, by)
+    };
+}
 
 #[derive(Default)]
 pub struct Space {
@@ -113,9 +123,55 @@ pub struct Space {
     looks: bool,
     faster: i32,
     deep: f64,
+    blind: Option<((u64, [f64; 6]), bool)>,
+}
+
+pub fn back_in(desk: &mut Desk) {
+    let shape = desk.live.shape.clone();
+    if let Some(room) = walk::room_near(&shape, desk.space.at) {
+        look_at(desk, (room.min, room.max), true);
+    }
+}
+
+fn says_blind(ui: &mut Ui, area: Area) {
+    let look = ui.look();
+    let lines = BLIND.map(|words| ui.wrap(words, area.w - 32.0));
+    let count = lines.iter().map(Vec::len).sum::<usize>() as f32;
+    let mut at = [
+        area.x + 16.0,
+        (area.y + (area.h - count * look.sizes.line) / 2.0).round(),
+    ];
+    for (style, lines) in [Style::Bold, Style::Text].into_iter().zip(lines) {
+        for words in lines {
+            ui.put(style, at, &words, view::NAME);
+            if style == Style::Text {
+                let wide = ui.whole(&words);
+                ui.paint.across(at[0], at[1] + 16.0, wide, view::NAME);
+            }
+            at[1] += look.sizes.line;
+        }
+    }
 }
 
 impl Space {
+    fn is_blind(&mut self, area: Area, desk: &Desk) -> bool {
+        if desk.theme == Theme::Classic {
+            return false;
+        }
+        let eye = desk.space;
+        let wide = f64::from(area.w / area.h.max(1.0));
+        let now = (
+            desk.live.shape.version,
+            [eye.at[0], eye.at[1], eye.at[2], eye.yaw, eye.pitch, wide],
+        );
+        if self.blind.is_none_or(|b| b.0 != now) {
+            let shape = &desk.live.shape;
+            let some = walk::room_near(shape, eye.at).is_some();
+            self.blind = Some((now, some && walk::is_blind(shape, &eye, wide)));
+        }
+        self.blind.is_some_and(|b| b.1)
+    }
+
     fn speed(&self) -> f64 {
         (900.0 * 1.25f64.powi(self.faster)).round()
     }
@@ -127,7 +183,9 @@ impl Space {
         self.far += by[0].abs() + by[1].abs();
     }
 
-    fn walks(&mut self, ui: &mut Ui, eye: &mut Shared) {
+    fn walks(&mut self, ui: &mut Ui, desk: &mut Desk) {
+        let eye = desk.space;
+        let mut goes = [0.0; 3];
         let now = Instant::now();
         let step = self
             .last
@@ -147,11 +205,12 @@ impl Space {
             (['q' as u32; 2], up, -1.0),
         ] {
             if !keys::ctrl(ui.mods) && keys.iter().any(|k| ui.is_down(*k)) {
-                eye.at = [0, 1, 2].map(|i| eye.at[i] + way[i] * by * fast * step);
+                goes = [0, 1, 2].map(|i| goes[i] + way[i] * by * fast * step);
                 moves = true;
             }
         }
         if moves {
+            steps(desk, goes);
             self.far = f32::MAX;
             ui.wake_in(Duration::ZERO);
         }
@@ -166,8 +225,7 @@ impl Space {
         let [right, up, _] = desk.space.axes();
         let part = self.deep * HALF_VIEW * 2.0 / f64::from(area.h.max(1.0));
         let [x, y] = touch.by.map(|v| f64::from(v) * part);
-        let eye = &mut desk.space;
-        eye.at = [0, 1, 2].map(|i| eye.at[i] - right[i] * x + up[i] * y);
+        steps(desk, [0, 1, 2].map(|i| up[i] * y - right[i] * x));
         ui.cursor = Pointer::Move;
     }
 
@@ -307,6 +365,7 @@ impl Part for Space {
         }
         let touch = ui.touch(&format!("view.{}", slot + 1), area);
         let map = desk.facts.map && !desk.sample;
+        let blind = map && self.is_blind(area, desk);
         if touch.press.is_some() {
             desk.active = slot;
             self.far = 0.0;
@@ -320,13 +379,12 @@ impl Part for Space {
             desk.say(&format!("Speed {}", self.speed()));
         } else if wheel != 0.0 {
             let ray = desk.space.ray(area, ui.mouse);
-            let eye = &mut desk.space;
-            eye.at = [0, 1, 2].map(|i| eye.at[i] + ray[i] * f64::from(wheel) * 96.0);
+            steps(desk, ray.map(|v| v * f64::from(wheel) * 96.0));
         }
         if flies || self.looks {
             let by = if flies { touch.by } else { ui.moved() };
             self.turns(ui, by, &mut desk.space);
-            self.walks(ui, &mut desk.space);
+            self.walks(ui, desk);
         } else {
             self.last = None;
             if touch.over {
@@ -342,7 +400,12 @@ impl Part for Space {
             port: None,
             right: touch.drop == Some(Button::Right) && self.far < 4.0,
         };
-        if map {
+        if blind {
+            if touch.click {
+                back_in(desk);
+            }
+            space.right = false;
+        } else if map {
             tools::space(ui, &space, &touch, desk);
             space.eye = desk.space;
         }
@@ -363,7 +426,9 @@ impl Part for Space {
             );
             ui.stage.depth(false);
         }
-        if map {
+        if blind {
+            says_blind(ui, area);
+        } else if map {
             ui.tags.clear();
             crate::view::links::space(ui, &space, desk);
             tools::space_over(ui, &space, desk);
@@ -383,6 +448,7 @@ impl Part for Space {
                 tools::select::choose(desk, place, false);
             }
             desk.flat.spot = None;
+            desk.flat.behind.clear();
             super::flat::popup(ui, desk);
         }
     }

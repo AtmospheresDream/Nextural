@@ -300,6 +300,20 @@ impl Doc {
         }
     }
 
+    pub fn shown(title: &str, plan: &str) -> Doc {
+        let mut doc = Doc::at(PathBuf::new());
+        let paper = Paper::new(disk::PLAN, Some(plan.into()));
+        doc.papers.insert(disk::PLAN.into(), paper);
+        doc.manifest.title = title.into();
+        doc.manifest.maps.push(MapRow {
+            title: title.into(),
+            ..MapRow::default()
+        });
+        doc.plans.push(disk::PLAN.into());
+        doc.turn_to(Some(disk::PLAN.into()));
+        doc
+    }
+
     fn copies(&self) -> PathBuf {
         self.home.join("copies")
     }
@@ -2398,7 +2412,7 @@ mod tests {
     #[test]
     fn a_single_undo_restores_the_missing_lighting_key() {
         let (_bench, mut doc) = bench("lighting");
-        assert_eq!(doc.kept()["lighting"], "game");
+        assert_eq!(doc.kept()["lighting"], "zlightmap");
         doc.change("Old plan", |plan| {
             plan.as_object_mut().unwrap().remove("lighting")
         });
@@ -2706,14 +2720,14 @@ mod tests {
         let (bench, mut doc) = bench("outside");
         let other = bench
             .read(FILE)
-            .replace("\"radius\": 730", "\"radius\": 900");
+            .replace("\"radius\": 922", "\"radius\": 900");
         fs::write(bench.0.join(FILE), &other).unwrap();
         wait(|| !doc.news().is_empty());
         doc.take_theirs(MAP).unwrap();
         assert_eq!(doc.kept()["lights"][0]["radius"], json!(900));
         assert!(!doc.is_unsaved());
         assert_eq!(doc.undo().as_deref(), Some("plan.txt changed outside"));
-        assert_eq!(doc.kept()["lights"][0]["radius"], json!(730));
+        assert_eq!(doc.kept()["lights"][0]["radius"], json!(922));
         doc.redo();
 
         put(&mut doc, 0);
@@ -2781,7 +2795,7 @@ mod tests {
         drop(doc);
         let theirs = bench
             .read(FILE)
-            .replace("\"radius\": 730", "\"radius\": 900");
+            .replace("\"radius\": 922", "\"radius\": 900");
         fs::write(bench.0.join(FILE), &theirs).unwrap();
 
         let mut doc = bench.doc();
@@ -2891,12 +2905,12 @@ mod tests {
         for (at, edited) in [(0, false), (1, false), (2, false), (0, true)] {
             fs::write(&path, &text).unwrap();
             if edited {
-                let theirs = bench.read(FILE).replace(" 730", " 900");
+                let theirs = bench.read(FILE).replace(" 922", " 900");
                 fs::write(bench.0.join(FILE), theirs).unwrap();
             }
             doc.open(&folder).unwrap();
             if edited {
-                let mine = bench.read(FILE).replace(" 900", " 730");
+                let mine = bench.read(FILE).replace(" 900", " 922");
                 fs::write(bench.0.join(FILE), mine).unwrap();
             }
             put(&mut doc, 0);
@@ -2982,7 +2996,7 @@ mod tests {
         let mut doc = bench.doc();
         doc.open(&folder).unwrap();
         assert!(doc.doubles().is_none());
-        let second = first.replace("\"radius\": 730", "\"radius\": 900");
+        let second = first.replace("\"radius\": 922", "\"radius\": 900");
         fs::write(bench.0.join(FILE), &second).unwrap();
         let mut news = vec![];
         wait(|| {

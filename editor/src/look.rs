@@ -8,8 +8,101 @@ pub const fn thin(tint: Tint, part: u8) -> Tint {
     [tint[0], tint[1], tint[2], part]
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
+pub enum Theme {
+    #[default]
+    Classic,
+    Above,
+    Inside,
+}
+
+impl Theme {
+    pub const ALL: [Theme; 3] = [Theme::Above, Theme::Inside, Theme::Classic];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Theme::Classic => "classic",
+            Theme::Above => "above",
+            Theme::Inside => "inside",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Theme::Classic => "Classic",
+            Theme::Above => "Above",
+            Theme::Inside => "Inside",
+        }
+    }
+
+    pub fn says(self) -> &'static str {
+        match self {
+            Theme::Classic => "Four views and every row, as before.",
+            Theme::Above => "You look down on your map. Dark is where you walk.",
+            Theme::Inside => "You stand in your map. The plan opens beside it while you draw.",
+        }
+    }
+
+    pub fn named(word: &str) -> Option<Theme> {
+        Theme::ALL.into_iter().find(|t| t.word() == word)
+    }
+
+    pub fn look(self, dark: bool) -> Look {
+        match self {
+            Theme::Classic if dark => DARK,
+            Theme::Classic => LIGHT,
+            Theme::Above => ABOVE,
+            Theme::Inside => INSIDE,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Sizes {
+    pub text: f32,
+    pub line: f32,
+    pub row: f32,
+    pub head: f32,
+    pub big: f32,
+    pub huge: f32,
+}
+
+impl Sizes {
+    pub fn times(&self, by: f32) -> Sizes {
+        Sizes {
+            text: self.text * by,
+            line: self.line * by,
+            row: self.row * by,
+            head: self.head * by,
+            big: self.big * by,
+            huge: self.huge * by,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Plan {
+    pub filled: bool,
+    pub rock: Tint,
+    pub room: Tint,
+    pub wall: Tint,
+    pub step: Tint,
+    pub edge: Tint,
+    pub shut: Tint,
+    pub name: Tint,
+    pub out_name: Tint,
+    pub grid: [Tint; 2],
+    pub floor_grid: [Tint; 2],
+}
+
 #[derive(Clone, Copy)]
 pub struct Look {
+    pub theme: Theme,
+    pub sizes: Sizes,
+    pub plan: Plan,
+    pub off: Tint,
+    pub play: Tint,
+    pub on_play: Tint,
     pub dark: bool,
     pub ground: Tint,
     pub ground2: Tint,
@@ -39,7 +132,36 @@ pub struct Look {
     pub axes: [Tint; 3],
 }
 
+const CLASSIC_SIZES: Sizes = Sizes {
+    text: 12.0,
+    line: 16.0,
+    row: 18.0,
+    head: 12.0,
+    big: 20.0,
+    huge: 46.0,
+};
+
+const CLASSIC_PLAN: Plan = Plan {
+    filled: false,
+    rock: view::GROUND,
+    room: view::GROUND,
+    wall: view::ROOM,
+    step: view::SOLID,
+    edge: view::SOLID,
+    shut: view::GROUND,
+    name: view::NAME,
+    out_name: view::NAME,
+    grid: [[255, 255, 255, 22], [255, 255, 255, 51]],
+    floor_grid: [[255, 255, 255, 22], [255, 255, 255, 51]],
+};
+
 pub const LIGHT: Look = Look {
+    theme: Theme::Classic,
+    sizes: CLASSIC_SIZES,
+    plan: CLASSIC_PLAN,
+    off: rgb(0x70_70_70),
+    play: rgb(0xff_ff_ff),
+    on_play: rgb(0x16_1616),
     dark: false,
     ground: rgb(0xf0_f0_f0),
     ground2: rgb(0xe3_e3_e3),
@@ -70,6 +192,12 @@ pub const LIGHT: Look = Look {
 };
 
 pub const DARK: Look = Look {
+    theme: Theme::Classic,
+    sizes: CLASSIC_SIZES,
+    plan: CLASSIC_PLAN,
+    off: rgb(0x98_9c_a1),
+    play: rgb(0x24_26_28),
+    on_play: rgb(0xde_de_de),
     dark: true,
     ground: rgb(0x36_38_3b),
     ground2: rgb(0x2b_2d_2f),
@@ -99,6 +227,102 @@ pub const DARK: Look = Look {
     axes: [rgb(0xff_7a_68), rgb(0x7d_b4_ff), rgb(0x62_d0_7a)],
 };
 
+pub const ABOVE: Look = Look {
+    theme: Theme::Above,
+    sizes: Sizes {
+        text: 14.0,
+        line: 20.0,
+        row: 28.0,
+        head: 20.0,
+        big: 32.0,
+        huge: 56.0,
+    },
+    plan: Plan {
+        filled: true,
+        rock: rgb(0xd5_d8_c8),
+        room: rgb(0x1b_0f_15),
+        wall: rgb(0x1b_0f_15),
+        step: rgb(0x43_35_3d),
+        edge: rgb(0x8d_80_88),
+        shut: rgb(0xae_af_9f),
+        name: rgb(0xd9_d2_c4),
+        out_name: rgb(0x14_18_0f),
+        grid: [[20, 24, 15, 19], [20, 24, 15, 43]],
+        floor_grid: [[255, 255, 255, 11], [255, 255, 255, 26]],
+    },
+    off: rgb(0x0071_7864),
+    play: rgb(0x1b_0f_15),
+    on_play: rgb(0xf3_ef_e2),
+    ground: rgb(0xd5_d8_c8),
+    ground2: rgb(0xbc_c1_ad),
+    line: rgb(0xa9_ae_9a),
+    line2: rgb(0x6d_74_60),
+    ink: rgb(0x14_18_0f),
+    dim: rgb(0x47_4e_3f),
+    field: rgb(0xd5_d8_c8),
+    on: rgb(0xbc_c1_ad),
+    on_line: rgb(0x14_18_0f),
+    title: rgb(0xd5_d8_c8),
+    changed: rgb(0xc5_c9_b6),
+    edge: rgb(0x14_18_0f),
+    tip: rgb(0xc5_c9_b6),
+    mark: rgb(0xc5_c9_b6),
+    word: rgb(0x17_49_8f),
+    text: rgb(0x86_37_0f),
+    number: rgb(0x1a_63_40),
+    fault: rgb(0x8a_14_08),
+    choice: rgb(0x1b_0f_15),
+    ..LIGHT
+};
+
+pub const INSIDE: Look = Look {
+    theme: Theme::Inside,
+    sizes: Sizes {
+        text: 13.0,
+        line: 20.0,
+        row: 26.0,
+        head: 18.0,
+        big: 28.0,
+        huge: 46.0,
+    },
+    plan: Plan {
+        filled: true,
+        rock: rgb(0x4a_34_41),
+        room: rgb(0x12_0a_0e),
+        wall: rgb(0x9c_8a_92),
+        step: rgb(0x3a_2c_34),
+        edge: rgb(0x8d_80_88),
+        shut: rgb(0x2e_1f_28),
+        name: rgb(0xcd_bf_bd),
+        out_name: rgb(0xf3_ef_e2),
+        grid: [[255, 255, 255, 13], [255, 255, 255, 31]],
+        floor_grid: [[255, 255, 255, 13], [255, 255, 255, 28]],
+    },
+    off: rgb(0x94_82_8b),
+    play: rgb(0xf3_ef_e2),
+    on_play: rgb(0x1b_0f_15),
+    ground: rgb(0x38_23_2f),
+    ground2: rgb(0x5a_3d_4e),
+    line: rgb(0x5b_43_50),
+    line2: rgb(0xa5_92_9b),
+    ink: rgb(0xf3_ef_e2),
+    dim: rgb(0xcd_bf_bd),
+    field: rgb(0x38_23_2f),
+    on: rgb(0x5a_3d_4e),
+    on_line: rgb(0xf3_ef_e2),
+    title: rgb(0x38_23_2f),
+    changed: rgb(0x4a_30_40),
+    edge: rgb(0xf3_ef_e2),
+    tip: rgb(0x4a_30_40),
+    mark: rgb(0x5a_3d_4e),
+    word: rgb(0x9f_c9_ff),
+    text: rgb(0xff_c0_8f),
+    number: rgb(0x8f_cf_9f),
+    fault: rgb(0xff_a4_96),
+    choice: rgb(0x5a_3d_4e),
+    ..DARK
+};
+
 pub const SHADOW: Tint = [0, 0, 0, 64];
 
 pub mod view {
@@ -122,6 +346,18 @@ pub mod view {
 }
 
 impl Look {
+    pub fn is_classic(&self) -> bool {
+        self.theme == Theme::Classic
+    }
+
+    pub fn tall(&self) -> f32 {
+        if self.is_classic() {
+            0.0
+        } else {
+            self.sizes.row - 20.0
+        }
+    }
+
     pub fn icon(&self, class: &str) -> (Option<Tint>, Option<Tint>) {
         let edge = Some(self.edge);
         let solid = |hex: u32| (Some(rgb(hex)), edge);
@@ -163,5 +399,77 @@ impl Look {
             "ls" => (None, Some(self.grey2)),
             _ => (None, None),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn light(tint: Tint) -> f64 {
+        let part = |v: u8| {
+            let v = f64::from(v) / 255.0;
+            if v <= 0.040_45 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * part(tint[0]) + 0.7152 * part(tint[1]) + 0.0722 * part(tint[2])
+    }
+
+    fn apart(a: Tint, b: Tint) -> f64 {
+        let (a, b) = (light(a), light(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn words_can_be_read_on_every_ground_of_the_new_looks() {
+        for look in [ABOVE, INSIDE] {
+            for ground in [look.ground, look.field, look.changed, look.on, look.tip] {
+                for words in [look.ink, look.dim, look.fault] {
+                    assert!(apart(words, ground) >= 4.5, "{:?} {ground:?}", look.theme);
+                }
+            }
+            for words in [look.word, look.text, look.number, look.fault] {
+                assert!(
+                    apart(words, look.field) >= 4.5,
+                    "{:?} {words:?}",
+                    look.theme
+                );
+            }
+            assert!(apart(look.on_play, look.play) >= 4.5);
+            assert!(apart(look.off, look.ground) >= 3.0);
+            assert!(apart(look.line2, look.ground) >= 3.0);
+            let plan = look.plan;
+            assert!(apart(plan.name, plan.room) >= 4.5 && apart(plan.out_name, plan.rock) >= 4.5);
+            assert!(apart(plan.out_name, plan.shut) >= 4.5);
+            assert!(apart(plan.name, plan.step) >= 4.5);
+            for key in view::KEYS {
+                assert!(apart(key, plan.room) >= 4.5, "the name of a key: {key:?}");
+            }
+            for hue in [
+                view::DOOR,
+                view::ENEMY,
+                view::ENEMY_NAME,
+                view::ITEM,
+                view::TRIGGER,
+                view::LIGHT,
+                view::LINK,
+                view::CHOSEN,
+            ] {
+                assert!(apart(hue, plan.room) >= 4.5, "{hue:?}");
+                assert!(apart(hue, plan.step) >= 4.0, "{hue:?} on a platform");
+            }
+        }
+    }
+
+    #[test]
+    fn a_look_is_found_by_its_word() {
+        for theme in Theme::ALL {
+            assert_eq!(Theme::named(theme.word()), Some(theme));
+            assert_eq!(theme.look(true).theme, theme);
+        }
+        assert_eq!(Theme::named("dark"), None);
     }
 }

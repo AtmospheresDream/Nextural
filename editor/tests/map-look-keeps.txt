@@ -1,0 +1,38 @@
+size 1280 720
+open rooms
+until Opened
+do tool.room
+drag @view.2+60,60 @view.2+160,120
+until It stays.
+look above
+see New room
+look inside
+see New room
+click @menu.view
+click @popup.look
+click @popup.classic
+key Enter
+until room 3
+see Two Rooms*
+do edit.undo
+until Two Rooms -
+picture classic.png
+
+first
+until Take Classic
+key Down
+until Take Above
+key 2
+until Take Inside
+until way out
+wait 500
+picture first.png
+key Enter
+until In this map
+miss Take
+picture inside.png
+list view.1
+
+do help.first
+until Everything is rock.
+quit

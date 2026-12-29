@@ -1,6 +1,7 @@
 use crate::commands;
 use crate::desk::Desk;
 use crate::keys;
+use crate::look::Theme;
 use crate::tools::magnet::Snap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -36,6 +37,25 @@ pub struct Settings {
     pub grey_letters: bool,
 }
 
+pub fn kept(file: &Path) -> String {
+    let Ok(bytes) = fs::read(file) else {
+        return String::new();
+    };
+    String::from_utf8(bytes).unwrap_or_else(|odd| {
+        let _ = fs::rename(file, file.with_extension("old.txt"));
+        String::from_utf8_lossy(odd.as_bytes()).into_owned()
+    })
+}
+
+pub fn start(words: &str, desk: &mut Desk) -> Settings {
+    desk.first.asks = true;
+    desk.first.old = !words.is_empty();
+    if words.is_empty() {
+        desk.theme = Theme::Above;
+    }
+    read(words, desk)
+}
+
 pub fn read(words: &str, desk: &mut Desk) -> Settings {
     let mut out = Settings {
         size: [1600.0, 960.0],
@@ -50,6 +70,14 @@ pub fn read(words: &str, desk: &mut Desk) -> Settings {
         let number = value.parse::<f32>().ok().filter(|v| v.is_finite());
         match (key, number) {
             ("dark", _) => desk.dark = yes,
+            ("look", _) => {
+                if let Some(theme) = Theme::named(value) {
+                    desk.theme = theme;
+                    desk.first.asks = false;
+                }
+            }
+            ("tour", _) => desk.tour.done = value == "done",
+            ("tour_at", _) => desk.tour.read(value),
             ("full", _) => out.full = yes,
             ("grey_letters", _) => out.grey_letters = yes,
             ("grid", _) => desk.grid.on = yes,
@@ -105,6 +133,15 @@ pub fn write(desk: &Desk, set: &Settings) -> String {
         "letters {}\nwide {}\nhigh {}\nsplit_across {}\nsplit_down {}\ngrid_size {}\n",
         desk.letters, set.size[0], set.size[1], desk.split[0], desk.split[1], desk.grid.size
     );
+    if !desk.first.asks || desk.first.taken {
+        out += &format!("look {}\n", desk.theme.word());
+    }
+    if desk.tour.done {
+        out += "tour done\n";
+    }
+    if let Some(words) = desk.tour.write() {
+        out += &format!("tour_at {words}\n");
+    }
     for command in commands::ALL {
         if let Some(key) = desk.keys.get(&command.id) {
             out += &format!("key {} {key}\n", command.word);
@@ -333,6 +370,18 @@ fn keep(path: &Path, old: &[u8], copies: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn settings_that_cannot_be_read_are_set_aside_and_used_as_far_as_they_go() {
+        let folder = std::env::temp_dir().join(format!("quarry-kept-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("settings.txt");
+        assert_eq!(kept(&file), "");
+        fs::write(&file, b"look inside\nauthor \xff\xfe\n").unwrap();
+        assert!(kept(&file).starts_with("look inside\n"));
+        assert!(!file.exists() && folder.join("settings.old.txt").is_file());
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn cleanup_follows_the_recorded_part_even_after_the_link_changes() {
@@ -412,6 +461,36 @@ mod tests {
             (back.key(commands::Do::Play), back.key(commands::Do::Hide)),
             ("F5", "")
         );
+    }
+
+    #[test]
+    fn the_choice_of_a_look_comes_once_and_old_settings_stay() {
+        let mut new = Desk::default();
+        let set = start("", &mut new);
+        assert!(new.first.asks && !new.first.old);
+        assert_eq!(new.theme, Theme::Above);
+        assert!(!write(&new, &set).contains("look "));
+
+        let mut old = Desk::default();
+        let set = start("dark yes\ngrid_size 16\nkey map.play F5\n", &mut old);
+        assert!(old.first.asks && old.first.old && old.dark);
+        assert_eq!((old.theme, old.grid.size), (Theme::Classic, 16));
+        old.theme = Theme::Inside;
+        old.first.asks = false;
+        old.tour.done = true;
+        let words = write(&old, &set);
+        assert!(words.contains("look inside\n") && words.contains("dark yes\n"));
+
+        let mut again = Desk::default();
+        start(&words, &mut again);
+        assert!(!again.first.asks && again.dark && again.tour.done);
+        assert_eq!(again.theme, Theme::Inside);
+        assert_eq!(again.key(commands::Do::Play), "F5");
+
+        let mut odd = Desk::default();
+        start("look purple\n", &mut odd);
+        assert!(odd.first.asks && odd.theme == Theme::Classic);
+        assert!(!Desk::default().first.asks);
     }
 
     #[test]

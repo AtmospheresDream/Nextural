@@ -4,13 +4,14 @@ use super::find::Find;
 use super::hand::Hand;
 use super::pieces::Pieces;
 use super::shelf::Shelf;
+use super::things::Things;
 use super::values::Values;
 use crate::commands::Do;
 use crate::desk::{Desk, Pane, Tool};
 use crate::files::Files;
-use crate::look::{Tint, view};
+use crate::look::{Theme, Tint, view};
 use crate::paint::{Area, area};
-use crate::plan::Place;
+use crate::plan::{Class, Place};
 use crate::tools::draft::noun;
 use crate::ui::Ui;
 use serde_json::Value;
@@ -22,6 +23,11 @@ pub struct Shared {
     pub tab: usize,
     pub texture: String,
     pub used: f32,
+    pub options: f32,
+    pub more: [bool; 3],
+    pub shares: bool,
+    pub whole: bool,
+    pub open: Option<usize>,
     pub kind: usize,
     pub group: usize,
     pub find: String,
@@ -38,6 +44,7 @@ pub struct Column {
     pieces: Pieces,
     browser: Browser,
     find: Find,
+    things: Things,
     last: (Tool, Vec<Place>, Vec<(Place, String)>),
 }
 
@@ -67,39 +74,133 @@ impl Column {
         ]
     }
 
-    fn shown(&mut self, ui: &mut Ui, area_: Area, desk: &mut Desk) {
-        let shown = &mut desk.shown;
-        let left: [(&str, Tint, &mut bool); 7] = [
-            ("Rooms", view::ROOM, &mut shown.rooms),
-            ("Blocks", view::SOLID, &mut shown.blocks),
-            ("Doors, switches", view::DOOR, &mut shown.doors),
-            ("Enemies", view::ENEMY, &mut shown.enemies),
-            ("Pick-ups", view::ITEM, &mut shown.items),
-            ("Triggers", view::TRIGGER, &mut shown.triggers),
-            ("Lights", view::LIGHT, &mut shown.lights),
-        ];
-        let right: [(usize, &str, Option<Tint>, &mut bool); 5] = [
-            (0, "Names", None, &mut shown.names),
-            (1, "Sizes", None, &mut shown.sizes),
-            (2, "Connections", Some(view::LINK), &mut shown.links),
-            (4, "Lighting", None, &mut shown.lighting),
-            (5, "Textures", None, &mut shown.textures),
-        ];
-        let left = left
-            .into_iter()
-            .enumerate()
-            .map(|(i, (w, t, on))| (9.0, i, w, Some(t), on));
-        let right = right.into_iter().map(|(i, w, t, on)| (122.0, i, w, t, on));
-        for (x, i, words, tint, on) in left.chain(right) {
-            let at = [area_.x + x, area_.y + 7.0 + i as f32 * 18.0];
-            let name = format!(
-                "shown.{}",
-                words.split([' ', ',']).next().unwrap_or("").to_lowercase()
-            );
-            if ui.check(&name, at, words, *on, tint) {
-                *on = !*on;
+    fn plain(&mut self, ui: &mut Ui, area_: Area, desk: &mut Desk) {
+        let mut rest = area_;
+        let above = ui.look().theme == Theme::Above;
+        let lists = has_list(desk) && !is_left(ui);
+        let picks = lists && matches!(desk.tool, Tool::Thing | Tool::Texture);
+        desk.column.shares = picks;
+        if !above && !lists {
+            let high = self.things.high(desk).min((rest.h * 0.5).round());
+            let part = rest.top(high);
+            self.things.show(ui, part, 0, desk);
+        }
+        let used = desk.column.used;
+        let some = !desk.doc.chosen().is_empty()
+            || !desk.doc.chosen_sides().is_empty()
+            || desk.column.fresh.is_some()
+            || desk.sample;
+        let room = if lists {
+            let part = match rest.h {
+                ..300.0 => 0.0,
+                _ if picks && !some => 0.0,
+                _ if picks => rest.h * 0.55,
+                _ => (rest.h - self.pieces.high() - 8.0).max(rest.h * 0.55),
+            };
+            rest.top(used.min(part.round()))
+        } else {
+            rest
+        };
+        let page = usize::from(!some || desk.column.tab == 1);
+        if room.h > 0.0 {
+            let name = ["values", "values.map"][page];
+            ui.scroll(name, room, used, |ui, room, off| {
+                let whole = area(room.x, room.y - off, area_.w, used.max(room.h));
+                self.values.show(ui, whole, page, desk);
+            });
+        }
+        if desk.column.used != used {
+            ui.again();
+        }
+        if lists {
+            self.lists(ui, rest, desk);
+        }
+        self.find.show(ui, area_, 0, desk);
+    }
+
+    fn lists(&mut self, ui: &mut Ui, area_: Area, desk: &mut Desk) {
+        ui.paint.clip(area_);
+        match desk.tool {
+            Tool::Thing => self.shelf.show(ui, area_, 0, desk),
+            Tool::Texture => self.browser.show(ui, area_, 0, desk),
+            _ => {
+                let line = ui.look().line;
+                let mut room = area_;
+                room.top(8.0);
+                ui.paint
+                    .across(area_.x + 16.0, area_.y + 2.0, area_.w - 32.0, line);
+                self.pieces.show(ui, room, 0, desk);
             }
         }
+        ui.paint.unclip();
+    }
+}
+
+pub const LISTS: usize = 1;
+
+pub fn is_left(ui: &Ui) -> bool {
+    ui.look().theme == Theme::Inside && ui.size[1] >= 900.0
+}
+
+pub fn has_list(desk: &Desk) -> bool {
+    match desk.tool {
+        Tool::Thing | Tool::Texture => true,
+        Tool::Select => desk.pane == Some(Pane::Script),
+        _ => false,
+    }
+}
+
+pub const GROUPS: [(&str, Class, Tint); 7] = [
+    ("Rooms", Class::Room, view::ROOM),
+    ("Blocks", Class::Block, view::SOLID),
+    ("Doors, switches", Class::Door, view::DOOR),
+    ("Enemies", Class::Enemy, view::ENEMY),
+    ("Pick-ups", Class::Item, view::ITEM),
+    ("Triggers", Class::Trigger, view::TRIGGER),
+    ("Lights", Class::Light, view::LIGHT),
+];
+
+pub fn shown_name(words: &str) -> String {
+    let first = words.split([' ', ',']).next().unwrap_or("");
+    format!("shown.{}", first.to_lowercase())
+}
+
+pub fn shown(ui: &mut Ui, area_: Area, desk: &mut Desk) {
+    let classic = ui.look().is_classic();
+    let shown = &mut desk.shown;
+    let left = [
+        &mut shown.rooms,
+        &mut shown.blocks,
+        &mut shown.doors,
+        &mut shown.enemies,
+        &mut shown.items,
+        &mut shown.triggers,
+        &mut shown.lights,
+    ];
+    let right: [(usize, &str, Option<Tint>, &mut bool); 5] = [
+        (0, "Names", None, &mut shown.names),
+        (1, "Sizes", None, &mut shown.sizes),
+        (2, "Connections", Some(view::LINK), &mut shown.links),
+        (4, "Lighting", None, &mut shown.lighting),
+        (5, "Textures", None, &mut shown.textures),
+    ];
+    let [near, far, high] = if classic {
+        [9.0, 122.0, 18.0]
+    } else {
+        [4.0, 168.0, 26.0]
+    };
+    let left = left.into_iter().enumerate().map(|(i, on)| {
+        let (words, _, tint) = GROUPS[i];
+        (near, i, words, Some(tint), on)
+    });
+    let right = right.into_iter().map(|(i, w, t, on)| (far, i, w, t, on));
+    for (x, i, words, tint, on) in left.chain(right) {
+        let at = [area_.x + x, area_.y + 7.0 + i as f32 * high];
+        if ui.check(&shown_name(words), at, words, *on, tint) {
+            *on = !*on;
+        }
+    }
+    if classic {
         let tint = ui.look().line;
         ui.paint.across(area_.x, area_.y + 138.0, area_.w, tint);
     }
@@ -114,14 +215,22 @@ impl Part for Column {
         }
     }
 
-    fn show(&mut self, ui: &mut Ui, area_: Area, _: usize, desk: &mut Desk) {
+    fn show(&mut self, ui: &mut Ui, area_: Area, slot: usize, desk: &mut Desk) {
+        if slot == LISTS {
+            self.lists(ui, area_, desk);
+            return;
+        }
+        if !ui.look().is_classic() {
+            self.plain(ui, area_, desk);
+            return;
+        }
         let mut rest = area_;
         if !matches!(desk.tool, Tool::Thing | Tool::Texture) {
             let part = rest.top(92.0);
             self.hand.show(ui, part, 0, desk);
         }
         let part = rest.top(140.0);
-        self.shown(ui, part, desk);
+        shown(ui, part, desk);
         let first = match &desk.column.fresh {
             Some((place, row)) => format!("New {}", noun(place.list, row)),
             None => "Selected".into(),

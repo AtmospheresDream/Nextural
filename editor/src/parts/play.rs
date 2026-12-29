@@ -5,7 +5,9 @@ use crate::commands::Do;
 use crate::desk::{Desk, Page, Pane};
 use crate::doc::{Snapshot, disk, manifest};
 use crate::files::{Ask, Files};
+use crate::look::Theme;
 use crate::make::{self, Fault, Light, Shelf, Which};
+use crate::plan::near;
 use crate::settings;
 use crate::testbed;
 use crate::ui::Ui;
@@ -78,6 +80,8 @@ pub struct Shared {
     pub state: State,
     pub errors: Vec<(String, usize, String)>,
     pub played: bool,
+    pub failed: bool,
+    pub part: Option<(String, f32)>,
     pub game: Option<PathBuf>,
 }
 
@@ -89,8 +93,23 @@ impl Default for Shared {
             state: State::Rest,
             errors: vec![],
             played: false,
+            failed: false,
+            part: None,
             game: None,
         }
+    }
+}
+
+pub fn misses(desk: &Desk) -> Option<&'static str> {
+    let plan = desk.doc.kept();
+    if near::rooms(desk.doc.plan()).is_empty() && desk.theme != Theme::Classic {
+        Some("no room yet")
+    } else if plan.pointer("/start/at").is_none() {
+        Some("no player start yet")
+    } else if !plan.get("exit").is_some_and(serde_json::Value::is_object) {
+        Some("no exit yet")
+    } else {
+        None
     }
 }
 
@@ -413,6 +432,10 @@ fn give(from: &mut Snapshot, on: [bool; GIFTS.len()]) -> Result<(), String> {
 }
 
 impl Now {
+    fn stops(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+
     fn playing_title(&self, desk: &mut Desk, map: &str) {
         if self.off.is_some() {
             return;
@@ -440,6 +463,14 @@ impl Play {
         };
         if desk.campaign.films {
             desk.say("The film is being made with the game. Stop that first.");
+            return;
+        }
+        let shown = matches!(&which, Which::One(file) if desk.doc.map() == Some(file));
+        if let Some(lacks) = misses(desk).filter(|_| shown) {
+            desk.say(&format!(
+                "This map has {lacks}. The list below puts one in."
+            ));
+            desk.pane = Some(Pane::Problems);
             return;
         }
         code::fresh(desk);
@@ -490,6 +521,9 @@ impl Play {
             title: title.clone(),
         });
         desk.play.state = State::Makes;
+        desk.play.played = false;
+        desk.play.failed = false;
+        desk.play.part = Some((format!("Building {title}"), 0.0));
         desk.play.errors.clear();
         let run = format!("Run of {title}, {}", clock());
         desk.log.begin(run, LEVELS[desk.play.level].into());
@@ -503,6 +537,8 @@ impl Play {
         let title = now.title.clone();
         let event = match told {
             Told::Copies(part) => {
+                let words = "Copying Zortch for tests. Only this once.";
+                desk.play.part = Some((words.into(), part));
                 desk.say(&format!(
                     "Copying Zortch for tests, only this once, {:.0} %",
                     part * 100.0
@@ -510,17 +546,20 @@ impl Play {
                 return;
             }
             Told::Part(what, part) => {
+                desk.play.part = Some((format!("Building {what}"), part));
                 desk.say(&format!("Building {what}, {:.0} %", part * 100.0));
                 return;
             }
             Told::Starts(name) => {
                 desk.play.state = State::Plays;
+                desk.play.part = Some(("The game starts".into(), 1.0));
                 desk.log.lines.push(format!("started with {name}"));
                 desk.say("The game starts");
                 return;
             }
             Told::Failed(faults) => {
                 desk.play.state = State::Rest;
+                desk.play.part = None;
                 if faults.iter().all(|f| f.words == make::STOPPED) {
                     desk.say("Stopped");
                     return;
@@ -531,10 +570,10 @@ impl Play {
                         .as_deref()
                         .map(|f| format!("{}: ", title_of(desk, f)));
                     let line = format!("{}{}", at.unwrap_or_default(), fault.words);
-                    desk.log.lines.push(line);
+                    desk.log.lines.extend(line.lines().map(str::to_owned));
                 }
                 desk.say(&desk.log.lines.last().cloned().unwrap_or_default());
-                desk.pane = Some(Pane::Log);
+                shows_log(desk);
                 return;
             }
             Told::Script(line) => {
@@ -568,6 +607,7 @@ impl Play {
             }
             Event::Playing(map) => {
                 desk.play.played = true;
+                desk.play.part = None;
                 now.playing = map.split_once("__").map(|m| m.0.to_owned());
                 now.playing_title(desk, &map);
             }
@@ -602,6 +642,7 @@ impl Play {
             Event::ScriptsKept(why) => desk.say(&format!("The scripts were not read again: {why}")),
             Event::Ended(end) => {
                 desk.play.state = State::Rest;
+                desk.play.part = None;
                 let begun = desk
                     .log
                     .lines
@@ -611,18 +652,26 @@ impl Play {
                     Err(why) => {
                         desk.log.lines.push(why.clone());
                         desk.say(&why);
-                        desk.pane = Some(Pane::Log);
+                        shows_log(desk);
+                    }
+                    Ok(answer) if answer.ended != "crashed" && !begun && now.stops() => {
+                        desk.say("Stopped");
                     }
                     Ok(answer) if answer.ended == "crashed" || !begun => {
                         let after = time(answer.seconds);
                         let output = answer.output.lines().map(str::to_owned);
                         desk.log.lines.extend(output);
-                        desk.say(&if begun {
-                            format!("The game crashed after {after}. The log is open below.")
+                        let log = if desk.tour.on() {
+                            "F8 shows the log."
                         } else {
-                            format!("The game ended after {after}, before {title} began. The log is open below.")
+                            "The log is open below."
+                        };
+                        desk.say(&if begun {
+                            format!("The game crashed after {after}. {log}")
+                        } else {
+                            format!("The game ended after {after}, before {title} began. {log}")
                         });
-                        desk.pane = Some(Pane::Log);
+                        shows_log(desk);
                     }
                     Ok(_) if now.camera && !now.placed => desk.say(OLD),
                     Ok(answer) => {
@@ -633,6 +682,13 @@ impl Play {
                 }
             }
         }
+    }
+}
+
+fn shows_log(desk: &mut Desk) {
+    desk.play.failed = true;
+    if !desk.tour.on() {
+        desk.pane = Some(Pane::Log);
     }
 }
 
@@ -653,14 +709,16 @@ fn title_of(desk: &Desk, file: &str) -> String {
 impl Part for Play {
     fn tick(&mut self, _: &mut Ui, desk: &mut Desk, files: &mut Files) {
         if let Some(Some(path)) = files.take("game.folder") {
-            match nxrun::games::folder(&path) {
+            let found = nxrun::games::near(&path);
+            desk.first.no_game = found.as_ref().err().cloned().unwrap_or_default();
+            match found {
                 Ok(game) => {
-                    desk.say("Zortch is there. Its textures come now, and Play works.");
+                    desk.say("Zortch is there. The walls get their pictures now, and Play works.");
                     desk.play.game = Some(game.clone());
                     desk.game = Some(game);
                     desk.skins = Skins::default();
                 }
-                Err(why) => desk.say(&why),
+                Err(why) => desk.fails(&why),
             }
         }
         let told: Vec<Told> = self
@@ -696,7 +754,7 @@ impl Part for Play {
         let file = chosen.or(desk.doc.map().map(str::to_owned));
         match (id, file) {
             (Do::Play, Some(file)) => {
-                let camera = desk.page == Page::Map;
+                let camera = desk.page == Page::Map && !desk.tour.on();
                 self.start(Which::One(file), camera, desk);
             }
             (Do::PlayStart, Some(file)) => self.start(Which::One(file), false, desk),
@@ -704,6 +762,9 @@ impl Part for Play {
             (Do::StopPlay, _) => {
                 if let Some(now) = &self.now {
                     now.stop.store(true, Ordering::Relaxed);
+                    if let Some(part) = &mut desk.play.part {
+                        *part = ("The game ends".into(), 1.0);
+                    }
                     desk.say("The game ends");
                 }
             }

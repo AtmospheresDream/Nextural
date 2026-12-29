@@ -2,17 +2,19 @@ mod basic;
 mod field;
 mod lids;
 mod list;
+mod plain;
 mod popup;
 mod sheet;
 
 pub use basic::{Side, slug};
 pub use field::{Edit, Field, Number};
-pub use list::{List, Pick, Twig};
+pub use lids::LARGER;
+pub use list::{BAR, List, Pick, Twig};
 pub use popup::Row;
-pub use sheet::{LABEL, Sheet};
+pub use sheet::Sheet;
 
 use crate::keys::{self, Mods};
-use crate::look::{Look, Tint};
+use crate::look::{Look, Theme, Tint};
 use crate::paint::stage::{Port, Stage};
 use crate::paint::{Area, Face, Painter, area};
 use crate::window::{Button, Event, Shape};
@@ -60,6 +62,17 @@ struct Writer {
 }
 
 const STILL: Duration = Duration::from_millis(1000);
+const BEHIND: usize = usize::MAX;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Style {
+    Text,
+    Bold,
+    Code,
+    Head,
+    Big,
+    Name(Theme),
+}
 
 pub struct Ui {
     pub paint: Painter,
@@ -74,10 +87,12 @@ pub struct Ui {
     pub typing: Option<Area>,
     pub tags: Vec<Area>,
     pub odd: Option<char>,
+    zoom: f32,
     dots: [i32; 2],
     wheel: f32,
     moved: [f32; 2],
     pressed: Option<(Button, u8)>,
+    heavy: bool,
     released: Option<Button>,
     held: Option<Held>,
     keys: Vec<Press>,
@@ -92,6 +107,8 @@ pub struct Ui {
     typed: Option<Instant>,
     edit: Option<Edit>,
     scrolls: HashMap<Id, f32>,
+    shown: Id,
+    wanted: Option<Area>,
     rolls: (Option<Area>, Option<Area>),
     depth: usize,
     lids: Vec<lids::Lid>,
@@ -120,10 +137,12 @@ impl Ui {
             typing: None,
             tags: vec![],
             odd: None,
+            zoom: 1.0,
             dots: [0; 2],
             wheel: 0.0,
             moved: [0.0; 2],
             pressed: None,
+            heavy: false,
             released: None,
             held: None,
             keys: vec![],
@@ -138,6 +157,8 @@ impl Ui {
             typed: None,
             edit: None,
             scrolls: HashMap::new(),
+            shown: 0,
+            wanted: None,
             rolls: (None, None),
             depth: 0,
             lids: vec![],
@@ -364,8 +385,48 @@ impl Ui {
     pub fn name(&mut self, name: &str, area: Area) {
         if let Some(places) = &mut self.places {
             let shown = self.paint.clipped().map_or(area, |c| c.cross(&area));
-            places.insert(name.into(), shown);
+            if self.depth != BEHIND {
+                places.insert(name.into(), shown.times(self.zoom));
+            }
         }
+    }
+
+    pub fn within<R>(&mut self, area: Area, draw: impl FnOnce(&mut Ui) -> R) -> R {
+        let outside = self.paint.enter(area);
+        let size = std::mem::replace(&mut self.size, [area.w, area.h]);
+        let mouse = std::mem::replace(&mut self.mouse, [-1.0; 2]);
+        let depth = std::mem::replace(&mut self.depth, BEHIND);
+        let tags = std::mem::take(&mut self.tags);
+        let shape = (self.cursor, self.grab, self.typing);
+        let out = draw(self);
+        (self.cursor, self.grab, self.typing) = shape;
+        self.tags = tags;
+        self.depth = depth;
+        self.mouse = mouse;
+        self.size = size;
+        self.paint.come_out(outside);
+        out
+    }
+
+    pub fn zoomed<R>(&mut self, by: f32, draw: impl FnOnce(&mut Ui) -> R) -> R {
+        let outside = self.paint.zoom(by);
+        let look = self.paint.look;
+        self.paint.look.sizes = look.sizes.times(1.0 / by);
+        let whole = (self.zoom, self.size, self.mouse, self.moved);
+        self.zoom *= by;
+        for pair in [&mut self.size, &mut self.mouse, &mut self.moved] {
+            *pair = pair.map(|v| v / by);
+        }
+        let out = draw(self);
+        (self.zoom, self.size, self.mouse, self.moved) = whole;
+        self.paint.look = look;
+        self.paint.come_out(outside);
+        out
+    }
+
+    pub fn place(&self, name: &str) -> Option<Area> {
+        let place = self.places.as_ref()?.get(name).copied();
+        place.filter(|a| a.w > 0.0 && a.h > 0.0)
     }
 
     pub fn over(&self, area: Area) -> bool {
@@ -377,7 +438,7 @@ impl Ui {
     pub fn touch(&mut self, name: &str, area: Area) -> Touch {
         if self.live() {
             let spot = [area.x, area.y + area.h / 2.0];
-            self.spots.push((id(name), spot));
+            self.spots.push((id(name), spot.map(|v| v * self.zoom)));
         }
         self.name(name, area);
         let id = id(name);
@@ -408,6 +469,26 @@ impl Ui {
             }
         }
         out
+    }
+
+    pub fn is_held(&self) -> bool {
+        self.held.is_some()
+    }
+
+    pub fn presses(&self) -> Option<Button> {
+        self.pressed.map(|p| p.0)
+    }
+
+    pub fn shut_popup(&mut self) {
+        self.popup = None;
+    }
+
+    pub fn acts(&self) -> bool {
+        self.pressed.is_some() || !self.keys.is_empty()
+    }
+
+    pub fn is_by_key(&self, name: &str) -> bool {
+        self.by_key && self.has_focus(name)
     }
 
     pub fn holds(&self) -> bool {
@@ -544,7 +625,7 @@ impl Ui {
             return vec![];
         }
         self.writer = Some(Writer {
-            area,
+            area: area.times(self.zoom),
             live,
             seen: true,
         });
@@ -581,12 +662,39 @@ impl Ui {
         self.writer.is_none() && left.is_none()
     }
 
+    fn style(&self, style: Style) -> (Face, f32) {
+        let sizes = self.paint.look.sizes;
+        match style {
+            Style::Text if self.heavy => (Face::Bold, sizes.text),
+            Style::Text => (Face::Plain, sizes.text),
+            Style::Bold => (Face::Bold, sizes.text),
+            Style::Code => (Face::Code, 12.0),
+            Style::Head => (Face::Bold, sizes.head),
+            Style::Big => (Face::Name(self.paint.look.theme), sizes.big),
+            Style::Name(theme) => (Face::Name(theme), theme.look(false).sizes.huge),
+        }
+    }
+
+    pub fn write_in(&mut self, style: Style, at: [f32; 2], words: &str, tint: Tint) {
+        let (face, size) = self.style(style);
+        self.paint.words(face, size, at, words, tint);
+    }
+
+    pub fn long(&mut self, style: Style, words: &str) -> f32 {
+        let (face, size) = self.style(style);
+        self.paint.wide(face, size, words)
+    }
+
+    fn sunk(&self, at: [f32; 2]) -> [f32; 2] {
+        [at[0], at[1] - (self.paint.look.sizes.text - 12.0) / 2.0]
+    }
+
     pub fn say(&mut self, at: [f32; 2], words: &str, tint: Tint) {
-        self.paint.words(Face::Plain, 12.0, at, words, tint);
+        self.write_in(Style::Text, self.sunk(at), words, tint);
     }
 
     pub fn bold(&mut self, at: [f32; 2], words: &str, tint: Tint) {
-        self.paint.words(Face::Bold, 12.0, at, words, tint);
+        self.write_in(Style::Bold, self.sunk(at), words, tint);
     }
 
     pub fn code(&mut self, at: [f32; 2], words: &str, tint: Tint) {
@@ -594,7 +702,7 @@ impl Ui {
     }
 
     pub fn wide(&mut self, words: &str) -> f32 {
-        self.paint.wide(Face::Plain, 12.0, words)
+        self.long(Style::Text, words)
     }
 
     pub fn whole(&mut self, words: &str) -> f32 {
@@ -602,14 +710,18 @@ impl Ui {
     }
 
     pub fn fit(&mut self, words: &str, room: f32) -> String {
-        if self.wide(words) <= room {
+        self.fit_in(Style::Text, words, room)
+    }
+
+    pub fn fit_in(&mut self, style: Style, words: &str, room: f32) -> String {
+        if self.long(style, words) <= room {
             return words.into();
         }
-        let dots = self.wide("...");
+        let dots = self.long(style, "...");
         let mut sum = 0.0;
         let mut out = String::new();
         for c in words.chars() {
-            sum += self.wide(c.encode_utf8(&mut [0; 4]));
+            sum += self.long(style, c.encode_utf8(&mut [0; 4]));
             if sum + dots > room {
                 break;
             }
@@ -627,6 +739,10 @@ impl Ui {
     }
 
     pub fn wrap(&mut self, words: &str, room: f32) -> Vec<String> {
+        self.wrap_in(Style::Text, words, room)
+    }
+
+    pub fn wrap_in(&mut self, style: Style, words: &str, room: f32) -> Vec<String> {
         let mut out = vec![];
         for part in words.split('\n') {
             let mut row = String::new();
@@ -636,14 +752,14 @@ impl Ui {
                 } else {
                     format!("{row} {word}")
                 };
-                if !row.is_empty() && self.wide(&next) > room {
+                if !row.is_empty() && self.long(style, &next) > room {
                     out.push(std::mem::replace(&mut row, word.into()));
                 } else {
                     row = next;
                 }
-                while self.wide(&row) > room && row.chars().count() > 1 {
+                while self.long(style, &row) > room && row.chars().count() > 1 {
                     let mut rest = String::new();
-                    while self.wide(&row) > room
+                    while self.long(style, &row) > room
                         && row.chars().count() > 1
                         && let Some(last) = row.pop()
                     {

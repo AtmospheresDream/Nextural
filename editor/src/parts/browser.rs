@@ -1,12 +1,14 @@
+use super::shelf::{LEAN, Sift, sifts, tile_name, tiles_in};
 use super::{Part, sample};
 use crate::commands::Do;
 use crate::desk::{Desk, Page, Tool};
 use crate::files::{Ask, Files};
 use crate::keys;
+use crate::look::Theme;
 use crate::paint::{Area, area};
 use crate::plan::faces;
 use crate::settings;
-use crate::ui::{Field, Row, Side, Ui};
+use crate::ui::{BAR, Field, Row, Side, Style, Ui};
 use crate::view::about;
 use crate::window::{Button, Want};
 use serde_json::Value;
@@ -23,7 +25,7 @@ const WHERE: [&str; 5] = [
 ];
 const MAP: usize = 0;
 const CAMPAIGN: usize = 1;
-const GAME: usize = 2;
+pub const GAME: usize = 2;
 const OWN: usize = 3;
 const FAVOURITES: usize = 4;
 const TILE: [f32; 2] = [64.0, 78.0];
@@ -75,6 +77,7 @@ pub struct Browser {
     counts: HashMap<String, Counts>,
     swap: Option<Swap>,
     menu: String,
+    shown: String,
 }
 
 fn number(words: &str) -> (&str, u64, &str) {
@@ -232,13 +235,151 @@ impl Browser {
         (some, Some(used))
     }
 
+    fn found(desk: &Desk, all: usize, used: usize) -> String {
+        match (all, used, desk.browser.from) {
+            (0, _, _) => "Nothing found".into(),
+            (_, 0, MAP | CAMPAIGN) => "Not used here. In the game:".into(),
+            (_, 0, _) => "Not in this list. In the game:".into(),
+            (_, 1, _) => "The first is used here".into(),
+            (_, n, _) => format!("The first {n} are used here"),
+        }
+    }
+
+    fn lacks(desk: &Desk) -> &'static str {
+        match desk.browser.from {
+            GAME if desk.game.is_none() => "Zortch was not found on this computer.",
+            GAME => "The textures are being read.",
+            OWN => {
+                "Add your own with Tools, Add your own pictures. PNG files can also be dropped on the window."
+            }
+            FAVOURITES => "A right click on a texture makes it a favourite.",
+            _ => "No texture is used yet.",
+        }
+    }
+
+    fn tells(ui: &mut Ui, desk: &Desk, name: &str, i: usize, box_: Area) {
+        let size = desk.skins.size(name);
+        let size = size.map_or(String::new(), |[w, h]| format!("{w} x {h}"));
+        let words = about::words(name);
+        let mut says = name.to_owned();
+        if !words.is_empty() {
+            says += ": ";
+            says += &words[..words.len().min(4)].join(", ");
+        }
+        let key = format!("browser.tiles.{i}");
+        ui.hint(&key, box_, &says, &size, Side::Below);
+    }
+
+    fn asks(&mut self, ui: &mut Ui, desk: &Desk, name: String) {
+        let on = desk.browser.favourites.contains(&name);
+        let words = if on {
+            "Not a favourite any more"
+        } else {
+            "Add to the favourites"
+        };
+        let rows = vec![
+            Row::new(words, 0),
+            Row::new("Choose the things with it", 1),
+            Row::bar(),
+            Row::new("Replace it everywhere...", 2),
+        ];
+        self.menu = name;
+        let spot = area(ui.mouse[0], ui.mouse[1], 0.0, 0.0);
+        ui.open_popup("browser.menu", spot, rows, 0);
+    }
+
+    fn plain(&mut self, ui: &mut Ui, area_: Area, desk: &mut Desk) {
+        let look = ui.look();
+        let above = look.theme == Theme::Above;
+        let what = Sift {
+            name: "browser",
+            names: &WHERE,
+            words: &[],
+            on: desk.browser.from.min(WHERE.len() - 1),
+        };
+        let (mut room, pick) = sifts(ui, area_, &what, &mut desk.browser.find);
+        if let Some(pick) = pick {
+            desk.browser.from = pick;
+        }
+        let hand = desk.column.texture.clone();
+        if !above && !hand.is_empty() {
+            let line = room.top(24.0);
+            let size = desk.skins.size(&hand);
+            let size = size.map_or(String::new(), |[w, h]| format!("{w} x {h}"));
+            let end = [line.x + line.w, line.y - 2.0];
+            let from = ui.put_end(Style::Text, end, &size, look.dim);
+            let words = ui.fit_in(Style::Bold, &hand, from - 8.0 - line.x);
+            ui.put(Style::Bold, [line.x, line.y - 2.0], &words, look.ink);
+        }
+        let (names, used) = self.names(desk);
+        let words = match used {
+            Some(used) => Browser::found(desk, names.len(), used),
+            None if names.is_empty() => Browser::lacks(desk).into(),
+            None => String::new(),
+        };
+        if !words.is_empty() {
+            for line in ui.wrap(&words, room.w) {
+                let line_ = room.top(20.0);
+                ui.put(Style::Text, [line_.x, line_.y], &line, look.dim);
+            }
+            room.top(4.0);
+        }
+        let (room, size, gap) = if above {
+            let (room, size) = tiles_in(room);
+            (room, size, 10.0)
+        } else {
+            let across = if area_.w >= 200.0 { 3.0 } else { 2.0 };
+            let room = area(room.x - 3.0, room.y - 3.0, room.w + 16.0, room.h + 3.0);
+            let step = ((room.w - BAR) / across).floor();
+            (room, [step; 2], 7.0)
+        };
+        let step = size[0];
+        let chosen = names.iter().position(|n| *n == hand);
+        if self.shown != hand {
+            let across = ((room.w - BAR) / step) as usize;
+            let row = chosen.map(|i| i / across);
+            ui.follow("browser.tiles", row, size[1], room.h);
+            self.shown.clone_from(&hand);
+        }
+        let (mut menu, mut over) = (None, None);
+        let tiles = "browser.tiles";
+        let pick = ui.tiles(tiles, room, size, names.len(), chosen, |ui, i, box_, on| {
+            let name = &names[i];
+            let touch = ui.touch(&format!("browser.tiles.{i}"), box_);
+            if touch.over {
+                over = Some((i, box_));
+            }
+            if touch.drop == Some(Button::Right) && touch.over {
+                menu = Some(name.clone());
+            }
+            let wide = step - gap;
+            let [x, y] = if above { [LEAN, 0.0] } else { [2.0, 3.0] };
+            let square = area(box_.x + x, box_.y + y, wide, wide);
+            picture(ui, desk, name, square);
+            if above {
+                tile_name(ui, square, name, on);
+            } else if on {
+                ui.paint.ring(square.shrink(-3.0), 2.0, look.ink);
+            }
+        });
+        if let Some((i, box_)) = over {
+            Browser::tells(ui, desk, &names[i], i, box_);
+        }
+        if let Some(pick) = pick {
+            self.takes(ui, desk, &names[pick.row], pick.twice);
+        }
+        if let Some(name) = menu {
+            self.asks(ui, desk, name);
+        }
+    }
+
     fn takes(&mut self, ui: &mut Ui, desk: &mut Desk, name: &str, twice: bool) {
         desk.column.texture = name.into();
         if let Some((what, tool)) = desk.browser.waits.take() {
             desk.browser.found = Some((what, name.into()));
             desk.tool = tool;
         } else if desk.preview.is_some() {
-            desk.say("Check the green faces. Apply paints them, Esc cancels.");
+            desk.say("The green sides get the texture. Apply paints them, Esc drops it.");
         } else if twice {
             crate::tools::texture::put_on_chosen(desk);
         } else {
@@ -396,7 +537,7 @@ impl Browser {
             match made {
                 Ok(1) => desk.say(&format!("{words} once")),
                 Ok(count) => desk.say(&format!("{words}: {count} times")),
-                Err(why) => desk.say(&why),
+                Err(why) => desk.fails(&why),
             }
         }
         if done || ended {
@@ -477,6 +618,10 @@ impl Part for Browser {
             return;
         }
         let look = ui.look();
+        if !look.is_classic() {
+            self.plain(ui, area_, desk);
+            return;
+        }
         let mut room = area_;
         let top = room.top(32.0);
         let box_ = area(top.x + 8.0, top.y + 7.0, 102.0, 18.0);
@@ -503,26 +648,11 @@ impl Part for Browser {
         let foot = room.bottom(24.0);
         let (names, used) = self.names(desk);
         if let Some(used) = used {
-            let words = match (names.len(), used, desk.browser.from) {
-                (0, _, _) => "Nothing found".into(),
-                (_, 0, MAP | CAMPAIGN) => "Not used here. In the game:".into(),
-                (_, 0, _) => "Not in this list. In the game:".into(),
-                (_, 1, _) => "The first is used here".into(),
-                (_, n, _) => format!("The first {n} are used here"),
-            };
+            let words = Browser::found(desk, names.len(), used);
             ui.say([room.x + 8.0, room.y], &words, look.dim);
             room.top(18.0);
         } else if names.is_empty() {
-            let words = match desk.browser.from {
-                GAME if desk.game.is_none() => "Zortch was not found on this computer.",
-                GAME => "The textures are being read.",
-                OWN => {
-                    "Add your own with Tools, Add own pictures. PNG files can also be dropped on the window."
-                }
-                FAVOURITES => "A right click on a texture makes it a favourite.",
-                _ => "No texture is used yet.",
-            };
-            let lines = ui.wrap(words, room.w - 16.0);
+            let lines = ui.wrap(Browser::lacks(desk), room.w - 16.0);
             for (i, line) in lines.iter().enumerate() {
                 ui.say(
                     [room.x + 8.0, room.y + 4.0 + 16.0 * i as f32],
@@ -561,36 +691,13 @@ impl Part for Browser {
             },
         );
         if let Some((i, box_)) = over {
-            let size = desk.skins.size(&names[i]);
-            let size = size.map_or(String::new(), |[w, h]| format!("{w} x {h}"));
-            let name = format!("browser.tiles.{i}");
-            let words = about::words(&names[i]);
-            let mut says = names[i].clone();
-            if !words.is_empty() {
-                says += ": ";
-                says += &words[..words.len().min(4)].join(", ");
-            }
-            ui.hint(&name, box_, &says, &size, Side::Below);
+            Browser::tells(ui, desk, &names[i], i, box_);
         }
         if let Some(pick) = pick {
             self.takes(ui, desk, &names[pick.row], pick.twice);
         }
         if let Some(name) = menu {
-            let on = desk.browser.favourites.contains(&name);
-            let words = if on {
-                "Not a favourite any more"
-            } else {
-                "Add to the favourites"
-            };
-            let rows = vec![
-                Row::new(words, 0),
-                Row::new("Choose the things with it", 1),
-                Row::bar(),
-                Row::new("Replace it everywhere...", 2),
-            ];
-            self.menu = name;
-            let spot = area(ui.mouse[0], ui.mouse[1], 0.0, 0.0);
-            ui.open_popup("browser.menu", spot, rows, 0);
+            self.asks(ui, desk, name);
         }
         ui.paint.across(foot.x, foot.y, foot.w, look.line);
         if !hand.is_empty() {
@@ -618,7 +725,7 @@ impl Part for Browser {
         match id {
             Do::AddPictures => files.ask(Ask {
                 name: "pictures",
-                title: "Add own pictures",
+                title: "Add your own pictures",
                 want: Want::Many,
                 kinds: &[("PNG pictures", "png")],
                 ending: "",

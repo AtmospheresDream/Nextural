@@ -91,11 +91,7 @@ impl App {
                 }
             }
             self.ui.paint.fringe = scale < 1.5 && !self.set.grey_letters;
-            let look = if self.desk.dark {
-                look::DARK
-            } else {
-                look::LIGHT
-            };
+            let look = self.desk.theme.look(self.desk.dark);
             self.ui.begin(dots, scale, look);
             self.frame.show(
                 &mut self.ui,
@@ -144,7 +140,8 @@ impl App {
     }
 
     fn keep(&mut self, window: &Window) {
-        if self.drive.is_some() {
+        let first = &self.desk.first;
+        if self.drive.is_some() || first.asks && !first.old && !first.taken {
             return;
         }
         self.set.full = window.full();
@@ -226,12 +223,14 @@ fn run() -> Result<u8, String> {
         }
     }
     let mut desk = Desk::default();
-    let kept = if drive.is_some() {
-        String::new()
+    let (kept, set) = if drive.is_some() {
+        (String::new(), settings::read("", &mut desk))
     } else {
-        std::fs::read_to_string(settings::config().join("settings.txt")).unwrap_or_default()
+        let file = settings::config().join("settings.txt");
+        let kept = settings::kept(&file);
+        let set = settings::start(&kept, &mut desk);
+        (kept, set)
     };
-    let set = settings::read(&kept, &mut desk);
     desk.game = game
         .or_else(|| desk.play.game.clone())
         .or_else(|| nxrun::games().into_iter().next());
@@ -288,11 +287,12 @@ fn run() -> Result<u8, String> {
         });
         painted?;
         let driven = app.drive.is_some();
+        let deaf = app.drive.as_ref().is_some_and(|d| !d.hands);
         let fresh = !events.is_empty();
         app.queue.extend(
             events
                 .into_iter()
-                .filter(|e| !driven || matches!(e, Event::Quit)),
+                .filter(|e| !deaf || matches!(e, Event::Quit)),
         );
         let mut go = fresh || due || !app.queue.is_empty();
         if let Some(drive) = &mut app.drive {
@@ -321,6 +321,8 @@ fn run() -> Result<u8, String> {
         }
     }
     app.keep(&window);
+    parts::last::leaves(&mut app.ui, &mut app.desk);
+    app.desk.last.end();
     app.desk.doc.end();
     Ok(0)
 }

@@ -1,6 +1,11 @@
 size 1920 1080
 open rooms
 until Opened rooms
+click 1251,232 right
+click @popup.delete
+see Delete Hollow 2
+key Ctrl+Z
+key Esc
 click 1251,232
 see Hollow 2
 see Shift and an arrow copies
@@ -11,7 +16,7 @@ key Ctrl+Z
 see Undone: Delete Hollow 2
 do tool.cut
 miss Undone
-see Drag a line in a flat view
+see Drag a line across a block
 key Esc
 see an arrow copies
 do tool.thing

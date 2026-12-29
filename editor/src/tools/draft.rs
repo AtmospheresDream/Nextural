@@ -16,6 +16,9 @@ type Row = (&'static str, Value);
 pub struct Draft {
     pub more: Vec<Row>,
     pub around: RefCell<Around>,
+    pub rests: bool,
+    pub doors: Vec<(String, bool)>,
+    pub turns: Option<String>,
     pub spin: Option<Spin>,
     map: Option<String>,
     shown: Option<(Arc<Value>, Vec<Row>)>,
@@ -30,8 +33,18 @@ pub fn noun(list: &str, row: &Value) -> String {
     }
 }
 
+pub const RESTS: [&str; 3] = [
+    "It stays. Pull a white square to change it.",
+    "It stays",
+    "Pull a white square to change it. Ctrl+Z takes it back.",
+];
+
 pub fn takes(id: Do, desk: &mut Desk) -> bool {
     match id {
+        Do::Undo | Do::Delete if desk.draft.rests => {
+            keep(desk);
+            return false;
+        }
         Do::Undo | Do::Delete => drop(desk),
         Do::Redo | Do::Paste | Do::SameKind | Do::Group | Do::Ungroup => return true,
         Do::Copy
@@ -174,4 +187,41 @@ pub fn keep(desk: &mut Desk) {
         (doors, true) => format!(" with {doors} and a light"),
     };
     desk.say(&format!("New {what}{more}. Undo takes it away again."));
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::doc::Doc;
+    use serde_json::json;
+
+    fn drawn(rests: bool) -> Desk {
+        let mut desk = Desk {
+            doc: Doc::shown("a", "{}"),
+            ..Desk::default()
+        };
+        begin(
+            &mut desk,
+            "rooms",
+            json!({"name": "a", "min": [0, 0, 0], "max": [512, 384, 512]}),
+        );
+        show(&mut desk);
+        desk.draft.rests = rests;
+        desk
+    }
+
+    #[test]
+    fn a_room_that_rests_comes_back_with_redo() {
+        let rooms = |desk: &Desk| near::rooms(desk.doc.kept()).len();
+        let mut desk = drawn(true);
+        assert!(!takes(Do::Undo, &mut desk) && rooms(&desk) == 1);
+        desk.doc.undo();
+        assert_eq!(rooms(&desk), 0);
+        desk.doc.redo();
+        assert_eq!(rooms(&desk), 1);
+        let mut desk = drawn(false);
+        assert!(takes(Do::Undo, &mut desk) && rooms(&desk) == 0);
+        assert!(desk.doc.undo_words().is_none());
+    }
 }

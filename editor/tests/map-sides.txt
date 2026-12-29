@@ -9,13 +9,13 @@ click 780,250
 let Ctrl
 see 2 sides
 click @tools.facing
-see 2 matching faces
+see 2 sides match
 key Esc
-miss matching faces
+miss sides match
 miss Two Rooms*
 key Ctrl+F
 click @find.group
-click @popup.tag-number
+click @popup.signal-number
 type 77
-see No map objects
+see Nothing in this map uses
 key Esc

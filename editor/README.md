@@ -34,6 +34,7 @@
 | `plan/mend.rs` | the words for each problem, and the repairs |
 | `live.rs` | the threads that build the shape of the map and look for faults, and what they found |
 | `view/wire.rs` | the lines of the map for all views |
+| `view/plan.rs`, `view/reach.rs` | the filled plan of the looks Above and Inside, and which rooms cannot be reached |
 | `view/scene.rs` | the faces of the map for the 3D view |
 | `view/skins.rs` | textures from the mod and from the installed game |
 | `view/about.rs`, `view/textures.txt` | the words by which a texture is found. One line for each word, a number means `tileNUMBER` |
@@ -198,10 +199,11 @@ Everybody who checks a plan calls `live::faults(plan, &sent, &textures)`, never 
 | Area | Files |
 | --- | --- |
 | Tools and views | `tools/select.rs`, `stands.rs`, `room.rs`, `door.rs`, `block.rs`, `lift.rs`, `light.rs`, `cut.rs`, `draw.rs`, `draft.rs`, `grips.rs`, `handles.rs`, `pull.rs`, `magnet.rs`, `turning.rs`, `go.rs`, `plan/size.rs`, `plan/turn.rs`, `plan/corners.rs`, `plan/near.rs`, `parts/flat.rs`, `parts/space.rs`, `parts/strip.rs`, `view/wire.rs`, `view/pick.rs`, `view/mod.rs` |
-| Right column and faults | `parts/column.rs`, `parts/values.rs`, `parts/shelf.rs`, `parts/checks.rs`, `parts/find.rs`, `parts/guide.rs`, `parts/map_sheet.rs`, `parts/sides.rs`, `parts/stock.rs`, `parts/ties.rs`, `tools/thing.rs`, `tools/connect.rs`, `view/links.rs`, `plan/kinds.rs`, `plan/fields.rs`, `plan/links.rs`, `plan/mend.rs` |
+| Right column and faults | `parts/column.rs`, `parts/values.rs`, `parts/shelf.rs`, `parts/checks.rs`, `parts/find.rs`, `parts/map_sheet.rs`, `parts/sides.rs`, `parts/stock.rs`, `parts/ties.rs`, `tools/thing.rs`, `tools/connect.rs`, `view/links.rs`, `plan/kinds.rs`, `plan/fields.rs`, `plan/links.rs`, `plan/mend.rs` |
 | Textures, models and light | `view/scene.rs`, `view/skins.rs`, `view/about.rs`, `view/models.rs`, `view/sky.rs`, `view/light.rs`, `plan/faces.rs`, `parts/hand.rs`, `parts/browser.rs`, `tools/texture.rs`, and the part for `Tool::Texture` in `parts/strip.rs` |
 | Scripts | `code/`, `luau.rs`, `parts/script.rs`, `parts/pieces.rs`, `parts/log.rs` |
-| Campaign, start and sharing | `parts/campaign.rs`, `survey.rs`, `fresh.rs`, `papers.rs`, `story.rs`, `share.rs`, `reel.rs`, `play.rs`, `doc/disk.rs`, `doc/manifest.rs`, `doc/starts.rs`, `doc/numbers.rs`, `make.rs`, `starts/` |
+| Campaign, start and sharing | `parts/campaign.rs`, `survey.rs`, `fresh.rs` (new mods and maps, the start page of Classic), `home.rs` (the start pages of Above and Inside), `last.rs` (what was open last, with its picture), `papers.rs`, `story.rs`, `share.rs`, `reel.rs`, `play.rs`, `doc/disk.rs`, `doc/manifest.rs`, `doc/starts.rs`, `doc/numbers.rs`, `make.rs`, `starts/` |
+| Looks, first start and tour | `look.rs`, `frame/`, `view/plan.rs`, `view/reach.rs`, `parts/first.rs`, `parts/things.rs`, `parts/tour.rs` with `parts/tour/steps.rs` (what is done, and where the places are) and `parts/tour/show.rs` (how it looks). The plan is in [docs/editor/looks.md](../docs/editor/looks.md) |
 | Used by all of them | `doc/mod.rs`, `doc/keeper.rs`, `live.rs`, `plan/rows.rs`, `plan/patch.rs`, `parts/work.rs`, `desk.rs`, `commands.rs`, `frame.rs`, `lib.rs`, `ui/`, `paint/` |
 
 A few places where areas meet:
@@ -248,6 +250,16 @@ The test displays have no game, so textures are plain there. To see them, name t
 editor/tests/stage 1920x1080 build/editor/quarry --game /path/to/Zortch --drive steps.txt
 ```
 
+`play-tour` is the only test that plays. It begins on the page of the first start, takes the look there, makes the first map with the real mouse and keyboard, plays it in the game until the end screen comes, builds the second room, plays through the door that opens when the enemy is dead, and makes the ZIP. It does so in each look, or only in those named at the end. The program has to lie in an unpacked package, with Foehn and Nextural beside it. It needs `openbox`, `xdotool`, ImageMagick and `unzip`, has no network and no sound, and takes about three minutes for each look. The pictures are put into `play-tour-above` and so on, where you start it.
+
+The Windows program goes through the same test if a script that starts it in Wine stands in the place of `quarry`. The script has to make `$XDG_DATA_HOME/quarry` a link to `AppData/Local/quarry` of its Wine folder, because the test reads the log of the game there. Wine 11 can hang while the window opens, because `stage` asks for drawing without a graphics card. The value `UseEGL` with `N` in `HKEY_CURRENT_USER\Software\Wine\X11 Driver` helps.
+
+```bash
+editor/tests/play-tour quarry-linux/quarry /path/to/Zortch above
+```
+
 The Windows program can be tried in Wine with the same steps. Give Wine a prefix of its own. On the display of `stage`, which draws without a graphics card, Wine 11 hung before the window opened. It worked with a display that uses the integrated graphics, without `LIBGL_ALWAYS_SOFTWARE`, and with a virtual desktop set in Wine. Without the virtual desktop it needs a window manager on that display, like `openbox`.
+
+The game that Play starts there needs a sound output, or `ALSOFT_DRIVERS=mmdevapi` with a silent device behind it. With `ALSOFT_DRIVERS=null` it crashes as soon as a monster makes a sound, because of the OpenAL library that comes with the game. [Testing online play](../docs/spec/online.md) has the reason.
 
 In Wine Quarry fills the screen itself (`Window::spread`). Wine gives a maximised window without a frame a second title bar and a wrong size when a window manager of Linux is running. On Windows and Linux the system does it.

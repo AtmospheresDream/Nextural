@@ -2,9 +2,9 @@
 
 ## Begin
 
-Click a plan in the first window to start a mod with it. Open again lists your recent mods, the last one first. New mod (Ctrl+N) asks for a name, a folder and one of eight maps to begin with: Empty, One room, Two rooms, Key and door, Under the sky, Corridor fight, Arena, Locked in. All but the first can be played as they are. Empty has a short guide for the first room. The folder is the one of your last mod, or `nextural-mods` in the home folder for the first one. Choose picks another.
+Click a plan in the first window to start a mod with it. Open again lists your recent mods, the last one first. New mod (Ctrl+N) asks for a name, a folder and one of eight maps to begin with: Empty, One room, Two rooms, Key and door, Under the sky, Corridor fight, Arena, Locked in. All but the first can be played as they are. For an empty one with a tour through the first room there is Help, Make your first map. The folder is the one of your last mod, or `nextural-mods` in the home folder for the first one. Choose picks another.
 
-If Zortch is not found, Tools, Folder of Zortch says where it is.
+If Zortch is not found, the first window says so and has a button to choose its folder. Tools, Folder of Zortch does the same later. Quarry also looks in the folders below and above the one you choose.
 
 ## The campaign page
 
@@ -13,7 +13,7 @@ Ctrl+M shows the whole mod, and leads back to the map. Above are all maps from t
 Below on the left is the list of maps. When the list is wide enough, the Script column shows the file as soon as you add a script. Choose a map and press F4 to open its script. Del removes the selected map.
 
 - New map offers the same eight maps, and a copy of the chosen one. It comes after the chosen map.
-- The folder button adds a map from a file. The arrows move a map, also into the next episode. The cross takes it out. When two maps share a folder or one folder contains the other, Quarry leaves the files in place. It also keeps plans that another map links to. If taking out a map would make another one open a different plan next time, Quarry tells you which map and leaves both alone.
+- From a file adds a map from a file. Earlier and Later move a map, also into the next episode. Remove takes it out. In Classic these are small pictures: a folder, two arrows and a cross. When two maps share a folder or one folder contains the other, Quarry leaves the files in place. It also keeps plans that another map links to. If taking out a map would make another one open a different plan next time, Quarry tells you which map and leaves both alone.
 - The last column says whether the map can be played. If not, it says what is wrong, and the small button at the end of the row goes there.
 
 The right column has the title, author, version and text of the mod, and for the chosen map its title, music, sky, story, start and exit. The author is remembered for the next mod.
@@ -26,7 +26,7 @@ Undo works for all of this, also for new and removed maps. The files on the disk
 
 ## Files and numbers
 
-Below on the right are the scripts, texts, music, sounds and pictures of the mod, with the maps that use them. The folder button copies a file into the right place: pictures to `mapskin`, music to `music`, sounds to `assets/data3/sound_dyn`. Two clicks open a script or a text in the script window.
+Below on the right are the scripts, texts, music, sounds and pictures of the mod, with the maps that use them. Add, in Classic the folder, copies a file into the right place: pictures to `mapskin`, music to `music`, sounds to `assets/data3/sound_dyn`. Two clicks open a script or a text in the script window.
 
 If a file with that name is there already, Quarry asks: Replace, Keep both, which gives the new one a number, or Cancel. A replaced file changes on the disk when you save. The old one then goes to `copies`, and Undo brings it back.
 
@@ -50,7 +50,7 @@ All this needs `nextural.dll` beside Quarry, as in the finished download. A Quar
 
 ## Make ZIP
 
-File, Make ZIP builds all maps with full light, runs the same check as `nextural-check`, and writes one file that others can install. If something is wrong, a list says what, and a click goes there. The file does not get the plans.
+File, Make ZIP builds all maps with the light of the game, runs the same check as `nextural-check`, and writes one file that others can install. If something is wrong, a list says what, and a click goes there. The file does not get the plans.
 
 ## Publish
 

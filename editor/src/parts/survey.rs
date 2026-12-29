@@ -1,7 +1,7 @@
 use crate::live::{self, Body, bodies};
 use crate::plan::{Class, Place, mend, rows};
 use crate::window::Waker;
-use nxmap::{Problem, Weight};
+use nxmap::{Problem, Stuff, Weight};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -25,6 +25,7 @@ pub struct Seen {
     pub rooms: Vec<Room>,
     pub lines: Vec<[[f32; 3]; 2]>,
     pub fill: Vec<[[f32; 3]; 3]>,
+    pub ways: Vec<[[f32; 3]; 3]>,
     pub doors: Vec<[[f64; 3]; 2]>,
     pub enemies: Vec<[f64; 3]>,
     pub kinds: Vec<String>,
@@ -99,7 +100,7 @@ fn outline(fill: &[[[f32; 3]; 3]]) -> Vec<[[f32; 3]; 2]> {
     once.map(|e| e.0).collect()
 }
 
-const BROKEN: &str = "This map cannot be read. See the last change to it.";
+const BROKEN: &str = "This map cannot be read since the last change. Undo takes it back.";
 
 pub fn check(
     plan: &Value,
@@ -117,11 +118,24 @@ pub fn check(
 
 pub fn look(plan: &Value) -> Seen {
     let mut out = Seen::default();
-    let shape = || bodies(plan, &nxmap::geometry(plan));
-    let Ok(all) = catch_unwind(AssertUnwindSafe(shape)) else {
+    let shape = || {
+        let geometry = nxmap::geometry(plan);
+        (bodies(plan, &geometry), geometry)
+    };
+    let Ok((all, geometry)) = catch_unwind(AssertUnwindSafe(shape)) else {
         out.fault = Some(BROKEN.into());
         return out;
     };
+    let small = |p: &[f64; 3]| p.map(|v| v as f32);
+    let ways = geometry.solids.iter().filter(|s| s.stuff == Stuff::Air);
+    for face in ways
+        .filter(|s| s.place.list == "doors")
+        .flat_map(|s| &s.faces)
+    {
+        for i in 2..face.len() {
+            out.ways.push([&face[0], &face[i - 1], &face[i]].map(small));
+        }
+    }
     for body in &all {
         match body.class {
             Class::Room

@@ -71,7 +71,9 @@ impl Sides {
         self.read(desk);
         let ink = ui.look().ink;
         let mut sheet = Sheet::new(ui, "values", room);
-        sheet.says("Selected", &[(&self.words, ink)], "", "", false);
+        if sheet.ui.look().is_classic() {
+            sheet.says("Selected", &[(&self.words, ink)], "", "", false);
+        }
         let (now, usual) = (self.texture.as_str(), self.usual.as_str());
         let pick = skin(
             &mut sheet,

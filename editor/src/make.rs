@@ -253,7 +253,7 @@ impl Shelf {
             Ok::<_, String>(files)
         };
         let files = catch_unwind(AssertUnwindSafe(build)).unwrap_or_else(|_| {
-            Err("The map cannot be built. See the last change to it.".into())
+            Err("The map cannot be built since the last change. Undo takes it back.".into())
         })?;
         let maps = self.0.join("maps");
         let name = mark(plan, light);

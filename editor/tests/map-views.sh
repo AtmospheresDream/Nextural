@@ -25,14 +25,14 @@ key Esc
 wait 100
 miss When it dies
 click @column.map
-see Usual textures
+see Default textures
 click 1296,340
 see When it dies
-miss Usual textures
+miss Default textures
 click @column.map
-see Usual textures
+see Default textures
 do tool.texture
-miss Usual textures
+miss Default textures
 see tile157
 key Esc
 key Esc

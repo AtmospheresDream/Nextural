@@ -3,12 +3,15 @@ pub mod campaign;
 pub mod checks;
 pub mod column;
 pub mod find;
+pub mod first;
 pub mod flat;
 pub mod fresh;
-pub mod guide;
 pub mod hand;
+pub mod home;
+pub mod last;
 pub mod log;
 pub mod map_sheet;
+pub mod options;
 pub mod papers;
 pub mod pieces;
 pub mod play;
@@ -23,7 +26,9 @@ pub mod stock;
 pub mod story;
 pub mod strip;
 pub mod survey;
+pub mod things;
 pub mod ties;
+pub mod tour;
 pub mod values;
 pub mod work;
 
@@ -57,10 +62,12 @@ pub struct Parts {
     pub log: log::Log,
     pub campaign: campaign::Campaign,
     pub play: play::Play,
+    pub first: first::First,
+    pub tour: tour::Tour,
 }
 
 impl Parts {
-    pub fn all(&mut self) -> [&mut dyn Part; 10] {
+    pub fn all(&mut self) -> [&mut dyn Part; 12] {
         [
             &mut self.work,
             &mut self.strip,
@@ -72,6 +79,8 @@ impl Parts {
             &mut self.log,
             &mut self.campaign,
             &mut self.play,
+            &mut self.first,
+            &mut self.tour,
         ]
     }
 }

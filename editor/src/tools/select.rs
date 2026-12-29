@@ -3,7 +3,7 @@ use super::{Hand, Space, grips, magnet, stands};
 use crate::commands::Do;
 use crate::desk::{Desk, Kind, Tool};
 use crate::keys;
-use crate::look::{thin, view as colour};
+use crate::look::{Theme, thin, view as colour};
 use crate::paint::area;
 use crate::plan::rows::Rows;
 use crate::plan::size::{self, Limits};
@@ -224,9 +224,10 @@ impl Select {
 
     fn clicks(ui: &Ui, hits: &[Hit], was: bool, desk: &mut Desk) {
         let more = keys::ctrl(ui.mods);
+        let through = desk.theme == Theme::Classic || keys::alt(ui.mods);
         let on = hits.iter().position(|h| desk.doc.is_chosen(&h.place));
         let next = match on {
-            Some(i) if was && !more => hits.get((i + 1) % hits.len()),
+            Some(i) if was && !more && through => hits.get((i + 1) % hits.len()),
             _ => hits.first(),
         };
         match next {

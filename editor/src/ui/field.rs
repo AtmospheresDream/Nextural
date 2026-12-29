@@ -88,6 +88,10 @@ impl Edit {
         self.go(self.words.len(), true);
     }
 
+    fn is_all(&self) -> bool {
+        self.anchor == 0 && self.caret == self.words.len()
+    }
+
     fn before(&self, word: bool) -> usize {
         let left = &self.words[..self.caret];
         if word {
@@ -184,6 +188,7 @@ pub struct Field<'a> {
     pub tall: bool,
     pub dim: bool,
     pub game: bool,
+    pub whole: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -322,7 +327,8 @@ impl Ui {
     pub fn field(&mut self, name: &str, area_: Area, words: &str, style: &Field) -> Option<String> {
         let look = self.look();
         let me = id(name);
-        let ground = if style.changed {
+        let classic = look.is_classic();
+        let ground = if style.changed && classic {
             look.changed
         } else {
             look.field
@@ -337,6 +343,9 @@ impl Ui {
         }
         let touch = self.touch(name, area_);
         let mut here = self.ring(name);
+        if here {
+            self.found(name, area_);
+        }
         let mut out = None;
         if touch.over || touch.held.is_some() {
             self.cursor = Shape::Text;
@@ -353,14 +362,23 @@ impl Ui {
             }
             self.edit = Some(edit);
         }
-        if !style.bare {
+        if !classic {
+            let low = area_.y + area_.h;
+            let (left, long) = (room.x, area_.x + area_.w - room.x);
+            if here {
+                self.paint.fill(area(left, low - 1.0, long, 2.0), look.ink);
+            } else if touch.over || !style.bare {
+                let tint = if touch.over { look.ink } else { look.line2 };
+                self.paint.across(left, low, long, tint);
+            }
+        } else if !style.bare {
             let hot = here || touch.over;
             self.paint
                 .frame(area_, if hot { look.on_line } else { look.line2 });
         } else if here {
             self.paint.frame(area_, look.on_line);
         }
-        if !style.icon.is_empty() {
+        if !style.icon.is_empty() && classic {
             let side = room.left(16.0);
             self.paint
                 .icon(style.icon, side.x - 2.0, area_.y + 1.0, 255);
@@ -388,12 +406,15 @@ impl Ui {
                 let row = lay.rows[row.min(lay.rows.len() - 1)];
                 ui.nearest(&edit.words, row, ui.mouse[0] - origin[0] + edit.off)
             };
-            if touch.twice || enters && !style.icon.is_empty() {
+            if touch.twice || enters && (style.whole || !style.icon.is_empty()) {
                 edit.all();
             } else if touch.press == Some(Button::Left) {
                 let at = spot(self, &lay, &edit);
                 edit.go(at, keys::shift(self.mods));
-            } else if touch.held == Some(Button::Left) && touch.by != [0.0; 2] {
+            } else if touch.held == Some(Button::Left)
+                && touch.by != [0.0; 2]
+                && !(style.whole && edit.is_all())
+            {
                 let at = spot(self, &lay, &edit);
                 edit.go(at, true);
             }
@@ -515,7 +536,7 @@ impl Ui {
             self.say([x, y], &edit.words[a..b], look.ink);
             if on && i == here {
                 self.paint.down((x + caret).round(), y, 16.0, look.ink);
-                self.typing = Some(area(x + caret, y, 1.0, 16.0));
+                self.typing = Some(area(x + caret, y, 1.0, 16.0).times(self.zoom));
             }
         }
     }
@@ -531,6 +552,7 @@ impl Ui {
         let words = kind.show(value);
         let style = Field {
             unit: kind.unit,
+            whole: true,
             hint: if value.is_nan() { "mixed" } else { "" },
             ..*style
         };

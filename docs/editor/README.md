@@ -2,17 +2,19 @@
 
 Quarry is a program of its own in `editor/`, in Rust, for Linux and Windows. It draws its window itself with OpenGL. SDL 3 opens the window and, on Linux, the file dialogs, and the reader and builder of maps is the crate `rust/nxmap`.
 
-Quarry opens a mod, shows its maps in four views and checks them while you work. Rooms, doors, blocks, lifts and lights are drawn and changed in these views. The 3D view shows the textures, models and light of the game, scripts have a window of their own, and F9 starts the map in the game. The campaign page has the whole mod: the order of the maps, episodes, story and numbers. File, Make ZIP packs it for others.
+Quarry opens a mod, shows its maps from above, from the sides and in 3D, and checks them while you work. It has three looks. Above and Inside have one large view, Classic has four. Rooms, doors, blocks, lifts and lights are drawn and changed in these views. The 3D view shows the textures, models and light of the game, scripts have a window of their own, and F9 starts the map in the game. The campaign page has the whole mod: the order of the maps, episodes, story and numbers. File, Make ZIP packs it for others.
 
 The guide for authors, with pictures, is [docs/sdk/editor.md](../sdk/editor.md). Their first map is [docs/sdk/make-a-map.md](../sdk/make-a-map.md).
 
-- [first-level.md](first-level.md): a first level in ten minutes. It is also the README of the download
+- [first-level.md](first-level.md): the first start, the tour, and a first level by hand. It is also the README of the download
+- [keys.md](keys.md): every key and every use of the mouse. A test compares it with the program
 - [building.md](building.md): how to draw and change rooms, doors, blocks, lifts and lights
 - [things.md](things.md): put things into a map, change them, connect them, find them, and repair what is wrong
 - [textures.md](textures.md): textures, your own pictures, models, sky and light
 - [campaign.md](campaign.md): begin a mod, put its maps in order, story and numbers, play, make a ZIP, publish
 - [scripts.md](scripts.md): the script window, with and without writing code
 - [frame.md](frame.md): how the program is put together and where a new part goes
+- [looks.md](looks.md): the three looks, the page of the first start and the tour, for people who work on them
 - [drive.md](drive.md): how to use the program from a script, without a mouse
 - [Working on Quarry](https://github.com/AtmospheresDream/Nextural/blob/main/editor/README.md): the modules, and how to add a command, a tool, a panel or a change
 
@@ -27,7 +29,7 @@ The guide for authors, with pictures, is [docs/sdk/editor.md](../sdk/editor.md).
 - A file that you remove, from a map or from the list of files, stays on the disk until you save. Then it goes to `copies`.
 - Groups are kept in the plan, as `"editor": {"group": 1}` in each row. What is hidden is not kept.
 
-Quarry looks for Zortch in the Steam libraries and only reads from it. Tools, Folder of Zortch names another place, and so does `--game FOLDER`. Without the game it works too, with plain walls.
+Quarry looks for Zortch in the Steam libraries and only reads from it. If it finds none, the first window says so and has a button to choose the folder. Tools, Folder of Zortch does the same later, and so does `--game FOLDER`. The folder above or below the right one is good enough. Without the game Quarry works too, with plain walls.
 
 Quarry tries OpenGL 3.3 first. If the driver fails a start-up check or cannot show the first picture, Quarry tries 2.1. Use `--gl21` to go straight to OpenGL 2.1.
 
@@ -45,7 +47,7 @@ The first line fetches SDL 3.4.22, checks its sum and builds it for linking into
 
 To test the graphics fallback on Linux, run `cd editor && cargo build && tests/graphics target/debug`. The test uses Mesa on Xvfb and ImageMagick's `convert`. It hides OpenGL functions and interrupts the display while Quarry opens Two Rooms.
 
-`make test-editor` runs the checks without a window. `make test-editor-window` opens Quarry on a display of its own (Xvfb) and uses it with the scripts in `editor/tests`. Its pictures are then in `build/editor/pictures`. Each release build for Linux goes through `editor/tests/links`, which stops when the program needs a library that a player may not have, or a newer Linux than glibc 2.34. The one for Windows goes through `tools/windows/check`, which stops when it needs a newer Windows than Vista. [Windows Vista and 7](../old-windows.md) has more. Three functions would ask for a newer one: `build.rs` leaves out `pidfd_spawnp` and `pidfd_getpid`, which Rust can do without, and `src/older.rs` takes the older version of `hypot`.
+`make test-editor` runs the checks without a window. `make test-editor-window` opens Quarry on a display of its own (Xvfb) and uses it with the scripts in `editor/tests`. `JOBS=2` in front of it runs two at a time instead of all at once. Its pictures are then in `build/editor/pictures`. Each release build for Linux goes through `editor/tests/links`, which stops when the program needs a library that a player may not have, or a newer Linux than glibc 2.34. The one for Windows goes through `tools/windows/check`, which stops when it needs a newer Windows than Vista. [Windows Vista and 7](../old-windows.md) has more. Three functions would ask for a newer one: `build.rs` leaves out `pidfd_spawnp` and `pidfd_getpid`, which Rust can do without, and `src/older.rs` takes the older version of `hypot`.
 
 ## The download
 
@@ -53,19 +55,20 @@ To test the graphics fallback on Linux, run `cd editor && cargo build && tests/g
 tools/pack-quarry
 ```
 
-This builds all of it, SDL too if it is missing, and writes to `build/quarry`: a folder and a `.tar.gz` for Linux, a `.zip` for Windows, and `SHA256SUMS`. Beside the program lie `nextural.dll`, the loader that F9 uses, `nextural-check` for the ZIP and the page Publish, and Foehn for Linux, together with the documents and the examples. This loader is newer than the published one with the number in `VERSION`, so it and Foehn get a name of their own, such as `1.1.0-beta.6-quarry.0.1.1`. A loader with such a name does not look for updates of itself. It can play together with the version at the front of its name, except on floors that the game builds by itself.
+This builds all of it, SDL too if it is missing, and writes to `build/quarry`: a folder and a `.tar.gz` for Linux, a `.zip` for Windows, and `SHA256SUMS`. Beside the program lie `nextural.dll`, the loader that F9 uses, `nextural-check` for the ZIP and the page Publish, and Foehn for Linux, together with the documents and the examples. This loader is newer than the published one with the number in `VERSION`, so it and Foehn get a name of their own, such as `1.1.0-beta.6-quarry.0.2.0`. A loader with such a name does not look for updates of itself. It can play together with the version at the front of its name, except on floors that the game builds by itself.
 
-The pictures in `docs/sdk/pictures` come from the tests `map-first-level`, `map-guide-pictures` and, for the first map, `map-make-a-map`. After a change of the look copy them from `build/editor/pictures`, reduce them to 256 colours, and write their sums into `tools/scan-binaries.txt`. They are made without the game, because nothing of the game may stand in this repository.
+The pictures in `docs/sdk/pictures` come from the tests `map-first-level`, `map-guide-pictures` and, for the first map, `map-make-a-map`. `editor/tests/run build/editor/quarry build/editor/pictures map-first-level map-guide-pictures map-make-a-map` runs only these three. After a change of the look copy them from `build/editor/pictures`, reduce them to 256 colours, and write their sums into `tools/scan-binaries.txt`. They are made without the game, because nothing of the game may stand in this repository.
 
 ## Where it keeps things
 
 | What | Linux | Windows |
 | --- | --- | --- |
-| `settings.txt`: colours, size, keys, the last ten files, the author, the folder of Zortch | `~/.config/quarry` | `%APPDATA%\Quarry` |
+| `settings.txt`: look, colours, size, keys, the last ten files, the author, the folder of Zortch | `~/.config/quarry` | `%APPDATA%\Quarry` |
 | `copies`: what a file was before it was saved | `~/.local/share/quarry` | `%LOCALAPPDATA%\Quarry` |
 | `rescue`: work that was not saved | `~/.local/share/quarry` | `%LOCALAPPDATA%\Quarry` |
 | `made`: maps that are built already, can be deleted | `~/.local/share/quarry` | `%LOCALAPPDATA%\Quarry` |
 | `game`: the copy of Zortch for tests, can be deleted | `~/.local/share/quarry` | `%LOCALAPPDATA%\Quarry` |
+| `last`: a picture and the name of the map you last worked on in each of the last ten mods, for the first window. Can be deleted | `~/.local/share/quarry` | `%LOCALAPPDATA%\Quarry` |
 | `crash.txt`: the last crash | `~/.local/share/quarry` | `%LOCALAPPDATA%\Quarry` |
 
 `settings.txt` has one setting in each line. `grey_letters yes` turns off the coloured edges of small letters.

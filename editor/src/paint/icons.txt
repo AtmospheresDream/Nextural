@@ -288,3 +288,123 @@ y crisp : M1.5 2.5h5v11h-5zM9.5 2.5h5v11h-5z
 = cut-one 16
 y crisp : M1.5 2.5h5v11h-5z
 k crisp : M9.5 5v-2.5h2M13 2.5h1.5V5M9.5 7v2M14.5 7v2M9.5 11v2.5h2M13 13.5h1.5V11
+= above.tool.select 26
+raw fill=#14180f : M7 2L7 21L11.6 16.8L14.8 23.6L17.8 22.2L14.7 15.6L21 15.2z
+= above.tool.room 26
+raw fill=#1b0f15 : M2 4h22v18h-22z
+= above.tool.door 26
+raw fill=#1b0f15 : M0 5h11v16h-11z
+raw fill=#1b0f15 : M15 5h11v16h-11z
+raw fill=#1b0f15 : M10 9h6v8h-6z
+raw fill=#f0a043 : M11.5 7h3v12h-3z
+= above.tool.block 26
+raw fill=#1b0f15 : M2 4h22v18h-22z
+raw fill=#d5d8c8 : M9 9h8v8h-8z
+= above.tool.lift 26
+raw fill=#1b0f15 : M2 4h22v18h-22z
+raw fill=#f0a043 : M6 17h14v2.5h-14z
+raw fill=#f0a043 : M13 6L17.5 11.5h-3v4h-3v-4h-3z
+= above.tool.thing 26
+raw fill=#1b0f15 : M2 4h22v18h-22z
+raw fill=#ff6c5c : M8.5 11h9v8h-9z
+raw fill=#ff6c5c : M12 6h2v6h-2z
+= above.tool.light 26
+raw fill=#1b0f15 : M2 4h22v18h-22z
+raw fill=#f3ecc0 : M13 8.5L17.5 13L13 17.5L8.5 13z
+= above.tool.conn 26
+raw fill=#1b0f15 : M2 4h22v18h-22z
+raw fill=#c79bff : M5.5 7h5v5h-5z
+raw wide=2 line=#c79bff : M10 11L17 16
+raw fill=#c79bff : M20.5 19L13.8 17.6L17.8 12.8z
+= above.tool.tex 26
+raw fill=#1b0f15 : M2 4h22v18h-22z
+raw wide=1.4 line=#d5d8c8 : M2 10h22M2 16h22M9 4v6M18 4v6M13.5 10v6M9 16v6M18 16v6
+= above.tool.cut 26
+raw fill=#1b0f15 : M2 4h17L2 19z
+raw fill=#1b0f15 : M24 7v15h-17z
+= above.sign 20
+raw fill=#14180f : M0 0h20v20h-20z
+raw fill=#d5d8c8 : M6 5h14v9h-14z
+= above.radio 14
+raw wide=1.5 line=#6d7460 : M13 7a6 6 0 1 1-12 0a6 6 0 1 1 12 0z
+= above.radio.on 14
+raw wide=1.5 line=#14180f : M13 7a6 6 0 1 1-12 0a6 6 0 1 1 12 0z
+raw fill=#14180f : M10 7a3 3 0 1 1-6 0a3 3 0 1 1 6 0z
+= above.dial 17
+raw line=#6d7460 : M16 8.5a7.5 7.5 0 1 1-15 0a7.5 7.5 0 1 1 15 0z
+= above.err 16
+raw fill=#9e1b0c : M1 1h14v14h-14z
+raw wide=2 line=#d5d8c8 : M5 5L11 11M11 5L5 11
+= above.warn 16
+raw fill=#14180f : M8 1L16 15h-16z
+raw fill=#d5d8c8 : M7 5.5h2v5h-2z
+raw fill=#d5d8c8 : M7 11.5h2v2h-2z
+= above.ptr 16
+raw fill=#14180f : M3 1v11.5l2.7-2.4l2 4.5l1.8-.8l-2-4.5h3.7z
+= above.x 16
+raw wide=1.5 line=#14180f : M3 3L13 13M13 3L3 13
+= above.plus 16
+raw wide=1.5 line=#14180f : M8 2v12M2 8h12
+= above.go 16
+raw fill=#f3efe2 : M2 0L15 8L2 16z
+= above.go.off 16
+raw fill=#717864 : M2 0L15 8L2 16z
+= inside.tool.select 26
+raw fill=#cdbfbd : M7 2L7 21L11.6 16.8L14.8 23.6L17.8 22.2L14.7 15.6L21 15.2z
+= inside.tool.room 26
+raw wide=2 line=#cdbfbd : M3 5h20v16h-20z
+= inside.tool.door 26
+raw wide=2 line=#cdbfbd : M1 6h9v14h-9z
+raw wide=2 line=#cdbfbd : M16 6h9v14h-9z
+raw fill=#f0a043 : M11.5 7h3v12h-3z
+= inside.tool.block 26
+raw wide=2 line=#cdbfbd : M3 5h20v16h-20z
+raw fill=#cdbfbd : M9 9h8v8h-8z
+= inside.tool.lift 26
+raw wide=2 line=#cdbfbd : M3 5h20v16h-20z
+raw fill=#f0a043 : M6 17h14v2.5h-14z
+raw fill=#f0a043 : M13 6L17.5 11.5h-3v4h-3v-4h-3z
+= inside.tool.thing 26
+raw wide=2 line=#cdbfbd : M3 5h20v16h-20z
+raw fill=#ff6c5c : M8.5 11h9v8h-9z
+raw fill=#ff6c5c : M12 6h2v6h-2z
+= inside.tool.light 26
+raw wide=2 line=#cdbfbd : M3 5h20v16h-20z
+raw fill=#f3ecc0 : M13 8.5L17.5 13L13 17.5L8.5 13z
+= inside.tool.conn 26
+raw wide=2 line=#cdbfbd : M3 5h20v16h-20z
+raw fill=#c79bff : M5.5 7h5v5h-5z
+raw wide=2 line=#c79bff : M10 11L17 16
+raw fill=#c79bff : M20.5 19L13.8 17.6L17.8 12.8z
+= inside.tool.tex 26
+raw wide=2 line=#cdbfbd : M3 5h20v16h-20z
+raw wide=1.4 line=#cdbfbd : M2 10h22M2 16h22M9 4v6M18 4v6M13.5 10v6M9 16v6M18 16v6
+= inside.tool.cut 26
+raw wide=2 line=#cdbfbd : M3 5h14L3 17.5zM23 9v12h-14z
+= inside.sign 20
+raw fill=#f3efe2 : M0 0h20v20h-20z
+raw fill=#38232f : M6 5h14v9h-14z
+= inside.radio 14
+raw wide=1.5 line=#a5929b : M13 7a6 6 0 1 1-12 0a6 6 0 1 1 12 0z
+= inside.radio.on 14
+raw wide=1.5 line=#f3efe2 : M13 7a6 6 0 1 1-12 0a6 6 0 1 1 12 0z
+raw fill=#f3efe2 : M10 7a3 3 0 1 1-6 0a3 3 0 1 1 6 0z
+= inside.dial 17
+raw line=#a5929b : M16 8.5a7.5 7.5 0 1 1-15 0a7.5 7.5 0 1 1 15 0z
+= inside.err 16
+raw fill=#ff8d7d : M1 1h14v14h-14z
+raw wide=2 line=#38232f : M5 5L11 11M11 5L5 11
+= inside.warn 16
+raw fill=#f3efe2 : M8 1L16 15h-16z
+raw fill=#38232f : M7 5.5h2v5h-2z
+raw fill=#38232f : M7 11.5h2v2h-2z
+= inside.ptr 16
+raw fill=#f3efe2 : M3 1v11.5l2.7-2.4l2 4.5l1.8-.8l-2-4.5h3.7z
+= inside.x 16
+raw wide=1.5 line=#f3efe2 : M3 3L13 13M13 3L3 13
+= inside.plus 16
+raw wide=1.5 line=#f3efe2 : M8 2v12M2 8h12
+= inside.go 16
+raw fill=#1b0f15 : M2 0L15 8L2 16z
+= inside.go.off 16
+raw fill=#94828b : M2 0L15 8L2 16z

@@ -23,7 +23,7 @@ const GROUPS: [(&str, Option<Class>); 9] = [
     ("Pick-ups", Some(Class::Item)),
     ("Boxes, sounds", Some(Class::Trigger)),
     ("Lights", Some(Class::Light)),
-    ("Tag number", None),
+    ("Signal number", None),
 ];
 const ROWS: usize = 4095;
 
@@ -154,7 +154,7 @@ impl Find {
         let mut done = ui.pressed_in("find.words", &[keys::ENTER, keys::PAD_ENTER]);
         let style = Field {
             hint: if by_tag {
-                "tag number"
+                "signal number"
             } else {
                 "part of a name, a kind or a room"
             },
@@ -180,7 +180,7 @@ impl Find {
             ui.say(
                 [summary.x, summary.y + 5.0],
                 &format!(
-                    "Senders {}     Receivers {}{script}",
+                    "{} send it     {} wait for it{script}",
                     self.senders.len(),
                     self.receivers.len()
                 ),
@@ -218,9 +218,9 @@ impl Find {
                 self.senders.contains(&entry.place),
                 self.receivers.contains(&entry.place),
             ) {
-                (true, true, true) => "Sends and receives",
-                (true, true, false) => "Sends",
-                (true, false, true) => "Receives",
+                (true, true, true) => "Sends it and waits for it",
+                (true, true, false) => "Sends it",
+                (true, false, true) => "Waits for it",
                 _ => &entry.kind,
             };
             ui.say_in(kind, role, look.dim);
@@ -232,8 +232,8 @@ impl Find {
         let every: Vec<Place> = found.iter().map(|e| e.place).collect();
         if found.is_empty() {
             let words = match (by_tag, self.tag) {
-                (true, None) => "Type a non-zero tag number.",
-                (true, Some(_)) => "No map objects use this tag.",
+                (true, None) => "Type the number that connected things share.",
+                (true, Some(_)) => "Nothing in this map uses this number.",
                 _ => "Nothing in this map has that name.",
             };
             ui.say([room.x + 8.0, room.y + 6.0], words, look.dim);
@@ -339,7 +339,7 @@ impl Part for Find {
             self.read(desk);
             let mut done = false;
             let title = if self.group == TAG {
-                "Find a tag"
+                "Find by signal number"
             } else {
                 "Find by name"
             };
@@ -357,7 +357,7 @@ impl Part for Find {
             let mut done = false;
             ui.dialog(
                 "numbers",
-                "Numbers of the map",
+                "What is in the map",
                 [320.0, high],
                 |ui, mut room| {
                     let look = ui.look();
@@ -390,12 +390,12 @@ impl Part for Find {
             }
             Do::Numbers => ui.open_dialog("numbers"),
             Do::JumpNodes => match nxmap::jump_nodes(desk.doc.kept()) {
-                Err(why) => desk.say(&why),
+                Err(why) => desk.fails(&why),
                 Ok(nodes) if nodes.is_empty() => {
-                    desk.say("No new jumps found. Check the height above the ledges.")
+                    desk.say("No new jumps found. An enemy needs room above the ledge.")
                 }
                 Ok(nodes) => {
-                    let added: Vec<_> = desk.doc.change("Add jump nodes", |plan| {
+                    let added: Vec<_> = desk.doc.change("Add jumps for enemies", |plan| {
                         nodes
                             .into_iter()
                             .filter_map(|row| rows::add(plan, "actors", row))
@@ -404,7 +404,7 @@ impl Part for Find {
                     desk.shown.triggers = true;
                     desk.doc.choose(&added);
                     desk.say(&format!(
-                        "Added {} jump nodes. Drag one to move the landing.",
+                        "{} jump nodes added. Drag one to move where an enemy lands.",
                         added.len()
                     ));
                 }

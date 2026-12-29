@@ -545,7 +545,8 @@ pub fn take(desk: &mut Desk, at: usize) {
         } else {
             "Click puts it down, a drag turns it."
         };
-        desk.say(&format!("{}. {how}", kind.says));
+        let says = kind.says.trim_end_matches('.');
+        desk.say(&format!("{says}. {how}"));
     }
 }
 

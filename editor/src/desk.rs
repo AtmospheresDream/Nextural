@@ -1,6 +1,7 @@
 use crate::commands::Do;
 use crate::doc::Doc;
 use crate::live::Live;
+use crate::look::Theme;
 use crate::paint::Area;
 use crate::parts;
 use crate::plan::{Class, Place, kinds::other_title};
@@ -55,17 +56,23 @@ impl Tool {
     pub fn help(self) -> &'static str {
         match self {
             Tool::Select => {
-                "Drag moves, Shift and drag copies. Shift and drag on a wall in 3D pushes it."
+                "Drag moves it, Shift and drag copies it. In 3D, Shift and drag pushes a wall."
             }
-            Tool::Room => "Drag in a flat view. Enter keeps it, Esc drops it.",
+            Tool::Room => {
+                "Drag a box in Top. It cuts out a room, which stays when you let go. Esc drops it."
+            }
             Tool::Door => "Click a wall between two rooms. Esc ends.",
-            Tool::Block => "Drag in a flat view. Enter keeps it, Esc drops it.",
-            Tool::Lift => "Drag in a flat view. Enter keeps it, Esc drops it.",
+            Tool::Block => {
+                "Drag a box in Top, Front or Side. It stays when you let go. Esc drops it."
+            }
+            Tool::Lift => {
+                "Drag a box in Top where the lift stands. It stays when you let go. Esc drops it."
+            }
             Tool::Thing => "Click puts down a thing. Esc ends.",
             Tool::Light => "Click puts down a light. Esc ends.",
-            Tool::Connect => "Click a thing, then what it sets off",
+            Tool::Connect => "Click a switch or an enemy, then what it sets off. Esc ends.",
             Tool::Texture => "Click takes a texture, right click puts it on. Esc ends.",
-            Tool::Cut => "Drag a line in a flat view. Enter cuts, Esc drops it.",
+            Tool::Cut => "Drag a line across a block. Enter cuts it there, Esc drops the line.",
         }
     }
 
@@ -133,6 +140,25 @@ impl Kind {
             Kind::Space | Kind::Top => (0, 2, 1.0),
             Kind::Front => (0, 1, -1.0),
             Kind::Side => (2, 1, -1.0),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sight {
+    pub main: Kind,
+    pub flat: Kind,
+    pub open: Option<bool>,
+    pub parts: [f32; 3],
+}
+
+impl Default for Sight {
+    fn default() -> Self {
+        Sight {
+            main: Kind::Top,
+            flat: Kind::Top,
+            open: None,
+            parts: [0.55, 0.58, 0.5],
         }
     }
 }
@@ -208,6 +234,7 @@ pub struct Facts {
 #[derive(Clone, Debug, Default)]
 pub struct Status {
     pub said: String,
+    pub bad: bool,
     pub count: u64,
     pub chosen: String,
     pub place: String,
@@ -267,6 +294,8 @@ pub struct Desk {
     pub grasp: Option<(u64, [f64; 3])>,
     pub dark: bool,
     pub letters: f32,
+    pub theme: Theme,
+    pub sight: Sight,
     pub shown: Shown,
     pub facts: Facts,
     pub status: Status,
@@ -286,6 +315,9 @@ pub struct Desk {
     pub log: parts::log::Shared,
     pub campaign: parts::campaign::Shared,
     pub play: parts::play::Shared,
+    pub first: parts::first::Shared,
+    pub last: parts::last::Shared,
+    pub tour: parts::tour::Shared,
     pub sample: bool,
     pub samples: parts::sample::Shared,
 }
@@ -331,6 +363,8 @@ impl Default for Desk {
             grasp: None,
             dark: false,
             letters: 1.0,
+            theme: Theme::Classic,
+            sight: Sight::default(),
             shown: Shown {
                 rooms: true,
                 blocks: true,
@@ -363,6 +397,9 @@ impl Default for Desk {
             log: Default::default(),
             campaign: Default::default(),
             play: Default::default(),
+            first: Default::default(),
+            last: Default::default(),
+            tour: Default::default(),
             sample: false,
             samples: Default::default(),
         }
@@ -406,8 +443,14 @@ impl Desk {
         }
     }
 
+    pub fn fails(&mut self, why: &str) {
+        self.say(why);
+        self.status.bad = true;
+    }
+
     pub fn say(&mut self, words: &str) {
-        self.status.said = words.into();
+        self.status.bad = false;
+        self.status.said = words.trim_end().replace('\n', ". ");
         self.status.count += 1;
     }
 
@@ -416,7 +459,9 @@ impl Desk {
         if !self.status.said.is_empty() || quiet {
             &self.status.said
         } else if self.preview.is_some() {
-            "Green marks the preview. Enter applies it, Esc cancels."
+            "Green shows what you get. Enter does it, Esc drops it."
+        } else if self.column.fresh.is_some() && self.draft.rests {
+            "It stays. Pull a white square to change it, Ctrl+Z takes it back."
         } else if self.column.fresh.is_some() {
             "Enter keeps it, Esc drops it."
         } else if self.tool == Tool::Select && !self.doc.chosen().is_empty() {

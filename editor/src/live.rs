@@ -57,6 +57,7 @@ pub struct Shape {
     pub draw: Draw,
     pub bodies: Vec<Body>,
     pub titles: HashMap<Place, String>,
+    pub closed: Vec<Place>,
 }
 
 impl Shape {
@@ -381,6 +382,7 @@ fn shape(order: Order) -> Shape {
         titles: kinds::titles(&order.plan, &rows::places(&order.plan)),
         drift: order.drift,
         draw: scene::draw(&geometry),
+        closed: crate::view::reach::closed(&seen, &geometry),
         geometry,
         plan: order.plan,
     }

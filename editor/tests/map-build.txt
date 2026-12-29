@@ -38,7 +38,8 @@ key Esc
 miss New room
 drag 1000,200 1060,260
 do edit.undo
-miss New room
+until Undone: New room
+miss It stays.
 miss room 4
 
 do tool.select

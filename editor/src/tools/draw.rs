@@ -12,6 +12,7 @@ const STARTS: f32 = 3.0;
 pub struct Draw {
     from: Option<([f64; 3], Kind)>,
     drawn: Option<Limits>,
+    waits: bool,
     last: Option<(Option<String>, &'static str, Limits)>,
 }
 
@@ -147,6 +148,7 @@ impl Draw {
         if touch.press == Some(Button::Left) {
             self.from = Some((view.to_map(touch.from), view.kind));
             self.drawn = None;
+            self.waits = draft::is_on(desk);
         }
         let (start, kind) = self.from?;
         if kind != view.kind || touch.held != Some(Button::Left) {
@@ -154,14 +156,21 @@ impl Draw {
         }
         let (from, to) = (start, view.to_map(ui.mouse));
         let far = (0..2).any(|i| (ui.mouse[i] - touch.from[i]).abs() > STARTS);
+        if far && std::mem::take(&mut self.waits) {
+            draft::keep(desk);
+        }
         if touch.drop == Some(Button::Left) {
             self.from = None;
             if let Some(drawn) = self.drawn.filter(|_| far) {
                 turns_to(desk, view.kind, drawn);
+                desk.draft.rests = true;
+                let door = desk.status.said.strip_prefix("Let go: it stays, ");
+                let said = door.map_or(String::new(), |door| format!("It stays, {door}"));
+                desk.say(&said);
             }
             if !far {
                 if draft::is_on(desk) {
-                    desk.say("Enter keeps it, Esc drops it.");
+                    desk.say("");
                 } else {
                     select::click(ui, view, desk);
                 }

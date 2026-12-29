@@ -25,8 +25,11 @@ one() {
   return "$code"
 }
 jobs=()
+only=" ${*:3} "
 for file in "$here"/*.txt "$here"/*.sh; do
   name=$(basename "$file")
+  [ $# -lt 3 ] || [[ $only = *" ${name%.*} "* ]] || continue
+  while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-64}" ]; do wait -n; done
   one "${name%.*}" &
   jobs+=($!)
 done

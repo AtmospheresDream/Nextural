@@ -1,0 +1,177 @@
+#!/bin/bash
+set -u
+if [ "${1:-}" != --in ]; then
+  [ $# -ge 2 ] || { echo "usage: tests/play-tour QUARRY ZORTCH [above|inside|classic ...]" >&2; exit 2; }
+  own=$(realpath "$0") quarry=$(realpath "$1") game=$(realpath "$2")
+  shift 2
+  [ $# -gt 0 ] || set -- above inside classic
+  for look in "$@"; do
+    out=$PWD/play-tour-$look
+    mkdir -p "$out"
+    cd "$out" || exit 1
+    MANAGER=openbox unshare -cn "$(dirname "$own")/stage" 1600x1000 "$own" --in "$quarry" "$game" "$look" || exit 1
+    cd - >/dev/null || exit 1
+  done
+  exit 0
+fi
+quarry=$2 game=$3 look=$4
+fail() { echo "$look: $1" >&2; import -window root fails.png; exec 5>&-; exit 1; }
+rm -f in out first.zip
+mkfifo in out
+"$quarry" --game "$game" --drive - <in >out 2>quarry.txt &
+exec 5>in 6<out
+count=0 said=
+ask() {
+  local line
+  count=$((count + 1)) said=
+  printf '%s\nsay done %s\n' "$1" $count >&5
+  while read -r -t 60 line <&6; do
+    [ "$line" = "done $count" ] && return
+    said+=$line$'\n'
+  done
+  fail "$1: $(tail -1 quarry.txt)"
+}
+until_words() {
+  local i
+  for i in $(seq "${2:-20}"); do
+    ask words
+    [[ $said = *"$1"* ]] && return
+    sleep 0.5
+  done
+  fail "never seen: $1"
+}
+middle() {
+  ask "list $1"
+  read -r x y <<<"$(awk -v n="$1" '$1 == n { split($2, p, ","); split($3, s, "x"); printf "%d %d", p[1] + s[1] / 2, p[2] + s[2] / 2 }' <<<"$said")"
+  [ -n "$x" ] || fail "$1 is not on the screen"
+}
+point() {
+  middle "$1"
+  xdotool mousemove --window "$window" "$x" "$y"
+  sleep 0.15
+}
+press() { point "$1"; xdotool click "${2:-1}"; sleep 0.3; }
+pull() {
+  local i x1 y1
+  middle tour.from
+  x1=$x y1=$y
+  middle tour.to
+  xdotool mousemove --window "$window" "$x1" "$y1"
+  sleep 0.15
+  xdotool mousedown 1
+  for i in 1 2 3 4 5 6 7 8; do
+    xdotool mousemove --window "$window" $((x1 + (x - x1) * i / 8)) $((y1 + (y - y1) * i / 8))
+    sleep 0.04
+  done
+  sleep 0.1
+  xdotool mouseup 1
+  sleep 0.3
+}
+picture() { ask "picture $1.png"; }
+is_over() {
+  timeout 20 import -window "$1" now.png 2>/dev/null || return 1
+  local green lit
+  green=$(convert now.png -resize 320x -fx '(g>0.4&&r<g*0.75&&b<g*0.75)?1:0' -format '%[fx:int(mean*10000)]' info:)
+  lit=$(convert now.png -resize 320x -colorspace Gray -threshold 6% -format '%[fx:int(mean*10000)]' info:)
+  [ "$green" -gt 150 ] && [ "$lit" -lt 1500 ] && [ $((green * 10)) -gt $((lit * 6)) ]
+}
+plays() {
+  local name=$1 log=$XDG_DATA_HOME/quarry/game/mods/loader.log zortch='' way i
+  for i in $(seq 160); do
+    zortch=$(xdotool search --name '^Zortch' 2>/dev/null | head -1)
+    [ -n "$zortch" ] && grep -q 'test run: playing' "$log" 2>/dev/null && break
+    sleep 0.25
+  done
+  [ -n "$zortch" ] || fail "the game did not start"
+  sleep 1
+  xdotool windowmove "$zortch" 200 40
+  xdotool windowfocus "$zortch"
+  sleep 0.5
+  import -window "$zortch" "$name-start.png"
+  xdotool keydown w
+  sleep 1.2
+  xdotool keyup w
+  for i in 1 2; do
+    xdotool mousedown 1
+    sleep 0.9
+    xdotool mouseup 1
+  done
+  import -window "$zortch" "$name-shot.png"
+  for i in $(seq 60); do
+    way=d
+    [ "$i" -gt 32 ] && way=a
+    [ "$i" -gt 20 ] && xdotool keydown "$way" && sleep 0.12 && xdotool keyup "$way"
+    xdotool keydown w
+    sleep 0.2
+    xdotool keyup w keydown e
+    sleep 0.15
+    xdotool keyup e
+    sleep 0.1
+    is_over "$zortch" && break
+    [ $((i % 6)) = 0 ] && xdotool mousedown 1 && sleep 0.2 && xdotool mouseup 1
+  done
+  mv now.png "$name-end.png"
+  [ "$i" -lt 60 ] || fail "the map did not end, see $name-end.png"
+  echo "$look: $name played to its end"
+  xdotool key alt+F4
+}
+ask 'size 1600 960'
+ask first
+ask hands
+window=
+for i in $(seq 40); do
+  window=$(xdotool search --onlyvisible --name 'Quarry' 2>/dev/null | tail -1)
+  [ -n "$window" ] && break
+  sleep 0.25
+done
+[ -n "$window" ] || fail "no window"
+xdotool windowfocus "$window"
+until_words 'What should Quarry look like?'; press "first.$look"; picture look; press first.take
+until_words 'How do you want to begin?'; picture begin; press first.show
+until_words '1 of 8'; ask 'wait 1500'; picture 1; pull
+until_words '2 of 8'; picture 2; press tour.mark
+until_words '3 of 8'; ask 'wait 1000'; picture 3
+point tour.mark
+xdotool mousedown 3
+for i in 1 2 3 4 5 6 7 8; do xdotool mousemove_relative -- 14 2; sleep 0.04; done
+xdotool keydown w; sleep 0.5; xdotool keyup w mouseup 3
+until_words '4 of 8'; picture 4; pull
+until_words '5 of 8'; picture 5; press tour.mark
+until_words '6 of 8'; picture 6; press tour.mark
+until_words '7 of 8'; picture 7; press tour.mark
+until_words '8 of 8'; ask 'wait 800'; picture 8; press map.play
+until_words 'brings you back'; picture waits; press tour.stop
+until_words 'Stopped' 60; press map.play
+rm -f "$XDG_DATA_HOME/quarry/game/mods/loader.log"
+plays first
+until_words 'What next?' 60; picture next; press tour.go.0
+until_words '1 of 3'; picture second; pull
+until_words '2 of 3'; picture moves; pull
+until_words '3 of 3'; picture opens; press tour.mark; press tour.mark
+until_words 'What next?'; picture after
+rm -f "$XDG_DATA_HOME/quarry/game/mods/loader.log"
+xdotool windowfocus "$window" key F9
+plays door
+until_words 'Played for' 60; press tour.go.1
+until_words '1 of 2'; picture walls; press browser.tiles.1; press tour.mark 3
+until_words '2 of 2'; picture colour; press tour.mark
+ask 'click @values.colour.colours.strength+100,10'
+until_words 'What next?'
+xdotool key Escape
+press tour.go.2
+until_words '1 of 2'; picture save
+xdotool key ctrl+s
+until_words '2 of 2'; picture zip
+ask 'answer first.zip'
+press tour.mark; picture menu
+ask 'list popup'
+row=$(grep -o '^popup\.make-zip[^ ]*' <<<"$said")
+press "${row:-popup.make-zip}"
+until_words 'first.zip is ready' 60; picture ready; press share.back
+until_words 'You find this tour again'; picture bye
+echo quit >&5
+wait
+unzip -l first.zip >zip.txt || fail "the ZIP is not whole"
+grep -q 'maps/map_first/' zip.txt || fail "the map is not in the ZIP"
+echo "$look: the ZIP is made"
+rm -f in out now.png

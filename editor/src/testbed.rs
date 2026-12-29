@@ -9,16 +9,27 @@ const PROGRAMS: [&str; 3] = ["Zortch.exe", "OpenAL32.dll", "steam_api.dll"];
 const FOLDERS: [&str; 3] = ["chair", "custom", "help"];
 const SETTINGS: &str = "settings.conf";
 const WINDOW: &[u8] = b"SETSCREEN 1280 720 0\r\n";
+const ALONE: &str = "Parts of Quarry are missing here, so Play will not work. Unpack the whole ZIP into a folder and start Quarry there.";
 const CLOCKS: Duration = Duration::from_secs(2);
 
 pub type Tell<'a> = &'a dyn Fn(f32);
+
+pub fn lacks(game: Option<&Path>) -> Option<&'static str> {
+    let own = std::env::current_exe().ok();
+    let loader = own.and_then(|p| Some(p.parent()?.join(LOADER)));
+    let here = loader.is_some_and(|p| p.is_file());
+    let installed = game.is_some_and(|g| g.join("mods").is_dir());
+    let checks = crate::parts::play::helper("nextural-check", game).is_some();
+    (!checks || !here && !installed).then_some(ALONE)
+}
 
 pub fn ready(game: &Path, tell: Tell) -> Result<PathBuf, String> {
     let own = std::env::current_exe().ok();
     let loader = own.and_then(|p| Some(p.parent()?.join(LOADER)));
     match loader.filter(|p| p.is_file()) {
         Some(loader) => make(game, &loader, &settings::data().join("game"), tell),
-        None => Ok(game.into()),
+        None if game.join("mods").is_dir() => Ok(game.into()),
+        None => Err(ALONE.into()),
     }
 }
 

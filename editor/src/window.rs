@@ -391,13 +391,61 @@ pub fn tell(title: &str, words: &str) {
     unsafe { SDL_ShowSimpleMessageBox(0x10, c(title).as_ptr(), c(words).as_ptr(), null_mut()) };
 }
 
+fn date(time: i64) -> [c_int; 9] {
+    let mut parts = [0; 9];
+    unsafe { SDL_TimeToDateTime(time, &raw mut parts, true) };
+    parts
+}
+
+fn now() -> i64 {
+    let mut time = 0;
+    unsafe { SDL_GetCurrentTime(&raw mut time) };
+    time
+}
+
 pub fn clock() -> String {
-    let (mut time, mut parts) = (0, [0; 9]);
-    unsafe {
-        SDL_GetCurrentTime(&raw mut time);
-        SDL_TimeToDateTime(time, &raw mut parts, true);
-    }
+    let parts = date(now());
     format!("{:02}:{:02}", parts[3], parts[4])
+}
+
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+fn day_words(then: [c_int; 9], now: [c_int; 9], before: [c_int; 9]) -> String {
+    let [year, month, day, hour, minute, ..] = then;
+    if then[..3] == now[..3] {
+        return format!("today, {hour:02}:{minute:02}");
+    }
+    if then[..3] == before[..3] {
+        return "yesterday".into();
+    }
+    let month = usize::try_from(month - 1).ok().and_then(|m| MONTHS.get(m));
+    let month = month.copied().unwrap_or_default();
+    if year == now[0] {
+        format!("{day} {month}")
+    } else {
+        format!("{day} {month} {year}")
+    }
+}
+
+pub fn day(time: std::time::SystemTime) -> String {
+    const DAY: i64 = 86_400_000_000_000;
+    let since = time.duration_since(std::time::UNIX_EPOCH);
+    let time = since.map_or(0, |t| i64::try_from(t.as_nanos()).unwrap_or(0));
+    let now = now();
+    day_words(date(time), date(now), date(now - DAY))
 }
 
 pub fn open_link(link: &str) -> bool {

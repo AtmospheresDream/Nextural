@@ -335,7 +335,7 @@ impl Papers {
                 ui.again();
             }
             Ok(file) => self.add(file, &path, desk),
-            Err(why) => desk.say(&why),
+            Err(why) => desk.fails(&why),
         }
     }
 
@@ -352,7 +352,7 @@ impl Papers {
                 });
                 self.chosen = Some(file);
             }
-            Err(why) => desk.say(&why),
+            Err(why) => desk.fails(&why),
         }
     }
 
@@ -412,7 +412,14 @@ impl Papers {
         let chosen = self.chosen.clone();
         let at = chosen.and_then(|c| self.rows.iter().position(|r| r.file == c));
         let mut ask = "";
-        for (word, icon, x, hint, live) in [
+        let from = head.x + 126.0;
+        let line = area(from, head.y, head.x + head.w - from - 8.0, head.h);
+        let words = [("add", "Add", true), ("remove", "Remove", at.is_some())];
+        let plain = ui.acts_in("files", line, &words);
+        if let Some(word) = plain {
+            ask = word.unwrap_or("");
+        }
+        let buttons = [
             (
                 "add",
                 "add",
@@ -421,7 +428,8 @@ impl Papers {
                 true,
             ),
             ("remove", "x", 150.0, "Remove this file", at.is_some()),
-        ] {
+        ];
+        for (word, icon, x, hint, live) in buttons.into_iter().filter(|_| plain.is_none()) {
             let key = format!("files.{word}");
             let box_ = area(head.x + x, head.y + 2.0, 22.0, 22.0);
             if ui.icon_button(&key, box_, icon, false, live) {
@@ -455,14 +463,17 @@ impl Papers {
                 Sort::Texture | Sort::Sky => "tool.tex",
                 _ => "note",
             };
-            ui.paint.icon(icon, line.x + 6.0, y, 255);
+            if look.is_classic() {
+                ui.paint.icon(icon, line.x + 6.0, y, 255);
+            }
+            let first = if look.is_classic() { 26.0 } else { 10.0 };
             let tint = if row.sort == Sort::Unread {
                 look.dim
             } else {
                 look.ink
             };
             for (at, end, words) in [
-                (cells[0] + 26.0, cells[1], &row.file),
+                (cells[0] + first, cells[1], &row.file),
                 (cells[1] + 7.0, cells[2], &row.about),
                 (cells[2] + 7.0, line.w, &row.says),
             ] {
@@ -616,7 +627,7 @@ impl Papers {
                         }
                     ));
                 }
-                Err(why) => desk.say(&why),
+                Err(why) => desk.fails(&why),
             }
             ui.again();
         }

@@ -57,10 +57,14 @@ pub fn order(id: Do, desk: &mut Desk) -> bool {
     true
 }
 
+pub fn by_quarters(desk: &Desk) -> bool {
+    !turn::turns_freely(desk.doc.kept(), desk.doc.chosen())
+}
+
 pub fn words(desk: &Desk) -> &'static str {
     let none = grips::target(desk).is_some_and(|t| grips::lacks(desk, &t));
-    let (plan, chosen) = (desk.doc.kept(), desk.doc.chosen());
-    let quarters = !turn::turns_freely(plan, chosen);
+    let chosen = desk.doc.chosen();
+    let quarters = by_quarters(desk);
     let room = chosen.iter().any(|p| p.list == "rooms");
     match desk.strip.mode {
         Mode::Turn if none => "This does not turn. W moves, R scales.",

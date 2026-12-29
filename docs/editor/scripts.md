@@ -55,6 +55,8 @@ The list on the right has every script of the mod with its events. A file comes 
 | Ctrl+Z, Ctrl+Y | the same history as for the map |
 | Esc | closes the list, then the hint, then leaves the text |
 
+[Keys and mouse](keys.md#in-the-script-window) has the rest.
+
 The window can take the whole width. "Open in another program" gives the file to the editor of the system. Quarry takes in what is saved there.
 
 ## The helper

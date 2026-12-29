@@ -2,7 +2,9 @@
 
 ## A first room
 
-A map without a room, a start, an exit or a light shows a short guide in the right column. In a map without a room the Room tool is in hand. When a step is done, the tool of the next one follows. A click on a step takes its tool too. The step after the ticked ones says what to do. The cross hides the guide until the map is opened again.
+**Help, Make your first map** makes an empty map and goes through it with you: a room, a lamp, a look inside, the player start, the exit, a gun, an enemy, and the first game. It marks the place, says what to do there, takes the right tool and goes on by itself when it is done. Nothing is locked meanwhile, and Undo goes a step back. Back, Skip and End the tour stand under the sentence. End the tour and Esc leave the map as it is, and the same line under Help goes on at the same step. After the game there are three more parts: a second room behind a locked door, walls and light, and a ZIP for a friend.
+
+In a map without a room the Room tool is in hand.
 
 ## Put a thing into the map
 
@@ -18,20 +20,20 @@ Take the tool Thing (Shift+E). Below the page Selected is a list of everything t
 
 The page Selected shows what the chosen thing has. With several things chosen it shows what they share, and `mixed` where they differ. A number typed there changes all of them.
 
-- Grey is the usual value and is not written into the file. A changed value has a coloured ground. The right mouse button on its name offers "Back to the usual value".
-- A texture opens a short list: the usual one, the one in hand, the ones of this map, and Browse for all of them.
+- Grey is the default and is not written into the file. A changed value has a coloured ground. The right mouse button on its name offers "Back to the default".
+- A texture opens a short list: the default, the one in hand, the ones of this map, and Browse for all of them.
 - Kind opens a list with a picture of each thing. What the map has already stands first. Type a part of a name or of what it does, such as `shotgun` or `flies`, and Enter takes the first one.
 - Difficulty opens seven boxes, one for each level.
 - A room lists its doors and the things in it. One click chooses one, two clicks go there.
 - "For the game" are values that Quarry has no name for. They come from the plan and stay as they are.
 
-The page Map has title, music and sky, the light that is everywhere, daylight and sun, and the usual textures.
+The page Map has title, music and sky, the light that is everywhere, daylight and sun, and the default textures.
 
 ## Put things back on the floor
 
-Choose things or the rooms they stand in. Edit, Drop selected things (Ctrl+D) marks the floor below each one in green, even for a short drop. A switch, keypad or exit button goes against the wall behind it at its present height. Waiting enemies keep their calls. A jump node keeps its height above the new floor. Riders and flying enemies stay where they are.
+Choose things or the rooms they stand in. Edit, Put on the floor below (Ctrl+D) marks the floor below each one in green, even for a short drop. A switch, keypad or exit button goes against the wall behind it at its present height. Waiting enemies keep their calls. A jump node keeps its height above the new floor. Riders and flying enemies stay where they are.
 
-Apply moves them all in one undo step. Esc cancels. If nothing can move, the status bar says so.
+Apply moves them all in one undo step. Esc cancels. If nothing can move, the line at the bottom says so.
 
 ## Connect
 
@@ -56,15 +58,15 @@ Choose the enemy and look under Starts.
 - **Asleep until called** shows two violet bars. It can see the player and wake early. Damage or a nearby alert can wake it too. This choice leaves it out on Not That Maxed.
 - **Not there until called** shows a violet diamond. Connect picks this unless the enemy already waits. The call makes it appear. Turn it towards the player if it should see him straight away.
 
-Select either end to see the line in all four views. Tick Connections to see them all. Under Set off by, click a caller to go there. Copy both ends together to give the copy its own number. Numbers of the map includes later enemies and says how many wait.
+Select either end to see the line in all four views. Tick Connections to see them all. Under Set off by, click a caller to go there. Copy both ends together to give the copy its own number. Map, What is in the map includes later enemies and says how many wait.
 
-If two hidden enemies wait for each other to die, open Problems. Click **Connect** on either enemy and click a caller the player can reach. This adds another way to start the fight. The old call stays. Connecting several enemies in the usual way still waits for the last death.
+If two hidden enemies wait for each other to die, open Problems. Click **Connect** on either enemy and click a caller the player can reach. This adds another way to start the fight. The old call stays. Connecting several enemies as before still waits for the last death.
 
 Deleting the caller leaves its enemy waiting. Reconnect it or choose **Stands there**. To remove the wait as well as the link, disconnect the last caller.
 
 ## Jump nodes
 
-Choose Map, Add jump nodes. Quarry looks along ledges and across gaps the test player can reach. It tries a landing on either side and checks the jump both ways. It leaves hand placements alone. It skips a jump if adding it would put more than 64 nodes within 2000 units of a new landing. Undo takes the whole addition back.
+Choose Map, Add jumps for enemies. Quarry looks along ledges and across gaps the test player can reach. It tries a landing on either side and checks the jump both ways. It leaves hand placements alone. It skips a jump if adding it would put more than 64 nodes within 2000 units of a new landing. Undo takes the whole addition back.
 
 A green point shaped like a roof marks each landing. Tick Triggers to see them. Move one like any other thing or select it and press Del. To add one by hand take Thing and search for `jump node`. Above floor starts at 96. For a lift pick Jump node on a lift.
 
@@ -72,9 +74,9 @@ The jumper needs only a landing. Put one on the low floor too if it must come ba
 
 ## Find
 
-Ctrl+F lists everything in the map. Type parts of a name, a kind or a room. The names that fit come first, then the kinds, then the rooms. Up and Down choose, Enter goes there. "Choose all" selects every hit, for example to change all of them at once. Map, Numbers of the map counts everything, and the enemies on each difficulty.
+Ctrl+F lists everything in the map. Type parts of a name, a kind or a room. The names that fit come first, then the kinds, then the rooms. Up and Down choose, Enter goes there. "Choose all" selects every hit, for example to change all of them at once. Map, What is in the map counts everything, and the enemies on each difficulty.
 
-For a number from a script, use Edit, Find a tag (Ctrl+Shift+F), or choose **Tag number** in Find. Type the whole number. Senders come first, then receivers. Next visits each in turn. Choose all takes the unlocked matches across the map. Find works without a selection and changes no connections.
+For a number from a script, use Edit, Find by signal number (Ctrl+Shift+F), or choose **Signal number** in Find. Type the whole number. First come the things that send it, then those that wait for it. Next visits each in turn. Choose all takes the unlocked matches across the map. Find works without a selection and changes no connections.
 
 ## Problems
 

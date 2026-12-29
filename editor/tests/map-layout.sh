@@ -42,11 +42,11 @@ PLAN
 check tags <<'TEST'
 key Ctrl+Shift+F
 type 27
-see Senders 2
-see Receivers 1
+see 2 send it
+see 1 wait for it
 key Ctrl+A
 type 28
-see No map objects
+see Nothing in this map uses
 TEST
 check gates <<'TEST'
 key Ctrl+F
@@ -64,7 +64,7 @@ type Push button
 click @find.all
 see 2 things
 key Ctrl+D
-see Drop 1 onto the marked surfaces
+see 1 go down to the green marks
 click @preview.apply
 do file.save
 until Saved

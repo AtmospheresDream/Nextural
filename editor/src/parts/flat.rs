@@ -1,8 +1,9 @@
 use super::Part;
+use super::work::Work;
 use crate::commands::{self, Do};
 use crate::desk::{Desk, Kind, Tool};
 use crate::files::Files;
-use crate::look::{rgb, thin, view as colour};
+use crate::look::{Theme, Tint, rgb, thin};
 use crate::paint::Area;
 use crate::paint::stage::{Grid, Line, Mesh, PEN, Pen, moved};
 use crate::plan::corners::Spot;
@@ -24,6 +25,8 @@ pub struct Shared {
     pub mouse: Option<[f64; 3]>,
     pub goal: [f64; 3],
     pub spot: Option<([f64; 2], f64)>,
+    pub behind: Vec<crate::plan::Place>,
+    pub bare: bool,
 }
 
 impl Default for Shared {
@@ -38,6 +41,8 @@ impl Default for Shared {
             mouse: None,
             goal: [0.0; 3],
             spot: None,
+            behind: vec![],
+            bare: false,
         }
     }
 }
@@ -45,6 +50,7 @@ impl Default for Shared {
 #[derive(Default)]
 pub struct Flat {
     lines: Option<Mesh>,
+    filled: Option<view::plan::Filled>,
     carries: Option<(Kind, Carry)>,
 }
 
@@ -96,12 +102,20 @@ impl Place {
     }
 }
 
-fn grid_lines(place: &Place, kind: Kind, area: Area, size: u32) -> Vec<Line> {
+pub fn grid_lines(
+    place: &Place,
+    kind: Kind,
+    area: Area,
+    size: u32,
+    tints: [Tint; 2],
+    zero: Option<Tint>,
+) -> Vec<Line> {
     let (a, b, _) = kind.axes();
     let corners = [[area.x, area.y], [area.x + area.w, area.y + area.h]];
     let [p, q] = corners.map(|c| place.to_map(kind, area, c));
     let mut step = i64::from(size);
-    while step as f64 * place.zoom < 4.0 {
+    let least = if zero.is_some() { 4.0 } else { 8.0 };
+    while step as f64 * place.zoom < least {
         step *= 2;
     }
     let big = (step * 8).max(512);
@@ -110,12 +124,9 @@ fn grid_lines(place: &Place, kind: Kind, area: Area, size: u32) -> Vec<Line> {
         let (low, high) = (p[along].min(q[along]), p[along].max(q[along]));
         let mut at = (low / step as f64).ceil() as i64 * step;
         while (at as f64) < high {
-            let tint = if at == 0 {
-                rgb(0x17_59_5f)
-            } else if at % big == 0 {
-                thin([255; 4], 51)
-            } else {
-                thin([255; 4], 22)
+            let tint = match zero {
+                Some(zero) if at == 0 => zero,
+                _ => tints[usize::from(at % big == 0)],
             };
             let (mut from, mut to) = ([0.0; 3], [0.0; 3]);
             from[along] = at as f32;
@@ -130,7 +141,8 @@ fn grid_lines(place: &Place, kind: Kind, area: Area, size: u32) -> Vec<Line> {
     out
 }
 
-pub fn popup(ui: &mut Ui, desk: &Desk) {
+pub fn popup(ui: &mut Ui, desk: &mut Desk) {
+    Work::facts(desk);
     let mut rows = commands::some(
         &[
             Do::Copy,
@@ -152,6 +164,9 @@ pub fn popup(ui: &mut Ui, desk: &Desk) {
         desk,
     );
     rows.insert(8, commands::aligns(desk));
+    if desk.theme != Theme::Classic {
+        rows.splice(0..0, commands::some(&[Do::Behind], desk));
+    }
     if let Some((_, spot)) = tools::turning::corner_near(desk) {
         let id = match spot {
             Spot::Corner(_) => Do::CornerTake,
@@ -174,6 +189,7 @@ fn takes(ui: &Ui, view: &view::Flat, desk: &mut Desk) {
     {
         tools::select::choose(desk, *first, false);
     }
+    desk.flat.behind = hits;
 }
 
 impl Part for Flat {
@@ -183,6 +199,10 @@ impl Part for Flat {
         let touch = ui.touch(&name, area);
         let map = desk.facts.map && !desk.sample;
         desk.flat.sizes[kind as usize] = [area.w, area.h];
+        if kind == Kind::Top && std::mem::take(&mut desk.flat.bare) {
+            let zoom = [area.w / 1024.0, area.h / 768.0].map(|v| f64::from(v) * 0.5);
+            desk.flat.places[kind as usize].zoom = zoom[0].min(zoom[1]).clamp(0.1, 0.6);
+        }
         let place = &mut desk.flat.places[kind as usize];
         let pans = touch.held == Some(Button::Middle)
             || touch.held == Some(Button::Left) && ui.is_down(crate::keys::SPACE);
@@ -222,14 +242,18 @@ impl Part for Flat {
             tools::flat(ui, &flat, &touch, desk);
         }
         let grid = flat.place.grid(kind, area);
-        let port = ui.port(area, colour::GROUND);
+        let look = ui.look();
+        let port = ui.port(area, look.plan.rock);
         flat.port = Some(port);
-        if desk.grid.on {
+        let filled = look.plan.filled && map;
+        if desk.grid.on && !filled {
             if self.lines.is_none() {
                 self.lines = Mesh::lines(&ui.gl).ok();
             }
             if let Some(mesh) = &mut self.lines {
-                mesh.set_lines(&grid_lines(&flat.place, kind, area, desk.grid.size));
+                let zero = (!look.plan.filled).then_some(rgb(0x17_59_5f));
+                let (size, tints) = (desk.grid.size, look.plan.grid);
+                mesh.set_lines(&grid_lines(&flat.place, kind, area, size, tints, zero));
                 ui.stage.lines(&port, &grid, mesh, &PEN);
             }
         }
@@ -242,6 +266,9 @@ impl Part for Flat {
             if let Some(wire) = &mut desk.wire {
                 let eye = desk.space.at;
                 wire.update(&desk.live, &desk.doc, &shown, &desk.models, eye);
+            }
+            let filled = filled && view::plan::show(ui, &flat, desk, &shown, &mut self.filled);
+            if let Some(wire) = desk.wire.as_ref().filter(|_| !filled) {
                 let layer = wire.layer(kind);
                 let pale = Pen {
                     tint: thin([255; 4], PALE),
@@ -265,7 +292,8 @@ impl Part for Flat {
             tools::flat_over(ui, &flat, desk);
             super::script::marks(ui, desk, area, |p| Some(flat.to_view(p)));
             self.camera(ui, area, &flat.place, kind, desk);
-            view::names::flat(ui, &flat, &shape, lag, desk);
+            let ground = self.filled.as_ref().filter(|_| filled);
+            view::names::flat(ui, &flat, &shape, lag, desk, ground);
             view::links::words(ui, area, &links);
         } else {
             self.camera(ui, area, &flat.place, kind, desk);
@@ -285,6 +313,14 @@ impl Part for Flat {
         if id == Do::FitMap {
             if let Some(bounds) = view::around(desk.live.shape.bodies.iter()) {
                 view::fit(desk, bounds, false);
+            }
+            return true;
+        }
+        if id == Do::Behind {
+            let all = std::mem::take(&mut desk.flat.behind);
+            let on = all.iter().position(|p| desk.doc.is_chosen(p));
+            if let Some(next) = all.get(on.map_or(0, |i| (i + 1) % all.len())) {
+                tools::select::choose(desk, *next, false);
             }
             return true;
         }
@@ -372,6 +408,28 @@ impl Flat {
         let long = dx.hypot(dy).max(1e-6);
         let (c, s) = (dx / long, dy / long);
         let turn = |x: f32, y: f32| [at[0] + x * c - y * s, at[1] + x * s + y * c];
+        if ui.look().plan.filled {
+            let around = crate::paint::area(at[0] - 8.0, at[1] - 8.0, 16.0, 16.0);
+            ui.tags.push(around);
+            ui.paint.clip(area);
+            let [x, y] = [LOOKS * 0.83, LOOKS * 0.56];
+            for (wide, tint) in [(4.0, rgb(0)), (1.5, [255; 4])] {
+                for y in [-y, y] {
+                    ui.paint.line(turn(3.0, 0.0), turn(x, y), wide, tint);
+                }
+            }
+            for part in 1..=4 {
+                let part = part as f32 / 4.0;
+                for y in [-y, y] {
+                    let [u, v] = turn(x * part, y * part);
+                    ui.tags.push(crate::paint::area(u - 4.0, v - 4.0, 8.0, 8.0));
+                }
+            }
+            view::plan::disc(ui, at, 6.0, rgb(0));
+            view::plan::disc(ui, at, 4.5, [255; 4]);
+            ui.paint.unclip();
+            return;
+        }
         ui.tags
             .push(crate::paint::area(at[0] - 13.0, at[1] - 13.0, 26.0, 26.0));
         ui.paint.clip(area);
@@ -442,7 +500,8 @@ mod tests {
     fn a_far_view_has_no_wall_of_lines() {
         let mut place = Shared::default().places[0];
         place.zoom = 0.002;
-        let lines = grid_lines(&place, Kind::Top, area(0.0, 0.0, 3000.0, 2000.0), 1);
+        let room = area(0.0, 0.0, 3000.0, 2000.0);
+        let lines = grid_lines(&place, Kind::Top, room, 1, [[255; 4]; 2], None);
         assert!(lines.len() < 1400, "{}", lines.len());
     }
 }

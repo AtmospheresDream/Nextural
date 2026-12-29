@@ -38,7 +38,7 @@ key Enter
 see 640
 do edit.undo
 click @values.walls
-see Usual one, tile514
+see Default, tile514
 click @popup.tile315
 see tile315
 do edit.undo

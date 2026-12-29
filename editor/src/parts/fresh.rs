@@ -1,5 +1,7 @@
 use super::campaign::INSIDE;
 use super::flat;
+use super::home;
+use super::last::Known;
 use super::survey::{Seen, look};
 use super::work;
 use crate::commands::Do;
@@ -17,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const TILE: [f32; 2] = [168.0, 140.0];
+const LEFT: f32 = 142.0;
 const FOLDER: &str = "nextural-mods";
 
 struct Copy {
@@ -37,12 +40,14 @@ struct Form {
 #[derive(Default)]
 pub struct Fresh {
     form: Option<Form>,
-    seen: Vec<Seen>,
+    pub(super) seen: Vec<Seen>,
     ask: Option<Ask>,
-    known: Vec<(PathBuf, String)>,
 }
 
 pub fn picture(ui: &mut Ui, room: Area, seen: &Seen) {
+    if ui.look().plan.filled && crate::view::plan::picture(ui, room, seen) {
+        return;
+    }
     ui.paint.fill(room, view::GROUND);
     let long = |i: usize| (seen.max[i] - seen.min[i]).max(1.0);
     let across = f64::from(room.w - 12.0) / long(0);
@@ -76,10 +81,17 @@ pub fn picture(ui: &mut Ui, room: Area, seen: &Seen) {
 }
 
 fn folder(desk: &Desk) -> PathBuf {
+    let own = std::env::current_exe().ok();
+    let own = own.as_deref().and_then(Path::parent);
+    let ours = |p: &Path| own.is_some_and(|own| p.starts_with(own));
     let last = desk.recent.first().and_then(|p| p.parent()?.parent());
-    if let Some(last) = last.filter(|p| p.is_dir()) {
+    if let Some(last) = last.filter(|p| p.is_dir() && !ours(p)) {
         return last.into();
     }
+    usual()
+}
+
+fn usual() -> PathBuf {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
     home.map(|h| PathBuf::from(h).join(FOLDER))
         .unwrap_or_default()
@@ -150,74 +162,72 @@ impl Fresh {
         }
     }
 
-    fn knows(&mut self, recent: &[PathBuf]) {
-        if self.known.iter().map(|k| &k.0).eq(recent) {
-            return;
+    pub(super) fn begins_with(&mut self, ui: &mut Ui, desk: &Desk, start: usize) {
+        self.new_mod(ui, desk);
+        if let Some(form) = &mut self.form {
+            form.start = start;
         }
-        let title = |path: &PathBuf| {
-            let folder = if path.is_dir() {
-                path.as_path()
-            } else {
-                path.parent().unwrap_or(path)
-            };
-            let text = disk::read(&folder.join(disk::MANIFEST));
-            let text = text.ok().flatten().unwrap_or_default();
-            let title = manifest::read(&text).title;
-            let name = folder.file_name().unwrap_or_default().to_string_lossy();
-            (
-                path.clone(),
-                if title.is_empty() { name.into() } else { title },
-            )
-        };
-        self.known = recent.iter().map(title).collect();
     }
 
     pub fn welcome(&mut self, ui: &mut Ui, room: Area, desk: &mut Desk) {
-        self.knows(&desk.recent);
+        self.plans();
+        desk.last.tick(ui, &desk.recent, desk.doc.turns());
+        if ui.look().plan.filled {
+            home::show(self, ui, room, desk);
+            return;
+        }
         let look = ui.look();
         ui.paint.fill(room, look.field);
         let mut rest = room.shrink(28.0);
         rest.w = rest.w.min(1360.0);
+        let more = desk.tour.goes_on();
+        let (first, about) = match (&more, desk.first.fault.as_str()) {
+            (Some(words), _) => ("Go on...", words.as_str()),
+            (None, "") => ("Make your first map...", home::STEPS),
+            (None, why) => ("Make your first map...", why),
+        };
         for (id, name, words, says) in [
+            (Do::FirstMap, "welcome.first", first, about.to_owned()),
             (
                 Do::New,
                 "welcome.new",
                 "New mod...",
-                "Click a plan below to start with it.",
+                "Click a plan below to start with it.".into(),
             ),
             (
                 Do::Open,
                 "welcome.open",
                 "Open...",
-                "The mod.txt of a mod, or a single plan",
+                "The mod.txt of a mod, or a single plan".into(),
             ),
         ] {
             let mut line = rest.top(24.0);
             rest.top(8.0);
-            let button = line.left(130.0);
+            let button = line.left(LEFT);
             if ui.button(name, button, words, true) {
                 desk.order(id);
             }
             line.left(14.0);
-            ui.say_in(area(line.x, line.y + 4.0, line.w, 16.0), says, look.dim);
+            ui.say_in(area(line.x, line.y + 4.0, line.w, 16.0), &says, look.dim);
+        }
+        if let Some(words) = crate::testbed::lacks(desk.game.as_deref()) {
+            let line = rest.top(24.0);
+            ui.say_in(area(line.x, line.y + 4.0, line.w, 16.0), words, look.fault);
+            rest.top(8.0);
         }
         if desk.game.is_none() {
             let mut line = rest.top(24.0);
             rest.top(8.0);
-            if ui.button(
-                "welcome.game",
-                line.left(130.0),
-                "Folder of Zortch...",
-                true,
-            ) {
+            if ui.button("welcome.game", line.left(LEFT), "Folder of Zortch...", true) {
                 desk.order(Do::Game);
             }
             line.left(14.0);
-            let says =
-                "Zortch was not found. Without it there are no textures, and F9 does not work.";
-            ui.say_in(area(line.x, line.y + 4.0, line.w, 16.0), says, look.ink);
+            let says = match desk.first.no_game.as_str() {
+                "" => format!("{} {}", home::LOST, home::WITHOUT),
+                why => why.to_owned(),
+            };
+            ui.say_in(area(line.x, line.y + 4.0, line.w, 16.0), &says, look.ink);
         }
-        self.plans();
         rest.top(10.0);
         let width = ((rest.w - 12.0) / 4.0).floor().max(144.0);
         let height = ((rest.h - 100.0) / 2.0).floor().clamp(112.0, 224.0);
@@ -241,12 +251,9 @@ impl Fresh {
             },
         );
         if let Some(pick) = pick {
-            self.new_mod(ui, desk);
-            if let Some(form) = &mut self.form {
-                form.start = pick.row;
-            }
+            self.begins_with(ui, desk, pick.row);
         }
-        if self.known.is_empty() {
+        if desk.last.known.is_empty() {
             return;
         }
         rest.top(14.0);
@@ -254,13 +261,13 @@ impl Fresh {
         ui.bold([head.x, head.y], "Open again", look.ink);
         let list = List {
             high: 26.0,
-            count: self.known.len(),
+            count: desk.last.known.len(),
             chosen: None,
             lined: true,
         };
-        let known = &self.known;
+        let known = &desk.last.known;
         let pick = ui.list("welcome.recent", rest, &list, |ui, i, line, _| {
-            let (path, title) = &known[i];
+            let Known { path, title, .. } = &known[i];
             let y = line.y + 5.0;
             if ui.over(line) {
                 ui.paint.fill(line, look.changed);
@@ -270,7 +277,7 @@ impl Fresh {
             ui.say_in(rest, &path.to_string_lossy(), look.dim);
         });
         if let Some(pick) = pick {
-            desk.wanted.push(known[pick.row].0.clone());
+            desk.wanted.push(known[pick.row].path.clone());
             ui.again();
         }
     }
@@ -328,14 +335,25 @@ impl Fresh {
             let says = room.bottom(18.0);
             room.bottom(4.0);
             let count = ALL.len() + usize::from(form.copy.is_some());
+            let plain = !tint.is_classic();
+            if plain {
+                room = area(room.x - 9.0, room.y, room.w + 9.0, room.h);
+            }
             let pick = ui.tiles(
                 "fresh.starts",
                 room,
                 TILE,
                 count,
                 Some(form.start),
-                |ui, i, tile, _| {
+                |ui, i, tile, on| {
                     let mut rest = tile.shrink(3.0);
+                    if plain {
+                        rest.left(6.0);
+                    }
+                    if plain && on {
+                        let bar = area(rest.x - 8.0, rest.y, 4.0, rest.h);
+                        ui.paint.fill(bar, tint.ink);
+                    }
                     let below = rest.bottom(18.0);
                     let copy = form.copy.as_ref();
                     let (words, seen) = match ALL.get(i) {
@@ -346,6 +364,7 @@ impl Fresh {
                         ),
                     };
                     match seen {
+                        _ if plain => home::small(ui, rest, seen),
                         Some(seen) => picture(ui, rest, seen),
                         None => ui.paint.fill(rest, view::GROUND),
                     }
@@ -369,10 +388,10 @@ impl Fresh {
             ui.say_in(
                 says,
                 &words,
-                if form.fault.is_empty() {
-                    tint.dim
-                } else {
-                    tint.ink
+                match (form.fault.is_empty(), plain) {
+                    (true, _) => tint.dim,
+                    (false, true) => tint.fault,
+                    (false, false) => tint.ink,
                 },
             );
             ends = ui.button("fresh.cancel", foot.right(80.0), "Cancel", true);
@@ -415,6 +434,19 @@ impl Fresh {
             self.form = None;
         }
     }
+}
+
+pub fn first_map(desk: &Desk) -> Result<PathBuf, String> {
+    let root = usual();
+    let free = |name: &String| !root.join(disk::id_of(name)).exists();
+    let more = (2..1000).map(|n| format!("My first map {n}"));
+    let mut names = std::iter::once("My first map".to_owned()).chain(more);
+    let name = names.find(free).ok_or("There are too many first maps.")?;
+    let made = disk::create(&root, &name, &ALL[0], &desk.campaign.author);
+    made.map_err(|why| {
+        let to = root.join(disk::id_of(&name));
+        format!("Quarry cannot make {}. {why}", to.display())
+    })
 }
 
 fn free_id(desk: &Desk, title: &str) -> String {

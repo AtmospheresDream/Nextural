@@ -1,6 +1,6 @@
 use super::draw::{Draw, room_at};
 use super::light::{BELOW, Light};
-use super::{Hand, draft, grips, magnet};
+use super::{Hand, Space, draft, grips, magnet};
 use crate::commands::Do;
 use crate::desk::{Desk, Kind};
 use crate::keys;
@@ -21,6 +21,8 @@ const TUNNEL: usize = 3;
 const PIT: usize = 4;
 const CLOSES: f32 = 8.0;
 const NONE: Limits = ([0.0; 3], [0.0; 3]);
+
+pub const NOT_HERE: &str = "Draw on the plan. 3D only shows it.";
 
 struct Offer {
     name: String,
@@ -55,7 +57,7 @@ fn lamp(desk: &Desk, row: &Value, (min, max): Limits) -> Option<Value> {
             return None;
         }
     }
-    let game = desk.doc.kept()["lighting"] == "game";
+    let game = size::fades_evenly(desk.doc.kept());
     let (high, reach) = if game {
         size::room_light((min, max))
     } else {
@@ -107,6 +109,11 @@ impl Room {
     }
 
     fn offer(&mut self, desk: &mut Desk) {
+        if let Some(name) = desk.draft.turns.take() {
+            let on = self.offers.iter().any(|o| o.on && o.name == name);
+            self.wanted.insert(name, !on);
+            self.seen = None;
+        }
         let lit = desk.strip.lit;
         if self.seen.as_ref() == draft::row(desk) && self.lit == lit && !desk.draft.more.is_empty()
         {
@@ -148,6 +155,8 @@ impl Room {
                 }
             }
         }
+        let doors = self.offers.iter().map(|o| (o.name.clone(), o.on));
+        desk.draft.doors = doors.collect();
         let on = self.offers.iter().filter(|o| o.on);
         desk.draft.more = on.map(|o| (o.link.list, o.link.row.clone())).collect();
         let light = draft::row(desk).zip(own).filter(|_| lit);
@@ -200,8 +209,17 @@ impl Room {
     fn click(&mut self, ui: &mut Ui, view: &Flat, desk: &mut Desk) {
         let tunnel = desk.strip.room == TUNNEL;
         if !tunnel && view.kind != Kind::Top {
-            desk.say("Click the corners in the top view.");
+            desk.say("Click the corners in Top.");
             return;
+        }
+        if draft::is_on(desk) {
+            self.path = draft::row(desk)
+                .map(|r| grips::spots("", r))
+                .unwrap_or_default();
+            if self.path.is_empty() {
+                draft::keep(desk);
+                self.clears();
+            }
         }
         let p = self.aims(ui, view, desk);
         if self.path.len() > 2 && self.path.first() == Some(&p) && !tunnel {
@@ -263,6 +281,22 @@ impl Room {
     }
 }
 
+pub fn cut(desk: &mut Desk, limits: Limits) {
+    let (list, row) = Room::row(desk, limits);
+    draft::begin(desk, list, row);
+    Room::default().offer(desk);
+    draft::keep(desk);
+}
+
+pub fn hangs(desk: &mut Desk, limits: Limits) {
+    if let Some(row) = lamp(desk, &json!({}), limits) {
+        let made = desk
+            .doc
+            .change("New light", |plan| rows::add(plan, "lights", row));
+        desk.doc.choose(made.as_slice());
+    }
+}
+
 fn clear(rooms: &[near::Room], link: &Link) -> bool {
     let (min, max) = link.limits;
     let names = ["from", "to"].map(|k| rows::word(&link.row, k));
@@ -320,7 +354,12 @@ impl Hand for Room {
         } else {
             "rooms"
         };
-        if let Some(drawn) = self.draw.flat(ui, view, touch, desk, list) {
+        let version = desk.doc.version();
+        let drawn = self.draw.flat(ui, view, touch, desk, list);
+        if desk.doc.version() != version {
+            self.wanted.clear();
+        }
+        if let Some(drawn) = drawn {
             let (list, mut row) = Room::row(desk, drawn.limits);
             if let Some(old) = draft::row(desk).filter(|_| desk.strip.room == BOX) {
                 let name = rows::word(old, "name");
@@ -338,10 +377,10 @@ impl Hand for Room {
                 .collect();
             let joined = near::joined(&rooms, drawn.limits);
             desk.say(&match (list, joined.as_slice(), rock.as_slice()) {
-                ("pits", ..) => "Enter keeps it, Esc drops it.".into(),
-                (_, [], []) => "Enter keeps it, Esc drops it.".into(),
+                ("pits", ..) | (_, [], []) => "Let go: it stays. Esc drops it.".into(),
                 (_, [], rock) => {
-                    format!("Enter keeps it. 128 of rock to {}.", rock.join(" and to "))
+                    let all = rock.join(" and to ");
+                    format!("Let go: it stays, with a door. 128 of rock to {all}.")
                 }
                 (_, all, _) => format!("Touches {}, becomes one room.", all.join(" and ")),
             });
@@ -400,6 +439,13 @@ impl Hand for Room {
             ui.paint.fill(dot, colour::CHOSEN);
         }
         ui.paint.unclip();
+    }
+
+    fn space(&mut self, ui: &mut Ui, _: &Space, touch: &Touch, desk: &mut Desk) {
+        let far = (0..2).any(|i| (ui.mouse[i] - touch.from[i]).abs() > 3.0);
+        if touch.drop == Some(Button::Left) && far {
+            desk.say(NOT_HERE);
+        }
     }
 
     fn order(&mut self, id: Do, _: &mut Ui, desk: &mut Desk) -> bool {

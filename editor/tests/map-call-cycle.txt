@@ -11,7 +11,7 @@ wait 300
 do view.problems
 until , checked
 picture circular.png
-see Check the locks or connect another caller.
+see Check the locks, or connect something else.
 click @checks.mend
 do view.reset
 wait 300

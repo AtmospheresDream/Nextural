@@ -11,7 +11,7 @@ key Ctrl+A
 type $PWD/mods
 click @fresh.starts.0
 click @fresh.go
-until Drag in a flat view
+until Drag a box in Top
 drag 1190,341 1394,474
 click @values.name
 key Ctrl+A
@@ -35,10 +35,16 @@ type vault
 key Enter
 key Enter
 wait 200
-click @guide.1
+do tool.thing
+click @shelf.find
+type player start
+key Enter
 drag 1241,547 1241,500
 wait 200
-click @guide.2
+click @shelf.find
+key Ctrl+A
+type exit
+key Enter
 click 1292,157
 wait 300
 do tool.block

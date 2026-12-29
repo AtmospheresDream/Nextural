@@ -97,7 +97,7 @@ pub fn find(asked: &Path) -> Result<Found, String> {
         });
     }
     if !is_plan(&name) {
-        return Err("That is neither a mod.txt nor a plan.".into());
+        return Err("That is no mod and no map. Choose a mod.txt or a plan.txt.".into());
     }
     let mut up = parent.ancestors().take(4);
     let folder = up
@@ -155,9 +155,14 @@ pub fn create(folder: &Path, name: &str, start: &Start, author: &str) -> Result<
     let text = starts::section(&text, "first", "First map", start.sky);
     let plan = format!("maps/map_first/{PLAN}");
     let fresh = starts::fresh(start.plan, true)?;
+    let there = folder.exists();
     for (file, text) in [(plan.as_str(), fresh.as_str()), (MANIFEST, text.as_str())] {
-        settings::replace(&folder.join(file), text.as_bytes())
-            .map_err(|why| format!("{file} cannot be written: {why}"))?;
+        if let Err(why) = settings::replace(&folder.join(file), text.as_bytes()) {
+            if !there {
+                let _ = std::fs::remove_dir_all(&folder);
+            }
+            return Err(format!("{file} cannot be written: {why}"));
+        }
     }
     Ok(folder)
 }

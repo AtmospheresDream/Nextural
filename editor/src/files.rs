@@ -46,6 +46,15 @@ fn at(ask: &Ask) -> Option<PathBuf> {
 }
 
 fn with_ending(path: PathBuf, ending: &str) -> (PathBuf, bool) {
+    let mut path = path;
+    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+        let more = format!(".{}", ending.to_lowercase());
+        let mut name = name.trim_end().to_owned();
+        while !ending.is_empty() && name.to_lowercase().ends_with(&more.repeat(2)) {
+            name.truncate(name.len() - more.len());
+        }
+        path.set_file_name(name);
+    }
     let has = path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case(ending));
@@ -126,6 +135,12 @@ impl Files {
     fn chosen(&mut self, path: PathBuf, asked: bool, ui: &mut Ui) {
         let Some(open) = &mut self.open else {
             return;
+        };
+        let named = open.ask.want == Want::Save && !open.ask.ending.is_empty();
+        let path = if named && path.is_dir() {
+            path.join(&open.ask.file)
+        } else {
+            path
         };
         let (path, added) = match open.ask.want {
             Want::Save => with_ending(path, open.ask.ending),
@@ -298,6 +313,8 @@ mod tests {
         assert_eq!(add("/a/b.zip"), ("/a/b.zip".into(), false));
         assert_eq!(add("/a/b.ZIP"), ("/a/b.ZIP".into(), false));
         assert_eq!(add("/a/v1.2"), ("/a/v1.2.zip".into(), true));
+        assert_eq!(add("/a/b.zip.Zip"), ("/a/b.zip".into(), false));
+        assert_eq!(add("/a/b.zip "), ("/a/b.zip".into(), false));
         assert_eq!(with_ending("/a/b".into(), ""), ("/a/b".into(), false));
     }
 

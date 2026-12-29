@@ -20,7 +20,7 @@ key Esc
 miss Check all maps
 
 click @view.3 right
-see Flip across
+see Flip left and right
 key Esc
 click @view.3.name
 click @popup.top

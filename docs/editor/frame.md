@@ -86,4 +86,4 @@ Files of a mod are not written this way but through `desk.doc`, see [Working on 
 
 ## Icons and letters
 
-The icons are our own. They are paths in `paint/icons.txt`, one part in each line, and are drawn anew for each scale. The letters are Arimo and DejaVu Sans Mono. They are fitted to whole dots in height, so small text is sharp without the font system of the computer.
+The icons are our own. They are paths in `paint/icons.txt`, one part in each line, and are drawn anew for each scale. The letters are Arimo and DejaVu Sans Mono. The two new [looks](looks.md) have Overpass, Londrina Solid and B612. They are fitted to whole dots in height, so small text is sharp without the font system of the computer.

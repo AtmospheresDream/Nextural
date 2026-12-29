@@ -29,6 +29,7 @@ pub struct Tip {
 
 const OVER: [&str; 2] = ["question", "files"];
 const REST: Duration = Duration::from_millis(500);
+pub const LARGER: f32 = 1.2;
 
 impl Tip {
     pub fn begin(&mut self) {
@@ -56,8 +57,28 @@ impl Ui {
         if since < REST {
             self.wake_in(REST - since);
         } else {
-            self.tip.words = Some((area, words.into(), key.into(), side));
+            self.tip.words = Some((area.times(self.zoom), words.into(), key.into(), side));
         }
+    }
+
+    pub fn hush(&mut self) {
+        self.tip.words = None;
+    }
+
+    pub fn shadow(&mut self, box_: Area, by: f32) {
+        if self.look().is_classic() {
+            let place = area(box_.x + by, box_.y + by, box_.w, box_.h);
+            self.paint.fill(place, SHADOW);
+        }
+    }
+
+    fn larger(&mut self, size: [f32; 2], show: impl FnOnce(&mut Ui) -> bool) -> bool {
+        if self.look().is_classic() || self.zoom != 1.0 {
+            return show(self);
+        }
+        let fits = |i: usize| (self.size[i] - 8.0) / size[i];
+        let by = LARGER.min(fits(0)).min(fits(1)).max(1.0);
+        self.zoomed(by, show)
     }
 
     pub fn show_tip(&mut self) {
@@ -84,9 +105,14 @@ impl Ui {
             at[1]
         };
         let tip = area(x, y, wide, 20.0);
-        self.paint.fill(area(x + 2.0, y + 2.0, wide, 20.0), SHADOW);
+        self.shadow(tip, 2.0);
         self.paint.fill(tip, look.tip);
-        self.paint.frame(tip, crate::look::rgb(0x76_76_76));
+        let edge = if look.is_classic() {
+            crate::look::rgb(0x76_76_76)
+        } else {
+            look.line2
+        };
+        self.paint.frame(tip, edge);
         self.say([x + 7.0, y + 2.0], &words, look.ink);
         self.say([x + 7.0 + one + gap, y + 2.0], &key, look.dim);
         self.paint.layer(layer);
@@ -115,7 +141,7 @@ impl Ui {
     }
 
     pub fn open_panel(&mut self, name: &str, anchor: Area) {
-        self.open(name, Some(anchor));
+        self.open(name, Some(anchor.times(self.zoom)));
     }
 
     pub fn open_dialog(&mut self, name: &str) {
@@ -147,7 +173,7 @@ impl Ui {
             return false;
         };
         self.lids[at].shown = true;
-        let anchor = self.lids[at].anchor;
+        let anchor = self.lids[at].anchor.map(|a| a.times(1.0 / self.zoom));
         let depth = std::mem::replace(&mut self.depth, at + 1);
         let layer = self.paint.layer((at + 1).min(2));
         let clip = self.paint.clipped();
@@ -181,14 +207,22 @@ impl Ui {
     }
 
     pub fn panel(&mut self, name: &str, size: [f32; 2], show: impl FnOnce(&mut Ui, Area)) -> bool {
+        self.larger(size, |ui| ui.bare_panel(name, size, show))
+    }
+
+    pub fn bare_panel(
+        &mut self,
+        name: &str,
+        size: [f32; 2],
+        show: impl FnOnce(&mut Ui, Area),
+    ) -> bool {
         self.lid(
             name,
             |ui, anchor| {
                 let look = ui.look();
                 let anchor = anchor.unwrap_or_default();
                 let box_ = place(anchor, size[0], size[1], ui.size);
-                ui.paint
-                    .fill(area(box_.x + 2.0, box_.y + 2.0, box_.w, box_.h), SHADOW);
+                ui.shadow(box_, 2.0);
                 ui.paint.fill(box_, look.ground);
                 ui.paint.frame(box_, look.line2);
                 box_
@@ -204,6 +238,16 @@ impl Ui {
         size: [f32; 2],
         show: impl FnOnce(&mut Ui, Area),
     ) -> bool {
+        self.larger(size, |ui| ui.dialog_in(name, title, size, show))
+    }
+
+    fn dialog_in(
+        &mut self,
+        name: &str,
+        title: &str,
+        size: [f32; 2],
+        show: impl FnOnce(&mut Ui, Area),
+    ) -> bool {
         self.lid(
             name,
             |ui, _| {
@@ -212,13 +256,17 @@ impl Ui {
                 let x = ((ui.size[0] - w) / 2.0).round();
                 let y = ((ui.size[1] - h) / 2.4).round();
                 let box_ = area(x, y, w, h);
-                ui.paint.fill(area(x + 3.0, y + 3.0, w, h), SHADOW);
+                ui.shadow(box_, 3.0);
                 ui.paint.fill(box_, look.ground);
                 let mut rest = box_;
                 let head = rest.top(26.0);
                 ui.paint.fill(head, look.title);
                 ui.paint.across(x, head.y + head.h, w, look.line);
-                ui.bold([x + 10.0, y + 5.0], title, look.ink);
+                if look.is_classic() {
+                    ui.bold([x + 10.0, y + 5.0], title, look.ink);
+                } else {
+                    ui.write_in(super::Style::Head, [x + 10.0, y + 3.0], title, look.ink);
+                }
                 ui.paint.frame(box_, look.line2);
                 rest
             },

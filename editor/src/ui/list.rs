@@ -32,12 +32,15 @@ pub struct Twig {
 impl Ui {
     pub fn bar(&mut self, name: &str, bar: Area, whole: f32, mut off: f32) -> f32 {
         let look = self.look();
-        self.paint.fill(bar, look.ground2);
+        let classic = look.is_classic();
+        self.paint
+            .fill(bar, if classic { look.ground2 } else { look.ground });
         let most = (whole - bar.h).max(1.0);
         let run = bar.h - 4.0;
         let long = (run * bar.h / whole).max(18.0).min(run);
         let at = bar.y + 2.0 + (run - long) * (off / most).clamp(0.0, 1.0);
-        let thumb = area(bar.x + 1.0, at.round(), bar.w - 2.0, long.round());
+        let thin = if classic { 1.0 } else { 3.0 };
+        let thumb = area(bar.x + thin, at.round(), bar.w - 2.0 * thin, long.round());
         let touch = self.touch(&format!("{name}.bar"), bar);
         if touch.press == Some(Button::Left) && !thumb.has(self.mouse) {
             off += bar.h * if self.mouse[1] < thumb.y { -0.9 } else { 0.9 };
@@ -45,8 +48,16 @@ impl Ui {
             off += touch.by[1] * most / (run - long).max(1.0);
         }
         let hot = touch.over || touch.held.is_some();
-        self.paint
-            .fill(thumb, if hot { look.grey2 } else { look.line2 });
+        self.paint.fill(
+            thumb,
+            if !hot {
+                look.line2
+            } else if classic {
+                look.grey2
+            } else {
+                look.ink
+            },
+        );
         off
     }
 
@@ -70,12 +81,22 @@ impl Ui {
         off = off.clamp(0.0, most);
         self.scrolls.insert(me, off);
         self.paint.clip(room);
+        let outer = self.wanted.take();
         show(
             self,
             room,
             (off * self.paint.scale()).round() / self.paint.scale(),
         );
         self.paint.unclip();
+        if let Some(spot) = self.wanted.take().filter(|s| s.h < room.h) {
+            let low = (spot.y + spot.h + 4.0 - room.y - room.h).max(0.0);
+            let by = low + (spot.y - 4.0 - room.y).min(0.0);
+            if by != 0.0 {
+                self.scrolls.insert(me, (off + by).clamp(0.0, most));
+                self.again();
+            }
+        }
+        self.wanted = outer;
     }
 
     pub fn reveal(&mut self, name: &str, from: f32, high: f32, page: f32) {
@@ -159,10 +180,14 @@ impl Ui {
                     });
                 }
                 let on = list.chosen == Some(i);
-                if on {
+                if on && look.is_classic() {
                     ui.paint.fill(line, look.on);
+                } else if on {
+                    ui.paint.fill(area(line.x, line.y, 4.0, line.h), look.ink);
                 }
+                ui.heavy = on && !look.is_classic();
                 row(ui, i, line, on);
+                ui.heavy = false;
                 if list.lined {
                     ui.paint
                         .across(line.x, line.y + line.h - 1.0, line.w, look.line);
@@ -170,6 +195,13 @@ impl Ui {
             }
         });
         out
+    }
+
+    pub fn follow(&mut self, name: &str, row: Option<usize>, high: f32, page: f32) {
+        if let Some(row) = row {
+            self.reveal(name, row as f32 * high, high, page);
+            self.again();
+        }
     }
 
     pub fn tiles(
@@ -210,10 +242,17 @@ impl Ui {
                     });
                 }
                 let on = chosen == Some(i);
-                if on {
+                if on && look.is_classic() {
                     ui.paint.fill(box_, look.on);
+                } else if touch.over && !on && !look.is_classic() {
+                    ui.paint.fill(box_, look.changed);
                 }
+                ui.heavy = on && !look.is_classic();
                 tile(ui, i, box_.shrink(1.0), on);
+                ui.heavy = false;
+                if on && !look.is_classic() {
+                    ui.halo(name, box_.shrink(2.0));
+                }
             }
         });
         out

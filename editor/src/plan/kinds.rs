@@ -110,6 +110,8 @@ kinds! {
         beast_dinoshade "Shadow dinosaur" "Shadow dinosaur";
         beast_dinosmall "Small dinosaur" "Small dinosaur";
         beast_spiderclimb "Climbing spider" "Climbs walls";
+        beast_spiderbomb "Bomb spider" "Fast spider";
+        beast_spiderfall "Falling spider" "Spider";
         beast_splaser "Laser spider" "Spider with a laser";
         beast_insect "Insect" "Insect";
         beast_biginsect "Big insect" "Big insect";

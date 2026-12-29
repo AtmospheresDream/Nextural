@@ -7,12 +7,12 @@ key Ctrl+Shift+A
 miss Apply
 move 440,410
 key Y
-see Work height 0.
+see New pieces start at height 0.
 key Alt+Y
 click @menu.map
-click @popup.take-height
+click @popup.draw-at-this-height
 click 1296,177
-see Work height 256
+see New pieces start at height 256
 see Y 256
 click @tool.block
 drag 1310,412 1327,427
@@ -26,7 +26,7 @@ key Alt+Y
 miss Y 256
 move 1296,177
 key Shift+Y
-see Work height 256
+see New pieces start at height 256
 key Alt+Y
 do tool.select
 
@@ -40,7 +40,7 @@ key Alt+K
 click 1251,232
 see When it dies
 click @menu.view
-click @popup.lock-this-kind
+click @popup.lock-all-of-this-kind
 click 1338,264
 miss When it dies
 click @strip.things
@@ -66,16 +66,16 @@ click 780,250
 let Ctrl
 see 2 things
 click @menu.tools
-click @popup.paint-matching-faces
+click @popup.paint-walls-that-match
 click 120,250
-see 2 matching faces
+see 2 sides match
 click @browser.find
 type tile157
 twice @browser.tiles.0
 miss Two Rooms*
 picture matching.png
 click @preview.apply
-see Put tile157 on 2 faces
+see tile157 is on 2 sides now
 do edit.undo
 miss Two Rooms*
 key Ctrl+Shift+A
@@ -99,7 +99,7 @@ see Length 896.0
 miss Two Rooms*
 picture repeat.png
 click @preview.apply
-see Added 4 pieces
+see 4 pieces added
 do edit.undo
 miss Two Rooms*
 key Ctrl+Shift+D
@@ -112,9 +112,9 @@ click @popup.rooms
 click @find.all
 see 2 things
 key Ctrl+Shift+D
-see Leave rooms out
+see Rooms cannot be repeated
 key Ctrl+Shift+A
 click 450,180
-see 2 matching faces
+see 2 sides match
 click @preview.cancel
 miss Two Rooms*

@@ -1,6 +1,6 @@
 # Building a map
 
-How to draw rooms, doors, blocks, lifts and lights in Quarry, and how to change them. A usual door is 256 units wide and 256 high.
+How to draw rooms, doors, blocks, lifts and lights in Quarry, and how to change them. A door is 256 units wide and 256 high if you do not say otherwise.
 
 ## Look around
 
@@ -13,23 +13,37 @@ Front and Side draw what lies in the depth of the selected thing and of its room
 
 The white camera in the flat views shows where the 3D view stands. Drag it to stand somewhere else, drag its dotted tip to look somewhere else. If it covers the thing that is selected, the mouse takes the thing. Ctrl+E goes to what is selected, for a room into the room. In the flat views a room then fills at least about half of the picture. The camera stays in front of the walls, and it looks at a switch from its front. Map, Go to a place takes three numbers. Ctrl+Shift+E fits the whole map in the flat views.
 
-F1 shows the mouse and all keys on one page. Tools, Keys changes them.
+F1 shows the mouse and all keys on one page, and so does [Keys and mouse](keys.md). Tools, Keys changes them.
 
-`[` and `]` change the size of the grid, from 1 to 256. Shift+W turns snapping off and on.
+In Above and Inside the walls stop the camera, as they stop the player. In Classic it flies through them.
+
+## The magnet
+
+What you move, scale or draw goes where the mouse goes, one unit at a time. When it comes close to a part of something else it clicks there: a side, a corner, the top, a wall, the floor or the ceiling, the end of stairs, the edge of a door, the middle of a room. A thin pink line shows the place and a word names it. The line at the bottom says whose part it is.
+
+- Close means a few dots on the screen. Zoom in to place something finely beside another thing.
+- The place where a thing was counts too. Bring it back close to it and it is exactly where it was.
+- Hold **Ctrl** while you drag and it lets go. Press it after the drag has begun, because Ctrl and a click adds to the selection.
+- The list beside the magnet has three states. **To parts** is the usual one. **To parts and grid** also keeps to the grid where no part is near. **Off** leaves only whole units. Quarry remembers the state. Above and Inside have a tick for on and off, and the three states in the View menu. The first room of an empty map keeps to the grid in both.
+- Shift+W turns the magnet off and on again.
+
+`[` and `]` change the size of the grid, from 1 to 256. It counts for the arrow keys and for **To parts and grid**.
+
+A room clicks 128 units away from its neighbour, where a door fits well. In **To parts** it may go closer, down to 32 units, which is the least that a door needs. Pull it on into the neighbour and the two become one room. With Ctrl or with the magnet off it stops nowhere.
 
 ## Start on a landing
 
-Point at the landing in 3D and press Y. In Top, Y takes the highest surface there. In Front and Side it takes the height of the pointer. Shift+Y rounds to the grid. You can also choose Map, Take height and click.
+Point at the landing in 3D and press Y. In Top, Y takes the highest surface there. In Front and Side it takes the height of the pointer. Shift+Y rounds to the grid. You can also choose Map, Draw at this height, and click. Map, Draw on the floor again ends it.
 
 The green lines mark the same height in all four views. Draw in Top to start there. A pit goes down from that height. Alt+Y clears it. Taking a height needs no selection and leaves the map and its undo history alone.
 
 ## Draw something new
 
-Take a tool, drag a box in any flat view. The third direction is taken from the room or from the box before. The new thing is yellow and not in the map yet:
+Take a tool, drag a box in any flat view. The third direction is taken from the room or from the box before. When you let go, the new thing stays. As long as it is yellow you can still change it:
 
 - The white squares change its size in every view, dragging inside it moves it, the arrow keys move it by one step of the grid.
 - The numbers on the right can be typed.
-- Enter keeps it, Esc drops it. Taking another tool, saving and Play keep it too.
+- Drawing the next one, taking another tool, saving, Play or Enter ends this and leaves the thing in the map. Esc or Ctrl+Z takes it back.
 
 | Tool | What it makes |
 | --- | --- |
@@ -40,11 +54,11 @@ Take a tool, drag a box in any flat view. The third direction is taken from the 
 | Light | Click. The ring is its reach, the square on the ring changes it. A wall cannot get brighter than its texture, so beside a very bright lamp the others do not show. Turn the bright one down to see them. |
 | Cut | Select a block or a ramp, drag a line, Enter. Either both parts stay, or the red one goes. |
 
-A room keeps 128 units of rock to its neighbour, so there is space for a door. If a neighbour is near, a door comes with the room. It leads to the nearest room, and a room on another floor counts as farther away by the height between them. Click the door to leave it out, or click a pale one to have it as well. Rooms that overlap or touch become one. With a light puts a lamp under the middle of the ceiling.
+A room stops 128 units before its neighbour, so there is space for a door, see [The magnet](#the-magnet). If a neighbour is near, a door comes with the room. It leads to the nearest room, and a room on another floor counts as farther away by the height between them. Click the door to leave it out, or click a pale one to have it as well. Rooms that overlap or touch become one. With a light puts a lamp under the middle of the ceiling.
 
-On the Map page, **Lighting** starts at **Game** for new maps. A lamp fades steadily to the edge of its reach. Each side of a doorway gets light from its own room. The light stays put when the door opens. **Quarry** keeps the lighting of older plans. You can switch back with Undo.
+On the Map page, **Lighting** starts at **Zortch** for new maps. It lights a map like the maps of the game and follows zlightmap, the light program by Mutantleg, used with his permission. A lamp fades steadily to the edge of its reach, and the light of several lamps adds up. Each side of a doorway gets light from its own room. The light stays put when the door opens. **Game** and **Quarry** are the two older settings. A map keeps the one it was made with, also when you copy it, until you choose another here. Undo takes that back.
 
-The door itself shows its texture at full brightness in both settings. Turn down **Brightness** on the door to hide it in a dark wall.
+The door itself shows its texture at full brightness in all three. Turn down **Brightness** on the door to hide it in a dark wall.
 
 In maps with six or more rooms, Problems gives a hint if almost none of the floor is dark. **Dismiss** hides the hint for this map.
 
@@ -58,24 +72,56 @@ The field Opens of a door has the three keys. A door with a key gets the red, gr
 
 | What | How |
 | --- | --- |
-| Select | Click. Click again for what lies behind it. Ctrl adds. Dragging a frame over empty space takes everything inside. |
-| Move | Drag it, or use the arrow keys. In 3D drag the thing or one of the coloured arrows. Enemies, pick-ups, triggers, the start and the exit keep their height above the floor when they get to a higher or lower one in the Top view or in 3D. |
-| Copy | Shift and drag in a flat view, or Ctrl+C and Ctrl+V. |
-| Size | The white squares. The numbers beside the box show the size while you drag. |
+| Select | Click. Alt and a click takes what lies behind it, and so does the right button with **Choose what lies behind**. In Classic a second click does it. Ctrl adds. Dragging a frame over empty space takes everything inside. |
+| Move | Drag it, drag one of its arrows (W), or use the arrow keys. Enemies, pick-ups, triggers, the start and the exit keep their height above the floor when they get to a higher or lower one in the Top view or in 3D. |
+| Copy | Shift and drag in a flat view, Shift and an arrow of Move in any view, or Ctrl+C and Ctrl+V. |
+| Size | The handles of Scale (R), or the white squares in the flat views. The numbers beside the box show the size while you drag. |
 | Push a wall in 3D | Shift and drag the wall. Or take One wall in the strip, click the wall and drag its handle. |
 | Corners | Drag the yellow points of a room with corners. The right button on a wall in the Top view has Add a corner here, on a corner Take this corner out. This works for plain boxes too. |
-| Turn, mirror | Ctrl+R turns by 90 degrees, Ctrl+L and Ctrl+I mirror. For other angles take the button Turn in the strip and drag a round handle in Top. Click Move to move things again. |
+| Turn, mirror | The rings of Turn (E). Ctrl+R turns by 90 degrees, Ctrl+L and Ctrl+I mirror. |
 | Line up | Select several things, right button, Line up. They follow the one selected last. |
 | Group | Ctrl+G and Ctrl+U. Selecting one selects all. |
 | Hide | H hides, Ctrl+H hides everything else, U shows all again. |
 | Lock | K locks the selection. Ctrl+K locks every kind in it. Click Locked or press Alt+K to unlock all. |
-| Pick things only | Shift+T lets you pick things through walls in 3D. Drag in a flat view to move them. Alt+K clears this too. |
+| Things only | With Shift+T a click in 3D takes only things, also through walls. Drag in a flat view to move them. Alt+K clears this too. |
+
+### Move, Turn and Scale
+
+One click on a thing shows its handles in all four views. Move, Turn and Scale change what they do. They stand over the plan in Above, under the tools in Inside and in the strip in Classic. W, E and R are their keys while the pointer is over a view. With the right button held, W and E still walk and fly.
+
+| Button | Key | Handles |
+| --- | --- | --- |
+| Move | W | An arrow for each direction: red is across, green is up, blue is deep. The small corner or square between them moves it in two directions at once. A lift also shows the stops of its way. |
+| Turn | E | A ring for each direction in which the thing can turn. It turns in steps of 15 degrees, **Turn by** changes that (under **More** in Above and Inside). The angle stands beside the ring. An enemy, the start and everything else that looks one way also has a yellow arrow. Drag it to where it should look. |
+| Scale | R | A square for each side and one in the middle for all sides together. The middle one scales from the floor: up and to the right is larger. |
+
+| While you drag | |
+| --- | --- |
+| Ctrl | No snapping. Turn goes by single degrees |
+| Shift | Scale keeps the proportions. An arrow of Move makes a copy |
+| Alt | Scale grows from the middle, to both sides |
+| Esc | Drops the drag |
+
+A drag is one step for Undo. While you drag, the other keys and the tools wait. Several selected things and groups move, turn and scale together. The middle square of a room takes everything inside along, and lamps get a longer or shorter reach with it. The side squares of a room move only that wall. When both rooms of a door are selected, the door goes along. Windows and openings without a door get larger with the rooms, a door keeps its size and only gets smaller when the rooms do.
+
+Some things have limits, and then the handle is missing or goes in steps:
+
+- Box rooms, box pits, triggers and what is selected together with them turn by 90 degrees. Until the ring is halfway there nothing turns, and a pale line shows the next step.
+- Only solids with free points (Hull) turn over. Everything else turns like a door does.
+- Enemies, pick-ups, the start and the exit have a fixed size. Scale on a lamp changes its reach.
+- Doors and windows move along their wall and get wider or higher. They turn with their rooms.
+- When a room moves so far that a door or an opening no longer fits, the line at the bottom says which one.
+- If a piece cannot have a size, it keeps the last good one and the line at the bottom says why.
+
+A block that stands at an angle shows its own width, depth and height on the right, and **Middle** instead of Place.
+
+View, Handles hides the arrows, rings and squares. W, E or R brings them back.
 
 The View menu has the locks. Locked objects stay visible. A lock stops picking, so a locked thing can still move with its room. Locks belong to the open map and take no undo step.
 
 ## Repeat a piece
 
-Select the pieces, then Edit, Repeat selection (Ctrl+Shift+D). **Copies** counts the new sets. Type the distance from one set to the next in Across, Deep and Up. Negative numbers go the other way. The green outline shows the last set. **Length** includes the width of the selection along that line. If there is room, **Last** shows how far the last set moves.
+Select the pieces, then Edit, Repeat the selected (Ctrl+Shift+D). **Copies** counts the new sets. Type the distance from one set to the next in Across, Deep and Up. Negative numbers go the other way. The green outline shows the last set. **Length** includes the width of the selection along that line. If there is room, **Last** shows how far the last set moves.
 
 Apply adds all copies in one undo step. Esc cancels. You can repeat static pieces, waiting enemies and jump nodes. The same caller wakes or reveals the copies. Leave rooms and moving parts out. A staircase stays in one piece. You can add up to 128 sets at once, fewer if they would add more than 512 pieces or 4 MiB of plan data.
 

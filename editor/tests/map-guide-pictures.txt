@@ -1,12 +1,62 @@
 size 1280 720
+first
+look above
+wait 800
+picture looks.png
+key Enter
+key Down
+key Enter
+wait 200
+look above
 open ../../../../examples/ember_station
 until Opened ember_station
 do edit.find
 type brute
 key Enter
-wait 500
+wait 300
+do view.fit-map
+wait 800
 picture window.png
+look inside
+do tool.room
+wait 800
+picture inside.png
+look above
+do tool.select
 do map.campaign
-until 69 enemies
-wait 4000
+wait 6000
 picture campaign.png
+words
+do map.campaign
+open rooms
+until Opened rooms
+do edit.find
+type shotgun
+key Enter
+do tool.move
+do view.go
+wait 300
+press 575,389
+move 500,370
+move 420,340
+move 398,324
+see middle of landing
+picture magnet.png
+release
+do edit.undo
+do edit.find
+type hollow 2
+key Enter
+do view.fit-map
+wheel 3 524,266
+do tool.turn
+wait 300
+picture handles.png
+look classic
+do edit.find
+type light
+key Enter
+do view.go
+do tool.move
+wait 300
+picture light.png

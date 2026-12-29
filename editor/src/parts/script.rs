@@ -1122,7 +1122,10 @@ impl Script {
         if page.text.is_empty() {
             let at = [lay.from[0] + 4.0, lay.from[1]];
             let words = match (map, desk.tool) {
-                (true, Tool::Select) => "Write here, or choose a piece on the right.",
+                (true, Tool::Select) if look.is_classic() => {
+                    "Write here, or choose a piece on the right."
+                }
+                (true, Tool::Select) => "Write here, or choose one of the pieces.",
                 (true, _) => "Write here. The pieces are there with the tool Select.",
                 _ => "Write here what holds for every map.",
             };
@@ -1177,8 +1180,7 @@ impl Script {
         offers.at = Some(box_);
         let layer = ui.paint.layer(2);
         ui.paint.clip_anew();
-        ui.paint
-            .fill(area(x + 2.0, y + 2.0, w, h), crate::look::SHADOW);
+        ui.shadow(area(x, y, w, h), 2.0);
         ui.paint.fill(box_, look.field);
         for (i, item) in shown.iter().enumerate().skip(offers.top).take(rows) {
             let y = y + 1.0 + (i - offers.top) as f32 * 18.0;
@@ -1271,8 +1273,7 @@ impl Script {
         let box_ = area(x, y, w, h);
         let layer = ui.paint.layer(2);
         ui.paint.clip_anew();
-        ui.paint
-            .fill(area(x + 2.0, y + 2.0, w, h), crate::look::SHADOW);
+        ui.shadow(area(x, y, w, h), 2.0);
         ui.paint.fill(box_, look.tip);
         ui.paint.frame(box_, look.line2);
         let mut x = x + 7.0;

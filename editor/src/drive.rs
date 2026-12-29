@@ -2,6 +2,7 @@ use crate::commands;
 use crate::desk::Desk;
 use crate::files::Files;
 use crate::keys::{self, Mods};
+use crate::look::Theme;
 use crate::ui::Ui;
 use crate::window::{Button, Event, Waker, Window};
 use std::collections::VecDeque;
@@ -29,6 +30,7 @@ pub struct Drive {
     mods: Mods,
     per: f32,
     settled: u8,
+    pub hands: bool,
     pub scale: Option<f32>,
     pub picture: Option<PathBuf>,
     pub times: Vec<[f32; 2]>,
@@ -69,6 +71,7 @@ impl Drive {
             mods: 0,
             per: 1.0,
             settled: 0,
+            hands: false,
             scale: None,
             picture: None,
             times: vec![],
@@ -156,7 +159,8 @@ impl Drive {
             None => (name, None),
         };
         let places = ui.places.as_ref().ok_or("no places")?;
-        let area = places.get(name).ok_or_else(|| {
+        let other = commands::renamed(name).and_then(|n| places.get(&n));
+        let area = places.get(name).or(other).ok_or_else(|| {
             let start = name.split('.').next().unwrap_or(name);
             let mut near: Vec<&str> = places
                 .keys()
@@ -236,6 +240,7 @@ impl Drive {
                 let size = [number(part()?)? as i32, number(part()?)? as i32];
                 window.resize(size);
             }
+            "hands" => self.hands = true,
             "scale" => self.scale = Some(number(part()?)?),
             "colours" => {
                 desk.dark = match part()? {
@@ -243,6 +248,13 @@ impl Drive {
                     "light" => false,
                     _ => return Err("dark or light".into()),
                 }
+            }
+            "look" => {
+                desk.theme = Theme::named(part()?).ok_or("above, inside or classic")?;
+            }
+            "first" => {
+                desk.first.asks = true;
+                desk.first.old = rest == "old";
             }
             "move" => {
                 let to = self.place(part()?, ui)?;

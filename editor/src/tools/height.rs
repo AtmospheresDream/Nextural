@@ -42,12 +42,14 @@ fn take(desk: &mut Desk, source: Source, snap: bool) {
         desk.doc.plane = Some(at);
         desk.height.waiting = None;
         desk.say(&format!(
-            "Work height {}. Draw in Top. {} clears it.",
+            "New pieces start at height {}. Draw in Top. {} ends that.",
             rows::number(at[1]),
             desk.key(Do::ClearHeight)
         ));
     } else {
-        desk.say("No surface there. Click a surface or press Esc.");
+        desk.say(
+            "Nothing there to take the height from. Click a floor or the top of a block. Esc ends.",
+        );
         desk.height.waiting = Some(snap);
     }
 }
@@ -60,13 +62,13 @@ pub fn order(id: Do, desk: &mut Desk) -> bool {
                 take(desk, source, snap);
             } else {
                 desk.height.waiting = Some(snap);
-                desk.say("Click a surface or a height in Front or Side. Esc cancels.");
+                desk.say("Click a floor or the top of a block. In Front and Side click the height itself. Esc ends.");
             }
         }
         Do::ClearHeight => {
             desk.height.waiting = None;
             desk.doc.plane = None;
-            desk.say("Work height cleared.");
+            desk.say("New pieces start on the floor again.");
         }
         _ => {
             desk.height.waiting = None;

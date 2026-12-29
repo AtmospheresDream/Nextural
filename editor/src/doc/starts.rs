@@ -15,9 +15,11 @@ pub fn fresh(text: &str, template: bool) -> Result<String, String> {
     if !plan.is_object() {
         return Err("A map needs a plan.".into());
     }
-    plan["lighting"] = json!("game");
-    if template
-        && let Some([room]) = plan["rooms"].as_array().map(Vec::as_slice)
+    if !template {
+        return nxmap::rewrite(text, &plan);
+    }
+    plan["lighting"] = json!("zlightmap");
+    if let Some([room]) = plan["rooms"].as_array().map(Vec::as_slice)
         && let Some(bounds) = size::limits("rooms", room)
         && let Some([lamp]) = plan["lights"].as_array_mut().map(Vec::as_mut_slice)
     {
@@ -41,7 +43,7 @@ const fn start(title: &'static str, about: &'static str, plan: &'static str) -> 
 pub const ALL: [Start; 8] = [
     start(
         "Empty",
-        "An empty map. A short guide helps with the first room.",
+        "Nothing but rock. You cut the rooms out yourself.",
         include_str!("../../starts/empty.json"),
     ),
     start(
@@ -105,7 +107,7 @@ mod tests {
         for start in &ALL {
             let text = fresh(start.plan, true).unwrap();
             let plan: Value = serde_json::from_str(&text).unwrap();
-            assert_eq!(plan["lighting"], "game");
+            assert_eq!(plan["lighting"], "zlightmap");
             if plan["rooms"] == json!([]) {
                 continue;
             }
@@ -116,11 +118,15 @@ mod tests {
     }
 
     #[test]
-    fn copying_a_map_keeps_its_lamps() {
+    fn copying_a_map_keeps_its_lamps_and_its_light() {
         let text = ALL[1].plan;
         let mut old: Value = serde_json::from_str(text).unwrap();
-        let copy: Value = serde_json::from_str(&fresh(text, false).unwrap()).unwrap();
-        old["lighting"] = json!("game");
-        assert_eq!(copy, old);
+        for lighting in [None, Some("quarry"), Some("game"), Some("zlightmap")] {
+            if let Some(lighting) = lighting {
+                old["lighting"] = json!(lighting);
+            }
+            let copy = fresh(&old.to_string(), false).unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&copy).unwrap(), old);
+        }
     }
 }

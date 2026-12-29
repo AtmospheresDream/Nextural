@@ -3,7 +3,7 @@ mod letters;
 mod raster;
 pub mod stage;
 
-use crate::look::{LIGHT, Look, Tint, thin};
+use crate::look::{LIGHT, Look, Theme, Tint, thin};
 use glow::HasContext;
 use icons::Icon;
 pub use letters::Face;
@@ -100,6 +100,12 @@ impl Area {
             (self.h - 2.0 * n).max(0.0),
         )
     }
+    pub fn wider(&self, by: f32) -> Area {
+        area(self.x - by, self.y, self.w + 2.0 * by, self.h)
+    }
+    pub fn times(&self, by: f32) -> Area {
+        area(self.x * by, self.y * by, self.w * by, self.h * by)
+    }
     pub fn cross(&self, other: &Area) -> Area {
         let (x, y) = (self.x.max(other.x), self.y.max(other.y));
         let right = (self.x + self.w).min(other.x + other.w);
@@ -163,6 +169,12 @@ struct Shot {
     size: [f32; 2],
     from: [f32; 2],
     step: f32,
+}
+
+pub struct Outside {
+    clips: Vec<Area>,
+    origin: [f32; 2],
+    scale: [f32; 2],
 }
 
 pub struct Image {
@@ -330,7 +342,9 @@ pub struct Painter {
     pub look: Look,
     pub fringe: bool,
     pub seen: Option<Vec<(Area, String)>>,
+    origin: [f32; 2],
     scale: f32,
+    zoom: f32,
     hair: f32,
     size: [f32; 2],
     letters: Letters,
@@ -375,7 +389,9 @@ impl Painter {
                 look: LIGHT,
                 fringe: true,
                 seen: None,
+                origin: [0.0; 2],
                 scale: 0.0,
+                zoom: 1.0,
                 hair: 1.0,
                 size: [0.0; 2],
                 letters,
@@ -419,7 +435,8 @@ impl Painter {
 
     pub fn begin(&mut self, size: [i32; 2], scale: f32, look: Look) {
         self.size = size.map(|v| v as f32);
-        if scale != self.scale || look.dark != self.look.dark || self.full {
+        let same = (look.theme, look.dark) == (self.look.theme, self.look.dark);
+        if scale != self.scale || !same || self.full {
             self.scale = scale;
             self.hair = scale.floor().max(1.0);
             self.look = look;
@@ -432,6 +449,7 @@ impl Painter {
             self.full = false;
         }
         self.layer = 0;
+        self.origin = [0.0; 2];
         self.clips.clear();
         if let Some(seen) = &mut self.seen {
             seen.clear();
@@ -460,8 +478,44 @@ impl Painter {
 
     pub fn dots(&self, area: Area) -> [i32; 4] {
         let edge = |v: f32| (v * self.scale).round() as i32;
-        let (x, y) = (edge(area.x), edge(area.y));
-        [x, y, edge(area.x + area.w) - x, edge(area.y + area.h) - y]
+        let [left, top] = self.at([area.x, area.y]);
+        let (x, y) = (edge(left), edge(top));
+        [x, y, edge(left + area.w) - x, edge(top + area.h) - y]
+    }
+
+    fn at(&self, p: [f32; 2]) -> [f32; 2] {
+        [p[0] + self.origin[0], p[1] + self.origin[1]]
+    }
+
+    pub fn enter(&mut self, to: Area) -> Outside {
+        let whole = area(0.0, 0.0, to.w, to.h);
+        let before = self.clips.last().map(|c| c.cross(&to));
+        let seen = before.map_or(whole, |c| area(c.x - to.x, c.y - to.y, c.w, c.h));
+        let origin = self.at([to.x, to.y]);
+        Outside {
+            clips: std::mem::replace(&mut self.clips, vec![seen]),
+            origin: std::mem::replace(&mut self.origin, origin),
+            scale: [self.scale, self.zoom],
+        }
+    }
+
+    pub fn zoom(&mut self, by: f32) -> Outside {
+        let clips = self.clips.iter().map(|c| c.times(1.0 / by)).collect();
+        let outside = Outside {
+            clips: std::mem::replace(&mut self.clips, clips),
+            origin: self.origin,
+            scale: [self.scale, self.zoom],
+        };
+        self.origin = self.origin.map(|v| v / by);
+        self.scale *= by;
+        self.zoom *= by;
+        outside
+    }
+
+    pub fn come_out(&mut self, outside: Outside) {
+        self.clips = outside.clips;
+        self.origin = outside.origin;
+        [self.scale, self.zoom] = outside.scale;
     }
 
     pub fn clip(&mut self, area: Area) {
@@ -585,7 +639,7 @@ impl Painter {
 
     pub fn shape(&mut self, ring: &[[f32; 2]], tint: Tint) {
         let dot = |p: &[f32; 2]| Dot {
-            at: p.map(|v| v * self.scale),
+            at: self.at(*p).map(|v| v * self.scale),
             from: [0.5 / self.side as f32; 2],
             tint,
             kind: 0.0,
@@ -691,7 +745,13 @@ impl Painter {
     }
 
     pub fn icon_in(&mut self, name: &str, area: Area, part: u8) {
-        let Some((name, icon)) = self.icons.get_key_value(name) else {
+        let own = match self.look.theme {
+            Theme::Classic => None,
+            theme => self
+                .icons
+                .get_key_value(format!("{}.{name}", theme.word()).as_str()),
+        };
+        let Some((name, icon)) = own.or_else(|| self.icons.get_key_value(name)) else {
             return;
         };
         let scale = area.w / icon.size * self.scale;
@@ -713,7 +773,7 @@ impl Painter {
                 shot
             }
         };
-        let (x, y) = ((area.x * self.scale).round(), (area.y * self.scale).round());
+        let [x, y] = self.at([area.x, area.y]).map(|v| (v * self.scale).round());
         self.shot(&shot, x, y, [255, 255, 255, part], 1.0);
     }
 
@@ -734,9 +794,14 @@ impl Painter {
         if let Some(shot) = self.shots.get(&(face, px, c, part)) {
             return *shot;
         }
-        let letter =
-            self.letters
-                .draw(face, f32::from(px), c, self.fringe, f32::from(part) / PARTS);
+        let letter = self.letters.draw(
+            self.look.theme,
+            face,
+            f32::from(px),
+            c,
+            self.fringe,
+            f32::from(part) / PARTS,
+        );
         let mut shot = Shot {
             at: letter.at.map(|v| v as f32),
             size: [0.0; 2],
@@ -757,15 +822,16 @@ impl Painter {
         let px = (size * self.scale).round() as u16;
         let sum: f32 = words
             .chars()
-            .map(|c| self.letters.step(face, f32::from(px), c))
+            .map(|c| self.letters.step(self.look.theme, face, f32::from(px), c))
             .sum();
         sum / self.scale
     }
 
     pub fn words(&mut self, face: Face, size: f32, at: [f32; 2], words: &str, tint: Tint) {
         let px = (size * self.scale).round() as u16;
-        let mut x = (at[0] * self.scale).round();
-        let y = (at[1] * self.scale).round() + (12.0 * self.scale).round();
+        let [left, top] = self.at(at).map(|v| (v * self.scale).round());
+        let mut x = left;
+        let y = top + (size.max(12.0) * self.scale).round();
         let from = x;
         for c in words.chars() {
             let near = (x * PARTS).round();
@@ -776,13 +842,16 @@ impl Painter {
             }
             x += shot.step;
         }
-        let place = area(at[0], at[1], (x - from) / self.scale, 16.0);
+        let high = size.max(12.0) + 4.0;
+        let place = area(at[0], at[1], (x - from) / self.scale, high);
         let shown = self.clips.last().map_or(place, |c| c.cross(&place));
+        let [left, top] = self.at(at);
         if let Some(seen) = &mut self.seen
             && shown.w > 0.0
             && shown.h > 0.0
         {
-            seen.push((place, words.into()));
+            let place = area(left, top, place.w, place.h);
+            seen.push((place.times(self.zoom), words.into()));
         }
     }
 

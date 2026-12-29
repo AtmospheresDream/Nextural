@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const TAKEN: [i64; 4] = [1_900, 1_901, 17_000, nxmap::UNHEARD];
 const RELAY: &str = "relay";
 const COUNT: &str = "all";
-const CUSTOM: &str = "This would change a tag or dtag in set. Remove it from set first.";
+const CUSTOM: &str = "Something in the row For the game (tag or dtag) holds this connection. Take it out there first.";
 pub const SIGN: &str = "sign";
 const BREAKS: [&str; 5] = ["glass", "deco", "decorock", "explowall", "maskdeco"];
 const CRATES: [&str; 9] = [
@@ -113,7 +113,7 @@ pub fn when(place: &Place, row: &Value) -> Option<When> {
 
 pub fn hears(place: &Place, row: &Value) -> Result<(), &'static str> {
     let kind = word(row, "kind");
-    let always = "It runs all the time. Set Runs to Once, by signal first.";
+    let always = "It runs all the time. Choose Once, by signal, under Runs first.";
     match place.list {
         "doors" => match kind {
             "" | "destpathvator_trig" | "energydoor" => Ok(()),
@@ -561,7 +561,9 @@ impl<'a> Net<'a> {
             for class in classes {
                 for &place in &class.members {
                     if place.list == OUTSIDE && place.index != Some(class.number as usize) {
-                        return Err("This would change a signal sent by a script.".into());
+                        return Err(
+                            "A script sends this signal, so it cannot be changed here.".into()
+                        );
                     }
                     if let Some(row) = rows::row_mut(plan, &place) {
                         if endpoint(place, row, out) == Some(class.number) {
@@ -783,7 +785,7 @@ pub fn fit(plan: &Value, from: &Place, to: &Place) -> Result<(), &'static str> {
         return Err("");
     };
     if a.pointer("/set/dtag").is_some() {
-        return Err("Remove dtag from set before connecting this.");
+        return Err("Take dtag out of the row For the game first.");
     }
     let kind = word(b, "kind");
     match (way, kind) {
@@ -792,7 +794,7 @@ pub fn fit(plan: &Value, from: &Place, to: &Place) -> Result<(), &'static str> {
         (When::Used, "vator") => return Ok(()),
         (_, "vator") => {
             return Err(
-                "This lift hears only a switch. Set Runs to Once, by signal for other things.",
+                "This lift hears only a switch. For other things choose Once, by signal, under Runs.",
             );
         }
         _ => {}
@@ -809,11 +811,11 @@ pub fn fit(plan: &Value, from: &Place, to: &Place) -> Result<(), &'static str> {
             && fields::number(a.pointer("/set/exarg")) == Some(3.0)
             && b["wait"] != "asleep"
         {
-            return Err("This switch only sends close.");
+            return Err("This switch can only close things.");
         }
     }
     if kind == "toastcounter" && way != When::Dies {
-        return Err("All dead counts enemies only.");
+        return Err("The thing All dead counts only enemies.");
     }
     hears(to, b)
 }

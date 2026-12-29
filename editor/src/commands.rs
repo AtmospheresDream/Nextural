@@ -1,5 +1,6 @@
 use crate::desk::{Desk, LAYOUTS, Page, Pane, Tool};
 use crate::keys::{self, Mods};
+use crate::look::Theme;
 use crate::parts::play::{GIFTS, LEVELS, State};
 use crate::tools::{handles, magnet::Snap};
 use crate::ui::Row;
@@ -82,16 +83,16 @@ commands! {
     Paste         "edit.paste"       "Paste"                            "Ctrl+V"       [Edit 1]  ""       Copied;
     Delete        "edit.delete"      "Delete"                           "Del"          [Edit 1]  ""       Chosen;
     Turn          "edit.turn"        "Turn by 90 degrees"               "Ctrl+R"       [Edit 2]  "turn"   Chosen;
-    FlipAcross    "edit.flip-across" "Flip across"                      "Ctrl+L"       [Edit 2]  "flipx"  Chosen;
-    FlipDeep      "edit.flip-deep"   "Flip deep"                        "Ctrl+I"       [Edit 2]  "flipz"  Chosen;
+    FlipAcross    "edit.flip-across" "Flip left and right"              "Ctrl+L"       [Edit 2]  "flipx"  Chosen;
+    FlipDeep      "edit.flip-deep"   "Flip front and back"              "Ctrl+I"       [Edit 2]  "flipz"  Chosen;
     Group         "edit.group"       "Group"                            "Ctrl+G"       [Edit 3]  ""       Chosen;
     Ungroup       "edit.ungroup"     "Ungroup"                          "Ctrl+U"       [Edit 3]  ""       Chosen;
     SameKind      "edit.same"        "Choose all of the same kind"      ""             [Edit 3]  ""       Chosen;
     Find          "edit.find"        "Find by name..."                  "Ctrl+F"       [Edit 3]  "look"   Map;
 
-    FindTag       "edit.find-tag"    "Find a tag..."                    "Ctrl+Shift+F" [Edit 3]  "look"   Map;
-    DropThings    "edit.drop"        "Drop selected things..."          "Ctrl+D"       [Edit 4]  ""       Chosen;
-    Repeat        "edit.repeat"      "Repeat selection..."              "Ctrl+Shift+D" [Edit 4]  ""       Chosen;
+    FindTag       "edit.find-tag"    "Find by signal number..."         "Ctrl+Shift+F" [Edit 3]  "look"   Map;
+    DropThings    "edit.drop"        "Put on the floor below..."        "Ctrl+D"       [Edit 4]  ""       Chosen;
+    Repeat        "edit.repeat"      "Repeat the selected..."           "Ctrl+Shift+D" [Edit 4]  ""       Chosen;
 
     Grid          "view.grid"        "Grid"                             "Shift+G"      [View 0]  "grid"   Always;
     Snap          "view.snap"        "Snapping"                         "Shift+W"      [View 0]  "snap"   Always;
@@ -99,15 +100,15 @@ commands! {
     SnapBoth      "view.snap-both"   "Snap to parts and grid"           ""             [View 0]  ""       Always;
     Finer         "view.finer"       "Smaller grid"                     "["            [View 0]  ""       Always;
     Coarser       "view.coarser"     "Larger grid"                      "]"            [View 0]  ""       Always;
-    Lock          "view.lock"        "Texture lock"                     "Shift+K"      [View 0]  "lock"   Always;
+    Lock          "view.lock"        "Textures move along"              "Shift+K"      [View 0]  "lock"   Always;
     Go            "view.go"          "Go to the selected"               "Ctrl+E"       [View 1]  "mid"    Chosen;
     FitMap        "view.fit-map"     "Show the whole map"               "Ctrl+Shift+E" [View 1]  ""       Map;
     Hide          "view.hide"        "Hide the selected"                "H"            [View 1]  "hide"   Chosen;
     HideRest      "view.hide-rest"   "Hide the rest"                    "Ctrl+H"       [View 1]  "rest"   Chosen;
     ShowAll       "view.show-all"    "Show all"                         "U"            [View 1]  "all"    Hidden;
-    Freeze        "view.freeze"      "Lock selected"                    "K"            [View 1]  "lock"   Chosen;
-    FreezeKind    "view.freeze-kind" "Lock this kind"                   "Ctrl+K"       [View 1]  ""       Chosen;
-    OnlyThings    "view.things"      "Pick things only"                 "Shift+T"      [View 1]  ""       Map;
+    Freeze        "view.freeze"      "Lock the selected"                "K"            [View 1]  "lock"   Chosen;
+    FreezeKind    "view.freeze-kind" "Lock all of this kind"            "Ctrl+K"       [View 1]  ""       Chosen;
+    OnlyThings    "view.things"      "Click things, not walls"          "Shift+T"      [View 1]  ""       Map;
     Unlock        "view.unlock"      "Unlock all"                       "Alt+K"        [View 1]  "lock"   Map;
     One           "view.one"         "One view large, and back"         "Shift+Z"      [View 2]  "one"    Always;
     Grid3         "view.grid-3d"     "Grid in 3D"                       ""             [View 2]  "grid3"  Always;
@@ -120,16 +121,16 @@ commands! {
     Smaller       "view.smaller"     "Smaller letters"                  "Ctrl+-"       [View 4]  ""       Always;
     Reset         "view.reset"       "Reset the window"                 ""             [View 4]  ""       Always;
 
-    Campaign      "map.campaign"     "Campaign page, and back"          "Ctrl+M"       [Map 0]   "camp"   Always;
+    Campaign      "map.campaign"     "All maps of this mod"             "Ctrl+M"       [Map 0]   "camp"   Always;
     NewMap        "map.new"          "New map..."                       ""             [Map 0]   ""       Mod;
     CheckAll      "map.check-all"    "Check all maps"                   ""             [Map 1]   ""       Mod;
-    FullLight     "map.light"        "Full light"                       ""             [Map 1]   "bulb"   Map;
-    JumpNodes     "map.jump-nodes"   "Add jump nodes"                   ""             [Map 1]   ""       Map;
-    Numbers       "map.numbers"      "Numbers of the map..."            ""             [Map 1]   "num"    Map;
+    FullLight     "map.light"        "Light as in the game"             ""             [Map 1]   "bulb"   Map;
+    JumpNodes     "map.jump-nodes"   "Add jumps for enemies"            ""             [Map 1]   ""       Map;
+    Numbers       "map.numbers"      "What is in the map..."            ""             [Map 1]   "num"    Map;
     GoTo          "map.go-to"        "Go to a place..."                 ""             [Map 1]   ""       Map;
-    Height        "map.height"       "Take height"                      "Y"            [Map 1]   "aim"    Map;
-    SnapHeight    "map.snap-height"  "Take height on grid"              "Shift+Y"      [Map 1]   ""       Map;
-    ClearHeight   "map.clear-height" "Clear work height"                "Alt+Y"        [Map 1]   ""       Map;
+    Height        "map.height"       "Draw at this height"              "Y"            [Map 1]   "aim"    Map;
+    SnapHeight    "map.snap-height"  "Draw at this height, on the grid" "Shift+Y"      [Map 1]   ""       Map;
+    ClearHeight   "map.clear-height" "Draw on the floor again"          "Alt+Y"        [Map 1]   ""       Map;
     Play          "map.play"         "Play from the camera"             "F9"           [Map 2]   "play"   Map;
     PlayStart     "map.play-start"   "Play from the start of the map"   ""             [Map 2]   ""       Map;
     PlayCampaign  "map.play-all"     "Play the campaign"                ""             [Map 2]   ""       Mod;
@@ -149,23 +150,25 @@ commands! {
     Texture       "tool.texture"     "Texture"                          "Shift+A"      [Tools 3] ""       Always;
     Slice         "tool.cut"         "Cut"                              "Shift+X"      [Tools 3] ""       Always;
     FrameDoor     "tools.frame"      "Door with frame"                  "Ctrl+Shift+B" [Tools 4] ""       Map;
-    PaintFacing   "tools.facing"     "Paint matching faces..."          "Ctrl+Shift+A" [Tools 4] ""       Chosen;
-    AddPictures   "tools.pictures"   "Add own pictures..."              ""             [Tools 4] "add"    Mod;
+    PaintFacing   "tools.facing"     "Paint walls that match..."        "Ctrl+Shift+A" [Tools 4] ""       Chosen;
+    AddPictures   "tools.pictures"   "Add your own pictures..."         ""             [Tools 4] "add"    Mod;
     Replace       "tools.replace"    "Replace a texture everywhere..."  ""             [Tools 4] "tex"    Map;
     Game          "tools.game"       "Folder of Zortch..."              ""             [Tools 4] ""       Always;
     Keys          "tools.keys"       "Keys..."                          ""             [Tools 4] ""       Always;
 
+    FirstMap      "help.first"       "Make your first map..."           ""             [Help 0]  ""       Always;
     HelpKeys      "help.keys"        "Keys on one page"                 "F1"           [Help 0]  ""       Always;
     HelpScript    "help.script"      "Script functions"                 ""             [Help 0]  ""       Always;
     About         "help.about"       "About"                            ""             [Help 1]  ""       Always;
 
     MoreConnect   "pop.connect"      "Connect"                          ""             -         "links"  Chosen;
     OpenScript    "pop.script"       "Open its script"                  ""             -         "scr"    Chosen;
+    Behind        "pop.behind"       "Choose what lies behind"          ""             -         ""       Chosen;
     AlignWest     "align.west"       "West sides"                       ""             -         "al"     Chosen;
-    AlignMiddle   "align.middle"     "Middles across"                   ""             -         "ac"     Chosen;
+    AlignMiddle   "align.middle"     "Middles, west to east"            ""             -         "ac"     Chosen;
     AlignEast     "align.east"       "East sides"                       ""             -         "ar"     Chosen;
     AlignNorth    "align.north"      "North sides"                      ""             -         "at"     Chosen;
-    AlignCentre   "align.centre"     "Middles deep"                     ""             -         "ac"     Chosen;
+    AlignCentre   "align.centre"     "Middles, north to south"          ""             -         "ac"     Chosen;
     AlignSouth    "align.south"      "South sides"                      ""             -         "ab"     Chosen;
     AlignFloor    "align.floor"      "Floors"                           ""             -         "ab"     Chosen;
     AlignRoof     "align.roof"       "Tops"                             ""             -         "at"     Chosen;
@@ -189,6 +192,15 @@ pub fn at(tag: usize) -> Option<Do> {
     ALL.get(tag).map(|c| c.id)
 }
 
+pub fn silent(letter: u8, desk: &Desk) -> String {
+    let letter = letter.to_ascii_uppercase() as char;
+    let key = format!("Shift+{letter}");
+    match ALL.iter().find(|c| desk.key(c.id) == key) {
+        Some(c) => format!("{letter} alone does nothing. {key} is: {}.", c.name),
+        None => format!("{letter} does nothing here. F1 shows all keys."),
+    }
+}
+
 impl Command {
     pub fn keys(&self, desk: &Desk) -> Option<(u32, Mods)> {
         keys::read(desk.key(self.id))
@@ -197,6 +209,12 @@ impl Command {
     pub fn can(&self, desk: &Desk) -> bool {
         let facts = &desk.facts;
         if self.id == Do::Group && facts.chosen < 2 {
+            return false;
+        }
+        if self.id == Do::Dark && desk.theme != Theme::Classic {
+            return false;
+        }
+        if self.id == Do::Behind && desk.flat.behind.len() < 2 {
             return false;
         }
         match self.when {
@@ -255,6 +273,17 @@ impl Command {
     }
 
     pub fn title(&self, desk: &Desk) -> String {
+        if self.id == Do::FirstMap && desk.tour.is_open(desk) {
+            return "Go on with the tour".into();
+        }
+        if self.id == Do::FirstMap
+            && let Some(words) = desk.tour.goes_on()
+        {
+            return words;
+        }
+        if self.id == Do::FirstMap && desk.tour.done {
+            return "Start the tour again...".into();
+        }
         match (self.id, &desk.facts.undo, &desk.facts.redo) {
             (Do::Undo, Some(words), _) | (Do::Redo, _, Some(words)) if !words.is_empty() => {
                 format!("{}: {words}", self.name)
@@ -271,13 +300,54 @@ impl Command {
             mark: self.on(desk) && Tool::of(self.id).is_none_or(|t| t == desk.tool),
             off: !self.can(desk),
             tag: self.id as usize,
+            name: self.word,
             ..Row::default()
         }
     }
 }
 
+const RENAMED: [(&str, Do); 20] = [
+    ("flip-across", Do::FlipAcross),
+    ("flip-deep", Do::FlipDeep),
+    ("find-a-tag", Do::FindTag),
+    ("drop-selected-things", Do::DropThings),
+    ("repeat-selection", Do::Repeat),
+    ("snap-to-the-grid", Do::Snap),
+    ("texture-lock", Do::Lock),
+    ("lock-selected", Do::Freeze),
+    ("lock-this-kind", Do::FreezeKind),
+    ("pick-things-only", Do::OnlyThings),
+    ("coloured-arrows", Do::Arrows),
+    ("campaign-page-and-back", Do::Campaign),
+    ("full-light", Do::FullLight),
+    ("add-jump-nodes", Do::JumpNodes),
+    ("numbers-of-the-map", Do::Numbers),
+    ("take-height", Do::Height),
+    ("take-height-on-grid", Do::SnapHeight),
+    ("clear-work-height", Do::ClearHeight),
+    ("paint-matching-faces", Do::PaintFacing),
+    ("add-own-pictures", Do::AddPictures),
+];
+
+pub fn renamed(name: &str) -> Option<String> {
+    let old = name.strip_prefix("popup.")?;
+    let (_, id) = RENAMED.iter().find(|r| r.0 == old)?;
+    Some(format!("popup.{}", of(*id).word))
+}
+
+const HIDES: [Do; 7] = [
+    Do::Hide,
+    Do::HideRest,
+    Do::ShowAll,
+    Do::Freeze,
+    Do::FreezeKind,
+    Do::OnlyThings,
+    Do::Unlock,
+];
+
 pub fn rows(menu: Menu, desk: &Desk) -> Vec<Row> {
     let mut out: Vec<Row> = vec![];
+    let folds = desk.theme != Theme::Classic;
     let mut group = 0;
     for command in ALL {
         let Some((_, next)) = command.menu.filter(|m| m.0 == menu) else {
@@ -287,11 +357,18 @@ pub fn rows(menu: Menu, desk: &Desk) -> Vec<Row> {
             out.push(Row::bar());
         }
         group = next;
+        if folds && HIDES.contains(&command.id) {
+            if command.id == Do::Hide {
+                out.push(under("Hide and lock", some(&HIDES, desk)));
+            }
+            continue;
+        }
         out.push(command.row(desk));
         match command.id {
             Do::Open => out.push(recent(desk)),
             Do::PlayStart => out.extend([difficulty(desk), gifts(desk)]),
             Do::One => out.push(layouts(desk)),
+            Do::Dark => out.push(looks(desk)),
             _ => {}
         }
     }
@@ -302,6 +379,7 @@ pub const RECENT: usize = 1000;
 pub const LEVEL: usize = 2000;
 pub const LAYOUT: usize = 3000;
 pub const GIFT: usize = 4000;
+pub const LOOK: usize = 5000;
 
 fn under(words: &str, more: Vec<Row>) -> Row {
     Row {
@@ -349,9 +427,19 @@ pub fn gifts(desk: &Desk) -> Row {
 
 fn layouts(desk: &Desk) -> Row {
     let on = LAYOUTS.iter().position(|l| l.0 == desk.layout).unwrap_or(0);
-    under(
+    let mut row = under(
         "Layout of the views",
         choices(LAYOUTS.iter().map(|l| l.1), on, LAYOUT),
+    );
+    row.off = desk.theme != Theme::Classic;
+    row
+}
+
+fn looks(desk: &Desk) -> Row {
+    let on = Theme::ALL.iter().position(|t| *t == desk.theme);
+    under(
+        "Look",
+        choices(Theme::ALL.iter().map(|t| t.name()), on.unwrap_or(0), LOOK),
     )
 }
 
@@ -392,6 +480,27 @@ mod tests {
                 assert!(keys.insert(command.key), "{}", command.key);
             }
         }
+    }
+
+    #[test]
+    fn a_letter_without_a_command_names_the_nearest_one() {
+        let desk = Desk::default();
+        assert_eq!(
+            silent(b'b', &desk),
+            "B alone does nothing. Shift+B is: Block."
+        );
+        assert_eq!(
+            silent(b'j', &desk),
+            "J does nothing here. F1 shows all keys."
+        );
+    }
+
+    #[test]
+    fn help_offers_the_tour_again_to_who_has_seen_it() {
+        let mut desk = Desk::default();
+        assert_eq!(of(Do::FirstMap).title(&desk), "Make your first map...");
+        desk.tour.done = true;
+        assert_eq!(of(Do::FirstMap).title(&desk), "Start the tour again...");
     }
 
     #[test]

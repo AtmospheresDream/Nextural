@@ -48,22 +48,32 @@ fn percent() -> Number<'static> {
 }
 
 fn lighting(sheet: &mut Sheet, plan: &Value, file: &str, desk: &mut Desk, room: Area) {
-    let game = plan["lighting"] == "game";
-    let names = ["Quarry", "Game"];
-    let chosen = usize::from(game);
-    if let Some(i) = sheet.choice("Lighting", &names, Some(chosen), false, game)
-        && i != chosen
+    let kinds = ["zlightmap", "game", "quarry"];
+    let now = plan["lighting"].as_str().unwrap_or("quarry");
+    let chosen = kinds.iter().position(|k| *k == now);
+    let names = ["Zortch", "Game", "Quarry"];
+    if let Some(i) = sheet.choice("Lighting", &names, chosen, false, now != "quarry")
+        && Some(i) != chosen
     {
         change(desk, file, "Change lighting", false, |plan| {
-            plan["lighting"] = json!(if i == 1 { "game" } else { "quarry" });
+            plan["lighting"] = json!(kinds[i]);
         });
     }
-    let words = if game {
-        "Game lamps fade evenly to their limit and light does not bounce off walls."
-    } else {
-        "Quarry keeps the lighting of older maps. Light can bounce off walls."
+    let words = match now {
+        "zlightmap" => {
+            "As in the maps of the game, after zlightmap by Mutantleg. Lamps fade evenly."
+        }
+        "game" => {
+            "An older form of the Zortch light. Lamps fade evenly, and walls give no light back."
+        }
+        _ => "As in maps made with older versions of Quarry. Walls give some light back.",
     };
-    let dim = sheet.ui.look().dim;
+    let look = sheet.ui.look();
+    let dim = look.dim;
+    if !look.is_classic() {
+        sheet.below(2, words, dim);
+        return;
+    }
     for line in sheet.ui.wrap(words, room.w - 16.0) {
         sheet.ui.say([room.x + 8.0, sheet.y + 1.0], &line, dim);
         sheet.y += 18.0;
@@ -112,7 +122,7 @@ fn daylight(sheet: &mut Sheet, plan: &Value, file: &str, desk: &mut Desk) {
         ("Sky light", "light", [0.35, 0.4, 0.5]),
         ("Sun", "sun", [0.0; 3]),
     ] {
-        if key == "light" && plan["lighting"] == "game" {
+        if key == "light" && size::fades_evenly(plan) {
             continue;
         }
         let now = size::point(day, key).unwrap_or(default);
@@ -128,7 +138,7 @@ fn daylight(sheet: &mut Sheet, plan: &Value, file: &str, desk: &mut Desk) {
         ("Sun height", "height", 50.0, 1.0, 90.0),
         ("Soft edges", "soft", 2.0, 0.0, 45.0),
     ] {
-        if key == "soft" && plan["lighting"] == "game" {
+        if key == "soft" && size::fades_evenly(plan) {
             continue;
         }
         let now = size::value(day, key, usual);
@@ -169,7 +179,7 @@ pub fn names(sheet: &mut Sheet, name: &str, row: &MapRow, desk: &mut Desk) {
         label: "Music",
         names: Names::Music,
         now: &row.music,
-        usual: "usual",
+        usual: "default",
         changed: !row.music.is_empty(),
     };
     if let Some(words) = stock::row(sheet, &ask, desk) {
@@ -222,7 +232,7 @@ pub fn show(ui: &mut Ui, name: &str, room: Area, desk: &mut Desk, file: &str) ->
     lighting(&mut sheet, &plan, file, desk, room);
     ambient(&mut sheet, &plan, file, desk);
     daylight(&mut sheet, &plan, file, desk);
-    sheet.section("Usual textures", false);
+    sheet.section("Default textures", false);
     let used = values::used(&plan);
     let every = rows::word(&plan, "texture");
     for (label, key, usual) in [
@@ -234,7 +244,7 @@ pub fn show(ui: &mut Ui, name: &str, room: Area, desk: &mut Desk, file: &str) ->
         let own = now.is_some_and(|n| n != usual);
         let usual = if every.is_empty() { usual } else { every };
         if let Some(new) = skin(&mut sheet, label, now, usual, own, &used, desk) {
-            change(desk, file, "Change a usual texture", false, |plan| {
+            change(desk, file, "Change a default texture", false, |plan| {
                 fields::put(plan, key, new.map(|n| json!(n)));
             });
         }

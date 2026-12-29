@@ -32,18 +32,18 @@ open rooms
 until Opened rooms
 move 1260,416
 key Y
-see Work height 72
+see New pieces start at height 72
 key Shift+Y
-see Work height 64
+see New pieces start at height 64
 key Alt+Y
 click @menu.edit
-click @popup.find-a-tag
+click @popup.find-by-signal-number
 type 27
-see Senders 2
-see Receivers 1
+see 2 send it
+see 1 wait for it
 see Choose all 3
-see Sends
-see Receives
+see Sends it
+see Waits for it
 click @find.next
 picture tags.png
 click @find.next
@@ -52,7 +52,7 @@ see 3 things
 miss Two Rooms*
 key Ctrl+Shift+F
 type 270
-see No map objects use this tag
+see Nothing in this map uses this number
 key Esc
 do view.reset
 open rooms/mod.txt
@@ -91,10 +91,10 @@ click @popup.rooms
 click @find.all
 see 2 things
 click @edit.drop
-see Drop 4 onto the marked surfaces
+see 4 go down to the green marks
 picture drop.png
 click @preview.apply
-see Moved 4
+see 4 stand on the floor
 do edit.undo
 key Ctrl+D
 click @preview.apply

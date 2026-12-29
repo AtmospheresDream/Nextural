@@ -108,7 +108,38 @@ struct Row<'a> {
     live: bool,
 }
 
-const FREE: Number = Number {
+pub const ANGLE: Number = Number {
+    step: 15.0,
+    least: -360.0,
+    most: 360.0,
+    ..FREE
+};
+pub const OVER_ZERO: Number = Number {
+    least: 0.0,
+    step: 16.0,
+    ..FREE
+};
+pub const ROOMS: [(&str, &str); 5] = [
+    ("box", "Box"),
+    ("corn", "Room with corners"),
+    ("round", "Round"),
+    ("tun", "Tunnel"),
+    ("pit", "Pit"),
+];
+pub const LAYS: [(&str, &str, Lay); 6] = [
+    ("fit", "Fit to the wall", Lay::Fit),
+    ("al", "To the left", Lay::Left),
+    ("ac", "To the centre", Lay::Middle),
+    ("ar", "To the right", Lay::Right),
+    ("at", "To the top", Lay::Top),
+    ("ab", "To the bottom", Lay::Bottom),
+];
+pub const CUTS: [(&str, &str, &str, bool); 2] = [
+    ("both", "cut-both", "Keep both sides", false),
+    ("one", "cut-one", "Keep one side", true),
+];
+
+pub const FREE: Number = Number {
     unit: "",
     step: 1.0,
     least: f64::NEG_INFINITY,
@@ -208,7 +239,7 @@ impl Row<'_> {
                 }
             }
             Action::Paint(f) => {
-                self.words("Click a face for direction");
+                self.words("Click a side to choose the way");
                 self.bar();
                 let name = if desk.column.texture.is_empty() {
                     "Choose a texture"
@@ -217,10 +248,10 @@ impl Row<'_> {
                 };
                 let name = self.ui.fit(name, 140.0);
                 self.words(&name);
-                self.words(&format!("{} matching faces", f.count()));
+                self.words(&format!("{} sides match", f.count()));
             }
             Action::Drop(all) => {
-                self.words(&format!("Drop {} onto the marked surfaces", all.len()));
+                self.words(&format!("{} go down to the green marks", all.len()));
             }
         }
         self.bar();
@@ -298,17 +329,6 @@ impl Row<'_> {
 
 impl Part for Strip {
     fn show(&mut self, ui: &mut Ui, area_: Area, _: usize, desk: &mut Desk) {
-        let angle = Number {
-            step: 15.0,
-            least: -360.0,
-            most: 360.0,
-            ..FREE
-        };
-        let over_zero = Number {
-            least: 0.0,
-            step: 16.0,
-            ..FREE
-        };
         let mut row = Row {
             ui,
             x: area_.x + 4.0,
@@ -339,27 +359,20 @@ impl Part for Strip {
                     Number {
                         least: 1.0,
                         most: 180.0,
-                        ..angle
+                        ..ANGLE
                     },
                 );
                 row.bar();
                 let mut things = desk.doc.only_things();
-                row.check("things", "Pick things only", &mut things);
+                row.check("things", "Things only", &mut things);
                 if things != desk.doc.only_things() {
                     desk.order(Do::OnlyThings);
                 }
-                row.command(desk, Do::DropThings, "Drop...");
+                row.command(desk, Do::DropThings, "To the floor...");
                 row.command(desk, Do::Repeat, "Repeat...");
             }
             Tool::Room => {
-                let all = [
-                    ("box", "Box"),
-                    ("corn", "Room with corners"),
-                    ("round", "Round"),
-                    ("tun", "Tunnel"),
-                    ("pit", "Pit"),
-                ];
-                for (i, (icon, words)) in all.iter().enumerate() {
+                for (i, (icon, words)) in ROOMS.iter().enumerate() {
                     if row.icon(icon, icon, words, set.room == i) {
                         set.room = i;
                     }
@@ -465,7 +478,7 @@ impl Part for Strip {
                 row.list("lift", &mut set.lift, 132.0, &kinds);
                 row.x += 6.0;
                 row.words("Speed");
-                row.number("speed", &mut set.speed, 44.0, over_zero);
+                row.number("speed", &mut set.speed, 44.0, OVER_ZERO);
                 row.x += 6.0;
                 row.words("Waits");
                 row.number(
@@ -475,13 +488,13 @@ impl Part for Strip {
                     Number {
                         unit: "s",
                         step: 1.0,
-                        ..over_zero
+                        ..OVER_ZERO
                     },
                 );
             }
             Tool::Thing => {
                 row.words("Angle");
-                row.number("angle", &mut set.angle, 38.0, angle);
+                row.number("angle", &mut set.angle, 38.0, ANGLE);
                 row.x += 6.0;
                 row.words("Difficulty");
                 row.list("difficulty", &mut set.level, 116.0, &LEVELS);
@@ -502,12 +515,12 @@ impl Part for Strip {
                     Number {
                         unit: "%",
                         step: 10.0,
-                        ..over_zero
+                        ..OVER_ZERO
                     },
                 );
                 row.x += 6.0;
                 row.words("Reach");
-                row.number("reach", &mut set.reach, 50.0, over_zero);
+                row.number("reach", &mut set.reach, 50.0, OVER_ZERO);
             }
             Tool::Connect => {}
             Tool::Texture => {
@@ -547,30 +560,19 @@ impl Part for Strip {
                 }
                 row.x += gap;
                 row.words("Turn");
-                row.number("turn", &mut set.turn, 38.0, angle);
+                row.number("turn", &mut set.turn, 38.0, ANGLE);
                 row.bar();
-                let all = [
-                    ("fit", "Fit to the wall", Lay::Fit),
-                    ("al", "To the left", Lay::Left),
-                    ("ac", "To the centre", Lay::Middle),
-                    ("ar", "To the right", Lay::Right),
-                    ("at", "To the top", Lay::Top),
-                    ("ab", "To the bottom", Lay::Bottom),
-                ];
-                for (icon, words, lay) in all {
+                for (icon, words, lay) in LAYS {
                     if row.icon(icon, icon, words, false) {
                         set.lay = Some(lay);
                     }
                 }
                 row.bar();
-                let label = if narrow { "Match..." } else { "Match faces..." };
+                let label = if narrow { "Match..." } else { "Match walls..." };
                 row.command(desk, Do::PaintFacing, label);
             }
             Tool::Cut => {
-                for (name, icon, words, one) in [
-                    ("both", "cut-both", "Keep both sides", false),
-                    ("one", "cut-one", "Keep one side", true),
-                ] {
+                for (name, icon, words, one) in CUTS {
                     if row.icon(name, icon, words, set.keep_one == one) {
                         set.keep_one = one;
                     }

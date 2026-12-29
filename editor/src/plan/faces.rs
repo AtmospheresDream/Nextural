@@ -50,6 +50,12 @@ fn look(value: &Value, act: &mut dyn FnMut(&str)) {
     }
 }
 
+pub fn names(row: &Value) -> Vec<String> {
+    let mut out = vec![];
+    look(row, &mut |name| out.push(name.to_owned()));
+    out
+}
+
 pub fn used(plan: &Value) -> BTreeMap<String, usize> {
     let mut out = BTreeMap::new();
     look(plan, &mut |name| {

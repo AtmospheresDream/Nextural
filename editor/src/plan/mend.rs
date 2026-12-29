@@ -270,15 +270,17 @@ pub fn words(problem: &Problem) -> String {
                 format!(" on {}", missing.join(", "))
             };
             return format!(
-                "No caller within reach{skills}. Check the locks or connect another caller."
+                "The player cannot reach anything that calls this enemy{skills}. Check the locks, or connect something else."
             );
         }
-        "enemy-overlap" => "This enemy may appear inside the player. Move it away from its caller.",
+        "enemy-overlap" => {
+            "This enemy may appear inside the player. Move it away from what calls it."
+        }
         "enemy-wall" => {
             "There is no room to appear here. Move the enemy clear of the wall or ceiling."
         }
         "enemy-close" => {
-            "This enemy may appear in full view within 200 units. Put it behind cover."
+            "The player may see this enemy appear right before him. Put it behind something."
         }
         "jump-space" => {
             "Leave 64 units clear on either side and put the centre 96 above the floor."
@@ -410,7 +412,7 @@ fn cleaned(problem: &Problem) -> String {
     } else if has("so it needs a `tag`") {
         "Waits for a signal, and nothing can send it one."
     } else if has("it has no size") || has("the shape is flat") {
-        "Is flat or too thin."
+        "Is flat or too thin to be seen."
     } else if has("`link` names") {
         "Rides on a moving piece that is not there."
     } else if has("two `leaves` go with") {

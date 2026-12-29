@@ -10,9 +10,9 @@ use crate::doc::manifest::{self, Episode, Manifest};
 use crate::files::{self, Files};
 use crate::keys;
 use crate::live;
-use crate::look::{Tint, rgb, view};
+use crate::look::{Theme, Tint, rgb, view};
 use crate::make;
-use crate::paint::stage::{Corner, Line, Mesh, PEN, moved};
+use crate::paint::stage::{Corner, Line, Mesh, PEN, Pen, moved};
 use crate::paint::{Area, area};
 use crate::plan::Place;
 use crate::ui::{List, Sheet, Side, Ui};
@@ -102,6 +102,7 @@ enum Cell {
 
 struct Drawn {
     seen: Arc<Seen>,
+    theme: Theme,
     lines: Mesh,
     fill: Mesh,
 }
@@ -403,24 +404,39 @@ impl Campaign {
     fn mesh(&mut self, ui: &Ui, file: &str) -> Option<&Drawn> {
         let seen = self.survey.seen.get(file)?;
         let old = self.drawn.get(file);
-        if old.is_none_or(|d| !Arc::ptr_eq(&d.seen, seen)) {
+        let look = ui.look();
+        if old.is_none_or(|d| d.theme != look.theme || !Arc::ptr_eq(&d.seen, seen)) {
+            let plan = look.plan;
+            let (wall, inside) = if plan.filled {
+                (plan.wall, plan.room)
+            } else {
+                (view::ROOM, INSIDE)
+            };
             let mut lines = Mesh::lines(&ui.gl).ok()?;
             let mut fill = Mesh::faces(&ui.gl).ok()?;
             let flat = |p: [f32; 3]| [p[0], 0.0, p[2]];
             let all = seen.lines.iter().map(|[a, b]| Line {
                 from: flat(*a),
                 to: flat(*b),
-                tint: view::ROOM,
+                tint: wall,
             });
             lines.set_lines(&all.filter(|l| l.from != l.to).collect::<Vec<_>>());
-            let all = seen.fill.iter().flatten().map(|p| Corner {
+            let ways = seen.ways.iter().filter(|_| plan.filled);
+            let all = seen.fill.iter().chain(ways).flatten().map(|p| Corner {
                 at: flat(*p),
                 from: [0.0; 2],
-                tint: INSIDE,
+                tint: inside,
             });
             fill.set_faces(&all.collect::<Vec<_>>());
             let seen = seen.clone();
-            self.drawn.insert(file.into(), Drawn { seen, lines, fill });
+            let theme = look.theme;
+            let new = Drawn {
+                seen,
+                theme,
+                lines,
+                fill,
+            };
+            self.drawn.insert(file.into(), new);
         }
         self.drawn.get(file)
     }
@@ -471,13 +487,26 @@ impl Campaign {
         }
         self.place = Some(place);
         let grid = place.grid(kind, room);
-        let port = ui.port(room, view::GROUND);
+        let look = ui.look();
+        let plan = look.plan;
+        let inks = if plan.filled {
+            [look.ink, plan.out_name]
+        } else {
+            [view::CHOSEN, rgb(0xe8_ec_ee)]
+        };
+        let port = ui.port(room, plan.rock);
         for spot in &spots {
             let to = moved(&grid, [spot.off[0], 0.0, spot.off[1]]);
             if let Some(drawn) = self.mesh(ui, &spot.file) {
                 let count = drawn.fill.count;
+                let thick = Pen { wide: 3.0, ..PEN };
+                if plan.filled {
+                    ui.stage.lines(&port, &to, &drawn.lines, &thick);
+                }
                 ui.stage.faces(&to, &drawn.fill, 0..count, None, [255; 4]);
-                ui.stage.lines(&port, &to, &drawn.lines, &PEN);
+                if !plan.filled {
+                    ui.stage.lines(&port, &to, &drawn.lines, &PEN);
+                }
             }
         }
         ui.paint.clip(room);
@@ -501,10 +530,13 @@ impl Campaign {
                 ));
             }
             self.inside(ui, spot, &seen, &at, room);
+            if on && plan.filled {
+                ui.paint.ring(box_.shrink(-1.0), 3.0, plan.room);
+            }
             if on {
                 ui.paint.frame(box_, view::CHOSEN);
             }
-            let tint = if on { view::CHOSEN } else { rgb(0xe8_ec_ee) };
+            let tint = if on { inks[0] } else { inks[1] };
             ui.say([box_.x + 14.0, box_.y - 19.0], &spot.head, tint);
         }
         self.ways(ui, &spots, desk, &at);
@@ -528,6 +560,12 @@ impl Campaign {
         at: &dyn Fn(&Spot, [f64; 3]) -> [f32; 2],
         whole: Area,
     ) {
+        let plan = ui.look().plan;
+        let ink = if plan.filled {
+            plan.name
+        } else {
+            rgb(0x8c_92_95)
+        };
         let mut taken: Vec<Area> = vec![];
         for room in seen.rooms.iter().filter(|r| !r.name.is_empty()) {
             let (a, b) = (at(spot, room.min), at(spot, room.max));
@@ -541,7 +579,7 @@ impl Campaign {
             let free = |t: &Area| t.cross(&tag).w <= 0.0 || t.cross(&tag).h <= 0.0;
             if whole.has(tag.middle()) && taken.iter().all(free) {
                 taken.push(tag);
-                ui.say([x, y], &room.name, rgb(0x8c_92_95));
+                ui.say([x, y], &room.name, ink);
             }
         }
         for [min, max] in &seen.doors {
@@ -594,14 +632,27 @@ impl Campaign {
                 let long = (to[0] - from[0]).hypot(to[1] - from[1]).max(1.0);
                 let (c, s) = ((to[0] - from[0]) / long, (to[1] - from[1]) / long);
                 let tip = [to[0] - c * 4.0, to[1] - s * 4.0];
+                let plan = ui.look().plan;
+                if plan.filled {
+                    ui.paint.line(from, to, 4.0, plan.room);
+                }
                 ui.paint.line(from, tip, 1.0, view::LINK);
                 let turn = |x: f32, y: f32| [tip[0] + x * c - y * s, tip[1] + x * s + y * c];
+                if plan.filled {
+                    let head = [turn(3.0, 0.0), turn(-10.0, -6.5), turn(-10.0, 6.5)];
+                    ui.paint.shape(&head, plan.room);
+                }
                 ui.paint.shape(
                     &[turn(0.0, 0.0), turn(-8.0, -3.5), turn(-8.0, 3.5)],
                     view::LINK,
                 );
                 if next.is_none() {
-                    ui.say([to[0] + 6.0, to[1] - 8.0], "ending", rgb(0xdf_e3_e5));
+                    let ink = if plan.filled {
+                        plan.out_name
+                    } else {
+                        rgb(0xdf_e3_e5)
+                    };
+                    ui.say([to[0] + 6.0, to[1] - 8.0], "ending", ink);
                 }
             }
         }
@@ -633,7 +684,20 @@ impl Campaign {
             ("remove", "x", 156.0, "Remove this map", id.is_some()),
         ];
         let mut ask = None;
-        for (word, icon, x, hint, live) in buttons {
+        let from = 24.0 + ui.bold_wide("Maps");
+        let line = area(head.x + from, head.y, head.w - from - 8.0, head.h);
+        let words = [
+            ("new", "New map", true),
+            ("add", "From a file", true),
+            ("up", "Earlier", up),
+            ("down", "Later", down),
+            ("remove", "Remove", id.is_some()),
+        ];
+        let plain = ui.acts_in("maps", line, &words);
+        if let Some(word) = plain {
+            ask = word;
+        }
+        for (word, icon, x, hint, live) in buttons.into_iter().filter(|_| plain.is_none()) {
             let key = format!("maps.{word}");
             let box_ = area(head.x + x, head.y + 2.0, 22.0, 22.0);
             if ui.icon_button(&key, box_, icon, false, live) {
@@ -641,7 +705,9 @@ impl Campaign {
             }
             ui.hint(&key, box_, hint, "", Side::Below);
         }
-        ui.paint.down(head.x + 102.0, head.y + 5.0, 16.0, look.line);
+        if plain.is_none() {
+            ui.paint.down(head.x + 102.0, head.y + 5.0, 16.0, look.line);
+        }
         let check = if self.checked.is_empty() {
             "Check".into()
         } else {
@@ -811,7 +877,7 @@ impl Campaign {
 
     fn side(&mut self, ui: &mut Ui, room: Area, desk: &mut Desk) {
         let mut rest = room;
-        rest.top(2.0);
+        rest.top(if ui.look().is_classic() { 2.0 } else { 12.0 });
         ui.tabs("campaign", rest.top(23.0), &["Campaign"], 0, false);
         if !desk.doc.is_open() {
             let look = ui.look();
@@ -1007,7 +1073,7 @@ fn remove(desk: &mut Desk, id: &str) {
             desk.campaign.chosen_id = None;
             desk.say(&format!("{title} is removed. Undo brings it back."));
         }
-        Err(why) => desk.say(&why),
+        Err(why) => desk.fails(&why),
     }
 }
 
@@ -1048,12 +1114,13 @@ fn episode(
         };
     }
     let y = sheet.y + 8.0;
-    let split_ = area(room.x + 8.0, y, room.w - 16.0, 22.0);
-    if ui.button("episode.split", split_, "Begin a new episode here", i > 0) {
+    let edge = if ui.look().is_classic() { 8.0 } else { 16.0 };
+    let split_ = area(room.x + edge, y, room.w - 2.0 * edge, 22.0);
+    if ui.act("episode.split", split_, "Begin a new episode here", i > 0) {
         arrange(desk, "New episode", |order| split(order, id));
     }
-    let join_ = area(room.x + 8.0, y + 27.0, room.w - 16.0, 22.0);
-    if ui.button("episode.join", join_, "Join with the one before", e > 0) {
+    let join_ = area(room.x + edge, y + 27.0, room.w - 2.0 * edge, 22.0);
+    if ui.act("episode.join", join_, "Join with the one before", e > 0) {
         arrange(desk, "Join episodes", |order| join(order, id));
     }
     y + 49.0

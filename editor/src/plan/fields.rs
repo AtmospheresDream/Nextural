@@ -734,7 +734,9 @@ pub fn can_wait(row: &Value) -> Result<(), &'static str> {
         return Err("A prisoner disappears when called.");
     }
     if get(row, "set.value").is_some() || get(row, "set.skill").is_some() {
-        return Err("Remove value and skill from set before making this enemy wait.");
+        return Err(
+            "Take value and skill out of the row For the game first, then this enemy can wait.",
+        );
     }
     Ok(())
 }

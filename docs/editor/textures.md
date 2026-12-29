@@ -13,7 +13,7 @@ Take the tool Texture (Shift+A). The browser is below the page Selected.
 
 In Replace a texture everywhere, type a name or a word such as `rust` and click a picture in each list.
 
-For a picture of your own, drop a PNG on the window or take Tools, Add own pictures. It goes into the folder `mapskin` of the mod. The game reads PNG files with 8 bits a colour.
+For a picture of your own, drop a PNG on the window or take Tools, Add your own pictures. It goes into the folder `mapskin` of the mod. The game reads PNG files with 8 bits a colour.
 
 ## Put it on
 
@@ -30,7 +30,7 @@ The two buttons at the left of the strip say whether a click means the whole thi
 
 The strip has numbers for shift, size and turn, and buttons that fit the picture to the side or line it up with an edge. In the flat views, dashed lines show where the picture repeats.
 
-To paint a row of recesses, select the blocks or rooms, then choose Tools, Paint matching faces (Ctrl+Shift+A). Click a face to give the direction. If you selected individual sides, the last one gives the direction and only those sides count. Choose a texture on the right. Check the green outlines and the count. Apply paints all matches in one undo step. Esc cancels.
+To paint a row of recesses, select the blocks or rooms, then choose Tools, Paint walls that match (Ctrl+Shift+A). Click a face to give the direction. If you selected individual sides, the last one gives the direction and only those sides count. Choose a texture on the right. Check the green outlines and the count. Apply paints all matches in one undo step. Esc cancels.
 
 Tools, Replace a texture changes one texture into another in the map, in what is chosen, or in all maps. Undo takes it back in one step.
 
@@ -44,8 +44,8 @@ An open room shows the sky of the map as it stands in the game. With `plane` beh
 
 ## Light
 
-The box Lighting shows the 3D view with the light of the lamps. After each change Quarry works out a quick light in the background. It has fewer rays than the real one, so shadows are rougher and corners a little darker or brighter.
+The box Lighting shows the 3D view with the light of the lamps. After each change Quarry works out a quick light in the background. With the lighting **Zortch** or **Game** it is the real one. With **Quarry** it has fewer rays, so shadows are rougher and corners a little darker or brighter.
 
-A room without a lamp is black in the game. The quick light shows it plainly, so that you can work in it. Without the box Lighting everything is shown that way.
+A room without a lamp is black in the game. With the lighting **Quarry** the quick light shows it plainly, so that you can work in it. Without the box Lighting everything is shown that way.
 
-Map, Full light works out the light that the finished mod gets, black corners included. It takes seconds to about half a minute. The bar at the bottom shows how far it is, and Stop ends it. You can go on working. The light stays until the next change, and playing or packing the map uses it without doing the work again.
+Map, Light as in the game works out the light that the finished mod gets, black corners included. It takes seconds to about half a minute. The bar at the bottom shows how far it is, and Stop ends it. You can go on working. The light stays until the next change, and playing or packing the map uses it without doing the work again.

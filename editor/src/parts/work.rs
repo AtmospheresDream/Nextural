@@ -1,9 +1,10 @@
-use super::{Part, flat, space};
+use super::{Part, flat, last, space};
 use crate::code::state;
 use crate::commands::Do;
 use crate::desk::{Desk, Kind, Pane, Tool};
 use crate::doc::{Fault, Shift, disk, keeper, manifest};
 use crate::files::{Ask, Files};
+use crate::look::Theme;
 use crate::plan::{Place, class, kinds, rows};
 use crate::settings;
 use crate::tools;
@@ -36,7 +37,8 @@ pub struct Work {
     news: Vec<String>,
 }
 
-fn open(path: &Path, desk: &mut Desk, rescue: bool) -> bool {
+fn open(path: &Path, ui: &mut Ui, desk: &mut Desk, rescue: bool) -> bool {
+    last::leaves(ui, desk);
     let done = if rescue
         && !path.exists()
         && let (Some(folder), Some(name)) =
@@ -75,7 +77,7 @@ fn open(path: &Path, desk: &mut Desk, rescue: bool) -> bool {
                 desk.say(&format!("Opened {name}{two}"));
             }
         }
-        Err(why) => desk.say(&why),
+        Err(why) => desk.fails(&why),
     }
     opened
 }
@@ -102,6 +104,17 @@ pub fn open_map(file: &str, desk: &mut Desk) -> bool {
             false
         }
     }
+}
+
+fn is_full(why: &str) -> bool {
+    let codes: &[&str] = if cfg!(windows) {
+        &["112", "39"]
+    } else {
+        &["28"]
+    };
+    codes
+        .iter()
+        .any(|c| why.contains(&format!("(os error {c})")))
 }
 
 pub fn save(ui: &mut Ui, desk: &mut Desk) -> bool {
@@ -141,7 +154,11 @@ pub fn save(ui: &mut Ui, desk: &mut Desk) -> bool {
                     &["Find folder", "Cancel"],
                 );
             }
-            desk.say(&why);
+            desk.fails(&if is_full(&why) {
+                "Not saved: the disk is full. Make room and save again.".into()
+            } else {
+                format!("Not saved: {why}")
+            });
             false
         }
     }
@@ -160,11 +177,11 @@ fn light(ui: &Ui, desk: &mut Desk) {
     let moving = desk.doc.is_sketch();
     match desk.light.tick(&ui.gl, plan, wanted, moving) {
         Some(Ok(false)) => {
-            desk.say("The full light is ready, but the map has changed since it began");
+            desk.say("The light is ready, but the map has changed since then. Start it again");
         }
         Some(Ok(true)) => {
             desk.shown.lighting = true;
-            desk.say("The full light is ready. It stays until the next change.");
+            desk.say("This is the light of the game now. It stays until the next change.");
         }
         Some(Err(why)) if why == nxmap::STOPPED => desk.say("Stopped"),
         Some(Err(why)) => desk.say(&why),
@@ -314,7 +331,7 @@ impl Work {
                 desk.work.asked = None;
             }
             match done {
-                Err(why) => desk.say(&why),
+                Err(why) => desk.fails(&why),
                 Ok(()) if i == 0 && answer > 1 => {
                     desk.say("Nothing is replaced. Save asks again.");
                 }
@@ -394,7 +411,7 @@ impl Work {
                 Ok(()) => desk.say(&format!(
                     "{file} was changed outside and is up to date here"
                 )),
-                Err(why) => desk.say(&why),
+                Err(why) => desk.fails(&why),
             }
         }
     }
@@ -421,9 +438,15 @@ impl Work {
             (desk.flat.places, desk.space) = (*places, *eye);
             return;
         }
+        Work::starts(desk);
+    }
+
+    pub fn starts(desk: &mut Desk) {
         let shape = desk.live.shape.clone();
         let structure = shape.bodies.iter().filter(|b| b.place.list != "lights");
-        if let Some(limits) = view::around(structure) {
+        let limits = view::around(structure);
+        desk.flat.bare = limits.is_none() && desk.theme != Theme::Classic;
+        if let Some(limits) = limits {
             view::fit(desk, limits, false);
             let start = desk.doc.row(&Place::whole("start"));
             let at = start.and_then(|s| rows::numbers::<3>(s.get("at")));
@@ -431,15 +454,42 @@ impl Work {
                 let angle = start.and_then(|s| s.get("angle")?.as_f64()).unwrap_or(0.0);
                 (desk.space.yaw, desk.space.pitch) = ((-angle).rem_euclid(360.0), -6.0);
                 let ahead = desk.space.ahead();
-                desk.space.at = [0, 1, 2].map(|i| at[i] + ahead[i] * 48.0);
-                desk.space.at[1] = at[1] + 128.0;
+                let head = [at[0], at[1] + 128.0, at[2]];
+                let step = [ahead[0] * 48.0, 0.0, ahead[2] * 48.0];
+                desk.space.at = view::walk::goes(&shape, head, step);
             } else {
                 view::look_at(desk, limits, false);
             }
         }
     }
 
-    fn facts(desk: &mut Desk) {
+    pub fn stands(ui: &mut Ui, desk: &mut Desk) {
+        light(ui, desk);
+        let folders = Skins::folders(desk.doc.folder(), desk.doc.map());
+        let painted = desk.doc.kept().get("pictures");
+        let sky = desk.doc.map_row().map_or("", |m| m.sky.as_str());
+        let (game, own) = (desk.game.as_ref(), desk.doc.folder());
+        if desk.sky.tick(&ui.gl, game, own, sky) {
+            ui.again();
+        }
+        if desk.models.tick(&ui.gl, desk.game.as_ref()) {
+            ui.again();
+        }
+        desk.live.fit(&desk.models);
+        if desk
+            .skins
+            .tick(&ui.gl, folders, desk.game.as_ref(), painted)
+        {
+            ui.again();
+        }
+        if desk.wire.is_none() {
+            desk.wire = Wire::new(&ui.gl).ok();
+        }
+        tools::tick(ui, desk);
+        Work::facts(desk);
+    }
+
+    pub fn facts(desk: &mut Desk) {
         let doc = &desk.doc;
         let facts = &mut desk.facts;
         facts.opened = doc.is_open();
@@ -519,7 +569,12 @@ fn hides(desk: &mut Desk, rest: bool) {
     };
     desk.doc.hide(&all);
     let count = desk.doc.hidden().len();
-    desk.say(&format!("{count} hidden"));
+    let key = desk.key(Do::ShowAll).to_owned();
+    desk.say(&match (count, key.as_str()) {
+        (_, "") => format!("{count} hidden"),
+        (1, key) => format!("1 hidden. {key} shows it again."),
+        (_, key) => format!("{count} hidden. {key} shows them again."),
+    });
 }
 
 fn same_kind(desk: &mut Desk) {
@@ -635,7 +690,7 @@ impl Part for Work {
                     }
                     save(ui, desk);
                 }
-                Err(why) => desk.say(&why),
+                Err(why) => desk.fails(&why),
             }
         }
         if let Some(Some(path)) = files.take("copy") {
@@ -651,7 +706,7 @@ impl Part for Work {
         }
         for path in std::mem::take(&mut desk.wanted) {
             let rescue = self.comes.as_ref().is_some_and(|l| way_to(l) == path);
-            let opened = open(&path, desk, rescue);
+            let opened = open(&path, ui, desk, rescue);
             self.goes_on(&path, opened, desk);
         }
         desk.doc.lock = desk.lock;
@@ -666,29 +721,7 @@ impl Part for Work {
         }
         desk.live.take(&desk.doc);
         self.places(desk);
-        light(ui, desk);
-        let folders = Skins::folders(desk.doc.folder(), desk.doc.map());
-        let painted = desk.doc.kept().get("pictures");
-        let sky = desk.doc.map_row().map_or("", |m| m.sky.as_str());
-        let (game, own) = (desk.game.as_ref(), desk.doc.folder());
-        if desk.sky.tick(&ui.gl, game, own, sky) {
-            ui.again();
-        }
-        if desk.models.tick(&ui.gl, desk.game.as_ref()) {
-            ui.again();
-        }
-        desk.live.fit(&desk.models);
-        if desk
-            .skins
-            .tick(&ui.gl, folders, desk.game.as_ref(), painted)
-        {
-            ui.again();
-        }
-        if desk.wire.is_none() {
-            desk.wire = Wire::new(&ui.gl).ok();
-        }
-        tools::tick(ui, desk);
-        Work::facts(desk);
+        Work::stands(ui, desk);
         self.saw = (desk.doc.version(), desk.doc.picks());
     }
 
@@ -718,7 +751,7 @@ impl Part for Work {
                 if desk.light.part().is_none() {
                     let plan = desk.doc.kept().clone();
                     desk.light.starts(&plan);
-                    desk.say("Working out the full light. You can keep editing.");
+                    desk.say("Quarry works out the light of the game. You can go on building.");
                 }
             }
             Do::Open => {
@@ -749,6 +782,7 @@ impl Part for Work {
                 });
             }
             Do::Close if desk.doc.is_open() => {
+                last::leaves(ui, desk);
                 desk.doc.close();
                 desk.pane = desk.pane.filter(|p| *p == Pane::Script);
                 desk.say("");
@@ -783,8 +817,25 @@ impl Part for Work {
             Do::Paste => paste(desk),
             Do::Delete => {
                 let words = chosen_words(desk, "Delete");
+                let names = chosen_words(desk, "").trim().to_owned();
                 let count = desk.doc.chosen().len();
+                let room = desk.doc.chosen().iter().any(|p| p.list == "rooms");
                 let gone = remove(desk, &words, false);
+                if room && desk.theme != Theme::Classic {
+                    desk.say(&match (count, gone.saturating_sub(count)) {
+                        (1, 0) => format!("{names} is gone. Ctrl+Z brings it back."),
+                        (1, 1) => {
+                            format!(
+                                "{names} is gone, and 1 that needs it. Ctrl+Z brings both back."
+                            )
+                        }
+                        (1, more) => format!(
+                            "{names} is gone, and {more} that need it. Ctrl+Z brings them back."
+                        ),
+                        _ => format!("{names} are gone. Ctrl+Z brings them back."),
+                    });
+                    return true;
+                }
                 desk.say(&match gone.saturating_sub(count) {
                     0 => words,
                     1 => format!("{words}, and 1 that needs it"),
@@ -807,9 +858,9 @@ impl Part for Work {
             Do::OnlyThings => {
                 desk.doc.toggle_things();
                 desk.say(if desk.doc.only_things() {
-                    "Pick things through walls."
+                    "A click takes only things now, also through walls."
                 } else {
-                    "Pick walls again."
+                    "A click takes walls again."
                 });
             }
             Do::Unlock => {

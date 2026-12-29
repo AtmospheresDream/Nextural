@@ -1,8 +1,8 @@
-use crate::commands::{self, Do, GIFT, LAYOUT, LEVEL, MENUS, Menu, RECENT};
+use crate::commands::{self, Do, GIFT, LAYOUT, LEVEL, LOOK, MENUS, Menu, RECENT};
 use crate::desk::{Desk, GRIDS, Kind, LAYOUTS, Layout, Page, Pane, TOOLS, Tool};
 use crate::files::Files;
 use crate::keys;
-use crate::look::view;
+use crate::look::{Theme, view};
 use crate::paint::{Area, area};
 use crate::parts::{Part, Parts, campaign, column, log};
 use crate::tools::magnet::Snap;
@@ -10,6 +10,10 @@ use crate::ui::{Field, List, Row, Side, Ui};
 use crate::window::{Button, Shape, Window};
 use nxmap::letters;
 use std::path::PathBuf;
+
+mod above;
+mod both;
+mod inside;
 
 const TITLE: f32 = 22.0;
 const MENU: f32 = 18.0;
@@ -19,6 +23,15 @@ const STRIP: f32 = 23.0;
 const STATUS: f32 = 20.0;
 const GAP: f32 = 4.0;
 const HEAD: f32 = 26.0;
+
+const HEADS: [Menu; 6] = [
+    Menu::File,
+    Menu::Edit,
+    Menu::View,
+    Menu::Map,
+    Menu::Tools,
+    Menu::Help,
+];
 
 type Rows<'a> = Vec<(&'a str, &'a str)>;
 
@@ -76,6 +89,13 @@ const MOUSE: [(&str, &[(&str, &str)]); 5] = [
     ),
 ];
 
+fn how(classic: bool, row: (&'static str, &'static str)) -> (&'static str, &'static str) {
+    match row {
+        (words, "Click again") if !classic => (words, "Alt+click, Right click"),
+        row => row,
+    }
+}
+
 fn page(ui: &mut Ui, desk: &Desk) {
     if !ui.is_open("page") {
         return;
@@ -84,7 +104,7 @@ fn page(ui: &mut Ui, desk: &Desk) {
     let mut mouse: Rows = vec![];
     for (head, all) in MOUSE {
         mouse.push((head, ""));
-        mouse.extend(all);
+        mouse.extend(all.iter().map(|row| how(look.is_classic(), *row)));
     }
     let mut groups: Vec<Rows> = vec![];
     for command in commands::ALL.iter().filter(|c| !desk.key(c.id).is_empty()) {
@@ -99,10 +119,14 @@ fn page(ui: &mut Ui, desk: &Desk) {
         let less = left.len() <= right.len();
         if less { &mut left } else { &mut right }.extend(group);
     }
+    let narrow = !look.is_classic() && ui.size[0] < 974.0;
+    if narrow {
+        left.append(&mut right);
+    }
     let columns = [
         (mouse, 340.0, 168.0),
         (left, 290.0, 208.0),
-        (right, 290.0, 208.0),
+        (right, if narrow { 0.0 } else { 290.0 }, 208.0),
     ];
     let down = |rows: &Rows, i: usize| {
         let heads = rows.iter().take(i + 1).filter(|r| r.1.is_empty()).count();
@@ -111,7 +135,7 @@ fn page(ui: &mut Ui, desk: &Desk) {
     let most = columns.iter().map(|c| down(&c.0, c.0.len()));
     let most = most.fold(0.0, f32::max);
     let (mut ends, mut more) = (false, false);
-    let size = [966.0, most + 80.0];
+    let size = [if narrow { 676.0 } else { 966.0 }, most + 80.0];
     ui.dialog("page", "Keys on one page", size, |ui, mut room| {
         let mut foot = room.bottom(24.0);
         room.bottom(8.0);
@@ -291,6 +315,8 @@ pub fn rooms(whole: Area, desk: &Desk) -> Rooms {
     out
 }
 
+const NEXT: [&str; 2] = ["Name of the next thing you click", "Next place you click"];
+
 impl Frame {
     pub fn show(
         &mut self,
@@ -300,6 +326,10 @@ impl Frame {
         parts: &mut Parts,
         files: &mut Files,
     ) {
+        if desk.first.asks {
+            parts.first.keys(ui, desk);
+        }
+        parts.tour.keys(ui, desk);
         for part in parts.all() {
             part.tick(ui, desk, files);
         }
@@ -309,39 +339,26 @@ impl Frame {
                 None => letters::about(odd),
             });
         }
-        let look = ui.look();
-        let mut rest = area(0.0, 0.0, ui.size[0], ui.size[1]);
-        self.title(ui, window, rest.top(TITLE), desk);
-        let menu = rest.top(MENU);
-        ui.paint.fill(menu, look.title);
-        let menus = [
-            Menu::File,
-            Menu::Edit,
-            Menu::View,
-            Menu::Map,
-            Menu::Tools,
-            Menu::Help,
-        ];
-        ui.menu("menu", area(0.0, menu.y, menu.w, menu.h), &MENUS, |i| {
-            commands::rows(menus[i], desk)
-        });
-        ui.paint.across(0.0, rest.y, rest.w, look.line);
-        self.bar(ui, rest.top(BAR), desk);
-        ui.paint.across(0.0, rest.y, rest.w, look.line2);
-        rest.top(1.0);
-        let status = rest.bottom(STATUS);
-        let empty = !desk.facts.opened && !desk.sample;
-        if empty {
-            parts.campaign.welcome(ui, rest, desk);
+        if desk.first.asks {
+            let whole = area(0.0, 0.0, ui.size[0], ui.size[1]);
+            parts.first.show(ui, whole, 0, desk);
+            let (high, each) = if desk.theme == Theme::Classic {
+                (TITLE, 47.0)
+            } else {
+                (both::HEAD, 46.0)
+            };
+            self.grips(ui, window, "Quarry", high, each, vec![]);
+            files.show(ui);
+            self.leaves(ui, desk);
+            self.orders(ui, desk, parts, files);
+            parts.work.after(ui, desk);
+            return;
         }
-        let side = rest.right(column::WIDE);
-        if !empty {
-            self.pages(ui, rest, side, desk, parts);
-        }
-        self.status(ui, status, desk);
-        if !window.full() {
-            ui.paint
-                .frame(area(0.0, 0.0, ui.size[0], ui.size[1]), look.line2);
+        let full = window.full();
+        self.arrange(ui, Some(window), desk, parts);
+        if !full {
+            let tint = ui.look().line2;
+            ui.paint.frame(area(0.0, 0.0, ui.size[0], ui.size[1]), tint);
         }
         for part in parts.all() {
             part.over(ui, desk);
@@ -357,6 +374,51 @@ impl Frame {
         self.orders(ui, desk, parts, files);
         parts.work.after(ui, desk);
         self.settles(ui, desk);
+    }
+
+    pub fn arrange(
+        &mut self,
+        ui: &mut Ui,
+        window: Option<&mut Window>,
+        desk: &mut Desk,
+        parts: &mut Parts,
+    ) {
+        match desk.theme {
+            Theme::Classic => self.classic(ui, window, desk, parts),
+            Theme::Above => above::show(self, ui, window, desk, parts),
+            Theme::Inside => inside::show(self, ui, window, desk, parts),
+        }
+    }
+
+    fn classic(
+        &mut self,
+        ui: &mut Ui,
+        window: Option<&mut Window>,
+        desk: &mut Desk,
+        parts: &mut Parts,
+    ) {
+        let look = ui.look();
+        let mut rest = area(0.0, 0.0, ui.size[0], ui.size[1]);
+        self.title(ui, window, rest.top(TITLE), desk);
+        let menu = rest.top(MENU);
+        ui.paint.fill(menu, look.title);
+        ui.menu("menu", area(0.0, menu.y, menu.w, menu.h), &MENUS, |i| {
+            commands::rows(HEADS[i], desk)
+        });
+        ui.paint.across(0.0, rest.y, rest.w, look.line);
+        self.bar(ui, rest.top(BAR), desk);
+        ui.paint.across(0.0, rest.y, rest.w, look.line2);
+        rest.top(1.0);
+        let status = rest.bottom(STATUS);
+        let empty = !desk.facts.opened && !desk.sample;
+        if empty {
+            parts.campaign.welcome(ui, rest, desk);
+        }
+        let side = rest.right(column::WIDE);
+        if !empty {
+            self.pages(ui, rest, side, desk, parts);
+        }
+        self.status(ui, status, desk);
     }
 
     fn settles(&mut self, ui: &mut Ui, desk: &mut Desk) {
@@ -424,32 +486,51 @@ impl Frame {
         ui.paint.unclip();
     }
 
-    fn title(&mut self, ui: &mut Ui, window: &mut Window, bar: Area, desk: &Desk) {
+    fn title(&mut self, ui: &mut Ui, window: Option<&mut Window>, bar: Area, desk: &Desk) {
         let look = ui.look();
         ui.paint.fill(bar, look.title);
         ui.paint.icon("quarry", 6.0, 3.0, 255);
+        let words = Frame::words(desk);
+        ui.say_in(area(28.0, 3.0, bar.w - 180.0, 16.0), &words, look.ink);
+        if let Some(window) = window {
+            self.grips(ui, window, &words, TITLE, 47.0, vec![]);
+        }
+    }
+
+    fn words(desk: &Desk) -> String {
         let facts = &desk.facts;
         let star = if facts.unsaved { "*" } else { "" };
-        let words = match (facts.opened, facts.map && desk.page == Page::Map) {
+        match (facts.opened, facts.map && desk.page == Page::Map) {
             (false, _) => "Quarry".into(),
             (true, false) => format!("{}{star} - Quarry", facts.campaign_title),
             (true, true) => format!(
                 "{}{star} - {} - Quarry",
                 facts.map_title, facts.campaign_title
             ),
-        };
-        window.title(&words);
-        ui.say_in(area(28.0, 3.0, bar.w - 180.0, 16.0), &words, look.ink);
-        let left = bar.w - 140.0;
-        let free = area(0.0, 0.0, left, TITLE);
+        }
+    }
+
+    fn grips(
+        &mut self,
+        ui: &mut Ui,
+        window: &mut Window,
+        words: &str,
+        high: f32,
+        each: f32,
+        mut holes: Vec<[f32; 4]>,
+    ) {
+        let look = ui.look();
+        window.title(words);
+        let left = ui.size[0] - (each * 3.0).min(140.0);
+        let free = area(0.0, 0.0, left, high);
         let touch = ui.touch("window.title", free);
         if touch.twice || !window.is_spread() && touch.press == Some(Button::Left) {
             window.toggle_full();
         }
-        let mut holes = [[0.0; 4]; 3];
+        let y = high / 2.0;
         for (i, name) in ["small", "full", "close"].iter().enumerate() {
-            let box_ = area(left + i as f32 * 47.0, 0.0, 47.0, TITLE);
-            holes[i] = [box_.x, box_.y, box_.w, box_.h];
+            let box_ = area(left + i as f32 * each, 0.0, each, high);
+            holes.push([box_.x, box_.y, box_.w, box_.h]);
             let touch = ui.touch(&format!("window.{name}"), box_);
             let bad = i == 2 && touch.over;
             if touch.over {
@@ -462,10 +543,12 @@ impl Frame {
                 look.ink
             };
             match i {
-                0 => ui.paint.across(left + 18.0, 11.0, 10.0, ink),
-                1 => ui.paint.frame(area(left + 65.0, 6.0, 10.0, 10.0), ink),
+                0 => ui.paint.across(box_.x + 18.0, y, 10.0, ink),
+                1 => ui
+                    .paint
+                    .frame(area(box_.x + 18.0, y - 5.0, 10.0, 10.0), ink),
                 _ => {
-                    let (x, y) = (left + 112.0, 6.0);
+                    let (x, y) = (box_.x + 18.0, y - 5.0);
                     ui.paint.line([x, y], [x + 10.0, y + 10.0], 1.0, ink);
                     ui.paint.line([x + 10.0, y], [x, y + 10.0], 1.0, ink);
                 }
@@ -481,7 +564,7 @@ impl Frame {
         let (points, dots) = window.size();
         let per = dots[0] as f32 / points[0].max(1) as f32 / ui.paint.scale();
         let free = ui.is_free();
-        window.hold(if free { TITLE } else { 0.0 }, &holes, per, 5.0);
+        window.hold(if free { high } else { 0.0 }, &holes, per, 5.0);
     }
 
     fn bar(&mut self, ui: &mut Ui, bar: Area, desk: &mut Desk) {
@@ -579,14 +662,8 @@ impl Frame {
             desk.order(id);
         }
         if open.press == Some(Button::Left) {
-            let mut rows = commands::some(
-                &[Do::Play, Do::PlayStart, Do::PlayCampaign, Do::StopPlay],
-                desk,
-            );
-            rows.push(Row::bar());
-            rows.push(commands::difficulty(desk));
-            rows.push(commands::gifts(desk));
-            ui.open_popup("commands", whole, rows, 0);
+            let first = [Do::Play, Do::PlayStart];
+            ui.open_popup("commands", whole, Frame::plays(first, desk), 0);
         }
         let facts = &desk.facts;
         let (icon, count) = match (facts.errors, facts.warnings) {
@@ -626,6 +703,15 @@ impl Frame {
             }
             desk.hint(ui, command.word, box_, id, Side::Below);
         }
+    }
+
+    fn plays(first: [Do; 2], desk: &Desk) -> Vec<Row> {
+        let [a, b] = first;
+        let mut rows = commands::some(&[a, b, Do::PlayCampaign, Do::StopPlay], desk);
+        rows.push(Row::bar());
+        rows.push(commands::difficulty(desk));
+        rows.push(commands::gifts(desk));
+        rows
     }
 
     fn tools(&mut self, ui: &mut Ui, room: Area, desk: &mut Desk) {
@@ -765,21 +851,44 @@ impl Frame {
     fn script(&mut self, ui: &mut Ui, room: Area, desk: &mut Desk, parts: &mut Parts) {
         let look = ui.look();
         let mut rest = room;
-        let head = rest.top(25.0);
-        ui.paint.fill(head, look.ground);
-        ui.paint.clip(head);
-        let short = head.w < 420.0;
+        let whole = rest.top(if look.is_classic() { 25.0 } else { 34.0 });
+        ui.paint.fill(whole, look.ground);
+        ui.paint.clip(whole);
+        let short = whole.w < if look.is_classic() { 420.0 } else { 540.0 };
         let tabs = ["This thing", "This map", "Whole mod"];
-        if let Some(tab) = ui.tabs("script", head, &tabs, desk.script.tab, true) {
+        if let Some(tab) = ui.tabs("script", whole, &tabs, desk.script.tab, true) {
             desk.script.tab = tab;
         }
-        let mut x = head.x + 6.0;
+        let down = ((whole.h - 24.0) / 2.0).floor();
+        let head = area(whole.x, whole.y + down, whole.w, 25.0);
+        let mut x = head.x + if look.is_classic() { 6.0 } else { 16.0 };
         for words in tabs {
-            x += ui.whole(words) + 18.0;
+            x += if look.is_classic() {
+                ui.whole(words) + 18.0
+            } else {
+                ui.bold_wide(words) + 20.0
+            };
         }
         x += if short { 4.0 } else { 24.0 };
         for id in [Do::ScriptName, Do::ScriptPlace] {
             let command = commands::of(id);
+            if !short && !look.is_classic() {
+                let at = [x, whole.y + ((whole.h - 20.0) / 2.0).round()];
+                if ui.link(command.word, at, command.name, true) {
+                    desk.order(id);
+                }
+                let wide = ui.whole(command.name);
+                let spot = area(at[0], at[1], wide, 20.0);
+                ui.hint(
+                    command.word,
+                    spot,
+                    NEXT[usize::from(id != Do::ScriptName)],
+                    "",
+                    Side::Below,
+                );
+                x += wide + 16.0;
+                continue;
+            }
             let wide = if short {
                 24.0
             } else {
@@ -794,11 +903,7 @@ impl Frame {
             if !short {
                 ui.say([x + 22.0, head.y + 5.0], command.name, look.ink);
             }
-            let words = if id == Do::ScriptName {
-                "Name of the next thing you click"
-            } else {
-                "Next place you click"
-            };
+            let words = NEXT[usize::from(id != Do::ScriptName)];
             ui.hint(command.word, box_, words, "", Side::Below);
             if touch.click {
                 desk.order(id);
@@ -846,8 +951,9 @@ impl Frame {
         } else {
             &desk.log.run
         };
-        ui.say([line.x + 8.0, line.y + 2.0], words, look.ink);
-        let after = line.x + 28.0 + ui.whole(words);
+        let edge = if look.is_classic() { 8.0 } else { 16.0 };
+        ui.say([line.x + edge, line.y + 2.0], words, look.ink);
+        let after = line.x + edge + 20.0 + ui.whole(words);
         ui.say([after, line.y + 2.0], &desk.log.level, look.dim);
         ui.paint.clip(log);
         parts.log.show(ui, log, log::SCRIPTS, desk);
@@ -858,11 +964,13 @@ impl Frame {
         let look = ui.look();
         let pull = ui.touch("split.dock", area(room.x, room.y - 2.0, room.w, 4.0));
         let mut rest = room;
-        let head = rest.top(HEAD);
-        ui.paint.fill(head, look.ground);
-        ui.paint.across(head.x, head.y, head.w, look.line2);
+        let classic = look.is_classic();
+        let whole = rest.top(if classic { HEAD } else { 34.0 });
+        ui.paint.fill(whole, look.ground);
+        let edge = if classic { look.line2 } else { look.ink };
+        ui.paint.across(whole.x, whole.y, whole.w, edge);
         let page = usize::from(desk.pane == Some(Pane::Log));
-        if let Some(tab) = ui.tabs("dock", head, &["Problems", "Log"], page, true) {
+        if let Some(tab) = ui.tabs("dock", whole, &["Problems", "Log"], page, true) {
             desk.pane = Some([Pane::Problems, Pane::Log][tab]);
         }
         let about = if page == 0 {
@@ -870,8 +978,15 @@ impl Frame {
         } else {
             &desk.log.run
         };
-        ui.say([head.x + 134.0, head.y + 6.0], about, look.dim);
-        let box_ = area(head.x + head.w - 24.0, head.y + 2.0, 22.0, 22.0);
+        let down = ((whole.h - HEAD) / 2.0).floor();
+        let from = if classic {
+            134.0
+        } else {
+            64.0 + ui.bold_wide("Problems") + ui.bold_wide("Log")
+        };
+        ui.say([whole.x + from, whole.y + 6.0 + down], about, look.dim);
+        let edge = if classic { 24.0 } else { 34.0 };
+        let box_ = area(whole.x + whole.w - edge, whole.y + 2.0 + down, 22.0, 22.0);
         if ui.icon_button("dock.close", box_, "x", false, true) {
             desk.pane = None;
         }
@@ -1011,7 +1126,7 @@ impl Frame {
             if ui.button("light.stop", stop, "Stop", true) {
                 desk.light.stops();
             }
-            let words = format!("Full light, {:.0} %", part * 100.0);
+            let words = format!("Light of the game, {:.0} %", part * 100.0);
             ui.say([end.x + 8.0, y + 2.0], &words, look.ink);
             let line = area(end.x + 124.0, y + 6.0, 112.0, 8.0);
             ui.paint.fill(line, look.field);
@@ -1187,6 +1302,8 @@ impl Frame {
             } else if let Some((layout, _)) = tag.checked_sub(LAYOUT).and_then(|i| LAYOUTS.get(i)) {
                 desk.layout = *layout;
                 desk.large = None;
+            } else if let Some(theme) = tag.checked_sub(LOOK).and_then(|i| Theme::ALL.get(i)) {
+                desk.theme = *theme;
             } else if tag >= LEVEL {
                 desk.play.level = tag - LEVEL;
             } else if let Some(i) = tag.checked_sub(RECENT) {
@@ -1213,6 +1330,14 @@ impl Frame {
         if ui.key(keys::ESC).is_some() {
             desk.tool = Tool::Select;
         }
+        if !desk.facts.map || desk.page != Page::Map || ui.is_held() {
+            return;
+        }
+        for letter in (b'a'..=b'z').filter(|l| !b"wasdeqr".contains(l)) {
+            if ui.key(letter.into()).is_some() {
+                desk.say(&commands::silent(letter, desk));
+            }
+        }
     }
 
     fn orders(&mut self, ui: &mut Ui, desk: &mut Desk, parts: &mut Parts, files: &mut Files) {
@@ -1222,7 +1347,9 @@ impl Frame {
             if !command.can(desk) {
                 continue;
             }
-            if matches!(id, Do::New | Do::Open | Do::Close) && desk.facts.unsaved {
+            let leaves = matches!(id, Do::New | Do::FirstMap | Do::Open | Do::Close);
+            let stays = id == Do::FirstMap && desk.tour.is_open(desk);
+            if leaves && !stays && desk.facts.unsaved {
                 self.leave(Next::Order(id), ui);
                 continue;
             }
@@ -1262,6 +1389,7 @@ impl Frame {
             Do::Grid3 => desk.grid3 = !desk.grid3,
             Do::Arrows => desk.arrows = !desk.arrows,
             Do::Dark => desk.dark = !desk.dark,
+            Do::One if desk.theme != Theme::Classic => both::swap(desk),
             Do::One => {
                 desk.large = if desk.large.is_some() {
                     None
@@ -1293,6 +1421,7 @@ impl Frame {
                 (desk.active, desk.large, desk.layout) = (new.active, None, new.layout);
                 (desk.split, desk.dock) = (new.split, new.dock);
                 (desk.pane, desk.wide_script, desk.letters) = (None, false, 1.0);
+                desk.sight = new.sight;
             }
             Do::Keys => ui.open_dialog("keys"),
             Do::HelpKeys => ui.open_dialog("page"),
@@ -1310,11 +1439,32 @@ impl Frame {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
     fn whole() -> Area {
         area(40.0, 90.0, 1668.0, 970.0)
+    }
+
+    #[test]
+    fn the_page_about_keys_has_every_key_and_no_other() {
+        let page = include_str!("../../docs/editor/keys.md");
+        let row = |(words, key): (&str, &str)| format!("| {words} | {key} |");
+        let mouse = MOUSE.iter().flat_map(|(_, all)| *all);
+        for one in mouse.map(|r| row(how(false, *r))) {
+            assert!(page.lines().any(|l| l == one), "missing: {one}");
+        }
+        let keyed = commands::ALL.iter().filter(|c| !c.key.is_empty());
+        let keyed = keyed.map(|c| row((c.name.trim_end_matches('.'), c.key)));
+        let mut keyed: Vec<String> = keyed.collect();
+        let own = page.split("## The keys").nth(1).unwrap();
+        let own = own.split("### In the script window").next().unwrap();
+        let head = |l: &&str| l.starts_with("| ") && !l.starts_with("| What") && !l.contains("---");
+        let mut told: Vec<&str> = own.lines().filter(head).collect();
+        keyed.sort();
+        told.sort_unstable();
+        assert_eq!(told, keyed);
     }
 
     #[test]

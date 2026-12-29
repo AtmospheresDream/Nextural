@@ -21,12 +21,17 @@ size 860 560
 open rooms
 until Opened rooms
 click @column.map
-see Quarry keeps the lighting
+see As in maps made with older
 click @values.lighting
 click @popup.game
-until Game lamps fade
+until An older form of the Zortch light
 do edit.undo
-until Quarry keeps the lighting
+until As in maps made with older
+click @values.lighting
+click @popup.zortch
+until As in the maps of the game
+do edit.undo
+until As in maps made with older
 click @column.selected
 do tool.texture
 see Match...
@@ -37,8 +42,8 @@ picture frame.png
 do tool.select
 key Ctrl+Shift+F
 type 27
-see Senders 1
-see Receivers 1
+see 1 send it
+see 1 wait for it
 see Pair guard
 picture caller.png
 key Esc
@@ -47,7 +52,7 @@ type Pair
 see Choose all 2
 click @find.all
 key Ctrl+D
-see Drop 2 onto the marked surfaces
+see 2 go down to the green marks
 click @preview.apply
 wait 250
 key Ctrl+Shift+D
@@ -63,15 +68,15 @@ key Enter
 see Length 640.0
 picture repeat.png
 click @preview.apply
-see Added 2 pieces
+see 2 pieces added
 do edit.undo
 do edit.redo
 do file.save
 until Saved
 key Ctrl+Shift+F
 type 27
-see Senders 1
-see Receivers 2
+see 1 send it
+see 2 wait for it
 picture copies.png
 STEPS
 grep -Fq '[64, 0, -480]' rooms/plan.json

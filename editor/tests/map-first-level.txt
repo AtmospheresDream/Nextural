@@ -1,56 +1,55 @@
 size 1280 720
-do file.new
-until New mod
-type Cold Store
-click @fresh.starts.0
-key Enter
-until A first room
-see Drag a box in the view Top
-drag 710,250 914,374
-wait 300
+look above
+do help.first
+until Everything is rock.
+see 1 of 8
+wait 500
 picture room.png
-key Enter
-until Next: Say where the player starts
-drag 812,355 812,340
-until Next: Put in the exit
-click 812,255
-until Next: Put in an enemy
-click 870,300
-see Gunbot
-key Esc
-key Esc
-see Starts the map in the game
-
-do tool.room
-drag 741,110 883,231
-until Door
-see 128 of rock to room 1
-key Enter
-until New room with a door and a light
-click @tool.thing
-click @shelf.find
-type exit
-key Enter
-click 812,116
-click @shelf.find
-key Ctrl+A
-type shotgun
-key Enter
-click 770,350
-see Shotgun
-click @tool.connect
-click 870,300
-click 812,237
-until Connected: Gunbot opens Door to room 2
+drag @tour.mark+2,2 @tour.mark+398,298
+until It is dark in there.
+click @tour.mark
+until Then fly with W A S D.
+click @tour.skip
+until Click where the player starts.
+drag @tour.mark @tour.mark+60,19
+until Now the way out.
+click @tour.mark
+until Give him a shotgun.
+click @tour.mark
+until Put an enemy near the exit.
+click @tour.mark
+until 8 of 8
+click @tour.skip
+until That was your map.
+click @tour.go.0
+until Cut a second room beside it.
+wait 300
+drag @tour.mark+2,2 @tour.mark+300,220
+until Drag the exit into the new room.
+wait 300
+drag @tour.from @tour.to
+until Click the enemy, then the door.
+wait 300
+click @tour.mark
+wait 200
+click @tour.mark
+until That was your map.
+click @tour.enough
+wait 300
+miss That was your map.
+see You find this tour again under Help.
+click @tool.select
+wait 300
+miss You find this tour
 picture connect.png
-key Esc
-key Esc
-click 870,300
+see Door to room 2
 do view.script
+until When
 click @piece.dies
 click @piece.say
 type The door is open.
 see In the script
+wait 300
 picture script.png
 key Esc
 do view.script
