@@ -26,6 +26,11 @@
 #define SWAYS_BY 0.02f
 #define LOOKS_ON 240
 #define LOOKS_ON_BY 1.4f
+#define HEARS 330.0f
+#define RISES 0.6f
+#define STROLLS 15.0f
+#define LIFTS 0.21f
+#define LOWERS 0.42f
 
 static int value(char **line, float *out);
 
@@ -57,6 +62,14 @@ static float gaze(vec to, float quick)
     float yaw = flat(way) > 1 ? wrapped(atan2f(-way.x, -way.z) - *yaws) : 0;
     float up = atan2f(way.y, flat(way) < 60 ? 60 : flat(way));
     float pitch = (quick < KEEN ? limited(up, STEEP) : up) - *pitches;
+    if (run.handed) {
+        int calm = quick < 0.2f;
+        if (calm)
+            up = up > LIFTS ? LIFTS : up < -LOWERS ? -LOWERS : up;
+        turn_by_hand(*yaws + yaw, up, NX_HAND_LOOK, calm ? 0.07f : 0.03f);
+        up -= *pitches;
+        return sqrtf(yaw * yaw + up * up);
+    }
     dash_now.turn_yaw += limited(yaw * quick * quick - 2 * quick * dash_now.turn_yaw, EASES);
     dash_now.turn_pitch += limited(pitch * quick * quick - 2 * quick * dash_now.turn_pitch, EASES);
     dash_now.turn_yaw = limited(dash_now.turn_yaw, TURN_MAX);
@@ -76,6 +89,7 @@ static void steer(vec want, int run_key)
     static const signed char ways[9][2] = {{1, 0}, {1, 1}, {1, -1}, {0, 0}, {0, 1}, {0, -1}, {-1, 0}, {-1, 1}, {-1, -1}};
     const float *yaws = player_field("player.yaw", 4);
     float yaw = yaws ? *yaws : 0, push_by = run_key ? 2.34f : 1.3f, keep = KEPT, best = 1e30f;
+    float change = run.handed && flat(want) > 0.5f ? 2.0f : 0.7f;
     vec ahead = {-sinf(yaw), 0, -cosf(yaw)}, right = {cosf(yaw), 0, -sinf(yaw)};
     int chosen = 3, was = (held[FORWARD] - held[BACK]) * 3 + held[RIGHT] - held[LEFT];
     if (!grounded())
@@ -84,7 +98,7 @@ static void steer(vec want, int run_key)
         float f = (float)ways[i][0] * push_by, r = (float)ways[i][1] * push_by;
         float x = (run.speed.x + ahead.x * f + right.x * r) * keep - want.x;
         float z = (run.speed.z + ahead.z * f + right.z * r) * keep - want.z;
-        float cost = x * x + z * z + (ways[i][0] * 3 + ways[i][1] != was ? 0.7f : 0) + (ways[i][0] < 0 ? 0.6f : 0);
+        float cost = x * x + z * z + (ways[i][0] * 3 + ways[i][1] != was ? change : 0) + (ways[i][0] < 0 ? 0.6f : 0);
         if (cost < best) {
             best = cost;
             chosen = i;
@@ -218,6 +232,15 @@ static void glance(int since)
 
 #include "steps_firm.inc"
 
+static int gave_up(int id);
+
+static int in_open(vec at, float gap, int known)
+{
+    float x = (at.z - run.at.z) / (gap + 1) * 40, z = (run.at.x - at.x) / (gap + 1) * 40;
+    int sides = sight((vec){run.at.x + x, run.at.y + EYE, run.at.z + z}, at) + sight((vec){run.at.x - x, run.at.y + EYE, run.at.z - z}, at);
+    return fabsf(at.y - run.at.y - 60) < gap * RISES + 60 && sides > !known;
+}
+
 static int danger(vec ahead, float cone, float away, vec *where, float *health)
 {
     size_t n = nx.api.find(nx.api.ctx, "*", all, NX_COUNT(all));
@@ -230,8 +253,9 @@ static int danger(vec ahead, float cone, float away, vec *where, float *health)
             continue;
         vec to = sub(at, run.at);
         float gap = flat(to), off = fabsf(wrapped(atan2f(-to.x, -to.z) - way));
-        float cost = gap * (1 + off) - ((int)all[i].index == dash_now.foe ? 250 : 0);
-        if (gap > away || (off > cone && gap > 160) || cost >= best || !visible(at))
+        int known = (int)all[i].index == dash_now.foe;
+        float cost = gap * (1 + off) - (known ? 250 : 0);
+        if (gap > away || (off > cone && gap > (run.handed ? HEARS : 160) && !(run.handed && known)) || (run.handed && gave_up((int)all[i].index)) || cost >= best || !visible(at) || (run.handed && !in_open(at, gap, known)))
             continue;
         best = cost;
         found = (int)all[i].index;
@@ -297,6 +321,12 @@ static float aim_at(int id, vec at)
     float late = flat(sub(at, run.at)) / shots[gun].speed + 1, lag = 2 / KEEN;
     vec v = {limited(target.speed.x, 30), limited(target.speed.y, 20), limited(target.speed.z, 30)};
     vec hit = {at.x + v.x * late, at.y + v.y * late, at.z + v.z * late};
+    if (run.handed) {
+        vec way = sub(hit, run.at);
+        float gap = flat(way) < 60 ? 60 : flat(way);
+        turn_by_hand(atan2f(-way.x, -way.z), atan2f(way.y - EYE, gap), NX_HAND_AIM, gap < 440 ? 0.05f : 22 / gap);
+        return off_by(hit);
+    }
     gaze((vec){hit.x + (v.x - run.speed.x) * lag, hit.y + (v.y - run.speed.y) * lag, hit.z + (v.z - run.speed.z) * lag}, KEEN);
     return off_by(hit);
 }
@@ -325,6 +355,8 @@ static int threat(vec ahead, float cone, vec *at)
     return run.last - dash_now.fires < 150 ? found : 0;
 }
 
+static vec way_on(float done);
+
 static outcome in_the_air(int from)
 {
     vec to = track[from + 1].at, way = sub(to, run.at);
@@ -338,7 +370,7 @@ static outcome in_the_air(int from)
         speed = track[from].speed > 9 ? track[from].speed : 9;
     }
     steer((vec){way.x / gap * speed, 0, way.z / gap * speed}, track[from].speed > WALK_SPEED);
-    gaze(on_track(track[from + 1].away + 260, NULL), CALM);
+    gaze(run.handed ? way_on(track[from + 1].away) : on_track(track[from + 1].away + 260, NULL), CALM);
     int flying = run.last - dash_now.flew;
     if (track[from].act == INTO && gap < 100)
         return DONE;
@@ -371,13 +403,24 @@ static int goes_round(int hangs, vec along)
     return dash_now.rounds;
 }
 
+#include "steps_human.inc"
+
 static outcome dash(void)
 {
     vec at = run.at;
     if (dash_now.flew)
         return in_the_air(dash_now.seg);
     follow();
+    if (!run.elapsed)
+        person.began = dash_now.off;
     run.point = dash_now.seg;
+    if (run.handed)
+        mend();
+    int deed = run.handed && grounded() ? engage(sub(track[dash_now.seg + 1].at, track[dash_now.seg].at), SEES) : NOBODY;
+    if (deed == STAYS || (run.handed && grounded() && deed == NOBODY && gather())) {
+        run.progress = run.last;
+        return RUNNING;
+    }
     int seg = dash_now.seg, final = dash_now.last;
     float left = track[final].away - dash_now.done, pace = flat(run.speed);
     if (dash_now.here.y > run.at.y + 170 && dash_now.off < 200 && grounded())
@@ -387,12 +430,14 @@ static outcome dash(void)
         run.progress = run.last;
         run.phase = 0;
     }
-    if (left < (track[final].speed > FLOWS ? pace + 4 : 26) && (track[final].speed > FLOWS || pace < 3))
+    float ends_in = run.handed ? 36 : 26, ends_at = run.handed ? 7 : 3;
+    if (left < (track[final].speed > FLOWS ? pace + 4 : ends_in) && (track[final].speed > FLOWS || pace < ends_at))
         return DONE;
     int leaps = flies(seg) ? seg : flies(seg + 1) ? seg + 1 : -1;
     float left_to_leap = leaps < 0 ? 0 : track[leaps].away - dash_now.done;
     int hops_on = leaps >= 0 && dash_now.landed == seg && track[leaps].away - track[seg].away < 40;
-    if (leaps >= 0 && grounded() && (hops_on || left_to_leap < pace * 0.9f + 3)) {
+    int hangs = run.handed && run.last - run.progress > 12 && left_to_leap < 45;
+    if (leaps >= 0 && grounded() && (hops_on || hangs || left_to_leap < pace * 0.9f + 3)) {
         dash_now.seg = dash_now.jumped = leaps;
         dash_now.flew = run.last;
         press(DUCK, 0);
@@ -411,6 +456,8 @@ static outcome dash(void)
     share = (dash_now.done + pace * LEAD - track[ahead].away) / (track[ahead + 1].away - track[ahead].away + 0.001f);
     share = share < 0 ? 0 : share > 1 ? 1 : share;
     speed = track[ahead].speed + (track[ahead + 1].speed - track[ahead].speed) * share;
+    if (run.handed && speed > STROLLS && !runs(leaps < 0 ? 1e6f : left_to_leap, leaps < 0 ? 0 : track[leaps].speed))
+        speed = STROLLS;
     if (left < 400 && track[final].speed <= FLOWS && speed > left * BRAKING)
         speed = left * BRAKING;
     vec off = sub(dash_now.here, run.at);
@@ -423,20 +470,33 @@ static outcome dash(void)
     float reach = pace * 20 < 330 ? 330 : pace * 20;
     vec eyes = on_track(dash_now.done + reach, NULL);
     eyes.y += HEAD;
-    int fights = threat(sub(eyes, run.at), CONE, &at), still = run.last - run.progress;
+    if (run.handed)
+        eyes = way_on(dash_now.done);
+    int fights = run.handed ? 0 : threat(sub(eyes, run.at), CONE, &at), still = run.last - run.progress;
     int waits = track[seg].waits > track[seg + 1].waits ? track[seg].waits : track[seg + 1].waits;
     press(DUCK, track[seg].act == LOW || track[seg + 1].act == LOW);
     int rounds = goes_round(still - waits, (vec){tangent.x / length, 0, tangent.z / length});
+    if (run.handed && !rounds && rejoins(&want, leaps < 0 ? 420 : left_to_leap - 80, still - waits) < 0)
+        return ASTRAY;
     if (rounds) {
         vec to = sub(dash_now.around[rounds - 1], run.at);
         float gap = flat(to) < 1 ? 1 : flat(to);
         want = (vec){to.x / gap * ROUND_SPEED, 0, to.z / gap * ROUND_SPEED};
         eyes = (vec){dash_now.around[1].x, dash_now.around[1].y + HEAD, dash_now.around[1].z};
     }
+    vec bank = sub(track[seg + 1].at, run.at);
+    if (run.handed && still - waits > 12 && bank.y > 60 && flat(bank) < 200) {
+        float gap = flat(bank) < 1 ? 1 : flat(bank);
+        want = (vec){bank.x / gap * WALK_SPEED, 0, bank.z / gap * WALK_SPEED};
+        press(JUMP, run.last % 6 < 3);
+    }
     steer(want, speed > WALK_SPEED && !(fights && still > 12));
     if (fights)
         shoot(at, aim_at(fights, at));
-    else {
+    else if (run.handed) {
+        if (deed != AIMS)
+            gaze(eyes, CALM);
+    } else {
         int tries = still - waits;
         press(FIRE, 0);
         if (still >= WAITS_LONG && still < waits - TURNS_BACK)
@@ -464,6 +524,8 @@ static outcome ride(void)
     gaze(outlook(eyes), CALM);
     press(FIRE, 0);
     steer((vec){-moved.x * PULL, 0, -moved.z * PULL}, 0);
+    if (run.handed && run.elapsed > 30 && fabsf(run.at.y - run.level) < 40 && fabsf(run.speed.y) < 0.5f)
+        return DONE;
     if (!run.phase) {
         run.phase = fabsf(moved.y) > 4;
         return run.elapsed > 150 ? STUCK : RUNNING;
@@ -477,7 +539,8 @@ static outcome soar(void)
     float left = flat(way) + fabsf(way.y);
     if (flat(way) < 120 && fabsf(way.y) < 60 && grounded())
         return DONE;
-    if (way.y > 10)
+    run.phase = way.y <= (run.handed && run.phase ? 90 : 10);
+    if (!run.phase)
         way = sub(run.points[0], run.at);
     else
         eyes = (vec){to.x + out.x * 3, to.y, to.z + out.z * 3};
@@ -526,7 +589,9 @@ static outcome push_button(void)
     }
     if (button.seen)
         return DONE;
-    float close = run.settled > 1 ? 50 : 90, speed = gap > close + 30 ? (gap - close) * BRAKING : 0;
+    float close = run.settled > 1 ? 50 : 90, speed = gap > close + 30 ? (gap - close) * BRAKING : run.handed && gap < 45 ? -6 : 0;
+    if (run.handed && run.at.y > run.from.y + 60)
+        speed = -9;
     steer(gap > 1 ? (vec){way.x / gap * speed, 0, way.z / gap * speed} : (vec){0, 0, 0}, 0);
     if (error < 0.09f && away < 172 && run.elapsed >= 4 && run.last - run.phase >= 14) {
         run.phase = run.last;
@@ -542,7 +607,17 @@ static outcome clear_out(void)
     float health = 0;
     if (!run.elapsed)
         dash_now.foe = dash_now.kicked = 0;
+    if (!run.elapsed && run.handed)
+        memset(person.gave, 0, sizeof person.gave);
     int found = danger(way, PI, SEEN, &at, &health);
+    if (run.handed) {
+        if (found)
+            person.alarm = run.last + 30;
+        run.settled = engage((vec){0, 0, 0}, PI) == STAYS ? 0 : run.settled + 1;
+        if (run.settled)
+            steer((vec){0, 0, 0}, 0);
+        return run.settled > 40 ? DONE : RUNNING;
+    }
     if (!found) {
         int hears = nearest_foe(&at);
         press(FIRE, 0);
@@ -592,6 +667,14 @@ static void look_round(void)
     float yaw = decimal("player.yaw");
     int back = run.elapsed >= run.limit - TURNS_BACK;
     vec at;
+    if (run.handed) {
+        int deed = engage((vec){0, 0, 0}, PI);
+        if (deed != STAYS)
+            steer((vec){0, 0, 0}, 0);
+        if (deed == NOBODY)
+            waits_about();
+        return;
+    }
     if (!run.elapsed)
         view.first = yaw;
     int foe_now = back ? 0 : threat((vec){-sinf(yaw), 0, -cosf(yaw)}, PI, &at);

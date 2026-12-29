@@ -240,7 +240,7 @@ A map also starts while another window is in front. The game then opens its own 
 
 ### Steps
 
-With `route = N`, the loader writes `ready N 5` into a new `mods/test_steps.log` when the map runs. The 5 is the version of this list of steps. The first version wrote only `ready N`, and did not know `heal`, `foes` and `weaken`. The second did not know `put`, the third `sprint`, `crawl` and `sent`, the fourth none of the steps in [A quick run](#a-quick-run). A tool then writes `mods/test_steps.txt`, one step on each line, with whole numbers. The loader reads the file, deletes it, does the steps in order and adds one line to `test_steps.log` for each. When all are done it waits for the next file. Write the file under another name and rename it, so that the loader never sees half of it. A file holds up to 256 KiB.
+With `route = N`, the loader writes `ready N 6` into a new `mods/test_steps.log` when the map runs. The 6 is the version of this list of steps. The first version wrote only `ready N`, and did not know `heal`, `foes` and `weaken`. The second did not know `put`, the third `sprint`, `crawl` and `sent`, the fourth none of the steps in [A quick run](#a-quick-run), the fifth neither `hand` nor `shun`, and no outcome `astray`. A tool then writes `mods/test_steps.txt`, one step on each line, with whole numbers. The loader reads the file, deletes it, does the steps in order and adds one line to `test_steps.log` for each. When all are done it waits for the next file. Write the file under another name and rename it, so that the loader never sees half of it. A file holds up to 256 KiB.
 
 | Step | What the player does |
 |-|-|
@@ -258,7 +258,7 @@ With `route = N`, the loader writes `ready N 5` into a new `mods/test_steps.log`
 | `foes` | Does nothing in the game. Its answer line ends with four more values for each living enemy: a number that stays the same while it lives, and x, y and z. |
 | `weaken` | Leaves every enemy on the map with 1 health, so that each dies from the next hit. For tests of what happens when all are dead. |
 | `shot` | Saves the next `mods/test_shot_<n>.bmp`. |
-| `keep H` | From now on fills the player's health up to H when it falls below that. Gives no answer line. |
+| `keep LOW FROM TO` | From now on fills the player's health when it falls below LOW, to a value between FROM and TO that changes with the game step. It also fills it 45 steps after the last hit when one more blow like the hardest so far would kill the player, and below 165 while an enemy with heavy blows is nearer than 1400. `keep LOW` alone fills it up to LOW. Gives no answer line. |
 | `end` | Ends the test run. |
 
 The game does 60 steps in a second. An answer line has these values, with one space between them:
@@ -267,7 +267,7 @@ The game does 60 steps in a second. An answer line has these values, with one sp
 number outcome point x y z yaw health armour hurt seconds ended shots enemy red blue green guns(8) ammo(8) loaded(8)
 ```
 
-`outcome` is `done`, `stuck`, `fell` (the point is out of reach above the player), `late` (the time was over), `sent` (something put the player elsewhere at once, such as a teleport), `died` or `bad` (the line was not understood). After anything but `done`, the loader forgets the rest of the steps it has read. `point` counts the points of `go` that were reached. x, y and z are the player's feet. `hurt` is all damage so far. `ended` is not 0 once the level is over. `enemy` is the distance to the nearest living enemy within 1,500, also behind a wall, or -1. The guns and the ammo are those of inventory places 2 to 9, and `loaded` holds the rounds in the shotgun (first), subgun (fifth), pistol, launcher and flame thrower.
+`outcome` is `done`, `stuck`, `fell` (the point is out of reach above the player), `late` (the time was over), `sent` (something put the player elsewhere at once, such as a teleport), `astray` (with `hand`: after a fight he stands far from the points of `dash` and needs a new way), `died` or `bad` (the line was not understood). After anything but `done`, the loader forgets the rest of the steps it has read. `point` counts the points of `go` that were reached. x, y and z are the player's feet. `hurt` is all damage so far. `ended` is not 0 once the level is over. `enemy` is the distance to the nearest living enemy within 1,500, also behind a wall, or -1. The guns and the ammo are those of inventory places 2 to 9, and `loaded` holds the rounds in the shotgun (first), subgun (fifth), pistol, launcher and flame thrower.
 
 The run ends when no new file comes for 60 seconds after the last step.
 
@@ -285,6 +285,8 @@ These steps are for a player who runs through a level without stopping. `nxrun` 
 | `from N` | Waits until game step N of the level. The film begins after it. |
 | `again` | Reads `mods/test_again.log`, deletes it and presses the same keys at the same game steps with the same look. Ends with `fell` when the player is more than 24 units away from the place in the record. |
 | `keys 1` | From now on writes every game step into `mods/test_keys.log`: the step, the keys as a hexadecimal number, yaw, pitch, x, y, z, the number of the step in this list and its point. While he waits (`wait`), he looks around and shoots at enemies that he sees. Gives no answer line. |
+| `hand N` | From now on the player moves like a person, see "The test player" in `rust/nxrun/README.md`. The number N starts his chance: the same number in the same level gives the same run. It changes `dash`, `clear`, `fire`, `press` and the waits. Gives no answer line. |
+| `shun x y z x y z` | With `hand`: a box, lowest and highest corner, that he does not enter for a fight or to pick something up. At most 32. Gives no answer line. |
 | `hold 1` | From now on the game stands still while it waits for the next file. Gives no answer line. |
 | `fast 1` | From now on shows only one picture in 16, so that the level goes by as fast as the computer can. Gives no answer line. |
 

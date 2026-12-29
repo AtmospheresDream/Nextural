@@ -1,4 +1,5 @@
 #include "nx_engine.h"
+#include "nx_hand.h"
 #include "nx_state.h"
 #include "nx_steps.h"
 #include <math.h>
@@ -29,7 +30,8 @@
 #define EYE 141.0f
 #define FOE_RANGE 1500
 #define LEDGE 96.0f
-#define VERSION 5
+#define VERSION 6
+#define SHUNS_MAX 32
 #define SETTLE 8
 #define REST 20
 #define TAP 4
@@ -38,13 +40,19 @@
 #define NEAR_WALL 200.0f
 #define ASIDE 0.3f
 #define RESTS 3.0f
+#define RESTING 0.03f
+#define OPENS 520.0f
+#define COVERS 170.0f
+#define GUARDED 165.0f
+#define HEAVY_NEAR 1400.0f
+#define PAIN 45
 
 typedef struct {
     float x, y, z;
 } vec;
 
-typedef enum { RUNNING, DONE, STUCK, FELL, LATE, DIED, BAD, SENT } outcome;
-static const char *const outcome_names[] = {"running", "done", "stuck", "fell", "late", "died", "bad", "sent"};
+typedef enum { RUNNING, DONE, STUCK, FELL, LATE, DIED, BAD, SENT, ASTRAY } outcome;
+static const char *const outcome_names[] = {"running", "done", "stuck", "fell", "late", "died", "bad", "sent", "astray"};
 
 enum { FORWARD, BACK, LEFT, RIGHT, JUMP, USE, KICK, HEAL, RUN, DUCK, GUNS, LAUNCHER = 4, KEYS = GUNS + 5 };
 enum { FIRE = KEYS, ALT, CONTROLS };
@@ -74,6 +82,7 @@ static int cursor_set;
 
 static int code[KEYS], held[CONTROLS], tapped[CONTROLS];
 static uint32_t skipped[SKIPPED_MAX];
+static nx_hand hand;
 
 static struct {
     int route, over, told;
@@ -86,12 +95,14 @@ static struct {
     int point_count, point, limit;
     char until[8];
     vec at, before, speed, from;
-    float nearest, health, target_health, lowest, hurt;
-    float keep;
+    float nearest, health, target_health, lowest, hurt, blow;
+    float keep, fills[2];
+    int hit;
     int progress, phase, settled, shots, carried;
     uint32_t target;
     int target_since, skips, gun;
-    int fast, kept_keys, holds;
+    int fast, kept_keys, holds, handed, shuns;
+    vec shunned[SHUNS_MAX][2];
     int begins;
     char *record;
 } run;
@@ -180,12 +191,19 @@ static void tap(int control)
     tapped[control] = TAP;
 }
 
-static void release(void)
+static void release_but(int tapped_since)
 {
     for (int i = 0; i < CONTROLS; ++i) {
+        if (tapped[i] >= tapped_since)
+            continue;
         press(i, 0);
         tapped[i] = 0;
     }
+}
+
+static void release(void)
+{
+    release_but(TAP + 1);
 }
 
 static LRESULT WINAPI on_dispatch(const MSG *m)
@@ -404,9 +422,26 @@ static float nearer(float goal, float turn, float most)
     return fabsf(turn) <= most ? goal : goal - turn + limited(turn, most);
 }
 
+static void turn_by_hand(float yaw, float pitch, int mode, float slack)
+{
+    float *yaws = player_field("player.yaw", 4), *pitches = player_field("player.pitch", 4);
+    int left, up;
+    if (!yaws || !pitches)
+        return;
+    nx_hand_move(&hand, *yaws, *pitches, yaw, limited(pitch, 1.4f), mode, slack, &left, &up);
+    *yaws = wrapped(*yaws + (float)left * NX_HAND_COUNT);
+    *pitches = limited(*pitches + (float)up * NX_HAND_COUNT, 1.5f);
+}
+
+static void steer(vec want, int run_key);
+
 static void look(float yaw, float pitch)
 {
     float *yaws = player_field("player.yaw", 4), *pitches = player_field("player.pitch", 4);
+    if (run.handed) {
+        turn_by_hand(yaw, pitch, NX_HAND_LOOK, 0.03f);
+        return;
+    }
     float most = run.kept_keys && strcmp(run.verb, "again") ? TURN_AT_ONCE : 2 * PI;
     if (yaws)
         *yaws = nearer(yaw, wrapped(yaw - *yaws), most);
@@ -430,6 +465,12 @@ static void face(vec way)
 
 static void push(float x, float z, vec ahead)
 {
+    if (run.handed) {
+        if (x * x + z * z > 0.16f)
+            face(ahead);
+        steer((vec){run.speed.x * KEPT + x, 0, run.speed.z * KEPT + z}, held[RUN]);
+        return;
+    }
     int on = x * x + z * z > 0.16f, back = on && x * ahead.x + z * ahead.z < 0;
     if (on)
         face(back ? (vec){-x, 0, -z} : (vec){x, 0, z});
@@ -561,7 +602,7 @@ static outcome climb(void)
         return DONE;
     if (gap > 16)
         look(atan2f(-way.x, -way.z), fabsf(way.y) < 40 ? 0 : tilt);
-    press(FORWARD, 1);
+    press(FORWARD, !run.handed || fabsf(wrapped(atan2f(-way.x, -way.z) - decimal("player.yaw"))) < 0.3f || gap <= 16);
     if (fabsf(way.y) + gap < run.nearest - 8) {
         run.nearest = fabsf(way.y) + gap;
         run.progress = run.last;
@@ -776,9 +817,42 @@ static outcome again(void)
 
 #include "steps_dash.inc"
 
+static int covered(vec eye, float yaw)
+{
+    size_t n = nx.api.find(nx.api.ctx, "*", all, NX_COUNT(all));
+    for (size_t i = 0; i < n; ++i) {
+        double hp;
+        vec at;
+        if (!living(all[i].index, &at, &hp))
+            continue;
+        vec to = sub(at, eye);
+        if (flat(to) < (hp > 700 ? 2.2f * COVERS : COVERS) && fabsf(to.y) < 200 && fabsf(wrapped(atan2f(-to.x, -to.z) - yaw)) < 0.7f)
+            return 1;
+    }
+    return 0;
+}
+
+static int in_danger(void)
+{
+    static const char *const heavy[] = {"bomb", "bloop", "boss", "launch", "rocket", "homing", "green", "sawbot", "plasm", "skull"};
+    size_t n = nx.api.find(nx.api.ctx, "*", all, NX_COUNT(all));
+    for (size_t i = 0; i < n; ++i) {
+        double hp;
+        vec at;
+        if (!living(all[i].index, &at, &hp) || flat(sub(at, run.at)) > HEAVY_NEAR)
+            continue;
+        const char *kind = nx.api.ent_kind(nx.api.ctx, all[i].index);
+        for (size_t k = 0; k < NX_COUNT(heavy); ++k)
+            if (hp > 700 || strstr(kind, heavy[k]))
+                return 1;
+    }
+    return 0;
+}
+
 int nx_steps_dull(void)
 {
     static vec was;
+    static float faced;
     nx_game_ent me;
     float p[3], yaw = decimal("player.yaw"), pitch = decimal("player.pitch");
     int walls = 0;
@@ -790,7 +864,13 @@ int nx_steps_dull(void)
         float way = yaw + (float)i * ASIDE, low = cosf(pitch) * NEAR_WALL;
         walls += !(sight_of(eye, (vec){eye.x - sinf(way) * low, eye.y + sinf(pitch) * NEAR_WALL, eye.z - cosf(way) * low}) & 1);
     }
-    return (flat(moved) + fabsf(moved.y) < RESTS ? NX_STANDS : 0) | (walls > 1 ? NX_FACES_WALL : 0);
+    int covers = covered(eye, yaw), opens = !covers && fabsf(wrapped(yaw - faced)) < RESTING && pitch > -0.25f && pitch < 0.3f;
+    faced = yaw;
+    for (int i = -1; i <= 1 && opens; ++i) {
+        float way = yaw + (float)i * ASIDE, far_off = i ? OPENS / 2 : OPENS;
+        opens = sight_of(eye, (vec){eye.x - sinf(way) * cosf(pitch) * far_off, eye.y + sinf(pitch) * far_off, eye.z - cosf(way) * cosf(pitch) * far_off}) & 1;
+    }
+    return (flat(moved) + fabsf(moved.y) < RESTS ? NX_STANDS : 0) | (walls > 1 ? NX_FACES_WALL : 0) | (covers ? NX_COVERED : 0) | (opens ? NX_OPEN_VIEW : 0);
 }
 
 static outcome step(void)
@@ -836,6 +916,8 @@ static outcome step(void)
     if (!strcmp(v, "wait")) {
         if (run.kept_keys && !run.until[0] && run.limit > 2 * TURNS_BACK)
             look_round();
+        if (run.handed && !strcmp(run.until, "still"))
+            looks_ahead();
         return await();
     }
     if (!strcmp(v, "look")) {
@@ -849,6 +931,8 @@ static outcome step(void)
         return DONE;
     }
     if (!strcmp(v, "fire")) {
+        if (run.point_count && run.handed)
+            return shoot_through();
         if (run.point_count)
             look_at(run.points[0]);
         press(FIRE, run.elapsed >= 2);
@@ -911,14 +995,29 @@ static int parse(char *line)
     if (!word(&line, run.verb, sizeof run.verb))
         return 0;
     const char *v = run.verb;
-    if (!strcmp(v, "keep"))
-        return run.keep = (float)atoi(line), 0;
+    if (!strcmp(v, "keep")) {
+        run.keep = 0;
+        value(&line, &run.keep);
+        if (!value(&line, &run.fills[0]) || !value(&line, &run.fills[1]))
+            run.fills[0] = run.fills[1] = run.keep;
+        return 0;
+    }
     if (!strcmp(v, "fast"))
         return hurry(atoi(line)), 0;
     if (!strcmp(v, "keys"))
         return run.kept_keys = atoi(line), 0;
     if (!strcmp(v, "hold"))
         return run.holds = atoi(line), 0;
+    if (!strcmp(v, "hand"))
+        return nx_hand_take(&hand, (uint32_t)atoi(line)), run.handed = 1, 0;
+    if (!strcmp(v, "shun")) {
+        vec *box = run.shunned[run.shuns < SHUNS_MAX ? run.shuns : SHUNS_MAX - 1];
+        for (int i = 0; i < 2; ++i)
+            if (!value(&line, &box[i].x) || !value(&line, &box[i].y) || !value(&line, &box[i].z))
+                return 0;
+        run.shuns += run.shuns < SHUNS_MAX;
+        return 0;
+    }
     if (!strcmp(v, "end"))
         return run.over = 1, 0;
     int walks = !strcmp(v, "go") || !strcmp(v, "crawl");
@@ -967,7 +1066,7 @@ static void start(void)
 
 static int silent(const char *verb)
 {
-    return !strcmp(verb, "keep") || !strcmp(verb, "fast") || !strcmp(verb, "keys") || !strcmp(verb, "hold");
+    return !strcmp(verb, "keep") || !strcmp(verb, "fast") || !strcmp(verb, "keys") || !strcmp(verb, "hold") || !strcmp(verb, "hand") || !strcmp(verb, "shun");
 }
 
 static int more(void)
@@ -1037,11 +1136,21 @@ static void watch(void)
     run.at = at;
     run.last = now;
     nx.api.ent_hp(nx.api.ctx, me.index, &hp);
-    if ((float)hp < run.health)
-        run.hurt += run.health - (float)hp;
+    if ((float)hp < run.health) {
+        float blow = run.health - (float)hp;
+        run.hurt += blow;
+        run.blow = fmaxf(run.blow, blow);
+        run.hit = now;
+    }
     run.health = (float)hp;
-    if (nx_steps_fill(run.keep))
-        run.health = run.keep;
+    int calms = run.fills[1] > run.fills[0] && run.health >= run.keep && now - run.hit > PAIN;
+    int guarded = calms && run.health < GUARDED && in_danger();
+    if (run.health < run.keep || guarded || (calms && run.health <= run.blow)) {
+        float part = (float)((uint32_t)now * 2654435761u >> 24) / 255, from = guarded ? GUARDED + 5 : fmaxf(run.fills[0], fminf(run.blow + 10, 190)), to = guarded ? 200 : fmaxf(run.fills[1], from);
+        float full = floorf(from + (to - from) * part);
+        if (nx_steps_fill(full))
+            run.health = full;
+    }
     for (int i = 0; i < CONTROLS; ++i)
         if (tapped[i] && (tapped[i] -= steps < tapped[i] ? steps : tapped[i]) == 0)
             press(i, 0);
@@ -1104,7 +1213,7 @@ int nx_steps_frame(void)
     if (how == RUNNING && run.elapsed > run.limit)
         how = run.until[0] || (run.point_count && strcmp(run.verb, "fire")) || !strcmp(run.verb, "fight") || !strcmp(run.verb, "clear") || !strcmp(run.verb, "dash") ? LATE : DONE;
     if (how != RUNNING && (how != DONE || !flows_on()))
-        release();
+        release_but(TAP);
     keep_keys(how != RUNNING);
     if (how == RUNNING)
         return 1;

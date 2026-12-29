@@ -1526,6 +1526,13 @@ fn a_jump_that_failed_is_left_out_until_it_is_forgiven() {
     let other = routes.path(start, &goal, &none, &[]);
     assert_ne!(other.as_ref(), Some(&way));
     routes.forgive();
+    assert_eq!(routes.path(start, &goal, &none, &[]), Some(way.clone()));
+    routes.miss(to);
+    let lands =
+        |h: &nxmap::Hop| h.by == By::Leap && (0..3).all(|a| (h.at[a] - to[a]).abs() < 140.0);
+    let other = routes.path(start, &goal, &none, &[]).unwrap_or_default();
+    assert!(!other.iter().any(lands), "{other:?}");
+    routes.forgive();
     assert_eq!(routes.path(start, &goal, &none, &[]), Some(way));
 }
 

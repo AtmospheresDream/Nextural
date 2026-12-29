@@ -17,6 +17,8 @@ const SAFE: f32 = 200.0;
 const CAREFUL: f32 = 300.0;
 const GUN: &str = "a gun";
 const VAIN: usize = 12;
+const BESIDE: f32 = 200.0;
+pub const FULL: &str = "200";
 const LOW: usize = 5;
 const MANY: usize = 30;
 const ROCKETS: [&str; 2] = ["gun_launcher", "ammo_grenadebox"];
@@ -95,12 +97,20 @@ impl Style {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct Hand {
+    pub seed: u32,
+    pub keep: &'static str,
+}
+
 #[derive(Default)]
 pub struct Lessons {
     pub seed: u32,
+    pub hand: Option<Hand>,
     dry: bool,
     fell: Vec<(Vec3, Vec3)>,
     careful: Vec<Vec3>,
+    missed: Vec<Vec3>,
     best: BTreeMap<Key, (Style, f32)>,
 }
 
@@ -116,6 +126,10 @@ impl Lessons {
         let known = self.best.get(&key).map(|b| b.0);
         let mut chance = Chance::new(self.seed, key);
         match known {
+            _ if self.hand.is_some() => Style {
+                pace: Pace::CALM,
+                ..Style::FIRST
+            },
             _ if self.seed == 0 => Style::FIRST,
             Some(known) if self.seed.is_multiple_of(3) || chance.any(0.0, 1.0) < 0.35 => known,
             _ => Style::other(&mut chance),
@@ -128,6 +142,10 @@ impl Lessons {
         }
     }
 
+    fn keep(&self) -> &'static str {
+        self.hand.map_or(FULL, |hand| hand.keep)
+    }
+
     fn stocks(&self) -> bool {
         self.dry && !self.seed.is_multiple_of(3)
     }
@@ -135,6 +153,7 @@ impl Lessons {
     pub fn forgive(&mut self) {
         self.fell.clear();
         self.careful.clear();
+        self.missed.clear();
     }
 }
 
@@ -143,6 +162,7 @@ pub struct Report {
     pub steps: u32,
     pub route: String,
     pub keys: String,
+    pub keep: &'static str,
     pub did: Vec<(u32, String)>,
     pub why: Option<String>,
     pub died: bool,
@@ -178,6 +198,20 @@ fn walks_on(tasks: &[Task], from: usize) -> bool {
 
 fn steps(now: &Seen) -> u32 {
     (f64::from(now.time) * 60.0).round() as u32
+}
+
+fn unheard(map: &Map) -> Vec<usize> {
+    let hears = |tag: i64| {
+        map.zones
+            .iter()
+            .any(|z| z.tag == tag && !z.is("zone", "zone"))
+    };
+    let calls = |z: &Zone| {
+        let steps_in = z.is("zone", "trig") || z.is("zone", "timed_trig");
+        z.sends != 0 && !hears(z.sends) && (steps_in || z.kind.starts_with("switch"))
+    };
+    let all = map.zones.iter().enumerate();
+    all.filter(|(_, z)| calls(z)).map(|(i, _)| i).collect()
 }
 
 fn named(zone: &Zone) -> String {
@@ -268,6 +302,7 @@ impl<'a, 'b> Quick<'a, 'b> {
             steps: steps(now).saturating_sub(self.begun),
             route: self.route,
             keys,
+            keep: self.lessons.keep(),
             did: self.did,
             why,
             died,
@@ -304,11 +339,19 @@ impl<'a, 'b> Quick<'a, 'b> {
 
     fn run(&mut self, fast: bool) -> Done<()> {
         self.game.ready()?;
-        if self.game.version < 5 {
+        if self.game.version < 5 + u32::from(self.lessons.hand.is_some()) {
             return stuck(super::OLD.into());
         }
         let fast = format!("fast {}", u8::from(fast));
-        let first = ["keep 200", "hold 1", &fast, "keys 1", LIGHT].map(String::from);
+        let keep = format!("keep {}", self.lessons.keep());
+        let mut first = [&keep, "hold 1", &fast, "keys 1", LIGHT]
+            .map(String::from)
+            .to_vec();
+        if let Some(hand) = self.lessons.hand {
+            first.insert(0, format!("hand {}", hand.seed));
+            let hidden = self.map.zones.iter().filter(|z| z.is("zone", "secret"));
+            first.extend(hidden.map(|z| format!("shun {} {}", spot(z.min), spot(z.max))));
+        }
         self.game.act(&first)?.ok();
         let foes = self.game.foes()?;
         self.begun = steps(&self.game.now);
@@ -316,7 +359,9 @@ impl<'a, 'b> Quick<'a, 'b> {
         self.routes.forgive();
         self.routes.reopen();
         self.routes.shun();
-        self.routes.hurry(Some(Pace::QUICK));
+        let calm = self.lessons.hand.is_some();
+        self.routes
+            .hurry(Some(if calm { Pace::CALM } else { Pace::QUICK }));
         let fell = &self.lessons.fell;
         let twice = fell.iter().enumerate().filter(|(n, jump)| {
             let before = fell.iter().take(*n);
@@ -327,6 +372,9 @@ impl<'a, 'b> Quick<'a, 'b> {
         });
         for (_, (from, to)) in twice {
             self.routes.ban(*from, *to);
+        }
+        for exit in &self.lessons.missed {
+            self.routes.miss(*exit);
         }
         for _ in 0..FAILS_MAX {
             if steps(&self.game.now) > LONGEST {
@@ -502,7 +550,9 @@ impl<'a, 'b> Quick<'a, 'b> {
                     .get(barrier)
                     .and_then(|b| self.zone(b.zone))
                 {
-                    self.call(mind, z, busy, tasks)?;
+                    let mut movers = self.map.zones_of("mover");
+                    let frame = movers.find(|f| z.kind == "maskmover" && f.name == z.link);
+                    self.call(mind, frame.unwrap_or(z), busy, tasks)?;
                 }
             }
             Some(Need::Power(field)) => {
@@ -535,6 +585,11 @@ impl<'a, 'b> Quick<'a, 'b> {
             )
         } else {
             format!("nothing that can be reached opens {wanted}")
+        };
+        let all = if all.is_empty() {
+            unheard(self.map)
+        } else {
+            all
         };
         let mut found: Vec<(usize, &Zone)> = all
             .into_iter()
@@ -930,11 +985,28 @@ impl<'a, 'b> Quick<'a, 'b> {
         let why = tasks.get(line.task).map_or("", |t| t.why.as_str());
         let ahead = line.dots.get(now.point + 1).or(line.dots.last()).copied();
         self.note(format!(
-            "{verb} {} at {:?} towards {:?} on the way to {why}",
+            "{verb} {} at {:?} towards {} on the way to {why}",
             now.how,
             round(now.at),
-            ahead.map(|d| round(d.at))
+            ahead.map_or(line.text.clone(), |d| format!("{:?}", round(d.at)))
         ));
+        if now.how == "astray" {
+            return Ok(());
+        }
+        if verb == "soar"
+            && let Some(Task {
+                deed: Deed::Walk(hops),
+                ..
+            }) = tasks.get(line.task)
+        {
+            let far = |h: &&Hop| gap([h.at[0], now.at[1], h.at[2]], now.at);
+            let out = hops.iter().filter(|h| matches!(h.by, By::Shaft(_)));
+            if let Some(out) = out.min_by(|a, b| far(a).total_cmp(&far(b))) {
+                self.lessons.missed.push(out.at);
+                self.routes.miss(out.at);
+            }
+            return Ok(());
+        }
         if verb == "ride" {
             if let Some(off) = self.routes.aside(now.at, 260.0, 420.0) {
                 self.game.one(format!("go {}", spot(off)))?;
@@ -980,7 +1052,19 @@ impl<'a, 'b> Quick<'a, 'b> {
             let failed = n + 1 > now.point || gap(now.at, b.at) > 120.0;
             (failed && matches!(a.act, Act::Leap | Act::Fall)).then_some((a.at, b.at))
         });
+        let jump = jump.or_else(|| {
+            let done = line.dots.get(..=now.point)?;
+            let mut leaps = done.windows(2).rev();
+            let last = leaps.find(|w| matches!(w, [a, _] if a.act == Act::Leap))?;
+            let [from, to] = last else { return None };
+            (now.how == "fell" && to.at[1] > now.at[1] + 100.0).then_some((from.at, to.at))
+        });
         if let Some((from, to)) = jump {
+            let before = self.lessons.fell.iter().filter(|j| gap(j.1, to) < 250.0);
+            if before.count() > 1 {
+                self.lessons.missed.push(to);
+                self.routes.miss(to);
+            }
             self.lessons.fell.push((from, to));
             self.routes.ban(from, to);
             return Ok(());
@@ -1086,6 +1170,7 @@ impl<'a, 'b> Quick<'a, 'b> {
         let low = if wanted.iter().any(big) { MANY } else { LOW };
         let mut last = usize::MAX;
         let (mut vain, mut since) = (0, 0);
+        let mut stood: Vec<Vec3> = Vec::new();
         for _ in 0..HUNTS {
             let left = self.left(wanted)?;
             if left.is_empty() || self.game.now.ended {
@@ -1117,6 +1202,11 @@ impl<'a, 'b> Quick<'a, 'b> {
                 break;
             }
             let here = self.stand()?;
+            if vain == 0 {
+                stood.clear();
+            } else {
+                stood.push(self.routes.at(here));
+            }
             self.mind.here = here;
             let mut mind = self.mind.clone();
             let mut tasks = Vec::new();
@@ -1133,12 +1223,14 @@ impl<'a, 'b> Quick<'a, 'b> {
             };
             let mut hidden = false;
             let found = near.iter().any(|foe| {
-                let goals = self.sees(&mind, *foe, near_by);
+                let mut goals = self.sees(&mind, *foe, near_by);
+                goals.retain(|&n| stood.iter().all(|s| gap(*s, self.routes.at(n)) > BESIDE));
                 self.walk(&mut mind, &goals, "an enemy", &mut tasks)
             });
             if !found || vain % 3 == 2 {
                 let foe = *near.get(vain / 3 % near.len().max(1)).unwrap_or(&at);
-                let goals = self.routes.seeing(foe, 350.0);
+                let mut goals = self.routes.seeing(foe, 350.0);
+                goals.retain(|&n| stood.iter().all(|s| gap(*s, self.routes.at(n)) > BESIDE));
                 let reached = self.reach(&mut mind, &goals, name, &mut Vec::new(), &mut tasks);
                 hidden = !found && reached.is_err();
             }
@@ -1313,8 +1405,28 @@ impl<'a, 'b> Quick<'a, 'b> {
             }
             By::Break(zone) => {
                 let (part, _) = self.routes.nearest_part(zone, from.at);
+                let mut aim = part;
+                if self.lessons.hand.is_some()
+                    && let Some((_, leg)) = going.last_mut()
+                {
+                    let middle = self.routes.middle(zone);
+                    let long = gap(part, middle).max(1.0);
+                    let inside = |by: f32| {
+                        let at = towards(part, middle, (by / long).min(1.0));
+                        [at[0], part[1], at[2]]
+                    };
+                    let at = inside(45.0);
+                    let by = By::Foot;
+                    leg.push((0, Hop { at, by, ..from }));
+                    aim = inside(110.0);
+                }
                 self.dash(out, going, 0.0, &[part]);
-                out.push(Line::plain(format!("fire 150 {}", spot(part)), task));
+                let lasts = if self.lessons.hand.is_some() {
+                    400
+                } else {
+                    150
+                };
+                out.push(Line::plain(format!("fire {lasts} {}", spot(aim)), task));
                 out.push(Line::plain("wait 240 still".into(), task));
             }
             By::Shaft(zone) => {
@@ -1322,6 +1434,13 @@ impl<'a, 'b> Quick<'a, 'b> {
                 let (part, _) = self.routes.nearest_part(zone, from.at);
                 let level = |p: Vec3| [p[0], from.at[1], p[2]];
                 let (part, middle) = (level(part), level(middle));
+                let rises = if self.lessons.hand.is_some() {
+                    let (edge, _) = self.routes.nearest_part(zone, to.at);
+                    let edge = level(edge);
+                    towards(edge, middle, (45.0 / gap(edge, middle).max(1.0)).min(1.0))
+                } else {
+                    middle
+                };
                 let long = gap(part, middle).max(1.0);
                 let at = towards(part, middle, (90.0 / long).min(1.0));
                 if let Some((_, leg)) = going.last_mut() {
@@ -1338,7 +1457,7 @@ impl<'a, 'b> Quick<'a, 'b> {
                 self.dash(out, going, 12.0, &[look]);
                 self.into = false;
                 out.push(Line::plain(
-                    format!("soar {} {}", spot(middle), spot(to.at)),
+                    format!("soar {} {}", spot(rises), spot(to.at)),
                     task,
                 ));
             }

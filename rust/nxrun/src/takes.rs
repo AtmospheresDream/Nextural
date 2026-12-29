@@ -1,5 +1,5 @@
 use crate::pilot::Game;
-use crate::pilot::quick::{Lessons, Quick, Report};
+use crate::pilot::quick::{Hand, Lessons, Quick, Report};
 use crate::run::{Event, Folder, Plan, Run};
 use crate::{Start, files};
 use nxmap::{Map, Routes, Vec3, Zone};
@@ -16,6 +16,10 @@ const PEEK: Duration = Duration::from_millis(20);
 const FAREWELL: Duration = Duration::from_secs(4);
 const SILENCE: Duration = Duration::from_secs(90);
 const PATIENCE: Duration = Duration::from_secs(170);
+const CALM: Duration = Duration::from_secs(150);
+const HANDS: u32 = 4;
+const SPARED: &str = "55 95 165";
+const SAFE: &str = "140 165 200";
 const TRIES: usize = 24;
 const VAIN: usize = 6;
 const CRASHES: usize = 3;
@@ -363,12 +367,18 @@ impl Work {
     }
 
     fn pilot(&self, map: &Map) -> Result<Played, Lost> {
-        let begun = Instant::now();
         let mut head = Head {
             map,
             routes: Routes::new(map),
             lessons: Lessons::default(),
         };
+        if self.order.film
+            && let Some(played) = self.like_a_person(&mut head)?
+        {
+            return Ok(played);
+        }
+        head.lessons = Lessons::default();
+        let begun = Instant::now();
         let (mut best, mut most): (Option<Report>, Option<Report>) = (None, None);
         let (mut vain, mut crashes, mut last) = (0, 0, Duration::ZERO);
         let mut seed = 0;
@@ -463,7 +473,48 @@ impl Work {
         inside.map(|r| r.name)
     }
 
+    fn like_a_person(&self, head: &mut Head) -> Result<Option<Played>, Lost> {
+        let begun = Instant::now();
+        let mut best: Option<(Report, Hand)> = None;
+        let mut deaths = 0;
+        for seed in 1..=HANDS {
+            if begun.elapsed() > CALM {
+                break;
+            }
+            self.say(Take::Said(format!("Like a person, try {seed}")));
+            let keep = if deaths > 1 { SAFE } else { SPARED };
+            let hand = Hand { seed, keep };
+            head.lessons.hand = Some(hand);
+            let (report, _) = match self.once(head, false) {
+                Err(why) if why.code == "crashed" && !self.stopped() => continue,
+                other => other?,
+            };
+            if self.stopped() {
+                return Err(lost("stopped", STOPPED, Some(self.told(report))));
+            }
+            let time = clock(report.steps);
+            if let Some(why) = &report.why {
+                self.say(Take::Said(format!("Try {seed} ended after {time}: {why}")));
+                deaths += u32::from(report.died);
+                continue;
+            }
+            self.say(Take::Said(format!("Try {seed} reached the end in {time}")));
+            if best.as_ref().is_none_or(|(b, _)| report.steps < b.steps) {
+                best = Some((report, hand));
+            }
+        }
+        let Some((best, hand)) = best else {
+            return Ok(None);
+        };
+        head.lessons.hand = Some(hand);
+        match self.film(best, 0, head) {
+            Err(why) if why.code == "stuck" => Ok(None),
+            other => other.map(Some),
+        }
+    }
+
     fn film(&self, best: Report, seed: u32, head: &mut Head) -> Result<Played, Lost> {
+        let keep = best.keep;
         let mut played = self.told(best);
         for fresh in [None, Some(seed), Some(seed + 3)] {
             self.say(Take::Filming);
@@ -473,7 +524,7 @@ impl Work {
                 played = self.told(report);
                 clock
             } else {
-                let (seen, clock) = self.one(true, |game| game.again(&played.keys, false))?;
+                let (seen, clock) = self.one(true, |game| game.again(&played.keys, keep, false))?;
                 self.say(Take::Log(format!("pilot: again {seen:?}")));
                 clock
             };

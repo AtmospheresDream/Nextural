@@ -7,9 +7,12 @@
 #include <string.h>
 #include <windows.h>
 
+#ifndef WIDE
 #define WIDE 960
 #define TALL 540
 #define RATE 30
+#define LYING 4
+#endif
 #define STEPS 60
 #define SECONDS_MAX 600
 #define LIGHT (WIDE * TALL)
@@ -17,13 +20,14 @@
 #define PIXELS (LIGHT * 4)
 #define FLYING 3
 #define QUEUE 4
-#define LYING 4
 #define PATIENCE_MS 10000
 #define HITS_EVERY 10
 #define GUN_COMES 90
 #define SETTINGS "mods/test_film_settings.conf"
+#ifndef WINDOW_WIDE
 #define WINDOW_WIDE 1280
 #define WINDOW_TALL 720
+#endif
 #define RESIZE_AT 10
 
 #define FRAMEBUFFER 0x8D40
@@ -92,7 +96,7 @@ static struct {
     HANDLE thread, filled, emptied, piece;
     const char *volatile failed;
     unsigned char *picture;
-    int number, count, first, hits, changing, stands, walls, told;
+    int number, count, first, hits, changing, stands, walls, covered, opens, told;
 } work;
 
 int nx_film_step(void)
@@ -149,8 +153,8 @@ static int new_piece(void)
 static void close_piece(int last)
 {
     char part[48], whole[48];
-    int dull = work.walls * 2 > RATE || (work.stands * 2 > RATE && !work.hits);
-    unsigned char tail[2] = {(unsigned char)(work.first | last << 1 | work.changing << 2 | dull << 3), (unsigned char)(work.hits > 255 ? 255 : work.hits)};
+    int dull = work.walls * 2 > RATE || work.covered * 3 > RATE || (work.stands * 2 > RATE && !work.hits);
+    unsigned char tail[2] = {(unsigned char)(work.first | last << 1 | work.changing << 2 | dull << 3 | work.opens << 4), (unsigned char)(work.hits > 255 ? 255 : work.hits)};
     if (!write_all(tail, sizeof tail)) {
         drop_piece();
         return;
@@ -161,7 +165,7 @@ static void close_piece(int last)
     piece_path(whole, work.number, "yuv");
     if (!nx_file_io.replace_file(NULL, part, whole))
         work.failed = "a piece cannot be written";
-    work.count = work.first = work.hits = work.stands = work.walls = 0;
+    work.count = work.first = work.hits = work.stands = work.walls = work.covered = 0;
 }
 
 static void convert(const unsigned char *from, unsigned char *to)
@@ -192,6 +196,7 @@ static void show(int times, int dull)
             return;
         work.stands += (dull & NX_STANDS) != 0;
         work.walls += (dull & NX_FACES_WALL) != 0;
+        work.covered += (dull & NX_COVERED) != 0;
         if (++work.count == RATE)
             close_piece(0);
     }
@@ -201,12 +206,12 @@ static void act(const job *j)
 {
     if (j->what == BEGIN || j->what == CANCEL) {
         drop_piece();
-        work.count = work.hits = work.stands = work.walls = 0;
+        work.count = work.hits = work.stands = work.walls = work.covered = 0;
         work.first = 1;
     } else if (j->what == SHOW) {
         convert(j->pixels, work.picture);
         if (!work.piece)
-            work.changing = j->changing;
+            work.changing = j->changing, work.opens = (j->dull & NX_OPEN_VIEW) != 0;
         work.hits += j->hits;
         show(j->times, j->dull);
     } else {
@@ -516,7 +521,7 @@ static void watch_gun(int step)
 {
     uint32_t ammo = nx_addr_of("player.ammo");
     int gun = ammo ? *(const int *)(uintptr_t)(ammo - GUN_BEFORE_AMMO) : 0;
-    if (gun != film.gun)
+    if (gun != film.gun && film.gun >= 0)
         film.gun_since = step;
     film.gun = gun;
 }
@@ -624,6 +629,7 @@ void nx_film_begin(void)
     film.given = film.hits = film.watched = 0;
     film.health = 0;
     film.gun = -1;
+    film.gun_since = -GUN_COMES;
     hand_over(BEGIN);
     film.on = 1;
 }

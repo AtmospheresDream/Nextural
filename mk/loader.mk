@@ -3,7 +3,7 @@ LOADER_NAT := $(BUILD)/loader
 LOADER_W32 := $(BUILD)/win32/loader
 LOADER_HDR := $(wildcard src/loader/mod_*.h src/loader/nx_*.h src/loader/*.inc src/luau/*.h src/net/nx_net.h) \
 	$(LOADER_DIR)/nx_addr.h $(LOADER_DIR)/nx_loader.h $(LOADER_DIR)/nx_modules.h $(LOADER_DIR)/nx_engine.h \
-	src/common/nx_sha256.h VERSION $(wildcard src/get/*.h src/get/*.inc src/online/*.h src/online/*.inc)
+	src/common/nx_sha256.h src/common/nx_hand.h VERSION $(wildcard src/get/*.h src/get/*.inc src/online/*.h src/online/*.inc)
 LOADER_REAL_TBL := $(filter-out addr/test.tbl,$(sort $(wildcard addr/*.tbl)))
 LOADER_TEST_TBL := tests/loader/test_a.tbl tests/loader/test_b.tbl tests/loader/test_c.tbl tests/loader/test_d.tbl
 .SECONDEXPANSION:

@@ -39,6 +39,12 @@ impl Pace {
         leap: 300.0,
         sprint: 900.0,
     };
+    pub const CALM: Self = Self {
+        edge: 3.5,
+        leap: 1400.0,
+        sprint: 3000.0,
+        ..Self::EASY
+    };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

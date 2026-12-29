@@ -13,3 +13,12 @@ $(BUILD)/win32/common/%.o: src/common/%.c src/common/nx_sha256.h
 
 TEST_TARGETS += test-common
 WIN32_OBJS_COMMON := $(BUILD)/win32/common/sha256.o
+
+$(BUILD)/hand_test: src/common/nx_hand.h tests/common/test_hand.c
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS_NATIVE) -Isrc/common -o $@ tests/common/test_hand.c -lm
+
+.PHONY: test-hand
+test-common: test-hand
+test-hand: $(BUILD)/hand_test
+	$(BUILD)/hand_test

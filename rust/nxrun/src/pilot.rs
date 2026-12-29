@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 pub const PICTURES_MAX: usize = 24;
 const TAKEN_MAX: usize = 60;
 const LIGHT: &str = "from 100";
-const SILENT: [&str; 4] = ["keep", "fast", "keys ", "hold"];
+const SILENT: [&str; 6] = ["keep", "fast", "keys ", "hold", "hand ", "shun "];
 const PLAN: &str = "plan.txt";
 const PLAN_MAX: u64 = 8 << 20;
 pub const STEPS_MAX: usize = 100;
@@ -222,11 +222,12 @@ impl Game {
             .collect()
     }
 
-    pub fn again(&mut self, keys: &str, fast: bool) -> Option<Seen> {
+    pub fn again(&mut self, keys: &str, keep: &str, fast: bool) -> Option<Seen> {
         self.ready().ok()?;
         write_atomic(&self.mods.join(AGAIN), keys.as_bytes()).ok()?;
         let fast = format!("fast {}", u8::from(fast));
-        let lines = ["keep 200", "hold 1", &fast, "keys 1", LIGHT, "again"].map(String::from);
+        let keep = format!("keep {keep}");
+        let lines = [&keep, "hold 1", &fast, "keys 1", LIGHT, "again"].map(String::from);
         let _ = self.act(&lines);
         Some(self.now.clone())
     }

@@ -23,6 +23,7 @@ const HURT_COST: f32 = 10.0;
 const DIVE_COST: f32 = 5_000.0;
 const ELBOW: f32 = 48.0;
 const BANNED: f32 = 100.0;
+const MISSED: f32 = 250.0;
 const BESIDE: f32 = 56.0;
 const TIGHT_MAX: usize = 40;
 const LOW_COST: f32 = 600.0;
@@ -97,6 +98,7 @@ pub struct Routes<'a> {
     hurts: HashSet<usize>,
     pace: Option<Pace>,
     banned: Vec<(Vec3, Vec3, f32)>,
+    missed: Vec<Vec3>,
     tight: Vec<(Vec3, Vec3, f32)>,
     shunned: HashSet<usize>,
     closed: HashSet<usize>,
@@ -245,6 +247,7 @@ impl<'a> Routes<'a> {
             hurts,
             pace: None,
             banned: Vec::new(),
+            missed: Vec::new(),
             tight: Vec::new(),
             shunned: HashSet::new(),
             closed: HashSet::new(),
@@ -334,6 +337,15 @@ impl<'a> Routes<'a> {
         self.unlink(from, wide);
     }
 
+    pub fn miss(&mut self, landing: Vec3) {
+        self.missed.push(landing);
+        self.links.iter_mut().for_each(|l| *l = None);
+    }
+
+    fn is_missed(&self, at: Vec3) -> bool {
+        self.missed.iter().any(|p| length(sub(*p, at)) < MISSED)
+    }
+
     fn unlink(&mut self, from: Vec3, wide: f32) {
         for node in self
             .walk
@@ -344,6 +356,9 @@ impl<'a> Routes<'a> {
     }
 
     pub fn forgive(&mut self) {
+        if !std::mem::take(&mut self.missed).is_empty() {
+            self.links.iter_mut().for_each(|l| *l = None);
+        }
         let all = std::mem::take(&mut self.banned);
         for (from, _, wide) in all.into_iter().chain(std::mem::take(&mut self.tight)) {
             self.unlink(from, wide);
@@ -595,6 +610,9 @@ impl<'a> Routes<'a> {
             let to = self.walk.at(link.to as usize);
             let walks = link.by == By::Foot && here[1] - to[1] <= STEP && link.cost < leap;
             let near = |a: Vec3, b: Vec3, wide: f32| length(sub(a, b)) < wide;
+            if matches!(link.by, By::Leap | By::Sprint) && self.is_missed(to) {
+                return false;
+            }
             walks
                 || !self
                     .banned
@@ -796,7 +814,10 @@ impl<'a> Routes<'a> {
                     } else {
                         200.0
                     };
-                    next.extend(carrier.exits.iter().map(|&b| {
+                    let kept = |b: &&usize| {
+                        !matches!(carrier.by, By::Shaft(_)) || !self.is_missed(self.walk.at(**b))
+                    };
+                    next.extend(carrier.exits.iter().filter(kept).map(|&b| {
                         let long = length(sub(self.walk.at(b), at));
                         (b, long * 2.0 + more, carrier.by)
                     }));

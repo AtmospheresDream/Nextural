@@ -71,22 +71,48 @@ let mut takes = Takes::begin(&folder, start, &order)?;
 
 `lost.code` is `stuck`, `died`, `late` (more than ten minutes), `crashed`, `disk` (the film stopped), `old` (the game runs, but Nextural wrote nothing into its log for 90 seconds) or `stopped`.
 
-**The test player** (`By::Pilot`) knows the level as `nxmap` reads it: rooms, doors, keys, lifts, shafts of air, switches, trigger boxes, enemies that open something. `Routes` finds the way, `track` turns it into a line with a speed at each point, and the loader runs along it with the game's own keys. When something stands in his way that the plan does not show, an open door leaf or a crate, he looks for a free lane beside it and goes round. When he does not get on, he remembers the place and takes another way. While he waits for a timer or a lift he looks around and shoots back. The first try is careful. Each later one changes the speed in corners and before edges, stretch by stretch, and keeps what was quicker. It stops after 24 tries, after six without a better time, or after about three minutes. Then the best try is played once more from its keys for the film. In a long fight the same keys can go another way. Then he plays afresh with what he learned in the best try, so the film can be a few seconds slower or quicker than that.
+**The test player** (`By::Pilot`) knows the level as `nxmap` reads it: rooms, doors, keys, lifts, shafts of air, switches, trigger boxes, enemies that open something. `Routes` finds the way, `track` turns it into a line with a speed at each point, and the loader runs along it with the game's own keys. When something stands in his way that the plan does not show, an open door leaf or a crate, he looks for a free lane beside it and goes round. When he does not get on, he remembers the place and takes another way. A landing that he missed three times, for example on a crane that has moved on, and an exit of a shaft of air that he did not reach are left out from then on, also in the later tries. While he hunts an enemy, he does not go back to a place from where he saw nobody. While he waits for a timer or a lift he looks around and shoots back. The first try is careful. Each later one changes the speed in corners and before edges, stretch by stretch, and keeps what was quicker. It stops after 24 tries, after six without a better time, or after about three minutes. Then the best try is played once more from its keys for the film. In a long fight the same keys can go another way. Then he plays afresh with what he learned in the best try, so the film can be a few seconds slower or quicker than that.
+
+**For a film** he plays like a person, and these tries come first. He runs only where the way ahead is open and nobody is there, takes stairs instead of short jumps, and fights what he meets.
+
+- **The view** (`src/common/nx_hand.h`) moves as a hand moves a mouse: one pull at a time, quick at the start and slow at the end, longer for a bigger turn, sometimes a little too short with a second pull after it. Between two pulls it rests completely. It counts whole steps of the mouse, like the game. The numbers were measured on recordings of a person. No recording is in here, and none is read.
+- **What he looks at** (`src/loader/steps_human.inc`): a far point of his way that he can see, and the same point until he is near it. In a bend he looks to the side where the view is deepest. An enemy, a thing that he picks up and a button come before the way.
+- **Fights**: he notices an enemy in front of him, or anyone who hurts him, after 12 to 23 steps. He turns to him and stays until one of them is dead or four seconds bring no hit. He uses the shotgun near, the machine gun far, the launcher against big ones, shoots in short bursts, and steps to the side, back and closer. A big enemy for whom he has not enough rounds he only shoots at in passing. When a fight took him away from his way, he answers `astray` and gets a new one from where he stands.
+- **Things**: he goes to guns that he does not have, to rounds when he has few, and to first-aid kits, and uses a kit below 75. He does not go into a secret for any of this.
+- **Health** falls while he is hit. It is filled up only below 55, or when one more blow like the hardest so far would kill him, each time to another value between 95 and 165. Near an enemy with heavy blows, for example a big one or one with rockets, it is filled up below 165 to at least 170, three quarters of a second after the last hit, because one such blow takes up to 160. After two deaths the first limit is 140.
+- **A grate** that lies across a shaft: he shoots it, walks into the middle, falls through and looks ahead while he falls.
+- **A steep bank** on which he slides back: he looks along his way and jumps again and again until he is up.
+- **Waiting**: for a lift, a timer or the next group he turns every two seconds to another open view, and he fights whoever comes from any side.
+
+There are up to four such tries in two and a half minutes. The shortest one that reaches the exit is played again from its keys and filmed, and `played.steps` is its own time. When none gets there, the quick tries above follow, and the best of them is filmed.
+
+Person and test player in numbers, at 60 steps a second:
+
+| | A person | `falls` | `skua` |
+|-|-|-|-|
+| Length in seconds | 330 | 30.9 | 58.0 |
+| Steps in which the view rests | 30 % | 38 % | 36 % |
+| Steps slower than half a degree | 53 % | 58 % | 63 % |
+| Steps over 3°, over 6° | 7 %, 1.5 % | 6 %, 1 % | 5 %, 0 % |
+| Turns of 5° and more in a second | 0.84 | 0.77 | 0.79 |
+| Middle turn, longest turn | 34°, 276° | 41°, 142° | 37°, 127° |
 
 **A person** (`By::Person`) plays from the start point of the level. When he closes the game before the exit, `lost.part` holds what he played.
 
-Times of the best try at skill 2 in seconds, with health filled up, counted by the loader. They change by a few seconds from one computer to the next, because a faster one has time for more tries.
+Times of the best quick try, without a film, at skill 2 in seconds, with health filled up, counted by the loader. They change by a few seconds from one computer to the next, because a faster one has time for more tries.
 
 | Level | Time | Level | Time |
 |-|-|-|-|
-| Two Rooms, `rooms` | 2.7 | Outposts, `gorge` | 30.9 |
-| Two Rooms, `parts` | 4.5 | Outposts, `pit` | 41.3 |
-| Outposts, `warehouse` | 7.7 | Outposts, `drain` | 91.2 |
-| Outposts, `falls` | 12.7 | Ember Station, `ember_a` | 16.0 |
-| Outposts, `silo` | 14.7 | Ember Station, `ember_b` | 48.7 |
-| Outposts, `slimeline` | 15.2 | Ember Station, `ember_boss` | 86.9 |
-| Outposts, `ward` | 16.9 | Outskirts | 48.9 |
-| Outposts, `skua` | 21.4 | Bottomless, seed 3, floors 1, 4 and 9 | 16.3, 38.5 and 133.2 |
+| Two Rooms, `rooms` | 2.7 | Outposts, `gorge` | 30.6 |
+| Two Rooms, `parts` | 4.3 | Outposts, `pit` | 47.1 |
+| Outposts, `warehouse` | 13.4 | Outposts, `drain` | 92.2 |
+| Outposts, `falls` | 12.5 | Ember Station, `ember_a` | 16.2 |
+| Outposts, `silo` | 15.6 | Ember Station, `ember_b` | 59.2 |
+| Outposts, `slimeline` | 21.8 | Ember Station, `ember_boss` | 106.4 |
+| Outposts, `ward` | 16.9 | Outskirts | 49.4 |
+| Outposts, `skua` | 38.2 | Bottomless, seed 3, floors 1, 4 and 9 as single maps | 16.7, 14.5 and 19.8 |
+
+The calm player reaches the exit of every level in this table too. He needs longer, up to five times as long in `gorge`. Only in `slimeline` he is faster, with 16.8 seconds, because he takes another way.
 
 What he does not do: he uses no jumps with a kick, which go higher and further, and he does not sprint sideways, which is a little faster. He does not dodge, so with real health he would die in most of these levels. He uses the rocket launcher only against big enemies. When all rounds are gone he kicks, so an enemy that flies can then stop him. In most of the later tries he then fetches the nearest gun with its rounds first.
 
