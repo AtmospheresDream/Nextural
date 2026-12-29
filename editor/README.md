@@ -202,7 +202,7 @@ Everybody who checks a plan calls `live::faults(plan, &sent, &textures)`, never 
 | Textures, models and light | `view/scene.rs`, `view/skins.rs`, `view/about.rs`, `view/models.rs`, `view/sky.rs`, `view/light.rs`, `plan/faces.rs`, `parts/hand.rs`, `parts/browser.rs`, `tools/texture.rs`, and the part for `Tool::Texture` in `parts/strip.rs` |
 | Scripts | `code/`, `luau.rs`, `parts/script.rs`, `parts/pieces.rs`, `parts/log.rs` |
 | Campaign, start and sharing | `parts/campaign.rs`, `survey.rs`, `fresh.rs` (new mods and maps, the start page of Classic), `home.rs` (the Start Page of the new window), `last.rs` (what was open last, with its picture), `papers.rs`, `story.rs`, `share.rs`, `reel.rs`, `play.rs`, `doc/disk.rs`, `doc/manifest.rs`, `doc/starts.rs`, `doc/numbers.rs`, `make.rs`, `starts/` |
-| Looks, first start and tour | `look.rs`, `frame/`, `ui/skin.rs`, `parts/first.rs`, `parts/tour.rs` with `parts/tour/steps.rs` (what is done, and where the places are) and `parts/tour/show.rs` (how it looks). The plan is in [docs/editor/looks.md](../docs/editor/looks.md) |
+| Looks, first start and tour | `look.rs`, `frame/`, `ui/skin.rs`, `parts/first.rs`, `parts/tour.rs` and `parts/tour/`. The plans are in [docs/editor/looks.md](../docs/editor/looks.md) and [docs/editor/tour.md](../docs/editor/tour.md) |
 | Used by all of them | `doc/mod.rs`, `doc/keeper.rs`, `live.rs`, `plan/rows.rs`, `plan/patch.rs`, `parts/work.rs`, `desk.rs`, `commands.rs`, `frame.rs`, `lib.rs`, `ui/`, `paint/` |
 
 A few places where areas meet:
@@ -249,12 +249,12 @@ The test displays have no game, so textures are plain there. To see them, name t
 editor/tests/stage 1920x1080 build/editor/quarry --game /path/to/Zortch --drive steps.txt
 ```
 
-`play-tour` is the only test that plays. It begins on the page of the first start, takes the look there, makes the first map with the real mouse and keyboard, plays it in the game until the end screen comes, builds the second room, plays through the door that opens when the enemy is dead, and makes the ZIP. It does so in each look, or only in those named at the end. The program has to lie in an unpacked package, with Foehn and Nextural beside it. It needs `openbox`, `xdotool`, ImageMagick and `unzip`, has no network and no sound, and takes about three minutes for each look. The pictures are put into `play-tour-above` and so on, where you start it.
+`play-tour` is the only test that plays. It begins on the page of the first start and takes the look that is named at the end, or Classic. Then it goes through the whole tour with the real mouse and keyboard: it clicks what is in the red frame until the note says what to do in the map. It plays the first map in the game until the end screen comes, builds the second room, plays through the door that opens when the monster is dead, and makes the ZIP. The program has to lie in an unpacked package, with Foehn and Nextural beside it. It needs `openbox`, `xdotool`, ImageMagick and `unzip`, has no network and no sound, and takes about two minutes. The pictures are put into `play-tour-classic`, where you start it.
 
 The Windows program goes through the same test if a script that starts it in Wine stands in the place of `quarry`. The script has to make `$XDG_DATA_HOME/quarry` a link to `AppData/Local/quarry` of its Wine folder, because the test reads the log of the game there. Wine 11 can hang while the window opens, because `stage` asks for drawing without a graphics card. The value `UseEGL` with `N` in `HKEY_CURRENT_USER\Software\Wine\X11 Driver` helps.
 
 ```bash
-editor/tests/play-tour quarry-linux/quarry /path/to/Zortch above
+editor/tests/play-tour quarry-linux/quarry /path/to/Zortch classic
 ```
 
 The Windows program can be tried in Wine with the same steps. Give Wine a prefix of its own. On the display of `stage`, which draws without a graphics card, Wine 11 hung before the window opened. It worked with a display that uses the integrated graphics, without `LIBGL_ALWAYS_SOFTWARE`, and with a virtual desktop set in Wine. Without the virtual desktop it needs a window manager on that display, like `openbox`.

@@ -270,6 +270,9 @@ impl Part for Column {
         } else {
             rest
         };
+        if page == 0 {
+            ui.name("column.values", room);
+        }
         ui.scroll(
             ["values", "values.map"][page.min(1)],
             room,

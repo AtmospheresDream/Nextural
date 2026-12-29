@@ -162,6 +162,8 @@ commands! {
     Keys          "tools.keys"       "Keys..."                          ""             [Tools 4] ""       Always;
 
     FirstMap      "help.first"       "Make your first map..."           ""             [Help 0]  ""       Always;
+    Tour          "help.tour"        "Chapters of the tour..."         ""             [Help 0]  ""       Always;
+    TourWhere     "help.where"       "Where do I find ...?"            ""             [Help 0]  ""       Map;
     HelpKeys      "help.keys"        "Keys on one page"                 "F1"           [Help 0]  ""       Always;
     HelpScript    "help.script"      "Script functions"                 ""             [Help 0]  ""       Always;
     About         "help.about"       "About"                            ""             [Help 1]  ""       Always;

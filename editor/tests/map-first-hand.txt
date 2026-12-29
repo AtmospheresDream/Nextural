@@ -54,11 +54,15 @@ until Connected: Gunbot opens Door to room 2
 key Esc
 key Esc
 click 870,300
+wait 300
+picture connect.png
 do view.script
 click @piece.dies
 click @piece.say
 type The door is open.
 see In the script
+wait 300
+picture script.png
 key Esc
 do view.script
 do view.problems

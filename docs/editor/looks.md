@@ -132,7 +132,7 @@ Classic keeps `views`, `large`, `layout` and `split`. The new window keeps `desk
 | `toolbox`, `explorer`, `properties`, `dock` | `yes` or `no`: whether the window is open |
 | `toolbox_wide`, `side_wide`, `split_views`, `split_side` | what was pulled by hand |
 | `play_from_start` | whether Play begins at the start of the map or at the camera |
-| `tour done` | The tour was played to the end once |
+| `tour done` | The first map of the tour was made once |
 
 | Who starts Quarry | What happens |
 | --- | --- |
@@ -158,82 +158,7 @@ The map in the right part is "Key and door" from `doc/starts.rs`. It is read fro
 
 ## The tour
 
-`parts/tour.rs`, `desk.tour`. It starts from "Make your first map" on the start page and from Help, Make your first map. It is the same in every look, with the same steps and the same words.
-
-It makes an empty map called "My first map" without a dialog. The map goes where New mod would put it: beside the last mod, or into `nextural-mods` in the home folder. If there is one already, the new one is "My first map 2". What a failed try left behind is taken away first. It sets the grid to 64, turns the snap on, switches "With a light" off and sets the zoom so that 16 squares fill half of the view.
-
-A step is done when the person has done it. The tour looks at the map and never at the way it got there, so a menu, a key and Paste are as good as the mouse. A step that is already done when the tour comes to it is passed over. If the next steps need one that was skipped, Quarry does it and says so: "The next steps need it, so Quarry did it for you." If everything is undone, the tour goes back to the first step.
-
-### The first map
-
-| | Word | Says | In the hand | Marks | Is done when |
-| --- | --- | --- | --- | --- | --- |
-| 1 | `room` | Everything is rock. Drag a box here to cut out a room. | Room, Box | a dashed box of 16 by 12 squares in Top, "Drag from here", "to here" | the map has a room of at least 6 by 6 squares |
-| 2 | `light` | It is dark in there. Click where a lamp should hang. | Light | the middle of the room, in Top | the map has a light |
-| 3 | `inside` | Look inside. Hold the right button, then fly with W A S D. | Select | the 3D view | the camera has turned by 15 degrees and moved by 64 units |
-| 4 | `start` | Click where the player starts. Drag the way he should look. | Player start | a place near the left wall, in Top | the map has a player start inside a room |
-| 5 | `exit` | Now the way out. Click the wall at the other end. | Exit | the wall across from the start, in Top | the map has an exit |
-| 6 | `gun` | Give him a shotgun. Click in front of him. | Shotgun | a place in front of the start, in Top | the map has a weapon |
-| 7 | `enemy` | Put an enemy near the exit. Another kind is in the list. | Brute, with the list of enemies open | a place in front of the exit, in Top | the map has an enemy |
-| 8 | `play` | Play it. Walk with W A S D and press the exit with E. | Select | Play | the game has run and is closed |
-
-After the game: "That was your map. What next?" with three lines, and "That is enough" under them. Each line is a chapter of its own. A chapter that is done has a tick, and the page comes back after it.
-
-| Chapter | | Word | Says | In the hand | Marks | Is done when |
-| --- | --- | --- | --- | --- | --- | --- |
-| A second room behind a locked door | 1 | `second` | Cut a second room beside it. The door comes by itself. | Room, Box | a dashed box at a free side of the first room | two rooms have a door between them |
-| | 2 | `moves` | Drag the exit into the new room. | Select, the exit is chosen | the exit, and the far wall of the new room | the exit stands in another room than the player start |
-| | 3 | `opens` | Click the enemy, then the door. It opens when he is dead. | Connect | first the enemy, then the door | the door waits for the death of an enemy |
-| Walls and light | 1 | `walls` | Pick a texture. Then right click the walls in 3D. | Texture, with the stone walls of the game in the list | the list of textures, then the 3D view | a wall, floor or ceiling has another texture than at the start of the chapter |
-| | 2 | `colour` | Give the lamp a colour. | Select, the light is chosen | the row Colour in the column | a light has a colour |
-| Keep it and hand it on | 1 | `save` | Press Ctrl+S to save it. | Select | Save | nothing is unsaved |
-| | 2 | `zip` | File, Make ZIP. Send that file to a friend. | Select | File | a ZIP was made. Its page stays, because it says what the friend does with it, and the tour goes on behind it |
-
-"That is enough", or the last chapter, ends the tour with "You find this tour again under Help." There the line is called "Make your first map...", "Go on with the tour" while its map is open, and "Start the tour again..." once the first map is done.
-
-### What the tour says when it goes differently
-
-These words stand under the sentence. They go with the next thing that somebody does, or after nine seconds.
-
-| What happened | Words |
-| --- | --- |
-| The room is smaller than 6 by 6 squares | He would not fit. Pull further. |
-| Room was dragged in the 3D view | Draw on the plan. 3D only shows it. |
-| The click for a thing was outside of every room | Inside a room, please. |
-| The second room got no door | Move it beside the first. Then a door fits. |
-| The enemy stands less than 6 squares from the player start | He is quick there. A little further away is better. |
-| Something needed is gone when step 8 comes | The tour goes back to the first step that is no longer done. |
-| Another tool was taken | The sentence stays. Behind "Skip" comes "Take the tool again". |
-| Another map or the campaign page is open | The tour waits and is not shown. It goes on when the map is back. |
-
-**Do it for me** does the step in the map. It is there for the keys alone, when Tab reaches the words, and for everybody after something went differently.
-
-**Back** goes to the step before. That step stays until it is done again or until "Go on", which is there in the place of "Skip". **Skip** leaves a step out. **End the tour** and Esc end it. If a room or a thing is just being drawn, the first Esc drops only that. The map stays as it is. Help, Make your first map goes on at the same step if that map is open, and begins a new one if not.
-
-### Without Zortch, and the first game
-
-Steps 1 to 7 work without the game. Rooms are shown with plain walls. If Zortch is not found, step 8 says "Zortch was not found. Choose its folder, or go on without it." with the button "Folder of Zortch..." and "Skip" beside it.
-
-Before the first game Quarry has to copy it, and that takes a while. During the tour a page covers the window until the game is there: "Alt+F4 brings you back." in `Style::Big`, under it the bar of the copy with its true part, and "Stop". If the game cannot start, the page goes and the tour says the reason that `parts/play.rs` gives.
-
-In the tour Play starts at the player start and not at the camera.
-
-### How the mark looks
-
-The mark is one place and one sentence. The sentence stands on the bare ground of the view beside its place, never on it, with its left edge on the left edge of the place if there is room. Under it are the count ("1 of 8"), Back, Skip and End the tour. There is no box and no arrow bubble, and nothing outside gets darker.
-
-| | Above | Inside | Classic |
-| --- | --- | --- | --- |
-| A place on rock | dashed line of 3 units in `ink` | dashed line of 3 units in yellow with a dark edge | as in Inside |
-| A place in a dark room, or in the 3D view | dashed line in yellow with a dark edge | the same | the same |
-| Sentence | Londrina Solid 32 in `ink` on `plan.rock` | B612 Bold 28 in `ink` on `plan.rock` | Arimo Bold 20, white on black |
-| A tool, Play, a menu or a row | a frame of 3 units around it | the same in yellow | the same in yellow |
-
-The sentence looks for its place above, below, right and left of the mark, 28 units away, and takes the first where it fits into the view and covers no thing. If the view is narrower than 420 units, the sentence is in `Style::Head`.
-
-While the tour is on, nothing else gives orders. The sentence of the tool in Above and the one under the tools in Inside are not shown, and the number of problems is not red.
-
-`desk.tour.on()` says whether the tour is shown.
+The tour has a page of its own, [tour.md](tour.md). It works in every look: the table in `parts/tour/places.rs` has one column for Classic and one for the other window.
 
 ## The same in every look
 

@@ -235,6 +235,9 @@ impl Ui {
         let Some(mut popup) = self.popup.take() else {
             return;
         };
+        if let Some(places) = &mut self.places {
+            places.retain(|name, _| !name.starts_with("popup."));
+        }
         let look = self.look();
         let layer = self.paint.layer(3);
         let mut stays = true;

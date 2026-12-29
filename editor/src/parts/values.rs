@@ -248,6 +248,7 @@ impl<'a> Page<'a> {
     fn label(&self, sheet: &mut Sheet, field: &Field, own: bool, desk: &mut Desk) {
         let name = format!("values.{}.label", slug(field.label));
         let box_ = sheet.next_label();
+        sheet.ui.name(&name, box_);
         sheet.about = field.says;
         if !field.says.is_empty() {
             sheet.ui.hint(&name, box_, field.says, "", Side::Below);

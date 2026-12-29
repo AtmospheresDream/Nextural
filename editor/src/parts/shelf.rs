@@ -6,7 +6,7 @@ use crate::paint::{Area, Face, area};
 use crate::plan::kinds::{GROUPS, Group, KINDS, Kind};
 use crate::plan::rows;
 use crate::tools::thing;
-use crate::ui::{Field, Side, Ui};
+use crate::ui::{Field, Side, Ui, slug};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
@@ -221,6 +221,10 @@ impl Part for Shelf {
         inner.right(1.0);
         let all = &self.all;
         let chosen = all.iter().position(|i| *i == desk.column.kind);
+        if ui.places.is_some() && desk.column.find.is_empty() {
+            let group = names[desk.column.group.min(names.len() - 1)];
+            ui.name(&format!("shelf.in.{}", slug(group)), inner);
+        }
         let pick = ui.tiles(
             "shelf.list",
             inner,
@@ -251,6 +255,9 @@ impl Part for Shelf {
                 }
                 let tint = if on { look.ink } else { look.dim };
                 caption(ui, kind.name, [box_.x, box_.y + 62.0], tint);
+                if ui.places.is_some() {
+                    ui.name(&format!("shelf.{}", slug(kind.name)), box_);
+                }
                 if ui.over(box_) {
                     let turns = desk.doc.turns();
                     if kind.group == Group::Enemies

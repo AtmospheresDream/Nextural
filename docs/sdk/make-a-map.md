@@ -12,7 +12,7 @@ You need your own copy of Zortch. You do not have to install Nextural to make a 
 2. Unpack all of it into a folder of its own. Do not take the folder of the game, and on Linux not `/tmp`.
 3. Start `quarry.exe` on Windows or `quarry` on Linux. Windows may warn about it, because the program is not signed. Choose **More info**, then **Run anyway**.
 
-At the first start Quarry asks what it should look like. This page shows the new window. **Classic** has the same tools with the same keys. Then it offers **Show me how to make a map**: a tour that builds a small map with you in eight steps. It is a good start. To go on with this page instead, choose **Let me look around myself**. The tour stays under **Help**.
+At the first start Quarry asks what it should look like. This page shows the new window. **Classic** has the same tools with the same keys. Then it offers **Show me how to make a map**: a tour that shows you the window and builds a small map with you in ten steps. It is a good start. To go on with this page instead, choose **Let me look around myself**. The tour stays under **Help**.
 
 Quarry looks for Zortch by itself. If it says that Zortch was not found, choose **Tools, Folder of Zortch** and take the folder with `Zortch.exe` in it. In Steam you find it with a right click on Zortch, **Manage, Browse local files**. On Linux the game also needs a few 32-bit libraries. The [README](../../README.md#play-on-linux-without-wine) names them.
 

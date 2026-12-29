@@ -16,7 +16,7 @@ Keep the files of this folder together. Do not put the folder into `/tmp` or int
 Quarry asks two things when you start it for the first time.
 
 1. **What should it look like?** The right half of the window shows Quarry in each look. **Sandstone** is the new window: the Toolbox at the left, your map as a plan and in 3D, and the list of your map with its properties at the right. **Olivine**, **Granite**, **Slate** and **Bluestone** are the same window in other colours. **Classic** has four views and small pictures for the tools, as Quarry 0.1 had. All of them can do the same, and View, Look changes them at any time.
-2. **How do you want to begin?** Choose **Show me how to make a map**. Quarry makes an empty map and goes through it with you in eight steps: a room, a lamp, a look round in 3D, the player, the exit, a shotgun, an enemy, and then you play it. It marks each place, takes the right tool, and goes on when the step is done. Esc ends it, and Help has it again.
+2. **How do you want to begin?** Choose **Show me how to make a map**. Quarry makes an empty map, walks once round the window with you and says what is where. Then you make the map in ten small steps: a room, a lamp, a look round in 3D, a brighter lamp, Undo, the player, the exit, a shotgun, a monster, and then you play it. A red frame shows you where each thing is, you click it, and a small yellow note says what to do with it. Esc ends the tour, and Help has it again.
 
 If Quarry does not find Zortch, it says so on this page and has a button to choose the folder. You can build without the game, but the walls have no pictures and Play cannot start.
 

@@ -15,7 +15,7 @@ const GAP: f32 = 12.0;
 const EDGE: f32 = 9.0;
 const TOP: f32 = 50.0;
 pub const LOST: &str = "Zortch was not found on this computer.";
-pub const STEPS: &str = "Eight steps, and at the end you play it.";
+pub const STEPS: &str = "Ten small steps, and at the end you play it.";
 pub const WITHOUT: &str =
     "You can build maps without it, but the walls have no pictures and Play cannot start.";
 const NEWS: [&str; 4] = [

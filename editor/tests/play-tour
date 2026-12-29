@@ -1,10 +1,10 @@
 #!/bin/bash
 set -u
 if [ "${1:-}" != --in ]; then
-  [ $# -ge 2 ] || { echo "usage: tests/play-tour QUARRY ZORTCH [above|inside|classic ...]" >&2; exit 2; }
+  [ $# -ge 2 ] || { echo "usage: tests/play-tour QUARRY ZORTCH [classic ...]" >&2; exit 2; }
   own=$(realpath "$0") quarry=$(realpath "$1") game=$(realpath "$2")
   shift 2
-  [ $# -gt 0 ] || set -- above inside classic
+  [ $# -gt 0 ] || set -- classic
   for look in "$@"; do
     out=$PWD/play-tour-$look
     mkdir -p "$out"
@@ -51,6 +51,16 @@ point() {
   sleep 0.15
 }
 press() { point "$1"; xdotool click "${2:-1}"; sleep 0.3; }
+follows() {
+  local i
+  for i in $(seq 8); do
+    ask 'wait 200'
+    ask words
+    [[ $said = *"$1"* ]] && return
+    press tour.mark
+  done
+  fail "the frame does not lead to: $1"
+}
 pull() {
   local i x1 y1
   middle tour.from
@@ -128,47 +138,71 @@ done
 xdotool windowfocus "$window"
 until_words 'What should Quarry look like?'; press "first.$look"; picture look; press first.take
 until_words 'How do you want to begin?'; picture begin; press first.show
-until_words '1 of 8'; ask 'wait 1500'; picture 1; pull
-until_words '2 of 8'; picture 2; press tour.mark
-until_words '3 of 8'; ask 'wait 1000'; picture 3
+until_words '1 of 7'; picture walk-1
+for i in 2 3 4 5 6 7; do
+  press tour.skip
+  until_words "$i of 7"; picture "walk-$i"
+done
+press tour.skip
+until_words '1 of 10'; picture 1-where
+follows 'At first everything'; ask 'wait 800'; picture 1; pull
+until_words '2 of 10'; picture 2-where
+follows 'in the middle of the room'; picture 2; press tour.mark
+until_words '3 of 10'; picture 3-where
+follows 'as in the game'; ask 'wait 1000'; picture 3
 point tour.mark
 xdotool mousedown 3
 for i in 1 2 3 4 5 6 7 8; do xdotool mousemove_relative -- 14 2; sleep 0.04; done
 xdotool keydown w; sleep 0.5; xdotool keyup w mouseup 3
-until_words '4 of 8'; picture 4; pull
-until_words '5 of 8'; picture 5; press tour.mark
-until_words '6 of 8'; picture 6; press tour.mark
-until_words '7 of 8'; picture 7; press tour.mark
-until_words '8 of 8'; ask 'wait 800'; picture 8; press map.play
+until_words '4 of 10'; picture 4-where
+follows 'type 200'; picture 4; press values.brightness
+xdotool type --delay 60 200
+xdotool key Return
+until_words '5 of 10'; picture 5-where
+xdotool key Delete
+until_words 'The lamp is gone.'; picture 5; press tour.mark
+until_words '6 of 10'; picture 6-where
+follows 'The player begins here.'; picture 6; pull
+until_words '7 of 10'; picture 7-where
+follows 'the wall across'; picture 7; press tour.mark
+until_words '8 of 10'; picture 8-where
+follows 'in front of the player'; picture 8; press tour.mark
+until_words '9 of 10'; picture 9-where
+follows 'close to the exit'; picture 9; press tour.mark
+until_words '10 of 10'; ask 'wait 800'; picture 10; press map.play
 until_words 'brings you back'; picture waits; press tour.stop
 until_words 'Stopped' 60; press map.play
 rm -f "$XDG_DATA_HOME/quarry/game/mods/loader.log"
 plays first
-until_words 'What next?' 60; picture next; press tour.go.0
-until_words '1 of 3'; picture second; pull
-until_words '2 of 3'; picture moves; pull
-until_words '3 of 3'; picture opens; press tour.mark; press tour.mark
-until_words 'What next?'; picture after
+until_words 'That was your first map.' 60; picture next; press tour.go.2
+until_words '1 of 3'
+follows 'Pull out a room here'; picture second; pull
+until_words '2 of 3'
+follows 'button on the exit'; picture moves; pull
+until_words '3 of 3'
+follows 'First click the monster.'; picture opens; press tour.mark; press tour.mark
+until_words 'What do you want to do next?'; picture after
 rm -f "$XDG_DATA_HOME/quarry/game/mods/loader.log"
-xdotool windowfocus "$window" key F9
+press tour.close
+press map.play
 plays door
-until_words 'Played for' 60; press tour.go.1
-until_words '1 of 2'; picture walls; press browser.tiles.1; press tour.mark 3
-until_words '2 of 2'; picture colour; press tour.mark
+until_words 'Played for' 60; ask 'do help.tour'
+until_words 'Where do you want to begin?'; press tour.go.3
+until_words '1 of 2'
+follows 'These are the pictures'; picture walls-list; press browser.tiles.1
+follows 'right mouse button'; picture walls; press tour.mark 3
+until_words '2 of 2'
+follows 'beside Colour'; press values.colour
+until_words 'Pull the first bar'; picture colour
 ask 'click @values.colour.colours.strength+100,10'
-until_words 'What next?'
-xdotool key Escape
-press tour.go.2
+until_words 'What do you want to do next?'; press tour.go.4
 until_words '1 of 2'; picture save
 xdotool key ctrl+s
 until_words '2 of 2'; picture zip
 ask 'answer first.zip'
-press tour.mark; picture menu
-ask 'list popup'
-row=$(grep -o '^popup\.make-zip[^ ]*' <<<"$said")
-press "${row:-popup.make-zip}"
+follows 'Click Make ZIP.'; picture menu; press tour.mark
 until_words 'first.zip is ready' 60; picture ready; press share.back
-until_words 'You find this tour again'; picture bye
+until_words 'That was the whole tour.'; picture whole; press tour.close
 echo quit >&5
 wait
 unzip -l first.zip >zip.txt || fail "the ZIP is not whole"

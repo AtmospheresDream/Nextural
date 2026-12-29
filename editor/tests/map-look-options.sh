@@ -9,7 +9,7 @@ names() {
             printf 'do tool.%s\nwait 60\nsay == %s\nlist strip.\n' "$tool" "$tool"
         done
     } | "$quarry" --drive - | awk '/^==/ { tool = $2 } /^strip/ { print tool, $1 }' |
-        grep -vE 'strip.(move|turn|scale)$' | sort -u
+        grep -vE 'strip.(move|turn|scale|options)$' | sort -u
 }
 
 pages() {

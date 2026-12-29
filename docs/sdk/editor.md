@@ -12,6 +12,7 @@ These pictures were made without the game, so the walls are plain and monsters a
 | --- | --- |
 | begin | Click **Show me how to make a map** at the first start, see [The first start](#the-first-start) |
 | start the tour again | **Help, Make your first map**, see [The first start](#the-first-start) |
+| find a button | **Help, Where do I find ...?** |
 | change the look | **View, Look**, see [The first start](#the-first-start) |
 | draw a room | Take **Room** and drag a box, see [Draw something new](../editor/building.md#draw-something-new) |
 | get a door | Draw the next room beside the first, or take **Door** and click a wall between two rooms, see [Draw something new](../editor/building.md#draw-something-new) |
@@ -52,7 +53,7 @@ Quarry asks what it should look like, and shows itself in each look. All of them
 | **Bluestone** | The same window in bright blue, with orange for what is chosen |
 | **Classic** | The window of Quarry 0.1: four views, and small pictures for the tools |
 
-Then choose **Show me how to make a map**. Quarry makes an empty map and goes through it with you in eight steps: a room, a lamp, a look round in 3D, the player, the exit, a shotgun, an enemy, and then you play it. It marks the place, takes the right tool and waits until you have done it. **Skip** leaves a step out, **Back** goes to the one before, Esc ends the tour. Help, Make your first map has it again. After the game it offers more: a second room behind a locked door, walls and light, and the ZIP for a friend.
+Then choose **Show me how to make a map**. Quarry makes an empty map, walks once round the window with you and says what is where. Then you make the map in ten small steps: a room, a lamp, a look round in 3D, a brighter lamp, Undo, the player, the exit, a shotgun, a monster, and then you play it. A red frame shows where each thing is. You click it, and a small yellow note says what to do with it. **Skip** leaves a step out, **Back** goes to the one before, Esc ends the tour. Help, Make your first map has it again, and Help, Chapters of the tour begins where you like. After the game there is more: a second room behind a locked door, walls and light, and the ZIP for a friend. If you only want to know where something is, choose Help, Where do I find ...?
 
 ![The first step of the tour](pictures/room.png)
 
@@ -105,7 +106,7 @@ How a map is lit is a choice of its own. Click into the empty rock, or in Classi
 
 Nobody has to know numbers and signals. Take the tool Connection, click what sets something off, then what should happen.
 
-![A Brute opens the door to the second room when it dies](pictures/connect.png)
+![A Gunbot opens the door to the second room when it dies](pictures/connect.png)
 
 Switches, dead enemies, trigger boxes, pick-ups and timers can open doors, start lifts, wake enemies, unlock the exit and more. [Things, connections and problems](../editor/things.md) tells the rest, also how F7 finds what is wrong with a map and repairs some of it.
 

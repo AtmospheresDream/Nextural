@@ -28,6 +28,7 @@ key Enter
 until Rooms (
 miss What should Quarry look like?
 
+look classic
 do help.first
-until 1 of 8
+until Welcome.
 quit

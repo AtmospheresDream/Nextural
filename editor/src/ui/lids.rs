@@ -174,6 +174,7 @@ impl Ui {
             self.paint.clip_anew();
         }
         let box_ = frame(self, anchor);
+        self.name(name, box_);
         let inner = box_.shrink(10.0);
         let writes = self.live() && self.writer.is_some();
         let ends = writes && self.has_key(keys::ESC);

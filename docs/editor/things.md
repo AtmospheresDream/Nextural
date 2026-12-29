@@ -2,7 +2,7 @@
 
 ## A first room
 
-**Help, Make your first map** makes an empty map and goes through it with you: a room, a lamp, a look inside, the player start, the exit, a gun, an enemy, and the first game. It marks the place, says what to do there, takes the right tool and goes on by itself when it is done. Nothing is locked meanwhile, and Undo goes a step back. Back, Skip and End the tour stand under the sentence. End the tour and Esc leave the map as it is, and the same line under Help goes on at the same step. After the game there are three more parts: a second room behind a locked door, walls and light, and a ZIP for a friend.
+**Help, Make your first map** walks once round the window with you and then makes a first map: a room, a lamp, a look inside, the player start, the exit, a gun, an enemy, and the first game. A red frame shows where each thing is in the window. Click it, and the note says what to do with it in the map. The tour takes no tool for you, and nothing is locked meanwhile. Back, Skip and End the tour are on the note. End the tour and Esc leave the map as it is, and the same line under Help goes on at the same step. **Help, Chapters of the tour** begins at any part of it: there are three more, a second room behind a locked door, walls and light, and a ZIP for a friend. **Help, Where do I find ...?** is a list of sixteen things. Click one, and the frame shows you its place.
 
 In a map without a room the Room tool is in hand.
 

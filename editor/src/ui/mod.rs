@@ -329,8 +329,9 @@ impl Ui {
         if let Some(writer) = &mut self.writer {
             writer.seen = false;
         }
+        let open = self.popup.is_some();
         if let Some(places) = &mut self.places {
-            places.clear();
+            places.retain(|name, _| open && name.starts_with("popup."));
         }
         self.tip.begin();
         for lid in &mut self.lids {

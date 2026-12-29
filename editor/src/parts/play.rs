@@ -754,7 +754,8 @@ impl Part for Play {
         let file = chosen.or(desk.doc.map().map(str::to_owned));
         match (id, file) {
             (Do::Play, Some(file)) => {
-                let camera = desk.page == Page::Map && !desk.tour.on();
+                let start = std::mem::take(&mut desk.tour.plays) || desk.tour.on();
+                let camera = desk.page == Page::Map && !start;
                 self.start(Which::One(file), camera, desk);
             }
             (Do::PlayStart, Some(file)) => self.start(Which::One(file), false, desk),

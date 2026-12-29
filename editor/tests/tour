@@ -1,120 +1,182 @@
 #!/bin/bash
-set -eu
-[ $# = 4 ] || { echo "usage: tests/tour QUARRY above|inside|classic WIDTH HEIGHT" >&2; exit 2; }
-quarry=$1 look=$2 size="$3 $4"
-"$quarry" --drive - <<END
-size $size
+set -u
+[ $# = 4 ] || { echo "usage: tests/tour QUARRY classic WIDTH HEIGHT" >&2; exit 2; }
+quarry=$1 look=$2
+rm -f in out
+mkfifo in out
+"$quarry" --drive - <in >out 2>errors.txt &
+exec 5>in 6<out
+count=0 said=
+fail() { echo "$1" >&2; exec 5>&-; exit 1; }
+ask() {
+  local line
+  count=$((count + 1)) said=
+  printf '%s\nsay done %s\n' "$1" $count >&5
+  while read -r -t 20 line <&6; do
+    [ "$line" = "done $count" ] && return
+    said+=$line$'\n'
+  done
+  fail "$1: $(tail -1 errors.txt)"
+}
+steps() {
+  local line
+  while read -r line; do ask "$line"; done
+}
+follows() {
+  local i
+  for i in 1 2 3 4 5 6 7 8; do
+    ask 'wait 60'
+    ask words
+    if [[ $said = *"$2"* ]]; then
+      ask "picture $1.png"
+      return
+    fi
+    ask "picture $1-where-$i.png"
+    ask 'click @tour.mark'
+  done
+  fail "the frame does not lead to: $2"
+}
+echo "the walk"
+steps <<END
+size $3 $4
 look $look
 do help.first
-until 1 of 8
-see Everything is rock.
+until 1 of 7
+see Welcome.
+miss Do it for me
 wait 300
-picture 1.png
-drag @tour.from by:20,20
-until He would not fit. Pull further.
-drag @view.1 by:40,20
-until Draw on the plan. 3D only shows it.
-drag @tour.from @tour.to
-until 2 of 8
-miss He would not fit
-do edit.undo
-until 1 of 8
-do edit.redo
-until 2 of 8
-picture 2.png
-click @tour.mark
-until 3 of 8
-picture 3.png
-drag @tour.mark by:100,10 right
-wheel 6 @tour.mark
-until 4 of 8
+picture walk-1.png
+click @tour.skip
+until 2 of 7
+picture walk-2.png
+wheel 2 @tour.mark
+until That is all there is to it.
 click @tour.back
-until Go on
-see 3 of 8
+until 1 of 7
 click @tour.skip
-until 4 of 8
-do tool.door
-until Take the tool again
-click @tour.take
-wait 100
-miss Take the tool again
-picture 4.png
-drag @tour.from @tour.to
-until 5 of 8
-picture 5.png
+until 2 of 7
+END
+for i in 3 4 5 6 7; do
+  steps <<END
 click @tour.skip
-until 6 of 8
-see The next steps need it, so Quarry did it for you.
-picture 6.png
-click @tour.mark
-until 7 of 8
-miss The next steps need it
-picture 7.png
-click @tour.mark
-until 8 of 8
-see Zortch was not found.
-picture 8.png
+until $i of 7
+picture walk-$i.png
+END
+done
+steps <<END
+miss Skip the walk
 click @tour.skip
-until What next?
-wait 100
-picture next.png
-click @tour.go.0
-until 1 of 3
-wait 100
-picture second.png
-drag @tour.from @tour.to
-until 2 of 3
-picture moves.png
-drag @tour.from @tour.to
-until 3 of 3
-picture opens.png
+until 1 of 10
+END
+echo "the first map"
+follows map-01 'At first everything'
+ask 'drag @tour.from @tour.to'
+ask 'until 2 of 10'
+follows map-02 'in the middle of the room'
+ask 'click @tour.mark'
+ask 'until 3 of 10'
+follows map-03 'as in the game'
+steps <<END
+drag @tour.mark by:100,10 right
+until Good. Now press W
+wheel 6 @tour.mark
+until 4 of 10
+END
+follows map-04 'type 200'
+steps <<END
+click @values.brightness
+type 200
+key Enter
+until 5 of 10
+see Press the Delete key
+picture map-05-where-1.png
+key Del
+until The lamp is gone.
+picture map-05.png
 click @tour.mark
-wait 100
+until 6 of 10
+END
+follows map-06 'The player begins here.'
+ask 'drag @tour.from @tour.to'
+ask 'until 7 of 10'
+follows map-07 'at the wall'
+ask 'click @tour.mark'
+ask 'until 8 of 10'
+follows map-08 'in front of the player'
+ask 'click @tour.mark'
+ask 'until 9 of 10'
+follows map-09 'close to the exit'
+steps <<END
 click @tour.mark
-until What next?
-click @tour.go.1
-until 1 of 2
-picture walls.png
-click @browser.tiles.1
+until 10 of 10
+picture map-10.png
+click @tour.skip
+until That was your first map.
 wait 100
-click @tour.mark right
-until 2 of 2
-picture colour.png
-click @values.colour
-wait 100
-click @values.colour.colours.strength+100,10
-until What next?
-key Esc
-see What next?
-key Esc
-until You find this tour again under Help.
-do help.first
-until What next?
+picture chapters.png
 click @tour.go.2
-until 1 of 2
-picture save.png
-key Ctrl+S
-until 2 of 2
-picture zip.png
-answer first.zip
+until 1 of 3
+END
+echo "a second room"
+follows room-1 'Pull out a room here'
+ask 'drag @tour.from @tour.to'
+ask 'until 2 of 3'
+follows room-2 'button on the exit'
+ask 'drag @tour.from @tour.to'
+ask 'until 3 of 3'
+follows room-3 'First click the monster.'
+steps <<END
 click @tour.mark
-wait 100
-click @popup.make-zip
-until The check needs Zortch.
-click @share.back
+until Now click the door.
+picture room-3-door.png
+click @tour.mark
+until What do you want to do next?
+click @tour.go.3
+until 1 of 2
+END
+echo "walls and light"
+follows walls-1-list 'These are the pictures'
+ask 'click @browser.tiles.1'
+follows walls-1 'right mouse button'
+ask 'click @tour.mark right'
+ask 'until 2 of 2'
+follows walls-2-where 'beside Colour.'
+steps <<END
+click @values.colour
+until Pull the first bar
+picture walls-2.png
+click @values.colour.colours.strength+100,10
+until What do you want to do next?
+click @tour.go.4
+until 1 of 2
+END
+echo "keep it"
+steps <<END
+picture save-1.png
+click @tour.mark
 until 2 of 2
+END
+follows save-2 'Click Make ZIP.'
+steps <<END
+key Esc
+until To give your map to a friend
 click @tour.skip
-until You find this tour again under Help.
+until That was the whole tour.
+click @tour.close
 do view.problems
-until , checked
-see Nothing is wrong
+wait 1000
+until Nothing is wrong
 picture end.png
 END
+exec 5>&-
+wait
 plan=$HOME/nextural-mods/my_first_map/maps/map_first/plan.txt
-has() { grep -Eq "$1" "$plan" || { echo "the map has no $1" >&2; cat "$plan" >&2; exit 1; }; }
+has() { grep -Eq "$1" "$plan" || { echo "the map has no $1" >&2; exit 1; }; }
 has '^ *"start": '
 has '^ *"exit": '
 has '"kind": "gun_shotgun"'
 has '"kind": "beast_brute"'
 has '"from": "room 1", "to": "room 2"'
 has '"color": '
+has '"power": 2'
+rm -f in out errors.txt

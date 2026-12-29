@@ -91,6 +91,7 @@ impl Ui {
         let touch = if live {
             self.touch(name, area_)
         } else {
+            self.name(name, area_);
             Touch::default()
         };
         self.show_icon(touch, area_, icon, on, !live)

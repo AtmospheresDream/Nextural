@@ -39,6 +39,6 @@ A step starts when the window has nothing left to do and the views show the map 
 
 `PLACE` is `x,y` from the upper left corner, `@name` for the middle of a part, or `@name+x,y` from its corner. The name is the one the code gives to the button, field or view: `@tool.room`, `@view.2`, `@values.size.0`, `@menu.file`. A line in an open list is `@popup.` and its words in small letters with hyphens: `@popup.hide-the-rest`. A line that is a command also has the word of the command, `@popup.view.hide-rest`, which stays the same when the words change. The names that menu lines had in 0.1.2 still work, such as `@popup.full-light` for Light as in the game. A wrong name prints the ones that are close.
 
-The list "A first room" and its names `@guide.*` are gone since 0.2.0. The tour takes its place, see [the looks](looks.md#names-for---drive).
+The list "A first room" and its names `@guide.*` are gone since 0.2.0. The tour takes its place, see [the tour](tour.md#names-for---drive).
 
 Lines that start with `#` are left out.

@@ -1,4 +1,3 @@
-use crate::desk::Kind;
 use crate::plan::kinds::{self, Group, KINDS};
 use crate::plan::near::{self, ROCK, Room};
 use crate::plan::size::{Limits, middle};
@@ -21,8 +20,6 @@ pub enum Target {
     Wall(Limits),
     Carry(Limits, Limits),
     Body(Place),
-    View(Kind),
-    Part(&'static str),
 }
 
 pub fn kind(name: &str) -> Option<usize> {
@@ -114,6 +111,23 @@ pub fn waits(plan: &Value) -> bool {
     })
 }
 
+pub fn lamp(plan: &Value) -> Option<Place> {
+    let own = first(plan).map(|r| r.place);
+    let near = |row: &Value| {
+        let at = rows::numbers(row.get("at"));
+        own.is_some() && at.and_then(|at| room_at(plan, at)).map(|r| r.place) == own
+    };
+    let near = list(plan, "lights").find(|(_, row)| near(row));
+    let any = near.or_else(|| list(plan, "lights").next());
+    any.map(|(i, _)| Place::row("lights", i))
+}
+
+pub fn lamps(plan: &Value) -> Vec<f64> {
+    let power = |(_, row): (usize, &Value)| row.get("power").and_then(Value::as_f64);
+    let all = list(plan, "lights").map(power);
+    all.map(|p| p.unwrap_or(1.0)).collect()
+}
+
 pub fn is_coloured(row: &Value) -> bool {
     let tint = rows::numbers::<3>(row.get("color")).unwrap_or([1.0; 3]);
     let (low, high) = tint
@@ -169,7 +183,7 @@ pub fn can(word: &str, plan: &Value) -> bool {
     match word {
         "moves" => spot(plan, "exit").is_some() && exit_next(plan).is_some(),
         "opens" => enemy(plan).is_some() && door(plan).is_some(),
-        "colour" => list(plan, "lights").next().is_some(),
+        "bright" | "undo" | "colour" => lamp(plan).is_some(),
         _ => true,
     }
 }
@@ -177,7 +191,7 @@ pub fn can(word: &str, plan: &Value) -> bool {
 pub fn print(word: &str, plan: &Value) -> Value {
     let keys: &[&str] = match word {
         "room" | "second" => &["rooms", "doors"],
-        "light" | "colour" => &["lights"],
+        "light" | "bright" | "undo" | "colour" => &["lights"],
         "start" => &["start"],
         "exit" | "moves" => &["exit"],
         "gun" | "enemy" | "foe" => &["actors"],

@@ -1,10 +1,12 @@
+pub mod lists;
+pub mod places;
 mod show;
 mod steps;
 
 use super::play::{State, misses};
-use super::{Part, browser, fresh, space};
-use crate::commands::Do;
-use crate::desk::{Desk, Kind, Page, See, Tool};
+use super::{Part, fresh, space};
+use crate::commands::{self, Do};
+use crate::desk::{Desk, Kind, Page, TOOLS, Tool};
 use crate::files::Files;
 use crate::keys;
 use crate::paint::Area;
@@ -40,15 +42,34 @@ pub enum Mark {
     BeforeStart,
     BeforeExit,
     Exit,
-    EnemyThenDoor,
-    Place(&'static str),
+    Foe,
+    Door,
+    Lamp,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Act {
+    See,
+    Try,
+    Take(Hand),
+    Choose(Mark),
+    Map(Mark),
+    Look,
+    Pick,
+    Paint,
+    Drop,
+    Press,
+}
+
+pub struct Beat {
+    pub key: &'static str,
+    pub act: Act,
 }
 
 pub struct Step {
     pub word: &'static str,
-    pub says: &'static str,
-    pub hand: Hand,
-    pub mark: Mark,
+    pub title: &'static str,
+    pub beats: &'static [Beat],
 }
 
 pub struct Chapter {
@@ -56,166 +77,145 @@ pub struct Chapter {
     pub steps: &'static [Step],
 }
 
-const fn step(word: &'static str, says: &'static str, hand: Hand, mark: Mark) -> Step {
-    Step {
-        word,
-        says,
-        hand,
-        mark,
-    }
+macro_rules! steps {
+    ($($word:literal $title:literal { $($key:literal $act:expr),+ })+) => {
+        &[$(Step {
+            word: $word,
+            title: $title,
+            beats: &[$(Beat { key: $key, act: $act }),+],
+        }),+]
+    };
 }
 
-pub const FIRST: [Step; 8] = [
-    step(
-        "room",
-        "Everything is rock. Drag a box here to cut out a room.",
-        Hand::Room,
-        Mark::Rock,
-    ),
-    step(
-        "light",
-        "It is dark in there. Click where a lamp should hang.",
-        Hand::Light,
-        Mark::Middle,
-    ),
-    step(
-        "inside",
-        "Hold the right button in the 3D picture. Then fly with W A S D.",
-        Hand::Select,
-        Mark::Place("3D"),
-    ),
-    step(
-        "start",
-        "Click where the player starts. Drag the way he should look.",
-        Hand::Thing("start"),
-        Mark::West,
-    ),
-    step(
-        "exit",
-        "Now the way out. Click the wall at the other end.",
-        Hand::Thing("exit"),
-        Mark::EastWall,
-    ),
-    step(
-        "gun",
-        "Give him a shotgun. Click in front of him.",
-        Hand::Thing("gun_shotgun"),
-        Mark::BeforeStart,
-    ),
-    step(
-        "enemy",
-        "Put an enemy near the exit. Another kind is in the list.",
-        Hand::Thing("beast_brute"),
-        Mark::BeforeExit,
-    ),
-    step(
-        "play",
-        "Play it. Walk with W A S D and press the exit with E.",
-        Hand::Select,
-        Mark::Place("map.play"),
-    ),
-];
+const FOE: Hand = Hand::Thing("beast_brute");
 
-pub const CHAPTERS: [Chapter; 3] = [
+pub const CHAPTERS: [Chapter; 5] = [
     Chapter {
-        title: "A second room behind a locked door",
-        steps: &[
-            step(
-                "second",
-                "Cut a second room beside it. The door comes by itself.",
-                Hand::Room,
-                Mark::Beside,
-            ),
-            step(
-                "moves",
-                "Drag the exit into the new room.",
-                Hand::Select,
-                Mark::Exit,
-            ),
-            step(
-                "foe",
-                "Put an enemy into the first room.",
-                Hand::Thing("beast_brute"),
-                Mark::BeforeExit,
-            ),
-            step(
-                "opens",
-                "Click the enemy, then the door. It opens when he is dead.",
-                Hand::Connect,
-                Mark::EnemyThenDoor,
-            ),
-        ],
+        title: "Your first map",
+        steps: steps! {
+            "room" "A room" {
+                "room" Act::Take(Hand::Room), "room.here" Act::Map(Mark::Rock)
+            }
+            "light" "A lamp" {
+                "light" Act::Take(Hand::Light), "light.here" Act::Map(Mark::Middle)
+            }
+            "inside" "Look round" {
+                "away" Act::Take(Hand::Select), "inside" Act::Look
+            }
+            "bright" "A brighter lamp" {
+                "away" Act::Take(Hand::Select), "bright.here" Act::Choose(Mark::Lamp), "bright" Act::Press
+            }
+            "undo" "Take it back" {
+                "undo.here" Act::Choose(Mark::Lamp), "undo.drop" Act::Drop, "undo" Act::Press
+            }
+            "start" "The player" {
+                "start" Act::Take(Hand::Thing("start")), "start.here" Act::Map(Mark::West)
+            }
+            "exit" "The exit" {
+                "exit" Act::Take(Hand::Thing("exit")), "exit.here" Act::Map(Mark::EastWall)
+            }
+            "gun" "A weapon" {
+                "gun" Act::Take(Hand::Thing("gun_shotgun")), "gun.here" Act::Map(Mark::BeforeStart)
+            }
+            "enemy" "A monster" {
+                "enemy" Act::Take(FOE), "enemy.here" Act::Map(Mark::BeforeExit)
+            }
+            "play" "Play it" { "play" Act::Press }
+        },
+    },
+    Chapter {
+        title: "A second room and a locked door",
+        steps: steps! {
+            "second" "Another room" {
+                "second" Act::Take(Hand::Room), "second.here" Act::Map(Mark::Beside)
+            }
+            "moves" "The exit moves" {
+                "away" Act::Take(Hand::Select), "moves.here" Act::Map(Mark::Exit)
+            }
+            "foe" "A monster" {
+                "enemy" Act::Take(FOE), "foe.here" Act::Map(Mark::BeforeExit)
+            }
+            "opens" "The locked door" {
+                "connect" Act::Take(Hand::Connect), "opens.foe" Act::Choose(Mark::Foe), "opens.door" Act::Map(Mark::Door)
+            }
+        },
     },
     Chapter {
         title: "Walls and light",
-        steps: &[
-            step(
-                "walls",
-                "Pick a texture. Then right click the walls in 3D.",
-                Hand::Texture,
-                Mark::Place("browser"),
-            ),
-            step(
-                "colour",
-                "Give the lamp a colour.",
-                Hand::Select,
-                Mark::Place("values.colour"),
-            ),
-        ],
+        steps: steps! {
+            "walls" "Other walls" {
+                "texture" Act::Take(Hand::Texture), "walls.pick" Act::Pick, "walls.here" Act::Paint
+            }
+            "colour" "A coloured lamp" {
+                "away" Act::Take(Hand::Select), "colour.here" Act::Choose(Mark::Lamp), "colour" Act::Press
+            }
+        },
     },
     Chapter {
-        title: "Keep it and hand it on",
-        steps: &[
-            step(
-                "save",
-                "Press Ctrl+S to save it.",
-                Hand::Select,
-                Mark::Place("file.save"),
-            ),
-            step(
-                "zip",
-                "File, Make ZIP. Send that file to a friend.",
-                Hand::Select,
-                Mark::Place("menu.file"),
-            ),
-        ],
+        title: "Save it and give it away",
+        steps: steps! {
+            "save" "Save it" { "save" Act::Press }
+            "zip" "For a friend" { "zip" Act::Press }
+        },
+    },
+    Chapter {
+        title: "A walk through the window",
+        steps: steps! {
+            "walk.tools" "Toolbox" { "walk.tools" Act::See }
+            "walk.map" "Your map from above" { "walk.map" Act::Try }
+            "walk.values" "Properties" { "walk.values" Act::See }
+            "walk.maps" "Map Explorer" { "walk.maps" Act::See }
+            "walk.faults" "Problems" { "walk.faults" Act::See }
+            "walk.play" "Play" { "walk.play" Act::See }
+            "walk.help" "Help" { "walk.help" Act::See }
+        },
     },
 ];
 
-pub const LAST: usize = CHAPTERS.len();
+pub const FIRST: usize = 0;
+pub const WALK: usize = 4;
+pub const ORDER: [usize; 5] = [WALK, FIRST, 1, 2, 3];
 const TRIES: u8 = 4;
 const ROOM: usize = 0;
-const FOES: usize = 2;
-const GOES: [&str; LAST] = ["tour.go.0", "tour.go.1", "tour.go.2"];
 
-const SMALL: &str = "He would not fit. Pull further.";
-const APART: &str = "Move it beside the first. Then a door fits.";
-const INSIDE: &str = "Inside a room, please.";
-const QUICK: &str = "He is quick there. A little further away is better.";
-const WALK: &str = "Now fly with W A S D, or turn the wheel.";
-const TOOK: &str = "That took the texture off the wall. The right button puts one on.";
-const STONES: &str = "stone";
-const PULL: &str = "Hold the button down and pull to the other corner.";
-const HOLD: &str = "Hold the right button while you press W.";
+const SMALL: &str = "That is too small for anybody to walk in. Pull further.";
+const APART: &str = "It is too far away for a door. Put it closer to the first room.";
+const INSIDE: &str = "That is still rock. Click inside the room.";
+const QUICK: &str =
+    "He is close to the player and finds him at once. A little further away is easier.";
+const ON_FOOT: &str = "Good. Now press W as well, and you walk.";
+const TOOK: &str =
+    "That took the picture off the wall and into your hand. The right button puts one on.";
+const SAME: &str = "That one is on the walls already. Take another one.";
+const PULL: &str = "Hold the left mouse button down and pull to the other corner. Then let go.";
+const ELSEWHERE: &str = "Not here. Pull the room out in the red frame.";
+const HOLD: &str = "Hold the right mouse button down, and press W as well.";
 const WRONG: &str = "That was the left button. Use the right one.";
-const THERE: &str = "Over there, in the 3D picture.";
-const TAKEN: &str = "The next steps need it, so Quarry did it for you.";
+const THERE: &str = "Not here. Do it in the picture with 3D in its corner.";
+const LATER: &str = "Not in the map yet. First click what is in the red frame.";
+const LAMP: &str = "That is not the lamp. It is the small one in the red frame.";
+const FIRST_FOE: &str = "First the monster, then the door.";
+const TAKEN: &str = "The map needs that, so Quarry did it for you.";
+const BUILT: &str = "Quarry has built the first room for you, so that you can begin here.";
+const BRIGHTER: &str = "Change brightness";
+const HIDDEN: &str = "The room is only hidden. Press U, and you see it again.";
+pub const DONE: &str = "That is all there is to it. Now click Next.";
 const STAYS: Duration = Duration::from_secs(9);
-const HIDDEN: &str = "The room is only hidden. U shows it again.";
 
 fn is_extra(word: &str) -> bool {
     word == "foe"
 }
 
 fn steps(chapter: usize) -> &'static [Step] {
-    match chapter {
-        0 => &FIRST,
-        n => CHAPTERS.get(n - 1).map_or(&[], |c| c.steps),
-    }
+    CHAPTERS.get(chapter).map_or(&[], |c| c.steps)
 }
 
 fn step_at(at: (usize, usize)) -> Option<&'static Step> {
     steps(at.0).get(at.1)
+}
+
+fn over() -> (usize, usize) {
+    (FIRST, steps(FIRST).len())
 }
 
 #[derive(Default)]
@@ -224,14 +224,17 @@ pub struct Shared {
     pub at: Option<(usize, usize)>,
     pub home: Option<PathBuf>,
     pub ticks: u8,
-    pub wants: Option<Kind>,
+    pub plays: bool,
     pub covers: Vec<Area>,
+    asks: Option<usize>,
+    row: Option<usize>,
     shown: bool,
     map: Option<String>,
     left: Option<(usize, usize)>,
     past: HashSet<&'static str>,
     again: Option<&'static str>,
     resumes: bool,
+    clicked: bool,
 }
 
 impl Shared {
@@ -255,9 +258,9 @@ impl Shared {
         ) else {
             return;
         };
-        if chapter <= LAST && step <= steps(chapter).len() && !folder.is_empty() {
+        if chapter < CHAPTERS.len() && step <= steps(chapter).len() && !folder.is_empty() {
             self.at = Some((chapter, step));
-            self.ticks = ticks & 7;
+            self.ticks = ticks & 15;
             self.home = Some(folder.into());
             self.resumes = true;
         }
@@ -273,20 +276,43 @@ impl Shared {
     pub fn goes_on(&self) -> Option<String> {
         let (chapter, step) = self.at?;
         let there = self.home.as_ref()?.join(crate::doc::disk::MANIFEST);
-        let all = steps(chapter);
-        let count = all.iter().filter(|s| !is_extra(s.word)).count();
+        let count = steps(chapter).len();
         there.is_file().then(|| {
             let words = "Go on with your first map";
-            if chapter == 0 && step < all.len() {
-                format!("{words}, step {} of {count}", step + 1)
-            } else {
-                words.into()
+            match chapter {
+                WALK => format!("{words}, stop {} of {count} of the walk", step + 1),
+                FIRST if step < count => format!("{words}, step {} of {count}", step + 1),
+                _ => words.into(),
             }
         })
     }
 
+    pub fn is_whole(&self, desk: &Desk) -> bool {
+        self.done && self.is_open(desk) && misses(desk).is_none()
+    }
+
     pub fn forgets(&mut self) {
         (self.at, self.left, self.home) = (None, None, None);
+    }
+
+    fn ticks(&mut self, chapter: usize) {
+        match chapter.checked_sub(1) {
+            Some(bit) => self.ticks |= 1 << bit,
+            None => self.done = true,
+        }
+    }
+
+    fn has(&self, chapter: usize) -> bool {
+        let bit = |bit: usize| self.ticks >> bit & 1 == 1;
+        chapter.checked_sub(1).map_or(self.done, bit)
+    }
+
+    fn goes_to(&mut self, chapter: usize) {
+        for step in steps(chapter) {
+            self.past.remove(step.word);
+        }
+        self.at = Some((chapter, 0));
+        (self.left, self.again) = (None, None);
     }
 
     fn is_here(&self, desk: &Desk) -> bool {
@@ -305,12 +331,31 @@ struct Slip {
     since: Instant,
 }
 
+struct Pressed {
+    which: Button,
+    view: Option<Kind>,
+    framed: bool,
+    version: u64,
+    tool: Tool,
+    kind: usize,
+    texture: String,
+    chosen: Vec<Place>,
+}
+
+#[derive(Default)]
+struct Before {
+    lamps: Vec<f64>,
+    travels: u64,
+    top: ([f64; 3], f64),
+}
+
 #[derive(Default)]
 pub struct Tour {
     begun: Option<(usize, usize)>,
     chapter: Option<usize>,
     looks: steps::Looks,
     kept: Option<Value>,
+    before: Before,
     eye: Option<space::Shared>,
     last: Option<space::Shared>,
     turned: bool,
@@ -318,26 +363,61 @@ pub struct Tour {
     heard: u64,
     seen: Option<(PathBuf, String)>,
     tries: u8,
+    beat: &'static str,
     helps: bool,
+    pushed: Option<&'static str>,
     helped: bool,
     grabs: bool,
-    near: bool,
-    side: Option<(usize, usize)>,
-    stands: Option<([f64; 4], Area)>,
+    types: bool,
     views: Vec<(Kind, Area)>,
-    pressed: Option<(Button, Option<Kind>, u64)>,
+    pressed: Option<Pressed>,
     tells: Option<&'static str>,
     extra: bool,
     links: Vec<show::Link>,
-    page: Option<Area>,
-    bye: Option<show::Bye>,
-    stood: Option<[f32; 2]>,
+    ground: Option<Area>,
+    framed: Option<Area>,
+    stands: Option<show::Stands>,
+    finds: Option<&'static str>,
+    reached: bool,
+    list: Option<Area>,
+    page: usize,
+    bye: Option<Instant>,
 }
 
-fn target(step: &Step, desk: &Desk) -> Option<Target> {
+fn beat(step: &'static Step, desk: &Desk) -> &'static Beat {
+    let done = |b: &&Beat| !is_past(b.act, desk);
+    let last = &step.beats[step.beats.len() - 1];
+    step.beats.iter().find(done).unwrap_or(last)
+}
+
+fn is_past(act: Act, desk: &Desk) -> bool {
+    let chosen = desk.doc.chosen();
+    match act {
+        Act::Take(hand) => in_hand(hand, desk),
+        Act::Choose(Mark::Lamp) => chosen.iter().any(|p| p.list == "lights") || is_gone(desk),
+        Act::Drop => is_gone(desk),
+        Act::Choose(Mark::Foe) => {
+            steps::enemy(desk.doc.kept()).is_some_and(|(foe, _)| desk.doc.is_chosen(&foe))
+        }
+        Act::Pick => is_picked(desk),
+        _ => false,
+    }
+}
+
+fn is_gone(desk: &Desk) -> bool {
+    let last = desk.doc.undo_words();
+    last.is_some_and(|w| w.starts_with("Delete"))
+}
+
+fn target(act: Act, desk: &Desk) -> Option<Target> {
     let plan = desk.doc.kept();
     let spots = || steps::spots(plan);
-    Some(match step.mark {
+    let mark = match act {
+        Act::Choose(mark) | Act::Map(mark) => mark,
+        Act::Drop => Mark::Lamp,
+        _ => return None,
+    };
+    Some(match mark {
         Mark::Rock | Mark::Beside => Target::Pull(steps::beside(plan)),
         Mark::Middle => Target::Spot(size::middle(steps::first(plan)?.limits)),
         Mark::West => {
@@ -354,18 +434,9 @@ fn target(step: &Step, desk: &Desk) -> Option<Target> {
             let (_, _, to) = steps::exit_next(plan)?;
             Target::Carry(steps::around(from, steps::SQUARE * 0.75), to)
         }
-        Mark::EnemyThenDoor => {
-            let (foe, _) = steps::enemy(plan)?;
-            if desk.doc.is_chosen(&foe) {
-                Target::Body(steps::door(plan)?)
-            } else {
-                Target::Body(foe)
-            }
-        }
-        Mark::Place("3D") => Target::View(Kind::Space),
-        Mark::Place("browser") if is_picked(desk) => Target::View(Kind::Space),
-        Mark::Place("browser") => Target::Part("browser.tiles"),
-        Mark::Place(name) => Target::Part(name),
+        Mark::Foe => Target::Body(steps::enemy(plan)?.0),
+        Mark::Door => Target::Body(steps::door(plan)?),
+        Mark::Lamp => Target::Body(steps::lamp(plan)?),
     })
 }
 
@@ -383,78 +454,50 @@ fn is_picked(desk: &Desk) -> bool {
     !desk.column.texture.is_empty() && desk.column.texture != wall_of(desk)
 }
 
-fn in_hand(step: &Step, desk: &Desk) -> bool {
-    let own = thing::kind(desk);
-    match step.hand {
-        Hand::Select => step.word != "moves" || desk.tool == Tool::Select,
-        Hand::Room => desk.tool == Tool::Room && desk.strip.room == ROOM,
-        Hand::Light => desk.tool == Tool::Light,
-        Hand::Connect => desk.tool == Tool::Connect,
-        Hand::Texture => desk.tool == Tool::Texture,
-        Hand::Thing(kind) => {
-            let group = KINDS.iter().find(|k| k.kind == kind).map(|k| k.group);
-            let same = match group {
-                Some(Group::Ends) | None => own.kind == kind,
-                Some(group) => own.group == group,
-            };
-            desk.tool == Tool::Thing && same
-        }
+fn tool_of(hand: Hand) -> Tool {
+    match hand {
+        Hand::Select => Tool::Select,
+        Hand::Room => Tool::Room,
+        Hand::Light => Tool::Light,
+        Hand::Connect => Tool::Connect,
+        Hand::Texture => Tool::Texture,
+        Hand::Thing(_) => Tool::Thing,
     }
 }
 
-fn hand(step: &Step, desk: &mut Desk) {
-    desk.column.tab = 0;
-    let plan = desk.doc.kept().clone();
-    match step.hand {
-        Hand::Select => desk.tool = Tool::Select,
-        Hand::Room => {
-            desk.tool = Tool::Room;
-            desk.strip.room = ROOM;
-            desk.strip.lit = step.word != "room";
-        }
-        Hand::Light => desk.tool = Tool::Light,
-        Hand::Connect => {
-            desk.tool = Tool::Connect;
-            desk.doc.choose(&[]);
-        }
-        Hand::Texture => {
-            desk.tool = Tool::Texture;
-            desk.doc.choose(&[]);
-            if !desk.skins.stock.is_empty() && !is_picked(desk) {
-                desk.browser.from = browser::GAME;
-                desk.browser.find = STONES.into();
-            }
-        }
-        Hand::Thing(kind) => {
-            desk.tool = Tool::Thing;
-            if let Some(at) = steps::kind(kind) {
-                thing::take(desk, at);
-                desk.column.group = if KINDS[at].group == Group::Enemies {
-                    FOES
-                } else {
-                    0
-                };
-            }
-        }
-    }
-    let spots = steps::spots(&plan);
-    desk.strip.angle = match step.word {
-        "start" => spots.map_or(0.0, |s| s.looks),
-        "enemy" | "foe" => spots.map_or(0.0, |s| s.back),
-        _ => 0.0,
+fn in_hand(hand: Hand, desk: &Desk) -> bool {
+    let kind = match hand {
+        Hand::Thing(kind) => kind,
+        _ => return desk.tool == tool_of(hand),
     };
-    match step.word {
-        "light" | "second" => desk.doc.choose(&[]),
-        "moves" => desk.doc.choose(&[Place::whole("exit")]),
-        "colour" => desk.doc.choose(&[Place::row("lights", 0)]),
-        _ => {}
+    let own = thing::kind(desk);
+    let clicked = desk.tour.clicked;
+    let same = steps::kind(kind).is_some_and(|i| KINDS[i].group == own.group);
+    let right = own.kind == kind && (kind != "start" || clicked);
+    let other = same && clicked && own.group != Group::Ends;
+    desk.tool == Tool::Thing && (right || other)
+}
+
+fn name_of(tool: Tool) -> &'static str {
+    let mut all = TOOLS.iter().copied().flatten();
+    let own = all.find(|t| t.0 == tool);
+    own.map_or("", |t| commands::of(t.1).name)
+}
+
+fn takes(hand: Hand, desk: &mut Desk) {
+    desk.tool = tool_of(hand);
+    if let Hand::Thing(kind) = hand
+        && let Some(at) = steps::kind(kind)
+    {
+        thing::take(desk, at);
+        desk.column.group = 0;
+        desk.tour.clicked = true;
     }
 }
 
 fn loose(desk: &mut Desk) {
     desk.strip.lit = true;
     desk.strip.angle = 0.0;
-    desk.tour.wants = None;
     desk.tour.covers.clear();
 }
 
@@ -483,6 +526,15 @@ impl Tour {
     }
 
     fn quiets(&mut self, ui: &mut Ui) {
+        if let Some(since) = self.bye {
+            let since = since.elapsed();
+            if ui.acts() || since >= STAYS {
+                self.bye = None;
+                ui.again();
+            } else {
+                ui.wake_in(STAYS - since);
+            }
+        }
         let Some(slip) = self.slip.as_ref().filter(|s| s.words != HIDDEN) else {
             return;
         };
@@ -495,72 +547,116 @@ impl Tour {
         }
     }
 
-    fn slipped(&mut self, step: &Step, ui: &mut Ui, desk: &Desk) {
-        let version = desk.doc.version();
-        if let Some(which) = ui.presses() {
-            let on_words = desk.tour.covers.iter().any(|a| a.has(ui.mouse));
-            let kind = self.views.iter().find(|v| v.1.has(ui.mouse)).map(|v| v.0);
-            let kind = kind.filter(|_| !on_words);
-            self.pressed = Some((which, kind, version));
+    fn presses(&mut self, ui: &Ui, desk: &mut Desk) {
+        let Some(which) = ui.presses() else {
+            return;
+        };
+        if self.ground.is_some_and(|g| g.has(ui.mouse)) {
             return;
         }
-        let looks = step.word == "inside";
+        let view = self.views.iter().find(|v| v.1.has(ui.mouse)).map(|v| v.0);
+        let framed = self.framed.is_some_and(|f| f.has(ui.mouse));
+        if ui.is_free() && self.list.is_some_and(|l| l.has(ui.mouse)) {
+            desk.tour.clicked = true;
+        }
+        self.pressed = Some(Pressed {
+            which,
+            view,
+            framed,
+            version: desk.doc.version(),
+            tool: desk.tool,
+            kind: desk.column.kind,
+            texture: desk.column.texture.clone(),
+            chosen: desk.doc.chosen().to_vec(),
+        });
+    }
+
+    fn slipped(&mut self, step: &'static Step, ui: &mut Ui, desk: &mut Desk) {
+        if ui.presses().is_some() {
+            return;
+        }
+        let now = beat(step, desk);
+        let looks = now.act == Act::Look;
         if looks && !ui.is_held() && ui.is_down('w' as u32) && self.slip.is_none() {
             self.slips(HOLD, ui.mouse);
             return;
         }
-        if ui.is_held() {
+        if ui.is_held() || !ui.is_free() && !looks {
             return;
         }
-        let Some((which, kind, was)) = self.pressed.take() else {
+        let Some(was) = self.pressed.take() else {
             return;
         };
-        if was != version || draft::is_on(desk) || self.slip.is_some() {
+        if was.version != desk.doc.version() || draft::is_on(desk) || self.slip.is_some() {
             return;
         }
-        let words = match (step.word, which, kind) {
-            ("room" | "second", Button::Left, Some(Kind::Top)) => PULL,
-            ("inside", Button::Left, Some(Kind::Space)) => WRONG,
-            ("inside", Button::Right, Some(kind)) if kind != Kind::Space => {
+        if let Some(words) = self.answer(now.act, &was, desk) {
+            if words == THERE || words == HOLD {
                 ui.shut_popup();
-                THERE
             }
-            ("inside", Button::Right, Some(Kind::Space)) if !self.turned => {
-                ui.shut_popup();
-                HOLD
+            self.slips(&words, ui.mouse);
+        }
+    }
+
+    fn answer(&self, act: Act, was: &Pressed, desk: &mut Desk) -> Option<String> {
+        let words = match (act, was.which, was.view) {
+            (Act::Take(hand), Button::Left, None) => {
+                let wants = tool_of(hand);
+                let own = if desk.tool != was.tool && desk.tool != wants {
+                    name_of(desk.tool)
+                } else if wants == Tool::Thing && desk.column.kind != was.kind && !was.framed {
+                    thing::kind(desk).name
+                } else {
+                    return None;
+                };
+                return Some(format!("That is {own}. Click the one in the red frame."));
             }
-            _ => return,
+            (Act::Take(_) | Act::Pick, Button::Left, Some(_)) => LATER,
+            (Act::Map(Mark::Rock | Mark::Beside), Button::Left, Some(Kind::Top)) => PULL,
+            (Act::Choose(Mark::Lamp), Button::Left, Some(_)) => {
+                let new = desk.doc.chosen() != was.chosen;
+                return (new && !desk.doc.chosen().is_empty()).then(|| LAMP.into());
+            }
+            (Act::Choose(Mark::Foe), Button::Left, Some(_)) => {
+                if desk.doc.chosen().is_empty() {
+                    return None;
+                }
+                desk.doc.choose(&[]);
+                FIRST_FOE
+            }
+            (Act::Pick, Button::Left, None) if desk.column.texture == wall_of(desk) => {
+                let again = was.framed && was.tool == desk.tool;
+                return again.then(|| SAME.into());
+            }
+            (Act::Look, Button::Left, Some(Kind::Space)) => WRONG,
+            (Act::Look, Button::Right, Some(kind)) if kind != Kind::Space => THERE,
+            (Act::Look, Button::Right, Some(Kind::Space)) if !self.turned => HOLD,
+            (Act::Paint, Button::Left, Some(Kind::Space)) if desk.column.texture == was.texture => {
+                WRONG
+            }
+            _ => return None,
         };
-        self.slips(words, ui.mouse);
+        Some(words.into())
     }
 
     pub fn keys(&mut self, ui: &mut Ui, desk: &mut Desk) {
-        if self.bye.is_some() && ui.acts() {
-            self.bye = None;
-        }
-        if !desk.tour.shown {
+        if self.ground.is_none() {
             return;
         }
-        let mut hit = None;
-        for link in self.links.iter_mut().filter(|l| l.live) {
-            let touch = ui.touch(link.name, link.area);
-            link.over = touch.over;
-            link.down = touch.over && touch.held.is_some();
-            let pushed = ui.pushed(link.name);
-            self.helps |= ui.has_focus(link.name);
-            if touch.click || pushed {
-                hit = Some(link.name);
+        for link in self.links.iter().filter(|l| l.live) {
+            ui.touch(link.name, link.area);
+            if ui.pushed(link.name) {
+                self.pushed = Some(link.name);
             }
+            self.helps |= ui.has_focus(link.name);
         }
-        if let Some(page) = self.page {
-            ui.touch("tour.page", page);
-            ui.wheel(page);
+        if let Some(ground) = self.ground {
+            ui.touch("tour.note", ground);
         }
-        if let Some(name) = hit {
-            self.acts(name, desk);
-            ui.again();
-        } else if self.may_end(ui, desk) && ui.key(keys::ESC).is_some() {
-            self.ends(desk);
+        if self.may_end(ui, desk) && ui.key(keys::ESC).is_some() {
+            if self.finds.take().is_none() {
+                self.ends(desk);
+            }
             ui.again();
         }
     }
@@ -568,12 +664,27 @@ impl Tour {
     fn may_end(&self, ui: &Ui, desk: &Desk) -> bool {
         let path = desk.tool == Tool::Room && desk.strip.room != ROOM;
         let half = desk.tool == Tool::Connect && !desk.doc.chosen().is_empty();
-        let busy = desk.aims().is_some() || desk.preview.is_some() || self.grabs;
+        let busy = desk.aims().is_some() || desk.preview.is_some() || self.grabs || self.types;
         let draws = draft::is_on(desk) || desk.doc.is_sketch() || ui.is_held();
         !(path || half || busy || draws)
     }
 
     fn acts(&mut self, name: &'static str, desk: &mut Desk) {
+        match name {
+            "tour.shut" => {
+                self.finds = None;
+                return;
+            }
+            "tour.list" => {
+                self.finds = None;
+                desk.order(Do::TourWhere);
+                return;
+            }
+            "tour.game" => return desk.order(Do::Game),
+            "tour.stop" => return desk.order(Do::StopPlay),
+            "tour.end" => return self.ends(desk),
+            _ => {}
+        }
         let Some((chapter, at)) = desk.tour.at else {
             return;
         };
@@ -581,52 +692,71 @@ impl Tour {
             draft::keep(desk);
         }
         self.slip = None;
-        let step = step_at((chapter, at));
+        let Some(step) = step_at((chapter, at)) else {
+            return;
+        };
         match name {
-            "tour.back" if at == 0 => desk.tour.at = Some((0, FIRST.len())),
-            "tour.back" => {
-                if let Some(before) = step_at((chapter, at - 1)) {
-                    desk.tour.past.remove(before.word);
-                    desk.tour.again = Some(before.word);
-                    self.kept = Some(steps::print(before.word, desk.doc.kept()));
-                }
-            }
+            "tour.back" => self.goes_back(chapter, at, desk),
             "tour.skip" => {
                 desk.tour.again = None;
-                if let Some(step) = step {
-                    let needed =
-                        ["room", "light", "start", "exit", "second", "foe"].contains(&step.word);
-                    if needed && !steps::is_done(step.word, desk.doc.kept(), &self.looks) {
-                        self.does(step, desk);
-                        self.tells = Some(TAKEN);
-                    }
+                let needed =
+                    ["room", "light", "start", "exit", "second", "foe"].contains(&step.word);
+                if needed && !steps::is_done(step.word, desk.doc.kept(), &self.looks) {
+                    self.does(step, desk);
+                    self.tells = Some(TAKEN);
+                }
+                desk.tour.past.insert(step.word);
+            }
+            "tour.walked" => {
+                for step in steps(WALK) {
                     desk.tour.past.insert(step.word);
                 }
             }
-            "tour.take" => {
-                if let Some(step) = step {
-                    self.prepares(step, desk);
-                }
-            }
+            "tour.take" => self.tries = TRIES,
             "tour.do" => {
-                if let Some(step) = step {
-                    self.helped = true;
-                    self.does(step, desk);
-                }
-            }
-            "tour.end" | "tour.enough" => self.ends(desk),
-            "tour.game" => desk.order(Do::Game),
-            "tour.stop" => desk.order(Do::StopPlay),
-            name => {
-                if let Some(n) = GOES.iter().position(|g| *g == name) {
-                    for step in steps(n + 1) {
-                        desk.tour.past.remove(step.word);
+                self.helped = true;
+                match beat(step, desk).act {
+                    Act::Take(hand) => takes(hand, desk),
+                    Act::Choose(mark) => {
+                        if let Some(Target::Body(place)) = target(Act::Choose(mark), desk) {
+                            desk.doc.choose(&[place]);
+                        }
                     }
-                    desk.tour.at = Some((n + 1, 0));
-                    self.chapter = None;
+                    Act::Drop => desk.order(Do::Delete),
+                    _ => self.does(step, desk),
                 }
+                self.helps = true;
+            }
+            _ => {}
+        }
+    }
+
+    fn goes_back(&mut self, chapter: usize, at: usize, desk: &mut Desk) {
+        let mut to = at;
+        while to > 0 {
+            to -= 1;
+            let word = steps(chapter)[to].word;
+            desk.tour.past.remove(word);
+            if !is_extra(word) || self.extra {
+                break;
             }
         }
+        if to == at {
+            desk.tour.at = Some(if chapter == FIRST {
+                let last = steps(WALK).len() - 1;
+                desk.tour.past.remove(steps(WALK)[last].word);
+                (WALK, last)
+            } else {
+                over()
+            });
+            return;
+        }
+        let word = steps(chapter)[to].word;
+        if word == "bright" && desk.doc.undo_words() == Some(BRIGHTER) {
+            desk.doc.undo();
+        }
+        desk.tour.again = (chapter != WALK).then_some(word);
+        self.kept = Some(steps::print(word, desk.doc.kept()));
     }
 
     fn ends(&mut self, desk: &mut Desk) {
@@ -634,11 +764,18 @@ impl Tour {
         desk.tour.again = None;
         desk.tour.shown = false;
         loose(desk);
-        self.bye = self.stood.map(show::Bye::new);
+        self.bye = Some(Instant::now());
+        self.quits();
+    }
+
+    fn quits(&mut self) {
         self.links.clear();
-        self.page = None;
+        self.ground = None;
+        self.framed = None;
+        self.stands = None;
         self.slip = None;
         self.begun = None;
+        self.pressed = None;
     }
 
     fn does(&mut self, step: &'static Step, desk: &mut Desk) {
@@ -663,6 +800,16 @@ impl Tour {
                 }
                 desk.tour.past.insert(step.word);
             }
+            ("bright", _) => {
+                if let Some(lamp) = steps::lamp(&plan) {
+                    desk.doc.change(BRIGHTER, |plan| {
+                        if let Some(row) = rows::row_mut(plan, &lamp) {
+                            row["power"] = json!(2);
+                        }
+                    });
+                }
+            }
+            ("undo", _) => desk.order(Do::Undo),
             ("start", Some(s)) => puts(desk, "start", s.start, s.looks),
             ("exit", Some(s)) => puts(desk, "exit", s.exit, s.back),
             ("gun", Some(s)) => puts(desk, "gun_shotgun", s.gun, 0.0),
@@ -678,26 +825,15 @@ impl Tour {
                     connect::join(desk, &[foe], door);
                 }
             }
-            ("walls", _) => {
-                let wall = wall_of(desk);
-                let floor = rows::word(&plan, "floor").to_owned();
-                let usual = if floor.is_empty() { "tile356" } else { &floor };
-                let own = desk.column.texture.clone();
-                let new = if is_picked(desk) { &own } else { usual };
-                if let Some(room) = steps::first(&plan).filter(|_| *new != wall) {
-                    desk.doc.change(&format!("Put {new} on"), |plan| {
-                        if let Some(row) = rows::row_mut(plan, &room.place) {
-                            row["wall"] = json!(new);
+            ("walls", _) => self.papers(&plan, desk),
+            ("colour", _) => {
+                if let Some(lamp) = steps::lamp(&plan) {
+                    desk.doc.change("Change colour", |plan| {
+                        if let Some(row) = rows::row_mut(plan, &lamp) {
+                            row["color"] = json!([1, 0.55, 0.2]);
                         }
                     });
                 }
-            }
-            ("colour", _) => {
-                desk.doc.change("Colour of the light", |plan| {
-                    if let Some(row) = rows::row_mut(plan, &Place::row("lights", 0)) {
-                        row["color"] = json!([1, 0.55, 0.2]);
-                    }
-                });
             }
             ("save", _) => desk.order(Do::Save),
             ("zip", _) => desk.order(Do::MakeZip),
@@ -709,36 +845,36 @@ impl Tour {
         self.last = Some(desk.space);
     }
 
-    fn prepares(&mut self, step: &'static Step, desk: &mut Desk) {
-        let top = matches!(
-            target(step, desk),
-            Some(
-                Target::Pull(_)
-                    | Target::Spot(_)
-                    | Target::Look(..)
-                    | Target::Wall(_)
-                    | Target::Carry(..)
-                    | Target::Body(_)
-            )
-        );
-        desk.tour.wants = top.then_some(Kind::Top);
-        if top {
-            desk.windows.flat = Kind::Top;
-            if !matches!(desk.windows.see, See::Plan | See::Four) {
-                desk.windows.see = See::Split;
+    fn papers(&mut self, plan: &Value, desk: &mut Desk) {
+        let floor = rows::word(plan, "floor").to_owned();
+        let usual = if floor.is_empty() { "tile356" } else { &floor };
+        if !is_picked(desk) {
+            desk.column.texture = usual.to_owned();
+            return;
+        }
+        let new = desk.column.texture.clone();
+        if let Some(room) = steps::first(plan) {
+            desk.doc.change(&format!("Put {new} on"), |plan| {
+                if let Some(row) = rows::row_mut(plan, &room.place) {
+                    row["wall"] = json!(new);
+                }
+            });
+        }
+    }
+
+    fn builds(&mut self, desk: &mut Desk) {
+        let wants = ["room", "light", "start", "exit"];
+        for step in steps(FIRST).iter().filter(|s| wants.contains(&s.word)) {
+            if !steps::is_done(step.word, desk.doc.kept(), &self.looks) {
+                self.does(step, desk);
+                self.tells = Some(BUILT);
             }
         }
-        desk.shown.rooms = true;
-        desk.shown.lights = true;
-        desk.shown.doors = true;
-        desk.shown.enemies = true;
-        desk.shown.items = true;
-        if desk.doc.hidden().iter().any(|p| p.list == "rooms") {
-            desk.doc.show_all();
+        if self.tells == Some(BUILT)
+            && let Some(room) = steps::first(desk.doc.kept())
+        {
+            view::look_at(desk, room.limits, true);
         }
-        hand(step, desk);
-        self.tries = TRIES;
-        self.side = None;
     }
 
     fn begins(&mut self, at: (usize, usize), step: &'static Step, desk: &mut Desk) {
@@ -751,16 +887,23 @@ impl Tour {
         self.eye = Some(desk.space);
         self.last = self.eye;
         self.turned = false;
-        if at == (0, 0) && steps::first(&plan).is_none() {
+        self.tries = TRIES;
+        let place = &desk.flat.places[Kind::Top as usize];
+        self.before = Before {
+            lamps: steps::lamps(&plan),
+            travels: desk.doc.travels(),
+            top: (place.at, place.zoom),
+        };
+        desk.tour.clicked = false;
+        if at == (FIRST, 0) && steps::first(&plan).is_none() {
             desk.grid.on = true;
             desk.grid.snap = true;
             desk.grid.size = steps::SQUARE as u32;
-            self.near = true;
         }
         if step.word == "play" && desk.play.state == State::Rest {
             desk.play.played = false;
         }
-        self.prepares(step, desk);
+        self.readies(step, &plan, desk);
         let shape = desk.live.shape.clone();
         if !view::walk::is_in_air(&shape.geometry, desk.space.at)
             && let Some(room) = steps::first(&plan)
@@ -769,16 +912,45 @@ impl Tour {
             self.eye = Some(desk.space);
             self.last = self.eye;
         }
-        if came == Some("walls") && desk.browser.find == STONES {
-            desk.browser.find.clear();
-            desk.browser.from = 0;
-        }
         if came == Some("enemy") && steps::is_quick(&plan) {
             self.slips(QUICK, [-1.0; 2]);
         }
         if let Some(words) = self.tells.take() {
             self.slips(words, [-1.0; 2]);
             self.helps = false;
+        }
+    }
+
+    fn readies(&self, step: &'static Step, plan: &Value, desk: &mut Desk) {
+        let maps = |b: &Beat| matches!(b.act, Act::Map(_) | Act::Choose(_));
+        let top = step.beats.iter().any(maps);
+        if top {
+            desk.windows.flat = Kind::Top;
+        }
+        desk.shown.rooms = true;
+        desk.shown.lights = true;
+        desk.shown.doors = true;
+        desk.shown.enemies = true;
+        desk.shown.items = true;
+        if desk.doc.hidden().iter().any(|p| p.list == "rooms") {
+            desk.doc.show_all();
+        }
+        desk.strip.lit = step.word != "room";
+        if matches!(step.word, "room" | "second") {
+            desk.strip.room = ROOM;
+        }
+        let spots = steps::spots(plan);
+        desk.strip.angle = match step.word {
+            "start" => spots.map_or(0.0, |s| s.looks),
+            "enemy" | "foe" => spots.map_or(0.0, |s| s.back),
+            _ => 0.0,
+        };
+        desk.column.find.clear();
+        if matches!(
+            step.word,
+            "light" | "inside" | "bright" | "second" | "moves" | "opens" | "colour"
+        ) {
+            desk.doc.choose(&[]);
         }
     }
 
@@ -794,14 +966,19 @@ impl Tour {
         if said.contains(".zip is ready") {
             desk.tour.past.insert("zip");
         } else if said == room::NOT_HERE {
-            self.slips(&said, ui.mouse);
+            self.slips(ELSEWHERE, ui.mouse);
         } else if said == "Click inside a room." {
             self.slips(INSIDE, ui.mouse);
-        } else if word == "walls" && said.starts_with("Right click puts ") {
+        } else if word == "walls" && said.starts_with("Right click puts ") && self.on_space(ui) {
             self.slips(TOOK, ui.mouse);
         } else if word == "play" && desk.play.state == State::Rest && desk.play.failed {
             self.slips(&said, [-1.0; 2]);
         }
+    }
+
+    fn on_space(&self, ui: &Ui) -> bool {
+        let mut all = self.views.iter();
+        all.any(|(kind, a)| *kind == Kind::Space && a.has(ui.mouse))
     }
 
     fn draws(&mut self, step: &'static Step, ui: &Ui, desk: &mut Desk) {
@@ -835,17 +1012,23 @@ impl Tour {
         if moved(&eye, &now) >= steps::SQUARE {
             desk.tour.past.insert("inside");
         } else if self.slip.is_none() {
-            self.slips(WALK, ui.mouse);
+            self.slips(ON_FOOT, ui.mouse);
         }
     }
 
     fn watches(&mut self, ui: &mut Ui, desk: &mut Desk) {
+        self.presses(ui, desk);
         let Some(step) = self.step(desk) else {
             return;
         };
         self.draws(step, ui, desk);
         self.slipped(step, ui, desk);
+        let rests = !ui.is_held() && !desk.doc.is_sketch();
         match step.word {
+            "walk.map" => {
+                let place = &desk.flat.places[Kind::Top as usize];
+                self.turned |= self.before.top != (place.at, place.zoom);
+            }
             "inside" => self.flies(ui, desk),
             "light" => {
                 let plan = desk.doc.kept();
@@ -855,6 +1038,19 @@ impl Tour {
                     desk.doc.undo();
                     self.slips(INSIDE, ui.mouse);
                 }
+            }
+            "bright" if rests && self.begun.is_some() => {
+                let now = steps::lamps(desk.doc.kept());
+                if now.len() == self.before.lamps.len() && now != self.before.lamps {
+                    desk.tour.past.insert("bright");
+                }
+            }
+            "undo"
+                if self.begun.is_some()
+                    && self.before.travels != desk.doc.travels()
+                    && steps::lamp(desk.doc.kept()).is_some() =>
+            {
+                desk.tour.past.insert("undo");
             }
             "play" if desk.play.played && desk.play.state == State::Rest => {
                 desk.tour.past.insert("play");
@@ -875,32 +1071,44 @@ impl Tour {
             return;
         };
         let all = steps(chapter);
-        if at >= all.len() && misses(desk).is_some() && !ui.is_held() && !desk.doc.is_sketch() {
-            for word in ["room", "start", "exit"] {
-                desk.tour.past.remove(word);
-            }
-            desk.tour.at = Some((0, 0));
-            ui.again();
-            return;
-        }
         if at >= all.len() {
             if self.begun != Some((chapter, at)) {
                 self.begun = Some((chapter, at));
-                self.side = None;
-                self.tries = TRIES;
                 desk.tool = Tool::Select;
                 loose(desk);
+                ui.open_dialog(lists::CHAPTERS);
+            } else if ui.is_free() {
+                desk.tour.left = desk.tour.at.take();
+                desk.tour.shown = false;
+                desk.tour.plays = true;
+                self.quits();
             }
             return;
         }
         if ui.is_held() || desk.doc.is_sketch() {
             return;
         }
-        let plan = desk.doc.kept().clone();
-        if self.chapter.replace(chapter) != Some(chapter) {
-            self.looks = steps::looks(&plan);
+        if self.chapter != Some(chapter) {
+            if !desk.live.is_fresh(&desk.doc) {
+                return;
+            }
+            self.chapter = Some(chapter);
+            desk.tool = Tool::Select;
+            if (1..WALK).contains(&chapter) {
+                self.builds(desk);
+            }
+            self.looks = steps::looks(desk.doc.kept());
             self.extra = false;
         }
+        if self
+            .begun
+            .and_then(step_at)
+            .is_some_and(|s| s.word == "undo")
+            && is_gone(desk)
+        {
+            return;
+        }
+        let plan = desk.doc.kept().clone();
         if std::mem::take(&mut desk.tour.resumes) {
             for step in &all[..at] {
                 if !steps::is_done(step.word, &plan, &self.looks) {
@@ -921,7 +1129,8 @@ impl Tour {
             let open = |s: &Step| match desk.tour.again {
                 Some(word) => s.word == word,
                 None => {
-                    !desk.tour.past.contains(s.word) && !done(s.word) && steps::can(s.word, &plan)
+                    let can = steps::can(s.word, &plan);
+                    !desk.tour.past.contains(s.word) && !done(s.word) && can
                 }
             };
             all.iter().position(open).unwrap_or(all.len())
@@ -934,14 +1143,11 @@ impl Tour {
             to = next(desk);
         }
         let Some(step) = all.get(to) else {
-            if chapter == 0 {
-                desk.tour.done = true;
+            desk.tour.ticks(chapter);
+            if chapter == WALK && !desk.tour.is_whole(desk) {
+                desk.tour.goes_to(FIRST);
             } else {
-                desk.tour.ticks |= 1 << (chapter - 1);
-            }
-            desk.tour.at = Some((0, FIRST.len()));
-            if desk.tour.ticks == 7 && chapter > 0 {
-                self.ends(desk);
+                desk.tour.at = Some(over());
             }
             ui.again();
             return;
@@ -964,8 +1170,52 @@ impl Tour {
         }
         self.seen = now;
         let bare = self.seen.is_some() && steps::first(desk.doc.kept()).is_none();
-        if bare && desk.tool == Tool::Select {
+        if bare && desk.tool == Tool::Select && desk.tour.at.is_none() {
             desk.tool = Tool::Room;
+        }
+    }
+
+    fn starts(&mut self, desk: &mut Desk) {
+        self.begun = None;
+        self.chapter = None;
+        self.bye = None;
+        self.finds = None;
+        let asks = desk.tour.asks.take();
+        if desk.tour.is_open(desk) {
+            let left = desk.tour.at.or(desk.tour.left.take());
+            match asks {
+                Some(chapter) => desk.tour.goes_to(chapter),
+                None => desk.tour.at = left.or(Some((WALK, 0))),
+            }
+            desk.tour.map = None;
+            desk.page = Page::Map;
+            return;
+        }
+        desk.first.fault.clear();
+        if desk.tour.goes_on().is_some() {
+            if let Some(chapter) = asks {
+                desk.tour.goes_to(chapter);
+            }
+            desk.tour.resumes = asks.is_none();
+            desk.tour.map = None;
+            desk.wanted.extend(desk.tour.home.clone());
+            return;
+        }
+        match fresh::first_map(desk) {
+            Ok(folder) => {
+                desk.tour = Shared {
+                    done: desk.tour.done,
+                    ticks: desk.tour.ticks,
+                    at: Some((asks.unwrap_or(WALK), 0)),
+                    home: Some(folder.clone()),
+                    ..Shared::default()
+                };
+                desk.wanted.push(folder);
+            }
+            Err(why) => {
+                desk.say(&why);
+                desk.first.fault = why;
+            }
         }
     }
 }
@@ -977,12 +1227,20 @@ impl Part for Tour {
         self.hears(ui, desk);
         let was = desk.tour.shown;
         desk.tour.shown = desk.tour.is_here(desk);
+        if desk.tour.shown || self.finds.is_some() || self.bye.is_some() {
+            ui.places.get_or_insert_default();
+        }
+        if self.finds.is_some() {
+            let shut = self.reached && ui.presses().is_some() && ui.is_free();
+            let on_note = self.ground.is_some_and(|g| g.has(ui.mouse));
+            if shut && !on_note || desk.page != Page::Map || !desk.facts.map {
+                self.finds = None;
+            }
+        }
         if !desk.tour.shown {
             if was {
                 loose(desk);
-                self.links.clear();
-                self.page = None;
-                self.slip = None;
+                self.quits();
             }
             self.begun = None;
             return;
@@ -991,60 +1249,36 @@ impl Part for Tour {
         if desk.tour.map.is_none() {
             desk.tour.map = desk.doc.map().map(str::to_owned);
         }
-        ui.places.get_or_insert_default();
         self.watches(ui, desk);
         self.goes_on(ui, desk);
     }
 
     fn over(&mut self, ui: &mut Ui, desk: &mut Desk) {
         self.grabs = ui.grab;
+        self.types = ui.typing.is_some();
         let views = Kind::ALL.into_iter();
         let place = |kind| Some((kind, show::slot_of(ui, desk, kind)?.1));
         self.views = views.filter_map(place).collect();
         desk.tour.covers.clear();
-        if desk.tour.shown {
-            self.show(ui, desk);
-            let first = self.links.first().map(|l| [l.area.x, l.area.y]);
-            self.stood = first.or(self.stood);
-        } else if let Some(bye) = &self.bye {
-            bye.show(ui);
+        self.show(ui, desk);
+        lists::chapters(ui, desk);
+        if let Some(key) = lists::finds(ui, &mut self.page) {
+            self.finds = Some(key);
+            self.stands = None;
+            desk.page = Page::Map;
+            ui.again();
         }
     }
 
-    fn order(&mut self, id: Do, _: &mut Ui, desk: &mut Desk, _: &mut Files) -> bool {
-        if id != Do::FirstMap {
-            return false;
-        }
-        self.begun = None;
-        self.bye = None;
-        if desk.tour.is_open(desk) {
-            let at = desk.tour.at.or(desk.tour.left.take());
-            desk.tour.at = at.or(Some((0, 0)));
-            desk.page = Page::Map;
-            return true;
-        }
-        desk.first.fault.clear();
-        if desk.tour.goes_on().is_some() {
-            desk.tour.resumes = true;
-            desk.tour.map = None;
-            desk.wanted.extend(desk.tour.home.clone());
-            return true;
-        }
-        match fresh::first_map(desk) {
-            Ok(folder) => {
-                desk.tour = Shared {
-                    done: desk.tour.done,
-                    at: Some((0, 0)),
-                    home: Some(folder.clone()),
-                    ..Shared::default()
-                };
-                self.chapter = None;
-                desk.wanted.push(folder);
+    fn order(&mut self, id: Do, ui: &mut Ui, desk: &mut Desk, _: &mut Files) -> bool {
+        match id {
+            Do::FirstMap => self.starts(desk),
+            Do::Tour => {
+                desk.tour.asks = None;
+                ui.open_dialog(lists::CHAPTERS);
             }
-            Err(why) => {
-                desk.say(&why);
-                desk.first.fault = why;
-            }
+            Do::TourWhere => ui.open_dialog(lists::FINDS),
+            _ => return false,
         }
         true
     }
@@ -1053,19 +1287,23 @@ impl Part for Tour {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plan::kinds::KINDS;
 
     #[test]
-    fn no_step_says_more_than_two_short_sentences() {
-        let more = CHAPTERS.iter().flat_map(|c| c.steps);
-        for step in FIRST.iter().chain(more) {
-            let ends = step.says.matches('.').count();
-            assert!(ends <= 2 && step.says.len() <= 64, "{}", step.word);
-            if let Hand::Thing(kind) = step.hand {
-                let known = |k: &crate::plan::kinds::Kind| k.kind == kind || k.list == kind;
-                assert!(KINDS.iter().any(known), "{kind}");
+    fn every_step_begins_with_the_place_in_the_window() {
+        let mut words = HashSet::new();
+        for step in CHAPTERS.iter().flat_map(|c| c.steps) {
+            assert!(words.insert(step.word), "{}", step.word);
+            let maps = |b: &Beat| matches!(b.act, Act::Map(_) | Act::Paint | Act::Look);
+            let first = &step.beats[0];
+            assert!(!maps(first), "{}", step.word);
+            for beat in step.beats {
+                if let Act::Take(Hand::Thing(kind)) = beat.act {
+                    assert!(steps::kind(kind).is_some(), "{kind}");
+                }
             }
         }
+        assert_eq!(steps(FIRST).len(), 10);
+        assert_eq!(steps(WALK).len(), 7);
     }
 
     #[test]
@@ -1081,6 +1319,10 @@ mod tests {
         new.read(&words);
         assert_eq!((new.at, &new.home, new.ticks), (old.at, &old.home, 5));
         assert!(new.resumes && !new.on());
+        assert!(new.has(1) && !new.has(2) && new.has(3) && !new.has(FIRST) && !new.has(WALK));
+        new.ticks(WALK);
+        new.ticks(FIRST);
+        assert!(new.has(WALK) && new.has(FIRST) && new.done);
         old.at = None;
         assert_eq!(old.write(), None);
         for words in ["", "1 2 3", "9 0 0 /a", "0 99 0 /a", "0 x 0 /a", "0 1 0 "] {

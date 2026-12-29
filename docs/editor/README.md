@@ -14,7 +14,8 @@ The guide for authors, with pictures, is [docs/sdk/editor.md](../sdk/editor.md).
 - [campaign.md](campaign.md): begin a mod, put its maps in order, story and numbers, play, make a ZIP, publish
 - [scripts.md](scripts.md): the script window, with and without writing code
 - [frame.md](frame.md): how the program is put together and where a new part goes
-- [looks.md](looks.md): the window, its themes, the page of the first start and the tour, for people who work on them
+- [looks.md](looks.md): the window, its themes and the page of the first start, for people who work on them
+- [tour.md](tour.md): every word of the tour and how it works, for people who work on it
 - [drive.md](drive.md): how to use the program from a script, without a mouse
 - [Working on Quarry](https://github.com/AtmospheresDream/Nextural/blob/main/editor/README.md): the modules, and how to add a command, a tool, a panel or a change
 
@@ -57,7 +58,7 @@ tools/pack-quarry
 
 This builds all of it, SDL too if it is missing, and writes to `build/quarry`: a folder and a `.tar.gz` for Linux, a `.zip` for Windows, and `SHA256SUMS`. Beside the program lie `nextural.dll`, the loader that F9 uses, `nextural-check` for the ZIP and the page Publish, and Foehn for Linux, together with the documents and the examples. This loader is newer than the published one with the number in `VERSION`, so it and Foehn get a name of their own, such as `1.1.0-beta.7-quarry.0.2.0`. A loader with such a name does not look for updates of itself. It can play together with the version at the front of its name, except on floors that the game builds by itself.
 
-The pictures in `docs/sdk/pictures` come from the tests `map-first-level`, `map-guide-pictures` and, for the first map, `map-make-a-map`. `editor/tests/run build/editor/quarry build/editor/pictures map-first-level map-guide-pictures map-make-a-map` runs only these three. After a change of the look copy them from `build/editor/pictures`, reduce them to 256 colours, and write their sums into `tools/scan-binaries.txt`. They are made without the game, because nothing of the game may stand in this repository.
+The pictures in `docs/sdk/pictures` come from the tests `map-tour-classic` (`map-01.png` is `room.png`), `map-first-hand`, `map-guide-pictures` and, for the first map, `map-make-a-map`. `editor/tests/run build/editor/quarry build/editor/pictures map-tour-classic map-first-hand map-guide-pictures map-make-a-map` runs only these four. After a change of the look copy them from `build/editor/pictures`, reduce them to 256 colours, and write their sums into `tools/scan-binaries.txt`. They are made without the game, because nothing of the game may stand in this repository.
 
 ## Where it keeps things
 
