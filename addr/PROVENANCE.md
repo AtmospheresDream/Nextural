@@ -122,6 +122,9 @@ One row per entry of each `addr/<build>.tbl`. The notes describe what a function
 | `level.end` | docs/behaviour/answers.md, section 5 (address and values); the check covers bytes that hold the documented address | claude-opus | pending | 2026-12-24 |
 | `video.step_mode` | docs/behaviour/answers.md, section 7 (address and values); the check covers bytes that hold the documented address | claude-opus | pending | 2026-12-27 |
 | `video.leaves_out` | docs/behaviour/answers.md, section 7 (address and values); the check covers bytes that hold the documented address | claude-opus | pending | 2026-12-27 |
+| `mouse.tick` | docs/behaviour/input-window.md#clicks-that-get-lost | claude-opus ways2-game | pending | 2026-12-29 |
+| `mouse.pressed` | docs/behaviour/input-window.md#clicks-that-get-lost | claude-opus ways2-game | pending | 2026-12-29 |
+| `mouse.down` | docs/behaviour/input-window.md#clicks-that-get-lost | claude-opus ways2-game | pending | 2026-12-29 |
 | `window.inactive` | docs/behaviour/input-window.md#focus | claude-opus nx-mcp | pending | 2026-12-24 |
 | `player.ammo` | docs/behaviour/gamedata-stats.md#weapons | claude-opus nx-mcp | pending | 2026-12-24 |
 | `player.guns` | docs/behaviour/gamedata-stats.md#weapons | claude-opus nx-mcp | pending | 2026-12-24 |

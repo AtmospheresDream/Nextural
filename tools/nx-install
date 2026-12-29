@@ -240,7 +240,7 @@ case $action in
         remove_loaders
         remove_versions
         remove_helpers "$helpers"
-        [[ ! -d $game/online ]] || printf 'The folder online links this game with your nextural.dev account. Delete it to forget the account.\n'
+        [[ ! -e $game/online/token ]] || printf 'The folder online links this game with your nextural.dev account. Delete it to forget the account.\n'
         ;;
     status)
         if known_build; then

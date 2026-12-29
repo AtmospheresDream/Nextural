@@ -89,14 +89,15 @@ layout
 is "$tmp/newer" wsteam_orig.dll
 mkdir -p "$game"/nextural/{1.1.1,1.1.0-beta.2,new-7,new-9,for-foehn}
 for name in 1.1.1/nextural.dll 1.1.0-beta.2/nextural.dll new-7/nextural.dll new-8.txt for-foehn/list tries.txt update.txt list.txt starter.log; do printf 'x\n' > "$game/nextural/$name"; done
+mkdir "$game/online"
+printf 'mark' > "$game/online/mark"
 good 'uninstall' uninstall.cmd "$folder"
 is "$tmp/newer" wsteam.dll
 gone wsteam_orig.dll
 gone nextural
 grep -qx 'keep me' "$game/mods/mine" || say 'the mods folder changed'
 grep -qx 'changed by the player' "$game/mods/bottomless/mod.txt" || say 'the mod was replaced'
-! grep -q 'account' "$tmp/out" || say 'an account without the folder online'
-mkdir "$game/online"
+! grep -q 'account' "$tmp/out" || say 'an account for a game without one'
 printf 'secret' > "$game/online/token"
 if grep -q modsget "$tmp/out"; then say 'it names modsget, which is not there'; fi
 mkdir -p "$game/modsget/kept"

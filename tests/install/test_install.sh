@@ -116,7 +116,9 @@ run uninstall "$game" > "$tmp/result"
 grep -q 'modsget left in place' "$tmp/result"
 grep -q 'The folder online links this game' "$tmp/result"
 test "$(cat "$game/online/token")" = secret
-run uninstall "$game"
+rm "$game/online/token"
+run uninstall "$game" > "$tmp/result"
+! grep -q 'account' "$tmp/result" || exit 1
 grep -qx 'keep me' "$game/modsget/kept/mine"
 rm -r "$game/modsget" "$game/online"
 cmp -- "$tmp/original" "$game/wsteam.dll"

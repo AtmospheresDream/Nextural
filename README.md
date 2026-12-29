@@ -12,7 +12,7 @@ You need your own copy of Zortch. Nextural holds no files of the game, and your 
 
 ## Install
 
-**1.1 is a beta for now.** This page describes the beta, [1.1.0-beta.6](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.1.0-beta.6), with online play and Get mods. The last finished version is [1.0.2](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.0.2).
+**1.1 is a beta for now.** This page describes the beta, [1.1.0-beta.7](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.1.0-beta.7), with online play and Get mods. The last finished version is [1.0.2](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.0.2).
 
 Get the archive for your computer from the [releases page](https://github.com/AtmospheresDream/Nextural/releases) and unpack it into a folder of its own, not into the game's folder. Close the game first.
 
@@ -20,7 +20,7 @@ Get the archive for your computer from the [releases page](https://github.com/At
 
 You need Windows Vista with Service Pack 2, Windows 7 with Service Pack 1, or a newer Windows, 32-bit or 64-bit, on a processor with SSE2 (Pentium 4, Athlon 64 or newer). On the two old ones [a few things are different](#windows-vista-and-windows-7).
 
-1. Unpack all of `nextural-1.1.0-beta.6-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
+1. Unpack all of `nextural-1.1.0-beta.7-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
 2. Double-click `install.cmd`. It looks for the game in your Steam libraries, next to its own folder, on the desktop and in `C:\Games`. If it does not find it, drag `Zortch.exe` from the game's folder onto the file `install.cmd`. In Steam, a right-click on Zortch and **Manage → Browse local files** opens that folder.
 3. Start the game in Steam as usual. **MODS** is at the bottom right of the main menu.
 
@@ -49,7 +49,7 @@ So far Nextural has only been tried in Wine set to these two, not on a real comp
 
 ### Linux, with Steam and Proton
 
-Unpack `nextural-1.1.0-beta.6-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
+Unpack `nextural-1.1.0-beta.7-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
 
 ```bash
 tools/nx-install install
@@ -118,11 +118,15 @@ If the game lists different mods, open **Get mods**. Install or update the mods 
 
 Go back to **Multiplayer** and choose **Start & join** or **Use the host's order**. The game starts again once and tries the same code. If you see **Save code**, choose it and restart the game yourself. **Cancel join** clears the saved code. If the session has ended, ask your friend for a new code. With an older host or a very long list of mods, the game may only find out about a different order when it tries to join again.
 
-Up to eight people can play, and nobody has to change a router. The games find each other through nextural.dev and then talk directly, so the other players see your IP address and you see theirs. While Steam runs, host and guests also see each other's SteamID, the number that leads to a public Steam profile. If the connection breaks off, a joined game tries to come back by itself. With **Only signed-in players: on** the host lets in only players whose game is linked with an account on nextural.dev.
+Up to eight people can play, and nobody has to change a router. The games find each other through nextural.dev. After that a server in between passes everything on, so no player sees the IP address of another. If Steam runs for both of you, it is a server of Steam. If it does not run for one of you, that player goes through a server of Cloudflare, which the game calls the relay, and the others stay on Steam. Steam or Cloudflare sees your IP address, and nextural.dev sees it when you host or join. While Steam runs, the others can see your SteamID, the number that leads to a public Steam profile. If the connection breaks off, a joined game tries to come back by itself. With **Only signed-in players: on** the host lets in only players whose game is linked with an account on nextural.dev.
 
 An account is not needed to play. With one, the others see your Steam name with a tick. Choose **MODS → Sign in**: your browser opens nextural.dev, you sign in there with Steam, which makes the account the first time, press **Link my game** and go back to the game. This works the same when you start the game without Steam. If no browser opens, choose **Copy address** and paste it into one, or open nextural.dev/account/link yourself and type the code from there into the game.
 
-Some pairs of networks do not let the games meet, mostly when one of them is a mobile network. The game says so after a quarter of a minute. The old way then still works, and it needs no service: the host's router forwards UDP port 27960 to the host's computer, the host chooses **Host → Host with a forwarded port**, replaces the shown address with the public IPv4 address, and sends the longer code from **Start hosting → Copy join code**. The others join with it as with the short one. The code contains that address, so give it only to people you want to play with.
+The relay has a limit for each day and each month. When most of it is used, the rest is kept for games that are already running. The game says so, and you can still play when both of you have Steam running.
+
+You can also connect directly, without a server in between. The other side then sees your IP address and you see theirs, so nothing happens before both of you have said yes: the host switches on **Direct connections** on the page **Host**, the guest on the page **Join**. Both switches are off again after a restart. Some pairs of networks do not let two games meet directly, mostly when one of them is a mobile network.
+
+The old way still works too, and it needs no service: the host's router forwards UDP port 27960 to the host's computer, the host chooses **Host → Host with a forwarded port**, replaces the shown address with the public IPv4 address, and sends the longer code from **Start hosting → Copy join code**. The others join with it as with the short one. The code contains that address, so give it only to people you want to play with.
 
 When a player reaches the exit, the others read his name and have 10 seconds to come too. The level ends sooner if everyone still on their feet has arrived. The host can change that time with **Exit waits** on the Multiplayer page, from at once to waiting for everybody. The next map starts when all have pressed fire, or 10 seconds after the first one did. With **Exit ends at once** the first press is enough. If the host dies, the map starts again for everybody. If another player dies, only that player starts again, next to the host. **End Game** takes a joined player out of the session, and **Join the last session again** on the Multiplayer page leads back in. Hosting again makes a new code. The host can remove a player with **Kick**. The [multiplayer guide](docs/sdk/multiplayer.md#what-the-loader-already-shares) lists what is shared.
 
@@ -146,19 +150,19 @@ It needs an x86-64 computer with Linux 5.6 and glibc 2.34 or newer (Ubuntu 22.04
 | OpenGL | `libgl1:i386` | `lib32-libglvnd` | `libglvnd-glx.i686` |
 | Graphics driver, Intel and AMD | `libglx-mesa0:i386` `libgl1-mesa-dri:i386` | `lib32-mesa` | `mesa-libGL.i686` |
 
-On Debian and Ubuntu, run `sudo dpkg --add-architecture i386 && sudo apt update` first if you have never installed a 32-bit package. Foehn has no Steam support, so there are no achievements and no overlay. On Linux 6.2 or newer it also fences the game off from your other files, [which helps but is not a sealed box](https://github.com/AtmospheresDream/Nextural/blob/main/foehn/README.md#what-the-game-can-reach). [More about Foehn](https://github.com/AtmospheresDream/Nextural/blob/main/foehn/README.md).
+On Debian and Ubuntu, run `sudo dpkg --add-architecture i386 && sudo apt update` first if you have never installed a 32-bit package. In Foehn the game has no Steam achievements and no overlay, but online play uses your Steam if it runs (not the Flatpak or Snap of Steam). On Linux 6.2 or newer it also fences the game off from your other files, [which helps but is not a sealed box](https://github.com/AtmospheresDream/Nextural/blob/main/foehn/README.md#what-the-game-can-reach). [More about Foehn](https://github.com/AtmospheresDream/Nextural/blob/main/foehn/README.md).
 
 ## Remove it
 
 - Windows: double-click `uninstall.cmd`. By hand: delete `wsteam.dll` in the game's folder and the folder `nextural`, and rename `wsteam_orig.dll` to `wsteam.dll`.
 - Linux: `tools/nx-install uninstall`, with the game's folder behind it if you named it for the installation.
 
-The game is then as before. These folders stay: `mods`, with your mods, `modsaves`, with their saves, `modsget`, with old copies of mods that **Get mods** has kept, and `online`, with the link to your nextural.dev account and the last players you met. Delete them if you do not want them. The link itself you end on the page Account in the game or at nextural.dev/account.
+The game is then as before. These folders stay: `mods`, with your mods, `modsaves`, with their saves, `modsget`, with old copies of mods that **Get mods** has kept, and `online`, with the last players you met and the link to your nextural.dev account if you have one. Delete them if you do not want them. The link itself you end on the page Account in the game or at nextural.dev/account.
 
 ## What is known not to work
 
 - Nextural was tested mostly in Wine and in Foehn. It was tried on one real Windows computer so far, and not yet on a real Vista or Windows 7.
-- Playing together was mostly tested with two players and both games on one computer. Two people have played over the internet three times: a whole campaign with 1.0.1, about an hour with 1.1.0-beta.1, and one morning with 1.1.0-beta.3. This version has not been played over the internet yet. [What was repaired since](https://github.com/AtmospheresDream/Nextural/blob/main/docs/releases/1.1.0-beta.6.md) stands in the notes of the release.
+- Playing together was mostly tested with two players and both games on one computer. Two people have played over the internet three times: a whole campaign with 1.0.1, about an hour with 1.1.0-beta.1, and one morning with 1.1.0-beta.3. When this version was packed, nobody had played it over the internet yet, neither through Steam nor through the relay. [What was repaired since](https://github.com/AtmospheresDream/Nextural/blob/main/docs/releases/1.1.0-beta.7.md) stands in the notes of the release.
 - In co-op, trains and lifts that run by themselves still run separately. You cannot see another player's pistol shield or wall mine. Some objects still break separately, including jumping barrels and cracked walls. See [what the loader shares](docs/sdk/multiplayer.md#what-the-loader-already-shares).
 - A level can have at most 512 monsters when you play together.
 - At a screen shape of 4:3 the **MODS** button covers a part of the ammunition number in the pause menu.
