@@ -962,7 +962,7 @@ static void moves(void)
     nap(1500);
     CHECK(w->opens <= opens + 3 && !strcmp(look(0).view.code, code));
     order(4, JOIN, code);
-    CHECK(until(4, NX_ONLINE_JOINED, NX_WHY_NONE, 15000) && look(4).view.way == NX_NET_STEAM && look(0).ways[NX_NET_STEAM] == 1 && together(0, 4, 3000));
+    CHECK(until(4, NX_ONLINE_JOINED, NX_WHY_NONE, 15000) && look(4).view.way == NX_NET_STEAM && together(0, 4, 3000) && look(0).ways[NX_NET_STEAM] == 1);
     printf("a host who starts Steam later gets guests through Steam too\n");
     leave_all();
 }
@@ -1233,6 +1233,10 @@ static void falls(void)
     set(&w->players[4].twin, 5);
     order(4, HOST, NULL);
     CHECK(until(4, NX_ONLINE_WAITING, NX_WHY_NONE, 15000));
+    set(&w->relay[5], 402);
+    order(5, JOIN, look(4).view.code);
+    CHECK(until(5, NX_ONLINE_FAILED, NX_WHY_USED_UP, 15000) && strstr(look(5).out, "different Steam accounts"));
+    set(&w->relay[5], 0);
     order(5, JOIN, look(4).view.code);
     CHECK(until(5, NX_ONLINE_JOINED, NX_WHY_NONE, 30000) && look(5).view.way == NX_NET_RELAY && look(5).view.lack == NX_LACK_SECOND);
     printf("two computers with one Steam account meet through the relay\n");

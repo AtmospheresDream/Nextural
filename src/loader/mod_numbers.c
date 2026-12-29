@@ -110,7 +110,7 @@ static int bind_key(number *key, const nx_addr_table *table)
     for (size_t j = 0; j < key->count; ++j) {
         char id[128];
         if (j)
-            snprintf(id, sizeof id, "%s.%zu", key->target->name, j + 1);
+            snprintf(id, sizeof id, "%s.%u", key->target->name, (unsigned)(j + 1));
         else
             strcpy(id, key->target->name);
         size_t k = 0;

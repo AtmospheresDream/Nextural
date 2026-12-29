@@ -289,7 +289,7 @@ static int in_restore;
 static void begin(nx_regs *r)
 {
     char name[241] = "";
-    int before = nx.active_slot, follows;
+    int follows;
     (void)r;
     if (!nx_main_thread())
         return;
@@ -303,8 +303,9 @@ static void begin(nx_regs *r)
     nx_gstr_read(map, name, sizeof name);
     if (nx_floor_enter(name, sizeof name))
         replace_string(map, name);
+    const char *before = nx_registry_active_campaign(nx.registry);
     nx_campaign_map(name);
-    if (nx.active_slot != before && restoring < 0 && !follows)
+    if (nx_registry_active_campaign(nx.registry) != before && restoring < 0 && !follows)
         nx_store_new_run(nx.active_slot);
     nx_gamedata_map();
     nx_scripts_scope();

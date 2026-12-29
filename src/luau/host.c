@@ -714,6 +714,11 @@ int nx_load_chunk(lua_State *L, nx_mod *m, const char *path, const char **err)
         *err = "cannot read file";
         return 0;
     }
+    if (len > NX_LUAU_SOURCE_TOTAL_MAX - m->source) {
+        free(buf);
+        *err = "scripts exceed the 2 MiB limit for this mod";
+        return 0;
+    }
     m->source += len;
     if (!nx_luau_source_ok(buf, len)) {
         free(buf);

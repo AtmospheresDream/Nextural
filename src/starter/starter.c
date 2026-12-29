@@ -145,7 +145,7 @@ static int count_try(const char *name, int tried)
     char text[NAME_LEN + 8];
     if (tried >= 2)
         return 1;
-    snprintf(text, sizeof text, "%s %d\n", name, tried + 1);
+    snprintf(text, sizeof text, "%.*s %d\n", NAME_LEN, name, tried + 1);
     return write_text("nextural\\tries.txt", text);
 }
 
@@ -159,7 +159,7 @@ static int start_entry(const entry *e, int first, int last, int tried)
         why(e->name, "did not reach the main menu twice");
         return 0;
     }
-    snprintf(file, sizeof file, "nextural\\%s\\nextural.dll", e->name);
+    snprintf(file, sizeof file, "nextural\\%.*s\\nextural.dll", NAME_LEN, e->name);
     h = path_of(path, file) ? open_checked(path, e->value) : INVALID_HANDLE_VALUE;
     if (h == INVALID_HANDLE_VALUE) {
         why(e->name, "nextural.dll is missing, cannot be read or is another file");

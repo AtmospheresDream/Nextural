@@ -247,17 +247,18 @@ test-loader-wine: $(LOADER_WIN32_OUT)
 		timeout 300 nice -n 10 $(WINE) loader_test.exe && \
 	{ test ! -e mods || mv mods suite-mods; } && mkdir mods && touch mods/nxtest_enabled && \
 	echo previous > mods/loader.log && touch -d '2026-12-24 10:20:30Z' mods/loader.log && \
+	echo earlier > mods/loader-20261224-102030Z.log && \
 	printf KEPT > kept && ln -s ../kept mods/loader-19990101-000000Z.log && \
 	for d in 01 02 03 04 05 06 07 08 09 10 11; do echo $$d > mods/loader-200001$$d-000000Z.log; done && \
 	chmod a-w mods/loader-20000101-000000Z.log && touch mods/loader-00000000-00000xZ.log mods/loader-00000000-000000z.log && \
 	env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID -u DISPLAY -u WAYLAND_DISPLAY \
 	    WINEPREFIX=$(abspath $(BUILD)/loader-wine/prefix) WINEDEBUG=-all \
 	    timeout 90 nice -n 10 $(WINE) loader_test.exe child wsteam_t.dll A && \
-	test "$$(cat mods/loader-20261224-102030Z.log)" = previous && grep -q '^Nextural ' mods/loader.log && \
+	test "$$(cat mods/loader-20261224-102030Z.log)" = earlier && test "$$(cat mods/loader-20261224-102030Z.log.01)" = previous && grep -q '^Nextural ' mods/loader.log && \
 	test -L mods/loader-19990101-000000Z.log && test "$$(cat kept)" = KEPT && \
 	test -f mods/loader-00000000-00000xZ.log && test -f mods/loader-00000000-000000z.log && \
-	test "$$(find mods -name 'loader-20*Z.log' -type f | wc -l)" = 9 && test ! -e mods/loader-20000103-000000Z.log && \
-	test -e mods/loader-20000104-000000Z.log && echo "old logs: ten starts kept" && \
+	test "$$(find mods -name 'loader-20*Z.log*' -type f | wc -l)" = 9 && test ! -e mods/loader-20000103-000000Z.log && \
+	test ! -e mods/loader-20000104-000000Z.log && test -e mods/loader-20000105-000000Z.log && echo "old logs: ten starts kept" && \
 	rm -rf mods && mkdir mods outside && touch mods/nxtest_enabled && ln -s ../outside mods/startup.lock && \
 	printf ORIGINAL > victim && ln -s ../victim mods/loader.log && ln -s ../made mods/loader-2.log && \
 	env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID -u DISPLAY -u WAYLAND_DISPLAY \

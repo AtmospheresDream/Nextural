@@ -178,7 +178,8 @@ static int archive_name(const wchar_t *name)
     for (; *form; ++form, ++name)
         if (*form == L'#' ? *name < L'0' || *name > L'9' : *name != *form)
             return 0;
-    return !*name;
+    return !*name || (name[0] == L'.' && name[1] >= L'0' && name[1] <= L'9' &&
+                      name[2] >= L'0' && name[2] <= L'9' && !name[3]);
 }
 
 static void discard_log(const wchar_t *name)
@@ -228,10 +229,33 @@ static void log_keep(void)
                      (unsigned)(of / 60 % 60), (unsigned)(of % 60));
     for (int i = 0; i <= n; ++i)
         wide[i] = (wchar_t)name[i];
-    if (mods_path(old, wide) || !MoveFileExW(p, old, 0) || mods_path(spec, L"loader-*Z.log"))
+    if (mods_path(spec, wide) || wcslen(spec) + 1 >= PATH_W)
         return;
+    wcscat(spec, L"*");
     WIN32_FIND_DATAW f;
     HANDLE h = FindFirstFileW(spec, &f);
+    if (h != INVALID_HANDLE_VALUE) {
+        int next = 0;
+        do {
+            if (wcsncmp(f.cFileName, wide, (size_t)n) || !archive_name(f.cFileName))
+                continue;
+            int copy = f.cFileName[n] ? (f.cFileName[n + 1] - L'0') * 10 + f.cFileName[n + 2] - L'0' : 0;
+            if (copy >= next)
+                next = copy + 1;
+        } while (FindNextFileW(h, &f));
+        FindClose(h);
+        if (next >= 100)
+            return;
+        if (next) {
+            wide[n] = L'.';
+            wide[n + 1] = (wchar_t)(L'0' + next / 10);
+            wide[n + 2] = (wchar_t)(L'0' + next % 10);
+            wide[n + 3] = 0;
+        }
+    }
+    if (mods_path(old, wide) || !MoveFileExW(p, old, 0) || mods_path(spec, L"loader-*Z.log*"))
+        return;
+    h = FindFirstFileW(spec, &f);
     if (h == INVALID_HANDLE_VALUE)
         return;
     wchar_t kept[NX_LOGS_OLD + 1][sizeof wide / sizeof *wide];

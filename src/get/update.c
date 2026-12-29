@@ -305,7 +305,7 @@ nx_update_view nx_update_look(void)
     v.told = up.told;
     v.back = behind();
     v.finished = nx_job_any(up.finished.version);
-    v.stuck = !runs_here(up.finished.version);
+    v.stuck = v.finished && !runs_here(up.finished.version);
     v.passed = o && passed(o->version);
     if (v.passed && (up.news.out || up.news.waiting || up.news.foehn))
         o = NULL;

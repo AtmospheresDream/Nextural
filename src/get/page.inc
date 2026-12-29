@@ -388,7 +388,7 @@ static void get_list(void)
         const char *name = file && file->error ? file->name : m->title;
         int bad = file && file->error;
         if (bad && file->error == NX_GET_BAD_NAME) {
-            snprintf(s, sizeof s, "ZIP %u   %.64s", (unsigned)i + 1, file->name);
+            snprintf(s, sizeof s, "ZIP %u   %.60s", (unsigned)i + 1, file->name);
             name = s;
         }
         int go = button(GET_ROW + (unsigned)(i - offset), 20, y, bad ? 232 : 336, name);

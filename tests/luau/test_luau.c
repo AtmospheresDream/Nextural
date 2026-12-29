@@ -1347,7 +1347,7 @@ static void test_require(void)
              "local n = 0\n"
              "for i = 1, 100 do local _, e = pcall(require, 'heavy') "
              "if string.find(e, 'heavy failed') then n = n + 1 end end\n"
-             "assert(n > 1 and n <= 8, n)\n");
+             "assert(n == 7, n)\n");
     add_file(0, "scripts/faulty.luau", "syntax error here (\n");
     {
         static char heavy[NX_LUAU_SOURCE_MAX + 2];
@@ -2634,6 +2634,7 @@ static void test_limits(void)
 {
     nx_luau_event ev;
     reset();
+    G.use_fake_clock = 1;
     G.in_map = 1;
     add_file(0, "scripts/main.luau",
              "local again\n"

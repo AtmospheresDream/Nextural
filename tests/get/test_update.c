@@ -450,6 +450,8 @@ static void from_a_beta(void)
     nx_update_back();
     assert(!nx_job_look().busy && !nx_update_beta(&v));
     windows = NX_WINDOWS_7;
+    v = next_start(7200, NX_UPDATE_ASK);
+    assert(v.told && !v.finished && !v.stuck);
     own = nx_job_build("1.0.2");
     v = next_start(7200, NX_UPDATE_ASK);
     assert(v.finished && v.stuck && !nx_job_any(v.back));

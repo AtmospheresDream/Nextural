@@ -1,6 +1,7 @@
 #include "nx_mods.h"
 #include "../../src/common/nx_sha256.h"
 #include <assert.h>
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -244,6 +245,10 @@ static void sun_rounding(void)
         int len = snprintf(text, sizeof text, BASE "[map x]\nsun=%llue%d 0 0 1\n",
             (unsigned long long)mantissa, powers[i]);
         assert(len > 0 && (size_t)len < sizeof text);
+        if (scaled > FLT_MAX) {
+            assert(nx_mod_manifest_parse(&m, "alpha", text, (size_t)len, NULL, NULL, NULL) == NX_MOD_VALUE);
+            continue;
+        }
         assert(nx_mod_manifest_parse(&m, "alpha", text, (size_t)len, NULL, NULL, NULL) == NX_MOD_OK);
         assert(m.maps[0].sun[0] == (double)scaled);
         nx_mod_manifest_free(&m);

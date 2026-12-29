@@ -457,6 +457,9 @@ static void music_names(void)
     assert(strstr(text,"SETMAPBGM beta__first \"zortch63\"\n"));
     mod.id="gamma"; m.sky="@sky/abcdefghijklmnopqrstuvwxyz123456";
     assert(nx_registry_add(r,&mod));
+    mod.id="delta"; mod.map_count=2; mod.maps=(nx_map_def[]){m,{.id="spare",.bgm="zortch63"}};
+    assert(nx_registry_add(r,&mod) && nx_registry_script(r,text,sizeof text,&n));
+    assert(strstr(text,"delta__first") && !strstr(text,"delta__spare") && !strcmp(nx_registry_listed(r,"delta__first"),"delta__first"));
     nx_registry_free(r);
 }
 static void floors(void)
@@ -474,13 +477,14 @@ static void floors(void)
     }
     for (size_t i=0;i<sizeof bad/sizeof *bad;++i) assert(!nx_floor_parse(bad[i],&seed,&number));
     assert(nx_floor_next(1)==2 && nx_floor_next(999998)==999999 && nx_floor_next(999999)==1);
-    const char *levels[]={"floor","ending"},*other[]={"start","ending"};
+    const char *levels[]={"floor","bonus","ending"},*other[]={"start","ending"};
     nx_campaign_def c[2]={{.id="down",.title="Down",.endless=1},{.id="up",.title="Up"}};
-    nx_episode_def e[2]={{"down","Down","down",levels,2},{"up","Up","up",other,2}};
+    nx_episode_def e[2]={{"down","Down","down",levels,3},{"up","Up","up",other,2}};
     nx_campaign_mod mod={"alpha",c,2,e,2,NULL,0}, plain={"beta",c+1,1,e+1,1,NULL,0};
     nx_registry *r=nx_registry_new();
     assert(r && nx_registry_add(r,&mod) && nx_registry_add(r,&plain));
     assert(!strcmp(nx_registry_floor(r,"alpha__floor",&seed,&number),"alpha") && !number);
+    assert(!nx_registry_floor(r,"alpha__bonus",&seed,&number));
     assert(!strcmp(nx_registry_floor(r,"alpha__89abcdef_7",&seed,&number),"alpha") && seed==0x89abcdef && number==7);
     assert(!nx_registry_floor(r,"alpha__start",&seed,&number) && !nx_registry_floor(r,"beta__89abcdef_7",&seed,&number));
     assert(!nx_registry_floor(r,"gamma__89abcdef_7",&seed,&number) && !nx_registry_floor(r,"89abcdef_7",&seed,&number));

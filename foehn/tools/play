@@ -74,12 +74,19 @@ if [ -L "$LOG" ]; then
 	rm -f "$LOG"
 elif [ -f "$LOG" ]; then
 	OLD=${LOG%/*}/last-$(date -u -r "$LOG" +%Y%m%d-%H%M%SZ).log
+	next=0
+	if [ -e "$OLD" ] || [ -L "$OLD" ]; then next=1; fi
+	for f in "$OLD".[0-9][0-9]; do
+		[ -e "$f" ] || [ -L "$f" ] || continue
+		next=$((10#${f##*.} + 1))
+	done
+	if ((next && next < 100)); then printf -v OLD '%s.%02d' "$OLD" "$next"; fi
 	[ -e "$OLD" ] || [ -L "$OLD" ] || (set -C; tail -c 1048576 "$LOG" > "$OLD")
 	(
 		LC_ALL=C
 		logs=()
-		for f in "${LOG%/*}"/last-*Z.log; do
-			[[ -f $f && ! -L $f && ${f##*/} =~ ^last-[0-9]{8}-[0-9]{6}Z\.log$ ]] && logs+=("$f")
+		for f in "${LOG%/*}"/last-*Z.log*; do
+			[[ -f $f && ! -L $f && ${f##*/} =~ ^last-[0-9]{8}-[0-9]{6}Z\.log(\.[0-9]{2})?$ ]] && logs+=("$f")
 		done
 		for ((i=0; i<${#logs[@]}-9; ++i)); do
 			rm -f -- "${logs[i]}" || continue

@@ -9,7 +9,7 @@ mods/
   loadorder.mine.txt    the player's own order while the mods run in the order of a host (see below)
   join.txt              the join code from before a restart, read and deleted at the next start (net.md)
   loader.log            loader log, capped. loader-2.log to loader-4.log if a file, folder or link blocks it
-  loader-YYYYMMDD-HHMMSSZ.log   nine newest archives, named by last write time (UTC)
+  loader-YYYYMMDD-HHMMSSZ.log   nine newest archives by last write time (UTC), with .01, .02 and so on for ties
   conflicts.log         generated: overridden paths and gameplay-data keys
   schema.txt            generated: supported gameplay-data keys
   startup.lock          present only during mod start-up

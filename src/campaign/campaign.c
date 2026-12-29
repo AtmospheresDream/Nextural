@@ -100,7 +100,7 @@ static int settings(map *m,const nx_map_def *d,const char *mod)
 }
 int nx_registry_add(nx_registry *r,const nx_campaign_mod *mod)
 {
-    size_t i,j,k,nc,ne,nm,owner; unsigned char used[NX_MAPS_MAX]={0};
+    size_t i,j,k,nc,ne,nm,owner;
     if(!r || !mod || !nx_data_mod_id(mod->id) ||
        mod->campaign_count>NX_CAMPAIGNS_MAX-r->nc || mod->episode_count>NX_EPISODES_MAX-r->ne ||
        mod->map_count>NX_MAPS_MAX || (mod->campaign_count && !mod->campaigns) ||
@@ -143,7 +143,7 @@ int nx_registry_add(nx_registry *r,const nx_campaign_mod *mod)
             m->episode=ne+i;
             for(k=0;k<mod->map_count;k++) if(!strcmp(mod->maps[k].id,d->maps[j])) {
                 if(!settings(m,mod->maps+k,mod->id)) return 0;
-                used[k]=1; break;
+                break;
             }
             ++nm;
         }
@@ -152,7 +152,6 @@ int nx_registry_add(nx_registry *r,const nx_campaign_mod *mod)
         for(j=0;j<mod->episode_count;j++) if(r->episodes[ne+j].campaign==nc+i) break;
         if(j==mod->episode_count) return 0;
     }
-    for(i=0;i<mod->map_count;i++) if(!used[i]) return 0;
     r->nc+=mod->campaign_count; r->ne+=mod->episode_count; r->nm=nm;
     return 1;
 }
@@ -194,6 +193,7 @@ static size_t entrance(const nx_registry *r,const char *name,uint32_t *seed,uint
     n=(size_t)(split-name);
     for(i=0;i<r->nm;i++) {
         const campaign *c=&r->campaigns[r->episodes[r->maps[i].episode].campaign];
+        if(i!=r->episodes[r->maps[i].episode].start) continue;
         if(!c->endless || strlen(c->mod)!=n || strncmp(c->mod,name,n)) continue;
         if(!strcmp(r->maps[i].name,name) || nx_floor_parse(split+2,seed,number)) return i;
     }

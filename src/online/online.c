@@ -1592,6 +1592,8 @@ const char *nx_online_way_out(void)
         case NX_WHY_NO_WAY:
             return steam_out(&v);
         case NX_WHY_USED_UP:
+            if (v.lack == NX_LACK_SECOND)
+                return "To play through Steam, you need two\ndifferent Steam accounts.";
             return v.lack != NX_LACK_STEAM || steam_fails(&v) ? "It still works if both of you have Steam\nrunning."
                    : v.host ? steam_out(&v)
                             : "It still works if both of you have Steam\nrunning. Start Steam, then start the game\nagain.";

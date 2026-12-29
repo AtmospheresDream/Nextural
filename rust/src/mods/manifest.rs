@@ -141,6 +141,9 @@ fn number(s: &str) -> Result<f64> {
         }
         ffi::scale_decimal(mantissa, scale)?
     };
+    if magnitude > f64::from(f32::MAX) {
+        return Err(E::Value);
+    }
     Ok(if negative { -magnitude } else { magnitude })
 }
 fn file_path(s: &str, prefix: &str, ext: &str) -> Result<Path> {

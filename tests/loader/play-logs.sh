@@ -16,4 +16,10 @@ test -d "$d/last-20310101-000000Z.log"
 test "$(cat "$d/last-20261224-102030Z.log")" = latest
 for i in {01..03}; do test ! -e "$d/last-200001$i-000000Z.log"; done
 for i in {04..11}; do test -f "$d/last-200001$i-000000Z.log"; done
+printf second > "$d/last.log"
+touch -d '2026-12-24 10:20:30Z' "$d/last.log"
+source <(sed -n '/^LOG=/,/^UPDATE=/{ /^UPDATE=/!p; }' foehn/tools/play)
+test "$(cat "$d/last-20261224-102030Z.log")" = latest
+test "$(cat "$d/last-20261224-102030Z.log.01")" = second
+test ! -e "$d/last-20000104-000000Z.log"
 echo 'Foehn logs: nine archives kept, other files left alone'
