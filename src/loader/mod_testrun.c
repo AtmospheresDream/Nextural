@@ -318,6 +318,14 @@ void nx_test_run_menu(void)
         nx_test_run_frame();
         return;
     }
+    if (plan.author && phase == PLAYING && !nx.ctx->in_level) {
+        nx_log("test run: back in the main menu");
+        enter(CLOSING);
+    }
+    if (plan.author && phase >= CLOSING) {
+        nx_test_run_frame();
+        return;
+    }
     if (phase != WAIT_MENU || (!plan.author && GetTickCount64() - plan.since < MENU_MS))
         return;
     plan.generation = nx.map_generation;
