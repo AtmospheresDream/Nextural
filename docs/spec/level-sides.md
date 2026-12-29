@@ -1,6 +1,6 @@
 # The sides of a level
 
-How the level kit (`rust/nxmap`) names the sides of the things in a plan, how it lays a picture on one of them, how a picture runs on round a corner, and how a solid is cut in two. The keys for authors are in [Make a level](../sdk/levels.md).
+The level kit (`rust/nxmap`) names the sides of objects in a plan, places textures on them and wraps them round corners. This reference also covers cutting a solid in two. For the keys you can use in a plan, see [Make a level](../sdk/levels.md).
 
 ## The key
 
@@ -60,7 +60,7 @@ All of them take the plan as JSON and the `Place` of a row, such as `blocks[3]`.
 
 ### Round a corner
 
-`wrap` folds the plane of the second side about the line where both planes meet, until they are one plane, and reads the picture there. So it also works between two things, over an outer and an inner corner, and between two sides in one plane. It takes what is seen on the first side: the texture may come from the room or from the plan. The answer holds `texture`, keeps `glows` of the second side, and holds only the placement keys that are needed. Two sides that look away from each other are refused.
+`wrap` rotates the second side's plane about the line of intersection until it lies in the first plane, then samples the texture there. This works across objects, round inside and outside corners and between coplanar sides. It uses the visible texture of the first side, including one inherited from the room or plan. The result includes `texture` and only the necessary placement keys. It preserves `glows` from the second side. The operation rejects sides facing away from each other.
 
 A gentle slope without values of its own shows a stretched picture that no `scale` and `turn` can repeat exactly on another plane. Then the picture still meets along the edge, in one even size.
 

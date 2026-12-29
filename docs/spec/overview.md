@@ -77,7 +77,7 @@ The game calls `steamStart` of the starter on its main thread, early in start-up
 
 ## Failure policy
 
-- Vanilla and menu-only modes must play exactly like the game without Nextural: no save redirect, no file overrides, no gameplay changes, every Steam export forwarded. Menu-only mode adds only the MODS menu entry, so the player can enable mods, and refuses a save that cannot be written, where the game alone would crash (saves-and-menu.md).
+- Vanilla and menu-only modes must preserve normal gameplay. Both forward every Steam export and leave save paths, game files and gameplay unchanged. Menu-only mode adds the MODS menu entry so players can enable mods. It also refuses an unwritable save that would otherwise crash the game (saves-and-menu.md).
 - A loader error in menu-only mode removes the menu hooks and falls back to vanilla mode.
 - **After taint**, a loader error never clears taint. A failing feature turns itself off and logs; a failing mod is disabled and shown in the menu; the game keeps running where it safely can.
 - The loader keeps mods and logs in `mods/`, modded saves in `modsaves/`, account files in `online/`, downloads and backups in `modsget/` and loader updates in `nextural/`.

@@ -2301,8 +2301,8 @@ static void lost_test(nx_ctx *ctx)
         const char *note;
     } cases[] = {{NXN_BYE_ELSEWHERE, 0, 0, "Your account joined this game from another computer."},
                  {NXN_BYE_ELSEWHERE, 0, 1, "from another computer. You play alone now."},
-                 {NXN_BYE_TIMEOUT, 1, 0, "Your game tries to come back by itself."},
-                 {NXN_BYE_TIMEOUT, 1, 1, "Your game tries to come back by itself."}};
+                 {NXN_BYE_TIMEOUT, 1, 0, "Reconnecting automatically..."},
+                 {NXN_BYE_TIMEOUT, 1, 1, "Reconnecting automatically..."}};
     press(0);
     press(MULTIPLAYER);
     for (size_t i = 0; i < 2 * NX_COUNT(cases); ++i) {
@@ -2343,13 +2343,13 @@ static void lost_test(nx_ctx *ctx)
             assert(online.left && !online.view.step);
             nx_mod_net.frame(ctx, 0);
             press(-1);
-            assert(drew("You left the session.") && !drew("tries to come back"));
+            assert(drew("You left the session.") && !drew("Reconnecting automatically"));
         }
         nx_net_leave(host);
         nx_net_destroy(host);
         nx_session_leave();
         nx_mod_net.frame(ctx, 0);
-        assert(!noted(host, "tries to come back"));
+        assert(!noted(host, "Reconnecting automatically"));
     }
     ctx->in_level = 0;
     memset(&online, 0, sizeof online);

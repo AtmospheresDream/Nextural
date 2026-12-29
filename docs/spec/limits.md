@@ -1,6 +1,6 @@
 # Limits
 
-Limits for the loader and SDK. `SECURITY.md` repeats the most important ones. When a value here and in another spec file disagree, this table wins and the other file is a bug.
+Limits for the loader and SDK. `SECURITY.md` repeats the most important ones. If another spec file gives a different value, use this table and report the discrepancy as a bug.
 
 | Area | Limit | Value | Enforced by |
 |-|-|-|-|

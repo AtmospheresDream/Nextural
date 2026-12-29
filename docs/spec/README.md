@@ -32,7 +32,7 @@ These pages describe the loader and the SDK. To make a mod, start with the [auth
 - "Must" and "never" are requirements. "Should" is a default that can change with a reason written down.
 - Paths in this spec use `/`. "Game folder" means the folder that holds the game executable. `mods/` means `<game folder>/mods/`.
 - Sizes: KiB = 1,024 bytes, MiB = 1,024 KiB. All size arithmetic in the loader is done in 64 bits.
-- Language: the parsers of untrusted input (manifests, load order files, content checks, gameplay data, store and sidecar files, network packets) are Rust, in the `nxparse` crate under `rust/`, with no third-party crate except `ed25519-compact` for one signature ([get-mods.md](get-mods.md)) and `panic = "abort"`, behind the C headers the loader calls. Everything else is C99, plus the vendored Luau (C++17).
+- Language: the loader calls Rust parsers through C headers. The `nxparse` crate under `rust/` handles untrusted input from manifests, load order files, content checks, gameplay data, store and sidecar files, and network packets. It uses `panic = "abort"`. Its only third-party crate is `ed25519-compact` for one signature ([get-mods.md](get-mods.md)). The rest is C99 and the vendored Luau (C++17).
 - "Tainted" means the process started with at least one mod active (see [achievements.md](achievements.md)).
 - Byte order on the wire and in binary files is little-endian.
 - Text files the loader reads are UTF-8, with an optional BOM that is skipped, and LF or CRLF line ends.

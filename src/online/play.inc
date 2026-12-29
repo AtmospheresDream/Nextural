@@ -222,7 +222,7 @@ static void online_joining(const nx_online_view *v)
     else
         say(84, nx_online_way_out());
     if (v->unlinked)
-        say(224, "The site has ended the link of this game.\nYou play without your account now.");
+        say(224, "The site has unlinked this game.\nYou're now playing without an account.");
     if (button(30, 20, 146, 160, "Cancel")) {
         nx_online_leave();
     } else if (v->host && v->why && button(FORWARDED, 20, 186, 360, "Host with a forwarded port")) {

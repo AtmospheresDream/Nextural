@@ -422,8 +422,8 @@ static void order_page(nx_ctx *ctx)
     assert(strstr(nx_session_note(), "in another order") && !nx_session_behind());
     line_is("\"zebra\" and \"apple\" change the same thing, and the host has them the other way round.");
     assert(nx_match_lines() == 1 && text_is("mods/loadorder.txt", own) && nx_file_missing("mods/loadorder.mine.txt"));
-    shows("Your own order is kept, and this page has a button that brings it back.");
-    assert(drew("then start the game again") && !agains);
+    shows("Your order is saved. Use My order back here to restore it.");
+    assert(drew("then restart the game to retry your join code") && !agains);
     press(NO);
     assert(!agains && nx_file_missing("mods/join.txt") && text_is("mods/loadorder.txt", own));
     joins(ctx, reversed, 0, NX_NET_NONE);
@@ -445,7 +445,7 @@ static void order_page(nx_ctx *ctx)
 
     joins(ctx, reversed, 0, NX_NET_NONE);
     again_can = agains = 1;
-    shows("The game starts again once and tries the same code.");
+    shows("The game restarts once and retries your join code.");
     press(TAKE);
     assert(agains == 2 && nx.restart && text_is("mods/loadorder.mine.txt", own));
     assert(text_is("mods/loadorder.txt", with_mark(text, "apple\nzebra\nplain\nfruit\nsalad\nspare\n")));
@@ -455,14 +455,14 @@ static void order_page(nx_ctx *ctx)
         assert(!strcmp(next.mods[next.order[i]].folder, reversed[i]));
     nx_mod_set_free(&next);
     shows("Your game has the host's order now.");
-    assert(drew("Your mods run in a host's order. Your own order is kept."));
+    assert(drew("You're using the host's mod order. Your own order is saved."));
 
     joins(ctx, reversed, 0, NX_NET_NONE);
     press(TAKE);
     assert(text_is("mods/loadorder.mine.txt", own) && nx_match_kept());
     press(OWN);
     assert(text_is("mods/loadorder.txt", own) && nx_file_missing("mods/loadorder.mine.txt"));
-    shows("Your own order is back. Start the game again to use it.");
+    shows("Your mod order is restored. Restart the game to use it.");
     assert(drew("Everyone needs the same mods switched on."));
     agains = 0;
     press(START_AGAIN_HERE);

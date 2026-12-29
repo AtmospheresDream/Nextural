@@ -294,7 +294,11 @@ These steps are for a player who runs through a level without stopping. `nxrun` 
 
 `nextural-mcp` keeps `mods/test_run.lock` while its run is going, so that no second run starts. The file is empty.
 
-Before the run the server renames the player's own `active.txt` and `startup.lock` to `active.txt.<run>` and `startup.lock.<run>`, whatever they are, also links, folders and files that it cannot read. Afterwards it renames them back. This needs no room on the disk and changes no byte. It notes the run in its work folder, in `.test_run-<folder>`, and removes the note only when both files are back. If it was killed, or if a file could not go back, it does that at its next start and before its next run, and says so. Where `active.txt` then switches on other mods than the killed run did, the player has chosen them since: that file stays, and the older one keeps the name `active.txt.<run>`. It believes only its own note. A `mods/test_run.lock` with something in it came with a mod or from version 1.0.1 or older: the server then starts no run and says what to do.
+Before a run the server renames `active.txt` and `startup.lock` to `active.txt.<run>` and `startup.lock.<run>`. This works even for links, folders and unreadable files. Afterwards it restores the original names. Renaming needs no space for a copy and leaves the contents intact.
+
+The server records the run in `.test_run-<folder>` in its working folder. It removes the record only after restoring both files. If the server stops unexpectedly or a restore fails, it retries at startup and before the next run and reports the recovery. If `active.txt` now enables different mods from the interrupted run, the server treats that as the player's new choice. It keeps that file and leaves the old one as `active.txt.<run>`.
+
+The server trusts only its own record. A non-empty `mods/test_run.lock` came from a mod or from version 1.0.1 or earlier. In that case the server refuses to start a run and explains what to do.
 
 ## Mod-set hash
 

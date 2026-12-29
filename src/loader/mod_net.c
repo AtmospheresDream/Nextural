@@ -225,7 +225,7 @@ static int kick(void *ctx, uint32_t peer)
     return 0;
 }
 
-static const char COMES_BACK[] = "Connection lost. Your game tries to come back by itself.";
+static const char COMES_BACK[] = "Connection lost. Reconnecting automatically...";
 static uint64_t comes_at;
 static char note[320], my_name[NX_NET_PEER_NAME_MAX + 1];
 static char known[NX_NET_PEERS_MAX + 1][NX_NET_PEER_NAME_MAX + 1];
@@ -400,7 +400,7 @@ static void ended(void *ctx, const char *reason)
     was_joined = 0;
     nx_event(NX_EV_NET_SESSION_END, reason, 0, 0);
 }
-static const char NO_LINK[] = " The site has ended the link of this game. You play without your account now.";
+static const char NO_LINK[] = " The site has unlinked this game. You're now playing without an account.";
 
 static const char *const ways[] = {"", " directly", " through Steam", " through the relay"};
 
@@ -1032,13 +1032,13 @@ const char *nx_session_host(const char *bind_ip, const char *public_ip, unsigned
     snprintf(code, sizeof code, "ZT-%s:%u-00000000000000000000000000", bind_ip, port);
     if (strcmp(bind_ip, "0.0.0.0") &&
         nx_net_join_code_parse(code, strlen(code), &local, &parsed_port, key))
-        return "The address to listen on is not an IPv4 address. 0.0.0.0 always works.";
+        return "Enter an IPv4 address to listen on, or use 0.0.0.0.";
     nx_online_leave();
     nx_net_direct(session, 1);
     int error = open_session(local, parsed_port);
     if (error)
-        return error == NX_NET_E_SOCKET ? local ? "Cannot listen there: the port is in use, or the address to listen "
-                                                  "on is not one of this computer. 0.0.0.0 always works."
+        return error == NX_NET_E_SOCKET ? local ? "That port is in use or the address doesn't belong to this computer. "
+                                                  "Try 0.0.0.0."
                                                 : "The port is in use by another program. Choose another one."
                                         : unavailable;
     return NULL;

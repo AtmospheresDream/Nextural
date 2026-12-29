@@ -374,7 +374,7 @@ static void play_test(nx_ctx *ctx)
     shows("Your game tries again by itself.");
     shows("Host with a forwarded port");
     online.view.unlinked = 1;
-    shows("The site has ended the link of this game.");
+    shows("The site has unlinked this game.");
     online.view.unlinked = 0;
     online.view.why = NX_WHY_NONE;
     pretended = 1;

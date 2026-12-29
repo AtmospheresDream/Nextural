@@ -1,6 +1,6 @@
 # The open list: mods that anybody can publish
 
-**Uploads are not open to everybody yet.** Nextural asks for this list since 1.1.0-beta.5.
+**Uploads are not open to everybody yet.** Nextural has requested this list since 1.1.0-beta.5.
 
 Once they are, everybody who is signed in on nextural.dev can publish a mod. Such mods stand in a second list, the open list. The owner's list of [get-mods.md](get-mods.md) stays as it is.
 
@@ -104,7 +104,7 @@ So a signature is good for one purpose, one account, one mod, one version and on
 3. The body with the strict reader and the rules of section 2. One wrong entry refuses the list.
 4. `made` and `until` against the clock, `serial` against the highest one that was seen **from this site key**. The number is kept for each key, so a thief who signs with the highest possible number does not lock anybody out after the key was changed.
 5. The author's signature of every release. 256 of them take 23 ms on a fast computer, in the background.
-6. An entry that looks like the owner's is left out: an id, title or author that is the same as one in the owner's list, or looks the same (section 5), an id beside ids, a title beside titles, a name beside names. So is every id, title or name that is `nextural` or `foehn`, or has `nextural` anywhere in it. So even the server cannot show a mod with the id, the title or the author of the owner's, nor one that section 5 counts as the same. Titles that are only near stay in, for example "Outposts 2" or "The Outposts"; there "by NAME" is the difference. The owner's own account therefore needs another author's name for open mods than the one in his list.
+6. Exclude entries that match the owner's list exactly or under the lookalike rules in section 5. Compare each field only with its counterpart (id with id, title with title, author with author). Also exclude any id, title or name equal to `nextural` or `foehn` or containing `nextural`. Even the server cannot make a matching entry appear. Similar titles such as "Outposts 2" or "The Outposts" still appear, with "by NAME" to distinguish them. The owner must use a different author name for open mods.
 7. When installing: everything of get-mods.md, "Installing". The strict archive takes only the kinds of files that the loader reads, so machine code is refused here whatever the lists say.
 8. The author, section 4.
 

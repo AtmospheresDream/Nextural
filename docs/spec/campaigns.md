@@ -81,7 +81,9 @@ The generator is `rust/nxmap/src/endless`. It draws every decision from one stre
 | `fights.rs`, `prizes.rs` | Enemies, waves, weapons, ammunition and health, counted against each other |
 | `events.rs` | Small things that happen between the fights |
 
-A finished floor goes through the same checks as a map that somebody drew, and through a walk from the start to the exit. A floor that fails is thrown away, and the next attempt gets another stream. After twelve failed attempts the floor cannot be made. `cargo test --release --test endless many_floors -- --ignored --nocapture` in `rust/nxmap` checks many floors at once and prints how often that happened, how long the way is and how many triangles there are. `SEEDS`, `FLOORS` and `THREADS` set how many, and `FIRST` the number of the first seed, so that several runs can share the work.
+Each generated floor goes through the same checks as a hand-built map, plus a walk from the start to the exit. If a floor fails, the generator discards it and tries again with a new stream. It gives up after twelve failed attempts.
+
+Run `cargo test --release --test endless many_floors -- --ignored --nocapture` in `rust/nxmap` to test a batch of floors. It reports failures, route lengths and triangle counts. Set `SEEDS`, `FLOORS` and `THREADS` to size the test. Use `FIRST` to set the first seed so you can split the work across runs.
 
 The number of the place is in the position of every `ambient` thing: its X is 1 to 12 more than a multiple of 32. The script of `examples/bottomless` reads it there and names the place in its message, and a test compares its list with `theme.rs`.
 

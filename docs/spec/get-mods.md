@@ -1,6 +1,8 @@
 # Get mods: the list, the archive, the folder
 
-The page "Get mods" installs mods from the mod service. The service, its storage and the connection are not trusted. The only thing that is trusted is the owner's key, whose public half is built into the loader. Mods that everybody can publish will stand in a second list, the open list, which the owner's list allows. Its format and its rules are in [open-list.md](open-list.md), and this page tells only what the game does with it. This page tells how a list and an archive are checked and how a mod gets into `mods/`.
+“Get mods” installs mods from the mod service into `mods/`. The loader trusts only the owner's key, whose public half is built in. It treats the service, storage and connection as untrusted.
+
+The owner's list authorises a second list for public submissions. See [open-list.md](open-list.md) for its format and rules. This page covers how the game checks the lists and archives and installs a mod.
 
 | Part | Where |
 |-|-|
@@ -110,7 +112,9 @@ For unsigned ZIPs, **From disk** also accepts entries for folders, times and fil
 
 **Several games.** `mods/use.lock` has two bytes that are locked. Every game with mods shares byte 0 for as long as it runs. After unpacking, the game takes byte 1 alone and checks the waiting folder and its note again. It holds that lock while it records the maker and queues the new folder. Refreshing the open list takes the same lock to check and remember its serial. It leaves a different waiting release in place. To move a folder into `mods` it also changes byte 0 from shared to alone. Because of byte 1, no other game can move anything in the moment of the change. The lock works between Windows programs, between Wine and Foehn, and is gone when a game ends in any way.
 
-**Links.** A mod folder that is a link, also a Unix link under Wine, is never replaced and never followed. Mod makers use such links to work on their mods. If `mods`, `modsget`, `modsget/ready` or `modsget/old` is a link, nothing is installed, and nothing is left waiting for the next start either. The start of the game keeps to the same rule: as long as one of these four is not a real folder, nothing is moved, finished, undone or deleted, so what lies behind a link stays as it is. A link in the place of a file in `modsget` is left alone too: only real files are deleted, because under Wine deleting a link to a file deletes the file behind it. The page says which one it is: `mods/<id>`, `mods`, or a folder in `modsget`.
+**Links.** The installer never follows or replaces a linked mod folder, including a Unix link under Wine. Mod authors often use these while working. If `mods`, `modsget`, `modsget/ready` or `modsget/old` is a link, the installer neither installs nor queues anything. At startup all four must be real folders before the loader moves files, finishes or rolls back an installation, or deletes anything.
+
+The loader also leaves file links in `modsget` alone. It only deletes regular files because under Wine deleting a file link deletes its target. The page identifies the problem path, whether it's `mods/<id>`, `mods` or a folder in `modsget`.
 
 ## The page
 

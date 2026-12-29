@@ -14,9 +14,9 @@ static int resume_join(void)
 static int choices(int y, nx_update_choice now)
 {
     static const char *const all[][2] = {
-        {"Ask me", "The game says what is new and\nloads it when you say yes."},
-        {"By itself", "New versions load while you play\nand run from the next start on."},
-        {"Never", "The game never looks by itself."}};
+        {"Ask me", "See what's new before you\ndownload an update."},
+        {"By itself", "Download updates as you play.\nUse them when you restart."},
+        {"Never", "No automatic update checks."}};
     char s[32];
     for (unsigned i = 0; i < NX_COUNT(all); ++i, y += 42) {
         snprintf(s, sizeof s, "%s%s", now == i ? "[on]  " : "", all[i][0]);
@@ -83,7 +83,7 @@ static void update_state(int y, const nx_update_view *v)
                                   (v->state == NX_UPDATE_OUT && !v->foehn && !strcmp(own + 9, v->failed)));
     nx_job_view j = nx_job_look();
     if (failed)
-        say(y, "Nextural %s did not start twice.\nYour old version runs.", v->failed);
+        say(y, "Nextural %s failed to start twice.\nYou're back on the previous version.", v->failed);
     else if (v->state == NX_UPDATE_ASKING || (v->state == NX_UPDATE_LOADING && !progress(y, &j)))
         say(y, "Looking for new versions ...");
     else if (v->state == NX_UPDATE_FAILED)
@@ -101,7 +101,7 @@ static void update_state(int y, const nx_update_view *v)
     } else if (v->state == NX_UPDATE_READY && check_mods())
         say(y, "Update ready. Check Multiplayer before\nrestarting the game.");
     else if (v->state == NX_UPDATE_READY && resume_join())
-        say(y, "Update ready. The game starts again once\nand tries the same code.");
+        say(y, "Update ready. The game restarts once\nand retries your join code.");
     else if (v->state == NX_UPDATE_READY && !nx_job_any(v->version))
         say(y, one ? "1 mod is ready.\nStart the game again to use it."
                    : "%u mods are ready.\nStart the game again to use them.", (unsigned)v->mods);
@@ -119,9 +119,9 @@ static void friend_state(int y, const nx_update_view *v, nx_get_build beta)
     else if (nx_job_any(beta) && nx_job_rank(v->version, beta))
         say(y, "%s is out.\nYour friend may have the beta\n%s.", nextural_text(own, v->version), nx_job_name(name, beta));
     else if (nx_job_any(beta))
-        say(y, "Your friend may have the beta\n%s, or has to update.", nx_job_name(name, beta));
+        say(y, "Your friend may have the beta\n%s, or may need to update.", nx_job_name(name, beta));
     else if (nx_job_any(v->back))
-        say(y, "You have a beta. Your friend needs it too,\nor you go back to %s.", nx_job_name(name, v->back));
+        say(y, "You have a beta. Your friend needs it too,\nor you can go back to %s.", nx_job_name(name, v->back));
     else
         say(y, "You have a beta. Your friend needs it too.");
 }
@@ -159,9 +159,9 @@ static void updating(void)
     left = v.state == NX_UPDATE_READY ? start_again(200) : 0;
     update_state(40, &v);
     if (busy)
-        say(110, "You can go on.\nThe game says when it is ready.");
+        say(110, "Keep playing.\nWe'll tell you when it's ready.");
     else if (!v.others_fetch && v.state != NX_UPDATE_READY && v.state != NX_UPDATE_FAILED)
-        say(110, "There is nothing to load for you now.");
+        say(110, "Nothing to download right now.");
     else if (not_yet(&v))
         say(110, "%s", not_yet(&v));
     if (v.others_fetch)
@@ -330,7 +330,7 @@ static const char *update_line(void)
     else if (v.state == NX_UPDATE_READY && nx_job_any(v.version))
         snprintf(s, sizeof s, "%s is ready. Start the game again to use it.", own);
     else if (v.failed[0])
-        snprintf(s, sizeof s, "Nextural %s did not start twice, so %s runs.", v.failed, NX_VERSION);
+        snprintf(s, sizeof s, "Nextural %s failed to start twice. Back on %s.", v.failed, NX_VERSION);
     else if (v.fresh)
         snprintf(s, sizeof s, "Nextural %s is new. See Changes on nextural.dev.", NX_VERSION);
     else if (nx_job_any(v.version) && !v.passed)

@@ -182,7 +182,7 @@ static void get_failure(int y, const nx_job_view *v, const nx_update_view *updat
         say(y, "The server sent an older list than before.\nTry again later.");
         break;
     case NX_GET_EARLY:
-        say(y, "The clock of this computer is wrong.\nSet it and try again.");
+        say(y, "The clock on this computer is wrong.\nSet it and try again.");
         break;
     case NX_GET_STALE:
         say(y, "This list is from %s.\nIt is too old to install from.", date_text(text, update ? update->made : l->made));
@@ -215,7 +215,7 @@ static void get_failure(int y, const nx_job_view *v, const nx_update_view *updat
         say(y, "Stopped. Nothing was changed.");
         break;
     default:
-        say(y, "This version cannot read the list.\nLook for a newer Nextural.");
+        say(y, "This version cannot read the list.\nCheck for a newer version of Nextural.");
     }
 }
 
@@ -225,7 +225,7 @@ static void installed_for_join(int y, int on, int kept)
         say(y, "%s%s", on ? "Enabled. Check Multiplayer before restarting." : "Choose Enable to use this mod.",
             kept ? "\nYour old copy is in modsget/kept." : "");
     else
-        say(y, "Enabled. The game starts again once and\ntries the same code.");
+        say(y, "Enabled. The game restarts once and\nretries your join code.");
 }
 
 static int move_problem(int y, const nx_get_local *l)
@@ -255,7 +255,7 @@ static void get_result(int y, const nx_job_view *v)
         installed_for_join(y, nx_menu_listed(m->id), kept);
     else if (v->waiting)
         say(y, v->disk ? "Ready. Start the game again to install it."
-                       : "Downloaded and checked.\nIt is installed at the next start.");
+                       : "Downloaded and checked.\nRestart the game to install it.");
     else if (kept)
         say(y, "%s\nYour old copy is in modsget/kept.",
             nx_menu_listed(m->id) ? "Updated. Start the game again to use it." : "Installed, but not enabled yet.");
@@ -421,7 +421,7 @@ static void get_list(void)
     }
     if (!l->count)
         say(60, disk ? "Copy a mod ZIP into mods/from_disk in the\ngame folder. Leave it packed. Choose Check again."
-                     : "The list has no mods in it.");
+                     : "No mods are listed.");
     if (!get_progress(306, &v)) {
         if (v.state == NX_JOB_DONE || v.state == NX_JOB_FAILED) {
             const nx_get_mod *m = v.withdrawn ? v.withdrawn : &l->mods[v.mod];
@@ -526,7 +526,7 @@ static void get_mod(void)
             snprintf(by, sizeof by, "By %s", m->author);
             block(20, 50, 600, 1, by);
         }
-        label(74, "Download %s, %s on the disk", size_text(text, m->size), size_text(disk, m->unpacked));
+        label(74, "Download %s, %s on disk", size_text(text, m->size), size_text(disk, m->unpacked));
         paragraph(124, 8, m->about);
     }
     if (get_progress(270, &v))
@@ -589,7 +589,7 @@ static void get_mod(void)
     else if (other)
         say(270, "The maker of this mod is not the one you\ninstalled it from, or has a new key.");
     else if (m->fits && l->state == NX_GET_WAITING)
-        say(270, file ? "Ready. Start the game again to install it." : "Downloaded and checked.\nIt is installed at the next start.");
+        say(270, file ? "Ready. Start the game again to install it." : "Downloaded and checked.\nRestart the game to install it.");
     else if (m->fits && l->state == NX_GET_SAME && !on)
         say(270, "Installed, but not enabled yet.\nEnable it and start the game again.");
     else if (m->fits && l->state == NX_GET_SAME && !has_slot(m->id))

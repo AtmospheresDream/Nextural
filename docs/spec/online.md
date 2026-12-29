@@ -1,6 +1,6 @@
 # Online play without a forwarded port
 
-Host and Join use nextural.dev to find each other. The games then play through Steam, through a relay of Cloudflare, or directly if both players have said yes. [ways.md](ways.md) has the decisions about these ways, the formats, the relay and the Worker. This page has the online thread, the pages, the sentences and the tests. A forwarded port still works without the service. The service itself is part of the website, whose source is not public.
+Host and Join use nextural.dev to find each other. The games then connect through Steam or a Cloudflare relay. A direct connection requires both players' consent. See [ways.md](ways.md) for route selection, formats, the relay and the Worker. This page covers the online thread, menu pages, messages and tests. A forwarded port still works without the service. The service is part of the website, whose source is private.
 
 ## Parts
 

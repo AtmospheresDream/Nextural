@@ -385,7 +385,7 @@ static void get_test(void)
                     {0, NX_GET_DAMAGED, "cannot read the list"},
                     {0, NX_GET_NOT_SIGNED, "mod list is not signed by Nextural"},
                     {0, NX_GET_OLD_LIST, "older list than before"},
-                    {0, NX_GET_EARLY, "clock of this computer is wrong"},
+                    {0, NX_GET_EARLY, "clock on this computer is wrong"},
                     {0, NX_GET_MEMORY, "Not enough memory"}},
       later[] = {{NX_FETCH_OFFLINE, 0, "No connection"},
                  {NX_FETCH_TOO_BIG, 0, "download is damaged or was changed"},
@@ -432,7 +432,7 @@ static void get_test(void)
     memset(&job_view, 0, sizeof job_view);
     job_view.state = NX_JOB_LIST;
     job_view.listed = 1;
-    shows("The list has no mods in it.");
+    shows("No mods are listed.");
     job_list.made = 1798146894;
     job_list.count = NX_GET_MODS_MAX;
     for (size_t i = 0; i < job_list.count; ++i) {
@@ -465,7 +465,7 @@ static void get_test(void)
     shows("Previous");
     assert(!drew("Next") && !drew("Outposts"));
     press(FIRST_GET + 1);
-    shows("Download 67.1 MB, 14.3 MB on the disk");
+    shows("Download 67.1 MB, 14.3 MB on disk");
     press(BACK);
     assert(drew("Previous") && !drew("Next"));
     press(BACK);
@@ -617,7 +617,7 @@ static void get_test(void)
     press(BACK);
     shows("Outposts");
     job_view.state = NX_JOB_DONE;
-    shows("It is installed at the next start.");
+    shows("Restart the game to install it.");
     job_view.waiting = 0;
     job_view.before = NX_GET_UPDATE;
     shows("Updated. Start the game again");
@@ -751,12 +751,12 @@ static void question_test(void)
     assert(drew("Try again"));
     update_view.state = NX_UPDATE_NEWEST;
     update_view.fetch = 0;
-    shows("There is nothing to load for you now.");
+    shows("Nothing to download right now.");
     update_view = (nx_update_view){.state = NX_UPDATE_RESTING, .others_fetch = NX_FETCH_UNSAFE};
     shows("Could not check mods by other makers, so look again later.");
-    assert(!drew("nothing to load") && !drew("newest versions"));
+    assert(!drew("Nothing to download") && !drew("newest versions"));
     press(CLOSE_BUTTON);
-    assert(!drew("nothing to load"));
+    assert(!drew("Nothing to download"));
 
     v.version = a_beta;
     v.version.version = (nx_get_version){65535, 65535, 65535};
@@ -794,7 +794,7 @@ static void question_test(void)
     update_view = v;
     update_view.version = next_one;
     shows("Nextural 1.1.11 is out. Update now?");
-    assert(!drew("nothing to load"));
+    assert(!drew("Nothing to download"));
     press(FIRST_ANSWER);
     assert(!memcmp(&said_yes, &a_beta, sizeof a_beta));
     skipped_ms += 600;
@@ -850,7 +850,7 @@ static void friend_test(void)
     update_view = (nx_update_view){.state = NX_UPDATE_NEWEST, .self = 1, .told = 1};
     shows("You have the newest versions. Your friend");
     beta_view = beta;
-    shows("Your friend may have the beta 1.2.0-beta.10, or has to update.");
+    shows("Your friend may have the beta 1.2.0-beta.10, or may need to update.");
     assert(!drew("newest versions") && !drew("Look now"));
     memset(&said_yes, 0, sizeof said_yes);
     press(LOOK_NOW);
@@ -890,10 +890,10 @@ static void friend_test(void)
     assert(!drew("newest versions"));
     update_view.back = next_one;
     update_view.finished = 1;
-    shows("You have a beta. Your friend needs it too, or you go back to 1.1.11.");
+    shows("You have a beta. Your friend needs it too, or you can go back to 1.1.11.");
     assert(drew("Back to 1.1.11"));
     strcpy(update_view.failed, "1.2.0-beta.11");
-    shows("did not start twice.");
+    shows("failed to start twice.");
     update_view.failed[0] = 0;
     press(BACK);
     pretended_behind = 2;
@@ -931,7 +931,7 @@ static void update_test(void)
         {{.state = NX_UPDATE_READY, .mods = 12}, "12 mods are ready.", "Mods are updated.", 0},
         {{.state = NX_UPDATE_NEWEST, .asks = 1}, "Get mods has 1 update that asks first.", "are out, see MODS, Get mods.", 1},
         {{.state = NX_UPDATE_NEWEST, .fresh = 1}, "You have the newest versions.", "is new. See Changes on", 1},
-        {{.state = NX_UPDATE_OUT, .version = {{1, 1, 11}, 0}, .failed = "1.1.11"}, "did not start twice.", "so ", 1},
+        {{.state = NX_UPDATE_OUT, .version = {{1, 1, 11}, 0}, .failed = "1.1.11"}, "failed to start twice.", "Back on ", 1},
         {{.state = NX_UPDATE_FAILED, .fetch = NX_FETCH_OFFLINE, .at = NX_JOB_THE_LIST}, "No connection to", "", 1},
         {{.state = NX_UPDATE_FAILED, .error = NX_GET_DISK_FULL, .at = NX_JOB_NEXTURAL}, "Not enough room for", "", 1},
         {{.state = NX_UPDATE_FAILED, .error = NX_GET_LINKED, .at = NX_JOB_NEXTURAL}, "folder is a link", "", 1},

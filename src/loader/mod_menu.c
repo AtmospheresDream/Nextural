@@ -1014,12 +1014,12 @@ static void restart_join(int order)
 
 static void own_order(int y)
 {
-    paragraph(y, 1, "Your mods run in a host's order. Your own order is kept.");
+    paragraph(y, 1, "You're using the host's mod order. Your own order is saved.");
     if (button(OWN_ORDER, 20, y + 22, 210, "My order back") && remove_join()) {
         undo_len = 0;
         invitation[0] = 0;
         if (nx_match_back())
-            nx_session_say("Your own order is back. Start the game again to use it.");
+            nx_session_say("Your mod order is restored. Restart the game to use it.");
     }
 }
 
@@ -1064,8 +1064,8 @@ static void mods_apart(void)
     for (size_t i = offset; i < n && i < offset + MATCH_ROWS; ++i)
         y += 16 * block(20, y, 600, 3, nx_match_line((int)i)) + 8;
     if (nx_match_takes()) {
-        y += 16 * block(20, y, 600, 4, may_restart() ? "The game starts again once and tries the same code. Your own order is kept, and this page has a button that brings it back."
-                                                     : "Choose the host's order, then start the game again. It tries the same code. Your own order is kept, and this page has a button that brings it back.") + 12;
+        y += 16 * block(20, y, 600, 4, may_restart() ? "The game restarts once and retries your join code. Your order is saved. Use My order back here to restore it."
+                                                     : "Choose the host's order, then restart the game to retry your join code. Your order is saved. Use My order back here to restore it.") + 12;
         if (button(TAKE_ORDER, 20, y, 300, "Use the host's order"))
             restart_join(1);
         else if (button(61, 340, y, 140, "No"))
@@ -1073,7 +1073,7 @@ static void mods_apart(void)
     } else {
         block(20, 312, 600, 2, todo & NX_MATCH_CHANGE    ? "Make these changes before you restart."
                                : nx_match_partial() ? "Compare the rest with your friend before you try again."
-                               : !nx_match_blocked() && (todo & NX_MATCH_RESTART) ? (may_restart() ? "The game starts again once and tries the same code."
+                               : !nx_match_blocked() && (todo & NX_MATCH_RESTART) ? (may_restart() ? "The game restarts once and retries your join code."
                                                                                                    : "Save the code, then restart by hand to join.")
                                                          : "Ask the host to change this, then join again.");
         if (button(TO_MODS, 20, 346, 130, "MODS"))
@@ -1373,7 +1373,7 @@ static const char *load_hint(void)
     if (!nx.ctx->tainted)
         return "";
     if (nx_save_current().mod)
-        return "The saves of this campaign. Normal saves come back when all mods are off.";
+        return "Saves for this campaign. Turn off all mods to see your normal saves.";
     for (size_t i = 0; i < nx.set.enabled_count; ++i)
         if (nx_slot((int)i)->enabled && nx_slot((int)i)->manifest.campaign_count)
             return "Only modded saves. Campaign saves: MODS, Campaigns, Slots. Normal saves come back when all "
@@ -1499,7 +1499,7 @@ static void draw(void)
             else if (stopped[0])
                 snprintf(say, sizeof say, "Script stopped: %s", stopped);
             else if (nx.skipped_count && !nx.set.count)
-                strcpy(say, "The mods folder has nothing that can be loaded, see MODS.");
+                strcpy(say, "No mods could be loaded. See MODS for details.");
             else if (!nx_session_state() || !nx.ctx->in_level)
                 snprintf(say, sizeof say, "%s", *nx_session_note() ? nx_session_note() : *nx_online_line() ? nx_online_line() : update_line());
             block(12, 200, 200, 14, say);
