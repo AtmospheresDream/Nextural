@@ -21,6 +21,7 @@ These pages describe the loader and the SDK. To make a mod, start with the [auth
 | [open-list.md](open-list.md) | Mods that anybody can publish, once uploads are open: the second list, what the game checks and remembers, what a break-in can do |
 | [film.md](film.md) | The film of a test run: the pieces that the loader writes and the packed file |
 | [online.md](online.md) | Playing without a forwarded port: the code, opening the way, linked games and signed statements, the web client, pages |
+| [ways.md](ways.md) | The ways between two games: Steam, the relay at Cloudflare, a direct connection; who learns which address, costs, tests |
 | [achievements.md](achievements.md) | Taint, the `wsteam.dll` proxy, achievement and stat blocking |
 | [hook-points.md](hook-points.md) | Game hooks and calls by behaviour, and the address table format |
 | [level-sides.md](level-sides.md) | The sides of the things in a level plan: names, placed pictures, running on round a corner, cutting a solid in two |

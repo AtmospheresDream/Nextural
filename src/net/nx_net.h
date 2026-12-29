@@ -1,6 +1,8 @@
 #ifndef NX_NET_H
 #define NX_NET_H
 
+#include "nx_steam.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -37,7 +39,8 @@ extern "C" {
 #define NX_NET_PUBLIC_LEN 32
 #define NX_NET_ACCOUNT_LEN 16
 #define NX_NET_NUMBER_LEN 5
-#define NX_NET_SMALL_MAX 128
+#define NX_NET_SMALL_MAX 512
+#define NX_NET_LINES 128
 
 #define NX_NET_BANS_PATH "mods/bans.txt"
 #define NXN_BANS 1024
@@ -134,7 +137,20 @@ typedef struct nx_net_peer {
     int known;
     int numbered;
     uint8_t account[NX_NET_ACCOUNT_LEN];
+    uint64_t person;
 } nx_net_peer;
+
+typedef enum nx_net_way_kind { NX_NET_DIRECT = 0, NX_NET_STEAM, NX_NET_RELAY } nx_net_way_kind;
+
+typedef struct nx_net_line {
+    int way;
+    uint32_t number, before;
+    uint8_t nonce[16];
+    uint64_t steam;
+    uint16_t channel;
+    uint32_t server_ip;
+    uint16_t server_port;
+} nx_net_line;
 
 typedef struct nx_net_small {
     uint32_t ip;
@@ -244,11 +260,23 @@ int nx_net_prepare(nx_net *n, uint32_t bind_ip, uint16_t port, const uint8_t key
                    const uint8_t *nonce, uint64_t now);
 int nx_net_send_small(nx_net *n, uint32_t ip, uint16_t port, const void *data, size_t len);
 int nx_net_take_small(nx_net *n, nx_net_small *out);
+void nx_net_steam(nx_net *n, const nx_steam *steam);
+int nx_net_line_add(nx_net *n, const nx_net_line *line, uint64_t now, uint32_t *ip, uint16_t *port);
+void nx_net_household(nx_net *n, const uint8_t nonce[16], uint32_t number, uint32_t before);
+void nx_net_relay(nx_net *n, uint32_t ip, uint16_t port);
+void nx_net_direct(nx_net *n, int on);
+int nx_net_way(const nx_net *n, int peer);
+uint32_t nx_net_stray(nx_net *n);
+int nx_net_channels(nx_net *n, uint16_t *out, int room);
+void nx_net_last(nx_net *n, uint32_t ip, uint16_t port, const void *data, size_t len);
+int nx_net_marked(nx_net *n);
 void nx_net_public(const nx_net *n, uint8_t out[NX_NET_PUBLIC_LEN]);
 void nx_net_proof_set(nx_net *n, const uint8_t *proof);
 void nx_net_signed_only(nx_net *n, int on);
 int nx_net_session_key(const nx_net *n, uint8_t key[NX_NET_KEY_LEN]);
 int nx_net_local_port(const nx_net *n);
+int nx_net_lose(nx_net *n, unsigned quiet_ms);
+uint64_t nx_net_quiet(nx_net *n);
 void nx_net_leave(nx_net *n);
 int nx_net_kick(nx_net *n, int peer);
 int nx_net_bans(const nx_net *n, nx_net_ban *out, int max);
@@ -281,6 +309,7 @@ uint32_t nx_net_own_ip(void);
 int nx_net_host_mods(const nx_net *n, nx_net_about *out, int max, int *total);
 int nx_net_host_order(const nx_net *n, uint8_t out[NX_NET_MODS_MAX]);
 int nx_net_host_version(const nx_net *n, uint16_t out[4]);
+int nx_net_unproven(const nx_net *n);
 int nx_net_random(void *buf, size_t len);
 
 #ifdef __cplusplus

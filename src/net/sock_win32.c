@@ -190,6 +190,11 @@ uint64_t nx_net_now_ms(void)
     return (uint64_t)GetTickCount64();
 }
 
+void nxn_nap(unsigned ms)
+{
+    Sleep(ms);
+}
+
 int nx_net_random(void *buf, size_t len)
 {
     uint8_t *p = (uint8_t *)buf;

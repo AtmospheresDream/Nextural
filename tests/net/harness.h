@@ -254,6 +254,7 @@ static inline nx_net *mk_net_at(evlog *ev, const char *modset, const char *build
     n = nx_net_create(&cfg);
     if (!n)
         return NULL;
+    nx_net_direct(n, 1);
     if (nx_net_define(n, 0, "all", all, 8, 0, 0) != 0 || nx_net_define(n, 0, "rel", seq, variant ? 2 : 1, 1, 0) != 1 ||
         nx_net_define(n, 0, "unrel", seq, 1, 0, 0) != 2 || nx_net_define(n, 0, "blob", blob, 7, 0, 0) != 3 ||
         nx_net_define(n, 0, "ask", q, 1, 0, 1) != 4 || nx_net_define(n, 2, "tick", x, 1, 0, 0) != 0 ||

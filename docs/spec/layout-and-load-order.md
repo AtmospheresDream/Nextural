@@ -49,7 +49,7 @@ modsget/                work folder of "Get mods" (see get-mods.md)
 online/                 never opened for a mod or for the game (see online.md)
   token                 links the game with an account, readable by the player alone
   players.txt           the last 30 people played with
-  told                  the sentence about IP addresses and SteamIDs was confirmed
+  mark                  random bytes from which the service makes the number of a household, for bans of one day
 ```
 
 - The loader reads only the folders above, and only files whose extension is on the VFS allowlist. Loose `.dll`, `.exe`, `.bat`, `.cmd`, `.lnk`, `.luauc` and any other extension are never opened.

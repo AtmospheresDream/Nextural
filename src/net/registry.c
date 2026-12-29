@@ -213,6 +213,8 @@ int nx_net_host_order(const nx_net *n, uint8_t out[NX_NET_MODS_MAX])
     return n->norder;
 }
 
+int nx_net_unproven(const nx_net *n) { return n && n->unproven; }
+
 int nx_net_host_version(const nx_net *n, uint16_t out[4])
 {
     nxn_rd r;

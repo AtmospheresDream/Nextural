@@ -90,7 +90,7 @@ fn snap_bytes() -> Vec<u8> {
     b
 }
 
-fn mutated(b: &[u8], mut check: impl FnMut(&[u8])) {
+pub(super) fn mutated(b: &[u8], mut check: impl FnMut(&[u8])) {
     let mut seed = 42u64;
     for n in 0..=b.len() {
         if let Some(x) = b.get(..n) {
@@ -121,7 +121,7 @@ fn mutated(b: &[u8], mut check: impl FnMut(&[u8])) {
     }
 }
 
-fn truncations(b: &[u8], mut reject: impl FnMut(&[u8]) -> bool) {
+pub(super) fn truncations(b: &[u8], mut reject: impl FnMut(&[u8]) -> bool) {
     for n in 0..b.len() {
         assert!(b.get(..n).is_some_and(&mut reject));
     }
@@ -787,7 +787,7 @@ fn sync_records() {
     }
 }
 
-fn stun_bytes(id: &[u8; 12], attributes: &[(u16, &[u8])]) -> Vec<u8> {
+pub(super) fn stun_bytes(id: &[u8; 12], attributes: &[(u16, &[u8])]) -> Vec<u8> {
     let mut body = Vec::new();
     for (name, value) in attributes {
         body.extend(name.to_be_bytes());
@@ -932,4 +932,54 @@ fn offers() {
         *d = 2;
     }
     assert!(way::offer(&seal, 2, &make(&head, &places)).is_none());
+}
+
+#[test]
+fn ways() {
+    let seal = [7; 32];
+    let make = |head: &[u8], body: &[u8]| {
+        let mask = hmac_sha256(&seal, &[b"nextural hide 2\n".as_slice(), head].concat());
+        let mut b = head.to_vec();
+        b.extend(body.iter().zip(mask).map(|(a, b)| a ^ b));
+        let sum = hmac_sha256(&seal, &[b"nextural seal 2\n".as_slice(), &b].concat());
+        b.extend(sum.get(..16).unwrap_or_default());
+        b
+    };
+    let mut head = vec![2, 1];
+    head.extend([5; 16]);
+    let body = [
+        7, 0, 9, 0, 0, 0, 1, 0, 0x10, 1, 1, 2, 3, 4, 0x38, 0x6d, 5, 6, 7, 8, 0x39, 0x6d, 192, 168,
+        1, 9, 0x3a, 0x6d, 0, 0,
+    ];
+    let b = make(&head, &body);
+    let got = way::ways(&seal, 1, &b).unwrap_or_default();
+    assert_eq!(
+        (got.nonce, got.ways, got.steam),
+        ([5; 16], 7, 0x0110_0001_0000_0009)
+    );
+    assert_eq!(
+        [got.relay, got.open, got.home].map(|p| (p.ip, p.port)),
+        [
+            (0x0102_0304, 0x6d38),
+            (0x0506_0708, 0x6d39),
+            (0xc0a8_0109, 0x6d3a)
+        ]
+    );
+    assert!(way::ways(&seal, 2, &b).is_none());
+    assert!(way::ways(&[8; 32], 1, &b).is_none());
+    truncations(&b, |x| way::ways(&seal, 1, x).is_none());
+    mutated(&b, |x| {
+        assert!(way::ways(&seal, 1, x).is_none_or(|_| x == b));
+    });
+    for at in [1, 6, 8, 28, 29] {
+        let mut x = body;
+        if let Some(d) = x.get_mut(at) {
+            *d ^= 1;
+        }
+        assert!(way::ways(&seal, 1, &make(&head, &x)).is_none());
+    }
+    if let Some(d) = head.first_mut() {
+        *d = 1;
+    }
+    assert!(way::ways(&seal, 1, &make(&head, &body)).is_none());
 }

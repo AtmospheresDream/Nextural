@@ -112,6 +112,12 @@ uint64_t nx_net_now_ms(void)
     return nxn_clock_us() / 1000u;
 }
 
+void nxn_nap(unsigned ms)
+{
+    struct timespec t = {(time_t)(ms / 1000), (long)(ms % 1000) * 1000000L};
+    nanosleep(&t, NULL);
+}
+
 int nx_net_random(void *buf, size_t len)
 {
     uint8_t *p = (uint8_t *)buf;

@@ -15,8 +15,8 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 const ID: &str = "abcdefgh12345678";
@@ -25,6 +25,12 @@ const THEIRS: &[u8] =
 
 fn sum(data: &[u8]) -> String {
     hex(&sha256(data)).iter().map(|b| char::from(*b)).collect()
+}
+
+static ALONE: Mutex<()> = Mutex::new(());
+
+fn alone() -> MutexGuard<'static, ()> {
+    ALONE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 struct Bench(PathBuf);
@@ -52,6 +58,7 @@ impl Bench {
         }];
         let packed = folder::pack("theirs", &theirs, |_| vec![0; 1 << 12]).unwrap();
         bench.file("game/data.dat", &packed.archive);
+        let writing = alone();
         fs::copy(
             env!("CARGO_BIN_EXE_nextural-publish"),
             bench.at("bin/publish"),
@@ -66,6 +73,7 @@ impl Bench {
                 told.display()
             ),
         );
+        drop(writing);
         bench
     }
 
@@ -82,7 +90,7 @@ impl Bench {
         fs::set_permissions(self.at(name), fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    fn command(&self, port: u16, words: &[&str]) -> Command {
+    fn start(&self, port: u16, words: &[&str]) -> Child {
         let mut command = Command::new(self.at("bin/publish"));
         command
             .args(words)
@@ -99,11 +107,12 @@ impl Bench {
             .env("BROWSER", self.at("bin/browser"))
             .stdin(Stdio::null())
             .stdout(Stdio::piped());
-        command
+        let _writing = alone();
+        command.spawn().unwrap()
     }
 
     fn run(&self, port: u16, words: &[&str]) -> (bool, Vec<Value>) {
-        let done = self.command(port, words).output().unwrap();
+        let done = self.start(port, words).wait_with_output().unwrap();
         let lines = String::from_utf8(done.stdout).unwrap();
         let lines = lines.lines().map(|l| serde_json::from_str(l).unwrap());
         (done.status.success(), lines.collect())
@@ -118,7 +127,7 @@ impl Bench {
         let folder = self.folder();
         let mut words = vec!["send", &folder];
         words.extend(more);
-        let mut child = self.command(service.port, &words).spawn().unwrap();
+        let mut child = self.start(service.port, &words);
         let out = child.stdout.take().unwrap();
         let started = Instant::now();
         let mut lines = Vec::new();

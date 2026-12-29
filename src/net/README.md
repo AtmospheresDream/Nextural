@@ -16,6 +16,9 @@ The loader calls `nx_net_poll(n, now)` once per frame on the session thread. It 
 | `registry.c` | Message definitions per mod and the net-schema hash |
 | `session.c` | Host and join, the handshake state machine, the receive path, reliable channel, rate limits, kicks, bans, timeouts, map changes, the public send API |
 | `reader.c` | The reader thread's loop, the address filter, the boxes and taking datagrams from them in turn |
+| `lines.c` | Lines: players on a hidden way, through Steam or a relay |
+| `nx_steam.h`, `steam_way.c` | The table of the Steam way, and its functions for Windows and Foehn |
+| `steam_types.h` | Valve's structures in our own words, with checks of their sizes |
 | `steam.c`, `steam.h` | Optional SteamUser flat API and the function table used by the native test fake |
 | `bans.c`, `rust/src/bans/` | Host ban matching, file I/O and menu access in C, bounded line parsing in Rust |
 | `sync.c` | `zt/sync` vars and entities: snapshots, deltas, keyframes, late-joiner snapshot |
@@ -35,6 +38,26 @@ The loader calls `nx_net_poll(n, now)` once per frame on the session thread. It 
 Online play needs the public address before a session starts. `nx_net_prepare` opens the socket and starts the reader. `nx_net_host` or `nx_net_join` takes over the prepared socket and key, plus the client nonce when joining.
 
 The reader puts STUN replies from queried addresses and valid 45-byte OPEN packets in a separate box. Only the `src/online/online.c` thread reads it. That thread can send up to 64 bytes with `nx_net_send_small`. Sessions with a forwarded port need no preparation.
+
+## Three ways to a player
+
+`docs/spec/ways.md` has the whole design. In this folder a player on a hidden way is a peer like any other. His address is a pretended one from 240.0.0.0/4 (`nxn_hidden`), and `raw_send` and `nx_net_send_small` look up his line.
+
+- **Direct** is off until `nx_net_direct(n, 1)`. The answer stays until the next call. With it off the reader drops every datagram that is neither from a relay server nor an answer to a STUN question of ours, and `nx_net_join` to a real address returns `NX_NET_E_ARG`.
+- **Steam** goes through the table that `nx_net_steam` gets. The main thread takes box 0 in `nx_net_poll`, the online worker box 1 in `nx_net_take_small`. In front of each datagram stand the first two bytes of the guest's nonce, so an attempt of the same player from before is told apart.
+- **Relay** is the same socket with four bytes in front: channel and length. `nx_net_relay` names the servers, `nx_net_line_add` gives a line its channel and server.
+
+`nx_net_line_add` returns the pretended address and port. `nx_net_join` takes them like a real pair. The same line gives the same pair again.
+
+`steam_way.c` never loads a library. `nx_steam_get` first looks for `FoehnSteamLook` in `kernel32.dll`, then for the functions of a `steam_api.dll` that the game has loaded. One missing name means that there is no Steam. Then `look` does its work on the main thread:
+
+1. It gets the three interfaces. Without them Steam does not run, and the next call tries again.
+2. It asks for the name of setting 104, sets it to 0 and reads it back. This switches off direct connections inside Steam. If one of the three steps fails, Steam is not used until the game starts again.
+3. It starts the relay network and the sign-in, and afterwards only asks how far they are. No call waits.
+
+A connection that shows an address (`SEEN`) switches the Steam way off until the game starts again. While a session is not up yet, one datagram a second goes out for each player, because Steam may keep such datagrams and send them all later. `nx_steam_why` says what is missing in one sentence, and `nx_steam_news` gives the lines with Steam's own numbers for the log.
+
+`nx_net_peer.person` is the SteamID that Steam has proven, or 0. It comes with every datagram on the Steam way, so nobody needs a ticket there.
 
 ## Port boundary for `nxparse`
 
@@ -65,7 +88,7 @@ Both directions use the same Rust tag function. It takes the first 8 bytes of HM
 
 `nx_net_schema_hash` returns all 32 bytes of the SHA-256. JOIN carries the first 16. `registry.c` hashes the version line first. For each enabled mod in ID order, followed by the co-op slot if present, it hashes its number, ID and network setting, even without definitions. A mod list that shifts numbers changes the hash. The load order is not in it. `nx_net_order_set` gives the order and what it decides, and `on_join` compares both ([load order](../../docs/spec/net.md#load-order)). `registry.c` hashes each definition in slot order with its kind, slot, name and reliable flag, then field names and types sorted by field name. Messages use that field order on the wire. RPCs always use the reliable channel.
 
-The packet header stays at version 1. HELLO carries handshake version 9. All integers use little endian.
+The packet header stays at version 1. HELLO carries handshake version 10. All integers use little endian.
 
 | Handshake | Change |
 | --- | --- |
@@ -76,12 +99,14 @@ The packet header stays at version 1. HELLO carries handshake version 9. All int
 | 6 | Co-op players wait at the exit and load the next map together. |
 | 7 | HELLO adds the version of Nextural and the player name. JOIN cuts the schema hash to 16 bytes and adds the order tag and the clash tag. Mods are numbered by ID. Adds the `order` rejection. `mods`, `order` and `version` carry details in REJECT. |
 | 8 | The packets are those of 7. Both games run the script events for hits and deaths, and a player can be down without being dead. |
+| 9 | Things are matched by their row in the map file. A player who comes late gets the whole state. |
+| 10 | The packets are those of 9. Players can meet through Steam or a relay. Older games refuse with the sentence about the version. |
 
 Before version 5 a guest could present the host's statement or a host could reuse a guest's statement with another host. `test_stolen_statement` covers both cases. Rust checks the entire length before borrowing a ticket. The session receives an empty ticket for a well-framed oversized one.
 
 On Windows, `steam.c` looks up the already-loaded `steam_api.dll` with `GetModuleHandleA` and resolves the v023 SteamUser flat API with `GetProcAddress`. The game owns Steam initialisation. The session thread obtains the client ticket once, bound to the host's Steam networking identity. The identity has type 16, an 8-byte value and a 128-byte storage area. The client keeps the handle through retransmissions and cancels it on failure or disconnect. A missing export, null interface or logged-out user permits offline play. Native tests inject the same function table with separate host and client contexts. See [Valve's identity layout](https://github.com/ValveSoftware/GameNetworkingSockets/blob/master/include/steam/steamnetworkingtypes.h)
 
-Zortch itself never calls `SteamAPI_RunCallbacks`. The net layer adds the callback pump only for the lifetime of a session, leaving the game's Steam startup and other callback handling alone. It registers callback 143 with `SteamAPI_RegisterCallback` and unregisters the same object on teardown. The C object uses the i686 MSVC layout and GCC `thiscall`. MSVC places the call-result overload in vtable slot 0, the ordinary callback in slot 1 and the size getter in slot 2. Steam sets an 8-byte packing ceiling on Windows callbacks. Its byte-packed CSteamID members put the result at offset 8 and the owner at offset 12, giving callback 143 a size of 20 bytes. See [Steamworks SDK declarations](https://github.com/ValveSoftware/Proton/tree/proton_9.0/lsteamclient/steamworks_sdk_158)
+Zortch itself never calls `SteamAPI_RunCallbacks`. Two places do. `nx_steam_tick` runs once per frame from the first `look` on. A session with tickets also pumps for itself in `nx_net_poll`, because it can exist without the Steam way. Both are on the main thread, and a second call in a frame finds nothing to do. Tickets belong to the direct way only. The net layer registers callback 143 with `SteamAPI_RegisterCallback` and unregisters the same object on teardown. The C object uses the i686 MSVC layout and GCC `thiscall`. MSVC places the call-result overload in vtable slot 0, the ordinary callback in slot 1 and the size getter in slot 2. Steam sets an 8-byte packing ceiling on Windows callbacks. Its byte-packed CSteamID members put the result at offset 8 and the owner at offset 12, giving callback 143 a size of 20 bytes. See [Steamworks SDK declarations](https://github.com/ValveSoftware/Proton/tree/proton_9.0/lsteamclient/steamworks_sdk_158)
 
 A synchronous OK starts a five-second wait. Only a successful callback for the pending account verifies it. A Family Sharing ticket verifies the borrower. Failure or timeout ends the auth session and admits or rejects using the source IPv4. Revocation also drops verification and checks the address again. A retry from the same endpoint and nonce shares the wait. A second endpoint claiming an account in use goes through unverified admission. Each successful begin has one matching `EndAuthSession`, including pending requests at shutdown. See [Steamworks ticket validation](https://partner.steamgames.com/doc/api/ISteamUser#BeginAuthSession)
 
@@ -146,6 +171,11 @@ From the repository root:
 
 - In memory, `net_test` checks every handshake rejection and what it carries, how often refusals are told, two load orders in one session, lost handshake packets, wrong keys, altered tags, replays, flood and bad-packet kicks, outbound and reliable limits and timeouts. It checks ordering under 30% loss with reordering and duplication. It covers variables, entities, late joins, snapshots, map changes and reentrant callbacks.
 - The socket tests bind only to 127.0.0.1. They run a host and client in one process, then a host with two forked clients. The matching client joins and exchanges messages. The other gets `mods` for a different mod set.
+
+- `net_lines`, part of `make test-net`, plays with four and more games on all three ways with a pretended Steam and a pretended relay in memory: unknown SteamIDs, wrong tags, slots and channels used again, old Steam sessions, bans, a flood beside other players, and direct packets that nobody may read.
+- `make test-steam` checks the pretended Steam of `tests/steam`. It ends with an error if a game sends anything before direct connections are off.
+- `make test-steam-wine` loads the pretended `steam_api.dll` under Wine and checks our structures against Valve's numbers, the calling convention, each failed step, a late and an absent Steam, and two processes that talk with loss.
+- `make steam-duo` and `tests/steam/duo.sh NAME SECONDS LOSS DELAY` play `e1m1` with two real games in Wine through the pretended Steam, in a network without a way out. `CUT` and `HEAL` break the line at that second.
 
 `net_fuzz [iterations] [seed]` records a scripted session (all nine packet types), then feeds the receive path with mutated corpus packets (most retagged with the right key so they reach the decoders), structured random DATA payloads, raw replays with fresh tags and pure random bytes. Each input also goes through every decoder directly, with decode-encode round-trip checks for messages and vars, and the join-code parser is fuzzed alongside. Seeds are deterministic.
 

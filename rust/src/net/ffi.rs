@@ -1,8 +1,10 @@
 #![allow(unsafe_code)]
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use super::way::{Offer, Open, Place, offer, open, stun};
+use super::turn::{self, Answer, Credential};
+use super::way::{Offer, Open, Place, Ways, offer, open, stun, ways};
 use super::*;
+use crate::crypto::old::hmac_sha1;
 use crate::ffi::bytes;
 use core::ffi::{c_char, c_void};
 use core::slice;
@@ -376,6 +378,62 @@ extern "C" fn nxn_dec_offer(seal: *const u8, role: i32, b: *const u8, out: *mut 
     set(out, seal.zip(b).and_then(|(s, b)| offer(s, role, b)))
 }
 
+#[unsafe(no_mangle)]
+extern "C" fn nxn_dec_ways(seal: *const u8, role: i32, b: *const u8, out: *mut Ways) -> i32 {
+    let seal = unsafe { input(seal, 32) };
+    let b = unsafe { input(b, 64) };
+    let role = u8::try_from(role).unwrap_or_default();
+    set(out, seal.zip(b).and_then(|(s, b)| ways(s, role, b)))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nxn_turn_key(
+    who: *const Credential,
+    realm: *const u8,
+    realm_len: usize,
+    out: *mut [u8; 16],
+) -> i32 {
+    let who = unsafe { who.as_ref() };
+    let realm = unsafe { input(realm, realm_len) };
+    let text = |b: &[u8]| b.split(|c| *c == 0).next().unwrap_or_default().to_vec();
+    set(
+        out,
+        who.zip(realm)
+            .map(|(w, r)| turn::key(&text(&w.name), r, &text(&w.password))),
+    )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nxn_turn_sign(
+    key: *const [u8; 16],
+    b: *const u8,
+    len: usize,
+    out: *mut [u8; 20],
+) -> i32 {
+    let key = unsafe { key.as_ref() };
+    let b = unsafe { input(b, len) };
+    set(out, key.zip(b).map(|(k, b)| hmac_sha1(k, b)))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nxn_dec_turn(
+    key: *const [u8; 16],
+    b: *const u8,
+    len: usize,
+    out: *mut Answer,
+) -> i32 {
+    let key = unsafe { key.as_ref() };
+    set(
+        out,
+        unsafe { input(b, len) }.and_then(|b| turn::answer(key, b)),
+    )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nxn_dec_credential(b: *const u8, len: usize, out: *mut Credential) -> i32 {
+    set(out, unsafe { input(b, len) }.and_then(turn::credential))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -458,5 +516,6 @@ mod tests {
         assert_eq!(nxn_dec_open(null, null, 45, ptr::null_mut()), 0);
         assert_eq!(nxn_dec_stun(null, 32, null, ptr::null_mut()), 0);
         assert_eq!(nxn_dec_offer(null, 1, null, ptr::null_mut()), 0);
+        assert_eq!(nxn_dec_ways(null, 1, null, ptr::null_mut()), 0);
     }
 }

@@ -1,5 +1,7 @@
 #![allow(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
 
+pub mod old;
+
 pub const SHA256_LEN: usize = 32;
 
 const K: [u32; 64] = [

@@ -940,7 +940,7 @@ static void test_decoders(void)
     CHECK(nxn_dec_hello(&h, 512, &hp) && hp.version == 1 && !hp.name_len && !hp.build[0]);
     memcpy(tmp + 17, "\1\0\2\0\3\0\4\1\3eve", 12);
     tmp[0] = 7;
-    CHECK(NXN_VERSION == 1 && NXN_HANDSHAKE_VERSION == 9 && NXN_HELLO_NAMED == 7);
+    CHECK(NXN_VERSION == 1 && NXN_HANDSHAKE_VERSION == 10 && NXN_HELLO_NAMED == 7);
     CHECK(nxn_dec_hello(&h, 512, &hp) && hp.build[0] == 1 && hp.build[1] == 2 && hp.build[2] == 3 && hp.build[3] == 260);
     CHECK(hp.name == tmp + 26 && hp.name_len == 3);
     tmp[25] = 25;
@@ -1339,6 +1339,7 @@ static void test_shared_map(world *w)
         cfg.cb.user = &w->ev[i];
         nx_net *n = nx_net_create(&cfg);
         CHECK(n && nx_coop_messages(n, 0));
+        nx_net_direct(n, 1);
         static const char *const messages[] = {"people", "beasts", "meet", "ready", "gone", "hit", "ended", "use",
                                                "ride", "acts", "touch", "heard", "impact", "world", "phase", "gear"};
         for (int msg = 0; msg < 16; ++msg)
@@ -1787,12 +1788,13 @@ static void test_hello(world *w)
     len = hello_pkt(key, 6, 0, 512, buf);
     nxn_receive(w->host->n, LOOPBACK + 80, 50002, buf, len);
     CHECK(count_out(w, 50002, NXN_T_REJECT, NULL, &code) == 1 && code == NXN_REJ_VERSION);
+    CHECK(nx_net_met(w->host->n, buf + NXN_HDR + 1) && w->host->n->nrefused == 1);
     CHECK(w->h.q[w->h.qn - 1].len == NXN_MIN + 17);
     CHECK(w->h.q[w->h.qn - 1].len < len && w->h.q[w->h.qn - 1].buf[NXN_HDR] == 0x33);
     CHECK(w->ev[0].refusals == 1 && !w->ev[0].refused_name[0] && !strcmp(w->ev[0].refused_reason, "version"));
     CHECK(!w->ev[0].refused_version[0]);
     nxn_receive(w->host->n, LOOPBACK + 80, 50002, buf, len);
-    CHECK(w->ev[0].refusals == 1);
+    CHECK(w->ev[0].refusals == 1 && w->host->n->nrefused == 1);
     for (i = 0; i < 3; ++i) {
         w->h.qn = 0;
         len = hello_named(key, (uint8_t)(i == 2 ? NXN_HANDSHAKE_VERSION + 1 : 7 + i), "Kim", buf);
@@ -2086,6 +2088,11 @@ static void test_told_one_address(world *w)
     steps(w, 4, 10);
     before = w->ev[0].refusals;
     start = w->h.now;
+    for (int i = 0; i < 12; i++) {
+        CHECK(!h_join(&w->h, w->host, &w->h.ep[3], "b0") && !strcmp(w->ev[3].end_reason, "banned"));
+        steps(w, 1, NXN_TOLD_EACH_MS);
+    }
+    CHECK(w->ev[0].refusals == before + 1);
     for (int i = 0; w->h.now - start < NXN_TOLD_BANNED_MS - NXN_TOLD_EACH_MS; i++) {
         uint8_t buf[NX_NET_DGRAM_MAX];
         snprintf(name, sizeof name, "b%d", i);
@@ -2093,7 +2100,7 @@ static void test_told_one_address(world *w)
         nxn_receive(w->host->n, LOOPBACK + 3, 50000, buf, hello_named(w->host->n->key, NXN_HANDSHAKE_VERSION + 1, name, buf));
         steps(w, 1, NXN_TOLD_EACH_MS);
     }
-    CHECK(w->ev[0].refusals == before + 1 && !strcmp(w->ev[0].refused_name, "b0") && !strcmp(w->ev[0].refused_reason, "banned"));
+    CHECK(w->ev[0].refusals == before + 2 && !strcmp(w->ev[0].refused_name, "b1") && !strcmp(w->ev[0].refused_reason, "banned"));
     w_free(w);
 }
 
@@ -2727,6 +2734,29 @@ static void test_ban_file(world *w, const char *path)
 static int not_from(void *port, hq *p)
 {
     return p->sport != *(const uint16_t *)port;
+}
+
+static void test_numbered_again(world *w)
+{
+    nx_net_peer seen[NX_NET_PEERS_MAX];
+    uint16_t crashed = 41003;
+    w_init(w, 1, NX_NET_PEERS_MAX);
+    CHECK(h_join(&w->h, w->host, w_client(w, 2, "mods-a", "build-1", 0), "Player"));
+    hep *second = w_client(w, 3, "mods-a", "build-1", 0);
+    second->ip += 5;
+    CHECK(h_join(&w->h, w->host, second, "Player"));
+    w->h.filter = not_from;
+    w->h.fctx = &crashed;
+    steps(w, NXN_GONE_MS / 100 + 1, 100);
+    hep *back = w_client(w, 4, "mods-a", "build-1", 0);
+    back->ip = second->ip;
+    CHECK(h_join(&w->h, w->host, back, "Player"));
+    steps(w, 4, 10);
+    int n = nx_net_peers(w->host->n, seen, NX_NET_PEERS_MAX), found = 0;
+    for (int j = 0; j < n; j++)
+        found += !strcmp(seen[j].name, "Player (2)");
+    CHECK(n == 4 && found == 1);
+    w_free(w);
 }
 
 static void test_names_again(world *w)
@@ -4189,7 +4219,7 @@ static void test_prepared(void)
     CHECK(hp > 0 && cp > 0 && nx_net_state_get(h) == NX_NET_NONE);
     len = small_open(key, buf);
     CHECK(len == NXN_OPEN_LEN);
-    CHECK(!nx_net_send_small(c, LOOPBACK, (uint16_t)hp, buf, 65));
+    CHECK(!nx_net_send_small(c, LOOPBACK, (uint16_t)hp, buf, NXN_SMALL_SEND + 1));
     CHECK(nx_net_send_small(c, LOOPBACK, (uint16_t)hp, buf, (size_t)len));
     CHECK(take_small(h, &got) && got.port == cp && got.len == len && !memcmp(got.data, buf, (size_t)len));
     CHECK(nx_net_send_small(h, LOOPBACK, (uint16_t)cp, buf, (size_t)len) && take_small(c, &got) && got.port == hp);
@@ -4509,6 +4539,7 @@ int main(int argc, char **argv)
     test_decoders();
     test_names(&W);
     test_names_again(&W);
+    test_numbered_again(&W);
     test_session_basic(&W);
     test_shared_map(&W);
     test_frame_limits();

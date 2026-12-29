@@ -1,5 +1,5 @@
-NET_SRC := src/net/wire.c src/net/registry.c src/net/session.c src/net/reader.c src/net/bans.c src/net/steam.c src/net/sync.c
-NET_HDR := src/net/nx_net.h src/net/net_int.h src/net/net_decode.h src/net/steam.h src/common/nx_sha256.h
+NET_SRC := src/net/wire.c src/net/registry.c src/net/session.c src/net/reader.c src/net/bans.c src/net/steam.c src/net/steam_way.c src/net/lines.c src/net/sync.c
+NET_HDR := src/net/nx_net.h src/net/net_int.h src/net/net_decode.h src/net/steam.h src/net/nx_steam.h src/net/steam_types.h src/common/nx_sha256.h
 NET_TEST_HDR := $(NET_HDR) tests/net/harness.h
 NET_FUZZ_ITERS ?= 200000
 NET_FUZZ_SEED ?= 1
@@ -18,7 +18,13 @@ $(BUILD)/net/net_fuzz: $(NET_SRC) src/net/sock_posix.c $(COMMON_SRC) $(NET_TEST_
 	$(CC) $(CFLAGS_NATIVE) -Isrc/net -Isrc/common -Itests/net -o $@ \
 		$(NET_SRC) src/net/sock_posix.c $(COMMON_SRC) tests/net/fuzz_net.c $(RUST_NATIVE_LDLIBS)
 
-test-net: $(BUILD)/net/net_test $(BUILD)/net/net_fuzz
+$(BUILD)/net/net_lines: $(NET_SRC) src/net/sock_posix.c $(COMMON_SRC) $(NET_TEST_HDR) tests/net/test_lines.c mk/net.mk $$(RUST_NATIVE_LIB)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_NATIVE) -Isrc/net -Isrc/common -Itests/net -o $@ \
+		$(NET_SRC) src/net/sock_posix.c $(COMMON_SRC) tests/net/test_lines.c $(RUST_NATIVE_LDLIBS)
+
+test-net: $(BUILD)/net/net_test $(BUILD)/net/net_fuzz $(BUILD)/net/net_lines
+	nice -n 10 $(BUILD)/net/net_lines
 	nice -n 10 $(BUILD)/net/net_test $(NET_TEST_ARGS)
 	nice -n 10 $(BUILD)/net/net_fuzz $(NET_FUZZ_ITERS) $(NET_FUZZ_SEED)
 

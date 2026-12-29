@@ -168,6 +168,7 @@ Any other missing entry turns off the features that need it (column "Used by"), 
 | `menu.frame` | detour | A menu screen is drawn and its input handled. The loader needs to draw its own screen instead and take the input while a MODS screen is open. | MODS menu |
 | `menu.button` | call | Draws one menu button with the game's style and reports whether it was chosen this frame. | MODS entry |
 | `menu.open`, `menu.page` | data | Whether a menu is shown, and which menu page. | MODS entry placement, `ui_draw` event |
+| `mouse.tick`, `mouse.pressed`, `mouse.down` | data | The counter that goes up once a picture, its value when the mouse button was last pressed, and whether the button is down. | Clicks shorter than one picture |
 | `game.state` | data | The game's top-level state. | Mode checks for menu and map frames, `map_end` |
 
 ## Saves

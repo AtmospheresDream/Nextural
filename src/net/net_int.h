@@ -12,9 +12,18 @@
 #define NXN_SHARE 64
 #define NXN_STRANGER_READS 4
 #define NXN_SMALL_BOX 32
-#define NXN_SMALL_SEND 64
+#define NXN_SMALL_SEND 1024
 #define NXN_OPENS_EACH_S 16
-#define NXN_ASKED 4
+#define NXN_ASKED 8
+#define NXN_RELAYS 4
+#define NXN_FLOODED 64
+#define NXN_LAST 4
+#define NXN_LINE_REST_MS 60000
+#define NXN_LINE_LOOK_MS 1000
+#define NXN_LINE_STRAY 65536u
+#define NXN_LINE_FLOOD 4000000u
+#define NXN_CLOSE_MS 100
+#define NXN_TAKE_MOST 8192
 #define NXN_RCVBUF 262144
 #define NXN_PENDING_MAX 16
 #define NXN_HELLO_SLOTS 256
@@ -23,11 +32,13 @@
 #define NXN_PATIENCE_MS 45000
 #define NXN_SILENCE_MS 20000
 #define NXN_GONE_MS 3000
+#define NXN_LOADS_MS 1000
 #define NXN_PING_MS 1000
 #define NXN_RETRY_MS 500
 #define NXN_WELCOME_GAP_MS 200
 #define NXN_TOLD 32
 #define NXN_TOLD_BURST 4
+#define NXN_TOLD_BANNED 2
 #define NXN_TOLD_EACH_MS 5000
 #define NXN_TOLD_EARLY_MS 30000
 #define NXN_TOLD_SAME_MS 30000
@@ -153,12 +164,14 @@ typedef struct nxn_peer {
     char name[NX_NET_PEER_NAME_MAX + 1];
     uint64_t steam_id;
     uint64_t auth_claim;
-    uint32_t ip;
+    uint32_t ip, household, before;
     uint16_t port;
     uint8_t nonce[16];
     uint8_t salt[16];
     uint8_t known;
     uint8_t account[NX_NET_ACCOUNT_LEN];
+    int way;
+    uint64_t person, was;
     nxn_seat seat;
     uint8_t shared[32];
     uint8_t tx_key[NX_NET_KEY_LEN];
@@ -251,6 +264,26 @@ typedef struct nxn_box {
     int count;
 } nxn_box;
 
+typedef struct nxn_place {
+    uint32_t ip;
+    uint16_t port;
+} nxn_place;
+
+typedef struct nxn_channel {
+    uint16_t number;
+    nxn_place server, line;
+    uint32_t bytes, before;
+    uint64_t heard;
+} nxn_channel;
+
+typedef struct nxn_line {
+    nx_net_line is;
+    uint32_t ip;
+    uint16_t port;
+    uint8_t used, turn;
+    uint64_t born, last, looked, held;
+} nxn_line;
+
 typedef struct nxn_reader {
     nxn_worker *worker;
     nxn_sock sock;
@@ -283,7 +316,11 @@ typedef struct nxn_reader {
     uint8_t opened[256];
     uint64_t opened_s;
     uint32_t opens;
-    uint8_t rx[NX_NET_DGRAM_MAX + 1];
+    int direct;
+    nxn_place relay[NXN_RELAYS];
+    nxn_channel channel[NX_NET_LINES];
+    uint32_t stray;
+    uint8_t rx[NX_NET_DGRAM_MAX + 8];
 } nxn_reader;
 
 typedef struct nxn_told {
@@ -313,6 +350,26 @@ struct nx_net {
     uint8_t leave_pending;
     nxn_lock *lock;
     uint8_t prepared;
+    uint8_t direct;
+    const nx_steam *via;
+    nxn_line lines[NX_NET_LINES];
+    struct {
+        uint8_t nonce[16];
+        uint32_t ip, before;
+    } knocked[NX_NET_LINES];
+    unsigned nknocked;
+    uint64_t flooded[NXN_FLOODED];
+    unsigned nflooded;
+    uint64_t closing[NX_NET_LINES];
+    unsigned nclosing;
+    uint64_t closing_at;
+    uint64_t polled;
+    struct {
+        nxn_place to;
+        size_t len;
+        uint8_t data[NXN_SMALL_SEND];
+    } last[NXN_LAST];
+    unsigned nlast;
     uint8_t signed_only;
     uint8_t proven;
     uint8_t proof[NX_NET_PROOF_LEN];
@@ -350,7 +407,7 @@ struct nx_net {
     uint8_t rows[NX_NET_DETAIL_MAX], host_detail[NX_NET_DETAIL_MAX];
     size_t nrows, nhost_detail;
     int row_order, host_order;
-    uint8_t host_code;
+    uint8_t host_code, unproven;
     nxn_told told[2][NXN_TOLD];
     uint64_t told_due[2];
     nxn_hello hello[NXN_HELLO_SLOTS];
@@ -451,6 +508,8 @@ long nxn_sock_recv(nxn_sock *s, uint32_t *ip, uint16_t *port, void *buf, size_t 
 int nxn_sock_port(const nxn_sock *s);
 uint64_t nxn_clock_us(void);
 
+void nxn_nap(unsigned ms);
+
 nxn_lock *nxn_lock_new(void);
 void nxn_lock_free(nxn_lock *l);
 void nxn_lock_take(nxn_lock *l);
@@ -462,14 +521,38 @@ int nxn_worker_wait(nxn_worker *w);
 void nxn_worker_lock(nxn_worker *w);
 void nxn_worker_unlock(nxn_worker *w);
 
-nxn_reader *nxn_reader_start(const nxn_sock *s, int strangers, uint32_t salt, const uint8_t *way_key);
+static inline int nxn_hidden(uint32_t ip) { return ip >> 28 == 15; }
+
+nxn_reader *nxn_reader_start(const nxn_sock *s, int strangers, uint32_t salt, const uint8_t *way_key, int direct);
 void nxn_reader_stop(nxn_reader *r);
 void nxn_reader_from(nxn_reader *r, int slot, uint32_t ip, uint16_t port);
 void nxn_reader_asks(nxn_reader *r, uint32_t ip, uint16_t port);
 int nxn_reader_small(nxn_reader *r, nx_net_small *out);
+int nxn_reader_open(nxn_reader *r, uint32_t ip, const uint8_t *data, size_t len);
+void nxn_reader_mail(nxn_reader *r, uint32_t ip, uint16_t port, const uint8_t *data, size_t len);
+int nxn_reader_has(nxn_reader *r, uint32_t ip, uint16_t port);
+void nxn_reader_relay(nxn_reader *r, uint32_t ip, uint16_t port);
+int nxn_reader_relays(nxn_reader *r, uint32_t ip, uint16_t port);
+void nxn_reader_channel(nxn_reader *r, int slot, const nxn_channel *c);
+uint64_t nxn_reader_heard(nxn_reader *r, int slot);
+uint32_t nxn_reader_unasked(nxn_reader *r, int slot);
+uint32_t nxn_reader_stray(nxn_reader *r);
 uint32_t nxn_reader_frame(nxn_reader *r, nx_net_stats *s);
 int nxn_reader_next(nxn_reader *r, unsigned resting, uint8_t *buf, uint32_t *ip, uint16_t *port, size_t *len);
 
+int nxn_line_send(nx_net *n, int box, uint32_t ip, uint16_t port, const uint8_t *data, size_t len);
+int nxn_line_small(nx_net *n, nx_net_small *out);
+uint64_t nxn_line_heard(nx_net *n, uint32_t ip, uint16_t port);
+int nxn_line_about(nx_net *n, uint32_t ip, uint16_t port, uint64_t *person);
+uint32_t nxn_household(nx_net *n, uint32_t ip, uint16_t port, const uint8_t nonce[16], uint32_t *before);
+void nxn_line_flood(nx_net *n, const nxn_peer *p);
+void nxn_line_let_go(nx_net *n, uint32_t ip, uint16_t port);
+void nxn_lines_mail(nx_net *n);
+void nxn_lines_frame(nx_net *n);
+void nxn_lines_end(nx_net *n);
+void nxn_lines_wait(nx_net *n);
+
+uint64_t nxn_proven_id(const nxn_peer *p);
 nxn_peer *nxn_peer_by_id(nx_net *n, int id);
 int nxn_can_queue(nx_net *n, nxn_peer *p, int mod, size_t len, int flags);
 int nxn_queue(nx_net *n, nxn_peer *p, int kind, int mod, int msg, const uint8_t *body, size_t len,

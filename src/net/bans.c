@@ -92,7 +92,7 @@ static void insert(nx_net *n, const nxn_ban *record, uint64_t now, int loading)
         nx_net_ban_kind kind = kind_of(old);
         if (kind == kind_of(record) && old->steam_id == record->steam_id &&
             !memcmp(old->account, record->account, sizeof old->account) &&
-            (kind != NX_NET_BAN_IP || old->ip == record->ip)) {
+            (kind != NX_NET_BAN_IP || (old->ip == record->ip && !strcmp(old->name, record->name)))) {
             if (kind == NX_NET_BAN_IP && old->time != record->time && (old->time > now || record->time > now))
                 continue;
             if (record->time >= old->time)
@@ -398,14 +398,19 @@ static void persist(nx_net *n)
 
 void nxn_ban_peer(nx_net *n, const nxn_peer *p, const char *reason)
 {
-    nxn_ban record = {.steam_id = p->steam_id, .time = unix_time(), .ip = p->ip};
+    nxn_ban record = {.steam_id = nxn_proven_id(p), .time = unix_time(), .ip = p->ip};
     char line[80];
     memcpy(record.name, p->name, sizeof record.name);
     prune(n, record.time);
     insert(n, &record, record.time, 0);
+    record.steam_id = 0;
     if (p->known) {
-        record.steam_id = 0;
         memcpy(record.account, p->account, sizeof record.account);
+        insert(n, &record, record.time, 0);
+        memset(record.account, 0, sizeof record.account);
+    }
+    if (nxn_hidden(p->household)) {
+        record.ip = p->household;
         insert(n, &record, record.time, 0);
     }
     persist(n);
@@ -413,13 +418,15 @@ void nxn_ban_peer(nx_net *n, const nxn_peer *p, const char *reason)
     host_log(n, line);
 }
 
-static int same_kick(const nxn_ban *address, const nxn_ban *account)
+static int is_household(const nxn_ban *b) { return kind_of(b) == NX_NET_BAN_IP && nxn_hidden(b->ip); }
+
+static int same_kick(const nxn_ban *less, const nxn_ban *more)
 {
-    return kind_of(address) != NX_NET_BAN_ACCOUNT && kind_of(account) == NX_NET_BAN_ACCOUNT &&
-           address->time == account->time && !strcmp(address->name, account->name);
+    int account = kind_of(less) != NX_NET_BAN_ACCOUNT && kind_of(more) == NX_NET_BAN_ACCOUNT;
+    return (account || (is_household(less) && !is_household(more))) && less->time == more->time && !strcmp(less->name, more->name);
 }
 
-static int beside_account(const nx_net *n, const nxn_ban *b)
+static int beside_another(const nx_net *n, const nxn_ban *b)
 {
     for (int i = 0; i < n->nbans; i++)
         if (same_kick(b, &n->bans[i]))
@@ -445,7 +452,7 @@ int nx_net_bans(const nx_net *n, nx_net_ban *out, int max)
         return 0;
     for (int i = 0; i < n->nbans && count < max; i++) {
         const nxn_ban *b = &n->bans[i];
-        if ((kind_of(b) == NX_NET_BAN_IP && expired(b->time, now)) || beside_account(n, b))
+        if ((kind_of(b) == NX_NET_BAN_IP && expired(b->time, now)) || beside_another(n, b))
             continue;
         out[count].index = i;
         out[count].kind = kind_of(b);
@@ -456,6 +463,19 @@ int nx_net_bans(const nx_net *n, nx_net_ban *out, int max)
         count++;
     }
     return count;
+}
+
+int nx_net_marked(nx_net *n)
+{
+    uint64_t now = unix_time();
+    if (!n)
+        return 0;
+    if (!n->is_host)
+        nxn_bans_load(n);
+    for (int i = 0; i < n->nbans; i++)
+        if (is_household(&n->bans[i]) && !expired(n->bans[i].time, now))
+            return 1;
+    return 0;
 }
 
 int nx_net_remove_ban(nx_net *n, int index)
