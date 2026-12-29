@@ -62,7 +62,7 @@ fn tie(
     bad: bool,
     cuts: bool,
 ) -> Option<Act> {
-    let look = sheet.ui.look();
+    let look = sheet.look();
     let line = sheet.row(label, 1, false);
     let over = sheet.ui.over(area(room.x, line.y, room.w, line.h));
     let icon = |i: f32| area(line.x + line.w - 21.0 * i - 1.0, line.y, 20.0, 19.0);

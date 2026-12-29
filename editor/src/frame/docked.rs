@@ -322,10 +322,11 @@ pub fn show(
     let free = window.as_ref().is_none_or(|w| !w.full());
     title(frame, ui, window, rest.top(TITLE), desk);
     if free {
-        let rim = skin.window.tints[2];
         for side in [rest.left(3.0), rest.right(3.0), rest.bottom(3.0)] {
-            ui.paint.fill(side, rim);
+            ui.paint.fill(side, skin.rim);
         }
+        let whole = area(0.0, 0.0, ui.size[0], ui.size[1]);
+        ui.paint.edge(whole, skin.frame);
     }
     let menu = rest.top(MENU);
     ui.slab(menu, &skin.menu);
@@ -344,7 +345,7 @@ pub fn show(
     rest.left(2.0);
     rest.right(2.0);
     let docks = docks(rest, ui.size, desk);
-    around(ui, rest.shrink(-2.0), docks.middle, look.ground2);
+    around(ui, rest.shrink(-2.0), docks.middle, skin.gutter);
     desk.ready = false;
     if let Some(room) = docks.left {
         toolbox(ui, room, desk, parts);
@@ -413,17 +414,10 @@ pub fn around(ui: &mut Ui, whole: Area, hole: Area, tint: Tint) {
 }
 
 fn title(frame: &mut Frame, ui: &mut Ui, window: Option<&mut Window>, bar: Area, desk: &Desk) {
-    let Some(skin) = ui.skin() else {
-        return;
-    };
-    ui.slab(bar, &skin.window);
+    let ink = ui.title(bar);
     ui.paint.icon("quarry", 7.0, bar.y + 6.0, 255);
     let words = Frame::words(desk);
-    ui.bold_in(
-        area(29.0, bar.y + 6.0, bar.w - 130.0, 16.0),
-        &words,
-        skin.window.ink,
-    );
+    ui.bold_in(area(29.0, bar.y + 6.0, bar.w - 130.0, 16.0), &words, ink);
     if let Some(window) = window {
         frame.grips(ui, window, &words, TITLE, CAP, vec![]);
     }
@@ -566,7 +560,7 @@ fn strip(ui: &mut Ui, row: Area, desk: &mut Desk, parts: &mut Parts) {
     }
     let words = line.map_or("", |l| l.words);
     let name = area(at + 22.0, row.y + 4.0, 120.0, 16.0);
-    ui.bold_in(name, words, ui.look().ink);
+    ui.bold_in(name, words, skin.band.ink);
     at += 22.0 + ui.long_bold(words).min(120.0) + 6.0;
     ui.cut_line(at, row.y + 4.0, 16.0);
     let room = area(at + 2.0, row.y + 1.0, row.x + row.w - at - 4.0, 22.0);
@@ -612,8 +606,9 @@ fn toolbox(ui: &mut Ui, room: Area, desk: &mut Desk, parts: &mut Parts) {
 }
 
 fn edges(ui: &mut Ui, room: Area) {
-    let tint = ui.look().line2;
-    ui.paint.frame(room, tint);
+    if let Some(skin) = ui.skin() {
+        ui.paint.edge(room, skin.pane);
+    }
 }
 
 fn explorer(ui: &mut Ui, room: Area, desk: &mut Desk, parts: &mut Parts) {
@@ -829,6 +824,14 @@ fn document(frame: &mut Frame, ui: &mut Ui, room: Area, desk: &mut Desk, parts: 
     let mut rest = room;
     let row = rest.top(TABS);
     ui.slab(row, &skin.tabs_row);
+    let whole = area(rest.x, rest.y - 1.0, rest.w, rest.h + 1.0);
+    let line = match skin.tabs[0].edge {
+        crate::look::Edge::Line(tint) => tint,
+        _ => ui.look().line2,
+    };
+    if skin.slant <= 0.0 {
+        ui.paint.frame(whole, line);
+    }
     let on = front(desk);
     let all = docs(desk);
     let tabs: Vec<Tab> = all.iter().map(|d| doc_tab(*d, desk)).collect();
@@ -839,7 +842,7 @@ fn document(frame: &mut Frame, ui: &mut Ui, room: Area, desk: &mut Desk, parts: 
     }
     if !is_bare(desk) && (on != Doc::Map || all.len() > 1) {
         let box_ = area(row.x + row.w - 21.0, row.y + 4.0, 17.0, 17.0);
-        let ink = ui.look().ink;
+        let ink = skin.tabs_row.ink;
         if ui.icon_button("doc.close", box_, "", false, true) {
             closes(on, desk);
             ui.again();
@@ -847,13 +850,9 @@ fn document(frame: &mut Frame, ui: &mut Ui, room: Area, desk: &mut Desk, parts: 
         ui.cross([box_.x + 5.0, box_.y + 5.0], 7.0, ink);
         ui.hint("doc.close", box_, "Close this page", "", Side::Below);
     }
-    let line = ui.look().line2;
-    let tint = match skin.tabs[0].edge {
-        crate::look::Edge::Line(tint) => tint,
-        _ => line,
-    };
-    ui.paint
-        .frame(area(rest.x, rest.y - 1.0, rest.w, rest.h + 1.0), tint);
+    if skin.slant > 0.0 {
+        ui.paint.frame(whole, line);
+    }
     let inner = area(rest.x + 1.0, rest.y, rest.w - 2.0, rest.h - 1.0);
     ui.paint.clip(inner);
     match on {
@@ -998,8 +997,13 @@ fn view_tabs(ui: &mut Ui, row: Area, desk: &mut Desk) {
     if touch.over || ui.is_open("view.shows") {
         ui.slab(box_, &skin.tool[0]);
     }
-    ui.say([box_.x + 6.0, box_.y + 1.0], words, ui.look().ink);
-    ui.arrow_down(box_.x + wide - 13.0, box_.y + 8.0, ui.look().edge);
+    let hot = touch.over || ui.is_open("view.shows");
+    let [ink, edge] = match hot {
+        true => [skin.tool[0].ink; 2],
+        false => [skin.low_row.ink, ui.look().edge],
+    };
+    ui.say([box_.x + 6.0, box_.y + 1.0], words, ink);
+    ui.arrow_down(box_.x + wide - 13.0, box_.y + 8.0, edge);
     let says = "What the views draw: rooms, enemies, names and so on";
     ui.hint("view.shown", box_, says, "", Side::Above);
     if touch.click {
@@ -1015,7 +1019,9 @@ fn map(frame: &mut Frame, ui: &mut Ui, room: Area, desk: &mut Desk, parts: &mut 
     let shown = views(room, desk);
     desk.windows.rooms = [Area::default(); 4];
     if let Some((gap, beside)) = shown.gap {
-        ui.paint.fill(gap, ui.look().ground2);
+        if let Some(skin) = ui.skin() {
+            ui.paint.fill(gap, skin.gutter);
+        }
         let by = ui.split("split.views", gap, beside);
         if by != 0.0 {
             let long = if beside { room.w } else { room.h };
@@ -1029,7 +1035,7 @@ fn map(frame: &mut Frame, ui: &mut Ui, room: Area, desk: &mut Desk, parts: &mut 
     frame.under = None;
     for (slot, room) in shown.all {
         let kind = desk.views[slot];
-        let layer = ui.paint.layer(1);
+        let layer = ui.paint.layer(usize::from(ui.is_free()));
         let label = format!("view.{}.name", slot + 1);
         ui.view_name(&label, [room.x, room.y], kind.name(), || {
             Frame::kinds(kind, desk)
@@ -1084,7 +1090,7 @@ fn script(frame: &mut Frame, ui: &mut Ui, room: Area, desk: &mut Desk, parts: &m
         return;
     }
     let [text, gap, beside] = super::halves(rest, desk.split[0].clamp(0.3, 0.7), true);
-    ui.paint.fill(gap, ui.look().ground2);
+    ui.paint.fill(gap, skin.gutter);
     frame.script(ui, text, desk, parts);
     let by = ui.split("split.script", gap, true);
     if by != 0.0 {
@@ -1160,7 +1166,7 @@ fn status(ui: &mut Ui, bar: Area, desk: &mut Desk) {
     };
     ui.name("status", bar);
     ui.slab(bar, &skin.status);
-    ui.paint.across(bar.x, bar.y, bar.w, look.white);
+    ui.paint.across(bar.x, bar.y, bar.w, skin.cut[1]);
     let hidden = desk.facts.hidden;
     let more = match (desk.status.more.is_empty(), hidden) {
         (true, 1..) => format!("{hidden} hidden"),
@@ -1186,7 +1192,7 @@ fn status(ui: &mut Ui, bar: Area, desk: &mut Desk) {
                 grip.y + 14.0 - k as f32 * 4.0,
             ];
             ui.paint
-                .fill(area(at[0] + 1.0, at[1] + 1.0, 2.0, 2.0), look.white);
+                .fill(area(at[0] + 1.0, at[1] + 1.0, 2.0, 2.0), skin.cut[1]);
             ui.paint.fill(area(at[0], at[1], 2.0, 2.0), look.line2);
         }
     }

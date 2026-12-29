@@ -98,7 +98,7 @@ impl Ui {
         let hot = touch.over || touch.held.is_some();
         let slab = &skin.thumb[usize::from(hot)];
         self.slab(thumb, slab);
-        if thumb.h > 26.0 {
+        if skin.bar_lines && thumb.h > 26.0 {
             let [x, y] = thumb.middle().map(f32::round);
             for i in 0..4 {
                 let y = y - 4.0 + 2.0 * i as f32;

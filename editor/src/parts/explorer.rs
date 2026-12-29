@@ -536,7 +536,9 @@ impl Part for Explorer {
             if let Some(open) = leaf.open {
                 let mark = area(x - 4.0, row.y, 16.0, row.h);
                 ui.name(&format!("{}.open", leaf.name), mark);
-                ui.sign([x - 1.0, row.y + 4.0], open);
+                if let Some(skin) = look.skin {
+                    ui.sign([x - 1.0, row.y + 4.0], open, skin.signs[1], look.edge);
+                }
                 if ui.over(mark) && ui.presses() == Some(Button::Left) {
                     turned = Some(i);
                 }

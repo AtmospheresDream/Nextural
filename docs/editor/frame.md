@@ -8,7 +8,7 @@ The window is drawn anew from top to bottom whenever something happens. Every bu
 | `window.rs` | everything that comes from SDL: window, events, clipboard, dialogs |
 | `dialog.rs` | the file dialog of Windows |
 | `paint/` | areas, lines, letters, icons, and `stage.rs` for lines and faces in the views |
-| `look.rs` | all colours, light and dark, and the fixed colours of the views |
+| `look.rs`, `look/` | the colours of Classic, light and dark, the fixed colours of the views, and one file for each theme of the new window |
 | `ui/` | the parts a window is made of |
 | `commands.rs` | the one table of commands |
 | `desk.rs` | the state that all parts share |

@@ -561,12 +561,13 @@ impl<'a> Page<'a> {
             "mixed".into()
         };
         let box_ = area(line.x + 4.0, line.y + 1.0, line.w - 22.0, 16.0);
+        let inner = sheet.look();
         sheet
             .ui
-            .say_in(box_, &words, if own { look.ink } else { look.dim });
+            .say_in(box_, &words, if own { inner.ink } else { inner.dim });
         sheet
             .ui
-            .arrow_down(line.x + line.w - 13.0, line.y + 7.0, look.edge);
+            .arrow_down(line.x + line.w - 13.0, line.y + 7.0, inner.edge);
         let touch = sheet.ui.touch("values.difficulty", line);
         if touch.over && look.is_classic() {
             sheet.ui.paint.frame(line, look.on_line);
@@ -1022,7 +1023,7 @@ pub fn skin(
     used: &[String],
     desk: &mut Desk,
 ) -> Option<Option<String>> {
-    let look = sheet.ui.look();
+    let look = sheet.look();
     let line = sheet.row(label, 1, own);
     let name = format!("values.{}", slug(label));
     let shown = now.filter(|n| !n.is_empty()).unwrap_or(usual);
@@ -1038,6 +1039,9 @@ pub fn skin(
     let box_ = area(line.x + line.w - 34.0, line.y + 1.0, 17.0, 17.0);
     if !shown.is_empty() && shown != "mixed" {
         browser::picture(sheet.ui, desk, shown, box_);
+        if look.dark && !look.is_classic() {
+            sheet.ui.paint.frame(box_, look.off);
+        }
     }
     sheet
         .ui

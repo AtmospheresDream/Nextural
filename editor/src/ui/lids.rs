@@ -96,14 +96,18 @@ impl Ui {
         };
         let tip = area(x, y, wide, 20.0);
         self.shadow(tip, 2.0);
+        let mut inks = [look.ink, look.dim];
         if let Some(skin) = self.skin() {
             self.slab(tip, &skin.tip);
+            if skin.tip.ink != look.ink {
+                inks = [skin.tip.ink; 2];
+            }
         } else {
             self.paint.fill(tip, look.tip);
             self.paint.frame(tip, crate::look::rgb(0x76_76_76));
         }
-        self.say([x + 7.0, y + 2.0], &words, look.ink);
-        self.say([x + 7.0 + one + gap, y + 2.0], &key, look.dim);
+        self.say([x + 7.0, y + 2.0], &words, inks[0]);
+        self.say([x + 7.0 + one + gap, y + 2.0], &key, inks[1]);
         self.paint.layer(layer);
     }
 
@@ -231,10 +235,10 @@ impl Ui {
                 let mut rest = box_;
                 let head = rest.top(26.0);
                 if let Some(skin) = ui.skin() {
-                    ui.slab(head, &skin.window);
-                    ui.bold([x + 10.0, y + 5.0], title, skin.window.ink);
-                    let tint = skin.window.tints[2];
-                    ui.paint.ring(box_, 3.0, tint);
+                    let ink = ui.title(head);
+                    ui.bold([x + 10.0, y + 5.0], title, ink);
+                    ui.paint.ring(box_, 3.0, skin.rim);
+                    ui.paint.edge(box_, skin.frame);
                     return rest;
                 }
                 ui.paint.fill(head, look.title);

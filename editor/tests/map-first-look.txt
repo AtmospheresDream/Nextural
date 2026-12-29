@@ -7,11 +7,23 @@ until way out
 wait 500
 picture first.png
 key Down
+see olive green
+picture first-olivine.png
+key Down
+see middle grey
+picture first-granite.png
+key Down
+see in silver
+picture first-slate.png
+key Down
+see bright blue
+picture first-bluestone.png
+key Down
 see The window of Quarry 0.1
 picture first-classic.png
 key Down
 see Everything has a name.
-key 2
+key 6
 see The window of Quarry 0.1
 click @first.sandstone
 key Enter

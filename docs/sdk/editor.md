@@ -39,13 +39,17 @@ On Windows it needs Vista with Service Pack 2 or newer. On every system it needs
 
 ## The first start
 
-Quarry asks what it should look like, and shows itself in each look. Both can do the same, with the same keys and the same files. View, Look changes them at any time.
+Quarry asks what it should look like, and shows itself in each look. All of them can do the same, with the same keys and the same files. View, Look changes them at any time.
 
 ![The page of the first start, with Sandstone marked](pictures/looks.png)
 
 | Look | What you see |
 | --- | --- |
 | **Sandstone** | The new window. Every tool and every part has its name, and the map is there as a plan and in 3D |
+| **Olivine** | The same window in olive green with light words |
+| **Granite** | The same window in middle grey with dark fields |
+| **Slate** | The same window in silver with dark bars |
+| **Bluestone** | The same window in bright blue, with orange for what is chosen |
 | **Classic** | The window of Quarry 0.1: four views, and small pictures for the tools |
 
 Then choose **Show me how to make a map**. Quarry makes an empty map and goes through it with you in eight steps: a room, a lamp, a look round in 3D, the player, the exit, a shotgun, an enemy, and then you play it. It marks the place, takes the right tool and waits until you have done it. **Skip** leaves a step out, **Back** goes to the one before, Esc ends the tour. Help, Make your first map has it again. After the game it offers more: a second room behind a locked door, walls and light, and the ZIP for a friend.

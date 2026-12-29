@@ -324,7 +324,7 @@ impl Ui {
     }
 
     pub fn field(&mut self, name: &str, area_: Area, words: &str, style: &Field) -> Option<String> {
-        let look = self.look();
+        let look = self.look().typing();
         let me = id(name);
         let classic = look.is_classic();
         let ground = if style.changed && classic {
@@ -510,7 +510,7 @@ impl Ui {
     }
 
     fn show_edit(&mut self, edit: &mut Edit, lay: &Lay, origin: [f32; 2], room: f32, on: bool) {
-        let look = self.look();
+        let look = self.look().typing();
         let (from, to) = edit.chosen();
         let here = lay.row(edit.caret);
         let left = edit.words[lay.rows[here].0..edit.caret].to_string();

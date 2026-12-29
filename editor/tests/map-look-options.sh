@@ -12,8 +12,26 @@ names() {
         grep -vE 'strip.(move|turn|scale)$' | sort -u
 }
 
+pages() {
+    printf '%s\n' 'size 1800 1000' "look $1" 'open rooms' 'until Opened rooms' \
+        'do view.problems' 'until , checked' 'click @toolbox.enemies' \
+        'key Ctrl+F' 'type brute' 'key Enter' 'wait 300' 'say == map' words \
+        'do view.script' 'wait 300' 'say == script' words \
+        'do map.campaign' 'wait 300' 'say == campaign' words \
+        'do view.start' 'wait 300' 'say == start' words "picture $1.png" |
+        "$quarry" --drive - | sed 's/[0-9][0-9]*:[0-9][0-9]/then/'
+}
+
 quarry=$1
 names classic > classic
 names sandstone > sandstone
 diff classic sandstone
 [ "$(wc -l < classic)" -gt 35 ]
+pages sandstone > pages-sandstone
+[ "$(wc -l < pages-sandstone)" -gt 200 ]
+for look in olivine granite slate bluestone; do
+    names "$look" > "$look"
+    diff sandstone "$look"
+    pages "$look" > "pages-$look"
+    diff pages-sandstone "pages-$look"
+done

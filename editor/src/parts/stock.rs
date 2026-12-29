@@ -124,7 +124,7 @@ pub fn row(sheet: &mut Sheet, ask: &Ask, desk: &mut Desk) -> Option<String> {
         changed,
         ..
     } = ask;
-    let look = sheet.ui.look();
+    let look = sheet.look();
     let line = sheet.row(label, 1, changed);
     let key = format!("{name}.{}", slug(label));
     let panel = format!("{key}.names");

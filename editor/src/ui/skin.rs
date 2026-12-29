@@ -1,6 +1,6 @@
 use super::{BAR, Style, Touch, Ui};
-use crate::look::{Edge, Grip, Sign, Skin, Slab, Tint, rgb};
-use crate::paint::{Area, area};
+use crate::look::{Edge, Grip, Sign, Skin, Slab, Tint};
+use crate::paint::{Area, Image, area};
 use crate::window::Button;
 
 pub const HEAD: f32 = 20.0;
@@ -64,30 +64,26 @@ impl Ui {
         self.paint.line([x + size, y], [x, y + size], 1.5, tint);
     }
 
-    pub fn sign(&mut self, at: [f32; 2], open: bool) {
-        let look = self.look();
+    pub fn sign(&mut self, at: [f32; 2], open: bool, kind: Sign, ink: Tint) {
         let [x, y] = at.map(f32::round);
-        match self.skin().map_or(Sign::Arrow, |s| s.sign) {
-            Sign::Box => {
+        match kind {
+            Sign::Box { ground, edge } => {
                 let box_ = area(x, y, 9.0, 9.0);
-                self.paint.fill(box_, look.field);
-                self.paint.frame(box_, rgb(0x7b_86_94));
-                self.paint.fill(area(x + 2.0, y + 4.0, 5.0, 1.0), look.edge);
+                let ink = self.look().edge;
+                self.paint.fill(box_, ground);
+                self.paint.frame(box_, edge);
+                self.paint.fill(area(x + 2.0, y + 4.0, 5.0, 1.0), ink);
                 if !open {
-                    self.paint.fill(area(x + 4.0, y + 2.0, 1.0, 5.0), look.edge);
+                    self.paint.fill(area(x + 4.0, y + 2.0, 1.0, 5.0), ink);
                 }
             }
             Sign::Arrow if open => {
-                self.paint.shape(
-                    &[[x, y + 2.0], [x + 9.0, y + 2.0], [x + 4.5, y + 7.0]],
-                    look.edge,
-                );
+                self.paint
+                    .shape(&[[x, y + 2.0], [x + 9.0, y + 2.0], [x + 4.5, y + 7.0]], ink);
             }
             Sign::Arrow => {
-                self.paint.shape(
-                    &[[x + 2.0, y], [x + 7.0, y + 4.5], [x + 2.0, y + 9.0]],
-                    look.edge,
-                );
+                self.paint
+                    .shape(&[[x + 2.0, y], [x + 7.0, y + 4.5], [x + 2.0, y + 9.0]], ink);
             }
         }
     }
@@ -97,8 +93,12 @@ impl Ui {
             return area_.x;
         };
         self.slab(area_, &skin.band);
+        self.holds_on(area_, skin.grip)
+    }
+
+    fn holds_on(&mut self, area_: Area, grip: Grip) -> f32 {
         let x = area_.x + 4.0;
-        match skin.grip {
+        match grip {
             Grip::None => return area_.x + 4.0,
             Grip::Dots(dark, light) => {
                 let mut y = area_.y + 5.0;
@@ -124,15 +124,33 @@ impl Ui {
         self.paint.down(x + 1.0, y + 1.0, high, light);
     }
 
+    pub fn model(&mut self, image: &Image, box_: Area) {
+        if let Some(plate) = self.skin().and_then(|s| s.plate) {
+            self.slab(box_, &plate);
+        }
+        self.paint.image(image, box_, [0.0, 0.0, 1.0, 1.0]);
+    }
+
+    pub fn title(&mut self, bar: Area) -> Tint {
+        let Some(skin) = self.skin() else {
+            return self.look().ink;
+        };
+        self.slab(bar, &skin.window);
+        skin.window.ink
+    }
+
     pub fn window_head(&mut self, name: &str, area_: Area, words: &str, on: bool) -> bool {
-        let look = self.look();
         let Some(skin) = self.skin() else {
             return false;
         };
         let slab = &skin.head[usize::from(on)];
         self.slab(area_, slab);
         self.name(&format!("{name}.title"), area_);
-        let line = area(area_.x + 5.0, area_.y + 2.0, area_.w - 28.0, 16.0);
+        let mut line = area(area_.x + 5.0, area_.y + 2.0, area_.w - 28.0, 16.0);
+        if skin.head_grip != Grip::None {
+            let from = self.holds_on(area_, skin.head_grip) + 1.0;
+            line.left(from - line.x);
+        }
         self.bold_in(line, words, slab.ink);
         let box_ = area(
             area_.x + area_.w - 18.0,
@@ -143,7 +161,11 @@ impl Ui {
         let key = format!("{name}.close");
         let touch = self.touch(&key, box_);
         self.hot(touch, box_, &skin.tool, false);
-        let ink = if touch.over { look.ink } else { slab.ink };
+        let ink = if touch.over {
+            skin.tool[0].ink
+        } else {
+            slab.ink
+        };
         self.cross([box_.x + 4.0, box_.y + 4.0], 7.0, ink);
         self.hint(
             &key,
@@ -159,7 +181,7 @@ impl Ui {
         let skin = self.skin()?;
         let low = row.y + row.h;
         let mut out = None;
-        let gap = skin.slant;
+        let gap = skin.slant.abs();
         let room = row.w - 40.0 - gap;
         let wides: Vec<f32> = tabs.iter().map(|t| self.long_bold(&t.words)).collect();
         let whole: f32 = wides.iter().map(|w| w + 44.0).sum();
@@ -184,8 +206,9 @@ impl Ui {
             let here = i == on;
             let slab = &skin.tabs[usize::from(!here)];
             let touch = self.touch(&tab.name, box_);
-            self.leaned(box_, slab, gap, here);
-            let mut at = area(box_.x + gap + 2.0, box_.y + 3.0, box_.w - gap - 6.0, 16.0);
+            self.leaned(box_, slab, skin.slant, here);
+            let from = if skin.slant > 0.0 { gap + 2.0 } else { 7.0 };
+            let mut at = area(box_.x + from, box_.y + 3.0, box_.w - gap - 6.0, 16.0);
             if !tab.icon.is_empty() {
                 self.paint.icon(tab.icon, at.x, at.y, 255);
                 at.left(19.0);
@@ -207,12 +230,22 @@ impl Ui {
         let left = box_.x;
         let turn = left + slant;
         let right = box_.x + box_.w;
-        let edge = match slab.edge {
-            Edge::Line(tint) | Edge::Soft(tint) | Edge::Raised(_, tint) | Edge::Sunk(tint, _) => {
-                tint
-            }
-            Edge::None => slab.tints[2],
-        };
+        let edge = slab.edge.tint().unwrap_or(slab.tints[2]);
+        if slant < 0.0 {
+            let turn = right + slant;
+            let bare = Slab {
+                edge: Edge::None,
+                ..*slab
+            };
+            self.slab(area(left, box_.y, turn - left, low - box_.y), &bare);
+            self.paint
+                .shape(&[[turn, box_.y], [right, low], [turn, low]], slab.tints[1]);
+            self.paint
+                .line([turn, box_.y + 0.5], [right, low], 1.0, edge);
+            self.paint.across(left, box_.y, turn - left, edge);
+            self.paint.down(left, box_.y, low - box_.y, edge);
+            return;
+        }
         if slant > 0.0 {
             self.paint
                 .shape(&[[turn, box_.y], [turn, low], [left, low]], slab.tints[1]);
@@ -225,7 +258,11 @@ impl Ui {
                 .line([left, low], [turn, box_.y + 0.5], 1.0, edge);
             self.paint.across(turn, box_.y, right - turn, edge);
         } else {
-            self.slab(area(left, box_.y, box_.w, low - box_.y), slab);
+            let whole = area(left, box_.y, box_.w, low - box_.y);
+            self.paint.clip(whole);
+            self.slab(area(left, box_.y, box_.w, whole.h + 3.0), slab);
+            self.paint.unclip();
+            return;
         }
         self.paint
             .down(right - self.paint.hair(), box_.y, low - box_.y, edge);
@@ -278,9 +315,12 @@ impl Ui {
         let touch = self.touch(name, row);
         self.slab(row, &skin.group);
         let low = row.y + row.h - 1.0;
-        self.paint.across(row.x, row.y, row.w, rgb(0xff_ff_ff));
-        self.paint.across(row.x, low, row.w, skin.cut[0]);
-        self.sign([row.x + 4.0, row.y + ((row.h - 9.0) / 2.0).floor()], open);
+        if skin.group.edge == Edge::None {
+            self.paint.across(row.x, row.y, row.w, skin.cut[1]);
+            self.paint.across(row.x, low, row.w, skin.cut[0]);
+        }
+        let at = [row.x + 4.0, row.y + ((row.h - 9.0) / 2.0).floor()];
+        self.sign(at, open, skin.signs[0], skin.group.ink);
         let y = row.y + ((row.h - 16.0) / 2.0).floor();
         let line = area(row.x + 18.0, y, row.w - 22.0, 16.0);
         self.bold_in(line, words, skin.group.ink);

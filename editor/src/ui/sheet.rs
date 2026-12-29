@@ -30,6 +30,10 @@ impl<'a> Sheet<'a> {
         }
     }
 
+    pub fn look(&self) -> crate::look::Look {
+        self.ui.look().typing()
+    }
+
     pub fn is_shut(&self) -> bool {
         self.shut
     }
@@ -93,6 +97,10 @@ impl<'a> Sheet<'a> {
         }
         let words = area(left.x + 4.0, left.y + 1.0, left.w - 7.0, 16.0);
         self.ui.say_in(words, label, ink);
+        let inner = self.look();
+        if inner.field != look.field {
+            self.ui.paint.fill(line, inner.field);
+        }
         self.ui.paint.down(line.x, line.y, line.h + 1.0, look.line);
         line.left(1.0);
         line
@@ -149,7 +157,8 @@ impl<'a> Sheet<'a> {
                 }
                 self.ui.again();
             }
-            self.ui.sign([line.x + 2.0, line.y + 4.0], !shut);
+            let at = [line.x + 2.0, line.y + 4.0];
+            self.ui.sign(at, !shut, skin.signs[0], skin.section.ink);
             let words_ = area(line.x + 17.0, line.y + 1.0, line.w - 42.0, 16.0);
             self.ui.bold_in(words_, words, skin.section.ink);
             let box_ = area(line.x + line.w - 21.0, line.y, 18.0, 18.0);
@@ -270,7 +279,7 @@ impl<'a> Sheet<'a> {
         kind: &Number,
         changed: bool,
     ) -> Option<(usize, f64)> {
-        let look = self.ui.look();
+        let look = self.look();
         let line = self.row(label, 1, changed);
         let mut out = None;
         let step = (line.w + 1.0) / values.len().max(1) as f32;
@@ -409,7 +418,7 @@ impl<'a> Sheet<'a> {
                 line.w - 26.0,
                 16.0,
             );
-            self.ui.say_in(at, words, *tint);
+            self.ui.say_in(at, words, self.ui.look().typed(*tint));
         }
         if icon.is_empty() {
             return false;

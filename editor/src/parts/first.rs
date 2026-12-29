@@ -341,11 +341,12 @@ impl Part for First {
         let mut rest = room;
         let head = if let Some(skin) = look.skin {
             let head = rest.top(docked::TITLE);
-            ui.slab(head, &skin.window);
+            let ink = ui.title(head);
             for side in [rest.left(3.0), rest.right(3.0), rest.bottom(3.0)] {
-                ui.paint.fill(side, skin.window.tints[2]);
+                ui.paint.fill(side, skin.rim);
             }
-            (head, skin.window.ink)
+            ui.paint.edge(room, skin.frame);
+            (head, ink)
         } else {
             let head = rest.top(22.0);
             ui.paint.fill(head, look.title);
@@ -363,7 +364,8 @@ impl Part for First {
         rest.bottom(14.0);
         rest.right(14.0);
         docked::around(ui, whole, rest.shrink(1.0), look.ground);
-        let edge = crate::look::Edge::Sunk(look.line2, look.white);
+        let white = look.skin.map_or(look.white, |s| s.cut[1]);
+        let edge = crate::look::Edge::Sunk(look.line2, white);
         ui.paint.edge(rest, edge);
         let rest = rest.shrink(1.0);
         let taken = match desk.first.page {
@@ -396,7 +398,7 @@ mod tests {
 
     #[test]
     fn the_mark_goes_round() {
-        assert_eq!(next(Theme::Sandstone, 1), Theme::Classic);
+        assert_eq!(next(Theme::Sandstone, 1), Theme::Olivine);
         assert_eq!(next(Theme::Classic, 1), Theme::Sandstone);
     }
 }

@@ -596,11 +596,12 @@ impl Painter {
         self.quad(None, at, [0.5 / self.side as f32; 4], tint, 0.0);
     }
 
-    fn shade(&mut self, [a, b, c, d]: [f32; 4], top: Tint, low: Tint) {
+    fn shade(&mut self, [a, b, c, d]: [f32; 4], [top, low]: [Tint; 2], across: bool) {
         if top == low {
             self.flat([a, b, c, d], top);
             return;
         }
+        let [beside, below] = if across { [low, top] } else { [top, low] };
         let dot = |x: f32, y: f32, tint: Tint| Dot {
             at: [x, y],
             from: [0.5 / self.side as f32; 2],
@@ -609,11 +610,11 @@ impl Painter {
         };
         let all = [
             dot(a, b, top),
-            dot(c, b, top),
+            dot(c, b, beside),
             dot(c, d, low),
             dot(a, b, top),
             dot(c, d, low),
-            dot(a, d, low),
+            dot(a, d, below),
         ];
         self.put(None, &all, false);
     }
@@ -626,7 +627,6 @@ impl Painter {
         let n = self.hair;
         let (right, end) = (x + w, y + h);
         let [top, middle, low] = slab.tints;
-        let turn = y + (h * slab.part).round();
         let side = if matches!(slab.edge, Edge::Soft(_)) {
             n
         } else {
@@ -634,9 +634,14 @@ impl Painter {
         };
         if middle == low && top == middle {
             self.flat([x + side, y, right - side, end], top);
+        } else if slab.across {
+            let turn = x + (w * slab.part).round();
+            self.shade([x, y, turn, end], [top, middle], true);
+            self.shade([turn, y, right, end], [middle, low], true);
         } else {
-            self.shade([x + side, y, right - side, turn], top, middle);
-            self.shade([x + side, turn, right - side, end], middle, low);
+            let turn = y + (h * slab.part).round();
+            self.shade([x + side, y, right - side, turn], [top, middle], false);
+            self.shade([x + side, turn, right - side, end], [middle, low], false);
         }
         self.edge(area, slab.edge);
     }
@@ -647,6 +652,12 @@ impl Painter {
         let (right, end) = (x + w, y + h);
         let (a, b, skip) = match edge {
             Edge::None => return,
+            Edge::Deep([light, dark, light2, dark2]) => {
+                self.edge(area, Edge::Raised(light, dark));
+                let inner = area.shrink(n / self.scale);
+                self.edge(inner, Edge::Raised(light2, dark2));
+                return;
+            }
             Edge::Line(tint) => (tint, tint, 0.0),
             Edge::Soft(tint) => (tint, tint, n),
             Edge::Raised(light, dark) | Edge::Sunk(dark, light) => (light, dark, 0.0),

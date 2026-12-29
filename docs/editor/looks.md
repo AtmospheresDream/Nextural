@@ -7,6 +7,10 @@ Quarry has one arrangement with themes, and Classic beside it.
 | Name | What it is |
 | --- | --- |
 | **Sandstone** | The first theme of the new window. It follows the programs of 2005: light stone, blue title bars, small coloured pictures, every window with its name. |
+| **Olivine** | The same window after the tools for shooters of 2004: one olive green, light words, and yellow for what is in use. |
+| **Granite** | After the 3D programs of 2005: middle grey, steel blue heads, and dark fields with light words. |
+| **Slate** | After the web and drawing programs of 2003 to 2005: silver, dark bars that fold, and tabs that lean to the right. |
+| **Bluestone** | After the office programs of 2003: bright blue with shining bars, and orange for what is on or chosen. |
 | **Classic** | The window of Quarry 0.1: four views, small rows, light or dark. It is an arrangement of its own and does not change. |
 
 Above and Inside, the two looks of 0.2.0, are gone. `look above` and `look inside` in old settings lead to Sandstone without a question.
@@ -62,31 +66,54 @@ With the tool Texture, Properties has a second tab with the textures.
 
 `parts/home.rs`. Boxes with title bars: Begin, New in this version, the folder of Zortch, Recent mods, and the eight plans. `NEWS` has the lines about what is new, change them for each version.
 
+### What makes each theme that theme
+
+Somebody who used a computer in 2005 should know the kind of program at once, and tell the five apart from across the room. Quarry copies no picture, sign or word of another program. It takes over how such programs drew their parts:
+
+| | Title of a window | Button | Field | Chosen line | Signs | Scroll bar |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Sandstone** | light stone, blue with the keyboard | white with a blue edge, a short shine | white with a thin line | light blue with a blue line | plus and minus | blue, with lines on it |
+| **Olivine** | olive as everything else, yellow with the keyboard | only a raised line, its words at the left | sunk, darker olive | dull gold | plus and minus on dark olive | a plain raised block |
+| **Granite** | steel blue with black words | raised by two lines, and nearly white when it is on | nearly black with light words | nearly white in a list, blue in the tree | black arrows, plus and minus in the tree | a plain raised block |
+| **Slate** | dark slate with dots to hold it | white with a dark edge | white with a thin line | pale blue with a dark line | white arrows on dark bars | silver, with lines on it |
+| **Bluestone** | light blue, dark blue with the keyboard | white with a dark blue edge | white with a thin line | orange with a navy line | plus and minus | light blue, with lines on it |
+
+The arrangement, the words and the names for `--drive` are the same in all five. `map-look-options` compares them.
+
 ## A theme is data
 
 `look::Theme` names the one in use, `desk.theme` holds it, and `Theme::look(dark)` gives the `Look`. The colours of the window are fields of `Look`. How the parts are drawn is in `Look::skin`, a `Skin`. Classic has no skin and is drawn as before.
 
-A `Slab` is a ground with an edge and an ink. Its three tints run from top to bottom: from the first to the second until `part`, then from the second to the third. `flat(..)` makes one in one colour, `shine(..)` one with three.
+A `Slab` is a ground with an edge and an ink. Its three tints run from top to bottom: from the first to the second until `part`, then from the second to the third. `flat(..)` makes one in one colour, `shine(..)` one with three, and `sweep(..)` one whose tints run from left to right.
+
+An `Edge` is a line, a line with soft corners, one line that is raised or sunk, or `Deep` with two of them.
 
 | Field of `Skin` | What it draws |
 | --- | --- |
 | `window`, `caps`, `shut` | the title bar, its buttons, and the button that closes, each also under the mouse |
+| `rim`, `frame` | the border around the window and around a dialog, and the edge outside of it |
+| `gutter`, `pane` | the ground between the tool windows, and the edge of each |
+| `plate` | the ground under the pictures of enemies and other things of the game, for a theme on which they are too dark |
 | `menu`, `menu_hot`, `menu_open` | the row of menus, a word under the mouse, and an open one |
 | `shelf`, `band`, `grip`, `cut` | the ground behind the tool bars, a tool bar, its grip, and the line between its groups |
 | `tool`, `push` | a button in a tool bar and a button in a page: at rest or under the mouse, pressed, switched on |
-| `head` | the title of a tool window, with and without the keyboard |
+| `push_left` | whether the words of a button stand at its left |
+| `head`, `head_grip` | the title of a tool window, without and with the keyboard, and dots to hold it |
 | `heading` | the heads of a table |
-| `tabs_row`, `tabs`, `slant` | the tabs of the documents, and how far their left edge leans |
+| `tabs_row`, `tabs`, `slant` | the tabs of the documents, and how far they lean: at the left, at the right if it is less than 0, square at 0 |
 | `low_row`, `low` | the tabs under a view or a window |
 | `field`, `drop` | the edge of a field and the button of a list |
-| `group`, `section`, `sign` | a group in the Toolbox, a group in Properties, and the sign that folds them: a box with plus and minus, or an arrow |
+| `typing` | the colours in a field, for a theme that has dark fields on light grey. `Look::typing()` gives the `Look` for whatever stands in a field. |
+| `group`, `section`, `signs` | a group in the Toolbox, a group in Properties, and the signs that fold them and the lines of the tree: a box with plus and minus, or an arrow |
 | `leaf`, `row` | a chosen line in a tree and in a list, with and without the keyboard |
 | `popup`, `popup_side`, `popup_row` | an open menu, the strip with its pictures, the line under the mouse |
-| `bar`, `thumb`, `bar_wide`, `bar_ends` | the scroll bar, how wide it is, and whether it has arrows at its ends |
+| `bar`, `thumb`, `bar_wide`, `bar_ends`, `bar_lines` | the scroll bar, how wide it is, and whether it has arrows at its ends and lines on it |
 | `status`, `cell` | the status bar and the edge of its cells |
 | `tip`, `note` | a hint, and the box that explains |
 
-A new theme needs a name in `Theme` with its word, its name and its sentence, a `Look` and a `Skin`. Nothing in `frame/` or `parts/` has to change. The test `words_can_be_read_on_every_ground_of_the_new_themes` measures the contrast: 4.5 to 1 for words, 3 to 1 for what cannot be used now.
+The small pictures are the same in all themes. They are in `paint/icons.txt`, and the theme gives them their colours: `Look::outline` goes around a filled shape and is used for lines inside of one, `Look::edge` is for lines on the ground of the window. If a picture cannot be read on a theme, it gets one of its own there with the word of the theme in front, such as `olivine.tick`.
+
+A new theme needs a name in `Theme` with its word, its name and its sentence, and a file in `look/` with a `Look` and a `Skin`. Nothing in `frame/` or `parts/` has to change. The test `words_can_be_read_on_every_ground_of_the_new_themes` measures the contrast: 4.5 to 1 for words, 3 to 1 for what cannot be used now.
 
 What a theme must not do: no large words, no wide empty space, no round cards, no shadows, no glow, no thin grey outline for pictures. It should look like a program that has been there for years.
 
@@ -100,7 +127,7 @@ Classic keeps `views`, `large`, `layout` and `split`. The new window keeps `desk
 
 | Line in `settings.txt` | Meaning |
 | --- | --- |
-| `look sandstone`, `look classic` | The look somebody has taken |
+| `look sandstone`, or `olivine`, `granite`, `slate`, `bluestone`, `classic` | The look somebody has taken |
 | `dark yes`, `dark no` | As before, for Classic. It stays when another look is in use. |
 | `toolbox`, `explorer`, `properties`, `dock` | `yes` or `no`: whether the window is open |
 | `toolbox_wide`, `side_wide`, `split_views`, `split_side` | what was pulled by hand |
@@ -217,7 +244,7 @@ One thing is different on purpose. **The camera stays in the rooms** in the new 
 
 ## Names for `--drive`
 
-A test says `look sandstone` or `look classic`. `first` opens the page of the first start, with the mark on the present look. `do help.first` starts the tour.
+A test says `look sandstone`, or `olivine`, `granite`, `slate`, `bluestone`, `classic`. `first` opens the page of the first start, with the mark on the present look. `do help.first` starts the tour.
 
 Both windows have these names while the thing is on the screen: `menu.*`, `tool.*`, `view.1` to `view.4` and `view.N.name`, `map.play`, `play.more`, `view.problems`, `file.save`, `edit.undo`, `edit.redo`, `view.grid`, `view.snap`, `view.lock`, `grid.size`, `shown.*`, `strip.*`, `values.*`, `split.*`, `window.*`, `welcome.*`.
 
@@ -235,7 +262,7 @@ Both windows have these names while the thing is on the screen: `menu.*`, `tool.
 
 | Name | What |
 | --- | --- |
-| `first.sandstone`, `first.classic`, `first.take` | the page of the first start |
+| `first.sandstone` and the words of the other looks, `first.take` | the page of the first start |
 | `first.show`, `first.alone`, `first.back`, `first.game` | its second page |
 | `welcome.first`, `welcome.new`, `welcome.open`, `welcome.game`, `welcome.recent.0`, `welcome.starts.0` | the Start Page |
 

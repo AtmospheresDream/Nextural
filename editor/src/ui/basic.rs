@@ -54,7 +54,8 @@ impl Ui {
             self.slab(area_, &skin.push[at]);
             let words = self.fit(words, area_.w - 6.0);
             let wide = self.wide(&words);
-            let x = area_.x + ((area_.w - wide) / 2.0).round();
+            let left = ((area_.w - wide) / 2.0).round();
+            let x = area_.x + if skin.push_left { left.min(8.0) } else { left };
             let y = area_.y + ((area_.h - 16.0) / 2.0).round();
             let ink = if live { skin.push[at].ink } else { look.off };
             self.say([x, y], &words, ink);
@@ -117,7 +118,13 @@ impl Ui {
         }
         let y = area_.y + ((area_.h - 16.0) / 2.0).floor();
         self.paint.icon(icon, area_.x + 4.0, y, 255);
-        self.say([area_.x + 23.0, y], words, look.ink);
+        let ink = match self.skin() {
+            Some(skin) if touch.held.is_some() && touch.over => skin.tool[2].ink,
+            Some(skin) if on => skin.tool[1].ink,
+            Some(skin) if touch.over => skin.tool[0].ink,
+            _ => look.ink,
+        };
+        self.say([area_.x + 23.0, y], words, ink);
         touch.click
     }
 
@@ -154,6 +161,7 @@ impl Ui {
         tint: Option<Tint>,
     ) -> bool {
         let look = self.look();
+        let inner = look.typing();
         let wide = self.wide(words);
         let box_ = area(at[0], at[1], 13.0, 13.0);
         let all = area(at[0], at[1] - 2.0, 18.0 + wide, 18.0);
@@ -169,7 +177,7 @@ impl Ui {
                 self.paint.ring(box_, 2.0, tint);
             }
             (_, None) => {
-                self.paint.fill(box_, look.field);
+                self.paint.fill(box_, inner.field);
                 match self.skin() {
                     Some(skin) => self.paint.edge(box_, skin.field[usize::from(touch.over)]),
                     None => self
@@ -179,7 +187,7 @@ impl Ui {
             }
         }
         if on {
-            let ink = if tint.is_some() { rgb(0) } else { look.ink };
+            let ink = if tint.is_some() { rgb(0) } else { inner.ink };
             self.tick(at, ink);
         }
         self.say(

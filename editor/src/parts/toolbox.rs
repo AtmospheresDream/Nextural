@@ -258,7 +258,7 @@ pub fn picture(ui: &mut Ui, desk: &mut Desk, line: &Line, box_: Area) {
         && shelf::is_pictured(&KINDS[i])
         && let Some(image) = desk.models.picture(KINDS[i].kind)
     {
-        ui.paint.image(image, box_, [0.0, 0.0, 1.0, 1.0]);
+        ui.model(image, box_);
         return;
     }
     let inner = box_.shrink(1.0);
@@ -409,10 +409,14 @@ impl Part for Toolbox {
                 }
                 let on = is_on(line.holds, desk);
                 let mark = area(box_.x + 1.0, box_.y, box_.w - 2.0, box_.h);
-                if on {
-                    ui.slab(mark, &skin.row[0]);
-                } else if touch.over {
-                    ui.slab(mark, &skin.tool[0]);
+                let mut ink = look.ink;
+                if let Some(slab) = match (on, touch.over) {
+                    (true, _) => Some(&skin.row[0]),
+                    (_, true) => Some(&skin.tool[0]),
+                    _ => None,
+                } {
+                    ui.slab(mark, slab);
+                    ink = slab.ink;
                 }
                 picture(
                     ui,
@@ -426,11 +430,12 @@ impl Part for Toolbox {
                     let wide = ui.wide(&key);
                     if room.w > 190.0 {
                         let at = [box_.x + box_.w - wide - 6.0, box_.y + 2.0];
-                        ui.say(at, &key, look.dim);
+                        let lit = ink != look.ink;
+                        ui.say(at, &key, if lit { ink } else { look.dim });
                         words.w -= wide + 8.0;
                     }
                 }
-                ui.say_in(words, line.words, look.ink);
+                ui.say_in(words, line.words, ink);
                 if touch.over && self.drags.is_none() {
                     let says = says(line, desk);
                     ui.hint(&name, box_, &says, "", Side::Right);

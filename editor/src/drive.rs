@@ -250,7 +250,8 @@ impl Drive {
                 }
             }
             "look" => {
-                desk.theme = Theme::named(part()?).ok_or("sandstone or classic")?;
+                desk.theme = Theme::named(part()?)
+                    .ok_or("sandstone, olivine, granite, slate, bluestone or classic")?;
             }
             "first" => {
                 desk.first.asks = true;

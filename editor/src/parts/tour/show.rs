@@ -633,13 +633,13 @@ impl Tour {
             return slot_of(ui, desk, kind).is_none();
         }
         match desk.theme {
-            Theme::Sandstone => {
+            theme if theme != Theme::Classic => {
                 if kind != Kind::Space {
                     desk.windows.flat = kind;
                 }
                 desk.windows.see = See::Split;
             }
-            Theme::Classic => {
+            _ => {
                 if desk.large.is_none()
                     && let Some(there) = (0..4).find(|i| seen(*i))
                 {

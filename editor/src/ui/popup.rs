@@ -201,7 +201,13 @@ impl Ui {
                 (None, _) if over => self.paint.fill(box_, look.changed),
                 _ => {}
             }
-            self.say([x + 8.0, area_.y + down], words, look.ink);
+            let ink = match skin {
+                Some(skin) if open == Some(i) => skin.menu_open.ink,
+                Some(skin) if over => skin.menu_hot.ink,
+                Some(skin) => skin.menu.ink,
+                None => look.ink,
+            };
+            self.say([x + 8.0, area_.y + down], words, ink);
             x += wide;
         }
         if free && self.writer.is_none() && self.take_key(keys::F1 + 9).is_some() {
@@ -371,11 +377,19 @@ impl Ui {
                     }
                     None => {}
                 }
-                let tint = if row.off { look.off } else { look.ink };
+                let lit = skin.filter(|_| hot && !row.off).map(|s| s.popup_row.ink);
+                let tint = match lit {
+                    Some(ink) => ink,
+                    None if row.off => look.off,
+                    None => look.ink,
+                };
                 if row.mark && row.pictured {
                     self.paint.fill(line, look.on);
                 } else if row.mark && row.icon.is_empty() {
-                    self.tick([line.x + 4.0, line.y + 3.0 + sink], look.edge);
+                    self.tick(
+                        [line.x + 4.0, line.y + 3.0 + sink],
+                        lit.unwrap_or(look.edge),
+                    );
                 } else if !row.icon.is_empty() {
                     if row.mark {
                         let box_ = area(line.x + 1.0, line.y + sink, 20.0, 20.0);
@@ -404,11 +418,13 @@ impl Ui {
                 let right = line.x + line.w - 12.0;
                 if row.more.is_empty() {
                     let wide = self.wide(&row.key);
-                    self.say([right - wide, line.y + 2.0 + sink], &row.key, look.dim);
+                    let ink = lit.unwrap_or(look.dim);
+                    self.say([right - wide, line.y + 2.0 + sink], &row.key, ink);
                 } else {
                     let (a, b) = (right - 2.0, line.y + 6.5 + sink);
+                    let ink = lit.unwrap_or(look.edge);
                     self.paint
-                        .shape(&[[a, b], [a + 4.0, b + 3.5], [a, b + 7.0]], look.edge);
+                        .shape(&[[a, b], [a + 4.0, b + 3.5], [a, b + 7.0]], ink);
                 }
                 if here
                     && row.can()
@@ -583,7 +599,7 @@ impl Ui {
         rows: impl FnOnce() -> Vec<Row>,
         style: &Field,
     ) -> Option<usize> {
-        let look = self.look();
+        let look = self.look().typing();
         let touch = self.touch(name, area_);
         let here = self.ring(name);
         let skin = self.skin();
