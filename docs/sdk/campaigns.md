@@ -4,12 +4,12 @@ An episode lists the maps the game plays in order. A campaign groups episodes an
 
 ## In Quarry
 
-In [Quarry](editor.md), Ctrl+M shows the whole campaign on one page. Above are all maps, with a line from each exit to the next start. Below is the list of maps, and on the right the title, music, sky and story of the map you choose.
+In [Quarry](editor.md), Ctrl+M shows the whole campaign on one page. Above are all maps, with a line from each exit to the next start. Below is the list of maps. **Properties** at the right has the title, music, sky and story of the map you choose.
 
 ![The campaign page with three maps](pictures/campaign.png)
 
-1. The words beside **Maps** change the list. **New map** asks for a name and a plan, puts the map after the chosen one and opens it. Ctrl+M leads back to this page.
-2. Two clicks on a map in the list open it. **Earlier** and **Later** change the order, **Remove** takes a map out. In the look Classic all these are small pictures. Hold the mouse over one to see its name.
+1. The small pictures beside **Maps** change the list. Hold the mouse over one to see its name. **New map** asks for a name and a plan, puts the map after the chosen one and opens it. Ctrl+M leads back to this page.
+2. Two clicks on a map in the list open it. **Earlier** and **Later** change the order, **Remove this map** takes it out. A right click on a map in the **Map Explorer** has the same.
 3. **Begin a new episode here** cuts the row before the chosen map. **Join with the one before** puts two episodes together.
 4. Type a title and a story, and pick music and sky. The story is shown when the map begins.
 5. Ctrl+S saves. In the list beside Play, **Play the campaign** starts it from the first map.
@@ -65,7 +65,7 @@ The end screen shows `END OF` and the title in capitals. About 13 characters fit
 
 An exit button with no tag ends the map as soon as it is pressed.
 
-In Quarry, choose what has to happen first, for example all enemies, take **Connect** (Shift+C) and click the exit. [Make a map](make-a-map.md#5-enemies-and-an-exit-that-opens-when-they-are-dead) shows it with pictures.
+In Quarry, choose what has to happen first, for example all enemies, click **Connection** in the Toolbox (Shift+C) and then the exit. [Make a map](make-a-map.md#5-enemies-and-an-exit-that-opens-when-they-are-dead) shows it with pictures.
 
 By hand, to lock it until something sends tag 7, add `"tag": 7` to `exit` in your plan. In the game's own map editor, put `tag="7"` on the `exitbutton` and give it no `dtag`, or it works as a switch instead of an exit.
 

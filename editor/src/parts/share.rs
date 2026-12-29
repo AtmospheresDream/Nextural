@@ -30,6 +30,7 @@ use std::time::Duration;
 
 const BEAT: Duration = Duration::from_millis(60);
 const LINE: f32 = 26.0;
+const FOOT: f32 = 32.0;
 const FRIENDS: &str = "\nFor a friend with Nextural: unpack it into the folder mods of the game. In the game choose MODS, the mod, Enable, Start again. Then MODS, Campaigns, the campaign, New.";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -105,6 +106,7 @@ pub struct Share {
     level: usize,
     say: String,
     end: Option<End>,
+    used: f32,
 }
 
 fn faults(all: Vec<make::Fault>) -> Vec<Fault> {
@@ -235,6 +237,7 @@ impl Share {
             self.from = desk.page;
         }
         desk.page = Page::Publish;
+        desk.campaign.zips = self.aim == Aim::Zip;
     }
 
     pub fn publish(&mut self, desk: &mut Desk) {
@@ -631,7 +634,11 @@ impl Share {
         inner.top(8.0);
         let wide = inner.w.min(640.0);
         let about = if manifest.about.is_empty() {
-            "Nothing is said about it yet. The campaign page has the row About."
+            if look.is_classic() {
+                "Nothing is said about it yet. The campaign page has the row About."
+            } else {
+                "Nothing is said about it yet. The page All maps has the row About."
+            }
         } else {
             &manifest.about
         };
@@ -736,6 +743,17 @@ impl Share {
     }
 
     pub fn side(&mut self, ui: &mut Ui, room: Area, desk: &mut Desk) {
+        let used = self.used;
+        ui.scroll("share.side", room, used, |ui, room, off| {
+            let whole = area(room.x, room.y - off, room.w, used.max(room.h));
+            self.sheet(ui, whole, desk);
+        });
+        if self.used != used {
+            ui.again();
+        }
+    }
+
+    fn sheet(&mut self, ui: &mut Ui, room: Area, desk: &mut Desk) {
         let mut rest = room;
         if ui.look().is_classic() {
             rest.top(2.0);
@@ -745,6 +763,7 @@ impl Share {
         let (high, open) = ui.heading("share", rest, name);
         rest.top(high);
         if !open {
+            self.used = 0.0;
             return;
         }
         let mut sheet = Sheet::new(ui, "share", rest);
@@ -774,11 +793,12 @@ impl Share {
             }
         }
         let y = sheet.ends() + 10.0;
-        let mut column = area(room.x + 8.0, y, room.w - 16.0, room.y + room.h - y);
-        let foot = column.bottom(32.0);
+        let mut column = area(room.x + 8.0, y, room.w - 16.0, f32::MAX);
         self.says(ui, &mut column, desk);
         self.buttons(ui, &mut column, desk);
-        let back = area(foot.x, foot.y, foot.w, 24.0);
+        let foot = column.y.max(room.y + room.h - FOOT);
+        self.used = column.y + FOOT - room.y;
+        let back = area(column.x, foot, column.w, 24.0);
         if ui.button("share.back", back, "Back", true) || ui.key(keys::ESC).is_some() {
             desk.page = self.from;
             ui.again();

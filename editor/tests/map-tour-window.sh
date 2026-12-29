@@ -30,6 +30,13 @@ until Build, and it opens.
 picture folded.png
 click @tour.mark
 until under Build. Click Room
+say a search that hides the place
+click @toolbox.find
+type shotgun b
+until Click this cross
+picture searched.png
+click @tour.mark
+until under Build. Click Room
 say a closed window
 click @toolbox.close
 until The Toolbox is closed.

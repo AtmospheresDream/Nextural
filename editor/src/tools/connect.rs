@@ -260,8 +260,9 @@ impl Connect {
             }),
             (from, _, None) => {
                 format!(
-                    "Now click what {} sets off. Esc drops it.",
-                    names(desk, from)
+                    "Now click what {} {}. Esc drops it.",
+                    names(desk, from),
+                    does("sets off", from.len())
                 )
             }
             (from, _, Some(place)) => {
@@ -354,6 +355,9 @@ impl Hand for Connect {
             self.to = Some(to);
             self.told = None;
         }
+        if std::mem::take(&mut desk.tour.drops_pair) {
+            (self.from, self.to, self.told) = (vec![], None, None);
+        }
         let gone = |p: &Place| desk.doc.row(p).is_none() || !desk.doc.pickable(*p);
         if self.from.iter().any(gone) || self.to.as_ref().is_some_and(gone) {
             (self.from, self.to) = (vec![], None);
@@ -442,6 +446,7 @@ mod tests {
         assert_eq!(does("counts for", 2), "count for");
         assert_eq!(does("goes to", 3), "go to");
         assert_eq!(does("switches", 2), "switch");
+        assert_eq!(does("sets off", 3), "set off");
     }
 
     #[test]

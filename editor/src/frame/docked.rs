@@ -940,7 +940,14 @@ fn doc_tab(doc: Doc, desk: &Desk) -> Tab {
                 "scr",
             )
         }
-        Doc::Mod if desk.page == Page::Publish => Tab::new("doc.campaign", "Publish", "out"),
+        Doc::Mod if desk.page == Page::Publish => {
+            let words = if desk.campaign.zips {
+                "Make ZIP"
+            } else {
+                "Publish"
+            };
+            Tab::new("doc.campaign", words, "out")
+        }
         Doc::Mod => Tab::new("doc.campaign", "All maps", "camp"),
     }
 }

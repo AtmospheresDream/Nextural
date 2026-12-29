@@ -614,6 +614,10 @@ impl Ui {
         self.live() && self.has_focus(name) && self.keys.iter().any(one)
     }
 
+    pub fn hears(&self, code: u32) -> bool {
+        self.live() && self.writer.is_none() && self.has_key(code)
+    }
+
     pub fn any_key(&mut self) -> Option<(u32, Mods)> {
         let at = self
             .keys

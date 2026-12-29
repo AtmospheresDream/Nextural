@@ -1,0 +1,19 @@
+size 1600 1000
+look sandstone
+do help.first
+until 1 of 7
+move @file.save
+wait 700
+miss Ctrl+S
+click @tour.walked
+until 1 of 10
+click @tour.mark
+until At first everything
+wait 700
+miss Cuts a room
+picture room.png
+click @tour.end
+until The tour is here in Help
+move @file.save
+wait 700
+see Ctrl+S

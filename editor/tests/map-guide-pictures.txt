@@ -5,11 +5,21 @@ until way out
 wait 800
 picture looks.png
 key Enter
-key Down
 key Enter
-wait 200
+until 1 of 7
+click @tour.walked
+until Rooms are in the Toolbox, under Build. Click Room.
+wait 300
+picture tour.png
+click @tour.mark
+until At first everything is solid rock
+wait 300
+picture room.png
+click @tour.end
+do view.snap-parts
 open ../../../../examples/ember_station
 until Opened ember_station
+do tool.select
 do edit.find
 type brute
 key Enter
@@ -32,11 +42,12 @@ key Enter
 do tool.move
 do view.go
 wait 300
+wheel -3 402,388
 press 402,388
-move 330,370
-move 245,340
-move 225,324
-see middle of landing
+move 360,360
+move 310,335
+move 301,332
+see side of Block 2, middle of Block 2
 picture magnet.png
 release
 do edit.undo
@@ -44,7 +55,7 @@ do edit.find
 type hollow 2
 key Enter
 do view.fit-map
-wheel 3 358,281
+wheel 9 358,281
 do tool.turn
 wait 300
 picture handles.png
@@ -55,3 +66,8 @@ do view.go
 do tool.move
 wait 300
 picture light.png
+click @explorer.room.vault.north
+see vault, north wall
+do view.go
+wait 500
+picture wall.png

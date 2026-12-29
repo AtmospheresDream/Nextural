@@ -11,7 +11,7 @@ use crate::files::Files;
 use crate::keys;
 use crate::paint::Area;
 use crate::plan::kinds::{Group, KINDS};
-use crate::plan::{Place, rows, size};
+use crate::plan::{Place, links, rows, size};
 use crate::tools::{connect, draft, room, thing};
 use crate::ui::Ui;
 use crate::view;
@@ -173,6 +173,7 @@ pub const CHAPTERS: [Chapter; 5] = [
 ];
 
 pub const FIRST: usize = 0;
+const GIVE: usize = 3;
 pub const WALK: usize = 4;
 pub const ORDER: [usize; 5] = [WALK, FIRST, 1, 2, 3];
 const TRIES: u8 = 4;
@@ -190,11 +191,14 @@ const SAME: &str = "That one is on the walls already. Take another one.";
 const PULL: &str = "Hold the left mouse button down and pull to the other corner. Then let go.";
 const ELSEWHERE: &str = "Not here. Pull the room out in the red frame.";
 const HOLD: &str = "Hold the right mouse button down, and press W as well.";
+const TURN: &str = "Good, you walk. Now move the mouse as well, and you look round.";
 const WRONG: &str = "That was the left button. Use the right one.";
 const THERE: &str = "Not here. Do it in the picture with 3D in its corner.";
 const LATER: &str = "Not in the map yet. First click what is in the red frame.";
 const LAMP: &str = "That is not the lamp. It is the small one in the red frame.";
 const FIRST_FOE: &str = "First the monster, then the door.";
+const FREED: &str = "The door called something when it opens. Quarry took that away, because now the door has to wait.";
+const OTHER_PAIR: &str = "That tied two other things together, so Quarry took it back. First the monster, then the door.";
 const TAKEN: &str = "The map needs that, so Quarry did it for you.";
 const BUILT: &str = "Quarry has built the first room for you, so that you can begin here.";
 const BRIGHTER: &str = "Change brightness";
@@ -218,6 +222,12 @@ fn over() -> (usize, usize) {
     (FIRST, steps(FIRST).len())
 }
 
+struct Guest {
+    folder: PathBuf,
+    at: Option<(usize, usize)>,
+    left: Option<(usize, usize)>,
+}
+
 #[derive(Default)]
 pub struct Shared {
     pub done: bool,
@@ -226,6 +236,8 @@ pub struct Shared {
     pub ticks: u8,
     pub plays: bool,
     pub covers: Vec<Area>,
+    pub drops_pair: bool,
+    guest: Option<Guest>,
     asks: Option<usize>,
     row: Option<usize>,
     shown: bool,
@@ -243,7 +255,29 @@ impl Shared {
     }
 
     pub fn is_open(&self, desk: &Desk) -> bool {
-        self.home.is_some() && self.home.as_deref() == desk.doc.folder()
+        let guest = self.guest.as_ref().map(|g| g.folder.as_path());
+        let folder = desk.doc.folder();
+        folder.is_some() && (self.home.as_deref() == folder || guest == folder)
+    }
+
+    pub fn stays(&self, desk: &Desk) -> bool {
+        self.is_open(desk) || self.visits(desk)
+    }
+
+    fn visits(&self, desk: &Desk) -> bool {
+        self.asks == Some(GIVE) && desk.facts.map && !self.is_open(desk)
+    }
+
+    fn own(&self) -> Option<(usize, usize)> {
+        self.guest.as_ref().map_or(self.at, |g| g.at)
+    }
+
+    fn comes_home(&mut self) -> bool {
+        let guest = self.guest.take();
+        if let Some(guest) = &guest {
+            (self.at, self.left) = (guest.at, guest.left);
+        }
+        guest.is_some()
     }
 
     pub fn read(&mut self, words: &str) {
@@ -267,17 +301,21 @@ impl Shared {
     }
 
     pub fn write(&self) -> Option<String> {
-        let (chapter, step) = self.at?;
+        let (chapter, step) = self.own()?;
         let home = self.home.as_ref()?.to_str()?;
         let plain = !home.contains(['\n', '\r']);
         plain.then(|| format!("{chapter} {step} {} {home}", self.ticks))
     }
 
+    fn is_there(&self) -> bool {
+        let home = self.home.as_ref();
+        home.is_some_and(|h| h.join(crate::doc::disk::MANIFEST).is_file())
+    }
+
     pub fn goes_on(&self) -> Option<String> {
-        let (chapter, step) = self.at?;
-        let there = self.home.as_ref()?.join(crate::doc::disk::MANIFEST);
+        let (chapter, step) = self.own()?;
         let count = steps(chapter).len();
-        there.is_file().then(|| {
+        self.is_there().then(|| {
             let words = "Go on with your first map";
             match chapter {
                 WALK => format!("{words}, stop {} of {count} of the walk", step + 1),
@@ -378,6 +416,7 @@ pub struct Tour {
     framed: Option<Area>,
     stands: Option<show::Stands>,
     finds: Option<&'static str>,
+    brought: Option<(&'static str, bool)>,
     reached: bool,
     list: Option<Area>,
     page: usize,
@@ -438,6 +477,36 @@ fn target(act: Act, desk: &Desk) -> Option<Target> {
         Mark::Door => Target::Body(steps::door(plan)?),
         Mark::Lamp => Target::Body(steps::lamp(plan)?),
     })
+}
+
+fn unties(desk: &mut Desk) -> bool {
+    let plan = desk.doc.kept();
+    let Some(door) = steps::door(plan) else {
+        return false;
+    };
+    let count = links::out(plan, &door).len();
+    if count == 0 {
+        return false;
+    }
+    let told = connect::told(desk);
+    desk.doc.change("Disconnect the door", |plan| {
+        for _ in 0..count {
+            let Some(link) = links::out(plan, &door).into_iter().next() else {
+                break;
+            };
+            let foe = link.at;
+            if links::cut(plan, door, link, &told).is_err() {
+                break;
+            }
+            if links::into(plan, &foe).is_empty()
+                && let Some(row) = rows::row_mut(plan, &foe).filter(|r| links::waiting(r))
+                && let Some(fields) = row.as_object_mut()
+            {
+                fields.remove("wait");
+            }
+        }
+    });
+    true
 }
 
 fn wall_of(desk: &Desk) -> String {
@@ -587,6 +656,18 @@ impl Tour {
         let Some(was) = self.pressed.take() else {
             return;
         };
+        let last = desk.doc.undo_words();
+        if step.word == "opens"
+            && was.version != desk.doc.version()
+            && last.is_some_and(|w| w.starts_with("Connect "))
+            && !steps::waits(desk.doc.kept())
+        {
+            desk.doc.undo();
+            desk.doc.choose(&[]);
+            desk.tour.drops_pair = true;
+            self.slips(OTHER_PAIR, ui.mouse);
+            return;
+        }
         if was.version != desk.doc.version() || draft::is_on(desk) || self.slip.is_some() {
             return;
         }
@@ -623,6 +704,7 @@ impl Tour {
                     return None;
                 }
                 desk.doc.choose(&[]);
+                desk.tour.drops_pair = true;
                 FIRST_FOE
             }
             (Act::Pick, Button::Left, None) if desk.column.texture == wall_of(desk) => {
@@ -631,7 +713,14 @@ impl Tour {
             }
             (Act::Look, Button::Left, Some(Kind::Space)) => WRONG,
             (Act::Look, Button::Right, Some(kind)) if kind != Kind::Space => THERE,
-            (Act::Look, Button::Right, Some(Kind::Space)) if !self.turned => HOLD,
+            (Act::Look, Button::Right, Some(Kind::Space)) if !self.turned => {
+                let far = self.eye.map_or(0.0, |eye| moved(&eye, &desk.space));
+                if far >= steps::SQUARE / 2.0 {
+                    TURN
+                } else {
+                    HOLD
+                }
+            }
             (Act::Paint, Button::Left, Some(Kind::Space)) if desk.column.texture == was.texture => {
                 WRONG
             }
@@ -742,6 +831,10 @@ impl Tour {
                 break;
             }
         }
+        if to == at && desk.tour.guest.is_some() {
+            self.ends(desk);
+            return;
+        }
         if to == at {
             desk.tour.at = Some(if chapter == FIRST {
                 let last = steps(WALK).len() - 1;
@@ -761,7 +854,9 @@ impl Tour {
     }
 
     fn ends(&mut self, desk: &mut Desk) {
-        desk.tour.left = desk.tour.at.take();
+        if !desk.tour.comes_home() {
+            desk.tour.left = desk.tour.at.take();
+        }
         desk.tour.again = None;
         desk.tour.shown = false;
         loose(desk);
@@ -777,6 +872,7 @@ impl Tour {
         self.slip = None;
         self.begun = None;
         self.pressed = None;
+        self.brought = None;
     }
 
     fn does(&mut self, step: &'static Step, desk: &mut Desk) {
@@ -823,6 +919,7 @@ impl Tour {
             }
             ("opens", _) => {
                 if let (Some((foe, _)), Some(door)) = (steps::enemy(&plan), steps::door(&plan)) {
+                    unties(desk);
                     connect::join(desk, &[foe], door);
                 }
             }
@@ -903,6 +1000,12 @@ impl Tour {
         }
         if step.word == "play" && desk.play.state == State::Rest {
             desk.play.played = false;
+        }
+        if desk.tour.guest.is_some() {
+            return;
+        }
+        if step.word == "opens" && unties(desk) {
+            self.tells = Some(FREED);
         }
         self.readies(step, &plan, desk);
         let shape = desk.live.shape.clone();
@@ -1058,7 +1161,8 @@ impl Tour {
             }
             _ => {}
         }
-        let hidden = desk.doc.hidden().iter().any(|p| p.list == "rooms");
+        let own = desk.tour.guest.is_none();
+        let hidden = own && desk.doc.hidden().iter().any(|p| p.list == "rooms");
         let says = self.slip.as_ref().is_some_and(|s| s.words == HIDDEN);
         if hidden && !says {
             self.slips(HIDDEN, [-1.0; 2]);
@@ -1096,7 +1200,7 @@ impl Tour {
             }
             self.chapter = Some(chapter);
             desk.tool = Tool::Select;
-            if (1..WALK).contains(&chapter) {
+            if (1..WALK).contains(&chapter) && desk.tour.guest.is_none() {
                 self.builds(desk);
             }
             self.looks = steps::looks(desk.doc.kept());
@@ -1146,6 +1250,10 @@ impl Tour {
         }
         let Some(step) = all.get(to) else {
             desk.tour.ticks(chapter);
+            if desk.tour.guest.is_some() {
+                self.ends(desk);
+                return;
+            }
             if chapter == WALK && !desk.tour.is_whole(desk) {
                 desk.tour.goes_to(FIRST);
             } else {
@@ -1182,7 +1290,21 @@ impl Tour {
         self.chapter = None;
         self.bye = None;
         self.finds = None;
+        let visits = desk.tour.visits(desk);
         let asks = desk.tour.asks.take();
+        if let Some(folder) = desk.doc.folder().filter(|_| visits) {
+            let guest = Guest {
+                folder: folder.to_path_buf(),
+                at: desk.tour.at,
+                left: desk.tour.left,
+            };
+            desk.tour.goes_to(GIVE);
+            desk.tour.guest = Some(guest);
+            desk.tour.map = None;
+            desk.page = Page::Map;
+            desk.windows.start = false;
+            return;
+        }
         if desk.tour.is_open(desk) {
             let left = desk.tour.at.or(desk.tour.left.take());
             match asks {
@@ -1194,7 +1316,8 @@ impl Tour {
             return;
         }
         desk.first.fault.clear();
-        if desk.tour.goes_on().is_some() {
+        let again = asks.is_some_and(|c| c != FIRST) && desk.tour.is_there();
+        if desk.tour.goes_on().is_some() || again {
             if let Some(chapter) = asks {
                 desk.tour.goes_to(chapter);
             }
@@ -1224,6 +1347,11 @@ impl Tour {
 
 impl Part for Tour {
     fn tick(&mut self, ui: &mut Ui, desk: &mut Desk, _: &mut Files) {
+        let folder = desk.doc.folder();
+        let guest = desk.tour.guest.as_ref();
+        if guest.is_some_and(|g| Some(g.folder.as_path()) != folder) {
+            desk.tour.comes_home();
+        }
         self.empty(desk);
         self.quiets(ui);
         self.hears(ui, desk);
@@ -1266,7 +1394,7 @@ impl Part for Tour {
         lists::chapters(ui, desk);
         if let Some(key) = lists::finds(ui, &mut self.page) {
             self.finds = Some(key);
-            self.stands = None;
+            (self.stands, self.brought) = (None, None);
             desk.page = Page::Map;
             ui.again();
         }

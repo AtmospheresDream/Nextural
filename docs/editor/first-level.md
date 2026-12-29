@@ -22,19 +22,20 @@ If Quarry does not find Zortch, it says so on this page and has a button to choo
 
 ## Your first level by hand
 
-These are the steps of the tour and a few more. You make a room with an enemy, a second room behind a door, and the door opens when the enemy is dead. It takes about ten minutes.
+These are the steps of the tour and a few more. You make a room with an enemy, a second room behind a door, and the door opens when the enemy is dead. These steps are for the new window. In Classic the tools are the small pictures at the left, and the player start, the exit, weapons and enemies are in the list of the tool **Thing** (Shift+E).
 
-1. **New mod.** Choose **New mod** (Ctrl+N), type a name, click **Empty**, then **Create**. You see an empty plan from above. Everything is rock until you cut something out.
-2. **Draw a room.** Drag a box on the plan, about 16 squares wide and 12 high. It stays when you let go. A lamp comes with it.
-3. **The player.** Click **Player start** in the Toolbox at the left. Click near the left wall. Hold the button and pull to the right, then he looks that way.
-4. **The exit.** Click **Exit** in the Toolbox, then close to the right wall. The button hangs there.
-5. **A gun and an enemy.** Type `shotgun` into the field on top of the Toolbox, press Enter and click in front of the player. Do the same with `brute`, near the exit.
-6. **Play.** Click **Play**. The first time takes a little longer, because Quarry makes a copy of the game for tests. The game's own keys work: W A S D, the mouse, E for buttons. **Alt+F4 brings you back.** The game also closes after the last map, and with End Game in its menu. F9 plays too, but starts where the 3D view stands.
-7. **A second room.** Take **Room** (Shift+R) and drag a box to the right of the first one. It stops by itself two squares away, where the word Gap appears. Quarry puts a door there.
-8. **Move the exit.** Take the **Pointer** (Shift+S) and drag the exit to the right wall of the new room.
-9. **The door waits.** Take **Connection** (Shift+C), click the enemy, then the door. A violet line says "opens". From now on the door is shut until the enemy is dead.
-10. **A message, if you like.** Press Esc twice, click the enemy, then F4. In the Toolbox click **dies**, then **show a message**, and type what it should say. F4 closes the script again.
-11. **Look and play.** F7 shows what is wrong with the map. If the list is empty, Ctrl+S saves.
+1. **New mod.** Choose **File, New mod** (Ctrl+N), type a name, click **Empty**, then **Create**. You see an empty plan from above. Everything is rock until you cut something out.
+2. **Draw a room.** The tool **Room** is in your hand already. Drag a box in the left half of the plan, about 12 squares wide and 10 high. It stays when you let go. A lamp comes with it.
+3. **The player.** Click **Player start** in the Toolbox at the left, under **Start and exit**. Click near the left wall of the room, hold the button and pull to the right. Then he looks that way.
+4. **The exit.** Click **Exit** below it, then close to the right wall. The button hangs there.
+5. **A gun and an enemy.** Click the line **Weapons** in the Toolbox. The group opens. Click **Shotgun**, then in front of the player. Then open **Enemies**, click **Brute** and put him near the exit. Another click on the line of a group closes it.
+6. **Play.** Click the green triangle in the tool bar. **From the start** stands beside it. In Classic, open the list beside **Play** and choose **Play from the start of the map**. The first time takes a little longer, because Quarry makes a copy of the game for tests. The game's own keys work: W A S D, the mouse, E for buttons. **Alt+F4 brings you back.** The game also closes after the last map, and with End Game in its menu. F9 plays too, but starts where the 3D view stands.
+7. **A second room.** Click **Room** (Shift+R) and drag a box to the right of the first one. Leave two squares between them: the word Gap says when it is right. Quarry puts a door there.
+8. **Move the exit.** Click the **Pointer** (Shift+S), then the exit, so that it is yellow. Now drag it to the right wall of the new room.
+9. **The door waits.** Click **Connection** (Shift+C), then the enemy, then the door. A violet line says "opens". From now on the door is shut until the enemy is dead.
+10. **A message, if you like.** Press Esc twice, click the enemy, then F4. The Toolbox now has the group **Script** at its top, in Classic it is at the lower right. Click **dies**, then **show a message**, and type what it should say. F4 closes the script again.
+11. **One wall.** Click the line of a wall on the plan. Only this wall gets yellow, and Properties shows its texture. Click **Texture** to give it another one. This needs the pictures of the game.
+12. **Look and play.** F7 shows what is wrong with the map. If it says "Nothing is wrong with this map", Ctrl+S saves. Then play it again.
 
 If something goes wrong, Ctrl+Z takes back as many steps as you like. After a crash Quarry offers your work again.
 
@@ -44,7 +45,7 @@ If something goes wrong, Ctrl+Z takes back as many steps as you like. After a cr
 
 | Where | What |
 | --- | --- |
-| 3D view | Hold the right button: the mouse looks, W A S D flies, Shift is faster |
+| 3D view | Hold the right button: the mouse looks, W A S D moves, Shift is faster. The walls stop you, only in Classic you fly through them |
 | The plan | The wheel zooms, the middle button moves the picture |
 | `[` and `]` | a finer and a coarser grid |
 | Shift+W | the magnet off and on. Ctrl while you drag lets go of it once |

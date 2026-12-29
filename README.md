@@ -172,7 +172,7 @@ If something goes wrong, `mods/loader.log` and `mods/<name>/log.txt` say what ha
 
 ## Make your own mod
 
-**Quarry** is the map editor, a program of its own for Linux and for Windows from Vista on. You draw rooms on a plan and see them in 3D at once, put enemies, doors and lifts into them, connect things and write scripts, and F9 starts the map in the game. A tour makes the first map with you. Download it from the [releases page](https://github.com/AtmospheresDream/Nextural/releases). The [guide with pictures](docs/sdk/editor.md) shows how it works.
+**Quarry** is the map editor, a program of its own for Linux and for Windows from Vista on. You draw rooms on a plan and see them in 3D at once, put enemies, doors and lifts into them, connect things and write scripts, and F9 starts the map in the game. A tour shows where everything is and makes the first map with you. Download it from the [releases page](https://github.com/AtmospheresDream/Nextural/releases). The [guide with pictures](docs/sdk/editor.md) shows how it works.
 
 [![Quarry with a level of Ember Station](docs/sdk/pictures/window.png)](docs/sdk/editor.md)
 

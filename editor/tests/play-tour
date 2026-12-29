@@ -94,8 +94,8 @@ goes() {
   done
   [ -n "$zortch" ] || fail "the game did not start"
   sleep 1
-  xdotool windowmove "$zortch" 200 40
   xdotool windowfocus "$zortch"
+  xdotool mousemove --window "$zortch" 640 360
   sleep 0.5
   import -window "$zortch" "$name-start.png"
   xdotool keydown w

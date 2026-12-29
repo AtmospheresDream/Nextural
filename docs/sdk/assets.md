@@ -1,6 +1,6 @@
 # Replace a picture, a sound or another file
 
-This page is about files that take the place of the game's own. For wall pictures, music and sounds of a map you make, [Quarry](editor.md) puts the file into the right folder: drop a PNG on its window, or choose **Add** beside **Files** on the [campaign page](../editor/campaign.md#files-and-numbers) (Ctrl+M).
+This page is about files that take the place of the game's own. For wall pictures, music and sounds of a map you make, [Quarry](editor.md) puts the file into the right folder: drop a PNG on its window, or click the small folder beside **Files** on the [campaign page](../editor/campaign.md#files-and-numbers) (Ctrl+M).
 
 Find the file in the game's `data*.dat` archives with a ZIP program, or [trace the requests](troubleshooting.md#trace-assets-and-episode-startup) while you play. Match its path and extension. For example, `assets/data/ember_station/arrival.txt` replaces `data/ember_station/arrival.txt`.
 

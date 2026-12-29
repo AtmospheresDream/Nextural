@@ -354,6 +354,7 @@ impl Frame {
         if desk.first.asks {
             parts.first.keys(ui, desk);
         }
+        parts.toolbox.keys(ui, desk);
         parts.tour.keys(ui, desk);
         for part in parts.all() {
             part.tick(ui, desk, files);
@@ -1341,7 +1342,7 @@ impl Frame {
                 continue;
             }
             let leaves = matches!(id, Do::New | Do::FirstMap | Do::Open | Do::Close);
-            let stays = id == Do::FirstMap && desk.tour.is_open(desk);
+            let stays = id == Do::FirstMap && desk.tour.stays(desk);
             if leaves && !stays && desk.facts.unsaved {
                 self.leave(Next::Order(id), ui);
                 continue;

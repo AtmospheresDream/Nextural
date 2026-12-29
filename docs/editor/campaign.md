@@ -2,21 +2,35 @@
 
 ## Begin
 
-Click a plan in the first window to start a mod with it. Open again lists your recent mods, the last one first. New mod (Ctrl+N) asks for a name, a folder and one of eight maps to begin with: Empty, One room, Two rooms, Key and door, Under the sky, Corridor fight, Arena, Locked in. All but the first can be played as they are. For an empty one with a tour through the first room there is Help, Make your first map. The folder is the one of your last mod, or `nextural-mods` in the home folder for the first one. Choose picks another.
+The **Start Page** is the first tab of the window, and View, Start Page has it at any time. Click a plan under **Begin a new mod with one of these maps** to start a mod with it. **Recent mods** lists your last ones, the newest first. In Classic the first window has the same, and the list is called Open again. New mod (Ctrl+N) asks for a name, a folder and one of eight maps to begin with: Empty, One room, Two rooms, Key and door, Under the sky, Corridor fight, Arena, Locked in. All but the first can be played as they are. For an empty one with a tour through the first room there is Help, Make your first map. The folder is the one of your last mod, or `nextural-mods` in the home folder for the first one. Choose picks another.
 
-If Zortch is not found, the first window says so and has a button to choose its folder. Tools, Folder of Zortch does the same later. Quarry also looks in the folders below and above the one you choose.
+If Zortch is not found, the Start Page says so and has a button to choose its folder. Tools, Folder of Zortch does the same later. Quarry also looks in the folders below and above the one you choose.
+
+## More than one map
+
+The Map Explorer at the right lists the maps of the mod in their order. The one that is open has bold letters.
+
+| I want to | How |
+| --- | --- |
+| add a map | Right click on **Maps**, **New map**. File, New map does the same |
+| open another map | Double click on its name |
+| change the order | Right click on a map, **Earlier in the mod** or **Later in the mod** |
+| take a map out | Right click on it, **Remove this map** |
+| see all maps at once | The flag above the list, or Ctrl+M |
+
+Classic has no Map Explorer. There the campaign page does all of this.
 
 ## The campaign page
 
-Ctrl+M shows the whole mod, and leads back to the map. Above are all maps from the top, in the order in which they are played, with a line from each exit to the next start. One row stands for each episode. Pull the drawing with the mouse, the wheel makes it larger. Two clicks open a map.
+Ctrl+M, or Map, All maps of this mod, shows the whole mod, and leads back to the map. In the new window it is a tab called **All maps**. Above are all maps from the top, in the order in which they are played, with a line from each exit to the next start. One row stands for each episode. Pull the drawing with the mouse, the wheel makes it larger. Two clicks open a map.
 
 Below on the left is the list of maps. When the list is wide enough, the Script column shows the file as soon as you add a script. Choose a map and press F4 to open its script. Del removes the selected map.
 
 - New map offers the same eight maps, and a copy of the chosen one. It comes after the chosen map.
-- From a file adds a map from a file. Earlier and Later move a map, also into the next episode. Remove takes it out. In Classic these are small pictures: a folder, two arrows and a cross. When two maps share a folder or one folder contains the other, Quarry leaves the files in place. It also keeps plans that another map links to. If taking out a map would make another one open a different plan next time, Quarry tells you which map and leaves both alone.
+- The small pictures beside **Maps** are New map, Add a map from a file, Earlier, Later and Remove this map. Hold the mouse over one and it says so. Earlier and Later move a map also into the next episode. When two maps share a folder or one folder contains the other, Quarry leaves the files in place. It also keeps plans that another map links to. If taking out a map would make another one open a different plan next time, Quarry tells you which map and leaves both alone.
 - The last column says whether the map can be played. If not, it says what is wrong, and the small button at the end of the row goes there.
 
-The right column has the title, author, version and text of the mod, and for the chosen map its title, music, sky, story, start and exit. The author is remembered for the next mod.
+Properties has the title, author, version and text of the mod, and for the chosen map its title, music, sky, story, start and exit. The author is remembered for the next mod.
 
 - Next map moves another map behind this one. With `ending` the episode ends here, and the maps after it become an episode of their own. In the list, `ending` marks the game’s end screen. The loader has no field for a closing text.
 - Begin a new episode here cuts the row before the chosen map. Join with the one before puts two together.
@@ -26,21 +40,24 @@ Undo works for all of this, also for new and removed maps. The files on the disk
 
 ## Files and numbers
 
-Below on the right are the scripts, texts, music, sounds and pictures of the mod, with the maps that use them. Add, in Classic the folder, copies a file into the right place: pictures to `mapskin`, music to `music`, sounds to `assets/data3/sound_dyn`. Two clicks open a script or a text in the script window.
+Below on the right are the scripts, texts, music, sounds and pictures of the mod, with the maps that use them. The small folder beside **Files** copies a file into the right place: pictures to `mapskin`, music to `music`, sounds to `assets/data3/sound_dyn`. Two clicks open a script or a text in the script window.
 
 If a file with that name is there already, Quarry asks: Replace, Keep both, which gives the new one a number, or Cancel. A replaced file changes on the disk when you save. The old one then goes to `copies`, and Undo brings it back.
 
-Numbers changes the enemies, the player and the difficulties for the whole mod, the enemies used in its maps first. One column shows the value of the game, the next one yours. Click there and type `45`, or `200%` for twice as much. An empty field goes back to the value of the game. The file is `gamedata/numbers.gd`, or the one that `mod.txt` names. Weapons and pick-ups are not in the list. [Write them into the same file by hand](../sdk/gamedata.md).
+**Numbers** is the tab beside Files, and a line at the end of the Map Explorer. It changes the enemies, the player and the difficulties for the whole mod, the enemies used in its maps first. One column shows the value of the game, the next one yours. Click there and type `45`, or `200%` for twice as much. An empty field goes back to the value of the game. The file is `gamedata/numbers.gd`, or the one that `mod.txt` names. Weapons and pick-ups are not in the list. [Write them into the same file by hand](../sdk/gamedata.md).
 
 ## Play
 
 | Key | What it does |
 | --- | --- |
+| The green triangle | Play as the list beside it says: **From the start** of the map, or **From the camera** |
 | F9 | Play from the camera: the game starts where you look in the 3D view |
-| Menu Map | Play from the start of the map, Play the campaign |
+| Menu Map | Play from the start of the map, Play the campaign. The list beside the triangle has the campaign too |
 | Shift+F9 | Stop the game |
 
-The arrow beside Play has the difficulty and Play with: weapons, armour and keys that you get at the start of the map, at the camera too, and at the start of every map when you play the campaign. Endless health fills your health up to 200 all the time, so you can look around in a fight. Only a single blow that takes all of it at once still kills. A test writes no saves, so use this and the camera to get to a place again. They are only in the copy for the game, not in your mod. A map that begins at the camera leaves its story text out. Nothing has to be saved first, the game gets the mod as it is on the screen. If the camera is inside a wall, you begin at the start of the map, and the status line says so.
+In Classic the button **Play** does what F9 does, and the arrow beside it has the rest.
+
+The list beside the triangle also has the difficulty and Play with: weapons, armour and keys that you get at the start of the map, at the camera too, and at the start of every map when you play the campaign. Endless health fills your health up to 200 all the time, so you can look around in a fight. Only a single blow that takes all of it at once still kills. A test writes no saves, so use this and the camera to get to a place again. They are only in the copy for the game, not in your mod. A map that begins at the camera leaves its story text out. Nothing has to be saved first, the game gets the mod as it is on the screen. If the camera is inside a wall, you begin at the start of the map, and the status line says so.
 
 The first start of a map takes a moment, because its light is computed. After that it is kept until the map changes. While the game runs, a changed script is read again after you save it. Faults of scripts stand in the log and are red in the script window.
 

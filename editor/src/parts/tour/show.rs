@@ -7,6 +7,7 @@ use crate::desk::{Desk, Kind, Tool};
 use crate::look::{Tint, rgb};
 use crate::paint::{Area, area};
 use crate::parts::play::State;
+use crate::parts::toolbox;
 use crate::plan::size::Limits;
 use crate::ui::Ui;
 use crate::view::Flat;
@@ -519,6 +520,24 @@ impl Tour {
         out
     }
 
+    fn brings(&mut self, key: &'static str, ui: &mut Ui, desk: &mut Desk) {
+        let part = places::in_toolbox(key).filter(|_| !ui.look().is_classic());
+        let Some((part, (group, _))) = part.and_then(|p| Some((p, toolbox::home(p)?))) else {
+            self.brought = None;
+            return;
+        };
+        let now = Some((key, desk.windows.folded.contains(group)));
+        if self.brought == now {
+            return;
+        }
+        if self.brought.is_none_or(|b| b.0 != key) {
+            desk.windows.find.clear();
+        }
+        self.brought = now;
+        desk.windows.wants = Some(part.into());
+        ui.again();
+    }
+
     fn marks(ui: &mut Ui, desk: &Desk, seen: &Seen) -> Vec<Area> {
         let mark = seen.mark;
         let mut places = vec![("tour.mark", mark)];
@@ -592,6 +611,7 @@ impl Tour {
         note: &Note,
         seen: &Seen,
     ) -> Option<&'static str> {
+        ui.hush();
         let popup = listed(ui).filter(|_| !ui.is_free());
         let depth = match (ui.is_free(), popup.is_some()) {
             (true, _) => 1,
@@ -603,6 +623,11 @@ impl Tour {
         hard.extend(popup.map(|p| p.shrink(-6.0)));
         let (lines, wides, size) = note.size(ui);
         let mark = seen.mark;
+        let window = ["toolbox", "explorer", "properties"].map(|n| ui.place(n));
+        let mut windows = window.into_iter().flatten();
+        let window = windows.find(|w| seen.goal.is_none() && w.has(mark.middle()));
+        hard.extend(window);
+        let beside = window.map_or(mark, |w| area(w.x, mark.y, w.w, mark.h));
         let same = |s: &Stands| {
             s.key == key && s.size == size && s.window == ui.size && {
                 let clear = hard.iter().all(|h| covers(h, &s.at) <= 0.0);
@@ -618,7 +643,7 @@ impl Tour {
                     (5, 2200.0)
                 };
                 let soft = Tour::soft(ui, desk, seen.goal.is_some());
-                stand(ui, (mark, steps, dear), size, &hard, &soft)
+                stand(ui, (beside, steps, dear), size, &hard, &soft)
             }
         };
         self.stands = Some(Stands {
@@ -688,6 +713,7 @@ impl Tour {
     }
 
     fn found(&mut self, ui: &mut Ui, desk: &mut Desk, key: &'static str) {
+        self.brings(key, ui, desk);
         let Some(found) = places::find(ui, desk, key, None) else {
             self.finds = None;
             return;
@@ -757,6 +783,7 @@ impl Tour {
                 return;
             }
         }
+        self.brings(now.key, ui, desk);
         let seen = self.seen(ui, desk, step);
         let last = seen.as_ref().is_some_and(|s| s.1);
         let Some(seen) = seen.map(|s| s.0).or_else(|| self.lost(ui, desk, step)) else {

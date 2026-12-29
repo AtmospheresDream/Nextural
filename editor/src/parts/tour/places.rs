@@ -1,6 +1,7 @@
 use super::show;
 use crate::desk::{Desk, Kind};
 use crate::paint::{Area, area};
+use crate::parts::toolbox;
 use crate::ui::Ui;
 
 pub type Hop = (&'static str, &'static str);
@@ -12,8 +13,8 @@ pub struct Way {
 }
 
 pub const HERE: &str = "here";
-pub const FURTHER: &str =
-    "It is further down in this list. Turn the mouse wheel over the list until you see it.";
+const SEEN: f32 = 10.0;
+pub const FURTHER: &str = "It is in this list, but out of sight now. Turn the mouse wheel over the list until you see it.";
 
 pub const OLD: [(&str, &str); 3] = [
     ("walk.tools", "The tools"),
@@ -62,6 +63,10 @@ const BEHIND_MAPS: Hop = (
     "The Map Explorer shares this place with other lists now. Click Explorer here.",
 );
 const LOOK: Hop = ("toolbox", FURTHER);
+const FULL: Hop = (
+    "toolbox.clear",
+    "The Toolbox shows only what you have searched for. Click this cross, and everything is back.",
+);
 const NO_VALUES: Hop = (
     "menu.view",
     "Properties is closed. Open the menu View, and click Properties there.",
@@ -230,6 +235,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.build",
                 "Rooms are in the Toolbox, under Build. Click the line Build, and it opens.",
@@ -252,6 +258,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.light",
                 "It is dark in the room. Lamps are in the Toolbox, under Light and texture. Click that line, and it opens.",
@@ -274,6 +281,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             POINTER,
             (
                 "tool.select",
@@ -292,6 +300,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             POINTER,
             (
                 "tool.select",
@@ -362,6 +371,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.start",
                 "The player needs a place to begin. It is in the Toolbox, under Start and exit. Click that line, and it opens.",
@@ -392,13 +402,14 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.start",
                 "The exit is in the Toolbox, under Start and exit. Click that line, and it opens.",
             ),
             (
                 "toolbox.start.exit",
-                "The exit is in the same group. Click Exit.",
+                "The exit is in the Toolbox too, under Start and exit. Click Exit.",
             ),
         ],
         classic: &[
@@ -419,6 +430,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.weapons",
                 "Weapons are in the Toolbox, under Weapons. Click the line Weapons, and it opens.",
@@ -446,6 +458,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.enemies",
                 "Monsters are in the Toolbox, under Enemies. Click the line Enemies, and it opens.",
@@ -484,6 +497,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.build",
                 "Now a second room. Click the line Build in the Toolbox, and it opens.",
@@ -505,6 +519,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.connect",
                 "The door should stay shut until the monster is dead. That is in the Toolbox, under Connect. Click the line Connect, and it opens.",
@@ -528,6 +543,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.light",
                 "The pictures on walls and floors are called textures. They are in the Toolbox, under Light and texture. Click that line, and it opens.",
@@ -644,6 +660,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.build",
                 "Rooms are in the Toolbox, under Build. Click the line Build, and it opens.",
@@ -665,6 +682,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.start",
                 "They are in the Toolbox, under Start and exit. Click that line, and it opens.",
@@ -691,6 +709,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.light",
                 "The pictures on walls and floors are called textures. They are in the Toolbox, under Light and texture. Click that line, and it opens.",
@@ -712,6 +731,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.build",
                 "Doors are in the Toolbox, under Build. Click the line Build, and it opens.",
@@ -733,6 +753,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.build",
                 "They are in the Toolbox, under Build. Click the line Build, and it opens.",
@@ -754,6 +775,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.enemies",
                 "Monsters are in the Toolbox, under Enemies. Click the line Enemies, and it opens.",
@@ -780,6 +802,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.weapons",
                 "Weapons are in the Toolbox, under Weapons. Click the line Weapons, and it opens.",
@@ -806,6 +829,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.health",
                 "Food and armour are in the Toolbox, under Ammunition and health. Click that line, and it opens.",
@@ -835,6 +859,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.light",
                 "Lamps are in the Toolbox, under Light and texture. Click that line, and it opens.",
@@ -856,6 +881,7 @@ pub const WAYS: &[Way] = &[
             OPENS,
             BEHIND,
             LOOK,
+            FULL,
             (
                 "toolbox.connect",
                 "It is in the Toolbox, under Connect. Click the line Connect, and it opens.",
@@ -1033,6 +1059,13 @@ pub fn way(key: &str) -> Option<&'static Way> {
     WAYS.iter().find(|w| w.key == key)
 }
 
+pub fn in_toolbox(key: &str) -> Option<&'static str> {
+    let last = way(key)?.window.last()?.0;
+    last.split('+')
+        .next()
+        .filter(|p| toolbox::home(p).is_some())
+}
+
 pub fn whole(ui: &Ui, name: &str) -> Option<Area> {
     ui.place(name).or_else(|| some(ui, name))
 }
@@ -1060,7 +1093,8 @@ fn spot(ui: &Ui, desk: &Desk, part: &str, here: Option<Area>) -> Option<Area> {
         "top" => show::slot_of(ui, desk, Kind::Top).map(|v| v.1),
         "3d" => show::slot_of(ui, desk, Kind::Space).map(|v| v.1),
         _ => {
-            let each = part.split('+').map(|p| whole(ui, p));
+            let some = |a: &Area| a.h >= SEEN || !part.starts_with("tool");
+            let each = part.split('+').map(|p| whole(ui, p).filter(some));
             each.collect::<Option<Vec<_>>>()?.into_iter().reduce(union)
         }
     }
@@ -1080,14 +1114,14 @@ fn along(ui: &Ui, desk: &Desk, hops: &'static [Hop], here: Option<Area>) -> Opti
         };
         let last = i + 1 == hops.len();
         let area = spot(ui, desk, own, here);
-        if list.is_some() && area.is_none() || !last && is_open_group(ui, own) {
-            let around = i
-                .checked_sub(1)
-                .and_then(|i| spot(ui, desk, hops[i].0, here));
+        if !last && is_open_group(ui, own) {
+            return None;
+        }
+        if list.is_some() && area.is_none() {
             return Some(Found {
                 part,
                 says: FURTHER,
-                area: list.or(around).or(area)?,
+                area: list?,
                 list,
                 last: false,
             });

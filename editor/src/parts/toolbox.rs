@@ -1,8 +1,8 @@
 use super::Part;
 use super::shelf;
-use crate::commands::Do;
+use crate::commands::{self, Do};
 use crate::desk::{Desk, Kind as Views, Tool};
-use crate::keys::{ENTER, PAD_ENTER};
+use crate::keys::{ENTER, ESC, PAD_ENTER};
 use crate::paint::{Area, area};
 use crate::plan::kinds::{Group, KINDS, Kind};
 use crate::plan::size;
@@ -146,6 +146,11 @@ fn all() -> Vec<Shelves> {
 }
 
 pub fn home(name: &str) -> Option<(&'static str, usize)> {
+    let own = |l: &Line| matches!(l.holds, Holds::Tool(_, id) if commands::of(id).word == name);
+    let tool = |s: &'static Shelves| Some((s.word, s.lines.iter().position(own)? + 1));
+    if let Some(home) = ALL.iter().find_map(tool) {
+        return Some(home);
+    }
     let mut parts = name.strip_prefix("toolbox.")?.split('.');
     let word = parts.next()?;
     let shelf = ALL.iter().find(|s| s.word == word)?;
@@ -391,6 +396,12 @@ impl Toolbox {
         }
     }
 
+    pub fn keys(&self, ui: &Ui, desk: &mut Desk) {
+        if ui.hears(ESC) {
+            desk.windows.find.clear();
+        }
+    }
+
     fn finds(&mut self, ui: &mut Ui, top: Area, desk: &mut Desk) {
         let style = Field {
             hint: "Search the Toolbox",
@@ -398,14 +409,31 @@ impl Toolbox {
             live: true,
             ..Field::default()
         };
-        let box_ = area(top.x + 4.0, top.y + 4.0, top.w - 8.0, 19.0);
+        let mut box_ = area(top.x + 4.0, top.y + 4.0, top.w - 8.0, 19.0);
         let find = desk.windows.find.clone();
+        let mut empties = ui.pressed_in("toolbox.find", &[ESC]);
+        if !find.is_empty() {
+            let end = box_.right(19.0);
+            empties |= ui.icon_button("toolbox.clear", end, "", false, true);
+            ui.cross([end.x + 5.5, end.y + 5.5], 8.0, ui.look().ink);
+            ui.hint(
+                "toolbox.clear",
+                end,
+                "Show everything again",
+                "Esc",
+                Side::Below,
+            );
+        }
         let entered = ui.pressed_in("toolbox.find", &[ENTER, PAD_ENTER]);
         if let Some(new) = ui.field("toolbox.find", box_, &find, &style) {
             desk.windows.find = new;
         }
         if entered && let Some(line) = nearest(desk) {
             takes(line.holds, desk);
+        }
+        if empties {
+            desk.windows.find.clear();
+            ui.again();
         }
     }
 }
@@ -445,8 +473,11 @@ impl Part for Toolbox {
             return;
         }
         if let Some((word, at)) = desk.windows.wants.as_deref().and_then(home) {
-            let near = |r: &&Row| ALL[r.shelf].word == word && r.line.map_or(0, |l| l + 1) == at;
-            if let Some(row) = all.iter().find(near) {
+            let near = |at: usize| {
+                let own = |r: &&Row| ALL[r.shelf].word == word && r.line.map_or(0, |l| l + 1) == at;
+                all.iter().find(own)
+            };
+            if let Some(row) = near(at).or_else(|| near(0)) {
                 ui.reveal("toolbox", (row.y - 60.0).max(0.0), 150.0, rest.h);
             }
             desk.windows.wants = None;
@@ -473,7 +504,7 @@ impl Part for Toolbox {
                 let name = format!("toolbox.{}.{}", shelf.word, line.name);
                 let touch = ui.touch(&name, box_);
                 if let Holds::Tool(_, id) = line.holds {
-                    ui.name(crate::commands::of(id).word, box_);
+                    ui.name(commands::of(id).word, box_);
                 }
                 let on = is_on(line.holds, desk);
                 let mark = area(box_.x + 1.0, box_.y, box_.w - 2.0, box_.h);
@@ -574,6 +605,7 @@ mod tests {
             }
         }
         assert_eq!(home("toolbox.enemies").unwrap(), ("enemies", 0));
+        assert_eq!(home("tool.connect").unwrap(), ("connect", 1));
         assert!(home("toolbox.cows").is_none() && home("explorer.maps").is_none());
     }
 

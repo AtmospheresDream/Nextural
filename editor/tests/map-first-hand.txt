@@ -1,72 +1,67 @@
 size 1280 720
+look sandstone
 do file.new
 until New mod
 type Cold Store
 click @fresh.starts.0
-key Enter
-until Drag a box in Top
-drag 710,250 914,374
-wait 300
-key Enter
-until New room
-do tool.thing
-click @shelf.find
-type player start
-key Enter
-drag 812,355 812,340
+click @fresh.go
+until Cold Store
+wait 400
+drag 226,290 380,418
+see It stays.
+click @toolbox.start.player-start
+drag 244,354 280,354
 until Player start
-click @shelf.find
-key Ctrl+A
-type exit
-key Enter
-click 812,255
-until Exit
-click @shelf.find
-key Ctrl+A
-type gunbot
-key Enter
-click 870,300
-see Gunbot
-key Esc
-key Esc
-
-do tool.room
-drag 741,110 883,231
-until Door
-see 128 of rock to room 1
-key Enter
-until New room with a door and a light
-click @tool.thing
-click @shelf.find
-type exit
-key Enter
-click 812,116
-click @shelf.find
-key Ctrl+A
-type shotgun
-key Enter
-click 770,350
+click @toolbox.start.exit
+click 374,354
+see Exit
+click @toolbox.weapons
+click @toolbox.weapons.shotgun
+click 272,354
 see Shotgun
+click @toolbox.weapons
+click @toolbox.enemies
+click @toolbox.enemies.brute
+drag 340,320 315,320
+see Brute
+click @tool.room
+press 404,292
+move 500,380
+move 560,417
+see Gap
+release
+until with a door
+click @tool.select
+click 377,354
+see Unlocked by
+drag 377,354 553,354
+until across +
 click @tool.connect
-click 870,300
-click 812,237
-until Connected: Gunbot opens Door to room 2
-key Esc
-key Esc
-click 870,300
-wait 300
+click 340,320
+click 390,360
+until Connected: Brute opens Door to room 2
+click @toolbox.enemies
+do view.fit-map
+move 640,690
+wait 1500
 picture connect.png
-do view.script
+key Esc
+key Esc
+click 349,359
+see When it dies
+key F4
 click @piece.dies
 click @piece.say
 type The door is open.
 see In the script
+move 640,690
 wait 300
 picture script.png
-key Esc
-do view.script
-do view.problems
+key F4
+click 300,329
+see room 1, north wall
+key F7
 until , checked
-see Nothing is wrong
-do file.save
+see Nothing is wrong with this map
+key Ctrl+S
 until Saved

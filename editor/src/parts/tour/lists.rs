@@ -48,6 +48,9 @@ pub fn chapters(ui: &mut Ui, desk: &mut Desk) {
         (true, 0) => "That was your first map. What do you want to do next?",
         (true, 3) => "That was the whole tour. You can see any part of it again.",
         (true, _) => "What do you want to do next?",
+        _ if desk.facts.map && !desk.tour.is_open(desk) => {
+            "The tour has a map of its own. Only its last part uses yours."
+        }
         _ => "Where do you want to begin?",
     };
     let free = ORDER.iter().position(|i| !desk.tour.has(*i)).unwrap_or(0);

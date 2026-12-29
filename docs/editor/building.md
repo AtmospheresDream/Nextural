@@ -9,6 +9,8 @@ How to draw rooms, doors, blocks, lifts and lights in Quarry, and how to change 
 | Flat views | The wheel zooms to the pointer. The middle button, or Space and the left button, moves the picture. The arrow keys do it too when nothing is selected. |
 | 3D view | Hold the right button: the mouse looks, W A S D walks, E and Q go up and down, Shift is faster, the wheel changes the speed. The wheel alone moves towards the pointer. The middle button slides sideways. Z keeps the mouse look on until Z or Esc. |
 
+In the new window **Split** shows the plan beside the 3D view. The tabs under the map also have **Plan**, **3D**, **Front**, **Side** and **All four**. The small arrow beside the name of a view puts another view in its place. Classic starts with all four.
+
 Front and Side draw what lies in the depth of the selected thing and of its room. Without a selection it is the room in which the 3D view stands. Everything before and behind that is pale and has no name. A click takes it only if nothing nearer is under the pointer.
 
 The white camera in the flat views shows where the 3D view stands. Drag it to stand somewhere else, drag its dotted tip to look somewhere else. If it covers the thing that is selected, the mouse takes the thing. Ctrl+E goes to what is selected, for a room into the room. In the flat views a room then fills at least about half of the picture. The camera stays in front of the walls, and it looks at a switch from its front. Map, Go to a place takes three numbers. Ctrl+Shift+E fits the whole map in the flat views.
@@ -39,7 +41,7 @@ The green lines mark the same height in all four views. Draw in Top to start the
 
 ## Draw something new
 
-Take a tool, drag a box in any flat view. The third direction is taken from the room or from the box before. When you let go, the new thing stays. As long as it is yellow you can still change it:
+Take a tool and drag a box in any flat view. The tools are in the Toolbox under **Build** and **Light and texture**, in Classic they are the small pictures at the left. What a tool can make stands in the strip above the map as soon as you have it in hand, for example the round room or the stairs. The third direction is taken from the room or from the box before. When you let go, the new thing stays. As long as it is yellow you can still change it:
 
 - The white squares change its size in every view, dragging inside it moves it, the arrow keys move it by one step of the grid.
 - The numbers on the right can be typed.
@@ -56,13 +58,13 @@ Take a tool, drag a box in any flat view. The third direction is taken from the 
 
 A room stops 128 units before its neighbour, so there is space for a door, see [The magnet](#the-magnet). If a neighbour is near, a door comes with the room. It leads to the nearest room, and a room on another floor counts as farther away by the height between them. Click the door to leave it out, or click a pale one to have it as well. Rooms that overlap or touch become one. With a light puts a lamp under the middle of the ceiling.
 
-On the Map page, **Lighting** starts at **Zortch** for new maps. It lights a map like the maps of the game and follows zlightmap, the light program by Mutantleg, used with his permission. A lamp fades steadily to the edge of its reach, and the light of several lamps adds up. Each side of a doorway gets light from its own room. The light stays put when the door opens. **Game** and **Quarry** are the two older settings. A map keeps the one it was made with, also when you copy it, until you choose another here. Undo takes that back.
+**Lighting** is one of the values of the whole map. Click into the empty rock with the Pointer and it stands in Properties, in Classic on the page **Map**. It starts at **Zortch** for new maps, which lights a map like the maps of the game and follows zlightmap, the light program by Mutantleg, used with his permission. A lamp fades steadily to the edge of its reach, and the light of several lamps adds up. Each side of a doorway gets light from its own room. The light stays put when the door opens. **Game** and **Quarry** are the two older settings. A map keeps the one it was made with, also when you copy it, until you choose another here. Undo takes that back.
 
 The door itself shows its texture at full brightness in all three. Turn down **Brightness** on the door to hide it in a dark wall.
 
 In maps with six or more rooms, Problems gives a hint if almost none of the floor is dark. **Dismiss** hides the hint for this map.
 
-For a frame, tick **Frame** above the views with Door in hand, or use Tools, Door with frame (Ctrl+Shift+B). Set the width and depth before you click. Leave Texture blank to use the opening’s texture. Quarry leaves the frame off if either wall slopes across the opening. The door and its frame undo together.
+For a frame, take the tool Door and tick **Frame** in the strip above the map, or use Tools, Door with frame (Ctrl+Shift+B). Set the width and depth before you click. Leave Texture blank to use the opening’s texture. Quarry leaves the frame off if either wall slopes across the opening. The door and its frame undo together.
 
 To change existing frames, select one or more openings and use Frame on the right. You can add frames together if all the openings have straight walls.
 
@@ -83,7 +85,7 @@ The field Opens of a door has the three keys. A door with a key gets the red, gr
 | Line up | Select several things, right button, Line up. They follow the one selected last. |
 | Group | Ctrl+G and Ctrl+U. Selecting one selects all. |
 | Hide | H hides, Ctrl+H hides everything else, U shows all again. |
-| Lock | K locks the selection. Ctrl+K locks every kind in it. Click Locked or press Alt+K to unlock all. |
+| Lock | K locks the selection, and so does the lock in the tool bar. Ctrl+K locks every kind in it. View, Unlock all (Alt+K) opens all of them again. |
 | Things only | With Shift+T a click in 3D takes only things, also through walls. Drag in a flat view to move them. Alt+K clears this too. |
 
 ### One wall alone
@@ -92,16 +94,16 @@ Each wall of a room, its floor and its ceiling can be chosen alone. So can each 
 
 | Where | How |
 | --- | --- |
-| 3D view | The first click takes the whole room. The second click takes the wall under the pointer, the next one the room again. The line at the bottom says what the next click does. With **One wall** in the strip the first click takes the wall. |
+| 3D view | The first click takes the whole room. The second click takes the wall under the pointer, the next one the room again. The line at the bottom says what the next click does. If an arrow of the room lies over the wall, click beside it. With **One wall** in the strip the first click takes the wall. |
 | Flat views | Click the line of the wall. A click inside the room takes the room. Of a block the first click takes all, the next one the side. |
 | All walls | Ctrl+Shift+W, or the right button and **Choose all walls**. |
 
 Dragging the line of a room still moves the whole room. If the walls of two rooms lie on one line, or a block stands against the wall, another click goes on to the other one.
 
-Ctrl and a click adds more sides, also those of other rooms, and takes one out again. Yellow marks only what is chosen, with its name beside it. Then:
+Ctrl and a click adds more sides, also those of other rooms, and takes one out again. Yellow marks only what is chosen, with its name beside it. In the Map Explorer each room has its walls, floor and ceiling as lines, and a click there chooses one too. That is the easiest way to a wall that stands behind something. Then:
 
 - **Push it.** Drag the arrow. The room grows or shrinks on that side, the magnet works and a door in the wall stays where it is. The arrow keys push by one step of the grid. All chosen sides go by the same distance, each in its own direction. With more than twelve sides only the last one has an arrow, and it pushes them all.
-- **Give it a look.** On the right are its texture, shift, size, turn and glow. With several sides, *mixed* stands where they differ, and what you type goes to all of them. Below is a line for each one, and a click there chooses that one alone.
+- **Give it a look.** In Properties, in Classic on the page Selected, are its texture, shift, size, turn and glow. With several sides, *mixed* stands where they differ, and what you type goes to all of them. Below is a line for each one, and a click there chooses that one alone. The yellow colour in 3D goes away as soon as the side has a new texture, so that you see how it looks. The yellow lines round it stay.
 - **Copy the look.** Ctrl+C on one side, then choose others and press Ctrl+V.
 
 Each wall of a room with corners is a side of its own, wall 1, wall 2 and so on. The walls beside it get longer or shorter when you push one. A wall of a round room goes in and out until its neighbours are used up.

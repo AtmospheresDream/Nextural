@@ -7,61 +7,62 @@ click @fresh.starts.0
 click @fresh.go
 until My Map
 wait 300
+do view.problems
+until Draw a room first.
+do view.problems
 wheel 2 402,372
 do tool.room
 drag 316,494 488,631
 see It stays.
-click @toolbox.find
-type player start
-key Enter
+click @toolbox.start.player-start
 click 402,615
-do tool.room
+see Here the player stands
+click @tool.room
 drag 229,181 575,465
 until with a door
 wait 300
 picture map-rooms.png
-click @toolbox.find
-type exit
-key Enter
+click @toolbox.start.exit
 click 402,187
 see Exit
-click @toolbox.find
-type shotgun
-key Enter
+click @toolbox.weapons
+click @toolbox.weapons.shotgun
 click 402,583
-click @toolbox.find
-type shells
-key Enter
+see Shotgun
+click @toolbox.weapons
+click @toolbox.health
+click @toolbox.health.shells
 click 366,583
 see Shells
-click @toolbox.find
-type soda
-key Enter
+wheel -4 @toolbox.list
+click @toolbox.health.soda
 click 438,583
 see Soda
-click @toolbox.find
-type brute
-key Enter
+click @toolbox.health
+wheel 9 @toolbox.list
+click @toolbox.enemies
+click @toolbox.enemies.brute
 drag 316,243 316,273
 drag 402,243 402,273
 drag 488,243 488,273
-do tool.select
+click @tool.select
 drag 266,215 538,283
 see 3 things
-do tool.connect
+click @tool.connect
 click 402,184
 until Connected: 3 things unlock Exit
 wait 500
 picture map-exit.png
-do view.problems
+key F7
 until , checked
 see Nothing is wrong with this map
-do file.save
+key Ctrl+S
 until Saved
-do view.problems
-click @toolbox.find
-type lever
-key Enter
+key F7
+click @toolbox.enemies
+click @toolbox.switches
+wheel -9 @toolbox.list
+click @toolbox.switches.lever
 click 234,313
 see Lever
 do tool.connect
@@ -69,13 +70,34 @@ click 232,313
 click 402,184
 until Connected: Lever
 do edit.undo
-click @toolbox.find
-type push button
-key Enter
+click @toolbox.switches.push-button
 click 234,383
 see Push button
-click @toolbox.find
-type trigger box
-key Enter
+do edit.undo
+do edit.undo
+click @toolbox.switches
+click @toolbox.triggers
+click @toolbox.triggers.trigger-box
 drag 486,363 546,413
 see Trigger box
+do edit.undo
+click @toolbox.triggers
+click @tool.select
+click 229,400
+see room 2, west wall
+do view.go
+wait 300
+picture map-wall.png
+click @values.texture
+until Browse...
+click @popup.browse
+until Textures
+key Esc
+key Esc
+click @toolbox.find
+type shotgun
+key Enter
+miss Pointer
+click @toolbox.find
+key Del
+see Connection

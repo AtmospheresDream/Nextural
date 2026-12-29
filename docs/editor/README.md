@@ -56,9 +56,17 @@ To test the graphics fallback on Linux, run `cd editor && cargo build && tests/g
 tools/pack-quarry
 ```
 
-This builds all of it, SDL too if it is missing, and writes to `build/quarry`: a folder and a `.tar.gz` for Linux, a `.zip` for Windows, and `SHA256SUMS`. Beside the program lie `nextural.dll`, the loader that F9 uses, `nextural-check` for the ZIP and the page Publish, and Foehn for Linux, together with the documents and the examples. This loader is newer than the published one with the number in `VERSION`, so it and Foehn get a name of their own, such as `1.1.0-beta.7-quarry.0.2.0`. A loader with such a name does not look for updates of itself. It can play together with the version at the front of its name, except on floors that the game builds by itself.
+This builds all of it, SDL too if it is missing, and writes to `build/quarry`: a folder and a `.tar.gz` for Linux, a `.zip` for Windows, and `SHA256SUMS`. Beside the program lie `nextural.dll`, the loader that F9 uses, `nextural-check` for the ZIP and the page Publish, and Foehn for Linux, together with the documents and the examples. This loader is newer than the published one with the number in `VERSION`, so it and Foehn get a name of their own, such as `1.1.0-beta.7-quarry.0.2.1`. A loader with such a name does not look for updates of itself. It can play together with the version at the front of its name, except on floors that the game builds by itself.
 
-The pictures in `docs/sdk/pictures` come from the tests `map-tour-classic` (`map-01.png` is `room.png`), `map-first-hand`, `map-guide-pictures` and, for the first map, `map-make-a-map`. `editor/tests/run build/editor/quarry build/editor/pictures map-tour-classic map-first-hand map-guide-pictures map-make-a-map` runs only these four. After a change of the look copy them from `build/editor/pictures`, reduce them to 256 colours, and write their sums into `tools/scan-binaries.txt`. They are made without the game, because nothing of the game may stand in this repository.
+The pictures in `docs/sdk/pictures` come from three tests:
+
+| Test | Pictures |
+| --- | --- |
+| `map-guide-pictures` | `looks`, `tour`, `room`, `window`, `campaign`, `magnet`, `handles`, `light`, `wall` |
+| `map-first-hand` | `connect`, `script`. It does what [first-level.md](first-level.md) says |
+| `map-make-a-map` | `map-rooms`, `map-exit`, `map-wall`. It does what [make-a-map.md](../sdk/make-a-map.md) says |
+
+`editor/tests/run build/editor/quarry build/editor/pictures map-guide-pictures map-first-hand map-make-a-map` runs only these three. If one of the two guides changes, its test has to change with it. After a change of the look copy them from `build/editor/pictures`, reduce them to 256 colours with `convert -quantize Lab +dither -colors 256`, which keeps the thin pink line of the magnet, and write their sums into `tools/scan-binaries.txt`. They are made without the game, because nothing of the game may stand in this repository.
 
 ## Where it keeps things
 

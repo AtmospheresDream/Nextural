@@ -1,10 +1,10 @@
 # Scripts in Quarry
 
-F4 opens the script window. On the campaign page it opens the script of the selected map. What it writes are ordinary scripts of the mod, the ones that [Script a mod in Luau](../sdk/scripting.md) describes. They work without Quarry too.
+F4, or View, Script, opens the script. In the new window it is a tab beside the map. The two tabs at its foot, **Script** and **Beside the map**, give it the whole width or half of it. On the campaign page F4 opens the script of the selected map. What it writes are ordinary scripts of the mod, the ones that [Script a mod in Luau](../sdk/scripting.md) describes. They work without Quarry too.
 
 ## Without writing code
 
-With the script window open, the right column shows ready pieces. F4 takes the tool Select for that. Choose a thing in a view, click when it should happen ("is used", "dies", "someone comes near") and then what should happen:
+With the script open, the Toolbox has the group **Script** at its top. These are ready pieces. In Classic they are in the right column. F4 takes the Pointer for that. Choose a thing in a view, click when it should happen ("is used", "dies", "someone comes near") and then what should happen:
 
 | Piece | What it does |
 | --- | --- |
@@ -16,11 +16,11 @@ With the script window open, the right column shows ready pieces. F4 takes the t
 
 With nothing chosen the pieces are for the start of the map. Each piece is one step for undo. Several pieces after each other go into the same place, in the order of the clicks.
 
-The page of values of a thing says under "In the script" what the script does with it. A click there shows the lines.
+Properties says under "In the script" what the script does with it. A click there shows the lines.
 
 Some pieces need a small change on the map, and make it in the same step:
 
-- "open something" gives the thing a number if it has none. A door that opens by itself becomes one that waits for a signal, as with the tool Connect.
+- "open something" gives the thing a number if it has none. A door that opens by itself becomes one that waits for a signal, as with a connection.
 - "is used" needs a sign that a script can see, because the game tells no script about a button. Quarry puts a tiny lift into the solid ground below it, which moves when the button is used. It is not drawn, and it goes when the button goes.
 
 ## Three places
@@ -31,7 +31,7 @@ Some pieces need a small change on the map, and make it in the same step:
 | This map | the same file |
 | Whole mod | the `script` of `mod.txt`, or `scripts/main.luau` |
 
-The list on the right has every script of the mod with its events. A file comes into being with the first letter that is typed. The line in `scripts/main.luau` that loads the script of a map is written with it.
+When the script has the whole width, a list at its right has every script of the mod with its events. The Map Explorer has them too, under **Scripts**. A file comes into being with the first letter that is typed. The line in `scripts/main.luau` that loads the script of a map is written with it.
 
 ## Writing
 
@@ -42,7 +42,7 @@ The list on the right has every script of the mod with its events. A file comes 
 - Click a name to see the thing in the views. When you rename it, Quarry changes calls such as `map.thing("Hollow")` in the same undo step. It leaves names made by code, such as `"Hollow" .. " 2"`, alone. If another program puts the things of a map in another order, the names stay with their things.
 - If two maps use the same plan, renaming a thing changes its name in both map scripts. This also works when one plan is a link to the other.
 - Cut a thing and paste it back into the same map to take its script with it. If its name is taken, Quarry gives it a free name. Undo Paste and you can paste it again. Undo Cut and the script stays with the original.
-- Name and Place above the text: the next click in a view puts a name or a place there. A cross in the views marks a place written as `vector.create(x, y, z)` with three numbers. Each view shows up to 60 places and any on the current line. The label gives the line number.
+- **Name** and **Place** above the text: the next click in a view puts a name or a place there. A cross in the views marks a place written as `vector.create(x, y, z)` with three numbers. Each view shows up to 60 places and any on the current line. The label gives the line number. In a narrow window only their pictures are there, an arrow and a cross.
 - While you type, the bottom bar shows the line and column. A tab goes to the next multiple of four spaces.
 - Help, Script functions has all functions with a sentence each. A click puts one into the script.
 
@@ -57,7 +57,7 @@ The list on the right has every script of the mod with its events. A file comes 
 
 [Keys and mouse](keys.md#in-the-script-window) has the rest.
 
-The window can take the whole width. "Open in another program" gives the file to the editor of the system. Quarry takes in what is saved there.
+"Open in another program", the last picture above the text, gives the file to the editor of the system. Quarry takes in what is saved there.
 
 ## The helper
 
@@ -96,4 +96,4 @@ end, 400)
 
 ## The last run
 
-Below the text stands what the scripts said in the last run: `print`, `log.info`, warnings and every error, while the game is still running. The Log beside Problems has the whole run, with the lines of the game. Lines that repeat are counted. A click on an error goes to its line, and that line keeps a red number until the next run. A click on the name of a thing shows the thing. A script that is saved while the game runs is read again by the game at once.
+**Script output** at the bottom of the window has what the scripts said in the last run: `print`, `log.info`, warnings and every error, while the game is still running. In Classic it stands below the text. The Log beside Problems has the whole run, with the lines of the game. Lines that repeat are counted. A click on an error goes to its line, and that line keeps a red number until the next run. A click on the name of a thing shows the thing. A script that is saved while the game runs is read again by the game at once.

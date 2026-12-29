@@ -48,7 +48,7 @@ Every window at the side or the bottom has a title bar with its name and a cross
 
 `parts/toolbox.rs`. Its table `ALL` has the groups and their lines: the tools, and every thing that the game has, from `plan/kinds.rs`. A test says that each stands there once. A click on a line takes the tool or the thing. Dragging a line onto the plan or into the 3D view puts it there at once, and the Pointer comes back. A room or a block that is dropped gets a usual size, and Room, Block and Lift stay yellow like a drawn one.
 
-The search leaves the lines that fit and opens their groups. Enter takes the nearest one. It also knows other words for a line and for a group, such as monster, lamp and stairs. They are in the tables `LINES` and `GROUPS`.
+The search leaves the lines that fit and opens their groups. Enter takes the nearest one. It also knows other words for a line and for a group, such as monster, lamp and stairs. They are in the tables `LINES` and `GROUPS`. Esc and the cross beside the field empty it.
 
 ### Map Explorer
 
@@ -176,7 +176,7 @@ Both windows have these names while the thing is on the screen: `menu.*`, `tool.
 | Only in the new window | What |
 | --- | --- |
 | `toolbox`, `explorer`, `properties`, `dock` | the windows. Each has `.title` and `.close`. In a small window `toolbox.tab`, `explorer.tab` and `properties.front` are their tabs. |
-| `toolbox.find`, `toolbox.enemies`, `toolbox.enemies.brute` | the search, a group, a line. The groups are `build`, `light`, `connect`, `start`, `enemies`, `weapons`, `health`, `keys`, `triggers`, `switches`, `sounds`, `scenery`, `furniture`. |
+| `toolbox.find`, `toolbox.clear`, `toolbox.enemies`, `toolbox.enemies.brute` | the search, the cross that empties it, a group, a line. The groups are `build`, `light`, `connect`, `start`, `enemies`, `weapons`, `health`, `keys`, `triggers`, `switches`, `sounds`, `scenery`, `furniture`. |
 | `explorer.tree`, `explorer.maps`, `explorer.map.NAME`, `explorer.rooms`, `explorer.room.NAME`, `explorer.room.NAME.north`, `explorer.thing.NAME`, `explorer.scripts`, `explorer.script.NAME`, `explorer.numbers` | the lines of the tree. The sign that opens a line is its name with `.open`. |
 | `properties.list`, `properties.explain` | the list on top and the box at the bottom |
 | `doc.start`, `doc.map`, `doc.script`, `doc.campaign`, `doc.close` | the documents |

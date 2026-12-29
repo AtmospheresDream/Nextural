@@ -143,11 +143,27 @@ pub fn looks(plan: &Value) -> Looks {
     for part in ["rooms", "blocks", "doors"] {
         for (i, row) in list(plan, part) {
             let name = rows::word(row, "name");
-            out.insert(format!("{part} {i} {name}"), faces::names(row));
+            let seen = match part {
+                "rooms" => walls(plan, i, row),
+                _ => faces::names(row),
+            };
+            out.insert(format!("{part} {i} {name}"), seen);
         }
     }
-    let own = ["wall", "floor", "ceiling", "texture"].map(|k| rows::word(plan, k).to_owned());
-    out.insert(String::new(), own.into());
+    out
+}
+
+fn walls(plan: &Value, at: usize, row: &Value) -> Vec<String> {
+    let place = Place::row("rooms", at);
+    let whole = ["wall", "floor", "ceiling"].map(|p| faces::inherits(plan, &place, p));
+    let mut out: Vec<String> = whole.map(Option::unwrap_or_default).into();
+    let sides = row.get("faces").and_then(Value::as_object);
+    for (side, face) in sides.into_iter().flatten() {
+        let own = rows::word(face, "texture");
+        if !own.is_empty() {
+            out.push(format!("{side} {own}"));
+        }
+    }
     out
 }
 
@@ -410,6 +426,11 @@ mod tests {
         assert!(!is_done("room", &far, &looks));
         let mut more = plan;
         more["lights"][0]["color"] = json!([1, 0.5, 0.2]);
+        more["rooms"][0]["wall"] = json!("tile514");
+        assert!(!is_done("walls", &more, &looks));
+        more["rooms"][0]["faces"] = json!({"north": {"texture": "tile157"}});
+        assert!(is_done("walls", &more, &looks));
+        more["rooms"][0]["faces"] = json!({});
         more["rooms"][0]["wall"] = json!("tile157");
         assert!(is_done("colour", &more, &looks) && is_done("walls", &more, &looks));
     }

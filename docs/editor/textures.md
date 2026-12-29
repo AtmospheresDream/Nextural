@@ -4,11 +4,11 @@ Quarry reads the textures, models and skies from the installed game. It never co
 
 ## Find a texture
 
-Take the tool Texture (Shift+A). The browser is below the page Selected.
+Click **Texture** in the Toolbox (Shift+A). The window **Textures** opens where Properties was, and the two tabs below it change between them. In Classic the pictures are below the page Selected.
 
 - The left field picks the list: this map, this campaign, the game, your own pictures, or the favourites.
 - The right field finds textures by name or by what they show: `rust`, `lamp yellow`, `grate`, `brown rock`. The ones that the map uses come first.
-- One click takes a texture into the hand. Two clicks put it on what is chosen.
+- A click takes a texture into the hand. If a side is chosen, a wall for example, the texture is on it at once. In Classic that needs two clicks.
 - The right mouse button on a picture makes it a favourite, chooses everything that has it, or replaces it.
 
 In Replace a texture everywhere, type a name or a word such as `rust` and click a picture in each list.
@@ -17,7 +17,9 @@ For a picture of your own, drop a PNG on the window or take Tools, Add your own 
 
 ## Put it on
 
-All of this happens in the 3D view with the tool Texture. In Select you can choose one wall as well and set its texture on the right, see [One wall alone](building.md#one-wall-alone). When the sides have different sizes, the strip says mixed. Type a size to set it on all the chosen sides.
+For **one wall** you do not need the tool. Choose the wall with the Pointer, click the row **Texture** in Properties, then **Browse...** and a picture. The wall has it, and Properties comes back. [One wall alone](building.md#one-wall-alone) says how to choose a wall, and **Ctrl+Shift+W** chooses all walls of the room. **Walls**, **Floor** and **Ceiling** in the properties of a room change the texture for all walls that have none of their own.
+
+The rest of this happens in the 3D view with the tool Texture. When the sides have different sizes, the strip says mixed. Type a size to set it on all the chosen sides.
 
 | Mouse | What it does |
 | --- | --- |
@@ -34,7 +36,7 @@ To paint a row of recesses, select the blocks or rooms, then choose Tools, Paint
 
 Tools, Replace a texture changes one texture into another in the map, in what is chosen, or in all maps. Undo takes it back in one step.
 
-The button with the lock keeps the pictures on the walls while things are moved. Without it they stay where they are and the wall slides over them.
+View, Textures move along (Shift+K) keeps the pictures on the walls while things are moved. It is also the button with the bricks in the tool bar. Without it they stay where they are and the wall slides over them.
 
 ## Models and sky
 
@@ -44,7 +46,7 @@ An open room shows the sky of the map as it stands in the game. With `plane` beh
 
 ## Light
 
-The box Lighting shows the 3D view with the light of the lamps. After each change Quarry works out a quick light in the background. With the lighting **Zortch** or **Game** it is the real one. With **Quarry** it has fewer rays, so shadows are rougher and corners a little darker or brighter.
+**Lighting** in the list **Show** under the map, in Classic a box to tick at the upper right, shows the 3D view with the light of the lamps. After each change Quarry works out a quick light in the background. With the lighting **Zortch** or **Game** it is the real one. With **Quarry** it has fewer rays, so shadows are rougher and corners a little darker or brighter.
 
 A room without a lamp is black in the game. With the lighting **Quarry** the quick light shows it plainly, so that you can work in it. Without the box Lighting everything is shown that way.
 

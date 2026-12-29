@@ -1,6 +1,6 @@
 use super::{Id, Touch, Ui, id};
 use crate::keys;
-use crate::look::{Tint, rgb, view};
+use crate::look::{Edge, Tint, rgb, view};
 use crate::paint::{Area, area};
 use crate::window::{Button, Shape};
 
@@ -180,7 +180,15 @@ impl Ui {
             (_, None) => {
                 self.paint.fill(box_, inner.field);
                 match self.skin() {
-                    Some(skin) => self.paint.edge(box_, skin.field[usize::from(touch.over)]),
+                    Some(skin) => {
+                        let edge = match skin.field[usize::from(touch.over)] {
+                            Edge::Sunk(top, _) if look.dark && !touch.over => {
+                                Edge::Sunk(top, look.grey)
+                            }
+                            edge => edge,
+                        };
+                        self.paint.edge(box_, edge);
+                    }
                     None => self
                         .paint
                         .frame(box_, if touch.over { look.on_line } else { look.line2 }),

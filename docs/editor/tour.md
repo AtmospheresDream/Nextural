@@ -20,6 +20,8 @@ The code is `parts/tour.rs` and the folder `parts/tour`:
 
 An entry of the table names its places from the outside to the inside, for example the group Enemies in the Toolbox and then the line Brute. The tour frames the last one that is on the screen. If the group is folded, the frame is round the line of the group, and when it is open, round Brute. If the group is open and Brute is not in sight, the frame is round the list.
 
+Before the tour or Where do I find ...? points at a place in the Toolbox, it empties the search there and scrolls the list to the place, once. If somebody turns the wheel after that, the list stays where he put it, and the note says that the place is out of sight.
+
 The names are those of `--drive`, see [drive.md](drive.md). `a+b` is one frame round both. `list|a` is a place in a list, and counts only while that list is shown. `here` is the place in the map that `steps.rs` gives. `top` and `3d` are the views.
 
 These sentences come when a part is closed or out of sight:
@@ -32,7 +34,8 @@ These sentences come when a part is closed or out of sight:
 - `column.selected`: That is on the page Selected. Click its name here.
 - `tab.split`: You need the 3D view for this. Click Split, and you see it beside the map from above.
 - `menu.view`: Map Explorer is closed. Open the menu View, and click Map Explorer there.
-- the list: It is further down in this list. Turn the mouse wheel over the list until you see it.
+- the list: It is in this list, but out of sight now. Turn the mouse wheel over the list until you see it.
+- `toolbox.clear`: The Toolbox shows only what you have searched for. Click this cross, and everything is back.
 
 ## A walk through the window
 
@@ -193,7 +196,7 @@ New window:
 
 - `toolbox.tab`: The Toolbox shares this place with other lists now. Click its name here.
 - `toolbox.start`: The exit is in the Toolbox, under Start and exit. Click that line, and it opens.
-- `toolbox.start.exit`: The exit is in the same group. Click Exit.
+- `toolbox.start.exit`: The exit is in the Toolbox too, under Start and exit. Click Exit.
 - in the map: Click here, at the wall across from the player. The exit is a button, and when he presses it, he has finished the map.
 
 Classic:
@@ -357,6 +360,8 @@ Classic:
 
 ## Save it and give it away
 
+This part changes nothing in a map. So if somebody has a map of his own open and chooses this part under Help, Chapters of the tour, it runs on that map. It ends with the note that points at Help, and the place in the first map is kept.
+
 ### 1. Save it
 
 - `file.save`: This button saves your map. As long as something is not saved, there is a star behind the name of the map at the top. Click the button.
@@ -389,6 +394,7 @@ Above the lines it says one of these:
 - That was your first map. What do you want to do next?
 - That was the whole tour. You can see any part of it again.
 - What do you want to do next?
+- The tour has a map of its own. Only its last part uses yours. (if another map is open)
 - Where do you want to begin?
 
 Below the lines are the buttons Where do I find ...? and Close. After Close the next game begins at the player start and not at the camera, so that somebody who has just made the locked door can try it.
@@ -646,10 +652,13 @@ They are beside the mouse, on a small note without buttons. They go with the nex
 | The left button in the 3D view | That was the left button. Use the right one. |
 | The right button in another view | Not here. Do it in the picture with 3D in its corner. |
 | The right button was only clicked, or W was pressed without it | Hold the right mouse button down, and press W as well. |
+| The right button and W were held, and the mouse did not move | Good, you walk. Now move the mouse as well, and you look round. |
 | Somebody has looked round and not walked yet | Good. Now press W as well, and you walk. |
 | Something else than the lamp was clicked | That is not the lamp. It is the small one in the red frame. |
 | The second room got no door | It is too far away for a door. Put it closer to the first room. |
-| Connect was clicked on something else than the monster | First the monster, then the door. |
+| Connect was clicked on something else than the monster | First the monster, then the door. The half pair is dropped, so the next click begins anew. |
+| The monster was tied to something else than the door | That tied two other things together, so Quarry took it back. First the monster, then the door. |
+| The door calls something already when that step begins | The door called something when it opens. Quarry took that away, because now the door has to wait. |
 | The picture that is on the walls already was chosen | That one is on the walls already. Take another one. |
 | The left button on a wall, with a texture in the hand | That took the picture off the wall and into your hand. The right button puts one on. |
 | The monster is less than 6 squares from the player start | He is close to the player and finds him at once. A little further away is easier. |
@@ -667,7 +676,7 @@ It takes no tool. These things it does set, so that the first map cannot go wron
 
 The note is light yellow with a thin black edge, black letters and a bold title, like the notes that programs had around 2005. It is the same in every look. Its buttons are the ordinary buttons of the look. A frame in the window is a red line with a thin white edge on both sides, so that it can be seen on grey and on black. In the map it is made of dashes, because it says "here" and not "this".
 
-The note looks for the place where it covers least: never the frame, never an open list, then as little as possible of the rooms, of the 3D view and of the lists at the side. If the frame is a view that fills the window, the note stands in its corner. It stays where it is until the step changes, the frame moves or a list opens under it.
+The note looks for the place where it covers least: never the frame, never an open list, and never the Toolbox, the Map Explorer or Properties while the frame is in there. Then as little as possible of the rooms, of the 3D view and of the lists at the side. If the frame is a view that fills the window, the note stands in its corner. It stays where it is until the step changes, the frame moves or a list opens under it. While a note is there, the buttons show no hints, so there are never two yellow notes at once.
 
 ## Names for `--drive`
 
@@ -686,4 +695,4 @@ The note looks for the place where it covers least: never the frame, never an op
 
 The tour needs the places of things without `--drive`, so it sets `ui.places` when it starts. The places of an open list are kept for one picture longer than the others, because the list is drawn last.
 
-`tests/tour` goes through all of it. It clicks what is in the frame until the note says what to do in the map, so it does not need to know the window. `map-tour-classic` and `map-tour-sizes` do this in Classic in three sizes of the window, `map-tour-window` in the new one, `map-tour-where` has all lines of Where do I find ...?, `map-tour-wrong` the wrong clicks, `map-tour-trouble` what else can happen, and `map-tour-keys` the way without a mouse. `tests/play-tour` does all of it with a real mouse and the game, once for each look that it is given. A test player walks to the exit there, and has three tries for each map, because he cannot see the enemy.
+`tests/tour` goes through all of it. It clicks what is in the frame until the note says what to do in the map, so it does not need to know the window. `map-tour-classic` and `map-tour-sizes` do this in Classic in three sizes of the window, `map-tour-window` in the new one, `map-tour-where` has all lines of Where do I find ...?, `map-tour-wrong` the wrong clicks, `map-tour-finds` the search and the wheel in the Toolbox and the last part with a map of one's own, `map-tour-trouble` what else can happen, and `map-tour-keys` the way without a mouse. `tests/play-tour` does all of it with a real mouse and the game, once for each look that it is given. A test player walks to the exit there, and has three tries for each map, because he cannot see the enemy.
