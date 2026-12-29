@@ -15,7 +15,7 @@ const ADVERTS: [&str; 6] = [
     "billboard1",
     "billboard3",
     "toothpastead",
-    "zposter",
+    "brainad",
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -188,6 +188,20 @@ impl Dresser<'_> {
         self.level.add(
             "surfaces",
             json!({"min": min, "max": max, "texture": skin, "spec": "unlit"}),
+        );
+    }
+
+    fn picture(&mut self, area: &Area, axis: usize, sign: i32, skin: &str, glows: bool) {
+        let front = match (axis, sign > 0) {
+            (0, true) => "east",
+            (0, false) => "west",
+            (_, true) => "south",
+            (_, false) => "north",
+        };
+        self.level.add(
+            "blocks",
+            json!({"min": area.min, "max": area.max, "texture": "black",
+                "faces": {(front): {"texture": skin, "fit": 1, "glows": glows}}}),
         );
     }
 
@@ -967,7 +981,8 @@ impl Dresser<'_> {
             return false;
         }
         let skin = self.rng.pick(&ADVERTS).copied().unwrap_or("poster");
-        self.block(&wall.area(a, [0, 6], up), skin);
+        let area = wall.area(a, [0, 6], up);
+        self.picture(&area, 2 - wall.axis, wall.inward, skin, false);
         self.frame(wall, a, up, self.theme.trim);
         true
     }
@@ -1725,7 +1740,7 @@ impl Dresser<'_> {
                         (0, 1, "billboard1"),
                         (0, -1, "billboard3"),
                         (2, 1, "beachad"),
-                        (2, -1, "zposter"),
+                        (2, -1, "toothpastead"),
                     ] {
                         let mut face = side;
                         if sign > 0 {
@@ -1733,7 +1748,7 @@ impl Dresser<'_> {
                         } else {
                             (face.min[axis], face.max[axis]) = (side.min[axis] - 6, side.min[axis]);
                         }
-                        self.glow(&face, skin);
+                        self.picture(&face, axis, sign, skin, true);
                     }
                     for lift in [208, 480] {
                         self.block(&Area::around(up(lift), 280, 16), theme.trim);
