@@ -11,18 +11,18 @@ Nine levels for Zortch in three episodes. You need [Nextural](https://github.com
 | Episode | Level | What waits there |
 | --- | --- | --- |
 | Night Shift | Dead Stock | A warehouse after closing time, with high racks and a crane that still runs. Find the shotgun, go up to the office and get the dock shutter open. |
-| | Skua Station | A drilling station in the ice. You start outside in the snow. Inside are a rig that goes through every floor, a lift and a door that wants a red key. Your shotgun does 30 percent more damage here. |
+| | Skua Station | A drilling station in the ice. You start outside in the snow. Inside are a rig that goes through every floor, a lift and a door that needs the red key. Your shotgun does 30 percent more damage here. |
 | | Deadbolt | A furnace hall on several floors, with one boss. A field shuts behind you and stays until nothing is left alive. |
 | Odd Jobs | Split Second | No enemies, only slime and a clock. Three legs, each higher than the one before. Beat 25 seconds, then your own best time. |
-| | Two-Man Rule | Two buttons open the silo and the way out of it. Two players press both at once. Alone, press one after the other. |
+| | Two-Man Rule | Two buttons open the silo and the way out of it. Take a button each and press them together. On your own, press one after the other. |
 | | Red Ward | A hospital that should be empty. Best with the lights off. |
 | High Water | Veilwater | A canyon with a raised bridge, and a cave behind the falls. |
 | | Undertow | A storm drain that starts quiet. Three fights, then run. The water is nearly as fast as you are. |
 | | Low Water | A pump house above a flooded gorge, down through the rock and out by the sluice. |
 
-The episodes go from easy to hard, but you can start with any of them. Guns and ammunition stay with you until the end of an episode. Save with the game's own menu or quick save: the saves of this campaign have a list of their own. Saves from Outposts 1.0 do not load in 1.1, because the levels have changed.
+The episodes go from easy to hard, but you can start with any of them. You keep your weapons and ammo until the end of the episode. Use the game's save menu or quick save. Outposts has its own save list. Saves from Outposts 1.0 do not load in 1.1, because the levels have changed.
 
-All nine levels can be played together over a network, see **Play with a friend** in the Nextural guide. Two-Man Rule is made for two.
+You can play all nine levels together over a network. Two-Man Rule was built for two. See **Play with a friend** in the Nextural guide.
 
 ## Made by
 

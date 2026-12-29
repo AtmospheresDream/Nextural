@@ -1,6 +1,6 @@
 # Horde Co-op
 
-Fight ten waves alone or with friends, with a boss at the end. Play on Bite Club, the level that comes with the mod, or on any level with enough room where you stand.
+Survive ten waves and face the boss alone or with friends. Try Bite Club, the level included with the mod, or find an open space on another map.
 
 You need [Nextural](https://github.com/AtmospheresDream/Nextural) 1.1.0-beta.5 or newer and your own copy of Zortch.
 
@@ -23,7 +23,12 @@ You get a shotgun and shells. More players bring more monsters, and more can att
 
 If you see **They cannot reach you here**, the wave waits. Walk on until the monsters can reach you.
 
-In each break, wait a second, then choose once for yourself. Press **USE** for the supply on the left. You get it once. Press **KICK** for the bonus on the right. Bonuses last for this run, except **Second wind**, which gets you up once. If you leave the session and join again, your bonuses and your extra weapon are gone. If you let the clock run out, you get the supply.
+Wait a second after each wave, then pick your reward. Each player gets one choice.
+
+- Press **USE** for the supplies on the left. You get them once. If time runs out, this is what you get.
+- Press **KICK** for the bonus on the right. It lasts for the run, except **Second wind**, which gets you up once.
+
+If you leave and rejoin, you lose your bonuses and extra weapon.
 
 Stand beside a fallen friend until the bar fills. You can keep shooting. Alone, you start with one **Second wind** and get up after three seconds. Everyone gets up when the wave ends. If everyone falls and nobody has a second wind left, the run ends.
 
@@ -31,7 +36,7 @@ If the host dies outright, the run ends and the level restarts for everyone, eve
 
 A kill earns the monster's starting health in points. Each time anyone on the team kills again within five seconds, the multiplier rises by 0.25, up to double points on the fifth kill. Five seconds without a kill or the end of the wave breaks the combo.
 
-Each computer keeps a best result for each team size, counting the most players together during the run. The team that clears more waves ranks higher. Points break a tie.
+Each computer keeps a record for each team size. Your team size is the most players you had together at any point in the run. Clearing more waves beats a higher score. Points break a tie.
 
 A saved game does not keep the run. When you load it, you can start a new one.
 
@@ -57,7 +62,7 @@ Horde works out whether a hit would kill you from the game's own difficulty. Wit
 
 In `waves.luau`, each letter in a group stands for one monster in `kinds`. After the name and hint come two letters to add for each player beyond two, then the delay before the second group. Write each group twice, solo first and two players second. For example, `"BB", "BBB"` gives two brutes alone or three together. Replace either string with a pair such as `{"BB", "BD"}` to pick one at random.
 
-The plan of Bite Club is not in the download. It is in the folder `examples/horde_coop` that comes with Nextural. Build it there with the SDK's map tool.
+To edit Bite Club, look in `examples/horde_coop` in the Nextural download. The separate mod download leaves out the plan. Run the SDK's map tool from that folder.
 
 ```sh
 nxmap build plans/biteclub.json maps/map_biteclub

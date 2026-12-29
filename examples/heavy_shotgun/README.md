@@ -6,7 +6,7 @@ Pick up the KGST Destroyer. It comes with eight shells loaded and 12 in reserve.
 
 ## What it does to the damage
 
-The steps between shots were measured in the game. The damage counts every pellet as one hit, with no damage multiplier. The rates include pumping and leave out the time spent loading shells.
+We measured the steps between shots in the game. The damage figures assume every pellet hits once, with no damage multiplier. The rates include pump time and exclude reloading.
 
 | Fire | Stock damage per shot | Heavy damage per shot | Stock damage per second | Heavy damage per second |
 |---|---:|---:|---:|---:|
@@ -15,6 +15,6 @@ The steps between shots were measured in the game. The damage counts every pelle
 
 The pump starts **after** the last wait. Two singles take 15 + 15 + 51 = 81 steps with the stock gun and 24 + 24 + 78 = 126 with this mod. One double takes 35 + 51 = 86 steps or 55 + 78 = 133. Multiply the damage from two shells by 60 and divide by the steps to get damage per second.
 
-With enough shells in reserve, a reload from empty works out to 182 steps for the stock gun and 171 for this one. The longer pump costs 27 extra steps, but loading four fewer shells saves 38.
+With enough shells in reserve, reloading from empty takes 182 steps for the stock gun and 171 for this one. The longer pump costs 27 extra steps, but loading four fewer shells saves 38.
 
 Try changing `pump` first in [shotgun.gd](gamedata/shotgun.gd). Set it to 60 for a one-second pump in both modes. Restart and try a fresh map after editing.

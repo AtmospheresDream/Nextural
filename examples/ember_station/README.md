@@ -1,6 +1,6 @@
 # Ember Station
 
-A campaign of three levels for Zortch. The reactor of a power station in a canyon wall has lost its cooling. Go in from the landing deck, open the coolant valve below the tower, and shut the reactor down from the hall beneath it.
+Three levels for Zortch. The reactor's cooling has failed at a power station built into a canyon wall. From the landing deck, make your way to the coolant valve below the tower. Open it, then shut the reactor down from the hall beneath it.
 
 You need [Nextural](https://github.com/AtmospheresDream/Nextural) 1.0.0 or newer and your own copy of the game.
 
@@ -16,11 +16,13 @@ You need [Nextural](https://github.com/AtmospheresDream/Nextural) 1.0.0 or newer
 | Heat Exchange | The coolant works. Two ways lead to the valve, one cold and one hot. |
 | Reactor Core | One machine guards the reactor. Rockets hurt: keep moving. |
 
-Guns and ammunition stay with you until the end. Save with the game's own menu or quick save: the saves of this campaign have a list of their own. Saves that you made with Ember Station 1.0.0 still load if your Nextural is 1.0.1 or newer. Brutes have half as much health again as in the game.
+You keep your guns and ammo to the end. Use the game's save menu or quick save. Ember Station has its own save list. With Nextural 1.0.1 or newer you can still load saves from Ember Station 1.0.0.
+
+Watch out for brutes. They have one and a half times their usual health.
 
 ## Make your own from it
 
-In Nextural's download, `examples/ember_station` holds the same campaign as an example for authors, with the plans of the levels instead of the built levels:
+The Nextural download includes the plans for all three levels in `examples/ember_station`. Open the plans to see how the levels fit together.
 
 | File | What it is |
 | --- | --- |
@@ -32,7 +34,7 @@ In Nextural's download, `examples/ember_station` holds the same campaign as an e
 
 Build all three before you choose **New** with this folder. To use your own levels, put the files of each directly into `maps/map_ember_a/`, `maps/map_ember_b/` and `maps/map_ember_boss/`. The last entry of the episode, `ending`, needs no folder. For your own boss music add `music/ember_boss.ogg` and set `bgm = @music/ember_boss` under `[map ember_boss]`.
 
-The guides for authors are in `docs/sdk` of the download: `campaigns.md`, `make-a-map.md` and `assets.md`. The page `docs/design/ember.md` tells why the levels are the way they are.
+Look in `docs/sdk` in the download for `campaigns.md`, `make-a-map.md` and `assets.md`. For the thinking behind the levels, see `docs/design/ember.md`.
 
 ## Made by
 

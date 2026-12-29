@@ -1,6 +1,6 @@
 # Outskirts
 
-One timed course for Zortch, along the outside of a power station at a canyon wall. You need [Nextural](https://github.com/AtmospheresDream/Nextural) 1.0.2 or newer and your own copy of the game.
+Race the clock round a power station on a canyon wall in Zortch. You need [Nextural](https://github.com/AtmospheresDream/Nextural) 1.0.2 or newer and your own copy of the game.
 
 ## Install
 
@@ -10,7 +10,7 @@ One timed course for Zortch, along the outside of a power station at a canyon wa
 
 ## How it works
 
-The clock starts when you step over the striped line in front of the start hall and stops on the floor of the hall inside the tower. Hold sprint from the first step. The yellow and black edges, the lamps, the arrows and the numbered signs show the plain way. A board in the start hall shows all of it from above.
+Hold sprint from the first step. The clock starts as you cross the striped line outside the start hall. It stops when you land on the hall floor inside the tower. Follow the yellow and black edges, lamps, arrows and numbered signs for the marked route. There's a plan of the course in the start hall.
 
 | Section | What you do |
 | --- | --- |
@@ -21,11 +21,15 @@ The clock starts when you step over the striped line in front of the start hall 
 | Rings | Climb round the outside of the tower |
 | Drop | Go down inside it, plate by plate, to the hall at its foot |
 
-If you fall, you stand at the last checkpoint a moment later and the clock keeps running. Before the first checkpoint you are back in the start hall and the clock starts again. The blue pads start a new run. There is one next to the start, one at every checkpoint and one at the finish. You never have to load a save.
+Fall and you'll be back at the last checkpoint a moment later, with the clock still running. Fall before the first checkpoint and you go back to the start hall with the clock reset.
 
-The red button inside the tower ends the level. After it comes the last screen of the campaign, and Escape leads from there to the menu. If you want to run again, take the blue pad and not the button. The time on the last screen is the whole time you spent in the level. Your best run stands on the board at the edge of the screen.
+Step on a blue pad to start a fresh run without loading a save. There's one by the start, one at each checkpoint and one at the finish.
 
-The clock at the edge of the screen shows each section against your best run: green is ahead, red is behind. **Possible** is the time you would have with your best try of every section in one run. **All six** is your best run that passed all six checkpoints. A run that leaves one out counts for **Best** only. There are three times to beat, and a fourth shows up when you have beaten the Rigger:
+For another run, take the blue pad. The red button inside the tower ends the level and brings up the campaign's final screen. Press Escape there to return to the menu. The final screen counts all your time in the level. For your best run, check the board at the edge of the screen.
+
+The clock compares each section with your best run. Green means you're ahead and red means you're behind. **Possible** adds up your best times for each section. **All six** is your fastest run through all six checkpoints. Skip one and the run only counts towards **Best**.
+
+Beat the Rigger to reveal a fourth time to aim for.
 
 | Time | Who |
 | --- | --- |
@@ -33,15 +37,15 @@ The clock at the edge of the screen shows each section against your best run: gr
 | 0:50 | Fitter |
 | 0:35 | Rigger |
 
-The plain way is not the fast way. Eleven shortcuts are counted, and the counter tells you when you find a new one. Most of them are on the outside, where nobody put a yellow edge. There may be more than eleven.
+To go faster, look beyond the yellow edges. The counter tracks eleven shortcuts and tells you when you find a new one. Most are round the outside. There may be more than eleven.
 
-Your best times and the shortcuts you found stay when you close the game or choose **New**. A run does not go on after you load a save: its clock is void until you start again. Saves from version 1.0.0 do not load, because the level has changed too much. Best times and shortcuts from it stay. To forget all times and shortcuts, close the game and delete the folder `modsaves/outskirts` in the game folder.
+Your best times and the shortcuts you found stay when you close the game or choose **New**. Loading a save invalidates the clock until you start another run. Saves from version 1.0.0 do not load, because the level has changed too much. You keep your old times and shortcuts. To forget all times and shortcuts, close the game and delete the folder `modsaves/outskirts` in the game folder.
 
 ## With friends
 
-Host or join a game under **MODS → Multiplayer**, then start Outskirts as the host. Everybody has a clock, checkpoints and blue pads of his own: if you fall, nobody else is moved. The board also shows where the others are and their time at the finish.
+Host or join a game under **MODS → Multiplayer**, then start Outskirts as the host. You get your own clock, checkpoints and blue pads. If you fall, everyone else stays put. The board also shows where the others are and their time at the finish.
 
-- When all players stand in the start hall, a race begins by itself. It counts down from five, and all clocks start at "Go". The board says who came first. If you fall, your clock keeps running. If you take a blue pad, you are out of the race and start a run of your own.
+- Gather in the start hall to start a race. After a countdown from five, all clocks start at "Go". The board says who came first. If you fall, your clock keeps running. If you take a blue pad, you are out of the race and start a run of your own.
 - If somebody crosses the line before "Go", there is no race. Everybody can still run alone, and the next race starts when all are back in the hall.
 - The red button ends the level for all.
 
