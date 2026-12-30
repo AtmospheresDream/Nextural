@@ -162,11 +162,16 @@ static const char *hosting_line(const nx_online_view *v)
 {
     static char s[48];
     nx_luau_net_peer players[NX_NET_PEERS_MAX];
-    if (v->why || v->step != NX_ONLINE_WAITING)
+    if (v->why || (v->step && v->step != NX_ONLINE_WAITING))
         return nx_online_line();
     size_t n = nx_session_players(players, NX_COUNT(players));
-    if (n == NX_NET_PEERS_MAX - 1)
-        return "Your game is full.";
+    int limit = nx_session_limit(0);
+    if (n + 1 >= (size_t)limit) {
+        snprintf(s, sizeof s, "This game is full (%d of %d).", limit, limit);
+        return s;
+    }
+    if (!v->step)
+        return "Hosting";
     if (!v->coming)
         return v->missed ? "A player could not reach you." : n ? "Your game is open. Others can still join." : nx_online_line();
     snprintf(s, sizeof s, v->coming == 1 ? "One player is coming." : "%d players are coming.", v->coming);

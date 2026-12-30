@@ -443,7 +443,7 @@ fn handshakes() {
     assert!(welcome(&h(3, 0, 5, &b), &b).is_none());
     mutated(&b, |x| {
         if let Some(p) = welcome(&h(4, 0, 5, x), x) {
-            assert!((2..=8).contains(&p.count));
+            assert!((2..=PEERS).contains(&p.count));
         }
     });
 
@@ -513,6 +513,7 @@ fn what_a_reject_says() {
         detail(3, x);
     });
     assert!(detail(5, &[1; 8]) && !detail(5, &[1; 7]) && !detail(5, &[1; 9]));
+    assert!(detail(1, &[2]) && detail(1, &[25]) && !detail(1, &[26]) && !detail(1, &[1]));
     assert!(detail(9, &[2, 0, 1]) && !detail(9, &[2, 0, 2]) && !detail(9, &[3, 0, 1]));
     for code in [1, 2, 4, 6, 7, 8] {
         assert!(detail(code, &[]) && !detail(code, &[0]));
@@ -761,14 +762,14 @@ fn sync_records() {
     assert!(sys(0, &bad).is_none());
     assert!(sys(1, b"\x02\x03bob").is_some_and(|p| p.id == 2 && p.name.starts_with(b"bob\0")));
     assert!(sys(1, b"\x01\x03bob").is_none());
-    assert!(sys(1, b"\x09\x03bob").is_none());
+    assert!(sys(1, b"\x1a\x03bob").is_none());
     assert!(sys(2, &[3, 1]).is_some_and(|p| p.id == 3 && p.code == 1));
     assert!(sys(2, &[3, 7]).is_none() && sys(2, &[3, 0, 0]).is_none());
     let mut proof = vec![1];
     proof.extend([5; SEAT_LEN]);
     assert!(sys(3, &proof).is_some_and(|p| p.id == 1 && p.seat == proof.as_ptr().wrapping_add(1)));
     truncations(&proof, |x| sys(3, x).is_none());
-    for id in [0, 9] {
+    for id in [0, 26] {
         let mut x = proof.clone();
         if let Some(d) = x.first_mut() {
             *d = id;

@@ -519,7 +519,7 @@ static void test_registry(void)
     CHECK(nx_net_create(NULL) == NULL);
     cfg.max_peers = 1;
     CHECK(nx_net_create(&cfg) == NULL);
-    cfg.max_peers = 9;
+    cfg.max_peers = NX_NET_PEERS_MAX + 1;
     CHECK(nx_net_create(&cfg) == NULL);
     cfg.max_peers = 0;
     cfg.nmods = -1;
@@ -858,7 +858,7 @@ static void test_decoders(void)
     CHECK(nxn_dec_sys(NXN_SYS_JOIN, tmp, 5, &sy) && sy.id == 2 && !strcmp(sy.name, "bob"));
     tmp[0] = 1;
     CHECK(!nxn_dec_sys(NXN_SYS_JOIN, tmp, 5, &sy));
-    tmp[0] = 9;
+    tmp[0] = NX_NET_PEERS_MAX + 1;
     CHECK(!nxn_dec_sys(NXN_SYS_JOIN, tmp, 5, &sy));
     tmp[0] = 2;
     tmp[1] = 25;
@@ -940,7 +940,7 @@ static void test_decoders(void)
     CHECK(nxn_dec_hello(&h, 512, &hp) && hp.version == 1 && !hp.name_len && !hp.build[0]);
     memcpy(tmp + 17, "\1\0\2\0\3\0\4\1\3eve", 12);
     tmp[0] = 7;
-    CHECK(NXN_VERSION == 1 && NXN_HANDSHAKE_VERSION == 11 && NXN_HELLO_NAMED == 7);
+    CHECK(NXN_VERSION == 1 && NXN_HANDSHAKE_VERSION == 12 && NXN_HELLO_NAMED == 7);
     CHECK(nxn_dec_hello(&h, 512, &hp) && hp.build[0] == 1 && hp.build[1] == 2 && hp.build[2] == 3 && hp.build[3] == 260);
     CHECK(hp.name == tmp + 26 && hp.name_len == 3);
     tmp[25] = 25;
@@ -1242,6 +1242,101 @@ static size_t blob_payload(const nx_net *n)
     return put_rec(g_pl, NXN_R_MSG, 0, 3, body, bl);
 }
 
+typedef struct {
+    rng_t loss;
+    unsigned strangers;
+    int shared;
+} crowd_link;
+
+static int crowd_loss(void *ctx, hq *p)
+{
+    crowd_link *link = ctx;
+    if (rng_below(&link->loss, 100) < 3)
+        return 0;
+    if (link->shared && (p->buf[3] == NXN_T_HELLO || p->buf[3] == NXN_T_JOIN))
+        return ++link->strangers <= NXN_STRANGER_READS;
+    return 1;
+}
+
+static void test_crowd(world *w, int shared)
+{
+    const char name[] = "abcdefghijklmnopqrstuvwx";
+    nx_net_peer peers[NX_NET_PEERS_MAX];
+    crowd_link link = {{77}, 0, shared};
+    w_init(w, 0, 0);
+    nx_net *host = w->host->n;
+    CHECK(nx_net_limit(host) == 25);
+    nx_net_set_limit(host, 4);
+    CHECK(nx_net_limit(host) == 25);
+    nx_net_leave(host);
+    nx_net_set_limit(host, 2);
+    CHECK(h_host(&w->h, w->host) == NX_NET_OK && nx_net_limit(host) == 2);
+    nx_net_leave(host);
+    memset(&w->ev[0], 0, sizeof w->ev[0]);
+    nx_net_set_limit(host, 25);
+    nx_net_set_limit(host, 26);
+    char map[NX_NET_MAP_MAX + 1];
+    memset(map, 'a', NX_NET_MAP_MAX);
+    map[NX_NET_MAP_MAX] = 0;
+    CHECK(!nx_net_host(host, LOOPBACK, 0, name, map, w->h.now));
+    w->h.filter = crowd_loss;
+    w->h.fctx = &link;
+    uint64_t start = w->h.now;
+    for (int i = 1; i < NX_NET_PEERS_MAX; ++i) {
+        hep *e = w_client(w, i, "mods-a", "build-1", 0);
+        if (shared)
+            e->ip = LOOPBACK;
+        CHECK(!nx_net_join(e->n, LOOPBACK, LOOPBACK, w->host->port, host->key, name, start));
+    }
+    int joined = 0;
+    while (w->h.now - start < 60000 && joined < 24) {
+        link.strangers = 0;
+        h_step(&w->h, 120);
+        joined = 0;
+        for (int i = 1; i < 25; ++i)
+            joined += nx_net_state_get(w->h.ep[i].n) == NX_NET_JOINED;
+    }
+    printf("crowd, %s: %d guests in %llu ms\n", shared ? "one address" : "separate addresses", joined,
+           (unsigned long long)(w->h.now - start));
+    CHECK(joined == 24 && w->ev[0].joins == 24 && !w->ev[0].leaves);
+    CHECK(!shared || w->h.now - start >= 40000);
+    nx_net_var v = {.type = NX_NET_VAR_NUM, .num = 25};
+    CHECK(nx_net_var_set(host, 0, "crowd", &v));
+    nx_net_value msg = {.num = 25};
+    CHECK(nx_net_send(host, 0, NX_NET_TO_ALL, 1, &msg, 1));
+    steps(w, 40, 120);
+    for (int i = 0; i < 25; ++i) {
+        nx_net *n = w->h.ep[i].n;
+        CHECK(nx_net_peers(n, peers, 25) == 25 && peers[24].id == 25 &&
+              !strcmp(peers[24].name, "abcdefghijklmnopqrs (25)"));
+        CHECK(nx_net_members(n) == (2u << 25) - 2u && !nx_net_ping(n, 0) && !nx_net_ping(n, 26));
+        for (int j = 0; j < 25; ++j)
+            CHECK(nx_net_ping(n, peers[j].id) == peers[j].ping);
+        CHECK(!w->ev[i].ends && !w->ev[i].leaves);
+        if (i) {
+            CHECK(w->ev[i].nrel == 1 && w->ev[i].rel[0] == 25);
+            CHECK(nx_net_var_get(n, 0, "crowd", &v) && v.num == 25);
+        }
+    }
+    w->h.filter = NULL;
+    evlog last = {0};
+    hep *late = h_add(&w->h, mk_net(&last, "mods-a", "build-1", 0, 0), 41026, 666);
+    late->ip += 26;
+    CHECK(!h_join(&w->h, w->host, late, name) && !strcmp(last.end_reason, "full") && nx_net_limit(late->n) == 25);
+    for (int i = 1; i < 25; ++i)
+        if (nx_net_self(w->h.ep[i].n) == 25)
+            nx_net_leave(w->h.ep[i].n);
+    steps(w, 5, 40);
+    CHECK(nx_net_members(host) == (2u << 24) - 2u && !nx_net_ping(host, 25));
+    CHECK(h_join(&w->h, w->host, late, "new") && nx_net_self(late->n) == 25 && !nx_net_limit(late->n));
+    steps(w, 5, 40);
+    CHECK(w->ev[0].leaves == 1 && w->ev[0].joins == 25 && !host->stats.kicks);
+    for (int i = 1; i < 25; ++i)
+        if (nx_net_state_get(w->h.ep[i].n) == NX_NET_JOINED)
+            CHECK(nx_net_peers(w->h.ep[i].n, peers, 25) == 25 && !strcmp(peers[24].name, "new"));
+    w_free(w);
+}
+
 static void test_names(world *w)
 {
     static const char *const names[][2] = {{"host", "host (2)"}, {"H 0sT", "H 0sT (3)"},
@@ -1329,44 +1424,44 @@ static void test_chat(void)
 {
     uint8_t b[COOP_CHAT_BYTES + 1];
     char text[121];
-    const unsigned host = 1u << 1, guest = 1u << 8, ready = host | guest;
+    const unsigned host = 1u << 1, guest = 1u << 25, ready = host | guest;
     memset(text, 'w', sizeof text);
     CHECK(!coop_tell_chat(b, 0, text, sizeof text));
     CHECK(!coop_tell_chat(b, 0, "", 0));
     CHECK(!coop_tell_chat(b, 0, "   ", 3));
-    CHECK(!coop_tell_chat(b, -1, text, 1) && !coop_tell_chat(b, 9, text, 1));
+    CHECK(!coop_tell_chat(b, -1, text, 1) && !coop_tell_chat(b, 26, text, 1));
     CHECK(coop_tell_chat(b, 0, text, 120) == 122);
     CHECK(b[0] == 0 && b[1] == 120 && !memcmp(b + 2, text, 120));
     for (size_t cut = 0; cut < 122; ++cut)
-        CHECK(!coop_told_chat(b, cut, 1, 8, ready));
+        CHECK(!coop_told_chat(b, cut, 1, 25, ready));
     b[122] = '!';
-    CHECK(!coop_told_chat(b, 123, 1, 8, ready));
+    CHECK(!coop_told_chat(b, 123, 1, 25, ready));
     b[1] = 121;
-    CHECK(!coop_told_chat(b, 123, 1, 8, ready));
+    CHECK(!coop_told_chat(b, 123, 1, 25, ready));
     b[1] = 120;
-    CHECK(coop_told_chat(b, 122, 1, 8, ready) == 8);
-    CHECK(!coop_told_chat(b, 122, 1, 8, host) && !coop_told_chat(b, 122, 1, 8, guest));
-    CHECK(!coop_told_chat(b, 122, 1, 1, ready) && !coop_told_chat(b, 122, 1, 9, ~0u));
+    CHECK(coop_told_chat(b, 122, 1, 25, ready) == 25);
+    CHECK(!coop_told_chat(b, 122, 1, 25, host) && !coop_told_chat(b, 122, 1, 25, guest));
+    CHECK(!coop_told_chat(b, 122, 1, 1, ready) && !coop_told_chat(b, 122, 1, 26, ~0u));
     CHECK(!coop_told_chat(b, 122, 0, 1, ready));
     for (int id = 1; id <= 255; ++id) {
         b[0] = (uint8_t)id;
-        CHECK(!coop_told_chat(b, 122, 1, 8, ready));
-        CHECK(!coop_told_chat(b, 122, 0, 8, ready));
-        CHECK(coop_told_chat(b, 122, 0, 1, ready) == (id == 1 || id == 8 ? id : 0));
+        CHECK(!coop_told_chat(b, 122, 1, 25, ready));
+        CHECK(!coop_told_chat(b, 122, 0, 25, ready));
+        CHECK(coop_told_chat(b, 122, 0, 1, ready) == (id == 1 || id == 25 ? id : 0));
     }
-    b[0] = 8;
+    b[0] = 25;
     CHECK(!coop_told_chat(b, 122, 0, 1, host) && !coop_told_chat(b, 122, 0, 1, guest));
     for (int ch = 0; ch <= 255; ++ch) {
         int ok = ch >= 32 && ch <= 126;
         char line[] = {'a', (char)ch, 'b'};
         CHECK(coop_tell_chat(b, 0, line, 3) == (ok ? 5u : 0u));
         uint8_t record[] = {0, 3, 'a', (uint8_t)ch, 'b'};
-        CHECK(coop_told_chat(record, sizeof record, 1, 8, ready) == (ok ? 8 : 0));
-        record[0] = 8;
-        CHECK(coop_told_chat(record, sizeof record, 0, 1, ready) == (ok ? 8 : 0));
+        CHECK(coop_told_chat(record, sizeof record, 1, 25, ready) == (ok ? 25 : 0));
+        record[0] = 25;
+        CHECK(coop_told_chat(record, sizeof record, 0, 1, ready) == (ok ? 25 : 0));
     }
-    CHECK(!coop_told_chat((const uint8_t[]){0, 2, ' ', ' '}, 4, 1, 8, ready));
-    CHECK(!coop_told_chat((const uint8_t[]){0, 2, 0xc0, 0x80}, 4, 1, 8, ready));
+    CHECK(!coop_told_chat((const uint8_t[]){0, 2, ' ', ' '}, 4, 1, 25, ready));
+    CHECK(!coop_told_chat((const uint8_t[]){0, 2, 0xc0, 0x80}, 4, 1, 25, ready));
     CHECK(!coop_tell_chat(b, 0, "\xc3\xa4", 2));
 
     coop_chat_rate first = {0}, second = {0};
@@ -2192,6 +2287,7 @@ static void test_rejects(world *w)
     w_init(w, 1, 2);
     c = w_client(w, 2, "mods-a", "build-1", 0);
     CHECK(!h_join(&w->h, w->host, c, "x") && !strcmp(w->ev[2].end_reason, "full") && w->ev[2].starts == 0);
+    CHECK(nx_net_limit(c->n) == 2);
     w_free(w);
     w_init(w, 0, 4);
     c = w_client(w, 1, "mods-a", "build-2", 0);
@@ -2455,7 +2551,7 @@ static void test_steam_fallback(world *w)
     w->h.filter = drop_fn;
     w->h.fctx = &loss;
     CHECK(nx_net_join(c->n, LOOPBACK, w->host->ip, w->host->port, w->host->n->key, "guest", w->h.now) == NX_NET_OK);
-    steps(w, 160, 100);
+    steps(w, NXN_JOIN_WAIT_MS / 100 + 10, 100);
     CHECK(loss.dropped > 1 && !strcmp(w->ev[1].end_reason, "timeout"));
     CHECK(client.issued == 6 && client.cancelled == 6 && host.begun == 3 && host.ended == 2);
     w_free(w);
@@ -2719,7 +2815,7 @@ static void test_pending_capacity(world *w)
     attach_steam(w->host, &host, 120);
     attach_steam(c, &player, 121);
     host.hold = true;
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < NXN_PENDING_MAX; i++) {
         begin_held(w, c);
         CHECK(host.begun == i + 1 && !host.ended && !w->ev[0].joins);
         nx_net_leave(c->n);
@@ -2728,7 +2824,7 @@ static void test_pending_capacity(world *w)
     }
     CHECK(!h_join(&w->h, w->host, c, "last") && !strcmp(w->ev[1].end_reason, "busy"));
     nx_net_leave(w->host->n);
-    CHECK(host.begun == 16 && host.ended == 16 && host.unregistered == 1);
+    CHECK(host.begun == NXN_PENDING_MAX && host.ended == NXN_PENDING_MAX && host.unregistered == 1);
     w_free(w);
 }
 
@@ -2897,6 +2993,8 @@ static void test_namesakes(world *w, const char *path)
     w->host->n->cb.proven = a->n->cb.proven = b->n->cb.proven = fake_proven;
     CHECK(join_known(w, a, 1, longest, "a") && join_known(w, b, 2, longest, "b"));
     CHECK(seen_as(w->host->n, 2, "0101 ABCDEFGHIJKLMNOPQRS", 1) && seen_as(w->host->n, 3, "0202 ABCDEFGHIJKLMNOPQRS", 1));
+    nx_net_peer list[3];
+    CHECK(nx_net_peers(w->host->n, list, 3) == 3 && !strcmp(list[1].original, longest) && !strcmp(list[2].original, longest));
     w_free(w);
     remove(path);
     w_init_at(w, 0, 5, path);
@@ -3588,6 +3686,137 @@ static void test_outbound(world *w)
     w_free(w);
 }
 
+typedef struct {
+    hep *endpoint;
+    unsigned up, down;
+} traffic;
+
+static void count_packet(void *user, uint32_t ip, uint16_t port, const uint8_t *data, size_t len)
+{
+    traffic *from = user;
+    hep *to = h_find(from->endpoint->h, ip, port);
+    if (!to) {
+        CHECK(to != NULL);
+        return;
+    }
+    traffic *dest = to->n->tap_user;
+    from->up += (unsigned)len + 28;
+    dest->down += (unsigned)len + 28;
+    h_tap(from->endpoint, ip, port, data, len);
+}
+
+static void test_upload(world *w)
+{
+    h_wide = 1;
+    w_init(w, 24, 0);
+    h_wide = 0;
+    nx_net *host = w->host->n;
+    CHECK(nx_net_budget(host, 2) == 15000 && nx_net_budget(host, 25) == 15000);
+    CHECK(!nx_net_throttled(host) && !nx_net_budget(host, 26));
+    nx_net_value blob[7];
+    char text[128];
+    memset(text, 'a', sizeof text);
+    for (int i = 0; i < 7; ++i)
+        blob[i] = (nx_net_value){.str = text, .len = sizeof text};
+    unsigned total = 0, peak = 0, upstream = 0, down[25] = {0};
+    traffic link[25];
+    for (int i = 0; i < 25; ++i) {
+        link[i] = (traffic){.endpoint = &w->h.ep[i]};
+        nxn_set_tap(link[i].endpoint->n, count_packet, &link[i], 1);
+    }
+    for (int sec = 0; sec < 12; ++sec) {
+        for (int i = 0; i < 25; ++i)
+            link[i].up = link[i].down = 0;
+        for (int f = 0; f < 60; ++f) {
+            h_step(&w->h, (uint64_t)((f + 1) * 1000 / 60 - f * 1000 / 60));
+            if (!f)
+                CHECK(send_seq(host, NX_NET_TO_ALL, 1, (unsigned)sec));
+            nx_net_send(host, 0, NX_NET_TO_ALL, 3, blob, 7);
+            nx_net_flush(host);
+            for (int i = 1; i <= 24; ++i) {
+                nx_net *guest = w->h.ep[i].n;
+                nx_net_send(guest, 0, 1, 3, blob, 7);
+                nx_net_flush(guest);
+            }
+        }
+        unsigned bytes = link[0].up;
+        total += bytes;
+        if (bytes > peak)
+            peak = bytes;
+        for (int i = 1; i <= 24; ++i) {
+            down[i] += link[i].down;
+            CHECK(link[i].down < 187500);
+            if (link[i].up > upstream)
+                upstream = link[i].up;
+        }
+    }
+    CHECK(nx_net_throttled(host) && !w->ev[0].leaves);
+    CHECK(total > 12 * 400000 && total <= 12 * 500000 && peak <= 1000000 && upstream < 25000);
+    printf("saturated upload, IPv4 bytes/s: mean %u, peak %u, guest peak %u\n", total / 12, peak, upstream);
+    for (int i = 0; i < 25; ++i)
+        nxn_set_tap(link[i].endpoint->n, h_tap, link[i].endpoint, 1);
+    steps(w, 250, 17);
+    for (int i = 1; i <= 24; ++i) {
+        CHECK(w->ev[i].nrel == 12 && w->ev[i].rel[11] == 11 && !w->ev[i].ends);
+        CHECK(down[i] > total / 26 && down[i] < total / 22);
+    }
+    CHECK(!nx_net_throttled(host));
+    for (int i = 1; i <= 24; ++i) {
+        nxn_peer *peer = &host->peers[i];
+        peer->last_ping = host->now - 200;
+        peer->last_echo = host->now - 500;
+        nxn_echo(host, peer, (uint32_t)peer->last_ping);
+        peer->last_ping = host->now - 150;
+        peer->last_echo = host->now - 175;
+        nxn_echo(host, peer, (uint32_t)peer->last_ping);
+        if (i == 1 || i == 24) {
+            host->review = host->now;
+            nxn_review_upload(host);
+            CHECK(nx_net_throttled(host) == (i == 24));
+        }
+    }
+    CHECK(nx_net_budget(host, 25) == 12000);
+    steps(w, 600, 17);
+    CHECK(!nx_net_throttled(host) && nx_net_budget(host, 2) == 15000);
+    for (int i = 1; i <= 13; ++i) {
+        nxn_peer *peer = &host->peers[i];
+        peer->last_sample = (uint32_t)host->now - 125;
+        peer->lagging = 0;
+        for (int j = 3; j >= 0; --j) {
+            uint16_t ack = (uint16_t)(peer->tx_seq - j);
+            host->now = w->h.now - (unsigned)j * 30;
+            peer->flight[ack % NXN_TIMINGS] = (uint32_t)host->now - 200;
+            nxn_progress(host, peer, ack);
+            nxn_progress(host, peer, ack);
+            CHECK(peer->lagging == 4u - (unsigned)j);
+        }
+        if (i >= 12) {
+            host->sample_at = host->now;
+            nxn_review_upload(host);
+            CHECK(nx_net_throttled(host) == (i == 13));
+        }
+    }
+    CHECK(nx_net_budget(host, 2) == 12000);
+    steps(w, 610, 17);
+    CHECK(!nx_net_throttled(host) && nx_net_budget(host, 25) == 15000);
+    CHECK(!nx_net_payload(host, 1) && !nx_net_payload(host, 26));
+    nxn_peer *to = &host->peers[24];
+    for (int used = 0; used <= NX_NET_PAYLOAD_MAX; used += 50) {
+        to->ulen = (uint16_t)used;
+        for (unsigned credit = 0; credit <= 2500; credit += 41) {
+            to->wire.milli = credit * 1000u;
+            unsigned bytes = nx_net_payload(host, 25);
+            CHECK(bytes <= NX_NET_BLOB_MAX);
+            if (bytes)
+                CHECK(nxn_can_queue(host, to, 0, bytes + 2, NXN_Q_MODB));
+            if (bytes < NX_NET_BLOB_MAX)
+                CHECK(!nxn_can_queue(host, to, 0, bytes + 3, NXN_Q_MODB));
+        }
+    }
+    to->ulen = 0;
+    w_free(w);
+}
+
 static void test_wide(world *w)
 {
     static uint8_t raw[NX_NET_BLOB_MAX + 1], out[NX_NET_MSG_MAX];
@@ -4039,6 +4268,29 @@ static void test_entity_share(world *w)
     for (i = 0; i < NX_NET_ENTITIES_MAX; i++)
         second += nx_net_entity_add(w->host->n, 2, "crate", 0, 0, &st) > 0;
     CHECK(first == NX_NET_ENTITIES_MAX / 2 && second == NX_NET_ENTITIES_MAX / 4);
+    w_free(w);
+    w_init(w, 24, 0);
+    nx_net *host = w->host->n;
+    int id = nx_net_entity_add(host, 0, "crate", NX_NET_SYNC_POS | NX_NET_SYNC_ORI, 30, &st);
+    CHECK(id == 1);
+    steps(w, 10, 17);
+    st.pos[0] = 0.01f;
+    st.ori[1] = 360;
+    st.hp = 75;
+    CHECK(nx_net_entity_update(host, id, &st));
+    steps(w, 10, 17);
+    for (i = 1; i <= 24; ++i)
+        CHECK(w->ev[i].spawns == 1 && !w->ev[i].updates);
+    st.pos[0] = 3;
+    CHECK(nx_net_entity_update(host, id, &st));
+    steps(w, 10, 17);
+    for (i = 1; i <= 24; ++i)
+        CHECK(w->ev[i].updates == 1 && w->ev[i].ent.pos[0] == 3);
+    steps(w, 60, 17);
+    CHECK(nx_net_entity_remove(host, id));
+    steps(w, 10, 17);
+    for (i = 1; i <= 24; ++i)
+        CHECK(w->ev[i].updates == 2 && w->ev[i].removes == 1);
     w_free(w);
 }
 
@@ -4617,6 +4869,8 @@ int main(int argc, char **argv)
     test_registry();
     test_decoders();
     test_names(&W);
+    test_crowd(&W, 0);
+    test_crowd(&W, 1);
     test_names_again(&W);
     test_numbered_again(&W);
     test_session_basic(&W);
@@ -4658,6 +4912,7 @@ int main(int argc, char **argv)
     test_bad(&W);
     test_outbound(&W);
     test_wide(&W);
+    test_upload(&W);
     test_reliable_limits(&W);
     test_mute_peer(&W);
     test_short_silence(&W);

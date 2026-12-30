@@ -49,7 +49,7 @@ enum {
     FLOOD_LOOK = 10000,
     FLOOD_BYTES = 10000000,
     FLOOD_REST = 600000,
-    EARLY = 8,
+    EARLY = NX_NET_PEERS_MAX - 1,
     EARLY_LIMIT = 30000,
     USED_UP = 402,
     OLD_ROOM = 426,
@@ -214,6 +214,12 @@ static int pump(void)
     }
     for (int i = 0; way && s.net && i < 256 && nx_way_next(way, now, &out); ++i)
         nx_net_send_small(s.net, out.to.ip, out.to.port, out.data, out.len);
+    if (relay.turn && s.net && p.role == NX_ROLE_HOST) {
+        nx_place server;
+        uint16_t slot = nx_turn_extra(relay.turn, now, &server);
+        if (slot)
+            nxn_relay_extra(s.net, slot, server.ip, server.port);
+    }
     for (int i = 0; relay.turn && s.net && i < 256 && nx_turn_next(relay.turn, now, &turned); ++i)
         nx_net_send_small(s.net, turned.to.ip, turned.to.port, turned.data, turned.len);
     if (relay.at.ip && s.net && now >= relay.keep_at)
@@ -991,7 +997,9 @@ static int ask_for(search *f, int kind, const nx_ways *mine)
 static int try_way(search *f, int kind)
 {
     int could = there(f, kind);
-    for (int round = 0; could == 1 && round < (kind == NX_NET_STEAM ? 1 : ROUNDS); ++round) {
+    int rounds = kind == NX_NET_STEAM ? 1 : ROUNDS;
+    nx_place previous = {0, 0};
+    for (int round = 0; could == 1 && round < rounds; ++round) {
         const int bare = kind != NX_NET_DIRECT;
         nx_ways mine = {.ways = kind == NX_NET_STEAM ? NX_WAYS_STEAM : bare ? NX_WAYS_RELAY : NX_WAYS_DIRECT};
         nx_offer offer = {.places = {{0, 0}}};
@@ -1025,6 +1033,11 @@ static int try_way(search *f, int kind)
         show(NX_ONLINE_KNOCKING, NX_WHY_NONE);
         if ((could = ask_for(f, kind, &mine)) != 1)
             break;
+        if (kind == NX_NET_RELAY) {
+            if (round && !same(previous, f->host.relay) && rounds < NX_TURN_SERVERS)
+                ++rounds;
+            previous = f->host.relay;
+        }
         memcpy(offer.nonce, f->host.nonce, sizeof offer.nonce);
         if (!bare) {
             offer.places[0] = f->host.open;

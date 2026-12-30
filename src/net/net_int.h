@@ -8,6 +8,8 @@
 #define NXN_OUT_RING 256
 #define NXN_REPLAY 32
 #define NXN_SENT_RING 256
+#define NXN_TIMINGS 64
+#define NXN_RELIABLE_ROOM (NX_NET_DGRAM_MAX + 128)
 #define NXN_READ_US 4000
 #define NXN_SHARE 64
 #define NXN_STRANGER_READS 4
@@ -25,7 +27,7 @@
 #define NXN_CLOSE_MS 100
 #define NXN_TAKE_MOST 8192
 #define NXN_RCVBUF 262144
-#define NXN_PENDING_MAX 16
+#define NXN_PENDING_MAX NX_NET_PEERS_MAX
 #define NXN_HELLO_SLOTS 256
 #define NXN_AUTH_WAIT_MS 5000
 #define NXN_TIMEOUT_MS 10000
@@ -35,6 +37,8 @@
 #define NXN_LOADS_MS 1000
 #define NXN_PING_MS 1000
 #define NXN_RETRY_MS 500
+#define NXN_JOIN_WAIT_MS 55000
+#define NXN_REFRESH_MS 8000
 #define NXN_WELCOME_GAP_MS 200
 #define NXN_TOLD 32
 #define NXN_TOLD_BURST 4
@@ -66,8 +70,8 @@
 #define NXN_JOIN_BURST 8
 #define NXN_JOIN_EACH_MS 2500
 #define NXN_SPENT 64
-#define NXN_REFUSED 16
-#define NXN_BYES 8
+#define NXN_REFUSED NX_NET_PEERS_MAX
+#define NXN_BYES NX_NET_PEERS_MAX
 #define NXN_BYE_REPEATS 5
 #define NXN_BYE_GAP_MS 100
 #define NXN_KEYFRAME_MS 1000
@@ -193,6 +197,10 @@ typedef struct nxn_peer {
     uint64_t bad_times[NXN_BAD_LIMIT];
     unsigned bad_next, bad_count;
     nxn_bucket in_m, in_b, out_m, out_b;
+    nxn_bucket wire;
+    uint32_t base_rtt, delayed, waiting;
+    uint64_t last_echo;
+    uint32_t flight[NXN_TIMINGS], last_sample, lagging;
     nxn_bucket *mod_m;
     nxn_bucket *mod_b;
     int snap_mod;
@@ -284,9 +292,18 @@ typedef struct nxn_line {
     uint64_t born, last, looked, held;
 } nxn_line;
 
+typedef struct nxn_input {
+    struct nxn_reader *reader;
+    nxn_sock sock;
+    nxn_worker *worker;
+    nxn_place server;
+    uint16_t slot;
+    int stop;
+} nxn_input;
+
 typedef struct nxn_reader {
     nxn_worker *worker;
-    nxn_sock sock;
+    nxn_input input[NXN_RELAYS];
     int stop;
     int strangers;
     uint32_t salt;
@@ -320,7 +337,6 @@ typedef struct nxn_reader {
     nxn_place relay[NXN_RELAYS];
     nxn_channel channel[NX_NET_LINES];
     uint32_t stray;
-    uint8_t rx[NX_NET_DGRAM_MAX + 8];
 } nxn_reader;
 
 typedef struct nxn_told {
@@ -343,6 +359,10 @@ struct nx_net {
     uint16_t version[4];
     uint8_t frozen;
     int max_peers;
+    unsigned guests, speed, next_send;
+    unsigned members, numbered;
+    uint64_t review, sample_at, limited_until;
+    nxn_bucket upload, replies;
     nx_net_state state;
     uint8_t is_host;
     uint8_t self_id;
@@ -403,6 +423,7 @@ struct nx_net {
     uint8_t ticket[NXN_TICKET_MAX];
     uint64_t join_start;
     uint64_t join_tx;
+    uint64_t challenged;
     char self_name[NX_NET_PEER_NAME_MAX + 1];
     uint8_t rows[NX_NET_DETAIL_MAX], host_detail[NX_NET_DETAIL_MAX];
     size_t nrows, nhost_detail;
@@ -429,7 +450,7 @@ struct nx_net {
     int bans_file_present;
     uint8_t bans_file_hash[NX_SHA256_LEN];
     nxn_ent *ents;
-    int ent_cursor;
+    int ent_cursor, ent_high;
     unsigned rest_turn;
     nx_net_stats stats;
     nxn_tap_fn tap;
@@ -532,6 +553,8 @@ int nxn_reader_open(nxn_reader *r, uint32_t ip, const uint8_t *data, size_t len)
 void nxn_reader_mail(nxn_reader *r, uint32_t ip, uint16_t port, const uint8_t *data, size_t len);
 int nxn_reader_has(nxn_reader *r, uint32_t ip, uint16_t port);
 void nxn_reader_relay(nxn_reader *r, uint32_t ip, uint16_t port);
+void nxn_relay_extra(nx_net *n, uint16_t slot, uint32_t ip, uint16_t port);
+int nxn_relay_send(nx_net *n, uint32_t ip, uint16_t port, const void *data, size_t len);
 int nxn_reader_relays(nxn_reader *r, uint32_t ip, uint16_t port);
 void nxn_reader_channel(nxn_reader *r, int slot, const nxn_channel *c);
 uint64_t nxn_reader_heard(nxn_reader *r, int slot);
@@ -560,6 +583,14 @@ int nxn_queue(nx_net *n, nxn_peer *p, int kind, int mod, int msg, const uint8_t 
 int nxn_queue_all(nx_net *n, int kind, int mod, int msg, const uint8_t *body, size_t len, int flags);
 int nxn_rel_inflight(const nxn_peer *p);
 void nxn_kick(nx_net *n, nxn_peer *p, int code);
+
+void nxn_refresh_roster(nx_net *n);
+void nxn_resize_upload(nx_net *n);
+void nxn_review_upload(nx_net *n);
+int nxn_wire_room(nx_net *n, nxn_peer *p, size_t bytes, unsigned reserve, int spend);
+int nxn_reply_room(nx_net *n, size_t bytes);
+void nxn_echo(nx_net *n, nxn_peer *p, uint32_t stamp);
+void nxn_progress(nx_net *n, nxn_peer *p, uint16_t ack);
 
 void nxn_sync_reset(nx_net *n, int vars);
 void nxn_schema_compute(nx_net *n);

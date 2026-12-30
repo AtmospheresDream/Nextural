@@ -16,7 +16,7 @@ void nxn_sync_reset(nx_net *n, int vars)
     if (!n->ents || !n->mods)
         return;
     memset(n->ents, 0, (NX_NET_ENTITIES_MAX + 1) * sizeof *n->ents);
-    n->ent_cursor = 0;
+    n->ent_cursor = n->ent_high = 0;
     if (!vars)
         return;
     for (i = 0; i < n->nmods; i++)
@@ -205,6 +205,8 @@ int nx_net_entity_add(nx_net *n, int mod, const char *kind, unsigned fields, int
     }
     if (own >= spare)
         return 0;
+    if (id > n->ent_high)
+        n->ent_high = id;
     e = &n->ents[id];
     memset(e, 0, sizeof *e);
     e->used = 1;
@@ -217,6 +219,19 @@ int nx_net_entity_add(nx_net *n, int mod, const char *kind, unsigned fields, int
     return id;
 }
 
+static int changed(const nxn_ent *e, const nx_net_entity *state)
+{
+    if ((e->fields & NX_NET_SYNC_HP) && e->st.hp != state->hp)
+        return 1;
+    for (int i = 0; i < 3; i++) {
+        if ((e->fields & NX_NET_SYNC_POS) && q_pos(e->st.pos[i]) != q_pos(state->pos[i]))
+            return 1;
+        if ((e->fields & NX_NET_SYNC_ORI) && q_ang(e->st.ori[i]) != q_ang(state->ori[i]))
+            return 1;
+    }
+    return 0;
+}
+
 int nx_net_entity_update(nx_net *n, int netid, const nx_net_entity *state)
 {
     nxn_ent *e;
@@ -225,6 +240,8 @@ int nx_net_entity_update(nx_net *n, int netid, const nx_net_entity *state)
     e = &n->ents[netid];
     if (!e->used || e->pending == NXN_PEND_REMOVE || !state_ok(e->fields, state))
         return 0;
+    if (n->guests > 3 && !e->dirty && !changed(e, state))
+        return 1;
     e->st = *state;
     e->dirty = 1;
     return 1;
@@ -274,7 +291,7 @@ static void snapshot_step(nx_net *n, nxn_peer *p)
             p->snap_var++;
             continue;
         }
-        if (p->snap_ent <= NX_NET_ENTITIES_MAX) {
+        if (p->snap_ent <= n->ent_high) {
             nxn_ent *e = &n->ents[p->snap_ent];
             if (e->used && !e->pending) {
                 len = snap_body(p->snap_ent, e, body, sizeof body);
@@ -308,10 +325,13 @@ void nxn_sync_flush(nx_net *n)
             m->vars[k].dirty = 0;
         }
     }
-    for (k = 0; k < NX_NET_ENTITIES_MAX; k++) {
+    int start = n->ent_cursor < n->ent_high ? n->ent_cursor : 0;
+    for (k = 0; k < n->ent_high; k++) {
         nxn_ent *e;
         uint64_t interval;
-        id = 1 + (n->ent_cursor + k) % NX_NET_ENTITIES_MAX;
+        id = 1 + start + k;
+        if (id > n->ent_high)
+            id -= n->ent_high;
         e = &n->ents[id];
         if (!e->used)
             continue;
@@ -340,7 +360,10 @@ void nxn_sync_flush(nx_net *n)
         e->dirty = 0;
         e->last_sent = n->now;
     }
-    n->ent_cursor = (n->ent_cursor + 1) % NX_NET_ENTITIES_MAX;
+    if (n->guests > 3)
+        n->ent_cursor = start + 1 < n->ent_high ? start + 1 : 0;
+    else
+        n->ent_cursor = (n->ent_cursor + 1) % NX_NET_ENTITIES_MAX;
     for (i = 0; i < NX_NET_PEERS_MAX; i++)
         if (n->peers[i].used && n->peers[i].linked && !n->peers[i].kick_pending && n->peers[i].snap)
             snapshot_step(n, &n->peers[i]);

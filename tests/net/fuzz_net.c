@@ -79,7 +79,7 @@ static int sometimes(void *user, int mod)
 
 static hep *fw_ep(fworld *w, int slot, const char *mods, uint64_t seed, uint16_t port)
 {
-    nx_net *n = mk_net(&w->ev[slot], mods, "build-1", 8, 0);
+    nx_net *n = mk_net(&w->ev[slot], mods, "build-1", NX_NET_PEERS_MAX, 0);
     hep *e;
     if (!n)
         die("mk_net");
@@ -627,15 +627,15 @@ static size_t rand_body(fworld *w, rng_t *r, int kind, int mod, int msg, uint8_t
             nxn_w8(&wr, 5);
             nxn_wbytes(&wr, rng_below(r, 2) ? "map03" : "map01", 5);
         } else if (msg == NXN_SYS_JOIN) {
-            nxn_w8(&wr, 1 + rng_below(r, 9));
+            nxn_w8(&wr, 1 + rng_below(r, NX_NET_PEERS_MAX + 1));
             nxn_w8(&wr, 3);
             nxn_wbytes(&wr, "zed", 3);
         } else if (msg == NXN_SYS_PROOF) {
-            nxn_w8(&wr, 1 + rng_below(r, 9));
+            nxn_w8(&wr, 1 + rng_below(r, NX_NET_PEERS_MAX + 1));
             for (i = 0; i < (int)sizeof(nxn_seat); i++)
                 nxn_w8(&wr, (uint32_t)rng_next(r) & 0xff);
         } else {
-            nxn_w8(&wr, 1 + rng_below(r, 9));
+            nxn_w8(&wr, 1 + rng_below(r, NX_NET_PEERS_MAX + 1));
             nxn_w8(&wr, rng_below(r, 8));
         }
         return wr.n;
@@ -818,18 +818,18 @@ static void fuzz_chat(rng_t *r)
 {
     uint8_t b[SCRATCH + 64], copy[COOP_CHAT_BYTES];
     int host = (int)rng_below(r, 2);
-    int from = host ? 2 + (int)rng_below(r, 7) : 1;
-    unsigned ready = rng_below(r, 2) ? 0x1feu : rng_below(r, 512);
-    b[0] = host ? 0 : (uint8_t)(1 + rng_below(r, 8));
+    int from = host ? 2 + (int)rng_below(r, NX_NET_PEERS_MAX - 1) : 1;
+    unsigned ready = rng_below(r, 2) ? (2u << NX_NET_PEERS_MAX) - 2u : rng_below(r, 2u << NX_NET_PEERS_MAX);
+    b[0] = host ? 0 : (uint8_t)(1 + rng_below(r, NX_NET_PEERS_MAX));
     b[1] = (uint8_t)(1 + rng_below(r, 120));
     for (unsigned i = 0; i < b[1]; ++i)
         b[i + 2] = (uint8_t)(32 + rng_below(r, 95));
     size_t len = mutate(r, b, 2u + b[1]);
     if (!rng_below(r, 4))
-        from = (int)rng_below(r, 12) - 1;
+        from = (int)rng_below(r, NX_NET_PEERS_MAX + 4) - 1;
     int got = coop_told_chat(b, len, host, from, ready);
     int id = host ? from : b[0];
-    int ok = len >= 3 && len <= 122 && b[1] == len - 2 && id >= 1 && id <= 8 &&
+    int ok = len >= 3 && len <= 122 && b[1] == len - 2 && id >= 1 && id <= NX_NET_PEERS_MAX &&
              (ready & 2u) && (ready & (1u << id)) && (host ? !b[0] && from >= 2 : from == 1);
     int visible = 0;
     for (size_t i = 2; ok && i < len; ++i) {

@@ -61,6 +61,7 @@ $(BUILD)/online/test_online: tests/online/test_online.c tests/online/play_keys.h
 test-online: $(BUILD)/online/test_formats $(BUILD)/online/test_way $(BUILD)/online/test_link $(BUILD)/online/test_callback $(BUILD)/online/test_met $(BUILD)/online/test_online $(BUILD)/online/turnd
 	for part in sessions troubles codes cancels twins days mixed moves floods hidden falls steam kicked two seven; do nice -n 10 setarch -R $(BUILD)/online/test_online $$part & all="$$all $$!"; done; \
 	for one in $$all; do wait $$one || exit 1; done
+	for part in crowd relay cold single; do nice -n 10 setarch -R $(BUILD)/online/test_online $$part || exit 1; done
 	nice -n 10 $(BUILD)/online/test_link
 	nice -n 10 $(BUILD)/online/test_callback
 	nice -n 10 $(BUILD)/online/test_met

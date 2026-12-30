@@ -41,6 +41,7 @@ void nx_turn_keep(nx_turn *t, uint16_t channel, uint64_t now);
 int nx_turn_bound(const nx_turn *t, uint16_t channel);
 void nx_turn_feed(nx_turn *t, nx_place from, const uint8_t *data, size_t len, uint64_t now);
 int nx_turn_next(nx_turn *t, uint64_t now, nx_turn_out *out);
+uint16_t nx_turn_extra(nx_turn *t, uint64_t now, nx_place *server);
 int nx_turn_end(const nx_turn *t, nx_turn_out *out, int room);
 int nx_turn_servers(const nx_turn *t, nx_place *out, int room);
 nx_turn_state nx_turn_look(const nx_turn *t, nx_place *relayed);

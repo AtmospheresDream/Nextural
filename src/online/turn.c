@@ -6,8 +6,10 @@
 
 enum {
     LINKS = 64,
-    LINKS_PER_SEAT = 16,
+    LINKS_PER_SEAT = 10,
     CROWDED = 8,
+    SETTLE_MS = 3000,
+    EXTRA_MS = 1800,
     LIFE = 600,
     LATE_MS = 1000,
     PROBE_MS = 5000,
@@ -50,7 +52,7 @@ typedef struct seat {
     question ask;
     uint8_t key[16], realm[128], nonce[256], end[12];
     uint16_t realm_len, nonce_len;
-    uint64_t closed;
+    uint64_t closed, rotate_at;
 } seat;
 
 typedef struct link {
@@ -65,7 +67,8 @@ typedef struct link {
 struct nx_turn {
     nx_credential who;
     seat seats[NX_TURN_SERVERS];
-    int count, here, seeking, heard, stood, refused;
+    int count, here, seeking, heard, stood, refused, extended;
+    uint16_t extras;
     unsigned channels;
     uint64_t seek_since, seek_next;
     nx_turn_state end;
@@ -195,6 +198,7 @@ static void probe(nx_turn *t, uint64_t now)
 static void seek(nx_turn *t, uint64_t now)
 {
     t->seeking = 1;
+    t->extended = 0;
     t->seek_since = now;
     for (int i = 0; i < t->count; ++i)
         t->seats[i].cleared = 0;
@@ -304,7 +308,8 @@ uint16_t nx_turn_bind(nx_turn *t, nx_place other, uint64_t now, nx_place *server
     }
     if (!fresh || s->uses >= LINKS_PER_SEAT)
         return 0;
-    s->uses++;
+    if (++s->uses == CROWDED)
+        s->rotate_at = now + SETTLE_MS;
     *fresh = (link){.state = ASKED, .seat = t->here, .channel = (uint16_t)(NX_TURN_CHANNEL + t->channels++ % NX_TURN_CHANNELS), .other = other, .kept = now};
     ask(&fresh->ask, now);
     return fresh->channel;
@@ -436,8 +441,11 @@ static void linked(nx_turn *t, seat *s, link *l, const answer *a, uint64_t now)
     l->ask.open = 0;
     if (a->code == 437 && !s->ask.open)
         s->ask.next = now;
-    if (a->code == 400 && s->uses > 1 && s->uses < CROWDED)
-        s->uses = CROWDED;
+    if (a->code == 400 && s->uses > 1) {
+        if (s->uses < CROWDED)
+            s->uses = CROWDED;
+        s->rotate_at = now;
+    }
 }
 
 void nx_turn_feed(nx_turn *t, nx_place from, const uint8_t *data, size_t len, uint64_t now)
@@ -536,6 +544,30 @@ static int link_next(nx_turn *t, link *l, uint64_t now, nx_turn_out *out)
     return due(&l->ask, now) && bind_link(t, l, out);
 }
 
+uint16_t nx_turn_extra(nx_turn *t, uint64_t now, nx_place *server)
+{
+    if (!t->seeking || t->here < 0 || t->extended || t->extras >= NX_TURN_SERVERS - 1 ||
+        now - t->seek_since < EXTRA_MS || any(t, TAKE))
+        return 0;
+    t->extended = 1;
+    for (int i = 0; i < NX_TURN_SERVERS; ++i) {
+        seat *s = &t->seats[i];
+        if (i < t->count && (!s->server.ip || (s->state != OFF && s->state != PROBE)))
+            continue;
+        seat fresh = {.state = PROBE};
+        if (nx_net_random(fresh.end, sizeof fresh.end))
+            return 0;
+        *server = t->seats[t->here].server;
+        fresh.server.port = ++t->extras;
+        ask(&fresh.ask, now);
+        *s = fresh;
+        if (i == t->count)
+            ++t->count;
+        return fresh.server.port;
+    }
+    return 0;
+}
+
 int nx_turn_next(nx_turn *t, uint64_t now, nx_turn_out *out)
 {
     for (int i = 0; i < t->count; ++i)
@@ -547,9 +579,9 @@ int nx_turn_next(nx_turn *t, uint64_t now, nx_turn_out *out)
     if (t->seeking) {
         uint64_t took = now - t->seek_since;
         int busy = any(t, TAKE) || any(t, QUIT);
-        if (took >= SEEK_MS || (took >= PROBE_MS && !busy) || (!busy && !any(t, PROBE)))
+        if (took >= SEEK_MS || (took >= PROBE_MS && !busy) || (!busy && !any(t, PROBE) && (t->here < 0 || took >= EXTRA_MS)))
             give_up(t, now);
-    } else if (t->here >= 0 && !t->refused && t->seats[t->here].uses >= CROWDED) {
+    } else if (t->here >= 0 && !t->refused && t->seats[t->here].uses >= CROWDED && now >= t->seats[t->here].rotate_at) {
         if (now >= t->seek_next)
             seek(t, now);
         else if (!living(t, t->here, now))

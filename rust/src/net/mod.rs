@@ -10,6 +10,7 @@ use crate::vfs::valid_mod_id;
 use core::{mem, ptr};
 
 const ALPHA: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const PEERS: u8 = 25;
 const PAYLOAD_MAX: usize = 1100;
 const TICKET_MAX: usize = 730;
 const PROOF_LEN: usize = 110;
@@ -75,8 +76,8 @@ struct Welcome {
     me: u8,
     count: u8,
     epoch: u8,
-    ids: [u8; 8],
-    names: [[u8; 25]; 8],
+    ids: [u8; PEERS as usize],
+    names: [[u8; 25]; PEERS as usize],
     map: [u8; 97],
     seed: u64,
 }
@@ -517,12 +518,12 @@ fn welcome(h: &Header, b: &[u8]) -> Option<Welcome> {
     let salt = r.take(16)?.as_ptr();
     let me = r.u8()?;
     let count = r.u8()?;
-    if !(2..=8).contains(&me) || !(2..=8).contains(&count) {
+    if !(2..=PEERS).contains(&me) || !(2..=PEERS).contains(&count) {
         return None;
     }
-    let mut ids = [0; 8];
-    let mut names = [[0; 25]; 8];
-    let mut seen = 0u16;
+    let mut ids = [0; PEERS as usize];
+    let mut names = [[0; 25]; PEERS as usize];
+    let mut seen = 0u32;
     for (id_out, name_out) in ids
         .iter_mut()
         .zip(names.iter_mut())
@@ -530,17 +531,17 @@ fn welcome(h: &Header, b: &[u8]) -> Option<Welcome> {
     {
         let id = r.u8()?;
         let name = r.sized()?;
-        if !(1..=8).contains(&id) || seen & (1u16 << id) != 0 || name.len() > 24 {
+        if !(1..=PEERS).contains(&id) || seen & (1u32 << id) != 0 || name.len() > 24 {
             return None;
         }
-        seen |= 1u16 << id;
+        seen |= 1u32 << id;
         *id_out = id;
         *name_out = sanitize(name).0;
     }
     let m = r.sized()?;
     let epoch = r.u8()?;
     let seed = r.u64()?;
-    if !r.done() || seen & 2 == 0 || seen & (1u16 << me) == 0 || !map(m) {
+    if !r.done() || seen & 2 == 0 || seen & (1u32 << me) == 0 || !map(m) {
         return None;
     }
     Some(Welcome {
@@ -601,6 +602,7 @@ fn reject(h: &Header, b: &[u8]) -> Option<Reject> {
     let (&code, detail) = rest.split_first()?;
     let known = match code {
         _ if detail.len() > DETAIL_MAX => false,
+        1 => matches!(detail, [] | [2..=PEERS]),
         3 => (detail.is_empty() && h.ack == 0) || mod_rows(detail, h.ack).is_some(),
         5 => matches!(detail.len(), 0 | 8),
         9 => permutation(detail),
@@ -874,7 +876,7 @@ fn sys(sub: i32, b: &[u8]) -> Option<Sys> {
         1 => {
             out.id = r.u8()?;
             let name = r.sized()?;
-            if !(2..=8).contains(&out.id) || name.len() > 24 {
+            if !(2..=PEERS).contains(&out.id) || name.len() > 24 {
                 return None;
             }
             out.name = sanitize(name).0;
@@ -882,14 +884,14 @@ fn sys(sub: i32, b: &[u8]) -> Option<Sys> {
         2 => {
             out.id = r.u8()?;
             out.code = r.u8()?;
-            if !(2..=8).contains(&out.id) || out.code >= 7 {
+            if !(2..=PEERS).contains(&out.id) || out.code >= 7 {
                 return None;
             }
         }
         3 => {
             out.id = r.u8()?;
             out.seat = r.take(SEAT_LEN)?.as_ptr();
-            if !(1..=8).contains(&out.id) {
+            if !(1..=PEERS).contains(&out.id) {
                 return None;
             }
         }
@@ -901,11 +903,11 @@ fn sys(sub: i32, b: &[u8]) -> Option<Sys> {
 pub(crate) fn map_direction(from: u8, to: u8, channel: u8, op: u8) -> bool {
     matches!(
         (from, to, channel, op),
-        (2..=8, 1, 12, 3 | 8)
-            | (2..=8, 1, 14, 5 | 7 | 11)
-            | (2..=8, 1, 15, 10)
-            | (1, 2..=8, 13, 1..=4 | 8 | 9)
-            | (1, 2..=8, 14, 6 | 7 | 11 | 12)
-            | (1, 2..=8, 15, 10)
+        (2..=PEERS, 1, 12, 3 | 8)
+            | (2..=PEERS, 1, 14, 5 | 7 | 11)
+            | (2..=PEERS, 1, 15, 10)
+            | (1, 2..=PEERS, 13, 1..=4 | 8 | 9)
+            | (1, 2..=PEERS, 14, 6 | 7 | 11 | 12)
+            | (1, 2..=PEERS, 15, 10)
     )
 }

@@ -210,7 +210,7 @@ int nxn_line_send(nx_net *n, int box, uint32_t ip, uint16_t port, const uint8_t 
     memcpy(buf + head, data, len);
     if (l->is.way == NX_NET_STEAM)
         return n->via->send(l->is.steam, box, buf, len + 2);
-    return !nxn_sock_send(&n->sock, l->is.server_ip, l->is.server_port, buf, len + 4);
+    return !nxn_relay_send(n, l->is.server_ip, l->is.server_port, buf, len + 4);
 }
 
 static int any_steam(const nx_net *n)
@@ -386,7 +386,7 @@ void nxn_lines_frame(nx_net *n)
 void nxn_lines_end(nx_net *n)
 {
     for (unsigned i = 0; n->sock.open && i < n->nlast; i++)
-        nxn_sock_send(&n->sock, n->last[i].to.ip, n->last[i].to.port, n->last[i].data, n->last[i].len);
+        nxn_relay_send(n, n->last[i].to.ip, n->last[i].to.port, n->last[i].data, n->last[i].len);
     n->nlast = 0;
     if (n->nclosing && any_steam(n))
         close_all(n);

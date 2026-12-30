@@ -44,11 +44,11 @@ static int is_open(nxn_reader *r, uint32_t ip, const uint8_t *data, size_t len)
     return 1;
 }
 
-static int is_answer(const nxn_reader *r, uint32_t ip, uint16_t port, size_t len)
+static int is_answer(const nxn_reader *r, uint32_t ip, uint16_t port, const uint8_t *data, size_t len)
 {
     static const uint8_t cookie[4] = {0x21, 0x12, 0xa4, 0x42};
     int i;
-    if (len < 20 || len > NX_NET_SMALL_MAX || r->rx[0] != 1 || memcmp(r->rx + 4, cookie, 4))
+    if (len < 20 || len > NX_NET_SMALL_MAX || data[0] != 1 || memcmp(data + 4, cookie, 4))
         return 0;
     for (i = 0; i < NXN_ASKED; i++)
         if (r->server[i].port && r->server[i].ip == ip && r->server[i].port == port)
@@ -117,10 +117,10 @@ static int relays(const nxn_reader *r, uint32_t ip, uint16_t port)
     return 0;
 }
 
-static void from_relay(nxn_reader *r, uint32_t ip, uint16_t port, size_t len)
+static void from_relay(nxn_reader *r, uint32_t ip, uint16_t port, const uint8_t *data, size_t len)
 {
-    size_t size = len < 4 ? 0 : (size_t)(r->rx[2] << 8 | r->rx[3]);
-    uint16_t number = (uint16_t)(r->rx[0] << 8 | r->rx[1]);
+    size_t size = len < 4 ? 0 : (size_t)(data[2] << 8 | data[3]);
+    uint16_t number = (uint16_t)(len < 4 ? 0 : (data[0] << 8 | data[1]));
     nxn_channel *c = r->channel;
     while (c < r->channel + NX_NET_LINES &&
            !(c->number && c->number == number && c->server.ip == ip && c->server.port == port))
@@ -142,41 +142,54 @@ static void from_relay(nxn_reader *r, uint32_t ip, uint16_t port, size_t len)
         }
     }
     if (size)
-        put(r, c->line.ip, c->line.port, r->rx + 4, size);
+        put(r, c->line.ip, c->line.port, data + 4, size);
 }
 
-static void arrived(nxn_reader *r, uint32_t ip, uint16_t port, size_t len)
+static void arrived(nxn_input *input, uint32_t ip, uint16_t port, const uint8_t *data, size_t len)
 {
-    if (r->way && is_answer(r, ip, port, len))
-        put_small(r, ip, port, r->rx, len);
-    else if (relays(r, ip, port))
-        from_relay(r, ip, port, len);
+    nxn_reader *r = input->reader;
+    if (!ip || (input->slot && (ip != input->server.ip || port != input->server.port))) {
+        r->drop_source++;
+        return;
+    }
+    if (input->slot) {
+        ip = 0;
+        port = input->slot;
+    }
+    if (r->way && is_answer(r, ip, port, data, len))
+        put_small(r, ip, port, data, len);
+    else if (input->slot || relays(r, ip, port))
+        from_relay(r, ip, port, data, len);
     else if (r->direct && !nxn_hidden(ip))
-        put(r, ip, port, r->rx, len);
+        put(r, ip, port, data, len);
     else
         r->drop_source++;
 }
 
 static void run(nxn_worker *w, void *arg)
 {
-    nxn_reader *r = (nxn_reader *)arg;
+    nxn_input *input = arg;
+    nxn_reader *r = input->reader;
+    nxn_worker *lock = input->slot ? r->worker : w;
+    uint8_t data[NX_NET_DGRAM_MAX + 8];
     uint32_t ip;
     uint16_t port;
     long len;
     int errors, open = 1;
-    while (nxn_worker_wait(w))
+    while (open && nxn_worker_wait(w))
         for (errors = 0; open && errors < NXN_SHARE;) {
-            len = nxn_sock_recv(&r->sock, &ip, &port, r->rx, sizeof r->rx);
+            len = nxn_sock_recv(&input->sock, &ip, &port, data, sizeof data);
             if (len == -1)
                 break;
             if (len < 0) {
                 errors++;
                 continue;
             }
-            nxn_worker_lock(w);
-            arrived(r, ip, port, (size_t)len);
-            open = !r->stop;
-            nxn_worker_unlock(w);
+            nxn_worker_lock(lock);
+            open = !r->stop && !input->stop;
+            if (open)
+                arrived(input, ip, port, data, (size_t)len);
+            nxn_worker_unlock(lock);
         }
 }
 
@@ -185,19 +198,64 @@ nxn_reader *nxn_reader_start(const nxn_sock *s, int strangers, uint32_t salt, co
     nxn_reader *r = (nxn_reader *)calloc(1, sizeof *r);
     if (!r)
         return NULL;
-    r->sock = *s;
+    r->input[0] = (nxn_input){.reader = r, .sock = *s};
     r->strangers = strangers;
     r->salt = salt;
     r->way = way_key != NULL;
     r->direct = direct;
     if (way_key)
         memcpy(r->key, way_key, sizeof r->key);
-    r->worker = nxn_worker_start(&r->sock, run, r);
+    r->worker = nxn_worker_start(s, run, &r->input[0]);
     if (!r->worker) {
         free(r);
         return NULL;
     }
     return r;
+}
+
+static void stop_extra(nxn_reader *r)
+{
+    for (int i = 1; i < NXN_RELAYS; ++i) {
+        nxn_input *input = &r->input[i];
+        if (!input->worker)
+            continue;
+        nxn_worker_lock(r->worker);
+        input->stop = 1;
+        nxn_worker_unlock(r->worker);
+        nxn_worker_stop(input->worker);
+        nxn_sock_close(&input->sock);
+        *input = (nxn_input){0};
+    }
+}
+
+void nxn_relay_extra(nx_net *n, uint16_t slot, uint32_t ip, uint16_t port)
+{
+    nxn_lock_take(n->lock);
+    nxn_reader *r = n->reader;
+    if (n->prepared && r && slot && slot < NXN_RELAYS && !r->input[slot].worker &&
+        (ip ? nxn_reader_relays(r, ip, port) : port && port < slot && r->input[port].worker)) {
+        nxn_input *input = &r->input[slot];
+        nxn_place server = ip ? (nxn_place){ip, port} : r->input[port].server;
+        *input = (nxn_input){.reader = r, .server = server, .slot = slot};
+        if (!nxn_sock_open(&input->sock, 0, 0)) {
+            input->worker = nxn_worker_start(&input->sock, run, input);
+            if (!input->worker)
+                nxn_sock_close(&input->sock);
+        }
+    }
+    nxn_lock_drop(n->lock);
+}
+
+int nxn_relay_send(nx_net *n, uint32_t ip, uint16_t port, const void *data, size_t len)
+{
+    if (ip)
+        return nxn_sock_send(&n->sock, ip, port, data, len);
+    if (!n->reader || !port || port >= NXN_RELAYS)
+        return -1;
+    nxn_input *input = &n->reader->input[port];
+    if (!input->worker)
+        return -1;
+    return nxn_sock_send(&input->sock, input->server.ip, input->server.port, data, len);
 }
 
 void nxn_reader_stop(nxn_reader *r)
@@ -207,6 +265,7 @@ void nxn_reader_stop(nxn_reader *r)
     nxn_worker_lock(r->worker);
     r->stop = 1;
     nxn_worker_unlock(r->worker);
+    stop_extra(r);
     nxn_worker_stop(r->worker);
     free(r);
 }
@@ -287,7 +346,7 @@ int nxn_reader_next(nxn_reader *r, unsigned resting, uint8_t *buf, uint32_t *ip,
         memcpy(buf, m->buf, m->len);
         b->head = (b->head + 1) % NXN_SHARE;
         b->count--;
-        found = 1;
+        found = turn + 1;
     }
     nxn_worker_unlock(r->worker);
     return found;
@@ -321,6 +380,11 @@ int nxn_reader_has(nxn_reader *r, uint32_t ip, uint16_t port)
 void nxn_reader_relay(nxn_reader *r, uint32_t ip, uint16_t port)
 {
     int i;
+    if (!ip) {
+        if (port)
+            return;
+        stop_extra(r);
+    }
     nxn_worker_lock(r->worker);
     if (!ip)
         memset(r->relay, 0, sizeof r->relay);
@@ -335,6 +399,8 @@ void nxn_reader_relay(nxn_reader *r, uint32_t ip, uint16_t port)
 int nxn_reader_relays(nxn_reader *r, uint32_t ip, uint16_t port)
 {
     int is;
+    if (!ip)
+        return port && port < NXN_RELAYS && r->input[port].worker;
     nxn_worker_lock(r->worker);
     is = relays(r, ip, port);
     nxn_worker_unlock(r->worker);

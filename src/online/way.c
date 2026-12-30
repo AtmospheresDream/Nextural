@@ -4,7 +4,7 @@
 
 #include <stdlib.h>
 
-enum { SERVERS = 4, REPLIES = 16, ASK_MS = 5000, AGAIN_MS = 5000, SURE_MS = 1000, TURNED = 8, TURNED_TRIES = 4, SLOTS = NX_WAY_GUESTS + TURNED, MISSED_MS = 60000 };
+enum { SERVERS = 4, REPLIES = NXN_SMALL_BOX, ASK_MS = 5000, AGAIN_MS = 5000, SURE_MS = 1000, TURNED = 8, TURNED_TRIES = 4, SLOTS = NX_WAY_GUESTS + TURNED, MISSED_MS = 60000 };
 
 int nxn_dec_stun(const uint8_t *data, size_t len, const uint8_t id[12], nx_place *out);
 

@@ -2,7 +2,7 @@
 #include "nx_turn.h"
 #include "relay.inc"
 
-enum { CLIENTS = 12, FLIGHT = 4096, SERVERS = 4, SECOND = 1000, MINUTE = 60000, HOUR = 3600000 };
+enum { CLIENTS = 25, FLIGHT = 4096, SERVERS = 4, SECOND = 1000, MINUTE = 60000, HOUR = 3600000 };
 
 typedef struct client {
     nx_turn *turn;
@@ -502,6 +502,54 @@ static void many_guests(int no_limit)
     CHECK(allocations() <= 3);
 }
 
+static void full_game(void)
+{
+    nx_place guests[CLIENTS], home_at[CLIENTS], host;
+    uint16_t lines[CLIENTS];
+    begin("24 guests through three allocations", 42, 0, 30);
+    for (int i = 0; i < CLIENTS; ++i) {
+        nx_credential c = credential(i, 43200);
+        W.clients[i].turn = nx_turn_start(servers, SERVERS, &c, W.now);
+    }
+    pass(SECOND);
+    for (int i = 1; i < CLIENTS; ++i)
+        CHECK(look(i, &guests[i]) == NX_TURN_READY);
+    for (int i = 1; i < CLIENTS; ++i) {
+        CHECK(look(0, &host) == NX_TURN_READY);
+        tie(i, host);
+        lines[i] = nx_turn_bind(W.clients[0].turn, guests[i], W.now, &home_at[i]);
+        CHECK(lines[i]);
+        for (int j = 1; j < i; ++j)
+            CHECK(lines[j] != lines[i]);
+        if (i % 10 == 0) {
+            nx_place server;
+            CHECK(!nx_turn_bind(W.clients[0].turn, guests[i + 1], W.now, &server));
+            pass(5 * SECOND);
+        }
+    }
+    pass(SECOND);
+    CHECK(allocations() == CLIENTS + 2 && !total(400));
+    for (int tick = 0; tick <= 72; ++tick) {
+        for (int i = 1; i < CLIENTS; ++i) {
+            nx_turn_keep(W.clients[0].turn, lines[i], W.now);
+            nx_turn_keep(W.clients[i].turn, W.clients[i].channel, W.now);
+            if (tick % 6 == 0) {
+                W.clients[0].channel = lines[i];
+                W.clients[0].server = home_at[i];
+                CHECK(hears(0, i, (uint8_t)i) && hears(i, 0, (uint8_t)i));
+            }
+        }
+        pass(10 * SECOND);
+    }
+    nx_turn_out ends[NX_TURN_SERVERS];
+    CHECK(nx_turn_end(W.clients[0].turn, ends, NX_TURN_SERVERS) == 3 && !total(400));
+    for (int i = 0; i < 3; ++i)
+        fly(W.clients[0].at, ends[i].to, ends[i].data, ends[i].len);
+    stop(0);
+    pass(SECOND);
+    CHECK(allocations() == CLIENTS - 1);
+}
+
 static void two_servers(void)
 {
     int came = 0;
@@ -595,6 +643,7 @@ int main(void)
     refused_address();
     many_guests(0);
     many_guests(1);
+    full_game();
     two_servers();
     a_full_seat();
     somebody_with_the_code();

@@ -55,7 +55,7 @@ typedef struct hep {
 typedef int (*hfilter)(void *ctx, hq *p);
 
 typedef struct harness {
-    hep ep[8];
+    hep ep[NX_NET_PEERS_MAX + 1];
     int nep;
     hq *q, *tmp;
     int qn, qcap;

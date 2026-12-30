@@ -238,7 +238,7 @@ static void online_test(nx_ctx *ctx)
            !nx_refused_file("data/../online/token", 0) && !nx_asset_read("online/token", 12, &data, &len));
 
     press(BACK);
-    shows("WWWWWWWWWWWWWWWWWWWWWWWW, the name");
+    shows("WWWWWWWWWWWWWWWWWWWWWWWW");
     press(ACCOUNT);
     answer(ctx, NX_CALL_WHO, 200, "FEED WWWWWWWWWWWWWWWWWWW", 1);
     shows("This game is linked with FEED WWWWWWWWWWWWWWWWWWW (2XRA).");
@@ -246,7 +246,7 @@ static void online_test(nx_ctx *ctx)
     shows("Anybody who is not signed in is marked.");
     assert(!drew("If two have this name"));
     press(BACK);
-    shows("0909 FEED WWWWWWWWWWWWWW, the name of your account.");
+    shows("0909 FEED WWWWWWWWWWWWWW");
     press(ACCOUNT);
     answer(ctx, NX_CALL_WHO, 200, "Kim", 1);
     shows("Records are on.");
@@ -407,14 +407,14 @@ static void play_test(nx_ctx *ctx)
     pretended_way = NX_NET_DIRECT;
     for (guests = 0; guests < NX_NET_PEERS_MAX; ++guests)
         for (ctx->in_level = 0; ctx->in_level < 2; ++ctx->in_level) {
-            shows(guests < NX_NET_PEERS_MAX - 1 ? "7 players are coming." : "Your game is full.");
+            shows(guests < NX_NET_PEERS_MAX - 1 ? "7 players are coming." : "This game is full (25 of 25).");
             assert(drew("not signed in") == (guests > 0));
         }
     ctx->in_level = 0;
     pretended_way = -1;
     --guests;
     online.view.coming = 0;
-    shows("Your game is full.");
+    shows("This game is full (25 of 25).");
     --guests;
     shows("Your game is open. Others can still join.");
     online.view.missed = 1;
@@ -433,7 +433,7 @@ static void play_test(nx_ctx *ctx)
     ctx->in_level = 0;
     online.view.why = NX_WHY_NONE;
     pretended_way = NX_NET_STEAM;
-    shows("Your game is full.");
+    shows("This game is full (25 of 25).");
     shows("Steam does not run any more. Players who came through Steam come back through the relay.");
     online.view.steam = 2;
     shows("Start a map. The others come along.");

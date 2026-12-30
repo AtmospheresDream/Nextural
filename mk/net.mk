@@ -1,4 +1,4 @@
-NET_SRC := src/net/wire.c src/net/registry.c src/net/session.c src/net/reader.c src/net/bans.c src/net/steam.c src/net/steam_way.c src/net/lines.c src/net/sync.c
+NET_SRC := src/net/wire.c src/net/registry.c src/net/session.c src/net/upload.c src/net/reader.c src/net/bans.c src/net/steam.c src/net/steam_way.c src/net/lines.c src/net/sync.c
 NET_HDR := src/net/nx_net.h src/net/net_int.h src/net/net_decode.h src/net/steam.h src/net/nx_steam.h src/net/steam_types.h src/common/nx_sha256.h
 NET_TEST_HDR := $(NET_HDR) tests/net/harness.h
 NET_COOP := src/loader/mod_coop_wire.c src/loader/mod_coop_wire.h src/loader/mod_coop.h

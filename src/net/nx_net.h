@@ -11,8 +11,8 @@ extern "C" {
 #endif
 
 #define NX_NET_DEFAULT_PORT 27960
-#define NX_NET_PEERS_DEFAULT 4
-#define NX_NET_PEERS_MAX 8
+#define NX_NET_PEERS_DEFAULT NX_NET_PEERS_MAX
+#define NX_NET_PEERS_MAX 25
 #define NX_NET_DGRAM_MAX 1200
 #define NX_NET_PAYLOAD_MAX 1100
 #define NX_NET_MSG_MAX 1024
@@ -138,6 +138,7 @@ typedef struct nx_net_peer {
     int numbered;
     uint8_t account[NX_NET_ACCOUNT_LEN];
     uint64_t person;
+    char original[NX_NET_PEER_NAME_MAX + 1];
 } nx_net_peer;
 
 typedef enum nx_net_way_kind { NX_NET_DIRECT = 0, NX_NET_STEAM, NX_NET_RELAY } nx_net_way_kind;
@@ -252,6 +253,11 @@ int nx_net_join_code_parse(const char *code, size_t len, uint32_t *ip, uint16_t 
 int nx_net_join_code_format(uint32_t ip, uint16_t port, const uint8_t key[NX_NET_KEY_LEN],
                             char out[NX_NET_JOIN_CODE_MAX + 1]);
 
+void nx_net_set_limit(nx_net *n, int limit);
+int nx_net_limit(const nx_net *n);
+unsigned nx_net_budget(const nx_net *n, int to);
+unsigned nx_net_payload(nx_net *n, int to);
+int nx_net_throttled(const nx_net *n);
 int nx_net_host(nx_net *n, uint32_t bind_ip, uint16_t port, const char *name, const char *map,
                 uint64_t now);
 int nx_net_join(nx_net *n, uint32_t bind_ip, uint32_t host_ip, uint16_t host_port,
@@ -290,6 +296,8 @@ int nx_net_is_host(const nx_net *n);
 int nx_net_met(const nx_net *n, const uint8_t nonce[16]);
 int nx_net_self(const nx_net *n);
 int nx_net_peers(const nx_net *n, nx_net_peer *out, int max);
+unsigned nx_net_members(const nx_net *n);
+int nx_net_ping(const nx_net *n, int id);
 int nx_net_shown_name(char out[NX_NET_PEER_NAME_MAX + 1], const uint8_t *account, const char *name);
 void nx_net_stats_get(const nx_net *n, nx_net_stats *out);
 

@@ -15,6 +15,7 @@ The loader calls `nx_net_poll(n, now)` once per frame on the session thread. It 
 | `wire.c` | Encoders, the replay window, token buckets, join-code formatting |
 | `registry.c` | Message definitions per mod and the net-schema hash |
 | `session.c` | Host and join, the handshake state machine, the receive path, reliable channel, rate limits, kicks, bans, timeouts, map changes, the public send API |
+| `upload.c` | Shared upload budget, each connection’s share and congestion checks |
 | `reader.c` | The reader thread's loop, the address filter, the boxes and taking datagrams from them in turn |
 | `lines.c` | Lines: players on a hidden way, through Steam or a relay |
 | `nx_steam.h`, `steam_way.c` | The table of the Steam way, and its functions for Windows and Foehn |
@@ -88,7 +89,7 @@ Both directions use the same Rust tag function. It takes the first 8 bytes of HM
 
 `nx_net_schema_hash` returns all 32 bytes of the SHA-256. JOIN carries the first 16. `registry.c` hashes the version line first. For each enabled mod in ID order, followed by the co-op slot if present, it hashes its number, ID and network setting, even without definitions. A mod list that shifts numbers changes the hash. The load order is not in it. `nx_net_order_set` gives the order and what it decides, and `on_join` compares both ([load order](../../docs/spec/net.md#load-order)). `registry.c` hashes each definition in slot order with its kind, slot, name and reliable flag, then field names and types sorted by field name. Messages use that field order on the wire. RPCs always use the reliable channel.
 
-The packet header stays at version 1. HELLO carries handshake version 11. All integers use little endian.
+The packet header stays at version 1. HELLO carries handshake version 12. All integers use little endian.
 
 | Handshake | Change |
 | --- | --- |
@@ -102,6 +103,7 @@ The packet header stays at version 1. HELLO carries handshake version 11. All in
 | 9 | Things are matched by their row in the map file. A player who comes late gets the whole state. |
 | 10 | The packets are those of 9. Players can meet through Steam or a relay. Older games refuse with the sentence about the version. |
 | 11 | Co-op adds reliable text chat in slot 16. Mods still have 16 slots, numbered 0 to 15. |
+| 12 | Up to 25 players, five-bit monster targets and one byte for the limit when full. |
 
 Before version 5 a guest could present the host's statement or a host could reuse a guest's statement with another host. `test_stolen_statement` covers both cases. Rust checks the entire length before borrowing a ticket. The session receives an empty ticket for a well-framed oversized one.
 
@@ -112,6 +114,8 @@ Zortch itself never calls `SteamAPI_RunCallbacks`. Two places do. `nx_steam_tick
 A synchronous OK starts a five-second wait. Only a successful callback for the pending account verifies it. A Family Sharing ticket verifies the borrower. Failure or timeout ends the auth session and admits or rejects using the source IPv4. Revocation also drops verification and checks the address again. A retry from the same endpoint and nonce shares the wait. A second endpoint claiming an account in use goes through unverified admission. Each successful begin has one matching `EndAuthSession`, including pending requests at shutdown. See [Steamworks ticket validation](https://partner.steamgames.com/doc/api/ISteamUser#BeginAuthSession)
 
 ## Rate limits and kicks
+
+Above four players, `upload.c` divides the [session upload](../../docs/spec/net.md#rate-limits) among all linked guests. `nx_net_budget` gives the co-op target in bytes per second for one recipient. `nx_net_payload` gives the number of bytes of a single unreliable blob that fit now, after allowing for a new packet if needed. The ordinary sender and mod limits still apply. `nx_net_throttled` tells the host when the rate has dropped or a send has been limited recently.
 
 | Bucket | Rate | Burst |
 |-|-|-|
@@ -156,9 +160,11 @@ The reader leaves new datagrams in that peer's 64-place box until delivery resum
 
 ## Limits
 
+`nx_net_members` returns a mask with bit 1 for the host and bits 2 to 25 for guests. `nx_net_ping` returns the same round trip in milliseconds as `nx_net_peers`, or zero without a direct link. Movement and lifts use these calls to avoid copying the roster. The session checks which names need numbers when the roster or account proofs change.
+
 The transport allows up to 1,024 entities per session. A mod can add one only while it owns fewer than the number free. This leaves half for others if one mod goes first.
 
-The transport allows up to 64 variables per mod, 16 pending joins, 1,024 bans, a 128 KiB ban file and 256 HELLO rate slots. It trims peer names to 24 printable ASCII bytes. It uses `player` if the result is empty. Map names must pass `nxn_map_ok`. Clients need a map membership callback for admission and later changes. Each reliable map change advances the epoch by one.
+The transport allows up to 64 variables per mod, 25 pending joins, 1,024 bans, a 128 KiB ban file and 256 HELLO rate slots. It trims peer names to 24 printable ASCII bytes. It uses `player` if the result is empty. Map names must pass `nxn_map_ok`. Clients need a map membership callback for admission and later changes. Each reliable map change advances the epoch by one.
 
 ## Build and tests
 
