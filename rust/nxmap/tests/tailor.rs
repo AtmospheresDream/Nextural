@@ -160,9 +160,12 @@ fn a_picture_runs_on_round_every_corner_of_a_block() {
             ("bottom", "north"),
         ] {
             let mut own = shape.clone();
-            own["faces"] = json!({one: look, two: {"glows": true}});
+            own["faces"] =
+                json!({one: look, two: {"glows": true, "roughness": 35, "reflection": 12}});
             let plan = hall(&json!({"blocks": [own]}));
             let (next, entry) = run_on(&plan, ("blocks[0]", one), ("blocks[0]", two));
+            assert_eq!(entry["reflection"], json!(12));
+            assert_eq!(entry["roughness"], json!(35));
             assert_eq!(entry["glows"], json!(true));
             unbroken(&next, ("blocks[0]", one), ("blocks[0]", two));
             let (_, back) = run_on(&next, ("blocks[0]", two), ("blocks[0]", one));
@@ -577,6 +580,8 @@ fn a_cut_cannot_paint_over_a_narrow_strip_of_wall() {
         json!({"wall0": {"texture": "stripe"}, "wall1": {"texture": "brick"}}),
         json!({"wall0": {"texture": "stripe"}}),
         json!({"wall0": {"glows": true}}),
+        json!({"wall0": {"reflection": 50}}),
+        json!({"wall0": {"roughness": 20}}),
         json!({"wall0": {"shift": [128, 0]}}),
     ] {
         plan["blocks"][0]["faces"] = faces;

@@ -81,7 +81,11 @@ export type Player = {
     set_inventory: (kind: string, amount: number) -> boolean,
     take: (kind: string, amount: number) -> boolean,
 }
-export type Light = { set: (name: string, percent: number, red: number?, green: number?, blue: number?, flicker: number?) -> boolean }
+export type Light = {
+    set: ((name: string, percent: number) -> boolean)
+        & ((name: string, percent: number, red: number, green: number, blue: number) -> boolean)
+        & ((name: string, percent: number, red: number, green: number, blue: number, flicker: number) -> boolean),
+}
 export type Game = {
     skill: () -> (string, number),
     time: () -> number,
@@ -148,6 +152,7 @@ declare function print(...: any): ()
 export type ModModules = {
     ["zt/world"]: World,
     ["zt/player"]: Player,
+    ["zt/light"]: Light,
     ["zt/game"]: Game,
     ["zt/ghost"]: Ghost,
     ["zt/ui"]: UI,

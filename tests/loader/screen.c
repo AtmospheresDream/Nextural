@@ -18,7 +18,8 @@ enum { GL_NO_ERROR, GL_INVALID_VALUE, FALSE = 0, TRUE };
 #define glGetIntegerv(...) ((void)0)
 #define glReadPixels(x, y, ...) ((void)(x), (void)(y))
 #define glGetError() GL_NO_ERROR
-#define wglGetCurrentContext() NULL
+static HGLRC current_context;
+#define wglGetCurrentContext() current_context
 #define glBindTexture(...) ((void)0)
 #define glGenTextures(...) ((void)0)
 #define glTexParameteri(...) ((void)0)
@@ -51,6 +52,38 @@ void nx_log(const char *fmt, ...)
 
 #include "mod_screen.c"
 
+nx_runtime nx;
+static struct {
+    HGLRC context;
+    unsigned generation;
+    unsigned char choice;
+    int fault;
+} shine;
+
+static void release_rooms(void) {}
+
+#include "engine_rooms.inc"
+
+static void test_room_retry(void)
+{
+    nx_ctx ctx = {.in_level = 1};
+    nx.ctx = &ctx;
+    strcpy(nx.map, "room");
+    nx.map_generation = 1;
+    current_context = &ctx;
+    assert(begin_rooms());
+    shine.fault = 1;
+    assert(!begin_rooms());
+    ++nx.map_generation;
+    assert(begin_rooms() && !shine.fault);
+    shine.fault = 1;
+    current_context = &nx;
+    assert(begin_rooms() && !shine.fault);
+    assert(!begin_rooms());
+    nx.ctx = NULL;
+    current_context = NULL;
+}
+
 static int covers(int w, int h, int height)
 {
     screen_size[0] = w;
@@ -67,6 +100,7 @@ static int covers(int w, int h, int height)
 
 int main(void)
 {
+    test_room_retry();
     int ok = covers(2560, 1440, 28);
     ok &= covers(3840, 2160, 20);
     ok &= covers(1920, 1080, 8);

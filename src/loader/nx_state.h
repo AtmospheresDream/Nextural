@@ -111,6 +111,10 @@ void nx_scripts_keep(void);
 int nx_author_index(void);
 const char *nx_scripts_again(void);
 static inline int nx_author(void) { return nx.ctx && nx.ctx->test_run == NX_RUN_AUTHOR; }
+static inline unsigned char nx_lighting(void)
+{
+    return nx.set.active.lighting ? nx.set.active.lighting : (nx_author() ? 4 : 3);
+}
 void nx_author_begin(const char *map);
 const char *nx_author_floor(const float at[3], float feet[3]);
 void nx_author_error(void *ctx, int mod, const char *text, size_t len);

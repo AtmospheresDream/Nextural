@@ -94,7 +94,7 @@ impl Checker {
         }
         let out = Checker(host);
         for name in [
-            "world", "player", "game", "ghost", "ui", "store", "assets", "log", "net",
+            "world", "player", "light", "game", "ghost", "ui", "store", "assets", "log", "net",
         ] {
             out.put(&format!("zt/{name}"), Some(&format!("return {name}\n")));
         }
@@ -355,6 +355,23 @@ mod tests {
             ),
             clean
         );
+    }
+
+    #[test]
+    fn light_accepts_whole_colours_only() {
+        let checker = Checker::new().unwrap();
+        for source in ["light", r#"require("zt/light")"#] {
+            let check = |args: &str| {
+                let script = format!("local lamp = {source}\nlamp.set('bay', 50{args})\n");
+                kinds(&checker, &script)
+            };
+            for args in ["", ", 255, 140, 50", ", 255, 140, 50, 12"] {
+                assert!(check(args).is_empty());
+            }
+            for args in [", 255", ", 255, 140", ", 255, nil, 50"] {
+                assert!(!check(args).is_empty());
+            }
+        }
     }
 
     #[test]

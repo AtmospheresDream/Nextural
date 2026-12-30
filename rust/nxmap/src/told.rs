@@ -22,7 +22,7 @@ fn long_string(text: &str) -> Option<(&str, &str)> {
 }
 
 fn opens_gate(mut before: &str, mut after: &str) -> bool {
-    for token in ["(", "thing", ".", "map", "(", "control", ".", "map"] {
+    for token in ["(", "thing", ".", "map", "(", "control", ".", "world"] {
         let Some(rest) = before.trim_end().strip_suffix(token) else {
             return false;
         };
@@ -31,7 +31,7 @@ fn opens_gate(mut before: &str, mut after: &str) -> bool {
     if before.ends_with(|c: char| c == '_' || c.is_ascii_alphanumeric()) {
         return false;
     }
-    for token in [")", ","] {
+    for token in [")", ".", "entity", ","] {
         let Some(rest) = after.trim_start().strip_prefix(token) else {
             return false;
         };
@@ -271,8 +271,8 @@ mod tests {
         assert_eq!(told_in(&all[..2], "hall"), set(&[]));
         for action in ["open", "keep_open"] {
             let script = format!(
-                r#"map.control(map.thing("Gate"), "{action}")
-map.control(map.thing("Brute"), "close")"#
+                r#"world.control(map.thing("Gate").entity, "{action}")
+world.control(map.thing("Brute").entity, "close")"#
             );
             let rules = [all[1], ("scripts/hall.luau", script.as_str())];
             assert_eq!(told_in(&rules, "hall"), set(&[12]));

@@ -21,6 +21,13 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 
+pub(crate) fn actor_lift(kind: &str) -> f32 {
+    LIFTS
+        .iter()
+        .find(|(prefix, _)| kind.starts_with(prefix))
+        .map_or(4.0, |(_, lift)| *lift)
+}
+
 const LIFTS: [(&str, f32); 40] = [
     ("start", 96.0),
     ("food_soda", 24.0),
@@ -560,10 +567,7 @@ pub fn rows(
             let wall = against_wall(shape, actor.at, actor.angle, place, &what);
             faults.keep(wall).unwrap_or(actor.at)
         } else {
-            let usual = LIFTS
-                .iter()
-                .find(|(kind, _)| actor.kind.starts_with(kind))
-                .map_or(4.0, |(_, lift)| *lift);
+            let usual = actor_lift(&actor.kind);
             add(actor.at, [0.0, actor.lift.unwrap_or(usual), 0.0])
         };
         if (actor.kind.starts_with("beast_") || pickup(&actor.kind))

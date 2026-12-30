@@ -115,7 +115,9 @@ void nx_test_run_open(void)
     if (plan.author) {
         if (GetEnvironmentVariableW(L"QUARRY_PLAY", NULL, 0)) {
             quarry_window();
-            report = nx_file_create("mods/test_view.txt");
+            const char *view = "mods/test_view.txt";
+            nx_file_io.remove_file(NULL, view);
+            report = nx_file_create(view);
             if (report) {
                 nx_log("test run: reporting to Quarry");
                 nx_log("test run: live edits");

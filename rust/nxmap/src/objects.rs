@@ -127,19 +127,27 @@ impl Glow {
             .or_else(|| self.on.unwrap_or(false).then_some([1., 0.78, 0.48]))
     }
 
+    fn colour_for(&self, kind: &str, row: &Row) -> Option<Vec3> {
+        self.rgb(kind).or_else(|| {
+            (self.on.is_none()
+                && row
+                    .get("glow")
+                    .is_some_and(|s| s == "true" || s.parse::<f32>().is_ok_and(|n| n > 0.)))
+            .then_some([1., 0.78, 0.48])
+        })
+    }
+
+    fn bake_into_map(&self, kind: &str, link: &str, row: &Row) -> bool {
+        self.fixed(kind, link) && row.get("wname").is_none_or(String::is_empty)
+    }
+
     pub(crate) fn write(&self, row: &mut Row, kind: &str, link: &str, mover: bool) {
         let name = if self.name.is_empty() {
             row.get("wname").cloned().unwrap_or_default()
         } else {
             self.name.clone()
         };
-        let colour = self.rgb(kind).or_else(|| {
-            (self.on.is_none()
-                && row
-                    .get("glow")
-                    .is_some_and(|s| s == "true" || s.parse::<f32>().is_ok_and(|n| n > 0.)))
-            .then_some([1., 0.78, 0.48])
-        });
+        let colour = self.colour_for(kind, row);
         let mut flags = if mover { 2 } else { 1 };
         if native_body(kind) && !mover {
             for (value, mask) in [(self.push, 4), (self.carry, 16)] {
@@ -151,7 +159,7 @@ impl Glow {
         if colour.is_none() && flags < 4 {
             return;
         }
-        if !mover && name.is_empty() && self.fixed(kind, link) {
+        if !mover && self.bake_into_map(kind, link, row) {
             flags |= 64;
         }
         identified(row, &name);
@@ -174,20 +182,22 @@ pub(crate) fn baked(plan: &Plan) -> Option<Plan> {
         .actors
         .iter()
         .filter_map(|a| {
-            if !a.glow.fixed(&a.kind, &a.link) || a.set.contains_key("wname") {
+            if !a.glow.bake_into_map(&a.kind, &a.link, &a.set) {
                 return None;
             }
             let mut at = a.at;
-            at[1] += a.lift.unwrap_or(if a.kind.starts_with("vending") {
+            let usual = crate::build::actor_lift(&a.kind);
+            let height = if a.kind.starts_with("vending") {
                 112.
             } else {
                 48.
-            });
+            };
+            at[1] += a.lift.unwrap_or(usual) + (height - usual);
             Some(Light {
                 name: String::new(),
                 shaft: Some(false),
                 at,
-                color: a.glow.rgb(&a.kind)?,
+                color: a.glow.colour_for(&a.kind, &a.set)?,
                 radius: a.glow.reach,
                 size: 32.,
                 power: a.glow.strength,
@@ -196,7 +206,6 @@ pub(crate) fn baked(plan: &Plan) -> Option<Plan> {
                 facing: false,
             })
         })
-        .take(128)
         .peekable();
     if extra.peek().is_none() && plan.lights.iter().all(|l| l.name.is_empty()) {
         return None;
@@ -311,6 +320,49 @@ mod tests {
     fn room() -> serde_json::Value {
         json!({"lighting":"normal","rooms":[{"min":[-256,0,-256],"max":[256,256,256],"name":"store"}],"start":{"at":[0,0,160]},"exit":{"at":[0,0,-192]},"actors":[{"kind":"beachball","at":[0,0,0],"glow":"on","editor":{"name":"red ball"}}]})
     }
+    fn lights(actors: serde_json::Value) -> Result<Vec<Light>, String> {
+        let mut value = room();
+        value["actors"] = actors;
+        Ok(baked(&Plan::from_json(&value)?).map_or_else(Vec::new, |p| p.lights))
+    }
+
+    #[test]
+    fn empty_names_are_fixed() -> Result<(), String> {
+        let found = lights(json!([{"kind":"vending","at":[0,0,0],"set":{"wname":""}},
+                                 {"kind":"vending","at":[128,0,0],"set":{"wname":"shop"}}]))?;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].at[0], 0.);
+        Ok(())
+    }
+
+    #[test]
+    fn lift_moves_the_emitter_with_the_actor() -> Result<(), String> {
+        let found = lights(json!([{"kind":"vending","at":[0,0,0]},
+                                 {"kind":"vending","at":[128,0,0],"lift":4},
+                                 {"kind":"vending","at":[256,0,0],"lift":16}]))?;
+        assert_eq!(
+            found.iter().map(|l| l.at[1]).collect::<Vec<_>>(),
+            [112., 112., 124.]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn fixed_decorations_use_the_row_glow() -> Result<(), String> {
+        let found = lights(json!([{"kind":"harddeco","at":[0,0,0],"set":{"glow":1}},
+                                 {"kind":"harddeco","at":[128,0,0],"set":{"glow":1},"glow":"off"}]))?;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].color, [1., 0.78, 0.48]);
+        Ok(())
+    }
+
+    #[test]
+    fn fixed_emitters_are_not_lost_after_128() -> Result<(), String> {
+        let actors = vec![json!({"kind":"vending","at":[0,0,0]}); 129];
+        assert_eq!(lights(json!(actors))?.len(), 129);
+        Ok(())
+    }
+
     #[test]
     fn names_and_switches() -> Result<(), String> {
         let mut value = room();
