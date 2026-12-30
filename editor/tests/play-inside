@@ -22,6 +22,14 @@ ask() {
     echo "Failed at $1"
     exit 1
 }
+check_trial_absent() {
+    if grep -q 'Trial once' "$script"; then
+        echo "$1" >&2
+        exit 1
+    else
+        test "$?" = 1
+    fi
+}
 wait_for_game() {
     for _ in $(seq 300); do
         if grep -qs 'test run: playing' "$mods/loader.log" && grep -aqs " ${1:-1} .* two_rooms__rooms " "$mods/test_view.txt"; then return; fi
@@ -127,15 +135,19 @@ for _ in $(seq 100); do
 done
 grep -q 'test run: rule queued' "$mods/loader.log"
 grep -q 'Run!' "$script"
-! grep -q 'Trial once' "$script"
+check_trial_absent "Try it wrote the message to disk"
 [ ! -e rooms/scripts/rooms.luau ]
 ask $'do edit.undo\ndo map.play-start'
 again 2
-! grep -q 'Trial once' "$script"
+check_trial_absent "The trial survived the restart"
 ask $'do map.stop\nuntil Go to player'
 ask $'click @play.more\nclick @popup.play.separate\ndo map.play-all'
 wait_for_game 0
-! run xwininfo -id "$quarry" -tree | grep -q Zortch
+tree=$(run xwininfo -id "$quarry" -tree)
+if [[ "$tree" == *Zortch* ]]; then
+    echo "The separate game is still inside Quarry" >&2
+    exit 1
+fi
 ask $'until Alt+F4 in the game\ndo map.stop\nuntil Go to player'
 ask $'click @play.more\nclick @popup.play.separate\ndo view.script\nclick @script.alone\nclick @script.split\ndo map.play-start'
 wait_for_game

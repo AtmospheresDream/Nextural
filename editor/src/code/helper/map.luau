@@ -1,4 +1,4 @@
-local QUARRY = 4
+local QUARRY = 5
 
 export type What = "dies" | "taken" | "used" | "entered" | "near" | "moves" | "returns"
 export type Row = { kind: string, at: vector, tag: number?, sign: string? }
@@ -132,18 +132,44 @@ return function(name: string): Map
     local replies, opening = {}, {}
     local untilReady = 0
 
+    local pending = {}
+
+    local function deliver(peer)
+        local replay = pending[peer]
+        while replay.steps[replay.at] do
+            if not net.send(peer, "quarry_step", replay.steps[replay.at]) then
+                if replay.at > 1 then
+                    replay.steps = table.move(replay.steps, replay.at, #replay.steps, 1, {})
+                    replay.at = 1
+                end
+                return
+            end
+            replay.at += 1
+        end
+        replies[peer] = game.time() + 1
+        pending[peer] = nil
+    end
+
     local function broadcast(what, value, at)
         if not running or not net.is_host() then
             return
         end
         local step = { map = name, what = what, value = value, at = at or vector.create(0, 0, 0) }
-        if game.time() < untilReady then
-            if #opening < 48 then
-                table.insert(opening, step)
-            end
+        local starting = game.time() < untilReady
+        if starting and #opening < 48 then
+            table.insert(opening, step)
+        end
+        if starting or next(pending) then
             for _, peer in net.peers() do
-                if peer.id ~= 1 and replies[peer.id] and not net.send(peer.id, "quarry_step", step) then
-                    log.warn("Could not share this step: ", what)
+                local replay = pending[peer.id]
+                if replay then
+                    if #replay.steps < 48 then
+                        table.insert(replay.steps, step)
+                    else
+                        log.warn("Could not share this step: ", what)
+                    end
+                elseif peer.id ~= 1 and (not starting or replies[peer.id]) and not net.send(peer.id, "quarry_step", step) then
+                    pending[peer.id] = { steps = {step}, at = 1 }
                 end
             end
         elseif #net.peers() > 1 and not net.send("all", "quarry_step", step) then
@@ -424,6 +450,7 @@ return function(name: string): Map
         for _, rule in rules do
             rule.completed = false
         end
+        table.clear(pending)
         table.clear(replies)
         table.clear(opening)
         untilReady = game.time() + 5
@@ -450,11 +477,16 @@ return function(name: string): Map
         if request > 0 and here then
             request -= 1
             if request == 0 then
-                net.send("host", "quarry_step", {map=name, what="ready", value="", at=vector.create(0,0,0)})
+                if not net.send("host", "quarry_step", {map=name, what="ready", value="", at=vector.create(0,0,0)}) then
+                    request = 1
+                end
             end
         end
         if not active or early > 0 then
             return
+        end
+        for peer in pending do
+            deliver(peer)
         end
         local now = game.time()
         if restore then
@@ -528,29 +560,25 @@ return function(name: string): Map
             end)
         end
         resend[name] = function(peer)
-            if not active or not here or (replies[peer] or -1) > game.time() then
+            if not active or not here or pending[peer] or (replies[peer] or -1) > game.time() then
                 return
             end
-            local first = not replies[peer]
-            replies[peer] = game.time() + 1
-            if first and game.time() < untilReady then
-                for _, step in opening do
-                    if not net.send(peer, "quarry_step", step) then
-                        log.warn("Could not share ", step.what)
-                        return
-                    end
-                end
-                return
-            end
-            for _, state in {memory.held, memory.lights} do
-                for target, what in state do
-                    if not net.send(peer, "quarry_step", {map=name, what=what, value=target, at=vector.create(0,0,0)}) then
-                        log.warn("Could not share ", target)
-                        return
+            local steps = {}
+            if not replies[peer] and game.time() < untilReady then
+                steps = table.clone(opening)
+            else
+                for _, state in {memory.held, memory.lights} do
+                    for target, what in state do
+                        table.insert(steps, {map=name, what=what, value=target, at=vector.create(0,0,0)})
                     end
                 end
             end
+            pending[peer] = { steps = steps, at = 1 }
+            deliver(peer)
         end
+        on("net_leave", function(peer)
+            pending[peer], replies[peer] = nil, nil
+        end)
         receive[name] = function(data)
             if here then
                 table.insert(due, function()

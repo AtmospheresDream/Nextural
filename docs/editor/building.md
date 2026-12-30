@@ -71,7 +71,9 @@ Click the empty rock with the Pointer and look for **Quality** in Properties. In
 | Normal | Soft shadows, glowing surfaces and coloured light reflected from walls and floors. New maps start here. |
 | High | Finer shadows and more samples of reflected light. Takes longer. |
 
-Select a thing in Properties to see whether its light is baked or moves with it. **Glows** uses the usual light for known objects. Choose **On** for a custom one, then set its colour, strength and reach. A cone of zero shines in every direction. Give a lamp a name if you want to switch it during play. [Try it in Stores](../../tests/lighting/store/plan.json).
+Select a thing on the map. Properties shows whether its light is baked or moves with it. **Glows** uses the usual light for known objects. Choose **On** for a custom one, then set its colour, strength and reach. A cone of zero shines in every direction. Give a lamp a name if you want to switch it during play.
+
+Try it in `examples/two_rooms`. Choose **Normal** quality, search the Toolbox for `beach`, select **Beach ball** and click an empty spot in a room on the plan. Set **Glows** to **On** in Properties.
 
 Older maps keep **Zortch**, **Game** or **Quarry** until you change them. Zortch follows zlightmap by Mutantleg, used with his permission. Closed doors keep the light of each room on its own side. The shadow stays when the door opens. Turn down **Brightness** on the door itself to hide it in a dark wall.
 

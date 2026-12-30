@@ -575,7 +575,13 @@ impl Reader<'_> {
                 continue;
             };
             let can = whats(kind);
-            if !can.contains(&when.what.as_str()) {
+            if can.is_empty() {
+                self.put(
+                    when.what_at.clone(),
+                    format!("{} is a light. It has no events.", when.thing),
+                    true,
+                );
+            } else if !can.contains(&when.what.as_str()) {
                 let can: Vec<String> = can.iter().map(|w| format!("\"{w}\"")).collect();
                 let can: Vec<&str> = can.iter().map(String::as_str).collect();
                 let words = format!(
@@ -757,7 +763,7 @@ mod tests {
         checker.put("map", Some(crate::code::helper::TYPES));
         checker.put("main", Some(text));
         let known = Known::read(
-            "return {\n [\"Lever\"] = { kind = \"xSwitch\", at = vector.create(1, 2, 3), sign = \"gate\" },\n [\"Button\"] = { kind = \"xSwitch\" },\n [\"gate\"] = { kind = \"xPathDest\", tag = 5 },\n [\"Gunbot\"] = { kind = \"beast_gunbot\" },\n [\"horn\"] = { kind = \"xTrigSound\" },\n [\"door\"] = { kind = \"xDoorClose\" },\n}\n",
+            "return {\n [\"Lever\"] = { kind = \"xSwitch\", at = vector.create(1, 2, 3), sign = \"gate\" },\n [\"Button\"] = { kind = \"xSwitch\" },\n [\"gate\"] = { kind = \"xPathDest\", tag = 5 },\n [\"Ceiling\"] = { kind = \"lamp\" },\n [\"Gunbot\"] = { kind = \"beast_gunbot\" },\n [\"horn\"] = { kind = \"xTrigSound\" },\n [\"door\"] = { kind = \"xDoorClose\" },\n}\n",
         );
         let around = Around {
             files: &["scripts/main.luau", "scripts/tools.luau"],
@@ -1042,6 +1048,10 @@ mod tests {
             (
                 "map.thing(\"Levr\"):open()",
                 "This map has no \"Levr\". Did you mean \"Lever\"?",
+            ),
+            (
+                "map.thing(\"Ceiling\"):when(\"near\", function() end, 200)",
+                "Ceiling is a light. It has no events.",
             ),
             (
                 "map.thing(\"Gunbot\"):when(\"taken\", function() end)",

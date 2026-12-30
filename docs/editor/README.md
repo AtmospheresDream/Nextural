@@ -1,6 +1,6 @@
 # Quarry, the map editor
 
-Open a mod in Quarry to see its maps from above, from the sides and in 3D. Quarry checks your work as you go. Press **F9** to play from the camera. Click the game to play, press **F10** to release the mouse and click **Stop** to return to the map.
+Open a mod in Quarry to see its maps from above, from the sides and in 3D. Quarry checks your work as you go. Press **F9** to play from the camera. While playing inside Quarry, choose **From the player** to restart where you stand instead. Click the game to play, press **F10** to release the mouse and click **Stop** to return to the map.
 
 The Toolbox sits on the left. In the middle you can draw a room on the plan and see its textures, models and lighting in 3D. Map Explorer and Properties sit on the right. If you prefer the old four views, choose Classic.
 

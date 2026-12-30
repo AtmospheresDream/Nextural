@@ -141,13 +141,17 @@ impl Glow {
         self.fixed(kind, link) && row.get("wname").is_none_or(String::is_empty)
     }
 
-    pub(crate) fn write(&self, row: &mut Row, kind: &str, link: &str, mover: bool) {
+    pub(crate) fn write(&self, row: &mut Row, kind: &str, link: &str, mover: bool, lighting: bool) {
         let name = if self.name.is_empty() {
             row.get("wname").cloned().unwrap_or_default()
         } else {
             self.name.clone()
         };
-        let colour = self.colour_for(kind, row);
+        let colour = if lighting {
+            self.colour_for(kind, row)
+        } else {
+            None
+        };
         let mut flags = if mover { 2 } else { 1 };
         if native_body(kind) && !mover {
             for (value, mask) in [(self.push, 4), (self.carry, 16)] {
@@ -162,7 +166,9 @@ impl Glow {
         if !mover && self.bake_into_map(kind, link, row) {
             flags |= 64;
         }
-        identified(row, &name);
+        if lighting {
+            identified(row, &name);
+        }
         let [r, g, b] = colour.unwrap_or_default();
         row.insert(
             "nxglow".into(),
@@ -381,6 +387,31 @@ mod tests {
         assert_eq!(&sources[0].name[..7], b"ceiling");
         assert_eq!(&sources[1].name[..8], b"red ball");
         assert_eq!(sources[1].flags, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn physics_overrides_do_not_need_modern_lighting() -> Result<(), String> {
+        for lighting in ["quarry", "game", "zlightmap"] {
+            let mut value = room();
+            value["lighting"] = json!(lighting);
+            value["actors"][0]["pushable"] = json!(true);
+            value["actors"][0]["carryable"] = json!(false);
+            let files = crate::map_files(&Plan::from_json(&value)?)?;
+            let zones = crate::map::zones(
+                &files
+                    .iter()
+                    .find(|(s, _)| *s == "map.zone")
+                    .ok_or("no zones")?
+                    .1,
+            )?;
+            let body = zones
+                .iter()
+                .find_map(Fixture::read)
+                .ok_or("missing physics")?;
+            assert_eq!(body.flags, 1 | 4 | 32);
+            assert_eq!(body.light.colour, [0.; 3]);
+        }
         Ok(())
     }
 

@@ -4,9 +4,12 @@ Open **Map → Light and map properties**. Under **Light**, choose **Normal** or
 
 ## One wet floor
 
-Open the **reflections** example in Quarry. Walk towards the exit in the 3D view and watch the red and blue panels in the tiles. Turn **Reflections** down from 100% to 25%, then to 0%. The panels still light the corridor.
+1. Open the `examples/two_rooms` folder in Quarry. Choose **Map → Light and map properties** and set **Quality** to **High**. Double-click **Reflections**, press Ctrl+A, type `100` and press Enter.
+2. Click **3D**. In Map Explorer, expand **landing** under **Rooms** and select **Floor**. Under **Properties → Texture**, set **Reflection** to **100%** and **Roughness** to **0%**.
+3. Open **Map → Light and map properties** again. Hold the right mouse button in 3D and look down between you and the shotgun. When the light settles, look for the blue lamp in the tiles.
+4. Change **Reflections** to `0`. The reflection disappears but the lamp still lights the floor. Press Ctrl+Z to bring the reflection back.
 
-To get the same finish in your own map, set **Reflections** to 100%. Click a room in 3D, then its floor. Under **Properties → Texture**, set **Reflection** to 50% and **Roughness** to 30%. Higher roughness spreads the light. Set **Reflection** to 0% on any other floor you want to keep dry. Choose **like its texture** to remove an override.
+For a softer reflection, increase the floor’s **Roughness**. Set **Reflection** to **0%** on any floor you want to keep dry. Choose **like its texture** to remove an override.
 
 The map setting also weakens finishes you set by hand. At 100% you get the full finish. By default tile reflects 39%, metal 32% and polished stone 42%. Fixed glass reflects 36% and water 46%. Tile and metal walls stay dry unless you give them a finish. Rock, dirt, wood, cloth and grates start dry. Sky, cut-outs, moving objects and breakable windows do not carry reflections.
 
@@ -25,7 +28,7 @@ The player keeps the light already baked by the maker. Choosing **Off** hides th
 
 ## Light beams
 
-For an example, open **Outposts → Dead Stock**. Look across the hall at the light falling through the roof. Walk under a skylight and look up between the bars. Press **Play** to try the same walk in the game.
+Open `examples/outposts` and choose **Dead Stock**. In 3D, go into the hall beyond the first room. Walk under a skylight and look up between the bars. Press **F9** to play from the camera.
 
 Set **Shaft** to **On** on a skylight, window or lamp and tick **Show → Light beams**. Walk across the beam in the 3D view, then look up from inside it. Bars across an opening separate the streaks. A crate can cut them short. Thin objects may fall between samples.
 

@@ -462,6 +462,22 @@ pub fn kind_words(list: &str, kind: &str) -> String {
         .map_or(String::new(), |c| c.to_uppercase().chain(letters).collect())
 }
 
+pub fn emits(row: &Value) -> bool {
+    if row["glow"] == "off" || row["glow_power"].as_f64() == Some(0.) {
+        return false;
+    }
+    let glow = &row["set"]["glow"];
+    row["glow"] == "on"
+        || !row["glow_color"].is_null()
+        || glow == true
+        || glow.as_f64().is_some_and(|n| n > 0.)
+        || glow
+            .as_str()
+            .is_some_and(|s| matches!(s, "true" | "on") || s.parse::<f32>().is_ok_and(|n| n > 0.))
+        || nxmap::objects::infer(word(row, "kind")).is_some()
+        || nxmap::objects::infer(word(row, "texture")).is_some()
+}
+
 pub fn given_name<'a>(place: &Place, row: &'a Value) -> Option<&'a str> {
     let noted = note(row, "name").and_then(Value::as_str);
     let own = matches!(place.list, "rooms" | "movers").then(|| word(row, "name"));

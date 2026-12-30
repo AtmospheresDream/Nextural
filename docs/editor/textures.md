@@ -52,6 +52,6 @@ Turn on the light preview under **Show** below the map to see lamps at work in 3
 
 Quarry shows a quick preview after an edit. Watch the line at the foot of the window while it finishes the shadows. An edit stops the old calculation. Moving a lamp keeps the work outside its reach. Play and Build can use the finished light.
 
-With **Normal** or **High** quality, select a wall, floor or ceiling and set **Gives light**. **Texture** takes the strength from the picture. **None** stops it lighting nearby surfaces. **Glows** controls how bright the surface itself looks. Try a blue light panel over a white floor to see the difference.
+With **Normal** or **High** quality, select a wall, floor or ceiling and set **Gives light**. **Texture** takes the strength from the picture. **None** stops it lighting nearby surfaces. **Glows** controls how bright the surface itself looks. In `examples/two_rooms`, expand **landing** under **Rooms** and select **North wall** to find these settings.
 
 Use **Reflection** and **Roughness** in the same panel to give one side a different finish. See [Reflections](reflections.md).

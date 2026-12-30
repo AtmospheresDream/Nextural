@@ -1,5 +1,5 @@
 use super::helper;
-use super::lex::Token;
+use super::lex::{Kind, Token};
 use super::names::quoted;
 use super::sheet::{Sheet, inner};
 use std::ops::Range;
@@ -163,9 +163,12 @@ pub fn append(text: &str, map: &str, clauses: &[Clause]) -> String {
         .iter()
         .find_map(|part| {
             let from = sheet.starts[part.start];
-            let token = sheet
-                .tokens
-                .get(sheet.tokens.partition_point(|t| t.from < from))?;
+            let end = sheet.starts.get(part.end).copied().unwrap_or(text.len());
+            let first = sheet.tokens.partition_point(|t| t.from < from);
+            let token = sheet.tokens[first..]
+                .iter()
+                .take_while(|t| t.from < end)
+                .find(|t| t.kind != Kind::Note)?;
             (&text[token.range()] == "return").then_some(from)
         })
         .unwrap_or(text.len());
@@ -709,6 +712,8 @@ mod tests {
         let code = source(&clauses);
         assert_eq!(only(&code).clauses, clauses);
         assert!(!uses_rules(&code.replace("map.trigger", "world.trigger")));
+        let returned = "--[[ result ]] return {}";
+        assert!(append(returned, "hall", &clauses).ends_with(returned));
         let first = append("local x = 3\r\nreturn(x)\r\n", "hall", &clauses);
         let both = append(&first, "hall", &clauses[..3]);
         assert!(!both.replace("\r\n", "").contains('\n'));

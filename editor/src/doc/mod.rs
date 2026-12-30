@@ -718,7 +718,7 @@ impl Doc {
         }
     }
 
-    pub fn health_after(&mut self, earlier: &[Vec<u8>]) -> BTreeMap<&'static str, f64> {
+    pub fn health_after(&mut self, earlier: &[numbers::Inputs]) -> BTreeMap<&'static str, f64> {
         let manifest = self.text(disk::MANIFEST).ok().flatten();
         let id = self
             .manifest
@@ -727,7 +727,8 @@ impl Doc {
             .next()
             .unwrap_or_default()
             .trim();
-        let Some(summary) = manifest.and_then(|m| nxparse::mods::summary(id, m.as_bytes()).ok())
+        let id = id.to_owned();
+        let Some(summary) = manifest.and_then(|m| nxparse::mods::summary(&id, m.as_bytes()).ok())
         else {
             return BTreeMap::new();
         };
@@ -742,13 +743,15 @@ impl Doc {
             self.text(file).ok().flatten()
         };
         let files: Vec<_> = summary.gamedata.iter().map(read).collect();
-        nxparse::gamedata::health(
-            earlier
+        let mut groups: Vec<_> = earlier.iter().map(numbers::Inputs::group).collect();
+        groups.push((
+            &id,
+            files
                 .iter()
-                .map(|b| Some(b.as_slice()))
-                .chain(files.iter().map(|f| f.as_ref().map(|s| s.as_bytes())))
+                .map(|f| f.as_ref().map(|s| s.as_bytes()))
                 .collect(),
-        )
+        ));
+        nxparse::gamedata::health(groups)
     }
 
     pub fn plan_in(&mut self, file: &str) -> Result<Arc<Value>, String> {
@@ -2209,6 +2212,23 @@ mod tests {
         let mut doc = bench.doc();
         doc.open(&folder).unwrap();
         (bench, doc)
+    }
+
+    #[test]
+    fn health_follows_the_last_mod_after_sixteen_files() {
+        let (base, mut doc) = bench("health");
+        let dir = base.0.join("my_mod/gamedata");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("own.gd"), "[beast_brute]\nhealth=235\n").unwrap();
+        let text =
+            base.read("my_mod/mod.txt")
+                .replacen("format", "gamedata = gamedata/own.gd\nformat", 1);
+        doc.put_manifest("Numbers", false, &text).unwrap();
+        let before = [numbers::Inputs {
+            id: "base".into(),
+            files: vec![b"[beast_brute]\nhealth=151\n".to_vec(); 16],
+        }];
+        assert_eq!(doc.health_after(&before).get("beast_brute"), Some(&235.));
     }
 
     #[cfg(unix)]

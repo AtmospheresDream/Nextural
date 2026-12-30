@@ -21,8 +21,8 @@ fn main() -> Result<()> {
     let from = PathBuf::from(args.next().ok_or("expected input and output paths")?);
     let to = PathBuf::from(args.next().ok_or("expected input and output paths")?);
     let raw = fs::read(from.join("map.mdx4"))?;
-    const T: usize = 78_584;
-    const V: usize = 132_587;
+    const T: usize = 78_944;
+    const V: usize = 133_307;
     const FACES: usize = 393_216;
     const POINTS: usize = 786_432;
     let word = |i| -> Result<u32> { Ok(u32::from_le_bytes(raw[i..i + 4].try_into()?)) };
@@ -104,17 +104,15 @@ fn main() -> Result<()> {
             boxes += 1;
         }
     }
-    assert_eq!((boxes, next, id), (1024, 2706, 5043));
+    assert_eq!((boxes, next, id), (1024, 2709, 5024));
     fs::create_dir(&to)?;
-    for file in [
-        "daybeam.png",
-        "flood_waterfall.png",
-        "lmap_big.png",
-        "spray_waterfall.png",
-        "mover.script",
-        "moverData.mdv4",
-        "pathMover.pbin",
-    ] {
+    for entry in fs::read_dir(&from)? {
+        let entry = entry?;
+        if entry.path().extension().is_some_and(|ext| ext == "png") {
+            fs::copy(entry.path(), to.join(entry.file_name()))?;
+        }
+    }
+    for file in ["mover.script", "moverData.mdv4", "pathMover.pbin"] {
         fs::copy(from.join(file), to.join(file))?;
     }
     fs::write(to.join("map.mdx4"), data)?;

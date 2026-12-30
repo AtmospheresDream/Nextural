@@ -665,6 +665,15 @@ mod tests {
         assert!(shelf.known(doc.plan()).is_none());
         let second = shelf.map(doc.plan(), &|_| true).unwrap();
         assert_ne!(first, second);
+        let replacement = root.join("replacement.png");
+        fs::write(&replacement, paint(7)).unwrap();
+        let mut staged = doc.snapshot().unwrap();
+        staged
+            .comes
+            .insert("mapskin/sign_add.png".into(), replacement);
+        let changed = Sources::for_plan(None, &staged, file, &staged.about().unwrap());
+        assert_ne!(changed.light_key(), shelf.textures.files.light_key());
+        assert_eq!(changed.texture("sign_add"), Some(paint(7)));
         fs::write(&sign, paint(12)).unwrap();
         shelf.textures.files = read();
         assert!(shelf.known(doc.plan()).is_none());

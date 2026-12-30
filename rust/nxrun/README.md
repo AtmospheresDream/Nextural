@@ -42,7 +42,7 @@ let mut run = folder.play(start, "my_mod", &plan)?;
 | `ScriptError { id, file, line, message }` | `file` is the path in the mod's folder. The line is 0 when it is not known. |
 | `ScriptsRead(errors)`, `ScriptsKept(why)` | The answer to `read_scripts`. |
 | `Log(line)` | Every line of the loader log that this run wrote, also those above. That is `mods/loader.log`, or `loader-2.log` to `loader-4.log` if the loader could not write the first name. |
-| `Ended(Ok(answer))` | The run is over and the player's files are back. `answer.ended` is `stopped`, `closed` when the author closed the game, or `crashed`. `answer.output` holds the last 8 KiB of what the game printed. |
+| `Ended(Ok(answer))` | The run is over and the player's files are back. `answer.ended` is `stopped`, `closed` when the author closed the game, or `crashed`. `answer.output` holds the last 8 KiB of standard error. It is empty when Quarry embeds the game on Windows. |
 | `Ended(Err(why))` | The game could not be started, or a file could not go back. |
 
 Text in the events comes from the game and from mods. Show it as text, never act on it.

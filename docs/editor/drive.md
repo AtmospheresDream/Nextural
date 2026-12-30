@@ -52,4 +52,4 @@ Lines that start with `#` are left out.
 For the texture checks, run on a private display in a scratch copy of the examples folder. Give both scripts the path to Quarry and a private copy of the game. Keep the Play helpers beside Quarry.
 
 - `editor/tests/texture-retry` denies read access to a mod picture shared by walls and floor. It checks for one warning and log entry, restores access and waits for the picture to return. Run as an ordinary Linux user.
-- `editor/tests/texture-cycle` opens the first map in each of five mods in turn. It waits for an actual player report, stops Play, changes a texture and undoes the edit. It checks the pictures after each step. The optional third argument sets the number of openings, normally 50. The first lighting build of a large map may take several minutes.
+- `editor/tests/texture-cycle` opens the first map in each of five mods in turn. It waits for an actual player report, stops Play, changes a texture and undoes the edit. It checks the pictures after each step. Pass `5` as the third argument for one round of all five mods. The default is 50 openings. The first lighting build of a large map may take several minutes.

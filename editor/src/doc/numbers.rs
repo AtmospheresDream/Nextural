@@ -1,6 +1,21 @@
 use super::manifest::{self, pair};
 use nxparse::gamedata::KeyInfo;
 
+#[derive(PartialEq)]
+pub struct Inputs {
+    pub id: String,
+    pub files: Vec<Vec<u8>>,
+}
+
+impl Inputs {
+    pub fn group(&self) -> nxparse::gamedata::Group<'_> {
+        (
+            &self.id,
+            self.files.iter().map(|b| Some(b.as_slice())).collect(),
+        )
+    }
+}
+
 pub const FILE: &str = "gamedata/numbers.gd";
 pub const LEVELS: [(&str, &str); 7] = [
     ("skill.visitor", "Visitor"),

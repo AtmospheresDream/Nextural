@@ -180,10 +180,14 @@ fn write_zip(folder: &Path, game: &Path, zip: &Zip) -> ZipResult {
 
 type Signals = Vec<(String, BTreeSet<i64>)>;
 
+fn shared_pictures(from: &Snapshot, game: &Path, manifest: &str) -> crate::view::assets::Sources {
+    crate::view::assets::Sources::for_plan(Some(game.to_owned()), from, "", manifest)
+}
+
 fn unfinished(from: &Snapshot, game: &Path, sent: &Signals) -> Vec<Fault> {
     let mut stock = nxmap::stock_textures(game).unwrap_or_default();
     if let Ok(Some(text)) = from.text("mod.txt") {
-        let assets = crate::view::assets::for_build(game, &from.folder, &from.id, &text);
+        let assets = shared_pictures(from, game, &text);
         stock.extend(assets.textures().map(str::to_owned));
     }
     let of = |(file, sent): &(String, BTreeSet<i64>)| {
@@ -1094,6 +1098,28 @@ impl Share {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_marked_for_removal_is_unavailable() -> Result<(), String> {
+        let root = nxrun::files::Scratch(std::env::temp_dir().join(nxrun::files::unused()));
+        std::fs::create_dir_all(&root.0).map_err(|e| e.to_string())?;
+        let folder = crate::doc::disk::create(&root.0, "demo", &crate::doc::starts::ALL[1], "")?;
+        let mut doc = crate::doc::Doc::at(root.0.join("home"));
+        doc.open(&folder)?;
+        let mut from = doc.snapshot().ok_or("no snapshot")?;
+        let file = "mapskin/paint.png";
+        std::fs::create_dir_all(folder.join("mapskin")).map_err(|e| e.to_string())?;
+        std::fs::write(folder.join(file), []).map_err(|e| e.to_string())?;
+        let has = |s: &Snapshot| {
+            shared_pictures(s, &root.0, "")
+                .textures()
+                .any(|n| n == "paint")
+        };
+        assert!(has(&from));
+        from.gone.insert(file.into());
+        assert!(!has(&from));
+        Ok(())
+    }
 
     #[test]
     fn a_zip_made_while_the_maps_build_is_kept() -> std::io::Result<()> {

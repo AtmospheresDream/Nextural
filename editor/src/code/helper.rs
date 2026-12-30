@@ -10,6 +10,7 @@ pub fn is_ours(text: &str) -> bool {
     let (length, digest) = match number(text) {
         2 => (8525, 0xddb1b7ccee298b23),
         3 => (17411, 0x4e8673fa484a4aaa),
+        4 => (24464, 0x5366b448eeadae74),
         _ => return true,
     };
     let old = text.replace("\r\n", "\n");

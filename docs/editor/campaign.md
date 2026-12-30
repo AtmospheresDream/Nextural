@@ -62,7 +62,7 @@ While a single map runs inside Quarry, **From the player** keeps your place and 
 
 Tick **Follow my changes** above the game to reload after you let go of a thing on the plan or finish typing a property. It starts off. A large map may take a while to build and light.
 
-To test one sentence, play the map with Rules enabled. Press **Try it** beside the rule. Click the game to continue. The steps run once, skipping the event and condition. This writes no script and adds nothing to the next Play.
+To test one sentence, choose **View → Rules** before Play. While playing inside Quarry, press **F10** and open the **Script** tab. Click **Try it** beside the rule. Click the game to continue. The steps run once, skipping the event and condition. This writes no script and adds nothing to the next Play.
 
 For full screen, tick **In a window of its own** beside Play. Quarry remembers the choice. Classic and the guided first map use a separate window. On Linux the game needs Foehn and an X11 or XWayland display to play inside Quarry. If it needs its own window, the status bar says why.
 

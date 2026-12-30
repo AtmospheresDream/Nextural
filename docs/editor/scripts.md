@@ -4,14 +4,14 @@ Choose **View > Rules** to make something happen in your map. For a guided try, 
 
 ## Make a rule
 
-Try this in Two Rooms. Select a Hollow in a view and click **When this dies** in Properties. The first time, Quarry asks to let the host run the rules in co-op. Click **Add rule**.
+Open `examples/two_rooms`. In Map Explorer, expand **vault** under **Rooms**. Select **Hollow 2** and click **When this dies** in Properties. The first time, Quarry asks to let the host run the rules in co-op. Click **Add rule**.
 
 1. Click **+ Add condition** and pick **it is the first time**.
-2. Click **show**, then **open a door**. Pick **Door to vault** or **Click in a view** and point to it. Accept the change to format 2. The door keeps its usual behaviour.
-3. Click **+ Add step**, pick **wait**, type `2` and press Enter.
-4. Add **show a message**. Type `Go!` and press Enter.
+2. Click **show**, then **open a door**. Pick **Door to vault** or **Click in a view** and point to it. Click **Add rule** to accept the change to format 2. The door keeps its usual behaviour.
+3. Click **+ Add step**, pick **wait** and click **5**. Press Ctrl+A, type `2` and press Enter.
+4. Click **+ Add step**, pick **show a message** and click **Run!**. Press Ctrl+A, type `Go!` and press Enter.
 
-Click **Play**. When the Hollow dies, the door opens. Two seconds later the player sees “Go!”.
+When Hollow 2 dies, the rule opens the door and shows “Go!” two seconds later. To test it without killing the Hollow, click the green **Play** button. Press **F10** to release the mouse, open the **Script** tab and click **Try it** beside the rule. Click the game to continue.
 
 Click **New rule** to start from a message, or **Examples** to insert a ready-made rule. Click the underlined words to change them. Choose **no condition** to take out an **If**. Use the arrows beside a step to move it, or **Up** and **Down** to swap neighbouring rules. **Copy** puts a second copy below the first. **On** switches a rule off. Ctrl+Z undoes each change.
 

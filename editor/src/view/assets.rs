@@ -1,4 +1,4 @@
-use crate::doc::{Doc, Snapshot, disk};
+use crate::doc::{Doc, Snapshot, disk, numbers::Inputs};
 use crate::window::Waker;
 use nxparse::{mods, vfs};
 use nxrun::files::{COPY_FILE_MAX, plain_file, read_plain, real_dir, walk};
@@ -17,7 +17,7 @@ pub struct Sources {
     pub scripts: Vec<String>,
     pub needs: BTreeSet<String>,
     pub local: Vec<String>,
-    pub data: Vec<Vec<u8>>,
+    pub data: Vec<Inputs>,
     pub before: BTreeMap<(&'static str, &'static str), f64>,
 }
 
@@ -29,6 +29,7 @@ struct Request {
     id: String,
     manifest: Arc<str>,
     gone: BTreeSet<String>,
+    comes: BTreeMap<String, PathBuf>,
 }
 
 pub fn required(game: &Path, id: &str, manifest: &[u8]) -> Result<Vec<String>, String> {
@@ -56,6 +57,7 @@ impl Sources {
             id: from.id.clone(),
             manifest: manifest.into(),
             gone: from.gone.clone(),
+            comes: from.comes.clone(),
         })
     }
 
@@ -174,7 +176,7 @@ impl Sources {
             }
         }
         found.sort();
-        for (file, len) in found {
+        for (file, _) in found {
             if own.is_some_and(|r| r.gone.contains(&file)) {
                 continue;
             }
@@ -185,7 +187,10 @@ impl Sources {
             ) {
                 continue;
             }
-            let path = dir.join(&file);
+            let path = own
+                .and_then(|r| r.comes.get(&file))
+                .cloned()
+                .unwrap_or_else(|| dir.join(&file));
             let Some(meta) = plain_file(&path) else {
                 continue;
             };
@@ -209,21 +214,26 @@ impl Sources {
             self.paths
                 .entry(key)
                 .or_default()
-                .push((path, len, meta.modified().ok()));
+                .push((path, meta.len(), meta.modified().ok()));
         }
         if let Some(summary) = summary {
             self.needs.extend(summary.needs.iter().cloned());
             if summary.script {
                 self.scripts.push(format!("{id}/{}", summary.main))
             }
-            if own.is_none() {
+            if own.is_none() && !summary.gamedata.is_empty() {
+                let mut files = vec![];
                 for file in &summary.gamedata {
                     if let Ok(path) = disk::inside(dir, file)
                         && let Some(data) = read_plain(&path, nxparse::gamedata::FILE_MAX as u64)
                     {
-                        self.data.push(data)
+                        files.push(data)
                     }
                 }
+                self.data.push(Inputs {
+                    id: id.into(),
+                    files,
+                });
             }
         }
     }
@@ -272,11 +282,12 @@ impl Sources {
             out.scan(&path, &id, None, Some(&summary));
         }
         for entries in out.paths.values_mut() {
-            let first = usize::from(entries.first().is_some_and(|f| f.0.starts_with(dir)));
+            let first = usize::from(entries.first().is_some_and(|f| {
+                f.0.starts_with(dir) || request.comes.values().any(|path| path == &f.0)
+            }));
             entries[first..].reverse();
         }
-        out.before =
-            nxparse::gamedata::preview(out.data.iter().map(|v| Some(v.as_slice())).collect());
+        out.before = nxparse::gamedata::preview(out.data.iter().map(Inputs::group).collect());
         out
     }
 }
@@ -308,7 +319,8 @@ impl Library {
             || self.request.folder.as_deref() != doc.folder()
             || self.request.map != doc.map().unwrap_or_default()
             || self.request.manifest != manifest
-            || &self.request.gone != doc.gone();
+            || &self.request.gone != doc.gone()
+            || &self.request.comes != doc.comes();
         let mut changed = false;
         if change {
             self.request = Request {
@@ -318,6 +330,7 @@ impl Library {
                 id: doc.id(),
                 manifest,
                 gone: doc.gone().clone(),
+                comes: doc.comes().clone(),
             };
             self.waiting = None;
             self.checked = None;
@@ -439,6 +452,22 @@ mod tests {
             manifest("library", "requires = pack").as_bytes(),
         );
         assert!(required(game, "mine", mine.as_bytes()).is_err());
+        let mut extra = String::new();
+        for i in 0..16 {
+            let path = format!("gamedata/g{i}.gd");
+            extra.push_str(&format!("gamedata = {path}\n"));
+            put(
+                &format!("mods/library/{path}"),
+                b"[beast_brute]\nhealth=213\n",
+            );
+        }
+        put(
+            "mods/library/mod.txt",
+            manifest("library", &extra).as_bytes(),
+        );
+        let files = for_build(game, &folder, "mine", &mine);
+        assert_eq!(files.before.get(&("gun_shotgun", "damage")), Some(&22.));
+        assert_eq!(files.before.get(&("beast_brute", "health")), Some(&213.));
         let newer = manifest("mine", "requires = base >= 2");
         assert!(
             required(game, "mine", newer.as_bytes())

@@ -514,7 +514,7 @@ fn piece_of(ui: &mut Ui, piece: Piece, room: Area, desk: &mut Desk) {
                     "map.play",
                     room,
                     "Play the changed map where the player stood",
-                    "F9",
+                    resume_key(desk, id),
                     Side::Below,
                 );
             } else {
@@ -552,6 +552,19 @@ fn piece_of(ui: &mut Ui, piece: Piece, room: Area, desk: &mut Desk) {
                 None => {}
             }
         }
+    }
+}
+
+fn resume_key(desk: &Desk, id: Do) -> &str {
+    desk.key(id)
+}
+
+#[test]
+fn the_resume_hint_follows_the_play_key() {
+    let mut desk = Desk::default();
+    for key in ["F7", ""] {
+        desk.keys.insert(Do::Play, key.into());
+        assert_eq!(resume_key(&desk, Do::Play), key);
     }
 }
 

@@ -730,6 +730,49 @@ static void ev_simple(nx_luau_event_kind k)
     nx_luau_dispatch(G.h, &ev, NULL);
 }
 
+static void test_rule_replay(void)
+{
+    FILE *f = fopen("editor/src/code/helper/map.luau", "rb");
+#ifdef _WIN32
+    if (!f)
+        return;
+#endif
+    CHECK(f, "open Quarry rules");
+    if (!f)
+        return;
+    char helper[65536];
+    size_t n = fread(helper, 1, sizeof helper - 1, f);
+    fclose(f);
+    helper[n] = 0;
+    reset();
+    G.use_fake_clock = 1;
+    add_file(0, "scripts/map.luau", helper);
+    add_file(0, "scripts/names/hall.luau", "return {}");
+    add_file(0, "scripts/main.luau",
+             "local events, sent, receive, refused = {}, {}, nil, false\n"
+             "function on(k, f) events[k] = events[k] or {} table.insert(events[k], f) end\n"
+             "local function fire(k) for _, f in events[k] do f() end end\n"
+             "local function yes() return true end\n"
+             "game = { time = function() return 0 end }\n"
+             "player = { get = function() end, give = yes }\n"
+             "world = { map_info = function() return {local_name='hall'} end }\n"
+             "store = { set = yes }\n"
+             "net = { state=yes, is_host=yes, define=yes, on=function(_, f) receive=f end,\n"
+             " peers=function() return {{id=2}} end, send=function(_, _, step)\n"
+             " if not refused and step.value=='b' then refused=true return false end\n"
+             " table.insert(sent, step.value) return true end }\n"
+             "local map = require('map')('hall')\n"
+             "map.rule({'start'}, nil, function() map.give('a') map.give('b') map.give('c') end)\n"
+             "fire('map_start') fire('tick') fire('tick')\n"
+             "receive(2,{map='hall',what='ready'}) fire('tick') fire('tick')\n"
+             "assert(refused and table.concat(sent)=='abc', table.concat(sent))\n"
+             "print('replayed once')\n");
+    start(1, NULL, 0);
+    nx_luau_run_main(G.h);
+    CHECK(log_has(0, "replayed once"), "retry the refused gift without repeating the first");
+    finish();
+}
+
 static void test_trial_imports(void)
 {
     run1("on('tick', function(dt) if math.abs(dt) == 42 then print('trial value') end end)");
@@ -3263,6 +3306,7 @@ static void test_random(void)
 #include "horde.inc"
 int main(void)
 {
+    test_rule_replay();
     test_trial_imports();
     test_environment();
     test_tostring();

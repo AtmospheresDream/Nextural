@@ -21,6 +21,7 @@ type Three = [BTreeSet<String>; 3];
 #[derive(Default)]
 pub struct Stock {
     game: Three,
+    version: u64,
     own: Three,
     asked: Option<PathBuf>,
     waits: Option<Receiver<Three>>,
@@ -63,6 +64,9 @@ fn own(desk: &Desk) -> Three {
 }
 
 pub fn tick(desk: &mut Desk) {
+    if desk.column.stock.version != desk.skins.library.version {
+        refresh(desk);
+    }
     if let Some(why) = desk.column.stock.player.tick() {
         desk.say(&why)
     }
@@ -78,8 +82,13 @@ pub fn tick(desk: &mut Desk) {
     }
 }
 
-fn asks(desk: &mut Desk) {
+fn refresh(desk: &mut Desk) {
     desk.column.stock.own = own(desk);
+    desk.column.stock.version = desk.skins.library.version;
+}
+
+fn asks(desk: &mut Desk) {
+    refresh(desk);
     let stock = &mut desk.column.stock;
     if stock.asked == desk.game {
         return;
@@ -262,4 +271,16 @@ fn list(ui: &mut Ui, name: &str, mut room: Area, ask: &Ask, desk: &mut Desk) -> 
     } else {
         shown(row).to_owned()
     })
+}
+
+#[test]
+fn an_open_list_picks_up_new_music() {
+    let mut desk = Desk::default();
+    asks(&mut desk);
+    let mut files = crate::view::assets::Sources::default();
+    files.local.push("music/change.ogg".into());
+    desk.skins.library.files = files.into();
+    desk.skins.library.version += 1;
+    tick(&mut desk);
+    assert!(desk.column.stock.own[1].contains("@music/change"));
 }

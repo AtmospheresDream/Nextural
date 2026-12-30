@@ -1,19 +1,19 @@
-**Play your map inside Quarry.** Click the green triangle, then click the game. **F10** gives you the mouse back. **Game and plan** shows where you are. Click **Stop** to get the map back, then **Go to player** to look at the spot where you stopped.
+**Play your map inside Quarry.** Click the green triangle, then click the game. **F10** gives you the mouse back. **Game and plan** shows where you are. While a single map is running, choose **From the player** to try an edit where you stood. Tick **Follow my changes** to reload when you finish an edit. The level starts again, including the enemies.
 
-Choose **From the player** to try an edit where you stood. Tick **Follow my changes** to reload when you finish an edit. The level starts again, including the enemies.
+Click **Stop** to get the map back, then **Go to player** to look at the spot where you stopped.
 
 Play uses the light from the 3D view. If it is still being worked out, the game view shows how far it has got. Click **Stop** to cancel. The Outposts examples come with the light already worked out.
 
 ## Try it
 
-- Open Two Rooms and choose **Help → Chapters of the tour → Your first rule**. Under **View → Rules** you can tell a door to open when an enemy dies. Quarry writes the rule into the map's script. You can still edit it by hand.
-- Press **Try it** beside a rule during Play. It runs the steps once, even if the condition is false. New controls such as **Lock** need Nextural 1.1.0-beta.11. Quarry asks before changing the mod to format 2.
-- Move a lamp. The shadows follow while you work. Choose **Map → Light and map properties → Quality** for **Off**, **Old style**, **Normal** or **High**. New maps start at Normal. Old maps keep their lighting until you change it.
+- Choose **Help → Chapters of the tour → Your first rule** to show a message when the map starts. Then try [opening a door when an enemy dies](../editor/scripts.md#make-a-rule) in `examples/two_rooms`. Quarry writes the rule into the map’s script.
+- Open **View → Rules** before Play. During Play, press **F10**, open the **Script** tab and click **Try it** beside a rule. Click the game to continue. It runs the steps once, even if the condition is false. New controls such as **Lock** need Nextural 1.1.0-beta.11. Quarry asks before changing the mod to format 2.
+- Under **Map → Light and map properties**, set **Quality** to **Normal** or **High**. Move a lamp and watch the shadows follow. New maps start at Normal. Old maps keep their lighting until you change it.
 - Point at a lamp in 3D to see its diamond. **Show → Lamp marks** brings them all back. **Show → Light beams** lets you look up through the light from a window, skylight or high lamp. Build, Play and Make ZIP finish the lighting even if the preview is still catching up.
-- Select a beach ball and set **Glows** to **On** in Properties. The light moves with the ball. Name a lamp to switch it on or off with a rule.
-- **Light → Reflections** starts at 25% for a slight sheen. Choose 0% to remove reflections from dry floors, walls and ceilings. Water and glass stay the same. Open the **reflections** example to see a wet floor. Click the floor in 3D and look under **Texture** for **Reflection** and **Roughness**.
+- Search the Toolbox for `beach`, choose **Beach ball** and click inside a room on the plan. Set **Glows** to **On** in Properties. The light moves with the ball. Name a lamp to switch it on or off with a rule.
+- **Reflections** under **Map → Light and map properties** starts at 25% for a slight sheen. At 0%, dry floors, walls and ceilings reflect nothing. Water and glass stay the same. Try [a wet floor in Two Rooms](../editor/reflections.md#one-wet-floor).
 - Search the Toolbox for `health`. The Toolbox shows pictures from your game and mods. Press **Ctrl+M** and choose **Numbers** to compare a weapon's damage with the value before your mod. **Make ZIP** lists other mods the player needs.
-- On a large map, click **Go there** in the 3D view to find the room with the most triangles. **Optimise** groups surfaces for the game. **Load in parts** sends surfaces to the graphics card as they come into view. New maps start with both on.
+- Open `examples/outskirts` in the Sandstone look. In **Split**, click **Most detail in canyon. Go there** to see the room with the most triangles. **Optimise** groups surfaces for the game. **Load in parts** sends surfaces to the graphics card as they come into view. New maps start with both on.
 
 ## Fixed
 
