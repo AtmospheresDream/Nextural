@@ -921,3 +921,22 @@ pub fn keys() -> impl Iterator<Item = KeyInfo> {
 
 #[cfg(test)]
 mod tests;
+
+pub fn preview(files: Vec<Option<&[u8]>>) -> BTreeMap<(&'static str, &'static str), f64> {
+    let rows = vanilla();
+    let source = Mod {
+        id: "preview",
+        campaign: false,
+        files: Some(files),
+    };
+    let Some(program) = compile(&rows, &[source], None, &mut |_, _, _, _| {}) else {
+        return BTreeMap::new();
+    };
+    rows.iter()
+        .zip(program.0)
+        .filter_map(|(row, plan)| {
+            let (value, ..) = plan.evaluate(row.vanilla.number)?;
+            Some(((row.section, row.key), value))
+        })
+        .collect()
+}

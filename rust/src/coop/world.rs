@@ -161,6 +161,34 @@ pub(super) fn decode(b: &[u8], page: &mut Page, out: &mut [Change]) -> Option<i3
     if r.u16()? != 0 || r.u16()? != 1 {
         return None;
     }
+    if page.op == 12 {
+        let count = r.at_most(24)?;
+        let mut seen = 0u128;
+        for _ in 0..count {
+            let bit = 1u128 << r.at_most(127)?;
+            if seen & bit != 0 {
+                return None;
+            }
+            seen |= bit;
+            r.at_most(100)?;
+            r.bytes::<3>()?;
+            r.at_most(100)?;
+            if r.at_most(1)? != 0 {
+                for _ in 0..3 {
+                    r.f32(-1e6, 1e6)?;
+                }
+                let mut norm = 0.;
+                for _ in 0..4 {
+                    let v = r.f32(-1., 1.)?;
+                    norm += v * v;
+                }
+                if !(0.98..=1.02).contains(&norm) {
+                    return None;
+                }
+            }
+        }
+        return (count > 0 && r.done()).then_some(0);
+    }
     if matches!(page.op, 10 | 11) {
         return charge(&mut r, page);
     }
@@ -195,6 +223,45 @@ mod tests {
         b.extend([0, 0, 1, 0]);
         b.extend(data);
         b
+    }
+
+    #[test]
+    fn light_pages_need_a_host_and_a_complete_pose() -> Result<(), &'static str> {
+        let mut p = Page {
+            from: 1,
+            to: 2,
+            channel: 14,
+            load: 3,
+            round: 8,
+            ..Page::default()
+        };
+        let mut b = page(12, 8, 3, &[1, 127, 100, 255, 50, 10, 30, 1]);
+        b.extend([0; 24]);
+        b.extend(1f32.to_le_bytes());
+        assert_eq!(decode(&b, &mut p, &mut []), Some(0));
+        let mut prefix = b.as_slice();
+        while let Some((_, shorter)) = prefix.split_last() {
+            assert_eq!(decode(shorter, &mut p, &mut []), None);
+            prefix = shorter;
+        }
+        p.from = 2;
+        p.to = 1;
+        assert_eq!(decode(&b, &mut p, &mut []), None);
+        p.from = 1;
+        p.to = 2;
+        b.get_mut(29..33)
+            .ok_or("missing light position")?
+            .copy_from_slice(&f32::NAN.to_le_bytes());
+        assert_eq!(decode(&b, &mut p, &mut []), None);
+        assert_eq!(
+            decode(
+                &page(12, 8, 3, &[1, 0, 101, 0, 0, 0, 0, 0]),
+                &mut p,
+                &mut []
+            ),
+            None
+        );
+        Ok(())
     }
 
     #[test]

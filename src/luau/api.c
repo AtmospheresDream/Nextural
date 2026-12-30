@@ -130,7 +130,7 @@ static int known_kind(nx_mod *m, const char *kind)
 }
 
 static const char no_kind[] = "is not a kind of thing in this game, see the names of things in the scripting guide";
-static const char no_pickups[] = "is a pick-up, and scripts cannot spawn those: place it in the map, or hand one out with player.give";
+static const char no_pickups[] = "is a pick-up. Use world.pickup or player.give";
 
 static void need_map(lua_State *L, nx_mod *m)
 {
@@ -539,6 +539,33 @@ static int w_raycast(lua_State *L)
     return 3;
 }
 
+static int light_value(lua_State *L, int arg, int maximum)
+{
+    double n = check_finite(L, arg);
+    if (n < 0 || n > maximum || n != floor(n))
+        luaL_argerrorL(L, arg, maximum == 100 ? "expected a whole percentage from 0 to 100" :
+                                               "expected a whole colour value from 0 to 255");
+    return (int)n;
+}
+
+static int light_set(lua_State *L)
+{
+    nx_mod *m = nx_mod_of(L);
+    int n = lua_gettop(L);
+    if (n != 2 && n != 5 && n != 6)
+        luaL_errorL(L, "light.set needs a name and brightness, optionally red, green, blue and flicker");
+    const char *name = check_name(L, 1, 64);
+    int power = light_value(L, 2, 100), rgb[3];
+    for (int i = 0; n >= 5 && i < 3; ++i)
+        rgb[i] = light_value(L, i + 3, 255);
+    int flicker = n == 6 ? light_value(L, 6, 100) : 0;
+    if (!nx_api_enter(L, m))
+        return fail_false(L);
+    need_map(L, m);
+    lua_pushboolean(L, GAME(m)->light_set && GAME(m)->light_set(CTX(m), name, power, n >= 5 ? rgb : NULL, flicker));
+    return 1;
+}
+
 static int w_trigger(lua_State *L)
 {
     nx_mod *m = nx_mod_of(L);
@@ -600,6 +627,42 @@ static int may_place(nx_mod *m)
         nx_warn_once(m, NX_WARN_LIVE, "live spawned entity limit of all mods together reached");
         return 0;
     }
+    return 1;
+}
+
+static int w_control(lua_State *L)
+{
+    nx_mod *m = nx_mod_of(L);
+    nx_ent_ud *u = check_ent(L, 1);
+    const char *action = check_name(L, 2, 32);
+    if (!nx_api_enter(L, m) || !ent_live(m, u) || !GAME(m)->control)
+        return fail_false(L);
+    need_map(L, m);
+    if (nx_joined(m->h) && (!strcmp(action, "freeze") || !strcmp(action, "wake")))
+        return fail_false(L);
+    nx_game_ent e = {u->index, u->gen};
+    lua_pushboolean(L, changed_world(m, GAME(m)->control(CTX(m), e, action)));
+    return 1;
+}
+
+static int w_pickup(lua_State *L)
+{
+    nx_mod *m = nx_mod_of(L);
+    const char *kind = check_name(L, 1, 64);
+    float pos[3];
+    nx_game_ent e = {0, 0};
+    check_vec(L, 2, pos);
+    if (!nx_api_enter(L, m))
+        return fail_nil(L);
+    need_map(L, m);
+    if (!GAME(m)->pickup || !give_prefix_ok(kind) || !may_place(m))
+        return fail_nil(L);
+    clamp_pos(m, pos);
+    if (!GAME(m)->pickup(CTX(m), kind, pos, &e) || !e.gen)
+        return fail_nil(L);
+    changed_world(m, 1);
+    m->spawned[m->nspawned++] = e;
+    nx_push_ent(L, m, e);
     return 1;
 }
 
@@ -698,6 +761,31 @@ static int p_view(lua_State *L)
     lua_pushvector(L, dir[0], dir[1], dir[2]);
     return 2;
 }
+
+static int stock(lua_State *L, int operation)
+{
+    nx_mod *m = nx_mod_of(L);
+    const char *kind = check_name(L, 1, 64);
+    double n = operation == NX_STOCK_READ ? 0 : check_finite(L, 2);
+    int result;
+    if (n < 0 || n > 9999 || n != floor(n))
+        luaL_argerrorL(L, 2, "use a whole number from 0 to 9999");
+    if (!nx_api_enter(L, m))
+        return operation == NX_STOCK_READ ? fail_nil(L) : fail_false(L);
+    need_map(L, m);
+    int done = GAME(m)->inventory && GAME(m)->inventory(CTX(m), kind, operation, (int)n, &result);
+    if (operation == NX_STOCK_READ) {
+        if (!done)
+            return fail_nil(L);
+        lua_pushinteger(L, result);
+    } else
+        lua_pushboolean(L, changed_world(m, done));
+    return 1;
+}
+
+static int p_inventory(lua_State *L) { return stock(L, NX_STOCK_READ); }
+static int p_set_inventory(lua_State *L) { return stock(L, NX_STOCK_SET); }
+static int p_take(lua_State *L) { return stock(L, NX_STOCK_TAKE); }
 
 static int p_give(lua_State *L)
 {
@@ -1212,11 +1300,14 @@ static int ref_new_table(lua_State *L)
 
 void nx_api_open(lua_State *L, nx_mod *m)
 {
+    static const luaL_Reg light[] = {{"set", light_set}, {NULL, NULL}};
     static const luaL_Reg world[] = {
         {"map_name", w_map_name}, {"map_info", w_map_info}, {"find", w_find}, {"secrets", w_secrets},
         {"raycast", w_raycast},   {"trigger", w_trigger},   {"spawn", w_spawn},
+        {"control", w_control}, {"pickup", w_pickup},
         {"set_next_map", w_set_next_map}, {NULL, NULL}};
     static const luaL_Reg player[] = {
+        {"inventory", p_inventory}, {"set_inventory", p_set_inventory}, {"take", p_take},
         {"get", p_get}, {"give", p_give}, {"view", p_view}, {"set_down", p_set_down}, {NULL, NULL}};
     static const luaL_Reg game[] = {
         {"skill", g_skill}, {"time", g_time}, {"build", g_build}, {"steps", g_steps},
@@ -1262,6 +1353,7 @@ void nx_api_open(lua_State *L, nx_mod *m)
 
     lua_newtable(L);
     builtins = lua_gettop(L);
+    new_lib(L, builtins, "light", light);
     new_lib(L, builtins, "world", world);
     new_lib(L, builtins, "player", player);
     new_lib(L, builtins, "game", game);

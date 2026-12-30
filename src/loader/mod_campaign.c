@@ -1,3 +1,4 @@
+#include "nx_moving.h"
 #include "nx_menu.h"
 #include "mod_coop_rows.h"
 #include <stdlib.h>
@@ -295,6 +296,11 @@ static void begin(nx_regs *r)
         return;
     follows = nx_session_followed() || nx_session_state() == NX_NET_JOINED;
     end_level("load");
+    if (nx.replay) {
+        nx.replay = 0;
+        if (nx.host && nx_scripts_again())
+            nx_log("test run: restart needed");
+    }
     nx_engine_map_reset();
     nx_rows_begin();
     nx_images_release();
@@ -305,6 +311,9 @@ static void begin(nx_regs *r)
         replace_string(map, name);
     const char *before = nx_registry_active_campaign(nx.registry);
     nx_campaign_map(name);
+#ifdef _WIN32
+    nx_pages_begin(name);
+#endif
     if (nx_registry_active_campaign(nx.registry) != before && restoring < 0 && !follows)
         nx_store_new_run(nx.active_slot);
     nx_gamedata_map();
@@ -392,6 +401,7 @@ static void loaded_map(void)
         nx_engine_frame(nx.ctx, 1);
         nx.ctx->in_level = 1;
         nx_rows_loaded(restoring);
+        nx_light_load();
         nx_session_map(!carried && restoring < 0);
         carried = 0;
         int from_save = restoring >= 0;
@@ -597,10 +607,12 @@ const char *nx_refused_file(const char *path, int writing)
 
 static void write_save(game_string str)
 {
+    nx_engine_scenery_rest(1);
     nx_engine_beasts_rest(1);
     nx_coop_people_out();
     ((void (*)(game_string))orig_written)(str);
     nx_engine_beasts_rest(0);
+    nx_engine_scenery_rest(0);
     nx_coop_rules(1);
 }
 

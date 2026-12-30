@@ -67,6 +67,8 @@ export type World = {
     secrets: () -> (number?, number?),
     raycast: (from: vector, to: vector, ignore: Entity?) -> (boolean, vector?, Entity?),
     trigger: (tag: string) -> boolean,
+    control: (target: Entity, action: string) -> boolean,
+    pickup: (kind: string, pos: vector) -> Entity?,
     spawn: (kind: string, pos: vector, ori: vector?) -> Entity?,
     set_next_map: (name: string) -> boolean,
 }
@@ -75,7 +77,11 @@ export type Player = {
     set_down: (on: boolean) -> boolean,
     view: () -> (vector?, vector?),
     give: (kind: string) -> boolean,
+    inventory: (kind: string) -> number?,
+    set_inventory: (kind: string, amount: number) -> boolean,
+    take: (kind: string, amount: number) -> boolean,
 }
+export type Light = { set: (name: string, percent: number, red: number?, green: number?, blue: number?, flicker: number?) -> boolean }
 export type Game = {
     skill: () -> (string, number),
     time: () -> number,
@@ -130,6 +136,7 @@ export type Sync = {
 
 declare world: World
 declare player: Player
+declare light: Light
 declare game: Game
 declare ghost: Ghost
 declare ui: UI

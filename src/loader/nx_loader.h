@@ -57,6 +57,7 @@ const char *nx_mode_name(nx_mode m);
 int nx_proxy_forwards(nx_export e, int tainted);
 void nx_sanitize_name(const char *in, char out[NX_ACH_NAME_MAX + 1]);
 int nx_cmdline_has_nomods(const uint16_t *cl);
+int nx_cmdline_fullworld(const uint16_t *cl);
 
 int nx_bind_check(const nx_addr_entry *e, nx_conv conv, const char *custom, const char **why);
 int nx_bind_allowed(nx_mode mode, const char *id);

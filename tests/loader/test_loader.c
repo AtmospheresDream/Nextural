@@ -479,14 +479,19 @@ static void test_proxy(void)
     CHECK(strlen(s) == NX_ACH_NAME_MAX);
 }
 
-static int cl(const char *s)
+static int cmdline(const char *s, int (*check)(const uint16_t *))
 {
     uint16_t w[256];
     size_t i;
     for (i = 0; s[i] && i < 255; i++)
         w[i] = (uint16_t)(unsigned char)s[i];
     w[i] = 0;
-    return nx_cmdline_has_nomods(w);
+    return check(w);
+}
+
+static int cl(const char *s)
+{
+    return cmdline(s, nx_cmdline_has_nomods);
 }
 
 static void test_cmdline(void)
@@ -502,6 +507,9 @@ static void test_cmdline(void)
     CHECK(!cl("g.exe --nomods"));
     CHECK(!cl(""));
     CHECK(!nx_cmdline_has_nomods(NULL));
+    CHECK(cmdline("game.exe -FULLWORLD", nx_cmdline_fullworld));
+    CHECK(!cmdline("game.exe -fullworldx", nx_cmdline_fullworld));
+    CHECK(!cmdline("game.exe -nomods", nx_cmdline_fullworld));
 }
 
 static void test_binds(void)

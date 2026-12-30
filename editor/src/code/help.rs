@@ -187,6 +187,16 @@ pub const GROUPS: [(&str, &[Help]); 10] = [
                 "How many secrets the player has found and how many the map has in total. Both are nil if unavailable.",
             ),
             help(
+                "world.control",
+                "(thing, action)",
+                "Open or close a door, gate or lift. Also stops, locks, hides, wakes or freezes the right kind of thing.",
+            ),
+            help(
+                "world.pickup",
+                "(kind, at)",
+                "Places a pick-up at this spot. Gives its entity or nil.",
+            ),
+            help(
                 "world.trigger",
                 "(number)",
                 "Sets off everything with this number, as a switch does. The number is written as a text: \"12\".",
@@ -216,6 +226,21 @@ pub const GROUPS: [(&str, &[Help]); 10] = [
                 "player.get",
                 "()",
                 "The player with place and health, or nil while no map runs.",
+            ),
+            help(
+                "player.inventory",
+                "(kind)",
+                "How much the player carries, including loaded rounds. Unknown items give nil.",
+            ),
+            help(
+                "player.take",
+                "(kind, amount)",
+                "Takes from the player. Always leaves at least one health point.",
+            ),
+            help(
+                "player.set_inventory",
+                "(kind, amount)",
+                "Sets the amount the player carries. Use 1 or 0 for a weapon.",
             ),
             help(
                 "player.give",

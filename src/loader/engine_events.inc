@@ -836,6 +836,8 @@ void nx_gamedata_spawned(uint32_t ptr, uint32_t caller, uint32_t placement)
     }
     if (!publish)
         return;
+    if (nx_light_added)
+        nx_light_added(e->handle,runtime_class(e,entity_class(e)));
     if (want_damage || want_death)
         seed(e);
     if (!request || !own_call)

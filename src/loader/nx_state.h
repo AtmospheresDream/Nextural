@@ -11,6 +11,7 @@
 #include "../campaign/nx_campaign.h"
 #include "../content/nx_content.h"
 #include "../gamedata/nx_gamedata.h"
+#include <stdio.h>
 
 #define NX_COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define NX_EPISODE_FILE "nxep.script"
@@ -36,6 +37,7 @@ typedef struct nx_runtime {
     int set_changed, trace_vfs;
     unsigned map_generation;
     int practice;
+    int replay;
     nx_luau *host;
     nx_game_api api;
 } nx_runtime;
@@ -106,6 +108,7 @@ void nx_images_release(void);
 void nx_title_fit(const char *title, const int32_t screen[2], char out[49]);
 void nx_scripts_report(void);
 void nx_scripts_keep(void);
+int nx_author_index(void);
 const char *nx_scripts_again(void);
 static inline int nx_author(void) { return nx.ctx && nx.ctx->test_run == NX_RUN_AUTHOR; }
 void nx_author_begin(const char *map);
@@ -139,6 +142,7 @@ int nx_session_followed(void);
 int nx_session_lobby(void);
 void nx_session_idle(void);
 void nx_steps_background(void);
+void nx_pages_begin(const char *name);
 void nx_screen_new(int in_play);
 void nx_screen_ours(void);
 int nx_gl_has(const char *list, const char *name);
@@ -149,7 +153,6 @@ void nx_coop_draw(void);
 void nx_coop_text_seen(double left, double top, double wide, double tall);
 int nx_coop_person(uint32_t ent, double *hp);
 int nx_coop_making_body(void);
-size_t nx_coop_people(nx_game_ent *out, size_t cap);
 void nx_coop_people_out(void);
 void nx_coop_clean_map(void);
 int nx_coop_goes_on(void);
@@ -174,6 +177,20 @@ int nx_file_write(const char *path, const void *data, size_t len, int append);
 void *nx_file_create(const char *path);
 int nx_file_private(const char *path, const void *data, size_t len);
 extern const nx_save_io nx_file_io;
+
+static inline int nx_file_publish(const char *path, const void *data, size_t len)
+{
+    const nx_save_io *io = &nx_file_io;
+    char temp[NX_VFS_PATH_MAX + sizeof ".tmp"];
+    int n = snprintf(temp, sizeof temp, "%s.tmp", path);
+    if (n < 0 || (size_t)n >= sizeof temp || !io->remove_file(io->ctx, temp))
+        return 0;
+    if (io->write_temp(io->ctx, temp, data, len) && io->replace_file(io->ctx, temp, path))
+        return 1;
+    io->remove_file(io->ctx, temp);
+    return 0;
+}
+
 size_t nx_settings_text(char *out, size_t cap);
 int nx_file_unlinked(const char *path);
 uint64_t nx_file_stamp(const char *path);

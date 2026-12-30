@@ -63,6 +63,7 @@ static int geometry(nx_sha256_ctx *hash, const uint8_t *bytes, size_t size, int 
 void nx_rows_begin(void)
 {
     memset(&selected, 0, sizeof selected);
+    memset(placements.lights, 0, sizeof placements.lights);
     selected.reading = 1;
 }
 
@@ -186,10 +187,13 @@ static void checksum(const companion *c, size_t len, uint8_t sum[32])
 
 void nx_rows_written(int slot)
 {
-    char path[241], temp[241];
+    char path[241];
     size_t n = sizeof(companion) + placements.count * sizeof(coop_row);
     if (!placements.valid)
         return;
+    int lights = memcmp(placements.lights, (uint8_t[128][6]){{0}}, sizeof placements.lights) != 0;
+    if (lights)
+        n += sizeof placements.lights;
     companion *c = calloc(1, n);
     if (!c || !bind_save(slot, path, c->binding)) {
         free(c);
@@ -211,13 +215,13 @@ void nx_rows_written(int slot)
         }
         r->ent.gen = 0;
     }
-    checksum(c, n, c->checksum);
-    strcpy(temp, path);
-    strcat(temp, ".tmp");
-    if (!nx_file_io.write_temp(NULL, temp, c, n) || !nx_file_io.replace_file(NULL, temp, path)) {
-        nx_file_io.remove_file(NULL, temp);
-        nx_log("co-op: could not write the rows for slot %d", slot);
+    if (lights) {
+        c->magic[6] = 2;
+        memcpy(c->rows + c->count, placements.lights, sizeof placements.lights);
     }
+    checksum(c, n, c->checksum);
+    if (!nx_file_publish(path, c, n))
+        nx_log("co-op: could not write the rows for slot %d", slot);
     free(c);
 }
 
@@ -227,12 +231,13 @@ static int restore(int slot)
     uint8_t binding[32], sum[32], *bytes;
     size_t n;
     if (!bind_save(slot, path, binding) ||
-        !nx_file_read(path, sizeof(companion) + COOP_ROWS * sizeof(coop_row), &bytes, &n))
+        !nx_file_read(path, sizeof(companion) + COOP_ROWS * sizeof(coop_row) + sizeof placements.lights, &bytes, &n))
         return 0;
     const companion *c = (const companion *)bytes;
     int ok = 0;
-    if (n < sizeof *c || memcmp(c->magic, "NXROWS\1", 8) || memcmp(c->binding, binding, 32) ||
-        c->count > COOP_ROWS || n != sizeof *c + c->count * sizeof(coop_row))
+    int lights = n >= sizeof *c && !memcmp(c->magic, "NXROWS\2", 8);
+    if (n < sizeof *c || (!lights && memcmp(c->magic, "NXROWS\1", 8)) || memcmp(c->binding, binding, 32) ||
+        c->count > COOP_ROWS || n != sizeof *c + c->count * sizeof(coop_row) + (lights ? sizeof placements.lights : 0))
         goto done;
     if (c->gone[COOP_BITS - 1] & 128)
         goto done;
@@ -256,6 +261,8 @@ static int restore(int slot)
     memcpy(placements.digest, c->proof, 32);
     memcpy(placements.gone, c->gone, COOP_BITS);
     ok = placements.restore();
+    if (ok && lights)
+        memcpy(placements.lights, c->rows + c->count, sizeof placements.lights);
     if (!ok)
         placements.count = 0;
 done:

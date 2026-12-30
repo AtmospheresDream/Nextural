@@ -37,6 +37,8 @@ enum {
 };
 enum { NX_GHOST_STEPS = 108000 };
 
+enum { NX_STOCK_READ, NX_STOCK_SET, NX_STOCK_TAKE };
+
 typedef struct nx_game_api {
     void *ctx;
 
@@ -97,6 +99,10 @@ typedef struct nx_game_api {
     int (*race)(void *ctx, int mod, int limit, int best);
     int (*ghost_pose)(void *ctx, int mod, int step, float pos[3], float ori[3]);
     const char *(*ghost_status)(void *ctx, int mod);
+    int (*inventory)(void *ctx, const char *kind, int operation, int amount, int *result);
+    int (*pickup)(void *ctx, const char *kind, const float pos[3], nx_game_ent *out);
+    int (*control)(void *ctx, nx_game_ent ent, const char *action);
+    int (*light_set)(void *ctx, const char *name, int power, const int *rgb, int flicker);
 } nx_game_api;
 
 #ifdef __cplusplus

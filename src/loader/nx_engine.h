@@ -20,6 +20,7 @@ extern const size_t nx_engine_nbinds;
 int nx_engine_init(nx_ctx *ctx);
 void nx_engine_frame(nx_ctx *ctx, int in_map);
 void nx_engine_map_reset(void);
+size_t nx_coop_people(nx_game_ent *out, size_t cap);
 void nx_engine_shutdown(nx_ctx *ctx);
 void nx_engine_fill_api(nx_game_api *api);
 void nx_engine_set_sink(nx_engine_sink sink, void *user);
@@ -157,6 +158,7 @@ typedef struct nx_beast_watch {
     int (*kill)(nx_game_ent beast, int blown);
     int (*shot)(const nx_shot *shot);
     int (*rise)(void);
+    float (*strength)(float damage, uint32_t who);
     void (*sound)(nx_game_ent beast, const char *name, const float pos[3], float volume);
 } nx_beast_watch;
 
@@ -170,6 +172,7 @@ int nx_engine_hold(nx_game_ent ent, int hide);
 int nx_engine_move(nx_game_ent ent, const float pos[3], float rise);
 int nx_engine_let_go(nx_game_ent ent, int asleep);
 void nx_engine_beasts_rest(int rest);
+void nx_engine_scenery_rest(int rest);
 int nx_engine_beast_end(nx_game_ent ent, int how, uint32_t who);
 int nx_engine_beast_lay(nx_game_ent ent);
 int nx_engine_beast_hurt(nx_game_ent ent, float damage, uint32_t who, int part);

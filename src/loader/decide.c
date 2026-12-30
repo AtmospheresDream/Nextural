@@ -99,9 +99,9 @@ static int lower16(uint16_t c)
     return c >= 'A' && c <= 'Z' ? c + 32 : c;
 }
 
-int nx_cmdline_has_nomods(const uint16_t *cl)
+static int cmdline_flag(const uint16_t *cl, const char *flag)
 {
-    static const char flag[] = "-nomods";
+    size_t len = strlen(flag);
     int argi = 0;
     if (!cl)
         return 0;
@@ -116,16 +116,26 @@ int nx_cmdline_has_nomods(const uint16_t *cl)
             if (*cl == '"') {
                 quoted = !quoted;
             } else {
-                if (n >= sizeof flag - 1 || lower16(*cl) != flag[n])
+                if (n >= len || lower16(*cl) != flag[n])
                     match = 0;
                 n++;
             }
             cl++;
         }
-        if (argi > 0 && match && n == sizeof flag - 1)
+        if (argi > 0 && match && n == len)
             return 1;
         argi++;
     }
+}
+
+int nx_cmdline_has_nomods(const uint16_t *cl)
+{
+    return cmdline_flag(cl, "-nomods");
+}
+
+int nx_cmdline_fullworld(const uint16_t *cl)
+{
+    return cmdline_flag(cl, "-fullworld");
 }
 
 int nx_bind_check(const nx_addr_entry *e, nx_conv conv, const char *custom, const char **why)

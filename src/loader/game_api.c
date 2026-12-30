@@ -1,3 +1,4 @@
+#include "nx_moving.h"
 #include "nx_engine.h"
 #include "engine_platform.h"
 #include "engine_gamedata.h"
@@ -89,6 +90,8 @@ enum entry {
     FLAME_CLIP,
     ALT_FIRE,
     DEMO,
+    GUNS,
+    KEYS,
     NENTRIES
 };
 
@@ -177,7 +180,9 @@ static const struct {
                       {"player.launcher_clip", NX_K_DATA, NX_T_I32, 0, NULL},
                       {"player.flame_clip", NX_K_DATA, NX_T_I32, 0, NULL},
                       {"input.altfire", NX_K_DATA, NX_T_U8, 0, NULL},
-                      {"game.demo", NX_K_DATA, NX_T_U8, 0, NULL}};
+                      {"game.demo", NX_K_DATA, NX_T_U8, 0, NULL},
+                      {"player.guns", NX_K_DATA, NX_T_I32, 0, NULL},
+                      {"player.keys", NX_K_DATA, NX_T_I32, 0, NULL}};
 
 static const nx_addr_entry *entry[NENTRIES];
 static const nx_addr_table *addresses;
@@ -1260,7 +1265,7 @@ static int spawn(void *ctx, const char *kind, const float pos[3], const float or
     return spawn_named(ctx, kind, NULL, pos, ori, out);
 }
 
-static int player_give(void *ctx, const char *kind, nx_game_ent *item)
+static int place_pickup(void *ctx, const char *kind, const float pos[3], nx_game_ent *item)
 {
     static const char *const gifts[] = {
         "gun_tool", "gun_pistol", "gun_shotgun", "gun_shotgun_low", "gun_subgun", "gun_remote", "gun_launcher",
@@ -1270,16 +1275,21 @@ static int player_give(void *ctx, const char *kind, nx_game_ent *item)
         "item_bluekey", "item_greenkey", "item_boot", "item_scuba", "item_nightvision", "food_soda", "food_burger",
         "food_sixpack", "armor_low", "armor_med", "armor_high", "powerup_bucket", "powerup_damage",
         "powerup_sphere"};
-    nx_game_ent player;
-    live_ent *e;
-    float pos[3], hp;
     const size_t n = sizeof gifts / sizeof *gifts;
     size_t i = 0;
     while (i < n && strcmp(kind, gifts[i]))
         ++i;
-    return i < n && player_get(ctx, &player) && (e = resolve(player.index)) &&
+    return i < n && spawn_named(ctx, "xItem", gifts[i], pos, NULL, item);
+}
+
+static int player_give(void *ctx, const char *kind, nx_game_ent *item)
+{
+    nx_game_ent player;
+    live_ent *e;
+    float pos[3], hp;
+    return player_get(ctx, &player) && (e = resolve(player.index)) &&
            read_field(e->ptr, HP, &hp, 4) && hp > 0 && read_field(e->ptr, POS, pos, 12) &&
-           spawn_named(ctx, "xItem", gifts[i], pos, NULL, item);
+           place_pickup(ctx, kind, pos, item);
 }
 
 static int trigger(void *ctx, const char *tag)
@@ -1345,6 +1355,7 @@ static int game_build(void *ctx)
 }
 
 #include "engine_beasts.inc"
+void (*nx_light_added)(nx_game_ent,const char *);
 #include "engine_events.inc"
 #include "engine_ui.inc"
 
@@ -1565,11 +1576,14 @@ static void want(void *ctx, int event)
     arm_map();
 }
 
+#include "engine_rules.inc"
+
 void nx_engine_map_reset(void)
 {
     if (!nx_main_thread())
         return;
     in_map = map_steps = 0;
+    reset_controls();
     reset_hits();
 #ifdef NX_MAP_PLACEMENTS
     reset_rows();
@@ -1633,6 +1647,7 @@ void nx_engine_frame(nx_ctx *ctx, int map)
             else
                 look_all();
         }
+        advance_controls();
         advance_contacts();
         ++map_steps;
     }
@@ -1715,6 +1730,9 @@ void nx_engine_fill_api(nx_game_api *api)
     api->player_view = entry[PLAYER] && entry[VIEW_PLACE] && entry[VIEW_ROTATION] && entry[VIEW_FOLLOW] ?
                        player_view : NULL;
     api->player_give = player_give;
+    api->inventory = inventory;
+    api->control = control;
+    api->pickup = place_pickup;
     api->skill = skill;
     api->time = map_time;
     api->build = game_build;
@@ -1722,4 +1740,53 @@ void nx_engine_fill_api(nx_game_api *api)
     api->ui_text = ui_text;
     api->ui_rect = ui_rect;
     api->ui_message = ui_message;
+}
+
+int nx_engine_glow(nx_game_ent ent, float *rgb, float *rotation, int write, unsigned flags)
+{
+    live_ent *e = resolve(ent.index);
+    if (!e || e->handle.gen != ent.gen || !row[ROTATION] || !row[SHOWN])
+        return 0;
+    uint8_t shown;
+    if (!read_at(e->ptr, row[SHOWN], &shown, 1) || !shown)
+        return 0;
+    static uint32_t field_light;
+    if (!field_light)
+        field_light = nx_addr_of("ent.light");
+    uint32_t light = (flags & NX_TINT) ? row[TINT] : field_light;
+    if (rgb && light) {
+        void *at = span(e->ptr, light, 12, write);
+        if (!at)
+            return 0;
+        if (write)
+            memcpy(at, rgb, 12);
+        else
+            memcpy(rgb, at, 12);
+    }
+    if (rotation) {
+        void *at = span(e->ptr, row[ROTATION], 16, write);
+        if (!at)
+            return 0;
+        if (write)
+            memcpy(at, rotation, 16);
+        else
+            memcpy(rotation, at, 16);
+    }
+    if (flags & 60) {
+        const char *kind = runtime_class(e, entity_class(e));
+        if (kind && (!strcmp(kind, "xBeachBall") || !strcmp(kind, "xBasketBall") || !strcmp(kind, "xHeavyBall") ||
+                     !strcmp(kind, "xBarrel") || !strcmp(kind, "xCrate") || !strcmp(kind, "xExploBarrel") ||
+                     !strcmp(kind, "xFireBarrel") || !strcmp(kind, "xSoccerBall") || !strcmp(kind, "xIceCube") ||
+                     !strcmp(kind, "xOil") || !strcmp(kind, "xTrashBag") || !strcmp(kind, "xTrashCrate") ||
+                     !strcmp(kind, "xExploCrate") || !strcmp(kind, "xOfficeChair"))) {
+            uint32_t *bits = field(e->ptr, FLAGS, 4, 1);
+            if (bits) {
+                if (flags & 12)
+                    *bits = (*bits & ~0x04000000u) | ((flags & 4) ? 0x04000000u : 0);
+                if (flags & 48)
+                    *bits = (*bits & ~0x20000u) | ((flags & 16) ? 0x20000u : 0);
+            }
+        }
+    }
+    return light != 0;
 }

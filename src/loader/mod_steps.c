@@ -534,6 +534,12 @@ static void look(float yaw, float pitch)
         *pitches = nearer(limited(pitch, 1.5f), limited(pitch, 1.5f) - *pitches, most);
 }
 
+void nx_steps_view(float view[2])
+{
+    view[0] = decimal("player.yaw");
+    view[1] = decimal("player.pitch");
+}
+
 void nx_steps_look(float yaw, float pitch) { look(yaw, pitch); }
 
 static void look_at(vec to)

@@ -286,3 +286,13 @@ test-loader-wine: $(LOADER_WIN32_OUT)
 
 TEST_TARGETS += test-loader
 WIN32_TARGETS += $(LOADER_WIN32_OUT)
+
+$(LOADER_NAT)/world-pages: tests/loader/world_pages.c $(LOADER_DIR)/world_pages.inc
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_NATIVE) -I$(LOADER_DIR) -o $@ $<
+
+.PHONY: test-world-pages
+test-world-pages: $(LOADER_NAT)/world-pages
+	$<
+
+test-loader: test-world-pages

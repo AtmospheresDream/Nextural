@@ -63,7 +63,7 @@ static void manifest_cases(void)
         { BASE "[campaign]\n", NX_MOD_SYNTAX },
         { BASE "[map a] garbage\n", NX_MOD_SYNTAX },
         { "format=1\nid=alpha\ntitle=Alpha\n", NX_MOD_REQUIRED },
-        { "format=2\nid=alpha\ntitle=Alpha\nversion=1.0.0\n", NX_MOD_VALUE },
+        { "format=2\nid=alpha\ntitle=Alpha\nversion=1.0.0\n", NX_MOD_OK },
         { "format=1\nid=a__b\ntitle=Alpha\nversion=1.0.0\n", NX_MOD_VALUE },
         { "format=1\nid=alpha\ntitle=\nversion=1.0.0\n", NX_MOD_VALUE },
         { "format=1\nid=alpha\ntitle=Bad\"Title\nversion=1.0.0\n", NX_MOD_VALUE },
@@ -399,7 +399,7 @@ static void misplaced(void)
     make_mod(dir, "lib", "");
     make_mod(dir, "needy", "requires=lib>=2\n");
     make_mod(dir, "lost", "requires=ghost=1.0.0\n");
-    folder(dir, "later"); write_file(dir, "later/mod.txt", "format=2\n");
+    folder(dir, "later"); write_file(dir, "later/mod.txt", "format=3\n");
     write_file(dir, "pack.zip", "PK"); write_file(dir, "readme.txt", "no mod");
     folder(dir, "moon_jump-main"); write_file(dir, "moon_jump-main/mod.txt", "format=1\nid=moon_jump\n");
     folder(dir, "Nested Mod"); make_mod(dir, "Nested Mod/inner", "");

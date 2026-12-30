@@ -17,6 +17,9 @@ typedef struct {
 } coop_row;
 
 typedef struct {
+    uint8_t lights[128][6];
+    size_t (*light_page)(uint8_t *, unsigned);
+    void (*read_lights)(const uint8_t *, uint32_t);
     coop_row at[COOP_ROWS];
     uint16_t count;
     uint8_t valid, failed, restored, digest[32], gone[COOP_BITS];

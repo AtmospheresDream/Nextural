@@ -12,6 +12,7 @@ int nx_steps_frame(void);
 int nx_steps_idle_hook(void);
 int nx_steps_begun(void);
 int nx_steps_stand(const float feet[3]);
+void nx_steps_view(float view[2]);
 void nx_steps_look(float yaw, float pitch);
 int nx_steps_fill(float health);
 int nx_test_run_shot(void);

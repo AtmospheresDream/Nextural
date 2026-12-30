@@ -51,6 +51,46 @@ static int init(nx_ctx *ctx)
     return -1;
 }
 
+int nx_author_index(void)
+{
+    if (!nx_author() || nx.set.enabled_count != 1 || nx.active_slot != 0)
+        return 0;
+    nx_mod_record *m = nx_slot(0);
+    nx_vfs_mapdir dirs[NX_MAPS_MAX];
+    size_t count = 0;
+    int slot;
+    if (!m || m->manifest.map_count > NX_COUNT(dirs))
+        return 0;
+    for (size_t i = 0; i < m->manifest.map_count; ++i)
+        if (m->manifest.maps[i].explicit_dir)
+            dirs[count++] = (nx_vfs_mapdir){m->manifest.maps[i].dir, m->manifest.maps[i].id};
+    unsigned char bad[NX_MODS_DISCOVERY_MAX] = {0};
+    nx_vfs_index *next = nx_vfs_index_new();
+    if (!next)
+        return 0;
+    if (nx_vfs_index_add_mod(next, m->folder, dirs, count, &slot) ||
+        nx_vfs_index_scan(next, slot, m->root, index_error, bad) || bad[m - nx.set.mods]) {
+        nx_vfs_index_free(next);
+        return 0;
+    }
+    nx_vfs_index_finish(next, NULL, NULL);
+    size_t n = nx_vfs_index_count(next);
+    unsigned char *allowed = calloc(n + 1, 1);
+    if (!allowed) {
+        nx_vfs_index_free(next);
+        return 0;
+    }
+    for (size_t i = 0; i < n; ++i)
+        allowed[i] = !nx_vfs_index_at(next, i)->loader_only;
+    nx_write_lock();
+    nx_vfs_index_free(nx.index);
+    free(nx.admitted);
+    nx.admitted = allowed;
+    nx.index = next;
+    nx_write_unlock();
+    return 1;
+}
+
 enum { ASSET_MISSING = -2, ASSET_EPISODES = -1 };
 
 static int usable(size_t entry) { return nx.admitted[entry] && nx.admitted[entry] != NX_FILE_FULL; }

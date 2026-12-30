@@ -5,11 +5,13 @@
 #include "../../src/online/nx_online.h"
 #include "../../src/online/nx_signin.h"
 #include "nx_loader.h"
+#include "nx_moving.h"
 #include "mod_match.h"
 #include "mod_online.h"
 #include "net_int.h"
 #include "engine_gamedata.h"
 #include "mod_coop.h"
+#include "mod_coop_rows.h"
 #include "mod_replica.h"
 #include <math.h>
 #include <assert.h>
@@ -192,6 +194,16 @@ int nx_engine_actor(nx_game_ent ent, nx_actor *out)
     (void)out;
     return 0;
 }
+void (*nx_light_added)(nx_game_ent, const char *);
+int nx_engine_glow(nx_game_ent ent, float *rgb, float *rotation, int write, unsigned flags)
+{
+    (void)ent;
+    (void)rgb;
+    (void)rotation;
+    (void)write;
+    (void)flags;
+    return 0;
+}
 size_t nx_engine_actors(int (*want)(const char *kind), unsigned part, unsigned parts, nx_actor *out,
                         size_t cap)
 {
@@ -258,6 +270,12 @@ int nx_engine_use(nx_game_ent ent, uint32_t who)
 }
 void nx_engine_map_reset(void) {}
 static int rests;
+static int scenery_rest;
+void nx_engine_scenery_rest(int rest)
+{
+    assert(rest == !scenery_rest);
+    scenery_rest = rest;
+}
 void nx_engine_beasts_rest(int rest)
 {
     assert(rest == !(rests % 2));
@@ -344,6 +362,7 @@ void nx_test_run_frame(void) {}
 #endif
 void nx_steps_background(void) {}
 static int screen_in_play;
+void nx_pages_begin(const char *name) { (void)name; }
 void nx_screen_new(int in_play) { screen_in_play = in_play; }
 void nx_screen_ours(void) {}
 void nx_screen_report(void) {}
@@ -927,7 +946,7 @@ static void write_bytes(const char *path, const void *data, size_t len)
 
 static void fake_write_slot(gd_path path)
 {
-    assert(rests % 2);
+    assert(scenery_rest && rests % 2);
     char physical[241];
     assert(nx_save_redirect(1, nx_save_current(), NX_SAVE_TEMP, "tempsave.sav", physical) == NX_SAVE_REDIRECTED);
     assert(!access(physical, F_OK));
@@ -1178,6 +1197,10 @@ static void gameplay_lifetime(nx_ctx *ctx)
     slot_call("save.written", "save/slot8.sav");
     assert(!strncmp(nx.notice, "Not saved: ", 11) && !nx_file_missing("modsaves/campaign/camp/slot8.sav") &&
            !remove("modsaves/campaign/camp/slot8.sav"));
+    assert(!make_dir("modsaves/campaign/camp/slot8.gdb"));
+    slot_call("save.written", "save/slot8.sav");
+    assert(nx_file_missing("modsaves/campaign/camp/slot8.gdb.tmp"));
+    assert(!rmdir("modsaves/campaign/camp/slot8.gdb") && !remove("modsaves/campaign/camp/slot8.sav"));
 #endif
     slot_call("save.written", "save/slot8.sav");
     assert(!nx.notice[0]);
@@ -1426,6 +1449,15 @@ static void pages_test(nx_ctx *ctx)
     nx.skipped_count = 1;
     press(-1);
     assert(drew("Mods (") && drew("Not loaded (1)") && drew("the lower one wins"));
+    press(94);
+    press(-1);
+    assert(drew("Quality") && drew("> Normal"));
+    press(98);
+    press(-1);
+    assert(drew("> High") && nx.set.active.lighting == 4);
+    press(97);
+    press(BACK);
+    press(-1);
     strcpy(nx.set.mods[station].manifest.title, "A campaign with a very long title for the menu");
     press(-1);
     assert(drew("...  1.2.3  warning"));
@@ -2464,8 +2496,8 @@ static void host_sends_and_goes(nx_ctx *ctx)
     nx_mod_net.frame(ctx, 0);
     assert(!nx_session_over());
     nx_net_leave(peer);
-    nx_mod_net.frame(ctx, 0);
-    assert(nx_session_over() && noted(peer, "The next one has a new code."));
+    assert(both_until(ctx, peer, noted, "The next one has a new code."));
+    assert(nx_session_over());
     *binding(&nx_mod_menu, "menu.frame")->orig = original_frame;
     menu_open = 1;
     clicks();
@@ -2611,6 +2643,29 @@ static size_t surfaces(char *out, int rows)
     for (int i = 0; i < rows; ++i)
         n += (size_t)sprintf(out + n, "<mesh skin='S%d'/>", i);
     return n + (size_t)sprintf(out + n, "</vecsurf>");
+}
+
+static void large_map_format(void)
+{
+    static char rows[32768];
+    size_t n = (size_t)sprintf(rows, "<vecsurf>");
+    for (int i = 0; i < 513; ++i)
+        n += (size_t)sprintf(rows + n, "<zone type=\"vis\"/>");
+    n += (size_t)sprintf(rows + n, "</vecsurf>");
+    put("mods/campaign/maps/map_first/many.zone", rows);
+    const char *path = "custom/map_campaign__first/map.zone";
+    const nx_vfs_entry *source = nx_vfs_resolve(nx.index, path, strlen(path), -1);
+    assert(source);
+    nx_mod_record *mod = nx_slot(source->slot);
+    nx_vfs_entry e = {path, "maps/map_first/many.zone", n, source->slot, 1};
+    unsigned char *bytes;
+    size_t len;
+    assert(mod->manifest.format == 1);
+    assert(!nx_checked_read(&e, SIZE_MAX, &bytes, &len) && !bytes && !len);
+    mod->manifest.format = 2;
+    assert(nx_checked_read(&e, SIZE_MAX, &bytes, &len) && len == n);
+    free(bytes);
+    mod->manifest.format = 1;
 }
 
 static void missing_pictures(void)
@@ -3113,6 +3168,23 @@ static void test_longest(nx_ctx *ctx)
     nx_mod_vfs.shutdown(ctx);
 }
 
+static void test_light_switch(void)
+{
+    nx_lamps.generation = nx.map_generation;
+    nx_lamps.n = 1;
+    strcpy(nx_lamps.sources[0].base.name, "Beacon");
+    const int rgb[] = {20, 30, 40};
+    const uint8_t saved[] = {1, 50, 20, 30, 40, 5};
+    assert(nx_light_set(NULL, "Beacon", 50, rgb, 5));
+    assert(!nx_light_set(NULL, "Other", 0, NULL, 0));
+    assert(!nx_light_set(NULL, "Beacon", 101, NULL, 0));
+    assert(!memcmp(placements.lights[0], saved, sizeof saved));
+    assert(nx_light_set(NULL, "Beacon", 0, NULL, 0));
+    assert(nx_lamps.sources[0].level == 0 && placements.lights[0][1] == 0);
+    memset(&nx_lamps, 0, sizeof nx_lamps);
+    memset(placements.lights[0], 0, sizeof placements.lights[0]);
+}
+
 int main(int argc, char **argv)
 {
     nx_ctx ctx = {.mode = NX_MODE_MODDED,
@@ -3150,6 +3222,7 @@ int main(int argc, char **argv)
         return 0;
     }
     assert(!make_dir("modsaves/global"));
+    test_light_switch();
     mod("campaign", "scope=campaign\nsaves_from=1.0.0,1.1.0\nscript=scripts/main.luau\ngamedata=gamedata/health.gd\n[campaign "
                     "camp]\ntitle=Station\nepisode=ep\n[episode ep]\ntitle=Station "
                     "One\nmaps=first ending\n[map first]\ntitle=Till I Fall In\n");
@@ -3269,6 +3342,7 @@ int main(int argc, char **argv)
     assert(!nx.set.mods[record("large")].enabled && nx.set.mods[record("global")].enabled);
     slow_files(&ctx);
     assert(!nx_mod_filter.init(&ctx) && !admitted("data/torn.png"));
+    large_map_format();
     assert(!make_dir("modsaves/_tainted"));
     put("modsaves/_tainted/globsave.save",
         "SETREACH 3 \r\nSETMAPSTAT 0 1 5 8 \r\nSETMAPSTAT 2 2 6 9\nSETMAPSTAT 25 1 1 1\nSETMAPSTAT -1 1 1 1\n"

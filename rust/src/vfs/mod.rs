@@ -138,7 +138,7 @@ impl Path {
 
 const EXTENSIONS: &[&[u8]] = &[
     b"png", b"ogg", b"wav", b"mdx4", b"xskb", b"xska", b"xms", b"xfnt", b"script", b"surf",
-    b"zone", b"mdv4", b"pbin", b"luau", b"gd", b"txt",
+    b"zone", b"mdv4", b"pbin", b"nxr", b"luau", b"gd", b"txt",
 ];
 
 fn ext_allowed(ext: &[u8]) -> bool {

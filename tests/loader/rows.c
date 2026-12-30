@@ -58,9 +58,18 @@ int nx_file_read(const char *path, size_t cap, unsigned char **data, size_t *len
     return 1;
 }
 
+static int leftover = 1;
+static int remove_temp(void *ctx, const char *path)
+{
+    assert(!ctx && !strcmp(path, "slot3.rows.tmp"));
+    leftover = 0;
+    return 1;
+}
+
 static int temp(void *ctx, const char *path, const void *data, size_t len)
 {
     assert(!ctx && !strcmp(path, "slot3.rows.tmp") && len <= sizeof disk);
+    assert(!leftover);
     size = len;
     memcpy(disk, data, len);
     return 1;
@@ -70,7 +79,7 @@ static int publish(void *ctx, const char *from, const char *to)
 {
     return !ctx && !strcmp(from, "slot3.rows.tmp") && !strcmp(to, "slot3.rows");
 }
-const nx_save_io nx_file_io = {.write_temp = temp, .replace_file = publish};
+const nx_save_io nx_file_io = {NULL, remove_temp, temp, publish};
 
 int coop_actor_at(unsigned i, nx_actor *a)
 {
@@ -138,5 +147,14 @@ int main(void)
     --size;
     load_map(3);
     assert(!placements.valid && bound == 1);
+    load_map(-1);
+    placements.lights[127][0] = 1;
+    placements.lights[127][1] = 66;
+    nx_rows_written(3);
+    load_map(3);
+    assert(placements.valid && placements.lights[127][1] == 66);
+    disk[size-1] ^= 1;
+    load_map(3);
+    assert(!placements.valid && !placements.lights[127][1]);
     puts("co-op: save rows, changed level, rules and damaged files passed");
 }

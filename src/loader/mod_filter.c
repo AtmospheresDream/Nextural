@@ -45,6 +45,10 @@ int nx_checked_read(const nx_vfs_entry *e, size_t max, unsigned char **buf, size
     nx_vfs_err v;
     *buf = NULL;
     *len = 0;
+    if (m && nx_reflections_too_large(e->vpath, e->size)) {
+        refused(m, e, "room pictures too large");
+        return 0;
+    }
     if (!m || !m->enabled || e->size > max)
         return 0;
     v = nx_vfs_read(m->root, e->src, e->size, buf, len);
@@ -68,6 +72,19 @@ int nx_checked_read(const nx_vfs_entry *e, size_t max, unsigned char **buf, size
     }
     if (c == NX_CONTENT_E_LATE)
         return -1;
+    if (!c && m->manifest.format == 1) {
+        const char *file = strrchr(e->vpath, '/');
+        if (file && (!strcmp(file, "/map.mdx4") || !strcmp(file, "/map.zone")) &&
+            nx_content_needs_two(!strcmp(file, "/map.zone"), *buf, *len)) {
+            refused(m, e, "large maps need format = 2 in mod.txt");
+            leave_out(e, 0);
+            nx_room_take(e->vpath, room, 0);
+            free(*buf);
+            *buf = NULL;
+            *len = 0;
+            return 0;
+        }
+    }
     if (c) {
         refused(m, e, nx_content_strerror(c));
         leave_out(e, 0);

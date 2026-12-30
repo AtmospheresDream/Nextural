@@ -36,6 +36,7 @@ enum screen {
     ACCOUNT,
     PLAYED,
     SUPPORT,
+    LIGHTING,
     GET,
     GET_MOD,
     FROM_DISK,
@@ -309,7 +310,9 @@ static void mod_list(void)
                   "the game, so that there is a file like mods/hello_world/mod.txt. Then start the game "
                   "again.");
     } else if (n > 1)
-        label(306, "If two mods change the same thing, the lower one wins.");
+        label(306, "If mods clash, the lower one wins.");
+    if (button(94, 476, 298, 144, "Lighting"))
+        set_page(LIGHTING);
     if (nx.skipped_count) {
         snprintf(s, sizeof s, "Not loaded (%u)", (unsigned)nx.skipped_count);
         if (button(53, !crowded ? 408 : updated ? 276 : 240, 8, crowded && updated ? 208 : 212, s))
@@ -353,6 +356,32 @@ static void mod_list(void)
     block(214, 362, 406, *notice ? 2 : 3, nx.notice);
     label(394, "%s", notice);
     pager(n, 8);
+}
+
+static void lighting(void)
+{
+    static const char *const names[] = {"Off", "Old style", "Normal", "High"};
+    static const char *const tips[] = {"Even light on walls and floors.", "Hard edges, no reflections.",
+                                       "Soft reflections of the room and lamps.", "Sharper reflections on smooth surfaces."};
+    label(24, "Lighting");
+    label(64, "Quality");
+    for (unsigned i = 0; i < NX_COUNT(names); ++i) {
+        int y = 96 + (int)i * 48;
+        int chosen = nx.set.active.lighting ? nx.set.active.lighting : 3;
+        char text[32];
+        snprintf(text, sizeof text, "%s%s", chosen == (int)i + 1 ? "> " : "", names[i]);
+        if (button(95 + i, 20, y, 166, text)) {
+            nx_mod_active active = nx.set.active;
+            active.lighting = (unsigned char)(i + 1);
+            if (nx_active_save(&active))
+                nx.set.active.lighting = active.lighting;
+            else
+                nx_notice("Could not save lighting in mods/active.txt.");
+        }
+        block(200, y + 6, 420, 2, tips[i]);
+    }
+    paragraph(308, 3, "The map sets the highest quality. Older maps and the original game keep their own lighting.");
+    paragraph(370, 2, nx.notice);
 }
 
 static void skipped(void)
@@ -1543,6 +1572,9 @@ static void draw(void)
         break;
     case SUPPORT:
         support();
+        break;
+    case LIGHTING:
+        lighting();
         break;
     case DETAIL:
         detail();

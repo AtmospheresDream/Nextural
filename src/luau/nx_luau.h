@@ -136,6 +136,7 @@ typedef struct nx_luau_config {
 nx_luau *nx_luau_create(const nx_luau_config *cfg, const nx_luau_mod_config *mods, size_t n);
 void nx_luau_set_branch(nx_luau *h, int (*choose)(int mod, const char *name));
 void nx_luau_run_main(nx_luau *h);
+int nx_luau_trial(nx_luau *h, int slot, const unsigned char *source, size_t len);
 int nx_luau_dispatch(nx_luau *h, const nx_luau_event *ev, double *amount);
 void nx_luau_tick_begin(nx_luau *h, double dt);
 void nx_luau_tick_end(nx_luau *h);

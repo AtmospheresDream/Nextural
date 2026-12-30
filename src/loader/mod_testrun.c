@@ -7,6 +7,8 @@
 #include <string.h>
 #include <windows.h>
 
+#include "quarry.inc"
+
 #define PLAN "mods/test_run.txt"
 #define HEADER 54
 #define MENU_MS 1500
@@ -18,9 +20,12 @@
 #define AFTER_MS 2000
 
 static enum { OFF, WAIT_MENU, LOADING, PLAYING, CLOSING, CLOSED } phase;
+static HANDLE report;
+static ULONGLONG reported;
 static struct {
     char map[241];
     int skill, seconds, shots, taken, route, author, has_place, has_view, again;
+    int pause_after, blocked, menu_was_open, embedded;
     int film, holds, from, secrets, over, whole, keep;
     float place[3], view[2];
     unsigned generation, placed, filmed;
@@ -108,6 +113,16 @@ void nx_test_run_open(void)
     nx.ctx->test_run = plan.author ? NX_RUN_AUTHOR : NX_RUN_TOOL;
     enter(WAIT_MENU);
     if (plan.author) {
+        if (GetEnvironmentVariableW(L"QUARRY_PLAY", NULL, 0)) {
+            quarry_window();
+            report = nx_file_create("mods/test_view.txt");
+            if (report) {
+                nx_log("test run: reporting to Quarry");
+                nx_log("test run: live edits");
+            }
+            if (pane || GetEnvironmentVariableW(L"QUARRY_X11", NULL, 0))
+                nx_film_own_settings();
+        }
         nx_log("test run: map=%s skill=%d, the author plays, Steam left out, nothing is saved",
                plan.map[0] ? plan.map : "(first)", plan.skill);
         if (plan.keep)
@@ -195,20 +210,104 @@ int nx_test_run_shot(void)
     return plan.taken;
 }
 
+static int on_its_map(void);
+
+static void replay(const char *order)
+{
+    nx_game_ent me;
+    if (phase != PLAYING || !on_its_map() || nx_session_state() || !nx_author_index())
+        goto failed;
+    plan.blocked = !strcmp(order, "blocked");
+    plan.has_place = !strcmp(order, "replay") && nx.api.player_get && nx.api.ent_pos &&
+                     nx.api.player_get(nx.api.ctx, &me) && nx.api.ent_pos(nx.api.ctx, me.index, plan.place);
+    plan.has_view = plan.has_place;
+    if (plan.has_view) {
+        nx_steps_view(plan.view);
+        plan.view[0] /= DEGREE;
+        plan.view[1] /= DEGREE;
+    }
+    plan.generation = nx.map_generation;
+    plan.again = 0;
+    enter(LOADING);
+    nx_author_begin(plan.map);
+    nx.replay = 1;
+    nx_log("test run: reloading %s", plan.map);
+    if (nx_menu_start(plan.map, plan.skill)) {
+        uint8_t *inactive = (uint8_t *)(uintptr_t)nx_addr_of("window.inactive");
+        if (inactive && *inactive) {
+            plan.pause_after = 1;
+            *inactive = 0;
+        }
+        return;
+    }
+failed:
+    nx.replay = 0;
+    nx_log("test run: restart needed");
+}
+
 static void read_orders(void)
 {
     char text[32] = "";
     unsigned char *data;
     size_t len;
     ULONGLONG now = GetTickCount64();
+    fit_child(now);
+    if (plan.embedded && phase == PLAYING) {
+        const uint8_t *inactive = (const uint8_t *)(uintptr_t)nx_addr_of("window.inactive");
+        int *menu = (int *)(uintptr_t)nx_addr_of("menu.open");
+        if (inactive && menu) {
+            if (!*inactive)
+                plan.menu_was_open = *menu;
+            else if (!plan.menu_was_open && *menu == 1)
+                *menu = 0;
+        }
+    }
+    if (report && phase < CLOSING && phase != LOADING && now - reported >= 125 &&
+        (phase != PLAYING || plan.placed == nx.map_generation || !on_its_map())) {
+        nx_game_ent me;
+        float at[3] = {0};
+        int here = phase == PLAYING && nx.ctx->in_level && nx.api.player_get && nx.api.ent_pos &&
+                   nx.api.player_get(nx.api.ctx, &me) && nx.api.ent_pos(nx.api.ctx, me.index, at);
+        int inside_game = child || GetEnvironmentVariableW(L"QUARRY_ATTACHED", NULL, 0);
+        plan.embedded = inside_game;
+        DWORD wrote;
+        char row[384] = "";
+        reported = now;
+        if (inside_game) {
+            const int32_t *size = (const int32_t *)(uintptr_t)nx_addr_of("ui.screen");
+            HWND window = (gl.device || gl_ready()) && gl.device ? WindowFromDC(gl.device()) : NULL;
+            RECT view;
+            if (window && size && GetClientRect(window, &view) && view.right > 0 && view.bottom > 0 &&
+                (view.right != size[0] || view.bottom != size[1]))
+                PostMessageW(window, WM_SIZE, SIZE_RESTORED, MAKELPARAM(view.right, view.bottom));
+        }
+        float view[2] = {0};
+        if (here)
+            nx_steps_view(view);
+        snprintf(row, sizeof row, "%lu %d %.2f %.2f %.2f %s %lu\n%.3f %.3f %lu\n",
+                 (unsigned long)now, inside_game, at[0], at[1] - 80.0f, at[2], here ? nx.map : "-",
+                 (unsigned long)now, view[0] / DEGREE, view[1] / DEGREE, (unsigned long)now);
+        if (SetFilePointer(report, 0, NULL, FILE_BEGIN) == 0)
+            WriteFile(report, row, sizeof row, &wrote, NULL);
+    }
     if (now - plan.read >= ORDERS_MS) {
         plan.read = now;
-        if (nx_file_read(NX_STEPS_ORDERS, sizeof text - 1, &data, &len)) {
-            memcpy(text, data, len);
+        if (nx_file_read(NX_STEPS_ORDERS, report ? 16400 : sizeof text - 1, &data, &len)) {
+            if (!nx_file_io.remove_file(NULL, NX_STEPS_ORDERS)) {
+                free(data);
+                return;
+            }
+            memcpy(text, data, len < sizeof text ? len : sizeof text - 1);
+            if (report && !strncmp(text, "try\n", 4)) {
+                int ok = phase == PLAYING && on_its_map() && nx_session_state() != NX_NET_JOINED &&
+                         nx_luau_trial(nx.host, nx.active_slot, data + 4, len - 4);
+                nx_log("test run: rule %s", ok ? "queued" : "unavailable");
+            }
             free(data);
-            nx_file_io.remove_file(NULL, NX_STEPS_ORDERS);
             if (!strncmp(text, "end", 3))
                 enter(CLOSING);
+            else if (report && (!strcmp(text, "replay") || !strcmp(text, "restart") || !strcmp(text, "blocked")))
+                replay(text);
             else if (!strncmp(text, "scripts", 7))
                 plan.again = 1;
         }
@@ -237,7 +336,9 @@ static void put_down(void)
         !nx.api.player_get(nx.api.ctx, &me))
         return;
     plan.placed = nx.map_generation;
-    const char *why = plan.has_place ? nx_author_floor(plan.place, feet) : "no place was given";
+    reported = 0;
+    const char *why = plan.blocked ? "the old position is now blocked" :
+                      plan.has_place ? nx_author_floor(plan.place, feet) : "no place was given";
     if (!why && !nx_steps_stand(feet))
         why = "the player cannot be moved";
     if (why) {
@@ -343,9 +444,10 @@ void nx_test_run_frame(void)
     ULONGLONG spent = GetTickCount64() - plan.since;
     HWND window;
     plan.framed = GetTickCount64();
-    if (plan.author)
+    if (plan.author) {
         read_orders();
-    else if (phase != OFF && !plan.author)
+        spent = GetTickCount64() - plan.since;
+    } else if (phase != OFF && !plan.author)
         nx_steps_awake(phase == PLAYING);
     switch (phase) {
     case LOADING:
@@ -364,6 +466,13 @@ void nx_test_run_frame(void)
         }
         if (plan.author) {
             put_down();
+            if (plan.pause_after && plan.placed == nx.map_generation) {
+                uint8_t *inactive = (uint8_t *)(uintptr_t)nx_addr_of("window.inactive");
+                if (inactive && !controls)
+                    *inactive = 1;
+                plan.menu_was_open = 0;
+                plan.pause_after = 0;
+            }
             nx_steps_fill((float)plan.keep);
             break;
         }

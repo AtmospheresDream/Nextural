@@ -1315,6 +1315,48 @@ void nx_luau_run_main(nx_luau *h)
     }
 }
 
+typedef struct {
+    nx_mod *mod;
+    char *code;
+    size_t size;
+    int ok;
+} trial;
+
+static int try_rule(lua_State *L)
+{
+    trial *t = lua_touserdata(L, 1);
+    nx_mod *m = t->mod;
+    lua_getref(L, m->ref_msgh);
+    int handler = lua_gettop(L);
+    if (!load_code(L, "@Try it", t->code, t->size) &&
+        nx_protected(m, L, 0, 0, handler, NX_LUAU_CALL_BUDGET_US) == NX_OK) {
+        t->ok = 1;
+    } else {
+        size_t len;
+        const char *msg = top_message(L, &len);
+        nx_luau_log(m, "error", msg, len);
+        tell_error(m, msg, len);
+    }
+    return 0;
+}
+
+int nx_luau_trial(nx_luau *h, int slot, const unsigned char *source, size_t len)
+{
+    if (!h || h->depth || slot < 0 || (size_t)slot >= h->nmods || !source ||
+        !len || len > 16384 || !nx_luau_source_ok(source, len))
+        return 0;
+    nx_mod *m = &h->mods[slot];
+    if (m->status != NX_LUAU_RUNNING)
+        return 0;
+    trial t = {m, NULL, 0, 0};
+    t.code = nx_luau_compile(source, len, &t.size);
+    if (!t.code)
+        return 0;
+    int ok = nx_enter_mod(m, try_rule, &t);
+    free(t.code);
+    return ok && t.ok;
+}
+
 static int setup_state(lua_State *L)
 {
     nx_mod *m = (nx_mod *)lua_touserdata(L, 1);

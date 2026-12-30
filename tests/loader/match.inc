@@ -512,7 +512,7 @@ static void order_page(nx_ctx *ctx)
     shows("The mods are not the same.");
     press(WHY);
     press(MODS_BUTTON);
-    assert(drew("If two mods change the same thing, the lower one wins."));
+    assert(drew("If mods clash, the lower one wins."));
     press(MULTIPLAYER);
     shows("a file is not.");
     press(BACK);

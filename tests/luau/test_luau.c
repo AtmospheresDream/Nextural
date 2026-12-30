@@ -320,6 +320,32 @@ static int g_give(void *c, const char *kind, nx_game_ent *out)
     return g_spawn(c, kind, at, at, out);
 }
 
+static int g_pickup(void *c, const char *kind, const float pos[3], nx_game_ent *out)
+{
+    static const float ori[3];
+    return !strcmp(kind, "ammo_shell") && g_spawn(c, kind, pos, ori, out);
+}
+
+static int g_control(void *c, nx_game_ent ent, const char *action)
+{
+    (void)c;
+    return ent.gen && !strcmp(action, "stop");
+}
+
+static int shells;
+static int g_inventory(void *c, const char *kind, int op, int n, int *out)
+{
+    (void)c;
+    if (strcmp(kind, "ammo_shell"))
+        return 0;
+    if (op == NX_STOCK_SET)
+        shells = n;
+    if (op == NX_STOCK_TAKE)
+        shells = shells > n ? shells - n : 0;
+    *out = shells;
+    return 1;
+}
+
 static double g_time(void *c)
 {
     (void)c;
@@ -616,6 +642,9 @@ static nx_luau *start(int nmods, const unsigned *mem_mb, int net)
     memset(&cfg, 0, sizeof cfg);
     if (G.gives)
         game.player_give = g_give;
+    game.control = g_control;
+    game.pickup = g_pickup;
+    game.inventory = g_inventory;
     if (!telling)
         game.script_error = NULL;
     if (G.extended) {
@@ -1112,6 +1141,14 @@ static void test_unknown_names(void)
          "    assert(not world.spawn('brute', vector.create(0, 0, 0)))\n"
          "    assert(#world.find('brute') == 0)\n"
          "    assert(not player.give('shotgun'))\n"
+         "    assert(player.inventory('unknown') == nil)\n"
+         "    assert(not player.take('unknown', 1))\n"
+         "    assert(not player.set_inventory('unknown', 0))\n"
+         "    assert(not pcall(player.take, 'health', -1))\n"
+         "    assert(not pcall(player.set_inventory, 'health', 1.5))\n"
+         "    assert(not pcall(player.take, 'ammo_shell', 10000))\n"
+         "    assert(not pcall(world.control, 1, 'open'))\n"
+         "    assert(not world.pickup('unknown', vector.create(0, 0, 0)))\n"
          "    assert(not world.spawn('food_soda', vector.create(0, 0, 0)))\n"
          "    assert(not world.trigger('door'))\n"
          "    assert(not world.trigger('1-2'))\n"
@@ -1315,6 +1352,8 @@ static void test_require(void)
              "bad('x\\\\..\\\\y') bad('') bad('a//b/') bad('zt/nope') bad('missing')\n"
              "bad('x:y') bad('\\\\\\\\server\\\\share') bad(string.rep('a', 300))\n"
              "assert(require('zt/world') == world and require('zt/net') == net)\n"
+             "assert(require('zt/light') == light and type(light.set) == 'function')\n"
+             "assert(not pcall(light.set, 'ball', 101) and not pcall(light.set, 'ball', 1, 255))\n"
              "assert(type(require('zt/sync')) == 'table')\n"
              "local m = require('util/maths')\n"
              "assert(m.add(2, 3) == 5)\n"
@@ -1920,6 +1959,21 @@ static void test_events_of_mods(void)
 static void test_give(void)
 {
     int i;
+    reset();
+    G.in_map = 1;
+    add_file(0, "scripts/main.luau",
+             "on('tick', function()\n"
+             " assert(player.set_inventory('ammo_shell', 9))\n"
+             " assert(player.take('ammo_shell', 2) and player.inventory('ammo_shell') == 7)\n"
+             " local item = world.pickup('ammo_shell', vector.create(1, 2, 3))\n"
+             " assert(item and world.control(item, 'stop') and not world.control(item, 'bogus'))\n"
+             " log.info('supplies checked')\nend)\n");
+    start(1, NULL, 0);
+    nx_luau_run_main(G.h);
+    nx_luau_tick_begin(G.h, 0.016);
+    nx_luau_tick_end(G.h);
+    CHECK(running(0) && G.spawns == 1 && log_has(0, "supplies checked"), "rule controls and inventory");
+    finish();
     reset();
     G.in_map = G.gives = 1;
     add_file(0, "scripts/main.luau",

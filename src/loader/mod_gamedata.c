@@ -263,16 +263,13 @@ static uint64_t record_path(int slot, char path[241])
 
 static void slot_written(int slot)
 {
-    char path[241], temp[246];
+    char path[241];
     uint64_t stamp = record_path(slot, path);
     if (!stamp)
         return;
     slot_record record = {0x3144474e, nx.ctx->build, (uint32_t)stamp, (uint32_t)(stamp >> 32),
                           profile};
-    snprintf(temp, sizeof temp, "%s.tmp", path);
-    if (!nx_file_io.remove_file(NULL, temp) ||
-        !nx_file_io.write_temp(NULL, temp, &record, sizeof record) ||
-        !nx_file_io.replace_file(NULL, temp, path))
+    if (!nx_file_publish(path, &record, sizeof record))
         nx_log("gamedata: could not publish skill baseline for slot %d", slot);
 }
 

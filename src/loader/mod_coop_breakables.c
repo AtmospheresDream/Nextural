@@ -720,6 +720,11 @@ void coop_hear_map(int from, int msg, const uint8_t *data, size_t len)
             staging = 0;
         return;
     }
+    if (page.op == MAP_LIGHT) {
+        if (!host && from == NX_NET_HOST_ID && coop_exact(from) && coop.ready_at && placements.read_lights)
+            placements.read_lights(data + HEADER, page.step);
+        return;
+    }
     if (page.op == MAP_GEAR || page.op == MAP_FLIGHT) {
         if (people[from].proof >= 2 && (!host || people[from].ready))
             coop_charge_hear(&page, data + HEADER);
@@ -1350,6 +1355,20 @@ static void send_changes(int id, int op, uint64_t now)
 
 void coop_break_frame(void)
 {
+    if (coop.joined && placements.light_page && coop.ticks % 6 == 0 && nx_net_is_host(coop.net)) {
+        uint8_t b[NX_NET_BLOB_MAX];
+        size_t n = 0;
+        for (int id = 2; id <= NX_NET_PEERS_MAX; ++id) {
+            if (!people[id].ready || !coop_here(id) || !coop_exact(id))
+                continue;
+            if (!n)
+                n = placements.light_page(b + COOP_HEADER, coop.ticks);
+            if (!n || n > sizeof b - COOP_HEADER)
+                break;
+            coop_page_start(b, id, MAP_LIGHT);
+            coop_mail(id, PHASE, b, COOP_HEADER+n);
+        }
+    }
     if (!nrows || !coop.joined)
         return;
     int host = nx_net_is_host(coop.net);

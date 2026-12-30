@@ -1,5 +1,6 @@
 #define NX_LUAU_NET_NAMESPACED
 #include "nx_state.h"
+#include "nx_moving.h"
 #include "mod_coop_view.h"
 #include "mod_coop_state.h"
 #include "../net/nx_net.h"
@@ -631,6 +632,7 @@ static int init(nx_ctx *ctx)
     friends_are_players(&nx.api);
     nx.api.ctx = &nx;
     nx.api.map_info = map_info;
+    nx.api.light_set = nx_light_set;
     nx.api.ent_peer = nx_coop_peer;
     nx.api.player_set_down = nx_coop_set_down;
     nx.api.ui_project = nx_hook_ok("view.matrix") && nx_hook_ok("view.projection") ? project : NULL;

@@ -15,6 +15,12 @@ typedef struct {
     int x, y, w, h;
 } area;
 
+#ifdef _WIN32
+static int hook_world(void);
+#include "engine_pages.inc"
+#include "engine_reflections.inc"
+#endif
+
 static BOOL(WINAPI *game_swap)(HDC);
 static BOOL(WINAPI *game_delete)(HGLRC);
 static void(APIENTRY *game_clear)(GLbitfield);
@@ -127,6 +133,9 @@ static BOOL WINAPI on_swap(HDC device)
 {
     static int told;
     if (nx_main_thread()) {
+#ifdef _WIN32
+        pages_tick();
+#endif
         if (!told++)
             describe(device);
         watch(device);
@@ -194,6 +203,13 @@ static BOOL WINAPI on_delete(HGLRC gone)
         picture = 0;
         kept[0] = limit = 0;
     }
+#ifdef _WIN32
+    if (gone == shine.context) {
+        shine.context = NULL;
+        release_rooms();
+        shine.generation = 0;
+    }
+#endif
     nx_film_forget(gone);
     return TRUE;
 }
@@ -214,6 +230,14 @@ void nx_screen_new(int in_play)
             nx_log("screen: the game's %s is not reachable", game_swap ? "picture of the pause menu" : "swap");
         open = 1;
     }
+#ifdef _WIN32
+    if (in_play) {
+        prepare_rooms();
+    } else if (!nx.ctx->in_level && shine.map) {
+        release_rooms();
+        shine.generation = 0;
+    }
+#endif
     ours = look.on = 0;
     playing = in_play;
     ++made;

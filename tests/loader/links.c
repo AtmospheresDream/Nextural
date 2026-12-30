@@ -21,6 +21,7 @@ void nx_steps_hold(void) {}
 void nx_steps_awake(int playing) { (void)playing; }
 int nx_steps_frame(void) { return 0; }
 int nx_steps_idle_hook(void) { return 1; }
+nx_fn nx_swap_import(const char *name, nx_fn with) { (void)name, (void)with; return NULL; }
 int nx_steps_begun(void) { return 0; }
 void nx_film_open(void) {}
 void nx_film_begin(void) {}
@@ -28,6 +29,13 @@ void nx_film_end(void) {}
 void nx_film_own_settings(void) {}
 int nx_film_step(void) { return 0; }
 int nx_steps_stand(const float feet[3]) { return feet != NULL; }
+int nx_author_index(void) { return 0; }
+int nx_session_state(void) { return 0; }
+void nx_steps_view(float view[2]) { view[0] = view[1] = 0; }
+int nx_luau_trial(nx_luau *h, int slot, const unsigned char *source, size_t len)
+{
+    return h && slot >= 0 && source && len;
+}
 void nx_steps_look(float yaw, float pitch) { (void)yaw, (void)pitch; }
 int nx_steps_fill(float health) { return health > 0; }
 int nx_main_thread(void) { return 1; }

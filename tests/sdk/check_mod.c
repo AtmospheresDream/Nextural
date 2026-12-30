@@ -163,6 +163,10 @@ static void check_index(nx_vfs_root *root, const nx_vfs_index *index,
         const nx_vfs_entry *entry = nx_vfs_index_at(index, i);
         const char *path = entry->src;
         const char *ext = strrchr(path, '.');
+        if (nx_reflections_too_large(entry->vpath, entry->size)) {
+            report(diag, path, "room pictures too large");
+            continue;
+        }
         unsigned char *data = NULL;
         size_t len = 0;
         nx_vfs_err err = nx_vfs_read(root, path, entry->size, &data, &len);
@@ -176,6 +180,9 @@ static void check_index(nx_vfs_root *root, const nx_vfs_index *index,
             !check_gamedata(mod->id, path, data, len))
             report(diag, path, "gameplay data has problems");
         const char *name = strrchr(path, '/');
+        if (mod->format == 1 && name && (!strcasecmp(name, "/map.mdx4") || !strcasecmp(name, "/map.zone")) &&
+            nx_content_needs_two(!strcasecmp(name, "/map.zone"), data, len))
+            report(diag, path, "this map needs Nextural 1.1.0-beta.11 or newer. Set format = 2 in mod.txt");
         if (name && (!strcasecmp(name, "/mover.script") || !strcasecmp(name, "/map.zone")) &&
             !check_pair(root, index, path, data, len, mod->id))
             report(diag, path, "the loader leaves lines out");
