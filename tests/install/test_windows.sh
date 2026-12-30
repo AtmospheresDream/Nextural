@@ -55,11 +55,24 @@ installed() { layout; is "$tmp/original" wsteam_orig.dll; }
 folder='C:\Program Files (x86)\Größe & Co\Zortch'
 
 fresh
+printf 'keep me\n' > "$game/mods"
+bad 'a file in the way of the mods folder' install.cmd "$folder"
+told 'mods'
+is "$tmp/original" wsteam.dll
+gone wsteam_orig.dll
+grep -qx 'keep me' "$game/mods" || say 'the file called mods changed'
+
+fresh
 good 'install into a named folder' install.cmd "$folder"
 installed
 [[ -d $game/mods ]] || say 'no mods folder'
 is "$unpacked/bin/nextural-mcp.exe" nextural/nextural-mcp.exe
 new_bottomless
+printf 'my notes\n' > "$game/mods/bottomless/scripts/log.txt"
+good 'install with a log in a subfolder' install.cmd "$folder"
+grep -qx 'my notes' "$game/mods/bottomless/scripts/log.txt" || say 'the log in scripts was lost'
+told 'left your copy of Bottomless'
+rm -- "$game/mods/bottomless/scripts/log.txt"
 for old in "$root"/tools/old/bottomless-*; do
     rm -r -- "$game/mods/bottomless"
     cp -R -- "$old" "$game/mods/bottomless"

@@ -115,6 +115,10 @@ is_our_bottomless() {
     return 1
 }
 
+can_replace_bottomless() {
+    [[ ! -L $mods/bottomless ]] && { [[ ! -e $mods/bottomless ]] || is_our_bottomless; }
+}
+
 need_writable() {
     [[ -w $game && -x $game ]] || die "The game folder is read-only for you: $game. Allow writing there, for example with chmod u+w, then run this again."
 }
@@ -183,6 +187,9 @@ case $action in
         [[ -f $active || -f $backup ]] || die 'Original Steam wrapper is missing'
         need_writable
         [[ -d $mods || ( ! -e $mods && ! -L $mods ) ]] || die "Not a directory: $mods"
+        if [[ -d $root/examples/bottomless && -d $mods && ( ! -w $mods || ! -x $mods ) ]] && can_replace_bottomless; then
+            die "The folder $mods is read-only for you. Allow writing there, then run this again."
+        fi
 
         [[ ! -L $own && ( -d $own || ! -e $own ) ]] || die "Not a directory: $own"
         [[ ! -d $own || -w $own ]] || die "The folder $own is read-only for you. Allow writing there, then run this again."
@@ -193,7 +200,7 @@ case $action in
         put "$active" < "$starter"
         mkdir -p -- "$mods"
         if [[ -d $root/examples/bottomless ]]; then
-            if [[ ! -L $mods/bottomless ]] && { [[ ! -e $mods/bottomless ]] || is_our_bottomless; }; then
+            if can_replace_bottomless; then
                 fresh=$(mktemp -d -- "$game/.nx-install.XXXXXXXX")
                 trap 'rm -rf -- "$fresh"' EXIT
                 cp -R -- "$root/examples/bottomless" "$fresh/"

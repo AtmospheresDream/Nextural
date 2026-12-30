@@ -226,6 +226,35 @@ Coordinates run from (0, 0) at top left to (1, 1) at bottom right. Use `0xRRGGBB
 - Each mod can cache 64 PNGs totalling 64 MiB. Each costs its file size or its decoded size, whichever is larger. Use 8 bits per channel. The game cannot read 16. The game draws images at the size you request. The loader frees textures at map changes and reloads them on the next draw.
 - Messages last two seconds. Each mod can send four per second, up to 128 bytes each. Messages sent during fade-in wait for the picture, so players can read them even from `map_start`.
 
+## Controlling things
+
+Use `format = 2` in mod.txt for these calls and for supplies below. They need Nextural 1.1.0-beta.11 or later. Run them from a tick while the map is open. Each call affects this copy of the game. In co-op let the host decide and relay steps to the guests. Keep monster orders on the host. [Rules](../editor/scripts.md) takes care of that.
+
+`world.control(thing, action)` returns true when it accepts the request. Movement takes time. Get a fresh entity after a load. Store persistent requests by map and thing, then apply them again after loading. A native save records the position of a moving panel. A script's orders to stop, lock, hide or freeze need restoring.
+
+| Thing | Actions |
+| --- | --- |
+| Ordinary sliding doors, use and key doors, destination gates and simple lifts | `open`, `close`, `stop`, `lock`, `unlock`, `keep_open` |
+| Crate, office chair or fixed mover decoration | `hide`, `show` |
+| Live enemy | `freeze`, `wake` |
+
+Opening moves towards the last stop and closing towards the first. Lock closes the panel and holds it. Unlock releases the hold and keeps any key requirement. An explicit movement order replaces a hold. A blocked closing request reopens the panel. Give players a way out on each side. Avoid crushing or explosive movers, linked leaves, swinging doors and winding paths. Use ordinary two-stop movers. A stopped or locked lift releases after ten seconds. A stopped or locked door releases after that time if a player is nearby. A hidden piece no longer blocks the way. Show can fail while a player is in the space.
+
+`world.pickup("ammo_shell", at)` creates a pick-up and gives its entity or nil. The game clamps outside points to the map bounds. It takes the same names and shares the same limits as `player.give` and `world.spawn`. Each guest needs a local copy. For a music change, place Music, choose a track and call `world.trigger` with its tag.
+
+## Supplies
+
+`player.inventory(kind)` gives the amount the local player has now, or nil for an unknown kind or unavailable player. `player.take(kind, amount)` subtracts a whole number up to 9999. `player.set_inventory(kind, amount)` sets the total. Both return true on success. Each player has a separate inventory in a save. Reloading the host's slot can restart a guest with different supplies.
+
+| Kind | Amount to set |
+| --- | --- |
+| `health`, `armour` | 1–200 health, 0–600 armour |
+| `item_redkey`, `item_bluekey`, `item_greenkey` | 0–9999 |
+| `gun_tool`, `gun_pistol`, `gun_shotgun`, `gun_subgun`, `gun_remote`, `gun_launcher`, `gun_flame`, `gun_tripmine`, `gun_bloop` | 1 to own it, 0 to lose it and its ammunition |
+| `ammo_pistol`, `ammo_shell`, `ammo_mach`, `ammo_remote`, `ammo_grenade`, `ammo_flame`, `ammo_tripmine`, `ammo_bloop`, `item_healthkit` | 0–999 including loaded rounds or first aid charge |
+
+Taking ammunition uses the reserve first. Remote charges and mines also set ownership. Taking health leaves at least one point. `player.take("everything", 1)` clears these weapons, ammunition, first aid, keys and armour. Health, equipment and temporary powers remain. The player can still kick.
+
 ## Give names
 
 `player.give` accepts only the names below. The game decides whether the player can take the pickup. If the player can't carry any more, the pickup stays on the floor. A pickup on the floor counts as a spawned entity, so give things when the player needs them and not in every tick.

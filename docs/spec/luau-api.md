@@ -7,7 +7,7 @@ Mods are written in [Luau](https://luau.org). Each mod with a `script` key gets 
 - At start-up, after hooks are installed, the loader runs each mod's main chunk (the `script` file) in load order.
 - The main chunk registers handlers with `on`, defines net messages with `net.define`, and sets up its own state. World calls and `player.give` need a map. Drawing needs `ui_draw`. Calling too early raises "not in a map" or "not in ui_draw".
 - `require(name)`:
-  - `require("zt/<module>")` returns a built-in module: `zt/world`, `zt/player`, `zt/game`, `zt/ghost`, `zt/ui`, `zt/store`, `zt/assets`, `zt/log`, `zt/net`, `zt/sync`. Each built-in except `zt/sync` is also a global with the same name.
+  - `require("zt/<module>")` returns a built-in module: `zt/world`, `zt/light`, `zt/player`, `zt/game`, `zt/ghost`, `zt/ui`, `zt/store`, `zt/assets`, `zt/log`, `zt/net`, `zt/sync`. Each built-in except `zt/sync` is also a global with the same name.
   - Other modules take a path of 1 to 200 bytes under the mod's own `scripts/` folder, without the `.luau` extension. `require("util/maths")` loads `scripts/util/maths.luau`. The path must pass the [VFS path rules](vfs.md#path-rules). The loader caches each module after one run per state. A cycle raises an error.
 - `print(...)` writes to the mod's log at info level.
 
@@ -107,6 +107,8 @@ Each mod can give 64 orders per tick across all three methods. A `damage` handle
 | `world.raycast(from: vector, to: vector, ignore: Entity?)` | `(boolean, vector?, Entity?)` | First wall or thing on the line. Returns `true`, the point and the entity (`nil` for a wall), or `false` on a miss or over a limit. A stale `ignore` counts as none. |
 | `world.trigger(tag: string)` | `boolean` | Sends "open" to everything with that tag. The tag is a non-zero signed 32-bit integer in decimal text. |
 | `world.spawn(kind: string, pos: vector, ori: vector?)` | `Entity?` | `kind` must be a monster's table name or a registered class name. Joined clients get `nil`. Pick-ups cannot be spawned. Counts toward the spawn limits. |
+| `world.control(target: Entity, action: string)` | `boolean` | Requests a [named action](../sdk/scripting.md#controlling-things) on a live local actor. False for a stale handle, unsupported class, action or build. Up to 128 moving things, 128 hidden things and 128 frozen enemies at once. Only the host can freeze or wake an enemy in co-op. Movement begins on a game step and can be interrupted by contact. |
+| `world.pickup(kind: string, pos: vector)` | `Entity?` | Places a [pick-up](../sdk/scripting.md#give-names) at a finite position. Coordinates outside the map are clamped to its bounds. Nil for an unknown name or when the shared spawn budget is full. Available locally to guests too. |
 | `world.set_next_map(name: string)` | `boolean` | See [level order and branching](campaigns.md#level-order-and-branching). |
 
 A ray skips up to eight things it starts inside. It can hit hidden things. It tests items, triggers without a body and creatures against their boxes, and doors and movers against their shapes. Endpoints may lie outside the map. One line can be at most 32,768 units long. Each mod gets 64 calls and 262,144 units in total per tick.
@@ -118,7 +120,12 @@ A ray skips up to eight things it starts inside. It can hit hidden things. It te
 | `player.get()` | `Entity?` | The local player, or `nil` outside a map. |
 | `player.set_down(on: boolean)` | `boolean` | Pass `true` to [mark the local player down in co-op](../sdk/multiplayer.md#mark-a-player-down), or `false` to clear this mod's mark. Returns `true` for a living player in a map, even in solo play. Otherwise returns `false`. |
 | `player.view()` | `(vector?, vector?)` | Eye position and unit direction from the previous step. Returns `nil` outside a map or while a map camera has the view. |
+| `player.inventory(kind: string)` | `number?` | [Carried amount](../sdk/scripting.md#supplies) for the local player. Nil if unknown or unavailable. Ammunition includes loaded rounds. |
+| `player.set_inventory(kind: string, amount: number)` | `boolean` | Set a whole amount. Health 1–200, armour 0–600, weapons 0 or 1, ammunition and first aid 0–999, keys 0–9999. False for unsupported names, dead players or amounts beyond the item's limit. |
+| `player.take(kind: string, amount: number)` | `boolean` | Remove up to the given amount. Health stops at 1. `"everything"` with a positive amount takes all supported supplies except health. |
 | `player.give(kind: string)` | `boolean` | Places a [named pickup](../sdk/scripting.md#give-names) at the local player's feet, even on clients. Normal rules apply. A full player leaves it on the floor. Raises "not in a map" outside a map. Returns `false` for a dead player, an unknown name or a [spawn limit](sandbox.md#per-tick-call-limits) shared with `world.spawn`. |
+
+The five calls for controlling things, placing pick-ups and checking or changing supplies require `format = 2` in mod.txt and Nextural 1.1.0-beta.11 or later. They need a running map and use the usual script call limits. Inventory setters reject non-finite, fractional and out-of-range arguments outside 0–9999. Native inventory changes go into the game save. When using the API directly, restore persistent controls from the store and send local changes to the other players. [Quarry Rules](../editor/scripts.md) does that for its own steps.
 
 ## Game
 
@@ -237,6 +244,8 @@ declare world: {
   secrets: () -> (number?, number?),
   raycast: (from: vector, to: vector, ignore: Entity?) -> (boolean, vector?, Entity?),
   trigger: (tag: string) -> boolean,
+  control: (target: Entity, action: string) -> boolean,
+  pickup: (kind: string, pos: vector) -> Entity?,
   spawn: (kind: string, pos: vector, ori: vector?) -> Entity?,
   set_next_map: (name: string) -> boolean,
 }
@@ -246,6 +255,9 @@ declare player: {
   set_down: (on: boolean) -> boolean,
   view: () -> (vector?, vector?),
   give: (kind: string) -> boolean,
+  inventory: (kind: string) -> number?,
+  set_inventory: (kind: string, amount: number) -> boolean,
+  take: (kind: string, amount: number) -> boolean,
 }
 
 declare game: {
@@ -287,3 +299,15 @@ The `net` and `zt/sync` declarations are in [net.md](net.md).
 ## Argument checks
 
 Every API function checks its argument types and counts. Numbers must be finite; NaN and infinities raise an error. Only `world.spawn` and `ent:set_pos` clamp positions to the map bounds. Strings are checked for length before use. An API error raises a Luau error in the calling handler.
+
+## Light
+
+From Nextural 1.1.0-beta.11, give a lamp or glowing thing a name in Quarry. Build with Old style, Normal or High. A named source is kept out of the bake, so switching it off leaves no pool behind. Light names must be unique and at most 64 bytes long.
+
+```luau
+light.set("loading bay", 0)
+light.set("loading bay", 100)
+light.set("loading bay", 65, 255, 140, 50, 12)
+```
+
+The second argument is a whole percentage from 0 to 100. Supply all three colour channels together, each from 0 to 255. The last number gives the amount of flicker, from 0 to 100. Omitting the colour keeps the previous colour. Omitting flicker stops it. The call returns false for an unknown or ambiguous name. It needs a running map. Call it on the host. Guests on a matching map receive the current settings. Saving preserves the settings in the matching .rows file. A player's Lighting limit still applies.

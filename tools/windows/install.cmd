@@ -73,6 +73,10 @@ if exist wsteam_orig.dll set "KEPT=game"
 if exist wsteam_orig.dll for %%F in (wsteam_orig.dll) do if %%~zF GTR 1000000 set "KEPT=nextural"
 if not "%ACTIVE%"=="game" if not "%KEPT%"=="game" goto lost
 if "%DO%"=="uninstall" goto uninstall
+if exist mods if not exist mods\ (
+    echo A file called mods is in the way. Rename it and run install.cmd again.
+    goto leave
+)
 
 if not exist "nextural\%NEW%\" md "nextural\%NEW%" >nul 2>&1
 copy /b /y "%HERE%nextural\%NEW%\nextural.dll" nextural\new-loader.dll >nul 2>&1
@@ -203,7 +207,7 @@ goto :eof
 set "OURS=1"
 set "FILES=0"
 for /r "%~1" %%F in (*) do set /a FILES+=1
-for /r "%MOD%" %%F in (*) do if /i not "%%~nxF"=="log.txt" set /a FILES-=1
+for /r "%MOD%" %%F in (*) do if /i not "%%~fF"=="%MOD%\log.txt" set /a FILES-=1
 if not "%FILES%"=="0" set "OURS="
 if defined OURS call :same "%~1" "%MOD%"
 goto :eof
