@@ -310,9 +310,10 @@ static const char *get_state(char out[64], const nx_get_mod *m, const nx_get_loc
                                         "has another maker", "ready, restart", "cannot be read", "is a link", "mods is a link",
                                         "another ZIP waiting", "cannot move old copy", "old copy in modsget/old",
                                         "cannot move to mods"};
-    if (!m->fits)
-        snprintf(out, 64, "needs Nextural %u.%u.%u", m->nextural.major, m->nextural.minor, m->nextural.patch);
-    else
+    if (!m->fits) {
+        char name[NX_UPDATE_NAME_MAX + 1];
+        snprintf(out, 64, "needs Nextural %s", nx_job_name(name, m->nextural));
+    } else
         strcpy(out, l ? names[l->state] : "...");
     return out;
 }

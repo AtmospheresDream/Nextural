@@ -91,11 +91,11 @@ nx_get_error nx_get_disk_install(const char *game, const nx_get_source *source, 
     return NX_GET_DISK;
 }
 nx_get_error nx_get_list_read(nx_get_list *out, const char *game, const void *data, size_t len,
-                              const uint8_t (*keys)[32], size_t key_count, nx_get_version nextural,
+                              const uint8_t (*keys)[32], size_t key_count, nx_get_build nextural,
                               int64_t now, uint32_t serial_min)
 {
     assert(!strcmp(game, "/game/") && data && len == LIST_BYTES && keys && key_count == 1 && now && !serial_min);
-    assert(nextural.major == 1);
+    assert(nextural.version.major == 1);
     memset(out, 0, sizeof *out);
     if (own.version.major)
         out->nextural = (nx_get_nextural){own, {OWN_BYTES, {LOADER}}, {OWN_BYTES, {FOEHN}}, "Finished."};
@@ -133,10 +133,10 @@ size_t nx_get_local_needs(const char *game, const nx_get_mod *mod, nx_mod_depend
 }
 nx_get_error nx_get_open_read(nx_get_list *out, const char *game, const void *owner, size_t owner_len,
                               const void *data, size_t len, const uint8_t (*keys)[32], size_t key_count,
-                              nx_get_version nextural, int64_t now)
+                              nx_get_build nextural, int64_t now)
 {
     assert(game && owner && owner_len == LIST_BYTES && data && len == LIST_BYTES && keys && key_count == 1 && now);
-    assert(nextural.major == 1 && out->own == 3);
+    assert(nextural.version.major == 1 && out->own == 3);
     out->count = 4;
     out->mods[3].open = 1;
     return NX_GET_OK;

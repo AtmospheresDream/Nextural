@@ -74,7 +74,7 @@ pub enum Error {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Release {
     pub version: Version,
-    pub nextural: Version,
+    pub nextural: Build,
     pub made: i64,
     pub size: u32,
     pub unpacked: u32,
@@ -99,8 +99,8 @@ pub struct Mod {
 }
 
 impl Mod {
-    pub fn fitting(&self, nextural: Version) -> Option<&Release> {
-        self.releases.iter().find(|r| r.nextural <= nextural)
+    pub fn fitting(&self, nextural: Build) -> Option<&Release> {
+        self.releases.iter().find(|r| nextural.supports(r.nextural))
     }
 }
 
@@ -122,6 +122,16 @@ pub struct Packed {
 pub struct Build {
     pub version: Version,
     pub beta: u16,
+}
+
+impl Build {
+    pub fn supports(self, minimum: Self) -> bool {
+        if minimum.beta == 0 {
+            self.version >= minimum.version
+        } else {
+            self >= minimum
+        }
+    }
 }
 
 impl Ord for Build {

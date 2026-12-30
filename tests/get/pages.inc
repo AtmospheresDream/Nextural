@@ -444,7 +444,7 @@ static void get_test(void)
         m[i].size = 67108864;
         m[i].unpacked = 14272797;
         m[i].version = (nx_get_version){65535, 65535, 65535};
-        m[i].nextural = (nx_get_version){10, 10, 10};
+        m[i].nextural = (nx_get_build){{10, 10, 10}, 0};
     }
     snprintf(m[0].title, sizeof m[0].title, "Outposts");
     m[0].version = (nx_get_version){1, 0, 1};

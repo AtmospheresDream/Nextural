@@ -55,7 +55,8 @@ typedef struct nx_get_build {
 typedef struct nx_get_mod {
     char id[33], title[49], author[513], about[513];
     int fits, releases;
-    nx_get_version version, nextural;
+    nx_get_version version;
+    nx_get_build nextural;
     uint32_t size, unpacked, files;
     uint8_t sha256[32], tree[32], manifest[32];
     uint8_t known[8][32];
@@ -120,7 +121,7 @@ typedef struct nx_get_source {
     size_t key_count;
     int64_t now;
     uint32_t serial_min;
-    nx_get_version nextural;
+    nx_get_build nextural;
 } nx_get_source;
 
 typedef struct nx_get_file {
@@ -137,10 +138,10 @@ void nx_get_end(void);
 
 nx_get_error nx_get_list_read(nx_get_list *out, const char *game, const void *data, size_t len,
                               const uint8_t (*keys)[32], size_t key_count,
-                              nx_get_version nextural, int64_t now, uint32_t serial_min);
+                              nx_get_build nextural, int64_t now, uint32_t serial_min);
 nx_get_error nx_get_open_read(nx_get_list *out, const char *game, const void *owner, size_t owner_len,
                               const void *data, size_t len, const uint8_t (*keys)[32], size_t key_count,
-                              nx_get_version nextural, int64_t now);
+                              nx_get_build nextural, int64_t now);
 int nx_get_open_used(const char *game);
 nx_get_error nx_get_look(nx_get_local *out, const char *game, const nx_get_mod *mod);
 nx_get_error nx_get_install(const char *game, const nx_get_mod *mod, const nx_get_local *seen,

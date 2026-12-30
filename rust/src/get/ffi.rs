@@ -6,8 +6,8 @@ use super::makers::Makers;
 use super::place::{self, Disk, Found, Hold, Kind, Local, State, Wanted, Wish};
 use super::versions::in_time;
 use super::{
-    Error, List, MODS_MAX, Mod, Nextural, OPEN_LIST_MAX, OPEN_MODS_MAX, RELEASES_MAX, Release,
-    Version, check_open, open_keys, read_list,
+    Build, Error, List, MODS_MAX, Mod, Nextural, OPEN_LIST_MAX, OPEN_MODS_MAX, RELEASES_MAX,
+    Release, Version, check_open, open_keys, read_list,
 };
 use crate::ffi::write_cstr;
 use crate::mods::{Dependency, manifest};
@@ -232,7 +232,7 @@ pub struct RawMod {
     fits: c_int,
     releases: c_int,
     version: Version,
-    nextural: Version,
+    nextural: Build,
     size: u32,
     unpacked: u32,
     files: u32,
@@ -286,7 +286,7 @@ impl RawLocal {
 }
 
 impl RawMod {
-    fn fill(&mut self, of: &Mod, nextural: Version, stale: bool) -> Option<()> {
+    fn fill(&mut self, of: &Mod, nextural: Build, stale: bool) -> Option<()> {
         let fits = of.fitting(nextural);
         let release = fits.or(of.releases.first())?;
         self.fill_release(of, release, nextural, stale)
@@ -296,14 +296,14 @@ impl RawMod {
         &mut self,
         of: &Mod,
         release: &Release,
-        nextural: Version,
+        nextural: Build,
         stale: bool,
     ) -> Option<()> {
         write_cstr(&mut self.id, of.id.as_bytes());
         write_cstr(&mut self.title, of.title.as_bytes());
         write_cstr(&mut self.author, of.author.as_bytes());
         write_cstr(&mut self.about, of.about.as_bytes());
-        self.fits = (release.nextural <= nextural).into();
+        self.fits = (nextural.supports(release.nextural)).into();
         self.releases = of.releases.len() as c_int;
         self.version = release.version;
         self.nextural = release.nextural;
@@ -418,7 +418,7 @@ pub extern "C" fn nx_get_list_read(
     len: usize,
     keys: *const [u8; 32],
     key_count: usize,
-    nextural: Version,
+    nextural: Build,
     now: i64,
     serial_min: u32,
 ) -> c_int {
@@ -491,7 +491,7 @@ pub extern "C" fn nx_get_open_read(
     len: usize,
     keys: *const [u8; 32],
     key_count: usize,
-    nextural: Version,
+    nextural: Build,
     now: i64,
 ) -> c_int {
     let Some(out) = (unsafe { out.as_mut() }) else {
@@ -611,6 +611,6 @@ pub extern "C" fn nx_get_install(
 const _: () = assert!(
     size_of::<RawLocal>() == 52
         && size_of::<Nextural>() == 172
-        && core::mem::offset_of!(RawMod, known) == 1236
-        && size_of::<RawMod>() == if size_of::<usize>() == 8 { 2424 } else { 2404 }
+        && core::mem::offset_of!(RawMod, known) == 1240
+        && size_of::<RawMod>() == if size_of::<usize>() == 8 { 2424 } else { 2408 }
 );

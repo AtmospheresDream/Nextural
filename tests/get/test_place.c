@@ -45,7 +45,7 @@ static nx_get_list list;
 static uint8_t key[2][32];
 static char list_text[8192], old_zip[8192], new_zip[8192];
 static size_t list_len, old_len, new_len;
-static const nx_get_version now_version = {1, 1, 0}, first_version = {1, 0, 0};
+static const nx_get_build now_version = {{1, 1, 0}, 0}, first_version = {{1, 0, 0}, 0};
 static const int64_t today = 1700001000;
 
 static const char *path_of(const char *folder, const char *name)
@@ -122,7 +122,7 @@ static int there(const char *name)
     return load(game, name, &byte, 1) > 0;
 }
 
-static nx_get_error read_as(nx_get_version nextural, int64_t now, uint32_t least)
+static nx_get_error read_as(nx_get_build nextural, int64_t now, uint32_t least)
 {
     return nx_get_list_read(&list, game, list_text, list_len, (const uint8_t (*)[32])key, 1,
                             nextural, now, least);
@@ -182,7 +182,7 @@ static void lists(void)
           list.until == 1710000000);
     CHECK(!strcmp(m->id, "ember") && !strcmp(m->title, "Ember") && !strcmp(m->author, "Somebody") &&
           !strcmp(m->about, "A mod for a test."));
-    CHECK(m->fits && m->releases == 2 && m->version.minor == 1 && m->nextural.minor == 1 &&
+    CHECK(m->fits && m->releases == 2 && m->version.minor == 1 && m->nextural.version.minor == 1 &&
           m->size == new_len && m->files == 7 && !m->stale);
     CHECK(m->saves_from_count == 1 && m->saves_from[0].major == 1 && m->saves_from[0].minor == 0);
     CHECK(m->needs_count == 3 && !strcmp(m->needs[0].id, "later") &&
@@ -192,7 +192,7 @@ static void lists(void)
           !strcmp(m->needs[2].id, "tools") && m->needs[2].compare == NX_MOD_ANY);
     CHECK(!list.mods[1].needs_count);
     CHECK(!memcmp(m->known[0], m->tree, 32) && memcmp(m->known[1], m->tree, 32));
-    CHECK(!list.mods[1].fits && list.mods[1].nextural.major == 9 && !list.mods[1].author[0]);
+    CHECK(!list.mods[1].fits && list.mods[1].nextural.version.major == 9 && !list.mods[1].author[0]);
     CHECK(there("modsget/state.txt"));
 
     CHECK(read_as(now_version, today, 6) == NX_GET_OLD_LIST && list.count == 0);

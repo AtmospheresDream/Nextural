@@ -161,7 +161,7 @@ static void fetch_others(const uint8_t *owner, size_t owner_len)
     uint8_t *data = load(NX_FETCH_OPEN, NULL, NX_GET_OPEN_LIST_MAX, &len);
     if (data)
         job.error = nx_get_open_read(&list, job.game, owner, owner_len, data, len, keys, NX_GET_KEY_COUNT,
-                                     nx_job_version(NX_VERSION), (int64_t)time(NULL));
+                                     nx_job_base(NX_VERSION), (int64_t)time(NULL));
     free(data);
     if (job.error == NX_GET_STOPPED)
         return;
@@ -180,7 +180,7 @@ static uint8_t *fetch_list(size_t *len, int kept, int others)
     uint8_t *data = kept ? kept_list(len) : load(NX_FETCH_LIST, NULL, NX_GET_LIST_MAX, len);
     if (!data)
         return NULL;
-    job.error = nx_get_list_read(&list, job.game, data, *len, keys, NX_GET_KEY_COUNT, nx_job_version(NX_VERSION),
+    job.error = nx_get_list_read(&list, job.game, data, *len, keys, NX_GET_KEY_COUNT, nx_job_base(NX_VERSION),
                                  (int64_t)time(NULL), NX_GET_SERIAL_MIN);
     if (job.error) {
         free(data);
@@ -250,7 +250,7 @@ static int step(void *ctx, uint32_t done, uint32_t total)
 
 static nx_get_source disk_source(void)
 {
-    return (nx_get_source){keys, NX_GET_KEY_COUNT, (int64_t)time(NULL), NX_GET_SERIAL_MIN, nx_job_version(NX_VERSION)};
+    return (nx_get_source){keys, NX_GET_KEY_COUNT, (int64_t)time(NULL), NX_GET_SERIAL_MIN, nx_job_base(NX_VERSION)};
 }
 
 static int fetch_mod(size_t i, unsigned flags)

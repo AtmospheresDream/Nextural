@@ -95,11 +95,11 @@ size_t nx_update_kept(const char *game, void *out, size_t cap) { return game && 
 void nx_get_end(void) { ++ends; }
 
 nx_get_error nx_get_list_read(nx_get_list *out, const char *game, const void *data, size_t len,
-                              const uint8_t (*keys)[32], size_t key_count, nx_get_version nextural,
+                              const uint8_t (*keys)[32], size_t key_count, nx_get_build nextural,
                               int64_t now, uint32_t serial_min)
 {
     assert(!strcmp(game, "/game/") && data && len == LIST_BYTES && key_count == 1 && keys[0][0] == 7);
-    assert(nextural.major == 1 && now > 1700000000 && !serial_min && seen_limit == NX_GET_LIST_MAX);
+    assert(nextural.version.major == 1 && now > 1700000000 && !serial_min && seen_limit == NX_GET_LIST_MAX);
     if (list_error)
         return list_error;
     memset(out, 0, sizeof *out);
@@ -124,10 +124,10 @@ size_t nx_get_local_needs(const char *game, const nx_get_mod *mod, nx_mod_depend
 }
 nx_get_error nx_get_open_read(nx_get_list *out, const char *game, const void *owner, size_t owner_len,
                               const void *data, size_t len, const uint8_t (*keys)[32], size_t key_count,
-                              nx_get_version nextural, int64_t now)
+                              nx_get_build nextural, int64_t now)
 {
     assert(!strcmp(game, "/game/") && owner && owner_len == LIST_BYTES && data && len == OPEN_BYTES && key_count == 1 && keys[0][0] == 7);
-    assert(nextural.major == 1 && now > 1700000000 && seen_limit == NX_GET_OPEN_LIST_MAX);
+    assert(nextural.version.major == 1 && now > 1700000000 && seen_limit == NX_GET_OPEN_LIST_MAX);
     ++opens;
     SET(reading, 1);
     for (int i = 0; i < 5; ++i)
@@ -151,7 +151,7 @@ nx_get_error nx_get_disk_read(nx_get_list *out, nx_get_file *files, const char *
                               const nx_get_source *source, nx_get_step step, void *ctx)
 {
     assert(!strcmp(game, "/game/") && source->key_count == 1 && source->keys[0][0] == 7);
-    assert(source->nextural.major == 1 && source->now > 1700000000 && !source->serial_min);
+    assert(source->nextural.version.major == 1 && source->now > 1700000000 && !source->serial_min);
     memset(out, 0, sizeof *out);
     out->until = source->now + 60;
     out->count = 3;

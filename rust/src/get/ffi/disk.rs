@@ -13,7 +13,7 @@ pub struct Source {
     key_count: usize,
     now: i64,
     serial_min: u32,
-    nextural: Version,
+    nextural: Build,
 }
 
 #[repr(C)]
@@ -136,7 +136,7 @@ fn inspect(
     file: &mut File,
     catalogue: &Catalogue,
     data: &[u8],
-    version: Version,
+    version: Build,
     step: Step,
     ctx: *mut c_void,
 ) -> Result<(), Error> {
@@ -194,7 +194,7 @@ fn inspect(
         };
         let release = Release {
             version: about.version,
-            nextural: Version::default(),
+            nextural: Build::default(),
             made: 0,
             size: data.len() as u32,
             unpacked: archive.contents.unpacked,

@@ -150,6 +150,7 @@ enum Place {
     Open,
     Mod,
     Release,
+    BetaRelease,
     Other,
 }
 
@@ -163,7 +164,7 @@ impl Place {
             (Place::Open, _) => &["until"],
             (Place::Mod, false) => &["title"],
             (Place::Mod, true) => &["title", "author", "key"],
-            (Place::Release, false) => &[
+            (Place::Release | Place::BetaRelease, false) => &[
                 "version", "nextural", "made", "size", "unpacked", "files", "sha256", "tree",
                 "manifest",
             ],
@@ -171,7 +172,7 @@ impl Place {
                 "version", "nextural", "made", "size", "unpacked", "files", "sha256", "tree",
                 "manifest", "sign",
             ],
-            (Place::Other, _) => &[],
+            (Place::Other, _) | (Place::BetaRelease, true) => &[],
         }
     }
     fn optional(self, open: bool) -> Keys {
@@ -180,7 +181,7 @@ impl Place {
             (Place::Nextural | Place::Beta, _) => &["news"],
             (Place::Mod, false) => &["author", "about"],
             (Place::Mod, true) => &["about"],
-            (Place::Release, false) => &["saves_from", "requires", "page"],
+            (Place::Release | Place::BetaRelease, false) => &["saves_from", "requires", "page"],
             (Place::Release, true) => &["saves_from", "requires"],
             _ => &[],
         }
@@ -202,7 +203,7 @@ impl Draft<'_> {
             .iter()
             .all(|key| self.seen.contains(*key));
         self.seen.clear();
-        if self.place == Place::Release
+        if matches!(self.place, Place::Release | Place::BetaRelease)
             && let [.., newer, older] = self.list.mods.last()?.releases.as_slice()
             && newer.version <= older.version
         {
@@ -220,7 +221,7 @@ impl Draft<'_> {
         }
         let list = &mut self.list.mods;
         self.place = match kind {
-            "nextural" | "beta" | "open" if self.rules.open => return None,
+            "nextural" | "beta" | "open" | "beta_release" if self.rules.open => return None,
             "open" => {
                 let (key, sites) = (unhex(id.as_bytes())?, &mut self.list.open);
                 if sites.len() == OPEN_KEYS_MAX || sites.iter().any(|site| site.key == key) {
@@ -265,7 +266,7 @@ impl Draft<'_> {
                 });
                 Place::Mod
             }
-            "release" => {
+            "release" | "beta_release" => {
                 let of = list.last_mut().filter(|m| m.id == id)?;
                 if of.releases.len() == self.rules.releases {
                     return None;
@@ -285,7 +286,11 @@ impl Draft<'_> {
                     page: None,
                     sign: None,
                 });
-                Place::Release
+                if kind == "beta_release" {
+                    Place::BetaRelease
+                } else {
+                    Place::Release
+                }
             }
             _ => Place::Other,
         };
@@ -346,11 +351,14 @@ impl Draft<'_> {
                     _ => of.about = manifest::description(value).ok()?.text().to_owned(),
                 }
             }
-            Place::Release => {
+            Place::Release | Place::BetaRelease => {
                 let of = self.list.mods.last_mut()?.releases.last_mut()?;
                 match key {
                     "version" => of.version = version(value)?,
-                    "nextural" => of.nextural = version(value)?,
+                    "nextural" if self.place == Place::BetaRelease => {
+                        of.nextural = value.parse::<Build>().ok().filter(|v| v.beta != 0)?;
+                    }
+                    "nextural" => of.nextural.version = version(value)?,
                     "made" => of.made = time(value)?,
                     "size" => of.size = count(value, self.rules.archive)?,
                     "unpacked" => of.unpacked = count(value, self.rules.unpacked)?,
@@ -394,7 +402,10 @@ pub(super) fn read(body: &[u8], rules: &Rules) -> Option<List> {
     draft.close()?;
     let list = draft.list;
     let life = list.until.checked_sub(list.made)?;
-    let whole = list.mods.last().is_none_or(|m| !m.releases.is_empty())
+    let whole = list
+        .mods
+        .iter()
+        .all(|m| m.releases.iter().any(|r| r.nextural.beta == 0))
         && list
             .beta
             .is_none_or(|beta| list.nextural.is_none_or(|own| own.version < beta.version));
@@ -444,7 +455,12 @@ pub fn body(list: &List) -> String {
             line("key", &text(key));
         }
         for r in &of.releases {
-            line(&format!("\n[release {}]\nversion", of.id), &r.version);
+            let section = if r.nextural.beta == 0 {
+                "release"
+            } else {
+                "beta_release"
+            };
+            line(&format!("\n[{section} {}]\nversion", of.id), &r.version);
             line("nextural", &r.nextural);
             line("made", &r.made);
             line("size", &r.size);

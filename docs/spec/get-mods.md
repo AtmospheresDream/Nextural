@@ -28,7 +28,7 @@ The page works without a connection. **Check again** reads the folder again. Lea
 
 The game checks the same signed lists as **Get mods**. The owner's signature covers the releases in `index`. For a mod in `open`, the game checks the site key authorised by `index` and the maker's signature. Each list lasts until its own `until` time. A damaged, expired or older list stops the install. Get a fresh copy and choose **Check again**. A ZIP with the same id and version as a listed release must match its size and SHA-256.
 
-Without a list, or for an unlisted release, the game uses the size limits of the open list. It shows whether scripts run and whether they can send multiplayer messages. A script can change play for everyone even without sending messages. Choose **Install unsigned** only if you trust the file. The game records no maker for that copy. It keeps the old folder in `modsget/kept` and warns if old saves may no longer load. This page never updates Nextural itself.
+Without a list, or for an unlisted release, **From disk** accepts a ZIP up to 64 MiB. The open list still limits downloads to 32 MiB. Both allow 128 MiB unpacked, 32 MiB per file and 10,000 entries. It shows whether scripts run and whether they can send multiplayer messages. A script can change play for everyone even without sending messages. Choose **Install unsigned** only if you trust the file. The game records no maker for that copy. It keeps the old folder in `modsget/kept` and warns if old saves may no longer load. This page never updates Nextural itself.
 
 To make your own ZIP, pack one mod folder named after its id, or pack the contents with `mod.txt` at the top. The game takes the folder name from the id. Use ordinary ZIP compression or store the files without compression. The game leaves out `__MACOSX`, `.DS_Store` and `Thumbs.db`. Include the main script and game data named in `mod.txt`. Put files in each map folder, including maps listed only in an episode. The entrance to an endless campaign needs no folder. From disk can check up to 16 required mods. If the game cannot read a ZIP name, use short, different names such as `mod1.zip` and `mod2.zip`, then choose **Check again**.
 
@@ -68,6 +68,10 @@ The body follows the line rules of [manifest.md](manifest.md). Unknown keys and 
 | | `sha256`, `tree`, `manifest` | 64 hex digits each: archive, folder, `mod.txt` |
 | | `saves_from`, `requires` | as in `mod.txt`, optional |
 | | `page` | 64 hex digits, optional: the SHA-256 of the file about its page on the website. The game does not use it, and older versions skip it |
+
+**Mods that need a beta.** On the owner's list, use `[beta_release <id>]` with the same fields as `[release <id>]`, but give `nextural` as a full beta version. For example, `nextural = 1.1.0-beta.11` allows beta.11, later betas and the finished 1.1.0. A plain `[release]` minimum of 1.1.0 still includes every beta of 1.1.0.
+
+Keep both kinds together in descending order of the mod version. They share the limit of eight releases. Each mod needs at least one ordinary release because older readers skip the whole beta section. For Outposts they keep seeing 1.1.1. After updating, the game reads the same signed list again and offers 1.2.0. The open list accepts only ordinary releases.
 
 **Old lists.** A signature stays valid for ever, so an attacker could show an old list with an old, weak version of a mod. Three things stand against that. The highest `serial` ever seen is kept in `modsget/state.txt` and a lower one is refused. The loader has a smallest `serial` built in. After `until` the list can be read, but nothing can be installed from it. Whoever deletes `modsget/state.txt` falls back to the built-in smallest serial.
 

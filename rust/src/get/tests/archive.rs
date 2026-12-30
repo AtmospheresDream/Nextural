@@ -27,7 +27,7 @@ fn from_disk_needs_one_mod_at_the_top() {
         Err(Error::NoManifest)
     );
     assert_eq!(
-        check(&zip(&[Raw::stored("mod.txt", b"format=2\n")])),
+        check(&zip(&[Raw::stored("mod.txt", b"format=3\n")])),
         Err(Error::NewFormat)
     );
     for other in [&b"Rar!\x1a\x07\x01\x00 and more"[..], b"<!DOCTYPE html>"] {
@@ -655,4 +655,15 @@ fn only_an_endless_entrance_can_lack_a_map_directory() {
     }
     let endless = format!("[campaign main]\ntitle=Main\nendless=1\nepisode=first\n{episode}");
     assert_eq!(missing(&endless, &[]), None);
+}
+
+#[test]
+fn from_disk_allows_larger_zips_without_raising_the_open_list_limit() {
+    let mut data = vec![0; ARCHIVE_MAX + 1];
+    let error =
+        |bytes: &[u8]| crate::get::archive::unlisted(bytes, &mut String::new(), |_| Ok(())).err();
+    assert_eq!(error(&data), Some(Error::Size));
+    data.pop();
+    assert_eq!(error(&data), Some(Error::NotZip));
+    assert_eq!(error(&data[..OPEN_ARCHIVE_MAX + 1]), Some(Error::NotZip));
 }

@@ -182,7 +182,7 @@ pub(in crate::get) fn unlisted<'a>(
     detail: &mut String,
     mut step: impl FnMut(u32) -> Result<(), Error>,
 ) -> Result<Archive<'a>, Error> {
-    if data.len() > OPEN_ARCHIVE_MAX {
+    if data.len() > ARCHIVE_MAX {
         return Err(Error::Size);
     }
     let (end, headers) = directory(data)?;
@@ -230,7 +230,7 @@ pub(in crate::get) fn unlisted<'a>(
             .take_while(|(_, s)| !s.starts_with('['))
             .any(|(_, s)| {
                 mods::pair(s)
-                    .is_some_and(|(k, v)| k == "format" && v.parse::<u32>().is_ok_and(|n| n > 1))
+                    .is_some_and(|(k, v)| k == "format" && v.parse::<u32>().is_ok_and(|n| n > 2))
             })
     }) {
         return Err(Error::NewFormat);

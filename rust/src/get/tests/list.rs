@@ -461,7 +461,7 @@ fn a_beta_has_a_part_of_its_own() {
     for wrong in [
         &["nextural 1.1.0", "beta 1.1.0-beta.3"][..],
         &["beta 1.1.0-beta.3", "nextural 1.1.0"],
-        &["nextural 1.1.1", "beta 1.1.0-beta.9"],
+        &["nextural 1.1.1", "beta 1.1.0-beta.10"],
         &["beta 1.1.1-beta.1", "beta 1.1.1-beta.2"],
         &["beta 1.1.1"],
         &["beta 1.1.1-beta.0"],
@@ -528,5 +528,38 @@ fn the_site_keys_are_read() {
     ] {
         let read = list(&format!("{wrong}[mod ember]"));
         assert_eq!(read, Err(Error::Damaged), "{wrong}");
+    }
+}
+
+#[test]
+fn beta_releases_keep_an_ordinary_release_for_older_games() {
+    let old = release("1.1.1").replace("nextural = 1.0.0", "nextural = 1.1.0");
+    let beta = release("1.2.0")
+        .replace("[release ", "[beta_release ")
+        .replace("nextural = 1.0.0", "nextural = 1.1.0-beta.11");
+    let text = body(&format!("{beta}{old}"));
+    let list = read(&text).unwrap();
+    assert_eq!(read(&super::super::body(&list)).unwrap(), list);
+    for (running, expected) in [
+        ("1.1.0-beta.6", "1.1.1"),
+        ("1.1.0-beta.10", "1.1.1"),
+        ("1.1.0-beta.11", "1.2.0"),
+        ("1.1.0-beta.20", "1.2.0"),
+        ("1.1.0", "1.2.0"),
+        ("1.1.1-beta.1", "1.2.0"),
+    ] {
+        let selected = list.mods[0].fitting(running.parse().unwrap()).unwrap();
+        assert_eq!(selected.version.to_string(), expected);
+    }
+    let legacy = read(&text.replace("beta_release", "unknown")).unwrap();
+    assert_eq!(legacy, read(&body(&old)).unwrap());
+    for bad in [
+        body(&beta),
+        text.replace("beta_release", "release"),
+        text.replace("-beta.11", ""),
+        text.replace("-beta.11", "-beta.0"),
+        body(&format!("{old}{beta}")),
+    ] {
+        assert!(read(&bad).is_err());
     }
 }

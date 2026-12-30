@@ -41,7 +41,7 @@ typedef struct get_io {
     int (*lock)(void *root, int how);
 } get_io;
 
-typedef char mod_has_the_size_of_rust[sizeof(nx_get_mod) == (sizeof(size_t) == 8 ? 2424 : 2404) ? 1 : -1];
+typedef char mod_has_the_size_of_rust[sizeof(nx_get_mod) == (sizeof(size_t) == 8 ? 2424 : 2408) ? 1 : -1];
 typedef char local_has_the_size_of_rust[sizeof(nx_get_local) == 52 ? 1 : -1];
 typedef char nextural_has_the_size_of_rust[sizeof(nx_get_nextural) == 172 ? 1 : -1];
 typedef char notes_have_the_size_of_rust[sizeof(nx_update_notes) == 128 ? 1 : -1];
