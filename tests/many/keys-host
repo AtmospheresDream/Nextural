@@ -1,0 +1,12 @@
+puzzle = 1
+act = 1 go -1400,8,-300,0
+act = 2 go -1200,8,715,3.1416
+act = 2.5 tap
+act = 4 go -700,45,-300,0
+act = 5 go -550,8,715,3.1416
+act = 5.5 tap
+act = 7 go 0,8,-300,0
+act = 8 go 50,8,715,3.1416
+act = 8.5 tap
+act = 10 near
+leg = coop_keys__field 13 0 1452 8 400 -1.5708

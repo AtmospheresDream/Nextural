@@ -1,0 +1,12 @@
+puzzle = 1
+map = outposts__warehouse
+act = 0 keep 200
+act = 10 go 0,8,110,0
+act = 12 go 96,8,-90,0
+act = 13 fire 1
+act = 16 fire 0
+act = 17 go 96,8,-3000,0
+act = 23 walk 1
+act = 25 walk 0
+act = 26 near
+leg = outposts__warehouse 0 0

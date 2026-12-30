@@ -1,0 +1,6 @@
+format = 1
+id = roll_call
+title = Roll Call
+version = 1.0.0
+script = scripts/main.luau
+net = host_authority

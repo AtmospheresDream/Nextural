@@ -1,0 +1,4 @@
+puzzle = 1
+act = 0 look 3.1416,0
+act = 10 near
+leg = coop_keys__field 0 0

@@ -1,0 +1,161 @@
+#!/bin/bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root"
+: "${Z:?set Z to the test harness}"
+if [[ ${1:-} != --inside ]]; then
+    exec "$Z/tools/smoke/turn" env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID unshare -cn --keep-caps "$root/tests/many/run" --inside "$@"
+fi
+shift
+[[ $(ip -o link show | wc -l) == 1 ]] && ip link show lo >/dev/null || exit 1
+ip link set lo up
+players=$1
+seconds=$2
+out=$(realpath -m "$3")
+real=${REAL:-2}
+size=${SIZE:-640x480}
+part=${PART:-horde}
+[[ $players =~ ^([2-9]|1[0-9]|2[0-5])$ && $real =~ ^[1-4]$ && $real -le $players && $seconds =~ ^[1-9][0-9]*$ ]]
+[[ $size =~ ^[0-9]+x[0-9]+$ && $part =~ ^(horde|keys|press|late|way|waves|stock)$ ]]
+(( $(df --output=avail -BG "$(dirname "$out")" | tail -1 | tr -dc 0-9) > 100 ))
+mkdir "$out"
+printf '%d %d %s\n' "$players" "$real" "$part" > "$out/run"
+work=$(mktemp -d "$out/tmp.XXXXXXXX")
+export HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache" XDG_DATA_HOME="$work/data" XDG_RUNTIME_DIR="$work/runtime" TMPDIR="$work"
+mkdir -m700 "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_RUNTIME_DIR"
+unset SteamAppId SteamGameId SteamOverlayGameId SteamEnv LD_PRELOAD DISPLAY WAYLAND_DISPLAY SESSION_MANAGER DESKTOP_AUTOSTART_ID XAUTHORITY
+export PATH="$Z/tools/smoke/igpu:$PATH" __GLX_VENDOR_LIBRARY_NAME=mesa LP_NUM_THREADS=2 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null FOEHN_FENCE=off FOEHN_TRACE=fixes NEXTURAL_RUN=coop
+declare -a pids=() kinds=() games=() screens=(181 182 183 184)
+track() {
+    pids+=("$1")
+    kinds+=("$2")
+}
+own() {
+    local pid=$1
+    [[ $pid =~ ^[0-9]+$ && $pid -gt 1 && -f /proc/$pid/status ]] &&
+        [[ $(awk '/^PPid:/{print $2}' "/proc/$pid/status" 2>/dev/null) == "$$" ]] &&
+        [[ $(readlink "/proc/$pid/exe") == "$2" ]]
+}
+cleanup() {
+    set +e
+    local i pid
+    for ((i=${#pids[@]}-1; i>=0; --i)); do
+        pid=${pids[i]}
+        if own "$pid" "${kinds[i]}"; then
+            kill -TERM "$pid"
+            for ((j=0;j<30;++j)); do [[ -d /proc/$pid ]] || break; sleep .1; done
+            if own "$pid" "${kinds[i]}"; then kill -KILL "$pid"; fi
+        fi
+        wait "$pid" 2>/dev/null
+    done
+    for ((i=0;i<real;i++)); do
+        local mods=$work/$i/mods
+        if [[ -s $mods/loader.log ]]; then
+            sed '/ZT-.*:/d' "$mods/loader.log" > "$out/$i.log"
+        fi
+        if [[ -s $mods/horde_coop/log.txt ]]; then
+            cp "$mods/horde_coop/log.txt" "$out/$i-horde.log"
+        fi
+        for f in "$mods"/coop_{record.bin,rows.txt,puzzle.txt,shots.txt,movers.txt} "$mods"/test_{shot_*.bmp,keys.log}; do
+            if [[ -s $f ]]; then cp "$f" "$out/$i-${f##*/}"; fi
+        done
+    done
+    rm -rf -- "${work:?}"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
+for ((i=0;i<real;i++)); do
+    n=${screens[i]}
+    [[ ! -e /tmp/.X$n-lock && ! -S /tmp/.X11-unix/X$n ]] || exit 1
+    env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID DISPLAY=":$n" Xvfb ":$n" -screen 0 "${size}x24" -nolisten tcp > "$out/x$i.log" 2>&1 &
+    x=$!
+    track "$x" "$Z/build/igpu/shade"
+    for ((j=0;j<100;++j)); do [[ -S /tmp/.X11-unix/X$n && -s /tmp/.X$n-lock ]] && break; sleep .05; done
+    own "$x" "$Z/build/igpu/shade"
+    child=$(tr -dc 0-9 < "/tmp/.X$n-lock")
+    [[ $child =~ ^[0-9]+$ && $child -gt 1 && $(awk '/^PPid:/{print $2}' "/proc/$child/status") == "$x" && -S /tmp/.X11-unix/X$n ]]
+done
+mkdir "$work/mods"
+if [[ $part == way ]]; then
+    mod=$(basename "$COOP_MOD")
+    map=$COOP_MAP
+    cp -a "$COOP_MOD" "$work/mods/"
+elif [[ $part == waves ]]; then
+    mod=horde_coop map=e1m1
+    cp -a examples/horde_coop "$work/mods/"
+    HOST_PLAN=${HOST_PLAN:-horde = 1}
+    JOIN_PLAN=${JOIN_PLAN:-horde = 1}
+elif [[ $part == stock ]]; then
+    mod=roll_call map=e1m1
+    cp -a tests/many/roll_call "$work/mods/"
+else
+    mod=coop_$part
+    map=${mod}__field
+    cp -a "tests/coop/mods/$mod" "$work/mods/"
+    build/tools/nxmap build "$work/mods/$mod/field.json" "$work/mods/$mod/maps/map_field" > "$out/map.log"
+fi
+printf 'format = 1\nenabled = %s\n' "$mod" > "$work/mods/active.txt"
+if [[ ${ROLL_CALL:-0} == 1 && $part != stock ]]; then
+    cp -a tests/many/roll_call "$work/mods/"
+    echo "enabled = roll_call" >> "$work/mods/active.txt"
+fi
+for ((i=1;i<players;i++)); do
+    breaks=
+    if [[ $i == "$((players-1))" ]]; then breaks=${BREAKS:-}; fi
+    export COOP_HANDSHAKE=1 COOP_SOURCE=127.0.0.$((i+1))
+    if [[ ${SHARED:-0} == 1 ]]; then unset COOP_SOURCE; fi
+    build/coop/relay "$((38410+i))" 38410 "${DELAY:-0}" 0 "${LOSS:-0}" "$((i+6))" "$breaks" > "$out/wire$i" 2> "$out/relay$i.log" &
+    track "$!" "$root/build/coop/relay"
+done
+for ((i=0;i<real;i++)); do
+    dir=$work/$i
+    mkdir -p "$dir/save"
+    cp -a "$Z/run/foehn/game"/{Zortch.exe,data.dat,data3.dat,data5.dat,OpenAL32.dll,steam_api.dll,custom,chair,help} "$dir/"
+    cp -a "$work/mods" "$dir/"
+    cp "$Z/stub/wsteam.dll" "$dir/wsteam_orig.dll"
+    cp build/many/wsteam.dll "$dir/"
+    printf 'SETWINPOS 0 0\nSETSCREEN %d %d 0\nSETMUTE 1\nVSYNC 0\nSETFRAMEMODE 1\n' "${size%x*}" "${size#*x}" > "$dir/settings.conf"
+    if (( i == 0 )); then
+        role=host plan=${HOST_PLAN:-}
+        echo "map = $map" > "$dir/mods/test_run.txt"
+    else
+        role=join plan=${JOIN_PLAN:-}
+        echo "Guest $i" > "$dir/mods/player.txt"
+    fi
+    printf 'skill = 2\nseconds = %d\nroute = %d\n' "$((seconds+90))" "$((1-${LIVE:-0}))" >> "$dir/mods/test_run.txt"
+    printf 'role = %s\nport = %d\nplayers = %d\nseat = %d\nkeep = 200\nshots = %d\n%s\n' "$role" "$((38410+i))" "$players" "$i" "${SHOTS:-0}" "$plan" > "$dir/mods/coop_test.txt"
+done
+for ((i=0;i<real;i++)); do
+    dir=$work/$i
+    (cd "$dir" && exec env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID DISPLAY=":${screens[i]}" "$root/foehn/build/foehn" "$dir/Zortch.exe") > "$out/game$i.log" 2>&1 &
+    games+=("$!")
+    track "$!" "$root/foehn/build/foehn"
+done
+host=$work/0/mods
+for ((j=0;j<600;++j)); do
+    [[ -s $host/coop_code.txt ]] && break
+    (( j < 4 )) || own "${games[0]}" "$root/foehn/build/foehn" || exit 1
+    sleep .1
+done
+ticket=$(<"$host/coop_code.txt")
+[[ $ticket == ZT-127.0.0.1:38410-* ]]
+date +%s%3N > "$out/start"
+for ((i=1;i<real;i++)); do
+    mods=$work/$i/mods
+    echo "${ticket/:38410-/:$((38410+i))-}" > "$mods/join.tmp"
+    mv "$mods/join.tmp" "$mods/coop_join.txt"
+done
+if (( players > real )); then
+    for ((j=0;j<300;++j)); do
+        grep -q 'many layout' "$host/loader.log" 2>/dev/null && break
+        sleep .1
+    done
+    layout=$(awk '/many layout/{print $(NF-1),$NF;exit}' "$host/loader.log")
+    [[ -n $layout ]]
+    build/many/guests "$(sha256sum "$work/0/Zortch.exe" | cut -c1-64)" "$work/mods" "$real" "$players" "$seconds" "${GAP:-150}" "${CHURN:-0}" "${FOLLOW:-0}" <<< "$ticket $layout" > "$out/guests.log" &
+    guests=$!
+    track "$guests" "$root/build/many/guests"
+fi
+if [[ -n ${DRIVE:-} ]]; then "$DRIVE" "$work" "$out"; fi
+if (( players > real )); then wait "$guests"; else sleep "$seconds"; fi
+for pid in "${games[@]}"; do own "$pid" "$root/foehn/build/foehn"; done

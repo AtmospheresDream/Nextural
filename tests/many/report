@@ -1,0 +1,51 @@
+#!/bin/bash
+set -euo pipefail
+cd "$1"
+n=$2
+start=$(<start)
+first=$(((start+999)/1000+${3:-6}))
+last=$((first+${4:-20}))
+awk -v first="$first" -v last="$last" -v n="$n" '
+FNR==1 { next }
+FNR==2 { old=-1 }
+{
+    t=int($1/1000000)
+    if (old==t-1 && old>=first && old<last) {
+        up=($2-a+28*($3-b))*8/1e6
+        down=($5-c+28*($6-d))*8/1e6
+        seen[old]++
+        out[old]+=down
+        if (up>u) u=up
+        if (down>v) v=down
+        if (!up || !down) blank++
+        packets+=$3-b+$6-d
+        lost+=$4-e+$7-f
+    }
+    old=t; a=$2; b=$3; c=$5; d=$6; e=$4; f=$7
+}
+END {
+    for (i=first;i<last;++i) {
+        if (seen[i]!=n-1) {print "missing relays at", i; exit 1}
+        sum+=out[i]
+        if (out[i]>peak) peak=out[i]
+    }
+    printf "%d players %d seconds, host mean %.4f peak %.4f guest max down %.4f up %.4f Mbit/s, lost %d/%d, silent links %d\n",n,last-first,sum/(last-first),peak,v,u,lost,packets,blank
+    if (blank) exit 1
+}' wire*
+for file in [0-9].log; do
+    for field in 1 2 3 4 5; do
+        awk -v first="$first" -v last="$last" -v field="$field" '
+        /many time/ {
+            sub(/^.*many time /,"")
+            if ($1/1000>first && $1/1000<=last)
+                for(i=2;i<=NF;++i) {split($i,a,"/"); if (field in a) print a[field]}
+        }' "$file" | sort -n | awk -v name="$file" -v field="$field" -v seconds="$((last-first))" '
+        {a[NR]=$1; sum+=$1; if ($1>(name=="0.log"?2000:1000)) over++}
+        END {
+            if (!NR && field>2) exit 0
+            if (!NR) { print "missing timing", name; exit 1 }
+            if (field==1) printf "%s over target %d/%d ticks\n", name, over, NR
+            printf "%s %s %d ticks %.1f/s, mean %.3f p95 %.3f p99 %.3f max %.3f ms\n", name, field==1?"modules":field==2?"net":field==3?"poll":field==4?"flush":"coop", NR, NR/seconds, sum/NR/1000, a[int((NR*95+99)/100)]/1000, a[int((NR*99+99)/100)]/1000, a[NR]/1000
+        }'
+    done
+done

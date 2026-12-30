@@ -1,0 +1,50 @@
+#!/bin/bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$1"
+players=$2
+read -r expected real fixture < run
+part=${3:-$fixture}
+[[ $expected == "$players" && $fixture == "$part" ]]
+start=$(<start)
+shopt -s nullglob
+records=([0-9]-coop_record.bin)
+(( ${#records[@]} == real ))
+bots=$((players-${#records[@]}))
+for file in "${records[@]}"; do
+    "$root/build/many/bodies" "$players" "$start" "$file"
+    id=${file%%-*}
+    if [[ $part == keys ]]; then
+        grep -q 'map=coop_keys__field .*keys=111' "$id.log"
+        awk '
+        $1=="T" {
+            for(i=0;i<3;++i) {
+                y=$(18+6*i)
+                if (y==368) raised[i]=1
+                last[i]=y
+            }
+        }
+        END {
+            for(i=0;i<3;++i)
+                if (!raised[i] || last[i]!=128) { print "door did not cycle",i; exit 1 }
+        }' "$id-coop_movers.txt"
+    fi
+    if [[ $part == keys || $part == way ]]; then
+        awk '/^ends: .* map=.+ end=[1-9]/{print FILENAME,"level end",$2; ok=1; exit} END{if(!ok) exit 1}' "$id.log"
+    fi
+done
+if (( bots > 0 )); then
+    awk -v n="$bots" -v part="$part" '
+    $2=="all" && $3==n && $4=="ready" {print; ready=1}
+    $1=="horde" && $7>0 { waves++ }
+    $1=="seat" {
+        count++
+        for (i=3;i<=NF;i+=2) v[$i]=$(i+1)
+        if (!v["ready"] || !v["shots"] || !v["lines"] || v["errors"] ||
+            (part=="horde" && !v["beasts"]) || ((part=="keys" || part=="way") && v["exits"]<2)) {
+            print "incomplete", $0
+            fail=1
+        }
+    }
+    END {if(!ready || count!=n || fail || (part=="waves" && waves!=n)) exit 1}' guests.log
+fi
