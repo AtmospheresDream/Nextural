@@ -64,6 +64,14 @@ static size_t light_page(uint8_t *b, unsigned step)
     return b[0] ? used : 0;
 }
 
+static void apply_light(nx_emitter *e, const uint8_t *v)
+{
+    e->level = (float)v[1] * 0.01f;
+    e->flicker = (float)v[5] * 0.01f;
+    for (int j = 0; j < 3; ++j)
+        e->rgb[j] = (float)v[j + 2] / 255;
+}
+
 static void read_lights(const uint8_t *b, uint32_t step)
 {
     if (nx_lamps.generation != nx.map_generation || !placements.valid ||
@@ -75,10 +83,10 @@ static void read_lights(const uint8_t *b, uint32_t step)
         size_t i = b[0];
         if (i < nx_lamps.n) {
             nx_emitter *e = &nx_lamps.sources[i];
-            e->level = (float)b[1] * 0.01f;
-            e->flicker = (float)b[5] * 0.01f;
-            for (int j = 0; j < 3; ++j)
-                e->rgb[j] = (float)b[j + 2] / 255;
+            uint8_t *v = placements.lights[i];
+            v[0] = 1;
+            memcpy(v + 1, b + 1, sizeof placements.lights[i] - 1);
+            apply_light(e, v);
             nx_actor a;
             if (b[6] && shared_body(e) && nx_engine_actor(e->ent, &a)) {
                 float q[4];
@@ -161,12 +169,8 @@ void nx_light_load(void)
         e->level = 1;
         memcpy(e->rgb, e->base.light.colour, sizeof e->rgb);
         const uint8_t *v = placements.lights[i];
-        if (placements.valid && placements.restored && v[0] == 1 && v[1] <= 100 && v[5] <= 100) {
-            e->level = (float)v[1] * 0.01f;
-            e->flicker = (float)v[5] * 0.01f;
-            for (int j = 0; j < 3; ++j)
-                e->rgb[j] = (float)v[j + 2] / 255;
-        }
+        if (placements.valid && placements.restored && v[0] == 1 && v[1] <= 100 && v[5] <= 100)
+            apply_light(e, v);
     }
 }
 

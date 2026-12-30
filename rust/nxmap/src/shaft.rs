@@ -86,14 +86,14 @@ fn sources(plan: &Plan) -> Sources {
         }
     }
     for (i, w) in plan.windows.iter().enumerate() {
+        let outside = |name: &str| plan.rooms.iter().any(|r| r.name == name && r.sky.is_some());
         if w.shaft == Some(true) {
-            found.windows.push((i, false));
+            found.windows.push((i, !outside(&w.from) && outside(&w.to)));
             continue;
         }
         if !daylight || left == 0 || w.shaft.is_some() || w.width < 96. || w.height < 96. {
             continue;
         }
-        let outside = |name: &str| plan.rooms.iter().any(|r| r.name == name && r.sky.is_some());
         let reverse = outside(&w.to);
         if outside(&w.from) != reverse {
             found.windows.push((i, reverse));
@@ -964,6 +964,7 @@ mod tests {
     fn automatic_needs_a_source_and_a_dark_receiver() {
         let mut plan = json!({
             "lighting":"normal","ambient":[0.04,0.04,0.06],
+            "start":{"at":[0,0,0]},"exit":{"at":[320,0,0]},
             "sky":{"sun":[1,0.9,0.8]},
             "rooms":[{"name":"inside","min":[-512,0,-512],"max":[512,768,512]},
                      {"name":"outside","min":[640,0,-512],"max":[1152,768,512],"sky":0},
@@ -971,6 +972,10 @@ mod tests {
             "windows":[{"from":"inside","to":"outside","width":192}],
             "lights":[{"at":[-224,640,0],"lamp":"lightsquare"},{"at":[128,360,0],"lamp":"lightsquare"}]});
         let count = |p: &serde_json::Value| crate::geometry(p).shafts.len();
+        let mut explicit = plan.clone();
+        explicit["windows"][0]["shaft"] = json!(true);
+        let selected = |p| sources(&Plan::from_json(p).unwrap()).windows;
+        assert_eq!(selected(&explicit), selected(&plan));
         assert_eq!(count(&plan), 3);
         for level in ["quarry", "game", "zlightmap", "off"] {
             plan["lighting"] = json!(level);

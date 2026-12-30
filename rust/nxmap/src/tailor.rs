@@ -247,6 +247,12 @@ pub fn wrap(plan: &Value, from: (Place, &str), to: (Place, &str)) -> Made<Value>
     if let Some(glows) = old.and_then(|c| c.glows) {
         entry.insert("glows".to_owned(), json!(glows));
     }
+    if let Some(value) = old.and_then(|c| c.reflection) {
+        entry.insert("reflection".into(), json!(value));
+    }
+    if let Some(value) = old.and_then(|c| c.roughness) {
+        entry.insert("roughness".into(), json!(value));
+    }
     let usual = Print::usual(&other, two.normal, two.ring[0]);
     if !alike(&print, &usual, &two.ring, repeat) {
         written(
@@ -526,6 +532,8 @@ fn under<'a>(
             if skin != texture(side).0
                 || glows(first.1) != glows(side.1)
                 || first.1.and_then(|c| c.emission) != side.1.and_then(|c| c.emission)
+                || first.1.and_then(|c| c.reflection) != side.1.and_then(|c| c.reflection)
+                || first.1.and_then(|c| c.roughness) != side.1.and_then(|c| c.roughness)
                 || !alike(&print(first), &print(side), &piece.ring, repeat)
             {
                 return Err(format!(

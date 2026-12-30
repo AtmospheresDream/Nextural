@@ -81,7 +81,7 @@ fn run(args: &[&str]) -> Result<(String, bool), String> {
                 .map_err(|e| format!("{plan}: {e}"))?;
             let value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
                 .map_err(|e| format!("{plan}: {e}"))?;
-            let read = cli_skins::reader(Path::new(plan), options)?;
+            let read = cli_skins::reader(Path::new(plan), Path::new(out), options)?;
             let files = nxmap::reflection::with_textures(read, || {
                 write_map(&Plan::from_json(&value)?, Path::new(out))
             })?;

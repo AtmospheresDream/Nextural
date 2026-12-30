@@ -76,5 +76,9 @@ fn the_builder_samples_the_picture_as_placed() {
     assert!(original != build(0, 1, 0));
     paint("signal_add.png", false);
     assert!(original == build(0, 1, 0));
+    fs::rename(skins.join("signal.png"), level.join("signal.png")).unwrap();
+    fs::remove_file(skins.join("signal_add.png")).unwrap();
+    paint("signal.png", false);
+    assert!(original != build(0, 1, 0));
     fs::remove_dir_all(root).unwrap();
 }

@@ -210,8 +210,7 @@ impl Reflections {
             let Some([lo, hi, _]) = room.projection else {
                 continue;
             };
-            let middle = scaled(add(lo, hi), 0.5);
-            let Some(g) = self.field.rooms.iter().find(|g| contains(g, middle)) else {
+            let Some(g) = self.field.rooms.iter().find(|g| g.min == lo && g.max == hi) else {
                 continue;
             };
             let rough = f32::from(room.rough) * 0.01;
