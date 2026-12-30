@@ -260,6 +260,12 @@ declare player: {
   take: (kind: string, amount: number) -> boolean,
 }
 
+declare light: {
+  set: ((name: string, percent: number) -> boolean)
+    & ((name: string, percent: number, red: number, green: number, blue: number) -> boolean)
+    & ((name: string, percent: number, red: number, green: number, blue: number, flicker: number) -> boolean),
+}
+
 declare game: {
   skill: () -> (string, number),
   time: () -> number,
@@ -298,7 +304,7 @@ The `net` and `zt/sync` declarations are in [net.md](net.md).
 
 ## Argument checks
 
-Every API function checks its argument types and counts. Numbers must be finite; NaN and infinities raise an error. Only `world.spawn` and `ent:set_pos` clamp positions to the map bounds. Strings are checked for length before use. An API error raises a Luau error in the calling handler.
+Numbers must be finite. NaN and infinities raise an error. `world.spawn`, `world.pickup` and `ent:set_pos` clamp positions to the map bounds. Strings are checked for length before use. An API error raises a Luau error in the calling handler.
 
 ## Light
 
@@ -307,6 +313,7 @@ From Nextural 1.1.0-beta.11, give a lamp or glowing thing a name in Quarry. Buil
 ```luau
 light.set("loading bay", 0)
 light.set("loading bay", 100)
+light.set("loading bay", 65, 255, 140, 50)
 light.set("loading bay", 65, 255, 140, 50, 12)
 ```
 
