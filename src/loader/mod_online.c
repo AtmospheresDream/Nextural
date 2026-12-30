@@ -150,15 +150,21 @@ static int same_player(const nx_met *a, const nx_met *b)
                        : !strcmp(a->who.name, b->who.name);
 }
 
-static void meet(const nx_net_peer *p)
+static nx_met player(const nx_net_peer *p)
 {
-    nx_met now = {.when = (int64_t)time(NULL), .person = p->known ? 0 : p->person, .known = p->known};
-    char line[2 * NX_NET_PEER_NAME_MAX + 48];
-    size_t kept = 0;
-    read_players();
+    nx_met now = {.person = p->known ? 0 : p->person, .known = p->known};
     if (p->known)
         memcpy(now.who.id, p->account, sizeof now.who.id);
-    snprintf(now.who.name, sizeof now.who.name, "%s", p->name + (p->numbered ? NX_NET_NUMBER_LEN : 0));
+    snprintf(now.who.name, sizeof now.who.name, "%s", p->original);
+    return now;
+}
+
+static void meet(const nx_net_peer *p, nx_met now)
+{
+    char line[2 * NX_NET_PEER_NAME_MAX + 48];
+    size_t kept = 0;
+    now.when = (int64_t)time(NULL);
+    read_players();
     if (another(&now)) {
         coop_line_name shown, original;
         snprintf(line, sizeof line, "%s is not the %s you met before.",
@@ -184,14 +190,17 @@ static void meet(const nx_net_peer *p)
 
 static void look_around(void)
 {
+    static nx_met previous[NX_NET_PEERS_MAX + 1];
     nx_net_peer peers[NX_NET_PEERS_MAX];
     size_t n = nx_session_people(peers, NX_COUNT(peers));
     unsigned here[NX_NET_PEERS_MAX + 1] = {0};
     for (size_t i = 0; i < n; ++i) {
         int id = peers[i].id;
-        here[id] = seconds[id] + 1;
+        nx_met now = player(&peers[i]);
+        here[id] = same_player(&previous[id], &now) ? seconds[id] + 1 : 1;
+        previous[id] = now;
         if (here[id] == STAYED)
-            meet(&peers[i]);
+            meet(&peers[i], now);
     }
     memcpy(seconds, here, sizeof seconds);
     if (!nx_session_state())

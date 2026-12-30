@@ -47,6 +47,9 @@ hook = zone.enter_multi detour 0x520240 thiscall 8 5 17 3a40781bd7b8a96dcd7b827d
 hook = secret.found detour 0x520ea0 thiscall 8 5 20 bce667886df08b325a7b78e892a58c68be9821d00332aca712dab0327b1fbaa5
 hook = world.trigger call 0x553800 cdecl 36 0 16 9202aa954ee683cba9c1ecb883d0b59c48d4d2eb7bf25cde190a7b733c85601a
 hook = input.text detour 0x404270 cdecl 4 7 17 5e686c047a996d6401737a1371fee32a6831508a4e8eb8e7e8b17b69b4e13acb
+hook = input.pad_sample detour 0x415700 stdcall 0 7 16 5e78a21d85b8383c998cc5aa2930cd3ac021dcb4e11784cf968226a80628352b
+data = input.pad_buttons 0x6691a4 u32 rw 0x41575c 18 f16ba5f130845bfa6747fe9370ddd5ed587f71202f48362b9c67a5a4367b3ca4
+data = input.pad_sticks 0x669168 f64 rw 0x41587b 52 9216325d67e8405778e17093b28e98e170f33d93225fbf62a8e2bb1e4494c038
 
 data = ui.screen 0x65ae50 i32 r 0x4168b7 16 57726bcc7ef604f70fd525427b3e517bbcbd9de17cdc177891a8f7a3dda6a12b
 data = ent.list 0xd5e320 ptr r 0x416bdb 17 336decd29208e65ae93599990f245a228eb426a321bdbf39bdc8f1ddf246b67d

@@ -48,6 +48,9 @@ One row per entry of each `addr/<build>.tbl`. The notes describe what a function
 | `secret.found` | docs/behaviour/player-world.md#secret.found | claude-opus 6a | pending | 2026-12-08 |
 | `world.trigger` | docs/behaviour/player-world.md#world.trigger | claude-opus 6a | pending | 2026-12-08 |
 | `input.text` | docs/behaviour/ui-menu.md#input.text | claude-opus 6a | pending | 2026-12-08 |
+| `input.pad_sample` | docs/behaviour/actions.md#order-and-exceptions. The main thread copies the pad before mapping actions. | codex | pending | 2026-12-30 |
+| `input.pad_buttons` | docs/behaviour/actions.md#keys-buttons-and-repeat. The mask includes Start and both triggers. | codex | pending | 2026-12-30 |
+| `input.pad_sticks` | docs/behaviour/actions.md#keys-buttons-and-repeat. The check covers the stores to all four consecutive doubles. | codex | pending | 2026-12-30 |
 | `game.state` | docs/behaviour/maps.md#game.state | claude-opus 6a | pending | 2026-12-08 |
 | `game.skill` | docs/behaviour/maps.md#game.skill | claude-opus 6a | pending | 2026-12-08 |
 | `menu.open` | docs/behaviour/ui-menu.md#menu.open | claude-opus 6a | pending | 2026-12-08 |

@@ -607,9 +607,8 @@ static void test_old_session(void)
     close_games();
 }
 
-static void test_bans(void)
+static void test_bans(const char *path)
 {
-    static const char path[] = "build/net/lines-bans.txt";
     char text[512] = "";
     nx_net_ban list[4];
     FILE *f;
@@ -647,9 +646,8 @@ static void test_bans(void)
     remove(path);
 }
 
-static void test_households(void)
+static void test_households(const char *path)
 {
-    static const char path[] = "build/net/lines-bans.txt";
     nx_net_ban list[4];
     remove(path);
     open_games(3, path);
@@ -821,9 +819,8 @@ static void test_silent_longest(int way)
     close_games();
 }
 
-static void test_steam_ends(void)
+static void test_steam_ends(const char *path)
 {
-    static const char path[] = "build/net/lines-bans.txt";
     nx_net_ban list[4];
     remove(path);
     open_games(3, path);
@@ -844,9 +841,8 @@ static void test_steam_ends(void)
     remove(path);
 }
 
-static void test_two_of_a_home(void)
+static void test_two_of_a_home(const char *path)
 {
-    static const char path[] = "build/net/lines-bans.txt";
     nx_net_ban list[4];
     remove(path);
     open_games(4, path);
@@ -889,6 +885,12 @@ static void test_flood_home(void)
 
 int main(void)
 {
+    char dir[1024], path[1040];
+    const char *tmp = getenv("TMPDIR");
+    int len = snprintf(dir, sizeof dir, "%s/nx-lines-XXXXXX", tmp && *tmp ? tmp : "/tmp");
+    if (len <= 0 || (size_t)len >= sizeof dir || !mkdtemp(dir))
+        return 1;
+    snprintf(path, sizeof path, "%s/bans.txt", dir);
     CHECK(!nxn_sock_open(&turn, LOOPBACK, 0));
     test_playing();
     test_ticket();
@@ -899,8 +901,8 @@ int main(void)
     flood(NX_NET_STEAM);
     flood(NX_NET_RELAY);
     test_old_session();
-    test_bans();
-    test_households();
+    test_bans(path);
+    test_households(path);
     test_channels();
     test_rubbish();
     test_one_home(NX_NET_RELAY, NX_NET_RELAY);
@@ -908,10 +910,11 @@ int main(void)
     test_one_home(NX_NET_STEAM, NX_NET_RELAY);
     test_silent_longest(NX_NET_RELAY);
     test_silent_longest(NX_NET_STEAM);
-    test_steam_ends();
-    test_two_of_a_home();
+    test_steam_ends(path);
+    test_two_of_a_home(path);
     test_flood_home();
     nxn_sock_close(&turn);
+    CHECK(!rmdir(dir));
     printf("lines: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }

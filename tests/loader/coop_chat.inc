@@ -16,6 +16,49 @@ static void incoming(int from, int id, const char *text)
     nx_coop_message(from, CHAT, &v, 1);
 }
 
+static void check_chat_pad(void)
+{
+    enum { START = 1 << 7, TRIGGER = 1 << 11, JUMP = 1 };
+    const double neutral[4] = {0};
+    *nx_chat_pad.orig = read_pad;
+    raw_buttons = START | TRIGGER;
+    for (int i = 0; i < 4; ++i)
+        raw_sticks[i] = (i - 1.5) / 2;
+    nx_chat_pad.handler();
+    assert(pad_buttons == raw_buttons && !memcmp(pad_sticks, raw_sticks, sizeof pad_sticks));
+    assert(nx_chat_begin('T'));
+    assert(!pad_buttons && !memcmp(pad_sticks, neutral, sizeof pad_sticks));
+    raw_buttons = 0xffff;
+    for (int i = 0; i < 4; ++i)
+        raw_sticks[i] = -raw_sticks[i];
+    nx_chat_pad.handler();
+    assert(!pad_buttons && !memcmp(pad_sticks, neutral, sizeof pad_sticks));
+    raw_buttons = START | TRIGGER;
+    nx_chat_pad.handler();
+    nx_chat_edit(27);
+    raw_buttons |= JUMP;
+    nx_chat_pad.handler();
+    assert(pad_buttons == JUMP && !memcmp(pad_sticks, raw_sticks, sizeof pad_sticks));
+    raw_buttons = START;
+    nx_chat_pad.handler();
+    assert(!pad_buttons);
+    raw_buttons |= TRIGGER;
+    nx_chat_pad.handler();
+    assert(pad_buttons == TRIGGER);
+    assert(nx_chat_begin('T'));
+    nx_chat_edit(13);
+    nx_chat_pad.handler();
+    assert(!pad_buttons);
+    raw_buttons = 0;
+    nx_chat_pad.handler();
+    raw_buttons = 0xffff;
+    nx_chat_pad.handler();
+    assert(pad_buttons == raw_buttons);
+    raw_buttons = 0;
+    memset(raw_sticks, 0, sizeof raw_sticks);
+    nx_chat_pad.handler();
+}
+
 static void check_chat(void)
 {
     present = THIRD;
@@ -24,6 +67,7 @@ static void check_chat(void)
     run(1);
     assert(nx_chat_enabled() && !nx_chat_begin('X'));
     assert(drew("Press T to chat."));
+    check_chat_pad();
     type_line("cancel", 27);
     type_line("   ", 13);
     type_line("a\b", 13);
@@ -59,10 +103,17 @@ static void check_chat(void)
     assert(strlen(coop.chat.draft) == COOP_CHAT_MAX);
     nx_chat_edit(13);
     assert(last(CHAT)->v[0].len == COOP_CHAT_BYTES);
+    strcpy(chat_temp, "old");
     assert(nx_chat_toggle() && !strcmp(chat_setting, "off T\n") && !nx_chat_enabled());
     assert(!nx_chat_begin('T') && !drew("next"));
     incoming(JOINER, 0, "still relayed");
     assert(count_of(CHAT) == 17 && !coop.chat.count && sounded == 6);
+    short_write = 1;
+    assert(!nx_chat_toggle() && !*chat_temp && !strcmp(chat_setting, "off T\n"));
+    short_write = 0;
+    fail_replace = 1;
+    assert(!nx_chat_toggle() && !*chat_temp && !strcmp(chat_setting, "off T\n"));
+    fail_replace = 0;
     assert(nx_chat_toggle() && !strcmp(chat_setting, "on T\n") && nx_chat_enabled());
     coop_chat_frame(1);
     nmail = 0;

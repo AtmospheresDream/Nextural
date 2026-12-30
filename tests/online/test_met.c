@@ -58,6 +58,7 @@ static void visit(int id, const char *name, int account, int numbered)
     nx_net_peer *p = &here[people++];
     *p = (nx_net_peer){.id = id, .known = account != 0, .numbered = numbered};
     snprintf(p->name, sizeof p->name, "%s", name);
+    snprintf(p->original, sizeof p->original, "%s", name + (numbered ? NX_NET_NUMBER_LEN : 0));
     memset(p->account, account, sizeof p->account);
 }
 
@@ -155,6 +156,21 @@ int main(void)
     list = nx_players_met(&n);
     assert(!strcmp(list[n - 1].who.name, "Renamed") && !strcmp(list[n - 2].who.name, "Player"));
     assert(list[n - 1].person + 1 == list[n - 2].person && !list[n - 1].known && !strcmp(list[n - 3].who.name, "Tom"));
+    visit(2, "Rae", 201, 0);
+    assert(!*after(5));
+    people = 0;
+    visit(2, "Rae", 202, 0);
+    assert(!*after(2));
+    assert(!strcmp(after(1), "This is not the Rae you met before."));
+    assert(!*after(4));
+    list = nx_players_met(&n);
+    assert(list[n - 1].who.id[0] == 202 && list[n - 2].who.id[0] == 201);
+    leave();
+    visit(2, "ABCDEFGHIJKLMNOPQRSTUVWX", 203, 0);
+    assert(!*after(3));
+    visit(3, "CCCC ABCDEFGHIJKLMNOPQRS", 204, 1);
+    strcpy(here[1].original, "ABCDEFGHIJKLMNOPQRSTUVWX");
+    assert(!strcmp(after(3), "CCCC ABCDEFGHIJKLMNOPQRS is not the ABCDEFGHIJKLMNOPQRSTUVWX you met before."));
     puts("a Steam player without an account stays one line under a new name");
     puts("whoever has the name of somebody else from the list is told apart");
     return 0;

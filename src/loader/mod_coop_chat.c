@@ -36,12 +36,7 @@ int nx_chat_toggle(void)
         coop_chat_frame(0);
     }
     int n = snprintf(text, sizeof text, "%s %c\n", enabled ? "on" : "off", key);
-    if (!nx_file_write(SETTINGS ".tmp", text, (size_t)n, 0))
-        return 0;
-    if (nx_file_io.replace_file(NULL, SETTINGS ".tmp", SETTINGS))
-        return 1;
-    nx_file_io.remove_file(NULL, SETTINGS ".tmp");
-    return 0;
+    return nx_file_publish(SETTINGS, text, (size_t)n);
 }
 
 void nx_chat_reset(void) { memset(&coop.chat, 0, sizeof coop.chat); }
@@ -107,6 +102,17 @@ static int game_input(void)
     return !(menu && *menu) && !(console && *console) && !(demo && *demo) && !(inactive && *inactive);
 }
 
+int nx_players_scroll(int back)
+{
+    if (!coop.joined || coop.chat.typing || !nx.ctx->in_level || coop.count <= LIST_ROWS + 1 || !game_input())
+        return 0;
+    if (back && coop.scroll >= LIST_ROWS)
+        coop.scroll -= LIST_ROWS;
+    if (!back && coop.scroll + LIST_ROWS < coop.count - 1)
+        coop.scroll += LIST_ROWS;
+    return 1;
+}
+
 void coop_chat_frame(int same_map)
 {
     if (same_map && coop.chat.pending)
@@ -119,12 +125,43 @@ void coop_chat_frame(int same_map)
 
 int nx_chat_typing(void) { return coop.chat.typing; }
 
+static nx_fn read_pad;
+
+static void filter_pad(int fresh)
+{
+    static uint32_t held;
+    if (!coop.chat.typing && !held)
+        return;
+    uint32_t *buttons = nx_engine_gd_global(nx_addr_of("input.pad_buttons"), sizeof *buttons, 1);
+    if (buttons) {
+        if (fresh)
+            held &= *buttons;
+        if (coop.chat.typing)
+            held |= *buttons;
+        *buttons &= ~held;
+    }
+    if (coop.chat.typing) {
+        double *sticks = nx_engine_gd_global(nx_addr_of("input.pad_sticks"), 4 * sizeof *sticks, 1);
+        if (sticks)
+            memset(sticks, 0, 4 * sizeof *sticks);
+    }
+}
+
+static void sample_pad(void)
+{
+    read_pad();
+    filter_pad(1);
+}
+
+const nx_hook_bind nx_chat_pad = {"input.pad_sample", NX_CONV_STDCALL, NULL, sample_pad, &read_pad};
+
 int nx_chat_begin(int letter)
 {
     if (!coop.chat.key || letter != coop.chat.key || !game_input())
         return 0;
     coop.chat.typing = 1;
     coop.chat.typed_at = nx_net_now_ms();
+    filter_pad(0);
     return 1;
 }
 
