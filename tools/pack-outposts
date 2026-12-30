@@ -14,12 +14,24 @@ done
 
 rm -rf -- "$out"
 mkdir -p "$mod/maps" "$out/game"
+(cd "$root" && LC_ALL=C sha256sum build/tools/nxmap examples/outposts/plans/*.json) > "$out/inputs"
 cp -r "$from/mod.txt" "$from/README.md" "$from/scripts" "$from/mapskin" "$mod/"
+limit=${JOBS:-6}
+[[ $limit =~ ^[1-9][0-9]*$ ]] || die 'JOBS must be a positive number'
+running=()
+failed=0
 for plan in "$from"/plans/*.json; do
+    if (( ${#running[@]} >= limit )); then
+        wait "${running[0]}" || failed=1
+        running=("${running[@]:1}")
+    fi
+    (( failed == 0 )) || break
     map=$(basename "$plan" .json)
-    "$root/build/tools/nxmap" build "$plan" "$mod/maps/map_$map" > "$out/$map.log" 2>&1 &
+    "$root/build/tools/nxmap" build "$plan" "$mod/maps/map_$map" --game "$game" --mod "$from" > "$out/$map.log" 2>&1 &
+    running+=("$!")
 done
-for job in $(jobs -p); do wait "$job" || die "a map was not built, see $out/*.log"; done
+for job in "${running[@]}"; do wait "$job" || failed=1; done
+(( failed == 0 )) || die "a map was not built, see $out/*.log"
 
 for archive in "$game"/data*.dat; do
     unzip -qo "$archive" -d "$out/game" || die "cannot read $archive"
@@ -38,6 +50,7 @@ done < <(cd "$mod" && find . -type f -size +36c -exec sha256sum {} +)
 version=$(<"$root/VERSION")
 zip=$root/build/nextural-$version-outposts.zip
 rm -f -- "$zip"
+(cd "$root" && sha256sum build/outposts/outposts/maps/map_*/lmap_big.png) >> "$out/inputs"
 find "$mod" -exec touch -d '2026-12-24 12:00:00 UTC' {} +
 (cd "$out" && find outposts -type f | LC_ALL=C sort | TZ=UTC zip -Xq "$zip" -@)
 printf '%s: %s files, %s bytes\n' "$zip" "$(find "$mod" -type f | wc -l)" "$(stat -c %s "$zip")"

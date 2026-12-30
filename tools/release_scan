@@ -89,8 +89,18 @@ scan_archives() {
 		esac
 		echo "[$kind] $(find "$TMP/out/$kind" -type f | wc -l) files"
 		[ -z "$(find "$TMP/out/$kind" ! -type d \( ! -type f -o -links +1 \))" ] || { fail "$kind: links or special files"; continue; }
+		: > "$TMP/light"
+		if [ "$product" = quarry ] && [ -d "$TMP/out/$kind/$a/light" ]; then
+			light=$TMP/out/$kind/$a/light
+			echo light/index > "$TMP/light"
+			for plan in "$ROOT"/examples/outposts/plans/*.json; do
+				map=$(basename "$plan" .json)
+				echo "light/$map.png" >> "$TMP/light"
+				printf '%s %s %s\n' "$map" "$(sha256sum < "$plan" | cut -c1-64)" "$(sha256sum < "$light/$map.png" | cut -c1-64)"
+			done | cmp -s - "$light/index" || fail "$kind: saved light differs from the index"
+		fi
 		{
-			cat "$TMP/shared"
+			cat "$TMP/shared" "$TMP/light"
 			case $product/$kind in
 				quarry/windows) printf '%s\n' nextural.dll quarry.exe nextural-check.exe ;;
 				quarry/linux) printf '%s\n' nextural.dll quarry nextural-check foehn ;;
@@ -100,7 +110,23 @@ scan_archives() {
 		} | sed "s|^|$a/|" | sort > "$TMP/expected"
 		(cd "$TMP/out/$kind" && find . -type f | sed 's|^\./||' | sort) > "$TMP/files"
 		if [ $kind = outposts ]; then
-			grep -vxE 'outposts/(mod\.txt|README\.md|scripts/[a-z0-9_]+\.luau|mapskin/[a-z0-9_]+\.png|maps/map_[a-z0-9_]+/(lmap_big\.png|(day|moon)beam\.png|[a-z]+_waterfall\.png|map\.(mdx4|surf|zone)|moverData\.mdv4|mover\.script|pathMover\.pbin))' "$TMP/files" | sed 's/^/  unexpected: /' > "$TMP/hits"
+			{
+				(cd "$ROOT" && git ls-files examples/outposts/mod.txt examples/outposts/README.md examples/outposts/scripts examples/outposts/mapskin) | sed 's|^examples/||'
+				for map in warehouse skua pit slimeline silo ward falls drain gorge; do
+					for asset in lmap_big.png map.mdx4 map.nxr map.surf map.zone mover.script moverData.mdv4 pathMover.pbin; do
+						echo "outposts/maps/map_$map/$asset"
+					done
+				done
+				printf 'outposts/maps/map_%s.png\n' drain/flood_waterfall drain/spray_waterfall falls/foam_waterfall falls/veil_waterfall gorge/veil_waterfall pit/melt_waterfall slimeline/acid_waterfall
+				printf 'outposts/maps/map_%s.png\n' drain/nxshaftv263553 drain/nxshaftv47372c drain/nxshaftv705243 drain/nxshaftv70614d drain/nxshaftv707070
+				printf 'outposts/maps/map_%s.png\n' gorge/nxshaftv4a4e52 gorge/nxshaftv55595d
+				printf 'outposts/maps/map_%s.png\n' pit/nxshaftv373c42
+				printf 'outposts/maps/map_%s.png\n' silo/nxshaftv1b3568 silo/nxshaftv2d3750 silo/nxshaftv2e3942 silo/nxshaftv50392b
+				printf 'outposts/maps/map_%s.png\n' skua/nxshaftv212635 skua/nxshaftv4e3b2d skua/nxshaftv583b27
+				printf 'outposts/maps/map_%s.png\n' ward/nxshaftv492622 ward/nxshaftv645d53 ward/nxshaftv6a5d4d
+				printf 'outposts/maps/map_%s.png\n' warehouse/nxshaftv293342 warehouse/nxshaftv4f3a28
+			} | sort > "$TMP/expected"
+			comm -3 "$TMP/expected" "$TMP/files" | sed 's/^/  missing or (indented) unexpected: /' > "$TMP/hits"
 		elif [ $kind = ember ]; then
 			grep -vxE 'ember_station/(mod\.txt|README\.md|scripts/main\.luau|gamedata/ember\.gd|assets/data/ember_station/arrival\.txt|maps/map_ember_(a|b|boss)/(lmap_big\.png|ember_[a-z]+\.png|map\.(mdx4|surf|zone)|moverData\.mdv4|mover\.script|pathMover\.pbin))' "$TMP/files" | sed 's/^/  unexpected: /' > "$TMP/hits"
 		elif [ $kind = horde ]; then
