@@ -238,7 +238,12 @@ run install "$game" > "$tmp/result"
 grep -q 'mcp remove' "$tmp/result"
 test "$(ls "$game/nextural" | xargs)" = 'current.txt source'
 run install "$game" > "$tmp/result"
-! grep -q 'mcp remove' "$tmp/result"
+if grep -q 'mcp remove' "$tmp/result"; then
+    echo "The second install asked to remove MCP again" >&2
+    exit 1
+else
+    test "$?" = 1
+fi
 grep -qF -- "$(printf '%q --game %q' "$helpers/nextural-mcp" "$game")" "$tmp/result"
 cmp -- "$fixture/build/tools/nextural-mcp" "$helpers/nextural-mcp"
 test -x "$helpers/nextural-check"

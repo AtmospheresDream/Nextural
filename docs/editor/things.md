@@ -14,7 +14,7 @@ If the map has no rooms, Quarry selects the Room tool for you.
 
 ## Put a thing into the map
 
-Click a group name in the Toolbox on the left to open or close it. Search for **health** to find food and first aid, or **shotgun** for the weapon and the brute. In the sound list, click the play mark to hear up to eight seconds.
+Click a group name in the Toolbox on the left to open or close it. Scroll down if the pictures fill the list. Search for **health** to find food and first aid, or **shotgun** for the weapon and the brute. In the sound list, click the play mark to hear up to eight seconds.
 
 Quarry makes the small pictures from your game in the background and keeps them in `pictures-v1` in its data folder. It also looks in the open mod and [mods it needs](campaign.md#files-and-numbers). Problems names missing files and the folders it checked. A speaker marks a sound, a person marks a start and a box shows the limits of a trigger. Effects have signs. Enemies hold a pose and movers start at home.
 
