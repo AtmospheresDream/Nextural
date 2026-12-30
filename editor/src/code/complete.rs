@@ -135,7 +135,12 @@ fn within(text: &str, sheet: &Sheet, at: usize, around: &Around) -> Vec<Item> {
         }
         "world.spawn" => enemies().collect(),
         "world.find" => enemies().chain(gifts()).collect(),
-        "player.give" => gifts().collect(),
+        "player.give" | "world.pickup" => gifts().collect(),
+        "player.take" | "player.inventory" | "player.set_inventory" => super::names::INVENTORY
+            .split_whitespace()
+            .chain((call == "player.take").then_some("everything"))
+            .map(known)
+            .collect(),
         "require" => {
             let own = around.modules.iter().map(|m| item(m, "script"));
             own.chain([item("zt/sync", "shared values, for playing together")])

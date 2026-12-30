@@ -18,7 +18,10 @@ pub fn fresh(text: &str, template: bool) -> Result<String, String> {
     if !template {
         return nxmap::rewrite(text, &plan);
     }
-    plan["lighting"] = json!("zlightmap");
+    plan["compact"] = json!(true);
+    plan["stream"] = json!(true);
+    plan["lighting"] = json!("normal");
+    plan["reflections"] = json!(nxmap::Plan::DEFAULT_REFLECTIONS);
     if let Some([room]) = plan["rooms"].as_array().map(Vec::as_slice)
         && let Some(bounds) = size::limits("rooms", room)
         && let Some([lamp]) = plan["lights"].as_array_mut().map(Vec::as_mut_slice)
@@ -107,7 +110,10 @@ mod tests {
         for start in &ALL {
             let text = fresh(start.plan, true).unwrap();
             let plan: Value = serde_json::from_str(&text).unwrap();
-            assert_eq!(plan["lighting"], "zlightmap");
+            assert_eq!(plan["compact"], true);
+            assert_eq!(plan["stream"], true);
+            assert_eq!(plan["lighting"], "normal");
+            assert_eq!(plan["reflections"], 25);
             if plan["rooms"] == json!([]) {
                 continue;
             }

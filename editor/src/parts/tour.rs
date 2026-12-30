@@ -89,7 +89,7 @@ macro_rules! steps {
 
 const FOE: Hand = Hand::Thing("beast_brute");
 
-pub const CHAPTERS: [Chapter; 5] = [
+pub const CHAPTERS: [Chapter; 6] = [
     Chapter {
         title: "Your first map",
         steps: steps! {
@@ -170,12 +170,21 @@ pub const CHAPTERS: [Chapter; 5] = [
             "walk.help" "Help" { "walk.help" Act::See }
         },
     },
+    Chapter {
+        title: "Your first rule",
+        steps: steps! {
+            "rules.open" "Open Rules" { "rules.open" Act::Press }
+            "rules.add" "A message at the start" { "rules.add" Act::Press }
+            "rules.words" "Your own words" { "rules.words" Act::Press }
+        },
+    },
 ];
 
 pub const FIRST: usize = 0;
 const GIVE: usize = 3;
 pub const WALK: usize = 4;
-pub const ORDER: [usize; 5] = [WALK, FIRST, 1, 2, 3];
+pub const RULES: usize = 5;
+pub const ORDER: [usize; 6] = [WALK, FIRST, 1, 2, 3, RULES];
 const TRIES: u8 = 4;
 const ROOM: usize = 0;
 
@@ -382,6 +391,8 @@ struct Pressed {
 
 #[derive(Default)]
 struct Before {
+    rules: usize,
+    turns: u64,
     lamps: Vec<f64>,
     travels: u64,
     top: ([f64; 3], f64),
@@ -421,6 +432,17 @@ pub struct Tour {
     list: Option<Area>,
     page: usize,
     bye: Option<Instant>,
+}
+
+fn rule_count(desk: &Desk) -> usize {
+    crate::code::state::map_file(&desk.doc)
+        .and_then(|f| desk.script.code.paper(&f))
+        .map_or(0, |p| {
+            p.rules
+                .iter()
+                .filter(|e| matches!(e, crate::code::rules::Entry::Sentence(_)))
+                .count()
+        })
 }
 
 fn beat(step: &'static Step, desk: &Desk) -> &'static Beat {
@@ -933,6 +955,14 @@ impl Tour {
                     });
                 }
             }
+            ("rules.open", _) => desk.order(Do::Rules),
+            ("rules.add", _) => {
+                super::script::rules::open(desk);
+                desk.script.new_rule = Some(crate::code::rules::Clause::new("start", vec![]));
+            }
+            ("rules.words", _) => {
+                desk.tour.past.insert("rules.words");
+            }
             ("save", _) => desk.order(Do::Save),
             ("zip", _) => desk.order(Do::MakeZip),
             _ => {}
@@ -988,6 +1018,8 @@ impl Tour {
         self.tries = TRIES;
         let place = &desk.flat.places[Kind::Top as usize];
         self.before = Before {
+            rules: rule_count(desk),
+            turns: desk.doc.turns(),
             lamps: steps::lamps(&plan),
             travels: desk.doc.travels(),
             top: (place.at, place.zoom),
@@ -1133,6 +1165,18 @@ impl Tour {
                 let place = &desk.flat.places[Kind::Top as usize];
                 self.turned |= self.before.top != (place.at, place.zoom);
             }
+            "rules.open" if desk.script.rules && desk.pane == Some(crate::desk::Pane::Script) => {
+                desk.tour.past.insert("rules.open");
+            }
+            "rules.add" if self.begun.is_some() && rule_count(desk) > self.before.rules => {
+                desk.tour.past.insert("rules.add");
+            }
+            "rules.words"
+                if self.before.turns != desk.doc.turns()
+                    && desk.doc.undo_words() == Some("Edit rule") =>
+            {
+                desk.tour.past.insert("rules.words");
+            }
             "inside" => self.flies(ui, desk),
             "light" => {
                 let plan = desk.doc.kept();
@@ -1200,7 +1244,7 @@ impl Tour {
             }
             self.chapter = Some(chapter);
             desk.tool = Tool::Select;
-            if (1..WALK).contains(&chapter) && desk.tour.guest.is_none() {
+            if ((1..WALK).contains(&chapter) || chapter == RULES) && desk.tour.guest.is_none() {
                 self.builds(desk);
             }
             self.looks = steps::looks(desk.doc.kept());
@@ -1390,6 +1434,9 @@ impl Part for Tour {
         let place = |kind| Some((kind, show::slot_of(ui, desk, kind)?.1));
         self.views = views.filter_map(place).collect();
         desk.tour.covers.clear();
+        if desk.tour.shown && ui.is_open("question") {
+            ui.show_question();
+        }
         self.show(ui, desk);
         lists::chapters(ui, desk);
         if let Some(key) = lists::finds(ui, &mut self.page) {

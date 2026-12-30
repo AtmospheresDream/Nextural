@@ -10,7 +10,6 @@ use crate::settings;
 use crate::tools;
 use crate::ui::Ui;
 use crate::view;
-use crate::view::skins::Skins;
 use crate::view::wire::Wire;
 use crate::window::Want;
 use nxmap::Weight;
@@ -170,14 +169,16 @@ fn folder_of(desk: &Desk) -> PathBuf {
 }
 
 fn light(ui: &Ui, desk: &mut Desk) {
-    let preview = desk.shown.lighting && desk.shown.textures;
-    let problems = desk.pane == Some(Pane::Problems) && view::light::check_floor(desk.doc.kept());
-    let wanted = (preview || problems) && desk.doc.map().is_some();
+    let wanted = desk.doc.map().is_some()
+        && !desk.skins.library.busy()
+        && !desk.sample
+        && desk.live.is_fresh(&desk.doc)
+        && desk.live.shape.geometry.mesh.triangles.len() <= 131_072;
     let plan = (desk.doc.version(), desk.doc.plan());
     let moving = desk.doc.is_sketch();
-    match desk.light.tick(&ui.gl, plan, wanted, moving) {
+    match desk.light.tick(&ui.gl, plan, wanted, moving, desk.space.at) {
         Some(Ok(false)) => {
-            desk.say("The light is ready, but the map has changed since then. Start it again");
+            desk.say("The map has changed. Quarry will update the light.");
         }
         Some(Ok(true)) => {
             desk.shown.lighting = true;
@@ -429,7 +430,11 @@ impl Work {
                 return;
             }
         }
-        if now.is_some() && !desk.live.is_fresh(&desk.doc) {
+        desk.live.opening_eye = now
+            .as_ref()
+            .and_then(|p| self.views.get(p))
+            .map(|(_, eye)| eye.at);
+        if now.is_some() && desk.live.shape.version != desk.doc.version() {
             return;
         }
         self.placed = now;
@@ -443,7 +448,10 @@ impl Work {
 
     pub fn starts(desk: &mut Desk) {
         let shape = desk.live.shape.clone();
-        let structure = shape.bodies.iter().filter(|b| b.place.list != "lights");
+        let structure = shape
+            .bodies
+            .iter()
+            .filter(|b| b.place.list != "lights" && !(shape.partial && b.place.list == "exit"));
         let limits = view::around(structure);
         desk.flat.bare = limits.is_none() && desk.theme != Theme::Classic;
         if let Some(limits) = limits {
@@ -464,21 +472,46 @@ impl Work {
     }
 
     pub fn stands(ui: &mut Ui, desk: &mut Desk) {
+        if desk.skins.library.tick(&mut desk.doc, desk.game.as_ref()) {
+            desk.light.textures(crate::view::skins::Textures {
+                game: desk.game.clone(),
+                files: desk.skins.library.files.clone(),
+            });
+            desk.live.assets(
+                desk.skins
+                    .library
+                    .files
+                    .textures()
+                    .map(str::to_owned)
+                    .collect(),
+            );
+        }
         light(ui, desk);
-        let folders = Skins::folders(desk.doc.folder(), desk.doc.map());
         let painted = desk.doc.kept().get("pictures");
         let sky = desk.doc.map_row().map_or("", |m| m.sky.as_str());
         let (game, own) = (desk.game.as_ref(), desk.doc.folder());
-        if desk.sky.tick(&ui.gl, game, own, sky) {
+        if desk.sky.tick(
+            ui,
+            &mut desk.log,
+            game,
+            own,
+            sky,
+            desk.skins.library.version,
+        ) {
             ui.again();
         }
-        if desk.models.tick(&ui.gl, desk.game.as_ref()) {
+        if desk.models.tick(
+            ui,
+            &mut desk.log,
+            desk.game.as_ref(),
+            &desk.skins.library.files,
+        ) {
             ui.again();
         }
         desk.live.fit(&desk.models);
         if desk
             .skins
-            .tick(&ui.gl, folders, desk.game.as_ref(), painted)
+            .tick(ui, &mut desk.log, own, desk.game.as_ref(), painted)
         {
             ui.again();
         }
@@ -529,6 +562,7 @@ impl Work {
         if desk.sample {
             return;
         }
+        desk.skins.submit();
         let sent = desk.script.code.sent();
         if let Some(time) = desk.live.send(&desk.doc, sent, desk.game.as_ref()) {
             ui.wake_in(time);
@@ -748,10 +782,11 @@ impl Part for Work {
         }
         match id {
             Do::FullLight => {
-                if desk.light.part().is_none() {
-                    let plan = desk.doc.kept().clone();
-                    desk.light.starts(&plan);
+                let plan = desk.doc.kept().clone();
+                if desk.light.start(&plan, true) {
                     desk.say("Quarry works out the light of the game. You can go on building.");
+                } else {
+                    desk.say("The light could not start. Try again.");
                 }
             }
             Do::Open => {

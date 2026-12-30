@@ -297,6 +297,10 @@ impl<'a> Page<'a> {
     }
 
     fn field(&mut self, sheet: &mut Sheet, field: Field, desk: &mut Desk) {
+        let mut field = field;
+        if field.key == "shaft" && desk.theme == crate::look::Theme::Classic {
+            field.what = What::Flag;
+        }
         let all = self.rows(desk);
         let all: Vec<&Value> = all.iter().collect();
         let Some(first) = all.first().copied() else {
@@ -314,7 +318,20 @@ impl<'a> Page<'a> {
                 desk.say(why);
                 return;
             }
-            apply(desk, &words, goes_on, |row| field.write(row, value.clone()));
+            let tag = (field.key == "kind"
+                && value.as_ref().and_then(Value::as_str) == Some("destpathvator_trig"))
+            .then(|| {
+                let told = connect::told(desk);
+                links::free(desk.doc.kept(), &told)
+            });
+            apply(desk, &words, goes_on, |row| {
+                field.write(row, value.clone());
+                if let Some(tag) = tag
+                    && row["tag"].as_i64().unwrap_or_default() == 0
+                {
+                    row["tag"] = json!(tag);
+                }
+            });
         };
         match field.what {
             What::Words => {
@@ -393,7 +410,9 @@ impl<'a> Page<'a> {
             What::Flag => {
                 let on = all.iter().all(|r| {
                     let value = r.get(field.key);
-                    value.is_some_and(|v| *v != Value::Bool(false))
+                    value.map_or(matches!(field.key, "pushable" | "carryable"), |v| {
+                        *v != Value::Bool(false) && (field.key != "shaft" || v == true || v == "on")
+                    })
                 });
                 if sheet.check(field.label, on, own) {
                     set(desk, false, Some(json!(!on)));
@@ -406,6 +425,11 @@ impl<'a> Page<'a> {
                 };
                 let now = match &seen {
                     Seen::One(value) => Some(value.as_ref().map_or(usual.to_owned(), |v| {
+                        if field.key == "shaft"
+                            && let Some(on) = v.as_bool()
+                        {
+                            return if on { "on".into() } else { "off".into() };
+                        }
                         v.as_str().map_or_else(|| v.to_string(), str::to_owned)
                     })),
                     Seen::Mixed => None,
@@ -424,6 +448,14 @@ impl<'a> Page<'a> {
                 let pick = choice(sheet, field.label, &names, chosen, !own, own, hint);
                 if let Some((value, _)) = pick.and_then(|i| items.get(i)) {
                     let number = field.key.starts_with("set.").then(|| value.parse::<i64>());
+                    if field.key == "shaft" {
+                        set(
+                            desk,
+                            false,
+                            (*value != "auto").then(|| json!(*value == "on")),
+                        );
+                        return;
+                    }
                     let value = match number {
                         Some(Ok(number)) => json!(number),
                         _ => json!(value),
@@ -445,20 +477,6 @@ impl<'a> Page<'a> {
                 let pick = kind_of(sheet, field.label, &mates, now, &self.plan, desk);
                 if let Some(kind) = pick {
                     set(desk, false, Some(json!(kind.kind)));
-                    if kind.kind == "destpathvator_trig" && desk.column.fresh.is_none() {
-                        let told = connect::told(desk);
-                        let all = desk.doc.chosen().to_vec();
-                        desk.doc.change_on(&words, |plan| {
-                            let tag = links::free(plan, &told);
-                            for place in &all {
-                                if let Some(row) = rows::row_mut(plan, place)
-                                    && row.get("tag").is_none()
-                                {
-                                    row["tag"] = json!(tag);
-                                }
-                            }
-                        });
-                    }
                 }
             }
             What::Colour => {
@@ -922,7 +940,21 @@ fn shelf_of(field: &Field) -> usize {
     match field.what {
         What::Point | What::Angle => 1,
         What::Skin | What::Colour => 2,
-        _ if matches!(field.key, "light" | "power" | "lamp" | "flare") => 2,
+        _ if matches!(
+            field.key,
+            "light"
+                | "power"
+                | "lamp"
+                | "flare"
+                | "glow"
+                | "glow_power"
+                | "glow_radius"
+                | "lighting"
+                | "cone"
+        ) =>
+        {
+            2
+        }
         _ if SIZED.contains(&field.key) => 1,
         _ => 0,
     }
@@ -946,6 +978,15 @@ fn kind_of(
     let list = mates.first().map_or("", |k| k.list);
     let shown = now.map(|n| kinds::kind_words(list, n));
     let game = desk.game.is_some();
+    let mut line = line;
+    if let Some(k) = mates.iter().find(|k| Some(k.kind) == now) {
+        let square = line.left(line.h).shrink(1.);
+        if let Some(image) = desk.models.preview(k) {
+            sheet.ui.model(image, square);
+        } else if !shelf::icon(k).is_empty() {
+            sheet.ui.paint.icon_in(shelf::icon(k), square, 255);
+        }
+    }
     let rows = || {
         let there = plan.get(list).and_then(Value::as_array);
         let there: HashSet<&str> = there
@@ -984,7 +1025,7 @@ fn kind_of(
         .ui
         .drop_rows(&name, line, shown.as_deref(), rows, &style);
     for tag in sheet.ui.popup_wants(&name) {
-        let image = mates.get(tag).and_then(|k| desk.models.picture(k.kind));
+        let image = mates.get(tag).and_then(|k| desk.models.preview(k));
         if let Some(image) = image {
             sheet.ui.popup_picture(tag, image.clone());
             sheet.ui.again();
@@ -1114,7 +1155,7 @@ impl Values {
         let made = (
             desk.doc.version(),
             desk.doc.picks(),
-            desk.live.shape.version,
+            desk.live.shape.stamp(),
         );
         if self.made == made {
             return;
@@ -1194,6 +1235,69 @@ impl Values {
         }
         if all.len() == 1 {
             page.name(&mut sheet, desk);
+            if !classic
+                && matches!(all[0].list, "props" | "actors" | "lights" | "movers")
+                && let Some(row) = page.rows(desk).first()
+            {
+                let kind = rows::word(row, "kind");
+                let named = kinds::given_name(&all[0], row).is_some()
+                    || !rows::word(row, "name").is_empty()
+                    || !rows::word(&row["set"], "wname").is_empty();
+                let fixed = match all[0].list {
+                    "props" => true,
+                    "lights" => !named,
+                    "actors" => {
+                        !named
+                            && rows::word(row, "link").is_empty()
+                            && !nxmap::objects::native_body(kind)
+                            && !kind.starts_with("beast_")
+                            && row["cone"].as_f64().unwrap_or(0.) == 0.
+                            && match rows::word(row, "lighting") {
+                                "fixed" => true,
+                                "moving" => false,
+                                _ => nxmap::objects::fixed_kind(kind),
+                            }
+                    }
+                    _ => false,
+                };
+                let mode = rows::word(row, "glow");
+                let automatic = mode != "on"
+                    && all[0].list != "lights"
+                    && row["glow_color"].is_null()
+                    && row["set"]["glow"].is_null()
+                    && nxmap::objects::infer(kind).is_none()
+                    && nxmap::objects::infer(rows::word(row, "texture")).is_none();
+                let text = if mode == "off" || row["glow_power"].as_f64() == Some(0.) {
+                    if fixed { "Baked, glow off" } else { "Glow off" }
+                } else if !matches!(
+                    page.plan["lighting"].as_str(),
+                    Some("old" | "normal" | "high")
+                ) {
+                    "Use Old style, Normal or High"
+                } else if automatic {
+                    if fixed {
+                        "Baked with the room"
+                    } else {
+                        "Takes light from the room"
+                    }
+                } else if fixed {
+                    "Baked with the room"
+                } else if all[0].list == "lights" {
+                    "Switch in Rules"
+                } else {
+                    "Light follows this object"
+                };
+                sheet.says(
+                    "Lighting",
+                    &[(text, look.ink)],
+                    "Name a lamp to switch it in Rules. Moving lights stay out of the bake.",
+                    "",
+                    false,
+                );
+            }
+            if !fresh && !desk.sample && !sheet.is_shut() {
+                super::script::rules::properties(&mut sheet, room, desk, all[0]);
+            }
         } else if classic {
             let words = format!("{} things", all.len());
             sheet.says("Selected", &[(&words, look.ink)], "", "", false);

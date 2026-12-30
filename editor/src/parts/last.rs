@@ -251,10 +251,16 @@ fn shoot(ui: &mut Ui, desk: &mut Desk) -> nxmap::Image {
     let shape: Arc<live::Shape> = desk.live.shape.clone();
     let eye = desk.space.at;
     let sky = desk.sky.cube().map(|cube| (eye, cube));
+    let draw = (shape.version, &shape.draw, eye, crate::view::shown(desk));
     let light = desk.light.fit(&shape);
-    let draw = (shape.version, &shape.draw);
     Scene::default().show(ui, &grid, draw, Some(&mut desk.skins), sky, light);
-    desk.models.show(ui, &shape, |_| Some(grid), |_| [255; 4]);
+    let classic = ui.look().is_classic();
+    desk.models.show(
+        ui,
+        &shape,
+        |place| (classic || place.list != "lights").then_some(grid),
+        |_| [255; 4],
+    );
     let [x, y, w, h] = ui.paint.dots(room);
     let low = (ui.size[1] * scale).round() as i32 - y - h;
     let mut raw = vec![0u8; (w * h * 4) as usize];

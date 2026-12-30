@@ -1,4 +1,4 @@
-local QUARRY = 2
+local QUARRY = 4
 
 export type What = "dies" | "taken" | "used" | "entered" | "near" | "moves" | "returns"
 export type Row = { kind: string, at: vector, tag: number?, sign: string? }
@@ -16,10 +16,26 @@ export type Map = {
     thing: (name: string) -> Thing,
     on: (event: string, run: (...any) -> ...any) -> (),
     say: (words: string) -> (),
+    rule: (event: {any}, test: {any}?, run: () -> (), ...any) -> (),
+    take: (kind: string, amount: number) -> (),
+    set_inventory: (kind: string, amount: number) -> (),
+    control: (target: Thing, action: string) -> (),
+    pickup: (kind: string, at: vector) -> (),
+    trial: (run: () -> ()) -> (),
+    trigger: (exit: string) -> boolean,
+    wait: (seconds: number) -> number,
+    message: (words: string) -> (),
+    give: (kind: string) -> (),
+    appear: (kind: string, count: number, at: vector) -> (),
+    teleport: (at: vector) -> (),
+    move: (target: Thing, at: vector) -> (),
+    count: (counter: string, by: number) -> (),
 }
 
 local WORDS = { dies = true, taken = true, used = true, entered = true, near = true, moves = true, returns = true }
 local maps: { [string]: Map } = {}
+local network = false
+local receive, resend = {}, {}
 local early = 2
 local later = {}
 
@@ -47,7 +63,12 @@ function Thing.open(self): boolean
     return world.trigger(tostring(self.tag))
 end
 
-Thing.start = Thing.open
+function Thing.start(self): boolean
+    if self.send and self.tag then
+        self.send("signal", tostring(self.tag))
+    end
+    return self:open()
+end
 
 local function by_place(thing, list): Entity?
     local best, least = nil, 160
@@ -107,6 +128,28 @@ return function(name: string): Map
     local ids = {}
     local said = {}
     local here = false
+    local running = false
+    local replies, opening = {}, {}
+    local untilReady = 0
+
+    local function broadcast(what, value, at)
+        if not running or not net.is_host() then
+            return
+        end
+        local step = { map = name, what = what, value = value, at = at or vector.create(0, 0, 0) }
+        if game.time() < untilReady then
+            if #opening < 48 then
+                table.insert(opening, step)
+            end
+            for _, peer in net.peers() do
+                if peer.id ~= 1 and replies[peer.id] and not net.send(peer.id, "quarry_step", step) then
+                    log.warn("Could not share this step: ", what)
+                end
+            end
+        elseif #net.peers() > 1 and not net.send("all", "quarry_step", step) then
+            log.warn("Could not share this step: ", what)
+        end
+    end
 
     local function there(kind: string)
         if not first[kind] then
@@ -119,6 +162,7 @@ return function(name: string): Map
     end
 
     local function seek(t)
+        if t.kind == "lamp" then return end
         local list = there(t.kind)
         t.entity = if ids[t.name] then by_id(ids[t.name], list) else by_place(t, list)
         t.alive = t.entity ~= nil
@@ -138,7 +182,7 @@ return function(name: string): Map
         end
         if not things[called] then
             local t = setmetatable({
-                name = called, at = row.at, kind = row.kind, tag = row.tag,
+                name = called, send = broadcast, at = row.at, kind = row.kind, tag = row.tag,
                 sign = row.sign and thing(row.sign), watches = {},
                 alive = false, moved = false, entered = false,
             }, Thing)
@@ -165,7 +209,7 @@ return function(name: string): Map
         table.clear(due)
         table.clear(first)
         for _, row in rows do
-            there(row.kind)
+            if row.kind ~= "lamp" then there(row.kind) end
         end
         for _, t in order do
             seek(t)
@@ -259,7 +303,401 @@ return function(name: string): Map
         end
     end)
 
+    local rules, ready, sleeping = {}, {}, {}
+    local memory, started, active
+    local saved = "rules/" .. name .. "/"
+    local restore, request = false, 0
+    local actions = { open=true, close=true, stop=true, lock=true, unlock=true, keep_open=true,
+        hide=true, show=true, freeze=true, wake=true, light_on=true, light_off=true }
+
+    local function share(what, value, at)
+        if what == "say" then
+            maps[name].say(value)
+        elseif what == "give" then
+            return player.give(value)
+        elseif what == "take" then
+            return player.take(value, at.x)
+        elseif what == "set_inventory" then
+            return player.set_inventory(value, at.x)
+        elseif what == "pickup" then
+            return world.pickup(value, at)
+        elseif what == "light_on" or what == "light_off" then
+            return light and rows[value] and light.set(rows[value].lamp or value, if what == "light_on" then 100 else 0)
+        elseif actions[what] then
+            local target = thing(value)
+            if what == "freeze" or what == "wake" then
+                if net.state() ~= "none" and not net.is_host() then
+                    return true
+                end
+            end
+            return target.entity and world.control(target.entity, what)
+        elseif what == "teleport" then
+            local me = player.get()
+            return me and me:set_pos(at + vector.create(0, 80, 0))
+        elseif what == "signal" then
+            return world.trigger(value)
+        end
+        return true
+    end
+
+    local function together(what, value, at)
+        if not share(what, value, at) then
+            error("Could not " .. what .. " " .. value, 3)
+        end
+        broadcast(what, value, at)
+    end
+
+    local function save()
+        for part, values in memory do
+            local ok, why = store.set(saved .. part, values)
+            if not ok then
+                log.warn("Could not save rules for ", name, " ", why)
+                break
+            end
+        end
+    end
+
+    local function passes(rule)
+        local test = rule.test
+        if not test then
+            return true
+        end
+        local kind, value = test[1], test[2]
+        if kind == "first" then
+            local key = tostring(rule.id)
+            if memory.ran[key] then
+                return false
+            end
+            memory.ran[key] = true
+            save()
+            return true
+        elseif kind == "key" then
+            return player.inventory and (player.inventory(value) or 0) > 0
+        elseif kind == "carrying" then
+            return (player.inventory(value) or 0) >= test[3]
+        elseif kind == "at_least" then
+            return (memory.counts[value] or 0) >= test[3]
+        elseif kind == "skill" then
+            local _, skill = game.skill()
+            return skill == value
+        elseif kind == "players" then
+            return math.max(1, #net.peers()) >= value
+        end
+        return false
+    end
+
+    local function resume(job)
+        running = true
+        local ok, seconds = coroutine.resume(job.thread)
+        running = false
+        if not ok then
+            log.warn("Rule ", job.id, " failed: ", seconds)
+        elseif coroutine.status(job.thread) == "suspended" then
+            job.at = game.time() + seconds
+            table.insert(sleeping, job)
+        elseif job.rule and job.rule.parts[job.part + 1] then
+            local at = game.time() + job.rule.parts[job.part + 1]
+            local key = tostring(job.id) .. "/" .. tostring(job.part + 2)
+            if #memory.waits < 128 then
+                table.insert(memory.waits, key)
+                table.insert(memory.due, at)
+                save()
+            else
+                log.warn("Too many rules waiting on ", name)
+            end
+        end
+    end
+
+    local function play(rule, part)
+        resume({ id = rule.id, rule = rule, part = part, thread = coroutine.create(rule.parts[part]) })
+    end
+
+    local function emit(rule)
+        if active then
+            table.insert(ready, rule)
+        end
+    end
+
+    local function reset(loaded)
+        table.clear(ready)
+        table.clear(sleeping)
+        for _, rule in rules do
+            rule.completed = false
+        end
+        table.clear(replies)
+        table.clear(opening)
+        untilReady = game.time() + 5
+        request = 0
+        active = here and (net.state() == "none" or net.is_host())
+        if here and not active then
+            request = 18
+        end
+        if not active then
+            return
+        end
+        memory = { counts = {}, ran = {}, timed = {}, waits = {}, due = {}, held = {}, lights = {} }
+        restore = loaded
+        if loaded then
+            for part in memory do
+                memory[part] = store.get(saved .. part) or {}
+            end
+        end
+        save()
+        started = false
+    end
+
+    local function advance()
+        if request > 0 and here then
+            request -= 1
+            if request == 0 then
+                net.send("host", "quarry_step", {map=name, what="ready", value="", at=vector.create(0,0,0)})
+            end
+        end
+        if not active or early > 0 then
+            return
+        end
+        local now = game.time()
+        if restore then
+            restore = false
+            for _, state in {memory.held, memory.lights} do
+                for target, what in state do
+                    if rows[target] and actions[what] and share(what, target) then
+                        running = true
+                        broadcast(what, target)
+                        running = false
+                    end
+                end
+            end
+        end
+        local pendingParts = {}
+        for i = #memory.waits, 1, -1 do
+            if not memory.due[i] or memory.due[i] <= now then
+                table.insert(pendingParts, table.remove(memory.waits, i))
+                table.remove(memory.due, i)
+            end
+        end
+        if #pendingParts > 0 then
+            save()
+            for i = #pendingParts, 1, -1 do
+                local id, part = string.match(pendingParts[i], "^(%d+)/(%d+)$")
+                local rule = rules[tonumber(id)]
+                if rule and rule.parts[tonumber(part)] then
+                    play(rule, tonumber(part))
+                end
+            end
+        end
+        for _, rule in rules do
+            local event = rule.event
+            local key = tostring(rule.id)
+            if event[1] == "start" and not started and not memory.timed[key]
+                or event[1] == "after" and now >= event[2] and not memory.timed[key] then
+                memory.timed[key] = true
+                emit(rule)
+                save()
+            end
+        end
+        started = true
+        local waiting = sleeping
+        sleeping = {}
+        for _, job in waiting do
+            if job.at <= now then
+                resume(job)
+            else
+                table.insert(sleeping, job)
+            end
+        end
+        local pending = ready
+        ready = {}
+        for _, rule in pending do
+            if passes(rule) then
+                play(rule, 1)
+            end
+        end
+    end
+
+    local function listen()
+        if not network then
+            network = true
+            net.define("quarry_step", { map = "str", what = "str", value = "str", at = "vec3" }, { reliable = true })
+            net.on("quarry_step", function(from, data)
+                if from == 1 and not net.is_host() and receive[data.map] then
+                    receive[data.map](data)
+                elseif net.is_host() and data.what == "ready" and resend[data.map] then
+                    resend[data.map](from)
+                end
+            end)
+        end
+        resend[name] = function(peer)
+            if not active or not here or (replies[peer] or -1) > game.time() then
+                return
+            end
+            local first = not replies[peer]
+            replies[peer] = game.time() + 1
+            if first and game.time() < untilReady then
+                for _, step in opening do
+                    if not net.send(peer, "quarry_step", step) then
+                        log.warn("Could not share ", step.what)
+                        return
+                    end
+                end
+                return
+            end
+            for _, state in {memory.held, memory.lights} do
+                for target, what in state do
+                    if not net.send(peer, "quarry_step", {map=name, what=what, value=target, at=vector.create(0,0,0)}) then
+                        log.warn("Could not share ", target)
+                        return
+                    end
+                end
+            end
+        end
+        receive[name] = function(data)
+            if here then
+                table.insert(due, function()
+                    if not share(data.what, data.value, data.at) then
+                        log.warn("Could not ", data.what, " ", data.value)
+                    end
+                end)
+            end
+        end
+        on("map_start", function(_, loaded)
+            reset(loaded)
+        end)
+        on("map_end", function()
+            active = false
+        end)
+        on("tick", advance)
+        on("pickup_taken", function(_, kind, at)
+            if not active then
+                return
+            end
+            for _, rule in rules do
+                local event = rule.event
+                if event[1] == "taken" and event[2].kind == kind then
+                    local d = event[2].at - at
+                    if math.abs(d.x) < 8 and math.abs(d.z) < 8 and math.abs(d.y) < 160 then
+                        emit(rule)
+                    end
+                end
+            end
+        end)
+        on("death", function(ent)
+            if not active then
+                return
+            end
+            for _, rule in rules do
+                local event = rule.event
+                if event[1] == "dies" or event[1] == "all_dead" then
+                    local hit, all = false, true
+                    for i = 2, #event do
+                        local target = event[i].entity
+                        if target and target.id == ent.id then
+                            hit = true
+                        elseif target and target.alive then
+                            all = false
+                        end
+                    end
+                    if hit and all and (event[1] == "dies" or not rule.completed) then
+                        rule.completed = true
+                        emit(rule)
+                    end
+                end
+            end
+        end)
+    end
+
     maps[name] = {
+        trial = function(run)
+            if not active then
+                error("Start this map with a rule switched on before trying it.", 2)
+            end
+            emit({ id = "trial", parts = {run} })
+        end,
+        rule = function(event, test, run, ...)
+            if #rules == 0 then
+                listen()
+            end
+            local rule = { id = #rules + 1, event = event, test = test, parts = {run, ...} }
+            for i = 2, #rule.parts, 2 do
+                local seconds = rule.parts[i]
+                if type(seconds) ~= "number" or not (seconds > 0 and seconds <= 1000000)
+                    or type(rule.parts[i + 1]) ~= "function" then
+                    error("Each wait needs a time and a following step.", 2)
+                end
+            end
+            table.insert(rules, rule)
+            local what = event[1]
+            if what == "used" or what == "entered" or what == "moves" or what == "near" or what == "returns" then
+                event[2]:when(what, function()
+                    emit(rule)
+                end, event[3])
+            end
+        end,
+        trigger = function(exit)
+            return world.trigger(exit)
+        end,
+        wait = function(seconds)
+            if running then
+                coroutine.yield(seconds)
+            end
+            return seconds
+        end,
+        count = function(counter, by)
+            local before = memory.counts[counter] or 0
+            memory.counts[counter] = before + by
+            save()
+            for _, rule in rules do
+                local event = rule.event
+                if event[1] == "reaches" and event[2] == counter and before < event[3] and before + by >= event[3] then
+                    emit(rule)
+                end
+            end
+        end,
+        message = function(words)
+            together("say", words)
+        end,
+        give = function(kind)
+            together("give", kind)
+        end,
+        take = function(kind, amount)
+            together("take", kind, vector.create(amount, 0, 0))
+        end,
+        set_inventory = function(kind, amount)
+            together("set_inventory", kind, vector.create(amount, 0, 0))
+        end,
+        pickup = function(kind, at)
+            together("pickup", kind, at)
+        end,
+        control = function(target, what)
+            if not actions[what] then
+                error("Choose an action for " .. target.name, 2)
+            end
+            together(what, target.name)
+            if what == "light_on" or what == "light_off" then
+                memory.lights[target.name] = what
+            else
+                memory.held[target.name] = if what == "unlock" or what == "wake" or what == "show"
+                    or what == "open" or what == "close" then nil else what
+            end
+            save()
+        end,
+        teleport = function(at)
+            together("teleport", "", at)
+        end,
+        move = function(target, at)
+            if not target.entity or not target.entity:set_pos(at) then
+                error("Cannot move " .. target.name, 2)
+            end
+        end,
+        appear = function(kind, count, at)
+            for i = 1, count do
+                local x = ((i - 1) % 3) * 160
+                local z = math.floor((i - 1) / 3) * 160
+                if not world.spawn(kind, at + vector.create(x, 0, z)) then
+                    error("Cannot make " .. kind .. " appear here", 2)
+                end
+            end
+        end,
         thing = thing,
         say = function(words)
             words = tostring(words)

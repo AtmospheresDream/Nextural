@@ -113,6 +113,7 @@ fn steps(desk: &mut Desk, by: [f64; 3]) {
 pub struct Space {
     lines: Option<Mesh>,
     marks: Option<(Mesh, Mesh)>,
+    hover: Option<Mesh>,
     scene: Scene,
     about: [i32; 2],
     height: f32,
@@ -151,6 +152,27 @@ fn says_blind(ui: &mut Ui, area: Area) {
     }
 }
 
+pub(super) fn loading(ui: &mut Ui, area: Area) {
+    if area.h < 72. || area.w < 120. {
+        return;
+    }
+    let long = "Nearby rooms only. Gaps may close as the map loads.";
+    let words = if area.w < ui.whole(long) + 20. {
+        "Nearby rooms only"
+    } else {
+        long
+    };
+    let look = ui.look();
+    let width = (ui.whole(words) + 12.).min(area.w - 8.);
+    let rect = crate::paint::area(area.x + 4., area.y + area.h - 26., width, 22.);
+    ui.paint.fill(rect, look.ground);
+    ui.say_in(
+        crate::paint::area(rect.x + 5., rect.y + 3., width - 10., 16.),
+        words,
+        look.ink,
+    );
+}
+
 impl Space {
     fn is_blind(&mut self, area: Area, desk: &Desk) -> bool {
         if desk.theme == Theme::Classic {
@@ -159,7 +181,7 @@ impl Space {
         let eye = desk.space;
         let wide = f64::from(area.w / area.h.max(1.0));
         let now = (
-            desk.live.shape.version,
+            desk.live.shape.stamp(),
             [eye.at[0], eye.at[1], eye.at[2], eye.yaw, eye.pitch, wide],
         );
         if self.blind.is_none_or(|b| b.0 != now) {
@@ -259,27 +281,41 @@ impl Space {
         }
     }
 
-    fn map(&mut self, ui: &mut Ui, port: &Port, grid: &Grid, desk: &mut Desk) {
+    fn map(&mut self, ui: &mut Ui, port: &Port, grid: &Grid, desk: &mut Desk, over: Option<Area>) {
+        let shown = crate::view::shown(desk);
         let shape = desk.live.shape.clone();
         let skins = desk.shown.textures.then_some(&mut desk.skins);
         let eye = desk.space.at;
         let sky = desk.sky.cube().map(|cube| (eye, cube));
         let sky = sky.filter(|_| desk.shown.textures);
         let lighting = desk.shown.lighting && desk.shown.textures;
-        let light = lighting.then(|| desk.light.fit(&shape)).flatten();
-        let draw = (shape.version, &shape.draw);
+        let light = (lighting && !shape.partial)
+            .then(|| desk.light.fit(&shape))
+            .flatten();
+        let draw = (shape.stamp(), &shape.draw, eye, shown);
         self.scene.show(ui, grid, draw, skins, sky, light);
+        if shown.textures && shown.beams && !shape.geometry.shafts.is_empty() {
+            ui.wake_in(std::time::Duration::from_millis(33));
+        }
         desk.live.draft(&desk.doc, &desk.models);
         let lag = desk.live.lag(&desk.doc);
-        let shown = crate::view::shown(desk);
         if desk.shown.textures {
             let away = moved(grid, lag);
             let doc = &desk.doc;
             let along = &doc.drift().places;
             let grid = |place: &Place| {
+                if shown.clean_lights && place.list == "lights" {
+                    return None;
+                }
                 let class = rows::row(&shape.plan, place).map(|row| class(place, row));
                 class.filter(|c| shown.has(*c))?;
                 let goes = doc.is_chosen(place) || along.contains(place);
+                if !goes
+                    && let Some(b) = shape.body(place)
+                    && !shape.draw.rooms.model(&self.scene.view, grid, b.min, b.max)
+                {
+                    return None;
+                }
                 Some(if goes { away } else { *grid })
             };
             let light = &desk.light;
@@ -292,6 +328,15 @@ impl Space {
             };
             desk.models.show(ui, &shape, grid, tint);
         }
+        let hover = over
+            .filter(|_| shown.lights && !shown.lamp_marks)
+            .and_then(|area| {
+                let ray = desk.space.ray(area, ui.mouse);
+                let hit = desk.strikes(eye, ray)?;
+                (hit.place.list == "lights" && !desk.doc.is_chosen(&hit.place))
+                    .then(|| shape.body(&hit.place))
+                    .flatten()
+            });
         let Some(wire) = &mut desk.wire else {
             return;
         };
@@ -302,16 +347,34 @@ impl Space {
         }
         ui.stage.depth(true);
         ui.stage.lines(port, &near, &wire.bare, &FREE);
+        if let Some(body) = hover {
+            if self.hover.is_none() {
+                self.hover = Mesh::lines(&ui.gl).ok();
+            }
+            if let Some(mesh) = &mut self.hover {
+                let lines: Vec<_> = body
+                    .lines
+                    .iter()
+                    .map(|[from, to]| Line {
+                        from: *from,
+                        to: *to,
+                        tint: view::LIGHT,
+                    })
+                    .collect();
+                mesh.set_lines(&lines);
+                ui.stage.lines(port, &near, mesh, &FREE);
+            }
+        }
         ui.stage.depth(false);
         let near = moved(&near, lag);
         let thin = Pen {
             tint: [255, 255, 255, 90],
             ..FREE
         };
-        ui.stage.lines(port, &near, &wire.chosen, &thin);
+        ui.stage.lines(port, &near, &wire.selected_3d, &thin);
         ui.stage.depth(true);
         let thick = Pen { wide: 3.0, ..FREE };
-        ui.stage.lines(port, &near, &wire.chosen, &thick);
+        ui.stage.lines(port, &near, &wire.selected_3d, &thick);
         ui.stage.depth(false);
         self.sides(ui, port, &near, desk);
     }
@@ -379,6 +442,42 @@ fn changed(seen: &mut (Vec<(Place, String)>, u64), chosen: &[(Place, String)], n
 }
 const FREE: Pen = Pen { snap: false, ..PEN };
 
+fn detail(desk: &mut Desk, place: Place) {
+    let shape = desk.live.shape.clone();
+    let Some(room) = shape.body(&place) else {
+        return;
+    };
+    desk.doc.choose(&[place]);
+    desk.shown.uncover(room.class);
+    crate::view::fit(desk, (room.min, room.max), true);
+    let middle = room.middle();
+    let size = [0, 1, 2].map(|k| room.max[k] - room.min[k]);
+    let mut best = 160.;
+    let mut choice = None;
+    for [x, z] in [[-0.32, 0.32], [0.32, 0.32], [0.32, -0.32], [-0.32, -0.32]] {
+        let at = [
+            middle[0] + size[0] * x,
+            middle[1] + size[1] * 0.24,
+            middle[2] + size[2] * z,
+        ];
+        let yaw = (-x * size[0]).atan2(z * size[2]).to_degrees();
+        let eye = Shared {
+            at,
+            yaw,
+            pitch: -28.,
+        };
+        let Some(hit) = crate::view::pick::wall(&shape, at, eye.ahead()) else {
+            continue;
+        };
+        if hit.far > best && walk::is_in_air(&shape.geometry, at) {
+            choice = Some(eye);
+            best = hit.far;
+        }
+    }
+    if let Some(eye) = choice {
+        desk.space = eye;
+    }
+}
 impl Part for Space {
     fn show(&mut self, ui: &mut Ui, area: Area, slot: usize, desk: &mut Desk) {
         if ui.over(area) && !ui.is_writing() && ui.key('z' as u32).is_some() {
@@ -394,8 +493,32 @@ impl Part for Space {
             self.looks = !ends;
             ui.mouse = area.middle();
         }
+        let map = desk.facts.map && !desk.sample && desk.live.shape.version >= desk.doc.since();
+        if map
+            && !ui.look().is_classic()
+            && !self.looks
+            && desk.live.is_fresh(&desk.doc)
+            && let Some(place) = desk.live.shape.draw.rooms.busiest
+            && !desk.doc.is_chosen(&place)
+            && let Some(title) = desk.live.shape.titles.get(&place)
+        {
+            let label = format!("Most detail in {title}. Go there");
+            let width = ui.whole(&label) + 16.;
+            if area.w > width + 16. && area.h > 90. {
+                let line = crate::paint::area(area.x + 6., area.y + area.h - 28., width, 22.);
+                ui.hint(
+                    "view.detail",
+                    line,
+                    "Show the room with the most triangles",
+                    "",
+                    crate::ui::Side::Above,
+                );
+                if ui.button("view.detail", line, &label, true) {
+                    detail(desk, place);
+                }
+            }
+        }
         let touch = ui.touch(&format!("view.{}", slot + 1), area);
-        let map = desk.facts.map && !desk.sample;
         let blind = map && self.is_blind(area, desk);
         if touch.press.is_some() {
             desk.active = slot;
@@ -444,7 +567,7 @@ impl Part for Space {
         let port = ui.port(area, view::GROUND);
         space.port = Some(port);
         if map {
-            self.map(ui, &port, &grid, desk);
+            self.map(ui, &port, &grid, desk, touch.over.then_some(area));
         }
         if desk.grid3 || !desk.facts.map {
             ui.stage.depth(true);
@@ -464,6 +587,9 @@ impl Part for Space {
             crate::view::links::space(ui, &space, desk);
             tools::space_over(ui, &space, desk);
             super::script::marks(ui, desk, area, |p| space.eye.to_view(area, p));
+        }
+        if map && desk.live.shape.partial {
+            loading(ui, area);
         }
         if self.looks {
             let [x, y] = area.middle();

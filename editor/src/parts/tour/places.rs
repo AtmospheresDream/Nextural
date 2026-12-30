@@ -117,7 +117,59 @@ macro_rules! here {
     };
 }
 
+const OPEN_RULES: &[Hop] = &[
+    (
+        "menu.view",
+        "Click View. A rule says when something happens and what to do. You can also select a Brute and click When this dies in Properties.",
+    ),
+    (
+        "popup.view.rules",
+        "Click Rules to see the sentences beside your map.",
+    ),
+];
+const ADD_RULE: &[Hop] = &[
+    ("menu.view", "Click View and choose Rules."),
+    (
+        "popup.view.rules",
+        "Click Rules to see the sentences beside your map.",
+    ),
+    (
+        "rules.new",
+        "Click New rule. It starts with a message when the map starts.",
+    ),
+    (
+        "question.add-rule",
+        "Click Add rule. This sets up co-op even if you play alone. The host runs the rule once for everyone.",
+    ),
+];
+const CHANGE_WORDS: &[Hop] = &[
+    ("menu.view", "Click View and choose Rules."),
+    (
+        "popup.view.rules",
+        "Click Rules to see the sentences beside your map.",
+    ),
+    (
+        "rules.last-message",
+        "Click Run!, press Ctrl+A and type Find the door. Press Enter to keep your message.",
+    ),
+];
+
 pub const WAYS: &[Way] = &[
+    Way {
+        key: "rules.open",
+        window: OPEN_RULES,
+        classic: OPEN_RULES,
+    },
+    Way {
+        key: "rules.add",
+        window: ADD_RULE,
+        classic: ADD_RULE,
+    },
+    Way {
+        key: "rules.words",
+        window: CHANGE_WORDS,
+        classic: CHANGE_WORDS,
+    },
     Way {
         key: "walk.tools",
         window: &[
@@ -207,7 +259,7 @@ pub const WAYS: &[Way] = &[
         key: "walk.play",
         window: &[(
             "play",
-            "Click the green triangle to play your map. Use the list beside it to choose where to start and how hard the game should be.",
+            "Play opens the game in the map view. Click to play. F10 releases the mouse. The list beside Play offers a separate window and difficulty.",
         )],
         classic: &[(
             "map.play+play.more",
@@ -312,12 +364,12 @@ pub const WAYS: &[Way] = &[
             ),
             (
                 "3d",
-                "Here's your room from inside, as in the game. Hold the right mouse button down and move the mouse to look round. Hold W as well to walk.",
+                "Look round as in the game. Hold the right mouse button down and move the mouse. Hold W to walk. Quarry updates light and shadows automatically, which can take a moment.",
             ),
         ],
         classic: &[(
             "3d",
-            "Here's your room from inside, as in the game. Hold the right mouse button down and move the mouse to look round. Hold W as well to walk.",
+            "Look round as in the game. Hold the right mouse button down and move the mouse. Hold W to walk. Quarry updates light and shadows automatically, which can take a moment.",
         )],
     },
     here!("bright.here" "The room's still a bit dark. Click the lamp here to select it. It'll turn yellow."),
@@ -474,11 +526,11 @@ pub const WAYS: &[Way] = &[
         key: "play",
         window: &[(
             "map.play",
-            "Click the green triangle to play your map. Move with W, A, S and D. Shoot with the left mouse button and press E at the exit.",
+            "Play opens a separate window so you can still see the tour. After the tour, play inside Quarry. F10 releases the mouse.",
         )],
         classic: &[(
             "map.play",
-            "Click Play to try your map. Move with W, A, S and D. Shoot with the left mouse button and press E at the exit.",
+            "Click Play. Classic opens a separate game window. Move with W, A, S and D. Click to shoot and press E at the exit.",
         )],
     },
     Way {
@@ -575,12 +627,12 @@ pub const WAYS: &[Way] = &[
             ),
             (
                 "3d",
-                "Use the right mouse button on a wall here to apply your texture.",
+                "Use the right mouse button on a wall or the floor to put your texture on it.",
             ),
         ],
         classic: &[(
             "3d",
-            "Use the right mouse button on a wall here to apply your texture.",
+            "Use the right mouse button on a wall or the floor to put your texture on it.",
         )],
     },
     here!("colour.here" "Click the lamp here."),
@@ -794,7 +846,7 @@ pub const WAYS: &[Way] = &[
             ),
             (
                 "toolbox.weapons.shotgun",
-                "Here are the weapons. Ammunition is in the group below, Ammunition and health.",
+                "Type shotgun in the Toolbox to find both the gun and the brute. Look below Weapons for ammunition.",
             ),
         ],
         classic: &[
@@ -821,7 +873,7 @@ pub const WAYS: &[Way] = &[
             ),
             (
                 "toolbox.health.burger",
-                "Food and armour are here. Keys have a group of their own below it.",
+                "Type health in the Toolbox to find the burger and first aid. Keys have their own group below.",
             ),
         ],
         classic: &[
@@ -960,7 +1012,7 @@ pub const WAYS: &[Way] = &[
             ("popup.the-whole-map", "Click The whole map."),
             (
                 "values.base-light.label+values.base-light",
-                "Base light is the light you get even without lamps. Raise it to brighten the whole map.",
+                "Base light brightens the whole map. Quarry updates the shadows as you edit. Choose Normal or High for reflections.",
             ),
         ],
         classic: &[
@@ -989,7 +1041,7 @@ pub const WAYS: &[Way] = &[
         key: "find.play",
         window: &[(
             "play",
-            "Click the green triangle to play your map. Use the list beside it to choose where to start and how hard the game should be.",
+            "Play opens the game in the map view. Click to play. F10 releases the mouse. The list beside Play offers a separate window and difficulty.",
         )],
         classic: &[(
             "map.play+play.more",

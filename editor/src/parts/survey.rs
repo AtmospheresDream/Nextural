@@ -137,8 +137,10 @@ pub fn look(plan: &Value) -> Seen {
                 out.fill.extend(&body.fill);
             }
             Class::Door if body.place.list == "doors" => out.doors.push([body.min, body.max]),
-            Class::Enemy => {
-                out.enemies.push(body.middle());
+            class if class == Class::Enemy || body.place.list == "actors" => {
+                if class == Class::Enemy {
+                    out.enemies.push(body.middle());
+                }
                 let row = rows::row(plan, &body.place);
                 let kind = row.map_or("", |r| rows::word(r, "kind"));
                 if !out.kinds.iter().any(|k| k == kind) {

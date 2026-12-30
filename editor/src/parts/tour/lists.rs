@@ -46,10 +46,12 @@ pub fn chapters(ui: &mut Ui, desk: &mut Desk) {
     let more = (1..WALK).filter(|i| desk.tour.has(*i)).count();
     let says = match (ends, more) {
         (true, 0) => "That was your first map. What do you want to do next?",
-        (true, 3) => "That was the whole tour. You can see any part of it again.",
+        (true, 3) if desk.tour.has(super::RULES) => {
+            "That was the whole tour. You can see any part of it again."
+        }
         (true, _) => "What do you want to do next?",
         _ if desk.facts.map && !desk.tour.is_open(desk) => {
-            "The tour has a map of its own. Only its last part uses yours."
+            "The tour has a map of its own. Only the ZIP lesson uses yours."
         }
         _ => "Where do you want to begin?",
     };

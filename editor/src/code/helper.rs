@@ -4,7 +4,19 @@ pub const TYPES: &str = include_str!("helper/types.luau");
 const MARK: &str = "local QUARRY = ";
 
 pub fn is_ours(text: &str) -> bool {
-    text.starts_with(MARK)
+    if !text.starts_with(MARK) {
+        return false;
+    }
+    let (length, digest) = match number(text) {
+        2 => (8525, 0xddb1b7ccee298b23),
+        3 => (17411, 0x4e8673fa484a4aaa),
+        _ => return true,
+    };
+    let old = text.replace("\r\n", "\n");
+    old.len() == length
+        && old.bytes().fold(0xcbf29ce484222325u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+        }) == digest
 }
 
 fn number(text: &str) -> u32 {
@@ -68,6 +80,7 @@ mod tests {
     #[test]
     fn the_helper_is_sound_and_offers_what_its_types_say() {
         assert!(is_ours(TEXT) && !is_old(TEXT) && is_old("local QUARRY = 0\n"));
+        assert!(!is_ours("local QUARRY = 3\nreturn custom\n"));
         let checker = Checker::new().unwrap();
         checker.put("map", Some(TEXT));
         checker.put("names/a", Some("return {}\n"));

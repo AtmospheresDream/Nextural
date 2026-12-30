@@ -25,7 +25,9 @@ pub const GIFTS: &str = "gun_tool gun_pistol gun_shotgun gun_shotgun_low gun_sub
     item_greenkey item_boot item_scuba item_nightvision food_soda food_burger food_sixpack \
     armor_low armor_med armor_high powerup_bucket powerup_damage powerup_sphere";
 
-const CLASSES: [(&str, &str); 41] = [
+pub const INVENTORY: &str = "health armour item_redkey item_bluekey item_greenkey gun_tool gun_pistol gun_shotgun gun_subgun gun_remote gun_launcher gun_flame gun_tripmine gun_bloop item_healthkit ammo_pistol ammo_shell ammo_mach ammo_remote ammo_grenade ammo_flame ammo_tripmine ammo_bloop";
+
+const CLASSES: [(&str, &str); 45] = [
     ("exitbutton", "xSwitch"),
     ("destpathvator_trig", "xPathDest"),
     ("destpathvator", "xPathDest"),
@@ -41,6 +43,8 @@ const CLASSES: [(&str, &str); 41] = [
     ("swingdoor", "xWoodDoor"),
     ("wooddoor", "xWoodDoor"),
     ("keydoor_blue", "xDoorKeyRed"),
+    ("keydoor_red", "xDoorKeyRed"),
+    ("keydoor_green", "xDoorKeyRed"),
     ("energydoor", "xEnergyDoor"),
     ("glass", "xGlass"),
     ("explowall", "xDeco"),
@@ -58,11 +62,13 @@ const CLASSES: [(&str, &str); 41] = [
     ("setbgm", "xSetBgm"),
     ("explobarrel", ""),
     ("explocrate", ""),
-    ("crate", ""),
+    ("crate", "xCrate"),
+    ("officechair", "xOfficeChair"),
+    ("harddeco", "xHardDeco"),
     ("hardcrate", ""),
     ("trashcrate", ""),
     ("trigcrate", ""),
-    ("emptycrate", ""),
+    ("emptycrate", "xCrate"),
     ("firebarrel", ""),
     ("smallglass", ""),
     ("xgen", ""),
@@ -80,6 +86,7 @@ pub struct Named {
     pub tag: i64,
     pub sends: i64,
     pub skill: i64,
+    pub lamp: Option<String>,
 }
 
 impl Named {
@@ -97,6 +104,10 @@ impl Named {
 
     pub fn is_seen(&self) -> bool {
         self.class().is_some() || self.own_kind()
+    }
+
+    fn in_script(&self) -> bool {
+        self.lamp.is_some() || self.is_seen()
     }
 
     pub fn is_switch(&self) -> bool {
@@ -203,6 +214,49 @@ impl Names {
         let mut out = Names::default();
         let mut signs = vec![];
         for place in places {
+            let row = rows::row(plan, &place);
+            let lamp = row
+                .and_then(|r| {
+                    if place.list == "lights" {
+                        r["name"].as_str()
+                    } else if r["glow"] == "on"
+                        || r["set"]["glow"] == "on"
+                        || r["set"]["glow"].as_f64().is_some_and(|g| g > 0.0)
+                        || r["set"]["glow"] == true
+                    {
+                        r["editor"]["name"]
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| r["set"]["wname"].as_str())
+                    } else {
+                        None
+                    }
+                })
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            if place.list == "lights" && lamp.is_some() {
+                if let (Some(title), Some(at)) = (
+                    titles.get(&place),
+                    rows::numbers(row.and_then(|r| r.get("at"))),
+                ) {
+                    if out.index.contains_key(title) {
+                        out.twice.push(title.clone());
+                        continue;
+                    }
+                    out.index.insert(title.clone(), out.all.len());
+                    out.all.push(Named {
+                        name: title.clone(),
+                        place,
+                        kind: "lamp".into(),
+                        at,
+                        tag: 0,
+                        sends: 0,
+                        skill: 0,
+                        lamp,
+                    });
+                }
+                continue;
+            }
             let Some(zone) = zones.get(&place) else {
                 continue;
             };
@@ -223,6 +277,7 @@ impl Names {
             out.index.insert(title.clone(), out.all.len());
             out.all.push(Named {
                 name: title.clone(),
+                lamp,
                 place,
                 kind: zone.kind.clone(),
                 at: zone.at.map(f64::from),
@@ -237,6 +292,7 @@ impl Names {
             };
             out.all.push(Named {
                 name: format!("sign of {}", of.name),
+                lamp: None,
                 place,
                 kind: zone.kind.clone(),
                 at: zone.at.map(f64::from),
@@ -270,18 +326,17 @@ impl Names {
 
     pub fn file(&self) -> String {
         let mut out = String::from("return {\n");
-        for thing in &self.all {
-            let kind = match thing.class() {
-                Some(class) => class,
-                None if thing.is_seen() => &thing.kind,
-                None => continue,
-            };
+        for thing in self.all.iter().filter(|n| n.in_script()) {
+            let kind = thing.seen_as();
             let [x, y, z] = thing.at.map(short);
             let _ = write!(
                 out,
                 "    [{}] = {{ kind = \"{kind}\", at = vector.create({x}, {y}, {z})",
                 quoted(&thing.name)
             );
+            if let Some(lamp) = &thing.lamp {
+                let _ = write!(out, ", lamp = {}", quoted(lamp));
+            }
             if thing.tag != 0 {
                 let _ = write!(out, ", tag = {}", thing.tag);
             }
@@ -309,7 +364,7 @@ struct Row {
 
 impl Known {
     pub fn of(names: &Names) -> Known {
-        let seen = names.all.iter().filter(|n| n.is_seen());
+        let seen = names.all.iter().filter(|n| n.in_script());
         let row = |n: &Named| Row {
             name: n.name.clone(),
             kind: n.seen_as().to_owned(),
@@ -472,6 +527,25 @@ mod tests {
     fn names(plan: &Value) -> Names {
         let titles = crate::plan::kinds::titles(plan, &rows::places(plan));
         Names::new(plan, &nxmap::geometry(plan), &titles)
+    }
+
+    #[test]
+    fn switchable_lights_keep_the_name_the_game_uses() {
+        let mut plan = hall();
+        plan["lights"] =
+            json!([{"name":"Ceiling","at":[0,300,0],"colour":[255,255,255],"reach":512}]);
+        plan["actors"][0]["glow"] = json!("on");
+        plan["actors"][0]["editor"] = json!({"name":"Guard"});
+        plan["actors"][1]["set"] = json!({"wname":"Other","glow":"on"});
+        let names = names(&plan);
+        let file = names.file();
+        let known = Known::of(&names);
+        assert_eq!(known, Known::read(&file));
+        let light = names.all.iter().find(|n| n.place.list == "lights").unwrap();
+        assert_eq!(known.kind(&light.name), Some("lamp"));
+        for name in ["Ceiling", "Guard", "Other"] {
+            assert!(file.contains(&format!("lamp = {}", quoted(name))), "{file}");
+        }
     }
 
     #[test]

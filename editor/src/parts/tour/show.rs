@@ -613,7 +613,10 @@ impl Tour {
     ) -> Option<&'static str> {
         ui.hush();
         let popup = listed(ui).filter(|_| !ui.is_free());
-        let depth = match (ui.is_free(), popup.is_some()) {
+        let question = ui
+            .place("question")
+            .filter(|_| ui.place("question.add-rule").is_some());
+        let depth = match (ui.is_free(), popup.is_some() || question.is_some()) {
             (true, _) => 1,
             (_, true) => 4,
             _ => usize::from(ui.is_open("values.colour.colours")),
@@ -621,6 +624,7 @@ impl Tour {
         let layer = ui.paint.layer(depth);
         let mut hard = Tour::marks(ui, desk, seen);
         hard.extend(popup.map(|p| p.shrink(-6.0)));
+        hard.extend(question.map(|p| p.shrink(-6.0)));
         let (lines, wides, size) = note.size(ui);
         let mark = seen.mark;
         let window = ["toolbox", "explorer", "properties"].map(|n| ui.place(n));

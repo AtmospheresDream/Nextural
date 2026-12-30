@@ -9,25 +9,21 @@ use crate::tools::thing;
 use crate::ui::{Field, Side, Ui, slug};
 use std::collections::{BTreeMap, BTreeSet};
 
+type Health = ((u64, u64), BTreeMap<&'static str, f64>);
+
 #[derive(Default)]
 pub struct Shelf {
     made: (u64, usize, String),
     all: Vec<usize>,
-    health: Option<(u64, BTreeMap<&'static str, f64>)>,
+    health: Option<Health>,
 }
 
 const EVERYTHING: usize = 0;
 const HERE: usize = 1;
 const ENDS: usize = GROUPS.len() + 2;
-const BARE: [&str; 4] = [
-    "timed_trig",
-    "toastcounter",
-    "trigcounter",
-    "powerup_sphere",
-];
 
 pub fn is_pictured(kind: &Kind) -> bool {
-    icon(kind).is_empty() && !BARE.contains(&kind.kind)
+    icon(kind).is_empty()
 }
 
 pub fn icon(kind: &Kind) -> &'static str {
@@ -236,7 +232,7 @@ impl Part for Shelf {
                 let picture = area(box_.x, box_.y, 62.0, 62.0);
                 ui.paint.fill(picture, rgb(0));
                 let sign = icon(kind);
-                let model = is_pictured(kind).then(|| desk.models.picture(kind.kind));
+                let model = is_pictured(kind).then(|| desk.models.preview(kind));
                 if let Some(image) = model.flatten() {
                     ui.paint.image(image, picture, [0.0, 0.0, 1.0, 1.0]);
                 } else if sign.is_empty() {
@@ -259,11 +255,12 @@ impl Part for Shelf {
                     ui.name(&format!("shelf.{}", slug(kind.name)), box_);
                 }
                 if ui.over(box_) {
-                    let turns = desk.doc.turns();
+                    let turns = (desk.doc.turns(), desk.skins.library.version);
                     if kind.group == Group::Enemies
                         && self.health.as_ref().is_none_or(|h| h.0 != turns)
                     {
-                        self.health = Some((turns, desk.doc.health()));
+                        self.health =
+                            Some((turns, desk.doc.health_after(&desk.skins.library.files.data)));
                     }
                     let health = self
                         .health

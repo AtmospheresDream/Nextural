@@ -114,6 +114,7 @@ commands! {
     One           "view.one"         "One view large, and back"         "Shift+Z"      [View 2]  "one"    Always;
     Grid3         "view.grid-3d"     "Grid in 3D"                       ""             [View 2]  "grid3"  Always;
     Arrows        "view.arrows"      "Handles"                          ""             [View 2]  "giz"    Always;
+    Rules         "view.rules"       "Rules"                            ""             [View 3]  "scr"    Map;
     Script        "view.script"      "Script"                           "F4"           [View 3]  "scr"    Always;
     Problems      "view.problems"    "Problems"                         "F7"           [View 3]  "err"    Always;
     Log           "view.log"         "Log of the last run"              "F8"           [View 3]  "note"   Always;
@@ -129,6 +130,7 @@ commands! {
 
     Campaign      "map.campaign"     "All maps of this mod"             "Ctrl+M"       [Map 0]   "camp"   Always;
     NewMap        "map.new"          "New map..."                       ""             [Map 0]   ""       Mod;
+    MapProperties "map.properties"   "Light and map properties"         ""             [Map 0]   "t.props" Map;
     CheckAll      "map.check-all"    "Check all maps"                   ""             [Map 1]   ""       Mod;
     FullLight     "map.light"        "Light as in the game"             ""             [Map 1]   "bulb"   Map;
     JumpNodes     "map.jump-nodes"   "Add jumps for enemies"            ""             [Map 1]   ""       Map;
@@ -258,7 +260,8 @@ impl Command {
             Do::Arrows => desk.arrows,
             Do::Dark => desk.dark,
             Do::One => desk.large.is_some() || !matches!(desk.windows.see, See::Split | See::Four),
-            Do::Script => desk.pane == Some(Pane::Script),
+            Do::Rules => desk.pane == Some(Pane::Script) && desk.script.rules,
+            Do::Script => desk.pane == Some(Pane::Script) && !desk.script.rules,
             Do::Problems => desk.is_shown(Pane::Problems),
             Do::Log => desk.is_shown(Pane::Log),
             Do::Toolbox => desk.windows.toolbox,
@@ -369,7 +372,8 @@ pub fn renamed(name: &str) -> Option<String> {
     Some(format!("popup.{}", of(*id).word))
 }
 
-const DOCKED: [Do; 5] = [
+const DOCKED: [Do; 6] = [
+    Do::MapProperties,
     Do::Toolbox,
     Do::Explorer,
     Do::Properties,
@@ -377,7 +381,7 @@ const DOCKED: [Do; 5] = [
     Do::StartPage,
 ];
 
-const WINDOWS: [Do; 8] = [
+const WINDOWS: [Do; 9] = [
     Do::Toolbox,
     Do::Explorer,
     Do::Properties,
@@ -385,6 +389,7 @@ const WINDOWS: [Do; 8] = [
     Do::Log,
     Do::Output,
     Do::StartPage,
+    Do::Rules,
     Do::Script,
 ];
 
@@ -626,13 +631,19 @@ mod tests {
         let listed = ALL.iter().filter(|c| c.menu.is_some()).count();
         assert_eq!(seen.len(), listed - 2);
         let view = rows(Menu::View, &desk);
-        let first: Vec<_> = view.iter().take(10).map(|r| r.words.as_str()).collect();
+        let first: Vec<_> = view.iter().take(11).map(|r| r.words.as_str()).collect();
         assert_eq!(first[..3], ["Toolbox", "Map Explorer", "Properties"]);
-        assert!(view[8].bar && first[9] == "Look", "{first:?}");
+        assert_eq!(first[7..9], ["Rules", "Script"]);
+        assert!(view[9].bar && first[10] == "Look", "{first:?}");
         assert_eq!(rows(Menu::File, &desk)[1].words, "New map...");
         desk.theme = Theme::Classic;
         let classic = rows(Menu::View, &desk);
         assert!(!classic.iter().any(|r| r.words == "Toolbox"));
+        assert!(
+            !rows(Menu::Map, &desk)
+                .iter()
+                .any(|r| r.tag == Do::MapProperties as usize)
+        );
     }
 
     #[test]
@@ -640,6 +651,7 @@ mod tests {
         let desk = Desk::default();
         for word in [
             "file.save",
+            "map.properties",
             "edit.undo",
             "edit.copy",
             "view.hide",

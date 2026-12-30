@@ -1,0 +1,24 @@
+size 1600 960
+open rooms
+until Opened rooms
+do view.rules
+see New rule
+click @rules.new
+see Run rules on the host?
+click @question.add-rule
+until the map starts
+see Run!
+picture first.png
+click @rule.0.copy
+see 2.
+click @rule.1.on
+see Off
+do edit.undo
+do edit.undo
+do edit.undo
+miss Two Rooms*
+do edit.redo
+do file.save
+until Saved
+do view.script
+see Run!

@@ -1,3 +1,4 @@
+pub mod rules;
 use super::{Part, sample};
 use crate::code::complete::{self, Item, Place as Spot};
 use crate::code::host::{After, Ask, module};
@@ -35,6 +36,9 @@ const YELLOW: Tint = rgb(0xe8_b8_00);
 
 #[derive(Default)]
 pub struct Shared {
+    pub rules: bool,
+    pub new_rule: Option<crate::code::rules::Clause>,
+    pub rule_at: Option<usize>,
     pub tab: usize,
     pub file: String,
     pub code: Code,
@@ -69,6 +73,7 @@ struct Offers {
 
 #[derive(Default)]
 pub struct Script {
+    rules: rules::Rules,
     pages: HashMap<String, Page>,
     shown: String,
     offers: Option<Offers>,
@@ -107,6 +112,9 @@ pub fn marks(ui: &mut Ui, desk: &Desk, room: Area, project: impl Fn([f64; 3]) ->
     let Some(paper) = desk.script.code.paper(&desk.script.file) else {
         return;
     };
+    if desk.script.rules {
+        rules::marks(ui, desk, paper, room, &project);
+    }
     let current = paper.sheet.line(desk.script.caret) + 1;
     let mut count = 0;
     for &(line, point) in &paper.sheet.spots {
@@ -309,6 +317,7 @@ impl Script {
     }
 
     fn go(&mut self, ui: &mut Ui, desk: &mut Desk, file: &str, range: Range<usize>) {
+        desk.script.rules = false;
         desk.page = crate::desk::Page::Map;
         desk.pane = Some(Pane::Script);
         self.turn_to(desk, file);
@@ -1597,6 +1606,7 @@ impl Part for Script {
         desk.script.position = None;
         let first = self.file(desk).unwrap_or_default();
         state::tick(desk, &first);
+        self.rules.tick(ui, desk);
         let travels = desk.doc.travels();
         self.undone =
             std::mem::replace(&mut self.travels, travels) != travels && ui.has_focus(NAME);
@@ -1657,6 +1667,10 @@ impl Part for Script {
         ui.paint.fill(area_, look.field);
         if desk.sample {
             sample::script(ui, area_, desk);
+            return;
+        }
+        if desk.script.rules {
+            self.rules.show(ui, area_, desk);
             return;
         }
         let Some(file) = self.file(desk) else {
@@ -1781,7 +1795,17 @@ impl Part for Script {
 
     fn order(&mut self, id: Do, ui: &mut Ui, desk: &mut Desk, _: &mut Files) -> bool {
         match id {
+            Do::Rules => {
+                rules::open(desk);
+                ui.leave();
+            }
+            Do::Script if desk.script.rules && desk.page == crate::desk::Page::Map => {
+                desk.script.rules = false;
+                desk.pane = Some(Pane::Script);
+                ui.focus(NAME);
+            }
             Do::Script if desk.page != crate::desk::Page::Map => {
+                desk.script.rules = false;
                 if let Some(file) = desk.campaign.chosen.clone() {
                     if desk.doc.map() != Some(&file) && !super::work::open_map(&file, desk) {
                         return true;
@@ -1800,6 +1824,7 @@ impl Part for Script {
                 ui.focus("script.help.find");
             }
             Do::OpenScript => {
+                desk.script.rules = false;
                 desk.pane = Some(Pane::Script);
                 desk.script.tab = 0;
                 (self.picks, self.last, self.follow) = (0, None, false);

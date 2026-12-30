@@ -21,6 +21,7 @@ pub struct Paper {
     pub file: String,
     pub text: Arc<str>,
     pub sheet: Rc<Sheet>,
+    pub rules: Rc<Vec<super::rules::Entry>>,
     pub faults: Vec<Fault>,
     known: Option<Known>,
     raws: Option<Vec<Raw>>,
@@ -44,9 +45,11 @@ impl Paper {
         } else {
             Sheet::new(&text)
         };
+        let rules = Rc::new(super::rules::read(&sheet, &text));
         Paper {
             file: file.into(),
             sheet: Rc::new(sheet),
+            rules,
             faults: vec![],
             known,
             raws: None,
@@ -302,7 +305,10 @@ impl Code {
             out.extend(nxmap::told(&paper.text));
             if paper.sheet.map(&paper.text).is_some_and(|m| m.0 == shown) {
                 let all = paper.sheet.sets_off(&paper.text).into_iter();
-                let named = all.filter_map(|(_, _, name)| self.names.get(name));
+                let targets = all
+                    .map(|(_, _, name)| name)
+                    .chain(paper.sheet.opened.iter().map(String::as_str));
+                let named = targets.filter_map(|name| self.names.get(name));
                 out.extend(named.map(|n| n.tag).filter(|t| *t != 0));
             }
         }
@@ -416,7 +422,7 @@ impl Code {
             self.from = None;
             return;
         };
-        let here = (map, live.shape.version);
+        let here = (map, live.shape.stamp());
         if desk.doc.is_sketch() || !live.is_fresh(&desk.doc) || self.from.as_ref() == Some(&here) {
             return;
         }
@@ -555,6 +561,60 @@ pub fn fresh(desk: &mut Desk) {
 }
 
 type Files = Vec<(String, String)>;
+pub fn host(text: &str) -> bool {
+    text.lines()
+        .take_while(|s| manifest::head(s).is_none())
+        .filter_map(manifest::pair)
+        .any(|(key, value)| {
+            key == "net" && value.split_whitespace().next() == Some("host_authority")
+        })
+}
+
+pub fn modern(text: &str) -> bool {
+    text.lines()
+        .take_while(|s| manifest::head(s).is_none())
+        .filter_map(manifest::pair)
+        .any(|(key, value)| key == "format" && value.trim() == "2")
+}
+
+pub fn write_rule(
+    desk: &mut Desk,
+    words: &str,
+    file: &str,
+    text: &str,
+    joined: bool,
+) -> Result<(), String> {
+    let mut all = with_rest(desk, file, text)?;
+    if super::rules::uses_rules(text) {
+        let manifest = disk::MANIFEST;
+        if !all.iter().any(|(f, _)| f == manifest) {
+            let old = desk
+                .doc
+                .text(manifest)?
+                .ok_or("This mod needs a mod.txt file.")?;
+            all.push((manifest.into(), old.to_string()));
+        }
+        if let Some((_, body)) = all.iter_mut().find(|(f, _)| f == manifest) {
+            if !host(body) {
+                *body = manifest::set(body, "", "net", "host_authority");
+            }
+            if super::rules::needs_update(text) && !modern(body) {
+                *body = manifest::set(body, "", "format", "2");
+            }
+        }
+    }
+    if joined {
+        for (file, text) in all {
+            desk.doc.join(&file, &text)?;
+        }
+        return Ok(());
+    }
+    let files: Vec<_> = all
+        .iter()
+        .map(|(f, t)| (f.as_str(), Some(t.as_str())))
+        .collect();
+    desk.doc.write_all(words, false, &files)
+}
 
 fn with_rest(desk: &mut Desk, file: &str, text: &str) -> Result<Files, String> {
     let mut all: Files = vec![(file.into(), text.into())];
@@ -767,6 +827,17 @@ map.thing("Gate"):open()"#;
         desk.doc.select_row(Some("b".into()));
         tick(&mut desk, "");
         assert_eq!(desk.script.code.sent(), &BTreeSet::from([7]));
+        for (action, opens) in [("open", true), ("close", false), ("keep_open", true)] {
+            let rule = format!(
+                r#"local map = require("map")("b")
+map.control(map.thing("Gate"), "{action}")"#
+            );
+            desk.doc
+                .write("Rule", false, "scripts/b.luau", &rule)
+                .unwrap();
+            turn(&mut desk);
+            assert_eq!(desk.script.code.sent().contains(&7), opens);
+        }
         desk.doc.select_row(Some("a".into()));
         tick(&mut desk, "");
         assert!(desk.script.code.sent().is_empty());

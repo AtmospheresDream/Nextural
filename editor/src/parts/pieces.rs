@@ -139,7 +139,12 @@ fn sign(desk: &Desk, named: &Named) -> Option<(i64, serde_json::Value)> {
 
 const SHUT: &str = "This door now stays shut until the script opens it.";
 
-fn make_ready(desk: &mut Desk, words: &str, used: Option<&Named>, opened: Option<&Named>) -> bool {
+pub(crate) fn make_ready(
+    desk: &mut Desk,
+    words: &str,
+    used: Option<&Named>,
+    opened: Option<&Named>,
+) -> bool {
     let sign = used.and_then(|n| Some((n.place, sign(desk, n)?)));
     let opened = opened.filter(|t| t.tag == 0 || t.is_door());
     let number = free_number(desk) + i64::from(sign.is_some());

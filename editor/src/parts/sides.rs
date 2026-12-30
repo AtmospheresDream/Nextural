@@ -115,6 +115,38 @@ impl Sides {
         if let Some((_, on)) = pick.and_then(|i| GLOWS.get(i)) {
             sides::set_glows(desk, *on);
         }
+        if matches!(
+            desk.doc.kept()["lighting"].as_str(),
+            Some("normal" | "high")
+        ) && !look.sky
+        {
+            let levels = [
+                None,
+                Some(0),
+                Some(25),
+                Some(50),
+                Some(100),
+                Some(200),
+                Some(400),
+            ];
+            let names = ["Texture", "None", "25%", "50%", "100%", "200%", "400%"];
+            let picked = look
+                .emission
+                .and_then(|v| levels.iter().position(|&n| n == v));
+            sheet.about = "Light this side casts on nearby surfaces. Texture uses the usual strength for this picture.";
+            if let Some(i) = choice(
+                &mut sheet,
+                "Gives light",
+                &names,
+                picked,
+                picked == Some(0),
+                picked != Some(0),
+                "mixed",
+            ) {
+                sides::set_emission(desk, levels[i]);
+            }
+            finish(&mut sheet, desk, &look);
+        }
         if look.sky {
             let line = sheet.ui.look().dim;
             sheet.says("Open sky", &[("hides the texture", line)], "", "", false);
@@ -140,5 +172,48 @@ impl Sides {
             }
         }
         y - room.y
+    }
+}
+
+fn finish(sheet: &mut Sheet, desk: &mut Desk, look: &Look) {
+    const PROPERTIES: [(&str, &str, &str); 2] = [
+        (
+            "reflection",
+            "Reflection",
+            "How much of the room this side reflects. Choose 0% for a dry surface.",
+        ),
+        (
+            "roughness",
+            "Roughness",
+            "Higher values blur the reflection. Choose a low value for smooth glass or still water.",
+        ),
+    ];
+    for ((key, label, tip), value) in PROPERTIES.into_iter().zip(look.finish) {
+        let mut options = vec![None];
+        options.extend([0, 5, 10, 15, 20, 30, 40, 50, 60, 70, 80, 90, 100].map(Some));
+        if let Some(Some(n)) = value
+            && !options.contains(&Some(n))
+        {
+            options.push(Some(n));
+            options.sort_unstable();
+        }
+        let words: Vec<_> = options
+            .iter()
+            .map(|v| v.map_or_else(|| "like its texture".into(), |n| format!("{n}%")))
+            .collect();
+        let names: Vec<_> = words.iter().map(String::as_str).collect();
+        let chosen = value.and_then(|v| options.iter().position(|o| *o == v));
+        sheet.about = tip;
+        if let Some(pick) = choice(
+            sheet,
+            label,
+            &names,
+            chosen,
+            chosen == Some(0),
+            chosen != Some(0),
+            "mixed",
+        ) {
+            sides::set_finish(desk, key, options[pick].map(|v| v as u8));
+        }
     }
 }

@@ -270,6 +270,7 @@ impl Part for Flat {
             let shown = view::shown(desk);
             if let Some(wire) = &mut desk.wire {
                 let eye = desk.space.at;
+                wire.prepare(&flat);
                 wire.update(&desk.live, &desk.doc, &shown, &desk.models, eye);
                 let layer = wire.layer(kind);
                 let pale = Pen {
@@ -296,6 +297,9 @@ impl Part for Flat {
             self.camera(ui, area, &flat.place, kind, desk);
             view::names::flat(ui, &flat, &shape, lag, desk);
             view::links::words(ui, area, &links);
+            if shape.partial {
+                super::space::loading(ui, area);
+            }
         } else {
             self.camera(ui, area, &flat.place, kind, desk);
         }

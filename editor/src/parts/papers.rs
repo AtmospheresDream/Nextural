@@ -449,6 +449,18 @@ impl Papers {
             }
             ui.hint(&key, box_, hint, "", Side::Below);
         }
+        if let Some(why) = desk.skins.library.files.issues.first() {
+            let line = rest.top(LINE);
+            ui.say_in(line, why, look.ink);
+            ui.hint("files.needs", line, why, "", Side::Below);
+        }
+        let scripts = &desk.skins.library.files.scripts;
+        if !scripts.is_empty() {
+            let text = format!("Scripts in use – {}", scripts.join(", "));
+            let line = rest.top(LINE);
+            ui.say_in(line, &text, look.dim);
+            ui.hint("files.scripts", line, &text, "", Side::Below);
+        }
         let wide = rest.w;
         let part = |x: f32| (x * wide).round();
         let cells = [0.0, part(0.42), part(0.64)];
@@ -524,7 +536,7 @@ impl Papers {
 
     fn values(&mut self, ui: &mut Ui, head: Area, mut rest: Area, desk: &mut Desk) {
         let look = ui.look();
-        let groups: Vec<&str> = ["Enemies", "Player"]
+        let groups: Vec<&str> = ["Enemies", "Player", "Weapons", "Pick-ups"]
             .into_iter()
             .chain(LEVELS.iter().map(|l| l.1))
             .collect();
@@ -537,19 +549,30 @@ impl Papers {
             .filter(|k| match self.group {
                 0 => k.section.starts_with("beast_"),
                 1 => k.section == "player",
-                n => k.section == LEVELS[n - 2].0,
+                2 => k.section.starts_with("gun_") || matches!(k.section, "kick" | "blast"),
+                3 => {
+                    !k.section.starts_with("beast_")
+                        && !k.section.starts_with("gun_")
+                        && !k.section.starts_with("skill.")
+                        && !matches!(k.section, "kick" | "blast" | "player")
+                }
+                n => k.section == LEVELS[n - 4].0,
             })
             .map(|k| {
                 let words = numbers::words(k.key);
-                let words = if self.group == 0 {
-                    format!("{}, {words}", kind_words("actors", k.section))
+                let words = if matches!(self.group, 0 | 2 | 3) {
+                    format!(
+                        "{}, {}",
+                        kind_words("actors", k.section),
+                        words.replace('_', " ")
+                    )
                 } else {
                     words.to_owned()
                 };
                 (words, k)
             })
             .collect();
-        if self.group == 0 {
+        if matches!(self.group, 0 | 2 | 3) {
             let far = |k: &KeyInfo| !self.kinds.iter().any(|kind| kind == k.section);
             all.sort_by(|a, b| (far(&a.1), &a.0).cmp(&(far(&b.1), &b.0)));
         }
@@ -560,10 +583,23 @@ impl Papers {
                 texts.push((name, text));
             }
         }
-        let cells = [0.0, (rest.w * 0.5).round(), (rest.w * 0.7).round()];
+        let middle = if desk.skins.library.files.before.is_empty() {
+            82.0
+        } else {
+            110.0
+        };
+        let end = (rest.w * 0.7).round();
+        let cells = [0.0, (rest.w * 0.5).round().min(end - middle).max(0.), end];
         let heads = [
             ("What", 0.0),
-            ("In the game", cells[1]),
+            (
+                if desk.skins.library.files.before.is_empty() {
+                    "In the game"
+                } else {
+                    "Before this mod"
+                },
+                cells[1],
+            ),
             ("In this mod", cells[2]),
         ];
         ui.heads(rest.top(21.0), &heads);
@@ -584,7 +620,22 @@ impl Papers {
                     words,
                     look.ink,
                 );
-                let game = numbers::shown(info, info.vanilla);
+                let baseline = desk
+                    .skins
+                    .library
+                    .files
+                    .before
+                    .get(&(info.section, info.key))
+                    .copied()
+                    .unwrap_or(info.vanilla);
+                let game = numbers::shown(info, baseline);
+                ui.hint(
+                    &format!("numbers.tip.{i}"),
+                    area(line.x, y, cells[1], 16.),
+                    info.about,
+                    "",
+                    Side::Below,
+                );
                 let game = if info.scales_with_difficulty {
                     format!("{game}, by difficulty")
                 } else {

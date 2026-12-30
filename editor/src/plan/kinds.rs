@@ -168,12 +168,12 @@ kinds! {
     }
     Pickups actors {
         food_soda "Soda" "A little health";
-        food_sixpack "Six-pack" "Six sodas";
-        food_burger "Burger" "Health";
-        item_healthkit "First-aid kit" "The player carries it and uses it later";
-        item_chocbar "Chocolate" "Chocolate bar";
-        candy "Candy" "Candy";
-        item_heart "Heart" "Heart";
+        food_sixpack "Six-pack" "Six sodas for health";
+        food_burger "Burger" "Restores health";
+        item_healthkit "First-aid kit" "Carry it to restore health later";
+        item_chocbar "Chocolate" "A chocolate bar for health";
+        candy "Candy" "A little health";
+        item_heart "Heart" "More health";
         armor_low "Light armour" "Light armour";
         armor_med "Armour" "Medium armour";
         armor_high "Heavy armour" "Heavy armour";

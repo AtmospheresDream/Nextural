@@ -326,6 +326,7 @@ pub fn choose_with(desk: &mut Desk, texture: &str) {
 
 pub(super) fn hit(desk: &Desk, from: P, ray: P) -> Option<Struck> {
     let bare = Shown {
+        clean_lights: desk.theme != crate::look::Theme::Classic,
         doors: false,
         enemies: false,
         items: false,
@@ -513,7 +514,7 @@ impl Texture {
         let key = (
             desk.doc.version(),
             desk.doc.picks(),
-            desk.live.shape.version,
+            desk.live.shape.stamp(),
         );
         if self.seen == key && self.fresh {
             return;

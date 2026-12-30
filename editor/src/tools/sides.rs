@@ -492,7 +492,7 @@ fn space_at(view: &Space, bounds: Limits, last: bool, desk: &Desk) -> Option<P> 
     let mid = size::middle(bounds);
     let spot = view.to_view(mid).filter(|p| view.area.shrink(20.0).has(*p));
     let key = (view.eye.at.map(f64::to_bits), mid.map(f64::to_bits));
-    let version = desk.live.shape.version;
+    let version = desk.live.shape.stamp();
     let mut open = desk.sides.open.borrow_mut();
     if open.0 != version || open.1.len() > 4 * NAMED {
         *open = (version, HashMap::new());
@@ -801,6 +801,8 @@ pub struct Look {
     pub size: [Option<f64>; 2],
     pub turn: Option<f64>,
     pub glows: Option<Option<bool>>,
+    pub finish: [Option<Option<u64>>; 2],
+    pub emission: Option<Option<u16>>,
     pub sky: bool,
 }
 
@@ -847,7 +849,19 @@ pub fn read(desk: &Desk) -> Look {
         shift: [0, 1].map(|i| same(marks.iter().map(|m| shift(m, i)))),
         size: [0, 1].map(|i| same(marks.iter().map(|m| size(m, i))).flatten()),
         turn: same(marks.iter().map(turn)),
+        emission: same(marks.iter().map(|m| {
+            faces::entry(plan, &m.place, &m.side)
+                .and_then(|v| v["emission"].as_u64())
+                .map(|v| v as u16)
+        })),
         glows: same(marks.iter().map(|m| faces::glows(plan, &m.place, &m.side))),
+        finish: ["reflection", "roughness"].map(|key| {
+            same(
+                marks
+                    .iter()
+                    .map(|m| entry(m).and_then(|e| e.get(key)?.as_u64())),
+            )
+        }),
         sky: marks.iter().all(|m| shows_sky(plan, &m.place, &m.side)),
     }
 }
@@ -901,6 +915,24 @@ pub fn set_turn(desk: &mut Desk, value: f64) {
         let entry = faces::entry(&plan, place, &sheet.name);
         let was = entry.map_or(0.0, |e| size::value(e, "turn", 0.0));
         texture::rotated(sheet, value - was)
+    });
+}
+
+pub fn set_finish(desk: &mut Desk, key: &str, value: Option<u8>) {
+    let all = desk.doc.chosen_sides().to_vec();
+    desk.doc.change("Change the reflection of a side", |plan| {
+        for (place, side) in &all {
+            faces::set_finish(plan, place, side, key, value);
+        }
+    });
+}
+
+pub fn set_emission(desk: &mut Desk, amount: Option<u16>) {
+    let all = desk.doc.chosen_sides().to_vec();
+    desk.doc.change("Change light from a surface", |plan| {
+        for (place, side) in &all {
+            faces::set_emission(plan, place, side, amount);
+        }
     });
 }
 

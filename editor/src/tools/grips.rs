@@ -103,7 +103,7 @@ fn around(desk: &Desk) -> Option<(Limits, bool)> {
     let key = (
         desk.doc.version(),
         desk.doc.picks(),
-        live.shape.version,
+        live.shape.stamp(),
         live.sketched(),
         desk.models.version,
     );
@@ -869,7 +869,8 @@ impl Grips {
                     ui.tag([p[0], p[1] - 14.0], &words, colour::CHOSEN);
                 }
             }
-            if mode(desk) == Mode::Scale
+            if desk.theme == crate::look::Theme::Classic
+                && mode(desk) == Mode::Scale
                 && let Some(("lights", row)) = one(desk, target)
             {
                 let reach = size::value(row, "radius", 1200.0);

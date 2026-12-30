@@ -718,7 +718,7 @@ impl Doc {
         }
     }
 
-    pub fn health(&mut self) -> BTreeMap<&'static str, f64> {
+    pub fn health_after(&mut self, earlier: &[Vec<u8>]) -> BTreeMap<&'static str, f64> {
         let manifest = self.text(disk::MANIFEST).ok().flatten();
         let id = self
             .manifest
@@ -743,9 +743,10 @@ impl Doc {
         };
         let files: Vec<_> = summary.gamedata.iter().map(read).collect();
         nxparse::gamedata::health(
-            files
+            earlier
                 .iter()
-                .map(|f| f.as_ref().map(|s| s.as_bytes()))
+                .map(|b| Some(b.as_slice()))
+                .chain(files.iter().map(|f| f.as_ref().map(|s| s.as_bytes())))
                 .collect(),
         )
     }
@@ -2441,7 +2442,7 @@ mod tests {
     #[test]
     fn a_single_undo_restores_the_missing_lighting_key() {
         let (_bench, mut doc) = bench("lighting");
-        assert_eq!(doc.kept()["lighting"], "zlightmap");
+        assert_eq!(doc.kept()["lighting"], "normal");
         doc.change("Old plan", |plan| {
             plan.as_object_mut().unwrap().remove("lighting")
         });

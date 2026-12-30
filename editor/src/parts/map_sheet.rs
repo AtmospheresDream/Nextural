@@ -48,18 +48,67 @@ fn percent() -> Number<'static> {
 }
 
 fn lighting(sheet: &mut Sheet, plan: &Value, file: &str, desk: &mut Desk, room: Area) {
-    let kinds = ["zlightmap", "game", "quarry"];
+    let kinds = [
+        "off",
+        "old",
+        "normal",
+        "high",
+        "zlightmap",
+        "game",
+        "quarry",
+    ];
     let now = plan["lighting"].as_str().unwrap_or("quarry");
     let chosen = kinds.iter().position(|k| *k == now);
-    let names = ["Zortch", "Game", "Quarry"];
-    if let Some(i) = sheet.choice("Lighting", &names, chosen, false, now != "quarry")
+    let names = [
+        "Off",
+        "Old style",
+        "Normal",
+        "High",
+        "Zortch",
+        "Game",
+        "Quarry",
+    ];
+    let label = if sheet.ui.look().is_classic() {
+        "Lighting"
+    } else {
+        "Quality"
+    };
+    sheet.about = match now {
+        "off" => "Even light at full brightness.",
+        "old" => "Hard shadows. Light does not bounce.",
+        "normal" => "Soft shadows and coloured bounce light.",
+        "high" => "Finer shadows. Takes longer to finish.",
+        "zlightmap" => "The original Zortch light.",
+        "game" => "Older light with a steady falloff.",
+        _ => "The earlier Quarry light with soft shadows.",
+    };
+    if let Some(i) = sheet.choice(label, &names, chosen, false, now != "normal")
         && Some(i) != chosen
     {
         change(desk, file, "Change lighting", false, |plan| {
             plan["lighting"] = json!(kinds[i]);
         });
     }
+    if matches!(now, "normal" | "high") {
+        let usual = f64::from(nxmap::Plan::DEFAULT_REFLECTIONS);
+        let strength = plan["reflections"].as_f64().unwrap_or(usual);
+        let kind = Number {
+            places: 0,
+            ..percent()
+        };
+        if let Some((_, value)) =
+            sheet.numbers("Reflections", &[strength], &kind, strength != usual)
+        {
+            change(desk, file, "Change reflections", false, |plan| {
+                plan["reflections"] = json!(value.round() as u8);
+            });
+        }
+    }
     let words = match now {
+        "off" => "Even light at full brightness.",
+        "old" => "Hard shadows and no reflected light.",
+        "normal" => "Soft shadows and coloured light from nearby surfaces.",
+        "high" => "Finer light and shadows. Takes longer to finish.",
         "zlightmap" => {
             "As in the maps of the game, after zlightmap by Mutantleg. Lamps fade evenly."
         }
@@ -234,6 +283,18 @@ pub fn show(ui: &mut Ui, name: &str, room: Area, desk: &mut Desk, file: &str) ->
         names(&mut sheet, name, row, desk);
     }
     if !classic {
+        let on = plan["compact"].as_bool().unwrap_or_default();
+        if sheet.check("Optimise", on, on) {
+            change(desk, file, "Change how the map is drawn", false, |plan| {
+                plan["compact"] = Value::Bool(!on);
+            });
+        }
+        let stream = plan["stream"].as_bool().unwrap_or_default();
+        if sheet.check("Load in parts", stream, stream) {
+            change(desk, file, "Change how surfaces load", false, |plan| {
+                plan["stream"] = Value::Bool(!stream);
+            });
+        }
         sheet.section("Light", false);
     }
     lighting(&mut sheet, &plan, file, desk, room);

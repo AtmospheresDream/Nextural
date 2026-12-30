@@ -90,7 +90,25 @@ fn of_type(name: &str) -> Option<(&str, &'static str)> {
 
 fn keys_of(name: &str) -> &'static [&'static str] {
     match name {
-        "map" => &["thing", "on", "say"],
+        "map" => &[
+            "thing",
+            "on",
+            "say",
+            "rule",
+            "trial",
+            "wait",
+            "message",
+            "control",
+            "pickup",
+            "take",
+            "set_inventory",
+            "trigger",
+            "count",
+            "give",
+            "appear",
+            "move",
+            "teleport",
+        ],
         "Thing" => &[
             "when", "open", "start", "alive", "moved", "at", "name", "entity",
         ],
@@ -101,6 +119,8 @@ fn keys_of(name: &str) -> &'static [&'static str] {
         "ui" => &["message", "text", "rect", "image", "project", "aspect"],
         "world" => &[
             "spawn",
+            "control",
+            "pickup",
             "find",
             "secrets",
             "trigger",
@@ -109,7 +129,15 @@ fn keys_of(name: &str) -> &'static [&'static str] {
             "map_name",
             "map_info",
         ],
-        "player" => &["get", "give", "view", "set_down"],
+        "player" => &[
+            "get",
+            "give",
+            "view",
+            "set_down",
+            "inventory",
+            "take",
+            "set_inventory",
+        ],
         "game" => &["time", "skill", "build", "steps", "practice"],
         "ghost" => &["race", "pose", "status"],
         "store" => &["get", "set", "del"],
@@ -611,7 +639,9 @@ impl Reader<'_> {
                         );
                     }
                 }
-                ("player", "give") if !GIFTS.split_whitespace().any(|g| g == first) => {
+                ("player", "give") | ("world", "pickup")
+                    if !GIFTS.split_whitespace().any(|g| g == first) =>
+                {
                     let more = did_you_mean(first, GIFTS.split_whitespace());
                     self.put(
                         at,
@@ -639,7 +669,13 @@ impl Reader<'_> {
             let name = format!("{}.{}", call.on, call.name);
             let deaf = matches!(
                 name.as_str(),
-                "world.spawn" | "world.trigger" | "player.give"
+                "world.spawn"
+                    | "world.trigger"
+                    | "player.give"
+                    | "world.pickup"
+                    | "world.control"
+                    | "player.set_inventory"
+                    | "player.take"
             );
             if deaf {
                 let words = format!(

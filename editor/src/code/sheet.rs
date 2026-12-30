@@ -32,6 +32,7 @@ pub struct Sheet {
     pub pairs: Vec<Option<usize>>,
     pub starts: Vec<usize>,
     pub things: Vec<Named>,
+    pub opened: Vec<String>,
     pub locals: HashMap<String, String>,
     pub whens: Vec<When>,
     pub calls: Vec<Call>,
@@ -166,6 +167,15 @@ impl Sheet {
             };
             if word(open) != "(" || kind(k) != Some(Kind::Name) {
                 continue;
+            }
+            if on == "map"
+                && name == "control"
+                && let Some((target, end)) = thing(open + 1)
+                && word(end) == ","
+                && matches!(inner(word(end + 1)).as_deref(), Some("open" | "keep_open"))
+                && word(end + 2) == ")"
+            {
+                self.opened.push(target.name);
             }
             let alone = matches!(word(open + 2), "," | ")" | "");
             let first =

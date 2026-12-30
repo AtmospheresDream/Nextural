@@ -295,8 +295,16 @@ impl Campaign {
             let own = plan
                 .as_ref()
                 .map(|p| live::own_textures(desk.doc.folder(), desk.doc.gone(), &file, p));
+            let mut own = own.unwrap_or_default();
+            own.extend(
+                desk.skins
+                    .library
+                    .files
+                    .shared_textures()
+                    .map(str::to_owned),
+            );
             let ask = Ask {
-                own: own.unwrap_or_default(),
+                own,
                 sent: desk.script.code.sent_on(&desk.doc, &file),
                 file,
                 plan,

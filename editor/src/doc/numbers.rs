@@ -37,9 +37,7 @@ pub struct Own {
 }
 
 fn short(number: f64) -> String {
-    let words = format!("{number:.3}");
-    let words = words.trim_end_matches('0').trim_end_matches('.');
-    words.into()
+    number.to_string()
 }
 
 pub fn shown(info: &KeyInfo, number: f64) -> String {
@@ -74,14 +72,17 @@ impl Own {
         }
         let number = |words: &str| {
             let number = words.trim().parse::<f64>().ok();
-            number.filter(|n| n.is_finite() && *n >= 0.0)
+            number.filter(|n| n.is_finite() && (*n >= 0. || info.min < 0.))
         };
         let wrong = "Write a number such as 255, or x 1.5 for half as much again.";
         if let Some(more) = words.strip_prefix(['x', '*']) {
-            return own(true, number(more).ok_or(wrong)?);
+            return own(true, number(more).filter(|n| *n >= 0.).ok_or(wrong)?);
         }
         if let Some(part) = words.strip_suffix('%') {
-            return own(true, number(part).ok_or(wrong)? / 100.0);
+            return own(
+                true,
+                number(part).filter(|n| *n >= 0.).ok_or(wrong)? / 100.0,
+            );
         }
         let number = number(&words).ok_or(wrong)?;
         if !(info.min..=info.max).contains(&number) {

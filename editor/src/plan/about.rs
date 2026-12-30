@@ -154,7 +154,19 @@ const ROWS: &[(&str, &str)] = &[
         "The sky behind the map. Click to choose another one.",
     ),
     ("Next map", "The map that comes after the exit of this one."),
+    (
+        "Optimise",
+        "Group nearby surfaces and split long rooms so the game can hide more of the map.",
+    ),
+    (
+        "Load in parts",
+        "On large maps, send visible surfaces to the graphics card as you move.",
+    ),
     ("Lighting", "Which way the light of the map is made."),
+    (
+        "Reflections",
+        "At 0%, dry surfaces reflect nothing and water and glass stay as they are.",
+    ),
     (
         "Base light",
         "The light that is everywhere, also where no lamp shines.",

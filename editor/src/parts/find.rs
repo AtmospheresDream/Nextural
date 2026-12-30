@@ -51,7 +51,7 @@ pub struct Find {
 
 impl Find {
     fn read(&mut self, desk: &Desk) {
-        let made = Some((desk.doc.version(), desk.live.shape.version));
+        let made = Some((desk.doc.version(), desk.live.shape.stamp()));
         if self.made == made {
             return;
         }

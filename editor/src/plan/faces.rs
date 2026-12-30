@@ -221,11 +221,30 @@ pub fn glows(plan: &Value, place: &Place, side: &str) -> Option<bool> {
     entry(plan, place, side)?.get("glows")?.as_bool()
 }
 
+pub fn set_emission(plan: &mut Value, place: &Place, side: &str, amount: Option<u16>) {
+    with(plan, place, side, |face| {
+        if let Some(value) = amount {
+            face.insert("emission".into(), json!(value));
+        } else {
+            face.remove("emission");
+        }
+    });
+}
+
 pub fn set_glows(plan: &mut Value, place: &Place, side: &str, on: Option<bool>) {
     with(plan, place, side, |face| {
         match on {
             Some(on) => face.insert("glows".into(), json!(on)),
             None => face.remove("glows"),
+        };
+    });
+}
+
+pub fn set_finish(plan: &mut Value, place: &Place, side: &str, key: &str, value: Option<u8>) {
+    with(plan, place, side, |face| {
+        match value {
+            Some(number) => face.insert(key.into(), json!(number)),
+            None => face.remove(key),
         };
     });
 }

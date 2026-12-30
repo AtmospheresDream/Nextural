@@ -7,6 +7,7 @@ pub mod lex;
 pub mod names;
 pub mod pen;
 pub mod pieces;
+pub mod rules;
 pub mod sheet;
 pub mod state;
 

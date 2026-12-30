@@ -41,7 +41,7 @@ enum Goal {
 #[derive(Default)]
 pub struct Checks {
     rows: Vec<Row>,
-    made: (u64, usize, bool),
+    made: (u64, usize, bool, usize, u64, bool),
     time: String,
     scripts: Vec<(String, usize, String, bool)>,
     row: usize,
@@ -315,7 +315,14 @@ impl Part for Checks {
         let hint = desk.doc.map().is_some()
             && desk.live.is_checked(&desk.doc)
             && desk.light.bright_floor(desk.doc.version());
-        let made = (desk.live.checked(), desk.live.faults.len(), hint);
+        let made = (
+            desk.live.checked(),
+            desk.live.faults.len(),
+            hint,
+            desk.models.missing.len(),
+            desk.skins.version,
+            desk.sky.missing.is_some(),
+        );
         let ready = made.1 == 0 || desk.live.is_fresh(&desk.doc);
         if ready && (self.made != made || self.scripts != desk.script.faults) {
             if self.made.0 != made.0 {
@@ -338,6 +345,86 @@ impl Part for Checks {
             let more = silent.into_iter().map(|s| self::silent(desk, s));
             let scripts = self.scripts.iter().map(in_script);
             self.rows = own.chain(more).chain(scripts).collect();
+            let mut reported = std::collections::BTreeSet::new();
+            let files = &desk.skins.library.files;
+            for why in &files.issues {
+                self.rows.push(Row {
+                    bad: true,
+                    room: "Mod".into(),
+                    title: "Files".into(),
+                    words: why.clone(),
+                    mend: None,
+                    goal: Goal::Thing(Place::PLAN),
+                });
+            }
+            let game = desk.game.iter().map(|p| p.display().to_string());
+            let dirs = files
+                .folders
+                .iter()
+                .map(|p| p.display().to_string())
+                .chain(game)
+                .collect::<Vec<_>>()
+                .join(", ");
+            for zone in &desk.live.shape.geometry.things {
+                if let Some(place) = zone.place
+                    && let Some(why) = desk.models.missing.get(&zone.kind)
+                    && reported.insert(why)
+                {
+                    self.rows.push(Row {
+                        bad: false,
+                        room: "Model".into(),
+                        title: desk.title(&place),
+                        words: format!("Missing or unreadable {why}. Looked in {dirs}."),
+                        mend: None,
+                        goal: Goal::Thing(place),
+                    });
+                }
+            }
+            if desk.game.is_some() {
+                let sky = desk.sky.missing.as_deref().map(|name| ("Sky", name));
+                let liquids = desk
+                    .skins
+                    .missing_liquids()
+                    .map(|name| ("Liquid", name.trim_start_matches("liquid:")));
+                for (kind, name) in sky.into_iter().chain(liquids) {
+                    self.rows.push(Row {
+                        bad: false,
+                        room: kind.into(),
+                        title: name.into(),
+                        words: format!(
+                            "Cannot load {name}. Quarry will try again. Looked in {dirs}."
+                        ),
+                        mend: None,
+                        goal: Goal::Thing(Place::PLAN),
+                    });
+                }
+            }
+            let geometry = &desk.live.shape.geometry;
+            let faces = geometry.faces.iter().map(|f| (&f.texture, Some(f.place)));
+            let movers = geometry.movers.iter().map(|m| (&m.zone.skin, m.zone.place));
+            for (name, place) in faces.chain(movers) {
+                if !desk.skins.is_missing(name) || !reported.insert(name) || desk.game.is_none() {
+                    continue;
+                }
+                let about = format!("{name}.png");
+                if let Some(row) = self.rows.iter_mut().find(|r| {
+                    matches!(r.goal, Goal::Fault(i) if desk.live.faults[i].code == "texture")
+                        && r.words.split_whitespace().any(|word| word == about)
+                }) {
+                    row.words = format!(
+                        "Missing or unreadable {about}. Quarry will try again. Looked in {dirs}."
+                    );
+                } else {
+                    self.rows.push(Row {
+                        bad: false,
+                        room: "Texture".into(),
+                        title: name.clone(),
+                        words: format!("Missing or unreadable {about}. Quarry will try again. Looked in {dirs}."),
+                        mend: None,
+                        goal: Goal::Thing(place.unwrap_or(Place::PLAN)),
+                    });
+                }
+            }
             if hint {
                 self.rows.push(Row {
                     bad: false,

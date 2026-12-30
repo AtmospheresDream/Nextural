@@ -4,7 +4,7 @@ use crate::live::Live;
 use crate::look::Theme;
 use crate::paint::Area;
 use crate::parts;
-use crate::plan::{Class, Place, kinds::other_title};
+use crate::plan::{Class, Place};
 use crate::tools::Tools;
 use crate::tools::draft::Draft;
 use crate::tools::magnet::{Magnet, Snap};
@@ -245,6 +245,9 @@ pub struct Shown {
     pub sizes: bool,
     pub links: bool,
     pub lighting: bool,
+    pub beams: bool,
+    pub lamp_marks: bool,
+    pub clean_lights: bool,
     pub textures: bool,
 }
 
@@ -438,6 +441,9 @@ impl Default for Desk {
                 sizes: true,
                 links: false,
                 lighting: true,
+                beams: false,
+                lamp_marks: false,
+                clean_lights: false,
                 textures: true,
             },
             facts: Facts::default(),
@@ -550,15 +556,7 @@ impl Desk {
     }
 
     pub fn title(&self, place: &Place) -> String {
-        let whole = Place {
-            part: None,
-            ..*place
-        };
-        if !self.live.is_fresh(&self.doc) {
-            return crate::plan::title(self.doc.plan(), place);
-        }
-        let title = self.live.shape.titles.get(&whole).cloned();
-        title.unwrap_or_else(|| other_title(self.doc.plan(), &whole))
+        self.live.title(&self.doc, place)
     }
 
     pub fn now(&self, place: Place) -> Option<Place> {

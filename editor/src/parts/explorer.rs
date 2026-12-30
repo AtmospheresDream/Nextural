@@ -136,13 +136,18 @@ impl Explorer {
     fn reads(&mut self, desk: &Desk) {
         let shape = &desk.live.shape;
         let map = desk.doc.map().unwrap_or_default().to_owned();
-        let made = Some((desk.doc.version(), shape.version, map));
+        let made = Some((desk.doc.version(), shape.stamp(), map));
         if self.made == made {
             return;
         }
         self.made = made;
-        let rooms = shape.bodies.iter().filter(|b| b.class == Class::Room);
+        let rooms: Vec<_> = shape
+            .bodies
+            .iter()
+            .filter(|b| b.class == Class::Room)
+            .collect();
         self.rooms = rooms
+            .iter()
             .filter_map(|b| desk.now(b.place))
             .map(|p| (p, desk.title(&p)))
             .collect();
@@ -155,7 +160,8 @@ impl Explorer {
             };
             let row = rows::row(desk.doc.plan(), &place);
             let kind = row.map_or("", |r| rows::word(r, "kind"));
-            let room = view::room_at(shape, body.middle()).and_then(|r| desk.now(r.place));
+            let room = view::room_among(rooms.iter().copied(), body.middle())
+                .and_then(|r| desk.now(r.place));
             let room = room.or_else(|| {
                 let from = rows::row(desk.doc.plan(), &place).map(|r| rows::word(r, "from"));
                 let from = from.filter(|f| !f.is_empty())?;

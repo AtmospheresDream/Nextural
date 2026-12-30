@@ -1,3 +1,4 @@
+mod live;
 use super::{Part, story};
 use crate::code;
 use crate::code::helper::with_line;
@@ -6,18 +7,21 @@ use crate::desk::{Desk, Page, Pane};
 use crate::doc::{Snapshot, disk, manifest};
 use crate::files::{Ask, Files};
 use crate::look::Theme;
-use crate::make::{self, Fault, Light, Shelf, Which};
+use crate::make::{self, Fault, Shelf, Which};
+use crate::paint::{Area, area};
 use crate::plan::near;
 use crate::settings;
 use crate::testbed;
 use crate::ui::Ui;
 use crate::view::skins::Skins;
+use crate::window::viewport::Viewport;
 use crate::window::{Waker, Want, clock};
+use live::Edit;
 use nxrun::{Event, Folder, Host, Place, Plan, Run, Start};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
@@ -76,6 +80,18 @@ pub enum State {
 }
 
 pub struct Shared {
+    pub separate: bool,
+    pub trial: Option<String>,
+    pub from_player: bool,
+    view: [f32; 2],
+    live: bool,
+    pub inside: bool,
+    pub split: bool,
+    pub from_map: bool,
+    pub player: Option<[f64; 3]>,
+    fallback: Option<String>,
+    origin: Option<PathBuf>,
+    level_id: Option<String>,
     pub level: usize,
     pub gifts: [bool; GIFTS.len()],
     pub state: State,
@@ -89,6 +105,18 @@ pub struct Shared {
 impl Default for Shared {
     fn default() -> Self {
         Shared {
+            separate: false,
+            trial: None,
+            from_player: false,
+            view: [0.; 2],
+            live: false,
+            inside: false,
+            split: false,
+            from_map: false,
+            player: None,
+            fallback: None,
+            origin: None,
+            level_id: None,
             level: 2,
             gifts: [false; GIFTS.len()],
             state: State::Rest,
@@ -115,6 +143,9 @@ pub fn misses(desk: &Desk) -> Option<&'static str> {
 }
 
 enum Told {
+    Outside(&'static str),
+    Position(Option<Position>),
+    Stalled,
     Copies(f32),
     Part(String, f32),
     Starts(&'static str),
@@ -124,6 +155,10 @@ enum Told {
 }
 
 struct Job {
+    preview: Option<Arc<AtomicU32>>,
+    edits: Receiver<Edit>,
+    restart: bool,
+    viewport: Option<String>,
     from: Snapshot,
     which: Which,
     chosen: Option<String>,
@@ -220,28 +255,51 @@ impl Job {
         Waker.wake();
     }
 
+    fn build(&self, id: &str) -> Result<make::Made, Vec<Fault>> {
+        let tell = &self.tell;
+        let stop = &self.stop;
+        let sent = AtomicU32::new(0);
+        let preview = self.preview.as_deref();
+        let progress = |what: &str, part: f32| {
+            let joined = preview.map_or(0, |p| p.load(Ordering::Relaxed));
+            let percent = ((part.clamp(0., 1.) * 100.) as u32).max(joined);
+            if sent.fetch_max(percent + 1, Ordering::Relaxed) <= percent {
+                let _ = tell.send(Told::Part(what.into(), percent as f32 / 100.));
+                Waker.wake();
+            }
+            !stop.load(Ordering::Relaxed)
+        };
+        Shelf::for_game(&self.game).whole_mod(&self.from, &self.which, Some(id), &progress)
+    }
+
     fn go(mut self) {
-        if let Err(faults) = self.play() {
-            self.say(Told::Failed(faults));
+        loop {
+            self.restart = false;
+            if let Err(faults) = self.play() {
+                self.say(Told::Failed(faults));
+                return;
+            }
+            if !self.restart {
+                return;
+            }
         }
     }
 
     fn play(&mut self) -> Result<(), Vec<Fault>> {
         let all = |words: String| vec![Fault::new(None, words)];
+        if let Some(before) = self.before.take() {
+            let _ = before.join();
+        }
+        if self.stop.load(Ordering::Relaxed) {
+            return Err(all(make::STOPPED.into()));
+        }
         let copies = |part| self.say(Told::Copies(part));
         let game = testbed::ready(&self.game, &copies).map_err(all)?;
         let folder = Folder::open(&game, &runs()).map_err(all)?;
         let starts = starts(&folder).map_err(all)?;
         let id = free_id(&folder, &self.from.id);
-        let tell = |what: &str, part: f32| {
-            self.say(Told::Part(what.into(), part));
-            !self.stop.load(Ordering::Relaxed)
-        };
-        let made =
-            Shelf::default().whole_mod(&self.from, &self.which, Light::Draft, Some(&id), &tell)?;
-        if let Some(before) = self.before.take() {
-            let _ = before.join();
-        }
+        let made = self.build(&id)?;
+        self.preview = None;
         if self.stop.load(Ordering::Relaxed) {
             return Err(all(make::STOPPED.into()));
         }
@@ -265,17 +323,57 @@ impl Job {
             endless: self.endless,
             film: false,
         };
-        for (i, start) in starts.iter().enumerate() {
+        for (i, mut start) in starts.iter().cloned().enumerate() {
+            if self.stop.load(Ordering::Relaxed) {
+                return Err(all(make::STOPPED.into()));
+            }
+            let private = game != self.game;
+            let mut embedded = false;
+            if private {
+                start.set.push("QUARRY_PLAY=1".into());
+            }
+            let separate = start.clone();
+            if let Some(viewport) = &self.viewport {
+                if !private {
+                    self.say(Told::Outside("Quarry needs its own copy of the game."));
+                } else if start.name == "Wine" {
+                    self.say(Told::Outside("Wine needs a separate window on Linux."));
+                } else {
+                    embedded = true;
+                    start.set.push(viewport.clone());
+                    if start.name == "Foehn" {
+                        start.set.push("SDL_VIDEODRIVER=x11".into());
+                    }
+                }
+            }
             self.say(Told::Starts(start.name));
-            let run = folder.play(start, &id, &plan).map_err(all)?;
-            if self.follow(run, &id, &folder.mods, i + 1 < starts.len()) {
+            let run = folder.play(&start, &id, &plan).map_err(all)?;
+            let more = i + 1 < starts.len();
+            if self.follow(run, &id, &folder, more, embedded) {
                 break;
+            }
+            if embedded && !self.stop.load(Ordering::Relaxed) {
+                self.say(Told::Outside("This game could not start inside Quarry."));
+                let run = folder.play(&separate, &id, &plan).map_err(all)?;
+                if self.follow(run, &id, &folder, more, false) {
+                    break;
+                }
             }
         }
         Ok(())
     }
 
-    fn follow(&self, mut run: Run, id: &str, mods: &Path, more: bool) -> bool {
+    fn follow(
+        &mut self,
+        mut run: Run,
+        id: &str,
+        folder: &Folder,
+        more: bool,
+        mut embedded: bool,
+    ) -> bool {
+        let mods = &folder.mods;
+        let mut pending: Option<Instant> = None;
+        let mut loading = false;
         let mut tail = Tail {
             path: mods.join(id).join("log.txt"),
             at: 0,
@@ -284,11 +382,48 @@ impl Job {
         let (mut begun, mut stopped) = (false, false);
         let mut known = scripts(&self.from.folder);
         let mut look = Instant::now() + LOOK;
+        let mut playing = false;
+        let mut reporting = false;
+        let mut last = Instant::now();
+        let mut sample = last;
+        let mut stamp = 0;
+        let mut previous = None;
+        let report = mods.join("test_view.txt");
         loop {
-            for event in run.events() {
+            let events = run.events();
+            let received = !events.is_empty();
+            for event in events {
+                if pending.is_some()
+                    && matches!(&event, Event::Log(line) if line=="test run: restart needed")
+                {
+                    self.restart = true;
+                    run.stop();
+                    return true;
+                }
+                if pending.is_some()
+                    && matches!(&event, Event::Log(line) if line.starts_with("test run: reloading "))
+                {
+                    loading = true;
+                }
+                reporting |=
+                    matches!(&event,Event::Log(line) if line=="test run: reporting to Quarry");
+                if matches!(event, Event::Playing(_)) {
+                    pending = None;
+                    loading = false;
+                    playing = true;
+                    last = Instant::now();
+                    if embedded && !reporting && !stopped {
+                        run.stop();
+                        return false;
+                    }
+                }
                 begun |= matches!(event, Event::Log(_));
                 let ended = matches!(event, Event::Ended(_));
-                if ended && !begun && !stopped && more {
+                if ended && pending.is_some() && !self.stop.load(Ordering::Relaxed) {
+                    self.restart = true;
+                    return true;
+                }
+                if ended && !begun && !stopped && (more || embedded) {
                     return false;
                 }
                 if ended {
@@ -296,16 +431,94 @@ impl Job {
                         .into_iter()
                         .for_each(|l| self.say(Told::Script(l)));
                 }
-                self.say(Told::Run(event));
+                let _ = self.tell.send(Told::Run(event));
                 if ended {
+                    Waker.wake();
                     return true;
+                }
+            }
+            if received {
+                Waker.wake();
+            }
+            if pending.is_some_and(|since| {
+                since.elapsed() > Duration::from_secs(if loading { 120 } else { 10 })
+            }) && !stopped
+            {
+                self.restart = true;
+                run.stop();
+                return true;
+            }
+            if playing
+                && !stopped
+                && pending.is_none()
+                && !self.stop.load(Ordering::Relaxed)
+                && let Ok(edit) = self.edits.try_recv()
+            {
+                match edit {
+                    Edit::Replay(from, place) => {
+                        self.from = *from;
+                        self.place = place;
+                        let order = self.order(&previous);
+                        if order == "blocked" {
+                            self.place = None;
+                        }
+                        if self.refresh(folder, id).is_err() || !live::send(mods, order) {
+                            self.restart = true;
+                            run.stop();
+                            return true;
+                        }
+                        previous = None;
+                        last = Instant::now();
+                        pending = Some(last);
+                        known = scripts(&self.from.folder);
+                    }
+                    Edit::Try(text) => {
+                        if !live::send(mods, &format!("try\n{text}")) {
+                            self.say(Told::Run(Event::Log("test run: rule unavailable".into())));
+                        }
+                    }
+                }
+            }
+            if !playing && begun && !stopped && last.elapsed() >= Duration::from_secs(120) {
+                self.say(Told::Stalled);
+                self.stop.store(true, Ordering::Relaxed);
+            }
+            let stopping = self.stop.load(Ordering::Relaxed);
+            if playing && reporting && !stopped && (stopping || Instant::now() >= sample) {
+                sample = Instant::now() + Duration::from_millis(100);
+                if let Some((time, attached, position)) = nxrun::files::read_plain(&report, 384)
+                    .as_deref()
+                    .and_then(position)
+                    && time != stamp
+                {
+                    stamp = time;
+                    last = Instant::now();
+                    if embedded && !attached {
+                        self.say(Told::Outside(
+                            "The game could not use this display inside Quarry.",
+                        ));
+                        embedded = false;
+                    }
+                    if position != previous {
+                        self.say(Told::Position(position.clone()));
+                        previous = position;
+                    }
+                }
+                if !loading && last.elapsed() >= Duration::from_secs(20) {
+                    self.say(Told::Stalled);
+                    self.stop.store(true, Ordering::Relaxed);
                 }
             }
             if !stopped && self.stop.load(Ordering::Relaxed) {
                 stopped = true;
                 run.stop();
             }
-            if look <= Instant::now() && begun && !stopped {
+            if look <= Instant::now()
+                && begun
+                && !stopped
+                && pending.is_none()
+                && !mods.join(nxrun::watch::ORDERS).exists()
+            {
                 look = Instant::now() + LOOK;
                 tail.read()
                     .into_iter()
@@ -323,7 +536,46 @@ impl Job {
     }
 }
 
+type Position = (String, [f64; 3], [f32; 2]);
+
+fn position(data: &[u8]) -> Option<(u32, bool, Option<Position>)> {
+    let (line, rest) = std::str::from_utf8(data).ok()?.split_once('\n')?;
+    let mut words = line.split_ascii_whitespace();
+    let time = words.next()?.parse::<u32>().ok()?;
+    let inside = words.next()? == "1";
+    let mut at = [0.0_f64; 3];
+    for v in &mut at {
+        *v = words.next()?.parse().ok()?;
+        if !v.is_finite() {
+            return None;
+        }
+    }
+    let map = words.next()?;
+    if words.next()?.parse::<u32>().ok()? != time || words.next().is_some() {
+        return None;
+    }
+    let mut view = [0_f32; 2];
+    if let Some((line, _)) = rest.split_once('\n') {
+        let mut fields = line.split_ascii_whitespace();
+        for angle in &mut view {
+            *angle = fields.next()?.parse().ok()?;
+            if !angle.is_finite() {
+                return None;
+            }
+        }
+        if fields.next()?.parse::<u32>().ok()? != time || fields.next().is_some() {
+            return None;
+        }
+    }
+    Some((time, inside, (map != "-").then(|| (map.into(), at, view))))
+}
+
 struct Now {
+    edits: Sender<Edit>,
+    level: usize,
+    gifts: [bool; GIFTS.len()],
+    game: PathBuf,
+    map: Option<String>,
     stop: Arc<AtomicBool>,
     told: Receiver<Told>,
     thread: Option<JoinHandle<()>>,
@@ -338,6 +590,13 @@ struct Now {
 #[derive(Default)]
 pub struct Play {
     now: Option<Now>,
+    viewport: Option<Viewport>,
+    area: Option<[i32; 4]>,
+    stalled: bool,
+    follow: bool,
+    watching: Option<(u64, Instant)>,
+    version: u64,
+    available: bool,
 }
 
 struct Tail {
@@ -446,14 +705,126 @@ impl Now {
         let name = row.map_or(&self.title, |m| &m.title);
         let mortal = if self.endless { MORTAL } else { "" };
         let mut words = format!("Playing {name}, {}{mortal}", desk.log.level);
-        if desk.theme != Theme::Classic && !desk.tour.on() {
+        if let Some(why) = &desk.play.fallback {
+            words = format!("{why} Playing in a separate window.");
+        } else if desk.play.inside {
+            words += ". F10 releases the mouse.";
+        } else if desk.theme != Theme::Classic && !desk.tour.on() {
             words += ". Alt+F4 in the game brings you back here.";
         }
         desk.say(&words);
     }
 }
 
+impl Shared {
+    pub fn resumes(&self, doc: &crate::doc::Doc) -> bool {
+        self.from_player && self.can_try(doc)
+    }
+
+    pub fn can_try(&self, doc: &crate::doc::Doc) -> bool {
+        self.live && self.inside && self.played && self.part.is_none() && self.here(doc).is_some()
+    }
+
+    pub fn here(&self, doc: &crate::doc::Doc) -> Option<[f64; 3]> {
+        let id = &doc.map_row()?.id;
+        (self.origin.as_deref() == doc.folder() && self.level_id.as_ref() == Some(id))
+            .then_some(self.player)?
+    }
+}
+
+impl Drop for Play {
+    fn drop(&mut self) {
+        if let Some(thread) = self.stop() {
+            let _ = thread.join();
+        }
+    }
+}
+
 impl Play {
+    pub fn prepare(&mut self, window: &crate::window::Window, desk: &Desk) {
+        self.area = None;
+        if self.viewport.is_none() && desk.game.is_some() && desk.facts.opened {
+            self.viewport = Viewport::open(window);
+        }
+    }
+
+    pub fn finish(&mut self, ui: &Ui, desk: &Desk) {
+        if let Some(viewport) = &mut self.viewport {
+            viewport.show(self.area.filter(|_| desk.play.inside && ui.is_free()));
+        }
+    }
+
+    pub fn picture(&mut self, ui: &mut Ui, mut room: Area, desk: &mut Desk) {
+        let look = ui.look();
+        if !desk.play.played
+            && let Some((words, part)) = &desk.play.part
+        {
+            let [_, _, w, h] = ui.paint.dots(room);
+            self.area = Some([-w, 0, w, h]);
+            ui.paint.fill(room, look.ground);
+            let width = (room.w - 16.).clamp(0., 320.);
+            let x = (room.x + (room.w - width) * 0.5).round();
+            let y = (room.y + (room.h - 86.).max(0.) * 0.5).round();
+            let label = if *part < 1. {
+                format!("{words}    {:.0} %", part * 100.)
+            } else {
+                words.clone()
+            };
+            let left = x + ((width - ui.long_bold(&label)) * 0.5).max(0.).round();
+            if room.h >= 86. {
+                ui.bold_in(area(left, y, width, 20.), &label, look.ink);
+                ui.progress(area(x, y + 26., width, 16.), *part);
+            }
+            let w = width.min(88.);
+            let stop = area(
+                x + ((width - w) * 0.5).round(),
+                y + (room.h - 26.).clamp(0., 58.),
+                w,
+                26.,
+            );
+            if ui.button("play.cancel", stop, "Stop", true) {
+                desk.order(Do::StopPlay);
+            }
+            return;
+        }
+        let mut line = room.top(22.0);
+        ui.paint.fill(line, look.ground);
+        if self.available && room.w >= 370.0 {
+            let name = "Follow my changes";
+            let room = line.right(ui.whole(name) + 32.);
+            if ui.check(
+                "play.follow",
+                [room.x + 4., room.y + 5.],
+                name,
+                self.follow,
+                None,
+            ) {
+                self.follow = !self.follow;
+                self.watching = None;
+            }
+            ui.hint(
+                "play.follow",
+                room,
+                "Reload the game map when you finish an edit",
+                "",
+                crate::ui::Side::Below,
+            );
+        }
+        let words = if line.w < 280.0 {
+            "Click to play. F10 to release."
+        } else {
+            "Click to play. F10 releases the mouse."
+        };
+        ui.say_in(
+            crate::paint::area(line.x + 5., line.y + 3., line.w - 8., 16.),
+            words,
+            look.ink,
+        );
+        ui.name("play.game", room);
+        ui.paint.fill(room, look.field);
+        self.area = Some(ui.paint.dots(room));
+    }
+
     fn stop(&mut self) -> Option<JoinHandle<()>> {
         let now = self.now.as_mut()?;
         now.stop.store(true, Ordering::Relaxed);
@@ -501,17 +872,104 @@ impl Play {
             Which::All => from.title.clone(),
             Which::One(file) => title_of(desk, file),
         };
+        let chosen = chosen.map(|m| m.id.clone());
+        let wants = !desk.play.separate && desk.theme != Theme::Classic && !desk.tour.on();
+        let viewport = self
+            .viewport
+            .as_ref()
+            .filter(|_| wants)
+            .map(Viewport::setting);
+        let place = camera.then(|| {
+            if desk.play.resumes(&desk.doc)
+                && chosen == desk.play.level_id
+                && let Some([x, y, z]) = desk.play.here(&desk.doc)
+            {
+                let [yaw, pitch] = desk.play.view;
+                Place {
+                    at: [x, y + 80., z].map(|n| n as f32),
+                    yaw,
+                    pitch,
+                }
+            } else {
+                from_camera(desk)
+            }
+        });
+        self.version = desk.doc.version();
+        self.watching = None;
+        let replay = self.now.as_ref().filter(|now| {
+            viewport.is_some()
+                && desk.play.can_try(&desk.doc)
+                && (!camera || desk.play.from_player)
+                && chosen.is_some()
+                && now.map == chosen
+                && now.game == game
+                && now.gifts == desk.play.gifts
+                && now.level == desk.play.level
+                && !now.stops()
+                && !desk.tour.on()
+        });
+        if !desk.play.inside {
+            desk.play.split = false;
+        }
+        desk.play.inside = viewport.is_some();
+        desk.play.from_map = desk.page == Page::Map;
+        if desk.play.inside {
+            desk.windows.start = false;
+            if desk.play.from_map && desk.pane == Some(Pane::Script) {
+                desk.windows.docs[1] = true;
+                desk.pane = None;
+            }
+        }
+        let from = if let Some(now) = replay {
+            match now.edits.send(Edit::Replay(Box::new(from), place)) {
+                Ok(()) => {
+                    desk.play.part = Some(("Loading the changed map".into(), 0.));
+                    desk.play.errors.clear();
+                    desk.say("Loading the changed map");
+                    return;
+                }
+                Err(err) => match err.0 {
+                    Edit::Replay(from, _) => *from,
+                    Edit::Try(_) => return,
+                },
+            }
+        } else {
+            from
+        };
         let before = self.stop();
+        desk.play.live = false;
+        desk.play.from_player = false;
+        desk.play.fallback = (wants && !desk.play.inside)
+            .then(|| "This display cannot show Zortch inside Quarry.".into());
+        self.stalled = false;
+        desk.play.player = None;
+        desk.play.origin = desk.doc.folder().map(Path::to_owned);
         let (tell, told) = channel();
         let stop = Arc::new(AtomicBool::new(false));
+        let (edits, receive) = channel();
+        let preview = if shown
+            && !desk.skins.library.busy()
+            && let Which::One(file) = &which
+        {
+            from.plan(file)
+                .ok()
+                .flatten()
+                .and_then(|plan| desk.light.for_play(&plan))
+        } else {
+            None
+        };
         let job = Job {
+            preview,
+            restart: false,
+            edits: receive,
+            viewport,
             from,
-            chosen: chosen.map(|m| m.id.clone()),
+            chosen: chosen.clone(),
             which,
-            game,
+            game: game.clone(),
             skill: nxrun::skill(&LEVELS[desk.play.level].to_lowercase().replace(' ', "_"))
                 .unwrap_or(2),
-            place: camera.then(|| from_camera(desk)),
+            place,
             endless: desk.play.gifts[ENDLESS],
             before,
             stop: stop.clone(),
@@ -519,6 +977,11 @@ impl Play {
         };
         let thread = std::thread::Builder::new().name("play".into());
         self.now = Some(Now {
+            edits,
+            game,
+            map: chosen,
+            level: desk.play.level,
+            gifts: desk.play.gifts,
             stop,
             told,
             thread: thread.spawn(move || job.go()).ok(),
@@ -545,8 +1008,37 @@ impl Play {
         };
         let title = now.title.clone();
         let event = match told {
+            Told::Outside(why) => {
+                desk.play.inside = false;
+                desk.play.fallback = Some(why.into());
+                desk.log.lines.push(why.into());
+                desk.say(&format!("{why} Playing in a separate window."));
+                return;
+            }
+            Told::Position(position) => {
+                desk.play.player = position.and_then(|(map, at, view)| {
+                    let (owner, id) = map.split_once("__")?;
+                    if now.playing.as_deref() != Some(owner) {
+                        return None;
+                    }
+                    desk.play.level_id = Some(id.into());
+                    desk.play.view = view;
+                    Some(at)
+                });
+                return;
+            }
+            Told::Stalled => {
+                self.stalled = true;
+                desk.play.inside = false;
+                let words =
+                    "The game stopped responding. Quarry is stopping it. The log is open below.";
+                desk.log.lines.push(words.into());
+                desk.fails(words);
+                shows_log(desk);
+                return;
+            }
             Told::Copies(part) => {
-                let words = "Making a one-off test copy of Zortch.";
+                let words = "Copying Zortch for the first test";
                 desk.play.part = Some((words.into(), part));
                 desk.say(&format!(
                     "Making a one-off test copy of Zortch, {:.0} %",
@@ -555,18 +1047,27 @@ impl Play {
                 return;
             }
             Told::Part(what, part) => {
-                desk.play.part = Some((format!("Building {what}"), part));
-                desk.say(&format!("Building {what}, {:.0} %", part * 100.0));
+                let words = if part == 0. {
+                    format!("Building {what}")
+                } else if part < 1. {
+                    format!("Lighting {what}")
+                } else {
+                    format!("Finishing {what}")
+                };
+                desk.say(&format!("{words}, {:.0} %", part * 100.0));
+                desk.play.part = Some((words, part));
                 return;
             }
             Told::Starts(name) => {
+                desk.play.live = false;
                 desk.play.state = State::Plays;
-                desk.play.part = Some(("The game starts".into(), 1.0));
+                desk.play.part = Some(("Starting the game".into(), 1.0));
                 desk.log.lines.push(format!("started with {name}"));
                 desk.say("The game starts");
                 return;
             }
             Told::Failed(faults) => {
+                desk.play.inside = false;
                 desk.play.state = State::Rest;
                 desk.play.part = None;
                 if faults.iter().all(|f| f.words == make::STOPPED) {
@@ -596,6 +1097,17 @@ impl Play {
         };
         match event {
             Event::Log(line) => {
+                match line.as_str() {
+                    "test run: live edits" => {
+                        desk.play.live = now.map.is_some();
+                        desk.play.from_player = now.map.is_some();
+                    }
+                    "test run: rule queued" => desk.say("Rule queued. Click the game to continue."),
+                    "test run: rule unavailable" => {
+                        desk.say("Play this map with Rules enabled, then try again.")
+                    }
+                    _ => {}
+                }
                 if let Some(map) = line.strip_prefix("map.load_end map=")
                     && let Some((owner, id)) = map.split_once("__")
                     && now.playing.as_deref() == Some(owner)
@@ -623,8 +1135,8 @@ impl Play {
             Event::Standing(_) => now.placed = true,
             Event::StartPoint(why) => {
                 now.placed = true;
-                if now.camera {
-                    desk.say(&format!("You begin at the start of the map: {why}"));
+                if why != "no place was given" && (now.camera || desk.play.live) {
+                    desk.say(&format!("You begin at the start of the map because {why}."));
                 }
             }
             Event::ScriptError {
@@ -650,8 +1162,13 @@ impl Play {
             }
             Event::ScriptsKept(why) => desk.say(&format!("The scripts were not read again: {why}")),
             Event::Ended(end) => {
+                desk.play.inside = false;
                 desk.play.state = State::Rest;
                 desk.play.part = None;
+                if self.stalled {
+                    desk.fails("The game stopped responding. The log is open below.");
+                    return;
+                }
                 let begun = desk
                     .log
                     .lines
@@ -716,7 +1233,7 @@ fn title_of(desk: &Desk, file: &str) -> String {
 }
 
 impl Part for Play {
-    fn tick(&mut self, _: &mut Ui, desk: &mut Desk, files: &mut Files) {
+    fn tick(&mut self, ui: &mut Ui, desk: &mut Desk, files: &mut Files) {
         if let Some(Some(path)) = files.take("game.folder") {
             let found = nxrun::games::near(&path);
             desk.first.no_game = found.as_ref().err().cloned().unwrap_or_default();
@@ -737,6 +1254,59 @@ impl Part for Play {
             .collect();
         for one in told {
             self.hears(one, desk);
+        }
+        self.available = desk.play.can_try(&desk.doc)
+            && self
+                .now
+                .as_ref()
+                .is_some_and(|n| n.map.is_some() && n.map == desk.play.level_id && !n.stops());
+        if !desk.play.inside {
+            self.follow = false;
+        }
+        if !self.follow || desk.play.trial.is_some() {
+            self.version = desk.doc.version();
+            self.watching = None;
+        } else if self.available
+            && self.version != desk.doc.version()
+            && desk.page == Page::Map
+            && desk.pane != Some(Pane::Script)
+            && ui.is_free()
+            && !ui.is_held()
+            && ui.typing.is_none()
+            && let Some(file) = desk.doc.map().map(str::to_owned)
+        {
+            let version = desk.doc.version();
+            let wait = Duration::from_millis(120);
+            match self.watching {
+                Some((v, since)) if v == version && since.elapsed() >= wait => {
+                    self.version = version;
+                    self.watching = None;
+                    desk.play.from_player = true;
+                    self.start(Which::One(file), true, desk);
+                }
+                Some((v, since)) if v == version => {
+                    ui.wake_in(wait.saturating_sub(since.elapsed()))
+                }
+                _ => {
+                    self.watching = Some((version, Instant::now()));
+                    ui.wake_in(wait);
+                }
+            }
+        }
+        if let Some(text) = desk.play.trial.take() {
+            if text.len() > 16384 {
+                desk.say("This rule is too long to try in one go.");
+            } else if desk.play.can_try(&desk.doc)
+                && self
+                    .now
+                    .as_ref()
+                    .is_some_and(|n| n.edits.send(Edit::Try(text)).is_ok())
+            {
+                desk.pane = None;
+                desk.say("Trying the rule");
+            } else {
+                desk.say("Start this map inside Quarry to try this rule.");
+            }
         }
     }
 
@@ -771,6 +1341,7 @@ impl Part for Play {
             (Do::PlayCampaign, _) => self.start(Which::All, false, desk),
             (Do::StopPlay, _) => {
                 if let Some(now) = &self.now {
+                    desk.play.inside = false;
                     now.stop.store(true, Ordering::Relaxed);
                     if let Some(part) = &mut desk.play.part {
                         *part = ("The game ends".into(), 1.0);
@@ -792,24 +1363,58 @@ mod tests {
     use crate::doc::Doc;
 
     #[test]
+    fn only_complete_player_reports_move_the_camera() {
+        assert_eq!(
+            position(b"42 1 1.5 8 -70 try__hall 42\n\0"),
+            Some((
+                42,
+                true,
+                Some(("try__hall".into(), [1.5, 8., -70.], [0., 0.]))
+            ))
+        );
+        assert_eq!(position(b"93 0 0 0 0 - 93\n"), Some((93, false, None)));
+        assert_eq!(
+            position(b"42 1 0 0 0 hall 42\n135 -20 42\n")
+                .unwrap()
+                .2
+                .unwrap()
+                .2,
+            [135., -20.]
+        );
+        for text in [
+            "42 1 0 0 0 hall 42\n135 -20 41\n",
+            "42 1 0 0 0 hall 41\n",
+            "42 1 nan 0 0 hall 42\n",
+            "42 1 1 2 3 hall",
+            "42",
+        ] {
+            assert!(position(text.as_bytes()).is_none());
+        }
+    }
+
+    #[test]
     fn the_status_follows_the_player_into_the_next_map() {
         let mut desk = Desk::default();
         let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/two_rooms");
         desk.doc.open(&from).unwrap();
         desk.log.level = "Visitor".into();
-        let mut play = Play {
-            now: Some(Now {
-                stop: Arc::default(),
-                told: channel().1,
-                thread: None,
-                camera: false,
-                placed: false,
-                endless: false,
-                playing: None,
-                off: None,
-                title: "Two Rooms".into(),
-            }),
-        };
+        let mut play = Play::default();
+        play.now = Some(Now {
+            edits: channel().0,
+            level: 0,
+            gifts: [false; GIFTS.len()],
+            game: PathBuf::new(),
+            map: None,
+            stop: Arc::default(),
+            told: channel().1,
+            thread: None,
+            camera: false,
+            placed: false,
+            endless: false,
+            playing: None,
+            off: None,
+            title: "Two Rooms".into(),
+        });
         for line in ["map.load_end map=try__rooms", "map.load_end map=menu1"] {
             play.hears(Told::Run(Event::Log(line.into())), &mut desk);
         }
@@ -817,9 +1422,27 @@ mod tests {
         let first = Event::Playing("try__rooms".into());
         play.hears(Told::Run(first), &mut desk);
         assert_eq!(desk.status.said, "Playing Two Rooms, Visitor");
+        desk.play.origin = desk.doc.folder().map(Path::to_owned);
+        play.hears(
+            Told::Position(Some(("other__rooms".into(), [1., 2., 3.], [0.; 2]))),
+            &mut desk,
+        );
+        assert_eq!(desk.play.here(&desk.doc), None);
+        play.hears(
+            Told::Position(Some(("try__rooms".into(), [1., 2., 3.], [0.; 2]))),
+            &mut desk,
+        );
+        assert_eq!(desk.play.here(&desk.doc), Some([1., 2., 3.]));
         let second = Event::Log("map.load_end map=try__parts".into());
         play.hears(Told::Run(second), &mut desk);
         assert_eq!(desk.status.said, "Playing Parts, Visitor");
+        play.hears(
+            Told::Position(Some(("try__parts".into(), [1., 2., 3.], [0.; 2]))),
+            &mut desk,
+        );
+        assert_eq!(desk.play.here(&desk.doc), None);
+        play.hears(Told::Stalled, &mut desk);
+        assert!(desk.play.failed && desk.status.bad && desk.pane == Some(Pane::Log));
     }
 
     #[test]

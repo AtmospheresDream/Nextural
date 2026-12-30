@@ -1,3 +1,4 @@
+mod listen;
 use crate::desk::Desk;
 use crate::keys::{ENTER, PAD_ENTER};
 use crate::paint::{Area, area};
@@ -24,6 +25,7 @@ pub struct Stock {
     asked: Option<PathBuf>,
     waits: Option<Receiver<Three>>,
     find: String,
+    player: listen::Player,
 }
 
 fn kind_of(path: &str) -> Option<(usize, &str)> {
@@ -40,35 +42,30 @@ fn kind_of(path: &str) -> Option<(usize, &str)> {
 
 fn own(desk: &Desk) -> Three {
     let mut out = Three::default();
-    let Some(folder) = desk.doc.folder() else {
-        return out;
-    };
-    let places = [
-        ("assets/data3/sound_dyn", 0, ".wav", ""),
-        ("music", 1, ".ogg", "@music/"),
-        ("sky", 2, "", "@sky/"),
-    ];
-    for (dir, at, ending, head) in places {
-        for entry in std::fs::read_dir(folder.join(dir))
-            .into_iter()
-            .flatten()
-            .flatten()
+    for file in desk.skins.library.files.names() {
+        if let Some((at, name)) = kind_of(file) {
+            out[at].insert(name.into());
+        }
+    }
+    for file in &desk.skins.library.files.local {
+        if let Some(name) = file
+            .strip_prefix("music/")
+            .and_then(|f| f.strip_suffix(".ogg"))
+            && !name.contains('/')
         {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if desk.doc.gone().contains(&format!("{dir}/{name}")) {
-                continue;
-            }
-            if ending.is_empty() == entry.path().is_dir()
-                && let Some(name) = name.strip_suffix(ending)
-            {
-                out[at].insert(format!("{head}{name}"));
-            }
+            out[1].insert(format!("@music/{name}"));
+        }
+        if let Some((sky, _)) = file.strip_prefix("sky/").and_then(|f| f.split_once('/')) {
+            out[2].insert(format!("@sky/{sky}"));
         }
     }
     out
 }
 
 pub fn tick(desk: &mut Desk) {
+    if let Some(why) = desk.column.stock.player.tick() {
+        desk.say(&why)
+    }
     if let Some(found) = desk.column.stock.waits.as_ref().map(Receiver::try_recv) {
         match found {
             Ok(found) => {
@@ -182,7 +179,7 @@ fn list(ui: &mut Ui, name: &str, mut room: Area, ask: &Ask, desk: &mut Desk) -> 
     let at = names as usize;
     let all: Vec<String> = stock.own[at]
         .iter()
-        .chain(&stock.game[at])
+        .chain(stock.game[at].difference(&stock.own[at]))
         .filter(|n| {
             (names != Names::Skies || n.as_str() != usual) && n.to_lowercase().contains(&find)
         })
@@ -212,6 +209,20 @@ fn list(ui: &mut Ui, name: &str, mut room: Area, ask: &Ask, desk: &mut Desk) -> 
     let pick = ui.list(&format!("{name}.list"), room, &rows, |ui, i, line, _| {
         let words = shown(i);
         let mut line = line;
+        if names == Names::Sounds && i >= extra && i < extra + all.len() {
+            let button = line.left(24.);
+            ui.say([button.x + 6., button.y + 1.], ">", look.ink);
+            ui.hint(
+                &format!("{name}.play.{i}"),
+                button,
+                "Play this sound",
+                "",
+                crate::ui::Side::Below,
+            );
+            if ui.places.is_some() {
+                ui.name(&format!("{name}.play.{}", slug(words)), button);
+            }
+        }
         if skies {
             let box_ = line.left(40.0).shrink(2.0);
             if let Some(tile) = desk.skins.tile(&format!("sky:{words}")) {
@@ -230,6 +241,19 @@ fn list(ui: &mut Ui, name: &str, mut room: Area, ask: &Ask, desk: &mut Desk) -> 
             ui.say_in(line, words, look.ink);
         }
     });
+    if let Some(p) = &pick
+        && names == Names::Sounds
+        && p.x.is_some_and(|x| x < 24.)
+        && p.row >= extra
+        && p.row < extra + all.len()
+    {
+        stock.player.ask(
+            desk.game.clone(),
+            desk.skins.library.files.clone(),
+            shown(p.row),
+        );
+        return None;
+    }
     let row = pick
         .map(|p| p.row)
         .or((entered && count > 0).then_some(0))?;

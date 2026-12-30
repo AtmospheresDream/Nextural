@@ -198,7 +198,11 @@ fn others(all: Others, name: &str) -> &'static str {
 
 fn far(shelf: &Shelves, line: &Line, find: &[&str]) -> Option<u8> {
     let own = line.words.to_lowercase();
-    let title = shelf.title.to_lowercase();
+    let title = if shelf.word == "health" {
+        "ammunition".into()
+    } else {
+        shelf.title.to_lowercase()
+    };
     let says = match line.holds {
         Holds::Kind(i) => KINDS[i].says.to_lowercase(),
         Holds::Tool(..) => String::new(),
@@ -211,6 +215,7 @@ fn far(shelf: &Shelves, line: &Line, find: &[&str]) -> Option<u8> {
     ];
     let known: Vec<&str> = known.into_iter().flat_map(str::split_whitespace).collect();
     let one = |word: &&str| match word {
+        word if *word == "health" && shelf.word == "health" && says.contains("health") => Some(0),
         word if known.contains(word) => Some(0),
         word if own.starts_with(*word) => Some(1),
         word if own.contains(*word) => Some(2),
@@ -237,7 +242,14 @@ fn found(desk: &Desk) -> Vec<Found> {
             all.push((i, best, lines));
         }
     }
-    all.sort_by_key(|shelf| shelf.1);
+    all.sort_by_key(|(shelf, score, lines)| {
+        let exact = lines.iter().any(|(i, _)| {
+            ALL[*shelf].lines[*i]
+                .words
+                .eq_ignore_ascii_case(find.trim())
+        });
+        (*score, !exact)
+    });
     if all.first().is_some_and(|shelf| shelf.1 < FAINT) {
         for shelf in &mut all {
             shelf.2.retain(|line| line.1 < FAINT);
@@ -293,7 +305,13 @@ fn nearest(desk: &Desk) -> Option<&'static Line> {
 fn says(line: &Line, desk: &mut Desk) -> String {
     match line.holds {
         Holds::Tool(tool, _) => desk.helps(tool).into(),
-        Holds::Kind(i) => shelf::describe(&KINDS[i], desk.doc.health().get(KINDS[i].kind).copied()),
+        Holds::Kind(i) => shelf::describe(
+            &KINDS[i],
+            desk.doc
+                .health_after(&desk.skins.library.files.data)
+                .get(KINDS[i].kind)
+                .copied(),
+        ),
     }
 }
 
@@ -329,7 +347,7 @@ fn is_on(holds: Holds, desk: &Desk) -> bool {
 pub fn picture(ui: &mut Ui, desk: &mut Desk, line: &Line, box_: Area) {
     if let Holds::Kind(i) = line.holds
         && shelf::is_pictured(&KINDS[i])
-        && let Some(image) = desk.models.picture(KINDS[i].kind)
+        && let Some(image) = desk.models.preview(&KINDS[i])
     {
         ui.model(image, box_);
         return;
@@ -638,7 +656,8 @@ mod tests {
             ("stairs", "build", "Block", 1),
             ("spawn", "start", "Player start", 1),
             ("gun", "weapons", "Pistol", 0),
-            ("health", "health", "Shells", 0),
+            ("health", "health", "Burger", 0),
+            ("shotgun", "weapons", "Shotgun", 0),
             ("first aid", "health", "First-aid kit", 1),
         ] {
             desk.windows.find = find.into();

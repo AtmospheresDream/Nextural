@@ -226,7 +226,9 @@ impl Part for Log {
             return;
         };
         if let Some((_, file, line)) = link {
-            desk.script.go = Some((file, line));
+            if !super::script::rules::jump(desk, &file, line) {
+                desk.script.go = Some((file, line));
+            }
         } else if let Some(name) = named {
             super::script::show(desk, &name);
         }

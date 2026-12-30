@@ -12,7 +12,7 @@ use crate::look::{Tint, view};
 use crate::paint::{Area, area};
 use crate::plan::{Class, Place};
 use crate::tools::draft::noun;
-use crate::ui::{Field, Row, Ui};
+use crate::ui::{Field, Row, Side, Ui};
 use serde_json::Value;
 
 pub const WIDE: f32 = 212.0;
@@ -187,10 +187,12 @@ pub fn shown(ui: &mut Ui, area_: Area, desk: &mut Desk) {
         &mut shown.triggers,
         &mut shown.lights,
     ];
-    let right: [(usize, &str, Option<Tint>, &mut bool); 5] = [
+    let right: [(usize, &str, Option<Tint>, &mut bool); 7] = [
         (0, "Names", None, &mut shown.names),
         (1, "Sizes", None, &mut shown.sizes),
         (2, "Connections", Some(view::LINK), &mut shown.links),
+        (3, "Light beams", None, &mut shown.beams),
+        (6, "Lamp marks", None, &mut shown.lamp_marks),
         (4, "Lighting", None, &mut shown.lighting),
         (5, "Textures", None, &mut shown.textures),
     ];
@@ -201,8 +203,24 @@ pub fn shown(ui: &mut Ui, area_: Area, desk: &mut Desk) {
     });
     let right = right.into_iter().map(|(i, w, t, on)| (far, i, w, t, on));
     for (x, i, words, tint, on) in left.chain(right) {
+        if classic && matches!(words, "Light beams" | "Lamp marks") {
+            continue;
+        }
         let at = [area_.x + x, area_.y + 7.0 + i as f32 * high];
-        if ui.check(&shown_name(words), at, words, *on, tint) {
+        let name = shown_name(words);
+        let label = if !classic && words == "Lighting" {
+            ui.hint(
+                &name,
+                area(at[0], at[1] - 2.0, 94.0, high),
+                "Show the light in 3D. This leaves the map unchanged.",
+                "",
+                Side::Above,
+            );
+            "Light preview"
+        } else {
+            words
+        };
+        if ui.check(&name, at, label, *on, tint) {
             *on = !*on;
         }
     }
@@ -251,7 +269,10 @@ impl Part for Column {
         let page = desk.column.tab;
         let used = desk.column.used;
         let picks = desk.tool == Tool::Texture && browser::waits(desk);
-        let script = page == 0 && desk.tool == Tool::Select && desk.pane == Some(Pane::Script);
+        let script = !desk.script.rules
+            && page == 0
+            && desk.tool == Tool::Select
+            && desk.pane == Some(Pane::Script);
         let pieces = script.then(|| {
             let half = (rest.h * 0.5).round();
             let high = if desk.sample {

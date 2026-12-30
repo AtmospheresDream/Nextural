@@ -108,7 +108,12 @@ impl Hand for Light {
             return;
         }
         let ray = view.ray(ui.mouse);
-        let hit = pick::space(&desk.live.shape, &desk.shown, view.eye.at, ray);
+        let hit = pick::space(
+            &desk.live.shape,
+            &crate::view::shown(desk),
+            view.eye.at,
+            ray,
+        );
         self.at = hit.as_ref().map(|h| {
             let far = if h.normal[1] < -0.5 { BELOW } else { 32.0 };
             let at = [0, 1, 2].map(|i| h.at[i] + h.normal[i] * far);

@@ -169,7 +169,7 @@ impl Around {
     fn is(&self, desk: &Desk, skip: &[Place]) -> bool {
         self.key.as_ref().is_some_and(|k| {
             Arc::ptr_eq(&k.plan, desk.doc.kept())
-                && k.shape == desk.live.shape.version
+                && k.shape == desk.live.shape.stamp()
                 && k.hidden == desk.doc.hidden().len()
                 && k.shown == crate::view::shown(desk)
                 && k.skip == skip
@@ -254,7 +254,7 @@ impl Around {
         Around {
             key: Some(Key {
                 plan: plan.clone(),
-                shape: shape.version,
+                shape: shape.stamp(),
                 hidden: desk.doc.hidden().len(),
                 shown,
                 skip: skip.to_vec(),

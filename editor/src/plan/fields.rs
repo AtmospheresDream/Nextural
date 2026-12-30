@@ -160,6 +160,13 @@ pub const FRAME: &[Field] = &[
     skin("Rim skin", "frame.texture", Usual::Game),
 ];
 
+const SHAFT: Field = field(
+    "Shaft",
+    "shaft",
+    What::Pick(&[("auto", "Automatic"), ("on", "On"), ("off", "Off")]),
+    Usual::Word("auto"),
+    "Automatic adds beams at bright openings and high lamps. Use Show, Light beams to preview them.",
+);
 const ROOM: &[Field] = &[
     skin("Walls", "wall", Usual::Plan("wall")),
     skin("Floor", "floor", Usual::Plan("floor")),
@@ -171,6 +178,7 @@ const ROOM: &[Field] = &[
         Usual::Game,
         "No ceiling, one sees the sky",
     ),
+    SHAFT,
 ];
 const WALLS_TO: Field = field(
     "Walls up to",
@@ -268,6 +276,7 @@ const HINGE: Field = field(
     "",
 );
 const WINDOW: &[Field] = &[
+    SHAFT,
     field(
         "Pane",
         "glass",
@@ -437,6 +446,68 @@ const TRIM: &[Field] = &[
     ),
     SOLID[0],
 ];
+const GLOW: Field = field(
+    "Glows",
+    "glow",
+    What::Pick(&[("auto", "Automatic"), ("on", "On"), ("off", "Off")]),
+    Usual::Word("auto"),
+    "Automatic uses known glowing surfaces and object kinds. Choose On for a custom light.",
+);
+const FOLLOW: Field = field(
+    "Light",
+    "lighting",
+    What::Pick(&[
+        ("auto", "Automatic"),
+        ("fixed", "Baked"),
+        ("moving", "Follows object"),
+    ]),
+    Usual::Word("auto"),
+    "Keep loose and switchable lights out of the bake.",
+);
+const EMISSION: &[Field] = &[
+    field(
+        "Strength",
+        "glow_power",
+        some(0., 800., 10., "%", 100.),
+        Usual::Number(1.),
+        "How much light this object gives.",
+    ),
+    field(
+        "Light colour",
+        "glow_color",
+        What::Colour,
+        Usual::Game,
+        "Choose the colour cast on nearby surfaces.",
+    ),
+    field(
+        "Reach",
+        "glow_radius",
+        long(32., 4096.),
+        Usual::Number(448.),
+        "How far the light travels.",
+    ),
+    field(
+        "Cone",
+        "cone",
+        some(0., 85., 5., "°", 1.),
+        Usual::Number(0.),
+        "Zero shines all round. A narrow beam turns with the object.",
+    ),
+];
+const PUSH: Field = field(
+    "Can be pushed",
+    "pushable",
+    What::Flag,
+    Usual::Game,
+    "Let a collision move this object.",
+);
+const CARRY: Field = field(
+    "Can be picked up",
+    "carryable",
+    What::Flag,
+    Usual::Game,
+    "Use to carry, use again to drop or fire to throw.",
+);
 const LIGHT: &[Field] = &[
     PLACE,
     field("Colour", "color", What::Colour, Usual::Game, ""),
@@ -459,7 +530,7 @@ const LIGHT: &[Field] = &[
         "size",
         long(0.0, 4096.0),
         Usual::Number(48.0),
-        "A larger lamp casts softer shadows with Quarry lighting",
+        "A larger lamp gives softer shadows in Normal, High and Quarry",
     ),
     field(
         "Glow",
@@ -469,6 +540,7 @@ const LIGHT: &[Field] = &[
         "The size of the glow one sees in the air",
     ),
     skin("Lamp", "lamp", Usual::Word("")),
+    SHAFT,
 ];
 const MOVER: &[Field] = &[skin("Texture", "texture", Usual::Word("tile101"))];
 const EXIT: &[Field] = &[
@@ -667,6 +739,21 @@ pub fn of(place: &Place, row: &Value) -> Vec<Field> {
         }
         _ => (vec![], &[]),
     };
+    if matches!(place.list, "actors" | "movers" | "props") {
+        out.push(GLOW);
+        if place.list == "actors" && nxmap::objects::native_body(kind) {
+            out.extend([PUSH, CARRY]);
+        }
+        if place.list == "actors"
+            && !nxmap::objects::native_body(kind)
+            && !kind.starts_with("beast_")
+        {
+            out.push(FOLLOW);
+        }
+        if place.list != "props" && word(row, "glow") != "off" {
+            out.extend(EMISSION);
+        }
+    }
     let after = out.len().min(1);
     for (i, field) in more.iter().enumerate() {
         out.insert(after + i, *field);
@@ -958,11 +1045,32 @@ mod tests {
         let actor = |i| Place::row("actors", i);
         assert_eq!(
             keys(&[actor(0), actor(1)]),
-            ["kind", "at", "angle", "skill", "wait"]
+            [
+                "kind",
+                "at",
+                "angle",
+                "skill",
+                "wait",
+                "glow",
+                "glow_power",
+                "glow_color",
+                "glow_radius",
+                "cone"
+            ]
         );
         assert_eq!(
             keys(&[actor(0), actor(2)]),
-            ["kind", "at", "angle", "skill"]
+            [
+                "kind",
+                "at",
+                "angle",
+                "skill",
+                "glow",
+                "glow_power",
+                "glow_color",
+                "glow_radius",
+                "cone"
+            ]
         );
         assert_eq!(keys(&[actor(0), Place::row("lights", 0)]), ["at"]);
     }

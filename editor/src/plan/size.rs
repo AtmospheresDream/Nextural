@@ -75,7 +75,10 @@ impl Frame {
 pub const ROOM_POWER: f64 = 1.7;
 
 pub fn fades_evenly(plan: &Value) -> bool {
-    matches!(plan["lighting"].as_str(), Some("game" | "zlightmap"))
+    matches!(
+        plan["lighting"].as_str(),
+        Some("game" | "zlightmap" | "old" | "off")
+    )
 }
 
 pub fn room_light((min, max): Limits) -> (f64, f64) {

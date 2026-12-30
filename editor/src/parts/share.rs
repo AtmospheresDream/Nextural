@@ -9,7 +9,7 @@ use crate::files::{Ask, Files};
 use crate::keys;
 use crate::live;
 use crate::look::view;
-use crate::make::{self, Light, Made, Shelf, Which};
+use crate::make::{self, Made, Shelf, Which};
 use crate::paint::{Area, area};
 use crate::plan::mend;
 use crate::settings;
@@ -40,10 +40,12 @@ pub enum Aim {
     Zip,
 }
 
+type ZipResult = Result<(PathBuf, usize, Vec<String>), Vec<Fault>>;
+
 struct Ready {
     made: Made,
     publication: Result<Publication, Vec<Fault>>,
-    zip: Option<Result<(PathBuf, usize), Vec<Fault>>>,
+    zip: Option<ZipResult>,
 }
 
 enum Told {
@@ -142,7 +144,7 @@ impl Zip {
     }
 }
 
-fn write_zip(folder: &Path, game: &Path, zip: &Zip) -> Result<(PathBuf, usize), Vec<Fault>> {
+fn write_zip(folder: &Path, game: &Path, zip: &Zip) -> ZipResult {
     let checker = helper("nextural-check", Some(game));
     let checker = checker.ok_or_else(|| {
         one(
@@ -162,13 +164,28 @@ fn write_zip(folder: &Path, game: &Path, zip: &Zip) -> Result<(PathBuf, usize), 
     let to = &zip.path;
     zip.write(&packed.archive)
         .map_err(|why| one("disk", format!("{} cannot be written: {why}", to.display())))?;
-    Ok((to.clone(), packed.archive.len()))
+    let mut needs: BTreeSet<_> = found.summary.needs.into_iter().collect();
+    if !needs.is_empty()
+        && let Ok(manifest) = std::fs::read_to_string(folder.join("mod.txt"))
+    {
+        let files = crate::view::assets::for_build(game, folder, &found.summary.id, &manifest);
+        needs.extend(files.needs);
+    }
+    Ok((
+        to.clone(),
+        packed.archive.len(),
+        needs.into_iter().collect(),
+    ))
 }
 
 type Signals = Vec<(String, BTreeSet<i64>)>;
 
 fn unfinished(from: &Snapshot, game: &Path, sent: &Signals) -> Vec<Fault> {
-    let stock = nxmap::stock_textures(game).unwrap_or_default();
+    let mut stock = nxmap::stock_textures(game).unwrap_or_default();
+    if let Ok(Some(text)) = from.text("mod.txt") {
+        let assets = crate::view::assets::for_build(game, &from.folder, &from.id, &text);
+        stock.extend(assets.textures().map(str::to_owned));
+    }
     let of = |(file, sent): &(String, BTreeSet<i64>)| {
         let plan = from.plan(file).ok()??;
         let own = live::own_textures(Some(&from.folder), &from.gone, file, &plan);
@@ -198,8 +215,8 @@ fn prepare(
         return Err(found);
     }
     let lights = |title: &str, part: f32| tell(&format!("Lighting {title}"), part);
-    let made = Shelf::default()
-        .whole_mod(from, &Which::All, Light::Full, None, &lights)
+    let made = Shelf::for_game(game)
+        .whole_mod(from, &Which::All, None, &lights)
         .map_err(faults)?;
     tell("Checking the mod", 1.0);
     let zip = zip.map(|to| write_zip(&made.folder, game, to));
@@ -418,7 +435,7 @@ impl Share {
     fn ready(&mut self, ready: Ready, desk: &mut Desk) {
         self.left_out = ready.made.left_out;
         match ready.zip {
-            Some(Ok((path, bytes))) => {
+            Some(Ok((path, bytes, needs))) => {
                 if let Some(zip) = &mut self.zip
                     && zip.path == path
                 {
@@ -430,6 +447,9 @@ impl Share {
                 if let Some(first) = desk.script.faults.iter().find(lacks) {
                     let (file, line, why, _) = first;
                     words += &format!(" {file}, line {line}: {why}");
+                }
+                if !needs.is_empty() {
+                    words += &format!(" Players also need {}. Look in Get Mods.", needs.join(", "));
                 }
                 desk.say(&words);
                 words += FRIENDS;
@@ -777,13 +797,19 @@ impl Share {
         }
     }
 
-    pub fn side(&mut self, ui: &mut Ui, room: Area, desk: &mut Desk) {
+    pub fn side(&mut self, ui: &mut Ui, mut room: Area, desk: &mut Desk) {
+        let foot = room.bottom(FOOT);
         let used = self.used;
         ui.scroll("share.side", room, used, |ui, room, off| {
             let whole = area(room.x, room.y - off, room.w, used.max(room.h));
             self.sheet(ui, whole, desk);
         });
         if self.used != used {
+            ui.again();
+        }
+        let back = area(foot.x + 8.0, foot.y + 4.0, foot.w - 16.0, 24.0);
+        if ui.button("share.back", back, "Back", true) || ui.key(keys::ESC).is_some() {
+            desk.page = self.from;
             ui.again();
         }
     }
@@ -831,13 +857,7 @@ impl Share {
         let mut column = area(room.x + 8.0, y, room.w - 16.0, f32::MAX);
         self.says(ui, &mut column, desk);
         self.buttons(ui, &mut column, desk);
-        let foot = column.y.max(room.y + room.h - FOOT);
-        self.used = column.y + FOOT - room.y;
-        let back = area(column.x, foot, column.w, 24.0);
-        if ui.button("share.back", back, "Back", true) || ui.key(keys::ESC).is_some() {
-            desk.page = self.from;
-            ui.again();
-        }
+        self.used = column.y + 4.0 - room.y;
     }
 
     fn says(&mut self, ui: &mut Ui, column: &mut Area, desk: &Desk) {
