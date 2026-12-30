@@ -730,6 +730,17 @@ static void ev_simple(nx_luau_event_kind k)
     nx_luau_dispatch(G.h, &ev, NULL);
 }
 
+static void test_trial_imports(void)
+{
+    run1("on('tick', function(dt) if math.abs(dt) == 42 then print('trial value') end end)");
+    static const unsigned char source[] = "math = {abs = function() return 42 end}";
+    CHECK(nx_luau_trial(G.h, 0, source, sizeof source - 1), "trial replaces math");
+    nx_luau_tick_begin(G.h, 0.016);
+    nx_luau_tick_end(G.h);
+    CHECK(log_has(0, "trial value"), "existing handlers see trial globals");
+    finish();
+}
+
 static void test_environment(void)
 {
     run1("assert(type(print) == 'function' and type(tostring) == 'function')\n"
@@ -3252,6 +3263,7 @@ static void test_random(void)
 #include "horde.inc"
 int main(void)
 {
+    test_trial_imports();
     test_environment();
     test_tostring();
     test_bytecode();

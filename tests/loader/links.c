@@ -161,8 +161,14 @@ int main(void)
               "a plan for a test run counts only when a tool has started the game");
     }
     static const char mine[] = "map = x\nskill = 2\nplay = 1\nat = 1.5 -2 3\nview = 90 0\n";
+    SetEnvironmentVariableW(L"QUARRY_PLAY", L"1");
+    check(nx_file_write("mods/test_view.txt", "old", 3, 0), "a stale view");
     check(nx_file_write("mods/test_run.txt", mine, sizeof mine - 1, 0), "an author's plan");
     nx_test_run_open();
+    WIN32_FILE_ATTRIBUTE_DATA view;
+    check(GetFileAttributesExA("mods/test_view.txt", GetFileExInfoStandard, &view) && !view.nFileSizeLow,
+          "a new run replaces the stale view");
+    SetEnvironmentVariableW(L"QUARRY_PLAY", NULL);
     check(ctx.test_run == NX_RUN_AUTHOR, "a plan with play = 1 is a run in which the author plays");
     DeleteFileA("modsaves/evil/ember/slot3.sav");
     check(!save("save/slot3.sav") && !save("tempsave.sav") && !save("globsave.save") && !save("demo/one.dem") &&

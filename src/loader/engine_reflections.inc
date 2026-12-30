@@ -158,15 +158,12 @@ static int cube_images(unsigned count)
     return glGetError() == GL_NO_ERROR && !error;
 }
 
+#include "engine_rooms.inc"
+
 static void prepare_rooms(void)
 {
-    if (shine.fault || !nx.ctx->in_level || !nx.map[0])
+    if (!begin_rooms())
         return;
-    if (shine.generation == nx.map_generation && shine.choice == nx.set.active.lighting)
-        return;
-    release_rooms();
-    shine.generation = nx.map_generation;
-    shine.choice = nx.set.active.lighting;
     char key[241];
     int n = snprintf(key, sizeof key, "custom/map_%s/map.nxr", nx.map);
     unsigned char *data;
@@ -174,14 +171,13 @@ static void prepare_rooms(void)
     if (n < 0 || (size_t)n >= sizeof key || !nx_asset_read(key, (size_t)n, &data, &len))
         return;
     unsigned info[3] = {0};
-    unsigned char level = shine.choice ? (unsigned char)(shine.choice - 1) : (nx_author() ? 3 : 2);
+    unsigned char level = (unsigned char)(shine.choice - 1);
     shine.map = nx_reflections(data, len, level, info);
     free(data);
     if (!shine.map || info[1] > ROOMS || (info[2] != 16 && info[2] != 32)) {
         reflections_failed("cannot read the room pictures");
         return;
     }
-    shine.context = wglGetCurrentContext();
     if (!shine.context || !reflection_api()) {
         reflections_failed("OpenGL functions are missing");
         return;

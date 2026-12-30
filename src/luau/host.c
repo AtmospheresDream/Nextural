@@ -1328,6 +1328,7 @@ static int try_rule(lua_State *L)
     nx_mod *m = t->mod;
     lua_getref(L, m->ref_msgh);
     int handler = lua_gettop(L);
+    lua_setsafeenv(L, LUA_GLOBALSINDEX, 0);
     if (!load_code(L, "@Try it", t->code, t->size) &&
         nx_protected(m, L, 0, 0, handler, NX_LUAU_CALL_BUDGET_US) == NX_OK) {
         t->ok = 1;

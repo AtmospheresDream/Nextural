@@ -365,11 +365,11 @@ static void lighting(void)
                                        "Soft reflections of the room and lamps.", "Sharper reflections on smooth surfaces."};
     label(24, "Lighting");
     label(64, "Quality");
+    unsigned chosen = nx_lighting();
     for (unsigned i = 0; i < NX_COUNT(names); ++i) {
         int y = 96 + (int)i * 48;
-        int chosen = nx.set.active.lighting ? nx.set.active.lighting : 3;
         char text[32];
-        snprintf(text, sizeof text, "%s%s", chosen == (int)i + 1 ? "> " : "", names[i]);
+        snprintf(text, sizeof text, "%s%s", chosen == i + 1 ? "> " : "", names[i]);
         if (button(95 + i, 20, y, 166, text)) {
             nx_mod_active active = nx.set.active;
             active.lighting = (unsigned char)(i + 1);

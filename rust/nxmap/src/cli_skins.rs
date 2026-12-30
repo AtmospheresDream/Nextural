@@ -96,6 +96,7 @@ fn mod_roots(root: &Path, game: Option<&Path>) -> Result<Vec<PathBuf>, String> {
 
 pub fn reader(
     plan: &Path,
+    out: &Path,
     options: &[&str],
 ) -> Result<impl Fn(&str) -> Option<Image> + 'static, String> {
     let (mut game, mut root) = (None, None);
@@ -139,19 +140,19 @@ pub fn reader(
             .filter(|p| directory(p));
     }
     let mut files = Pictures::new();
-    if here || root.is_some() || game.is_some() {
+    scan(&mut files, out, "")?;
+    if out != parent && (here || root.is_some() || game.is_some()) {
         scan(&mut files, parent, "")?;
     }
     if let Some(root) = root {
         let roots = mod_roots(root, game)?;
-        for folder in [
-            "mapskin",
-            "assets/data/custom/mapskin",
-            "assets/data/mapskin",
-        ] {
-            for dir in &roots {
+        for dir in &roots {
+            for folder in ["mapskin", "assets/data/custom/mapskin"] {
                 scan(&mut files, dir, folder)?;
             }
+        }
+        for dir in &roots {
+            scan(&mut files, dir, "assets/data/mapskin")?;
         }
     }
     let stock = game.map(Stock::open).transpose()?;
@@ -217,14 +218,31 @@ mod tests {
             mod_roots(&campaign, Some(&root)).unwrap(),
             [campaign.clone(), root.join("mods/common")]
         );
+        let custom = campaign.join("assets/data/custom/mapskin");
+        fs::create_dir_all(&custom).unwrap();
+        file(&custom, 84);
+        file(&common, 16);
+        let mut archive = [0u8; 22];
+        archive[..4].copy_from_slice(b"PK\x05\x06");
+        fs::write(root.join("data.dat"), archive).unwrap();
+        let lookup = reader(&plan, &map, &["--game", root.to_str().unwrap()]).unwrap();
+        assert_eq!(lookup("beacon").unwrap().at(1, 1)[0], 84);
+        fs::remove_file(custom.join("Beacon.PNG")).unwrap();
         for (i, dir) in [&original, &shared, &map].iter().enumerate() {
             file(dir, i as u8);
-            let lookup = reader(&plan, &[]).unwrap();
+            let lookup = reader(&plan, &map, &[]).unwrap();
             assert_eq!(lookup("beacon").unwrap().at(1, 1), [i as u8, 0, 0, 255]);
             assert!(lookup("../beacon").is_none());
         }
-        assert!(reader(&plan, &["--game"]).is_err());
-        assert!(reader(&plan, &["--mod", campaign.to_str().unwrap(), "--mod", "."]).is_err());
+        assert!(reader(&plan, &map, &["--game"]).is_err());
+        assert!(
+            reader(
+                &plan,
+                &map,
+                &["--mod", campaign.to_str().unwrap(), "--mod", "."]
+            )
+            .is_err()
+        );
         fs::remove_dir_all(root).unwrap();
     }
 }

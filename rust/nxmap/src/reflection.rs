@@ -1021,6 +1021,52 @@ mod tests {
     }
 
     #[test]
+    fn overlapping_grids_keep_the_halls_highlight() {
+        use crate::probes::{Anchor, Grid, Probe};
+        let mut map = Reflections {
+            quality: 2,
+            ..Default::default()
+        };
+        let mut hall = Grid {
+            min: [-256., 0., -256.],
+            max: [256.; 3],
+            dims: [1; 3],
+            probes: vec![Probe {
+                visible: 1,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        map.rooms.push(Room {
+            rough: 40,
+            local: false,
+            pixels: vec![],
+            faces: vec![Face {
+                points: [[-120., 0., -120.], [-120., 0., 120.], [120., 0., 0.]],
+                strength: 40,
+                clear: false,
+            }],
+            projection: Some([hall.min, hall.max, [0., 128., 0.]]),
+            high: false,
+        });
+        let inner = Grid {
+            min: [-32., 96., -32.],
+            max: [32., 160., 32.],
+            ..hall.clone()
+        };
+        hall.anchors.push(Anchor {
+            at: [0., 128., 0.],
+            radius: 32.,
+            colour: [1.; 3],
+            ..Default::default()
+        });
+        map.field.rooms = vec![inner, hall];
+        let mut out = vec![];
+        map.highlights([0., 96., 0.], &[0.; 16], &mut out);
+        assert!(!out.is_empty());
+    }
+
+    #[test]
     fn projected_reflections_fade_in_the_distance_on_normal() {
         let mut room = Room {
             rough: 40,

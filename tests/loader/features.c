@@ -1452,6 +1452,11 @@ static void pages_test(nx_ctx *ctx)
     press(94);
     press(-1);
     assert(drew("Quality") && drew("> Normal"));
+    int run_mode = ctx->test_run;
+    ctx->test_run = NX_RUN_AUTHOR;
+    press(-1);
+    assert(drew("> High"));
+    ctx->test_run = run_mode;
     press(98);
     press(-1);
     assert(drew("> High") && nx.set.active.lighting == 4);
@@ -3189,7 +3194,7 @@ static void test_longest(nx_ctx *ctx)
 
 static void test_light_switch(void)
 {
-    nx_lamps.generation = nx.map_generation;
+    nx_light_load();
     nx_lamps.n = 1;
     strcpy(nx_lamps.sources[0].base.name, "Beacon");
     const int rgb[] = {20, 30, 40};
@@ -3200,6 +3205,11 @@ static void test_light_switch(void)
     assert(!memcmp(placements.lights[0], saved, sizeof saved));
     assert(nx_light_set(NULL, "Beacon", 0, NULL, 0));
     assert(nx_lamps.sources[0].level == 0 && placements.lights[0][1] == 0);
+    const uint8_t page[] = {1, 0, 50, 20, 30, 40, 5, 0};
+    placements.valid = 1;
+    placements.read_lights(page, 1);
+    assert(!memcmp(placements.lights[0], saved, sizeof saved));
+    placements.valid = 0;
     memset(&nx_lamps, 0, sizeof nx_lamps);
     memset(placements.lights[0], 0, sizeof placements.lights[0]);
 }
