@@ -21,6 +21,32 @@ fn long_string(text: &str) -> Option<(&str, &str)> {
     Some(body.split_once(&close).unwrap_or((body, "")))
 }
 
+fn opens_gate(mut before: &str, mut after: &str) -> bool {
+    for token in ["(", "thing", ".", "map", "(", "control", ".", "map"] {
+        let Some(rest) = before.trim_end().strip_suffix(token) else {
+            return false;
+        };
+        before = rest;
+    }
+    if before.ends_with(|c: char| c == '_' || c.is_ascii_alphanumeric()) {
+        return false;
+    }
+    for token in [")", ","] {
+        let Some(rest) = after.trim_start().strip_prefix(token) else {
+            return false;
+        };
+        after = rest;
+    }
+    ["\"open\"", "'open'", "\"keep_open\"", "'keep_open'"]
+        .iter()
+        .any(|action| {
+            after
+                .trim_start()
+                .strip_prefix(action)
+                .is_some_and(|end| end.trim_start().starts_with(')'))
+        })
+}
+
 fn code<'a>(mut script: &'a str, names: &mut HashSet<&'a str>) -> String {
     let mut out = String::with_capacity(script.len());
     let mut quoted = Vec::new();
@@ -53,6 +79,9 @@ fn code<'a>(mut script: &'a str, names: &mut HashSet<&'a str>) -> String {
             script = rest;
             continue;
         };
+        if opens_gate(&out, after) {
+            names.insert(word);
+        }
         quoted.push(word);
         out.push('"');
         if !word.starts_with('+') && word.parse::<i32>().is_ok() {
@@ -240,6 +269,14 @@ mod tests {
         assert_eq!(told_in(&all, "hall"), set(&[12]));
         assert_eq!(told_in(&all, "yard"), set(&[]));
         assert_eq!(told_in(&all[..2], "hall"), set(&[]));
+        for action in ["open", "keep_open"] {
+            let script = format!(
+                r#"map.control(map.thing("Gate"), "{action}")
+map.control(map.thing("Brute"), "close")"#
+            );
+            let rules = [all[1], ("scripts/hall.luau", script.as_str())];
+            assert_eq!(told_in(&rules, "hall"), set(&[12]));
+        }
     }
 
     #[test]

@@ -205,7 +205,11 @@ impl Model {
     fn top(&mut self, key: &str, s: &str, folder: &str) -> Result<()> {
         let h = &mut self.header;
         match key {
-            "format" if integer(s) == Ok(1) => (),
+            "format" => match integer(s)? {
+                1 => h.format = 1,
+                2 => h.format = 2,
+                _ => return Err(E::Value),
+            },
             "id" => {
                 h.id = mod_id(s)?;
                 if s != folder {
@@ -238,6 +242,13 @@ impl Model {
             "scope" if matches!(s, "global" | "campaign") => h.scope = i32::from(s == "campaign"),
             "net" if matches!(s, "none" | "host_authority") => {
                 h.net = i32::from(s == "host_authority")
+            }
+            "players" => {
+                let n = integer(s)?;
+                if !(2..=25).contains(&n) {
+                    return Err(E::Value);
+                }
+                h.players = n as u32
             }
             "memory_mb" => {
                 let n = integer(s)?;
@@ -433,6 +444,7 @@ pub(super) fn overlapping_dir<'a>(
 
 fn expected(kind: &str, key: &str) -> &'static str {
     match (kind, key) {
+        ("", "format") => "1 or 2",
         ("", "id") => "2 to 32 of a-z, 0-9 and _, starting with a letter",
         (_, "title") => "1 to 48 plain characters without quotes or backslashes",
         ("", "version") => "three numbers such as 1.2.3",
@@ -441,6 +453,7 @@ fn expected(kind: &str, key: &str) -> &'static str {
         ("", "load_after" | "conflicts") => "mod ids with commas between them",
         ("", "scope") => "global or campaign",
         ("", "net") => "none or host_authority",
+        ("", "players") => "2 to 25",
         ("", "memory_mb") => "1 to 64",
         ("", "script") => "a file such as scripts/main.luau",
         ("", "script_required") | ("campaign", "endless") => "0 or 1",
@@ -485,6 +498,7 @@ pub(super) fn parse(
         return Err(Diagnostic::new(E::Value, 0, FOLDER_NAME));
     }
     let mut model = Model::default();
+    model.header.players = 25;
     model.header.memory_mb = 32;
     let mut kind = "";
     let mut section_line = 0;
@@ -577,6 +591,7 @@ pub(super) fn parse(
                     | "conflicts"
                     | "scope"
                     | "net"
+                    | "players"
                     | "memory_mb"
                     | "script"
                     | "script_required"
@@ -608,7 +623,7 @@ pub(super) fn parse(
                 }
                 E::Limit => "limit exceeded".to_owned(),
                 E::IdMismatch => format!("the folder must have the same name, {value}"),
-                _ if kind.is_empty() && key == "format" && integer(value).is_ok_and(|n| n > 1) => {
+                _ if kind.is_empty() && key == "format" && integer(value).is_ok_and(|n| n > 2) => {
                     "this mod needs a newer Nextural".to_owned()
                 }
                 _ => format!("bad value, expected {}", expected(kind, key)),

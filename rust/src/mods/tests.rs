@@ -17,7 +17,7 @@ fn manifest_cases() {
 (true,b"[campaign]\n",E::Syntax),
 (true,b"[map a] garbage\n",E::Syntax),
 (false,b"format=1\nid=alpha\ntitle=Alpha\n",E::Required),
-(false,b"format=2\nid=alpha\ntitle=Alpha\nversion=1.0.0\n",E::Value),
+(false,b"format=2\nid=alpha\ntitle=Alpha\nversion=1.0.0\n",E::Ok),
 (false,b"format=1\nid=a__b\ntitle=Alpha\nversion=1.0.0\n",E::Value),
 (false,b"format=1\nid=alpha\ntitle=\nversion=1.0.0\n",E::Value),
 (false,b"format=1\nid=alpha\ntitle=Bad\"Title\nversion=1.0.0\n",E::Value),
@@ -27,6 +27,8 @@ fn manifest_cases() {
 (false,b"format=1\nid=alpha\ntitle=Alpha\nversion=1.0\n",E::Value),
 (false,b"format=1\nid=alpha\ntitle=Alpha\nversion=-1.0.0\n",E::Value),
 (true,b"scope = other\n",E::Value),
+(true,b"players = 1\n",E::Value),
+(true,b"players = 26\n",E::Value),
 (true,b"net = udp\n",E::Value),
 (true,b"title = Again\n",E::DupKey),
 (true,b"other = X\nother = Y\n",E::Ok),
@@ -211,9 +213,18 @@ fn config_roundtrip() -> Parsed<()> {
     assert_eq!(selection.ids, ids);
     assert_eq!(selection.last.text(), "alpha:camp");
     assert_eq!(selection.mismatch, 1);
-    let encoded = config::write_active(&ids, "alpha:camp", 1, true)
+    let encoded = config::write_active(&ids, "alpha:camp", 1, true, 0)
         .map_err(|e| Diagnostic::new(e, 0, "write"))?;
     assert!(!selection.trace_vfs);
+    for lighting in 0..=4 {
+        let text = config::write_active(&ids, "", 0, false, lighting)
+            .map_err(|e| Diagnostic::new(e, 0, "write"))?;
+        assert_eq!(
+            config::active(&Lines::new(text.as_bytes())?, |_, _| {})?.lighting,
+            lighting
+        );
+    }
+    assert!(config::write_active(&ids, "", 0, false, 5).is_err());
     assert!(config::active(&Lines::new(encoded.as_bytes())?, |_, _| {})?.trace_vfs);
     assert_eq!(
         config::active(&Lines::new(encoded.as_bytes())?, |_, _| {})?.ids,
@@ -500,8 +511,14 @@ fn fixed_seed_mutations() {
             if let Ok(lines) = Lines::new(&data) {
                 if let Ok(a) = config::active(&lines, |_, _| {}) {
                     assert!(
-                        config::write_active(&a.ids, a.last.text(), a.mismatch, a.trace_vfs)
-                            .is_ok()
+                        config::write_active(
+                            &a.ids,
+                            a.last.text(),
+                            a.mismatch,
+                            a.trace_vfs,
+                            a.lighting
+                        )
+                        .is_ok()
                     )
                 }
                 assert!(config::write_order(&config::order(&lines, |_, _| {})).is_ok())
@@ -512,7 +529,7 @@ fn fixed_seed_mutations() {
 
 #[test]
 fn manifest_fields_and_diagnostics() -> Parsed<()> {
-    let text=b"\xef\xbb\xbfformat=1\r\nid=alpha\r\ntitle=Alpha\r\nversion=65535.0.12\r\nauthor=\xc3\xa9 # name\r\ngame_build=-12\nrequires=bravo,charlie>=1.2\nrequires=delta=2\nconflicts=echo\nload_after=bravo,delta\nnet=host_authority\nmemory_mb=64\nscript=scripts\\Main.LUAU\nscript_required=1\ngamedata=gamedata/a.gd,gamedata/b.gd\n[campaign camp]\ntitle=Camp\nepisode=ep\n[episode ep]\ntitle=Episode\nmaps=zeta beta ending\n[map beta]\ndir=levels/beta\nbgm=@music/track\nsky=@sky/cloud plane\nsun=.5 -2e2 +3.0 4\ntitle=Beta";
+    let text=b"\xef\xbb\xbfformat=1\r\nid=alpha\r\ntitle=Alpha\r\nversion=65535.0.12\r\nauthor=\xc3\xa9 # name\r\ngame_build=-12\nrequires=bravo,charlie>=1.2\nrequires=delta=2\nconflicts=echo\nload_after=bravo,delta\nnet=host_authority\nplayers=17\nmemory_mb=64\nscript=scripts\\Main.LUAU\nscript_required=1\ngamedata=gamedata/a.gd,gamedata/b.gd\n[campaign camp]\ntitle=Camp\nepisode=ep\n[episode ep]\ntitle=Episode\nmaps=zeta beta ending\n[map beta]\ndir=levels/beta\nbgm=@music/track\nsky=@sky/cloud plane\nsun=.5 -2e2 +3.0 4\ntitle=Beta";
     let m = manifest::parse(&Lines::new(text)?, "alpha", |_, _| {})?;
     assert_eq!(
         (
@@ -523,8 +540,13 @@ fn manifest_fields_and_diagnostics() -> Parsed<()> {
         (65535, 12, -12)
     );
     assert_eq!(
-        (m.header.scope, m.header.net, m.header.memory_mb),
-        (1, 1, 64)
+        (
+            m.header.scope,
+            m.header.net,
+            m.header.players,
+            m.header.memory_mb
+        ),
+        (1, 1, 17, 64)
     );
     assert_eq!(m.header.author.text(), "é # name");
     assert_eq!(m.header.script.text(), "scripts/Main.LUAU");
@@ -621,7 +643,7 @@ fn reference_errors_name_the_line_and_the_maps() {
             4,
             "version: bad value, expected three numbers such as 1.2.3",
         ),
-        ("format=2\n".to_owned(), 1, "format: this mod needs a newer"),
+        ("format=3\n".to_owned(), 1, "format: this mod needs a newer"),
     ];
     for (text, line, reason) in &cases {
         let error = Lines::new(text.as_bytes())

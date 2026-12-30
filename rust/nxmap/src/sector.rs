@@ -4,7 +4,7 @@ use crate::shape::{Shape, limits, overlap};
 pub type Cell = (P, P);
 
 const NEIGHBOURS: usize = 16;
-const SECTORS: usize = nxparse::content::VIS_MAX;
+
 const THIN: f64 = 1.0;
 
 fn thick(cell: &Cell) -> bool {
@@ -52,6 +52,10 @@ fn whole(shape: &Shape) -> Cell {
 }
 
 pub fn sectors(shape: &Shape, split: bool) -> Vec<Cell> {
+    bounded(shape, split, nxparse::content::OLD_VIS_MAX)
+}
+
+pub fn bounded(shape: &Shape, split: bool, limit: usize) -> Vec<Cell> {
     let mut out: Vec<Cell> = Vec::new();
     let mut wanted: Vec<Cell> = Vec::new();
     for air in shape.airs.iter().filter(|_| split) {
@@ -76,7 +80,7 @@ pub fn sectors(shape: &Shape, split: bool) -> Vec<Cell> {
         out.extend(parts.into_iter().filter(filled));
     }
     let mut i = 0;
-    while i < out.len() && out.len() < SECTORS {
+    while i < out.len() && out.len() < limit {
         let here = out[i];
         let count = out.iter().filter(|c| touching(&here, c)).count() - 1;
         let axis = (0..3)
@@ -93,7 +97,7 @@ pub fn sectors(shape: &Shape, split: bool) -> Vec<Cell> {
         out.push(far);
         i = 0;
     }
-    if out.len() < 2 || out.len() >= SECTORS {
+    if out.len() < 2 || out.len() >= limit {
         return vec![whole(shape)];
     }
     out

@@ -1,9 +1,11 @@
 mod binary;
+pub use binary::valid_beam;
 #[cfg(not(target_family = "wasm"))]
 mod ffi;
 mod inflate;
 mod luau;
 mod map;
+pub mod reflection;
 mod script;
 #[cfg(test)]
 mod tests;
@@ -104,9 +106,11 @@ fn spend(work: u64) -> Result {
 }
 
 pub type Reason = &'static str;
-pub use binary::{Mesh, Path, TRIANGLES_MAX, VERTICES_MAX};
+pub use binary::{
+    MODEL_TRIANGLES_MAX, MODEL_VERTICES_MAX, Mesh, Path, TRIANGLES_MAX, VERTICES_MAX,
+};
 pub(crate) use inflate::whole as inflated;
-pub use map::VIS_MAX;
+pub use map::{OLD_VIS_MAX, SURFACES_MAX, VIS_MAX, ZONES_MAX, spaced};
 pub use xml::Attribute;
 
 const REASONS: &[&CStr] = &[
@@ -138,7 +142,7 @@ const REASONS: &[&CStr] = &[
     c"mesh, triangle range or slot not in the mover mesh file",
     c"16 bits per channel, which the game shows as white: save it with 8",
     c"a surface starts below triangle 0, ends too high or shares triangles with another one",
-    c"over 512 vis boxes, or sandbox boxes that cover more than 16384 x 16384 units",
+    c"over 1024 vis boxes, crowded extra vis boxes, or sandbox boxes that cover more than 16384 x 16384 units",
     c"a name leads out of its folder with '..'",
     c"the animation moves more bones than the skeleton has",
     c"zonedebris boxes whose values are not plain numbers of together at most 1000",
@@ -286,7 +290,9 @@ fn check(path: &[u8], data: &[u8], filter: impl FnOnce(&[u8], bool) -> Result) -
         b"xskb" => binary::skeleton(data),
         b"xska" => binary::animation(data),
         b"surf" => map::surfaces(data),
-        b"zone" | b"xms" => xml::check(data, false),
+        b"nxr" if file == Some(b"map.nxr") => reflection::check(data),
+        b"zone" => map::zone(data),
+        b"xms" => xml::check(data, false),
         b"xfnt" => xml::check(data, true),
         b"script" => filter(data, file == Some(b"mover.script")),
         b"gd" if data.len() > 256 << 10 => Err(Error::Size),

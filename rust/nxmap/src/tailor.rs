@@ -241,6 +241,9 @@ pub fn wrap(plan: &Value, from: (Place, &str), to: (Place, &str)) -> Made<Value>
     };
     let mut entry = Map::new();
     entry.insert("texture".to_owned(), json!(skin));
+    if let Some(value) = old.and_then(|c| c.emission) {
+        entry.insert("emission".into(), json!(value));
+    }
     if let Some(glows) = old.and_then(|c| c.glows) {
         entry.insert("glows".to_owned(), json!(glows));
     }
@@ -522,6 +525,7 @@ fn under<'a>(
             let (skin, repeat) = texture(first);
             if skin != texture(side).0
                 || glows(first.1) != glows(side.1)
+                || first.1.and_then(|c| c.emission) != side.1.and_then(|c| c.emission)
                 || !alike(&print(first), &print(side), &piece.ring, repeat)
             {
                 return Err(format!(

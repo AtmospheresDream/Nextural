@@ -9,8 +9,12 @@ pub fn each<R: Send>(
     work: impl Fn(usize) -> Option<R> + Sync,
 ) -> Result<Vec<R>, Box<dyn Any + Send>> {
     let next = AtomicUsize::new(0);
-    let workers = available_parallelism().map_or(1, |n| n.get().div_ceil(2));
     let aside = crate::ffi::aside();
+    let cpus = available_parallelism().map_or(1, |n| n.get());
+    let mut workers = cpus.div_ceil(2);
+    if !aside && crate::light::eye().is_some() {
+        workers = workers.max(cpus.saturating_sub(1).min(8));
+    }
     let helper = || {
         if aside {
             crate::ffi::step_aside();

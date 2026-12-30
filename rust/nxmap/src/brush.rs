@@ -38,7 +38,7 @@ pub fn unit(a: P) -> P {
     times(a, 1.0 / long(a).max(1e-300))
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Plane {
     pub normal: P,
     pub at: f64,
@@ -58,7 +58,7 @@ impl Plane {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Brush {
     pub planes: Vec<Plane>,
     pub faces: Vec<Vec<P>>,
@@ -617,12 +617,16 @@ fn joined(
 }
 
 pub struct Stitch {
+    tree: crate::neighbours::Tree,
+    used: Vec<usize>,
     order: [Vec<usize>; 3],
 }
 
 impl Stitch {
     pub fn new(points: &[P], used: &[usize]) -> Self {
         Self {
+            tree: crate::neighbours::Tree::new(used.len(), |i| (points[used[i]], points[used[i]])),
+            used: used.to_vec(),
             order: [0, 1, 2].map(|axis| {
                 let mut ids = used.to_vec();
                 ids.sort_by(|&a, &b| points[a][axis].total_cmp(&points[b][axis]));
@@ -637,30 +641,47 @@ impl Stitch {
             let b = ring[(i + 1) % ring.len()];
             out.push(a);
             let (p, q) = (points[a], points[b]);
-            let near = (0..3)
+            let (axis, near) = (0..3)
                 .map(|axis| {
                     let list = &self.order[axis];
                     let low = p[axis].min(q[axis]) - WELD;
                     let high = p[axis].max(q[axis]) + WELD;
                     let from = list.partition_point(|&i| points[i][axis] < low);
                     let to = list.partition_point(|&i| points[i][axis] <= high);
-                    &list[from..to]
+                    (axis, &list[from..to])
                 })
-                .min_by_key(|list| list.len())
+                .min_by_key(|(_, list)| list.len())
                 .unwrap_or_default();
             let way = less(q, p);
             let square = dot(way, way);
-            let mut between: Vec<(f64, usize)> = near
-                .iter()
-                .filter(|&&id| id != a && id != b)
-                .filter_map(|&id| {
-                    let off = less(points[id], p);
-                    let part = dot(off, way) / square;
-                    let miss = long(less(off, times(way, part)));
-                    (part > 0.0 && part < 1.0 && miss <= WELD).then_some((part, id))
-                })
-                .collect();
-            between.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut between = Vec::new();
+            let mut test = |id: usize| {
+                if id == a || id == b {
+                    return;
+                }
+                let off = less(points[id], p);
+                let part = dot(off, way) / square;
+                if part > 0. && part < 1. && long(less(off, times(way, part))) <= WELD {
+                    between.push((part, id));
+                }
+            };
+            if near.len() <= 192 {
+                near.iter().copied().for_each(test);
+            } else {
+                let low = [0, 1, 2].map(|k| p[k].min(q[k]) - WELD);
+                let high = [0, 1, 2].map(|k| p[k].max(q[k]) + WELD);
+                self.tree.visit(low, high, |k| {
+                    let i = self.used[k];
+                    if points[i][axis] >= low[axis] && points[i][axis] <= high[axis] {
+                        test(i);
+                    }
+                });
+            }
+            between.sort_unstable_by(|(a, i), (b, j)| {
+                a.total_cmp(b)
+                    .then_with(|| points[*i][axis].total_cmp(&points[*j][axis]))
+                    .then(i.cmp(j))
+            });
             out.extend(between.into_iter().map(|(_, id)| id));
         }
         out

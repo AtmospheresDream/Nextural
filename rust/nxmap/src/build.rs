@@ -3,10 +3,11 @@ use crate::check::{UNHEARD, pickup};
 use crate::face::{Model, Object, seen, uv};
 use crate::light::{self, Baked, SKY, Watch};
 use crate::map::{LIGHTMAPS, MESH, Mesh, SURFACES, Vec3, Vertex, ZONES};
+use crate::optimise::layout;
 use crate::place::{Faults, Place, Result};
 use crate::plan::{Exit, Lighting, Plan};
 use crate::png::Image;
-use crate::sector::{Cell, sectors};
+use crate::sector::Cell;
 use crate::shape::{Air, Body, Mass, Shape, Texture, UP, limits, turned, wide};
 use crate::side::Coats;
 use crate::trace::Scene;
@@ -111,7 +112,10 @@ pub fn bare(plan: &Plan) -> Plan {
     }
 }
 
-pub fn body_mesh(bare: &Plan, body: &Body) -> Result<Mesh> {
+pub fn body_mesh(bare: &Plan, body: &Body, world: &Shape) -> Result<Mesh> {
+    if crate::shaft::is_shaft(body) {
+        return Ok(crate::shaft::mesh(body, world, bare));
+    }
     let (min, max) = limits(&body.parts);
     let around = crate::brush::Brush::cuboid(min.map(|v| v - 8.0), max.map(|v| v + 8.0));
     let height = max[1] - min[1];
@@ -457,6 +461,9 @@ pub fn rows(
         }
         let mut row = row("light", kind, &more);
         placed(&mut row, light.at, 0.0);
+        if plan.lighting.modern() && !light.name.is_empty() {
+            crate::objects::lamp(&mut row, light);
+        }
         rows.push((Some(place), row));
     }
     for (min, max) in sectors {
@@ -519,7 +526,13 @@ pub fn rows(
             }
         }
         row.extend(body.row.clone());
-        rows.push((Some(body.place), row));
+        if plan.lighting.modern()
+            && body.place.list == "movers"
+            && let Some(m) = body.place.index.and_then(|i| plan.movers.get(i))
+        {
+            m.glow.write(&mut row, &m.skin, &m.link, true);
+        }
+        rows.push(((!crate::shaft::is_shaft(body)).then_some(body.place), row));
     }
     let few = shape.few_movers(plan);
     for (i, actor) in plan.actors.iter().enumerate() {
@@ -581,6 +594,9 @@ pub fn rows(
             }
         }
         row.extend(actor.set.clone());
+        if plan.lighting.modern() {
+            actor.glow.write(&mut row, &actor.kind, &actor.link, false);
+        }
         rows.push((Some(place), row));
     }
     for (i, trigger) in plan.triggers.iter().enumerate() {
@@ -600,6 +616,11 @@ pub fn rows(
         }
         row.extend(trigger.set.clone());
         rows.push((Some(plan.place("triggers", i)), row));
+    }
+    for (_, row) in &mut rows {
+        if row.contains_key("nxglow") {
+            row.insert("nxquality".into(), reflection_level(plan).to_string());
+        }
     }
     rows
 }
@@ -634,17 +655,17 @@ impl Level {
             )
         })?;
         let mut faults = Faults::default();
-        let rows = rows(plan, &shape, &sectors(&shape, plan.sectors), &mut faults);
+        let rows = rows(plan, &shape, &layout(plan, &shape), &mut faults);
         faults.told()?;
         let model = Model::new(plan, &shape);
         triangles(&model)?;
         Ok(Self { shape, model, rows })
     }
 
-    pub fn draft(plan: &Plan, shape: Shape) -> Self {
-        let sectors = sectors(&shape, plan.sectors);
+    pub fn draft(plan: &Plan, shape: Shape, prepared: Option<Model>) -> Self {
+        let sectors = layout(plan, &shape);
         let rows = rows(plan, &shape, &sectors, &mut Faults::default());
-        let model = Model::new(plan, &shape);
+        let model = prepared.unwrap_or_else(|| Model::new(plan, &shape));
         Self { shape, model, rows }
     }
 }
@@ -797,6 +818,16 @@ pub fn write_map(plan: &Plan, out_dir: &Path) -> std::result::Result<Vec<String>
             fs::rename(pending.join(i.to_string()), &path)
                 .map_err(|e| format!("{}: {e}", path.display()))?;
         }
+        if !names.iter().any(|n| n == crate::reflection::FILE) {
+            let old = out_dir.join(crate::reflection::FILE);
+            if fs::symlink_metadata(&old).is_ok_and(|m| {
+                m.is_file() && m.len() <= nxparse::content::reflection::MAX_BYTES as u64
+            }) && fs::read(&old)
+                .is_ok_and(|data| nxparse::content::reflection::read(&data).is_some())
+            {
+                fs::remove_file(old).map_err(failed)?;
+            }
+        }
         Ok(names)
     };
     let result = write();
@@ -807,7 +838,13 @@ pub fn write_map(plan: &Plan, out_dir: &Path) -> std::result::Result<Vec<String>
 pub fn pictures(plan: &Plan) -> Vec<(String, Vec<u8>)> {
     let paint = |p| crate::paint::paint(p).encode();
     let all = plan.pictures.iter();
-    all.map(|p| (format!("{}.png", p.name), paint(p))).collect()
+    let shafts = crate::shaft::names(plan).into_iter().filter_map(|name| {
+        let image = crate::shaft::image(&name)?;
+        Some((format!("{name}.png"), image.encode()))
+    });
+    all.map(|p| (format!("{}.png", p.name), paint(p)))
+        .chain(shafts)
+        .collect()
 }
 
 pub fn map_files(plan: &Plan) -> std::result::Result<Files, String> {
@@ -815,19 +852,33 @@ pub fn map_files(plan: &Plan) -> std::result::Result<Files, String> {
 }
 
 pub fn map_files_watched(plan: &Plan, watch: &Watch<'_>) -> std::result::Result<Files, String> {
+    map_files_with_light(plan, watch, None)
+}
+
+pub fn map_files_with_light(
+    plan: &Plan,
+    watch: &Watch<'_>,
+    saved: Option<Image>,
+) -> std::result::Result<Files, String> {
     let level = Level::new(plan)?;
-    let baked = light::bake(
-        plan,
-        &level.shape,
-        &level.model,
-        &scene(plan, &level),
-        0,
-        watch,
-    )?;
-    files(plan, &level, Some(&baked))
+    let baked = if let Some(baked) = saved.and_then(|image| light::reuse(plan, &level.model, image))
+    {
+        baked
+    } else {
+        light::bake(
+            plan,
+            &level.shape,
+            &level.model,
+            &scene(plan, &level),
+            0,
+            watch,
+        )?
+    };
+    files(plan, &level, Some(&baked), watch)
 }
 
 pub struct Lit {
+    pub reflections: Vec<u8>,
     pub image: Image,
     pub mesh: Mesh,
 }
@@ -839,10 +890,27 @@ pub fn lit(value: &Value, draft: bool, watch: &Watch<'_>) -> std::result::Result
     let model = Model::new(&plan, &shape);
     let rows = vec![];
     let level = Level { shape, model, rows };
-    let scene = scene(&plan, &level);
-    let baked = light::bake(&plan, &level.shape, &level.model, &scene, SKY, watch)?;
+    lit_level(&plan, &level, watch)
+}
+
+pub(crate) fn lit_level(
+    plan: &Plan,
+    level: &Level,
+    watch: &Watch<'_>,
+) -> std::result::Result<Lit, String> {
+    let scene = scene(plan, level);
+    let baked = light::bake(plan, &level.shape, &level.model, &scene, SKY, watch)?;
     let (mesh, _) = level_mesh(&level.shape, &level.model, Some(&baked));
     Ok(Lit {
+        reflections: crate::reflection::bake(
+            plan,
+            &level.shape,
+            &level.model,
+            &mesh,
+            &baked.image,
+            reflection_level(plan),
+            watch,
+        )?,
         image: baked.image,
         mesh,
     })
@@ -852,20 +920,30 @@ pub fn scene(plan: &Plan, Level { shape, model, .. }: &Level) -> Scene {
     let corner = |p: P| p.map(|v| v as f32);
     let points = &model.points;
     let game = plan.lighting != Lighting::Quarry;
+    let modern = plan.lighting.modern();
     let lamps = plan.lighting == Lighting::Zlightmap;
     let glows = |of: Object| matches!(of, Object::Mass(i) if shape.masses[i].spec == "unlit");
     let casts = |f: &&crate::face::Flat| {
         let look = &model.looks[f.look];
         !game
-            || (look.skin != "sky"
-                && !(lamps && glows(look.object))
+            || ((modern || look.skin != "sky")
+                && !((lamps || modern) && glows(look.object))
+                && !(modern
+                    && ["add", "semi", "alpha"]
+                        .iter()
+                        .any(|s| look.spec.contains(s)))
                 && !["noshad", "novis", "blend"]
                     .iter()
                     .any(|s| look.spec.contains(s)))
     };
     let level = model.flats.iter().filter(casts).flat_map(|f| {
         let sky = model.looks[f.look].skin == "sky";
-        let of = move |t: &[usize; 3]| (t.map(|i| corner(points[i])), sky);
+        let tint = if modern {
+            light::albedo(&model.looks[f.look].skin)
+        } else {
+            [1.0; 3]
+        };
+        let of = move |t: &[usize; 3]| (t.map(|i| corner(points[i])), sky, tint);
         f.triangles.iter().map(of)
     });
     let doors = shape.shutters().flat_map(|b| &b.parts).flat_map(|part| {
@@ -882,25 +960,54 @@ pub fn scene(plan: &Plan, Level { shape, model, .. }: &Level) -> Scene {
         faces.iter().flat_map(move |face| {
             (2..face.len()).map(move |i| {
                 let tri = [face[0], face[i - 1], face[i]];
-                (tri.map(|p| corner(plus(p, shift))), false)
+                (tri.map(|p| corner(plus(p, shift))), false, [1.0; 3])
             })
         })
     });
-    Scene::new(level.chain(doors), plan.draft || lamps)
+    Scene::coloured(level.chain(doors), plan.draft || lamps)
+}
+
+fn reflection_level(plan: &Plan) -> u8 {
+    match plan.lighting {
+        Lighting::Old => 1,
+        Lighting::Normal => 2,
+        Lighting::High => 3,
+        _ => 0,
+    }
 }
 
 pub fn files(
     plan: &Plan,
     Level { shape, model, rows }: &Level,
     light: Option<&Baked>,
+    watch: &Watch<'_>,
 ) -> std::result::Result<Files, String> {
     let (mesh, ends) = level_mesh(shape, model, light);
-    let mut surfaces = String::from("<vecsurf>\n");
+    let large = mesh.triangles.len() > content::MODEL_TRIANGLES_MAX as usize
+        || mesh.vertices.len() > content::MODEL_VERTICES_MAX as usize
+        || rows
+            .iter()
+            .filter(|(_, r)| r.get("type").is_some_and(|t| t == "vis"))
+            .count()
+            > content::OLD_VIS_MAX;
+    let mut surfaces = String::from("<vecsurf");
+    if plan.stream && mesh.triangles.len() > 65536 / 3 && mesh.vertices.len() > 32768 {
+        surfaces.push_str(" stream=\"1\"");
+    }
+    if large {
+        surfaces.push_str(" large=\"1\"");
+    }
+    surfaces.push_str(">\n");
     let mut run = [0, 0];
     let mut count = 0;
+    let groups = plan.compact.then(|| crate::optimise::groups(shape));
     let key = |i: usize| {
         let look = &model.looks[model.flats[i].look];
-        (look.owner, look.skin.as_str(), look.spec.as_str())
+        (
+            crate::optimise::group(look, groups.as_deref()),
+            look.skin.as_str(),
+            look.spec.as_str(),
+        )
     };
     for (i, flat) in model.flats.iter().enumerate() {
         if i + 1 < model.flats.len() && key(i + 1) == key(i) {
@@ -937,7 +1044,7 @@ pub fn files(
     let mut meshes = table(b"mdx4vec", &names);
     let bare = bare(plan);
     for body in &shape.bodies {
-        meshes.extend(mesh_bytes(&body_mesh(&bare, body)?));
+        meshes.extend(mesh_bytes(&body_mesh(&bare, body, shape)?));
     }
     let moving: Vec<&Body> = shape.bodies.iter().filter(|b| !b.path.is_empty()).collect();
     let names: Vec<&str> = moving.iter().map(|b| b.name.as_str()).collect();
@@ -962,6 +1069,19 @@ pub fn files(
         let image = baked.image.encode();
         accepted(LIGHTMAPS[0], &image, &files[3].1)?;
         files.insert(3, (LIGHTMAPS[0], image));
+        let reflection = crate::reflection::bake(
+            plan,
+            shape,
+            model,
+            &mesh,
+            &baked.image,
+            reflection_level(plan),
+            watch,
+        )?;
+        if !reflection.is_empty() {
+            accepted(crate::reflection::FILE, &reflection, &[])?;
+            files.push((crate::reflection::FILE, reflection));
+        }
     }
     Ok(files)
 }

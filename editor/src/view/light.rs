@@ -199,7 +199,7 @@ pub fn check_floor(plan: &Value) -> bool {
 fn baked(plan: &Value, lit: Lit, geometry: &Geometry) -> Baked {
     let bright_floor =
         check_floor(plan) && lit.dark_floor(geometry).is_some_and(|part| part < 0.01);
-    let Lit { image, mesh } = lit;
+    let Lit { image, mesh, .. } = lit;
     let mut corners = HashMap::default();
     corners.reserve(mesh.triangles.len());
     for i in 0..mesh.triangles.len() {
@@ -258,7 +258,15 @@ fn whole(plan: &Value, part: &AtomicU32, stop: &AtomicBool) -> Result<Baked, Str
         let map = nxmap::read_map(&folder)?;
         let image = map.lightmap.ok_or("The light of the map cannot be read")?;
         let mesh = map.mesh;
-        Ok(baked(plan, Lit { image, mesh }, &nxmap::geometry(plan)))
+        Ok(baked(
+            plan,
+            Lit {
+                image,
+                mesh,
+                reflections: Vec::new(),
+            },
+            &nxmap::geometry(plan),
+        ))
     };
     let failed = |_| {
         Err("The light cannot be worked out since the last change. Undo takes it back.".to_owned())

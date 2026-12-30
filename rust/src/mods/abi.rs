@@ -68,10 +68,12 @@ pub struct Manifest {
     pub game_build: i32,
     pub scope: i32,
     pub net: i32,
+    pub players: u32,
     pub memory_mb: u32,
     pub script_required: i32,
     pub(super) script: Path,
     pub(super) gamedata: [Path; 16],
+    pub format: u8,
     pub gamedata_count: usize,
     pub(super) saves_from: [Version; 16],
     pub saves_from_count: usize,
@@ -94,6 +96,7 @@ pub struct Active {
     pub(super) enabled: *mut Id,
     pub enabled_count: usize,
     pub(super) last_campaign: Field<58>,
+    pub lighting: u8,
     pub allow_hash_mismatch: i32,
 }
 #[derive(Default)]

@@ -1,6 +1,7 @@
 use crate::brush::{P, dot as dot64, less};
 use crate::crew::each;
 use crate::face::{Chart, Model};
+use crate::light_cache::{Bounds, Stamp};
 use crate::map::Vec3;
 use crate::plan::{Light, Lighting, Plan, Sky};
 use crate::png::Image;
@@ -12,6 +13,21 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 pub type Watch<'a> = dyn Fn(f32) -> bool + Sync + 'a;
 pub const STOPPED: &str = "stopped";
+
+thread_local!(static EYE: std::cell::Cell<Option<Vec3>> = const {std::cell::Cell::new(None)});
+
+pub fn eye() -> Option<Vec3> {
+    EYE.get()
+}
+
+pub fn background_light(eye: Vec3) {
+    crate::ffi::step_aside();
+    play_light(eye);
+}
+
+pub fn play_light(eye: Vec3) {
+    EYE.set(Some(eye));
+}
 
 const TEXEL_MIN: f32 = 16.0;
 const COARSE: usize = 4;
@@ -170,7 +186,58 @@ struct Glow {
     spots: std::ops::Range<usize>,
 }
 
+struct Pool {
+    source: Vec3,
+    offset: Vec3,
+    half: Vec3,
+    axis: usize,
+    toward: Vec3,
+}
+
+impl Pool {
+    fn from((centre, part): (P, &crate::brush::Brush)) -> Option<Self> {
+        let source = centre.map(|v| v as f32);
+        let low = part.min.map(|v| v as f32);
+        let high = part.max.map(|v| v as f32);
+        let offset = sub(add(high, low), scaled(source, 2.));
+        let half = scaled(sub(sub(high, low), offset.map(f32::abs)), 0.5);
+        let axis = half.iter().position(|&x| x < 0.01)?;
+        let toward = scaled(offset, -1.0 / length(offset));
+        Some(Self {
+            source,
+            offset,
+            half,
+            axis,
+            toward,
+        })
+    }
+
+    fn light(&self, scene: &Scene, at: Vec3, normal: Vec3, high: bool) -> f32 {
+        let rise = (at[self.axis] - self.source[self.axis]) / self.offset[self.axis];
+        let facing = dot(self.toward, normal);
+        if rise <= 0.0 || rise > 1.0 + 6.0 / self.offset[self.axis].abs() || facing <= 0.0 {
+            return 0.0;
+        }
+        let target = sub(at, scaled(self.offset, rise));
+        let d = sub(target, self.source);
+        let width = if high { 0.17 } else { 0.28 };
+        let mut blend = 1.0;
+        for (i, x) in d.into_iter().enumerate() {
+            if i != self.axis {
+                let t = ((1.0 - x.abs() / self.half[i]) / width + 0.5).clamp(0., 1.);
+                blend *= t * t * (3.0 - 2.0 * t);
+            }
+        }
+        let mut last = usize::MAX;
+        if blend == 0.0 || scene.blocked(at, target, &mut last) {
+            return 0.0;
+        }
+        blend * facing * if high { 1.55 } else { 1.05 }
+    }
+}
+
 struct Room<'a> {
+    pools: Vec<Pool>,
     plan: &'a Plan,
     scene: &'a Scene,
     lamps: Vec<Lamp<'a>>,
@@ -268,11 +335,26 @@ fn linear(distance: f32, radius: f32) -> f32 {
     (1.0 - distance / radius).max(0.0)
 }
 
+fn exposed(light: Vec3) -> [u8; 3] {
+    let peak = light.into_iter().fold(0.0, f32::max).max(0.0001);
+    let low = light.into_iter().fold(peak, f32::min);
+    let colour = (1.7 * (peak - low) / peak).min(0.92);
+    let scale = (EXPOSURE * peak).tanh() / peak;
+    light.map(|v| {
+        let diffuse = (EXPOSURE * v).tanh();
+        ((diffuse + colour * (v * scale - diffuse)) * 255.).round() as u8
+    })
+}
+
 fn game_byte(value: f32, ambient: f32) -> u8 {
     (255.0 * value.max(ambient)).clamp(1.0, 255.0) as u8
 }
 
 impl Room<'_> {
+    fn affects(&self, bounds: &Bounds, at: Vec3, radius: f32) -> bool {
+        !self.plan.lighting.modern() || bounds.near(at, radius)
+    }
+
     fn game(&self, at: Vec3, normal: Vec3, last: &mut [usize]) -> Vec3 {
         let from = add(at, normal);
         let mut out = [0.0; 3];
@@ -285,7 +367,12 @@ impl Room<'_> {
         }
         if let Some(sun) = &self.sun {
             let to = add(from, scaled(sun.ways[0], AWAY));
-            if self.scene.hit(from, to).is_none() {
+            let hit = self.scene.hit(from, to);
+            let visible = match self.plan.lighting {
+                Lighting::Old => hit.is_some_and(|h| h.sky),
+                _ => hit.is_none(),
+            };
+            if visible {
                 out = add(out, sun.color);
             }
         }
@@ -305,9 +392,10 @@ impl Room<'_> {
         (hits + rest.iter().filter(|p| clear(p)).count()) as f32 / points.len() as f32
     }
 
-    fn direct(&self, at: Vec3, normal: Vec3, last: &mut [usize]) -> Vec3 {
+    fn direct(&self, at: Vec3, normal: Vec3, last: &mut [(usize, usize)]) -> Vec3 {
         let mut out = [0.0; 3];
-        for (lamp, last) in self.lamps.iter().zip(last.iter_mut()) {
+        for (i, last) in last {
+            let lamp = &self.lamps[*i];
             let light = lamp.light;
             let to = sub(light.at, at);
             let distance = length(to).max(1.0);
@@ -315,13 +403,38 @@ impl Room<'_> {
             if distance >= light.radius || facing <= 0.0 {
                 continue;
             }
-            let power = light.power * fade(distance, light.radius) * facing;
+            let mut power = light.power * fade(distance, light.radius) * facing;
+            if self.plan.lighting.modern() {
+                let high = self.plan.lighting == Lighting::High;
+                let range = distance / light.radius;
+                let core = 1.0 / (1.0 + 45.0 * range * range);
+                if !light.lamp.is_empty() || light.shaft == Some(true) {
+                    let down = (to[1] / distance).max(0.);
+                    let cone = if high {
+                        2.4 * down.powi(12)
+                    } else {
+                        1.45 * down.powi(8)
+                    };
+                    power *= 0.28 + 2.1 * core + cone;
+                } else {
+                    power *= 0.91 + if high { 1.6 } else { 1.05 } * core;
+                }
+            }
             if power > if self.plan.draft { 0.008 } else { 0.002 } {
                 out = add(
                     out,
                     scaled(light.color, power * self.seen(at, &lamp.points, last)),
                 );
             }
+        }
+        if !self.pools.is_empty() {
+            let high = self.plan.lighting == Lighting::High;
+            let power = self
+                .pools
+                .iter()
+                .map(|p| p.light(self.scene, at, normal, high))
+                .sum();
+            out = add(out, scaled(crate::shaft::sky(self.plan), power));
         }
         if let Some(sun) = &self.sun {
             let facing = dot(normal, sun.ways[0]);
@@ -344,9 +457,10 @@ impl Room<'_> {
         out
     }
 
-    fn indirect(&self, at: Vec3, normal: Vec3, last: &mut [usize]) -> Vec3 {
+    fn indirect(&self, at: Vec3, normal: Vec3, last: &mut [(usize, usize)]) -> Vec3 {
         let mut out = [0.0; 3];
-        for (glow, last) in self.glows.iter().zip(last.iter_mut()) {
+        for (i, last) in last {
+            let glow = &self.glows[*i];
             let away = sub(glow.middle, at);
             if dot(away, away) > glow.reach * glow.reach {
                 continue;
@@ -380,6 +494,111 @@ impl Room<'_> {
     }
 }
 
+pub fn albedo(skin: &str) -> Vec3 {
+    match skin {
+        "light2" | "light9" | "lightile17" | "arrow" | "exitsign" | "doorlight0" | "tile216" => {
+            [1.0, 0.18, 0.15]
+        }
+        "light1" | "light3" | "light8" | "lightile09" | "doorlight1" | "tile333" | "tile339" => {
+            [0.24, 0.40, 1.0]
+        }
+        "light20" | "lightile13" | "lightile11" | "lightile19" => [0.56, 0.36, 1.0],
+        "light19" | "lightstripe7" | "lightstripe8" => [1.0, 0.24, 0.56],
+        "light10" | "lightile05" | "lightstripe4" | "lightstripe9" | "doorlight2" | "tile224"
+        | "tile227" | "tile229" => [0.23, 1.0, 0.22],
+        "lightstripe6" | "lightstripe11" | "tile06" | "tile226" | "tile228" => [0.66, 1.0, 0.19],
+        "light6" | "light16" | "lightile01" | "lightile06" | "lightile07" | "lightile08"
+        | "lightstripe3" | "lightstripe5" | "tile225" => [1.0, 0.79, 0.38],
+        "lightile16" | "lightile22" => [1.0, 0.63, 0.60],
+        "lightile04" | "lightsquare2" | "lightsquare3" | "tile128" | "targcomp" => {
+            [0.45, 0.84, 1.0]
+        }
+        "redcarpet" | "carpetred" | "redlight" | "light12" | "lava" | "ovenlight" => {
+            [1.0, 0.2, 0.10]
+        }
+        "bluecarpet" | "bluelight1" | "bluelight3" | "light5" | "coldlamp" => [0.25, 0.52, 1.0],
+        "slime" | "light18" | "lightile12" | "light7" => [0.29, 1.0, 0.40],
+        "lightile03" | "orangelight" | "lightile10" | "light14" | "lightile18" | "amberlamp" => {
+            [1.0, 0.53, 0.19]
+        }
+        "lightsquare" | "lightplate1" | "roundlight5" | "lightile14" => [1.0, 0.92, 0.77],
+        _ if skin.contains("red") => [1.0, 0.24, 0.19],
+        _ if skin.contains("green") || skin.contains("slime") => [0.32, 1.0, 0.36],
+        _ if skin.contains("blue") => [0.3, 0.55, 1.0],
+        _ if skin.contains("rust") || skin.contains("brick") => [0.9, 0.53, 0.38],
+        _ if skin.contains("screen") || skin.contains("monitor") => [0.36, 0.80, 1.0],
+        _ => [0.78; 3],
+    }
+}
+
+pub fn emission(look: &crate::face::Look) -> Option<Vec3> {
+    let name = look.skin.as_str();
+    if matches!(name, "sky" | "fullblack") || look.spec.contains("novis") {
+        return None;
+    }
+    let usual = match name {
+        "lava" | "lava2" => 0.65,
+        "slime" | "slime2" => 0.38,
+        "exitsign" | "arrow" | "targcomp" | "tile128" | "tile175" | "tile216" | "tile224"
+        | "tile225" | "tile226" | "tile227" | "tile228" | "tile229" | "tile333" | "tile339"
+        | "tile508" => 0.22,
+        "blacklight1" | "blacklight3" | "doorlight0" | "doorlight1" | "doorlight2" => 0.36,
+        _ if name.contains("light") || name.ends_with("lamp") => 1.0,
+        _ if name.contains("monitor") || name.contains("screen") => 0.35,
+        _ if name.contains("neon") => 0.72,
+        _ if look.spec.contains("unlit") || look.spec.contains("light") => 0.48,
+        _ => 0.0,
+    };
+    let strength = look.emission.map_or(usual, |n| f32::from(n) * 0.01);
+    (strength > 0.0).then(|| scaled(albedo(name), strength))
+}
+
+fn panels(model: &Model, plan: &Plan, spots: &mut Vec<Spot>, glows: &mut Vec<Glow>, faint: f32) {
+    for flat in &model.flats {
+        let Some(colour) = emission(&model.looks[flat.look]) else {
+            continue;
+        };
+        let normal = flat.normal.map(|v| v as f32);
+        let first = spots.len();
+        for triangle in &flat.triangles {
+            let [a, b, c] = triangle.map(|i| model.points[i].map(|v| v as f32));
+            let (u, v) = (sub(b, a), sub(c, a));
+            let area = length(cross(u, v)) * 0.5;
+            let maximum = if plan.draft {
+                1
+            } else if plan.lighting == Lighting::High {
+                48
+            } else {
+                16
+            };
+            let samples = ((area / 16384.0).ceil() as usize).clamp(1, maximum);
+            let gain = if plan.lighting == Lighting::High {
+                3.8
+            } else {
+                2.3
+            };
+            let flux = (area / samples as f32).min(65536.0) * gain;
+            for i in 0..samples {
+                let s = if samples == 1 {
+                    2.0 / 3.0
+                } else {
+                    ((i as f32 + 0.5) / samples as f32).sqrt()
+                };
+                let t = (i as f32 * 0.618_034 + 0.5).fract();
+                let at = add(a, add(scaled(u, s * (1.0 - t)), scaled(v, s * t)));
+                spots.push(Spot {
+                    at: add(at, normal),
+                    normal,
+                    color: scaled(colour, flux),
+                });
+            }
+        }
+        if first < spots.len() {
+            glows.push(glow(&spots[first..], first, faint));
+        }
+    }
+}
+
 fn bounces(light: &Light, scene: &Scene, ways: usize) -> Vec<Spot> {
     let mut out = Vec::new();
     for way in sphere(ways) {
@@ -396,7 +615,7 @@ fn bounces(light: &Light, scene: &Scene, ways: usize) -> Vec<Spot> {
             out.push(Spot {
                 at: add(at, hit.normal),
                 normal: hit.normal,
-                color: scaled(light.color, flux),
+                color: [0, 1, 2].map(|i| light.color[i] * flux * hit.tint[i]),
             });
         }
     }
@@ -461,7 +680,7 @@ fn shafts(sun: &Sun, model: &Model, scene: &Scene, most: usize) -> Vec<Spot> {
                 at: add(at, hit.normal),
                 normal: hit.normal,
                 color: scaled(
-                    sun.color,
+                    [0, 1, 2].map(|i| sun.color[i] * hit.tint[i]),
                     REFLECTED * area / count as f32 / std::f32::consts::PI,
                 ),
             });
@@ -522,62 +741,208 @@ fn settled(rings: &[Ring], at: [f32; 2], slack: f32) -> Option<[f32; 2]> {
     Some(p)
 }
 
+fn stamp(room: &Room<'_>) -> Stamp {
+    let mut key = room.scene.stamp();
+    key.add((
+        room.plan.lighting as u8,
+        room.plan.draft,
+        room.faint.to_bits(),
+        room.dome.len(),
+    ));
+    key.point(room.plan.ambient);
+    key.point(room.sky);
+    for pool in &room.pools {
+        key.point(pool.source);
+        key.point(pool.offset);
+        key.point(pool.half);
+        key.point(crate::shaft::sky(room.plan));
+    }
+    if let Some(sun) = &room.sun {
+        key.point(sun.color);
+        for &way in &sun.ways {
+            key.point(way);
+        }
+    }
+    key
+}
+
+#[derive(Clone, Copy)]
+struct Tile {
+    chart: usize,
+    x: usize,
+    y: usize,
+    width: usize,
+    height: usize,
+}
+
+impl Tile {
+    fn bounds(self, chart: &Chart, [w, h]: [usize; 2]) -> Bounds {
+        if (self.width, self.height) == (w, h) {
+            return Bounds::new(chart.rings.iter().flatten().map(|p| p.map(|v| v as f32)));
+        }
+        let point = |x: f64, y: f64| {
+            [0, 1, 2].map(|i| {
+                (chart.origin[i]
+                    + chart.u[i] * chart.size[0] * x / (w - 1) as f64
+                    + chart.v[i] * chart.size[1] * y / (h - 1) as f64) as f32
+            })
+        };
+        let [x0, y0] = [self.x, self.y].map(|n| n as f64 - 2.0);
+        let [x1, y1] = [self.x + self.width, self.y + self.height].map(|n| n as f64 + 1.0);
+        let points = [point(x0, y0), point(x1, y0), point(x0, y1), point(x1, y1)];
+        let pitch = (chart.size[0] / (w - 1) as f64).max(chart.size[1] / (h - 1) as f64);
+        Bounds::new(points.into_iter()).expanded((pitch * 15.0) as f32)
+    }
+}
+
+fn chart_stamp(mut key: Stamp, chart: &Chart, size: [usize; 2]) -> Stamp {
+    key.add((size, chart.lit, chart.size.map(f64::to_bits)));
+    for p in [chart.origin, chart.u, chart.v, chart.normal] {
+        key.add(p.map(f64::to_bits));
+    }
+    for ring in &chart.rings {
+        key.add(ring.len());
+        for p in ring {
+            key.add(p.map(f64::to_bits));
+        }
+    }
+    key
+}
+
+fn tile_stamp(
+    mut key: Stamp,
+    room: &Room<'_>,
+    tile: Tile,
+    bounds: &Bounds,
+    groups: &[u64],
+) -> Stamp {
+    key.add((tile.x, tile.y, tile.width, tile.height));
+    for (i, light) in room.plan.lights.iter().enumerate() {
+        if room.affects(bounds, light.at, light.radius) {
+            key.point(light.at);
+            key.add(!light.lamp.is_empty() || light.shaft == Some(true));
+            key.point(light.color);
+            key.point([light.radius, light.power, light.size]);
+            if let Some(lamp) = room.lamps.get(i) {
+                for &point in &lamp.points {
+                    key.point(point);
+                }
+            }
+        }
+    }
+    for (g, group) in room.glows.iter().zip(groups) {
+        if room.affects(bounds, g.middle, g.reach) {
+            key.add(group);
+        }
+    }
+    key
+}
+
 fn shaded(
     room: &Room<'_>,
     chart: &Chart,
     [w, h]: [usize; 2],
+    tile: Tile,
+    bounds: &Bounds,
     go_on: &dyn Fn(usize) -> bool,
 ) -> Option<Vec<[u8; 4]>> {
     if !chart.lit {
-        return Some(vec![[255; 4]; w * h]);
+        return Some(vec![[255; 4]; tile.width * tile.height]);
     }
     let rings = rings(chart);
     let size = chart.size.map(|v| v as f32);
     let normal = chart.normal.map(|v| v as f32);
     let part = |i: usize, n: usize| i as f32 / (n - 1) as f32;
     let place = |s: f32, t: f32, slack: f32| {
-        settled(&rings, [s * size[0], t * size[1]], slack).map(|p| {
-            let at = [0, 1, 2].map(|a| {
-                chart.origin[a] + chart.u[a] * f64::from(p[0]) + chart.v[a] * f64::from(p[1])
-            });
-            at.map(|v| v as f32)
-        })
+        let target = [s * size[0], t * size[1]];
+        settled(&rings, target, slack)
+            .filter(|p| {
+                !room.plan.lighting.modern()
+                    || (p[0] - target[0]).hypot(p[1] - target[1]) <= 2.0 * slack
+            })
+            .map(|p| {
+                let at = [0, 1, 2].map(|a| {
+                    chart.origin[a] + chart.u[a] * f64::from(p[0]) + chart.v[a] * f64::from(p[1])
+                });
+                at.map(|v| v as f32)
+            })
     };
     let texel = (size[0] / (w - 1) as f32).max(size[1] / (h - 1) as f32);
-    let (cw, ch) = (w.div_ceil(COARSE).max(2), h.div_ceil(COARSE).max(2));
-    let game = room.plan.lighting == Lighting::Game;
-    let single = room.plan.draft && size[0].max(size[1]) < SINGLE;
+    let step = if room.plan.lighting.modern() && !room.plan.draft {
+        3
+    } else {
+        COARSE
+    };
+    let (cw, ch) = (w.div_ceil(step).max(2), h.div_ceil(step).max(2));
+    let game = matches!(room.plan.lighting, Lighting::Game | Lighting::Old);
+    let single = room.plan.draft && !room.plan.lighting.modern() && size[0].max(size[1]) < SINGLE;
     let wide = (size[0] / (cw - 1) as f32).max(size[1] / (ch - 1) as f32);
-    let mut last = vec![usize::MAX; room.glows.len()];
-    let samples = if game {
+    let (x0, y0) = (tile.x.saturating_sub(2), tile.y.saturating_sub(2));
+    let (x1, y1) = (
+        (tile.x + tile.width + 2).min(w),
+        (tile.y + tile.height + 2).min(h),
+    );
+    let (span, rows) = (x1 - x0, y1 - y0);
+    let coarse_range = |a: usize, b: usize, n: usize, c: usize| {
+        let sample = |i| ((part(i, n) * (c - 1) as f32) as usize).min(c - 2);
+        let first = sample(a);
+        (first, sample(b - 1) + 2 - first)
+    };
+    let (sx, cols) = coarse_range(x0, x1, w, cw);
+    let (sy, lines) = coarse_range(y0, y1, h, ch);
+    let mut last: Vec<_> = room
+        .glows
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| room.affects(bounds, g.middle, g.reach))
+        .map(|(i, _)| (i, usize::MAX))
+        .collect();
+    let samples = if game || room.glows.is_empty() && room.dome.is_empty() {
         0
     } else if single {
         1
     } else {
-        cw * ch
+        cols * lines
     };
     let mut coarse = Vec::with_capacity(samples);
     for i in 0..samples {
-        if i % cw == 0 && !go_on(0) {
+        if i % cols == 0 && !go_on(0) {
             return None;
         }
         coarse.push(
-            place(part(i % cw, cw), part(i / cw, ch), wide * 1.5)
-                .map(|at| room.indirect(add(at, normal), normal, &mut last)),
+            place(part(sx + i % cols, cw), part(sy + i / cols, ch), wide * 1.5).map(|at| {
+                let origin = add(at, normal);
+                (origin, room.indirect(origin, normal, &mut last))
+            }),
         );
     }
-    if single && !game {
+    if single && samples == 1 {
         coarse.resize(cw * ch, coarse.first().copied().flatten());
     }
-    let mut last = vec![usize::MAX; room.plan.lights.len()];
+    let mut game_last = if game {
+        vec![usize::MAX; room.plan.lights.len()]
+    } else {
+        vec![]
+    };
+    let mut last: Vec<_> = room
+        .lamps
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| room.affects(bounds, l.light.at, l.light.radius))
+        .map(|(i, _)| (i, usize::MAX))
+        .collect();
+    let mut blocker = usize::MAX;
     let mut texel_at = |i: usize| -> Option<Vec3> {
         let (s, t) = (part(i % w, w), part(i / w, h));
         let at = place(s, t, texel * 1.5)?;
         if game {
-            return Some(room.game(at, normal, &mut last));
+            return Some(room.game(at, normal, &mut game_last));
         }
         let at = add(at, normal);
         let mut light = add(room.direct(at, normal, &mut last), room.plan.ambient);
+        if coarse.is_empty() {
+            return Some(light);
+        }
         let (x, y) = (s * (cw - 1) as f32, t * (ch - 1) as f32);
         let (cx, cy) = ((x as usize).min(cw - 2), (y as usize).min(ch - 2));
         let (fx, fy) = (x - cx as f32, y - cy as f32);
@@ -588,7 +953,13 @@ fn shaded(
             (0, 1, (1.0 - fx) * fy),
             (1, 1, fx * fy),
         ] {
-            if let Some(near) = coarse[(cy + dy) * cw + cx + dx] {
+            if let Some((origin, near)) = coarse[(cy + dy - sy) * cols + cx + dx - sx] {
+                if room.plan.lighting.modern()
+                    && origin != at
+                    && room.scene.blocked(at, origin, &mut blocker)
+                {
+                    continue;
+                }
                 sum = add(sum, scaled(near, part + 1e-4));
                 weight += part + 1e-4;
             }
@@ -598,13 +969,19 @@ fn shaded(
         }
         Some(light)
     };
-    let mut out: Vec<Option<Vec3>> = Vec::with_capacity(w * h);
-    for i in 0..w * h {
-        if i % w == 0 && !go_on(w) {
+    let mut out: Vec<Option<Vec3>> = Vec::with_capacity(span * rows);
+    for y in y0..y1 {
+        let paid = if (tile.y..tile.y + tile.height).contains(&y) {
+            tile.width
+        } else {
+            0
+        };
+        if !go_on(paid) {
             return None;
         }
-        out.push(texel_at(i));
+        out.extend((x0..x1).map(|x| texel_at(y * w + x)));
     }
+    let (w, h) = (span, rows);
     for _ in 0..2 {
         let before = out.clone();
         for (i, texel) in out.iter_mut().enumerate().filter(|(_, t)| t.is_none()) {
@@ -623,15 +1000,29 @@ fn shaded(
             }
         }
     }
-    let texels = out.into_iter().map(|light| {
-        let light = light.unwrap_or([0.0; 3]);
-        let [r, g, b] = if game {
-            [0, 1, 2].map(|i| game_byte(light[i], room.plan.ambient[i]))
-        } else {
-            light.map(|v| ((EXPOSURE * v).tanh() * 255.0).round() as u8)
-        };
-        [r, g, b, 255]
-    });
+    let texels = out
+        .chunks_exact(w)
+        .skip(tile.y - y0)
+        .take(tile.height)
+        .flat_map(|row| row[tile.x - x0..tile.x - x0 + tile.width].iter().copied())
+        .map(|light| {
+            let light = light.unwrap_or([0.0; 3]);
+            let [r, g, b] = if room.plan.lighting == Lighting::Old {
+                let level = dot(light, [0.30, 0.59, 0.11]);
+                [0, 1, 2].map(|i| {
+                    let value = 0.72 * light[i] + 0.28 * level;
+                    let steps = (value.max(room.plan.ambient[i]) * 15.0).round().min(15.0);
+                    (steps * 17.0) as u8
+                })
+            } else if game {
+                [0, 1, 2].map(|i| game_byte(light[i], room.plan.ambient[i]))
+            } else if room.plan.lighting.modern() {
+                exposed(light)
+            } else {
+                light.map(|v| ((EXPOSURE * v).tanh() * 255.0).round() as u8)
+            };
+            [r, g, b, 255]
+        });
     Some(texels.collect())
 }
 
@@ -643,7 +1034,7 @@ fn sun(plan: &Plan) -> Option<Sun> {
         high.sin(),
         -turn.cos() * high.cos(),
     ];
-    if plan.lighting == Lighting::Game {
+    if matches!(plan.lighting, Lighting::Game | Lighting::Old) {
         return Some(Sun {
             ways: vec![toward],
             color: sky.sun,
@@ -747,6 +1138,34 @@ fn zlightmap(
     })
 }
 
+fn layout(plan: &Plan, charts: &[Chart]) -> Result<Sheet, String> {
+    let game = matches!(plan.lighting, Lighting::Game | Lighting::Old);
+    let texel = if plan.lighting.modern() {
+        match (plan.draft, plan.lighting) {
+            (true, _) => 48.0,
+            (_, Lighting::Old) => 32.0,
+            (_, Lighting::High) => 8.0,
+            _ => 16.0,
+        }
+    } else if plan.draft && !game {
+        2.0 * TEXEL_MIN
+    } else {
+        TEXEL_MIN
+    };
+    Sheet::new(plan, texel, &TIGHT, |texel| sizes(charts, texel))
+}
+
+pub(crate) fn reuse(plan: &Plan, model: &Model, image: Image) -> Option<Baked> {
+    if plan.draft || !matches!(plan.lighting, Lighting::Normal | Lighting::High) {
+        return None;
+    }
+    let sheet = layout(plan, &model.charts).ok()?;
+    (image.width == sheet.side
+        && image.height == sheet.side
+        && image.pixels.len() == sheet.side * sheet.side)
+        .then_some(Baked { image, sheet })
+}
+
 pub fn bake(
     plan: &Plan,
     shape: &Shape,
@@ -755,24 +1174,41 @@ pub fn bake(
     sky_when_quick: usize,
     watch: &Watch<'_>,
 ) -> Result<Baked, String> {
+    let fixed = crate::objects::baked(plan);
+    let plan = fixed.as_ref().unwrap_or(plan);
     if plan.lighting == Lighting::Zlightmap {
         return zlightmap(plan, model, scene, watch);
     }
     let charts = &model.charts;
-    let game = plan.lighting == Lighting::Game;
-    let ways = if game {
+    if plan.lighting == Lighting::Off {
+        if !watch(1.0) {
+            return Err(STOPPED.into());
+        }
+        return Ok(Baked {
+            image: Image {
+                width: 16,
+                height: 16,
+                pixels: vec![[255; 4]; 256],
+            },
+            sheet: Sheet {
+                side: 16,
+                places: vec![[7; 2]; charts.len()],
+                sizes: vec![[1; 2]; charts.len()],
+                inset: 0.5,
+            },
+        });
+    }
+    let game = matches!(plan.lighting, Lighting::Game | Lighting::Old);
+    let ways = if game || (plan.lighting.modern() && plan.draft) {
         0
     } else if plan.draft {
         sky_when_quick
+    } else if plan.lighting == Lighting::Normal {
+        12
     } else {
         DOME
     };
-    let texel = if plan.draft && !game {
-        2.0 * TEXEL_MIN
-    } else {
-        TEXEL_MIN
-    };
-    let sheet = Sheet::new(plan, texel, &TIGHT, |texel| sizes(charts, texel))?;
+    let sheet = layout(plan, charts)?;
     let (sizes, places, image) = (&sheet.sizes, &sheet.places, sheet.side);
     let soft = if game { &[][..] } else { &plan.lights[..] };
     let even: Vec<Vec3> = sphere(SOFT).collect();
@@ -786,9 +1222,20 @@ pub fn bake(
             };
             let points = (0..count)
                 .map(|i| {
-                    let off = scaled(even[i * 5 % SOFT], light.size / 2.0);
+                    let off = scaled(
+                        even[i * 5 % SOFT],
+                        if plan.draft && plan.lighting.modern() {
+                            0.0
+                        } else {
+                            light.size / 2.0
+                        },
+                    );
                     let to = add(light.at, off);
-                    if light.size > 0.0 && shape.open(wide(to)) {
+                    let mut last = usize::MAX;
+                    if light.size > 0.0
+                        && shape.open(wide(to))
+                        && (!plan.lighting.modern() || !scene.blocked(light.at, to, &mut last))
+                    {
                         to
                     } else {
                         light.at
@@ -798,17 +1245,45 @@ pub fn bake(
             Lamp { light, points }
         })
         .collect();
-    let sun = sun(plan);
-    let faint = if plan.draft { 0.004 } else { 0.0005 };
+    let sun = if plan.lighting.modern() && model.looks.iter().all(|l| l.skin != "sky") {
+        None
+    } else {
+        sun(plan)
+    };
+    let faint = if plan.draft {
+        0.004
+    } else if plan.lighting == Lighting::Normal {
+        0.002
+    } else {
+        0.0005
+    };
     let (mut spots, mut glows) = (Vec::new(), Vec::new());
     for light in soft {
+        if plan.lighting.modern() && plan.draft {
+            break;
+        }
         if !watch(0.0) {
             return Err(STOPPED.to_owned());
         }
         let first = spots.len();
-        spots.extend(bounces(light, scene, if plan.draft { 8 } else { BOUNCES }));
+        spots.extend(bounces(
+            light,
+            scene,
+            if plan.draft {
+                8
+            } else if plan.lighting == Lighting::Normal {
+                24
+            } else {
+                BOUNCES
+            },
+        ));
+        if plan.lighting == Lighting::High {
+            for spot in &mut spots[first..] {
+                spot.color = scaled(spot.color, 1.55);
+            }
+        }
         let mut near = glow(&spots[first..], first, faint);
-        if plan.draft {
+        if plan.draft || plan.lighting.modern() {
             near.reach = near.reach.min(light.radius);
         }
         glows.push(near);
@@ -817,6 +1292,9 @@ pub fn bake(
         let first = spots.len();
         spots.extend(shafts(sun, model, scene, SHAFTS * ways / DOME));
         glows.push(glow(&spots[first..], first, faint));
+    }
+    if matches!(plan.lighting, Lighting::Normal | Lighting::High) {
+        panels(model, plan, &mut spots, &mut glows, faint);
     }
     let light = plan.sky.as_ref().map_or([0.0; 3], |s| s.light);
     let dome = if ways == 0 || light == [0.0; 3] || model.looks.iter().all(|l| l.skin != "sky") {
@@ -835,6 +1313,13 @@ pub fn bake(
             .collect()
     };
     let room = Room {
+        pools: shape
+            .bodies
+            .iter()
+            .filter(|body| crate::shaft::is_shaft(body) && body.place.list != "lights")
+            .flat_map(crate::shaft::panes)
+            .filter_map(Pool::from)
+            .collect(),
         plan,
         scene,
         lamps,
@@ -848,8 +1333,68 @@ pub fn bake(
     let lit = charts.iter().zip(sizes).filter(|(c, _)| c.lit);
     let whole: usize = lit.map(|(_, [w, h])| w * h).sum();
     let toll = Toll::new(whole, watch);
-    let results = each(charts.len(), |i| {
-        shaded(&room, &charts[i], sizes[i], &|texels| toll.pay(texels))
+    let base = stamp(&room);
+    let mut order = Vec::new();
+    let mut keys = Vec::with_capacity(charts.len());
+    for (i, chart) in charts.iter().enumerate() {
+        if !watch(0.0) {
+            return Err(STOPPED.into());
+        }
+        let [w, h] = sizes[i];
+        keys.push(chart_stamp(base.clone(), chart, [w, h]));
+        let step = if plan.lighting.modern() && !plan.draft && chart.lit {
+            32
+        } else {
+            w.max(h)
+        };
+        for y in (0..h).step_by(step) {
+            for x in (0..w).step_by(step) {
+                let tile = Tile {
+                    chart: i,
+                    x,
+                    y,
+                    width: step.min(w - x),
+                    height: step.min(h - y),
+                };
+                order.push((tile, tile.bounds(chart, [w, h])));
+            }
+        }
+    }
+    if let Some(eye) = EYE.get() {
+        order.sort_by_cached_key(|(_, bounds)| bounds.distance(eye) as u64);
+    }
+    let groups: Vec<_> = room
+        .glows
+        .iter()
+        .map(|g| {
+            let mut key = Stamp::default();
+            key.point(g.middle);
+            key.add(g.reach.to_bits());
+            for spot in &room.spots[g.spots.clone()] {
+                key.point(spot.at);
+                key.point(spot.normal);
+                key.point(spot.color);
+            }
+            key.id()
+        })
+        .collect();
+    let results = each(order.len(), |n| {
+        if !toll.pay(0) {
+            return None;
+        }
+        let (tile, bounds) = &order[n];
+        let i = tile.chart;
+        let key = tile_stamp(keys[i].clone(), &room, *tile, bounds, &groups);
+        let count = tile.width * tile.height;
+        if let Some(data) = key.get(count) {
+            return toll
+                .pay(if charts[i].lit { count } else { 0 })
+                .then_some(data);
+        }
+        shaded(&room, &charts[i], sizes[i], *tile, bounds, &|texels| {
+            toll.pay(texels)
+        })
+        .map(|pixels| key.put(pixels))
     })
     .map_err(|_| "the light calculation stopped".to_owned())?;
     if !toll.paid() {
@@ -857,12 +1402,15 @@ pub fn bake(
     }
 
     let mut pixels = vec![[0, 0, 0, 255]; image * image];
-    for (i, texels) in results.into_iter().enumerate() {
-        let ([x, y], [w, h]) = (places[i], sizes[i]);
-        for row in 0..=h {
-            for column in 0..=w {
-                pixels[(y + row) * image + x + column] =
-                    texels[row.min(h - 1) * w + column.min(w - 1)];
+    for ((tile, _), texels) in order.into_iter().zip(results) {
+        let ([x, y], [w, h]) = (places[tile.chart], sizes[tile.chart]);
+        let stride = tile.width;
+        for row in 0..tile.height + usize::from(tile.y + tile.height == h) {
+            let start = (y + tile.y + row) * image + x + tile.x;
+            let from = row.min(tile.height - 1) * stride;
+            pixels[start..start + stride].copy_from_slice(&texels[from..from + stride]);
+            if tile.x + stride == w {
+                pixels[start + stride] = texels[from + stride - 1];
             }
         }
     }
@@ -883,6 +1431,245 @@ mod tests {
     use crate::field::Field;
     use crate::{lit, map_files, read_files};
     use serde_json::{Value, json};
+
+    #[test]
+    fn a_bright_orange_pool_does_not_turn_white() {
+        let [r, g, b] = exposed([4., 2., 1.]);
+        assert!(r > 248 && (124..153).contains(&g) && b < 84);
+        assert_eq!(exposed([0.; 3]), [0; 3]);
+    }
+
+    #[test]
+    fn the_starter_lamp_casts_a_pool_on_the_floor() {
+        let text = include_str!("../../../editor/starts/room.json");
+        let mut value: Value = serde_json::from_str(text).unwrap();
+        value["lighting"] = json!("normal");
+        let plan = Plan::from_json(&value).unwrap();
+        let map = read_files(&map_files(&plan).unwrap()).unwrap();
+        let stats = crate::measure(&map);
+        let light = &stats["light"]["floors"];
+        let median = light["median"].as_f64().unwrap();
+        assert!((0.60..0.69).contains(&median), "{light}");
+        assert!(light["most"].as_f64().unwrap() > 0.95);
+        assert!(light["least"].as_f64().unwrap() < 0.42);
+        value["lighting"] = json!("old");
+        let old = lit(&value, false, &|_| true).unwrap();
+        assert!(old.image.pixels.iter().flatten().all(|v| v % 17 == 0));
+    }
+
+    #[test]
+    fn old_style_sun_enters_through_sky_but_not_through_a_ceiling_lamp() {
+        let mut plan = json!({
+            "lighting":"old","start":{"at":[0,0,300]},"exit":{"at":[0,0,-350],"angle":180},
+            "sky":{"light":[0,0,0],"sun":[1,1,1],"height":90},
+            "rooms":[{"name":"hall","min":[-448,0,-448],"max":[448,384,448]},
+                     {"name":"well","min":[-128,384,128],"max":[128,512,352],"sky":0}],
+            "lights":[{"at":[0,320,0],"lamp":"lightsquare","size":128,"power":0.1}]
+        });
+        let covered = floor(&plan, 0.);
+        let open = floor(&plan, 224.);
+        plan["sky"]["sun"] = json!([0., 0., 0.]);
+        assert_eq!(floor(&plan, 0.), covered);
+        assert!(floor(&plan, 224.) + 100 < open);
+    }
+
+    #[test]
+    fn a_crossbar_shadows_only_part_of_the_shaft() {
+        let mut plan = json!({
+            "lighting":"normal","start":{"at":[0,0,300]},"exit":{"at":[0,0,-350],"angle":180},
+            "sky":{"light":[0,0,0],"sun":[0.45,0.7,1.0],"height":90},
+            "rooms":[{"name":"hall","min":[-448,0,-448],"max":[448,384,448]},
+                     {"name":"well","min":[-196,384,-196],"max":[196,448,196],"shaft":true}],
+            "blocks":[{"min":[-208,320,-24],"max":[208,352,24]}]
+        });
+        let pool = floor(&plan, 112.);
+        assert!(pool > floor(&plan, 0.) + 50);
+        plan["rooms"][1]["shaft"] = json!(false);
+        assert!(pool > floor(&plan, 112.) + 50);
+    }
+
+    #[test]
+    fn gorge_draft_keeps_the_original_light_along_the_edge() {
+        let text = include_str!("../../../examples/outposts/plans/gorge.json");
+        let mut value: Value = serde_json::from_str(text).unwrap();
+        let old: Value = serde_json::from_str(include_str!("../tests/gorge-light.json")).unwrap();
+        value["lighting"] = json!("quarry");
+        value["ambient"] = old["ambient"].clone();
+        value["sky"] = old["sky"].clone();
+        for (lamp, previous) in value["lights"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .zip(old["lights"].as_array().unwrap())
+        {
+            lamp["color"] = previous[0].clone();
+            lamp["power"] = previous[1].clone();
+        }
+        let mut plan = Plan::from_json(&value).unwrap();
+        plan.draft = true;
+        let map = read_files(&map_files(&plan).unwrap()).unwrap();
+        let image = map.lightmap.unwrap();
+        assert_eq!(image.at(274, 287), [111, 56, 43, 255]);
+        assert_eq!(image.at(276, 287), [125, 62, 45, 255]);
+        assert_eq!(image.at(286, 287), [200, 103, 57, 255]);
+    }
+
+    #[test]
+    fn quality_levels_keep_the_old_default_and_stop_on_request() {
+        let mut plan = json!({
+            "rooms":[{"name":"test","min":[-256,0,-256],"max":[256,256,256]}],
+            "lights":[{"at":[0,192,0],"radius":420}]
+        });
+        let legacy = lit(&plan, false, &|_| true).unwrap();
+        plan["lighting"] = json!("quarry");
+        assert_eq!(legacy.image, lit(&plan, false, &|_| true).unwrap().image);
+        plan["lighting"] = json!("off");
+        assert!(
+            lit(&plan, false, &|_| true)
+                .unwrap()
+                .image
+                .pixels
+                .iter()
+                .all(|p| *p == [255; 4])
+        );
+        let mut widths = vec![];
+        for mode in ["old", "normal", "high"] {
+            plan["lighting"] = json!(mode);
+            assert!(matches!(lit(&plan,false,&|_|false),Err(s) if s==STOPPED));
+            let calls = AtomicUsize::new(0);
+            let cold = lit(&plan, false, &|_| {
+                calls.fetch_add(1, Ordering::Relaxed);
+                true
+            })
+            .unwrap()
+            .image;
+            widths.push(cold.width);
+            let uncached = calls.swap(0, Ordering::Relaxed);
+            let warm = lit(&plan, false, &|_| {
+                calls.fetch_add(1, Ordering::Relaxed);
+                true
+            })
+            .unwrap();
+            assert_eq!(cold, warm.image);
+            assert!(calls.load(Ordering::Relaxed) * 2 < uncached);
+        }
+        assert!(widths[2] > widths[0]);
+    }
+
+    #[test]
+    fn a_luminous_panel_colours_the_floor_and_zero_turns_it_off() {
+        let mut plan = json!({"lighting":"normal","ambient":[0,0,0],"rooms":[
+            {"name":"room","min":[-128,0,-128],"max":[128,192,128],"faces":{"ceiling":{"texture":"redlight"}}}
+        ]});
+        let read = |v: &Value| {
+            let lit = lit(v, false, &|_| true).unwrap();
+            let mut value = [0; 3];
+            for vertex in &lit.mesh.vertices {
+                if vertex.at[1] != 0.0 {
+                    continue;
+                }
+                let [u, v] = vertex.light_uv;
+                let [r, g, b, _] = lit.image.at(
+                    (u * lit.image.width as f32) as usize,
+                    (v * lit.image.height as f32) as usize,
+                );
+                if r > value[0] {
+                    value = [r, g, b];
+                }
+            }
+            value
+        };
+        let on = read(&plan);
+        assert!(on[0] > on[1] && on[0] > 10, "{on:?}");
+        plan["rooms"][0]["faces"]["ceiling"]["emission"] = json!(0);
+        assert_eq!(read(&plan), [0; 3]);
+        plan["rooms"][0]["faces"]["ceiling"]["emission"] = json!(401);
+        assert!(Plan::from_json(&plan).is_err());
+    }
+
+    #[test]
+    fn coloured_floors_tint_the_wall_but_light_stops_at_the_partition() {
+        let mut plan = json!({
+            "lighting":"normal","ambient":[0,0,0],
+            "start":{"at":[0,0,256]}, "exit":{"at":[0,0,480]},
+            "rooms":[{"name":"near","min":[-256,0,8],"max":[256,256,520],"floor":"redcarpet"},
+                     {"name":"far","min":[-256,0,-520],"max":[256,256,-8]}],
+            "lights":[{"at":[0,144,256],"color":[1,1,1],"power":0.4,"radius":1024}]
+        });
+        let reflected = |v: &Value| {
+            let lit = lit(v, false, &|_| true).unwrap();
+            let mut tint = 0;
+            for tri in 0..lit.mesh.triangles.len() {
+                let corners = lit.mesh.corners(tri);
+                if corners.iter().all(|v| v.at[0] == 256.0 && v.at[2] > 0.0) {
+                    for v in corners {
+                        let [r, _, b, _] = lit.image.near(v.light_uv);
+                        tint += i32::from(r) - i32::from(b);
+                    }
+                }
+            }
+            tint
+        };
+        let red = reflected(&plan);
+        plan["rooms"][0]["floor"] = json!("bluecarpet");
+        let blue = reflected(&plan);
+        assert!(red > 0 && blue < 0, "{red} {blue}");
+        for z in [-24.0, -64.0, -300.0] {
+            assert_eq!(floor(&plan, z), 0, "{z}");
+        }
+    }
+
+    #[test]
+    fn a_lamp_at_one_end_of_a_long_floor_only_invalidates_local_tiles() {
+        let mut plan = json!({
+            "lighting":"normal","rooms":[{"name":"long","min":[-3200,0,-192],"max":[3200,256,192]}],
+            "lights":[{"at":[-2752,200,0],"radius":330,"power":0.625}]
+        });
+        let run = |v: &Value| {
+            let work = AtomicUsize::new(0);
+            let image = lit(v, false, &|_| {
+                work.fetch_add(1, Ordering::Relaxed);
+                true
+            })
+            .unwrap()
+            .image;
+            (image, work.load(Ordering::Relaxed))
+        };
+        let (before, cold) = run(&plan);
+        plan["lights"][0]["at"][0] = json!(-2512);
+        let (edited, changed) = run(&plan);
+        assert_ne!(before, edited);
+        assert!(changed * 2 < cold, "{changed} {cold}");
+        plan["ambient"] = json!([0.12, 0.12, 0.12]);
+        assert_eq!(edited, run(&plan).0);
+    }
+
+    #[test]
+    fn edited_light_only_repaints_nearby_charts() {
+        let mut plan = json!({
+            "lighting":"normal",
+            "rooms":[{"name":"a","min":[-256,0,-256],"max":[256,256,256]},
+                     {"name":"b","min":[3000,0,-256],"max":[3500,256,256]}],
+            "lights":[{"at":[0,192,0],"radius":460,"power":0.791}]
+        });
+        let count = AtomicUsize::new(0);
+        let run = |v: &Value| {
+            count.store(0, Ordering::Relaxed);
+            let image = lit(v, false, &|_| {
+                count.fetch_add(1, Ordering::Relaxed);
+                true
+            })
+            .unwrap()
+            .image;
+            (image, count.load(Ordering::Relaxed))
+        };
+        let (before, cold) = run(&plan);
+        plan["lights"][0]["power"] = json!(0.392);
+        let (after, edit) = run(&plan);
+        assert_ne!(before, after);
+        assert!(edit < cold, "{edit} {cold}");
+        assert_eq!(after, run(&plan).0);
+    }
 
     #[test]
     fn linear_light_stops_at_the_radius_and_uses_ambient_as_a_floor() {

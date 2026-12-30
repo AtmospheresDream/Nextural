@@ -7,6 +7,15 @@
 
 #define NX_CONTENT_PICTURES_MAX (UINT64_C(1) << 30)
 #define NX_CONTENT_SOUNDS_MAX (UINT64_C(512) << 20)
+#define NX_CONTENT_REFLECTIONS_MAX UINT64_C(9519632)
+
+static inline int nx_reflections_too_large(const char *path, uint64_t size)
+{
+    if (!path || size <= NX_CONTENT_REFLECTIONS_MAX)
+        return 0;
+    const char *leaf = strrchr(path, '/');
+    return !strcmp(leaf ? leaf + 1 : path, "map.nxr");
+}
 
 #ifdef __cplusplus
 extern "C" {
@@ -66,6 +75,7 @@ nx_content_err nx_content_filter(const void *data, size_t len, const char *mod_i
 nx_content_err nx_content_mover(const void *data, size_t len, const void *meshes,
                                 size_t meshes_len, const char *mod_id,
                                 nx_content_script *out, nx_content_log_fn log, void *ctx);
+int nx_content_needs_two(int zone, const void *data, size_t len);
 nx_content_err nx_content_zone(void *data, size_t len, const void *meshes, size_t meshes_len,
                                nx_content_log_fn log, void *ctx);
 nx_content_err nx_content_bones(const void *skeleton, size_t skeleton_len, const void *animation,

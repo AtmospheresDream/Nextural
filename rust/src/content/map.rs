@@ -5,7 +5,58 @@ use super::{
 };
 use core::ops::Range;
 
-pub const VIS_MAX: usize = 512;
+pub const OLD_VIS_MAX: usize = 512;
+pub const VIS_MAX: usize = 1024;
+pub const ZONES_MAX: usize = 4095;
+pub const SURFACES_MAX: usize = 8191;
+
+pub fn spaced(boxes: &[([f32; 3], [f32; 3])]) -> bool {
+    if boxes.len() > VIS_MAX {
+        return false;
+    }
+    let mut neighbours = Vec::<u8>::with_capacity(boxes.len());
+    for &(a, b) in boxes {
+        let axes = || a.into_iter().zip(b);
+        if axes().any(|(lo, hi)| !(lo >= -WORLD_MAX && hi <= WORLD_MAX && lo < hi)) {
+            return false;
+        }
+        let mut here = 0u8;
+        for (&(c, d), other) in boxes.iter().zip(&mut neighbours) {
+            let pairs = || axes().zip(c.into_iter().zip(d));
+            if pairs().any(|((lo, hi), (min, max))| lo > max || min > hi) {
+                continue;
+            }
+            match pairs()
+                .filter(|((lo, hi), (min, max))| lo == max || min == hi)
+                .count()
+            {
+                0 => return false,
+                1 => {
+                    here = here.saturating_add(1);
+                    *other = other.saturating_add(1);
+                    if here > 15 || *other > 15 {
+                        return false;
+                    }
+                }
+                _ => (),
+            }
+        }
+        neighbours.push(here);
+    }
+    true
+}
+
+pub(super) fn zone(data: &[u8]) -> Result {
+    let mut count = 0usize;
+    walk(data, false, |tag, _| {
+        count = count.saturating_add(usize::from(tag.eq_ignore_ascii_case(b"zone")))
+    })?;
+    if count > ZONES_MAX {
+        Err(Error::Count)
+    } else {
+        Ok(())
+    }
+}
 const SAND_MAX: f64 = 16_384.0 * 16_384.0;
 const SAND_SIDE_MIN: f64 = 512.0;
 const DEBRIS_MAX: u32 = 1000;
@@ -46,7 +97,9 @@ pub(super) fn surfaces(data: &[u8]) -> Result {
     let mut ranges = Vec::new();
     let mut known = true;
     let mut inside = true;
-    walk(data, false, |_, row| {
+    let mut surfaces = 0usize;
+    walk(data, false, |tag, row| {
+        surfaces = surfaces.saturating_add(usize::from(tag.eq_ignore_ascii_case(b"mesh")));
         inside &= !leads_out(row);
         match index(row, b"start").zip(index(row, b"num")) {
             Some((_, 0)) => {}
@@ -54,6 +107,9 @@ pub(super) fn surfaces(data: &[u8]) -> Result {
             None => known = false,
         }
     })?;
+    if surfaces > SURFACES_MAX {
+        return Err(Error::Count);
+    }
     if !inside {
         return Err(Error::Outside);
     }
@@ -92,6 +148,7 @@ fn place(data: &[u8], part: &[u8]) -> Range<usize> {
 pub(super) fn unsafe_rows(data: &[u8], meshes: &[Mesh<'_>]) -> Result<Vec<Row>> {
     let mut found = Vec::new();
     let mut vis = Vec::new();
+    let mut boxes = Vec::new();
     let mut sand = 0.0;
     let mut debris = 0u32;
     let mut known: Vec<&[u8]> = meshes.iter().map(|mesh| mesh.name).collect();
@@ -114,6 +171,10 @@ pub(super) fn unsafe_rows(data: &[u8], meshes: &[Mesh<'_>]) -> Result<Vec<Row>> 
                 found.push((at, words, Error::Mesh));
             }
         } else if kind == b"vis" {
+            if boxes.len() < VIS_MAX {
+                let at = |key: &[u8; 2]| number(row, key).unwrap_or(f32::NAN);
+                boxes.push(([b"x0", b"y0", b"z0"].map(at), [b"x1", b"y1", b"z1"].map(at)));
+            }
             vis.push((at, words, Error::Zone));
         } else if kind.windows(7).any(|word| word == b"sandbox") {
             let area = side(row, b"x0", b"x1").zip(side(row, b"z0", b"z1"));
@@ -133,7 +194,7 @@ pub(super) fn unsafe_rows(data: &[u8], meshes: &[Mesh<'_>]) -> Result<Vec<Row>> 
     if found.len().max(vis.len()) > ROWS_MAX {
         return Err(Error::Count);
     }
-    if vis.len() > VIS_MAX {
+    if vis.len() > VIS_MAX || vis.len() > OLD_VIS_MAX && !spaced(&boxes) {
         found.append(&mut vis);
         found.sort_unstable_by_key(|(at, _, _)| *at);
     }
@@ -148,4 +209,23 @@ pub(super) fn unsafe_rows(data: &[u8], meshes: &[Mesh<'_>]) -> Result<Vec<Row>> 
         rows.push((line, words, why));
     }
     Ok(rows)
+}
+
+pub(super) fn needs_two(zone: bool, data: &[u8]) -> bool {
+    if !zone {
+        let Some(header) = data.first_chunk::<8>() else {
+            return false;
+        };
+        let [a, b, c, d, e, f, g, h] = *header;
+        return u32::from_le_bytes([a, b, c, d]) > super::MODEL_TRIANGLES_MAX
+            || u32::from_le_bytes([e, f, g, h]) > super::MODEL_VERTICES_MAX;
+    }
+    let mut vis = 0usize;
+    walk(data, false, |_, row| {
+        vis = vis.saturating_add(usize::from(
+            value(row, b"type").eq_ignore_ascii_case(b"vis"),
+        ))
+    })
+    .is_ok()
+        && vis > OLD_VIS_MAX
 }

@@ -16,16 +16,20 @@ struct Node {
 }
 
 struct Triangle {
+    source: usize,
     corner: Vec3,
     first: Vec3,
     second: Vec3,
     sky: bool,
+    tint: Vec3,
 }
 
 pub struct Hit {
+    pub source: usize,
     pub part: f32,
     pub normal: Vec3,
     pub sky: bool,
+    pub tint: Vec3,
 }
 
 pub struct Scene {
@@ -65,9 +69,44 @@ fn weight((count, min, max): Bin) -> f32 {
 }
 
 impl Scene {
+    pub fn nearby(&self, point: Vec3, radius: f32, mut visit: impl FnMut(usize) -> bool) {
+        let mut stack = [0u32; 64];
+        let mut top = usize::from(!self.nodes.is_empty());
+        while top > 0 {
+            top -= 1;
+            let node = &self.nodes[stack[top] as usize];
+            let d = [0, 1, 2].map(|i| {
+                (node.min[i] - point[i])
+                    .max(point[i] - node.max[i])
+                    .max(0.0)
+            });
+            if dot(d, d) >= radius * radius {
+                continue;
+            }
+            if node.count == 0 {
+                stack[top] = node.first;
+                stack[top + 1] = node.first + 1;
+                top += 2;
+            } else {
+                for i in node.first..node.first + node.count {
+                    if !visit(self.triangles[i as usize].source) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(test)]
     pub fn new(corners: impl Iterator<Item = ([Vec3; 3], bool)>, quick: bool) -> Self {
+        Self::coloured(corners.map(|(tri, sky)| (tri, sky, [1.0; 3])), quick)
+    }
+
+    pub fn coloured(corners: impl Iterator<Item = ([Vec3; 3], bool, Vec3)>, quick: bool) -> Self {
         let triangles: Vec<Triangle> = corners
-            .map(|([a, b, c], sky)| Triangle {
+            .enumerate()
+            .map(|(source, ([a, b, c], sky, tint))| Triangle {
+                source,
+                tint,
                 corner: a,
                 first: sub(b, a),
                 second: sub(c, a),
@@ -88,6 +127,18 @@ impl Scene {
             out.grow(0, 0, out.triangles.len(), if quick { 0 } else { DEEP });
         }
         out
+    }
+
+    pub fn stamp(&self) -> crate::light_cache::Stamp {
+        let mut stamp = crate::light_cache::Stamp::default();
+        stamp.add(self.triangles.len());
+        for t in &self.triangles {
+            stamp.point(t.corner);
+            stamp.point(t.first);
+            stamp.point(t.second);
+            stamp.add(t.sky);
+        }
+        stamp
     }
 
     fn part(&mut self, from: usize, to: usize) -> Option<usize> {
@@ -256,9 +307,11 @@ impl Scene {
                 1.0
             };
             Hit {
+                source: t.source,
                 part,
                 normal: normal.map(|v| v / size * flip),
                 sky: t.sky,
+                tint: t.tint,
             }
         })
     }

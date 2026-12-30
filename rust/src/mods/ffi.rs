@@ -363,6 +363,7 @@ fn parse_active(
         export(sel.ids, &mut a.enabled, &mut a.enabled_count).map_err(oom)?;
         a.last_campaign = sel.last;
         a.allow_hash_mismatch = sel.mismatch;
+        a.lighting = sel.lighting;
         if let Some(value) = trace {
             *value = i32::from(sel.trace_vfs);
         }
@@ -561,6 +562,7 @@ pub extern "C" fn nx_mod_active_write_trace(
             a.last_campaign.cstr()?.to_str().map_err(|_| E::Value)?,
             a.allow_hash_mismatch,
             trace != 0,
+            a.lighting,
         )
     });
     write_config(dir, c"active.txt", data)

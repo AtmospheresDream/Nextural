@@ -724,7 +724,7 @@ fn reference_mutations() -> Result {
         (b"a.luau", TEXT, 0x90889ae6),
         (b"a.script", b"ADDMAP demo__room\n", 0xa1dae9fa),
         (b"a.mdx4", mdx4, 0xa51cb25d),
-        (b"map.mdx4", mdx4, 0xbe68c3f4),
+        (b"map.mdx4", mdx4, 0xed440470),
         (b"a.xskb", &xskb, 0x4e0ef602),
         (b"a.xska", &xska, 0xb17a1688),
     ];
@@ -927,6 +927,13 @@ fn level_mesh_work() {
     assert_eq!(trial(b"map.mdx4", &level(15, 65536.0)), Ok(()));
     assert_eq!(trial(b"map.mdx4", &level(16, 65536.0)), Err(Error::Count));
     assert_eq!(trial(b"map.mdx4", &level(30000, 512.0)), Ok(()));
+    let full = level(393_216, 1.);
+    assert!(super::map::needs_two(false, &full));
+    assert!(!super::map::needs_two(false, &words(&[131072, 262144])));
+    assert!(super::map::needs_two(false, &words(&[131072, 262145])));
+    assert_eq!(trial(b"map.mdx4", &full), Ok(()));
+    assert_eq!(trial(b"a.mdx4", &full), Err(Error::Count));
+    assert_eq!(trial(b"map.mdx4", &level(393_217, 1.)), Err(Error::Count));
 }
 
 #[test]
@@ -961,7 +968,7 @@ fn surface_ranges() {
         "<mesh/>",
         "<mesh num='12'/>",
         "<mesh start='12' num='4'/><mesh start='0' num='12'/><mesh start='3' num='0'/>",
-        "<mesh start='131071' num='1'/>",
+        "<mesh start='393215' num='1'/>",
     ] {
         assert_eq!(surf(good), Ok(()), "{good}");
     }
@@ -973,7 +980,7 @@ fn surface_ranges() {
         "<mesh start=' 1' num='1'/>",
         "<mesh start='+1' num='1'/>",
         "<mesh start='4294967295' num='1'/>",
-        "<mesh start='131071' num='2'/>",
+        "<mesh start='393215' num='2'/>",
         "<mesh num='12'/><mesh num='12'/>",
         "<mesh start='0' num='12'/><mesh start='11' num='1'/>",
     ] {
@@ -1177,7 +1184,33 @@ fn debris_pieces() {
 #[test]
 fn vis_boxes() {
     let vis = |count| "<zone spec='zone' type='vis'/>\n".repeat(count);
+    for n in [512, 513] {
+        assert_eq!(
+            super::map::needs_two(true, format!("<vecsurf>{}</vecsurf>", vis(n)).as_bytes()),
+            n > 512
+        );
+    }
     assert_eq!(rows_out(&vis(512), &[]), []);
+    let strip = |n: usize| {
+        (0..n)
+            .map(|x| {
+                format!(
+                    "<zone spec='zone' type='vis' x0='{x}' x1='{}' y1='100' z1='100'/>\n",
+                    x + 1
+                )
+            })
+            .collect::<String>()
+    };
+    assert_eq!(rows_out(&strip(1024), &[]), []);
+    assert_eq!(rows_out(&strip(1025), &[]).len(), 1025);
+    assert_eq!(
+        rows_out(
+            &"<zone spec='zone' type='vis' x1='100' y1='100' z1='100'/>\n".repeat(513),
+            &[]
+        )
+        .len(),
+        513
+    );
     let belt = "<zone spec='mover' type='conveyor'/>\n";
     let out = rows_out(&[vis(300), belt.to_owned(), vis(213)].concat(), &[]);
     assert_eq!(out.len(), 514);
@@ -1534,4 +1567,35 @@ fn blocks_of_scripts_are_closed() {
         let why = super::script(bad.as_bytes()).err().unwrap_or_default();
         assert!(why.contains(told), "{bad}: {why}");
     }
+}
+
+#[test]
+fn a_volume_checks_every_wisp_and_lit_section() -> Result {
+    let mut file = named(b"mdx4vec", 1, b"Light");
+    file.extend(words(&[10, 20, 0]));
+    file.resize(68 + 80 + 10 * 12, 0);
+    let start = file.len();
+    let mut fields = [[0.3125, 0.78125], [8., 1.], [0.3, 32.], [1., 3.]].repeat(4);
+    fields.extend([[0.3125, 0.875], [0., 0.], [1., 1.], [1., 0.3]]);
+    for [u, v] in fields {
+        file.extend(floats(&[0., 0., 0., 1. / 128., 1. / 128., u, v, 0.]));
+    }
+    assert!(super::binary::meshes(&file).is_ok());
+    for (i, offset, value) in [
+        (1, 20, 0.),
+        (3, 24, 9.),
+        (7, 20, 2.),
+        (12, 24, 1.),
+        (17, 20, 1.),
+        (18, 24, f32::NAN),
+        (19, 20, 4.),
+    ] {
+        let mut copy = file.clone();
+        let index = start + 32 * i + offset;
+        copy.get_mut(index..index + 4)
+            .ok_or(Error::Frame)?
+            .copy_from_slice(&value.to_le_bytes());
+        assert!(matches!(super::binary::meshes(&copy), Err(Error::Frame)));
+    }
+    Ok(())
 }

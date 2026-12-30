@@ -439,9 +439,12 @@ impl Print {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Coat {
+    pub emission: Option<u16>,
     pub name: String,
     pub skin: String,
     pub glows: Option<bool>,
+    pub reflection: Option<u8>,
+    pub roughness: Option<u8>,
     pub print: Option<Print>,
 }
 
@@ -490,9 +493,12 @@ impl Coats {
             } else {
                 worn(faces, piece).map(|(name, dress)| {
                     out.list.push(Coat {
+                        emission: dress.emission,
                         name: name.clone(),
                         skin: dress.skin.clone(),
                         glows: dress.glows,
+                        reflection: dress.reflection,
+                        roughness: dress.roughness,
                         print: print(pieces, piece, texture, dress),
                     });
                     out.list.len() - 1

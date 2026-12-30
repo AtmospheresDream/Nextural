@@ -1,3 +1,5 @@
+mod cli_skins;
+
 use nxmap::endless::floor_files;
 use nxmap::{
     Plan, Problem, Weight, check, check_textures, describe, geometry, guide_faults, measure,
@@ -18,7 +20,7 @@ const USAGE: &str = "usage:
   nxmap measure <level folder> [game folder]
   nxmap measure <game folder> <file to write>
   nxmap check <level folder> [game folder]
-  nxmap build <plan.json> <level folder to write>
+  nxmap build <plan.json> <level folder to write> [--game <game folder>] [--mod <mod folder>]
   nxmap floor <seed> <floor> <level folder to write>
   nxmap guide <game folder> <docs/design folder>";
 
@@ -72,14 +74,17 @@ fn run(args: &[&str]) -> Result<(String, bool), String> {
         }
         ["check", level] => return found(level, None),
         ["check", level, game] => return found(level, Some(game)),
-        ["build", plan, out] => {
+        ["build", plan, out, options @ ..] => {
             let mut text = String::new();
             std::fs::File::open(plan)
                 .and_then(|file| file.take(PLAN_MAX).read_to_string(&mut text))
                 .map_err(|e| format!("{plan}: {e}"))?;
             let value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
                 .map_err(|e| format!("{plan}: {e}"))?;
-            let files = write_map(&Plan::from_json(&value)?, Path::new(out))?;
+            let read = cli_skins::reader(Path::new(plan), options)?;
+            let files = nxmap::reflection::with_textures(read, || {
+                write_map(&Plan::from_json(&value)?, Path::new(out))
+            })?;
             let problems = geometry(&value).problems;
             let problems: Vec<Value> = problems.iter().map(Problem::to_json).collect();
             json!({"files": files, "problems": problems})

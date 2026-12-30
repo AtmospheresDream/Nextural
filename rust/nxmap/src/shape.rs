@@ -286,6 +286,10 @@ fn called(plan: &Plan, place: Place, key: &str, name: &str) -> Result<usize> {
     }
 }
 
+pub(crate) fn window_direction(plan: &Plan, p: &Passage, place: Place) -> Option<(usize, f64)> {
+    way(plan, p, place).ok().map(|w| (w.axis, w.sign))
+}
+
 fn way(plan: &Plan, p: &Passage, place: Place) -> Result<Way> {
     let a = Footprint::new(&plan.rooms[called(plan, place, "from", &p.from)?]);
     let b = Footprint::new(&plan.rooms[called(plan, place, "to", &p.to)?]);
@@ -1385,11 +1389,13 @@ impl Shape {
         }
         for (place, min, max) in reach {
             let inner = [0, 1, 2].map(|a| (min[a] + 1.0, max[a] - 1.0));
+            let Some(swept) =
+                Brush::cuboid(inner.map(|r| r.0.min(r.1)), inner.map(|r| r.1.max(r.0)))
+            else {
+                continue;
+            };
             for (air, room) in out.airs.iter().zip(&rooms) {
-                let stuck = air.parts.iter().any(|b| {
-                    Brush::cuboid(inner.map(|r| r.0.min(r.1)), inner.map(|r| r.1.max(r.0)))
-                        .is_some_and(|swept| overlap(b, &swept))
-                });
+                let stuck = air.parts.iter().any(|b| overlap(b, &swept));
                 if stuck {
                     let what = format!(
                         "the open door would stick into room `{room}`; choose another `opens`"
@@ -1463,6 +1469,7 @@ impl Shape {
                 out.masses.extend(faults.keep(made));
             }
         }
+        crate::shaft::add(&mut out, plan);
         out.chain(plan, &mut faults);
         (out, faults)
     }

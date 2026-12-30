@@ -7,9 +7,7 @@ use crate::walk::{BODY, CROUCH, RADIUS, Rule, SPRINT, STAND, Walk};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const SURFACES_MAX: usize = 8_191;
-pub const ZONES_MAX: usize = 4_095;
-pub const SECTORS_MAX: usize = 2_047;
+pub use nxparse::content::{SURFACES_MAX, VIS_MAX as SECTORS_MAX, ZONES_MAX};
 pub const COORDINATE_MAX: f32 = 32_000.0;
 const REPEATS: usize = 12;
 const SAMPLES: usize = 3_000;
@@ -220,6 +218,20 @@ fn files(map: &Map, report: &mut Report) {
 
 fn limits(map: &Map, report: &mut Report) {
     let sectors = map.zones.iter().filter(|z| z.is("zone", "vis")).count();
+    if sectors > nxparse::content::OLD_VIS_MAX && sectors <= SECTORS_MAX {
+        let boxes: Vec<_> = map
+            .zones_of("zone")
+            .filter(|z| z.kind == "vis")
+            .map(|z| (z.min, z.max))
+            .collect();
+        if !nxparse::content::spaced(&boxes) {
+            report.error(
+                "limit",
+                "Keep the vis boxes apart and give each at most 15 neighbours.".into(),
+                None,
+            );
+        }
+    }
     for (what, count, most) in [
         ("surfaces", map.surfaces.len(), SURFACES_MAX),
         ("rows in map.zone", map.zones.len(), ZONES_MAX),
@@ -228,7 +240,7 @@ fn limits(map: &Map, report: &mut Report) {
         if count > most {
             report.error(
                 "limit",
-                format!("{count} {what}; the game keeps {most}"),
+                format!("{count} {what}. Nextural takes {most}"),
                 None,
             );
         }

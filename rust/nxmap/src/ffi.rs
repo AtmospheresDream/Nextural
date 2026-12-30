@@ -24,6 +24,13 @@ pub(crate) fn aside() -> bool {
 
 pub(crate) fn step_aside() {
     ASIDE.set(true);
+    #[cfg(target_os = "linux")]
+    {
+        unsafe extern "C" {
+            fn nice(inc: c_int) -> c_int;
+        }
+        unsafe { nice(8) };
+    }
     #[cfg(windows)]
     {
         unsafe extern "system" {
@@ -99,4 +106,116 @@ extern "C" fn nx_floor_build(
 extern "C" fn nx_floor_mood(seed: u32, floor: u32, each: Each, ctx: *mut c_void) -> c_int {
     let (music, sky) = mood(seed, floor);
     each(ctx, music.as_ptr(), music.len(), sky.as_ptr(), sky.len())
+}
+
+use crate::reflection::{Corner, Reflections};
+
+pub(crate) struct Mirrors {
+    rays: Vec<crate::rays::RayCorner>,
+    pub(crate) map: Reflections,
+    scratch: Vec<Corner>,
+    highlights: Vec<crate::moving::Corner>,
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nx_reflections(
+    data: *const u8,
+    bytes: usize,
+    level: u8,
+    info: &mut [u32; 3],
+) -> *mut Mirrors {
+    if data.is_null() || bytes > nxparse::content::reflection::MAX_BYTES || level > 3 {
+        return std::ptr::null_mut();
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(data, bytes) };
+    let Some(map) = Reflections::read(bytes, level) else {
+        return std::ptr::null_mut();
+    };
+    let mut scratch = Vec::new();
+    if scratch
+        .try_reserve_exact(nxparse::content::reflection::TRIANGLES * 3)
+        .is_err()
+    {
+        return std::ptr::null_mut();
+    }
+    *info = [map.quality.into(), map.rooms.len() as u32, map.side as u32];
+    Box::into_raw(Box::new(Mirrors {
+        map,
+        scratch,
+        highlights: Vec::new(),
+        rays: Vec::with_capacity(4096),
+    }))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nx_reflection_pixels(m: &Mirrors, index: usize) -> *const u8 {
+    m.map
+        .rooms
+        .get(index)
+        .map_or(std::ptr::null(), |room| room.pixels.as_ptr().cast())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nx_reflection_vertices(
+    m: &mut Mirrors,
+    index: usize,
+    eye: &[f32; 3],
+    grid: &[f32; 16],
+    clear: c_int,
+    count: &mut usize,
+) -> *const Corner {
+    *count = 0;
+    let Some(room) = m.map.rooms.get(index) else {
+        return std::ptr::null();
+    };
+    room.vertices(*eye, grid, clear != 0, &mut m.scratch);
+    *count = m.scratch.len();
+    m.scratch.as_ptr()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nx_reflection_free(m: *mut Mirrors) {
+    if !m.is_null() {
+        unsafe { drop(Box::from_raw(m)) }
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nx_highlights(
+    m: &mut Mirrors,
+    eye: &[f32; 3],
+    grid: &[f32; 16],
+    count: &mut usize,
+) -> *const crate::moving::Corner {
+    m.map.highlights(*eye, grid, &mut m.highlights);
+    *count = m.highlights.len();
+    m.highlights.as_ptr()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nx_highlight_masks(m: &Mirrors, height: &mut u32) -> *const u8 {
+    let masks = &m.map.field.masks;
+    *height = (masks.len() / nxparse::content::reflection::MASK_WIDTH) as u32;
+    masks.as_ptr().cast()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nx_light_rays(
+    m: &mut Mirrors,
+    data: *const crate::Vertex,
+    count: usize,
+    eye: &[f32; 3],
+    forward: &[f32; 3],
+    time: f32,
+    quality: u8,
+    n: &mut usize,
+) -> *const crate::rays::RayCorner {
+    *n = 0;
+    if data.is_null() || !data.is_aligned() || count > 160 {
+        return std::ptr::null();
+    }
+    let vertices = unsafe { std::slice::from_raw_parts(data, count) };
+    crate::rays::project(vertices, *eye, *forward, time, quality, &mut m.rays);
+    *n = m.rays.len();
+    m.rays.as_ptr()
 }

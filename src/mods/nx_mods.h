@@ -69,9 +69,10 @@ typedef struct {
     int32_t game_build;
     nx_mod_scope scope;
     nx_mod_net net;
-    unsigned memory_mb;
+    unsigned players, memory_mb;
     int script_required;
     nx_mod_path script, gamedata[NX_MODS_GAMEDATA_MAX];
+    uint8_t format;
     size_t gamedata_count;
     nx_mod_version saves_from[NX_MODS_SAVES_FROM_MAX];
     size_t saves_from_count;
@@ -90,6 +91,7 @@ typedef struct {
     nx_mod_id *enabled;
     size_t enabled_count;
     char last_campaign[58];
+    unsigned char lighting;
     int allow_hash_mismatch;
 } nx_mod_active;
 typedef struct { nx_mod_id *ids; size_t count; } nx_mod_order;

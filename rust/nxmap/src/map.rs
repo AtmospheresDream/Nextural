@@ -24,6 +24,7 @@ const FILE_MAX: u64 = 128 << 20;
 const ROWS_MAX: usize = 16_384;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
 pub struct Vertex {
     pub at: Vec3,
     pub uv: [f32; 2],
@@ -251,6 +252,7 @@ pub struct Fault {
 
 #[derive(Clone, Debug, Default)]
 pub struct Map {
+    pub reflections: Vec<u8>,
     pub name: String,
     pub path: PathBuf,
     pub files: BTreeMap<String, u64>,
@@ -370,6 +372,11 @@ impl Store<'_> {
                 if !meta.is_file() {
                     return Err("is a link or a special file".into());
                 }
+                if name.eq_ignore_ascii_case(crate::reflection::FILE)
+                    && meta.len() > content::reflection::MAX_BYTES as u64
+                {
+                    return Err("room pictures too large".into());
+                }
                 if meta.len() > FILE_MAX {
                     return Err(format!("larger than {} MiB", FILE_MAX >> 20));
                 }
@@ -429,7 +436,7 @@ impl Row {
     }
 }
 
-fn mesh(raw: &content::Mesh<'_>) -> Mesh {
+pub(crate) fn mesh(raw: &content::Mesh<'_>) -> Mesh {
     let vertices = raw.vertices.iter().map(|bytes| {
         let words = bytes.as_chunks::<4>().0;
         let mut f = [0.0; 7];
@@ -477,7 +484,7 @@ fn surfaces(data: &[u8]) -> Result<Vec<Surface>, String> {
     Ok(out)
 }
 
-fn zones(data: &[u8]) -> Result<Vec<Zone>, String> {
+pub(crate) fn zones(data: &[u8]) -> Result<Vec<Zone>, String> {
     let mut out = Vec::new();
     content::elements(data, |tag, pairs| {
         if tag == b"zone" && out.len() < ROWS_MAX {
@@ -670,6 +677,10 @@ fn load(place: &Store<'_>, dir: &Path) -> Result<Map, String> {
                 .for_each(|(line, reason)| note(Some(line), reason.to_owned())),
         }
         let parsed = match lower.as_str() {
+            crate::reflection::FILE => {
+                map.reflections = data;
+                Ok(())
+            }
             SURFACES => surfaces(&data).map(|v| map.surfaces = v),
             ZONES => zones(&data).map(|v| map.zones = v),
             MOVER_DATA => content::mover_meshes(&data)

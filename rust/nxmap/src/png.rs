@@ -25,6 +25,15 @@ impl Image {
     }
 
     pub fn decode(data: &[u8]) -> Option<Self> {
+        Self::read_png(data, false)
+    }
+
+    pub fn preview(data: &[u8]) -> Option<Self> {
+        Self::read_png(data, true)
+    }
+
+    fn read_png(data: &[u8], preview: bool) -> Option<Self> {
+        let mut depth = 8;
         let mut rest = data.strip_prefix(SIGNATURE)?;
         let [mut width, mut height, mut kind] = [0usize; 3];
         let mut packed = Vec::new();
@@ -40,9 +49,13 @@ impl Image {
                 b"IHDR" => {
                     let (&w, more) = body.split_first_chunk::<4>()?;
                     let (&h, more) = more.split_first_chunk::<4>()?;
-                    let &[8, color, 0, 0, 0] = more else {
+                    let &[bits, color, 0, 0, 0] = more else {
                         return None;
                     };
+                    if bits != 8 && !(preview && color == 3 && matches!(bits, 1 | 2 | 4)) {
+                        return None;
+                    }
+                    depth = usize::from(bits);
                     width = u32::from_be_bytes(w) as usize;
                     height = u32::from_be_bytes(h) as usize;
                     kind = usize::from(color);
@@ -78,7 +91,7 @@ impl Image {
             6 => 4,
             _ => return None,
         };
-        let stride = width * channels;
+        let stride = (width * channels * depth).div_ceil(8);
         let raw = inflate(packed.get(2..)?, (stride + 1) * height)?;
         let mut above = vec![0u8; stride];
         let mut pixels = Vec::with_capacity(width * height);
@@ -98,6 +111,16 @@ impl Image {
                     _ => return None,
                 };
                 row.push(value.wrapping_add(guess));
+            }
+            if depth < 8 {
+                for x in 0..width {
+                    let bit = x * depth;
+                    let byte = row.get(bit / 8)?;
+                    let index = (byte >> (8 - depth - bit % 8)) & ((1 << depth) - 1);
+                    pixels.push(*palette.get(usize::from(index))?);
+                }
+                above = row;
+                continue;
             }
             for pixel in row.chunks_exact(channels) {
                 pixels.push(match *pixel {
@@ -174,4 +197,36 @@ fn crc(data: &[u8]) -> u32 {
             (c >> 1) ^ (0xedb8_8320 & (c & 1).wrapping_neg())
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packed_palette_rows_include_padding_and_use_byte_filters() {
+        let mut png = SIGNATURE.to_vec();
+        let mut chunk = |tag: &[u8], body: &[u8]| {
+            png.extend((body.len() as u32).to_be_bytes());
+            png.extend(tag);
+            png.extend(body);
+            png.extend(crc(&[tag, body].concat()).to_be_bytes());
+        };
+        chunk(b"IHDR", &[0, 0, 0, 3, 0, 0, 0, 2, 4, 3, 0, 0, 0]);
+        chunk(b"PLTE", &[1, 2, 3, 4, 5, 6]);
+        chunk(b"tRNS", &[7, 8]);
+        let raw = [0, 0x01, 0x10, 2, 0x0f, 0xf0];
+        let mut data = vec![0x78, 1];
+        data.extend(deflate(&raw));
+        data.extend(adler(&raw).to_be_bytes());
+        chunk(b"IDAT", &data);
+        chunk(b"IEND", &[]);
+        let a = [1, 2, 3, 7];
+        let b = [4, 5, 6, 8];
+        assert_eq!(
+            Image::preview(&png).map(|i| i.pixels),
+            Some(vec![a, b, b, b, a, a])
+        );
+        assert!(Image::decode(&png).is_none());
+    }
 }

@@ -354,8 +354,10 @@ fn cells(min: f32, max: f32) -> u32 {
 pub(super) const WORLD_MAX: f32 = 65536.0;
 const MODEL_MAX: f32 = 32768.0;
 const TABLE_MAX: u32 = 1024;
-pub const TRIANGLES_MAX: u32 = 131_072;
-pub const VERTICES_MAX: u32 = 262_144;
+pub const TRIANGLES_MAX: u32 = 393_216;
+pub const VERTICES_MAX: u32 = 786_432;
+pub const MODEL_TRIANGLES_MAX: u32 = 131_072;
+pub const MODEL_VERTICES_MAX: u32 = 262_144;
 const CELLS_MAX: u32 = 262_144;
 const CELL_TRIANGLES_MAX: u32 = 16_777_216;
 const PATH_FRAMES_MAX: u32 = 4096;
@@ -393,6 +395,40 @@ fn name(field: &[u8; 32]) -> &[u8] {
     field.split(|&c| c == 0).next().unwrap_or_default()
 }
 
+pub fn valid_beam(count: usize, field: impl Fn(usize) -> [f32; 2]) -> bool {
+    if !(16..=160).contains(&count) || !count.is_multiple_of(4) {
+        return false;
+    }
+    let [panes, level] = field(3);
+    if !matches!(level, 1. | 2. | 3.) || !(1.0..=8.).contains(&panes.abs()) || panes.fract() != 0. {
+        return false;
+    }
+    for i in (0..count).step_by(4) {
+        let tag = field(i);
+        let [x, y] = field(i.saturating_add(1));
+        let [u, v] = field(i.saturating_add(2));
+        let [axis, seed] = field(i.saturating_add(3));
+        if i < 16 {
+            if tag != [0.3125, 0.78125]
+                || !(0.1..=140.).contains(&x)
+                || !(0.0..=2.).contains(&y)
+                || !(0.0..=1.).contains(&u)
+                || !(1.0..=330.).contains(&v)
+                || [axis, seed] != [panes, level]
+            {
+                return false;
+            }
+        } else if tag != [0.3125, 0.875]
+            || !matches!(axis, 0. | 1. | 2.)
+            || !(0.0..=1.).contains(&seed)
+            || !(x >= 0. && y >= 0. && u <= 1. && v <= 1. && u - x > 0.01 && v - y > 0.01)
+        {
+            return false;
+        }
+    }
+    true
+}
+
 fn mesh<'a>(
     data: &mut &'a [u8],
     name: &'a [u8],
@@ -402,8 +438,13 @@ fn mesh<'a>(
     let head = take(data, 80)?;
     let triangles = u32::from_le_bytes(field(head, 0)?);
     let points = u32::from_le_bytes(field(head, 4)?);
-    add(&mut totals.triangles, triangles, TRIANGLES_MAX)?;
-    add(&mut totals.vertices, points, VERTICES_MAX)?;
+    let (faces, vertices) = if *usage == Use::Level {
+        (TRIANGLES_MAX, VERTICES_MAX)
+    } else {
+        (MODEL_TRIANGLES_MAX, MODEL_VERTICES_MAX)
+    };
+    add(&mut totals.triangles, triangles, faces)?;
+    add(&mut totals.vertices, points, vertices)?;
     let min = position(head.get(12..).ok_or(Error::Frame)?)?;
     let max = position(head.get(24..).ok_or(Error::Frame)?)?;
     let bounded = *usage != Use::Model;
@@ -442,6 +483,25 @@ fn mesh<'a>(
                 || max.iter().zip(&at).any(|(high, v)| v > high))
         {
             return Err(Error::Dimension);
+        }
+    }
+    if *usage == Use::Mover && !vertices.is_empty() {
+        let pair = |i: usize, j: usize| {
+            let value = |offset| {
+                vertices
+                    .get(i)
+                    .and_then(|v| field(v, offset).ok())
+                    .map(f32::from_le_bytes)
+                    .unwrap_or(f32::NAN)
+            };
+            [value(j), value(j.saturating_add(4))]
+        };
+        if pair(0, 12) == [1. / 128.; 2]
+            && pair(0, 20) == [0.3125, 0.78125]
+            && (points != triangles.saturating_mul(2)
+                || !valid_beam(vertices.len(), |i| pair(i, 20)))
+        {
+            return Err(Error::Frame);
         }
     }
     if *usage == Use::Level {

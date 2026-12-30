@@ -187,6 +187,11 @@ pub extern "C" fn nx_content_mover(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn nx_content_needs_two(zone: c_int, data: *const c_void, len: usize) -> c_int {
+    c_int::from(input(data, len, FILE_SIZE_MAX).is_ok_and(|data| map::needs_two(zone != 0, data)))
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn nx_content_zone(
     data: *mut c_void,
     len: usize,

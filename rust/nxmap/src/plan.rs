@@ -24,8 +24,11 @@ impl Skins {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Dress {
+    pub emission: Option<u16>,
     pub skin: String,
     pub glows: Option<bool>,
+    pub reflection: Option<u8>,
+    pub roughness: Option<u8>,
     pub lay: Option<Lay>,
 }
 
@@ -60,6 +63,7 @@ impl Outline {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Room {
+    pub shaft: Option<bool>,
     pub name: String,
     pub outline: Outline,
     pub sky: Option<f32>,
@@ -91,6 +95,7 @@ pub struct Frame {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Passage {
+    pub shaft: Option<bool>,
     pub from: String,
     pub to: String,
     pub width: f32,
@@ -199,6 +204,7 @@ pub struct Hulk {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prop {
+    pub glow: crate::objects::Glow,
     pub kind: String,
     pub at: Vec3,
     pub angle: f32,
@@ -259,6 +265,8 @@ pub struct Patch {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Light {
+    pub name: String,
+    pub shaft: Option<bool>,
     pub at: Vec3,
     pub color: Vec3,
     pub radius: f32,
@@ -271,6 +279,7 @@ pub struct Light {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Actor {
+    pub glow: crate::objects::Glow,
     pub kind: String,
     pub link: String,
     pub at: Vec3,
@@ -284,6 +293,7 @@ pub struct Actor {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Moving {
+    pub glow: crate::objects::Glow,
     pub kind: String,
     pub name: String,
     pub link: String,
@@ -337,6 +347,16 @@ pub enum Lighting {
     Quarry,
     Game,
     Zlightmap,
+    Off,
+    Old,
+    Normal,
+    High,
+}
+
+impl Lighting {
+    pub fn modern(self) -> bool {
+        matches!(self, Self::Off | Self::Old | Self::Normal | Self::High)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -346,9 +366,12 @@ pub struct Plan {
     pub scales: BTreeMap<String, f32>,
     pub ambient: Vec3,
     pub lighting: Lighting,
+    pub reflections: u8,
     pub lightmap: usize,
     pub sky: Option<Sky>,
     pub sectors: bool,
+    pub compact: bool,
+    pub stream: bool,
     pub draft: bool,
     pub start: (Vec3, f32),
     pub exit: Exit,
@@ -546,6 +569,17 @@ impl<'a> Keys<'a> {
         Ok((min, max))
     }
 
+    fn shaft(&mut self) -> Result<Option<bool>> {
+        match self.get("shaft") {
+            None => Ok(None),
+            Some(Value::Bool(on)) => Ok(Some(*on)),
+            Some(Value::String(word)) if word == "auto" => Ok(None),
+            Some(Value::String(word)) if word == "on" => Ok(Some(true)),
+            Some(Value::String(word)) if word == "off" => Ok(Some(false)),
+            _ => self.wrong("shaft", "auto, on or off"),
+        }
+    }
+
     fn flag(&mut self, key: &'static str, default: bool) -> Result<bool> {
         match self.get(key) {
             None => Ok(default),
@@ -680,6 +714,16 @@ impl<'a> Keys<'a> {
         }
     }
 
+    fn percent(&mut self, key: &'static str) -> Result<Option<u8>> {
+        match self.get(key) {
+            None => Ok(None),
+            Some(value) => match value.as_u64() {
+                Some(n @ 0..=100) => Ok(Some(n as u8)),
+                _ => self.wrong(key, "a whole number from 0 to 100"),
+            },
+        }
+    }
+
     fn dress(&mut self) -> Result<Dress> {
         let shift = self.pair("shift", -SHIFT_MAX, SHIFT_MAX, false)?;
         let scale = self.pair("scale", 0.001, 10_000_000.0, true)?;
@@ -696,7 +740,15 @@ impl<'a> Keys<'a> {
             );
         }
         let placed = shift.is_some() || scale.is_some() || fit.is_some() || turn.is_some();
+        let emission = match self.get("emission").map(Value::as_u64) {
+            None => None,
+            Some(Some(n @ 0..=400)) => Some(n as u16),
+            _ => return self.wrong("emission", "a whole percentage from 0 to 400"),
+        };
         Ok(Dress {
+            reflection: self.percent("reflection")?,
+            roughness: self.percent("roughness")?,
+            emission,
             skin: self.text("texture", "")?,
             glows: match self.get("glows") {
                 None => None,
@@ -836,6 +888,53 @@ impl<'a> Keys<'a> {
         out
     }
 
+    fn light_name(&self) -> String {
+        self.object
+            .get("editor")
+            .and_then(|o| o.get("name"))
+            .and_then(Value::as_str)
+            .filter(|s| s.len() <= 64 && !s.contains('\0'))
+            .unwrap_or("")
+            .to_owned()
+    }
+
+    fn glow(&mut self) -> Result<crate::objects::Glow> {
+        let mode = self.text("glow", "auto")?;
+        let fixed = match self.text("lighting", "auto")?.as_str() {
+            "auto" => None,
+            "fixed" => Some(true),
+            "moving" => Some(false),
+            _ => return self.wrong("lighting", "auto, fixed or moving"),
+        };
+        let flag = |k: &mut Self, key| {
+            if k.has(key) {
+                k.flag(key, false).map(Some)
+            } else {
+                Ok(None)
+            }
+        };
+        Ok(crate::objects::Glow {
+            name: self.light_name(),
+            on: match mode.as_str() {
+                "auto" => None,
+                "off" => Some(false),
+                "on" => Some(true),
+                _ => return self.wrong("glow", "auto, off or on"),
+            },
+            fixed,
+            colour: if self.has("glow_color") {
+                Some(self.color("glow_color", [1.; 3])?)
+            } else {
+                None
+            },
+            strength: self.within("glow_power", 1., 0., 8.)?,
+            reach: self.within("glow_radius", 448., 32., 4096.)?,
+            cone: self.within("cone", 0., 0., 85.)?,
+            push: flag(self, "pushable")?,
+            carry: flag(self, "carryable")?,
+        })
+    }
+
     fn notes(&mut self, most: usize) {
         let Some(notes) = self.get("editor") else {
             return;
@@ -958,6 +1057,7 @@ fn passage(k: &mut Keys<'_>, way: Way) -> Result<Passage> {
         return k.fault("sends", "remove dtag from set before using sends");
     }
     Ok(Passage {
+        shaft: if way == Way::Window { k.shaft()? } else { None },
         sends,
         from: k.need_text("from")?,
         to: k.need_text("to")?,
@@ -1081,6 +1181,7 @@ fn parts(k: &mut Keys<'_>) -> Parts {
                 return k.wrong("size", "three numbers [wide, high, deep] from 8 to 4096");
             }
             Ok(Prop {
+                glow: k.glow()?,
                 kind: k.need_text("kind")?,
                 at: k.point("at")?,
                 angle: k.within("angle", 0.0, -360.0, 360.0)?,
@@ -1126,6 +1227,8 @@ fn exit(k: &mut Keys<'_>) -> Result<Exit> {
 }
 
 impl Plan {
+    pub const DEFAULT_REFLECTIONS: u8 = 25;
+
     pub fn from_json(value: &Value) -> std::result::Result<Self, String> {
         let (plan, faults) = Self::open(value);
         faults.told()?;
@@ -1174,10 +1277,20 @@ impl Plan {
             "quarry" => Ok(Lighting::Quarry),
             "game" => Ok(Lighting::Game),
             "zlightmap" => Ok(Lighting::Zlightmap),
-            _ => k.wrong("lighting", "quarry, game or zlightmap"),
+            "off" => Ok(Lighting::Off),
+            "old" => Ok(Lighting::Old),
+            "normal" => Ok(Lighting::Normal),
+            "high" => Ok(Lighting::High),
+            _ => k.wrong(
+                "lighting",
+                "off, old, normal, high, quarry, game or zlightmap",
+            ),
         });
         let lighting = k.or(lighting, Lighting::Quarry);
-        let side = if lighting == Lighting::Zlightmap {
+        let reflections = k.percent("reflections");
+        let side = if lighting == Lighting::High {
+            4096
+        } else if matches!(lighting, Lighting::Zlightmap | Lighting::Normal) {
             2048
         } else {
             1024
@@ -1188,6 +1301,8 @@ impl Plan {
         });
         let sky = k.part("sky", sky);
         let sectors = k.flag("sectors", true);
+        let compact = k.flag("compact", false);
+        let stream = k.flag("stream", false);
         let draft = k.flag("draft", false);
         let mut plan = Self {
             skins,
@@ -1195,14 +1310,18 @@ impl Plan {
             scales: k.or(scales, BTreeMap::new()),
             ambient: k.or(ambient, [0.12; 3]),
             lighting,
+            reflections: k.or(reflections, None).unwrap_or(Self::DEFAULT_REFLECTIONS),
             lightmap: k.or(lightmap, side as usize),
             sky,
             sectors: k.or(sectors, true),
+            compact: k.or(compact, false),
+            stream:k.or(stream,false),
             draft: k.or(draft, false),
             start: start.unwrap_or_default(),
             exit: exit.unwrap_or(Exit::Tag(0)),
             rooms: k.list("rooms", |k| {
                 Ok(Room {
+                    shaft: k.shaft()?,
                     name: k.need_text("name")?,
                     outline: k.outline()?,
                     sky: match k.get("sky") {
@@ -1285,7 +1404,10 @@ impl Plan {
                 })
             }),
             lights: k.list("lights", |k| {
-                Ok(Light {
+                let name=k.text("name",&k.light_name())?;
+                if name.len()>64{return k.wrong("name","at most 64 bytes");}
+                Ok(Light {name,
+                    shaft: k.shaft()?,
                     at: k.point("at")?,
                     color: k.color("color", [1.0, 0.93, 0.8])?,
                     radius: k.within("radius", 1200.0, 32.0, 32_000.0)?,
@@ -1316,7 +1438,7 @@ impl Plan {
                     }
                     _ => return k.wrong("wait", "hidden or asleep"),
                 }
-                Ok(Actor {
+                Ok(Actor { glow:k.glow()?,
                     kind,
                     link: k.text("link", "")?,
                     at: k.point("at")?,
@@ -1346,7 +1468,7 @@ impl Plan {
                         ..Parts::default()
                     },
                 };
-                Ok(Moving {
+                Ok(Moving { glow:k.glow()?,
                     kind: k.need_text("kind")?,
                     name: k.text("name", "")?,
                     link: k.text("link", "")?,

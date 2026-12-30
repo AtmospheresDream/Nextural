@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Face {
+    pub air: Place,
     pub place: Place,
     pub side: Side,
     pub normal: Vec3,
@@ -58,6 +59,7 @@ pub struct Geometry {
     pub flanks: Vec<Flank>,
     pub solids: Vec<Solid>,
     pub movers: Vec<Moved>,
+    pub shafts: Vec<Place>,
     pub things: Vec<Zone>,
     pub problems: Vec<Problem>,
 }
@@ -117,11 +119,66 @@ fn buried(shape: &Shape, model: &Model) -> Vec<Problem> {
 }
 
 pub fn geometry(value: &Value) -> Geometry {
+    geometry_with(value, None)
+}
+
+pub fn geometry_with(value: &Value, cuts: Option<&mut crate::Cuts>) -> Geometry {
+    make_geometry(value, cuts).0
+}
+
+pub struct Prepared(std::sync::Arc<Value>, Model);
+
+pub fn prepare(
+    value: &std::sync::Arc<Value>,
+    cuts: Option<&mut crate::Cuts>,
+) -> (Geometry, Prepared) {
+    let (geometry, model) = make_geometry(value, cuts);
+    (geometry, Prepared(value.clone(), model))
+}
+
+fn make_geometry(value: &Value, cuts: Option<&mut crate::Cuts>) -> (Geometry, Model) {
+    let (plan, level, faults) = draft(value, cuts);
+    geometry_of(value, plan, level, faults)
+}
+
+impl crate::Cuts {
+    pub fn light_preview(
+        &mut self,
+        value: &Value,
+        watch: &crate::light::Watch<'_>,
+    ) -> Result<(crate::Lit, Geometry), String> {
+        let (mut plan, level, faults) = draft(value, Some(self));
+        let original = plan.draft;
+        plan.draft = true;
+        let lit = crate::build::lit_level(&plan, &level, watch)?;
+        if !watch(1.) {
+            return Err(crate::STOPPED.into());
+        }
+        plan.draft = original;
+        Ok((lit, geometry_of(value, plan, level, faults).0))
+    }
+}
+
+fn draft(value: &Value, cuts: Option<&mut crate::Cuts>) -> (Plan, Level, crate::place::Faults) {
     let (plan, mut faults) = Plan::open(value);
     let (shape, more) = Shape::draft(&plan);
     faults.0.extend(more.0);
+    let model = Model::prepared(&plan, &shape, cuts);
+    let level = Level {
+        shape,
+        model,
+        rows: Vec::new(),
+    };
+    (plan, level, faults)
+}
+
+fn geometry_of(
+    value: &Value,
+    plan: Plan,
+    Level { shape, model, .. }: Level,
+    mut faults: crate::place::Faults,
+) -> (Geometry, Model) {
     let rows = rows(&plan, &shape, &[], &mut faults);
-    let model = Model::new(&plan, &shape);
     if !plan.rooms.is_empty() {
         faults.keep(triangles(&model));
     }
@@ -132,6 +189,7 @@ pub fn geometry(value: &Value) -> Geometry {
     for (flat, end) in model.flats.iter().zip(ends) {
         let look = &model.looks[flat.look];
         out.faces.push(Face {
+            air: shape.airs[look.owner].place,
             place: match look.object {
                 Object::Air(i) => shape.airs[i].place,
                 Object::Mass(i) => shape.masses[i].place,
@@ -152,10 +210,13 @@ pub fn geometry(value: &Value) -> Geometry {
         .map(|(place, row)| Zone::of(row, place))
         .partition(|zone| zone.spec == "mover");
     for (zone, body) in moving.into_iter().zip(&shape.bodies) {
+        if crate::shaft::is_shaft(body) {
+            out.shafts.push(body.place);
+        }
         if !body.path.is_empty() {
             faults.keep(path_bytes(body, None));
         }
-        if let Some(mesh) = faults.keep(body_mesh(&bare, body)) {
+        if let Some(mesh) = faults.keep(body_mesh(&bare, body, &shape)) {
             out.movers.push(Moved { zone, mesh });
         }
     }
@@ -219,7 +280,7 @@ pub fn geometry(value: &Value) -> Geometry {
         solids, problems, ..
     } = &mut out;
     located(value, solids, problems);
-    out
+    (out, model)
 }
 
 fn located(plan: &Value, solids: &[Solid], problems: &mut [Problem]) {
@@ -313,8 +374,14 @@ fn worn(plan: &Value, skin: &str) -> Option<(Place, String)> {
 }
 
 pub(crate) fn unlit(plan: &Plan, shape: Shape) -> Result<Map, String> {
-    let level = Level::draft(plan, shape);
-    let mut map = with_places(read_files(&files(plan, &level, None)?)?, &level);
+    unlit_with(plan, &Level::draft(plan, shape, None))
+}
+
+fn unlit_with(plan: &Plan, level: &Level) -> Result<Map, String> {
+    let mut map = with_places(read_files(&files(plan, level, None, &|_| true)?)?, level);
+    for name in crate::shaft::names(plan) {
+        map.files.insert(format!("{name}.png"), 0);
+    }
     for picture in &plan.pictures {
         map.files.insert(format!("{}.png", picture.name), 0);
     }
@@ -349,11 +416,26 @@ pub fn inspect(value: &Value, textures: &[String]) -> Vec<Problem> {
 }
 
 pub fn inspect_told(value: &Value, textures: &[String], told: &BTreeSet<i64>) -> Vec<Problem> {
-    let Geometry {
-        solids,
-        mut problems,
-        ..
-    } = geometry(value);
+    inspect_geometry(value, textures, told, &geometry(value))
+}
+
+pub fn inspect_geometry(
+    value: &Value,
+    textures: &[String],
+    told: &BTreeSet<i64>,
+    geometry: &Geometry,
+) -> Vec<Problem> {
+    inspect_with(value, textures, told, geometry, None)
+}
+
+pub fn inspect_with(
+    value: &Value,
+    textures: &[String],
+    told: &BTreeSet<i64>,
+    geometry: &Geometry,
+    prepared: Option<Prepared>,
+) -> Vec<Problem> {
+    let mut problems = geometry.problems.clone();
     let (plan, _) = Plan::open(value);
     let (shape, _) = Shape::draft(&plan);
     let broken = problems.iter().any(|p| p.weight == Weight::Error);
@@ -361,7 +443,15 @@ pub fn inspect_told(value: &Value, textures: &[String], told: &BTreeSet<i64>) ->
         return problems;
     }
     let whole = !shape.torn && problems.iter().all(|p| stands_alone(&plan, p));
-    let map = match unlit(&plan, shape) {
+    let level = Level::draft(
+        &plan,
+        shape,
+        prepared
+            .filter(|p| std::ptr::eq(value, p.0.as_ref()))
+            .map(|p| p.1),
+    );
+    crate::reflection::check_sources(&plan, &level.shape, &level.model, &mut problems);
+    let map = match unlit_with(&plan, &level) {
         Ok(map) => map,
         Err(_) if broken => return problems,
         Err(message) => return vec![Place::PLAN.fault("", message)],
@@ -386,7 +476,7 @@ pub fn inspect_told(value: &Value, textures: &[String], told: &BTreeSet<i64>) ->
             });
         }
     }
-    located(value, &solids, &mut problems);
+    located(value, &geometry.solids, &mut problems);
     problems.sort_by_key(|p| p.weight);
     problems
 }

@@ -12,6 +12,7 @@ pub(super) struct Selection {
     pub last: Field<58>,
     pub mismatch: i32,
     pub trace_vfs: bool,
+    pub lighting: u8,
 }
 
 pub(super) fn readable(data: &[u8]) -> String {
@@ -43,7 +44,12 @@ pub(super) fn active(lines: &Lines<'_>, mut warn: impl FnMut(u32, &str)) -> Pars
         };
         if !matches!(
             key,
-            "format" | "enabled" | "last_campaign" | "allow_hash_mismatch" | "trace_vfs"
+            "format"
+                | "enabled"
+                | "last_campaign"
+                | "allow_hash_mismatch"
+                | "trace_vfs"
+                | "lighting"
         ) {
             warn(line, "unknown key ignored");
             continue;
@@ -70,6 +76,14 @@ pub(super) fn active(lines: &Lines<'_>, mut warn: impl FnMut(u32, &str)) -> Pars
                 }
             }
             "last_campaign" if last_valid(value) => result.last = Field::new(value),
+            "lighting" if matches!(value, "off" | "old" | "normal" | "high") => {
+                result.lighting = match value {
+                    "off" => 1,
+                    "old" => 2,
+                    "high" => 4,
+                    _ => 3,
+                };
+            }
             "trace_vfs" if matches!(value, "0" | "1") => result.trace_vfs = value == "1",
             "allow_hash_mismatch" if matches!(value, "0" | "1") => {
                 result.mismatch = i32::from(value == "1")
@@ -123,8 +137,17 @@ pub(super) fn write_order(ids: &[Id]) -> Result<String> {
     Ok(out)
 }
 
-pub(super) fn write_active(ids: &[Id], last: &str, mismatch: i32, trace: bool) -> Result<String> {
-    if ids.len() > FILE_MAX || (!last.is_empty() && !last_valid(last)) || !matches!(mismatch, 0 | 1)
+pub(super) fn write_active(
+    ids: &[Id],
+    last: &str,
+    mismatch: i32,
+    trace: bool,
+    lighting: u8,
+) -> Result<String> {
+    if lighting > 4
+        || ids.len() > FILE_MAX
+        || (!last.is_empty() && !last_valid(last))
+        || !matches!(mismatch, 0 | 1)
     {
         return Err(E::Value);
     }
@@ -145,7 +168,8 @@ pub(super) fn write_active(ids: &[Id], last: &str, mismatch: i32, trace: bool) -
     add("format = 1\n")?;
     let mut lines = 2usize
         .saturating_add(usize::from(!last.is_empty()))
-        .saturating_add(usize::from(trace));
+        .saturating_add(usize::from(trace))
+        .saturating_add(usize::from(lighting != 0));
     let mut col = 0usize;
     for id in ids {
         let n = id.bytes().len();
@@ -172,6 +196,13 @@ pub(super) fn write_active(ids: &[Id], last: &str, mismatch: i32, trace: bool) -
     if !last.is_empty() {
         add("last_campaign = ")?;
         add(last)?;
+        add("\n")?;
+    }
+    if lighting != 0 {
+        add("lighting = ")?;
+        add(["", "off", "old", "normal", "high"]
+            .get(usize::from(lighting))
+            .ok_or(E::Value)?)?;
         add("\n")?;
     }
     if trace {

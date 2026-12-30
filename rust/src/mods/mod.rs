@@ -369,3 +369,67 @@ pub fn summary(folder: &str, data: &[u8]) -> std::result::Result<Summary, String
             .collect(),
     })
 }
+
+pub fn required_order(
+    id: &str,
+    manifest: &[u8],
+    order: &[u8],
+    mut read: impl FnMut(&str) -> Option<Vec<u8>>,
+) -> std::result::Result<Vec<String>, String> {
+    let ranks = Lines::new(order)
+        .ok()
+        .map(|l| config::order(&l, |_, _| {}))
+        .unwrap_or_default();
+    let mut pending = vec![(id.to_owned(), manifest.to_vec())];
+    let mut seen = std::collections::BTreeSet::from([id.to_owned()]);
+    let mut models = Vec::new();
+    while let Some((name, data)) = pending.pop() {
+        let error = |d: Diagnostic| format!("{name}/mod.txt line {}: {}", d.line, d.reason);
+        let lines = Lines::new(&data).map_err(error)?;
+        let model = manifest::parse(&lines, &name, |_, _| {}).map_err(error)?;
+        for dep in &model.requires {
+            let next = dep.id.text();
+            if seen.insert(next.into()) {
+                if seen.len() > MOD_MAX {
+                    return Err("Too many required mods.".into());
+                }
+                if let Some(bytes) = read(next) {
+                    pending.push((next.into(), bytes))
+                }
+            }
+        }
+        models.push(model);
+    }
+    let mut nodes = models
+        .iter()
+        .map(|m| resolve::Node {
+            id: m.header.id,
+            version: m.header.version,
+            requires: &m.requires,
+            after: &m.after,
+            conflicts: &m.conflicts,
+            enabled: true,
+            rank: ranks
+                .iter()
+                .position(|id| id == &m.header.id)
+                .unwrap_or(usize::MAX),
+        })
+        .collect::<Vec<_>>();
+    let mut first = None;
+    let order = resolve::resolve(&mut nodes, |i, _, why| {
+        if let Some(model) = models.get(i) {
+            first.get_or_insert_with(|| format!("{} {why}", model.header.id.text()));
+        }
+    })
+    .map_err(|_| "Cannot order required mods.")?;
+    if let Some(why) = first {
+        return Err(why);
+    }
+    Ok(order
+        .into_iter()
+        .filter_map(|i| models.get(i))
+        .map(|m| m.header.id.text())
+        .filter(|name| *name != id)
+        .map(str::to_owned)
+        .collect())
+}

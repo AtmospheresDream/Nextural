@@ -19,12 +19,15 @@ const SMALL: f32 = 128.0;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Look {
+    pub reflection: Option<u8>,
+    pub roughness: Option<u8>,
     pub owner: usize,
     pub skin: String,
     pub spec: String,
     pub scale: u32,
     pub object: Object,
     pub lay: Option<usize>,
+    pub emission: Option<u16>,
 }
 
 impl Look {
@@ -62,6 +65,7 @@ pub struct Model {
     pub charts: Vec<Chart>,
 }
 
+#[derive(Clone)]
 struct Raw {
     poly: Vec<P>,
     normal: P,
@@ -69,6 +73,7 @@ struct Raw {
     object: Object,
 }
 
+#[derive(Clone, Copy)]
 struct Part<'a> {
     brush: &'a Brush,
     object: usize,
@@ -104,7 +109,29 @@ fn without(polys: &mut Vec<Vec<P>>, brush: &Brush, push: P) {
     *polys = left;
 }
 
-fn boundary(plan: &Plan, shape: &Shape) -> Vec<Vec<(P, Vec<P>, Look)>> {
+#[derive(Default)]
+pub struct Cuts {
+    saved: crate::pieces::Pieces,
+    brushes: Vec<(Object, Brush)>,
+    pieces: Vec<Option<Cut>>,
+}
+
+impl Cuts {
+    pub const LIMIT: usize = crate::pieces::LIMIT;
+    pub fn restore(&mut self, data: &[u8]) {
+        self.saved = crate::pieces::Pieces::read(data).unwrap_or_default();
+    }
+    pub fn bytes(&self) -> Vec<u8> {
+        self.saved.bytes()
+    }
+}
+
+struct Cut {
+    neighbours: Vec<usize>,
+    faces: std::sync::Arc<[Raw]>,
+}
+
+fn boundary(plan: &Plan, shape: &Shape, cache: Option<&mut Cuts>) -> Vec<Vec<(P, Vec<P>, Look)>> {
     let airs: Vec<Part<'_>> = shape
         .airs
         .iter()
@@ -117,18 +144,78 @@ fn boundary(plan: &Plan, shape: &Shape) -> Vec<Vec<(P, Vec<P>, Look)>> {
         .enumerate()
         .flat_map(|(object, m)| m.parts.iter().map(move |brush| Part { brush, object }))
         .collect();
-    all(airs.len() + masses.len(), 16, |i| {
-        let raws = match i.checked_sub(airs.len()) {
-            None => around_air(&airs, &masses, i),
-            Some(i) => around_mass(&airs, &masses, i),
+    let parts: Vec<_> = airs
+        .iter()
+        .map(|a| (Object::Air(a.object), a.brush))
+        .chain(masses.iter().map(|m| (Object::Mass(m.object), m.brush)))
+        .collect();
+    let tree = crate::neighbours::Tree::new(parts.len(), |i| (parts[i].1.min, parts[i].1.max));
+    let same: Vec<_> = parts
+        .iter()
+        .enumerate()
+        .map(|(i, (object, brush))| {
+            cache
+                .as_ref()
+                .and_then(|old| old.brushes.get(i))
+                .is_some_and(|(o, b)| o == object && b == *brush)
+        })
+        .collect();
+    let pieces = all(parts.len(), 16, |i| {
+        let brush = parts[i].1;
+        let mut ids = Vec::new();
+        tree.visit(
+            brush.min.map(|v| v - crate::brush::TOUCH),
+            brush.max.map(|v| v + crate::brush::TOUCH),
+            |j| {
+                if parts[j].1.meets(brush.min, brush.max) {
+                    ids.push(j);
+                }
+            },
+        );
+        ids.sort_unstable();
+        let previous = cache
+            .as_ref()
+            .and_then(|old| old.pieces.get(i))
+            .and_then(Option::as_ref)
+            .filter(|cut| cut.neighbours == ids && ids.iter().all(|&j| same[j]));
+        let keep = cache.is_some() && ids.len() <= 256;
+        let (raws, saved) = if let Some(cut) = previous {
+            (
+                cut.faces.to_vec(),
+                Some(Cut {
+                    neighbours: ids,
+                    faces: cut.faces.clone(),
+                }),
+            )
+        } else {
+            let at = ids.partition_point(|&j| j < i);
+            let (air, mass) = ids.split_at(ids.partition_point(|&j| j < airs.len()));
+            let near_air: Vec<_> = air.iter().map(|&j| airs[j]).collect();
+            let near_mass: Vec<_> = mass.iter().map(|&j| masses[j - airs.len()]).collect();
+            let raw = if i < airs.len() {
+                around_air(&near_air, &near_mass, at)
+            } else {
+                around_mass(&near_air, &near_mass, at - air.len())
+            };
+            let saved = keep.then(|| Cut {
+                neighbours: ids,
+                faces: raw.clone().into(),
+            });
+            (raw, saved)
         };
         let raws = raws.into_iter().flat_map(|raw| {
             let normal = raw.normal;
             let parts = dressed(plan, shape, raw).into_iter();
             parts.map(move |(poly, look)| (normal, poly, look))
         });
-        raws.collect()
-    })
+        (raws.collect(), saved)
+    });
+    let (out, saved) = pieces.into_iter().unzip();
+    if let Some(old) = cache {
+        old.brushes = parts.into_iter().map(|(o, b)| (o, b.clone())).collect();
+        old.pieces = saved;
+    }
+    out
 }
 
 fn around_air(airs: &[Part<'_>], masses: &[Part<'_>], i: usize) -> Vec<Raw> {
@@ -281,8 +368,35 @@ fn painted(
         Some(false) => "none",
         None => spec,
     };
+    let override_glow = if plan.lighting.modern()
+        && let Object::Mass(i) = raw.object
+    {
+        let place = shape.masses[i].place;
+        match (place.list, place.index) {
+            ("lights", Some(n)) if plan.lights.get(n).is_some_and(|l| !l.name.is_empty()) => {
+                Some(false)
+            }
+            ("props", Some(n)) => plan.parts.props.get(n).and_then(|prop| prop.glow.on),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let spec = if override_glow == Some(false) {
+        "none"
+    } else {
+        spec
+    };
     let look = Look {
+        reflection: coat.and_then(|c| c.reflection),
+        roughness: coat.and_then(|c| c.roughness),
         owner: raw.air,
+        emission: override_glow
+            .map(|on| if on { 100 } else { 0 })
+            .or_else(|| {
+                coat.filter(|_| plan.lighting.modern())
+                    .and_then(|c| c.emission.or_else(|| (c.glows == Some(false)).then_some(0)))
+            }),
         skin,
         spec: spec.to_owned(),
         scale: 0,
@@ -352,6 +466,12 @@ fn painted(
         out = next;
     }
     for (_, look) in &mut out {
+        if matches!(plan.lighting, Lighting::Normal | Lighting::High)
+            && crate::light::emission(look).is_some()
+            && look.lit()
+        {
+            look.spec.push_str("_unlit");
+        }
         if look.scale == 0 {
             look.scale = repeat(plan, shape, look.object, &look.skin);
         }
@@ -368,7 +488,7 @@ type Rings = (P, Vec<Vec<usize>>);
 type Half = ([i64; 4], usize);
 
 fn sills(plan: &Plan, shape: &Shape) -> BTreeMap<Place, Plane> {
-    if plan.lighting != Lighting::Zlightmap {
+    if plan.lighting != Lighting::Zlightmap && !plan.lighting.modern() {
         return BTreeMap::new();
     }
     let sill = |body: &Body| {
@@ -381,10 +501,17 @@ fn sills(plan: &Plan, shape: &Shape) -> BTreeMap<Place, Plane> {
 
 impl Model {
     pub fn new(plan: &Plan, shape: &Shape) -> Self {
+        Self::prepared(plan, shape, None)
+    }
+
+    pub fn prepared(plan: &Plan, shape: &Shape, mut cache: Option<&mut Cuts>) -> Self {
         let mut points = Points::default();
         let mut groups: BTreeMap<(Look, Half), Rings> = BTreeMap::new();
         let sills = sills(plan, shape);
-        for (normal, poly, look) in boundary(plan, shape).into_iter().flatten() {
+        for (normal, poly, look) in boundary(plan, shape, cache.as_deref_mut())
+            .into_iter()
+            .flatten()
+        {
             let place = match look.object {
                 Object::Air(i) => shape.airs[i].place,
                 Object::Mass(i) => shape.masses[i].place,
@@ -433,10 +560,21 @@ impl Model {
         };
         let stitch = Stitch::new(&points, &used);
         let filled = all(flats.len(), 64, |i| {
-            triangles(&points, &stitch.threaded(&points, &flats[i].ring))
+            let ring = stitch.threaded(&points, &flats[i].ring);
+            match &cache {
+                Some(old) => old.saved.fill(&points, &ring),
+                None => (triangles(&points, &ring), None),
+            }
         });
-        for (flat, filled) in flats.iter_mut().zip(filled) {
+        let mut records = Vec::new();
+        for (flat, (filled, keep)) in flats.iter_mut().zip(filled) {
             flat.triangles = filled;
+            if let Some(record) = keep {
+                records.push(record);
+            }
+        }
+        if let Some(old) = cache {
+            old.saved.keep(records.into_iter());
         }
         let mut charts = Vec::new();
         for ((_, _, lit, _), members) in charted {
@@ -453,6 +591,9 @@ impl Model {
                 flats[i].chart = charts.len();
                 charts.push(chart(&points, &flats, &[i], lit));
             }
+        }
+        if plan.compact {
+            crate::optimise::pack(shape, &looks, &mut flats);
         }
         Self {
             points,
@@ -574,4 +715,45 @@ pub fn uv64(texture: &Texture, at: P, normal: P, scale: f64) -> [f64; 2] {
         )
     };
     [u / scale, v / scale]
+}
+
+#[cfg(test)]
+mod neighbourhood_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_changes_in_reach_void_a_cut() {
+        let mut value = json!({"rooms":[
+            {"name":"a","min":[0,0,0],"max":[512,512,512]},
+            {"name":"b","min":[1024,0,0],"max":[1536,512,512]}],
+            "blocks":[{"min":[64,0,64],"max":[128,128,128]}]});
+        let mut cache = Cuts::default();
+        let prepare = |cache: &mut Cuts, value: &serde_json::Value| {
+            assert_eq!(
+                crate::geometry_with(value, Some(cache)),
+                crate::geometry(value)
+            );
+            cache
+                .pieces
+                .iter()
+                .flatten()
+                .map(|p| p.faces.clone())
+                .collect::<Vec<_>>()
+        };
+        let a = prepare(&mut cache, &value);
+        value["rooms"][0]["floor"] = json!("tile94");
+        let b = prepare(&mut cache, &value);
+        assert_eq!(a.len(), 3);
+        assert!(a.iter().zip(b).all(|(p, q)| std::sync::Arc::ptr_eq(p, &q)));
+        value["blocks"][0]["max"][0] = json!(256);
+        let c = prepare(&mut cache, &value);
+        assert!(!std::sync::Arc::ptr_eq(&a[0], &c[0]));
+        assert!(std::sync::Arc::ptr_eq(&a[1], &c[1]));
+        value["blocks"][0] = json!({"min":[1024,0,64],"max":[1200,128,128]});
+        let d = prepare(&mut cache, &value);
+        assert!(!std::sync::Arc::ptr_eq(&c[1], &d[1]));
+        value["blocks"] = json!([]);
+        prepare(&mut cache, &value);
+    }
 }

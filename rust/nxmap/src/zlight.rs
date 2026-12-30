@@ -216,6 +216,15 @@ fn shaded(
     let toll = Toll::new(whole, watch);
     let texels: Vec<AtomicU32> = owner.into_iter().map(AtomicU32::new).collect();
     order.sort_by_key(|&i| Reverse((faces[i].size() * 1e9) as u64));
+    let mut base_key = scene.stamp();
+    base_key.add(("zlight", side, rules.spare.to_bits(), floor));
+    base_key.point(start);
+    if let Some(eye) = crate::light::eye() {
+        order.sort_by_cached_key(|&i| {
+            let off = sub(faces[i].at[0], eye);
+            dot(off, off) as u64
+        });
+    }
     let work = |n: usize| {
         let (own, face) = (order[n] as u32 + 1, &faces[order[n]]);
         let place = face.place();
@@ -224,6 +233,37 @@ fn shaded(
             .filter(|l| l.reaches(face))
             .map(|l| (*l, usize::MAX))
             .collect();
+        let mut key = base_key.clone();
+        key.point(face.normal);
+        for point in face.at {
+            key.point(point);
+        }
+        for uv in face.uv {
+            key.add(uv.map(f32::to_bits));
+        }
+        for (lamp, _) in &near {
+            key.point(lamp.at);
+            key.point(lamp.color);
+            key.add((
+                lamp.reach.to_bits(),
+                lamp.facing,
+                matches!(lamp.kind, Kind::Sun(_)),
+            ));
+            if let Kind::Sun(direction) = lamp.kind {
+                key.point(direction);
+            }
+        }
+        let mut count = 0;
+        face.sampled(side, |x, y| {
+            let i = y * side + x;
+            if texels[i].load(Ordering::Relaxed) == own {
+                key.add(i);
+                count += 1;
+            }
+        });
+        let saved = key.get(count);
+        let mut painted = Vec::new();
+        let mut at_pixel = 0;
         let mut row = (usize::MAX, 0);
         let mut go_on = true;
         face.sampled(side, |x, y| {
@@ -238,6 +278,12 @@ fn shaded(
             if texel.load(Ordering::Relaxed) != own {
                 return;
             }
+            if let Some(saved) = &saved {
+                texel.store(u32::from_le_bytes(saved[at_pixel]), Ordering::Relaxed);
+                at_pixel += 1;
+                row.1 += 1;
+                return;
+            }
             let at = place(x, y, side as f64);
             let mut sum = start;
             for (lamp, last) in &mut near {
@@ -245,9 +291,14 @@ fn shaded(
                 sum = add(sum, scaled(lamp.color, part));
             }
             let [r, g, b] = [0, 1, 2].map(|i| byte(sum[i]).max(floor[i]));
-            texel.store(FILLED | (b << 16) | (g << 8) | r, Ordering::Relaxed);
+            let rgb = FILLED | (b << 16) | (g << 8) | r;
+            painted.push(rgb.to_le_bytes());
+            texel.store(rgb, Ordering::Relaxed);
             row.1 += 1;
         });
+        if go_on && painted.len() == count && count > 0 {
+            key.put(painted);
+        }
         (go_on && toll.pay(row.1)).then_some(())
     };
     let done = each(order.len(), work);

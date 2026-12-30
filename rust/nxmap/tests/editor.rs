@@ -26,6 +26,28 @@ fn plan(name: &str) -> Value {
     serde_json::from_str(&text(name)).unwrap()
 }
 
+#[test]
+fn preview_reuses_the_room_after_a_lamp_or_wall_edit() {
+    let mut plan = json!({
+        "lighting":"normal","lightmap":256,"floor":"tile157",
+        "rooms":[{"name":"shop","min":[-384,0,-384],"max":[384,320,384]}],
+        "blocks":[{"min":[-32,0,-384],"max":[32,288,96],"texture":"tile315"}],
+        "lights":[{"at":[-160,256,0],"radius":600,"lamp":"lightsquare"}]
+    });
+    let mut cuts = nxmap::Cuts::default();
+    for (power, end) in [(1., 96), (0.6, 96), (0.6, 224)] {
+        plan["lights"][0]["power"] = json!(power);
+        plan["blocks"][0]["max"][2] = json!(end);
+        let (preview, room) = cuts.light_preview(&plan, &|_| true).unwrap();
+        let fresh = nxmap::lit(&plan, true, &|_| true).unwrap();
+        assert_eq!(room, geometry(&plan));
+        assert_eq!(preview.mesh, fresh.mesh);
+        assert_eq!(preview.image, fresh.image);
+        assert!(preview.reflections == fresh.reflections);
+    }
+    assert!(matches!(cuts.light_preview(&plan, &|_| false), Err(e) if e == STOPPED));
+}
+
 fn add(plan: &mut Value, list: &str, item: Value) -> Place {
     let rows = plan
         .as_object_mut()
@@ -139,7 +161,18 @@ fn every_piece_leads_back_to_its_row() {
         assert_eq!(next as usize, made.mesh.triangles.len());
         assert!(made.face(next).is_none());
         assert!(made.solids.iter().all(|s| row(s.place)), "{name}");
-        assert!(made.movers.iter().all(|m| row(m.zone.place.unwrap())));
+        let mut shafts = made.shafts.iter();
+        for mover in &made.movers {
+            if let Some(place) = mover.zone.place {
+                assert!(row(place), "{name}: {place}");
+            } else {
+                assert_eq!(mover.zone.kind, "addmover");
+                assert!(mover.zone.skin.starts_with("nxshaft"));
+                let source = *shafts.next().unwrap();
+                assert!(row(source), "{name}: {source}");
+            }
+        }
+        assert!(shafts.next().is_none());
         for list in ["lights", "actors", "triggers", "movers"] {
             let count = plan[list].as_array().map_or(0, Vec::len);
             let moved = made.movers.iter().map(|m| &m.zone);
