@@ -30,6 +30,7 @@ pub struct Drive {
     mods: Mods,
     per: f32,
     settled: u8,
+    near: Option<(Instant, bool)>,
     pub hands: bool,
     pub scale: Option<f32>,
     pub picture: Option<PathBuf>,
@@ -71,6 +72,7 @@ impl Drive {
             mods: 0,
             per: 1.0,
             settled: 0,
+            near: None,
             hands: false,
             scale: None,
             picture: None,
@@ -99,7 +101,22 @@ impl Drive {
         if !self.events.is_empty() || self.picture.is_some() {
             return Now::Go;
         }
-        self.settled = if busy {
+        if let Some((start, reported)) = self.near {
+            if !desk.live.shape.partial {
+                if start.elapsed() > PATIENCE {
+                    return self.fail("no nearby rooms appeared");
+                }
+                return Now::Go;
+            }
+            if !reported {
+                self.near = Some((start, true));
+                eprintln!(
+                    "Nearby rooms after {:.2} ms",
+                    start.elapsed().as_secs_f64() * 1000.
+                );
+            }
+        }
+        self.settled = if busy && self.near.is_none() {
             0
         } else {
             self.settled.saturating_add(1)
@@ -160,7 +177,10 @@ impl Drive {
         };
         let places = ui.places.as_ref().ok_or("no places")?;
         let other = commands::renamed(name).and_then(|n| places.get(&n));
-        let area = places.get(name).or(other).ok_or_else(|| {
+        let alias = (name == "values.lighting")
+            .then(|| places.get("values.quality"))
+            .flatten();
+        let area = places.get(name).or(alias).or(other).ok_or_else(|| {
             let start = name.split('.').next().unwrap_or(name);
             let mut near: Vec<&str> = places
                 .keys()
@@ -345,6 +365,11 @@ impl Drive {
                 desk.order(command.id);
             }
             "open" => desk.dropped.push(rest.into()),
+            "open-near" => {
+                desk.dropped.push(rest.into());
+                self.near = Some((Instant::now(), false));
+            }
+            "whole" => self.near = None,
             "answer" => files.given.push((rest != "none").then(|| rest.into())),
             "wait" => {
                 self.wait = Some(Instant::now() + Duration::from_millis(number(part()?)? as u64))
@@ -355,6 +380,22 @@ impl Drive {
             "see" | "miss" => {}
             "say" => println!("{rest}"),
             "eye" => {
+                if !rest.is_empty() {
+                    let mut values = [0.0; 5];
+                    for v in &mut values {
+                        *v = f64::from(number(part()?)?);
+                    }
+                    let [x, y, z, yaw, pitch] = values;
+                    if parts.next().is_some()
+                        || !values.iter().all(|n| n.is_finite() && n.abs() <= 65536.)
+                        || pitch.abs() > 89.
+                    {
+                        return Err("camera outside the map or pitch out of range".into());
+                    }
+                    desk.space.at = [x, y, z];
+                    desk.space.yaw = yaw.rem_euclid(360.);
+                    desk.space.pitch = pitch;
+                }
                 let eye = &desk.space;
                 let [x, y, z] = eye.at.map(f64::round);
                 println!("eye {x} {y} {z} looks {:.0} {:.0}", eye.yaw, eye.pitch);
@@ -374,6 +415,30 @@ impl Drive {
                 }
             }
             "picture" => self.picture = Some(rest.into()),
+            "textures" => {
+                use glow::HasContext;
+                if !desk.shown.textures || desk.sky.cube().is_none() || desk.sky.missing.is_some() {
+                    return Err("The sky or textured view is missing.".into());
+                }
+                let count = desk.skins.check()?;
+                let mut models = 0;
+                for zone in &desk.live.shape.geometry.things {
+                    if crate::view::models::shows(zone) {
+                        if let Some(why) = desk.models.missing.get(&zone.kind) {
+                            return Err(format!("{} lacks {why}.", zone.kind));
+                        }
+                        if !desk.models.loaded(&zone.kind) {
+                            return Err(format!("No model or sign for {}.", zone.kind));
+                        }
+                        models += 1;
+                    }
+                }
+                let error = unsafe { ui.gl.get_error() };
+                if error != glow::NO_ERROR {
+                    return Err(format!("OpenGL error {error:#x}."));
+                }
+                println!("{count} full textures, {models} things and sky");
+            }
             "report" => self.report(),
             _ => return Err("no such word".into()),
         }

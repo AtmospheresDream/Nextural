@@ -106,6 +106,11 @@ static int API ShowWindow(Window *w, int how)
 {
 	enum { HIDE = 0, NORMAL = 1, MINIMIZED = 2, MAXIMIZE = 3, MINIMIZE = 6, RESTORE = 9 };
 	note("window", "show %d", how);
+	if (w->inside) {
+		sdl.ShowWindow(w->sdl);
+		tell_size(w);
+		return 1;
+	}
 	if (how == HIDE) sdl.HideWindow(w->sdl);
 	else if (how == MINIMIZED || how == MINIMIZE) sdl.MinimizeWindow(w->sdl);
 	else {
@@ -144,7 +149,8 @@ static Window *API CreateWindowExA(DWORD ex, const char *cls, const char *title,
 	w->sdl = make_window(title, left + x, top + y, cx, cy, frame_flags(style), best_samples);
 	w->samples = best_samples;
 	if (!w->sdl) die("SDL window: %s", sdl.GetError());
-	sdl.SetWindowMinimumSize(w->sdl, 320, 240);
+	w->inside = inside_open(w->sdl);
+	if (!w->inside) sdl.SetWindowMinimumSize(w->sdl, 320, 240);
 	main_window = w;
 	closing = false;
 	uintptr_t create[] = {(uintptr_t)param, (uintptr_t)instance, (uintptr_t)menu, (uintptr_t)parent, (uintptr_t)cy, (uintptr_t)cx,
@@ -197,6 +203,7 @@ static int screen(int what)
 static int API SetWindowPos(Window *w, void *, int x, int y, int cx, int cy, DWORD flags)
 {
 	enum { NOSIZE = 1, NOMOVE = 2 };
+	if (w->inside) return 1;
 	bool full = !(w->style & WS_CAPTION) && !(flags & NOSIZE) && cx >= screen(0) && cy >= screen(1);
 	note("window", "%s %dx%d at %d,%d flags %x", full ? "fullscreen" : "place", cx, cy, x, y, flags);
 	if (sdl.SetWindowFullscreen(w->sdl, full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0)) note("window", "fullscreen: %s", sdl.GetError());

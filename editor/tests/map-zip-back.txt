@@ -1,0 +1,10 @@
+look olivine
+size 1280 720
+open rooms
+until Opened rooms
+answer test.zip
+do file.zip
+until To check the mod, choose Tools
+picture back.png
+click @share.back
+miss Make it again

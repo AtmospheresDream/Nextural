@@ -1,7 +1,8 @@
 use super::scene::From;
+use super::skins::Textures;
 use crate::live::Shape;
 use crate::look::Tint;
-use crate::make::{self, Shelf};
+use crate::make::Shelf;
 use crate::paint::Image;
 use crate::plan::{Place, rows, size};
 use crate::window::Waker;
@@ -26,6 +27,7 @@ const ENOUGH: f32 = 0.04;
 const ENOUGH_WAY: f32 = 0.35;
 
 struct Baked {
+    reflections: Arc<nxmap::reflection::Reflections>,
     image: nxmap::Image,
     corners: HashMap<u64, [[f32; 2]; 3], BuildHasherDefault<Same>>,
     zones: HashMap<Place, P>,
@@ -40,6 +42,8 @@ struct Now {
 }
 
 pub struct Fitted {
+    pub unlit: bool,
+    pub reflections: Arc<nxmap::reflection::Reflections>,
     pub version: u64,
     pub image: Rc<Image>,
     pub corners: Vec<P>,
@@ -47,17 +51,19 @@ pub struct Fitted {
 }
 
 struct Full {
+    manual: bool,
     part: Arc<AtomicU32>,
     stop: Arc<AtomicBool>,
     plan: Arc<Value>,
     back: Receiver<Result<Baked, String>>,
 }
 
-type Order = (u64, Arc<Value>, Arc<AtomicBool>);
+type Order = (u64, Arc<Value>, Arc<AtomicBool>, Textures);
 type Answer = (u64, Duration, Option<Baked>);
 
 #[derive(Default)]
 pub struct Light {
+    textures: Textures,
     work: Option<(Sender<Order>, Receiver<Answer>)>,
     busy: Option<(u64, Arc<Value>, Arc<AtomicBool>)>,
     done: u64,
@@ -69,6 +75,8 @@ pub struct Light {
     count: u64,
     fits: bool,
     seen: u64,
+    attempted: Option<u64>,
+    eye: P,
 }
 
 #[derive(Default)]
@@ -196,10 +204,18 @@ pub fn check_floor(plan: &Value) -> bool {
         && rows::note(plan, "hide_bright_floor").and_then(Value::as_bool) != Some(true)
 }
 
+fn sample_objects(plan: &Value) -> bool {
+    matches!(plan["lighting"].as_str(), Some("normal" | "high" | "old"))
+}
+
 fn baked(plan: &Value, lit: Lit, geometry: &Geometry) -> Baked {
     let bright_floor =
         check_floor(plan) && lit.dark_floor(geometry).is_some_and(|part| part < 0.01);
-    let Lit { image, mesh, .. } = lit;
+    let Lit {
+        image,
+        mesh,
+        reflections,
+    } = lit;
     let mut corners = HashMap::default();
     corners.reserve(mesh.triangles.len());
     for i in 0..mesh.triangles.len() {
@@ -207,15 +223,33 @@ fn baked(plan: &Value, lit: Lit, geometry: &Geometry) -> Baked {
         let (key, first) = key(t.map(|c| c.at));
         corners.insert(key, [0, 1, 2].map(|k| t[(first + k) % 3].light_uv));
     }
+    let reflections =
+        Arc::new(nxmap::reflection::Reflections::read(&reflections, 3).unwrap_or_default());
     let mut zones = HashMap::new();
+    let (quality, mut lights) = super::scene::moving::sources(geometry);
+    lights.truncate(match quality {
+        1 => 2,
+        2 => 4,
+        3 => 8,
+        _ => 0,
+    });
+    let world = (sample_objects(plan) && !geometry.things.is_empty())
+        .then(|| nxmap::moving::World::new(mesh.clone()));
     for zone in &geometry.things {
-        if let Some(place) = zone.place
+        if let (Some(world), Some(place)) = (&world, zone.place) {
+            let at = super::scene::moving::centre(zone);
+            zones.insert(
+                place,
+                world.sample_with(&image, at, &lights, Some(&reflections))[0],
+            );
+        } else if let Some(place) = zone.place
             && let Some(light) = below(&mesh, &image, zone.at)
         {
             zones.insert(place, light);
         }
     }
     Baked {
+        reflections,
         image,
         corners,
         zones,
@@ -224,12 +258,16 @@ fn baked(plan: &Value, lit: Lit, geometry: &Geometry) -> Baked {
     }
 }
 
-fn quick(plan: &Value, stop: &AtomicBool) -> Option<Baked> {
+fn preview(plan: &Value, stop: &AtomicBool, cuts: &mut nxmap::Cuts) -> Option<Baked> {
+    if stop.load(Ordering::Relaxed) {
+        return None;
+    }
     let go_on = |_| !stop.load(Ordering::Relaxed);
     let work = || {
-        let lit = nxmap::lit(plan, true, &go_on).ok()?;
-        let geometry = go_on(0.0).then(|| nxmap::geometry(plan))?;
-        if size::fades_evenly(plan) {
+        let (lit, geometry) = cuts.light_preview(plan, &go_on).ok()?;
+        go_on(1.).then_some(())?;
+        if size::fades_evenly(plan) || matches!(plan["lighting"].as_str(), Some("normal" | "high"))
+        {
             return Some(baked(plan, lit, &geometry));
         }
         let dark = dark_rooms(plan, &lit, &geometry);
@@ -245,7 +283,12 @@ fn quick(plan: &Value, stop: &AtomicBool) -> Option<Baked> {
     catch_unwind(AssertUnwindSafe(work)).ok()?
 }
 
-fn whole(plan: &Value, part: &AtomicU32, stop: &AtomicBool) -> Result<Baked, String> {
+fn whole(
+    plan: &Value,
+    part: &AtomicU32,
+    stop: &AtomicBool,
+    textures: Textures,
+) -> Result<Baked, String> {
     let watch = |now: f32| {
         let now = (now.clamp(0.0, 1.0) * 100.0) as u32;
         if part.fetch_max(now, Ordering::Relaxed) < now {
@@ -254,7 +297,7 @@ fn whole(plan: &Value, part: &AtomicU32, stop: &AtomicBool) -> Result<Baked, Str
         !stop.load(Ordering::Relaxed)
     };
     let work = || {
-        let folder = Shelf::default().map(plan, make::Light::Full, &watch)?;
+        let folder = Shelf::with(textures).map(plan, &watch)?;
         let map = nxmap::read_map(&folder)?;
         let image = map.lightmap.ok_or("The light of the map cannot be read")?;
         let mesh = map.mesh;
@@ -263,7 +306,7 @@ fn whole(plan: &Value, part: &AtomicU32, stop: &AtomicBool) -> Result<Baked, Str
             Lit {
                 image,
                 mesh,
-                reflections: Vec::new(),
+                reflections: map.reflections,
             },
             &nxmap::geometry(plan),
         ))
@@ -276,11 +319,29 @@ fn whole(plan: &Value, part: &AtomicU32, stop: &AtomicBool) -> Result<Baked, Str
 
 fn put(gl: &Rc<crate::paint::Gl>, plan: Arc<Value>, baked: Baked) -> Option<Now> {
     let size = [baked.image.width as u32, baked.image.height as u32];
-    let image = Rc::new(Image::light(gl, size, &baked.image.pixels)?);
+    let image = Rc::new(Image::light(
+        gl,
+        size,
+        &baked.image.pixels,
+        baked.reflections.quality == 1,
+    )?);
     Some(Now { plan, image, baked })
 }
 
 impl Light {
+    pub fn textures(&mut self, textures: Textures) {
+        if self.textures.game != textures.game
+            || self.textures.files.light_key() != textures.files.light_key()
+        {
+            let count = self.count;
+            let eye = self.eye;
+            *self = Self::default();
+            self.count = count;
+            self.eye = eye;
+        }
+        self.textures = textures;
+    }
+
     pub fn bright_floor(&self, version: u64) -> bool {
         (self.fits || self.done == version) && self.now().is_some_and(|n| n.baked.bright_floor)
     }
@@ -296,17 +357,42 @@ impl Light {
         (version, plan): (u64, &Arc<Value>),
         wanted: bool,
         moving: bool,
+        eye: [f64; 3],
     ) -> Option<Result<bool, String>> {
+        self.eye = eye.map(|v| v as f32);
         let mut news = None;
+        if self.seen != version {
+            if let Some((asked, _, stop)) = &self.busy
+                && *asked != version
+            {
+                stop.store(true, Ordering::Relaxed);
+            }
+            if let Some(full) = &self.running
+                && !Arc::ptr_eq(plan, &full.plan)
+                && plan != &full.plan
+            {
+                if full.manual {
+                    news = Some(Ok(()));
+                }
+                self.stops();
+            }
+        }
         if let Some(full) = &self.running
             && let Ok(made) = full.back.try_recv()
         {
-            let plan = full.plan.clone();
+            let manual = full.manual;
+            let stopped = full.stop.load(Ordering::Relaxed);
+            let source = full.plan.clone();
             self.running = None;
-            news = Some(made.map(|baked| {
-                self.full = put(gl, plan, baked);
-                self.seen = u64::MAX;
-            }));
+            if !stopped && (Arc::ptr_eq(plan, &source) || plan == &source) {
+                let result = made.map(|baked| {
+                    self.full = put(gl, source, baked);
+                    self.seen = u64::MAX;
+                });
+                if manual {
+                    news = Some(result);
+                }
+            }
         }
         if self.seen != version {
             self.seen = version;
@@ -321,7 +407,7 @@ impl Light {
         let answer = self.work.as_ref().and_then(|w| w.1.try_recv().ok());
         if let Some((version, took, baked)) = answer
             && let Some((_, plan, stop)) = self.busy.take()
-            && (baked.is_some() || !stop.load(Ordering::Relaxed))
+            && !stop.load(Ordering::Relaxed)
         {
             self.quick = baked.and_then(|b| put(gl, plan, b));
             self.fitted = None;
@@ -332,14 +418,30 @@ impl Light {
             return news;
         }
         if let Some((asked, _, stop)) = &self.busy {
-            if *asked != version && !moving {
+            if *asked != version {
                 stop.store(true, Ordering::Relaxed);
             }
-        } else if self.done != version && (!moving || self.took < QUICK) {
+        } else if !self.fits
+            && self.running.is_none()
+            && self.done != version
+            && (!moving || self.took < QUICK)
+        {
             let stop = Arc::new(AtomicBool::new(false));
             self.busy = Some((version, plan.clone(), stop.clone()));
             let (send, _) = self.work.get_or_insert_with(worker);
-            let _ = send.send((version, plan.clone(), stop));
+            let _ = send.send((version, plan.clone(), stop, self.textures.clone()));
+        }
+        if !moving
+            && self.done == version
+            && self.attempted != Some(version)
+            && !self.fits
+            && self.running.is_none()
+            && self.quick.is_some()
+            && plan["rooms"]
+                .as_array()
+                .is_some_and(|rooms| !rooms.is_empty())
+        {
+            self.start(plan, false);
         }
         news
     }
@@ -348,9 +450,36 @@ impl Light {
         self.busy.is_some()
     }
 
-    pub fn starts(&mut self, plan: &Arc<Value>) {
-        if self.running.is_some() {
-            return;
+    fn join(&mut self, plan: &Arc<Value>, manual: bool) -> bool {
+        if let Some(full) = &mut self.running
+            && !full.stop.load(Ordering::Relaxed)
+            && (Arc::ptr_eq(plan, &full.plan) || plan == &full.plan)
+        {
+            full.manual |= manual;
+            return true;
+        }
+        self.stops();
+        false
+    }
+
+    pub fn for_play(&mut self, plan: &Arc<Value>) -> Option<Arc<AtomicU32>> {
+        if self.full.as_ref().is_some_and(|n| n.plan == *plan) {
+            return None;
+        }
+        if let Some((_, _, stop)) = &self.busy {
+            stop.store(true, Ordering::Relaxed);
+        }
+        self.begin(plan, false, true);
+        self.running.as_ref().map(|job| job.part.clone())
+    }
+
+    pub fn start(&mut self, plan: &Arc<Value>, manual: bool) -> bool {
+        self.begin(plan, manual, false)
+    }
+
+    fn begin(&mut self, plan: &Arc<Value>, manual: bool, play: bool) -> bool {
+        if self.join(plan, manual) {
+            return true;
         }
         let (part, stop) = (
             Arc::new(AtomicU32::new(0)),
@@ -358,19 +487,32 @@ impl Light {
         );
         let (send, back) = channel();
         let order = (plan.clone(), part.clone(), stop.clone());
-        let _ = std::thread::Builder::new()
+        let textures = self.textures.clone();
+        let eye = self.eye;
+        self.attempted = Some(self.seen);
+        let started = std::thread::Builder::new()
             .name("full light".into())
             .spawn(move || {
                 let (plan, part, stop) = order;
-                let _ = send.send(whole(&plan, &part, &stop));
+                if play {
+                    nxmap::play_light(eye);
+                } else {
+                    nxmap::background_light(eye);
+                }
+                let _ = send.send(whole(&plan, &part, &stop, textures));
                 Waker.wake();
             });
+        if started.is_err() {
+            return false;
+        }
         self.running = Some(Full {
+            manual,
             part,
             stop,
             plan: plan.clone(),
             back,
         });
+        true
     }
 
     pub fn part(&self) -> Option<f32> {
@@ -379,16 +521,18 @@ impl Light {
     }
 
     pub fn stops(&mut self) {
-        if let Some(full) = &self.running {
+        if let Some(full) = self.running.take() {
             full.stop.store(true, Ordering::Relaxed);
         }
     }
 
     pub fn tint(&self, place: &Place) -> Tint {
-        let light = self.now().and_then(|n| n.baked.zones.get(place));
-        let [r, g, b] = light.map_or([255; 3], |c| {
-            c.map(|v| (v.max(DARKEST) * 255.0).min(255.0) as u8)
+        let light = self.now().and_then(|n| {
+            let rgb = n.baked.zones.get(place)?;
+            let minimum = if sample_objects(&n.plan) { 0. } else { DARKEST };
+            Some(rgb.map(|v| (v.max(minimum) * 255.0) as u8))
         });
+        let [r, g, b] = light.unwrap_or([255; 3]);
         [r, g, b, 255]
     }
 
@@ -401,8 +545,12 @@ impl Light {
             let now = self.now()?;
             let corners = fitted(&now.baked, shape);
             let image = now.image.clone();
+            let reflections = now.baked.reflections.clone();
+            let unlit = now.plan["lighting"] == "off";
             self.count += 1;
             self.fitted = Some(Fitted {
+                unlit,
+                reflections,
                 version: self.count,
                 image,
                 corners,
@@ -413,15 +561,25 @@ impl Light {
     }
 }
 
+impl Drop for Light {
+    fn drop(&mut self) {
+        self.stops();
+        if let Some((_, _, stop)) = &self.busy {
+            stop.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
 fn worker() -> (Sender<Order>, Receiver<Answer>) {
     let (send, orders) = channel::<Order>();
     let (answer, back) = channel();
     let _ = std::thread::Builder::new()
         .name("light".into())
         .spawn(move || {
-            while let Ok((version, plan, stop)) = orders.recv() {
+            let mut cuts = nxmap::Cuts::default();
+            while let Ok((version, plan, stop, textures)) = orders.recv() {
                 let since = Instant::now();
-                let made = quick(&plan, &stop);
+                let made = textures.bake(|| preview(&plan, &stop, &mut cuts));
                 if answer.send((version, since.elapsed(), made)).is_err() {
                     return;
                 }
@@ -487,6 +645,7 @@ fn fitted(baked: &Baked, shape: &Shape) -> Vec<P> {
         };
         let i = match *from {
             From::Mover(n) => return [mover(n); 3],
+            From::Water => return [[1.; 3]; 3],
             From::Level(i) => i,
         };
         let place = geometry.face(i as u32).map(|f| f.place);
@@ -512,12 +671,84 @@ mod tests {
     use crate::view::scene;
     use serde_json::json;
 
+    fn quick(plan: &Value, stop: &AtomicBool) -> Option<Baked> {
+        preview(plan, stop, &mut nxmap::Cuts::default())
+    }
+
+    #[test]
+    fn rough_light_tracks_a_lamp_edit_and_honours_stop() {
+        let mut plan = json!({
+            "lighting":"high", "lightmap":256, "floor":"tile157",
+            "rooms":[{"name":"room","min":[-256,0,-256],"max":[256,320,256]}],
+            "lights":[{"at":[0,240,0],"radius":600,"color":[1.,0.,0.],"lamp":"lightsquare"}]
+        });
+        let stop = AtomicBool::new(false);
+        let mut cuts = nxmap::Cuts::default();
+        for c in [[1., 0., 0.], [0., 0., 1.]] {
+            plan["lights"][0]["color"] = json!(c);
+            let baked = preview(&plan, &stop, &mut cuts).unwrap();
+            let grid = &baked.reflections.field.rooms[0];
+            assert_eq!(grid.anchors.len(), 1);
+            assert_eq!(grid.anchors[0].colour, c);
+            assert!(grid.probes.iter().any(|p| p.visible == 1));
+        }
+        stop.store(true, Ordering::Relaxed);
+        assert!(preview(&plan, &stop, &mut cuts).is_none());
+    }
+
     fn shape(plan: &Value) -> Shape {
         let geometry = nxmap::geometry(plan);
         Shape {
             draw: scene::draw(&geometry),
             geometry,
             ..Shape::default()
+        }
+    }
+
+    #[test]
+    fn play_follows_a_matching_bake_and_drops_the_draft() {
+        let plan = Arc::new(json!({"lighting":"normal"}));
+        let mut light = Light::default();
+        let draft = Arc::new(AtomicBool::new(false));
+        light.busy = Some((1, plan.clone(), draft.clone()));
+        let part = Arc::new(AtomicU32::new(17));
+        light.running = Some(Full {
+            plan: plan.clone(),
+            manual: true,
+            stop: Arc::default(),
+            part: part.clone(),
+            back: channel().1,
+        });
+        let joined = light.for_play(&Arc::new((*plan).clone())).unwrap();
+        assert!(draft.load(Ordering::Relaxed));
+        assert!(Arc::ptr_eq(&joined, &part));
+        assert!(light.running.as_ref().unwrap().manual);
+    }
+
+    #[test]
+    fn a_manual_request_only_joins_a_live_bake_of_the_same_map() {
+        let plan = Arc::new(json!({"lighting":"normal"}));
+        let other = Arc::new(json!({"lighting":"high"}));
+        let mut light = Light::default();
+        for stopped in [true, false] {
+            let stop = Arc::new(AtomicBool::new(false));
+            light.running = Some(Full {
+                plan: plan.clone(),
+                manual: false,
+                stop: stop.clone(),
+                part: Arc::new(AtomicU32::new(3)),
+                back: channel().1,
+            });
+            assert!(light.join(&plan, true));
+            assert!(light.running.as_ref().unwrap().manual);
+            if stopped {
+                light.stops();
+                assert!(!light.join(&plan, true));
+            } else {
+                assert!(!light.join(&other, true));
+            }
+            assert!(stop.load(Ordering::Relaxed));
+            assert!(light.part().is_none());
         }
     }
 

@@ -13,6 +13,7 @@ one() {
   mkdir -p "$out/$name/Größe ü" "$out/$name/rooms"
   cp "$here/../../examples/two_rooms/mod.txt" "$out/$name/Größe ü/"
   cp "$here/../../examples/two_rooms/"*.{txt,json} "$out/$name/rooms/"
+  if [ "$name" = map-guide-pictures ]; then cp -r "$here/../../examples/ember_station" "$out/$name/" || return 1; fi
   touch "$out/$name/there.zip"
   cd "$out/$name" || return 1
   if [ -x "$here/$name.sh" ]; then

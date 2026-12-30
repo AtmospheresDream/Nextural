@@ -55,10 +55,40 @@ impl Layer {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Window {
+    bounds: Limits,
+    zoom: f64,
+}
+
+impl Window {
+    fn contains(&self, kind: Kind, (low, high): Limits) -> bool {
+        let (a, b, _) = kind.axes();
+        [a, b]
+            .iter()
+            .all(|&k| low[k] >= self.bounds.0[k] && high[k] <= self.bounds.1[k])
+    }
+
+    fn shows(&self, kind: Kind, body: &Body) -> bool {
+        let (a, b, _) = kind.axes();
+        let extra = if body.stand.is_some() {
+            (body.max[0] - body.min[0]).max(body.max[2] - body.min[2]) + 40.
+        } else {
+            2.
+        };
+        [a, b].iter().all(|&k| {
+            body.max[k] + extra >= self.bounds.0[k] && body.min[k] - extra <= self.bounds.1[k]
+        })
+    }
+}
+
 pub struct Wire {
+    windows: [Option<Window>; 3],
+    dirty: [bool; 3],
     layers: [Layer; 3],
     pub bare: Mesh,
     pub chosen: Mesh,
+    pub selected_3d: Mesh,
     pub around: Option<Limits>,
     key: Option<Key>,
 }
@@ -87,12 +117,41 @@ fn put(out: &mut Vec<Line>, body: &Body, tint: Tint) {
 impl Wire {
     pub fn new(gl: &Rc<crate::paint::Gl>) -> Result<Wire, String> {
         Ok(Wire {
+            windows: [None; 3],
+            dirty: [false; 3],
             layers: [Layer::new(gl)?, Layer::new(gl)?, Layer::new(gl)?],
             bare: Mesh::lines(gl)?,
             chosen: Mesh::lines(gl)?,
+            selected_3d: Mesh::lines(gl)?,
             around: None,
             key: None,
         })
+    }
+
+    pub fn prepare(&mut self, flat: &super::Flat) {
+        let kind = flat.kind;
+        let (a, b, _) = kind.axes();
+        let at = flat.place.at;
+        let zoom = flat.place.zoom;
+        let bounds = |factor: f64| {
+            let mut half = [0.; 3];
+            half[a] = f64::from(flat.area.w) * factor / zoom;
+            half[b] = f64::from(flat.area.h) * factor / zoom;
+            (
+                [0, 1, 2].map(|i| at[i] - half[i]),
+                [0, 1, 2].map(|i| at[i] + half[i]),
+            )
+        };
+        let slot = &mut self.windows[kind as usize - 1];
+        if slot.is_none_or(|w| {
+            !w.contains(kind, bounds(0.5)) || zoom > w.zoom * 1.5 || zoom < w.zoom * 0.75
+        }) {
+            *slot = Some(Window {
+                bounds: bounds(0.75),
+                zoom,
+            });
+            self.dirty[kind as usize - 1] = true;
+        }
     }
 
     pub fn layer(&self, kind: Kind) -> &Layer {
@@ -113,14 +172,15 @@ impl Wire {
         let stands = free.then(|| super::room_at(shape, eye)).flatten();
         let stands = stands.map(|b| b.place);
         let key = (
-            shape.version,
+            shape.stamp(),
             live.sketched(),
             doc.picks(),
             models.version,
             *shown,
             stands,
         );
-        if self.key == Some(key) {
+        let all = self.key != Some(key);
+        if !all && !self.dirty.contains(&true) {
             return;
         }
         self.key = Some(key);
@@ -148,8 +208,31 @@ impl Wire {
         let on = |b: &&Body| held.contains(&b.place) || new.contains(&b.place);
         let on: Vec<&Body> = bodies.iter().copied().filter(on).collect();
         self.around = around(shape, &on, stands);
+        let mut selected_3d = vec![];
         let (mut picked, mut bare) = (vec![], vec![]);
         let mut layers = [(); 3].map(|()| (vec![], vec![], vec![]));
+        if shown.has(Class::Light) {
+            for mover in shape
+                .geometry
+                .movers
+                .iter()
+                .filter(|m| m.zone.place.is_none() && m.zone.skin.starts_with("nxshaft"))
+            {
+                for quad in mover.mesh.vertices.as_chunks::<4>().0 {
+                    let point = |i: usize| [0, 1, 2].map(|a| mover.zone.at[a] + quad[i].at[a]);
+                    for (a, b) in [(0, 1), (1, 2), (2, 3)] {
+                        let line = Line {
+                            from: point(a),
+                            to: point(b),
+                            tint: [116, 158, 206, 152],
+                        };
+                        for (_, near, _) in &mut layers {
+                            near.push(line);
+                        }
+                    }
+                }
+            }
+        }
         let count = bodies.len();
         for (order, body) in bodies.into_iter().enumerate() {
             let tint = match key_of(&shape.plan, &body.place) {
@@ -167,16 +250,40 @@ impl Wire {
             let room = body.class == Class::Room;
             let part = sides.iter().any(|s| s.0 == body.place);
             let on = chosen.contains(&body.place) || new.contains(&body.place) && !part;
-            if on {
+            let hidden = shown.clean_lights
+                && (body.place.list == "movers"
+                    && doc
+                        .row(&body.place)
+                        .is_some_and(|r| super::scene::light_helper(rows::word(r, "texture")))
+                    || matches!(body.place.list, "windows" | "rooms")
+                        && shape.geometry.shafts.contains(&body.place));
+            if all && on {
                 put(&mut picked, body, view::CHOSEN);
-            } else if !room
+                if !hidden {
+                    put(&mut selected_3d, body, view::CHOSEN);
+                }
+            } else if all
+                && !hidden
+                && (body.class != Class::Light || shown.lamp_marks)
+                && !room
                 && body.class != Class::Block
                 && body.place.list != "doors"
-                && !(shown.textures && drawn.contains(&body.place))
+                && !(shown.textures
+                    && drawn.contains(&body.place)
+                    && !(shown.clean_lights && body.class == Class::Light))
             {
                 put(&mut bare, body, tint);
             }
             for ((far, near, fill), kind) in layers.iter_mut().zip(&Kind::ALL[1..]) {
+                if !all && !self.dirty[*kind as usize - 1] {
+                    continue;
+                }
+                if !on
+                    && let Some(window) = self.windows[*kind as usize - 1]
+                    && !window.shows(*kind, body)
+                {
+                    continue;
+                }
                 let is_near = super::is_near(self.around, *kind, body);
                 if !on {
                     put(if is_near { near } else { far }, body, tint);
@@ -195,9 +302,16 @@ impl Wire {
                 }
             }
         }
-        self.bare.set_lines(&bare);
-        self.chosen.set_lines(&picked);
-        for (layer, (far, near, fill)) in self.layers.iter_mut().zip(&layers) {
+        if all {
+            self.bare.set_lines(&bare);
+            self.chosen.set_lines(&picked);
+            self.selected_3d.set_lines(&selected_3d);
+        }
+        for (i, (layer, (far, near, fill))) in self.layers.iter_mut().zip(&layers).enumerate() {
+            if !all && !self.dirty[i] {
+                continue;
+            }
+            self.dirty[i] = false;
             layer.far.set_lines(far);
             layer.near.set_lines(near);
             layer.fill.set_faces(fill);

@@ -340,7 +340,9 @@ impl Ui {
     }
 
     pub fn finish(&mut self) {
-        self.show_question();
+        if self.place("question").is_none() {
+            self.show_question();
+        }
         let before = self.lids.len();
         self.lids.retain(|lid| lid.shown);
         if self.lids.len() != before {

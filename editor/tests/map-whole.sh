@@ -156,3 +156,20 @@ END
 cp -r mods/the_vault first
 "$quarry" --drive again.txt || exit 1
 diff -r first mods/the_vault || { echo "opening and saving changed the files"; exit 1; }
+"$quarry" --drive - <<'END' || exit 1
+size 1920 1080
+open mods/the_vault
+until Opened the_vault
+wait 300
+click 1294,396
+click @values.opens
+click @popup.waits-for-signal
+see Waits for signal
+do edit.undo
+see Needs red key
+miss The Vault*
+do edit.redo
+do file.save
+until Saved
+END
+grep -E '"kind": "destpathvator_trig".*"from": "hall".*"tag": 2[},]' mods/the_vault/maps/map_first/plan.txt

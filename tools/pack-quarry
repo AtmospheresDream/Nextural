@@ -14,6 +14,17 @@ make -j"${JOBS:-8}" -C foehn BUILD="../$own/foehn" NX_NAME="$name" "../$own/foeh
 rm -rf -- "$out"
 linux=$out/quarry-$version-linux
 windows=$out/quarry-$version-windows
+if [[ -f build/outposts/inputs ]] && sha256sum build/tools/nxmap examples/outposts/plans/*.json build/outposts/outposts/maps/map_*/lmap_big.png | cmp -s - build/outposts/inputs; then
+    mkdir -p "$linux/light"
+    for plan in examples/outposts/plans/*.json; do
+        map=$(basename "$plan" .json)
+        image=build/outposts/outposts/maps/map_$map/lmap_big.png
+        cp "$image" "$linux/light/$map.png"
+        printf '%s %s %s\n' "$map" "$(sha256sum < "$plan" | cut -c1-64)" "$(sha256sum < "$image" | cut -c1-64)" >> "$linux/light/index"
+    done
+    mkdir -p "$windows"
+    cp -r "$linux/light" "$windows/"
+fi
 for to in "$linux" "$windows"; do
     mkdir -p "$to"
     git ls-files -z -- LICENSE.md THIRD_PARTY_LICENSES.md SECURITY.md docs/{sdk,spec,design,editor} docs/{building,old-windows}.md sdk examples |

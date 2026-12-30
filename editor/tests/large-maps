@@ -1,0 +1,22 @@
+#!/bin/bash
+set -euo pipefail
+exe=${1:?path to large_maps}
+root=${2:?new folder for results}
+mkdir "$root"
+mkdir "$root/plans"
+git ls-files 'examples/*.json' 'examples/*plan.txt' | while read -r path; do
+    name=$(basename "$path" .json)
+    case "$name" in
+        plan.txt) name=$(basename "$(dirname "$path")" | sed 's/^map_//');;
+        plan) name=$(basename "$(dirname "$path")");;
+    esac
+    test ! -e "$root/plans/$name.json"
+    cp "$path" "$root/plans/$name.json"
+done
+"$exe" --copies "$root/plans"
+for repeat in 1 2 3; do
+    for plan in "$root"/plans/*.json; do
+        name=$(basename "$plan" .json)
+        "$exe" "$plan" "$root/$repeat/$name" --draft
+    done
+done | tee "$root/times.tsv"

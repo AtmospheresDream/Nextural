@@ -48,6 +48,7 @@ picture connect.png
 key Esc
 key Esc
 click 349,359
+wheel -5 @values.name
 see When it dies
 key F4
 click @piece.dies

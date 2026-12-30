@@ -114,28 +114,14 @@ fn make(game: &Path, loader: &Path, to: &Path, tell: Tell) -> Result<PathBuf, St
 }
 
 pub fn bring(game: &Path, to: &Folder, from: &Path, id: &str) -> Result<(), String> {
-    let needs = |dir: &Path, id: &str| -> Result<Vec<String>, String> {
-        let at = dir.join("mod.txt");
-        let text = fs::read(&at).map_err(|e| format!("{}: {e}", at.display()))?;
-        Ok(nxparse::mods::summary(id, &text)?.requires)
-    };
+    let at = from.join("mod.txt");
+    let text = fs::read(&at).map_err(|e| format!("{}: {e}", at.display()))?;
     let mods = game.join("mods");
-    let mut open = needs(from, id)?;
-    let mut seen: Vec<String> = vec![];
-    while let Some(id) = open.pop() {
-        if seen.contains(&id) || mods == to.mods {
-            continue;
+    let ids = crate::view::assets::required(game, id, &text)?;
+    if mods != to.mods {
+        for name in ids {
+            to.install(&mods.join(&name), &name)?;
         }
-        let its = mods.join(&id);
-        if !its.is_dir() {
-            return Err(format!(
-                "This mod needs the mod {id}, and it is not in {}.",
-                mods.display()
-            ));
-        }
-        to.install(&its, &id)?;
-        open.extend(needs(&its, &id)?);
-        seen.push(id);
     }
     Ok(())
 }

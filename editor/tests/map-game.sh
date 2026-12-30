@@ -7,12 +7,13 @@ size 860 560
 see Zortch was not found. Choose Tools, Folder of Zortch.
 open rooms
 until Opened rooms
-see Zortch was not found. Choose Tools, Folder of Zortch.
+until Zortch was not found. Choose Tools, Folder of Zortch.
 picture least.png
 size 1280 720
-see Zortch was not found. Choose Tools, Folder of Zortch.
+until Zortch was not found. Choose Tools, Folder of Zortch.
 picture normal.png
 answer game
+until Zortch was not found. Choose Tools, Folder of Zortch.
 click @status.game
 until Found Zortch.
 miss Zortch was not found

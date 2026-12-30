@@ -1,0 +1,39 @@
+size 1280 720
+look sandstone
+open rooms
+until Opened rooms
+click @menu.view
+picture menu.png
+click @popup.view.rules
+click @rules.examples
+click @popup.welcome-the-player
+click @question.add-rule
+until Welcome!
+click @rule.0.2.verb
+click @popup.play-a-sound
+see Put a Sound on the map first.
+picture sound.png
+size 1920 1080
+click @rules.examples
+click @popup.wait-five-seconds-then-give-a-shotgun
+until Shotgun
+click @rule.1.up
+do file.save
+until Saved
+do view.script
+click @script.text
+key Ctrl+End Enter
+type print("keep me")
+do file.save
+until Saved
+picture own-script.png
+do view.rules
+picture own-rule.png
+until Own code
+see Line 12
+miss Lines 12 to 12
+click @rules.examples
+click @popup.count-to-three-then-say-run
+do file.save
+until Saved
+picture examples.png

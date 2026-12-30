@@ -1,0 +1,44 @@
+size 1920 1080
+open rooms
+until Opened rooms
+do view.rules
+click 1251,232
+see When this dies
+click @values.rule
+click @question.add-rule
+until Hollow 2
+click @rule.0.1.verb
+click @popup.it-is-the-first-time
+click @rule.0.2.verb
+click @popup.open-a-door
+click @popup.click-in-a-view
+click 1292,357
+click @question.add-rule
+see Door to vault
+click @rule.0.add
+click @popup.wait
+click @rule.0.3.0
+key Ctrl+A
+type 2
+key Enter
+click @rule.0.add
+click @popup.show-a-message
+click @rule.0.4.0
+key Ctrl+A
+type Go!
+key Enter
+click @rule.0.4.up
+do edit.undo
+see Go!
+picture steps.png
+do file.save
+until Saved
+size 1280 720
+look sandstone
+open rooms
+until Opened rooms
+do view.rules
+see Door to vault
+do view.fit-map
+wait 1000
+picture rule.png

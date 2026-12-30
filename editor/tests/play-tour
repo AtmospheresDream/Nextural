@@ -95,13 +95,12 @@ goes() {
   [ -n "$zortch" ] || fail "the game did not start"
   sleep 1
   xdotool windowfocus "$zortch"
-  xdotool mousemove --window "$zortch" 640 360
   sleep 0.5
   import -window "$zortch" "$name-start.png"
   xdotool keydown w
-  sleep 1.2
+  sleep 0.55
   xdotool keyup w
-  for i in 1 2; do
+  for i in 1 2 3; do
     xdotool mousedown 1
     sleep 0.9
     xdotool mouseup 1
@@ -195,6 +194,10 @@ until_words '3 of 3'
 follows 'First click the monster.'; picture opens; press tour.mark; press tour.mark
 until_words 'What do you want to do next?'; picture after
 press tour.close
+if [ "$look" != classic ]; then
+  press play.more
+  press popup.play.separate
+fi
 plays door
 until_words 'Played for' 60; ask 'do help.tour'
 until_words 'Where do you want to begin?'; press tour.go.3
@@ -211,7 +214,15 @@ xdotool key ctrl+s
 until_words '2 of 2'; picture zip
 ask 'answer first.zip'
 follows 'Click Make ZIP.'; picture menu; press tour.mark
-until_words 'first.zip is ready' 60; picture ready; press share.back
+until_words 'first.zip is ready' 60; ask 'size 1280 720'; ask 'wait 350'; picture ready; press share.back
+until_words 'What do you want to do next?'; press tour.go.5
+until_words 'Open Rules'; ask 'do view.rules'
+until_words 'A message at the start'; press rules.new
+until_words 'The host runs the rule once'; picture question; press question.add-rule
+until_words 'Your own words'; picture rule; press rule.0.2.0
+xdotool key ctrl+a
+xdotool type 'Find the door.'
+xdotool key Return
 until_words 'That was the whole tour.'; picture whole; press tour.close
 echo quit >&5
 wait

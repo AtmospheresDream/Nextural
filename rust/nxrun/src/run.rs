@@ -24,7 +24,11 @@ pub const SKILLS: [&str; 7] = [
     "maxed",
     "not_that_maxed",
 ];
-const UNSET: [&str; 8] = [
+const UNSET: [&str; 12] = [
+    "QUARRY_PLAY",
+    "QUARRY_WIN32",
+    "QUARRY_X11",
+    "QUARRY_ATTACHED",
     "SESSION_MANAGER",
     "DESKTOP_AUTOSTART_ID",
     "SteamAppId",

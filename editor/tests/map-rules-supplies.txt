@@ -1,0 +1,33 @@
+size 1920 1080
+open rooms
+until Opened rooms
+do view.rules
+click @rules.new
+click @question.add-rule
+until the map starts
+click @rule.0.1.verb
+click @popup.the-player-has-at-least
+click @question.add-rule
+click @rule.0.1.0
+click @popup.armour
+click @rule.0.2.verb
+click @popup.take-away
+click @rule.0.2.0
+click @popup.armour
+click @rule.0.2.1
+key Ctrl+A
+type 15
+key Enter
+click @rule.0.add
+click @popup.close
+click @popup.door-to-vault
+see Door to vault
+picture supplies.png
+do file.save
+until Saved
+open rooms
+until Opened rooms
+do view.rules
+see Door to vault
+see armour
+see 15

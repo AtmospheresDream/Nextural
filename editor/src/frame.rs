@@ -320,6 +320,10 @@ pub fn rooms(whole: Area, desk: &Desk) -> Rooms {
 }
 
 fn tagged(tag: usize, desk: &mut Desk) {
+    if tag == SEPARATE {
+        desk.play.separate = !desk.play.separate;
+        return;
+    }
     let gift = tag.checked_sub(GIFT);
     if let Some(on) = gift.and_then(|i| desk.play.gifts.get_mut(i)) {
         *on = !*on;
@@ -340,6 +344,8 @@ fn tagged(tag: usize, desk: &mut Desk) {
     }
 }
 
+const SEPARATE: usize = 6000;
+
 const NEXT: [&str; 2] = ["Name of the next thing you click", "Next place you click"];
 
 impl Frame {
@@ -359,6 +365,7 @@ impl Frame {
         for part in parts.all() {
             part.tick(ui, desk, files);
         }
+        parts.play.prepare(window, desk);
         if let Some(odd) = ui.odd.take() {
             desk.say(&match letters::spelled(odd) {
                 Some(plain) => format!("{} {odd}. Quarry writes {plain}.", letters::LACKS),
@@ -378,6 +385,7 @@ impl Frame {
             self.leaves(ui, desk);
             self.orders(ui, desk, parts, files);
             parts.work.after(ui, desk);
+            parts.play.finish(ui, desk);
             return;
         }
         let full = window.full();
@@ -400,6 +408,7 @@ impl Frame {
         self.orders(ui, desk, parts, files);
         parts.work.after(ui, desk);
         self.settles(ui, desk);
+        parts.play.finish(ui, desk);
     }
 
     pub fn arrange(
@@ -880,6 +889,12 @@ impl Frame {
     }
 
     fn script(&mut self, ui: &mut Ui, room: Area, desk: &mut Desk, parts: &mut Parts) {
+        if desk.script.rules && !desk.sample {
+            ui.paint.clip(room);
+            parts.script.show(ui, room, 0, desk);
+            ui.paint.unclip();
+            return;
+        }
         let look = ui.look();
         let mut rest = room;
         let classic = look.is_classic();
@@ -1039,7 +1054,11 @@ impl Frame {
             self.last = desk.pane;
         }
         let words = [
-            (Pane::Script, Do::Script, "Script", 18.0, 45.0, 24.0),
+            if desk.script.rules && desk.pane == Some(Pane::Script) {
+                (Pane::Script, Do::Rules, "Rules", 18.0, 45.0, 24.0)
+            } else {
+                (Pane::Script, Do::Script, "Script", 18.0, 45.0, 24.0)
+            },
             (Pane::Problems, Do::Problems, "Problems", 64.0, 63.0, 70.0),
             (Pane::Log, Do::Log, "Log", 128.0, 33.0, 134.0),
         ];
@@ -1134,7 +1153,11 @@ impl Frame {
             let stop = end.right(56.0);
             let stop = area(stop.x, y + 1.0, 52.0, 18.0);
             if ui.button("light.stop", stop, "Stop", true) {
+                if desk.play.state == crate::parts::play::State::Makes {
+                    desk.order(Do::StopPlay);
+                }
                 desk.light.stops();
+                desk.say("Stopped");
             }
             let words = format!("Light of the game, {:.0} %", part * 100.0);
             ui.say([end.x + 8.0, y + 2.0], &words, look.ink);
@@ -1393,7 +1416,7 @@ impl Frame {
                 }
             }
             Do::Script => desk.pane = turn(Pane::Script, desk.pane),
-            id if desk.theme != Theme::Classic && docked::own(id, desk) => {}
+            id if desk.theme != Theme::Classic && docked::own(id, ui, desk) => {}
             Do::Problems => desk.pane = turn(Pane::Problems, desk.pane),
             Do::Log => desk.pane = turn(Pane::Log, desk.pane),
             Do::ScriptWide => desk.wide_script = !desk.wide_script,

@@ -1,0 +1,13 @@
+#!/bin/bash
+set -eu
+echo 'size 1280 720'
+echo 'look sandstone'
+echo "open ${1:?path to Outskirts}"
+echo 'see Most detail in canyon'
+echo 'list values'
+echo 'click @values.optimise'
+echo 'do edit.undo'
+echo 'eye'
+echo 'click @view.detail'
+echo 'eye'
+echo 'see canyon'

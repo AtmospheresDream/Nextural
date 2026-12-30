@@ -1,9 +1,10 @@
+use super::skins::{Retry, checker};
 use crate::doc::disk;
 use crate::paint::stage::Cube;
+use crate::ui::Ui;
 use crate::window::Waker;
 use nxmap::{Image, Stock};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::mpsc::{Receiver, channel};
 
 const SIDES: [&str; 6] = ["ft", "rt", "bk", "lt", "up", "dn"];
@@ -16,6 +17,7 @@ struct Wish {
     own: Option<PathBuf>,
     name: String,
     clouds: bool,
+    version: u64,
 }
 
 type Sides = (usize, Vec<[u8; 4]>);
@@ -23,7 +25,9 @@ type Sides = (usize, Vec<[u8; 4]>);
 #[derive(Default)]
 pub struct Sky {
     wish: Option<Wish>,
-    work: Option<Receiver<Option<Sides>>>,
+    work: Option<Receiver<Result<Sides, String>>>,
+    retry: Retry,
+    pub missing: Option<String>,
     cube: Option<Cube>,
 }
 
@@ -111,7 +115,7 @@ fn cube(images: &[Image], clouds: &[Image]) -> Option<Sides> {
     Some((size, out))
 }
 
-fn find(wish: &Wish) -> Option<Sides> {
+fn find(wish: &Wish) -> Result<Sides, String> {
     let stock = wish.game.as_ref().and_then(|g| Stock::open(g).ok());
     let picture = |name: &str, part: &str| {
         let data = match (name.strip_prefix("@sky/"), &wish.own) {
@@ -125,26 +129,30 @@ fn find(wish: &Wish) -> Option<Sides> {
                 stock.as_ref()?.read(&path).ok()?
             }
         };
-        Image::decode(&data)
+        Image::preview(&data)
     };
-    let of = |name: &str| {
-        let side = |side: &&str| picture(name, &format!("sky_{side}"));
-        let sides: Vec<Image> = SIDES.iter().filter_map(side).collect();
-        let clouds = ["cloud_top", "cloud_bot"].iter();
-        let clouds = clouds.filter_map(|part| picture(name, part));
-        let clouds: Vec<Image> = clouds.filter(|_| wish.clouds).collect();
-        cube(&sides, &clouds)
-    };
-    of(&wish.name).or_else(|| of("default"))
+    let mut sides = Vec::with_capacity(6);
+    for side in SIDES {
+        let part = format!("sky_{side}");
+        sides.push(picture(&wish.name, &part).ok_or_else(|| format!("Cannot read {part}.png."))?);
+    }
+    let clouds: Vec<Image> = ["cloud_top", "cloud_bot"]
+        .iter()
+        .filter(|_| wish.clouds)
+        .filter_map(|part| picture(&wish.name, part))
+        .collect();
+    cube(&sides, &clouds).ok_or_else(|| "Invalid sky pictures.".into())
 }
 
 impl Sky {
     pub fn tick(
         &mut self,
-        gl: &Rc<crate::paint::Gl>,
+        ui: &mut Ui,
+        log: &mut crate::parts::log::Shared,
         game: Option<&PathBuf>,
         own: Option<&Path>,
         sky: &str,
+        version: u64,
     ) -> bool {
         let mut words = sky.split_whitespace();
         let name = words.next().unwrap_or("default");
@@ -152,10 +160,37 @@ impl Sky {
             game: game.cloned(),
             own: own.filter(|_| name.starts_with('@')).map(Into::into),
             name: name.into(),
+            version: if name.starts_with('@') { version } else { 0 },
             clouds: words.any(|w| w == "plane"),
         };
-        if self.wish.as_ref() != Some(&wish) {
-            self.wish = Some(wish.clone());
+        let changed = self.wish.as_ref() != Some(&wish);
+        if changed {
+            *self = Self {
+                wish: Some(wish.clone()),
+                ..Self::default()
+            };
+        }
+        let found = self.work.as_ref().and_then(|w| w.try_recv().ok());
+        let received = found.is_some();
+        if let Some(found) = found {
+            self.work = None;
+            match found.and_then(|(size, dots)| Cube::new(&ui.gl, size, &dots)) {
+                Ok(cube) => {
+                    self.cube = Some(cube);
+                    self.missing = None;
+                    self.retry = Retry::default();
+                }
+                Err(why) if (game.is_some() || wish.own.is_some()) && self.retry.failed() => {
+                    self.missing = Some(wish.name.clone());
+                    self.cube = Cube::new(&ui.gl, 8, &checker().repeat(6)).ok();
+                    let line = format!("Sky {} – {why}", wish.name);
+                    eprintln!("{line}");
+                    log.add(line, 4000);
+                }
+                Err(_) => {}
+            }
+        }
+        if changed || self.retry.due(ui) {
             let (send, back) = channel();
             self.work = Some(back);
             let _ = std::thread::Builder::new()
@@ -166,16 +201,11 @@ impl Sky {
                     }
                 });
         }
-        let Some(found) = self.work.as_ref().and_then(|w| w.try_recv().ok()) else {
-            return false;
-        };
-        self.work = None;
-        self.cube = found.and_then(|(size, dots)| Cube::new(gl, size, &dots).ok());
-        true
+        received
     }
 
     pub fn is_busy(&self) -> bool {
-        self.work.is_some()
+        self.work.is_some() || self.retry.waiting()
     }
 
     pub fn cube(&self) -> Option<&Cube> {

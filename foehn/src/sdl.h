@@ -30,6 +30,7 @@ struct Window {
 	SDL_Window *sdl;
 	WndProc proc;
 	int style, user_data, samples, cx, cy;
+	bool inside, playing;
 };
 
 extern Window *main_window;
@@ -39,3 +40,8 @@ static inline uintptr_t pack(int x, int y) { return (y & 0xFFFF) << 16 | (x & 0x
 void tell_size(Window *w);
 void main_screen(int *x, int *y);
 void window_corner(Window *w, int *x, int *y);
+
+bool inside_open(SDL_Window *window);
+bool inside_size(int *wide, int *tall);
+void inside_focus(bool play);
+void inside_fit(int wide, int tall);

@@ -161,6 +161,20 @@ steps <<END
 key Esc
 until To give your map to a friend
 click @tour.skip
+until What do you want to do next?
+click @tour.go.5
+until Open Rules
+do view.rules
+until A message at the start
+click @rules.new
+until The host runs the rule once
+picture rule-question.png
+click @question.add-rule
+until Your own words
+click @rule.0.2.0
+key Ctrl+A
+type Find the door.
+key Enter
 until That was the whole tour.
 click @tour.close
 do view.problems

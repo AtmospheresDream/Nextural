@@ -1,0 +1,21 @@
+size 1280 800
+look sandstone
+open rooms
+until Opened rooms
+click @values.quality
+click @popup.normal
+see Normal
+wait 800
+picture normal.png
+click @values.quality
+click @popup.high
+click @values.quality
+click @popup.off
+see Off
+do edit.undo
+see High
+click @values.quality
+click @popup.old-style
+see Old style
+do file.save
+report

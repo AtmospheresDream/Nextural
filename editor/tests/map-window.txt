@@ -30,6 +30,8 @@ key Enter
 see Click puts down a thing.
 drag @view.2+160,420 @view.2+190,420
 wait 300
+see When this dies
+wheel -5 @values.name
 see When it dies
 key Esc
 click @toolbox.find

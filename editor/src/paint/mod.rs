@@ -219,6 +219,17 @@ impl Image {
             }
             if gl.mipmaps && gl.version().major >= 3 {
                 gl.generate_mipmap(glow::TEXTURE_2D);
+                if gl.get_error() != glow::NO_ERROR {
+                    gl.tex_parameter_i32(
+                        glow::TEXTURE_2D,
+                        glow::TEXTURE_MIN_FILTER,
+                        glow::LINEAR as i32,
+                    );
+                    if gl.get_error() != glow::NO_ERROR {
+                        gl.delete_texture(raw);
+                        return None;
+                    }
+                }
             }
             raw
         };
@@ -229,16 +240,17 @@ impl Image {
         })
     }
 
-    pub fn light(gl: &Rc<Gl>, size: [u32; 2], dots: &[[u8; 4]]) -> Option<Image> {
+    pub fn light(gl: &Rc<Gl>, size: [u32; 2], dots: &[[u8; 4]], sharp: bool) -> Option<Image> {
         if dots.len() != size[0] as usize * size[1] as usize || dots.is_empty() {
             return None;
         }
+        let filter = if sharp { glow::NEAREST } else { glow::LINEAR };
         let raw = unsafe {
             let raw = gl.create_texture().ok()?;
             gl.bind_texture(glow::TEXTURE_2D, Some(raw));
             for (name, value) in [
-                (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
-                (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+                (glow::TEXTURE_MIN_FILTER, filter),
+                (glow::TEXTURE_MAG_FILTER, filter),
                 (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
                 (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
             ] {

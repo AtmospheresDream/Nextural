@@ -1,0 +1,26 @@
+size 1280 720
+look sandstone
+open rooms
+until Opened rooms
+do view.properties
+miss The whole map
+click @menu.map
+click @popup.map.properties
+see The whole map
+see Base light
+picture properties.png
+click @values.light
+miss Base light
+do map.properties
+see Base light
+click @view.shown
+see Light preview
+click @shown.lighting
+picture preview.png
+key Esc
+size 860 540
+do view.script
+do map.properties
+see The whole map
+see Base light
+picture small.png

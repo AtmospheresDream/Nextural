@@ -64,6 +64,6 @@ click @tour.mark
 until Click The whole map.
 picture light-2.png
 click @tour.mark
-until Base light is the light
+until Base light brightens the whole map
 picture light-3.png
 END

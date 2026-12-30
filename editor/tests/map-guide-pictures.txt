@@ -17,7 +17,7 @@ wait 300
 picture room.png
 click @tour.end
 do view.snap-parts
-open ../../../../examples/ember_station
+open ember_station
 until Opened ember_station
 do tool.select
 do edit.find
@@ -26,6 +26,7 @@ key Enter
 wait 300
 do view.fit-map
 do view.problems
+until Landing Deck, checked
 wait 800
 picture window.png
 do view.problems

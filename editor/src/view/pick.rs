@@ -176,13 +176,18 @@ fn wall_if(
 ) -> Option<Struck> {
     let geometry = &shape.geometry;
     let mut best: Option<(f64, usize, [f64; 3])> = None;
-    for i in 0..geometry.mesh.triangles.len() {
-        let spots = geometry.mesh.corners(i).map(|c| c.at);
-        if let Some((far, n)) = strike(from, ray, spots)
-            && best.is_none_or(|b| far < b.0)
-            && geometry.face(i as u32).is_some_and(|f| allowed(f.place))
-        {
-            best = Some((far, i, n));
+    for (group, chunk) in geometry.mesh.triangles.chunks(64).enumerate() {
+        if !shape.draw.rooms.hits(false, group, from, ray) {
+            continue;
+        }
+        for i in group * 64..group * 64 + chunk.len() {
+            let spots = geometry.mesh.corners(i).map(|c| c.at);
+            if let Some((far, n)) = strike(from, ray, spots)
+                && best.is_none_or(|b| far < b.0)
+                && geometry.face(i as u32).is_some_and(|f| allowed(f.place))
+            {
+                best = Some((far, i, n));
+            }
         }
     }
     let (far, i, normal) = best?;
@@ -200,8 +205,15 @@ fn wall_if(
     })
 }
 
-fn moving(geometry: &Geometry, mut take: impl FnMut(Place, &Zone, [[f32; 3]; 3])) {
-    for moved in &geometry.movers {
+fn moving(
+    geometry: &Geometry,
+    include: impl Fn(usize) -> bool,
+    mut take: impl FnMut(Place, &Zone, [[f32; 3]; 3]),
+) {
+    for (id, moved) in geometry.movers.iter().enumerate() {
+        if !include(id) {
+            continue;
+        }
         let zone = &moved.zone;
         let Some(place) = zone.place else {
             continue;
@@ -222,11 +234,15 @@ pub fn leaves(
     ray: [f64; 3],
     mut take: impl FnMut(Place, f64, [f64; 3], &str),
 ) {
-    moving(&shape.geometry, |place, zone, spots| {
-        if let Some((far, n)) = strike(from, ray, spots) {
-            take(place, far, n, &zone.skin);
-        }
-    });
+    moving(
+        &shape.geometry,
+        |id| shape.draw.rooms.hits(true, id, from, ray),
+        |place, zone, spots| {
+            if let Some((far, n)) = strike(from, ray, spots) {
+                take(place, far, n, &zone.skin);
+            }
+        },
+    );
 }
 
 pub struct Support {
@@ -267,14 +283,18 @@ fn surfaces(geometry: &Geometry, target: Target, mut take: impl FnMut([[f32; 3];
         }
     }
     if target != Target::Wall {
-        moving(geometry, |_, zone, face| {
-            if visible
-                || (!matches!(zone.kind.as_str(), "fakemover" | "addmover")
-                    && solid(&zone.skin, zone.text("extra")))
-            {
-                take(face);
-            }
-        });
+        moving(
+            geometry,
+            |_| true,
+            |_, zone, face| {
+                if visible
+                    || (!matches!(zone.kind.as_str(), "fakemover" | "addmover")
+                        && solid(&zone.skin, zone.text("extra")))
+                {
+                    take(face);
+                }
+            },
+        );
     }
 }
 
@@ -391,6 +411,9 @@ pub fn space_with(
         }
     };
     leaves(shape, from, ray, |place, far, n, skin| {
+        if shown.clean_lights && super::scene::light_helper(skin) {
+            return;
+        }
         take(place, far, n, Some(skin));
     });
     for body in shape.bodies.iter().filter(|b| shown.has(b.class)) {

@@ -1,0 +1,17 @@
+#!/bin/bash
+set -eu
+echo 'size 1280 720'
+echo "open ${1:?path to plan}"
+echo 'list view'
+echo eye
+for pane in 2 1; do
+    echo "move @view.$pane"
+    echo 'do view.one'
+    echo 'list view'
+    echo report
+    for repeat in 1 2 3; do
+        for i in {1..17}; do echo "move $((501+i)),300"; done
+        echo report
+    done
+    echo 'do view.one'
+done

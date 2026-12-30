@@ -338,7 +338,14 @@ fn play(job: &Value, over: &AtomicBool, note: &Path) -> Result<Value, String> {
         return Err("The game is already open from this folder. Close it, then run again.".into());
     }
     let state = put_aside(&mods, nonce, text(job, "active")?, note)?;
+    let reports = list(job, "set").any(|v| v == "QUARRY_PLAY=1");
+    if reports {
+        let _ = fs::remove_file(mods.join("test_view.txt"));
+    }
     let result = launch(job, over, &mods, nonce, limit);
+    if reports {
+        let _ = fs::remove_file(mods.join("test_view.txt"));
+    }
     restore(&mods, &state, note, false)?;
     result
 }
@@ -377,13 +384,19 @@ fn launch(
         }
     }
     let started = Instant::now();
+    #[cfg(unix)]
     let mut child = command
         .spawn()
         .map_err(|e| format!("Cannot start {program}: {e}"))?;
+    #[cfg(unix)]
+    let errors = child.stderr.take();
+    #[cfg(windows)]
+    let (mut child, errors) =
+        system::Game::start(&mut command).map_err(|e| format!("Cannot start {program}: {e}"))?;
     #[cfg(windows)]
     let _leash = system::leash(&child);
     let tail = Arc::new(Mutex::new(Vec::new()));
-    if let Some(mut errors) = child.stderr.take() {
+    if let Some(mut errors) = errors {
         let tail = Arc::clone(&tail);
         std::thread::spawn(move || {
             let mut part = [0; 4096];

@@ -26,7 +26,7 @@ const NAMES: usize = 40;
 pub fn tick(desk: &mut Desk) {
     let made = (
         desk.doc.version(),
-        desk.live.shape.version,
+        desk.live.shape.stamp(),
         desk.models.version,
     );
     if desk.column.links.made == Some(made) {

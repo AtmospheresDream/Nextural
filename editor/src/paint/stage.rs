@@ -1,3 +1,4 @@
+pub mod reflections;
 use super::{Gl, bytes};
 use crate::look::Tint;
 use glow::HasContext;
@@ -52,6 +53,8 @@ pub fn program(gl: &Gl, points: &str, dots: &str, names: &[&str]) -> Result<glow
     }
 }
 
+pub use nxmap::material::Pass;
+
 pub type Grid = [f32; 16];
 
 #[derive(Clone, Copy)]
@@ -73,7 +76,7 @@ pub struct Line {
 struct LineVertex(Line, f32);
 
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Corner {
     pub at: [f32; 3],
     pub from: [f32; 2],
@@ -277,12 +280,15 @@ void main(){ if(dash>0.0 && mod(along,dash*2.0)>=dash) discard; shown=t; }";
 const FACE_POINTS: &str = "ATTR(0) vec3 at; ATTR(1) vec2 from; ATTR(2) vec4 tint;
 ATTR(3) vec3 lit;
 uniform mat4 grid; uniform vec4 all; uniform float shine; SEND vec2 f; SEND vec4 t; SEND vec3 l;
-void main(){ f=from; l=lit; t=shine>0.5?all:tint*all; gl_Position=grid*vec4(at,1.0); }";
+void main(){ f=from; l=lit; t=shine>0.5&&lit.z>-1.5?all:tint*all; gl_Position=grid*vec4(at,1.0); }";
 const FACE_DOTS: &str =
     "TAKE vec2 f; TAKE vec4 t; TAKE vec3 l; uniform sampler2D sheet; uniform sampler2D light;
-uniform float bare; uniform float shine; OUTPUT
+uniform float bare; uniform float shine; uniform float mask; OUTPUT
 void main(){ vec4 s=bare>0.5?vec4(1.0):SAMPLE(sheet,f);
+if(mask>0.5){ if(s.a<0.55) discard; s=vec4(s.rgb/s.a,1.0); }
 vec3 glow=shine<0.5?vec3(1.0):l.z<0.0?SAMPLE(light,l.xy).rgb:l;
+if(shine>0.5 && l.z<-1.5){vec2 p=(l.xy-0.5)*2.0;float k=max(0.0,1.0-dot(p,p));glow=vec3(k*k*(-l.z-1.0));}
+if(shine<0.0) glow*=clamp((1.0/gl_FragCoord.w-8.0)/136.0,0.0,1.0);
 shown=vec4(s.rgb*glow*t.rgb*t.a,s.a*t.a); if(shown.a<0.02) discard; }";
 const SKY_POINTS: &str = "ATTR(0) vec3 at; uniform mat4 grid; uniform vec3 eye; SEND vec3 way;
 void main(){ way=at-eye; gl_Position=grid*vec4(at,1.0); }";
@@ -437,7 +443,7 @@ impl Stage {
         image: Option<glow::Texture>,
         tint: Tint,
     ) {
-        self.lit_faces(grid, mesh, range, image, tint, None);
+        self.lit_faces(grid, mesh, range, image, tint, (None, Pass::Solid, false));
     }
 
     pub fn lit_faces(
@@ -447,7 +453,7 @@ impl Stage {
         range: std::ops::Range<usize>,
         image: Option<glow::Texture>,
         tint: Tint,
-        light: Option<glow::Texture>,
+        (light, pass, beam): (Option<glow::Texture>, Pass, bool),
     ) {
         let gl = &self.gl;
         unsafe {
@@ -457,7 +463,15 @@ impl Stage {
             let [r, g, b, a] = tint.map(|v| f32::from(v) / 255.0);
             gl.uniform_4_f32(at("all").as_ref(), r, g, b, a);
             gl.uniform_1_f32(at("bare").as_ref(), f32::from(u8::from(image.is_none())));
-            gl.uniform_1_f32(at("shine").as_ref(), f32::from(u8::from(light.is_some())));
+            gl.uniform_1_f32(
+                at("shine").as_ref(),
+                if beam {
+                    -1.
+                } else {
+                    f32::from(u8::from(light.is_some()))
+                },
+            );
+            gl.uniform_1_f32(at("mask").as_ref(), f32::from(u8::from(pass == Pass::Mask)));
             gl.uniform_1_i32(at("light").as_ref(), 1);
             if light.is_some() {
                 gl.active_texture(glow::TEXTURE1);
@@ -466,11 +480,33 @@ impl Stage {
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, image);
             gl.enable(glow::BLEND);
-            gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+            let clear = pass >= Pass::Blend;
+            if clear {
+                gl.depth_mask(false);
+            }
+            gl.blend_func(
+                glow::ONE,
+                if pass == Pass::Add {
+                    glow::ONE
+                } else {
+                    glow::ONE_MINUS_SRC_ALPHA
+                },
+            );
+            let pool = pass == Pass::Add && light.is_some();
+            if pool {
+                gl.enable(glow::POLYGON_OFFSET_FILL);
+                gl.polygon_offset(-1., -1.);
+            }
             mesh.bind_faces();
             let end = range.end.min(mesh.count);
             let count = end.saturating_sub(range.start);
             gl.draw_arrays(glow::TRIANGLES, range.start as i32, count as i32);
+            if pool {
+                gl.disable(glow::POLYGON_OFFSET_FILL);
+            }
+            if clear {
+                gl.depth_mask(true);
+            }
             if !gl.old {
                 gl.bind_vertex_array(None);
             }

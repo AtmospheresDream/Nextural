@@ -52,7 +52,7 @@ click @tour.lines.6
 until Food and armour are in the
 picture below.png
 click @tour.mark
-until Food and armour are here.
+until Type health in the Toolbox
 picture food.png
 wheel 10 @toolbox.list
 wheel 10 @toolbox.list

@@ -1,4 +1,5 @@
 pub mod about;
+pub mod assets;
 pub mod light;
 pub mod links;
 pub mod models;
@@ -7,6 +8,7 @@ pub mod pick;
 pub mod scene;
 pub mod skins;
 pub mod sky;
+pub mod visibility;
 pub mod walk;
 pub mod wire;
 
@@ -55,12 +57,15 @@ pub fn around<'a>(bodies: impl Iterator<Item = &'a Body>) -> Option<Limits> {
 }
 
 pub fn room_at(shape: &Shape, at: [f64; 3]) -> Option<&Body> {
-    let holds = |b: &&Body| {
-        b.class == Class::Room && (0..3).all(|i| at[i] >= b.min[i] - 1.0 && at[i] <= b.max[i] + 1.0)
-    };
+    room_among(shape.bodies.iter().filter(|b| b.class == Class::Room), at)
+}
+
+pub fn room_among<'a>(rooms: impl Iterator<Item = &'a Body>, at: [f64; 3]) -> Option<&'a Body> {
+    let holds = |b: &&Body| (0..3).all(|i| at[i] >= b.min[i] - 1.0 && at[i] <= b.max[i] + 1.0);
     let size = |b: &&Body| (0..3).map(|i| b.max[i] - b.min[i]).product::<f64>();
-    let rooms = shape.bodies.iter().filter(holds);
-    rooms.min_by(|a, b| size(a).total_cmp(&size(b)))
+    rooms
+        .filter(holds)
+        .min_by(|a, b| size(a).total_cmp(&size(b)))
 }
 
 pub fn is_near(limits: Option<Limits>, kind: Kind, body: &Body) -> bool {
@@ -207,6 +212,8 @@ pub fn look_at_side(desk: &mut Desk, (min, max): Limits, front: [f64; 3]) {
 
 pub fn shown(desk: &Desk) -> crate::desk::Shown {
     let mut shown = desk.shown;
+    shown.clean_lights = desk.theme != crate::look::Theme::Classic;
+    shown.lamp_marks |= !shown.clean_lights || desk.tool == crate::desk::Tool::Light;
     shown.triggers |= desk.tool == crate::desk::Tool::Connect
         || matches!(desk.aims(), Some(crate::desk::Want::Thing))
         || desk.tool == crate::desk::Tool::Thing

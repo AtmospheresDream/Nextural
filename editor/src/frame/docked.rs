@@ -187,6 +187,20 @@ pub fn views(room: Area, desk: &Desk) -> Views {
         all: vec![(slot(desk, kind), room)],
         gap: None,
     };
+    if desk.play.inside && desk.pane != Some(Pane::Script) {
+        if !desk.play.split || room.w < 540. || room.h < 262. {
+            return one(Kind::Space);
+        }
+        let width = (room.w - (room.h - 22.) * 4. / 3.).clamp(room.w * 0.25, room.w * 0.45);
+        let [plan, _, game] = super::halves(room, width / room.w, true);
+        return Views {
+            all: vec![
+                (slot(desk, Kind::Top), plan),
+                (slot(desk, Kind::Space), game),
+            ],
+            gap: None,
+        };
+    }
     match desk.windows.see {
         See::Plan => one(Kind::Top),
         See::Space => one(Kind::Space),
@@ -234,13 +248,22 @@ pub fn swap(under: Option<usize>, desk: &mut Desk) {
     };
 }
 
-pub fn own(id: Do, desk: &mut Desk) -> bool {
+pub fn own(id: Do, ui: &mut Ui, desk: &mut Desk) -> bool {
     let is_shown = desk.is_shown(Pane::Problems) || desk.is_shown(Pane::Log);
     let windows = &mut desk.windows;
     let tab = match id {
         Do::Problems => 0,
         Do::Log => 1,
         Do::Output => 2,
+        Do::MapProperties => {
+            windows.properties = true;
+            windows.front = 2;
+            desk.column.tab = 1;
+            fronts(Doc::Map, desk);
+            ui.shut.remove("values.light");
+            ui.reveal("values.map", 0.0, 0.0, 0.0);
+            return true;
+        }
         Do::Toolbox | Do::Explorer | Do::Properties => {
             let (open, at) = match id {
                 Do::Toolbox => (&mut windows.toolbox, 0),
@@ -486,11 +509,23 @@ fn piece_of(ui: &mut Ui, piece: Piece, room: Area, desk: &mut Desk) {
             if ui.icon_button("map.play", room, "play", false, live) {
                 desk.order(id);
             }
-            desk.hint(ui, "map.play", room, id, Side::Below);
+            if desk.play.resumes(&desk.doc) {
+                ui.hint(
+                    "map.play",
+                    room,
+                    "Play the changed map where the player stood",
+                    "F9",
+                    Side::Below,
+                );
+            } else {
+                desk.hint(ui, "map.play", room, id, Side::Below);
+            }
         }
         Piece::How => {
             let box_ = area(room.x + 1.0, room.y + 2.0, room.w - 4.0, 19.0);
-            let shown = if desk.windows.from_start {
+            let shown = if desk.play.resumes(&desk.doc) {
+                "From the player"
+            } else if desk.windows.from_start {
                 "From the start"
             } else {
                 "From the camera"
@@ -501,13 +536,16 @@ fn piece_of(ui: &mut Ui, piece: Piece, room: Area, desk: &mut Desk) {
             ui.hint(
                 "play.how",
                 box_,
-                "Where the game begins, and how hard it is",
+                "Choose where to play, the difficulty and what to carry",
                 "",
                 Side::Below,
             );
             match pick {
-                Some(i @ (0 | 1)) => {
-                    desk.windows.from_start = i == 0;
+                Some(i @ 0..=2) => {
+                    desk.play.from_player = i == 2;
+                    if i != 2 {
+                        desk.windows.from_start = i == 0;
+                    }
                     ui.again();
                 }
                 Some(tag) => super::tagged(tag, desk),
@@ -518,7 +556,7 @@ fn piece_of(ui: &mut Ui, piece: Piece, room: Area, desk: &mut Desk) {
 }
 
 pub fn runs(desk: &Desk) -> Do {
-    if desk.windows.from_start {
+    if desk.windows.from_start && !desk.play.resumes(&desk.doc) {
         Do::PlayStart
     } else {
         Do::Play
@@ -527,14 +565,15 @@ pub fn runs(desk: &Desk) -> Do {
 
 fn plays(desk: &Desk) -> Vec<Row> {
     let from = desk.windows.from_start;
-    vec![
+    let player = desk.play.resumes(&desk.doc);
+    let mut rows = vec![
         Row {
-            mark: from,
+            mark: from && !player,
             name: "map.play-start",
             ..Row::new("From the start", 0)
         },
         Row {
-            mark: !from,
+            mark: !from && !player,
             name: "map.play",
             ..Row::new("From the camera", 1)
         },
@@ -543,7 +582,24 @@ fn plays(desk: &Desk) -> Vec<Row> {
         Row::bar(),
         commands::difficulty(desk),
         commands::gifts(desk),
-    ]
+        Row::bar(),
+        Row {
+            mark: desk.play.separate,
+            name: "play.separate",
+            ..Row::new("In a window of its own", super::SEPARATE)
+        },
+    ];
+    if desk.play.can_try(&desk.doc) {
+        rows.insert(
+            2,
+            Row {
+                mark: player,
+                name: "play.player",
+                ..Row::new("From the player", 2)
+            },
+        );
+    }
+    rows
 }
 
 fn strip(ui: &mut Ui, row: Area, desk: &mut Desk, parts: &mut Parts) {
@@ -577,7 +633,7 @@ fn toolbox(ui: &mut Ui, room: Area, desk: &mut Desk, parts: &mut Parts) {
         desk.windows.toolbox = false;
     }
     ui.paint.clip(rest);
-    if is_script(desk) && !desk.sample {
+    if is_script(desk) && !desk.sample && !desk.script.rules {
         let high = parts.column.pieces_high().min(rest.h * 0.55).round();
         let mut own = rest.top(high + 23.0);
         let open = !desk.windows.folded.contains("script");
@@ -727,14 +783,13 @@ fn about(desk: &mut Desk) -> (String, String) {
         };
         return (desk.facts.campaign_title.clone(), words.into());
     }
+    if desk.column.tab == 1 {
+        let words = "Change the light, sky and textures for the whole map.";
+        return ("The whole map".into(), words.into());
+    }
     if let Some((place, row)) = &desk.column.fresh {
         let words = "Change it here, or pull a white square. Enter keeps it, Esc drops it.";
         return (format!("New {}", noun(place.list, row)), words.into());
-    }
-    let some = desk.doc.chosen().len() + desk.doc.chosen_sides().len() > 0;
-    if desk.column.tab == 1 && some {
-        let words = "These values are for all rooms. Click a line to read what it is for.";
-        return ("The whole map".into(), words.into());
     }
     match desk.doc.chosen() {
         [place] => {
@@ -743,7 +798,11 @@ fn about(desk: &mut Desk) -> (String, String) {
             let kind = row.map_or("", |r| crate::plan::rows::word(r, "kind"));
             let words = match crate::plan::kinds::of(place.list, kind) {
                 Some(kind) => {
-                    let health = desk.doc.health().get(kind.kind).copied();
+                    let health = desk
+                        .doc
+                        .health_after(&desk.skins.library.files.data)
+                        .get(kind.kind)
+                        .copied();
                     let words = shelf::describe(kind, health);
                     match kind.group {
                         _ if words != kind.name => words,
@@ -867,6 +926,7 @@ fn document(frame: &mut Frame, ui: &mut Ui, room: Area, desk: &mut Desk, parts: 
     let inner = area(rest.x + 1.0, rest.y, rest.w - 2.0, rest.h - 1.0);
     ui.paint.clip(inner);
     match on {
+        Doc::Mod if desk.play.inside && !desk.play.from_map => parts.play.picture(ui, inner, desk),
         Doc::Start => parts.campaign.welcome(ui, inner, desk),
         Doc::Script => script(frame, ui, inner, desk, parts),
         Doc::Mod => parts.campaign.show(ui, inner, campaign::PAGE, desk),
@@ -936,7 +996,13 @@ fn doc_tab(doc: Doc, desk: &Desk) -> Tab {
             let file = desk.script.file.trim_start_matches("scripts/");
             Tab::new(
                 "doc.script",
-                if file.is_empty() { "Script" } else { file },
+                if desk.script.rules {
+                    "Rules"
+                } else if file.is_empty() {
+                    "Script"
+                } else {
+                    file
+                },
                 "scr",
             )
         }
@@ -993,6 +1059,18 @@ fn view_tabs(ui: &mut Ui, row: Area, desk: &mut Desk) {
         return;
     };
     ui.slab(row, &skin.low_row);
+    if desk.play.inside {
+        let tabs = [
+            Tab::new("play.whole", "Game", "t.space"),
+            Tab::new("play.split", "Game and plan", "t.split"),
+        ];
+        let (to, _) = ui.low_tabs(row, &tabs, Some(usize::from(desk.play.split)));
+        if let Some(to) = to {
+            desk.play.split = to == 1;
+            ui.again();
+        }
+        return;
+    }
     let tabs = TABS_OF.map(|t| Tab::new(t.0, t.1, t.2));
     let on = TABS_OF.iter().position(|t| t.3 == desk.windows.see);
     let (to, end) = ui.low_tabs(row, &tabs, on);
@@ -1036,6 +1114,7 @@ fn view_tabs(ui: &mut Ui, row: Area, desk: &mut Desk) {
 fn map(frame: &mut Frame, ui: &mut Ui, room: Area, desk: &mut Desk, parts: &mut Parts) {
     let shown = views(room, desk);
     desk.windows.rooms = [Area::default(); 4];
+    frame.under = None;
     if let Some((gap, beside)) = shown.gap {
         if let Some(skin) = ui.skin() {
             ui.paint.fill(gap, skin.gutter);
@@ -1047,12 +1126,15 @@ fn map(frame: &mut Frame, ui: &mut Ui, room: Area, desk: &mut Desk, parts: &mut 
             desk.windows.split = part.clamp(0.15, 0.85);
         }
     }
-    if !shown.all.iter().any(|v| v.0 == desk.active) {
+    if !desk.play.inside && !shown.all.iter().any(|v| v.0 == desk.active) {
         desk.active = shown.all[0].0;
     }
-    frame.under = None;
     for (slot, room) in shown.all {
         let kind = desk.views[slot];
+        if desk.play.inside && desk.pane != Some(Pane::Script) && kind == Kind::Space {
+            parts.play.picture(ui, room, desk);
+            continue;
+        }
         let layer = ui.paint.layer(usize::from(ui.is_free()));
         let label = format!("view.{}.name", slot + 1);
         ui.view_name(&label, [room.x, room.y], kind.name(), || {
@@ -1080,6 +1162,23 @@ fn map(frame: &mut Frame, ui: &mut Ui, room: Area, desk: &mut Desk, parts: &mut 
         };
         ui.paint.clip(room);
         part.show(ui, room, slot, desk);
+        if kind == Kind::Top
+            && desk.play.inside
+            && let Some(at) = desk.play.here(&desk.doc)
+        {
+            let [x, y] = desk.flat.places[slot].to_view(kind, room, at);
+            ui.paint
+                .fill(area(x - 5., y - 5., 10., 10.), ui.look().on_line);
+            ui.paint
+                .frame(area(x - 5., y - 5., 10., 10.), ui.look().ink);
+            ui.hint(
+                "play.player",
+                area(x - 6., y - 6., 12., 12.),
+                "Player",
+                "",
+                Side::Above,
+            );
+        }
         ui.paint.unclip();
         if desk.active == slot {
             ui.paint.frame(room, view::ACTIVE);
@@ -1095,7 +1194,11 @@ fn script(frame: &mut Frame, ui: &mut Ui, room: Area, desk: &mut Desk, parts: &m
     let row = rest.bottom(LOW);
     ui.slab(row, &skin.low_row);
     let tabs = [
-        Tab::new("script.alone", "Script", "scr"),
+        Tab::new(
+            "script.alone",
+            if desk.script.rules { "Rules" } else { "Script" },
+            "scr",
+        ),
         Tab::new("script.split", "Beside the map", "t.split"),
     ];
     let (to, _) = ui.low_tabs(row, &tabs, Some(usize::from(!desk.wide_script)));
@@ -1206,6 +1309,26 @@ fn status(ui: &mut Ui, bar: Area, desk: &mut Desk) {
     };
     let mut rest = area(bar.x + 2.0, bar.y + 2.0, bar.w - 4.0, bar.h - 3.0);
     let grip = rest.right(16.0);
+    if desk.play.state == crate::parts::play::State::Rest
+        && !desk.play.failed
+        && let Some([x, y, z]) = desk.play.here(&desk.doc)
+    {
+        let button = rest.right(106.);
+        if ui.button("play.visit", button, "Go to player", true) {
+            desk.space.at = [x, y + 141., z];
+            desk.play.player = None;
+            desk.windows.see = See::Space;
+            fronts(Doc::Map, desk);
+            desk.say("The camera is where the player stood.");
+        }
+        ui.hint(
+            "play.visit",
+            button,
+            "Move the camera to where you stopped playing",
+            "",
+            Side::Above,
+        );
+    }
     for i in 0..3 {
         for k in 0..=i {
             let at = [
@@ -1217,11 +1340,13 @@ fn status(ui: &mut Ui, bar: Area, desk: &mut Desk) {
             ui.paint.fill(area(at[0], at[1], 2.0, 2.0), look.line2);
         }
     }
-    if let Some(part) = desk.light.part() {
+    if let Some(part) = desk.light.part()
+        && !(desk.play.inside && desk.play.part.is_some())
+    {
         let mut cell = rest.right(286.0);
         cell.left(2.0);
         ui.paint.edge(cell, skin.cell);
-        let words = format!("Light of the game, {:.0} %", part * 100.0);
+        let words = format!("Light  {:.0}%", part * 100.0);
         ui.say([cell.x + 6.0, cell.y + 1.0], &words, look.ink);
         let line = area(cell.x + 146.0, cell.y + 4.0, 80.0, 11.0);
         ui.paint.fill(line, look.field);
@@ -1230,7 +1355,11 @@ fn status(ui: &mut Ui, bar: Area, desk: &mut Desk) {
         ui.paint.frame(line, look.line2);
         let stop = area(cell.x + 232.0, cell.y + 1.0, 48.0, 17.0);
         if ui.button("light.stop", stop, "Stop", true) {
+            if desk.play.state == crate::parts::play::State::Makes {
+                desk.order(Do::StopPlay);
+            }
             desk.light.stops();
+            desk.say("Stopped");
         }
     }
     let short = bar.w < 1200.0;

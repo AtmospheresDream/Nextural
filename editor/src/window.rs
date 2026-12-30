@@ -1,3 +1,4 @@
+pub mod viewport;
 use crate::keys::{ALT_GR, Mods};
 use std::cell::Cell;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
@@ -230,9 +231,7 @@ unsafe extern "C" {
     fn SDL_OpenURL(url: *const c_char) -> bool;
     fn SDL_GetCurrentTime(time: *mut i64) -> bool;
     fn SDL_TimeToDateTime(time: i64, parts: *mut [c_int; 9], local: bool) -> bool;
-    #[cfg(windows)]
     fn SDL_GetWindowProperties(w: *mut c_void) -> u32;
-    #[cfg(windows)]
     fn SDL_GetPointerProperty(all: u32, name: *const c_char, other: *mut c_void) -> *mut c_void;
     fn SDL_ShowOpenFileDialog(
         done: Reply,
@@ -273,6 +272,7 @@ thread_local! {
 }
 
 static ANSWERS: Mutex<Vec<(usize, Answer)>> = Mutex::new(vec![]);
+static OPEN: Mutex<bool> = Mutex::new(false);
 static HOLD: Mutex<Hold> = Mutex::new(Hold {
     high: 0,
     holes: vec![],
@@ -310,7 +310,11 @@ impl Waker {
     pub fn wake(&self) {
         let mut e = Raw { room: [0; 16] };
         e.head.kind = 0x8000;
-        unsafe { SDL_PushEvent(&mut e) };
+        if let Ok(open) = OPEN.lock()
+            && *open
+        {
+            unsafe { SDL_PushEvent(&mut e) };
+        }
     }
 }
 
@@ -597,6 +601,9 @@ impl Window {
                 c"nextural.quarry".as_ptr(),
             );
             must(SDL_Init(0x20))?;
+            if let Ok(mut open) = OPEN.lock() {
+                *open = true;
+            }
             SDL_GL_ResetAttributes();
             let (major, minor, profile) = if old { (2, 1, 0) } else { (3, 3, 1) };
             for (name, value) in [(17, major), (18, minor), (20, profile), (6, 24), (5, 1)] {
@@ -928,6 +935,9 @@ impl Window {
 
 impl Drop for Window {
     fn drop(&mut self) {
+        if let Ok(mut open) = OPEN.lock() {
+            *open = false;
+        }
         unsafe {
             if !self.context.is_null() {
                 SDL_GL_DestroyContext(self.context);
@@ -1014,6 +1024,28 @@ pub fn copy(words: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    #[ignore = "needs a display of its own, run it through tests/stage"]
+    fn threads_may_wake_a_window_that_closes() -> Result<(), String> {
+        for _ in 0..60 {
+            let window = super::Window::new("wake", [200.0, 100.0], false, false)?;
+            let end = std::time::Instant::now() + std::time::Duration::from_millis(60);
+            let wakers = [(); 8].map(|()| {
+                std::thread::spawn(move || {
+                    while std::time::Instant::now() < end {
+                        super::Waker.wake();
+                    }
+                })
+            });
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            drop(window);
+            for one in wakers {
+                assert!(one.join().is_ok());
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn quarry_tries_opengl_3_3_then_2_1() {
         for (version, modern, old) in [

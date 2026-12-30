@@ -1,0 +1,154 @@
+#!/bin/bash
+set -eu
+[[ ${DISPLAY:-} =~ ^:[6-9][0-9][0-9]$ ]] || exit 2
+[ $# = 2 ] && [ -f rooms/plan.json ] || { echo "Run on stage beside a copy of Two Rooms, with Quarry and a game copy as arguments."; exit 2; }
+run() { env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID DISPLAY="$DISPLAY" "$@"; }
+mods="$XDG_DATA_HOME/quarry/game/mods"
+coproc APP { run "$1" --game "$2" --drive -; }
+pid=$APP_PID
+exec 4>&${APP[1]} 5<&${APP[0]}
+finish() {
+    printf 'quit\n' >&4 || true
+    wait "$pid"
+}
+trap finish EXIT
+ask() {
+    printf '%s\nsay ready\n' "$1" >&4
+    said=
+    while read -r -t 45 line <&5; do
+        [ "$line" != ready ] || return 0
+        said+=$line$'\n'
+    done
+    echo "Failed at $1"
+    exit 1
+}
+wait_for_game() {
+    for _ in $(seq 300); do
+        if grep -qs 'test run: playing' "$mods/loader.log" && grep -aqs " ${1:-1} .* two_rooms__rooms " "$mods/test_view.txt"; then return; fi
+        sleep .1
+    done
+    tail -20 "$mods/loader.log"
+    exit 1
+}
+again() {
+    for _ in $(seq 300); do
+        if [ "$(grep -acE 'test run: (standing|start point)' "$mods/loader.log" || :)" -ge "$1" ]; then
+            [ "$(run xdotool search --onlyvisible --name '^Zortch' | head -1)" = "$game" ]
+            return
+        fi
+        sleep .05
+    done
+    tail -20 "$mods/loader.log"
+    exit 1
+}
+geometry() {
+    run xdotool getwindowgeometry --shell "$game" | grep -E '^(WIDTH|HEIGHT)='
+}
+ask $'look sandstone\nsize 1440 900\nopen rooms\nuntil Opened rooms\nclick @tab.3d\neye'
+before=$said
+ask $'do map.play-start\nclick @play.cancel\nuntil Stopped'
+ask 'do map.play'
+wait_for_game
+ask 'until F10 releases the mouse'
+game=$(run xdotool search --onlyvisible --name '^Zortch' | head -1)
+quarry=$(run xdotool search --onlyvisible --name 'Quarry$' | head -1)
+run xwininfo -id "$quarry" -tree | grep -q Zortch
+start=$(geometry)
+run xdotool mousemove --window "$game" 120 100 click 1
+sleep .2
+[ "$(run xdotool getwindowfocus -f)" = "$game" ]
+from=$(awk '{print $5;exit}' "$mods/test_view.txt")
+run xdotool keydown w
+sleep .5
+run xdotool keyup w
+sleep .2
+[ "$from" != "$(awk '{print $5;exit}' "$mods/test_view.txt")" ]
+run xdotool key Escape
+sleep .2
+[ "$(run xdotool getwindowfocus -f)" = "$game" ]
+run xdotool key F10
+sleep .3
+[ "$(run xdotool getwindowfocus -f)" = "$quarry" ]
+ask $'size 1280 720\nwait 500'
+[ "$start" != "$(geometry)" ]
+whole=$(geometry)
+ask $'click @play.split\nwait 500'
+[ "$whole" != "$(geometry)" ]
+ask $'click @play.whole\nwait 500'
+[ "$whole" = "$(geometry)" ]
+ask $'click @play.more\nuntil In a window of its own'
+run xwininfo -id "$game" | grep -q IsUnviewable
+ask $'key Esc\nwait 250'
+run xwininfo -id "$game" | grep -q IsViewable
+ask $'do map.stop\nuntil Go to player\neye'
+[ "$said" = "$before" ]
+ask $'click @play.visit\neye'
+[ "$said" != "$before" ]
+ask $'size 1440 900\ndo map.play-start'
+wait_for_game
+wall="$mods/two_rooms/maps/map_rooms/map.mdx4"
+game=$(run xdotool search --onlyvisible --name '^Zortch' | head -1)
+ask 'until Follow my changes'
+original=$(cksum < "$wall")
+ask $'click @explorer.room.landing\nclick @values.walls\nclick @popup.tile315\nsee tile315'
+sleep .5
+[ "$original" = "$(cksum < "$wall")" ]
+ask 'click @map.play'
+again 2
+[ "$original" != "$(cksum < "$wall")" ]
+ask $'until Follow my changes\nclick @play.follow\ndo edit.undo'
+again 3
+[ "$original" = "$(cksum < "$wall")" ]
+ask $'until Follow my changes\nclick @play.follow'
+before_move=$(awk '{print $5;exit}' "$mods/test_view.txt")
+run xdotool mousemove --window "$game" 120 100 click 1 keydown w
+sleep .3
+run xdotool keyup w
+sleep .85
+run xdotool key F10
+sleep .35
+stood=$(awk '{print $5;exit}' "$mods/test_view.txt")
+[ "$before_move" != "$stood" ]
+ask $'do view.rules\nclick @rules.new\nclick @question.add-rule\nuntil the map starts\nsee Run!\nclick @map.play'
+script="$mods/two_rooms/scripts/rooms.luau"
+for _ in $(seq 300); do
+    grep -qs 'Run!' "$script" && break
+    sleep .1
+done
+wait_for_game
+game=$(run xdotool search --onlyvisible --name '^Zortch' | head -1)
+ask 'until Follow my changes'
+awk -v z="$stood" 'NR==1 {print "Restarted at", $5, "from", z; exit ($5-z)^2>16}' "$mods/test_view.txt"
+grep -q 'test run: standing' "$mods/loader.log"
+ask $'click @doc.script\nuntil New rule\nclick @rules.last-message\nkey Ctrl+A\ntype Trial once\nkey Enter\nsee Trial once\nclick @rule.0.try\nuntil Game and plan'
+for _ in $(seq 100); do
+    grep -qs 'test run: rule queued' "$mods/loader.log" && break
+    sleep .05
+done
+grep -q 'test run: rule queued' "$mods/loader.log"
+grep -q 'Run!' "$script"
+! grep -q 'Trial once' "$script"
+[ ! -e rooms/scripts/rooms.luau ]
+ask $'do edit.undo\ndo map.play-start'
+again 2
+! grep -q 'Trial once' "$script"
+ask $'do map.stop\nuntil Go to player'
+ask $'click @play.more\nclick @popup.play.separate\ndo map.play-all'
+wait_for_game 0
+! run xwininfo -id "$quarry" -tree | grep -q Zortch
+ask $'until Alt+F4 in the game\ndo map.stop\nuntil Go to player'
+ask $'click @play.more\nclick @popup.play.separate\ndo view.script\nclick @script.alone\nclick @script.split\ndo map.play-start'
+wait_for_game
+ask 'until F10 releases the mouse'
+game=$(run xdotool search --onlyvisible --name '^Zortch' | head -1)
+ask $'click @doc.script\nwait 250\nsee Beside the map'
+run xwininfo -id "$game" | grep -q IsUnviewable
+ask $'click @script.alone\nwait 250\nmiss Click to play.'
+run xwininfo -id "$game" | grep -q IsUnviewable
+ask $'click @doc.map\nwait 250'
+run xwininfo -id "$game" | grep -q IsViewable
+finish
+trap - EXIT
+[ ! -e "$mods/test_view.txt" ]
+[ ! -e "$mods/test_run.lock" ]
+echo "Inside Play passed"

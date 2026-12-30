@@ -1,0 +1,57 @@
+#!/bin/bash
+set -eu
+[[ ${DISPLAY:-} =~ ^:[6-9][0-9][0-9]$ ]] || exit 2
+[[ $# -ge 2 && -f two_rooms/plan.json && -f "$2/data.dat" ]] || {
+    echo 'Run on stage from a copy of examples, with Quarry and a game copy as arguments.'
+    exit 2
+}
+maps=(two_rooms shapes outposts outskirts ember_station)
+mods=$XDG_DATA_HOME/quarry/game/mods
+coproc APP { env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID DISPLAY="$DISPLAY" "$1" --game "$2" --drive -; }
+pid=$APP_PID
+exec 4>&${APP[1]} 5<&${APP[0]}
+finish() {
+    printf 'quit\n' >&4 || :
+    wait "$pid"
+}
+trap finish EXIT
+ask() {
+    printf '%s\nsay ready\n' "$1" >&4
+    while read -r -t 120 line <&5; do
+        [[ $line != ready ]] || return 0
+        echo "$line"
+    done
+    echo "Failed at $1"
+    exit 1
+}
+ask "look olivine
+size ${SIZE:-1920 970}"
+for ((i=0; i<${3:-50}; i++)); do
+    map=${maps[i%5]}
+    echo "Open $((i+1)) $map"
+    ask "open $map
+until Opened
+click @tab.3d
+textures"
+    ask 'do map.play-start'
+    for _ in {1..4500}; do
+        if grep -aqs "test run: playing ${map}__" "$mods/loader.log" && grep -aqs " 1 .* ${map}__" "$mods/test_view.txt"; then break; fi
+        sleep .2
+    done
+    grep -a "test run: playing ${map}__" "$mods/loader.log"
+    grep -aqs " 1 .* ${map}__" "$mods/test_view.txt"
+    ask 'until F10 releases the mouse
+wait 350'
+    ask 'do map.stop
+until Go to player
+textures
+click @values.walls
+click @popup.tile315
+see tile315
+textures
+do edit.undo
+until Undone
+textures'
+    test ! -e "$mods/test_run.lock"
+    echo "Passed $((i+1)) $map"
+done

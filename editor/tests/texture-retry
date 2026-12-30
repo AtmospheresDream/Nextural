@@ -1,0 +1,49 @@
+#!/bin/bash
+set -eu
+[[ ${DISPLAY:-} =~ ^:[6-9][0-9][0-9]$ ]] || exit 2
+[[ $# = 2 && -f two_rooms/plan.json && -f "$2/data.dat" ]] || {
+    echo 'Run on stage from a copy of examples, with Quarry and a game copy as arguments.'
+    exit 2
+}
+work=$(mktemp -d "$PWD/retry-XXXXX")
+mkdir -p "$work/rooms/mapskin"
+cp two_rooms/{mod.txt,parts.json} "$work/rooms"
+sed 's/"name": "landing"/"name": "landing", "wall":"recover", "floor":"recover"/' two_rooms/plan.json > "$work/rooms/plan.json"
+pic=$work/rooms/mapskin/recover.png
+cp outposts/mapskin/h_floor_b.png "$pic"
+chmod 000 "$pic"
+coproc APP { env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID DISPLAY="$DISPLAY" "$1" --game "$2" --drive - 2>"$work/log"; }
+pid=$APP_PID
+exec 4>&${APP[1]} 5<&${APP[0]}
+finish() {
+    chmod 644 "$pic"
+    printf 'quit\n' >&4 || :
+    wait "$pid"
+}
+trap finish EXIT
+ask() {
+    printf '%s\nsay ready\n' "$1" >&4
+    while read -r -t 60 line <&5; do
+        [[ $line != ready ]] || return 0
+        echo "$line"
+    done
+    cat "$work/log"
+    exit 1
+}
+ask "look olivine
+size 1920 970
+open $work/rooms
+until Opened
+click @tab.3d
+until Missing or unreadable recover.png
+wait 3200
+picture $work/missing.png
+words" >"$work/words"
+test "$(grep -c 'Missing or unreadable recover.png' "$work/words")" = 1
+chmod 644 "$pic"
+ask "wait 6200
+miss Missing or unreadable recover.png
+textures
+picture $work/back.png"
+test "$(grep -c '^Texture recover ' "$work/log")" = 1
+echo "Recovered $pic"

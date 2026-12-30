@@ -105,6 +105,24 @@ static void capture(bool on)
 	if (sdl.SetRelativeMouseMode((SDL_bool)on)) note("input", "relative mouse: %s", sdl.GetError());
 }
 
+static bool waiting()
+{
+	return main_window && main_window->inside && !main_window->playing;
+}
+
+static void control(bool play)
+{
+	Window *w = main_window;
+	if (w->playing == play) return;
+	w->playing = play;
+	clipped = false;
+	capture(false);
+	inactive = !play;
+	w->proc(w, WM_ACTIVATE, play, 0);
+	sdl.ShowCursor(!play);
+	if (play) tell_cursor();
+}
+
 static void window_event(const SDL_WindowEvent &e)
 {
 	Window *w = main_window;
@@ -116,6 +134,10 @@ static void window_event(const SDL_WindowEvent &e)
 		return;
 	case SDL_WINDOWEVENT_FOCUS_GAINED:
 	case SDL_WINDOWEVENT_FOCUS_LOST:
+		if (w->inside) {
+			if (e.event == SDL_WINDOWEVENT_FOCUS_LOST) control(false);
+			return;
+		}
 		note("input", "focus %s", e.event == SDL_WINDOWEVENT_FOCUS_GAINED ? "gained" : "lost");
 		clipped = false;
 		capture(false);
@@ -172,6 +194,20 @@ static void translate(const SDL_Event &e)
 {
 	if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED) find_pad();
 	if (!main_window) return;
+	if (main_window->inside && e.type != SDL_WINDOWEVENT && e.type != SDL_QUIT) {
+		if (waiting()) {
+			if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
+				inside_focus(true);
+				control(true);
+			}
+			return;
+		}
+		if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F10) {
+			control(false);
+			inside_focus(false);
+			return;
+		}
+	}
 	switch (e.type) {
 	case SDL_QUIT: return post(WM_CLOSE, 0, 0);
 	case SDL_WINDOWEVENT: return window_event(e.window);
@@ -193,6 +229,15 @@ static int API PeekMessageA(Msg *m, Window *, DWORD, DWORD, DWORD)
 {
 	SDL_Event e;
 	if (!sdl.PollEvent) return 0;
+	if (main_window && main_window->inside) {
+		static DWORD last;
+		DWORD now = now_ms();
+		if (now - last >= 40) {
+			int w, h;
+			last = now;
+			if (inside_size(&w, &h) && (w != main_window->cx || h != main_window->cy)) inside_fit(w, h);
+		}
+	}
 	while (taken == queued) {
 		taken = queued = 0;
 		if (captured != clipped) {
@@ -205,7 +250,8 @@ static int API PeekMessageA(Msg *m, Window *, DWORD, DWORD, DWORD)
 		}
 		if (test_hook) test_hook();
 		if (!sdl.PollEvent(&e)) {
-			read_pad();
+			if (waiting()) pad_state = {};
+			else read_pad();
 			if (inactive) usleep(4000);
 			return 0;
 		}
@@ -254,6 +300,7 @@ static int API ScreenToClient(Window *w, int *p)
 
 static int API SetCursorPos(int x, int y)
 {
+	if (waiting()) return 1;
 	int p[] = {x, y};
 	if (!main_window) return 0;
 	ScreenToClient(main_window, p);
@@ -265,7 +312,7 @@ static int API SetCursorPos(int x, int y)
 
 static int API ClipCursor(const int *rect)
 {
-	clipped = rect;
+	clipped = rect && !waiting();
 	return 1;
 }
 
@@ -273,7 +320,7 @@ static int API ShowCursor(int on)
 {
 	static int count;
 	count += on ? 1 : -1;
-	if (sdl.ShowCursor) sdl.ShowCursor(count >= 0);
+	if (sdl.ShowCursor) sdl.ShowCursor(waiting() || count >= 0);
 	return count;
 }
 

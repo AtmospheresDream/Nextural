@@ -1,6 +1,7 @@
 use crate::doc::manifest::{self, Episode};
 use crate::doc::{Snapshot, copies_of, disk};
 use crate::settings;
+use crate::view::{assets::Sources, skins::Textures};
 use nxparse::{get::paper, vfs};
 use nxrun::files::{COPY_FILE_MAX, loader_file, prune};
 use serde_json::{Value, json};
@@ -13,9 +14,11 @@ use std::time::UNIX_EPOCH;
 const KEPT: usize = 80;
 const DEEP: usize = 16;
 const USED: &str = "used";
-pub const BUILT: [&str; 8] = [
+static WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub const BUILT: [&str; 9] = [
     "map.mdx4",
     "map.surf",
+    "map.nxr",
     "map.zone",
     "lmap.png",
     "lmap_big.png",
@@ -26,12 +29,6 @@ pub const BUILT: [&str; 8] = [
 pub const STOPPED: &str = nxmap::STOPPED;
 
 pub type Tell<'a> = dyn Fn(&str, f32) -> bool + Sync + 'a;
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Light {
-    Draft,
-    Full,
-}
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Which {
@@ -61,28 +58,82 @@ pub struct Made {
     pub left_out: Vec<String>,
 }
 
-pub struct Shelf(PathBuf);
+pub struct Shelf {
+    root: PathBuf,
+    textures: Textures,
+}
 
 impl Default for Shelf {
     fn default() -> Self {
-        Shelf(settings::data().join("made"))
+        Self::at(settings::data().join("made"))
     }
 }
 
-fn mark(plan: &Value, light: Light) -> String {
+fn mark(plan: &Value, textures: &Textures) -> String {
     let own = std::env::current_exe().and_then(fs::metadata).ok();
     let own = own.map(|m| {
         let time = m.modified().unwrap_or(UNIX_EPOCH);
         let time = time.duration_since(UNIX_EPOCH).unwrap_or_default();
         (m.len(), time.as_nanos())
     });
-    let words = format!("{light:?} {own:?} {plan}");
+    let pictures = if matches!(plan["lighting"].as_str(), Some("normal" | "high")) {
+        textures.files.light_key()
+    } else {
+        0
+    };
+    let words = format!("Full {own:?} {pictures} {plan}");
     let twice = format!("{} {words}", words.len());
     format!(
         "{:016x}{:016x}",
         crate::ui::id(&words),
         crate::ui::id(&twice)
     )
+}
+
+fn needs_two(folder: &Path) -> bool {
+    use std::io::Read;
+    let mut header = String::new();
+    fs::File::open(folder.join("map.surf"))
+        .and_then(|f| f.take(48).read_to_string(&mut header))
+        .is_ok()
+        && header
+            .lines()
+            .next()
+            .is_some_and(|s| s.contains(" large=\"1\""))
+}
+
+fn digest(data: &[u8]) -> String {
+    use nxparse::crypto::{hex, sha256};
+    String::from_utf8_lossy(&hex(&sha256(data))).into_owned()
+}
+
+fn example_light(root: &Path, plan: &Value) -> Option<nxmap::Image> {
+    use nxrun::files::read_plain;
+    let light = root.join("light");
+    let index = read_plain(&light.join("index"), 4096)?;
+    for row in std::str::from_utf8(&index).ok()?.lines().take(16) {
+        let mut fields = row.split_ascii_whitespace();
+        let name = fields.next()?;
+        if name.len() > 32 || !name.bytes().all(|c| c.is_ascii_lowercase()) {
+            return None;
+        }
+        let file = root
+            .join("examples/outposts/plans")
+            .join(format!("{name}.json"));
+        let Some(source) = read_plain(&file, 512 * 1024) else {
+            continue;
+        };
+        if digest(&source) != fields.next()?
+            || serde_json::from_slice::<Value>(&source).ok()?.ne(plan)
+        {
+            continue;
+        }
+        let image = read_plain(&light.join(format!("{name}.png")), 32 * 1024 * 1024)?;
+        if digest(&image) == fields.next()? {
+            return nxmap::Image::decode(&image);
+        }
+    }
+    None
 }
 
 fn tidy(maps: &Path) {
@@ -215,36 +266,89 @@ fn whole(from: &Snapshot, which: &Which) -> Result<(String, Vec<Row>), String> {
 }
 
 impl Shelf {
-    pub fn known(&self, plan: &Value, light: Light) -> Option<PathBuf> {
-        let folder = self.0.join("maps").join(mark(plan, light));
+    fn at(root: PathBuf) -> Self {
+        Self {
+            root,
+            textures: Textures::default(),
+        }
+    }
+
+    pub fn for_game(game: &Path) -> Self {
+        Self::with(Textures {
+            game: Some(game.into()),
+            ..Textures::default()
+        })
+    }
+
+    pub fn with(textures: Textures) -> Self {
+        Self {
+            textures,
+            ..Self::default()
+        }
+    }
+
+    fn for_plan(&self, from: &Snapshot, file: &str, manifest: &str) -> Self {
+        let game = self.textures.game.clone();
+        let files = Sources::for_plan(game.clone(), from, file, manifest);
+        Self {
+            root: self.root.clone(),
+            textures: Textures {
+                game,
+                files: files.into(),
+            },
+        }
+    }
+
+    pub fn known(&self, plan: &Value) -> Option<PathBuf> {
+        let folder = self.root.join("maps").join(mark(plan, &self.textures));
         let used = folder.join(USED);
+        let reflective = matches!(plan["lighting"].as_str(), Some("normal" | "high" | "old"));
+        if reflective != folder.join(nxmap::reflection::FILE).is_file() {
+            return None;
+        }
         used.is_file().then(|| {
             let _ = fs::write(used, "");
             folder
         })
     }
 
-    pub fn best(&self, plan: &Value) -> Option<PathBuf> {
-        let full = self.known(plan, Light::Full);
-        full.or_else(|| self.known(plan, Light::Draft))
-    }
-
     pub fn map(
         &self,
         plan: &Value,
-        light: Light,
         watch: &(dyn Fn(f32) -> bool + Sync),
     ) -> Result<PathBuf, String> {
-        if let Some(folder) = self.known(plan, light) {
+        let mut waiting = false;
+        let _writing = loop {
+            match WRITER.try_lock() {
+                Ok(lock) => break lock,
+                Err(std::sync::TryLockError::Poisoned(e)) => break e.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    if !waiting && let Some(folder) = self.known(plan) {
+                        return Ok(folder);
+                    }
+                    waiting = true;
+                    if !watch(0.0) {
+                        return Err(STOPPED.into());
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            }
+        };
+        if let Some(folder) = self.known(plan) {
             return Ok(folder);
         }
         let build = || {
+            let saved = std::env::current_exe()
+                .ok()
+                .and_then(|exe| example_light(exe.parent()?, plan));
             let mut plan = plan.clone();
             if let Some(plan) = plan.as_object_mut() {
-                plan.insert("draft".into(), json!(light == Light::Draft));
+                plan.insert("draft".into(), json!(false));
             }
             let plan = nxmap::Plan::from_json(&plan)?;
-            let files = nxmap::map_files_watched(&plan, watch)?;
+            let files = self
+                .textures
+                .bake(|| nxmap::map_files_with_light(&plan, watch, saved))?;
             let files = files
                 .into_iter()
                 .map(|(name, data)| (name.to_owned(), data));
@@ -255,8 +359,11 @@ impl Shelf {
         let files = catch_unwind(AssertUnwindSafe(build)).unwrap_or_else(|_| {
             Err("The map cannot be built since the last change. Undo takes it back.".into())
         })?;
-        let maps = self.0.join("maps");
-        let name = mark(plan, light);
+        if !watch(1.0) {
+            return Err(STOPPED.into());
+        }
+        let maps = self.root.join("maps");
+        let name = mark(plan, &self.textures);
         let part = maps.join(format!("{name}.{}.part", std::process::id()));
         let failed = |why: std::io::Error| format!("{} cannot be written: {why}", part.display());
         let _ = fs::remove_dir_all(&part);
@@ -278,14 +385,13 @@ impl Shelf {
         &self,
         from: &Snapshot,
         which: &Which,
-        light: Light,
         id: Option<&str>,
         tell: &Tell,
     ) -> Result<Made, Vec<Fault>> {
         let all = |words: String| vec![Fault::new(None, words)];
         let id = id.unwrap_or(&from.id);
-        let (text, rows) = whole(from, which).map_err(all)?;
-        let text = manifest::set(&text, "", "id", id);
+        let (original, rows) = whole(from, which).map_err(all)?;
+        let text = manifest::set(&original, "", "id", id);
         let summary = nxparse::mods::summary(id, text.as_bytes())
             .map_err(|why| vec![Fault::new(Some(disk::MANIFEST), why)])?;
         let generated = |map: &str| {
@@ -322,7 +428,7 @@ impl Shelf {
                 None => wanted.remove(name),
             };
         }
-        wanted.insert(disk::MANIFEST.into(), From::Data(text.into()));
+        let mut large = false;
         let mut faults = vec![];
         let mut maps = vec![];
         for (i, row) in rows.iter().enumerate() {
@@ -354,13 +460,15 @@ impl Shelf {
                 [0.0, 1.0]
             };
             let watch = |done: f32| tell(&row.title, part[0] + part[1] * done);
-            let made = if !mine {
-                self.best(&plan).ok_or_else(String::new)
+            let shelf = if matches!(plan["lighting"].as_str(), Some("normal" | "high")) {
+                self.for_plan(from, &row.file, &original)
             } else {
-                match self.known(&plan, Light::Full) {
-                    Some(folder) => Ok(folder),
-                    None => self.map(&plan, light, &watch),
-                }
+                Self::at(self.root.clone())
+            };
+            let made = if !mine {
+                shelf.known(&plan).ok_or_else(String::new)
+            } else {
+                shelf.map(&plan, &watch)
             };
             let folder = match made {
                 Ok(folder) => folder,
@@ -371,6 +479,7 @@ impl Shelf {
                     continue;
                 }
             };
+            large |= needs_two(&folder);
             for name in BUILT {
                 wanted.remove(&format!("{}/{name}", row.dir));
             }
@@ -396,7 +505,17 @@ impl Shelf {
         if !faults.is_empty() {
             return Err(faults);
         }
-        let folder = self.0.join("mods").join(copies_of(&from.folder)).join(id);
+        let folder = self
+            .root
+            .join("mods")
+            .join(copies_of(&from.folder))
+            .join(id);
+        let text = if large {
+            manifest::set(&text, "", "format", "2")
+        } else {
+            text
+        };
+        wanted.insert(disk::MANIFEST.into(), From::Data(text.into()));
         sync(&folder, &wanted).map_err(all)?;
         Ok(Made {
             folder,
@@ -415,15 +534,169 @@ mod tests {
     use crate::doc::Doc;
 
     #[test]
+    fn saved_light_needs_the_original_plan_and_picture() {
+        let root = std::env::temp_dir().join(format!("quarry-saved-{}", std::process::id()));
+        let plans = root.join("examples/outposts/plans");
+        let light = root.join("light");
+        fs::create_dir_all(&plans).unwrap();
+        fs::create_dir_all(&light).unwrap();
+        let before = json!({"lighting":"normal"});
+        let after = json!({"lighting":"high"});
+        let png = nxmap::Image {
+            width: 1,
+            height: 1,
+            pixels: vec![[45; 4]],
+        }
+        .encode();
+        let name = plans.join("test.json");
+        fs::write(&name, before.to_string()).unwrap();
+        fs::write(light.join("test.png"), &png).unwrap();
+        fs::write(
+            light.join("index"),
+            format!(
+                "test {} {}",
+                digest(before.to_string().as_bytes()),
+                digest(&png)
+            ),
+        )
+        .unwrap();
+        assert!(example_light(&root, &before).is_some());
+        assert!(example_light(&root, &after).is_none());
+        fs::write(&name, after.to_string()).unwrap();
+        assert!(example_light(&root, &after).is_none());
+        fs::write(&name, before.to_string()).unwrap();
+        fs::write(light.join("test.png"), b"bad").unwrap();
+        assert!(example_light(&root, &before).is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn edited(action: &str) {
+        let root =
+            std::env::temp_dir().join(format!("quarry-light-{action}-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let folder = disk::create(&root, "demo", &crate::doc::starts::ALL[1], "").unwrap();
+        let mut doc = Doc::at(root.join("home"));
+        doc.open(&folder).unwrap();
+        let shelf = Shelf::at(root.join("made"));
+        let before = shelf.map(doc.plan(), &|_| true).unwrap();
+        doc.change("Raise the lamp", |p| {
+            p["rooms"][0]["max"][1] = json!(768);
+            p["lights"][0]["at"][1] = json!(704);
+            p["lights"][0]["power"] = json!(1.3);
+            p["draft"] = json!(true);
+        });
+        assert!(shelf.known(doc.plan()).is_none());
+        assert!(shelf.map(doc.plan(), &|_| false).is_err());
+        let snapshot = doc.snapshot().unwrap();
+        let made = match action {
+            "build" => shelf.map(doc.plan(), &|_| true).unwrap(),
+            "play" => shelf
+                .whole_mod(
+                    &snapshot,
+                    &Which::One(doc.map().unwrap().to_owned()),
+                    Some("testplay"),
+                    &|_, _| true,
+                )
+                .unwrap()
+                .folder
+                .join("maps/map_first"),
+            "zip" => {
+                use nextural_publish::folder;
+                let made = shelf
+                    .whole_mod(&snapshot, &Which::All, None, &|_, _| true)
+                    .unwrap();
+                let files = folder::read(&made.folder).unwrap().files;
+                let zip = folder::pack(&made.id, &files, nxmap::deflate).unwrap();
+                assert!(zip.archive.windows(7).any(|s| s == b"nxshaft"));
+                assert!(zip.archive.windows(7).any(|s| s == b"map.nxr"));
+                made.folder.join("maps/map_first")
+            }
+            _ => unreachable!(),
+        };
+        let mut plan = nxmap::Plan::from_json(doc.plan()).unwrap();
+        plan.draft = false;
+        let reference = root.join("reference");
+        let files = nxmap::write_map(&plan, &reference).unwrap();
+        let light = fs::read(made.join(nxmap::reflection::FILE)).unwrap();
+        let field = nxmap::probes::Field::read(&light).unwrap();
+        assert!(field.rooms.iter().any(|g| !g.probes.is_empty()));
+        assert!(files.iter().any(|n| n.starts_with("nxshaft")));
+        for name in files {
+            assert_eq!(
+                fs::read(made.join(&name)).unwrap(),
+                fs::read(reference.join(&name)).unwrap(),
+                "{name}"
+            );
+        }
+        assert_ne!(before, shelf.known(doc.plan()).unwrap());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn play_reuses_light_until_a_picture_changes() {
+        let root = std::env::temp_dir().join(nxrun::files::unused());
+        fs::create_dir_all(&root).unwrap();
+        let folder = disk::create(&root, "demo", &crate::doc::starts::ALL[1], "").unwrap();
+        let mut doc = Doc::at(root.join("home"));
+        doc.open(&folder).unwrap();
+        doc.change("Normal", |plan| plan["lighting"] = json!("normal"));
+        let from = doc.snapshot().unwrap();
+        let file = doc.map().unwrap();
+        let mut shelf = Shelf::at(root.join("made"));
+        let read = || Sources::for_plan(None, &from, file, &from.about().unwrap()).into();
+        shelf.textures.files = read();
+        let first = shelf.map(doc.plan(), &|_| true).unwrap();
+        let which = Which::One(file.into());
+        let stop = |_: &str, _: f32| false;
+        assert!(shelf.whole_mod(&from, &which, None, &stop).is_ok());
+        let skins = folder.join("mapskin");
+        fs::create_dir_all(&skins).unwrap();
+        let sign = skins.join("sign_add.png");
+        let paint = |width| {
+            nxmap::Image {
+                width,
+                height: 1,
+                pixels: vec![[255, 0, 0, 255]; width],
+            }
+            .encode()
+        };
+        fs::write(&sign, paint(2)).unwrap();
+        shelf.textures.files = read();
+        assert!(shelf.known(doc.plan()).is_none());
+        let second = shelf.map(doc.plan(), &|_| true).unwrap();
+        assert_ne!(first, second);
+        fs::write(&sign, paint(12)).unwrap();
+        shelf.textures.files = read();
+        assert!(shelf.known(doc.plan()).is_none());
+        assert!(shelf.whole_mod(&from, &which, None, &stop).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn build_finishes_the_light_after_an_edit() {
+        edited("build");
+    }
+
+    #[test]
+    fn play_finishes_the_light_after_an_edit() {
+        edited("play");
+    }
+
+    #[test]
+    fn make_zip_finishes_the_light_after_an_edit() {
+        edited("zip");
+    }
+
+    #[test]
     fn an_endless_campaign_starts_without_a_plan() {
         let root = std::env::temp_dir().join(format!("quarry-endless-{}", std::process::id()));
         let mut doc = Doc::at(root.join("home"));
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/bottomless");
         doc.open(&folder).unwrap();
         let from = doc.snapshot().unwrap();
-        let shelf = Shelf(root.join("made"));
+        let shelf = Shelf::at(root.join("made"));
         let made = shelf
-            .whole_mod(&from, &Which::All, Light::Draft, None, &|_, _| true)
+            .whole_mod(&from, &Which::All, None, &|_, _| true)
             .unwrap();
         assert_eq!(made.maps[0].id, "floor");
         assert!(!made.folder.join("maps/map_floor/plan.txt").exists());
@@ -446,10 +719,10 @@ mod tests {
         doc.open(&folder).unwrap();
         doc.write("New", false, "scripts/b.luau", "y").unwrap();
         doc.set("Title", "", "title", "Changed").unwrap();
-        let shelf = Shelf(root.join("made"));
+        let shelf = Shelf::at(root.join("made"));
         let go = |doc: &Doc, which: &Which, id| {
             let from = doc.snapshot().unwrap();
-            shelf.whole_mod(&from, which, Light::Draft, id, &|_, _| true)
+            shelf.whole_mod(&from, which, id, &|_, _| true)
         };
         let made = go(&doc, &Which::All, Some("try_demo")).unwrap();
         assert_eq!(made.left_out, ["notes.odt"]);
@@ -479,10 +752,16 @@ mod tests {
         doc.undo();
         let none = |_: &str, _: f32| false;
         let from = doc.snapshot().unwrap();
-        let done = shelf.whole_mod(&from, &Which::All, Light::Draft, None, &none);
+        let writer = WRITER.lock().unwrap();
+        let done = shelf.whole_mod(&from, &Which::All, None, &none);
+        drop(writer);
         assert!(done.is_ok(), "a map that is known is not lit again");
-        let done = shelf.whole_mod(&from, &Which::All, Light::Full, None, &none);
-        assert_eq!(done.err().unwrap()[0].words, STOPPED);
+
+        doc.change("Legacy", |plan| plan["lighting"] = json!("game"));
+        go(&doc, &Which::All, None).unwrap();
+        let from = doc.snapshot().unwrap();
+        let done = shelf.whole_mod(&from, &Which::All, None, &none);
+        assert!(done.is_ok(), "Play also finished the legacy bake");
         doc.change("Break", |plan| plan["rooms"] = json!([]));
         let faults = go(&doc, &Which::All, None).err().unwrap();
         assert_eq!(faults[0].file.as_deref(), Some("maps/map_first/plan.txt"));
@@ -545,9 +824,9 @@ mod tests {
             let _ = desk.doc.write("Text", false, "../victim/one.txt", "theirs");
             let _ = desk.doc.write("Text", false, "maps/out/one.txt", "theirs");
             let _ = desk.doc.save();
-            let shelf = Shelf(place.join("made"));
+            let shelf = Shelf::at(place.join("made"));
             let from = desk.doc.snapshot().unwrap();
-            let _ = shelf.whole_mod(&from, &Which::All, Light::Draft, None, &|_, _| true);
+            let _ = shelf.whole_mod(&from, &Which::All, None, &|_, _| true);
             let mut left = vec![];
             walk(&victim, "", 0, &mut left).unwrap();
             assert_eq!(left.len(), 4, "{case}: {left:?}");
@@ -570,15 +849,26 @@ mod tests {
         let mut doc = Doc::at(root.join("home"));
         doc.open(&plan).unwrap();
         let file = doc.map().unwrap().to_owned();
-        let shelf = Shelf(root.join("made"));
+        let shelf = Shelf::at(root.join("made"));
         let from = doc.snapshot().unwrap();
         let which = Which::One(file);
-        let made = shelf.whole_mod(&from, &which, Light::Draft, None, &|_, _| true);
+        let made = shelf.whole_mod(&from, &which, None, &|_, _| true);
         let made = made.map_err(|f| format!("{f:?}")).unwrap();
         let text = fs::read(made.folder.join("mod.txt")).unwrap();
         let summary = nxparse::mods::summary(&made.id, &text).unwrap();
         assert_eq!(summary.maps[0].0, "the_yard");
         assert!(made.folder.join("maps/map_the_yard/mywall.png").is_file());
+        assert!(String::from_utf8_lossy(&text).contains("format = 1"));
+        let pictures = shelf.for_plan(&from, doc.map().unwrap(), &from.about().unwrap());
+        let cache = pictures.known(doc.plan()).unwrap();
+        let surface = cache.join("map.surf");
+        let original = fs::read_to_string(&surface).unwrap();
+        let marked = original.replacen("<vecsurf>", "<vecsurf stream=\"1\" large=\"1\">", 1);
+        fs::write(&surface, marked).unwrap();
+        let wide = shelf.whole_mod(&from, &which, None, &|_, _| true).unwrap();
+        let manifest = fs::read_to_string(wide.folder.join("mod.txt")).unwrap();
+        assert!(manifest.contains("format = 2"));
+        assert!(!root.join("mod.txt").exists());
         fs::remove_dir_all(root).unwrap();
     }
 }

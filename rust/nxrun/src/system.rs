@@ -88,13 +88,19 @@ mod own {
 }
 
 #[cfg(windows)]
+#[allow(unsafe_code)]
+mod hidden;
+#[cfg(windows)]
+pub use hidden::Game;
+
+#[cfg(windows)]
 mod own {
+    use super::Game;
     use super::{Command, File, Known, Metadata, OpenOptions, Path};
     use std::ffi::c_void;
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
     use std::os::windows::process::CommandExt;
-    use std::process::Child;
     use std::ptr::null;
 
     const LOOK_ONLY: u32 = 0x80;
@@ -196,7 +202,7 @@ mod own {
         done.then_some(leash)
     }
 
-    pub fn leash(child: &Child) -> Option<Leash> {
+    pub fn leash(child: &Game) -> Option<Leash> {
         let limits = Limits {
             flags: LIMIT_KILL_ON_CLOSE,
             ..Limits::default()
@@ -226,8 +232,8 @@ mod own {
         Vec::new()
     }
 
-    pub fn stop(_: &str, child: Option<&mut Child>) {
-        let _ = child.map(Child::kill);
+    pub fn stop(_: &str, child: Option<&mut Game>) {
+        let _ = child.map(Game::kill);
     }
 }
 

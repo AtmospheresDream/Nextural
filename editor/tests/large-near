@@ -1,0 +1,40 @@
+#!/bin/bash
+set -eu
+plan=${1:?path to a stress plan copy}
+dir=${2:?new directory for pictures}
+mkdir "$dir"
+cat <<END
+size 1280 720
+look sandstone
+say begin
+open-near $plan
+report
+eye
+click @explorer.room.hatch
+picture $dir/early.png
+see Nearby rooms only
+click @values.walls
+click @popup.tile315
+say changed
+eye 24 136 712 0 -6
+report
+whole
+say finished
+report
+eye
+see tile315
+miss Nearby rooms only
+picture $dir/made.png
+report
+do edit.undo
+say back
+report
+see tile336
+eye 0 141 768 180 0
+picture $dir/back.png
+eye 0 141 768 0 0
+picture $dir/done.png
+do file.save
+until Everything is saved
+report
+END

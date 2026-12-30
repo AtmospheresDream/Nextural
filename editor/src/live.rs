@@ -51,6 +51,7 @@ impl Body {
 #[derive(Default)]
 pub struct Shape {
     pub version: u64,
+    pub partial: bool,
     pub plan: Arc<Value>,
     pub drift: Drift,
     pub geometry: Geometry,
@@ -60,8 +61,19 @@ pub struct Shape {
 }
 
 impl Shape {
+    pub fn stamp(&self) -> u64 {
+        if self.partial {
+            !self.version
+        } else {
+            self.version
+        }
+    }
+
     pub fn body(&self, place: &Place) -> Option<&Body> {
-        self.bodies.iter().find(|b| b.place == *place)
+        self.bodies
+            .binary_search_by_key(place, |b| b.place)
+            .ok()
+            .map(|i| &self.bodies[i])
     }
 }
 
@@ -334,7 +346,11 @@ pub fn outline(plan: &Value, places: &[Place]) -> Vec<Body> {
     out
 }
 
+#[derive(Clone)]
 struct Order {
+    opening: bool,
+    eye: Option<[f64; 3]>,
+    slot: u8,
     version: u64,
     plan: Arc<Value>,
     hidden: Vec<Place>,
@@ -359,7 +375,68 @@ fn spell(value: &mut Value) {
     }
 }
 
-fn shape(order: Order) -> Shape {
+pub fn nearby(plan: &Value, eye: Option<[f64; 3]>) -> Option<Value> {
+    use crate::plan::size;
+    let rooms = plan.get("rooms")?.as_array()?;
+    if rooms.len() < 64 && rows::places(plan).len() < 1500 {
+        return None;
+    }
+    let eye = eye
+        .or_else(|| size::point(&plan["start"], "at"))
+        .or_else(|| {
+            rooms
+                .iter()
+                .find_map(|r| size::limits("rooms", r).map(size::middle))
+        })?;
+    let distance = |(min, max): size::Limits| {
+        (0..3)
+            .map(|i| (min[i] - eye[i]).max(eye[i] - max[i]).max(0.))
+            .fold(0.0, f64::max)
+    };
+    let mut ranked: Vec<_> = rooms
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| Some((distance(size::limits("rooms", r)?), i)))
+        .collect();
+    ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let radius = ranked.first()?.0 + 1200.;
+    let mut names = HashSet::new();
+    let mut keep = HashSet::new();
+    for &(d, i) in ranked.iter().take(16) {
+        if d > radius {
+            break;
+        }
+        keep.insert(i);
+        names.insert(rows::word(&rooms[i], "name"));
+    }
+    let mut near = plan.clone();
+    for kind in rows::LISTS {
+        let Some(all) = near.get_mut(kind).and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for (i, row) in all.iter_mut().enumerate() {
+            let wanted = match kind {
+                "rooms" => keep.contains(&i),
+                "trims" => names.contains(rows::word(row, "room")),
+                "corridors" | "doors" | "windows" => ["from", "to"]
+                    .iter()
+                    .all(|key| names.contains(rows::word(row, key))),
+                _ => size::limits(kind, row)
+                    .or_else(|| size::point(row, "at").map(|p| (p, p)))
+                    .is_some_and(|bounds| distance(bounds) <= radius + 256.),
+            };
+            if !wanted {
+                *row = Value::Null;
+            }
+        }
+        while all.last().is_some_and(Value::is_null) {
+            all.pop();
+        }
+    }
+    Some(near)
+}
+
+fn shape(order: Order, cuts: &mut nxmap::Cuts) -> (Shape, Option<nxmap::Prepared>) {
     let mut seen = if order.hidden.is_empty() {
         order.plan.clone()
     } else {
@@ -374,19 +451,31 @@ fn shape(order: Order) -> Shape {
     if is_odd(&seen) {
         spell(Arc::make_mut(&mut seen));
     }
-    let geometry = catch_unwind(AssertUnwindSafe(|| nxmap::geometry(&seen))).unwrap_or_default();
-    Shape {
-        version: order.version,
-        bodies: bodies(&seen, &geometry),
-        titles: kinds::titles(&order.plan, &rows::places(&order.plan)),
-        drift: order.drift,
-        draw: scene::draw(&geometry),
-        geometry,
-        plan: order.plan,
-    }
+    let (geometry, prepared) = catch_unwind(AssertUnwindSafe(|| nxmap::prepare(&seen, Some(cuts))))
+        .map(|(geometry, prepared)| {
+            (
+                geometry,
+                Arc::ptr_eq(&seen, &order.plan).then_some(prepared),
+            )
+        })
+        .unwrap_or_default();
+    (
+        Shape {
+            partial: false,
+            version: order.version,
+            bodies: bodies(&seen, &geometry),
+            titles: kinds::titles(&order.plan, &rows::places(&order.plan)),
+            drift: order.drift,
+            draw: scene::draw(&geometry),
+            geometry,
+            plan: order.plan,
+        },
+        prepared,
+    )
 }
 
 struct Look {
+    prepared: Option<(Arc<Shape>, nxmap::Prepared)>,
     version: u64,
     plan: Arc<Value>,
     sent: BTreeSet<i64>,
@@ -396,15 +485,26 @@ struct Look {
 #[derive(Default)]
 struct Answers {
     shape: Option<Shape>,
+    prepared: Option<nxmap::Prepared>,
     faults: Option<(u64, Vec<Problem>)>,
 }
 
 pub fn faults(plan: &Value, sent: &BTreeSet<i64>, known: &[String]) -> Vec<Problem> {
-    let mut found = nxmap::inspect_told(plan, known, sent);
-    crate::parts::checks::missing_doors(plan, &mut found);
     let geometry = nxmap::geometry(plan);
-    found.extend(mend::plain_keys(plan, &geometry));
-    found.extend(stands::hanging(plan, &geometry));
+    check(plan, sent, known, &geometry, None)
+}
+
+fn check(
+    plan: &Value,
+    sent: &BTreeSet<i64>,
+    known: &[String],
+    geometry: &Geometry,
+    prepared: Option<nxmap::Prepared>,
+) -> Vec<Problem> {
+    let mut found = nxmap::inspect_with(plan, known, sent, geometry, prepared);
+    crate::parts::checks::missing_doors(plan, &mut found);
+    found.extend(mend::plain_keys(plan, geometry));
+    found.extend(stands::hanging(plan, geometry));
     let more = mend::alone(plan, sent, &found);
     found.extend(more);
     found
@@ -428,18 +528,93 @@ fn thread(name: &str, run: impl FnOnce() + Send + 'static) {
     let _ = std::thread::Builder::new().name(name.into()).spawn(run);
 }
 
+#[derive(Default)]
+struct Stored {
+    path: PathBuf,
+    data: Vec<u8>,
+}
+
+impl Stored {
+    fn open(&mut self, slot: u8, cuts: &mut nxmap::Cuts) {
+        use std::io::Read;
+        let path = crate::settings::data()
+            .join("made")
+            .join(format!("faces-{slot:02x}.qtri"));
+        if self.path == path {
+            return;
+        }
+        self.path = path;
+        self.data.clear();
+        if std::fs::symlink_metadata(&self.path)
+            .is_ok_and(|m| m.is_file() && m.len() <= nxmap::Cuts::LIMIT as u64)
+            && let Ok(file) = std::fs::File::open(&self.path)
+            && file
+                .take(nxmap::Cuts::LIMIT as u64 + 1)
+                .read_to_end(&mut self.data)
+                .is_ok()
+        {
+            cuts.restore(&self.data);
+        }
+    }
+
+    fn save(&mut self, cuts: &nxmap::Cuts) {
+        use std::io::Write;
+        let data = cuts.bytes();
+        if data.len() <= 40 || data == self.data {
+            return;
+        }
+        let Some(dir) = self.path.parent() else {
+            return;
+        };
+        if std::fs::create_dir_all(dir).is_err() {
+            return;
+        }
+        let path = self
+            .path
+            .with_extension(format!("{}.tmp", std::process::id()));
+        let Ok(mut file) = std::fs::File::create_new(&path) else {
+            return;
+        };
+        let wrote = file.write_all(&data).is_ok();
+        drop(file);
+        if wrote && std::fs::rename(&path, &self.path).is_ok() {
+            self.data = data;
+        } else {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
 impl Workers {
     fn new(game: Option<PathBuf>) -> Workers {
         let answers = Arc::new(Mutex::new(Answers::default()));
         let (orders, inbox) = channel::<Order>();
         let to = answers.clone();
         thread("build", move || {
+            let mut cuts = nxmap::Cuts::default();
+            let mut stored = Stored::default();
             while let Some(order) = newest(&inbox) {
-                let made = shape(order);
+                if order.opening
+                    && let Some(near) = nearby(&order.plan, order.eye)
+                {
+                    let mut part = order.clone();
+                    part.plan = Arc::new(near);
+                    let (mut first, _) = shape(part, &mut nxmap::Cuts::default());
+                    first.partial = true;
+                    first.plan = order.plan.clone();
+                    if let Ok(mut to) = to.lock() {
+                        to.shape = Some(first);
+                        to.prepared = None;
+                    }
+                    Waker.wake();
+                }
+                stored.open(order.slot, &mut cuts);
+                let (made, prepared) = shape(order, &mut cuts);
                 if let Ok(mut to) = to.lock() {
                     to.shape = Some(made);
+                    to.prepared = prepared;
                 }
                 Waker.wake();
+                stored.save(&cuts);
             }
         });
         let (looks, inbox) = channel::<Look>();
@@ -452,7 +627,16 @@ impl Workers {
                 if !known.is_empty() {
                     known.extend(look.own.iter().cloned());
                 }
-                let inspect = || faults(&look.plan, &look.sent, &known);
+                let inspect = || match look.prepared {
+                    Some((shape, prepared)) => check(
+                        &look.plan,
+                        &look.sent,
+                        &known,
+                        &shape.geometry,
+                        Some(prepared),
+                    ),
+                    None => faults(&look.plan, &look.sent, &known),
+                };
                 let found = catch_unwind(AssertUnwindSafe(inspect)).unwrap_or_default();
                 if let Ok(mut to) = to.lock() {
                     to.faults = Some((look.version, found));
@@ -469,10 +653,20 @@ impl Workers {
 }
 
 #[derive(Default)]
+struct PendingNames {
+    plan: std::sync::Weak<Value>,
+    names: HashMap<Place, String>,
+}
+
+#[derive(Default)]
 pub struct Live {
+    pending_names: std::cell::RefCell<PendingNames>,
+    prepared: Option<nxmap::Prepared>,
+    pub opening_eye: Option<[f64; 3]>,
     workers: Option<Workers>,
     asked: u64,
     looked: u64,
+    extra_textures: Vec<String>,
     sent: BTreeSet<i64>,
     since: Option<Instant>,
     sketched: u64,
@@ -484,6 +678,25 @@ pub struct Live {
 }
 
 impl Live {
+    pub fn title(&self, doc: &Doc, place: &Place) -> String {
+        let whole = Place {
+            part: None,
+            ..*place
+        };
+        let plan = doc.plan();
+        let name = if self.is_fresh(doc) {
+            self.shape.titles.get(&whole).cloned()
+        } else {
+            let mut pending = self.pending_names.borrow_mut();
+            if pending.plan.as_ptr() != Arc::as_ptr(plan) {
+                pending.names = kinds::titles(plan, &rows::places(plan));
+                pending.plan = Arc::downgrade(plan);
+            }
+            pending.names.get(&whole).cloned()
+        };
+        name.unwrap_or_else(|| kinds::other_title(plan, &whole))
+    }
+
     pub fn take(&mut self, doc: &Doc) {
         if doc.map().is_none() {
             if self.asked != 0 {
@@ -500,11 +713,22 @@ impl Live {
         };
         let since = doc.since();
         if let Some(shape) = new.shape.take().filter(|s| s.version >= since) {
+            if !shape.partial && shape.version == doc.version() {
+                self.pending_names.take();
+            }
+            self.prepared = new.prepared.take();
             self.shape = Arc::new(shape);
         }
         if let Some((version, faults)) = new.faults.take().filter(|f| f.0 >= since) {
             self.faults = faults;
             self.checked = version;
+        }
+    }
+
+    pub fn assets(&mut self, names: Vec<String>) {
+        if self.extra_textures != names {
+            self.looked = 0;
+            self.extra_textures = names;
         }
     }
 
@@ -521,6 +745,9 @@ impl Live {
         let version = doc.version();
         if self.asked != version {
             let _ = workers.orders.send(Order {
+                opening: self.asked < doc.since() || self.asked == 0,
+                eye: self.opening_eye,
+                slot: (crate::ui::id(doc.map()?) % 16) as u8,
                 version,
                 plan: doc.plan().clone(),
                 hidden: doc.hidden().iter().copied().collect(),
@@ -536,19 +763,35 @@ impl Live {
         if rests < REST {
             return Some(REST - rests);
         }
+        if doc.hidden().is_empty() && (self.shape.version != version || self.shape.partial) {
+            return None;
+        }
         self.looked = version;
         self.sent.clone_from(sent);
         let _ = workers.looks.send(Look {
+            prepared: self
+                .prepared
+                .take()
+                .filter(|_| Arc::ptr_eq(&self.shape.plan, doc.kept()))
+                .map(|p| (self.shape.clone(), p)),
             version,
             plan: doc.kept().clone(),
             sent: sent.clone(),
-            own: own_textures(doc.folder(), doc.gone(), doc.map()?, doc.kept()),
+            own: doc
+                .kept()
+                .get("pictures")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|p| rows::word(p, "name").to_owned())
+                .chain(self.extra_textures.iter().cloned())
+                .collect(),
         });
         None
     }
 
     pub fn is_fresh(&self, doc: &Doc) -> bool {
-        doc.map().is_none() || self.shape.version == doc.version()
+        doc.map().is_none() || !self.shape.partial && self.shape.version == doc.version()
     }
 
     pub fn is_checked(&self, doc: &Doc) -> bool {
@@ -560,7 +803,7 @@ impl Live {
     }
 
     pub fn fit(&mut self, models: &Models) {
-        let key = (self.shape.version, models.version);
+        let key = (self.shape.stamp(), models.version);
         if self.fitted != key
             && let Some(shape) = Arc::get_mut(&mut self.shape)
         {
@@ -634,16 +877,80 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pending_names_follow_changes_and_undo_before_geometry_arrives() {
+        let mut doc = Doc::shown("Names", r#"{"blocks":[{},{}]}"#);
+        let live = Live::default();
+        let second = Place::row("blocks", 1);
+        assert_eq!(live.title(&doc, &second), "Block 2");
+        let old = live.pending_names.borrow().plan.clone();
+        assert_eq!(live.title(&doc, &Place::row("blocks", 0)), "Block");
+        assert!(old.ptr_eq(&live.pending_names.borrow().plan));
+        doc.change("Rename", |plan| {
+            plan["blocks"][0]["editor"]["name"] = json!("Bench")
+        });
+        assert_eq!(live.title(&doc, &second), "Block");
+        doc.undo();
+        assert_eq!(live.title(&doc, &second), "Block 2");
+    }
+
+    #[test]
+    fn nearby_keeps_room_ids_and_follows_the_last_view() {
+        let rooms: Vec<_> = (0..80)
+            .map(|i| {
+                json!({
+                    "name":format!("r{i}"),
+                    "min":[i*320,0,0],"max":[i*320+320,256,320]
+                })
+            })
+            .collect();
+        let plan = json!({"rooms":rooms,"start":{"at":[40,0,40]},
+            "doors":[{"from":"r0","to":"r1"},{"from":"r78","to":"r79"}]});
+        let start = nearby(&plan, None).unwrap();
+        assert_eq!(start["rooms"][0], plan["rooms"][0]);
+        assert!(start["rooms"][79].is_null());
+        let last = nearby(&plan, Some([25400., 80., 50.])).unwrap();
+        assert!(last["rooms"][0].is_null());
+        assert_eq!(last["rooms"][79], plan["rooms"][79]);
+        assert!(last["doors"][0].is_null());
+        assert_eq!(last["doors"][1], plan["doors"][1]);
+        let g = nxmap::geometry(&last);
+        assert!(g.faces.iter().any(|f| f.air == Place::row("rooms", 79)));
+        assert!(g.faces.iter().all(|f| f.air != Place::row("rooms", 0)));
+    }
+
+    #[test]
+    fn prepared_checks_follow_the_exact_plan() {
+        let plan = Arc::new(json!({"rooms":[{"name":"one","min":[0,0,0],"max":[512,256,512]}]}));
+        let (geometry, prepared) = nxmap::prepare(&plan, None);
+        let plain = faults(&plan, &BTreeSet::new(), &[]);
+        assert_eq!(
+            check(&plan, &BTreeSet::new(), &[], &geometry, Some(prepared)),
+            plain
+        );
+        let (_, stale) = nxmap::prepare(&Arc::new(json!({})), None);
+        assert_eq!(
+            check(&plan, &BTreeSet::new(), &[], &geometry, Some(stale)),
+            plain
+        );
+    }
+
+    #[test]
     fn a_room_with_an_umlaut_in_its_name_is_still_seen() {
         let plan = json!({"rooms": [
             {"name": "Große Halle", "min": [0, 0, 0], "max": [512, 256, 512]}
         ]});
-        let made = shape(Order {
-            version: 1,
-            plan: Arc::new(plan),
-            hidden: vec![],
-            drift: Drift::default(),
-        });
+        let (made, _) = shape(
+            Order {
+                opening: false,
+                eye: None,
+                slot: 0,
+                version: 1,
+                plan: Arc::new(plan),
+                hidden: vec![],
+                drift: Drift::default(),
+            },
+            &mut nxmap::Cuts::default(),
+        );
         assert!(made.body(&Place::row("rooms", 0)).is_some());
         assert_eq!(made.titles[&Place::row("rooms", 0)], "Große Halle");
         let faults = faults(&made.plan, &BTreeSet::new(), &[]);

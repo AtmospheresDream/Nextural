@@ -1,0 +1,27 @@
+size 1280 720
+look sandstone
+open rooms
+until Opened rooms
+click @toolbox.find
+type health
+see Burger
+see First-aid kit
+picture health.png
+key Ctrl+A
+type shotgun
+see Shotgun
+see Shotgun brute
+picture weapons.png
+key Esc
+do map.campaign
+until Check,
+click @papers.numbers
+click @numbers.group
+click @popup.weapons
+see In this mod
+until Shotgun, damage
+click @numbers.gun_shotgun.damage
+type 17
+key Enter
+until Shotgun, damage: 17
+picture values.png

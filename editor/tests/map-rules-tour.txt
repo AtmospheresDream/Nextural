@@ -1,0 +1,20 @@
+size 1280 720
+do help.tour
+until Where do you want to begin?
+click @tour.go.5
+until Open Rules
+do view.rules
+until A message at the start
+click @rules.new
+until The host runs the rule once
+picture question.png
+click @question.add-rule
+until Your own words
+picture tour.png
+click @rule.0.2.0
+key Ctrl+A
+type Find the door.
+key Enter
+until What do you want to do next?
+key Esc
+see Find the door.

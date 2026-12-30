@@ -70,6 +70,7 @@ pub fn read(words: &str, desk: &mut Desk) -> Settings {
         let number = value.parse::<f32>().ok().filter(|v| v.is_finite());
         match (key, number) {
             ("dark", _) => desk.dark = yes,
+            ("separate", _) => desk.play.separate = yes,
             ("look", _) => {
                 if let Some(theme) = Theme::named(value) {
                     desk.theme = theme;
@@ -142,6 +143,9 @@ pub fn write(desk: &Desk, set: &Settings) -> String {
         "letters {}\nwide {}\nhigh {}\nsplit_across {}\nsplit_down {}\ngrid_size {}\n",
         desk.letters, set.size[0], set.size[1], desk.split[0], desk.split[1], desk.grid.size
     );
+    if desk.play.separate {
+        out += "separate yes\n";
+    }
     let windows = &desk.windows;
     out += &format!(
         "toolbox {}\nexplorer {}\nproperties {}\nplay_from_start {}\nsplit_views {}\nsplit_side {}\n",
