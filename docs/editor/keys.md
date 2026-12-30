@@ -179,7 +179,7 @@ A mod folder, its `mod.txt`, a plan or a picture can also be dropped on the wind
 | Draw at this height, on the grid | Shift+Y |
 | Draw on the floor again | Alt+Y |
 
-The green button Play starts the map where the list beside it says: from the start, or from the camera. The button in Classic does what F9 does. **Alt+F4 brings you back from the game.** After the last map, and with End Game in its menu, the game closes by itself.
+The green button Play starts the map where the list beside it says: from the start, or from the camera. The button in Classic does what F9 does. Click the game to play. **F10 releases the mouse** so you can press Stop or Shift+F9. Esc opens the game menu. After the last map, and with End Game in its menu, the game closes by itself.
 
 ### Help
 

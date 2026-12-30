@@ -93,7 +93,7 @@ Classic:
 
 New window:
 
-- `play`: Click the green triangle to play your map. Use the list beside it to choose where to start and how hard the game should be.
+- `play`: Play opens the game in the map view. Click to play. F10 releases the mouse. The list beside Play offers a separate window and difficulty.
 
 Classic:
 
@@ -143,12 +143,12 @@ New window:
 - `toolbox.build`: Click Build in the Toolbox to find Pointer.
 - `tool.select`: To stop placing lamps, click Pointer at the top of the Toolbox.
 - `tab.split`: Click Split to see the 3D view beside the plan.
-- the 3D view: Here's your room from inside, as in the game. Hold the right mouse button down and move the mouse to look round. Hold W as well to walk.
+- the 3D view: Look round as in the game. Hold the right mouse button down and move the mouse. Hold W to walk. Quarry updates light and shadows automatically, which can take a moment.
 
 Classic:
 
 - `tool.select`: To stop placing lamps, click this arrow. It's called Select.
-- the 3D view: Here's your room from inside, as in the game. Hold the right mouse button down and move the mouse to look round. Hold W as well to walk.
+- the 3D view: Look round as in the game. Hold the right mouse button down and move the mouse. Hold W to walk. Quarry updates light and shadows automatically, which can take a moment.
 
 ### 4. A brighter lamp
 
@@ -245,11 +245,11 @@ Classic:
 
 New window:
 
-- `map.play`: Click the green triangle to play your map. Move with W, A, S and D. Shoot with the left mouse button and press E at the exit.
+- `map.play`: Play opens a separate window so you can still see the tour. After the tour, play inside Quarry. F10 releases the mouse.
 
 Classic:
 
-- `map.play`: Click Play to try your map. Move with W, A, S and D. Shoot with the left mouse button and press E at the exit.
+- `map.play`: Click Play. Classic opens a separate game window. Move with W, A, S and D. Click to shoot and press E at the exit.
 
 While the game is copied and starts, the note says: In the game W, A, S and D walk, the left mouse button shoots, and E presses the exit. Alt+F4 brings you back here. Under it is a bar that shows how much is copied, and the button Stop.
 
@@ -331,13 +331,13 @@ New window:
 - `textures`: Click the Textures tab to see the pictures.
 - `browser.tiles`: These are the pictures for walls and floors. The box above shows whether you're looking at this map or all of Zortch. Pick a picture you like.
 - `tab.split`: Click Split to see the 3D view beside the plan.
-- the 3D view: Use the right mouse button on a wall here to apply your texture.
+- the 3D view: Use the right mouse button on a wall or the floor to put your texture on it.
 
 Classic:
 
 - `tool.texture`: The pictures on walls and floors are called textures. Click Texture to see them.
 - `browser.tiles`: These are the pictures already in your map. Use the box above to see the others. Pick one you like.
-- the 3D view: Use the right mouse button on a wall here to apply your texture.
+- the 3D view: Use the right mouse button on a wall or the floor to put your texture on it.
 
 ### 2. A coloured lamp
 
@@ -471,7 +471,7 @@ New window:
 
 - `toolbox.tab`: Click the Toolbox tab to bring it to the front.
 - `toolbox.weapons`: Click Weapons in the Toolbox to see the list.
-- `toolbox.weapons.shotgun`: Here are the weapons. Ammunition is in the group below, Ammunition and health.
+- `toolbox.weapons.shotgun`: Type shotgun in the Toolbox to find both the gun and the brute. Look below Weapons for ammunition.
 
 Classic:
 
@@ -486,7 +486,7 @@ New window:
 
 - `toolbox.tab`: Click the Toolbox tab to bring it to the front.
 - `toolbox.health`: Food and armour are in the Toolbox. Click Ammunition and health to see them.
-- `toolbox.health.burger`: Food and armour are here. Keys have a group of their own below it.
+- `toolbox.health.burger`: Type health in the Toolbox to find the burger and first aid. Keys have their own group below.
 
 Classic:
 
@@ -529,7 +529,7 @@ New window:
 - `properties.front`: Click the Properties tab to bring it to the front.
 - `properties.list`: Click this list and choose The whole map at the top to adjust the lighting.
 - `popup.the-whole-map`: Click The whole map.
-- `values.base-light`: Base light is the light you get even without lamps. Raise it to brighten the whole map.
+- `values.base-light`: Base light brightens the whole map. Quarry updates the shadows as you edit. Choose Normal or High for reflections.
 
 Classic:
 
@@ -626,7 +626,7 @@ Classic:
 
 New window:
 
-- `play`: Click the green triangle to play your map. Use the list beside it to choose where to start and how hard the game should be.
+- `play`: Play opens the game in the map view. Click to play. F10 releases the mouse. The list beside Play offers a separate window and difficulty.
 
 Classic:
 
@@ -636,6 +636,26 @@ Classic:
 
 - `menu.file`: To give your map to a friend, pack it into a ZIP. Click File to open the menu.
 - `popup.file.zip`: Click Make ZIP.
+
+## Your first rule
+
+### Open Rules
+
+Click View. A rule says when something happens and what to do. You can also select a Brute and click When this dies in Properties.
+
+Click Rules to see the sentences beside your map.
+
+### A message at the start
+
+Click New rule. It starts with a message when the map starts.
+
+Click Add rule. This sets up co-op even if you play alone. The host runs the rule once for everyone.
+
+### Your own words
+
+Click Run!, press Ctrl+A and type Find the door. Press Enter to keep your message.
+
+If you left the pane, the hint says “Click View and choose Rules.”
 
 ## Answers to a wrong click
 
@@ -691,7 +711,7 @@ The note stays put until the step changes, the frame moves or a list opens under
 | `tour.words` | the note |
 | `tour.back`, `tour.skip`, `tour.walked`, `tour.do`, `tour.take`, `tour.game`, `tour.stop`, `tour.end` | its buttons: Back, Next or Skip, Skip the walk, Do it for me, Show the place, Folder of Zortch, Stop, End the tour |
 | `tour.list`, `tour.shut` | the buttons of a place from the list: Back to the list, Close |
-| `tour.go.0` to `tour.go.4` | the lines of the window The tour |
+| `tour.go.0` to `tour.go.5` | the lines of the window The tour |
 | `tour.find`, `tour.close` | its buttons |
 | `tour.lines.0` to `tour.lines.19` | the lines of Where do I find ...? |
 

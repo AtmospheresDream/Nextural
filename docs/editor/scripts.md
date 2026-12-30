@@ -1,10 +1,57 @@
 # Scripts in Quarry
 
+Choose **View > Rules** to make something happen in your map. For a guided try, choose **Help → Chapters of the tour** and **Your first rule**.
+
+## Make a rule
+
+Try this in Two Rooms. Select a Hollow in a view and click **When this dies** in Properties. The first time, Quarry asks to let the host run the rules in co-op. Click **Add rule**.
+
+1. Click **+ Add condition** and pick **it is the first time**.
+2. Click **show**, then **open a door**. Pick **Door to vault** or **Click in a view** and point to it. Accept the change to format 2. The door keeps its usual behaviour.
+3. Click **+ Add step**, pick **wait**, type `2` and press Enter.
+4. Add **show a message**. Type `Go!` and press Enter.
+
+Click **Play**. When the Hollow dies, the door opens. Two seconds later the player sees “Go!”.
+
+Click **New rule** to start from a message, or **Examples** to insert a ready-made rule. Click the underlined words to change them. Choose **no condition** to take out an **If**. Use the arrows beside a step to move it, or **Up** and **Down** to swap neighbouring rules. **Copy** puts a second copy below the first. **On** switches a rule off. Ctrl+Z undoes each change.
+
+Rule numbers in the views show which things belong together. Select a thing and click its rule in Properties to go straight there. If a name is missing, click the name in the sentence and choose another.
+
+### What happens in the game
+
+- For a group of enemies, pick two, then click **+** to add more. The rule runs when the last one dies.
+- Give a counter the same name in both rules. **Count up** adds to it. **A counter reaches** runs as the count crosses the chosen number.
+- **The player has at least** checks what the host carries now. Key checks also use the current inventory. **Take away** and **Set the player's supplies** apply to each player. Taking a weapon takes its ammunition too. **Everything** leaves health, special equipment and temporary powers. Taking health leaves at least one point.
+- **Put down a pick-up** leaves something to collect at the spot you choose. For a sound, earthquake, explosion or music change, place the effect first. For music, choose the track in Properties.
+- **Open** and **Close** also send a lift up or down. **Keep open** holds it there. **Lock** closes and holds. **Unlock** returns normal control. An occupied doorway reopens. Give players a way out. As a precaution a stopped or locked lift releases after ten seconds, as does a stopped or locked door with a player nearby.
+- **Hide** clears a crate, a fixed piece or an office chair from the way. **Show a hidden thing** puts it back if there is room. **Freeze** stops an enemy. **Wake** lets it move again.
+- Name a lamp in Properties and use **Switch on** or **Switch off** to control it. Leave the name blank for a lamp that stays baked into the map. See [Light](../spec/luau-api.md#light).
+- A wait pauses only its own rule. A saved game remembers the time left, the counters and first-time checks. Up to 128 waits can run at once. Keep the same order of rules and waits when using an old save. For a wait written with an older Quarry, choose **Wait** again to make it resumable. A plain `map.wait` inside a hand-written function cannot restore the function after a load.
+- New controls and inventory checks need Nextural 1.1.0-beta.11 or later. Quarry asks before changing the mod to format 2. Undo also restores the old format.
+- **Choose the next map** sets the destination. **End the map** sends the exit signal. Put them in that order to leave straight away.
+- In co-op the host runs the rules. Messages, gifts and teleporting go to everyone. For guests loading the map, the host keeps up to 48 opening steps for five seconds. The first rule adds `net = host_authority` to the mod with your agreement.
+
+### The same rule in Script
+
+**Code** jumps to the rule in the map script. Quarry reads the sentences from that file, including changes made by hand. It leaves other lines in place. Click **Own code** to open them. A rule with custom steps or comments inside it stays together as own code.
+
+```luau
+local map = require("map")("rooms")
+
+map.rule({"dies", map.thing("Hollow 2")}, {"first"}, function()
+    map.control(map.thing("Door to vault"), "open")
+end, map.wait(2), function()
+    map.message("Go!")
+end)
+```
+
+## Open Script
+
 Press F4 or choose View, Script. In the new window, the script opens in a tab beside the map. Use **Script** at the bottom for the full width or **Beside the map** for half. On the campaign page, F4 opens the selected map's script.
 
 Quarry writes ordinary mod scripts like the ones in [Script a mod in Luau](../sdk/scripting.md). They work without Quarry too.
 
-## Without writing code
+## Ready-made pieces
 
 F4 selects the Pointer and shows ready-made pieces under **Script** at the top of the Toolbox (right column in Classic). Select a thing in a view. Click an event such as "is used", "dies" or "someone comes near", then choose what happens.
 

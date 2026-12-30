@@ -2,6 +2,8 @@
 
 Quarry reads the textures, models and skies from the installed game. It never copies any of them into a mod.
 
+In the 3D view a surface can briefly show the average colour of its preview. A pink and purple chequered pattern means Quarry could not load the picture. Look in **Problems** for its name and location and **Log** for the reason. Quarry tries again automatically. You can put the file back without closing the map.
+
 ## Find a texture
 
 Click **Texture** in the Toolbox (Shift+A). **Textures** replaces Properties. Use the tabs underneath to switch between them. In Classic the pictures are below the page Selected.
@@ -46,8 +48,10 @@ Open rooms show the same sky as in the game. If you put `plane` after the name i
 
 ## Light
 
-Tick **Lighting** under **Show** below the map to see the lamps at work in 3D. In Classic, tick the box at the top right. Quarry recalculates the preview in the background after each change. With **Zortch** or **Game** lighting you see the final result. With **Quarry** lighting the preview uses fewer rays, so shadows are rougher and corners may look a little darker or brighter.
+Turn on the light preview under **Show** below the map to see lamps at work in 3D. In Classic, tick the box at the top right. Turning off the preview lets you work in dark rooms without changing the light in the game.
 
-A room without a lamp is black in the game. The Quarry preview lights it so you can still work. Untick Lighting to see the whole map that way.
+Quarry shows a quick preview after an edit. Watch the line at the foot of the window while it finishes the shadows. An edit stops the old calculation. Moving a lamp keeps the work outside its reach. Play and Build can use the finished light.
 
-Choose Map, Light as in the game to see the final lighting, black corners included. It takes a few seconds to about half a minute. Watch the progress bar at the bottom or click Stop to cancel. You can keep working. Until the next edit, Quarry reuses this lighting when you play or pack the map.
+With **Normal** or **High** quality, select a wall, floor or ceiling and set **Gives light**. **Texture** takes the strength from the picture. **None** stops it lighting nearby surfaces. **Glows** controls how bright the surface itself looks. Try a blue light panel over a white floor to see the difference.
+
+Use **Reflection** and **Roughness** in the same panel to give one side a different finish. See [Reflections](reflections.md).

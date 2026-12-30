@@ -10,7 +10,7 @@ If you would rather write the map as a text file and build it in a terminal, see
 
 You need your own copy of Zortch. Quarry comes with everything else you need, so you can make a map without installing Nextural.
 
-1. Download Quarry 0.2.4 for [Windows](https://github.com/AtmospheresDream/Nextural/releases/download/quarry-0.2.4/quarry-0.2.4-windows.zip) or for [Linux](https://github.com/AtmospheresDream/Nextural/releases/download/quarry-0.2.4/quarry-0.2.4-linux.tar.gz).
+1. Download Quarry 0.3.0 for [Windows](https://github.com/AtmospheresDream/Nextural/releases/download/quarry-0.3.0/quarry-0.3.0-windows.zip) or for [Linux](https://github.com/AtmospheresDream/Nextural/releases/download/quarry-0.3.0/quarry-0.3.0-linux.tar.gz).
 2. Unpack the whole archive into a new folder outside the game folder. On Linux, keep it out of `/tmp` too.
 3. Start `quarry.exe` on Windows or `quarry` on Linux. Windows may warn about it, because the program is not signed. Choose **More info**, then **Run anyway**.
 
@@ -63,7 +63,7 @@ If a room is too dark for you, click its lamp with the Pointer. In Properties, *
 
 Allow a little extra time the first time you play. Quarry makes a test copy of the game (about 300 MB). It leaves your saves and the game in Steam alone.
 
-Use the usual controls. Walk up to the door and it'll open. Cross the large room and stand in front of the red button. When `EXIT` appears, press the use key (normally E) to finish the map. There's no next map, so press Esc to close the game. Alt+F4 takes you back to Quarry at any time.
+If the game opens inside Quarry, click it to play. Walk up to the door and it'll open. Cross the large room and stand in front of the red button. When `EXIT` appears, press the use key (normally E) to finish the map. On the results screen, press fire. When you see `Custom episode complete!`, press Esc to return to Quarry. To stop early inside Quarry, press **F10** and click **Stop**. In a separate game window, press Alt+F4.
 
 To test something at the far end of a map, move the 3D camera there and press **F9**. You'll start right there. Hold the right button in the 3D view to look round with the mouse and move with W A S D.
 

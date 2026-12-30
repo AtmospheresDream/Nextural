@@ -50,15 +50,28 @@ Below on the right are the scripts, texts, music, sounds and pictures of the mod
 
 If the name is taken, choose Replace, Keep both or Cancel. Keep both adds a number to the new file's name. A replaced file changes on the disk when you save. The old one then goes to `copies`, and Undo brings it back.
 
-**Numbers** is the tab beside Files, and a line at the end of the Map Explorer. Use it to change enemies, player stats and difficulty settings across the mod. Enemies in your maps come first. Your values go in the column beside the game's defaults. Click there and type `45`, or `200%` for twice as much. An empty field goes back to the value of the game. The file is `gamedata/numbers.gd`, or the one that `mod.txt` names. Weapons and pick-ups are not in the list. [Write them into the same file by hand](../sdk/gamedata.md).
+Open **Numbers** beside Files or in the Map Explorer. Pick **Enemies**, **Weapons**, **Pick-ups**, **Player** or a difficulty. Things used in this campaign come first. Hover over a name to see what the number does. The middle column shows the value before this mod, including changes from required mods. Enter a value such as `45` or `200%` in **In this mod**. Clear it to remove your change. Quarry writes `gamedata/numbers.gd` or the [file named in mod.txt](../sdk/gamedata.md).
+
+Quarry looks for the mods in `requires` under the game's `mods` folder. It follows their requirements and checks versions. The Files tab shows the main scripts. You can edit your own script. Run the map to see what scripts create or change during play.
 
 ## Play
 
+The game fills the map area. Choose **Game and plan** to follow your position on the plan. Click the picture to play. **F10** gives the mouse back to Quarry. **Esc** opens the game menu. Choose **Stop** to see your map again. **Go to player** in the status bar moves the camera to your last position on this map. Press Play again to try an edit without saving.
+
+While a single map runs inside Quarry, **From the player** keeps your place and the direction you face. If there is no room, you begin at the map start. The level starts afresh, including the enemies. Quarry restarts the game if it needs to change other files, mods or play settings.
+
+Tick **Follow my changes** above the game to reload after you let go of a thing on the plan or finish typing a property. It starts off. A large map may take a while to build and light.
+
+To test one sentence, play the map with Rules enabled. Press **Try it** beside the rule. Click the game to continue. The steps run once, skipping the event and condition. This writes no script and adds nothing to the next Play.
+
+For full screen, tick **In a window of its own** beside Play. Quarry remembers the choice. Classic and the guided first map use a separate window. On Linux the game needs Foehn and an X11 or XWayland display to play inside Quarry. If it needs its own window, the status bar says why.
+
 | Key | What it does |
 | --- | --- |
-| The green triangle | Play as the list beside it says: **From the start** of the map, or **From the camera** |
-| F9 | Play from the camera: the game starts where you look in the 3D view |
+| The green triangle | Use **From the start**, **From the camera** or **From the player** |
+| F9 | Play from the player when selected, otherwise from the camera |
 | Menu Map | Play from the start of the map, Play the campaign. The list beside the triangle has the campaign too |
+| F10 inside Quarry | Release the mouse |
 | Shift+F9 | Stop the game |
 
 In Classic the button **Play** does what F9 does, and the arrow beside it has the rest.
@@ -67,17 +80,23 @@ Use the list beside the triangle to choose the difficulty. Under Play with, pick
 
 Test games don't write saves. Use the camera and Play with to get back to a fight. These settings only affect the test copy. You can play the mod as it stands without saving first. Starting at the camera skips the story. If the camera is inside a wall, the game uses the map start and Quarry tells you in the status bar.
 
-The first time you play a map, Quarry takes a moment to calculate the lighting. It keeps the result until you edit the map. Save a script while playing and the game reloads it. Errors appear in the log and in red in the script window.
+The game view shows what Quarry is building, how far the lighting has got and when the game is starting. Click **Stop** below the bar or press **Shift+F9** to cancel.
+
+Play uses the finished light from the 3D view. If Quarry is still working on it, Play waits for the same job. A rough preview is only for editing. Changing the map can mean another wait.
+
+The Outposts examples come with their light already worked out. Quarry checks the plan and the saved light before using it. If either has changed, Quarry lights the map again. Reflections use pictures from your game and the mod.
+
+Save a script while playing and the game reloads it. Errors appear in the log and in red in the script window.
 
 The first time you play, Quarry makes a test copy of Zortch, about 300 MB. It leaves the original folder, your saves and your settings alone. After a game update, Quarry copies the changed files again.
 
-If Zortch keeps its settings in the game folder, the test copy starts with those settings. Otherwise it opens in a 1280 by 720 window. Changes you make in the options stay in the copy. If your mod needs another mod (`requires`), Quarry takes it from the game's `mods` folder.
+If Zortch keeps its settings in the game folder, the test copy starts with those settings. Otherwise its own window starts at 1280 by 720. Inside Quarry the picture fits the view and changes to the game options are discarded when you stop. If your mod needs another mod (`requires`), Quarry takes it from the game's `mods` folder.
 
 For a separate test copy you need `nextural.dll` beside Quarry, as in the download. Without it, Quarry runs tests in your actual Zortch folder and restores its changes afterwards. In that case you'll need Nextural installed there.
 
 ## Make ZIP
 
-File, Make ZIP builds every map with the game's lighting and runs the same checks as `nextural-check`. Click a problem in the list to go to it. The ZIP contains everything your friends need to install the mod. It leaves out the plans.
+File, Make ZIP builds every map with the game's lighting and runs the same checks as `nextural-check`. Click a problem in the list to go to it. The ZIP leaves out the plans and other mods. Quarry lists the mods and versions your friends also need. They can look in **Get Mods** or ask the maker for a copy.
 
 ## Publish
 

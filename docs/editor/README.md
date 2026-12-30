@@ -1,10 +1,12 @@
 # Quarry, the map editor
 
-Open a mod in Quarry to see its maps from above, from the sides and in 3D. Quarry checks your work as you go. Press F9 to play the map in Zortch.
+Open a mod in Quarry to see its maps from above, from the sides and in 3D. Quarry checks your work as you go. Press **F9** to play from the camera. Click the game to play, press **F10** to release the mouse and click **Stop** to return to the map.
 
 The Toolbox sits on the left. In the middle you can draw a room on the plan and see its textures, models and lighting in 3D. Map Explorer and Properties sit on the right. If you prefer the old four views, choose Classic.
 
-Scripts have their own window. On the campaign page you can put maps in order, arrange episodes and edit the story and numbers. Choose File, Make ZIP to share your mod.
+Choose **Map → Light and map properties** to change the light for the whole map, even with a wall or a lamp selected. To hide the light while you work, untick **Show → Light preview** below the views. This leaves the map unchanged. In Classic, use the **Map** tab and the **Lighting** tick at the top right.
+
+Try **View → Rules** to open a door when an enemy dies. Press **F4** to see the script. On the campaign page you can put maps in order, arrange episodes and edit the story and numbers. Choose File, Make ZIP to share your mod.
 
 For a look round the editor with pictures, see [docs/sdk/editor.md](../sdk/editor.md). To build your first map, follow [docs/sdk/make-a-map.md](../sdk/make-a-map.md).
 
@@ -13,8 +15,11 @@ For a look round the editor with pictures, see [docs/sdk/editor.md](../sdk/edito
 - [building.md](building.md): how to draw and change rooms, doors, blocks, lifts and lights
 - [things.md](things.md): how to place and connect things, then track down problems
 - [textures.md](textures.md): textures, your own pictures, models, sky and light
+- [Reflections](reflections.md) on floors, glass and water
+- [Models and signs](thing-coverage.md) for each kind of object
+- [Measuring large maps](large-maps.md) and the [results](large-map-results.md)
 - [campaign.md](campaign.md): begin a mod, put its maps in order, story and numbers, play, make a ZIP, publish
-- [scripts.md](scripts.md): the script window, with and without writing code
+- [scripts.md](scripts.md): how to add a rule or write a script
 - [frame.md](frame.md): how the program is put together and where a new part goes
 - [looks.md](looks.md): how the window, themes and welcome screen work
 - [tour.md](tour.md): the tour script and how it works
@@ -48,7 +53,7 @@ make editor
 make editor-windows
 ```
 
-The first line fetches SDL 3.4.22, verifies the checksum and builds it for Linux and 32-bit Windows. It needs `curl`, `cmake`, `ninja` and the headers for X11, Wayland, xkbcommon, D-Bus and IBus. You only need to do this once. The files go in `build/sdl3` unless you set `SDL3_DIR`. The two make commands produce `build/editor/quarry` and `build/editor/quarry.exe`.
+The first line fetches SDL 3.4.22, verifies the checksum and builds it for Linux and 32-bit Windows. It needs `curl`, `cmake`, `ninja` and the headers for X11, Wayland, xkbcommon, D-Bus and IBus. Rebuild SDL once if you built it before sound previews were added. On Linux, install the development headers for ALSA or PulseAudio before building SDL for playback. The files go in `build/sdl3` unless you set `SDL3_DIR`. The two make commands produce `build/editor/quarry` and `build/editor/quarry.exe`.
 
 `make editor` also builds the parts of Luau that parse scripts, check for errors and resolve names. They are in `third_party/luau` and need `g++`, or `i686-w64-mingw32-g++` for Windows.
 
@@ -62,17 +67,18 @@ To test the graphics fallback on Linux, run `cd editor && cargo build && tests/g
 tools/pack-quarry
 ```
 
-This builds all of it, SDL too if it is missing, and writes to `build/quarry`: a folder and a `.tar.gz` for Linux, a `.zip` for Windows, and `SHA256SUMS`. Alongside Quarry you'll find `nextural.dll`, the loader that F9 uses, `nextural-check` for the ZIP and the page Publish, and Foehn for Linux, together with the documents and the examples. This loader is newer than the published one with the number in `VERSION`, so it and Foehn get a name of their own, such as `1.1.0-beta.9-quarry.0.2.4`. Loaders with these version names don't check for updates. It can play together with the version at the front of its name, except on floors that the game builds by itself.
+This builds all of it, SDL too if it is missing, and writes to `build/quarry`: a folder and a `.tar.gz` for Linux, a `.zip` for Windows, and `SHA256SUMS`. Alongside Quarry you'll find `nextural.dll`, the loader that F9 uses, `nextural-check` for the ZIP and the page Publish, and Foehn for Linux, together with the documents and the examples. This loader is newer than the published one with the number in `VERSION`, so it and Foehn get a name of their own, such as `1.1.0-beta.11-quarry.0.3.0`. Loaders with these version names don't check for updates. It can play together with the version at the front of its name, except on floors that the game builds by itself.
 
-The pictures in `docs/sdk/pictures` come from three tests:
+The pictures in `docs/sdk/pictures` come from four tests:
 
 | Test | Pictures |
 | --- | --- |
 | `map-guide-pictures` | `looks`, `tour`, `room`, `window`, `campaign`, `magnet`, `handles`, `light`, `wall` |
+| `map-rules-edit` | `rule`, a door that opens when a Hollow dies |
 | `map-first-hand` | `connect`, `script`. It does what [first-level.md](first-level.md) says |
 | `map-make-a-map` | `map-rooms`, `map-exit`, `map-wall`. It does what [make-a-map.md](../sdk/make-a-map.md) says |
 
-`editor/tests/run build/editor/quarry build/editor/pictures map-guide-pictures map-first-hand map-make-a-map` runs only these three. If one of the two guides changes, its test has to change with it. After a change of the look copy them from `build/editor/pictures`, reduce them to 256 colours with `convert -quantize Lab +dither -colors 256`, which keeps the thin pink line of the magnet, and write their sums into `tools/scan-binaries.txt`. Take these pictures without the game. This repository must stay free of game content.
+`editor/tests/run build/editor/quarry build/editor/pictures map-guide-pictures map-rules-edit map-first-hand map-make-a-map` runs just these four. If one of the two guides changes, its test has to change with it. After a change of the look copy them from `build/editor/pictures`, reduce them to 256 colours with `convert -quantize Lab +dither -colors 256`, which keeps the thin pink line of the magnet, and write their sums into `tools/scan-binaries.txt`. Take these pictures without the game. This repository must stay free of game content.
 
 ## Where it keeps things
 

@@ -62,9 +62,24 @@ Drag a box in any flat view. Quarry takes the third dimension from the room or t
 
 A room stops 128 units short of its neighbour to leave space for a door. See [The magnet](#the-magnet). If another room is close enough, Quarry adds a door to the nearest room. A difference in floor height adds to the distance. Click the door to leave it out or click a pale door to add it too. Rooms that touch or overlap merge. Choose With a light to hang a lamp in the middle of the ceiling.
 
-To set **Lighting** for the whole map, click the empty rock with the Pointer and look in Properties. In Classic, open **Map**. It starts at **Zortch** for new maps, which lights a map like the maps of the game and follows zlightmap, the light program by Mutantleg, used with his permission. A lamp fades steadily to the edge of its reach, and the light of several lamps adds up. Each side of a doorway gets light from its own room. The light stays put when the door opens. **Game** and **Quarry** are the two older settings. Even a copy keeps the original map's lighting until you change it here. Undo restores the old setting.
+Click the empty rock with the Pointer and look for **Quality** in Properties. In Classic, choose **Lighting** under **Map**. The choice stays with the map. Undo takes you back to the previous setting.
 
-The door itself shows its texture at full brightness in all three. Turn down **Brightness** on the door to hide it in a dark wall.
+| Quality | What changes |
+| --- | --- |
+| Off | Even light at full brightness. Hides shafts. |
+| Old style | Hard shadows and a steady falloff from each lamp. |
+| Normal | Soft shadows, glowing surfaces and coloured light reflected from walls and floors. New maps start here. |
+| High | Finer shadows and more samples of reflected light. Takes longer. |
+
+Select a thing in Properties to see whether its light is baked or moves with it. **Glows** uses the usual light for known objects. Choose **On** for a custom one, then set its colour, strength and reach. A cone of zero shines in every direction. Give a lamp a name if you want to switch it during play. [Try it in Stores](../../tests/lighting/store/plan.json).
+
+Older maps keep **Zortch**, **Game** or **Quarry** until you change them. Zortch follows zlightmap by Mutantleg, used with his permission. Closed doors keep the light of each room on its own side. The shadow stays when the door opens. Turn down **Brightness** on the door itself to hide it in a dark wall.
+
+In 3D you see light on the surfaces. Move over a lamp to show its diamond, then click the diamond or the panel to change the lamp. The Light tool and **Show → Lamp marks** reveal all the diamonds. The plan always shows them when Lights is on.
+
+**Shaft** starts on **Automatic**. Bright openings and strong lamps high above a dark room can cast beams. Choose **On** or **Off** on a lamp, window or skylight to decide for yourself. **Show → Light beams** previews the beams in 3D. Step into a beam and look up towards the light. You can click straight through the beam. Classic keeps its tick box.
+
+Build, Play and Make ZIP finish the lighting even if the preview is still catching up. The Show settings only affect the editor.
 
 In maps with six or more rooms, Problems gives a hint if almost none of the floor is dark. **Dismiss** hides the hint for this map.
 
