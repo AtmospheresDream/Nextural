@@ -34,14 +34,14 @@ struct Row {
 enum Goal {
     Fault(usize),
     Script(String, usize),
-    Thing(Place),
+    Thing(Place, u64),
     Lighting,
 }
 
 #[derive(Default)]
 pub struct Checks {
     rows: Vec<Row>,
-    made: (u64, usize, bool, usize, u64, bool),
+    made: (u64, usize, bool, usize, u64, bool, u64),
     time: String,
     scripts: Vec<(String, usize, String, bool)>,
     row: usize,
@@ -136,14 +136,18 @@ fn silent(desk: &Desk, (place, words): (Place, String)) -> Row {
         title: desk.title(&place),
         words,
         mend: None,
-        goal: Goal::Thing(place),
+        goal: Goal::Thing(place, desk.doc.version()),
     }
+}
+
+fn shape_goal(desk: &Desk, place: Place) -> Goal {
+    Goal::Thing(place, desk.live.shape.version)
 }
 
 fn named(desk: &Desk, goal: &Goal) -> Option<Place> {
     let place = match goal {
         Goal::Fault(at) => fault(desk, *at)?.place?,
-        Goal::Thing(place) => desk.doc.now(*place, desk.live.checked())?,
+        Goal::Thing(place, version) => desk.doc.now(*place, *version)?,
         Goal::Script(..) | Goal::Lighting => return None,
     };
     let whole = Place {
@@ -159,7 +163,7 @@ fn goes(desk: &mut Desk, goal: &Goal) {
         Goal::Fault(at) => go_there(desk, *at),
         Goal::Script(file, line) => desk.script.go = Some((file.clone(), *line)),
         Goal::Lighting => {}
-        Goal::Thing(_) => {
+        Goal::Thing(..) => {
             if let Some(place) = named(desk, goal) {
                 desk.doc.choose(&[place]);
                 view::go(desk, &[place]);
@@ -322,6 +326,7 @@ impl Part for Checks {
             desk.models.missing.len(),
             desk.skins.version,
             desk.sky.missing.is_some(),
+            desk.live.shape.stamp(),
         );
         let ready = made.1 == 0 || desk.live.is_fresh(&desk.doc);
         if ready && (self.made != made || self.scripts != desk.script.faults) {
@@ -354,7 +359,7 @@ impl Part for Checks {
                     title: "Files".into(),
                     words: why.clone(),
                     mend: None,
-                    goal: Goal::Thing(Place::PLAN),
+                    goal: shape_goal(desk, Place::PLAN),
                 });
             }
             let game = desk.game.iter().map(|p| p.display().to_string());
@@ -376,7 +381,7 @@ impl Part for Checks {
                         title: desk.title(&place),
                         words: format!("Missing or unreadable {why}. Looked in {dirs}."),
                         mend: None,
-                        goal: Goal::Thing(place),
+                        goal: shape_goal(desk, place),
                     });
                 }
             }
@@ -395,7 +400,7 @@ impl Part for Checks {
                             "Cannot load {name}. Quarry will try again. Looked in {dirs}."
                         ),
                         mend: None,
-                        goal: Goal::Thing(Place::PLAN),
+                        goal: shape_goal(desk, Place::PLAN),
                     });
                 }
             }
@@ -421,7 +426,7 @@ impl Part for Checks {
                         title: name.clone(),
                         words: format!("Missing or unreadable {about}. Quarry will try again. Looked in {dirs}."),
                         mend: None,
-                        goal: Goal::Thing(place.unwrap_or(Place::PLAN)),
+                        goal: shape_goal(desk,place.unwrap_or(Place::PLAN)),
                     });
                 }
             }
@@ -572,7 +577,7 @@ fn can_go(desk: &Desk, goal: &Goal) -> bool {
     let known = match goal {
         Goal::Script(..) | Goal::Lighting => true,
         Goal::Fault(at) => desk.live.faults.get(*at).is_some_and(|p| p.at.is_some()),
-        Goal::Thing(_) => false,
+        Goal::Thing(..) => false,
     };
     known || named(desk, goal).is_some_and(|p| desk.live.shape.body(&p).is_some())
 }
@@ -583,6 +588,27 @@ mod tests {
     use super::*;
     use crate::live;
     use serde_json::json;
+
+    #[test]
+    fn a_new_shape_can_move_a_missing_model_before_checks_finish() {
+        let mut desk = Desk {
+            doc: crate::doc::Doc::shown(
+                "Models",
+                r#"{"actors":[{"kind":"lamp"},{"kind":"console"},{"kind":"vending"}]}"#,
+            ),
+            ..Desk::default()
+        };
+        desk.doc.change("Remove first", |p| {
+            p["actors"].as_array_mut().unwrap().remove(0);
+        });
+        desk.live.shape = live::Shape {
+            version: desk.doc.version(),
+            ..Default::default()
+        }
+        .into();
+        let place = Place::row("actors", 1);
+        assert_eq!(named(&desk, &shape_goal(&desk, place)), Some(place));
+    }
 
     #[test]
     fn doors_are_still_listed_when_a_room_cannot_be_built() {

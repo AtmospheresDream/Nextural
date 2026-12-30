@@ -537,7 +537,7 @@ pub fn rows(
             && body.place.list == "movers"
             && let Some(m) = body.place.index.and_then(|i| plan.movers.get(i))
         {
-            m.glow.write(&mut row, &m.skin, &m.link, true);
+            m.glow.write(&mut row, &m.skin, &m.link, true, true);
         }
         rows.push(((!crate::shaft::is_shaft(body)).then_some(body.place), row));
     }
@@ -598,9 +598,13 @@ pub fn rows(
             }
         }
         row.extend(actor.set.clone());
-        if plan.lighting.modern() {
-            actor.glow.write(&mut row, &actor.kind, &actor.link, false);
-        }
+        actor.glow.write(
+            &mut row,
+            &actor.kind,
+            &actor.link,
+            false,
+            plan.lighting.modern(),
+        );
         rows.push((Some(place), row));
     }
     for (i, trigger) in plan.triggers.iter().enumerate() {

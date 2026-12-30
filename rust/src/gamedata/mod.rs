@@ -882,15 +882,24 @@ pub fn usable(data: &[u8]) -> Result<(), String> {
     }
 }
 
-pub fn health(files: Vec<Option<&[u8]>>) -> BTreeMap<&'static str, f64> {
+pub type Group<'a> = (&'a str, Vec<Option<&'a [u8]>>);
+
+fn preview_program(rows: &[Row<'_>], groups: Vec<Group<'_>>) -> Option<Program> {
+    let mods: Vec<_> = groups
+        .into_iter()
+        .map(|(id, files)| Mod {
+            id,
+            campaign: false,
+            files: Some(files),
+        })
+        .collect();
+    compile(rows, &mods, None, &mut |_, _, _, _| {})
+}
+
+pub fn health(groups: Vec<Group<'_>>) -> BTreeMap<&'static str, f64> {
     let mut rows = vanilla();
     rows.retain(|row| row.key == "health");
-    let source = Mod {
-        id: "preview",
-        campaign: false,
-        files: Some(files),
-    };
-    let Some(program) = compile(&rows, &[source], None, &mut |_, _, _, _| {}) else {
+    let Some(program) = preview_program(&rows, groups) else {
         return BTreeMap::new();
     };
     rows.iter()
@@ -922,14 +931,9 @@ pub fn keys() -> impl Iterator<Item = KeyInfo> {
 #[cfg(test)]
 mod tests;
 
-pub fn preview(files: Vec<Option<&[u8]>>) -> BTreeMap<(&'static str, &'static str), f64> {
+pub fn preview(groups: Vec<Group<'_>>) -> BTreeMap<(&'static str, &'static str), f64> {
     let rows = vanilla();
-    let source = Mod {
-        id: "preview",
-        campaign: false,
-        files: Some(files),
-    };
-    let Some(program) = compile(&rows, &[source], None, &mut |_, _, _, _| {}) else {
+    let Some(program) = preview_program(&rows, groups) else {
         return BTreeMap::new();
     };
     rows.iter()

@@ -37,6 +37,16 @@ pub struct Drive {
     pub times: Vec<[f32; 2]>,
 }
 
+fn waits_for_nearby(partial: bool, reported: bool) -> bool {
+    !reported && !partial
+}
+
+#[test]
+fn a_complete_map_after_nearby_rooms_can_continue() {
+    assert!(!waits_for_nearby(false, true));
+    assert!(waits_for_nearby(false, false));
+}
+
 fn two(words: &str) -> Option<[f32; 2]> {
     let (a, b) = words.split_once(',')?;
     Some([a.trim().parse().ok()?, b.trim().parse().ok()?])
@@ -102,7 +112,7 @@ impl Drive {
             return Now::Go;
         }
         if let Some((start, reported)) = self.near {
-            if !desk.live.shape.partial {
+            if waits_for_nearby(desk.live.shape.partial, reported) {
                 if start.elapsed() > PATIENCE {
                     return self.fail("no nearby rooms appeared");
                 }

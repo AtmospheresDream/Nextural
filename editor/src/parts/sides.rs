@@ -120,16 +120,16 @@ impl Sides {
             Some("normal" | "high")
         ) && !look.sky
         {
-            let levels = [
-                None,
-                Some(0),
-                Some(25),
-                Some(50),
-                Some(100),
-                Some(200),
-                Some(400),
-            ];
-            let names = ["Texture", "None", "25%", "50%", "100%", "200%", "400%"];
+            let levels = emissions(look.emission);
+            let labels: Vec<_> = levels
+                .iter()
+                .map(|n| match n {
+                    None => "Texture".to_owned(),
+                    Some(0) => "None".to_owned(),
+                    Some(n) => format!("{n}%"),
+                })
+                .collect();
+            let names: Vec<_> = labels.iter().map(String::as_str).collect();
             let picked = look
                 .emission
                 .and_then(|v| levels.iter().position(|&n| n == v));
@@ -173,6 +173,30 @@ impl Sides {
         }
         y - room.y
     }
+}
+
+fn emissions(value: Option<Option<u16>>) -> Vec<Option<u16>> {
+    let mut levels = vec![
+        None,
+        Some(0),
+        Some(25),
+        Some(50),
+        Some(100),
+        Some(200),
+        Some(400),
+    ];
+    if let Some(Some(n)) = value
+        && !levels.contains(&Some(n))
+    {
+        levels.push(Some(n));
+        levels.sort_unstable();
+    }
+    levels
+}
+
+#[test]
+fn a_custom_emission_is_selectable() {
+    assert!(emissions(Some(Some(131))).contains(&Some(131)));
 }
 
 fn finish(sheet: &mut Sheet, desk: &mut Desk, look: &Look) {

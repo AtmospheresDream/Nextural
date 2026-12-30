@@ -540,7 +540,7 @@ impl Light {
         if self
             .fitted
             .as_ref()
-            .is_none_or(|f| f.shape != shape.version)
+            .is_none_or(|f| f.shape != fit_key(shape))
         {
             let now = self.now()?;
             let corners = fitted(&now.baked, shape);
@@ -554,7 +554,7 @@ impl Light {
                 version: self.count,
                 image,
                 corners,
-                shape: shape.version,
+                shape: fit_key(shape),
             });
         }
         self.fitted.as_ref()
@@ -587,6 +587,18 @@ fn worker() -> (Sender<Order>, Receiver<Answer>) {
             }
         });
     (send, back)
+}
+
+fn fit_key(shape: &Shape) -> u64 {
+    shape.stamp()
+}
+
+#[test]
+fn nearby_and_complete_rooms_need_different_fits() {
+    let mut shape = Shape::default();
+    let full = fit_key(&shape);
+    shape.partial = true;
+    assert_ne!(fit_key(&shape), full);
 }
 
 fn fitted(baked: &Baked, shape: &Shape) -> Vec<P> {

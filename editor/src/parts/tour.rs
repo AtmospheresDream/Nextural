@@ -303,7 +303,7 @@ impl Shared {
         };
         if chapter < CHAPTERS.len() && step <= steps(chapter).len() && !folder.is_empty() {
             self.at = Some((chapter, step));
-            self.ticks = ticks & 15;
+            self.ticks = ticks & ((1 << (CHAPTERS.len() - 1)) - 1);
             self.home = Some(folder.into());
             self.resumes = true;
         }
@@ -1504,6 +1504,10 @@ mod tests {
         new.ticks(WALK);
         new.ticks(FIRST);
         assert!(new.has(WALK) && new.has(FIRST) && new.done);
+        new.ticks(RULES);
+        let mut resumed = Shared::default();
+        resumed.read(&new.write().unwrap_or_default());
+        assert!(resumed.has(RULES));
         old.at = None;
         assert_eq!(old.write(), None);
         for words in ["", "1 2 3", "9 0 0 /a", "0 99 0 /a", "0 x 0 /a", "0 1 0 "] {

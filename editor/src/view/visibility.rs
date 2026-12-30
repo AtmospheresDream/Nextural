@@ -161,7 +161,11 @@ impl Rooms {
             }
             out.movers.push(b);
         }
-        if bounds.len() <= MAX_ROOMS {
+        let open_boundary = geometry
+            .faces
+            .iter()
+            .any(|face| face.spec.contains("novis") && face.place == face.air);
+        if !open_boundary && bounds.len() <= MAX_ROOMS {
             let mut links = 0;
             for (place, bounds) in bounds {
                 let i = out.rooms.len();
@@ -382,6 +386,24 @@ mod tests {
         let v = rooms.view(&grid, outside);
         assert!(v.seen.is_empty());
         assert!(rooms.model(&v, &grid, [-10., 0., -900.], [10., 180., -800.]));
+    }
+
+    #[test]
+    fn an_invisible_wall_cannot_hide_the_room_beyond() {
+        let plan = json!({"rooms":[
+            {"name":"a","min":[-512,0,128],"max":[512,256,512]},
+            {"name":"b","min":[-512,0,-512],"max":[512,256,0]}],
+            "surfaces":[{"min":[-520,-10,120],"max":[520,266,136],"side":"wall","spec":"novis"}]});
+        let g = nxmap::geometry(&plan);
+        assert!(g.faces.iter().any(|f| f.spec.contains("novis")));
+        let d = super::super::scene::draw(&g);
+        let at = [0., 120., 400.];
+        let grid = camera(at);
+        let v = d.rooms.view(&grid, at);
+        assert!(
+            d.rooms
+                .model(&v, &grid, [-10., 0., -300.], [10., 180., -200.])
+        );
     }
 
     #[test]

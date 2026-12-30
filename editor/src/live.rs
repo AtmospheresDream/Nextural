@@ -859,7 +859,12 @@ pub fn own_textures(
         let all = std::fs::read_dir(folder.join(dir));
         for entry in all.into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if gone.contains(&format!("{dir}/{name}")) {
+            let file = if dir.is_empty() {
+                name.clone()
+            } else {
+                format!("{dir}/{name}")
+            };
+            if gone.contains(&file) {
                 continue;
             }
             out.extend(name.strip_suffix(".png").map(str::to_owned));

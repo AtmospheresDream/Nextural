@@ -1261,12 +1261,7 @@ impl Values {
                     _ => false,
                 };
                 let mode = rows::word(row, "glow");
-                let automatic = mode != "on"
-                    && all[0].list != "lights"
-                    && row["glow_color"].is_null()
-                    && row["set"]["glow"].is_null()
-                    && nxmap::objects::infer(kind).is_none()
-                    && nxmap::objects::infer(rows::word(row, "texture")).is_none();
+                let automatic = all[0].list != "lights" && !crate::plan::kinds::emits(row);
                 let text = if mode == "off" || row["glow_power"].as_f64() == Some(0.) {
                     if fixed { "Baked, glow off" } else { "Glow off" }
                 } else if !matches!(

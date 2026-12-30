@@ -156,6 +156,9 @@ pub const OPENS: [&str; 9] = [
 ];
 
 pub fn whats(kind: &str) -> Vec<&'static str> {
+    if kind == "lamp" {
+        return vec![];
+    }
     let is = |heads: &[&str]| heads.iter().any(|h| kind.starts_with(h));
     let mut out = vec![];
     if is(&["beast_", "xGlass", "xDeco"]) {
@@ -217,16 +220,13 @@ impl Names {
             let row = rows::row(plan, &place);
             let lamp = row
                 .and_then(|r| {
+                    let name = r["editor"]["name"]
+                        .as_str()
+                        .filter(|s| s.len() <= 64 && !s.contains('\0'));
                     if place.list == "lights" {
-                        r["name"].as_str()
-                    } else if r["glow"] == "on"
-                        || r["set"]["glow"] == "on"
-                        || r["set"]["glow"].as_f64().is_some_and(|g| g > 0.0)
-                        || r["set"]["glow"] == true
-                    {
-                        r["editor"]["name"]
-                            .as_str()
-                            .filter(|s| !s.is_empty())
+                        r["name"].as_str().or(name)
+                    } else if crate::plan::kinds::emits(r) {
+                        name.filter(|s| !s.is_empty())
                             .or_else(|| r["set"]["wname"].as_str())
                     } else {
                         None
@@ -546,6 +546,36 @@ mod tests {
         for name in ["Ceiling", "Guard", "Other"] {
             assert!(file.contains(&format!("lamp = {}", quoted(name))), "{file}");
         }
+    }
+
+    #[test]
+    fn a_light_can_use_its_editor_name() {
+        let mut plan = hall();
+        plan["lights"] = json!([{"editor":{"name":"Bay"},"at":[0,300,0]}]);
+        let list = names(&plan);
+        assert_eq!(
+            list.all
+                .iter()
+                .find(|n| n.name == "Bay")
+                .and_then(|n| n.lamp.as_deref()),
+            Some("Bay")
+        );
+        assert!(list.file().contains("lamp = \"Bay\""));
+    }
+
+    #[test]
+    fn automatic_lamps_are_in_the_script() {
+        let mut plan = hall();
+        plan["actors"] = json!([{"kind":"vending","editor":{"name":"Drink"},"at":[0,0,0]},
+          {"kind":"vending","editor":{"name":"Dark"},"at":[128,0,0],"glow":"off","set":{"glow":1}}]);
+        let file = names(&plan).file();
+        assert!(file.contains("lamp = \"Drink\""));
+        assert!(!file.contains("lamp = \"Dark\""));
+    }
+
+    #[test]
+    fn lamps_do_not_have_entity_events() {
+        assert!(whats("lamp").is_empty());
     }
 
     #[test]

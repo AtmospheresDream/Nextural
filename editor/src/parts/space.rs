@@ -474,6 +474,19 @@ fn detail(desk: &mut Desk, place: Place) {
             best = hit.far;
         }
     }
+    if choice.is_none() {
+        for [x, z] in [[0., 0.], [-0.25, 0.], [0.25, 0.], [0., -0.25], [0., 0.25]] {
+            let at = [middle[0] + size[0] * x, middle[1], middle[2] + size[2] * z];
+            if walk::is_in_air(&shape.geometry, at) {
+                choice = Some(Shared {
+                    at,
+                    yaw: desk.space.yaw,
+                    pitch: 0.,
+                });
+                break;
+            }
+        }
+    }
     if let Some(eye) = choice {
         desk.space = eye;
     }
@@ -622,6 +635,26 @@ impl Part for Space {
 mod tests {
     use super::*;
     use crate::paint::area;
+
+    #[test]
+    fn the_camera_finds_space_between_four_pillars() {
+        let mut pillars = vec![];
+        for x in [-320, 320] {
+            for z in [-320, 320] {
+                pillars.push(serde_json::json!({"min":[x-64,0,z-64],"max":[x+64,384,z+64]}));
+            }
+        }
+        let plan = serde_json::json!({"rooms":[{"name":"hall","min":[-512,0,-512],"max":[512,384,512]}],"blocks":pillars});
+        let mut desk = Desk::default();
+        let mut shape = crate::live::Shape::default();
+        shape.geometry = nxmap::geometry(&plan);
+        shape.bodies = crate::live::bodies(&plan, &shape.geometry);
+        shape.draw = crate::view::scene::draw(&shape.geometry);
+        desk.live.shape = shape.into();
+        desk.space.at = [999.; 3];
+        detail(&mut desk, Place::row("rooms", 0));
+        assert!(walk::is_in_air(&desk.live.shape.geometry, desk.space.at));
+    }
 
     #[test]
     fn a_ray_through_a_dot_hits_what_is_drawn_there() {
