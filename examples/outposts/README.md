@@ -1,6 +1,8 @@
 # Outposts
 
-Nine levels for Zortch in three episodes. You need [Nextural](https://github.com/AtmospheresDream/Nextural) 1.0.0 or newer and your own copy of the game.
+Outposts 1.2.0 has nine levels for Zortch in three episodes. You need [Nextural](https://github.com/AtmospheresDream/Nextural) 1.1.0-beta.11 or newer for the new lighting and your own copy of the game.
+
+All nine levels use High lighting with reflections at 10% for a faint sheen on dry floors. Walk through the light under the skylights in Dead Stock or look at the lamps in the water in Undertow.
 
 ## Install
 
@@ -20,7 +22,9 @@ Nine levels for Zortch in three episodes. You need [Nextural](https://github.com
 | | Undertow | A storm drain that starts quiet. Three fights, then run. The water is nearly as fast as you are. |
 | | Low Water | A pump house above a flooded gorge, down through the rock and out by the sluice. |
 
-The episodes go from easy to hard, but you can start with any of them. You keep your weapons and ammo until the end of the episode. Use the game's save menu or quick save. Outposts has its own save list. Saves from Outposts 1.0 do not load in 1.1, because the levels have changed.
+The episodes go from easy to hard, but you can start with any of them. You keep your weapons and ammo until the end of the episode. Use the game's save menu or quick save. Outposts has its own save list.
+
+You can load saves from Outposts 1.1.0 and 1.1.1. For co-op, start a fresh level to share placements. Saves from 1.0 no longer load because the levels have changed.
 
 You can play all nine levels together over a network. Two-Man Rule was built for two. See **Play with a friend** in the Nextural guide.
 

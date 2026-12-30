@@ -17,7 +17,7 @@ Every mod has a manifest at `mods/<mod_id>/mod.txt`. A folder without one is ign
 
 | Key | Required | Type | Default | Meaning |
 |-|-|-|-|-|
-| `format` | yes | integer | | Must be `1`. |
+| `format` | yes | integer | | Use `1` for ordinary mods. Use `2` for features that require Nextural 1.1.0-beta.11 or later. Older loaders report that the mod needs a newer Nextural. |
 | `id` | yes | id | | Must equal the folder name. |
 | `title` | yes | title | | Shown in the menu. |
 | `version` | yes | version | | `MAJOR.MINOR.PATCH`, each 0-65535. |
@@ -29,6 +29,7 @@ Every mod has a manifest at `mods/<mod_id>/mod.txt`. A folder without one is ign
 | `conflicts` | no | list of id | none | If a listed mod is also enabled, the later of the two in load order is disabled. |
 | `scope` | no | `campaign` or `global` | `campaign` if the mod has a campaign section, else `global` | When the mod's Luau and gameplay data are active (layout-and-load-order.md "Scope"). |
 | `net` | no | `none` or `host_authority` | `none` | Whether the mod's scripts may use the `net` API. |
+| `players` | no | integer 2-25 | 25 | Maximum players including the host. The lowest limit among enabled mods applies. |
 | `memory_mb` | no | integer 1-64 | 32 | Luau memory cap for this mod. |
 | `script` | no | mod path | none | Main Luau file, under `scripts/`, ending `.luau`. |
 | `script_required` | no | `0` or `1` | `0` | `1` disables the whole mod when its script is stopped. `0` keeps the campaign, files and gameplay data (sandbox.md "Stopping a script"). |

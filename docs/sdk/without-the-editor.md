@@ -70,7 +70,7 @@ A place is always three numbers, `[x, y, z]`. `y` is the height, and the floor o
 ## 3. Build and check
 
 ```sh
-bin/nxmap build "$GAME/mods/my_map/maps/map_yard/plan.txt" "$GAME/mods/my_map/maps/map_yard"
+bin/nxmap build "$GAME/mods/my_map/maps/map_yard/plan.txt" "$GAME/mods/my_map/maps/map_yard" --game "$GAME"
 bin/nxmap check "$GAME/mods/my_map/maps/map_yard" "$GAME"
 bin/nextural-check "$GAME/mods/my_map"
 ```

@@ -194,10 +194,10 @@ Copy a row and give it a new name, anchor and source. Leave a placeholder in the
 
 | Name | Number | What it is | Measured as |
 | --- | --- | --- | --- |
-| <a id="limit-triangles"></a>limit-triangles | 131,072 | Triangles the loader accepts in a level mesh | `limits.triangles` |
+| <a id="limit-triangles"></a>limit-triangles | 393,216 | Triangles the loader accepts in a level mesh | `limits.triangles` |
 | <a id="limit-surfaces"></a>limit-surfaces | 8191 | Surfaces the game keeps | `limits.surfaces` |
 | <a id="limit-rows"></a>limit-rows | 4095 | Rows the game keeps | `limits.rows` |
-| <a id="limit-vis"></a>limit-vis | 2047 | Game limit for vis boxes. The loader drops all above 512 | `limits.vis_boxes` |
+| <a id="limit-vis"></a>limit-vis | 1024 | Vis boxes the loader keeps on levels with separate rooms | `limits.vis_boxes` |
 | <a id="limit-distance"></a>limit-distance | 32,000 | Farthest a level may reach from the middle, on each axis | `limits.coordinate` |
 
 ## Checked by eye

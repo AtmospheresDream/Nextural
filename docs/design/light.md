@@ -12,6 +12,16 @@
 
 **Make neighbouring rooms differ.** The darkest tenth of rooms fall at or below [0.2](numbers.md#room-dark). The brightest tenth reach [0.94](numbers.md#room-bright) or more. A bright room looks bright only after a darker one. In e1m3 [the dark room](places.md#dark-room) and [the bright gorge](places.md#bright-room) are of nearly the same size, and lie a few steps apart.
 
+## Light from a surface
+
+Normal and High use the colours of common game textures for light and reflections. Try a red carpet by a white wall. Light from a lamp above the carpet gives the wall a red tint. A custom picture with an unfamiliar name gets a neutral tint.
+
+See [light quality](../sdk/levels.md#light-quality) for the usual strength of each material and how much detail fits in the map.
+
+Use **Gives light** on one side to change the strength. Look at the nearest wall before adding another lamp. A ceiling lamp casts a pool below it. Look under the lamp and then in a corner to judge the fall-off.
+
+On Normal and High a window or skylight shaft lights the surfaces it reaches. A bar across the opening casts a shadow through the pool. High gives the pool a narrower edge and picks up more colour from nearby surfaces. Old style uses hard shadows and sixteen steps per colour channel.
+
 ## Where it comes from
 
 **Show the source of every light.** In [the arena](places.md#arena) of e2m2 lamps hang from the beams, each with its cone of light. [The torch hall](places.md#torch-hall) in e4m2 has a flame on a stand. Light from nowhere looks like a mistake. In a plan, give the light a `lamp`, which hangs a glowing panel on the ceiling above it. The ceiling must be within `1024` units. A `flare` adds a star in the light's colour.

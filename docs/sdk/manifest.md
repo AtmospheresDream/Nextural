@@ -28,7 +28,7 @@ Put mod keys first. A header such as `[campaign ember]` starts a section. Keys m
 
 | Key | What to write |
 | --- | --- |
-| `format`, `id`, `title`, `version` | All required. Use `1`, the exact folder name, a menu title and `MAJOR.MINOR.PATCH`. Each part is 0–65535. |
+| `format`, `id`, `title`, `version` | All required. Use `1` (or `2` for features requiring 1.1.0-beta.11), the exact folder name, a menu title and `MAJOR.MINOR.PATCH`. Each part is 0–65535. |
 | `author`, `description` | Optional UTF-8 text, up to 512 bytes per value. The menu replaces nonprintable or non-ASCII characters with `?`. |
 | `game_build` | Optional signed 32-bit decimal integer. A mismatch gives a menu warning. |
 | `requires` | List of required mod IDs. Use an ID alone, `id = 1.2.0` or `id >= 1.2.0`. Dependency versions may omit trailing zero parts. |
@@ -36,6 +36,7 @@ Put mod keys first. A header such as `[campaign ember]` starts a section. Keys m
 | `conflicts` | List of incompatible mod IDs. The later mod is disabled. |
 | `scope` | `campaign` or `global`. Defaults to campaign if a campaign is declared, otherwise global. |
 | `net` | `none` (default) or `host_authority`. |
+| `players` | Maximum players including the host, from 2 to 25. Defaults to 25. The lowest limit among the host and enabled mods applies. |
 | `memory_mb` | Integer from 1 to 64. Default 32 MiB. Only memory in use counts towards the shared 128 MiB limit. |
 | `script` | One main source path below `scripts/`, ending in `.luau`. |
 | `script_required` | `0` (default) or `1`. With `1` the whole mod is switched off when its script is stopped. Use it only when the campaign cannot be finished without the script. |

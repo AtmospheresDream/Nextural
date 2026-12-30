@@ -16,7 +16,7 @@ Only mods with `net = host_authority` in their manifest can use `net` and `zt/sy
 - **Join** can paste the code from the clipboard. The player's name is up to 24 printable ASCII characters, kept in `mods/player.txt`. If it looks like the name of somebody who is there already, the host included, the host adds a number: `Ann (2)`. Capitals, spaces and letters that look the same, such as l, I and 1, make no difference. Nothing else is compared, so `Tim.` gets no number beside `Tim`. A player without an account who comes back from the same address with the same name, while the host has heard nothing from his old game for three seconds, takes the old place and keeps his name. Matching verified names get a [prefix](online.md#names-and-records).
 - While the game's window is not in front, the game runs no frames. The loader then serves an open session from the game's message loop, about 60 times a second, with the same step as in an open menu. The others see the player as `paused`. A joined player follows to another map when the window is in front again. From the first visit of the page **Multiplayer** on, the loader works the same way without a session, so that Steam gets ready while the player copies the code somewhere else.
 - A connected player is told when the connection ends, why, and how to join again. The menu keeps the last code for that.
-- 8 peers including the host.
+- Up to 25 players including the host. Hosts can choose a limit from 2 to 25. The choice is kept in `mods/players.txt`. Enabled mods can lower the limit with `players` in `mod.txt`.
 - **Host online** and the short code find the other game through nextural.dev. The games then play through Steam, through a relay, or directly if both players have said yes. [ways.md](ways.md) and [online.md](online.md) describe that. The session on top of it is the one of this document.
 
 ## Script API
@@ -44,7 +44,7 @@ declare net: {
 - `net.send` returns `false` without sending when there is no session, the name is unknown, the data does not fit the schema, or a rate limit is hit. Clients can send only to `"host"`. The host can send to one peer or `"all"`.
 - `net.on` handlers run on the main thread between ticks. Each mod has a separate 2 ms per frame for network messages. `from` is the sender's peer id.
 - `net.kick` works on the host only. The peer is removed on the same frame, after the script returns, so writing the ban list does not use up the script's CPU budget.
-- Peer ids are small integers: the host is 1, joiners get 2-8. Names are sanitised: printable ASCII, at most 24 characters.
+- Peer ids are small integers: the host is 1, joiners get 2-25. Names are sanitised: printable ASCII, at most 24 characters.
 
 Events (luau-api.md):
 
@@ -86,6 +86,7 @@ declare sync: {
 - `sync.entity(ent, opts)` (host only) registers an entity for replication and returns its network id. `fields` is a comma list from `pos`, `ori`, `hp` (default all three). `rate` is updates per second, 1-30, default 15. On clients the loader creates a replica of the same kind and drives it from the updates. It does so only for the ordinary monsters that co-op itself creates for a joiner (`nx_coop_ordinary`), one in a tick and at most 256 in a map. For every other kind `sync.entity` returns `nil`, and a joiner ignores such an entity. On build 17658549 no replica is ever created: the wire format accepts lowercase kind names only, the names of all ordinary monsters have capitals (`xBrute`), and so `sync.entity` always returns `nil`. The lowercase names that maps use for monsters (`beast_brute`) can be created too, but are not in the list, because the bosses have such names as well. Widening the format needs **(confirm)** a way to stop a replica's own behaviour (AI, damage).
 - Network ids are u16 values assigned by the host and reset at every map change.
 - Joiners receive a full snapshot of every registered entity and variable, then deltas. Positions are sent as three i32 in 1/16 game units; angles as u16 fractions of 360 degrees; health as f32.
+- With more than four players the host skips updates that leave all the chosen fields unchanged on the wire. It still refreshes each entity once a second to repair lost updates.
 - `sync.var(name, value)`: on the host, sets a replicated variable (reliable channel) and returns it. On a client, `value` must be `nil`; it returns the current value. `sync.on_var` runs when a variable changes. At most 64 variables per mod.
 - `sync.rpc` defines a client-to-host request (counts as a message name). `sync.call` sends it from a client. The host's handler decides whether to act. A guest cannot use `world.spawn`, `ent:hurt` or `ent:kill`. A guest can change or cancel hits on their own player and push that player. `player.give` reaches only the local player and works on every peer.
 
@@ -152,20 +153,21 @@ A malformed packet is dropped. Each drop after step 5 counts against the peer as
 
 ### Handshake
 
-1.1.0-beta.5 uses handshake 8. 1.1.0-beta.6 uses handshake 9. Handshake 10 adds Steam and the relay. **1.1.0-beta.10 uses handshake 11** for [text chat](#text-chat). A host refuses a guest with another number at HELLO, with reason `version`. If the two copies have the same version label, install the same build on both computers.
+1.1.0-beta.5 uses handshake 8. 1.1.0-beta.6 uses handshake 9. Handshake 10 adds Steam and the relay. 1.1.0-beta.10 uses handshake 11 for [text chat](#text-chat). **1.1.0-beta.11 uses handshake 12** for 25 players and five-bit monster targets. A host refuses a guest with another number at HELLO, with reason `version`. If the two copies have the same version label, install the same build on both computers.
 
 Handshake 10 has the packets of handshake 9. The number is new so that games with and without the hidden ways refuse each other with a sentence instead of half working together. Handshake 9 matches things by their row in the map file. It tells everybody what the host's gates, fields, counters and timers do, and hands the whole state to a player who comes later. Lifts still work as in beta.5.
 
-1. **HELLO** (client to host), session id 0. Send the handshake version (u8, currently 11), a 16-byte client nonce, the version of Nextural (4 u16: major, minor, patch, beta, where beta 0 is a release), the player name (u8 length and up to 24 bytes) and padding to at least 512 bytes per datagram. The packet header version is 1. A host rejects another handshake version with `version`. Version and name are there since handshake 7, so that the host can say who has which version. They are read only from a HELLO with 7 or more.
+1. **HELLO** (client to host), session id 0. Send the handshake version (u8, currently 12), a 16-byte client nonce, the version of Nextural (4 u16: major, minor, patch, beta, where beta 0 is a release), the player name (u8 length and up to 24 bytes) and padding to at least 512 bytes per datagram. The packet header version is 1. A host rejects another handshake version with `version`. Version and name are there since handshake 7, so that the host can say who has which version. They are read only from a HELLO with 7 or more.
 2. **CHALLENGE** (host to client). Send the client nonce, the session id (u32 LE), a 16-byte cookie, the host's SteamID64 (u64 LE, zero when Steam is unavailable and on the hidden ways) and the public key of the host for this session (32 bytes). The host truncates `HMAC-SHA256(cookie key, client address, client port, time slot)` to 16 bytes. The cookie key is random per session. The host accepts the current and previous 10-second slots. A CHALLENGE is 104 bytes including header and tag. The client ignores one with another nonce. Only the HELLO rate limiter keeps per-source state before JOIN.
 3. **JOIN** (client to host). Send the cookie, client nonce, the public key of the client for this session (32 bytes), player name (u8 length and up to 24 bytes), game build hash and mod-set hash (32 bytes each), net-schema hash (16 bytes), order tag and clash tag (8 bytes each, see below). Append the claimed SteamID64 (u64 LE), ticket length (u16 LE) and that many ticket bytes. A client with Steam requests a ticket bound to the SteamID64 in CHALLENGE and reuses it for retries. If either side lacks Steam or ticket acquisition fails, send zero for both identity and length. The ticket cap is **730 bytes**. Then u8 `has` and, if it is 1, a signed statement of 110 bytes about the player’s nextural.dev account ([online.md](online.md)) and a signature of 64 bytes, made with the client's key pair over `"nextural seat 1\n"`, the public key of the host, the client nonce and the cookie. The statement names the client's public key, so only the game that asked for it can sign, and what it signs is good for this host and this cookie alone. With the longest name, JOIN uses at most 1,100 payload bytes and 1,128 datagram bytes.
-4. **WELCOME** (host to client): the client nonce, the 16-byte host salt, the peer id, the peer list, the current map name, the map epoch, the session seed, then a snapshot. Or **REJECT** with a reason: `full`, `build`, `mods`, `schema`, `version`, `banned`, `busy`, `signed`, `order`. `signed` comes after the check of the cookie when the host lets in signed-in players only and the statement is missing or wrong. Three reasons carry more, at most 1,000 bytes, and any other length or an extra byte makes the packet malformed:
+4. **WELCOME** (host to client): the client nonce, the 16-byte host salt, the peer id, the peer list, the current map name, the map epoch, the session seed, then a snapshot in separate records. The list starts with an unsigned byte count, then an ID and a name length in bytes per player, followed by the name. Even 25 names of 24 bytes and a map name of 96 bytes fit in a 790-byte WELCOME payload. Or **REJECT** with a reason: `full`, `build`, `mods`, `schema`, `version`, `banned`, `busy`, `signed`, `order`. `signed` comes after the check of the cookie when the host lets in signed-in players only and the statement is missing or wrong. Three reasons carry more, at most 1,000 bytes, and any other length or an extra byte makes the packet malformed:
+   - A `full` reply gives the host limit as one byte from 2 to 25. An empty detail means the limit is unknown.
    - `version`: the host's version, 4 u16. A HELLO below 7 gets a REJECT without it, because older games accept no more bytes there.
    - `mods`: u16 number of enabled mods, then one row per mod, sorted by id: id (u8 length, up to 32 bytes), version (3 u16), the first 4 bytes of the hash of its files, u8 1 if its script stopped, title (u8 length, up to 32 bytes). If the rows do not fit, all titles are left out. If that is not enough, the last rows are, and the joiner reads how many are missing.
      A client that can take the order here sets the JOIN header's `ack` to 1. A host that can fit all the rows and the order in 1,000 bytes sets the reply's `ack` to the number of mods and appends that many bytes as for `order`. It can drop titles to make room. With a nonzero `ack` the number must equal the total, every row must be present and the order must be a permutation. Older games use zero and send the rows alone.
    - `order`: the host's load order, one mod number per byte. It must hold each number once.
 
-The host allows at most 5 HELLO per second per source address and at most 16 pending joins. One address may join 8 times at once and after that once every 2.5 seconds. A JOIN over that gets no answer, and a later retry of the same client gets in. The host remembers the client nonces of the last 64 admitted players. A JOIN that repeats one of them is answered with `busy`, so a recorded JOIN cannot bring a player back who has left. Join requires an exact match of game build, mod-set hash and net-schema hash. For JOIN the loader flips one bit in the [mod-set hash](layout-and-load-order.md#mod-set-hash) for each stopped script, starting with the low bit of byte 0 for mod 0. Saves keep the original hash.
+The host allows at most 5 HELLO per second per source address and at most 25 pending joins. One address may join 8 times at once and after that once every 2.5 seconds. A JOIN over that gets no answer, and a later retry of the same client gets in. The host remembers the client nonces of the last 64 admitted players. A JOIN that repeats one of them is answered with `busy`, so a recorded JOIN cannot bring a player back who has left. Join requires an exact match of game build, mod-set hash and net-schema hash. For JOIN the loader flips one bit in the [mod-set hash](layout-and-load-order.md#mod-set-hash) for each stopped script, starting with the low bit of byte 0 for mod 0. Saves keep the original hash.
 
 JOIN carries the first 16 bytes of the schema SHA-256. After the line `nextural-net-schema 2` and its newline, the hash covers each mod’s number, id and network setting, even for mods without messages. Within each mod it covers message and RPC definitions in slot order, including the reliable flag and the fields sorted by name. The co-op slot comes last when present.
 
@@ -213,7 +215,7 @@ After checking the cookie, the host passes a nonempty ticket and nonzero account
 
 A missing, oversized or synchronously rejected ticket, a failed validation or an expired wait uses unverified IPv4 admission. A mismatched ticket length is malformed. Once a ticket has started validation, its account claim is reserved while that join is pending or connected. Another endpoint claiming it, or the host’s own ID, uses IPv4 admission. The 16 pending slots include admitted joiners awaiting their first authenticated transport packet. Further joins receive `busy` while these slots are full.
 
-The client retries HELLO and JOIN every 500 ms. It allows 10 seconds for CHALLENGE and a fresh 15 seconds for WELCOME or REJECT. With a prepared socket the first wait counts from `open_at` for up to 45 seconds after the join began. A pending client consumes no peer ID and appears in no peer list. The host calls `EndAuthSession` on failed validation, timeout, rejected admission, revocation, disconnect and shutdown, once per successful begin. A late failure for a verified peer immediately switches it to IPv4 matching and kicks it if its address is banned. This kick adds no ban. The client cancels its ticket on leave or failed join.
+The client retries after 500 ms. After the first second each retry adds up to 255 ms from a changing byte of its nonce so guests sharing an address do not keep retrying together. It allows 10 seconds for CHALLENGE and a fresh 55 seconds for WELCOME or REJECT. After 8 seconds waiting for admission, it sends HELLO again to renew the cookie. Only the same session and host public key can renew it. This keeps the original deadline and ticket. The first eight guests behind one address can join together and the 24th can pass the same rate check after 40 seconds. With a prepared socket the first wait counts from `open_at` for up to 45 seconds after the join began. A pending client consumes no peer ID and appears in no peer list. The host calls `EndAuthSession` on failed validation, timeout, rejected admission, revocation, disconnect and shutdown, once per successful begin. A late failure for a verified peer immediately switches it to IPv4 matching and kicks it if its address is banned. This kick adds no ban. The client cancels its ticket on leave or failed join.
 
 ### Kicks and bans
 
@@ -274,7 +276,7 @@ The game's level lookup returns 0 both for a name it does not know and for the f
 
 | Number | Message | From | Channel | Content |
 |-|-|-|-|-|
-| 0 | `people` | everyone, 30 times a second, 10 times while the game stands still | unreliable | One `blob`, see [below](#the-people-message). The host passes everybody's entry on |
+| 0 | `people` | everyone, 30 times a second, 10 times while the game stands still | unreliable | One `blob`, see [below](#the-people-message). The host selects entries for each guest in larger games |
 | 1 | `beasts` | host, at most one a step for each client | unreliable | One `blob`: what monsters do now |
 | 2 | `meet` | host | reliable | One `blob`: the monsters of this map, see [below](#the-monster-messages) |
 | 3 | `ready` | host | reliable | `u8` guest load, `u8` round. All monsters and map pages for this guest have been sent |
@@ -283,7 +285,7 @@ The game's level lookup returns 0 both for a name it does not know and for the f
 | 6 | `ended` | everyone | reliable | `u8` how, `u8` round, `u8` seconds, `u8` who. The end of a level and the way to the next map, see [below](#the-end-of-a-level) |
 | 7 | `use` | everyone | reliable | Kind and start position of a switch, trigger box, key or other pickup that sends a tag, `u8` round, `u8` turn |
 | 8 | `ride` | everyone | unreliable | `f32` path frame, `u8` round and `u8` state of a lift, or of a key door or use door beside the sender. State: 1 stands still, 2 up or open, 4 held by somebody below it |
-| 9 | `acts` | host, when something happens | unreliable, shots sent three times, the rest twice | One `blob`: shots, sounds and wounds of monsters |
+| 9 | `acts` | host, when something happens | unreliable, shots sent three times, the rest twice. Above four players, shots twice and the rest once | One `blob`: shots, sounds and wounds of monsters |
 | 10 | `touch` | host | reliable | One `blob`: damage and pushes that a monster in the host's game gave to the body of this client |
 | 11 | `heard` | client, at most every second step | unreliable | Which `beasts` arrived: `u16` number of the newest one, `u32` with one bit for each of the 32 before it, `u8` round |
 | 12 | `impact` | client | reliable | Break or shot operation in the client's game |
@@ -304,7 +306,7 @@ Chat stays in memory for the session. Keep the text out of logs, crash reports, 
 
 #### The map messages
 
-Handshake 9 keeps the twelve message numbers of beta.5 and adds four `blob` messages. The host is player 1. Guests are players 2 to 8. The host keeps a separate copy of the map changes and a page number for each guest while they join. If a guest leaves, the others keep their place. The host starts a new round with fresh objects when it reloads after dying.
+Handshake 9 keeps the twelve message numbers of beta.5 and adds four `blob` messages. The host is player 1. Guests are players 2 to 25. The host keeps a separate copy of the map changes and a page number for each guest while they join. If a guest leaves, the others keep their place. The host starts a new round with fresh objects when it reloads after dying.
 
 Little endian, up to 1,000 bytes. Each blob starts with 21 bytes: `u8` operation, `u32` round, `u32` guest load, `u32` step, `u32` milliseconds on the sender's clock (16 bits are used up to operation 7), `u16` 0 and `u16` 1. Operations 12 to 19 are refused.
 
@@ -353,7 +355,7 @@ For damage to monsters, ordinary `hit` has number zero. A guest that set off an 
 
 `how` is the value of the game's `level.end`: 1 ends without a scene, 3 is the exit button with the fist and the glass, 5 the short fade of an exit zone. 0 stands for the way to the next map. Any other value is dropped, and so is an `ended` with another round or a `who` above 8.
 
-Unless the host chose **Exit ends at once**, the first player to reach the exit waits for the others. The loader takes `level.end` back, the player goes on playing, and the others get the time that the host has set (**Exit waits** on the Multiplayer page: 0, 10, 20, 30 or 60 seconds, or without a limit). The host starts with 10 seconds. The setting is kept in `mods/exit_wait.txt`.
+Unless the host chose **Exit ends at once**, the first player to reach the exit waits for the others. The loader takes `level.end` back, the player goes on playing, and the others get the time that the host has set (**Exit waits** on the Multiplayer page: 0, 10, 20, 30 or 60 seconds, or without a limit). The host starts with 10 seconds. With more than four players an unlimited wait lasts at most 60 seconds. The setting is kept in `mods/exit_wait.txt`.
 
 | Sent by | Message | Meaning |
 |-|-|-|
@@ -377,27 +379,31 @@ Unless the host chose **Exit ends at once**, the first player to reach the exit 
 
 #### The `people` message
 
-Little endian. `u16` time of the sender in milliseconds, `u8` number of entries, then the entries. A client sends one entry, the host one for every player it knows. The id in the entry of a client is ignored: it is always the peer that sent it.
+Little endian. `u16` time of the sender in milliseconds, `u8` number of entries, then the entries. A client sends one entry, the host a selection of players for each guest above four, otherwise every player it knows. The id in the entry of a client is ignored: it is always the peer that sent it.
 
 | Offset | Type | Meaning |
 |-|-|-|
-| 0 | u8 | peer id, 1 to 8 |
+| 0 | u8 | peer id, 1 to 25 |
 | 1 | u8 | age of this state at the time of the message, in steps of 4 ms. 0 for the own one |
-| 2 | u16 | 1 in the map, 2 up, 4 paused, 8 at the exit, 16 crouched, 32 in the air, 64 aiming, 128 kicking, 256 in the menu, 512 no answer, 1,024 stands on something that moves, 2,048 is pressing something |
-| 4 | u8 | map load counter, 0 to 31 |
-| 5 | 3 × f32 | the feet, 128 units higher. Only with bit 1, as everything below. Finite and within 1,000,000, else the rest of the message is dropped |
-| 17 | u16 | heading, 65,536 to the turn |
-| 19 | i8 | up and down, in steps of 0.0125 |
-| 20 | u8 | low half: number of the weapon in the hand. High half: counts the hits he took, so that a hit is seen even when a message is lost |
-| 21 | u16 | health, at most 9,999 |
-| 23 | u16 | only with bit 1,024: which lift or moving piece, 16 bits of a hash of its kind and start position |
-| 25 | 3 × i16 | only with bit 1,024: his place seen from that piece, in steps of 1/8 unit |
+| 2 | u16 | 1 in the map, 2 up, 4 paused, 8 at the exit, 16 crouched, 32 in the air, 64 aiming, 128 kicking, 256 in the menu, 512 no answer, 1,024 stands on something that moves, 2,048 is pressing something, 4,096 waiting for a clear start |
+| 4 | u32 | map load counter |
+| 8 | 3 × f32 | the feet, 128 units higher. Only with bit 1, as everything below. Finite and within 1,000,000, else the rest of the message is dropped |
+| 20 | u16 | heading, 65,536 to the turn |
+| 22 | i8 | up and down, in steps of 0.0125 |
+| 23 | u8 | low half: number of the weapon in the hand. High half: counts the hits he took, so that a hit is seen even when a message is lost |
+| 24 | u16 | health, at most 9,999 |
+| 26 | u16 | only with bit 1,024: which lift or moving piece, 16 bits of a hash of its kind and start position |
+| 28 | 3 × i16 | only with bit 1,024: his place seen from that piece, in steps of 1/8 unit |
 
 Flag 2 means the player is up. A player who is down still has health, but flag 2 is clear.
 
-An entry has 5 bytes without a map, 23 in it and 31 on something that moves, so eight players are at most 251 bytes.
+An entry has 8 bytes without a map, 26 in it and 34 on something that moves. A full list of 25 riders takes 854 bytes including the header and an empty shot count.
 
-A player on a lift is drawn on the receiver's own copy of that lift, at the place the last two fields give. The copies in two games are never at the same height in the same moment, so a body at the height from offset 5 would sink into the platform or float above it. When he steps on or off, the body glides from one way of counting to the other within about ten steps.
+With more than four players the host skips the recipient’s own pose. It fills the list with new arrivals, map loads, changes of state and entries due for a refresh first. Nearby players come next. Players beyond 2,400 units can wait 132 ms and those out of sight beyond 600 units can wait 300 ms. An unchanged pose needs only a refresh after 420 ms so that a lost update can heal. The starting point rotates when the list fills. Before adding shots the host sets a soft limit of one eightieth of the guest’s per-second target in bytes, with at least 76 bytes. Shots use the remaining space.
+
+Only a guest can report a wait for a clear start. It sends bits 4,096 and 1 alone. The guest can receive map state while waiting. Other games draw no body for that guest and ignore shots from it.
+
+A player on a lift is drawn on the receiver's own copy of that lift, at the place the last two fields give. The copies in two games are never at the same height in the same moment, so a body at the height from offset 8 would sink into the platform or float above it. When he steps on or off, the body glides from one way of counting to the other within about ten steps.
 
 Bit 2,048 is set for 400 ms after a player used a switch or a door. The others see him put the weapon away, step up to it and reach out. The scene of the exit button, the fist and the breaking glass, comes from the value 3 in `level.end` and is only for the player who pressed: the loader never writes 3 into another game.
 
@@ -428,21 +434,19 @@ An entry begins with `u16`: 9 bits number of the monster, 1 bit that turns over 
 | ... 2 | | `i16` tilt |
 | ... 4 | | 4 × `i16` rotation, for kinds that turn freely |
 | ... 8 | | `i16` roll, `f32` pulse, 3 × `f32` parts that move by themselves, such as arms and turrets |
-| ... 16 | | `f32` health, `i16` height above its place, `u8` flags (1 shown, 2 without its gun, 4 without its head, 8 looks at a place, 16 asleep), `u8` the player it is after and in the high half how it ended, `u8` rest of the flash of a shot, `u8` rest of the flash of a hit |
+| ... 16 | | `f32` health, `i16` height above its place, `u8` flags (1 shown, 2 without its gun, 4 without its head, 8 looks at a place, 16 asleep), `u8` the player it is after in the low five bits and how it ended in the high three, `u8` rest of the flash of a shot, `u8` rest of the flash of a hit |
 | ... 32 | | nothing. It moved at once, for example through a teleporter: do not glide |
 | `gone` | 1 fell, 2 burst by its own way of dying, 3 blown apart by the hit, 4 removed without a death. Plus 32 when its number went off in the host's game: the guest then sends that number too, for things the map pages do not cover | `u8` player who did it, `u16` time |
 | `hit` | 0 | `i16` part of the body, -1 to 1,000, `f32` damage above 0, at most 10,000 |
-| `acts` | 0 shot, 1 sound, 2 wound | `u16` number of the act, `u16` time. A shot: name, `u8` target and pellet, place, 3 × `i16` speed, 4 × `i16` rotation, `f32` damage, life and one number that some shots need. A sound: name, `u8` loudness. A wound: `f32` damage |
+| `acts` | 0 or 4 shot, 1 sound, 2 wound | `u16` number of the act, `u16` time. A shot: name, `u8` low four bits of the target and four high bits for the pellet (add 16 to the target for act 4), place, 3 × `i16` speed, 4 × `i16` rotation, `f32` damage, life and one number that some shots need. A sound: name, `u8` loudness. A wound: `f32` damage |
 
 `touch` has no bits: `u16` monster or 512, `f32` damage, 3 × `i16` push.
 
 What the host sends of a monster:
 
 - For each client the host remembers which groups of which monster he has confirmed with `heard`. A group that changed is in every message about this monster until a message that carried it is confirmed. So after a break in the line, however long, the first message that gets through brings everything that the client missed: deaths, moves and health. A client confirms a message only when it knows all monsters in it, so nothing is confirmed that it could not use because `meet` was still on its way.
-- A monster that came to rest is sent for eight more steps, so that the client sees it stop. After that, one that does nothing costs 15 bytes every 1.5 seconds. Of a corpse only place and health travel.
-- A monster that moves is sent every 28 ms when it is within 1,200 units of the client or after him, every 45 ms within 2,600 units, and every 62 ms beyond. When a message is full, the next step goes on where it stopped, so nobody is forgotten.
-- In a test with 60 monsters that all walk, a client gets 17 kB a second, with 140 it gets 36 kB. A real fight with 60 monsters, shots, sounds, players and headers included, is 19 to 23 kB a second for each client, and the client sends 3 kB a second to the host.
-- With 512 walking monsters and seven guests, `make test-loader-coop` counts 461.79 kB/s of outgoing records after the introductions. Each guest gets 60 monster updates of 1,002 bytes and 30 player updates of 195 bytes per second. Each monster update fits 66 changes of place. At 630 packets per second the game adds 17.64 kB/s in headers and tags. UDP and IPv4 add another 17.64 kB/s. That comes to 497.07 kB/s for the host, before shots, pings or retries.
+- With up to four players a monster that moves is due after 28 ms within 1,200 units or when targeting the recipient, 45 ms within 2,600 units and 62 ms beyond. A resting monster gets a refresh every 1.5 seconds.
+- Above four players the host leaves out unchanged monsters once their state is confirmed. It sets aside 38% of each guest’s co-op target for monster movement. The batch fits the upload credit left after earlier records, including shots. Nearby guests within 160 units of each other can share a sight check for up to four seconds. This affects only the timing of movement. Monsters targeting that guest keep priority. Other changes are due after 45 ms nearby, 95 ms in the middle distance, 250 ms far away or asleep and 650 ms behind cover. The host spreads the guests over alternate steps and resumes where a full packet stopped.
 - The host sends deaths and hits before routine movement. If a guest has less than 55% of the co-op allowance left, the host skips that guest's movement update for this step. This leaves room for switches and keys. Other guests still get their updates.
 
 Rules on receive:
@@ -481,6 +485,14 @@ Timed triggers run in each game by themselves. When a client restarts, the remem
 PING every second; a peer silent for 20 seconds is dropped, which leaves a slow computer time to load a map. BYE ends a session at once.
 
 ## Rate limits
+
+Above four players the host also budgets the whole upload. It allows 468,000 bytes/s for play and 12,000 for handshakes and goodbyes. A guest can send 19,500 bytes/s. These figures count the datagram, 28 bytes for IPv4 and UDP and four spare bytes for relay framing. Steam’s own overhead and the service used to find a game are outside this count.
+
+The host divides the play allowance equally among connected guests. Each bucket holds a quarter of a second of credit with a minimum of 3,000 bytes. The separate reply bucket holds a second. The co-op layer aims for 360,000 payload bytes/s across the guests, or 15,000 each with 24 guests. The ordinary limits below still apply.
+
+The transport packs several records into a packet. It charges an unreliable record as it goes in, leaving room for a reliable packet and acknowledgements. Reliable traffic waits for credit, including on retries. The host rotates which guest it serves first. A slow link can use only its own share.
+
+Every two seconds the host checks the last ping replies. A link counts as slow after two successive round trips more than 100 ms above its best, or 3.2 seconds without an echo. When more than half are slow the host cuts the rate by a fifth, down to a quarter of the original rate. The host also times acknowledgements already in game packets. If a majority each report four consecutive delays above the same threshold, less than 150 ms apart, it can cut the rate sooner. It checks this every quarter second and waits a second after a cut. With no congestion it recovers five percentage points every two seconds. The host can see when rates are down or traffic has hit the limit in the last three seconds.
 
 Token buckets, refilled continuously:
 

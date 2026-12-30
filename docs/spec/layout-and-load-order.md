@@ -78,6 +78,7 @@ allow_hash_mismatch = 0
 | `enabled` | list of id | Mods to load. A mod found in `mods/` but not listed is disabled. New mods start disabled. |
 | `last_campaign` | `<mod_id>:<campaign>` | What "Continue" in the menu opens. |
 | `allow_hash_mismatch` | `0` or `1` | Lets saves made with a different mod set load (saves-and-menu.md). Default 0. |
+| `lighting` | `off`, `old`, `normal` (default) or `high`. The player’s quality limit for maps with Quarry lighting. |
 | `trace_vfs` | `0` or `1` | Log file requests in modded mode, once per hook for up to 2,000 distinct paths per launch. Default 0. See [VFS diagnostics](vfs.md#request-tracing). |
 
 A missing `active.txt` means no mod is enabled. A line, id or value that cannot be read is left out, and the rest of the file counts. A file with another `format`, over 64 KiB, over 2,000 lines or with a line over 1,024 bytes enables none. Each of these is logged with its line number, listed under "Not loaded" in the MODS menu and mentioned on the title screen. The first time the menu or a campaign rewrites such a file, the old one is kept as `mods/active.old.txt`.

@@ -65,7 +65,7 @@ Check components before folding either separator to `/`. Each mod tree allows 16
 
 ## Extension allowlist
 
-`png`, `ogg`, `wav`, `mdx4`, `xskb`, `xska`, `xms`, `xfnt`, `script`, `surf`, `zone`, `mdv4`, `pbin`, `luau`, `gd`, `txt`.
+`png`, `ogg`, `wav`, `mdx4`, `xskb`, `xska`, `xms`, `xfnt`, `script`, `surf`, `zone`, `mdv4`, `pbin`, `nxr`, `luau`, `gd`, `txt`.
 
 Extensions are matched after folding to lower case.
 
@@ -89,10 +89,11 @@ Check each buffer by extension before the game receives it. Start-up checks have
 | `ogg` | One Vorbis stream starting with `OggS`. Require identification, comment and setup packets, 1 or 2 channels, 8,000 to 192,000 Hz and at most 256 MiB of decoded 16-bit samples. Check every setup code table for completeness, every index against its table and every range against the block size. Read each audio packet's mode and volume curve because the game trusts these values. |
 | `wav` | Require `RIFF` … `WAVE`, bounded chunks, `fmt` and `data`. Accept plain PCM or extensible PCM with equal valid and stored bits. Allow 1 or 2 channels, 8, 16 or 24 bits and 8,000 to 192,000 Hz. |
 | `mdv4` | The `mdx4vec` tag with its NUL. Every mesh name ends inside its 32 bytes. Each mesh has ordered, finite bounds within ±65,536, every triangle index below its vertex count and every vertex inside the bounds. The last mesh ends exactly at the end of the file. Totals stay within the caps in limits.md, including the collision grid the game builds from the bounds. Texture coordinates are not checked, because stock files hold non-finite ones that the game never uses. |
+| `map.nxr` | Optional room reflections and [directional light](#directional-light). Eight-byte header with `NXR3`, `NXR2` or `NXR1`, quality (1 Old style, 2 Normal, 3 High), group count and two zero bytes. Old style has no groups. Each group holds roughness (0–100), a zero byte, a little-endian nonzero 16-bit triangle count, then in `NXR2` and `NXR3` the room minimum, maximum and capture point (three XYZ triples of little-endian finite floats within ±65,536, point strictly inside the box). All versions continue with six RGBA cube faces in OpenGL order (16×16 Normal or 32×32 High), then its triangles. Each triangle has nine little-endian finite floats for positions, strength (1–100), transparency flag (0 or 1) and two zero bytes. Only `NXR3` follows the groups with grids. See limits.md for totals. Reject trailing bytes. |
 | `pbin` | The `vecpath3` (64 bytes per frame) or `vecpath` (28 bytes per frame) tag with its NUL. Every path name ends inside its 32 bytes. Each path has 1-4,096 frames with a finite position within ±65,536 and a finite rotation. The last path ends exactly at the end of the file. |
 | `xskb` | Tag, exact length for the bone and vertex counts, and every unused header byte zero. 1–256 bones, each with its parent earlier in the file and a depth one more than its parent's (0 for a bone without one). 1–4,095 vertices, each tied to 1–4 bones that exist, with weights of 0–1.01 that add up to 1 within 0.01. Every number is finite, positions stay within ±32,768 and rotations have unit length within 1%. Table entries a vertex does not use are not checked, because stock files leave junk there. |
 | `xska` | Tag, exact length for the bone and frame counts, and every unused header byte zero. 1–256 bones, 1–4,096 frames and at most 65,536 poses in all. Every number is finite, positions stay within ±32,768 and rotations have unit length within 1%. |
-| `mdx4` | Exact length for the triangle and vertex counts, which stay within the mover totals in limits.md. Every triangle index is below the vertex count and every position is finite and within ±65,536. A level's `map.mdx4` must also have ordered bounds that hold every vertex. The game sorts its triangles into columns of 128 units, so the columns under each triangle's box, added up over all triangles, stay within the cap in limits.md: 2,000 triangles across the whole coordinate range took 3.6 GB. Other models are not held to that, because 86 stock ones do not meet it and the game draws them. |
+| `mdx4` | Exact length for the triangle and vertex counts, with separate limits for the world and other meshes in limits.md. Every triangle index is below the vertex count and every position is finite and within ±65,536. A level's `map.mdx4` must also have ordered bounds that hold every vertex. The game sorts its triangles into columns of 128 units, so the columns under each triangle's box, added up over all triangles, stay within the cap in limits.md: 2,000 triangles across the whole coordinate range took 3.6 GB. Other models are not held to that, because 86 stock ones do not meet it and the game draws them. |
 | `surf`, `zone`, `xfnt`, `xms` | UTF-8 XML with optional BOM and whitespace before `<`. Reject NUL, `<!DOCTYPE` and `<!ENTITY`. Require one root, at most 64 levels, 128 attributes per element and 1,000,000 elements. An `xfnt` file must also have the shape of the game's own fonts: one `xfont` element with `image`, `w`, `h`, `size`, `ascent`, `descent` and `linegap`, holding `char` elements with `c`, `x`, `y`, `w`, `h`, `ox`, `oy` and `addx`. `c` is 0-255, because the font table has 256 entries. The picture size is 1-8,192 and every other number is within ±8,192. |
 | `surf` | As XML above. Reject any attribute with a `..` path component. In every row, `start` and `num` are plain decimal digits or absent, the range ends within the triangle cap of `mdx4`, and no two ranges share a triangle. The game stops at the last triangle of the mesh by itself, but it reads before the first one, and it does the collision work again for every row. All stock maps cover their mesh once. |
 | `script` | Text checks below, then the command filter. |
@@ -143,7 +144,7 @@ To skip a dangerous row without losing the level, replace each byte of its `spec
 - For types containing `zonedebris`, require decimal digits in `value` (missing means zero). Skip a row if it would take the running total above 1,000.
 
 - **`conveyor`** needs an exact mesh name without `&`. The game reads through a null pointer without a mesh. The loader looks the name up in the `moverData.mdv4` that the game will use for the folder, as it does for a mover script. Every other mover type starts without a mesh.
-- Above 512 `vis` rows, skip all of them and draw the whole level. Stock maps have at most 292. Linking overlapping rows takes cubic time. In earlier tests 1,000 took 36 seconds and 4,000 never finished.
+- Above 1,024 `vis` rows skip them all. At 513–1,024 require finite, ordered, positive boxes inside the world with no overlapping volume and at most 15 face neighbours per box. Skip them all if this fails. The earlier test of 1,000 overlapping boxes took 36 seconds. The disjoint test is in [Large maps](../editor/large-maps.md).
 - For types containing **`sandbox`**, sum box areas up to 16,384 × 16,384 square units. The coordinates `x0`, `x1`, `z0` and `z1` must be finite and within ±65,536. A box that goes over is left out. A side counts as at least 512 units, because the game works along the whole length of a box without width too. One of 40,000 × 40,000 took 29 seconds, and larger ones ended the game.
 
 ### Skeletons and animations
@@ -164,3 +165,21 @@ See [hook points](hook-points.md) for the game interface.
 - **Fallback.** If a build lacks a common reader, it needs separate buffer hooks for models, images, sounds, music, scripts and map files.
 
 For buffers the game frees, `nx_game_buffer` uses the game’s `crt.malloc`. Append a zero byte and exclude it from the returned size.
+
+## Directional light
+
+Only Normal and High can use `NXR3`. After the last group, read a little-endian unsigned 32-bit count of 0 to 512 grids. Each grid contains its header, then its sources, then its samples. All floats are finite, little-endian and 32 bits wide.
+
+- The 28-byte header gives the minimum and maximum XYZ triples in map units, then four unsigned bytes for the X, Y and Z counts and the number of sources. Each minimum must be below its maximum. Positions stay within ±65,536. Each axis has 1 to 128 cells. There are 0 to 32 sources per grid and at most 65,536 cells in the file.
+- Each source uses eleven floats followed by four bytes. Read the XYZ position, half-width, RGB colour, XYZ normal and half-height. Both half sizes must be positive and at most 8,192. Colour components lie in [0, 1]. A normal has length 0.99 to 1.01 or is exactly zero for an omnidirectional light. The bytes give softness (0–255), a zero-based shape index and two zeros.
+- Each cell holds twelve linear RGB triples of unsigned bytes, followed by a little-endian unsigned 32-bit visibility mask. Bit zero refers to the first source. Bits beyond the source count must be clear. A component of 255 means 1. Cells are centred at the minimum plus `(index + 0.5) × size / count` on each axis. Store X fastest, then Y, then Z.
+
+After the grids, read a little-endian unsigned 32-bit count of 0 to 256 shared shapes. Every shape index must be below this count. The file ends with exactly 16,384 bytes per shape. Each shape occupies 32 rows of 128 RGBA pixels, four 32×32 pictures side by side from sharpest to softest. Each channel uses one byte. Alpha must be 255 throughout. Each picture needs a black border one pixel wide on all four sides.
+
+With A = 0.5257311 and B = 0.8506508, the triples follow this order of directions.
+
+```text
+(0, A, B)   (0, A,-B)   (0,-A, B)   (0,-A,-B)
+(A, B, 0)   (A,-B, 0)   (-A, B, 0)  (-A,-B, 0)
+(B, 0, A)   (B, 0,-A)   (-B, 0, A)  (-B, 0,-A)
+```

@@ -44,13 +44,15 @@ make editor
 
 The third line fetches SDL 3 and builds it for Linux and Windows, once. The program is `build/editor/quarry`. `make editor-windows` builds `build/editor/quarry.exe`. `tools/pack-quarry` makes the downloads for both systems, with everything that playing from the editor needs, in `build/quarry`. [The page of the editor](editor/README.md) has more.
 
+To include the saved light for the nine examples, run `make tools nxmap` and `tools/pack-outposts GAME` before `tools/pack-quarry`. Replace `GAME` with the folder of your game. Quarry can work out the light itself if the saved files are missing.
+
 ## The release archives
 
 ```bash
 tools/package
 ```
 
-This builds everything and writes the archives for Windows and Linux and `SHA256SUMS` to `build/release`. The loader and Foehn also go to `build/update`, for the tool that publishes an update. It takes a few minutes the first time. The version number stands in the file `VERSION`. If the archives `build/nextural-1.1.0-beta.10-outposts.zip`, `build/nextural-1.1.0-beta.10-ember.zip` and `build/nextural-1.1.0-beta.10-horde.zip` are there, they are added. `tools/pack-outposts`, `tools/pack-ember` and `tools/pack-horde` make them. `tools/pack-bottomless` makes the archive of Bottomless for its page on nextural.dev, `build/nextural-1.1.0-beta.10-bottomless.zip`. The release archives hold the same folder in `examples/bottomless`, so it is not added to them.
+This builds everything and writes the archives for Windows and Linux and `SHA256SUMS` to `build/release`. The loader and Foehn also go to `build/update`, for the tool that publishes an update. It takes a few minutes the first time. The version number stands in the file `VERSION`. If the archives `build/nextural-1.1.0-beta.11-outposts.zip`, `build/nextural-1.1.0-beta.11-ember.zip` and `build/nextural-1.1.0-beta.11-horde.zip` are there, they are added. `tools/pack-outposts`, `tools/pack-ember` and `tools/pack-horde` make them. `tools/pack-bottomless` makes the archive of Bottomless for its page on nextural.dev, `build/nextural-1.1.0-beta.11-bottomless.zip`. The release archives hold the same folder in `examples/bottomless`, so it is not added to them.
 
 `tools/release_scan` checks the source tree and `tools/release_scan -a build/release` the archives: no files of the game, no paths of your computer, no file that does not belong there. It needs the game, and a folder with the names and file hashes of the game in `NX_LISTS`, which is not part of this repository. Without it the scan fails. No file may have the name of a file of the game. Only the six pictures of a sky below `examples/<mod>/sky/` may, because the game looks for them under these names. Their content is compared all the same.
 

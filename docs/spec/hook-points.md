@@ -112,6 +112,8 @@ Any other missing entry turns off the features that need it (column "Used by"), 
 
 ## Entities
 
+The loader checks the runtime class before changing whether a player can push or carry a glowing object. The classes are `xBeachBall`, `xBasketBall`, `xHeavyBall`, `xSoccerBall`, `xBarrel`, `xExploBarrel`, `xFireBarrel`, `xCrate`, `xExploCrate`, `xTrashCrate`, `xIceCube`, `xOil`, `xTrashBag` and `xOfficeChair`.
+
 | Id | Kind | Behaviour | Used by |
 |-|-|-|-|
 | `ent.list` | data | The game's live-entity storage (array and count, or list head). | `world.find`, handle validation |

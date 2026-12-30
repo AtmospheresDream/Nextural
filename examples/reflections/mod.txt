@@ -1,0 +1,17 @@
+format = 1
+id = reflections
+title = Reflections
+version = 1.0.0
+description = Walk past two pairs of glowing panels on wet tiles.
+scope = campaign
+
+[campaign reflections]
+title = Reflections
+episode = lights
+
+[episode lights]
+title = Reflections
+maps = neon ending
+
+[map neon]
+title = Neon

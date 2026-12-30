@@ -35,14 +35,18 @@ Limits for the loader and SDK. `SECURITY.md` repeats the most important ones. If
 | VFS | Ogg code tables | 1,048,576 values each, 4,194,304 together | content check |
 | VFS | Audio channels / rate | 1-2 / 8,000-192,000 Hz | content check |
 | VFS | XML depth / elements | 64 / 1,000,000 | content check |
+| VFS | `map.nxr` | 9,519,632 B in NXR3, 1,903,112 B in earlier versions. Up to 64 cube pictures and 8,192 triangles. NXR3 allows 512 grids with 32 sources per grid, 65,536 samples in total and up to 256 shared shapes. Each shape holds four 32×32 RGBA pictures (16,384 B in total). Positions within ±65,536. | content check, `nextural-check` |
 | VFS | Mover meshes per `mdv4`, paths per `pbin` | 1,024 each | content check |
 | VFS | Mover triangles / vertices per file | 131,072 / 262,144 | content check |
-| VFS | Triangles / vertices per `mdx4` | 131,072 / 262,144 | content check |
+| VFS | Slice beam per marked mover | 4 wisps and up to 36 lit sections. 16–160 vertices in groups of four, two triangles per group. Pane count 1–8, quality 1–3, projected intervals inside 0–1. | content check and renderer |
+| VFS | World triangles / vertices in `map.mdx4` | 393,216 / 786,432 | content check |
+| VFS | Other `mdx4` triangles / vertices | 131,072 / 262,144 | content check |
+| VFS | Surfaces / zone rows | 8,191 / 4,095 | content check |
 | VFS | Bones / vertices per `xskb` | 256 / 4,095 | content check |
 | VFS | Bones / frames / poses per `xska` | 256 / 4,096 / 65,536 | content check |
 | VFS | Mover collision cells / cells × triangles per file | 262,144 / 16,777,216 | content check |
 | VFS | Level collision cells, added up over the triangles | 16,777,216 (stock at most 829,618) | content check |
-| VFS | `vis` rows per `zone` | 512 (stock at most 292); with more, all are left out | row filter |
+| VFS | `vis` rows per `zone` | 1,024. Above 512 require separate boxes with at most 15 neighbours each. Otherwise all are left out | row filter |
 | VFS | Area of all `sandbox` boxes per `zone` | 16,384 × 16,384 units, where a side counts as at least 512; a box above it is left out | row filter |
 | VFS | `sandbox` coordinates | ±65,536; a box outside is left out | row filter |
 | VFS | Sum of `value` in all `zonedebris` rows per `zone` | 1,000 pieces; a row above it is left out | row filter |
@@ -96,7 +100,7 @@ Limits for the loader and SDK. `SECURITY.md` repeats the most important ones. If
 | Log | Line / file | 1 KiB / 256 KiB | log writer |
 | Test run | Film of a run | 10 minutes, 4 seconds waiting on the disk (93 MB), 10 seconds of waiting for a reader | film |
 | Loader log | File / older copies of `loader.log` | 1 MiB / 9 | log writer |
-| Net | Peers | 8 including the host in the game, 4 if a transport caller sets no limit | session |
+| Net | Peers | 25 by default, including the host. The host can pick 2 to 25 | session |
 | Net | Datagram | 1,200 B | receive path |
 | Net | Payload | 1,100 B | receive path |
 | Net | Message | 1,024 B, 32 fields | schema |
@@ -113,13 +117,15 @@ Limits for the loader and SDK. `SECURITY.md` repeats the most important ones. If
 | Net | Steam ticket in JOIN | 730 B | handshake |
 | Net | JOIN rate per source | 8, then one every 2.5 s | handshake |
 | Net | Used client nonces remembered | 64 | handshake |
-| Net | Pending joins | 16 | handshake |
+| Net | Pending joins | 25 | handshake |
 | Net | Details in a refusal | 1,000 B, titles 32 B | handshake |
 | Net | Refusals told to the host | 4, then one every 5 s, the same one every 30 s; for one address 4, then one a minute; a banned address one in 10 min; `version` 4, then one every 30 s | session |
 | Net | Refusals in `loader.log` | 50 per session, and 50 for `version` and `banned` | net adapter |
 | Net | Cookie time slot | 10 s (current and previous) | handshake |
 | Net | Replay window | 32 | receive path |
 | Net | Reliable in flight / out of order | 64 / 64 | reliable channel |
+| Net | Upload above four players, host total | 468,000 B/s for play and 12,000 B/s for replies and goodbyes | session |
+| Net | Upload above four players, each guest | 19,500 B/s | session |
 | Net | Outbound per mod per peer | 60 msg/s, 8 KiB/s | token bucket |
 | Net | Outbound per peer for all mods | 160 msg/s, 24 KiB/s, plus the co-op allowance on the host | token bucket |
 | Net | Co-op slot, host to each guest / guest to host | 240 msg/s, 72 KiB/s / 120 msg/s, 16 KiB/s | token bucket |
@@ -130,7 +136,7 @@ Limits for the loader and SDK. `SECURITY.md` repeats the most important ones. If
 | Net | Waiting datagrams per player | 64 | socket reader |
 | Net | Waiting datagrams from strangers | 64 for all, 4 per address slot and frame | socket reader |
 | Net | Time for handling datagrams per frame | 4 ms | session poll |
-| Net | Memory for waiting datagrams | 680 KiB, allocated at the start of a session | socket reader |
+| Net | Memory for waiting datagrams | 1,964 KiB, allocated at the start of a session | socket reader |
 | Net | Idle timeout | 20 s | session |
 | Net | Join code length | 64 | join-code parser |
 | Net | Steam ticket validation wait | 5 s | handshake |
@@ -164,7 +170,7 @@ So one thread per session reads the socket all the time, and the main thread nev
 
 Once per frame the main thread takes the datagrams that were waiting when the frame began, one from each box in turn, and checks them. It stops after 4 ms, which is a quarter of a frame at 60 frames a second. What is left stays in its box, and the next frame goes on with the next box in turn. The limit is checked after each datagram, so a frame always handles at least one.
 
-The nine boxes are one block of fixed size. A flood cannot make it grow.
+The 26 boxes are one block of fixed size. A flood cannot make it grow.
 
 ### What remains
 

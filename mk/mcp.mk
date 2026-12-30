@@ -3,7 +3,7 @@ MCP_TOOL := $(BUILD)/tools/nextural-mcp
 MCP_SRCS := $(shell find $(MCP_DIR) rust/nxrun rust/nxmap/src rust/nxmap/Cargo.toml docs/sdk docs/spec docs/design sdk examples VERSION -type f 2>/dev/null)
 MCP_CARGO = cd $(MCP_DIR) && $(CARGO_RUN)
 
-$(MCP_TOOL): $(MCP_SRCS) $(wildcard rust/nxmap/catalogue/*) $(RUST_SRCS) mk/mcp.mk
+$(MCP_TOOL): $(MCP_SRCS) $(wildcard rust/nxmap/catalogue/*) $$(RUST_SRCS) mk/mcp.mk
 	@mkdir -p $(dir $@)
 	$(MCP_CARGO) build --release $(CARGO_FLAGS)
 	cp $(RUST_TARGET_DIR)/release/nextural-mcp $@

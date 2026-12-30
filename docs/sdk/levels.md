@@ -5,9 +5,11 @@
 A plan is a JSON file with rooms, slopes, doors, lights and things. `nxmap` builds the level from it: the walls, collision, movers and baked light. The same command reads, checks and measures any level.
 
 ```sh
-bin/nxmap build plan.json mods/my_mod/maps/map_first
+bin/nxmap build plan.json mods/my_mod/maps/map_first --game "/path/to/Zortch" --mod mods/my_mod
 bin/nxmap check mods/my_mod/maps/map_first "/path/to/Zortch"
 ```
+
+With `--game`, the builder can read the game textures for reflections. Use `--mod` to point to your mod folder when the plan lives outside `maps/map_NAME`. A picture beside the plan takes precedence over a shared picture. The builder also reads required mods when you give it the game folder. You can still build without the game files.
 
 `nxmap` is in the `bin` folder of the download. In a checkout, `make nxmap` builds it as `build/tools/nxmap`.
 
@@ -47,11 +49,13 @@ A level is air cut out of solid. Rooms, corridors, tunnels and pits are air, and
 | `scale` | Units one repeat of a texture covers. Default 512. [Where a picture lies](#where-a-picture-lies) says where a repeat starts. |
 | `scales` | The same for single textures: `{"tile17": 1024}`. |
 | `pictures` | Textures of your own that `build` paints into the folder of the level, so no picture file has to travel with the plan. A plan has at most 64. `name` is the texture name to use in the plan: small letters, digits and `_`. `kind` `fall` is falling water, streaks from `dark` to `bright`, and needs `waterfall` in its name to move. `kind` `spot` is a soft pool of light in the color `bright`, and its middle lies where a repeat starts. Both are for `addmover` pieces. |
-| `lighting` | How the light is worked out: `zlightmap`, `game` or `quarry`, see [Three kinds of light](#three-kinds-of-light). New maps in Quarry use `zlightmap`. A plan without this key gets `quarry`, as before. |
+| `lighting` | Choose [light quality](#light-quality). Quarry starts new maps at `normal`. A plan without this key keeps `quarry`. |
+| `reflections` | Whole percentage from 0 to 100, default 25. On Normal and High this scales the reflection of solid faces, including overrides. Water and glass keep their finish. |
 | `ambient` | Light everywhere, `[red, green, blue]` from 0 to 1. Default 0.12 each. |
-| `lightmap` | Side of the baked image: 128 to 4096, a power of two. Default 1024, with `zlightmap` 2048. A small level gets a smaller one than you ask for, once every 16 units have a point of light of their own. With `zlightmap` a point covers 16 units on most faces, 4 or 8 on small ones and 32 or 64 on very large ones, as long as the picture is no larger than 1024. The points of larger maps cover up to twice as much, and only then the picture grows to 2048. |
-| `sky` | Light from outdoors: `light` (the colour of the sky), `sun` (its colour), `angle` (the side the sun stands on: at 0 over −Z, so shadows fall towards +Z, and at 90 over −X), `height` 50 (degrees above the ground), `soft` 2 (degrees; larger blurs the edge of the shadows; only with `quarry`), `facing` (only with `zlightmap`: `true` gives less sun to a face that is turned away from it). |
+| `lightmap` | Side of the baked image: 128 to 4096, a power of two. The upper limit defaults to 2048 for `normal` and `zlightmap`, 4096 for `high` and 1024 otherwise. Small levels use a smaller image. With `zlightmap` a point covers 16 units on most faces, 4 or 8 on small ones and 32 or 64 on very large ones, as long as the picture is no larger than 1024. The points of larger maps cover up to twice as much, and only then the picture grows to 2048. |
+| `sky` | Light from outdoors: `light` (the colour of the sky), `sun` (its colour), `angle` (the side the sun stands on: at 0 over −Z, so shadows fall towards +Z, and at 90 over −X), `height` 50 (degrees above the ground), `soft` 2 (degrees; larger blurs the edge of the shadows; with `normal`, `high` and `quarry`), `facing` (only with `zlightmap`: `true` gives less sun to a face that is turned away from it). |
 | `sectors` | `false` keeps the level in one piece for drawing. Default `true`, see [Speed](#speed). |
+| `compact` | Group nearby opaque surfaces and split long visibility boxes. Defaults to `false` when absent. Quarry turns it on for new maps. See [Large maps](../editor/large-maps.md#in-the-game). |
 | `draft` | `true` bakes a coarse light in a fraction of the time: one ray for each lamp, fewer bounces, no light from the open sky besides the sun. The Bottomless campaign uses it. It changes nothing with `game` and `zlightmap`, which are quick already. Default `false`. |
 | `start` | `at`, `angle`. |
 | `exit` | `kind` `button` (default): `at`, `angle`, `label`, and a `tag` if it is locked until something sends that tag. The button goes on the wall behind it, which must be within 512 units. `zone`: a box, `min` and `max`. `tag`: ends the level when something sends that `tag`. |
@@ -136,10 +140,39 @@ A side keeps its name when the thing moves or changes its size. If you use an un
 | Green | `light18`, `lightile12`, `light7` |
 | Violet, pink | `lightile11`, `lightile19`, `light19` |
 
-### Three kinds of light
+<a id="three-kinds-of-light"></a>
+
+### Light quality
+
+Leave out `shaft` or use `"auto"` on lights, windows and skylight rooms. Old style, Normal and High pick up to six beams from bright openings into darker rooms and strong, high lamps. At most three come from lamps. Off hides every beam. Zortch, Game and Quarry keep their existing lighting and add no automatic beams.
+
+Use `true` or `"on"` to request a beam, or `false` or `"off"` to prevent one. A window set to On shines into its `to` room. An automatic window shines inwards. The beam takes its colour and size from the lamp or opening and sky. Its texture is made with the map. It casts no shadow and has no solid parts.
+
+On a face, `emission` sets the light given to nearby surfaces as a whole percentage from 0 to 400. Leave it out for the texture's usual value. Setting `glows` to `false` also switches off the usual emission. An explicit `emission` takes precedence.
+
+On Normal and High the builder samples the part of the picture that the glowing face shows, including turns, shifts and repeats. An extra picture ending in `_add` supplies the bright parts if present. Otherwise the builder takes the bright parts of the base picture. An animated sign reflects one frame. A missing picture leaves just the outline of the face.
+
+Each face can set `reflection` and `roughness` from 0 to 100. Quarry multiplies reflection by the map percentage and rounds to the nearest whole percentage. Roughness is at least 100 minus the map percentage, so a faint reflection has soft edges. At 100% the map leaves the finish alone. See [Reflections](../editor/reflections.md).
+
+The map can hold 256 different reflected pictures. Each one takes 16 KiB, including four levels of blur. Reuse the same picture and fit on several faces to share that space. A lamp without a panel makes a soft round spot.
+
+| Picture | Usual strength |
+| --- | --- |
+| Lamp panels | 100% |
+| Neon | 72% |
+| Lava | 65% |
+| Slime | 38% |
+| Screens | 35% |
+| Exit signs and small indicators | 22% |
+
+The game reads one lightmap. Quarry fits the faces into a single `lmap_big.png` with eight bits per channel, up to 4096 pixels on a side. That costs at most 64 MiB for the decoded image. When the faces need more room the samples move further apart. High spends the extra space on finer shadows.
 
 | `lighting` | What you get |
 | --- | --- |
+| `off` | Full brightness. No shafts. |
+| `old` | Hard shadows and linear falloff without reflected light. |
+| `normal` | Soft shadows, coloured bounce and light from luminous faces. One sample every 16 units where space allows. |
+| `high` | More rays and a sample every 8 units where the image has room. |
 | `zlightmap` | Light as in the maps that come with Zortch. It follows zlightmap, the light program by Mutantleg, used with his permission. A lamp gives its colour at its centre and fades in a straight line to nothing at its `radius`. All lamps and the sun are added up. Shadows have a slightly soft edge. |
 | `game` | An older form of that light, kept for the maps that were made with it. Lamps fade in the same way, and shadows have harder edges. |
 | `quarry` | Light that bounces off walls, soft shadows by the `size` of a lamp, and light from the open sky. |
@@ -400,7 +433,7 @@ A block with `nocol` sitting on the floor removes the floor beneath it. Raise th
 | `file` | The loader would refuse the file, or it cannot be read. |
 | `script-line` | The loader drops this line. |
 | `missing-file`, `no-lightmap` | Movers without their meshes. No baked light. |
-| `limit` | More surfaces, rows or vis boxes than the game keeps, or too far from the middle. Over 512 vis boxes, the loader leaves them all out. |
+| `limit` | More surfaces, rows or vis boxes than the game keeps, or too far from the middle. The loader drops all vis boxes above 1,024. Above 512, boxes must have positive volume, no overlap and at most 15 face neighbours. |
 | `surface-range`, `uncovered`, `covered-twice` | Triangles without a surface are neither drawn nor solid. |
 | `texture` | Neither the game nor the level has this texture. |
 | `mover-mesh`, `mover-path`, `link` | A mover without its mesh or path, or with a path that starts somewhere else than the mover stands, so it jumps there when it is used. A link to a row that does not come earlier. |
@@ -449,7 +482,9 @@ Small levels do not need it. Measured on an Intel integrated graphics chip at 10
 
 At most places both cost the same. The parts saved about 0.3 ms where the player looks along a row of rooms. A frame may take 16.7 ms at 60 pictures a second, so the number of triangles is hardly ever what makes a level slow. The largest level of the game has 30,804.
 
-The loader takes at most 131,072 triangles, and `build` says so before it bakes the light. Round pillars, arches, trims and props use the most.
+New maps use `"stream": true` to send visible surfaces to the graphics card as the player moves. Change **Load in parts** in map properties to turn this off. Players can also start the game with `-fullworld`. The full mesh stays available for collision. Use `format = 2` in mod.txt for maps over 131,072 triangles, 262,144 vertices or 512 vis boxes. Quarry writes this to the built mod automatically. See [Large maps](../editor/large-maps.md#world-buffers).
+
+The loader takes at most 393,216 world triangles, and `build` says so before it bakes the light. Round pillars, arches, trims and props use the most.
 
 ## What it cannot make
 

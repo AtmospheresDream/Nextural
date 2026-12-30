@@ -43,7 +43,7 @@ The table shows the new layout. For the old window, see [In Classic](#the-same-p
 
 ## Get it
 
-Download Quarry separately from the [releases page](https://github.com/AtmospheresDream/Nextural/releases): `quarry-0.2.4-linux.tar.gz` for Linux, `quarry-0.2.4-windows.zip` for Windows. Unpack it into a folder of its own and start `quarry` or `quarry.exe`. It comes with its own copy of Nextural. You don't have to install anything in the game folder. If you would rather build it yourself, see [Build Nextural from source](../building.md#the-map-editor).
+Download Quarry separately from the [releases page](https://github.com/AtmospheresDream/Nextural/releases): `quarry-0.3.0-linux.tar.gz` for Linux, `quarry-0.3.0-windows.zip` for Windows. Unpack it into a folder of its own and start `quarry` or `quarry.exe`. It comes with its own copy of Nextural. You don't have to install anything in the game folder. If you would rather build it yourself, see [Build Nextural from source](../building.md#the-map-editor).
 
 On Windows it needs Vista with Service Pack 2 or newer. On every system it needs OpenGL 2.1 or later. If the driver has trouble with OpenGL 3.3, start Quarry with `--gl21`. So far we've only tested the Windows build in Wine.
 
@@ -107,7 +107,7 @@ Rooms are cut out of solid rock, so a map has no leaks. Drag a box on the plan a
 | Map Explorer | The flag at the top (Ctrl+M) has all maps, Ctrl+F lists what is in the open one |
 | Show | The boxes to tick at the upper right |
 | Problems, Log | The words at the lower left |
-| The green triangle | **Play** starts where the 3D view stands. The list beside it has **Play from the start of the map** |
+| The green triangle | **Play** starts at the map start, the camera or your last position. Choose from the list beside it |
 
 The keys are the same in both.
 
@@ -148,7 +148,7 @@ A new room comes with a lamp. **Light** in the Toolbox makes more: click where o
 
 ![A lamp, with its values on the right](pictures/light.png)
 
-To change the lighting for the whole map, click the empty rock with the **Pointer** (in Classic, click **Map** on the right). Find **Lighting** in Properties. New maps have **Zortch**, the light of the game's own maps. It follows zlightmap by Mutantleg, who made the game, and is used with his permission. **Game** and **Quarry** are the two older settings, and a map keeps the one it has until you change it. The lamps you see while you work are close to it. **Map, Light as in the game** works it out in full. [Building a map](../editor/building.md#draw-something-new) says how lamps add up.
+Choose **Map → Light and map properties** and look for **Quality**. New maps start at **Normal**. Move a lamp and Quarry updates the shadows while you work. **High** takes longer. **Old style** gives hard shadows and **Off** lights the map evenly. In Classic, choose **Lighting** on the **Map** tab. Older maps keep their settings. See [building a map](../editor/building.md#draw-something-new) and [reflections](../editor/reflections.md).
 
 ## Connect things
 
@@ -159,6 +159,10 @@ Click **Connection** in the Toolbox (Shift+C), then the trigger and its target. 
 Switches, dead enemies, trigger boxes, pick-ups and timers can open doors, start lifts, wake enemies, unlock the exit and more. [Things, connections and problems](../editor/things.md) tells the rest, also how F7 finds what is wrong with a map and repairs some of it.
 
 ## Scripts
+
+Choose **View → Rules**. Click **Examples** to start with a rule and change the underlined words. For a guided try, choose **Help → Chapters of the tour → Your first rule**.
+
+![In Two Rooms the vault door opens the first time Hollow 2 dies. Two seconds later the player sees Go!](pictures/rule.png)
 
 Press F4 to open the script beside the map. Select a thing and look for **Script** at the top of the Toolbox (bottom right in Classic). Choose an event and an action. Here the Brute's death triggers a message. Quarry writes a [script](scripting.md) you can edit yourself.
 
@@ -176,9 +180,11 @@ Ctrl+M shows all maps of the mod in the order of play, with a line from each exi
 
 ## Play it
 
-Click the green triangle to play. The list beside it lets you start at the player start or the camera. **F9** always starts at the camera, as does Play in Classic. You can test unsaved changes.
+Click the green triangle to try the map, including unsaved changes. Choose **From the start**, **From the camera** or **From the player** beside it. **F9** and Classic’s **Play** use the camera unless you chose **From the player**.
 
-Use the list beside Play to choose a difficulty, starting weapons and keys, endless health or a full campaign run. Press Alt+F4 to return to Quarry, choose End Game in the game menu or press Esc after the last map.
+Click the game in the map area to play. **F10** releases the mouse. Click **Stop** to return to your map. **Game and plan** shows where you are. After the last map, press Fire on the results screen, then Esc on the next screen.
+
+Use the list beside Play to choose a difficulty, starting weapons and keys, endless health or a full campaign run. Choose **In a window of its own** for a separate game window. Classic and the guided first map use a separate window too.
 
 The game runs in a copy that belongs to Quarry, about 300 MB. Your saved games, your settings and the folder in Steam stay as they are. If your mod needs another one, Quarry takes it from the `mods` folder of your game.
 

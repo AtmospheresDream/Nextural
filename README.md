@@ -12,7 +12,7 @@ You'll need your own copy of Zortch. Nextural includes no game files and leaves 
 
 ## Install
 
-**1.1 is still in beta.** This guide covers [1.1.0-beta.10](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.1.0-beta.10), with online play and Get mods. The latest stable release is [1.0.2](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.0.2).
+**1.1 is still in beta.** This guide covers [1.1.0-beta.11](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.1.0-beta.11), with up to 25 players in one game. The latest stable release is [1.0.2](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.0.2).
 
 Close the game. Download the archive for your computer from the [releases page](https://github.com/AtmospheresDream/Nextural/releases) and unpack it into a new folder outside the game's folder.
 
@@ -20,7 +20,7 @@ Close the game. Download the archive for your computer from the [releases page](
 
 You need Windows Vista with Service Pack 2, Windows 7 with Service Pack 1, or a later version of Windows. Both 32-bit and 64-bit work. Your processor needs SSE2 (Pentium 4, Athlon 64 or newer). On Vista and Windows 7 [a few things are different](#windows-vista-and-windows-7).
 
-1. Unpack all of `nextural-1.1.0-beta.10-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
+1. Unpack all of `nextural-1.1.0-beta.11-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
 2. Double-click `install.cmd`. It looks for the game in your Steam libraries, next to its own folder, on the desktop and in `C:\Games`. If it does not find it, drag `Zortch.exe` from the game's folder onto `install.cmd`. To find that folder in Steam, right-click Zortch and choose **Manage → Browse local files**.
 3. Start the game in Steam as usual. **MODS** is at the bottom right of the main menu.
 
@@ -49,7 +49,7 @@ We've only tested these versions of Windows by setting Wine to Vista or Windows 
 
 ### Linux, with Steam and Proton
 
-Unpack `nextural-1.1.0-beta.10-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
+Unpack `nextural-1.1.0-beta.11-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
 
 ```bash
 tools/nx-install install
@@ -129,7 +129,11 @@ If the game lists different mods, open **Get mods**. Install or update the mods 
 
 Go back to **Multiplayer** and choose **Start & join** or **Use the host's order**. The game restarts once and retries your join code. If you see **Save code**, choose it and restart the game yourself. **Cancel join** clears the saved code. If the session has ended, ask your friend for a new code. With an older host or a very long list of mods, the game may only find out about a different order when it tries to join again.
 
-Up to eight people can play without changing any router settings. The games find each other through nextural.dev. A server then passes the traffic between you so nobody sees another player's IP address.
+Up to 25 people can play together, including the host. Before hosting, set **Player limit** on the Multiplayer page to any number from 2 to 25. The game remembers your choice. A mod can set a lower limit.
+
+The host sees **Upload limit. Sending fewer updates.** when the game reaches its upload budget or the connection slows down. Nearby players and monsters take priority.
+
+The games find each other through nextural.dev. A server then passes the traffic between you so nobody sees another player's IP address.
 
 If you're both running Steam, the server belongs to Steam. Anyone playing without Steam goes through a Cloudflare server (the relay). Everyone else stays on Steam. **The relay isn't switched on yet**, so for now you both need Steam running unless you connect directly. Steam or Cloudflare sees your IP address. So does nextural.dev when you host or join. While Steam is running, other players can see your SteamID, which links to your public Steam profile.
 
@@ -145,6 +149,12 @@ You can also connect directly. You'll see each other's IP addresses, so both of 
 
 You can still host without either service. Forward UDP port 27960 on your router to your computer. Choose **Host → Host with a forwarded port** and replace the address shown with your public IPv4 address. Send your friends the longer code from **Start hosting → Copy join code**. They use it the same way as the short one. The code contains your address, so give it only to people you want to play with.
 
+### Find the others
+
+With more than six players the list on the right shows six at a time. You see people who are down or badly hurt first, then those nearest you. Use **Page Up** and **Page Down** to see the rest. You can also open **MODS → Multiplayer** during play.
+
+Look towards someone to see their name. In a crowd you see at most three names over heads and three arrows at the edge. You can pass each other in doors and lifts. If the start is cramped, give the others room to come in.
+
 ### Talk to the other players
 
 Press **T** to write to everyone in the game. **Enter** sends the line. **Esc** throws it away. Hold **Backspace** to rub out several letters. While you type, you stand still and the monsters keep moving.
@@ -155,9 +165,9 @@ Open chat again to read the last ten messages. If they don't all fit, use **Page
 
 ### Finish a level
 
-When someone reaches the exit, everyone else sees their name and has 10 seconds to catch up. The level ends sooner if everyone still alive gets there. The host can adjust **Exit waits** on the Multiplayer page. Settings range from ending the level immediately to waiting for everyone.
+When someone reaches the exit, everyone else sees their name and has 10 seconds to catch up. The level ends sooner if everyone still alive gets there. The host can adjust **Exit waits** on the Multiplayer page. You can end the level immediately or wait 10, 20, 30 or 60 seconds. **Wait for everyone** gives groups of five or more up to a minute.
 
-The next map starts when everyone has pressed fire, or 10 seconds after the first player does. With **Exit ends at once** the first press is enough. If the host dies, everyone restarts the map. If a guest dies, only that player respawns. The game looks for a spot near the host if the start is too far away or right on top of them. If there's no room, the guest stays at the start.
+The next map starts when everyone has pressed fire, or 10 seconds after the first player does. With **Exit ends at once** the first press is enough. If the host dies, everyone restarts the map. If a guest dies, only that player respawns. The game looks for a spot near the host if the start is too far away or right on top of them. In a group of five or more, guests who have no room wait for a clear spot.
 
 If you joined a game, choose **End Game** to leave. **Join the last session again** on the Multiplayer page takes you back. Hosting again creates a new code. The host can remove a player with **Kick**. The [multiplayer guide](docs/sdk/multiplayer.md#what-the-loader-already-shares) lists what players share.
 
@@ -197,7 +207,7 @@ The game is back to normal. You can keep or delete the folders left behind.
 ## What is known not to work
 
 - Nextural was tested mostly in Wine and in Foehn. It was tried on one real Windows computer so far, and not yet on a real Vista or Windows 7.
-- Playing together was mostly tested with two players and both games on one computer. Two people have played over the internet three times: a whole campaign with 1.0.1, about an hour with 1.1.0-beta.1, and one morning with 1.1.0-beta.3. When this version was packed, nobody had played it over the internet yet, neither through Steam nor through the relay. See the [release notes](https://github.com/AtmospheresDream/Nextural/blob/main/docs/releases/1.1.0-beta.7.md) for fixes since then.
+- The largest local test used a host, a guest and 23 simulated guests. Some frames ran long, especially in Horde. Nobody has tried a full game with 25 people over the internet yet. Two people have played over the internet three times: a whole campaign with 1.0.1, about an hour with 1.1.0-beta.1, and one morning with 1.1.0-beta.3. When this version was packed, nobody had played it over the internet yet, neither through Steam nor through the relay. See the [release notes](https://github.com/AtmospheresDream/Nextural/blob/main/docs/releases/1.1.0-beta.7.md) for fixes since then.
 - In co-op, trains and lifts that run by themselves still run separately. You cannot see another player's pistol shield or wall mine. Some objects still break separately, including jumping barrels and cracked walls. See [what the loader shares](docs/sdk/multiplayer.md#what-the-loader-already-shares).
 - A level can have at most 512 monsters when you play together.
 - On a 4:3 screen the **MODS** button covers part of the ammo count in the pause menu.
@@ -207,7 +217,7 @@ If something goes wrong, `mods/loader.log` and `mods/<name>/log.txt` say what ha
 
 ## Make your own mod
 
-**Quarry** is a separate map editor for Linux and Windows (Vista onwards). Draw a room on the plan and you'll see it in 3D straight away. Add enemies, wire up doors and lifts, or write your own scripts. Press F9 to play the map in Zortch.
+**Quarry** is a separate map editor for Linux and Windows (Vista onwards). Draw a room on the plan and you'll see it in 3D straight away. Choose **View → Rules** to tell a door when to open. Press **F9** to play inside Quarry and **F10** to release the mouse.
 
 The tour walks you through your first map and shows you where to find the tools. Download Quarry from the [releases page](https://github.com/AtmospheresDream/Nextural/releases) or have a look at the [guide with pictures](docs/sdk/editor.md).
 

@@ -80,7 +80,7 @@ Entities are opaque handles. A handle holds an index and a generation number, ne
 | `ent.hp_max` | `number?` | Positive starting health from the game, including on a loaded save. The host supplies it for monsters on guests. Reads `nil` if absent or for a remote player. Current health can exceed it. |
 | `ent.alive` | `boolean` | `false` once dead or stale. |
 | `ent.id` | `number` | Slot index. Stable while valid. Separate from the network ID. |
-| `ent.peer` | `number?` | Read-only player number from `net.peers()`. The host is 1 and guests are 2 to 8. The local player has `net.self()`. Returns `nil` for other entities, stale handles and outside a session. |
+| `ent.peer` | `number?` | Read-only player number from `net.peers()`. The host is 1 and guests are 2 to 25. The local player has `net.self()`. Returns `nil` for other entities, stale handles and outside a session. |
 | `ent:set_hp(hp: number) -> boolean` | | Joined clients and writes to remote players return `false`. The ceiling is starting HP for other entities and the higher of 200 and `player.start_health` for the local player. 0 or less returns `false` and changes nothing on this game build. |
 | `ent:set_pos(pos: vector) -> boolean` | | Clamped to the map bounds. For players and monsters, Y is the centre of the collision box, so `ent:set_pos(ent.pos)` keeps the same height. It is 80 above the floor for a standing player. Too close to a wall they are pushed out of it. Returns `false` for other players. The host still controls monster positions on guests. |
 | `ent:hurt(amount: number, source: Entity?) -> boolean` | | A hit above 0 and at most 1,000,000. Raises `damage` with kind `script`. Armour, difficulty and the target's rules apply. |

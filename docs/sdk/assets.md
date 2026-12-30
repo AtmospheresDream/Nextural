@@ -70,7 +70,7 @@ Ship ordinary files. Links are refused, and so are files with more than one hard
 | `ogg`, `wav` | One or two channels at 8,000–192,000 Hz. Use Ogg Vorbis or RIFF/WAVE PCM with 8-, 16- or 24-bit samples. Mod sounds on a map share a limit of 512 MiB as 16-bit samples, about 50 minutes of stereo at 44,100 Hz. Music does not count. |
 | `surf`, `zone`, `xfnt`, `xms` | XML with no NUL, DOCTYPE or ENTITY declaration. Depth at most 64 and at most 1,000,000 elements. An `xfnt` file needs the same elements and attributes as the game's fonts, with character numbers from 0 to 255. |
 | `mdv4`, `pbin` | Mover meshes and mover paths as `nxmap` and the game's own map editor write them. See the [content checks](../spec/vfs.md#content-checks). |
-| `mdx4` | A mesh whose length, counts and indices agree. At most 131,072 triangles and 262,144 vertices. |
+| `mdx4` | A mesh whose length, counts and indices agree. Models take up to 131,072 triangles and 262,144 vertices. The world mesh takes 393,216 and 786,432. |
 | `xskb`, `xska` | A skeleton with its skin, or an animation. At most 256 bones, 4,095 skin vertices, 4,096 frames and 65,536 poses (bones times frames). Match the bone counts. The loader skips both files and the game uses its own pair if an animation moves more bones than its skeleton has. The game picks animations by frame number, so a replacement keeps the bone order, the frame count and what happens on each frame. |
 | `txt`, `gd`, `luau` | UTF-8 text without NUL. |
 | `script` | Game command text. Use printable ASCII, tab, CR and LF. Limit 1 MiB, 20,000 lines and 512 bytes per line. |
