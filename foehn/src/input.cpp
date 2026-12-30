@@ -35,7 +35,8 @@ static bool clipped, captured, inactive;
 
 static void post(DWORD message, uintptr_t wp, uintptr_t lp)
 {
-	note("input", "message %x %x %x", message, wp, lp);
+	if (message < WM_KEYDOWN || message > WM_CHAR)
+		note("input", "message %x %x %x", message, wp, lp);
 	if (queued < 64) queue[queued++] = {main_window, message, wp, lp, now_ms(), cursor_x, cursor_y};
 }
 

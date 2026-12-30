@@ -14,7 +14,7 @@ static struct {
     int free, doubt, side, looked, turn;
 } marks[NX_NET_PEERS_MAX + 1];
 static int order[NX_NET_PEERS_MAX];
-static coop_box of_mods[32], taken[4 * NX_NET_PEERS_MAX + 8 + NX_COUNT(of_mods)];
+static coop_box of_mods[32], taken[4 * NX_NET_PEERS_MAX + 10 + CHAT_HISTORY + NX_COUNT(of_mods)];
 static int nof_mods, ntaken, listed;
 void (*nx_ui_text_seen)(double left, double top, double wide, double tall);
 static float width, pixels[2];
@@ -135,6 +135,151 @@ static void take_text_of_mods(void)
         take(of_mods[i]);
     }
     nof_mods = 0;
+}
+
+enum { CHAT_BOTTOM = 337, CHAT_TOP = 106, CHAT_SIZE = 11, CHAT_FADE = 2000, CHAT_LEFT = 8, CHAT_PAD = 5 };
+
+typedef struct {
+    char who[NX_NET_PEER_NAME_MAX + 2], row[3][COOP_CHAT_MAX + 1];
+    int size, count, step, prefix;
+    coop_box box;
+} chat_rows;
+
+static float chat_fade(uint64_t age)
+{
+    return age >= COOP_CHAT_MS ? 0 : fminf(1, (COOP_CHAT_MS - (float)age) / CHAT_FADE);
+}
+
+static int chat_place(coop_box *box, float bottom)
+{
+    box->x = CHAT_LEFT;
+    box->y = bottom - box->h;
+    for (int i = 0; i < ntaken; ++i)
+        if (!coop_view_free(box, &taken[i], 1)) {
+            box->y = taken[i].y - box->h - 2;
+            i = -1;
+        }
+    float top = CHAT_TOP;
+    if (box->w > width - 265)
+        for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
+            if (people[id].spoke && id != coop_me())
+                top += POINTER;
+    return box->y >= top;
+}
+
+static float chat_prompt(coop_chat *chat, uint64_t now)
+{
+    char hint[24];
+    snprintf(hint, sizeof hint, "Press %c to chat.", chat->key);
+    if (!chat->hinted) {
+        chat->hinted = 1;
+        chat->hint_at = now;
+    }
+    float seen = chat->typing ? 1 : chat_fade(now - chat->hint_at);
+    if (!seen)
+        return CHAT_BOTTOM;
+    const char *label = chat->typing ? "Say: " : hint;
+    float prefix = (float)nx_text_width(label, strlen(label), CHAT_SIZE) + 4;
+    coop_box box = {0, 0, chat->typing ? floorf(width * 0.4f) : prefix + 2 * CHAT_PAD, 21};
+    if (!chat_place(&box, CHAT_BOTTOM))
+        return CHAT_BOTTOM;
+    take(box);
+    block(box.x, box.y, box.w, box.h, weaker(chat->typing ? TROUGH : PLATE, seen));
+    float x = box.x + CHAT_PAD, y = box.y + 2;
+    write_at(x, y, CHAT_SIZE, weaker(NEWS_COLOUR, seen), label);
+    if (chat->typing) {
+        const char *pages = chat->older ? (chat->offset ? "PgUp PgDn" : "PgUp") : chat->offset ? "PgDn" : "";
+        float end = box.x + box.w - CHAT_PAD;
+        if (*pages) {
+            end -= (float)nx_text_width(pages, strlen(pages), 9);
+            write_at(end, y + 2, 9, NEWS_COLOUR, pages);
+            end -= 6;
+        }
+        const char *s = chat->draft;
+        float wide = (float)nx_text_width(s, strlen(s), CHAT_SIZE);
+        while (*s && x + prefix + wide + 4 > end)
+            wide -= (float)nx_text_width(s++, 1, CHAT_SIZE);
+        if (*s)
+            write_at(x + prefix, y, CHAT_SIZE, 0xffffffff, s);
+        if ((now - chat->typed_at) % 1000 < 550)
+            block(x + prefix + wide + 1, y, 1.5f, 14, 0xffffffff);
+    }
+    return box.y - 3;
+}
+
+static void chat_wrap(chat_rows *r, const coop_chat_line *line, int size)
+{
+    int room = (int)fminf(width - 230, 466);
+    for (;; --size) {
+        const char *s = line->text;
+        strcpy(r->who, line->name);
+        nx_text_cut(r->who, size, size == 6 ? 120 : NAME);
+        strcat(r->who, ":");
+        r->prefix = (int)ceil(nx_text_width(r->who, strlen(r->who), size)) + 5;
+        int wide = 0;
+        r->count = 0;
+        while (*s && r->count < 3) {
+            int before = r->count ? 0 : r->prefix;
+            size_t n = nx_text_fit(s, size, room - before);
+            if (size == 6)
+                while (s[n] && nx_text_width(s, n + 1, size) <= room - before)
+                    ++n;
+            int used = before + (int)ceil(nx_text_width(s, n, size));
+            if (used > wide)
+                wide = used;
+            snprintf(r->row[r->count++], sizeof r->row[0], "%.*s", (int)n, s);
+            for (s += n; *s == ' ';)
+                ++s;
+        }
+        if (!*s || size == 6) {
+            r->size = size;
+            r->step = (int)ceil(1.5 * size) + 1;
+            r->box.w = (float)(wide + 2 * CHAT_PAD);
+            r->box.h = (float)(r->step * r->count + 2);
+            return;
+        }
+    }
+}
+
+static void say_chat(void)
+{
+    coop_chat *chat = &coop.chat;
+    if (!chat->key)
+        return;
+    uint64_t now = nx_net_now_ms();
+    float bottom = chat_prompt(chat, now);
+    chat_rows rows[CHAT_HISTORY];
+    int count = chat->count - chat->offset, fit;
+    if (!chat->typing) {
+        count = count < CHAT_RECENT ? count : CHAT_RECENT;
+        while (count && !chat_fade(now - chat->lines[count - 1].at))
+            --count;
+    }
+    for (int size = CHAT_SIZE; size >= 7; --size) {
+        float y = bottom;
+        for (fit = 0; fit < count; ++fit) {
+            chat_rows *r = &rows[fit];
+            chat_wrap(r, &chat->lines[fit + chat->offset], size);
+            if (!chat_place(&r->box, y))
+                break;
+            y = r->box.y - 1;
+        }
+        if (fit == count)
+            break;
+    }
+    chat->older = chat->typing && fit < count;
+    for (int i = 0; i < fit; ++i) {
+        const coop_chat_line *line = &chat->lines[i + chat->offset];
+        float seen = chat->typing ? 1 : chat_fade(now - line->at);
+        const chat_rows *r = &rows[i];
+        coop_box b = r->box;
+        take(b);
+        block(b.x, b.y, b.w, b.h, weaker(PLATE, seen));
+        float x = b.x + CHAT_PAD, y = b.y + 2;
+        write_at(x, y, (float)r->size, tone(coop_colour(line->id), seen), r->who);
+        for (int j = 0; j < r->count; ++j)
+            write_at(x + (j ? 0 : (float)r->prefix), y + (float)(j * r->step), (float)r->size, tone(0xffffff, seen), r->row[j]);
+    }
 }
 
 static void say_news(void)
@@ -475,8 +620,9 @@ void nx_coop_draw(void)
     if (coop.wire >= 0 && nx.api.ui_text && (state == NX_NET_HOSTING || state == NX_NET_JOINED))
         say_exit();
     if (coop.wire < 0 || !nx.api.ui_text || !nx.ctx->in_level || (state != NX_NET_HOSTING && state != NX_NET_JOINED) ||
-        !coop_local_player(&a))
+        width <= 0)
         return;
-    if (width > 0)
+    say_chat();
+    if (coop_local_player(&a))
         mark_everybody(&a);
 }

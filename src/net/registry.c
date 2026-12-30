@@ -33,7 +33,7 @@ int nx_net_define(nx_net *n, int mod, const char *name, const nx_net_field *fiel
     for (i = 0; i < md->nmsgs; i++)
         if (!strcmp(md->msgs[i].name, name))
             return NX_NET_E_DUP;
-    if (md->nmsgs >= NX_NET_NAMES_PER_MOD)
+    if (md->nmsgs >= nxn_message_limit(md))
         return NX_NET_E_FULL;
     if (nfields < 0 || nfields > NX_NET_FIELDS_MAX || (nfields && !fields))
         return NX_NET_E_FIELD;

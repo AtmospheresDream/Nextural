@@ -219,11 +219,13 @@ fn valid_record(mods: *const Mod, nmods: i32, host: i32, rec: &Record) -> bool {
             return None;
         }
         let m = unsafe { mods.add(usize::from(slot)) };
-        if unsafe { (&raw const (*m).net).read() } == 0 {
+        let net = unsafe { (&raw const (*m).net).read() };
+        if net == 0 {
             return None;
         }
+        let limit = if net == 2 { 17 } else { 16 };
         let rpc = if matches!(rec.kind, 0 | 4)
-            && msg < 16
+            && msg < limit
             && msg < unsafe { (&raw const (*m).nmsgs).read() }
         {
             let msgs = unsafe { (&raw const (*m).msgs).read() };

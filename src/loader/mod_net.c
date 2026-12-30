@@ -381,6 +381,7 @@ int nx_session_over(void) { return host_ended; }
 static void ended(void *ctx, const char *reason)
 {
     (void)ctx;
+    nx_chat_reset();
     memset(local_vars, 0, sizeof local_vars);
     vars_pending = 0;
     pending_map[0] = remote_map[0] = 0;

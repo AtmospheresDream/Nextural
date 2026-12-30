@@ -4,7 +4,18 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { PEOPLE, BEASTS, MEET, READY, GONE, HIT, ENDED, USE, RIDE, ACTS_NOW, TOUCH, HEARD, IMPACT, WORLD_PAGE, PHASE, GEAR };
+enum { PEOPLE, BEASTS, MEET, READY, GONE, HIT, ENDED, USE, RIDE, ACTS_NOW, TOUCH, HEARD, IMPACT, WORLD_PAGE, PHASE, GEAR, CHAT };
+
+enum { COOP_CHAT_MAX = 120, COOP_CHAT_BYTES = COOP_CHAT_MAX + 2, COOP_CHAT_BURST = 5, COOP_CHAT_MS = 10000 };
+
+typedef struct {
+    uint64_t sent[COOP_CHAT_BURST];
+    unsigned next, count;
+} coop_chat_rate;
+
+size_t coop_tell_chat(uint8_t *out, int id, const char *text, size_t len);
+int coop_told_chat(const uint8_t *in, size_t len, int host, int from, unsigned ready);
+int coop_chat_allow(coop_chat_rate *rate, uint64_t now);
 
 enum {
     PRESENT = 1, ALIVE = 2, PAUSED = 4, FINISHED = 8, CROUCHED = 16, IN_AIR = 32, AIMING = 64, KICKING = 128,

@@ -30,6 +30,30 @@ typedef struct {
     double told_at[COOP_KNOWN], then;
 } person;
 
+enum { CHAT_HISTORY = 10, CHAT_RECENT = 6 };
+
+typedef struct {
+    int id;
+    uint64_t at;
+    char name[NX_NET_PEER_NAME_MAX + 1], text[COOP_CHAT_MAX + 1];
+} coop_chat_line;
+
+typedef struct {
+    uint64_t at;
+    unsigned targets;
+    uint8_t data[COOP_CHAT_BYTES];
+} coop_chat_out;
+
+typedef struct {
+    int key, typing, count, hinted, offset, older;
+    uint64_t hint_at, typed_at;
+    char draft[COOP_CHAT_MAX + 1];
+    coop_chat_line lines[CHAT_HISTORY];
+    coop_chat_rate rate[NX_NET_PEERS_MAX + 1];
+    coop_chat_out out[COOP_CHAT_BURST * NX_NET_PEERS_MAX];
+    size_t pending;
+} coop_chat;
+
 typedef struct {
     nx_net *net;
     int wire, joined, level_end, idle, moves, down;
@@ -38,10 +62,15 @@ typedef struct {
     double now, then;
     int32_t *finish;
     coop_clock host;
+    coop_chat chat;
 } coop_session;
 
 extern coop_session coop;
 extern person people[NX_NET_PEERS_MAX + 1];
+
+void coop_chat_frame(int same_map);
+void coop_chat_left(int id);
+void coop_hear_chat(int from, const uint8_t *in, size_t len);
 
 int coop_listed(const char *kind, const char *const *list, size_t n);
 int coop_me(void);

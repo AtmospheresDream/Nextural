@@ -70,6 +70,12 @@ build/coop/compare --players 4 "$at"/horde-far/{host.bin,join.bin,wire.txt,join2
 
 `compare` reads two to eight recordings, host first. Give a traffic log after every guest or leave them all out. It also takes `--lag 130`, to judge against a delay you intend instead of the one it finds.
 
+## Try chat with a keyboard
+
+Use the test loader from `make coop-rig` with a private copy of the game for each player. In each `mods/test_run.txt` set `route = 0` and leave out `film`. In each `mods/coop_test.txt` add `act = 0 keys live`. Once everyone is in the map this gives the game the keyboard and mouse and ends the block on chat. Routes and films keep the block.
+
+Hold W, press T, let go of W and press Esc. Check that the player stops and the menu stays closed. Send a line from each window and check that it appears once in all of them. Repeat with **Text chat** off on the host. The two guests should still see each other's lines. Check the logs and the robot's recording for a distinctive word you typed.
+
 ## Play Horde Co-op
 
 Use `start-near` for [Horde Co-op](../../examples/horde_coop) on the first level. `horde-near` runs the separate hall test.

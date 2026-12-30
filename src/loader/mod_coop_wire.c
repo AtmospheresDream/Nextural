@@ -118,6 +118,52 @@ size_t coop_told_fired(const uint8_t *in, size_t len, coop_fired *f)
     return COOP_FIRED_BYTES + 4 * (size_t)f->n;
 }
 
+static int chat_text(const char *text, size_t len)
+{
+    int visible = 0;
+    if (!text || !len || len > COOP_CHAT_MAX)
+        return 0;
+    for (size_t i = 0; i < len; ++i) {
+        if (text[i] < ' ' || text[i] > '~')
+            return 0;
+        visible |= text[i] != ' ';
+    }
+    return visible;
+}
+
+size_t coop_tell_chat(uint8_t *out, int id, const char *text, size_t len)
+{
+    if (!out || id < 0 || id > NX_NET_PEERS_MAX || !chat_text(text, len))
+        return 0;
+    out[0] = (uint8_t)id;
+    out[1] = (uint8_t)len;
+    memcpy(out + 2, text, len);
+    return len + 2;
+}
+
+int coop_told_chat(const uint8_t *in, size_t len, int host, int from, unsigned ready)
+{
+    if (!in || len < 3 || len > COOP_CHAT_BYTES || in[1] != len - 2)
+        return 0;
+    if (host ? (from <= NX_NET_HOST_ID || in[0]) : from != NX_NET_HOST_ID)
+        return 0;
+    int id = host ? from : in[0];
+    if (id < 1 || id > NX_NET_PEERS_MAX || !(ready & (1u << id)) || !(ready & (1u << NX_NET_HOST_ID)))
+        return 0;
+    return chat_text((const char *)in + 2, len - 2) ? id : 0;
+}
+
+int coop_chat_allow(coop_chat_rate *rate, uint64_t now)
+{
+    if (rate->count == COOP_CHAT_BURST && now - rate->sent[rate->next] < COOP_CHAT_MS)
+        return 0;
+    rate->sent[rate->next] = now;
+    rate->next = (rate->next + 1) % COOP_CHAT_BURST;
+    if (rate->count < COOP_CHAT_BURST)
+        ++rate->count;
+    return 1;
+}
+
 int nx_coop_messages(nx_net *session, int slot)
 {
     static const nx_net_field all[] = {{"all", NX_NET_BLOB}};
@@ -140,5 +186,6 @@ int nx_coop_messages(nx_net *session, int slot)
            nx_net_define(session, slot, "impact", all, 1, 1, 0) == IMPACT &&
            nx_net_define(session, slot, "world", all, 1, 1, 0) == WORLD_PAGE &&
            nx_net_define(session, slot, "phase", all, 1, 0, 0) == PHASE &&
-           nx_net_define(session, slot, "gear", all, 1, 1, 0) == GEAR;
+           nx_net_define(session, slot, "gear", all, 1, 1, 0) == GEAR &&
+           nx_net_define(session, slot, "chat", all, 1, 1, 0) == CHAT;
 }

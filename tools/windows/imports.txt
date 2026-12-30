@@ -446,6 +446,7 @@ user32.dll CreateIconFromResource 2000 api/winuser/nf-winuser-createiconfromreso
 user32.dll CreateIconFromResourceEx 2000 api/winuser/nf-winuser-createiconfromresourceex
 user32.dll CreateIconIndirect 2000 api/winuser/nf-winuser-createiconindirect
 user32.dll CreateWindowExW 2000 api/winuser/nf-winuser-createwindowexw
+user32.dll DefWindowProcA 2000 api/winuser/nf-winuser-defwindowproca
 user32.dll DefWindowProcW 2000 api/winuser/nf-winuser-defwindowprocw
 user32.dll DestroyCursor 2000 api/winuser/nf-winuser-destroycursor
 user32.dll DestroyIcon 2000 api/winuser/nf-winuser-destroyicon

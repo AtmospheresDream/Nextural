@@ -8,6 +8,7 @@ Co-op needs no script. Leave one of the 256 mod slots free for it. The loader dr
 
 | Thing | What each player sees |
 | --- | --- |
+| Text chat | **T** opens the last ten messages and a line to type in. **Enter** sends to everyone and **Esc** cancels. You can still be hurt while you type. **MODS → Multiplayer → Text chat** turns it off for you |
 | Other players | A body with a weapon that stands, runs, aims and falls, a name above it, a direction and distance when it is out of sight, and a line at the right edge with health, `down`, `paused`, `loading`, `at the exit`, `in the menu` or `no answer`. The body is the game's own hero. Crouching, falling, the muzzle flash, the stroke of the wrench and the sound of the weapon are seen and heard as well |
 | Shots of other players | Bullets, beams, flames, grenades and fire on the floor are shown in every game. They are a picture only there and hurt nobody: the damage to monsters is counted once, in the game of the player who fired |
 | Monsters | The host runs them. The others see them in the same places with the same health. Shots from every player count. A monster that a host script spawns appears for everybody |
@@ -29,6 +30,8 @@ Co-op needs no script. Leave one of the 256 mod slots free for it. The loader dr
 | End of a campaign | Everyone sees the end screen with a reminder to press Escape for the main menu. Guests stay connected and start fresh when the host starts another map |
 | Death | A guest restarts alone and gets the keys and switch changes back. If the start is far from the host or right on top of them, the game looks for a free spot nearby. It waits for the host to stand on solid ground. If there is no room, the guest stays at the start. When the host dies and restarts, the map starts again for all, and everybody is told so |
 | Pause | Only the player who opens the menu stops. The others see `paused`, and while the host is paused the monsters stand still for all |
+
+Chat works without a script. Scripts cannot read or send chat messages. See [the keys and settings](../../README.md#talk-to-the-other-players) and [the message format](../spec/net.md#text-chat).
 
 For a script, another player is an entity like this player: its `kind` is `player`, `world.find("player")` returns it while it is alive and up, and `hp` is that player's health. A script cannot use `set_hp` or `set_pos` on another player. A guest cannot use `set_hp` at all.
 

@@ -480,6 +480,61 @@ static void news(void)
     state = NX_NET_HOSTING;
 }
 
+static int chat_lines(void)
+{
+    draw();
+    inside();
+    displays_of_the_game();
+    apart(2.1);
+    return called("line ");
+}
+
+static void chat(void)
+{
+    coop.chat = (coop_chat){.key = 'T', .count = CHAT_HISTORY, .typing = 1};
+    memset(coop.chat.draft, 'W', COOP_CHAT_MAX);
+    for (int i = 0; i < CHAT_HISTORY; ++i) {
+        coop_chat_line *line = &coop.chat.lines[i];
+        line->at = now;
+        line->id = ME;
+        strcpy(line->name, name);
+        snprintf(line->text, sizeof line->text, "line %d", i);
+    }
+    assert(chat_lines() == CHAT_HISTORY);
+    coop.chat.typing = 0;
+    assert(chat_lines() == CHAT_RECENT);
+    now += COOP_CHAT_MS - 1000;
+    assert(chat_lines() == CHAT_RECENT);
+    now += 1000;
+    assert(!chat_lines());
+    coop.chat.typing = 1;
+    assert(chat_lines() == CHAT_HISTORY);
+    coop.chat.count = 1;
+    coop.chat.draft[0] = 0;
+    memset(coop.chat.lines[0].text, 'W', COOP_CHAT_MAX);
+    nx_coop_say("One player is waiting at the exit.");
+    assert(!chat_lines());
+    size_t letters = 0;
+    int rows = 0;
+    for (int i = 0; i < nboxes; ++i) {
+        size_t n = strspn(boxes[i].text, "W");
+        if (n > 1 && !boxes[i].text[n]) {
+            ++rows;
+            letters += n;
+        }
+    }
+    assert(letters == COOP_CHAT_MAX && rows <= 3);
+    coop.chat.count = CHAT_HISTORY;
+    for (int i = 1; i < CHAT_HISTORY; ++i)
+        coop.chat.lines[i] = coop.chat.lines[0];
+    assert(!chat_lines() && coop.chat.older);
+    mod_draws = 1;
+    assert(!chat_lines() && coop.chat.older);
+    mod_draws = 0;
+    nx_coop_say("");
+    coop.chat = (coop_chat){0};
+}
+
 static void game_messages(void)
 {
     const char *line = "Not saved: the game cannot write to its save folder, and this line goes on for as long as a line may be.";
@@ -503,8 +558,8 @@ static void game_messages(void)
 
 int main(void)
 {
-    static const int32_t screens[][2] = {{1024, 768}, {1280, 720}, {1920, 1080}, {2560, 1600}, {3440, 1440}, {1280, 1024}};
-    static const double edges[][2] = {{-0.8, 640.8}, {-80.6, 720.6}, {-80.6, 720.6}, {-54, 694}, {-141.84, 781.84}, {0, 640}};
+    static const int32_t screens[][2] = {{640, 480}, {1024, 768}, {1280, 720}, {1920, 1080}, {2560, 1600}, {3440, 1440}, {1280, 1024}};
+    static const double edges[][2] = {{-0.8, 640.8}, {-0.8, 640.8}, {-80.6, 720.6}, {-80.6, 720.6}, {-54, 694}, {-141.84, 781.84}, {0, 640}};
     nx.ctx = &run;
     run.in_level = 1;
     nx.api = (nx_game_api){.ui_text = ui_text, .ui_rect = ui_rect, .ent_ori = look};
@@ -528,6 +583,7 @@ int main(void)
             for (int id = 1; id <= GUESTS; ++id)
                 people[id].shown[2] = 31000;
             news();
+            chat();
         }
     }
     game_messages();

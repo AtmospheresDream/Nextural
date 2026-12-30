@@ -1757,7 +1757,7 @@ nx_net *nx_net_create(const nx_net_config *cfg)
         memcpy(n->mods[i].id, cfg->mod_ids[i], l);
         n->mods[i].net = cfg->mod_net ? cfg->mod_net[i] : 0;
         if (n->mods[i].net) {
-            n->mods[i].msgs = (nxn_msg *)calloc(NX_NET_NAMES_PER_MOD, sizeof(nxn_msg));
+            n->mods[i].msgs = (nxn_msg *)calloc(nxn_message_limit(&n->mods[i]), sizeof(nxn_msg));
             n->mods[i].vars = (nxn_var *)calloc(NX_NET_VARS_PER_MOD, sizeof(nxn_var));
             if (!n->mods[i].msgs || !n->mods[i].vars)
                 goto fail;

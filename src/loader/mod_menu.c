@@ -1167,6 +1167,9 @@ static void network(void)
     nx_steps_background();
     aside = aside && !status && nx_match_lines();
     label(20, "Multiplayer");
+    if (page == NETWORK && button(87, 398, 8, 222, nx_chat_enabled() ? "Text chat: on" : "Text chat: off") &&
+        !nx_chat_toggle())
+        nx_notice("Could not save the chat setting. It lasts until you close the game.");
     if (page == BANS && status == 1) {
         char names[8][96];
         int indices[8];

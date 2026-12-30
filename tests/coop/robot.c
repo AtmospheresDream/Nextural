@@ -2,10 +2,17 @@
 #define nx_steps_open steps_open
 #define nx_steps_awake steps_awake
 #define nx_steps_frame steps_frame
+#define person steps_person
+#define NOBODY STEPS_NOBODY
+#define STAYS STEPS_STAYS
 #include "../../src/loader/mod_steps.c"
+#undef STAYS
+#undef NOBODY
+#undef person
 #undef nx_steps_open
 #undef nx_steps_awake
 #undef nx_steps_frame
+#include "nx_film.h"
 #include "nx_menu.h"
 #include "robot.h"
 
@@ -29,7 +36,7 @@ static struct {
     int role, port, shots, die, kill, late, waiting, has_place, stage, duel, show, only, duck, blow, leave, save, load, loaded, flood;
     float keep, yaw, angle, watch, pace;
     vec place;
-    int stops, pause, press, players, seat, share, rows, puzzle;
+    int stops, pause, press, players, seat, share, rows, puzzle, film;
     stop stop[STOPS];
 } plan;
 
@@ -170,6 +177,12 @@ void nx_steps_open(int route)
     if (plan.role == JOINS && (!plan.seat || plan.seat >= plan.players))
         plan.seat = 1;
     nx_log("coop robot: role %d port %d seat %d of %d", plan.role, plan.port, plan.seat + 1, plan.players);
+}
+
+void coop_test_film(void)
+{
+    plan.film = 1;
+    nx_film_open();
 }
 
 int coop_test_start(const char *map, int skill)

@@ -12,7 +12,7 @@ You'll need your own copy of Zortch. Nextural includes no game files and leaves 
 
 ## Install
 
-**1.1 is still in beta.** This guide covers [1.1.0-beta.9](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.1.0-beta.9), with online play and Get mods. The latest stable release is [1.0.2](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.0.2).
+**1.1 is still in beta.** This guide covers [1.1.0-beta.10](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.1.0-beta.10), with online play and Get mods. The latest stable release is [1.0.2](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.0.2).
 
 Close the game. Download the archive for your computer from the [releases page](https://github.com/AtmospheresDream/Nextural/releases) and unpack it into a new folder outside the game's folder.
 
@@ -20,7 +20,7 @@ Close the game. Download the archive for your computer from the [releases page](
 
 You need Windows Vista with Service Pack 2, Windows 7 with Service Pack 1, or a later version of Windows. Both 32-bit and 64-bit work. Your processor needs SSE2 (Pentium 4, Athlon 64 or newer). On Vista and Windows 7 [a few things are different](#windows-vista-and-windows-7).
 
-1. Unpack all of `nextural-1.1.0-beta.9-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
+1. Unpack all of `nextural-1.1.0-beta.10-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
 2. Double-click `install.cmd`. It looks for the game in your Steam libraries, next to its own folder, on the desktop and in `C:\Games`. If it does not find it, drag `Zortch.exe` from the game's folder onto `install.cmd`. To find that folder in Steam, right-click Zortch and choose **Manage → Browse local files**.
 3. Start the game in Steam as usual. **MODS** is at the bottom right of the main menu.
 
@@ -49,7 +49,7 @@ We've only tested these versions of Windows by setting Wine to Vista or Windows 
 
 ### Linux, with Steam and Proton
 
-Unpack `nextural-1.1.0-beta.9-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
+Unpack `nextural-1.1.0-beta.10-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
 
 ```bash
 tools/nx-install install
@@ -144,6 +144,16 @@ The relay has daily and monthly limits. As it approaches either limit, it reserv
 You can also connect directly. You'll see each other's IP addresses, so both of you have to agree first. Switch on **Direct connections** under **Host** if you're hosting or **Join** if you're joining. Both switches reset when you restart. A direct connection isn't always possible, especially over a mobile network.
 
 You can still host without either service. Forward UDP port 27960 on your router to your computer. Choose **Host → Host with a forwarded port** and replace the address shown with your public IPv4 address. Send your friends the longer code from **Start hosting → Copy join code**. They use it the same way as the short one. The code contains your address, so give it only to people you want to play with.
+
+### Talk to the other players
+
+Press **T** to write to everyone in the game. **Enter** sends the line. **Esc** throws it away. Hold **Backspace** to rub out several letters. While you type, you stand still and the monsters keep moving.
+
+Open chat again to read the last ten messages. If they don't all fit, use **Page Up** and **Page Down** to scroll. You can write up to 120 characters at a time, with up to five messages in ten seconds. Use plain English letters, numbers and punctuation. Accents and emoji aren't supported yet.
+
+**MODS → Multiplayer → Text chat** turns chat off for you. To change the key, close the game and put `on Y` in `mods/chat.txt`, for example. Choose a free letter from A to Z. The default is `on T`.
+
+### Finish a level
 
 When someone reaches the exit, everyone else sees their name and has 10 seconds to catch up. The level ends sooner if everyone still alive gets there. The host can adjust **Exit waits** on the Multiplayer page. Settings range from ending the level immediately to waiting for everyone.
 

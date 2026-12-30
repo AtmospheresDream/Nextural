@@ -70,6 +70,8 @@ int nx_coop_follows(void) { return coop.joined && people[NX_NET_HOST_ID].flags &
 
 void nx_coop_round(void)
 {
+    coop.chat.pending = 0;
+    coop_chat_frame(0);
     nx_coop_reset_down();
     for (int i = 1; i <= NX_NET_PEERS_MAX; ++i)
         people[i].body.gen = people[i].ready = 0;
@@ -96,6 +98,7 @@ void nx_coop_left(int peer)
         return;
     coop_drop_body(&people[peer]);
     memset(&people[peer], 0, sizeof people[peer]);
+    coop_chat_left(peer);
     coop_text_left(peer);
     coop_doors_left(peer);
     coop_lifts_left(peer);
@@ -229,6 +232,11 @@ void nx_coop_message(int from, int msg, const nx_net_value *v, int n)
         return;
     if (!coop.net || from < 1 || from > NX_NET_PEERS_MAX || (coop.moves && msg != PEOPLE))
         return;
+    if (msg == CHAT) {
+        if (n == 1)
+            coop_hear_chat(from, (const uint8_t *)v[0].str, v[0].len);
+        return;
+    }
     if (msg >= IMPACT && msg <= GEAR) {
         if (n == 1 && v && v[0].str && v[0].len <= NX_NET_BLOB_MAX)
             coop_hear_map(from, msg, (const uint8_t *)v[0].str, v[0].len);
@@ -287,6 +295,7 @@ void nx_coop_frame(nx_net *session, int tick, int same_map)
         if (coop.down)
             nx_coop_reset_down();
         if (coop.joined) {
+            nx_chat_reset();
             coop_exit_alone();
             for (int i = 1; i <= NX_NET_PEERS_MAX; ++i)
                 nx_coop_left(i);
@@ -308,6 +317,7 @@ void nx_coop_frame(nx_net *session, int tick, int same_map)
     }
     if (same_map)
         coop_exit_frame(tick);
+    coop_chat_frame(same_map);
     coop_share_people(same_map);
     if (same_map)
         coop_rows_frame();

@@ -40,6 +40,7 @@ The loader builds for i686-w64-mingw32 with C99 and an x86 call thunk. The DLL s
 | `engine_breakables.inc` | Matches a placement to an object, watches the game's damage and drop calls and applies a break or a saved state |
 | `mod_coop_lifts.c` | Co-op: lifts |
 | `mod_coop_exit.c` | Co-op: the end of a level, who waits for whom, and the way to the next map |
+| `mod_coop_chat.c` | Co-op chat, the key and setting, the last ten lines and delivery through the host |
 | `mod_coop_text.c`, `mod_coop_name.h` | Co-op: names and texts on the screen. They keep clear of the game's own displays, see below |
 | `mod_coop_view.c`, `mod_coop_view.h` | Co-op: from a point in the world to a place on the screen, and places for boxes that must not cover each other |
 | `mod_coop_wire.c`, `mod_coop_wire.h` | Co-op: the list of messages |
@@ -86,7 +87,9 @@ co-op: 123 deaths, 0 shown late, 1 did not agree, 762 of 762 shots shown
 
 The game's own displays, in units of the 2D layer, with L and R for the left and the right edge of the screen: messages L+3 from y 3 down, 10 units a line; boss, big message and row of weapons in the middle, y 25-84; scuba mask R-95 to R-14, y 24-116; keys L+14 to L+65, y 343-371; armour and health L+5 to L+131, y 380-475; ammunition R-100 to R-3, y 411-479; `USE` and the like in the middle, y 416-435. So the list of players starts at y 125 at the right edge, the pointers to players keep between y 118 and 410, and the news lines end at y 412 in the middle and grow upwards. On the end screen of a level they end at y 379, because some levels show that screen upside down, and then the title stands at the bottom, from y 403 on.
 
-`make test-loader-edges` draws all of it at six screen sizes with eight players and the widest names, and fails when a text leaves the screen or lies over another one or over a display of the game. `make test-loader-features` does the same for the pages of the menu. `foehn/tools/edges` takes pictures of all of it in the real game.
+Chat fits between the game's messages and the keys on the left. When a player opens the line, `play_input` in `mod_steps.c` releases held keys and mouse buttons and takes the typing before the game can act on it. The host checks the sender and the rate. If a player's send queue fills, the host tries again in order for up to ten seconds. Chat stays in memory and leaves no text in the log.
+
+`make test-loader-edges` draws all of it at seven screen sizes with eight players and the widest names, and fails when a text leaves the screen or lies over another one or over a display of the game. `make test-loader-features` does the same for the pages of the menu. `foehn/tools/edges` takes pictures of all of it in the real game.
 
 ## The picture behind the pause menu
 

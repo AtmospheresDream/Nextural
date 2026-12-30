@@ -37,6 +37,10 @@ static void do_act(const char *what, const char *map)
     else if (!strcmp(what, "keys")) {
         nx_swap_import("DispatchMessageA", (nx_fn)game_dispatch);
         nx_swap_import("GetCursorPos", (nx_fn)game_cursor);
+        if (!run.route && !plan.film && !strcmp(map, "live")) {
+            nx.ctx->test_run = 0;
+            nx_steps_background();
+        }
     } else if (!strcmp(what, "end"))
         *(int *)(uintptr_t)nx_addr_of("level.end") = atoi(map);
     else if (!strcmp(what, "leave"))

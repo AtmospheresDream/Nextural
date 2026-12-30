@@ -152,11 +152,11 @@ A malformed packet is dropped. Each drop after step 5 counts against the peer as
 
 ### Handshake
 
-1.1.0-beta.5 uses handshake 8. 1.1.0-beta.6 uses handshake 9. Handshake 10 adds Steam and the relay. A host refuses a guest with another number at HELLO, with reason `version`. If the two copies have the same version label, install the same build on both computers.
+1.1.0-beta.5 uses handshake 8. 1.1.0-beta.6 uses handshake 9. Handshake 10 adds Steam and the relay. **1.1.0-beta.10 uses handshake 11** for [text chat](#text-chat). A host refuses a guest with another number at HELLO, with reason `version`. If the two copies have the same version label, install the same build on both computers.
 
 Handshake 10 has the packets of handshake 9. The number is new so that games with and without the hidden ways refuse each other with a sentence instead of half working together. Handshake 9 matches things by their row in the map file. It tells everybody what the host's gates, fields, counters and timers do, and hands the whole state to a player who comes later. Lifts still work as in beta.5.
 
-1. **HELLO** (client to host), session id 0. Send the handshake version (u8, currently 10), a 16-byte client nonce, the version of Nextural (4 u16: major, minor, patch, beta, where beta 0 is a release), the player name (u8 length and up to 24 bytes) and padding to at least 512 bytes per datagram. The packet header version is 1. A host rejects another handshake version with `version`. Version and name are there since handshake 7, so that the host can say who has which version. They are read only from a HELLO with 7 or more.
+1. **HELLO** (client to host), session id 0. Send the handshake version (u8, currently 11), a 16-byte client nonce, the version of Nextural (4 u16: major, minor, patch, beta, where beta 0 is a release), the player name (u8 length and up to 24 bytes) and padding to at least 512 bytes per datagram. The packet header version is 1. A host rejects another handshake version with `version`. Version and name are there since handshake 7, so that the host can say who has which version. They are read only from a HELLO with 7 or more.
 2. **CHALLENGE** (host to client). Send the client nonce, the session id (u32 LE), a 16-byte cookie, the host's SteamID64 (u64 LE, zero when Steam is unavailable and on the hidden ways) and the public key of the host for this session (32 bytes). The host truncates `HMAC-SHA256(cookie key, client address, client port, time slot)` to 16 bytes. The cookie key is random per session. The host accepts the current and previous 10-second slots. A CHALLENGE is 104 bytes including header and tag. The client ignores one with another nonce. Only the HELLO rate limiter keeps per-source state before JOIN.
 3. **JOIN** (client to host). Send the cookie, client nonce, the public key of the client for this session (32 bytes), player name (u8 length and up to 24 bytes), game build hash and mod-set hash (32 bytes each), net-schema hash (16 bytes), order tag and clash tag (8 bytes each, see below). Append the claimed SteamID64 (u64 LE), ticket length (u16 LE) and that many ticket bytes. A client with Steam requests a ticket bound to the SteamID64 in CHALLENGE and reuses it for retries. If either side lacks Steam or ticket acquisition fails, send zero for both identity and length. The ticket cap is **730 bytes**. Then u8 `has` and, if it is 1, a signed statement of 110 bytes about the player’s nextural.dev account ([online.md](online.md)) and a signature of 64 bytes, made with the client's key pair over `"nextural seat 1\n"`, the public key of the host, the client nonce and the cookie. The statement names the client's public key, so only the game that asked for it can sign, and what it signs is good for this host and this cookie alone. With the longest name, JOIN uses at most 1,100 payload bytes and 1,128 datagram bytes.
 4. **WELCOME** (host to client): the client nonce, the 16-byte host salt, the peer id, the peer list, the current map name, the map epoch, the session seed, then a snapshot. Or **REJECT** with a reason: `full`, `build`, `mods`, `schema`, `version`, `banned`, `busy`, `signed`, `order`. `signed` comes after the check of the cookie when the host lets in signed-in players only and the statement is missing or wrong. Three reasons carry more, at most 1,000 bytes, and any other length or an extra byte makes the packet malformed:
@@ -270,7 +270,7 @@ The game's level lookup returns 0 both for a name it does not know and for the f
 
 ### Co-op layer
 
-`nx_coop_define` registers sixteen messages in the last slot, `_coop`. With 256 enabled mods there is no slot left for co-op. The messages pass the same schema checks as mod messages and have their own [rate limits](#rate-limits).
+`nx_coop_define` registers seventeen messages in the last slot, `_coop`. With 256 enabled mods there is no slot left for co-op. The messages pass the same schema checks as mod messages and have their own [rate limits](#rate-limits).
 
 | Number | Message | From | Channel | Content |
 |-|-|-|-|-|
@@ -289,7 +289,18 @@ The game's level lookup returns 0 both for a name it does not know and for the f
 | 12 | `impact` | client | reliable | Break or shot operation in the client's game |
 | 13 | `world` | host | reliable | Pages for a new player, accepted operations and corrections |
 | 14 | `phase` | both ways | unreliable | Damage, health and repeated operations |
-| 15 | `gear` | reserved | reliable | No records yet |
+| 15 | `gear` | both ways | reliable | Dynamite, operation 10 |
+| 16 | `chat` | guest to host, host to everyone | reliable | One `blob` per line |
+
+#### Text chat
+
+The record is a `u8` sender, a `u8` length and exactly that many bytes of text. No terminator. The sender, host and receiver accept 1 to 120 printable ASCII bytes (32 to 126), with at least one character other than a space. They discard a bad line in full.
+
+A guest puts zero in the sender byte and sends only to the host. The host takes the player number from the connection and sends the numbered line to all ready guests, including the writer. For its own lines the host puts 1. A guest accepts chat only from the host. The name comes from the player list. A line from a player who has yet to be ready or has left is ignored.
+
+The sender and the host each allow five lines per player in any ten seconds. Extra lines are dropped quietly. The usual [traffic limits](#rate-limits) still apply. Switching chat off hides it locally. A host who switches it off still passes messages between guests.
+
+Chat stays in memory for the session. Keep the text out of logs, crash reports, recordings and script events. Only the setting and key go in `mods/chat.txt` (default `on T`).
 
 #### The map messages
 

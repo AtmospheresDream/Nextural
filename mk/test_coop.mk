@@ -9,7 +9,7 @@ $(COOP_REC)/mod_coop_text.o: $(LOADER_DIR)/mod_coop_text.c $$(LOADER_FEATURE_HEA
 
 $(COOP_REC)/mod_testrun.o: $(LOADER_DIR)/mod_testrun.c $$(LOADER_FEATURE_HEADERS) mk/test_coop.mk
 	@mkdir -p $(dir $@)
-	$(WIN32_CC) $(CFLAGS_COOP_REC) -Dnx_menu_start=coop_test_start -c -o $@ $<
+	$(WIN32_CC) $(CFLAGS_COOP_REC) -Dnx_menu_start=coop_test_start -Dnx_film_open=coop_test_film -c -o $@ $<
 
 $(COOP_REC)/%.o: tests/coop/%.c $(wildcard tests/coop/*.h tests/coop/*.inc) $(LOADER_DIR)/mod_steps.c $$(LOADER_FEATURE_HEADERS) mk/test_coop.mk
 	@mkdir -p $(dir $@)

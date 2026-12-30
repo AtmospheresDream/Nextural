@@ -940,7 +940,7 @@ static void test_decoders(void)
     CHECK(nxn_dec_hello(&h, 512, &hp) && hp.version == 1 && !hp.name_len && !hp.build[0]);
     memcpy(tmp + 17, "\1\0\2\0\3\0\4\1\3eve", 12);
     tmp[0] = 7;
-    CHECK(NXN_VERSION == 1 && NXN_HANDSHAKE_VERSION == 10 && NXN_HELLO_NAMED == 7);
+    CHECK(NXN_VERSION == 1 && NXN_HANDSHAKE_VERSION == 11 && NXN_HELLO_NAMED == 7);
     CHECK(nxn_dec_hello(&h, 512, &hp) && hp.build[0] == 1 && hp.build[1] == 2 && hp.build[2] == 3 && hp.build[3] == 260);
     CHECK(hp.name == tmp + 26 && hp.name_len == 3);
     tmp[25] = 25;
@@ -1325,6 +1325,61 @@ static void test_session_basic(world *w)
     w_free(w);
 }
 
+static void test_chat(void)
+{
+    uint8_t b[COOP_CHAT_BYTES + 1];
+    char text[121];
+    const unsigned host = 1u << 1, guest = 1u << 8, ready = host | guest;
+    memset(text, 'w', sizeof text);
+    CHECK(!coop_tell_chat(b, 0, text, sizeof text));
+    CHECK(!coop_tell_chat(b, 0, "", 0));
+    CHECK(!coop_tell_chat(b, 0, "   ", 3));
+    CHECK(!coop_tell_chat(b, -1, text, 1) && !coop_tell_chat(b, 9, text, 1));
+    CHECK(coop_tell_chat(b, 0, text, 120) == 122);
+    CHECK(b[0] == 0 && b[1] == 120 && !memcmp(b + 2, text, 120));
+    for (size_t cut = 0; cut < 122; ++cut)
+        CHECK(!coop_told_chat(b, cut, 1, 8, ready));
+    b[122] = '!';
+    CHECK(!coop_told_chat(b, 123, 1, 8, ready));
+    b[1] = 121;
+    CHECK(!coop_told_chat(b, 123, 1, 8, ready));
+    b[1] = 120;
+    CHECK(coop_told_chat(b, 122, 1, 8, ready) == 8);
+    CHECK(!coop_told_chat(b, 122, 1, 8, host) && !coop_told_chat(b, 122, 1, 8, guest));
+    CHECK(!coop_told_chat(b, 122, 1, 1, ready) && !coop_told_chat(b, 122, 1, 9, ~0u));
+    CHECK(!coop_told_chat(b, 122, 0, 1, ready));
+    for (int id = 1; id <= 255; ++id) {
+        b[0] = (uint8_t)id;
+        CHECK(!coop_told_chat(b, 122, 1, 8, ready));
+        CHECK(!coop_told_chat(b, 122, 0, 8, ready));
+        CHECK(coop_told_chat(b, 122, 0, 1, ready) == (id == 1 || id == 8 ? id : 0));
+    }
+    b[0] = 8;
+    CHECK(!coop_told_chat(b, 122, 0, 1, host) && !coop_told_chat(b, 122, 0, 1, guest));
+    for (int ch = 0; ch <= 255; ++ch) {
+        int ok = ch >= 32 && ch <= 126;
+        char line[] = {'a', (char)ch, 'b'};
+        CHECK(coop_tell_chat(b, 0, line, 3) == (ok ? 5u : 0u));
+        uint8_t record[] = {0, 3, 'a', (uint8_t)ch, 'b'};
+        CHECK(coop_told_chat(record, sizeof record, 1, 8, ready) == (ok ? 8 : 0));
+        record[0] = 8;
+        CHECK(coop_told_chat(record, sizeof record, 0, 1, ready) == (ok ? 8 : 0));
+    }
+    CHECK(!coop_told_chat((const uint8_t[]){0, 2, ' ', ' '}, 4, 1, 8, ready));
+    CHECK(!coop_told_chat((const uint8_t[]){0, 2, 0xc0, 0x80}, 4, 1, 8, ready));
+    CHECK(!coop_tell_chat(b, 0, "\xc3\xa4", 2));
+
+    coop_chat_rate first = {0}, second = {0};
+    for (unsigned i = 0; i < 5; ++i)
+        CHECK(coop_chat_allow(&first, i * 100));
+    for (unsigned i = 500; i < 10000; i += 100)
+        CHECK(!coop_chat_allow(&first, i));
+    CHECK(coop_chat_allow(&second, 9999));
+    CHECK(coop_chat_allow(&first, 10000));
+    CHECK(!coop_chat_allow(&first, 10099));
+    CHECK(coop_chat_allow(&first, 10100));
+}
+
 static void test_shared_map(world *w)
 {
     const char *ids[] = {"_coop"};
@@ -1341,9 +1396,13 @@ static void test_shared_map(world *w)
         CHECK(n && nx_coop_messages(n, 0));
         nx_net_direct(n, 1);
         static const char *const messages[] = {"people", "beasts", "meet", "ready", "gone", "hit", "ended", "use",
-                                               "ride", "acts", "touch", "heard", "impact", "world", "phase", "gear"};
-        for (int msg = 0; msg < 16; ++msg)
+                                               "ride", "acts", "touch", "heard", "impact", "world", "phase", "gear", "chat"};
+        for (int msg = 0; msg <= CHAT; ++msg)
             CHECK(nx_net_find(n, 0, messages[msg]) == msg);
+        nx_net_msg_info info;
+        CHECK(CHAT == 16 && nx_net_msg_info_get(n, 0, CHAT, &info) == NX_NET_OK && info.reliable && !info.rpc &&
+              info.nfields == 1 && info.fields[0].type == NX_NET_BLOB);
+        CHECK(nx_net_define(n, 0, "extra", NULL, 0, 1, 0) == NX_NET_E_FULL);
         game[i] = h_add(&w->h, n, (uint16_t)(41000 + i), (uint64_t)(1000 + i));
         game[i]->ip += (uint32_t)i;
         if (!i)
@@ -1397,6 +1456,24 @@ static void test_shared_map(world *w)
     steps(w, 3, 10);
     CHECK(w->ev[1].msgs == 1 && w->ev[2].msgs == 2 && w->ev[3].msgs == 3);
     CHECK(w->ev[2].last_msg == PHASE && w->ev[3].last_msg == PHASE);
+    uint8_t line[COOP_CHAT_BYTES];
+    nx_net_value chat = {.str = (const char *)line, .len = coop_tell_chat(line, 0, "here", 4)};
+    CHECK(!nx_net_send(game[1]->n, 0, NX_NET_HOST_ID, CHAT, &chat, 1));
+    CHECK(nx_net_send(game[2]->n, 0, NX_NET_HOST_ID, CHAT, &chat, 1));
+    steps(w, 3, 10);
+    const unsigned ready = (1u << 1) | (1u << 3) | (1u << 4);
+    CHECK(host->last_msg == CHAT && host->last_from == 3 && w->ev[3].msgs == 3);
+    int id = coop_told_chat((const uint8_t *)host->vals[0].str, host->vals[0].len, 1, host->last_from, ready);
+    CHECK(id == 3);
+    chat.len = coop_tell_chat(line, id, "here", 4);
+    CHECK(nx_net_send(game[0]->n, 0, NX_NET_TO_ALL, CHAT, &chat, 1));
+    steps(w, 3, 10);
+    CHECK(w->ev[1].msgs == 1 && w->ev[2].msgs == 3 && w->ev[3].msgs == 4);
+    for (int i = 2; i <= 3; ++i) {
+        evlog *e = &w->ev[i];
+        CHECK(e->last_msg == CHAT && e->last_from == 1 && e->vals[0].len == 6 && !memcmp(e->vals[0].str, line, 6));
+        CHECK(coop_told_chat((const uint8_t *)e->vals[0].str, e->vals[0].len, 0, e->last_from, ready) == 3);
+    }
     w_free(w);
 }
 
@@ -1795,9 +1872,10 @@ static void test_hello(world *w)
     CHECK(!w->ev[0].refused_version[0]);
     nxn_receive(w->host->n, LOOPBACK + 80, 50002, buf, len);
     CHECK(w->ev[0].refusals == 1 && w->host->n->nrefused == 1);
+    const uint8_t incompatible[] = {7, 10, NXN_HANDSHAKE_VERSION + 1};
     for (i = 0; i < 3; ++i) {
         w->h.qn = 0;
-        len = hello_named(key, (uint8_t)(i == 2 ? NXN_HANDSHAKE_VERSION + 1 : 7 + i), "Kim", buf);
+        len = hello_named(key, incompatible[i], "Kim", buf);
         nxn_receive(w->host->n, LOOPBACK + 83 + (uint32_t)i, 50005, buf, len);
         CHECK(w->ev[0].refusals == 2 + i && !strcmp(w->ev[0].refused_name, "Kim") && w->ev[0].refused_version[3] == 5);
         CHECK(w->h.qn == 1 && w->h.q[0].len == NXN_MIN + 25 && !memcmp(w->h.q[0].buf + NXN_HDR + 17, "\1\0\1\0\0\0\4", 8));
@@ -4521,6 +4599,7 @@ static void test_two_process(void)
 
 int main(int argc, char **argv)
 {
+    test_chat();
     if (argc == 2 && !strcmp(argv[1], "--decoders-only")) {
         test_frame();
         test_utf8();

@@ -72,6 +72,7 @@ typedef BOOL(WINAPI *swap_fn)(HDC);
 typedef BOOL(WINAPI *peek_fn)(MSG *, HWND, UINT, UINT, UINT);
 typedef void(__fastcall *stand_fn)(void *player, float x, float y, float z);
 static dispatch_fn game_dispatch;
+static dispatch_fn play_dispatch;
 static cursor_fn game_cursor;
 static library_fn game_library;
 static swap_fn game_swap;
@@ -299,9 +300,93 @@ int nx_steps_idle_hook(void)
     return game_peek != NULL;
 }
 
+enum { FREE_KEY, RELEASED_KEY, CHAT_KEY };
+static struct {
+    LPARAM press;
+    int state;
+} play_keys[256];
+
+static void release_controls(const MSG *m)
+{
+    MSG up = *m;
+    up.message = WM_KEYUP;
+    for (unsigned i = 0; i < NX_COUNT(play_keys); ++i) {
+        if (!play_keys[i].press)
+            continue;
+        up.wParam = i >= VK_LSHIFT && i <= VK_RMENU ? VK_SHIFT + (i - VK_LSHIFT) / 2 : i;
+        up.lParam = play_keys[i].press | 0xc0000000u;
+        play_dispatch(&up);
+        play_keys[i].press = 0;
+        play_keys[i].state = RELEASED_KEY;
+    }
+    static const UINT buttons[] = {WM_LBUTTONUP, WM_RBUTTONUP, WM_MBUTTONUP, WM_XBUTTONUP, WM_XBUTTONUP};
+    for (unsigned i = 0; i < NX_COUNT(buttons); ++i) {
+        up.message = buttons[i];
+        up.wParam = i < 3 ? 0 : (i - 2) << 16;
+        up.lParam = 0;
+        play_dispatch(&up);
+    }
+}
+
+static LRESULT WINAPI play_input(const MSG *m)
+{
+    static int skip_char;
+    UINT msg = m->message;
+    int down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+    if ((down || msg == WM_KEYUP || msg == WM_SYSKEYUP) && m->wParam < NX_COUNT(play_keys)) {
+        unsigned k = (unsigned)m->wParam;
+        if (k == VK_SHIFT)
+            k = ((m->lParam >> 16) & 255) == 0x36 ? VK_RSHIFT : VK_LSHIFT;
+        else if (k == VK_CONTROL || k == VK_MENU)
+            k = VK_LCONTROL + (k - VK_CONTROL) * 2 + ((m->lParam >> 24) & 1);
+        if (!down) {
+            play_keys[k].press = 0;
+            play_keys[k].state = FREE_KEY;
+            return play_dispatch(m);
+        }
+        int repeat = (m->lParam & (1u << 30)) != 0;
+        if (!repeat)
+            play_keys[k].state = FREE_KEY;
+        if (!nx_chat_typing() && !repeat && msg == WM_KEYDOWN && nx_chat_begin((int)k)) {
+            release_controls(m);
+            play_keys[k].state = RELEASED_KEY;
+        }
+        skip_char = play_keys[k].state == RELEASED_KEY || (play_keys[k].state == CHAT_KEY && !nx_chat_typing());
+        if (skip_char)
+            return 0;
+        if (nx_chat_typing()) {
+            play_keys[k].state = CHAT_KEY;
+            if (k == VK_ESCAPE || k == VK_RETURN || k == VK_BACK) {
+                nx_chat_edit((int)k);
+                skip_char = 1;
+            } else if (k == VK_PRIOR || k == VK_NEXT)
+                nx_chat_scroll(k == VK_PRIOR);
+            return 0;
+        }
+        play_keys[k].press = m->lParam;
+    }
+    if (msg == WM_CHAR && skip_char) {
+        skip_char = 0;
+        return 0;
+    }
+    if (nx_chat_typing()) {
+        if (msg == WM_INPUT)
+            return DefWindowProcA(m->hwnd, msg, m->wParam, m->lParam);
+        if (msg == WM_CHAR && m->wParam >= 32 && m->wParam <= 126)
+            nx_chat_edit((int)m->wParam);
+        if ((msg >= WM_KEYFIRST && msg <= WM_KEYLAST) || (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST))
+            return 0;
+    }
+    return play_dispatch(m);
+}
+
 void nx_steps_background(void)
 {
     static int asked;
+    if (!play_dispatch && !nx.ctx->test_run) {
+        nx_fn was = nx_swap_import("DispatchMessageA", (nx_fn)play_input);
+        memcpy(&play_dispatch, &was, sizeof was);
+    }
     if (asked)
         return;
     asked = 1;

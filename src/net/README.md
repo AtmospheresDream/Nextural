@@ -88,7 +88,7 @@ Both directions use the same Rust tag function. It takes the first 8 bytes of HM
 
 `nx_net_schema_hash` returns all 32 bytes of the SHA-256. JOIN carries the first 16. `registry.c` hashes the version line first. For each enabled mod in ID order, followed by the co-op slot if present, it hashes its number, ID and network setting, even without definitions. A mod list that shifts numbers changes the hash. The load order is not in it. `nx_net_order_set` gives the order and what it decides, and `on_join` compares both ([load order](../../docs/spec/net.md#load-order)). `registry.c` hashes each definition in slot order with its kind, slot, name and reliable flag, then field names and types sorted by field name. Messages use that field order on the wire. RPCs always use the reliable channel.
 
-The packet header stays at version 1. HELLO carries handshake version 10. All integers use little endian.
+The packet header stays at version 1. HELLO carries handshake version 11. All integers use little endian.
 
 | Handshake | Change |
 | --- | --- |
@@ -101,6 +101,7 @@ The packet header stays at version 1. HELLO carries handshake version 10. All in
 | 8 | The packets are those of 7. Both games run the script events for hits and deaths, and a player can be down without being dead. |
 | 9 | Things are matched by their row in the map file. A player who comes late gets the whole state. |
 | 10 | The packets are those of 9. Players can meet through Steam or a relay. Older games refuse with the sentence about the version. |
+| 11 | Co-op adds reliable text chat in slot 16. Mods still have 16 slots, numbered 0 to 15. |
 
 Before version 5 a guest could present the host's statement or a host could reuse a guest's statement with another host. `test_stolen_statement` covers both cases. Rust checks the entire length before borrowing a ticket. The session receives an empty ticket for a well-framed oversized one.
 

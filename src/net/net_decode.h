@@ -8,7 +8,7 @@
 
 #define NXN_MAGIC 0x545Au
 #define NXN_VERSION 1
-#define NXN_HANDSHAKE_VERSION 10
+#define NXN_HANDSHAKE_VERSION 11
 #define NXN_HELLO_NAMED 7
 #define NXN_TICKET_MAX 730
 #define NXN_OPEN_LEN 45
@@ -101,6 +101,11 @@ typedef struct nxn_mod {
     nxn_msg *msgs;
     struct nxn_var *vars;
 } nxn_mod;
+
+static inline int nxn_message_limit(const nxn_mod *mod)
+{
+    return NX_NET_NAMES_PER_MOD + (mod->net == NX_NET_WIDE);
+}
 
 typedef struct nxn_hello_p {
     uint8_t version;

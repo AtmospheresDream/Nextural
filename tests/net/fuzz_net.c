@@ -1,4 +1,5 @@
 #include "harness.h"
+#include "../../src/loader/mod_coop_wire.h"
 
 #define CORPUS_CAP 8192
 #define SCRATCH 1400
@@ -813,6 +814,34 @@ static void direct(fworld *w, const uint8_t *b, size_t len)
         S.dec_ok[8] += (uint64_t)nxn_dec_sys(t, h.payload, h.len, &sy);
 }
 
+static void fuzz_chat(rng_t *r)
+{
+    uint8_t b[SCRATCH + 64], copy[COOP_CHAT_BYTES];
+    int host = (int)rng_below(r, 2);
+    int from = host ? 2 + (int)rng_below(r, 7) : 1;
+    unsigned ready = rng_below(r, 2) ? 0x1feu : rng_below(r, 512);
+    b[0] = host ? 0 : (uint8_t)(1 + rng_below(r, 8));
+    b[1] = (uint8_t)(1 + rng_below(r, 120));
+    for (unsigned i = 0; i < b[1]; ++i)
+        b[i + 2] = (uint8_t)(32 + rng_below(r, 95));
+    size_t len = mutate(r, b, 2u + b[1]);
+    if (!rng_below(r, 4))
+        from = (int)rng_below(r, 12) - 1;
+    int got = coop_told_chat(b, len, host, from, ready);
+    int id = host ? from : b[0];
+    int ok = len >= 3 && len <= 122 && b[1] == len - 2 && id >= 1 && id <= 8 &&
+             (ready & 2u) && (ready & (1u << id)) && (host ? !b[0] && from >= 2 : from == 1);
+    int visible = 0;
+    for (size_t i = 2; ok && i < len; ++i) {
+        ok = b[i] >= 32 && b[i] <= 126;
+        visible |= b[i] != 32;
+    }
+    if (got != (ok && visible ? id : 0))
+        die("chat acceptance mismatch");
+    if (got && (coop_tell_chat(copy, b[0], (const char *)b + 2, len - 2) != len || memcmp(copy, b, len)))
+        die("chat round trip mismatch");
+}
+
 static void fuzz_code(rng_t *r)
 {
     char code[160], out[NX_NET_JOIN_CODE_MAX + 1];
@@ -886,6 +915,7 @@ int main(int argc, char **argv)
     hep *src, *dst;
     int i, mode;
     r.s = seed;
+    rng_t chat_rng = {seed};
     r.s = rng_next(&r) ^ UINT64_C(0xD1B54A32D192ED03);
     corpus = (hq *)calloc(CORPUS_CAP, sizeof(hq));
     if (!corpus)
@@ -953,6 +983,7 @@ int main(int argc, char **argv)
         nxn_receive(dst->n, src->ip, src->port, b, len);
         S.delivered++;
         direct(&F, b, len);
+        fuzz_chat(&chat_rng);
         if ((it & 15u) == 0)
             fuzz_code(&r);
         S.iters++;

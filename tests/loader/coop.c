@@ -104,7 +104,7 @@ void nx_campaign_next(const char *map) { assert(!map), ++went_on; }
 int nx_session_waits(void) { return side != HOST && state == NX_NET_JOINED; }
 int nx_file_read(const char *path, size_t cap, unsigned char **data, size_t *len)
 {
-    assert(!strcmp(path, "mods/exit_wait.txt") && cap && data && len);
+    assert((!strcmp(path, "mods/exit_wait.txt") || !strcmp(path, "mods/chat.txt")) && cap && data && len);
     return 0;
 }
 const char *nx_registry_active_mod(const nx_registry *r)
@@ -128,9 +128,21 @@ static int remove_kept(void *user, const char *path)
     kept[0] = 0;
     return 1;
 }
-const nx_save_io nx_file_io = {.remove_file = remove_kept};
+static char chat_setting[8];
+static int replace_chat(void *user, const char *from, const char *to)
+{
+    (void)user;
+    assert(!strcmp(from, "mods/chat.txt.tmp") && !strcmp(to, "mods/chat.txt"));
+    return 1;
+}
+const nx_save_io nx_file_io = {.remove_file = remove_kept, .replace_file = replace_chat};
 int nx_file_write(const char *path, const void *data, size_t len, int append)
 {
+    if (!strcmp(path, "mods/chat.txt.tmp")) {
+        assert(data && len && len < sizeof chat_setting && !append);
+        snprintf(chat_setting, sizeof chat_setting, "%.*s", (int)len, (const char *)data);
+        return 1;
+    }
     assert(!strcmp(path, "mods/exit_wait.txt") && data && len && len < 4 && !append);
     if (kept[0])
         return 0;
@@ -153,7 +165,9 @@ double nx_gamedata_ratio(const char *name)
 
 uint32_t nx_addr_of(const char *id)
 {
+    static float eye[3];
     return !strcmp(id, "level.end")    ? (uint32_t)(uintptr_t)&end_flag
+           : !strcmp(id, "view.place") ? (uint32_t)(uintptr_t)eye
            : !strcmp(id, "game.map_time") ? (uint32_t)(uintptr_t)&map_time
            : !strcmp(id, "game.state") ? (uint32_t)(uintptr_t)&game_state
            : !strcmp(id, "menu.open")  ? (uint32_t)(uintptr_t)&menu_open
@@ -1383,6 +1397,7 @@ static void marked_players(const letter *host_says)
 #include "coop_breakables.inc"
 #include "coop_rows.inc"
 #include "coop_charges.inc"
+#include "coop_chat.inc"
 
 int main(void)
 {
@@ -1392,7 +1407,7 @@ int main(void)
     ctx.in_level = 1;
     nx.api = (nx_game_api){.player_get = player, .ent_gen = generation, .ent_ori = look, .spawn = spawn, .ui_text = text,
                            .ui_rect = rect, .trigger = send_tag, .ent_alive = alive};
-    assert(nx_coop_define(session, 3) && messages == GEAR + 1);
+    assert(nx_coop_define(session, 3) && messages == CHAT + 1);
     state = NX_NET_JOINED;
     assert(!drew("Step aside"));
     ctx.in_level = 0;
@@ -1438,9 +1453,9 @@ int main(void)
     assert(last(TOUCH));
     float mine = world[1].a.pos[2], stands = world[friends[0].index].a.pos[2];
     assert(stands - mine > 40);
-    assert(drew("Player 200") && labels == 2);
+    assert(drew("Player 200") && strstr(lines, "Press T to chat.") && labels == 3);
     nx_coop_say("Player joined. A long line goes on in the next row, so that nothing of it is lost at the edge.");
-    assert(drew("Player joined.") && labels == 4);
+    assert(drew("Player joined.") && labels == 5);
     now += 13000;
     assert(!drew("Player joined.") && drew("Player no answer"));
     deliver(&hello, 1);
@@ -1745,6 +1760,7 @@ int main(void)
     blocked_button(&hello, 2, 0);
     blocked_button(&hello, 5, 0);
     blocked_button(&hello, 5, 1);
+    check_chat();
     puts("co-op: people, monsters, hits and level ends passed");
     return 0;
 }
