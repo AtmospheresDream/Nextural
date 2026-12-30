@@ -1698,7 +1698,7 @@ static void resume_door(int players)
 
 static void breakables(void)
 {
-    static const int sizes[] = {2, 3, 4, 8};
+    static const int sizes[] = {2, 3, 4, 8, 16, 25};
     for (size_t i = 0; i < NX_COUNT(sizes); ++i) {
         int players = sizes[i];
         delayed_pair(players);
@@ -1737,7 +1737,7 @@ static void breakables(void)
         fuse_and_loss(players);
         damage_clock(players);
     }
-    puts("co-op: breaks, drops, damage, switches and 500 late removals passed with 2, 3, 4 and 8 players");
+    puts("co-op: breaks, drops, damage, switches and 500 late removals passed with 2, 3, 4, 8, 16 and 25 players");
 }
 
 static void shared_breaks(void)

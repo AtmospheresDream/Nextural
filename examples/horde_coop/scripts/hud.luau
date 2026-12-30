@@ -68,7 +68,7 @@ local function offers(r,p,s,name)
     block(0.554,0.334,0.062,{{tostring(math.max(0,math.ceil(r.deadline-r.time))),13,amber}})
     local waiting
     if p.choice~=0 then
-        for id=1,8 do
+        for id=1,25 do
             local friend = r.people[id]
             if friend and friend.choice==0 then waiting=name(id); break end
         end
@@ -110,7 +110,13 @@ local function result(r,s,name)
     if s.newBest then table.insert(lines,{"New best",12,amber})
     elseif old then table.insert(lines,{"Best: "..old.wave.." cleared, "..count(old.score,"point"),11}) end
     if not solo then
-        for _,id in s.order do
+        local first = 1
+        if #s.order>8 then
+            first = 1+8*(math.floor((s.resultTime or 0)/4)%math.ceil(#s.order/8))
+            table.insert(lines,{first.."-"..math.min(first+7,#s.order).." of "..#s.order,10,amber})
+        end
+        for i=first,math.min(first+7,#s.order) do
+            local id=s.order[i]
             local p = r.people[id]
             if not p then continue end
             table.insert(lines,{playerName(p.name or name(id)).."    "..count(p.kills,"kill").."    "..count(p.points,"point").."    "..count(p.downs,"down"),10})
@@ -155,12 +161,16 @@ function hud.draw(r,s,own)
             table.insert(lines,{tostring(r.score)..(if combo then "   x"..(0.75+r.chain/4) else ""),11,amber})
             local rows = down+#(gifts :: string)
             local size = if rows>15 then 7 elseif rows>13 then 8 else 9
+            local shown = 0
             for id,friend in r.people do
                 if id~=s.me and friend.down then
                     fallen[id]=name(id)
+                    if shown>=6 and down>7 then continue end
+                    shown+=1
                     table.insert(lines,{playerName(fallen[id],16).." is down",size,red})
                 end
             end
+            if shown<down then table.insert(lines,{(down-shown).." more down",size,red}) end
             for i=1,#(gifts :: string) do table.insert(lines,{waves.gifts[gifts:sub(i,i)][1],size}) end
             lines.layout=measure(width,lines,true)
             panel={second=second,wave=r.wave,left=r.left,score=r.score,chain=chain,intro=intro,gifts=gifts,width=width,

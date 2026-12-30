@@ -44,6 +44,12 @@ for players in 3 4; do
     cmp "$Z/rows" "$Z/table.md"
     [ "$(grep -c '^| horde-far join' "$Z/rows")" = "$((4 * (players - 1)))" ]
 done
+recording=$Z/run/rigs/c-check/out/horde-far/host.bin
+files=("$recording")
+for ((i = 1; i < 25; ++i)); do files+=("$recording"); done
+"$1" --players 25 "${files[@]}" --row crowd > "$Z/crowd"
+[ "$(grep -c 'crowd join24' "$Z/crowd")" = 4 ]
+if "$1" --players 26 "${files[@]}" "$recording" >/dev/null 2>&1; then exit 1; fi
 if "$run" -j 1 -n check -o "$Z/no-dir/table.md" horde-far >/dev/null 2> "$Z/error"; then
     echo "run: missed a failed table write" >&2
     failed=1

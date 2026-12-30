@@ -25,7 +25,7 @@ fn beat() -> Beat {
         rise: -48.0,
         done: 1,
         flags: 17,
-        target: 8,
+        target: 25,
         shot: 3,
         hit: 10,
         over: 4,
@@ -109,7 +109,7 @@ fn everything_comes_back() {
         id: 9,
         turnover: 2,
         how: 3,
-        by: 2,
+        by: 25,
         stamp: 12,
     };
     assert_eq!(back::<End>(&pack(&[end])).unwrap().1, [end]);
@@ -146,6 +146,15 @@ fn everything_comes_back() {
         life: 300.0,
         ..Act::default()
     };
+    for target in 0..=31 {
+        let a = Act { target, ..shot };
+        let decoded = back::<Act>(&pack(&[a]));
+        if target <= PEOPLE {
+            assert_eq!(decoded.unwrap().1, [a]);
+        } else {
+            assert!(decoded.is_none());
+        }
+    }
     let sound = Act {
         turnover: 1,
         what: SOUND,
@@ -177,7 +186,7 @@ fn refuses_wrong_numbers() {
         b[vital..vital + 4].copy_from_slice(&bits.to_bits().to_le_bytes());
         assert!(back::<Beat>(&b).is_none());
     }
-    for who in [9, 5 << 4] {
+    for who in [26, 5 << 5] {
         let mut b = good.clone();
         b[good.len() - 3] = who;
         assert!(back::<Beat>(&b).is_none());

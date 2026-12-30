@@ -4,13 +4,15 @@
 #include "mod_coop_wire.h"
 #include "nx_engine.h"
 
-enum { NX_BODIES = 16 };
+#define BODY_HP 100000.0f
+
+enum { NX_BODIES = NX_NET_PEERS_MAX + 1 };
 
 enum { GUN_BEFORE_AMMO = 16 };
 
 typedef struct nx_body {
     float feet[3], yaw, pitch, speed, rise, colour[3], lying, stroke, press;
-    int air, crouched, aiming, kicking, gun, flash;
+    int air, crouched, aiming, kicking, gun, flash, distant;
 } nx_body;
 
 typedef struct nx_body_shot {

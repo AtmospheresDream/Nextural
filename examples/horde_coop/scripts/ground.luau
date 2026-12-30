@@ -98,6 +98,10 @@ end
 function ground.begin(g, dt, views)
     g.left, g.now, g.views = 40, g.now+dt, views
     g.placed = false
+    local observers=0
+    for _ in views do observers+=1 end
+    g.crowd=observers>9
+    if not g.crowd or (g.probe and g.now-g.probe.at>0.4) then g.probe=nil end
     while g.recent[1] and g.now-g.recent[1].time >= 3 do table.remove(g.recent,1) end
     if g.work and coroutine.status(g.work)=="dead" then g.work,g.next=nil,0 end
     if not g.work and g.now>=g.next and next(views) then
@@ -121,17 +125,23 @@ function ground.scan(g)
     end
 end
 
-local function hidden(g,p,height,lift)
+local function hidden(g,p,height,lift,trial)
     local top, feet = p+up*(height-4),p+up*8
     for id, view in g.views do
         local eye = view.eye
-        if g.left < 3 or not cast(g,eye,top,id) or not cast(g,eye,p+up*(lift or 80),id)
+        if trial and trial.checked[id] and length(trial.checked[id]-eye)<48 then continue end
+        if g.left < 3 then
+            g.probe=trial
+            return false
+        end
+        if not cast(g,eye,top,id) or not cast(g,eye,p+up*(lift or 80),id)
             or not cast(g,view.pos-chest+up*8,feet,id) then return false end
+        if trial then trial.checked[id]=eye end
     end
     return true
 end
 
-local function valid(g,s,height,exposed,owner,lift)
+local function valid(g,s,height,exposed,owner,lift,trial)
     local p = s.pos
     local floor = cast(g,p+chest,p-up*8)
     local clearance = height or math.max(160,(lift or 80)+60)
@@ -142,7 +152,7 @@ local function valid(g,s,height,exposed,owner,lift)
             if not cast(g,p+d+up*50,p+d-up*50) then return false end
         end
     end
-    return exposed or hidden(g,p,clearance,lift)
+    return exposed or hidden(g,p,clearance,lift,trial)
 end
 
 local cone = math.cos(math.rad(55))
@@ -212,15 +222,30 @@ local function pick(g,spots,height,wait,lost,lift)
         if value>rank and free(g,p) then chosen,rank,dir,owner,exposed = s,value,facing,id,behind end
     end
     if chosen then
-        if valid(g,chosen,height,exposed,owner,lift) then return chosen.pos+offset,owner,dir end
-        chosen.visible=g.now+2
+        local trial=if g.crowd and not lost and not exposed then
+            {spot=chosen,pos=chosen.pos+offset,height=height,lift=lift,at=g.now,checked={}} else nil
+        if valid(g,chosen,height,exposed,owner,lift,trial) then return chosen.pos+offset,owner,dir end
+        if not g.probe then chosen.visible=g.now+2 end
     end
     return nil
 end
 
 function ground.pick(g,height,wait,lost,lift)
+    local trial=g.probe
+    g.probe=nil
+    if trial and not lost and wait<5 and trial.lift==lift and trial.height==height then
+        if g.left<(if height then 12 else 4) then g.probe=trial; return nil end
+        local id,d = ground.nearest(g.views,trial.pos)
+        if id and d>=450 and d<=1800 and trial.spot.walk<=d*1.6 and free(g,trial.pos) then
+            if valid(g,trial.spot,height,false,id,lift,trial) then
+                return trial.pos,id,(trial.pos-g.views[id].pos)/d
+            end
+            if not g.probe then trial.spot.visible=g.now+2 end
+            return nil
+        end
+    end
     local pos,id,dir = pick(g,g.spots,height,wait,lost,lift)
-    if pos or not g.lower then return pos,id,dir end
+    if pos or not g.lower or g.probe then return pos,id,dir end
     return pick(g,g.lower,height,wait,lost,lift)
 end
 

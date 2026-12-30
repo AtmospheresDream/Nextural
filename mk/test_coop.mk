@@ -20,6 +20,7 @@ $(COOP_REC)/wsteam.dll: $(COOP_REC_OBJ) $(LOADER_W32)/wsteam.dll $$(GET_WIN32) $
 		$(filter-out $(addprefix $(LOADER_W32)/rel/,mod_coop_text.o mod_testrun.o mod_steps.o),$(LOADER_REL_OBJ)) \
 		$(WIN32_OBJS_COMMON) $(GET_WIN32) $(ONLINE_WIN32) $(LOADER_DIR)/wsteam.def $(LOADER_LINK_LIBS)
 
+$(BUILD)/coop/compare: src/net/nx_net.h src/net/nx_steam.h
 $(BUILD)/coop/%: tests/coop/%.c tests/coop/record.h mk/test_coop.mk
 	@mkdir -p $(dir $@)
 	gcc $(CFLAGS_COOP_TOOL) -o $@ $< -lm

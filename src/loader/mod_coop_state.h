@@ -14,7 +14,6 @@
 enum { SLICES = 15, FRESH_MS = 1500, STROKE = 15 };
 enum { STILL = 1, UP = 2, STUCK = 4, HELD = 59 };
 #define LIFT "xVator"
-#define BODY_HP 100000.0f
 #define ELBOW 56.0f
 
 typedef struct {
@@ -30,7 +29,7 @@ typedef struct {
     double told_at[COOP_KNOWN], then;
 } person;
 
-enum { CHAT_HISTORY = 10, CHAT_RECENT = 6 };
+enum { CHAT_HISTORY = 10, CHAT_RECENT = 6, LIST_ROWS = 6 };
 
 typedef struct {
     int id;
@@ -56,7 +55,7 @@ typedef struct {
 
 typedef struct {
     nx_net *net;
-    int wire, joined, level_end, idle, moves, down;
+    int wire, joined, level_end, idle, moves, down, count, scroll;
     unsigned ticks, loads, round, ready_at;
     uint64_t pressed_at;
     double now, then;
@@ -111,7 +110,10 @@ double coop_show_time(int id);
 struct nx_body_shot;
 void coop_break_shot(const coop_fired *f);
 void coop_fired_shot(const struct nx_body_shot *b);
-void coop_send_people(uint8_t *out, size_t len, size_t room);
+enum { COOP_MESSAGE = 1000 };
+void coop_send_people(uint8_t *out, size_t len, const nx_net_peer *peers, int n);
+int coop_queued(void);
+int coop_sight(const float a[3], const float b[3]);
 void coop_hear_shots(int from, const uint8_t *in, size_t len, double sent);
 void coop_show_shots(void);
 void coop_shots_reset(void);
@@ -152,6 +154,7 @@ void coop_uses_restart(int id);
 void coop_uses_recall(void);
 void coop_uses_introduce(int id);
 void coop_doors_frame(void);
+void coop_pad_seen(const nx_actor *actor);
 void coop_tell_ride(const nx_actor *a);
 void coop_hear_use(int from, const nx_net_value *v);
 void coop_hear_ride(int from, const nx_net_value *v);

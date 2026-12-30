@@ -329,6 +329,10 @@ static void explain(const char *reason)
     for (size_t i = 0; i < NX_COUNT(text); ++i)
         if (!strcmp(reason, text[i][0]))
             snprintf(line, sizeof line, "%s", text[i][1]);
+    if (!strcmp(reason, "full") && nx_net_limit(session)) {
+        int limit = nx_net_limit(session);
+        snprintf(line, sizeof line, "This game is full (%d of %d).", limit, limit);
+    }
     if (!was_joined && !strcmp(reason, "timeout"))
         snprintf(line, sizeof line,
                  "No answer. Is the host still playing? Each new session has a new join code, so ask for the "
@@ -980,6 +984,39 @@ static int init(nx_ctx *ctx)
     return result;
 }
 
+int nx_session_limit(int change)
+{
+    static int chosen;
+    static const char path[] = "mods/players.txt";
+    char text[8] = {0};
+    unsigned char *data;
+    size_t len;
+    if (!chosen) {
+        if (nx_file_read(path, sizeof text - 1, &data, &len)) {
+            memcpy(text, data, len);
+            free(data);
+            chosen = atoi(text);
+        }
+        if (chosen < 2 || chosen > NX_NET_PEERS_MAX)
+            chosen = NX_NET_PEERS_MAX;
+    }
+    int cap = NX_NET_PEERS_MAX;
+    for (size_t i = 0; i < nx.set.count; ++i) {
+        const nx_mod_record *m = &nx.set.mods[i];
+        unsigned limit = m->manifest.players;
+        if (m->enabled && limit >= 2 && limit < (unsigned)cap)
+            cap = (int)limit;
+    }
+    int current = chosen < cap ? chosen : cap;
+    if (change && current + change >= 2 && current + change <= cap) {
+        current = chosen = current + change;
+        len = (size_t)snprintf(text, sizeof text, "%d\n", chosen);
+        if (!nx_file_publish(path, text, len))
+            nx_notice("Could not save the player limit. It lasts until you close the game.");
+    }
+    return current;
+}
+
 static int open_session(uint32_t local, uint16_t port)
 {
     const char *map = nx.ctx->in_level && nx_map_allowed(nx.map) ? on_wire(nx.map) : "_lobby";
@@ -1036,6 +1073,7 @@ const char *nx_session_host(const char *bind_ip, const char *public_ip, unsigned
         return "Enter an IPv4 address to listen on, or use 0.0.0.0.";
     nx_online_leave();
     nx_net_direct(session, 1);
+    nx_net_set_limit(session, nx_session_limit(0));
     int error = open_session(local, parsed_port);
     if (error)
         return error == NX_NET_E_SOCKET ? local ? "That port is in use or the address doesn't belong to this computer. "
@@ -1063,6 +1101,7 @@ void nx_session_mark(uint8_t mark[16])
 int nx_session_open(const uint8_t secret[16], uint16_t port, int signed_only, int direct)
 {
     advertised = direct ? nx_net_own_ip() : 0;
+    nx_net_set_limit(session, nx_session_limit(0));
     if (nx_net_prepare(session, 0, port, secret, NULL, nx_net_now_ms()))
         return 0;
     nx_net_signed_only(session, signed_only);
@@ -1073,6 +1112,7 @@ int nx_session_enter(nx_place at, const uint8_t secret[16])
 {
     note[0] = 0;
     joining_port = at.port;
+    nx_net_set_limit(session, NX_NET_PEERS_MAX);
     set_order();
     nx_steps_background();
     return !nx_net_join(session, 0, at.ip, at.port, secret, own_name("Player"), nx_net_now_ms());
@@ -1271,4 +1311,4 @@ static void shutdown(nx_ctx *ctx)
     nx_net_destroy(session);
     session = NULL;
 }
-const nx_module nx_mod_net = {"net", NULL, 0, init, frame, shutdown};
+const nx_module nx_mod_net = {"net", &nx_chat_pad, 1, init, frame, shutdown};

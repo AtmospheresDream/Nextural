@@ -17,7 +17,8 @@ typedef struct {
     uint64_t fired_at, repeat_at, received_at, fuse_until;
     unsigned muted_at;
     uint16_t confirmed, stamp, delivered, issued, sample;
-    uint8_t owner, awarded, tracked, changed, repairs, health, echo, counted, fuse, blocked, trap, mine, astray;
+    uint32_t repairs, health;
+    uint8_t owner, awarded, tracked, changed, echo, counted, fuse, blocked, trap, mine, astray;
 } object;
 typedef struct {
     coop_change c;
@@ -67,7 +68,7 @@ static int receiver(int k) { return (k >= PROP_EXIT && k <= PROP_TIMER) || (k >=
 static int opener(int k) { return k == PROP_GLASS || k == PROP_WALL || k == PROP_POWER; }
 static int removable(int k) { return k == PROP_TIMER || (k >= PROP_COUNTER && k <= PROP_TRIG && k != PROP_GATE); }
 static int explosive(int k) { return k >= PROP_BARREL && k <= PROP_EXTINGUISHER; }
-static uint8_t bit(int id) { return (uint8_t)(1u << (id - 1)); }
+static uint32_t bit(int id) { return 1u << (id - 1); }
 static int broken(const object *o) { return (o->state.flags & PROP_GONE) != 0; }
 static int live(const object *o) { return o->place.ent.gen && nx.api.ent_gen(nx.api.ctx, o->place.ent.index) == o->place.ent.gen; }
 
@@ -208,7 +209,7 @@ static void let_go(object *o, int follows)
     r->own = 1;
     o->tracked &= LINKED;
     o->mine = 0;
-    o->repairs = UINT8_MAX;
+    o->repairs = UINT32_MAX;
     if (!follows || o->place.sends <= 0 || (o->place.kind != PROP_TIMER && o->place.kind != PROP_COUNTER))
         return;
     for (unsigned i = 0; i < nrows; ++i)
@@ -455,7 +456,7 @@ static int plausible(int id, const object *o, const coop_change *c)
     return 0;
 }
 
-static void link_receivers(int32_t tag, int depth, uint8_t repairs)
+static void link_receivers(int32_t tag, int depth, uint32_t repairs)
 {
     if (tag <= 0 || depth >= 8)
         return;
@@ -476,7 +477,7 @@ static void link_receivers(int32_t tag, int depth, uint8_t repairs)
 
 void coop_break_receivers(int sends)
 {
-    link_receivers(sends, 0, UINT8_MAX);
+    link_receivers(sends, 0, UINT32_MAX);
 }
 
 static void trap(int tag, int depth)
@@ -512,7 +513,7 @@ static void changed(object *o, const coop_change *c)
             coop_switch_log(c, o->place.sends);
         if (!coop_prop_guest()) {
             o->tracked |= LINKED;
-            o->repairs = UINT8_MAX;
+            o->repairs = UINT32_MAX;
         }
     } else {
         o->state.flags = PROP_GONE;
@@ -561,7 +562,7 @@ void coop_prop_hit(unsigned index, float damage, int action, int drop)
         if (c.kind == PROP_BARREL && o->state.value > 15 && o->state.value - damage <= 15)
             o->fuse = c.who;
         o->state.value = fmaxf(0.5f, o->state.value - damage);
-        o->health = UINT8_MAX;
+        o->health = UINT32_MAX;
         o->changed = 1;
     }
 }
@@ -666,7 +667,7 @@ int coop_break_intro(int id)
             object *o = &objects[rows[i]];
             watch_state(o);
             o->peer[id].sent = o->state.turn;
-            o->repairs &= (uint8_t)~bit(id);
+            o->repairs &= ~bit(id);
             if (loose(o)) {
                 p->saved[p->count++] = let_loose(o);
                 continue;
@@ -731,7 +732,7 @@ void coop_hear_map(int from, int msg, const uint8_t *data, size_t len)
         return;
     }
     if (coop_rows_hear(from, &page, data + HEADER) || !coop_exact(from) || !nrows ||
-        (host && (!people[from].ready || !(people[from].flags & PRESENT))))
+        (host && (!people[from].ready || !(people[from].flags & PRESENT) || (people[from].flags & QUEUED))))
         return;
     for (int i = 0; i < n; ++i)
         if (!good(&read[i], page.op) || (host && page.op == MAP_ECHO && lever(read[i].kind))) {
@@ -1036,7 +1037,7 @@ static int request(int id, const incoming *in)
                 o->fuse = (uint8_t)id;
             o->state = hp;
             o->changed = 1;
-            o->health = UINT8_MAX;
+            o->health = UINT32_MAX;
             a->paid = c->value;
         }
         return 1;
@@ -1256,15 +1257,17 @@ static void watch_state(object *o)
         (c.kind == PROP_GATE && (o->state.value > 0) != (c.value > 0)) ||
         (c.kind == PROP_COUNTER && o->state.wait != c.wait)) {
         o->changed = 1;
-        o->repairs = UINT8_MAX;
+        o->repairs = UINT32_MAX;
     }
     if (c.kind == PROP_BARREL && o->state.value != c.value)
-        o->health = UINT8_MAX;
+        o->health = UINT32_MAX;
     o->state = c;
 }
 
-static void send_changes(int id, int op, uint64_t now)
+static void send_changes(int id, int op, uint64_t now, const uint16_t *list, unsigned count)
 {
+    if (!count)
+        return;
     int retry = op == 0;
     if (retry)
         op = MAP_EVENT;
@@ -1284,8 +1287,8 @@ static void send_changes(int id, int op, uint64_t now)
             return;
         limit = budget - occupied;
     }
-    for (unsigned i = 0; i < nrows && n < limit; ++i) {
-        object *o = &objects[rows[i]];
+    for (unsigned i = 0; i < count && n < limit; ++i) {
+        object *o = &objects[list[i]];
         account *a = &o->peer[id];
         coop_change c = o->event;
         if (op == MAP_EVENT) {
@@ -1328,7 +1331,7 @@ static void send_changes(int id, int op, uint64_t now)
             break;
         used += write_change(b + used, op, &c);
         turns[n] = c.turn;
-        batch[n++] = rows[i];
+        batch[n++] = list[i];
     }
     if (!n || (host && !nx_net_spare(coop.net, coop.wire, id, 50)) || !coop_mail(id, msg, b, (size_t)used))
         return;
@@ -1345,10 +1348,10 @@ static void send_changes(int id, int op, uint64_t now)
                 o->peer[id].at = now;
         } else if (op == MAP_FIX) {
             o->peer[id].refused = 0;
-            o->repairs &= (uint8_t)~bit(id);
+            o->repairs &= ~bit(id);
         } else if (op == MAP_HEALTH || op == MAP_DAMAGE) {
             o->peer[id].sent_at = now;
-            o->health &= (uint8_t)~bit(id);
+            o->health &= ~bit(id);
         }
     }
 }
@@ -1365,6 +1368,11 @@ void coop_break_frame(void)
                 n = placements.light_page(b + COOP_HEADER, coop.ticks);
             if (!n || n > sizeof b - COOP_HEADER)
                 break;
+            if (coop.count > 4) {
+                unsigned every = 1 + (unsigned)(n + COOP_HEADER) * 100 / (nx_net_budget(coop.net, id) + 1);
+                if ((coop.ticks / 6 + (unsigned)id) % every)
+                    continue;
+            }
             coop_page_start(b, id, MAP_LIGHT);
             coop_mail(id, PHASE, b, COOP_HEADER+n);
         }
@@ -1400,19 +1408,40 @@ void coop_break_frame(void)
         settle();
         look_after();
     }
-    if (host)
+    if (host) {
+        static uint16_t events[COOP_ROWS], fixes[COOP_ROWS], health[COOP_ROWS], echoes[COOP_ROWS];
+        unsigned nevents = 0, nfixes = 0, nhealth = 0, nechoes = 0;
+        uint32_t active = 0;
+        for (int id = 2; id <= NX_NET_PEERS_MAX; ++id)
+            if (people[id].ready && coop_here(id) && coop_exact(id))
+                active |= bit(id);
         for (unsigned i = 0; i < nrows; ++i)
             watch_state(&objects[rows[i]]);
-    for (int id = host ? 2 : 1; id <= (host ? NX_NET_PEERS_MAX : 1); ++id) {
-        if (host && (!people[id].ready || !coop_here(id) || !coop_exact(id)))
-            continue;
-        send_changes(id, MAP_EVENT, now);
-        if (host)
-            send_changes(id, MAP_FIX, now);
-        else
-            send_changes(id, 0, now);
-        send_changes(id, host ? MAP_HEALTH : MAP_DAMAGE, now);
-        send_changes(id, MAP_ECHO, now);
+        for (unsigned i = 0; i < nrows && active; ++i) {
+            uint16_t k = rows[i];
+            const object *o = &objects[k];
+            if (o->event.kind)
+                events[nevents++] = k;
+            if ((o->repairs & active) || (o->place.tag > 0 && (receiver(o->place.kind) || lever(o->place.kind))))
+                fixes[nfixes++] = k;
+            if (o->health & active)
+                health[nhealth++] = k;
+            if (o->echo && now >= o->repeat_at)
+                echoes[nechoes++] = k;
+        }
+        for (int id = 2; id <= NX_NET_PEERS_MAX; ++id) {
+            if (!(active & bit(id)))
+                continue;
+            send_changes(id, MAP_EVENT, now, events, nevents);
+            send_changes(id, MAP_FIX, now, fixes, nfixes);
+            send_changes(id, MAP_HEALTH, now, health, nhealth);
+            send_changes(id, MAP_ECHO, now, echoes, nechoes);
+        }
+    } else {
+        send_changes(NX_NET_HOST_ID, MAP_EVENT, now, rows, nrows);
+        send_changes(NX_NET_HOST_ID, 0, now, rows, nrows);
+        send_changes(NX_NET_HOST_ID, MAP_DAMAGE, now, rows, nrows);
+        send_changes(NX_NET_HOST_ID, MAP_ECHO, now, rows, nrows);
     }
     for (unsigned i = 0; i < nrows; ++i) {
         object *o = &objects[rows[i]];

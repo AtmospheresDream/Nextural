@@ -791,6 +791,31 @@ static void flood_of_beasts(void)
     flies = 0;
 }
 
+static void death_before_first_pose(void)
+{
+    int was = present;
+    present = NX_NET_PEERS_MAX;
+    begin(JOINER);
+    run(2);
+    memset(&did, 0, sizeof did);
+    uint8_t room[256];
+    coop_head head = {.round = coop.round, .load = coop.loads, .stamp = coop_stamp((double)now)};
+    coop_meeting m = {.turnover = 1, .reference = COOP_BIRTH, .kind = "xBrute", .pos = {500}, .hp_max = 60, .scale = 1};
+    coop_end e = {.turnover = 1, .how = NX_BEAST_FALL, .stamp = head.stamp};
+    size_t len = nxc_put_head(room, sizeof room, &head);
+    hears(MEET, room, nxc_put_meet(room, sizeof room, len, &m));
+    hears(GONE, room, nxc_put_end(room, sizeof room, len, &e));
+    run(30);
+    assert(did.made == 1 && did.deaths == 1 && !tally.split);
+    head.stamp = coop_stamp((double)now);
+    coop_beat_state b = {.turnover = 1, .has = 1 << BEAT_VITAL, .pos = {510}, .over = NX_BEAST_FALL};
+    len = nxc_put_head(room, sizeof room, &head);
+    hears(BEASTS, room, nxc_put_beat(room, sizeof room, len, &b));
+    run(30);
+    assert(did.made == 1 && did.deaths == 1 && !tally.split);
+    present = was;
+}
+
 static void the_dead_make_room(void)
 {
     enum { NUMBERS = 100 };
@@ -862,6 +887,7 @@ static void beasts_agree(const letter *hello)
     noise(HOST);
     guests_may_only_hit(hello);
     a_guest_gets_his_kill(hello);
+    death_before_first_pose();
     the_dead_make_room();
     crowd_of(hello, 60, 32);
     crowd_of(hello, 140, 32);

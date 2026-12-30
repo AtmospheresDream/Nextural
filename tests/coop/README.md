@@ -68,7 +68,7 @@ build/coop/compare "$at"/horde-far/{host.bin,join.bin,wire.txt}
 build/coop/compare --players 4 "$at"/horde-far/{host.bin,join.bin,wire.txt,join2.bin,wire2.txt,join3.bin,wire3.txt}
 ```
 
-`compare` reads two to eight recordings, host first. Give a traffic log after every guest or leave them all out. It also takes `--lag 130`, to judge against a delay you intend instead of the one it finds.
+`compare` reads two to 25 recordings, host first. Give a traffic log after every guest or leave them all out. It also takes `--lag 130`, to judge against a delay you intend instead of the one it finds.
 
 ## Try chat with a keyboard
 

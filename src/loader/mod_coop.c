@@ -5,7 +5,8 @@ enum { STRAY = 1000 };
 
 coop_session coop = {.wire = -1};
 person people[NX_NET_PEERS_MAX + 1];
-static int arrived, started, stay;
+static int arrived, started, stay, trial, reserve;
+static float anchor_spot[3];
 static uint64_t retry_at;
 static float start[3];
 static unsigned char down_by[NX_MODS_DISCOVERY_MAX];
@@ -70,7 +71,7 @@ int nx_coop_follows(void) { return coop.joined && people[NX_NET_HOST_ID].flags &
 
 void nx_coop_round(void)
 {
-    coop.chat.pending = 0;
+    coop.chat.pending = coop.scroll = 0;
     coop_chat_frame(0);
     nx_coop_reset_down();
     for (int i = 1; i <= NX_NET_PEERS_MAX; ++i)
@@ -87,6 +88,7 @@ void nx_coop_round(void)
     coop_shots_reset();
     coop.ready_at = 0;
     coop.moves = arrived = started = stay = 0;
+    trial = reserve = 0;
     retry_at = 0;
     if (coop.joined)
         coop_share_loading();
@@ -126,7 +128,7 @@ static void introduce(int id)
         coop_uses_introduce(id);
 }
 
-static int sight(const float a[3], const float b[3])
+int coop_sight(const float a[3], const float b[3])
 {
     uint32_t line[6];
     uint64_t clear = 0;
@@ -135,23 +137,83 @@ static int sight(const float a[3], const float b[3])
     return nx_game_call("world.sight", line, 6, &clear) ? -1 : (int)(uint32_t)clear;
 }
 
+int coop_queued(void)
+{
+    return !arrived && coop.count > 4 && !nx_net_is_host(coop.net) && !coop.down;
+}
+
+static int occupied(const float pos[3], const float other[3], float radius, float height)
+{
+    float dx = pos[0] - other[0], dz = pos[2] - other[2], dy = pos[1] - other[1];
+    return dy < 128 + height && dy > -32 - height && dx * dx + dz * dz < radius * radius;
+}
+
+static int monsters_clear(const float pos[3], size_t *count)
+{
+    static nx_actor beasts[544];
+    if (*count == SIZE_MAX)
+        *count = nx_engine_actors(coop_monster, 0, 1, beasts, NX_COUNT(beasts));
+    for (size_t i = 0; i < *count; ++i) {
+        const nx_actor *a = &beasts[i];
+        if (a->hp > 0 && occupied(pos, a->pos, 96, fmaxf(64, a->half_height)) && !coop_is_body(a->ent))
+            return 0;
+    }
+    return *count < NX_COUNT(beasts);
+}
+
 static int can_stand(const float anchor[3], const float at[3])
 {
     static const float corners[][2] = {{0, 0}, {-32, -32}, {-32, 32}, {32, -32}, {32, 32}};
     for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
-        if (id != coop_me() && coop_here(id) && (people[id].flags & ALIVE) && coop_apart(at, people[id].pos) < 68 * 68)
+        if (id != coop_me() && coop_here(id) && (people[id].flags & ALIVE) && occupied(at, people[id].pos, 68, 128))
             return 0;
     float middle[3] = {anchor[0], anchor[1] - 64, anchor[2]};
     for (size_t i = 0; i < NX_COUNT(corners); ++i) {
-        float high[3] = {at[0] + corners[i][0], at[1] + 24, at[2] + corners[i][1]};
+        float high[3] = {at[0] + corners[i][0], at[1] + 32, at[2] + corners[i][1]};
         float low[3] = {high[0], at[1] - 124, high[2]};
-        if (sight(middle, high) != 1 || sight(middle, low) != 1 || sight(high, low) != 1)
+        if (coop_sight(middle, high) != 1 || coop_sight(middle, low) != 1 || coop_sight(high, low) != 1)
             return 0;
         low[1] -= 20;
-        if (sight(high, low) != 0)
+        if (coop_sight(high, low) != 0)
             return 0;
     }
     return 1;
+}
+
+static int choose_spot(nx_actor *self, const float anchor[3], int skip, size_t *count)
+{
+    enum { RINGS = 4, CANDIDATES = 80, PER_STEP = 5 };
+    if (!trial || coop_apart(anchor, anchor_spot) > 100 * 100) {
+        trial = 0;
+        reserve = retry_at ? 0 : skip;
+        memcpy(anchor_spot, anchor, sizeof anchor_spot);
+    }
+    for (int j = 0; j < PER_STEP; ++j) {
+        int i = trial++, radius = 1;
+        while (radius < RINGS && i >= 8 * radius) {
+            i -= 8 * radius;
+            ++radius;
+        }
+        int side = i / (2 * radius), offset = i % (2 * radius) - radius;
+        int x = side == 0 ? offset : side == 1 ? radius : side == 2 ? -offset : -radius;
+        int z = side == 0 ? radius : side == 1 ? -offset : side == 2 ? -radius : offset;
+        float at[3] = {anchor_spot[0] + 80 * (float)x, anchor_spot[1], anchor_spot[2] + 80 * (float)z};
+        if (can_stand(anchor_spot, at) && monsters_clear(at, count)) {
+            if (reserve)
+                --reserve;
+            else {
+                memcpy(self->pos, at, sizeof at);
+                trial = 0;
+                return nx_engine_actor_set(self, NX_ACTOR_POS);
+            }
+        }
+        if (trial >= CANDIDATES) {
+            trial = 0;
+            retry_at = nx_net_now_ms() + 250 + (unsigned)coop_me() * 35;
+            break;
+        }
+    }
+    return 0;
 }
 
 static void catch_up(void)
@@ -167,16 +229,20 @@ static void catch_up(void)
         started = 1;
     }
     float dx = self.pos[0] - start[0], dz = self.pos[2] - start[2];
-    if (coop_at_exit() || dx * dx + dz * dz >= 32 * 32) {
+    int moved = dx * dx + dz * dz >= 32 * 32;
+    if (coop_at_exit() || (moved && coop.count <= 4)) {
         arrived = 1;
         return;
     }
-    if (!coop.ready_at || coop.ticks - coop.ready_at < 30 || !coop_here(NX_NET_HOST_ID) || host->heard < retry_at)
+    if (!coop.ready_at || coop.ticks - coop.ready_at < (coop.count > 4 ? 6u : 30u) ||
+        !coop_here(NX_NET_HOST_ID) || nx_net_now_ms() < retry_at)
         return;
     if (!(host->flags & ALIVE))
         return;
     float gap = coop_apart(self.pos, host->pos);
-    if (gap >= 64 * 64 && gap < STRAY * (float)STRAY)
+    if (coop.count > 4)
+        stay = gap >= 64 * 64 && (moved || gap < STRAY * (float)STRAY);
+    else if (gap >= 64 * 64 && gap < STRAY * (float)STRAY)
         stay = 1;
     if (!stay && (host->flags & (RIDING | IN_AIR | CROUCHED)))
         return;
@@ -186,12 +252,12 @@ static void catch_up(void)
         int id = peers[i].id;
         if (id <= NX_NET_HOST_ID || id >= coop_me())
             continue;
-        if (!coop_here(id))
+        if (!coop_here(id) || people[id].flags & QUEUED)
             ++loading;
         else if ((people[id].flags & ALIVE) && coop_apart(people[id].pos, self.pos) < 64 * 64)
             ++sharing;
     }
-    if (stay && !sharing) {
+    if (stay && !sharing && count <= 4) {
         arrived = !loading;
         return;
     }
@@ -199,7 +265,17 @@ static void catch_up(void)
     if (!nx_body_read(self.ent, &body) || body.air || body.crouched)
         return;
     const float *anchor = stay ? self.pos : host->pos;
+    size_t beasts = SIZE_MAX;
     int skip = retry_at ? 0 : stay ? sharing - 1 : sharing + loading;
+    if (count > 4) {
+        int ahead = sharing + loading;
+        if (stay && !sharing && (retry_at || !ahead) && monsters_clear(self.pos, &beasts)) {
+            arrived = 1;
+            return;
+        }
+        arrived = choose_spot(&self, anchor, stay && sharing ? ahead - 1 : ahead, &beasts);
+        return;
+    }
     int skipped = 0;
     for (int i = 0; i < 16; ++i) {
         float angle = (float)(i % 8) * 0.78539816f;
@@ -212,9 +288,10 @@ static void catch_up(void)
             skipped = 1;
             continue;
         }
+        if (!monsters_clear(at, &beasts))
+            continue;
         memcpy(self.pos, at, sizeof at);
-        nx_engine_actor_set(&self, NX_ACTOR_POS);
-        arrived = 1;
+        arrived = nx_engine_actor_set(&self, NX_ACTOR_POS);
         return;
     }
     if (skipped)
@@ -237,6 +314,9 @@ void nx_coop_message(int from, int msg, const nx_net_value *v, int n)
             coop_hear_chat(from, (const uint8_t *)v[0].str, v[0].len);
         return;
     }
+    if (host && (people[from].flags & QUEUED) &&
+        (msg == HIT || msg == USE || msg == RIDE || msg == GEAR || msg == PHASE || msg == ENDED))
+        return;
     if (msg >= IMPACT && msg <= GEAR) {
         if (n == 1 && v && v[0].str && v[0].len <= NX_NET_BLOB_MAX)
             coop_hear_map(from, msg, (const uint8_t *)v[0].str, v[0].len);
@@ -277,7 +357,7 @@ void nx_coop_message(int from, int msg, const nx_net_value *v, int n)
         coop_hear_ends((const uint8_t *)v[0].str, v[0].len);
 }
 
-static int known(const char *kind) { return coop_usable(kind) || coop_mover(kind); }
+static int known(const char *kind) { return coop_mover(kind) || !strcmp(kind, "xNumPad"); }
 
 void nx_coop_frame(nx_net *session, int tick, int same_map)
 {
@@ -334,12 +414,15 @@ void nx_coop_frame(nx_net *session, int tick, int same_map)
     coop_doors_frame();
     coop_lifts_frame();
     size_t n = nx_engine_actors(known, coop.ticks % SLICES, SLICES, seen, NX_COUNT(seen));
+    nx_actor self;
+    int present = n && coop_local_player(&self);
     for (size_t i = 0; i < n; ++i) {
-        nx_actor self;
-        if (coop_door(seen[i].kind) && coop_local_player(&self) && coop_apart(self.pos, seen[i].start) < 320 * 320)
-            coop_tell_ride(&seen[i]);
-        else if (!strcmp(seen[i].kind, LIFT))
+        if (!strcmp(seen[i].kind, LIFT))
             coop_lift_seen(&seen[i]);
+        else if (!strcmp(seen[i].kind, "xNumPad"))
+            coop_pad_seen(&seen[i]);
+        else if (present && coop_apart(self.pos, seen[i].start) < 320 * 320)
+            coop_tell_ride(&seen[i]);
     }
     if (host) {
         coop_share_beasts();

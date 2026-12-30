@@ -18,5 +18,5 @@ act = 6.4 tap
 act = 6.8 go 50,20,740,3.14
 act = 7.6 go 0,20,300,0
 act = 15 press 18
-act = 33 press 13,2
+act = 33 press 13
 act = 34 slay 28

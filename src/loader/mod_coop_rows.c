@@ -2,7 +2,8 @@
 
 coop_layout placements;
 void (*coop_row_log)(const char *, unsigned, unsigned, unsigned, int);
-static uint8_t sent, reply, removed[COOP_BITS];
+static uint32_t sent;
+static uint8_t reply, removed[COOP_BITS];
 static unsigned host_round;
 
 uint16_t coop_row_of(nx_game_ent ent)
@@ -34,7 +35,7 @@ int coop_page_start(uint8_t *b, int to, int op)
 void coop_rows_left(int id)
 {
     people[id].proof = 0;
-    sent &= (uint8_t)~(1u << (id - 1));
+    sent &= ~(1u << (id - 1));
     if (id == NX_NET_HOST_ID) {
         reply = 0;
         host_round = 0;
@@ -113,7 +114,7 @@ int coop_prove(int id)
         p->proof = 1;
     if (p->proof < 2)
         return 0;
-    uint8_t bit = (uint8_t)(1u << (id - 1));
+    uint32_t bit = 1u << (id - 1);
     if (p->proof == 2 && !(sent & bit)) {
         uint8_t data[COOP_HEADER + COOP_BITS];
         coop_page_start(data, id, MAP_GONE);

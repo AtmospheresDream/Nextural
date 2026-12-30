@@ -104,9 +104,10 @@ static void check_charges(const letter *hello)
     letter blast = gear(HOST, CHARGE_BLAST);
     assert(bangs == 1 && returns == 1);
     nmail = 0;
+    present = NX_NET_PEERS_MAX;
     begin(HOST);
     now += 100000;
-    for (int id = JOINER; id <= FOURTH; ++id)
+    for (int id = JOINER; id <= present; ++id)
         say(id, hello);
     run(20);
     nmail = 0;
@@ -120,7 +121,7 @@ static void check_charges(const letter *hello)
     memcpy(bad.blob + COOP_HEADER + 10, &(float){1500}, 4);
     receive_charge(JOINER, &bad);
     see_charges(JOINER, 0, 0);
-    blocked_peer = FOURTH;
+    blocked_peer = NX_NET_PEERS_MAX;
     receive_charge(JOINER, &first);
     receive_charge(JOINER, &first);
     receive_charge(JOINER, &next_stick);
@@ -140,7 +141,7 @@ static void check_charges(const letter *hello)
     nmail = blocked_peer = 0;
     coop_charges_frame();
     coop_charges_frame();
-    assert(count_of(GEAR) == 4 && gear(FOURTH, CHARGE_BLAST).to == FOURTH);
+    assert(count_of(GEAR) == 4 && gear(NX_NET_PEERS_MAX, CHARGE_BLAST).to == NX_NET_PEERS_MAX);
     nmail = 0;
     receive_charge(JOINER, &first);
     receive_charge(JOINER, &blast);
@@ -157,6 +158,7 @@ static void check_charges(const letter *hello)
     see_charges(JOINER, 1, 0);
     nmail = 0;
     coop_charges_reset();
+    present = FOURTH;
     begin(HOST);
     for (int id = JOINER; id <= FOURTH; ++id)
         say(id, hello);

@@ -19,7 +19,7 @@ int coop_chat_allow(coop_chat_rate *rate, uint64_t now);
 
 enum {
     PRESENT = 1, ALIVE = 2, PAUSED = 4, FINISHED = 8, CROUCHED = 16, IN_AIR = 32, AIMING = 64, KICKING = 128,
-    AWAY = 256, SILENT = 512, RIDING = 1024, PRESSING = 2048
+    AWAY = 256, SILENT = 512, RIDING = 1024, PRESSING = 2048, QUEUED = 4096
 };
 enum { COOP_AWAY_BYTES = 8, COOP_PERSON_BYTES = 26, COOP_RIDING_BYTES = 8, COOP_AGE_MS = 4 };
 

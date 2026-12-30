@@ -347,6 +347,8 @@ static LRESULT WINAPI play_input(const MSG *m)
         int repeat = (m->lParam & (1u << 30)) != 0;
         if (!repeat)
             play_keys[k].state = FREE_KEY;
+        if ((k == VK_PRIOR || k == VK_NEXT) && msg == WM_KEYDOWN && nx_players_scroll(k == VK_PRIOR))
+            return 0;
         if (!nx_chat_typing() && !repeat && msg == WM_KEYDOWN && nx_chat_begin((int)k)) {
             release_controls(m);
             play_keys[k].state = RELEASED_KEY;

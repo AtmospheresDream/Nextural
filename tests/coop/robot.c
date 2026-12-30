@@ -99,9 +99,9 @@ void nx_steps_open(int route)
         int whole = (int)strtoul(value, NULL, 10);
         if (!strcmp(line, "role"))
             plan.role = !strcmp(value, "host") ? HOSTS : JOINS;
-        else if (!strcmp(line, "players") && whole >= 2 && whole <= 8)
+        else if (!strcmp(line, "players") && whole >= 2 && whole <= NX_NET_PEERS_MAX)
             plan.players = whole;
-        else if (!strcmp(line, "seat") && whole >= 0 && whole < 8)
+        else if (!strcmp(line, "seat") && whole >= 0 && whole < NX_NET_PEERS_MAX)
             plan.seat = whole;
         else if (!strcmp(line, "place")) {
             plan.place.x = (float)strtod(value, &value);

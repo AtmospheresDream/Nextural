@@ -89,7 +89,9 @@ The game's own displays, in units of the 2D layer, with L and R for the left and
 
 Chat fits between the game's messages and the keys on the left. When a player opens the line, `play_input` in `mod_steps.c` releases held keys and mouse buttons and takes the typing before the game can act on it. The host checks the sender and the rate. If a player's send queue fills, the host tries again in order for up to ten seconds. Chat stays in memory and leaves no text in the log.
 
-`make test-loader-edges` draws all of it at seven screen sizes with eight players and the widest names, and fails when a text leaves the screen or lies over another one or over a display of the game. `make test-loader-features` does the same for the pages of the menu. `foehn/tools/edges` takes pictures of all of it in the real game.
+Chat clears both sticks and the button mask in the main thread's copy of the gamepad state. It does this when the line opens, since Start and uncapped look can use the previous sample, and after each `input.pad_sample` call while typing. The sticks work again as soon as chat closes. Each held button, including either trigger, has to be released before it works again.
+
+`make test-loader-edges` draws all of it at seven screen sizes with up to 25 players and the widest names, and fails when a text leaves the screen or lies over another one or over a display of the game. `make test-loader-features` does the same for the pages of the menu. `foehn/tools/edges` takes pictures of all of it in the real game.
 
 ## The picture behind the pause menu
 
@@ -119,9 +121,13 @@ If a player sees flickering and all of these are 0, the pictures leave the game 
 
 The height that is sent is that of the feet. The game keeps the place of a player at his eyes and gives the way down to the feet in `player.height_now`: 128 standing, less while he crouches. At his death that number jumps to 24 while the place is still up there and falls within about 25 steps. `fallen` therefore ignores the number for a dead player and takes the floor under him, so the body on the other screen stays on the ground.
 
-After `ready`, a guest who starts within 64 units of the host or at least 1,000 units away looks for a place beside the host. Both must be alive and standing. The host must be off the lift and can be waiting at the exit. At other distances, guests who share a start spread out round it. The lowest player number keeps the start. Walking 32 units from the start or reaching the exit cancels the search.
+After `ready`, a guest who starts within 64 units of the host or at least 1,000 units away looks for a place beside the host. Both must be alive and standing. The host must be off the lift and can be waiting at the exit. At other distances, guests who share a start spread out round it. The lowest player number keeps the start. With up to four players, walking 32 units from the start or reaching the exit cancels the search.
 
-The guest checks the centre and four corners for headroom and a floor at 16 places, 96 or 176 units away. A clear path must return 1 from `world.sight`. Glass can let the player see through and still block the way. The search skips occupied places and reserves places for guests with lower numbers who are still arriving. If no place fits, the guest stays put.
+With up to four players the guest checks the centre and four corners for headroom and a floor at 16 places, 96 or 176 units away. A clear path must return 1 from `world.sight`. Glass can let the player see through and still block the way. The search skips occupied places and reserves places for guests with lower numbers who are still arriving. If no place fits, the guest stays put.
+
+With five or more players the guest tries up to five positions per tick in four square rings, 80 units apart. The search checks the floor, the path, headroom and nearby players and monsters. A guest without a place reports `PRESENT | QUEUED`. Other games keep that guest off the map until a place opens. Retry times depend on the player number.
+
+Above six players, the HUD sorts the list by condition and distance. Page Up and Page Down move through it in groups of six when chat is closed. At most three players get arrows. Aiming at someone gives their name priority over nearby names.
 
 A crouching player is drawn with the model's only crouching picture, also while he walks, because the model has no crouched walk; he rises and sinks a little with his steps. He keeps that picture while he fires. His kick is only heard, because the pictures for aiming and kicking exist only for a standing player: with them he would jump up and stand above his own height.
 

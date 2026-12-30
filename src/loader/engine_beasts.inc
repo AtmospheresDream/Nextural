@@ -830,6 +830,8 @@ static uint32_t hurt_by(nx_fn orig, uint32_t ptr, float damage, int32_t who, int
     if (e) {
         if (watch.hurt(e->handle, damage, who > 0 ? (uint32_t)who : 0, part))
             return 0;
+        if (watch.strength && who > 0)
+            damage = watch.strength(damage, (uint32_t)who);
         struck = e->handle;
     }
     ret = ((hurt_fn)orig)(ptr, damage, who, part);

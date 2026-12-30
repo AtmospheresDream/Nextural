@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { WORLD = 640, MAIL = 2048, HOST = 1, JOINER = 2, THIRD = 3, FOURTH = 4 };
+enum { WORLD = 640, MAIL = 8192, HOST = 1, JOINER = 2, THIRD = 3, FOURTH = 4 };
 
 typedef struct {
     nx_actor a;
@@ -47,13 +47,33 @@ int nx_net_is_host(const nx_net *n) { return n && side == HOST; }
 int nx_net_self(const nx_net *n) { return n && (state == NX_NET_HOSTING || state == NX_NET_JOINED) ? side : 0; }
 uint64_t nx_net_now_ms(void) { return now; }
 static int present = 3;
+unsigned nx_net_members(const nx_net *n) { return n ? (2u << present) - 2u : 0; }
+int nx_net_ping(const nx_net *n, int id)
+{
+    (void)n;
+    (void)id;
+    return 0;
+}
+unsigned nx_net_budget(const nx_net *n, int to)
+{
+    assert(n && to > 1 && to <= present);
+    return present <= 4 ? 73728u : 360000u / (unsigned)(present - 1);
+}
+unsigned nx_net_payload(nx_net *n, int to)
+{
+    assert(n && present > 4 && to > 1 && to <= present);
+    return present == NX_NET_PEERS_MAX ? 176u : NX_NET_BLOB_MAX;
+}
 int nx_net_peers(const nx_net *n, nx_net_peer *out, int max)
 {
     static const char *const names[] = {"Host", "Player", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth"};
     assert(n && max >= present && present <= NX_NET_PEERS_MAX);
     for (int i = 0; i < present; ++i) {
         out[i] = (nx_net_peer){.id = i + 1};
-        strcpy(out[i].name, i == 1 ? second : names[i]);
+        if ((size_t)i < NX_COUNT(names))
+            strcpy(out[i].name, i == 1 ? second : names[i]);
+        else
+            snprintf(out[i].name, sizeof out[i].name, "Guest %d", i + 1);
     }
     return present;
 }
@@ -121,28 +141,41 @@ const char *nx_registry_next(const nx_registry *r)
 }
 
 static char kept[8];
+static char chat_setting[8], chat_temp[8];
+static int short_write, fail_replace;
 static int remove_kept(void *user, const char *path)
 {
     (void)user;
+    if (!strcmp(path, "mods/chat.txt.tmp")) {
+        chat_temp[0] = 0;
+        return 1;
+    }
     assert(!strcmp(path, "mods/exit_wait.txt"));
     kept[0] = 0;
     return 1;
 }
-static char chat_setting[8];
+static int write_chat(void *user, const char *path, const void *data, size_t len)
+{
+    (void)user;
+    assert(!strcmp(path, "mods/chat.txt.tmp") && data && len && len < sizeof chat_temp);
+    if (*chat_temp)
+        return 0;
+    snprintf(chat_temp, sizeof chat_temp, "%.*s", (int)(short_write ? len / 2 : len), (const char *)data);
+    return !short_write;
+}
 static int replace_chat(void *user, const char *from, const char *to)
 {
     (void)user;
-    assert(!strcmp(from, "mods/chat.txt.tmp") && !strcmp(to, "mods/chat.txt"));
+    assert(!strcmp(from, "mods/chat.txt.tmp") && !strcmp(to, "mods/chat.txt") && *chat_temp);
+    if (fail_replace)
+        return 0;
+    strcpy(chat_setting, chat_temp);
+    chat_temp[0] = 0;
     return 1;
 }
-const nx_save_io nx_file_io = {.remove_file = remove_kept, .replace_file = replace_chat};
+const nx_save_io nx_file_io = {NULL, remove_kept, write_chat, replace_chat};
 int nx_file_write(const char *path, const void *data, size_t len, int append)
 {
-    if (!strcmp(path, "mods/chat.txt.tmp")) {
-        assert(data && len && len < sizeof chat_setting && !append);
-        snprintf(chat_setting, sizeof chat_setting, "%.*s", (int)len, (const char *)data);
-        return 1;
-    }
     assert(!strcmp(path, "mods/exit_wait.txt") && data && len && len < 4 && !append);
     if (kept[0])
         return 0;
@@ -163,11 +196,22 @@ double nx_gamedata_ratio(const char *name)
     return !strcmp(name, "player.drain_above") ? floor_ratio : 1;
 }
 
+static uint32_t pad_buttons, raw_buttons;
+static double pad_sticks[4], raw_sticks[4];
+
+static void read_pad(void)
+{
+    pad_buttons = raw_buttons;
+    memcpy(pad_sticks, raw_sticks, sizeof pad_sticks);
+}
+
 uint32_t nx_addr_of(const char *id)
 {
     static float eye[3];
     return !strcmp(id, "level.end")    ? (uint32_t)(uintptr_t)&end_flag
            : !strcmp(id, "view.place") ? (uint32_t)(uintptr_t)eye
+           : !strcmp(id, "input.pad_buttons") ? (uint32_t)(uintptr_t)&pad_buttons
+           : !strcmp(id, "input.pad_sticks") ? (uint32_t)(uintptr_t)pad_sticks
            : !strcmp(id, "game.map_time") ? (uint32_t)(uintptr_t)&map_time
            : !strcmp(id, "game.state") ? (uint32_t)(uintptr_t)&game_state
            : !strcmp(id, "menu.open")  ? (uint32_t)(uintptr_t)&menu_open
@@ -252,13 +296,16 @@ int nx_body_wear(int who, nx_game_ent e, const nx_body *b)
 {
     assert(who > 0 && who < NX_BODIES && at(e) && isfinite(b->yaw) && isfinite(b->speed) && b->lying >= 0 && b->lying <= 1);
     worn[who] = *b;
+    at(e)->a.hp = BODY_HP;
+    at(e)->a.target = UINT32_MAX;
+    at(e)->monster = at(e)->a.asleep = 1;
     memcpy(at(e)->a.pos, b->feet, sizeof b->feet);
     at(e)->a.pos[1] += 128;
     return 1;
 }
 void nx_body_touched(nx_body_hurt hurt, nx_body_push push) { assert(hurt && push); }
 static nx_body_fired pull;
-static nx_body_shot flown[256];
+static nx_body_shot flown[26 * NX_NET_PEERS_MAX];
 static int nflown, sounded, flies;
 #define SHOWN "xShownBull"
 int nx_body_watch_shots(nx_body_fired fired)
@@ -269,7 +316,7 @@ int nx_body_watch_shots(nx_body_fired fired)
 static uint32_t put(const char *kind, float x, float hp);
 int nx_body_shoot(int who, const nx_body_shot *shot, nx_game_ent *made)
 {
-    assert(who > 0 && who <= NX_NET_PEERS_MAX && nflown < 256 && shot->kind >= 0 && shot->kind < NX_SHOTS);
+    assert(who > 0 && who <= NX_NET_PEERS_MAX && nflown < (int)NX_COUNT(flown) && shot->kind >= 0 && shot->kind < NX_SHOTS);
     flown[nflown++] = *shot;
     assert(shot->kind != NX_SHOT_CHARGE);
     *made = flies ? world[put(SHOWN, shot->pos[0], 20)].a.ent : (nx_game_ent){0};

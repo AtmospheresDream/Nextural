@@ -39,6 +39,15 @@ int nx_coop_patience(int turn)
             ++i;
         now = i < NX_COUNT(choices) ? now : 10;
     }
+    if ((now == NO_LIMIT || (now == 60 && turn)) && coop.net && nx_net_is_host(coop.net)) {
+        nx_net_peer list[NX_NET_PEERS_MAX];
+        if (nx_net_peers(coop.net, list, NX_NET_PEERS_MAX) > 4) {
+            if (!turn)
+                return 60;
+            now = NO_LIMIT;
+            i = 0;
+        }
+    }
     if (turn) {
         while (choices[i] != now)
             ++i;
@@ -136,6 +145,10 @@ static void go_on(void)
 
 static void settle(void)
 {
+    if (way.first && way.seconds == NO_LIMIT && nx_coop_patience(0) == 60) {
+        start(way.first, 60);
+        tell(way.how, 60, way.first);
+    }
     if (!way.first || way.due || (!all_there() && !time_is_up()))
         return;
     if (way.over)

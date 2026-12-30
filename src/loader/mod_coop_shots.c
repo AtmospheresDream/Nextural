@@ -15,6 +15,19 @@ typedef struct {
 } line;
 
 static line telling, coming;
+
+typedef struct {
+    uint64_t at, checked;
+    uint8_t data[COOP_PERSON_BYTES + COOP_RIDING_BYTES];
+    int blocked;
+} update;
+
+typedef struct {
+    update last[NX_NET_PEERS_MAX + 1];
+    unsigned cursor;
+} audience;
+
+static audience watchers[NX_NET_PEERS_MAX + 1];
 static unsigned counted;
 static struct {
     unsigned seq;
@@ -143,7 +156,7 @@ void coop_fired_shot(const nx_body_shot *b)
 {
     shot *s = telling.n ? &telling.s[telling.n - 1] : NULL;
     float speed = sqrtf(b->speed[0] * b->speed[0] + b->speed[1] * b->speed[1] + b->speed[2] * b->speed[2]);
-    if (b->kind < 0 || b->kind >= NX_SHOTS || b->kind == NX_SHOT_CHARGE || !coop.joined || !(speed > 0 && speed < 1000))
+    if (coop_queued() || b->kind < 0 || b->kind >= NX_SHOTS || b->kind == NX_SHOT_CHARGE || !coop.joined || !(speed > 0 && speed < 1000))
         return;
     if (!s || s->f.id != coop_me() || s->f.kind != b->kind || s->at < coop.now || s->f.n == COOP_PELLETS ||
         coop_apart(s->f.pos, b->pos) > 1) {
@@ -168,6 +181,9 @@ static void forget_shots(line *l, int id)
 
 void coop_shots_left(int id)
 {
+    memset(&watchers[id], 0, sizeof watchers[id]);
+    for (int i = 1; i <= NX_NET_PEERS_MAX; ++i)
+        watchers[i].last[id].at = 0;
     coop_charges_left(id);
     forget_shots(&telling, id);
     for (int i = 0; i < telling.n; ++i)
@@ -179,7 +195,7 @@ void coop_shots_left(int id)
             take_away(living[i].ent);
 }
 
-static void send_to(int id, uint8_t *out, size_t len, size_t room)
+static int send_to(int id, uint8_t *out, size_t len, size_t room)
 {
     uint8_t *count = out + len++;
     shot *picked[WAITING];
@@ -194,24 +210,120 @@ static void send_to(int id, uint8_t *out, size_t len, size_t room)
         len += coop_tell_fired(out + len, &s->f);
         picked[(*count)++] = s;
     }
+    if (!out[2] && !*count)
+        return 0;
     nx_net_value v = {.str = (const char *)out, .len = len};
-    if (nx_net_send(coop.net, coop.wire, id, PEOPLE, &v, 1))
-        for (int i = 0; i < *count; ++i)
-            ++picked[i]->copies[id];
+    if (!nx_net_send(coop.net, coop.wire, id, PEOPLE, &v, 1))
+        return 0;
+    for (int i = 0; i < *count; ++i)
+        ++picked[i]->copies[id];
+    return 1;
 }
 
-void coop_send_people(uint8_t *out, size_t len, size_t room)
+typedef struct {
+    const uint8_t *data;
+    size_t len;
+    float pos[3];
+    unsigned flags;
+} pose;
+
+static void relay(int to, const uint8_t *source, const pose *all, int check)
+{
+    audience *viewer = &watchers[to];
+    uint8_t out[COOP_MESSAGE] = {source[0], source[1], 0};
+    unsigned budget = nx_net_budget(coop.net, to);
+    size_t len = 3, limit = budget / 80, room = budget / 58;
+    uint64_t now = nx_net_now_ms();
+    int loading = all[NX_NET_HOST_ID].data && !all[NX_NET_HOST_ID].flags;
+    unsigned first = loading ? 0 : viewer->cursor, picked = 0;
+    int checked = !check;
+    if (limit < 76)
+        limit = 76;
+    if (room < limit + COOP_FIRED_BYTES + 4 * COOP_PELLETS + 1)
+        room = limit + COOP_FIRED_BYTES + 4 * COOP_PELLETS + 1;
+    if (room > sizeof out)
+        room = sizeof out;
+    if (limit >= room)
+        limit = room - 1;
+    for (int pass = 0; pass < 3; ++pass) {
+        for (unsigned i = 0; i < NX_NET_PEERS_MAX; ++i) {
+            int id = (int)((first + i) % NX_NET_PEERS_MAX) + 1;
+            const pose *p = &all[id];
+            update *u = &viewer->last[id];
+            if (id == to || !p->data || (picked >> id & 1) || len + p->len > limit)
+                continue;
+            uint64_t age = now - u->at;
+            int urgent = !u->at || age >= 420 || (loading && id == NX_NET_HOST_ID) ||
+                         memcmp(u->data + 4, p->data + 4, 4) || ((p->flags ^ u->data[2]) & (PRESENT | ALIVE | FINISHED)) ||
+                         ((p->flags ^ ((unsigned)u->data[3] << 8)) & QUEUED);
+            if (!urgent && !memcmp(u->data + 2, p->data + 2, p->len - 2))
+                continue;
+            float d = coop_apart(people[to].pos, p->pos);
+            if (!pass && !checked && !urgent && d > 600 * 600 && now - u->checked >= 500 && (p->flags & PRESENT)) {
+                u->blocked = coop_sight(people[to].pos, p->pos) == 0;
+                u->checked = now;
+                checked = 1;
+            }
+            if (now - u->checked > 4000)
+                u->blocked = 0;
+            int far = d > 2400 * 2400 || (d > 600 * 600 && u->blocked);
+            if (pass != (urgent ? 0 : far ? 2 : 1) || (!urgent && far && age < (u->blocked ? 300u : 132u)))
+                continue;
+            memcpy(out + len, p->data, p->len);
+            len += p->len;
+            ++out[2];
+            picked |= 1u << id;
+            viewer->cursor = (unsigned)id % NX_NET_PEERS_MAX;
+        }
+    }
+    if (send_to(to, out, len, room))
+        for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
+            if (picked >> id & 1) {
+                viewer->last[id].at = now;
+                memcpy(viewer->last[id].data, all[id].data, all[id].len);
+            }
+}
+
+void coop_send_people(uint8_t *out, size_t len, const nx_net_peer *peers, int n)
 {
     int host = nx_net_is_host(coop.net);
-    if (!telling.n) {
-        send_to(host ? NX_NET_TO_ALL : NX_NET_HOST_ID, out, len, room);
-        return;
+    nx_net_peer owner = {.id = NX_NET_HOST_ID};
+    if (!host) {
+        peers = &owner;
+        n = 1;
     }
-    nx_net_peer peers[NX_NET_PEERS_MAX] = {{.id = NX_NET_HOST_ID}};
-    int n = host ? nx_net_peers(coop.net, peers, NX_NET_PEERS_MAX) : 1;
-    for (int j = 0; j < n; ++j)
-        if (peers[j].id != coop_me())
-            send_to(peers[j].id, out, len, room);
+    if (n > 4) {
+        pose all[NX_NET_PEERS_MAX + 1] = {0};
+        for (size_t at = 3; at < len;) {
+            pose *p = &all[out[at]];
+            p->data = out + at;
+            p->flags = out[at + 2] | (unsigned)out[at + 3] << 8;
+            p->len = !(p->flags & PRESENT) ? COOP_AWAY_BYTES : COOP_PERSON_BYTES + ((p->flags & RIDING) ? COOP_RIDING_BYTES : 0);
+            if (p->flags & PRESENT)
+                memcpy(p->pos, out + at + 8, sizeof p->pos);
+            at += p->len;
+        }
+        static unsigned viewer;
+        static uint64_t next_check;
+        uint64_t now = nx_net_now_ms();
+        int check = 0;
+        if (now >= next_check) {
+            do {
+                check = peers[viewer++ % (unsigned)n].id;
+            } while (check == NX_NET_HOST_ID);
+            next_check = now + 80;
+        }
+        for (int j = 0; j < n; ++j)
+            if (peers[j].id != coop_me())
+                relay(peers[j].id, out, all, peers[j].id == check);
+    } else if (!telling.n) {
+        send_to(host ? NX_NET_TO_ALL : NX_NET_HOST_ID, out, len, COOP_MESSAGE);
+        return;
+    } else {
+        for (int j = 0; j < n; ++j)
+            if (peers[j].id != coop_me())
+                send_to(peers[j].id, out, len, COOP_MESSAGE);
+    }
     int kept = 0;
     for (int i = 0; i < telling.n; ++i) {
         const shot *s = &telling.s[i];
@@ -238,7 +350,7 @@ void coop_hear_shots(int from, const uint8_t *in, size_t len, double sent)
         if (!(took = coop_told_fired(in + at, len - at, &s.f)))
             return;
         int id = s.f.id = host ? from : s.f.id;
-        if (id == coop_me() || !people[id].spoke || s.f.kind == NX_SHOT_CHARGE || s.f.kind >= NX_SHOTS)
+        if (id == coop_me() || !people[id].spoke || (people[id].flags & QUEUED) || s.f.kind == NX_SHOT_CHARGE || s.f.kind >= NX_SHOTS)
             continue;
         unsigned ahead = (uint8_t)(s.f.seq - from_whom[id].seq);
         int current = from_whom[id].seen && now - from_whom[id].heard < SOON_MS;
@@ -255,14 +367,21 @@ void coop_hear_shots(int from, const uint8_t *in, size_t len, double sent)
         }
         int slow = s.f.speed < slowest(s.f.kind);
         tally.shed += slow;
-        if (slow || !coop_shot_paid(id, fair[s.f.kind].weight * s.f.n))
+        int weight = fair[s.f.kind].weight * s.f.n;
+        if (slow || !pay(id, weight)) {
+            tally.shed += !slow;
             continue;
+        }
+        if (host && coop_apart(s.f.pos, people[id].pos) < FAR * FAR)
+            coop_break_shot(&s.f);
+        if (!pay(EVERYBODY, weight)) {
+            ++tally.shed;
+            continue;
+        }
         s.at = sent - s.f.age;
         if (!late)
             join(&coming, &s);
         if (host) {
-            if (coop_apart(s.f.pos, people[id].pos) < FAR * FAR)
-                coop_break_shot(&s.f);
             if (late)
                 continue;
             s.at = coop_clock_mine(&people[id].clock, s.at);
@@ -316,6 +435,7 @@ void coop_show_shots(void)
 
 void coop_shots_reset(void)
 {
+    memset(watchers, 0, sizeof watchers);
     telling.n = coming.n = 0;
     coop_charges_reset();
     nliving = 0;

@@ -12,7 +12,8 @@ enum { RIDES = 12, PASSED_MS = 1000, OWN = 50, MOST = 90 };
 
 typedef struct {
     uint16_t row, turn;
-    uint8_t action, met;
+    uint8_t action;
+    uint32_t met;
     int from;
 } use;
 
@@ -34,6 +35,7 @@ static struct {
     nx_game_ent ent;
     int ready;
 } pads[PADS];
+static int pad_scan;
 static int nwaiting, relaying;
 static uint16_t revision[COOP_ROWS], sent_turn[NX_NET_PEERS_MAX + 1][COOP_ROWS];
 static uint8_t predicted[COOP_ROWS], owed[COOP_BITS];
@@ -141,7 +143,7 @@ void coop_uses_restart(int id)
     guests[id].fresh = npast;
     memset(sent_turn[id], 0, sizeof sent_turn[id]);
     for (int i = 0; i < npast; ++i)
-        past[i].met &= (uint8_t)~(1u << (id - 1));
+        past[i].met &= ~(1u << (id - 1));
 }
 
 void coop_uses_introduce(int id)
@@ -160,7 +162,7 @@ void coop_uses_introduce(int id)
         return;
     sent_turn[id][u.row] = (uint16_t)(u.turn + !replay);
     if (replay || u.turn == past[i].turn)
-        past[i].met |= (uint8_t)(1u << (id - 1));
+        past[i].met |= (1u << (id - 1));
     guests[id].turn = lane(id, i);
 }
 
@@ -277,25 +279,50 @@ static void on_use(const nx_used *u)
 
 static int pad(const char *kind) { return !strcmp(kind, PAD); }
 
+void coop_pad_seen(const nx_actor *actor)
+{
+    int slot = -1;
+    for (int i = 0; i < PADS; ++i) {
+        if (coop_same_ent(pads[i].ent, actor->ent))
+            return;
+        if (!pads[i].ent.gen)
+            slot = i;
+    }
+    nx_wire w;
+    if (slot >= 0 && nx_engine_wire(actor->ent, &w, 0)) {
+        pads[slot].ent = actor->ent;
+        pads[slot].ready = w.ready;
+    }
+}
+
 static void watch_pads(void)
 {
     static nx_actor all[PADS];
-    nx_actor self;
-    size_t n = nx_engine_actors(pad, 0, 1, all, PADS);
-    for (size_t i = 0; i < n; ++i) {
+    if (!pad_scan || coop.count <= 4) {
+        size_t n = nx_engine_actors(pad, 0, 1, all, PADS);
+        for (size_t i = 0; i < n; ++i)
+            coop_pad_seen(&all[i]);
+        pad_scan = 1;
+    }
+    for (int i = 0; i < PADS; ++i) {
+        nx_game_ent ent = pads[i].ent;
         nx_wire w;
-        if (!nx_engine_wire(all[i].ent, &w, 0))
+        if (!ent.gen)
             continue;
-        int typed = pads[i].ready && !w.ready && coop_same_ent(pads[i].ent, all[i].ent);
-        pads[i].ent = all[i].ent;
+        if (!nx_engine_wire(ent, &w, 0)) {
+            pads[i].ent.gen = 0;
+            continue;
+        }
+        int typed = pads[i].ready && !w.ready;
         pads[i].ready = w.ready;
-        if (!typed || w.sends <= 0 || !coop.joined || !coop_local_player(&self))
+        nx_actor self, a;
+        if (!typed || w.sends <= 0 || !coop.joined || !coop_local_player(&self) || !nx_engine_actor(ent, &a))
             continue;
-        nx_used u = {.ent = all[i].ent, .kind = PAD, .sends = w.sends, .who = self.ent.index};
-        memcpy(u.start, all[i].start, sizeof u.start);
+        nx_used u = {.ent = ent, .kind = PAD, .sends = w.sends, .who = self.ent.index};
+        memcpy(u.start, a.start, sizeof u.start);
         on_use(&u);
         w.sends = 0;
-        nx_engine_wire(all[i].ent, &w, 1);
+        nx_engine_wire(ent, &w, 1);
     }
 }
 
@@ -424,8 +451,14 @@ static void repeat_uses(void)
         }
     }
     relaying = 0;
-    if (host)
+    if (host) {
+        int keep = 0;
+        for (int i = 0; i < nwaiting; ++i)
+            if (waiting[i].row != u.row || waiting[i].turn != u.turn)
+                waiting[keep++] = waiting[i];
+        nwaiting = keep;
         tell_use(u);
+    }
 }
 
 static int echoed(nx_game_ent door, int up)
@@ -556,6 +589,8 @@ void coop_doors_reset(void)
     memset(predicted, 0, sizeof predicted);
     memset(owed, 0, sizeof owed);
     memset(followed, 0, sizeof followed);
+    memset(pads, 0, sizeof pads);
+    pad_scan = 0;
     if (coop.joined && nx_net_is_host(coop.net) && placements.restored)
         coop_uses_recall();
 }

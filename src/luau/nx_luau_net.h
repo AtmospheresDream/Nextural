@@ -14,7 +14,7 @@ extern "C" {
 #define NX_NET_MESSAGE_MAX 1024
 #define NX_NET_STR_MAX 128
 #define NX_NET_PEER_NAME_MAX 24
-#define NX_NET_PEERS_MAX 8
+#define NX_NET_PEERS_MAX 25
 
 typedef enum nx_luau_net_type {
     NX_LNET_BOOL = 1,

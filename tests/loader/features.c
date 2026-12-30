@@ -1559,6 +1559,16 @@ static void pages_test(nx_ctx *ctx)
     press(BACK);
     press(BACK);
     press(MULTIPLAYER);
+    assert(drew("Player limit") && nx_session_limit(0) == 25);
+    press(826);
+    assert(nx_session_limit(0) == 24);
+    unsigned char *saved_limit;
+    size_t saved_len;
+    assert(nx_file_read("mods/players.txt", 8, &saved_limit, &saved_len));
+    assert(saved_len == 3 && !memcmp(saved_limit, "24\n", 3));
+    free(saved_limit);
+    press(827);
+    assert(nx_session_limit(0) == 25);
     uint32_t own = nx_net_own_ip();
     char address[16];
     snprintf(address, sizeof address, "%u.%u.%u.%u", own >> 24, own >> 16 & 255, own >> 8 & 255, own & 255);
@@ -1782,6 +1792,14 @@ static void session_pages_test(nx_ctx *ctx)
     nx.notice[0] = 0;
     press(REVEAL);
     assert(drew("Hide join code") && drew("WWW... 1999 ms") && drew("under Banned players."));
+    assert(drew("1-6 of 24 guests") && drew("This game is full (25 of 25)."));
+    press(NEXT);
+    assert(drew("7-12 of 24 guests"));
+    press(NEXT);
+    press(NEXT);
+    assert(drew("19-24 of 24 guests") && drew("Previous"));
+    press(NEXT);
+    assert(drew("19-24 of 24 guests"));
     press(BANNED);
     assert(drew("Unban WWWWWWWWWWWWWWWWWWWWWWWW (nextural.dev)") && drew("Unban }Kim{ (one day)") && drew("the ban ends after 24 hours."));
     press(NEXT);
@@ -2425,6 +2443,7 @@ static void greetings(nx_ctx *ctx)
             memset(mine->peers[i].account, mine->peers[i].id, NX_NET_ACCOUNT_LEN);
             strcpy(mine->peers[i].name, "Kim");
         }
+    nxn_refresh_roster(mine);
     nx_mod_net.frame(ctx, 0);
     int guest = 0;
     nx_net_peer list[NX_NET_PEERS_MAX];

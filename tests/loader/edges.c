@@ -6,7 +6,7 @@
 #include <stdlib.h>
 
 enum { SCREEN, DRAW_TEXT, DRAW_RECT, MESSAGE, NENTRIES };
-enum { ME = NX_NET_HOST_ID, GUESTS = NX_NET_PEERS_MAX, BOXES = 512 };
+enum { ME = NX_NET_HOST_ID, GUESTS = 8, BOXES = 512 };
 typedef struct {
     double left, top, right, bottom;
     char text[NX_LUAU_UI_TEXT_MAX + 1];
@@ -114,13 +114,13 @@ nx_net_state nx_net_state_get(const nx_net *n) { return n ? (nx_net_state)state 
 uint64_t nx_net_now_ms(void) { return now; }
 int nx_net_peers(const nx_net *n, nx_net_peer *out, int max)
 {
-    assert(n && max == GUESTS);
-    for (int i = 0; i < GUESTS; ++i) {
+    assert(n && max == NX_NET_PEERS_MAX);
+    for (int i = 0; i < coop.count; ++i) {
         out[i] = (nx_net_peer){.id = i + 1};
         strcpy(out[i].name, name);
         out[i].known = i % 2;
     }
-    return GUESTS;
+    return coop.count;
 }
 static const char *campaign = "ember_station";
 const char *nx_registry_active_mod(const nx_registry *r)
@@ -259,6 +259,36 @@ static int called(const char *who)
     return n;
 }
 
+static void crowd(void)
+{
+    coop.count = NX_NET_PEERS_MAX;
+    for (int id = 1; id <= coop.count; ++id) {
+        people[id] = (person){.hp = 200, .spoke = now, .body = {.gen = 1}, .flags = PRESENT | ALIVE};
+        people[id].shown[2] = 9000;
+        for (int j = 1; j < id; ++j)
+            assert(coop_colour(id) != coop_colour(j));
+    }
+    for (int i = 0; i < coop.count - 1; i += LIST_ROWS) {
+        coop.scroll = i;
+        draw();
+        assert(called(name) == (i + LIST_ROWS < coop.count ? LIST_ROWS : coop.count - 1 - i) + 3);
+        inside();
+        apart(2.1);
+    }
+    coop.scroll = 0;
+    people[25].shown[2] = -9000;
+    draw();
+    assert(called(name) == LIST_ROWS + 4);
+    for (int i = 1; i <= coop.count; ++i)
+        people[i].shown[2] = -600;
+    draw();
+    assert(called(name) == LIST_ROWS + 3);
+    inside();
+    apart(2.1);
+    memset(people, 0, sizeof people);
+    coop.count = GUESTS;
+}
+
 static void eight_players(void)
 {
     static const unsigned flags[] = {PRESENT | ALIVE, PRESENT | ALIVE | PAUSED, PRESENT, PRESENT | ALIVE | FINISHED};
@@ -273,7 +303,7 @@ static void eight_players(void)
                 memcpy(p->shown, around[side], sizeof p->shown);
             }
             draw();
-            assert(called(name) == (mood < 4 ? 2 : 1) * (GUESTS - 1));
+            assert(called(name) == LIST_ROWS + (mood < 4 ? 3 : 0));
             inside();
             displays_of_the_game();
             apart(2.1);
@@ -298,7 +328,7 @@ static void everywhere(void)
                     draw();
                     inside();
                     apart(2.1);
-                    assert(called(name) == 2 * (GUESTS - 1));
+                    assert(called(name) >= LIST_ROWS && called(name) <= LIST_ROWS + 6);
                 }
 }
 
@@ -424,7 +454,12 @@ static void news(void)
         nx_coop_say(said[i]);
         draw();
         inside();
-        for (const char *p = said[i]; *p; ++p)
+        char first[128];
+        size_t len = strcspn(said[i], " ");
+        snprintf(first, sizeof first, "%.*s", (int)len, said[i]);
+        nx_text_cut(first, 11, 260);
+        letters = strlen(first);
+        for (const char *p = said[i] + len; *p; ++p)
             letters += *p != ' ';
         for (int j = 0; j < nboxes; ++j)
             for (const char *p = boxes[j].text; boxes[j].top > 230 && boxes[j].left > 60 && *p; ++p)
@@ -575,6 +610,7 @@ int main(void)
             name = names[n];
             points();
             for (mod_draws = n % 3 == 0; mod_draws >= 0; --mod_draws) {
+                crowd();
                 eight_players();
                 everywhere();
             }

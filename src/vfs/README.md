@@ -75,7 +75,7 @@ Rejecting non-ASCII bytes excludes overlong UTF-8 such as `C0 AE`, full-width do
 
 A final dot or space gives `NX_VFS_E_TRAILING`. The device check then takes the part before the first dot, trims trailing spaces and ignores case. This catches `con .png`, which older Windows versions treat as a device. Reserved names give `NX_VFS_E_DEVICE`. They are `con`, `prn`, `aux`, `nul`, `com0` to `com9`, `lpt0` to `lpt9`, `conin$` and `conout$`.
 
-Allowed extensions are `png`, `ogg`, `wav`, `mdx4`, `xskb`, `xska`, `xms`, `xfnt`, `script`, `surf`, `zone`, `mdv4`, `pbin`, `luau`, `gd` and `txt`. Case does not matter. This excludes whole archives such as `data.dat`. Exported maps often contain editor files with extensions `xtmap`, `xca` or `xcm`. They fail the same check, but `nx_vfs__report` suppresses their extension errors.
+Allowed extensions are `png`, `ogg`, `wav`, `mdx4`, `xskb`, `xska`, `xms`, `xfnt`, `script`, `surf`, `zone`, `mdv4`, `pbin`, `nxr`, `luau`, `gd` and `txt`. Case does not matter. This excludes whole archives such as `data.dat`. Exported maps often contain editor files with extensions `xtmap`, `xca` or `xcm`. They fail the same check, but `nx_vfs__report` suppresses their extension errors.
 
 ## Mod paths to virtual paths
 

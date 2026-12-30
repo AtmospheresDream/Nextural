@@ -42,7 +42,8 @@ size_t coop_told_person(const uint8_t *in, size_t len, coop_told *t)
     memcpy(&flags, in + 2, 2);
     *t = (coop_told){.id = in[0], .age = in[1] * COOP_AGE_MS, .flags = flags};
     memcpy(&t->load, in + 4, 4);
-    if (t->id < 1 || t->id > NX_NET_PEERS_MAX || flags & ~4095u)
+    if (t->id < 1 || t->id > NX_NET_PEERS_MAX || flags & ~8191u ||
+        ((flags & QUEUED) && (flags != (PRESENT | QUEUED) || t->id == NX_NET_HOST_ID)))
         return 0;
     if (!(t->flags & PRESENT))
         return COOP_AWAY_BYTES;

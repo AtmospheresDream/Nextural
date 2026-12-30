@@ -1,6 +1,7 @@
 local sync = require("zt/sync")
 local run = require("run")
 local state = {bests={}}
+local ids = "123456789ABCDEFGHIJKLMNOP"
 local fields = {"seat","kills","points","downs","ups","helper","progress","choice","plate","blood","joined","lastChoice","lastSide"}
 local values = {"wave","size","cleared","boxes","deadline","best_wave","best_score","best_seconds",
     "left","score","boss","chain","time","age","combo","blocked","prior"}
@@ -14,10 +15,10 @@ function state.publish(r,now)
     local stage = r.phase..r.wave
     local changed = sent.stage~=stage or sent.id~=r.id
     local roster = ""
-    for i=1,8 do
+    for i=1,#ids do
         local p = r.people[i]
         if p then
-            roster ..= i
+            roster ..= ids:sub(i,i)
             if changed then p.dirty=true end
         end
     end
@@ -82,7 +83,7 @@ end
 local function key(i) return if i==0 then "state" else "row"..i end
 
 function state.listen(update)
-    for i=0,8 do
+    for i=0,#ids do
         sync.on_var(key(i),function(value)
             if guest and read(i,value) then update() end
         end)
@@ -90,14 +91,15 @@ function state.listen(update)
 end
 
 function state.pull()
-    for i=0,8 do read(i,sync.var(key(i),nil)) end
+    for i=0,#ids do read(i,sync.var(key(i),nil)) end
 end
 
 function state.current()
     if not snapshot then return nil end
     local people = {}
     for i=1,#snapshot.roster do
-        local id=tonumber(snapshot.roster:sub(i,i))
+        local id=ids:find(snapshot.roster:sub(i,i),1,true)
+        if not id or people[id] then return snapshot.id end
         local p=rows[id]
         if not p or p.id~=snapshot.id or p.stage~=snapshot.phase..snapshot.wave then
             p=snapshot.people and snapshot.people[id]
@@ -110,7 +112,7 @@ function state.current()
 end
 
 function state.merge()
-    for i=1,8 do
+    for i=1,#ids do
         local key,old = "horde_"..i,state.bests[i]
         local saved = store.get(key)
         if type(saved)=="table" and type(saved.wave)=="number" and type(saved.score)=="number"

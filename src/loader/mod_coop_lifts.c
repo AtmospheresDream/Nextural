@@ -35,11 +35,7 @@ uint32_t coop_mark(const char *kind, const float start[3])
 
 static int steps_to(int id)
 {
-    nx_net_peer list[NX_NET_PEERS_MAX];
-    int n = nx_net_peers(coop.net, list, NX_NET_PEERS_MAX);
-    while (n && list[n - 1].id != id)
-        --n;
-    return n ? (int)(fmin(400, fmax(0, list[n - 1].ping)) / 2 / STEP_MS) : 0;
+    return (int)(fmin(400, fmax(0, nx_net_ping(coop.net, id))) / 2 / STEP_MS);
 }
 
 void coop_lift_seen(const nx_actor *a)

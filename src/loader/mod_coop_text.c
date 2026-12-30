@@ -91,8 +91,10 @@ void coop_say(float x, float y, float size, uint32_t color, int align, const cha
 
 uint32_t coop_colour(int id)
 {
-    static const uint32_t colours[NX_NET_PEERS_MAX] = {0xffb81c, 0x3fc4ff, 0x7be33c, 0xff72b6,
-                                                       0xb08cff, 0xff6a3a, 0x2ee6c0, 0xf4f4f4};
+    static const uint32_t colours[NX_NET_PEERS_MAX] = {
+        0xffb81c, 0x3fc4ff, 0x7be33c, 0xff72b6, 0xb08cff, 0xff6a3a, 0x2ee6c0, 0xf4f4f4,
+        0xf05664, 0x9beaff, 0xffe64a, 0x7196ff, 0xf99854, 0x6af699, 0xe392ff, 0xb7e957,
+        0xff92a1, 0x0042e1f4, 0xf2c990, 0x9ba4ff, 0x004bc877, 0xff58ed, 0xfff3b8, 0x0048a6cb, 0xff896f};
     return id < 1 || id > NX_NET_PEERS_MAX ? 0xffffff : colours[id - 1];
 }
 
@@ -161,7 +163,7 @@ static int chat_place(coop_box *box, float bottom)
         }
     float top = CHAT_TOP;
     if (box->w > width - 265)
-        for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
+        for (int id = 1; id <= NX_NET_PEERS_MAX && top < CHAT_TOP + LIST_ROWS * POINTER; ++id)
             if (people[id].spoke && id != coop_me())
                 top += POINTER;
     return box->y >= top;
@@ -386,21 +388,43 @@ static const char *state_of(int id)
     const person *p = &people[id];
     uint32_t away = coop_mood(id);
     return !coop_here(id) ? away & SILENT ? "no answer" : away & AWAY ? "in the menu" : "loading"
+           : p->flags & QUEUED   ? "waiting"
            : p->flags & FINISHED ? "at the exit"
            : p->flags & PAUSED   ? "paused"
            : p->flags & ALIVE    ? NULL
                                  : "down";
 }
 
-static void list_everybody(void)
+static int ranked[NX_NET_PEERS_MAX], ranked_count;
+
+static void list_everybody(const nx_actor *me)
 {
     char line[96];
+    int total = 0;
+    float score[NX_NET_PEERS_MAX + 1];
+    for (int id = 1; id <= NX_NET_PEERS_MAX; ++id) {
+        const person *p = &people[id];
+        if (id == coop_me() || !p->spoke)
+            continue;
+        int at = total++;
+        if (coop.count > 6) {
+            int priority = !p->body.gen || !coop_here(id) ? 3 : !(p->flags & ALIVE) ? 0 : p->hp <= LOW ? 1 : 2;
+            score[id] = (float)priority * 100000 + fminf(99999, sqrtf(coop_apart(p->shown, me->pos)));
+            while (at && score[ranked[at - 1]] > score[id]) {
+                ranked[at] = ranked[at - 1];
+                --at;
+            }
+        }
+        ranked[at] = id;
+    }
+    ranked_count = total;
+    if (coop.scroll >= total)
+        coop.scroll = total ? (total - 1) / LIST_ROWS * LIST_ROWS : 0;
     listed = 0;
     float y = LIST_TOP * 480, step = LIST_STEP * 480, size = 0.022f * 480;
-    for (int id = 1; id <= NX_NET_PEERS_MAX; ++id) {
+    for (int i = coop.scroll; i < total && listed < LIST_ROWS; ++i) {
+        int id = ranked[i];
         const char *state = state_of(id);
-        if (id == coop_me() || !people[id].spoke)
-            continue;
         if (state)
             snprintf(line, sizeof line, " %s", state);
         else
@@ -421,6 +445,18 @@ static void list_everybody(void)
         take(row);
         ++listed;
         y += step;
+    }
+    if (total > LIST_ROWS) {
+        if (coop.scroll)
+            snprintf(line, sizeof line, "%d-%d of %d   PgUp PgDn", coop.scroll + 1, coop.scroll + listed, total);
+        else
+            snprintf(line, sizeof line, "+%d more   PgDn", total - listed);
+        float w = (float)nx_text_width(line, strlen(line), LIST);
+        coop_box b = {width - w - 19, y - 1, w + 10, step};
+        coop_view_place(&b, taken, ntaken, width, b.y, 340, 1);
+        block(b.x, b.y, b.w, step - 1, PLATE);
+        write_at(b.x + 5, b.y + 1, LIST, NEWS_COLOUR, line);
+        take(b);
     }
 }
 
@@ -543,32 +579,40 @@ static void mark_everybody(const nx_actor *me)
     static double drawn_at;
     coop_view v;
     float depth[NX_NET_PEERS_MAX + 1] = {0}, time = (float)fmin(200, fmax(0, coop.now - drawn_at));
-    float head[NX_NET_PEERS_MAX + 1][3], spot[NX_NET_PEERS_MAX + 1][2] = {{0}};
-    int in_view[NX_NET_PEERS_MAX + 1] = {0};
+    float head[NX_NET_PEERS_MAX + 1][3], chest[NX_NET_PEERS_MAX + 1][3], spot[NX_NET_PEERS_MAX + 1][2] = {{0}};
+    int in_view[NX_NET_PEERS_MAX + 1] = {0}, aimed = 0, shown = 0;
+    float best = 0.045f * 0.045f;
     drawn_at = coop.now;
     read_names();
-    list_everybody();
+    list_everybody(me);
     if (!coop_read_view(&v))
         return;
     take((coop_box){0, 340, 135, 140});
     take((coop_box){width - 104, 404, 104, 76});
     for (int id = 1; id <= NX_NET_PEERS_MAX; ++id) {
         const person *p = &people[id];
-        float feet[3], chest[3], low[2], middle[2];
+        float feet[3], low[2], middle[2];
         if (!p->body.gen || id == coop_me() || !coop_here(id)) {
             memset(&marks[id], 0, sizeof marks[id]);
             continue;
         }
         memcpy(feet, p->shown, sizeof feet);
         feet[1] -= 128;
-        memcpy(chest, feet, sizeof chest);
-        chest[1] += 0.6f * p->tall;
+        memcpy(chest[id], feet, sizeof feet);
+        chest[id][1] += 0.6f * p->tall;
         memcpy(head[id], feet, sizeof feet);
         head[id][1] += p->tall + OVER_HEAD;
-        look_for(id, head[id], chest, time);
         depth[id] = coop_view_point(&v, head[id], spot[id]);
-        in_view[id] = (depth[id] > 0 && on_screen(spot[id])) || (coop_view_point(&v, chest, middle) > 0 && on_screen(middle)) ||
+        in_view[id] = (depth[id] > 0 && on_screen(spot[id])) || (coop_view_point(&v, chest[id], middle) > 0 && on_screen(middle)) ||
                       (coop_view_point(&v, feet, low) > 0 && on_screen(low));
+        if (coop.count > 6 && in_view[id] && coop_view_point(&v, chest[id], middle) > 0) {
+            float dx = middle[0] - 0.5f, dy = middle[1] - 0.5f;
+            float off = dx * dx + dy * dy;
+            if (off < best) {
+                aimed = id;
+                best = off;
+            }
+        }
         if (in_view[id] && depth[id] <= 0) {
             depth[id] = 5;
             spot[id][0] = middle[0];
@@ -578,23 +622,39 @@ static void mark_everybody(const nx_actor *me)
     for (int i = 0; i < NX_NET_PEERS_MAX; ++i)
         if (!order[i])
             order[i] = i + 1;
-    for (int pass = 0; pass < NX_NET_PEERS_MAX; ++pass)
-        for (int i = 1; i < NX_NET_PEERS_MAX; ++i)
+    for (int pass = 0; pass < NX_NET_PEERS_MAX; ++pass) {
+        int moved = 0;
+        for (int i = 1; i < NX_NET_PEERS_MAX - pass; ++i)
             if (depth[order[i - 1]] > depth[order[i]] + 48) {
                 int far = order[i - 1];
                 order[i - 1] = order[i];
                 order[i] = far;
+                moved = 1;
             }
-    for (int i = 0; i < NX_NET_PEERS_MAX; ++i) {
-        int id = order[i];
+        if (!moved)
+            break;
+    }
+    for (int i = aimed ? -1 : 0; i < NX_NET_PEERS_MAX; ++i) {
+        int id = i < 0 ? aimed : order[i];
+        if (i >= 0 && id == aimed)
+            continue;
         if (in_view[id]) {
+            if (coop.count > 6 && id != aimed && (shown >= 3 || coop_apart(people[id].shown, me->pos) > 1200 * 1200))
+                continue;
+            look_for(id, head[id], chest[id], time);
+            ++shown;
             marks[id].side = COOP_HERE;
             name_tag(id, &v, spot[id], depth[id], time);
         }
     }
-    for (int id = 1; id <= NX_NET_PEERS_MAX; ++id) {
-        float along, distance = sqrtf(coop_apart(people[id].shown, me->pos));
-        if (people[id].body.gen && id != coop_me() && coop_here(id) && !in_view[id]) {
+    int arrows = 0;
+    for (int i = 0; i < NX_NET_PEERS_MAX; ++i) {
+        int id = coop.count > 6 ? ranked[i] : i + 1;
+        if (coop.count > 6 && (i >= ranked_count || arrows == 3))
+            break;
+        if (id && people[id].body.gen && id != coop_me() && coop_here(id) && !in_view[id]) {
+            float along, distance = sqrtf(coop_apart(people[id].shown, me->pos));
+            ++arrows;
             int side = coop_view_side(&v, people[id].shown, marks[id].side, &along);
             marks[id].lift = 0;
             pointer(id, side, along, distance, time);

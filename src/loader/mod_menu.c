@@ -1128,6 +1128,21 @@ static void fitted(int x, int y, int width, char *name)
     text(x, y, size, name, strlen(name));
 }
 
+static void guests_page(int down)
+{
+    nx_luau_net_peer players[NX_NET_PEERS_MAX];
+    size_t n = nx_session_players(players, NX_COUNT(players)), rows = 8;
+    if (offset >= n || offset % rows)
+        offset = 0;
+    for (size_t i = offset; i < n && i < offset + rows; ++i) {
+        int row = 192 + down + 24 * (int)(i - offset);
+        if (players[i].id == NX_NET_HOST_ID && strcmp(players[i].name, "Host"))
+            line(280, row, "Host", 4);
+        fitted(344, row, 276, players[i].name);
+    }
+    pager(n, rows);
+}
+
 static void hosting(int down, const nx_online_view *v)
 {
     char s[200];
@@ -1152,9 +1167,14 @@ static void hosting(int down, const nx_online_view *v)
         exit_button(260 + down, 240);
         y += 30;
     }
+    size_t rows = 6;
+    if (offset >= n || offset % rows)
+        offset = 0;
     for (size_t i = 0; i < n; ++i) {
-        int row = 188 + down + 32 * (int)i, signed_in = 1;
         came_through |= nx_net_way(nx_session_net(), (int)peers[i].id) == NX_NET_STEAM;
+        if (i < offset || i >= offset + rows)
+            continue;
+        int row = 188 + down + 32 * (int)(i - offset), signed_in = 1;
         if (v->step || nx_link_linked())
             nx_name_of((int)peers[i].id, &signed_in);
         fitted(280, row, 232, peers[i].name);
@@ -1162,6 +1182,11 @@ static void hosting(int down, const nx_online_view *v)
         fitted(280, row + 15, 232, s);
         if (button(800 + peers[i].id, 520, row, 100, "Kick"))
             nx_session_kick(peers[i].id);
+    }
+    if (n > rows) {
+        snprintf(s, sizeof s, "%u-%u of %u guests", (unsigned)offset + 1, (unsigned)(offset + rows > n ? n : offset + rows), (unsigned)n);
+        fitted(416, 392 + down, 204, s);
+        pager(n, rows);
     }
     if (!n)
         block(280, 196 + down, 340, 2, v->step ? "No other player is here. Send your friends the code."
@@ -1183,7 +1208,7 @@ static void hosting(int down, const nx_online_view *v)
     else
         snprintf(s, sizeof s, "Over the internet, your router must forward UDP port %s to this computer.", port);
     y += 16 * block(20, y, 240, 6, s);
-    if (n && !trouble && y <= 348)
+    if (n && !trouble && y <= 348 && !nx_net_throttled(nx_session_net()))
         block(20, y, 240, 2, "Kicked players are under Banned players.");
 }
 
@@ -1223,15 +1248,21 @@ static void network(void)
     } else if (v.step && status != 3 && (!v.host || !*v.code)) {
         online_joining(&v);
     } else if (status) {
-        label(44, "%s", v.host       ? hosting_line(&v)
-                        : status == 1 ? "Hosting"
+        label(44, "%s", status == 1 ? hosting_line(&v)
                         : status == 2 ? "Joining"
                                       : way_line(nx_net_way(nx_session_net(), NX_NET_HOST_ID)));
         int down = note(60, 4);
-        if (status == 1)
+        if (status == 1) {
+            if (nx_net_throttled(nx_session_net())) {
+                char warning[] = "Upload limit. Sending fewer updates.";
+                fitted(20, 392 + down, 386, warning);
+            }
             hosting(down, &v);
-        else if (status == 3 && (!nx.ctx->in_level || nx_session_lobby()))
-            label(130 + down, "Your game starts together with the host's next map.");
+        } else if (status == 3) {
+            if (!nx.ctx->in_level || nx_session_lobby())
+                label(130 + down, "Your game starts together with the host's next map.");
+            guests_page(down);
+        }
         if (status == 3 && v.hidden_only)
             label(156 + down, "The host allows no direct connection. Your game goes through Steam or the relay.");
         if (button(30, 20, (status == 1 ? 224 : 280) + down, 240, "Leave session")) {
@@ -1314,10 +1345,17 @@ static void network(void)
         if (why && button(SEE_WHY, 482, 140 + down, 138, "See why"))
             aside = 0;
         label(196 + down, "The name other players see");
+        line(482, 196 + down, "Player limit", 12);
+        if (button(826, 482, 216 + down, 42, "-"))
+            nx_session_limit(-1);
+        if (button(827, 578, 216 + down, 42, "+"))
+            nx_session_limit(1);
+        snprintf(s, sizeof s, "%d", nx_session_limit(0));
+        line(540, 222 + down, s, strlen(s));
         const nx_player *me = nx_link_player();
         if (me) {
             nx_net_shown_name(s, me->id, me->name);
-            label(222 + down, "%s, the name of your account.", s);
+            fitted(20, 222 + down, 442, s);
         } else
             field(NAME, 47, 20, 216 + down, 442, nx_session_name(), "Enter your name");
         if (nx_match_kept())

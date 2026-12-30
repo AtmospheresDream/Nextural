@@ -1,4 +1,5 @@
 #include "record.h"
+#include "../../src/net/nx_net.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -611,7 +612,7 @@ static int compare(const game g[2], const char *path, const char *name, double f
 int main(int argc, char **argv)
 {
     game g[2];
-    const char *files[15], *name = NULL;
+    const char *files[2 * NX_NET_PEERS_MAX - 1], *name = NULL;
     double fixed = -1;
     int n = 0, players = 2, failed = 0;
     for (int i = 1; i < argc; ++i) {
@@ -623,13 +624,15 @@ int main(int argc, char **argv)
             name = argv[++i];
         else if (!strcmp(argv[i], "--players") && i + 1 < argc) {
             const char *arg = argv[++i];
-            players = strlen(arg) == 1 ? *arg - '0' : 0;
-        } else if (n < 15 && strncmp(argv[i], "--", 2))
+            if (*arg < '1' || *arg > '9' || strlen(arg) > 2 || arg[strspn(arg, "0123456789")])
+                return 2;
+            players = atoi(arg);
+        } else if (n < 2 * NX_NET_PEERS_MAX - 1 && strncmp(argv[i], "--", 2))
             files[n++] = argv[i];
         else
             return 2;
     }
-    if (players < 2 || players > 8 || (n != players && n != 2 * players - 1)) {
+    if (players < 2 || players > NX_NET_PEERS_MAX || (n != players && n != 2 * players - 1)) {
         fprintf(stderr, "usage: compare [--players N] HOST.bin GUEST.bin [wire.txt] ... [--lag MS] [--row NAME]\n       compare --check\n");
         return 2;
     }

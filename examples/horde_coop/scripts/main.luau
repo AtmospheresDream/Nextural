@@ -244,7 +244,7 @@ on("damage",function(ent,info)
         return life.hit(own,ent.hp or 0,info.amount,skill)
     end
     if r.phase~="wave" or m.done then return nil end
-    local amount = if m.boss then info.amount/(1+0.7*r.count) else info.amount
+    local amount = if m.boss then info.amount/(1+0.7*(if r.count<=4 then r.count else 4+math.sqrt(r.count-4))) else info.amount
     if info.kind=="script" and info.amount<=0.11 then return if m.boss then amount else nil end
     local p = r.people[peer(info.source)]
     if #corpses<=110 and (not p or (not p.down and (p.gifts=="" or p.gifts=="W"))) then
@@ -307,27 +307,43 @@ local function players(dt,body)
         if ent.alive then ent:kill()
         elseif sweep and not ent.pos then table.remove(corpses,i) end
     end
-    local scanned = findPlayers()
+    local crowd = host and r.count>4
+    local scanned = (not crowd or sweep or floor.now>=scanAt) and findPlayers()
+    if crowd and not scanned and floor.now>=scanAt then scanAt=floor.now+0.2 end
     bodies[me]=body
     local views,helpers = {},{}
+    screen.step=((screen.step or 0)+1)%3
     for id,ent in bodies do
-        local p,pos = r.people[id],ent.pos
-        if not pos or (r.phase=="wave" and p and p.down) or not ent.alive then continue end
+        local p = r.people[id]
+        if r.phase=="wave" and p and p.down then continue end
+        local previous=crowd and not scanned and id~=me and floor.views and floor.views[id]
+        if previous and id%3~=screen.step and floor.now-previous.at<0.05 then
+            views[id]=previous
+            continue
+        end
+        local pos = ent.pos
+        if not pos or not ent.alive then continue end
         local eye,dir
         if id==me then eye,dir=player.view() end
         if not dir then
             local a = math.rad(ent.ori.x)
             dir=v(-math.sin(a),0,-math.cos(a))
         end
-        views[id]={pos=pos,eye=eye or pos+v(0,61,0),dir=dir}
+        views[id]={pos=pos,eye=eye or pos+v(0,61,0),dir=dir,at=floor.now}
     end
     for id,p in r.people do
         local pos = host and r.phase=="wave" and p.down and ((bodies[id] and bodies[id].pos) or p.at)
         if not pos then continue end
+        local prior = views[p.helper]
+        if prior and rays<20 and length(pos-prior.pos)<=120 and not ray(pos,prior.pos) then
+            helpers[id]=p.helper
+            continue
+        end
         for other,view in views do
-            if length(pos-view.pos)<=120 and not ray(pos,view.pos) then
+            if rays>=20 then break end
+            if other~=p.helper and length(pos-view.pos)<=120 and not ray(pos,view.pos) then
                 helpers[id]=other
-                if other==p.helper then break end
+                if r.count>4 then break end
             end
         end
     end
@@ -410,7 +426,7 @@ local function track()
             local height = waves.height[m.kind]
             local hidden = true
             for who,view in floor.views do
-                if not ray(view.eye,pos,who) or not ray(view.eye,pos+v(0,48,0),who) then hidden=false; break end
+                if rays>=60 or not ray(view.eye,pos,who) or not ray(view.eye,pos+v(0,48,0),who) then hidden=false; break end
             end
             floor.left=math.min(floor.left,61-rays)
             if hidden then
@@ -541,6 +557,7 @@ on("tick",function(dt)
         end
     end
     if not complete then return end
+    screen.resultTime=if screen.order then (screen.resultTime or 0)+dt else 0
     rays=0
     if untracked>0 then table.clear(pickups) end
     screen.shield=math.max(0,(screen.shield or 0)-dt)

@@ -55,7 +55,8 @@ local function wave(r)
         local group = w[i]
         table.insert(groups, if type(group)=="table" then group[math.random(2)] else group)
     end
-    for i = 1, (n - 2) * 2 do
+    local extra = if n<=4 then (n-2)*2 else 4+math.floor(2*math.sqrt(n-4))
+    for i = 1, extra do
         local j = (i - 1) % (if number==10 then 2 else #groups) + 1
         local k = (i - 1) % 2 + 1
         groups[j] ..= w[3]:sub(k,k)
@@ -65,7 +66,7 @@ local function wave(r)
         for i = 1, #group do
             local kind = group:sub(i,i)
             if kind=="F" and r.low then kind="S" end
-            quota += waves.hp[kind] / (1170*n)
+            quota += waves.hp[kind] * math.sqrt(math.max(1,n/4)) / (1170*n)
         end
     end
     local shells = math.ceil(quota)
@@ -104,7 +105,7 @@ function run.advance(r)
     if r.wave==10 and g==3 then
         r.boss=100
     elseif r.groups[g+1] and (r.wave~=10 or g==1 or r.live==0) then
-        r.due = r.age + (if g==1 then waves[r.wave][4] else 3)
+        r.due = r.age + (if g==1 then waves[r.wave][4] else 3) / (1+math.max(0,r.count-4)/40)
         r.waiting = #r.groups==4
     end
     return true

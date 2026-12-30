@@ -11,7 +11,7 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { GUESTS = 8, QUEUE = 65536, BIGGEST = 2048 };
+enum { GUESTS = 24, QUEUE = 65536, BIGGEST = 2048 };
 
 typedef struct {
     uint64_t due;
@@ -48,7 +48,10 @@ static int open_at(unsigned port)
 {
     struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
     int fd = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0), size = 4 << 20;
+    const char *source = port ? NULL : getenv("COOP_SOURCE");
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (source && (!inet_aton(source, &a.sin_addr) || (ntohl(a.sin_addr.s_addr) >> 24) != 127))
+        exit(2);
     if (fd < 0 || bind(fd, (struct sockaddr *)&a, sizeof a)) {
         perror("relay: bind");
         exit(1);
@@ -71,6 +74,8 @@ static int silent(const char *breaks, uint64_t us)
 }
 
 static uint64_t delay, jitter, first;
+static uint64_t available;
+static unsigned rate;
 static double loss;
 static unsigned short seed[3] = {3, 0x51f1, 0x330e};
 static const char *breaks = "";
@@ -84,10 +89,19 @@ static void queue(int d, int g, const parcel *in, uint64_t now)
         ++dropped[d];
         return;
     }
+    uint64_t depart = now;
+    if (d && rate && now - first >= 8000000 && now - first < 24000000) {
+        depart = (available > now ? available : now) + (in->len + 28) * 8000000 / rate;
+        if (depart - now > 350000) {
+            ++dropped[d];
+            return;
+        }
+        available = depart;
+    }
     parcel *q = malloc(sizeof *q);
     if (!q)
         exit(1);
-    q->due = now + delay + (uint64_t)(erand48(seed) * (double)jitter);
+    q->due = depart + delay + (uint64_t)(erand48(seed) * (double)jitter);
     if (q->due < guest[g].last[d])
         q->due = guest[g].last[d];
     guest[g].last[d] = q->due;
@@ -162,6 +176,8 @@ int main(int argc, char **argv)
     delay = (uint64_t)(atof(argv[3]) * 1000);
     jitter = (uint64_t)(atof(argv[4]) * 1000);
     loss = atof(argv[5]) / 100;
+    if (getenv("COOP_LINE_BPS"))
+        rate = (unsigned)strtoul(getenv("COOP_LINE_BPS"), NULL, 10);
     seed[0] = (unsigned short)atoi(argv[6]);
     if (argc == 8)
         breaks = argv[7];
@@ -213,7 +229,11 @@ int main(int argc, char **argv)
                 in.to = d ? front : guest[g].up;
                 in.where = d ? guest[g].at : host;
                 in.len = (size_t)len;
-                queue(d, g, &in, now_us(CLOCK_MONOTONIC));
+                uint64_t before = dropped[d], stamp = now_us(CLOCK_MONOTONIC);
+                queue(d, g, &in, stamp);
+                if (in.len >= 28 && in.data[3] <= 5 && getenv("COOP_HANDSHAKE"))
+                    fprintf(stderr, "%llu %s type %u %s\n", (unsigned long long)((stamp - first) / 1000),
+                            d ? "host" : "guest", (unsigned)in.data[3], before == dropped[d] ? "sent" : "lost");
             }
         }
     }

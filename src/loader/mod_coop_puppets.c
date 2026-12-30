@@ -13,7 +13,7 @@ typedef struct {
     double at[KNOWN], over_at, met_at;
     coop_track track;
     int used, n, over, coming, by, laid, made, tries, settled, calls, sends;
-    unsigned missing;
+    unsigned missing, resting;
 } puppet;
 
 typedef struct {
@@ -285,6 +285,7 @@ static void keep(puppet *p, double at, int leap)
         memmove(p->at, p->at + 1, (KNOWN - 1) * sizeof *p->at);
         --p->n;
     }
+    p->resting = 0;
     p->settled = 0;
     p->seen[p->n] = *s;
     p->at[p->n++] = at;
@@ -475,12 +476,11 @@ static void settle(puppet *p, const nx_pose *o, double t)
     }
 }
 
-static int pose_at(puppet *p, double t, nx_pose *o)
+static int pose_at(puppet *p, double t, nx_pose *o, const nx_actor *me)
 {
     const coop_beat_state *a, *b = NULL;
-    float v[COOP_PARTS], share = 0, steps, own[3];
+    float v[COOP_PARTS], share = 0, steps;
     uint32_t target;
-    nx_actor me;
     int i = newest(p, t);
     if (!p->n || p->at[i - 1] > t + 1 || !coop_track_look(&p->track, t, v))
         return 0;
@@ -532,14 +532,11 @@ static int pose_at(puppet *p, double t, nx_pose *o)
     o->gun_gone = (a->flags & FLAG_GUN_GONE) != 0;
     o->head_gone = (a->flags & FLAG_HEAD_GONE) != 0;
     o->asleep = (a->flags & FLAG_ASLEEP) != 0;
-    target = coop_person_ent(a->target);
+    target = a->target == coop_me() ? me->ent.index : coop_person_ent(a->target);
     o->target = target ? target : UINT32_MAX;
     if ((a->flags & FLAG_AIMS) && target) {
-        if (a->target == coop_me() ? coop_local_player(&me) : people[a->target].body.gen != 0) {
-            memcpy(own, a->target == coop_me() ? me.pos : people[a->target].pos, sizeof own);
-            memcpy(o->aim, own, sizeof o->aim);
-            o->aims = 1;
-        }
+        memcpy(o->aim, a->target == coop_me() ? me->pos : people[a->target].pos, sizeof o->aim);
+        o->aims = 1;
     }
     return 1;
 }
@@ -590,7 +587,7 @@ static void make_puppet(puppet *p, const nx_pose *o)
     ++tally.made;
 }
 
-static void follow(puppet *p, int *laid, int *made)
+static void follow(puppet *p, int *laid, int *made, const nx_actor *me)
 {
     nx_pose o;
     double t = coop.then;
@@ -600,12 +597,12 @@ static void follow(puppet *p, int *laid, int *made)
         if (p->who.over && !p->laid) {
             if (*laid || (!p->ent.gen && !p->n))
                 return;
-            if (!p->ent.gen && p->tries < 3 && pose_at(p, fmax(t, p->at[0]), &o)) {
+            if (!p->ent.gen && p->tries < 3 && pose_at(p, fmax(t, p->at[0]), &o, me)) {
                 o.hp = fmaxf(1, p->who.hp_max);
                 o.state = 0;
                 o.shown = 1;
                 make_puppet(p, &o);
-            } else if (p->ent.gen && p->n && pose_at(p, fmax(t, p->at[0]), &o)) {
+            } else if (p->ent.gen && p->n && pose_at(p, fmax(t, p->at[0]), &o, me)) {
                 o.hp = fmaxf(1, p->who.hp_max);
                 o.state = 0;
                 o.shown = 1;
@@ -616,6 +613,19 @@ static void follow(puppet *p, int *laid, int *made)
             p->laid = 1;
             return;
         }
+        if (!p->ent.gen && !p->tries && p->who.reference >= COOP_BIRTH && p->coming < NX_BEAST_GONE) {
+            if (*made >= 4)
+                return;
+            if (!p->n || !pose_at(p, fmax(t, p->at[0]), &o, me)) {
+                o = (nx_pose){.turn = p->who.turn, .rotation = {0, 0, 0, 1}};
+                memcpy(o.pos, p->who.pos, sizeof o.pos);
+            }
+            o.hp = fmaxf(1, p->who.hp_max);
+            o.state = 0;
+            o.shown = 1;
+            ++*made;
+            make_puppet(p, &o);
+        }
         end_puppet(p);
     }
     if (p->calls && p->sends > 0) {
@@ -625,7 +635,9 @@ static void follow(puppet *p, int *laid, int *made)
     }
     if (p->over > NX_BEAST_FALL || (p->who.over && !p->laid))
         return;
-    if (!pose_at(p, t, &o)) {
+    if (coop.count > 4 && ((p->over && p->settled) || (p->resting && (coop.ticks + (unsigned)(p - herd)) % 6)))
+        return;
+    if (!pose_at(p, t, &o, me)) {
         if (p->ent.gen && !p->over)
             nx_engine_hold(p->ent, 1);
         return;
@@ -646,6 +658,7 @@ static void follow(puppet *p, int *laid, int *made)
         make_puppet(p, &o);
         return;
     }
+    p->resting = p->ent.gen && o.asleep && !p->over && t >= p->at[p->n - 1];
     if (p->ent.gen && !nx_engine_pose_set(p->ent, &o)) {
         p->ent.gen = 0;
         p->missing = 1;
@@ -761,9 +774,12 @@ void coop_follow_beasts(void)
             littered = nx_engine_actors(thrown, 0, 1, lying, ITEMS) == ITEMS;
         nx_coop_rules(1);
     }
+    nx_actor me = {0};
+    if (coop.then > 0 && !coop_local_player(&me))
+        me = (nx_actor){0};
     for (int i = 0; i < HERD && coop.then > 0; ++i)
         if (herd[i].used)
-            follow(&herd[i], &laid, &made);
+            follow(&herd[i], &laid, &made, &me);
     if (coop.then > 0)
         do_acts();
     send_hits();

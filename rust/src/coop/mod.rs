@@ -10,7 +10,7 @@ mod world;
 
 pub const HERD: u16 = 512;
 pub const NAME: usize = 32;
-pub const PEOPLE: u8 = 8;
+pub const PEOPLE: u8 = 25;
 pub const DAMAGE: f32 = 10_000.0;
 const HEALTH: f32 = 10_000_000.0;
 const LIFE: f32 = 1_000_000.0;
@@ -367,7 +367,7 @@ impl Entry for Beat {
             p.f32(self.hp);
             p.i16(self.rise, 32.0);
             p.u8(self.flags);
-            p.u8(self.target | self.over << 4);
+            p.u8(self.target | self.over << 5);
             p.u8(self.shot);
             p.u8(self.hit);
         }
@@ -407,8 +407,8 @@ impl Entry for Beat {
             b.rise = t.i16(32.0)?;
             b.flags = t.at_most(31)?;
             let who = t.u8()?;
-            b.target = Some(who & 15).filter(|v| *v <= PEOPLE)?;
-            b.over = Some(who >> 4).filter(|v| *v <= 4)?;
+            b.target = Some(who & 31).filter(|v| *v <= PEOPLE)?;
+            b.over = Some(who >> 5).filter(|v| *v <= 4)?;
             b.shot = t.u8()?;
             b.hit = t.u8()?;
         }
@@ -498,13 +498,18 @@ impl Entry for Touch {
 
 impl Entry for Act {
     fn put(&self, p: &mut Put) {
-        p.who(self.id, self.turnover, self.what);
+        let high = if self.what == SHOT {
+            (self.target & 16) >> 2
+        } else {
+            0
+        };
+        p.who(self.id, self.turnover, self.what | high);
         p.u16(self.number);
         p.u16(self.stamp);
         match self.what {
             SHOT => {
                 p.name(&self.name);
-                p.u8(self.target | self.pellet << 4);
+                p.u8((self.target & 15) | self.pellet << 4);
                 p.place(&self.pos);
                 self.speed.iter().for_each(|v| p.i16(*v, 64.0));
                 p.spin(&self.rotation);
@@ -520,7 +525,8 @@ impl Entry for Act {
         }
     }
     fn take(t: &mut Take) -> Option<Self> {
-        let (id, turnover, what) = t.who()?;
+        let (id, turnover, tag) = t.who()?;
+        let what = if tag == SHOT | 4 { SHOT } else { tag };
         let mut a = Self {
             what,
             id,
@@ -533,7 +539,7 @@ impl Entry for Act {
             SHOT => {
                 a.name = t.name()?;
                 let who = t.u8()?;
-                a.target = Some(who & 15).filter(|v| *v <= PEOPLE)?;
+                a.target = Some((who & 15) | ((tag & 4) << 2)).filter(|v| *v <= PEOPLE)?;
                 a.pellet = who >> 4;
                 a.pos = t.place()?;
                 a.speed = [t.i16(64.0)?, t.i16(64.0)?, t.i16(64.0)?];

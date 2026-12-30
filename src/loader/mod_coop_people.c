@@ -1,8 +1,8 @@
 #include "mod_coop_state.h"
 #include "mod_body.h"
 
-enum { STANDS = 128, SHARE_MS = 32, SHARE_IDLE_MS = 100, RELAYED_MS = 40, FALLS = 24, FLASH = 7, MESSAGE = 1000 };
-enum { MOODS = AWAY | SILENT, TOLD = PRESENT | ALIVE | PAUSED | FINISHED | CROUCHED | IN_AIR | AIMING | KICKING | RIDING | PRESSING };
+enum { STANDS = 128, SHARE_MS = 32, SHARE_IDLE_MS = 100, RELAYED_MS = 40, FALLS = 24, FLASH = 7 };
+enum { MOODS = AWAY | SILENT, TOLD = PRESENT | ALIVE | PAUSED | FINISHED | CROUCHED | IN_AIR | AIMING | KICKING | RIDING | PRESSING | QUEUED };
 enum { PRESS_MS = 400, GLIDE_MOST = 200, SAY_AGAIN = 3 };
 #define BODY "xFemBrute"
 #define FAST 90.0f
@@ -83,16 +83,6 @@ void nx_coop_clean_map(void)
             nx_engine_actor_set(&found[i], NX_ACTOR_REMOVE);
 }
 
-static unsigned members(void)
-{
-    nx_net_peer list[NX_NET_PEERS_MAX];
-    int n = nx_net_peers(coop.net, list, NX_NET_PEERS_MAX);
-    unsigned ids = 0;
-    for (int i = 0; i < n; ++i)
-        ids |= 1u << list[i].id;
-    return ids;
-}
-
 static void hear(const coop_told *t, double at)
 {
     person *p = &people[t->id];
@@ -130,7 +120,7 @@ static void hear(const coop_told *t, double at)
             coop_break_left(t->id);
         coop_beasts_unmet(t->id);
     }
-    if (again) {
+    if (again || ((p->flags ^ t->flags) & QUEUED)) {
         coop_track_clear(&p->track);
         p->ntold = 0;
     }
@@ -168,7 +158,7 @@ void coop_hear_people(int from, const uint8_t *in, size_t len)
     size_t at = 3, n = in[2];
     if (n > (host ? 1 : NX_NET_PEERS_MAX))
         return;
-    unsigned ids = members() & ~(1u << coop_me());
+    unsigned ids = nx_net_members(coop.net) & ~(1u << coop_me());
     for (size_t i = 0; i < n; ++i) {
         coop_told t;
         size_t took = coop_told_person(in + at, len - at, &t);
@@ -231,6 +221,10 @@ static void tell_self(coop_told *t, int same_map)
     t->flags |= (a.hp > 0 && !coop.down ? ALIVE : 0) | (coop.idle > 20 ? PAUSED : 0) | (b.crouched ? CROUCHED : 0) |
                 (b.air ? IN_AIR : 0) | (b.aiming ? AIMING : 0) | (b.kicking ? KICKING : 0) |
                 (coop.pressed_at && nx_net_now_ms() - coop.pressed_at < PRESS_MS ? PRESSING : 0);
+    if (coop_queued() && (t->flags & ALIVE) && !(t->flags & FINISHED)) {
+        t->flags = PRESENT | QUEUED;
+        return;
+    }
     nx_actor under;
     if (!nx_engine_ridden(a.ent, &under) || !coop_carrier(under.kind))
         return;
@@ -242,7 +236,8 @@ static void tell_self(coop_told *t, int same_map)
 
 void coop_share_people(int same_map)
 {
-    uint8_t out[MESSAGE];
+    uint8_t out[COOP_MESSAGE];
+    nx_net_peer peers[NX_NET_PEERS_MAX];
     uint64_t now = nx_net_now_ms();
     int host = nx_net_is_host(coop.net), self = coop_me();
     uint16_t stamp = coop_stamp(coop.now);
@@ -251,6 +246,7 @@ void coop_share_people(int same_map)
     shared_at = now;
     memcpy(out, &stamp, 2);
     out[2] = 0;
+    coop.count = nx_net_peers(coop.net, peers, NX_COUNT(peers));
     size_t len = 3;
     for (int id = 1; id <= NX_NET_PEERS_MAX; ++id) {
         const person *p = &people[id];
@@ -267,7 +263,7 @@ void coop_share_people(int same_map)
         len += coop_tell_person(out + len, &t);
         ++out[2];
     }
-    coop_send_people(out, len, sizeof out);
+    coop_send_people(out, len, peers, coop.count);
 }
 
 void coop_share_loading(void)
@@ -287,10 +283,12 @@ static void stand_clear(float pos[3], const float mine[3], float yaw, int id)
     if (d >= ELBOW || fabsf(pos[1] - mine[1]) > 2 * ELBOW)
         return;
     if (d < ELBOW / 2) {
-        int index = (id + NX_NET_PEERS_MAX - coop_me() - 1) % NX_NET_PEERS_MAX;
-        float angle = yaw + 6.2831853f * (float)index / (NX_NET_PEERS_MAX - 1);
-        pos[0] = mine[0] + sinf(angle) * 80;
-        pos[2] = mine[2] + cosf(angle) * 80;
+        int slots = id <= 8 && coop_me() <= 8 && coop.count <= 8 ? 8 : NX_NET_PEERS_MAX;
+        int index = (id + slots - coop_me() - 1) % slots;
+        float angle = yaw + 6.2831853f * (float)index / (slots == 8 ? 7 : index < 8 ? 8 : 16);
+        float radius = slots == 8 ? 80 : index < 8 ? 96 : 184;
+        pos[0] = mine[0] + sinf(angle) * radius;
+        pos[2] = mine[2] + cosf(angle) * radius;
         return;
     }
     pos[0] = mine[0] + x * ELBOW / d;
@@ -391,11 +389,10 @@ void coop_show_people(int same_map)
     int mine = same_map && coop_local_player(&self) && nx.api.ent_ori(nx.api.ctx, self.ent.index, look);
     for (int id = 1; id <= NX_NET_PEERS_MAX; ++id) {
         person *p = &people[id];
-        nx_actor a;
         nx_body b;
         float v[COOP_PARTS], before[3], on[3];
         const coop_told *t;
-        if (!same_map || id == coop_me() || !coop_here(id) || !(t = look_at(p, id, v, on))) {
+        if (!same_map || id == coop_me() || !coop_here(id) || (p->flags & QUEUED) || !(t = look_at(p, id, v, on))) {
             if (p->body.gen)
                 coop_drop_body(p);
             continue;
@@ -407,24 +404,22 @@ void coop_show_people(int same_map)
             stand_clear(p->shown, self.pos, look[0] * 0.0174532925f, id);
         p->yaw = v[COOP_TURN];
         p->pitch = v[COOP_PITCH];
-        if (!nx_engine_actor(p->body, &a)) {
+        if (!p->body.gen || nx.api.ent_gen(nx.api.ctx, p->body.index) != p->body.gen) {
             float ori[3] = {p->yaw * 57.2957795f, 0, 0};
             making_body = 1;
             int made = nx.api.spawn && nx.api.spawn(nx.api.ctx, BODY, p->shown, ori, &p->body);
             making_body = 0;
-            if (!made || !nx_engine_actor(p->body, &a))
+            if (!made || !p->body.gen || nx.api.ent_gen(nx.api.ctx, p->body.index) != p->body.gen)
                 continue;
             memcpy(before, v, sizeof before);
             p->known = 0;
         }
         dress(id, p, t, v, before, &b);
+        b.distant = coop.count > 4 && mine && coop_apart(p->shown, self.pos) > 2400 * 2400;
         memcpy(b.feet, p->shown, sizeof b.feet);
         b.feet[1] -= STANDS;
-        a.hp = BODY_HP;
-        a.target = UINT32_MAX;
-        a.asleep = 1;
-        nx_engine_actor_set(&a, NX_ACTOR_HP | NX_ACTOR_SLEEP | NX_ACTOR_MONSTER | NX_ACTOR_TARGET);
-        nx_body_wear(id, p->body, &b);
+        if (!nx_body_wear(id, p->body, &b))
+            coop_drop_body(p);
     }
 }
 

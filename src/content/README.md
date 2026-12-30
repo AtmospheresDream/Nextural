@@ -25,6 +25,7 @@ Every buffer is capped at 128 MiB before inspection. Parsers consume checked sli
 | wav | Exact RIFF size, WAVE, bounded even-padded chunks, PCM `fmt` (16 bytes, 18 with zero extension or 40 for extensible PCM with a 22-byte extension, matching valid bits and PCM GUID), consistent audio rate, channels, bits, block alignment, byte rate, data present and frame-aligned. |
 | mdv4 | Tag, terminated names, per-mesh counts, ordered bounds, index range, vertices inside the bounds, collision-grid budget, exact end of file. |
 | pbin | Tag for either frame layout, terminated names, 1–4,096 frames per path, finite transforms, exact end of file. |
+| map.nxr | Bounded cube pictures, triangles and directional light grids. See docs/spec/vfs.md. |
 | surf, zone, xfnt, xms | UTF-8, XML structure, balanced named tags, quoted attributes, one root, optional BOM, limited XML declaration, comments and CDATA, depth 64 and 1,000,000 elements. `xfnt` also requires the game font layout and character indices 0–255. |
 | surf | `start` and `num` in plain digits. No surface past the triangle cap. No shared triangles or names with a component `..` (`map.rs`). |
 | txt, gd, luau | Strict UTF-8, no NUL. `gd` also limited to 256 KiB. Format-specific gameplay and Luau parsing remain separate. |
@@ -69,7 +70,7 @@ Call `nx_content_zone` on a writable copy of `map.zone`. Rejecting the whole fil
 
 - `map.rs` rejects rows with a `..` path component in any value.
 - It rejects a `conveyor` whose name contains `&` or fails to match a mover mesh.
-- It drops all remaining `vis` rows if they exceed 512.
+- It drops all remaining `vis` rows above 1,024. With 513 to 1,024, each box must have positive volume, no overlap and at most 15 face neighbours.
 - It skips invalid `sandbox` areas and rows that would take their total above 16,384 × 16,384 units. It counts each side as at least 512 units.
 - It skips invalid `zonedebris` counts and rows that would take the total above 1,000 pieces.
 

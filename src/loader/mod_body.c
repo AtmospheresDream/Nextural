@@ -17,13 +17,13 @@ enum { PLAYER_RACE = 700, PLAYER_TEAM = 1, HIT_BY_SHOTS = 0x1001 };
 enum {
     KIND, RACE, TEAM, FLAGS, SHOWN, THINK, ASLEEP, TURN, POS, PLACE, SMOOTH, RISE, LIGHT, SPEED, ROTATION, ID, YAW, PITCH, WALKED,
     BUSY, GROUNDED, SLIDE, HP, HEIGHT, HEIGHT_NOW, SLOT_DRAW, SLOT_HURT, SLOT_PLACE, SLOT_LINK, SLOT_PUSH, SLOT_UPDATE, PASS, KICK, SHINE,
-    FOLLOW, CLOCK, DRAW, AMMO, ADDRESSES
+    FOLLOW, CLOCK, DRAW, AMMO, MONSTER, TARGET, ADDRESSES
 };
 static const char *const names[ADDRESSES] = {
     "ent.kind", "ent.race", "ent.team", "ent.flags", "ent.shown", "ent.think", "ent.asleep", "ent.turn", "ent.pos",
     "ent.body", "ent.smooth", "ent.box_rise", "ent.light", "ent.speed", "ent.rotation", "ent.id", "player.yaw", "player.pitch",
     "player.walked", "player.busy_until", "player.grounded", "player.slide", "ent.hp", "player.height", "player.height_now",
-    "vt.draw", "vt.hurt", "vt.place", "vt.link", "vt.push", "vt.update", "view.pass", "player.kick_until", "player.shine", "view.follow", "game.map_time", "player.draw", "player.ammo"};
+    "vt.draw", "vt.hurt", "vt.place", "vt.link", "vt.push", "vt.update", "view.pass", "player.kick_until", "player.shine", "view.follow", "game.map_time", "player.draw", "player.ammo", "ent.monster", "ent.target"};
 static uint32_t at[ADDRESSES];
 
 static const struct {
@@ -364,11 +364,12 @@ static void __thiscall draw(uint8_t *ent)
     nx_call_raw((nx_fn)(uintptr_t)at[DRAW], 1, &self, 1);
     if (away)
         gun_of_the_model(0);
-    if (b->lying <= 0 && !presses)
+    if (!b->distant && b->lying <= 0 && !presses)
         draw_gun(b->gun, plain, b->flash, b->stroke, worn[who].muzzle);
     if (b->lying > 0)
         gl.pop();
-    coop_charge_draw(who, draw_charge);
+    if (!b->distant)
+        coop_charge_draw(who, draw_charge);
     put_int(ent, KIND, kind);
     for (int i = 0; i < 4; ++i)
         *global(globals[i]) = kept[i];
@@ -427,10 +428,23 @@ static int copied(uint8_t *ent, uint32_t copy[1 + TABLE / 4])
     return 1;
 }
 
+enum { TEST_FLAGS = 0x150 / 4, PLAYER_OVERLAP = 0x200080 };
+static uint32_t (__thiscall *test_flags)(uint8_t *, uint32_t);
+
+static uint32_t __thiscall body_flags(uint8_t *ent, uint32_t mask)
+{
+    return mask == PLAYER_OVERLAP ? 0 : test_flags(ent, mask);
+}
+
 static int own_table(uint8_t *ent)
 {
     if (!copied(ent, table))
         return 0;
+    if (!test_flags && nx.ctx->table->build == 17658549) {
+        memcpy(&test_flags, &table[1 + TEST_FLAGS], 4);
+        if (test_flags)
+            table[1 + TEST_FLAGS] = (uint32_t)(uintptr_t)body_flags;
+    }
     table[1 + at[SLOT_DRAW] / 4] = (uint32_t)(uintptr_t)draw;
     table[1 + at[SLOT_HURT] / 4] = (uint32_t)(uintptr_t)hurt;
     table[1 + at[SLOT_PUSH] / 4] = (uint32_t)(uintptr_t)pushed;
@@ -688,7 +702,7 @@ int nx_body_wear(int who, nx_game_ent ent, const nx_body *b)
 {
     uint32_t flags;
     uint8_t *e = who < 0 || who >= NX_BODIES ? NULL : entity(ent);
-    if (!e || !own_table(e))
+    if (!e || at[MONSTER] >= BLOCK || at[TARGET] > BLOCK - 4 || at[HP] > BLOCK - 4 || !own_table(e))
         return 0;
     for (int i = 0; i < NX_BODIES; ++i)
         if (worn[i].ent == e && i != who)
@@ -708,6 +722,9 @@ int nx_body_wear(int who, nx_game_ent ent, const nx_body *b)
     worn[who].walked = fmodf(worn[who].walked + fminf(b->speed, b->speed > 20 ? 22 : 11), 500);
     memcpy(&flags, e + at[FLAGS], 4);
     put_int(e, FLAGS, (int32_t)(flags & ~(uint32_t)HIT_BY_SHOTS));
+    put_float(e, HP, BODY_HP);
+    put_int(e, TARGET, -1);
+    e[at[MONSTER]] = 1;
     put_int(e, TEAM, PLAYER_TEAM);
     put_int(e, RACE, PLAYER_RACE);
     put_int(e, THINK, 0);

@@ -8,7 +8,8 @@ typedef struct {
     uint32_t incarnation, serial, ptr, step, order;
     uint32_t moved[NX_NET_PEERS_MAX + 1];
     float start[3], pos[3], speed[3];
-    uint8_t owner, audience, seen, resting, stopped, end, done, still, flash, active, hidden;
+    uint32_t audience, seen, stopped, done;
+    uint8_t owner, resting, end, still, flash, active, hidden;
 } charge;
 
 static charge records[RECORDS];
@@ -17,6 +18,7 @@ static struct {
     unsigned restored;
 } last[NX_NET_PEERS_MAX + 1];
 static uint32_t serial, order;
+static int occupied;
 static unsigned cursor[NX_NET_PEERS_MAX + 1];
 
 static unsigned bit(int id) { return 1u << (id - 1); }
@@ -56,8 +58,9 @@ static charge *create(int owner, uint32_t incarnation, uint32_t number, const fl
         c = old;
     if (!c || live >= COOP_CHARGES)
         return NULL;
+    occupied = 1;
     *c = (charge){.owner = (uint8_t)owner, .serial = number, .incarnation = incarnation,
-                  .order = ++order, .active = (uint8_t)active, .audience = (uint8_t)listeners(owner)};
+                  .order = ++order, .active = (uint8_t)active, .audience = listeners(owner)};
     memcpy(c->start, at, 12);
     memcpy(c->pos, at, 12);
     memcpy(c->speed, speed, 12);
@@ -144,7 +147,7 @@ static int send_result(int to, const charge *c, int op)
     return coop_mail(to, moving ? PHASE : GEAR, b, (size_t)size + (start ? 34 : 22));
 }
 
-static void publish(int to)
+static void publish(int to, charge **live, unsigned count)
 {
     unsigned mask = bit(to);
     if (!coop_here(to) || (to == NX_NET_HOST_ID ? !coop.ready_at : !people[to].ready))
@@ -152,9 +155,9 @@ static void publish(int to)
     for (int budget = 0; budget < (to == NX_NET_HOST_ID ? 1 : 2); ++budget) {
         charge *first = NULL;
         int op = 0;
-        for (unsigned i = 0; i < RECORDS; ++i) {
-            charge *c = &records[i];
-            if (!c->owner || (c->hidden && !c->end) || c->owner == to || (to == NX_NET_HOST_ID && !local(c)) ||
+        for (unsigned i = 0; i < count; ++i) {
+            charge *c = live[i];
+            if ((c->hidden && !c->end) || c->owner == to || (to == NX_NET_HOST_ID && !local(c)) ||
                 (c->end && (!(c->audience & mask) || (c->done & mask))))
                 continue;
             int next = !(c->seen & mask) ? (!c->active && (c->audience & mask) ? CHARGE_NEW : CHARGE_ACTIVE)
@@ -169,20 +172,20 @@ static void publish(int to)
         if ((to != NX_NET_HOST_ID && !nx_net_spare(coop.net, coop.wire, to, 50)) || !send_result(to, first, op))
             return;
         if (op == CHARGE_NEW || op == CHARGE_ACTIVE) {
-            first->seen |= (uint8_t)mask;
+            first->seen |= mask;
             first->moved[to] = coop.ticks;
         } else if (op == CHARGE_SETTLE)
-            first->stopped |= (uint8_t)mask;
+            first->stopped |= mask;
         else
-            first->done |= (uint8_t)mask;
+            first->done |= mask;
     }
-    for (unsigned j = 0; j < RECORDS; ++j) {
-        unsigned i = (cursor[to] + j) % RECORDS;
-        charge *c = &records[i];
+    for (unsigned j = 0; j < count; ++j) {
+        unsigned i = (cursor[to] + j) % count;
+        charge *c = live[i];
         if (c->owner && !c->hidden && !c->end && !c->resting && (c->seen & mask) && coop.ticks - c->moved[to] >= FRAME) {
             if (send_result(to, c, CHARGE_MOVE)) {
                 c->moved[to] = coop.ticks;
-                cursor[to] = (i + 1) % RECORDS;
+                cursor[to] = (i + 1) % count;
             }
             return;
         }
@@ -243,28 +246,38 @@ void coop_charge_hear(const coop_page *p, const uint8_t *b)
 
 void coop_charge_draw(int who, void (*draw)(const float *, unsigned))
 {
-    for (unsigned i = 0; i < RECORDS; ++i) {
-        const charge *c = &records[i];
-        if (c->owner && c->owner == who && ((!c->hidden && !c->end) || c->flash))
+    if (who < 1 || who > NX_NET_PEERS_MAX)
+        return;
+    const charge *own = &records[(who - 1) * SHARE];
+    for (unsigned i = 0; i < SHARE; ++i) {
+        const charge *c = &own[i];
+        if (c->owner == who && ((!c->hidden && !c->end) || c->flash))
             draw(c->pos, c->flash);
     }
 }
 
 void coop_charges_frame(void)
 {
+    static charge *live[RECORDS];
+    if (!occupied)
+        return;
+    unsigned count = 0;
     int host = nx_net_is_host(coop.net);
     for (unsigned i = 0; i < RECORDS; ++i) {
         charge *c = &records[i];
         nx_actor a;
         if (!c->owner)
             continue;
+        live[count++] = c;
         if (c->end) {
             if (c->flash == FLASH)
                 nx_body_sound("launcher", c->pos, 1);
             if (c->flash)
                 --c->flash;
-            if (!c->flash && !(c->audience & ~c->done))
+            if (!c->flash && !(c->audience & ~c->done)) {
                 memset(c, 0, sizeof *c);
+                --count;
+            }
         } else if (local(c)) {
             if (coop.down || !c->ent.gen || !nx_engine_actor(c->ent, &a) || strcmp(a.kind, "xRemote")) {
                 finish(c, CHARGE_CLEAR, c->pos);
@@ -280,13 +293,16 @@ void coop_charges_frame(void)
             memcpy(c->pos, a.pos, 12);
         }
     }
+    occupied = count != 0;
+    if (!occupied)
+        return;
     for (int id = host ? 2 : 1; id <= (host ? NX_NET_PEERS_MAX : 1); ++id)
-        publish(id);
+        publish(id, live, count);
 }
 
 static void forget_listener(charge *c, int id)
 {
-    uint8_t keep = (uint8_t)~bit(id);
+    uint32_t keep = ~bit(id);
     c->audience &= keep;
     c->seen &= keep;
     c->stopped &= keep;
@@ -319,6 +335,7 @@ void coop_charges_left(int id)
 
 void coop_charges_reset(void)
 {
+    occupied = 0;
     memset(records, 0, sizeof records);
     memset(last, 0, sizeof last);
     if (!placements.valid || !placements.arm || !coop_me())

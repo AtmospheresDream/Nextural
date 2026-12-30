@@ -147,7 +147,15 @@ static const char horde_ground[] =
     " if a.y>h and b.y<=h then return v(b.x,h,b.z) end end)\n"
     "repeat rays=0 ground.begin(g,0.016,views) ground.scan(g) until not g.work\n"
     "rays=0 ground.begin(g,0.016,views) assert(#g.spots==0 and #g.lower>=8 and ground.pick(g,nil,14))\n"
-    "g.spots={spot(0,-960)} g.cursor=1 assert(ground.pick(g,nil,14).z==-960) print('ground passed')\n";
+    "g.spots={spot(0,-960)} g.cursor=1 assert(ground.pick(g,nil,14).z==-960)\n"
+    "local checked={} for i=2,25 do views[i]=views[1] end\n"
+    "g=ground.new(function(a,b,id) rays+=1 assert(rays<=40)\n"
+    " if id and a.x==0 and b.x==800 then checked[id]=true return a end\n"
+    " if a.y>0 and b.y<=0 then return v(b.x,0,b.z) end end)\n"
+    "for i=1,25 do views[i]={pos=v(0,80,0),eye=v(0,141,0),dir=v(1,0,0)} end\n"
+    "g.spots={spot(800,0)} local result\n"
+    "for i=1,3 do rays=0 ground.begin(g,1/60,views) result=ground.pick(g,320,0) end\n"
+    "assert(result==v(800,80,0)) for i=1,25 do assert(checked[i]) end print('ground passed')\n";
 
 static struct {
     int team, attempts, count, wakes, shotguns, shells, frogs, suckers, ceiling, apart;
@@ -158,7 +166,7 @@ static struct {
     int ticks, scans, last_scan, urgent, blocked, left, wave_tick, timed;
     int cut, delay, gifts, cleanups, searched, missed, edges, id, read, subguns;
     int pool_full, rows, row_tick, reject;
-    char vars[9][NX_NET_STR_MAX+1];
+    char vars[26][NX_NET_STR_MAX+1];
 } horde;
 
 enum { CUT_SEARCH = 1, CUT_SPAWN, CUT_GIVE, CUT_WAKE, CUT_SEND, CUT_CLEANUP };
@@ -352,8 +360,8 @@ static int horde_var(int mod, const char *name, const nx_net_value *in, nx_net_v
 {
     (void)mod;
     int i = !strcmp(name, "state") ? 0 : !strncmp(name, "row", 3) ? atoi(name + 3) : -1;
-    CHECK(i >= 0 && i <= 8, "nine synced values");
-    if (i < 0 || i > 8)
+    CHECK(i >= 0 && i <= 25, "all synced values");
+    if (i < 0 || i > 25)
         return 0;
     char *data = horde.vars[i];
     if (!in) {
@@ -600,7 +608,7 @@ static void horde_play(int team, int minimum)
                                      .ent2 = {1, G.ents[1].gen}};
                 double amount = 200;
                 if (!strcmp(ent->kind, "beast_frogboss") || !strcmp(ent->kind, "beast_brainsuckerboss")) {
-                    double divisor = team == 1 ? 1.7 : team == 2 ? 2.4 : 6.6;
+                    double divisor = team == 1 ? 1.7 : team == 2 ? 2.4 : 1 + 0.7 * (4 + sqrt(team - 4));
                     hit.str = "blast";
                     nx_luau_dispatch(G.h, &hit, &amount);
                     CHECK(fabs(amount - 200 / divisor) < 0.001, "boss takes reduced damage before the burst check");
@@ -643,7 +651,7 @@ static void horde_play(int team, int minimum)
     CHECK(horde.frogs == (team != 2) && horde.suckers == (team == 2), "boss fits the ceiling");
     CHECK(horde.healed && horde.max_payments <= 10 && horde.boxes <= 5, "health and placement budget");
     CHECK(horde.title && horde.clear && horde.plates && !horde.solo_row && horde.best, "wave and result HUD");
-    CHECK(horde.shotguns == 1 && horde.shells == (team == 1 ? 26 : team == 2 ? 20 : 8) + horde.timed,
+    CHECK(horde.shotguns == 1 && horde.shells == (team == 1 ? 26 : team == 2 ? 20 : team == 8 ? 10 : 7) + horde.timed,
           "cumulative shell allowance including the low ceiling boss");
     nx_luau_event shot = {.kind = NX_EV_DAMAGE, .str = "shot", .ent = {1, G.ents[1].gen}};
     double damage = 90;
@@ -661,7 +669,7 @@ static void horde_play(int team, int minimum)
     if (team > 1) {
         int counts[] = {0,10,16,13,15,17,16,19,20,17,18};
         for (int i = 1; i <= 10; i++) {
-            int less = counts[i]+2*(team-2) - horde.per_wave[i];
+            int less = counts[i]+(team <= 4 ? 2*(team-2) : 4+(int)(2*sqrt(team-4))) - horde.per_wave[i];
             CHECK(less == 0 || (i == 5 && less == 1) || (i == 8 && less == 2), "wave scales with the group");
         }
         CHECK(horde.boss && (team != 2 || horde.half), "guests get the boss bar");
@@ -693,8 +701,8 @@ static const char *horde_empty = "0,0,0,0,0,0,0,0,0,0,0,0,,C";
 
 static void horde_packet(int i, const char *s)
 {
-    char name[] = "row0";
-    name[3] = (char)('0' + i);
+    char name[16];
+    snprintf(name, sizeof name, "row%d", i);
     CHECK(strlen(s) <= NX_NET_STR_MAX, "fixture fits a sync variable");
     strcpy(horde.vars[i], s);
     nx_net_value value = {.type = NX_NET_STR, .as.s = {s, strlen(s)}};
@@ -769,6 +777,13 @@ static void horde_hud(void)
     horde_snapshot(4, "wave", 9, "12345678", 5, 272, 300);
     horde_draw();
     CHECK(!horde.invalid && horde_line("Close quarters") == 10, "seven fallen friends fit with all gifts");
+    for (int i = 9; i <= 25; i++)
+        horde_row(i, 4, "wave", 9, down);
+    horde_snapshot(4, "wave", 9, "123456789ABCDEFGHIJKLMNOP", 5, 272, 300);
+    horde_draw();
+    CHECK(!horde.invalid && horde_line("18 more down") == 9 && horde_line("Close quarters") == 10,
+          "all 25 players fit on a guest's panel");
+    horde_snapshot(4, "wave", 9, "12345678", 5, 272, 300);
     horde_row(1, 4, "wave", 9, up);
     horde_draw();
     CHECK(horde_line("Theo is down") < 0 && horde_line("Close quarters") == 9,
@@ -1171,9 +1186,9 @@ static void horde_surrounded(void)
     horde_use(0);
     for (int i = 0; i < 99; i++)
         horde_tick();
-    CHECK(horde.wave == 1 && !horde.count && horde.left == 22, "eight views cover the open floor");
+    CHECK(horde.wave == 1 && !horde.count && horde.left == 18, "eight views cover the open floor");
     horde_tick();
-    CHECK(horde.count && horde.left == 22 && !horde.score, "a distant monster comes at ten seconds");
+    CHECK(horde.count && horde.left == 18 && !horde.score, "a distant monster comes at ten seconds");
     finish();
 }
 
@@ -1323,7 +1338,7 @@ static void horde_return(void)
     ev_simple(NX_EV_MAP_START);
     horde_tick();
     horde_draw();
-    CHECK(horde.read == reads + 9 && horde_line("6/10 Look up") == 0 && G.down[0] && !horde.best &&
+    CHECK(horde.read == reads + 26 && horde_line("6/10 Look up") == 0 && G.down[0] && !horde.best &&
               horde.shotguns == 2 && horde.shells == 6 && horde.hits == 4 && horde.subguns == 1,
           "guest death keeps the run and paid serials, and reissues the gun and shells");
     horde_row(2, 8, "break", 6, paid);
@@ -1381,12 +1396,12 @@ static void horde_recovery(void)
         horde_tick();
     CHECK(!horde.shotguns && horde.read == reads, "wait for the missed callback");
     horde_tick();
-    CHECK(horde.read == reads + 9 && G.down[0] && horde.shotguns == 1 && horde.shells == 1 &&
+    CHECK(horde.read == reads + 26 && G.down[0] && horde.shotguns == 1 && horde.shells == 1 &&
           horde.subguns == 1 && horde.hits == 1, "all kept values read again after two seconds");
     strcpy(horde.vars[2], "12,wave6,3,0,0,0,0,0,0,0,0,6,6,1,1,,C,");
     for (int i = 0; i < 20; i++)
         horde_tick();
-    CHECK(horde.read == reads + 18 && !G.down[0] && !G.sends && horde.shotguns == 2 &&
+    CHECK(horde.read == reads + 52 && !G.down[0] && !G.sends && horde.shotguns == 2 &&
           horde.shells == 4 && horde.subguns == 2 && horde.hits == 2,
           "polling continues, new seat clears fall and starts fresh payments");
     horde_draw();
@@ -1427,7 +1442,7 @@ static void horde_maps(void)
     CHECK(horde.shotguns == 2 && horde_line("1/10 Knock twice") == 0, "unchanged row on next map");
     int reads = horde.read;
     ev_simple(NX_EV_NET_SESSION_START);
-    CHECK(horde.read == reads + 9, "session start reads all synced values");
+    CHECK(horde.read == reads + 26, "session start reads all synced values");
     horde_packet(0, "12,wave,2,1,2,0,1,0,0,0,0,7,0,0,0,1900,1900,0,1,0");
     horde_draw();
     CHECK(horde_line("They cannot reach you here. Walk on.") >= 0, "guest also sees the blocked prompt");
@@ -1553,7 +1568,8 @@ static void test_horde(void)
     horde_missed_hits();
     horde_play(1, 99);
     horde_play(2, 158);
-    horde_play(8, 278);
+    horde_play(8, 238);
+    horde_play(25, 288);
     horde_scans();
     horde_recovery();
     horde_maps();
