@@ -302,22 +302,29 @@ local function players(dt,body)
         refresh = 0.2
         if online then for _,info in net.peers() do joined(info.id,info.name) end end
     end
-    for i=#corpses,1,-1 do
+    local i=screen.corpse or 0
+    for _=1,math.min(#corpses,12) do
+        if i<1 or i>#corpses then i=#corpses end
         local ent=corpses[i]
         if ent.alive then ent:kill()
-        elseif sweep and not ent.pos then table.remove(corpses,i) end
+        elseif not ent.pos then
+            corpses[i]=corpses[#corpses]
+            corpses[#corpses]=nil
+        end
+        i-=1
     end
+    screen.corpse=i
     local crowd = host and r.count>4
     local scanned = (not crowd or sweep or floor.now>=scanAt) and findPlayers()
     if crowd and not scanned and floor.now>=scanAt then scanAt=floor.now+0.2 end
     bodies[me]=body
     local views,helpers = {},{}
-    screen.step=((screen.step or 0)+1)%3
+    screen.step=((screen.step or 0)+1)%4
     for id,ent in bodies do
         local p = r.people[id]
         if r.phase=="wave" and p and p.down then continue end
         local previous=crowd and not scanned and id~=me and floor.views and floor.views[id]
-        if previous and id%3~=screen.step and floor.now-previous.at<0.05 then
+        if previous and id%4~=screen.step and floor.now-previous.at<0.067 then
             views[id]=previous
             continue
         end
@@ -378,7 +385,7 @@ local function arrive()
 end
 
 local function arrivals()
-    for _=1,2 do
+    for _=1,if floor.crowd then 1 else 2 do
         local kind = run.next(r)
         if not kind then break end
         if kind=="F" and r.low then kind="S" end
@@ -395,8 +402,10 @@ local function arrivals()
             if wait>=5 then continue end
         elseif floor.left<(if waves.height[kind] then 12 else 4) then
             break
-        elseif wait>=7 and run.replace(r,kind) then
-            continue
+        elseif wait>=5 then
+            floor.searched=(floor.searched or 0)+floor.batch
+            if floor.searched<math.max(#floor.spots,if floor.lower then #floor.lower else 0) then break end
+            if wait>=7 and run.replace(r,kind) then continue end
         end
         if not pos and wait>=14 and r.blocked~=2 then r.blocked=1 end
         break
@@ -404,12 +413,18 @@ local function arrivals()
 end
 
 local function track()
-    local slot, checked, pending = 0, false, false
-    local due = r.due and r.age>=r.due and r.live<r.limit
+    local slot, pending = 0, false
+    local nextCheck,oldest=nil,r.age
+    for _,m in living do
+        local check=m.check or 0
+        if not m.done and check<=oldest then
+            nextCheck,oldest=m,check
+        end
+    end
     for id,m in living do
         if r.left<=3 then slot+=1 end
         if m.done then living[id]=nil; continue end
-        if not due and not m.boss and not m.target and not m.missing and (m.check or 0)>r.age then continue end
+        if m~=nextCheck and not m.boss and not m.missing then continue end
         local pos = m.ent.pos
         if m.boss then run.bossHealth(r,(m.ent.hp or 0)/m.hp) end
         if not pos or not m.ent.alive then
@@ -423,16 +438,15 @@ local function track()
             continue
         end
         m.missing=nil
+        if m~=nextCheck then continue end
+        m.check=r.age+0.25
+        local nearest,d = ground.nearest(floor.views,pos)
         if m.target then
-            m.target=ground.nearest(floor.views,pos) or m.target
+            m.target=nearest or m.target
             wake(m)
         end
-        if (m.check or 0)>r.age then continue end
-        m.check=r.age+0.25
-        local _,d = ground.nearest(floor.views,pos)
         if d<=m.near-60 then m.near,m.since,m.move=d,r.age,nil end
-        if not checked and r.age-m.since>=6 and next(floor.views) then
-            checked=true
+        if r.age-m.since>=6 and nearest then
             local to=ground.relocate(floor,m,pos,waves.height[m.kind],waves.lift[m.kind])
             if m.move then m.check=r.age end
             if to and m.ent:set_pos(to) then

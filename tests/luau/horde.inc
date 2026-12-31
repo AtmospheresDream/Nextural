@@ -1205,6 +1205,14 @@ static void horde_down(int peer, int seat, float x)
 
 static void horde_traffic(void)
 {
+    horde_start(25, NULL);
+    for (int i = 1; i <= 5; i++) {
+        horde_tick();
+        CHECK(horde.rows == 5*i, "send all 25 rows in five batches");
+    }
+    for (int i = 1; i <= 25; i++)
+        CHECK(*horde.vars[i], "every guest gets a row");
+    finish();
     horde_start(8, NULL);
     horde.reject = 2;
     horde_tick();
@@ -1545,10 +1553,20 @@ static void horde_crowd(void)
         "for i=1,90 do rays=0 local _,h=players(0,nil) assert(rays<=20) run.step(r,0.1,h) end\n"
         "assert(r.people[1].down and r.people[2].ups==1) print('rescued')",
         "screen.names={} for i=1,25 do run.join(r,i) end state.record(r,screen,{},false)\n"
-        "screen.resultTime=11 state.record(r,screen,{},false) assert(screen.resultTime==0) print('first page')"
+        "screen.resultTime=11 state.record(r,screen,{},false) assert(screen.resultTime==0) print('first page')",
+        "local views={} for i=1,25 do views[i]={pos=v(0,80,0),eye=v(0,141,0),dir=v(-1,0,0)} end\n"
+        "local nearest=ground.nearest local checks=0\n"
+        "ground.nearest=function(...) checks+=1 return nearest(...) end\n"
+        "floor=ground.new(function(a,b) if a.y>0 and b.y<=0 then return v(b.x,0,b.z) end end)\n"
+        "local goal=v(1200,0,0) floor.spots={{pos=goal,via=goal,walk=1200}}\n"
+        "for i=1,80 do floor.spots[i+1]={pos=v(i,0,0),walk=800} end\n"
+        "r.left=14 for i=1,14 do living[i]={near=math.huge,ent={alive=true,pos=goal}} end\n"
+        "local found for i=1,14 do checks=0 r.age=5+i/60 ground.begin(floor,1/60,views) track() assert(checks==1)\n"
+        " if not found then found=ground.pick(floor,nil,r.age) assert(checks<=9) end end\n"
+        "assert(found==v(1200,80,0)) for _,m in living do assert(m.check) end print('bounded search')"
     };
-    const char *marks[] = {"relocated", "rescued", "first page"};
-    for (int i = 0; i < 3; ++i) {
+    const char *marks[] = {"relocated", "rescued", "first page", "bounded search"};
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
         char script[35000];
         snprintf(script, sizeof script, "%s\n%s", horde_code[0], cases[i]);
         horde_start(25, script);

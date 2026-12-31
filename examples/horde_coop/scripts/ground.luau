@@ -101,6 +101,7 @@ function ground.begin(g, dt, views)
     local observers=0
     for _ in views do observers+=1 end
     g.crowd=observers>9
+    g.batch=if g.crowd then 8 elseif observers>4 then 24 else 320
     if not g.crowd or (g.probe and g.now-g.probe.at>0.4) then g.probe=nil end
     while g.recent[1] and g.now-g.recent[1].time >= 3 do table.remove(g.recent,1) end
     if g.work and coroutine.status(g.work)=="dead" then g.work,g.next=nil,0 end
@@ -116,11 +117,12 @@ end
 
 function ground.scan(g)
     if not g.work or g.placed or g.left<=0 then return end
-    g.left=math.min(24,g.left)
+    g.left=math.min(if g.crowd then 16 else 24,g.left)
     local ok,spots,frog,lower = coroutine.resume(g.work)
     if not ok then g.work,g.next=nil,0
     elseif spots then
         g.spots,g.frog,g.lower,g.cursor,g.lowerCursor = spots,frog,lower,1,1
+        g.far,g.lowerFar,g.searched=nil,nil,0
         g.work = nil
     end
 end
@@ -173,8 +175,11 @@ end
 local function farthest(g,spots,height,lift,offset,wait)
     local best = {}
     local minimum = if wait>=14 then 600 elseif wait>=10 then 900 else 700
-    for i=#spots,1,-1 do
+    local cursor = if spots==g.spots then "far" else "lowerFar"
+    for _=1,math.min(#spots,g.batch) do
+        local i = g[cursor] or #spots
         local s = spots[i]
+        g[cursor] = if i>1 then i-1 else nil
         if height and (s.room or 0)<height or (s.skip or 0)>g.now then continue end
         local p = s.pos+offset
         local id,d = ground.nearest(g.views,p,minimum)
@@ -209,11 +214,12 @@ local function pick(g,spots,height,wait,lost,lift)
     local target: vector? = if lost or wait>=3 then nil else g.side or (g.last and -g.last)
     local chosen, rank, dir, owner, exposed = nil, -math.huge, nil, nil, false
     local cursor = if spots==g.spots then "cursor" else "lowerCursor"
-    for _ = 1, math.min(n,16) do
+    for _ = 1, math.min(n,g.batch,16) do
         local index = g[cursor] or 1
         local s = spots[index]
         g[cursor] = index % n + 1
         if height and (s.room or 0)<height then continue end
+        if wait<3 and (s.visible or 0)>g.now then continue end
         local p = s.pos+offset
         local id,d = ground.nearest(g.views,p)
         if not reachable(s,p,d,lost) then continue end
@@ -279,6 +285,7 @@ end
 
 function ground.used(g,pos,dir)
     g.placed = true
+    if dir then g.searched=0 end
     if dir and not g.side then g.side = dir end
     g.recent[#g.recent+1]={pos=pos,time=g.now}
 end

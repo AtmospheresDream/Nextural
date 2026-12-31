@@ -46,6 +46,8 @@ Hold **USE** to try again. If you see **This map is full of bodies**, restart th
 
 ## Changes
 
+**2.1.1** The host checks spawn sites and monsters over several ticks to keep large games running. If the host has 2.1.1 and you have 2.1.0, update Horde Co-op before joining.
+
 **2.1.0** Up to 25 people can fight together with Nextural 1.5.0. Above four players the monsters get tougher and the next group arrives sooner.
 
 **2.0.2** A run needs at least one kill to set a record. Messages put quotation marks around names that read like sentences.
