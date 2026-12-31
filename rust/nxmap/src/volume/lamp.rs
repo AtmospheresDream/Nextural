@@ -85,9 +85,13 @@ impl Cone {
         Self { cuts, margin }
     }
 
-    pub fn draw(&self, corners: &[Point; 8], length: f32, eye: Vec3, out: &mut Vec<RayCorner>) {
-        let top = (40. / length).min(0.08);
-        let bottom = (40. / length).min(0.10);
+    pub fn draw(
+        &self,
+        corners: &[Point; 8],
+        lengths: [f32; 4],
+        eye: Vec3,
+        out: &mut Vec<RayCorner>,
+    ) {
         for cut in &self.cuts {
             if cut.gain < 0.002 {
                 continue;
@@ -97,8 +101,11 @@ impl Cone {
                 p.depth = dot(sub(p.at, eye), cut.direction);
             }
             let ends = block;
-            for (t, l) in [(top, 1.), (0.5, 0.85), (1. - bottom, 0.56), (1., 0.)] {
+            for level in 0..4 {
                 for i in 0..4 {
+                    let top = (40. / lengths[i]).min(0.08);
+                    let bottom = (40. / lengths[i]).min(0.10);
+                    let (t, l) = [(top, 1.), (0.5, 0.85), (1. - bottom, 0.56), (1., 0.)][level];
                     let a = ends[i];
                     let b = ends[i + 4];
                     block[i + 4] = Point {

@@ -139,6 +139,13 @@ impl Planes {
                 ..Self::default()
             };
         }
+        let target = sub(source, eye);
+        let to_light = scaled(target, 1. / dot(target, target).sqrt().max(1.));
+        let alignment = fade((dot(axis, forward).abs() - 0.8) / 0.12)
+            * fade((dot(to_light, forward) - 0.42) / 0.32)
+            * fade((dot(to_light, axis).abs() - 0.48) / 0.30);
+        let view = add(scaled(forward, 1. - alignment), scaled(to_light, alignment));
+        let forward = scaled(view, 1. / dot(view, view).sqrt());
         let axial = dot(axis, forward);
         let centre = sub(add(source, scaled(extent, 0.5)), eye);
         let side = sub(centre, scaled(axis, dot(axis, centre)));
@@ -202,127 +209,219 @@ pub(crate) fn project(
     {
         return;
     }
-    let Some(cells) = vertices.as_chunks::<4>().0.get(4..) else {
+    if !nxparse::content::valid_beam(vertices.len(), |i| vertices[i].light_uv) {
         return;
-    };
-    let cells = &cells[..cells.len().min(36)];
+    }
+    let cells = &vertices.as_chunks::<4>().0[4..];
     let lamp = vertices[3].light_uv[0] < 0.;
-    let mut planes = Planes::default();
-    for (index, q) in cells.iter().enumerate() {
-        if q[0].light_uv != [0.3125, 0.875] || !q.iter().all(|v| v.at.iter().all(|x| x.abs() < 2e6))
-        {
-            continue;
-        }
-        let [id, seed] = q[3].light_uv;
-        if !matches!(id, 0. | 1. | 2.) || !(0.0..=1.).contains(&seed) {
-            continue;
-        }
-        let a = id as usize;
+    let mut first = 0;
+    while first < cells.len() {
+        let q = cells[first];
+        let a = q[3].light_uv[0] as usize;
         let (u, v) = ((a + 1) % 3, (a + 2) % 3);
-        let [lo, hi] = [q[1].light_uv, q[2].light_uv];
-        if !(0..2).all(|i| lo[i] >= 0. && hi[i] <= 1. && hi[i] - lo[i] > 0.01) {
-            continue;
-        }
         let [start, x, end, y] = q.map(|p| p.at);
         let half = scaled(sub(x, start), 0.5);
         let bottom = scaled(sub(end, y), 0.5);
         let delta = scaled(sub(add(y, end), add(start, x)), 0.5);
-        let length = delta[a].abs();
-        if !(1.0..=4097.).contains(&length)
+        if !(1.0..=4097.).contains(&delta[a].abs())
             || ![half, bottom]
                 .iter()
                 .all(|h| h[a].abs() < 0.1 && h[u] > 0. && h[v] > 0. && h[u].max(h[v]) < 65536.)
         {
+            first += 1;
             continue;
         }
-        if index >= planes.end {
-            planes = Planes::for_pane(&cells[index..], eye, forward, lamp, quality);
-            planes.end += index;
-        }
-        let Planes {
-            normal,
-            margin,
-            aligned,
-            step,
-            from,
-            gain,
-            ..
-        } = planes;
-        if planes.cone.is_none() && step <= 0. {
+        let planes = Planes::for_pane(&cells[first..], eye, forward, lamp, quality);
+        let pane = &cells[first..first + planes.end];
+        first += planes.end;
+        if !lamp && planes.step <= 0. {
             continue;
         }
-        if (0..2).any(|d| hi[d] <= margin || lo[d] >= 1. - margin) {
-            continue;
-        }
-        let mut close = f32::MAX;
-        let mut far = f32::MIN;
-        let mut corners = [Point::default(); 8];
-        for (i, p) in corners.iter_mut().enumerate() {
-            let mut at = if i < 4 { start } else { y };
-            let h = if i < 4 { half } else { bottom };
-            let mut uv = lo;
-            for (k, d, set) in [(u, 0, matches!(i % 4, 1 | 2)), (v, 1, i % 4 >= 2)] {
-                let low = (margin - lo[d]).max(0.) / (hi[d] - lo[d]);
-                let high = (hi[d] + margin - 1.).max(0.) / (hi[d] - lo[d]);
-                at[k] += 2. * h[k] * if set { 1. - high } else { low };
-                if set {
-                    uv[d] = hi[d];
+        let lo = q[1].light_uv;
+        let hi = q[2].light_uv;
+        let size = [half[u] / (hi[0] - lo[0]), half[v] / (hi[1] - lo[1])];
+        let width = (2. * (size[0] * size[1]).sqrt()).clamp(48., 930.);
+        let way = scaled(delta, 1. / delta[a].abs());
+        let grid = Grid::new(pane, a);
+        let margin = planes.margin;
+        let flip = (vertices[6].light_uv[0] * 4.) as u8;
+        let column = |i: usize, j: usize| {
+            let length = grid.lengths[j][i];
+            let coords = [i, j].map(|k| (k as f32 / grid.n as f32).clamp(margin, 1. - margin));
+            let mut at = start;
+            let mut dir = way;
+            let mut uv = coords;
+            for (d, k) in [u, v].into_iter().enumerate() {
+                at[k] += 2. * size[d] * (coords[d] - lo[d]);
+                if lamp {
+                    dir[k] = 0.15 * (2. * coords[d] - 1.);
                 }
-                uv[d] = ((uv[d] - margin) / (1. - 2. * margin)).clamp(0., 1.);
-                if quality == 1 {
-                    uv[d] = 0.09 + 0.82 * uv[d];
-                }
-                if (vertices[6].light_uv[0] * 4.) as u8 & (1 << d) != 0 {
+                uv[d] = ((coords[d] - margin) / (1. - 2. * margin)).clamp(0., 1.);
+                if flip & (1 << d) != 0 {
                     uv[d] = 1. - uv[d];
                 }
             }
-            let depth = dot(sub(at, eye), normal);
-            close = close.min(depth);
-            far = far.max(depth);
-            *p = Point {
+
+            let point = |at| Point {
                 at,
                 uv,
-                depth,
+                depth: dot(sub(at, eye), planes.normal),
                 light: 0.,
             };
+            let distance = if lamp { length } else { planes.reach };
+            Column {
+                head: point(at),
+                foot: point(add(at, scaled(dir, distance))),
+                length,
+            }
+        };
+        let mut row = [Column::default(); SIDE];
+        for (i, p) in row.iter_mut().enumerate().take(grid.n + 1) {
+            *p = column(i, 0);
         }
-        if let Some(cone) = &planes.cone {
-            cone.draw(&corners, length, eye, out);
-            continue;
+        for j in 1..=grid.n {
+            let mut left = row[0];
+            row[0] = column(0, j);
+            for i in 1..=grid.n {
+                let patch = [left, row[i], column(i, j), row[i - 1]];
+                left = row[i];
+                row[i] = patch[2];
+                if patch[0].head.uv[0] == patch[1].head.uv[0]
+                    || patch[0].head.uv[1] == patch[3].head.uv[1]
+                {
+                    continue;
+                }
+                let corners = std::array::from_fn(|k| {
+                    if k < 4 {
+                        patch[k].head
+                    } else {
+                        patch[k - 4].foot
+                    }
+                });
+                let lengths = patch.map(|p| p.length);
+                if let Some(cone) = &planes.cone {
+                    cone.draw(&corners, lengths, eye, out);
+                } else {
+                    planes.draw(&corners, lengths, width, eye, out);
+                }
+            }
         }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Column {
+    head: Point,
+    foot: Point,
+    length: f32,
+}
+
+const SIDE: usize = 2 * 6 + 1;
+
+struct Grid {
+    n: usize,
+    lengths: [[f32; SIDE]; SIDE],
+}
+
+impl Grid {
+    fn new(pane: &[[Vertex; 4]], axis: usize) -> Self {
+        let n = (1..=6)
+            .find(|&n| {
+                pane.iter().all(|q| {
+                    q[1..=2].iter().flat_map(|v| v.light_uv).all(|x| {
+                        let t = x * n as f32;
+                        (t - t.round()).abs() < 0.001
+                    })
+                })
+            })
+            .unwrap_or(6);
+        let n = if n == 1 { 1 } else { 2 * n };
+        let mut lengths = [[0.; SIDE]; SIDE];
+        for q in pane {
+            let reach = (q[3].at[axis] - q[0].at[axis]).abs().clamp(1., 4097.);
+            let index = |x: f32| (x * n as f32).round() as usize;
+            let [left, top] = q[1].light_uv.map(index);
+            let [right, bottom] = q[2].light_uv.map(index);
+            for row in &mut lengths[top..=bottom] {
+                for col in &mut row[left..=right] {
+                    if *col == 0. || reach < *col {
+                        *col = reach;
+                    }
+                }
+            }
+        }
+        Self { n, lengths }
+    }
+}
+
+impl Planes {
+    fn draw(
+        &self,
+        corners: &[Point; 8],
+        lengths: [f32; 4],
+        width: f32,
+        eye: Vec3,
+        out: &mut Vec<RayCorner>,
+    ) {
+        let Self {
+            step,
+            from,
+            aligned,
+            gain,
+            ..
+        } = *self;
+        let close = corners.iter().map(|p| p.depth).fold(f32::MAX, f32::min);
+        let far = corners.iter().map(|p| p.depth).fold(f32::MIN, f32::max);
         if far <= 2. || close >= 4608. {
-            continue;
+            return;
         }
-        let w = (half[u] + bottom[u]) / (hi[0] - lo[0]);
-        let h = (half[v] + bottom[v]) / (hi[1] - lo[1]);
-        let width = (w * h).sqrt().clamp(48., 930.);
         let count = (((far - from) / step) + 0.5).floor().min(12.) as usize;
         let first = (((close - from) / step) - 0.5).ceil().max(0.) as usize;
-        let broad = fade((width - 576.) / 320.);
-        let sky = if a == 1 && delta[a] < 0. {
-            broad * fade((forward[1] - 0.55) / 0.25)
-        } else {
-            0.
-        };
+        if first >= count {
+            return;
+        }
+        let sky = fade((width - 576.) / 320.) * fade((self.normal[1] - 0.55) / 0.25);
         let overhead = sky * aligned;
         let density_width = width + (410. - width) * overhead;
-        let strength = (gain / density_width.max(385.)).min(1.) * fade(length / 40.);
-        let mut block = corners;
-        let top = 0.09 + aligned.max(sky) * ((72. / length).min(0.27) - 0.09);
+        let strength = (gain / density_width.max(385.)).min(1.);
+        let mut block = *corners;
         let knee = 0.74 + 0.16 * overhead;
-        let falloff = (knee - top) * length / (planes.reach * knee).max(968.);
+        let top = 0.09 + aligned.max(sky) * ((72. / self.reach).min(0.27) - 0.09);
+        let falloff = (knee - top) * self.reach / (self.reach * knee).max(968.);
         let light = 0.56 + sky * 0.44 * (1. - falloff);
-        for (t, l) in [(top, 1.), (knee, light), (1., 0.)] {
+        let mut bands = [top; 9];
+        for (pair, length) in bands[1..].as_chunks_mut::<2>().0.iter_mut().zip(lengths) {
+            let end = length / self.reach;
+            pair[0] = if end >= 0.999 { knee } else { 0.5 * end };
+            pair[1] = end;
+        }
+        bands.sort_unstable_by(f32::total_cmp);
+        let mut previous = 0.;
+        for t in bands {
+            if t <= previous {
+                continue;
+            }
+            let blend = ((t - top) / (knee - top)).clamp(0., 1.);
+            let level = (1. + (light - 1.) * blend) * (t / top).min(1.);
             for i in 0..4 {
+                let length = lengths[i];
+                let start_fade = if length >= 0.999 * self.reach {
+                    knee
+                } else {
+                    0.5
+                };
+                let visible = ((length - t * self.reach) / ((1. - start_fade) * length).max(0.01))
+                    .clamp(0., 1.);
                 let b = corners[i];
                 let c = corners[i + 4];
                 block[i + 4] = Point {
                     at: add(b.at, scaled(sub(c.at, b.at), t)),
                     depth: b.depth + (c.depth - b.depth) * t,
-                    light: l,
+                    light: level * visible * fade(length / 40.),
                     uv: b.uv,
                 };
             }
+            previous = t;
             for j in first..count {
                 let z = from + (j as f32 + 0.5) * step;
                 if z <= 1. {
@@ -339,9 +438,7 @@ pub(crate) fn project(
                     continue;
                 }
                 let power = 255. * strength * fade(z / 88.) * (1. - aligned * 0.15);
-                let edge = (z - close).min(far - z);
-                let coverage = 1. - broad * (1. - fade(edge / (width / 128.)));
-                section(&block, mask, z, power * coverage, eye, out);
+                section(&block, mask, z, power, eye, out);
             }
             block.copy_within(4..8, 0);
         }

@@ -45,7 +45,7 @@ pub fn project(
     out: &mut Vec<RayCorner>,
 ) {
     out.clear();
-    if !nxparse::content::valid_beam(vertices.len(), |i| vertices[i].light_uv)
+    if vertices.len() < 16
         || !matches!(quality, 1..=3)
         || !(0.0..=1e9).contains(&time)
         || !eye.iter().all(|v| v.abs() <= 1e7)
@@ -272,6 +272,37 @@ mod tests {
             pairs += 1;
         }
         assert!(pairs > 0);
+    }
+
+    #[test]
+    fn joined_cells_fade_together_when_seen_from_below() {
+        let mut pane = opening();
+        pane.extend_from_within(16..20);
+        pane[17].at[0] = 0.;
+        pane[18].at[0] = 0.;
+        pane[18].light_uv[1] = 0.5;
+        pane[20].at[0] = 0.;
+        pane[23].at[0] = 0.;
+        pane[21].light_uv[1] = 0.5;
+        for v in &mut pane[22..] {
+            v.at[1] = 220.;
+        }
+        for quality in 1..=3 {
+            let mut out = vec![];
+            let eye = [0., 10., 0.];
+            crate::volume::project(&pane, eye, [0., 1., 0.], quality, &mut out);
+            assert!(out.iter().any(|p| p.at[0] < 0. && p.colour[0] > 0));
+            assert!(out.iter().any(|p| p.at[0].abs() < 0.001));
+            for p in out.iter().filter(|p| p.at[0].abs() < 0.001) {
+                if p.at[1] < 220. {
+                    assert_eq!(p.colour[0], 0);
+                }
+                assert!(out.iter().all(|q| q.at != p.at || q.colour == p.colour));
+            }
+            let mut turned = vec![];
+            crate::volume::project(&pane, eye, [0.28, 0.96, 0.], quality, &mut turned);
+            assert_eq!(out, turned);
+        }
     }
 
     #[test]
