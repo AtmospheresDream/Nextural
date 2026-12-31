@@ -368,8 +368,7 @@ static void __thiscall draw(uint8_t *ent)
         draw_gun(b->gun, plain, b->flash, b->stroke, worn[who].muzzle);
     if (b->lying > 0)
         gl.pop();
-    if (!b->distant)
-        coop_charge_draw(who, draw_charge);
+    coop_charge_draw(who, draw_charge);
     put_int(ent, KIND, kind);
     for (int i = 0; i < 4; ++i)
         *global(globals[i]) = kept[i];

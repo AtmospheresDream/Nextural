@@ -45,6 +45,7 @@ static uint8_t ntouches[NX_NET_PEERS_MAX + 1];
 static parcel parcels[NX_NET_PEERS_MAX + 1][PARCELS];
 static uint16_t numbers[NX_NET_PEERS_MAX + 1];
 static unsigned cursor[NX_NET_PEERS_MAX + 1], next_slot, next_act, turn = 1;
+static unsigned sight_cursor[NX_NET_PEERS_MAX + 1];
 static int extent;
 static double credit[NX_NET_PEERS_MAX + 1], updated[NX_NET_PEERS_MAX + 1];
 static uint16_t act_number;
@@ -115,6 +116,7 @@ void coop_beasts_reset(void)
     next_slot = 0;
     introductions = endings = performing = 0;
     memset(cursor, 0, sizeof cursor);
+    memset(sight_cursor, 0, sizeof sight_cursor);
     memset(credit, 0, sizeof credit);
     memset(updated, 0, sizeof updated);
     birth = COOP_BIRTH;
@@ -139,10 +141,13 @@ static void forget_acts(int id)
 
 void coop_beasts_unmet(int id)
 {
+    sight_cursor[id] = 0;
     uint32_t bit = 1u << (id - 1);
     introductions |= bit;
     for (int i = 0; i < extent; ++i) {
         herd[i].met &= ~bit;
+        herd[i].blocked &= ~bit;
+        herd[i].checked[id] = 0;
         herd[i].tell &= ~bit;
     }
     memset(parcels[id], 0, sizeof parcels[id]);
@@ -420,6 +425,32 @@ static double pause_for(const beast *b, int id, unsigned has)
            : d < FAR * (float)FAR ? MIDDLE_MS : FAR_MS;
 }
 
+static void check_sight(int id)
+{
+    if (coop.ticks % 5 || (unsigned)id != 2 + coop.ticks / 5 % (NX_NET_PEERS_MAX - 1))
+        return;
+    for (unsigned k = 0; k < (unsigned)extent; ++k) {
+        unsigned i = (sight_cursor[id] + k) % (unsigned)extent;
+        beast *b = &herd[i];
+        if (!b->used || !(b->met & (1u << (id - 1))) || b->target == id || b->over || b->now.asleep ||
+            coop.ticks - b->checked[id] < 120 || coop_apart(b->now.pos, people[id].pos) <= 600 * 600 || !owes(b, id))
+            continue;
+        int blocked = coop_sight(people[id].pos, b->now.pos) == 0;
+        for (int j = 2; j <= NX_NET_PEERS_MAX; ++j) {
+            if (j != id && (!people[j].ready || coop_apart(people[j].pos, people[id].pos) > 160 * 160))
+                continue;
+            uint32_t other = 1u << (j - 1);
+            sight_cursor[j] = i + 1;
+            b->checked[j] = coop.ticks;
+            if (blocked)
+                b->blocked |= other;
+            else
+                b->blocked &= ~other;
+        }
+        break;
+    }
+}
+
 static void share_with(int id)
 {
     if (!extent)
@@ -448,8 +479,8 @@ static void share_with(int id)
     head.number = numbers[id];
     *p = (parcel){.turn = turn, .number = head.number};
     used = nxc_put_head(room, sizeof room, &head);
-    unsigned visit = coop.ticks / 5;
-    int checked = coop.ticks % 5 != 0 || (unsigned)id != 2 + visit % (NX_NET_PEERS_MAX - 1);
+    if (crowd)
+        check_sight(id);
     for (unsigned k = 0; k < (unsigned)extent; ++k) {
         unsigned i = (from + k) % (unsigned)extent;
         beast *b = &herd[i];
@@ -459,21 +490,6 @@ static void share_with(int id)
         unsigned has = owes(b, id);
         if (crowd && !has)
             continue;
-        if (crowd && !checked && b->target != id && !b->over && !b->now.asleep &&
-            coop.ticks - b->checked[id] >= 120 && coop_apart(b->now.pos, people[id].pos) > 600 * 600) {
-            int blocked = coop_sight(people[id].pos, b->now.pos) == 0;
-            for (int j = 2; j <= NX_NET_PEERS_MAX; ++j) {
-                if (j != id && (!people[j].ready || coop_apart(people[j].pos, people[id].pos) > 160 * 160))
-                    continue;
-                uint32_t other = 1u << (j - 1);
-                b->checked[j] = coop.ticks;
-                if (blocked)
-                    b->blocked |= other;
-                else
-                    b->blocked &= ~other;
-            }
-            checked = 1;
-        }
         if (coop.now - b->sent[id] < pause_for(b, id, has))
             continue;
         describe(b, (int)i, has, &r);

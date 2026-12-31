@@ -87,10 +87,15 @@ static void safe_places(const letter *host)
     room_test = 2;
     join_place(host, ALIVE, 0, 25);
     assert(coop_queued() && told_by(last(PEOPLE), 25).flags == (PRESENT | QUEUED));
+    uint32_t button = put("xSwitch", 80, 10);
+    nx_engine_use(world[button].a.ent, 1);
+    keep_saying(host, 4);
+    assert(coop_queued() && !last(USE));
     room_test = 0;
     letter open = telling(host, (coop_told){.id = HOST, .flags = PRESENT | ALIVE});
     keep_saying(&open, 180);
     assert(!coop_queued() && coop_apart(world[1].a.pos, (float[3]){0}) >= 64 * 64);
+    assert(count_of(USE) == 1);
     room_test = 2;
     present = THIRD;
     for (int i = 0; i < 3; ++i) {
@@ -335,6 +340,16 @@ static void several_hits(const letter *hello, int n)
         assert(did.who == people[id].body.index && fabsf(world[brute].a.hp - (400 - (float)(id - 1) * damage)) < 0.001f);
     }
     assert(tally.hits == (unsigned)n - 1);
+    if (n > 4) {
+        letter queued = telling(hello, (coop_told){.id = JOINER, .flags = PRESENT | QUEUED, .hp = 200});
+        say(n, &queued);
+        nx_coop_message(n, HIT, &hit, 1);
+        run(2);
+        assert(tally.hits == (unsigned)n - 1);
+        say(n, hello);
+        run(2);
+        assert(tally.hits == (unsigned)n && did.who == people[n].body.index);
+    }
 }
 
 static void change_target(const letter *hello)
@@ -776,8 +791,118 @@ static void paused_arrival(const letter *hello)
     assert(count_of(READY) == 1 && last(READY)->to == THIRD);
     assert(told_end(3, 9, HOST) && last(ENDED)->to == THIRD);
 }
+static void waiting_actions(const letter *hello)
+{
+    letter queued = telling(hello, (coop_told){.id = JOINER, .flags = PRESENT | QUEUED, .hp = 200});
+    group_host(&queued, 5);
+    uint32_t key = put("xWalkItem", 80, 10);
+    world[key].param = "red key";
+    uint32_t button = put("xSwitch", 120, 10);
+    nmail = granted = pressed = 0;
+    fixture_message(JOINER, USE, (nx_net_value[4]){{.vec = {80}}, {.str = "xWalkItem"}, {.num = coop.round}, {.num = 0}}, 4);
+    fixture_message(JOINER, USE, (nx_net_value[4]){{.vec = {120}}, {.str = "xSwitch"}, {.num = coop.round}, {.num = 0}}, 4);
+    run(2);
+    assert(!granted && !pressed && !last(USE));
+    say(JOINER, hello);
+    run(8);
+    say(JOINER, hello);
+    run(4);
+    assert(granted == 1 && pressed == button && count_of(USE) == 8);
+    letter end = end_letter(3, 0, THIRD);
+    say(THIRD, &end);
+    nx_coop_left(THIRD);
+    say(THIRD, hello);
+    run(2);
+    assert(!last(ENDED));
+    end = end_letter(3, 0, FOURTH);
+    say(FOURTH, &end);
+    run(2);
+    assert(!last(ENDED));
+    say(FOURTH, hello);
+    run(2);
+    assert(told_end(3, 10, FOURTH));
+}
+
+static void loading_relay(const letter *hello)
+{
+    group_host(hello, NX_NET_PEERS_MAX);
+    budget_limit = 3750;
+    unsigned received = 0;
+    for (int i = 0; i < 32; ++i) {
+        nmail = 0;
+        now += 40;
+        for (int id = JOINER; id <= present; ++id) {
+            coop_told t = {.id = JOINER, .flags = PRESENT | ALIVE | RIDING, .hp = 200, .pos = {(float)i}};
+            letter rider = telling(hello, t);
+            say(id, &rider);
+        }
+        coop_share_people(0);
+        for (int j = 0; j < nmail; ++j) {
+            if (mail[j].to != JOINER || mail[j].msg != PEOPLE)
+                continue;
+            assert(!told_by(&mail[j], HOST).flags);
+            for (int id = THIRD; id <= present; ++id) {
+                coop_told t;
+                size_t at;
+                if (told_of(&mail[j], id, &t, &at))
+                    received |= 1u << id;
+            }
+        }
+    }
+    budget_limit = 0;
+    assert(received == (2u << present) - (1u << THIRD));
+}
+
+static size_t two_pages(uint8_t *data, unsigned step)
+{
+    static unsigned page;
+    (void)step;
+    memset(data, 0, 169);
+    data[0] = 24;
+    for (int i = 0; i < 24; ++i)
+        data[1 + 7 * i] = (uint8_t)(page * 24 + (unsigned)i);
+    page ^= 1;
+    return 169;
+}
+
+static void light_cycle(const letter *hello)
+{
+    group_host(hello, NX_NET_PEERS_MAX);
+    unsigned pages[NX_NET_PEERS_MAX + 1] = {0};
+    placements.light_page = two_pages;
+    nmail = 0;
+    run(48);
+    placements.light_page = NULL;
+    for (int i = 0; i < nmail; ++i)
+        if (mail[i].msg == PHASE && mail[i].blob[0] == MAP_LIGHT)
+            pages[mail[i].to] |= 1u << (mail[i].blob[COOP_HEADER + 1] / 24);
+    for (int id = JOINER; id <= present; ++id)
+        assert(pages[id] == 3);
+}
+
+static void distant_beasts(const letter *hello)
+{
+    present = 5;
+    nmail = 0;
+    begin(HOST);
+    uint32_t a = beast("xBrute", 1900, 200);
+    uint32_t b = beast("xBrute", 2100, 200);
+    sights = 0;
+    for (int i = 0; i < 360; ++i) {
+        world[a].a.pos[2] += 1;
+        world[b].a.pos[2] += 1;
+        say(JOINER, hello);
+        run(1);
+    }
+    assert(sights == 3);
+}
+
 static void groups(const letter *hello, const letter *host)
 {
+    waiting_actions(hello);
+    loading_relay(hello);
+    light_cycle(hello);
+    distant_beasts(hello);
     static const int sizes[] = {2, 3, 4, 8, 16, 25};
     for (size_t i = 0; i < NX_COUNT(sizes); ++i) {
         host_under_lift(hello, sizes[i]);

@@ -583,8 +583,16 @@ static void large_generator(int players)
         place_prop(30, PROP_POWER, 0, 99);
         spent = 0;
         if (!loaded) {
+            if (players > 4)
+                people[players].flags = PRESENT | QUEUED;
             prop_send(players, hit);
-            prop_step(17);
+            if (players > 4) {
+                run(1);
+                assert(!tags && !props[30].hits);
+                people[players].flags = PRESENT | ALIVE;
+                run(1);
+            } else
+                prop_step(17);
             assert(tags == 1 && props[30].hits == 1 && !at(props[30].ent));
             coop_break_left(players);
         }

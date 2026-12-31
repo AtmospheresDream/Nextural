@@ -170,9 +170,9 @@ static void tell_use(use u)
 {
     if (!nx_net_is_host(coop.net)) {
         predicted[u.row] = u.action;
-        if (!coop_exact(NX_NET_HOST_ID) || npending == SETS)
+        if (npending == SETS || (!coop_queued() && !coop_exact(NX_NET_HOST_ID)))
             return;
-        if (npending || !send_use(NX_NET_HOST_ID, u))
+        if (coop_queued() || npending || !send_use(NX_NET_HOST_ID, u))
             pending[npending++] = u;
         return;
     }
@@ -611,7 +611,7 @@ void coop_doors_frame(void)
         watch_pads();
     if (coop.ticks - deaf_at == DEAF)
         own_timers(EVERY_ONE, 1);
-    if (npending && coop_exact(NX_NET_HOST_ID) && send_use(NX_NET_HOST_ID, pending[0]))
+    if (npending && !coop_queued() && coop_exact(NX_NET_HOST_ID) && send_use(NX_NET_HOST_ID, pending[0]))
         memmove(pending, pending + 1, (size_t)--npending * sizeof *pending);
     repeat_uses();
     let_go(0);

@@ -235,7 +235,7 @@ static void relay(int to, const uint8_t *source, const pose *all, int check)
     size_t len = 3, limit = budget / 80, room = budget / 58;
     uint64_t now = nx_net_now_ms();
     int loading = all[NX_NET_HOST_ID].data && !all[NX_NET_HOST_ID].flags;
-    unsigned first = loading ? 0 : viewer->cursor, picked = 0;
+    unsigned first = viewer->cursor, picked = 0;
     int checked = !check;
     if (limit < 76)
         limit = 76;
@@ -245,6 +245,12 @@ static void relay(int to, const uint8_t *source, const pose *all, int check)
         room = sizeof out;
     if (limit >= room)
         limit = room - 1;
+    if (loading) {
+        memcpy(out + len, all[NX_NET_HOST_ID].data, COOP_AWAY_BYTES);
+        len += COOP_AWAY_BYTES;
+        ++out[2];
+        picked = 1u << NX_NET_HOST_ID;
+    }
     for (int pass = 0; pass < 3; ++pass) {
         for (unsigned i = 0; i < NX_NET_PEERS_MAX; ++i) {
             int id = (int)((first + i) % NX_NET_PEERS_MAX) + 1;
@@ -253,7 +259,7 @@ static void relay(int to, const uint8_t *source, const pose *all, int check)
             if (id == to || !p->data || (picked >> id & 1) || len + p->len > limit)
                 continue;
             uint64_t age = now - u->at;
-            int urgent = !u->at || age >= 420 || (loading && id == NX_NET_HOST_ID) ||
+            int urgent = !u->at || age >= 420 ||
                          memcmp(u->data + 4, p->data + 4, 4) || ((p->flags ^ u->data[2]) & (PRESENT | ALIVE | FINISHED)) ||
                          ((p->flags ^ ((unsigned)u->data[3] << 8)) & QUEUED);
             if (!urgent && !memcmp(u->data + 2, p->data + 2, p->len - 2))
@@ -273,7 +279,8 @@ static void relay(int to, const uint8_t *source, const pose *all, int check)
             len += p->len;
             ++out[2];
             picked |= 1u << id;
-            viewer->cursor = (unsigned)id % NX_NET_PEERS_MAX;
+            if (!loading || out[2] == 2)
+                viewer->cursor = (unsigned)id % NX_NET_PEERS_MAX;
         }
     }
     if (send_to(to, out, len, room))

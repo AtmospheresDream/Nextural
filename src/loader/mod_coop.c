@@ -10,6 +10,15 @@ static float anchor_spot[3];
 static uint64_t retry_at;
 static float start[3];
 static unsigned char down_by[NX_MODS_DISCOVERY_MAX];
+typedef struct {
+    unsigned load, count, used;
+    struct {
+        int msg;
+        size_t len;
+    } actions[32];
+    char data[8 * NX_NET_BLOB_MAX];
+} arrival;
+static arrival arrivals[NX_NET_PEERS_MAX + 1];
 
 void nx_coop_reset_down(void)
 {
@@ -71,6 +80,7 @@ int nx_coop_follows(void) { return coop.joined && people[NX_NET_HOST_ID].flags &
 
 void nx_coop_round(void)
 {
+    memset(arrivals, 0, sizeof arrivals);
     coop.chat.pending = coop.scroll = 0;
     coop_chat_frame(0);
     nx_coop_reset_down();
@@ -99,6 +109,7 @@ void nx_coop_left(int peer)
     if (peer < 1 || peer > NX_NET_PEERS_MAX)
         return;
     coop_drop_body(&people[peer]);
+    arrivals[peer].count = arrivals[peer].used = 0;
     memset(&people[peer], 0, sizeof people[peer]);
     coop_chat_left(peer);
     coop_text_left(peer);
@@ -302,6 +313,54 @@ static void catch_up(void)
 
 void nx_coop_moves(int away) { coop.moves = away; }
 
+static void hold_action(int from, int msg, const nx_net_value *v, int n)
+{
+    arrival *a = &arrivals[from];
+    double end[4];
+    const void *data = v->str;
+    size_t len = v->len;
+    if (msg == ENDED && n == 4) {
+        for (int i = 0; i < 4; ++i)
+            end[i] = v[i].num;
+        data = end;
+        len = sizeof end;
+    } else if (msg == ENDED || n != 1 || !data || !len || len > NX_NET_BLOB_MAX)
+        return;
+    if (a->load != people[from].load)
+        a->count = a->used = 0;
+    if (a->count == NX_COUNT(a->actions) || len > sizeof a->data - a->used)
+        return;
+    a->load = people[from].load;
+    a->actions[a->count].msg = msg;
+    a->actions[a->count++].len = len;
+    memcpy(a->data + a->used, data, len);
+    a->used += (unsigned)len;
+}
+
+static void apply_actions(int from)
+{
+    arrival *a = &arrivals[from];
+    if (!a->count)
+        return;
+    if (a->load != people[from].load || !(people[from].flags & PRESENT))
+        a->count = a->used = 0;
+    if (people[from].flags & QUEUED)
+        return;
+    unsigned count = a->count;
+    a->count = a->used = 0;
+    size_t at = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        int msg = a->actions[i].msg;
+        size_t len = a->actions[i].len;
+        nx_net_value v[4] = {{.str = a->data + at, .len = len}};
+        if (msg == ENDED)
+            for (int j = 0; j < 4; ++j)
+                memcpy(&v[j].num, a->data + at + (size_t)j * sizeof(double), sizeof(double));
+        nx_coop_message(from, msg, v, msg == ENDED ? 4 : 1);
+        at += len;
+    }
+}
+
 void nx_coop_message(int from, int msg, const nx_net_value *v, int n)
 {
     int host = nx_net_is_host(coop.net);
@@ -314,9 +373,15 @@ void nx_coop_message(int from, int msg, const nx_net_value *v, int n)
             coop_hear_chat(from, (const uint8_t *)v[0].str, v[0].len);
         return;
     }
-    if (host && (people[from].flags & QUEUED) &&
-        (msg == HIT || msg == USE || msg == RIDE || msg == GEAR || msg == PHASE || msg == ENDED))
-        return;
+    if (host && ((people[from].flags & QUEUED) || arrivals[from].count)) {
+        if (msg == HIT || msg == USE || msg == GEAR || msg == ENDED ||
+            (msg == IMPACT && v->str && v->len && v->str[0] == MAP_EVENT)) {
+            hold_action(from, msg, v, n);
+            return;
+        }
+        if ((people[from].flags & QUEUED) && (msg == RIDE || msg == PHASE))
+            return;
+    }
     if (msg >= IMPACT && msg <= GEAR) {
         if (n == 1 && v && v[0].str && v[0].len <= NX_NET_BLOB_MAX)
             coop_hear_map(from, msg, (const uint8_t *)v[0].str, v[0].len);
@@ -409,6 +474,9 @@ void nx_coop_frame(nx_net *session, int tick, int same_map)
         return;
     ++coop.ticks;
     coop_show_people(same_map);
+    if (host)
+        for (int id = 2; id <= NX_NET_PEERS_MAX; ++id)
+            apply_actions(id);
     coop_show_shots();
     coop_break_frame();
     coop_doors_frame();

@@ -70,7 +70,7 @@ Call `nx_content_zone` on a writable copy of `map.zone`. Rejecting the whole fil
 
 - `map.rs` rejects rows with a `..` path component in any value.
 - It rejects a `conveyor` whose name contains `&` or fails to match a mover mesh.
-- It drops all remaining `vis` rows above 1,024. With 513 to 1,024, each box must have positive volume, no overlap and at most 15 face neighbours.
+- It drops every remaining `vis` row if more than 1,024 remain. With 513 to 1,024 rows, it drops them all if any box has zero or negative volume, overlaps another box or has more than 15 face neighbours.
 - It skips invalid `sandbox` areas and rows that would take their total above 16,384 × 16,384 units. It counts each side as at least 512 units.
 - It skips invalid `zonedebris` counts and rows that would take the total above 1,000 pieces.
 

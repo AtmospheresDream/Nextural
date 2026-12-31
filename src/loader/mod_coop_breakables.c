@@ -55,6 +55,11 @@ enum { JOINING, MATCHED, LOCAL };
 static int mode, reload;
 static unsigned staged_round;
 static partner peers[PLAYERS];
+static struct {
+    uint8_t page[NX_NET_BLOB_MAX];
+    size_t len;
+    unsigned step, groups;
+} lights;
 static incoming inbox[2 * COOP_ROWS + BATCH];
 static unsigned waiting;
 static const char *const drops[] = {
@@ -243,6 +248,7 @@ void coop_break_reset(void)
 {
     memset(objects, 0, sizeof objects);
     memset(peers, 0, sizeof peers);
+    lights.groups = 0;
     nrows = waiting = 0;
     staging = install = replay = blast = reload = 0;
     mode = JOINING;
@@ -1356,27 +1362,43 @@ static void send_changes(int id, int op, uint64_t now, const uint16_t *list, uns
     }
 }
 
-void coop_break_frame(void)
+static void share_lights(void)
 {
-    if (coop.joined && placements.light_page && coop.ticks % 6 == 0 && nx_net_is_host(coop.net)) {
-        uint8_t b[NX_NET_BLOB_MAX];
-        size_t n = 0;
+    unsigned age = coop.ticks - lights.step;
+    if (coop.ticks % 6 == 0 && age >= 6 * lights.groups) {
+        lights.groups = 0;
         for (int id = 2; id <= NX_NET_PEERS_MAX; ++id) {
             if (!people[id].ready || !coop_here(id) || !coop_exact(id))
                 continue;
-            if (!n)
-                n = placements.light_page(b + COOP_HEADER, coop.ticks);
-            if (!n || n > sizeof b - COOP_HEADER)
-                break;
-            if (coop.count > 4) {
-                unsigned every = 1 + (unsigned)(n + COOP_HEADER) * 100 / (nx_net_budget(coop.net, id) + 1);
-                if ((coop.ticks / 6 + (unsigned)id) % every)
-                    continue;
-            }
-            coop_page_start(b, id, MAP_LIGHT);
-            coop_mail(id, PHASE, b, COOP_HEADER+n);
+            unsigned budget = coop.count > 4 ? nx_net_budget(coop.net, id) : 0;
+            if (coop.count > 4 && !budget)
+                continue;
+            size_t n = placements.light_page(lights.page + COOP_HEADER, coop.ticks);
+            if (!n || n > sizeof lights.page - COOP_HEADER)
+                return;
+            lights.len = COOP_HEADER + n;
+            lights.groups = 1;
+            if (budget)
+                lights.groups += (unsigned)lights.len * 100 / (budget + 1);
+            lights.step = coop.ticks;
+            age = 0;
+            break;
         }
     }
+    if (age >= lights.groups)
+        return;
+    for (int id = 2; id <= NX_NET_PEERS_MAX; ++id) {
+        if ((unsigned)id % lights.groups != age || !people[id].ready || !coop_here(id) || !coop_exact(id))
+            continue;
+        coop_page_start(lights.page, id, MAP_LIGHT);
+        coop_mail(id, PHASE, lights.page, lights.len);
+    }
+}
+
+void coop_break_frame(void)
+{
+    if (coop.joined && placements.light_page && nx_net_is_host(coop.net))
+        share_lights();
     if (!nrows || !coop.joined)
         return;
     int host = nx_net_is_host(coop.net);

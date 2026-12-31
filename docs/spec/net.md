@@ -403,6 +403,8 @@ With more than four players the host skips the recipient’s own pose. It fills 
 
 Only a guest can report a wait for a clear start. It sends bits 4,096 and 1 alone. The guest can receive map state while waiting. Other games draw no body for that guest and ignore shots from it.
 
+The guest keeps local uses until it has a place. If reliable actions arrive before the host sees the new position, it holds up to 32 actions and 8,000 bytes per waiting guest. Hits, uses, charges, changes to objects and exits are checked in order once the guest appears. A new map or a departure clears the queue.
+
 A player on a lift is drawn on the receiver's own copy of that lift, at the place the last two fields give. The copies in two games are never at the same height in the same moment, so a body at the height from offset 8 would sink into the platform or float above it. When he steps on or off, the body glides from one way of counting to the other within about ten steps.
 
 Bit 2,048 is set for 400 ms after a player used a switch or a door. The others see him put the weapon away, step up to it and reach out. The scene of the exit button, the fist and the breaking glass, comes from the value 3 in `level.end` and is only for the player who pressed: the loader never writes 3 into another game.

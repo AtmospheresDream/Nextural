@@ -122,7 +122,14 @@ static void check_charges(const letter *hello)
     receive_charge(JOINER, &bad);
     see_charges(JOINER, 0, 0);
     blocked_peer = NX_NET_PEERS_MAX;
-    receive_charge(JOINER, &first);
+    letter queued = telling(hello, (coop_told){.id = JOINER, .flags = PRESENT | QUEUED, .hp = 200});
+    say(JOINER, &queued);
+    nx_coop_message(JOINER, GEAR, &(nx_net_value){.str = first.blob, .len = first.v[0].len}, 1);
+    run(2);
+    see_charges(JOINER, 0, 0);
+    say(JOINER, hello);
+    run(1);
+    see_charges(JOINER, 1, 0);
     receive_charge(JOINER, &first);
     receive_charge(JOINER, &next_stick);
     coop_charges_frame();

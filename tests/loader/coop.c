@@ -54,9 +54,12 @@ int nx_net_ping(const nx_net *n, int id)
     (void)id;
     return 0;
 }
+static unsigned budget_limit, sights;
 unsigned nx_net_budget(const nx_net *n, int to)
 {
     assert(n && to > 1 && to <= present);
+    if (budget_limit)
+        return budget_limit;
     return present <= 4 ? 73728u : 360000u / (unsigned)(present - 1);
 }
 unsigned nx_net_payload(nx_net *n, int to)
@@ -233,6 +236,8 @@ int nx_game_call(const char *id, const uint32_t *a, unsigned n, uint64_t *ret)
         float ray[6];
         assert(n == 6);
         memcpy(ray, a, sizeof ray);
+        if (ray[3] == 1900 || ray[3] == 2100)
+            sights |= ray[3] == 1900 ? 1u : 2u;
         *ret = (!room_test || ray[3] < 5050) && ((room_test && ray[3] > 4700 && ray[5] < -40) || ray[4] > -128);
         if (room_test == 2)
             *ret = ray[3] >= 4960 && ray[3] <= 5040 && ray[5] >= -40 && ray[5] <= 140 && ray[4] > -128;
