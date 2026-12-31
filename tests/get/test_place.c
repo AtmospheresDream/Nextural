@@ -427,6 +427,72 @@ static nx_get_error take(size_t i, const char *zip_name, unsigned flags)
     return error;
 }
 
+static int cancel_visit(void *ctx, uint32_t done, uint32_t total)
+{
+    (void)ctx;
+    (void)done;
+    (void)total;
+    return 1;
+}
+
+static void visit_open(void)
+{
+    uint8_t zip[8192];
+    size_t len = load(data_dir, "open/yard-1.0.1.zip", zip, sizeof zip);
+    CHECK(with_owner("open/owner.txt", "open/open.txt") == NX_GET_OK);
+    nx_get_mod *m = &list.mods[1];
+    CHECK(m->open && m->fits && look_at(1).new_maker && !there("mods/yard/mod.txt"));
+    CHECK(nx_visit_folder(game, 1, m, 1, 1) == NX_GET_OK);
+    CHECK(nx_visit_put(game, 1, m, zip, len, NULL) == NX_GET_OK);
+    CHECK(nx_visit_folder(game, 1, m, 1, 0) == NX_GET_OK);
+    CHECK(!there("mods/yard/mod.txt") && !there("mods/active.txt") && look_at(1).new_maker);
+    nx_get_begin(game, 2);
+    CHECK(there("modsget/visit-00000001/yard/mod.txt"));
+    nx_get_end();
+    nx_get_begin(game, 1);
+    CHECK(!there("modsget/visit-00000001/yard/mod.txt"));
+    nx_get_end();
+}
+
+static void visit_owner(void)
+{
+    nx_get_source source = {(const uint8_t (*)[32])key, 1, today, 0, now_version};
+    CHECK(read_as(first_version, today, 0) == NX_GET_OK);
+    nx_get_mod m = list.mods[0];
+    CHECK(read_as(now_version, today, 0) == NX_GET_OK);
+    CHECK(m.version.minor == 0 && list.mods[0].version.minor == 1);
+    m.tree[0] ^= 1;
+    CHECK(nx_visit_exact(&m, (const uint8_t *)list_text, list_len, &source) == NX_GET_CHANGED);
+    m.tree[0] ^= 1;
+    CHECK(nx_visit_exact(&m, (const uint8_t *)list_text, list_len, &source) == NX_GET_OK);
+    CHECK(m.version.minor == 0 && m.fits && m.size == old_len);
+    nx_get_local seen = look();
+    CHECK(put(1, &seen, 0, NULL) == NX_GET_OK);
+    save("mods/ember/store.dat", "my data");
+    CHECK(nx_visit_folder(game, 2, &m, 1, 1) == NX_GET_OK);
+    CHECK(nx_visit_put(game, 2, &m, (const uint8_t *)old_zip, old_len, NULL) == NX_GET_OK);
+    CHECK(nx_visit_folder(game, 2, &m, 1, 0) == NX_GET_OK);
+    nx_get_mod local = {.id = "ember"};
+    CHECK(nx_visit_local(game, &local, 0) == NX_GET_OK && local.version.minor == 1);
+    CHECK(nx_visit_local(game, &local, 2) == NX_GET_OK && local.version.minor == 0);
+    save("modsget/visit-00000002/ember/mod.txt", "changed");
+    CHECK(nx_visit_folder(game, 2, &m, 1, 0) == NX_GET_CHANGED);
+    CHECK(nx_visit_local(game, &local, 0) == NX_GET_OK);
+    CHECK(nx_visit_folder(game, 3, &local, 1, 1) == NX_GET_OK);
+    CHECK(nx_visit_put(game, 3, &local, NULL, 0, NULL) == NX_GET_OK);
+    CHECK(nx_visit_folder(game, 3, &local, 1, 0) == NX_GET_OK);
+    CHECK(there("mods/ember/store.dat") && !there("modsget/visit-00000003/ember/store.dat"));
+    CHECK(nx_visit_folder(game, 4, &m, 1, 1) == NX_GET_OK);
+    CHECK(nx_visit_put(game, 4, &m, (const uint8_t *)old_zip, old_len, cancel_visit) == NX_GET_STOPPED);
+    CHECK(nx_visit_folder(game, 4, &m, 1, 0) != NX_GET_OK);
+    CHECK(nx_visit_folder(game, 5, &m, 1, 1) == NX_GET_OK);
+    old_zip[60] ^= 1;
+    CHECK(nx_visit_put(game, 5, &m, (const uint8_t *)old_zip, old_len, NULL) != NX_GET_OK);
+    CHECK(nx_visit_folder(game, 6, &m, 14, 1) == NX_GET_SIZE);
+    m.unpacked = (512u << 20) + 1;
+    CHECK(nx_visit_folder(game, 6, &m, 1, 1) == NX_GET_SIZE);
+}
+
 static void open_mods(void)
 {
     char notes[4096] = "";
@@ -678,7 +744,11 @@ int main(int argc, char **argv)
     new_len = load(data_dir, "new.zip", new_zip, sizeof new_zip);
     CHECK(list_len && old_len && new_len);
 
-    if (!strncmp(mode, "disk-", 5)) {
+    if (!strcmp(mode, "visit-open")) {
+        visit_open();
+    } else if (!strcmp(mode, "visit-owner")) {
+        visit_owner();
+    } else if (!strncmp(mode, "disk-", 5)) {
         from_disk(mode + 5);
     } else if (!strcmp(mode, "refresh")) {
         CHECK(with_owner("open/owner.txt", "open/open-update.txt") == NX_GET_OK);

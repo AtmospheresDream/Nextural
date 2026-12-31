@@ -8,6 +8,10 @@ mkdir -p "$run/links/mods" "$run/outside"
 echo mine > "$run/outside/mine.txt"
 ln -s ../../outside "$run/links/mods/ember"
 "$@" "$data" "$run/game"
+for mode in visit-open visit-owner; do
+    mkdir -p "$run/$mode/mods"
+    "$@" "$data" "$run/$mode" "$mode"
+done
 for version in old new; do
     at=$run/race-$version
     mkdir -p "$at/mods/from_disk"
