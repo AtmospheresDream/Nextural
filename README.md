@@ -209,7 +209,7 @@ The game is back to normal. You can keep or delete the folders left behind.
 ## What is known not to work
 
 - Nextural was tested mostly in Wine and in Foehn. It was tried on one real Windows computer so far, and not yet on a real Vista or Windows 7.
-- The largest local test used a host, a guest and 23 simulated guests. Some frames ran long, especially in Horde. Nobody has tried a full game with 25 people over the internet yet. Two people have played over the internet three times: a whole campaign with 1.0.1, about an hour with 1.1.0-beta.1, and one morning with 1.1.0-beta.3. See the [1.5.0 release notes](docs/releases/1.5.0.md) for what we tested.
+- The largest local test used a host, a guest and 23 simulated guests. Some frames ran long, especially in Horde. Nobody has tried a full game with 25 people over the internet yet. Two people have played over the internet three times: a whole campaign with 1.0.1, about an hour with 1.1.0-beta.1, and one morning with 1.1.0-beta.3. See the [1.5.0 release notes](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.5.0) for what we tested.
 - In co-op, trains and lifts that run by themselves still run separately. You cannot see another player's pistol shield or wall mine. Some objects still break separately, including jumping barrels and cracked walls. See [what the loader shares](docs/sdk/multiplayer.md#what-the-loader-already-shares).
 - A level can have at most 512 monsters when you play together.
 - On a 4:3 screen the **MODS** button covers part of the ammo count in the pause menu.

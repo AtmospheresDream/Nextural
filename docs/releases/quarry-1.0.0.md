@@ -11,7 +11,7 @@ Pick a look, then choose **Help → Make your first map**. The tour shows you wh
 
 ## Try your map
 
-After the tour, press **F9** to play from the camera. Click the game to move. **F10** gives you the mouse back. Click **Stop** to return to your map. Classic opens a separate game window.
+After the tour, press **F9** to play from the camera. Click the game to move. **F10** gives you the mouse back. Click **Stop** to return to your map. Classic opens the game in a window of its own. Close that one with **Alt+F4**.
 
 Choose **View → Rules** to make things happen. Press **F4** to read or edit the script.
 
