@@ -887,7 +887,7 @@ static void join_now(void)
         ask(ASK_CODE);
         return;
     }
-    if (!coming) {
+    if (!coming && !nx.ctx->visiting) {
         if (!remove_join())
             return;
         restore_order();
@@ -1141,6 +1141,12 @@ static void fitted(int x, int y, int width, char *name)
     text(x, y, size, name, strlen(name));
 }
 
+static void last_session(int y)
+{
+    if ((join_parts ? key : code)[0] && !nx_session_over() && button(39, 20, y, 442, "Join the last session again"))
+        join_now();
+}
+
 #include "visit.inc"
 #include "players.inc"
 
@@ -1372,8 +1378,7 @@ static void network(void)
         if (button(38, 252, 96 + down, 210, "Join"))
             open_join();
         friend_update(482, 96 + down, 138);
-        if ((join_parts ? key : code)[0] && !nx_session_over() && button(39, 20, 140 + down, 442, "Join the last session again"))
-            join_now();
+        last_session(140 + down);
         if (why && button(SEE_WHY, 482, 140 + down, 138, "See why"))
             aside = 0;
         label(196 + down, "The name other players see");

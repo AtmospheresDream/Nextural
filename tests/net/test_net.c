@@ -1337,6 +1337,11 @@ static void test_crowd(world *w, int shared)
     w_free(w);
 }
 
+static int fail_salt(void *user, void *buf, size_t len)
+{
+    return len == 16 ? -1 : rng_fill(user, buf, len);
+}
+
 static void test_visits(world *w)
 {
     nx_visit_mod mods[4] = {{"delta", {1, 2, 3}, {9}}, {"beta", {2}, {1}},
@@ -1372,6 +1377,13 @@ static void test_visits(world *w)
     CHECK(!nx_net_join(retry, LOOPBACK, LOOPBACK, w->host->port, host->key, "New", w->h.now));
     steps(w, 20, 80);
     CHECK(nx_net_visit(retry, &visit) && visit.place == places[1] && nx_net_getting(host, -1, NULL) == 24);
+    memcpy(retry->modset, host->modset, sizeof host->modset);
+    nx_net_request(retry, places[1], 1);
+    nxn_set_rand(host, fail_salt, &w->host->rng);
+    CHECK(!nx_net_join(retry, LOOPBACK, LOOPBACK, w->host->port, host->key, "New", w->h.now));
+    steps(w, 20, 80);
+    CHECK(!strcmp(w->ev[1].end_reason, "busy") && nx_net_getting(host, -1, NULL) == 24);
+    nxn_set_rand(host, rng_fill, &w->host->rng);
     for (int i = 1; i <= 24; ++i) {
         hep *e = &w->h.ep[i];
         memcpy(e->n->modset, host->modset, sizeof host->modset);

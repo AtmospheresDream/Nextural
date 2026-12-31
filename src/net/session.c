@@ -946,7 +946,8 @@ static void send_visit(nx_net *n, const nxn_pending *join, uint64_t place)
         send_raw(n, join->ip, join->port, NXN_T_REJECT, n->sid, buf, w.n, 0);
 }
 
-static int reserve(nx_net *n, const nxn_pending *join, uint64_t steam, const char *name, int offer)
+static int reserve(nx_net *n, const nxn_pending *join, uint64_t steam, const char *name, int offer,
+                   nxn_reservation **claimed)
 {
     int free_slots = 0;
     nxn_reservation *mine = NULL, *empty = NULL;
@@ -968,8 +969,7 @@ static int reserve(nx_net *n, const nxn_pending *join, uint64_t steam, const cha
     if (!mine && free_slots <= 0)
         return NXN_REJ_FULL;
     if (!offer) {
-        if (mine)
-            mine->until = 0;
+        *claimed = mine;
         return 0;
     }
     if (!mine) {
@@ -1017,8 +1017,9 @@ static void admit(nx_net *n, const nxn_pending *join, uint64_t verified_id)
     else
         own_name(n, join->name, name);
     int offer = join->wants_visit && (reason == NXN_REJ_MODS || reason == NXN_REJ_ORDER);
+    nxn_reservation *claimed = NULL;
     if (offer || !reason)
-        reason = reserve(n, join, proven, name, offer);
+        reason = reserve(n, join, proven, name, offer, &claimed);
     if (!reason && !p)
         reason = NXN_REJ_FULL;
     else if (!reason && rnd(n, salt, sizeof salt))
@@ -1033,6 +1034,8 @@ static void admit(nx_net *n, const nxn_pending *join, uint64_t verified_id)
         tell_refused(n, join->ip, name, reason, n->version);
         return;
     }
+    if (claimed)
+        claimed->until = 0;
     memcpy(n->spent[n->nspent++ % NXN_SPENT], join->seat.nonce, sizeof join->seat.nonce);
     peer_link(n, p, (int)(p - n->peers) + 1, join->ip, join->port, join->seq, join->seat.nonce, salt, join->shared);
     p->auth_claim = join->steam_id;

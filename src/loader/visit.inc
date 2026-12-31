@@ -156,6 +156,7 @@ static void own_mods(void)
 {
     paragraph(64, 5, *nx_session_note() ? nx_session_note() : nx_online_line());
     label(180, "Your own mods will be back next time you start.");
+    last_session(210);
     if (nx_again_can() && button(991, 20, 250, 320, "Back to my mods") && !nx_again())
         nx_notice("Start the game again.");
     block(20, 320, 600, 3, nx.notice);
