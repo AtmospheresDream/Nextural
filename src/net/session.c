@@ -9,6 +9,7 @@ static const char *const rej_str[NXN_REJ_COUNT] = {"", "full", "build", "mods", 
 
 #define VISIT_REQUEST 0x4e585631u
 #define VISIT_RETURN 0x8000u
+#define VISIT_RETRY 0x4000u
 
 static void drop_peer(nx_net *n, nxn_peer *p, int code);
 static void end_session(nx_net *n, const char *reason, int bye);
@@ -59,7 +60,7 @@ static void send_raw(nx_net *n, uint32_t ip, uint16_t port, uint8_t type, uint32
     h.ack = ack;
     if (type == NXN_T_JOIN && n->request) {
         if (n->return_place) {
-            h.ack = (uint16_t)(VISIT_RETURN | (n->return_place >> 32));
+            h.ack = (uint16_t)((n->request == 2 ? VISIT_RETURN : VISIT_RETRY) | (n->return_place >> 32));
             h.ack_bits = (uint32_t)n->return_place;
         } else
             h.ack_bits = VISIT_REQUEST;
@@ -512,14 +513,14 @@ static nxn_hello *caller(nx_net *n, uint32_t ip)
                 available = e;
             break;
         }
-        if (!available && n->now - e->b.last >= 1000 && e->joins <= n->now && e->offers <= n->now)
+        if (!available && n->now - e->b.last >= 1000 && e->joins <= n->now && e->offers <= n->now && e->returns <= n->now)
             available = e;
     }
     if (!available)
         return NULL;
     available->used = 1;
     available->ip = ip;
-    available->joins = available->offers = 0;
+    available->joins = available->offers = available->returns = 0;
     nxn_bucket_init(&available->b, NXN_HELLO_RATE, n->now);
     return available;
 }
@@ -540,9 +541,18 @@ static uint64_t next_due(uint64_t due, uint64_t now, unsigned burst, uint64_t ea
     return due - now > (burst - 1) * each ? 0 : due + each;
 }
 
-static int join_allow(nx_net *n, uint32_t ip, int offer)
+static int join_allow(nx_net *n, uint32_t ip, int offer, uint64_t place)
 {
     nxn_hello *e = caller(n, ip);
+    if (place && e && !offer) {
+        for (int i = 0; i < NX_NET_PEERS_MAX - 1; ++i)
+            if (n->getting[i].until > n->now && n->getting[i].place == place) {
+                uint64_t when = next_due(e->returns, n->now, NX_NET_PEERS_MAX, 500);
+                if (when)
+                    e->returns = when;
+                return when != 0;
+            }
+    }
     if (offer && e) {
         uint64_t when = next_due(e->offers, n->now, NX_NET_PEERS_MAX, 500);
         if (when)
@@ -824,14 +834,14 @@ static int kept_out(const nx_net *n, uint64_t id, const uint32_t from[3], const 
 
 void nx_net_offer(nx_net *n, const nx_visit_mod *mods, int count)
 {
-    n->offering = mods && count == n->norder && count >= 0 && count <= NX_VISIT_MAX;
+    n->offering = mods && count == n->norder && count > 0 && count <= NX_VISIT_MAX;
     if (n->offering)
         memcpy(n->offer, mods, (size_t)count * sizeof *mods);
 }
 
-void nx_net_request(nx_net *n, uint64_t place)
+void nx_net_request(nx_net *n, uint64_t place, int returning)
 {
-    n->request = 1;
+    n->request = returning ? 2 : 1;
     n->return_place = place;
 }
 
@@ -942,8 +952,8 @@ static int reserve(nx_net *n, const nxn_pending *join, uint64_t steam, const cha
         if (!empty || rnd(n, &place, sizeof place))
             return NXN_REJ_BUSY;
         mine = empty;
-        *mine = (nxn_reservation){.place = (place & 0x7fffffffffffULL) | 1, .until = n->now + 600000,
-                            .ip = join->ip, .steam = steam};
+        *mine = (nxn_reservation){.place = (place & 0x3fffffffffffULL) | 1, .until = n->now + 600000,
+                                  .ip = join->ip, .steam = steam};
         memcpy(mine->nonce, join->seat.nonce, 16);
         memcpy(mine->account, join->account, sizeof mine->account);
         strcpy(mine->name, name);
@@ -1106,15 +1116,17 @@ static void on_join(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h)
         tell_refused(n, ip, name, NXN_REJ_BUSY, n->version);
         return;
     }
-    int wants = n->offering && h->ack == 1 && h->ack_bits == VISIT_REQUEST;
-    if (!join_allow(n, ip, wants && memcmp(jp.mods, n->modset, NX_NET_HASH_LEN))) {
+    int retry = (h->ack & (VISIT_RETURN | VISIT_RETRY)) == VISIT_RETRY;
+    int wants = n->offering && (retry || (h->ack == 1 && h->ack_bits == VISIT_REQUEST));
+    uint64_t place = retry || (h->ack & VISIT_RETURN) ? (uint64_t)(h->ack & 0x3fffu) << 32 | h->ack_bits : 0;
+    int differs = memcmp(jp.mods, n->modset, NX_NET_HASH_LEN) ||
+                  (memcmp(jp.order, n->tags, NX_NET_TAG_LEN) && memcmp(jp.clash, n->tags + NX_NET_TAG_LEN, NX_NET_TAG_LEN));
+    if (!join_allow(n, ip, wants && differs, place)) {
         n->stats.drop_hello_rate++;
         return;
     }
     nxn_pending join = {.start = n->now, .ip = ip, .port = port, .seq = h->seq, .wants_order = h->ack == 1,
-                        .wants_visit = wants};
-    if (h->ack & VISIT_RETURN)
-        join.place = (uint64_t)(h->ack & 0x7fffu) << 32 | h->ack_bits;
+                        .wants_visit = wants, .place = place};
     if (!share(n, n->pub, jp.pub, join.shared)) {
         n->stats.drop_decode++;
         return;
@@ -1346,7 +1358,7 @@ static void on_handshake(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h
         return;
     }
     if (h->type == NXN_T_REJECT) {
-        if (!nxn_dec_reject(h, &rp) || (rp.code == NXN_REJ_VISIT && (!n->request || n->return_place || n->phase != 2)) ||
+        if (!nxn_dec_reject(h, &rp) || (rp.code == NXN_REJ_VISIT && (n->request != 1 || n->phase != 2)) ||
             memcmp(rp.nonce, n->nonce, 16) || (n->phase == 2 && h->sid != n->sid)) {
             n->stats.drop_decode++;
             return;

@@ -62,7 +62,7 @@ enum {
 typedef enum { NOTHING, PREPARE, PROVEN, ENTER } wish;
 
 typedef struct plan {
-    int role, signed_only, direct, old, way, retried, renewed, moved;
+    int role, signed_only, direct, old, way, retried, renewed, moved, returning;
     char code[NX_CODE_LEN + 1];
     uint8_t key[16];
     nx_place place;
@@ -173,8 +173,8 @@ static void fail(nx_online_why why)
 
 static void parting(void)
 {
-    nx_turn_out out[NX_TURN_SERVERS];
-    int n = nx_turn_end(relay.turn, out, NX_TURN_SERVERS);
+    nx_turn_out out[NX_NET_RELAY_SLOTS];
+    int n = nx_turn_end(relay.turn, out, NX_NET_RELAY_SLOTS);
     nx_net_last(s.net, 0, 0, NULL, 0);
     for (int i = 0; i < n; ++i)
         nx_net_last(s.net, out[i].to.ip, out[i].to.port, out[i].data, out[i].len);
@@ -183,11 +183,11 @@ static void parting(void)
 static void keep(uint64_t now)
 {
     uint16_t channels[NX_NET_LINES];
-    nx_place servers[NX_TURN_SERVERS];
+    nx_place servers[NX_NET_RELAY_SLOTS];
     int n = nx_net_channels(s.net, channels, NX_NET_LINES);
     for (int i = 0; i < n; ++i)
         nx_turn_keep(relay.turn, channels[i], now);
-    n = nx_turn_servers(relay.turn, servers, NX_TURN_SERVERS);
+    n = nx_turn_servers(relay.turn, servers, NX_NET_RELAY_SLOTS);
     for (int i = 0; i < n; ++i)
         nx_net_relay(s.net, servers[i].ip, servers[i].port);
     parting();
@@ -315,8 +315,8 @@ static int find_stun(void)
 
 static void relay_drop(void)
 {
-    nx_turn_out out[NX_TURN_SERVERS];
-    int n = nx_turn_end(relay.turn, out, NX_TURN_SERVERS);
+    nx_turn_out out[NX_NET_RELAY_SLOTS];
+    int n = nx_turn_end(relay.turn, out, NX_NET_RELAY_SLOTS);
     take();
     if (s.net && !s.quit) {
         for (int i = 0; i < n; ++i)
@@ -859,6 +859,13 @@ static int knock(const nx_ways *mine, int *waiting, nx_ways *host)
                 return 0;
             continue;
         }
+        if (p.returning && status == 429 && nx_net_now_ms() - start < 65000) {
+            show(NX_ONLINE_KNOCKING, NX_WHY_BUSY);
+            if (!rest(RATE_LIMIT))
+                return 0;
+            show(NX_ONLINE_KNOCKING, NX_WHY_NONE);
+            continue;
+        }
         if (failures++ || (status > 0 && status != 404 && status != 409 && status != 429 && status != 503) ||
             hopeless(status)) {
             no_room(status);
@@ -1235,6 +1242,8 @@ int nx_online_join(const char *text, int direct)
     plan next = {.role = NX_ROLE_GUEST, .direct = direct};
     if (!nx_online_there())
         return 0;
+    nx_net *net = nx_session_net();
+    next.returning = net && net->request == 2;
     if (!nx_code_read(text, next.code)) {
         next.code[0] = 0;
         next.old = 1;

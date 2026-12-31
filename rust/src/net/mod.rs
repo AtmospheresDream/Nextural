@@ -602,10 +602,10 @@ fn visit(b: &[u8]) -> Option<()> {
     let place = r.u64()?;
     let host = r.sized()?;
     let count = usize::from(r.u8()?);
-    if !(1..1 << 47).contains(&place)
+    if !(1..1 << 46).contains(&place)
         || !(1..=24).contains(&host.len())
         || !host.iter().all(|c| (b' '..=b'~').contains(c))
-        || count > 13
+        || !(1..=13).contains(&count)
     {
         return None;
     }

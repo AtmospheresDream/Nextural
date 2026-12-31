@@ -464,6 +464,35 @@ fn handshakes() {
     }
 }
 
+#[test]
+fn visit_requires_a_complete_order_and_distinct_ids() {
+    let mut b = vec![9; 16];
+    b.push(10);
+    b.extend(35_u64.to_le_bytes());
+    b.extend(b"\x04Host\x02");
+    for id in [b"yard", b"pond"] {
+        b.push(4);
+        b.extend(id);
+        b.extend([1; 38]);
+    }
+    let accepts = |d: &[u8]| reject(&h(5, 0, 5, d), d).is_some();
+    assert!(accepts(&b));
+    truncations(&b, |x| !accepts(x));
+    for (at, byte) in [(22, 255), (25, 25), (26, 0), (30, 14), (31, 0), (32, b'/')] {
+        let mut bad = b.clone();
+        if let Some(slot) = bad.get_mut(at) {
+            *slot = byte;
+        }
+        assert!(!accepts(&bad));
+    }
+    if let Some(id) = b.get_mut(75..79) {
+        id.copy_from_slice(b"yard");
+    }
+    assert!(!accepts(&b));
+    b.push(0);
+    assert!(!accepts(&b));
+}
+
 fn mod_row(id: &[u8], stopped: u8, title: &[u8]) -> Vec<u8> {
     let mut v = vec![u8::try_from(id.len()).unwrap_or_default()];
     v.extend(id);

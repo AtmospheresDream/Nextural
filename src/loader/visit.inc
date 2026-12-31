@@ -43,7 +43,7 @@ static void visit_rows(void)
     char s[200], name[48], amount[16];
     int first = 0;
     size_t rows = 5, n = 0;
-    snprintf(s, sizeof s, "%s plays with %d mod%s.", p->offer.host, p->offer.count, p->offer.count == 1 ? "" : "s");
+    snprintf(s, sizeof s, "%.24s plays with %d mod%s.", p->offer.host, p->offer.count, p->offer.count == 1 ? "" : "s");
     fitted(20, 46, 600, s);
     for (int j = 0; j < p->offer.count; ++j) {
         const nx_get_mod *m = &p->mods[j];
@@ -53,9 +53,9 @@ static void visit_rows(void)
             continue;
         int y = 76 + 44 * (int)(i - offset);
         nx_match_name(name, m->author);
-        snprintf(s, sizeof s, "%s  %u.%u.%u", m->id, m->version.major, m->version.minor, m->version.patch);
+        snprintf(s, sizeof s, "%.32s  %u.%u.%u", m->id, m->version.major, m->version.minor, m->version.patch);
         fitted(20, y, 380, s);
-        snprintf(s, sizeof s, "%s%s%s", *name ? "by " : "", *name ? name : "Maker not listed", p->first[j] ? "  (new maker)" : "");
+        snprintf(s, sizeof s, "%s%s", p->first[j] ? "New maker  " : *name ? "by " : "", *name ? name : "Maker not listed");
         fitted(20, y + 17, 380, s);
         snprintf(s, sizeof s, "%s", p->local[j] ? "Have it" : p->other[j] ? "Other version" : "Get it");
         fitted(410, y, 210, s);
@@ -90,8 +90,9 @@ static void visit_screen(void)
 {
     char s[200], amount[16], total[16];
     nx_job_view v = nx_job_look();
-    if (visit_page == OFFER && nx_visit_check()) {
-        visit_page = CHECKING;
+    if (visit_page == OFFER && !v.busy) {
+        visit_page = nx_visit_check() ? CHECKING : FAILED;
+        visit_error = (nx_job_view){.error = NX_GET_MISSING};
         return;
     }
     if ((visit_page == CHECKING || visit_page == GETTING) && !v.busy) {
@@ -118,6 +119,14 @@ static void visit_screen(void)
     } else if (visit_page == FAILED) {
         if (visit_error.error == NX_GET_SIZE)
             label(94, "These mods are too large for one game. Ask the host to switch some off.");
+        else if (visit_error.error == NX_GET_MISSING)
+            label(94, "Could not check the host's mods. Join again.");
+        else if (visit_error.error == NX_GET_DISK_FULL)
+            label(94, "Not enough room for the host's mods. Free some space and join again.");
+        else if (visit_error.error == NX_GET_LINKED)
+            label(94, "A mod folder is a link. Check mods and modsget, then join again.");
+        else if (visit_error.error == NX_GET_CHANGED)
+            label(94, "A mod changed while the game was copying it. Join again.");
         else if (visit_error.fetch == NX_FETCH_STATUS)
             label(94, "A mod is no longer available. Ask the host to update.");
         else
@@ -126,6 +135,8 @@ static void visit_screen(void)
         label(94, "Start the game again within ten minutes to join. Back cancels.");
     else if (visit_page == STARTING)
         label(94, "Starting the game again ...");
+    else if (nx_trip.unknown && visit_error.others == NX_JOB_OTHERS_FAILED)
+        label(94, "Could not check the open list. Try again later.");
     else if (nx_trip.unknown) {
         const char *id = nx_trip.offer.mods[nx_trip.unknown - 1].id;
         label(94, "%s is not on the list.", id);
@@ -140,7 +151,7 @@ static void visit_screen(void)
 
 static void own_mods(void)
 {
-    paragraph(64, 5, nx_session_note());
+    paragraph(64, 5, *nx_session_note() ? nx_session_note() : nx_online_line());
     label(180, "Your own mods will be back next time you start.");
     if (nx_again_can() && button(991, 20, 250, 320, "Back to my mods") && !nx_again())
         nx_notice("Start the game again.");

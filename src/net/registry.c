@@ -231,6 +231,7 @@ void nx_net_order_set(nx_net *n, const uint8_t *order, int count, const uint8_t 
     uint8_t hash[NX_NET_HASH_LEN];
     if (!n || count < 0 || count > NX_NET_MODS_MAX)
         return;
+    n->offering = 0;
     n->norder = count;
     memcpy(n->order, order, (size_t)count);
     nx_sha256(n->order, (size_t)count, hash);

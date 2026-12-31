@@ -17,9 +17,9 @@
 #define NXN_SMALL_SEND 1024
 #define NXN_OPENS_EACH_S 16
 #define NXN_ASKED 8
-#define NXN_RELAYS 4
+#define NXN_RELAYS NX_NET_RELAY_SLOTS
 #define NXN_FLOODED 64
-#define NXN_LAST 4
+#define NXN_LAST NXN_RELAYS
 #define NXN_LINE_REST_MS 60000
 #define NXN_LINE_LOOK_MS 1000
 #define NXN_LINE_STRAY 65536u
@@ -224,7 +224,7 @@ typedef int (*nxn_rand_fn)(void *user, void *buf, size_t len);
 typedef struct nxn_hello {
     uint8_t used;
     uint32_t ip;
-    uint64_t joins, offers;
+    uint64_t joins, offers, returns;
     nxn_bucket b;
 } nxn_hello;
 

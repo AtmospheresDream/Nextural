@@ -434,7 +434,7 @@ static void order_page(nx_ctx *ctx)
     assert(!remove("mods/join.txt/keep") && !rmdir("mods/join.txt"));
     joins(ctx, reversed, 0, NX_NET_NONE);
     press(BACK);
-    shows("Everyone needs the same mods switched on.");
+    shows("Join with the host's mods for one game.");
     assert(drew("You cannot join yet, because of the order of your mods.") && drew("See why"));
     press(WHY);
     shows("change the same thing");
@@ -463,7 +463,7 @@ static void order_page(nx_ctx *ctx)
     press(OWN);
     assert(text_is("mods/loadorder.txt", own) && nx_file_missing("mods/loadorder.mine.txt"));
     shows("Your mod order is restored. Restart the game to use it.");
-    assert(drew("Everyone needs the same mods switched on."));
+    assert(drew("Join with the host's mods for one game."));
     agains = 0;
     press(START_AGAIN_HERE);
     assert(agains == 1);
@@ -547,6 +547,8 @@ static void refusals_told(nx_ctx *ctx)
     mine->cb.refused(NULL, "Kim", "version", mine->version);
     assert(strstr(last_log, "Different network versions. Install the same build on both computers.") && !nx_session_behind());
     for (size_t i = 1; i < NXN_REJ_COUNT; ++i) {
+        if (i == NXN_REJ_VISIT)
+            continue;
         static const char *const all[] = {"", "full", "build", "mods", "schema", "version", "banned", "busy", "signed", "order"};
         mine->cb.refused(NULL, "WWWWWWWWWWWWWWWWWWWWWWWW", all[i], beta);
         assert((i == NXN_REJ_VERSION) == !!strstr(last_log, "you have Nextural") && last_log[strlen(last_log) - 1] == '.');

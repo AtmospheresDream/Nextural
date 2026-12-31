@@ -307,9 +307,10 @@ static void mod_list(void)
         if (nx_job_ready())
             label(150, "Or choose Get mods and take one from the list.");
         paragraph(60, 4,
-                  "No mods here yet. Unpack each mod into a folder of its own inside the mods folder of "
-                  "the game, so that there is a file like mods/hello_world/mod.txt. Then start the game "
-                  "again.");
+                  nx_job_ready() ? "No mods here yet. To join a friend, choose Multiplayer and enter their code. "
+                                   "The game can get their mods for this session."
+                                 : "No mods here yet. Unpack each mod into a folder of its own inside mods. "
+                                   "Then start the game again.");
     } else if (n > 1)
         label(306, "If mods clash, the lower one wins.");
     if (button(94, 476, 298, 144, "Lighting"))

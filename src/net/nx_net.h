@@ -41,6 +41,7 @@ extern "C" {
 #define NX_NET_NUMBER_LEN 5
 #define NX_NET_SMALL_MAX 512
 #define NX_NET_LINES 128
+#define NX_NET_RELAY_SLOTS 8
 
 #define NX_NET_BANS_PATH "mods/bans.txt"
 #define NXN_BANS 1024
@@ -238,7 +239,7 @@ typedef struct nx_visit {
 } nx_visit;
 
 void nx_net_offer(nx_net *n, const nx_visit_mod *mods, int count);
-void nx_net_request(nx_net *n, uint64_t place);
+void nx_net_request(nx_net *n, uint64_t place, int returning);
 int nx_net_visit(const nx_net *n, nx_visit *visit);
 int nx_net_getting(const nx_net *n, int index, char name[NX_NET_PEER_NAME_MAX + 1]);
 void nx_net_release(nx_net *n, int index);

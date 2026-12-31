@@ -22,6 +22,7 @@ enum { PLAYERS = NX_NET_PEERS_MAX + 1, ROOMS = 4, KNOCKS = 256, HOUR = 3600, POS
 typedef enum { NONE, HOST, JOIN, OLD, LEAVE, KICK, FORGET_SESSION, LINKED, UNLINKED } command;
 
 typedef struct player {
+    int getting;
     int command, signed_only, direct, cut, slept, ahead, state, peers, host_known, guest_known, alive, opened, account, steam, twin, ways[3], strays, leaks, port, loads, moved;
     char text[80], ended[24], line[100], out[120], old[65];
     nx_online_view view;
@@ -29,6 +30,8 @@ typedef struct player {
 
 static struct {
     pthread_mutex_t lock;
+    uint64_t accepted[60];
+    int admitted, limited;
     int status, stun_dead, host_away, closes, opens, knocks, busy, moved, sign, signs, clock, relays, hosts, relay[PLAYERS], old_room, deaf, steam_sent, flood, slow, fails, period, one;
     uint8_t old[NX_WAYS_LEN], mark[16];
     struct {
@@ -57,6 +60,8 @@ int stun_port, turn_port;
 static int failed, linked;
 static pid_t pids[PLAYERS];
 static int participants = 9;
+static int visiting;
+static uint64_t held;
 static player *me;
 static nx_net *net;
 static uint32_t reached;
@@ -180,6 +185,16 @@ static int serve(nx_call_kind kind, const uint8_t *body, uint64_t since, uint8_t
             }
         return *len ? 200 : since > 2000 ? 204 : 0;
     case NX_CALL_KNOCK:
+        if (visiting) {
+            uint64_t now = __real_nx_net_now_ms();
+            uint64_t *slot = &w->accepted[w->admitted % 60];
+            if (*slot && now - *slot < 60000) {
+                ++w->limited;
+                return 429;
+            }
+            *slot = now;
+            ++w->admitted;
+        }
         ++w->knocks;
         if (w->old_room)
             return 426;
@@ -192,7 +207,7 @@ static int serve(nx_call_kind kind, const uint8_t *body, uint64_t since, uint8_t
         for (int i = w->rooms[r].after; i < w->rooms[r].count; ++i)
             again |= !memcmp(w->rooms[r].knock[i].offer, body + 16, NX_WAYS_LEN);
         if (!again) {
-            if (w->rooms[r].count == KNOCKS || w->rooms[r].count - w->rooms[r].after >= 48)
+            if (w->rooms[r].count == KNOCKS || w->rooms[r].count - w->rooms[r].after >= (visiting ? 16 : 48))
                 return 409;
             w->rooms[r].knock[w->rooms[r].count].number = 1766620800u + (uint32_t)w->knocks;
             w->rooms[r].knock[w->rooms[r].count].household = 77u + (uint32_t)(me - w->players) + 100u * (uint32_t)(me->moved + w->period);
@@ -411,6 +426,11 @@ void nx_session_reached(uint32_t ip) { reached = ip; }
 static void ended(void *user, const char *reason)
 {
     (void)user;
+    if (visiting && !strcmp(reason, "visit")) {
+        nx_visit offer;
+        CHECK(nx_net_visit(net, &offer) && offer.count == 1 && !strcmp(offer.mods[0].id, "yard"));
+        held = offer.place;
+    }
     snprintf(me->ended, sizeof me->ended, "%s%s", nx_online_ended(reason) ? "online: " : "", reason);
 }
 
@@ -479,7 +499,17 @@ static void live(int i)
     nx_net_config cfg = {.max_peers = participants - 1, .cb = {.session_end = ended, .map_allowed = any_map, .proven = proven}};
     prctl(PR_SET_PDEATHSIG, SIGKILL);
     me = &w->players[i];
+    static const char *const ids[] = {"yard"};
+    if (visiting && !i) {
+        cfg.nmods = 1;
+        cfg.mod_ids = ids;
+        cfg.mod_set_hash[0] = 1;
+    }
     net = nx_net_create(&cfg);
+    if (visiting && !i) {
+        nx_visit_mod yard = {"yard", {1, 0, 1}, {1}};
+        nx_net_offer(net, &yard, 1);
+    }
     nx_online_warm();
     uint64_t longest = 0, late = 0;
     for (int left = 0; !left;) {
@@ -487,6 +517,17 @@ static void live(int i)
         uint8_t key[16];
         uint64_t now = nx_net_now_ms(), begun = __real_nx_net_now_ms(), took;
         command c = (command)__atomic_load_n(&me->command, __ATOMIC_ACQUIRE);
+        if (visiting && c == JOIN && held && !cfg.nmods) {
+            nx_online_end(1500);
+            nx_net_destroy(net);
+            cfg.nmods = 1;
+            cfg.mod_ids = ids;
+            cfg.mod_set_hash[0] = 1;
+            net = nx_net_create(&cfg);
+            nx_online_warm();
+        }
+        if (visiting && c == JOIN)
+            nx_net_request(net, held, held != 0);
         obey(c);
         nx_online_poll(now);
         nx_net_poll(net, now);
@@ -500,6 +541,7 @@ static void live(int i)
         snprintf(me->out, sizeof me->out, "%s", nx_online_way_out());
         me->state = (int)nx_net_state_get(net);
         me->peers = nx_net_peers(net, peers, NX_NET_PEERS_MAX);
+        me->getting = nx_net_getting(net, -1, NULL);
         me->host_known = me->peers && peers[0].id == NX_NET_HOST_ID && peers[0].known;
         me->guest_known = me->peers > 1 && peers[1].known;
         me->old[0] = 0;
@@ -893,7 +935,7 @@ static void relay_only(int i)
     set(&w->players[i].steam, NX_STEAM_OFF);
 }
 
-static void crowd(int route, int cold)
+static void crowd(int route, int cold, int wait_for_site)
 {
     char code[16];
     const int guests = NX_NET_PEERS_MAX - 1;
@@ -911,8 +953,31 @@ static void crowd(int route, int cold)
     uint64_t start = __real_nx_net_now_ms();
     for (int i = 1; i <= guests; ++i)
         order(i, JOIN, code);
+    if (visiting) {
+        for (int k = 0; k < 3000; ++k) {
+            int offers = 0;
+            for (int i = 1; i <= guests; ++i)
+                offers += !strcmp(look(i).ended, "visit");
+            if (offers == guests && look(0).getting == guests)
+                break;
+            nap(10);
+        }
+        CHECK(look(0).getting == guests && look(0).peers == 1);
+        for (int i = 1; i <= guests; ++i)
+            CHECK(!strcmp(look(i).ended, "visit"));
+        order(guests + 1, JOIN, code);
+        for (int i = 0; i < 1500 && strcmp(look(guests + 1).ended, "full"); ++i)
+            nap(10);
+        CHECK(!strcmp(look(guests + 1).ended, "full"));
+        printf("%d held places, %d knocks\n", look(0).getting, w->knocks);
+        fflush(stdout);
+        if (wait_for_site)
+            CHECK(getchar() == '1');
+        for (int i = 1; i <= guests; ++i)
+            order(i, JOIN, code);
+    }
     int ready = 0;
-    for (; __real_nx_net_now_ms() - start < 60000; nap(20)) {
+    for (; __real_nx_net_now_ms() - start < (visiting ? 150000u : 60000u); nap(20)) {
         ready = 0;
         for (int i = 1; i <= guests; ++i) {
             player p = look(i);
@@ -924,10 +989,20 @@ static void crowd(int route, int cold)
     printf("%d guests on %s after %llu ms, %d knocks, %d opens, %d credentials\n", ready, route == NX_NET_STEAM ? "Steam" : "TURN",
            (unsigned long long)(__real_nx_net_now_ms() - start), w->knocks, w->opens, w->relays);
     CHECK(ready == guests && look(0).ways[route] == guests);
-    CHECK(w->knocks <= 80 && w->opens <= 10 && w->relays == (route == NX_NET_STEAM ? 0 : guests + 1));
+    CHECK(w->knocks <= (visiting ? 120 : 80) && w->opens <= 10);
+    CHECK(w->relays == (route == NX_NET_STEAM ? 0 : guests + 1 + visiting));
+    CHECK(!look(0).getting);
     if (w->one)
         CHECK(__atomic_load_n(&w->retried, __ATOMIC_RELAXED));
-    if (ready == guests) {
+    if (visiting) {
+        printf("%d limited knocks, %d still fetching\n", w->limited, look(0).getting);
+        for (int i = 1; i <= guests; ++i) {
+            player p = look(i);
+            if (p.state != NX_NET_JOINED)
+                printf("player %d, %d peers, '%s', '%s'\n", i, p.peers, p.line, p.ended);
+        }
+        CHECK(look(0).peers == guests + 1);
+    } else if (ready == guests) {
         order(guests + 1, JOIN, code);
         for (int i = 0; i < 1500 && strcmp(look(guests + 1).ended, "full"); ++i)
             nap(10);
@@ -1075,6 +1150,8 @@ static void flooder(const char *shown, const int *kilobytes)
     nx_turn *t = nx_turn_start(servers, 2, &who, nx_net_now_ms());
     uint64_t last = nx_net_now_ms(), knock_at = 0, owed = 0;
     for (uint16_t channel = 0;; nap(5)) {
+        if (!__atomic_load_n(kilobytes, __ATOMIC_RELAXED))
+            _exit(0);
         uint64_t now = nx_net_now_ms();
         turn_out(t, door);
         if (nx_turn_look(t, &offer.relay) == NX_TURN_READY && now >= knock_at) {
@@ -1135,7 +1212,8 @@ static void floods(void)
     CHECK(stays(12));
     CHECK(w->opens <= opens + 2 && !look(0).view.why);
     printf("a flood of megabytes costs the host one relay address, and no second one soon after\n");
-    CHECK(bad > 1 && !kill(bad, SIGKILL) && waitpid(bad, NULL, 0) == bad);
+    set(&w->flood, 0);
+    CHECK(bad > 1 && waitpid(bad, NULL, 0) == bad);
     leave_all();
 }
 
@@ -1623,7 +1701,8 @@ int main(int argc, char **argv)
     pthread_t thread;
     int s = socket(AF_INET, SOCK_DGRAM, 0), status;
     const char *part = argc > 1 ? argv[1] : "";
-    if (!strcmp(part, "crowd") || !strcmp(part, "relay") || !strcmp(part, "cold") || !strcmp(part, "single"))
+    visiting = !strcmp(part, "visits") || !strcmp(part, "visit-relay");
+    if (visiting || !strcmp(part, "crowd") || !strcmp(part, "relay") || !strcmp(part, "cold") || !strcmp(part, "single"))
         participants = PLAYERS;
     w = mmap(NULL, sizeof *w, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (w == MAP_FAILED || bind(s, (struct sockaddr *)&at, sizeof at) || getsockname(s, (struct sockaddr *)&at, &size))
@@ -1644,7 +1723,8 @@ int main(int argc, char **argv)
             live(i);
     pthread_create(&thread, NULL, stun, &s);
     if (participants == PLAYERS)
-        crowd(!strcmp(part, "crowd") ? NX_NET_STEAM : NX_NET_RELAY, !strcmp(part, "cold"));
+        crowd(!strcmp(part, "crowd") || !strcmp(part, "visits") ? NX_NET_STEAM : NX_NET_RELAY,
+              !strcmp(part, "cold"), argc > 2 && !strcmp(argv[2], "--wait-for-site"));
     if (!*part || !strcmp(part, "sessions"))
         sessions();
     if (!*part || !strcmp(part, "troubles"))

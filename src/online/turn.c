@@ -66,7 +66,7 @@ typedef struct link {
 
 struct nx_turn {
     nx_credential who;
-    seat seats[NX_TURN_SERVERS];
+    seat seats[NX_NET_RELAY_SLOTS];
     int count, here, seeking, heard, stood, refused, extended;
     uint16_t extras;
     unsigned channels;
@@ -546,11 +546,11 @@ static int link_next(nx_turn *t, link *l, uint64_t now, nx_turn_out *out)
 
 uint16_t nx_turn_extra(nx_turn *t, uint64_t now, nx_place *server)
 {
-    if (!t->seeking || t->here < 0 || t->extended || t->extras >= NX_TURN_SERVERS - 1 ||
+    if (!t->seeking || t->here < 0 || t->extended || t->extras >= NX_NET_RELAY_SLOTS - 1 ||
         now - t->seek_since < EXTRA_MS || any(t, TAKE))
         return 0;
     t->extended = 1;
-    for (int i = 0; i < NX_TURN_SERVERS; ++i) {
+    for (int i = 0; i < NX_NET_RELAY_SLOTS; ++i) {
         seat *s = &t->seats[i];
         if (i < t->count && (!s->server.ip || (s->state != OFF && s->state != PROBE)))
             continue;

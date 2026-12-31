@@ -299,6 +299,9 @@ static nx_get_build build_of(const uint16_t v[4]) { return (nx_get_build){{v[0],
 
 static int newer_than_mine(nx_get_build v) { return nx_job_any(v) && nx_job_rank(v, nx_job_base(NX_VERSION)) > 0; }
 
+static char attempt[65];
+static uint64_t held_place;
+
 static void explain(const char *reason)
 {
     static const char *const text[][2] = {
@@ -351,11 +354,17 @@ static void explain(const char *reason)
     if (!strcmp(reason, "banned") && nx_net_unproven(session))
         snprintf(line, sizeof line, "Refused: the host has banned you or somebody else in your home. The host can let you in. "
                                     "If it was not you, start Steam and then the game again, or sign in under Account.");
-    if (!strcmp(reason, "visit"))
+    if (!strcmp(reason, "visit")) {
+        nx_visit visit;
+        if (nx_net_visit(session, &visit))
+            held_place = visit.place;
         nx_menu_offer();
-    if (!strcmp(reason, "mods"))
+    }
+    if (nx.ctx->visiting && (!strcmp(reason, "mods") || !strcmp(reason, "order")))
+        snprintf(line, sizeof line, "The mods still differ. Check with the host before you try again.");
+    else if (!strcmp(reason, "mods"))
         their_mods();
-    if (!strcmp(reason, "order"))
+    else if (!strcmp(reason, "order"))
         their_order();
     if (floors)
         snprintf(line, sizeof line,
@@ -365,9 +374,11 @@ static void explain(const char *reason)
         snprintf(line + strlen(line), sizeof line - strlen(line),
                  " To let you in again, the host opens Banned players on the Multiplayer page.%s",
                  nx.ctx->in_level ? " You play alone now." : "");
-    else if (was_joined && *line && nx.ctx->in_level)
+    else if (was_joined && *line && nx.ctx->in_level && !nx.ctx->visiting)
         snprintf(line + strlen(line), sizeof line - strlen(line),
                  " You play alone now. To join again, open MODS, Multiplayer.");
+    if (was_joined && nx.ctx->visiting)
+        snprintf(line + strlen(line), sizeof line - strlen(line), " Open MODS to go back to your own mods.");
     other_floors = 0;
     note[0] = 0;
     if (*line)
@@ -1117,8 +1128,6 @@ int nx_session_enter(nx_place at, const uint8_t secret[16])
 {
     note[0] = 0;
     joining_port = at.port;
-    if (nx_job_ready())
-        nx_net_request(session, nx.ctx->visiting ? nx_trip.offer.place : 0);
     nx_net_set_limit(session, NX_NET_PEERS_MAX);
     set_order();
     nx_steps_background();
@@ -1140,6 +1149,12 @@ int nx_session_join(const char *code, int direct)
     if (nx_author())
         return 0;
     host_ended = 0;
+    if (strcmp(code, attempt)) {
+        held_place = 0;
+        snprintf(attempt, sizeof attempt, "%s", code);
+    }
+    if (session && nx_job_ready())
+        nx_net_request(session, nx.ctx->visiting ? nx_trip.offer.place : held_place, nx.ctx->visiting);
     if (nx_online_join(code, direct))
         return 1;
     if (nx_net_join_code_parse(code, strlen(code), &ip, &port, key))

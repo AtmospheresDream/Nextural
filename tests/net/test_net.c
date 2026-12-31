@@ -1349,7 +1349,7 @@ static void test_visits(world *w)
     for (int i = 1; i <= 24; ++i) {
         hep *e = w_client(w, i, "empty", "build-1", 0);
         e->ip = LOOPBACK;
-        nx_net_request(e->n, 0);
+        nx_net_request(e->n, 0, 0);
         CHECK(!nx_net_join(e->n, LOOPBACK, LOOPBACK, w->host->port, host->key, "New", w->h.now));
     }
     steps(w, 125, 80);
@@ -1363,17 +1363,22 @@ static void test_visits(world *w)
     evlog last = {0};
     hep *late = h_add(&w->h, mk_net(&last, "empty", "build-1", 0, 0), 41026, 666);
     late->ip += 26;
-    nx_net_request(late->n, 0);
+    nx_net_request(late->n, 0, 0);
     CHECK(!h_join(&w->h, w->host, late, "Late") && !strcmp(last.end_reason, "full"));
     h_step(&w->h, 300000);
     CHECK(nx_net_getting(host, -1, NULL) == 24);
+    nx_net *retry = w->h.ep[1].n;
+    nx_net_request(retry, places[1], 0);
+    CHECK(!nx_net_join(retry, LOOPBACK, LOOPBACK, w->host->port, host->key, "New", w->h.now));
+    steps(w, 20, 80);
+    CHECK(nx_net_visit(retry, &visit) && visit.place == places[1] && nx_net_getting(host, -1, NULL) == 24);
     for (int i = 1; i <= 24; ++i) {
         hep *e = &w->h.ep[i];
         memcpy(e->n->modset, host->modset, sizeof host->modset);
-        nx_net_request(e->n, places[i]);
+        nx_net_request(e->n, places[i], 1);
         CHECK(!nx_net_join(e->n, LOOPBACK, LOOPBACK, w->host->port, host->key, "New", w->h.now));
     }
-    steps(w, 500, 110);
+    steps(w, 125, 80);
     CHECK(w->ev[0].joins == 24 && !w->ev[0].leaves && !nx_net_getting(host, -1, NULL));
     w_free(w);
 }
