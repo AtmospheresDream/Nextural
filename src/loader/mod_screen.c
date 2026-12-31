@@ -135,6 +135,8 @@ static BOOL WINAPI on_swap(HDC device)
     if (nx_main_thread()) {
 #ifdef _WIN32
         pages_tick();
+        if (shine.map)
+            nx_light_next_frame(shine.map);
 #endif
         if (!told++)
             describe(device);

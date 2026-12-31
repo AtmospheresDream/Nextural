@@ -44,24 +44,77 @@ pub fn project(
     quality: u8,
     out: &mut Vec<RayCorner>,
 ) {
-    out.clear();
-    if vertices.len() < 16
-        || !matches!(quality, 1..=3)
-        || !(0.0..=1e9).contains(&time)
-        || !eye.iter().all(|v| v.abs() <= 1e7)
-        || !(0.98..=1.02).contains(&dot(forward, forward))
-        || vertices.iter().any(|v| {
-            v.at.iter()
-                .chain(&v.uv)
-                .any(|x| !x.is_finite() || x.abs() > 1_000_000.)
-        })
-    {
-        return;
+    Frame::default().project(vertices, eye, forward, time, quality, out);
+}
+
+#[derive(Default)]
+pub(crate) struct Frame {
+    work: usize,
+    draws: usize,
+    pub(crate) screen: [Vec3; 2],
+}
+
+impl Frame {
+    const LIMIT: usize = 32768;
+
+    pub(crate) fn next_frame(&mut self) {
+        self.draws = 0;
+        if self.work <= Self::LIMIT {
+            self.work = 0;
+        }
     }
-    let quality = quality.min(vertices[3].light_uv[1] as u8);
-    crate::volume::project(vertices, eye, forward, quality, out);
-    if !out.is_empty() {
-        wisps(&vertices[..16], eye, time, quality, out);
+
+    pub(crate) fn charge(&mut self, cost: usize) -> Option<()> {
+        self.work = self.work.saturating_add(cost);
+        (self.work <= Self::LIMIT).then_some(())
+    }
+
+    pub(crate) fn project(
+        &mut self,
+        vertices: &[Vertex],
+        eye: Vec3,
+        forward: Vec3,
+        time: f32,
+        quality: u8,
+        out: &mut Vec<RayCorner>,
+    ) {
+        out.clear();
+        if self.draws >= nxparse::content::ZONES_MAX {
+            return;
+        }
+        self.draws += 1;
+        if !(16..=160).contains(&vertices.len())
+            || !matches!(quality, 1..=3)
+            || !(0.0..=1e9).contains(&time)
+            || !eye.iter().all(|v| v.abs() <= 1e7)
+            || !(0.98..=1.02).contains(&dot(forward, forward))
+            || vertices.iter().any(|v| {
+                v.at.iter()
+                    .chain(&v.uv)
+                    .any(|x| !x.is_finite() || x.abs() > 1_000_000.)
+            })
+        {
+            return;
+        }
+        let quality = quality.min(vertices[3].light_uv[1] as u8);
+        if self.work > Self::LIMIT
+            || crate::volume::render(vertices, eye, forward, quality, out, self).is_none()
+        {
+            out.clear();
+            if nxparse::content::valid_beam(vertices.len(), |i| vertices[i].light_uv) {
+                for ray in vertices[..16].as_chunks::<4>().0 {
+                    let start = scaled(add(ray[0].at, ray[1].at), 0.5);
+                    let end = scaled(add(ray[2].at, ray[3].at), 0.5);
+                    let side = cross(sub(end, start), sub(eye, start));
+                    let width = ray[2].light_uv[1];
+                    sprite(out, start, end, scaled(unit(side), width), 0.18, false);
+                }
+            }
+            return;
+        }
+        if !out.is_empty() {
+            wisps(&vertices[..16], eye, time, quality, out);
+        }
     }
 }
 
@@ -211,7 +264,12 @@ mod tests {
                 (0., -743.),
             ] {
                 let eye = [277. + x, 140., 522. + z];
-                project(&pane, eye, forward, 0., 2, &mut out);
+                let right = [c, 0., -s];
+                let mut frame = Frame {
+                    screen: [right, cross(right, forward)],
+                    ..Frame::default()
+                };
+                frame.project(&pane, eye, forward, 0., 2, &mut out);
                 for i in 3..=17 {
                     let ray = sub(add(source, scaled(travel, i as f32 / 20.)), eye);
                     if dot(ray, forward) < 0.75 * length(ray) || length(ray) < 144. {
@@ -265,6 +323,54 @@ mod tests {
             [[0.3125, 0.875], [0., 0.], [1., 1.], [1., 0.5]],
         );
         vertices
+    }
+
+    #[test]
+    fn a_frame_shares_one_limit_and_keeps_whole_beams_when_overloaded() {
+        let mut pane = opening();
+        for v in &mut pane {
+            v.at[0] *= 2.;
+            v.at[2] *= 2.;
+            if v.at[1] > 0. {
+                v.at[1] = 4097.;
+            }
+        }
+        pane[18].light_uv = [5. / 6.; 2];
+        let eye = [20., 0., 30.];
+        let up = [0., 1., 0.];
+        let mut frame = Frame::default();
+        let mut out = Vec::new();
+        frame.project(&pane, eye, up, 0., 3, &mut out);
+        assert!(out.len() > 24);
+        let cost = frame.work;
+        frame.next_frame();
+        assert_eq!(frame.work, 0);
+        for _ in 0..=Frame::LIMIT / cost {
+            frame.project(&pane, eye, up, 0., 3, &mut out);
+        }
+        assert_eq!(out.len(), 24);
+        for strip in out.as_chunks::<6>().0 {
+            assert_eq!(strip[0].at[1], 4097.);
+            assert_eq!(strip[2].at[1], 0.);
+        }
+        let coarse = out.clone();
+        frame.next_frame();
+        frame.project(&pane, eye, [0., 0., -1.], 0., 3, &mut out);
+        assert_eq!(out, coarse);
+        for _ in 1..36 {
+            pane.extend_from_within(16..20);
+        }
+        Frame::default().project(&pane, eye, up, 0., 3, &mut out);
+        assert_eq!(out, coarse);
+        for _ in 1..nxparse::content::ZONES_MAX {
+            frame.project(&pane, eye, up, 0., 3, &mut out);
+        }
+        assert_eq!(out, coarse);
+        frame.project(&pane, eye, up, 0., 3, &mut out);
+        assert!(out.is_empty());
+        frame.next_frame();
+        frame.project(&pane, eye, up, 0., 3, &mut out);
+        assert_eq!(out, coarse);
     }
 
     fn draw(vertices: &[Vertex], time: f32, level: u8) -> Vec<RayCorner> {

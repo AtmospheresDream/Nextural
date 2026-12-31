@@ -9,6 +9,7 @@ mirrors *nx_reflections(const unsigned char *data, size_t bytes, unsigned char q
 const unsigned char *nx_reflection_pixels(const mirrors *map, size_t index);
 const reflection_corner *nx_reflection_vertices(mirrors *map, size_t index, const GLfloat eye[3],
                                                 const GLfloat grid[16], int clear, size_t *n);
+void nx_light_next_frame(mirrors *map);
 void nx_reflection_free(mirrors *map);
 
 static struct {
@@ -347,7 +348,7 @@ typedef struct {
     GLfloat at[3], uv[2];
     GLubyte colour[4];
 } ray_corner;
-const ray_corner *nx_light_rays(mirrors *, const void *, size_t, const GLfloat *, const GLfloat *, GLfloat, unsigned char, size_t *);
+const ray_corner *nx_light_rays(mirrors *, const void *, size_t, const GLfloat *, const GLfloat *, const GLfloat *, GLfloat, unsigned char, size_t *);
 
 static void draw_rays(GLsizei count, const GLvoid *indices)
 {
@@ -372,7 +373,13 @@ static void draw_rays(GLsizei count, const GLvoid *indices)
         eye[i] = -(m[i * 4] * m[12] + m[i * 4 + 1] * m[13] + m[i * 4 + 2] * m[14]);
     size_t n = 0;
     const GLfloat forward[] = {-m[2], -m[6], -m[10]};
-    const ray_corner *p = nx_light_rays(shine.map, data, vertices, eye, forward, (float)nx_film_step() / 60.f,
+    GLfloat projection[16] = {0}, screen[6];
+    shine.matrix(GL_PROJECTION_MATRIX, projection);
+    for (unsigned i = 0; i < 3; ++i) {
+        screen[i] = projection[0] * m[4 * i];
+        screen[i + 3] = projection[5] * m[4 * i + 1];
+    }
+    const ray_corner *p = nx_light_rays(shine.map, data, vertices, eye, forward, screen, (float)nx_film_step() / 60.f,
                                         (unsigned char)shine.quality, &n);
     if (!n || !begin_light_arrays())
         return;

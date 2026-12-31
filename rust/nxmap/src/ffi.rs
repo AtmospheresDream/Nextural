@@ -111,6 +111,7 @@ extern "C" fn nx_floor_mood(seed: u32, floor: u32, each: Each, ctx: *mut c_void)
 use crate::reflection::{Corner, Reflections};
 
 pub(crate) struct Mirrors {
+    frame: crate::rays::Frame,
     rays: Vec<crate::rays::RayCorner>,
     pub(crate) map: Reflections,
     scratch: Vec<Corner>,
@@ -143,6 +144,7 @@ extern "C" fn nx_reflections(
         map,
         scratch,
         highlights: Vec::new(),
+        frame: crate::rays::Frame::default(),
         rays: Vec::with_capacity(4096),
     }))
 }
@@ -200,12 +202,18 @@ extern "C" fn nx_highlight_masks(m: &Mirrors, height: &mut u32) -> *const u8 {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn nx_light_next_frame(m: &mut Mirrors) {
+    m.frame.next_frame();
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn nx_light_rays(
     m: &mut Mirrors,
     data: *const crate::Vertex,
     count: usize,
     eye: &[f32; 3],
     forward: &[f32; 3],
+    screen: &[[f32; 3]; 2],
     time: f32,
     quality: u8,
     n: &mut usize,
@@ -215,7 +223,9 @@ extern "C" fn nx_light_rays(
         return std::ptr::null();
     }
     let vertices = unsafe { std::slice::from_raw_parts(data, count) };
-    crate::rays::project(vertices, *eye, *forward, time, quality, &mut m.rays);
+    m.frame.screen = *screen;
+    m.frame
+        .project(vertices, *eye, *forward, time, quality, &mut m.rays);
     *n = m.rays.len();
     m.rays.as_ptr()
 }

@@ -193,6 +193,7 @@ impl Planes {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn project(
     vertices: &[Vertex],
     eye: Vec3,
@@ -200,14 +201,32 @@ pub(crate) fn project(
     quality: u8,
     out: &mut Vec<RayCorner>,
 ) {
+    let _ = render(
+        vertices,
+        eye,
+        forward,
+        quality,
+        out,
+        &mut crate::rays::Frame::default(),
+    );
+}
+
+pub(crate) fn render(
+    vertices: &[Vertex],
+    eye: Vec3,
+    forward: Vec3,
+    quality: u8,
+    out: &mut Vec<RayCorner>,
+    frame: &mut crate::rays::Frame,
+) -> Option<()> {
     if quality == 0
         || !(0.98..=1.02).contains(&dot(forward, forward))
         || !eye.iter().all(|v| v.is_finite())
     {
-        return;
+        return Some(());
     }
     if !nxparse::content::valid_beam(vertices.len(), |i| vertices[i].light_uv) {
-        return;
+        return Some(());
     }
     let cells = &vertices.as_chunks::<4>().0[4..];
     let lamp = vertices[3].light_uv[0] < 0.;
@@ -240,8 +259,20 @@ pub(crate) fn project(
         let width = (2. * (size[0] * size[1]).sqrt()).clamp(48., 930.);
         let way = scaled(delta, 1. / delta[a].abs());
         let grid = Grid::new(pane, a);
+        frame.charge(grid.n * grid.n * if lamp { 9 } else { 1 })?;
         let margin = planes.margin;
         let flip = (vertices[6].light_uv[0] * 4.) as u8;
+        let screen = frame.screen;
+        let clip = |at| {
+            let p = sub(at, eye);
+            let x = dot(p, screen[0]);
+            let y = dot(p, screen[1]);
+            let z = dot(p, forward) + 1.;
+            u8::from(x > z)
+                | (u8::from(-x > z) << 1)
+                | (u8::from(y > z) << 2)
+                | (u8::from(-y > z) << 3)
+        };
         let column = |i: usize, j: usize| {
             let length = grid.lengths[j][i];
             let coords = [i, j].map(|k| (k as f32 / grid.n as f32).clamp(margin, 1. - margin));
@@ -266,9 +297,11 @@ pub(crate) fn project(
                 light: 0.,
             };
             let distance = if lamp { length } else { planes.reach };
+            let end = add(at, scaled(dir, distance));
             Column {
                 head: point(at),
-                foot: point(add(at, scaled(dir, distance))),
+                foot: point(end),
+                outside: clip(at) & clip(end),
                 length,
             }
         };
@@ -283,6 +316,9 @@ pub(crate) fn project(
                 let patch = [left, row[i], column(i, j), row[i - 1]];
                 left = row[i];
                 row[i] = patch[2];
+                if patch.iter().fold(15, |mask, p| mask & p.outside) != 0 {
+                    continue;
+                }
                 if patch[0].head.uv[0] == patch[1].head.uv[0]
                     || patch[0].head.uv[1] == patch[3].head.uv[1]
                 {
@@ -299,15 +335,17 @@ pub(crate) fn project(
                 if let Some(cone) = &planes.cone {
                     cone.draw(&corners, lengths, eye, out);
                 } else {
-                    planes.draw(&corners, lengths, width, eye, out);
+                    planes.draw(&corners, lengths, width, eye, out, frame)?;
                 }
             }
         }
     }
+    Some(())
 }
 
 #[derive(Clone, Copy, Default)]
 struct Column {
+    outside: u8,
     head: Point,
     foot: Point,
     length: f32,
@@ -359,7 +397,8 @@ impl Planes {
         width: f32,
         eye: Vec3,
         out: &mut Vec<RayCorner>,
-    ) {
+        frame: &mut crate::rays::Frame,
+    ) -> Option<()> {
         let Self {
             step,
             from,
@@ -370,12 +409,12 @@ impl Planes {
         let close = corners.iter().map(|p| p.depth).fold(f32::MAX, f32::min);
         let far = corners.iter().map(|p| p.depth).fold(f32::MIN, f32::max);
         if far <= 2. || close >= 4608. {
-            return;
+            return Some(());
         }
         let count = (((far.min(4608.) - from) / step) + 0.5).floor() as i32;
         let first = (((close.max(1.) - from) / step) - 0.5).ceil() as i32;
         if first >= count {
-            return;
+            return Some(());
         }
         let sky = fade((width - 576.) / 320.) * fade((self.normal[1] - 0.55) / 0.25);
         let overhead = sky * aligned;
@@ -419,6 +458,7 @@ impl Planes {
                 };
             }
             previous = t;
+            frame.charge(count.abs_diff(first) as usize)?;
             for j in first..count {
                 let z = from + (j as f32 + 0.5) * step;
                 if z <= 1. {
@@ -439,5 +479,6 @@ impl Planes {
             }
             block.copy_within(4..8, 0);
         }
+        Some(())
     }
 }
