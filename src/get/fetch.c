@@ -8,7 +8,7 @@
 #include <wchar.h>
 
 enum { SENDING, ANSWER, READING, OVER };
-enum { CHUNK = 65536, LIST_MS = 20000, ARCHIVE_MS = 900000, PACE_MS = 20000, PACE_BYTES = 20480 };
+enum { CHUNK = 65536, IDLE_MS = 30000 };
 
 void nx_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
@@ -21,8 +21,8 @@ static struct {
 typedef struct transfer {
     nx_transfer http;
     DWORD have, length;
-    uint32_t limit, total, given, paced;
-    uint64_t end, pace;
+    uint32_t limit, total, given;
+    uint64_t end;
     int stage, result;
     uint8_t bytes[CHUNK];
 } transfer;
@@ -86,9 +86,8 @@ int nx_fetch_start(uint32_t kind, const uint8_t sha256[32], uint32_t limit)
     if (!t)
         return NX_FETCH_BROKEN;
     t->limit = limit;
-    t->pace = GetTickCount64() + PACE_MS;
-    t->end = GetTickCount64() + (kind == NX_FETCH_ARCHIVE ? ARCHIVE_MS : LIST_MS);
-    if (!nx_http_begin(&t->http, NX_WIDE(NX_GET_HOST), NX_GET_PORT, NX_GET_SECURE, L"GET", path, LIST_MS)) {
+    t->end = GetTickCount64() + IDLE_MS;
+    if (!nx_http_begin(&t->http, NX_WIDE(NX_GET_HOST), NX_GET_PORT, NX_GET_SECURE, L"GET", path, IDLE_MS)) {
         int old = t->http.error == NX_HTTP_TOO_OLD;
         nx_http_discard(&t->http);
         return old ? NX_FETCH_TOO_OLD : NX_FETCH_BROKEN;
@@ -146,12 +145,8 @@ int nx_fetch_read(int which, void *buf, uint32_t cap, uint32_t wait_ms)
                 return r;
         }
         now = GetTickCount64();
-        if (now >= t->pace) {
-            if (t->total - t->paced < PACE_BYTES)
-                return over(t, NX_FETCH_SLOW);
-            t->paced = t->total;
-            t->pace = now + PACE_MS;
-        }
+        if (t->have)
+            t->end = now + IDLE_MS;
         if (now >= t->end)
             return over(t, NX_FETCH_SLOW);
         if (!t->have)

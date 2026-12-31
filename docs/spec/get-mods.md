@@ -179,7 +179,7 @@ WinHTTP has TLS 1.2 from Windows 7 on. Windows Vista has none, so there the tran
 | TLS | 1.2 or 1.3, and the certificate must be right |
 | Answer | Only status 200. A redirect is an error and is not followed |
 | Size | The list 65,536 bytes, the open list 524,288 bytes, an archive exactly what the signed list says. The transfer ends at the first byte too many |
-| Time | 10 s for connecting, 20 s for each list, 15 minutes for an archive and at least 20 KiB in every 20 s |
+| Time | 10 s to connect, then 30 s without a byte for either a list or an archive |
 | Sent about the player | Nothing. The agent name is `Nextural`, without a version. There are no cookies and no logins, also not at a proxy |
 
 In Foehn, `nx_fetch_foehn` also tells the job which Foehn runs, from the function `FoehnBuild` in its kernel32. Nothing is sent for that.

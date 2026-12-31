@@ -26,7 +26,7 @@
 #endif
 
 enum { DATA = 1, END, FAILED, STOP = 3 };
-enum : uint32_t { LIST_BYTES = 65536, OPEN_BYTES = 524288, ARCHIVE_BYTES = 67108864, PACKET = 16384, LIST_SECONDS = 20, ARCHIVE_SECONDS = 900, SPARE_SECONDS = 3 };
+enum : uint32_t { LIST_BYTES = 65536, OPEN_BYTES = 524288, ARCHIVE_BYTES = 67108864, PACKET = 16384, IDLE_MS = 30000, SPARE_SECONDS = 3 };
 static const char NEVER_CONNECTED[] = "000 0.000000";
 
 struct Request {
@@ -137,7 +137,7 @@ static void set_limit(int what, rlim_t most)
 	char bytes[16], seconds[8];
 	snprintf(bytes, sizeof bytes, "%u", job.limit);
 	snprintf(seconds, sizeof seconds, "%u", job.seconds);
-	static const char *const pace[] = {"--speed-limit", "1024", "--speed-time", "20", nullptr};
+	static const char *const get[] = {"--no-buffer", nullptr};
 	static const char *const post[] = {"--header", "Content-Type: application/octet-stream", "--data-binary", "@-", nullptr};
 	const char *const last[] = {"--max-filesize", bytes, "--write-out", "%{stderr}%{http_code} %{time_connect}", "--url", job.url, nullptr};
 	const char *words[40] = {
@@ -146,7 +146,7 @@ static void set_limit(int what, rlim_t most)
 	};
 	const char **at = words;
 	while (*at) at++;
-	for (const char *const *w = job.call ? post : pace; *w; w++) *at++ = *w;
+	for (const char *const *w = job.call ? post : get; *w; w++) *at++ = *w;
 	for (const char *const *w = last; *w; w++) *at++ = *w;
 	const char *const no_settings[] = {nullptr};
 	set_limit(RLIMIT_FSIZE, 0);
@@ -175,7 +175,7 @@ static void start_job(const Job &job)
 	helper.ticket = job.ticket;
 	helper.left = job.limit;
 	helper.total = helper.told_size = 0;
-	helper.due = now_ms() + 1000 * (job.seconds + SPARE_SECONDS);
+	helper.due = now_ms() + (job.call ? 1000 * (job.seconds + SPARE_SECONDS) : IDLE_MS);
 	memset(helper.told, 0, sizeof helper.told);
 	if (*job.url && !read_program(NX_GET_CURL, loader)) return give_up(NX_FETCH_NO_CURL);
 	const pid_t self = getpid();
@@ -200,7 +200,7 @@ static void start_job(const Job &job)
 
 static void start_curl(const Request &r)
 {
-	Job job = {r.ticket, r.limit, r.kind == NX_FETCH_ARCHIVE ? +ARCHIVE_SECONDS : +LIST_SECONDS, nullptr, {}};
+	Job job = {r.ticket, r.limit, 0, nullptr, {}};
 	const char *const path = r.kind == NX_FETCH_LIST ? "/api/v1/index" : r.kind == NX_FETCH_OPEN ? "/api/v1/open" : "/files/";
 	char *const url = job.url;
 	size_t n = snprintf(url, sizeof job.url, "%s://%s:%u%s", NX_GET_SECURE ? "https" : "http", NX_GET_HOST, (unsigned)NX_GET_PORT, path);
@@ -258,6 +258,7 @@ static void read_curl()
 	if ((uint32_t)n > helper.left) return give_up(NX_FETCH_TOO_BIG);
 	helper.left -= n;
 	helper.total += n;
+	if (!helper.calls) helper.due = now_ms() + IDLE_MS;
 	answer(DATA, n, n);
 }
 

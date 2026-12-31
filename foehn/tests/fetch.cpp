@@ -209,15 +209,15 @@ static void ended_after(Mode m, uint32_t size, bool list, uint32_t least, uint32
 	CHECK(end == want && took >= least && took <= most);
 }
 
-static void drips() { ended_after(DRIPS, 1000000, false, 15000, 24000, NX_FETCH_SLOW); }
-static void silent() { ended_after(SILENT, 1000000, false, 15000, 24000, NX_FETCH_SLOW); }
-static void slow_list() { ended_after(DRIPS, 0, true, 15000, 24000, NX_FETCH_SLOW); }
+static void drips() { ended_after(DRIPS, 161, false, 31000, 44000, NX_FETCH_END); }
+static void silent() { ended_after(SILENT, 1000000, false, 29000, 37000, NX_FETCH_SLOW); }
+static void slow_list() { ended_after(SILENT, 0, true, 29000, 37000, NX_FETCH_SLOW); }
 
 static void endless_head()
 {
 	uint32_t start = now_ms();
 	int end = fetch(ENDLESS_HEAD, 5000, 5000);
-	CHECK(end < NX_FETCH_WAIT && end != NX_FETCH_BUSY && !got && now_ms() - start < 24000);
+	CHECK(end < NX_FETCH_WAIT && end != NX_FETCH_BUSY && !got && now_ms() - start < 37000);
 	CHECK(fetch(WHOLE, 5000, 5000) == NX_FETCH_END);
 }
 
@@ -679,8 +679,8 @@ int main(int argc, char **argv)
 	if ((get_port = atoi(argv[3]))) run("a self-made certificate", not_safe);
 	get_port = server_port;
 	get_secure = 0;
-	set_list(DRIPS);
-	const pid_t slow[] = {begin("a dripping archive", drips), begin("a silent server", silent), begin("a dripping list", slow_list), begin("an endless head", endless_head)};
+	set_list(SILENT);
+	const pid_t slow[] = {begin("a dripping archive", drips), begin("a silent server", silent), begin("a silent list", slow_list), begin("an endless head", endless_head)};
 	for (pid_t pid : slow) failed += !ended(pid);
 	set_list(WHOLE);
 	run("no address for calls", no_calls);

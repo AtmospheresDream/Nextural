@@ -68,7 +68,7 @@ static void check(int argc, char **argv, int port, int call)
 {
 	static const char *const list[] = {
 		"curl", "--disable", "--silent", "--fail", "--globoff", "--http1.1", "--proto", "=http", "--tlsv1.2", "--noproxy", "*", "--user-agent", "Nextural",
-		"--connect-timeout", "10", "--max-time", "20", "--speed-limit", "1024", "--speed-time", "20", "--max-filesize", "65536",
+		"--connect-timeout", "10", "--max-time", "0", "--no-buffer", "--max-filesize", "65536",
 		"--write-out", "%{stderr}%{http_code} %{time_connect}", "--url",
 	}, *const post[] = {
 		"curl", "--disable", "--silent", "--fail", "--globoff", "--http1.1", "--proto", "=http", "--tlsv1.2", "--noproxy", "*", "--user-agent", "Nextural",
