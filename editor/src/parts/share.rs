@@ -971,7 +971,7 @@ impl Share {
                 "Use Make ZIP to pack your mod for friends.".into(),
             ],
             Some(Open::Owner) => {
-                vec!["At the moment only the owner of nextural.dev can publish.".into()]
+                vec!["Public uploads are paused. You can still make a ZIP.".into()]
             }
             Some(Open::All) if self.known => {
                 vec![format!("Version {version} of {id} is already public.")]
@@ -1160,7 +1160,7 @@ mod tests {
             ..Share::default()
         };
         let words = share.site_words().join(" ");
-        assert!(words.contains("not open yet") && words.contains("Make ZIP"));
+        assert!(words.contains("paused") && words.contains("Make ZIP"));
         let share = Share {
             open: None,
             ..share

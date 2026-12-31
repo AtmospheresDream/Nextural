@@ -69,7 +69,7 @@ The body follows the line rules of [manifest.md](manifest.md). Unknown keys and 
 | | `saves_from`, `requires` | as in `mod.txt`, optional |
 | | `page` | 64 hex digits, optional: the SHA-256 of the file about its page on the website. The game does not use it, and older versions skip it |
 
-**Mods that need a beta.** On the owner's list, use `[beta_release <id>]` with the same fields as `[release <id>]`, but give `nextural` as a full beta version. For example, `nextural = 1.1.0-beta.11` allows beta.11, later betas and the finished 1.1.0. A plain `[release]` minimum of 1.1.0 still includes every beta of 1.1.0.
+**Mods that need a beta.** On the owner's list, use `[beta_release <id>]` with the same fields as `[release <id>]`, but give `nextural` as a full beta version. For example, `nextural = 1.1.0-beta.11` allows beta.11, later betas of 1.1.0 and newer releases such as 1.5.0. A plain `[release]` minimum of 1.1.0 still includes every beta of 1.1.0.
 
 Keep both kinds together in descending order of the mod version. They share the limit of eight releases. Each mod needs at least one ordinary release because older readers skip the whole beta section. For Outposts they keep seeing 1.1.1. After updating, the game reads the same signed list again and offers 1.2.0. The open list accepts only ordinary releases.
 

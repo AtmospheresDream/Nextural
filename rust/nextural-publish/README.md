@@ -1,6 +1,6 @@
 # nextural-publish
 
-Checks a mod, films a run through one of its levels, and publishes both on nextural.dev after the author has pressed **Publish it** in the browser. The editor uses the library, people and agents use the program. Uploads are not open yet: until then `check` and `record` work, and `send` ends at once with the fault `closed`. The site checks every file again before a mod is public.
+Checks a mod, films a run through one of its levels, and publishes both on nextural.dev after the author has pressed **Publish it** in the browser. The editor uses the library, people and agents use the program. Anyone who signs in with Steam and meets the upload rules can publish. The site checks every file again before a mod is public.
 
 ## The program
 

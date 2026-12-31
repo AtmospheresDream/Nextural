@@ -1,6 +1,6 @@
 # The open list: mods that anybody can publish
 
-**Uploads are not open to everybody yet.** Nextural has requested this list since 1.1.0-beta.5.
+Players can sign in with Steam and publish their own mods. Nextural has requested this list since 1.1.0-beta.5.
 
 Once they are, everybody who is signed in on nextural.dev can publish a mod. Such mods stand in a second list, the open list. The owner's list of [get-mods.md](get-mods.md) stays as it is.
 
@@ -52,7 +52,7 @@ key = <64 hex digits: the public key of the author>
 
 [release yard]
 version = 1.0.1
-nextural = 1.1.0
+nextural = 1.5.0
 made = 1798280000
 size = 812345
 unpacked = 2212345

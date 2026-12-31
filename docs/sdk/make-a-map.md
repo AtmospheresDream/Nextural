@@ -10,7 +10,7 @@ If you would rather write the map as a text file and build it in a terminal, see
 
 You need your own copy of Zortch. Quarry comes with everything else you need, so you can make a map without installing Nextural.
 
-1. Download Quarry 0.3.0 for [Windows](https://github.com/AtmospheresDream/Nextural/releases/download/quarry-0.3.0/quarry-0.3.0-windows.zip) or for [Linux](https://github.com/AtmospheresDream/Nextural/releases/download/quarry-0.3.0/quarry-0.3.0-linux.tar.gz).
+1. Download Quarry 1.0.0 for [Windows](https://github.com/AtmospheresDream/Nextural/releases/download/quarry-1.0.0/quarry-1.0.0-windows.zip) or for [Linux](https://github.com/AtmospheresDream/Nextural/releases/download/quarry-1.0.0/quarry-1.0.0-linux.tar.gz).
 2. Unpack the whole archive into a new folder outside the game folder. On Linux, keep it out of `/tmp` too.
 3. Start `quarry.exe` on Windows or `quarry` on Linux. Windows may warn about it, because the program is not signed. Choose **More info**, then **Run anyway**.
 
@@ -102,7 +102,7 @@ Drag the red arrow to make the room wider or narrower. Press Ctrl+Z to undo the 
 2. Start the game, choose **MODS → My Map → Enable**, and start the game again.
 3. Choose **MODS → Campaigns → My Map**, then **New**.
 
-Follow the same steps to play outside Quarry. With Nextural 1.1.0-beta.6 or later, you can also put the ZIP in `mods/from_disk` as it is and choose **MODS → From disk**. The game says what the mod can do and asks first.
+Follow the same steps to play outside Quarry. With Nextural 1.5.0 or later, you can also put the ZIP in `mods/from_disk` as it is and choose **MODS → From disk**. The game says what the mod can do and asks first.
 
 ## Other goals
 

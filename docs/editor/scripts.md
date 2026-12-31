@@ -27,7 +27,7 @@ Rule numbers in the views show which things belong together. Select a thing and 
 - **Hide** clears a crate, a fixed piece or an office chair from the way. **Show a hidden thing** puts it back if there is room. **Freeze** stops an enemy. **Wake** lets it move again.
 - Name a lamp in Properties and use **Switch on** or **Switch off** to control it. Leave the name blank for a lamp that stays baked into the map. See [Light](../spec/luau-api.md#light).
 - A wait pauses only its own rule. A saved game remembers the time left, the counters and first-time checks. Up to 128 waits can run at once. Keep the same order of rules and waits when using an old save. For a wait written with an older Quarry, choose **Wait** again to make it resumable. A plain `map.wait` inside a hand-written function cannot restore the function after a load.
-- New controls and inventory checks need Nextural 1.1.0-beta.11 or later. Quarry asks before changing the mod to format 2. Undo also restores the old format.
+- New controls and inventory checks need Nextural 1.5.0 or later. Quarry asks before changing the mod to format 2. Undo also restores the old format.
 - **Choose the next map** sets the destination. **End the map** sends the exit signal. Put them in that order to leave straight away.
 - In co-op the host runs the rules. Messages, gifts and teleporting go to everyone. For guests loading the map, the host keeps up to 48 opening steps for five seconds. The first rule adds `net = host_authority` to the mod with your agreement.
 

@@ -153,7 +153,7 @@ A malformed packet is dropped. Each drop after step 5 counts against the peer as
 
 ### Handshake
 
-1.1.0-beta.5 uses handshake 8. 1.1.0-beta.6 uses handshake 9. Handshake 10 adds Steam and the relay. 1.1.0-beta.10 uses handshake 11 for [text chat](#text-chat). **1.1.0-beta.11 uses handshake 12** for 25 players and five-bit monster targets. A host refuses a guest with another number at HELLO, with reason `version`. If the two copies have the same version label, install the same build on both computers.
+1.1.0-beta.5 uses handshake 8. 1.1.0-beta.6 uses handshake 9. Handshake 10 adds Steam and the relay. 1.1.0-beta.10 uses handshake 11 for [text chat](#text-chat). **1.1.0-beta.11 and 1.5.0 use handshake 12** for 25 players and five-bit monster targets. A host refuses a guest with another number at HELLO, with reason `version`. If the two copies have the same version label, install the same build on both computers.
 
 Handshake 10 has the packets of handshake 9. The number is new so that games with and without the hidden ways refuse each other with a sentence instead of half working together. Handshake 9 matches things by their row in the map file. It tells everybody what the host's gates, fields, counters and timers do, and hands the whole state to a player who comes later. Lifts still work as in beta.5.
 

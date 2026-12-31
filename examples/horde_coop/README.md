@@ -2,7 +2,7 @@
 
 Survive ten waves and face the boss alone or with friends. Try Bite Club, the level included with the mod, or find an open space on another map.
 
-You need [Nextural](https://github.com/AtmospheresDream/Nextural) 1.1.0-beta.5 or newer and your own copy of Zortch.
+You need [Nextural](https://github.com/AtmospheresDream/Nextural) 1.5.0 or later and your own copy of Zortch.
 
 ## Install and play
 
@@ -11,7 +11,7 @@ You need [Nextural](https://github.com/AtmospheresDream/Nextural) 1.1.0-beta.5 o
 
 **Alone**, choose **MODS → Campaigns → Horde Co-op → Bite Club**, pick a skill and choose **New**. Or start another level as usual.
 
-**With friends**, everyone needs the same versions of Zortch, Nextural and the mods. The order can differ unless two mods change the same thing. See [Play with a friend](https://github.com/AtmospheresDream/Nextural#play-with-a-friend). The host chooses the level. With Nextural 1.1.0-beta.11 you can play with up to 25 people, including the host.
+**With friends**, everyone needs the same versions of Zortch, Nextural and the mods. The order can differ unless two mods change the same thing. See [Play with a friend](https://github.com/AtmospheresDream/Nextural#play-with-a-friend). The host chooses the level. With Nextural 1.5.0 or later you can play with up to 25 people, including the host.
 
 The level's own monsters stay, so clear the area where you want to fight first.
 
@@ -46,7 +46,7 @@ Hold **USE** to try again. If you see **This map is full of bodies**, restart th
 
 ## Changes
 
-**2.1.0** Up to 25 people can fight together with Nextural 1.1.0-beta.11. Above four players the monsters get tougher and the next group arrives sooner.
+**2.1.0** Up to 25 people can fight together with Nextural 1.5.0. Above four players the monsters get tougher and the next group arrives sooner.
 
 **2.0.2** A run needs at least one kill to set a record. Messages put quotation marks around names that read like sentences.
 

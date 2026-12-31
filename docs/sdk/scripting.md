@@ -228,7 +228,7 @@ Coordinates run from (0, 0) at top left to (1, 1) at bottom right. Use `0xRRGGBB
 
 ## Controlling things
 
-Use `format = 2` in mod.txt for these calls and for supplies below. They need Nextural 1.1.0-beta.11 or later. Run them from a tick while the map is open. Each call affects this copy of the game. In co-op let the host decide and relay steps to the guests. Keep monster orders on the host. [Rules](../editor/scripts.md) takes care of that.
+Use `format = 2` in mod.txt for these calls and for supplies below. They need Nextural 1.5.0 or later. Run them from a tick while the map is open. Each call affects this copy of the game. In co-op let the host decide and relay steps to the guests. Keep monster orders on the host. [Rules](../editor/scripts.md) takes care of that.
 
 `world.control(thing, action)` returns true when it accepts the request. Movement takes time. Get a fresh entity after a load. Store persistent requests by map and thing, then apply them again after loading. A native save records the position of a moving panel. A script's orders to stop, lock, hide or freeze need restoring.
 

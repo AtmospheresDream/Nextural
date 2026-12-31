@@ -19,7 +19,7 @@ v1 has four features:
   wsteam_orig.dll     the game's original Steam wrapper, renamed by the installer
   nextural/
     current.txt       which version runs, and the one before it
-    1.1.0/nextural.dll    the loader of that version
+    1.5.0/nextural.dll    the loader of that version
   mods/               created by the loader on first start
 ```
 
