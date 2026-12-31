@@ -46,7 +46,7 @@ Hold **USE** to try again. If you see **This map is full of bodies**, restart th
 
 ## Changes
 
-**2.1.1** The host checks spawn sites and monsters over several ticks to keep large games running. If the host has 2.1.1 and you have 2.1.0, update Horde Co-op before joining.
+**2.1.1** The host checks spawn sites and monsters over several ticks to keep large games running. If you have 2.1.0, choose **Join with these mods** to play the host's version or update Horde Co-op under **Get mods**.
 
 **2.1.0** Up to 25 people can fight together with Nextural 1.5.0. Above four players the monsters get tougher and the next group arrives sooner.
 
