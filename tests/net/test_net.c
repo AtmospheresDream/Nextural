@@ -3705,6 +3705,35 @@ static void count_packet(void *user, uint32_t ip, uint16_t port, const uint8_t *
     h_tap(from->endpoint, ip, port, data, len);
 }
 
+static void slow_replies(world *w)
+{
+    w_init(w, 4, 0);
+    nx_net *host = w->host->n;
+    uint64_t start = host->now + 1000;
+    for (int step = 0; step < 6; ++step) {
+        uint64_t sent = start + (unsigned)step * 1000;
+        nx_net_poll(host, sent);
+        if (!step)
+            continue;
+        nx_net_poll(host, sent + 200);
+        for (int i = 1; i <= 4; ++i) {
+            nxn_peer *p = &host->peers[i];
+            CHECK(p->last_ping == sent);
+            nxn_echo(host, p, (uint32_t)(sent - 1000));
+            CHECK(p->last_echo == sent + 200 && p->base_rtt == 1200);
+        }
+        nx_net_poll(host, sent + 201);
+        for (int i = 1; i <= 4; ++i) {
+            nxn_peer *p = &host->peers[i];
+            nxn_echo(host, p, (uint32_t)(sent - 1000));
+            nxn_echo(host, p, (uint32_t)(sent - 1));
+            CHECK(p->last_echo == sent + 200 && p->base_rtt == 1200);
+        }
+    }
+    CHECK(!nx_net_throttled(host));
+    w_free(w);
+}
+
 static void test_upload(world *w)
 {
     h_wide = 1;
@@ -3764,9 +3793,11 @@ static void test_upload(world *w)
     for (int i = 1; i <= 24; ++i) {
         nxn_peer *peer = &host->peers[i];
         peer->last_ping = host->now - 200;
+        peer->pings[peer->last_ping / NXN_PING_MS % NXN_PINGS] = peer->last_ping;
         peer->last_echo = host->now - 500;
         nxn_echo(host, peer, (uint32_t)peer->last_ping);
         peer->last_ping = host->now - 150;
+        peer->pings[peer->last_ping / NXN_PING_MS % NXN_PINGS] = peer->last_ping;
         peer->last_echo = host->now - 175;
         nxn_echo(host, peer, (uint32_t)peer->last_ping);
         if (i == 1 || i == 24) {
@@ -4912,6 +4943,7 @@ int main(int argc, char **argv)
     test_bad(&W);
     test_outbound(&W);
     test_wide(&W);
+    slow_replies(&W);
     test_upload(&W);
     test_reliable_limits(&W);
     test_mute_peer(&W);

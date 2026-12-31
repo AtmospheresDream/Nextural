@@ -228,7 +228,7 @@ static void stop_extra(nxn_reader *r)
     }
 }
 
-void nxn_relay_extra(nx_net *n, uint16_t slot, uint32_t ip, uint16_t port)
+int nxn_relay_extra(nx_net *n, uint16_t slot, uint32_t ip, uint16_t port)
 {
     nxn_lock_take(n->lock);
     nxn_reader *r = n->reader;
@@ -243,7 +243,9 @@ void nxn_relay_extra(nx_net *n, uint16_t slot, uint32_t ip, uint16_t port)
                 nxn_sock_close(&input->sock);
         }
     }
+    int started = r && slot && slot < NXN_RELAYS && r->input[slot].worker;
     nxn_lock_drop(n->lock);
+    return started;
 }
 
 int nxn_relay_send(nx_net *n, uint32_t ip, uint16_t port, const void *data, size_t len)

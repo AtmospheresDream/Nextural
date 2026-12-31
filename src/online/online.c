@@ -111,6 +111,9 @@ static size_t stun_count;
 static struct {
     nx_turn *turn;
     nx_place at, servers[NX_TURN_SERVERS];
+    nx_place extra_server;
+    uint16_t extra;
+    uint64_t retry_at;
     size_t count;
     nx_credential who;
     uint8_t room[16];
@@ -215,10 +218,14 @@ static int pump(void)
     for (int i = 0; way && s.net && i < 256 && nx_way_next(way, now, &out); ++i)
         nx_net_send_small(s.net, out.to.ip, out.to.port, out.data, out.len);
     if (relay.turn && s.net && p.role == NX_ROLE_HOST) {
-        nx_place server;
-        uint16_t slot = nx_turn_extra(relay.turn, now, &server);
-        if (slot)
-            nxn_relay_extra(s.net, slot, server.ip, server.port);
+        if (!relay.extra)
+            relay.extra = nx_turn_extra(relay.turn, now, &relay.extra_server);
+        if (relay.extra && now >= relay.retry_at) {
+            if (nxn_relay_extra(s.net, relay.extra, relay.extra_server.ip, relay.extra_server.port))
+                relay.extra = 0;
+            else
+                relay.retry_at = now + LOOK_EVERY;
+        }
     }
     for (int i = 0; relay.turn && s.net && i < 256 && nx_turn_next(relay.turn, now, &turned); ++i)
         nx_net_send_small(s.net, turned.to.ip, turned.to.port, turned.data, turned.len);
@@ -320,6 +327,8 @@ static void relay_drop(void)
     drop();
     nx_turn_stop(relay.turn);
     relay.turn = NULL;
+    relay.extra = 0;
+    relay.retry_at = 0;
     relay.at = (nx_place){0, 0};
 }
 

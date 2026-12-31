@@ -1745,6 +1745,7 @@ static void timers(nx_net *n)
             ping[3] = (uint8_t)(n->now >> 24);
             send_pkt(n, p, NXN_T_PING, 0, n->epoch, ping, 4);
             p->last_ping = n->now;
+            p->pings[n->now / NXN_PING_MS % NXN_PINGS] = n->now;
         }
     }
 }

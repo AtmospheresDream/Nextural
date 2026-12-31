@@ -55,7 +55,7 @@ $(BUILD)/online/test_met: tests/online/test_met.c src/loader/mod_online.c $(LOAD
 $(BUILD)/online/test_online: tests/online/test_online.c tests/online/play_keys.h src/online/online.c src/online/proof.c $(ONLINE_HDR) $(ONLINE_NATIVE) $(NET_HDR) mk/online.mk $$(RUST_NATIVE_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(filter-out -fsanitize=%,$(CFLAGS_NATIVE)) -D_GNU_SOURCE -O2 -fsanitize=thread,undefined -DNX_ONLINE_TEST='"$(CURDIR)/tests/online/play_keys.h"' \
-		-Isrc/online -Isrc/net -Isrc/common -Itests/online -Wl,--wrap=nxn_sock_send,--wrap=time,--wrap=nx_net_now_ms,--wrap=nxo_signed,--wrap=nx_steam_get,--wrap=nx_steam_why -o $@ $< src/online/online.c src/online/proof.c $(ONLINE_NATIVE) $(RUST_NATIVE_LDLIBS) -lpthread
+		-Isrc/online -Isrc/net -Isrc/common -Itests/online -Wl,--wrap=nxn_sock_open,--wrap=nxn_sock_send,--wrap=time,--wrap=nx_net_now_ms,--wrap=nxo_signed,--wrap=nx_steam_get,--wrap=nx_steam_why -o $@ $< src/online/online.c src/online/proof.c $(ONLINE_NATIVE) $(RUST_NATIVE_LDLIBS) -lpthread
 
 .PHONY: test-online
 test-online: $(BUILD)/online/test_formats $(BUILD)/online/test_way $(BUILD)/online/test_link $(BUILD)/online/test_callback $(BUILD)/online/test_met $(BUILD)/online/test_online $(BUILD)/online/turnd

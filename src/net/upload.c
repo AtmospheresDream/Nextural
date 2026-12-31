@@ -105,9 +105,14 @@ int nxn_reply_room(nx_net *n, size_t bytes)
 
 void nxn_echo(nx_net *n, nxn_peer *p, uint32_t stamp)
 {
-    if (!n->is_host || stamp != (uint32_t)p->last_ping || p->last_echo >= p->last_ping)
-        return;
     uint32_t rtt = (uint32_t)n->now - stamp;
+    if (!n->is_host || rtt > NXN_TIMEOUT_MS || rtt >= n->now)
+        return;
+    uint64_t sent = n->now - rtt;
+    uint64_t *ping = &p->pings[sent / NXN_PING_MS % NXN_PINGS];
+    if (*ping != sent)
+        return;
+    *ping = 0;
     if (!p->base_rtt || rtt < p->base_rtt)
         p->base_rtt = rtt ? rtt : 1;
     p->delayed = rtt > p->base_rtt + 100 ? p->delayed + 1 : 0;

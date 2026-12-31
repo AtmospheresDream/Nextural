@@ -40,6 +40,7 @@ static struct {
         } knock[KNOCKS];
     } rooms[ROOMS];
     player players[PLAYERS];
+    int retried;
     pthread_mutex_t post;
     int wants[PLAYERS][PLAYERS];
     uint64_t hung, wanted[PLAYERS][PLAYERS];
@@ -261,6 +262,20 @@ int nx_link_token(uint8_t token[NX_TOKEN_LEN])
     return nx_link_linked();
 }
 void nx_link_refused(void) { __atomic_store_n(&linked, 0, __ATOMIC_RELEASE); }
+
+int __real_nxn_sock_open(nxn_sock *s, uint32_t ip, uint16_t port);
+int __wrap_nxn_sock_open(nxn_sock *s, uint32_t ip, uint16_t port);
+int __wrap_nxn_sock_open(nxn_sock *s, uint32_t ip, uint16_t port)
+{
+    static nxn_sock *missed;
+    if (w->one && me == w->players && net && s != &net->sock && !missed) {
+        missed = s;
+        return -1;
+    }
+    if (s == missed)
+        __atomic_store_n(&w->retried, 1, __ATOMIC_RELAXED);
+    return __real_nxn_sock_open(s, ip, port);
+}
 
 int __real_nxn_sock_send(nxn_sock *s, uint32_t ip, uint16_t port, const void *buf, size_t len);
 int __wrap_nxn_sock_send(nxn_sock *s, uint32_t ip, uint16_t port, const void *buf, size_t len);
@@ -910,6 +925,8 @@ static void crowd(int route, int cold)
            (unsigned long long)(__real_nx_net_now_ms() - start), w->knocks, w->opens, w->relays);
     CHECK(ready == guests && look(0).ways[route] == guests);
     CHECK(w->knocks <= 80 && w->opens <= 10 && w->relays == (route == NX_NET_STEAM ? 0 : guests + 1));
+    if (w->one)
+        CHECK(__atomic_load_n(&w->retried, __ATOMIC_RELAXED));
     if (ready == guests) {
         order(guests + 1, JOIN, code);
         for (int i = 0; i < 1500 && strcmp(look(guests + 1).ended, "full"); ++i)

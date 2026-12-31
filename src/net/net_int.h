@@ -36,6 +36,7 @@
 #define NXN_GONE_MS 3000
 #define NXN_LOADS_MS 1000
 #define NXN_PING_MS 1000
+#define NXN_PINGS (NXN_TIMEOUT_MS / NXN_PING_MS + 1)
 #define NXN_RETRY_MS 500
 #define NXN_JOIN_WAIT_MS 55000
 #define NXN_REFRESH_MS 8000
@@ -184,6 +185,7 @@ typedef struct nxn_peer {
     uint32_t rx_turn;
     uint64_t last_rx;
     uint64_t last_ping;
+    uint64_t pings[NXN_PINGS];
     uint64_t last_welcome;
     uint64_t over_start;
     uint64_t over_last;
@@ -553,7 +555,7 @@ int nxn_reader_open(nxn_reader *r, uint32_t ip, const uint8_t *data, size_t len)
 void nxn_reader_mail(nxn_reader *r, uint32_t ip, uint16_t port, const uint8_t *data, size_t len);
 int nxn_reader_has(nxn_reader *r, uint32_t ip, uint16_t port);
 void nxn_reader_relay(nxn_reader *r, uint32_t ip, uint16_t port);
-void nxn_relay_extra(nx_net *n, uint16_t slot, uint32_t ip, uint16_t port);
+int nxn_relay_extra(nx_net *n, uint16_t slot, uint32_t ip, uint16_t port);
 int nxn_relay_send(nx_net *n, uint32_t ip, uint16_t port, const void *data, size_t len);
 int nxn_reader_relays(nxn_reader *r, uint32_t ip, uint16_t port);
 void nxn_reader_channel(nxn_reader *r, int slot, const nxn_channel *c);
