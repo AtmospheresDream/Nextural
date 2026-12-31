@@ -118,6 +118,15 @@ static void comes_back(nx_ctx *ctx)
         assert(!drew("This code leads directly to the host. The"));
     }
     nx_session_leave();
+    ctx->visiting = again_can = 1;
+    shows("Join the last session again");
+    assert(drew("Back to my mods"));
+    press(LAST_SESSION);
+    assert(drew("This code leads directly to the host. The") && !nx_session_state());
+    press(SAY_YES);
+    assert(nx_session_state() == NX_NET_JOINING);
+    nx_session_leave();
+    ctx->visiting = again_can = 0;
     put("mods/join.txt", "K7QM-2XRA-7ZN4");
     assert(!nx_mod_menu.init(ctx));
     shows("Join session");
@@ -127,6 +136,14 @@ static void comes_back(nx_ctx *ctx)
     assert(!nx_mod_menu.init(ctx) && nx_file_missing("mods/join.txt"));
     press(-1);
     assert(!strcmp(online.joined, "K7QM-2XRA-7ZN4") && online.view.step == NX_ONLINE_KNOCKING);
+    online.view.step = NX_ONLINE_FAILED;
+    ctx->visiting = again_can = 1;
+    online.joined[0] = 0;
+    shows("Back to my mods");
+    assert(drew("Join the last session again"));
+    press(LAST_SESSION);
+    assert(!strcmp(online.joined, "K7QM-2XRA-7ZN4") && online.view.step == NX_ONLINE_KNOCKING);
+    ctx->visiting = again_can = 0;
     online.view.step = NX_ONLINE_FAILED;
     shows("Enter another code");
     press(BACK);

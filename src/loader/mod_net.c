@@ -373,7 +373,8 @@ static void explain(const char *reason)
         snprintf(line + strlen(line), sizeof line - strlen(line),
                  " You play alone now. To join again, open MODS, Multiplayer.");
     if (was_joined && nx.ctx->visiting && nx.ctx->in_level)
-        snprintf(line + strlen(line), sizeof line - strlen(line), " Open MODS to go back to your own mods.");
+        snprintf(line + strlen(line), sizeof line - strlen(line), "%s",
+                 nx_session_over() ? " Open MODS to go back to your own mods." : " Open MODS to rejoin or use your own mods.");
     other_floors = 0;
     note[0] = 0;
     if (*line)

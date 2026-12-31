@@ -127,7 +127,7 @@ The host needs at least one mod enabled. Guests can join from a fresh install. U
 
 If your mods differ, check the makers, versions and download size. **Join with these mods** gets the missing files from the signed lists, restarts the game and joins you automatically. You can join partway through a map. Press **Escape** to stop a download. If asked to start the game yourself, do it within ten minutes.
 
-Your installed versions, switches and load order stay as they were. After leaving, open **MODS** and choose **Back to my mods**, or just start the game normally next time. The host sees **getting mods** while a place is held. Choose the name and **Give place away** to release it early. **Back** or **Escape** returns the place straight away if the host can still be reached. Otherwise it expires after ten minutes.
+Your installed versions, switches and load order stay as they were. If you lose the connection, open **MODS** and choose **Join the last session again** to return without downloading the mods again. To leave the host's set, choose **Back to my mods** or start the game normally next time. The host sees **getting mods** while a place is held. Choose the name and **Give place away** to release it early. **Back** or **Escape** returns the place straight away if the host can still be reached. Otherwise it expires after ten minutes.
 
 For a private mod or a version the site no longer has, ask the host to upload it or share the ZIP. Check who made it before using **From disk**. A mod can run scripts. On Vista, get the ZIP on another computer. An older game or a host with more than 13 mods uses the original list of differences. Match those mods under **MODS** and use **Start & join** or **Use the host's order** if offered.
 
