@@ -107,7 +107,7 @@ Rooms are cut out of solid rock, so a map has no leaks. Drag a box on the plan a
 | Map Explorer | The flag at the top (Ctrl+M) has all maps, Ctrl+F lists what is in the open one |
 | Show | The boxes to tick at the upper right |
 | Problems, Log | The words at the lower left |
-| The green triangle | **Play** starts at the map start, the camera or your last position. Choose from the list beside it |
+| The green triangle | **Play** starts at the camera. Choose the map start from the list beside it |
 
 The keys are the same in both.
 
@@ -180,7 +180,7 @@ Ctrl+M shows all maps of the mod in the order of play, with a line from each exi
 
 ## Play it
 
-Click the green triangle to try the map, including unsaved changes. Choose **From the start**, **From the camera** or **From the player** beside it. **F9** and Classic’s **Play** use the camera unless you chose **From the player**.
+Click the green triangle to try the map, including unsaved changes. Classic offers the camera and the map start. In the new window, while a single map runs inside Quarry, you can also choose **From the player** to restart where you stood. **F9** starts at the camera unless you chose **From the player**.
 
 Click the game in the map area to play. **F10** releases the mouse. Click **Stop** to return to your map. **Game and plan** shows where you are. After the last map, press Fire on the results screen, then Esc on the next screen.
 
