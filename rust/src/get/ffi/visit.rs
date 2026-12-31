@@ -129,6 +129,9 @@ pub extern "C" fn nx_visit_folder(
             game.create(&first, active.as_bytes())?;
             game.create(&second, order.as_bytes())?;
         } else {
+            if !game.lock(Hold::Shared) {
+                return Err(Error::Disk);
+            }
             check_root(&game, &root)?;
             if game.read(&first, place::SMALL)? != active.as_bytes()
                 || game.read(&second, place::SMALL)? != order.as_bytes()

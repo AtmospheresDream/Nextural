@@ -445,6 +445,10 @@ static void visit_open(void)
     CHECK(nx_visit_folder(game, 1, m, 1, 1) == NX_GET_OK);
     CHECK(nx_visit_put(game, 1, m, zip, len, NULL) == NX_GET_OK);
     CHECK(nx_visit_folder(game, 1, m, 1, 0) == NX_GET_OK);
+#ifndef NX_PLACE_DLL
+    CHECK(ended(start("starts")) == 0);
+    CHECK(there("modsget/visit-00000001/yard/mod.txt"));
+#endif
     CHECK(!there("mods/yard/mod.txt") && !there("mods/active.txt") && look_at(1).new_maker);
     nx_get_begin(game, 2);
     CHECK(there("modsget/visit-00000001/yard/mod.txt"));
