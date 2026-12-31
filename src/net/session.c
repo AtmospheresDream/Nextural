@@ -903,6 +903,14 @@ void nx_net_cancel_visit(nx_net *n)
     close_socket(n);
 }
 
+uint64_t nx_net_place(const nx_net *n, int index)
+{
+    for (int i = 0; n && i < NX_NET_PEERS_MAX - 1; i++)
+        if (n->getting[i].until > n->now && !index--)
+            return n->getting[i].place;
+    return 0;
+}
+
 void nx_net_release(nx_net *n, int index)
 {
     for (int i = 0; n && i < NX_NET_PEERS_MAX - 1; i++)
@@ -1225,7 +1233,7 @@ static void finish_validations(nx_net *n)
         p->steam_id = 0;
         p->revoked = 0;
         if (kept_out(n, 0, (uint32_t[]){p->ip, p->household, p->before}, p->known ? p->account : NULL)) {
-            p->existing_ban = 1;
+            p->skip_ban = 1;
             nxn_kick(n, p, NXN_BYE_KICKED);
         }
     }
@@ -1810,7 +1818,7 @@ static void drop_peer(nx_net *n, nxn_peer *p, int code)
     if (code == NXN_BYE_ELSEWHERE)
         code = c = NXN_BYE_TIMEOUT;
     if (code == NXN_BYE_KICKED || code == NXN_BYE_FLOOD || code == NXN_BYE_BAD) {
-        if (!p->existing_ban)
+        if (!p->skip_ban)
             nxn_ban_peer(n, p, bye_str[code]);
         if (code == NXN_BYE_FLOOD)
             nxn_line_flood(n, p);
@@ -2298,7 +2306,7 @@ int nx_net_lose(nx_net *n, unsigned quiet_ms)
     return 1;
 }
 
-int nx_net_kick(nx_net *n, int peer)
+static int remove_guest(nx_net *n, int peer, int ban)
 {
     nxn_peer *p;
     if (!n || n->state != NX_NET_HOSTING || peer == NX_NET_HOST_ID)
@@ -2306,11 +2314,15 @@ int nx_net_kick(nx_net *n, int peer)
     p = nxn_peer_by_id(n, peer);
     if (!p || !p->linked || p->kick_pending)
         return 0;
+    p->skip_ban = (uint8_t)!ban;
     nxn_kick(n, p, NXN_BYE_KICKED);
     if (!n->in_poll)
         run_deferred(n);
     return 1;
 }
+
+int nx_net_kick(nx_net *n, int peer) { return remove_guest(n, peer, 1); }
+int nx_net_dismiss(nx_net *n, int peer) { return remove_guest(n, peer, 0); }
 
 static void read_mail(nx_net *n)
 {

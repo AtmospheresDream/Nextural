@@ -242,6 +242,7 @@ void nx_net_offer(nx_net *n, const nx_visit_mod *mods, int count);
 void nx_net_request(nx_net *n, uint64_t place, int returning);
 int nx_net_visit(const nx_net *n, nx_visit *visit);
 int nx_net_getting(const nx_net *n, int index, char name[NX_NET_PEER_NAME_MAX + 1]);
+uint64_t nx_net_place(const nx_net *n, int index);
 void nx_net_release(nx_net *n, int index);
 void nx_net_cancel_visit(nx_net *n);
 
@@ -307,6 +308,7 @@ int nx_net_lose(nx_net *n, unsigned quiet_ms);
 uint64_t nx_net_quiet(nx_net *n);
 void nx_net_leave(nx_net *n);
 int nx_net_kick(nx_net *n, int peer);
+int nx_net_dismiss(nx_net *n, int peer);
 int nx_net_bans(const nx_net *n, nx_net_ban *out, int max);
 int nx_net_remove_ban(nx_net *n, int index);
 

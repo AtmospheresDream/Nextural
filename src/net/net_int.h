@@ -160,7 +160,7 @@ typedef struct nxn_peer {
     uint8_t kick_pending;
     uint8_t kick_reason;
     uint8_t kick_quiet;
-    uint8_t existing_ban;
+    uint8_t skip_ban;
     uint8_t revoked;
     uint8_t ack_due;
     uint8_t over;

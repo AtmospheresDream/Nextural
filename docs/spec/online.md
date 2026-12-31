@@ -210,7 +210,7 @@ Keep menu lines to 45 characters.
 | question | Text with Yes and No, before the first packet of every connection that shows an address. See [below](#who-is-asked) |
 | Host | Host online, what the others see of you, Direct connections (on/off), Only signed-in players (on/off), Host with a forwarded port (the 1.0.1 page) |
 | opening a game | Current step and Cancel. On failure, show the reason, forwarding instructions and Host with a forwarded port. |
-| Hosting | the step, the last news, the code in large letters, Copy code, Copy link, Copy old join code if direct connections are allowed, Banned players, players with their way and Kick, Leave session |
+| Hosting | the step, the last news, the code in large letters, Copy code, Copy link, Copy old join code if direct connections are allowed, Banned players, Players with each connection and the Mute, Kick and Ban actions, Leave session |
 | Join | One field for a short code, link or old code. Join session, Paste, Clear, Enter address and key, Direct connections (on/off). |
 | joined | The way in one line: "Through Steam. No player sees your IP address.", "Through the relay. No player sees your IP address." or "Direct. The host sees your IP address." |
 | joining | Step, code and Cancel. On failure, show the reason, Try again and Enter another code. |

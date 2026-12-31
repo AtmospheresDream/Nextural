@@ -76,6 +76,11 @@ static void check_chat(void)
     people[JOINER].ready = 1;
     incoming(JOINER, THIRD, "spoof");
     assert(!last(CHAT) && !coop.chat.count);
+    nx_chat_mute(JOINER, 1);
+    incoming(JOINER, 0, "muted");
+    assert(nx_chat_muted(JOINER) && !last(CHAT) && !coop.chat.count && !sounded);
+    nx_chat_mute(JOINER, 0);
+    assert(!nx_chat_muted(JOINER));
     logged[0] = 0;
     incoming(JOINER, 0, "first");
     assert(count_of(CHAT) == 1 && last(CHAT)->to == JOINER && last(CHAT)->blob[0] == JOINER);
@@ -147,7 +152,9 @@ static void check_chat(void)
     assert(coop.chat.count == 1 && !sounded && drew("Player:reply"));
     incoming(HOST, THIRD, "real");
     assert(coop.chat.count == 2 && sounded == 1 && drew("Third:real"));
+    nx_chat_mute(THIRD, 1);
     nx_coop_left(THIRD);
+    assert(!nx_chat_muted(THIRD));
     present = JOINER;
     incoming(HOST, THIRD, "gone");
     assert(coop.chat.count == 2 && !drew("gone"));

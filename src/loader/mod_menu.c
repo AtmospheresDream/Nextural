@@ -34,6 +34,8 @@ enum screen {
     JOIN,
     QUESTION,
     BANS,
+    PLAYERS,
+    MANAGE,
     ACCOUNT,
     PLAYED,
     SUPPORT,
@@ -1140,6 +1142,7 @@ static void fitted(int x, int y, int width, char *name)
 }
 
 #include "visit.inc"
+#include "players.inc"
 
 static void guests_page(int down)
 {
@@ -1172,52 +1175,37 @@ static void hosting(int down, const nx_online_view *v)
         if (reveal && nx_session_code(s))
             label(158 + down, "%s", s);
     }
-    if (nx_session_bans(NULL, NULL, 0, 0) >= 0 && button(48, 20, 188 + down, 240, "Banned players"))
+    if (nx_session_bans(NULL, NULL, 0, 0) >= 0 && button(48, 20, 188 + down, 240, "Banned players")) {
+        bans_from = NETWORK;
         set_page(BANS);
+    }
     const char *hides = !v->step ? "" : v->direct ? " Players who connect directly see your IP address." : " No player sees your IP address.";
     int trouble = v->why || v->missed, y = 266 + down, came_through = 0;
     if (!trouble) {
         exit_button(260 + down, 240);
         y += 30;
     }
-    size_t playing = n;
-    n += (size_t)nx_net_getting(nx_session_net(), -1, NULL);
-    size_t rows = 6;
-    if (offset >= n || offset % rows)
-        offset = 0;
+    int holding = nx_net_getting(nx_session_net(), -1, NULL), unsigned_player = 0;
     for (size_t i = 0; i < n; ++i) {
-        if (i >= playing) {
-            if (i >= offset && i < offset + rows) {
-                int yrow = 188 + down + 32 * (int)(i - offset);
-                int index = (int)(i - playing);
-                nx_net_getting(nx_session_net(), index, s);
-                fitted(280, yrow, 232, s);
-                block(280, yrow + 15, 232, 1, "getting mods");
-                if (button(1100 + (unsigned)index, 520, yrow, 100, "Free")) {
-                    nx_net_release(nx_session_net(), index);
-                    return;
-                }
-            }
-            continue;
-        }
+        int signed_in = 1;
         came_through |= nx_net_way(nx_session_net(), (int)peers[i].id) == NX_NET_STEAM;
-        if (i < offset || i >= offset + rows)
-            continue;
-        int row = 188 + down + 32 * (int)(i - offset), signed_in = 1;
         if (v->step || nx_link_linked())
             nx_name_of((int)peers[i].id, &signed_in);
-        fitted(280, row, 232, peers[i].name);
-        snprintf(s, sizeof s, "%.0f ms%s%s", peers[i].ping, way_name(nx_net_way(nx_session_net(), (int)peers[i].id)), signed_in ? "" : ", not signed in");
-        fitted(280, row + 15, 232, s);
-        if (button(800 + peers[i].id, 520, row, 100, "Kick"))
-            nx_session_kick(peers[i].id);
+        unsigned_player |= !signed_in;
     }
-    if (n > rows) {
-        snprintf(s, sizeof s, "%u-%u of %u guests", (unsigned)offset + 1, (unsigned)(offset + rows > n ? n : offset + rows), (unsigned)n);
-        fitted(416, 392 + down, 204, s);
-        pager(n, rows);
-    }
-    if (!n)
+    n += (size_t)holding;
+    if (n) {
+        snprintf(s, sizeof s, "Players (%u)", (unsigned)n);
+        if (button(OPEN_PLAYERS, 280, 188 + down, 340, s))
+            open_players();
+        if (holding) {
+            snprintf(s, sizeof s, "%d getting mods", holding);
+            fitted(280, 224 + down, 340, s);
+        }
+        if (unsigned_player)
+            block(280, 248 + down, 340, 2, "Some players are not signed in.");
+        block(280, 292 + down, 340, 3, "Choose Players to mute, kick or ban someone.");
+    } else
         block(280, 196 + down, 340, 2, v->step ? "No other player is here. Send your friends the code."
                                                : "No other player is here. Send your friends the join code.");
     if (v->why)
@@ -1236,9 +1224,7 @@ static void hosting(int down, const nx_online_view *v)
         snprintf(s, sizeof s, "%s%s", n ? "" : "They choose Join and type the code.", hides + (n && *hides));
     else
         snprintf(s, sizeof s, "Over the internet, your router must forward UDP port %s to this computer.", port);
-    y += 16 * block(20, y, 240, 6, s);
-    if (n && !trouble && y <= 348 && !nx_net_throttled(nx_session_net()))
-        block(20, y, 240, 2, "Kicked players are under Banned players.");
+    block(20, y, 240, 6, s);
 }
 
 static void network(void)
@@ -1249,6 +1235,13 @@ static void network(void)
     nx_online_warm();
     nx_steps_background();
     aside = aside && !status && nx_match_lines();
+    if (page == PLAYERS || page == MANAGE) {
+        if (status == NX_NET_HOSTING)
+            players_page();
+        else
+            set_page(NETWORK);
+        return;
+    }
     label(20, "Multiplayer");
     if (page == NETWORK && visit_page) {
         visit_screen();
@@ -1275,7 +1268,7 @@ static void network(void)
             }
         }
         if (n <= 0)
-            label(86, "Nobody is banned. A player you kick on the page before this one is listed here.");
+            label(86, "Nobody is banned.");
         else
             pager((size_t)n, 8);
         return;
@@ -1615,6 +1608,8 @@ static void draw(void)
             else if (!nx_session_state() || !nx.ctx->in_level)
                 snprintf(say, sizeof say, "%s", *nx_session_note() ? nx_session_note() : *nx_online_line() ? nx_online_line() : update_line());
             block(12, 200, 200, 14, say);
+            if (nx_session_state() == NX_NET_HOSTING && button(OPEN_PLAYERS, 348, 440, 152, "Players"))
+                open_players();
             if (button(0, 512, 440, 120, "MODS"))
                 set_page(nx.ctx->visiting || visit_page ? NETWORK : LIST);
             nx_coop_exit_line(say, sizeof say);
@@ -1711,6 +1706,11 @@ static void draw(void)
         }
         return;
     }
+    if (previous == PLAYERS || previous == MANAGE) {
+        if (page == previous && button(1, 20, 424, 130, "Back"))
+            set_page(page == MANAGE ? PLAYERS : players_from);
+        return;
+    }
     if (pending) {
         if (button(RESTART, 170, 424, 170, "Cancel join"))
             cancel_join("Join cancelled.");
@@ -1785,9 +1785,11 @@ static void draw(void)
         case QUESTION:
             say_no();
             break;
+        case BANS:
+            set_page(bans_from);
+            break;
         case JOIN:
         case HOST:
-        case BANS:
         case PLAYED:
             set_page(NETWORK);
             break;

@@ -1388,6 +1388,9 @@ static void test_visits(world *w)
     hep *same = w_client(w, 1, "mods-a", "build-1", 0);
     nx_net_request(same->n, 0, 0);
     CHECK(h_join(&w->h, w->host, same, "Same") && !nx_net_visit(same->n, &visit));
+    CHECK(nx_net_dismiss(host, 2) && !host->nbans);
+    steps(w, 10, 30);
+    CHECK(h_join(&w->h, w->host, same, "Same"));
     hep *other = w_client(w, 2, "mods-a", "build-1", 0);
     nx_net_order_set(other->n, (const uint8_t[]){1, 0, 3, 2}, 4, (const uint8_t[NX_NET_TAG_LEN]){0});
     nx_net_request(other->n, 0, 0);

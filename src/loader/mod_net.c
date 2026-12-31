@@ -367,7 +367,7 @@ static void explain(const char *reason)
         snprintf(line, sizeof line,
                  "Session ended: you and the host have different versions of Nextural, and each builds its own "
                  "floors here. You both need the same version. Yours is " NX_VERSION ".");
-    if (strstr(line, "kicked"))
+    if (strcmp(reason, "kicked") && strstr(line, "kicked"))
         snprintf(line + strlen(line), sizeof line - strlen(line),
                  " To let you in again, the host opens Banned players on the Multiplayer page.%s",
                  nx.ctx->in_level ? " You play alone now." : "");
@@ -447,8 +447,13 @@ static void greet(int id)
     }
     show(line);
 }
+static uint32_t generation[NX_NET_PEERS_MAX + 1];
+
+uint32_t nx_session_generation(int id) { return generation[id]; }
+
 static void joined(void *ctx, int id, const char *name)
 {
+    ++generation[id];
     int signed_in;
     (void)ctx;
     snprintf(known[id], sizeof known[0], "%s", nx_name_of(id, &signed_in));

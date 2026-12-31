@@ -127,7 +127,7 @@ The host needs at least one mod enabled. Guests can join from a fresh install. U
 
 If your mods differ, check the makers, versions and download size. **Join with these mods** gets the missing files from the signed lists, restarts the game and joins you automatically. You can join partway through a map. Press **Escape** to stop a download. If asked to start the game yourself, do it within ten minutes.
 
-Your installed versions, switches and load order stay as they were. After leaving, open **MODS** and choose **Back to my mods**, or just start the game normally next time. The host sees **getting mods** while a place is held. **Free** releases a place early. Otherwise it expires after ten minutes.
+Your installed versions, switches and load order stay as they were. After leaving, open **MODS** and choose **Back to my mods**, or just start the game normally next time. The host sees **getting mods** while a place is held. Choose the name and **Give place away** to release it early. **Back** or **Escape** returns the place straight away if the host can still be reached. Otherwise it expires after ten minutes.
 
 For a private mod or a version the site no longer has, ask the host to upload it or share the ZIP. Check who made it before using **From disk**. A mod can run scripts. On Vista, get the ZIP on another computer. An older game or a host with more than 13 mods uses the original list of differences. Match those mods under **MODS** and use **Start & join** or **Use the host's order** if offered.
 
@@ -171,7 +171,7 @@ When someone reaches the exit, everyone else sees their name and has 10 seconds 
 
 The next map starts when everyone has pressed fire, or 10 seconds after the first player does. With **Exit ends at once** the first press is enough. If the host dies, everyone restarts the map. If a guest dies, only that player respawns. The game looks for a spot near the host if the start is too far away or right on top of them. In a group of five or more, guests who have no room wait for a clear spot.
 
-If you joined a game, choose **End Game** to leave. **Join the last session again** on the Multiplayer page takes you back. Hosting again creates a new code. The host can remove a player with **Kick**. The [multiplayer guide](docs/sdk/multiplayer.md#what-the-loader-already-shares) lists what players share.
+If you joined a game, choose **End Game** to leave. **Join the last session again** on the Multiplayer page takes you back. Hosting again creates a new code. As host, press **Escape**, choose **Players**, then a name. **Mute** hides their chat from everyone until they leave or you unmute them. **Kick** lets them return. **Ban** keeps them out. See **Banned players** to lift a ban. The [multiplayer guide](docs/sdk/multiplayer.md#what-the-loader-already-shares) lists what players share.
 
 ## Play on Linux without Wine
 

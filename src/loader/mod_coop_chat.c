@@ -39,10 +39,35 @@ int nx_chat_toggle(void)
     return nx_file_publish(SETTINGS, text, (size_t)n);
 }
 
-void nx_chat_reset(void) { memset(&coop.chat, 0, sizeof coop.chat); }
+static unsigned muted;
+
+int nx_chat_muted(int id)
+{
+    return id > NX_NET_HOST_ID && id <= NX_NET_PEERS_MAX && (muted & (1u << id));
+}
+
+void nx_chat_mute(int id, int on)
+{
+    if (id <= NX_NET_HOST_ID || id > NX_NET_PEERS_MAX)
+        return;
+    muted &= ~(1u << id);
+    if (on) {
+        muted |= 1u << id;
+        for (size_t i = 0; i < coop.chat.pending; ++i)
+            if (coop.chat.out[i].data[0] == id)
+                coop.chat.out[i].targets = 0;
+    }
+}
+
+void nx_chat_reset(void)
+{
+    muted = 0;
+    memset(&coop.chat, 0, sizeof coop.chat);
+}
 
 void coop_chat_left(int id)
 {
+    nx_chat_mute(id, 0);
     coop_chat *chat = &coop.chat;
     memset(&chat->rate[id], 0, sizeof chat->rate[id]);
     for (size_t i = 0; i < chat->pending; ++i) {
@@ -225,7 +250,7 @@ void coop_hear_chat(int from, const uint8_t *in, size_t len)
         return;
     unsigned ready = players();
     int id = coop_told_chat(in, len, host, from, ready);
-    if (!id)
+    if (!id || (host && nx_chat_muted(id)))
         return;
     if (host)
         send_line(id, (const char *)in + 2, len - 2, ready);
