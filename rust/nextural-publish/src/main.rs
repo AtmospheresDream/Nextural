@@ -192,7 +192,7 @@ fn check(order: &Order, tell: &Teller, folder: &str) -> Result<(), Vec<Fault>> {
         Ok(Open::All) => ("all", ""),
         Ok(Open::Owner) => (
             "owner",
-            "nextural.dev takes mods only from its owner at the moment.",
+            "Public uploads to nextural.dev are paused.",
         ),
         Ok(Open::None) => ("none", CLOSED),
         Err(fault) if fault.is_final() => ("unknown", fault.text.as_str()),

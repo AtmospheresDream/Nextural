@@ -219,7 +219,9 @@ If something goes wrong, `mods/loader.log` and `mods/<name>/log.txt` say what ha
 
 **Quarry** is a separate map editor for Linux and Windows (Vista onwards). Draw a room on the plan and you'll see it in 3D straight away. Choose **View → Rules** to tell a door when to open. Press **F9** to play inside Quarry and **F10** to release the mouse.
 
-The tour walks you through your first map and shows you where to find the tools. Download Quarry from the [releases page](https://github.com/AtmospheresDream/Nextural/releases) or have a look at the [guide with pictures](docs/sdk/editor.md).
+The tour walks you through your first map and shows you where to find the tools. Download [Quarry 1.0.0](https://github.com/AtmospheresDream/Nextural/releases/tag/quarry-1.0.0) or have a look at the [guide with pictures](docs/sdk/editor.md).
+
+Choose **File → Publish...** to share a mod on [nextural.dev](https://nextural.dev). Sign in with Steam in your browser. Mods by strangers appear in **Get mods** after automatic checks. The security review is not finished. Only use mods from people you trust.
 
 [![Quarry with a level of Ember Station](docs/sdk/pictures/window.png)](docs/sdk/editor.md)
 

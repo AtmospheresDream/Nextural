@@ -100,7 +100,7 @@ File, Make ZIP builds every map with the game's lighting and runs the same check
 
 ## Publish
 
-**Uploading to nextural.dev is not open yet.** For now, Publish sends nothing and offers Make ZIP instead. Once uploads open, you'll be able to follow the steps below.
+Sign in with Steam to share your work on [nextural.dev](https://nextural.dev). Read the [upload rules](https://nextural.dev/rules) first. Your mod becomes public after automatic checks. The security review is not finished. Mods here can come from strangers, so only use those from people you trust.
 
 File, Publish shows the page as others will see it, and checks the mod in the background. Back or Esc leads to the page before, and the work goes on meanwhile.
 

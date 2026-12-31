@@ -355,7 +355,7 @@ fn refusal(word: &str, id: &str, version: &str) -> Option<Fault> {
         .map(|(code, text)| Fault::new(code, text))
 }
 
-pub const CLOSED: &str = "Uploading to nextural.dev is not open yet.";
+pub const CLOSED: &str = "Uploads to nextural.dev are paused.";
 
 #[cfg(test)]
 mod tests {
