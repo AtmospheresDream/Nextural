@@ -67,7 +67,7 @@ To test the graphics fallback on Linux, run `cd editor && cargo build && tests/g
 tools/pack-quarry
 ```
 
-This builds all of it, SDL too if it is missing, and writes to `build/quarry`: a folder and a `.tar.gz` for Linux, a `.zip` for Windows, and `SHA256SUMS`. Alongside Quarry you'll find `nextural.dll`, the loader that F9 uses, `nextural-check` for the ZIP and the page Publish, and Foehn for Linux, together with the documents and the examples. This loader is newer than the published one with the number in `VERSION`, so it and Foehn get a name of their own, such as `1.1.0-beta.11-quarry.0.3.0`. Loaders with these version names don't check for updates. It can play together with the version at the front of its name, except on floors that the game builds by itself.
+This builds all of it, SDL too if it is missing, and writes to `build/quarry`: a folder and a `.tar.gz` for Linux, a `.zip` for Windows, and `SHA256SUMS`. Alongside Quarry you'll find `nextural.dll`, the loader that F9 uses, `nextural-check` for the ZIP and the page Publish, and Foehn for Linux, together with the documents and the examples. The bundled loader and Foehn get a name of their own, such as `1.5.0-quarry.0.3.0`. Loaders with these version names don't check for updates. It can play together with the version at the front of its name, except on floors that the game builds by itself.
 
 The pictures in `docs/sdk/pictures` come from four tests:
 

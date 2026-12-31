@@ -125,7 +125,7 @@ A ray skips up to eight things it starts inside. It can hit hidden things. It te
 | `player.take(kind: string, amount: number)` | `boolean` | Remove up to the given amount. Health stops at 1. `"everything"` with a positive amount takes all supported supplies except health. |
 | `player.give(kind: string)` | `boolean` | Places a [named pickup](../sdk/scripting.md#give-names) at the local player's feet, even on clients. Normal rules apply. A full player leaves it on the floor. Raises "not in a map" outside a map. Returns `false` for a dead player, an unknown name or a [spawn limit](sandbox.md#per-tick-call-limits) shared with `world.spawn`. |
 
-The five calls for controlling things, placing pick-ups and checking or changing supplies require `format = 2` in mod.txt and Nextural 1.1.0-beta.11 or later. They need a running map and use the usual script call limits. Inventory setters reject non-finite, fractional and out-of-range arguments outside 0–9999. Native inventory changes go into the game save. When using the API directly, restore persistent controls from the store and send local changes to the other players. [Quarry Rules](../editor/scripts.md) does that for its own steps.
+The five calls for controlling things, placing pick-ups and checking or changing supplies require `format = 2` in mod.txt and Nextural 1.5.0 or later. They need a running map and use the usual script call limits. Inventory setters reject non-finite, fractional and out-of-range arguments outside 0–9999. Native inventory changes go into the game save. When using the API directly, restore persistent controls from the store and send local changes to the other players. [Quarry Rules](../editor/scripts.md) does that for its own steps.
 
 ## Game
 
@@ -308,7 +308,7 @@ Numbers must be finite. NaN and infinities raise an error. `world.spawn`, `world
 
 ## Light
 
-From Nextural 1.1.0-beta.11, give a lamp or glowing thing a name in Quarry. Build with Old style, Normal or High. A named source is kept out of the bake, so switching it off leaves no pool behind. Light names must be unique and at most 64 bytes long.
+From Nextural 1.5.0, give a lamp or glowing thing a name in Quarry. Build with Old style, Normal or High. A named source is kept out of the bake, so switching it off leaves no pool behind. Light names must be unique and at most 64 bytes long.
 
 ```luau
 light.set("loading bay", 0)

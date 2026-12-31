@@ -7,7 +7,7 @@ Play uses the light from the 3D view. If it is still being worked out, the game 
 ## Try it
 
 - Choose **Help → Chapters of the tour → Your first rule** to show a message when the map starts. Then try [opening a door when an enemy dies](../editor/scripts.md#make-a-rule) in `examples/two_rooms`. Quarry writes the rule into the map’s script.
-- Open **View → Rules** before Play. During Play, press **F10**, open the **Script** tab and click **Try it** beside a rule. Click the game to continue. It runs the steps once, even if the condition is false. New controls such as **Lock** need Nextural 1.1.0-beta.11. Quarry asks before changing the mod to format 2.
+- Open **View → Rules** before Play. During Play, press **F10**, open the **Script** tab and click **Try it** beside a rule. Click the game to continue. It runs the steps once, even if the condition is false. New controls such as **Lock** need Nextural 1.5.0. Quarry asks before changing the mod to format 2.
 - Under **Map → Light and map properties**, set **Quality** to **Normal** or **High**. Move a lamp and watch the shadows follow. New maps start at Normal. Old maps keep their lighting until you change it.
 - Point at a lamp in 3D to see its diamond. **Show → Lamp marks** brings them all back. **Show → Light beams** lets you look up through the light from a window, skylight or high lamp. Build, Play and Make ZIP finish the lighting even if the preview is still catching up.
 - Search the Toolbox for `beach`, choose **Beach ball** and click inside a room on the plan. Set **Glows** to **On** in Properties. The light moves with the ball. Name a lamp to switch it on or off with a rule.

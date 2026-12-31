@@ -1,6 +1,6 @@
 # Outposts
 
-Outposts 1.2.0 has nine levels for Zortch in three episodes. You need [Nextural](https://github.com/AtmospheresDream/Nextural) 1.1.0-beta.11 or newer for the new lighting and your own copy of the game.
+Outposts 1.2.0 has nine levels for Zortch in three episodes. You need [Nextural](https://github.com/AtmospheresDream/Nextural) 1.5.0 or later for the new lighting and your own copy of the game.
 
 All nine levels use High lighting with reflections at 10% for a faint sheen on dry floors. Walk through the light under the skylights in Dead Stock or look at the lamps in the water in Undertow.
 

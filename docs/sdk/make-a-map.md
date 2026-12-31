@@ -102,7 +102,7 @@ Drag the red arrow to make the room wider or narrower. Press Ctrl+Z to undo the 
 2. Start the game, choose **MODS → My Map → Enable**, and start the game again.
 3. Choose **MODS → Campaigns → My Map**, then **New**.
 
-Follow the same steps to play outside Quarry. With Nextural 1.1.0-beta.6 or later, you can also put the ZIP in `mods/from_disk` as it is and choose **MODS → From disk**. The game says what the mod can do and asks first.
+Follow the same steps to play outside Quarry. With Nextural 1.5.0 or later, you can also put the ZIP in `mods/from_disk` as it is and choose **MODS → From disk**. The game says what the mod can do and asks first.
 
 ## Other goals
 

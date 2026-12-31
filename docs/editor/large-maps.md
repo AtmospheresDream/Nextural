@@ -124,7 +124,7 @@ Nextural allocates a 1 MiB vertex buffer and a 256 KiB index buffer for the mark
 
 Up to 393,216 triangles and 786,432 vertices are accepted in the world mesh. The cell-work budget remains 16,777,216. The game clamps one extra surface and zone row to 8,191 and 4,095 respectively. The complete ×20 plan still exceeds the row budget. Its first view and checks are useful editor tests. The game test below uses a separate fixture.
 
-When the map exceeds 131,072 triangles, 262,144 vertices or 512 vis boxes, the builder marks `large="1"` in the same root. Quarry writes `format = 2` to the built mod. This requires Nextural 1.1.0-beta.11. For a standalone build set this in the mod's manifest before distribution. The old loader says the mod needs a newer Nextural.
+When the map exceeds 131,072 triangles, 262,144 vertices or 512 vis boxes, the builder marks `large="1"` in the same root. Quarry writes `format = 2` to the built mod. This requires Nextural 1.5.0. For a standalone build set this in the mod's manifest before distribution. The old loader says the mod needs a newer Nextural.
 
 ### Repeating the round trip
 

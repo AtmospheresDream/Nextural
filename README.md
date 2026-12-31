@@ -12,7 +12,7 @@ You'll need your own copy of Zortch. Nextural includes no game files and leaves 
 
 ## Install
 
-**1.1 is still in beta.** This guide covers [1.1.0-beta.11](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.1.0-beta.11), with up to 25 players in one game. The latest stable release is [1.0.2](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.0.2).
+[Nextural 1.5.0](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.5.0) lets up to 25 people play together. Already on beta.3 or a later beta? Choose **MODS → Updates → Look now**. You can leave **Betas** off.
 
 Close the game. Download the archive for your computer from the [releases page](https://github.com/AtmospheresDream/Nextural/releases) and unpack it into a new folder outside the game's folder.
 
@@ -20,7 +20,7 @@ Close the game. Download the archive for your computer from the [releases page](
 
 You need Windows Vista with Service Pack 2, Windows 7 with Service Pack 1, or a later version of Windows. Both 32-bit and 64-bit work. Your processor needs SSE2 (Pentium 4, Athlon 64 or newer). On Vista and Windows 7 [a few things are different](#windows-vista-and-windows-7).
 
-1. Unpack all of `nextural-1.1.0-beta.11-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
+1. Unpack all of `nextural-1.5.0-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
 2. Double-click `install.cmd`. It looks for the game in your Steam libraries, next to its own folder, on the desktop and in `C:\Games`. If it does not find it, drag `Zortch.exe` from the game's folder onto `install.cmd`. To find that folder in Steam, right-click Zortch and choose **Manage → Browse local files**.
 3. Start the game in Steam as usual. **MODS** is at the bottom right of the main menu.
 
@@ -41,7 +41,7 @@ We've only tested these versions of Windows by setting Wine to Vista or Windows 
 - A secure connection to nextural.dev needs TLS 1.2. Vista doesn't include it, so you can't open **Get mods**, look for updates, host or join with a short code, or link an account. Publishing from Quarry and `nextural-publish` won't work either. You can [install mods from disk](#install-mods-from-disk), install updates by hand and play together with **Host with a forwarded port** and the old join code.
 - Microsoft's update [KB4056564](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4056564) for Windows Server 2008 may add TLS 1.2 to Vista. We have not tried it, so please [tell us](https://github.com/AtmospheresDream/Nextural/issues) if it works for you.
 - Internet Explorer on Vista lacks TLS 1.2 too, so it cannot open nextural.dev. Firefox 52.9 ESR, the last release for Vista, includes its own support for TLS 1.2.
-- There is no way back from this beta to 1.0.2 on Vista and 7, because 1.0.2 needs Windows 8.
+- There is no way back from 1.5.0 to 1.0.2 on Vista and 7, because 1.0.2 needs Windows 8.
 - Windows 7 has TLS 1.2. If the game says that the connection is not safe, install any Windows updates and check the clock.
 - If the download page won't open on the old computer, download the ZIP file on another computer and copy it over.
 - If Notepad shows `mod.txt` or `loader.log` as one long line, open it in WordPad.
@@ -49,7 +49,7 @@ We've only tested these versions of Windows by setting Wine to Vista or Windows 
 
 ### Linux, with Steam and Proton
 
-Unpack `nextural-1.1.0-beta.11-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
+Unpack `nextural-1.5.0-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
 
 ```bash
 tools/nx-install install
@@ -119,7 +119,7 @@ The ZIP stays there. For an update, take the old ZIP out first and choose **Chec
 
 For **Multiplayer**, enable at least one mod. Everyone needs matching versions of Zortch, Nextural and each mod. The order only matters if two mods change the same thing. If that stops you joining, choose **Use the host's order**. **My order back** restores yours afterwards.
 
-`examples/hello_world` is enough for playing the normal game together. [Horde Co-op](examples/horde_coop) is a separate download for 1.1.0-beta.5 or newer. Everyone installs it, enables it and restarts. The host holds **USE** to start the fight.
+`examples/hello_world` is enough for playing the normal game together. [Horde Co-op](examples/horde_coop) is a separate download for 1.5.0 or later. Everyone installs it, enables it and restarts. The host holds **USE** to start the fight.
 
 1. To host, choose **MODS → Multiplayer → Host → Host online → Copy code**. Send the code in chat or read it out. It's twelve letters and digits. Friends can join while you have the game in the background, but play pauses for everyone until you bring the window back to the front.
 2. The others copy the code and choose **MODS → Multiplayer → Join → Paste → Join session**.
@@ -207,7 +207,7 @@ The game is back to normal. You can keep or delete the folders left behind.
 ## What is known not to work
 
 - Nextural was tested mostly in Wine and in Foehn. It was tried on one real Windows computer so far, and not yet on a real Vista or Windows 7.
-- The largest local test used a host, a guest and 23 simulated guests. Some frames ran long, especially in Horde. Nobody has tried a full game with 25 people over the internet yet. Two people have played over the internet three times: a whole campaign with 1.0.1, about an hour with 1.1.0-beta.1, and one morning with 1.1.0-beta.3. When this version was packed, nobody had played it over the internet yet, neither through Steam nor through the relay. See the [release notes](https://github.com/AtmospheresDream/Nextural/blob/main/docs/releases/1.1.0-beta.7.md) for fixes since then.
+- The largest local test used a host, a guest and 23 simulated guests. Some frames ran long, especially in Horde. Nobody has tried a full game with 25 people over the internet yet. Two people have played over the internet three times: a whole campaign with 1.0.1, about an hour with 1.1.0-beta.1, and one morning with 1.1.0-beta.3. See the [1.5.0 release notes](docs/releases/1.5.0.md) for what we tested.
 - In co-op, trains and lifts that run by themselves still run separately. You cannot see another player's pistol shield or wall mine. Some objects still break separately, including jumping barrels and cracked walls. See [what the loader shares](docs/sdk/multiplayer.md#what-the-loader-already-shares).
 - A level can have at most 512 monsters when you play together.
 - On a 4:3 screen the **MODS** button covers part of the ammo count in the pause menu.

@@ -127,7 +127,7 @@ impl Rules {
             self.pending = Some(draft);
             ui.ask(
                 "rules.host",
-                if upgrade {"Use Nextural 1.1.0-beta.11 or later?"} else {"Run rules on the host?"},
+                if upgrade {"Use Nextural 1.5.0 or later?"} else {"Run rules on the host?"},
                 if upgrade {"This step needs format 2. Older versions cannot open the mod. In co-op the host runs the rules for everyone. Undo also restores mod.txt."} else {"In co-op the host runs each rule once for everyone. This adds net = host_authority to mod.txt for the whole mod. Undo takes both changes back."},
                 &["Add rule","Cancel"],
             );

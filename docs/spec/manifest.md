@@ -17,7 +17,7 @@ Every mod has a manifest at `mods/<mod_id>/mod.txt`. A folder without one is ign
 
 | Key | Required | Type | Default | Meaning |
 |-|-|-|-|-|
-| `format` | yes | integer | | Use `1` for ordinary mods. Use `2` for features that require Nextural 1.1.0-beta.11 or later. Older loaders report that the mod needs a newer Nextural. |
+| `format` | yes | integer | | Use `1` for ordinary mods. Use `2` for features that require Nextural 1.5.0 or later. Older loaders report that the mod needs a newer Nextural. |
 | `id` | yes | id | | Must equal the folder name. |
 | `title` | yes | title | | Shown in the menu. |
 | `version` | yes | version | | `MAJOR.MINOR.PATCH`, each 0-65535. |

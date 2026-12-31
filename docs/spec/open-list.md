@@ -52,7 +52,7 @@ key = <64 hex digits: the public key of the author>
 
 [release yard]
 version = 1.0.1
-nextural = 1.1.0
+nextural = 1.5.0
 made = 1798280000
 size = 812345
 unpacked = 2212345

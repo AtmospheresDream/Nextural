@@ -6,8 +6,9 @@
 
 | Version | Repairs |
 |-|-|
+| the newest 1.5.x | yes |
 | the newest 1.0.x | yes |
-| the newest beta of 1.1 | in the next beta or in 1.1.0 |
+| the newest 1.1 beta | update to 1.5.0 |
 | anything older | no |
 
 Everybody should leave 1.0.0 and 1.0.1. The review found faults in them that a mod, a map, another player or code behind Foehn's fence could use, and 1.0.2 repairs them. On Linux, run `tools/nx-install install` of the new version again, also if you only make mods: it takes programs out of the game's folder that a mod could have replaced there.
@@ -36,7 +37,7 @@ Two are open, and a part of another:
 - After a fight with the monster Emperor Bloop, and now and then also without one, the game reads memory that it has already given back when it loads the next map. That is a fault of the game itself, with and without mods. A crash is possible. We saw none in the game as it is, only under a test tool that takes such memory away at once.
 - On Linux, `LD_LIBRARY_PATH` or `LD_PRELOAD` with an empty or relative entry lets every program that you start from inside the game's folder take libraries from there, also Foehn. `tools/play` removes such entries, but only once it runs. Do not set them that way.
 
-### What is new in 1.1
+### What is new in 1.5.0
 
 Online play with a short code, **Get mods**, **Sign in** and updating are newer than the rounds in the table, and so is most of the new co-op. Each was attacked on its own while it was built, and what was found there and mattered is repaired, but the rounds above do not cover them. None of it was tried on a real Windows computer. Before 1.1.0-beta.4 we tried updating only with a server and a key of our own.
 
