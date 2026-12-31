@@ -8,6 +8,7 @@ static const char horde_rules[] =
     "assert(run.down(r,2,9,1,0) and not run.down(r,2,9,1,0))\n"
     "assert(run.multiplier(r,p,1,1,0,true)==0.5)\n"
     "run.step(r,2,{[2]=1}) assert(p.progress>0 and p.down)\n"
+    "local saved=p.progress run.step(r,0.1,{[2]=false}) assert(p.progress==saved and p.helper==1)\n"
     "run.step(r,0.1,{}) assert(p.progress==0)\n"
     "run.step(r,2.9,{[2]=1}) assert(p.down) run.step(r,0.11,{[2]=1}) assert(not p.down)\n"
     "assert(not run.down(r,2,9,1,1)) run.step(r,2,{}) assert(run.down(r,2,9,1,1))\n"
@@ -1522,12 +1523,47 @@ static void horde_revived(void)
     finish();
 }
 
+static void horde_crowd(void)
+{
+    static const char *cases[] = {
+        "local views={} for i=1,25 do views[i]={pos=v(0,80,0),eye=v(0,141,0)} end\n"
+        "local at=v(-800,80,0) local dest=v(800,0,0) local seen={}\n"
+        "ray=function(a,b,id) rays+=1 if id and a.x==0 and b.x~=0 then\n"
+        " if b.x==800 then seen[id]=true end return a end\n"
+        " if a.y>0 and b.y<=0 then return v(b.x,0,b.z) end end\n"
+        "floor=ground.new(ray) floor.spots={{pos=dest,via=dest,room=320,walk=800}}\n"
+        "r.left,r.moved=5,0 living[1]={kind='T',near=800,since=0,ent={alive=true,pos=at,set_pos=function(_,p) at=p return true end}}\n"
+        "for i=1,30 do rays=0 r.age=7+i/60 ground.begin(floor,1/60,views) track() assert(rays<=61) if r.moved>0 then break end end\n"
+        "assert(at==v(800,80,0)) for i=1,25 do assert(seen[i]) end\n"
+        "floor.recent={} rays=0 ground.begin(floor,1/60,views)\n"
+        "assert(not ground.pick(floor,320,0,v(-800,80,0)) and floor.probe)\n"
+        "rays=0 ground.begin(floor,1/60,views) assert(not ground.pick(floor,320,0,v(600,80,0)) and not floor.probe)\n"
+        "print('relocated')",
+        "for i=1,25 do run.join(r,i) bodies[i]={alive=true,pos=v(i,80,0),ori=v(0,0,0)} end\n"
+        "run.start(r) run.step(r,3,{}) run.down(r,1,0,1,0,v(1,80,0)) run.down(r,2,0,1,0,v(2,80,0))\n"
+        "ray=function(a,b) rays+=1 if a.x==1 or b.x~=25 then return a end end\n"
+        "for i=1,90 do rays=0 local _,h=players(0,nil) assert(rays<=20) run.step(r,0.1,h) end\n"
+        "assert(r.people[1].down and r.people[2].ups==1) print('rescued')",
+        "screen.names={} for i=1,25 do run.join(r,i) end state.record(r,screen,{},false)\n"
+        "screen.resultTime=11 state.record(r,screen,{},false) assert(screen.resultTime==0) print('first page')"
+    };
+    const char *marks[] = {"relocated", "rescued", "first page"};
+    for (int i = 0; i < 3; ++i) {
+        char script[35000];
+        snprintf(script, sizeof script, "%s\n%s", horde_code[0], cases[i]);
+        horde_start(25, script);
+        CHECK(log_has(0, marks[i]), marks[i]);
+        finish();
+    }
+}
+
 static void test_horde(void)
 {
     int loaded = horde_files();
     CHECK(loaded, "read the Horde Co-op scripts");
     if (!loaded)
         return;
+    horde_crowd();
     char older[33000];
     snprintf(older, sizeof older, "local player={}\n%s", horde_code[0]);
     horde_start(1, older);

@@ -142,6 +142,7 @@ function state.record(r,screen,own,eligible)
         return x>y or (x==y and a<b)
     end)
     screen.previous,screen.newBest,screen.order=saved.previous,saved.better,order
+    screen.resultTime=0
 end
 
 return state
