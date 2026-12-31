@@ -146,17 +146,18 @@ impl Planes {
             * fade((dot(to_light, axis).abs() - 0.48) / 0.30);
         let view = add(scaled(forward, 1. - alignment), scaled(to_light, alignment));
         let forward = scaled(view, 1. / dot(view, view).sqrt());
-        let axial = dot(axis, forward);
         let centre = sub(add(source, scaled(extent, 0.5)), eye);
         let side = sub(centre, scaled(axis, dot(axis, centre)));
-        let facing = fade((dot(side, side).sqrt() - 90.) / 205.);
-        let turn = facing * fade((0.87 - axial.abs()) / 0.25);
-        let normal = sub(forward, scaled(axis, turn * axial));
-        let normal = scaled(normal, 1. / dot(normal, normal).sqrt());
-        let aligned =
-            fade((axial.abs() - 0.77) / 0.14) * fade((1650. - dot(centre, centre).sqrt()) / 700.);
-        let margin = if quality <= 2 { 0.125 } else { 0.095 };
-        let margin = margin * (1. - 0.6 * aligned);
+        let distance = dot(side, side).sqrt();
+        let minor = size[u].min(size[v]);
+        let towards = dot(centre, forward) / dot(centre, centre).sqrt().max(0.01);
+        let turn = fade((distance / minor.max(144.) - 1.25) / 0.5) * fade((towards - 0.1) / 0.3);
+        let radial = scaled(side, 1. / distance.max(0.01));
+        let normal = add(scaled(forward, 1. - turn), scaled(radial, turn));
+        let normal = scaled(normal, 1. / dot(normal, normal).sqrt().max(0.01));
+        let axial = dot(axis, normal);
+        let aligned = fade((axial.abs() - 0.77) / 0.14);
+        let margin = 0.125 * (1. - 0.6 * aligned);
 
         let depth = dot(sub(source, eye), normal);
         let foot = depth + dot(extent, normal);
@@ -164,24 +165,20 @@ impl Planes {
         let close = (depth - radius).min(foot - radius);
         let span = (depth + radius).max(foot + radius) - close.max(0.);
         let distant = fade((close - 720.) / 1950.);
-        let samples = {
-            let base = match quality {
-                1 => 1.,
-                2 => 1.17,
-                _ => 2.35,
-            };
-            base * (0.85 + 0.32 * fade(close / 850.)) * (1. - 0.26 * distant)
+        let samples = 1.17 * (0.85 + 0.32 * fade(close / 850.)) * (1. - 0.26 * distant);
+        let coarse = span / samples;
+        let spacing = if quality == 3 {
+            (minor * 0.55).clamp(28., 110.)
+        } else {
+            minor.clamp(28., 152.)
         };
-        let fixed = if quality == 3 { 132. } else { 258. };
-        let step = (span / samples) * (1. - aligned) + fixed * aligned;
-        let from = close.max(0.) * (1. - aligned);
-
-        let gain = if quality == 1 { 0.72 } else { 2.20 };
-
-        let gain = gain
-            * step
-            * (1. + 0.35 * (-axial).max(0.).powi(4) + 0.7 * turn * axial * axial)
-            * fade((4608. - close) / 1024.);
+        let spacing = spacing * (0.35 + 0.65 * fade(axial.abs() / 0.7));
+        let across = fade((foot - depth).abs() / (0.35 * spacing));
+        let step = coarse - (coarse - spacing).max(0.) * across;
+        let from = close.max(0.) + 0.5 * (span - samples * step);
+        let gain = if quality == 1 { 0.9 } else { 2.20 };
+        let gain =
+            gain * step * (1. + 0.35 * (-axial).max(0.).powi(4)) * fade((4608. - close) / 1024.);
         Self {
             cone: None,
             end,
@@ -375,8 +372,8 @@ impl Planes {
         if far <= 2. || close >= 4608. {
             return;
         }
-        let count = (((far - from) / step) + 0.5).floor().min(12.) as usize;
-        let first = (((close - from) / step) - 0.5).ceil().max(0.) as usize;
+        let count = (((far.min(4608.) - from) / step) + 0.5).floor() as i32;
+        let first = (((close.max(1.) - from) / step) - 0.5).ceil() as i32;
         if first >= count {
             return;
         }

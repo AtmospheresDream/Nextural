@@ -23,14 +23,21 @@ impl Cone {
         forward: Vec3,
         quality: u8,
     ) -> Self {
-        let axial = dot(axis, forward);
         let along = dot(source, axis);
+        let radial = sub(source, scaled(axis, along));
+        let distance = dot(radial, radial).sqrt();
+        let outside = fade((distance / radius - 0.5) / 1.2);
+        let direction = add(
+            scaled(forward, 1. - outside),
+            scaled(radial, outside / distance.max(0.01)),
+        );
+        let forward = scaled(direction, 1. / dot(direction, direction).sqrt().max(0.01));
+        let axial = dot(axis, forward);
         let side = sub(forward, scaled(axis, axial));
         let mag = dot(side, side).sqrt();
         let centre = dot(side, source) / mag.max(0.001);
         let foot = radius + 0.15 * length;
-        let radial = sub(source, scaled(axis, along));
-        let offset = dot(radial, radial).sqrt() / foot;
+        let offset = distance / foot;
         let inside = 1. - fade((offset - 0.2) / 1.5);
         let vertical = fade((axial.abs() - 0.76 + 0.26 * inside) / (0.2 + 0.16 * inside));
         let margin = 0.195 - 0.045 * vertical;

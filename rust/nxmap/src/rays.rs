@@ -160,6 +160,77 @@ fn wisps(vertices: &[Vertex], eye: Vec3, time: f32, quality: u8, out: &mut Vec<R
 mod tests {
     use super::*;
 
+    fn beam_at(tri: &[RayCorner], eye: Vec3, ray: Vec3) -> bool {
+        let [a, b, c] = [0, 1, 2].map(|i| sub(tri[i].at, eye));
+        let weights = [cross(b, c), cross(c, a), cross(a, b)].map(|n| dot(n, ray));
+        let sum = weights.iter().sum::<f32>();
+        if sum * dot(a, cross(b, c)) <= 0. {
+            return false;
+        }
+        let w = weights.map(|v| v / sum);
+        if w.iter().any(|&v| v < -0.0001) {
+            return false;
+        }
+        let sample = |f: fn(&RayCorner) -> f32| dot(w, [0, 1, 2].map(|i| f(&tri[i])));
+        sample(|p| p.colour[0] as f32) > 2.
+            && (0.03..0.97).contains(&sample(|p| p.uv[0]))
+            && (0.52..0.98).contains(&sample(|p| p.uv[1]))
+    }
+
+    #[test]
+    fn slanted_beam_covers_its_projected_axis_from_every_side() {
+        let mut pane = opening();
+        let source = [0., 1086., 0.];
+        let travel = [318., -1085., 599.];
+        for (i, p) in pane[16..].iter_mut().enumerate() {
+            let centre = if i < 2 { source } else { add(source, travel) };
+            let sign = if i == 0 || i == 3 { -1. } else { 1. };
+            p.at = add(centre, scaled([86., 0., 143.], sign));
+        }
+        let mut out = Vec::new();
+        let mut checked = 0;
+        let angles = (0..360).step_by(15).flat_map(|yaw| {
+            (-30..=90)
+                .step_by(10)
+                .map(move |pitch| (yaw as f32, pitch as f32))
+        });
+        for (yaw, pitch) in std::iter::once((55.95, 28.24)).chain(angles) {
+            let (s, c) = yaw.to_radians().sin_cos();
+            let (v, h) = pitch.to_radians().sin_cos();
+            let forward = [-s * h, v, -c * h];
+            for (x, z) in [
+                (1737., 411.),
+                (0., 0.),
+                (86., 0.),
+                (-86., 0.),
+                (0., 143.),
+                (0., -143.),
+                (685., 0.),
+                (-685., 0.),
+                (0., 743.),
+                (0., -743.),
+            ] {
+                let eye = [277. + x, 140., 522. + z];
+                project(&pane, eye, forward, 0., 2, &mut out);
+                for i in 3..=17 {
+                    let ray = sub(add(source, scaled(travel, i as f32 / 20.)), eye);
+                    if dot(ray, forward) < 0.75 * length(ray) || length(ray) < 144. {
+                        continue;
+                    }
+                    checked += 1;
+                    assert!(
+                        out.as_chunks::<3>()
+                            .0
+                            .iter()
+                            .any(|tri| beam_at(tri, eye, ray)),
+                        "gap at {i}/20, eye {eye:?}, yaw {yaw}, pitch {pitch}"
+                    );
+                }
+            }
+        }
+        assert!(checked > 1000);
+    }
+
     fn opening() -> Vec<Vertex> {
         let mut vertices = Vec::new();
         let mut quad = |corners: [Vec3; 4], attr: [[f32; 2]; 4]| {
