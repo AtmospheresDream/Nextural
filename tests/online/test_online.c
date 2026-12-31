@@ -515,7 +515,7 @@ static void live(int i)
         nx_net_offer(net, &yard, 1);
     }
     nx_online_warm();
-    uint64_t longest = 0, late = 0;
+    uint64_t longest = 0, late = 0, restart = 0;
     for (int left = 0; !left;) {
         nx_net_peer peers[NX_NET_PEERS_MAX];
         uint8_t key[16];
@@ -529,6 +529,9 @@ static void live(int i)
             cfg.mod_set_hash[0] = 1;
             net = nx_net_create(&cfg);
             nx_online_warm();
+            restart = __real_nx_net_now_ms() - begun;
+            now = nx_net_now_ms();
+            begun = __real_nx_net_now_ms();
         }
         if (visiting && c == JOIN)
             nx_net_request(net, held, held != 0);
@@ -567,6 +570,10 @@ static void live(int i)
         took = __real_nx_net_now_ms();
         if (took > begun + late)
             late = took - begun;
+    }
+    if (restart) {
+        fprintf(stderr, "player %d: restart took %llu ms\n", i, (unsigned long long)restart);
+        CHECK(restart < 2000 + late);
     }
     CHECK(longest < 300 + late);
     fprintf(stderr, "player %d: the longest frame took %llu ms\n", i, (unsigned long long)longest);
@@ -1000,7 +1007,8 @@ static void crowd(int route, int cold, int wait_for_site)
             order(i, JOIN, code);
     }
     int ready = 0;
-    for (; __real_nx_net_now_ms() - start < (visiting ? 150000u : 60000u); nap(20)) {
+    uint64_t joining = wait_for_site ? __real_nx_net_now_ms() : start;
+    for (; __real_nx_net_now_ms() - joining < (visiting ? 150000u : 60000u); nap(20)) {
         ready = 0;
         for (int i = 1; i <= guests; ++i) {
             player p = look(i);
