@@ -331,19 +331,29 @@ local function players(dt,body)
         end
         views[id]={pos=pos,eye=eye or pos+v(0,61,0),dir=dir,at=floor.now}
     end
-    for id,p in r.people do
-        local pos = host and r.phase=="wave" and p.down and ((bodies[id] and bodies[id].pos) or p.at)
+    if not host or r.phase~="wave" then return views,helpers,scanned end
+    local first=r.nextRescue or 1
+    for i=0,24 do
+        local id=(first+i-1)%25+1
+        local p=r.people[id]
+        local pos = p and p.down and ((bodies[id] and bodies[id].pos) or p.at)
         if not pos then continue end
         local prior = views[p.helper]
-        if prior and rays<20 and length(pos-prior.pos)<=120 and not ray(pos,prior.pos) then
-            helpers[id]=p.helper
-            continue
+        if prior and length(pos-prior.pos)<=120 then
+            if rays>=20 then helpers[id]=false; continue end
+            r.nextRescue=id%25+1
+            if not ray(pos,prior.pos) then helpers[id]=p.helper; continue end
         end
-        for other,view in views do
+        local start=p.nextFriend or 1
+        for j=0,24 do
             if rays>=20 then break end
-            if other~=p.helper and length(pos-view.pos)<=120 and not ray(pos,view.pos) then
+            local other=(start+j-1)%25+1
+            local view=views[other]
+            if not view or other==p.helper or length(pos-view.pos)>120 then continue end
+            if crowd then r.nextRescue,p.nextFriend=id%25+1,other%25+1 end
+            if not ray(pos,view.pos) then
                 helpers[id]=other
-                if r.count>4 then break end
+                if crowd then break end
             end
         end
     end
@@ -420,21 +430,14 @@ local function track()
         if (m.check or 0)>r.age then continue end
         m.check=r.age+0.25
         local _,d = ground.nearest(floor.views,pos)
-        if d<=m.near-60 then m.near,m.since=d,r.age end
+        if d<=m.near-60 then m.near,m.since,m.move=d,r.age,nil end
         if not checked and r.age-m.since>=6 and next(floor.views) then
             checked=true
-            local height = waves.height[m.kind]
-            local hidden = true
-            for who,view in floor.views do
-                if rays>=60 or not ray(view.eye,pos,who) or not ray(view.eye,pos+v(0,48,0),who) then hidden=false; break end
-            end
-            floor.left=math.min(floor.left,61-rays)
-            if hidden then
-                local to = ground.pick(floor,height,0,pos,waves.lift[m.kind])
-                if to and m.ent:set_pos(to) then
-                    ground.used(floor,to,nil)
-                    m.near,m.since,r.moved=math.huge,r.age,r.moved+1
-                end
+            local to=ground.relocate(floor,m,pos,waves.height[m.kind],waves.lift[m.kind])
+            if m.move then m.check=r.age end
+            if to and m.ent:set_pos(to) then
+                ground.used(floor,to,nil)
+                m.near,m.since,r.moved=math.huge,r.age,r.moved+1
             end
         end
         if r.left<=3 then

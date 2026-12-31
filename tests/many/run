@@ -1,8 +1,10 @@
 #!/bin/bash
 set -euo pipefail
-root=$(cd "$(dirname "$0")/../.." && pwd)
+root=$(cd "$(dirname "$0")/../.." && pwd -P)
 cd "$root"
 : "${Z:?set Z to the test harness}"
+export Z
+Z=$(realpath -e -- "$Z")
 if [[ ${1:-} != --inside ]]; then
     exec "$Z/tools/smoke/turn" env -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID unshare -cn --keep-caps "$root/tests/many/run" --inside "$@"
 fi
@@ -27,14 +29,17 @@ unset SteamAppId SteamGameId SteamOverlayGameId SteamEnv LD_PRELOAD DISPLAY WAYL
 export PATH="$Z/tools/smoke/igpu:$PATH" __GLX_VENDOR_LIBRARY_NAME=mesa LP_NUM_THREADS=2 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null FOEHN_FENCE=off FOEHN_TRACE=fixes NEXTURAL_RUN=coop
 declare -a pids=() kinds=() games=() screens=(181 182 183 184)
 track() {
+    local exe
+    exe=$(realpath -e -- "$2")
     pids+=("$1")
-    kinds+=("$2")
+    kinds+=("$exe")
 }
 own() {
-    local pid=$1
+    local pid=$1 exe
+    exe=$(realpath -e -- "$2") || return 1
     [[ $pid =~ ^[0-9]+$ && $pid -gt 1 && -f /proc/$pid/status ]] &&
         [[ $(awk '/^PPid:/{print $2}' "/proc/$pid/status" 2>/dev/null) == "$$" ]] &&
-        [[ $(readlink "/proc/$pid/exe") == "$2" ]]
+        [[ $(readlink "/proc/$pid/exe") == "$exe" ]]
 }
 cleanup() {
     set +e

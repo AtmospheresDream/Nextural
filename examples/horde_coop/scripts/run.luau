@@ -216,7 +216,7 @@ function run.step(r, dt, helpers)
             local who = helpers[id] or 0
             local friend = r.people[who]
             if not friend or friend.down or who == id then who = 0 end
-            if who~=p.helper then p.helper,p.progress,p.rescue = who,0,true end
+            if helpers[id]~=false and who~=p.helper then p.helper,p.progress,p.rescue = who,0,true end
             if who~=0 then
                 local last = math.floor(p.progress*10)
                 p.progress += dt / (if has(friend,"M") then 1.5 else 3)

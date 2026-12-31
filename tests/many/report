@@ -2,6 +2,11 @@
 set -euo pipefail
 cd "$1"
 n=$2
+read -r expected real part <run
+[[ $expected == "$n" && $real =~ ^[1-4]$ && $real -le $expected ]]
+for ((i=0;i<real;i++)); do
+    [[ -s $i.log ]] || { echo "missing timing $i.log" >&2; exit 1; }
+done
 start=$(<start)
 first=$(((start+999)/1000+${3:-6}))
 last=$((first+${4:-20}))
@@ -32,7 +37,8 @@ END {
     printf "%d players %d seconds, host mean %.4f peak %.4f guest max down %.4f up %.4f Mbit/s, lost %d/%d, silent links %d\n",n,last-first,sum/(last-first),peak,v,u,lost,packets,blank
     if (blank) exit 1
 }' wire*
-for file in [0-9].log; do
+for ((i=0;i<real;i++)); do
+    file=$i.log
     for field in 1 2 3 4 5; do
         awk -v first="$first" -v last="$last" -v field="$field" '
         /many time/ {

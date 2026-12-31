@@ -4,7 +4,10 @@ MANY := $(BUILD)/many
 MANY_SRC := $(ACCEPT_NET_SRC) tests/many/guests.c
 MANY_OBJ := $(filter-out $(LOADER_W32)/rel/startup.o $(LOADER_W32)/rel/mod_net.o $(addprefix $(LOADER_W32)/rel/,mod_coop_text.o mod_testrun.o mod_steps.o),$(LOADER_REL_OBJ))
 
-.PHONY: many
+.PHONY: many test-many
+test-many: $(MANY)/bodies
+	tests/many/test $<
+
 many: $(MANY)/bodies $(MANY)/wsteam.dll $(MANY)/guests $(BUILD)/coop/relay $(BUILD)/tools/nxmap
 	$(MAKE) -C foehn build/foehn
 

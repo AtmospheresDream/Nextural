@@ -17,8 +17,9 @@ int main(int argc, char **argv)
     FILE *file = fopen(argv[3], "rb");
     if (!file || !start || players < 2 || players > 25)
         return 2;
-    while (fread(&f, 1, sizeof f, file) == sizeof f) {
-        if (f.magic != RECORD_MAGIC || f.players > 25 || f.monsters > 1024 ||
+    size_t got;
+    while ((got = fread(&f, 1, sizeof f, file)) != 0) {
+        if (got != sizeof f || f.magic != RECORD_MAGIC || f.players > 25 || f.monsters > 1024 ||
             fread(m, sizeof *m, f.monsters, file) != f.monsters || fread(p, sizeof *p, f.players, file) != f.players)
             return 2;
         if (f.players > most)

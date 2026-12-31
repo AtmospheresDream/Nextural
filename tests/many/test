@@ -1,0 +1,55 @@
+#!/bin/bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+bodies=$(realpath "$1")
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+failed=0
+reject() {
+    if "$@" >/dev/null 2>&1; then
+        echo "should have failed: $*"
+        failed=1
+    fi
+}
+cd "$work"
+printf REC1 >frame
+blank() { head -c "$1" /dev/zero; }
+{
+    blank 10
+    printf '\002\000\350\003'
+    blank 14
+    printf '\001'
+    blank 43
+    printf '\002'
+    blank 43
+} >>frame
+"$bodies" 2 1 frame
+cp frame header
+head -c 12 frame >>header
+reject "$bodies" 2 1 header
+cp frame payload
+head -c 70 frame >>payload
+reject "$bodies" 2 1 payload
+echo '2 2 horde' >run
+echo 1000 >start
+printf 'wire\n1000000 0 0 0 0 0 0\n2000000 1 1 0 1 1 0\n' >wire1
+echo 'many time 1500 1/1/1/1/1' >0.log
+cp 0.log 1.log
+"$here/report" "$work" 2 0 1 >/dev/null
+mv 1.log guest
+reject "$here/report" "$work" 2 0 1
+mv guest 1.log
+mv 0.log host
+reject "$here/report" "$work" 2 0 1
+source <(sed -n '/^own() {/,/^}/p' "$here/run")
+ln -s "$(command -v sleep)" sleeper
+./sleeper 0.5 &
+pid=$!
+for ((i=0;i<20;++i)); do
+    [[ $(readlink "/proc/$pid/exe") == "$(realpath sleeper)" ]] && break
+    sleep 0.01
+done
+own "$pid" "$work/sleeper" || { echo 'missed own process'; failed=1; }
+reject own "$pid" "$bodies"
+wait "$pid"
+exit "$failed"

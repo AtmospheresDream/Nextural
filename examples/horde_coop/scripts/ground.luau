@@ -197,6 +197,10 @@ local function farthest(g,spots,height,lift,offset,wait)
     return nil
 end
 
+local function reachable(s,p,d,lost)
+    return d>=450 and d<=1800 and s.walk<=d*1.6 and (not lost or (d>=500 and d<=1100 and length(p-lost)>=250))
+end
+
 local function pick(g,spots,height,wait,lost,lift)
     local n = #spots
     if n==0 or not next(g.views) or g.left<(if height then 12 else 4) then return nil end
@@ -212,7 +216,7 @@ local function pick(g,spots,height,wait,lost,lift)
         if height and (s.room or 0)<height then continue end
         local p = s.pos+offset
         local id,d = ground.nearest(g.views,p)
-        if d<450 or d>1800 or s.walk>d*1.6 or (lost and (d<500 or d>1100 or length(p-lost)<250)) then continue end
+        if not reachable(s,p,d,lost) then continue end
         local facing = (p-g.views[id].pos)/d
         local angle = if target then dot(facing,target) else 0
         if target and g.side and angle<0.4 then continue end
@@ -222,7 +226,7 @@ local function pick(g,spots,height,wait,lost,lift)
         if value>rank and free(g,p) then chosen,rank,dir,owner,exposed = s,value,facing,id,behind end
     end
     if chosen then
-        local trial=if g.crowd and not lost and not exposed then
+        local trial=if (g.crowd or lost) and not exposed then
             {spot=chosen,pos=chosen.pos+offset,height=height,lift=lift,at=g.now,checked={}} else nil
         if valid(g,chosen,height,exposed,owner,lift,trial) then return chosen.pos+offset,owner,dir end
         if not g.probe then chosen.visible=g.now+2 end
@@ -233,10 +237,10 @@ end
 function ground.pick(g,height,wait,lost,lift)
     local trial=g.probe
     g.probe=nil
-    if trial and not lost and wait<5 and trial.lift==lift and trial.height==height then
+    if trial and wait<5 and trial.lift==lift and trial.height==height then
         if g.left<(if height then 12 else 4) then g.probe=trial; return nil end
         local id,d = ground.nearest(g.views,trial.pos)
-        if id and d>=450 and d<=1800 and trial.spot.walk<=d*1.6 and free(g,trial.pos) then
+        if id and reachable(trial.spot,trial.pos,d,lost) and free(g,trial.pos) then
             if valid(g,trial.spot,height,false,id,lift,trial) then
                 return trial.pos,id,(trial.pos-g.views[id].pos)/d
             end
@@ -247,6 +251,30 @@ function ground.pick(g,height,wait,lost,lift)
     local pos,id,dir = pick(g,g.spots,height,wait,lost,lift)
     if pos or not g.lower or g.probe then return pos,id,dir end
     return pick(g,g.lower,height,wait,lost,lift)
+end
+
+function ground.relocate(g,m,pos,height,lift)
+    local move=m.move
+    if not move or g.now-move.at>1 or length(move.from-pos)>=48 then
+        move={from=pos,at=g.now,checked={}}
+        m.move=move
+    end
+    for id,view in g.views do
+        if move.checked[id] and length(move.checked[id]-view.eye)<48 then continue end
+        if g.left<2 then return nil end
+        if not cast(g,view.eye,pos,id) or not cast(g,view.eye,pos+up*48,id) then
+            m.move=nil
+            return nil
+        end
+        move.checked[id]=view.eye
+    end
+    if g.left<(if height then 12 else 4) then return nil end
+    local spawn=g.probe
+    g.probe=move.probe
+    local to=ground.pick(g,height,0,pos,lift)
+    move.probe,g.probe=g.probe,spawn
+    if not move.probe then m.move=nil end
+    return to
 end
 
 function ground.used(g,pos,dir)
