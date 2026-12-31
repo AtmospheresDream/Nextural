@@ -12,7 +12,7 @@ You'll need your own copy of Zortch. Nextural includes no game files and leaves 
 
 ## Install
 
-[Nextural 1.5.0](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.5.0) lets up to 25 people play together. Already on beta.3 or a later beta? Choose **MODS → Updates → Look now**. You can leave **Betas** off.
+[Nextural 1.5.1](https://github.com/AtmospheresDream/Nextural/releases/tag/v1.5.1) fixes the light beams you see when you look up. Already on 1.5.0, beta.3 or a later beta? Choose **MODS → Updates → Look now**. You can leave **Betas** off.
 
 Close the game. Download the archive for your computer from the [releases page](https://github.com/AtmospheresDream/Nextural/releases) and unpack it into a new folder outside the game's folder.
 
@@ -20,7 +20,7 @@ Close the game. Download the archive for your computer from the [releases page](
 
 You need Windows Vista with Service Pack 2, Windows 7 with Service Pack 1, or a later version of Windows. Both 32-bit and 64-bit work. Your processor needs SSE2 (Pentium 4, Athlon 64 or newer). On Vista and Windows 7 [a few things are different](#windows-vista-and-windows-7).
 
-1. Unpack all of `nextural-1.5.0-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
+1. Unpack all of `nextural-1.5.1-windows.zip` into a new folder of its own. Do not unpack it into the game's folder, and do not start the installer from inside the ZIP file.
 2. Double-click `install.cmd`. It looks for the game in your Steam libraries, next to its own folder, on the desktop and in `C:\Games`. If it does not find it, drag `Zortch.exe` from the game's folder onto `install.cmd`. To find that folder in Steam, right-click Zortch and choose **Manage → Browse local files**.
 3. Start the game in Steam as usual. **MODS** is at the bottom right of the main menu.
 
@@ -41,7 +41,7 @@ We've only tested these versions of Windows by setting Wine to Vista or Windows 
 - A secure connection to nextural.dev needs TLS 1.2. Vista doesn't include it, so you can't open **Get mods**, look for updates, host or join with a short code, or link an account. Publishing from Quarry and `nextural-publish` won't work either. You can [install mods from disk](#install-mods-from-disk), install updates by hand and play together with **Host with a forwarded port** and the old join code.
 - Microsoft's update [KB4056564](https://www.catalog.update.microsoft.com/Search.aspx?q=KB4056564) for Windows Server 2008 may add TLS 1.2 to Vista. We have not tried it, so please [tell us](https://github.com/AtmospheresDream/Nextural/issues) if it works for you.
 - Internet Explorer on Vista lacks TLS 1.2 too, so it cannot open nextural.dev. Firefox 52.9 ESR, the last release for Vista, includes its own support for TLS 1.2.
-- There is no way back from 1.5.0 to 1.0.2 on Vista and 7, because 1.0.2 needs Windows 8.
+- There is no way back from 1.5.1 to 1.0.2 on Vista and 7, because 1.0.2 needs Windows 8.
 - Windows 7 has TLS 1.2. If the game says that the connection is not safe, install any Windows updates and check the clock.
 - If the download page won't open on the old computer, download the ZIP file on another computer and copy it over.
 - If Notepad shows `mod.txt` or `loader.log` as one long line, open it in WordPad.
@@ -49,7 +49,7 @@ We've only tested these versions of Windows by setting Wine to Vista or Windows 
 
 ### Linux, with Steam and Proton
 
-Unpack `nextural-1.5.0-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
+Unpack `nextural-1.5.1-linux.tar.gz` in your home folder, open a terminal in the new folder and run:
 
 ```bash
 tools/nx-install install
@@ -67,7 +67,7 @@ Steam's **Verify integrity of game files** puts the original `wsteam.dll` back. 
 
 When an update is ready, choose **Update** on the main menu to download and check it. Choose **Start again** to run the new version. This also updates your mods from **Get mods**. Choose **Later** to put it off.
 
-The game tells you if the update is a beta and always asks before downloading it. Betas have had less testing. If you play together, you both need the same version.
+The game tells you if the update is a beta and always asks before downloading it. Betas have had less testing. Use the same beta as your friends.
 
 Choose **Later** for a reminder next time you start the game. **Not this one** skips that beta. **Never ask about betas** turns off beta prompts.
 
@@ -117,7 +117,7 @@ The ZIP stays there. For an update, take the old ZIP out first and choose **Chec
 
 ## Play with a friend
 
-The host needs at least one mod enabled. Guests can join from a fresh install. Use the same versions of Zortch and Nextural.
+The host needs at least one mod enabled. Guests can join from a fresh install. Use the same version of Zortch. Nextural 1.5.0 and 1.5.1 work together. For floors the game builds as you play, such as Bottomless, use the same version of Nextural too.
 
 For a game with new players, the host can get a mod under **MODS → Get mods**, enable it and restart. For example, try [Horde Co-op](examples/horde_coop). In Horde, the host holds **USE** to start the fight.
 
@@ -221,7 +221,7 @@ If something goes wrong, `mods/loader.log` and `mods/<name>/log.txt` say what ha
 
 **Quarry** is a separate map editor for Linux and Windows (Vista onwards). Draw a room on the plan and you'll see it in 3D straight away. Choose **View → Rules** to tell a door when to open. Press **F9** to play inside Quarry and **F10** to release the mouse.
 
-The tour walks you through your first map and shows you where to find the tools. Download [Quarry 1.0.0](https://github.com/AtmospheresDream/Nextural/releases/tag/quarry-1.0.0) or have a look at the [guide with pictures](docs/sdk/editor.md).
+The tour walks you through your first map and shows you where to find the tools. Download [Quarry 1.0.1](https://github.com/AtmospheresDream/Nextural/releases/tag/quarry-1.0.1) or have a look at the [guide with pictures](docs/sdk/editor.md).
 
 Choose **File → Publish...** to share a mod on [nextural.dev](https://nextural.dev). Sign in with Steam in your browser. Mods by strangers appear in **Get mods** after automatic checks. The security review is not finished. Only use mods from people you trust.
 

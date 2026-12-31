@@ -10,7 +10,7 @@ If you would rather write the map as a text file and build it in a terminal, see
 
 You need your own copy of Zortch. Quarry comes with everything else you need, so you can make a map without installing Nextural.
 
-1. Download Quarry 1.0.0 for [Windows](https://github.com/AtmospheresDream/Nextural/releases/download/quarry-1.0.0/quarry-1.0.0-windows.zip) or for [Linux](https://github.com/AtmospheresDream/Nextural/releases/download/quarry-1.0.0/quarry-1.0.0-linux.tar.gz).
+1. Download Quarry 1.0.1 for [Windows](https://github.com/AtmospheresDream/Nextural/releases/download/quarry-1.0.1/quarry-1.0.1-windows.zip) or for [Linux](https://github.com/AtmospheresDream/Nextural/releases/download/quarry-1.0.1/quarry-1.0.1-linux.tar.gz).
 2. Unpack the whole archive into a new folder outside the game folder. On Linux, keep it out of `/tmp` too.
 3. Start `quarry.exe` on Windows or `quarry` on Linux. Windows may warn about it, because the program is not signed. Choose **More info**, then **Run anyway**.
 

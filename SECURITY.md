@@ -8,7 +8,7 @@
 |-|-|
 | the newest 1.5.x | yes |
 | the newest 1.0.x | yes |
-| the newest 1.1 beta | update to 1.5.0 |
+| the newest 1.1 beta | update to 1.5.1 |
 | anything older | no |
 
 Everybody should leave 1.0.0 and 1.0.1. The review found faults in them that a mod, a map, another player or code behind Foehn's fence could use, and 1.0.2 repairs them. On Linux, run `tools/nx-install install` of the new version again, also if you only make mods: it takes programs out of the game's folder that a mod could have replaced there.
