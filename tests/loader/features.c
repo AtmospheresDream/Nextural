@@ -1696,7 +1696,9 @@ size_t __wrap_nx_session_players(nx_luau_net_peer *out, size_t cap)
     assert(guests <= cap);
     for (size_t i = 0; i < guests; ++i) {
         out[i] = (nx_luau_net_peer){.id = (uint32_t)i + 2, .ping = 1999};
-        strcpy(out[i].name, "WWWWWWWWWWWWWWWWWWWWWWWW");
+        static const char *const long_names[] = {"Badger Blue Mountain", "Badger Gold Mountain", "Silver Badger East", "Silver Badger West",
+                                                  "12345678901A123456789012", "12345678901B123456789012"};
+        strcpy(out[i].name, i < NX_COUNT(long_names) ? long_names[i] : "WWWWWWWWWWWWWWWWWWWWWWWW");
     }
     return guests;
 }
@@ -1809,6 +1811,12 @@ static void session_pages_test(nx_ctx *ctx)
     press(1150);
     shows("Choose a name");
     assert(drew("1999 ms") && !drew("Next"));
+    assert(drew("Badger Blue...") && drew("Badger Gold..."));
+    assert(drew("...Badger East") && drew("...Badger West"));
+    assert(drew("...901A1234...") && drew("...901B1234..."));
+    press(1160);
+    shows("Badger Blue Mountain");
+    press(BACK);
     press(1183);
     shows("Manage player");
     assert(drew("Mute") && drew("Kick") && drew("Ban"));
