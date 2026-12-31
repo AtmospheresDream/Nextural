@@ -11,7 +11,7 @@ You need [Nextural](https://github.com/AtmospheresDream/Nextural) 1.5.0 or later
 
 **Alone**, choose **MODS → Campaigns → Horde Co-op → Bite Club**, pick a skill and choose **New**. Or start another level as usual.
 
-**With friends**, everyone needs the same versions of Zortch, Nextural and the mods. The order can differ unless two mods change the same thing. See [Play with a friend](https://github.com/AtmospheresDream/Nextural#play-with-a-friend). The host chooses the level. With Nextural 1.5.0 or later you can play with up to 25 people, including the host.
+**With friends**, use the same versions of Zortch and Nextural. The host enables Horde Co-op. Guests can choose **Join with these mods** to use the host's set for this game. See [Play with a friend](https://github.com/AtmospheresDream/Nextural#play-with-a-friend). The host chooses the level. With Nextural 1.5.0 or later you can play with up to 25 people, including the host.
 
 The level's own monsters stay, so clear the area where you want to fight first.
 
