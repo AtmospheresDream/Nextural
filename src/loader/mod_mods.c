@@ -100,6 +100,8 @@ static void discovery_log(void *ctx, const char *line)
 int nx_active_save(const nx_mod_active *active)
 {
     static const char path[] = "mods/active.txt", old[] = "mods/active.old.txt";
+    if (nx.ctx->visiting)
+        return 1;
     if (nx.list_damaged && !nx_file_io.replace_file(NULL, path, old))
         return 0;
     if (nx_mod_active_write_trace(nx.directory, active, nx.trace_vfs)) {
