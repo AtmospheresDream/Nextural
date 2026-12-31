@@ -106,12 +106,12 @@ else
 	: > "$LOG"
 	unset FOEHN_UPDATES
 fi
-export FOEHN_AGAIN=on
+export FOEHN_AGAIN=ready
 "$FOEHN" "$GAME" "$@" >> "$LOG" 2>&1
 CODE=$?
 if [ $CODE = 0 ] || [ $CODE = 75 ]; then
 	[ "$FOEHN" = "$GIVEN" ] || "$UPDATE" --ended "$FOEHN" 2>> "$LOG"
-	[ $CODE = 0 ] || exec "$HERE/tools/play" "$GAME" "$@"
+	[ $CODE = 0 ] || FOEHN_AFTER=1 exec "$HERE/tools/play" "$GAME" "$@"
 	exit 0
 fi
 {

@@ -496,7 +496,7 @@ void nx_menu_presented(void)
         return;
     release_lock("first menu frame");
     if (!reached)
-        nx_update_reached(g_ctx.test_run);
+        nx_update_reached(g_ctx.test_run || g_ctx.visiting);
     reached = 1;
 }
 
@@ -653,7 +653,7 @@ static void begin(void)
         return;
     }
     nx_log("enabled mods: %u", g_ctx.enabled_mods);
-    g_lock_released = g_ctx.test_run == NX_RUN_AUTHOR;
+    g_lock_released = g_ctx.test_run == NX_RUN_AUTHOR || g_ctx.visiting;
     g_lock_written = g_ctx.enabled_mods && !read_only ? g_lock_released || write_lock() : 0;
     if (nx_decide_late(g_ctx.enabled_mods, g_lock_written, &why) == NX_MODE_MENU_ONLY) {
         if (read_only || why == NX_R_LOCK_FAILED) {

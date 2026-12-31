@@ -6,6 +6,7 @@
 #include "../net/nx_net.h"
 #include "../online/nx_online.h"
 #include "mod_match.h"
+#include "mod_visit.h"
 #include "mod_online.h"
 #include <stdarg.h>
 #include <stdlib.h>
@@ -339,7 +340,7 @@ static void mod_list(void)
         set_page(CAMPAIGNS);
     int plays = nx.ctx->mode == NX_MODE_MODDED;
     if ((plays || (!nx.ctx->safe_mode && !nx.ctx->unsupported)) && button(3, 154, 330, 152, "Multiplayer")) {
-        if (plays)
+        if (plays || nx_probe_open())
             set_page(NETWORK);
         else
             nx_notice("Multiplayer needs at least one mod. Switch one on and start the game again.");
@@ -938,6 +939,15 @@ static void come_back(int modded)
     coming = pending = returning = scan_failed = 0;
     undo_len = 0;
     invitation[0] = 0;
+    if (nx.ctx->visiting) {
+        const char *resume_code = nx_visit_code(&join_direct);
+        if (modded && valid_code(resume_code)) {
+            strcpy(code, resume_code);
+            join_parts = 0;
+            coming = 1;
+        }
+        return;
+    }
     if (!nx_file_read(COME_BACK, sizeof saved, &kept, &len))
         return;
     if (!remove_join()) {
@@ -1128,6 +1138,8 @@ static void fitted(int x, int y, int width, char *name)
     text(x, y, size, name, strlen(name));
 }
 
+#include "visit.inc"
+
 static void guests_page(int down)
 {
     nx_luau_net_peer players[NX_NET_PEERS_MAX];
@@ -1167,10 +1179,26 @@ static void hosting(int down, const nx_online_view *v)
         exit_button(260 + down, 240);
         y += 30;
     }
+    size_t playing = n;
+    n += (size_t)nx_net_getting(nx_session_net(), -1, NULL);
     size_t rows = 6;
     if (offset >= n || offset % rows)
         offset = 0;
     for (size_t i = 0; i < n; ++i) {
+        if (i >= playing) {
+            if (i >= offset && i < offset + rows) {
+                int yrow = 188 + down + 32 * (int)(i - offset);
+                int index = (int)(i - playing);
+                nx_net_getting(nx_session_net(), index, s);
+                fitted(280, yrow, 232, s);
+                block(280, yrow + 15, 232, 1, "getting mods");
+                if (button(1100 + (unsigned)index, 520, yrow, 100, "Free")) {
+                    nx_net_release(nx_session_net(), index);
+                    return;
+                }
+            }
+            continue;
+        }
         came_through |= nx_net_way(nx_session_net(), (int)peers[i].id) == NX_NET_STEAM;
         if (i < offset || i >= offset + rows)
             continue;
@@ -1221,7 +1249,15 @@ static void network(void)
     nx_steps_background();
     aside = aside && !status && nx_match_lines();
     label(20, "Multiplayer");
-    if (page == NETWORK && button(87, 398, 8, 222, nx_chat_enabled() ? "Text chat: on" : "Text chat: off") &&
+    if (page == NETWORK && visit_page) {
+        visit_screen();
+        return;
+    }
+    if (page == NETWORK && nx.ctx->visiting && !status && (!v.step || v.step == NX_ONLINE_FAILED)) {
+        own_mods();
+        return;
+    }
+    if (page == NETWORK && !nx.ctx->visiting && button(87, 398, 8, 222, nx_chat_enabled() ? "Text chat: on" : "Text chat: off") &&
         !nx_chat_toggle())
         nx_notice("Could not save the chat setting. It lasts until you close the game.");
     if (page == BANS && status == 1) {
@@ -1331,7 +1367,9 @@ static void network(void)
             paragraph(40, 2, apart());
         else
             down = note(40, 6);
-        if (button(37, 20, 96 + down, 210, "Host")) {
+        if (nx.ctx->mode == NX_MODE_MENU_ONLY)
+            block(20, 96 + down, 210, 2, "Enable a mod to host.");
+        else if (button(37, 20, 96 + down, 210, "Host")) {
             if (nx_online_there())
                 set_page(HOST);
             else
@@ -1361,8 +1399,7 @@ static void network(void)
         if (nx_match_kept())
             own_order(262 + down);
         else
-            paragraph(262 + down, 4, "Everyone needs the same mods switched on. Choose Host and send the code to the others. "
-                                     "They choose Join.");
+            paragraph(262 + down, 4, "Join with the host's mods for one game.");
         if (nx_online_there() && button(77, 20, 330 + down, 210, "Account")) {
             came_from = NETWORK;
             set_page(ACCOUNT);
@@ -1496,8 +1533,10 @@ static void catch_click(void)
 static void draw(void)
 {
     catch_click();
-    if (nx_main_thread() && nx.ctx->mode == NX_MODE_MENU_ONLY)
+    if (nx_main_thread() && nx.ctx->mode == NX_MODE_MENU_ONLY) {
         nx_link_poll();
+        nx_probe_poll();
+    }
     if (!nx_main_thread() || !on_main_page()) {
         const int *shown = (const int *)(uintptr_t)nx_addr_of("menu.page");
         static int last;
@@ -1514,7 +1553,9 @@ static void draw(void)
     }
     nx_campaign_menu_ready();
     if (coming == 1 && page != QUESTION) {
+        consent = nx.ctx->visiting;
         join_again();
+        consent = 0;
     } else if (coming == 2) {
         open_join();
         coming = 0;
@@ -1524,7 +1565,7 @@ static void draw(void)
         if (!nx_session_state() && (!v.step || v.step == NX_ONLINE_FAILED))
             restore_order();
     }
-    if (nx_menu_pending() && page != MAIN && page != CONFLICTS) {
+    if (!nx.ctx->visiting && !visit_page && nx_menu_pending() && page != MAIN && page != CONFLICTS) {
         nx_mod_id id = "";
         if (page == DETAIL)
             strcpy(id, nx_menu_set()->mods[selected].folder);
@@ -1574,7 +1615,7 @@ static void draw(void)
                 snprintf(say, sizeof say, "%s", *nx_session_note() ? nx_session_note() : *nx_online_line() ? nx_online_line() : update_line());
             block(12, 200, 200, 14, say);
             if (button(0, 512, 440, 120, "MODS"))
-                set_page(LIST);
+                set_page(nx.ctx->visiting || visit_page ? NETWORK : LIST);
             nx_coop_exit_line(say, sizeof say);
             label(6, "%s", say);
         }
@@ -1659,6 +1700,15 @@ static void draw(void)
     default:
         network();
         break;
+    }
+    if (visit_page || nx.ctx->visiting) {
+        if (page == previous && visit_page != STARTING && button(1, 20, 424, 130, "Back")) {
+            if (visit_page)
+                leave_offer();
+            else
+                set_page(MAIN);
+        }
+        return;
     }
     if (pending) {
         if (button(RESTART, 170, 424, 170, "Cancel join"))
@@ -1766,6 +1816,7 @@ static void observe(nx_ctx *ctx, int tick)
 
 static int init(nx_ctx *ctx)
 {
+    visit_page = NO_VISIT;
     come_back(ctx->mode == NX_MODE_MODDED);
     return orig_frame ? 0 : -1;
 }

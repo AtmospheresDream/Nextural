@@ -8,6 +8,18 @@ static uint64_t skipped_ms;
 static int job_ready, job_opened, job_stopped, job_installed = -1;
 static unsigned job_flags, job_added;
 
+int nx_job_visit(nx_visit_work task) { return task != NULL; }
+int nx_job_compare(nx_get_version a, nx_get_version b) { return memcmp(&a, &b, sizeof a); }
+int nx_job_cancelled(void) { return 0; }
+uint8_t *nx_job_catalogue(size_t *len) { *len = 0; return NULL; }
+uint8_t *nx_job_archive(const nx_get_mod *m, uint32_t before, uint32_t total)
+{
+    (void)m;
+    (void)before;
+    (void)total;
+    return NULL;
+}
+int nx_again_returning(void) { return 0; }
 int nx_job_ready(void) { return job_ready; }
 const char *nx_job_test(void) { return NULL; }
 static int job_begun;

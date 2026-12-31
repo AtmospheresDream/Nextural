@@ -58,6 +58,7 @@ typedef struct nx_ctx {
     const wchar_t *mods_dir;
     int in_level;
     int test_run;
+    int visiting;
 } nx_ctx;
 
 typedef struct nx_module {

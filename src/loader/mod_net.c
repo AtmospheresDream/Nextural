@@ -5,6 +5,7 @@
 #include "mod_coop_name.h"
 #include "mod_coop_breakables.h"
 #include "mod_match.h"
+#include "mod_visit.h"
 #include "mod_online.h"
 #include "mod_replica.h"
 #include "nx_menu.h"
@@ -301,6 +302,7 @@ static int newer_than_mine(nx_get_build v) { return nx_job_any(v) && nx_job_rank
 static void explain(const char *reason)
 {
     static const char *const text[][2] = {
+        {"visit", "Checking the host's mods."},
         {"full", "The session is full. Try again when somebody has left."},
         {"build", "Refused: you and the host have different versions of Zortch itself. Let Steam update the game on both "
                   "computers, then try again."},
@@ -349,6 +351,8 @@ static void explain(const char *reason)
     if (!strcmp(reason, "banned") && nx_net_unproven(session))
         snprintf(line, sizeof line, "Refused: the host has banned you or somebody else in your home. The host can let you in. "
                                     "If it was not you, start Steam and then the game again, or sign in under Account.");
+    if (!strcmp(reason, "visit"))
+        nx_menu_offer();
     if (!strcmp(reason, "mods"))
         their_mods();
     if (!strcmp(reason, "order"))
@@ -1029,6 +1033,7 @@ static int open_session(uint32_t local, uint16_t port)
     memset(refusals, 0, sizeof refusals);
     set_order();
     nx_steps_background();
+    nx_visit_host(session);
     error = nx_net_host(session, local, port, own_name("Host"), map, nx_net_now_ms());
     if (error)
         return error;
@@ -1112,6 +1117,8 @@ int nx_session_enter(nx_place at, const uint8_t secret[16])
 {
     note[0] = 0;
     joining_port = at.port;
+    if (nx_job_ready())
+        nx_net_request(session, nx.ctx->visiting ? nx_trip.offer.place : 0);
     nx_net_set_limit(session, NX_NET_PEERS_MAX);
     set_order();
     nx_steps_background();
@@ -1214,6 +1221,55 @@ static void follow_steam(void)
         nx_log("%s", line);
 }
 
+static int probing;
+
+static void probe_ended(void *ctx, const char *reason)
+{
+    (void)ctx;
+    if (!nx_online_ended(reason))
+        explain(reason);
+}
+
+int nx_probe_open(void)
+{
+    if (session)
+        return probing;
+    if (!nx_job_ready() || !nx.ctx->table || nx.ctx->enabled_mods || nx.ctx->safe_mode || nx.ctx->unsupported)
+        return 0;
+    nx_get_build own = nx_job_base(NX_VERSION);
+    nx_net_config cfg = {.max_peers = NX_NET_PEERS_MAX,
+                         .version = {own.version.major, own.version.minor, own.version.patch, own.beta},
+                         .cb = {.session_end = probe_ended, .proven = proven}};
+    memcpy(cfg.game_build, nx.ctx->table->exe_sha256, 32);
+    session = nx_net_create(&cfg);
+    probing = session != NULL;
+    return probing;
+}
+
+void nx_probe_poll(void)
+{
+    if (!probing)
+        return;
+    nx_online_poll(nx_net_now_ms());
+    follow_steam();
+    follow_online();
+    nx_net_poll(session, nx_net_now_ms());
+    if (nx_session_state() == NX_NET_JOINED) {
+        nx_session_leave();
+        nx_session_say("Switch on a mod before you play.");
+    }
+}
+
+void nx_probe_end(void)
+{
+    if (probing) {
+        nx_online_end(1500);
+        nx_net_destroy(session);
+        session = NULL;
+        probing = 0;
+    }
+}
+
 static void serve(void)
 {
     nx_online_poll(nx_net_now_ms());
@@ -1296,6 +1352,10 @@ void nx_session_idle(void)
         now - framed_at < 250 || now - idled_at < 16)
         return;
     idled_at = now;
+    if (probing) {
+        nx_probe_poll();
+        return;
+    }
     nx_luau_net_remote(nx.host, 1);
     coop_frame(0);
     nx_luau_net_remote(nx.host, 0);

@@ -59,7 +59,7 @@ static void flush_log(void)
     nx_mod_record *m = nx_slot(log_mod);
     size_t len = log_len;
     log_len = 0;
-    if (!m || !len)
+    if (!m || !len || nx.ctx->visiting)
         return;
     snprintf(path, sizeof path, "mods/%s/log.txt", m->folder);
     if (!log_opened[log_mod]) {

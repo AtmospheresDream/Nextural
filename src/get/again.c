@@ -62,6 +62,17 @@ int nx_again_box(const char *text)
     return MessageBoxA(NULL, text, "Nextural", MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND | MB_TOPMOST) == IDYES;
 }
 
+static int after;
+
+int nx_again_returning(void)
+{
+    wchar_t mode[16];
+    if (foehn("FoehnAgain"))
+        return GetEnvironmentVariableW(L"FOEHN_AFTER", mode, 16) == 1 ||
+               (GetEnvironmentVariableW(L"FOEHN_AGAIN", mode, 16) == 2 && !wcscmp(mode, L"on"));
+    return after;
+}
+
 void nx_again_wait(void)
 {
     wchar_t old[16];
@@ -71,6 +82,7 @@ void nx_again_wait(void)
     if (!open || !n || n >= 16)
         return;
     SetEnvironmentVariableA(AFTER, NULL);
+    after = 1;
     it = open(SYNCHRONIZE, FALSE, wcstoul(old, NULL, 10));
     if (!it)
         return;

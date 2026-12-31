@@ -42,6 +42,7 @@ void nx_update_back(void);
 int nx_update_beta(nx_update_view *v);
 
 int nx_again_can(void);
+int nx_again_returning(void);
 int nx_again(void);
 int nx_again_box(const char *text);
 

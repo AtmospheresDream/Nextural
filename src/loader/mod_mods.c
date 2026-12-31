@@ -1,4 +1,6 @@
+#define NX_LUAU_NET_NAMESPACED
 #include "nx_menu.h"
+#include "mod_visit.h"
 #include "../get/nx_job.h"
 #include <stdarg.h>
 #include <stdlib.h>
@@ -12,6 +14,7 @@ static nx_mod_set preview;
 static unsigned seen;
 static int scanned, changed;
 static char game[sizeof nx.directory];
+const char *nx_game_folder(void) { return game; }
 nx_mod_error nx_mod_preview_ready(nx_mod_set *, const char *, const char *, int32_t, const uint8_t *);
 
 nx_mod_set *nx_menu_set(void) { return scanned ? &preview : &nx.set; }
@@ -197,8 +200,11 @@ static int discover(nx_ctx *ctx)
     snprintf(game, sizeof game, "%.*s", (int)n, nx.directory);
     if (!n)
         strcpy(game, "./");
-    nx_job_begin(game, !ctx->safe_mode && !ctx->unsupported);
-    if (nx_mod_discover_trace(&nx.set, nx.directory, (int32_t)ctx->build, discovery_log, NULL,
+    char folder[sizeof nx.directory];
+    int allowed = !ctx->safe_mode && !ctx->unsupported;
+    ctx->visiting = nx_visit_begin(game, folder, sizeof folder, allowed && nx_job_ready() && !nx_author());
+    nx_job_begin(game, ctx->visiting ? 2 : allowed);
+    if (nx_mod_discover_trace(&nx.set, ctx->visiting ? folder : nx.directory, (int32_t)ctx->build, discovery_log, NULL,
                               &nx.trace_vfs))
         return -1;
     for (size_t i = 0; i < nx.set.active.enabled_count; ++i) {
@@ -219,6 +225,7 @@ static int discover(nx_ctx *ctx)
 static void shutdown(nx_ctx *ctx)
 {
     (void)ctx;
+    nx_probe_end();
     nx_job_end();
     nx_mod_set_free(&preview);
     scanned = 0;

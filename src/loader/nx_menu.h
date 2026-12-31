@@ -5,6 +5,8 @@
 nx_mod_set *nx_menu_set(void);
 int nx_menu_scan(void);
 void nx_menu_joined(void);
+void nx_menu_offer(void);
+int nx_menu_visit_escape(void);
 void nx_menu_changed(void);
 int nx_menu_pending(void);
 size_t nx_menu_order(size_t out[NX_MODS_DISCOVERY_MAX]);
