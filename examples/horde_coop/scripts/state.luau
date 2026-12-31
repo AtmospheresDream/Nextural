@@ -14,12 +14,15 @@ end
 function state.publish(r,now)
     local stage = r.phase..r.wave
     local changed = sent.stage~=stage or sent.id~=r.id
-    local roster = ""
-    for i=1,#ids do
-        local p = r.people[i]
-        if p then
-            roster ..= ids:sub(i,i)
-            if changed then p.dirty=true end
+    local roster = sent.roster
+    if changed or sent.seats~=r.seats or sent.count~=r.count then
+        roster = ""
+        for i=1,#ids do
+            local p = r.people[i]
+            if p then
+                roster ..= ids:sub(i,i)
+                if changed then p.dirty=true end
+            end
         end
     end
     local second = math.floor(now)
@@ -31,8 +34,10 @@ function state.publish(r,now)
             parts[i+3] = if k=="time" or k=="age" or k=="combo" or k=="deadline" then math.floor(n*100+0.5) else n
         end
         if not sync.var("state",table.concat(parts,",")) then return end
-        sent={stage=stage,id=r.id,second=second,roster=roster,left=r.left,boss=r.boss,score=r.score,chain=r.chain,blocked=r.blocked}
+        sent={stage=stage,id=r.id,second=second,roster=roster,seats=r.seats,count=r.count,
+            left=r.left,boss=r.boss,score=r.score,chain=r.chain,blocked=r.blocked}
     end
+    local rowsLeft = if r.count>9 then 5 else 9
     for i,p in r.people do
         if not p.dirty and not (p.rescue and now>=(p.nextRow or 0)) then continue end
         local parts = {r.id,stage}
@@ -42,6 +47,8 @@ function state.publish(r,now)
         table.insert(parts,p.name or "")
         if not sync.var("row"..i,table.concat(parts,",")) then return end
         p.dirty,p.rescue,p.nextRow=false,false,now+0.25
+        rowsLeft-=1
+        if rowsLeft==0 then break end
     end
 end
 
