@@ -337,9 +337,7 @@ static void explain(const char *reason)
     }
     if (!was_joined && !strcmp(reason, "timeout"))
         snprintf(line, sizeof line,
-                 "No answer. Is the host still playing? Each new session has a new join code, so ask for the "
-                 "latest. If that is the one you used, the host has to bring the game's window to the front, or "
-                 "UDP port %u is blocked at the host.",
+                 "No answer. Ask the host for the current join code. If it is the same, ask them to check UDP port %u.",
                  (unsigned)joining_port);
     if (!strcmp(reason, "version") && nx_net_host_version(session, theirs)) {
         if (!nx_job_rank(build_of(theirs), nx_job_base(NX_VERSION)))

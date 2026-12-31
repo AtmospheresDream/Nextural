@@ -1756,14 +1756,12 @@ static void session_pages_test(nx_ctx *ctx)
         "WWWWWWWWWWWWWWWWWWWWWWWW cannot follow you: you have different versions of Nextural, and each builds its own "
         "floors here. You both need the same version. Yours is 10.10.10."};
     static const char no_answer[] =
-        "No answer. Is the host still playing? Each new session has a new join code, so ask for the latest. If that is "
-        "the one you used, the host has to bring the game's window to the front, or UDP port 65535 is blocked at the "
-        "host.";
+        "No answer. Ask the host for the current join code. If it is the same, ask them to check UDP port 65535.";
     press(0);
     press(MULTIPLAYER);
     pretended_note = no_answer;
     press(-1);
-    assert(drew("is blocked at the host.") && drew("The name other players see"));
+    assert(drew("UDP port 65535.") && drew("The name other players see"));
     for (pretended = 1; pretended <= 3; ++pretended)
         for (size_t i = 0; i < NX_COUNT(notes); ++i)
             for (guests = 0; guests < NX_NET_PEERS_MAX; ++guests)
