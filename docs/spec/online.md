@@ -152,7 +152,7 @@ A linked host renews its statement after 12 hours or immediately after sleep. On
 **Guest retries**
 
 - Retry `knock` once after 2 s on no reply, 404, 409 or 503. A host may need time to reopen a lost room.
-- On 429, retry `knock` or `sign` once after 12 s. Show "The service takes no more requests now."
+- On 429, retry `knock` or `sign` once after 12 s. A guest returning with session mods retries a full queue (409) after 2.5–4.6 s and a rate limit (429) after 12 s. After 65 s the ordinary retry rule applies. Show "The service takes no more requests now."
 - After 8 s without a connection on the relay or directly, knock once more with a fresh nonce. On Steam there is one attempt of 12 s.
 - Each way that fails leads to the next one. A direct connection is tried only if the guest has switched it on, and then first.
 - A guest who has neither Steam nor the relay knocks once without any way, to hear whether the room exists and whether the host allows direct connections.

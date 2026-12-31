@@ -137,6 +137,8 @@ There is no button that opens a browser, because Foehn may not start programs. I
 
 ## 6. Foehn
 
+For a [one-session mod set](get-mods.md#joining-with-the-hosts-mods), `tools/play` exports `FOEHN_AGAIN=ready`. Only the start after exit code 75 carries `FOEHN_AFTER=1`. Windows uses the existing child process handover. A normal start discards an unused automatic handover. Older launchers with `FOEHN_AGAIN=on` cannot distinguish those starts and use the same ten-minute limit as a manual restart.
+
 The game loads the list and `foehn.zip` as data and lays them into `nextural/for-foehn/`. Before the next start `tools/play` calls `bin/nextural-update GAME_FOLDER bin/foehn`, which runs outside the fence, asks no network, and prints the path of the Foehn to start. `nx_update_outside` does the work:
 
 1. The folder `${XDG_DATA_HOME:-~/.local/share}/nextural/versions` must belong to the user, be closed to others (0700), and lie outside the game's folder and `/tmp`. Otherwise it prints the given path.

@@ -92,6 +92,16 @@ A strict kind of ZIP, which a player can also unpack into `mods/` by hand. Whate
 
 For unsigned ZIPs, **From disk** also accepts entries for folders, times and file attributes, comments and data descriptors. It checks both headers against the contents and counts even the files it leaves out towards the limits. It orders the paths before working out the folder hash. The same checks on paths within the mod and file types apply.
 
+## Joining with the host's mods
+
+A [session offer](net.md#session-offers) gives only ids, versions and full tree hashes. The Get mods worker checks installed folders first, including disabled mods. It ignores saves, store.dat and log.txt. It reads the signed lists only for missing versions. The owner's list may still carry an older release. The open list must have the requested release and a valid maker signature. An unavailable release or a changed tree blocks the join. The host cannot supply an address, filename or ZIP.
+
+Only **Join with these mods** starts archive transfers. Use the usual signed archive reader, including the open list's smaller limits and program ban. Limit the whole set to 256 MiB in transfers and 512 MiB unpacked. Recheck local copies as well. A visit does not approve the maker for future installs.
+
+Create a new `modsget/visit-xxxxxxxx` for the session with its own `active.txt` and `loadorder.txt`. Never move it into `mods`. Before discovery the new process consumes the private, checksummed `mods/visit.txt` once. Check its age, restart mode, order, selection and every tree. The limit is ten minutes even for a manual restart. There is no second automatic restart on a failed join.
+
+A visit holds the usual shared lock and leaves pending installs alone. Its scripts have no access to the player's normal store through the load and save hooks. Co-op saves follow the existing co-op rules. Ordinary startup ignores the temporary folder and removes marked visit directories under the exclusive recovery lock. A crash or partial write therefore needs no restoration of the normal selection.
+
 ## Installing
 
 1. The archive is in memory and stays there, so that nobody can change it between the check and the use.

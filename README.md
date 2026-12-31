@@ -117,17 +117,19 @@ The ZIP stays there. For an update, take the old ZIP out first and choose **Chec
 
 ## Play with a friend
 
-For **Multiplayer**, enable at least one mod. Everyone needs matching versions of Zortch, Nextural and each mod. The order only matters if two mods change the same thing. If that stops you joining, choose **Use the host's order**. **My order back** restores yours afterwards.
+The host needs at least one mod enabled. Guests can join from a fresh install. Use the same versions of Zortch and Nextural.
 
-`examples/hello_world` is enough for playing the normal game together. [Horde Co-op](examples/horde_coop) is a separate download for 1.1.0-beta.5 or newer. Everyone installs it, enables it and restarts. The host holds **USE** to start the fight.
+`examples/hello_world` is enough for playing the normal game together. [Horde Co-op](examples/horde_coop) is a separate download for 1.1.0-beta.5 or newer. The host installs it, enables it and restarts. The host holds **USE** to start the fight.
 
 1. To host, choose **MODS → Multiplayer → Host → Host online → Copy code**. Send the code in chat or read it out. It's twelve letters and digits. Friends can join while you have the game in the background, but play pauses for everyone until you bring the window back to the front.
 2. The others copy the code and choose **MODS → Multiplayer → Join → Paste → Join session**.
 3. The host goes back to the main menu and starts a map, or a campaign under **MODS → Campaigns**. The others come along.
 
-If the game lists different mods, open **Get mods**. Install or update the mods your friend uses, then choose **Enable** for each new mod. Check whether it needs another mod. You can also switch mods on or off under **MODS**.
+If your mods differ, check the makers, versions and download size. **Join with these mods** gets the missing files from the signed lists, restarts the game and joins you automatically. You can join partway through a map. Press **Escape** to stop a download. If asked to start the game yourself, do it within ten minutes.
 
-Go back to **Multiplayer** and choose **Start & join** or **Use the host's order**. The game restarts once and retries your join code. If you see **Save code**, choose it and restart the game yourself. **Cancel join** clears the saved code. If the session has ended, ask your friend for a new code. With an older host or a very long list of mods, the game may only find out about a different order when it tries to join again.
+Your installed versions, switches and load order stay as they were. After leaving, open **MODS** and choose **Back to my mods**, or just start the game normally next time. The host sees **getting mods** while a place is held. **Free** releases a place early. Otherwise it expires after ten minutes.
+
+For a private mod or a version the site no longer has, ask the host to upload it or share the ZIP. Check who made it before using **From disk**. A mod can run scripts. On Vista, get the ZIP on another computer. An older game or a host with more than 13 mods uses the original list of differences. Match those mods under **MODS** and use **Start & join** or **Use the host's order** if offered.
 
 Up to 25 people can play together, including the host. Before hosting, set **Player limit** on the Multiplayer page to any number from 2 to 25. The game remembers your choice. A mod can set a lower limit.
 
