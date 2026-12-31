@@ -955,7 +955,7 @@ static void cancel_visit(int relay)
     order(0, HOST, NULL);
     CHECK(until(0, NX_ONLINE_WAITING, NX_WHY_NONE, 15000));
     order(1, JOIN, look(0).view.code);
-    for (int i = 0; i < 2000 && strcmp(look(1).ended, "visit"); ++i)
+    for (int i = 0; i < 2000 && (strcmp(look(1).ended, "visit") || look(0).getting != 1); ++i)
         nap(10);
     CHECK(!strcmp(look(1).ended, "visit") && look(0).getting == 1);
     nap(1000);
