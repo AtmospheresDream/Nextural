@@ -182,7 +182,7 @@ static void check_index(nx_vfs_root *root, const nx_vfs_index *index,
         const char *name = strrchr(path, '/');
         if (mod->format == 1 && name && (!strcasecmp(name, "/map.mdx4") || !strcasecmp(name, "/map.zone")) &&
             nx_content_needs_two(!strcasecmp(name, "/map.zone"), data, len))
-            report(diag, path, "this map needs Nextural 1.1.0-beta.11 or newer. Set format = 2 in mod.txt");
+            report(diag, path, "this map needs Nextural 1.5.0 or newer. Set format = 2 in mod.txt");
         if (name && (!strcasecmp(name, "/mover.script") || !strcasecmp(name, "/map.zone")) &&
             !check_pair(root, index, path, data, len, mod->id))
             report(diag, path, "the loader leaves lines out");
