@@ -1608,7 +1608,7 @@ static void draw(void)
             else if (!nx_session_state() || !nx.ctx->in_level)
                 snprintf(say, sizeof say, "%s", *nx_session_note() ? nx_session_note() : *nx_online_line() ? nx_online_line() : update_line());
             block(12, 200, 200, 14, say);
-            if (nx_session_state() == NX_NET_HOSTING && button(OPEN_PLAYERS, 348, 440, 152, "Players"))
+            if (nx_session_state() == NX_NET_HOSTING && button(OPEN_PLAYERS, 512, 402, 120, "Players"))
                 open_players();
             if (button(0, 512, 440, 120, "MODS"))
                 set_page(nx.ctx->visiting || visit_page ? NETWORK : LIST);
