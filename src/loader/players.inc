@@ -47,6 +47,35 @@ static void manage_player(const player_row *row)
     }
 }
 
+static void player_name(char out[32], const player_row *rows, size_t n, size_t i, size_t slot)
+{
+    const char *name = rows[i].name;
+    size_t len = strlen(name), limit = button_letters(196);
+    if (len <= limit) {
+        strcpy(out, name);
+        return;
+    }
+    size_t side = limit - 3, middle = limit - 6;
+    int prefix = 1, suffix = 1, centre = 1;
+    for (size_t k = 0; k < n; ++k) {
+        const char *other = rows[k].name;
+        size_t size = strlen(other);
+        if (k == i || size <= limit)
+            continue;
+        prefix &= strncmp(name, other, side) != 0;
+        suffix &= strcmp(name + len - side, other + size - side) != 0;
+        centre &= strncmp(name + (len - middle) / 2, other + (size - middle) / 2, middle) != 0;
+    }
+    if (prefix)
+        snprintf(out, 32, "%.*s...", (int)side, name);
+    else if (suffix)
+        snprintf(out, 32, "...%s", name + len - side);
+    else if (centre)
+        snprintf(out, 32, "...%.*s...", (int)middle, name + (len - middle) / 2);
+    else
+        snprintf(out, 32, "%u. %.7s...", (unsigned)slot + 1, name);
+}
+
 static void players_page(void)
 {
     nx_net *net = nx_session_net();
@@ -105,10 +134,7 @@ static void players_page(void)
         }
         int x = 18 + 204 * (int)(j / 8), y = 44 + 46 * (int)(j % 8);
         char name[32];
-        if (strlen(r->name) > button_letters(196))
-            snprintf(name, sizeof name, "%.7s...%s", r->name, r->name + strlen(r->name) - 4);
-        else
-            strcpy(name, r->name);
+        player_name(name, rows, n, i, j);
         if (button(FIRST_PLAYER + (unsigned)j, x, y, 196, name)) {
             managing = r->key;
             set_page(MANAGE);
