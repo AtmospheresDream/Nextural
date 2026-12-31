@@ -1337,6 +1337,47 @@ static void test_crowd(world *w, int shared)
     w_free(w);
 }
 
+static void test_visits(world *w)
+{
+    nx_visit_mod mods[4] = {{"delta", {1, 2, 3}, {9}}, {"beta", {2}, {1}},
+                            {"alpha", {3}, {3}}, {"gamma", {4}, {5}}};
+    nx_visit visit = {0};
+    uint64_t places[25] = {0};
+    w_init(w, 0, 0);
+    nx_net *host = w->host->n;
+    nx_net_offer(host, mods, 4);
+    for (int i = 1; i <= 24; ++i) {
+        hep *e = w_client(w, i, "empty", "build-1", 0);
+        e->ip = LOOPBACK;
+        nx_net_request(e->n, 0);
+        CHECK(!nx_net_join(e->n, LOOPBACK, LOOPBACK, w->host->port, host->key, "New", w->h.now));
+    }
+    steps(w, 125, 80);
+    CHECK(nx_net_getting(host, -1, NULL) == 24 && !w->ev[0].joins);
+    for (int i = 1; i <= 24; ++i) {
+        nx_net *n = w->h.ep[i].n;
+        CHECK(nx_net_visit(n, &visit) && visit.count == 4 && !strcmp(visit.host, "host") &&
+              !strcmp(visit.mods[0].id, "delta") && visit.mods[3].tree[0] == 5);
+        places[i] = visit.place;
+    }
+    evlog last = {0};
+    hep *late = h_add(&w->h, mk_net(&last, "empty", "build-1", 0, 0), 41026, 666);
+    late->ip += 26;
+    nx_net_request(late->n, 0);
+    CHECK(!h_join(&w->h, w->host, late, "Late") && !strcmp(last.end_reason, "full"));
+    h_step(&w->h, 300000);
+    CHECK(nx_net_getting(host, -1, NULL) == 24);
+    for (int i = 1; i <= 24; ++i) {
+        hep *e = &w->h.ep[i];
+        memcpy(e->n->modset, host->modset, sizeof host->modset);
+        nx_net_request(e->n, places[i]);
+        CHECK(!nx_net_join(e->n, LOOPBACK, LOOPBACK, w->host->port, host->key, "New", w->h.now));
+    }
+    steps(w, 500, 110);
+    CHECK(w->ev[0].joins == 24 && !w->ev[0].leaves && !nx_net_getting(host, -1, NULL));
+    w_free(w);
+}
+
 static void test_names(world *w)
 {
     static const char *const names[][2] = {{"host", "host (2)"}, {"H 0sT", "H 0sT (3)"},
@@ -4900,6 +4941,7 @@ int main(int argc, char **argv)
     test_registry();
     test_decoders();
     test_names(&W);
+    test_visits(&W);
     test_crowd(&W, 0);
     test_crowd(&W, 1);
     test_names_again(&W);

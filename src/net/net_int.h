@@ -224,7 +224,7 @@ typedef int (*nxn_rand_fn)(void *user, void *buf, size_t len);
 typedef struct nxn_hello {
     uint8_t used;
     uint32_t ip;
-    uint64_t joins;
+    uint64_t joins, offers;
     nxn_bucket b;
 } nxn_hello;
 
@@ -236,13 +236,21 @@ typedef struct nxn_bye {
     uint8_t packet[NXN_HDR + 1 + NXN_TAG];
 } nxn_bye;
 
+typedef struct nxn_reservation {
+    uint64_t until, place, steam;
+    uint32_t ip;
+    uint8_t nonce[16], account[NX_NET_ACCOUNT_LEN];
+    char name[NX_NET_PEER_NAME_MAX + 1];
+} nxn_reservation;
+
 typedef struct nxn_pending {
     uint64_t steam_id;
     uint64_t start;
     uint32_t ip;
     uint16_t port, seq;
     char name[NX_NET_PEER_NAME_MAX + 1];
-    int mismatch, wants_order;
+    int mismatch, wants_order, wants_visit;
+    uint64_t place;
     int validation;
     uint8_t known;
     uint8_t account[NX_NET_ACCOUNT_LEN];
@@ -427,6 +435,10 @@ struct nx_net {
     uint64_t join_tx;
     uint64_t challenged;
     char self_name[NX_NET_PEER_NAME_MAX + 1];
+    nxn_reservation getting[NX_NET_PEERS_MAX - 1];
+    nx_visit_mod offer[NX_VISIT_MAX];
+    int offering, request;
+    uint64_t return_place;
     uint8_t rows[NX_NET_DETAIL_MAX], host_detail[NX_NET_DETAIL_MAX];
     size_t nrows, nhost_detail;
     int row_order, host_order;

@@ -597,6 +597,30 @@ fn permutation(b: &[u8]) -> bool {
         })
 }
 
+fn visit(b: &[u8]) -> Option<()> {
+    let mut r = Reader::new(b);
+    let place = r.u64()?;
+    let host = r.sized()?;
+    let count = usize::from(r.u8()?);
+    if !(1..1 << 47).contains(&place)
+        || !(1..=24).contains(&host.len())
+        || !host.iter().all(|c| (b' '..=b'~').contains(c))
+        || count > 13
+    {
+        return None;
+    }
+    let mut ids = Vec::with_capacity(count);
+    for _ in 0..count {
+        let id = r.sized()?;
+        if !valid_mod_id(id) || ids.contains(&id) {
+            return None;
+        }
+        ids.push(id);
+        r.take(38)?;
+    }
+    r.done().then_some(())
+}
+
 fn reject(h: &Header, b: &[u8]) -> Option<Reject> {
     let (nonce, rest) = b.split_at_checked(16)?;
     let (&code, detail) = rest.split_first()?;
@@ -606,6 +630,7 @@ fn reject(h: &Header, b: &[u8]) -> Option<Reject> {
         3 => (detail.is_empty() && h.ack == 0) || mod_rows(detail, h.ack).is_some(),
         5 => matches!(detail.len(), 0 | 8),
         9 => permutation(detail),
+        10 => h.ack == 0 && visit(detail).is_some(),
         _ => (1..9).contains(&code) && detail.is_empty(),
     };
     (h.ty == 5 && known).then_some(Reject {

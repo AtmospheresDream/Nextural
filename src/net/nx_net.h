@@ -223,6 +223,26 @@ typedef struct nx_net_about {
     uint8_t mark[4], stopped;
 } nx_net_about;
 
+enum { NX_VISIT_MAX = 13 };
+typedef struct nx_visit_mod {
+    char id[NX_NET_NAME_MAX + 1];
+    uint16_t version[3];
+    uint8_t tree[32];
+} nx_visit_mod;
+
+typedef struct nx_visit {
+    uint64_t place;
+    char host[NX_NET_PEER_NAME_MAX + 1];
+    int count;
+    nx_visit_mod mods[NX_VISIT_MAX];
+} nx_visit;
+
+void nx_net_offer(nx_net *n, const nx_visit_mod *mods, int count);
+void nx_net_request(nx_net *n, uint64_t place);
+int nx_net_visit(const nx_net *n, nx_visit *visit);
+int nx_net_getting(const nx_net *n, int index, char name[NX_NET_PEER_NAME_MAX + 1]);
+void nx_net_release(nx_net *n, int index);
+
 typedef struct nx_net_config {
     int nmods;
     const char *const *mod_ids;

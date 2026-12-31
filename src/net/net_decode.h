@@ -44,6 +44,7 @@ enum {
     NXN_REJ_BUSY,
     NXN_REJ_SIGNED,
     NXN_REJ_ORDER,
+    NXN_REJ_VISIT,
     NXN_REJ_COUNT
 };
 
