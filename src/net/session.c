@@ -10,6 +10,7 @@ static const char *const rej_str[NXN_REJ_COUNT] = {"", "full", "build", "mods", 
 #define VISIT_REQUEST 0x4e585631u
 #define VISIT_RETURN 0x8000u
 #define VISIT_RETRY 0x4000u
+#define VISIT_CANCEL (VISIT_RETURN | VISIT_RETRY)
 
 static void drop_peer(nx_net *n, nxn_peer *p, int code);
 static void end_session(nx_net *n, const char *reason, int bye);
@@ -161,6 +162,7 @@ static void repeat_byes(nx_net *n)
 
 static void close_socket(nx_net *n)
 {
+    n->cancel_len = 0;
     n->proven = 0;
     memset(n->proof, 0, sizeof n->proof);
     memset(n->secret, 0, sizeof n->secret);
@@ -886,11 +888,26 @@ int nx_net_getting(const nx_net *n, int index, char name[NX_NET_PEER_NAME_MAX + 
     return total;
 }
 
+static void release_place(nx_net *n, nxn_reservation *p)
+{
+    memcpy(n->spent[n->nspent++ % NXN_SPENT], p->nonce, sizeof p->nonce);
+    p->until = 0;
+}
+
+void nx_net_cancel_visit(nx_net *n)
+{
+    if (!n || !n->cancel_len)
+        return;
+    for (int i = 0; i < 3; ++i)
+        raw_send(n, n->host_ip, n->host_port, n->cancel, n->cancel_len);
+    close_socket(n);
+}
+
 void nx_net_release(nx_net *n, int index)
 {
     for (int i = 0; n && i < NX_NET_PEERS_MAX - 1; i++)
         if (n->getting[i].until > n->now && !index--) {
-            n->getting[i].until = 0;
+            release_place(n, &n->getting[i]);
             return;
         }
 }
@@ -954,10 +971,11 @@ static int reserve(nx_net *n, const nxn_pending *join, uint64_t steam, const cha
         mine = empty;
         *mine = (nxn_reservation){.place = (place & 0x3fffffffffffULL) | 1, .until = n->now + 600000,
                                   .ip = join->ip, .steam = steam};
-        memcpy(mine->nonce, join->seat.nonce, 16);
         memcpy(mine->account, join->account, sizeof mine->account);
         strcpy(mine->name, name);
     }
+    mine->ip = join->ip;
+    memcpy(mine->nonce, join->seat.nonce, 16);
     send_visit(n, join, mine->place);
     return NXN_REJ_VISIT;
 }
@@ -1059,6 +1077,19 @@ static void on_join(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h)
     uint64_t slot = n->now / NXN_COOKIE_SLOT_MS;
     if (h->sid != n->sid) {
         n->stats.drop_session++;
+        return;
+    }
+    if (h->ack == VISIT_CANCEL && h->len == 24) {
+        nxn_rd r;
+        nxn_rd_init(&r, h->payload, h->len);
+        uint64_t place = nxn_r64(&r);
+        for (int i = 0; i < NX_NET_PEERS_MAX - 1; ++i) {
+            nxn_reservation *p = &n->getting[i];
+            if (p->until > n->now && p->place == place && p->ip == ip && !memcmp(p->nonce, h->payload + 8, 16)) {
+                release_place(n, p);
+                break;
+            }
+        }
         return;
     }
     if (!nxn_dec_join(h, &jp)) {
@@ -1369,6 +1400,13 @@ static void on_handshake(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h
         n->host_order = rp.code == NXN_REJ_MODS ? h->ack : 0;
         n->nhost_detail = rp.detail_len - (size_t)n->host_order;
         memcpy(n->host_detail, rp.detail, rp.detail_len);
+        if (rp.code == NXN_REJ_VISIT) {
+            uint8_t data[24];
+            memcpy(data, rp.detail, 8);
+            memcpy(data + 8, n->nonce, 16);
+            nxn_hdr cancel = {.type = NXN_T_JOIN, .sid = n->sid, .ack = VISIT_CANCEL, .payload = data, .len = sizeof data};
+            n->cancel_len = nxn_build(n->key, &cancel, n->cancel);
+        }
         end_session(n, rej_str[rp.code], -1);
         return;
     }
@@ -1803,7 +1841,8 @@ static void end_session(nx_net *n, const char *reason, int bye)
                 for (int k = 0; k < 3; k++)
                     raw_send(n, n->peers[i].ip, n->peers[i].port, buf, len);
             }
-    close_socket(n);
+    if (!n->cancel_len)
+        close_socket(n);
     nxn_steam_unlisten(n);
     for (i = 0; i < NXN_PENDING_MAX; i++)
         if (n->pending[i].steam_id)
@@ -2022,6 +2061,8 @@ void nx_net_destroy(nx_net *n)
 static int session_begin(nx_net *n, uint32_t bind_ip, uint16_t port, const char *name, uint64_t now)
 {
     size_t nl = bounded_len(name, 255);
+    if (n->cancel_len)
+        close_socket(n);
     if (!n->frozen) {
         n->frozen = 1;
         nxn_schema_compute(n);
@@ -2058,6 +2099,8 @@ int nx_net_prepare(nx_net *n, uint32_t bind_ip, uint16_t port, const uint8_t key
         return NX_NET_E_STATE;
     if (!key)
         return NX_NET_E_ARG;
+    if (n->cancel_len)
+        close_socket(n);
     if (n->prepared && memcmp(n->key, key, sizeof n->key))
         return NX_NET_E_STATE;
     if (!n->prepared) {
@@ -2235,7 +2278,7 @@ void nx_net_leave(nx_net *n)
     if (!n)
         return;
     if (n->state == NX_NET_NONE) {
-        if (n->prepared)
+        if (n->prepared || n->cancel_len)
             close_socket(n);
         return;
     }

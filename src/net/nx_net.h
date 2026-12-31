@@ -243,6 +243,7 @@ void nx_net_request(nx_net *n, uint64_t place, int returning);
 int nx_net_visit(const nx_net *n, nx_visit *visit);
 int nx_net_getting(const nx_net *n, int index, char name[NX_NET_PEER_NAME_MAX + 1]);
 void nx_net_release(nx_net *n, int index);
+void nx_net_cancel_visit(nx_net *n);
 
 typedef struct nx_net_config {
     int nmods;

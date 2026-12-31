@@ -1397,6 +1397,10 @@ static void test_visits(world *w)
     nx_net_release(host, 0);
     CHECK(!nx_net_getting(host, -1, NULL));
     CHECK(!h_join(&w->h, w->host, other, "Other") && nx_net_getting(host, -1, NULL) == 1);
+    nx_net_cancel_visit(other->n);
+    steps(w, 5, 30);
+    CHECK(!nx_net_getting(host, -1, NULL));
+    CHECK(!h_join(&w->h, w->host, other, "Other") && nx_net_getting(host, -1, NULL) == 1);
     h_step(&w->h, 600001);
     CHECK(!nx_net_getting(host, -1, NULL));
     w_free(w);

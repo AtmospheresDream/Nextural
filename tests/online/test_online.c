@@ -478,6 +478,10 @@ static void obey(command c)
         CHECK(nx_net_kick(net, atoi(me->text)));
         break;
     case LEAVE:
+        if (visiting && held) {
+            nx_net_cancel_visit(net);
+            held = 0;
+        }
         nx_online_leave();
         reached = 0;
         break;
@@ -933,6 +937,25 @@ static void turn_say(const char *what)
 static void relay_only(int i)
 {
     set(&w->players[i].steam, NX_STEAM_OFF);
+}
+
+static void cancel_visit(int relay)
+{
+    if (relay) {
+        relay_only(0);
+        relay_only(1);
+    }
+    order(0, HOST, NULL);
+    CHECK(until(0, NX_ONLINE_WAITING, NX_WHY_NONE, 15000));
+    order(1, JOIN, look(0).view.code);
+    for (int i = 0; i < 2000 && strcmp(look(1).ended, "visit"); ++i)
+        nap(10);
+    CHECK(!strcmp(look(1).ended, "visit") && look(0).getting == 1);
+    nap(1000);
+    order(1, LEAVE, NULL);
+    for (int i = 0; i < 150 && look(0).getting; ++i)
+        nap(10);
+    CHECK(!look(0).getting && look(0).peers == 1);
 }
 
 static void crowd(int route, int cold, int wait_for_site)
@@ -1701,8 +1724,9 @@ int main(int argc, char **argv)
     pthread_t thread;
     int s = socket(AF_INET, SOCK_DGRAM, 0), status;
     const char *part = argc > 1 ? argv[1] : "";
-    visiting = !strcmp(part, "visits") || !strcmp(part, "visit-relay");
-    if (visiting || !strcmp(part, "crowd") || !strcmp(part, "relay") || !strcmp(part, "cold") || !strcmp(part, "single"))
+    int cancelling = !strcmp(part, "cancel-visit") || !strcmp(part, "cancel-relay");
+    visiting = cancelling || !strcmp(part, "visits") || !strcmp(part, "visit-relay");
+    if ((visiting && !cancelling) || !strcmp(part, "crowd") || !strcmp(part, "relay") || !strcmp(part, "cold") || !strcmp(part, "single"))
         participants = PLAYERS;
     w = mmap(NULL, sizeof *w, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (w == MAP_FAILED || bind(s, (struct sockaddr *)&at, sizeof at) || getsockname(s, (struct sockaddr *)&at, &size))
@@ -1722,6 +1746,8 @@ int main(int argc, char **argv)
         if (!(pids[i] = fork()))
             live(i);
     pthread_create(&thread, NULL, stun, &s);
+    if (cancelling)
+        cancel_visit(!strcmp(part, "cancel-relay"));
     if (participants == PLAYERS)
         crowd(!strcmp(part, "crowd") || !strcmp(part, "visits") ? NX_NET_STEAM : NX_NET_RELAY,
               !strcmp(part, "cold"), argc > 2 && !strcmp(argv[2], "--wait-for-site"));

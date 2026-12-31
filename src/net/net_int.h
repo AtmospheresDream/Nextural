@@ -439,6 +439,8 @@ struct nx_net {
     nx_visit_mod offer[NX_VISIT_MAX];
     int offering, request;
     uint64_t return_place;
+    uint8_t cancel[NXN_MIN + 24];
+    size_t cancel_len;
     uint8_t rows[NX_NET_DETAIL_MAX], host_detail[NX_NET_DETAIL_MAX];
     size_t nrows, nhost_detail;
     int row_order, host_order;

@@ -1326,6 +1326,12 @@ int nx_online_ended(const char *reason)
 {
     int silent = !strcmp(reason, "timeout") || (m.tries && !strcmp(reason, "full")), was_in = m.joined_at != 0;
     uint64_t now;
+    if (s.lock && !strcmp(reason, "visit")) {
+        take();
+        memset(&s.view, 0, sizeof s.view);
+        drop();
+        return 0;
+    }
     if (m.now.old && !strcmp(reason, "signed") && nx_link_linked()) {
         take();
         if (s.sign_at) {

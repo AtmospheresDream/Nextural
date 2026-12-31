@@ -15,6 +15,9 @@ static void leave_offer(void)
         nx_job_stop();
     if (visit_page == MANUAL)
         nx_visit_cancel();
+    nx_net_cancel_visit(nx_session_net());
+    nx_session_leave();
+    nx_visit_hold(0);
     visit_page = NO_VISIT;
     offset = 0;
     nx_session_say("Join cancelled.");
@@ -53,7 +56,7 @@ static void visit_rows(void)
             continue;
         int y = 76 + 44 * (int)(i - offset);
         nx_match_name(name, m->author);
-        snprintf(s, sizeof s, "%.32s  %u.%u.%u", m->id, m->version.major, m->version.minor, m->version.patch);
+        snprintf(s, sizeof s, "%.32s  %u.%u.%u", m->title[0] ? m->title : m->id, m->version.major, m->version.minor, m->version.patch);
         fitted(20, y, 380, s);
         snprintf(s, sizeof s, "%s%s", p->first[j] ? "New maker  " : *name ? "by " : "", *name ? name : "Maker not listed");
         fitted(20, y + 17, 380, s);
@@ -70,7 +73,7 @@ static void visit_rows(void)
             continue;
         int y = 76 + 44 * (int)(i - offset);
         nx_mod_record *m = nx_slot((int)j);
-        snprintf(s, sizeof s, "%s  %u.%u.%u", m->folder, m->manifest.version.major, m->manifest.version.minor, m->manifest.version.patch);
+        snprintf(s, sizeof s, "%.32s  %u.%u.%u", mod_name(m), m->manifest.version.major, m->manifest.version.minor, m->manifest.version.patch);
         fitted(20, y, 380, s);
         nx_match_name(name, m->manifest.author);
         snprintf(s, sizeof s, *name ? "by %s" : "Maker not listed", name);
