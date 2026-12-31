@@ -1721,6 +1721,17 @@ static void session_pages_test(nx_ctx *ctx)
     int restart = nx.restart, left = online.left;
     nx.restart = 1;
     pretended = NX_NET_HOSTING;
+    guests = NX_NET_PEERS_MAX - 1;
+    ctx->in_level = 1;
+    press(1150);
+    assert(drew("Players (24)"));
+    press(1183);
+    assert(drew("Manage player"));
+    press(BACK);
+    press(BACK);
+    assert(drew("Players") && drew("MODS"));
+    guests = 0;
+    ctx->in_level = 0;
     press(0);
     shows("End the session and restart.");
     pretended = NX_NET_JOINED;
