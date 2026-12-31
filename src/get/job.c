@@ -32,6 +32,7 @@ static struct {
     char game[4096];
 } job;
 static const uint8_t keys[][32] = NX_GET_KEYS;
+static nx_visit_work visit_work;
 static nx_get_list list;
 static nx_get_file files[NX_GET_MODS_MAX];
 static nx_get_local local[NX_GET_MODS_MAX];
@@ -534,11 +535,39 @@ static void update(void)
     }
 }
 
+uint8_t *nx_job_catalogue(size_t *len)
+{
+    uint8_t *data = fetch_list(len, 0, 1);
+    PUT(listed, 0);
+    return data;
+}
+
+uint8_t *nx_job_archive(const nx_get_mod *mod, uint32_t before, uint32_t total)
+{
+    size_t len;
+    PUT(total, total);
+    job.before = before;
+    uint8_t *bytes = load(NX_FETCH_ARCHIVE, mod->sha256, mod->size, &len);
+    if (bytes && len != mod->size) {
+        free(bytes);
+        job.error = NX_GET_SIZE;
+        return NULL;
+    }
+    return bytes;
+}
+
+int nx_job_cancelled(void) { return TAKE(stop); }
+
 static void work(void)
 {
     size_t len;
     uint8_t *data = NULL;
-    if (job.view.updating)
+    if (visit_work) {
+        nx_get_source source = disk_source();
+        nx_get_error error = visit_work(job.game, &source);
+        if (!job.error && !job.fetch)
+            job.error = error;
+    } else if (job.view.updating)
         update();
     else if (job.view.installing)
         install();
@@ -634,8 +663,20 @@ static void start(int installing)
     if (!spawn()) {
         v->busy = v->updating = 0;
         v->state = NX_JOB_FAILED;
+        visit_work = NULL;
         v->error = news.error = NX_GET_MEMORY;
     }
+}
+
+int nx_job_visit(nx_visit_work task)
+{
+    if (nx_job_look().busy || !task)
+        return 0;
+    visit_work = task;
+    job.view = (nx_job_view){0};
+    job.listed = 0;
+    start(0);
+    return 1;
 }
 
 static void renew(void)
@@ -666,6 +707,13 @@ static void settle(void)
     v->fetch = job.fetch;
     v->error = job.error;
     v->waiting = job.waiting;
+    if (visit_work) {
+        visit_work = NULL;
+        v->state = v->fetch || v->error ? NX_JOB_FAILED : NX_JOB_DONE;
+        if (v->state == NX_JOB_FAILED)
+            nx_log("session mods: transfer %d, check %d", v->fetch, v->error);
+        return;
+    }
     if (v->installing) {
         local[v->mod] = job.after;
         for (size_t i = 0; !job.after.new_maker && i < list.count; ++i)

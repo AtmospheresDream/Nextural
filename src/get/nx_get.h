@@ -153,6 +153,12 @@ nx_get_error nx_get_disk_install(const char *game, const nx_get_source *source, 
                                  const nx_get_mod *mod, const nx_get_local *seen, unsigned flags,
                                  nx_get_step step, void *ctx, int *waiting);
 
+nx_get_error nx_visit_local(const char *game, nx_get_mod *out, uint32_t number);
+nx_get_error nx_visit_exact(nx_get_mod *out, const uint8_t *owner, size_t len, const nx_get_source *source);
+nx_get_error nx_visit_folder(const char *game, uint32_t number, const nx_get_mod *mods, size_t count, int create);
+nx_get_error nx_visit_put(const char *game, uint32_t number, const nx_get_mod *mod, const uint8_t *archive,
+                          size_t len, nx_get_step step);
+
 #define NX_UPDATE_NAME_MAX 32
 
 typedef enum nx_update_choice {

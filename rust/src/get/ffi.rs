@@ -1,6 +1,7 @@
 #![allow(unsafe_code)]
 
 mod disk;
+mod visit;
 
 use super::makers::Makers;
 use super::place::{self, Disk, Found, Hold, Kind, Local, State, Wanted, Wish};
@@ -381,7 +382,11 @@ pub(super) fn code<T>(result: Result<T, Error>) -> c_int {
 #[unsafe(no_mangle)]
 pub extern "C" fn nx_get_begin(game: *const c_char, modded: c_int) {
     if let Ok(game) = Game::open(game) {
-        place::begin(&game, modded != 0);
+        if modded == 2 {
+            game.lock(Hold::Shared);
+        } else {
+            place::begin(&game, modded != 0);
+        }
         SHARED.store(modded != 0, Ordering::SeqCst);
     }
 }
@@ -513,6 +518,14 @@ pub extern "C" fn nx_get_open_read(
     code(Game::open(game).and_then(|game| {
         let owner = read_list(owner, keys)?;
         let open = take_open(&game, data, &owner, now)?;
+        let authorised = owner
+            .open
+            .iter()
+            .filter(|k| open.keys.contains(&k.key))
+            .map(|k| k.until)
+            .max()
+            .ok_or(Error::NotSigned)?;
+        out.until = out.until.min(open.list.until).min(authorised);
         let own = owner.mods.len();
         let slots = out.mods.get_mut(own..).ok_or(Error::Damaged)?;
         for (slot, of) in slots.iter_mut().zip(&open.list.mods) {

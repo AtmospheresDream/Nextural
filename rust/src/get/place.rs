@@ -194,6 +194,15 @@ pub(super) fn own(disk: &impl Disk, path: &str) -> Result<(), Error> {
 }
 
 fn scan(disk: &impl Disk, root: &str) -> Result<Scan, Error> {
+    scan_files(disk, root, false, |_, _| Ok(())).map(|(scan, _)| scan)
+}
+
+fn scan_files(
+    disk: &impl Disk,
+    root: &str,
+    strict: bool,
+    mut file: impl FnMut(&str, &[u8]) -> Result<(), Error>,
+) -> Result<(Scan, u64), Error> {
     let mut todo = vec![String::new()];
     let mut files = Vec::new();
     let (mut saves, mut total) = (false, 0u64);
@@ -220,33 +229,74 @@ fn scan(disk: &impl Disk, root: &str) -> Result<Scan, Error> {
                 files.push((path, found.kind, found.size));
             }
             if files.len().saturating_add(todo.len()) > FILES_MAX || total > UNPACKED_MAX {
+                if strict {
+                    return Err(Error::Size);
+                }
                 let mut tree = Tree::default();
                 tree.add("", b"large");
-                return Ok(Scan {
-                    tree: tree.finish(),
-                    saves: true,
-                });
+                return Ok((
+                    Scan {
+                        tree: tree.finish(),
+                        saves: true,
+                    },
+                    total,
+                ));
             }
         }
     }
     files.sort_by_cached_key(|(path, ..)| (path.to_ascii_lowercase(), path.clone()));
     let mut tree = Tree::default();
     for (path, kind, size) in files {
+        if strict && (kind != Kind::File || size > FILE_MAX.into()) {
+            return Err(Error::Changed);
+        }
         if kind != Kind::File {
             tree.add(&path, b"link");
         } else if size > FILE_MAX.into() {
             tree.add(&path, b"large");
         } else {
-            tree.file(
-                &path,
-                &disk.read(&format!("{root}/{path}"), FILE_MAX as usize)?,
-            );
+            let data = disk.read(&format!("{root}/{path}"), FILE_MAX as usize)?;
+            file(&path, &data)?;
+            tree.file(&path, &data);
         }
     }
-    Ok(Scan {
-        tree: tree.finish(),
-        saves,
-    })
+    Ok((
+        Scan {
+            tree: tree.finish(),
+            saves,
+        },
+        total,
+    ))
+}
+
+pub(super) fn visit_tree(
+    disk: &impl Disk,
+    root: &str,
+    id: &str,
+    copy: Option<&str>,
+    mut step: impl FnMut(u32) -> Result<(), Error>,
+) -> Result<([u8; 32], u32), Error> {
+    if !is(disk, root, Kind::Folder) {
+        return Err(Error::Missing);
+    }
+    let mut made = BTreeSet::new();
+    let (found, total) = scan_files(disk, root, true, |path, data| {
+        step(data.len() as u32)?;
+        if let Some(dest) = copy {
+            if !archive::paper(&path.to_ascii_lowercase()) && vfs::mod_file(id, path).is_err() {
+                return Err(Error::BadName);
+            }
+            for (at, _) in path.match_indices('/') {
+                let part = path.get(..at).ok_or(Error::BadName)?;
+                if made.insert(part.to_owned()) && !disk.folder(&format!("{dest}/{part}"))? {
+                    return Err(Error::Disk);
+                }
+            }
+            disk.create(&format!("{dest}/{path}"), data)?;
+        }
+        Ok(())
+    })?;
+    Ok((found.tree, total as u32))
 }
 
 fn version(disk: &impl Disk, folder: &str, id: &str) -> Option<Version> {
@@ -485,6 +535,20 @@ pub(super) fn begin(disk: &impl Disk, modded: bool) {
             .into_iter()
             .filter(|found| found.name.starts_with("new-"))
             .collect();
+        let visits: Vec<_> = listed(BASE)
+            .into_iter()
+            .filter(|entry| {
+                entry.kind == Kind::Folder
+                    && entry
+                        .name
+                        .strip_prefix("visit-")
+                        .is_some_and(|n| n.len() == 8 && n.bytes().all(|c| c.is_ascii_hexdigit()))
+                    && disk
+                        .read(&format!("{BASE}/{}/visit.txt", entry.name), 32)
+                        .as_deref()
+                        == Ok(b"Nextural session 1")
+            })
+            .collect();
         let ids: BTreeSet<_> = listed("modsget/ready")
             .into_iter()
             .chain(listed("modsget/old"))
@@ -500,7 +564,10 @@ pub(super) fn begin(disk: &impl Disk, modded: bool) {
             })
             .filter(|id| vfs::mod_id_ok(id))
             .collect();
-        if (!left.is_empty() || !ids.is_empty()) && disk.lock(Hold::Alone) {
+        if (!visits.is_empty() || !left.is_empty() || !ids.is_empty()) && disk.lock(Hold::Alone) {
+            for entry in visits {
+                let _ = remove_all(disk, &format!("{BASE}/{}", entry.name));
+            }
             for id in &ids {
                 let _ = settle(disk, id);
             }
@@ -516,7 +583,7 @@ pub(super) fn begin(disk: &impl Disk, modded: bool) {
     disk.lock(if modded { Hold::Shared } else { Hold::Free });
 }
 
-fn write(
+pub(super) fn write(
     disk: &impl Disk,
     folder: &str,
     archive: &archive::Archive<'_>,

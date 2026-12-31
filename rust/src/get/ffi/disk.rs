@@ -9,11 +9,11 @@ const OPEN: &str = "mods/from_disk/open";
 
 #[repr(C)]
 pub struct Source {
-    keys: *const [u8; 32],
-    key_count: usize,
-    now: i64,
-    serial_min: u32,
-    nextural: Build,
+    pub(super) keys: *const [u8; 32],
+    pub(super) key_count: usize,
+    pub(super) now: i64,
+    pub(super) serial_min: u32,
+    pub(super) nextural: Build,
 }
 
 #[repr(C)]
