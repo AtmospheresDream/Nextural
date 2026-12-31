@@ -1119,8 +1119,9 @@ static void on_join(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h)
     int retry = (h->ack & (VISIT_RETURN | VISIT_RETRY)) == VISIT_RETRY;
     int wants = n->offering && (retry || (h->ack == 1 && h->ack_bits == VISIT_REQUEST));
     uint64_t place = retry || (h->ack & VISIT_RETURN) ? (uint64_t)(h->ack & 0x3fffu) << 32 | h->ack_bits : 0;
-    int differs = memcmp(jp.mods, n->modset, NX_NET_HASH_LEN) ||
-                  (memcmp(jp.order, n->tags, NX_NET_TAG_LEN) && memcmp(jp.clash, n->tags + NX_NET_TAG_LEN, NX_NET_TAG_LEN));
+    int order = memcmp(jp.order, n->tags, NX_NET_TAG_LEN) &&
+                (wants || (n->offering && place) || memcmp(jp.clash, n->tags + NX_NET_TAG_LEN, NX_NET_TAG_LEN));
+    int differs = memcmp(jp.mods, n->modset, NX_NET_HASH_LEN) || order;
     if (!join_allow(n, ip, wants && differs, place)) {
         n->stats.drop_hello_rate++;
         return;
@@ -1151,7 +1152,7 @@ static void on_join(nx_net *n, uint32_t ip, uint16_t port, const nxn_hdr *h)
         join.mismatch = NXN_REJ_MODS;
     else if (memcmp(jp.schema, n->schema, NX_NET_SCHEMA_LEN))
         join.mismatch = NXN_REJ_SCHEMA;
-    else if (memcmp(jp.order, n->tags, NX_NET_TAG_LEN) && memcmp(jp.clash, n->tags + NX_NET_TAG_LEN, NX_NET_TAG_LEN))
+    else if (order)
         join.mismatch = NXN_REJ_ORDER;
     if (jp.steam_id && jp.ticket_len && !duplicate && n->callback.session && !nxn_hidden(ip)) {
         uint64_t host = nxn_steam_id(&n->steam);

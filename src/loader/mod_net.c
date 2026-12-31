@@ -299,9 +299,6 @@ static nx_get_build build_of(const uint16_t v[4]) { return (nx_get_build){{v[0],
 
 static int newer_than_mine(nx_get_build v) { return nx_job_any(v) && nx_job_rank(v, nx_job_base(NX_VERSION)) > 0; }
 
-static char attempt[65];
-static uint64_t held_place;
-
 static void explain(const char *reason)
 {
     static const char *const text[][2] = {
@@ -357,7 +354,7 @@ static void explain(const char *reason)
     if (!strcmp(reason, "visit")) {
         nx_visit visit;
         if (nx_net_visit(session, &visit))
-            held_place = visit.place;
+            nx_visit_hold(visit.place);
         nx_menu_offer();
     }
     if (nx.ctx->visiting && (!strcmp(reason, "mods") || !strcmp(reason, "order")))
@@ -377,7 +374,7 @@ static void explain(const char *reason)
     else if (was_joined && *line && nx.ctx->in_level && !nx.ctx->visiting)
         snprintf(line + strlen(line), sizeof line - strlen(line),
                  " You play alone now. To join again, open MODS, Multiplayer.");
-    if (was_joined && nx.ctx->visiting)
+    if (was_joined && nx.ctx->visiting && nx.ctx->in_level)
         snprintf(line + strlen(line), sizeof line - strlen(line), " Open MODS to go back to your own mods.");
     other_floors = 0;
     note[0] = 0;
@@ -390,8 +387,10 @@ static void started(void *ctx, int host)
 {
     (void)ctx;
     was_joined = first_list = !host;
-    if (!host)
+    if (!host) {
+        nx_visit_hold(0);
         nx_menu_joined();
+    }
     nx_event(NX_EV_NET_SESSION_START, NULL, 0, host);
 }
 static int host_ended;
@@ -1149,12 +1148,8 @@ int nx_session_join(const char *code, int direct)
     if (nx_author())
         return 0;
     host_ended = 0;
-    if (strcmp(code, attempt)) {
-        held_place = 0;
-        snprintf(attempt, sizeof attempt, "%s", code);
-    }
     if (session && nx_job_ready())
-        nx_net_request(session, nx.ctx->visiting ? nx_trip.offer.place : held_place, nx.ctx->visiting);
+        nx_net_request(session, nx.ctx->visiting ? nx_trip.offer.place : nx_visit_place(code), nx.ctx->visiting);
     if (nx_online_join(code, direct))
         return 1;
     if (nx_net_join_code_parse(code, strlen(code), &ip, &port, key))

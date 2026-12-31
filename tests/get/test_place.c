@@ -452,6 +452,11 @@ static void visit_open(void)
     nx_get_begin(game, 1);
     CHECK(!there("modsget/visit-00000001/yard/mod.txt"));
     nx_get_end();
+    CHECK(with_owner("open/owner.txt", "open/open-program.txt") == NX_GET_OK);
+    len = load(data_dir, "open/lift.zip", zip, sizeof zip);
+    CHECK(nx_visit_folder(game, 7, m, 1, 1) == NX_GET_OK);
+    CHECK(nx_visit_put(game, 7, m, zip, len, NULL) == NX_GET_ARCHIVE);
+    CHECK(!there("modsget/visit-00000007/lift/mod.txt") && !there("mods/lift/mod.txt"));
 }
 
 static void visit_owner(void)

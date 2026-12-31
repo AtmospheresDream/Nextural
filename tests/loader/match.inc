@@ -1,3 +1,5 @@
+#include "mod_visit.h"
+
 enum { TAKE = 980, OWN, MODS_BUTTON, GET_BUTTON, WHY, START_AGAIN_HERE, UPDATE_HERE = 59, LAST_SESSION = 39, MATCH_PORT = 36242 };
 
 static int slot_of(const char *id) { return nx.set.mods[record(id)].slot; }
@@ -238,7 +240,7 @@ static void one_restart(nx_ctx *ctx)
     update_there = 1;
     press(UPDATE_HERE);
     shows("Updates");
-    assert(!make_dir("modsget") && !make_dir("modsget/ready") && !rename("zebra", "modsget/ready/zebra"));
+    assert(!make_dir("modsget/ready") && !rename("zebra", "modsget/ready/zebra"));
     job_local[0].state = NX_GET_WAITING;
     staged_count = 1;
     update_view = (nx_update_view){.state = NX_UPDATE_READY, .mods = 1};
@@ -739,6 +741,43 @@ static void campaigns_together(nx_ctx *ctx)
     }
 }
 
+static void test_handover(void)
+{
+    char folder[128];
+    const char *code = "K7QM-2XRA-7ZN4";
+    int direct;
+    assert(!nx_visit_place(code));
+    nx_visit_hold(42);
+    assert(!nx_visit_begin("./", folder, sizeof folder, 1));
+    assert(!nx_visit_place("another room") && nx_visit_place(code) == 42);
+    nx_visit_hold(0);
+    assert(!nx_visit_begin("./", folder, sizeof folder, 1) && !nx_visit_place(code));
+
+    nx_get_mod fruit = {.id = "fruit"};
+    assert(!nx_visit_local("./", &fruit, 0));
+    assert(!nx_visit_folder("./", 123, &fruit, 1, 1));
+    assert(!nx_visit_put("./", 123, &fruit, NULL, 0, NULL));
+    nx_trip.number = 123;
+    nx_trip.offer.count = 1;
+    strcpy(nx_trip.offer.mods[0].id, "fruit");
+    memcpy(nx_trip.offer.mods[0].tree, fruit.tree, 32);
+    again_can = agains = 1;
+    assert(nx_visit_restart(code, 1) == 1);
+    assert(!nx_visit_begin("./", folder, sizeof folder, 1) && nx_file_missing("mods/visit.txt"));
+    again_can = agains = 0;
+    assert(!nx_visit_restart(code, 1));
+    assert(nx_visit_begin("./", folder, sizeof folder, 1));
+    assert(!strcmp(folder, "./modsget/visit-0000007b"));
+    assert(!strcmp(nx_visit_code(&direct), code) && direct);
+    assert(!nx_visit_begin("./", folder, sizeof folder, 1));
+    assert(!nx_visit_restart(code, 0));
+    put("modsget/visit-0000007b/loadorder.txt", "zebra");
+    assert(!nx_visit_begin("./", folder, sizeof folder, 1) && nx_file_missing("mods/visit.txt"));
+    assert(!nx_visit_restart(code, 0));
+    nx_visit_cancel();
+    assert(nx_file_missing("mods/visit.txt"));
+}
+
 static void test_match(nx_ctx *ctx)
 {
     mod("zebra", "scope=global\ngamedata=gamedata/a.gd\n");
@@ -765,6 +804,7 @@ static void test_match(nx_ctx *ctx)
     put("mods/active.txt", "format=1\nenabled=zebra,apple,plain,fruit,salad\n");
     put("mods/loadorder.txt", "zebra\napple\nplain\nfruit\nsalad\n");
     assert(!nx_mod_mods.init(ctx) && !nx_mod_vfs.init(ctx) && !nx_mod_filter.init(ctx) && !nx_mod_campaign.init(ctx));
+    test_handover();
     assert(!nx_mod_gamedata.init(ctx));
     nx_engine_fill_api(&nx.api);
     assert(!nx_mod_luau.init(ctx) && !nx_mod_net.init(ctx));

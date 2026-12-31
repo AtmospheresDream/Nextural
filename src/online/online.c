@@ -859,9 +859,9 @@ static int knock(const nx_ways *mine, int *waiting, nx_ways *host)
                 return 0;
             continue;
         }
-        if (p.returning && status == 429 && nx_net_now_ms() - start < 65000) {
+        if (p.returning && (status == 429 || status == 409) && nx_net_now_ms() - start < 65000) {
             show(NX_ONLINE_KNOCKING, NX_WHY_BUSY);
-            if (!rest(RATE_LIMIT))
+            if (!rest(status == 429 ? RATE_LIMIT : 2500u + 8u * mine->nonce[0]))
                 return 0;
             show(NX_ONLINE_KNOCKING, NX_WHY_NONE);
             continue;

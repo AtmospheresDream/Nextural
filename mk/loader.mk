@@ -19,7 +19,7 @@ LOADER_REL_OBJ := $(patsubst $(LOADER_DIR)/%.c,$(LOADER_W32)/rel/%.o,$(LOADER_MO
 LOADER_TST_OBJ := $(addprefix $(LOADER_W32)/test/,$(LOADER_OBJ_NAMES) addr_test.o test_modules.o)
 LOADER_LANES = $(MODS_WIN32) $(WIN32_OBJS_CONTENT) $(DATA_WIN32) $(DATA_WIN32_OBJ) $(NET_WIN32_OBJS) $(LUAU_WIN32_LIBS) $(BUILD)/win32/libnxvfs.a
 LOADER_NATIVE_SRC = $(filter-out $(LOADER_DIR)/mod_files.c $(LOADER_DIR)/mod_textures.c $(LOADER_DIR)/mod_early.c $(LOADER_DIR)/mod_testrun.c $(LOADER_DIR)/mod_steps.c $(LOADER_DIR)/mod_film.c $(LOADER_DIR)/mod_screen.c,$(LOADER_MODULE_SRC)) $(MODS_SRC) $(VFS_SRC) \
-    $(CONTENT_SRC) $(DATA_SRC) $(NET_SRC) src/vfs/fs_posix.c src/net/sock_posix.c $(ONLINE_LIB)
+    $(CONTENT_SRC) $(DATA_SRC) $(NET_SRC) src/vfs/fs_posix.c src/net/sock_posix.c src/get/place.c $(ONLINE_LIB)
 LOADER_FEATURE_HEADERS = $(MODS_HDR) $(VFS_HDR) $(CONTENT_HDR) $(DATA_HDR) $(NET_HDR) $(NXLUAU_HDR) $(LOADER_HDR)
 LOADER_LINK_LIBS = -Wl,--start-group $(LOADER_LANES) -lbcrypt -lopengl32 -lgdi32 $(FLOORS_WIN32_LDLIBS) -Wl,--end-group
 LOADER_WIN32_OUT := $(LOADER_W32)/wsteam.dll $(LOADER_W32)/wsteam_t.dll \
@@ -106,7 +106,7 @@ $(LOADER_W32)/features.o: tests/loader/features.c tests/loader/match.inc tests/g
 	@mkdir -p $(dir $@)
 	$(WIN32_CC) $(CFLAGS_LOADER_W32) -Isrc/net -c -o $@ $<
 
-$(LOADER_W32)/features.exe: $(LOADER_W32)/features.o \
+$(LOADER_W32)/features.exe: $(LOADER_W32)/features.o $(BUILD)/win32/get/place.o \
         $(patsubst $(LOADER_DIR)/%.c,$(LOADER_W32)/rel/%.o,$(filter-out $(LOADER_DIR)/mod_testrun.c $(LOADER_DIR)/mod_steps.c $(LOADER_DIR)/mod_film.c $(LOADER_DIR)/mod_screen.c,$(LOADER_MODULE_SRC))) \
         $(addprefix $(LOADER_W32)/rel/,detour.o decide.o call32.o) $(WIN32_OBJS_COMMON) $$(ONLINE_LIB_WIN32) $$(LOADER_LANES) $$(FLOORS_WIN32_LIB)
 	$(WIN32_CXX) $(LDFLAGS_LOADER_W32) $(LOADER_TEST_SESSION) -o $@ $(filter %.o,$^) -Wl,--start-group $(filter %.a,$(LOADER_LANES)) \

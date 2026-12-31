@@ -21,6 +21,8 @@ void nx_visit_cancel(void);
 void nx_visit_host(nx_net *net);
 int nx_visit_check(void);
 int nx_visit_get(void);
+uint64_t nx_visit_place(const char *code);
+void nx_visit_hold(uint64_t place);
 int nx_probe_open(void);
 void nx_probe_poll(void);
 void nx_probe_end(void);

@@ -1381,6 +1381,25 @@ static void test_visits(world *w)
     steps(w, 125, 80);
     CHECK(w->ev[0].joins == 24 && !w->ev[0].leaves && !nx_net_getting(host, -1, NULL));
     w_free(w);
+
+    w_init(w, 0, 4);
+    host = w->host->n;
+    nx_net_offer(host, mods, 4);
+    hep *same = w_client(w, 1, "mods-a", "build-1", 0);
+    nx_net_request(same->n, 0, 0);
+    CHECK(h_join(&w->h, w->host, same, "Same") && !nx_net_visit(same->n, &visit));
+    hep *other = w_client(w, 2, "mods-a", "build-1", 0);
+    nx_net_order_set(other->n, (const uint8_t[]){1, 0, 3, 2}, 4, (const uint8_t[NX_NET_TAG_LEN]){0});
+    nx_net_request(other->n, 0, 0);
+    CHECK(!h_join(&w->h, w->host, other, "Other") && nx_net_visit(other->n, &visit));
+    char name[NX_NET_PEER_NAME_MAX + 1];
+    CHECK(nx_net_getting(host, 0, name) == 1 && !strcmp(name, "Other"));
+    nx_net_release(host, 0);
+    CHECK(!nx_net_getting(host, -1, NULL));
+    CHECK(!h_join(&w->h, w->host, other, "Other") && nx_net_getting(host, -1, NULL) == 1);
+    h_step(&w->h, 600001);
+    CHECK(!nx_net_getting(host, -1, NULL));
+    w_free(w);
 }
 
 static void test_names(world *w)

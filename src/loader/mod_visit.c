@@ -10,6 +10,59 @@
 #include <time.h>
 
 static const char note[] = "mods/visit.txt";
+static const char receipt[] = "online/visit";
+static uint8_t room[32];
+static struct {
+    int64_t since;
+    uint64_t place;
+    uint8_t room[32];
+} held;
+
+static int current(int64_t since)
+{
+    int64_t now = (int64_t)time(NULL);
+    return since <= now && since > now - 600;
+}
+
+uint64_t nx_visit_place(const char *code)
+{
+    char short_code[NX_CODE_LEN + 1];
+    if (nx_code_read(code, short_code))
+        code = short_code;
+    nx_sha256(code, strlen(code), room);
+    return current(held.since) && !memcmp(room, held.room, sizeof room) ? held.place : 0;
+}
+
+void nx_visit_hold(uint64_t place)
+{
+    if (!place) {
+        if (held.place)
+            nx_file_io.remove_file(NULL, receipt);
+        held.place = 0;
+        return;
+    }
+    held.since = (int64_t)time(NULL);
+    held.place = place;
+    memcpy(held.room, room, sizeof room);
+    nx_file_private(receipt, &held, sizeof held);
+}
+
+static void read_place(void)
+{
+    unsigned char *data = NULL;
+    size_t len = 0;
+    held.place = 0;
+    if (!nx_file_read(receipt, sizeof held, &data, &len))
+        return;
+    if (len == sizeof held)
+        memcpy(&held, data, sizeof held);
+    free(data);
+    if (!held.place || held.place >= (1ULL << 46) || !current(held.since)) {
+        held.place = 0;
+        nx_file_io.remove_file(NULL, receipt);
+    }
+}
+
 static struct {
     int64_t created;
     char code[65];
@@ -202,6 +255,8 @@ int nx_visit_begin(const char *game, char *directory, size_t cap, int allowed)
     unsigned char *data = NULL;
     size_t len = 0;
     uint8_t digest[32];
+    if (allowed)
+        read_place();
     if (!nx_file_read(note, sizeof pass, &data, &len))
         return 0;
     int taken = nx_file_io.remove_file(NULL, note);
@@ -211,9 +266,8 @@ int nx_visit_begin(const char *game, char *directory, size_t cap, int allowed)
     if (!allowed || !taken || len != sizeof pass)
         return 0;
     nx_sha256(&pass, offsetof(__typeof__(pass), digest), digest);
-    int64_t now = (int64_t)time(NULL);
-    if (memcmp(pass.digest, digest, sizeof digest) || !pass.number || pass.created > now ||
-        pass.created < now - 600 || pass.offer.count < 1 || pass.offer.count > NX_VISIT_MAX ||
+    if (memcmp(pass.digest, digest, sizeof digest) || !pass.number || !current(pass.created) ||
+        pass.offer.count < 1 || pass.offer.count > NX_VISIT_MAX ||
         !pass.code[0] || !memchr(pass.code, 0, sizeof pass.code) || (!pass.manual && !nx_again_returning()))
         return 0;
     memset(&nx_trip, 0, sizeof nx_trip);
