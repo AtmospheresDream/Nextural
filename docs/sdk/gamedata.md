@@ -50,7 +50,7 @@ Start the game with a mod enabled. `mods/schema.txt` lists each available key wi
 
 ## When changes take effect
 
-The loader follows the **MODS** list, then applies the active campaign’s mod last. Files in one mod run in the order listed. A later `=` replaces earlier changes. [`mods/conflicts.log`](assets.md#read-conflictslog) names mods that change the same key. In co-op everyone needs the same mods. If the order changes the result, the game asks the guest to [use the host's order](multiplayer.md#host-and-join).
+The loader follows the **MODS** list, then applies the active campaign’s mod last. Files in one mod run in the order listed. A later `=` replaces earlier changes. [`mods/conflicts.log`](assets.md#read-conflictslog) names mods that change the same key. In co-op, [joining with the host's mods](multiplayer.md#host-and-join) also uses their load order for that game.
 
 The numbers apply at map start and when you load a save. New shots use them. Saved ammunition and monsters keep their state. Fresh monsters get the new health if they start at full health. For the five bosses marked **B** in the [tables](../spec/gamedata.md#monster-health), `*=` scales the health the difficulty gives them.
 

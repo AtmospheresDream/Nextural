@@ -2462,7 +2462,7 @@ Change `world.set_next_map("ending")` to `world.set_next_map("cave")` to visit t
 
 ## Together
 
-Every player runs the script. The host (player 1) decides what happens for the group. `sync.var` shares a value even with someone who joins later, while a message goes once to the players already there. Everyone needs [the same mods](multiplayer.md#host-and-join), including any edits.
+Every player runs the script. The host (player 1) decides what happens for the group. `sync.var` shares a value even with someone who joins later, while a message goes once to the players already there. Guests can [join with the host's mods](multiplayer.md#host-and-join). If you edit a recipe, send the new ZIP to the other players before they join.
 
 ### Shared score
 

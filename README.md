@@ -119,7 +119,7 @@ The ZIP stays there. For an update, take the old ZIP out first and choose **Chec
 
 The host needs at least one mod enabled. Guests can join from a fresh install. Use the same versions of Zortch and Nextural.
 
-`examples/hello_world` is enough for playing the normal game together. [Horde Co-op](examples/horde_coop) is a separate download for 1.5.0 or later. The host installs it, enables it and restarts. The host holds **USE** to start the fight.
+For a game with new players, the host can get a mod under **MODS → Get mods**, enable it and restart. For example, try [Horde Co-op](examples/horde_coop). In Horde, the host holds **USE** to start the fight.
 
 1. To host, choose **MODS → Multiplayer → Host → Host online → Copy code**. Send the code in chat or read it out. It's twelve letters and digits. Friends can join while you have the game in the background, but play pauses for everyone until you bring the window back to the front.
 2. The others copy the code and choose **MODS → Multiplayer → Join → Paste → Join session**.
