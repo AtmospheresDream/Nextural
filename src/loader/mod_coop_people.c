@@ -111,6 +111,7 @@ static void hear(const coop_told *t, double at)
     int here = coop_here(t->id), again = !here || p->load != t->load;
     if (p->load != t->load || !(p->flags & PRESENT)) {
         p->ready = 0;
+        p->confirm = 0;
         if (nx_net_is_host(coop.net))
             coop_rows_left(t->id);
         if (uses_end)
@@ -222,6 +223,7 @@ static void tell_self(coop_told *t, int same_map)
                 (b.air ? IN_AIR : 0) | (b.aiming ? AIMING : 0) | (b.kicking ? KICKING : 0) |
                 (coop.pressed_at && nx_net_now_ms() - coop.pressed_at < PRESS_MS ? PRESSING : 0);
     if (coop_queued() && (t->flags & ALIVE) && !(t->flags & FINISHED)) {
+        coop.placing = WAIT_FOR_PLACE;
         t->flags = PRESENT | QUEUED;
         return;
     }

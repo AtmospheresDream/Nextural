@@ -12,6 +12,7 @@
 #include <string.h>
 
 enum { SLICES = 15, FRESH_MS = 1500, STROKE = 15 };
+enum { WAIT_FOR_PLACE = 1, PLACE_SEQUENCE = 2 };
 enum { STILL = 1, UP = 2, STUCK = 4, HELD = 59 };
 #define LIFT "xVator"
 #define ELBOW 56.0f
@@ -23,6 +24,7 @@ typedef struct {
     uint32_t mood;
     nx_game_ent body, carrier;
     int ready, fell, ntold, air, proof;
+    unsigned confirm;
     coop_clock clock;
     coop_track track;
     coop_told told[COOP_KNOWN];
@@ -57,6 +59,7 @@ typedef struct {
     nx_net *net;
     int wire, joined, level_end, idle, moves, down, count, scroll;
     unsigned ticks, loads, round, ready_at;
+    unsigned placing, asked_at;
     uint64_t pressed_at;
     double now, then;
     int32_t *finish;

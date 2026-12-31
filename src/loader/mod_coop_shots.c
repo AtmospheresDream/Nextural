@@ -235,10 +235,11 @@ static void relay(int to, const uint8_t *source, const pose *all, int check)
     size_t len = 3, limit = budget / 80, room = budget / 58;
     uint64_t now = nx_net_now_ms();
     int loading = all[NX_NET_HOST_ID].data && !all[NX_NET_HOST_ID].flags;
-    unsigned first = viewer->cursor, picked = 0;
+    size_t minimum = loading ? len + COOP_AWAY_BYTES + 2 * (COOP_PERSON_BYTES + COOP_RIDING_BYTES) : 76;
+    unsigned first = viewer->cursor, next = first, picked = 0;
     int checked = !check;
-    if (limit < 76)
-        limit = 76;
+    if (limit < minimum)
+        limit = minimum;
     if (room < limit + COOP_FIRED_BYTES + 4 * COOP_PELLETS + 1)
         room = limit + COOP_FIRED_BYTES + 4 * COOP_PELLETS + 1;
     if (room > sizeof out)
@@ -279,16 +280,17 @@ static void relay(int to, const uint8_t *source, const pose *all, int check)
             len += p->len;
             ++out[2];
             picked |= 1u << id;
-            if (!loading || out[2] == 2)
-                viewer->cursor = (unsigned)id % NX_NET_PEERS_MAX;
+            next = (unsigned)id % NX_NET_PEERS_MAX;
         }
     }
-    if (send_to(to, out, len, room))
+    if (send_to(to, out, len, room)) {
+        viewer->cursor = next;
         for (int id = 1; id <= NX_NET_PEERS_MAX; ++id)
             if (picked >> id & 1) {
                 viewer->last[id].at = now;
                 memcpy(viewer->last[id].data, all[id].data, all[id].len);
             }
+    }
 }
 
 void coop_send_people(uint8_t *out, size_t len, const nx_net_peer *peers, int n)

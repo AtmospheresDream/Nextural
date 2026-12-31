@@ -22,9 +22,14 @@ typedef struct {
     int rides, passed, turn, fresh;
 } guest;
 
+typedef struct {
+    uint16_t row;
+    unsigned due, count;
+} request;
+
 static guest guests[NX_NET_PEERS_MAX + 1];
 static use waiting[WAITING], past[PAST + 1];
-static use pending[SETS];
+static request pending[COOP_ROWS];
 static int npast, repeated, npending;
 static struct {
     nx_game_ent door;
@@ -36,7 +41,7 @@ static struct {
     int ready;
 } pads[PADS];
 static int pad_scan;
-static int nwaiting, relaying;
+static int nwaiting, relaying, watching;
 static uint16_t revision[COOP_ROWS], sent_turn[NX_NET_PEERS_MAX + 1][COOP_ROWS];
 static uint8_t predicted[COOP_ROWS], owed[COOP_BITS];
 static unsigned last_trigger[COOP_ROWS];
@@ -166,14 +171,26 @@ void coop_uses_introduce(int id)
     guests[id].turn = lane(id, i);
 }
 
+static void remove_request(int i)
+{
+    memmove(pending + i, pending + i + 1, (size_t)(--npending - i) * sizeof *pending);
+}
+
 static void tell_use(use u)
 {
     if (!nx_net_is_host(coop.net)) {
         predicted[u.row] = u.action;
-        if (npending == SETS || (!coop_queued() && !coop_exact(NX_NET_HOST_ID)))
+        int waiting_for_place = coop.placing || coop_queued();
+        if (!waiting_for_place && !coop_exact(NX_NET_HOST_ID))
             return;
-        if (coop_queued() || npending || !send_use(NX_NET_HOST_ID, u))
-            pending[npending++] = u;
+        for (int i = 0; i < npending; ++i)
+            if (pending[i].row == u.row) {
+                ++pending[i].count;
+                return;
+            }
+        int sent = !waiting_for_place && !npending && send_use(NX_NET_HOST_ID, u);
+        if (!sent || coop.count > 4)
+            pending[npending++] = (request){u.row, coop.ticks + (sent ? 60u : 0u), 1};
         return;
     }
     ++guests[u.from].passed;
@@ -410,6 +427,16 @@ static void repeat_uses(void)
     int host = nx_net_is_host(coop.net), replay = u.action & REPLAY;
     if (!host && predicted[u.row] == (u.action & ~REPLAY) && (replay || u.turn == revision[u.row])) {
         predicted[u.row] = 0;
+        for (int i = 0; i < npending; ++i)
+            if (pending[i].row == u.row) {
+                unsigned more = pending[i].count - 1;
+                remove_request(i);
+                if (more) {
+                    predicted[u.row] = (uint8_t)(u.action & ~REPLAY);
+                    pending[npending++] = (request){u.row, coop.ticks, more};
+                }
+                break;
+            }
         revision[u.row] = (uint16_t)(u.turn + !replay);
         return;
     }
@@ -599,21 +626,40 @@ void coop_doors_release(void)
 {
     let_go(1);
     own_timers(EVERY_ONE, 1);
-    nwaiting = 0;
+    nwaiting = watching = 0;
     nx_engine_watch_use(coop_usable, NULL);
+}
+
+static void retry_use(void)
+{
+    if (!npending || coop.placing || coop_queued() || !coop_exact(NX_NET_HOST_ID) || coop.ticks % 3)
+        return;
+    for (int i = 0; i < npending; ++i) {
+        if ((int32_t)(coop.ticks - pending[i].due) < 0)
+            continue;
+        uint16_t row = pending[i].row;
+        use u = {.row = row, .turn = revision[row], .action = predicted[row], .from = coop_me()};
+        if (send_use(NX_NET_HOST_ID, u)) {
+            unsigned count = pending[i].count;
+            remove_request(i);
+            pending[npending++] = (request){row, coop.ticks + 60, count};
+        }
+        return;
+    }
 }
 
 void coop_doors_frame(void)
 {
-    if (coop.ticks % 60 == 1)
+    if (!watching || coop.ticks % 60 == 1) {
         nx_engine_watch_use(coop_usable, on_use);
+        watching = 1;
+    }
     if (coop.ticks % PAD_STEPS == 0)
         watch_pads();
     if (coop.ticks - deaf_at == DEAF)
         own_timers(EVERY_ONE, 1);
-    if (npending && !coop_queued() && coop_exact(NX_NET_HOST_ID) && send_use(NX_NET_HOST_ID, pending[0]))
-        memmove(pending, pending + 1, (size_t)--npending * sizeof *pending);
     repeat_uses();
+    retry_use();
     let_go(0);
 }
 

@@ -83,6 +83,8 @@ static int all_there(void)
 
 static int send_end(int to, int how, int seconds, int who)
 {
+    if (to == NX_NET_HOST_ID && coop.placing)
+        return 0;
     nx_net_value v[4] = {{.num = how}, {.num = coop.round}, {.num = seconds}, {.num = who}};
     return nx_net_send(coop.net, coop.wire, to, ENDED, v, 4);
 }

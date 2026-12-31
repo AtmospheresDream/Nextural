@@ -60,6 +60,9 @@ int nx_coop_ordinary(const char *kind) { return nx_engine_is_beast(kind) == 1; }
 
 int coop_mail(int to, int msg, const uint8_t *data, size_t len)
 {
+    if (to == NX_NET_HOST_ID && coop.placing &&
+        (msg == HIT || msg == GEAR || (msg == IMPACT && len && data[0] == MAP_EVENT)))
+        return 0;
     nx_net_value v = {.str = (const char *)data, .len = len};
     int sent = nx_net_send(coop.net, coop.wire, to, msg, &v, 1);
     if (sent)

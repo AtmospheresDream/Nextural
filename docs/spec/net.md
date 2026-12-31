@@ -279,7 +279,7 @@ The game's level lookup returns 0 both for a name it does not know and for the f
 | 0 | `people` | everyone, 30 times a second, 10 times while the game stands still | unreliable | One `blob`, see [below](#the-people-message). The host selects entries for each guest in larger games |
 | 1 | `beasts` | host, at most one a step for each client | unreliable | One `blob`: what monsters do now |
 | 2 | `meet` | host | reliable | One `blob`: the monsters of this map, see [below](#the-monster-messages) |
-| 3 | `ready` | host | reliable | `u8` guest load, `u8` round. All monsters and map pages for this guest have been sent |
+| 3 | `ready` | both | reliable | `u32` guest load, `u32` round, `u32` sequence. Zero means the host has sent the monsters and map pages. A guest asks the host to confirm its place with the position stamp plus two |
 | 4 | `gone` | host | reliable | One `blob`: monsters that died or were removed, and how |
 | 5 | `hit` | client | reliable | One `blob`: damage that the client did to monsters |
 | 6 | `ended` | everyone | reliable | `u8` how, `u8` round, `u8` seconds, `u8` who. The end of a level and the way to the next map, see [below](#the-end-of-a-level) |
@@ -399,11 +399,13 @@ Flag 2 means the player is up. A player who is down still has health, but flag 2
 
 An entry has 8 bytes without a map, 26 in it and 34 on something that moves. A full list of 25 riders takes 854 bytes including the header and an empty shot count.
 
-With more than four players the host skips the recipient’s own pose. It fills the list with new arrivals, map loads, changes of state and entries due for a refresh first. Nearby players come next. Players beyond 2,400 units can wait 132 ms and those out of sight beyond 600 units can wait 300 ms. An unchanged pose needs only a refresh after 420 ms so that a lost update can heal. The starting point rotates when the list fills. Before adding shots the host sets a soft limit of one eightieth of the guest’s per-second target in bytes, with at least 76 bytes. Shots use the remaining space.
+With more than four players the host skips the recipient’s own pose. It fills the list with new arrivals, map loads, changes of state and entries due for a refresh first. Nearby players come next. Players beyond 2,400 units can wait 132 ms and those out of sight beyond 600 units can wait 300 ms. An unchanged pose needs only a refresh after 420 ms so that a lost update can heal. After a successful send the next list starts after the last player included, even while the host is loading. Before adding shots the host sets a soft limit of one eightieth of the guest’s per-second target in bytes, with at least 76 bytes. While the host loads, the minimum is 79 bytes so that two riders fit beside the host. Shots use the remaining space.
 
 Only a guest can report a wait for a clear start. It sends bits 4,096 and 1 alone. The guest can receive map state while waiting. Other games draw no body for that guest and ignore shots from it.
 
-The guest keeps local uses until it has a place. If reliable actions arrive before the host sees the new position, it holds up to 32 actions and 8,000 bytes per waiting guest. Hits, uses, charges, changes to objects and exits are checked in order once the guest appears. A new map or a departure clears the queue.
+Once the guest has a place, it asks for confirmation with `ready`. The host echoes the sequence only after seeing a position at least that recent without the waiting flag. The guest checks the load, round and sequence before sending hits, uses, charges, changes to objects or exits. Map proofs and chat can still go through. The host can hold up to 32 actions and 8,000 bytes per waiting guest for messages already on the way.
+
+The guest keeps a count for each map row. In a large game it waits for the host to report the same use before sending a second press of that switch with the next turn number. It sends waiting requests in order, one every three steps, and tries again after at least 60 steps without a reply. The host checks the turn so a retry cannot press a switch twice. A new map or a departure clears the queue.
 
 A player on a lift is drawn on the receiver's own copy of that lift, at the place the last two fields give. The copies in two games are never at the same height in the same moment, so a body at the height from offset 8 would sink into the platform or float above it. When he steps on or off, the body glides from one way of counting to the other within about ten steps.
 

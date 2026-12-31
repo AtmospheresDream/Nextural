@@ -85,7 +85,7 @@ void nx_coop_round(void)
     coop_chat_frame(0);
     nx_coop_reset_down();
     for (int i = 1; i <= NX_NET_PEERS_MAX; ++i)
-        people[i].body.gen = people[i].ready = 0;
+        people[i].body.gen = people[i].confirm = people[i].ready = 0;
     coop_rows_reset();
     coop_beasts_reset();
     coop_break_reset();
@@ -96,7 +96,7 @@ void nx_coop_round(void)
     ++coop.loads;
     ++coop.round;
     coop_shots_reset();
-    coop.ready_at = 0;
+    coop.ready_at = coop.placing = 0;
     coop.moves = arrived = started = stay = 0;
     trial = reserve = 0;
     retry_at = 0;
@@ -109,6 +109,8 @@ void nx_coop_left(int peer)
     if (peer < 1 || peer > NX_NET_PEERS_MAX)
         return;
     coop_drop_body(&people[peer]);
+    if (peer == NX_NET_HOST_ID)
+        coop.placing = 0;
     arrivals[peer].count = arrivals[peer].used = 0;
     memset(&people[peer], 0, sizeof people[peer]);
     coop_chat_left(peer);
@@ -122,6 +124,12 @@ void nx_coop_left(int peer)
     coop_exit_left(peer);
 }
 
+static int placement(int id, unsigned load, unsigned sequence)
+{
+    nx_net_value v[3] = {{.num = load}, {.num = coop.round}, {.num = sequence}};
+    return nx_net_send(coop.net, coop.wire, id, READY, v, 3);
+}
+
 static void introduce(int id)
 {
     person *p = &people[id];
@@ -130,9 +138,12 @@ static void introduce(int id)
     if (!p->ready) {
         if (coop_exact(id) && coop_break_intro(id))
             return;
-        nx_net_value r[3] = {{.num = p->load}, {.num = coop.round}};
-        p->ready = nx_net_send(coop.net, coop.wire, id, READY, r, 3);
+        p->ready = placement(id, p->load, 0);
     }
+    if (p->ready && p->confirm && !(p->flags & QUEUED) && p->ntold &&
+        (int16_t)(coop_stamp(p->told_at[p->ntold - 1]) - (p->confirm - PLACE_SEQUENCE)) >= 0 &&
+        placement(id, p->load, p->confirm))
+        p->confirm = 0;
     if (p->ready == 1)
         p->ready += coop_exit_introduce(id);
     else if (p->ready && coop_exact(id))
@@ -405,7 +416,13 @@ void nx_coop_message(int from, int msg, const nx_net_value *v, int n)
         coop_hear_acts((const uint8_t *)v[0].str, v[0].len);
     else if (msg == TOUCH && !host)
         coop_hear_touches((const uint8_t *)v[0].str, v[0].len);
-    else if (msg == READY && !host && n == 3 && !v[2].num && !coop_break_reload() && (unsigned)v[0].num == coop.loads &&
+    else if (msg == READY && n == 3 && v[2].num >= PLACE_SEQUENCE && v[2].num <= UINT16_MAX + PLACE_SEQUENCE &&
+             (unsigned)v[1].num == coop.round) {
+        if (host && people[from].ready && (unsigned)v[0].num == people[from].load)
+            people[from].confirm = (unsigned)v[2].num;
+        else if (!host && (unsigned)v[0].num == coop.loads && (unsigned)v[2].num == coop.placing)
+            coop.placing = 0;
+    } else if (msg == READY && !host && n == 3 && !v[2].num && !coop_break_reload() && (unsigned)v[0].num == coop.loads &&
              (unsigned)v[1].num == coop.round && people[from].proof >= 2) {
         coop_rows_frame();
         if (!coop.ready_at)
@@ -499,6 +516,14 @@ void nx_coop_frame(nx_net *session, int tick, int same_map)
                 introduce(id);
     } else {
         catch_up();
+        if (coop.placing && !coop_queued() && coop.ready_at &&
+            (coop.placing == WAIT_FOR_PLACE || coop.ticks - coop.asked_at >= 120)) {
+            unsigned sequence = coop.placing == WAIT_FOR_PLACE ? (unsigned)PLACE_SEQUENCE + coop_stamp(coop.now) : coop.placing;
+            if (placement(NX_NET_HOST_ID, coop.loads, sequence)) {
+                coop.placing = sequence;
+                coop.asked_at = coop.ticks;
+            }
+        }
         coop_follow_beasts();
     }
 }
